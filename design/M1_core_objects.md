@@ -1,7 +1,7 @@
 # M1 Conventions and core objects
 
 ## Status
-**In design.** Started 2026-11-07. Tasks are in PLAN.md (M1.0–M1.7).
+**In implementation.** Design accepted 2026-11-07, except D8 (open). Tasks are in PLAN.md (M1.1–M1.8).
 
 M1 defines the objects every later milestone passes around: epochs, sources, light curves, star
 models and posteriors. Mistakes here are expensive later, so this document records the reasoning,
@@ -11,13 +11,13 @@ including what JAX acceleration and simulation-based inference (SBI) will need.
 |---|---|---|---|
 | P1 | `LightCurve` planned before the `Epochs` it is built on | D1 | **accepted** |
 | P2 | The sampler hides its random generator; callers swap it from outside (`seismo_mc.py:22`, `01_gaia_window.py:254`) | D2 | **accepted** |
-| P3 | Physical units of the values are not tracked | D3 | proposed (revised) |
-| P4 | Multi-band data and star identity through processing | D4 | proposed (revised) |
+| P3 | Physical units of the values are not tracked | D3 | **accepted** |
+| P4 | Multi-band data and star identity through processing | D4 | **accepted** |
 | P5 | Star properties had no home (untyped `meta`) | D5 | **accepted** |
 | P6 | Dataset size and batch access | D6 | **accepted** (ragged storage, per-batch padding) |
-| P7 | `UHZ` is approximate and its name is unclear | D7 | proposed (explained) |
+| P7 | `UHZ` is approximate and its name is unclear | D7 | **accepted** |
 | P8 | `LikelihoodGrid` / `Posterior` underspecified | D8 | **open** |
-| P9 | "Done when" did not include documentation | D9 | proposed |
+| P9 | "Done when" did not include documentation | D9 | **accepted** |
 
 General principle (accepted with P1/P2): **objects hold data; functions compute.** Dataclasses are
 containers. Likelihoods, simulators and conversions are pure functions of arrays, plus `rng`. A JAX
@@ -36,7 +36,7 @@ generator as an argument; no object owns a generator. Each script creates one
 `rng = np.random.default_rng(seed)` and passes that object everywhere, so the draws come out in
 the same order and the golden numbers are unchanged. This matches JAX's explicit PRNG keys.
 
-## D3 · Physical units and conversions — proposed (revised after review)
+## D3 · Physical units and conversions — accepted
 **Requirement (from review):** values keep their physical units at every stage. Gaia's native
 units and AB magnitudes must both be supported. Conversions live in one module, are tested
 individually, and are reversible at any point in the pipeline. The colleague declares the units of
@@ -85,7 +85,7 @@ photometry/
      magnitude per transit: our conversion must reproduce the archive magnitudes to < 1e-4 mag.
      A small fixture file, a few stars, goes in `tests/data/`.
 
-## D4 · Multi-band data and star identity — proposed (revised after review)
+## D4 · Multi-band data and star identity — accepted
 **Requirement (from review):** every star and every measurement keeps its identity from the raw
 files through every processing step, so the full original information can always be pulled back.
 
@@ -179,7 +179,7 @@ For comparison, the template GP costs about 0.4 s per star, so loading is neglig
   likelihood must respect segment boundaries. It can be added in M10 as an extra loader on top of
   the ragged storage, if SBI embeddings need it.
 
-## D7 · The µHz ↔ d⁻¹ conversion — explained, proposed
+## D7 · The µHz ↔ d⁻¹ conversion — accepted
 - **What `UHZ` is.** Asteroseismology quotes frequencies in **microhertz** (µHz). For example,
   νmax ≈ 3090 µHz for the Sun and ≈ 1 µHz for luminous giants. Our time stamps are in **days**, so
   the code works in **cycles per day** (d⁻¹). `UHZ` is the number of cycles per day in one µHz:
@@ -206,7 +206,7 @@ Undecided. Candidate design kept for the next review:
 
 Until this is decided, task M1.7 is on hold. It does not block M1.1–M1.6.
 
-## D9 · Documentation is part of done — proposed
+## D9 · Documentation is part of done — accepted
 Every new module docstring has:
 1. a one-sentence purpose;
 2. the equations it implements;
@@ -258,6 +258,7 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: D3, D4, D7 and D9 accepted (M1.0). Only D8 remains open.
 - 2026-11-07: D6 accepted. Ragged CSR on disk in both tiers, tier 2 sorted by row count
   within each shard, padding only per batch in memory. Benchmarked; bucketed on-disk padding
   rejected.

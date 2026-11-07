@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.0 (accept D3, D4, D7, D9 in `design/M1_core_objects.md`)
+- **Next task:** M1.1 (`conventions.py`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -136,10 +136,10 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
 ### M1 Conventions and core objects
-Design document: [design/M1_core_objects.md](design/M1_core_objects.md). P1, P2, P5 and P6 are accepted; P3, P4, P7 and P9 are proposed; P8 is open.
+Design document: [design/M1_core_objects.md](design/M1_core_objects.md). All decisions are accepted except D8 (open).
 New objects go straight to their final location (see the tree above); old code does not move yet.
 Every task's *done when* includes a module docstring with the equations and a Symbols table (D9).
-- [ ] M1.0 Settle the remaining decisions (D3, D4, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
+- [x] M1.0 Settle the remaining decisions (D3, D4, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
 - [ ] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
 - [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
 - [ ] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
@@ -196,6 +196,10 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | Randomness is always passed explicitly; no object owns a generator (D2) | Removes the generator swapping in `seismo_mc`; matches JAX PRNG keys; golden numbers unchanged |
 | 2026-11-07 | Star properties live in a `Source` dataclass (D5) | Typed fields for sampler and priors; maps onto `/sources` |
 | 2026-11-07 | Light curves are stored ragged (CSR) on disk in every tier; padding happens only per batch in memory, to a multiple of 32 (D6) | No disk overhead; benchmark: ~11 ms to pad 4096 stars vs ~0.4 s/star compute; bounded shapes for JAX |
+| 2026-11-07 | Physical units tracked everywhere: `photometry/` subpackage, Gaia flux stored, Vega/AB mag, Jy and relative flux convertible both ways, validated against DR3 (D3) | Data stay interpretable at every stage; the colleague declares his own units |
+| 2026-11-07 | Star identity `source_id` and measurement identity `(source_id, transit_id, band)` kept through data tiers 0–3, with lineage links and provenance (D4) | Any result can be traced back to the raw rows |
+| 2026-11-07 | `UHZ` becomes `PER_DAY_PER_MICROHERTZ = 0.0864` with conversion functions (D7) | Exact value, self-explaining name |
+| 2026-11-07 | Every new module docstring has equations and a Symbols table, checked by a test (D9) | Docs stay in step with the code |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
 ## Done log
@@ -203,7 +207,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | date | task | commit |
 |---|---|---|
 | 2026-11-07 | Baseline (tag `v0.0-scripts`) | `0e97d17` |
-| 2026-11-07 | M0.2–M0.4 plan, workflow, test harness | see `git log --grep "^M0"` |
+| 2026-11-07 | M0.2–M0.4 plan, workflow, test harness | `79ee017` |
+| 2026-11-07 | M1.0 M1 design accepted (D8 open) | see `git log --grep "^M1.0"` |
 
 ## Parking lot
 Ideas not yet scheduled:
