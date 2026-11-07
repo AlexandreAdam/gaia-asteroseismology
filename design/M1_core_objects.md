@@ -14,7 +14,7 @@ including what JAX acceleration and simulation-based inference (SBI) will need.
 | P3 | Physical units of the values are not tracked | D3 | proposed (revised) |
 | P4 | Multi-band data and star identity through processing | D4 | proposed (revised) |
 | P5 | Star properties had no home (untyped `meta`) | D5 | **accepted** |
-| P6 | Dataset size and batch access | D6 | proposed (revised) |
+| P6 | Dataset size and batch access | D6 | **accepted** (ragged storage, per-batch padding) |
 | P7 | `UHZ` is approximate and its name is unclear | D7 | proposed (explained) |
 | P8 | `LikelihoodGrid` / `Posterior` underspecified | D8 | **open** |
 | P9 | "Done when" did not include documentation | D9 | proposed |
@@ -100,7 +100,7 @@ files through every processing step, so the full original information can always
 |---|---|---|---|
 | 0 · raw | Files exactly as delivered: Gaia archive bulk files, the colleague's files | as delivered | never; a sha256 manifest is recorded on ingest |
 | 1 · ingested | Lossless conversion to our HDF5 schema: every raw column kept, plus canonical units | HDF5 shards + VDS master (D6) | rebuilt only if the ingest code changes |
-| 2 · analysis | Compact: only the columns inference needs, quality-filtered by mask, bucketed and padded for batches | HDF5, bucketed padded arrays (D6) | rebuilt freely |
+| 2 · analysis | Compact: only the columns inference needs, quality-filtered by mask, sorted by row count within each shard | HDF5 ragged CSR (D6) | rebuilt freely |
 | 3 · results | Per-star posteriors and estimates | HDF5 keyed by `source_id` | one file per pipeline run |
 
 **Links between tiers (the "pull back the full information" part):**
@@ -126,7 +126,7 @@ anything else a file provides; a field our code relies on must become a real fie
 one-to-one onto `/sources` in every tier. The sampler takes a `Source` (it needs the position) and
 priors take a `Source` (they need L and Teff).
 
-## D6 · Dataset size and batch access — proposed (revised after review)
+## D6 · Dataset size and batch access — accepted
 **Size estimate** (to be refined when DR4's format is known):
 - Rows per star: about 80 FoV transits × 3 bands ≈ 240.
 - Tier-2 row: time (8 B) + value (4 B) + error (4 B) + band (1 B) + fov (1 B) + flag (2 B) ≈ 20 B.
@@ -134,35 +134,50 @@ priors take a `Source` (they need L and Teff).
 - **10⁸ luminous giants ≈ 0.5 TB in tier 2.** All of DR4 (≈ 2×10⁹ sources) ≈ 10 TB, plus tier 1,
   which is larger because it keeps every raw column.
 
-**Two layouts, one per tier:**
-- **Tier 1, ragged and lossless:** concatenated columns plus `start`/`count` offsets (CSR layout).
-  No wasted space, and a star is one contiguous slice.
-- **Tier 2, bucketed and padded:** stars are grouped by how many epochs they have. Bucket widths are
-  64, 96, 128, 192, 256 and 384 epochs. Each bucket stores fixed-shape arrays `[N_bucket, width]`:
-  ```
-  /bucket_128/source_id   int64   [N]
-  /bucket_128/n_valid     int16   [N]
-  /bucket_128/time        float64 [N, 128]
-  /bucket_128/value       float32 [N, 128]       relative flux (F_ref stored per star and band)
-  /bucket_128/error       float32 [N, 128]
-  /bucket_128/band, fov   uint8   [N, 128]
-  /bucket_128/mask        bool    [N, 128]       True = real measurement
-  /bucket_128/transit_id  int64   [N, 128]       identity is kept (D4)
-  ```
-- **Null convention:** padding is placed at the end of each row, and `mask` is the only authority.
-  - Padded cells hold `value = 0`, `error = 1`, and `time` = the star's last valid time.
-  - Not NaN, because NaN propagates through JAX gradients even under a mask.
-  - Every likelihood must take `mask`, and a test checks that padding does not change any result.
-- **Why buckets:**
-  - Padding everything to one width (≈ 400) would waste about 3× the space, since the typical
-    star has ~80 epochs per band.
-  - Buckets keep the waste under ≈ 25%, and give JAX a handful of fixed shapes, so only a handful
-    of compilations.
-- **Batch access:** a batch is a contiguous slice `[i : i + B]` of one bucket. HDF5 chunks are
-  aligned to batches (e.g. 1024 stars × width), so a read touches whole chunks and does no seeking.
-  Stars are ordered within a bucket by HEALPix pixel, so neighbours share their scanning pattern.
-- **In memory:** `LightCurveSet` wraps either layout. It hands out `LightCurve` views, and
-  `.batches(B)` yields padded arrays plus the mask.
+**Decision: ragged on disk, padded per batch in memory.**
+- **Storage (tiers 1 and 2): ragged CSR.** Each column is concatenated across stars; `/sources`
+  holds `start`/`count`. No padding is ever written to disk.
+  - Tier 1 is ordered as ingested.
+  - Tier 2 is sorted, within each shard, by number of rows, so a batch of stars of similar length
+    is **one contiguous read**. The sort order is stored (`/sources/tier1_index`), so identity and
+    lineage are unaffected (D4).
+- **Padding is a loader detail.** `LightCurveSet.batches(B)` reads B consecutive stars and pads
+  them to the batch's longest star, rounded up to a multiple of 32.
+  - The result is `(t, y, sigma, band, mask, source_id)` arrays of shape `[B, width]`.
+  - Rounding to multiples of 32 bounds the number of distinct shapes, so JAX recompiles only a
+    few dozen times.
+- **Null convention** (padding exists only in memory):
+  - padding is at the end of each row, and `mask` is the only authority;
+  - padded cells hold `value = 0`, `error = 1`, `time` = the star's last valid time;
+  - not NaN, because NaN propagates through JAX gradients even under a mask;
+  - every likelihood takes `mask`, and a test checks that padding never changes a result.
+
+**Benchmark** (2026-11-07, 50,000 synthetic stars, about 255 rows each, gzip + shuffle):
+
+| | result |
+|---|---|
+| ragged on disk | 141 MB (uncompressed 204 MB) |
+| bucketed padded on disk, for comparison | 145 MB (+3%: padding compresses away) |
+| memory waste, per-batch padding | ≈ 5% (multiple-of-32 rounding) to 27% (coarse fixed widths) |
+| pad one 4096-star batch in RAM | ≈ 11 ms |
+| read one contiguous 4096-star batch | ≈ 11 ms |
+
+For comparison, the template GP costs about 0.4 s per star, so loading is negligible on CPU.
+
+**Throughput with JAX (M9):**
+- A background thread prefetches and pads the next batch while the device computes the current
+  one, and `jax.device_put` copies it asynchronously.
+- h5py serialises reads behind a global lock. One prefetch thread is enough for GP likelihoods
+  (milliseconds of I/O against seconds of compute).
+- For fast GPU workloads (SBI training), use several loader processes, each with its own file
+  handle, reading different shards.
+
+**Rejected alternatives:**
+- Bucketed padding on disk: a second layout to maintain, for the same batches.
+- One fixed width: about 3× the memory.
+- Packed rows (several stars per fixed-length row, with segment ids): about 1% waste, but every
+  likelihood must respect segment boundaries. It can be added in M10 as an extra loader on top of
+  the ragged storage, if SBI embeddings need it.
 
 ## D7 · The µHz ↔ d⁻¹ conversion — explained, proposed
 - **What `UHZ` is.** Asteroseismology quotes frequencies in **microhertz** (µHz). For example,
@@ -225,7 +240,7 @@ A test checks that every public module docstring has a Symbols section.
 
 ### JAX backend (performance, gradient-based sampling)
 - Pure functions with explicit `rng` (D2); JAX's PRNG keys map onto the same signatures.
-- Fixed-shape padded buckets with a mask (D6), so `jit` and `vmap` see a handful of shapes.
+- Batches padded per batch to a multiple of 32, with a mask (D6), so `jit` and `vmap` see a bounded set of shapes; prefetching hides the I/O.
 - GP likelihoods have JAX equivalents to evaluate: `celerite2.jax` and `tinygp`. `StarModel` must
   expose its kernel *parameters*, not only a built celerite2 kernel, so another backend can rebuild
   the kernel.
@@ -239,10 +254,13 @@ A test checks that every public module docstring has a Symbols section.
 - **Priors** must be samplable distributions, not only log densities on a grid (M2.6).
 - **One parameter schema** for simulator inputs, truth tables and training labels, so the
   blind-challenge truth file is also an SBI test set.
-- **Embeddings** of irregular light curves take the tier-2 padded buckets directly (D6).
+- **Embeddings** of irregular light curves take the padded batches from the loader (D6); packed rows are an optional extra loader.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: D6 accepted. Ragged CSR on disk in both tiers, tier 2 sorted by row count
+  within each shard, padding only per batch in memory. Benchmarked; bucketed on-disk padding
+  rejected.
 - 2026-11-07: first review. P1, P2 and P5 accepted. P3, P4 and P6 revised after your
   requirements: units tracked everywhere through a `photometry/` subpackage; star identity kept
   across tiers 0–3; size estimate and bucketed padding. P7 explained. P8 left open.
