@@ -13,6 +13,7 @@ from .conventions import DAYS_PER_JULIAN_YEAR
 from .gaia_nsl import (NominalScanningLaw, lonlat_to_xyz, dr3_gaps)
 from .gaia_nsl import scan_angle as _scan_angle
 from .sampling.epochs import Epochs
+from .source import position_unit_vector
 
 # Outputs go to <repo>/figures, <repo>/data and <repo>/notes. Override the root with
 # $GAIA_SEISMO_ROOT (e.g. when the package is installed non-editably).
@@ -72,8 +73,9 @@ class Sampler:
         m = self.sl.t > self.sl.t_nsl
         self.f_prec = 1.0 / (2 * np.pi / np.mean(np.gradient(self.sl.nu[m], self.sl.t[m])))
 
-    def epochs(self, u, rng, *, scan_angle=False):
-        """Epochs of the star at ecliptic unit vector ``u``; ``rng`` decides lost transits."""
+    def epochs(self, position, rng, *, scan_angle=False):
+        """Epochs of a ``Source`` or ecliptic unit vector; ``rng`` decides lost transits."""
+        u = position_unit_vector(position)
         t, fov = self.sl.transits(u, gaps=self.gaps, p_drop=P_DROP, rng=rng)
         psi = _scan_angle(self.sl, u, t) if scan_angle else None
         return Epochs(t, fov, psi)

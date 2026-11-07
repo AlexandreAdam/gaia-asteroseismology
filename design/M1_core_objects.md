@@ -258,6 +258,14 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.3 done.
+  - `Source` is frozen and validated: integer id, ra in [0, 360), dec in [−90, 90], non-negative
+    errors, L and Teff.
+  - Negative parallaxes are allowed, because they are real measurements.
+  - `extra` is a read-only copy and may not repeat a real field.
+  - `to_record`/`from_record` round-trip, with `extra` merged in.
+  - Samplers now accept a `Source` or an ecliptic unit vector (`position_unit_vector`).
+  - Units chosen: L in L☉ and Teff in K (linear). The hierarchical model takes logs itself.
 - 2026-11-07: M1.2 done.
   - `Epochs` is immutable (copied, read-only arrays) and validated.
   - The `Sampler` protocol is `epochs(u, rng, *, scan_angle=False)`. It takes an ecliptic unit

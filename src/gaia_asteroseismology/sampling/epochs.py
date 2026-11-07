@@ -1,6 +1,6 @@
 """Observation epochs of one star, and the protocol every sampler follows.
 
-A *sampler* turns a sky position into the times at which Gaia observes it. The Gaia nominal
+A *sampler* turns a star (its sky position) into the times at which Gaia observes it. The Gaia nominal
 scanning law, the ESA commanded law, or a collaborator's own simulation are all samplers. Each
 returns an :class:`Epochs`, which is what simulators and likelihoods consume.
 
@@ -30,7 +30,7 @@ code          math      meaning
 ``psi``       ψ_i       scan position angle [rad], east of ecliptic north
 ``n``         n         number of epochs
 ``T``         T         baseline t_n − t₁ [d]
-``u``         û         unit vector of the star's position (ecliptic frame)
+``position``  û         a ``Source``, or the ecliptic unit vector of the star
 ``rng``       —         ``numpy.random.Generator``
 ============  ========  =====================================================
 
@@ -107,11 +107,10 @@ class Epochs:
 class Sampler(Protocol):
     """Anything that gives the epochs at which a star is observed.
 
-    ``u`` is the star's unit position vector in ecliptic coordinates. (When the ``Source``
-    dataclass arrives in M1.3, samplers will also accept a ``Source``.) ``rng`` drives every
-    random choice, e.g. lost transits. ``scan_angle=True`` asks for ψ as well, which costs
-    extra time.
+    ``position`` is a :class:`~gaia_asteroseismology.source.Source` or the star's ecliptic unit
+    vector û (``source.position_unit_vector`` accepts both). ``rng`` drives every random
+    choice, e.g. lost transits. ``scan_angle=True`` asks for ψ as well, which costs extra time.
     """
 
-    def epochs(self, u: np.ndarray, rng: np.random.Generator, *,
+    def epochs(self, position, rng: np.random.Generator, *,
                scan_angle: bool = False) -> Epochs: ...

@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.3 (`source.py`: `Source` dataclass)
+- **Next task:** M1.4 (`photometry/`: photometric systems and unit conversions)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -142,7 +142,7 @@ Every task's *done when* includes a module docstring with the equations and a Sy
 - [x] M1.0 Settle the remaining decisions (D3, D4, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
 - [x] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
 - [x] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
-- [ ] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
+- [x] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
 - [ ] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
 - [ ] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
 - [ ] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
@@ -210,7 +210,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M0.2–M0.4 plan, workflow, test harness | `79ee017` |
 | 2026-11-07 | M1.0 M1 design accepted (D8 open) | `da0c1d3` |
 | 2026-11-07 | M1.1 `conventions.py`; `UHZ` and duplicate `PSD_NORM` removed; golden and steps 04/06 numbers unchanged | `6a5b1da` |
-| 2026-11-07 | M1.2 `Epochs`, `Sampler` protocol, sampler takes `rng`; golden numbers and Monte Carlo stars unchanged | see `git log --grep "^M1.2"` |
+| 2026-11-07 | M1.2 `Epochs`, `Sampler` protocol, sampler takes `rng`; golden numbers and Monte Carlo stars unchanged | `8454d1a` |
+| 2026-11-07 | M1.3 `Source` dataclass; samplers accept a `Source` | see `git log --grep "^M1.3"` |
 
 ## Parking lot
 Ideas not yet scheduled:
