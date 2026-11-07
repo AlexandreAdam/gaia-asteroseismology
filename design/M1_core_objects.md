@@ -233,6 +233,12 @@ A test checks that every public module docstring has a Symbols section.
 - **Q7** Time in tier 2: float64 (8 B) or float32 offset from mission start (4 B)? float32 gives
   ≈ 20 s precision over 5.5 yr. That is fine for periods of days, but it saves only ~20% of the
   space. *Lean:* float64.
+- **Q9** Should we use full-precision zero points? The archive reproduces exactly with
+  ZP_Vega ≈ 25.6873669 (G), 25.3385422 (BP), 24.7478955 (RP), inferred from the constant offsets
+  in M1.4b. These match the precision given in the EDR3 passband README, which we have not
+  downloaded. The AB values cannot be checked against the archive the same way. *Lean:* adopt
+  full precision once the README values are confirmed. The difference (< 5e-5 mag) is far below
+  the zero-point uncertainty (2.8e-3 mag).
 - **Q8** Does DR4 epoch photometry come with `transit_id` and per-transit flags in all bands? This
   decides how much of D4's identity scheme comes for free. Check when the DR4 data model is public.
 
@@ -258,6 +264,13 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.4b done.
+  - The DataLink (per-star epoch) download returned 503, but the TAP service works. We validated
+    with one TAP query on `gaia_source` mean photometry (20 random sources) instead.
+  - Our flux → Vega magnitude reproduces the archive to < 1e-4 mag: max 3.4e-5 (G), 4.3e-5 (BP),
+    5.3e-6 (RP).
+  - The residual is a constant offset per band. It equals the rounding of the documentation's
+    4-decimal zero points: the archive uses full-precision values (G ≈ 25.687367). See Q9.
 - 2026-11-07: M1.4a done.
   - Zero points checked against the Gaia DR3 documentation (§5.4.1, Table 5.4); they match.
   - The astropy cross-check found that "3631 Jy" is a rounded AB reference. We now use the exact

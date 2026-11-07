@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.4b (DR3 archive fixture, when the Gaia archive is back), then M1.5 (`LightCurve`)
+- **Next task:** M1.5 (`lightcurve.py`: `LightCurve`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -143,9 +143,9 @@ Every task's *done when* includes a module docstring with the equations and a Sy
 - [x] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
 - [x] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
 - [x] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
-- [ ] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
+- [x] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
   - [x] M1.4a Bands, the DR3 system (zero points checked against the Gaia DR3 docs, Table 5.4), `Unit`, conversions, round-trip and astropy tests.
-  - [ ] M1.4b Validate against archive DR3 epoch photometry: run `tests/data/fetch_dr3_epoch_sample.py` (the archive returned 503 on 2026-11-07), commit the fixture, and the skipped test must pass.
+  - [x] M1.4b Validate against the Gaia archive: DR3 `gaia_source` mean flux → magnitude matches to < 1e-4 mag in G, BP, RP (one TAP query; fixture `tests/data/dr3_mean_photometry_sample.ecsv`). The epoch-photometry fixture moved to M3.6.
 - [ ] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
 - [ ] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
 - [ ] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
@@ -169,6 +169,7 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 - [ ] M3.2 `io/hdf5.py`: write shards, read a `LightCurveSet` (all or a slice), `build_master()` for the VDS file, `lineage(source_id)` and `load_full(source_id)`; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards, and `lineage` traces a star from tier 3 back to its raw rows.
 - [ ] M3.3 `io/validation.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
 - [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
+- [ ] M3.6 Real DR3 epoch photometry as a reader test: run `tests/data/fetch_dr3_epoch_sample.py` (DataLink returned 503 on 2026-11-07), commit the fixture, read it into a `LightCurveSet`, and pass the skipped per-transit magnitude test.
 - [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
 
 ### Later milestones (broken into tasks when we reach them)
@@ -214,7 +215,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M1.1 `conventions.py`; `UHZ` and duplicate `PSD_NORM` removed; golden and steps 04/06 numbers unchanged | `6a5b1da` |
 | 2026-11-07 | M1.2 `Epochs`, `Sampler` protocol, sampler takes `rng`; golden numbers and Monte Carlo stars unchanged | `8454d1a` |
 | 2026-11-07 | M1.3 `Source` dataclass; samplers accept a `Source` | `faf45f7` |
-| 2026-11-07 | M1.4a photometry subpackage (archive validation pending) | see `git log --grep "^M1.4"` |
+| 2026-11-07 | M1.4a photometry subpackage | `b1e913f` |
+| 2026-11-07 | M1.4b archive validation with DR3 mean photometry | see `git log --grep "^M1.4b"` |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -160,3 +160,29 @@ def test_reproduces_dr3_archive_magnitudes():
     band = np.array([int(Band.parse(b)) for b in tab["band"]])[ok]
     ours, _ = convert(flux[ok], None, Unit.gaia_flux, Unit.vega_mag, band)
     assert np.max(np.abs(ours - mag[ok])) < 1e-4
+
+
+DR3_MEAN = __import__("pathlib").Path(__file__).parent / "data" / "dr3_mean_photometry_sample.ecsv"
+
+
+@pytest.mark.parametrize("band, flux_col, mag_col", [
+    (Band.G, "phot_g_mean_flux", "phot_g_mean_mag"),
+    (Band.BP, "phot_bp_mean_flux", "phot_bp_mean_mag"),
+    (Band.RP, "phot_rp_mean_flux", "phot_rp_mean_mag"),
+])
+def test_reproduces_dr3_archive_mean_magnitudes(band, flux_col, mag_col):
+    """Flux → Vega magnitude matches gaia_source to < 1e-4 mag (M1.4b).
+
+    The residual is a constant offset per band (|offset| ≤ 5e-5): the archive uses
+    full-precision zero points, the documentation table rounds them to 4 decimals.
+    """
+    from astropy.table import Table
+    tab = Table.read(DR3_MEAN, format="ascii.ecsv")
+    flux = np.ma.filled(tab[flux_col].astype(float), np.nan)
+    mag = np.ma.filled(tab[mag_col].astype(float), np.nan)
+    ok = np.isfinite(flux) & (flux > 0) & np.isfinite(mag)
+    assert ok.sum() >= 15
+    ours, _ = convert(flux[ok], None, Unit.gaia_flux, Unit.vega_mag, band)
+    diff = ours - mag[ok]
+    assert np.max(np.abs(diff)) < 1e-4
+    assert np.std(diff) < 5e-6          # constant offset: zero-point rounding, not the formula
