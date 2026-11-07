@@ -1,133 +1,251 @@
 # M1 Conventions and core objects
 
 ## Status
-**In design.** Started 2026-11-07. Tasks are in PLAN.md (M1.1–M1.7).
+**In design.** Started 2026-11-07. Tasks are in PLAN.md (M1.0–M1.7).
 
-M1 defines the objects that every later milestone passes around: epochs, sources, light curves,
-star models and posteriors. Mistakes here are expensive later, so this document records the
-reasoning, including what JAX acceleration and simulation-based inference (SBI) will need.
+M1 defines the objects every later milestone passes around: epochs, sources, light curves, star
+models and posteriors. Mistakes here are expensive later, so this document records the reasoning,
+including what JAX acceleration and simulation-based inference (SBI) will need.
 
-## Problems found in the first M1 draft
-
-| # | problem | where it shows | resolution |
+| # | problem | decision | status |
 |---|---|---|---|
-| P1 | `LightCurve` came before the `Epochs` it is built on | PLAN.md M1 order | D1 |
-| P2 | The sampler hides its random generator, and callers swap it from outside | `common.Sampler.rng`, `seismo_mc.py:22` | D2 |
-| P3 | What `y` means is unspecified (toy: dimensionless amplitude, σ = 1/(S/N); DR4: mag and flux) | `seismo.simulate`, `population.simulate` | D4 |
-| P4 | Multi-band (G, BP, RP) handling is undecided, though BP/RP ratios are on the roadmap | `LightCurve.band` | D4 |
-| P5 | Star properties (position, G, parallax, colour) were to live in an untyped `meta` dict | PLAN.md M1.2 draft | D3 |
-| P6 | A list of Python objects does not scale to 10⁸ stars | PLAN.md M1.3 draft | D5 |
-| P7 | `UHZ = 1/11.574074` is approximate; exactly 1 µHz = 0.0864 d⁻¹ | `seismo.py:23` | D0 |
-| P8 | `LikelihoodGrid` is underspecified: 1D vs 2D, profiled nuisance parameters, density convention | PLAN.md M1.6 draft | D7 |
-| P9 | "Done when" did not include documentation | all M1 tasks | D8 |
+| P1 | `LightCurve` planned before the `Epochs` it is built on | D1 | **accepted** |
+| P2 | The sampler hides its random generator; callers swap it from outside (`seismo_mc.py:22`, `01_gaia_window.py:254`) | D2 | **accepted** |
+| P3 | Physical units of the values are not tracked | D3 | proposed (revised) |
+| P4 | Multi-band data and star identity through processing | D4 | proposed (revised) |
+| P5 | Star properties had no home (untyped `meta`) | D5 | **accepted** |
+| P6 | Dataset size and batch access | D6 | proposed (revised) |
+| P7 | `UHZ` is approximate and its name is unclear | D7 | proposed (explained) |
+| P8 | `LikelihoodGrid` / `Posterior` underspecified | D8 | **open** |
+| P9 | "Done when" did not include documentation | D9 | proposed |
 
-## Decisions
-Status: **proposed** until you accept them.
+General principle (accepted with P1/P2): **objects hold data; functions compute.** Dataclasses are
+containers. Likelihoods, simulators and conversions are pure functions of arrays, plus `rng`. A JAX
+backend can then reimplement a module without touching the objects.
 
-- **D0 Conventions.** `conventions.py` holds `UHZ = 0.0864` (exact), the one-sided PSD
-  normalisation `PSD_NORM = √(8π)` with its derivation, and the time system (TCB days since
-  2010.0). The golden test must confirm that the exact `UHZ` changes no quoted number.
-- **D1 Order.** conventions → `Epochs`/`Sampler` → `Source` → `LightCurve` → `LightCurveSet` →
-  `StarModel` → `Posterior`/`LikelihoodGrid`.
-- **D2 Explicit randomness.** Every stochastic function takes `rng` as an argument; no object owns
-  a generator. `GaiaDR4Sampler.epochs(source, rng)` keeps the current random stream when given the
-  same generator, so the golden numbers hold.
-- **D3 `Source`.** A typed dataclass: `source_id, ra, dec`, plus optional `G, bp_rp, parallax,
-  parallax_error, L, Teff` and their errors. It maps one-to-one onto the `/sources` group of the HDF5 file (D9).
-- **D4 `LightCurve`.** It is `Epochs` plus `y, sigma, band, flag`. `value_kind` is one of
-  `relative_flux` or `magnitude`, with conversions between them. Internally, inference works in
-  relative flux (y = F/⟨F⟩ − 1). It holds all bands; `.band("G")` returns a single-band view.
-- **D5 `LightCurveSet`.** Columnar storage: concatenated arrays plus per-source `offsets`, the same
-  layout as the HDF5 `/epochs` group (D9). `LightCurve` objects are views made on demand.
-  `.to_padded(n_max)` returns `(t, y, sigma, mask)` arrays of shape `[N, n_max]` for batched
-  backends (JAX, SBI).
-- **D6 Objects hold data; functions compute.** Dataclasses are containers. Likelihoods, simulators
-  and transforms are pure functions of arrays (plus `rng`). A JAX backend can then reimplement a
-  module without touching the objects.
-- **D7 `Posterior` protocol, with `LikelihoodGrid` as the first implementation.**
-  - The protocol: `log_prob(theta)`, `sample(n, rng)`, `summary()`, `param_names`.
-  - `LikelihoodGrid` has 1D or 2D axes (νmax, or νmax × Δν factor), a float32 `log_like`, and a
-    record of which nuisance parameters were profiled or marginalised (Q today).
-  - Priors are log densities per unit of the axis variable on the stored grid; `grid + logprior`
-    returns a new grid.
-  - Later, MCMC samples and SBI posteriors implement the same protocol, so the hierarchical
-    stage never needs to know which one produced a star's posterior.
-- **D9 Storage: HDF5, columnar, sharded, stitched with virtual datasets.** *(replaces the earlier
-  Parquet choice)*
-  - Why HDF5: the team already uses it; chunked, compressed datasets are sliced straight into
-    NumPy and padded batches; and **virtual datasets (VDS)** present many shard files, possibly on
-    different disks, as one dataset, which is how we reach TB scale.
-  - One file per shard (a source-id range or HEALPix pixel), written by one process each, so
-    writing parallelises across shards without parallel HDF5.
-  - Layout of each shard (all 1D column datasets, so they can be concatenated by VDS):
-    ```
-    /                       attrs: schema_version, time_system, value_kind, created_by
-    /sources/source_id      int64   [n_src]       one row per source (Source fields, D3)
-    /sources/ra, dec, …     float64 [n_src]
-    /sources/start, count   int64   [n_src]       row range of the source in /epochs
-    /epochs/time            float64 [n_obs]       TCB days since 2010.0
-    /epochs/value, error    float64 [n_obs]
-    /epochs/band            uint8   [n_obs]       0=G, 1=BP, 2=RP (enum stored as attr)
-    /epochs/fov             int8    [n_obs]       1, 2; −1 if unknown
-    /epochs/scan_angle      float32 [n_obs]       rad; NaN if unknown
-    /epochs/flag            uint16  [n_obs]       bit mask, documented in the schema
-    /epochs/transit_id      int64   [n_obs]       optional
-    ```
-  - A **master file** holds VDS views of every column across shards, plus a recomputed global
-    `/sources/start` (shard-local offsets + cumulative shard sizes). The master is tiny and is
-    rebuilt by `io.build_master(shards)`; shards are never rewritten.
-  - Chunks of about 1 MB, compressed with gzip or lzf, so reading one source touches one or two
-    chunks.
-  - Truth and estimates are separate files with the same `/sources` keying, so the truth can stay
-    with the colleague.
-- **D8 Documentation is part of done.** Every new module docstring states what it computes, its
-  equations, a table of symbols, and the section of the LaTeX reference it belongs to.
+---
+
+## D1 · Build order — accepted
+conventions → `Epochs` → `Source` → photometry conversions → `LightCurve` → `LightCurveSet` →
+`StarModel` → (`Posterior`, pending P8). A `LightCurve` contains an `Epochs`, so `lc.epochs` is what a
+simulator receives.
+
+## D2 · Explicit randomness — accepted
+`GaiaDR4Sampler()` holds only the scan law and the gap list. `epochs(source, rng)` takes the
+generator as an argument; no object owns a generator. Each script creates one
+`rng = np.random.default_rng(seed)` and passes that object everywhere, so the draws come out in
+the same order and the golden numbers are unchanged. This matches JAX's explicit PRNG keys.
+
+## D3 · Physical units and conversions — proposed (revised after review)
+**Requirement (from review):** values keep their physical units at every stage. Gaia's native
+units and AB magnitudes must both be supported. Conversions live in one module, are tested
+individually, and are reversible at any point in the pipeline. The colleague declares the units of
+his data, and we convert from them.
+
+**New subpackage `photometry/`:**
+```
+photometry/
+  photometric_systems.py   Band and PhotometricSystem dataclasses; zero points with provenance
+  unit_conversions.py      pure, vectorised conversion functions (NumPy now, JAX-compatible later)
+  noise_model.py           per-transit σ(G) (moved here from physics/photometric_noise.py)
+```
+
+**Units we support** (each one is an enum value of `Unit`):
+
+| unit | meaning |
+|---|---|
+| `gaia_flux` | Gaia native flux, e⁻ s⁻¹ (what the Gaia archive publishes per transit) |
+| `vega_mag` | Gaia magnitude, Vega system: m = −2.5 log₁₀ F + ZP_Vega |
+| `ab_mag` | AB magnitude: m = −2.5 log₁₀ F + ZP_AB |
+| `flux_density_jy` | f_ν in Jy, from AB: f_ν = 3631 Jy × 10^(−0.4 m_AB) |
+| `relative_flux` | y = F / F_ref − 1, dimensionless; what inference uses |
+
+- **Zero points** come from a `PhotometricSystem`, one per data release, with the reference. The
+  first is the Gaia (E)DR3 system of Riello et al. (2021): ZP_Vega(G, BP, RP) ≈ 25.6874, 25.3385,
+  24.7479 and ZP_AB ≈ 25.8010, 25.3540, 25.1040. These values must be checked against the Gaia
+  documentation when implemented. DR4 will add its own system without changing the code.
+- **Canonical stored unit: `gaia_flux`.** Flux handles faint, low-S/N and even negative
+  measurements, which magnitudes cannot. Files may store any unit; the reader converts to flux and
+  the file's declared unit is remembered.
+- **Relative flux keeps its reference.** `F_ref` (per source and band: the error-weighted median
+  flux) is stored with the light curve, so y → F → magnitude always round-trips.
+- **Errors:**
+  - Flux ↔ relative flux conversions are exact (linear).
+  - Flux ↔ magnitude errors use first-order propagation, σ_m = (2.5 / ln 10) σ_F / F, and are
+    flagged as approximate when σ_F / F > 0.1.
+- **Every value array travels with its unit.** `LightCurve` has `value`, `error`, `unit`,
+  `system`, `F_ref`. `lc.to(Unit.ab_mag)` returns a converted copy.
+  - Plain NumPy inside, not `astropy.units`: the arrays have to work in JAX later.
+  - astropy is used only in the tests, as an independent check.
+- **Tests:**
+  1. Round trips for every pair of units, on random values, to 1e-12.
+  2. Vega↔AB offsets equal ZP_AB − ZP_Vega.
+  3. A Jy check against an independent astropy calculation.
+  4. Validation against real Gaia DR3 epoch photometry, where the archive publishes both flux and
+     magnitude per transit: our conversion must reproduce the archive magnitudes to < 1e-4 mag.
+     A small fixture file, a few stars, goes in `tests/data/`.
+
+## D4 · Multi-band data and star identity — proposed (revised after review)
+**Requirement (from review):** every star and every measurement keeps its identity from the raw
+files through every processing step, so the full original information can always be pulled back.
+
+**Identity keys** (never change, present at every tier):
+- **Star:** `source_id` (int64). The Gaia DR4 `source_id`, or the colleague's id in his files.
+- **Measurement:** `(source_id, transit_id, band)`. `transit_id` is Gaia's per-FoV-transit id. If
+  a file has none, the reader assigns a sequential id per source, so the triple stays unique.
+
+**Data tiers:**
+
+| tier | what | format | mutable? |
+|---|---|---|---|
+| 0 · raw | Files exactly as delivered: Gaia archive bulk files, the colleague's files | as delivered | never; a sha256 manifest is recorded on ingest |
+| 1 · ingested | Lossless conversion to our HDF5 schema: every raw column kept, plus canonical units | HDF5 shards + VDS master (D6) | rebuilt only if the ingest code changes |
+| 2 · analysis | Compact: only the columns inference needs, quality-filtered by mask, bucketed and padded for batches | HDF5, bucketed padded arrays (D6) | rebuilt freely |
+| 3 · results | Per-star posteriors and estimates | HDF5 keyed by `source_id` | one file per pipeline run |
+
+**Links between tiers (the "pull back the full information" part):**
+- Tier 1 `/sources` rows record `raw_file` (an index into a `/provenance/raw_files` table of names and
+  checksums) and `raw_row_start`, `raw_row_count`.
+- Tier 2 rows keep `source_id` and `transit_id` per measurement, plus `tier1_file` and
+  `tier1_start`, `tier1_count` per source.
+- Tier 3 rows keep `source_id`, plus the tier-2 file name and the `pipeline_version` (a git hash).
+- `io.lineage(source_id)` returns where a star lives at every tier; `io.load_full(source_id)`
+  returns its tier-1 record with all raw columns.
+- **Nothing is deleted between tiers.** Quality cuts set flag bits or the mask, and every tier
+  stores a `/provenance` group: the code version, the date, the inputs with checksums, and the row
+  counts in and out.
+
+**Multi-band inside an object:** one `LightCurve` per star holds all bands, with a `band` column
+(0 = G, 1 = BP, 2 = RP). `lc.band("G")` returns a single-band view. All three bands are measured at
+the same transit, and later checks of BP/RP amplitude ratios need them together.
+
+## D5 · `Source` dataclass — accepted
+`Source(source_id, ra, dec, *, G, bp_rp, parallax, parallax_error, L, L_error, Teff, Teff_error,
+extra)`. Only `source_id, ra, dec` are required; the rest default to NaN. `extra: dict` holds
+anything else a file provides; a field our code relies on must become a real field. It maps
+one-to-one onto `/sources` in every tier. The sampler takes a `Source` (it needs the position) and
+priors take a `Source` (they need L and Teff).
+
+## D6 · Dataset size and batch access — proposed (revised after review)
+**Size estimate** (to be refined when DR4's format is known):
+- Rows per star: about 80 FoV transits × 3 bands ≈ 240.
+- Tier-2 row: time (8 B) + value (4 B) + error (4 B) + band (1 B) + fov (1 B) + flag (2 B) ≈ 20 B.
+- Per star: ≈ 5 kB before compression.
+- **10⁸ luminous giants ≈ 0.5 TB in tier 2.** All of DR4 (≈ 2×10⁹ sources) ≈ 10 TB, plus tier 1,
+  which is larger because it keeps every raw column.
+
+**Two layouts, one per tier:**
+- **Tier 1, ragged and lossless:** concatenated columns plus `start`/`count` offsets (CSR layout).
+  No wasted space, and a star is one contiguous slice.
+- **Tier 2, bucketed and padded:** stars are grouped by how many epochs they have. Bucket widths are
+  64, 96, 128, 192, 256 and 384 epochs. Each bucket stores fixed-shape arrays `[N_bucket, width]`:
+  ```
+  /bucket_128/source_id   int64   [N]
+  /bucket_128/n_valid     int16   [N]
+  /bucket_128/time        float64 [N, 128]
+  /bucket_128/value       float32 [N, 128]       relative flux (F_ref stored per star and band)
+  /bucket_128/error       float32 [N, 128]
+  /bucket_128/band, fov   uint8   [N, 128]
+  /bucket_128/mask        bool    [N, 128]       True = real measurement
+  /bucket_128/transit_id  int64   [N, 128]       identity is kept (D4)
+  ```
+- **Null convention:** padding is placed at the end of each row, and `mask` is the only authority.
+  - Padded cells hold `value = 0`, `error = 1`, and `time` = the star's last valid time.
+  - Not NaN, because NaN propagates through JAX gradients even under a mask.
+  - Every likelihood must take `mask`, and a test checks that padding does not change any result.
+- **Why buckets:**
+  - Padding everything to one width (≈ 400) would waste about 3× the space, since the typical
+    star has ~80 epochs per band.
+  - Buckets keep the waste under ≈ 25%, and give JAX a handful of fixed shapes, so only a handful
+    of compilations.
+- **Batch access:** a batch is a contiguous slice `[i : i + B]` of one bucket. HDF5 chunks are
+  aligned to batches (e.g. 1024 stars × width), so a read touches whole chunks and does no seeking.
+  Stars are ordered within a bucket by HEALPix pixel, so neighbours share their scanning pattern.
+- **In memory:** `LightCurveSet` wraps either layout. It hands out `LightCurve` views, and
+  `.batches(B)` yields padded arrays plus the mask.
+
+## D7 · The µHz ↔ d⁻¹ conversion — explained, proposed
+- **What `UHZ` is.** Asteroseismology quotes frequencies in **microhertz** (µHz). For example,
+  νmax ≈ 3090 µHz for the Sun and ≈ 1 µHz for luminous giants. Our time stamps are in **days**, so
+  the code works in **cycles per day** (d⁻¹). `UHZ` is the number of cycles per day in one µHz:
+  1 µHz = 10⁻⁶ cycles/s × 86 400 s/day = **0.0864 d⁻¹**, exactly.
+- **What is wrong.**
+  - `seismo.py:23` writes it as `1/11.574074`, i.e. the inverse of "1 d⁻¹ = 11.574074 µHz",
+    rounded. That agrees with 0.0864 to about 1 part in 10⁸, so the effect is negligible, but it
+    is a rounded number where an exact one exists.
+  - The name `UHZ` breaks the naming rules: it reads as "µHz" but means "d⁻¹ per µHz".
+- **Proposal:** in `conventions.py`, define `PER_DAY_PER_MICROHERTZ = 0.0864` and the two functions
+  `microhertz_to_per_day(nu)` and `per_day_to_microhertz(f)`. The code calls the functions
+  instead of multiplying by a constant. The golden test confirms the quoted numbers do not change.
+
+## D8 · `LikelihoodGrid` and the `Posterior` protocol — open
+Undecided. Candidate design kept for the next review:
+- `LikelihoodGrid(axes, log_like, param_names, profiled, method)`; priors are log densities per unit
+  of each axis variable (as `lognormal_prior` already is); `grid + logprior` returns a new grid.
+- A minimal `Posterior` protocol (`log_prob`, `sample`, `map`, `summary`) that MCMC samples and SBI
+  posteriors would also implement.
+- Questions to settle:
+  - Is the protocol introduced now or in M5?
+  - Do grids stay the per-star output once a JAX sampler exists?
+  - Is float32 enough for stored log likelihoods?
+
+Until this is decided, task M1.7 is on hold. It does not block M1.1–M1.6.
+
+## D9 · Documentation is part of done — proposed
+Every new module docstring has:
+1. a one-sentence purpose;
+2. the equations it implements;
+3. a **Symbols** table mapping code names to math;
+4. a pointer to its LaTeX reference section, as a placeholder until M6.
+
+A test checks that every public module docstring has a Symbols section.
+
+---
 
 ## Open questions
-- **Q1** Should `y` default to relative flux or magnitude in files? This depends on what DR4
-  publishes and what the colleague prefers; decide by M3.1. *Lean:* store what the source gives,
-  with `value_kind`, and convert on read.
-- **Q2** Which `Source` fields are required and which optional? *Lean:* only `source_id, ra, dec`
-  are required.
-- **Q3** Do we model per-band amplitude ratios in M1 objects, or leave that to likelihoods (M5)?
-  *Lean:* likelihoods only. Objects just carry the bands.
-- **Q5** VDS caveats to check in M3: source files are referenced by path (use relative paths and
-  keep shards beside the master); the master's global offsets must be rebuilt whenever a shard is
-  added; how h5py's VDS read throughput compares to direct shard reads.
-- **Q6** Shard by source-id range or by HEALPix pixel? HEALPix groups stars by sky position, so the
-  ones sharing a scanning pattern sit together, which helps batching. Source-id range is simpler.
-  Gaia source IDs already encode a HEALPix level-12 index, so we may get both.
-- **Q4** Is float32 enough for `log_like` once SBI and JAX arrive? The current grids are float32
-  and the caches rely on that.
+- **Q1** Which unit do the colleague's files use? *Answer:* whatever he declares in the file's
+  `unit` attribute (D3); the reader converts.
+- **Q2** Which `Source` fields are required? *Answer:* only `source_id, ra, dec` (D5).
+- **Q3** Are per-band amplitude ratios modelled in the objects or in the likelihoods? *Lean:* in the
+  likelihoods (M5); objects only carry the bands.
+- **Q4** Is float32 enough for stored log likelihoods? Part of D8.
+- **Q5** VDS caveats to check in M3:
+  - shards are referenced by path, so keep relative paths;
+  - the global offsets must be rebuilt when a shard is added;
+  - VDS read throughput vs direct shard reads is unmeasured.
+- **Q6** Shard by source-id range or by HEALPix pixel? Gaia source IDs encode a HEALPix level-12
+  index, so sorting by `source_id` may give both.
+- **Q7** Time in tier 2: float64 (8 B) or float32 offset from mission start (4 B)? float32 gives
+  ≈ 20 s precision over 5.5 yr. That is fine for periods of days, but it saves only ~20% of the
+  space. *Lean:* float64.
+- **Q8** Does DR4 epoch photometry come with `transit_id` and per-transit flags in all bands? This
+  decides how much of D4's identity scheme comes for free. Check when the DR4 data model is public.
 
 ## Forward constraints (what later milestones need from M1)
 
 ### JAX backend (performance, gradient-based sampling)
-- Pure functions with explicit `rng` (D2, D6). JAX's functional PRNG keys then map onto the same
-  call signatures.
-- Fixed-shape batches: ragged light curves become padded arrays plus a mask (D5). `jit` and `vmap`
-  need static shapes, so we bucket stars by `n_max`.
-- GP likelihoods have JAX equivalents to evaluate: `celerite2.jax` and `tinygp` (quasiseparable
-  kernels). The `StarModel` protocol must expose its kernel *parameters*, not only a built
-  celerite2 kernel object, so that another backend can rebuild the kernel.
-- Sampling with HMC/NUTS (NumPyro or BlackJAX) needs differentiable log densities in continuous
-  parameters, not just grids. The `Posterior` protocol (D7) leaves room for that.
+- Pure functions with explicit `rng` (D2); JAX's PRNG keys map onto the same signatures.
+- Fixed-shape padded buckets with a mask (D6), so `jit` and `vmap` see a handful of shapes.
+- GP likelihoods have JAX equivalents to evaluate: `celerite2.jax` and `tinygp`. `StarModel` must
+  expose its kernel *parameters*, not only a built celerite2 kernel, so another backend can rebuild
+  the kernel.
+- Unit conversions are pure array functions (D3), so they run inside `jit`.
+- HMC/NUTS (NumPyro, BlackJAX) needs differentiable log densities in continuous parameters; this
+  bears on D8.
 
 ### Simulation-based inference (later version)
-- **Simulator** as a vectorisable function: `simulate(theta, epochs, rng) -> y`, separate from
-  the `StarModel` classes that wrap it. This is the M4 simulator and must not grow hidden state.
-- **Priors** must be *samplable* distributions, not only log densities on a grid. A prior object
-  with both `log_prob` and `sample` belongs in `inference/priors.py` (M2.6).
-- **Parameters** carry one schema for simulator inputs, `Truth` tables and SBI training labels, so
-  the blind-challenge truth file is also a valid SBI test set.
-- **Summary statistics or embeddings** of irregular light curves are needed: a periodogram on a
-  fixed grid, or a learned set or transformer embedding over `(t, y, sigma)`. Padded batches (D5)
-  feed both.
-- **Posteriors** from SBI implement the same `Posterior` protocol (D7), so SBI can be compared
-  directly with the grid and GP approaches in `validation/`.
+- **Simulator** as a vectorisable function `simulate(theta, epochs, rng) -> y`, with no hidden
+  state (M4).
+- **Priors** must be samplable distributions, not only log densities on a grid (M2.6).
+- **One parameter schema** for simulator inputs, truth tables and training labels, so the
+  blind-challenge truth file is also an SBI test set.
+- **Embeddings** of irregular light curves take the tier-2 padded buckets directly (D6).
+- **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
-- 2026-11-07: D9 added. Storage changes from Parquet to sharded HDF5 with a VDS master file
-  (team experience; VDS spans files and disks).
-- 2026-11-07: document opened. Problems P1–P9 and decisions D0–D8 proposed; forward constraints
-  for JAX and SBI recorded.
+- 2026-11-07: first review. P1, P2 and P5 accepted. P3, P4 and P6 revised after your
+  requirements: units tracked everywhere through a `photometry/` subpackage; star identity kept
+  across tiers 0–3; size estimate and bucketed padding. P7 explained. P8 left open.
+- 2026-11-07: D9 storage (old numbering) changed from Parquet to sharded HDF5 with a VDS master
+  file. Its content now lives in D4 and D6.
+- 2026-11-07: document opened. Problems P1–P9 proposed; forward constraints for JAX and SBI recorded.

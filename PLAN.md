@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.0 (review the decisions in `design/M1_core_objects.md`)
+- **Next task:** M1.0 (second review of D3, D4, D6, D7, D9 in `design/M1_core_objects.md`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -59,7 +59,10 @@ src/gaia_asteroseismology/
     sky_coordinates.py      ecliptic/galactic conversions, reference sky positions
   physics/
     scaling_relations.py    νmax, Δν, granulation frequency, mass and radius
-    photometric_noise.py    per-transit σ(G)
+  photometry/
+    photometric_systems.py  bands, zero points (Vega, AB) per data release
+    unit_conversions.py     Gaia flux ↔ Vega/AB mag ↔ Jy ↔ relative flux, with errors
+    noise_model.py          per-transit σ(G)
   stars/
     star_model.py           StarModel protocol
     oscillators.py          stochastically driven damped oscillators (SHO terms), MultiModeStar
@@ -105,7 +108,7 @@ Where existing code goes (moved, not rewritten):
 | `gaia_nsl.py` | `sampling/nominal_scanning_law.py`, `commanded_scanning_law.py`, `data_gaps.py`, `sky_coordinates.py` |
 | `population.py` | `stars/oscillators.py`, `stars/populations.py` |
 | `spectral.py` | `spectral/` |
-| `seismo.py` | `physics/scaling_relations.py`, `physics/photometric_noise.py`, `stars/solar_like.py`, `likelihoods/{sinusoid,gaussian_process}.py`, `inference/priors.py`, `simulation/systematics.py` |
+| `seismo.py` | `physics/scaling_relations.py`, `photometry/noise_model.py`, `stars/solar_like.py`, `likelihoods/{sinusoid,gaussian_process}.py`, `inference/priors.py`, `simulation/systematics.py` |
 | `seismo_mc.py` | `validation/monte_carlo.py`, `validation/recovery_metrics.py` |
 | `hier.py` | `population_inference/` |
 | `common.py` | `paths.py`, `plotting.py`, `sampling/sky_coordinates.py`, `sampling/epochs.py` |
@@ -133,22 +136,23 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
 ### M1 Conventions and core objects
-Design document: [design/M1_core_objects.md](design/M1_core_objects.md) (decisions D0–D9, open questions Q1–Q6).
+Design document: [design/M1_core_objects.md](design/M1_core_objects.md). P1, P2 and P5 are accepted; P3, P4, P6, P7 and P9 are proposed; P8 is open.
 New objects go straight to their final location (see the tree above); old code does not move yet.
-Every task's *done when* includes a module docstring with the equations and a symbol table (D8).
-- [ ] M1.0 Accept or amend decisions D0–D9 in the design document. *Done when:* all are marked accepted and summarised in the Decisions log.
-- [ ] M1.1 `conventions.py`: exact `UHZ = 0.0864`, one `PSD_NORM` with its derivation, the time system. Replace the duplicates in `population.py` and `seismo.py`. *Done when:* there is one definition, a test checks that the PSD integrates to the kernel variance, and the golden test passes.
-- [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng`; `common.Sampler` conforms without changing its random stream (D2). *Done when:* the golden test passes and `seismo_mc` no longer assigns `_S.rng`.
-- [ ] M1.3 `source.py`: `Source` dataclass (D3). *Done when:* unit tests cover required and optional fields.
-- [ ] M1.4 `lightcurve.py`: `LightCurve` = `Epochs` + `y, sigma, band, flag, value_kind`, with flux↔magnitude conversion and `.band()` views (D4). *Done when:* unit tests cover validation, conversion and band selection.
-- [ ] M1.5 `LightCurveSet`: columnar arrays + offsets, `LightCurve` views, `.to_padded(n_max)` (D5). *Done when:* round-trip and padding tests pass.
-- [ ] M1.6 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
-- [ ] M1.7 `inference/posterior.py`: `Posterior` protocol; `likelihoods/likelihood_grid.py`: `LikelihoodGrid` implementing it (1D/2D axes, profiled nuisances, density convention) (D7). The grid functions gain thin wrappers that return it. *Done when:* unit tests pass and the golden test is unchanged.
+Every task's *done when* includes a module docstring with the equations and a Symbols table (D9).
+- [ ] M1.0 Settle the remaining decisions (D3, D4, D6, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
+- [ ] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
+- [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
+- [ ] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
+- [ ] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
+- [ ] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
+- [ ] M1.6 `LightCurveSet` over both layouts: ragged (tier 1) and bucketed padded (tier 2), with `.batches(B)` (D6). *Done when:* round-trip ragged ↔ bucketed preserves every `(source_id, transit_id, band)` and value, and a padding test shows that the mask makes padding invisible.
+- [ ] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
+- [ ] M1.8 *(on hold until D8 is decided)* `LikelihoodGrid` and possibly the `Posterior` protocol.
 
 ### M2 Reorganize into subpackages
 Each task moves one topic, applies the renames for that topic (keeping the old names as aliases until M2.7), updates the imports in `scripts/`, and keeps the regression green. `scripts/` becomes `studies/` at the end.
 - [ ] M2.1 `sampling/`: split `gaia_nsl.py`; `Sampler` → `GaiaDR4Sampler`.
-- [ ] M2.2 `physics/`: scaling relations and photometric noise.
+- [ ] M2.2 `physics/` (scaling relations) and `photometry/noise_model.py` (σ(G)).
 - [ ] M2.3 `stars/`: oscillators, `SolarLikeStar`, populations.
 - [ ] M2.4 `spectral/`: window function, periodograms, bandpowers.
 - [ ] M2.5 `likelihoods/`: sinusoid, Gaussian process, linear marginalisation; grid functions renamed.
@@ -159,8 +163,8 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 - [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`, `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`, `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README and notes; remap cache pickles with a documented script.
 
 ### M3 Data contract (hand-off to the colleague)
-- [ ] M3.1 `io/schema.py`: HDF5 schema v1 as in design decision D9 (`/sources`, `/epochs` columns with `start`/`count` offsets, flag bits, band enum, `schema_version` attribute); truth and estimates files keyed by `source_id`.
-- [ ] M3.2 `io/hdf5.py`: write shards, read a `LightCurveSet` (all or a slice of sources), `build_master()` for the VDS file; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards.
+- [ ] M3.1 `io/schema.py`: HDF5 schema v1 for tiers 1–3 as in design decisions D4 and D6 (`/sources`, ragged `/epochs` with `start`/`count`, bucketed tier-2 arrays, `/provenance`, unit attributes, flag bits, band enum, `schema_version`); truth and estimates files keyed by `source_id`.
+- [ ] M3.2 `io/hdf5.py`: write shards, read a `LightCurveSet` (all or a slice), `build_master()` for the VDS file, `lineage(source_id)` and `load_full(source_id)`; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards, and `lineage` traces a star from tier 3 back to its raw rows.
 - [ ] M3.3 `io/validation.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
 - [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
 - [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
@@ -188,6 +192,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | Restructure by moving code first, rewriting later | The regression test can then prove nothing changed |
 | 2026-11-07 | One living design document per milestone in `design/` | Keeps the reasoning and open questions next to the task list without bloating PLAN.md |
 | 2026-11-07 | Core objects are designed for a later JAX backend and SBI (pure functions, explicit rng, padded batches, `Posterior` protocol) | Avoids rewriting the objects when performance and SBI arrive |
+| 2026-11-07 | M1 build order: Epochs before LightCurve (design D1) | A light curve is epochs plus values |
+| 2026-11-07 | Randomness is always passed explicitly; no object owns a generator (D2) | Removes the generator swapping in `seismo_mc`; matches JAX PRNG keys; golden numbers unchanged |
+| 2026-11-07 | Star properties live in a `Source` dataclass (D5) | Typed fields for sampler and priors; maps onto `/sources` |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
 ## Done log
