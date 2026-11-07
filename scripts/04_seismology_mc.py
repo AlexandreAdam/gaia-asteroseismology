@@ -26,7 +26,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
-from gaia_asteroseismology.seismo import (UHZ, freq_grid, lognormal_prior, loguniform_prior, ls_grid, dnu_scan,
+from gaia_asteroseismology.conventions import per_day_to_microhertz
+from gaia_asteroseismology.seismo import (freq_grid, lognormal_prior, loguniform_prior, ls_grid, dnu_scan,
                     dnu_of_numax)
 from gaia_asteroseismology.seismo_mc import run, success
 
@@ -127,7 +128,7 @@ def main():
         a.set_xscale("log")
         a.set_ylim(0, 1.05)
         a.set_title(f"{name} ($\\beta={beta:.0f}^\\circ$), $n\\approx{np.median([r['n'] for r in R]):.0f}$")
-        a.axvline(11.574 / 1.54, color="0.6", ls=":", lw=1)
+        a.axvline(per_day_to_microhertz(1) / 1.54, color="0.6", ls=":", lw=1)
     for a in ax[-1]:
         a.set_xlabel(r"$1/\nu_{\max}$ [d]")
     for a in ax[:, 0]:
@@ -172,21 +173,21 @@ def main():
             for r in R:
                 f = f_hat(r, m)
                 modes = r["numax"] + np.array([-1, 0, 1]) * r["dnu"]
-                off.append((f - modes[np.argmin(np.abs(f - modes))]) / UHZ)
+                off.append(per_day_to_microhertz(f - modes[np.argmin(np.abs(f - modes))]))
             off = np.array(off)
             a = ax[i, j]
             a.hist(np.clip(off, -0.79, 0.79), bins=bins, color=COLORS[0 if i else 5], alpha=0.85)
             for k in (-2, -1, 1, 2):
-                a.axvline(k / 62.9 / UHZ, color=COLORS[3], ls=":", lw=1)
+                a.axvline(per_day_to_microhertz(k / 62.9), color=COLORS[3], ls=":", lw=1)
             for k in (-1, 1):
-                a.axvline(k / 365.25 / UHZ, color=COLORS[2], ls="--", lw=0.8)
+                a.axvline(per_day_to_microhertz(k / 365.25), color=COLORS[2], ls="--", lw=0.8)
             name = dict((mm, n) for n, mm, _ in REGIONS)[mac]
             a.set_title(f"{lab}: {name}", loc="left", fontsize=11)
-            a.text(0.98, 0.9, f"{100 * np.mean(np.abs(off) < 0.6 * 1 / 62.9 / UHZ):.0f}\\% within $\\pm0.6/63$\\,d$^{-1}$",
+            a.text(0.98, 0.9, f"{100 * np.mean(np.abs(off) < per_day_to_microhertz(0.6 / 62.9)):.0f}\\% within $\\pm0.6/63$\\,d$^{-1}$",
                    transform=a.transAxes, ha="right", fontsize=10)
             if j == 0:
                 a.set_ylabel("stars")
-            num[f"onMode{'LS' if m == 'ls' else 'GPS'}{mac}"] = f"{100 * np.mean(np.abs(off) < 0.6 / 62.9 / UHZ):.0f}"
+            num[f"onMode{'LS' if m == 'ls' else 'GPS'}{mac}"] = f"{100 * np.mean(np.abs(off) < per_day_to_microhertz(0.6 / 62.9)):.0f}"
             num[f"farHigh{'LS' if m == 'ls' else 'GPS'}{mac}"] = f"{100 * np.mean(off > 0.79):.0f}"
     for a in ax[-1]:
         a.set_xlabel(r"$\hat\nu - \nu_{\rm nearest\ mode}$ [$\mu$Hz] (clipped at $\pm0.8$)")

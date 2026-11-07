@@ -24,7 +24,8 @@ import matplotlib.pyplot as plt
 import celerite2
 
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
-from gaia_asteroseismology.seismo import UHZ, freq_grid, seismic_kernel, dnu_of_numax
+from gaia_asteroseismology.conventions import per_day_to_microhertz
+from gaia_asteroseismology.seismo import freq_grid, seismic_kernel, dnu_of_numax
 from gaia_asteroseismology.seismo_mc import success
 from gaia_asteroseismology.hier import (Psi, NAMES, simulate_physics, grid_components, compress, pad, estep, run_em,
                   run_px_em, run_squarem, run_lbfgs, run_online_em, log_marginal, log_posterior_psi,
@@ -438,14 +439,14 @@ for j, i in enumerate(picks):
         pr = (1 - psi.eta) * np.exp(-0.5 * ((lnu - m) / sd) ** 2) / sd
         sdo = np.sqrt(sd**2 + SIG_OUT**2)
         pr = pr + psi.eta * np.exp(-0.5 * ((lnu - m) / sdo) ** 2) / sdo
-        b_.plot(fr / UHZ, pr / pr.max(), color=col, ls=ls, lw=1.4, label=lab)
-    b_.plot(fr / UHZ, np.exp(prof - prof.max()), color="0.55", lw=0.8, label="likelihood")
+        b_.plot(per_day_to_microhertz(fr), pr / pr.max(), color=col, ls=ls, lw=1.4, label=lab)
+    b_.plot(per_day_to_microhertz(fr), np.exp(prof - prof.max()), color="0.55", lw=0.8, label="likelihood")
     for jm in (-1, 1):
-        b_.axvline((r["numax"] + jm * r["dnu"]) / UHZ, color="k", lw=0.6, ls=":")
-    b_.axvline(r["numax"] / UHZ, color="k", lw=1.2, ls=":", label=r"true modes ($\nu_{\max}$ thick)")
+        b_.axvline(per_day_to_microhertz(r["numax"] + jm * r["dnu"]), color="k", lw=0.6, ls=":")
+    b_.axvline(per_day_to_microhertz(r["numax"]), color="k", lw=1.2, ls=":", label=r"true modes ($\nu_{\max}$ thick)")
     nu_n = POST["naive prior"]["nu"][i]
-    b_.axvline(nu_n / UHZ, color=COLORS[2], lw=1.2, ls="-.", label="naive posterior max")
-    b_.axvline(nu_h / UHZ, color=COLORS[3], lw=1.5, label="hierarchical posterior max")
+    b_.axvline(per_day_to_microhertz(nu_n), color=COLORS[2], lw=1.2, ls="-.", label="naive posterior max")
+    b_.axvline(per_day_to_microhertz(nu_h), color=COLORS[3], lw=1.5, label="hierarchical posterior max")
     b_.set_xscale("log")
     b_.set_xlim(0.02, 4.6)
     b_.set_ylim(0, 1.1)

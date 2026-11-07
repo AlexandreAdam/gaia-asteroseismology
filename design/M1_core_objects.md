@@ -258,6 +258,9 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.1 done. The √(8π) PSD factor is confirmed numerically: ∫P(f)df = k(0) to 1e-3
+  for three star models. The exact µHz factor changed none of the 85 golden numbers or the
+  331 numbers from steps 04 and 06.
 - 2026-11-07: D3, D4, D7 and D9 accepted (M1.0). Only D8 remains open.
 - 2026-11-07: D6 accepted. Ragged CSR on disk in both tiers, tier 2 sorted by row count
   within each shard, padding only per batch in memory. Benchmarked; bucketed on-disk padding

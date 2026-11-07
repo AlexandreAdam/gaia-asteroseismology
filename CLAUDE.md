@@ -20,7 +20,8 @@ first paper.
 - Notes: `cd notes && latexmk -pdf <name>.tex`
 
 ## Conventions
-- Frequencies in d⁻¹ internally; µHz only for display (`UHZ` converts). Time is TCB days since
+- Frequencies in d⁻¹ internally; µHz only for display, via `conventions.microhertz_to_per_day` /
+  `per_day_to_microhertz`. All units, the time system and the PSD normalisation live in `conventions.py`. Time is TCB days since
   2010.0. PSDs are one-sided, in cycles per day.
 - Scripts write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
   `$GAIA_SEISMO_ROOT` if set. Tests set it to a temp dir so the working tree is never touched.

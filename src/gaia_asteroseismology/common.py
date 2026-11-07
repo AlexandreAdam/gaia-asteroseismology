@@ -9,6 +9,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import scienceplots  # noqa: F401  (registers the 'science' style)
 
+from .conventions import DAYS_PER_JULIAN_YEAR
 from .gaia_nsl import (NominalScanningLaw, lonlat_to_xyz, dr3_gaps)
 
 # Outputs go to <repo>/figures, <repo>/data and <repo>/notes. Override the root with
@@ -20,7 +21,7 @@ NOTES = ROOT / "notes"
 for d in (FIG, DATA, NOTES):
     d.mkdir(exist_ok=True)
 
-YEAR = 365.25
+YEAR = DAYS_PER_JULIAN_YEAR
 
 
 def n_procs():

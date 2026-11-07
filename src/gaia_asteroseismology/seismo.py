@@ -1,8 +1,8 @@
 """
 Single-star asteroseismology toolkit for sparse Gaia-like sampling.
 
-Units: time in days, frequency in d^-1 (1 d^-1 = 11.574 uHz); PSDs one-sided,
-k(tau) = int_0^inf P(f) cos(2 pi f tau) df (same convention as population.py).
+Units: time in days, frequency in d^-1; PSDs one-sided in cycles per day
+(conventions.py defines the units, the µHz conversion and the PSD normalisation).
 
 Contents
   * scaling relations (Delta nu, granulation) and a toy solar-like luminous giant
@@ -20,19 +20,18 @@ import numpy as np
 import celerite2
 from celerite2 import terms
 
-UHZ = 1.0 / 11.574074          # 1 uHz in d^-1
-PSD_NORM = np.sqrt(8 * np.pi)
+from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
 
 
 # ---------------------------------------------------------------- scaling relations
 def dnu_of_numax(numax):
     """Large separation from nu_max (Stello et al. 2009 fit, uHz), in d^-1."""
-    return 0.263 * (numax / UHZ) ** 0.772 * UHZ
+    return microhertz_to_per_day(0.263 * per_day_to_microhertz(numax) ** 0.772)
 
 
 def gran_of_numax(numax):
     """Characteristic granulation frequency (Kallinger et al. 2014, b_1), in d^-1."""
-    return 0.317 * (numax / UHZ) ** 0.97 * UHZ
+    return microhertz_to_per_day(0.317 * per_day_to_microhertz(numax) ** 0.97)
 
 
 def sigma_G(G):
@@ -78,7 +77,7 @@ class SeismicStar:
         return k
 
     def psd(self, f):
-        return PSD_NORM * self.kernel().get_psd(2 * np.pi * np.asarray(f))
+        return one_sided_psd(self.kernel(), f)
 
 
 def draw_star(rng, P_range=(5.0, 500.0), Q_range=(5.0, 100.0), amp=1.0, dnu_scatter_dex=0.02, **kw):

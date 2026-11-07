@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.1 (`conventions.py`)
+- **Next task:** M1.2 (`sampling/epochs.py`: `Epochs` and the `Sampler` protocol)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -140,7 +140,7 @@ Design document: [design/M1_core_objects.md](design/M1_core_objects.md). All dec
 New objects go straight to their final location (see the tree above); old code does not move yet.
 Every task's *done when* includes a module docstring with the equations and a Symbols table (D9).
 - [x] M1.0 Settle the remaining decisions (D3, D4, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
-- [ ] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
+- [x] M1.1 `conventions.py`: `PER_DAY_PER_MICROHERTZ = 0.0864`, `microhertz_to_per_day` / `per_day_to_microhertz`, one `PSD_NORM` with its derivation, the time system (D7). Replace `UHZ` and the duplicate `PSD_NORM`s. *Done when:* a test checks that the PSD integrates to the kernel variance, and the golden test passes.
 - [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
 - [ ] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
 - [ ] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
@@ -208,7 +208,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 |---|---|---|
 | 2026-11-07 | Baseline (tag `v0.0-scripts`) | `0e97d17` |
 | 2026-11-07 | M0.2–M0.4 plan, workflow, test harness | `79ee017` |
-| 2026-11-07 | M1.0 M1 design accepted (D8 open) | see `git log --grep "^M1.0"` |
+| 2026-11-07 | M1.0 M1 design accepted (D8 open) | `da0c1d3` |
+| 2026-11-07 | M1.1 `conventions.py`; `UHZ` and duplicate `PSD_NORM` removed; golden and steps 04/06 numbers unchanged | see `git log --grep "^M1.1"` |
 
 ## Parking lot
 Ideas not yet scheduled:

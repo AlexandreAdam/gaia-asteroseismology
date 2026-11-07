@@ -7,8 +7,7 @@ amplitude a_k. The population law fixes the distribution of (P_1, ratios, Q, a).
 Defaults are loosely semi-regular / Mira-like long-period variables (LPVs), the
 classes of interest here; change the dataclass for other classes.
 
-PSD convention used throughout this package: one-sided, cycles per day,
-    k(tau) = int_0^inf P(f) cos(2 pi f tau) df,   P(f) = sqrt(8 pi) S_celerite(2 pi f).
+PSDs are one-sided, in cycles per day (see conventions.py for the derivation).
 """
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ import numpy as np
 import celerite2
 from celerite2 import terms
 
-PSD_NORM = np.sqrt(8 * np.pi)
+from .conventions import one_sided_psd
 
 
 @dataclass
@@ -35,7 +34,7 @@ class Star:
         return k
 
     def psd(self, f):
-        return PSD_NORM * self.kernel().get_psd(2 * np.pi * np.asarray(f))
+        return one_sided_psd(self.kernel(), f)
 
     def acf(self, tau):
         return self.kernel().get_value(np.asarray(tau, float))

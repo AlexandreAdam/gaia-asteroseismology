@@ -15,7 +15,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, Sampler, style, save_numbers
-from gaia_asteroseismology.seismo import (UHZ, SeismicStar, dnu_of_numax, gran_of_numax, sigma_G, simulate,
+from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
+from gaia_asteroseismology.seismo import (SeismicStar, dnu_of_numax, gran_of_numax, sigma_G, simulate,
                     freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
                     nuisance_matrix)
 from gaia_asteroseismology.spectral import expected_periodogram
@@ -37,7 +38,7 @@ def save(fig, name):
 
 def inv(x):
     with np.errstate(divide="ignore"):
-        return 11.574 / np.asarray(x, float)
+        return 1.0 / microhertz_to_per_day(np.asarray(x, float))
 
 
 # ===================================================================== s01 Kepler-like spectra
@@ -171,7 +172,7 @@ lines = [(1 / YEAR, r"1/yr", COLORS[5]), (F_PREC, r"1/63\,d (precession)", COLOR
          (1 / 2005, r"$1/T$ (DR4 resolution)", COLORS[4])]
 cross = {}
 for f, lab, c in lines:
-    fu = f / UHZ
+    fu = per_day_to_microhertz(f)
     ax.axhline(fu, color=c, ls="--", lw=1.3)
     ax.text(0.055, fu * 1.12, lab, color=c, fontsize=10)
     nx = (fu / 0.263) ** (1 / 0.772)
@@ -186,22 +187,22 @@ top = ax.secondary_xaxis("top", functions=(inv, inv))
 top.set_xlabel(r"period $1/\nu_{\max}$ [d]")
 save(fig, "s03_alias_vs_dnu")
 num.update(numaxCrossPrec=f"{cross[lines[1][1]]:.2f}", numaxCrossTwoPrec=f"{cross[lines[2][1]]:.2f}",
-           PCrossPrec=f"{11.574 / cross[lines[1][1]]:.0f}", PCrossTwoPrec=f"{11.574 / cross[lines[2][1]]:.1f}",
-           resUHz=f"{1 / 2005 / UHZ * 1e3:.1f}")
+           PCrossPrec=f"{1 / microhertz_to_per_day(cross[lines[1][1]]):.0f}", PCrossTwoPrec=f"{1 / microhertz_to_per_day(cross[lines[2][1]]):.1f}",
+           resUHz=f"{per_day_to_microhertz(1 / 2005) * 1e3:.1f}")
 
 # ===================================================================== s04 Kepler vs Gaia view
 SNR = 4.0
 sig = 1 / SNR
-star = SeismicStar(numax=1.0 * UHZ, amp=1.0, Q=30.0)
+star = SeismicStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0)
 fu = np.linspace(0.02, 3.0, 3000)            # uHz
-fd = fu * UHZ
+fd = microhertz_to_per_day(fu)
 fig, ax = plt.subplots(4, 1, figsize=(9, 9.5), sharex=True)
 ax[0].plot(fu, star.psd(fd), color=COLORS[0])
 ax[0].set_ylabel(r"$P(f)$")
 ax[0].set_title(r"(a) true spectrum: modes at $\nu_{\max}$, $\nu_{\max}\pm\Delta\nu$, granulation"
                 r" ($\approx$ what a 4-yr continuous light curve gives)", loc="left", fontsize=11)
 for a in ax:
-    for fm in star.mode_freqs / UHZ:
+    for fm in per_day_to_microhertz(star.mode_freqs):
         a.axvline(fm, color="0.6", lw=0.8, ls=":")
 for a, key, lab in zip(ax[1:], ["ecl0", "b45", "b70"], ["(b)", "(c)", "(d)"]):
     t = TIMES[key]
@@ -210,8 +211,8 @@ for a, key, lab in zip(ax[1:], ["ecl0", "b45", "b70"], ["(b)", "(c)", "(d)"]):
     y = simulate(star, t, sig, rng)
     _, pd_ = None, None
     from gaia_asteroseismology.spectral import dirty_periodogram
-    fp, per = dirty_periodogram(t, y, 3.0 * UHZ, oversample=10)
-    a.plot(fp / UHZ, per, color=COLORS[3], lw=0.6, alpha=0.8, label="one realisation")
+    fp, per = dirty_periodogram(t, y, microhertz_to_per_day(3.0), oversample=10)
+    a.plot(per_day_to_microhertz(fp), per, color=COLORS[3], lw=0.6, alpha=0.8, label="one realisation")
     a.plot(fu, E, color="k", lw=1.2, label="expected periodogram")
     a.set_ylabel("power")
     a.set_title(f"{lab} Gaia DR4, {POS[key]['name']} {POS[key]['coord']}, $n={t.size}$", loc="left", fontsize=11)
@@ -221,7 +222,7 @@ fig.tight_layout()
 save(fig, "s04_kepler_vs_gaia")
 
 # ===================================================================== s05 single-star likelihoods
-star = SeismicStar(numax=1.0 * UHZ, amp=1.0, Q=30.0, dnu_factor=1.03)
+star = SeismicStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0, dnu_factor=1.03)
 prior_c = star.numax * 10 ** 0.08
 fig, ax = plt.subplots(3, 2, figsize=(12, 8.5), sharex=True)
 t_ls = {}
@@ -235,12 +236,12 @@ for j, key in enumerate(["ecl0", "b70"]):
              "GP, seismic template": gp_grid(t, y, sig, fr, model="seismic")}
     for i, (name, L) in enumerate(grids.items()):
         a = ax[i, j]
-        a.plot(fr / UHZ, L - L.max(), color=COLORS[0], lw=0.9, label=r"$\log L$")
+        a.plot(per_day_to_microhertz(fr), L - L.max(), color=COLORS[0], lw=0.9, label=r"$\log L$")
         lpost = L + lp
-        a.plot(fr / UHZ, lpost - lpost.max(), color=COLORS[3], lw=1.1, ls="--",
+        a.plot(per_day_to_microhertz(fr), lpost - lpost.max(), color=COLORS[3], lw=1.1, ls="--",
                label=r"$\log L$ + log prior (0.2 dex)")
-        a.plot(fr[np.argmax(lpost)] / UHZ, 0, "v", color=COLORS[3], ms=9)
-        for fm in star.mode_freqs / UHZ:
+        a.plot(per_day_to_microhertz(fr[np.argmax(lpost)]), 0, "v", color=COLORS[3], ms=9)
+        for fm in per_day_to_microhertz(star.mode_freqs):
             a.axvline(fm, color="k", lw=0.8, ls=":")
         a.set_ylim(-30, 3)
         if j == 0:
@@ -269,9 +270,9 @@ panels = [("(a) systematics + noise only, plain fit", noise_only + sys, None),
 fig, ax = plt.subplots(4, 1, figsize=(9, 9), sharex=True)
 for a, (title, yy, XX) in zip(ax, panels):
     L = ls_grid(t, yy, sig, fr, X=XX)
-    a.plot(fr / UHZ, L, color=COLORS[0], lw=0.8)
-    a.axvline(star.numax / UHZ, color=COLORS[3], lw=1, ls=":")
-    a.plot(fr[np.argmax(L)] / UHZ, L.max(), "v", color=COLORS[3], ms=8)
+    a.plot(per_day_to_microhertz(fr), L, color=COLORS[0], lw=0.8)
+    a.axvline(per_day_to_microhertz(star.numax), color=COLORS[3], lw=1, ls=":")
+    a.plot(per_day_to_microhertz(fr[np.argmax(L)]), L.max(), "v", color=COLORS[3], ms=8)
     a.set_ylabel(r"$\Delta\log L$")
     a.set_title(title, loc="left", fontsize=11)
 ax[-1].set_xlabel(r"frequency [$\mu$Hz]")

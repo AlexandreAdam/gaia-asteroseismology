@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from scipy.integrate import solve_ivp, cumulative_trapezoid
 
-JD_REF = 2455197.5  # 2010-01-01
+from .conventions import TIME_REFERENCE_JD as JD_REF  # 2010-01-01 TCB
 
 
 def obmt2tcb(obmt_rev):
