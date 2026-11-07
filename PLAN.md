@@ -13,7 +13,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Goals
 
 1. **Modular by mathematical role.** Each subpackage is one topic: sampling, physics, star models,
-   spectral analysis, likelihoods, inference and validation. Each module's docstring states what
+   spectral analysis, likelihoods, inference and validation, all named in whole words (see Naming rules). Each module's docstring states what
    it computes, with equations, and cites its section in the LaTeX reference.
 2. **Real objects instead of dicts.** `LightCurve`, `Epochs`, `StarModel`, `LikelihoodGrid` and
    `Truth`/`Estimates` tables, so that DR4 epoch photometry and foreign simulations can flow
@@ -28,37 +28,97 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Target structure
 
+### Naming rules
+Names are the first layer of documentation: the MkDocs navigation and the LaTeX reference
+sections are generated from them.
+1. **Modules and subpackages use whole words** that say what the code computes: `scaling_relations.py`,
+   not `scaling.py`; `hierarchical_model.py`, not `hier.py`. No abbreviations in file names.
+2. **Subpackages are nouns for a topic** (`sampling`, `simulation`, `likelihoods`), and each one maps
+   to one section of the LaTeX reference and one page of the docs.
+3. **Classes are spelled-out nouns** (`Hyperparameters`, not `Psi`; `SolarLikeStar`, not `SeismicStar`).
+4. **Functions are verbs or the quantity they return**: `sinusoid_loglike_grid()`, `e_step()`,
+   `large_separation()`.
+5. **Variables may use the paper's symbols** (`numax`, `dnu`, `Q`, `psd`, `T`), because they map
+   one-to-one onto the LaTeX notation. Each module docstring lists the symbols it uses.
+6. **Study scripts are named after the question they answer**, with a number for run order.
+
 ```
 src/gaia_asteroseismology/
-  conventions.py   units (d⁻¹ ↔ µHz), time system (TCB days since 2010.0), one-sided PSD norm
-  lightcurve.py    LightCurve, LightCurveSet
-  io/              schema.py (Parquet schema v1), parquet.py, validate.py (+ CLI)
-  sampling/        base.py (Epochs, Sampler), scanlaw.py, commanded.py, gaps.py, sky.py
-  physics/         scaling.py (νmax, Δν, granulation, M/R), noise.py (σ(G))
-  models/          oscillator.py, seismic.py, population.py   (StarModel protocol)
-  simulate/        generative.py, systematics.py, outliers.py
-  spectral/        window.py, periodogram.py, bandpower.py
-  likelihood/      grid.py (LikelihoodGrid), sinusoid.py, gp.py, nuisance.py
-  inference/       priors.py, single_star.py, hierarchical/{model,compression,em,optimize,online}.py
-  validation/      metrics.py, montecarlo.py, challenge.py
+  conventions.py            units (d⁻¹ ↔ µHz), time system (TCB days since 2010.0), PSD normalisation
+  lightcurve.py             LightCurve, LightCurveSet
+  io/
+    schema.py               Parquet schema v1 (light curves, truth, estimates)
+    parquet.py              read / write
+    validation.py           file checks (+ CLI `gaia-seismo validate FILE`)
+  sampling/
+    epochs.py               Epochs, Sampler protocol
+    nominal_scanning_law.py analytic Gaia scanning law, FoV transits
+    commanded_scanning_law.py   ESA commanded law (via gaiaunlimited)
+    data_gaps.py            DR3 gap list, random transit loss
+    sky_coordinates.py      ecliptic/galactic conversions, reference sky positions
+  physics/
+    scaling_relations.py    νmax, Δν, granulation frequency, mass and radius
+    photometric_noise.py    per-transit σ(G)
+  stars/
+    star_model.py           StarModel protocol
+    oscillators.py          stochastically driven damped oscillators (SHO terms), MultiModeStar
+    solar_like.py           SolarLikeStar: modes spaced by Δν(νmax) + granulation
+    populations.py          OscillatorPopulation, toy luminous-giant draws
+  simulation/
+    light_curves.py         StarModel + Epochs + noise → LightCurve, Truth
+    systematics.py          FoV offsets, scan-angle terms
+    outliers.py             outlier injection
+  spectral/
+    window_function.py
+    periodograms.py
+    bandpowers.py           bandpower templates, Fisher matrix
+  likelihoods/
+    likelihood_grid.py      LikelihoodGrid
+    sinusoid.py             sinusoid least squares (generalised Lomb–Scargle)
+    gaussian_process.py     SHO and solar-like GP likelihoods, Δν scan, 2D grid
+    linear_marginalization.py   marginalising linear nuisance terms (Woodbury)
+  inference/
+    priors.py               νmax priors (log-normal, log-uniform, from L and Teff)
+    single_star.py          LightCurveSet → estimates table
+  population_inference/
+    hierarchical_model.py   Hyperparameters, scaling-relation population model
+    likelihood_compression.py   Gaussian-mixture compression of per-star grids
+    expectation_maximization.py EM, PX-EM, SQUAREM, online EM
+    gradient_optimization.py    L-BFGS on the marginal likelihood
+  validation/
+    recovery_metrics.py     success / on-mode criteria
+    monte_carlo.py          parallel recovery experiments
+    blind_challenge.py      score estimates against a truth file
   plotting.py, paths.py
-studies/           the six numbered steps (now in scripts/), as thin users of the API
-tests/             unit tests + golden-number regression
-docs/              MkDocs site
-notes/reference/   LaTeX math reference;  notes/studies/  the three existing notes
+studies/                    the six steps, renamed (see M2.8)
+tests/                      unit tests + golden-number regression
+docs/                       MkDocs site
+notes/reference/            LaTeX math reference;   notes/studies/   the three existing notes
 ```
 
 Where existing code goes (moved, not rewritten):
 
 | now | goes to |
 |---|---|
-| `gaia_nsl.py` | `sampling/` |
-| `population.py` | `models/population.py`, `models/oscillator.py` |
+| `gaia_nsl.py` | `sampling/nominal_scanning_law.py`, `commanded_scanning_law.py`, `data_gaps.py`, `sky_coordinates.py` |
+| `population.py` | `stars/oscillators.py`, `stars/populations.py` |
 | `spectral.py` | `spectral/` |
-| `seismo.py` | `physics/scaling.py`, `physics/noise.py`, `models/seismic.py`, `likelihood/{sinusoid,gp}.py`, `inference/priors.py`, `simulate/systematics.py` |
-| `seismo_mc.py` | `validation/montecarlo.py`, `validation/metrics.py` |
-| `hier.py` | `inference/hierarchical/` |
-| `common.py` | `paths.py`, `plotting.py`, `sampling/sky.py`, `sampling/base.py` |
+| `seismo.py` | `physics/scaling_relations.py`, `physics/photometric_noise.py`, `stars/solar_like.py`, `likelihoods/{sinusoid,gaussian_process}.py`, `inference/priors.py`, `simulation/systematics.py` |
+| `seismo_mc.py` | `validation/monte_carlo.py`, `validation/recovery_metrics.py` |
+| `hier.py` | `population_inference/` |
+| `common.py` | `paths.py`, `plotting.py`, `sampling/sky_coordinates.py`, `sampling/epochs.py` |
+
+Renames (done in the M2 task that moves the code; old names kept as aliases until M2.7):
+
+| now | becomes |
+|---|---|
+| `Psi` | `Hyperparameters` |
+| `SeismicStar`, `seismic_kernel` | `SolarLikeStar`, `solar_like_kernel` |
+| `population.Star` | `MultiModeStar` |
+| `ls_grid`, `gp_grid`, `gp_grid2d` | `sinusoid_loglike_grid`, `gp_loglike_grid`, `gp_loglike_grid_2d` |
+| `dnu_of_numax`, `gran_of_numax` | `large_separation`, `granulation_frequency` |
+| `estep`, `mstep` | `e_step`, `m_step` |
+| `common.Sampler` | `GaiaDR4Sampler` |
 
 ## Milestones
 
@@ -71,39 +131,39 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
 ### M1 Conventions and core objects
-New modules sit next to the old ones; nothing moves yet.
+New objects go straight to their final location (see the tree above); old code does not move yet.
 - [ ] M1.1 `conventions.py`: `UHZ`, d⁻¹↔µHz helpers, one `PSD_NORM` with its derivation in the docstring, time-system constants. Replace the two duplicate `PSD_NORM`s (`population.py`, `seismo.py`). *Done when:* there is one definition, and a unit test checks that the PSD integrates to the kernel variance.
-- [ ] M1.2 `LightCurve` (frozen dataclass): `source_id, t, y, sigma, band, fov, psi, flag, meta`, validated on construction (sorted t, matching lengths, finite values), with `.T`, `.n`, `.select(band=…)` and `.mask(flags)`. *Done when:* its unit tests pass.
+- [ ] M1.2 `lightcurve.py`: `LightCurve` (frozen dataclass): `source_id, t, y, sigma, band, fov, psi, flag, meta`, validated on construction (sorted t, matching lengths, finite values), with `.T`, `.n`, `.select(band=…)` and `.mask(flags)`. *Done when:* its unit tests pass.
 - [ ] M1.3 `LightCurveSet`: iterate, index by `source_id`, `from_records`/`to_records`. *Done when:* round-trip unit test passes.
-- [ ] M1.4 `Epochs` and the `Sampler` protocol; `common.Sampler` implements it, and `epochs()` returns `Epochs`. *Done when:* the regression test passes.
-- [ ] M1.5 `StarModel` protocol (`.kernel()`, `.psd(f)`, `.params`); `population.Star` and `seismo.SeismicStar` conform to it. *Done when:* a test checks `psd` against the kernel for both.
-- [ ] M1.6 `LikelihoodGrid`: axes, logL, method and meta; `+ logprior`, `.posterior()`, `.map()`, `.save`/`.load`. `ls_grid`/`gp_grid` gain thin wrappers that return it. *Done when:* unit tests pass and the regression is unchanged.
+- [ ] M1.4 `sampling/epochs.py`: `Epochs` and the `Sampler` protocol; `common.Sampler` implements it, and `epochs()` returns `Epochs`. *Done when:* the regression test passes.
+- [ ] M1.5 `stars/star_model.py`: `StarModel` protocol (`.kernel()`, `.psd(f)`, `.params`); `population.Star` and `seismo.SeismicStar` conform to it. *Done when:* a test checks `psd` against the kernel for both.
+- [ ] M1.6 `likelihoods/likelihood_grid.py`: `LikelihoodGrid` with axes, logL, method and meta; `+ logprior`, `.posterior()`, `.map()`, `.save`/`.load`. `ls_grid`/`gp_grid` gain thin wrappers that return it. *Done when:* unit tests pass and the regression is unchanged.
 
 ### M2 Reorganize into subpackages
-Each task moves one topic, updates the imports in `scripts/`, and keeps the regression green. `scripts/` becomes `studies/` at the end.
-- [ ] M2.1 `sampling/` (scan law, commanded law, gaps, sky helpers, Epochs/Sampler).
-- [ ] M2.2 `physics/` (scaling relations, σ(G)).
-- [ ] M2.3 `models/` (oscillator, seismic template, populations).
-- [ ] M2.4 `spectral/`.
-- [ ] M2.5 `likelihood/` (sinusoid, GP, nuisance marginalisation, grid).
-- [ ] M2.6 `inference/` (priors; `hierarchical/` split into model, compression, em, optimize, online).
-- [ ] M2.7 `validation/` (metrics, Monte Carlo), `paths.py`, `plotting.py`; delete the old flat modules.
+Each task moves one topic, applies the renames for that topic (keeping the old names as aliases until M2.7), updates the imports in `scripts/`, and keeps the regression green. `scripts/` becomes `studies/` at the end.
+- [ ] M2.1 `sampling/`: split `gaia_nsl.py`; `Sampler` → `GaiaDR4Sampler`.
+- [ ] M2.2 `physics/`: scaling relations and photometric noise.
+- [ ] M2.3 `stars/`: oscillators, `SolarLikeStar`, populations.
+- [ ] M2.4 `spectral/`: window function, periodograms, bandpowers.
+- [ ] M2.5 `likelihoods/`: sinusoid, Gaussian process, linear marginalisation; grid functions renamed.
+- [ ] M2.6 `inference/priors.py` and `population_inference/` (split `hier.py`; `Psi` → `Hyperparameters`, `estep` → `e_step`).
+- [ ] M2.7 `validation/`, `paths.py`, `plotting.py`; delete the old flat modules and the temporary name aliases.
 
 Lint: the original modules have 23 ruff findings (semicolon statements, import order, `zip` without `strict`, two unused imports). Fix each module's findings when it moves, so `ruff check src` is clean at the end of M2.
-- [ ] M2.8 `scripts/` → `studies/`; README layout updated; cache pickles remapped with a documented script.
+- [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`, `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`, `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README and notes; remap cache pickles with a documented script.
 
 ### M3 Data contract (hand-off to the colleague)
 - [ ] M3.1 `io/schema.py`, Parquet schema v1. Light curves as a long table `(source_id, transit_id, band, time, value, value_kind, error, fov, scan_angle, flag)`; truth and estimates tables; a schema version in the file metadata.
 - [ ] M3.2 `io/parquet.py`: read/write `LightCurveSet`, truth and estimates.
-- [ ] M3.3 `io/validate.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
+- [ ] M3.3 `io/validation.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
 - [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
 - [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
 
 ### Later milestones (broken into tasks when we reach them)
-- **M4 Generative simulator:** `simulate/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
+- **M4 Generative simulator:** `simulation/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
 - **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
-- **M7 Blind challenge round 1:** ingest, run, score with `validation/challenge.py`, write up.
+- **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands), batching/JAX, throughput.
 
 ## Decisions log
@@ -116,6 +176,7 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 | 2026-11-07 | Docs: LaTeX math reference + MkDocs site | Derivations in LaTeX, API and tutorials browsable |
 | 2026-11-07 | Commit directly to `main`, small commits, tests green | Single developer for now; PLAN.md gives the trail |
 | 2026-11-07 | Restructure by moving code first, rewriting later | The regression test can then prove nothing changed |
+| 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
 ## Done log
 

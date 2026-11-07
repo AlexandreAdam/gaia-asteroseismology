@@ -21,5 +21,7 @@ first paper.
   2010.0. PSDs are one-sided, in cycles per day.
 - Scripts write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
   `$GAIA_SEISMO_ROOT` if set. Tests set it to a temp dir so the working tree is never touched.
+- Naming: whole words for modules, subpackages and classes; variables may use the paper's symbols
+  (`numax`, `dnu`, `Q`). See the Naming rules in PLAN.md.
 - During restructuring, move code first and rewrite later. The regression test must stay green.
 - Never commit `data/*.pkl` caches or LaTeX build products.
