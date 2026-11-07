@@ -20,11 +20,12 @@ from gaia_asteroseismology.population import OscillatorPopulation, simulate
 from gaia_asteroseismology.spectral import window_function, dirty_periodogram, expected_periodogram
 
 style()
-S = Sampler(seed=42)
+S = Sampler()
+epoch_rng = np.random.default_rng(42)   # epochs, then the toy star's noise (same stream as before)
 sl = S.sl
 F_PREC, F_SPIN = S.f_prec, 24.0 / sl.spin_period_h
 P_PREC = 1 / F_PREC
-times = {p["key"]: S.epochs(p["u"]) for p in POSITIONS}
+times = {p["key"]: S.epochs(p["u"], epoch_rng).t for p in POSITIONS}
 num = {}
 
 print(f"DR4 span {T_DR4_END - T_EPSL_START:.0f} d, precession period {P_PREC:.2f} d")
@@ -37,7 +38,7 @@ dlon, dlat = 3.0, 2.0
 lon_e = np.arange(0, 360 + dlon, dlon)
 lat_e = np.arange(-90, 90 + dlat, dlat)
 lon_c, lat_c = 0.5 * (lon_e[1:] + lon_e[:-1]), 0.5 * (lat_e[1:] + lat_e[:-1])
-counts = np.array([[S.epochs(lonlat_to_xyz(a, b)).size for a in lon_c] for b in lat_c])
+counts = np.array([[S.epochs(lonlat_to_xyz(a, b), epoch_rng).n for a in lon_c] for b in lat_c])
 
 fig = plt.figure(figsize=(8, 4.6))
 ax = fig.add_subplot(projection="mollweide")
@@ -251,7 +252,7 @@ t = times["b20"]
 t_dense = np.linspace(t.min(), t.max(), 4000)
 y_all = simulate(star, np.concatenate([t_dense, t]), 0.0, rng=11)
 y_dense = y_all[: t_dense.size]
-y = y_all[t_dense.size:] + pop.sigma_obs * S.rng.standard_normal(t.size)
+y = y_all[t_dense.size:] + pop.sigma_obs * epoch_rng.standard_normal(t.size)
 
 fg = np.linspace(1e-4, 0.08, 4000)
 K = star.acf(np.abs(t[:, None] - t[None, :]).ravel()).reshape(t.size, t.size)

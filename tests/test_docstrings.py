@@ -7,7 +7,7 @@ import importlib
 
 import pytest
 
-DOCUMENTED = ["conventions"]
+DOCUMENTED = ["conventions", "sampling.epochs"]
 
 
 @pytest.mark.parametrize("name", DOCUMENTED)

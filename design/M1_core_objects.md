@@ -258,6 +258,12 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.2 done.
+  - `Epochs` is immutable (copied, read-only arrays) and validated.
+  - The `Sampler` protocol is `epochs(u, rng, *, scan_angle=False)`. It takes an ecliptic unit
+    vector until `Source` exists (M1.3). ψ is computed only on request, because it costs time.
+  - Scripts pass one `epoch_rng`, seeded as before, so the golden numbers are unchanged, and
+    regenerated Monte Carlo stars match the cache exactly.
 - 2026-11-07: M1.1 done. The √(8π) PSD factor is confirmed numerically: ∫P(f)df = k(0) to 1e-3
   for three star models. The exact µHz factor changed none of the 85 golden numbers or the
   331 numbers from steps 04 and 06.

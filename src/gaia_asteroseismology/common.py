@@ -11,6 +11,8 @@ import scienceplots  # noqa: F401  (registers the 'science' style)
 
 from .conventions import DAYS_PER_JULIAN_YEAR
 from .gaia_nsl import (NominalScanningLaw, lonlat_to_xyz, dr3_gaps)
+from .gaia_nsl import scan_angle as _scan_angle
+from .sampling.epochs import Epochs
 
 # Outputs go to <repo>/figures, <repo>/data and <repo>/notes. Override the root with
 # $GAIA_SEISMO_ROOT (e.g. when the package is installed non-editably).
@@ -58,24 +60,23 @@ for p in POSITIONS:
 
 
 class Sampler:
-    """DR4 epochs: NSL transits, DR3 photometry gaps, random transit losses."""
+    """DR4 epochs: NSL transits, DR3 photometry gaps, random transit losses.
 
-    def __init__(self, seed=42):
+    Follows the ``sampling.Sampler`` protocol: holds no random generator; pass ``rng`` to
+    :meth:`epochs` (design decision D2).
+    """
+
+    def __init__(self):
         self.sl = NominalScanningLaw()
         self.gaps = dr3_gaps("Photometry")
-        self.rng = np.random.default_rng(seed)
         m = self.sl.t > self.sl.t_nsl
         self.f_prec = 1.0 / (2 * np.pi / np.mean(np.gradient(self.sl.nu[m], self.sl.t[m])))
 
-    def epochs(self, u):
-        t, _ = self.sl.transits(u, gaps=self.gaps, p_drop=P_DROP, rng=self.rng)
-        return t
-
-    def epochs_full(self, u):
-        """Epochs with FoV index and scan position angle [rad]."""
-        from .gaia_nsl import scan_angle
-        t, fov = self.sl.transits(u, gaps=self.gaps, p_drop=P_DROP, rng=self.rng)
-        return t, fov, scan_angle(self.sl, u, t)
+    def epochs(self, u, rng, *, scan_angle=False):
+        """Epochs of the star at ecliptic unit vector ``u``; ``rng`` decides lost transits."""
+        t, fov = self.sl.transits(u, gaps=self.gaps, p_drop=P_DROP, rng=rng)
+        psi = _scan_angle(self.sl, u, t) if scan_angle else None
+        return Epochs(t, fov, psi)
 
 
 # ---------------------------------------------------------------- numbers for the report

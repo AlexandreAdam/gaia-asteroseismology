@@ -13,16 +13,15 @@ _S = None
 
 def _init():
     global _S
-    _S = Sampler(seed=0)
+    _S = Sampler()
 
 
 def _one(args):
     seed, beta, snr, P_range, Q_range, do_gp = args
     rng = np.random.default_rng(seed)
-    _S.rng = rng
     t = np.array([])
     while t.size < 10:
-        t = _S.epochs(lonlat_to_xyz(rng.uniform(0, 360), beta))
+        t = _S.epochs(lonlat_to_xyz(rng.uniform(0, 360), beta), rng).t
     T = t.max() - t.min()
     fr = freq_grid(T)
     star = draw_star(rng, P_range=P_range, Q_range=Q_range, amp=1.0)

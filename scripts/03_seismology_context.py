@@ -255,8 +255,9 @@ fig.tight_layout()
 save(fig, "s05_single_star")
 
 # ===================================================================== s06 systematics
-S = Sampler(seed=5)
-t, fov, psi = S.epochs_full(POS["b20"]["u"])
+S = Sampler()
+ep = S.epochs(POS["b20"]["u"], np.random.default_rng(5), scan_angle=True)
+t, fov, psi = ep.t, ep.fov, ep.psi
 star = SeismicStar(numax=1 / 15.0, amp=0.35, Q=2000.0, side_amp=0.0, gran_amp=0.0)
 y_star = simulate(star, t, sig, np.random.default_rng(8))
 sys = 0.5 * np.cos(2 * (psi - 0.6)) + 0.25 * np.where(fov == 1, 1, -1)

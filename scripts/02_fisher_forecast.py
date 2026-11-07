@@ -101,13 +101,14 @@ plt.close(fig)
 
 # ---------------------------------------------------------------- 2. pooling
 N_POOL = 1000
-S = Sampler(seed=7)
+S = Sampler()
+epoch_rng = np.random.default_rng(7)
 v = rng.normal(size=(N_POOL, 3))
 v /= np.linalg.norm(v, axis=1)[:, None]
 F_sky = np.zeros((NB, NB))
 n_sky = []
 for u in v:
-    t = S.epochs(u)
+    t = S.epochs(u, epoch_rng).t
     if t.size < 5:
         continue
     n_sky.append(t.size)
