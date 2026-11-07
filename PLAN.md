@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.7 (`stars/star_model.py`: `StarModel` protocol)
+- **Next task:** M1.8 is on hold (D8 open). Close M1: decide D8 or defer M1.8, then tag `m1` and plan M2.
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -65,7 +65,7 @@ src/gaia_asteroseismology/
     unit_conversions.py     Gaia flux ↔ Vega/AB mag ↔ Jy ↔ relative flux, with errors
     noise_model.py          per-transit σ(G)
   stars/
-    star_model.py           StarModel protocol
+    star_model.py           StarModel protocol, SHOMode (backend-neutral kernel parameters)
     oscillators.py          stochastically driven damped oscillators (SHO terms), MultiModeStar
     solar_like.py           SolarLikeStar: modes spaced by Δν(νmax) + granulation
     populations.py          OscillatorPopulation, toy luminous-giant draws
@@ -149,7 +149,7 @@ Every task's *done when* includes a module docstring with the equations and a Sy
   - [x] M1.4b Validate against the Gaia archive: DR3 `gaia_source` mean flux → magnitude matches to < 1e-4 mag in G, BP, RP (one TAP query; fixture `tests/data/dr3_mean_photometry_sample.ecsv`). The epoch-photometry fixture moved to M3.6.
 - [x] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.in_band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
 - [x] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
-- [ ] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
+- [x] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
 - [ ] M1.8 *(on hold until D8 is decided)* `LikelihoodGrid` and possibly the `Posterior` protocol.
 
 ### M2 Reorganize into subpackages
@@ -219,7 +219,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M1.4a photometry subpackage | `b1e913f` |
 | 2026-11-07 | M1.4b archive validation with DR3 mean photometry | `fc07260` |
 | 2026-11-07 | M1.5 `LightCurve` | `1fd6645` |
-| 2026-11-07 | M1.6 `LightCurveSet` and padded `Batch` | see `git log --grep "^M1.6"` |
+| 2026-11-07 | M1.6 `LightCurveSet` and padded `Batch` | `115b758` |
+| 2026-11-07 | M1.7 `StarModel` protocol and `SHOMode` | see `git log --grep "^M1.7"` |
 
 ## Parking lot
 Ideas not yet scheduled:

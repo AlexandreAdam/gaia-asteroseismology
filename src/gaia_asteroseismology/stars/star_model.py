@@ -1,0 +1,119 @@
+"""What every model of a variable star provides: its kernel, as parameters and as an object.
+
+Every star model in this package is a stationary Gaussian process whose covariance is a sum of
+stochastically driven, damped simple harmonic oscillators (SHO), one per mode plus background
+terms such as granulation. Mode m has rms amplitude σ_m, undamped period ρ_m = 2π / ω_m, and
+quality factor Q_m. Its autocovariance is the celerite2 ``SHOTerm(sigma=σ_m, rho=ρ_m, Q=Q_m)``,
+and the star's kernel is
+
+    k(τ) = Σ_m k_SHO(τ; σ_m, ρ_m, Q_m),      k(0) = Σ_m σ_m².
+
+The one-sided PSD in cycles per day follows from ``conventions.one_sided_psd``.
+
+Why parameters as well as a kernel object
+-----------------------------------------
+``kernel()`` returns a ready-built celerite2 kernel for the NumPy pipeline.
+``kernel_terms()`` returns the same kernel as plain numbers: a tuple of :class:`SHOMode`. Another
+backend (``celerite2.jax``, ``tinygp``) can rebuild the kernel from those, and a simulator can
+write them to a truth table (the JAX and SBI forward constraints in the M1 design). ``kernel_from_modes``
+builds the celerite2 kernel from the modes, so the two views cannot drift apart.
+
+Symbols
+-------
+================  ========  =======================================================
+code              math      meaning
+================  ========  =======================================================
+``sigma``         σ_m       rms amplitude of mode m (units of the light curve)
+``period``        ρ_m       undamped period 2π/ω_m of mode m [d]
+``Q``             Q_m       quality factor; the mode lifetime is Q_m ρ_m / π [d]
+``frequency``     ν_m       1/ρ_m [d⁻¹]
+``kernel``        k(τ)      autocovariance, a celerite2 term
+``params``        θ         the model's own parameters (for truth tables)
+================  ========  =======================================================
+
+Reference: LaTeX math reference, section "Star models" (to be written in M6).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol, Sequence, runtime_checkable
+
+import numpy as np
+from celerite2 import terms
+
+from ..conventions import one_sided_psd
+
+GRANULATION_Q = 1.0 / np.sqrt(2.0)
+"""Q of a Harvey-like granulation background (critically damped, PSD ∝ ν⁻⁴ at high ν)."""
+
+
+@dataclass(frozen=True)
+class SHOMode:
+    """One stochastically driven damped oscillator: rms ``sigma``, period ``period`` [d], ``Q``."""
+
+    sigma: float
+    period: float
+    Q: float
+
+    def __post_init__(self):
+        for name in ("sigma", "period", "Q"):
+            object.__setattr__(self, name, float(getattr(self, name)))
+        if not (self.sigma >= 0 and self.period > 0 and self.Q > 0):
+            raise ValueError(f"need sigma ≥ 0, period > 0, Q > 0; got {self}")
+
+    @property
+    def frequency(self) -> float:
+        """1/ρ [d⁻¹]."""
+        return 1.0 / self.period
+
+    @property
+    def lifetime(self) -> float:
+        """Amplitude e-folding time Q ρ / π [d]."""
+        return self.Q * self.period / np.pi
+
+    def term(self):
+        """The celerite2 ``SHOTerm`` for this mode."""
+        return terms.SHOTerm(sigma=self.sigma, rho=self.period, Q=self.Q)
+
+
+def kernel_from_modes(modes: Sequence[SHOMode]):
+    """Sum of the modes' celerite2 SHO terms, in order."""
+    if not modes:
+        raise ValueError("a kernel needs at least one mode")
+    k = modes[0].term()
+    for m in modes[1:]:
+        k = k + m.term()
+    return k
+
+
+def modes_as_arrays(modes: Sequence[SHOMode]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(σ, ρ, Q) as three arrays: the form a vectorised backend consumes."""
+    return (np.array([m.sigma for m in modes]), np.array([m.period for m in modes]),
+            np.array([m.Q for m in modes]))
+
+
+@runtime_checkable
+class StarModel(Protocol):
+    """A variable star as a sum of SHO modes. See the module docstring."""
+
+    def kernel_terms(self) -> tuple[SHOMode, ...]:
+        """The kernel as backend-neutral parameters."""
+        ...
+
+    def kernel(self):
+        """The celerite2 kernel, equal to ``kernel_from_modes(self.kernel_terms())``."""
+        ...
+
+    def psd(self, f) -> np.ndarray:
+        """One-sided PSD in cycles per day at frequencies ``f`` [d⁻¹]."""
+        ...
+
+    @property
+    def params(self) -> dict[str, Any]:
+        """The model's own parameters (what a truth table records)."""
+        ...
+
+
+def psd_of(model: StarModel, f) -> np.ndarray:
+    """One-sided PSD of any ``StarModel``, from its kernel."""
+    return one_sided_psd(model.kernel(), f)

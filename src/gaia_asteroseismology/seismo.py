@@ -21,6 +21,7 @@ import celerite2
 from celerite2 import terms
 
 from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
+from .stars.star_model import GRANULATION_Q, SHOMode, kernel_from_modes
 
 
 # ---------------------------------------------------------------- scaling relations
@@ -65,16 +66,23 @@ class SeismicStar:
         k = np.arange(-self.n_side, self.n_side + 1)
         return self.numax + k * self.dnu
 
-    def kernel(self):
-        k = None
-        for j, f in enumerate(self.mode_freqs):
-            a = self.amp * (1.0 if j == self.n_side else self.side_amp)
-            term = terms.SHOTerm(sigma=a, rho=1.0 / f, Q=self.Q)
-            k = term if k is None else k + term
+    def kernel_terms(self):
+        """Radial modes at νmax + kΔν, then granulation (``StarModel`` protocol)."""
+        modes = [SHOMode(self.amp * (1.0 if j == self.n_side else self.side_amp), 1.0 / f, self.Q)
+                 for j, f in enumerate(self.mode_freqs)]
         if self.gran_amp > 0:
-            k += terms.SHOTerm(sigma=self.gran_amp * self.amp,
-                               rho=1.0 / gran_of_numax(self.numax), Q=1 / np.sqrt(2))
-        return k
+            modes.append(SHOMode(self.gran_amp * self.amp, 1.0 / gran_of_numax(self.numax),
+                                 GRANULATION_Q))
+        return tuple(modes)
+
+    def kernel(self):
+        return kernel_from_modes(self.kernel_terms())
+
+    @property
+    def params(self):
+        return dict(numax=self.numax, amp=self.amp, Q=self.Q, side_amp=self.side_amp,
+                    gran_amp=self.gran_amp, n_side=self.n_side, dnu_factor=self.dnu_factor,
+                    dnu=float(self.dnu))
 
     def psd(self, f):
         return one_sided_psd(self.kernel(), f)

@@ -9,7 +9,7 @@ import pytest
 
 DOCUMENTED = ["conventions", "sampling.epochs", "source",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
-              "lightcurve_set"]
+              "lightcurve_set", "stars.star_model"]
 
 
 @pytest.mark.parametrize("name", DOCUMENTED)

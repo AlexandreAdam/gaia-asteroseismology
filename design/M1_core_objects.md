@@ -265,6 +265,16 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.7 done (`stars/star_model.py`).
+  - Every star model is a sum of SHO modes. `kernel_terms()` returns them as `SHOMode(sigma,
+    period, Q)`: backend-neutral numbers a JAX backend or a truth table can use.
+  - `kernel()` is built from them by `kernel_from_modes`, so the parameters and the kernel object
+    cannot drift apart.
+  - `params` gives the model's own parameters; `Star(**params)` and `SeismicStar(**params)`
+    round-trip.
+  - Kernels are bit-identical to before: golden numbers unchanged, Monte Carlo stars match the
+    cache, and `seismo.seismic_kernel` (the likelihood template) equals `SeismicStar.kernel()`.
+  - The likelihood hot loops still build celerite2 terms directly; they move in M2.5.
 - 2026-11-07: M1.6 done (`lightcurve_set.py`).
   - Ragged CSR columns, contiguous `start`, one unit per set, `f_ref` as `[n_stars, 3]`.
   - `take`/`sorted_by_length` move rows with the stars and compose `original_index`.

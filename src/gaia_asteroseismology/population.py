@@ -18,6 +18,7 @@ import celerite2
 from celerite2 import terms
 
 from .conventions import one_sided_psd
+from .stars.star_model import SHOMode, kernel_from_modes
 
 
 @dataclass
@@ -26,12 +27,17 @@ class Star:
     Qs: np.ndarray
     amps: np.ndarray         # rms per mode [mag]
 
+    def kernel_terms(self):
+        """One SHO mode per (period, Q, rms) triple (``StarModel`` protocol)."""
+        return tuple(SHOMode(a, P, Q) for P, Q, a in zip(self.periods, self.Qs, self.amps))
+
     def kernel(self):
-        k = None
-        for P, Q, a in zip(self.periods, self.Qs, self.amps):
-            term = terms.SHOTerm(sigma=a, rho=P, Q=Q)
-            k = term if k is None else k + term
-        return k
+        return kernel_from_modes(self.kernel_terms())
+
+    @property
+    def params(self):
+        return dict(periods=np.array(self.periods, float), Qs=np.array(self.Qs, float),
+                    amps=np.array(self.amps, float))
 
     def psd(self, f):
         return one_sided_psd(self.kernel(), f)
