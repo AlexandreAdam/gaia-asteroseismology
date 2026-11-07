@@ -265,6 +265,19 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.6 done (`lightcurve_set.py`).
+  - Ragged CSR columns, contiguous `start`, one unit per set, `f_ref` as `[n_stars, 3]`.
+  - `take`/`sorted_by_length` move rows with the stars and compose `original_index`.
+  - `batch`/`batches` pad to a multiple of 32 with a mask; the padding convention is as in D6.
+  - Measured on 50,000 synthetic stars (≈ 255 rows each):
+    - build 0.09 s, sort 0.25 s;
+    - all 34 batches of ≤ 4096 stars in 0.26 s (≈ 49 M rows/s), 28 distinct widths;
+    - padding overhead 6.1%.
+  - Our first version had 16% padding overhead. A sorted batch of 4096 stars spans many lengths,
+    and its longest star sets the width for all. Fix: on a length-sorted set, a batch also ends
+    where the width would change (`split_on_width`, automatic when the set is sorted).
+  - Tests prove the mask makes padding invisible: overwriting every padded cell with garbage
+    leaves a masked likelihood bit-identical, and batched results equal per-star results.
 - 2026-11-07: M1.5 done.
   - `LightCurve` holds all bands, one row per `(transit_id, band)`, and that pair must be unique.
     The three bands of a transit share its id. Ids are assigned sequentially if a file has none.

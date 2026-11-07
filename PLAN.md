@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.6 (`LightCurveSet`: ragged storage and per-batch padding)
+- **Next task:** M1.7 (`stars/star_model.py`: `StarModel` protocol)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -46,7 +46,8 @@ sections are generated from them.
 src/gaia_asteroseismology/
   conventions.py            units (d⁻¹ ↔ µHz), time system (TCB days since 2010.0), PSD normalisation
   source.py                 Source: position, photometry, astrometry of one star
-  lightcurve.py             LightCurve, LightCurveSet
+  lightcurve.py             LightCurve (one star, all bands)
+  lightcurve_set.py         LightCurveSet (ragged storage), Batch (padded, masked)
   io/
     schema.py               HDF5 schema v1 (sources, epochs, truth, estimates)
     hdf5.py                 read / write shards, build the VDS master file
@@ -147,7 +148,7 @@ Every task's *done when* includes a module docstring with the equations and a Sy
   - [x] M1.4a Bands, the DR3 system (zero points checked against the Gaia DR3 docs, Table 5.4), `Unit`, conversions, round-trip and astropy tests.
   - [x] M1.4b Validate against the Gaia archive: DR3 `gaia_source` mean flux → magnitude matches to < 1e-4 mag in G, BP, RP (one TAP query; fixture `tests/data/dr3_mean_photometry_sample.ecsv`). The epoch-photometry fixture moved to M3.6.
 - [x] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.in_band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
-- [ ] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
+- [x] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
 - [ ] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
 - [ ] M1.8 *(on hold until D8 is decided)* `LikelihoodGrid` and possibly the `Posterior` protocol.
 
@@ -217,7 +218,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M1.3 `Source` dataclass; samplers accept a `Source` | `faf45f7` |
 | 2026-11-07 | M1.4a photometry subpackage | `b1e913f` |
 | 2026-11-07 | M1.4b archive validation with DR3 mean photometry | `fc07260` |
-| 2026-11-07 | M1.5 `LightCurve` | see `git log --grep "^M1.5"` |
+| 2026-11-07 | M1.5 `LightCurve` | `1fd6645` |
+| 2026-11-07 | M1.6 `LightCurveSet` and padded `Batch` | see `git log --grep "^M1.6"` |
 
 ## Parking lot
 Ideas not yet scheduled:
