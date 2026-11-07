@@ -57,7 +57,7 @@ photometry/
 | `gaia_flux` | Gaia native flux, e⁻ s⁻¹ (what the Gaia archive publishes per transit) |
 | `vega_mag` | Gaia magnitude, Vega system: m = −2.5 log₁₀ F + ZP_Vega |
 | `ab_mag` | AB magnitude: m = −2.5 log₁₀ F + ZP_AB |
-| `flux_density_jy` | f_ν in Jy, from AB: f_ν = 3631 Jy × 10^(−0.4 m_AB) |
+| `flux_density_jy` | f_ν in Jy, from AB: f_ν = 3630.78 Jy × 10^(−0.4 m_AB) (exact AB definition, −48.60 in cgs) |
 | `relative_flux` | y = F / F_ref − 1, dimensionless; what inference uses |
 
 - **Zero points** come from a `PhotometricSystem`, one per data release, with the reference. The
@@ -258,6 +258,12 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.4a done.
+  - Zero points checked against the Gaia DR3 documentation (§5.4.1, Table 5.4); they match.
+  - The astropy cross-check found that "3631 Jy" is a rounded AB reference. We now use the exact
+    definition, m_AB = −2.5 log₁₀ f_ν − 48.60 (cgs), i.e. 3630.78 Jy, a 0.06 mmag difference.
+  - The validation against archive DR3 epoch photometry is written but skipped: the Gaia archive
+    returned 503. This is M1.4b.
 - 2026-11-07: M1.3 done.
   - `Source` is frozen and validated: integer id, ra in [0, 360), dec in [−90, 90], non-negative
     errors, L and Teff.

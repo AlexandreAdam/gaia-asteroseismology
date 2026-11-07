@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.4 (`photometry/`: photometric systems and unit conversions)
+- **Next task:** M1.4b (DR3 archive fixture, when the Gaia archive is back), then M1.5 (`LightCurve`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -144,6 +144,8 @@ Every task's *done when* includes a module docstring with the equations and a Sy
 - [x] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng` (D2). *Done when:* the golden test passes, and `seismo_mc` and `01_gaia_window` no longer touch `.rng`.
 - [x] M1.3 `source.py`: `Source` dataclass (D5). *Done when:* unit tests cover required and optional fields.
 - [ ] M1.4 `photometry/`: `PhotometricSystem` with the Gaia DR3 zero points (checked against the Gaia documentation), `Unit`, conversion functions (D3). *Done when:* round-trip tests pass for every pair of units, the astropy cross-check passes, and the DR3 archive fixture reproduces the archive magnitudes to < 1e-4 mag.
+  - [x] M1.4a Bands, the DR3 system (zero points checked against the Gaia DR3 docs, Table 5.4), `Unit`, conversions, round-trip and astropy tests.
+  - [ ] M1.4b Validate against archive DR3 epoch photometry: run `tests/data/fetch_dr3_epoch_sample.py` (the archive returned 503 on 2026-11-07), commit the fixture, and the skipped test must pass.
 - [ ] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
 - [ ] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
 - [ ] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
@@ -211,7 +213,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M1.0 M1 design accepted (D8 open) | `da0c1d3` |
 | 2026-11-07 | M1.1 `conventions.py`; `UHZ` and duplicate `PSD_NORM` removed; golden and steps 04/06 numbers unchanged | `6a5b1da` |
 | 2026-11-07 | M1.2 `Epochs`, `Sampler` protocol, sampler takes `rng`; golden numbers and Monte Carlo stars unchanged | `8454d1a` |
-| 2026-11-07 | M1.3 `Source` dataclass; samplers accept a `Source` | see `git log --grep "^M1.3"` |
+| 2026-11-07 | M1.3 `Source` dataclass; samplers accept a `Source` | `faf45f7` |
+| 2026-11-07 | M1.4a photometry subpackage (archive validation pending) | see `git log --grep "^M1.4"` |
 
 ## Parking lot
 Ideas not yet scheduled:
