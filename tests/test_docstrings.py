@@ -8,7 +8,7 @@ import importlib
 import pytest
 
 DOCUMENTED = ["conventions", "sampling.epochs", "source",
-              "photometry.photometric_systems", "photometry.unit_conversions"]
+              "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve"]
 
 
 @pytest.mark.parametrize("name", DOCUMENTED)

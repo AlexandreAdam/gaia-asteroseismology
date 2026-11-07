@@ -116,7 +116,8 @@ files through every processing step, so the full original information can always
   counts in and out.
 
 **Multi-band inside an object:** one `LightCurve` per star holds all bands, with a `band` column
-(0 = G, 1 = BP, 2 = RP). `lc.band("G")` returns a single-band view. All three bands are measured at
+(0 = G, 1 = BP, 2 = RP). `lc.in_band("G")` returns a single-band light curve (renamed from
+`band()`, which clashed with the `band` column). All three bands are measured at
 the same transit, and later checks of BP/RP amplitude ratios need them together.
 
 ## D5 · `Source` dataclass — accepted
@@ -264,6 +265,16 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: M1.5 done.
+  - `LightCurve` holds all bands, one row per `(transit_id, band)`, and that pair must be unique.
+    The three bands of a transit share its id. Ids are assigned sequentially if a file has none.
+  - Values may be NaN (e.g. magnitudes of negative-flux transits), and the row is kept.
+  - `.to(unit)` converts through flux. A missing reference flux defaults to the weighted median
+    per band, and once set it is kept through later conversions.
+  - `.without_flags(bits)` filters without deleting; `.in_band()` replaces the planned `.band()`
+    (name clash with the column).
+  - Selections return new immutable `LightCurve`s (copies, not memory views); fine at
+    single-star scale. Zero-copy access at scale is `LightCurveSet`'s job (M1.6).
 - 2026-11-07: M1.4b done.
   - The DataLink (per-star epoch) download returned 503, but the TAP service works. We validated
     with one TAP query on `gaia_source` mean photometry (20 random sources) instead.
