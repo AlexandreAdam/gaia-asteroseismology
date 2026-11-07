@@ -1,0 +1,31 @@
+% Graphical model of the hierarchical seismic prior (included by hierarchical.tex)
+\begin{tikzpicture}[x=1.7cm, y=1.45cm, every node/.style={font=\small}]
+  % population hyperparameters
+  \node[latent] (muM) at (-1.0, 4.2) {$\mu_M,\sigma_M$};
+  \node[latent] (f)   at (0.35, 4.2) {$f,\ s$};
+  \node[latent] (eta) at (3.9, 4.2) {$\eta$};
+  \node[latent] (sys) at (-2.4, 1.0) {$\phi_{\rm sys}$};
+  % per-star latents
+  \node[latent] (m)   at (-1.0, 2.9) {$m_n$};
+  \node[latent] (l)   at (2.3, 2.9) {$\ell_n$};
+  \node[latent] (tau) at (1.0, 2.9) {$\tau_n$};
+  \node[latent] (z)   at (3.9, 2.9) {$z_n$};
+  \node[latent] (y)   at (0.6, 1.75) {$y_n$};
+  \node[latent] (beta) at (-1.4, 1.0) {$\beta_n$};
+  % observations
+  \node[obs] (lc)  at (0.6, 0.5) {$D_n$};
+  \node[obs] (Lo)  at (2.9, 1.75) {$L^{\rm obs}_n$};
+  \node[obs] (To)  at (1.75, 1.75) {$T^{\rm obs}_n$};
+  \node[obs] (Mo)  at (-1.0, 1.75) {$M^{\rm obs}_n$};
+  \edge {muM} {m};
+  \edge {m,l,tau,f} {y};
+  \edge {y,beta} {lc};
+  \edge {sys} {beta};
+  \edge {l,z} {Lo};
+  \edge {eta} {z};
+  \edge {tau} {To};
+  \edge {m} {Mo};
+  \plate {stars} {(m)(l)(tau)(z)(y)(beta)(lc)(Lo)(To)(Mo)} {$n = 1,\dots,N$};
+  \node[font=\scriptsize, align=left, anchor=west] at (3.35, 0.45)
+     {$D_n$: light curve (GP)\\ $M^{\rm obs}_n$: anchors only};
+\end{tikzpicture}

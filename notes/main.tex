@@ -1,0 +1,534 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology}
+
+\graphicspath{{../figures/}}
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+\newtcolorbox{assume}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Assumptions}
+
+\title{Power-spectrum inference for variable stars\\ with Gaia DR4 sampling: a toy problem}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+We simulate when Gaia observes a star during the DR4 interval (2014-07-25 to 2020-01-20,
+\DRspanDays\,d), draw light curves from a population of stochastically driven damped oscillators,
+and ask how well the power spectrum $P(f)$ can be recovered.
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item A star gets on average \nSkyMean\ field-of-view transits (\nSkyPerYear/yr). Coverage is
+      \emph{not} highest at the ecliptic poles: it peaks on a narrow ridge at ecliptic latitude
+      $|\beta|=45^\circ$ (\nBetaFortyFive\ transits), against \nBetaZero\ on the ecliptic and
+      $\sim$\nBetaSeventy\ above $|\beta|=60^\circ$ (Sec.~\ref{sec:latitude}).
+\item The spectral window has strong aliases tied to the 63-day precession of the spin axis; at high
+      latitude (e.g.\ the LMC) a sidelobe at $1/\sideLMCfreqP$\,d reaches \sideLMC\ of the main peak.
+\item One star constrains its spectrum only crudely: the best bandpower is measured to
+      \bestErrRidge--\bestErrEcl\ (fractional), and everything outside 100--500\,d is unconstrained.
+\item Pooling \nPool\ stars spread over the sky gives \poolBest--\poolCoreMax\% bandpowers in the
+      bands that hold the power, and removes the band-to-band degeneracies that any single sky
+      position has.
+\item Real populations are not Gaussian processes with a common spectrum. Simulations show the
+      quadratic estimator scatters \qmlPopCoreLo--\qmlPopCoreHi$\times$ more than the Gaussian
+      Fisher forecast, i.e.\ one needs \neffLo--\neffHi$\times$ more stars. A hierarchical model
+      (per-star parameters, population prior) is the natural next step.
+\end{enumerate}
+\end{tcolorbox}
+
+\tableofcontents
+
+%======================================================================
+\section{Goal and roadmap}
+
+The science question is how well a \emph{population} power spectrum of long-period variables can be
+inferred from Gaia's irregular, sparse sampling. We build the problem bottom-up:
+\begin{enumerate}[itemsep=1pt]
+\item simulate Gaia's scanning law and get the DR4 epochs of any star (Sec.~\ref{sec:scanlaw});
+\item understand where and how often stars are observed (Sec.~\ref{sec:coverage});
+\item compute the spectral window, which determines what a periodogram can show (Sec.~\ref{sec:window});
+\item define a toy population of damped-oscillator light curves (Sec.~\ref{sec:population});
+\item forecast bandpower errors with a Fisher matrix, for one star and for pooled stars, and check
+      the forecast with simulations (Sec.~\ref{sec:fisher}).
+\end{enumerate}
+
+\paragraph{Code.} Everything lives in the \code{gaia-asteroseismology} repository (modules in \code{src/gaia\_asteroseismology/}, steps in \code{scripts/}):
+\begin{center}
+\small
+\begin{tabular}{ll}
+\toprule
+file & role \\
+\midrule
+\code{gaia\_nsl.py} & scanning-law simulator, transit finder, gap list \\
+\code{population.py} & damped-oscillator population, PSDs, exact GP sampling (\code{celerite2}) \\
+\code{spectral.py} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
+\code{common.py} & plotting style, reference sky positions, exported numbers \\
+\code{01\_gaia\_window.py} & Figs.~\ref{fig:sky}--\ref{fig:toy} \\
+\code{02\_fisher\_forecast.py} & Figs.~\ref{fig:pop}--\ref{fig:qml} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Running \code{python scripts/01\_gaia\_window.py \&\& python scripts/02\_fisher\_forecast.py} ($\approx 1$\,min)
+regenerates all figures and the numbers quoted here (\code{notes/numbers.tex}).
+
+%======================================================================
+\section{Simulating Gaia's DR4 sampling}\label{sec:scanlaw}
+
+\subsection{The nominal scanning law}
+Gaia spins about an axis $\hat{\bm z}$ every 6\,h, sweeping two fields of view (FoV) separated by the
+\emph{basic angle} $\Gamma = 106.5^\circ$ along a great circle, the \emph{scan circle}
+(perpendicular to $\hat{\bm z}$). The spin axis is kept at a fixed \emph{solar aspect angle}
+$\xi=45^\circ$ from the Sun and precesses around the Sun direction. In ecliptic coordinates, with
+$\hat{\bm s}(t)$ the Sun direction (longitude $\lambda_\odot(t)$),
+\begin{equation}
+\hat{\bm z}(t) = \cos\xi\,\hat{\bm s} + \sin\xi\left(\cos\nu\,\hat{\bm e}_\lambda + \sin\nu\,\hat{\bm e}_{\rm pole}\right),
+\end{equation}
+where $\nu$ is the precession phase. The Nominal Scanning Law (NSL; Lindegren et al.~2012) fixes the
+rates
+\begin{align}
+\dot\nu &= \dot\lambda_\odot\,\frac{\sqrt{S^2-\cos^2\xi}+\cos\xi\cos\nu}{\sin\xi}, \qquad S = 4.22,\\
+\dot\Omega &= \omega_{\rm spin} - \dot\nu\cos\xi - \dot\lambda_\odot\sin\xi\sin\nu, \qquad \omega_{\rm spin}=2\pi/6\,{\rm h},
+\end{align}
+which gives a mean precession period of \PprecDays\,d (the real value is 63.12\,d). The first 28\,d
+of DR4 used the Ecliptic Pole Scanning Law (EPSL), in which precession was frozen at $\nu=0$ and every
+scan circle passed through both ecliptic poles. We integrate these equations on a 10-minute grid.
+
+\subsection{From scan law to transits}
+A source at unit vector $\hat{\bm u}$ is observed when (i) it lies within the across-scan half-width
+of a FoV, $|\hat{\bm u}\cdot\hat{\bm z}| < \sin 0.35^\circ$, and (ii) its along-scan phase crosses the
+FoV centre ($\pm\Gamma/2$ from the reference direction). We locate the crossings by linear
+interpolation of the phase between grid points. One crossing is one \emph{transit}, the natural
+``epoch'' of Gaia time-series photometry.
+
+\begin{assume}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Analytic NSL, not the ESA \emph{commanded} scan law: the statistics are right, but the exact
+      mission phases (hence the exact epochs of a given star) are not. GOST/commanded-law epochs will
+      differ in detail.
+\item DR4 interval: OBMT 1078.38 rev (2014-07-25) to 2020-01-20.
+\item Data gaps: the DR3 photometry gap list (shipped with \code{gaiaunlimited}) is applied up to
+      2017-05-28; DR4 gap lists are not public yet, so no gaps are applied after that.
+\item A random 20\% of transits are discarded (dead time, flagged data). With this value the
+      all-sky mean is \nSkyPerYear\ transits/yr, matching Gaia's $\approx 14$/yr.
+\item Barycentric light-time corrections ($\le 8.3$\,min) are ignored; they do not matter for
+      periods of days or longer.
+\end{itemize}
+\end{assume}
+
+\paragraph{Validation.} The simulator reproduces: the FoV1$\to$FoV2 spacing
+$106.5^\circ/360^\circ\times 6\,{\rm h} = 1.78$\,h (and FoV2$\to$FoV1, 4.22\,h); the 63-day precession;
+a 45$^\circ$ solar aspect angle to machine precision; and the known peak of coverage at
+$|\beta|\approx 45^\circ$. The across-scan half-width is the main tunable; the 20\% loss absorbs the
+difference to the real mean.
+
+%======================================================================
+\section{Where and how often is a star observed?}\label{sec:coverage}
+
+We use six reference positions, given in ecliptic coordinates $(\lambda,\beta)$:
+ecliptic $(60^\circ,0^\circ)$, mid latitude $(150^\circ,20^\circ)$, the coverage ridge
+$(240^\circ,45^\circ)$, high latitude $(330^\circ,70^\circ)$, the Galactic bulge
+$(271^\circ,-7^\circ)$ [i.e.\ $(l,b)=(1^\circ,-4^\circ)$] and the LMC $(312^\circ,-85^\circ)$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{f01_sky_counts.pdf}
+\caption{Number of DR4 transits over the sky, in ecliptic coordinates (Mollweide projection,
+longitude increasing to the right). Dots mark the six reference positions used throughout. The dark
+bands are the coverage ridges at $\beta=\pm45^\circ$; the ecliptic ($\beta=0$) is the least
+covered region. The all-sky mean is \nSkyMean\ transits, with 90\% of the sky between \nSkyLow\ and
+\nSkyHigh.}
+\label{fig:sky}
+\end{figure}
+
+\subsection{Why coverage peaks at $|\beta| = 45^\circ$, not at the poles}\label{sec:latitude}
+Figure~\ref{fig:sky} might suggest that coverage increases towards the poles, but the dark bands
+sit at $\beta=\pm45^\circ$ (Fig.~\ref{fig:latitude}a). The reason is purely geometric.
+
+A star is on the scan circle when the angle $\theta(t)$ between the star and the spin axis is
+$90^\circ$. Because $\hat{\bm z}$ is always $45^\circ$ from the Sun, $\theta$ is confined to
+\begin{equation}
+\theta(t) \in \big[\,\psi(t)-45^\circ,\ \psi(t)+45^\circ\,\big], \qquad \psi(t)=\angle(\text{star},\text{Sun}),
+\end{equation}
+and within that range it oscillates once per 63-day precession. Over a year the Sun--star angle
+$\psi$ sweeps between $|\beta|$ and $180^\circ-|\beta|$. Three regimes follow (Fig.~\ref{fig:geometry}):
+\begin{description}[leftmargin=1em, itemsep=2pt]
+\item[$|\beta|<45^\circ$ (ecliptic):] when the Sun is within $45^\circ$ of the star, or of its
+  antipode, the allowed range excludes $90^\circ$ and the star cannot be observed at all. This happens
+  for about half the year on the ecliptic (Fig.~\ref{fig:latitude}b, fraction \fobsEcl), so the star
+  gets only $\approx$\passEcl\ scan passages per year.
+\item[$|\beta|>45^\circ$ (high latitude):] $\psi$ never leaves $[45^\circ,135^\circ]$, so $\theta$
+  crosses $90^\circ$ twice per precession cycle, all year: $\approx$\passHigh\ passages per year,
+  regularly spaced by $\approx 31.5$\,d. Each crossing is steep, so a passage contains only
+  $\approx$\perPassHigh\ transits.
+\item[$|\beta|=45^\circ$ (the ridge):] $\psi$ reaches $45^\circ$ exactly at its yearly minimum, so the
+  edge of the allowed range lingers at $90^\circ$. The star then grazes the scan circle tangentially
+  and stays in it for several spins: $\approx$\perPassFortyFive\ transits per passage on average,
+  and in the rare fully tangential grazes (about 1\% of passages) 25--40 transits within a few days
+  (the clustered ticks around day 265 in Fig.~\ref{fig:geometry}).
+\end{description}
+High latitudes therefore beat the ecliptic because they are observable all year (more passages), and
+the ridge beats everything because its passages are long (more transits per passage). The exact
+ecliptic poles (within $0.35^\circ$) are a separate special case: during the 28-day EPSL every scan
+circle passed through them, adding $\sim$200 transits, but this concerns a tiny area.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f02_counts_vs_latitude.pdf}
+\caption{Coverage against $|\beta|$. (a) Transits per star (median and 16--84\% range over
+longitude). (b) Fraction of the year in which the Sun--star angle lies in $[45^\circ,135^\circ]$, the
+only time the star can be observed. (c) The transits decomposed into the number of scan passages per
+year (groups separated by more than a day) and the number of transits per passage.}
+\label{fig:latitude}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{f03_scan_geometry.pdf}
+\caption{First year of the nominal scanning law for three stars. Coloured curve: angle $\theta(t)$
+between the star and the spin axis. Grey band: the range allowed by the $45^\circ$ solar aspect
+angle. The star is observed when $\theta$ crosses $90^\circ$ (dashed line, black ticks; one tick can
+hide several transits a few hours apart). Top: on the ecliptic the band moves off $90^\circ$ for months.
+Middle: on the ridge the band edge touches $90^\circ$ and $\theta$ grazes it (day $\approx 265$).
+Bottom: at high latitude the band always contains $90^\circ$, giving regular crossings.}
+\label{fig:geometry}
+\end{figure}
+
+\subsection{What the epochs look like}
+Figure~\ref{fig:epochs} shows the DR4 epochs at the reference positions and Fig.~\ref{fig:dt} the
+distribution of time gaps. Two time scales dominate: \emph{hours} (consecutive transits in the same
+passage, 1.8\,h, 4.2\,h and 6\,h apart) and \emph{weeks to months} (between passages). Nothing lies in
+between. The ecliptic star shows long seasonal gaps of 100--200\,d; the LMC is revisited almost
+exactly every 31.5\,d (half the precession period).
+
+\begin{takeaway}
+For variability on time scales of days or longer, transits within one passage are nearly redundant:
+the number of \emph{passages}, not the number of transits, sets the information. The ridge has
+$3.6\times$ the transits of the ecliptic but only $\approx 2\times$ the passages.
+\end{takeaway}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{f04_epochs.pdf}
+\caption{DR4 epochs at the six reference positions; each tick is one transit and $n$ is the total.}
+\label{fig:epochs}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f05_dt_hist.pdf}
+\caption{Time between consecutive transits for three positions (log scale). Dotted lines: the
+FoV spacings (1.8\,h, 4.2\,h), half the precession period (31\,d) and the precession period (63\,d).}
+\label{fig:dt}
+\end{figure}
+
+%======================================================================
+\section{The spectral window}\label{sec:window}
+
+\subsection{Definition and why it matters}
+For epochs $t_j$, $j=1\dots n$, the spectral window is
+\begin{equation}
+W(f) = \sum_{j=1}^{n} e^{2\pi i f t_j}, \qquad \text{plotted as } |W(f)|^2/|W(0)|^2 = |W(f)|^2/n^2 .
+\end{equation}
+If the light curve $y(t)$ is a stationary process with spectrum $P(f)$, the expected periodogram
+of the sampled data is the true spectrum smeared by the window,
+\begin{equation}
+\mathbb{E}\Big|\tfrac1n\textstyle\sum_j y_j e^{2\pi i f t_j}\Big|^2
+ = \frac14\int_0^\infty P(f')\Big[\tfrac{|W(f-f')|^2+|W(f+f')|^2}{n^2}\Big]\dd f' + \frac{\sigma^2}{n}.
+\label{eq:expper}
+\end{equation}
+Every sidelobe of $|W|^2$ at offset $\Delta f$ copies power from $f'$ to $f'\pm\Delta f$; these are
+the aliases. A high sidelobe means two frequencies the data cannot tell apart.
+
+\subsection{Computing it with FINUFFT}
+We evaluate $W$ on a uniform grid $f_k = k\,\Delta f$, with $\Delta f = 1/(10\,T)$ ($T$ the
+baseline) up to 30\,d$^{-1}$, i.e.\ $\sim 6\times10^5$ frequencies. Writing
+$x_j = 2\pi\Delta f\,t_j \bmod 2\pi$, $W(f_k)=\sum_j e^{i k x_j}$ is exactly a type-1 non-uniform FFT
+(the modulo is exact because $k$ is an integer). FINUFFT computes the full grid in
+$\approx 17$\,ms per star, with a relative error of $\sim10^{-9}$ against the direct sum (checked).
+
+\subsection{Observations}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f06_window_low.pdf}
+\caption{Spectral window up to $0.08$\,d$^{-1}$ (periods $>12.5$\,d), the range relevant for
+long-period variables. Dashed: $1/{\rm yr}$; dotted: multiples of the precession frequency $1/63$\,d.
+The peak at $f=0$ has width $\sim 1/T\approx 5\times10^{-4}$\,d$^{-1}$; everything else is sidelobes.}
+\label{fig:winlow}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{f07_window_high.pdf}
+\caption{Spectral window up to 30\,d$^{-1}$ (maximum within bins of width $0.0075$\,d$^{-1}$). Dotted:
+multiples of the spin frequency 4\,d$^{-1}$.}
+\label{fig:winhigh}
+\end{figure}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Low frequencies (Fig.~\ref{fig:winlow}).} With $n\sim50$--$70$ epochs, the typical
+  sidelobe level is $\sim 1/n$ (median \floorEcl\ on the ecliptic) with many peaks at 0.1--0.4.
+  At high latitude the regular 31.5-day revisits produce a single dominant alias at $2/63$\,d$^{-1}$:
+  \sideHigh\ of the main peak at $\beta=70^\circ$ and \sideLMC\ for the LMC. A star with a 200-day period
+  ($f=0.005$) is then nearly indistinguishable from one at $f=0.005+0.032$ (27\,d).
+\item \textbf{The ridge} has more epochs but its sidelobe floor (\floorRidge) is barely lower than on
+  the ecliptic, because its extra transits are clustered (Sec.~\ref{sec:coverage}).
+\item \textbf{High frequencies (Fig.~\ref{fig:winhigh}).} The spin produces a comb at multiples of
+  4\,d$^{-1}$; the comb is strongest near multiples of $1/1.78\,{\rm h}=13.5$\,d$^{-1}$ (12, 16, 28\,d$^{-1}$),
+  where the two FoV spacings are also in phase. This matters for short-period classes, not for
+  long-period variables.
+\item The yearly frequency is not a strong feature: the Sun's motion enters through the
+  observability seasons rather than as a clean periodicity.
+\end{itemize}
+
+%======================================================================
+\section{A toy population of damped oscillators}\label{sec:population}
+
+\subsection{One star}
+Each star's light curve is a sum of $N=3$ independent stochastically driven damped harmonic
+oscillators (\code{celerite2} \code{SHOTerm}). Mode $k$ has undamped period $P_k$, quality factor
+$Q_k$ and rms amplitude $a_k$. We use a one-sided spectrum in cycles per day,
+\begin{gather}
+k(\tau) = \int_0^\infty P(f)\cos(2\pi f\tau)\,\dd f, \qquad
+P_k(f) = \frac{4\,S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega^2\omega_0^2/Q_k^2},\\
+\omega=2\pi f,\qquad \omega_0=\frac{2\pi}{P_k},\qquad S_0=\frac{a_k^2}{\omega_0 Q_k},
+\end{gather}
+so that $\int_0^\infty P_k\,\dd f = a_k^2$ (checked numerically). High $Q$ gives a narrow line
+(coherent pulsation); $Q\lesssim1$ gives broad red noise. Light curves are drawn exactly from this
+Gaussian process, and observational noise is white with $\sigma=10$\,mmag.
+
+\subsection{The population law}
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+quantity & distribution & default \\
+\midrule
+dominant period $P_1$ & log-normal & median 200\,d, $\sigma_{\ln}=0.5$ \\
+overtone ratios $P_k/P_1$ & fixed $\times$ log-normal scatter & $(1, 0.52, 0.35)$, scatter 0.03 \\
+amplitude $a_1$ & log-normal & median 0.15\,mag, $\sigma_{\ln}=0.5$ \\
+amplitude ratios $a_k/a_1$ & fixed & $(1, 0.4, 0.2)$ \\
+quality factors $Q_k$ & log-uniform, independent & $[3, 60]$ \\
+noise & white & 10\,mmag per transit \\
+\bottomrule
+\end{tabular}
+\end{center}
+These defaults are loosely semi-regular / Mira-like; they are illustrative, not fitted to data.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{f08_toy_star.pdf}
+\caption{One toy star at mid latitude. (a) The true light curve and its \toyN\ Gaia epochs.
+(b) Its true spectrum: modes at \toyPone, \toyPtwo\ and \toyPthree\,d. (c) The periodogram of the
+epochs (orange) and its expectation from Eq.~\eqref{eq:expper} (black). Only the strongest mode is
+visible; the rest is buried under power aliased by the window. Dotted lines: multiples of $1/63$\,d.}
+\label{fig:toy}
+\end{figure}
+
+\subsection{What a single periodogram shows}
+Figure~\ref{fig:toy} makes the problem concrete. Even the \emph{expected} periodogram (black, an
+average over infinitely many realisations) is nearly flat: the window's sidelobes spread the
+variance of the 200-day mode over all frequencies, and the mode itself stands less than a factor of
+ten above this floor. The 103- and 68-day modes, which are clear in panel (b), leave no
+recognisable feature. The realised periodogram additionally has the usual $\chi^2_2$
+scatter (100\% per frequency). Reading a spectrum off a periodogram is therefore hopeless; the window
+has to be modelled, which a likelihood does automatically.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{f09_population_psd.pdf}
+\caption{Spectra of 25 individual stars (grey) and the population mean $\bar P(f)$ (blue, average over
+40\,000 stars). Dashed: the edges of the \nBands\ bandpowers used in Sec.~\ref{sec:fisher}. The bands
+between 50 and 500\,d hold \coreVarFrac\% of the variance.}
+\label{fig:pop}
+\end{figure}
+
+%======================================================================
+\section{How well can the spectrum be measured?}\label{sec:fisher}
+
+\subsection{Bandpower model}
+Split the frequency axis into \nBands\ bands $b$ (Fig.~\ref{fig:pop}): one ``trend'' band for periods
+longer than 2000\,d (beyond the baseline) and twelve log-spaced bands from 2000\,d to 10\,d. In each
+band the spectrum keeps the shape of the population mean but has a free amplitude $p_b$:
+\begin{equation}
+P(f) = \sum_b p_b\,\bar P(f)\,\mathbb{1}_b(f)
+\quad\Longrightarrow\quad
+C_{ij} = \sum_b p_b\,Q_{b,ij} + \sigma^2\delta_{ij},\qquad
+Q_{b,ij} = \int_b \bar P(f)\cos\!\big(2\pi f(t_i-t_j)\big)\,\dd f .
+\end{equation}
+The fiducial is $p_b=1$, so $\sigma(p_b)$ is a fractional error. With $n\lesssim 200$ epochs the
+covariance matrices are small and we use dense linear algebra; FINUFFT is not needed at this step
+(it would be for Roman, with $n\sim10^4$).
+
+\paragraph{Why the mean spectrum is the right target.} Averaging the covariance of one star over the
+population law gives $\mathbb{E}_\theta[k_\theta(\tau)] = \int \bar P(f)\cos(2\pi f\tau)\,\dd f$:
+a star drawn at random from the population has exactly the covariance $C$ above. Its light curve is
+\emph{not} Gaussian, however (it is a mixture of Gaussian processes), which matters in
+Sec.~\ref{sec:mc}.
+
+\subsection{Fisher matrix and quadratic estimator}
+For Gaussian data $y\sim\mathcal N(0,C(p))$ the Fisher matrix of the bandpowers is
+\begin{equation}
+F_{bb'} = \tfrac12\tr\!\big(C^{-1}Q_b\,C^{-1}Q_{b'}\big),
+\end{equation}
+and the marginal error is $\sigma(p_b)=\sqrt{(F^{-1})_{bb}}$; independent stars add their Fisher
+matrices. The matching estimator is the quadratic maximum-likelihood (QML) estimator
+\begin{equation}
+\hat p_b = 1 + \sum_{b'}(F^{-1})_{bb'}\Big[\tfrac12\,y^{\sf T}C^{-1}Q_{b'}C^{-1}y - \tfrac12\tr(C^{-1}Q_{b'})\Big],
+\end{equation}
+with $C$, $F$ evaluated at the fiducial. Because $C$ is linear in $p$, $\hat p$ is \emph{exactly}
+unbiased for any true $p$; for Gaussian data at the fiducial its covariance is $F^{-1}$.
+
+\subsection{One star}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f10_fisher_single.pdf}
+\caption{Fractional bandpower errors from one star at each reference position. Below the dashed
+line a band is measured better than 100\%.}
+\label{fig:single}
+\end{figure}
+Figure~\ref{fig:single}: even in the best bands (100--500\,d) a single star measures its bandpower to
+\bestErrRidge\ (ridge), \bestErrHigh\ (high latitude), \bestErrLMC\ (LMC) and \bestErrEcl\
+(ecliptic). Outside this range errors exceed 100\% and reach $10^2$--$10^3$ for periods below 30\,d,
+where the population has little power. The ranking follows the number of passages, not of transits:
+the ridge is best, but only by a factor $\sim2$ over the ecliptic despite having $3.6\times$ the
+transits. As expected, a non-parametric spectrum of one star is out of reach; any per-star statement
+must come from a parametric model or from a population prior.
+
+\subsection{Pooling many stars}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f11_fisher_pooled.pdf}
+\caption{Bandpower errors for \nPool\ stars sharing one spectrum, with the same total number of epochs
+(\nPoolEpochs) in all three cases: all at mid latitude, all at the LMC (i.e.\ identical windows), or
+spread uniformly over the sky (each star its own window).}
+\label{fig:pooled}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f12_correlations.pdf}
+\caption{Correlation of bandpower errors, $(F^{-1})_{bb'}/\sqrt{(F^{-1})_{bb}(F^{-1})_{b'b'}}$. Strong
+off-diagonal terms are degeneracies created by the window. Pooling identical windows rescales $F$ but
+leaves these correlations unchanged; spreading stars over the sky removes them.}
+\label{fig:corr}
+\end{figure}
+
+If all stars share the same spectrum (an assumption we revisit below), pooling \nPool\ stars gives
+\poolBest--\poolCoreMax\% errors in the bands holding the power (Fig.~\ref{fig:pooled}). The effect of
+\emph{where} the stars are is visible at the edges:
+\begin{itemize}[itemsep=2pt]
+\item At 1600\,d the sky pool reaches \poolLongSky, against \poolLongMid\ for the same number of
+      epochs all at mid latitude.
+\item At 30\,d the sky pool reaches \poolThirtySky, against \poolThirtyLMC\ for the LMC-only pool:
+      the LMC's 31.5-day alias (Fig.~\ref{fig:winlow}) makes that band nearly degenerate with the
+      long-period bands (correlation \corrLMCtrendThirty, Fig.~\ref{fig:corr}).
+\end{itemize}
+Because the alias pattern changes with sky position, stars at different positions are degenerate in
+different directions, and combining them breaks the degeneracies. In the sky pool the only remaining
+strong correlation (\corrMaxSky) is between the two shortest bands (19 and 12\,d), which contain
+almost no power. This requires pooling \emph{in the likelihood} (adding Fisher matrices); averaging
+periodograms would average windows instead.
+
+\subsection{Checking the forecast with simulations}\label{sec:mc}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f13_qml_montecarlo.pdf}
+\caption{Scatter of the QML bandpowers over \nMC\ simulated stars at mid latitude. Blue: Gaussian
+draws with the mean spectrum, which reproduce the Fisher forecast (black). Orange: stars drawn from
+the actual population law, each with its own periods, $Q$s and amplitudes.}
+\label{fig:qml}
+\end{figure}
+Figure~\ref{fig:qml} applies the QML estimator to \nMC\ simulated stars at mid latitude.
+\begin{itemize}[itemsep=2pt]
+\item For Gaussian draws the scatter matches the Fisher prediction to within
+      \qmlGaussLo--\qmlGaussHi: the machinery is correct.
+\item For stars drawn from the population law, the estimator stays unbiased, but its scatter is
+      \qmlPopCoreLo--\qmlPopCoreHi$\times$ larger in the bands holding the power (\qmlPopLo--\qmlPopHi\ over
+      all bands). Equivalently, a pooled analysis that treats every star as a Gaussian process with
+      the mean spectrum needs \neffLo--\neffHi$\times$ more stars than the Fisher forecast suggests.
+\end{itemize}
+The reason is that individual spectra are much more ``peaky'' than the mean (Fig.~\ref{fig:pop}): a
+given star puts most of its variance in a narrow line in one or two bands. The mixture over stars has
+heavy tails (large fourth moments), which inflates the variance of any quadratic statistic. The
+Gaussian likelihood with the mean spectrum is the wrong likelihood for such data; it is unbiased but
+inefficient.
+
+%======================================================================
+\section{Conclusions and next steps}
+
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Sampling.} The analytic scanning law reproduces Gaia's sampling statistics. Coverage
+      peaks on a narrow ridge at $|\beta|=45^\circ$ because stars there graze the scan circle
+      tangentially; high latitudes are observable all year with a regular 31.5-day revisit; the
+      ecliptic is unobservable for about half the year.
+\item \textbf{Window.} The window is set by the precession: aliases at multiples of $1/63$\,d, very
+      strong at high latitude (\sideLMC\ for the LMC). The information is counted in passages,
+      not transits.
+\item \textbf{One star.} A non-parametric spectrum of a single star is not measurable from
+      $\sim$50--80 epochs (best bandpower error \bestErrRidge--\bestErrEcl).
+\item \textbf{Population.} A shared population spectrum is measurable to a few per cent from
+      $\sim10^3$ stars, and the diversity of windows across the sky removes the degeneracies of any
+      single window.
+\item \textbf{The likelihood matters.} Stars are not draws of one Gaussian process; ignoring their
+      individuality costs a factor \neffLo--\neffHi\ in effective sample size.
+\end{enumerate}
+
+\paragraph{Next steps.}
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Hierarchical model.} Fit each star with its own $(P_k,Q_k,a_k)$ under a population prior
+      whose hyperparameters (the law in Sec.~\ref{sec:population}) are the target. Per-star likelihoods
+      are cheap ($n\lesssim200$, or \code{celerite2} in $O(n)$). Compare its errors with
+      Fig.~\ref{fig:qml}.
+\item \textbf{Real epochs.} Replace the analytic law with ESA's commanded scan law
+      (\code{gaiaunlimited}, ``full\_operational\_mission'') or GOST epochs, and check that the window
+      statistics are unchanged.
+\item \textbf{Realism.} Magnitude-dependent noise, the selection of variables, and the
+      flux-to-magnitude transformation, which makes the likelihood non-Gaussian.
+\item \textbf{Roman.} Repeat with Roman bulge cadence ($n\sim10^4$), where FINUFFT-based covariance
+      operators become necessary.
+\end{enumerate}
+
+\appendix
+\section{Full list of assumptions}
+\begin{enumerate}[itemsep=2pt]
+\item Analytic NSL with $\xi=45^\circ$, $S=4.22$, 6\,h spin, $\Gamma=106.5^\circ$, across-scan
+      half-width $0.35^\circ$; arbitrary initial phases $\nu_0=\Omega_0=0$.
+\item 28-day EPSL at the start of DR4 ($\nu=0$).
+\item DR3 photometry gaps applied until 2017-05-28; none afterwards; 20\% random transit loss.
+\item No barycentric correction; no dependence of the transit count on magnitude or crowding.
+\item One epoch per FoV transit; per-CCD measurements are averaged into it.
+\item White noise of 10\,mmag per transit, independent of magnitude.
+\item Light curves are stationary Gaussian processes (sums of SHO terms); the population law of
+      Sec.~\ref{sec:population}.
+\item Bandpower model: the mean spectrum's shape within each band, free amplitudes; the noise level
+      is known.
+\item Pooled forecasts assume all stars share one spectrum; Sec.~\ref{sec:mc} quantifies the cost
+      of this assumption.
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,98 @@
+# gaia-asteroseismology
+
+What can Gaia DR4 epoch photometry tell us about stellar oscillations? Each source gets only
+~50–180 sparse epochs over 5.5 years. This repository simulates Gaia's sampling, tests how well
+per-star seismic quantities (ν_max, Δν) can be recovered, and builds a hierarchical population
+prior that makes the most of 10⁸–10⁹ stars.
+
+Everything here is a **toy study**: synthetic stars, an analytic scanning law and illustrative
+noise. The aim is to choose methods before DR4 arrives, not to report measurements.
+
+## Main findings
+
+| | |
+|---|---|
+| **Targets** | Luminous red giants (solar-like oscillations, periods 5–500 d) and classical pulsators. Kepler-type giants and main-sequence stars are far below Gaia's noise. |
+| **The limit is sampling, not resolution** | DR4's frequency resolution matches Kepler's. Gaia's window leaks a stochastic star's own variance across the whole spectrum, and the 31.5-day revisit alias equals Δν for some ν_max values. |
+| **Periodograms fail** | Sinusoid least squares finds ν_max in 45% of ecliptic stars at S/N = 4 and 44% at S/N = 16: more signal does not help. |
+| **A GP with a seismic template works** | A celerite2 kernel encoding modes spaced by Δν(ν_max) plus granulation recovers ν_max for 80% (ecliptic) to 99% (coverage ridge) of stars. |
+| **Priors need a calibrated likelihood** | A 0.2 dex ν_max prior lifts the template GP to 92% on the ecliptic. The same prior with the periodogram does *worse* than the prior alone (62% vs 98% at 0.1 dex). |
+| **Hierarchical prior ≈ oracle** | On 3600 toy giants the learned population prior matches the true-hyperparameter prior (95% ν_max, 79% Δν to 10%) and stays robust to bad Gaia luminosities. L-BFGS converges in 74 passes, where EM needs over 1500. |
+| **Compute is not the bottleneck** | 0.43 s per star for the template GP. One pass of the hierarchical model over 10⁹ stars takes about 1 h. |
+
+The full argument, figures and assumptions are in the three notes (see [Notes](#notes)).
+
+## Layout
+
+```
+src/gaia_asteroseismology/   library code
+  gaia_nsl.py      Gaia nominal scanning law simulator: DR4 epochs, FoV transits, DR3 gaps
+  population.py    toy population of stochastically driven damped oscillators (celerite2)
+  spectral.py      NUFFT window function, periodograms, bandpower Fisher matrix
+  seismo.py        single-star seismology: toy giants, scaling relations, likelihood grids
+  seismo_mc.py     parallel Monte Carlo engine for recovery experiments
+  hier.py          hierarchical prior: marginal likelihood, EM / PX-EM / SQUAREM / L-BFGS
+  common.py        plotting style, reference sky positions, DR4 sampler, output paths
+scripts/           numbered pipeline steps, each writes figures and numbers
+notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
+figures/           every figure used in the notes (PDF + PNG)
+data/              small results; large caches are regenerated (see below)
+```
+
+## Install
+
+```bash
+git clone <repo-url> gaia-asteroseismology
+cd gaia-asteroseismology
+pip install -e .
+```
+
+Use an editable install (`-e`): the scripts write to `figures/`, `data/` and `notes/` at the repo
+root. A non-editable install needs `GAIA_SEISMO_ROOT=/path/to/repo` instead.
+
+## Reproduce
+
+Run the steps in order from the repo root:
+
+| step | produces | time |
+|---|---|---|
+| `python scripts/01_gaia_window.py` | f01–f08: sky coverage, scan geometry, epochs, windows, toy star; `data/dr4_sampling.npz` | ~30 s |
+| `python scripts/02_fisher_forecast.py` | f09–f13: population spectrum, bandpower Fisher (one star, pooled), QML Monte Carlo | ~30 s |
+| `python scripts/03_seismology_context.py` | s01–s06: Kepler-like spectra, class landscape, alias vs Δν, single-star likelihoods, systematics, cost benchmarks | ~1 min |
+| `python scripts/04_seismology_mc.py` | m01–m05: ν_max / Δν recovery vs period, S/N, prior width; cache `data/seismo_mc.pkl` | ~8 min on 16 cores |
+| `python scripts/05_hier_grids.py` | 2D (ν_max, Δν) likelihood grids for 3600 giants; cache `data/hier_grids.pkl` | ~10 min on 16 cores |
+| `python scripts/06_hierarchical.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
+
+Steps 04 and 05 use all cores by default. Set `GAIA_SEISMO_PROCS` to change that.
+
+Each script also merges its quoted numbers into `data/numbers.json` and regenerates
+`notes/numbers.tex`, so the notes always cite the current results.
+
+### Caches
+
+`data/seismo_mc.pkl` (~270 MB), `data/hier_grids.pkl` (~590 MB) and `data/hier_cache.pkl` are
+git-ignored. Step 04 reuses `seismo_mc.pkl` and step 06 reuses `hier_cache.pkl` when present
+(delete them to recompute). Step 05 always rebuilds `hier_grids.pkl` from `seismo_mc.pkl`.
+
+## Notes
+
+Build with `latexmk -pdf <name>.tex` inside `notes/`. Built PDFs are committed.
+
+1. **`main.tex`**: *Power-spectrum inference with Gaia DR4 sampling.* Covers the scanning law,
+   where and how often stars are observed, the spectral window, and a Fisher forecast for a
+   population spectrum (steps 01–02).
+2. **`seismology.tex`**: *Asteroseismology of individual stars with Gaia DR4.* Covers targets,
+   aliasing vs Δν, periodogram vs GP likelihoods, priors, Δν, systematics and cost (steps 03–04).
+3. **`hierarchical.tex`**: *Hierarchical seismic prior.* Covers the scaling-relation population
+   model with outliers and anchors, the closed-form marginal likelihood, EM vs L-BFGS, and scaling
+   to 10⁹ stars (steps 05–06).
+
+## Caveats
+
+- The analytic nominal scanning law reproduces Gaia's statistics but not the real mission phases.
+  To use the ESA commanded scan law, put `full_operational_mission.pkl` in
+  `$GAIAUNLIMITED_DATADIR` (see `gaia_nsl.py`).
+- DR4 gap lists are not public yet, so the DR3 photometry gaps plus 20% random transit loss stand
+  in for them.
+- The toy giants have radial modes only, and the template GP shares their structure, which
+  flatters it. The per-transit noise model σ(G) is illustrative.
