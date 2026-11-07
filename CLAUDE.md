@@ -7,6 +7,9 @@ first paper.
 - `PLAN.md` is the roadmap and the source of truth. Check its **Status** before starting work, and
   follow its **How we work** section: one task at a time; tick the task, add a Done-log line and
   update Status in the same commit; commit directly to `main` with the task ID as the message prefix.
+- `design/Mx_*.md` is the living design document for the current milestone: problems, decisions
+  (proposed → accepted), open questions, and what later milestones (JAX, SBI) need. Read it before
+  starting a task, and update it in the same commit when a task changes a decision.
 - `README.md` describes the layout and how to reproduce the studies.
 
 ## Commands

@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.1
+- **Next task:** M1.0 (review the decisions in `design/M1_core_objects.md`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -45,6 +45,7 @@ sections are generated from them.
 ```
 src/gaia_asteroseismology/
   conventions.py            units (d⁻¹ ↔ µHz), time system (TCB days since 2010.0), PSD normalisation
+  source.py                 Source: position, photometry, astrometry of one star
   lightcurve.py             LightCurve, LightCurveSet
   io/
     schema.py               Parquet schema v1 (light curves, truth, estimates)
@@ -78,7 +79,8 @@ src/gaia_asteroseismology/
     gaussian_process.py     SHO and solar-like GP likelihoods, Δν scan, 2D grid
     linear_marginalization.py   marginalising linear nuisance terms (Woodbury)
   inference/
-    priors.py               νmax priors (log-normal, log-uniform, from L and Teff)
+    posterior.py            Posterior protocol (grid, samples, SBI all implement it)
+    priors.py               νmax priors (log-normal, log-uniform, from L and Teff), samplable
     single_star.py          LightCurveSet → estimates table
   population_inference/
     hierarchical_model.py   Hyperparameters, scaling-relation population model
@@ -131,13 +133,17 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
 ### M1 Conventions and core objects
+Design document: [design/M1_core_objects.md](design/M1_core_objects.md) (decisions D0–D8, open questions Q1–Q4).
 New objects go straight to their final location (see the tree above); old code does not move yet.
-- [ ] M1.1 `conventions.py`: `UHZ`, d⁻¹↔µHz helpers, one `PSD_NORM` with its derivation in the docstring, time-system constants. Replace the two duplicate `PSD_NORM`s (`population.py`, `seismo.py`). *Done when:* there is one definition, and a unit test checks that the PSD integrates to the kernel variance.
-- [ ] M1.2 `lightcurve.py`: `LightCurve` (frozen dataclass): `source_id, t, y, sigma, band, fov, psi, flag, meta`, validated on construction (sorted t, matching lengths, finite values), with `.T`, `.n`, `.select(band=…)` and `.mask(flags)`. *Done when:* its unit tests pass.
-- [ ] M1.3 `LightCurveSet`: iterate, index by `source_id`, `from_records`/`to_records`. *Done when:* round-trip unit test passes.
-- [ ] M1.4 `sampling/epochs.py`: `Epochs` and the `Sampler` protocol; `common.Sampler` implements it, and `epochs()` returns `Epochs`. *Done when:* the regression test passes.
-- [ ] M1.5 `stars/star_model.py`: `StarModel` protocol (`.kernel()`, `.psd(f)`, `.params`); `population.Star` and `seismo.SeismicStar` conform to it. *Done when:* a test checks `psd` against the kernel for both.
-- [ ] M1.6 `likelihoods/likelihood_grid.py`: `LikelihoodGrid` with axes, logL, method and meta; `+ logprior`, `.posterior()`, `.map()`, `.save`/`.load`. `ls_grid`/`gp_grid` gain thin wrappers that return it. *Done when:* unit tests pass and the regression is unchanged.
+Every task's *done when* includes a module docstring with the equations and a symbol table (D8).
+- [ ] M1.0 Accept or amend decisions D0–D8 in the design document. *Done when:* all are marked accepted and summarised in the Decisions log.
+- [ ] M1.1 `conventions.py`: exact `UHZ = 0.0864`, one `PSD_NORM` with its derivation, the time system. Replace the duplicates in `population.py` and `seismo.py`. *Done when:* there is one definition, a test checks that the PSD integrates to the kernel variance, and the golden test passes.
+- [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng`; `common.Sampler` conforms without changing its random stream (D2). *Done when:* the golden test passes and `seismo_mc` no longer assigns `_S.rng`.
+- [ ] M1.3 `source.py`: `Source` dataclass (D3). *Done when:* unit tests cover required and optional fields.
+- [ ] M1.4 `lightcurve.py`: `LightCurve` = `Epochs` + `y, sigma, band, flag, value_kind`, with flux↔magnitude conversion and `.band()` views (D4). *Done when:* unit tests cover validation, conversion and band selection.
+- [ ] M1.5 `LightCurveSet`: columnar arrays + offsets, `LightCurve` views, `.to_padded(n_max)` (D5). *Done when:* round-trip and padding tests pass.
+- [ ] M1.6 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
+- [ ] M1.7 `inference/posterior.py`: `Posterior` protocol; `likelihoods/likelihood_grid.py`: `LikelihoodGrid` implementing it (1D/2D axes, profiled nuisances, density convention) (D7). The grid functions gain thin wrappers that return it. *Done when:* unit tests pass and the golden test is unchanged.
 
 ### M2 Reorganize into subpackages
 Each task moves one topic, applies the renames for that topic (keeping the old names as aliases until M2.7), updates the imports in `scripts/`, and keeps the regression green. `scripts/` becomes `studies/` at the end.
@@ -164,7 +170,11 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 - **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
-- **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands), batching/JAX, throughput.
+- **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands), throughput at 10⁸ stars.
+- **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
+- **M10 Simulation-based inference:** vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data.
+
+The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_objects.md) lists what M9 and M10 require from the core objects.
 
 ## Decisions log
 
@@ -176,6 +186,8 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 | 2026-11-07 | Docs: LaTeX math reference + MkDocs site | Derivations in LaTeX, API and tutorials browsable |
 | 2026-11-07 | Commit directly to `main`, small commits, tests green | Single developer for now; PLAN.md gives the trail |
 | 2026-11-07 | Restructure by moving code first, rewriting later | The regression test can then prove nothing changed |
+| 2026-11-07 | One living design document per milestone in `design/` | Keeps the reasoning and open questions next to the task list without bloating PLAN.md |
+| 2026-11-07 | Core objects are designed for a later JAX backend and SBI (pure functions, explicit rng, padded batches, `Posterior` protocol) | Avoids rewriting the objects when performance and SBI arrive |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
 ## Done log
@@ -210,10 +222,18 @@ Ideas not yet scheduled:
 - Commits that are not part of a task use a short prefix: `fix:`, `docs:`, `chore:`.
 - Never commit caches (`data/*.pkl`) or LaTeX build files; `.gitignore` covers them.
 
+**Design documents** ([design/](design/README.md))
+- Each milestone has a living design document, opened before its first task: problems, decisions
+  (proposed → accepted), open questions, forward constraints, log.
+- PLAN.md keeps the task list and a one-line summary of each accepted decision. The reasoning lives
+  in the design document.
+- When a task changes a decision or answers an open question, update the design document in the
+  same commit.
+
 **At a milestone boundary**
 - Tag it (`m1`, `m2`, …) and push the tag.
-- Review the next milestone: split it into tasks with *done when* criteria, adjust the roadmap,
-  and log why in the Decisions log.
+- Close the milestone's design document (status *done*), open the next one, and split the next
+  milestone into tasks with *done when* criteria. Log any roadmap change in the Decisions log.
 
 **Golden numbers**
 - `tests/golden_numbers.json` freezes the numbers quoted by steps 01–03. If a change is *meant*
