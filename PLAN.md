@@ -19,7 +19,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
    `Truth`/`Estimates` tables, so that DR4 epoch photometry and foreign simulations can flow
    through the same code.
 3. **A file contract for the blind test.** The colleague generates light curves with his own code
-   (his Gaia sampling, waveforms and outliers), writes them as Parquet following our schema, and
+   (his Gaia sampling, waveforms and outliers), writes them as HDF5 following our schema, and
    keeps the truth to himself. We run the pipeline and he scores it.
 4. **Documentation:** a LaTeX math reference (one section per subpackage) plus an MkDocs site
    (tutorials, data format, API generated from docstrings).
@@ -48,8 +48,8 @@ src/gaia_asteroseismology/
   source.py                 Source: position, photometry, astrometry of one star
   lightcurve.py             LightCurve, LightCurveSet
   io/
-    schema.py               Parquet schema v1 (light curves, truth, estimates)
-    parquet.py              read / write
+    schema.py               HDF5 schema v1 (sources, epochs, truth, estimates)
+    hdf5.py                 read / write shards, build the VDS master file
     validation.py           file checks (+ CLI `gaia-seismo validate FILE`)
   sampling/
     epochs.py               Epochs, Sampler protocol
@@ -133,10 +133,10 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
 ### M1 Conventions and core objects
-Design document: [design/M1_core_objects.md](design/M1_core_objects.md) (decisions D0–D8, open questions Q1–Q4).
+Design document: [design/M1_core_objects.md](design/M1_core_objects.md) (decisions D0–D9, open questions Q1–Q6).
 New objects go straight to their final location (see the tree above); old code does not move yet.
 Every task's *done when* includes a module docstring with the equations and a symbol table (D8).
-- [ ] M1.0 Accept or amend decisions D0–D8 in the design document. *Done when:* all are marked accepted and summarised in the Decisions log.
+- [ ] M1.0 Accept or amend decisions D0–D9 in the design document. *Done when:* all are marked accepted and summarised in the Decisions log.
 - [ ] M1.1 `conventions.py`: exact `UHZ = 0.0864`, one `PSD_NORM` with its derivation, the time system. Replace the duplicates in `population.py` and `seismo.py`. *Done when:* there is one definition, a test checks that the PSD integrates to the kernel variance, and the golden test passes.
 - [ ] M1.2 `sampling/epochs.py`: `Epochs` (`t, fov, psi`) and the `Sampler` protocol with explicit `rng`; `common.Sampler` conforms without changing its random stream (D2). *Done when:* the golden test passes and `seismo_mc` no longer assigns `_S.rng`.
 - [ ] M1.3 `source.py`: `Source` dataclass (D3). *Done when:* unit tests cover required and optional fields.
@@ -159,8 +159,8 @@ Lint: the original modules have 23 ruff findings (semicolon statements, import o
 - [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`, `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`, `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README and notes; remap cache pickles with a documented script.
 
 ### M3 Data contract (hand-off to the colleague)
-- [ ] M3.1 `io/schema.py`, Parquet schema v1. Light curves as a long table `(source_id, transit_id, band, time, value, value_kind, error, fov, scan_angle, flag)`; truth and estimates tables; a schema version in the file metadata.
-- [ ] M3.2 `io/parquet.py`: read/write `LightCurveSet`, truth and estimates.
+- [ ] M3.1 `io/schema.py`: HDF5 schema v1 as in design decision D9 (`/sources`, `/epochs` columns with `start`/`count` offsets, flag bits, band enum, `schema_version` attribute); truth and estimates files keyed by `source_id`.
+- [ ] M3.2 `io/hdf5.py`: write shards, read a `LightCurveSet` (all or a slice of sources), `build_master()` for the VDS file; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards.
 - [ ] M3.3 `io/validation.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
 - [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
 - [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
@@ -182,7 +182,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 |---|---|---|
 | 2026-11-07 | Repo stays private until the first paper goes on arXiv | DR4 is imminent and the notes contain the method and results |
 | 2026-11-07 | Colleague's blind test uses a file contract, not our simulator | Keeps the test blind and exercises our reader on foreign data |
-| 2026-11-07 | Light-curve files are Parquet long tables | Mirrors the DR4 epoch-photometry layout and scales to millions of sources |
+| 2026-11-07 | Light-curve files are HDF5: columnar shards stitched by a virtual-dataset master file (D9; replaces Parquet) | Team experience with HDF5; VDS spans files on several disks, scaling to TB; slices go straight into NumPy batches |
 | 2026-11-07 | Docs: LaTeX math reference + MkDocs site | Derivations in LaTeX, API and tutorials browsable |
 | 2026-11-07 | Commit directly to `main`, small commits, tests green | Single developer for now; PLAN.md gives the trail |
 | 2026-11-07 | Restructure by moving code first, rewriting later | The regression test can then prove nothing changed |

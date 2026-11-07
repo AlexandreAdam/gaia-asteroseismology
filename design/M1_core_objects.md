@@ -33,12 +33,12 @@ Status: **proposed** until you accept them.
   a generator. `GaiaDR4Sampler.epochs(source, rng)` keeps the current random stream when given the
   same generator, so the golden numbers hold.
 - **D3 `Source`.** A typed dataclass: `source_id, ra, dec`, plus optional `G, bp_rp, parallax,
-  parallax_error, L, Teff` and their errors. It maps one-to-one onto a Parquet *sources* table (M3).
+  parallax_error, L, Teff` and their errors. It maps one-to-one onto the `/sources` group of the HDF5 file (D9).
 - **D4 `LightCurve`.** It is `Epochs` plus `y, sigma, band, flag`. `value_kind` is one of
   `relative_flux` or `magnitude`, with conversions between them. Internally, inference works in
   relative flux (y = F/⟨F⟩ − 1). It holds all bands; `.band("G")` returns a single-band view.
 - **D5 `LightCurveSet`.** Columnar storage: concatenated arrays plus per-source `offsets`, the same
-  layout as the Parquet long table. `LightCurve` objects are views made on demand.
+  layout as the HDF5 `/epochs` group (D9). `LightCurve` objects are views made on demand.
   `.to_padded(n_max)` returns `(t, y, sigma, mask)` arrays of shape `[N, n_max]` for batched
   backends (JAX, SBI).
 - **D6 Objects hold data; functions compute.** Dataclasses are containers. Likelihoods, simulators
@@ -52,6 +52,34 @@ Status: **proposed** until you accept them.
     returns a new grid.
   - Later, MCMC samples and SBI posteriors implement the same protocol, so the hierarchical
     stage never needs to know which one produced a star's posterior.
+- **D9 Storage: HDF5, columnar, sharded, stitched with virtual datasets.** *(replaces the earlier
+  Parquet choice)*
+  - Why HDF5: the team already uses it; chunked, compressed datasets are sliced straight into
+    NumPy and padded batches; and **virtual datasets (VDS)** present many shard files, possibly on
+    different disks, as one dataset, which is how we reach TB scale.
+  - One file per shard (a source-id range or HEALPix pixel), written by one process each, so
+    writing parallelises across shards without parallel HDF5.
+  - Layout of each shard (all 1D column datasets, so they can be concatenated by VDS):
+    ```
+    /                       attrs: schema_version, time_system, value_kind, created_by
+    /sources/source_id      int64   [n_src]       one row per source (Source fields, D3)
+    /sources/ra, dec, …     float64 [n_src]
+    /sources/start, count   int64   [n_src]       row range of the source in /epochs
+    /epochs/time            float64 [n_obs]       TCB days since 2010.0
+    /epochs/value, error    float64 [n_obs]
+    /epochs/band            uint8   [n_obs]       0=G, 1=BP, 2=RP (enum stored as attr)
+    /epochs/fov             int8    [n_obs]       1, 2; −1 if unknown
+    /epochs/scan_angle      float32 [n_obs]       rad; NaN if unknown
+    /epochs/flag            uint16  [n_obs]       bit mask, documented in the schema
+    /epochs/transit_id      int64   [n_obs]       optional
+    ```
+  - A **master file** holds VDS views of every column across shards, plus a recomputed global
+    `/sources/start` (shard-local offsets + cumulative shard sizes). The master is tiny and is
+    rebuilt by `io.build_master(shards)`; shards are never rewritten.
+  - Chunks of about 1 MB, compressed with gzip or lzf, so reading one source touches one or two
+    chunks.
+  - Truth and estimates are separate files with the same `/sources` keying, so the truth can stay
+    with the colleague.
 - **D8 Documentation is part of done.** Every new module docstring states what it computes, its
   equations, a table of symbols, and the section of the LaTeX reference it belongs to.
 
@@ -63,6 +91,12 @@ Status: **proposed** until you accept them.
   are required.
 - **Q3** Do we model per-band amplitude ratios in M1 objects, or leave that to likelihoods (M5)?
   *Lean:* likelihoods only. Objects just carry the bands.
+- **Q5** VDS caveats to check in M3: source files are referenced by path (use relative paths and
+  keep shards beside the master); the master's global offsets must be rebuilt whenever a shard is
+  added; how h5py's VDS read throughput compares to direct shard reads.
+- **Q6** Shard by source-id range or by HEALPix pixel? HEALPix groups stars by sky position, so the
+  ones sharing a scanning pattern sit together, which helps batching. Source-id range is simpler.
+  Gaia source IDs already encode a HEALPix level-12 index, so we may get both.
 - **Q4** Is float32 enough for `log_like` once SBI and JAX arrive? The current grids are float32
   and the caches rely on that.
 
@@ -93,5 +127,7 @@ Status: **proposed** until you accept them.
   directly with the grid and GP approaches in `validation/`.
 
 ## Log
+- 2026-11-07: D9 added. Storage changes from Parquet to sharded HDF5 with a VDS master file
+  (team experience; VDS spans files and disks).
 - 2026-11-07: document opened. Problems P1–P9 and decisions D0–D8 proposed; forward constraints
   for JAX and SBI recorded.
