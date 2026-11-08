@@ -94,3 +94,4 @@ D2–D8 **accepted** 2026-11-08 (M2.0). D1 is decided in M2.5.
 - 2026-11-08: decisions revised for leaving the flat layout behind (no shims, no aliases, plain
   caches, top-level `coordinates.py`) and accepted. Q1–Q3 accepted. Regression net built; Step 04
   regeneration agrees with the cache to 1e-6 (the cache predates the exact µHz constant of M1.1).
+- 2026-11-08: M2.1 done. `coordinates.py` agrees with astropy to 2×10⁻⁷ rad (obliquity convention); `GaiaDR4Sampler.transit_loss` replaces `P_DROP`.

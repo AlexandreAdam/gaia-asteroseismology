@@ -14,16 +14,18 @@ Figures (figures/):
 import numpy as np
 import matplotlib.pyplot as plt
 
-from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, Sampler, style, save_numbers
-from gaia_asteroseismology.gaia_nsl import lonlat_to_xyz, T_EPSL_START, T_NSL_START, T_DR4_END
+from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, style, save_numbers
+from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.sampling.data_gaps import T_EPSL_START, T_NSL_START, T_DR4_END
 from gaia_asteroseismology.population import OscillatorPopulation, simulate
 from gaia_asteroseismology.spectral import window_function, dirty_periodogram, expected_periodogram
 
 style()
-S = Sampler()
+S = GaiaDR4Sampler()
 epoch_rng = np.random.default_rng(42)   # epochs, then the toy star's noise (same stream as before)
-sl = S.sl
-F_PREC, F_SPIN = S.f_prec, 24.0 / sl.spin_period_h
+sl = S.scanning_law
+F_PREC, F_SPIN = S.precession_frequency, 24.0 / sl.spin_period_h
 P_PREC = 1 / F_PREC
 times = {p["key"]: S.epochs(p["u"], epoch_rng).t for p in POSITIONS}
 num = {}
@@ -38,7 +40,7 @@ dlon, dlat = 3.0, 2.0
 lon_e = np.arange(0, 360 + dlon, dlon)
 lat_e = np.arange(-90, 90 + dlat, dlat)
 lon_c, lat_c = 0.5 * (lon_e[1:] + lon_e[:-1]), 0.5 * (lat_e[1:] + lat_e[:-1])
-counts = np.array([[S.epochs(lonlat_to_xyz(a, b), epoch_rng).n for a in lon_c] for b in lat_c])
+counts = np.array([[S.epochs(ecliptic_to_unit_vector(a, b), epoch_rng).n for a in lon_c] for b in lat_c])
 
 fig = plt.figure(figsize=(8, 4.6))
 ax = fig.add_subplot(projection="mollweide")
@@ -84,7 +86,7 @@ pas, per_pas, f_obs = [], [], []
 for b in ub:
     n_p, n_t, fo = [], [], []
     for a in rng.uniform(0, 360, 12):
-        u = lonlat_to_xyz(a, b)
+        u = ecliptic_to_unit_vector(a, b)
         t, _ = sl.transits(u)
         n_p.append(1 + np.sum(np.diff(t) > 1.0) if t.size else 0)
         n_t.append(t.size)

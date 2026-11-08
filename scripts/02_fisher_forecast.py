@@ -17,7 +17,8 @@ Figures (figures/):
 import numpy as np
 import matplotlib.pyplot as plt
 
-from gaia_asteroseismology.common import FIG, DATA, POSITIONS, COLORS, Sampler, style, save_numbers
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.common import FIG, DATA, POSITIONS, COLORS, style, save_numbers
 from gaia_asteroseismology.population import OscillatorPopulation, simulate
 from gaia_asteroseismology.spectral import band_templates, bandpower_fisher
 
@@ -101,7 +102,7 @@ plt.close(fig)
 
 # ---------------------------------------------------------------- 2. pooling
 N_POOL = 1000
-S = Sampler()
+S = GaiaDR4Sampler()
 epoch_rng = np.random.default_rng(7)
 v = rng.normal(size=(N_POOL, 3))
 v /= np.linalg.norm(v, axis=1)[:, None]

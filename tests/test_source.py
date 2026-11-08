@@ -1,17 +1,12 @@
-"""Tests for source.py: the Source dataclass and its coordinate helpers."""
+"""Tests for source.py: the Source dataclass and its position."""
 import math
 
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.common import Sampler as GaiaSampler
-from gaia_asteroseismology.gaia_nsl import lonlat_to_xyz, radec_to_ecliptic_xyz
-from gaia_asteroseismology.source import (
-    Source,
-    ecliptic_to_radec,
-    position_unit_vector,
-    radec_to_ecliptic_unit_vector,
-)
+from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.source import Source, position_unit_vector
 
 OPTIONAL = ["G", "bp_rp", "parallax", "parallax_error", "L", "L_error", "Teff", "Teff_error"]
 
@@ -84,24 +79,7 @@ def test_record_round_trip():
                for a, b in zip(back.to_record().values(), rec.values(), strict=True))
 
 
-# ---------------------------------------------------------------- coordinates
-def test_unit_vector_matches_gaia_nsl():
-    ra, dec = np.array([0.0, 80.9, 266.4, 359.9]), np.array([0.0, -69.75, -28.9, 89.0])
-    assert np.allclose(radec_to_ecliptic_unit_vector(ra, dec), radec_to_ecliptic_xyz(ra, dec))
-
-
-@pytest.mark.parametrize("lam, beta", [(60.0, 0.0), (240.0, 45.0), (312.5, -85.4), (0.0, 90.0)])
-def test_ecliptic_round_trip(lam, beta):
-    s = Source.from_ecliptic(1, lam, beta)
-    assert np.allclose(s.u, lonlat_to_xyz(lam, beta), atol=1e-12)
-    assert 0.0 <= s.ra < 360.0
-
-
-def test_ecliptic_pole_in_icrs():
-    ra, dec = ecliptic_to_radec(0.0, 90.0)
-    assert ra == pytest.approx(270.0) and dec == pytest.approx(90.0 - 23.4392911)
-
-
+# ---------------------------------------------------------------- position
 def test_position_unit_vector_accepts_both():
     s = Source.from_ecliptic(1, 150.0, 20.0)
     assert np.array_equal(position_unit_vector(s), s.u)
@@ -111,8 +89,8 @@ def test_position_unit_vector_accepts_both():
 
 
 def test_sampler_accepts_source():
-    gaia = GaiaSampler()
+    gaia = GaiaDR4Sampler()
     s = Source.from_ecliptic(1, 240.0, 45.0)
     a = gaia.epochs(s, np.random.default_rng(0))
-    b = gaia.epochs(lonlat_to_xyz(240.0, 45.0), np.random.default_rng(0))
+    b = gaia.epochs(ecliptic_to_unit_vector(240.0, 45.0), np.random.default_rng(0))
     assert np.array_equal(a.t, b.t)

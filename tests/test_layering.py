@@ -17,7 +17,7 @@ import pytest
 PACKAGE = "gaia_asteroseismology"
 SRC = Path(__file__).resolve().parents[1] / "src" / PACKAGE
 
-FLAT_MODULES = {"common", "gaia_nsl", "population", "seismo", "seismo_mc", "hier", "spectral"}
+FLAT_MODULES = {"common", "population", "seismo", "seismo_mc", "hier", "spectral"}
 CORE = ["conventions", "coordinates", "source", "lightcurve", "lightcurve_set", "photometry",
         "sampling.epochs"]
 NOT_FOR_CORE = ["likelihoods", "inference", "population_inference", "simulation", "validation",

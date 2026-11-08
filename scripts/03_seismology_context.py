@@ -14,7 +14,8 @@ import time
 import numpy as np
 import matplotlib.pyplot as plt
 
-from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, Sampler, style, save_numbers
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
 from gaia_asteroseismology.seismo import (SeismicStar, dnu_of_numax, gran_of_numax, sigma_G, simulate,
                     freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
@@ -255,7 +256,7 @@ fig.tight_layout()
 save(fig, "s05_single_star")
 
 # ===================================================================== s06 systematics
-S = Sampler()
+S = GaiaDR4Sampler()
 ep = S.epochs(POS["b20"]["u"], np.random.default_rng(5), scan_angle=True)
 t, fov, psi = ep.t, ep.fov, ep.psi
 star = SeismicStar(numax=1 / 15.0, amp=0.35, Q=2000.0, side_amp=0.0, gran_amp=0.0)

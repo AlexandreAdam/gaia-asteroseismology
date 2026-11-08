@@ -4,8 +4,9 @@ from __future__ import annotations
 import numpy as np
 from multiprocessing import Pool
 
-from .common import Sampler, n_procs
-from .gaia_nsl import lonlat_to_xyz
+from .common import n_procs
+from .coordinates import ecliptic_to_unit_vector
+from .sampling import GaiaDR4Sampler
 from .seismo import draw_star, simulate, freq_grid, ls_grid, gp_grid
 
 _S = None
@@ -13,7 +14,7 @@ _S = None
 
 def _init():
     global _S
-    _S = Sampler()
+    _S = GaiaDR4Sampler()
 
 
 def _one(args):
@@ -21,7 +22,7 @@ def _one(args):
     rng = np.random.default_rng(seed)
     t = np.array([])
     while t.size < 10:
-        t = _S.epochs(lonlat_to_xyz(rng.uniform(0, 360), beta), rng).t
+        t = _S.epochs(ecliptic_to_unit_vector(rng.uniform(0, 360), beta), rng).t
     T = t.max() - t.min()
     fr = freq_grid(T)
     star = draw_star(rng, P_range=P_range, Q_range=Q_range, amp=1.0)

@@ -26,13 +26,14 @@ The full argument, figures and assumptions are in the three notes (see [Notes](#
 
 ```
 src/gaia_asteroseismology/   library code
-  gaia_nsl.py      Gaia nominal scanning law simulator: DR4 epochs, FoV transits, DR3 gaps
+  coordinates.py   ICRS / ecliptic / galactic directions
+  sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
   population.py    toy population of stochastically driven damped oscillators (celerite2)
   spectral.py      NUFFT window function, periodograms, bandpower Fisher matrix
   seismo.py        single-star seismology: toy giants, scaling relations, likelihood grids
   seismo_mc.py     parallel Monte Carlo engine for recovery experiments
   hier.py          hierarchical prior: marginal likelihood, EM / PX-EM / SQUAREM / L-BFGS
-  common.py        plotting style, reference sky positions, DR4 sampler, output paths
+  common.py        plotting style, reference sky positions, output paths
 scripts/           numbered pipeline steps, each writes figures and numbers
 notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
 figures/           every figure used in the notes (PDF + PNG)
@@ -91,7 +92,7 @@ Build with `latexmk -pdf <name>.tex` inside `notes/`. Built PDFs are committed.
 
 - The analytic nominal scanning law reproduces Gaia's statistics but not the real mission phases.
   To use the ESA commanded scan law, put `full_operational_mission.pkl` in
-  `$GAIAUNLIMITED_DATADIR` (see `gaia_nsl.py`).
+  `$GAIAUNLIMITED_DATADIR` (see `sampling/commanded_scanning_law.py`).
 - DR4 gap lists are not public yet, so the DR3 photometry gaps plus 20% random transit loss stand
   in for them.
 - The toy giants have radial modes only, and the template GP shares their structure, which

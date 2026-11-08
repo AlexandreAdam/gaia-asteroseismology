@@ -7,7 +7,9 @@ import importlib
 
 import pytest
 
-DOCUMENTED = ["conventions", "sampling.epochs", "source",
+DOCUMENTED = ["conventions", "coordinates", "sampling.epochs", "sampling.gaia_dr4",
+              "sampling.nominal_scanning_law", "sampling.commanded_scanning_law",
+              "sampling.data_gaps", "source",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
               "lightcurve_set", "stars.star_model"]
 

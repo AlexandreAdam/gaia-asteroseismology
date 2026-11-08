@@ -2,10 +2,8 @@
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.common import P_DROP
-from gaia_asteroseismology.common import Sampler as GaiaSampler
-from gaia_asteroseismology.gaia_nsl import lonlat_to_xyz
-from gaia_asteroseismology.sampling import Epochs, Sampler
+from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
+from gaia_asteroseismology.sampling import Epochs, GaiaDR4Sampler, Sampler
 
 
 # ---------------------------------------------------------------- Epochs
@@ -53,10 +51,10 @@ def test_empty_epochs():
 # ---------------------------------------------------------------- Gaia DR4 sampler
 @pytest.fixture(scope="module")
 def gaia():
-    return GaiaSampler()
+    return GaiaDR4Sampler()
 
 
-U_RIDGE = lonlat_to_xyz(240.0, 45.0)
+U_RIDGE = ecliptic_to_unit_vector(240.0, 45.0)
 
 
 def test_gaia_sampler_follows_protocol(gaia):
@@ -81,10 +79,22 @@ def test_stream_matches_the_old_owned_generator(gaia):
     rng = np.random.default_rng(42)
     new = [gaia.epochs(U_RIDGE, rng).t for _ in range(3)]
     old_rng = np.random.default_rng(42)
-    old = [gaia.sl.transits(U_RIDGE, gaps=gaia.gaps, p_drop=P_DROP, rng=old_rng)[0] for _ in range(3)]
+    old = [gaia.scanning_law.transits(U_RIDGE, gaps=gaia.gaps, transit_loss=0.2, rng=old_rng)[0]
+           for _ in range(3)]
     assert all(np.array_equal(a, b) for a, b in zip(new, old, strict=True))
 
 
 def test_scan_angle_on_request(gaia):
     ep = gaia.epochs(U_RIDGE, np.random.default_rng(1), scan_angle=True)
     assert ep.has_scan_angle and ep.psi.shape == ep.t.shape
+
+
+def test_transit_loss_is_a_parameter(gaia):
+    assert gaia.transit_loss == 0.2
+    none_lost = GaiaDR4Sampler(transit_loss=0.0)
+    full = none_lost.epochs(U_RIDGE, np.random.default_rng(0))
+    kept = gaia.epochs(U_RIDGE, np.random.default_rng(0))
+    assert kept.n < full.n and set(kept.t) <= set(full.t)
+    assert abs(kept.n / full.n - 0.8) < 0.1
+    with pytest.raises(ValueError):
+        GaiaDR4Sampler(transit_loss=1.0)

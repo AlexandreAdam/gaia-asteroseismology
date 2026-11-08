@@ -1,4 +1,4 @@
-"""Shared plotting style, reference sky positions, sampling setup and result bookkeeping."""
+"""Shared plotting style, reference sky positions and result bookkeeping."""
 from __future__ import annotations
 
 import json
@@ -10,10 +10,7 @@ import matplotlib.pyplot as plt
 import scienceplots  # noqa: F401  (registers the 'science' style)
 
 from .conventions import DAYS_PER_JULIAN_YEAR
-from .gaia_nsl import (NominalScanningLaw, lonlat_to_xyz, dr3_gaps)
-from .gaia_nsl import scan_angle as _scan_angle
-from .sampling.epochs import Epochs
-from .source import position_unit_vector
+from .coordinates import ecliptic_to_unit_vector
 
 # Outputs go to <repo>/figures, <repo>/data and <repo>/notes. Override the root with
 # $GAIA_SEISMO_ROOT (e.g. when the package is installed non-editably).
@@ -31,7 +28,6 @@ def n_procs():
     """Worker processes for the Monte Carlo steps: $GAIA_SEISMO_PROCS, else all cores."""
     return int(os.getenv("GAIA_SEISMO_PROCS", os.cpu_count() or 1))
 
-P_DROP = 0.2          # fraction of transits lost (dead time, flags); tunes the NSL to ~14/yr
 COLORS = ["#0C5DA5", "#00B945", "#FF9500", "#FF2C00", "#845B97", "#474747", "#9e9e9e"]
 
 
@@ -55,30 +51,9 @@ POSITIONS = [
     dict(key="lmc", mac="LMC", name="LMC", lam=312.5, beta=-85.4),
 ]
 for p in POSITIONS:
-    p["u"] = lonlat_to_xyz(p["lam"], p["beta"])
+    p["u"] = ecliptic_to_unit_vector(p["lam"], p["beta"])
     p["coord"] = rf"$(\lambda,\beta)=({p['lam']:.0f}^\circ,{p['beta']:.0f}^\circ)$"
     p["label"] = rf"{p['name']} {p['coord']}"
-
-
-class Sampler:
-    """DR4 epochs: NSL transits, DR3 photometry gaps, random transit losses.
-
-    Follows the ``sampling.Sampler`` protocol: holds no random generator; pass ``rng`` to
-    :meth:`epochs` (design decision D2).
-    """
-
-    def __init__(self):
-        self.sl = NominalScanningLaw()
-        self.gaps = dr3_gaps("Photometry")
-        m = self.sl.t > self.sl.t_nsl
-        self.f_prec = 1.0 / (2 * np.pi / np.mean(np.gradient(self.sl.nu[m], self.sl.t[m])))
-
-    def epochs(self, position, rng, *, scan_angle=False):
-        """Epochs of a ``Source`` or ecliptic unit vector; ``rng`` decides lost transits."""
-        u = position_unit_vector(position)
-        t, fov = self.sl.transits(u, gaps=self.gaps, p_drop=P_DROP, rng=rng)
-        psi = _scan_angle(self.sl, u, t) if scan_angle else None
-        return Epochs(t, fov, psi)
 
 
 # ---------------------------------------------------------------- numbers for the report

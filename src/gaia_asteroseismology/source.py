@@ -10,11 +10,8 @@ the code relies on must be promoted to a real attribute.
 
 Position
 --------
-The sampler needs the star's direction as an ecliptic unit vector û. From ICRS (α, δ), with the
-obliquity ε = 23.4392911°,
-
-    x = cos δ cos α
-    û = ( x,  cos ε · y + sin ε · z,  −sin ε · y + cos ε · z ),   y = cos δ sin α,  z = sin δ.
+The sampler needs the star's direction as an ecliptic unit vector û, computed from ICRS (α, δ)
+by ``coordinates.radec_to_ecliptic_unit_vector`` (a rotation by the obliquity of the ecliptic).
 
 Symbols
 -------
@@ -43,8 +40,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-OBLIQUITY_DEG = 23.4392911
-"""Obliquity of the ecliptic used for ICRS → ecliptic conversions [deg] (as in gaia_nsl)."""
+from .coordinates import ecliptic_to_radec, radec_to_ecliptic_unit_vector
 
 NAN = float("nan")
 
@@ -123,30 +119,6 @@ _FLOAT_FIELDS = tuple(n for n in _ALL_FIELDS if n != "source_id")
 
 
 # ---------------------------------------------------------------- coordinate helpers
-def radec_to_ecliptic_unit_vector(ra_deg, dec_deg) -> np.ndarray:
-    """ICRS (α, δ) [deg] → ecliptic unit vector û (see the module docstring)."""
-    eps = np.deg2rad(OBLIQUITY_DEG)
-    ra, dec = np.deg2rad(ra_deg), np.deg2rad(dec_deg)
-    x = np.cos(dec) * np.cos(ra)
-    y = np.cos(dec) * np.sin(ra)
-    z = np.sin(dec)
-    return np.stack([x, np.cos(eps) * y + np.sin(eps) * z, -np.sin(eps) * y + np.cos(eps) * z],
-                    axis=-1)
-
-
-def ecliptic_to_radec(lam_deg, beta_deg) -> tuple[float, float]:
-    """Ecliptic (λ, β) [deg] → ICRS (α, δ) [deg], α in [0, 360)."""
-    eps = np.deg2rad(OBLIQUITY_DEG)
-    lam, beta = np.deg2rad(lam_deg), np.deg2rad(beta_deg)
-    xe, ye, ze = np.cos(beta) * np.cos(lam), np.cos(beta) * np.sin(lam), np.sin(beta)
-    x, y, z = xe, np.cos(eps) * ye - np.sin(eps) * ze, np.sin(eps) * ye + np.cos(eps) * ze
-    ra = float(np.rad2deg(np.arctan2(y, x)) % 360.0)
-    if ra >= 360.0:          # tiny negative angles round up to exactly 360
-        ra = 0.0
-    dec = float(np.rad2deg(np.arcsin(np.clip(z, -1.0, 1.0))))
-    return ra, dec
-
-
 def position_unit_vector(position) -> np.ndarray:
     """û from a ``Source`` or from an ecliptic unit vector (returned unchanged)."""
     if isinstance(position, Source):

@@ -14,7 +14,8 @@ by the constant, so the direction of each conversion is explicit.
 
 Time
 ----
-Times are TCB days since 2010-01-01T00:00 (JD 2455197.5), the Gaia convention.
+Times are TCB days since 2010-01-01T00:00 (JD 2455197.5), the Gaia convention. Gaia's on-board
+mission time (OBMT, in 6 h revolutions) converts with ``obmt_to_tcb``.
 
 Power spectral density
 ----------------------
@@ -49,6 +50,7 @@ code                            math         meaning
 ``DAYS_PER_JULIAN_YEAR``        —            365.25 d
 ``PSD_NORM``                    √(8π)        celerite S(ω) → one-sided P(f) factor
 ``kernel``                      k(τ)         autocovariance (a celerite2 term)
+``obmt_rev``                    —            Gaia on-board mission time [revolutions of 6 h]
 ==============================  ===========  =====================================================
 
 Reference: LaTeX math reference, section "Conventions" (to be written in M6).
@@ -87,3 +89,12 @@ PSD_NORM = float(np.sqrt(8.0 * np.pi))
 def one_sided_psd(kernel, f):
     """One-sided PSD P(f) in cycles per day of a celerite2 kernel, at frequencies f [d⁻¹]."""
     return PSD_NORM * kernel.get_psd(2.0 * np.pi * np.asarray(f, dtype=float))
+
+
+def obmt_to_tcb(obmt_rev):
+    """Gaia on-board mission time [revolutions] → TCB days since 2010.0.
+
+    One revolution is 6 h; the relation is the one used by gaiaunlimited,
+    t = (OBMT − 1717.6256) / 4 − (JD_ref − 2457023.5 − 0.25).
+    """
+    return (np.asarray(obmt_rev) - 1717.6256) / 4.0 - (TIME_REFERENCE_JD - 2457023.5 - 0.25)
