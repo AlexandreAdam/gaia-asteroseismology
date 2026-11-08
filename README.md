@@ -33,7 +33,7 @@ src/gaia_asteroseismology/   library code
   likelihoods/     sinusoid and GP likelihood grids over νmax (and Δν), nuisance regressors
   inference/       priors on νmax, grid posteriors
   seismo_mc.py     parallel Monte Carlo engine for recovery experiments
-  hier.py          hierarchical prior: marginal likelihood, EM / PX-EM / SQUAREM / L-BFGS
+  population_inference/  hierarchical prior: model, likelihood compression, EM / PX-EM / SQUAREM, L-BFGS
   common.py        plotting style, reference sky positions, output paths
 scripts/           numbered pipeline steps, each writes figures and numbers
 notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated

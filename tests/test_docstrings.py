@@ -15,6 +15,10 @@ DOCUMENTED = ["conventions", "coordinates", "sampling.epochs", "sampling.gaia_dr
               "spectral.window_function", "spectral.bandpowers", "likelihoods.sinusoid",
               "likelihoods.gaussian_process", "likelihoods.nuisance_regressors",
               "inference.priors", "inference.grid_posterior",
+              "population_inference.hierarchical_model",
+              "population_inference.likelihood_compression",
+              "population_inference.expectation_maximization",
+              "population_inference.gradient_optimization",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
               "lightcurve_set", "stars.star_model"]
 

@@ -96,3 +96,4 @@ D2–D8 **accepted** 2026-11-08 (M2.0). D1 deferred to M5 (M2.5).
   regeneration agrees with the cache to 1e-6 (the cache predates the exact µHz constant of M1.1).
 - 2026-11-08: M2.1 done. `coordinates.py` agrees with astropy to 2×10⁻⁷ rad (obliquity convention); `GaiaDR4Sampler.transit_loss` replaces `P_DROP`.
 - 2026-11-08: M2.5 done. D1 deferred to M5. `seismo.py` deleted: likelihoods to `likelihoods/`, priors and grid posteriors to `inference/`; `linear_marginalization.py` named `nuisance_regressors.py` (it holds the design matrix; the profiling is in `sinusoid`).
+- 2026-11-08: M2.6 done. `hier.py` split into `population_inference/`; tests check the Fisher-identity gradient against finite differences, EM monotonicity and the exact mass–offset degeneracy.

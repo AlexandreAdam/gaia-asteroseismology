@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.6 (`population_inference/`)
+- **Next task:** M2.7 (`validation/`, `paths.py`, `plotting.py`; delete the last flat modules)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -133,7 +133,9 @@ Renames (applied in the M2 task that moves the code):
 | `dnu_of_numax`, `gran_of_numax` | `large_separation`, `granulation_frequency` |
 | `sigma_G` | `per_transit_error` |
 | `freq_grid` | `spectral.frequency_grid` |
-| `estep`, `mstep` | `e_step`, `m_step` |
+| `estep`, `mstep`, `em_map`, `batches` | `e_step`, `m_step`, `em_update`, `batch_slices` |
+| `NAMES`, `prior_psi`, `log_posterior_psi`, `log_marginal`, `grad_theta` | `HYPERPARAMETER_LABELS`, `reference_hyperparameters`, `log_posterior`, `log_marginal_likelihood`, `log_posterior_gradient` |
+| `DEGEN`, `shift` | `DEGENERATE_DIRECTION`, `shift_along_degeneracy` |
 | `common.Sampler`, `P_DROP` | `GaiaDR4Sampler`, its field `transit_loss` |
 | `n_procs` | `worker_count` |
 | `obmt2tcb`, `radec_to_ecliptic_xyz`, `lonlat_to_xyz` | `obmt_to_tcb`, `coordinates.radec_to_ecliptic_unit_vector`, `coordinates.ecliptic_to_unit_vector` |
@@ -200,7 +202,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
   renamed grid functions; `inference/priors.py` and `inference/grid_posterior.py` (`map_frequency`,
   `grid_posterior`). Decide D1: **deferred to M5** (grids stay arrays). Delete `seismo.py`.
   *Done when:* D1 is decided and the grids match direct least-squares and celerite evaluations.
-- [ ] M2.6 `population_inference/` (split `hier.py` into `hierarchical_model.py`,
+- [x] M2.6 `population_inference/` (split `hier.py` into `hierarchical_model.py`,
   `likelihood_compression.py`, `expectation_maximization.py`, `gradient_optimization.py`;
   `Hyperparameters`, `e_step`, `m_step`). Delete `hier.py`. *Done when:* the cached steps 04 and
   06 reproduce their numbers.
@@ -285,6 +287,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.3 `stars/oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`, `solar_like_kernel`), `populations.py` (`draw_solar_like_star`, `draw_light_curve`); `population.py` deleted | see `git log --grep "^M2.3:"` |
 | 2026-11-08 | M2.4 `spectral/` (`frequency_grid`, `periodograms`, `window_function`, `bandpowers`); `spectral.py` deleted; periodograms checked against direct sums | see `git log --grep "^M2.4:"` |
 | 2026-11-08 | M2.5 `likelihoods/` (sinusoid, Gaussian process, nuisance regressors), `inference/` (priors, grid posterior); D1 deferred to M5; `seismo.py` deleted | see `git log --grep "^M2.5:"` |
+| 2026-11-08 | M2.6 `population_inference/` (hierarchical model, likelihood compression, EM, L-BFGS); `Psi` → `Hyperparameters`; `hier.py` deleted; steps 04 and 06 unchanged | see `git log --grep "^M2.6:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

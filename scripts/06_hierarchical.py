@@ -29,9 +29,13 @@ from gaia_asteroseismology.physics.scaling_relations import large_separation
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.seismo_mc import success
-from gaia_asteroseismology.hier import (Psi, NAMES, simulate_physics, grid_components, compress, pad, estep, run_em,
-                  run_px_em, run_squarem, run_lbfgs, run_online_em, log_marginal, log_posterior_psi,
-                  value_and_grad, to_theta, from_theta, prior_psi, batches, SIG_L, SIG_OUT, A, B0)
+from gaia_asteroseismology.population_inference.expectation_maximization import (
+    batch_slices, e_step, log_marginal_likelihood, run_em, run_online_em, run_px_em, run_squarem)
+from gaia_asteroseismology.population_inference.gradient_optimization import run_lbfgs, value_and_grad
+from gaia_asteroseismology.population_inference.hierarchical_model import (
+    A, B0, HYPERPARAMETER_LABELS, SIG_L, SIG_OUT, Hyperparameters, from_theta, log_posterior,
+    reference_hyperparameters, simulate_physics, to_theta)
+from gaia_asteroseismology.population_inference.likelihood_compression import compress, grid_components, pad
 
 style()
 rng = np.random.default_rng(2026)
@@ -46,9 +50,9 @@ CACHE_FILE = DATA / "hier_cache.pkl"
 def to_plain(obj):
     """Caches hold only plain types, so moving or renaming a class never breaks them.
 
-    A ``Psi`` is stored as ``{"psi_vector": psi.vec()}``; dicts, lists and tuples are walked.
+    A ``Hyperparameters`` is stored as ``{"psi_vector": psi.vec()}``; dicts, lists and tuples are walked.
     """
-    if isinstance(obj, Psi):
+    if isinstance(obj, Hyperparameters):
         return {"psi_vector": obj.vec()}
     if isinstance(obj, dict):
         return {k: to_plain(v) for k, v in obj.items()}
@@ -61,7 +65,7 @@ def from_plain(obj):
     """Inverse of ``to_plain``."""
     if isinstance(obj, dict):
         if obj.keys() == {"psi_vector"}:
-            return Psi.from_vec(obj["psi_vector"])
+            return Hyperparameters.from_vec(obj["psi_vector"])
         return {k: from_plain(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return type(obj)(from_plain(v) for v in obj)
@@ -118,9 +122,9 @@ DK_noanch = kdata(20, anchors=False)
 
 
 # ---------------------------------------------------------------- fits
-psi0s = [Psi(0.0, 0.3, np.zeros(2), np.array([0.1, 0.1]), 0.2),
-         Psi(0.15, 0.1, np.array([-0.05, 0.03]), np.array([0.05, 0.05]), 0.02),
-         Psi(-0.15, 0.2, np.array([0.1, -0.03]), np.array([0.03, 0.02]), 0.1)]
+psi0s = [Hyperparameters(0.0, 0.3, np.zeros(2), np.array([0.1, 0.1]), 0.2),
+         Hyperparameters(0.15, 0.1, np.array([-0.05, 0.03]), np.array([0.05, 0.05]), 0.02),
+         Hyperparameters(-0.15, 0.2, np.array([0.1, -0.03]), np.array([0.03, 0.02]), 0.1)]
 t0 = time.time()
 hist_lb, psi_hat = cached("lbfgs", lambda: run_lbfgs(psi0s[0], DK)[:2])
 print(f"L-BFGS (K=20): {len(hist_lb)} passes, {time.time() - t0:.1f}s, psi = {np.round(psi_hat.vec(), 4)}")
@@ -189,13 +193,13 @@ def full_pass(psi, want=("map", "pit"), chunk=60):
     (psi marginalised)."""
     psis = psi if isinstance(psi, list) else [psi]
     out = dict(nu=np.zeros(N), dnu=np.zeros(N), pit=np.zeros(N), pit_dnu=np.zeros(N), logZ=np.zeros(N))
-    for sl in batches(N, chunk):
+    for sl in batch_slices(N, chunk):
         idx = np.arange(N)[sl]
         lw, mu, S = pad([FULL[i] for i in idx])
         g = gaia(sl)
         post = 0.0
         for q in psis:
-            lz, _, pq = estep(q, lw, mu, S, g["L_obs"], g["T_obs"], g["M_obs"], want_post=True)
+            lz, _, pq = e_step(q, lw, mu, S, g["L_obs"], g["T_obs"], g["M_obs"], want_post=True)
             post = post + pq / len(psis)
         out["logZ"][sl] = lz
         for b, i in enumerate(idx):
@@ -217,18 +221,18 @@ t0 = time.time()
 def full_value_grad(th):
     psi = from_theta(th)
     tot, st = 0.0, np.zeros(7)
-    for sl in batches(N, 60):
+    for sl in batch_slices(N, 60):
         idx = np.arange(N)[sl]
         lw, mu, S = pad([FULL[i] for i in idx])
         g = gaia(sl)
-        lz, s_ = estep(psi, lw, mu, S, g["L_obs"], g["T_obs"], g["M_obs"])
+        lz, s_ = e_step(psi, lw, mu, S, g["L_obs"], g["T_obs"], g["M_obs"])
         tot += lz.sum(); st += s_.sum(0)
-    from gaia_asteroseismology.hier import grad_theta
-    return log_posterior_psi(psi, tot), grad_theta(psi, st, N)
+    from gaia_asteroseismology.population_inference.gradient_optimization import log_posterior_gradient
+    return log_posterior(psi, tot), log_posterior_gradient(psi, st, N)
 
 
 from scipy.optimize import minimize
-from gaia_asteroseismology.hier import THETA_BOUNDS
+from gaia_asteroseismology.population_inference.hierarchical_model import THETA_BOUNDS
 def _refine():
     res = minimize(lambda th: tuple(-x for x in full_value_grad(th)), to_theta(psi_hat), jac=True,
                    method="L-BFGS-B", bounds=THETA_BOUNDS, options=dict(maxiter=60, gtol=1e-5))
@@ -248,7 +252,7 @@ def lp_theta(th, D):
     if np.any(np.abs(th) > 12) or th[1] < np.log(0.005) or np.any(th[4:6] < np.log(0.003)):
         return -np.inf
     psi = from_theta(th)
-    return log_posterior_psi(psi, log_marginal(psi, D, chunk=N))
+    return log_posterior(psi, log_marginal_likelihood(psi, D, chunk=N))
 
 
 def _chains():
@@ -256,7 +260,7 @@ def _chains():
     t0 = time.time()
     for lab, D, start in (("with anchors", DK, psi_hat), ("no anchors", DK_noanch, run_lbfgs(psi_hat, DK_noanch)[1])):
         nw = 28
-        from gaia_asteroseismology.hier import BOUNDS_LO
+        from gaia_asteroseismology.population_inference.hierarchical_model import BOUNDS_LO
         th0 = np.where(np.isfinite(BOUNDS_LO), np.maximum(to_theta(start), BOUNDS_LO + 0.1), to_theta(start))
         p0 = th0 + 1e-3 * rng.standard_normal((nw, 7))
         sampler = emcee.EnsembleSampler(nw, 7, lp_theta, args=(D,))
@@ -269,7 +273,7 @@ def _chains():
 
 chains = cached("chains", _chains)
 tv = truth.vec()
-fig = corner.corner(chains["no anchors"], labels=NAMES, color=COLORS[5], truths=tv, truth_color="k",
+fig = corner.corner(chains["no anchors"], labels=HYPERPARAMETER_LABELS, color=COLORS[5], truths=tv, truth_color="k",
                     plot_datapoints=False, plot_density=False, levels=(0.39, 0.86), smooth=1.0,
                     label_kwargs=dict(fontsize=14), hist_kwargs=dict(density=True))
 corner.corner(chains["with anchors"], fig=fig, color=COLORS[0], plot_datapoints=False, plot_density=False,
@@ -291,10 +295,10 @@ for p, nm in enumerate(["muM", "sigM", "fnu", "fdnu", "snu", "sdnu", "eta"]):
 num["nAnchors"] = f"{np.isfinite(phys['M_obs']).sum()}"
 
 
-lucky = Psi(truth.mu_M + truth.f[0], 0.03, np.zeros(2), np.array([0.05, 0.05]), 1e-6)
+lucky = Hyperparameters(truth.mu_M + truth.f[0], 0.03, np.zeros(2), np.array([0.05, 0.05]), 1e-6)
 ch = chains["with anchors"]
-draws = [Psi.from_vec(v) for v in ch[rng.choice(len(ch), 16, replace=False)]]
-methods = {"no prior": prior_psi("flat"), "naive prior": prior_psi("naive"),
+draws = [Hyperparameters.from_vec(v) for v in ch[rng.choice(len(ch), 16, replace=False)]]
+methods = {"no prior": reference_hyperparameters("flat"), "naive prior": reference_hyperparameters("naive"),
            "naive prior, centred by luck": lucky, "hierarchical": psi_full,
            "hierarchical, $\\psi$ marginalised": draws, "oracle (true $\\psi$)": truth}
 KEYS = ["Flat", "Naive", "Lucky", "Hier", "Marg", "Oracle"]
@@ -510,7 +514,7 @@ for n_ in sizes:
     jac = np.array([1, v[1], 1, 1, v[4], v[5], v[6] * (1 - v[6])])
     errs.append(sd_theta * jac)
 errs = np.array(errs)
-for p, (nm, c) in enumerate(zip(NAMES, COLORS)):
+for p, (nm, c) in enumerate(zip(HYPERPARAMETER_LABELS, COLORS)):
     if p in (0, 1, 2, 3, 6):
         ax[0].loglog(sizes, errs[:, p], "o-", color=c, label=nm)
         ax[0].loglog([sizes[-1], 1e9], errs[-1, p] * np.sqrt(sizes[-1] / np.array([sizes[-1], 1e9])), ":", color=c)
@@ -530,7 +534,7 @@ for K in Ks:
     keepw.append(np.median(captured[K]))
 dpsi = np.array(dpsi)
 for p, c in zip((0, 1, 2, 6), (COLORS[0], COLORS[1], COLORS[2], COLORS[6])):
-    ax[1].semilogy(Ks, np.maximum(dpsi[:, p], 1e-5), "o-", color=c, label=NAMES[p])
+    ax[1].semilogy(Ks, np.maximum(dpsi[:, p], 1e-5), "o-", color=c, label=HYPERPARAMETER_LABELS[p])
 ax[1].set_xscale("log")
 ax[1].set_xlabel("modes kept per star $K$")
 ax[1].set_ylabel(r"$|\psi_K - \psi_{\rm full\ grid}|$")
