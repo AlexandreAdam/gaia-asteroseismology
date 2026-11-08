@@ -14,14 +14,17 @@ Figures (figures/):
 import numpy as np
 import matplotlib.pyplot as plt
 
-from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, style, save_numbers
+from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
+from reference_positions import POSITIONS
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.sampling.data_gaps import T_EPSL_START, T_NSL_START, T_DR4_END
 from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 from gaia_asteroseismology.spectral import window_function, dirty_periodogram, expected_periodogram
 
-style()
+apply_style()
 S = GaiaDR4Sampler()
 epoch_rng = np.random.default_rng(42)   # epochs, then the toy star's noise (same stream as before)
 sl = S.scanning_law
@@ -62,8 +65,8 @@ ax.set_xlabel(r"ecliptic longitude $\lambda$")
 ax.set_ylabel(r"ecliptic latitude $\beta$")
 cb = fig.colorbar(im, ax=ax, orientation="horizontal", shrink=0.6, pad=0.1)
 cb.set_label("number of DR4 transits")
-fig.savefig(FIG / "f01_sky_counts.pdf", bbox_inches="tight")
-fig.savefig(FIG / "f01_sky_counts.png", bbox_inches="tight")
+fig.savefig(FIGURES / "f01_sky_counts.pdf", bbox_inches="tight")
+fig.savefig(FIGURES / "f01_sky_counts.png", bbox_inches="tight")
 plt.close(fig)
 area = np.broadcast_to(np.cos(np.deg2rad(lat_c))[:, None], counts.shape).ravel()
 o = np.argsort(counts.ravel())
@@ -71,7 +74,7 @@ cdf = np.cumsum(area[o]) / area.sum()
 wq = lambda q: counts.ravel()[o][np.searchsorted(cdf, q)]
 sky_mean = np.average(counts.ravel(), weights=area)
 num.update(nSkyMean=f"{sky_mean:.0f}",
-           nSkyPerYear=f"{sky_mean / ((T_DR4_END - T_EPSL_START) / YEAR):.1f}",
+           nSkyPerYear=f"{sky_mean / ((T_DR4_END - T_EPSL_START) / DAYS_PER_JULIAN_YEAR):.1f}",
            nSkyLow=f"{wq(0.05):.0f}", nSkyHigh=f"{wq(0.95):.0f}",
            PprecDays=f"{P_PREC:.1f}", DRspanDays=f"{T_DR4_END - T_EPSL_START:.0f}")
 
@@ -94,7 +97,7 @@ for b in ub:
         fo.append(np.mean((ang > 45) & (ang < 135)))
     pas.append(np.mean(n_p)); per_pas.append(np.sum(n_t) / max(np.sum(n_p), 1)); f_obs.append(np.mean(fo))
 pas, per_pas, f_obs = map(np.array, (pas, per_pas, f_obs))
-span_yr = (T_DR4_END - T_EPSL_START) / YEAR
+span_yr = (T_DR4_END - T_EPSL_START) / DAYS_PER_JULIAN_YEAR
 
 fig, ax = plt.subplots(1, 3, figsize=(12, 3.6))
 ax[0].fill_between(ub, np.percentile(cnt_b, 16, axis=1), np.percentile(cnt_b, 84, axis=1),
@@ -116,8 +119,8 @@ for a in ax:
     a.axvline(45, color="0.5", ls=":", lw=1)
     a.set_xticks([0, 15, 30, 45, 60, 75, 90])
 fig.tight_layout()
-fig.savefig(FIG / "f02_counts_vs_latitude.pdf")
-fig.savefig(FIG / "f02_counts_vs_latitude.png")
+fig.savefig(FIGURES / "f02_counts_vs_latitude.pdf")
+fig.savefig(FIGURES / "f02_counts_vs_latitude.png")
 plt.close(fig)
 i45 = np.argmin(np.abs(ub - 45)); i0 = 0; i70 = np.argmin(np.abs(ub - 69))
 num.update(nBetaZero=f"{np.median(cnt_b[i0]):.0f}", nBetaFortyFive=f"{np.median(cnt_b[i45]):.0f}",
@@ -127,7 +130,7 @@ num.update(nBetaZero=f"{np.median(cnt_b[i0]):.0f}", nBetaFortyFive=f"{np.median(
            perPassHigh=f"{per_pas[i70]:.1f}")
 
 # ---------------------------------------------------------------- f03 scan geometry
-m = (sl.t > T_NSL_START) & (sl.t < T_NSL_START + YEAR)
+m = (sl.t > T_NSL_START) & (sl.t < T_NSL_START + DAYS_PER_JULIAN_YEAR)
 td = sl.t[m] - T_NSL_START
 fig, ax = plt.subplots(3, 1, figsize=(9, 7), sharex=True)
 for a, p, c in zip(ax, [POSITIONS[0], POSITIONS[2], POSITIONS[3]], [COLORS[0], COLORS[2], COLORS[3]]):
@@ -139,7 +142,7 @@ for a, p, c in zip(ax, [POSITIONS[0], POSITIONS[2], POSITIONS[3]], [COLORS[0], C
     a.plot(td, theta, color=c, lw=0.9, label=r"angle star--spin axis $\theta(t)$")
     a.axhline(90, color="k", lw=1, ls="--")
     tt, _ = sl.transits(u)
-    tt = tt[(tt > T_NSL_START) & (tt < T_NSL_START + YEAR)] - T_NSL_START
+    tt = tt[(tt > T_NSL_START) & (tt < T_NSL_START + DAYS_PER_JULIAN_YEAR)] - T_NSL_START
     a.plot(tt, np.full(tt.size, 90), "|", color="k", ms=14, mew=1.2, label="transit ($\\theta=90^\\circ$)")
     a.set_ylim(0, 180)
     a.set_yticks([0, 45, 90, 135, 180])
@@ -149,15 +152,15 @@ ax[-1].set_xlabel("days since start of the nominal scanning law (2014-08-22)")
 fig.tight_layout(rect=(0, 0, 1, 0.95))
 h, l = ax[0].get_legend_handles_labels()
 fig.legend(h, l, loc="upper center", ncol=3, fontsize=10, bbox_to_anchor=(0.5, 1.0))
-fig.savefig(FIG / "f03_scan_geometry.pdf")
-fig.savefig(FIG / "f03_scan_geometry.png")
+fig.savefig(FIGURES / "f03_scan_geometry.pdf")
+fig.savefig(FIGURES / "f03_scan_geometry.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- f04 epoch timelines
 fig, ax = plt.subplots(figsize=(9, 4))
 for i, p in enumerate(POSITIONS):
     t = times[p["key"]]
-    yr = 2014.56 + (t - T_EPSL_START) / YEAR
+    yr = 2014.56 + (t - T_EPSL_START) / DAYS_PER_JULIAN_YEAR
     ax.vlines(yr, i - 0.35, i + 0.35, color=COLORS[i], lw=0.8)
 ax.set_yticks(range(len(POSITIONS)))
 ax.set_yticklabels([f"{p['name']}\n{p['coord']}, $n={times[p['key']].size}$" for p in POSITIONS], fontsize=10)
@@ -167,8 +170,8 @@ ax.set_xlim(2014.5, 2020.1)
 ax.set_title("Gaia DR4 epochs (one tick = one field-of-view transit)")
 ax.minorticks_off()
 fig.tight_layout()
-fig.savefig(FIG / "f04_epochs.pdf")
-fig.savefig(FIG / "f04_epochs.png")
+fig.savefig(FIGURES / "f04_epochs.pdf")
+fig.savefig(FIGURES / "f04_epochs.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- f05 Delta t histogram
@@ -188,8 +191,8 @@ for a, p in zip(ax, sel):
     a.set_xlabel(r"$\Delta t$ between consecutive transits [d]")
 ax[0].set_ylabel("number of pairs")
 fig.tight_layout()
-fig.savefig(FIG / "f05_dt_hist.pdf")
-fig.savefig(FIG / "f05_dt_hist.png")
+fig.savefig(FIGURES / "f05_dt_hist.pdf")
+fig.savefig(FIGURES / "f05_dt_hist.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- f06 / f07 windows
@@ -202,7 +205,7 @@ for i, (a, p) in enumerate(zip(ax.ravel(), POSITIONS)):
     f, W = win[p["key"]]
     lo = (f > 0) & (f <= 0.08)
     a.semilogy(f[lo], W[lo], color=COLORS[i], lw=0.8)
-    a.axvline(1 / YEAR, color="0.3", ls="--", lw=0.8)
+    a.axvline(1 / DAYS_PER_JULIAN_YEAR, color="0.3", ls="--", lw=0.8)
     for k in range(1, 6):
         a.axvline(k * F_PREC, color="0.3", ls=":", lw=0.8)
     a.set_ylim(1e-4, 1.5)
@@ -215,12 +218,12 @@ for a in ax[:, 0]:
     a.set_ylabel(r"$|W(f)|^2/|W(0)|^2$")
 for a in ax[0]:
     top = a.secondary_xaxis("top")
-    top.set_xticks([1 / YEAR] + [k * F_PREC for k in range(1, 6)],
+    top.set_xticks([1 / DAYS_PER_JULIAN_YEAR] + [k * F_PREC for k in range(1, 6)],
                    ["1/yr", "1/63d", "2/63d", "3/63d", "4/63d", "5/63d"], fontsize=8, rotation=45)
     top.minorticks_off()
 fig.tight_layout()
-fig.savefig(FIG / "f06_window_low.pdf")
-fig.savefig(FIG / "f06_window_low.png")
+fig.savefig(FIGURES / "f06_window_low.pdf")
+fig.savefig(FIGURES / "f06_window_low.png")
 plt.close(fig)
 num.update(sideLMC=f"{side['lmc'][0]:.2f}", sideLMCfreqP=f"{1 / side['lmc'][1]:.1f}",
            sideHigh=f"{side['b70'][0]:.2f}", sideEcl=f"{side['ecl0'][0]:.2f}",
@@ -243,8 +246,8 @@ for a, p in zip(ax, [POSITIONS[1], POSITIONS[2]]):
                 fontsize=11)
 ax[-1].set_xlabel(r"frequency $f$ [d$^{-1}$]")
 fig.tight_layout()
-fig.savefig(FIG / "f07_window_high.pdf")
-fig.savefig(FIG / "f07_window_high.png")
+fig.savefig(FIGURES / "f07_window_high.pdf")
+fig.savefig(FIGURES / "f07_window_high.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- f08 toy star
@@ -263,7 +266,7 @@ Eper = expected_periodogram(t, C, fg)
 f, per = dirty_periodogram(t, y, 0.08, oversample=10)
 
 fig, ax = plt.subplots(3, 1, figsize=(9, 8.5))
-yr = lambda tt: 2014.56 + (tt - T_EPSL_START) / YEAR
+yr = lambda tt: 2014.56 + (tt - T_EPSL_START) / DAYS_PER_JULIAN_YEAR
 ax[0].plot(yr(t_dense), y_dense, color="0.45", lw=0.8, label="true light curve")
 ax[0].plot(yr(t), y, "o", ms=5, color=COLORS[3], mec="white", mew=0.6, label=f"Gaia DR4 epochs ($n={t.size}$)")
 ax[0].invert_yaxis()
@@ -288,8 +291,8 @@ for a in ax[1:]:
     for k in range(1, 6):
         a.axvline(k * F_PREC, color="0.5", ls=":", lw=0.8)
 fig.tight_layout()
-fig.savefig(FIG / "f08_toy_star.pdf")
-fig.savefig(FIG / "f08_toy_star.png")
+fig.savefig(FIGURES / "f08_toy_star.pdf")
+fig.savefig(FIGURES / "f08_toy_star.png")
 plt.close(fig)
 num.update(toyPone=f"{star.periods[0]:.0f}", toyPtwo=f"{star.periods[1]:.0f}",
            toyPthree=f"{star.periods[2]:.0f}", toyN=f"{t.size}")
@@ -297,4 +300,4 @@ num.update(toyPone=f"{star.periods[0]:.0f}", toyPtwo=f"{star.periods[1]:.0f}",
 np.savez(DATA / "dr4_sampling.npz", keys=[p["key"] for p in POSITIONS],
          **{f"t_{p['key']}": times[p["key"]] for p in POSITIONS})
 save_numbers(num)
-print("written", sorted(x.name for x in FIG.glob("f0*.png")))
+print("written", sorted(x.name for x in FIGURES.glob("f0*.png")))

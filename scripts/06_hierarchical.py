@@ -23,12 +23,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 import celerite2
 
-from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
+from gaia_asteroseismology.paths import FIGURES, DATA, NOTES, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
-from gaia_asteroseismology.seismo_mc import success
+from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 from gaia_asteroseismology.population_inference.expectation_maximization import (
     batch_slices, e_step, log_marginal_likelihood, run_em, run_online_em, run_px_em, run_squarem)
 from gaia_asteroseismology.population_inference.gradient_optimization import run_lbfgs, value_and_grad
@@ -37,7 +38,7 @@ from gaia_asteroseismology.population_inference.hierarchical_model import (
     reference_hyperparameters, simulate_physics, to_theta)
 from gaia_asteroseismology.population_inference.likelihood_compression import compress, grid_components, pad
 
-style()
+apply_style()
 rng = np.random.default_rng(2026)
 num = {}
 REG = {0.0: ("Ecliptic", "Ecl"), 20.0: ("Mid latitude", "Mid"), 45.0: ("Coverage ridge", "Ridge"),
@@ -183,7 +184,7 @@ ax[1].legend(fontsize=9)
 for a in ax:
     a.set_xlabel("passes over the data (E-steps)")
 fig.tight_layout()
-fig.savefig(FIG / "h04_convergence.pdf"); fig.savefig(FIG / "h04_convergence.png")
+fig.savefig(FIGURES / "h04_convergence.pdf"); fig.savefig(FIGURES / "h04_convergence.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- full-grid refinement + per-star posteriors
@@ -281,7 +282,7 @@ corner.corner(chains["with anchors"], fig=fig, color=COLORS[0], plot_datapoints=
 fig.legend(handles=[plt.Line2D([], [], color=COLORS[0], label=f"with anchors ({np.isfinite(phys['M_obs']).sum()} stars)"),
                     plt.Line2D([], [], color=COLORS[5], label="no anchors"),
                     plt.Line2D([], [], color="k", label="truth")], loc="upper right", fontsize=14)
-fig.savefig(FIG / "h05_corner.pdf"); fig.savefig(FIG / "h05_corner.png", dpi=120)
+fig.savefig(FIGURES / "h05_corner.pdf"); fig.savefig(FIGURES / "h05_corner.png", dpi=120)
 plt.close(fig)
 for lab, ch in chains.items():
     k = "A" if lab == "with anchors" else "NoA"
@@ -313,7 +314,7 @@ T_t = np.array([r["T"] for r in STARS])
 
 
 def ok_nu(nu_hat):
-    return success(nu_hat, numax_t, dnu_t, T_t)
+    return numax_recovered(nu_hat, numax_t, dnu_t, T_t)
 
 
 def ok_fine(nu_hat):
@@ -355,7 +356,7 @@ for a, (title, fn, key) in zip(ax, [(r"$\nu_{\max}$ within the mode envelope", o
 ax[0].set_ylabel("fraction of stars (S/N = 4)")
 fig.tight_layout(rect=(0, 0.1, 1, 1))
 fig.legend(*ax[0].get_legend_handles_labels(), loc="lower center", ncol=6, fontsize=10)
-fig.savefig(FIG / "h06_recovery.pdf"); fig.savefig(FIG / "h06_recovery.png")
+fig.savefig(FIGURES / "h06_recovery.pdf"); fig.savefig(FIGURES / "h06_recovery.png")
 plt.close(fig)
 num["nOutliers"] = f"{outl.sum()}"
 
@@ -376,7 +377,7 @@ for a, key, title in ((ax[0], "pit", r"$\log\nu_{\max}$"), (ax[1], "pit_dnu", r"
 ax[0].set_ylabel("fraction of stars whose truth is inside")
 ax[0].legend(fontsize=9)
 fig.tight_layout()
-fig.savefig(FIG / "h07_calibration.pdf"); fig.savefig(FIG / "h07_calibration.png")
+fig.savefig(FIGURES / "h07_calibration.pdf"); fig.savefig(FIGURES / "h07_calibration.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h02 alias selection
@@ -419,7 +420,7 @@ ax[0].set_ylabel(r"$\log_{10}\nu$ of likelihood modes [d$^{-1}$]")
 ax[0].legend(fontsize=8, loc="upper left")
 ax[0].set_xlim(-3.0, -0.4); ax[0].set_ylim(-3.1, -0.3)
 fig.tight_layout()
-fig.savefig(FIG / "h02_alias_selection.pdf"); fig.savefig(FIG / "h02_alias_selection.png")
+fig.savefig(FIGURES / "h02_alias_selection.pdf"); fig.savefig(FIGURES / "h02_alias_selection.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h03 per-star fits
@@ -488,7 +489,7 @@ for j, i in enumerate(picks):
         b_.set_ylabel("relative density")
         b_.legend(fontsize=8, loc="upper left")
 fig.tight_layout()
-fig.savefig(FIG / "h03_star_fits.pdf"); fig.savefig(FIG / "h03_star_fits.png")
+fig.savefig(FIGURES / "h03_star_fits.pdf"); fig.savefig(FIGURES / "h03_star_fits.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h08 scaling
@@ -585,7 +586,7 @@ ax[3].set_ylabel("wall time [s]")
 ax[3].set_title("(d) cost of fitting $\\psi$")
 ax[3].legend(fontsize=8)
 fig.tight_layout()
-fig.savefig(FIG / "h08_scaling.pdf"); fig.savefig(FIG / "h08_scaling.png")
+fig.savefig(FIGURES / "h08_scaling.pdf"); fig.savefig(FIGURES / "h08_scaling.png")
 plt.close(fig)
 num.update(usPerStarPass=f"{1e6 * per_star:.0f}", hPassBillion=f"{1e9 * per_star / 3600:.0f}",
            hFitBillionThousand=f"{1e9 * per_star * 150 / 1000 / 3600:.1f}",

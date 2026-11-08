@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.7 (`validation/`, `paths.py`, `plotting.py`; delete the last flat modules)
+- **Next task:** M2.8 (`scripts/` → `studies/`; tag `m2`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -95,7 +95,7 @@ src/gaia_asteroseismology/
     expectation_maximization.py EM, PX-EM, SQUAREM, online EM
     gradient_optimization.py    L-BFGS on the marginal likelihood
   validation/
-    recovery_metrics.py     success / on-mode criteria
+    recovery_metrics.py     νmax recovery criterion (on-mode criterion: parking lot)
     monte_carlo.py          parallel recovery experiments
     blind_challenge.py      score estimates against a truth file
   plotting.py, paths.py
@@ -116,7 +116,7 @@ Where existing code goes (moved in M2, not rewritten). Old names are deleted in 
 | `seismo.py` | `physics/scaling_relations.py`, `photometry/noise_model.py`, `stars/solar_like.py`, `stars/populations.py` (`draw_star`, `simulate`), `likelihoods/{sinusoid,gaussian_process,nuisance_regressors}.py`, `inference/priors.py`, `inference/grid_posterior.py` (`map_freq`, `posterior`) |
 | `seismo_mc.py` | `validation/monte_carlo.py`, `validation/recovery_metrics.py` |
 | `hier.py` | `population_inference/`; solar reference values → `physics/scaling_relations.py` |
-| `common.py` | `paths.py` (ROOT, FIG, DATA, NOTES, `save_numbers`), `plotting.py` (`style`, `COLORS`), `sampling/gaia_dr4.py` (`Sampler`, `P_DROP`), `validation/monte_carlo.py` (`n_procs`), `studies/` (`POSITIONS`); `YEAR` → `conventions.DAYS_PER_JULIAN_YEAR` |
+| `common.py` | `paths.py` (ROOT, FIG, DATA, NOTES, `save_numbers`), `plotting.py` (`style`, `COLORS`), `sampling/gaia_dr4.py` (`Sampler`, `P_DROP`), `validation/monte_carlo.py` (`n_procs`), `scripts/reference_positions.py` (`POSITIONS`); `YEAR` → `conventions.DAYS_PER_JULIAN_YEAR` |
 
 Renames (applied in the M2 task that moves the code):
 
@@ -138,6 +138,8 @@ Renames (applied in the M2 task that moves the code):
 | `DEGEN`, `shift` | `DEGENERATE_DIRECTION`, `shift_along_degeneracy` |
 | `common.Sampler`, `P_DROP` | `GaiaDR4Sampler`, its field `transit_loss` |
 | `n_procs` | `worker_count` |
+| `FIG`, `style` | `FIGURES`, `apply_style` |
+| `seismo_mc.success`, `_init`, `_one` | `numax_recovered`, `init_worker`, `recovery_trial` |
 | `obmt2tcb`, `radec_to_ecliptic_xyz`, `lonlat_to_xyz` | `obmt_to_tcb`, `coordinates.radec_to_ecliptic_unit_vector`, `coordinates.ecliptic_to_unit_vector` |
 
 ## Milestones
@@ -206,7 +208,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
   `likelihood_compression.py`, `expectation_maximization.py`, `gradient_optimization.py`;
   `Hyperparameters`, `e_step`, `m_step`). Delete `hier.py`. *Done when:* the cached steps 04 and
   06 reproduce their numbers.
-- [ ] M2.7 `validation/` (`recovery_metrics.py`, `monte_carlo.py` with `worker_count`), `paths.py`,
+- [x] M2.7 `validation/` (`recovery_metrics.py`, `monte_carlo.py` with `worker_count`), `paths.py`,
   `plotting.py`; `POSITIONS` to the scripts. Delete `seismo_mc.py` and `common.py`, the last flat
   modules; drop `FLAT_MODULES` from the layering test. *Done when:* `ruff check src tests` is clean
   and every module is in the docstring test.
@@ -288,6 +290,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.4 `spectral/` (`frequency_grid`, `periodograms`, `window_function`, `bandpowers`); `spectral.py` deleted; periodograms checked against direct sums | see `git log --grep "^M2.4:"` |
 | 2026-11-08 | M2.5 `likelihoods/` (sinusoid, Gaussian process, nuisance regressors), `inference/` (priors, grid posterior); D1 deferred to M5; `seismo.py` deleted | see `git log --grep "^M2.5:"` |
 | 2026-11-08 | M2.6 `population_inference/` (hierarchical model, likelihood compression, EM, L-BFGS); `Psi` → `Hyperparameters`; `hier.py` deleted; steps 04 and 06 unchanged | see `git log --grep "^M2.6:"` |
+| 2026-11-08 | M2.7 `validation/` (`numax_recovered`, Monte Carlo), `paths.py`, `plotting.py`; `common.py`, `seismo_mc.py` deleted (no flat modules left); `ruff check src tests` clean; every module in the docstring test | see `git log --grep "^M2.7:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
@@ -295,6 +298,8 @@ Ideas not yet scheduled:
 - Add a license before going public.
 - Joint (νmax, Δν) grid for single stars; ℓ = 1, 2 modes in the toy giants.
 - BP/RP amplitude-ratio consistency as a systematics discriminant.
+- The on-mode criterion (estimate within half a linewidth of a true mode) is written twice, in
+  scripts 04 and 06; move it to `validation/recovery_metrics.py` with one signature (M5 or M7).
 
 ## How we work
 

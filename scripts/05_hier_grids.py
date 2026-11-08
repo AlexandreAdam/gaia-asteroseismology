@@ -13,7 +13,8 @@ from multiprocessing import Pool
 
 import numpy as np
 
-from gaia_asteroseismology.common import DATA, n_procs
+from gaia_asteroseismology.paths import DATA
+from gaia_asteroseismology.validation.monte_carlo import worker_count
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.likelihoods.gaussian_process import gp_loglike_grid_2d
 
@@ -34,7 +35,7 @@ def main():
     stars = [r for (mac, snr), v in res.items() if snr in SNRS for r in v]
     print(f"{len(stars)} stars", flush=True)
     t0 = time.time()
-    with Pool(n_procs()) as pool:
+    with Pool(worker_count()) as pool:
         out = []
         for i, o in enumerate(pool.imap(one, stars, chunksize=4)):
             out.append(o)

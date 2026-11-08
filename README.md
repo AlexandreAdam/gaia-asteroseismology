@@ -25,16 +25,20 @@ The full argument, figures and assumptions are in the three notes (see [Notes](#
 ## Layout
 
 ```
-src/gaia_asteroseismology/   library code
+src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
+  conventions.py   units, time system (TCB days since 2010.0), PSD normalisation
   coordinates.py   ICRS / ecliptic / galactic directions
+  source.py, lightcurve.py, lightcurve_set.py   core data objects
+  photometry/      photometric systems, unit conversions, per-transit noise model
   sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
+  physics/         asteroseismic scaling relations, solar reference values
   stars/           star models (MultiModeStar, SolarLikeStar), populations, light-curve draws
   spectral/        frequency grids, NUFFT window function and periodograms, bandpower Fisher matrix
   likelihoods/     sinusoid and GP likelihood grids over νmax (and Δν), nuisance regressors
   inference/       priors on νmax, grid posteriors
-  seismo_mc.py     parallel Monte Carlo engine for recovery experiments
   population_inference/  hierarchical prior: model, likelihood compression, EM / PX-EM / SQUAREM, L-BFGS
-  common.py        plotting style, reference sky positions, output paths
+  validation/      recovery criteria, parallel Monte Carlo recovery experiments
+  paths.py, plotting.py   output directories and quoted numbers; figure style
 scripts/           numbered pipeline steps, each writes figures and numbers
 notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
 figures/           every figure used in the notes (PDF + PNG)

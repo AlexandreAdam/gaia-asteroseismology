@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from gaia_asteroseismology import seismo_mc as monte_carlo
+from gaia_asteroseismology.validation import monte_carlo
 
 CACHE = Path(__file__).resolve().parents[1] / "data" / "seismo_mc.pkl"
 # (region key, ecliptic latitude [deg], S/N) as in step 04
@@ -29,10 +29,10 @@ def cached():
 @pytest.mark.slow
 @pytest.mark.parametrize("region, beta, snr", CELLS)
 def test_regenerated_stars_match_cache(cached, region, beta, snr):
-    monte_carlo._init()
+    monte_carlo.init_worker()
     seed = int(100 * snr + beta + 1000)          # step 04's seed for this cell
     for i in range(STARS_PER_CELL):
-        new = monte_carlo._one((seed * 1_000_003 + i, beta, snr, (5.0, 500.0), (5.0, 100.0), True))
+        new = monte_carlo.recovery_trial((seed * 1_000_003 + i, beta, snr, (5.0, 500.0), (5.0, 100.0), True))
         old = cached[(region, snr)][i]
         np.testing.assert_array_equal(new["t"], old["t"])
         # The GP draw goes through a Cholesky factorisation; its last digits depend on the BLAS

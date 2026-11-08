@@ -1,10 +1,10 @@
 """Import rules of the package layout (design M2, D4; forward constraints for M3 and M4).
 
-1. The new layout never imports a flat module. Flat modules may import from the new layout
-   while they shrink; never the reverse. ``FLAT_MODULES`` loses an entry each time one is deleted.
-2. The core data objects never import inference, simulation, study or plotting code, so the file
+During M2 a further rule kept the new layout from importing the flat modules; they are gone.
+
+1. The core data objects never import inference, simulation, study or plotting code, so the file
    contract (``io/``, M3) can depend on them alone.
-3. The core objects, the samplers and the star models import without matplotlib, so the
+2. The core objects, the samplers and the star models import without matplotlib, so the
    simulator (M4) and a JAX backend (M9) do not drag in plotting.
 """
 import ast
@@ -17,11 +17,10 @@ import pytest
 PACKAGE = "gaia_asteroseismology"
 SRC = Path(__file__).resolve().parents[1] / "src" / PACKAGE
 
-FLAT_MODULES = {"common", "seismo_mc"}
 CORE = ["conventions", "coordinates", "source", "lightcurve", "lightcurve_set", "photometry",
         "sampling.epochs"]
 NOT_FOR_CORE = ["likelihoods", "inference", "population_inference", "simulation", "validation",
-                "plotting", "paths", *FLAT_MODULES]
+                "plotting", "paths"]
 WITHOUT_MATPLOTLIB = ["conventions", "coordinates", "source", "lightcurve", "lightcurve_set",
                       "photometry", "sampling", "stars"]
 
@@ -57,15 +56,6 @@ def imported_modules(path: Path):
 
 def is_under(name: str, roots) -> bool:
     return any(name == r or name.startswith(r + ".") for r in roots)
-
-
-NEW_LAYOUT = [p for p in SRC.rglob("*.py") if module_name(p).split(".")[0] not in FLAT_MODULES]
-
-
-@pytest.mark.parametrize("path", NEW_LAYOUT, ids=module_name)
-def test_new_layout_does_not_import_flat_modules(path):
-    bad = sorted({m for m in imported_modules(path) if is_under(m, FLAT_MODULES)})
-    assert not bad, f"{module_name(path)} imports flat modules {bad}"
 
 
 @pytest.mark.parametrize("path", [p for p in SRC.rglob("*.py") if is_under(module_name(p), CORE)],

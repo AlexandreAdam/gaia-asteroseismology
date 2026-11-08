@@ -15,7 +15,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, style, save_numbers
+from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
+from reference_positions import POSITIONS
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import granulation_frequency, large_separation
 from gaia_asteroseismology.photometry.noise_model import per_transit_error
@@ -28,7 +31,7 @@ from gaia_asteroseismology.likelihoods.nuisance_regressors import nuisance_matri
 from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.spectral import expected_periodogram
 
-style()
+apply_style()
 num = {}
 d = np.load(DATA / "dr4_sampling.npz")
 TIMES = {p["key"]: d[f"t_{p['key']}"] for p in POSITIONS}
@@ -38,8 +41,8 @@ F_PREC = 1 / 62.9
 
 
 def save(fig, name):
-    fig.savefig(FIG / f"{name}.pdf", bbox_inches="tight")
-    fig.savefig(FIG / f"{name}.png", bbox_inches="tight")
+    fig.savefig(FIGURES / f"{name}.pdf", bbox_inches="tight")
+    fig.savefig(FIGURES / f"{name}.png", bbox_inches="tight")
     plt.close(fig)
 
 
@@ -174,7 +177,7 @@ dnu_u = 0.263 * numax_u**0.772
 fig, ax = plt.subplots(figsize=(8.5, 5))
 ax.fill_between(numax_u, dnu_u * 0.9, dnu_u * 1.1, color=COLORS[0], alpha=0.2, lw=0)
 ax.loglog(numax_u, dnu_u, color=COLORS[0], lw=2, label=r"large separation $\Delta\nu(\nu_{\max})$")
-lines = [(1 / YEAR, r"1/yr", COLORS[5]), (F_PREC, r"1/63\,d (precession)", COLORS[3]),
+lines = [(1 / DAYS_PER_JULIAN_YEAR, r"1/yr", COLORS[5]), (F_PREC, r"1/63\,d (precession)", COLORS[3]),
          (2 * F_PREC, r"2/63\,d (high-latitude alias)", COLORS[2]),
          (1 / 2005, r"$1/T$ (DR4 resolution)", COLORS[4])]
 cross = {}

@@ -47,3 +47,11 @@ def test_per_transit_error_quoted_values():
     expected_mmag = np.array([2.0, 4.0, 8.0, 20.0, 40.0])
     assert np.allclose(1e3 * per_transit_error(G), expected_mmag, rtol=0.25)
     assert np.all(np.diff(per_transit_error(G)) > 0)
+
+
+def test_numax_recovered_uses_the_wider_tolerance():
+    from gaia_asteroseismology.validation import numax_recovered
+    numax, dnu, T = 0.02, 0.002, 2000.0
+    assert numax_recovered(numax + 1.4 * dnu, numax, dnu, T)
+    assert not numax_recovered(numax + 1.6 * dnu, numax, dnu, T)
+    assert numax_recovered(numax + 1.9 / 100.0, numax, 1e-5, 100.0)   # 2/T wins for short spans

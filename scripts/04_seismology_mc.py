@@ -25,14 +25,16 @@ import time
 import numpy as np
 import matplotlib.pyplot as plt
 
-from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
+from gaia_asteroseismology.paths import FIGURES, DATA, NOTES, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.inference.priors import lognormal_prior, loguniform_prior
 from gaia_asteroseismology.likelihoods.gaussian_process import large_separation_loglike_scan
 from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
-from gaia_asteroseismology.seismo_mc import run, success
+from gaia_asteroseismology.validation.monte_carlo import run
+from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 
 REGIONS = [("Ecliptic", "Ecl", 0.0), ("Mid latitude", "Mid", 20.0), ("Coverage ridge", "Ridge", 45.0),
            ("High latitude", "High", 70.0), ("LMC-like cap", "Cap", -85.0)]
@@ -58,7 +60,7 @@ def f_hat(r, m, width=None, z=0.0):
 
 
 def ok(r, m, width=None, z=0.0):
-    return bool(success(f_hat(r, m, width, z), r["numax"], r["dnu"], r["T"]))
+    return bool(numax_recovered(f_hat(r, m, width, z), r["numax"], r["dnu"], r["T"]))
 
 
 def on_mode(f, r):
@@ -70,18 +72,18 @@ def on_mode(f, r):
 
 def ok_fine(r, m, width=None, z=0.0):
     f = f_hat(r, m, width, z)
-    return on_mode(f, r) and bool(success(f, r["numax"], r["dnu"], r["T"]))
+    return on_mode(f, r) and bool(numax_recovered(f, r["numax"], r["dnu"], r["T"]))
 
 
 def prior_alone(r, width, z, fine=False):
     """Baseline: the prior centre itself taken as the estimate (no data)."""
     f = r["numax"] * 10 ** (z * width)
-    s = bool(success(f, r["numax"], r["dnu"], r["T"]))
+    s = bool(numax_recovered(f, r["numax"], r["dnu"], r["T"]))
     return s and on_mode(f, r) if fine else s
 
 
 def main():
-    style()
+    apply_style()
     cache = DATA / "seismo_mc.pkl"
     if cache.exists():
         res = pickle.loads(cache.read_bytes())
@@ -140,7 +142,7 @@ def main():
     h, l = ax[0, 0].get_legend_handles_labels()
     ax[-1, -1].legend(h, l, loc="center", fontsize=11, title=f"S/N = {snr0:.0f} per transit")
     fig.tight_layout()
-    fig.savefig(FIG / "m01_recovery_vs_period.pdf"); fig.savefig(FIG / "m01_recovery_vs_period.png")
+    fig.savefig(FIGURES / "m01_recovery_vs_period.pdf"); fig.savefig(FIGURES / "m01_recovery_vs_period.png")
     plt.close(fig)
 
     # LaTeX table of overall success at S/N = 4
@@ -195,7 +197,7 @@ def main():
     for a in ax[-1]:
         a.set_xlabel(r"$\hat\nu - \nu_{\rm nearest\ mode}$ [$\mu$Hz] (clipped at $\pm0.8$)")
     fig.tight_layout()
-    fig.savefig(FIG / "m02_alias_offsets.pdf"); fig.savefig(FIG / "m02_alias_offsets.png")
+    fig.savefig(FIGURES / "m02_alias_offsets.pdf"); fig.savefig(FIGURES / "m02_alias_offsets.png")
     plt.close(fig)
 
     # ---------------------------------------------------------------- m03 vs S/N
@@ -219,7 +221,7 @@ def main():
     ax[0].set_ylabel(r"fraction with $\nu_{\max}$ recovered")
     ax[0].legend(fontsize=9, loc="lower right")
     fig.tight_layout()
-    fig.savefig(FIG / "m03_recovery_vs_snr.pdf"); fig.savefig(FIG / "m03_recovery_vs_snr.png")
+    fig.savefig(FIGURES / "m03_recovery_vs_snr.pdf"); fig.savefig(FIGURES / "m03_recovery_vs_snr.png")
     plt.close(fig)
 
     # ---------------------------------------------------------------- m04 vs prior width
@@ -253,7 +255,7 @@ def main():
     ax[1].plot([], [], "s", color="0.3", label="no prior")
     ax[1].legend(fontsize=9, loc="lower left")
     fig.tight_layout()
-    fig.savefig(FIG / "m04_recovery_vs_prior.pdf"); fig.savefig(FIG / "m04_recovery_vs_prior.png")
+    fig.savefig(FIGURES / "m04_recovery_vs_prior.pdf"); fig.savefig(FIGURES / "m04_recovery_vs_prior.png")
     plt.close(fig)
 
     # ---------------------------------------------------------------- m05 Delta nu
@@ -296,7 +298,7 @@ def main():
     ax.set_title(r"$\Delta\nu$ after $\nu_{\max}$ (seismic template + 0.2 dex prior); bars: S/N = 4")
     ax.legend(fontsize=9, loc="upper left")
     fig.tight_layout()
-    fig.savefig(FIG / "m05_dnu_recovery.pdf"); fig.savefig(FIG / "m05_dnu_recovery.png")
+    fig.savefig(FIGURES / "m05_dnu_recovery.pdf"); fig.savefig(FIGURES / "m05_dnu_recovery.png")
     plt.close(fig)
 
     num.update(mcNstar=f"{N_STAR}", mcNtotal=f"{N_STAR * len(SNRS) * len(REGIONS)}")

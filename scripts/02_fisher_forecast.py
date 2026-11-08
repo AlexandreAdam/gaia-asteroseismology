@@ -18,11 +18,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.common import FIG, DATA, POSITIONS, COLORS, style, save_numbers
+from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from reference_positions import POSITIONS
 from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 from gaia_asteroseismology.spectral import band_templates, bandpower_fisher
 
-style()
+apply_style()
 rng = np.random.default_rng(3)
 num = {}
 
@@ -58,8 +60,8 @@ ax.set_ylabel(r"$P(f)$ [mag$^2$\,d]")
 ax.set_title("toy population spectrum; dashed lines = bandpower edges")
 ax.legend(loc="upper left")
 fig.tight_layout()
-fig.savefig(FIG / "f09_population_psd.pdf")
-fig.savefig(FIG / "f09_population_psd.png")
+fig.savefig(FIGURES / "f09_population_psd.pdf")
+fig.savefig(FIGURES / "f09_population_psd.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- 1. single stars
@@ -96,8 +98,8 @@ ax.set_title("one star: fractional error on each bandpower")
 ax.legend(fontsize=9, loc="upper center")
 ax.set_ylim(0.2, 3e3)
 fig.tight_layout()
-fig.savefig(FIG / "f10_fisher_single.pdf")
-fig.savefig(FIG / "f10_fisher_single.png")
+fig.savefig(FIGURES / "f10_fisher_single.pdf")
+fig.savefig(FIGURES / "f10_fisher_single.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- 2. pooling
@@ -139,8 +141,8 @@ ax.set_ylabel(r"$\sigma(p_b)/p_b$")
 ax.set_title(f"pooling {n_sky.size} stars (same total number of epochs)")
 ax.legend(fontsize=10, loc="upper center")
 fig.tight_layout()
-fig.savefig(FIG / "f11_fisher_pooled.pdf")
-fig.savefig(FIG / "f11_fisher_pooled.png")
+fig.savefig(FIGURES / "f11_fisher_pooled.pdf")
+fig.savefig(FIGURES / "f11_fisher_pooled.png")
 plt.close(fig)
 
 
@@ -167,8 +169,8 @@ for a, (title, M) in zip(ax, R.items()):
     a.tick_params(length=0)
     a.set_xlabel("band centre period [d]")
 fig.colorbar(im, ax=ax, shrink=0.8, label="correlation of bandpower errors")
-fig.savefig(FIG / "f12_correlations.pdf", bbox_inches="tight")
-fig.savefig(FIG / "f12_correlations.png", bbox_inches="tight")
+fig.savefig(FIGURES / "f12_correlations.pdf", bbox_inches="tight")
+fig.savefig(FIGURES / "f12_correlations.png", bbox_inches="tight")
 plt.close(fig)
 
 # ---------------------------------------------------------------- 3. QML Monte Carlo
@@ -213,8 +215,8 @@ ax.set_title(f"{N_MC} simulated stars at {POSITIONS[1]['coord']}: quadratic esti
 ax.legend(fontsize=10, loc="upper center")
 ax.set_ylim(0.3, 3e3)
 fig.tight_layout()
-fig.savefig(FIG / "f13_qml_montecarlo.pdf")
-fig.savefig(FIG / "f13_qml_montecarlo.png")
+fig.savefig(FIGURES / "f13_qml_montecarlo.pdf")
+fig.savefig(FIGURES / "f13_qml_montecarlo.png")
 plt.close(fig)
 
 num.update(nBands=f"{NB}")
