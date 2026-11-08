@@ -1,7 +1,8 @@
 # M1 Conventions and core objects
 
 ## Status
-**In implementation.** Design accepted 2026-11-07, except D8 (open). Tasks are in PLAN.md (M1.1–M1.8).
+**Done.** Closed 2026-11-07 (tag `m1`). D8 (`LikelihoodGrid` / `Posterior`) was not decided; it
+moved to [M2_reorganization.md](M2_reorganization.md) with task M1.8, now part of M2.5.
 
 M1 defines the objects every later milestone passes around: epochs, sources, light curves, star
 models and posteriors. Mistakes here are expensive later, so this document records the reasoning,
@@ -16,7 +17,7 @@ including what JAX acceleration and simulation-based inference (SBI) will need.
 | P5 | Star properties had no home (untyped `meta`) | D5 | **accepted** |
 | P6 | Dataset size and batch access | D6 | **accepted** (ragged storage, per-batch padding) |
 | P7 | `UHZ` is approximate and its name is unclear | D7 | **accepted** |
-| P8 | `LikelihoodGrid` / `Posterior` underspecified | D8 | **open** |
+| P8 | `LikelihoodGrid` / `Posterior` underspecified | D8 | **moved to M2** |
 | P9 | "Done when" did not include documentation | D9 | **accepted** |
 
 General principle (accepted with P1/P2): **objects hold data; functions compute.** Dataclasses are
@@ -194,7 +195,7 @@ For comparison, the template GP costs about 0.4 s per star, so loading is neglig
   `microhertz_to_per_day(nu)` and `per_day_to_microhertz(f)`. The code calls the functions
   instead of multiplying by a constant. The golden test confirms the quoted numbers do not change.
 
-## D8 · `LikelihoodGrid` and the `Posterior` protocol — open
+## D8 · `LikelihoodGrid` and the `Posterior` protocol — moved to M2
 Undecided. Candidate design kept for the next review:
 - `LikelihoodGrid(axes, log_like, param_names, profiled, method)`; priors are log densities per unit
   of each axis variable (as `lognormal_prior` already is); `grid + logprior` returns a new grid.
@@ -205,7 +206,7 @@ Undecided. Candidate design kept for the next review:
   - Do grids stay the per-star output once a JAX sampler exists?
   - Is float32 enough for stored log likelihoods?
 
-Until this is decided, task M1.7 is on hold. It does not block M1.1–M1.6.
+Not decided in M1. Moved to the M2 design document (as M2-D1), to be decided in M2.5.
 
 ## D9 · Documentation is part of done — accepted
 Every new module docstring has:
@@ -265,6 +266,7 @@ A test checks that every public module docstring has a Symbols section.
 - **SBI posteriors** must be comparable with grid and GP posteriors in `validation/` (D8).
 
 ## Log
+- 2026-11-07: **M1 closed** (tag `m1`). M1.0–M1.7 done; M1.8 and D8 moved to M2.5.
 - 2026-11-07: M1.7 done (`stars/star_model.py`).
   - Every star model is a sum of SHO modes. `kernel_terms()` returns them as `SHOMode(sigma,
     period, Q)`: backend-neutral numbers a JAX backend or a truth table can use.

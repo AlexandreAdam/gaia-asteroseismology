@@ -6,8 +6,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M1, conventions and core objects
-- **Next task:** M1.8 is on hold (D8 open). Close M1: decide D8 or defer M1.8, then tag `m1` and plan M2.
+- **Current milestone:** M2, reorganize into subpackages
+- **Next task:** M2.0 (accept the decisions in `design/M2_reorganization.md`)
 - **Last updated:** 2026-11-07
 
 ## Goals
@@ -136,8 +136,8 @@ Each task has a **done when** criterion. Tick it in the same commit that finishe
 - [x] M0.3 Dev dependencies, pytest and ruff config in `pyproject.toml`.
 - [x] M0.4 Tests: fast import smoke test, plus a slow golden-number regression for steps 01–03. *Done when:* both pass in a fresh venv.
 
-### M1 Conventions and core objects
-Design document: [design/M1_core_objects.md](design/M1_core_objects.md). All decisions are accepted except D8 (open).
+### M1 Conventions and core objects (done; tag `m1`)
+Design document: [design/M1_core_objects.md](design/M1_core_objects.md). Closed 2026-11-07. All decisions accepted; D8 moved to the M2 design document.
 New objects go straight to their final location (see the tree above); old code does not move yet.
 Every task's *done when* includes a module docstring with the equations and a Symbols table (D9).
 - [x] M1.0 Settle the remaining decisions (D3, D4, D7, D9) in the design document. *Done when:* each is accepted or amended and summarised in the Decisions log. D8 may stay open.
@@ -150,20 +150,27 @@ Every task's *done when* includes a module docstring with the equations and a Sy
 - [x] M1.5 `lightcurve.py`: `LightCurve` = `Epochs` + `value, error, unit, system, F_ref, band, transit_id, flag`, with `.to(unit)` and `.in_band()` (D3, D4). *Done when:* unit tests cover validation, unit conversion and band views.
 - [x] M1.6 `LightCurveSet`: ragged CSR storage (`start`/`count`), `LightCurve` views, sort-by-length with the original order kept, `.batches(B)` padding each batch to a multiple of 32 with a mask (D6). *Done when:* batches → unpadded round trip preserves every `(source_id, transit_id, band)` and value, and a test shows that the mask makes padding invisible.
 - [x] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
-- [ ] M1.8 *(on hold until D8 is decided)* `LikelihoodGrid` and possibly the `Posterior` protocol.
+- **M1.8 deferred to M2.5:** `LikelihoodGrid` and possibly the `Posterior` protocol are built where the likelihood code moves, once D8 is decided.
 
 ### M2 Reorganize into subpackages
-Each task moves one topic, applies the renames for that topic (keeping the old names as aliases until M2.7), updates the imports in `scripts/`, and keeps the regression green. `scripts/` becomes `studies/` at the end.
-- [ ] M2.1 `sampling/`: split `gaia_nsl.py`; `Sampler` → `GaiaDR4Sampler`.
-- [ ] M2.2 `physics/` (scaling relations) and `photometry/noise_model.py` (σ(G)).
-- [ ] M2.3 `stars/`: oscillators, `SolarLikeStar`, populations.
-- [ ] M2.4 `spectral/`: window function, periodograms, bandpowers.
-- [ ] M2.5 `likelihoods/`: sinusoid, Gaussian process, linear marginalisation; grid functions renamed.
-- [ ] M2.6 `inference/priors.py` and `population_inference/` (split `hier.py`; `Psi` → `Hyperparameters`, `estep` → `e_step`).
-- [ ] M2.7 `validation/`, `paths.py`, `plotting.py`; delete the old flat modules and the temporary name aliases.
+Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 
-Lint: the original modules have 23 ruff findings (semicolon statements, import order, `zip` without `strict`, two unused imports). Fix each module's findings when it moves, so `ruff check src` is clean at the end of M2.
-- [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`, `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`, `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README and notes; remap cache pickles with a documented script.
+**Every M2 task** moves one topic into its subpackage. *Done when*, in addition to the task's own criterion:
+- the moved modules have D9 docstrings (equations, Symbols, Reference) and are listed in `tests/test_docstrings.py`;
+- `ruff check` is clean on the moved code;
+- the old flat module re-exports the moved names, so nothing outside breaks until M2.7;
+- the renames for that topic are applied (old names kept as aliases until M2.7);
+- the golden test and the Monte Carlo regression test pass.
+
+- [ ] M2.0 Accept the M2 design decisions. Add a slow test that regenerates Monte Carlo stars and compares them with `data/seismo_mc.pkl` (skipped when the cache is absent). *Done when:* the decisions are accepted and the test passes.
+- [ ] M2.1 `sampling/`: split `gaia_nsl.py` into `nominal_scanning_law.py`, `commanded_scanning_law.py`, `data_gaps.py`, `sky_coordinates.py` (reusing the helpers now in `source.py`); `common.Sampler` → `sampling/gaia_dr4.py: GaiaDR4Sampler`. *Done when:* the sampler tests pass against the new module.
+- [ ] M2.2 `physics/scaling_relations.py` (`dnu_of_numax` → `large_separation`, `gran_of_numax` → `granulation_frequency`, the solar reference values from `hier.py`) and `photometry/noise_model.py` (`sigma_G`). *Done when:* the solar values reproduce νmax,☉ and Δν,☉ in a unit test.
+- [ ] M2.3 `stars/`: `oscillators.py` (`Star` → `MultiModeStar`), `solar_like.py` (`SeismicStar` → `SolarLikeStar`, `seismic_kernel` → `solar_like_kernel`), `populations.py` (`OscillatorPopulation`, `draw_star`, `simulate`). *Done when:* the StarModel tests pass against the new names.
+- [ ] M2.4 `spectral/`: `window_function.py`, `periodograms.py`, `bandpowers.py`. *Done when:* a unit test checks the window function against a direct sum.
+- [ ] M2.5 `likelihoods/`: `sinusoid.py`, `gaussian_process.py`, `linear_marginalization.py` (`nuisance_matrix`), grid functions renamed (`ls_grid` → `sinusoid_loglike_grid`, …). Decide D8 first, then build `likelihood_grid.py` (`LikelihoodGrid`, and the `Posterior` protocol if D8 says so). *Done when:* D8 is accepted and grids are returned as `LikelihoodGrid` where D8 says so.
+- [ ] M2.6 `inference/priors.py` and `population_inference/` (split `hier.py` into `hierarchical_model.py`, `likelihood_compression.py`, `expectation_maximization.py`, `gradient_optimization.py`; `Psi` → `Hyperparameters`, `estep` → `e_step`). *Done when:* steps 05–06 reproduce their numbers from the caches.
+- [ ] M2.7 `validation/` (`recovery_metrics.py`, `monte_carlo.py`), `paths.py`, `plotting.py`; delete the old flat modules (`common`, `gaia_nsl`, `population`, `seismo`, `seismo_mc`, `hier`, `spectral`) and every alias. *Done when:* `ruff check src` is clean, no old name remains (grep), and every module is in the docstring test.
+- [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`, `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`, `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README, CLAUDE.md and the notes; `studies/remap_caches.py` rewrites pickled module paths. *Done when:* all six steps reproduce their numbers, and the README layout matches the tree.
 
 ### M3 Data contract (hand-off to the colleague)
 - [ ] M3.1 `io/schema.py`: HDF5 schema v1 for tiers 1–3 as in design decisions D4 and D6 (`/sources`, ragged `/epochs` with `start`/`count`, tier 2 sorted by row count with `tier1_index`, `/provenance`, unit attributes, flag bits, band enum, `schema_version`); truth and estimates files keyed by `source_id`.
@@ -204,6 +211,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | Star identity `source_id` and measurement identity `(source_id, transit_id, band)` kept through data tiers 0–3, with lineage links and provenance (D4) | Any result can be traced back to the raw rows |
 | 2026-11-07 | `UHZ` becomes `PER_DAY_PER_MICROHERTZ = 0.0864` with conversion functions (D7) | Exact value, self-explaining name |
 | 2026-11-07 | Every new module docstring has equations and a Symbols table, checked by a test (D9) | Docs stay in step with the code |
+| 2026-11-07 | M1.8 (`LikelihoodGrid`/`Posterior`) deferred to M2.5; D8 decided there | The likelihood code moves in M2.5 anyway; the decision is better made next to it |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
 ## Done log
@@ -220,7 +228,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | M1.4b archive validation with DR3 mean photometry | `fc07260` |
 | 2026-11-07 | M1.5 `LightCurve` | `1fd6645` |
 | 2026-11-07 | M1.6 `LightCurveSet` and padded `Batch` | `115b758` |
-| 2026-11-07 | M1.7 `StarModel` protocol and `SHOMode` | see `git log --grep "^M1.7"` |
+| 2026-11-07 | M1.7 `StarModel` protocol and `SHOMode` | `d184d94` |
+| 2026-11-07 | **M1 closed** (tag `m1`); M1.8 deferred to M2.5; M2 planned | see `git log --grep "M1 closed"` |
 
 ## Parking lot
 Ideas not yet scheduled:
