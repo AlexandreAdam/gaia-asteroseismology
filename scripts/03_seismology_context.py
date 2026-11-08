@@ -17,8 +17,9 @@ import matplotlib.pyplot as plt
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
-from gaia_asteroseismology.seismo import (SeismicStar, dnu_of_numax, gran_of_numax, sigma_G, simulate,
-                    freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
+from gaia_asteroseismology.physics.scaling_relations import granulation_frequency, large_separation
+from gaia_asteroseismology.photometry.noise_model import per_transit_error
+from gaia_asteroseismology.seismo import (SeismicStar, simulate, freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
                     nuisance_matrix)
 from gaia_asteroseismology.spectral import expected_periodogram
 
@@ -139,9 +140,9 @@ dchi2 = 40.0   # ~ false-alarm 1e-3 over ~1e5 independent frequencies
 for G, ls in ((13, "-"), (16, "--"), (19, ":")):
     for nn, c in ((POS["ecl0"], COLORS[0]), (POS["b45"], COLORS[2])):
         n = TIMES[nn["key"]].size
-        A = sigma_G(G) * np.sqrt(2 * dchi2 / n)
+        A = per_transit_error(G) * np.sqrt(2 * dchi2 / n)
         ax.plot([0.05, 1000], [A, A], ls=ls, color=c, lw=1.5)
-    ax.text(1100, sigma_G(G) * np.sqrt(2 * dchi2 / TIMES["ecl0"].size), f"$G={G}$", va="center", fontsize=10)
+    ax.text(1100, per_transit_error(G) * np.sqrt(2 * dchi2 / TIMES["ecl0"].size), f"$G={G}$", va="center", fontsize=10)
 ax.plot([], [], color=COLORS[0], label=f"ecliptic ($n={TIMES['ecl0'].size}$)")
 ax.plot([], [], color=COLORS[2], label=f"coverage ridge ($n={TIMES['b45'].size}$)")
 ax.axvspan(1e-3, 0.25 / 2, color="0.9", zorder=-5)
@@ -158,9 +159,9 @@ top = ax.secondary_xaxis("top", functions=(inv, inv))
 top.set_xlabel(r"frequency [$\mu$Hz]")
 save(fig, "s02_landscape")
 for G, w in ((13, "Thirteen"), (16, "Sixteen"), (19, "Nineteen")):
-    num[f"sigG{w}"] = f"{1e3 * sigma_G(G):.0f}"
-    num[f"AminEcl{w}"] = f"{1e3 * sigma_G(G) * np.sqrt(2 * dchi2 / TIMES['ecl0'].size):.1f}"
-    num[f"AminRidge{w}"] = f"{1e3 * sigma_G(G) * np.sqrt(2 * dchi2 / TIMES['b45'].size):.1f}"
+    num[f"sigG{w}"] = f"{1e3 * per_transit_error(G):.0f}"
+    num[f"AminEcl{w}"] = f"{1e3 * per_transit_error(G) * np.sqrt(2 * dchi2 / TIMES['ecl0'].size):.1f}"
+    num[f"AminRidge{w}"] = f"{1e3 * per_transit_error(G) * np.sqrt(2 * dchi2 / TIMES['b45'].size):.1f}"
 
 # ===================================================================== s03 alias spacing vs Dnu
 numax_u = np.geomspace(0.05, 50, 400)

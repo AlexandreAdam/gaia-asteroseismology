@@ -25,7 +25,8 @@ import celerite2
 
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.seismo import freq_grid, seismic_kernel, dnu_of_numax
+from gaia_asteroseismology.physics.scaling_relations import large_separation
+from gaia_asteroseismology.seismo import freq_grid, seismic_kernel
 from gaia_asteroseismology.seismo_mc import success
 from gaia_asteroseismology.hier import (Psi, NAMES, simulate_physics, grid_components, compress, pad, estep, run_em,
                   run_px_em, run_squarem, run_lbfgs, run_online_em, log_marginal, log_posterior_psi,

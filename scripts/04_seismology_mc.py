@@ -27,8 +27,8 @@ import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.seismo import (freq_grid, lognormal_prior, loguniform_prior, ls_grid, dnu_scan,
-                    dnu_of_numax)
+from gaia_asteroseismology.physics.scaling_relations import large_separation
+from gaia_asteroseismology.seismo import freq_grid, lognormal_prior, loguniform_prior, ls_grid, dnu_scan
 from gaia_asteroseismology.seismo_mc import run, success
 
 REGIONS = [("Ecliptic", "Ecl", 0.0), ("Mid latitude", "Mid", 20.0), ("Coverage ridge", "Ridge", 45.0),
@@ -272,7 +272,7 @@ def main():
                 L2 = ls_grid(t, res_y, sig, fr)
                 L2[np.abs(fr - f1) < 2 / r["T"]] = -np.inf
                 d_glob = abs(fr[np.argmax(L2)] - f1)
-                dp = dnu_of_numax(f1)
+                dp = large_separation(f1)
                 win = (np.abs(fr - f1) > 0.6 * dp) & (np.abs(fr - f1) < 1.6 * dp)
                 d_win = abs(fr[win][np.argmax(L2[win])] - f1) if win.any() else np.nan
                 Ls = dnu_scan(t, y, sig, f1, factors)

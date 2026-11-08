@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.2 (`physics/scaling_relations.py`, `photometry/noise_model.py`)
+- **Next task:** M2.3 (`stars/`: `MultiModeStar`, `SolarLikeStar`, `populations`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -182,7 +182,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
   `conventions.obmt_to_tcb`. Delete `gaia_nsl.py`. *Done when:* the sampler tests pass against the
   new module and the coordinates agree with astropy to 1e-6 rad (actual 2×10⁻⁷ rad: IAU 1976
   vs 2006 obliquity, a 0.04″ difference).
-- [ ] M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, the solar
+- [x] M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, the solar
   reference values from `hier.py`) and `photometry/noise_model.py` (`per_transit_error`). *Done when:*
   the solar values reproduce νmax,☉ and Δν,☉ in a unit test.
 - [ ] M2.3 `stars/`: `oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`,
@@ -274,6 +274,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-07 | **M1 closed** (tag `m1`); M1.8 deferred to M2.5; M2 planned | `9248c23` |
 | 2026-11-08 | M2.0 decisions accepted; regression net (Monte Carlo, cached 04/06, script imports, layering); plain caches | see `git log --grep "^M2.0"` |
 | 2026-11-08 | M2.1 `coordinates.py`, `sampling/` (`GaiaDR4Sampler`, scanning laws, gaps); `gaia_nsl.py` deleted; regression unchanged | see `git log --grep "^M2.1:"` |
+| 2026-11-08 | M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, solar values), `photometry/noise_model.py` (`per_transit_error`) | see `git log --grep "^M2.2:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

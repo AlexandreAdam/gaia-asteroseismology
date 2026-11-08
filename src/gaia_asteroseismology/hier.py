@@ -25,11 +25,9 @@ import numpy as np
 from scipy.special import logsumexp
 
 from .conventions import microhertz_to_per_day, per_day_to_microhertz
-from .seismo import dnu_of_numax, freq_grid
+from .physics.scaling_relations import LOG_DNU_SUN, LOG_NUMAX_SUN, LOG_TEFF_SUN, large_separation
+from .seismo import freq_grid
 
-LOG_NUMAX_SUN = np.log10(microhertz_to_per_day(3090.0))
-LOG_DNU_SUN = np.log10(microhertz_to_per_day(135.1))
-LOG_TSUN = np.log10(5777.0)
 A = np.array([[1.0, -1.0, 3.5], [0.5, -0.75, 3.0]])
 B0 = np.array([LOG_NUMAX_SUN, LOG_DNU_SUN])
 SIG_L, SIG_OUT, SIG_T, SIG_A = 0.08, 0.5, 0.0085, 0.04
@@ -73,7 +71,7 @@ def simulate_physics(stars, rng, f_true=(0.05, -0.02), s_true=(0.015, 0.008), et
     N = nu.size
     y = np.stack([np.log10(nu), np.log10(dnu)], 1)
     logT = np.log10(4100.0) + 0.06 * np.log10(per_day_to_microhertz(nu)) + rng.normal(0, 0.006, N)
-    tau = logT - LOG_TSUN
+    tau = logT - LOG_TEFF_SUN
     f1, f2 = f_true
     s1, s2 = s_true
     w = (y[:, 1] - B0[1] - f2 - 3 * tau) - 0.75 * (y[:, 0] - B0[0] - f1 - 3.5 * tau)
@@ -107,7 +105,7 @@ def grid_components(r, factors):
     dlnu = df / (fr * np.log(10))
     lw = L2 + np.log(dlnu)[:, None] + np.log(dlc)
     mu1 = np.broadcast_to(np.log10(fr)[:, None], L2.shape)
-    mu2 = np.log10(dnu_of_numax(fr))[:, None] + np.log10(factors)[None, :]
+    mu2 = np.log10(large_separation(fr))[:, None] + np.log10(factors)[None, :]
     s11 = np.broadcast_to((dlnu**2 / 12)[:, None], L2.shape)
     s12 = 0.772 * s11
     s22 = dlc**2 / 12 + 0.772**2 * s11

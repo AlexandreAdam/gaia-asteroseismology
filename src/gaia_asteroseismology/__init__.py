@@ -6,7 +6,8 @@ conventions     units, time system, PSD normalisation
 coordinates     ICRS / ecliptic / galactic directions
 source          Source: one star's identity, position, photometry
 lightcurve      LightCurve (one star, all bands); lightcurve_set: LightCurveSet, Batch
-photometry/     photometric systems, unit conversions
+photometry/     photometric systems, unit conversions, per-transit noise model
+physics/        scaling relations, solar reference values
 sampling/       Gaia scanning laws, data gaps, GaiaDR4Sampler → Epochs
 stars/          StarModel protocol, SHO modes
 

@@ -5,8 +5,7 @@ Units: time in days, frequency in d^-1; PSDs one-sided in cycles per day
 (conventions.py defines the units, the µHz conversion and the PSD normalisation).
 
 Contents
-  * scaling relations (Delta nu, granulation) and a toy solar-like luminous giant
-  * an illustrative per-transit Gaia G noise model
+  * a toy solar-like luminous giant
   * likelihood grids over trial frequency:
       ls_grid      sinusoid + linear nuisance regressors (generalised Lomb-Scargle)
       gp_grid      celerite2 SHO (+ optional seismic background) profile likelihood
@@ -21,29 +20,8 @@ import celerite2
 from celerite2 import terms
 
 from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
+from .physics.scaling_relations import granulation_frequency, large_separation
 from .stars.star_model import GRANULATION_Q, SHOMode, kernel_from_modes
-
-
-# ---------------------------------------------------------------- scaling relations
-def dnu_of_numax(numax):
-    """Large separation from nu_max (Stello et al. 2009 fit, uHz), in d^-1."""
-    return microhertz_to_per_day(0.263 * per_day_to_microhertz(numax) ** 0.772)
-
-
-def gran_of_numax(numax):
-    """Characteristic granulation frequency (Kallinger et al. 2014, b_1), in d^-1."""
-    return microhertz_to_per_day(0.317 * per_day_to_microhertz(numax) ** 0.97)
-
-
-def sigma_G(G):
-    """Illustrative per-FoV-transit G uncertainty [mag] (calibration floor + photon/background).
-
-    Roughly 2 mmag at G<=13, 4 at 15, 8 at 17, 20 at 19, 40 at 20; to be replaced by
-    the empirical DR3/DR4 epoch-photometry errors.
-    """
-    G = np.asarray(G, float)
-    return np.sqrt(0.002**2 + (0.003 * 10 ** (0.2 * (G - 15))) ** 2
-                   + (0.0015 * 10 ** (0.4 * (G - 17))) ** 2)
 
 
 # ---------------------------------------------------------------- toy seismic star
@@ -59,7 +37,7 @@ class SeismicStar:
 
     @property
     def dnu(self):
-        return self.dnu_factor * dnu_of_numax(self.numax)
+        return self.dnu_factor * large_separation(self.numax)
 
     @property
     def mode_freqs(self):
@@ -71,7 +49,7 @@ class SeismicStar:
         modes = [SHOMode(self.amp * (1.0 if j == self.n_side else self.side_amp), 1.0 / f, self.Q)
                  for j, f in enumerate(self.mode_freqs)]
         if self.gran_amp > 0:
-            modes.append(SHOMode(self.gran_amp * self.amp, 1.0 / gran_of_numax(self.numax),
+            modes.append(SHOMode(self.gran_amp * self.amp, 1.0 / granulation_frequency(self.numax),
                                  GRANULATION_Q))
         return tuple(modes)
 
@@ -135,15 +113,15 @@ def ls_grid(t, y, sigma, freqs, X=None):
 
 
 def seismic_kernel(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
-    """Solar-like template: modes at f + k Delta nu(f), plus granulation at gran_of_numax(f)."""
-    dnu = dnu_factor * dnu_of_numax(f)
+    """Solar-like template: modes at f + k Delta nu(f), plus granulation at granulation_frequency(f)."""
+    dnu = dnu_factor * large_separation(f)
     k = None
     for j in range(-n_side, n_side + 1):
         aj = a * (1.0 if j == 0 else side_amp)
         term = terms.SHOTerm(sigma=aj, rho=1.0 / (f + j * dnu), Q=Q)
         k = term if k is None else k + term
     if gran_amp > 0:
-        k = k + terms.SHOTerm(sigma=gran_amp * a, rho=1.0 / gran_of_numax(f), Q=1 / np.sqrt(2))
+        k = k + terms.SHOTerm(sigma=gran_amp * a, rho=1.0 / granulation_frequency(f), Q=1 / np.sqrt(2))
     return k
 
 
@@ -173,7 +151,7 @@ def gp_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
             if model == "sho":
                 gp.kernel = terms.SHOTerm(sigma=a, rho=1.0 / f, Q=Q)
             else:
-                if f - dnu_of_numax(f) <= 0:
+                if f - large_separation(f) <= 0:
                     continue
                 gp.kernel = seismic_kernel(f, a, Q)
             gp.compute(t, diag=s2, quiet=True)
@@ -193,7 +171,7 @@ def dnu_scan(t, y, sigma, f0, factors, Qs=(5.0, 20.0, 80.0)):
     out = np.full((len(Qs), len(factors)), -np.inf)
     for i, Q in enumerate(Qs):
         for j, c in enumerate(factors):
-            if f0 - c * dnu_of_numax(f0) <= 0:
+            if f0 - c * large_separation(f0) <= 0:
                 continue
             gp.kernel = seismic_kernel(f0, a, Q, dnu_factor=c)
             gp.compute(t, diag=s2, quiet=True)
@@ -219,7 +197,7 @@ def gp_grid2d(t, y, sigma, freqs, factors, Qs=(8.0, 40.0)):
     for i, Q in enumerate(Qs):
         for j, f in enumerate(freqs):
             for k, c in enumerate(factors):
-                if f - c * dnu_of_numax(f) <= 0:
+                if f - c * large_separation(f) <= 0:
                     continue
                 gp.kernel = seismic_kernel(f, a, Q, dnu_factor=c)
                 gp.compute(t, diag=s2, quiet=True)
