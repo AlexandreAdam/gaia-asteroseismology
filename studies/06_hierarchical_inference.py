@@ -41,11 +41,9 @@ from gaia_asteroseismology.population_inference.gradient_optimization import (
     value_and_grad,
 )
 from gaia_asteroseismology.population_inference.hierarchical_model import (
-    B0,
     HYPERPARAMETER_LABELS,
     SIG_L,
     SIG_OUT,
-    A,
     Hyperparameters,
     from_theta,
     log_posterior,
@@ -58,6 +56,7 @@ from gaia_asteroseismology.population_inference.likelihood_compression import (
     grid_components,
     pad,
 )
+from gaia_asteroseismology.population_inference.scaling_relations import B0, A
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.recovery_metrics import numax_recovered

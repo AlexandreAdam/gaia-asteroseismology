@@ -43,8 +43,7 @@ import celerite2
 import numpy as np
 from celerite2 import terms
 
-from ..physics.scaling_relations import large_separation
-from ..stars.solar_like import solar_like_kernel
+from ..stars.solar_like import large_separation, solar_like_kernel
 
 
 def gp_loglike_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):

@@ -27,7 +27,7 @@ Symbols
 code                   math        meaning
 =====================  ==========  ============================================================
 ``m``, ``l``, ``tau``  m, l, τ     log10 M/M☉, L/L☉, Teff/T☉ of a star
-``A``, ``B0``          A, b₀       scaling-relation matrix and solar offsets
+``A``, ``B0``          A, b₀       scaling-relation matrix and solar offsets (``scaling_relations``)
 ``mu_M``, ``sig_M``    μ_M, σ_M    population mean and scatter of m
 ``f``                  f           offsets of the two scaling relations [dex]
 ``s``                  s           intrinsic scatter of the two relations [dex]
@@ -50,13 +50,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..conventions import per_day_to_microhertz
-from ..physics.scaling_relations import LOG_DNU_SUN, LOG_NUMAX_SUN, LOG_TEFF_SUN
-
-A = np.array([[1.0, -1.0, 3.5], [0.5, -0.75, 3.0]])
-
-
-B0 = np.array([LOG_NUMAX_SUN, LOG_DNU_SUN])
-
+from .scaling_relations import B0, LOG_TEFF_SUN
 
 SIG_L, SIG_OUT, SIG_T, SIG_A = 0.08, 0.5, 0.0085, 0.04
 

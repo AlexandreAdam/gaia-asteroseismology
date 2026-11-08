@@ -10,6 +10,13 @@ granulation background: one critically damped term (Q = 1/√2) at the granulati
 b₁(νmax) with rms a·r_gran. ``SolarLikeStar`` is the star; ``solar_like_kernel`` builds the same
 kernel at a trial νmax for the likelihood template, so data and model share one definition.
 
+The template's two empirical relations are power laws fitted to red giants in µHz, evaluated
+here in d⁻¹ through ``conventions``:
+
+    Δν(νmax) = 0.263 · νmax^0.772           (Stello et al. 2009; ``large_separation``)
+    b₁(νmax) = 0.317 · νmax^0.97            (Kallinger et al. 2014, first granulation component;
+                                             ``granulation_frequency``)
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -23,6 +30,7 @@ code                math        meaning
 ``n_side``          n           side modes on each side of νmax
 ``dnu_factor``      c_Δν        scatter about the Δν(νmax) scaling relation
 ``dnu``             Δν          large separation [d⁻¹]
+``b1``              b₁          characteristic granulation frequency [d⁻¹]
 ``mode_freqs``      f_k         mode frequencies [d⁻¹]
 ==================  ==========  ===============================================================
 
@@ -35,9 +43,18 @@ from dataclasses import dataclass
 import numpy as np
 from celerite2 import terms
 
-from ..conventions import one_sided_psd
-from ..physics.scaling_relations import granulation_frequency, large_separation
+from ..conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
 from .star_model import GRANULATION_Q, SHOMode, kernel_from_modes
+
+
+def large_separation(numax):
+    """Δν from νmax [d⁻¹] (Stello et al. 2009 fit, made in µHz)."""
+    return microhertz_to_per_day(0.263 * per_day_to_microhertz(numax) ** 0.772)
+
+
+def granulation_frequency(numax):
+    """Characteristic granulation frequency b₁ from νmax [d⁻¹] (Kallinger et al. 2014)."""
+    return microhertz_to_per_day(0.317 * per_day_to_microhertz(numax) ** 0.97)
 
 
 @dataclass

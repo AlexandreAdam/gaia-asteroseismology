@@ -29,8 +29,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..physics.scaling_relations import large_separation
 from ..spectral.frequency_grid import frequency_grid
+from ..stars.solar_like import large_separation
 
 
 def grid_components(r, factors):

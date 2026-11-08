@@ -38,7 +38,6 @@ import numpy as np
 from scipy.special import logsumexp
 
 from .hierarchical_model import (
-    B0,
     BROAD,
     DEGENERATE_DIRECTION,
     F_PRIOR,
@@ -47,13 +46,13 @@ from .hierarchical_model import (
     SIG_L,
     SIG_OUT,
     SIG_T,
-    A,
     Hyperparameters,
     from_theta,
     log_posterior,
     shift_along_degeneracy,
     to_theta,
 )
+from .scaling_relations import B0, A
 
 
 def e_step(psi, lw, mu, S, L_obs, T_obs, M_obs, want_post=False):

@@ -1,7 +1,7 @@
 # M2b Restructure the package by use
 
 ## Status
-**Accepted, not started.** Opened 2026-11-08, right after M2 closed (tag `m2`) and before M3.
+**In progress.** Opened 2026-11-08, right after M2 closed (tag `m2`) and before M3.
 The layout below was proposed and accepted the same day (M2b.0). Tasks in PLAN.md (M2b.0–M2b.5).
 
 M2 split the flat modules into one subpackage per mathematical topic. Each file is well scoped,
@@ -124,3 +124,4 @@ D1–D6 **accepted** 2026-11-08 (M2b.0).
 
 ## Log
 - 2026-11-08: document opened; layout proposed and accepted (D1–D6). Q1 left to M3.0.
+- 2026-11-08: M2b.1 done. `physics/` dissolved: Δν(νmax), b₁(νmax) in `stars/solar_like.py`; solar references, `A`, `B0` in `population_inference/scaling_relations.py` (a test checks `A`, `B0` against the power laws). `tests/test_layering.py` now checks the full D6 order (`LAYERS` table, updated each task).

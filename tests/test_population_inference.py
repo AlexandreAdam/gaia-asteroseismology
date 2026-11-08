@@ -10,14 +10,13 @@ from gaia_asteroseismology.population_inference.expectation_maximization import 
 )
 from gaia_asteroseismology.population_inference.gradient_optimization import value_and_grad
 from gaia_asteroseismology.population_inference.hierarchical_model import (
-    B0,
     DEGENERATE_DIRECTION,
-    A,
     Hyperparameters,
     from_theta,
     to_theta,
 )
 from gaia_asteroseismology.population_inference.likelihood_compression import compress, pad
+from gaia_asteroseismology.population_inference.scaling_relations import B0, A
 
 TRUTH = Hyperparameters(0.1, 0.12, np.array([0.03, -0.01]), np.array([0.02, 0.01]), 0.05)
 

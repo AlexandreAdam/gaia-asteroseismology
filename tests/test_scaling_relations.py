@@ -1,19 +1,21 @@
-"""Tests for physics/scaling_relations.py and photometry/noise_model.py."""
+"""Tests for the scaling relations (stars/solar_like.py, population_inference/scaling_relations.py)
+and photometry/noise_model.py."""
 import numpy as np
 import pytest
 
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
 from gaia_asteroseismology.photometry.noise_model import per_transit_error
-from gaia_asteroseismology.physics.scaling_relations import (
+from gaia_asteroseismology.population_inference.scaling_relations import (
+    B0,
     DNU_SUN,
     LOG_DNU_SUN,
     LOG_NUMAX_SUN,
     LOG_TEFF_SUN,
     NUMAX_SUN,
     TEFF_SUN,
-    granulation_frequency,
-    large_separation,
+    A,
 )
+from gaia_asteroseismology.stars.solar_like import granulation_frequency, large_separation
 
 
 def test_solar_reference_values():
@@ -55,3 +57,11 @@ def test_numax_recovered_uses_the_wider_tolerance():
     assert numax_recovered(numax + 1.4 * dnu, numax, dnu, T)
     assert not numax_recovered(numax + 1.6 * dnu, numax, dnu, T)
     assert numax_recovered(numax + 1.9 / 100.0, numax, 1e-5, 100.0)   # 2/T wins for short spans
+
+
+def test_relation_matrix_reproduces_the_sun_and_the_power_laws():
+    assert A @ np.zeros(3) + B0 == pytest.approx([LOG_NUMAX_SUN, LOG_DNU_SUN])
+    x = np.array([np.log10(1.5), np.log10(80.0), np.log10(4500.0 / TEFF_SUN)])
+    numax = NUMAX_SUN * 1.5 * (4500.0 / TEFF_SUN) ** 3.5 / 80.0
+    dnu = DNU_SUN * 1.5**0.5 * (4500.0 / TEFF_SUN) ** 3 * 80.0**-0.75
+    assert 10 ** (A @ x + B0) == pytest.approx([numax, dnu])

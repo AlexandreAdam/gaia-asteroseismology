@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2b, restructure the package by use (M2 done, tag `m2`); M3 follows
-- **Next task:** M2b.1 (dissolve `physics/`)
+- **Next task:** M2b.2 (`star_inference/`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -234,7 +234,7 @@ test is updated in each task to the D6 order for the parts that exist so far.
 
 - [x] M2b.0 Propose the layout and accept decisions D1–D6. *Done when:* the design document and
   this task list are committed.
-- [ ] M2b.1 Dissolve `physics/`: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references,
+- [x] M2b.1 Dissolve `physics/`: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references,
   `A`, `B0` → `population_inference/scaling_relations.py` (D2). *Done when:* `physics/` is gone
   and no module in `stars/` imports `population_inference/`.
 - [ ] M2b.2 `star_inference/` from `spectral/`, `likelihoods/` and `inference/` (D3). *Done when:*
@@ -325,6 +325,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.7 `validation/` (`numax_recovered`, Monte Carlo), `paths.py`, `plotting.py`; `common.py`, `seismo_mc.py` deleted (no flat modules left); `ruff check src tests` clean; every module in the docstring test | see `git log --grep "^M2.7:"` |
 | 2026-11-08 | M2.8 `scripts/` → `studies/` renamed by question; studies lint-clean; README, CLAUDE.md, notes updated; **M2 closed** (tag `m2`) | see `git log --grep "^M2.8:"` |
 | 2026-11-08 | M2b.0 Restructure by use proposed and accepted (design D1–D6); tasks M2b.1–M2b.5 planned | see `git log --grep "^M2b.0:"` |
+| 2026-11-08 | M2b.1 `physics/` dissolved: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references, `A`, `B0` → `population_inference/scaling_relations.py`; layering test checks the D6 order | see `git log --grep "^M2b.1:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

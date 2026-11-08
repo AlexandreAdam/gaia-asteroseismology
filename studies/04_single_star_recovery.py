@@ -32,9 +32,9 @@ from gaia_asteroseismology.inference.priors import lognormal_prior, loguniform_p
 from gaia_asteroseismology.likelihoods.gaussian_process import large_separation_loglike_scan
 from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.paths import DATA, FIGURES, NOTES, save_numbers
-from gaia_asteroseismology.physics.scaling_relations import large_separation
 from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.stars.solar_like import large_separation
 from gaia_asteroseismology.validation.monte_carlo import run
 from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 
