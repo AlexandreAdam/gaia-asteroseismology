@@ -14,11 +14,10 @@ Figures (figures/):
 import matplotlib.pyplot as plt
 import numpy as np
 from reference_positions import POSITIONS
+from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
 
 from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
-from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.simulation import GaiaDR4Sampler, OscillatorPopulation, draw_light_curve
 from gaia_asteroseismology.simulation.data_gaps import T_DR4_END, T_EPSL_START, T_NSL_START
 from gaia_asteroseismology.star_inference import (

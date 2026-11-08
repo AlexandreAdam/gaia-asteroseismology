@@ -7,11 +7,11 @@
 
    so the file contract (M3) depends on the observations alone, the simulator (M4, M10) on no
    inference code, and the star models on neither.
-2. The parts before the inference code import without matplotlib, so the simulator (M4) and a
-   JAX backend (M9) do not drag in plotting.
+2. No package module imports matplotlib (design M2b, D5): plotting lives in
+   ``studies/study_support.py``, so the simulator (M4), a JAX backend (M9) and batch jobs on
+   DR4 never drag it in.
 
-``LAYERS`` maps each module prefix to its rank; the longest matching prefix wins. During M2b it
-lists the current paths of each part; it ends as one prefix per top-level subpackage.
+``LAYERS`` maps each module prefix to its rank; the longest matching prefix wins.
 """
 import ast
 import subprocess
@@ -38,10 +38,7 @@ LAYERS = {
     "population_inference": 5,
     # validation
     "validation": 6,
-    # study support (leaves the package in M2b.5)
-    "paths": 7, "plotting": 7,
 }
-WITHOUT_MATPLOTLIB = [name for name, rank in LAYERS.items() if rank <= 3]
 
 
 def module_name(path: Path) -> str:
@@ -91,11 +88,9 @@ def test_imports_only_from_earlier_layers(path):
     assert not bad, f"{module_name(path)} (layer {rank}) imports later layers: {bad}"
 
 
-def test_light_modules_import_without_matplotlib():
-    present = [m for m in WITHOUT_MATPLOTLIB
-               if (SRC / f"{m.replace('.', '/')}.py").exists()
-               or (SRC / m.replace(".", "/") / "__init__.py").exists()]
-    code = (f"import sys\nfor m in {present!r}:\n    __import__('{PACKAGE}.' + m)\n"
+def test_package_imports_without_matplotlib():
+    names = sorted({module_name(p) for p in MODULES})
+    code = (f"import sys\nfor m in {names!r}:\n    __import__('{PACKAGE}.' + m)\n"
             "print(sorted(k for k in sys.modules if k.split('.')[0] == 'matplotlib')[:3])")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "[]", f"matplotlib imported by {present}: {out.stdout}"
+    assert out.stdout.strip() == "[]", f"importing the package loads matplotlib: {out.stdout}"

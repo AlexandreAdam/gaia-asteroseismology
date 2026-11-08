@@ -14,8 +14,8 @@ import time
 from multiprocessing import Pool
 
 import numpy as np
+from study_support import DATA
 
-from gaia_asteroseismology.paths import DATA
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.gaussian_process_likelihood import gp_loglike_grid_2d
 from gaia_asteroseismology.validation.monte_carlo import worker_count

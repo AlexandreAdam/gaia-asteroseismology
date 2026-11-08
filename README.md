@@ -25,7 +25,7 @@ The full argument, figures and assumptions are in the three notes (see [Notes](#
 ## Layout
 
 ```
-src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
+src/gaia_asteroseismology/   library code, in the order it is used (each part imports only the parts above it)
   conventions.py   units, time system (TCB days since 2010.0), PSD normalisation
   coordinates.py   ICRS / ecliptic / galactic directions
   observations/    what Gaia gives us: Source, Epochs, LightCurve, LightCurveSet, photometric systems,
@@ -38,8 +38,8 @@ src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
                    regressors, priors on νmax, grid posteriors
   population_inference/  hierarchical prior: scaling relations, model, likelihood compression, EM / PX-EM / SQUAREM, L-BFGS
   validation/      recovery criteria, parallel Monte Carlo recovery experiments
-  paths.py, plotting.py   output directories and quoted numbers; figure style
-studies/           numbered study steps, named by the question they answer; each writes figures and numbers
+studies/           numbered study steps, named by the question they answer; each writes figures and numbers;
+                   study_support.py (output paths, quoted numbers, figure style), reference_positions.py
 notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
 figures/           every figure used in the notes (PDF + PNG)
 data/              small results; large caches are regenerated (see below)
@@ -50,11 +50,12 @@ data/              small results; large caches are regenerated (see below)
 ```bash
 git clone <repo-url> gaia-asteroseismology
 cd gaia-asteroseismology
-pip install -e .
+pip install -e '.[studies]'
 ```
 
-Use an editable install (`-e`): the studies write to `figures/`, `data/` and `notes/` at the repo
-root. A non-editable install needs `GAIA_SEISMO_ROOT=/path/to/repo` instead.
+The `studies` extra adds what only the studies need (matplotlib, SciencePlots, emcee, corner); the
+package itself never imports matplotlib. The studies write to `figures/`, `data/` and `notes/` at
+the repo root, or under `$GAIA_SEISMO_ROOT` if set.
 
 ## Reproduce
 

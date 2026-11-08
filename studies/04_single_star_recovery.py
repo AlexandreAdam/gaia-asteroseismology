@@ -26,10 +26,9 @@ import time
 
 import matplotlib.pyplot as plt
 import numpy as np
+from study_support import COLORS, DATA, FIGURES, NOTES, apply_style, save_numbers
 
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.paths import DATA, FIGURES, NOTES, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.gaussian_process_likelihood import (
     large_separation_loglike_scan,

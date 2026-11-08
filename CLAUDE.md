@@ -13,7 +13,7 @@ first paper.
 - `README.md` describes the layout and how to reproduce the studies.
 
 ## Commands
-- Install: `pip install -e '.[dev]'`
+- Install: `pip install -e '.[dev,studies]'` (`studies`: matplotlib, SciencePlots, emcee, corner)
 - Fast tests: `pytest -q -m "not slow"`
 - Regression (about 4 min): `pytest -q -m slow`. Steps 01–03 against `tests/golden_numbers.json`;
   with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against
@@ -26,7 +26,11 @@ first paper.
   `per_day_to_microhertz`. All units, the time system and the PSD normalisation live in `conventions.py`. Time is TCB days since
   2010.0. PSDs are one-sided, in cycles per day.
 - Studies (`studies/`) write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
-  `$GAIA_SEISMO_ROOT` if set. Tests set it to a temp dir so the working tree is never touched.
+  `$GAIA_SEISMO_ROOT` if set; their shared helpers (paths, `save_numbers`, figure style) are in
+  `studies/study_support.py`. The package never imports matplotlib.
+- Layout follows use: foundations → `observations/` → `stars/` → `simulation/` → `star_inference/`
+  → `population_inference/` → `validation/`; each part imports only the parts before it
+  (`tests/test_layering.py`). Tests set it to a temp dir so the working tree is never touched.
 - Naming: whole words for modules, subpackages and classes; variables may use the paper's symbols
   (`numax`, `dnu`, `Q`). See the Naming rules in PLAN.md.
 - Moving or renaming code deletes the old code and names and updates every caller in the same

@@ -14,14 +14,13 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 from reference_positions import POSITIONS
+from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
 
 from gaia_asteroseismology.conventions import (
     DAYS_PER_JULIAN_YEAR,
     microhertz_to_per_day,
     per_day_to_microhertz,
 )
-from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.simulation import GaiaDR4Sampler
 from gaia_asteroseismology.simulation.light_curves import draw_light_curve
 from gaia_asteroseismology.simulation.photometric_noise import per_transit_error

@@ -84,10 +84,11 @@ inferred from Gaia's irregular, sparse sampling. We build the problem bottom-up:
 \toprule
 file & role \\
 \midrule
-\code{sampling/} & scanning-law simulator, transit finder, gap list, DR4 sampler \\
-\code{stars/} & damped-oscillator population, PSDs, exact GP sampling (\code{celerite2}) \\
-\code{spectral/} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
-\code{paths.py}, \code{plotting.py} & exported numbers, plotting style \\
+\code{simulation/} & scanning-law simulator, transit finder, gap list, DR4 sampler, \\
+ & damped-oscillator population, exact GP sampling (\code{celerite2}) \\
+\code{stars/} & star models and their PSDs \\
+\code{star\_inference/} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
+\code{studies/study\_support.py} & exported numbers, plotting style \\
 \code{01\_gaia\_sampling.py} & Figs.~\ref{fig:sky}--\ref{fig:toy} \\
 \code{02\_population\_spectrum\_forecast.py} & Figs.~\ref{fig:pop}--\ref{fig:qml} \\
 \bottomrule

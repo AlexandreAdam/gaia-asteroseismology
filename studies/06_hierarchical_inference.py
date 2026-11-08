@@ -23,10 +23,9 @@ import time
 import celerite2
 import matplotlib.pyplot as plt
 import numpy as np
+from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
 
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.population_inference.expectation_maximization import (
     batch_slices,
     e_step,

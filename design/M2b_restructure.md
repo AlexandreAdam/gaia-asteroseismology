@@ -1,7 +1,7 @@
 # M2b Restructure the package by use
 
 ## Status
-**In progress.** Opened 2026-11-08, right after M2 closed (tag `m2`) and before M3.
+**Done** (tag `m2b`, 2026-11-08). Opened 2026-11-08, right after M2 closed (tag `m2`) and before M3.
 The layout below was proposed and accepted the same day (M2b.0). Tasks in PLAN.md (M2b.0–M2b.5).
 
 M2 split the flat modules into one subpackage per mathematical topic. Each file is well scoped,
@@ -128,3 +128,4 @@ D1–D6 **accepted** 2026-11-08 (M2b.0).
 - 2026-11-08: M2b.2 done. `star_inference/` holds the nine single-star modules; `spectral/`, `likelihoods/`, `inference/` deleted. Reference lines point to sections "Star inference: spectral analysis / likelihoods / priors and posteriors".
 - 2026-11-08: M2b.3 done. `observations/` holds `source`, `epochs`, `lightcurve`, `lightcurve_set`, `photometric_systems`, `unit_conversions`; it imports only the foundations (layering test). `photometry/` keeps only `noise_model` until M2b.4.
 - 2026-11-08: M2b.4 done. `simulation/` holds the scanning laws, gaps, `GaiaDR4Sampler`, `photometric_noise`, `star_populations` and `light_curves` (`draw_light_curve`, as M2's Q1 planned for M4); `sampling/`, `photometry/` and `stars/populations.py` deleted. The layering test checks the full D6 order with one prefix per part.
+- 2026-11-08: M2b.5 done; M2b closed. `paths.py` and `plotting.py` became `studies/study_support.py`; matplotlib, SciencePlots, emcee and corner moved to a `studies` extra; a test checks that importing every package module loads no matplotlib, and the script-import test now checks the studies' local modules too. README, CLAUDE.md and the code table of `notes/main.tex` updated (PDF rebuilt).

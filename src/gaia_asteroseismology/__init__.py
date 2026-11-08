@@ -1,7 +1,7 @@
 """Asteroseismology of luminous red giants with Gaia DR4 sampling.
 
-Layout (one subpackage per mathematical topic)
-----------------------------------------------
+Layout, in the order the package is used (each part imports only the parts above it)
+-------------------------------------------------------------------------------------
 conventions            units, time system, PSD normalisation
 coordinates            ICRS / ecliptic / galactic directions
 observations/          Source, Epochs, LightCurve, LightCurveSet; photometric systems, unit conversions
@@ -12,6 +12,5 @@ star_inference/        one star: frequency grids, periodograms, window, bandpowe
                        likelihood grids, nuisance regressors, priors on νmax, grid posteriors
 population_inference/  hierarchical prior on νmax, Δν: scaling relations, model, compression, EM, L-BFGS
 validation/            recovery criteria, Monte Carlo recovery experiments
-paths, plotting        output directories and quoted numbers; figure style
 """
 __version__ = "0.1.0"
