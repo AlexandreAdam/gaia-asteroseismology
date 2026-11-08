@@ -36,11 +36,10 @@ from multiprocessing import Pool
 import numpy as np
 
 from ..coordinates import ecliptic_to_unit_vector
-from ..sampling import GaiaDR4Sampler
+from ..simulation import GaiaDR4Sampler, draw_light_curve, draw_solar_like_star
 from ..star_inference.frequency_grid import frequency_grid
 from ..star_inference.gaussian_process_likelihood import gp_loglike_grid
 from ..star_inference.sinusoid_likelihood import sinusoid_loglike_grid
-from ..stars.populations import draw_light_curve, draw_solar_like_star
 
 _SAMPLER = None   # one per worker process, built by init_worker
 

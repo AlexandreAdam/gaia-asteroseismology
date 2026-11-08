@@ -31,7 +31,7 @@ LAYERS = {
     # stars
     "stars": 2,
     # simulation
-    "sampling": 3, "photometry": 3,  # stars.populations joins in M2b.4
+    "simulation": 3,
     # star inference
     "star_inference": 4,
     # population inference

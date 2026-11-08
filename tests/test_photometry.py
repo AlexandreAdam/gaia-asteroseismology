@@ -1,4 +1,4 @@
-"""Tests for photometry/: bands, the Gaia DR3 system, and every unit conversion."""
+"""Tests for observations/ photometry: bands, the Gaia DR3 system, and every unit conversion."""
 import itertools
 
 import numpy as np

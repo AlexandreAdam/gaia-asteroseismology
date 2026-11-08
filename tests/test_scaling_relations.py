@@ -1,10 +1,9 @@
 """Tests for the scaling relations (stars/solar_like.py, population_inference/scaling_relations.py)
-and photometry/noise_model.py."""
+and simulation/photometric_noise.py."""
 import numpy as np
 import pytest
 
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
-from gaia_asteroseismology.photometry.noise_model import per_transit_error
 from gaia_asteroseismology.population_inference.scaling_relations import (
     B0,
     DNU_SUN,
@@ -15,6 +14,7 @@ from gaia_asteroseismology.population_inference.scaling_relations import (
     TEFF_SUN,
     A,
 )
+from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
 from gaia_asteroseismology.stars.solar_like import granulation_frequency, large_separation
 
 

@@ -21,9 +21,10 @@ from gaia_asteroseismology.conventions import (
     per_day_to_microhertz,
 )
 from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
-from gaia_asteroseismology.photometry.noise_model import per_transit_error
 from gaia_asteroseismology.plotting import COLORS, apply_style
-from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.simulation import GaiaDR4Sampler
+from gaia_asteroseismology.simulation.light_curves import draw_light_curve
+from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
 from gaia_asteroseismology.star_inference import expected_periodogram
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.gaussian_process_likelihood import (
@@ -33,7 +34,6 @@ from gaia_asteroseismology.star_inference.gaussian_process_likelihood import (
 from gaia_asteroseismology.star_inference.nuisance_regressors import nuisance_matrix
 from gaia_asteroseismology.star_inference.priors import lognormal_prior
 from gaia_asteroseismology.star_inference.sinusoid_likelihood import sinusoid_loglike_grid
-from gaia_asteroseismology.stars.populations import draw_light_curve
 from gaia_asteroseismology.stars.solar_like import SolarLikeStar
 
 apply_style()

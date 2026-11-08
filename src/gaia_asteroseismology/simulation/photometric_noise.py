@@ -17,7 +17,7 @@ code                math        meaning
 ``sigma``           σ_G         uncertainty of one field-of-view transit [mag]
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Photometry" (to be written in M6).
+Reference: LaTeX math reference, section "Simulation: photometric noise" (to be written in M6).
 """
 from __future__ import annotations
 

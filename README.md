@@ -30,9 +30,9 @@ src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
   coordinates.py   ICRS / ecliptic / galactic directions
   observations/    what Gaia gives us: Source, Epochs, LightCurve, LightCurveSet, photometric systems,
                    unit conversions
-  photometry/      per-transit noise model
-  sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
-  stars/           star models (MultiModeStar, SolarLikeStar with Δν(νmax), b₁(νmax)), populations, light-curve draws
+  stars/           star models (MultiModeStar, SolarLikeStar with Δν(νmax), b₁(νmax))
+  simulation/      Gaia scanning laws, DR3 gaps, GaiaDR4Sampler (DR4 epochs of a star), per-transit
+                   noise, star populations, exact GP light-curve draws
   star_inference/  one star: frequency grids, NUFFT window function and periodograms, bandpower
                    Fisher matrix, sinusoid and GP likelihood grids over νmax (and Δν), nuisance
                    regressors, priors on νmax, grid posteriors
@@ -97,7 +97,7 @@ Build with `latexmk -pdf <name>.tex` inside `notes/`. Built PDFs are committed.
 
 - The analytic nominal scanning law reproduces Gaia's statistics but not the real mission phases.
   To use the ESA commanded scan law, put `full_operational_mission.pkl` in
-  `$GAIAUNLIMITED_DATADIR` (see `sampling/commanded_scanning_law.py`).
+  `$GAIAUNLIMITED_DATADIR` (see `simulation/commanded_scanning_law.py`).
 - DR4 gap lists are not public yet, so the DR3 photometry gaps plus 20% random transit loss stand
   in for them.
 - The toy giants have radial modes only, and the template GP shares their structure, which

@@ -4,7 +4,7 @@ import pytest
 
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
 from gaia_asteroseismology.observations import Epochs, Sampler
-from gaia_asteroseismology.sampling import GaiaDR4Sampler
+from gaia_asteroseismology.simulation import GaiaDR4Sampler
 
 
 # ---------------------------------------------------------------- Epochs

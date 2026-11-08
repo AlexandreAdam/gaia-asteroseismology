@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2b, restructure the package by use (M2 done, tag `m2`); M3 follows
-- **Next task:** M2b.4 (`simulation/`)
+- **Next task:** M2b.5 (study support out of the package; docs; tag `m2b`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -242,7 +242,7 @@ test is updated in each task to the D6 order for the parts that exist so far.
 - [x] M2b.3 `observations/`: `source`, `lightcurve`, `lightcurve_set`, `epochs`,
   `photometric_systems`, `unit_conversions` (D4). *Done when:* nothing in `observations/` imports
   `stars/` or anything after it.
-- [ ] M2b.4 `simulation/`: the scanning laws, gaps and `GaiaDR4Sampler`, `photometric_noise`,
+- [x] M2b.4 `simulation/`: the scanning laws, gaps and `GaiaDR4Sampler`, `photometric_noise`,
   `star_populations`, `light_curves` (D4). *Done when:* `sampling/`, `photometry/` and
   `stars/populations.py` are gone and the layering test checks the full D6 order.
 - [ ] M2b.5 `studies/study_support.py` from `paths.py` and `plotting.py`; matplotlib to a
@@ -328,6 +328,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2b.1 `physics/` dissolved: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references, `A`, `B0` → `population_inference/scaling_relations.py`; layering test checks the D6 order | see `git log --grep "^M2b.1:"` |
 | 2026-11-08 | M2b.2 `star_inference/` from `spectral/`, `likelihoods/`, `inference/`; `sinusoid` → `sinusoid_likelihood`, `gaussian_process` → `gaussian_process_likelihood` | see `git log --grep "^M2b.2:"` |
 | 2026-11-08 | M2b.3 `observations/`: `source`, `epochs`, `lightcurve`, `lightcurve_set`, `photometric_systems`, `unit_conversions` | see `git log --grep "^M2b.3:"` |
+| 2026-11-08 | M2b.4 `simulation/`: scanning laws, gaps, `GaiaDR4Sampler`, `photometric_noise`, `star_populations`, `light_curves`; `sampling/`, `photometry/` deleted | see `git log --grep "^M2b.4:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

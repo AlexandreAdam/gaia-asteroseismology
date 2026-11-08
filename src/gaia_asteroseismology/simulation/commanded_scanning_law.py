@@ -15,7 +15,7 @@ code                math        meaning
 ``t_end``           —           last time kept [TCB d since 2010.0]
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Sampling" (to be written in M6).
+Reference: LaTeX math reference, section "Simulation: Gaia sampling" (to be written in M6).
 """
 from __future__ import annotations
 
