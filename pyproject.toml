@@ -32,7 +32,7 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["slow: runs pipeline steps end to end (about 1 min)"]
+markers = ["slow: runs pipeline steps end to end (about 4 min with the caches)"]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]

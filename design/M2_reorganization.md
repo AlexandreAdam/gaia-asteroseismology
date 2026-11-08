@@ -1,12 +1,15 @@
 # M2 Reorganize into subpackages
 
 ## Status
-**In design.** Opened 2026-11-07, after M1 closed (tag `m1`). Tasks are in PLAN.md (M2.0–M2.8).
+**In progress.** Opened 2026-11-07, after M1 closed (tag `m1`). Decisions D2–D8 accepted 2026-11-08
+(M2.0), revised so the flat layout is left behind rather than kept working. Tasks in PLAN.md
+(M2.0–M2.8).
 
 M2 moves the remaining flat modules (`common`, `gaia_nsl`, `population`, `seismo`, `seismo_mc`,
 `hier`, `spectral`) into the subpackages of the target tree, applies the whole-word renames, and
-turns `scripts/` into `studies/`. The science must not change: every move is checked against
-results frozen before it.
+turns `scripts/` into `studies/`. The flat modules and their names are deleted as their code
+moves; nothing is kept for backward compatibility. The science must not change: every move is
+checked against results frozen before it.
 
 ## Problems
 
@@ -21,7 +24,7 @@ results frozen before it.
 | P7 | The `LikelihoodGrid` / `Posterior` design (M1's D8) is still open | moved from M1 | D1 |
 
 ## Decisions
-Status: **proposed** until accepted in M2.0, except D1, which is decided in M2.5.
+D2–D8 **accepted** 2026-11-08 (M2.0). D1 is decided in M2.5.
 
 - **D1 · `LikelihoodGrid` and the `Posterior` protocol (was M1's D8): open, decided in M2.5.**
   - Candidate: `LikelihoodGrid(axes, log_like, param_names, profiled, method)`. Priors are log
@@ -33,46 +36,50 @@ Status: **proposed** until accepted in M2.0, except D1, which is decided in M2.5
     - Is the protocol introduced now or when a second implementation exists?
     - Do grids remain the per-star output once a JAX sampler exists?
     - Is float32 enough for stored log likelihoods?
-- **D2 · Move commits are mechanical.**
-  - A move commit changes only imports, names and docstrings. Logic changes go in separate
-    commits.
-  - Any change to the golden or Monte Carlo numbers in a move commit is therefore a bug.
-- **D3 · Old modules become re-export shims until M2.7.**
-  - When code moves, the old flat module keeps importing and re-exporting it, and keeps the old
-    names as aliases (e.g. `SeismicStar = SolarLikeStar`). Scripts, tests and pickles keep working
-    between tasks.
-  - No deprecation warnings (internal project). M2.7 deletes the shims and aliases in one commit.
-- **D4 · Move in dependency order:** sampling → physics and photometry noise → stars → spectral →
-  likelihoods → priors and population inference → validation, paths, plotting → studies. Each step
-  depends only on code already moved.
-- **D5 · The regression net covers every step.**
-  - **Steps 01–03:** the golden-number test (as now).
-  - **Step 04:** a new slow test regenerates Monte Carlo stars (epochs, light curves, likelihood
-    grids) and compares them with `data/seismo_mc.pkl`. It is skipped when the cache is absent.
-    This is the check run by hand in M1.2 and M1.7, made permanent.
-  - **Steps 05–06:** rerun from the caches in a temporary root at M2.6 and M2.8; their numbers
-    must be unchanged. Too slow for every commit (≈ 2 min), so done at those two tasks.
-- **D6 · Caches stay loadable.**
-  - The shims (D3) keep old pickled paths importable during M2.
-  - At M2.8, `studies/remap_caches.py` rewrites the pickles to the new paths (the same unpickler
-    remapping used in the first extraction), before the shims are deleted.
-  - Caches are not in git, so collaborators regenerate rather than remap.
-- **D7 · Lint as we go.** Each moved module is ruff-clean in its move commit. `ruff check src` is
-  clean at M2.7.
-- **D8 · One home for sky coordinates.** `sampling/sky_coordinates.py` holds the ICRS / ecliptic /
-  galactic conversions and the reference positions (now `common.POSITIONS`); `source.py` imports
-  from it.
+- **D2 · A move is one complete, mechanical commit.**
+  - A move commit moves the code to its subpackage under its new name, updates every caller
+    (package modules, scripts, tests), and deletes the old code from the flat module.
+  - It changes only names, imports, docstrings and lint. Logic changes go in separate commits, so
+    any change to the regression numbers in a move commit is a bug.
+- **D3 · No shims, no aliases.**
+  - Old names exist nowhere after the commit that moves them. A flat module is deleted when it is
+    empty. No new code goes into a flat module.
+  - The renames table in PLAN.md is the only record of old → new names (for reading old notes).
+- **D4 · Dependency order, and one import rule.**
+  - Order: sampling → physics and photometry noise → stars → spectral → likelihoods → priors and
+    population inference → validation, paths, plotting → studies.
+  - A flat module may import from the new layout while it shrinks; the new layout never imports a
+    flat module. `tests/test_layering.py` enforces this, plus the M3 and M4 forward constraints
+    (core objects import no downstream code; core, sampling and stars import without matplotlib).
+- **D5 · The regression net depends on no old code.** References are plain data, frozen before M2:
+  - steps 01–03: `tests/golden_numbers.json` (85 numbers, ≈1 min);
+  - step 04: `tests/test_monte_carlo_regression.py` regenerates 12 stars in four (region, S/N)
+    cells and compares epochs, light curves and grids with `data/seismo_mc.pkl` (≈10 s);
+  - steps 04 and 06 run from the caches: `tests/golden_numbers_cached.json` (328 numbers, ≈2 min);
+  - `tests/test_script_imports.py` checks every name each script imports exists (fast).
+  The cached tests skip when `data/` has no caches.
+- **D6 · Caches hold only plain types.**
+  - Script 06 stores `Psi` as `{"psi_vector": psi.vec()}` and rebuilds it on load. The existing
+    `hier_cache.pkl` and `hier_results.pkl` were converted once (M2.0); `seismo_mc.pkl` and
+    `hier_grids.pkl` were already plain. No cache names a package class, so moves and renames
+    cannot break them. No remap script.
+  - M3 replaces the pickles with HDF5.
+- **D7 · Lint as we go.** Each moved module is ruff-clean in its move commit; `ruff check src tests`
+  is clean at M2.7, and `studies/` at M2.8.
+- **D8 · Top-level `coordinates.py`.** The ICRS / ecliptic / galactic conversions live next to
+  `conventions.py`, imported by `source.py` and `sampling/`. The duplicate in `gaia_nsl.py` is
+  deleted in M2.1. The named reference positions (`common.POSITIONS`) are study inputs and go to
+  `studies/`. An astropy cross-check is part of the tests.
 
 ## Open questions
 - **Q1** Where does the exact GP light-curve draw (`population.simulate`, `seismo.simulate`) live?
-  *Lean:* `stars/populations.py` for now; it moves to `simulation/light_curves.py` in M4, where
-  noise, systematics and outliers join it.
-- **Q2** Is the transit-loss rate `P_DROP = 0.2` a constant or a sampler parameter? *Lean:* a
-  `GaiaDR4Sampler` field with default 0.2, so the colleague's sampling choices can be mirrored.
-- **Q3** Do the studies stay scripts, or become notebooks? *Lean:* scripts. They are reproducible,
-  diffable and tested; notebooks can come with the docs (M6).
-- **Q4** Should `seismo_mc`'s worker-process global (`_S`) become an explicit argument? It is
-  per-process state for speed, not hidden randomness. *Lean:* keep it, with a docstring saying why.
+  **Accepted:** `stars/populations.py`; it moves to `simulation/light_curves.py` in M4.
+- **Q2** Is the transit-loss rate `P_DROP = 0.2` a constant or a sampler parameter? **Accepted:**
+  a `GaiaDR4Sampler` field `transit_loss` with default 0.2, so the colleague's sampling can be
+  mirrored.
+- **Q3** Do the studies stay scripts? **Accepted:** scripts; notebooks may come with the docs (M6).
+- **Q4** `seismo_mc`'s worker global `_S`: rewritten when it moves to `validation/monte_carlo.py`
+  (M2.7); keep a per-process sampler, documented.
 
 ## Forward constraints (what later milestones need from M2)
 - **M3 (data contract):** `io/` must depend only on `lightcurve*`, `source`, `photometry`, never on
@@ -84,3 +91,6 @@ Status: **proposed** until accepted in M2.0, except D1, which is decided in M2.5
 
 ## Log
 - 2026-11-07: document opened. Problems P1–P7, decisions D1–D8 (D1 open), questions Q1–Q4.
+- 2026-11-08: decisions revised for leaving the flat layout behind (no shims, no aliases, plain
+  caches, top-level `coordinates.py`) and accepted. Q1–Q3 accepted. Regression net built; Step 04
+  regeneration agrees with the cache to 1e-6 (the cache predates the exact µHz constant of M1.1).

@@ -39,14 +39,41 @@ REG = {0.0: ("Ecliptic", "Ecl"), 20.0: ("Mid latitude", "Mid"), 45.0: ("Coverage
 QS = (8.0, 40.0)
 
 CACHE_FILE = DATA / "hier_cache.pkl"
-CACHE = pickle.loads(CACHE_FILE.read_bytes()) if CACHE_FILE.exists() else {}
+
+
+def to_plain(obj):
+    """Caches hold only plain types, so moving or renaming a class never breaks them.
+
+    A ``Psi`` is stored as ``{"psi_vector": psi.vec()}``; dicts, lists and tuples are walked.
+    """
+    if isinstance(obj, Psi):
+        return {"psi_vector": obj.vec()}
+    if isinstance(obj, dict):
+        return {k: to_plain(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(to_plain(v) for v in obj)
+    return obj
+
+
+def from_plain(obj):
+    """Inverse of ``to_plain``."""
+    if isinstance(obj, dict):
+        if obj.keys() == {"psi_vector"}:
+            return Psi.from_vec(obj["psi_vector"])
+        return {k: from_plain(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return type(obj)(from_plain(v) for v in obj)
+    return obj
+
+
+CACHE = from_plain(pickle.loads(CACHE_FILE.read_bytes())) if CACHE_FILE.exists() else {}
 
 
 def cached(key, fn):
-    """Expensive results are computed once and stored in data/hier_cache.pkl."""
+    """Expensive results are computed once and stored in data/hier_cache.pkl (plain types)."""
     if key not in CACHE:
         CACHE[key] = fn()
-        CACHE_FILE.write_bytes(pickle.dumps(CACHE))
+        CACHE_FILE.write_bytes(pickle.dumps(to_plain(CACHE)))
     return CACHE[key]
 
 
@@ -559,6 +586,6 @@ num.update(usPerStarPass=f"{1e6 * per_star:.0f}", hPassBillion=f"{1e9 * per_star
            bytesPerStar=f"{20 * 6 * 4}", tbBillion=f"{1e9 * 20 * 6 * 4 / 1e12:.1f}",
            nHier=f"{N}", fullCells=f"{np.mean([c['lw'].size for c in FULL]):.0f}")
 save_numbers(num)
-pickle.dump(dict(psi_hat=psi_hat, psi_full=psi_full, truth=truth, chains=chains, errs=errs, sizes=sizes),
-            open(DATA / "hier_results.pkl", "wb"))
+(DATA / "hier_results.pkl").write_bytes(pickle.dumps(to_plain(
+    dict(psi_hat=psi_hat, psi_full=psi_full, truth=truth, chains=chains, errs=errs, sizes=sizes))))
 print("done")

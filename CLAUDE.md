@@ -15,7 +15,9 @@ first paper.
 ## Commands
 - Install: `pip install -e '.[dev]'`
 - Fast tests: `pytest -q -m "not slow"`
-- Regression (about 1 min; steps 01–03 against `tests/golden_numbers.json`): `pytest -q -m slow`
+- Regression (about 4 min): `pytest -q -m slow`. Steps 01–03 against `tests/golden_numbers.json`;
+  with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against
+  `tests/golden_numbers_cached.json`. Refreeze only on purpose: `python tests/update_golden.py [--cached]`.
 - Lint: `ruff check src tests`
 - Notes: `cd notes && latexmk -pdf <name>.tex`
 
@@ -27,5 +29,8 @@ first paper.
   `$GAIA_SEISMO_ROOT` if set. Tests set it to a temp dir so the working tree is never touched.
 - Naming: whole words for modules, subpackages and classes; variables may use the paper's symbols
   (`numax`, `dnu`, `Q`). See the Naming rules in PLAN.md.
-- During restructuring, move code first and rewrite later. The regression test must stay green.
+- During restructuring (M2), a move deletes the old code and names and updates every caller in
+  the same commit; no shims or aliases. Move first, rewrite in a separate commit. The regression
+  tests must stay green.
+- Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
 - Never commit `data/*.pkl` caches or LaTeX build products.
