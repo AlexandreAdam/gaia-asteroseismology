@@ -30,7 +30,8 @@ src/gaia_asteroseismology/   library code
   sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
   stars/           star models (MultiModeStar, SolarLikeStar), populations, light-curve draws
   spectral/        frequency grids, NUFFT window function and periodograms, bandpower Fisher matrix
-  seismo.py        single-star seismology: likelihood grids, priors
+  likelihoods/     sinusoid and GP likelihood grids over νmax (and Δν), nuisance regressors
+  inference/       priors on νmax, grid posteriors
   seismo_mc.py     parallel Monte Carlo engine for recovery experiments
   hier.py          hierarchical prior: marginal likelihood, EM / PX-EM / SQUAREM / L-BFGS
   common.py        plotting style, reference sky positions, output paths

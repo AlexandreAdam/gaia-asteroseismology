@@ -7,7 +7,8 @@ from multiprocessing import Pool
 from .common import n_procs
 from .coordinates import ecliptic_to_unit_vector
 from .sampling import GaiaDR4Sampler
-from .seismo import gp_grid, ls_grid
+from .likelihoods.gaussian_process import gp_loglike_grid
+from .likelihoods.sinusoid import sinusoid_loglike_grid
 from .spectral.frequency_grid import frequency_grid
 from .stars.populations import draw_light_curve, draw_solar_like_star
 
@@ -31,10 +32,10 @@ def _one(args):
     sig = 1.0 / snr
     y = draw_light_curve(star, t, sig, rng, jitter=1e-12)
     out = dict(numax=star.numax, Q=star.Q, dnu=star.dnu, beta=beta, snr=snr, n=t.size, T=T,
-               ls=ls_grid(t, y, sig, fr).astype(np.float32))
+               ls=sinusoid_loglike_grid(t, y, sig, fr).astype(np.float32))
     if do_gp:
-        out["gp"] = gp_grid(t, y, sig, fr).astype(np.float32)
-        out["gps"] = gp_grid(t, y, sig, fr, model="seismic").astype(np.float32)
+        out["gp"] = gp_loglike_grid(t, y, sig, fr).astype(np.float32)
+        out["gps"] = gp_loglike_grid(t, y, sig, fr, model="seismic").astype(np.float32)
     out["t"], out["y"], out["sig"] = t, y, sig
     return out
 

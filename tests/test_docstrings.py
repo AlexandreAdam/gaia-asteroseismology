@@ -12,7 +12,9 @@ DOCUMENTED = ["conventions", "coordinates", "sampling.epochs", "sampling.gaia_dr
               "sampling.data_gaps", "source", "physics.scaling_relations",
               "photometry.noise_model", "stars.oscillators", "stars.solar_like",
               "stars.populations", "spectral.frequency_grid", "spectral.periodograms",
-              "spectral.window_function", "spectral.bandpowers",
+              "spectral.window_function", "spectral.bandpowers", "likelihoods.sinusoid",
+              "likelihoods.gaussian_process", "likelihoods.nuisance_regressors",
+              "inference.priors", "inference.grid_posterior",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
               "lightcurve_set", "stars.star_model"]
 

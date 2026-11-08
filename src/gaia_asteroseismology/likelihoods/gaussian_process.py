@@ -1,56 +1,53 @@
-"""
-Single-star asteroseismology toolkit for sparse Gaia-like sampling.
+"""Gaussian-process likelihoods of a light curve on grids of trial νmax (and Δν).
 
-Units: time in days, frequency in d^-1; PSDs one-sided in cycles per day
-(conventions.py defines the units, the µHz conversion and the PSD normalisation).
+For a stationary GP with kernel k_θ and per-epoch white noise σ_j,
 
-Contents
-  * likelihood grids over trial frequency:
-      ls_grid      sinusoid + linear nuisance regressors (generalised Lomb-Scargle)
-      gp_grid      celerite2 SHO (+ optional seismic background) profile likelihood
-  * frequency priors and grid posteriors
+    log L(θ) = log N( y − ȳ | 0, K_θ + diag σ² ),        (K_θ)_ij = k_θ(t_i − t_j),
+
+computed in O(n) with celerite2. Grids are reported relative to white noise,
+log L(θ) − log N(y − ȳ | 0, diag σ²).
+
+The kernel at trial frequency f is either one SHO mode centred at f (``model="sho"``) or the
+solar-like template ``stars.solar_like_kernel(f)``: three radial modes spaced by the Δν(νmax)
+scaling relation plus granulation, so the scaling relations are built into the covariance.
+The amplitude is not fitted: the signal variance is fixed to the excess variance of the data,
+
+    v = max( Var(y) − ⟨σ²⟩, ¼ ⟨σ²⟩ ),       a = √( v / n_a ),
+
+with n_a = 1 for one mode and n_a = 1 + 2·0.7² + 0.5² for the template (its variance per a²).
+The likelihood is maximised over a small grid of quality factors Q. Trial points where a mode
+frequency would be ≤ 0 are left at −∞.
+
+``large_separation_loglike_scan`` fixes νmax and scans the factor c_Δν multiplying Δν(νmax);
+``gp_loglike_grid_2d`` evaluates the template on the (νmax, c_Δν) grid.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``t``, ``y``        t_j, y_j    epochs [d] and data
+``sigma``           σ_j         per-epoch error
+``freqs``, ``f0``   f           trial νmax [d⁻¹]
+``factors``         c_Δν        multipliers of the scaling-relation Δν
+``Qs``              Q           quality factors maximised over
+``a``               a           rms of the central mode
+``ll0``             log L₀      white-noise log likelihood
+==================  ==========  ===============================================================
+
+Reference: LaTeX math reference, section "Likelihoods" (to be written in M6).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-import numpy as np
 import celerite2
+import numpy as np
 from celerite2 import terms
 
-from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
-from .physics.scaling_relations import granulation_frequency, large_separation
-from .spectral.frequency_grid import frequency_grid
-from .stars.solar_like import solar_like_kernel
+from ..physics.scaling_relations import large_separation
+from ..stars.solar_like import solar_like_kernel
 
 
-# ---------------------------------------------------------------- likelihood grids
-def ls_grid(t, y, sigma, freqs, X=None):
-    """Profile log-likelihood of a sinusoid at each trial frequency.
-
-    Model: y = X beta + A cos + B sin + white noise (sigma known). X (n, p) holds
-    nuisance regressors (default: a constant). Returns Delta chi^2 / 2 relative to
-    the nuisance-only model, i.e. log L(f) - log L_0. Exact, vectorised over f.
-    """
-    t = np.asarray(t, float)
-    w = 1.0 / np.broadcast_to(sigma, t.shape)
-    X = np.ones((t.size, 1)) if X is None else np.asarray(X, float)
-    Xw = X * w[:, None]
-    yw = y * w
-    Gi = np.linalg.pinv(Xw.T @ Xw)
-    proj = lambda V: V - Xw @ (Gi @ (Xw.T @ V))
-    r = proj(yw[:, None])[:, 0]
-    ph = 2 * np.pi * np.outer(t, freqs)
-    C = proj(np.cos(ph) * w[:, None])
-    S = proj(np.sin(ph) * w[:, None])
-    bc, bs = r @ C, r @ S
-    cc, ss, cs = np.sum(C * C, 0), np.sum(S * S, 0), np.sum(C * S, 0)
-    det = cc * ss - cs**2
-    dchi2 = (ss * bc**2 - 2 * cs * bc * bs + cc * bs**2) / np.where(det > 0, det, np.inf)
-    return 0.5 * dchi2
-
-
-def gp_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
+def gp_loglike_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
     """celerite2 log-likelihood on a grid of trial frequencies.
 
     model="sho":      one SHO mode centred at f (a stochastic sinusoid);
@@ -84,7 +81,7 @@ def gp_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
     return out.max(0) - ll0
 
 
-def dnu_scan(t, y, sigma, f0, factors, Qs=(5.0, 20.0, 80.0)):
+def large_separation_loglike_scan(t, y, sigma, f0, factors, Qs=(5.0, 20.0, 80.0)):
     """log L of the seismic template at fixed nu_max = f0 as a function of Delta nu / Delta nu(f0)."""
     t = np.asarray(t, float)
     o = np.argsort(t)
@@ -104,7 +101,7 @@ def dnu_scan(t, y, sigma, f0, factors, Qs=(5.0, 20.0, 80.0)):
     return out.max(0)
 
 
-def gp_grid2d(t, y, sigma, freqs, factors, Qs=(8.0, 40.0)):
+def gp_loglike_grid_2d(t, y, sigma, freqs, factors, Qs=(8.0, 40.0)):
     """log L of the seismic template on a (nu_max, Delta nu factor) grid, maximised over Q.
 
     factors multiply the scaling-relation Delta nu(nu_max). Returns (len(freqs), len(factors))
@@ -128,34 +125,3 @@ def gp_grid2d(t, y, sigma, freqs, factors, Qs=(8.0, 40.0)):
                 gp.compute(t, diag=s2, quiet=True)
                 out[i, j, k] = gp.log_likelihood(y)
     return out.max(0) - ll0, out.argmax(0).astype(np.int8)
-
-
-# ---------------------------------------------------------------- priors / posteriors
-def lognormal_prior(freqs, centre, width_dex):
-    """log density (per unit f) of a log-normal prior on frequency."""
-    z = (np.log10(freqs) - np.log10(centre)) / width_dex
-    return -0.5 * z**2 - np.log(freqs)
-
-
-def loguniform_prior(freqs):
-    return -np.log(freqs)
-
-
-def map_freq(freqs, loglike, logprior):
-    return freqs[np.argmax(loglike + logprior)]
-
-
-def posterior(freqs, loglike, logprior):
-    lp = loglike + logprior
-    p = np.exp(lp - lp.max())
-    return p / np.trapezoid(p, freqs)
-
-
-def nuisance_matrix(fov, psi=None, extra=None):
-    """Design matrix of systematics: one offset per FoV, scan-angle terms cos/sin 2 psi."""
-    cols = [(fov == 1).astype(float), (fov == 2).astype(float)]
-    if psi is not None:
-        cols += [np.cos(2 * psi), np.sin(2 * psi)]
-    if extra is not None:
-        cols += list(np.atleast_2d(extra))
-    return np.stack(cols, -1)

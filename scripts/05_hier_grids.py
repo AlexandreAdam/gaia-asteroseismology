@@ -15,7 +15,7 @@ import numpy as np
 
 from gaia_asteroseismology.common import DATA, n_procs
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
-from gaia_asteroseismology.seismo import gp_grid2d
+from gaia_asteroseismology.likelihoods.gaussian_process import gp_loglike_grid_2d
 
 FACTORS = np.geomspace(0.9, 1.1, 9)
 SNRS = (2.0, 4.0, 8.0)
@@ -23,7 +23,7 @@ SNRS = (2.0, 4.0, 8.0)
 
 def one(r):
     fr = frequency_grid(r["T"])
-    L, iq = gp_grid2d(r["t"], r["y"], r["sig"], fr, FACTORS)
+    L, iq = gp_loglike_grid_2d(r["t"], r["y"], r["sig"], fr, FACTORS)
     keep = {k: r[k] for k in ("numax", "Q", "dnu", "beta", "snr", "n", "T", "t", "y", "sig")}
     keep.update(L2=L.astype(np.float32), iq=iq)
     return keep

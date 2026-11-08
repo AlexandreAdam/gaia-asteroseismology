@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.5 (`likelihoods/`, decide D1)
+- **Next task:** M2.6 (`population_inference/`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -80,14 +80,15 @@ src/gaia_asteroseismology/
     periodograms.py
     bandpowers.py           bandpower templates, Fisher matrix
   likelihoods/
-    likelihood_grid.py      LikelihoodGrid
     sinusoid.py             sinusoid least squares (generalised Lomb–Scargle)
     gaussian_process.py     SHO and solar-like GP likelihoods, Δν scan, 2D grid
-    linear_marginalization.py   marginalising linear nuisance terms (Woodbury)
+    nuisance_regressors.py  design matrix of linear systematics (FoV offsets, scan angle)
+    likelihood_grid.py      LikelihoodGrid (M5, if D1 adopts it)
   inference/
-    posterior.py            Posterior protocol (grid, samples, SBI all implement it)
-    priors.py               νmax priors (log-normal, log-uniform, from L and Teff), samplable
-    single_star.py          LightCurveSet → estimates table
+    priors.py               νmax priors (log-normal, log-uniform; from L and Teff in M5)
+    grid_posterior.py       posterior and MAP on a frequency grid
+    posterior.py            Posterior protocol (M5, if D1 adopts it)
+    single_star.py          LightCurveSet → estimates table (M5)
   population_inference/
     hierarchical_model.py   Hyperparameters, scaling-relation population model
     likelihood_compression.py   Gaussian-mixture compression of per-star grids
@@ -112,7 +113,7 @@ Where existing code goes (moved in M2, not rewritten). Old names are deleted in 
 | `gaia_nsl.py` | `sampling/nominal_scanning_law.py`, `commanded_scanning_law.py`, `data_gaps.py`; coordinate conversions → `coordinates.py`; `obmt2tcb` → `conventions.obmt_to_tcb` |
 | `population.py` | `stars/oscillators.py`, `stars/populations.py` |
 | `spectral.py` | `spectral/` (`freq_grid` from `seismo.py` → `spectral/frequency_grid.py`) |
-| `seismo.py` | `physics/scaling_relations.py`, `photometry/noise_model.py`, `stars/solar_like.py`, `stars/populations.py` (`draw_star`, `simulate`), `likelihoods/{sinusoid,gaussian_process,linear_marginalization,likelihood_grid}.py` (`map_freq`, `posterior` → grid), `inference/priors.py` |
+| `seismo.py` | `physics/scaling_relations.py`, `photometry/noise_model.py`, `stars/solar_like.py`, `stars/populations.py` (`draw_star`, `simulate`), `likelihoods/{sinusoid,gaussian_process,nuisance_regressors}.py`, `inference/priors.py`, `inference/grid_posterior.py` (`map_freq`, `posterior`) |
 | `seismo_mc.py` | `validation/monte_carlo.py`, `validation/recovery_metrics.py` |
 | `hier.py` | `population_inference/`; solar reference values → `physics/scaling_relations.py` |
 | `common.py` | `paths.py` (ROOT, FIG, DATA, NOTES, `save_numbers`), `plotting.py` (`style`, `COLORS`), `sampling/gaia_dr4.py` (`Sampler`, `P_DROP`), `validation/monte_carlo.py` (`n_procs`), `studies/` (`POSITIONS`); `YEAR` → `conventions.DAYS_PER_JULIAN_YEAR` |
@@ -127,6 +128,8 @@ Renames (applied in the M2 task that moves the code):
 | `seismo.draw_star` | `draw_solar_like_star` |
 | `population.simulate`, `seismo.simulate` | `draw_light_curve` (one function; `jitter` 1e-10 / 1e-12 kept as before) |
 | `ls_grid`, `gp_grid`, `gp_grid2d` | `sinusoid_loglike_grid`, `gp_loglike_grid`, `gp_loglike_grid_2d` |
+| `dnu_scan` | `large_separation_loglike_scan` |
+| `map_freq`, `posterior` | `map_frequency`, `grid_posterior` |
 | `dnu_of_numax`, `gran_of_numax` | `large_separation`, `granulation_frequency` |
 | `sigma_G` | `per_transit_error` |
 | `freq_grid` | `spectral.frequency_grid` |
@@ -193,13 +196,14 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 - [x] M2.4 `spectral/`: `frequency_grid.py`, `window_function.py`, `periodograms.py`,
   `bandpowers.py`. Delete `spectral.py`. *Done when:* a unit test checks the window function
   against a direct sum.
-- [ ] M2.5 `likelihoods/`: `sinusoid.py`, `gaussian_process.py`, `linear_marginalization.py`
-  (`nuisance_matrix`), renamed grid functions. Decide D1, then `likelihood_grid.py` (`map_freq`,
-  `posterior`, and `LikelihoodGrid` / `Posterior` as D1 says). *Done when:* D1 is accepted.
-- [ ] M2.6 `inference/priors.py` and `population_inference/` (split `hier.py` into
-  `hierarchical_model.py`, `likelihood_compression.py`, `expectation_maximization.py`,
-  `gradient_optimization.py`; `Hyperparameters`, `e_step`, `m_step`). Delete `seismo.py` and
-  `hier.py`. *Done when:* the cached steps 04 and 06 reproduce their numbers.
+- [x] M2.5 `likelihoods/` (`sinusoid.py`, `gaussian_process.py`, `nuisance_regressors.py`) with
+  renamed grid functions; `inference/priors.py` and `inference/grid_posterior.py` (`map_frequency`,
+  `grid_posterior`). Decide D1: **deferred to M5** (grids stay arrays). Delete `seismo.py`.
+  *Done when:* D1 is decided and the grids match direct least-squares and celerite evaluations.
+- [ ] M2.6 `population_inference/` (split `hier.py` into `hierarchical_model.py`,
+  `likelihood_compression.py`, `expectation_maximization.py`, `gradient_optimization.py`;
+  `Hyperparameters`, `e_step`, `m_step`). Delete `hier.py`. *Done when:* the cached steps 04 and
+  06 reproduce their numbers.
 - [ ] M2.7 `validation/` (`recovery_metrics.py`, `monte_carlo.py` with `worker_count`), `paths.py`,
   `plotting.py`; `POSITIONS` to the scripts. Delete `seismo_mc.py` and `common.py`, the last flat
   modules; drop `FLAT_MODULES` from the layering test. *Done when:* `ruff check src tests` is clean
@@ -220,7 +224,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 
 ### Later milestones (broken into tasks when we reach them)
 - **M4 Generative simulator:** `simulation/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
-- **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
+- **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands), throughput at 10⁸ stars.
@@ -255,6 +259,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | Regression references are plain data frozen before M2: golden numbers (01–03), Monte Carlo regeneration (04), cached numbers (04, 06) (M2 D5) | The checks must not depend on the code being moved |
 | 2026-11-08 | Caches hold only plain types; `Psi` cached as its vector (M2 D6) | Moving or renaming a class can never break a cache; no remap script |
 | 2026-11-08 | Sky coordinates in a top-level `coordinates.py` (M2 D8) | Used by `source`, `sampling` and later `io`; not a sampling concept |
+| 2026-11-08 | D1 (`LikelihoodGrid` / `Posterior`) deferred to M5; through M2 grids stay arrays with small functions (M2 D1) | Not yet clear what the per-star output should be once a JAX sampler or SBI exists; M5 builds the single-star pipeline on `LightCurve` and is the natural place; an object now would force non-mechanical changes to scripts and caches |
 | 2026-11-08 | Transit loss becomes `GaiaDR4Sampler.transit_loss` (M2 Q2) | Lets us mirror the colleague's sampling choices |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 
@@ -279,6 +284,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, solar values), `photometry/noise_model.py` (`per_transit_error`) | see `git log --grep "^M2.2:"` |
 | 2026-11-08 | M2.3 `stars/oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`, `solar_like_kernel`), `populations.py` (`draw_solar_like_star`, `draw_light_curve`); `population.py` deleted | see `git log --grep "^M2.3:"` |
 | 2026-11-08 | M2.4 `spectral/` (`frequency_grid`, `periodograms`, `window_function`, `bandpowers`); `spectral.py` deleted; periodograms checked against direct sums | see `git log --grep "^M2.4:"` |
+| 2026-11-08 | M2.5 `likelihoods/` (sinusoid, Gaussian process, nuisance regressors), `inference/` (priors, grid posterior); D1 deferred to M5; `seismo.py` deleted | see `git log --grep "^M2.5:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

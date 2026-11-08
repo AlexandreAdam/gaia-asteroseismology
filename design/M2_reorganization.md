@@ -21,21 +21,21 @@ checked against results frozen before it.
 | P4 | Pickled caches name module paths (`hier_cache.pkl` stores `…hier.Psi`). Moving a class breaks loading | `data/*.pkl` | D6 |
 | P5 | The tests only cover steps 01–03. The Monte Carlo (04) and the hierarchical steps (05–06) have no automatic check | `tests/` | D5 |
 | P6 | 23 ruff findings in the old modules | `ruff check src` | D7 |
-| P7 | The `LikelihoodGrid` / `Posterior` design (M1's D8) is still open | moved from M1 | D1 |
+| P7 | The `LikelihoodGrid` / `Posterior` design (M1's D8) is still open | moved from M1 | D1 (→ M5) |
 
 ## Decisions
-D2–D8 **accepted** 2026-11-08 (M2.0). D1 is decided in M2.5.
+D2–D8 **accepted** 2026-11-08 (M2.0). D1 deferred to M5 (M2.5).
 
-- **D1 · `LikelihoodGrid` and the `Posterior` protocol (was M1's D8): open, decided in M2.5.**
-  - Candidate: `LikelihoodGrid(axes, log_like, param_names, profiled, method)`. Priors are log
-    densities per unit of each axis variable (as `lognormal_prior` already is), and
-    `grid + logprior` returns a new grid.
-  - A minimal `Posterior` protocol (`log_prob`, `sample`, `map`, `summary`) that MCMC samples and
-    SBI posteriors would also implement.
-  - To settle:
-    - Is the protocol introduced now or when a second implementation exists?
-    - Do grids remain the per-star output once a JAX sampler exists?
-    - Is float32 enough for stored log likelihoods?
+- **D1 · `LikelihoodGrid` and the `Posterior` protocol (was M1's D8): deferred to M5 (decided in
+  M2.5).**
+  - Through M2, likelihood grids stay float arrays returned by functions in `likelihoods/`;
+    `inference/grid_posterior.py` holds `map_frequency` and `grid_posterior`.
+  - Why defer: the per-star output is not settled (grids now; MCMC samples or an SBI posterior
+    later), an object would force non-mechanical changes to scripts and caches (against D2), and
+    M5 builds the single-star pipeline on `LightCurve`, where a second implementation will exist.
+  - Candidate kept for M5: `LikelihoodGrid(axes, log_like, param_names, profiled, method)` with
+    priors as log densities per unit of each axis; a minimal `Posterior` protocol (`log_prob`,
+    `sample`, `map`, `summary`). Open there: grids vs samples with a JAX sampler; float32 storage.
 - **D2 · A move is one complete, mechanical commit.**
   - A move commit moves the code to its subpackage under its new name, updates every caller
     (package modules, scripts, tests), and deletes the old code from the flat module.
@@ -95,3 +95,4 @@ D2–D8 **accepted** 2026-11-08 (M2.0). D1 is decided in M2.5.
   caches, top-level `coordinates.py`) and accepted. Q1–Q3 accepted. Regression net built; Step 04
   regeneration agrees with the cache to 1e-6 (the cache predates the exact µHz constant of M1.1).
 - 2026-11-08: M2.1 done. `coordinates.py` agrees with astropy to 2×10⁻⁷ rad (obliquity convention); `GaiaDR4Sampler.transit_loss` replaces `P_DROP`.
+- 2026-11-08: M2.5 done. D1 deferred to M5. `seismo.py` deleted: likelihoods to `likelihoods/`, priors and grid posteriors to `inference/`; `linear_marginalization.py` named `nuisance_regressors.py` (it holds the design matrix; the profiling is in `sinusoid`).

@@ -29,7 +29,9 @@ from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_n
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
-from gaia_asteroseismology.seismo import lognormal_prior, loguniform_prior, ls_grid, dnu_scan
+from gaia_asteroseismology.inference.priors import lognormal_prior, loguniform_prior
+from gaia_asteroseismology.likelihoods.gaussian_process import large_separation_loglike_scan
+from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.seismo_mc import run, success
 
 REGIONS = [("Ecliptic", "Ecl", 0.0), ("Mid latitude", "Mid", 20.0), ("Coverage ridge", "Ridge", 45.0),
@@ -270,13 +272,13 @@ def main():
                 fr = frequency_grid(r["T"])
                 A = np.stack([np.ones_like(t), np.cos(2 * np.pi * f1 * t), np.sin(2 * np.pi * f1 * t)], 1)
                 res_y = y - A @ np.linalg.lstsq(A, y, rcond=None)[0]
-                L2 = ls_grid(t, res_y, sig, fr)
+                L2 = sinusoid_loglike_grid(t, res_y, sig, fr)
                 L2[np.abs(fr - f1) < 2 / r["T"]] = -np.inf
                 d_glob = abs(fr[np.argmax(L2)] - f1)
                 dp = large_separation(f1)
                 win = (np.abs(fr - f1) > 0.6 * dp) & (np.abs(fr - f1) < 1.6 * dp)
                 d_win = abs(fr[win][np.argmax(L2[win])] - f1) if win.any() else np.nan
-                Ls = dnu_scan(t, y, sig, f1, factors)
+                Ls = large_separation_loglike_scan(t, y, sig, f1, factors)
                 d_gp = factors[np.argmax(Ls)] * dp
                 for k, dh in enumerate((d_glob, d_win, d_gp)):
                     hits[k] += abs(dh / r["dnu"] - 1) < 0.1

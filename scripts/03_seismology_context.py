@@ -22,8 +22,10 @@ from gaia_asteroseismology.photometry.noise_model import per_transit_error
 from gaia_asteroseismology.stars.populations import draw_light_curve
 from gaia_asteroseismology.stars.solar_like import SolarLikeStar
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
-from gaia_asteroseismology.seismo import (ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
-                    nuisance_matrix)
+from gaia_asteroseismology.inference.priors import lognormal_prior
+from gaia_asteroseismology.likelihoods.gaussian_process import gp_loglike_grid, large_separation_loglike_scan
+from gaia_asteroseismology.likelihoods.nuisance_regressors import nuisance_matrix
+from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.spectral import expected_periodogram
 
 style()
@@ -236,9 +238,9 @@ for j, key in enumerate(["ecl0", "b70"]):
     y = draw_light_curve(star, t, sig, np.random.default_rng(3 + j), jitter=1e-12)
     fr = frequency_grid(t.max() - t.min())
     lp = lognormal_prior(fr, prior_c, 0.2)
-    grids = {"least squares (sinusoid)": ls_grid(t, y, sig, fr),
-             "GP, one SHO mode": gp_grid(t, y, sig, fr),
-             "GP, seismic template": gp_grid(t, y, sig, fr, model="seismic")}
+    grids = {"least squares (sinusoid)": sinusoid_loglike_grid(t, y, sig, fr),
+             "GP, one SHO mode": gp_loglike_grid(t, y, sig, fr),
+             "GP, seismic template": gp_loglike_grid(t, y, sig, fr, model="seismic")}
     for i, (name, L) in enumerate(grids.items()):
         a = ax[i, j]
         a.plot(per_day_to_microhertz(fr), L - L.max(), color=COLORS[0], lw=0.9, label=r"$\log L$")
@@ -275,7 +277,7 @@ panels = [("(a) systematics + noise only, plain fit", noise_only + sys, None),
           ("(d) reference: star without systematics", y_star, None)]
 fig, ax = plt.subplots(4, 1, figsize=(9, 9), sharex=True)
 for a, (title, yy, XX) in zip(ax, panels):
-    L = ls_grid(t, yy, sig, fr, X=XX)
+    L = sinusoid_loglike_grid(t, yy, sig, fr, X=XX)
     a.plot(per_day_to_microhertz(fr), L, color=COLORS[0], lw=0.8)
     a.axvline(per_day_to_microhertz(star.numax), color=COLORS[3], lw=1, ls=":")
     a.plot(per_day_to_microhertz(fr[np.argmax(L)]), L.max(), "v", color=COLORS[3], ms=8)
@@ -302,10 +304,10 @@ def bench(fn, reps):
     return (time.perf_counter() - t0) / reps
 
 
-c_ls = bench(lambda: ls_grid(t, y, sig, fr), 20)
-c_gp = bench(lambda: gp_grid(t, y, sig, fr), 2)
-c_gps = bench(lambda: gp_grid(t, y, sig, fr, model="seismic"), 2)
-c_dnu = bench(lambda: dnu_scan(t, y, sig, 1 / 40.0, np.linspace(0.7, 1.4, 36)), 3)
+c_ls = bench(lambda: sinusoid_loglike_grid(t, y, sig, fr), 20)
+c_gp = bench(lambda: gp_loglike_grid(t, y, sig, fr), 2)
+c_gps = bench(lambda: gp_loglike_grid(t, y, sig, fr, model="seismic"), 2)
+c_dnu = bench(lambda: large_separation_loglike_scan(t, y, sig, 1 / 40.0, np.linspace(0.7, 1.4, 36)), 3)
 n_eval = 3 * fr.size
 num.update(nFreq=f"{fr.size}", costLSms=f"{1e3 * c_ls:.1f}", costGPs=f"{c_gp:.2f}",
            costGPSs=f"{c_gps:.2f}", costDnums=f"{1e3 * c_dnu:.0f}",
