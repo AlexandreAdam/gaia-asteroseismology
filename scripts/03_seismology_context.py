@@ -19,7 +19,9 @@ from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, sty
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import granulation_frequency, large_separation
 from gaia_asteroseismology.photometry.noise_model import per_transit_error
-from gaia_asteroseismology.seismo import (SeismicStar, simulate, freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
+from gaia_asteroseismology.stars.populations import draw_light_curve
+from gaia_asteroseismology.stars.solar_like import SolarLikeStar
+from gaia_asteroseismology.seismo import (freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
                     nuisance_matrix)
 from gaia_asteroseismology.spectral import expected_periodogram
 
@@ -195,7 +197,7 @@ num.update(numaxCrossPrec=f"{cross[lines[1][1]]:.2f}", numaxCrossTwoPrec=f"{cros
 # ===================================================================== s04 Kepler vs Gaia view
 SNR = 4.0
 sig = 1 / SNR
-star = SeismicStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0)
+star = SolarLikeStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0)
 fu = np.linspace(0.02, 3.0, 3000)            # uHz
 fd = microhertz_to_per_day(fu)
 fig, ax = plt.subplots(4, 1, figsize=(9, 9.5), sharex=True)
@@ -210,7 +212,7 @@ for a, key, lab in zip(ax[1:], ["ecl0", "b45", "b70"], ["(b)", "(c)", "(d)"]):
     t = TIMES[key]
     K = star.kernel().get_value(np.abs(t[:, None] - t[None, :]).ravel()).reshape(t.size, t.size)
     E = expected_periodogram(t, K + sig**2 * np.eye(t.size), fd)
-    y = simulate(star, t, sig, rng)
+    y = draw_light_curve(star, t, sig, rng, jitter=1e-12)
     _, pd_ = None, None
     from gaia_asteroseismology.spectral import dirty_periodogram
     fp, per = dirty_periodogram(t, y, microhertz_to_per_day(3.0), oversample=10)
@@ -224,13 +226,13 @@ fig.tight_layout()
 save(fig, "s04_kepler_vs_gaia")
 
 # ===================================================================== s05 single-star likelihoods
-star = SeismicStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0, dnu_factor=1.03)
+star = SolarLikeStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0, dnu_factor=1.03)
 prior_c = star.numax * 10 ** 0.08
 fig, ax = plt.subplots(3, 2, figsize=(12, 8.5), sharex=True)
 t_ls = {}
 for j, key in enumerate(["ecl0", "b70"]):
     t = TIMES[key]
-    y = simulate(star, t, sig, np.random.default_rng(3 + j))
+    y = draw_light_curve(star, t, sig, np.random.default_rng(3 + j), jitter=1e-12)
     fr = freq_grid(t.max() - t.min())
     lp = lognormal_prior(fr, prior_c, 0.2)
     grids = {"least squares (sinusoid)": ls_grid(t, y, sig, fr),
@@ -260,8 +262,8 @@ save(fig, "s05_single_star")
 S = GaiaDR4Sampler()
 ep = S.epochs(POS["b20"]["u"], np.random.default_rng(5), scan_angle=True)
 t, fov, psi = ep.t, ep.fov, ep.psi
-star = SeismicStar(numax=1 / 15.0, amp=0.35, Q=2000.0, side_amp=0.0, gran_amp=0.0)
-y_star = simulate(star, t, sig, np.random.default_rng(8))
+star = SolarLikeStar(numax=1 / 15.0, amp=0.35, Q=2000.0, side_amp=0.0, gran_amp=0.0)
+y_star = draw_light_curve(star, t, sig, np.random.default_rng(8), jitter=1e-12)
 sys = 0.5 * np.cos(2 * (psi - 0.6)) + 0.25 * np.where(fov == 1, 1, -1)
 fr = freq_grid(t.max() - t.min())
 X = nuisance_matrix(fov, psi)
@@ -288,7 +290,7 @@ num.update(sysN=f"{t.size}", sysStarP="15", sysStarAmp="0.35", sysScan="0.5", sy
 t = TIMES["b20"]
 T = t.max() - t.min()
 fr = freq_grid(T)
-y = simulate(SeismicStar(numax=1 / 40.0, amp=1.0, Q=30.0), t, sig, rng)
+y = draw_light_curve(SolarLikeStar(numax=1 / 40.0, amp=1.0, Q=30.0), t, sig, rng, jitter=1e-12)
 
 
 def bench(fn, reps):

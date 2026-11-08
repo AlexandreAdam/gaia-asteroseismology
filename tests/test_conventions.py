@@ -3,8 +3,7 @@ import numpy as np
 import pytest
 
 from gaia_asteroseismology import conventions as C
-from gaia_asteroseismology.population import Star
-from gaia_asteroseismology.seismo import SeismicStar
+from gaia_asteroseismology.stars import MultiModeStar, SolarLikeStar
 
 
 def test_microhertz_per_day_is_exact():
@@ -41,10 +40,10 @@ def _kernel_variance(model):
 
 
 STARS = {
-    "multi-mode LPV": Star(periods=np.array([200.0, 104.0, 70.0]), Qs=np.array([5.0, 20.0, 60.0]),
+    "multi-mode LPV": MultiModeStar(periods=np.array([200.0, 104.0, 70.0]), Qs=np.array([5.0, 20.0, 60.0]),
                            amps=np.array([0.15, 0.06, 0.03])),
-    "solar-like giant": SeismicStar(numax=C.microhertz_to_per_day(1.0), amp=1.0, Q=30.0),
-    "low-Q solar-like": SeismicStar(numax=C.microhertz_to_per_day(0.2), amp=0.5, Q=5.0),
+    "solar-like giant": SolarLikeStar(numax=C.microhertz_to_per_day(1.0), amp=1.0, Q=30.0),
+    "low-Q solar-like": SolarLikeStar(numax=C.microhertz_to_per_day(0.2), amp=0.5, Q=5.0),
 }
 
 

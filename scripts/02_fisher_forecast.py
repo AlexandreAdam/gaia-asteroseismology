@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.common import FIG, DATA, POSITIONS, COLORS, style, save_numbers
-from gaia_asteroseismology.population import OscillatorPopulation, simulate
+from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 from gaia_asteroseismology.spectral import band_templates, bandpower_fisher
 
 style()
@@ -189,7 +189,7 @@ def qml(Y):
 
 N_MC = 3000
 Yg = rng.standard_normal((N_MC, t.size)) @ np.linalg.cholesky(C).T
-Yp = np.array([simulate(s, t, pop.sigma_obs, rng=rng) for s in pop.draw(N_MC, rng=rng)])
+Yp = np.array([draw_light_curve(s, t, pop.sigma_obs, rng=rng) for s in pop.draw(N_MC, rng=rng)])
 pg, pp = qml(Yg), qml(Yp)
 sig_F = np.sqrt(np.diag(Finv))
 rg, rp = pg.std(0) / sig_F, pp.std(0) / sig_F

@@ -1,0 +1,96 @@
+"""A solar-like oscillator: radial modes spaced by the large separation, plus granulation.
+
+A luminous red giant oscillates in modes near νmax, spaced by the large separation Δν. The toy
+model keeps the radial modes k = −n,…,n at
+
+    f_k = νmax + k Δν,          Δν = c_Δν · Δν(νmax)   (scaling relation, star-to-star factor c_Δν),
+
+each an SHO term with quality factor Q and rms a (central mode) or a·r_side (others), plus a
+granulation background: one critically damped term (Q = 1/√2) at the granulation frequency
+b₁(νmax) with rms a·r_gran. ``SolarLikeStar`` is the star; ``solar_like_kernel`` builds the same
+kernel at a trial νmax for the likelihood template, so data and model share one definition.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``numax``           νmax        frequency of maximum power [d⁻¹]
+``amp`` / ``a``     a           rms of the central mode (units of the light curve)
+``Q``               Q           mode quality factor; coherence time Q / (π f)
+``side_amp``        r_side      rms of the side modes relative to a
+``gran_amp``        r_gran      rms of the granulation relative to a
+``n_side``          n           side modes on each side of νmax
+``dnu_factor``      c_Δν        scatter about the Δν(νmax) scaling relation
+``dnu``             Δν          large separation [d⁻¹]
+``mode_freqs``      f_k         mode frequencies [d⁻¹]
+==================  ==========  ===============================================================
+
+Reference: LaTeX math reference, section "Star models" (to be written in M6).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from celerite2 import terms
+
+from ..conventions import one_sided_psd
+from ..physics.scaling_relations import granulation_frequency, large_separation
+from .star_model import GRANULATION_Q, SHOMode, kernel_from_modes
+
+
+@dataclass
+class SolarLikeStar:
+    """Radial modes at νmax + kΔν and granulation (``StarModel``); see the module docstring."""
+
+    numax: float               # d^-1
+    amp: float                 # rms of the central mode [mag]
+    Q: float                   # mode quality factor (coherence ~ Q / (pi f) days)
+    side_amp: float = 0.7      # rms of the nu_max +- Delta nu modes, relative
+    gran_amp: float = 0.5      # rms of the granulation background, relative
+    n_side: int = 1
+    dnu_factor: float = 1.0    # star-to-star scatter about the Delta nu scaling relation
+
+    @property
+    def dnu(self):
+        return self.dnu_factor * large_separation(self.numax)
+
+    @property
+    def mode_freqs(self):
+        k = np.arange(-self.n_side, self.n_side + 1)
+        return self.numax + k * self.dnu
+
+    def kernel_terms(self):
+        """Radial modes at νmax + kΔν, then granulation (``StarModel`` protocol)."""
+        modes = [SHOMode(self.amp * (1.0 if j == self.n_side else self.side_amp), 1.0 / f, self.Q)
+                 for j, f in enumerate(self.mode_freqs)]
+        if self.gran_amp > 0:
+            modes.append(SHOMode(self.gran_amp * self.amp, 1.0 / granulation_frequency(self.numax),
+                                 GRANULATION_Q))
+        return tuple(modes)
+
+    def kernel(self):
+        return kernel_from_modes(self.kernel_terms())
+
+    @property
+    def params(self):
+        return dict(numax=self.numax, amp=self.amp, Q=self.Q, side_amp=self.side_amp,
+                    gran_amp=self.gran_amp, n_side=self.n_side, dnu_factor=self.dnu_factor,
+                    dnu=float(self.dnu))
+
+    def psd(self, f):
+        return one_sided_psd(self.kernel(), f)
+
+
+def solar_like_kernel(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
+    """Template kernel at trial νmax ``f``: modes at f + kΔν(f), plus granulation at b₁(f)."""
+    dnu = dnu_factor * large_separation(f)
+    k = None
+    for j in range(-n_side, n_side + 1):
+        aj = a * (1.0 if j == 0 else side_amp)
+        term = terms.SHOTerm(sigma=aj, rho=1.0 / (f + j * dnu), Q=Q)
+        k = term if k is None else k + term
+    if gran_amp > 0:
+        k = k + terms.SHOTerm(sigma=gran_amp * a, rho=1.0 / granulation_frequency(f), Q=1 / np.sqrt(2))
+    return k

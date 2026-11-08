@@ -26,7 +26,8 @@ import celerite2
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
-from gaia_asteroseismology.seismo import freq_grid, seismic_kernel
+from gaia_asteroseismology.seismo import freq_grid
+from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.seismo_mc import success
 from gaia_asteroseismology.hier import (Psi, NAMES, simulate_physics, grid_components, compress, pad, estep, run_em,
                   run_px_em, run_squarem, run_lbfgs, run_online_em, log_marginal, log_posterior_psi,
@@ -440,7 +441,7 @@ for j, i in enumerate(picks):
     s2 = np.full(t.size, sig**2)
     v = max(np.var(y) - sig**2, 0.25 * sig**2)
     a_amp = np.sqrt(v / (1 + 2 * 0.7**2 + 0.5**2))
-    gp = celerite2.GaussianProcess(seismic_kernel(nu_h, a_amp, Q, dnu_factor=FACT[kc]))
+    gp = celerite2.GaussianProcess(solar_like_kernel(nu_h, a_amp, Q, dnu_factor=FACT[kc]))
     o = np.argsort(t)
     gp.compute(t[o], diag=s2)
     td = np.linspace(t.min() - 20, t.max() + 20, 3000)

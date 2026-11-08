@@ -7,7 +7,8 @@ from multiprocessing import Pool
 from .common import n_procs
 from .coordinates import ecliptic_to_unit_vector
 from .sampling import GaiaDR4Sampler
-from .seismo import draw_star, simulate, freq_grid, ls_grid, gp_grid
+from .seismo import freq_grid, gp_grid, ls_grid
+from .stars.populations import draw_light_curve, draw_solar_like_star
 
 _S = None
 
@@ -25,9 +26,9 @@ def _one(args):
         t = _S.epochs(ecliptic_to_unit_vector(rng.uniform(0, 360), beta), rng).t
     T = t.max() - t.min()
     fr = freq_grid(T)
-    star = draw_star(rng, P_range=P_range, Q_range=Q_range, amp=1.0)
+    star = draw_solar_like_star(rng, P_range=P_range, Q_range=Q_range, amp=1.0)
     sig = 1.0 / snr
-    y = simulate(star, t, sig, rng)
+    y = draw_light_curve(star, t, sig, rng, jitter=1e-12)
     out = dict(numax=star.numax, Q=star.Q, dnu=star.dnu, beta=beta, snr=snr, n=t.size, T=T,
                ls=ls_grid(t, y, sig, fr).astype(np.float32))
     if do_gp:

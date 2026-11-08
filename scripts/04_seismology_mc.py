@@ -1,7 +1,7 @@
 """
 Step 4: Monte Carlo of single-star nu_max / Delta nu recovery with Gaia DR4 sampling.
 
-Toy solar-like luminous giants (seismo.SeismicStar): nu_max with P = 1/nu_max
+Toy solar-like luminous giants (stars.SolarLikeStar): nu_max with P = 1/nu_max
 log-uniform in [5, 500] d, radial modes at nu_max and nu_max +- Delta nu, Q
 log-uniform in [5, 100], granulation; S/N = rms of the central mode / per-transit noise.
 

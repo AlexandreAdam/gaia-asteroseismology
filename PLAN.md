@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.3 (`stars/`: `MultiModeStar`, `SolarLikeStar`, `populations`)
+- **Next task:** M2.4 (`spectral/`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -124,6 +124,8 @@ Renames (applied in the M2 task that moves the code):
 | `Psi` | `Hyperparameters` |
 | `SeismicStar`, `seismic_kernel` | `SolarLikeStar`, `solar_like_kernel` |
 | `population.Star` | `MultiModeStar` |
+| `seismo.draw_star` | `draw_solar_like_star` |
+| `population.simulate`, `seismo.simulate` | `draw_light_curve` (one function; `jitter` 1e-10 / 1e-12 kept as before) |
 | `ls_grid`, `gp_grid`, `gp_grid2d` | `sinusoid_loglike_grid`, `gp_loglike_grid`, `gp_loglike_grid_2d` |
 | `dnu_of_numax`, `gran_of_numax` | `large_separation`, `granulation_frequency` |
 | `sigma_G` | `per_transit_error` |
@@ -185,7 +187,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 - [x] M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, the solar
   reference values from `hier.py`) and `photometry/noise_model.py` (`per_transit_error`). *Done when:*
   the solar values reproduce νmax,☉ and Δν,☉ in a unit test.
-- [ ] M2.3 `stars/`: `oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`,
+- [x] M2.3 `stars/`: `oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`,
   `solar_like_kernel`), `populations.py` (`OscillatorPopulation`, `draw_star`, `simulate`). Delete
   `population.py`. *Done when:* the StarModel tests pass against the new names.
 - [ ] M2.4 `spectral/`: `frequency_grid.py`, `window_function.py`, `periodograms.py`,
@@ -275,6 +277,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.0 decisions accepted; regression net (Monte Carlo, cached 04/06, script imports, layering); plain caches | see `git log --grep "^M2.0"` |
 | 2026-11-08 | M2.1 `coordinates.py`, `sampling/` (`GaiaDR4Sampler`, scanning laws, gaps); `gaia_nsl.py` deleted; regression unchanged | see `git log --grep "^M2.1:"` |
 | 2026-11-08 | M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, solar values), `photometry/noise_model.py` (`per_transit_error`) | see `git log --grep "^M2.2:"` |
+| 2026-11-08 | M2.3 `stars/oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`, `solar_like_kernel`), `populations.py` (`draw_solar_like_star`, `draw_light_curve`); `population.py` deleted | see `git log --grep "^M2.3:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -10,7 +10,8 @@ import pytest
 DOCUMENTED = ["conventions", "coordinates", "sampling.epochs", "sampling.gaia_dr4",
               "sampling.nominal_scanning_law", "sampling.commanded_scanning_law",
               "sampling.data_gaps", "source", "physics.scaling_relations",
-              "photometry.noise_model",
+              "photometry.noise_model", "stars.oscillators", "stars.solar_like",
+              "stars.populations",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
               "lightcurve_set", "stars.star_model"]
 

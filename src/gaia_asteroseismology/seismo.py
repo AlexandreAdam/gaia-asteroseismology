@@ -5,7 +5,6 @@ Units: time in days, frequency in d^-1; PSDs one-sided in cycles per day
 (conventions.py defines the units, the µHz conversion and the PSD normalisation).
 
 Contents
-  * a toy solar-like luminous giant
   * likelihood grids over trial frequency:
       ls_grid      sinusoid + linear nuisance regressors (generalised Lomb-Scargle)
       gp_grid      celerite2 SHO (+ optional seismic background) profile likelihood
@@ -21,65 +20,7 @@ from celerite2 import terms
 
 from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
 from .physics.scaling_relations import granulation_frequency, large_separation
-from .stars.star_model import GRANULATION_Q, SHOMode, kernel_from_modes
-
-
-# ---------------------------------------------------------------- toy seismic star
-@dataclass
-class SeismicStar:
-    numax: float               # d^-1
-    amp: float                 # rms of the central mode [mag]
-    Q: float                   # mode quality factor (coherence ~ Q / (pi f) days)
-    side_amp: float = 0.7      # rms of the nu_max +- Delta nu modes, relative
-    gran_amp: float = 0.5      # rms of the granulation background, relative
-    n_side: int = 1
-    dnu_factor: float = 1.0    # star-to-star scatter about the Delta nu scaling relation
-
-    @property
-    def dnu(self):
-        return self.dnu_factor * large_separation(self.numax)
-
-    @property
-    def mode_freqs(self):
-        k = np.arange(-self.n_side, self.n_side + 1)
-        return self.numax + k * self.dnu
-
-    def kernel_terms(self):
-        """Radial modes at νmax + kΔν, then granulation (``StarModel`` protocol)."""
-        modes = [SHOMode(self.amp * (1.0 if j == self.n_side else self.side_amp), 1.0 / f, self.Q)
-                 for j, f in enumerate(self.mode_freqs)]
-        if self.gran_amp > 0:
-            modes.append(SHOMode(self.gran_amp * self.amp, 1.0 / granulation_frequency(self.numax),
-                                 GRANULATION_Q))
-        return tuple(modes)
-
-    def kernel(self):
-        return kernel_from_modes(self.kernel_terms())
-
-    @property
-    def params(self):
-        return dict(numax=self.numax, amp=self.amp, Q=self.Q, side_amp=self.side_amp,
-                    gran_amp=self.gran_amp, n_side=self.n_side, dnu_factor=self.dnu_factor,
-                    dnu=float(self.dnu))
-
-    def psd(self, f):
-        return one_sided_psd(self.kernel(), f)
-
-
-def draw_star(rng, P_range=(5.0, 500.0), Q_range=(5.0, 100.0), amp=1.0, dnu_scatter_dex=0.02, **kw):
-    P = np.exp(rng.uniform(np.log(P_range[0]), np.log(P_range[1])))
-    Q = np.exp(rng.uniform(np.log(Q_range[0]), np.log(Q_range[1])))
-    return SeismicStar(numax=1.0 / P, amp=amp, Q=Q,
-                       dnu_factor=10 ** rng.normal(0, dnu_scatter_dex), **kw)
-
-
-def simulate(star, t, sigma, rng):
-    o = np.argsort(t)
-    gp = celerite2.GaussianProcess(star.kernel())
-    gp.compute(t[o], diag=1e-12 * np.ones(t.size))
-    y = np.empty(t.size)
-    y[o] = gp.dot_tril(rng.standard_normal(t.size))
-    return y + sigma * rng.standard_normal(t.size)
+from .stars.solar_like import solar_like_kernel
 
 
 # ---------------------------------------------------------------- likelihood grids
@@ -112,24 +53,11 @@ def ls_grid(t, y, sigma, freqs, X=None):
     return 0.5 * dchi2
 
 
-def seismic_kernel(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
-    """Solar-like template: modes at f + k Delta nu(f), plus granulation at granulation_frequency(f)."""
-    dnu = dnu_factor * large_separation(f)
-    k = None
-    for j in range(-n_side, n_side + 1):
-        aj = a * (1.0 if j == 0 else side_amp)
-        term = terms.SHOTerm(sigma=aj, rho=1.0 / (f + j * dnu), Q=Q)
-        k = term if k is None else k + term
-    if gran_amp > 0:
-        k = k + terms.SHOTerm(sigma=gran_amp * a, rho=1.0 / granulation_frequency(f), Q=1 / np.sqrt(2))
-    return k
-
-
 def gp_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
     """celerite2 log-likelihood on a grid of trial frequencies.
 
     model="sho":      one SHO mode centred at f (a stochastic sinusoid);
-    model="seismic":  the solar-like template seismic_kernel(f): three radial modes
+    model="seismic":  the solar-like template solar_like_kernel(f): three radial modes
                       spaced by the Delta nu scaling relation plus granulation, i.e.
                       the scaling relations are baked into the covariance.
     The total signal variance is fixed to the excess variance of the data (no
@@ -153,7 +81,7 @@ def gp_grid(t, y, sigma, freqs, Qs=(5.0, 20.0, 80.0), model="sho"):
             else:
                 if f - large_separation(f) <= 0:
                     continue
-                gp.kernel = seismic_kernel(f, a, Q)
+                gp.kernel = solar_like_kernel(f, a, Q)
             gp.compute(t, diag=s2, quiet=True)
             out[i, j] = gp.log_likelihood(y)
     return out.max(0) - ll0
@@ -173,7 +101,7 @@ def dnu_scan(t, y, sigma, f0, factors, Qs=(5.0, 20.0, 80.0)):
         for j, c in enumerate(factors):
             if f0 - c * large_separation(f0) <= 0:
                 continue
-            gp.kernel = seismic_kernel(f0, a, Q, dnu_factor=c)
+            gp.kernel = solar_like_kernel(f0, a, Q, dnu_factor=c)
             gp.compute(t, diag=s2, quiet=True)
             out[i, j] = gp.log_likelihood(y)
     return out.max(0)
@@ -199,7 +127,7 @@ def gp_grid2d(t, y, sigma, freqs, factors, Qs=(8.0, 40.0)):
             for k, c in enumerate(factors):
                 if f - c * large_separation(f) <= 0:
                     continue
-                gp.kernel = seismic_kernel(f, a, Q, dnu_factor=c)
+                gp.kernel = solar_like_kernel(f, a, Q, dnu_factor=c)
                 gp.compute(t, diag=s2, quiet=True)
                 out[i, j, k] = gp.log_likelihood(y)
     return out.max(0) - ll0, out.argmax(0).astype(np.int8)

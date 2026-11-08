@@ -18,7 +18,7 @@ from gaia_asteroseismology.common import FIG, DATA, YEAR, POSITIONS, COLORS, sty
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.sampling.data_gaps import T_EPSL_START, T_NSL_START, T_DR4_END
-from gaia_asteroseismology.population import OscillatorPopulation, simulate
+from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 from gaia_asteroseismology.spectral import window_function, dirty_periodogram, expected_periodogram
 
 style()
@@ -252,7 +252,7 @@ pop = OscillatorPopulation()
 star = pop.draw(1, rng=7)[0]
 t = times["b20"]
 t_dense = np.linspace(t.min(), t.max(), 4000)
-y_all = simulate(star, np.concatenate([t_dense, t]), 0.0, rng=11)
+y_all = draw_light_curve(star, np.concatenate([t_dense, t]), 0.0, rng=11)
 y_dense = y_all[: t_dense.size]
 y = y_all[t_dense.size:] + pop.sigma_obs * epoch_rng.standard_normal(t.size)
 

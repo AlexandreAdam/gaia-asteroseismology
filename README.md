@@ -28,9 +28,9 @@ The full argument, figures and assumptions are in the three notes (see [Notes](#
 src/gaia_asteroseismology/   library code
   coordinates.py   ICRS / ecliptic / galactic directions
   sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
-  population.py    toy population of stochastically driven damped oscillators (celerite2)
+  stars/           star models (MultiModeStar, SolarLikeStar), populations, light-curve draws
   spectral.py      NUFFT window function, periodograms, bandpower Fisher matrix
-  seismo.py        single-star seismology: toy giants, scaling relations, likelihood grids
+  seismo.py        single-star seismology: likelihood grids, priors
   seismo_mc.py     parallel Monte Carlo engine for recovery experiments
   hier.py          hierarchical prior: marginal likelihood, EM / PX-EM / SQUAREM / L-BFGS
   common.py        plotting style, reference sky positions, output paths

@@ -4,16 +4,22 @@ import pytest
 from celerite2 import terms
 
 from gaia_asteroseismology.conventions import microhertz_to_per_day
-from gaia_asteroseismology.population import Star
-from gaia_asteroseismology.seismo import SeismicStar, seismic_kernel
-from gaia_asteroseismology.stars import SHOMode, StarModel, kernel_from_modes, modes_as_arrays
+from gaia_asteroseismology.stars import (
+    MultiModeStar,
+    SHOMode,
+    SolarLikeStar,
+    StarModel,
+    kernel_from_modes,
+    modes_as_arrays,
+    solar_like_kernel,
+)
 from gaia_asteroseismology.stars.star_model import psd_of
 
 MODELS = {
-    "multi-mode LPV": Star(periods=np.array([200.0, 104.0, 70.0]), Qs=np.array([5.0, 20.0, 60.0]),
+    "multi-mode LPV": MultiModeStar(periods=np.array([200.0, 104.0, 70.0]), Qs=np.array([5.0, 20.0, 60.0]),
                            amps=np.array([0.15, 0.06, 0.03])),
-    "solar-like giant": SeismicStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0),
-    "solar-like, 2 side modes, no granulation": SeismicStar(
+    "solar-like giant": SolarLikeStar(numax=microhertz_to_per_day(1.0), amp=1.0, Q=30.0),
+    "solar-like, 2 side modes, no granulation": SolarLikeStar(
         numax=microhertz_to_per_day(0.3), amp=0.5, Q=8.0, n_side=2, gran_amp=0.0, dnu_factor=1.04),
 }
 TAU = np.concatenate([[0.0], np.geomspace(1e-2, 2000.0, 60)])
@@ -55,10 +61,10 @@ def test_star_kernel_unchanged_from_direct_construction():
 @pytest.mark.parametrize("kw", [dict(), dict(n_side=2, gran_amp=0.0, dnu_factor=1.04),
                                 dict(side_amp=0.4, gran_amp=0.8)])
 def test_seismic_template_matches_seismic_star(kw):
-    """The likelihood template (seismo.seismic_kernel) and SolarLike star share one kernel."""
+    """The likelihood template (stars.solar_like_kernel) and SolarLike star share one kernel."""
     f0, a, Q = microhertz_to_per_day(1.3), 0.8, 25.0
-    star = SeismicStar(numax=f0, amp=a, Q=Q, **kw)
-    assert np.allclose(star.kernel().get_value(TAU), seismic_kernel(f0, a, Q, **kw).get_value(TAU),
+    star = SolarLikeStar(numax=f0, amp=a, Q=Q, **kw)
+    assert np.allclose(star.kernel().get_value(TAU), solar_like_kernel(f0, a, Q, **kw).get_value(TAU),
                        rtol=1e-12, atol=0)
 
 
@@ -75,10 +81,10 @@ def test_params_round_trip():
     star = MODELS["solar-like, 2 side modes, no granulation"]
     p = star.params
     assert p["dnu"] == pytest.approx(star.dnu)
-    clone = SeismicStar(**{k: v for k, v in p.items() if k != "dnu"})
+    clone = SolarLikeStar(**{k: v for k, v in p.items() if k != "dnu"})
     assert clone.kernel_terms() == star.kernel_terms()
     lpv = MODELS["multi-mode LPV"]
-    assert Star(**lpv.params).kernel_terms() == lpv.kernel_terms()
+    assert MultiModeStar(**lpv.params).kernel_terms() == lpv.kernel_terms()
 
 
 def test_sho_mode():
