@@ -21,7 +21,8 @@ from gaia_asteroseismology.physics.scaling_relations import granulation_frequenc
 from gaia_asteroseismology.photometry.noise_model import per_transit_error
 from gaia_asteroseismology.stars.populations import draw_light_curve
 from gaia_asteroseismology.stars.solar_like import SolarLikeStar
-from gaia_asteroseismology.seismo import (freq_grid, ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
+from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.seismo import (ls_grid, gp_grid, dnu_scan, lognormal_prior, posterior,
                     nuisance_matrix)
 from gaia_asteroseismology.spectral import expected_periodogram
 
@@ -233,7 +234,7 @@ t_ls = {}
 for j, key in enumerate(["ecl0", "b70"]):
     t = TIMES[key]
     y = draw_light_curve(star, t, sig, np.random.default_rng(3 + j), jitter=1e-12)
-    fr = freq_grid(t.max() - t.min())
+    fr = frequency_grid(t.max() - t.min())
     lp = lognormal_prior(fr, prior_c, 0.2)
     grids = {"least squares (sinusoid)": ls_grid(t, y, sig, fr),
              "GP, one SHO mode": gp_grid(t, y, sig, fr),
@@ -265,7 +266,7 @@ t, fov, psi = ep.t, ep.fov, ep.psi
 star = SolarLikeStar(numax=1 / 15.0, amp=0.35, Q=2000.0, side_amp=0.0, gran_amp=0.0)
 y_star = draw_light_curve(star, t, sig, np.random.default_rng(8), jitter=1e-12)
 sys = 0.5 * np.cos(2 * (psi - 0.6)) + 0.25 * np.where(fov == 1, 1, -1)
-fr = freq_grid(t.max() - t.min())
+fr = frequency_grid(t.max() - t.min())
 X = nuisance_matrix(fov, psi)
 noise_only = sig * np.random.default_rng(9).standard_normal(t.size)
 panels = [("(a) systematics + noise only, plain fit", noise_only + sys, None),
@@ -289,7 +290,7 @@ num.update(sysN=f"{t.size}", sysStarP="15", sysStarAmp="0.35", sysScan="0.5", sy
 # ===================================================================== cost benchmarks
 t = TIMES["b20"]
 T = t.max() - t.min()
-fr = freq_grid(T)
+fr = frequency_grid(T)
 y = draw_light_curve(SolarLikeStar(numax=1 / 40.0, amp=1.0, Q=30.0), t, sig, rng, jitter=1e-12)
 
 

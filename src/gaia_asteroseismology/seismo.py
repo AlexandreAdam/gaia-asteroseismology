@@ -20,14 +20,11 @@ from celerite2 import terms
 
 from .conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
 from .physics.scaling_relations import granulation_frequency, large_separation
+from .spectral.frequency_grid import frequency_grid
 from .stars.solar_like import solar_like_kernel
 
 
 # ---------------------------------------------------------------- likelihood grids
-def freq_grid(T, fmin=1e-3, fmax=0.4, oversample=5):
-    return np.arange(fmin, fmax, 1.0 / (oversample * T))
-
-
 def ls_grid(t, y, sigma, freqs, X=None):
     """Profile log-likelihood of a sinusoid at each trial frequency.
 

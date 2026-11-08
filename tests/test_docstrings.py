@@ -11,7 +11,8 @@ DOCUMENTED = ["conventions", "coordinates", "sampling.epochs", "sampling.gaia_dr
               "sampling.nominal_scanning_law", "sampling.commanded_scanning_law",
               "sampling.data_gaps", "source", "physics.scaling_relations",
               "photometry.noise_model", "stars.oscillators", "stars.solar_like",
-              "stars.populations",
+              "stars.populations", "spectral.frequency_grid", "spectral.periodograms",
+              "spectral.window_function", "spectral.bandpowers",
               "photometry.photometric_systems", "photometry.unit_conversions", "lightcurve",
               "lightcurve_set", "stars.star_model"]
 

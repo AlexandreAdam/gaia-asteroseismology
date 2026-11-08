@@ -26,7 +26,7 @@ from scipy.special import logsumexp
 
 from .conventions import microhertz_to_per_day, per_day_to_microhertz
 from .physics.scaling_relations import LOG_DNU_SUN, LOG_NUMAX_SUN, LOG_TEFF_SUN, large_separation
-from .seismo import freq_grid
+from .spectral.frequency_grid import frequency_grid
 
 A = np.array([[1.0, -1.0, 3.5], [0.5, -0.75, 3.0]])
 B0 = np.array([LOG_NUMAX_SUN, LOG_DNU_SUN])
@@ -98,7 +98,7 @@ def simulate_physics(stars, rng, f_true=(0.05, -0.02), s_true=(0.015, 0.008), et
 # ===================================================================== light-curve likelihood components
 def grid_components(r, factors):
     """Full (nu_max, Delta nu) grid as mixture components in (log nu, log Dnu) space."""
-    fr = freq_grid(r["T"])
+    fr = frequency_grid(r["T"])
     L2 = r["L2"].astype(float)
     df = fr[1] - fr[0]
     dlc = np.log10(factors[1] / factors[0])

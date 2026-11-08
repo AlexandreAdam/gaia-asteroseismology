@@ -9,11 +9,11 @@ lightcurve      LightCurve (one star, all bands); lightcurve_set: LightCurveSet,
 photometry/     photometric systems, unit conversions, per-transit noise model
 physics/        scaling relations, solar reference values
 sampling/       Gaia scanning laws, data gaps, GaiaDR4Sampler → Epochs
+spectral/       frequency grids, NUFFT periodograms, window function, bandpowers
 stars/          StarModel protocol, MultiModeStar, SolarLikeStar, populations, light-curve draws
 
 Flat modules still to move
 --------------------------
-spectral    NUFFT window function, periodograms, bandpower Fisher matrix
 seismo      single-star seismology: likelihood grids, priors
 seismo_mc   parallel Monte Carlo engine for recovery experiments
 hier        hierarchical population prior: marginal likelihood, EM, L-BFGS

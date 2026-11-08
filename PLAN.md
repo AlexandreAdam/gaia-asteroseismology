@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.4 (`spectral/`)
+- **Next task:** M2.5 (`likelihoods/`, decide D1)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -129,7 +129,7 @@ Renames (applied in the M2 task that moves the code):
 | `ls_grid`, `gp_grid`, `gp_grid2d` | `sinusoid_loglike_grid`, `gp_loglike_grid`, `gp_loglike_grid_2d` |
 | `dnu_of_numax`, `gran_of_numax` | `large_separation`, `granulation_frequency` |
 | `sigma_G` | `per_transit_error` |
-| `freq_grid` | `frequency_grid` |
+| `freq_grid` | `spectral.frequency_grid` |
 | `estep`, `mstep` | `e_step`, `m_step` |
 | `common.Sampler`, `P_DROP` | `GaiaDR4Sampler`, its field `transit_loss` |
 | `n_procs` | `worker_count` |
@@ -190,7 +190,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 - [x] M2.3 `stars/`: `oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`,
   `solar_like_kernel`), `populations.py` (`OscillatorPopulation`, `draw_star`, `simulate`). Delete
   `population.py`. *Done when:* the StarModel tests pass against the new names.
-- [ ] M2.4 `spectral/`: `frequency_grid.py`, `window_function.py`, `periodograms.py`,
+- [x] M2.4 `spectral/`: `frequency_grid.py`, `window_function.py`, `periodograms.py`,
   `bandpowers.py`. Delete `spectral.py`. *Done when:* a unit test checks the window function
   against a direct sum.
 - [ ] M2.5 `likelihoods/`: `sinusoid.py`, `gaussian_process.py`, `linear_marginalization.py`
@@ -278,6 +278,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.1 `coordinates.py`, `sampling/` (`GaiaDR4Sampler`, scanning laws, gaps); `gaia_nsl.py` deleted; regression unchanged | see `git log --grep "^M2.1:"` |
 | 2026-11-08 | M2.2 `physics/scaling_relations.py` (`large_separation`, `granulation_frequency`, solar values), `photometry/noise_model.py` (`per_transit_error`) | see `git log --grep "^M2.2:"` |
 | 2026-11-08 | M2.3 `stars/oscillators.py` (`MultiModeStar`), `solar_like.py` (`SolarLikeStar`, `solar_like_kernel`), `populations.py` (`draw_solar_like_star`, `draw_light_curve`); `population.py` deleted | see `git log --grep "^M2.3:"` |
+| 2026-11-08 | M2.4 `spectral/` (`frequency_grid`, `periodograms`, `window_function`, `bandpowers`); `spectral.py` deleted; periodograms checked against direct sums | see `git log --grep "^M2.4:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

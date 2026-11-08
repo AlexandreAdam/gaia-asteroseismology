@@ -28,7 +28,8 @@ import matplotlib.pyplot as plt
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
-from gaia_asteroseismology.seismo import freq_grid, lognormal_prior, loguniform_prior, ls_grid, dnu_scan
+from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.seismo import lognormal_prior, loguniform_prior, ls_grid, dnu_scan
 from gaia_asteroseismology.seismo_mc import run, success
 
 REGIONS = [("Ecliptic", "Ecl", 0.0), ("Mid latitude", "Mid", 20.0), ("Coverage ridge", "Ridge", 45.0),
@@ -49,7 +50,7 @@ def priors_for(r, fr, width, z):
 
 
 def f_hat(r, m, width=None, z=0.0):
-    fr = freq_grid(r["T"])
+    fr = frequency_grid(r["T"])
     L = r[m].astype(float)
     return fr[np.argmax(L + priors_for(r, fr, width, z))]
 
@@ -266,7 +267,7 @@ def main():
             for r, z in zip(R, Z):
                 f1 = f_hat(r, "gps", 0.2, z)
                 t, y, sig = r["t"], r["y"], r["sig"]
-                fr = freq_grid(r["T"])
+                fr = frequency_grid(r["T"])
                 A = np.stack([np.ones_like(t), np.cos(2 * np.pi * f1 * t), np.sin(2 * np.pi * f1 * t)], 1)
                 res_y = y - A @ np.linalg.lstsq(A, y, rcond=None)[0]
                 L2 = ls_grid(t, res_y, sig, fr)

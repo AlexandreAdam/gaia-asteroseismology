@@ -26,7 +26,7 @@ import celerite2
 from gaia_asteroseismology.common import FIG, DATA, NOTES, COLORS, style, save_numbers
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.physics.scaling_relations import large_separation
-from gaia_asteroseismology.seismo import freq_grid
+from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.seismo_mc import success
 from gaia_asteroseismology.hier import (Psi, NAMES, simulate_physics, grid_components, compress, pad, estep, run_em,
@@ -201,7 +201,7 @@ def full_pass(psi, want=("map", "pit"), chunk=60):
         for b, i in enumerate(idx):
             c = FULL[i]
             r = post[b, : c["lw"].size]
-            fr = freq_grid(STARS[i]["T"])
+            fr = frequency_grid(STARS[i]["T"])
             prof = np.bincount(c["inu"], weights=r, minlength=fr.size)
             out["nu"][i] = fr[np.argmax(prof)]
             k = np.argmax(r)
@@ -432,7 +432,7 @@ fig, ax = plt.subplots(2, 4, figsize=(17, 7.2), gridspec_kw=dict(height_ratios=[
 for j, i in enumerate(picks):
     r = STARS[i]
     c = FULL[i]
-    fr = freq_grid(r["T"])
+    fr = frequency_grid(r["T"])
     t, y, sig = r["t"], r["y"], r["sig"]
     nu_h = POST["hierarchical"]["nu"][i]
     jn = np.argmin(np.abs(fr - nu_h))
