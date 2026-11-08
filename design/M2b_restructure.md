@@ -125,3 +125,4 @@ D1–D6 **accepted** 2026-11-08 (M2b.0).
 ## Log
 - 2026-11-08: document opened; layout proposed and accepted (D1–D6). Q1 left to M3.0.
 - 2026-11-08: M2b.1 done. `physics/` dissolved: Δν(νmax), b₁(νmax) in `stars/solar_like.py`; solar references, `A`, `B0` in `population_inference/scaling_relations.py` (a test checks `A`, `B0` against the power laws). `tests/test_layering.py` now checks the full D6 order (`LAYERS` table, updated each task).
+- 2026-11-08: M2b.2 done. `star_inference/` holds the nine single-star modules; `spectral/`, `likelihoods/`, `inference/` deleted. Reference lines point to sections "Star inference: spectral analysis / likelihoods / priors and posteriors".

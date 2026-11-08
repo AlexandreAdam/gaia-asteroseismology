@@ -33,7 +33,7 @@ LAYERS = {
     # simulation
     "sampling": 3, "photometry.noise_model": 3,  # stars.populations joins in M2b.4
     # star inference
-    "spectral": 4, "likelihoods": 4, "inference": 4,
+    "star_inference": 4,
     # population inference
     "population_inference": 5,
     # validation

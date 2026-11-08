@@ -32,9 +32,9 @@ src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
   photometry/      photometric systems, unit conversions, per-transit noise model
   sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
   stars/           star models (MultiModeStar, SolarLikeStar with Δν(νmax), b₁(νmax)), populations, light-curve draws
-  spectral/        frequency grids, NUFFT window function and periodograms, bandpower Fisher matrix
-  likelihoods/     sinusoid and GP likelihood grids over νmax (and Δν), nuisance regressors
-  inference/       priors on νmax, grid posteriors
+  star_inference/  one star: frequency grids, NUFFT window function and periodograms, bandpower
+                   Fisher matrix, sinusoid and GP likelihood grids over νmax (and Δν), nuisance
+                   regressors, priors on νmax, grid posteriors
   population_inference/  hierarchical prior: scaling relations, model, likelihood compression, EM / PX-EM / SQUAREM, L-BFGS
   validation/      recovery criteria, parallel Monte Carlo recovery experiments
   paths.py, plotting.py   output directories and quoted numbers; figure style

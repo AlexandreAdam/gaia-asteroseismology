@@ -1,19 +1,17 @@
-"""Tests for likelihoods/ and inference/: grids against direct computations, priors, posteriors."""
+"""Tests for star_inference/ likelihoods, priors and posteriors: grids against direct computations."""
 import celerite2
 import numpy as np
 import pytest
 from celerite2 import terms
 
-from gaia_asteroseismology.inference import (
+from gaia_asteroseismology.star_inference import (
+    gp_loglike_grid,
+    gp_loglike_grid_2d,
     grid_posterior,
+    large_separation_loglike_scan,
     lognormal_prior,
     loguniform_prior,
     map_frequency,
-)
-from gaia_asteroseismology.likelihoods import (
-    gp_loglike_grid,
-    gp_loglike_grid_2d,
-    large_separation_loglike_scan,
     nuisance_matrix,
     sinusoid_loglike_grid,
 )

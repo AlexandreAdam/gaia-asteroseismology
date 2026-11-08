@@ -17,7 +17,7 @@ code                math        meaning
 ``oversample``      m           grid points per resolution element 1/T
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Spectral analysis" (to be written in M6).
+Reference: LaTeX math reference, section "Star inference: spectral analysis" (to be written in M6).
 """
 from __future__ import annotations
 

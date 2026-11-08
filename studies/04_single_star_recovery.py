@@ -28,12 +28,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.inference.priors import lognormal_prior, loguniform_prior
-from gaia_asteroseismology.likelihoods.gaussian_process import large_separation_loglike_scan
-from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.paths import DATA, FIGURES, NOTES, save_numbers
 from gaia_asteroseismology.plotting import COLORS, apply_style
-from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
+from gaia_asteroseismology.star_inference.gaussian_process_likelihood import (
+    large_separation_loglike_scan,
+)
+from gaia_asteroseismology.star_inference.priors import lognormal_prior, loguniform_prior
+from gaia_asteroseismology.star_inference.sinusoid_likelihood import sinusoid_loglike_grid
 from gaia_asteroseismology.stars.solar_like import large_separation
 from gaia_asteroseismology.validation.monte_carlo import run
 from gaia_asteroseismology.validation.recovery_metrics import numax_recovered

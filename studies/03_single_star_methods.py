@@ -20,19 +20,19 @@ from gaia_asteroseismology.conventions import (
     microhertz_to_per_day,
     per_day_to_microhertz,
 )
-from gaia_asteroseismology.inference.priors import lognormal_prior
-from gaia_asteroseismology.likelihoods.gaussian_process import (
-    gp_loglike_grid,
-    large_separation_loglike_scan,
-)
-from gaia_asteroseismology.likelihoods.nuisance_regressors import nuisance_matrix
-from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
 from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
 from gaia_asteroseismology.photometry.noise_model import per_transit_error
 from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.spectral import expected_periodogram
-from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.star_inference import expected_periodogram
+from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
+from gaia_asteroseismology.star_inference.gaussian_process_likelihood import (
+    gp_loglike_grid,
+    large_separation_loglike_scan,
+)
+from gaia_asteroseismology.star_inference.nuisance_regressors import nuisance_matrix
+from gaia_asteroseismology.star_inference.priors import lognormal_prior
+from gaia_asteroseismology.star_inference.sinusoid_likelihood import sinusoid_loglike_grid
 from gaia_asteroseismology.stars.populations import draw_light_curve
 from gaia_asteroseismology.stars.solar_like import SolarLikeStar
 
@@ -227,7 +227,7 @@ for a, key, lab in zip(ax[1:], ["ecl0", "b45", "b70"], ["(b)", "(c)", "(d)"]):
     E = expected_periodogram(t, K + sig**2 * np.eye(t.size), fd)
     y = draw_light_curve(star, t, sig, rng, jitter=1e-12)
     _, pd_ = None, None
-    from gaia_asteroseismology.spectral import dirty_periodogram
+    from gaia_asteroseismology.star_inference import dirty_periodogram
     fp, per = dirty_periodogram(t, y, microhertz_to_per_day(3.0), oversample=10)
     a.plot(per_day_to_microhertz(fp), per, color=COLORS[3], lw=0.6, alpha=0.8, label="one realisation")
     a.plot(fu, E, color="k", lw=1.2, label="expected periodogram")

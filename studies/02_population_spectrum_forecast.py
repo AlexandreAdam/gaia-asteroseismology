@@ -22,7 +22,7 @@ from reference_positions import POSITIONS
 from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
 from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.spectral import band_templates, bandpower_fisher
+from gaia_asteroseismology.star_inference import band_templates, bandpower_fisher
 from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 
 apply_style()

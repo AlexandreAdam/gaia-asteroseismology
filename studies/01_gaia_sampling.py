@@ -21,7 +21,11 @@ from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
 from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.sampling.data_gaps import T_DR4_END, T_EPSL_START, T_NSL_START
-from gaia_asteroseismology.spectral import dirty_periodogram, expected_periodogram, window_function
+from gaia_asteroseismology.star_inference import (
+    dirty_periodogram,
+    expected_periodogram,
+    window_function,
+)
 from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 
 apply_style()

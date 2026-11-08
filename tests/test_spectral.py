@@ -1,8 +1,8 @@
-"""Tests for spectral/: frequency grids, NUFFT periodograms against direct sums, bandpowers."""
+"""Tests for star_inference/ spectral tools: frequency grids, NUFFT periodograms against direct sums, bandpowers."""
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.spectral import (
+from gaia_asteroseismology.star_inference import (
     band_templates,
     bandpower_fisher,
     dirty_periodogram,
