@@ -1,7 +1,7 @@
 """
 Step 6: hierarchical prior for nu_max / Delta nu -- fitting, recovery and scaling.
 
-Inputs: data/hier_grids.pkl (05_hier_grids.py): 2D seismic-template likelihood grids for 3600
+Inputs: data/hier_grids.pkl (05_hierarchical_likelihood_grids.py): 2D seismic-template likelihood grids for 3600
 toy luminous giants (5 latitudes x S/N 2, 4, 8).
 
 Figures:
@@ -14,29 +14,53 @@ Figures:
   h08_scaling           subsample size, compression, online EM, cost per pass
 """
 import os
+
 os.environ.setdefault("OMP_NUM_THREADS", "4")
 
 import pickle
 import time
 
-import numpy as np
-import matplotlib.pyplot as plt
 import celerite2
+import matplotlib.pyplot as plt
+import numpy as np
 
-from gaia_asteroseismology.paths import FIGURES, DATA, NOTES, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.conventions import per_day_to_microhertz
-from gaia_asteroseismology.physics.scaling_relations import large_separation
+from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from gaia_asteroseismology.population_inference.expectation_maximization import (
+    batch_slices,
+    e_step,
+    log_marginal_likelihood,
+    run_em,
+    run_online_em,
+    run_px_em,
+    run_squarem,
+)
+from gaia_asteroseismology.population_inference.gradient_optimization import (
+    run_lbfgs,
+    value_and_grad,
+)
+from gaia_asteroseismology.population_inference.hierarchical_model import (
+    B0,
+    HYPERPARAMETER_LABELS,
+    SIG_L,
+    SIG_OUT,
+    A,
+    Hyperparameters,
+    from_theta,
+    log_posterior,
+    reference_hyperparameters,
+    simulate_physics,
+    to_theta,
+)
+from gaia_asteroseismology.population_inference.likelihood_compression import (
+    compress,
+    grid_components,
+    pad,
+)
 from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
-from gaia_asteroseismology.population_inference.expectation_maximization import (
-    batch_slices, e_step, log_marginal_likelihood, run_em, run_online_em, run_px_em, run_squarem)
-from gaia_asteroseismology.population_inference.gradient_optimization import run_lbfgs, value_and_grad
-from gaia_asteroseismology.population_inference.hierarchical_model import (
-    A, B0, HYPERPARAMETER_LABELS, SIG_L, SIG_OUT, Hyperparameters, from_theta, log_posterior,
-    reference_hyperparameters, simulate_physics, to_theta)
-from gaia_asteroseismology.population_inference.likelihood_compression import compress, grid_components, pad
 
 apply_style()
 rng = np.random.default_rng(2026)
@@ -179,12 +203,14 @@ for a, k, tl in ((ax[1], 0, r"$\mu_M$ (mean $\log M$)"), (ax[2], 1, r"$\sigma_M$
     a.axhline(truth.vec()[k], color="k", lw=1, ls="--", label="truth")
     a.axhline(psi_hat.vec()[k], color="0.5", lw=1, ls=":", label="optimum")
     a.set_title(tl)
-ax[1].set_ylim(-0.2, 0.2); ax[2].set_ylim(0, 0.35)
+ax[1].set_ylim(-0.2, 0.2)
+ax[2].set_ylim(0, 0.35)
 ax[1].legend(fontsize=9)
 for a in ax:
     a.set_xlabel("passes over the data (E-steps)")
 fig.tight_layout()
-fig.savefig(FIGURES / "h04_convergence.pdf"); fig.savefig(FIGURES / "h04_convergence.png")
+fig.savefig(FIGURES / "h04_convergence.pdf")
+fig.savefig(FIGURES / "h04_convergence.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- full-grid refinement + per-star posteriors
@@ -227,13 +253,19 @@ def full_value_grad(th):
         lw, mu, S = pad([FULL[i] for i in idx])
         g = gaia(sl)
         lz, s_ = e_step(psi, lw, mu, S, g["L_obs"], g["T_obs"], g["M_obs"])
-        tot += lz.sum(); st += s_.sum(0)
-    from gaia_asteroseismology.population_inference.gradient_optimization import log_posterior_gradient
+        tot += lz.sum()
+        st += s_.sum(0)
+    from gaia_asteroseismology.population_inference.gradient_optimization import (
+        log_posterior_gradient,
+    )
     return log_posterior(psi, tot), log_posterior_gradient(psi, st, N)
 
 
 from scipy.optimize import minimize
+
 from gaia_asteroseismology.population_inference.hierarchical_model import THETA_BOUNDS
+
+
 def _refine():
     res = minimize(lambda th: tuple(-x for x in full_value_grad(th)), to_theta(psi_hat), jac=True,
                    method="L-BFGS-B", bounds=THETA_BOUNDS, options=dict(maxiter=60, gtol=1e-5))
@@ -245,8 +277,8 @@ psi_full = cached("psi_full", _refine)
 print(f"psi (full grid) = {np.round(psi_full.vec(), 4)}")
 
 # ---------------------------------------------------------------- h05 MCMC corner
-import emcee
 import corner
+import emcee
 
 
 def lp_theta(th, D):
@@ -282,7 +314,8 @@ corner.corner(chains["with anchors"], fig=fig, color=COLORS[0], plot_datapoints=
 fig.legend(handles=[plt.Line2D([], [], color=COLORS[0], label=f"with anchors ({np.isfinite(phys['M_obs']).sum()} stars)"),
                     plt.Line2D([], [], color=COLORS[5], label="no anchors"),
                     plt.Line2D([], [], color="k", label="truth")], loc="upper right", fontsize=14)
-fig.savefig(FIGURES / "h05_corner.pdf"); fig.savefig(FIGURES / "h05_corner.png", dpi=120)
+fig.savefig(FIGURES / "h05_corner.pdf")
+fig.savefig(FIGURES / "h05_corner.png", dpi=120)
 plt.close(fig)
 for lab, ch in chains.items():
     k = "A" if lab == "with anchors" else "NoA"
@@ -356,7 +389,8 @@ for a, (title, fn, key) in zip(ax, [(r"$\nu_{\max}$ within the mode envelope", o
 ax[0].set_ylabel("fraction of stars (S/N = 4)")
 fig.tight_layout(rect=(0, 0.1, 1, 1))
 fig.legend(*ax[0].get_legend_handles_labels(), loc="lower center", ncol=6, fontsize=10)
-fig.savefig(FIGURES / "h06_recovery.pdf"); fig.savefig(FIGURES / "h06_recovery.png")
+fig.savefig(FIGURES / "h06_recovery.pdf")
+fig.savefig(FIGURES / "h06_recovery.png")
 plt.close(fig)
 num["nOutliers"] = f"{outl.sum()}"
 
@@ -377,7 +411,8 @@ for a, key, title in ((ax[0], "pit", r"$\log\nu_{\max}$"), (ax[1], "pit_dnu", r"
 ax[0].set_ylabel("fraction of stars whose truth is inside")
 ax[0].legend(fontsize=9)
 fig.tight_layout()
-fig.savefig(FIGURES / "h07_calibration.pdf"); fig.savefig(FIGURES / "h07_calibration.png")
+fig.savefig(FIGURES / "h07_calibration.pdf")
+fig.savefig(FIGURES / "h07_calibration.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h02 alias selection
@@ -401,7 +436,9 @@ for a, (title, psi, P) in zip(ax, [("naive prior", methods["naive prior"], POST[
         c = CK[10][i]
         m, sd = gaia_pred(psi, i)
         wts = np.exp(c["lw"] - c["lw"].max())
-        xs += [m] * len(wts); ys += list(c["mu"][:, 0]); ss += list(40 * wts / wts.sum() + 2)
+        xs += [m] * len(wts)
+        ys += list(c["mu"][:, 0])
+        ss += list(40 * wts / wts.sum() + 2)
         cs += ["0.6"] * len(wts)
     a.scatter(xs, ys, s=ss, c="0.65", alpha=0.5, lw=0, label="likelihood modes (size = weight)")
     xm = np.array([gaia_pred(psi, i)[0] for i in sel])
@@ -418,9 +455,11 @@ for a, (title, psi, P) in zip(ax, [("naive prior", methods["naive prior"], POST[
     a.set_xlabel(r"Gaia-predicted $\log_{10}\nu_{\max}$ [d$^{-1}$] (from $L$, $T_{\rm eff}$, $\psi$)")
 ax[0].set_ylabel(r"$\log_{10}\nu$ of likelihood modes [d$^{-1}$]")
 ax[0].legend(fontsize=8, loc="upper left")
-ax[0].set_xlim(-3.0, -0.4); ax[0].set_ylim(-3.1, -0.3)
+ax[0].set_xlim(-3.0, -0.4)
+ax[0].set_ylim(-3.1, -0.3)
 fig.tight_layout()
-fig.savefig(FIGURES / "h02_alias_selection.pdf"); fig.savefig(FIGURES / "h02_alias_selection.png")
+fig.savefig(FIGURES / "h02_alias_selection.pdf")
+fig.savefig(FIGURES / "h02_alias_selection.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h03 per-star fits
@@ -489,7 +528,8 @@ for j, i in enumerate(picks):
         b_.set_ylabel("relative density")
         b_.legend(fontsize=8, loc="upper left")
 fig.tight_layout()
-fig.savefig(FIGURES / "h03_star_fits.pdf"); fig.savefig(FIGURES / "h03_star_fits.png")
+fig.savefig(FIGURES / "h03_star_fits.pdf")
+fig.savefig(FIGURES / "h03_star_fits.png")
 plt.close(fig)
 
 # ---------------------------------------------------------------- h08 scaling
@@ -580,13 +620,15 @@ ns = np.array([1e6, 1e7, 1e8, 1e9])
 ax[3].loglog([500, 1000, 2000, 3600], tpass, "ko", label="measured (1 core, numpy, $K=20$)")
 ax[3].loglog(ns, ns * per_star, "k-", label="one pass, 1 core")
 ax[3].loglog(ns, ns * per_star * 150 / 1000, "--", color=COLORS[3], label="150 passes on 1000 cores")
-ax[3].axhline(3600, color="0.5", lw=0.8, ls=":"); ax[3].text(2e3, 4500, "1 hour", fontsize=9, color="0.4")
+ax[3].axhline(3600, color="0.5", lw=0.8, ls=":")
+ax[3].text(2e3, 4500, "1 hour", fontsize=9, color="0.4")
 ax[3].set_xlabel("number of stars")
 ax[3].set_ylabel("wall time [s]")
 ax[3].set_title("(d) cost of fitting $\\psi$")
 ax[3].legend(fontsize=8)
 fig.tight_layout()
-fig.savefig(FIGURES / "h08_scaling.pdf"); fig.savefig(FIGURES / "h08_scaling.png")
+fig.savefig(FIGURES / "h08_scaling.pdf")
+fig.savefig(FIGURES / "h08_scaling.png")
 plt.close(fig)
 num.update(usPerStarPass=f"{1e6 * per_star:.0f}", hPassBillion=f"{1e9 * per_star / 3600:.0f}",
            hFitBillionThousand=f"{1e9 * per_star * 150 / 1000 / 3600:.1f}",

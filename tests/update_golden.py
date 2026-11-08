@@ -23,9 +23,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = Path(__file__).with_name("golden_numbers.json")
 GOLDEN_CACHED = Path(__file__).with_name("golden_numbers_cached.json")
-STUDIES = REPO / "scripts"
-STEPS = ["01_gaia_window", "02_fisher_forecast", "03_seismology_context"]
-CACHED_STEPS = ["04_seismology_mc", "06_hierarchical"]
+STUDIES = REPO / "studies"
+STEPS = ["01_gaia_sampling", "02_population_spectrum_forecast", "03_single_star_methods"]
+CACHED_STEPS = ["04_single_star_recovery", "06_hierarchical_inference"]
 # Large caches the cached steps only read: linked into the temp root.
 READ_ONLY_CACHES = ["seismo_mc.pkl", "hier_grids.pkl"]
 # Caches a step may add entries to: copied, so the originals are never written.

@@ -11,18 +11,18 @@ Figures (figures/):
   f07_window_high         |W(f)|^2 up to 30 c/d (spin / FoV comb)
   f08_toy_star            one toy star: light curve, PSD, periodograms
 """
-import numpy as np
 import matplotlib.pyplot as plt
-
-from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
-from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
+import numpy as np
 from reference_positions import POSITIONS
+
+from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
+from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.sampling.data_gaps import T_EPSL_START, T_NSL_START, T_DR4_END
+from gaia_asteroseismology.sampling.data_gaps import T_DR4_END, T_EPSL_START, T_NSL_START
+from gaia_asteroseismology.spectral import dirty_periodogram, expected_periodogram, window_function
 from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
-from gaia_asteroseismology.spectral import window_function, dirty_periodogram, expected_periodogram
 
 apply_style()
 S = GaiaDR4Sampler()
@@ -95,7 +95,9 @@ for b in ub:
         n_t.append(t.size)
         ang = np.degrees(np.arccos(s_hat @ u))
         fo.append(np.mean((ang > 45) & (ang < 135)))
-    pas.append(np.mean(n_p)); per_pas.append(np.sum(n_t) / max(np.sum(n_p), 1)); f_obs.append(np.mean(fo))
+    pas.append(np.mean(n_p))
+    per_pas.append(np.sum(n_t) / max(np.sum(n_p), 1))
+    f_obs.append(np.mean(fo))
 pas, per_pas, f_obs = map(np.array, (pas, per_pas, f_obs))
 span_yr = (T_DR4_END - T_EPSL_START) / DAYS_PER_JULIAN_YEAR
 
@@ -122,7 +124,9 @@ fig.tight_layout()
 fig.savefig(FIGURES / "f02_counts_vs_latitude.pdf")
 fig.savefig(FIGURES / "f02_counts_vs_latitude.png")
 plt.close(fig)
-i45 = np.argmin(np.abs(ub - 45)); i0 = 0; i70 = np.argmin(np.abs(ub - 69))
+i45 = np.argmin(np.abs(ub - 45))
+i0 = 0
+i70 = np.argmin(np.abs(ub - 69))
 num.update(nBetaZero=f"{np.median(cnt_b[i0]):.0f}", nBetaFortyFive=f"{np.median(cnt_b[i45]):.0f}",
            nBetaSeventy=f"{np.median(cnt_b[i70]):.0f}",
            fobsEcl=f"{f_obs[i0]:.2f}", passEcl=f"{pas[i0] / span_yr:.1f}", passHigh=f"{pas[i70] / span_yr:.1f}",

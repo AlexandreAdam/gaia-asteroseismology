@@ -1,4 +1,4 @@
-"""Every name a study script imports from the package exists (design M2, D5).
+"""Every name a study imports from the package exists (design M2, D5).
 
 Moves delete the old code in the same commit (D2, D3), so a script that was not updated would
 only fail when someone runs it. This test catches that in a second, without running the scripts.
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-STUDIES = Path(__file__).resolve().parents[1] / "scripts"
+STUDIES = Path(__file__).resolve().parents[1] / "studies"
 SCRIPTS = sorted(STUDIES.glob("*.py"))
 
 

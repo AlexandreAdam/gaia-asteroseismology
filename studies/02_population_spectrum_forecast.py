@@ -4,7 +4,8 @@ Step 2: what can Gaia DR4 sampling tell us about the power spectrum?
 Model: y_n ~ N(0, C_n), C_n = sum_b p_b Q_b(t_n) + sigma^2 I, with Q_b the
 population-mean PSD restricted to band b (fiducial p_b = 1). The mixture over
 the population has exactly this covariance, so the quadratic (QML) estimator
-is unbiased for the population-mean spectrum; only its variance depends on the
+is unbiased for the population-mean spectrum
+only its variance depends on the
 star-to-star scatter.
 
 Figures (figures/):
@@ -14,15 +15,15 @@ Figures (figures/):
   f12_correlations       bandpower correlation matrices
   f13_qml_montecarlo     QML scatter: Gaussian vs population draws
 """
-import numpy as np
 import matplotlib.pyplot as plt
-
-from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
+import numpy as np
 from reference_positions import POSITIONS
-from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
+
+from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.spectral import band_templates, bandpower_fisher
+from gaia_asteroseismology.stars.populations import OscillatorPopulation, draw_light_curve
 
 apply_style()
 rng = np.random.default_rng(3)

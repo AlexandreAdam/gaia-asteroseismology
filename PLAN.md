@@ -6,8 +6,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M2, reorganize into subpackages
-- **Next task:** M2.8 (`scripts/` → `studies/`; tag `m2`)
+- **Current milestone:** M3, data contract (M2 done, tag `m2`)
+- **Next task:** M3.0 (open `design/M3_data_contract.md`; re-plan M3)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -168,7 +168,7 @@ Every task's *done when* includes a module docstring with the equations and a Sy
 - [x] M1.7 `stars/star_model.py`: `StarModel` protocol exposing kernel *parameters* as well as `.kernel()` and `.psd(f)`; `population.Star` and `seismo.SeismicStar` conform. *Done when:* a test checks `psd` against the kernel for both.
 - **M1.8 deferred to M2.5:** `LikelihoodGrid` and possibly the `Posterior` protocol are built where the likelihood code moves, once D8 is decided.
 
-### M2 Reorganize into subpackages
+### M2 Reorganize into subpackages (done; tag `m2`)
 Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
 
 **Every M2 task** moves one topic into its subpackage, leaving the flat layout behind (D2, D3).
@@ -212,7 +212,7 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
   `plotting.py`; `POSITIONS` to the scripts. Delete `seismo_mc.py` and `common.py`, the last flat
   modules; drop `FLAT_MODULES` from the layering test. *Done when:* `ruff check src tests` is clean
   and every module is in the docstring test.
-- [ ] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`,
+- [x] M2.8 `scripts/` → `studies/`, renamed by question: `01_gaia_sampling.py`,
   `02_population_spectrum_forecast.py`, `03_single_star_methods.py`, `04_single_star_recovery.py`,
   `05_hierarchical_likelihood_grids.py`, `06_hierarchical_inference.py`. Update README, CLAUDE.md and
   the notes. *Done when:* `ruff check studies` is clean, all regression tests pass, and the README
@@ -291,6 +291,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.5 `likelihoods/` (sinusoid, Gaussian process, nuisance regressors), `inference/` (priors, grid posterior); D1 deferred to M5; `seismo.py` deleted | see `git log --grep "^M2.5:"` |
 | 2026-11-08 | M2.6 `population_inference/` (hierarchical model, likelihood compression, EM, L-BFGS); `Psi` → `Hyperparameters`; `hier.py` deleted; steps 04 and 06 unchanged | see `git log --grep "^M2.6:"` |
 | 2026-11-08 | M2.7 `validation/` (`numax_recovered`, Monte Carlo), `paths.py`, `plotting.py`; `common.py`, `seismo_mc.py` deleted (no flat modules left); `ruff check src tests` clean; every module in the docstring test | see `git log --grep "^M2.7:"` |
+| 2026-11-08 | M2.8 `scripts/` → `studies/` renamed by question; studies lint-clean; README, CLAUDE.md, notes updated; **M2 closed** (tag `m2`) | see `git log --grep "^M2.8:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

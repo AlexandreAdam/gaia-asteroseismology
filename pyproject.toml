@@ -42,3 +42,8 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
 ignore = ["E501", "E731", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Studies are plotting scripts: zip() over axes and labels truncates on purpose, loop variables
+# unpack tuples for readability, and optional heavy imports (emcee, corner) sit next to their use.
+"studies/*" = ["B905", "B007", "E402"]

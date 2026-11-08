@@ -18,14 +18,14 @@ first paper.
 - Regression (about 4 min): `pytest -q -m slow`. Steps 01–03 against `tests/golden_numbers.json`;
   with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against
   `tests/golden_numbers_cached.json`. Refreeze only on purpose: `python tests/update_golden.py [--cached]`.
-- Lint: `ruff check src tests`
+- Lint: `ruff check src tests studies`
 - Notes: `cd notes && latexmk -pdf <name>.tex`
 
 ## Conventions
 - Frequencies in d⁻¹ internally; µHz only for display, via `conventions.microhertz_to_per_day` /
   `per_day_to_microhertz`. All units, the time system and the PSD normalisation live in `conventions.py`. Time is TCB days since
   2010.0. PSDs are one-sided, in cycles per day.
-- Scripts write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
+- Studies (`studies/`) write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
   `$GAIA_SEISMO_ROOT` if set. Tests set it to a temp dir so the working tree is never touched.
 - Naming: whole words for modules, subpackages and classes; variables may use the paper's symbols
   (`numax`, `dnu`, `Q`). See the Naming rules in PLAN.md.

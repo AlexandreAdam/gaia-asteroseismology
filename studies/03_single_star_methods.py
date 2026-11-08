@@ -11,25 +11,30 @@ Step 3: single-star asteroseismology with Gaia DR4 sampling -- context figures.
 """
 import time
 
-import numpy as np
 import matplotlib.pyplot as plt
-
-from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.paths import FIGURES, DATA, save_numbers
-from gaia_asteroseismology.plotting import COLORS, apply_style
-from gaia_asteroseismology.conventions import DAYS_PER_JULIAN_YEAR
+import numpy as np
 from reference_positions import POSITIONS
-from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
-from gaia_asteroseismology.physics.scaling_relations import granulation_frequency, large_separation
-from gaia_asteroseismology.photometry.noise_model import per_transit_error
-from gaia_asteroseismology.stars.populations import draw_light_curve
-from gaia_asteroseismology.stars.solar_like import SolarLikeStar
-from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+
+from gaia_asteroseismology.conventions import (
+    DAYS_PER_JULIAN_YEAR,
+    microhertz_to_per_day,
+    per_day_to_microhertz,
+)
 from gaia_asteroseismology.inference.priors import lognormal_prior
-from gaia_asteroseismology.likelihoods.gaussian_process import gp_loglike_grid, large_separation_loglike_scan
+from gaia_asteroseismology.likelihoods.gaussian_process import (
+    gp_loglike_grid,
+    large_separation_loglike_scan,
+)
 from gaia_asteroseismology.likelihoods.nuisance_regressors import nuisance_matrix
 from gaia_asteroseismology.likelihoods.sinusoid import sinusoid_loglike_grid
+from gaia_asteroseismology.paths import DATA, FIGURES, save_numbers
+from gaia_asteroseismology.photometry.noise_model import per_transit_error
+from gaia_asteroseismology.plotting import COLORS, apply_style
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
 from gaia_asteroseismology.spectral import expected_periodogram
+from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.stars.populations import draw_light_curve
+from gaia_asteroseismology.stars.solar_like import SolarLikeStar
 
 apply_style()
 num = {}
@@ -157,8 +162,10 @@ ax.axvspan(1e-3, 0.25 / 2, color="0.9", zorder=-5)
 ax.text(0.0013, 2, "periods $<3$\\,h:\naliased by the 6\\,h spin", fontsize=9, color="0.3")
 ax.axvline(2005 / 2, color="0.4", ls="-.", lw=1)
 ax.text(830, 2e-6, "half the\nDR4 baseline", fontsize=9, ha="right", color="0.3")
-ax.set_xscale("log"); ax.set_yscale("log")
-ax.set_xlim(1e-3, 3000); ax.set_ylim(1e-6, 10)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.set_xlim(1e-3, 3000)
+ax.set_ylim(1e-6, 10)
 ax.set_xlabel("period [d]")
 ax.set_ylabel("semi-amplitude [mag]")
 ax.set_title("pulsators vs Gaia DR4 detection limits for a coherent sinusoid")

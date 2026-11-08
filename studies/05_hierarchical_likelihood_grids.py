@@ -1,9 +1,11 @@
 """
 Step 5a: 2D likelihood grids (nu_max x Delta nu factor) of the seismic template GP for the
-cached toy luminous giants of 04_seismology_mc.py (S/N = 2, 4, 8; all five latitudes).
+cached toy luminous giants of 04_single_star_recovery.py (S/N = 2, 4, 8
+all five latitudes).
 Output: data/hier_grids.pkl  (~10 min on 16 cores)
 """
 import os
+
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
@@ -13,10 +15,10 @@ from multiprocessing import Pool
 
 import numpy as np
 
-from gaia_asteroseismology.paths import DATA
-from gaia_asteroseismology.validation.monte_carlo import worker_count
-from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
 from gaia_asteroseismology.likelihoods.gaussian_process import gp_loglike_grid_2d
+from gaia_asteroseismology.paths import DATA
+from gaia_asteroseismology.spectral.frequency_grid import frequency_grid
+from gaia_asteroseismology.validation.monte_carlo import worker_count
 
 FACTORS = np.geomspace(0.9, 1.1, 9)
 SNRS = (2.0, 4.0, 8.0)

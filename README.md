@@ -39,7 +39,7 @@ src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
   population_inference/  hierarchical prior: model, likelihood compression, EM / PX-EM / SQUAREM, L-BFGS
   validation/      recovery criteria, parallel Monte Carlo recovery experiments
   paths.py, plotting.py   output directories and quoted numbers; figure style
-scripts/           numbered pipeline steps, each writes figures and numbers
+studies/           numbered study steps, named by the question they answer; each writes figures and numbers
 notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
 figures/           every figure used in the notes (PDF + PNG)
 data/              small results; large caches are regenerated (see below)
@@ -53,7 +53,7 @@ cd gaia-asteroseismology
 pip install -e .
 ```
 
-Use an editable install (`-e`): the scripts write to `figures/`, `data/` and `notes/` at the repo
+Use an editable install (`-e`): the studies write to `figures/`, `data/` and `notes/` at the repo
 root. A non-editable install needs `GAIA_SEISMO_ROOT=/path/to/repo` instead.
 
 ## Reproduce
@@ -62,12 +62,12 @@ Run the steps in order from the repo root:
 
 | step | produces | time |
 |---|---|---|
-| `python scripts/01_gaia_window.py` | f01–f08: sky coverage, scan geometry, epochs, windows, toy star; `data/dr4_sampling.npz` | ~30 s |
-| `python scripts/02_fisher_forecast.py` | f09–f13: population spectrum, bandpower Fisher (one star, pooled), QML Monte Carlo | ~30 s |
-| `python scripts/03_seismology_context.py` | s01–s06: Kepler-like spectra, class landscape, alias vs Δν, single-star likelihoods, systematics, cost benchmarks | ~1 min |
-| `python scripts/04_seismology_mc.py` | m01–m05: ν_max / Δν recovery vs period, S/N, prior width; cache `data/seismo_mc.pkl` | ~8 min on 16 cores |
-| `python scripts/05_hier_grids.py` | 2D (ν_max, Δν) likelihood grids for 3600 giants; cache `data/hier_grids.pkl` | ~10 min on 16 cores |
-| `python scripts/06_hierarchical.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
+| `python studies/01_gaia_sampling.py` | f01–f08: sky coverage, scan geometry, epochs, windows, toy star; `data/dr4_sampling.npz` | ~30 s |
+| `python studies/02_population_spectrum_forecast.py` | f09–f13: population spectrum, bandpower Fisher (one star, pooled), QML Monte Carlo | ~30 s |
+| `python studies/03_single_star_methods.py` | s01–s06: Kepler-like spectra, class landscape, alias vs Δν, single-star likelihoods, systematics, cost benchmarks | ~1 min |
+| `python studies/04_single_star_recovery.py` | m01–m05: ν_max / Δν recovery vs period, S/N, prior width; cache `data/seismo_mc.pkl` | ~8 min on 16 cores |
+| `python studies/05_hierarchical_likelihood_grids.py` | 2D (ν_max, Δν) likelihood grids for 3600 giants; cache `data/hier_grids.pkl` | ~10 min on 16 cores |
+| `python studies/06_hierarchical_inference.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
 
 Steps 04 and 05 use all cores by default. Set `GAIA_SEISMO_PROCS` to change that.
 

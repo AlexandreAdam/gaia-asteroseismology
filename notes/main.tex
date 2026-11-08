@@ -77,23 +77,23 @@ inferred from Gaia's irregular, sparse sampling. We build the problem bottom-up:
       the forecast with simulations (Sec.~\ref{sec:fisher}).
 \end{enumerate}
 
-\paragraph{Code.} Everything lives in the \code{gaia-asteroseismology} repository (modules in \code{src/gaia\_asteroseismology/}, steps in \code{scripts/}):
+\paragraph{Code.} Everything lives in the \code{gaia-asteroseismology} repository (modules in \code{src/gaia\_asteroseismology/}, steps in \code{studies/}):
 \begin{center}
 \small
 \begin{tabular}{ll}
 \toprule
 file & role \\
 \midrule
-\code{gaia\_nsl.py} & scanning-law simulator, transit finder, gap list \\
-\code{population.py} & damped-oscillator population, PSDs, exact GP sampling (\code{celerite2}) \\
-\code{spectral.py} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
-\code{common.py} & plotting style, reference sky positions, exported numbers \\
-\code{01\_gaia\_window.py} & Figs.~\ref{fig:sky}--\ref{fig:toy} \\
-\code{02\_fisher\_forecast.py} & Figs.~\ref{fig:pop}--\ref{fig:qml} \\
+\code{sampling/} & scanning-law simulator, transit finder, gap list, DR4 sampler \\
+\code{stars/} & damped-oscillator population, PSDs, exact GP sampling (\code{celerite2}) \\
+\code{spectral/} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
+\code{paths.py}, \code{plotting.py} & exported numbers, plotting style \\
+\code{01\_gaia\_sampling.py} & Figs.~\ref{fig:sky}--\ref{fig:toy} \\
+\code{02\_population\_spectrum\_forecast.py} & Figs.~\ref{fig:pop}--\ref{fig:qml} \\
 \bottomrule
 \end{tabular}
 \end{center}
-Running \code{python scripts/01\_gaia\_window.py \&\& python scripts/02\_fisher\_forecast.py} ($\approx 1$\,min)
+Running \code{python studies/01\_gaia\_sampling.py \&\& python studies/02\_population\_spectrum\_forecast.py} ($\approx 1$\,min)
 regenerates all figures and the numbers quoted here (\code{notes/numbers.tex}).
 
 %======================================================================

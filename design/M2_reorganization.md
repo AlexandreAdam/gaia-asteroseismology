@@ -1,7 +1,7 @@
 # M2 Reorganize into subpackages
 
 ## Status
-**In progress.** Opened 2026-11-07, after M1 closed (tag `m1`). Decisions D2–D8 accepted 2026-11-08
+**Done** (tag `m2`, 2026-11-08). Opened 2026-11-07, after M1 closed (tag `m1`). Decisions D2–D8 accepted 2026-11-08
 (M2.0), revised so the flat layout is left behind rather than kept working. Tasks in PLAN.md
 (M2.0–M2.8).
 
@@ -98,3 +98,4 @@ D2–D8 **accepted** 2026-11-08 (M2.0). D1 deferred to M5 (M2.5).
 - 2026-11-08: M2.5 done. D1 deferred to M5. `seismo.py` deleted: likelihoods to `likelihoods/`, priors and grid posteriors to `inference/`; `linear_marginalization.py` named `nuisance_regressors.py` (it holds the design matrix; the profiling is in `sinusoid`).
 - 2026-11-08: M2.6 done. `hier.py` split into `population_inference/`; tests check the Fisher-identity gradient against finite differences, EM monotonicity and the exact mass–offset degeneracy.
 - 2026-11-08: M2.7 done. No flat modules left; the layering test's flat-module rule removed; the docstring test now covers every module automatically.
+- 2026-11-08: M2.8 done; M2 closed. `scripts/` → `studies/` (renamed by question), studies lint-clean (B905/B007/E402 ignored for plotting scripts), step 05 spot-checked against `hier_grids.pkl` (3 stars, grids and best-Q identical).
