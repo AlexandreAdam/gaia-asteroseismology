@@ -6,14 +6,15 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M3, data contract (M2 done, tag `m2`)
-- **Next task:** M3.0 (open `design/M3_data_contract.md`; re-plan M3)
+- **Current milestone:** M2b, restructure the package by use (M2 done, tag `m2`); M3 follows
+- **Next task:** M2b.1 (dissolve `physics/`)
 - **Last updated:** 2026-11-08
 
 ## Goals
 
-1. **Modular by mathematical role.** Each subpackage is one topic: sampling, physics, star models,
-   spectral analysis, likelihoods, inference and validation, all named in whole words (see Naming rules). Each module's docstring states what
+1. **Organised by use, modular by mathematical role.** The top level follows the workflow
+   (observations → star models → simulation → star inference → population inference →
+   validation); inside, each module is one mathematical topic, named in whole words (see Naming rules). Each module's docstring states what
    it computes, with equations, and cites its section in the LaTeX reference.
 2. **Real objects instead of dicts.** `LightCurve`, `Epochs`, `StarModel`, `LikelihoodGrid` and
    `Truth`/`Estimates` tables, so that DR4 epoch photometry and foreign simulations can flow
@@ -46,60 +47,49 @@ sections are generated from them.
 src/gaia_asteroseismology/
   conventions.py            units (d⁻¹ ↔ µHz), time system (TCB days since 2010.0), PSD normalisation
   coordinates.py            ICRS / ecliptic / galactic conversions
-  source.py                 Source: position, photometry, astrometry of one star
-  lightcurve.py             LightCurve (one star, all bands)
-  lightcurve_set.py         LightCurveSet (ragged storage), Batch (padded, masked)
-  io/
-    schema.py               HDF5 schema v1 (sources, epochs, truth, estimates)
-    hdf5.py                 read / write shards, build the VDS master file
-    validation.py           file checks (+ CLI `gaia-seismo validate FILE`)
-  sampling/
+  observations/             what Gaia gives us
+    source.py               Source: position, photometry, astrometry of one star
+    lightcurve.py           LightCurve (one star, all bands)
+    lightcurve_set.py       LightCurveSet (ragged storage), Batch (padded, masked)
     epochs.py               Epochs, Sampler protocol
+    photometric_systems.py  bands, zero points (Vega, AB) per data release
+    unit_conversions.py     Gaia flux ↔ Vega/AB mag ↔ Jy ↔ relative flux, with errors
+    (M3)                    HDF5 schema v1, read / write shards, VDS master, validator + CLI
+  stars/                    models of a star, shared by simulation and inference
+    star_model.py           StarModel protocol, SHOMode (backend-neutral kernel parameters)
+    oscillators.py          stochastically driven damped oscillators (SHO terms), MultiModeStar
+    solar_like.py           SolarLikeStar: modes spaced by Δν(νmax) + granulation b₁(νmax)
+  simulation/               synthetic Gaia light curves
+    gaia_dr4.py             GaiaDR4Sampler: scanning law + gaps + transit loss → Epochs
     nominal_scanning_law.py analytic Gaia scanning law, FoV transits
     commanded_scanning_law.py   ESA commanded law (via gaiaunlimited)
     data_gaps.py            DR3 gap list, mission dates
-    gaia_dr4.py             GaiaDR4Sampler: scanning law + gaps + transit loss → Epochs
-  physics/
-    scaling_relations.py    νmax, Δν, granulation frequency, mass and radius
-  photometry/
-    photometric_systems.py  bands, zero points (Vega, AB) per data release
-    unit_conversions.py     Gaia flux ↔ Vega/AB mag ↔ Jy ↔ relative flux, with errors
-    noise_model.py          per-transit σ(G)
-  stars/
-    star_model.py           StarModel protocol, SHOMode (backend-neutral kernel parameters)
-    oscillators.py          stochastically driven damped oscillators (SHO terms), MultiModeStar
-    solar_like.py           SolarLikeStar: modes spaced by Δν(νmax) + granulation
-    populations.py          OscillatorPopulation, toy luminous-giant draws
-  simulation/
-    light_curves.py         StarModel + Epochs + noise → LightCurve, Truth
-    systematics.py          FoV offsets, scan-angle terms
-    outliers.py             outlier injection
-  spectral/
+    photometric_noise.py    per-transit σ(G)
+    star_populations.py     OscillatorPopulation, toy luminous-giant draws
+    light_curves.py         StarModel + Epochs + noise → light curve (Truth in M4)
+    systematics.py, outliers.py   (M4)
+  star_inference/           everything that measures one star
     frequency_grid.py       trial frequency grids (resolution ~1/T)
-    window_function.py
-    periodograms.py
+    periodograms.py, window_function.py
     bandpowers.py           bandpower templates, Fisher matrix
-  likelihoods/
-    sinusoid.py             sinusoid least squares (generalised Lomb–Scargle)
-    gaussian_process.py     SHO and solar-like GP likelihoods, Δν scan, 2D grid
+    sinusoid_likelihood.py  sinusoid least squares (generalised Lomb–Scargle)
+    gaussian_process_likelihood.py  SHO and solar-like GP likelihoods, Δν scan, 2D grid
     nuisance_regressors.py  design matrix of linear systematics (FoV offsets, scan angle)
-    likelihood_grid.py      LikelihoodGrid (M5, if D1 adopts it)
-  inference/
     priors.py               νmax priors (log-normal, log-uniform; from L and Teff in M5)
     grid_posterior.py       posterior and MAP on a frequency grid
-    posterior.py            Posterior protocol (M5, if D1 adopts it)
-    single_star.py          LightCurveSet → estimates table (M5)
-  population_inference/
-    hierarchical_model.py   Hyperparameters, scaling-relation population model
+    (M5)                    LikelihoodGrid / Posterior (M2 D1), LightCurveSet → estimates table
+  population_inference/     many stars at once
+    scaling_relations.py    solar references, νmax and Δν from M, L, T (A, b₀)
+    hierarchical_model.py   Hyperparameters, population model
     likelihood_compression.py   Gaussian-mixture compression of per-star grids
     expectation_maximization.py EM, PX-EM, SQUAREM, online EM
     gradient_optimization.py    L-BFGS on the marginal likelihood
   validation/
     recovery_metrics.py     νmax recovery criterion (on-mode criterion: parking lot)
     monte_carlo.py          parallel recovery experiments
-    blind_challenge.py      score estimates against a truth file
-  plotting.py, paths.py
-studies/                    the six steps, renamed (see M2.8), and their reference sky positions
+    blind_challenge.py      score estimates against a truth file (M7)
+studies/                    the six steps, study_support.py (paths, save_numbers, plot style),
+                            reference sky positions
 tests/                      unit tests + golden-number regression
 docs/                       MkDocs site
 notes/reference/            LaTeX math reference;   notes/studies/   the three existing notes
@@ -117,6 +107,22 @@ Where existing code goes (moved in M2, not rewritten). Old names are deleted in 
 | `seismo_mc.py` | `validation/monte_carlo.py`, `validation/recovery_metrics.py` |
 | `hier.py` | `population_inference/`; solar reference values → `physics/scaling_relations.py` |
 | `common.py` | `paths.py` (ROOT, FIG, DATA, NOTES, `save_numbers`), `plotting.py` (`style`, `COLORS`), `sampling/gaia_dr4.py` (`Sampler`, `P_DROP`), `validation/monte_carlo.py` (`n_procs`), `scripts/reference_positions.py` (`POSITIONS`); `YEAR` → `conventions.DAYS_PER_JULIAN_YEAR` |
+
+M2b moves (design [M2b_restructure.md](design/M2b_restructure.md); same rules: old paths deleted
+in the move commit):
+
+| now (after M2) | goes to (M2b) |
+|---|---|
+| `physics/scaling_relations.py` | `large_separation`, `granulation_frequency` → `stars/solar_like.py`; solar references → `population_inference/scaling_relations.py` (with `A`, `B0` from `hierarchical_model.py`) |
+| `spectral/*.py` | `star_inference/` (same file names) |
+| `likelihoods/sinusoid.py`, `gaussian_process.py`, `nuisance_regressors.py` | `star_inference/sinusoid_likelihood.py`, `gaussian_process_likelihood.py`, `nuisance_regressors.py` |
+| `inference/priors.py`, `grid_posterior.py` | `star_inference/` |
+| `source.py`, `lightcurve.py`, `lightcurve_set.py`, `sampling/epochs.py` | `observations/` |
+| `photometry/photometric_systems.py`, `unit_conversions.py` | `observations/` |
+| `photometry/noise_model.py` | `simulation/photometric_noise.py` |
+| `sampling/gaia_dr4.py`, `nominal_scanning_law.py`, `commanded_scanning_law.py`, `data_gaps.py` | `simulation/` |
+| `stars/populations.py` | `simulation/star_populations.py` (`OscillatorPopulation`, `draw_solar_like_star`), `simulation/light_curves.py` (`draw_light_curve`) |
+| `paths.py`, `plotting.py` | `studies/study_support.py`; matplotlib → `studies` extra |
 
 Renames (applied in the M2 task that moves the code):
 
@@ -218,10 +224,35 @@ Design document: [design/M2_reorganization.md](design/M2_reorganization.md).
   the notes. *Done when:* `ruff check studies` is clean, all regression tests pass, and the README
   layout matches the tree. Tag `m2`.
 
+### M2b Restructure the package by use
+Design document: [design/M2b_restructure.md](design/M2b_restructure.md).
+
+**Every M2b task** follows the M2 rules: a mechanical move commit, every caller updated, old paths
+deleted (grep), D9 docstrings, `ruff check src tests studies` clean, and `pytest -q` green
+including the slow regression tests (golden, Monte Carlo, cached steps 04 and 06). The layering
+test is updated in each task to the D6 order for the parts that exist so far.
+
+- [x] M2b.0 Propose the layout and accept decisions D1–D6. *Done when:* the design document and
+  this task list are committed.
+- [ ] M2b.1 Dissolve `physics/`: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references,
+  `A`, `B0` → `population_inference/scaling_relations.py` (D2). *Done when:* `physics/` is gone
+  and no module in `stars/` imports `population_inference/`.
+- [ ] M2b.2 `star_inference/` from `spectral/`, `likelihoods/` and `inference/` (D3). *Done when:*
+  the three subpackages are gone.
+- [ ] M2b.3 `observations/`: `source`, `lightcurve`, `lightcurve_set`, `epochs`,
+  `photometric_systems`, `unit_conversions` (D4). *Done when:* nothing in `observations/` imports
+  `stars/` or anything after it.
+- [ ] M2b.4 `simulation/`: the scanning laws, gaps and `GaiaDR4Sampler`, `photometric_noise`,
+  `star_populations`, `light_curves` (D4). *Done when:* `sampling/`, `photometry/` and
+  `stars/populations.py` are gone and the layering test checks the full D6 order.
+- [ ] M2b.5 `studies/study_support.py` from `paths.py` and `plotting.py`; matplotlib to a
+  `studies` extra; README, CLAUDE.md, the notes' code tables and this file's renames updated (D5).
+  *Done when:* a test checks that importing every package module loads no matplotlib; tag `m2b`.
+
 ### M3 Data contract (hand-off to the colleague)
-- [ ] M3.1 `io/schema.py`: HDF5 schema v1 for tiers 1–3 as in design decisions D4 and D6 (`/sources`, ragged `/epochs` with `start`/`count`, tier 2 sorted by row count with `tier1_index`, `/provenance`, unit attributes, flag bits, band enum, `schema_version`); truth and estimates files keyed by `source_id`.
-- [ ] M3.2 `io/hdf5.py`: write shards, read a `LightCurveSet` (all or a slice), `build_master()` for the VDS file, `lineage(source_id)` and `load_full(source_id)`; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards, and `lineage` traces a star from tier 3 back to its raw rows.
-- [ ] M3.3 `io/validation.py` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
+- [ ] M3.1 File schema in `observations/` (placement: M2b Q1): HDF5 schema v1 for tiers 1–3 as in design decisions D4 and D6 (`/sources`, ragged `/epochs` with `start`/`count`, tier 2 sorted by row count with `tier1_index`, `/provenance`, unit attributes, flag bits, band enum, `schema_version`); truth and estimates files keyed by `source_id`.
+- [ ] M3.2 HDF5 storage in `observations/`: write shards, read a `LightCurveSet` (all or a slice), `build_master()` for the VDS file, `lineage(source_id)` and `load_full(source_id)`; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards, and `lineage` traces a star from tier 3 back to its raw rows.
+- [ ] M3.3 File validation in `observations/` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
 - [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
 - [ ] M3.6 Real DR3 epoch photometry as a reader test: run `tests/data/fetch_dr3_epoch_sample.py` (DataLink returned 503 on 2026-11-07), commit the fixture, read it into a `LightCurveSet`, and pass the skipped per-transit magnitude test.
 - [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
@@ -266,6 +297,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | D1 (`LikelihoodGrid` / `Posterior`) deferred to M5; through M2 grids stay arrays with small functions (M2 D1) | Not yet clear what the per-star output should be once a JAX sampler or SBI exists; M5 builds the single-star pipeline on `LightCurve` and is the natural place; an object now would force non-mechanical changes to scripts and caches |
 | 2026-11-08 | Transit loss becomes `GaiaDR4Sampler.transit_loss` (M2 Q2) | Lets us mirror the colleague's sampling choices |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
+| 2026-11-08 | Before M3, regroup the package by use (M2b): `observations/`, `stars/`, `simulation/`, `star_inference/`, `population_inference/`, `validation/`; `physics/` dissolved; study helpers leave the package (M2b D1–D6) | The M2 top level listed eleven topics and did not show how the parts connect; doing it before M3 means the file contract is written against the final paths |
 
 ## Done log
 
@@ -292,6 +324,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2.6 `population_inference/` (hierarchical model, likelihood compression, EM, L-BFGS); `Psi` → `Hyperparameters`; `hier.py` deleted; steps 04 and 06 unchanged | see `git log --grep "^M2.6:"` |
 | 2026-11-08 | M2.7 `validation/` (`numax_recovered`, Monte Carlo), `paths.py`, `plotting.py`; `common.py`, `seismo_mc.py` deleted (no flat modules left); `ruff check src tests` clean; every module in the docstring test | see `git log --grep "^M2.7:"` |
 | 2026-11-08 | M2.8 `scripts/` → `studies/` renamed by question; studies lint-clean; README, CLAUDE.md, notes updated; **M2 closed** (tag `m2`) | see `git log --grep "^M2.8:"` |
+| 2026-11-08 | M2b.0 Restructure by use proposed and accepted (design D1–D6); tasks M2b.1–M2b.5 planned | see `git log --grep "^M2b.0:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
