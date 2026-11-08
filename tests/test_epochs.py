@@ -1,9 +1,10 @@
-"""Tests for sampling/epochs.py and the Gaia DR4 sampler's conformance to it."""
+"""Tests for observations/epochs.py and the Gaia DR4 sampler's conformance to it."""
 import numpy as np
 import pytest
 
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
-from gaia_asteroseismology.sampling import Epochs, GaiaDR4Sampler, Sampler
+from gaia_asteroseismology.observations import Epochs, Sampler
+from gaia_asteroseismology.sampling import GaiaDR4Sampler
 
 
 # ---------------------------------------------------------------- Epochs

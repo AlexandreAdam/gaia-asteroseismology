@@ -29,7 +29,7 @@ code                   math         meaning
 ``pivot_wavelength``   λ_p          pivot wavelength of the passband [nm]
 =====================  ===========  =======================================================
 
-Reference: LaTeX math reference, section "Photometry" (to be written in M6).
+Reference: LaTeX math reference, section "Observations: photometry" (to be written in M6).
 Values: Gaia DR3 documentation, §5.4.1, Table 5.4 (Riello et al. 2021, A&A 649, A3).
 """
 from __future__ import annotations

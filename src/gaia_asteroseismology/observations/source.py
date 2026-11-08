@@ -29,7 +29,7 @@ code                math        meaning
 ``u``               û           ecliptic unit vector of the position
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Data model" (to be written in M6).
+Reference: LaTeX math reference, section "Observations: data model" (to be written in M6).
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from .coordinates import ecliptic_to_radec, radec_to_ecliptic_unit_vector
+from ..coordinates import ecliptic_to_radec, radec_to_ecliptic_unit_vector
 
 NAN = float("nan")
 

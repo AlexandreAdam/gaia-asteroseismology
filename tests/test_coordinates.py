@@ -9,7 +9,7 @@ from gaia_asteroseismology.coordinates import (
     galactic_to_ecliptic_unit_vector,
     radec_to_ecliptic_unit_vector,
 )
-from gaia_asteroseismology.source import Source
+from gaia_asteroseismology.observations.source import Source
 
 astropy_coordinates = pytest.importorskip("astropy.coordinates")
 units = pytest.importorskip("astropy.units")

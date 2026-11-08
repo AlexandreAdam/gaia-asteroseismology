@@ -9,7 +9,7 @@ and back without loss.
 Units and the reference flux
 ----------------------------
 Values are stored in whatever unit they were given in (``Unit``: Gaia flux, Vega or AB magnitude,
-Jy, relative flux). Conversions go through Gaia flux F (see ``photometry.unit_conversions``).
+Jy, relative flux). Conversions go through Gaia flux F (see ``unit_conversions``).
 Relative flux y = F / F_ref,b − 1 needs one reference flux per band b. When converting to relative
 flux without one, F_ref,b defaults to the error-weighted median flux of that band. The value is
 kept on the light curve, so y can always be turned back into flux or magnitudes.
@@ -31,12 +31,12 @@ code                math        meaning
 ``band``            b_i         band code per row: 0 = G, 1 = BP, 2 = RP
 ``transit_id``      —           Gaia transit id (or sequential per source if not provided)
 ``flag``            —           quality bit mask per row
-``unit``            —           ``photometry.Unit`` of ``value`` and ``error``
+``unit``            —           ``unit_conversions.Unit`` of ``value`` and ``error``
 ``system``          —           ``PhotometricSystem`` giving the zero points
 ``f_ref``           F_ref,b     reference flux per band [e⁻ s⁻¹]; needed for relative flux
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Data model" (to be written in M6).
+Reference: LaTeX math reference, section "Observations: data model" (to be written in M6).
 """
 from __future__ import annotations
 
@@ -46,9 +46,9 @@ from typing import Mapping
 
 import numpy as np
 
-from .photometry import GAIA_DR3, Band, PhotometricSystem, Unit
-from .photometry.unit_conversions import from_flux, reference_flux, to_flux
-from .sampling.epochs import Epochs
+from .epochs import Epochs
+from .photometric_systems import GAIA_DR3, Band, PhotometricSystem
+from .unit_conversions import Unit, from_flux, reference_flux, to_flux
 
 
 def _read_only(a, dtype):

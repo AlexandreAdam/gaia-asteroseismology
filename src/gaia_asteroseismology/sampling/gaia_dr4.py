@@ -27,9 +27,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..source import position_unit_vector
+from ..observations.epochs import Epochs
+from ..observations.source import position_unit_vector
 from .data_gaps import dr3_gaps
-from .epochs import Epochs
 from .nominal_scanning_law import NominalScanningLaw, scan_angle
 
 DEFAULT_TRANSIT_LOSS = 0.2
@@ -39,7 +39,7 @@ DEFAULT_TRANSIT_LOSS = 0.2
 class GaiaDR4Sampler:
     """DR4 epochs: NSL transits, DR3 photometry gaps, random transit losses.
 
-    Follows the ``sampling.Sampler`` protocol: holds no random generator; pass ``rng`` to
+    Follows the ``observations.Sampler`` protocol: holds no random generator; pass ``rng`` to
     :meth:`epochs`.
     """
 

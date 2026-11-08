@@ -2,9 +2,8 @@
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.lightcurve import LightCurve
-from gaia_asteroseismology.photometry import Band, Unit
-from gaia_asteroseismology.sampling import Epochs
+from gaia_asteroseismology.observations import Band, Epochs, Unit
+from gaia_asteroseismology.observations.lightcurve import LightCurve
 
 RNG = np.random.default_rng(5)
 N_TRANSIT = 30
@@ -120,7 +119,7 @@ def test_magnitudes_use_each_rows_band():
     mag = lc.to(Unit.vega_mag)
     # A G and an RP row with equal flux differ by ZP_G − ZP_RP.
     g, rp = mag.in_band("G"), mag.in_band("RP")
-    from gaia_asteroseismology.photometry import GAIA_DR3
+    from gaia_asteroseismology.observations import GAIA_DR3
     fg, frp = lc.in_band("G").value[0], lc.in_band("RP").value[0]
     assert g.value[0] == pytest.approx(-2.5 * np.log10(fg) + GAIA_DR3.zero_point_vega[Band.G])
     assert rp.value[0] == pytest.approx(-2.5 * np.log10(frp) + GAIA_DR3.zero_point_vega[Band.RP])

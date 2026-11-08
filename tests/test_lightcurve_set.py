@@ -2,9 +2,9 @@
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.lightcurve import LightCurve
-from gaia_asteroseismology.lightcurve_set import COLUMNS, PAD_MULTIPLE, LightCurveSet
-from gaia_asteroseismology.photometry import Unit
+from gaia_asteroseismology.observations import Unit
+from gaia_asteroseismology.observations.lightcurve import LightCurve
+from gaia_asteroseismology.observations.lightcurve_set import COLUMNS, PAD_MULTIPLE, LightCurveSet
 
 RNG = np.random.default_rng(11)
 

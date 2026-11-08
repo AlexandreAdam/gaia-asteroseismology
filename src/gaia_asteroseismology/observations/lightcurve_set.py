@@ -6,7 +6,7 @@ Every per-measurement column is concatenated over stars: star j owns the rows
 ``start[j] : start[j] + count[j]``, with ``start[0] = 0`` and ``start[j+1] = start[j] + count[j]``.
 Nothing is padded in storage; this is the layout of the HDF5 files (M3), so reading a range of
 stars is one contiguous slice. ``set[j]`` or ``set.by_id(source_id)`` builds that star's
-:class:`~gaia_asteroseismology.lightcurve.LightCurve`.
+:class:`~gaia_asteroseismology.observations.lightcurve.LightCurve`.
 
 All stars share one ``unit`` and one photometric ``system``. Reference fluxes F_ref,j,b (per star
 and band) are stored as an ``[n_stars, 3]`` array, NaN where not set.
@@ -42,7 +42,7 @@ code                math         meaning
 ``mask``            M_jk         True where cell (j, k) is a real measurement
 ==================  ===========  ==========================================================
 
-Reference: LaTeX math reference, section "Data model" (to be written in M6).
+Reference: LaTeX math reference, section "Observations: data model" (to be written in M6).
 """
 from __future__ import annotations
 
@@ -51,10 +51,10 @@ from typing import Iterable, Iterator, Sequence
 
 import numpy as np
 
+from .epochs import UNKNOWN_FOV, Epochs
 from .lightcurve import LightCurve
-from .photometry import GAIA_DR3, Band, PhotometricSystem, Unit
-from .photometry.unit_conversions import from_flux, reference_flux, to_flux
-from .sampling.epochs import UNKNOWN_FOV, Epochs
+from .photometric_systems import GAIA_DR3, Band, PhotometricSystem
+from .unit_conversions import Unit, from_flux, reference_flux, to_flux
 
 PAD_MULTIPLE = 32
 """Batch widths are rounded up to a multiple of this, bounding the number of shapes."""

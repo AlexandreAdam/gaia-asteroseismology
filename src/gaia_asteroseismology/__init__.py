@@ -4,10 +4,8 @@ Layout (one subpackage per mathematical topic)
 ----------------------------------------------
 conventions            units, time system, PSD normalisation
 coordinates            ICRS / ecliptic / galactic directions
-source                 Source: one star's identity, position, photometry
-lightcurve             LightCurve (one star, all bands)
-lightcurve_set         LightCurveSet (ragged storage), Batch (padded, masked)
-photometry/            photometric systems, unit conversions, per-transit noise model
+observations/          Source, Epochs, LightCurve, LightCurveSet; photometric systems, unit conversions
+photometry/            per-transit noise model
 sampling/              Gaia scanning laws, data gaps, GaiaDR4Sampler → Epochs
 stars/                 StarModel protocol, MultiModeStar, SolarLikeStar (with Δν(νmax), b₁(νmax)), populations, light-curve draws
 star_inference/        one star: frequency grids, periodograms, window, bandpowers, sinusoid and GP

@@ -27,11 +27,11 @@ LAYERS = {
     # foundations
     "conventions": 0, "coordinates": 0,
     # observations
-    "source": 1, "lightcurve": 1, "lightcurve_set": 1, "photometry": 1, "sampling.epochs": 1,
+    "observations": 1,
     # stars
     "stars": 2,
     # simulation
-    "sampling": 3, "photometry.noise_model": 3,  # stars.populations joins in M2b.4
+    "sampling": 3, "photometry": 3,  # stars.populations joins in M2b.4
     # star inference
     "star_inference": 4,
     # population inference

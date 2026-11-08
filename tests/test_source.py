@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 from gaia_asteroseismology.coordinates import ecliptic_to_unit_vector
+from gaia_asteroseismology.observations.source import Source, position_unit_vector
 from gaia_asteroseismology.sampling import GaiaDR4Sampler
-from gaia_asteroseismology.source import Source, position_unit_vector
 
 OPTIONAL = ["G", "bp_rp", "parallax", "parallax_error", "L", "L_error", "Teff", "Teff_error"]
 

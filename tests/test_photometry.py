@@ -4,8 +4,8 @@ import itertools
 import numpy as np
 import pytest
 
-from gaia_asteroseismology.photometry import GAIA_DR3, Band, PhotometricSystem, Unit, convert
-from gaia_asteroseismology.photometry import unit_conversions as uc
+from gaia_asteroseismology.observations import GAIA_DR3, Band, PhotometricSystem, Unit, convert
+from gaia_asteroseismology.observations import unit_conversions as uc
 
 RNG = np.random.default_rng(2026)
 N = 500

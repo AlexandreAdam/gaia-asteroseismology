@@ -34,7 +34,7 @@ code          math      meaning
 ``rng``       —         ``numpy.random.Generator``
 ============  ========  =====================================================
 
-Reference: LaTeX math reference, section "Sampling" (to be written in M6).
+Reference: LaTeX math reference, section "Observations: epochs" (to be written in M6).
 """
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ class Epochs:
 class Sampler(Protocol):
     """Anything that gives the epochs at which a star is observed.
 
-    ``position`` is a :class:`~gaia_asteroseismology.source.Source` or the star's ecliptic unit
+    ``position`` is a :class:`~gaia_asteroseismology.observations.source.Source` or the star's ecliptic unit
     vector û (``source.position_unit_vector`` accepts both). ``rng`` drives every random
     choice, e.g. lost transits. ``scan_angle=True`` asks for ψ as well, which costs extra time.
     """

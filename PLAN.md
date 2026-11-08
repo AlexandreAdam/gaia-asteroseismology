@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M2b, restructure the package by use (M2 done, tag `m2`); M3 follows
-- **Next task:** M2b.3 (`observations/`)
+- **Next task:** M2b.4 (`simulation/`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -239,7 +239,7 @@ test is updated in each task to the D6 order for the parts that exist so far.
   and no module in `stars/` imports `population_inference/`.
 - [x] M2b.2 `star_inference/` from `spectral/`, `likelihoods/` and `inference/` (D3). *Done when:*
   the three subpackages are gone.
-- [ ] M2b.3 `observations/`: `source`, `lightcurve`, `lightcurve_set`, `epochs`,
+- [x] M2b.3 `observations/`: `source`, `lightcurve`, `lightcurve_set`, `epochs`,
   `photometric_systems`, `unit_conversions` (D4). *Done when:* nothing in `observations/` imports
   `stars/` or anything after it.
 - [ ] M2b.4 `simulation/`: the scanning laws, gaps and `GaiaDR4Sampler`, `photometric_noise`,
@@ -327,6 +327,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2b.0 Restructure by use proposed and accepted (design D1–D6); tasks M2b.1–M2b.5 planned | see `git log --grep "^M2b.0:"` |
 | 2026-11-08 | M2b.1 `physics/` dissolved: Δν(νmax), b₁(νmax) → `stars/solar_like.py`; solar references, `A`, `B0` → `population_inference/scaling_relations.py`; layering test checks the D6 order | see `git log --grep "^M2b.1:"` |
 | 2026-11-08 | M2b.2 `star_inference/` from `spectral/`, `likelihoods/`, `inference/`; `sinusoid` → `sinusoid_likelihood`, `gaussian_process` → `gaussian_process_likelihood` | see `git log --grep "^M2b.2:"` |
+| 2026-11-08 | M2b.3 `observations/`: `source`, `epochs`, `lightcurve`, `lightcurve_set`, `photometric_systems`, `unit_conversions` | see `git log --grep "^M2b.3:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

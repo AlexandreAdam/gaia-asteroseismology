@@ -28,8 +28,9 @@ The full argument, figures and assumptions are in the three notes (see [Notes](#
 src/gaia_asteroseismology/   library code, one subpackage per mathematical topic
   conventions.py   units, time system (TCB days since 2010.0), PSD normalisation
   coordinates.py   ICRS / ecliptic / galactic directions
-  source.py, lightcurve.py, lightcurve_set.py   core data objects
-  photometry/      photometric systems, unit conversions, per-transit noise model
+  observations/    what Gaia gives us: Source, Epochs, LightCurve, LightCurveSet, photometric systems,
+                   unit conversions
+  photometry/      per-transit noise model
   sampling/        Gaia scanning laws, DR3 gaps, GaiaDR4Sampler: DR4 epochs of a star
   stars/           star models (MultiModeStar, SolarLikeStar with Δν(νmax), b₁(νmax)), populations, light-curve draws
   star_inference/  one star: frequency grids, NUFFT window function and periodograms, bandpower
