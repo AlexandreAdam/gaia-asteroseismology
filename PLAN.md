@@ -283,7 +283,7 @@ green.
   simulator (about 20 stars, G/BP/RP, a few outliers and a few bad rows). *Done when:* the example
   files and the standalone writer's output validate with the standalone validator, and the docs
   test passes.
-- [ ] M3.6 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
+- [ ] M3.7 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
   stars, waveform classes, outlier types, magnitude range, bands, what is scored. *You send it;*
   done when the scope is recorded in the design document.
 
