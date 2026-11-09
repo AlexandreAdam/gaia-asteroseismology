@@ -151,6 +151,11 @@ photometry (M8).
 - **M8 (DR4):** tier 2, the VDS master, `lineage`, `load_full`, sharding; a DR4 reader maps the
   archive's columns and flags onto schema v1. Any change to required columns bumps
   `schema_version`, and the reader keeps reading v1.
+  Tier 2 is also the fast-read tier for ML training (M10): uncompressed or a fast codec, chunks
+  aligned with batches. M3's gzip files are read once at ingest, so their codec does not bind this.
+- **M10 (SBI / ML training):** the tier-1 layout stays framework-free (plain columns + `start` /
+  `count`); conversion to torch / JAX tensors happens on `Batch` (float32 cast, per-batch time
+  reference, `psi` included), and `start` / `count` serve a packed loader without padding.
 
 ## Log
 - 2026-11-08: document opened; P1–P6, decisions D1–D7 proposed, questions Q1–Q4.
