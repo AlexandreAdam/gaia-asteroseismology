@@ -37,8 +37,8 @@ from gaia_asteroseismology.observations.unit_conversions import reference_flux
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
 from gaia_asteroseismology.star_inference.multiband import MultibandSolver
-from gaia_asteroseismology.star_inference.noise_models import JitterPrior, NoiseModel, fit_noise
-from gaia_asteroseismology.star_inference.nuisance_models import (
+from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
+from gaia_asteroseismology.star_inference.object_nuisance import (
     band_offsets,
     drift_basis,
     fov_offsets,
@@ -57,8 +57,8 @@ Q_TEMPLATE = 20.0
 AMPLITUDES = np.array([0.5, 1.0, 2.0, 4.0])
 FINE_AMPLITUDES = 2.0 ** np.arange(-1.5, 2.75, 0.25)
 FREQ_STEP = 2
-SCREEN_NOISE = NoiseModel(jitter=JitterPrior.half_normal(1.0, (0.0, 1.0)), relative_jitter=True)
-FINE_NOISE = NoiseModel(jitter=JitterPrior.half_normal(1.0, np.arange(0.0, 3.01, 0.125)),
+SCREEN_NOISE = StarNoise(jitter=JitterPrior.half_normal(1.0, (0.0, 1.0)), relative_jitter=True)
+FINE_NOISE = StarNoise(jitter=JitterPrior.half_normal(1.0, np.arange(0.0, 3.01, 0.125)),
                         relative_jitter=True)
 THRESHOLD = 3.0
 

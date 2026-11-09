@@ -1,4 +1,4 @@
-"""Error scale, jitter and the outlier mixture (M5.2)."""
+"""The star's jitter and the outlier mixture, with the instrument as an input (M5.2, M5.3)."""
 import itertools
 
 import numpy as np
@@ -7,12 +7,13 @@ from celerite2 import terms
 from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
+from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
 from gaia_asteroseismology.star_inference.marginal_likelihood import (
     CeleriteSolver,
     DiagonalSolver,
     marginal_loglike,
 )
-from gaia_asteroseismology.star_inference.noise_models import JitterPrior, NoiseModel, fit_noise
+from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
 
 KERNEL = terms.SHOTerm(sigma=0.01, rho=40.0, Q=8.0)
 
@@ -30,15 +31,15 @@ def gp_data(n=60, seed=0, sigma=0.003):
 
 def test_gaussian_limit_is_the_marginal_likelihood():
     t, y, s, band, _ = gp_data()
-    fit = fit_noise(gp_solver(t), y, s, band, NoiseModel())
+    fit = fit_noise(gp_solver(t), y, s, band)
     assert fit.log_likelihood == pytest.approx(
         marginal_loglike(CeleriteSolver(KERNEL, t, s**2), y).log_likelihood)
     assert not fit.gamma.any()
 
 
 def test_error_scale_per_band():
-    noise = NoiseModel(error_scale=(1.0, 2.0, 3.0))
-    np.testing.assert_allclose(noise.variance([1.0, 1.0, 1.0], [0, 1, 2], jitter=0.5),
+    base = InstrumentModel(error_scale=(1.0, 2.0, 3.0)).error_variance([1.0, 1.0, 1.0], [0, 1, 2])
+    np.testing.assert_allclose(StarNoise().variance(base, [1.0, 1.0, 1.0], jitter=0.5),
                                [1.25, 4.25, 9.25])
 
 
@@ -47,8 +48,8 @@ def test_mixture_is_exact_for_independent_rows():
     s = np.full(40, 0.01)
     y = rng.standard_normal(40) * 0.01
     y[[3, 17]] = [0.2, -0.15]
-    noise = NoiseModel(outlier_rate=0.05, outlier_scale=10.0)
-    fit = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), noise)
+    inst = InstrumentModel(outlier_rate=0.05, outlier_scale=10.0)
+    fit = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), instrument=inst)
     v, o2 = s**2, (10 * s) ** 2
     exact = np.sum(np.logaddexp(np.log(0.95) + multivariate_normal(0, 1).logpdf(y / s) - np.log(s),
                                 np.log(0.05) - 0.5 * (y**2 / (v + o2) + np.log(2 * np.pi * (v + o2)))))
@@ -61,8 +62,8 @@ def test_mixture_with_a_gp_is_close_to_the_brute_force_sum():
     t, y, s, band, _ = gp_data(n=9, seed=2)
     y[4] += 0.08
     rate, k = 0.1, 10.0
-    noise = NoiseModel(outlier_rate=rate, outlier_scale=k)
-    fit = fit_noise(gp_solver(t), y, s, band, noise)
+    inst = InstrumentModel(outlier_rate=rate, outlier_scale=k)
+    fit = fit_noise(gp_solver(t), y, s, band, instrument=inst)
     K = KERNEL.get_value(np.abs(np.subtract.outer(t, t)))
     terms_ = []
     for z in itertools.product([0, 1], repeat=9):
@@ -79,16 +80,16 @@ def test_spike_in_a_gp_light_curve_is_found_and_discounted():
     t, y, s, band, _ = gp_data(n=70, seed=3)
     y_spiked = y.copy()
     y_spiked[30] += 12 * s[30]
-    gauss, robust = NoiseModel(), NoiseModel(outlier_rate=0.01)
-    mix = fit_noise(gp_solver(t), y_spiked, s, band, robust)
+    gauss, robust = InstrumentModel(), InstrumentModel(outlier_rate=0.01)
+    mix = fit_noise(gp_solver(t), y_spiked, s, band, instrument=robust)
     assert mix.gamma[30] > 0.8 and np.sum(mix.gamma > 0.5) == 1
     assert mix.effective_variance[30] > 5 * s[30] ** 2
     # a bigger spike keeps costing the Gaussian model more; the mixture's cost saturates
     def cost(noise, size):
         spiked = y.copy()
         spiked[30] += size * s[30]
-        return (fit_noise(gp_solver(t), y, s, band, noise).log_likelihood
-                - fit_noise(gp_solver(t), spiked, s, band, noise).log_likelihood)
+        return (fit_noise(gp_solver(t), y, s, band, instrument=noise).log_likelihood
+                - fit_noise(gp_solver(t), spiked, s, band, instrument=noise).log_likelihood)
 
     growth_gauss = cost(gauss, 40) - cost(gauss, 12)
     growth_mix = cost(robust, 40) - cost(robust, 12)
@@ -98,9 +99,9 @@ def test_spike_in_a_gp_light_curve_is_found_and_discounted():
 def test_fixed_gamma_screen_is_close_to_the_em_result():
     t, y, s, band, _ = gp_data(n=50, seed=4)
     y[10] += 0.05
-    noise = NoiseModel(outlier_rate=0.02)
-    em = fit_noise(gp_solver(t), y, s, band, noise)
-    fixed = fit_noise(gp_solver(t), y, s, band, noise, gamma=em.gamma)
+    inst = InstrumentModel(outlier_rate=0.02)
+    em = fit_noise(gp_solver(t), y, s, band, instrument=inst)
+    fixed = fit_noise(gp_solver(t), y, s, band, instrument=inst, gamma=em.gamma)
     assert fixed.log_likelihood == pytest.approx(em.log_likelihood, abs=1.0)
     np.testing.assert_array_equal(fixed.gamma, em.gamma)
 
@@ -110,9 +111,9 @@ def test_jitter_posterior_finds_the_extra_noise():
     s = np.full(300, 0.002)
     y = rng.standard_normal(300) * np.hypot(0.002, 0.004)
     prior = JitterPrior.half_normal(0.004)
-    fit = fit_noise(DiagonalSolver, y, s, np.zeros(300, int), NoiseModel(jitter=prior))
+    fit = fit_noise(DiagonalSolver, y, s, np.zeros(300, int), StarNoise(jitter=prior))
     assert prior.values[np.argmax(fit.jitter_log_posterior)] == pytest.approx(0.004)
-    none = fit_noise(DiagonalSolver, y, s, np.zeros(300, int), NoiseModel())
+    none = fit_noise(DiagonalSolver, y, s, np.zeros(300, int))
     assert fit.log_likelihood > none.log_likelihood + 100
 
 
@@ -123,12 +124,13 @@ def test_jitter_prior():
     with pytest.raises(ValueError):
         JitterPrior([-1.0], [0.0])
     with pytest.raises(ValueError):
-        NoiseModel(outlier_rate=1.0)
+        InstrumentModel(outlier_rate=1.0)
 
 
 def test_relative_jitter_is_a_per_star_error_scale():
-    noise = NoiseModel(relative_jitter=True)
-    np.testing.assert_allclose(noise.variance([1.0, 2.0], [0, 1], jitter=0.5), [1.25, 5.0])
+    noise = StarNoise(relative_jitter=True)
+    np.testing.assert_allclose(noise.variance(np.array([1.0, 4.0]), [1.0, 2.0], jitter=0.5),
+                               [1.25, 5.0])
 
 
 def test_outlier_floor_widens_the_outlier_component():
@@ -136,7 +138,35 @@ def test_outlier_floor_widens_the_outlier_component():
     s = np.full(20, 0.002)
     y = np.zeros(20)
     y[3] = 0.5                                     # a foreign flux, 250 sigma
-    narrow = fit_noise(DiagonalSolver, y, s, np.zeros(20, int), NoiseModel(outlier_rate=0.02))
+    narrow = fit_noise(DiagonalSolver, y, s, np.zeros(20, int),
+                       instrument=InstrumentModel(outlier_rate=0.02))
     wide = fit_noise(DiagonalSolver, y, s, np.zeros(20, int),
-                     NoiseModel(outlier_rate=0.02, outlier_floor=0.3))
+                     instrument=InstrumentModel(outlier_rate=0.02, outlier_floor=0.3))
     assert wide.log_likelihood > narrow.log_likelihood + 100
+
+
+def test_drift_input_and_bad_epochs_need_times():
+    from gaia_asteroseismology.simulation.systematics import SharedDrift
+    rng = np.random.default_rng(6)
+    t = np.sort(rng.uniform(1700, 3700, 60))
+    s = np.full(60, 0.002)
+    drift = SharedDrift.draw(rng, rms=0.01, timescale=200.0)
+    y = drift.evaluate(t, np.zeros(60, int)) + rng.standard_normal(60) * 0.002
+    band = np.zeros(60, int)
+    corrected = fit_noise(DiagonalSolver, y, s, band, instrument=InstrumentModel(drift=drift), t=t)
+    raw = fit_noise(DiagonalSolver, y, s, band)
+    assert corrected.log_likelihood > raw.log_likelihood + 100
+    with pytest.raises(ValueError, match="times"):
+        fit_noise(DiagonalSolver, y, s, band, instrument=InstrumentModel(drift=drift))
+
+
+def test_rows_in_a_bad_epoch_are_more_readily_outliers():
+    s = np.full(40, 0.002)
+    t = np.arange(40.0)
+    y = np.zeros(40)
+    y[10] = 0.01                                    # a 5-sigma excursion
+    plain = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), t=t,
+                      instrument=InstrumentModel(outlier_rate=0.01))
+    flagged = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), t=t,
+                        instrument=InstrumentModel(outlier_rate=0.01, bad_epochs=[[9.5, 10.5]]))
+    assert flagged.gamma[10] > plain.gamma[10]

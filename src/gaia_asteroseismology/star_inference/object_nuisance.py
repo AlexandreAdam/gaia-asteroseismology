@@ -1,20 +1,16 @@
-"""Nuisance terms of one star's likelihood: object-level columns, instrument-level inputs (M5, D2).
+"""Object-level nuisance: linear columns that belong to one star alone (design M5, D2; DP3).
 
-Two levels, which the generative model keeps apart:
+The generative model separates the **object** (this star: its reference flux, a blend in its window,
+a residual offset between its two fields of view) from the **instrument** (terms shared by every
+star, fitted from all of them in M5b: ``instrument_model``). Object terms are free per star: linear
+columns X with a prior β ~ N(0, Λ), integrated out by ``marginal_likelihood``. Every variability class
+carries the same columns, so their evidences compare like with like (DP9).
 
-* **object level** (this star only): the star's reference flux per band, a blend's scan-angle
-  signal, a residual FoV offset. These are linear columns X with a prior β ~ N(0, Λ), integrated
-  out per star by ``marginal_likelihood``.
-* **instrument level** (shared by every star observed at the same time): the calibration drift
-  d_b(t), shared bad epochs, the error scale. They are population nodes, fitted from all stars at
-  once (M5b). In a single star's likelihood they are *inputs*: ``InstrumentModel`` subtracts the
-  current estimate of the drift from the rows (zero until M5b provides one).
+A per-star drift basis (``drift_basis``) is kept only as an optional diagnostic, off by default: the
+drift is an instrument term, one curve shared by all stars, and one star cannot tell a fast drift from
+its own red noise (study 11).
 
-A per-star drift basis (``drift_basis``) is kept only as an optional diagnostic, off by default: a
-drift is one curve shared by all stars, and one star cannot tell a fast drift from its own red noise
-(study 11).
-
-Object-level columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_j):
+Columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_j):
 
 * **band offsets**: 1[b_j = b] for each band present. The reference flux of each band is
   uncertain, so every class carries a free offset per band, with a broad prior. This replaces any
@@ -58,10 +54,9 @@ code                math        meaning
 ``fov_scale``       —           prior standard deviation of a FoV offset [relative flux]
 ``n_drift``         M           cosine terms of the drift basis, per band
 ``drift_scale``     —           prior rms of the drift [relative flux]
-``drift``           d_b(t)      shared calibration drift per band (instrument level, an input)
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, section "Nuisance terms" (M6: LaTeX math reference).
+Reference: notes/likelihood.tex, section "Two levels: the instrument and the object".
 """
 from __future__ import annotations
 
@@ -178,22 +173,3 @@ def standard_nuisance(t, band, fov, psi, ipd_amplitude=None, n_harmonics: int = 
     if n_drift > 0:
         cols = cols + drift_basis(t, band, n_drift, drift_scale)
     return cols
-
-
-@dataclass(frozen=True)
-class InstrumentModel:
-    """Instrument-level terms shared by all stars, as inputs to one star's likelihood.
-
-    ``drift`` is any callable (t, band) → d_b(t), e.g. a ``simulation.systematics.SharedDrift`` or,
-    after M5b, the population estimate; ``None`` means no drift correction.
-    """
-
-    drift: object = None
-
-    def correct(self, t, band, y) -> np.ndarray:
-        """y − d_b(t): the rows with the shared drift removed."""
-        y = np.asarray(y, float)
-        if self.drift is None:
-            return y
-        return y - np.asarray(self.drift.evaluate(t, band) if hasattr(self.drift, "evaluate")
-                              else self.drift(t, band), float)

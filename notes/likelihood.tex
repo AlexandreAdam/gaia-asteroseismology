@@ -58,12 +58,13 @@ answers were measured in the misspecification note (\code{notes/misspecification
 section & content & status \\
 \midrule
 \ref{sec:target} & the target likelihood, all parts & plan \\
+\ref{sec:levels} & two levels: the instrument and the object & M5.3, implemented \\
 \ref{sec:nuisance} & linear nuisance terms, marginalised (Woodbury) & M5.1, implemented \\
 \ref{sec:bands} & three bands, one signal (exact reduction) & M5.1, implemented \\
 \ref{sec:cost} & what it costs per star & M5.1, measured \\
 \ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
 \ref{sec:blends} & blends: scan-angle columns for every star? & M5.3 groundwork, measured \\
-\ref{sec:fullnuisance} & nuisance terms: object level (columns) and instrument level (inputs) & M5.3, implemented \\
+\ref{sec:fullnuisance} & the object-level columns of every star & M5.3, implemented \\
 -- & signal classes, $Q$, amplitude, evidences & M5.4 \\
 \bottomrule
 \end{tabular}
@@ -77,12 +78,13 @@ section & content & status \\
 For one star, stack every usable row (transit $j$, band $b$) into a vector $y$ of relative fluxes.
 The model M5 builds is
 \begin{equation}
-y_{bj}=r_b\,s(t_j)+x_{bj}\T\beta+e_{bj},\qquad
+y_{bj}=\underbrace{r_b\,s(t_j)}_{\text{star}}+\underbrace{x_{bj}\T\beta}_{\text{object nuisance}}
++\underbrace{d_b(t_j)}_{\text{instrument}}+e_{bj},\qquad
 s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
 \label{eq:target}
 \end{equation}
 \begin{equation}
-e_{bj}\sim(1-\epsilon)\,\N\big(0,\ s_b^2\sigma_{bj}^2+j^2\big)+\epsilon\,p_{\rm out},
+e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ \underbrace{s_b^2\sigma_{bj}^2}_{\text{instrument}}+\underbrace{j^2}_{\text{object}}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),
 \label{eq:noise}
 \end{equation}
 with
@@ -91,10 +93,12 @@ with
   class $z$ and its parameters $\theta$ (for the solar-like class: $\numax$, $\Delta\nu$, $Q$ and the
   amplitude $A$);
 \item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});
-\item $x_{bj}\T\beta$ the linear nuisance terms: band offsets, field-of-view offsets, scan-angle
-  harmonics of a blend, a long-timescale drift basis (Sec.~\ref{sec:nuisance}, M5.3);
-\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by $s_b$, a jitter $j$, and a fraction
-  $\epsilon$ of outliers (M5.2).
+\item $x_{bj}\T\beta$ the star's own nuisance terms: band offsets, a residual field-of-view offset, the
+  scan-angle harmonics of a blend (Sec.~\ref{sec:fullnuisance}), marginalised;
+\item $d_b(t)$ the instrument's calibration drift, the same for every star, an input
+  (Sec.~\ref{sec:levels});
+\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by the instrument's $s_b$, the star's
+  jitter $j$, and outliers at the instrument's rate $\epsilon_j$ and width $o_{bj}$ (Sec.~\ref{sec:noise}).
 \end{itemize}
 The quantity we report for class $z$ is the evidence
 \begin{equation}
@@ -112,6 +116,60 @@ scan-angle harmonics (blends), the drift basis (shared calibration drifts), the 
 plug-in excess variance that turned noise into signal), $Q$ marginalised (a fixed $Q$ biases, a
 maximised one overfits), the band ratios (colour separates stellar from instrumental signals).
 \end{physics}
+
+%======================================================================
+\section{Two levels: the instrument and the object}\label{sec:levels}
+
+Every term of Eqs.~\ref{eq:target}--\ref{eq:noise} other than the signal belongs to one of two levels,
+and the level decides how the term enters a star's likelihood.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+& \textbf{instrument level} & \textbf{object level} \\
+\midrule
+what it is & a property of Gaia at a given time, shared by every star observed then & a property of this star alone \\
+terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; outlier rate $\epsilon$ and width $o$ & reference flux per band; blend scan-angle harmonics; residual FoV offset; jitter $j$ \\
+constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
+in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
+in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
+fitted & M5b, from per-star likelihoods & M5, per star \\
+code & \code{star\_inference/instrument\_model.py}: \code{InstrumentModel} & \code{star\_inference/object\_nuisance.py} (columns), \code{noise\_models.StarNoise} (jitter) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+In the graph of the misspecification note this is the split between $\Phi$ (outside the plate over stars)
+and $\theta_n$ (inside it), so the joint distribution is
+\begin{equation}
+p(\Psi,\Phi,\Theta,D)=p(\Psi)\,p(\Phi)\prod_n p(\theta_n\mid\Psi)\,p(D_n\mid\theta_n,\Phi),
+\end{equation}
+and one star's likelihood is $p(D_n\mid\theta_n,\Phi)$ with $\Phi$ held at its current estimate. The
+population fit of M5b alternates: given $\Phi$, each star's object terms are marginalised (M5); given
+all stars' likelihoods, $\Phi$ is updated.
+
+\begin{physics}
+Why the distinction matters. An instrument term is the same error for every star observed at the same
+time: a decontamination shifts every zero point, a calibration drift moves every flux. Fitted per star, it
+is degenerate with each star's own variability (a slow drift looks like red noise), it wastes each star's
+data re-learning the same curve, and it can absorb real long-period signal. Fitted once from all stars, it is
+known almost exactly and costs each star nothing. An object term is the opposite: a companion's flux,
+separation and orientation belong to one star, so only that star's data (and Gaia's image diagnostics of
+that star) constrain them. Study~11 (Sec.~\ref{sec:fullnuisance}) is the measured version of this
+argument for the drift.
+\end{physics}
+
+\begin{codebox}
+\code{InstrumentModel(error\_scale, outlier\_rate, outlier\_scale, outlier\_floor, drift, bad\_epochs,
+bad\_epoch\_outlier\_rate)}: \code{correct(t, band, y)} subtracts the drift; \code{error\_variance} gives
+$s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)} gives $\epsilon_j$, raised
+inside shared bad epochs (a calibration problem that hits every star then). Defaults are neutral (no drift,
+$s_b=1$, no outliers) until M5b provides estimates. The object side is \code{object\_nuisance} (columns) and
+\code{StarNoise} (jitter); \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, ...)} takes
+both. Moving the instrument terms into their own object reproduced studies 09--11 exactly ($|\Delta\Lambda|<
+10^{-12}$). \code{tests/test\_instrument\_model.py}.
+\end{codebox}
 
 %======================================================================
 \section{Linear nuisance terms, marginalised}\label{sec:nuisance}
@@ -346,9 +404,10 @@ growth of the broad Gaussian component. A uniform outlier component would bound 
 Gaussian is kept because it is smooth and its width is a physical parameter.
 
 \begin{codebox}
-\code{star\_inference/noise\_models.py}: \code{NoiseModel} (error scale per band, \code{JitterPrior},
-outlier rate and width, additive or relative jitter) and \code{fit\_noise(make\_solver, y, sigma, band,
-noise, X, prior\_var, gamma)}, which marginalises the jitter and runs the EM (or uses a fixed $\gamma$).
+\code{star\_inference/noise\_models.py}: \code{StarNoise} (the star's \code{JitterPrior}, additive or
+relative) and \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, prior\_var, gamma)},
+which takes the instrument's error scale, outlier rate and width from an \code{InstrumentModel}
+(Sec.~\ref{sec:levels}), marginalises the star's jitter and runs the EM (or uses a fixed $\gamma$).
 \code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
 nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
 \code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
@@ -559,30 +618,9 @@ pipeline still to come can win back part of the cost on clean stars: the band ra
 companion's, not the pulsation's) and the class evidences (M5.4).
 
 %======================================================================
-\section{Nuisance terms: object level and instrument level}\label{sec:fullnuisance}
+\section{The object-level columns of every star}\label{sec:fullnuisance}
 
-The generative model has two kinds of nuisance, and they enter a star's likelihood differently.
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{Object level}, specific to this star: its reference flux in each band, a blend's scan-angle
-  signal, a residual offset between its two fields of view. These are free per star: linear columns,
-  marginalised.
-\item \textbf{Instrument level}, shared by every star observed at the same time: the calibration drift
-  $d_b(t)$, shared bad epochs, the error scale $s_b$. These are population nodes, fitted from all stars at
-  once (M5b). In one star's likelihood they are \emph{inputs}: the current estimate of the drift is
-  subtracted, $y_{bj}\to y_{bj}-\hat d_b(t_j)$ (zero until M5b provides an estimate), and the error scale
-  enters $v_j$ (Sec.~\ref{sec:noise}).
-\end{itemize}
-
-\begin{physics}
-The distinction is physical, not a convenience. A blend belongs to one star: its companion, its
-separation and orientation are that star's alone, so nothing but that star's data can constrain them. A
-calibration drift belongs to the instrument: every star observed on a given day sees the same error. A
-per-star term for it would spend each star's data re-learning the same curve, badly, and could absorb
-the star's own long-period signal; a single curve learned from all stars costs each star nothing and is
-known far better than any one star could know it.
-\end{physics}
-
-Every class (solar-like, one SHO, sinusoids, red noise, constant) carries the same object-level columns,
+The object level of Sec.~\ref{sec:levels}, as linear columns. Every class (solar-like, one SHO, sinusoids, red noise, constant) carries the same object-level columns,
 so that their evidences compare like with like (DP9):
 \begin{equation}
 X=\big[\underbrace{X_{\rm band}}_{3}\ \big|\ \underbrace{X_{\rm FoV}}_{3}\ \big|\ \underbrace{X_{\rm blend}}_{36}\big],

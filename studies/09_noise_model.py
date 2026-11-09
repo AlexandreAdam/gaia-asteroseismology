@@ -40,6 +40,7 @@ os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 import pickle
 import sys
 import time
+from dataclasses import dataclass
 from multiprocessing import Pool
 
 import matplotlib.pyplot as plt
@@ -52,7 +53,8 @@ from gaia_asteroseismology.observations.unit_conversions import reference_flux
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
 from gaia_asteroseismology.star_inference.multiband import MultibandSolver
-from gaia_asteroseismology.star_inference.noise_models import JitterPrior, NoiseModel, fit_noise
+from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.monte_carlo import worker_count
 from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
@@ -73,32 +75,37 @@ FREQ_STEP = 2                                         # every 2nd frequency of t
 JITTER_GRID = (0.0, 0.5, 1.0, 2.0)
 
 
+@dataclass(frozen=True)
+class Noise:
+    """A variant: the star's own noise (jitter) and the instrument's (error scale, outliers)."""
+
+    star: StarNoise
+    instrument: InstrumentModel
+
+
 def noise_models(sigma_g):
-    return {"V0": NoiseModel(),
-            "V2": NoiseModel(jitter=JitterPrior.half_normal(1.0, JITTER_GRID),
-                             relative_jitter=True),
-            "V3": NoiseModel(jitter=JitterPrior.half_normal(1.0, JITTER_GRID),
-                             relative_jitter=True, outlier_rate=0.02, outlier_scale=10.0,
-                             outlier_floor=0.3),
-            "V4": NoiseModel(jitter=JitterPrior.half_normal(1.0, JITTER_GRID),
-                             relative_jitter=True, outlier_rate=0.02, outlier_scale=10.0,
-                             outlier_floor=3.0)}
+    relative = StarNoise(jitter=JitterPrior.half_normal(1.0, JITTER_GRID), relative_jitter=True)
+    return {"V0": Noise(StarNoise(), InstrumentModel()),
+            "V2": Noise(relative, InstrumentModel()),
+            "V3": Noise(relative, InstrumentModel(outlier_rate=0.02, outlier_scale=10.0,
+                                                  outlier_floor=0.3)),
+            "V4": Noise(relative, InstrumentModel(outlier_rate=0.02, outlier_scale=10.0,
+                                                  outlier_floor=3.0))}
 
 
 def refined(noise, sigma_g):
     """The same model with the fine jitter grid of the refine."""
-    scale = sigma_g if not noise.relative_jitter and noise.jitter.values.size > 1 else 1.0
-    jitter = (noise.jitter if noise.jitter.values.size == 1
+    star = noise.star
+    scale = sigma_g if not star.relative_jitter and star.jitter.values.size > 1 else 1.0
+    jitter = (star.jitter if star.jitter.values.size == 1
               else JitterPrior.half_normal(scale, FINE_JITTER))
-    return NoiseModel(error_scale=noise.error_scale, jitter=jitter,
-                      outlier_rate=noise.outlier_rate, outlier_scale=noise.outlier_scale,
-                      outlier_floor=noise.outlier_floor, relative_jitter=noise.relative_jitter)
+    return Noise(StarNoise(jitter=jitter, relative_jitter=star.relative_jitter), noise.instrument)
 
 
 def template_loglike(t, band, y, sigma, f, a, noise, gamma=None):
     kernel = solar_like_kernel(f, a, Q_TEMPLATE)
     fit = fit_noise(lambda var: MultibandSolver(kernel, t, band, np.sqrt(var), RATIO),
-                    y, sigma, band, noise, gamma=gamma)
+                    y, sigma, band, noise.star, noise.instrument, gamma=gamma)
     return fit
 
 
@@ -120,11 +127,10 @@ def analyse(star, variants=("V0", "V2", "V3")):
         if name not in variants:
             continue
         fine = refined(noise, sigma_g)
-        const = fit_noise(DiagonalSolver, y, sigma, band, fine)
-        gaussian = NoiseModel(error_scale=noise.error_scale, jitter=noise.jitter,
-                              relative_jitter=noise.relative_jitter)
+        const = fit_noise(DiagonalSolver, y, sigma, band, fine.star, fine.instrument)
+        gaussian = Noise(noise.star, InstrumentModel(error_scale=noise.instrument.error_scale))
         screen = np.array([amplitude_marginal(t, band, y, sigma, f, amps, gaussian) for f in fr])
-        if noise.outlier_rate:
+        if noise.instrument.outlier_rate:
             # outlier probabilities from an EM at the screen's best frequency, then a second
             # screen with them held fixed, and a final EM at its best frequency
             k = int(np.argmax(screen))

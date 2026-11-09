@@ -54,10 +54,13 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   - `signal_models.py`: per class, the kernel (or deterministic basis) as a function of class
     parameters: solar-like template, one SHO, sinusoids (linear basis), red noise, constant
     (a catch-all class is an M5b question, Q5).
-  - `nuisance_models.py` (grows from `nuisance_regressors.py`): linear columns X (FoV offsets per
-    band, scan-angle harmonics K per FoV and band, optional long-timescale drift basis) with their
-    Gaussian prior Λ.
-  - `noise_models.py`: error scale and jitter (DP1); the mixture outlier model's EM weights (DP2).
+  - two levels of nuisance, one module each (after your review of M5.3):
+    `instrument_model.py` (terms shared by every star: error scale, outlier process, calibration
+    drift, shared bad epochs; inputs to a star's likelihood, fitted in M5b) and
+    `object_nuisance.py` (terms of one star: band offsets, residual FoV offsets, blend harmonics with
+    their Gaussian prior Λ; marginalised columns X);
+  - `noise_models.py`: the star's own jitter (DP1) and the mixture outlier model's EM (DP2), taking
+    the instrument's error scale and outlier process as inputs.
   - `multiband.py`: the rank-1 reduction of D3.
   - `marginal_likelihood.py`: log N(y; 0, C + XΛXᵀ) for a celerite C by Woodbury, the one routine
     every class uses.
@@ -285,3 +288,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   harmonics, residual FoV offset): per-star columns, 42 in all. Instrument level (drift d_b(t), shared
   bad epochs, error scale): population nodes (M5b), inputs to each star's likelihood
   (`InstrumentModel` subtracts the drift). The per-star drift basis is a diagnostic, off by default.
+- 2026-11-09: the two levels are now separate objects and modules: `instrument_model.InstrumentModel`
+  (error scale, outlier rate and width, drift, shared bad epochs that raise the outlier prior) and
+  `object_nuisance` (renamed from `nuisance_models`); `noise_models.StarNoise` keeps only the star's
+  jitter, and `fit_noise` takes both. Studies 09–11 reproduce their caches exactly (|ΔΛ| < 1e-12).
