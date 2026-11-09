@@ -244,7 +244,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 - M5.2 `noise_models.py`: error scale, per-star jitter, mixture outlier EM; sky-dependent jitter in the
   simulator. *Done when:* error-scale and outlier doses of study 07, run on single stars, are back
   near baseline.
-- M5.3 `nuisance_models.py`: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
+- M5.3 `object_nuisance.py` (was `nuisance_models.py`) and `instrument_model.py`: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
   drift basis. *Done when:* blend doses back near baseline.
 - M5.4 `signal_models.py` and `class_evidence.py`: every class, amplitude by Laplace, Q and Δν
   marginalised, screen and refine (D4); `LikelihoodGrid` (D7). *Done when:* evidences match brute-force

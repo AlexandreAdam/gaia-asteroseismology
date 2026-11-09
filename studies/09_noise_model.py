@@ -51,9 +51,9 @@ from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
 from gaia_asteroseismology.observations.unit_conversions import reference_flux
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
+from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
 from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
 from gaia_asteroseismology.star_inference.multiband import MultibandSolver
-from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
 from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.monte_carlo import worker_count
