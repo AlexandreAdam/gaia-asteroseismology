@@ -9,7 +9,7 @@ open questions while they are still open.
 | M1 Conventions and core objects | [M1_core_objects.md](M1_core_objects.md) | done (tag `m1`) |
 | M2 Reorganize into subpackages | [M2_reorganization.md](M2_reorganization.md) | done (tag `m2`) |
 | M2b Restructure the package by use | [M2b_restructure.md](M2b_restructure.md) | done (tag `m2b`) |
-| M3 Data contract | [M3_data_contract.md](M3_data_contract.md) | proposed |
+| M3 Data contract | [M3_data_contract.md](M3_data_contract.md) | accepted (in progress) |
 
 ## Rules
 - Open a document at the start of a milestone, before its first task. Name it `Mx_<topic>.md`.

@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.0 (review and accept D1–D7 of `design/M3_data_contract.md`)
+- **Next task:** M3.1 (`observations/file_schema.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -250,37 +250,43 @@ test is updated in each task to the D6 order for the parts that exist so far.
   *Done when:* a test checks that importing every package module loads no matplotlib; tag `m2b`.
 
 ### M3 Data contract (hand-off to the colleague)
-Design document: [design/M3_data_contract.md](design/M3_data_contract.md). Decisions D1–D7 are
-*proposed*; the tasks below assume them.
+Design document: [design/M3_data_contract.md](design/M3_data_contract.md). Decisions D1–D8
+accepted 2026-11-08.
 
 **Every M3 task** adds tests for what it builds, keeps the new modules D9-documented and inside
 the layering rules (`observations/` imports only the foundations), and keeps the regression tests
 green.
 
-- [ ] M3.0 Open the design document, re-plan M3, and accept D1–D7. *Done when:* the decisions are
+- [x] M3.0 Open the design document, re-plan M3, and accept the decisions. *Done when:* the decisions are
   accepted (or amended) and summarised in the Decisions log.
-- [ ] M3.1 `observations/file_schema.py`: schema v1 as data for the light-curve, truth and
-  estimates files (D3, D5, D6); `schema_version`, required and optional columns, dtypes, units,
-  flag bits. *Done when:* a test renders the schema tables and every required column of D3/D5 is
-  present.
-- [ ] M3.2 `observations/hdf5_files.py`: write a `LightCurveSet` and its `Source`s; read a file
-  (all stars or a slice) back into them, grouping a long table by `source_id` and building
-  `start`/`count` (D3), shifting time to our origin (D4), converting from the declared unit; read
-  and write truth and estimates tables. *Done when:* round trips preserve every
-  `(source_id, transit_id, band)`, value, unit and `f_ref`; a file with interleaved stars and no
-  offsets reads the same as a sorted one; a `time_reference_jd = 0` file reads to the same times.
-- [ ] M3.3 `observations/file_validation.py` and the CLI `gaia-seismo validate FILE`: every rule
-  of D3–D6, each failure one clear line (what, where, how to fix). *Done when:* a gallery of
-  broken files (one defect each) produces exactly the expected messages, and valid files pass.
-- [ ] M3.4 Hand-off kit: `docs/data_format.md` (prose by hand, tables generated from the schema,
-  D7), a standalone writer `examples/write_lightcurve_file.py` (numpy + h5py only), a standalone
-  copy of the validator if Q1 is answered that way, and an example light-curve + truth pair from
-  our simulator (about 20 stars, G/BP/RP, a few outliers). *Done when:* the example files and the
-  standalone writer's output validate, and the docs test passes.
-- [ ] M3.5 Real DR3 epoch photometry through the reader: run `tests/data/fetch_dr3_epoch_sample.py`
+- [ ] M3.1 `observations/file_schema.py`: schema v1 as data for the light-curve (exchange and
+  clean layouts), truth and estimates files (D3, D5, D6), standard library only (D7). *Done
+  when:* a test renders the schema tables, every required column of D3/D5 is present, and the
+  band codes, units and time origin match `Band`, `Unit` and `conventions`.
+- [ ] M3.2 `observations/cleaning.py`: the clean-up of D8 on plain arrays (numpy only): drop rows
+  with one reason each, group by star and sort by time, assign `transit_id`, drop empty stars,
+  report. *Done when:* each rule drops exactly its rows, a shuffled table cleans to the same
+  result as a sorted one, and every kept row maps back to its raw row.
+- [ ] M3.3 `observations/file_validation.py` and the CLI `gaia-seismo validate FILE`: every
+  structural rule of D3–D6 and D8, each failure one clear line (what, where, how to fix); counts
+  of rows the clean-up will drop as warnings. *Done when:* a gallery of broken files (one defect
+  each) produces exactly the expected messages, and valid files pass.
+- [ ] M3.4 `observations/hdf5_files.py`: read an exchange or clean file (validate → clean →
+  time to TCB 2010.0 → `LightCurveSet`, `Source`s, report; a slice of stars from a clean file);
+  write a clean file; read and write truth and estimates tables (µHz on disk). *Done when:* round
+  trips preserve every `(source_id, transit_id, band)`, value, unit and `f_ref`; an interleaved
+  exchange file reads the same as a sorted one; TDB and `time_reference_jd = 0` files read to the
+  same TCB times (checked against astropy).
+- [ ] M3.5 Hand-off kit: `docs/data_format.md` (prose by hand, tables generated from the schema,
+  D7), a standalone writer `examples/write_lightcurve_file.py` (numpy + h5py only), standalone
+  copies of the schema, clean-up and validator, and an example light-curve + truth pair from our
+  simulator (about 20 stars, G/BP/RP, a few outliers and a few bad rows). *Done when:* the example
+  files and the standalone writer's output validate with the standalone validator, and the docs
+  test passes.
+- [ ] M3.6 Real DR3 epoch photometry through the reader: run `tests/data/fetch_dr3_epoch_sample.py`
   (DataLink returned 503 on 2026-11-07), commit the fixture, convert it to a schema-v1 file,
-  validate and read it, and pass the skipped per-transit magnitude test.
-- [ ] M3.6 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
+  validate, clean and read it, and pass the skipped per-transit magnitude test.
+- [ ] M3.7 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
   stars, waveform classes, outlier types, magnitude range, bands, what is scored. *You send it;*
   done when the scope is recorded in the design document.
 
@@ -328,6 +334,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | Transit loss becomes `GaiaDR4Sampler.transit_loss` (M2 Q2) | Lets us mirror the colleague's sampling choices |
 | 2026-11-07 | Whole-word names for modules and classes (Naming rules); `hier` → `population_inference/`, `models/` → `stars/`, `Psi` → `Hyperparameters` | Names drive the docs navigation and the LaTeX reference; abbreviations made the code hard to navigate |
 | 2026-11-08 | Before M3, regroup the package by use (M2b): `observations/`, `stars/`, `simulation/`, `star_inference/`, `population_inference/`, `validation/`; `physics/` dissolved; study helpers leave the package (M2b D1–D6) | The M2 top level listed eleven topics and did not show how the parts connect; doing it before M3 means the file contract is written against the final paths |
+| 2026-11-08 | Light-curve files have an exchange layout (long table, any row order, forgiving types, TCB or TDB) that any producer writes, and a clean layout (grouped, sorted, `start`/`count`) that we write; scale-out tiers move to M8 (M3 D2–D4) | The colleague, our simulator and a DR4 converter can all write the exchange file easily; strictness lives in our code, not in theirs |
+| 2026-11-08 | A clean-up step (`observations/cleaning.py`) drops unusable rows (non-finite, error ≤ 0, flux ≤ 0, flagged unusable, duplicates) with a recorded reason; code after it assumes clean data. Amends M1 D4: outlier judgements stay flags (M3 D8) | Every downstream module would otherwise defend against the same bad rows; outliers stay visible to the robust likelihood and the blind test |
+| 2026-11-08 | Truth and estimates files store νmax, Δν in µHz; the schema is stdlib-only code that the validator and docs are generated from; the colleague gets standalone copies, not repo access (M3 D5, D7) | Human-facing files in the field's unit; one source of truth for the spec; the repo stays private |
 
 ## Done log
 
@@ -360,6 +369,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2b.3 `observations/`: `source`, `epochs`, `lightcurve`, `lightcurve_set`, `photometric_systems`, `unit_conversions` | see `git log --grep "^M2b.3:"` |
 | 2026-11-08 | M2b.4 `simulation/`: scanning laws, gaps, `GaiaDR4Sampler`, `photometric_noise`, `star_populations`, `light_curves`; `sampling/`, `photometry/` deleted | see `git log --grep "^M2b.4:"` |
 | 2026-11-08 | M2b.5 `studies/study_support.py` from `paths.py`, `plotting.py`; matplotlib, SciencePlots, emcee, corner → `studies` extra; package imports no matplotlib (tested); docs updated; **M2b closed** (tag `m2b`) | see `git log --grep "^M2b.5:"` |
+| 2026-11-08 | M3.0 M3 decisions reviewed, revised (exchange vs clean layout, clean-up step D8) and accepted | see `git log --grep "^M3.0:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
