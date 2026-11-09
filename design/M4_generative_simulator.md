@@ -3,7 +3,7 @@
 ## Status
 **Under review** (2026-11-08). Opened after M3 closed (tag `m3`). First review the same day:
 Q1–Q3, Q5, Q7 answered and D3–D5, D8 revised accordingly; D5 rewritten around one graphical model.
-Q4 (shared drift) and Q6 (amplitudes) still open. No tasks are ticked until M4.0 accepts D1–D8.
+Q4 answered (population node); Q6 (amplitudes) still open, needed by M4.4. No tasks are ticked until M4.0 accepts D1–D8.
 
 M4 builds the generative model of Gaia light curves: who the stars are, what signal each one
 makes, what the instrument does to it, and what goes wrong with individual rows. It writes
@@ -121,8 +121,8 @@ colleague's files do it for us.
     "Later milestones"; answer to Q1).
   - S3 is *population-level*: the same drift d_b(t, G) appears in every star of band b and
     magnitude range at the same epochs. It is the node φ_sys of the hierarchical graph (held fixed
-    until now). M4 simulates it as a shared node; learning it from the population is the leaning
-    of Q4, for a later milestone.
+    until now). M4 simulates it as a shared node; learning it from the population is a later
+    milestone (Q4).
   - Magnitude-dependent effects (gating, window-class changes at G ≈ 11–13, right in our range)
     are parked: no generative form we trust yet.
 
@@ -197,9 +197,10 @@ colleague's files do it for us.
   mixture by default; π is learned from data (start from a realistic or a high-entropy guess).
 - **Q3 · How far into the inference does the categorical go in M5?** *Answered:* per-star model
   comparison first; the class mixture in the hierarchical model later.
-- **Q4 · Shared systematics (S3) in the inference.** *Leaning:* population level (one node d_b(t)
-  shared by all stars, learned from many stars together), in a later milestone; M4 simulates it.
-  To confirm after the explanation in the review.
+- **Q4 · Shared systematics (S3) in the inference.** *Answered:* a population-level node d_b(t)
+  (per band and magnitude range), shared by all stars and learned from many stars together, like
+  Kepler's cotrending basis vectors; it fills φ_sys in the hierarchical graph. M4 simulates it as
+  one shared curve; learning it is a later milestone (it needs many stars at once).
 - **Q5 · Where do the physical relations live?** *Answered:* in `population_inference/`. D5 now
   composes the two halves of the graph in `validation/` instead of moving relations down.
 - **Q6 · Realistic amplitudes and noise.** *Open.* Options under consideration: (a) a fixed
@@ -248,3 +249,4 @@ colleague's files do it for us.
   learned), Q3 (class mixture later), Q5 (relations stay in `population_inference/`), Q7 (modular,
   extend later) answered. D5 rewritten: one graphical model, two halves, composed in
   `validation/`. Q4, Q6 open.
+- 2026-11-08: Q4 answered: the shared drift is a population-level node (φ_sys), learned later.
