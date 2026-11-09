@@ -25,3 +25,7 @@ data/*.pkl
 .DS_Store
 .vscode/
 .idea/
+
+# built by examples/build_handoff_kit.py
+handoff_kit/
+handoff_kit.zip
