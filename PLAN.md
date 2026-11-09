@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.5 (hand-off kit)
+- **Next task:** M3.6 (DR3 epoch photometry fixture)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -277,7 +277,7 @@ green.
   trips preserve every `(source_id, transit_id, band)`, value, unit and `f_ref`; an interleaved
   exchange file reads the same as a sorted one; TDB and `time_reference_jd = 0` files read to the
   same TCB times (checked against astropy).
-- [ ] M3.5 Hand-off kit: `docs/data_format.md` (prose by hand, tables generated from the schema,
+- [x] M3.5 Hand-off kit: `docs/data_format.md` (prose by hand, tables generated from the schema,
   D7), a standalone writer `examples/write_lightcurve_file.py` (numpy + h5py only), standalone
   copies of the schema, clean-up and validator, and an example light-curve + truth pair from our
   simulator (about 20 stars, G/BP/RP, a few outliers and a few bad rows). *Done when:* the example
@@ -374,6 +374,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M3.2 clean-up on plain arrays (five rules, grouping, transit ids, report) | see `git log --grep "^M3.2:"` |
 | 2026-11-08 | M3.3 validator (gallery of 23 single defects) and `gaia-seismo validate` | see `git log --grep "^M3.3:"` |
 | 2026-11-08 | M3.4 reader/writer (exchange and clean layouts, TDB→TCB checked against astropy, truth/estimates in µHz) | see `git log --grep "^M3.4:"` |
+| 2026-11-08 | M3.5 hand-off kit: docs/data_format.md (tables generated), standalone writer, standalone validator package, example files | see `git log --grep "^M3.5:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

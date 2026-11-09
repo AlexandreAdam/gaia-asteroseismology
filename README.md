@@ -57,6 +57,14 @@ The `studies` extra adds what only the studies need (matplotlib, SciencePlots, e
 package itself never imports matplotlib. The studies write to `figures/`, `data/` and `notes/` at
 the repo root, or under `$GAIA_SEISMO_ROOT` if set.
 
+## Data files
+
+Light curves enter as HDF5 files in the exchange format of [docs/data_format.md](docs/data_format.md)
+(two flat tables plus a header). `gaia-seismo validate FILE` checks one; reading it
+(`observations.hdf5_files.read_lightcurves`) validates, cleans and converts it into a
+`LightCurveSet`. `python examples/build_handoff_kit.py OUT` builds the kit for an outside producer:
+the spec, a standalone writer, a standalone validator and example files.
+
 ## Reproduce
 
 Run the steps in order from the repo root:

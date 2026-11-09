@@ -388,3 +388,26 @@ def render_flag_bits() -> str:
     """Markdown table of the flag bits (M3 D6)."""
     return _md_table(("bits", "meaning", "set by"),
                      [(f.bits, f.meaning, f.set_by) for f in FLAG_BITS]) + "\n"
+
+
+def doc_blocks() -> dict[str, str]:
+    """The generated blocks of ``docs/data_format.md``, by name (M3 D7)."""
+    blocks = {f"{s.kind}-{s.layout}" if s.layout else s.kind: render_markdown(s) for s in SPECS}
+    blocks["flag-bits"] = render_flag_bits()
+    return blocks
+
+
+BLOCK_BEGIN = "<!-- generated from file_schema: {name} -->"
+BLOCK_END = "<!-- end generated -->"
+
+
+def update_doc(text: str) -> str:
+    """``text`` with every generated block replaced by the current rendering."""
+    for name, body in doc_blocks().items():
+        begin = BLOCK_BEGIN.format(name=name)
+        i = text.find(begin)
+        if i < 0:
+            raise ValueError(f"the document has no block {name!r}")
+        j = text.index(BLOCK_END, i)
+        text = text[:i] + begin + "\n" + body + text[j:]
+    return text

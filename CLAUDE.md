@@ -18,8 +18,8 @@ first paper.
 - Regression (about 4 min): `pytest -q -m slow`. Steps 01–03 against `tests/golden_numbers.json`;
   with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against
   `tests/golden_numbers_cached.json`. Refreeze only on purpose: `python tests/update_golden.py [--cached]`.
-- Lint: `ruff check src tests studies`
-- Check a data file: `gaia-seismo validate FILE`
+- Lint: `ruff check src tests studies examples docs`
+- Check a data file: `gaia-seismo validate FILE`. Hand-off kit for an outside producer: `python examples/build_handoff_kit.py OUT`. After changing `file_schema`, regenerate the docs tables: `python docs/update_data_format.py`
 - Notes: `cd notes && latexmk -pdf <name>.tex`
 
 ## Conventions
