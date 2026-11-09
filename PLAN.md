@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.1 (`simulation/waveforms.py`)
+- **Next task:** M4.2 (`simulation/systematics.py`, `simulation/star_data.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -302,7 +302,7 @@ D1–D8 accepted 2026-11-08; Q6 (amplitude relation) open, needed by M4.4.
 explicit `rng`, and keeps the regression tests green.
 
 - [x] M4.0 Review the design document and accept D1–D8. *Done when:* accepted and logged.
-- [ ] M4.1 `simulation/waveforms.py`: the `Signal` protocol (`draw(t, band, rng)`, `truth()`) and the
+- [x] M4.1 `simulation/waveforms.py`: the `Signal` protocol (`draw(t, band, rng)`, `truth()`) and the
   classes `solar_like`, `sho`, `sinusoid`, `long_period`, `constant`, with per-band amplitude
   ratios. *Done when:* every class draws at any epochs; GP classes match their kernel's variance
   and covariance, deterministic ones their formula; rows of one transit scale by the band ratios.
@@ -408,6 +408,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M3.4 reader/writer (exchange and clean layouts, TDB→TCB checked against astropy, truth/estimates in µHz) | see `git log --grep "^M3.4:"` |
 | 2026-11-08 | M3.5 hand-off kit: docs/data_format.md (tables generated), standalone writer, standalone validator package, example files | see `git log --grep "^M3.5:"` |
 | 2026-11-08 | M4.0 M4 decisions D1–D8 reviewed and accepted (Q6 open) | see `git log --grep "^M4.0:"` |
+| 2026-11-08 | M4.1 waveform library: Signal protocol and five classes, per-band ratios | see `git log --grep "^M4.1:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

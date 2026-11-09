@@ -9,6 +9,7 @@ data_gaps                mission time ranges and the DR3 photometry gap list
 photometric_noise        illustrative per-transit G uncertainty σ_G(G)
 star_populations         OscillatorPopulation, draw_solar_like_star: random star models
 light_curves             draw_light_curve: exact GP draws at given epochs
+waveforms                Signal protocol; solar_like, sho, sinusoid, long_period, constant
 
 Imports observations and star models, never inference code (design M2b D6), so it can serve as
 the simulator for simulation-based inference (M10).

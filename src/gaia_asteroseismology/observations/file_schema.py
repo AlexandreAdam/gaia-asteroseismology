@@ -306,7 +306,7 @@ TRUTH = FileSpec(
         Table("/truth", "one row per star; extra columns allowed (give them a `units` attribute)",
               (Column("source_id", "integer", True, "", "int64", "star identity"),
                Column("variability_class", "string", True, "", "string",
-                      "solar_like, coherent, long_period, constant, or the producer's own label"),
+                      "solar_like, sho, sinusoid, long_period, constant, or the producer's own label"),
                Column("numax", "float", False, MICROHERTZ, "float64",
                       "frequency of maximum power; NaN if not solar-like"),
                Column("dnu", "float", False, MICROHERTZ, "float64",

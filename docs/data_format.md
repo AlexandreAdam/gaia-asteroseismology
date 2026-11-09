@@ -173,7 +173,7 @@ Header (root attributes):
 | column | kind | required | unit | description |
 |---|---|---|---|---|
 | `source_id` | integer | yes |  | star identity |
-| `variability_class` | string | yes |  | solar_like, coherent, long_period, constant, or the producer's own label |
+| `variability_class` | string | yes |  | solar_like, sho, sinusoid, long_period, constant, or the producer's own label |
 | `numax` | float | no | uHz | frequency of maximum power; NaN if not solar-like |
 | `dnu` | float | no | uHz | large frequency separation; NaN if not solar-like |
 
