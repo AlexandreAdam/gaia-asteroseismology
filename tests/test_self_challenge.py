@@ -1,0 +1,90 @@
+"""The joint draw and self-challenge files, through check, clean and read (design M4, D5)."""
+import h5py
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.observations.file_validation import validate
+from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth, sha256
+from gaia_asteroseismology.simulation.waveforms import CLASSES
+from gaia_asteroseismology.validation.self_challenge import (
+    ChallengeConfig,
+    draw_challenge,
+    make_self_challenge,
+    write_challenge,
+)
+
+
+@pytest.fixture(scope="module")
+def full(tmp_path_factory):
+    config = ChallengeConfig(n_stars=25, blend_fraction=0.3, outlier_rate=0.02, noise_dof=5.0)
+    challenge = draw_challenge(config, np.random.default_rng(0))
+    paths = write_challenge(challenge, tmp_path_factory.mktemp("full"))
+    return config, challenge, paths
+
+
+def test_files_validate_and_read_like_an_outside_producers(full):
+    config, challenge, (lc, truth) = full
+    report = validate(lc)
+    assert report.ok, report
+    assert validate(truth).ok
+    lcf = read_lightcurves(lc)
+    assert len(lcf.lightcurves) == 25
+    assert sorted(lcf.cleaning.dropped_reason.tolist()) == [1, 1, 2, 2, 4, 4]   # the unusable rows
+    t = read_truth(truth)
+    assert t.attrs["lightcurve_sha256"] == sha256(lc)
+    assert set(t["truth"]["variability_class"]) <= set(CLASSES)
+    np.testing.assert_array_equal(np.sort(t["truth"]["source_id"]), lcf.lightcurves.source_id)
+
+
+def test_outlier_rows_point_at_changed_rows_and_survive_the_clean_up(full):
+    config, challenge, (lc, truth) = full
+    out = read_truth(truth)["truth_rows"]
+    assert out["row"].size > 0 and set(out["outlier_type"]) <= {"spike", "scaled", "foreign",
+                                                                  "cluster"}
+    lcf = read_lightcurves(lc)
+    assert not np.isin(out["row"], lcf.cleaning.dropped_row).any()
+    assert np.all(np.diff(out["row"]) > 0)
+
+
+def test_truth_holds_physics_classes_and_population_level_systematics(full):
+    config, challenge, (lc, truth) = full
+    t = read_truth(truth)
+    tr = t["truth"]
+    solar = tr["variability_class"] == "solar_like"
+    assert np.all(np.isfinite(tr["numax"][solar])) and np.all(np.isnan(tr["numax"][~solar]))
+    assert {"log_mass", "luminosity_outlier", "amplitude", "Q", "blended", "error_scale"} <= set(tr)
+    assert tr["blended"].dtype == bool and tr["blended"].any()
+    assert "drift_G" in t["truth_drift"] and t["truth_bad_epochs"]["center"].size == 3
+    assert t.attrs["psi_eta"] == config.population.hyper.eta
+    with h5py.File(truth) as h5:
+        assert h5["truth/frequency"].attrs["units"] == "uHz"
+
+
+def test_rows_of_a_star_are_its_epochs_in_three_bands(full):
+    config, challenge, (lc, truth) = full
+    lcf = read_lightcurves(lc)
+    lcs = lcf.lightcurves
+    dropped_per_star = np.bincount(
+        np.searchsorted(np.sort(challenge.sources["source_id"]),
+                        challenge.rows["source_id"][lcf.cleaning.dropped_row]),
+        minlength=len(lcs))
+    assert np.all((lcs.count + dropped_per_star) % 3 == 0)
+    assert np.all(lcs.value > 0) and lcs.has_scan_angle
+
+
+def test_matching_inference_config_is_clean(tmp_path):
+    lc, truth = make_self_challenge(tmp_path, ChallengeConfig.matching_inference(n_stars=5), seed=1)
+    lcf = read_lightcurves(lc)
+    assert lcf.cleaning.dropped_row.size == 0
+    t = read_truth(truth)
+    assert "truth_rows" in t.tables and t["truth_rows"]["row"].size == 0
+    assert not t["truth"]["blended"].any()
+    assert "truth_drift" not in t.tables
+
+
+def test_same_seed_same_files(tmp_path):
+    config = ChallengeConfig(n_stars=4)
+    a = draw_challenge(config, np.random.default_rng(5))
+    b = draw_challenge(config, np.random.default_rng(5))
+    for k in a.rows:
+        np.testing.assert_array_equal(a.rows[k], b.rows[k])

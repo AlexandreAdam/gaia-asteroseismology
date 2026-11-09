@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.5 (`validation/self_challenge.py`)
+- **Next task:** M4.6 (`studies/07_misspecification.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -315,7 +315,7 @@ explicit `rng`, and keeps the regression tests green.
 - [x] M4.4 Population half in `population_inference/`: `sample(ψ, n, rng)` for (M, L, Teff) →
   (νmax, Δν), class z ~ Cat(π), amplitudes (Q6), Gaia outliers. *Done when:* samples agree with
   the existing log-density.
-- [ ] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
+- [x] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
   that validates, cleans and reads through M3 like the colleague's files.
 - [ ] M4.6 `studies/07_misspecification.py` and a notes section: the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
@@ -414,6 +414,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.2 systematics S1–S4 and the star half; scan-angle signal peaks at precession ± n/yr with no frequency put in | see `git log --grep "^M4.2:"` |
 | 2026-11-08 | M4.3 row outliers, bad epochs shared by all stars, Student-t noise; every outlier row recorded | see `git log --grep "^M4.3:"` |
 | 2026-11-08 | M4.4 population half (sample stars, classes, learned amplitude relation from Mosser 2012); E-step posteriors calibrated on its samples | see `git log --grep "^M4.4:"` |
+| 2026-11-08 | M4.5 joint draw and self-challenge files (switchable components; through validation, clean-up and reading) | see `git log --grep "^M4.5:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -323,13 +323,14 @@ def _frequency_columns(spec: fs.FileSpec):
             if c.unit == fs.MICROHERTZ}
 
 
-def _write_table_file(path, spec, attrs, tables) -> Path:
+def _write_table_file(path, spec, attrs, tables, units=None) -> Path:
     freq = _frequency_columns(spec)
     out = {g: {k: (per_day_to_microhertz(v) if (g, k) in freq else v) for k, v in cols.items()}
            for g, cols in tables.items()}
-    units = {f"{g}/{k}": fs.MICROHERTZ for g, k in freq if g in out and k in out[g]}
+    all_units = {f"{g}/{k}": fs.MICROHERTZ for g, k in freq if g in out and k in out[g]}
+    all_units.update(units or {})
     return write_tables(path, {"file_kind": spec.kind, "schema_version": fs.SCHEMA_VERSION,
-                               **attrs}, out, units)
+                               **attrs}, out, all_units)
 
 
 def _read_table_file(path, kind: str) -> TableFile:
@@ -346,14 +347,23 @@ def _read_table_file(path, kind: str) -> TableFile:
 
 def write_truth(path, truth: Mapping[str, np.ndarray], *, lightcurve_sha256: str,
                 lightcurve_file: str | None = None, producer: str | None = None,
-                outlier_rows: Mapping[str, np.ndarray] | None = None) -> Path:
-    """Write a truth file; ``numax``, ``dnu`` in d⁻¹ (stored in µHz)."""
+                outlier_rows: Mapping[str, np.ndarray] | None = None,
+                extra_tables: Mapping[str, Mapping[str, np.ndarray]] | None = None,
+                extra_attrs: Mapping | None = None, units: Mapping[str, str] | None = None) -> Path:
+    """Write a truth file; ``numax``, ``dnu`` in d⁻¹ (stored in µHz).
+
+    ``extra_tables`` (group → columns) and ``extra_attrs`` hold anything else the producer wants
+    to keep, e.g. population-level systematics and hyperparameters; they are stored as given.
+    ``units`` maps ``"group/column"`` of extra columns to a ``units`` attribute.
+    """
     tables = {"truth": dict(truth)}
     if outlier_rows is not None:
         tables["truth_rows"] = dict(outlier_rows)
-    return _write_table_file(path, fs.TRUTH, dict(lightcurve_sha256=lightcurve_sha256,
-                                                  lightcurve_file=lightcurve_file,
-                                                  producer=producer), tables)
+    for group, cols in (extra_tables or {}).items():
+        tables[group.strip("/")] = dict(cols)
+    attrs = dict(lightcurve_sha256=lightcurve_sha256, lightcurve_file=lightcurve_file,
+                 producer=producer, **(extra_attrs or {}))
+    return _write_table_file(path, fs.TRUTH, attrs, tables, units)
 
 
 def read_truth(path) -> TableFile:

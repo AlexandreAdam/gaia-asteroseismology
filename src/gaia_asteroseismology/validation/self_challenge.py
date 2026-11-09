@@ -1,0 +1,263 @@
+"""The joint draw of the generative model, and self-challenge files (design M4, D1, D5).
+
+One draw of the whole graph p(ψ, θ, D):
+
+1. **population half** (``population_inference.population_model``): physics, Gaia L and Teff,
+   class z and amplitude of every star, and its signal;
+2. **instrument, population level** (drawn once): the shared calibration drift d_b(t) (S3) and the
+   bad epochs shared by all stars;
+3. **star half** (``simulation.star_data``), per star: Gaia DR4 epochs with scan angles at a
+   uniform position on the sky, FoV offsets (S1), a scan-angle signal for blends (S2), the error
+   model (S4, Gaussian or Student-t), row outliers;
+4. **files**: relative flux y becomes Gaia flux F = F_ref,b (1 + y), with F_ref,b from the star's
+   mean magnitude in band b; the rows are optionally spoiled with a few unusable rows (for the
+   clean-up), shuffled, and written as an exchange file; the truth file gets every star's
+   parameters, the outlier rows (in the shuffled order) and the population-level systematics.
+
+Every component has a switch in :class:`ChallengeConfig` (an rms or rate of 0, or False, turns it
+off), so the same code makes a clean set that matches the inference and the richer sets of the
+misspecification study (M4.6). The files go through validation, clean-up and reading exactly like
+the colleague's.
+
+Symbols
+-------
+=====================  ==========  ===============================================================
+code                   math        meaning
+=====================  ==========  ===============================================================
+``population``         p(θ | ψ)    the population half
+``G``                  G           mean G magnitude of a star, uniform in ``g_range``
+``band_offset``        —           mean BP − G and RP − G [mag]
+``F_ref``              F_ref,b     reference flux per band [e⁻ s⁻¹]
+``blend_fraction``     —           fraction of stars with a scan-angle signal (S2)
+``fov_offset_rms``     —           rms of S1 offsets [relative flux]
+``drift_rms``          —           rms of the shared drift S3 [relative flux]
+``outlier_rate``       ε           row-outlier probability
+``n_bad_epochs``       —           bad epochs shared by all stars
+``n_unusable``         —           NaN, zero-error and flagged rows added for the clean-up
+=====================  ==========  ===============================================================
+
+Reference: LaTeX math reference, section "Validation: self-challenge" (to be written in M6).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from ..conventions import per_day_to_microhertz
+from ..observations import file_schema
+from ..observations.hdf5_files import sha256, write_tables, write_truth
+from ..observations.photometric_systems import GAIA_DR3
+from ..observations.source import Source
+from ..observations.unit_conversions import Unit, to_flux
+from ..population_inference.population_model import PopulationModel, default_population
+from ..simulation.data_gaps import T_DR4_END, T_EPSL_START
+from ..simulation.gaia_dr4 import GaiaDR4Sampler
+from ..simulation.outliers import EpochClusters, RowOutliers
+from ..simulation.photometric_noise import per_transit_error
+from ..simulation.star_data import draw_star_data, relative_error
+from ..simulation.systematics import (
+    ErrorModel,
+    FieldOfViewOffset,
+    ScanAngleSignal,
+    SharedDrift,
+    calibration_step_epochs,
+)
+
+PRODUCER = "gaia_asteroseismology self-challenge"
+
+
+@dataclass(frozen=True)
+class ChallengeConfig:
+    """Switches and sizes of every component of the joint draw (module docstring)."""
+
+    n_stars: int = 200
+    population: PopulationModel = field(default_factory=default_population)
+    g_range: tuple = (8.0, 13.0)
+    band_offset: tuple = (0.0, 0.6, -0.7)
+    bands: tuple = (0, 1, 2)
+    fov_offset_rms: float = 5e-4
+    blend_fraction: float = 0.05
+    blend_harmonics: int = 3
+    drift_rms: float = 5e-4
+    drift_timescale: float = 200.0
+    drift_step_rms: float = 5e-4
+    error_scale: float = 1.0
+    error_jitter: float = 0.0
+    noise_dof: float = np.inf
+    outlier_rate: float = 0.005
+    n_bad_epochs: int = 3
+    n_unusable: int = 6
+    shuffle: bool = True
+
+    @classmethod
+    def matching_inference(cls, **kw) -> ChallengeConfig:
+        """Only what today's inference models: Gaussian noise, FoV offsets, no blends, drift,
+        outliers or unusable rows."""
+        base = dict(blend_fraction=0.0, drift_rms=0.0, drift_step_rms=0.0, outlier_rate=0.0,
+                    n_bad_epochs=0, n_unusable=0)
+        return cls(**{**base, **kw})
+
+
+@dataclass(frozen=True)
+class Challenge:
+    """In-memory result of the joint draw, before writing."""
+
+    sources: dict          # /sources columns
+    rows: dict             # /lightcurves columns, in file order
+    truth: dict            # /truth columns
+    outlier_rows: dict     # /truth_rows columns (indices in file order)
+    systematics: dict      # population-level tables: drift, bad epochs
+    attrs: dict            # hyperparameters for the truth header
+
+
+def _table(records: list[dict]) -> dict:
+    """Records with different keys → columns, NaN (or "") where a record lacks a key."""
+    keys = list(dict.fromkeys(k for r in records for k in r))
+    out = {}
+    for k in keys:
+        values = [r.get(k, np.nan) for r in records]
+        if any(isinstance(v, str) for v in values):
+            out[k] = np.array([v if isinstance(v, str) else "" for v in values], object)
+        elif all(isinstance(v, (bool, np.bool_)) for v in values):
+            out[k] = np.array(values, bool)
+        elif all(isinstance(v, (int, np.integer)) and not isinstance(v, (bool, np.bool_))
+                 for v in values):
+            out[k] = np.array(values, np.int64)
+        else:
+            out[k] = np.array(values, float)
+    return out
+
+
+def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
+    """One joint draw of the generative model (module docstring, steps 1–3)."""
+    pop = config.population
+    stars = pop.sample(config.n_stars, rng)
+    sampler = GaiaDR4Sampler()
+    drift = SharedDrift.draw(rng, rms=config.drift_rms, timescale=config.drift_timescale,
+                             step_rms=config.drift_step_rms,
+                             step_epochs=calibration_step_epochs()) if config.drift_rms or \
+        config.drift_step_rms else None
+    clusters = EpochClusters.draw(rng, config.n_bad_epochs, T_EPSL_START, T_DR4_END) \
+        if config.n_bad_epochs else None
+    error_model = ErrorModel(config.error_scale, config.error_jitter, config.noise_dof)
+    row_outliers = [RowOutliers(config.outlier_rate)] if config.outlier_rate else []
+    if clusters is not None:
+        row_outliers.append(clusters)
+
+    ids = 3_000_000 + np.arange(config.n_stars)
+    g_mag = rng.uniform(*config.g_range, config.n_stars)
+    lon = rng.uniform(0.0, 360.0, config.n_stars)
+    lat = np.degrees(np.arcsin(rng.uniform(-1.0, 1.0, config.n_stars)))
+    sources, all_rows, truths, outliers = [], [], [], []
+    for j in range(config.n_stars):
+        star = {k: v[j] for k, v in stars.items()}
+        src = Source.from_ecliptic(int(ids[j]), lon[j], lat[j], G=g_mag[j],
+                                   bp_rp=config.band_offset[1] - config.band_offset[2],
+                                   L=10 ** star["L_obs"], Teff=10 ** (star["T_obs"]) * 5777.0)
+        epochs = sampler.epochs(src, rng, scan_angle=True)
+        components = []
+        if config.fov_offset_rms:
+            components.append(FieldOfViewOffset.draw(rng, config.fov_offset_rms))
+        if rng.random() < config.blend_fraction:
+            components.append(ScanAngleSignal.from_pair(
+                rng.uniform(0.1, 0.5), rng.uniform(0.05, 0.5), rng.uniform(0.0, np.pi),
+                n_harmonics=config.blend_harmonics, fov_multiplier=(1.0, rng.uniform(0.7, 1.3))))
+        if drift is not None:
+            components.append(drift)
+        data = draw_star_data(src.source_id, epochs, pop.signal(star, rng),
+                              sigma_g=float(relative_error(per_transit_error(g_mag[j]))),
+                              rng=rng, bands=config.bands, systematics=components,
+                              error_model=error_model, outliers=row_outliers)
+        rows = dict(data.rows)
+        band = rows["band"].astype(np.int64)
+        f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(config.band_offset)[band]
+                               - GAIA_DR3.zero_point(band)))
+        rows["value"], rows["error"] = to_flux(rows["value"], rows["error"], Unit.relative_flux,
+                                               band, f_ref=f_ref)
+        sources.append(src)
+        all_rows.append(rows)
+        truths.append({**data.truth, "G": g_mag[j], "log_mass": star["m"],
+                       "log_luminosity": star["l"], "log_teff": star["tau"],
+                       "luminosity_outlier": bool(star["outlier"]),
+                       "mass_anchor": float(10 ** star["M_obs"]) if star["anchor"] else np.nan})
+        offset = sum(r["time"].size for r in all_rows[:-1])
+        outliers.append((data.outliers.rows + offset, data.outliers.types))
+
+    rows = {k: np.concatenate([r[k] for r in all_rows]) for k in all_rows[0]}
+    n = rows["time"].size
+    out_rows = np.concatenate([o[0] for o in outliers]).astype(np.int64)
+    out_types = np.concatenate([o[1] for o in outliers]).astype(object)
+    rows, out_rows = _spoil_and_shuffle(rows, out_rows, config, rng)
+    order = np.argsort(out_rows)
+    src_cols = {k: np.array([s.to_record()[k] for s in sources])
+                for k in ("source_id", "ra", "dec", "G", "bp_rp", "L", "Teff")}
+    systematics = {}
+    if drift is not None:
+        systematics["truth_drift"] = {"time": drift.t_grid, **{
+            f"drift_{b}": drift.values[i] for i, b in enumerate(("G", "BP", "RP"))}}
+    if clusters is not None:
+        systematics["truth_bad_epochs"] = {"center": clusters.centers,
+                                           "half_width": np.full(clusters.centers.size,
+                                                                 clusters.half_width),
+                                           **{f"shift_{b}": clusters.shifts[:, i]
+                                              for i, b in enumerate(("G", "BP", "RP"))}}
+    h = pop.hyper
+    attrs = dict(psi_mu_M=h.mu_M, psi_sig_M=h.sig_M, psi_f_numax=h.f[0], psi_f_dnu=h.f[1],
+                 psi_s_numax=h.s[0], psi_s_dnu=h.s[1], psi_eta=h.eta,
+                 amplitude_log_a0=pop.amplitude.log_a0, amplitude_slope=pop.amplitude.slope,
+                 amplitude_teff_exponent=pop.amplitude.teff_exponent,
+                 amplitude_scatter=pop.amplitude.scatter, n_rows_drawn=n)
+    truth = _table(truths)
+    for k in [k for k in truth if k.endswith("frequency")]:
+        truth[k] = per_day_to_microhertz(truth[k])          # human-facing files use µHz (M3 D5)
+    return Challenge(src_cols, rows, truth,
+                     dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs)
+
+
+def _spoil_and_shuffle(rows, out_rows, config, rng):
+    """Add unusable rows (NaN value, zero error, flagged unusable) and shuffle the row order."""
+    n = rows["time"].size
+    if config.n_unusable:
+        candidates = np.setdiff1d(np.arange(n), out_rows)
+        bad = rng.choice(candidates, config.n_unusable, replace=False)
+        for i, row in enumerate(bad):
+            kind = i % 3
+            if kind == 0:
+                rows["value"][row] = np.nan
+            elif kind == 1:
+                rows["error"][row] = 0.0
+            else:
+                rows["flag"][row] |= file_schema.FLAG_UNUSABLE
+    if config.shuffle:
+        perm = rng.permutation(n)
+        rows = {k: v[perm] for k, v in rows.items()}
+        new_position = np.empty(n, np.int64)
+        new_position[perm] = np.arange(n)
+        out_rows = new_position[out_rows]
+    return rows, out_rows
+
+
+def write_challenge(challenge: Challenge, directory) -> tuple[Path, Path]:
+    """Write the exchange light-curve file and its truth file; both are validated on writing."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    attrs = dict(file_kind="lightcurves", schema_version=file_schema.SCHEMA_VERSION,
+                 unit="gaia_flux", photometric_system=GAIA_DR3.name, time_scale="TCB",
+                 time_reference_jd=file_schema.TIME_REFERENCE_JD, producer=PRODUCER)
+    lc = write_tables(directory / "lightcurves.h5", attrs,
+                      {"sources": challenge.sources, "lightcurves": challenge.rows})
+    truth = write_truth(directory / "truth.h5", challenge.truth, lightcurve_sha256=sha256(lc),
+                        lightcurve_file=lc.name, producer=PRODUCER,
+                        outlier_rows=challenge.outlier_rows, extra_tables=challenge.systematics,
+                        extra_attrs=challenge.attrs,
+                        units={f"truth/{k}": file_schema.MICROHERTZ for k in challenge.truth
+                               if k.endswith("frequency")})
+    return lc, truth
+
+
+def make_self_challenge(directory, config: ChallengeConfig | None = None, seed: int = 0):
+    """Draw and write a self-challenge set (default config); returns the two paths."""
+    config = ChallengeConfig() if config is None else config
+    return write_challenge(draw_challenge(config, np.random.default_rng(seed)), directory)

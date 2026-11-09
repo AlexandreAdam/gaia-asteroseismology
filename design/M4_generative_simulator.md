@@ -271,3 +271,12 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   the existing EM E-step gives calibrated mass posteriors (z-scores mean < 0.05, std 1 ± 0.05) and
   outlier probabilities for the sampled stars: simulator and inference are one model. Default
   population: νmax ≈ 0.04–3.6 µHz (5–95 %), amplitudes ≈ 0.4–14 mmag, Teff ≈ 3400–4200 K.
+- 2026-11-08: M4.5 done. `validation/self_challenge.py` composes the two halves: population sample,
+  shared drift and bad epochs (drawn once), then per star DR4 epochs at a uniform sky position,
+  S1, S2 for blends, S4, row outliers; relative flux → Gaia flux from the star's mean magnitudes;
+  a few unusable rows; shuffled rows. Every component has a switch (`ChallengeConfig`;
+  `matching_inference()` turns off everything today's inference does not model). The truth file
+  carries star parameters (frequencies in µHz with `units`), outlier rows in file order, the
+  shared drift and bad epochs, and ψ as header attributes. 200 stars take < 1 s; the files pass
+  validation, clean-up (exactly the 6 unusable rows dropped) and reading. The validator caught a
+  float `source_id` in our own truth writer during development.
