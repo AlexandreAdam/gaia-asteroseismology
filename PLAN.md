@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.3 (nuisance terms; needs Q4, blend terms for every star or IPD-flagged only)
+- **Next task:** M5.3 (nuisance terms: FoV offsets, drift basis, IPD-based blend prior)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -322,7 +322,7 @@ explicit `rng`, and keeps the regression tests green.
 
 ### M5 Single-star pipeline
 Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipeline.md). Decisions
-D1–D9 accepted 2026-11-09; Q4 (blend terms for every star or IPD-flagged only) open until M5.3.
+D1–D9 accepted 2026-11-09; Q4 answered after study 10: blend columns on every star.
 The population side is M5b.
 
 **Every M5 task** updates the living note `notes/likelihood.tex` in the same commit as the code: the
@@ -337,7 +337,7 @@ motivation of each choice, with pointers to the module and its tests.
   outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests. Study 09: every
   error-scale and outlier dose back to the baseline at Λ > 3.
 - [ ] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
-  long-timescale drift term in every class (DP3, DP6). Needs Q4 settled first.
+  long-timescale drift term in every class (DP3, DP6). Blend columns on every star (Q4).
 - [ ] M5.4 Signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised;
   screen and refine; `LikelihoodGrid` (DP4, DP7 per star, DP9, DP13; closes M2 D1).
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
@@ -356,7 +356,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 |---|---|---|---|---|
 | DP1 | Underestimated errors: 10 % too small → 19 % false detections | σ² → s_b²σ² + j_b(Ω,G)²; s_b, j_b population-level; free signal amplitude (no plug-in excess variance) | decided (form); open: calibration route | quiet-star calibration on DR3 gives s_b to a few %; study 07 error-scale doses back to 5 % |
 | DP2 | Row outliers: 0.5 % → 34 % false detections | mixture likelihood, outlier rate ε population-level, EM with the GP; Student-t fallback | decided | outlier doses back to baseline; per-row γ_j calibrated |
-| DP3 | Blends: 2 % companion → 55 % false, at the scan-law frequencies | per-star harmonics K = 3 per FoV, marginalised (Woodbury); prior from DR3 IPD diagnostics; blend fraction population-level | decided (form); open: cost (all stars or IPD-flagged only) | blend doses back to baseline |
+| DP3 | Blends: 2 % companion → 55 % false, at the scan-law frequencies | per-star harmonics K = 3 per FoV and band, marginalised (Woodbury), on every star; broad default prior widened by the DR3 IPD diagnostics; scale and slope population-level | decided (study 10) | blend doses back to baseline |
 | DP4 | Q fixed or maximised biases νmax / overfits | marginalise Q on a log grid; prior p(Q | νmax, Teff) a population node | decided | study 07 Q diagnostic; no νmax bias vs Q |
 | DP5 | Colour unused | rank-1 multiband GP (G, BP, RP share transit times), band ratios r_b(Teff) | decided | instrumental vs stellar separation in study 07 |
 | DP6 | Shared drift fakes low-νmax detections | long-timescale term per star first, then population node d_b(t) | open (order) | drift doses back to baseline |
@@ -441,6 +441,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 | 2026-11-09 | HPC moves ahead of M8: studies run on a Slurm cluster through autoslurm once you have configured it; a JAX port of the likelihood is considered right after M5.4 (structure fixed), ahead of M9 | Studies already take ~1 h on 18 cores; DR4 is due in December 2026; porting the likelihood before its structure settles would mean porting it twice |
 | 2026-11-09 | M5.2 noise model: relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on leave-one-out residuals, ε = 2 %, width max(10σ, 0.3); per-band offsets become marginalised nuisance columns in every class (no centring); detection judged on evidence (Λ > 3), not on a percentile of the null (study 09) | Study 09: these bring every error-scale and outlier dose of study 07 back to the baseline; a coarse jitter grid, a non-robust band centring and a percentile threshold each reintroduced false detections |
+| 2026-11-09 | Blend columns on every star (M5 Q4): scan-angle harmonics in every class with a broad default prior, widened by the IPD statistics for flagged stars; scale and slope learned in M5b | Study 10: only this option removes blend false detections whatever Gaia's flag sensitivity (3 % vs 15–49 % for flag-only); cost about 6 points of νmax recovery on clean stars and 0.6 s per star |
 
 ## Done log
 

@@ -4,7 +4,7 @@
 **Accepted** (2026-11-09, M5.0). Opened after M4 closed (tag `m4`) and the misspecification note
 (`notes/misspecification.tex`) turned its findings into decision points DP1–DP14 (PLAN.md,
 "Decision points carried into M5 and later"). D1–D9 accepted with your answers to Q1–Q6: Q3 deferred
-(constant jitter for now), Q4 open (decided before M5.3), Q5 moved to M5b.
+(constant jitter for now), Q4 answered after study 10 (every star), Q5 moved to M5b.
 
 M5 turns a `LightCurveSet` into an estimates file with a likelihood that survives the
 misspecifications of study 07: a fitted error scale and jitter, a mixture outlier model, blends
@@ -134,8 +134,10 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 - **Q2 · Compute budget (D4).** *Answered:* ≤ 2 s per star on one core before JAX.
 - **Q3 · Error-scale and jitter calibration on DR3 quiet stars.** *Answered:* later, with the
   systematics fit after M5. M5 uses a constant jitter; the model accepts a map j(Ω, G) (D5).
-- **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** *Open*, an important
-  decision; settled before M5.3. Context prepared 2026-11-09 (below, "Q4 context").
+- **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** *Answered (2026-11-09,
+  after study 10):* every star. Scan-angle columns (K = 3 per FoV and band) in every class, a broad
+  prior by default, widened for stars the IPD statistics flag; the default scale and its dependence on
+  the diagnostics are population hyperparameters (M5b). Context and evidence below ("Q4 context").
 
 - **Q5 · The catch-all class.** *Moved to M5b.* Whether a broad free GP protects the other classes
   or competes with `sho` and `long_period` depends on the fixed points of the EM over class
@@ -272,3 +274,5 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   outlier dose. Lessons (in the likelihood note): nuisance grids must be fine at the refine; band
   centring must be robust, so per-band offsets become marginalised columns in every class (M5.3);
   detection is judged on evidence, not on a percentile of the null.
+- 2026-11-09: Q4 answered after study 10: blend columns on every star, broad default prior, widened
+  by the IPD statistics; scale and slope to M5b.
