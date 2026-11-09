@@ -1,8 +1,9 @@
 # M4 Generative simulator
 
 ## Status
-**Proposed** (2026-11-08). Opened after M3 closed (tag `m3`). Decisions D1–D8 and questions
-Q1–Q7 wait for review; no tasks are ticked until M4.0 accepts them.
+**Under review** (2026-11-08). Opened after M3 closed (tag `m3`). First review the same day:
+Q1–Q3, Q5, Q7 answered and D3–D5, D8 revised accordingly; D5 rewritten around one graphical model.
+Q4 (shared drift) and Q6 (amplitudes) still open. No tasks are ticked until M4.0 accepts D1–D8.
 
 M4 builds the generative model of Gaia light curves: who the stars are, what signal each one
 makes, what the instrument does to it, and what goes wrong with individual rows. It writes
@@ -115,9 +116,13 @@ colleague's files do it for us.
   - S2 follows the mechanism of Holl et al. (2023), not their measured statistics. A fraction of
     stars is "blended" (their own class flag in the truth), with separation and flux ratio drawn
     from a simple distribution.
-  - S3 is *population-level*: the same drift appears in every star at the same epochs. That makes
-    it estimable from many stars together, and it is the node φ_sys of the hierarchical graph
-    (held fixed until now). M4 simulates it; whether the inference learns it is Q4.
+  - S2's harmonic form is a mechanism-level model. Fitting its amplitudes and harmonic content to
+    DR3 epoch photometry of known blends, and preparing the same for DR4, is planned later (PLAN.md,
+    "Later milestones"; answer to Q1).
+  - S3 is *population-level*: the same drift d_b(t, G) appears in every star of band b and
+    magnitude range at the same epochs. It is the node φ_sys of the hierarchical graph (held fixed
+    until now). M4 simulates it as a shared node; learning it from the population is the leaning
+    of Q4, for a later milestone.
   - Magnitude-dependent effects (gating, window-class changes at G ≈ 11–13, right in our range)
     are parked: no generative form we trust yet.
 
@@ -132,20 +137,32 @@ colleague's files do it for us.
     hyperparameter, chooses the "physics branch" or another branch. This is the categorical you
     described, and it is the same structure as the outlier flag of the hierarchical model,
     extended from two states to one per class.
+  - π is learned from data, not fixed (answer to Q2). The simulator takes π as an input, with a
+    realistic default for bright luminous giants; inference may start from that guess or from a
+    high-entropy one. Learning π in the hierarchical model comes later (answer to Q3); M5 starts
+    with per-star model comparison.
   - The clean-up (M3) never touches these rows: outliers are part of the test. Only unusable
     rows (NaN, σ ≤ 0, flagged) are dropped.
 
-- **D5 · The population is drawn from the hierarchical model itself.**
-  - `simulation/star_populations.py` draws (M, L, Teff) → (νmax, Δν) through
-    `population_inference/scaling_relations.py`, with the same scatters, offsets and outlier
-    fraction as the hierarchical prior. So the simulator and the prior cannot drift apart, and a
-    hyperparameter set ψ fully specifies a simulated population.
-  - *Layering:* `simulation/` is before `population_inference/`, so it may not import it. The
-    scaling relations and solar references used by both move down to `stars/` (or a new
-    `stars/scaling_relations.py`), and `population_inference/` imports them. This partly reverses
-    M2b D2; see Q5.
-  - Amplitudes follow a scaling relation (A ∝ νmax^−α, Teff-dependent) instead of a fixed `amp`,
-    so S/N is realistic across νmax.
+- **D5 · One graphical model; the simulator samples it, the inference evaluates it.**
+  - The hierarchical model and the simulator are the same joint distribution
+    p(ψ, θ, D) = p(ψ) Π_n p(θ_n | ψ) p(D_n | θ_n, φ_sys), seen from two sides: the simulator draws
+    from it, the inference conditions on D. Misspecification is then explicit: it is the set of
+    nodes the simulator runs in a richer setting than the inference.
+  - The graph splits in two halves along the layering, each half both samples and evaluates:
+    - **population half**, in `population_inference/` (answer to Q5: physical relations stay
+      there): p(θ_n | ψ), i.e. (M, L, Teff) → (νmax, Δν), class z ~ Cat(π), amplitudes, Gaia
+      luminosity outliers. Its model object gets `sample(ψ, n, rng)` next to its existing
+      log-density.
+    - **star half**, in `simulation/` (and `stars/`): p(D_n | θ_n, φ_sys), i.e. signal by class,
+      sampling, systematics, noise, row outliers. Its inference counterpart is the likelihood in
+      `star_inference/`.
+  - The full joint draw composes the two halves, so it lives where both may be imported:
+    `validation/self_challenge.py` (rank 6). SBI (M10) uses the same composition.
+  - Every node is a small object with explicit parameters, a `sample` and, where tractable, a
+    `log_prob`, so nodes can be swapped or made richer later without touching the others
+    (answer to Q7: modular now, extended when the colleague's files arrive).
+  - Amplitudes are a node of the population half (Q6, open).
 
 - **D6 · Q and amplitude are truth parameters, and candidates for estimates.**
   - Truth records Q, the mode amplitude, the granulation parameters, the class and the
@@ -167,51 +184,48 @@ colleague's files do it for us.
   - `systematics.py`: S1–S4;
   - `outliers.py`: row outliers and heavy-tailed noise;
   - `star_populations.py`: extended (D5), with the class mixture;
-  - `challenge.py`: assemble everything into an exchange file and a truth file through
-    `observations/hdf5_files.py`;
+  - `star_data.py`: the star half of D5, (θ_n, epochs, φ_sys, rng) → rows of all bands;
+  - the joint draw and the challenge files (exchange + truth through `observations/hdf5_files.py`)
+    go in `validation/self_challenge.py`, which may import both halves (D5);
   - `light_curves.py` keeps the exact GP draw.
   Every function takes an explicit `rng`, and vectorises over stars where it can (SBI, M10).
 
 ## Open questions (for you)
-- **Q1 · Which systematics in v1?** The proposal is S1–S4. Is S2 with harmonics up to K = 3 and
-  per-FoV amplitudes the right level of realism, or should we first fit its form to DR3 epoch
-  photometry of known blends (which needs the DR3 fixture, now in M5)?
-- **Q2 · Which star classes, and in what proportions?** The proposal is the five of D2. Proportions
-  matter for false-positive rates. Should round 1 of the self-challenge use "realistic" mixture
-  weights (most stars at G < 13 among luminous giants are LPVs or solar-like) or equal weights to
-  test each branch?
-- **Q3 · How far into the inference does the categorical go in M5?** Options: (a) per-star model
-  comparison (solar-like vs `sho` vs `sinusoid` vs `long_period` vs `constant`), reported as
-  `log_bayes_factor`; (b) the class mixture inside the hierarchical model, with π learned.
-  (a) first, (b) later, seems natural.
-- **Q4 · Shared systematics (S3) in the inference.** Simulating a drift common to all stars is
-  easy. Learning it is a population-level problem: one more hierarchical node, fitted from many
-  stars at once. Do we want that as a goal (it fits the 10⁸-star picture), or treat S3 per star
-  as a long-timescale GP term?
-- **Q5 · Moving the scaling relations below `simulation/`.** D5 needs the generator and the prior
-  to share the relations. That means `stars/scaling_relations.py` (solar references, the M, L, T
-  relations) imported by both, undoing part of M2b D2. Alternatively the generator takes the
-  relation matrix as plain numbers passed in by the caller. Preference?
-- **Q6 · Realistic amplitudes and noise.** Today `amp` is a free number. Which amplitude relation
-  should we adopt (A(νmax, Teff) from Kepler giants, extrapolated to luminous giants)? This sets
-  the S/N of every star and hence every recovery fraction.
-- **Q7 · What will the colleague simulate?** Waveforms (sinusoid, SHO, …), outlier types, his own
-  systematics or none. The kit asks him; his answer may reorder M4's priorities.
+- **Q1 · Which systematics in v1?** *Answered:* S1–S4, with S2 as a harmonic series per FoV.
+  Fitting S2 to DR3 blends, and preparing it for DR4, is a later task (PLAN.md note).
+- **Q2 · Which star classes, and in what proportions?** *Answered:* the five of D2, with a realistic
+  mixture by default; π is learned from data (start from a realistic or a high-entropy guess).
+- **Q3 · How far into the inference does the categorical go in M5?** *Answered:* per-star model
+  comparison first; the class mixture in the hierarchical model later.
+- **Q4 · Shared systematics (S3) in the inference.** *Leaning:* population level (one node d_b(t)
+  shared by all stars, learned from many stars together), in a later milestone; M4 simulates it.
+  To confirm after the explanation in the review.
+- **Q5 · Where do the physical relations live?** *Answered:* in `population_inference/`. D5 now
+  composes the two halves of the graph in `validation/` instead of moving relations down.
+- **Q6 · Realistic amplitudes and noise.** *Open.* Options under consideration: (a) a fixed
+  relation A(νmax, Teff) from Kepler giants, extrapolated; (b) the same relation with free
+  coefficients as population hyperparameters, learned like π; (c) a relation calibrated on
+  OGLE/ASAS-SN semi-regular giants, which overlap our range. Needed by M4.4, not by M4.1–M4.3
+  (amplitude is a plain parameter there).
+- **Q7 · What will the colleague simulate?** *Answered:* not needed now. Build modular nodes;
+  extend them when his files arrive.
 
 ## Proposed tasks (once D1–D8 are accepted)
-- M4.0 Review and accept D1–D8; answer Q1–Q6.
+- M4.0 Review and accept D1–D8 (Q4 and Q6 may stay open: Q4 is for a later milestone, Q6 is
+  needed by M4.4).
 - M4.1 `simulation/waveforms.py`: the `Signal` protocol and the five classes, per band. *Done
   when:* each class draws at any epochs, its PSD (GP classes) or amplitude (deterministic) matches
   its truth, and band ratios hold.
-- M4.2 `simulation/systematics.py`: S1–S4 as functions of (f, ψ, t, G, pair geometry). *Done
+- M4.2 `simulation/systematics.py` and `simulation/star_data.py`: S1–S4 as functions of (f, ψ, t, G, pair geometry). *Done
   when:* a test shows S2's periodogram peaks at the scanning-law combination frequencies
   predicted from ψ(t), with no frequency put in by hand.
 - M4.3 `simulation/outliers.py`: row outliers, heavy tails, error scaling; every outlier row in
   the truth.
-- M4.4 Population and class mixture (D5): draws from the hierarchical model's relations;
-  amplitudes from Q6.
-- M4.5 `simulation/challenge.py`: a self-challenge set (exchange + truth files) that validates,
-  cleans and reads through M3 exactly like the colleague's files.
+- M4.4 Population half (D5): `sample(ψ, n, rng)` in `population_inference/` for (M, L, Teff) →
+  (νmax, Δν), class z ~ Cat(π), amplitudes (Q6), Gaia outliers; a test that samples and the
+  existing log-density agree.
+- M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth
+  files) that validates, cleans and reads through M3 exactly like the colleague's files.
 - M4.6 `studies/07_misspecification.py` and a section in the notes: the misspecification matrix
   of D1 with the current inference (sinusoid least squares, template GP with and without
   regressors), alias maps by νmax and sky position, and the Q diagnostic of D6.
@@ -230,3 +244,7 @@ colleague's files do it for us.
 - 2026-11-08: document opened; P1–P7, decisions D1–D8 proposed, questions Q1–Q7. Draws on the
   seismology and hierarchical notes, Holl et al. (2023) on scan-angle signals, and Eyer et al.
   (2023) on residual DR3 systematics.
+- 2026-11-08: first review. Q1 (harmonic S2 now, DR3/DR4 fit later), Q2 (realistic mixture, π
+  learned), Q3 (class mixture later), Q5 (relations stay in `population_inference/`), Q7 (modular,
+  extend later) answered. D5 rewritten: one graphical model, two halves, composed in
+  `validation/`. Q4, Q6 open.
