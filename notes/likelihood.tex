@@ -62,7 +62,8 @@ section & content & status \\
 \ref{sec:bands} & three bands, one signal (exact reduction) & M5.1, implemented \\
 \ref{sec:cost} & what it costs per star & M5.1, measured \\
 \ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
--- & nuisance: FoV, scan-angle harmonics, drift & M5.3 \\
+\ref{sec:blends} & blends: scan-angle columns for every star? & M5.3 groundwork, measured \\
+-- & nuisance: FoV, drift; the blend decision applied & M5.3 \\
 -- & signal classes, $Q$, amplitude, evidences & M5.4 \\
 \bottomrule
 \end{tabular}
@@ -437,6 +438,125 @@ multiplicative by construction, the relative form did better (at errors $\times2
 93\% at the percentile threshold). Real data will mix both; the decision between them, or both at once, is left
 to the population fit (M5b), where the error scale $s_b$ becomes a shared parameter.
 
+
+%======================================================================
+\section{Blends: scan-angle columns for every star, or only for flagged ones?}\label{sec:blends}
+
+\subsection{The question}
+The misspecification note showed that a companion inside Gaia's window produces a scan-angle signal that
+the scanning law turns into false peaks at $f_{\rm prec}\pm n$/yr and $2f_{\rm prec}\pm n$/yr, inside our
+$\numax$ range, even when the companion carries only 2\% of the flux. Section~\ref{sec:nuisance} gives the
+remedy: the harmonic series is linear in its coefficients,
+\begin{equation}
+\Delta_{\rm S2}(\psi_j,f_j,b_j)=\sum_{k=1}^{K}\big[A_{f_jb_jk}\cos2k\psi_j+B_{f_jb_jk}\sin2k\psi_j\big],
+\qquad A,B\sim\N(0,\tau^2),
+\label{eq:blendcols}
+\end{equation}
+so $K=3$ harmonics per field of view and band are $36$ columns, marginalised by Woodbury. The open
+question of the M5 design (Q4) is \emph{for which stars}: every star (costing $\approx0.6$\,s each,
+Sec.~\ref{sec:cost}), or only those Gaia's image diagnostics flag as possible doubles.
+
+\begin{physics}
+What the diagnostics measure. For each source, Gaia DR3 publishes how the goodness of fit of its image
+model varies with the scan direction (\code{ipd\_gof\_harmonic\_amplitude} and its phase, the position angle of
+a pair modulo $180^\circ$), the fraction of windows with a second peak (\code{ipd\_frac\_multi\_peak}), and the
+astrometric RUWE. A large harmonic amplitude is the image-level signature of exactly the mechanism of
+Eq.~\ref{eq:blendcols}. Among 11\,516 bright luminous giants of DR3 ($G<13$, $BP-RP>1.4$, $M_G<-1$; a
+3\% random subsample), 2.9\% have an amplitude above 0.1, 2.3\% a multi-peak fraction above 10\%, 4.6\%
+RUWE above 1.4 (inflated for giants by their large, variable surfaces), and 9.3\% at least one of these.
+What is not known is how faint a companion they can catch.
+\end{physics}
+
+\subsection{The experiment (study 10)}
+Study~07's blend sets have every star blended with a companion of flux ratio $q\in\{0.02,0.05,0.1,0.3\}$ at
+$\rho\sim\mathcal{U}(0.1'',0.5'')$; the baseline has none. Every star is analysed in three bands with the
+relative jitter of Sec.~\ref{sec:noise} marginalised, per-band offsets marginalised as columns
+(Sec.~\ref{sec:noise_results}, lesson 2), and the template's amplitude free. Three variants differ only in
+the blend columns: none, columns with a narrow prior ($\tau=0.003$), columns with a broad prior
+($\tau=0.03$). The constant star of the comparison carries the same columns, so that
+$\Lambda=\log p(y\mid\text{template})-\log p(y\mid\text{constant})$ compares like with like (the shared
+nuisance rule, DP9). Detection: $\Lambda>3$.
+
+Instead of inventing a model for Gaia's diagnostic, the flag is treated as catching companions above an
+unknown flux ratio $q_{\rm det}$. Since each set has one $q$, the options are combinations of the variants:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{flag-only}: no columns where unflagged ($q<q_{\rm det}$), broad prior where flagged;
+\item \emph{every star, IPD prior}: narrow prior where unflagged, broad where flagged;
+\item \emph{every star, broad prior}: the broad prior everywhere.
+\end{itemize}
+
+\subsection{Results}
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+& \multicolumn{3}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
+set & no columns & $\tau=0.003$ & $\tau=0.03$ \\
+\midrule
+baseline (no blends) & \blendFalseNoneBase/\blendDetNoneBase/\blendRecNoneBase & \blendFalseFloorBase/\blendDetFloorBase/\blendRecFloorBase & \blendFalseBroadBase/\blendDetBroadBase/\blendRecBroadBase \\
+$q=0.02$ & \blendFalseNoneQA/\blendDetNoneQA/\blendRecNoneQA & \blendFalseFloorQA/\blendDetFloorQA/\blendRecFloorQA & \blendFalseBroadQA/\blendDetBroadQA/\blendRecBroadQA \\
+$q=0.05$ & \blendFalseNoneQB/\blendDetNoneQB/\blendRecNoneQB & \blendFalseFloorQB/\blendDetFloorQB/\blendRecFloorQB & \blendFalseBroadQB/\blendDetBroadQB/\blendRecBroadQB \\
+$q=0.1$ & \blendFalseNoneQC/\blendDetNoneQC/\blendRecNoneQC & \blendFalseFloorQC/\blendDetFloorQC/\blendRecFloorQC & \blendFalseBroadQC/\blendDetBroadQC/\blendRecBroadQC \\
+$q=0.3$ & \blendFalseNoneQD/\blendDetNoneQD/\blendRecNoneQD & \blendFalseFloorQD/\blendDetFloorQD/\blendRecFloorQD & \blendFalseBroadQD/\blendDetBroadQD/\blendRecBroadQD \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+mean false detections over the blend sets & $q_{\rm det}=0.02$ & $0.05$ & $0.1$ & $0.3$ \\
+\midrule
+no columns & 64\% & 64\% & 64\% & 64\% \\
+flag-only & 3\% & 15\% & 29\% & 49\% \\
+every star, IPD prior & 3\% & 4\% & 14\% & 27\% \\
+every star, broad prior & 3\% & 3\% & 3\% & 3\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{b01_blend_terms.pdf}
+\caption{Study 10. False detections (left), true detections (middle) and $\numax$ recovery (right) against the
+companion's flux ratio, for the three variants; dotted: the baseline (no blends) of each variant.}
+\label{fig:blends}
+\end{figure}
+
+\subsection{Reading}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Without columns, blends are the largest source of false detections we have measured}
+  (49--79\%), and they cost $\numax$ recovery on real oscillators too (25--48\% against 64\%), because the
+  false peaks compete with the real ones.
+\item \textbf{A broad prior on every star removes them, whatever the diagnostics' sensitivity}, and restores
+  recovery on blended stars to 47--59\%. Its price falls on clean stars: recovery \blendRecNoneBase\ $\to$
+  \blendRecBroadBase\% (about two standard errors) and detection \blendDetNoneBase\ $\to$ \blendDetBroadBase\%,
+  because 36 columns with power at the scanning-law frequencies absorb part of any real signal there and
+  charge an Occam factor everywhere.
+\item \textbf{A narrow prior only absorbs the faintest companions.} The options that rely on the flag for the
+  rest are only as good as the flag, and the flag's sensitivity to faint companions is the unknown.
+\item \textbf{At $q=0.3$ even $\tau=0.03$ is too narrow} (\blendFalseBroadQD\% false detections): the
+  harmonic amplitudes of a strong blend exceed the prior. A strong blend is also the case the diagnostics flag
+  most reliably, so the diagnostics are most useful to \emph{widen} the prior, not to switch columns off.
+\end{enumerate}
+
+\begin{physics}
+Why does the prior scale matter so much? From Sec.~\ref{sec:nuisance}, each column costs
+$\tfrac12\log(\tau^2/v_{\rm post})$ when unused and can absorb a signal only up to a few $\tau$. A companion of
+flux ratio $q$ at $0.1$--$0.5''$ moves in and out of a $0.71''$-wide window; for the simulator's window
+model the harmonic amplitudes come out at about $0.1q$ (e.g.\ $a_1\approx-0.04$ for $q=0.5$, $\rho=0.3''$):
+$\sim5\times10^{-3}$ for $q=0.05$, $\sim3\times10^{-2}$ for $q=0.3$, right at $\tau=0.03$. The prior scale is a
+physical statement about how strong a blend can be, and a single value cannot be right for all companions;
+a scale that grows with the image diagnostics is the natural per-star prior, and its default (the floor) and
+slope are population hyperparameters, learned in M5b.
+\end{physics}
+
+\paragraph{Proposed decision (pending your review).} Blend columns on every star; a broad prior by default;
+the IPD statistics widen the prior for flagged stars rather than switching columns off for the others; the
+default scale and its dependence on the diagnostics become population hyperparameters (M5b). Two parts of the
+pipeline still to come can win back part of the cost on clean stars: the band ratios (a blend's colour is the
+companion's, not the pulsation's) and the class evidences (M5.4).
 
 %======================================================================
 \section{What it costs}\label{sec:cost}

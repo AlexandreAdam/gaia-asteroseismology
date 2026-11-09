@@ -204,6 +204,8 @@ def main():
     for ax, lab in zip(axes, (r"constant stars detected [\%]", r"solar-like stars detected [\%]",
                               r"$\nu_{\max}$ recovered [\%]"), strict=True):
         ax.set_xscale("log")
+        ax.set_xticks(qs, [f"{q:g}" for q in qs])
+        ax.minorticks_off()
         ax.set_xlabel("companion flux ratio $q$")
         ax.set_ylabel(lab)
         ax.set_ylim(0, 100)
