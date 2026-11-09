@@ -135,16 +135,73 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 - **Q3 · Error-scale and jitter calibration on DR3 quiet stars.** *Answered:* later, with the
   systematics fit after M5. M5 uses a constant jitter; the model accepts a map j(Ω, G) (D5).
 - **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** *Open*, an important
-  decision that needs more context; settled before M5.3. Context to prepare: what the IPD
-  diagnostics measure and how often they flag luminous giants at G < 13; the cost of the blend
-  columns in the refine (measured in M5.1: about +0.6 s per star for all 36 harmonic columns, total
-  1.5 s, within budget); and the false-negative risk of skipping unflagged stars.
+  decision; settled before M5.3. Context prepared 2026-11-09 (below, "Q4 context").
+
 - **Q5 · The catch-all class.** *Moved to M5b.* Whether a broad free GP protects the other classes
   or competes with `sho` and `long_period` depends on the fixed points of the EM over class
   weights; M5b first builds intuition on those fixed points under the different modelling choices.
   M5 computes evidences for the five classes of the simulator only.
 - **Q6 · Drift in M5 (DP6).** *Answered:* a long-timescale term per star in every class now; the
   population node d_b(t) in M5b.
+
+## Q4 context: blend terms for every star, or only IPD-flagged ones?
+
+**What the IPD diagnostics measure** (Gaia (E)DR3 `gaia_source`, per source, over all transits):
+- `ipd_gof_harmonic_amplitude`: amplitude of the variation of the image-fit goodness of fit (log of
+  the reduced χ²) with the scan position angle; `ipd_gof_harmonic_phase` its phase, i.e. the
+  position angle of a pair modulo 180°. A large amplitude means the image is not one point source in
+  some scan directions: the signature of a partially resolved pair, the mechanism of S2. Literature
+  cuts around 0.1 separate single stars from candidate doubles (e.g. Gaia Catalogue of Nearby Stars
+  work), with the caveat that a hard cut also removes some real binaries.
+- `ipd_frac_multi_peak`: percentage of windows where the image fit found a second peak (a resolved
+  double); `ipd_frac_odd_win`: percentage of windows disturbed by another source.
+- `ruwe`: the astrometric fit's renormalised unit weight error; > 1.4 flags a poor single-star fit.
+  For luminous giants it is also inflated by photocentre motion of large, variable, convective
+  surfaces, so it is not a clean blend flag for our targets.
+- Holl et al. (2023) attribute DR3's spurious periods mostly to fixed-orientation pairs closer than
+  0.5″ and give dedicated statistics (`gaia_dr3.vari_spurious_signals`).
+
+**How often they fire on our targets.** DR3 query, 2026-11-09: G < 13, BP − RP > 1.4, ϖ/σ_ϖ > 5,
+M_G < −1 (via ϖ < 10^((9 − G)/5)), `random_index` < 6×10⁷ (a ~3 % random subsample): 11 516 stars.
+
+| statistic | fraction |
+|---|---|
+| harmonic amplitude > 0.05 / > 0.1 / > 0.2 | 13.1 % / 2.9 % / 0.5 % (median 0.017, 99th percentile 0.15) |
+| multi-peak fraction > 0 / > 10 % | 31.4 % / 2.3 % |
+| odd-window fraction > 0 | 0.2 % |
+| RUWE > 1.4 | 4.6 % |
+| any of (amplitude > 0.1, multi-peak > 10 %, RUWE > 1.4) | 9.3 % |
+
+Weak trends: multi-peak flags rise near the Galactic plane (|b| < 5°: 4.1 %), RUWE rises at high
+latitude (nearer, brighter giants: 8 % at |b| > 30°), and all flags rise for the brightest stars
+(G < 9: 12.8 % any).
+
+**What each option costs or risks.**
+- *Every star* (blend columns in the refine for all stars, prior scale from the IPD statistics):
+  +0.6 s per star (study 08: 0.9 → 1.5 s, within the 2 s budget). Risk: 36 harmonic columns have
+  power at the scanning-law frequencies (0.13–0.4 µHz for the 31.5-day revisit and its sidebands),
+  inside our νmax range; marginalised with a proper prior they cost an Occam factor where unused and
+  could absorb part of a real mode at those frequencies (lost sensitivity, not false detections).
+- *IPD-flagged only* (~9 % of stars by the cuts above): 0.06 s per star on average. Risk: missed
+  blends. Study 07 found that even a companion at 2 % of the flux produces false detections in 55 %
+  of constant stars; whether the IPD statistics flag a 2 % companion at 0.1–0.5″ is not established
+  (the harmonic amplitude scales with the companion's flux, and faint companions likely sit in the
+  unflagged bulk). A missed blend is a false detection at the scanning-law frequencies, which feeds
+  the population prior.
+
+**A third option: one model, the prior does the selection.** Blend columns for every star, with a
+prior scale that is a function of the IPD statistics and a floor, τ_n = max(τ_floor, c ·
+amplitude_n): broad for flagged stars, narrow but non-zero for the rest. The marginal likelihood then
+decides per star (Occam), there is no hard cut to miss faint blends, and τ_floor and c become
+population hyperparameters (the blend fraction and amplitude distribution of DP3) learned in M5b.
+The cost is the same as "every star".
+
+**What would settle it** (a short M5.3 experiment, ~1 h, before the decision is final): study 07's
+blend dose sets and the baseline with (a) no blend columns, (b) columns for every star with the
+IPD-based prior, (c) columns only where a simulated IPD flag fires. False detections on the blend
+doses measure (c)'s miss rate; recovery on the baseline measures the sensitivity (b) loses. The
+simulator would need an IPD amplitude per blended star (a function of ρ and q from the window
+model), which is the missing link between Gaia's flags and our blend parameters.
 
 ## Proposed tasks (once D1–D9 are accepted)
 - M5.0 Review and accept D1–D9; answer Q1–Q6. *Done (Q4 open until M5.3).*
