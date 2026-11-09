@@ -276,3 +276,8 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   detection is judged on evidence, not on a percentile of the null.
 - 2026-11-09: Q4 answered after study 10: blend columns on every star, broad default prior, widened
   by the IPD statistics; scale and slope to M5b.
+- 2026-11-09: M5.3 done. `nuisance_models.py`: band offsets, FoV offsets, blend harmonics with
+  τ = max(τ₀, κ A_IPD), drift basis (cosine series, M = 8 per band), `standard_nuisance` (66 columns).
+  Study 10 (blends) decided Q4; study 11 (drift): the per-star basis removes drifts up to ~5×10⁻⁴ at no
+  cost on clean stars, but not faster/larger ones, which a single star cannot tell from red noise; the
+  population node d_b(t) of M5b is required, as planned (DP6).

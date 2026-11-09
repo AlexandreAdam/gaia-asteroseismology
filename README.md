@@ -77,6 +77,7 @@ Run the steps in order from the repo root:
 | `python studies/04_single_star_recovery.py` | m01–m05: ν_max / Δν recovery vs period, S/N, prior width; cache `data/seismo_mc.pkl` | ~8 min on 16 cores |
 | `python studies/05_hierarchical_likelihood_grids.py` | 2D (ν_max, Δν) likelihood grids for 3600 giants; cache `data/hier_grids.pkl` | ~10 min on 16 cores |
 | `python studies/06_hierarchical_inference.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
+| `python studies/11_drift_terms.py [--rerun]` | d01: per-star drift basis on study 07's drift doses; cache `data/drift_terms.pkl` | ~20 min on 18 cores |
 | `python studies/10_blend_terms.py [--rerun]` | b01: blend columns never, for flagged stars, or for every star (M5 Q4); cache `data/blend_terms.pkl` | ~30 min on 18 cores |
 | `python studies/09_noise_model.py [--rerun]` | n01: error-scale and outlier doses of study 07 with the M5 noise model; cache `data/noise_model.pkl` | ~1 h on 18 cores |
 | `python studies/08_likelihood_cost.py` | l01: cost of one likelihood evaluation and of the two-stage evaluation per star | ~5 s |

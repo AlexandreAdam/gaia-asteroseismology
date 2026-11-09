@@ -1,5 +1,6 @@
 """Nuisance columns (M5.3 groundwork)."""
 import numpy as np
+import pytest
 
 from gaia_asteroseismology.simulation.systematics import ScanAngleSignal
 from gaia_asteroseismology.star_inference.marginal_likelihood import (
@@ -78,3 +79,40 @@ def test_empty_and_sum():
     e = Columns.empty(4)
     c = e + band_offsets([0, 1, 0, 1])
     assert c.p == 2 and c.prior_var.shape == (2,)
+
+
+def test_blend_prior_scale_widens_with_the_ipd_amplitude():
+    from gaia_asteroseismology.star_inference.nuisance_models import blend_prior_scale
+    assert blend_prior_scale() == blend_prior_scale(np.nan) == 0.03
+    assert blend_prior_scale(0.02) == 0.03
+    assert blend_prior_scale(0.5) == pytest.approx(0.15)
+
+
+def test_fov_offsets_per_band():
+    from gaia_asteroseismology.star_inference.nuisance_models import fov_offsets
+    c = fov_offsets(band=[0, 0, 1, 1, 2], fov=[1, 2, 1, 2, 2])
+    assert c.names == ("fov2_band0", "fov2_band1")      # band 2 has no FoV-1 row: no column
+    np.testing.assert_array_equal(c.X[:, 0], [0, 1, 0, 0, 0])
+
+
+def test_drift_basis_represents_a_slow_drift():
+    """A slow drift (600 d) is mostly captured; faster drifts are the population node's job (M5b)."""
+    from gaia_asteroseismology.simulation.systematics import SharedDrift
+    from gaia_asteroseismology.star_inference.nuisance_models import drift_basis
+    rng = np.random.default_rng(3)
+    t = np.sort(rng.uniform(1700, 3700, 90))
+    drift = SharedDrift.draw(rng, rms=1e-3, timescale=600.0)
+    band = np.zeros(t.size, int)
+    d = drift.evaluate(t, band)
+    X = np.column_stack([np.ones(t.size), drift_basis(t, band, n_drift=8).X])
+    beta, *_ = np.linalg.lstsq(X, d, rcond=None)
+    assert np.std(d - X @ beta) < 0.45 * np.std(d)
+
+
+def test_standard_nuisance_column_count():
+    from gaia_asteroseismology.star_inference.nuisance_models import standard_nuisance
+    band, fov, psi, rng = rows()
+    t = np.repeat(np.sort(rng.uniform(1700, 3700, band.size // 3)), 3)
+    c = standard_nuisance(t, band, fov, psi)
+    assert c.p == 3 + 3 + 36 + 24
+    assert np.all(c.prior_var > 0)
