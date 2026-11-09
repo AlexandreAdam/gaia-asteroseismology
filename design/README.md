@@ -10,6 +10,7 @@ open questions while they are still open.
 | M2 Reorganize into subpackages | [M2_reorganization.md](M2_reorganization.md) | done (tag `m2`) |
 | M2b Restructure the package by use | [M2b_restructure.md](M2b_restructure.md) | done (tag `m2b`) |
 | M3 Data contract | [M3_data_contract.md](M3_data_contract.md) | done (tag `m3`; hand-off open) |
+| M4 Generative simulator | [M4_generative_simulator.md](M4_generative_simulator.md) | proposed |
 
 ## Rules
 - Open a document at the start of a milestone, before its first task. Name it `Mx_<topic>.md`.
