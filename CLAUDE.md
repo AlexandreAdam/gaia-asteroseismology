@@ -19,6 +19,7 @@ first paper.
   with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against
   `tests/golden_numbers_cached.json`. Refreeze only on purpose: `python tests/update_golden.py [--cached]`.
 - Lint: `ruff check src tests studies`
+- Check a data file: `gaia-seismo validate FILE`
 - Notes: `cd notes && latexmk -pdf <name>.tex`
 
 ## Conventions

@@ -10,6 +10,7 @@ photometric_systems   Band, PhotometricSystem, the Gaia DR3 system
 unit_conversions      Gaia flux ↔ Vega/AB magnitude ↔ Jy ↔ relative flux, with errors
 file_schema           schema v1 of the light-curve, truth and estimates files (stdlib only)
 cleaning              clean-up of raw rows: drop unusable rows, group by star, report
+file_validation       structural checks of the files; the `gaia-seismo validate` CLI
 
 The HDF5 file contract (M3) lives here too and, like these modules, imports nothing from the
 star models, simulation or inference code.

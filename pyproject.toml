@@ -19,6 +19,9 @@ dependencies = [
     "h5py>=3.10",
 ]
 
+[project.scripts]
+gaia-seismo = "gaia_asteroseismology.observations.file_validation:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
