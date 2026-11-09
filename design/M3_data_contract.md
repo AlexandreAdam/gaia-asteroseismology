@@ -93,7 +93,7 @@ D1–D8 **accepted** 2026-11-08 (M3.0).
 - **D4 · Time: TCB or TDB days since a declared origin.** The root attribute `time_scale` is
   `"TCB"` or `"TDB"`; `time_reference_jd` is the Julian date of t = 0 in that scale (ours is
   2455197.5, 2010.0; a file in BJD uses 0.0). The reader converts to TCB days since 2010.0 with
-  the exact linear relation of IAU 2006 Resolution B3 (TCB − TDB ≈ 16 s over the mission). Other
+  the exact linear relation of IAU 2006 Resolution B3 (TCB − TDB = 18–21 s over the mission). Other
   scales (UTC, TT) are rejected. Simulated times with no physical clock declare TCB and our origin.
 
 - **D5 · Truth and estimates files: flat tables keyed by `source_id`, frequencies in µHz.**

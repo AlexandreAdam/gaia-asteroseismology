@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.4 (`observations/hdf5_files.py`)
+- **Next task:** M3.5 (hand-off kit)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -271,7 +271,7 @@ green.
   structural rule of D3–D6 and D8, each failure one clear line (what, where, how to fix); counts
   of rows the clean-up will drop as warnings. *Done when:* a gallery of broken files (one defect
   each) produces exactly the expected messages, and valid files pass.
-- [ ] M3.4 `observations/hdf5_files.py`: read an exchange or clean file (validate → clean →
+- [x] M3.4 `observations/hdf5_files.py`: read an exchange or clean file (validate → clean →
   time to TCB 2010.0 → `LightCurveSet`, `Source`s, report; a slice of stars from a clean file);
   write a clean file; read and write truth and estimates tables (µHz on disk). *Done when:* round
   trips preserve every `(source_id, transit_id, band)`, value, unit and `f_ref`; an interleaved
@@ -373,6 +373,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M3.1 schema v1 as stdlib-only data, rendered to Markdown | see `git log --grep "^M3.1:"` |
 | 2026-11-08 | M3.2 clean-up on plain arrays (five rules, grouping, transit ids, report) | see `git log --grep "^M3.2:"` |
 | 2026-11-08 | M3.3 validator (gallery of 23 single defects) and `gaia-seismo validate` | see `git log --grep "^M3.3:"` |
+| 2026-11-08 | M3.4 reader/writer (exchange and clean layouts, TDB→TCB checked against astropy, truth/estimates in µHz) | see `git log --grep "^M3.4:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

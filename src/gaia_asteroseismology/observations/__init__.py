@@ -11,9 +11,10 @@ unit_conversions      Gaia flux ↔ Vega/AB magnitude ↔ Jy ↔ relative flux, 
 file_schema           schema v1 of the light-curve, truth and estimates files (stdlib only)
 cleaning              clean-up of raw rows: drop unusable rows, group by star, report
 file_validation       structural checks of the files; the `gaia-seismo validate` CLI
+hdf5_files            read (validate → clean → convert) and write light-curve, truth, estimates files
 
-The HDF5 file contract (M3) lives here too and, like these modules, imports nothing from the
-star models, simulation or inference code.
+The file contract (M3: the last four modules) imports nothing from the star models, simulation
+or inference code; ``file_schema`` imports only the standard library.
 """
 from .epochs import Epochs, Sampler
 from .lightcurve import LightCurve

@@ -17,6 +17,18 @@ Time
 Times are TCB days since 2010-01-01T00:00 (JD 2455197.5), the Gaia convention. Gaia's on-board
 mission time (OBMT, in 6 h revolutions) converts with ``obmt_to_tcb``.
 
+Files may give times in TDB (design M3, D4). IAU 2006 Resolution B3 defines
+
+    TDB = TCB − L_B (JD_TCB − T₀) × 86 400 s + TDB₀,
+
+with L_B = 1.550519768 × 10⁻⁸, T₀ = 2443144.5003725, TDB₀ = −6.55 × 10⁻⁵ s. It is linear, so
+it inverts exactly: with R = JD_ref of our origin and Δ = JD_TDB − R,
+
+    JD_TCB − R = (Δ + L_B (R − T₀) − TDB₀ / 86 400) / (1 − L_B).
+
+TCB runs ahead of TDB by 18–21 s over the Gaia mission. :func:`to_reference_time` converts days
+since any origin, in TCB or TDB, to our time.
+
 Power spectral density
 ----------------------
 A stationary process with autocovariance k(τ) has a **one-sided PSD in cycles per day**,
@@ -51,6 +63,7 @@ code                            math         meaning
 ``PSD_NORM``                    √(8π)        celerite S(ω) → one-sided P(f) factor
 ``kernel``                      k(τ)         autocovariance (a celerite2 term)
 ``obmt_rev``                    —            Gaia on-board mission time [revolutions of 6 h]
+``L_B``, ``T0_JD``, ``TDB0``    L_B, T₀, TDB₀  constants of the TCB ↔ TDB relation (IAU 2006 B3)
 ==============================  ===========  =====================================================
 
 Reference: LaTeX math reference, section "Conventions" (to be written in M6).
@@ -79,6 +92,24 @@ TIME_SYSTEM = "TCB"
 TIME_REFERENCE_JD = 2455197.5
 """Julian date of the time origin, 2010-01-01T00:00 TCB (Gaia convention)."""
 DAYS_PER_JULIAN_YEAR = 365.25
+SECONDS_PER_DAY = 86400.0
+
+L_B = 1.550519768e-8
+"""Rate of TCB with respect to TDB (IAU 2006 Resolution B3)."""
+T0_JD = 2443144.5003725
+"""JD (TCB) of 1977-01-01T00:00:32.184 TAI, where TCB, TCG and TT agree."""
+TDB0 = -6.55e-5
+"""Offset of TDB at T₀ [s] (IAU 2006 Resolution B3)."""
+
+
+def to_reference_time(t, reference_jd: float, time_scale: str = "TCB"):
+    """Days since ``reference_jd`` in ``time_scale`` (TCB or TDB) → TCB days since 2010.0."""
+    delta = np.asarray(t, dtype=np.float64) + (float(reference_jd) - TIME_REFERENCE_JD)
+    if time_scale == "TCB":
+        return delta
+    if time_scale == "TDB":
+        return (delta + L_B * (TIME_REFERENCE_JD - T0_JD) - TDB0 / SECONDS_PER_DAY) / (1.0 - L_B)
+    raise ValueError(f"time_scale must be 'TCB' or 'TDB', got {time_scale!r}")
 
 
 # ---------------------------------------------------------------- power spectra
