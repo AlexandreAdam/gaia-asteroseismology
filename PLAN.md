@@ -320,8 +320,37 @@ explicit `rng`, and keeps the regression tests green.
 - [x] M4.6 `studies/07_misspecification.py` and its document `notes/misspecification.tex` (was a notes section): the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
+### Decision points carried into M5 and later
+From `notes/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can
+still bias us"). **Decided** points are in the Decisions log; **open** ones are settled in the M5
+design document. Every remedy counts only if its rows of study 07 return to the baseline.
+
+**Likelihood remedies**
+
+| # | problem (study 07) | solution | status | check |
+|---|---|---|---|---|
+| DP1 | Underestimated errors: 10 % too small → 19 % false detections | σ² → s_b²σ² + j_b(Ω,G)²; s_b, j_b population-level; free signal amplitude (no plug-in excess variance) | decided (form); open: calibration route | quiet-star calibration on DR3 gives s_b to a few %; study 07 error-scale doses back to 5 % |
+| DP2 | Row outliers: 0.5 % → 34 % false detections | mixture likelihood, outlier rate ε population-level, EM with the GP; Student-t fallback | decided | outlier doses back to baseline; per-row γ_j calibrated |
+| DP3 | Blends: 2 % companion → 55 % false, at the scan-law frequencies | per-star harmonics K = 3 per FoV, marginalised (Woodbury); prior from DR3 IPD diagnostics; blend fraction population-level | decided (form); open: cost (all stars or IPD-flagged only) | blend doses back to baseline |
+| DP4 | Q fixed or maximised biases νmax / overfits | marginalise Q on a log grid; prior p(Q | νmax, Teff) a population node | decided | study 07 Q diagnostic; no νmax bias vs Q |
+| DP5 | Colour unused | rank-1 multiband GP (G, BP, RP share transit times), band ratios r_b(Teff) | decided | instrumental vs stellar separation in study 07 |
+| DP6 | Shared drift fakes low-νmax detections | long-timescale term per star first, then population node d_b(t) | open (order) | drift doses back to baseline |
+
+**Class mixture and the prior volume**
+
+| # | where bias can survive | guard | status | check |
+|---|---|---|---|---|
+| DP7 | Detection threshold lets false detections into the prior | per-star evidences Z_nk; mixture of populations Π_n Σ_k π_k Z_nk fitted by EM; no threshold | decided (direction) | γ_nk calibrated on self-challenge sets |
+| DP8 | Population family too narrow (e.g. one log-normal for LPV sequences) | flexible families (mixtures, splines) per class | open | posterior predictive checks of each class's parameters |
+| DP9 | Hand-set nuisance priors act as arbitrary Occam factors | **every class carries the same nuisance model** (jitter, blend terms, drift); fixed priors (Q range, Λ, band ratios, grid limits) listed and varied | decided (shared nuisance); open: list of fixed priors | sensitivity runs: π, γ shift when each fixed prior changes |
+| DP10 | Rare classes stuck at rich-get-richer EM fixed points | several starts incl. high-entropy π; Dirichlet prior keeping every class alive | open (Dirichlet concentration) | fitted π stable across starts |
+| DP11 | Error scale enters every evidence (constant class collapses) | fit s_b jointly, before class weights are interpreted | decided (follows DP1) | constant-class γ calibrated under error-scale doses |
+| DP12 | Classes the data cannot separate (low νmax: solar-like vs red noise vs drift) | report γ as prior-dominated where the likelihoods agree (a flag in the estimates file) | open (flag definition) | flagged fraction vs νmax |
+| DP13 | Approximate evidences of unequal quality (grid limits, Q grid, compression, EM bounds) | brute-force evidences (nested sampling) on a subset; grids extended to cover each class's prior support | open | approximate vs brute-force evidences agree per class |
+| DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
+
 ### Later milestones (broken into tasks when we reach them)
-- **M5 Single-star pipeline end to end:** likelihood remedies of `notes/misspecification.tex` Sec. "Remedies proposed for M5", each re-tested with study 07: (1) error scale and jitter σ² → s_b²σ² + j_b(Ω,G)², calibrated on quiet stars then refined in the hierarchical model, with a free signal amplitude; (2) mixture outlier likelihood (Student-t fallback) via EM with the GP; (3) blends: per-star scan-angle harmonics (K = 3 per FoV) marginalised by Woodbury, prior from Gaia IPD diagnostics; (4) Q marginalised on a log grid with a population prior; (5) colour: rank-1 multiband GP with band ratios r_b(Teff); (6) classes: per-star evidences and a mixture of populations fitted by EM (no detection threshold); noise model with an error scale s shared by all stars (a population-level node, learned from many stars; first order) and, to investigate, an extra jitter j(sky) that varies smoothly over the sky (e.g. on HEALPix), tracking data quality (coverage, crowding, scan-angle diversity), and possibly with magnitude: σ² → s² σ² + j(sky)²; the simulator gets the same sky-dependent jitter so the inference is tested on it; real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
+- **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table with the likelihood of the decision points below (DP1–DP6), each re-tested with study 07; the class mixture and its prior-volume guards (DP7–DP13) designed in from the start; the simulator gets the sky-dependent jitter so the inference is tested on it; real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`).
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
@@ -375,6 +404,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | The error scale is a population-level node, the same for all stars to first order; a sky-dependent jitter j(sky) is to be investigated as a map of data quality | Error misestimation did the most damage in study 07; a shared scale is learned well from many stars, and Gaia data quality varies with the scanning law and crowding |
 | 2026-11-09 | M5 likelihood plan (misspecification note, Remedies): jitter/error scale with a free amplitude; mixture outlier likelihood (Student-t fallback); blends as marginalised per-star scan-angle harmonics; Q marginalised, not fixed or maximised; rank-1 multiband GP for colour; class weights from per-star evidences in a mixture of populations | Blends and noise misspecification did the most damage; a fixed Q biases and a profiled Q overfits; colour separates stellar from instrumental signals; evidences replace an ad hoc detection threshold and keep false detections out of the population fit |
 | 2026-11-09 | Accepted for M5: Q is marginalised; the outlier model is the mixture (Student-t only as fallback); colour through a rank-1 multiband GP, G/BP/RP sharing transit times in DR3 and DR4; every class carries the same nuisance model (jitter, blend terms, drift) | Your review of the misspecification note's remedies; the shared nuisance model keeps the class evidences comparable (prior-volume subsection) |
+| 2026-11-09 | The problems and guards of the misspecification and prior-volume analysis are tracked as decision points DP1–DP14 (Milestones, "Decision points carried into M5 and later"); open ones are settled in the M5 design document | Keeps every known source of bias attached to a solution and a check before the pipeline is built |
 
 ## Done log
 
