@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.4 (population half; needs Q6, the amplitude relation)
+- **Next task:** M4.5 (`validation/self_challenge.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -295,7 +295,7 @@ Moved to M8 (design M3 D2): tier 2 files, the VDS master over shards, `lineage(s
 
 ### M4 Generative simulator (one graphical model; misspecification)
 Design document: [design/M4_generative_simulator.md](design/M4_generative_simulator.md). Decisions
-D1–D8 accepted 2026-11-08; Q6 (amplitude relation) open, needed by M4.4.
+D1–D8 accepted 2026-11-08; Q6 (amplitude relation) answered in M4.4.
 
 **Every M4 task** adds tests, keeps modules D9-documented and inside the layering rules
 (`simulation/` imports only `observations/`, `stars/` and the foundations), takes randomness as an
@@ -312,7 +312,7 @@ explicit `rng`, and keeps the regression tests green.
   frequencies predicted from ψ(t), with no frequency put in by hand.
 - [x] M4.3 `simulation/outliers.py`: row outliers (spikes, scaled fluxes, wrong-FoV values, clusters
   at one epoch), heavy-tailed noise; every outlier row recorded.
-- [ ] M4.4 Population half in `population_inference/`: `sample(ψ, n, rng)` for (M, L, Teff) →
+- [x] M4.4 Population half in `population_inference/`: `sample(ψ, n, rng)` for (M, L, Teff) →
   (νmax, Δν), class z ~ Cat(π), amplitudes (Q6), Gaia outliers. *Done when:* samples agree with
   the existing log-density.
 - [ ] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
@@ -324,6 +324,7 @@ explicit `rng`, and keeps the regression tests green.
 - **M5 Single-star pipeline end to end:** real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
+- **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
 - **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars. Tier 2 doubles as the fast-read tier for training (M10): sorted by length, uncompressed or a fast codec (lzf/blosc, not gzip), chunks aligned with batches so a batch is one contiguous read; benchmark read + pad + host→GPU transfer.
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
@@ -369,6 +370,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4 measures, M5 models: every simulator component is switchable, and a misspecification study decides what the likelihood gets (M4 D1) | Keeps the inference model as small as the data allow |
 | 2026-11-08 | Systematics are functions of the instrument state (FoV, ψ, t, G, blend geometry), never of frequency; scan-angle harmonics per FoV for blends; a shared calibration drift is a population-level node φ_sys (M4 D3, Q4) | The scanning law then produces Gaia's spurious periods itself (Holl et al. 2023); a drift common to all stars is best learned from all of them |
 | 2026-11-08 | Star classes solar_like, sho, sinusoid, long_period, constant behind one `Signal` protocol; class weights π learned from data; class mixture in the hierarchical model after M5's per-star model comparison (M4 D2, D4, Q2, Q3) | The colleague and DR4 will contain non-seismic signals; their proportions are a population property |
+| 2026-11-08 | Mode amplitudes follow a learned relation A(νmax, Teff) whose coefficients are population hyperparameters, started from the Kepler giant fit of Mosser et al. 2012 (860 ppm νmax^−0.71) with the Ballot et al. band factor; an OGLE-based start is planned (M4 Q6) | Amplitude sets every star's S/N; our νmax range is an extrapolation of Kepler, so the relation must be fitted, not fixed |
 
 ## Done log
 
@@ -411,6 +413,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.1 waveform library: Signal protocol and five classes, per-band ratios | see `git log --grep "^M4.1:"` |
 | 2026-11-08 | M4.2 systematics S1–S4 and the star half; scan-angle signal peaks at precession ± n/yr with no frequency put in | see `git log --grep "^M4.2:"` |
 | 2026-11-08 | M4.3 row outliers, bad epochs shared by all stars, Student-t noise; every outlier row recorded | see `git log --grep "^M4.3:"` |
+| 2026-11-08 | M4.4 population half (sample stars, classes, learned amplitude relation from Mosser 2012); E-step posteriors calibrated on its samples | see `git log --grep "^M4.4:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -1,7 +1,7 @@
 # M4 Generative simulator
 
 ## Status
-**Accepted** (2026-11-08, M4.0; Q6 open, needed by M4.4). Opened after M3 closed (tag `m3`). First review the same day:
+**Accepted** (2026-11-08, M4.0); Q6 answered in M4.4. Opened after M3 closed (tag `m3`). First review the same day:
 Q1–Q3, Q5, Q7 answered and D3–D5, D8 revised accordingly; D5 rewritten around one graphical model.
 Q4 answered (population node); Q6 (amplitudes) still open, needed by M4.4. No tasks are ticked until M4.0 accepts D1–D8.
 
@@ -204,11 +204,15 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   one shared curve; learning it is a later milestone (it needs many stars at once).
 - **Q5 · Where do the physical relations live?** *Answered:* in `population_inference/`. D5 now
   composes the two halves of the graph in `validation/` instead of moving relations down.
-- **Q6 · Realistic amplitudes and noise.** *Open.* Options under consideration: (a) a fixed
-  relation A(νmax, Teff) from Kepler giants, extrapolated; (b) the same relation with free
-  coefficients as population hyperparameters, learned like π; (c) a relation calibrated on
-  OGLE/ASAS-SN semi-regular giants, which overlap our range. Needed by M4.4, not by M4.1–M4.3
-  (amplitude is a plain parameter there).
+- **Q6 · Realistic amplitudes and noise.** *Answered:* a learned amplitude relation,
+  log A = log A₀ + b log(νmax/µHz) + c log(Teff/5934 K) + N(0, σ²), whose coefficients are
+  population hyperparameters. Starting point: the Kepler red-giant fit of Mosser et al. (2012,
+  Table 3, all giants), A_bol = 860 ppm (νmax/µHz)^−0.71, with the band factor (Teff/5934 K)^0.8 of
+  Ballot et al. (2011) (c = −0.8) and 0.1 dex scatter (Huber et al. 2011). That fit covers
+  νmax ≈ 3–200 µHz; our range (≈ 0.03–5 µHz) is an extrapolation, and Yu et al. (2020) find the
+  scaling relations themselves drift below νmax ≈ 3 µHz. A calibration on OGLE small-amplitude red
+  giants (amplitude ∝ L^≈0.9, Soszyński et al.) is the planned alternative starting guess; it
+  needs a normalisation we do not have yet (PLAN.md note).
 - **Q7 · What will the colleague simulate?** *Answered:* not needed now. Build modular nodes;
   extend them when his files arrive.
 
@@ -261,3 +265,9 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   (another source's flux; stands in for the "wrong FoV" case), per row or per transit; bad epochs
   shared by all stars (`EpochClusters`, population level); Student-t noise in the error model.
   The star half records every outlier row and its type.
+- 2026-11-08: M4.4 done. `population_inference/population_model.py` samples the population half
+  (luminosity, giant-branch Teff, mass, scaling relations with f and s, Gaia L/T with outliers,
+  anchors, class z ~ Cat(π), amplitudes) and builds each star's signal. With the exact (νmax, Δν),
+  the existing EM E-step gives calibrated mass posteriors (z-scores mean < 0.05, std 1 ± 0.05) and
+  outlier probabilities for the sampled stars: simulator and inference are one model. Default
+  population: νmax ≈ 0.04–3.6 µHz (5–95 %), amplitudes ≈ 0.4–14 mmag, Teff ≈ 3400–4200 K.
