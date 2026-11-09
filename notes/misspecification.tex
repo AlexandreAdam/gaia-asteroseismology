@@ -962,18 +962,84 @@ same gradients is the faster alternative, as in the hierarchical note.
 \item The class proportions are measured, not assumed.
 \end{itemize}
 
-\paragraph{Pitfalls, and how to guard against them.}
-\begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \emph{Prior-volume sensitivity.} An evidence depends on the prior of its class's parameters: a
-  sinusoid with a flat prior over $10^4$ frequencies pays a large Occam factor. Hand-set priors would
-  therefore bias the classification; learning $\Psi_k$ from the data is what makes the evidences
-  comparable.
-\item \emph{Missing classes.} A star from none of the classes is assigned to the most flexible one. A
-  catch-all class (a broad free GP) and an instrumental class protect the others.
-\item \emph{Approximate evidences.} EM bounds (robust noise), grid sums and compressed likelihoods are
-  approximations; their calibration is checked on self-challenge sets: of the stars with
-  $\gamma_{n,\rm solar}=0.8$, about 80\% should be solar-like.
+\paragraph{Pitfalls.} Two are simple. A star from none of the classes is assigned to the most
+flexible one, so a catch-all class (a broad free GP) and an instrumental class must protect the others.
+And the evidences are approximate (EM bounds, grid sums, compressed likelihoods), so their calibration
+must be checked on self-challenge sets: of the stars with $\gamma_{n,\rm solar}=0.8$, about 80\% should
+be solar-like. The third, the prior volume, needs its own subsection.
+
+\subsection{The prior volume, and where it can still bias us}\label{sec:volume}
+\paragraph{The effect.} For a likelihood peaked at $\hat\theta$ with width $\sigma_{\rm post}$ in a
+direction where the prior has width $\sigma_{\rm prior}$, Laplace's approximation gives
+\begin{equation}
+Z\approx L(\hat\theta)\,p(\hat\theta)\,(2\pi)^{d/2}|\Sigma_{\rm post}|^{1/2}
+\ \sim\ L(\hat\theta)\prod_{i=1}^{d}\frac{\sigma_{{\rm post},i}}{\sigma_{{\rm prior},i}}:
+\label{eq:occam}
+\end{equation}
+the best fit times one \emph{Occam factor} per parameter. A class pays for every parameter the data
+constrain, in proportion to how much prior range it had to search. For a frequency this is the
+look-elsewhere effect. On our grids a peak has width $\delta f\approx1/T$, so in $\ln f$ at
+$f=0.02\,{\rm d^{-1}}$ (0.23\uHz) it is $\approx0.03$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item solar-like, with a 0.1\,dex luminosity prior ($0.23$ in $\ln f$): factor $\approx0.1$, $-2.2$ nats;
+\item a sinusoid with a log-uniform prior over the whole grid ($\ln(0.4/10^{-3})\approx6$): factor
+  $\approx0.004$, $-5.4$ nats.
+\end{itemize}
+Before any data are compared, the sinusoid starts 3 nats behind, purely because of how wide we let
+its frequency roam. Under hand-set priors that number is arbitrary, and so would be every class
+assignment it decides.
+
+\paragraph{What fitting the priors fixes.} In the mixture of Eq.~\ref{eq:mixture}, each class's prior
+$p(\theta\mid\Psi_k)$ is fitted to the stars of that class. The sinusoid prior contracts to the
+periods real coherent pulsators have, the solar-like prior to the population's $\numax$ distribution,
+and each Occam factor then measures the true spread of its population, not our guess. With many stars
+and a correct family of population models, $\gamma_{nk}$ are calibrated probabilities, and using the
+data twice (fitting the prior and evaluating with it) costs nothing at $10^8$ stars. Your intuition is
+right for everything that is fitted.
+
+\paragraph{What it does not fix.} Bias survives wherever a prior, or the shape of a prior, is chosen
+rather than fitted:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{The family of each population model.} Fitting moves $\Psi_k$ within a family. If the
+  family is too narrow, for example one log-normal in period when long-period variables lie on several
+  period--luminosity sequences, the fitted prior is too broad where stars are and too generous where
+  they are not. Members in the dense regions pay too large an Occam factor and leak to other classes.
+  \emph{Guard:} families flexible enough (mixtures, splines), and posterior predictive checks of each
+  class's fitted parameters against its population.
+\item \textbf{Nuisance parameters that are not learned.} Anything in a class's likelihood whose prior we
+  fix (the $Q$ range, the blend prior $\Lambda$, band-ratio priors, the frequency grid limits)
+  contributes a hand-set Occam factor. The most important rule follows from it: \emph{every class must
+  carry the same nuisance model} (jitter, blend terms, drift). If only the solar-like class has blend
+  columns, it pays their volume and loses to a sinusoid that absorbs the blend instead.
+\item \textbf{Rare classes, and where the fit starts.} A class with few members has a broad, poorly
+  fitted $\Psi_k$ and a small $\pi_k$. Its members pay a large Occam factor and a small prior weight,
+  so they move elsewhere, and the class never grows: EM has rich-get-richer fixed points. The starting
+  point matters (your question about a high-entropy versus a realistic initial $\pi$). \emph{Guard:}
+  several starts, including high-entropy ones; a Dirichlet prior on $\pi$ that keeps every class alive;
+  compare the fitted $\pi$ across starts.
+\item \textbf{The noise model enters every evidence.} The constant class has no free signal, so its
+  evidence is $\N(y;\mu,\sigma^2)$ and collapses as soon as the error scale is underestimated: the
+  evidence version of the false detections of Sec.~\ref{sec:noise}. Classes with free amplitudes absorb
+  the missing variance, and the more flexible, the better they absorb it. The error scale must therefore
+  be fitted jointly, at population level, before class weights mean anything.
+\item \textbf{Classes the data cannot tell apart.} At low $\numax$, solar-like oscillations, red noise
+  and a drift give nearly the same likelihood. There $\gamma_{nk}$ is set by $\pi$ and $\Psi_k$, the
+  population model rather than the star's data. This is correct inference, but its answer is only as
+  good as the population families. It must be reported as such (the $\gamma$ of these stars is
+  prior-dominated), not as a measurement.
+\item \textbf{Approximate evidences of unequal quality.} A grid that truncates a class's prior support
+  (our frequency grid stops at $10^{-3}$ and $0.4\,{\rm d^{-1}}$), a $Q$ grid too coarse for narrow
+  high-$Q$ peaks, a compression that drops likelihood tails, or an EM bound that is tighter for one class
+  than another: each shifts evidences \emph{differentially}, which is what biases a comparison.
+  \emph{Guard:} check the approximations against brute-force evidences (nested sampling) on a subset.
+\item \textbf{Hyperpriors on $\Psi_k$.} With $10^8$ stars they are irrelevant for common classes. For
+  classes with tens of members they are not, and they act like the hand-set priors above.
 \end{enumerate}
+
+\paragraph{How we will check.} The test is calibration on data whose classes we know: self-challenge sets
+with misspecified components switched on, where $\gamma_{nk}$ must match the true class frequencies in
+bins of $\gamma$; sensitivity runs that change each family and each fixed prior and record how far
+$\pi$ and $\gamma$ move; and, once they arrive, the colleague's blind files.
 
 \subsection{Summary of the proposals}
 \begin{center}
