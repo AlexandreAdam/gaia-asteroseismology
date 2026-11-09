@@ -131,3 +131,24 @@ def test_star_data_without_scan_angle():
 
 def test_relative_error():
     assert relative_error(1.0) == pytest.approx(0.921034, rel=1e-6)
+
+
+def test_sky_jitter_is_smooth_positive_and_has_the_requested_mean():
+    rng = np.random.default_rng(9)
+    sj = sy.SkyJitter.draw(rng, mean=0.002, amplitude=0.5)
+    v = rng.standard_normal((50000, 3))
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    j = sj(v)
+    assert np.all(j > 0) and abs(np.mean(j) / 0.002 - 1) < 0.02
+    assert np.std(np.log(j)) > 0.1
+    u = np.array([0.0, 0.0, 1.0])
+    assert sj(u) == pytest.approx(sj(u + [1e-6, 0, 0]), rel=1e-4)
+
+
+def test_self_challenge_uses_the_sky_jitter():
+    from gaia_asteroseismology.validation.self_challenge import ChallengeConfig, draw_challenge
+    sj = sy.SkyJitter.draw(np.random.default_rng(1), mean=0.003)
+    ch = draw_challenge(ChallengeConfig.matching_inference(n_stars=6, sky_jitter=sj),
+                        np.random.default_rng(2))
+    jit = ch.truth["error_jitter"]
+    assert np.all(jit > 0) and np.unique(jit).size == 6

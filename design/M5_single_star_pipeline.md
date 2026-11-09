@@ -178,3 +178,11 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 - 2026-11-09: M5.1 done. `marginal_likelihood.py` (Woodbury on any solver) and `multiband.py` (exact
   rank-1 reduction: three bands cost one celerite GP, 60 µs vs 40 µs for G alone) match dense
   matrices to 1e-10. Lean refine adopted (D4). `notes/likelihood.tex` opened.
+- 2026-11-09: M5.2 done. `noise_models.py`: error scale per band, jitter (additive or relative)
+  marginalised on a grid, outlier mixture by EM with leave-one-out residuals (the posterior-mean
+  residual missed spikes a flexible GP absorbs), checked against brute-force 2⁹ sums (10⁻⁴ nats).
+  `SkyJitter` in the simulator. Study 09: with relative jitter and the mixture, false detections at
+  Λ > 3 are 0–4 % and νmax recovery within a few points of the baseline at every error-scale and
+  outlier dose. Lessons (in the likelihood note): nuisance grids must be fine at the refine; band
+  centring must be robust, so per-band offsets become marginalised columns in every class (M5.3);
+  detection is judged on evidence, not on a percentile of the null.

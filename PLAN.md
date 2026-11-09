@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.2 (noise: error scale, jitter, mixture outliers)
+- **Next task:** M5.3 (nuisance terms; needs Q4, blend terms for every star or IPD-flagged only)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -333,8 +333,9 @@ motivation of each choice, with pointers to the module and its tests.
 - [x] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
   against dense matrices); cost of screen and refine (budget ≤ 2 s per star); `notes/likelihood.tex`
   opened.
-- [ ] M5.2 Noise: error scale, per-star jitter (constant prior; code accepts a map j(Ω, G)), mixture
-  outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests.
+- [x] M5.2 Noise: error scale, per-star jitter (constant prior; code accepts a map j(Ω, G)), mixture
+  outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests. Study 09: every
+  error-scale and outlier dose back to the baseline at Λ > 3.
 - [ ] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
   long-timescale drift term in every class (DP3, DP6). Needs Q4 settled first.
 - [ ] M5.4 Signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised;
@@ -439,6 +440,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
 | 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 | 2026-11-09 | HPC moves ahead of M8: studies run on a Slurm cluster through autoslurm once you have configured it; a JAX port of the likelihood is considered right after M5.4 (structure fixed), ahead of M9 | Studies already take ~1 h on 18 cores; DR4 is due in December 2026; porting the likelihood before its structure settles would mean porting it twice |
+| 2026-11-09 | M5.2 noise model: relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on leave-one-out residuals, ε = 2 %, width max(10σ, 0.3); per-band offsets become marginalised nuisance columns in every class (no centring); detection judged on evidence (Λ > 3), not on a percentile of the null (study 09) | Study 09: these bring every error-scale and outlier dose of study 07 back to the baseline; a coarse jitter grid, a non-robust band centring and a percentile threshold each reintroduced false detections |
 
 ## Done log
 
@@ -486,6 +488,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.6 misspecification study 07 and notes section; M4 closed | see `git log --grep "^M4.6:"` |
 | 2026-11-09 | M5.0 M5 decisions D1–D9 accepted (Q4 open, Q5 to M5b) | see `git log --grep "^M5.0:"` |
 | 2026-11-09 | M5.1 Woodbury marginal likelihood and exact multiband reduction (dense checks); cost study 08; likelihood note | see `git log --grep "^M5.1:"` |
+| 2026-11-09 | M5.2 noise model (jitter, outlier mixture EM with LOO residuals), sky jitter in the simulator, study 09 | see `git log --grep "^M5.2:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

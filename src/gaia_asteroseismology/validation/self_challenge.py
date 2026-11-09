@@ -36,6 +36,7 @@ code                   math        meaning
 ``outlier_rate``       ε           row-outlier probability
 ``n_bad_epochs``       —           bad epochs shared by all stars
 ``n_unusable``         —           NaN, zero-error and flagged rows added for the clean-up
+``sky_jitter``         j(û)        jitter as a function of the sky position (or a constant)
 =====================  ==========  ===============================================================
 
 Reference: LaTeX math reference, section "Validation: self-challenge" (to be written in M6).
@@ -90,6 +91,7 @@ class ChallengeConfig:
     error_scale: float = 1.0
     error_jitter: float = 0.0
     noise_dof: float = np.inf
+    sky_jitter: object = None             # a simulation.systematics.SkyJitter, or None
     outlier_rate: float = 0.005
     n_bad_epochs: int = 3
     n_unusable: int = 6
@@ -145,7 +147,6 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         config.drift_step_rms else None
     clusters = EpochClusters.draw(rng, config.n_bad_epochs, T_EPSL_START, T_DR4_END) \
         if config.n_bad_epochs else None
-    error_model = ErrorModel(config.error_scale, config.error_jitter, config.noise_dof)
     row_outliers = [RowOutliers(config.outlier_rate)] if config.outlier_rate else []
     if clusters is not None:
         row_outliers.append(clusters)
@@ -171,6 +172,8 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                 n_harmonics=config.blend_harmonics, fov_multiplier=(1.0, rng.uniform(0.7, 1.3))))
         if drift is not None:
             components.append(drift)
+        jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
+        error_model = ErrorModel(config.error_scale, jitter, config.noise_dof)
         data = draw_star_data(src.source_id, epochs, pop.signal(star, rng),
                               sigma_g=float(relative_error(per_transit_error(g_mag[j]))),
                               rng=rng, bands=config.bands, systematics=components,

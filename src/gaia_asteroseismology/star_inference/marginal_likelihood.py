@@ -17,10 +17,13 @@ so with b = XᵀC⁻¹y,
     log p(y) = −½ [ yᵀC⁻¹y − bᵀM⁻¹b + log det C + log det Λ + log det M + n log 2π ].
 
 Only C⁻¹ applied to y and to the p columns of X is needed: p + 1 solves with a fast solver. The
-posterior of the coefficients is β | y ~ N(M⁻¹b, M⁻¹).
+posterior of the coefficients is β | y ~ N(M⁻¹b, M⁻¹), and (C + XΛXᵀ)⁻¹y = C⁻¹y − C⁻¹X M⁻¹b is
+returned too: with D the noise part of C, the posterior mean of the noise is D (C + XΛXᵀ)⁻¹y, which
+the outlier model of ``noise_models`` uses.
 
 A ``Solver`` is anything that applies C⁻¹ and knows log det C; ``CeleriteSolver`` wraps a celerite2
-GP (rows in any order), ``multiband.MultibandSolver`` the rank-1 multiband covariance.
+GP (rows in any order), ``DiagonalSolver`` white noise alone, ``multiband.MultibandSolver`` the rank-1
+multiband covariance.
 
 Symbols
 -------
@@ -81,6 +84,19 @@ class CeleriteSolver:
         return out
 
 
+class DiagonalSolver:
+    """C = diag(variance): white noise only (the constant class, and tests)."""
+
+    def __init__(self, variance):
+        self.variance = np.asarray(variance, float)
+        self.n = self.variance.size
+        self.log_det = float(np.sum(np.log(self.variance)))
+
+    def apply_inverse(self, v):
+        v = np.asarray(v, float)
+        return v / self.variance.reshape((-1,) + (1,) * (v.ndim - 1))
+
+
 def gaussian_loglike(solver: Solver, y) -> float:
     """log N(y; 0, C)."""
     y = np.asarray(y, float)
@@ -94,13 +110,22 @@ class Marginal:
     log_likelihood: float
     coefficient_mean: np.ndarray       # M⁻¹ b
     coefficient_cov: np.ndarray        # M⁻¹
+    inverse_y: np.ndarray              # (C + XΛXᵀ)⁻¹ y
+    inverse_diag: np.ndarray | None = None   # diag (C + XΛXᵀ)⁻¹, when asked for
 
 
-def marginal_loglike(solver: Solver, y, X=None, prior_var=None) -> Marginal:
-    """log N(y; 0, C + XΛXᵀ) by Woodbury (module docstring); X None means no nuisance terms."""
+def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool = False) -> Marginal:
+    """log N(y; 0, C + XΛXᵀ) by Woodbury (module docstring); X None means no nuisance terms.
+
+    ``diagonal=True`` also returns diag (C + XΛXᵀ)⁻¹ (n extra solves), which gives leave-one-out
+    residuals: y_j − E[y_j | y₋ⱼ] = [S⁻¹y]_j / [S⁻¹]_jj, with variance 1 / [S⁻¹]_jj.
+    """
     y = np.asarray(y, float)
+    diag_ci = np.diag(solver.apply_inverse(np.eye(solver.n))).copy() if diagonal else None
     if X is None or np.size(X) == 0:
-        return Marginal(gaussian_loglike(solver, y), np.zeros(0), np.zeros((0, 0)))
+        ciy = solver.apply_inverse(y)
+        ll = -0.5 * (y @ ciy + solver.log_det + solver.n * LOG_2PI)
+        return Marginal(float(ll), np.zeros(0), np.zeros((0, 0)), ciy, diag_ci)
     X = np.asarray(X, float).reshape(solver.n, -1)
     p = X.shape[1]
     lam = np.asarray(prior_var, float)
@@ -115,7 +140,10 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None) -> Marginal:
     ll = -0.5 * (y @ ciy - alpha @ alpha + solver.log_det + logdet_lam + logdet_M
                  + solver.n * LOG_2PI)
     M_inv = np.linalg.inv(M)
-    return Marginal(float(ll), M_inv @ b, M_inv)
+    beta = M_inv @ b
+    if diagonal:
+        diag_ci = diag_ci - np.einsum("ij,jk,ik->i", cix, M_inv, cix)
+    return Marginal(float(ll), beta, M_inv, ciy - cix @ beta, diag_ci)
 
 
 def _inverse_and_logdet(lam: np.ndarray, p: int):

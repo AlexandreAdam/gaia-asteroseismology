@@ -28,6 +28,7 @@
 \newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\N}{\mathcal{N}}
+\newcommand{\E}{\mathbb{E}}
 \newcommand{\T}{^{\sf T}}
 
 \newtcolorbox{physics}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
@@ -60,7 +61,7 @@ section & content & status \\
 \ref{sec:nuisance} & linear nuisance terms, marginalised (Woodbury) & M5.1, implemented \\
 \ref{sec:bands} & three bands, one signal (exact reduction) & M5.1, implemented \\
 \ref{sec:cost} & what it costs per star & M5.1, measured \\
--- & noise: error scale, jitter, outlier mixture & M5.2 \\
+\ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
 -- & nuisance: FoV, scan-angle harmonics, drift & M5.3 \\
 -- & signal classes, $Q$, amplitude, evidences & M5.4 \\
 \bottomrule
@@ -245,6 +246,197 @@ days); their errors are independent (BP and RP are separate instruments; G comes
 field, so a shared error source, e.g.\ a bad attitude solution, would correlate them and would belong
 to the nuisance or outlier model); and one rank-1 signal (a star with two mechanisms of different
 colours would need two latent processes, i.e.\ a rank-2 model).
+
+%======================================================================
+\section{The noise}\label{sec:noise}
+
+\subsection{Error scale and jitter}
+The reported error $\sigma_j$ of row $j$ is replaced by a variance
+\begin{equation}
+v_j=s_b^2\sigma_j^2+j^2\quad\text{(additive jitter)}\qquad\text{or}\qquad
+v_j=\big(s_b^2+\eta^2\big)\sigma_j^2\quad\text{(relative jitter)},
+\label{eq:jitter}
+\end{equation}
+with $s_b$ an error scale per band, shared by all stars (a population node, fixed at 1 until M5b), and
+a per-star jitter $j$ (an absolute floor) or $\eta$ (a per-star error scale), marginalised on a small
+grid with a discrete half-normal prior,
+\begin{equation}
+p(y)=\sum_k \pi_k\,p(y\mid j_k),\qquad \pi_k\propto e^{-j_k^2/2\tau^2}.
+\end{equation}
+The prior scale $\tau$ is a constant for now; the code takes it as a value that a calibrated map
+$\tau(\Omega,G)$ can replace (M5 design D5).
+
+\begin{physics}
+The two forms describe different failures. An \emph{additive} jitter is a floor: calibration residuals,
+flat-field errors, attitude noise, which do not shrink with the photon count and matter most for bright
+stars, whose photon noise is small. A \emph{relative} jitter says the error model itself is off by a
+factor: the reported $\sigma_j$ is right in shape (brighter is better, BP and RP worse than G) but wrong
+in scale. Study~07's error-scale doses were of the second kind; real data will have some of both, which
+is why the decision between them, or both at once, is left to the data (study~09 below).
+\end{physics}
+
+\paragraph{Why the amplitude must be free.} With a jitter but a plug-in amplitude (the excess
+variance of Eq.~(8) of the misspecification note) the excess would still be handed to the modes. With a
+free amplitude $A$, marginalised on a grid, the likelihood itself decides how to split the variance:
+white excess goes to $j$ (it has no frequency structure), structured excess to $A$.
+
+\subsection{Outliers: a mixture, fitted by EM}
+Each row is good or an outlier,
+\begin{equation}
+e_j\sim(1-\epsilon)\,\N(0,v_j)+\epsilon\,\N(0,v_j+o_j^2),\qquad o_j=k\sigma_j,
+\end{equation}
+with $\epsilon$ the outlier rate (a population node, $1\%$ for now) and $k$ the outlier width ($10$).
+With latent indicators $z_j\in\{0,1\}$, the noise of row $j$ given $z_j$ is Gaussian with variance
+$v_j$ or $v_j+o_j^2$; summing over the $2^n$ configurations is exact but impossible for $n\approx200$.
+EM replaces the sum by a sequence of Gaussian problems.
+
+\paragraph{M-step: effective variances.} Given the probabilities $\gamma_j=P(z_j=1\mid y)$, the
+expected complete-data log-likelihood is, row by row, a Gaussian with precision
+\begin{equation}
+\frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j}{v_j+o_j^2},
+\label{eq:effective}
+\end{equation}
+so the model with signal and nuisance terms is fitted with noise ${\rm diag}(u)$: a row believed to be an
+outlier gets a large variance and stops pulling the fit.
+
+\paragraph{E-step: leave-one-out residuals.} The probability that row $j$ is an outlier compares how
+well the \emph{other} rows predict it under each hypothesis. For the Gaussian model
+$y\sim\N(0,S)$, $S=K+{\rm diag}(u)+X\Lambda X\T$, the leave-one-out prediction is exact and cheap in
+terms of $S^{-1}$:
+\begin{equation}
+r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
+{\rm Var}[y_j\mid y_{-j}]=\frac1{[S^{-1}]_{jj}}=w_j+u_j,
+\end{equation}
+where $w_j$ is the variance of the prediction of the signal. Then
+\begin{equation}
+\gamma_j=\frac{\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon)\,\N(r_j;0,w_j+v_j)+\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}.
+\label{eq:estep}
+\end{equation}
+Both steps are iterated until $\gamma$ stops changing (a few iterations in the tests).
+
+\begin{physics}
+Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value
+it is given. The posterior-mean residual of a spike is then small, and the spike looks like signal.
+The first implementation used that residual and missed a $12\sigma$ spike ($\gamma=0.005$); with the
+leave-one-out residual the same spike gets $\gamma=0.92$. The question the E-step must ask is ``would
+the other transits have predicted this value?'', which is the leave-one-out question.
+\end{physics}
+
+\paragraph{The likelihood reported.} Each row's Gaussian leave-one-out factor is swapped for its
+mixture factor,
+\begin{equation}
+\log p(y)\approx\log\N\big(y;0,S(u)\big)+\sum_j\Big[\log{\rm mix}_j(r_j)-\log\N\big(r_j;0,w_j+u_j\big)\Big].
+\label{eq:mixll}
+\end{equation}
+For independent rows (no signal, no nuisance) this is exact. With a Gaussian process it is an
+approximation, which the tests compare with the brute-force sum over all $2^9$ configurations of a
+9-row light curve: they agree to $10^{-4}$ nats, and the injected spike gets $\gamma=1.00$.
+
+\paragraph{Cost, and the screen.} The diagonal of $S^{-1}$ costs $n$ solves, so the EM runs only where
+it matters: at the best candidates (the refine of D4). In the screen the probabilities $\gamma$ are held
+fixed and the correction of Eq.~\ref{eq:mixll} uses the posterior-mean residual
+$\hat e_j=u_j[S^{-1}y]_j$, which needs no diagonal; it only ranks frequencies, and the refine
+recomputes with leave-one-out residuals.
+
+\paragraph{What the mixture does and does not bound.} Fig.~11 of the misspecification note shows
+the weight of a row. A test checks the behaviour that matters: when a spike grows from $12\sigma$ to
+$40\sigma$, it costs a Gaussian model more than 100 nats more, the mixture about 7, the logarithmic
+growth of the broad Gaussian component. A uniform outlier component would bound it completely; the broad
+Gaussian is kept because it is smooth and its width is a physical parameter.
+
+\begin{codebox}
+\code{star\_inference/noise\_models.py}: \code{NoiseModel} (error scale per band, \code{JitterPrior},
+outlier rate and width, additive or relative jitter) and \code{fit\_noise(make\_solver, y, sigma, band,
+noise, X, prior\_var, gamma)}, which marginalises the jitter and runs the EM (or uses a fixed $\gamma$).
+\code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
+nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
+\code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
+$2^9$ comparison, spike detection and saturation, the jitter posterior. The simulator gained
+\code{simulation.systematics.SkyJitter}, a jitter that varies smoothly over the sky, for later tests of a
+jitter map.
+\end{codebox}
+
+\subsection{Does it work? Study 09}\label{sec:noise_results}
+Study~09 re-analyses the self-challenge sets of the misspecification study (the baseline, four
+error-scale doses, four outlier-rate doses; \misNStar\ stars each, 80\% solar-like, 20\% constant) with the
+three bands together and three noise models: \emph{V0} Gaussian with the reported errors, \emph{V2} a
+relative jitter $\eta$ marginalised, \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
+$o_j=\max(10\sigma_j,0.3)$). In all three the template's amplitude is free (marginalised on a log grid),
+and the template is compared with a constant star under the \emph{same} noise model,
+\begin{equation}
+\Lambda=\log p(y\mid\text{template, best }\numax)-\log p(y\mid\text{constant}).
+\end{equation}
+The evaluation has the two stages of the M5 design: a screen over the frequency grid with coarse jitter and
+amplitude grids, then a refine at the best frequency with fine ones (jitter in steps of $0.125$, amplitude in
+steps of $2^{1/4}$); for V3, one EM at the best coarse point, then $\gamma$ held fixed over the fine grids.
+A star is detected when $\Lambda>3$, an evidence ratio of about 20.
+
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+& \multicolumn{3}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
+set & V0 Gaussian & V2 + relative jitter & V3 + jitter + mixture \\
+\midrule
+baseline & \noiseFalseGaussBase/\noiseDetGaussBase/\noiseRecGaussBase & \noiseFalseRelBase/\noiseDetRelBase/\noiseRecRelBase & \noiseFalseMixBase/\noiseDetMixBase/\noiseRecMixBase \\
+errors $\times1.1$ & \noiseFalseGaussScaleA/\noiseDetGaussScaleA/\noiseRecGaussScaleA & \noiseFalseRelScaleA/\noiseDetRelScaleA/\noiseRecRelScaleA & \noiseFalseMixScaleA/\noiseDetMixScaleA/\noiseRecMixScaleA \\
+errors $\times1.25$ & \noiseFalseGaussScaleB/\noiseDetGaussScaleB/\noiseRecGaussScaleB & \noiseFalseRelScaleB/\noiseDetRelScaleB/\noiseRecRelScaleB & \noiseFalseMixScaleB/\noiseDetMixScaleB/\noiseRecMixScaleB \\
+errors $\times1.5$ & \noiseFalseGaussScaleC/\noiseDetGaussScaleC/\noiseRecGaussScaleC & \noiseFalseRelScaleC/\noiseDetRelScaleC/\noiseRecRelScaleC & \noiseFalseMixScaleC/\noiseDetMixScaleC/\noiseRecMixScaleC \\
+errors $\times2$ & \noiseFalseGaussScaleD/\noiseDetGaussScaleD/\noiseRecGaussScaleD & \noiseFalseRelScaleD/\noiseDetRelScaleD/\noiseRecRelScaleD & \noiseFalseMixScaleD/\noiseDetMixScaleD/\noiseRecMixScaleD \\
+outliers 0.5\% & \noiseFalseGaussOutA/\noiseDetGaussOutA/\noiseRecGaussOutA & \noiseFalseRelOutA/\noiseDetRelOutA/\noiseRecRelOutA & \noiseFalseMixOutA/\noiseDetMixOutA/\noiseRecMixOutA \\
+outliers 1\% & \noiseFalseGaussOutB/\noiseDetGaussOutB/\noiseRecGaussOutB & \noiseFalseRelOutB/\noiseDetRelOutB/\noiseRecRelOutB & \noiseFalseMixOutB/\noiseDetMixOutB/\noiseRecMixOutB \\
+outliers 2\% & \noiseFalseGaussOutC/\noiseDetGaussOutC/\noiseRecGaussOutC & \noiseFalseRelOutC/\noiseDetRelOutC/\noiseRecRelOutC & \noiseFalseMixOutC/\noiseDetMixOutC/\noiseRecMixOutC \\
+outliers 5\% & \noiseFalseGaussOutD/\noiseDetGaussOutD/\noiseRecGaussOutD & \noiseFalseRelOutD/\noiseDetRelOutD/\noiseRecRelOutD & \noiseFalseMixOutD/\noiseDetMixOutD/\noiseRecMixOutD \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With the jitter and the mixture, false detections stay at the baseline's level at every dose, and
+$\numax$ recovery returns to within a few points of the baseline. The Gaussian model ``detected'' almost every
+solar-like star under misdescribed noise because it was detecting the noise. With the noise modelled, fewer
+solar-like stars pass $\Lambda>3$ when the errors are twice the reported ones: that is the honest loss of
+signal-to-noise, not a failure.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{n01_noise_model_doses.pdf}
+\caption{Study 09. False detections (top), true detections (middle) and $\numax$ recovery (bottom) against
+the error scale (left) and the outlier rate (right), for the three noise models; $\Lambda>3$.}
+\label{fig:noisedoses}
+\end{figure}
+
+\subsection{Three lessons from the runs that failed}
+The table above is the third run. The first two did not reach the baseline, and why is worth keeping.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A nuisance parameter needs a fine grid where the decision is made.} With the jitter on four values
+  ($\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between two grid points. The constant
+  model could not match the variance; the template's free amplitude filled the gap, and false detections stayed
+  at 30--45\%. The fine grid of the refine removed it. A grid coarser than the posterior of a nuisance
+  parameter acts as a misspecification of its own.
+\item \textbf{Outliers come back through any step that is not robust.} The second run still had 34--70\%
+  false detections on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
+  70 nats at its lowest frequency: each band had been centred on its weighted mean, which a single foreign flux
+  with a small error drags. The three bands then disagreed by constant offsets that the constant model cannot
+  absorb and the slowest template mode partly can. Centring on the error-weighted median fixed it. The pipeline
+  will not centre at all: per-band offsets become nuisance columns marginalised in every class (M5.3), which is
+  robust by construction because the outlier mixture acts on the same fit.
+\item \textbf{With marginalised noise, calibrate detection on evidence, not on a percentile.} Study~07 set its
+  threshold at the 95th percentile of the baseline's constant stars. With the noise marginalised, that null
+  distribution is narrow and centred near $\Lambda\approx-4$, so the percentile falls at $\Lambda\approx$
+  \noiseNullPctRel: a star counted as detected when the template was merely not much worse than a constant, and
+  two nats of shift flipped many stars. An evidence threshold ($\Lambda>3$) is stable; in the full pipeline it
+  is replaced by class probabilities (M5.4, M5b).
+\end{enumerate}
+
+\paragraph{The outlier width.} Raising the floor of the outlier width from $0.3$ to $3$ (in relative flux) made
+no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is that the
+component is much broader than the noise, not its exact width.
+
+\paragraph{Additive or relative jitter?} The first run also tried an additive jitter. On these doses, which are
+multiplicative by construction, the relative form did better (at errors $\times2$, 30\% false detections against
+93\% at the percentile threshold). Real data will mix both; the decision between them, or both at once, is left
+to the population fit (M5b), where the error scale $s_b$ becomes a shared parameter.
+
 
 %======================================================================
 \section{What it costs}\label{sec:cost}

@@ -34,6 +34,13 @@ S4 · Error model
     degrees of freedom (scale σ_true, as in a Student-t likelihood). It changes the noise drawn
     (``star_data``), not the mean.
 
+Sky-dependent jitter (for M5 tests)
+    ``SkyJitter`` makes the jitter of S4 a smooth function of the direction û: the exponential of a
+    random combination of the degree ≤ 2 polynomials in (x, y, z) (equivalently spherical harmonics
+    with ℓ ≤ 2), normalised so that its mean over the sky is j₀:
+
+        j(û) = j₀ exp(a f(û)) / ⟨exp(a f)⟩,   f = c · (x, y, z, xy, xz, yz, x² − y², 3z² − 1) / |c|.
+
 S1–S3 add to the relative flux; all report their parameters for the truth table.
 
 Symbols
@@ -54,6 +61,7 @@ code                math         meaning
 ``drift``           d_b(t)       S3 shared drift per band [relative flux]
 ``scale, jitter``   s, j         S4 error model
 ``dof``             ν            Student-t degrees of freedom of the noise (∞: Gaussian)
+``SkyJitter``       j(û)         jitter as a smooth function of the direction
 ==================  ===========  ==============================================================
 
 Reference: LaTeX math reference, section "Simulation: systematics" (to be written in M6).
@@ -263,3 +271,33 @@ class ErrorModel:
 
     def truth(self) -> dict:
         return {"error_scale": self.scale, "error_jitter": self.jitter, "noise_dof": self.dof}
+
+
+def _sky_basis(u) -> np.ndarray:
+    x, y, z = np.asarray(u, float).T
+    return np.stack([x, y, z, x * y, x * z, y * z, x * x - y * y, 3 * z * z - 1], axis=-1)
+
+
+@dataclass(frozen=True)
+class SkyJitter:
+    """A jitter that varies smoothly over the sky (module docstring); mean j₀ over the sky."""
+
+    mean: float
+    amplitude: float
+    coefficients: np.ndarray
+    normalisation: float
+
+    @classmethod
+    def draw(cls, rng, mean: float, amplitude: float = 0.5) -> SkyJitter:
+        c = rng.standard_normal(8)
+        c = c / np.linalg.norm(c)
+        v = rng.standard_normal((20000, 3))
+        v /= np.linalg.norm(v, axis=1, keepdims=True)
+        norm = float(np.mean(np.exp(amplitude * _sky_basis(v) @ c)))
+        return cls(float(mean), float(amplitude), c, norm)
+
+    def __call__(self, u) -> np.ndarray:
+        """j at the unit vector(s) û (ecliptic or ICRS: any fixed frame)."""
+        f = _sky_basis(np.atleast_2d(u)) @ self.coefficients
+        out = self.mean * np.exp(self.amplitude * f) / self.normalisation
+        return out if np.ndim(u) > 1 else float(out[0])
