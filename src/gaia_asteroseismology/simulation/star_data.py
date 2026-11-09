@@ -6,7 +6,9 @@ b, the row
 
     y_{jb} = s_b(t_j) + Σ_c Δy_c(t_j, b, f_j, ψ_j) + ε_{jb},     ε_{jb} ~ N(0, σ_true,jb²),
 
-in relative flux, with the reported error σ_rep,jb = σ_G e_b and σ_true from the error model S4.
+in relative flux, with the reported error σ_rep,jb = σ_G e_b and ε from the error model S4
+(Gaussian or Student-t). Row outliers (``outliers``) then change some values; they are recorded
+in ``StarData.outliers`` so the truth file can list them.
 Every transit gives one row per requested band, with the same t, f, ψ and ``transit_id`` = j.
 The per-row parts (signal, each systematic, noise) are kept for diagnostics, and the truth merges
 the signal's, the systematics' and the error model's parameters.
@@ -23,7 +25,8 @@ code               math        meaning
 ``systematics``    Δy_c        additive systematics (S1–S3)
 ``sigma_g``        σ_G         reported per-transit G error [relative flux]
 ``band_error``     e_b         reported error in band b relative to G
-``error_model``    —           S4, σ_rep → σ_true
+``error_model``    —           S4, σ_rep → σ_true, Gaussian or Student-t noise
+``outliers``       —           row-outlier models applied last, recorded
 =================  ==========  ===================================================================
 
 Reference: LaTeX math reference, section "Simulation: light curves" (to be written in M6).
@@ -36,6 +39,7 @@ from typing import Sequence
 import numpy as np
 
 from ..observations.epochs import Epochs
+from .outliers import Outliers
 from .systematics import ErrorModel
 from .waveforms import Signal
 
@@ -63,6 +67,7 @@ class StarData:
     rows: dict
     parts: dict
     truth: dict
+    outliers: Outliers
 
     @property
     def n_rows(self) -> int:
@@ -71,7 +76,8 @@ class StarData:
 
 def draw_star_data(source_id: int, epochs: Epochs, signal: Signal, *, sigma_g: float, rng,
                    bands: Sequence[int] = (0, 1, 2), band_error=DEFAULT_BAND_ERROR,
-                   systematics: Sequence = (), error_model: ErrorModel = EXACT_ERRORS) -> StarData:
+                   systematics: Sequence = (), error_model: ErrorModel = EXACT_ERRORS,
+                   outliers: Sequence = ()) -> StarData:
     """Draw one star's rows: signal + systematics + noise (module docstring)."""
     bands = np.asarray(bands, dtype=np.int64)
     n = epochs.n
@@ -85,14 +91,24 @@ def draw_star_data(source_id: int, epochs: Epochs, signal: Signal, *, sigma_g: f
     for component in systematics:
         parts[_name(component)] = component.evaluate(t, band, fov, psi)
     error = sigma_g * np.asarray(band_error, float)[band]
-    parts["noise"] = error_model.true_sigma(error) * rng.standard_normal(t.size)
+    parts["noise"] = error_model.draw_noise(error, rng)
     value = np.sum(list(parts.values()), axis=0)
+    hit = Outliers.none(t.size)
+    for model in outliers:
+        hit = hit.merge(model.apply(dict(time=t, value=value + hit.delta, error=error, band=band,
+                                         transit_id=transit), rng))
+    parts["outliers"] = hit.delta
+    value = value + hit.delta
 
     truth = {"source_id": int(source_id), **signal.truth(), "blended": False}
     for component in systematics:
         truth.update(component.truth())
     truth.update(error_model.truth())
+    for model in outliers:
+        if hasattr(model, "truth"):
+            truth.update(model.truth())
+    truth["n_outliers"] = int(hit.rows.size)
     rows = dict(source_id=np.full(t.size, source_id, np.int64), time=t, value=value, error=error,
                 band=band.astype(np.int8), transit_id=transit, fov=fov.astype(np.int8), psi=psi,
                 flag=np.zeros(t.size, np.uint16))
-    return StarData(rows, parts, truth)
+    return StarData(rows, parts, truth, hit)

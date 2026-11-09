@@ -108,7 +108,8 @@ def test_star_data_rows_parts_and_truth(sampler):
     np.testing.assert_array_equal(r["transit_id"].reshape(-1, 3),
                                   np.repeat(np.arange(epochs.n)[:, None], 3, axis=1))
     np.testing.assert_allclose(sum(data.parts.values()), r["value"])
-    assert set(data.parts) == {"signal", "fov_offset", "scan_angle", "shared_drift", "noise"}
+    assert set(data.parts) == {"signal", "fov_offset", "scan_angle", "shared_drift", "noise",
+                              "outliers"}
     np.testing.assert_allclose(r["error"], 0.003 * np.array([1, 2, 2])[r["band"]])
     noise_ratio = data.parts["noise"] / (1.2 * r["error"])
     assert 0.8 < np.std(noise_ratio) < 1.2

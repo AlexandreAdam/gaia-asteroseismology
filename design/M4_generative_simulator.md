@@ -257,3 +257,7 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   its periodogram peaks at the precession frequency ± n/yr (n ≤ 2) at ecliptic latitudes 0–85°
   (≈ 54–97 d periods): exactly the long-period range. S3 steps at the ends of DR3 gaps longer
   than 2 d. The star half (`star_data.py`) keeps per-row parts (signal, each systematic, noise).
+- 2026-11-08: M4.3 done. Row outliers: spike (heavy-tailed, mostly positive), scaled, foreign
+  (another source's flux; stands in for the "wrong FoV" case), per row or per transit; bad epochs
+  shared by all stars (`EpochClusters`, population level); Student-t noise in the error model.
+  The star half records every outlier row and its type.

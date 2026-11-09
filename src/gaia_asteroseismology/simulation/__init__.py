@@ -11,6 +11,7 @@ star_populations         OscillatorPopulation, draw_solar_like_star: random star
 light_curves             draw_light_curve: exact GP draws at given epochs
 waveforms                Signal protocol; solar_like, sho, sinusoid, long_period, constant
 systematics              S1 FoV offsets, S2 scan-angle signal of blends, S3 shared drift, S4 errors
+outliers                 row outliers (spike, scaled, foreign) and bad epochs shared by all stars
 star_data                the star half: signal + systematics + noise → one star's rows, truth
 
 Imports observations and star models, never inference code (design M2b D6), so it can serve as

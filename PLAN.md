@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.3 (`simulation/outliers.py`)
+- **Next task:** M4.4 (population half; needs Q6, the amplitude relation)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -310,7 +310,7 @@ explicit `rng`, and keeps the regression tests green.
   S3 shared drift d_b(t), S4 error scaling) and `simulation/star_data.py` (the star half: θ_n,
   epochs, φ_sys → rows of all bands). *Done when:* S2's periodogram peaks at the scanning-law
   frequencies predicted from ψ(t), with no frequency put in by hand.
-- [ ] M4.3 `simulation/outliers.py`: row outliers (spikes, scaled fluxes, wrong-FoV values, clusters
+- [x] M4.3 `simulation/outliers.py`: row outliers (spikes, scaled fluxes, wrong-FoV values, clusters
   at one epoch), heavy-tailed noise; every outlier row recorded.
 - [ ] M4.4 Population half in `population_inference/`: `sample(ψ, n, rng)` for (M, L, Teff) →
   (νmax, Δν), class z ~ Cat(π), amplitudes (Q6), Gaia outliers. *Done when:* samples agree with
@@ -410,6 +410,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.0 M4 decisions D1–D8 reviewed and accepted (Q6 open) | see `git log --grep "^M4.0:"` |
 | 2026-11-08 | M4.1 waveform library: Signal protocol and five classes, per-band ratios | see `git log --grep "^M4.1:"` |
 | 2026-11-08 | M4.2 systematics S1–S4 and the star half; scan-angle signal peaks at precession ± n/yr with no frequency put in | see `git log --grep "^M4.2:"` |
+| 2026-11-08 | M4.3 row outliers, bad epochs shared by all stars, Student-t noise; every outlier row recorded | see `git log --grep "^M4.3:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

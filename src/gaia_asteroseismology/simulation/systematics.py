@@ -30,7 +30,9 @@ S3 · Shared calibration drift (population level, node φ_sys)
 
 S4 · Error model
     The reported errors are too small: σ_true² = (s σ_rep)² + j², with scale s ≥ 1 and jitter j.
-    It changes the noise drawn (``star_data``), not the mean.
+    The noise is ε = σ_true · z, with z standard normal or, for heavy tails, Student-t with ν
+    degrees of freedom (scale σ_true, as in a Student-t likelihood). It changes the noise drawn
+    (``star_data``), not the mean.
 
 S1–S3 add to the relative flux; all report their parameters for the truth table.
 
@@ -51,6 +53,7 @@ code                math         meaning
 ``psf_sigma``       s            image width [arcsec]
 ``drift``           d_b(t)       S3 shared drift per band [relative flux]
 ``scale, jitter``   s, j         S4 error model
+``dof``             ν            Student-t degrees of freedom of the noise (∞: Gaussian)
 ==================  ===========  ==============================================================
 
 Reference: LaTeX math reference, section "Simulation: systematics" (to be written in M6).
@@ -241,14 +244,22 @@ class ErrorModel:
 
     scale: float = 1.0
     jitter: float = 0.0
+    dof: float = np.inf
 
     def __post_init__(self):
-        if self.scale <= 0 or self.jitter < 0:
-            raise ValueError("need scale > 0 and jitter ≥ 0")
+        if self.scale <= 0 or self.jitter < 0 or not self.dof > 0:
+            raise ValueError("need scale > 0, jitter ≥ 0 and dof > 0")
 
     def true_sigma(self, sigma_reported) -> np.ndarray:
         s = np.asarray(sigma_reported, float)
         return np.sqrt((self.scale * s) ** 2 + self.jitter ** 2)
 
+    def draw_noise(self, sigma_reported, rng) -> np.ndarray:
+        """ε = σ_true z, z Gaussian (ν = ∞) or Student-t with ν degrees of freedom."""
+        sigma = self.true_sigma(sigma_reported)
+        z = rng.standard_normal(sigma.size) if np.isinf(self.dof) else \
+            rng.standard_t(self.dof, sigma.size)
+        return sigma * z
+
     def truth(self) -> dict:
-        return {"error_scale": self.scale, "error_jitter": self.jitter}
+        return {"error_scale": self.scale, "error_jitter": self.jitter, "noise_dof": self.dof}
