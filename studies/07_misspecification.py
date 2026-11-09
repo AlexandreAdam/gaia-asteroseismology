@@ -408,6 +408,7 @@ def figures(sets, table, dose_table, thresholds, peaks, groups, f_prec, combos):
     fig_q(groups, sets, thresholds)
     fig_priors(table)
     fig_classes(table)
+    fig_noise_models()
     return example_numax
 
 
@@ -690,6 +691,36 @@ def fig_classes(table):
     ax.legend(fontsize=9, ncol=2)
     fig.tight_layout()
     fig.savefig(FIGURES / "q09_misspecification_classes.pdf")
+    plt.close(fig)
+
+
+def fig_noise_models():
+    """q10: how Gaussian, Student-t and mixture noise models treat a residual r = (y - mu)/sigma."""
+    from scipy import stats
+
+    r = np.linspace(0, 15, 600)
+    eps, s_out = 0.02, 10.0
+    models = {
+        "Gaussian": (-stats.norm.logpdf(r), np.ones_like(r)),
+        r"Student-$t$, $\nu=5$": (-stats.t(5).logpdf(r), (5 + 1) / (5 + r**2)),
+        r"Student-$t$, $\nu=3$": (-stats.t(3).logpdf(r), (3 + 1) / (3 + r**2)),
+    }
+    good = (1 - eps) * stats.norm.pdf(r)
+    bad = eps * stats.norm.pdf(r, scale=np.hypot(1.0, s_out))
+    models[rf"mixture, $\epsilon={eps}$, $\sigma_{{\rm out}}={s_out:g}\sigma$"] = (
+        -np.log(good + bad), good / (good + bad))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    for k, (lab, (nll, w)) in enumerate(models.items()):
+        axes[0].plot(r, nll - nll[0], color=COLORS[k], label=lab)
+        axes[1].plot(r, w, color=COLORS[k], label=lab)
+    axes[0].set_ylim(0, 40)
+    axes[0].set_xlabel(r"standardised residual $r=(y-\mu)/\sigma$")
+    axes[0].set_ylabel(r"penalty $-\log p(r)+\log p(0)$")
+    axes[1].set_xlabel(r"standardised residual $r$")
+    axes[1].set_ylabel(r"weight of the row, $w(r)$")
+    axes[0].legend(fontsize=9)
+    fig.tight_layout()
+    fig.savefig(FIGURES / "q10_noise_models.pdf")
     plt.close(fig)
 
 

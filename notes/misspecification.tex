@@ -726,6 +726,276 @@ re-run against each new likelihood: a remedy counts only if its row of Fig.~\ref
 to the baseline.
 
 %======================================================================
+\section{Remedies proposed for M5}\label{sec:remedies}
+
+The study points at two problems above all others, the error model and blends, and at three
+structural gaps: what to do with $Q$, the unused colour channels, and the lack of a model for
+classes other than solar-like oscillations. This section describes each remedy precisely enough to be
+implemented and then tested by re-running the experiment above. Nothing here is implemented yet.
+
+\subsection{Noise I: error scale and jitter, and how to calibrate them}\label{sec:jitter}
+\paragraph{Model.} Replace the reported variance by
+\begin{equation}
+\sigma^2_{nj}\ \longrightarrow\ s_b^2\,\sigma^2_{nj}+j_b^2(\Omega_n, G_n),
+\label{eq:jitter}
+\end{equation}
+with $s_b$ an error scale per band and $j_b$ a jitter that may vary with sky position $\Omega$ (a
+smooth map, e.g.\ on HEALPix, tracking coverage, crowding and scan-angle diversity) and with
+magnitude. To first order both are \emph{shared by all stars}: population-level nodes of
+Fig.~\ref{fig:graph}, next to the drift. The signal amplitude must become a free parameter at the
+same time; otherwise Eq.~\ref{eq:excess} still hands all excess variance to the modes.
+
+\paragraph{Why one star cannot calibrate it.} A star's likelihood can trade jitter against the
+whitest part of its own signal (granulation, the far wings of the modes, aliases spread by the
+window). With $\approx$\misMedianEpochs\ epochs the two are only weakly separable. A shared $s_b$ is
+different: every star contributes, and $10^8$ stars measure it essentially exactly.
+
+\paragraph{Three ways to calibrate, in order of use.}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \emph{Quiet calibrators.} Stars of the same magnitude and sky region whose intrinsic variability is
+  far below the noise (dwarfs and red-clump stars at $G<13$ have amplitudes $\ll10^{-3}$). For them
+  $\chi^2_n/(N_n-1)\approx s_b^2+j_b^2/\langle\sigma^2\rangle$; pooling a few thousand stars per
+  sky pixel and magnitude bin gives $s_b$ and $j_b$ to a percent. This needs no seismic model at all
+  and can be done on DR3 now.
+\item \emph{Inside the hierarchical model.} Treat $(s_b,j_b)$ as hyperparameters and fit them
+  jointly with the population. The per-star likelihood grids then depend on $s_b$; either they are
+  evaluated on a few values of $s_b$ and interpolated, or the calibration of step 1 is used as a
+  tight prior and only refined.
+\item \emph{A per-star excess} $j_n$ with a population prior centred on the map, to absorb
+  star-specific problems (a crowded field, a bad epoch). Its prior is what keeps it from eating the
+  signal.
+\end{enumerate}
+The dose-response says what precision is needed: $s$ must be known to better than $\approx5\%$ to keep
+the false-detection rate near its nominal value.
+
+\subsection{Noise II: outliers, Student-\texorpdfstring{$t$}{t} and mixture likelihoods}\label{sec:robust}
+\paragraph{The problem with a Gaussian.} The Gaussian log-likelihood charges a row
+$\tfrac12r^2$ for a standardised residual $r=(y-\mu)/\sigma$. A single $10\sigma$ spike costs 50 nats,
+more than the entire seismic signal of a typical star, so the fit bends the model towards that row
+(Fig.~\ref{fig:noisemodels}, left). Every row also has the same weight in the fit, whatever its residual
+(right, blue).
+
+\paragraph{Student-$t$.} Replace the Gaussian by
+\begin{equation}
+p(y_j\mid\mu_j,\sigma_j,\nu)=\frac{\Gamma(\frac{\nu+1}{2})}{\Gamma(\frac\nu2)\sqrt{\nu\pi}\,\sigma_j}
+\Big(1+\frac{r_j^2}{\nu}\Big)^{-\frac{\nu+1}{2}},\qquad r_j=\frac{y_j-\mu_j}{\sigma_j}.
+\end{equation}
+The penalty now grows like $(\nu+1)\log|r|$ instead of $r^2/2$: a $10\sigma$ point costs about 8 nats
+for $\nu=3$. The most useful way to see it is as a \emph{Gaussian scale mixture}: each row has its own
+precision multiplier $\lambda_j$,
+\begin{equation}
+y_j\mid\lambda_j\sim\N(\mu_j,\sigma_j^2/\lambda_j),\qquad \lambda_j\sim{\rm Gamma}\big(\tfrac\nu2,\tfrac\nu2\big),
+\end{equation}
+and integrating $\lambda_j$ out gives exactly the Student-$t$. A row that fits badly is explained by a
+small $\lambda_j$, i.e.\ by that row's error having been larger. Given a fit, the expected precision of
+row $j$ is
+\begin{equation}
+w_j=\E[\lambda_j\mid r_j]=\frac{\nu+1}{\nu+r_j^2},
+\end{equation}
+which is the weight of Fig.~\ref{fig:noisemodels} (right): rows near the model get $w>1$, far rows
+$w\to0$.
+
+\paragraph{Mixture.} A two-component mixture describes outliers more literally:
+\begin{equation}
+p(y_j)=(1-\epsilon)\,\N(y_j;\mu_j,\sigma_j^2)+\epsilon\,p_{\rm out}(y_j),\qquad
+\gamma_j=\frac{\epsilon\,p_{\rm out}(y_j)}{p(y_j)},
+\end{equation}
+with $p_{\rm out}$ a broad Gaussian ($\sigma_j^2+\sigma_{\rm out}^2$) or a uniform over the flux range,
+and $\gamma_j$ the posterior probability that row $j$ is an outlier. Its weight $1-\gamma_j$ is 1 up to
+$\approx3\sigma$ and then drops to zero (Fig.~\ref{fig:noisemodels}, red).
+
+\paragraph{Which one.} Both bound the influence of a bad row; they differ in what they do to good
+rows. The Student-$t$ already down-weights $2$--$3\sigma$ residuals, which normal Gaussian noise
+produces in about 5\% of rows: some efficiency is lost on clean data. The mixture keeps good rows at full
+weight and has an interpretable parameter $\epsilon$ (the outlier rate) that is shared across stars and
+learned at population level, and it returns per-row outlier probabilities that can go into the
+catalogue. Our outliers \emph{are} a mixture (spikes, foreign fluxes), and Sec.~\ref{sec:noise} showed
+that heavy tails at the correct variance do no harm, so \textbf{the mixture is the proposed default},
+with the Student-$t$ as a one-parameter fallback.
+
+\paragraph{With a Gaussian process.} Neither likelihood is Gaussian, so celerite's exact marginal
+likelihood no longer applies. Both have the same practical solution, an EM (iteratively reweighted)
+loop that keeps every step Gaussian:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item fit the GP with per-row variances $\sigma_j^2/w_j$ (celerite takes any diagonal);
+\item recompute $r_j$ from the GP's predictive mean, and $w_j$ (Student-$t$) or $1-\gamma_j$ (mixture);
+\item repeat a few times.
+\end{enumerate}
+The converged value is a lower bound on the marginal likelihood (the EM bound), usable for model
+comparison. To keep the cost of a frequency grid low, the weights can be computed once from a robust
+fit of the best few frequencies and then held fixed across the grid. In JAX the per-row $\lambda_j$ or
+indicators can instead be sampled with the GP hyperparameters.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q10_noise_models.pdf}
+\caption{How four noise models treat a standardised residual $r$. Left: the cost of the row in
+nats. Right: the weight it receives in a reweighted fit, $E[\lambda\mid r]$ for the Student-$t$ and
+$1-\gamma$ for the mixture.}
+\label{fig:noisemodels}
+\end{figure}
+
+\subsection{Blends: per-star scan-angle terms, marginalised}\label{sec:blends}
+\paragraph{The harmonic series is linear.} Writing the blend signal with its phase,
+\begin{equation}
+m_f\,a_k\cos2k(\psi-\theta)=A_{fk}\cos2k\psi+B_{fk}\sin2k\psi,\qquad
+A_{fk}=m_fa_k\cos2k\theta,\ B_{fk}=m_fa_k\sin2k\theta,
+\end{equation}
+shows that $\Delta_{\rm S2}$ is linear in $\beta=(A_{fk},B_{fk})_{f\le2,k\le K}$: a design matrix $X$ with
+$p=4K$ columns ($p=12$ for $K=3$), $X_{j,(f,k,c)}=\mathbf{1}[f_j=f]\cos2k\psi_j$ and likewise with
+$\sin$.
+
+\paragraph{Marginalise, do not profile.} With a Gaussian prior $\beta\sim\N(0,\Lambda)$ the
+coefficients integrate out exactly:
+\begin{equation}
+y\sim\N\big(0,\ C+X\Lambda X^{\sf T}\big),\qquad C=K_{\rm GP}+{\rm diag}(\sigma^2),
+\end{equation}
+and by the Woodbury identity
+\begin{align}
+\big(C+X\Lambda X^{\sf T}\big)^{-1}&=C^{-1}-C^{-1}X\big(\Lambda^{-1}+X^{\sf T}C^{-1}X\big)^{-1}X^{\sf T}C^{-1},\\
+\log\det\big(C+X\Lambda X^{\sf T}\big)&=\log\det C+\log\det\Lambda+\log\det\big(\Lambda^{-1}+X^{\sf T}C^{-1}X\big),
+\end{align}
+which needs $C^{-1}y$ and $C^{-1}X$: $p+1$ celerite solves per trial frequency. ``LS + regressors''
+failed for two reasons that this fixes: it had only $k=1$ and no per-FoV terms, and it profiled the
+coefficients with a flat prior. With 12 free columns and $\approx$\misMedianEpochs\ epochs, profiling
+would absorb real signal at the scanning-law frequencies; a proper prior $\Lambda$ regularises them and
+the marginal likelihood charges an Occam penalty for using them.
+
+\paragraph{The prior per star.} $\Lambda$ should not be a guess. Gaia DR3 \code{gaia\_source} publishes
+image-fit diagnostics that measure exactly this effect: the amplitude and phase of the scan-angle
+dependence of the image fit (\code{ipd\_gof\_harmonic\_amplitude}, \code{ipd\_gof\_harmonic\_phase}), the
+fraction of windows with several peaks (\code{ipd\_frac\_multi\_peak}) and RUWE. Holl et al.\ (2023) use
+such statistics to flag affected sources. They set a per-star prior scale (and, through the phase, a
+preferred direction $\theta$), and the population-level part (the blend fraction and the amplitude
+distribution) becomes another set of hyperparameters. A star is then a mixture of ``blended'' and
+``not blended'', which fits the class mixture of Sec.~\ref{sec:evidence}.
+
+\paragraph{Cost.} $13\times$ the cost of one GP evaluation if applied to every star. Options: apply it
+only where the IPD diagnostics allow a blend; share the $p$ solves across nearby frequencies; run it in
+JAX on GPUs, where the extra solves vectorise.
+
+\subsection{The quality factor: marginalise, do not fix or maximise}\label{sec:qfit}
+Sec.~\ref{sec:q} showed that $Q$ is a poor classifier. It is still a parameter of the likelihood, and
+the question is how to treat it. There are three choices:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{Fix it.} A wrong $Q$ sets the wrong mode width: the likelihood then prefers trial
+  frequencies whose aliases happen to match that width, biasing $\numax$, and reports the wrong
+  uncertainty. Not acceptable.
+\item \emph{Maximise over it} (today's choice, $Q\in\{5,20,80\}$). A profile likelihood is overconfident,
+  and we saw where it goes wrong: noise-driven detections pick an extreme $Q$ that fits one random
+  periodogram peak.
+\item \emph{Marginalise over it}:
+  \begin{equation}
+  L(\numax)=\sum_{q}L(\numax,Q_q)\,p(Q_q)\,\Delta\log Q,
+  \end{equation}
+  on a log grid of 5--8 values with a prior $p(Q)$. This costs the same per grid value as today (the
+  likelihood is already evaluated at three $Q$), so 2--3 times today's total, about 1\,s per star on one
+  core, $\approx3\times10^4$ core-hours for $10^8$ stars before any GPU speed-up. Fine-tuned values pay
+  an Occam penalty, and where $Q>\pi fT$ is unmeasurable the prior simply carries through, which is
+  the honest answer.
+\end{itemize}
+\textbf{Proposal:} marginalise. The prior $p(Q\mid\numax,T_{\rm eff})$ becomes another population
+node, learned like the amplitude relation, since for luminous giants the mode linewidths are not
+known in advance.
+
+\subsection{Colour: one signal, three bands}\label{sec:colour}
+Every transit gives G, BP and RP at the same time. A pulsation is the same physical signal in the
+three bands with fixed amplitude ratios $r_b$ ($r_{\rm G}=1$), set mostly by $T_{\rm eff}$. The
+natural model is a \emph{rank-1 multiband GP},
+\begin{equation}
+{\rm Cov}\big(y_{bi},y_{b'j}\big)=r_br_{b'}\,k(t_i-t_j)+\delta_{bb'}\delta_{ij}\,\sigma^2_{bi},
+\end{equation}
+which keeps celerite's linear scaling when all bands share the same times (the construction of
+Gordon, Agol \& Foreman-Mackey 2020). What it buys:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item about three times the data on the same signal (BP and RP are noisier, but not useless);
+\item \emph{discrimination}: instrumental terms have their own ratios. A blend's ratios are set by the
+  companion's colour, the drift and the FoV offsets are separate per band, and an outlier usually hits one
+  band. A signal whose ratios match $r_b(T_{\rm eff})$ is far more likely to be stellar;
+\item a prior on $r_b$ from the star's $T_{\rm eff}$, itself a population node.
+\end{itemize}
+In the generative model the ratios already exist (\code{band\_ratio}); the inference simply has to use
+them.
+
+\subsection{Classes: Bayesian evidence and a mixture of populations}\label{sec:evidence}
+Detection by a threshold on $\Lambda$ asks ``is there signal?'' when the question is ``which kind of
+signal, and how sure are we?''. The principled answer is to compare classes by their evidence and to
+let the class weights be population parameters.
+
+\paragraph{Per-star evidence.} For each class $k$ (solar-like, one SHO, sinusoids, red noise,
+constant; later blended or instrumental), with class parameters $\theta$ and their population prior
+$p(\theta\mid\Psi_k)$,
+\begin{equation}
+Z_{nk}(\Psi_k)=\int p(D_n\mid\theta,z_n=k)\,p(\theta\mid\Psi_k)\,\dd\theta .
+\end{equation}
+For the constant class this is a single Gaussian; for sinusoids the amplitudes integrate analytically
+(Gaussian prior, as for the blend terms) and the frequency is summed on the grid; for the GP classes it is
+the likelihood grid over $(\numax,\Delta\nu,Q)$ summed against the prior. We compute those grids anyway.
+
+\paragraph{The population is a mixture of populations.} With class weights $\pi$,
+\begin{equation}
+p(D\mid\pi,\Psi)=\prod_{n=1}^N\sum_k\pi_k\,Z_{nk}(\Psi_k),\qquad
+\gamma_{nk}=\frac{\pi_kZ_{nk}}{\sum_{k'}\pi_{k'}Z_{nk'}},
+\label{eq:mixture}
+\end{equation}
+where $\gamma_{nk}$ is the posterior probability that star $n$ belongs to class $k$. This is the same
+structure as the luminosity-outlier flag of the hierarchical model ($K=2$, weight $\eta$), extended to
+every class, and each class has its own population: $\Psi_{\rm solar}$ is the scaling-relation model
+we already fit; $\Psi_{\rm LPV}$ would hold a period--luminosity distribution; and so on.
+
+\paragraph{Fitting it.} EM again:
+\begin{equation}
+\pi_k\leftarrow\frac1N\sum_n\gamma_{nk},\qquad
+\Psi_k\leftarrow\arg\max_{\Psi_k}\sum_n\gamma_{nk}\log Z_{nk}(\Psi_k),
+\end{equation}
+so each class's population is fitted with the stars weighted by how likely they are to belong to it. For the
+solar-like class this is exactly the existing hierarchical E-step with per-star weights $\gamma_{n,\rm
+solar}$. A Dirichlet prior on $\pi$ gives its uncertainty; L-BFGS on the log of Eq.~\ref{eq:mixture} with the
+same gradients is the faster alternative, as in the hierarchical note.
+
+\paragraph{What it changes.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item No detection threshold. Every star enters every class's fit with weight $\gamma_{nk}$, so a false
+  solar-like detection is \emph{down-weighted} instead of contaminating the prior
+  (Sec.~\ref{sec:priors}).
+\item The catalogue reports $\gamma_{nk}$, a calibrated probability, instead of a binary flag.
+\item The class proportions are measured, not assumed.
+\end{itemize}
+
+\paragraph{Pitfalls, and how to guard against them.}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \emph{Prior-volume sensitivity.} An evidence depends on the prior of its class's parameters: a
+  sinusoid with a flat prior over $10^4$ frequencies pays a large Occam factor. Hand-set priors would
+  therefore bias the classification; learning $\Psi_k$ from the data is what makes the evidences
+  comparable.
+\item \emph{Missing classes.} A star from none of the classes is assigned to the most flexible one. A
+  catch-all class (a broad free GP) and an instrumental class protect the others.
+\item \emph{Approximate evidences.} EM bounds (robust noise), grid sums and compressed likelihoods are
+  approximations; their calibration is checked on self-challenge sets: of the stars with
+  $\gamma_{n,\rm solar}=0.8$, about 80\% should be solar-like.
+\end{enumerate}
+
+\subsection{Summary of the proposals}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+problem & proposal & population-level part \\
+\midrule
+error scale & $\sigma^2\to s_b^2\sigma^2+j_b^2(\Omega,G)$; free amplitude & $s_b$, map $j_b(\Omega,G)$, calibrated on quiet stars \\
+outliers & mixture likelihood (Student-$t$ as fallback), EM with the GP & outlier rate $\epsilon$ \\
+blends & marginalised harmonics $K=3$ per FoV, Woodbury & blend fraction, amplitude distribution; per-star prior from IPD diagnostics \\
+$Q$ & marginalised on a log grid & $p(Q\mid\numax,T_{\rm eff})$ \\
+colour & rank-1 multiband GP & $r_b(T_{\rm eff})$ \\
+classes & per-star evidences, mixture of populations & $\pi$, one $\Psi_k$ per class \\
+drift & long-timescale term per star, then population node $d_b(t)$ & $d_b(t)$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each proposal is accepted only if, re-run through the experiment of this document, its rows of
+Fig.~\ref{fig:matrix} return to the baseline.
+
+%======================================================================
 \section{Limitations, and how to extend this document}\label{sec:limits}
 
 \begin{itemize}[leftmargin=*, itemsep=1pt]
