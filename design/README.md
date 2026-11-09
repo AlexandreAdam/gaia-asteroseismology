@@ -11,7 +11,7 @@ open questions while they are still open.
 | M2b Restructure the package by use | [M2b_restructure.md](M2b_restructure.md) | done (tag `m2b`) |
 | M3 Data contract | [M3_data_contract.md](M3_data_contract.md) | done (tag `m3`; hand-off open) |
 | M4 Generative simulator | [M4_generative_simulator.md](M4_generative_simulator.md) | done (tag `m4`) |
-| M5 Single-star pipeline | [M5_single_star_pipeline.md](M5_single_star_pipeline.md) | proposed |
+| M5 Single-star pipeline | [M5_single_star_pipeline.md](M5_single_star_pipeline.md) | accepted (in progress) |
 
 ## Rules
 - Open a document at the start of a milestone, before its first task. Name it `Mx_<topic>.md`.

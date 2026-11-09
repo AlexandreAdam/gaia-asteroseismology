@@ -1,9 +1,10 @@
 # M5 Single-star pipeline
 
 ## Status
-**Proposed** (2026-11-09). Opened after M4 closed (tag `m4`) and the misspecification note
+**Accepted** (2026-11-09, M5.0). Opened after M4 closed (tag `m4`) and the misspecification note
 (`notes/misspecification.tex`) turned its findings into decision points DP1–DP14 (PLAN.md,
-"Decision points carried into M5 and later"). Decisions D1–D9 and questions Q1–Q6 wait for review.
+"Decision points carried into M5 and later"). D1–D9 accepted with your answers to Q1–Q6: Q3 deferred
+(constant jitter for now), Q4 open (decided before M5.3), Q5 moved to M5b.
 
 M5 turns a `LightCurveSet` into an estimates file with a likelihood that survives the
 misspecifications of study 07: a fitted error scale and jitter, a mixture outlier model, blends
@@ -37,7 +38,8 @@ From the Decisions log and the misspecification note:
 | P8 | The estimates file of M3 has no class probabilities, no Q, no flags | D8 |
 | P9 | "Each remedy returns to the baseline" needs a re-run of study 07 with the new pipeline | D9 |
 
-## Decisions (proposed)
+## Decisions
+D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 
 - **D1 · Split the milestone: M5 is the single star, M5b the population mixture.**
   - M5: per-star likelihood with DP1–DP6, per-star evidences for every class (DP7, per star), the
@@ -50,8 +52,8 @@ From the Decisions log and the misspecification note:
 
 - **D2 · A likelihood is a composition of small parts.** In `star_inference/`:
   - `signal_models.py`: per class, the kernel (or deterministic basis) as a function of class
-    parameters: solar-like template, one SHO, sinusoids (linear basis), red noise, constant,
-    catch-all (Q5).
+    parameters: solar-like template, one SHO, sinusoids (linear basis), red noise, constant
+    (a catch-all class is an M5b question, Q5).
   - `nuisance_models.py` (grows from `nuisance_regressors.py`): linear columns X (FoV offsets per
     band, scan-angle harmonics K per FoV and band, optional long-timescale drift basis) with their
     Gaussian prior Λ.
@@ -88,7 +90,10 @@ From the Decisions log and the misspecification note:
 
 - **D5 · Noise: error scale fixed per run, jitter and outliers per star.**
   - s_b is an input until M5b (default 1; M5's validation scans it). A per-star jitter j_n is a
-    marginalised parameter with a prior centred on the map value (0 until calibrated).
+    marginalised parameter with a prior centred on a **constant** value for now (answer to Q3). The
+    code takes j as a function of (Ω, G) so that a sky- and magnitude-dependent map can replace the
+    constant later without changing the likelihood; calibrating that map (DR3 quiet stars) is
+    deferred to the systematics work after M5.
   - Mixture outliers (ε fixed at the population value until M5b): EM weights computed on the
     screen's best model of each class, held fixed through the refine; the evidence uses the EM
     bound.
@@ -120,25 +125,24 @@ From the Decisions log and the misspecification note:
   if its rows return to the baseline.
 
 ## Open questions (for you)
-- **Q1 · Milestone split (D1).** Agree to M5 (single star) + M5b (population mixture), both before
-  the blind challenge M7?
-- **Q2 · Compute budget (D4).** Is ≤ 2 s per star on one core the right target before JAX (M9), or
-  should M5 aim lower and accept fewer refinements?
-- **Q3 · Error-scale calibration on DR3 quiet stars (DP1 calibration route).** It needs DR3 epoch
-  photometry of thousands of non-variable stars per sky region and magnitude: a large download.
-  In M5 (as an input to the jitter prior) or with the systematics fit after M5 (PLAN "Instrument
-  systematics from real data")?
-- **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** The proposal: compute the
-  screen without them for all stars, the refine with them for every star (the per-star prior from
-  the IPD diagnostics shrinks them to zero where Gaia sees no blend).
-- **Q5 · The catch-all class.** A free GP with a broad kernel (e.g. one SHO with Q and frequency
-  free over the whole grid plus a red-noise term)? It protects the other classes (prior-volume
-  note) but competes with `sho` and `long_period`.
-- **Q6 · Drift in M5 (DP6).** A long-timescale term per star (a red-noise kernel with period > 300 d,
-  in every class, DP9) now, the population node d_b(t) in M5b?
+- **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
+  both before M7.
+- **Q2 · Compute budget (D4).** *Answered:* ≤ 2 s per star on one core before JAX.
+- **Q3 · Error-scale and jitter calibration on DR3 quiet stars.** *Answered:* later, with the
+  systematics fit after M5. M5 uses a constant jitter; the model accepts a map j(Ω, G) (D5).
+- **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** *Open*, an important
+  decision that needs more context; settled before M5.3. Context to prepare: what the IPD
+  diagnostics measure and how often they flag luminous giants at G < 13; the cost of the blend
+  columns in the refine (M5.1 benchmark); and the false-negative risk of skipping unflagged stars.
+- **Q5 · The catch-all class.** *Moved to M5b.* Whether a broad free GP protects the other classes
+  or competes with `sho` and `long_period` depends on the fixed points of the EM over class
+  weights; M5b first builds intuition on those fixed points under the different modelling choices.
+  M5 computes evidences for the five classes of the simulator only.
+- **Q6 · Drift in M5 (DP6).** *Answered:* a long-timescale term per star in every class now; the
+  population node d_b(t) in M5b.
 
 ## Proposed tasks (once D1–D9 are accepted)
-- M5.0 Review and accept D1–D9; answer Q1–Q6.
+- M5.0 Review and accept D1–D9; answer Q1–Q6. *Done (Q4 open until M5.3).*
 - M5.1 Spike: `marginal_likelihood.py` (Woodbury on celerite) and `multiband.py` (D3, checked against
   dense matrices); cost benchmark of screen and refine on self-challenge stars (D4 budget).
 - M5.2 `noise_models.py`: error scale, per-star jitter, mixture outlier EM; sky-dependent jitter in the
@@ -165,3 +169,4 @@ From the Decisions log and the misspecification note:
 
 ## Log
 - 2026-11-09: document opened; P1–P9, decisions D1–D9 proposed, questions Q1–Q6.
+- 2026-11-09: M5.0 done. D1–D9 accepted; Q1, Q2, Q6 answered; Q3 deferred (constant jitter, map-ready code); Q4 open until M5.3; Q5 moved to M5b with a study of EM fixed points.

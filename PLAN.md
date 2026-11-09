@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.0 (review and accept D1–D9 of `design/M5_single_star_pipeline.md`)
+- **Next task:** M5.1 (Woodbury marginal likelihood, multiband reduction, cost benchmark)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -320,18 +320,18 @@ explicit `rng`, and keeps the regression tests green.
 - [x] M4.6 `studies/07_misspecification.py` and its document `notes/misspecification.tex` (was a notes section): the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
-### M5 Single-star pipeline (proposed)
+### M5 Single-star pipeline
 Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipeline.md). Decisions
-D1–D9 are *proposed*; the tasks below assume them, including the split of the population mixture
-into a new M5b.
+D1–D9 accepted 2026-11-09; Q4 (blend terms for every star or IPD-flagged only) open until M5.3.
+The population side is M5b.
 
-- [ ] M5.0 Review and accept D1–D9; answer Q1–Q6.
+- [x] M5.0 Review and accept D1–D9; answer Q1–Q6 (Q4 open until M5.3, Q5 moved to M5b).
 - [ ] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
   against dense matrices); cost of screen and refine (budget ≤ 2 s per star).
-- [ ] M5.2 Noise: error scale, per-star jitter, mixture outlier EM (DP1, DP2); sky-dependent jitter
-  in the simulator.
+- [ ] M5.2 Noise: error scale, per-star jitter (constant prior; code accepts a map j(Ω, G)), mixture
+  outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests.
 - [ ] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
-  drift basis (DP3, DP6).
+  long-timescale drift term in every class (DP3, DP6). Needs Q4 settled first.
 - [ ] M5.4 Signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised;
   screen and refine; `LikelihoodGrid` (DP4, DP7 per star, DP9, DP13; closes M2 D1).
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
@@ -369,7 +369,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
 
 ### Later milestones (broken into tasks when we reach them)
-- **M5b Population mixture (proposed, M5 design D1):** class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter map as population nodes (DP1); hyperprior sensitivity (DP14). Before M7.
+- **M5b Population mixture (M5 design D1):** first a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
@@ -424,6 +424,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5 likelihood plan (misspecification note, Remedies): jitter/error scale with a free amplitude; mixture outlier likelihood (Student-t fallback); blends as marginalised per-star scan-angle harmonics; Q marginalised, not fixed or maximised; rank-1 multiband GP for colour; class weights from per-star evidences in a mixture of populations | Blends and noise misspecification did the most damage; a fixed Q biases and a profiled Q overfits; colour separates stellar from instrumental signals; evidences replace an ad hoc detection threshold and keep false detections out of the population fit |
 | 2026-11-09 | Accepted for M5: Q is marginalised; the outlier model is the mixture (Student-t only as fallback); colour through a rank-1 multiband GP, G/BP/RP sharing transit times in DR3 and DR4; every class carries the same nuisance model (jitter, blend terms, drift) | Your review of the misspecification note's remedies; the shared nuisance model keeps the class evidences comparable (prior-volume subsection) |
 | 2026-11-09 | The problems and guards of the misspecification and prior-volume analysis are tracked as decision points DP1–DP14 (Milestones, "Decision points carried into M5 and later"); open ones are settled in the M5 design document | Keeps every known source of bias attached to a solution and a check before the pipeline is built |
+| 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
 
 ## Done log
 
@@ -469,6 +470,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.4 population half (sample stars, classes, learned amplitude relation from Mosser 2012); E-step posteriors calibrated on its samples | see `git log --grep "^M4.4:"` |
 | 2026-11-08 | M4.5 joint draw and self-challenge files (switchable components; through validation, clean-up and reading) | see `git log --grep "^M4.5:"` |
 | 2026-11-08 | M4.6 misspecification study 07 and notes section; M4 closed | see `git log --grep "^M4.6:"` |
+| 2026-11-09 | M5.0 M5 decisions D1–D9 accepted (Q4 open, Q5 to M5b) | see `git log --grep "^M5.0:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
