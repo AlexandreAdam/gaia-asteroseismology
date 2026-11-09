@@ -96,11 +96,11 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
     size is adopted; its resolution is checked against the full grid in M5.4.
 
 - **D5 · Noise: error scale fixed per run, jitter and outliers per star.**
-  - s_b is an input until M5b (default 1; M5's validation scans it). A per-star jitter j_n is a
-    marginalised parameter with a prior centred on a **constant** value for now (answer to Q3). The
-    code takes j as a function of (Ω, G) so that a sky- and magnitude-dependent map can replace the
-    constant later without changing the likelihood; calibrating that map (DR3 quiet stars) is
-    deferred to the systematics work after M5.
+  - The error scale s_b and the jitter j(Ω, G) are **instrument** terms, inputs until M5b (defaults
+    1 and 0): `InstrumentModel(error_scale, jitter, jitter_map)`, the map a callable of the star's
+    direction and magnitude (answer to Q3: constant for now; calibrating a sky and magnitude map,
+    e.g. on DR3 quiet stars, is deferred). A per-star **excess** noise is provisional and off by
+    default (`StarNoise`); whether it is needed is decided by a miscalibration study (DP15).
   - Mixture outliers (ε fixed at the population value until M5b): EM weights computed on the
     screen's best model of each class, held fixed through the refine; the evidence uses the EM
     bound.
@@ -292,3 +292,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   (error scale, outlier rate and width, drift, shared bad epochs that raise the outlier prior) and
   `object_nuisance` (renamed from `nuisance_models`); `noise_models.StarNoise` keeps only the star's
   jitter, and `fit_noise` takes both. Studies 09–11 reproduce their caches exactly (|ΔΛ| < 1e-12).
+- 2026-11-09: after your review, the jitter moved to the instrument (`InstrumentModel.jitter`,
+  `jitter_map`); the per-star excess (`StarNoise`) is provisional and off by default; DP15 added (a
+  miscalibration study, in M5b). Studies 10–11 and 09's outlier sets reproduce exactly; 09's baseline
+  and error-scale sets were found to predate the median centring and are rerun.

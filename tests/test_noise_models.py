@@ -170,3 +170,13 @@ def test_rows_in_a_bad_epoch_are_more_readily_outliers():
     flagged = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), t=t,
                         instrument=InstrumentModel(outlier_rate=0.01, bad_epochs=[[9.5, 10.5]]))
     assert flagged.gamma[10] > plain.gamma[10]
+
+
+def test_instrument_jitter_enters_the_likelihood():
+    rng = np.random.default_rng(7)
+    s = np.full(300, 0.002)
+    y = rng.standard_normal(300) * np.hypot(0.002, 0.004)
+    band = np.zeros(300, int)
+    right = fit_noise(DiagonalSolver, y, s, band, instrument=InstrumentModel(jitter=0.004))
+    none = fit_noise(DiagonalSolver, y, s, band)
+    assert right.log_likelihood > none.log_likelihood + 100

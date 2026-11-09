@@ -84,7 +84,7 @@ s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
 \label{eq:target}
 \end{equation}
 \begin{equation}
-e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ \underbrace{s_b^2\sigma_{bj}^2}_{\text{instrument}}+\underbrace{j^2}_{\text{object}}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),
+e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ \underbrace{s_b^2\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),
 \label{eq:noise}
 \end{equation}
 with
@@ -97,8 +97,9 @@ with
   scan-angle harmonics of a blend (Sec.~\ref{sec:fullnuisance}), marginalised;
 \item $d_b(t)$ the instrument's calibration drift, the same for every star, an input
   (Sec.~\ref{sec:levels});
-\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by the instrument's $s_b$, the star's
-  jitter $j$, and outliers at the instrument's rate $\epsilon_j$ and width $o_{bj}$ (Sec.~\ref{sec:noise}).
+\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by the instrument's $s_b$, the instrument's
+  jitter $j(\Omega,G)$, a provisional per-star excess $x$, and outliers at the instrument's rate $\epsilon_j$
+  and width $o_{bj}$ (Sec.~\ref{sec:noise}).
 \end{itemize}
 The quantity we report for class $z$ is the evidence
 \begin{equation}
@@ -130,7 +131,7 @@ and the level decides how the term enters a star's likelihood.
 & \textbf{instrument level} & \textbf{object level} \\
 \midrule
 what it is & a property of Gaia at a given time, shared by every star observed then & a property of this star alone \\
-terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; outlier rate $\epsilon$ and width $o$ & reference flux per band; blend scan-angle harmonics; residual FoV offset; jitter $j$ \\
+terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; jitter $j(\Omega,G)$ (a constant or a sky and magnitude map); outlier rate $\epsilon$ and width $o$ & reference flux per band; blend scan-angle harmonics; residual FoV offset; excess noise $x$ (\emph{provisional}) \\
 constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
 in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
 in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
@@ -161,12 +162,14 @@ argument for the drift.
 \end{physics}
 
 \begin{codebox}
-\code{InstrumentModel(error\_scale, outlier\_rate, outlier\_scale, outlier\_floor, drift, bad\_epochs,
-bad\_epoch\_outlier\_rate)}: \code{correct(t, band, y)} subtracts the drift; \code{error\_variance} gives
+\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, drift,
+bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
+callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift; \code{error\_variance} gives
 $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)} gives $\epsilon_j$, raised
 inside shared bad epochs (a calibration problem that hits every star then). Defaults are neutral (no drift,
 $s_b=1$, no outliers) until M5b provides estimates. The object side is \code{object\_nuisance} (columns) and
-\code{StarNoise} (jitter); \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, ...)} takes
+\code{StarNoise} (the provisional excess); \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X,
+position, G, ...)} takes
 both. Moving the instrument terms into their own object reproduced studies 09--11 exactly ($|\Delta\Lambda|<
 10^{-12}$). \code{tests/test\_instrument\_model.py}.
 \end{codebox}
@@ -309,35 +312,49 @@ colours would need two latent processes, i.e.\ a rank-2 model).
 %======================================================================
 \section{The noise}\label{sec:noise}
 
-\subsection{Error scale and jitter}
-The reported error $\sigma_j$ of row $j$ is replaced by a variance
+\subsection{Error scale, jitter, and a per-star excess}
+The reported error $\sigma_j$ of row $j$ is replaced by a variance with an instrument part and, possibly, an
+object part:
 \begin{equation}
-v_j=s_b^2\sigma_j^2+j^2\quad\text{(additive jitter)}\qquad\text{or}\qquad
-v_j=\big(s_b^2+\eta^2\big)\sigma_j^2\quad\text{(relative jitter)},
+v_j=\underbrace{s_b^2\sigma_j^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2\ \text{or}\ \eta^2\sigma_j^2}_{\text{object, provisional}}.
 \label{eq:jitter}
 \end{equation}
-with $s_b$ an error scale per band, shared by all stars (a population node, fixed at 1 until M5b), and
-a per-star jitter $j$ (an absolute floor) or $\eta$ (a per-star error scale), marginalised on a small
-grid with a discrete half-normal prior,
-\begin{equation}
-p(y)=\sum_k \pi_k\,p(y\mid j_k),\qquad \pi_k\propto e^{-j_k^2/2\tau^2}.
-\end{equation}
-The prior scale $\tau$ is a constant for now; the code takes it as a value that a calibrated map
-$\tau(\Omega,G)$ can replace (M5 design D5).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item $s_b$, the \textbf{error scale} per band: the reported errors are right in shape (brighter is better, BP
+  and RP worse than G) but wrong in scale. Shared by all stars.
+\item $j(\Omega,G)$, the \textbf{jitter}: a white-noise floor that does not shrink with the photon count
+  (calibration residuals, flat-field and attitude errors), which matters most for bright stars and depends on
+  where a star is (scanning-law coverage, crowding) and how bright it is. Shared by all stars at the same
+  position and magnitude: a constant, or a smooth map over the sky, in effect a map of data quality.
+\item $x$ (additive) or $\eta$ (relative), a per-star \textbf{excess}: what is specific to one star (a neighbour
+  the blend columns miss, flicker that looks white at Gaia's cadence, a bad reference flux). Marginalised on a
+  grid with a half-normal prior of scale $\tau$,
+  \begin{equation}
+  p(y)=\sum_k \pi_k\,p(y\mid x_k),\qquad \pi_k\propto e^{-x_k^2/2\tau^2}.
+  \end{equation}
+\end{itemize}
+$s_b$ and $j(\Omega,G)$ are instrument terms, population nodes fitted from all stars in M5b and inputs to a
+star's likelihood (Sec.~\ref{sec:levels}); until then they are $1$ and $0$.
 
 \begin{physics}
-The two forms describe different failures. An \emph{additive} jitter is a floor: calibration residuals,
-flat-field errors, attitude noise, which do not shrink with the photon count and matter most for bright
-stars, whose photon noise is small. A \emph{relative} jitter says the error model itself is off by a
-factor: the reported $\sigma_j$ is right in shape (brighter is better, BP and RP worse than G) but wrong
-in scale. Study~07's error-scale doses were of the second kind; real data will have some of both, which
-is why the decision between them, or both at once, is left to the data (study~09 below).
+Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise
+variance only to $\approx\sqrt{2/70}\approx17\%$, and that variance is partly degenerate with the whitest part
+of its own signal. A floor shared by every star at the same place and magnitude is measured by thousands of
+stars at once, essentially exactly, and costs each of them nothing: the same argument as for the drift.
 \end{physics}
+
+\paragraph{The per-star excess is provisional.} In studies 09--11 the instrument terms were at their neutral
+defaults, so the per-star relative excess $\eta$ stood in for a misestimated error scale, which is an instrument
+term: the same stopgap as a per-star drift basis. Whether an excess is still needed once $s_b$ and $j(\Omega,G)$
+are calibrated, and what it costs when they are \emph{mis}calibrated, is open. A miscalibration study will
+decide it (PLAN.md, DP15): draw data with a known $s_b$ and sky jitter map, analyse them with the instrument
+terms right, too small, too large or with the wrong map, with and without a per-star excess, and measure false
+detections, recovery, and whether the excess absorbs real signal. Until then the excess is off by default.
 
 \paragraph{Why the amplitude must be free.} With a jitter but a plug-in amplitude (the excess
 variance of Eq.~(8) of the misspecification note) the excess would still be handed to the modes. With a
 free amplitude $A$, marginalised on a grid, the likelihood itself decides how to split the variance:
-white excess goes to $j$ (it has no frequency structure), structured excess to $A$.
+white excess goes to the noise terms (it has no frequency structure), structured excess to $A$.
 
 \subsection{Outliers: a mixture, fitted by EM}
 Each row is good or an outlier,
@@ -404,10 +421,11 @@ growth of the broad Gaussian component. A uniform outlier component would bound 
 Gaussian is kept because it is smooth and its width is a physical parameter.
 
 \begin{codebox}
-\code{star\_inference/noise\_models.py}: \code{StarNoise} (the star's \code{JitterPrior}, additive or
-relative) and \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, prior\_var, gamma)},
-which takes the instrument's error scale, outlier rate and width from an \code{InstrumentModel}
-(Sec.~\ref{sec:levels}), marginalises the star's jitter and runs the EM (or uses a fixed $\gamma$).
+\code{star\_inference/noise\_models.py}: \code{StarNoise} (the provisional per-star excess, a
+\code{JitterPrior}, additive or relative; off by default) and \code{fit\_noise(make\_solver, y, sigma, band,
+star, instrument, t, X, prior\_var, gamma, position, G)}, which takes the instrument's error scale, jitter (or
+jitter map), outlier rate and width from an \code{InstrumentModel} (Sec.~\ref{sec:levels}), marginalises the
+excess if there is one, and runs the EM (or uses a fixed $\gamma$).
 \code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
 nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
 \code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
@@ -420,7 +438,7 @@ jitter map.
 Study~09 re-analyses the self-challenge sets of the misspecification study (the baseline, four
 error-scale doses, four outlier-rate doses; \misNStar\ stars each, 80\% solar-like, 20\% constant) with the
 three bands together and three noise models: \emph{V0} Gaussian with the reported errors, \emph{V2} a
-relative jitter $\eta$ marginalised, \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
+relative excess $\eta$ marginalised (standing in for the error scale), \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
 $o_j=\max(10\sigma_j,0.3)$). In all three the template's amplitude is free (marginalised on a log grid),
 and the template is compared with a constant star under the \emph{same} noise model,
 \begin{equation}
@@ -436,7 +454,7 @@ A star is detected when $\Lambda>3$, an evidence ratio of about 20.
 \begin{tabular}{lccc}
 \toprule
 & \multicolumn{3}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
-set & V0 Gaussian & V2 + relative jitter & V3 + jitter + mixture \\
+set & V0 Gaussian & V2 + relative excess & V3 + excess + mixture \\
 \midrule
 baseline & \noiseFalseGaussBase/\noiseDetGaussBase/\noiseRecGaussBase & \noiseFalseRelBase/\noiseDetRelBase/\noiseRecRelBase & \noiseFalseMixBase/\noiseDetMixBase/\noiseRecMixBase \\
 errors $\times1.1$ & \noiseFalseGaussScaleA/\noiseDetGaussScaleA/\noiseRecGaussScaleA & \noiseFalseRelScaleA/\noiseDetRelScaleA/\noiseRecRelScaleA & \noiseFalseMixScaleA/\noiseDetMixScaleA/\noiseRecMixScaleA \\
@@ -492,10 +510,12 @@ The table above is the third run. The first two did not reach the baseline, and 
 no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is that the
 component is much broader than the noise, not its exact width.
 
-\paragraph{Additive or relative jitter?} The first run also tried an additive jitter. On these doses, which are
-multiplicative by construction, the relative form did better (at errors $\times2$, 30\% false detections against
-93\% at the percentile threshold). Real data will mix both; the decision between them, or both at once, is left
-to the population fit (M5b), where the error scale $s_b$ becomes a shared parameter.
+\paragraph{What the variants were standing in for.} V2 and V3 marginalise a per-star \emph{relative} excess
+$\eta$, which on these multiplicative doses plays the role of the error scale $s_b$; the first run also tried an
+additive excess, which did worse here (at errors $\times2$, 30\% false detections against 93\% at the percentile
+threshold). In the final model both roles move to the instrument: $s_b$ (relative) and $j(\Omega,G)$ (additive),
+fitted from all stars in M5b. What study 09 establishes is that once the noise variance is right, by whatever
+means, the doses come back to the baseline.
 
 
 %======================================================================
@@ -529,7 +549,7 @@ What is not known is how faint a companion they can catch.
 \subsection{The experiment (study 10)}
 Study~07's blend sets have every star blended with a companion of flux ratio $q\in\{0.02,0.05,0.1,0.3\}$ at
 $\rho\sim\mathcal{U}(0.1'',0.5'')$; the baseline has none. Every star is analysed in three bands with the
-relative jitter of Sec.~\ref{sec:noise} marginalised, per-band offsets marginalised as columns
+relative excess of Sec.~\ref{sec:noise} marginalised, per-band offsets marginalised as columns
 (Sec.~\ref{sec:noise_results}, lesson 2), and the template's amplitude free. Three variants differ only in
 the blend columns: none, columns with a narrow prior ($\tau=0.003$), columns with a broad prior
 ($\tau=0.03$). The constant star of the comparison carries the same columns, so that
@@ -680,7 +700,7 @@ $d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
 \subsection{What a per-star drift term buys (study 11)}
 Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
 and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
-the drift basis; three bands, relative jitter, band and FoV offsets marginalised, $\Lambda>3$:
+the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$:
 \begin{center}
 \small
 \begin{tabular}{lcc}

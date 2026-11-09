@@ -37,3 +37,23 @@ def test_bad_epochs_raise_the_outlier_prior_of_rows_inside():
 def test_invalid(kw):
     with pytest.raises(ValueError):
         InstrumentModel(**kw)
+
+
+def test_instrument_jitter_constant_and_map():
+    from gaia_asteroseismology.simulation.systematics import SkyJitter
+    const = InstrumentModel(error_scale=(2.0, 1.0, 1.0), jitter=0.5)
+    np.testing.assert_allclose(const.noise_variance([1.0, 1.0], [0, 1]), [4.25, 1.25])
+    sky = SkyJitter.draw(np.random.default_rng(0), mean=0.003)
+    mapped = InstrumentModel(jitter_map=sky)
+    u = np.array([0.0, 0.6, 0.8])
+    assert mapped.needs_star and mapped.jitter_at(u) == pytest.approx(sky(u))
+    np.testing.assert_allclose(mapped.noise_variance([0.002], [0], position=u), 0.002**2 + sky(u) ** 2)
+    with pytest.raises(ValueError, match="direction"):
+        mapped.jitter_at()
+    with pytest.raises(ValueError):
+        InstrumentModel(jitter=-1.0)
+
+
+def test_jitter_map_may_use_the_magnitude():
+    inst = InstrumentModel(jitter_map=lambda u, G: 0.001 * (G - 10.0))
+    assert inst.jitter_at(np.array([1.0, 0.0, 0.0]), G=12.0) == pytest.approx(0.002)

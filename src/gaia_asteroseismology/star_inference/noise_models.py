@@ -1,16 +1,21 @@
-"""The noise of one star: its own jitter, the instrument's error scale and outliers (M5, D5; DP1, DP2).
+"""The noise of one star: the instrument's noise as an input, a provisional per-star excess, and the
+outlier mixture fitted by EM (design M5, D5; DP1, DP2).
 
 The noise has two levels, like every nuisance term (``instrument_model``, ``object_nuisance``):
 
 * the **instrument** (shared by all stars, an input here: ``InstrumentModel``): the error scale s_b,
-  the outlier rate ε (raised inside shared bad epochs) and the outlier width o_j;
-* the **object** (this star, marginalised here: ``StarNoise``): a jitter j, the star's own extra
-  white noise (crowding, an unresolved companion, a bad reference flux).
+  the jitter j(Ω, G) (a constant or a sky and magnitude map), the outlier rate ε (raised inside
+  shared bad epochs) and the outlier width o_j;
+* the **object** (this star, marginalised here: ``StarNoise``): an *excess* white noise beyond the
+  instrument's, for what is specific to one star (a neighbour the blend columns miss, flicker that
+  looks white at Gaia's cadence, a bad reference flux). **Provisional:** off by default; whether it
+  is needed once the instrument terms are calibrated is the question of a miscalibration study
+  (PLAN.md, DP15).
 
 The variance of row j (band b_j) is
 
-    v_j = s_b² σ_j² + j²          (additive jitter: a floor in relative flux), or
-    v_j = s_b² σ_j² + η² σ_j²     (relative jitter: a per-star error scale η),
+    v_j = s_b² σ_j² + j(Ω, G)² + x²           (additive excess x), or
+    v_j = s_b² σ_j² + j(Ω, G)² + η² σ_j²      (relative excess η, a per-star error scale),
 
 and a fraction ε_j of rows are outliers drawn from a broader distribution,
 
@@ -19,8 +24,10 @@ and a fraction ε_j of rows are outliers drawn from a broader distribution,
 The width o_j = max(k σ_j, o_min) has a floor because real outliers are not a few σ but up to tens
 of percent of the flux (a wrong calibration, another source's flux).
 
-**Jitter.** j (or η) is marginalised on a small grid with a discrete prior (``JitterPrior``): a
-half-normal of scale τ for now; a map τ(Ω, G) can replace τ later without changing anything else.
+**Excess.** x (or η) is marginalised on a small grid with a discrete prior (``JitterPrior``), a
+half-normal of scale τ. In studies 09–11, with the instrument terms at their neutral defaults, the
+relative excess stood in for a misestimated error scale, an instrument term (the same stopgap as a
+per-star drift basis).
 
 **Outliers by EM.** The mixture couples every row to the GP, so its likelihood has no closed form.
 The latent indicator of row j is handled by EM with Gaussian steps. Given effective variances u
@@ -56,10 +63,11 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``error_scale``     s_b         scale of the reported errors, per band (instrument)
-``jitter``          j           extra white noise added in quadrature
+``jitter_map``      j(Ω, G)     the instrument's jitter, a constant or a map (instrument)
+``jitter``          x, η        the star's excess noise (provisional), additive or relative
 ``outlier_rate``    ε_j         prior probability that row j is an outlier (instrument)
-``relative_jitter`` —           jitter as a fraction η of σ_j (a per-star error scale)
-``variance``        v_j         s_b² σ_j² + j²
+``relative_jitter`` —           excess as a fraction η of σ_j (a per-star error scale)
+``variance``        v_j         s_b² σ_j² + j(Ω, G)² + excess
 ``effective``       u_j         EM effective variance of row j
 ``gamma``           γ_j         posterior probability that row j is an outlier
 ``loo``             r_j         leave-one-out residual of row j
@@ -118,13 +126,13 @@ class JitterPrior:
 
 @dataclass(frozen=True)
 class StarNoise:
-    """The star's own noise: a jitter prior, additive or relative (module docstring)."""
+    """The star's provisional excess noise beyond the instrument's (module docstring)."""
 
     jitter: JitterPrior = field(default_factory=JitterPrior.none)
     relative_jitter: bool = False
 
     def variance(self, base_variance, sigma, jitter: float = 0.0) -> np.ndarray:
-        """v_j = base_j + j² (additive) or base_j + j² σ_j² (relative); base = s_b² σ_j²."""
+        """v_j = base_j + x² (additive) or base_j + η² σ_j² (relative); base = s_b² σ_j² + j(Ω, G)²."""
         if self.relative_jitter:
             return base_variance + jitter**2 * np.asarray(sigma, float) ** 2
         return base_variance + jitter**2
@@ -185,13 +193,14 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
 
 def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
               star: StarNoise | None = None, instrument: InstrumentModel | None = None, t=None,
-              X=None, prior_var=None, gamma=None, max_iter: int = 20,
-              tol: float = 1e-3) -> NoiseFit:
-    """log p(y) with the star's jitter marginalised and the instrument's terms as inputs.
+              X=None, prior_var=None, gamma=None, max_iter: int = 20, tol: float = 1e-3,
+              position=None, G=None) -> NoiseFit:
+    """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
 
     ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
     per-row variance (e.g. ``CeleriteSolver`` or ``MultibandSolver``). The instrument's drift is
-    subtracted and its bad epochs raise the outlier prior; both need the rows' times ``t``. Outliers
+    subtracted and its bad epochs raise the outlier prior; both need the rows' times ``t``. A jitter
+    map needs the star's direction ``position`` (û) and magnitude ``G``. Outliers
     are fitted by EM; passing ``gamma`` skips the EM and evaluates the mixture with those outlier
     probabilities (the cheap screen of design D4).
     """
@@ -201,7 +210,7 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     if instrument.needs_time and t is None:
         raise ValueError("this instrument model needs the rows' times t")
     y = instrument.correct(t, band, y) if instrument.drift is not None else np.asarray(y, float)
-    base = instrument.error_variance(sigma, band)
+    base = instrument.noise_variance(sigma, band, position, G)
     out_var = instrument.outlier_variance(sigma)
     rate = instrument.outlier_rates(sigma.size, t)
     fits = [_fit_one(make_solver, y, star.variance(base, sigma, j), out_var, rate,

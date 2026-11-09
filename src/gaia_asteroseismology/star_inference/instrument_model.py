@@ -5,9 +5,13 @@ The generative model separates what belongs to a star (its signal, its blend, it
 star observed at the same time. The instrument terms are population nodes, fitted from all stars at
 once (M5b); in a single star's likelihood they are fixed **inputs**, collected here:
 
-* **error scale** s_b per band: the reported errors are too small (or large) by a common factor,
+* **error scale** s_b per band and **jitter** j(Ω, G): the reported errors are wrong by a common
+  factor, and the instrument adds white noise that depends on where the star is (scanning-law
+  coverage, crowding) and how bright it is (calibration quality),
 
-      v_j ← s_b² σ_j²   (before the star's own jitter is added);
+      v_j = s_b² σ_j² + j(Ω, G)²,
+
+  with j a constant or a map (``jitter_map``, a callable of the star's direction û and G);
 
 * **outlier process**: a fraction ε of transits are wrong, with a width o_j = max(k σ_j, o_min);
   ε is raised to ε_bad for rows inside **shared bad epochs** [t₀, t₁] (a calibration problem that
@@ -16,7 +20,10 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
 
       y_bj ← y_bj − d_b(t_j).
 
-Until M5b estimates them, the defaults are neutral: s_b = 1, no outliers, no drift, no bad epochs.
+Until M5b estimates them, the defaults are neutral: s_b = 1, j = 0, no outliers, no drift, no bad
+epochs. A per-star *excess* noise, beyond the instrument's, is a separate, provisional object-level
+term (``noise_models.StarNoise``, off by default; whether it is needed is the subject of a
+miscalibration study).
 
 Symbols
 -------
@@ -24,6 +31,8 @@ Symbols
 code                       math        meaning
 =========================  ==========  =========================================================
 ``error_scale``            s_b         scale of the reported errors, per band
+``jitter``                 j           instrument jitter where no map is given [relative flux]
+``jitter_map``             j(Ω, G)     callable (û, G) → jitter, or None
 ``outlier_rate``           ε           fraction of outlier transits
 ``outlier_scale``          k           outlier width in units of the reported error
 ``outlier_floor``          o_min       smallest outlier width [relative flux]
@@ -46,6 +55,8 @@ class InstrumentModel:
     """Instrument-level terms shared by all stars, as inputs to one star's likelihood."""
 
     error_scale: tuple = (1.0, 1.0, 1.0)
+    jitter: float = 0.0
+    jitter_map: object = None
     outlier_rate: float = 0.0
     outlier_scale: float = 10.0
     outlier_floor: float = 0.0
@@ -56,6 +67,8 @@ class InstrumentModel:
     def __post_init__(self):
         if min(self.error_scale) <= 0 or not 0 <= self.outlier_rate < 1 or self.outlier_scale <= 0:
             raise ValueError("need error_scale > 0, 0 ≤ outlier_rate < 1, outlier_scale > 0")
+        if self.jitter < 0:
+            raise ValueError("need jitter ≥ 0")
         if not 0 <= self.bad_epoch_outlier_rate < 1:
             raise ValueError("need 0 ≤ bad_epoch_outlier_rate < 1")
         if self.bad_epochs is not None:
@@ -63,6 +76,26 @@ class InstrumentModel:
             if windows.shape[1] != 2 or np.any(windows[:, 1] < windows[:, 0]):
                 raise ValueError("bad_epochs must be (n, 2) windows [t0, t1] with t0 ≤ t1")
             object.__setattr__(self, "bad_epochs", windows)
+
+    @property
+    def needs_star(self) -> bool:
+        """True if the jitter map needs the star's direction and magnitude."""
+        return self.jitter_map is not None
+
+    def jitter_at(self, position=None, G=None) -> float:
+        """j for a star at direction û (``position``) and magnitude G."""
+        if self.jitter_map is None:
+            return float(self.jitter)
+        if position is None:
+            raise ValueError("the jitter map needs the star's direction (and magnitude)")
+        try:
+            return float(self.jitter_map(position, G))
+        except TypeError:
+            return float(self.jitter_map(position))
+
+    def noise_variance(self, sigma, band, position=None, G=None) -> np.ndarray:
+        """s_b² σ_j² + j(Ω, G)²: the instrument's noise of every row of one star."""
+        return self.error_variance(sigma, band) + self.jitter_at(position, G) ** 2
 
     @property
     def needs_time(self) -> bool:

@@ -15,8 +15,9 @@ together (star_inference/multiband.py) and four noise models of increasing richn
 
 Run 1 (data/noise_model_run1.pkl) used no refine and a 10-sigma outlier width; see
 notes/likelihood.tex for why both were too coarse. Run 2 centred each band on its weighted mean, which
-outliers pull; bands are now centred on their error-weighted median (`--rerun-outliers` redoes the
-outlier sets; the error-scale sets have no outliers, so mean and median agree there).
+outliers pull; bands are now centred on their error-weighted median, for every set
+(`--rerun-outliers`, then `--rerun-others` for the baseline and error-scale sets: mean and median
+differ slightly even without outliers, by about 1 in Lambda).
 
 Every variant uses a free amplitude (marginalised on a log grid) for the solar-like template, and
 compares it with a constant star under the same noise model. Two stages (design M5 D4): a screen
@@ -233,6 +234,9 @@ def main():
         CACHE.write_bytes(pickle.dumps(results))
     if "--rerun-outliers" in sys.argv:          # after the centring fix: outlier sets only
         results = run_all([n for n in SETS if "outlier" in n], results)
+        CACHE.write_bytes(pickle.dumps(results))
+    if "--rerun-others" in sys.argv:            # the baseline and error-scale sets, same centring
+        results = run_all([n for n in SETS if "outlier" not in n], results)
         CACHE.write_bytes(pickle.dumps(results))
     if "--add-v4" in sys.argv:
         results = add_v4(results)
