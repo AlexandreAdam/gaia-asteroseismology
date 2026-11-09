@@ -337,9 +337,9 @@ motivation of each choice, with pointers to the module and its tests.
   outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests. Study 09: every
   error-scale and outlier dose back to the baseline at Λ > 3.
 - [x] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
-  long-timescale drift term in every class (DP3, DP6). Blend columns on every star (Q4). Study 10:
-  blend doses back to baseline; study 11: the per-star drift basis removes drifts up to ~5×10⁻⁴,
-  faster or larger ones are left to the population node d_b(t) (M5b).
+  instrument-level drift as an input (DP3, DP6). Blend columns on every star (Q4). Study 10: blend
+  doses back to baseline. Study 11: a per-star drift basis removes only small drifts, so the drift is
+  an instrument term, learned once from all stars (M5b) and subtracted as an input.
 - [ ] M5.4 Signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised;
   screen and refine; `LikelihoodGrid` (DP4, DP7 per star, DP9, DP13; closes M2 D1).
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
@@ -361,7 +361,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP3 | Blends: 2 % companion → 55 % false, at the scan-law frequencies | per-star harmonics K = 3 per FoV and band, marginalised (Woodbury), on every star; broad default prior widened by the DR3 IPD diagnostics; scale and slope population-level | decided (study 10) | blend doses back to baseline |
 | DP4 | Q fixed or maximised biases νmax / overfits | marginalise Q on a log grid; prior p(Q | νmax, Teff) a population node | decided | study 07 Q diagnostic; no νmax bias vs Q |
 | DP5 | Colour unused | rank-1 multiband GP (G, BP, RP share transit times), band ratios r_b(Teff) | decided | instrumental vs stellar separation in study 07 |
-| DP6 | Shared drift fakes low-νmax detections | long-timescale term per star (cosine basis, M = 8) now, population node d_b(t) in M5b | decided; per-star part done (study 11: drifts ≤ 5×10⁻⁴ removed; larger ones need the population node) | drift doses back to baseline |
+| DP6 | Shared drift fakes low-νmax detections | an instrument-level term: one curve d_b(t) learned from all stars (M5b), an input subtracted in every star's likelihood; no per-star drift columns (a per-star basis is kept only as a diagnostic) | decided (study 11 and your review) | drift doses back to baseline |
 
 **Class mixture and the prior volume**
 
@@ -445,6 +445,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5.2 noise model: relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on leave-one-out residuals, ε = 2 %, width max(10σ, 0.3); per-band offsets become marginalised nuisance columns in every class (no centring); detection judged on evidence (Λ > 3), not on a percentile of the null (study 09) | Study 09: these bring every error-scale and outlier dose of study 07 back to the baseline; a coarse jitter grid, a non-robust band centring and a percentile threshold each reintroduced false detections |
 | 2026-11-09 | Blend columns on every star (M5 Q4): scan-angle harmonics in every class with a broad default prior, widened by the IPD statistics for flagged stars; scale and slope learned in M5b | Study 10: only this option removes blend false detections whatever Gaia's flag sensitivity (3 % vs 15–49 % for flag-only); cost about 6 points of νmax recovery on clean stars and 0.6 s per star |
 | 2026-11-09 | The nuisance model of every star and class: band offsets (replacing any centring), FoV offsets per band, blend harmonics (K = 3 per FoV and band, τ = max(0.03, 0.3 A_IPD)), a per-star drift basis (cosine series, M = 8 per band); 66 columns (M5.3) | Studies 09–11; a per-star drift term cannot separate fast drifts from intrinsic red noise, so the drift's population node stays in M5b |
+| 2026-11-09 | Nuisance terms split by level: object level (reference flux per band, blend harmonics, residual FoV offset) are per-star columns; instrument level (calibration drift d_b(t), shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each star's likelihood; the per-star drift basis is dropped from the default model (42 columns, not 66) | Your review: the drift is an instrument systematic shared by all stars, unlike a blend; study 11 showed a per-star term cannot separate fast drifts from red noise |
 
 ## Done log
 

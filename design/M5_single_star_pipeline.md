@@ -281,3 +281,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   Study 10 (blends) decided Q4; study 11 (drift): the per-star basis removes drifts up to ~5×10⁻⁴ at no
   cost on clean stars, but not faster/larger ones, which a single star cannot tell from red noise; the
   population node d_b(t) of M5b is required, as planned (DP6).
+- 2026-11-09: after your review, nuisance terms are split by level. Object level (band offsets, blend
+  harmonics, residual FoV offset): per-star columns, 42 in all. Instrument level (drift d_b(t), shared
+  bad epochs, error scale): population nodes (M5b), inputs to each star's likelihood
+  (`InstrumentModel` subtracts the drift). The per-star drift basis is a diagnostic, off by default.

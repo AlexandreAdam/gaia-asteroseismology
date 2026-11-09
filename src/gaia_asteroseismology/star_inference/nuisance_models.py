@@ -1,7 +1,20 @@
-"""Linear nuisance columns and their priors, for the marginal likelihood (design M5, D2; DP3, DP6).
+"""Nuisance terms of one star's likelihood: object-level columns, instrument-level inputs (M5, D2).
 
-Every column enters y = … + X β with β ~ N(0, Λ) and is integrated out by ``marginal_likelihood``.
-Columns are evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_j):
+Two levels, which the generative model keeps apart:
+
+* **object level** (this star only): the star's reference flux per band, a blend's scan-angle
+  signal, a residual FoV offset. These are linear columns X with a prior β ~ N(0, Λ), integrated
+  out per star by ``marginal_likelihood``.
+* **instrument level** (shared by every star observed at the same time): the calibration drift
+  d_b(t), shared bad epochs, the error scale. They are population nodes, fitted from all stars at
+  once (M5b). In a single star's likelihood they are *inputs*: ``InstrumentModel`` subtracts the
+  current estimate of the drift from the rows (zero until M5b provides one).
+
+A per-star drift basis (``drift_basis``) is kept only as an optional diagnostic, off by default: a
+drift is one curve shared by all stars, and one star cannot tell a fast drift from its own red noise
+(study 11).
+
+Object-level columns, evaluated at the rows (t_j, band b_j, field of view f_j, scan angle ψ_j):
 
 * **band offsets**: 1[b_j = b] for each band present. The reference flux of each band is
   uncertain, so every class carries a free offset per band, with a broad prior. This replaces any
@@ -19,8 +32,8 @@ Columns are evaluated at the rows (t_j, band b_j, field of view f_j, scan angle 
   with A_IPD the DR3 ``ipd_gof_harmonic_amplitude``; τ₀ and κ are population hyperparameters (M5b).
 * **field-of-view offsets** (S1): 1[f_j = 2, b_j = b] for each band, a constant difference between
   the two telescopes, with a prior of a few mmag.
-* **drift basis** (S3, per star until the population node of M5b): a cosine series over the star's
-  baseline, per band,
+* **drift basis** (diagnostic only, off by default; the drift is an instrument-level input): a cosine
+  series over the star's baseline, per band,
 
       cos(π m x_j),  x_j = (t_j − t_min)/(t_max − t_min),  m = 1 … M,
 
@@ -45,6 +58,7 @@ code                math        meaning
 ``fov_scale``       —           prior standard deviation of a FoV offset [relative flux]
 ``n_drift``         M           cosine terms of the drift basis, per band
 ``drift_scale``     —           prior rms of the drift [relative flux]
+``drift``           d_b(t)      shared calibration drift per band (instrument level, an input)
 ==================  ==========  ===============================================================
 
 Reference: notes/likelihood.tex, section "Nuisance terms" (M6: LaTeX math reference).
@@ -154,9 +168,32 @@ def drift_basis(t, band, n_drift: int = 8, drift_scale: float = 1e-3) -> Columns
 
 
 def standard_nuisance(t, band, fov, psi, ipd_amplitude=None, n_harmonics: int = 3,
-                      n_drift: int = 8, drift_scale: float = 1e-3,
-                      fov_scale: float = 2e-3) -> Columns:
-    """The M5 nuisance model of one star: band offsets, FoV offsets, blend harmonics, drift."""
+                      fov_scale: float = 2e-3, n_drift: int = 0,
+                      drift_scale: float = 1e-3) -> Columns:
+    """The object-level nuisance columns of one star: band offsets, residual FoV offsets, blend
+    harmonics (42 columns with three bands and both FoVs). ``n_drift > 0`` adds the diagnostic
+    per-star drift basis."""
     cols = band_offsets(band) + fov_offsets(band, fov, fov_scale)
     cols = cols + scan_harmonics(band, fov, psi, blend_prior_scale(ipd_amplitude), n_harmonics)
-    return cols + drift_basis(t, band, n_drift, drift_scale)
+    if n_drift > 0:
+        cols = cols + drift_basis(t, band, n_drift, drift_scale)
+    return cols
+
+
+@dataclass(frozen=True)
+class InstrumentModel:
+    """Instrument-level terms shared by all stars, as inputs to one star's likelihood.
+
+    ``drift`` is any callable (t, band) → d_b(t), e.g. a ``simulation.systematics.SharedDrift`` or,
+    after M5b, the population estimate; ``None`` means no drift correction.
+    """
+
+    drift: object = None
+
+    def correct(self, t, band, y) -> np.ndarray:
+        """y − d_b(t): the rows with the shared drift removed."""
+        y = np.asarray(y, float)
+        if self.drift is None:
+            return y
+        return y - np.asarray(self.drift.evaluate(t, band) if hasattr(self.drift, "evaluate")
+                              else self.drift(t, band), float)

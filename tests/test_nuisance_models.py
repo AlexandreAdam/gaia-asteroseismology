@@ -114,5 +114,19 @@ def test_standard_nuisance_column_count():
     band, fov, psi, rng = rows()
     t = np.repeat(np.sort(rng.uniform(1700, 3700, band.size // 3)), 3)
     c = standard_nuisance(t, band, fov, psi)
-    assert c.p == 3 + 3 + 36 + 24
+    assert c.p == 3 + 3 + 36                      # object level only: no drift columns
+    assert not any(n.startswith("drift") for n in c.names)
+    assert standard_nuisance(t, band, fov, psi, n_drift=8).p == 3 + 3 + 36 + 24
     assert np.all(c.prior_var > 0)
+
+
+def test_instrument_model_subtracts_the_shared_drift():
+    from gaia_asteroseismology.simulation.systematics import SharedDrift
+    from gaia_asteroseismology.star_inference.nuisance_models import InstrumentModel
+    rng = np.random.default_rng(4)
+    drift = SharedDrift.draw(rng, rms=1e-3, timescale=200.0, band_ratio=(1.0, 1.3, 0.8))
+    t = np.sort(rng.uniform(1700, 3700, 30))
+    band = rng.integers(0, 3, 30)
+    y = drift.evaluate(t, band) + 0.5
+    np.testing.assert_allclose(InstrumentModel(drift).correct(t, band, y), 0.5)
+    np.testing.assert_allclose(InstrumentModel().correct(t, band, y), y)

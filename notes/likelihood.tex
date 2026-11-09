@@ -63,7 +63,7 @@ section & content & status \\
 \ref{sec:cost} & what it costs per star & M5.1, measured \\
 \ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
 \ref{sec:blends} & blends: scan-angle columns for every star? & M5.3 groundwork, measured \\
-\ref{sec:fullnuisance} & the nuisance model of every star: offsets, blends, drift & M5.3, implemented \\
+\ref{sec:fullnuisance} & nuisance terms: object level (columns) and instrument level (inputs) & M5.3, implemented \\
 -- & signal classes, $Q$, amplitude, evidences & M5.4 \\
 \bottomrule
 \end{tabular}
@@ -559,15 +559,35 @@ pipeline still to come can win back part of the cost on clean stars: the band ra
 companion's, not the pulsation's) and the class evidences (M5.4).
 
 %======================================================================
-\section{The nuisance model of every star}\label{sec:fullnuisance}
+\section{Nuisance terms: object level and instrument level}\label{sec:fullnuisance}
 
-Every class (solar-like, one SHO, sinusoids, red noise, constant) carries the same nuisance columns, so
-that their evidences compare like with like (DP9):
+The generative model has two kinds of nuisance, and they enter a star's likelihood differently.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Object level}, specific to this star: its reference flux in each band, a blend's scan-angle
+  signal, a residual offset between its two fields of view. These are free per star: linear columns,
+  marginalised.
+\item \textbf{Instrument level}, shared by every star observed at the same time: the calibration drift
+  $d_b(t)$, shared bad epochs, the error scale $s_b$. These are population nodes, fitted from all stars at
+  once (M5b). In one star's likelihood they are \emph{inputs}: the current estimate of the drift is
+  subtracted, $y_{bj}\to y_{bj}-\hat d_b(t_j)$ (zero until M5b provides an estimate), and the error scale
+  enters $v_j$ (Sec.~\ref{sec:noise}).
+\end{itemize}
+
+\begin{physics}
+The distinction is physical, not a convenience. A blend belongs to one star: its companion, its
+separation and orientation are that star's alone, so nothing but that star's data can constrain them. A
+calibration drift belongs to the instrument: every star observed on a given day sees the same error. A
+per-star term for it would spend each star's data re-learning the same curve, badly, and could absorb
+the star's own long-period signal; a single curve learned from all stars costs each star nothing and is
+known far better than any one star could know it.
+\end{physics}
+
+Every class (solar-like, one SHO, sinusoids, red noise, constant) carries the same object-level columns,
+so that their evidences compare like with like (DP9):
 \begin{equation}
-X=\big[\underbrace{X_{\rm band}}_{3}\ \big|\ \underbrace{X_{\rm FoV}}_{3}\ \big|\ \underbrace{X_{\rm blend}}_{36}\ \big|\ \underbrace{X_{\rm drift}}_{24}\big],
+X=\big[\underbrace{X_{\rm band}}_{3}\ \big|\ \underbrace{X_{\rm FoV}}_{3}\ \big|\ \underbrace{X_{\rm blend}}_{36}\big],
 \end{equation}
-66 columns in all for a star with three bands and both fields of view, marginalised by
-Sec.~\ref{sec:nuisance}.
+42 columns for a star with three bands and both fields of view, marginalised by Sec.~\ref{sec:nuisance}.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{Band offsets} $\mathbf 1[b_j=b]$, prior $0.05$. The reference flux of each band is
   uncertain at that level; marginalising the offset replaces any centring of the data (lesson 2 of
@@ -581,14 +601,15 @@ Sec.~\ref{sec:nuisance}.
   with $A_{\rm IPD}$ the star's DR3 \code{ipd\_gof\_harmonic\_amplitude}: broad by default (study 10),
   wider when Gaia's image fit sees structure. $\tau_0$ and $\kappa$ are population hyperparameters
   (M5b); the values here are starting points.
-\item \textbf{Drift basis}, per band,
-  \begin{equation}
-  \cos(\pi m x_j),\qquad x_j=\frac{t_j-t_{\min}}{t_{\max}-t_{\min}},\qquad m=1\dots M,\ M=8,
-  \end{equation}
-  with prior variance $\sigma_d^2/M$ per coefficient, $\sigma_d=10^{-3}$.
 \end{itemize}
 
-\subsection{How much drift can one star remove?}
+\subsection{Why the drift is not a per-star column}
+A first version also gave every star a drift basis, a cosine series per band,
+\begin{equation}
+\cos(\pi m x_j),\qquad x_j=\frac{t_j-t_{\min}}{t_{\max}-t_{\min}},\qquad m=1\dots M,
+\end{equation}
+with prior variance $\sigma_d^2/M$ per coefficient. It is kept in the code as an optional diagnostic, off by
+default. The two checks below are why.
 A drift with timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$ independent stretches. To remove
 it, a star needs about that many basis terms per band, and the star's own long-period variability lives
 in exactly the same space. Least-squares fits of the basis to simulated drifts (70 epochs over
@@ -618,7 +639,7 @@ per-star basis is therefore a stopgap for slow drifts; the drift belongs to the 
 $d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
 \end{physics}
 
-\subsection{What the per-star term buys (study 11)}
+\subsection{What a per-star drift term buys (study 11)}
 Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
 and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
 the drift basis; three bands, relative jitter, band and FoV offsets marginalised, $\Lambda>3$:
@@ -640,9 +661,10 @@ $2\times10^{-3}$ & \driftFalseNoneD/\driftDetNoneD/\driftRecNoneD & \driftFalseB
 The basis costs nothing on clean stars and removes the few false detections of small drifts. From
 $\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (43\% and 100\% false
 detections), as the timescale argument above predicts. Real modes are hardly affected either way: the drift
-fakes detections at the lowest frequencies but does not move the peaks of real oscillators. The remaining
-damage is what the population node $d_b(t)$ of M5b must remove; until then, a drift above
-$\approx5\times10^{-4}$ in real data would show up as a pile of false low-$\numax$ detections.
+fakes detections at the lowest frequencies but does not move the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
+term and must be learned as one curve from all stars, the population node $d_b(t)$ of M5b, then subtracted
+from every star as an input. Until then, a drift above $\approx5\times10^{-4}$ in real data would show up as a
+pile of false low-$\numax$ detections.
 
 \begin{figure}[!htbp]
 \centering
@@ -655,8 +677,9 @@ the drift's rms, with and without the per-star drift basis; dotted: the baseline
 
 \begin{codebox}
 \code{star\_inference/nuisance\_models.py}: \code{band\_offsets}, \code{fov\_offsets},
-\code{scan\_harmonics}, \code{blend\_prior\_scale}, \code{drift\_basis} and \code{standard\_nuisance}
-(all four, 66 columns), each returning the columns, their prior variances and their names.
+\code{scan\_harmonics}, \code{blend\_prior\_scale} and \code{standard\_nuisance} (the object level, 42
+columns), each returning the columns, their prior variances and their names; \code{InstrumentModel} takes
+the shared drift as an input and subtracts it; \code{drift\_basis} is the optional per-star diagnostic.
 \code{tests/test\_nuisance\_models.py}: the simulator's blend signal lies exactly in the column space,
 the columns absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with
 their prior, a slow drift is captured by the basis.
