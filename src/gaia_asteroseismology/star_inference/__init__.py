@@ -9,6 +9,8 @@ bandpowers                    bandpower covariance templates and their Fisher ma
 sinusoid_likelihood           sinusoid least squares (generalised Lomb–Scargle) with nuisance regressors
 gaussian_process_likelihood   GP likelihoods: one SHO mode, the solar-like template, Δν scan, 2D grid
 nuisance_regressors           design matrix of linear systematics (field-of-view offsets, scan angle)
+marginal_likelihood           Gaussian likelihoods with linear nuisance terms marginalised (Woodbury)
+multiband                     rank-1 multiband GP reduced exactly to one band
 priors                        priors on νmax (log-normal, log-uniform) as log densities on a grid
 grid_posterior                posterior on a frequency grid and its maximum
 

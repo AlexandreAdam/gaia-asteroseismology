@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.1 (Woodbury marginal likelihood, multiband reduction, cost benchmark)
+- **Next task:** M5.2 (noise: error scale, jitter, mixture outliers)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -325,9 +325,14 @@ Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipel
 D1–D9 accepted 2026-11-09; Q4 (blend terms for every star or IPD-flagged only) open until M5.3.
 The population side is M5b.
 
+**Every M5 task** updates the living note `notes/likelihood.tex` in the same commit as the code: the
+mathematical structure of what changed (model, derivation, what the code computes) and the physical
+motivation of each choice, with pointers to the module and its tests.
+
 - [x] M5.0 Review and accept D1–D9; answer Q1–Q6 (Q4 open until M5.3, Q5 moved to M5b).
-- [ ] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
-  against dense matrices); cost of screen and refine (budget ≤ 2 s per star).
+- [x] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
+  against dense matrices); cost of screen and refine (budget ≤ 2 s per star); `notes/likelihood.tex`
+  opened.
 - [ ] M5.2 Noise: error scale, per-star jitter (constant prior; code accepts a map j(Ω, G)), mixture
   outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests.
 - [ ] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
@@ -425,6 +430,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | Accepted for M5: Q is marginalised; the outlier model is the mixture (Student-t only as fallback); colour through a rank-1 multiband GP, G/BP/RP sharing transit times in DR3 and DR4; every class carries the same nuisance model (jitter, blend terms, drift) | Your review of the misspecification note's remedies; the shared nuisance model keeps the class evidences comparable (prior-volume subsection) |
 | 2026-11-09 | The problems and guards of the misspecification and prior-volume analysis are tracked as decision points DP1–DP14 (Milestones, "Decision points carried into M5 and later"); open ones are settled in the M5 design document | Keeps every known source of bias attached to a solution and a check before the pipeline is built |
 | 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
+| 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 
 ## Done log
 
@@ -471,6 +477,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.5 joint draw and self-challenge files (switchable components; through validation, clean-up and reading) | see `git log --grep "^M4.5:"` |
 | 2026-11-08 | M4.6 misspecification study 07 and notes section; M4 closed | see `git log --grep "^M4.6:"` |
 | 2026-11-09 | M5.0 M5 decisions D1–D9 accepted (Q4 open, Q5 to M5b) | see `git log --grep "^M5.0:"` |
+| 2026-11-09 | M5.1 Woodbury marginal likelihood and exact multiband reduction (dense checks); cost study 08; likelihood note | see `git log --grep "^M5.1:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

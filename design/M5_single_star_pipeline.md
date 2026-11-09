@@ -87,6 +87,10 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   - Evidence: refined cells summed exactly, the rest of the grid from the screen, corrected by the
     mean refine/screen ratio. The approximation is checked against full grids on a subset (DP13).
   - Budget target: ≤ 2 s per star on one core (≈ 6×10⁴ core-hours for 10⁸ stars); M5.1 measures it.
+  - *Measured (M5.1, study 08):* the first-guess refine (5 × 21 × 6 Q × 9 Δν × 5 amplitude
+    evaluations) costs 2.6–7.9 s per star; the **lean refine** (3 candidates × 11 frequencies × 6 Q ×
+    5 Δν × 3 amplitude evaluations) 0.9 s without nuisance columns and 1.5 s with all 42. The lean
+    size is adopted; its resolution is checked against the full grid in M5.4.
 
 - **D5 · Noise: error scale fixed per run, jitter and outliers per star.**
   - s_b is an input until M5b (default 1; M5's validation scans it). A per-star jitter j_n is a
@@ -133,7 +137,8 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 - **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** *Open*, an important
   decision that needs more context; settled before M5.3. Context to prepare: what the IPD
   diagnostics measure and how often they flag luminous giants at G < 13; the cost of the blend
-  columns in the refine (M5.1 benchmark); and the false-negative risk of skipping unflagged stars.
+  columns in the refine (measured in M5.1: about +0.6 s per star for all 36 harmonic columns, total
+  1.5 s, within budget); and the false-negative risk of skipping unflagged stars.
 - **Q5 · The catch-all class.** *Moved to M5b.* Whether a broad free GP protects the other classes
   or competes with `sho` and `long_period` depends on the fixed points of the EM over class
   weights; M5b first builds intuition on those fixed points under the different modelling choices.
@@ -170,3 +175,6 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
 ## Log
 - 2026-11-09: document opened; P1–P9, decisions D1–D9 proposed, questions Q1–Q6.
 - 2026-11-09: M5.0 done. D1–D9 accepted; Q1, Q2, Q6 answered; Q3 deferred (constant jitter, map-ready code); Q4 open until M5.3; Q5 moved to M5b with a study of EM fixed points.
+- 2026-11-09: M5.1 done. `marginal_likelihood.py` (Woodbury on any solver) and `multiband.py` (exact
+  rank-1 reduction: three bands cost one celerite GP, 60 µs vs 40 µs for G alone) match dense
+  matrices to 1e-10. Lean refine adopted (D4). `notes/likelihood.tex` opened.

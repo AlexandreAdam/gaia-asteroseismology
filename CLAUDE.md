@@ -39,5 +39,7 @@ first paper.
   stay green.
 - Every module docstring has equations, a Symbols table and a `Reference:` line (checked by
   `tests/test_docstrings.py`).
+- During M5, every change to the likelihood also updates `notes/likelihood.tex` (structure, derivation,
+  physical motivation) in the same commit.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
 - Never commit `data/*.pkl` caches or LaTeX build products.

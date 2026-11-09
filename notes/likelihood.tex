@@ -1,0 +1,299 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: the single-star likelihood}
+
+\graphicspath{{../figures/}}
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\T}{^{\sf T}}
+
+\newtcolorbox{physics}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Physical motivation}
+\newtcolorbox{codebox}{colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=In the code}
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+
+\title{The single-star likelihood:\\ mathematical structure and physical choices}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{How to read this note}]
+This note grows with milestone M5 (\code{design/M5\_single\_star\_pipeline.md}). Each task adds or
+revises a section, in the same commit as the code, so the mathematics and the code cannot drift
+apart. Every section states the model, derives what the code computes, explains the physical reason
+for the choice (orange boxes), and points to the module and its test (grey boxes). The problems it
+answers were measured in the misspecification note (\code{notes/misspecification.tex}).
+
+\medskip
+\begin{tabular}{lll}
+\toprule
+section & content & status \\
+\midrule
+\ref{sec:target} & the target likelihood, all parts & plan \\
+\ref{sec:nuisance} & linear nuisance terms, marginalised (Woodbury) & M5.1, implemented \\
+\ref{sec:bands} & three bands, one signal (exact reduction) & M5.1, implemented \\
+\ref{sec:cost} & what it costs per star & M5.1, measured \\
+-- & noise: error scale, jitter, outlier mixture & M5.2 \\
+-- & nuisance: FoV, scan-angle harmonics, drift & M5.3 \\
+-- & signal classes, $Q$, amplitude, evidences & M5.4 \\
+\bottomrule
+\end{tabular}
+\end{tcolorbox}
+
+\tableofcontents
+
+%======================================================================
+\section{The target likelihood}\label{sec:target}
+
+For one star, stack every usable row (transit $j$, band $b$) into a vector $y$ of relative fluxes.
+The model M5 builds is
+\begin{equation}
+y_{bj}=r_b\,s(t_j)+x_{bj}\T\beta+e_{bj},\qquad
+s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
+\label{eq:target}
+\end{equation}
+\begin{equation}
+e_{bj}\sim(1-\epsilon)\,\N\big(0,\ s_b^2\sigma_{bj}^2+j^2\big)+\epsilon\,p_{\rm out},
+\label{eq:noise}
+\end{equation}
+with
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the variability
+  class $z$ and its parameters $\theta$ (for the solar-like class: $\numax$, $\Delta\nu$, $Q$ and the
+  amplitude $A$);
+\item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});
+\item $x_{bj}\T\beta$ the linear nuisance terms: band offsets, field-of-view offsets, scan-angle
+  harmonics of a blend, a long-timescale drift basis (Sec.~\ref{sec:nuisance}, M5.3);
+\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by $s_b$, a jitter $j$, and a fraction
+  $\epsilon$ of outliers (M5.2).
+\end{itemize}
+The quantity we report for class $z$ is the evidence
+\begin{equation}
+Z_z=\int p(y\mid\theta,z)\,p(\theta\mid z)\,\dd\theta,\qquad
+p(y\mid\theta,z)=\int p(y\mid\theta,\beta,z)\,p(\beta)\,\dd\beta,
+\end{equation}
+and, for the solar-like class, the posterior of $\numax$ and $\Delta\nu$. The integral over $\beta$ is
+exact (Sec.~\ref{sec:nuisance}); $\numax$, $\Delta\nu$ and $Q$ are summed on grids; the amplitude by
+Laplace's method; the outlier indicators by EM (M5.2, M5.4).
+
+\begin{physics}
+Each part answers a failure measured in the misspecification note: the error scale and jitter
+(false detections from underestimated errors), the outlier mixture (spikes and foreign fluxes), the
+scan-angle harmonics (blends), the drift basis (shared calibration drifts), the free amplitude (the
+plug-in excess variance that turned noise into signal), $Q$ marginalised (a fixed $Q$ biases, a
+maximised one overfits), the band ratios (colour separates stellar from instrumental signals).
+\end{physics}
+
+%======================================================================
+\section{Linear nuisance terms, marginalised}\label{sec:nuisance}
+
+\subsection{The model}
+Let $C=R\,K_\theta R\T+D$ be the covariance of the signal and the noise of all rows (for one band,
+$C=K_\theta+{\rm diag}\,\sigma^2$), and $X$ the $n\times p$ matrix whose columns are the nuisance
+terms evaluated at each row. With $\beta\sim\N(0,\Lambda)$,
+\begin{equation}
+y\mid\beta\sim\N(X\beta,C)\quad\Rightarrow\quad y\sim\N\big(0,\ C+X\Lambda X\T\big).
+\end{equation}
+
+\subsection{The Woodbury identity and the determinant lemma}
+The matrix $C+X\Lambda X\T$ is a low-rank update of $C$. With $M=\Lambda^{-1}+X\T C^{-1}X$ ($p\times p$),
+\begin{align}
+\big(C+X\Lambda X\T\big)^{-1}&=C^{-1}-C^{-1}XM^{-1}X\T C^{-1},\label{eq:woodbury}\\
+\det\big(C+X\Lambda X\T\big)&=\det C\,\det\Lambda\,\det M.\label{eq:detlemma}
+\end{align}
+Writing $b=X\T C^{-1}y$, the log marginal likelihood is
+\begin{equation}
+\log p(y)=-\tfrac12\Big[y\T C^{-1}y-b\T M^{-1}b+\log\det C+\log\det\Lambda+\log\det M+n\log2\pi\Big].
+\label{eq:marginal}
+\end{equation}
+Only $C^{-1}y$ and $C^{-1}X$ are needed: $p+1$ solves with the fast solver of $C$ (celerite, or the
+reduction of Sec.~\ref{sec:bands}), then $p\times p$ linear algebra. The coefficients have the
+posterior $\beta\mid y\sim\N(M^{-1}b,\,M^{-1})$, which gives, for example, the fitted blend amplitude
+of a star.
+
+\subsection{What the prior does: Occam's razor per column}
+For a single column with a very broad prior ($\Lambda=v\to\infty$), Eq.~\ref{eq:marginal} becomes the
+likelihood at the best-fit coefficient (the profile) minus $\tfrac12\log v$ plus a term that does not
+depend on $v$. Every column therefore costs $\tfrac12\log(v/v_{\rm post})$: the log of the ratio of
+the prior to the posterior width of its coefficient. This is the prior-volume effect of the
+misspecification note, in its simplest form. Two consequences:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item a column the data do not need costs its Occam factor and is effectively ignored;
+\item an improper (flat) prior makes the penalty infinite and the evidence meaningless, so every
+  column needs a proper $\Lambda$ with a physical scale.
+\end{itemize}
+
+\begin{physics}
+Why marginalise rather than fit the coefficients (as ``LS + regressors'' did)? With $\approx$\likNTransit\
+transits and up to 42 columns, a least-squares fit absorbs real signal at the frequencies where the
+columns have power: for scan-angle terms these are the scanning-law frequencies, inside our $\numax$
+range. A proper Gaussian prior bounds each coefficient by its physical scale (a blend cannot add more
+than the companion's flux), and the evidence charges for every column used.
+\end{physics}
+
+\begin{codebox}
+\code{star\_inference/marginal\_likelihood.py}: \code{marginal\_loglike(solver, y, X, prior\_var)}
+returns $\log p(y)$, $M^{-1}b$ and $M^{-1}$; \code{CeleriteSolver} wraps celerite2 for rows in any
+order. \code{tests/test\_marginal\_likelihood.py} checks Eqs.~\ref{eq:woodbury}--\ref{eq:marginal} and
+the coefficient posterior against dense matrices (diagonal and full $\Lambda$), and the
+$\tfrac12\log v$ limit.
+\end{codebox}
+
+%======================================================================
+\section{Three bands, one signal}\label{sec:bands}
+
+\subsection{The model}
+Gaia measures G, BP and RP at the same transit: the three photometers read the same star within
+seconds. A stellar pulsation is one physical brightness change; each band sees it with its own
+amplitude, so
+\begin{equation}
+y_{bj}=r_b\,s(t_j)+e_{bj},\qquad e_{bj}\sim\N(0,\sigma_{bj}^2)\ \text{independent},\qquad r_{\rm G}=1,
+\end{equation}
+and the covariance of all rows is $C=RKR\T+D$, where $K_{jj'}=k(t_j-t_{j'})$ is the covariance of the
+signal at the transits, $R$ maps transit $j$ to its rows with weights $r_b$, and $D={\rm diag}(\sigma^2)$.
+The covariance between bands is \emph{rank 1}: one latent signal, scaled.
+
+\begin{physics}
+Why a constant ratio $r_b$? For a radial pulsation the flux change is driven mostly by the change of
+effective temperature. A hotter photosphere brightens more at short wavelengths, so the relative
+amplitude is larger in BP than in G, and smaller in RP. The ratios depend on $T_{\rm eff}$ (a population
+node), not on time or frequency, as long as one mechanism dominates. Instrumental signals obey other
+ratios: a blend's are set by the companion's colour, a calibration drift and FoV offsets are separate
+per band, an outlier usually hits one band. A signal that follows $r_b(T_{\rm eff})$ is therefore more
+likely to be stellar; this is what the colour channel adds beyond more data.
+\end{physics}
+
+\subsection{The exact reduction to one band}
+Fix a transit $j$ and write $w_{bj}=1/\sigma_{bj}^2$. Completing the square in $s_j=s(t_j)$,
+\begin{equation}
+\sum_b w_{bj}\big(y_{bj}-r_bs_j\big)^2=\frac{(s_j-\hat y_j)^2}{\tau_j^2}+Q_j,
+\end{equation}
+\begin{equation}
+\tau_j^2=\Big(\sum_br_b^2w_{bj}\Big)^{-1},\qquad
+\hat y_j=\tau_j^2\sum_br_bw_{bj}y_{bj},\qquad
+Q_j=\sum_bw_{bj}y_{bj}^2-\frac{\hat y_j^2}{\tau_j^2}.
+\label{eq:combine}
+\end{equation}
+$\hat y_j$ is the inverse-variance weighted mean of the bands, each divided by its ratio, and
+$\tau_j^2$ its variance. The Gaussian density of the rows given the signal therefore factorises,
+\begin{equation}
+\N(y;Rs,D)=\N(\hat y;s,T)\ \prod_j\Big[(2\pi\tau_j^2)^{1/2}\prod_b(2\pi\sigma_{bj}^2)^{-1/2}\Big]\,e^{-\frac12\sum_jQ_j},
+\qquad T={\rm diag}(\tau^2),
+\end{equation}
+and integrating $s\sim\N(0,K)$ gives \emph{exactly}
+\begin{equation}
+\log\N(y;0,C)=\log\N(\hat y;0,K+T)-\tfrac12\sum_jQ_j-\tfrac12\sum_{bj}\log(2\pi\sigma^2_{bj})+\tfrac12\sum_j\log(2\pi\tau_j^2).
+\label{eq:reduction}
+\end{equation}
+The first term is a single-band Gaussian process on the transit times with errors $\tau_j$: one
+celerite evaluation, whatever the number of bands. The remaining terms do not involve the kernel: they
+measure how well the bands agree with the assumed ratios, and they are what constrains $r_b$ when the
+ratios are fitted.
+
+\subsection{With nuisance columns}
+Nuisance terms differ between bands (a blend's colour, per-band offsets), so they cannot be folded into
+$\hat y$; they enter through Eq.~\ref{eq:woodbury}, which needs $C^{-1}$ on any vector $v$ of rows.
+With $R\T D^{-1}R=T^{-1}$ and the Woodbury identity applied to $C=D+RKR\T$,
+\begin{equation}
+C^{-1}v=D^{-1}\Big[v-R\big(\hat v-T(K+T)^{-1}\hat v\big)\Big],\qquad
+\hat v_j=\tau_j^2\sum_br_bw_{bj}v_{bj},
+\label{eq:mbinverse}
+\end{equation}
+\begin{equation}
+\log\det C=\log\det D-\log\det T+\log\det(K+T),
+\end{equation}
+again one celerite solve per vector. A transit may lack a band (it simply drops from its sums); with
+one band and $r=1$ everything reduces to the ordinary single-band Gaussian process.
+
+\begin{codebox}
+\code{star\_inference/multiband.py}: \code{MultibandSolver(kernel, t, band, sigma, ratio)} implements
+Eqs.~\ref{eq:combine}--\ref{eq:mbinverse} and is a solver for \code{marginal\_loglike}. The tests check
+the reduction and the inverse against dense $3n\times3n$ matrices to $10^{-10}$, with missing bands, a
+zero ratio, shuffled rows, and that one band gives the ordinary GP.
+\end{codebox}
+
+\paragraph{Assumptions to keep in view.} The reduction is exact under three conditions: the bands of a
+transit share one time (true for Gaia's photometers to within seconds, negligible against periods of
+days); their errors are independent (BP and RP are separate instruments; G comes from the astrometric
+field, so a shared error source, e.g.\ a bad attitude solution, would correlate them and would belong
+to the nuisance or outlier model); and one rank-1 signal (a star with two mechanisms of different
+colours would need two latent processes, i.e.\ a rank-2 model).
+
+%======================================================================
+\section{What it costs}\label{sec:cost}
+
+Study~08 times one evaluation on Gaia DR4 epochs of \likNTransit\ transits (median), with the
+solar-like template kernel (four SHO terms):
+\begin{center}
+\small
+\begin{tabular}{lr}
+\toprule
+evaluation & time [$\mu$s] \\
+\midrule
+G only (celerite2) & \likUsSingle \\
+three bands, exact reduction & \likUsMulti \\
+three bands + 6 nuisance columns & \likUsSix \\
+three bands + 12 columns & \likUsTwelve \\
+three bands + 24 columns & \likUsTwentyFour \\
+three bands + 42 columns (blend harmonics per FoV and band) & \likUsFortyTwo \\
+\bottomrule
+\end{tabular}
+\end{center}
+The three bands cost about as much as one: the reduction is one GP on the transits, plus sums over
+rows. Each nuisance column adds a solve.
+
+The two-stage evaluation of the M5 design (D4) then costs, per star on one core:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{screen}: \likNFreq\ trial frequencies $\times$ 3 GP classes, no columns: \likScreenS\,s;
+\item \textbf{refine}, ``full'' (5 candidates $\times$ 21 frequencies $\times$ 6 $Q$ $\times$ 9 $\Delta\nu$
+  $\times$ 5 amplitude evaluations, \likRefineEvalsFull\ evaluations): \likTotalSFullZero\,s in total
+  without columns, \likTotalSFullFortyTwo\,s with 42: over the 2\,s budget;
+\item \textbf{refine}, ``lean'' (3 candidates $\times$ 11 frequencies $\times$ 6 $Q$ $\times$ 5 $\Delta\nu$
+  $\times$ 3 amplitude evaluations, \likRefineEvalsLean\ evaluations): \likTotalSLeanZero\,s without
+  columns, \likTotalSLeanTwelve\,s with 12, \likTotalSLeanFortyTwo\,s with all 42.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{l01_likelihood_cost.pdf}
+\caption{Left: one likelihood evaluation against the number of nuisance columns. Right: seconds per
+star for the screen and the two refine sizes; dotted: the 2\,s budget.}
+\label{fig:cost}
+\end{figure}
+
+\begin{takeaway}
+The lean refine fits the budget with every nuisance column, including the blend harmonics for every
+star (\likTotalSLeanFortyTwo\,s). Its resolution is enough if a peak of width $\approx1/T$ is sampled
+by 11 points at spacing $1/(5T)$ and $\Delta\nu$ by 5 values; that is checked against the full grid
+when the evidences are built (M5.4). For the open question of the M5 design (blend terms for every
+star or only IPD-flagged ones), the cost difference is $\approx$0.6\,s per star.
+\end{takeaway}
+
+\end{document}
