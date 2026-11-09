@@ -1,7 +1,7 @@
 # M3 Data contract
 
 ## Status
-**Accepted** (2026-11-08, M3.0). Opened after M2b closed (tag `m2b`). D1–D8 were reviewed and
+**Done** (tag `m3`, 2026-11-08); M3.7 (hand-off) open, the DR3 fixture moved to M5. Accepted 2026-11-08 (M3.0). Opened after M2b closed (tag `m2b`). D1–D8 were reviewed and
 revised with you the same day (an exchange file that is easy to write, a separate clean-up step,
 then clean data for the code); tasks in PLAN.md (M3.0–M3.7).
 
@@ -190,3 +190,6 @@ D1–D8 **accepted** 2026-11-08 (M3.0).
 - 2026-11-08: M3.0 done. Reviewed with you: exchange layout (forgiving) vs clean layout (ours);
   new D8 (clean-up step, amends M1 D4); D4 accepts TDB; D5 frequencies in µHz; D7 schema
   self-contained; Q1 answered. D1–D8 accepted.
+- 2026-11-08: M3.1–M3.5 done; M3 closed (tag `m3`). The DR3 epoch fixture (old M3.6) moves to M5: the
+  archive returned HTTP 429 to anonymous queries, and it belongs with the pipeline validation.
+  The hand-off kit (M3.7) is built; sending it is open and blocks nothing.

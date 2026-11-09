@@ -6,8 +6,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.6 (DR3 epoch photometry fixture)
+- **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
+- **Next task:** M4.0 (open and review the M4 design document)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -249,7 +249,7 @@ test is updated in each task to the D6 order for the parts that exist so far.
   `studies` extra; README, CLAUDE.md, the notes' code tables and this file's renames updated (D5).
   *Done when:* a test checks that importing every package module loads no matplotlib; tag `m2b`.
 
-### M3 Data contract (hand-off to the colleague)
+### M3 Data contract (done; tag `m3`; M3.7 open)
 Design document: [design/M3_data_contract.md](design/M3_data_contract.md). Decisions D1–D8
 accepted 2026-11-08.
 
@@ -283,19 +283,19 @@ green.
   simulator (about 20 stars, G/BP/RP, a few outliers and a few bad rows). *Done when:* the example
   files and the standalone writer's output validate with the standalone validator, and the docs
   test passes.
-- [ ] M3.6 Real DR3 epoch photometry through the reader: run `tests/data/fetch_dr3_epoch_sample.py`
-  (DataLink returned 503 on 2026-11-07), commit the fixture, convert it to a schema-v1 file,
-  validate, clean and read it, and pass the skipped per-transit magnitude test.
-- [ ] M3.7 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
+- [ ] M3.6 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
   stars, waveform classes, outlier types, magnitude range, bands, what is scored. *You send it;*
   done when the scope is recorded in the design document.
+
+Moved to M5 (decided 2026-11-08): the DR3 epoch-photometry fixture (was M3.6), run when the
+pipeline is validated module by module and end to end. M3.7 (hand-off) stays open and blocks nothing.
 
 Moved to M8 (design M3 D2): tier 2 files, the VDS master over shards, `lineage(source_id)`,
 `load_full(source_id)`, and M1's open questions Q5–Q7.
 
 ### Later milestones (broken into tasks when we reach them)
 - **M4 Generative simulator:** `simulation/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
-- **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
+- **M5 Single-star pipeline end to end:** real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars. Tier 2 doubles as the fast-read tier for training (M10): sorted by length, uncompressed or a fast codec (lzf/blosc, not gzip), chunks aligned with batches so a batch is one contiguous read; benchmark read + pad + host→GPU transfer.
@@ -337,6 +337,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | Light-curve files have an exchange layout (long table, any row order, forgiving types, TCB or TDB) that any producer writes, and a clean layout (grouped, sorted, `start`/`count`) that we write; scale-out tiers move to M8 (M3 D2–D4) | The colleague, our simulator and a DR4 converter can all write the exchange file easily; strictness lives in our code, not in theirs |
 | 2026-11-08 | A clean-up step (`observations/cleaning.py`) drops unusable rows (non-finite, error ≤ 0, flux ≤ 0, flagged unusable, duplicates) with a recorded reason; code after it assumes clean data. Amends M1 D4: outlier judgements stay flags (M3 D8) | Every downstream module would otherwise defend against the same bad rows; outliers stay visible to the robust likelihood and the blind test |
 | 2026-11-08 | Truth and estimates files store νmax, Δν in µHz; the schema is stdlib-only code that the validator and docs are generated from; the colleague gets standalone copies, not repo access (M3 D5, D7) | Human-facing files in the field's unit; one source of truth for the spec; the repo stays private |
+| 2026-11-08 | M3 closed without the DR3 epoch fixture: it moves to M5, where the pipeline is validated module by module and end to end; M3.7 (hand-off) stays open | The archive refused anonymous queries (HTTP 429), and the fixture tests the pipeline more than the file contract |
 
 ## Done log
 
