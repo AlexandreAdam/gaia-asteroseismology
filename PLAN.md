@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.2 (`simulation/systematics.py`, `simulation/star_data.py`)
+- **Next task:** M4.3 (`simulation/outliers.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -306,7 +306,7 @@ explicit `rng`, and keeps the regression tests green.
   classes `solar_like`, `sho`, `sinusoid`, `long_period`, `constant`, with per-band amplitude
   ratios. *Done when:* every class draws at any epochs; GP classes match their kernel's variance
   and covariance, deterministic ones their formula; rows of one transit scale by the band ratios.
-- [ ] M4.2 `simulation/systematics.py` (S1 FoV offsets, S2 scan-angle harmonics per FoV for blends,
+- [x] M4.2 `simulation/systematics.py` (S1 FoV offsets, S2 scan-angle harmonics per FoV for blends,
   S3 shared drift d_b(t), S4 error scaling) and `simulation/star_data.py` (the star half: θ_n,
   epochs, φ_sys → rows of all bands). *Done when:* S2's periodogram peaks at the scanning-law
   frequencies predicted from ψ(t), with no frequency put in by hand.
@@ -409,6 +409,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M3.5 hand-off kit: docs/data_format.md (tables generated), standalone writer, standalone validator package, example files | see `git log --grep "^M3.5:"` |
 | 2026-11-08 | M4.0 M4 decisions D1–D8 reviewed and accepted (Q6 open) | see `git log --grep "^M4.0:"` |
 | 2026-11-08 | M4.1 waveform library: Signal protocol and five classes, per-band ratios | see `git log --grep "^M4.1:"` |
+| 2026-11-08 | M4.2 systematics S1–S4 and the star half; scan-angle signal peaks at precession ± n/yr with no frequency put in | see `git log --grep "^M4.2:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

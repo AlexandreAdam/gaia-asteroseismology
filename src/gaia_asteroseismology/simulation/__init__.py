@@ -10,6 +10,8 @@ photometric_noise        illustrative per-transit G uncertainty σ_G(G)
 star_populations         OscillatorPopulation, draw_solar_like_star: random star models
 light_curves             draw_light_curve: exact GP draws at given epochs
 waveforms                Signal protocol; solar_like, sho, sinusoid, long_period, constant
+systematics              S1 FoV offsets, S2 scan-angle signal of blends, S3 shared drift, S4 errors
+star_data                the star half: signal + systematics + noise → one star's rows, truth
 
 Imports observations and star models, never inference code (design M2b D6), so it can serve as
 the simulator for simulation-based inference (M10).

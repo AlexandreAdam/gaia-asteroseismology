@@ -252,3 +252,8 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   `validation/`. Q4, Q6 open.
 - 2026-11-08: Q4 answered: the shared drift is a population-level node (φ_sys), learned later.
 - 2026-11-08: M4.0 done; D1–D8 accepted. Q6 (amplitude relation) open until M4.4.
+- 2026-11-08: M4.2 done. S2 is a harmonic series in 2(ψ − θ) per band and FoV, with coefficients
+  from a window mechanism (Gaussian image in a 12 × 12-pixel G window). With no frequency put in,
+  its periodogram peaks at the precession frequency ± n/yr (n ≤ 2) at ecliptic latitudes 0–85°
+  (≈ 54–97 d periods): exactly the long-period range. S3 steps at the ends of DR3 gaps longer
+  than 2 d. The star half (`star_data.py`) keeps per-row parts (signal, each systematic, noise).
