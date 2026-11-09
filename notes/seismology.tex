@@ -460,6 +460,88 @@ pulsation has a known BP/RP amplitude ratio, most instrumental terms do not.
 \end{takeaway}
 
 %======================================================================
+\section{Misspecification: what breaks the current methods}\label{sec:misspec}
+
+Every experiment so far drew the data from the model the inference assumes. Study~07 does the
+opposite: it draws self-challenge sets from the generative model with one component switched on
+that the inference does \emph{not} model, reads them through the data contract (validation,
+clean-up, relative flux), and runs the current methods unchanged on the G band. Each set has
+\misNStar\ stars; the baseline mixes 80\% solar-like and 20\% constant stars with only Gaussian
+noise and exact errors. A star counts as \emph{detected} when its best log-likelihood gain over
+white noise exceeds the 95th percentile of the baseline's constant stars, so the baseline has
+5\% false detections by construction.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q01_misspecification_matrix.pdf}
+\caption{Left: $\numax$ recovered for the solar-like stars of each set. Right: constant stars
+detected (false detections); dotted: the 5\% of the baseline.}
+\label{fig:misspec}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Underestimated, heavy-tailed errors are the most damaging} (errors $\times1.5$,
+  Student-$t$ with $\nu=3$). The template GP falls from \misRecGpsBaseline\% to
+  \misRecGpsNoise\% recovered and detects \misFalseGpsNoise\% of constant stars; least squares
+  keeps \misRecLsNoise\%. The GP fixes the signal variance to the excess variance of the data, so
+  unexplained noise becomes ``signal''.
+\item \textbf{Row outliers} (2\% of rows) halve the GP recovery (\misRecGpsOutliers\%) and give
+  \misFalseGpsOutliers\% false detections: one spike is enough to create excess variance.
+\item \textbf{A shared calibration drift} (rms $2\times10^{-3}$ with steps) is detected in every
+  constant star (\misFalseGpsDrift\%), at the lowest frequencies (Fig.~\ref{fig:falsepeaks}),
+  while recovery of real modes barely moves (\misRecGpsDrift\%).
+\item \textbf{Blends} (every star with a scan-angle signal) cost the most recovery
+  (\misRecGpsBlends\% for all methods) and give \misFalseGpsBlends\% false detections; their false
+  peaks cluster near the 31.5-day revisit frequency and its yearly sidebands
+  (\misScanLawFracBlends\% within $1/T$ of $f_{\rm prec}$ or $2f_{\rm prec}$ $\pm n$/yr). Profiling
+  $\cos2\psi$, $\sin2\psi$ and FoV offsets (``LS + regressors'') helps little
+  (\misFalseLsxBlends\%): the signal has higher harmonics in $\psi$ and differs between the two
+  fields of view.
+\item \textbf{FoV offsets} and \textbf{bad epochs shared by all stars} are mild
+  (\misFalseGpsFov\% and \misFalseGpsBadEpochs\% false detections).
+\item \textbf{Other variability classes} are detected as oscillations by the template: in the
+  realistic mix the template GP ``detects'' 99\% of long-period variables and over half of the
+  single-SHO and sinusoid stars. Detection is not classification; a per-star model comparison is
+  needed.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{q02_false_peak_frequencies.pdf}
+\caption{Frequencies of false template-GP peaks. Dotted: $f_{\rm prec}\pm n$/yr and
+$2f_{\rm prec}\pm n$/yr ($n\le2$). The drift puts power at the lowest frequencies; blends near the
+scanning-law combinations.}
+\label{fig:falsepeaks}
+\end{figure}
+
+\paragraph{Is $Q$ a discriminant?} If aliases and instrumental signals needed an unphysical
+quality factor, the best-fit $Q$ of one SHO mode would separate them from real modes
+(Fig.~\ref{fig:qdiag}). It does so only for coherent signals: \misQHighSinusoidQInf\% of detected
+sinusoids prefer $Q\ge300$, against \misQHighSolarLikeDetected\% of real solar-like stars. Instrumental
+false detections prefer \emph{low} $Q$ (\misQLowConstantBlend\% of blends and
+\misQLowConstantDrift\% of drifts at $Q\le3$), but so do \misQLowSolarLikeDetected\% of real
+solar-like stars, because one mode fitted to a template with granulation and three radial orders
+broadens itself. With $\approx70$ epochs, $Q$ above $\pi f T$ is unmeasurable (the mode outlives the
+data). $Q$ is therefore worth inferring only inside the full template, not from a one-mode fit.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{q03_q_diagnostic.pdf}
+\caption{Best-fit $Q$ of one SHO mode for detected stars, by kind of signal. Grey: the $Q$ range
+of the simulated solar-like modes.}
+\label{fig:qdiag}
+\end{figure}
+
+\begin{takeaway}
+In order of damage: error misestimation and heavy tails, row outliers, blends, the shared drift.
+The template GP is the best method on clean data and the most fragile on dirty data, because its
+amplitude is set by the excess variance. The likelihood of M5 therefore needs, in this order: a
+Student-$t$ (or outlier-mixture) noise model with a fitted error scale; a fitted signal amplitude;
+scan-angle harmonics per field of view for blends; a long-timescale term (or the population-level
+drift) for calibration; and model comparison against non-solar classes.
+\end{takeaway}
+
+%======================================================================
 \section{Cost}\label{sec:cost}
 
 \begin{table}[!htbp]

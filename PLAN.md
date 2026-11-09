@@ -6,8 +6,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.6 (`studies/07_misspecification.py`)
+- **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
+- **Next task:** M5.0 (open the M5 design document)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -293,7 +293,7 @@ pipeline is validated module by module and end to end. M3.7 (hand-off) stays ope
 Moved to M8 (design M3 D2): tier 2 files, the VDS master over shards, `lineage(source_id)`,
 `load_full(source_id)`, and M1's open questions Q5–Q7.
 
-### M4 Generative simulator (one graphical model; misspecification)
+### M4 Generative simulator (done; tag `m4`)
 Design document: [design/M4_generative_simulator.md](design/M4_generative_simulator.md). Decisions
 D1–D8 accepted 2026-11-08; Q6 (amplitude relation) answered in M4.4.
 
@@ -317,7 +317,7 @@ explicit `rng`, and keeps the regression tests green.
   the existing log-density.
 - [x] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
   that validates, cleans and reads through M3 like the colleague's files.
-- [ ] M4.6 `studies/07_misspecification.py` and a notes section: the misspecification matrix with
+- [x] M4.6 `studies/07_misspecification.py` and a notes section: the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
 ### Later milestones (broken into tasks when we reach them)
@@ -371,6 +371,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | Systematics are functions of the instrument state (FoV, ψ, t, G, blend geometry), never of frequency; scan-angle harmonics per FoV for blends; a shared calibration drift is a population-level node φ_sys (M4 D3, Q4) | The scanning law then produces Gaia's spurious periods itself (Holl et al. 2023); a drift common to all stars is best learned from all of them |
 | 2026-11-08 | Star classes solar_like, sho, sinusoid, long_period, constant behind one `Signal` protocol; class weights π learned from data; class mixture in the hierarchical model after M5's per-star model comparison (M4 D2, D4, Q2, Q3) | The colleague and DR4 will contain non-seismic signals; their proportions are a population property |
 | 2026-11-08 | Mode amplitudes follow a learned relation A(νmax, Teff) whose coefficients are population hyperparameters, started from the Kepler giant fit of Mosser et al. 2012 (860 ppm νmax^−0.71) with the Ballot et al. band factor; an OGLE-based start is planned (M4 Q6) | Amplitude sets every star's S/N; our νmax range is an extrapolation of Kepler, so the relation must be fitted, not fixed |
+| 2026-11-09 | M5's likelihood gets, in order of the damage measured in study 07: Student-t / outlier noise with a fitted error scale, a fitted signal amplitude, scan-angle harmonics per FoV, a long-timescale (or population) drift term, and per-star model comparison against non-solar classes; Q is inferred inside the template, not from a one-mode fit (M4 D1, M4.6) | The template GP is best on clean data but most fragile on dirty data (amplitude set by excess variance); a one-SHO Q flags coherent signals only |
 
 ## Done log
 
@@ -415,6 +416,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M4.3 row outliers, bad epochs shared by all stars, Student-t noise; every outlier row recorded | see `git log --grep "^M4.3:"` |
 | 2026-11-08 | M4.4 population half (sample stars, classes, learned amplitude relation from Mosser 2012); E-step posteriors calibrated on its samples | see `git log --grep "^M4.4:"` |
 | 2026-11-08 | M4.5 joint draw and self-challenge files (switchable components; through validation, clean-up and reading) | see `git log --grep "^M4.5:"` |
+| 2026-11-08 | M4.6 misspecification study 07 and notes section; M4 closed | see `git log --grep "^M4.6:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

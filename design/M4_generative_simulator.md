@@ -1,7 +1,7 @@
 # M4 Generative simulator
 
 ## Status
-**Accepted** (2026-11-08, M4.0); Q6 answered in M4.4. Opened after M3 closed (tag `m3`). First review the same day:
+**Done** (tag `m4`, 2026-11-09). Accepted 2026-11-08 (M4.0); Q6 answered in M4.4. Opened after M3 closed (tag `m3`). First review the same day:
 Q1–Q3, Q5, Q7 answered and D3–D5, D8 revised accordingly; D5 rewritten around one graphical model.
 Q4 answered (population node); Q6 (amplitudes) still open, needed by M4.4. No tasks are ticked until M4.0 accepts D1–D8.
 
@@ -280,3 +280,14 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   shared drift and bad epochs, and ψ as header attributes. 200 stars take < 1 s; the files pass
   validation, clean-up (exactly the 6 unusable rows dropped) and reading. The validator caught a
   float `source_id` in our own truth writer during development.
+- 2026-11-09: M4.6 done; M4 closed (tag `m4`). Study 07 (`notes/seismology.tex`, "Misspecification"):
+  9 sets × 300 stars, current methods unchanged. Damage in order: underestimated, heavy-tailed
+  errors (template GP 56 → 12 % recovered, 100 % constant stars detected; least squares keeps 40 %),
+  row outliers (2 % of rows: 30 %, 68 % false), blends (28 %, 80 % false; profiling cos/sin 2ψ
+  barely helps; false peaks near the 31.5-d revisit), shared drift (100 % false at the lowest
+  frequencies, real modes barely affected). FoV offsets and shared bad epochs are mild. The template
+  "detects" 99 % of long-period variables. Q of a one-SHO fit flags coherent signals (48 % at
+  Q ≥ 300 vs 14 % for real modes) but not instrumental ones (low Q, like real modes fitted by one
+  SHO). Verdict for M5 (D1, "M5 models"): Student-t / outlier noise with a fitted error scale, a
+  fitted amplitude, scan-angle harmonics per FoV, a long-timescale or population drift term, and
+  per-star model comparison against non-solar classes; Q inferred inside the template only.

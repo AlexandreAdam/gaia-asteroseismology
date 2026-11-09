@@ -29,3 +29,6 @@ data/*.pkl
 # built by examples/build_handoff_kit.py
 handoff_kit/
 handoff_kit.zip
+
+# regenerable self-challenge sets of study 07
+data/misspecification/
