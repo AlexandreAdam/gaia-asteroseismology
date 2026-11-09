@@ -276,7 +276,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   marginalised on a grid, outlier mixture by EM with leave-one-out residuals (the posterior-mean
   residual missed spikes a flexible GP absorbs), checked against brute-force 2⁹ sums (10⁻⁴ nats).
   `SkyJitter` in the simulator. Study 09: with relative jitter and the mixture, false detections at
-  Λ > 3 are 0–4 % and νmax recovery within a few points of the baseline at every error-scale and
+  Λ > 3 are 0–5 % and νmax recovery within a few points of the baseline at every error-scale and
   outlier dose. Lessons (in the likelihood note): nuisance grids must be fine at the refine; band
   centring must be robust, so per-band offsets become marginalised columns in every class (M5.3);
   detection is judged on evidence, not on a percentile of the null.
@@ -299,3 +299,6 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   `jitter_map`); the per-star excess (`StarNoise`) is provisional and off by default; DP15 added (a
   miscalibration study, in M5b). Studies 10–11 and 09's outlier sets reproduce exactly; 09's baseline
   and error-scale sets were found to predate the median centring and are rerun.
+- 2026-11-09: study 09's baseline and error-scale sets rerun with median centring (their cache predated
+  it): numbers moved by 1–3 points; with the excess and mixture, false detections are now 0–5 % (5 % =
+  3 of ~63 constant stars at errors ×1.5). Conclusions unchanged.
