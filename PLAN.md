@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M4, generative simulator (M3 done, tag `m3`; M3.7 hand-off open)
-- **Next task:** M4.0 (review and accept D1–D8 of `design/M4_generative_simulator.md`)
+- **Next task:** M4.1 (`simulation/waveforms.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -293,8 +293,34 @@ pipeline is validated module by module and end to end. M3.7 (hand-off) stays ope
 Moved to M8 (design M3 D2): tier 2 files, the VDS master over shards, `lineage(source_id)`,
 `load_full(source_id)`, and M1's open questions Q5–Q7.
 
+### M4 Generative simulator (one graphical model; misspecification)
+Design document: [design/M4_generative_simulator.md](design/M4_generative_simulator.md). Decisions
+D1–D8 accepted 2026-11-08; Q6 (amplitude relation) open, needed by M4.4.
+
+**Every M4 task** adds tests, keeps modules D9-documented and inside the layering rules
+(`simulation/` imports only `observations/`, `stars/` and the foundations), takes randomness as an
+explicit `rng`, and keeps the regression tests green.
+
+- [x] M4.0 Review the design document and accept D1–D8. *Done when:* accepted and logged.
+- [ ] M4.1 `simulation/waveforms.py`: the `Signal` protocol (`draw(t, band, rng)`, `truth()`) and the
+  classes `solar_like`, `sho`, `sinusoid`, `long_period`, `constant`, with per-band amplitude
+  ratios. *Done when:* every class draws at any epochs; GP classes match their kernel's variance
+  and covariance, deterministic ones their formula; rows of one transit scale by the band ratios.
+- [ ] M4.2 `simulation/systematics.py` (S1 FoV offsets, S2 scan-angle harmonics per FoV for blends,
+  S3 shared drift d_b(t), S4 error scaling) and `simulation/star_data.py` (the star half: θ_n,
+  epochs, φ_sys → rows of all bands). *Done when:* S2's periodogram peaks at the scanning-law
+  frequencies predicted from ψ(t), with no frequency put in by hand.
+- [ ] M4.3 `simulation/outliers.py`: row outliers (spikes, scaled fluxes, wrong-FoV values, clusters
+  at one epoch), heavy-tailed noise; every outlier row recorded.
+- [ ] M4.4 Population half in `population_inference/`: `sample(ψ, n, rng)` for (M, L, Teff) →
+  (νmax, Δν), class z ~ Cat(π), amplitudes (Q6), Gaia outliers. *Done when:* samples agree with
+  the existing log-density.
+- [ ] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
+  that validates, cleans and reads through M3 like the colleague's files.
+- [ ] M4.6 `studies/07_misspecification.py` and a notes section: the misspecification matrix with
+  the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
+
 ### Later milestones (broken into tasks when we reach them)
-- **M4 Generative simulator:** `simulation/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
 - **M5 Single-star pipeline end to end:** real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
@@ -339,6 +365,10 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | A clean-up step (`observations/cleaning.py`) drops unusable rows (non-finite, error ≤ 0, flux ≤ 0, flagged unusable, duplicates) with a recorded reason; code after it assumes clean data. Amends M1 D4: outlier judgements stay flags (M3 D8) | Every downstream module would otherwise defend against the same bad rows; outliers stay visible to the robust likelihood and the blind test |
 | 2026-11-08 | Truth and estimates files store νmax, Δν in µHz; the schema is stdlib-only code that the validator and docs are generated from; the colleague gets standalone copies, not repo access (M3 D5, D7) | Human-facing files in the field's unit; one source of truth for the spec; the repo stays private |
 | 2026-11-08 | M3 closed without the DR3 epoch fixture: it moves to M5, where the pipeline is validated module by module and end to end; M3.7 (hand-off) stays open | The archive refused anonymous queries (HTTP 429), and the fixture tests the pipeline more than the file contract |
+| 2026-11-08 | M4: the simulator and the hierarchical model are one graphical model, sampled one way and evaluated the other; population half in `population_inference/`, star half in `simulation/`, joint draw in `validation/` (M4 D1, D5) | Avoids two models drifting apart; makes misspecification explicit as the nodes simulated richer than inferred |
+| 2026-11-08 | M4 measures, M5 models: every simulator component is switchable, and a misspecification study decides what the likelihood gets (M4 D1) | Keeps the inference model as small as the data allow |
+| 2026-11-08 | Systematics are functions of the instrument state (FoV, ψ, t, G, blend geometry), never of frequency; scan-angle harmonics per FoV for blends; a shared calibration drift is a population-level node φ_sys (M4 D3, Q4) | The scanning law then produces Gaia's spurious periods itself (Holl et al. 2023); a drift common to all stars is best learned from all of them |
+| 2026-11-08 | Star classes solar_like, sho, sinusoid, long_period, constant behind one `Signal` protocol; class weights π learned from data; class mixture in the hierarchical model after M5's per-star model comparison (M4 D2, D4, Q2, Q3) | The colleague and DR4 will contain non-seismic signals; their proportions are a population property |
 
 ## Done log
 
@@ -377,6 +407,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M3.3 validator (gallery of 23 single defects) and `gaia-seismo validate` | see `git log --grep "^M3.3:"` |
 | 2026-11-08 | M3.4 reader/writer (exchange and clean layouts, TDB→TCB checked against astropy, truth/estimates in µHz) | see `git log --grep "^M3.4:"` |
 | 2026-11-08 | M3.5 hand-off kit: docs/data_format.md (tables generated), standalone writer, standalone validator package, example files | see `git log --grep "^M3.5:"` |
+| 2026-11-08 | M4.0 M4 decisions D1–D8 reviewed and accepted (Q6 open) | see `git log --grep "^M4.0:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

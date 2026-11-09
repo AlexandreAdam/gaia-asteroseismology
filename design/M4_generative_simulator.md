@@ -1,7 +1,7 @@
 # M4 Generative simulator
 
 ## Status
-**Under review** (2026-11-08). Opened after M3 closed (tag `m3`). First review the same day:
+**Accepted** (2026-11-08, M4.0; Q6 open, needed by M4.4). Opened after M3 closed (tag `m3`). First review the same day:
 Q1–Q3, Q5, Q7 answered and D3–D5, D8 revised accordingly; D5 rewritten around one graphical model.
 Q4 answered (population node); Q6 (amplitudes) still open, needed by M4.4. No tasks are ticked until M4.0 accepts D1–D8.
 
@@ -60,7 +60,8 @@ colleague's files do it for us.
 | P6 | Q (mode damping) is simulated but never inferred or reported, yet it is a natural discriminant between real stochastic modes (Q ~ 5–100) and coherent instrumental or alias signals (Q → ∞) | D6 |
 | P7 | Truth has no schema beyond νmax and Δν; SBI (M10) and scoring need every parameter | D7 |
 
-## Decisions (proposed)
+## Decisions
+D1–D8 **accepted** 2026-11-08 (M4.0).
 
 - **D1 · One generative model, with every component switchable; misspecification is a
   first-class output.**
@@ -250,3 +251,4 @@ colleague's files do it for us.
   extend later) answered. D5 rewritten: one graphical model, two halves, composed in
   `validation/`. Q4, Q6 open.
 - 2026-11-08: Q4 answered: the shared drift is a population-level node (φ_sys), learned later.
+- 2026-11-08: M4.0 done; D1–D8 accepted. Q6 (amplitude relation) open until M4.4.
