@@ -344,8 +344,19 @@ motivation of each choice, with pointers to the module and its tests.
   screen and refine; `LikelihoodGrid` (DP4, DP7 per star, DP9, DP13; closes M2 D1).
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
   self-challenge sets and the DR3 epoch fixture (was M3.6).
-- [ ] M5.6 Study 08: study 07 re-run, class-probability calibration, prior sensitivity; "Remedies
-  tested" in the misspecification note.
+- [ ] M5.6 Validation study: study 07 re-run with the M5 pipeline, class-probability calibration,
+  prior sensitivity; "Remedies tested" in the misspecification note. **Reporting (your request):**
+  simpler metrics and plots, chosen so the algorithm's bias can be read directly, not
+  "constant stars detected":
+  - *estimates against truth*: ν̂max vs νmax (log–log scatter with the 1:1 line) per set, and the
+    residual log(ν̂max/νmax) with its median (the bias) and robust scatter, also against νmax, sky
+    position and G; the same for Δν;
+  - *interval coverage*: the fraction of stars whose 68 % (and 95 %) interval contains the truth, by
+    set, so over- or under-confidence shows as a single number per set;
+  - *classification*: a confusion matrix (true class × assigned class) with counts, and reliability
+    diagrams (stated class probability vs observed frequency) instead of detection thresholds;
+  - every rate named for what it is (false-positive rate, completeness), with its denominator, and
+    each figure captioned with the one sentence it supports.
 
 ### Decision points carried into M5 and later
 From `notes/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can
@@ -449,6 +460,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | Nuisance terms split by level: object level (reference flux per band, blend harmonics, residual FoV offset) are per-star columns; instrument level (calibration drift d_b(t), shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each star's likelihood; the per-star drift basis is dropped from the default model (42 columns, not 66) | Your review: the drift is an instrument systematic shared by all stars, unlike a blend; study 11 showed a per-star term cannot separate fast drifts from red noise |
 | 2026-11-09 | The two levels are explicit in the code: `star_inference/instrument_model.py` (`InstrumentModel`: error scale, outlier process, drift, shared bad epochs; inputs) and `star_inference/object_nuisance.py` (per-star columns); `noise_models.StarNoise` holds only the star's jitter; `notes/likelihood.tex` has a section "Two levels: the instrument and the object" | You asked for the distinction to show in the object and module structure, not only in the docs; the split mirrors Φ (population) vs θ_n (per star) in the graph |
 | 2026-11-09 | The jitter is an instrument term: `InstrumentModel` holds the error scale s_b and a jitter j(Ω, G) (a constant or a sky and magnitude map); a per-star excess noise stays documented but provisional and off by default (`StarNoise`), pending a miscalibration study (DP15) | Your review: the jitter tracks data quality, shared by stars at the same position and magnitude; one star measures its white-noise variance only to ~17 %; in studies 09–11 the per-star excess stood in for the error scale |
+| 2026-11-09 | The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) | You found "constant stars detected / not detected" plots hard to interpret; the questions to answer are bias, calibration and classification |
 
 ## Done log
 

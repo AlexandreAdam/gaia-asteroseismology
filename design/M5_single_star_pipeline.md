@@ -126,7 +126,8 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   dropped), `jitter`, `n_outlier_rows`. `detected` becomes `p_solar_like > 0.5`, kept for the M3
   contract. The prior settings of D6 go into the header.
 
-- **D9 · Validation in a study 08 that re-runs study 07.** Same sets and doses, new pipeline, plus
+- **D9 · Validation in a study that re-runs study 07** (study 08 became the cost benchmark; the
+  validation study takes the next free number). Reporting reads bias directly (PLAN.md, M5.6). Same sets and doses, new pipeline, plus
   calibration of the class probabilities (reliability diagrams per class) and the prior sensitivity
   runs of D6. The misspecification note gets a "Remedies tested" section; a remedy is accepted only
   if its rows return to the baseline.
@@ -251,8 +252,10 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   grids (and nested sampling on a subset, DP13).
 - M5.5 Pipeline: `LightCurveSet` → estimates file (D8) + likelihood file (D7), on self-challenge
   sets and the DR3 epoch fixture (was M3.6).
-- M5.6 Study 08: study 07 re-run, class-probability calibration, prior sensitivity (D9); "Remedies
-  tested" in the misspecification note.
+- M5.6 Validation study: study 07 re-run, class-probability calibration, prior sensitivity (D9);
+  "Remedies tested" in the misspecification note. Reporting to read bias directly (your request):
+  estimates vs truth with median residual and scatter, interval coverage, confusion matrix and
+  reliability diagrams, rates named with their denominators (PLAN.md, M5.6).
 
 ## Forward constraints
 - **M5b (population mixture):** per-star log Z_nk as functions of the class hyperparameters, or grids
