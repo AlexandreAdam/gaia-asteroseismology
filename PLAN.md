@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.2 (`observations/cleaning.py`)
+- **Next task:** M3.3 (`observations/file_validation.py`, CLI)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -263,7 +263,7 @@ green.
   clean layouts), truth and estimates files (D3, D5, D6), standard library only (D7). *Done
   when:* a test renders the schema tables, every required column of D3/D5 is present, and the
   band codes, units and time origin match `Band`, `Unit` and `conventions`.
-- [ ] M3.2 `observations/cleaning.py`: the clean-up of D8 on plain arrays (numpy only): drop rows
+- [x] M3.2 `observations/cleaning.py`: the clean-up of D8 on plain arrays (numpy only): drop rows
   with one reason each, group by star and sort by time, assign `transit_id`, drop empty stars,
   report. *Done when:* each rule drops exactly its rows, a shuffled table cleans to the same
   result as a sorted one, and every kept row maps back to its raw row.
@@ -371,6 +371,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2b.5 `studies/study_support.py` from `paths.py`, `plotting.py`; matplotlib, SciencePlots, emcee, corner → `studies` extra; package imports no matplotlib (tested); docs updated; **M2b closed** (tag `m2b`) | see `git log --grep "^M2b.5:"` |
 | 2026-11-08 | M3.0 M3 decisions reviewed, revised (exchange vs clean layout, clean-up step D8) and accepted | see `git log --grep "^M3.0:"` |
 | 2026-11-08 | M3.1 schema v1 as stdlib-only data, rendered to Markdown | see `git log --grep "^M3.1:"` |
+| 2026-11-08 | M3.2 clean-up on plain arrays (five rules, grouping, transit ids, report) | see `git log --grep "^M3.2:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
