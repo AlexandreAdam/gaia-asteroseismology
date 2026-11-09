@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.1 (`observations/file_schema.py`)
+- **Next task:** M3.2 (`observations/cleaning.py`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -259,7 +259,7 @@ green.
 
 - [x] M3.0 Open the design document, re-plan M3, and accept the decisions. *Done when:* the decisions are
   accepted (or amended) and summarised in the Decisions log.
-- [ ] M3.1 `observations/file_schema.py`: schema v1 as data for the light-curve (exchange and
+- [x] M3.1 `observations/file_schema.py`: schema v1 as data for the light-curve (exchange and
   clean layouts), truth and estimates files (D3, D5, D6), standard library only (D7). *Done
   when:* a test renders the schema tables, every required column of D3/D5 is present, and the
   band codes, units and time origin match `Band`, `Unit` and `conventions`.
@@ -370,6 +370,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-08 | M2b.4 `simulation/`: scanning laws, gaps, `GaiaDR4Sampler`, `photometric_noise`, `star_populations`, `light_curves`; `sampling/`, `photometry/` deleted | see `git log --grep "^M2b.4:"` |
 | 2026-11-08 | M2b.5 `studies/study_support.py` from `paths.py`, `plotting.py`; matplotlib, SciencePlots, emcee, corner → `studies` extra; package imports no matplotlib (tested); docs updated; **M2b closed** (tag `m2b`) | see `git log --grep "^M2b.5:"` |
 | 2026-11-08 | M3.0 M3 decisions reviewed, revised (exchange vs clean layout, clean-up step D8) and accepted | see `git log --grep "^M3.0:"` |
+| 2026-11-08 | M3.1 schema v1 as stdlib-only data, rendered to Markdown | see `git log --grep "^M3.1:"` |
 
 ## Parking lot
 Ideas not yet scheduled:
