@@ -20,7 +20,7 @@ noise. The aim is to choose methods before DR4 arrives, not to report measuremen
 | **Hierarchical prior ≈ oracle** | On 3600 toy giants the learned population prior matches the true-hyperparameter prior (95% ν_max, 79% Δν to 10%) and stays robust to bad Gaia luminosities. L-BFGS converges in 74 passes, where EM needs over 1500. |
 | **Compute is not the bottleneck** | 0.43 s per star for the template GP. One pass of the hierarchical model over 10⁹ stars takes about 1 h. |
 
-The full argument, figures and assumptions are in the three notes (see [Notes](#notes)).
+The full argument, figures and assumptions are in the four notes (see [Notes](#notes)).
 
 ## Layout
 
@@ -77,6 +77,7 @@ Run the steps in order from the repo root:
 | `python studies/04_single_star_recovery.py` | m01–m05: ν_max / Δν recovery vs period, S/N, prior width; cache `data/seismo_mc.pkl` | ~8 min on 16 cores |
 | `python studies/05_hierarchical_likelihood_grids.py` | 2D (ν_max, Δν) likelihood grids for 3600 giants; cache `data/hier_grids.pkl` | ~10 min on 16 cores |
 | `python studies/06_hierarchical_inference.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
+| `python studies/07_misspecification.py [--rerun]` | q01–q09: misspecification and systematics (11 sets, 20 dose levels); cache `data/misspecification.pkl` | ~17 min on 18 cores |
 
 Steps 04 and 05 use all cores by default. Set `GAIA_SEISMO_PROCS` to change that.
 
@@ -101,6 +102,10 @@ Build with `latexmk -pdf <name>.tex` inside `notes/`. Built PDFs are committed.
 3. **`hierarchical.tex`**: *Hierarchical seismic prior.* Covers the scaling-relation population
    model with outliers and anchors, the closed-form marginal likelihood, EM vs L-BFGS, and scaling
    to 10⁹ stars (steps 05–06).
+4. **`misspecification.tex`**: *Misspecification and systematics.* What breaks single-star
+   seismology when the data are richer than the model: error scale, outliers, blends (scan-angle
+   signals), shared drift, other classes, and their interaction with priors; a living document
+   (step 07).
 
 ## Caveats
 

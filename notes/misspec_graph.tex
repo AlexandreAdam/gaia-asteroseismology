@@ -1,0 +1,33 @@
+% Graphical model of the generative model of study 07 (included by misspecification.tex).
+% Solid: in the inference model of today's methods. Dashed red: simulated, not modelled.
+% Orange: modelled, but plugged in rather than inferred.
+\tikzstyle{miss}=[latent, draw=red!70!black, dashed, thick]
+\tikzstyle{plug}=[latent, draw=orange!80!black, thick]
+\begin{tikzpicture}[x=1.65cm, y=1.35cm, every node/.style={font=\small}]
+  % population level: star physics and classes (top), instrument (right)
+  \node[latent] (psi) at (0.0, 5.0) {$\psi$};
+  \node[miss]   (pi)  at (1.3, 5.0) {$\pi$};
+  \node[plug]   (amp) at (2.6, 5.0) {$\alpha$};
+  \node[miss]   (drift) at (7.3, 3.4) {$d_b(t)$};
+  \node[miss]   (bad) at (7.3, 2.3) {$\mathcal{B}$};
+  \node[miss]   (serr) at (7.3, 1.2) {$s,\nu$};
+  % per star
+  \node[latent] (x)   at (0.0, 3.7) {$x_n$};
+  \node[latent] (y)   at (0.0, 2.5) {$y_n$};
+  \node[miss]   (z)   at (1.3, 3.7) {$z_n$};
+  \node[plug]   (A)   at (2.6, 3.7) {$A_n$};
+  \node[latent] (sig) at (1.3, 1.35) {$s_n(t)$};
+  \node[miss]   (blend) at (3.7, 3.7) {$\beta_n$};
+  \node[latent] (fov) at (5.0, 3.7) {$o_n$};
+  \node[obs]    (ep)  at (2.9, 2.4) {$t,f,\psi$};
+  \node[miss]   (out) at (5.4, 2.5) {$\omega_{nj}$};
+  \node[obs]    (sg)  at (2.6, 0.45) {$\sigma_{nj}$};
+  \node[obs]    (D)   at (4.0, 0.45) {$D_n$};
+  \edge {psi} {x};
+  \edge {x} {y};
+  \edge {pi} {z};
+  \edge {amp,y} {A};
+  \edge {y,z,A} {sig};
+  \edge {sig,ep,blend,fov,drift,bad,out,sg,serr} {D};
+  \plate {stars} {(x)(y)(z)(A)(sig)(blend)(fov)(ep)(out)(D)(sg)} {$n = 1,\dots,N$};
+\end{tikzpicture}

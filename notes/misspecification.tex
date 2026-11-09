@@ -1,0 +1,771 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{bayesnet}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: misspecification}
+
+\graphicspath{{../figures/}}
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\KL}{\mathrm{KL}}
+
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+\newtcolorbox{assume}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Assumptions}
+\newtcolorbox{living}{colback=green!4, colframe=green!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=To extend}
+
+\title{Misspecification and systematics:\\ what breaks single-star seismology on Gaia data}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+We simulate Gaia DR4 light curves of luminous giants from a generative model that is deliberately
+richer than our inference model, switch on one unmodelled component at a time (instrumental
+systematics, error misestimation, outliers, other variability classes), and run today's
+single-star methods unchanged on \misNSets\ sets and \misNDoses\ dose levels of \misNStar\ stars.
+At a fixed 5\% false-detection rate on clean data, ranked by danger:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Underestimated errors.} Errors 10\% too small already give \misDoseFalseGpsErrorScaleA\%
+  false detections of constant stars; 50\% too small, \misFalseGpsErrorScale\%. Heavy tails at the
+  \emph{same} variance do nothing (\misFalseGpsTails\%). The variance, not the shape, is what kills.
+\item \textbf{Row outliers.} Half a percent of bad transits gives \misDoseFalseGpsOutlierRateA\% false
+  detections; 2\% halve $\numax$ recovery (\misRecGpsBaseline\% $\to$ \misRecGpsOutliers\%).
+\item \textbf{Blends} (scan-angle signals, S2). Even a companion at 2\% of the flux gives
+  \misDoseFalseGpsBlendFluxRatioA\% false detections, at the scanning-law frequencies; at nominal
+  strength recovery falls to \misRecGpsBlends\%. Profiling $\cos2\psi$, $\sin2\psi$ does not help.
+\item \textbf{A shared calibration drift} (S3) creates false detections at the lowest frequencies
+  once its rms exceeds about a quarter of the per-transit noise, but leaves real modes alone.
+\item FoV offsets (S1) and shared bad epochs are mild; other variability classes are
+  \emph{detected} as oscillations (\misDetGpsClassLongPeriod\% of long-period variables).
+\end{enumerate}
+The template GP, the best method on clean data, is the most fragile, because its signal amplitude
+is set by the excess variance of the data. A correctly centred $\numax$ prior of 0.1\,dex restores
+much of the recovery but cannot undo false detections, which would then feed a population prior.
+The single-mode $Q$ does not separate instrumental from stellar signals. The M5 likelihood therefore
+needs, in this order: a fitted error scale, a robust (outlier) noise model, a fitted amplitude,
+scan-angle harmonics per field of view, a long-timescale drift term, and model comparison.
+\end{tcolorbox}
+
+
+\tableofcontents
+
+%======================================================================
+\section{Why this document}\label{sec:why}
+
+Every experiment in the seismology and hierarchical notes drew its data from the model the inference
+assumes. That answers ``how well can we do if we are right?''. Real Gaia DR4 epoch photometry, and
+the blind files of the challenge, will not oblige: the instrument has systematics that the scanning
+law turns into periodicities, the reported errors are imperfect, some transits are simply wrong,
+and most variable luminous giants are not clean solar-like oscillators. This document asks the
+complementary question, \emph{what happens when we are wrong, and which ways of being wrong are the
+most dangerous?}, before we commit to a likelihood (milestone M5) and before a population prior
+starts to amplify whatever the likelihood gets wrong.
+
+The method follows decision D1 of the M4 design: \emph{M4 measures, M5 models}. The generative model
+of the simulator is richer than the inference model on purpose. We switch on its extra components
+one at a time, run today's inference unchanged, and measure the damage. Only the components whose
+damage is real earn a place in the M5 likelihood. Systematics are treated here as one family of
+misspecification among others: from the point of view of the inference they are simply structure
+in the data that its model does not have.
+
+This is a living document. Each section ends with what we would add next (green boxes), and the
+experiment is one script, \code{studies/07\_misspecification.py}, that regenerates every figure and
+number.
+
+%======================================================================
+\section{One generative model, one inference model}\label{sec:models}
+
+\subsection{The joint distribution}
+The simulator draws from one joint distribution over population hyperparameters, star parameters,
+instrument state and data (M4 design, D5),
+\begin{equation}
+p(\Psi, \Theta, \Phi, D) = p(\Psi)\, p(\Phi) \prod_{n=1}^{N} p(\theta_n \mid \Psi)\,
+p(D_n \mid \theta_n, \Phi),
+\label{eq:joint}
+\end{equation}
+with $\Psi$ the population hyperparameters (the scaling-relation model $\psi$, the class weights
+$\pi$, the amplitude relation $\alpha$), $\theta_n$ everything about star $n$, and $\Phi$ the
+\emph{instrument} at population level: quantities shared by all stars, such as a calibration drift
+or a bad epoch. Figure~\ref{fig:graph} shows the graph. The inference of today's methods sees only
+part of it: the solid nodes. The dashed nodes are simulated but absent from the inference model;
+the orange ones are in the model but plugged in rather than inferred.
+
+\begin{figure}[!htbp]
+\centering
+\input{misspec_graph.tex}
+\caption{Generative model of the self-challenge data. Solid circles: in today's inference model;
+orange: in the model but plugged in, not inferred; dashed red: simulated but not modelled;
+shaded: observed. Population: $\psi$ (mass distribution and
+scaling relations), $\pi$ (class weights), $\alpha$ (amplitude relation); instrument: shared drift
+$d_b(t)$, shared bad epochs $\mathcal{B}$, error scale and tail index $(s,\nu)$. Per star: physics
+$x_n=(m,\ell,\tau)$, seismic observables $y_n=(\log\numax,\log\Delta\nu)$, class $z_n$, amplitude
+$A_n$, signal $s_n(t)$, blend geometry $\beta_n$, field-of-view offsets $o_n$ (modelled by least
+squares with regressors only), outlier indicators $\omega_{nj}$; observed: epochs $(t,f,\psi)$,
+reported errors $\sigma_{nj}$, data $D_n$.}
+\label{fig:graph}
+\end{figure}
+
+\subsection{The data of one star}
+For transit $j$ of star $n$ in band $b$ (only G is analysed here), the relative flux is
+\begin{equation}
+y_{nj} = s_n(t_j) \;+\; \underbrace{o_{n,f_j}}_{\text{S1}} \;+\; \underbrace{\Delta_{\rm S2}(\psi_j, f_j;\beta_n)}_{\text{S2}}
+\;+\; \underbrace{d(t_j)}_{\text{S3}} \;+\; \underbrace{\sigma^{\rm true}_{nj}\,\varepsilon_{nj}}_{\text{S4}}
+\;+\; \underbrace{\omega_{nj}}_{\text{outliers}}
+\;+\; \underbrace{\textstyle\sum_{c} \delta_c \mathbf{1}[|t_j - t_c|\le w]}_{\text{shared bad epochs}},
+\label{eq:data}
+\end{equation}
+where every term but the first and the noise is zero in the baseline. Each term is a function of the
+instrument state at that transit (field of view $f_j$, scan angle $\psi_j$, time $t_j$), never of a
+frequency: the scanning law produces whatever periodicities they have.
+
+\subsection{The components}\label{sec:components}
+\paragraph{Signal classes.} The class $z_n\sim{\rm Cat}(\pi)$ picks the signal $s_n(t)$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{solar\_like}: a Gaussian process with kernel
+  \begin{equation*}
+  k(\tau)=\sum_{j=-1}^{1}k_{\rm SHO}(\tau;\numax+j\Delta\nu,Q,a_j)+k_{\rm SHO}(\tau;\nu_{\rm gran},1/\sqrt2,a_{\rm g}),
+  \end{equation*}
+  $Q\sim\log\mathcal{U}(5,100)$, central-mode rms $a_0=A_n$, $a_{\pm1}=0.7A_n$, $a_{\rm g}=0.5A_n$;
+\item \code{sho}: one SHO term of rms $A_n$, period $\log\mathcal{U}(5,500)$\,d and
+  $Q\sim\log\mathcal{U}(0.5,10^4)$, unphysical values included;
+\item \code{sinusoid}: $\sum_{k=1}^{K}A_k\sin(2\pi\nu_kt+\phi_k)$, $K\in\{1,2,3\}$: coherent, $Q\to\infty$;
+\item \code{long\_period}: red noise (an SHO with $Q=1/\sqrt2$, period $\log\mathcal{U}(50,1000)$\,d, rms
+  $3A_n$), plus a coherent sinusoid half of the time;
+\item \code{constant}: $s_n=0$.
+\end{itemize}
+Amplitudes follow the learned relation of the population half,
+\begin{equation}
+\log_{10}A_n=\log_{10}A_0+b\log_{10}(\numax/\mu{\rm Hz})+c\log_{10}(T_{\rm eff}/5934\,{\rm K})+\N(0,0.1^2),
+\end{equation}
+started from the Kepler giant fit $A_0=860$\,ppm, $b=-0.71$, $c=-0.8$ (Mosser et al.\ 2012).
+
+\paragraph{S1, field-of-view offsets.} $o_{n,f}\sim\N(0,\sigma_o^2)$ for $f\in\{1,2\}$: the two
+telescopes disagree by a constant.
+
+\paragraph{S2, blends.} A companion at separation $\rho$, position angle $\theta$ and flux ratio $q$
+enters the primary's window by a fraction that depends on the scan direction. For a Gaussian image of
+width $s=0.06''$ in a window of half sizes $(w_{\rm AL},w_{\rm AC})=(0.354'',1.062'')$,
+\begin{equation}
+F(\psi)=q\prod_{u\in\{{\rm AL},{\rm AC}\}}\Big[\Phi\Big(\tfrac{w_u-x_u}{s}\Big)-\Phi\Big(\tfrac{-w_u-x_u}{s}\Big)\Big],
+\qquad (x_{\rm AL},x_{\rm AC})=\rho\,(\cos(\psi-\theta),\sin(\psi-\theta)),
+\end{equation}
+which is even and $\pi$-periodic in $\psi-\theta$, hence
+\begin{equation}
+\Delta_{\rm S2}(\psi,f)=m_f\sum_{k=1}^{3}a_k\cos 2k(\psi-\theta),\qquad
+a_k=\frac{2}{\pi}\int_0^\pi F(\psi')\cos 2k\psi'\,\dd\psi',
+\end{equation}
+with a per-telescope multiplier $m_f$ (here $m_1=1$, $m_2\sim\mathcal{U}(0.7,1.3)$). The mean
+$a_0$ only brightens the star and is dropped. Nominal: $\rho\sim\mathcal{U}(0.1'',0.5'')$,
+$q\sim\mathcal{U}(0.05,0.5)$, $\theta\sim\mathcal{U}(0,\pi)$. This follows the mechanism identified
+by Holl et al.\ (2023) for DR3's spurious periods; its amplitudes are not yet fitted to data.
+
+\paragraph{S3, shared calibration drift.} One curve for all stars,
+$d(t)=g(t)+\sum_{e}h_e\,\mathbf{1}[t\ge t_e]$, with $g$ a Gaussian process with an SHO kernel of
+rms $\sigma_d$, period 200\,d and $Q=1/\sqrt2$, and steps $h_e\sim\N(0,\sigma_{\rm step}^2)$ at the
+ends of the DR3 photometry gaps longer than 2\,d (decontaminations, refocusing).
+
+\paragraph{S4, the error model.} The reported error $\sigma_{nj}$ is not the true one:
+\begin{equation}
+\sigma^{\rm true}_{nj}=\sqrt{s^2\sigma_{nj}^2+j^2},\qquad
+\varepsilon_{nj}\sim\begin{cases}\N(0,1)&\nu=\infty\\ t_\nu&\nu<\infty\end{cases}.
+\end{equation}
+We separate a \emph{scale} ($s>1$, Gaussian) from \emph{tails} ($t_\nu$ with $s=\sqrt{(\nu-2)/\nu}$,
+which keeps the variance equal to $\sigma_{nj}^2$ so that only the shape changes).
+
+\paragraph{Row outliers.} Each row is replaced with probability $\epsilon$ by a spike
+($y+s_{\rm sp}|t_3|\sigma$, positive with probability 0.8, $s_{\rm sp}=10$), a scaled value
+($(1+y)k-1$, $k\sim\mathcal{U}(0.7,1.3)$) or a foreign source ($10^{-0.4\Delta m}-1$,
+$\Delta m\sim\N(0,2^2)$), with weights 0.6, 0.2, 0.2.
+
+\paragraph{Shared bad epochs.} $C$ windows of half width $w=0.5$\,d at random times, each shifting
+every row inside by $\delta_c\sim\N(0,0.05^2)$, for all stars.
+
+\subsection{What the inference assumes}\label{sec:inference}
+All methods treat the G-band relative flux of one star, with the reported errors, as
+\begin{equation}
+y_j = \mu + s(t_j) + \sigma_j\varepsilon_j,\qquad \varepsilon_j\sim\N(0,1),
+\label{eq:inference}
+\end{equation}
+and evaluate a likelihood on a grid of trial frequencies $f$ between $10^{-3}$ and $0.4$\,d$^{-1}$
+with spacing $1/(5T)$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{LS}: $s(t)=a\cos2\pi ft+b\sin2\pi ft$, profiled over $(\mu,a,b)$:
+  $\Delta\log L_{\rm LS}(f)=\tfrac12\Delta\chi^2(f)$.
+\item \textbf{LS + regressors}: the same with $X\beta$ added to the mean, $X=[\mathbf{1}_{f=1},
+  \mathbf{1}_{f=2},\cos2\psi,\sin2\psi]$, profiled: S1 and the first harmonic of S2 are modelled.
+\item \textbf{GP template}: $s$ a Gaussian process with the \code{solar\_like} kernel at
+  $\numax=f$, $\Delta\nu$ from the scaling relation, maximised over $Q\in\{5,20,80\}$, and an
+  amplitude fixed from the data,
+  \begin{equation}
+  \hat v=\max\big(\widehat{\rm Var}(y)-\langle\sigma^2\rangle,\ \tfrac14\langle\sigma^2\rangle\big),
+  \label{eq:excess}
+  \end{equation}
+  the \emph{excess variance}, and
+  \begin{equation*}
+  \Delta\log L_{\rm GP}(f)=\log\N(y;0,K_f+{\rm diag}\,\sigma^2)-\log\N(y;0,{\rm diag}\,\sigma^2).
+  \end{equation*}
+\item \textbf{GP one SHO}: one SHO mode at $f$, same amplitude rule, $Q$ on the grid
+  $\{1,3,10,30,100,300,10^3,10^4\}$; used for the $Q$ diagnostic of Sec.~\ref{sec:q}.
+\end{itemize}
+
+\paragraph{What misspecification does, formally.} If the data come from $p(D\mid\theta,\Phi)$ but we
+maximise $q(D\mid\theta)$, the estimate converges (per star, as data accumulate) to the
+pseudo-true value
+\begin{equation}
+\theta^\star=\arg\min_\theta\ \KL\big(p(\cdot\mid\theta_{\rm true},\Phi)\,\big\|\,q(\cdot\mid\theta)\big),
+\end{equation}
+which differs from $\theta_{\rm true}$ whenever $q$ cannot represent the extra structure. With
+$\approx$\misMedianEpochs\ epochs per star we are far from that limit, so the damage shows up in two
+finite-sample ways that we measure directly: \emph{false detections} (a constant star whose
+maximum $\Delta\log L$ is large because $q$ explains unmodelled structure with signal) and
+\emph{wrong locations} (the maximum moves away from $\numax$). A population prior then acts on these
+damaged likelihoods; Sec.~\ref{sec:priors} asks whether it repairs or amplifies them.
+
+%======================================================================
+\section{Experimental design}\label{sec:design}
+
+\paragraph{Stars.} Each set has \misNStar\ stars drawn from the population half of the model
+(mass, luminosity and temperature on the giant branch, scaling relations with offsets and scatter,
+amplitudes from the learned relation): $\numax$ between \misNumaxLo\ and \misNumaxHi\uHz\ (5--95\%),
+$G\sim\mathcal{U}(8,13)$ with the per-transit error $\sigma_G(G)\approx2$\,mmag, uniform positions on
+the sky, Gaia DR4 epochs from the nominal scanning law with DR3 gaps and 20\% transit losses
+(median \misMedianEpochs\ G epochs over \misMedianBaseline\,d). Except where stated the class mix is
+80\% solar-like, 20\% constant.
+
+\paragraph{The data path.} Each set is written as an exchange file and a truth file and read back
+exactly like the colleague's files will be: validation, clean-up, conversion to relative flux with
+the reference flux of each star and band.
+
+\paragraph{Detection.} The statistic is $\Lambda=\max_f\Delta\log L(f)$. Its threshold
+$\Lambda_\star$ is the 95th percentile of $\Lambda$ over the constant stars of the baseline set, per
+method (LS \misThresholdLs, LS + regressors \misThresholdLsx, GP template \misThresholdGps, one SHO
+\misThresholdSho), so the baseline has 5\% false detections by construction and every other set is
+compared at the same operating point.
+
+\paragraph{Recovery.} $\numax$ is recovered when the frequency of the maximum,
+$\hat f=\arg\max_f[\Delta\log L(f)+\log p(f)]$, satisfies
+$|\hat f-\numax|<\max(1.5\Delta\nu, 2/T)$, without a prior ($\log p$ flat in $\log f$) and with a
+log-normal prior of width $w\in\{0.3, 0.1\}$\,dex centred at $\numax\,10^{zw}$, $z\sim\N(0,1)$ (a
+prior from Gaia luminosity and temperature of that precision, correctly calibrated).
+
+\paragraph{Uncertainty.} Rates are binomial; we quote $\pm\sqrt{p(1-p)/n}$ with $n$ the number of
+solar-like (about 240) or constant (about 60) stars of the set. Sets are independent draws, not the
+same stars with and without a component; differences under $\approx$2 standard errors are not
+significant.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+set & what differs from the baseline \\
+\midrule
+baseline & nothing: Gaussian noise with the reported errors, solar-like and constant stars \\
+S1 FoV offsets & $\sigma_o=10^{-3}$ \\
+S2 blends & every star blended, nominal $\rho$, $q$ \\
+S3 shared drift & $\sigma_d=2\times10^{-3}$, $\sigma_{\rm step}=10^{-3}$ \\
+S4 errors $\times1.5$ & $s=1.5$, Gaussian \\
+S4 $t_3$ tails & $\nu=3$, variance matched \\
+S4 both & $s=1.5$ and $\nu=3$ (unmatched: the variance grows by $3\times1.5^2$) \\
+row outliers & $\epsilon=2\%$ \\
+shared bad epochs & $C=10$ \\
+other classes & realistic class mix: 50\% solar-like, 30\% long-period, 5\% SHO, 5\% sinusoid, 10\% constant \\
+everything & realistic mix and every component at its default rate (5\% blends, drift $5\times10^{-4}$, 0.5\% outliers, 3 bad epochs, 6 unusable rows) \\
+\bottomrule
+\end{tabularx}
+\caption{The sets. Dose-response experiments repeat five of them at four strengths each
+(Fig.~\ref{fig:doses}).}
+\label{tab:sets}
+\end{table}
+
+%======================================================================
+\section{Overview}\label{sec:overview}
+
+Figure~\ref{fig:matrix} is the whole experiment in one picture: for each set (rows) and method
+(columns), the fraction of solar-like stars whose $\numax$ is recovered (left) and of constant stars
+that are detected (right). Figure~\ref{fig:examples} shows what each component does to one
+solar-like star ($\numax=\misExampleNumax\uHz$) in time and in the periodogram.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q01_misspecification_matrix.pdf}
+\caption{Recovery of $\numax$ for solar-like stars (left) and false detections of constant stars
+(right), per set and method, with binomial standard errors. The numbers in brackets are the solar-like
+and constant stars of each set. The baseline's false-detection rate is 5\% by construction.}
+\label{fig:matrix}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q02_misspecification_examples.pdf}
+\caption{One solar-like star (G band, $\numax=\misExampleNumax\uHz$, mid-latitude) with each
+component switched on alone, from the same noise draw. Left: data, the star's own signal (blue
+ticks) and the injected component (red; for S4, the noise beyond three reported sigma). Right:
+Lomb--Scargle power; green: true $\numax$; dotted red: $f_{\rm prec}\pm n$/yr and
+$2f_{\rm prec}\pm n$/yr, $n\le2$, the frequencies the scanning law imprints.}
+\label{fig:examples}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+& \multicolumn{2}{c}{$\numax$ recovered [\%]} & \multicolumn{2}{c}{constant stars detected [\%]}\\
+set & LS & GP template & LS & GP template \\
+\midrule
+baseline           & \misRecLsBaseline & \misRecGpsBaseline & \misFalseLsBaseline & \misFalseGpsBaseline \\
+S1 FoV offsets     & \misRecLsFov & \misRecGpsFov & \misFalseLsFov & \misFalseGpsFov \\
+S2 blends          & \misRecLsBlends & \misRecGpsBlends & \misFalseLsBlends & \misFalseGpsBlends \\
+S3 shared drift    & \misRecLsDrift & \misRecGpsDrift & \misFalseLsDrift & \misFalseGpsDrift \\
+S4 errors $\times1.5$ & \misRecLsErrorScale & \misRecGpsErrorScale & \misFalseLsErrorScale & \misFalseGpsErrorScale \\
+S4 $t_3$ tails     & \misRecLsTails & \misRecGpsTails & \misFalseLsTails & \misFalseGpsTails \\
+S4 both            & \misRecLsNoise & \misRecGpsNoise & \misFalseLsNoise & \misFalseGpsNoise \\
+row outliers (2\%) & \misRecLsOutliers & \misRecGpsOutliers & \misFalseLsOutliers & \misFalseGpsOutliers \\
+shared bad epochs  & \misRecLsBadEpochs & \misRecGpsBadEpochs & \misFalseLsBadEpochs & \misFalseGpsBadEpochs \\
+other classes      & \misRecLsClasses & \misRecGpsClasses & \misFalseLsClasses & \misFalseGpsClasses \\
+everything         & \misRecLsAll & \misRecGpsAll & \misFalseLsAll & \misFalseGpsAll \\
+\bottomrule
+\end{tabular}
+\caption{The headline numbers of Fig.~\ref{fig:matrix} for the two main methods.}
+\label{tab:headline}
+\end{table}
+
+Three things stand out before any detail. First, the two failure modes are distinct: some
+components mostly create \emph{false detections} (drift, error scale), others mostly destroy
+\emph{recovery} (blends, outliers). Second, the GP template, which beats least squares by
+\misRecGpsBaseline\ to \misRecLsBaseline\% on clean data, loses that lead or falls below least
+squares as soon as the noise is misdescribed. Third, profiling the linear systematics (``LS +
+regressors'') never helps by much, and sometimes appears to hurt (Sec.~\ref{sec:limits}).
+
+%======================================================================
+\section{Noise: the error scale, not the tails}\label{sec:noise}
+
+The single most damaging component is also the most mundane. When the true per-transit scatter is
+$s$ times the reported one, a constant star has excess variance
+\begin{equation}
+\widehat{\rm Var}(y)-\langle\sigma^2\rangle\approx(s^2-1)\langle\sigma^2\rangle,
+\end{equation}
+and the GP template's plug-in amplitude (Eq.~\ref{eq:excess}) turns it into a ``signal'' of variance
+$\hat v=(s^2-1)\langle\sigma^2\rangle$: already $0.21\langle\sigma^2\rangle$ for $s=1.1$. The template
+is then asked which of its frequencies best explains a pure white excess, and some always do
+better than the white-noise model with the wrong variance. The same happens to least squares more
+slowly: its $\Delta\chi^2$ scales as $s^2$, so the whole null distribution shifts right
+(Fig.~\ref{fig:gains}).
+
+The dose-response (Fig.~\ref{fig:doses}, first column) shows how little it takes:
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+error scale $s$ & 1.1 & 1.25 & 1.5 & 2 \\
+\midrule
+GP template: constant stars detected [\%] & \misDoseFalseGpsErrorScaleA & \misDoseFalseGpsErrorScaleB & \misDoseFalseGpsErrorScaleC & \misDoseFalseGpsErrorScaleD \\
+GP template: $\numax$ recovered [\%] & \misDoseRecGpsErrorScaleA & \misDoseRecGpsErrorScaleB & \misDoseRecGpsErrorScaleC & \misDoseRecGpsErrorScaleD \\
+LS: constant stars detected [\%] & \misDoseFalseLsErrorScaleA & \misDoseFalseLsErrorScaleB & \misDoseFalseLsErrorScaleC & \misDoseFalseLsErrorScaleD \\
+LS: $\numax$ recovered [\%] & \misDoseRecLsErrorScaleA & \misDoseRecLsErrorScaleB & \misDoseRecLsErrorScaleC & \misDoseRecLsErrorScaleD \\
+\bottomrule
+\end{tabular}
+\end{center}
+Per-transit error estimates are rarely right to better than a few tens of percent, and Gaia's for
+bright stars have to be checked against the data rather than trusted, so this is not a corner case: it
+should be assumed for real data until measured.
+
+Heavy tails at the \emph{same} variance are harmless at this sample size: Student-$t$ noise with
+$\nu=30,10,5,3$, rescaled to the reported variance, gives \misDoseFalseGpsTailsA,
+\misDoseFalseGpsTailsB, \misDoseFalseGpsTailsC\ and \misDoseFalseGpsTailsD\% false detections and
+unchanged recovery. With $\approx$\misMedianEpochs\ points per star a $t_3$ produces a few large
+residuals, but a Gaussian likelihood only sees their contribution to the variance, which is
+correct by construction here. The ``S4 both'' set, where tails come \emph{on top of} a 1.5 scale, is
+therefore mostly a variance effect: a $t_3$ with scale $1.5\sigma$ has variance $6.75\sigma^2$.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q03_misspecification_doses.pdf}
+\caption{Dose-response. Top: $\numax$ recovered; bottom: constant stars detected; LS (blue) and GP
+template (orange); dotted: the baseline. Each point is a set of \misNStar\ stars.}
+\label{fig:doses}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q05_misspecification_gains.pdf}
+\caption{The detection statistic $\Lambda$ of constant stars per set, LS (left) and GP template
+(right), with the threshold (black). Values below 0.1 are piled at 0.1. Misdescribed noise shifts
+the whole distribution; outliers and blends produce a long tail.}
+\label{fig:gains}
+\end{figure}
+
+\begin{takeaway}
+Fit the error scale. A shared scale $s$ (population level, learned from all stars) to first order,
+possibly a jitter that varies over the sky as a map of data quality. A plug-in amplitude from the
+excess variance must go: the amplitude has to be a free parameter, so that unexplained variance can go
+to $s$ instead of to the modes.
+\end{takeaway}
+
+%======================================================================
+\section{Row outliers}\label{sec:outliers}
+
+Outliers act through the same door as the error scale (excess variance) and add a second one: a
+single spike of $10\sigma$ dominates a $\chi^2$ and a Gaussian-process likelihood alike. The dose
+response is steep and has no safe floor:
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+outlier rate $\epsilon$ & 0.5\% & 1\% & 2\% & 5\% \\
+\midrule
+GP template: constant stars detected [\%] & \misDoseFalseGpsOutlierRateA & \misDoseFalseGpsOutlierRateB & \misDoseFalseGpsOutlierRateC & \misDoseFalseGpsOutlierRateD \\
+GP template: $\numax$ recovered [\%] & \misDoseRecGpsOutlierRateA & \misDoseRecGpsOutlierRateB & \misDoseRecGpsOutlierRateC & \misDoseRecGpsOutlierRateD \\
+LS: $\numax$ recovered [\%] & \misDoseRecLsOutlierRateA & \misDoseRecLsOutlierRateB & \misDoseRecLsOutlierRateC & \misDoseRecLsOutlierRateD \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $\epsilon=0.5\%$ most stars have no outlier at all ($1-0.995^{73}\approx31\%$ have one), yet a
+third of the constant stars are detected: every star that has a spike is detected. The false peaks
+are spread over all frequencies (Fig.~\ref{fig:falsepeaks}), as expected from a single spike, whose
+periodogram is flat.
+
+The heavy-tail result of Sec.~\ref{sec:noise} might suggest that robustness is unnecessary. It is
+not: what matters is whether the bulk of the noise is described correctly. Outliers are a
+\emph{mixture}, rare and large, and a Gaussian likelihood has no way to discount them. A Student-$t$
+likelihood, or an explicit two-component mixture
+$p(y_j)=(1-\epsilon)\N(y_j;\mu_j,\sigma_j^2)+\epsilon\,p_{\rm out}(y_j)$, does.
+
+\begin{takeaway}
+A robust noise model is the second priority: a mixture with an outlier fraction $\epsilon$ (shared or
+per star) or a Student-$t$ with fitted $\nu$. The clean-up of the data contract must stay what it is,
+the removal of unusable rows only: outliers that look usable are a modelling problem.
+\end{takeaway}
+
+%======================================================================
+\section{Instrumental systematics}\label{sec:systematics}
+
+\subsection{S2: blends and the scanning law}
+A companion inside the window adds flux that depends on the scan angle. Because the scan angle at
+which a star is observed rotates with the precession of the spin axis (period
+\misPrecessionPeriod\,d) and with the Sun, the signal $\cos2k(\psi_j-\theta)$ is sampled into
+power at a comb of frequencies $kf_{\rm prec}\pm n$/yr. The M4 tests showed that a pure first
+harmonic peaks at $f_{\rm prec}\pm n$/yr at every latitude; here the false template peaks of blended
+constant stars cluster around $2f_{\rm prec}$, the 31.5-day revisit, and its yearly sidebands
+(\misScanLawFracBlends\% within $1/T$ of a comb frequency, against \misScanLawFracBaseline\% for the
+baseline's few false peaks; Fig.~\ref{fig:falsepeaks}). These periods (30--90\,d,
+0.13--0.4\uHz) sit right inside our $\numax$ range.
+
+Blends are dangerous at every strength we tried:
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+companion flux ratio $q$ & 0.02 & 0.05 & 0.1 & 0.3 \\
+\midrule
+GP template: constant stars detected [\%] & \misDoseFalseGpsBlendFluxRatioA & \misDoseFalseGpsBlendFluxRatioB & \misDoseFalseGpsBlendFluxRatioC & \misDoseFalseGpsBlendFluxRatioD \\
+GP template: $\numax$ recovered [\%] & \misDoseRecGpsBlendFluxRatioA & \misDoseRecGpsBlendFluxRatioB & \misDoseRecGpsBlendFluxRatioC & \misDoseRecGpsBlendFluxRatioD \\
+\bottomrule
+\end{tabular}
+\end{center}
+The reason is the window geometry: a companion at $0.1$--$0.5''$ moves in and out of a
+$0.71''$-wide along-scan window, so the flux fraction swings by most of $q$; a 2\% companion makes a
+signal of order $10^{-2}$, several times the per-transit noise of a $G<13$ star. Profiling the
+first harmonic and the FoV offsets (LS + regressors) leaves \misFalseLsxBlends\% false detections:
+the signal has power in $\cos4(\psi-\theta)$ and $\cos6(\psi-\theta)$, and the two telescopes see it
+differently.
+
+\subsection{S3: a shared drift}
+A calibration drift is red noise in time. The GP template explains it with its lowest trial
+frequencies (Fig.~\ref{fig:falsepeaks}: all \misNFalsePeaksDrift\ false peaks below
+$0.01\,$d$^{-1}$), and a constant star is detected once the drift's rms passes about a quarter of the
+per-transit noise ($\sigma_G\approx2\times10^{-3}$):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+drift rms $\sigma_d$ & $2.5\times10^{-4}$ & $5\times10^{-4}$ & $10^{-3}$ & $2\times10^{-3}$ \\
+\midrule
+GP template: constant stars detected [\%] & \misDoseFalseGpsDriftRmsA & \misDoseFalseGpsDriftRmsB & \misDoseFalseGpsDriftRmsC & \misDoseFalseGpsDriftRmsD \\
+GP template: $\numax$ recovered [\%] & \misDoseRecGpsDriftRmsA & \misDoseRecGpsDriftRmsB & \misDoseRecGpsDriftRmsC & \misDoseRecGpsDriftRmsD \\
+\bottomrule
+\end{tabular}
+\end{center}
+Recovery of real modes is untouched: the drift adds power where the stars' modes are not, except
+for the lowest-$\numax$ giants. That is exactly the regime of the most luminous stars and of the
+long-period variables, so a drift would masquerade as a population of very low-$\numax$
+oscillators. Because the drift is the same curve in every star, it is the clearest case for a
+population-level node: with $10^8$ stars it is measured almost exactly and subtracted.
+
+\subsection{S1 and shared bad epochs}
+FoV offsets of $10^{-3}$ (half the per-transit noise) are mild: \misFalseGpsFov\% false detections
+and no loss of recovery. Ten shared bad epochs give \misFalseGpsBadEpochs\% false detections: a bad
+epoch is a coordinated outlier, rarer per star than the 2\% outliers, and like them it acts through
+a few rows.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q06_false_peak_frequencies.pdf}
+\caption{Frequencies of the false GP-template peaks of constant stars. Dotted: the scanning-law comb
+$f_{\rm prec}\pm n$/yr and $2f_{\rm prec}\pm n$/yr, $n\le2$. Drift: lowest frequencies; blends: the
+comb around the 31.5-day revisit; outliers and error scale: everywhere.}
+\label{fig:falsepeaks}
+\end{figure}
+
+\begin{takeaway}
+Systematics are a misspecification like any other, but the scanning law places their false peaks
+inside the $\numax$ range. Blends need the full harmonic series in $\psi$, per field of view, not two
+regressors; the drift needs a long-timescale term or, better, the population node $d_b(t)$.
+FoV offsets can stay as regressors.
+\end{takeaway}
+
+%======================================================================
+\section{Where on the sky and in \texorpdfstring{$\numax$}{numax}}\label{sec:where}
+
+Figure~\ref{fig:where} splits the GP-template recovery by true $\numax$ and by ecliptic latitude.
+The baseline already shows the steep fall with $\numax$ known from the seismology note (at the
+highest $\numax$ the modes are short-lived compared with the sampling and the amplitudes small).
+Outliers and blends cost most at \emph{low} $\numax$, where the baseline does best: the stars we
+can measure are the ones we lose. Latitude matters less than the component: no set is fixed or broken
+by sky position at this sample size, although the baseline is slightly better at high latitude,
+where the coverage is denser.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q04_misspecification_numax_latitude.pdf}
+\caption{GP-template recovery of $\numax$ against true $\numax$ (left) and ecliptic latitude
+(right) for five sets. Points with fewer than 5 stars are omitted.}
+\label{fig:where}
+\end{figure}
+
+%======================================================================
+\section{Other variability classes}\label{sec:classes}
+
+In the realistic mix (Fig.~\ref{fig:classes}) the GP template ``detects'' \misDetGpsClassLongPeriod\%
+of long-period variables, \misDetGpsClassSho\% of single SHO modes and \misDetGpsClassSinusoid\% of
+coherent sinusoids, against \misDetGpsClassSolarLike\% of solar-like stars and
+\misDetGpsClassConstant\% of constant stars. Detection measures variability, not solar-like
+oscillation: any signal with power near some $f$ raises $\Lambda$. The $\numax$ reported for such
+a star is meaningless, and in a population fit it is a contamination. Least squares behaves the same.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{q09_misspecification_classes.pdf}
+\caption{Detection rate by true class in the ``other classes'' set (number of stars in brackets).}
+\label{fig:classes}
+\end{figure}
+
+\begin{takeaway}
+Every star needs a model comparison: solar-like template against one SHO, sinusoids, red noise and
+constant, through Bayes factors on the same data. The class weights $\pi$ then become a population
+parameter, learned rather than assumed.
+\end{takeaway}
+
+%======================================================================
+\section{Priors under misspecification}\label{sec:priors}
+
+A $\numax$ prior from Gaia luminosity and temperature is the reason we want a hierarchical model. How
+does it interact with a misspecified likelihood? Figure~\ref{fig:priors} adds correctly calibrated
+log-normal priors (widths 0.3 and 0.1\,dex, centred on the truth offset by a draw from the prior
+itself):
+
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+GP template, $\numax$ recovered [\%] & no prior & 0.3\,dex & 0.1\,dex \\
+\midrule
+baseline & \misRecGpsBaseline & \misRecGpsPriorWideBaseline & \misRecGpsPriorNarrowBaseline \\
+S2 blends & \misRecGpsBlends & \misRecGpsPriorWideBlends & \misRecGpsPriorNarrowBlends \\
+S3 drift & \misRecGpsDrift & \misRecGpsPriorWideDrift & \misRecGpsPriorNarrowDrift \\
+S4 errors $\times1.5$ & \misRecGpsErrorScale & \misRecGpsPriorWideErrorScale & \misRecGpsPriorNarrowErrorScale \\
+S4 both & \misRecGpsNoise & \misRecGpsPriorWideNoise & \misRecGpsPriorNarrowNoise \\
+row outliers & \misRecGpsOutliers & \misRecGpsPriorWideOutliers & \misRecGpsPriorNarrowOutliers \\
+everything & \misRecGpsAll & \misRecGpsPriorWideAll & \misRecGpsPriorNarrowAll \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A good prior helps everywhere, and helps most where the likelihood is merely blurred (the drift,
+the error scale). It helps least where the likelihood has a confident wrong peak: with outliers or
+blends, a 0.1\,dex prior still loses more than 40 points against the baseline. Three cautions follow
+for the hierarchical model.
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{A prior does not touch detection.} $\Lambda$ is a likelihood ratio; the false
+  detections of Secs.~\ref{sec:noise}--\ref{sec:classes} all pass into the catalogue with or without
+  a prior.
+\item \textbf{The prior is learned from these likelihoods.} In the hierarchical model the
+  population is fitted to the per-star likelihoods. Drift detections would add a pile of stars at
+  the lowest $\numax$; blend detections a pile near 0.13--0.4\uHz. The mixture would learn them as
+  population structure, then pull every real star towards them.
+\item \textbf{Here the prior is perfectly calibrated and centred.} The hierarchical note showed that
+  a confident prior in the wrong place overrides good data; with a damaged likelihood the data
+  cannot push back.
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q08_misspecification_priors.pdf}
+\caption{$\numax$ recovery with no prior, a 0.3\,dex and a 0.1\,dex log-normal prior, for LS (left)
+and the GP template (right), per set.}
+\label{fig:priors}
+\end{figure}
+
+\begin{takeaway}
+Do not count on the prior to absorb likelihood misspecification. Fix the likelihood first, and keep
+false detections out of the population fit (model comparison, outlier class $z_n$), or the prior
+will learn them.
+\end{takeaway}
+
+%======================================================================
+\section{Is the quality factor a discriminant?}\label{sec:q}
+
+The hypothesis was that aliases and instrumental signals need an unphysical quality factor: either
+huge (a coherent signal) or tiny. We fit one SHO mode with $Q$ on a log grid to every detected star.
+Two facts frame the answer. A mode of frequency $f$ and quality $Q$ lives $\tau=Q/(\pi f)$; with a
+baseline $T$ any $Q\gtrsim\pi fT$ looks coherent (Fig.~\ref{fig:q}, right), so at low $\numax$ the
+measurable range is narrow. And one SHO fitted to a template with three radial orders and a
+granulation background broadens itself to cover the envelope, so even real solar-like stars often
+prefer a low $Q$.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+detections & $n$ & $Q\le3$ [\%] & $5\le Q\le100$ [\%] & $Q\ge300$ [\%] \\
+\midrule
+solar-like                  & \misQNSolarLike & \misQLowSolarLike & \misQPhysSolarLike & \misQHighSolarLike \\
+constant + blend (S2)       & \misQNConstantBlend & \misQLowConstantBlend & \misQPhysConstantBlend & \misQHighConstantBlend \\
+constant + drift (S3)       & \misQNConstantDrift & \misQLowConstantDrift & \misQPhysConstantDrift & \misQHighConstantDrift \\
+constant + noise (S4)       & \misQNConstantNoise & \misQLowConstantNoise & \misQPhysConstantNoise & \misQHighConstantNoise \\
+constant + outliers         & \misQNConstantOutliers & \misQLowConstantOutliers & \misQPhysConstantOutliers & \misQHighConstantOutliers \\
+sinusoid ($Q=\infty$)       & \misQNSinusoid & \misQLowSinusoid & \misQPhysSinusoid & \misQHighSinusoid \\
+one SHO (any $Q$)           & \misQNOneSho & \misQLowOneSho & \misQPhysOneSho & \misQHighOneSho \\
+long period ($Q=1/\sqrt2$)  & \misQNLongPeriod & \misQLowLongPeriod & \misQPhysLongPeriod & \misQHighLongPeriod \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The answer is mixed. Red noise (drift, long-period variables) and blends prefer $Q\le3$, as do
+almost half of the real solar-like stars. Detections driven by a misdescribed error scale prefer a
+\emph{high} $Q$ (\misQHighConstantNoise\% at $Q\ge300$, against \misQHighSolarLike\% for real
+stars): white excess is best caught by a narrow peak on one random periodogram spike. Coherent
+sinusoids sit high only partly (\misQHighSinusoid\%), because at their low frequencies a moderate $Q$
+already exceeds $\pi fT$. A one-mode $Q$ is therefore a weak flag for noise-driven detections and for
+red noise, not a classifier. The physically meaningful $Q$ is that of the modes \emph{inside} the
+template, which M5 should infer.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{q07_q_diagnostic.pdf}
+\caption{Left: best-fit $Q$ of one SHO mode for detected stars, by kind of signal; grey: the $Q$ range
+of the simulated solar-like modes. Right: best $Q$ against best frequency for the baseline and
+``other classes'' sets; dashed: $Q=\pi fT$, above which a mode outlives the data.}
+\label{fig:q}
+\end{figure}
+
+%======================================================================
+\section{Synthesis: what to model, in what order}\label{sec:synthesis}
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{l X X X}
+\toprule
+component & how it breaks the inference & how bad, at realistic strength & remedy (M5) \\
+\midrule
+error scale (S4) & excess variance becomes signal & 10\% too small: \misDoseFalseGpsErrorScaleA\% false detections & shared scale $s$ (population), sky jitter $j(\Omega)$; free amplitude \\
+row outliers & excess variance; single large residuals & 0.5\%: \misDoseFalseGpsOutlierRateA\% false; 2\%: recovery \misRecGpsBaseline$\to$\misRecGpsOutliers\% & outlier mixture or Student-$t$ \\
+blends (S2) & scan-angle signal at $kf_{\rm prec}\pm n$/yr & $q=0.02$: \misDoseFalseGpsBlendFluxRatioA\% false & harmonics in $\psi$ per FoV; Holl et al.\ statistics to flag \\
+shared drift (S3) & red noise at the lowest frequencies & rms $\gtrsim\sigma/4$: false detections & population node $d_b(t)$, or long-timescale term \\
+other classes & any variability is ``detected'' & \misDetGpsClassLongPeriod\% of long-period variables & per-star model comparison; $\pi$ learned \\
+shared bad epochs & coordinated outliers & 10 epochs: \misFalseGpsBadEpochs\% false & population flag of epochs; outlier model \\
+FoV offsets (S1) & constant per telescope & mild & regressors (already) \\
+heavy tails (same variance) & -- & none at $\nu\ge3$ & covered by the outlier model \\
+\bottomrule
+\end{tabularx}
+\caption{The ranking that drives the M5 likelihood.}
+\label{tab:ranking}
+\end{table}
+
+The order of the M5 likelihood follows from Table~\ref{tab:ranking}: (1) a fitted error scale and
+a free signal amplitude, (2) a robust noise model, (3) scan-angle harmonics per field of view, (4) a
+long-timescale or population-level drift term, (5) model comparison against non-solar classes.
+Items (1), (4) and the class weights are population-level parameters: they are learned best from
+many stars at once, which is the hierarchical model's job. The experiment of this document will be
+re-run against each new likelihood: a remedy counts only if its row of Fig.~\ref{fig:matrix} returns
+to the baseline.
+
+%======================================================================
+\section{Limitations, and how to extend this document}\label{sec:limits}
+
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Statistics.} \misNStar\ stars per set give $\pm$3--6 points; the false-detection
+  thresholds rest on the \misNConstantBaseline\ constant stars of one set, so their 95th
+  percentile is set by about three stars. ``LS + regressors'' shows more false detections than LS in
+  several sets (FoV offsets \misFalseLsxFov\%, bad epochs \misFalseLsxBadEpochs\%, other classes
+  \misFalseLsxClasses\%), which is likely a noisy threshold rather than a real effect; it needs a
+  larger constant sample to settle.
+\item \textbf{Independent draws.} Each set is a different sample of stars. A paired design (the same
+  stars, epochs and noise with and without each component) would remove the sampling noise from every
+  difference.
+\item \textbf{Only G, only $\numax$.} BP and RP are simulated but not used; their amplitude ratios
+  should separate stellar from instrumental signals. $\Delta\nu$ recovery is not evaluated.
+\item \textbf{Mechanism, not calibration.} S2's harmonic amplitudes come from a window model, and S3's
+  strength is a guess; both are to be fitted to DR3 epoch photometry of known blends and
+  calibrators, then to DR4.
+\item \textbf{The population level is not yet tested.} The hierarchical fit should be run on the
+  contaminated sets to measure how far the hyperparameters move (Sec.~\ref{sec:priors}).
+\end{itemize}
+
+\begin{living}
+Next experiments, in the order they would change decisions:
+(i) the same matrix with the M5 likelihood (error scale, robust noise, free amplitude), to check
+each remedy; (ii) a paired design with 3000 stars per set and a 1000-star constant set for the
+thresholds; (iii) hierarchical fits on contaminated sets; (iv) a sky-dependent jitter map in the
+simulator and its recovery; (v) BP/RP information and $\Delta\nu$; (vi) S2 and S3 calibrated on DR3;
+(vii) the colleague's blind files, once they arrive, as an external misspecification test.
+\end{living}
+
+\appendix
+\section{Reproducing}
+\begin{verbatim}
+python studies/07_misspecification.py --rerun  # ~17 min, 18 cores
+python studies/07_misspecification.py          # from the cache
+cd notes && latexmk -pdf misspecification.tex
+\end{verbatim}
+The self-challenge sets are written to \code{data/misspecification/} (regenerable, not in git), the
+results to \code{data/misspecification.pkl}, the numbers to \code{notes/numbers.tex}
+(\code{\textbackslash mis...} macros, owned by this study).
+
+
+\end{document}

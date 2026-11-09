@@ -291,3 +291,8 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   SHO). Verdict for M5 (D1, "M5 models"): Student-t / outlier noise with a fitted error scale, a
   fitted amplitude, scan-angle harmonics per FoV, a long-timescale or population drift term, and
   per-star model comparison against non-solar classes; Q inferred inside the template only.
+- 2026-11-09: study 07 moved to its own living document, `notes/misspecification.tex`, with the
+  graphical model, the equations of every component, dose-response (5 components × 4 levels), the
+  noise split (error scale vs variance-matched tails: the scale does the damage, tails at equal
+  variance do not), priors under misspecification, recovery by νmax and latitude, and the Q
+  diagnostic. Ranking for M5 unchanged except that "heavy tails" is replaced by "error scale".

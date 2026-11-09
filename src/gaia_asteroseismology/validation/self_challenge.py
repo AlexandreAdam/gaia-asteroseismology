@@ -29,6 +29,8 @@ code                   math        meaning
 ``band_offset``        —           mean BP − G and RP − G [mag]
 ``F_ref``              F_ref,b     reference flux per band [e⁻ s⁻¹]
 ``blend_fraction``     —           fraction of stars with a scan-angle signal (S2)
+``blend_separation``   ρ           range of the companion's separation [arcsec]
+``blend_flux_ratio``   q           range of the companion's flux ratio
 ``fov_offset_rms``     —           rms of S1 offsets [relative flux]
 ``drift_rms``          —           rms of the shared drift S3 [relative flux]
 ``outlier_rate``       ε           row-outlier probability
@@ -79,6 +81,8 @@ class ChallengeConfig:
     bands: tuple = (0, 1, 2)
     fov_offset_rms: float = 5e-4
     blend_fraction: float = 0.05
+    blend_separation: tuple = (0.1, 0.5)
+    blend_flux_ratio: tuple = (0.05, 0.5)
     blend_harmonics: int = 3
     drift_rms: float = 5e-4
     drift_timescale: float = 200.0
@@ -162,7 +166,8 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             components.append(FieldOfViewOffset.draw(rng, config.fov_offset_rms))
         if rng.random() < config.blend_fraction:
             components.append(ScanAngleSignal.from_pair(
-                rng.uniform(0.1, 0.5), rng.uniform(0.05, 0.5), rng.uniform(0.0, np.pi),
+                rng.uniform(*config.blend_separation), rng.uniform(*config.blend_flux_ratio),
+                rng.uniform(0.0, np.pi),
                 n_harmonics=config.blend_harmonics, fov_multiplier=(1.0, rng.uniform(0.7, 1.3))))
         if drift is not None:
             components.append(drift)

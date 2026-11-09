@@ -317,7 +317,7 @@ explicit `rng`, and keeps the regression tests green.
   the existing log-density.
 - [x] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
   that validates, cleans and reads through M3 like the colleague's files.
-- [x] M4.6 `studies/07_misspecification.py` and a notes section: the misspecification matrix with
+- [x] M4.6 `studies/07_misspecification.py` and its document `notes/misspecification.tex` (was a notes section): the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
 ### Later milestones (broken into tasks when we reach them)
