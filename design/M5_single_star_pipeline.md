@@ -1,0 +1,167 @@
+# M5 Single-star pipeline
+
+## Status
+**Proposed** (2026-11-09). Opened after M4 closed (tag `m4`) and the misspecification note
+(`notes/misspecification.tex`) turned its findings into decision points DP1–DP14 (PLAN.md,
+"Decision points carried into M5 and later"). Decisions D1–D9 and questions Q1–Q6 wait for review.
+
+M5 turns a `LightCurveSet` into an estimates file with a likelihood that survives the
+misspecifications of study 07: a fitted error scale and jitter, a mixture outlier model, blends
+marginalised per star, Q marginalised, the three bands used together, and per-star evidences for
+every variability class. It ends when study 07, re-run with the new pipeline, shows each remedied
+row back at the baseline, and the class probabilities are calibrated on self-challenge sets.
+
+## What is already decided (not reopened here)
+From the Decisions log and the misspecification note:
+- DP1 form: σ² → s_b²σ² + j_b(Ω,G)², s_b and j_b population-level, free signal amplitude.
+- DP2: mixture outlier likelihood with a population-level rate ε, EM with the GP; Student-t fallback.
+- DP3 form: scan-angle harmonics K = 3 per FoV, marginalised by Woodbury, prior from DR3 IPD
+  diagnostics.
+- DP4: Q marginalised on a log grid with a population prior.
+- DP5: rank-1 multiband GP; G, BP, RP share transit times.
+- DP7 direction: per-star evidences, mixture of populations, no detection threshold.
+- DP9: every class carries the same nuisance model.
+- DP11: the error scale is fitted (or calibrated) before class weights are interpreted.
+
+## Problems
+
+| # | problem | decision |
+|---|---|---|
+| P1 | M5 holds both the single-star likelihood and the population mixture; together they are two milestones of work | D1 |
+| P2 | The likelihood now has many parts (signal class, nuisance, noise, bands); written as one function it cannot be tested part by part or ported to JAX | D2 |
+| P3 | celerite2 has no multiband kernel; tinygp is not installed and would pull JAX forward | D3 |
+| P4 | Marginalising amplitude, Q, Δν and the blend terms on full grids multiplies the cost by ~10³ | D4 |
+| P5 | The mixture outlier model and the jitter are not Gaussian / not linear: no exact celerite likelihood | D5 |
+| P6 | Evidences per class need priors on class parameters before the population fit exists | D6 |
+| P7 | M2 D1 (`LikelihoodGrid` / `Posterior`) is still open, and the hierarchical model needs per-star likelihoods stored | D7 |
+| P8 | The estimates file of M3 has no class probabilities, no Q, no flags | D8 |
+| P9 | "Each remedy returns to the baseline" needs a re-run of study 07 with the new pipeline | D9 |
+
+## Decisions (proposed)
+
+- **D1 · Split the milestone: M5 is the single star, M5b the population mixture.**
+  - M5: per-star likelihood with DP1–DP6, per-star evidences for every class (DP7, per star), the
+    pipeline `LightCurveSet` → estimates + likelihood files, and validation (study 08).
+  - M5b (new, before M7): the population side, i.e. learning π and Ψ_k by EM over per-star
+    evidences (DP7), flexible families (DP8), several starts and a Dirichlet prior (DP10), the
+    error scale and jitter map as population nodes (DP1 refinement), hyperprior sensitivity (DP14).
+  - Until M5b, the class priors and the error scale are fixed inputs (D6, D5). The blind challenge
+    (M7) needs both milestones.
+
+- **D2 · A likelihood is a composition of small parts.** In `star_inference/`:
+  - `signal_models.py`: per class, the kernel (or deterministic basis) as a function of class
+    parameters: solar-like template, one SHO, sinusoids (linear basis), red noise, constant,
+    catch-all (Q5).
+  - `nuisance_models.py` (grows from `nuisance_regressors.py`): linear columns X (FoV offsets per
+    band, scan-angle harmonics K per FoV and band, optional long-timescale drift basis) with their
+    Gaussian prior Λ.
+  - `noise_models.py`: error scale and jitter (DP1); the mixture outlier model's EM weights (DP2).
+  - `multiband.py`: the rank-1 reduction of D3.
+  - `marginal_likelihood.py`: log N(y; 0, C + XΛXᵀ) for a celerite C by Woodbury, the one routine
+    every class uses.
+  - `class_evidence.py`: grids over each class's parameters, marginalisation (amplitude, Q, Δν),
+    log Z per class.
+  Each part is a pure function of arrays (M9: portable to JAX one module at a time).
+
+- **D3 · Multiband by exact reduction to one band, in celerite2.** With the stellar signal rank-1
+  across bands, y_bj = r_b s(t_j) + e_bj, and independent band noise σ_bj, the three rows of a
+  transit are sufficient for s(t_j) through
+  ŷ_j = Σ_b r_b y_bj/σ_bj² / Σ_b r_b²/σ_bj²,  τ_j² = 1 / Σ_b r_b²/σ_bj²,
+  and the multiband likelihood factorises exactly into a single-band GP on (t_j, ŷ_j, τ_j) times a
+  term that depends on r_b and the data but not on the kernel. So the rank-1 multiband GP costs one
+  celerite evaluation, with no new backend. Per-band nuisance columns (blends with their own colour,
+  per-band FoV offsets and drift) enter through the Woodbury step of D2 on the full multiband
+  covariance R K Rᵀ + D, whose inverse needs only celerite solves of the reduced problem.
+  tinygp's quasiseparable kernels stay the M9 route. *Check:* the reduction equals a dense
+  multiband likelihood to machine precision on small cases (M5.1).
+
+- **D4 · Two-stage evaluation per star: screen, then refine.**
+  - Screen: the cheap likelihood (one band-combined series, fixed mixture weights, no blend
+    columns, Q at its prior median, amplitude profiled) over the full frequency grid, for every
+    class with a frequency.
+  - Refine: around the top few candidates of each class (and always around the population
+    prior's νmax range), the full likelihood: blend columns, Q marginalised on 5–8 values, amplitude
+    by Laplace (profile log A, then its curvature), Δν marginalised on the template classes.
+  - Evidence: refined cells summed exactly, the rest of the grid from the screen, corrected by the
+    mean refine/screen ratio. The approximation is checked against full grids on a subset (DP13).
+  - Budget target: ≤ 2 s per star on one core (≈ 6×10⁴ core-hours for 10⁸ stars); M5.1 measures it.
+
+- **D5 · Noise: error scale fixed per run, jitter and outliers per star.**
+  - s_b is an input until M5b (default 1; M5's validation scans it). A per-star jitter j_n is a
+    marginalised parameter with a prior centred on the map value (0 until calibrated).
+  - Mixture outliers (ε fixed at the population value until M5b): EM weights computed on the
+    screen's best model of each class, held fixed through the refine; the evidence uses the EM
+    bound.
+  - The simulator gets a sky-dependent jitter j(Ω) (`simulation/systematics.ErrorModel`), so the
+    inference is tested against it (PLAN M5 item).
+
+- **D6 · Class priors before M5b: the generative model's own.** Each class's parameter prior is the
+  distribution `population_inference/population_model.py` draws from (νmax from the scaling
+  relations given Gaia L and Teff, periods, Q ranges, amplitude relation), and π the realistic
+  default. These are the "hand-set priors" of the prior-volume note: every one is listed in the
+  estimates file's header and varied in study 08 (DP9). M5b replaces them by fitted ones.
+
+- **D7 · `LikelihoodGrid` and per-star outputs (closes M2 D1).** Per star and class: the axes, the
+  log-likelihood on the refined grid with amplitude, Q and nuisance marginalised, the screen grid,
+  and log Z. Stored in a tier-3 HDF5 file (one row per star, ragged grids with `start`/`count`, as
+  the light curves). The solar-like grid is also compressed to Gaussian components for the
+  hierarchical model, as today. No `Posterior` protocol yet: posteriors are grids times priors; the
+  protocol waits for a sampler (M9) or SBI (M10).
+
+- **D8 · Estimates file v1 extended, not changed.** Extra columns (schema v1 allows them):
+  `log_z_<class>` and `p_<class>` for every class, `Q`, `Q_lo`, `Q_hi` (solar-like),
+  `prior_dominated` (DP12: the class decision moves less than a set amount when the data are
+  dropped), `jitter`, `n_outlier_rows`. `detected` becomes `p_solar_like > 0.5`, kept for the M3
+  contract. The prior settings of D6 go into the header.
+
+- **D9 · Validation in a study 08 that re-runs study 07.** Same sets and doses, new pipeline, plus
+  calibration of the class probabilities (reliability diagrams per class) and the prior sensitivity
+  runs of D6. The misspecification note gets a "Remedies tested" section; a remedy is accepted only
+  if its rows return to the baseline.
+
+## Open questions (for you)
+- **Q1 · Milestone split (D1).** Agree to M5 (single star) + M5b (population mixture), both before
+  the blind challenge M7?
+- **Q2 · Compute budget (D4).** Is ≤ 2 s per star on one core the right target before JAX (M9), or
+  should M5 aim lower and accept fewer refinements?
+- **Q3 · Error-scale calibration on DR3 quiet stars (DP1 calibration route).** It needs DR3 epoch
+  photometry of thousands of non-variable stars per sky region and magnitude: a large download.
+  In M5 (as an input to the jitter prior) or with the systematics fit after M5 (PLAN "Instrument
+  systematics from real data")?
+- **Q4 · Blend terms for every star or only IPD-flagged ones (DP3 cost)?** The proposal: compute the
+  screen without them for all stars, the refine with them for every star (the per-star prior from
+  the IPD diagnostics shrinks them to zero where Gaia sees no blend).
+- **Q5 · The catch-all class.** A free GP with a broad kernel (e.g. one SHO with Q and frequency
+  free over the whole grid plus a red-noise term)? It protects the other classes (prior-volume
+  note) but competes with `sho` and `long_period`.
+- **Q6 · Drift in M5 (DP6).** A long-timescale term per star (a red-noise kernel with period > 300 d,
+  in every class, DP9) now, the population node d_b(t) in M5b?
+
+## Proposed tasks (once D1–D9 are accepted)
+- M5.0 Review and accept D1–D9; answer Q1–Q6.
+- M5.1 Spike: `marginal_likelihood.py` (Woodbury on celerite) and `multiband.py` (D3, checked against
+  dense matrices); cost benchmark of screen and refine on self-challenge stars (D4 budget).
+- M5.2 `noise_models.py`: error scale, per-star jitter, mixture outlier EM; sky-dependent jitter in the
+  simulator. *Done when:* error-scale and outlier doses of study 07, run on single stars, are back
+  near baseline.
+- M5.3 `nuisance_models.py`: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
+  drift basis. *Done when:* blend doses back near baseline.
+- M5.4 `signal_models.py` and `class_evidence.py`: every class, amplitude by Laplace, Q and Δν
+  marginalised, screen and refine (D4); `LikelihoodGrid` (D7). *Done when:* evidences match brute-force
+  grids (and nested sampling on a subset, DP13).
+- M5.5 Pipeline: `LightCurveSet` → estimates file (D8) + likelihood file (D7), on self-challenge
+  sets and the DR3 epoch fixture (was M3.6).
+- M5.6 Study 08: study 07 re-run, class-probability calibration, prior sensitivity (D9); "Remedies
+  tested" in the misspecification note.
+
+## Forward constraints
+- **M5b (population mixture):** per-star log Z_nk as functions of the class hyperparameters, or grids
+  rich enough to re-weight them (D7); the error scale as an input that can be refit.
+- **M7 (blind challenge):** the estimates file of D8, with class probabilities.
+- **M9 (JAX):** every part of D2 a pure array function; the multiband reduction (D3) and Woodbury
+  carry over unchanged.
+- **M10 (SBI):** the same generative model; the likelihood-based evidences become the baseline SBI
+  is compared against.
+
+## Log
+- 2026-11-09: document opened; P1–P9, decisions D1–D9 proposed, questions Q1–Q6.

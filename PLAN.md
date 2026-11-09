@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.0 (open the M5 design document)
+- **Next task:** M5.0 (review and accept D1–D9 of `design/M5_single_star_pipeline.md`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -320,6 +320,25 @@ explicit `rng`, and keeps the regression tests green.
 - [x] M4.6 `studies/07_misspecification.py` and its document `notes/misspecification.tex` (was a notes section): the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
+### M5 Single-star pipeline (proposed)
+Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipeline.md). Decisions
+D1–D9 are *proposed*; the tasks below assume them, including the split of the population mixture
+into a new M5b.
+
+- [ ] M5.0 Review and accept D1–D9; answer Q1–Q6.
+- [ ] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
+  against dense matrices); cost of screen and refine (budget ≤ 2 s per star).
+- [ ] M5.2 Noise: error scale, per-star jitter, mixture outlier EM (DP1, DP2); sky-dependent jitter
+  in the simulator.
+- [ ] M5.3 Nuisance: FoV offsets, scan-angle harmonics per FoV and band with an IPD-based prior,
+  drift basis (DP3, DP6).
+- [ ] M5.4 Signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised;
+  screen and refine; `LikelihoodGrid` (DP4, DP7 per star, DP9, DP13; closes M2 D1).
+- [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
+  self-challenge sets and the DR3 epoch fixture (was M3.6).
+- [ ] M5.6 Study 08: study 07 re-run, class-probability calibration, prior sensitivity; "Remedies
+  tested" in the misspecification note.
+
 ### Decision points carried into M5 and later
 From `notes/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can
 still bias us"). **Decided** points are in the Decisions log; **open** ones are settled in the M5
@@ -350,7 +369,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
 
 ### Later milestones (broken into tasks when we reach them)
-- **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table with the likelihood of the decision points above (DP1–DP6), each re-tested with study 07; the class mixture and its prior-volume guards (DP7–DP14) designed in from the start; the simulator gets the sky-dependent jitter so the inference is tested on it; real DR3 epoch photometry through the reader (fixture from `tests/data/fetch_dr3_epoch_sample.py`, was M3.6; un-skips the per-transit magnitude test); decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`).
+- **M5b Population mixture (proposed, M5 design D1):** class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter map as population nodes (DP1); hyperprior sensitivity (DP14). Before M7.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
