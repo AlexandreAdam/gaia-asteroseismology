@@ -18,7 +18,8 @@ companions with q >= q_det (an unknown: scanned):
   every star       floor where unflagged, broad where flagged (prior set by the diagnostics)
   every star, one prior: broad everywhere
 
-Cached results: data/blend_terms.pkl (--rerun). Figure b01; numbers \\blend... in notes/numbers.tex.
+Cached results: data/blend_terms.pkl (--rerun). Figure b01, tables notes/tables/blend_terms_*.tex,
+numbers \\blend... in notes/numbers.tex (study_support's four-number report).
 """
 import os
 
@@ -30,10 +31,18 @@ import sys
 import time
 from multiprocessing import Pool
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import logsumexp
-from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
+from study_support import (
+    DATA,
+    FIGURES,
+    TABLES,
+    bias_macro,
+    oscillation_report,
+    replace_numbers,
+    report_figure,
+    report_table,
+)
 
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
 from gaia_asteroseismology.observations.unit_conversions import reference_flux
@@ -44,7 +53,6 @@ from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarN
 from gaia_asteroseismology.star_inference.object_nuisance import band_offsets, scan_harmonics
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.monte_carlo import worker_count
-from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 
 CACHE = DATA / "blend_terms.pkl"
 SET_DIR = DATA / "misspecification"
@@ -133,21 +141,24 @@ def col(res, key):
     return np.array([r[key] for r in res])
 
 
-def rates(res, lam, f):
-    cls = col(res, "cls")
-    const, solar = cls == "constant", cls == "solar_like"
-    rec = numax_recovered(f[solar], col(res, "numax")[solar], col(res, "dnu")[solar],
-                          col(res, "T")[solar])
-    return (float(np.mean(lam[const] > THRESHOLD)), float(np.mean(lam[solar] > THRESHOLD)),
-            float(np.mean(rec)))
+def report(res, lam, f):
+    """The four numbers of one set (study_support.oscillation_report)."""
+    return oscillation_report(col(res, "cls") == "solar_like", lam > THRESHOLD, f,
+                              col(res, "numax"), col(res, "dnu"), col(res, "T"))
+
+
+def pooled(parts):
+    """One report over several sets: (res, lam, f) triples concatenated."""
+    res = [r for p in parts for r in p[0]]
+    return report(res, np.concatenate([p[1] for p in parts]), np.concatenate([p[2] for p in parts]))
 
 
 def option(res, q, q_det, kind):
     """Lambda and f of each star under an option, for a set whose blends have flux ratio q."""
     flagged = q > 0 and q >= q_det
     use = {"flag-only": "broad" if flagged else "A",
-           "every star (IPD prior)": "broad" if flagged else "floor",
-           "every star (broad)": "broad", "never": "A"}[kind]
+           "every star, IPD prior": "broad" if flagged else "floor",
+           "every star, broad prior": "broad", "never": "A"}[kind]
     return col(res, f"{use}_lambda"), col(res, f"{use}_f")
 
 
@@ -159,60 +170,53 @@ def main():
         results = run_all()
         CACHE.write_bytes(pickle.dumps(results))
 
-    print("per variant: false / true detections / recovered [%]")
+    labels = {"A": "no blend columns", "floor": r"columns, narrow prior ($\tau=0.003$)",
+              "broad": r"columns, broad prior ($\tau=0.03$)"}
+    names = {"baseline": "none", **{f"dose_blend_flux_ratio_{q}": f"$q={q}$"
+                                    for q in ("0.02", "0.05", "0.1", "0.3")}}
+    reports = {n: {v: report(res, col(res, f"{v}_lambda"), col(res, f"{v}_f")) for v in VARIANTS}
+               for n, res in results.items()}
+    print(f"claimed to oscillate: Lambda > {THRESHOLD}")
+    for n, row in reports.items():
+        print(f"{n:28s} " + "   ".join(
+            f"{v}: {100 * r['alarm']:3.0f} {100 * r['missed']:3.0f} {100 * r['right']:3.0f} "
+            f"{r['bias']:+.2f}" for v, r in row.items()))
+    report_table(TABLES / "blend_terms_variants.tex",
+                 [(names[n], [reports[n][v] for v in VARIANTS]) for n in SETS],
+                 first_column="companion", groups=["none", "narrow", "broad"])
+
+    # the options of the M5 design (Q4): the blend sets pooled, for each assumed q_det
+    blend_sets = [n for n, q in SETS.items() if q > 0]
+    rows = []
+    for kind, q_dets in (("never", [np.inf]), ("every star, broad prior", [0.0]),
+                         ("flag-only", Q_DET[1:-1]), ("every star, IPD prior", Q_DET[1:-1])):
+        for q_det in q_dets:
+            parts = [(results[n], *option(results[n], SETS[n], q_det, kind)) for n in blend_sets]
+            label = kind if len(q_dets) == 1 else f"{kind}, $q_{{\\rm det}}={q_det:g}$"
+            rows.append((label, pooled(parts)))
+    report_table(TABLES / "blend_terms_options.tex", rows, first_column="option (blend sets pooled)")
+    for label, r in rows:
+        print(f"{label:40s} alarms {100 * r['alarm']:3.0f}%  missed {100 * r['missed']:3.0f}%  "
+              f"right {100 * r['right']:3.0f}%  bias {r['bias']:+.2f}")
+
+    qs = [SETS[n] for n in blend_sets]
+    report_figure(FIGURES / "b01_blend_terms.pdf", qs, "companion flux ratio $q$",
+                  {labels[v]: [reports[n][v] for n in blend_sets] for v in VARIANTS},
+                  baseline={labels[v]: reports["baseline"][v] for v in VARIANTS},
+                  xticklabels=[f"{q:g}" for q in qs], log_x=True)
     num = {}
     keys = {"baseline": "Base", "dose_blend_flux_ratio_0.02": "QA",
             "dose_blend_flux_ratio_0.05": "QB", "dose_blend_flux_ratio_0.1": "QC",
             "dose_blend_flux_ratio_0.3": "QD"}
     vkey = {"A": "None", "floor": "Floor", "broad": "Broad"}
-    for name, res in results.items():
-        row = []
-        for v in VARIANTS:
-            fp, det, rec = rates(res, col(res, f"{v}_lambda"), col(res, f"{v}_f"))
-            row.append(f"{v}: {100 * fp:3.0f} {100 * det:3.0f} {100 * rec:3.0f}")
-            num[f"blendFalse{vkey[v]}{keys[name]}"] = round(100 * fp)
-            num[f"blendDet{vkey[v]}{keys[name]}"] = round(100 * det)
-            num[f"blendRec{vkey[v]}{keys[name]}"] = round(100 * rec)
-        print(f"{name:28s} " + "   ".join(row))
-
-    kinds = ["never", "flag-only", "every star (IPD prior)", "every star (broad)"]
-    print("\noptions: mean over the four blend sets of false detections, and baseline recovery")
-    summary = {}
-    for kind in kinds:
-        for q_det in Q_DET:
-            fps = [rates(results[n], *option(results[n], q, q_det, kind))[0]
-                   for n, q in SETS.items() if q > 0]
-            base = rates(results["baseline"], *option(results["baseline"], 0.0, q_det, kind))
-            summary[kind, q_det] = (float(np.mean(fps)), base[2], base[1])
-        print(f"{kind:24s} " + "  ".join(f"q_det={q:g}: {100 * summary[kind, q][0]:3.0f}% fp"
-                                         for q in Q_DET[1:-1]))
-    save_numbers(num)
-
-    apply_style()
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
-    qs = [q for q in SETS.values() if q > 0]
-    for k, v in enumerate(VARIANTS):
-        r = [rates(results[n], col(results[n], f"{v}_lambda"), col(results[n], f"{v}_f"))
-             for n, q in SETS.items() if q > 0]
-        label = {"A": "no blend columns", "floor": r"columns, $\tau=0.003$",
-                 "broad": r"columns, $\tau=0.03$"}[v]
-        for i in range(3):
-            axes[i].plot(qs, [100 * x[i] for x in r], "o-", color=COLORS[k], label=label)
-            base = rates(results["baseline"], col(results["baseline"], f"{v}_lambda"),
-                         col(results["baseline"], f"{v}_f"))
-            axes[i].axhline(100 * base[i], color=COLORS[k], ls=":", lw=0.8)
-    for ax, lab in zip(axes, (r"constant stars detected [\%]", r"solar-like stars detected [\%]",
-                              r"$\nu_{\max}$ recovered [\%]"), strict=True):
-        ax.set_xscale("log")
-        ax.set_xticks(qs, [f"{q:g}" for q in qs])
-        ax.minorticks_off()
-        ax.set_xlabel("companion flux ratio $q$")
-        ax.set_ylabel(lab)
-        ax.set_ylim(0, 100)
-    axes[0].legend(fontsize=9)
-    fig.tight_layout()
-    fig.savefig(FIGURES / "b01_blend_terms.pdf")
-    plt.close(fig)
+    for n, row in reports.items():
+        for v, r in row.items():
+            k = f"{vkey[v]}{keys[n]}"
+            num[f"blendAlarm{k}"] = round(100 * r["alarm"])
+            num[f"blendMissed{k}"] = round(100 * r["missed"])
+            num[f"blendRight{k}"] = round(100 * r["right"])
+            num[f"blendBias{k}"] = bias_macro(r)
+    replace_numbers("blend", num)
     print(f"done in {time.time() - t0:.0f} s")
 
 

@@ -14,23 +14,27 @@ methods, unchanged:
   GPS   GP with the solar-like template, Q in {5, 20, 80}      (gaussian_process_likelihood.py)
   SHO   GP with one SHO mode, Q on a log grid 1 ... 1e4: the Q diagnostic (design M4, D6)
 
-Detection: best log-likelihood gain over white noise above the 95th percentile of the constant
-stars of the baseline set. Recovery: nu_max recovered (recovery_metrics) by the grid maximum,
-without a prior, and with log-normal priors of width 0.3 and 0.1 dex centred on the truth offset
-by z * width, z ~ N(0, 1) (a Gaia-luminosity prior; study 04's convention).
+A star is claimed to oscillate when its best log-likelihood gain over white noise exceeds a
+threshold calibrated per method: the 95th percentile of the constant stars of the baseline set
+(each method tuned to 5% false alarms on clean data; the raw gains of the four methods are not on
+a common scale, so an absolute threshold like study 09's Lambda > 3 does not apply). Results are
+study_support's four numbers: false alarms, missed, nu_max right (recovery_metrics), nu_max bias;
+nu_max from the grid maximum without a prior, and with log-normal priors of width 0.3 and 0.1 dex
+centred on the truth offset by z * width, z ~ N(0, 1) (a Gaia-luminosity prior; study 04's
+convention).
 
 Two experiments:
   sets    one component on at its nominal strength (noise split into scale and tails)
   doses   five components at four strengths each (dose-response)
 
-Figures q01-q09 (see figures()). Cached results: data/misspecification.pkl (--rerun to redo).
+Figures q01-q10 (see figures()), tables notes/tables/misspecification_*.tex. Cached results:
+data/misspecification.pkl (--rerun to redo).
 """
 import os
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
-import json
 import pickle
 import sys
 import time
@@ -39,7 +43,20 @@ from multiprocessing import Pool
 import matplotlib.pyplot as plt
 import numpy as np
 from astropy.timeseries import LombScargle
-from study_support import COLORS, DATA, FIGURES, NUMBERS_JSON, apply_style, save_numbers
+from study_support import (
+    COLORS,
+    DATA,
+    FIGURES,
+    TABLES,
+    apply_style,
+    bias_macro,
+    draw_report,
+    fmt_bias,
+    fmt_count,
+    oscillation_report,
+    replace_numbers,
+    report_table,
+)
 
 from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_microhertz
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
@@ -223,18 +240,30 @@ def rate(mask, sel):
     return p, float(np.sqrt(max(p * (1 - p), 1.0 / n) / n)), n
 
 
-def summarise(res, thresholds):
+def report(res, method, thresholds, prior=None):
+    """The four numbers of one method on one set: solar-like stars oscillate, constant stars do
+    not; other classes are left out here (their claim rates: ``claimed``)."""
     cls = column(res, "variability_class")
-    solar, const = cls == "solar_like", cls == "constant"
-    row = {"n_solar": int(solar.sum()), "n_constant": int(const.sum())}
-    for m in METHODS:
-        row[f"rec_{m}"] = rate(recovered(res, m), solar)
-        row[f"fp_{m}"] = rate(detected(res, m, thresholds), const)
-        row[f"det_{m}"] = {str(c): rate(detected(res, m, thresholds), cls == c)
-                           for c in np.unique(cls)}
+    sel = np.isin(cls, ["solar_like", "constant"])
+    key = f"{method}_f" if prior is None else f"{method}_f_prior{prior}"
+    return oscillation_report((cls == "solar_like")[sel], detected(res, method, thresholds)[sel],
+                              column(res, key)[sel], column(res, "numax")[sel],
+                              column(res, "dnu")[sel], column(res, "T")[sel])
+
+
+def claimed(res, method, thresholds):
+    """Per true class: (stars claimed to oscillate, stars of the class)."""
+    cls = column(res, "variability_class")
+    det = detected(res, method, thresholds)
+    return {str(c): (int(det[cls == c].sum()), int((cls == c).sum())) for c in np.unique(cls)}
+
+
+def summarise(res, thresholds):
+    row = {m: report(res, m, thresholds) for m in METHODS}
+    row["claimed"] = {m: claimed(res, m, thresholds) for m in METHODS}
     for m in ("ls", "gps"):
         for w in PRIOR_WIDTHS:
-            row[f"rec_{m}_prior{w}"] = rate(recovered(res, m, w), solar)
+            row[f"{m}_prior{w}"] = report(res, m, thresholds, w)
     return row
 
 
@@ -248,9 +277,11 @@ def near_scan_law(f, T, combos):
     return np.min(np.abs(np.asarray(f)[:, None] - combos[None, :]), axis=1) < 1.0 / np.asarray(T)
 
 
-def pct(p):
-    """A rate as a whole percentage, or '--' when there were no stars."""
-    return "--" if not np.isfinite(p) else round(100 * p)
+def put(num, key, r):
+    """The four numbers of a report as macros key -> Alarm/Missed/Right/Bias."""
+    for name, k in (("Alarm", "alarm"), ("Missed", "missed"), ("Right", "right")):
+        num[key.replace("@", name)] = "--" if not np.isfinite(r[k]) else round(100 * r[k])
+    num[key.replace("@", "Bias")] = bias_macro(r)
 
 
 PRIOR_NAMES = {0.3: "Wide", 0.1: "Narrow"}
@@ -285,23 +316,20 @@ def main():
     for name, row in table.items():
         key = macro_key(name)
         for m in METHODS:
-            num[f"misRec{MACRO[m]}{key}"] = pct(row[f"rec_{m}"][0])
-            num[f"misFalse{MACRO[m]}{key}"] = pct(row[f"fp_{m}"][0])
+            put(num, f"mis@{MACRO[m]}{key}", row[m])
         for m in ("ls", "gps"):
             for w in PRIOR_WIDTHS:
-                num[f"misRec{MACRO[m]}Prior{PRIOR_NAMES[w]}{key}"] = \
-                    pct(row[f"rec_{m}_prior{w}"][0])
-        num[f"misNSolar{key}"] = row["n_solar"]
-        num[f"misNConstant{key}"] = row["n_constant"]
+                put(num, f"mis@{MACRO[m]}Prior{PRIOR_NAMES[w]}{key}", row[f"{m}_prior{w}"])
+        num[f"misNSolar{key}"] = row["gps"]["n_osc"]
+        num[f"misNConstant{key}"] = row["gps"]["n_quiet"]
     for family, (values, _, _) in DOSES.items():
         for level, v in zip(LEVELS, values, strict=True):
             row = dose_table[f"{family}={v:g}"]
             key = macro_key(family) + level
             for m in ("ls", "gps"):
-                num[f"misDoseRec{MACRO[m]}{key}"] = pct(row[f"rec_{m}"][0])
-                num[f"misDoseFalse{MACRO[m]}{key}"] = pct(row[f"fp_{m}"][0])
-    for c, (p, _, n) in table["classes"]["det_gps"].items():
-        num[f"misDetGpsClass{macro_key(c)}"] = pct(p)
+                put(num, f"misDose@{MACRO[m]}{key}", row[m])
+    for c, (k, n) in table["classes"]["claimed"]["gps"].items():
+        num[f"misClaimGpsClass{macro_key(c)}"] = round(100 * k / n)
         num[f"misNClass{macro_key(c)}"] = n
 
     peaks = false_peaks(sets, thresholds, combos)
@@ -325,19 +353,11 @@ def main():
     num["misMedianBaseline"] = int(np.median(column(base, "T")))
 
     print_table(table, dose_table, thresholds, peaks, groups)
+    tables(table, dose_table)
     num["misExampleNumax"] = round(float(figures(sets, table, dose_table, thresholds, peaks,
                                                  groups, f_prec, combos)), 2)
-    replace_numbers(num)
+    replace_numbers("mis", num)
     print(f"done in {time.time() - t0:.0f} s")
-
-
-def replace_numbers(num):
-    """This study owns the 'mis' macros: drop stale ones, then save."""
-    if NUMBERS_JSON.exists():
-        cur = json.loads(NUMBERS_JSON.read_text())
-        NUMBERS_JSON.write_text(json.dumps({k: v for k, v in cur.items()
-                                            if not k.startswith("mis")}, indent=1))
-    save_numbers(num)
 
 
 def false_peaks(sets, thresholds, combos):
@@ -373,20 +393,53 @@ def q_groups(sets, thresholds):
 
 def print_table(table, dose_table, thresholds, peaks, groups):
     print("thresholds (log L gain):", {m: round(v, 1) for m, v in thresholds.items()})
-    head = " ".join(f"{m:>5s}" for m in METHODS)
-    print(f"{'set':22s} rec: {head}   false+: {head}   prior0.3/0.1 (gps)")
+    print("per method: false alarms / missed / nu_max right [%] / median bias [dex]")
     for name, row in list(table.items()) + list(dose_table.items()):
-        rec = " ".join(f"{100 * row[f'rec_{m}'][0]:5.0f}" for m in METHODS)
-        fp = " ".join(f"{100 * row[f'fp_{m}'][0]:5.0f}" for m in METHODS)
-        pr = " ".join(f"{100 * row[f'rec_gps_prior{w}'][0]:4.0f}" for w in PRIOR_WIDTHS)
-        print(f"{name:22s}      {rec}           {fp}   {pr}")
+        print(f"{name:22s} " + "  ".join(
+            f"{m}: {100 * row[m]['alarm']:3.0f} {100 * row[m]['missed']:3.0f} "
+            f"{100 * row[m]['right']:3.0f} {row[m]['bias']:+.2f}" for m in METHODS))
     for name in ("classes", "all"):
-        print(name, "GP-template detections by class:",
-              {c: pct(v[0]) for c, v in table[name]["det_gps"].items()})
+        print(name, "GP template, claimed to oscillate per class:",
+              {c: f"{k}/{n}" for c, (k, n) in table[name]["claimed"]["gps"].items()})
     for name, (f, frac, _) in peaks.items():
         print(f"false peaks {name}: {f.size}, near scan-law frequencies: {frac:.2f}")
     for g, v in groups.items():
         print(f"Q best ({g}): n = {v.size}, median {np.median(v) if v.size else np.nan}")
+
+
+def tables(table, dose_table):
+    """notes/tables/misspecification_{sets,doses,priors,classes}.tex."""
+    TABLES.mkdir(parents=True, exist_ok=True)
+    report_table(TABLES / "misspecification_sets.tex",
+                 [(SET_LABELS[n], [row[m] for m in METHODS]) for n, row in table.items()],
+                 first_column="set", groups=[LABELS[m] for m in METHODS], group_column="method")
+    rows = []
+    for family, (values, _, xlabel) in DOSES.items():
+        for v in values:
+            rows.append((f"{xlabel} $={v:g}$", [dose_table[f"{family}={v:g}"][m]
+                                                for m in ("ls", "gps")]))
+    report_table(TABLES / "misspecification_doses.tex", rows, first_column="dose",
+                 groups=[LABELS["ls"], LABELS["gps"]], group_column="method")
+    lines = [r"\begin{tabular}{llccc}", r"\toprule",
+             r" & & \multicolumn{3}{c}{$\nu_{\max}$ prior} \\",
+             r"set & & none & 0.3 dex & 0.1 dex \\", r"\midrule"]
+    for i, (n, row) in enumerate((n, r) for n, r in table.items() if n != "classes"):
+        reps = [row["gps"]] + [row[f"gps_prior{w}"] for w in PRIOR_WIDTHS]
+        if i:
+            lines.append(r"\addlinespace")
+        lines.append(f"{SET_LABELS[n]} & $\\nu_{{\\max}}$ right & "
+                     + " & ".join(fmt_count(r["n_right"], r["n_osc"]) for r in reps) + r" \\")
+        lines.append(r" & bias [dex] & " + " & ".join(fmt_bias(r) for r in reps) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (TABLES / "misspecification_priors.tex").write_text("\n".join(lines) + "\n")
+    row = table["classes"]["claimed"]
+    lines = [r"\begin{tabular}{l" + "c" * len(METHODS) + "}", r"\toprule",
+             r"true class & " + " & ".join(LABELS[m] for m in METHODS) + r" \\", r"\midrule"]
+    for c in row["gps"]:
+        lines.append(c.replace("_", " ") + " & "
+                     + " & ".join(fmt_count(*row[m][c]) for m in METHODS) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (TABLES / "misspecification_classes.tex").write_text("\n".join(lines) + "\n")
 
 
 # ---------------------------------------------------------------- figures
@@ -403,7 +456,6 @@ def figures(sets, table, dose_table, thresholds, peaks, groups, f_prec, combos):
     example_numax = fig_examples(combos)
     fig_doses(dose_table, table)
     fig_numax_latitude(sets)
-    fig_gains(sets, thresholds)
     fig_false_peaks(peaks, combos)
     fig_q(groups, sets, thresholds)
     fig_priors(table)
@@ -413,23 +465,27 @@ def figures(sets, table, dose_table, thresholds, peaks, groups, f_prec, combos):
 
 
 def fig_matrix(table):
-    """q01: recovery and false detections, sets x methods, as annotated heat maps."""
+    """q01: false alarms and median nu_max bias, sets x methods, as annotated heat maps."""
     names = list(table)
     fig, axes = plt.subplots(1, 2, figsize=(12, 5.6), sharey=True)
-    for ax, kind, title, cmap in ((axes[0], "rec", r"$\nu_{\max}$ recovered, solar-like", "Blues"),
-                                  (axes[1], "fp", "false detections, constant stars", "Reds")):
-        val = np.array([[100 * table[n][f"{kind}_{m}"][0] for m in METHODS] for n in names])
-        err = np.array([[100 * table[n][f"{kind}_{m}"][1] for m in METHODS] for n in names])
-        ax.imshow(val, cmap=cmap, vmin=0, vmax=100, aspect="auto")
+    alarm = np.array([[100 * table[n][m]["alarm"] for m in METHODS] for n in names])
+    bias = np.array([[table[n][m]["bias"] for m in METHODS] for n in names])
+    for ax, val, title, cmap, lim, fmt in (
+            (axes[0], alarm, r"Does it invent oscillations? false alarms [\%]", "Reds", (0, 100),
+             "{:.0f}"),
+            (axes[1], bias, r"Is $\nu_{\max}$ biased? median $\log_{10}(\hat\nu_{\max}/\nu_{\max})$",
+             "RdBu_r", (-0.5, 0.5), "{:+.2f}")):
+        ax.imshow(val, cmap=cmap, vmin=lim[0], vmax=lim[1], aspect="auto")
         for i in range(len(names)):
             for j in range(len(METHODS)):
-                ax.text(j, i, rf"{val[i, j]:.0f}$\pm${err[i, j]:.0f}", ha="center", va="center",
-                        fontsize=9, color="white" if val[i, j] > 60 else "black")
+                dark = val[i, j] > 60 if cmap == "Reds" else abs(val[i, j]) > 0.3
+                ax.text(j, i, fmt.format(round(val[i, j], 2) + 0.0), ha="center", va="center", fontsize=9,
+                        color="white" if dark else "black")
         ax.set_xticks(range(len(METHODS)), [LABELS[m] for m in METHODS], rotation=25, ha="right")
-        ax.set_title(title + r" [\%]")
+        ax.set_title(title, fontsize=10)
         ax.minorticks_off()
     axes[0].set_yticks(range(len(names)),
-                       [f"{SET_LABELS[n]} ({table[n]['n_solar']}/{table[n]['n_constant']})"
+                       [f"{SET_LABELS[n]} ({table[n]['gps']['n_osc']}/{table[n]['gps']['n_quiet']})"
                         for n in names])
     fig.tight_layout()
     fig.savefig(FIGURES / "q01_misspecification_matrix.pdf")
@@ -505,28 +561,25 @@ def fig_examples(combos):
 
 
 def fig_doses(dose_table, table):
-    """q03: dose-response of recovery and false detections, LS and GP template."""
-    fig, axes = plt.subplots(2, len(DOSES), figsize=(15, 6), sharey="row")
+    """q03: the four numbers against the dose of each component, LS and GP template."""
+    fig, axes = plt.subplots(4, len(DOSES), figsize=(16, 11), sharex="col", sharey="row")
     base = table["baseline"]
     for j, (family, (values, _, xlabel)) in enumerate(DOSES.items()):
         rows = [dose_table[f"{family}={v:g}"] for v in values]
         x = np.arange(len(values))
-        for i, kind in enumerate(("rec", "fp")):
-            ax = axes[i, j]
-            for k, m in enumerate(("ls", "gps")):
-                color = COLORS[[0, 2][k]]
-                p = np.array([100 * r[f"{kind}_{m}"][0] for r in rows])
-                e = np.array([100 * r[f"{kind}_{m}"][1] for r in rows])
-                ax.errorbar(x, p, e, fmt="o-", color=color, capsize=3, label=LABELS[m])
-                ax.axhline(100 * base[f"{kind}_{m}"][0], color=color, ls=":", lw=0.8)
-            ax.set_xticks(x, [f"{v:g}" for v in values])
-            ax.minorticks_off()
-            ax.set_ylim(0, 100)
-            if i == 1:
-                ax.set_xlabel(xlabel)
+        draw_report(axes[:, j], x, {LABELS[m]: [r[m] for r in rows] for m in ("ls", "gps")},
+                    baseline={LABELS[m]: base[m] for m in ("ls", "gps")}, labels=j == 0)
         axes[0, j].set_title(family.replace("_", " "))
-    axes[0, 0].set_ylabel(r"$\nu_{\max}$ recovered [\%]")
-    axes[1, 0].set_ylabel(r"constant stars detected [\%]")
+        axes[-1, j].set_xticks(x, [f"{v:g}" for v in values])
+        axes[-1, j].set_xlabel(xlabel)
+        for ax in axes[:, j]:
+            ax.minorticks_off()
+    for ax, label in zip(axes[:, 0], [r"false alarms [\% of non-osc.]", r"missed [\% of osc.]",
+                                      r"$\nu_{\max}$ right [\% of osc.]",
+                                      r"$\nu_{\max}$ bias [dex]"], strict=True):
+        ax.set_title("")
+        ax.set_ylabel(label)
+    axes[0, 0].set_title("error scale")
     axes[0, 0].legend(fontsize=9)
     fig.tight_layout()
     fig.savefig(FIGURES / "q03_misspecification_doses.pdf")
@@ -563,33 +616,11 @@ def fig_numax_latitude(sets):
     axes[0].set_xlabel(r"true $\nu_{\max}$ [$\mu$Hz]")
     axes[1].set_xlabel(r"$|$ecliptic latitude$|$ [deg]")
     for ax in axes:
-        ax.set_ylabel(r"GP template: $\nu_{\max}$ recovered [\%]")
+        ax.set_ylabel(r"GP template: $\nu_{\max}$ right [\% of oscillating]")
         ax.set_ylim(0, 100)
     axes[0].legend(fontsize=9)
     fig.tight_layout()
     fig.savefig(FIGURES / "q04_misspecification_numax_latitude.pdf")
-    plt.close(fig)
-
-
-def fig_gains(sets, thresholds):
-    """q05: the detection statistic of constant stars, per set, against the threshold."""
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    names = ["baseline", "fov", "blends", "drift", "error_scale", "tails", "outliers", "bad_epochs"]
-    for ax, m in zip(axes, ("ls", "gps"), strict=True):
-        bins = np.logspace(-1, 4, 50)
-        for k, name in enumerate(names):
-            res = sets[name]
-            const = column(res, "variability_class") == "constant"
-            g = np.clip(column(res, f"{m}_gain")[const], 0.1, None)
-            ax.hist(g, bins, histtype="step", lw=1.3, color=(COLORS * 2)[k],
-                    ls="-" if k < 7 else "--", label=SET_LABELS[name])
-        ax.axvline(thresholds[m], color="k", lw=1.2)
-        ax.set_xscale("log")
-        ax.set_xlabel(rf"{LABELS[m]}: best $\Delta\log L$ over white noise")
-        ax.set_ylabel("constant stars")
-    axes[1].legend(fontsize=8)
-    fig.tight_layout()
-    fig.savefig(FIGURES / "q05_misspecification_gains.pdf")
     plt.close(fig)
 
 
@@ -654,40 +685,48 @@ def fig_q(groups, sets, thresholds):
 
 
 def fig_priors(table):
-    """q08: does a nu_max prior protect against misspecification?"""
+    """q08: does a nu_max prior protect against misspecification? nu_max right and bias."""
     names = [n for n in table if n != "classes"]
     x = np.arange(len(names))
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.2), sharey=True)
-    for ax, m in zip(axes, ("ls", "gps"), strict=True):
-        for k, (key, lab) in enumerate(((f"rec_{m}", "no prior"),
-                                        (f"rec_{m}_prior0.3", "0.3 dex prior"),
-                                        (f"rec_{m}_prior0.1", "0.1 dex prior"))):
-            p = [100 * table[n][key][0] for n in names]
-            e = [100 * table[n][key][1] for n in names]
-            ax.bar(x + (k - 1) * 0.27, p, 0.27, yerr=e, color=COLORS[k], capsize=2, label=lab)
-        ax.set_xticks(x, [SET_LABELS[n] for n in names], rotation=40, ha="right")
-        ax.minorticks_off()
-        ax.set_title(LABELS[m])
-    axes[0].set_ylabel(r"$\nu_{\max}$ recovered [\%]")
-    axes[0].legend(fontsize=9)
+    fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True, sharey="row")
+    for j, m in enumerate(("ls", "gps")):
+        for k, (key, lab) in enumerate(((m, "no prior"), (f"{m}_prior0.3", "0.3 dex prior"),
+                                        (f"{m}_prior0.1", "0.1 dex prior"))):
+            reps = [table[n][key] for n in names]
+            axes[0, j].bar(x + (k - 1) * 0.27, [100 * r["right"] for r in reps], 0.27,
+                           color=COLORS[k], label=lab)
+            med = np.array([r["bias"] for r in reps])
+            err = np.array([[r["bias"] - r["bias_lo"] for r in reps],
+                            [r["bias_hi"] - r["bias"] for r in reps]])
+            axes[1, j].errorbar(x + (k - 1) * 0.27, med, err, fmt="o", color=COLORS[k], capsize=2)
+        axes[1, j].axhline(0, color="k", lw=0.8)
+        axes[0, j].set_title(LABELS[m])
+        axes[1, j].set_xticks(x, [SET_LABELS[n] for n in names], rotation=40, ha="right")
+        for ax in axes[:, j]:
+            ax.minorticks_off()
+    axes[0, 0].set_ylabel(r"Is $\nu_{\max}$ right? [\% of oscillating]")
+    axes[1, 0].set_ylabel(r"Is $\nu_{\max}$ biased? [dex]" "\n" r"median, 16--84\%")
+    axes[0, 0].set_ylim(0, 100)
+    axes[0, 0].legend(fontsize=9)
     fig.tight_layout()
     fig.savefig(FIGURES / "q08_misspecification_priors.pdf")
     plt.close(fig)
 
 
 def fig_classes(table):
-    """q09: detection rate by true class, realistic mix, per method."""
-    row = table["classes"]
-    classes = list(row["det_gps"])
+    """q09: the fraction of each true class claimed to oscillate, realistic mix, per method."""
+    row = table["classes"]["claimed"]
+    classes = list(row["gps"])
     x = np.arange(len(classes))
     fig, ax = plt.subplots(figsize=(8, 3.8))
     for k, m in enumerate(METHODS):
-        p = [100 * row[f"det_{m}"][c][0] for c in classes]
-        e = [100 * row[f"det_{m}"][c][1] for c in classes]
-        ax.bar(x + (k - 1.5) * 0.2, p, 0.2, yerr=e, color=COLORS[k], capsize=2, label=LABELS[m])
-    ax.set_xticks(x, [f"{c.replace('_', ' ')} ({row['det_gps'][c][2]})" for c in classes])
+        p = [100 * row[m][c][0] / row[m][c][1] for c in classes]
+        ax.bar(x + (k - 1.5) * 0.2, p, 0.2, color=COLORS[k], label=LABELS[m])
+    ax.set_xticks(x, [f"{c.replace('_', ' ')} ({row['gps'][c][1]})" for c in classes])
     ax.minorticks_off()
-    ax.set_ylabel(r"detected [\%]")
+    ax.set_ylim(0, 100)
+    ax.set_title("fraction of each true class claimed to oscillate")
+    ax.set_ylabel(r"claimed to oscillate [\% of class]")
     ax.legend(fontsize=9, ncol=2)
     fig.tight_layout()
     fig.savefig(FIGURES / "q09_misspecification_classes.pdf")

@@ -15,7 +15,8 @@ The per-star term can only absorb drifts slower than about T/M (the likelihood n
 this study measures how much of study 07's 200-day drift it removes before the population node of
 M5b.
 
-Cached results: data/drift_terms.pkl (--rerun). Figure d01; numbers \\drift... in notes/numbers.tex.
+Cached results: data/drift_terms.pkl (--rerun). Figure d01, table notes/tables/drift_terms.tex,
+numbers \\drift... in notes/numbers.tex (study_support's four-number report).
 """
 import os
 
@@ -27,10 +28,18 @@ import sys
 import time
 from multiprocessing import Pool
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import logsumexp
-from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
+from study_support import (
+    DATA,
+    FIGURES,
+    TABLES,
+    bias_macro,
+    oscillation_report,
+    replace_numbers,
+    report_figure,
+    report_table,
+)
 
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
 from gaia_asteroseismology.observations.unit_conversions import reference_flux
@@ -45,7 +54,6 @@ from gaia_asteroseismology.star_inference.object_nuisance import (
 )
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.monte_carlo import worker_count
-from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 
 CACHE = DATA / "drift_terms.pkl"
 SET_DIR = DATA / "misspecification"
@@ -133,13 +141,10 @@ def col(res, key):
     return np.array([r[key] for r in res])
 
 
-def rates(res, lam, f):
-    cls = col(res, "cls")
-    const, solar = cls == "constant", cls == "solar_like"
-    rec = numax_recovered(f[solar], col(res, "numax")[solar], col(res, "dnu")[solar],
-                          col(res, "T")[solar])
-    return (float(np.mean(lam[const] > THRESHOLD)), float(np.mean(lam[solar] > THRESHOLD)),
-            float(np.mean(rec)))
+def report(res, lam, f):
+    """The four numbers of one set (study_support.oscillation_report)."""
+    return oscillation_report(col(res, "cls") == "solar_like", lam > THRESHOLD, f,
+                              col(res, "numax"), col(res, "dnu"), col(res, "T"))
 
 
 def main():
@@ -150,47 +155,37 @@ def main():
         results = run_all()
         CACHE.write_bytes(pickle.dumps(results))
 
-    print("per variant: false / true detections / recovered [%]")
+    labels = {"A": "no drift term", "drift": "per-star drift basis ($M=8$)"}
+    names = {"baseline": "none", "dose_drift_rms_0.00025": r"$2.5\times10^{-4}$",
+             "dose_drift_rms_0.0005": r"$5\times10^{-4}$", "dose_drift_rms_0.001": r"$10^{-3}$",
+             "dose_drift_rms_0.002": r"$2\times10^{-3}$"}
+    reports = {n: {v: report(res, col(res, f"{v}_lambda"), col(res, f"{v}_f")) for v in VARIANTS}
+               for n, res in results.items()}
+    for n, row in reports.items():
+        print(f"{n:28s} " + "   ".join(
+            f"{v}: {100 * r['alarm']:3.0f} {100 * r['missed']:3.0f} {100 * r['right']:3.0f} "
+            f"{r['bias']:+.2f}" for v, r in row.items()))
+    report_table(TABLES / "drift_terms.tex",
+                 [(names[n], [reports[n][v] for v in VARIANTS]) for n in SETS],
+                 first_column="drift rms", groups=["none", "per-star basis"])
+    drift_sets = [n for n, q in SETS.items() if q > 0]
+    xs = [SETS[n] for n in drift_sets]
+    report_figure(FIGURES / "d01_drift_terms.pdf", xs, r"drift rms $\sigma_d$",
+                  {labels[v]: [reports[n][v] for n in drift_sets] for v in VARIANTS},
+                  baseline={labels[v]: reports["baseline"][v] for v in VARIANTS},
+                  xticklabels=[f"{x:g}" for x in xs], log_x=True)
     num = {}
     keys = {"baseline": "Base", "dose_drift_rms_0.00025": "A", "dose_drift_rms_0.0005": "B",
             "dose_drift_rms_0.001": "C", "dose_drift_rms_0.002": "D"}
     vkey = {"A": "None", "drift": "Basis"}
-    for name, res in results.items():
-        row = []
-        for v in VARIANTS:
-            fp, det, rec = rates(res, col(res, f"{v}_lambda"), col(res, f"{v}_f"))
-            row.append(f"{v}: {100 * fp:3.0f} {100 * det:3.0f} {100 * rec:3.0f}")
-            num[f"driftFalse{vkey[v]}{keys[name]}"] = round(100 * fp)
-            num[f"driftDet{vkey[v]}{keys[name]}"] = round(100 * det)
-            num[f"driftRec{vkey[v]}{keys[name]}"] = round(100 * rec)
-        print(f"{name:28s} " + "   ".join(row))
-    save_numbers(num)
-
-    apply_style()
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
-    qs = [q for q in SETS.values() if q > 0]
-    labels = {"A": "no drift term", "drift": "cosine basis, $M=8$"}
-    for k, v in enumerate(VARIANTS):
-        r = [rates(results[n], col(results[n], f"{v}_lambda"), col(results[n], f"{v}_f"))
-             for n, q in SETS.items() if q > 0]
-        label = labels[v]
-        for i in range(3):
-            axes[i].plot(qs, [100 * x[i] for x in r], "o-", color=COLORS[k], label=label)
-            base = rates(results["baseline"], col(results["baseline"], f"{v}_lambda"),
-                         col(results["baseline"], f"{v}_f"))
-            axes[i].axhline(100 * base[i], color=COLORS[k], ls=":", lw=0.8)
-    for ax, lab in zip(axes, (r"constant stars detected [\%]", r"solar-like stars detected [\%]",
-                              r"$\nu_{\max}$ recovered [\%]"), strict=True):
-        ax.set_xscale("log")
-        ax.set_xticks(qs, [f"{q:g}" for q in qs])
-        ax.minorticks_off()
-        ax.set_xlabel(r"drift rms $\sigma_d$")
-        ax.set_ylabel(lab)
-        ax.set_ylim(0, 100)
-    axes[0].legend(fontsize=9)
-    fig.tight_layout()
-    fig.savefig(FIGURES / "d01_drift_terms.pdf")
-    plt.close(fig)
+    for n, row in reports.items():
+        for v, r in row.items():
+            k = f"{vkey[v]}{keys[n]}"
+            num[f"driftAlarm{k}"] = round(100 * r["alarm"])
+            num[f"driftMissed{k}"] = round(100 * r["missed"])
+            num[f"driftRight{k}"] = round(100 * r["right"])
+            num[f"driftBias{k}"] = bias_macro(r)
+    replace_numbers("drift", num)
     print(f"done in {time.time() - t0:.0f} s")
 
 

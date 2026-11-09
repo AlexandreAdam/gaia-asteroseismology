@@ -31,7 +31,8 @@ distribution of Lambda is narrow and sits near -4, so that convention puts the t
 Lambda ~ -1, where the template is not even preferred.
 Recovery: nu_max recovered by the best frequency.
 
-Cached results: data/noise_model.pkl (--rerun). Figure n01; numbers \\noise... in notes/numbers.tex.
+Cached results: data/noise_model.pkl (--rerun). Figures n01-n02, tables notes/tables/noise_model_*.tex,
+numbers \\noise... in notes/numbers.tex (study_support's four-number report).
 """
 import os
 
@@ -44,10 +45,18 @@ import time
 from dataclasses import dataclass
 from multiprocessing import Pool
 
-import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import logsumexp
-from study_support import COLORS, DATA, FIGURES, apply_style, save_numbers
+from study_support import (
+    DATA,
+    FIGURES,
+    TABLES,
+    bias_macro,
+    oscillation_report,
+    replace_numbers,
+    report_figure,
+    report_table,
+)
 
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
 from gaia_asteroseismology.observations.unit_conversions import reference_flux
@@ -58,15 +67,14 @@ from gaia_asteroseismology.star_inference.multiband import MultibandSolver
 from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
 from gaia_asteroseismology.stars.solar_like import solar_like_kernel
 from gaia_asteroseismology.validation.monte_carlo import worker_count
-from gaia_asteroseismology.validation.recovery_metrics import numax_recovered
 
 CACHE = DATA / "noise_model.pkl"
 SET_DIR = DATA / "misspecification"
 SETS = (["baseline"] + [f"dose_error_scale_{v}" for v in ("1.1", "1.25", "1.5", "2")]
         + [f"dose_outlier_rate_{v}" for v in ("0.005", "0.01", "0.02", "0.05")])
 VARIANTS = ["V0", "V2", "V3"]
-LABELS = {"V0": "Gaussian, reported errors", "V1": "+ additive jitter",
-          "V2": "+ relative jitter (per-star scale)", "V3": "+ relative jitter + outlier mixture"}
+LABELS = {"V0": "Gaussian, reported errors", "V1": "+ additive excess",
+          "V2": "+ per-star excess (relative)", "V3": "+ excess + outlier mixture"}
 RATIO = (1.0, 1.4, 0.8)
 Q_TEMPLATE = 20.0
 AMPLITUDES = np.array([0.5, 1.0, 2.0, 4.0])          # x median G error (screen)
@@ -214,15 +222,12 @@ def col(res, key):
 THRESHOLD = 3.0
 
 
-def rates(res, v, threshold=THRESHOLD):
+def report(res, v):
+    """The four numbers of one set for one variant (study_support.oscillation_report)."""
     cls = col(res, "cls")
-    const, solar = cls == "constant", cls == "solar_like"
-    fp = float(np.mean(col(res, f"{v}_lambda")[const] > threshold))
-    det = float(np.mean(col(res, f"{v}_lambda")[solar] > threshold))
-    nu = col(res, "numax")[solar]
-    rec = float(np.mean(numax_recovered(col(res, f"{v}_f")[solar], nu, col(res, "dnu")[solar],
-                                        col(res, "T")[solar])))
-    return fp, rec, det, int(const.sum()), int(solar.sum())
+    return oscillation_report(cls == "solar_like", col(res, f"{v}_lambda") > THRESHOLD,
+                              col(res, f"{v}_f"), col(res, "numax"), col(res, "dnu"),
+                              col(res, "T"))
 
 
 def main():
@@ -241,54 +246,48 @@ def main():
     if "--add-v4" in sys.argv:
         results = add_v4(results)
         CACHE.write_bytes(pickle.dumps(results))
-    base = results["baseline"]
-    const = col(base, "cls") == "constant"
-    thr95 = {v: float(np.percentile(col(base, f"{v}_lambda")[const], 95)) for v in VARIANTS}
-    table = {name: {v: rates(res, v) for v in VARIANTS} for name, res in results.items()}
-    print(f"threshold Lambda > {THRESHOLD}; baseline 95th percentiles:",
-          {v: round(x, 1) for v, x in thr95.items()})
-    print(f"{'set':26s} " + "  ".join(f"{v}: false det  rec" for v in VARIANTS))
-    for name, row in table.items():
-        print(f"{name:26s} " + "  ".join(
-            f"   {100 * row[v][0]:3.0f} {100 * row[v][2]:3.0f} {100 * row[v][1]:4.0f}"
-            for v in VARIANTS))
+    reports = {name: {v: report(res, v) for v in VARIANTS} for name, res in results.items()}
+    print(f"claimed to oscillate: Lambda > {THRESHOLD}")
+    print(f"{'set':26s} " + "   ".join(f"{v}: alarms missed right bias" for v in VARIANTS))
+    for name, row in reports.items():
+        print(f"{name:26s} " + "   ".join(
+            f"{100 * row[v]['alarm']:5.0f} {100 * row[v]['missed']:6.0f} "
+            f"{100 * row[v]['right']:5.0f} {row[v]['bias']:+5.2f}" for v in VARIANTS))
+
+    scale_sets = ["baseline"] + SETS[1:5]
+    out_sets = ["baseline"] + SETS[5:]
+    short = {"V0": "Gaussian", "V2": "+ excess", "V3": "+ excess + mixture"}
+    labels = {"baseline": "none", **{f"dose_error_scale_{v}": f"$s={v}$"
+                                     for v in ("1.1", "1.25", "1.5", "2")},
+              **{f"dose_outlier_rate_{v}": f"$\\epsilon={100 * float(v):g}\\%$"
+                 for v in ("0.005", "0.01", "0.02", "0.05")}}
+    for names, stem, head in ((scale_sets, "noise_model_scale", "error scale"),
+                              (out_sets, "noise_model_outliers", "outlier rate")):
+        report_table(TABLES / f"{stem}.tex",
+                     [(labels[n], [reports[n][v] for v in VARIANTS]) for n in names],
+                     first_column=head, groups=[short[v] for v in VARIANTS])
+    report_figure(FIGURES / "n01_noise_model_scale.pdf", [1.0, 1.1, 1.25, 1.5, 2.0],
+                  "error scale $s$ (true errors / reported)",
+                  {LABELS[v]: [reports[n][v] for n in scale_sets] for v in VARIANTS})
+    report_figure(FIGURES / "n02_noise_model_outliers.pdf", [0.0, 0.005, 0.01, 0.02, 0.05],
+                  r"outlier rate $\epsilon$",
+                  {LABELS[v]: [reports[n][v] for n in out_sets] for v in VARIANTS})
 
     num = {}
     keys = {"baseline": "Base", "dose_error_scale_1.1": "ScaleA", "dose_error_scale_1.25": "ScaleB",
             "dose_error_scale_1.5": "ScaleC", "dose_error_scale_2": "ScaleD",
             "dose_outlier_rate_0.005": "OutA", "dose_outlier_rate_0.01": "OutB",
             "dose_outlier_rate_0.02": "OutC", "dose_outlier_rate_0.05": "OutD"}
-    vkey = {"V0": "Gauss", "V1": "Add", "V2": "Rel", "V3": "Mix"}
-    for name, row in table.items():
+    vkey = {"V0": "Gauss", "V2": "Rel", "V3": "Mix"}
+    for name, row in reports.items():
         for v in VARIANTS:
-            num[f"noiseFalse{vkey[v]}{keys[name]}"] = round(100 * row[v][0])
-            num[f"noiseRec{vkey[v]}{keys[name]}"] = round(100 * row[v][1])
-            num[f"noiseDet{vkey[v]}{keys[name]}"] = round(100 * row[v][2])
-    for v in VARIANTS:
-        num[f"noiseNullPct{vkey[v]}"] = round(thr95[v], 1)
-    save_numbers(num)
-
-    apply_style()
-    fig, axes = plt.subplots(3, 2, figsize=(12, 10), sharey="row")
-    scale_sets = ["baseline"] + SETS[1:5]
-    out_sets = ["baseline"] + SETS[5:]
-    xs = ([1.0, 1.1, 1.25, 1.5, 2.0], [0.0, 0.005, 0.01, 0.02, 0.05])
-    for j, (names, x, xl) in enumerate(((scale_sets, xs[0], "error scale $s$"),
-                                        (out_sets, xs[1], r"outlier rate $\epsilon$"))):
-        for k, v in enumerate(VARIANTS):
-            for i, idx in enumerate((0, 2, 1)):
-                axes[i, j].plot(x, [100 * table[n][v][idx] for n in names], "o-",
-                                color=COLORS[k], label=LABELS[v])
-        axes[2, j].set_xlabel(xl)
-    axes[0, 0].set_ylabel(r"constant stars detected [\%]")
-    axes[1, 0].set_ylabel(r"solar-like stars detected [\%]")
-    axes[2, 0].set_ylabel(r"$\nu_{\max}$ recovered [\%]")
-    axes[0, 0].legend(fontsize=8)
-    for ax in axes.ravel():
-        ax.set_ylim(0, 100)
-    fig.tight_layout()
-    fig.savefig(FIGURES / "n01_noise_model_doses.pdf")
-    plt.close(fig)
+            r = row[v]
+            k = f"{vkey[v]}{keys[name]}"
+            num[f"noiseAlarm{k}"] = round(100 * r["alarm"])
+            num[f"noiseMissed{k}"] = round(100 * r["missed"])
+            num[f"noiseRight{k}"] = round(100 * r["right"])
+            num[f"noiseBias{k}"] = bias_macro(r)
+    replace_numbers("noise", num)
     print(f"done in {time.time() - t0:.0f} s")
 
 

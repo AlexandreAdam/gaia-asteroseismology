@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
 - **Next task:** M5.4 (signal models and per-class evidences; amplitude by Laplace, Q and Δν marginalised; screen and refine; `LikelihoodGrid`)
-- **Last updated:** 2026-11-08
+- **Last updated:** 2026-11-09
 
 ## Goals
 
@@ -346,17 +346,21 @@ motivation of each choice, with pointers to the module and its tests.
   self-challenge sets and the DR3 epoch fixture (was M3.6).
 - [ ] M5.6 Validation study: study 07 re-run with the M5 pipeline, class-probability calibration,
   prior sensitivity; "Remedies tested" in the misspecification note. **Reporting (your request):**
-  simpler metrics and plots, chosen so the algorithm's bias can be read directly, not
-  "constant stars detected":
-  - *estimates against truth*: ν̂max vs νmax (log–log scatter with the 1:1 line) per set, and the
-    residual log(ν̂max/νmax) with its median (the bias) and robust scatter, also against νmax, sky
-    position and G; the same for Δν;
+  the standard set in place since 2026-11-09 (`studies/study_support.py`: `oscillation_report`,
+  `report_table`, `report_figure`; used by studies 07, 09–11 and both notes) is kept and extended:
+  - *the four numbers per set*, with counts and denominators ("3/63 (5%)"): **false alarms**
+    (non-oscillating stars claimed to oscillate ÷ non-oscillating), **missed** (oscillating not
+    claimed ÷ oscillating), **νmax right** (|ν̂−ν| < max(1.5Δν, 2/T) ÷ oscillating), **νmax bias**
+    (median log10(ν̂max/νmax) over oscillating stars, with the 16–84% range); one 2 × 2 figure per
+    experiment ("Does it invent oscillations? / miss real ones? / Is νmax right? / biased?");
+  - *estimates against truth*: ν̂max vs νmax (log–log scatter with the 1:1 line) per set, the bias
+    also against νmax, sky position and G; the same for Δν;
   - *interval coverage*: the fraction of stars whose 68 % (and 95 %) interval contains the truth, by
     set, so over- or under-confidence shows as a single number per set;
   - *classification*: a confusion matrix (true class × assigned class) with counts, and reliability
-    diagrams (stated class probability vs observed frequency) instead of detection thresholds;
-  - every rate named for what it is (false-positive rate, completeness), with its denominator, and
-    each figure captioned with the one sentence it supports.
+    diagrams (stated class probability vs observed frequency); once classes have probabilities,
+    "claimed to oscillate" is the assigned class instead of a threshold;
+  - each figure captioned with the one sentence it supports.
 
 ### Decision points carried into M5 and later
 From `notes/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can

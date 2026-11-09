@@ -112,7 +112,7 @@ Laplace's method; the outlier indicators by EM (M5.2, M5.4).
 
 \begin{physics}
 Each part answers a failure measured in the misspecification note: the error scale and jitter
-(false detections from underestimated errors), the outlier mixture (spikes and foreign fluxes), the
+(false alarms from underestimated errors), the outlier mixture (spikes and foreign fluxes), the
 scan-angle harmonics (blends), the drift basis (shared calibration drifts), the free amplitude (the
 plug-in excess variance that turned noise into signal), $Q$ marginalised (a fixed $Q$ biases, a
 maximised one overfits), the band ratios (colour separates stellar from instrumental signals).
@@ -349,7 +349,7 @@ term: the same stopgap as a per-star drift basis. Whether an excess is still nee
 are calibrated, and what it costs when they are \emph{mis}calibrated, is open. A miscalibration study will
 decide it (PLAN.md, DP15): draw data with a known $s_b$ and sky jitter map, analyse them with the instrument
 terms right, too small, too large or with the wrong map, with and without a per-star excess, and measure false
-detections, recovery, and whether the excess absorbs real signal. Until then the excess is off by default.
+alarms, missed oscillators, $\numax$ bias, and whether the excess absorbs real signal. Until then the excess is off by default.
 
 \paragraph{Why the amplitude must be free.} With a jitter but a plug-in amplitude (the excess
 variance of Eq.~(8) of the misspecification note) the excess would still be handed to the modes. With a
@@ -447,40 +447,68 @@ and the template is compared with a constant star under the \emph{same} noise mo
 The evaluation has the two stages of the M5 design: a screen over the frequency grid with coarse jitter and
 amplitude grids, then a refine at the best frequency with fine ones (jitter in steps of $0.125$, amplitude in
 steps of $2^{1/4}$); for V3, one EM at the best coarse point, then $\gamma$ held fixed over the fine grids.
-A star is detected when $\Lambda>3$, an evidence ratio of about 20.
+A star is \emph{claimed to oscillate} when $\Lambda>3$, an evidence ratio of about 20.
 
-\begin{center}
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{How the studies report results}]
+Every set mixes stars that oscillate (solar-like, 80\%) and stars that do not (constant, 20\%). Four
+numbers answer four questions, each with its denominator:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{false alarms}: of the stars that do \emph{not} oscillate, the fraction claimed to oscillate.
+  \emph{Does the method invent oscillations?} Ideally 0.
+\item \textbf{missed}: of the stars that oscillate, the fraction \emph{not} claimed. \emph{Does it miss real
+  ones?} Some are missed honestly: their modes are below the noise.
+\item \textbf{$\numax$ right}: of the stars that oscillate, the fraction whose best $\hat\nu_{\max}$ is within
+  $\max(1.5\Delta\nu,\,2/T)$ of the truth. \emph{Is $\numax$ right?}
+\item \textbf{$\numax$ bias}: over the stars that oscillate, the median of $\log_{10}(\hat\nu_{\max}/\numax)$
+  in dex, with its 16--84\% range in brackets. \emph{Is $\numax$ pushed one way?} $+0.3$ dex is a factor 2
+  too high. The median says where most stars land; the range shows the minority on a wrong peak.
+\end{itemize}
+Tables give counts (``3/63 (5\%)''); figures show the same four numbers in a $2\times2$ layout.
+\end{tcolorbox}
+
+\paragraph{Reading the baseline.} Even with no misspecification the median bias is zero but the 16\%
+point is near $-0.65$ dex: about a third of the oscillators are found on a lower-frequency peak, a window
+alias or granulation (``$\numax$ right'' is \noiseRightRelBase\%). That is the starting point every dose is
+compared with.
+
+\begin{table}[!htbp]
+\centering
 \small
-\begin{tabular}{lccc}
-\toprule
-& \multicolumn{3}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
-set & V0 Gaussian & V2 + relative excess & V3 + excess + mixture \\
-\midrule
-baseline & \noiseFalseGaussBase/\noiseDetGaussBase/\noiseRecGaussBase & \noiseFalseRelBase/\noiseDetRelBase/\noiseRecRelBase & \noiseFalseMixBase/\noiseDetMixBase/\noiseRecMixBase \\
-errors $\times1.1$ & \noiseFalseGaussScaleA/\noiseDetGaussScaleA/\noiseRecGaussScaleA & \noiseFalseRelScaleA/\noiseDetRelScaleA/\noiseRecRelScaleA & \noiseFalseMixScaleA/\noiseDetMixScaleA/\noiseRecMixScaleA \\
-errors $\times1.25$ & \noiseFalseGaussScaleB/\noiseDetGaussScaleB/\noiseRecGaussScaleB & \noiseFalseRelScaleB/\noiseDetRelScaleB/\noiseRecRelScaleB & \noiseFalseMixScaleB/\noiseDetMixScaleB/\noiseRecMixScaleB \\
-errors $\times1.5$ & \noiseFalseGaussScaleC/\noiseDetGaussScaleC/\noiseRecGaussScaleC & \noiseFalseRelScaleC/\noiseDetRelScaleC/\noiseRecRelScaleC & \noiseFalseMixScaleC/\noiseDetMixScaleC/\noiseRecMixScaleC \\
-errors $\times2$ & \noiseFalseGaussScaleD/\noiseDetGaussScaleD/\noiseRecGaussScaleD & \noiseFalseRelScaleD/\noiseDetRelScaleD/\noiseRecRelScaleD & \noiseFalseMixScaleD/\noiseDetMixScaleD/\noiseRecMixScaleD \\
-outliers 0.5\% & \noiseFalseGaussOutA/\noiseDetGaussOutA/\noiseRecGaussOutA & \noiseFalseRelOutA/\noiseDetRelOutA/\noiseRecRelOutA & \noiseFalseMixOutA/\noiseDetMixOutA/\noiseRecMixOutA \\
-outliers 1\% & \noiseFalseGaussOutB/\noiseDetGaussOutB/\noiseRecGaussOutB & \noiseFalseRelOutB/\noiseDetRelOutB/\noiseRecRelOutB & \noiseFalseMixOutB/\noiseDetMixOutB/\noiseRecMixOutB \\
-outliers 2\% & \noiseFalseGaussOutC/\noiseDetGaussOutC/\noiseRecGaussOutC & \noiseFalseRelOutC/\noiseDetRelOutC/\noiseRecRelOutC & \noiseFalseMixOutC/\noiseDetMixOutC/\noiseRecMixOutC \\
-outliers 5\% & \noiseFalseGaussOutD/\noiseDetGaussOutD/\noiseRecGaussOutD & \noiseFalseRelOutD/\noiseDetRelOutD/\noiseRecRelOutD & \noiseFalseMixOutD/\noiseDetMixOutD/\noiseRecMixOutD \\
-\bottomrule
-\end{tabular}
-\end{center}
+\input{tables/noise_model_scale.tex}
+\caption{Study 09, the error-scale doses (errors $s$ times larger than reported); $\Lambda>3$.}
+\label{tab:noisescale}
+\end{table}
 
-With the excess and the mixture, false detections stay at 0--5\% at every dose (0\% at the baseline), and
-$\numax$ recovery returns to within a few points of the baseline. The Gaussian model ``detected'' almost every
-solar-like star under misdescribed noise because it was detecting the noise. With the noise modelled, fewer
-solar-like stars pass $\Lambda>3$ when the errors are twice the reported ones: that is the honest loss of
-signal-to-noise, not a failure.
+\begin{table}[!htbp]
+\centering
+\small
+\input{tables/noise_model_outliers.tex}
+\caption{Study 09, the outlier-rate doses; $\Lambda>3$.}
+\label{tab:noiseout}
+\end{table}
+
+With the excess and the mixture, false alarms stay at 0--5\% at every dose (\noiseAlarmMixBase\% at the
+baseline), and the median $\numax$ bias stays at about $-0.01$ dex. The Gaussian model fails in the way the
+bias column makes plain: at 2\% outliers it raises false alarms to \noiseAlarmGaussOutC\% and pushes
+$\numax$ up by \noiseBiasGaussOutC\ dex, only \noiseRightGaussOutC\% right; with errors twice the reported
+ones the bias is \noiseBiasGaussScaleD\ dex. It ``found'' oscillations at high frequency because the
+unmodelled noise is white, and white noise looks like power at every frequency. With the noise modelled, more
+oscillators are missed when the errors are twice the reported ones (\noiseMissedMixScaleD\%, against
+\noiseMissedMixBase\% at the baseline): that is the honest loss of signal-to-noise, not a failure.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=0.85\textwidth]{n01_noise_model_doses.pdf}
-\caption{Study 09. False detections (top), true detections (middle) and $\numax$ recovery (bottom) against
-the error scale (left) and the outlier rate (right), for the three noise models; $\Lambda>3$.}
-\label{fig:noisedoses}
+\includegraphics[width=0.9\textwidth]{n01_noise_model_scale.pdf}
+\caption{Study 09, against the error scale: false alarms, missed oscillators, $\numax$ right and $\numax$
+bias (median, band: 16--84\%), for the three noise models; $\Lambda>3$.}
+\label{fig:noisescale}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{n02_noise_model_outliers.pdf}
+\caption{Study 09, against the outlier rate; as Fig.~\ref{fig:noisescale}.}
+\label{fig:noiseout}
 \end{figure}
 
 \subsection{Three lessons from the runs that failed}
@@ -488,11 +516,11 @@ The table above is the third run. The first two did not reach the baseline, and 
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item \textbf{A nuisance parameter needs a fine grid where the decision is made.} With the jitter on four values
   ($\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between two grid points. The constant
-  model could not match the variance; the template's free amplitude filled the gap, and false detections stayed
+  model could not match the variance; the template's free amplitude filled the gap, and false alarms stayed
   at 30--45\%. The fine grid of the refine removed it. A grid coarser than the posterior of a nuisance
   parameter acts as a misspecification of its own.
 \item \textbf{Outliers come back through any step that is not robust.} The second run still had 34--70\%
-  false detections on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
+  false alarms on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
   70 nats at its lowest frequency: each band had been centred on its weighted mean, which a single foreign flux
   with a small error drags. The three bands then disagreed by constant offsets that the constant model cannot
   absorb and the slowest template mode partly can. Centring on the error-weighted median fixed it. The pipeline
@@ -501,7 +529,7 @@ The table above is the third run. The first two did not reach the baseline, and 
 \item \textbf{With marginalised noise, calibrate detection on evidence, not on a percentile.} Study~07 set its
   threshold at the 95th percentile of the baseline's constant stars. With the noise marginalised, that null
   distribution is narrow and centred near $\Lambda\approx-4$, so the percentile falls at $\Lambda\approx$
-  \noiseNullPctRel: a star counted as detected when the template was merely not much worse than a constant, and
+  $-0.8$: a star claimed to oscillate when the template was merely not much worse than a constant, and
   two nats of shift flipped many stars. An evidence threshold ($\Lambda>3$) is stable; in the full pipeline it
   is replaced by class probabilities (M5.4, M5b).
 \end{enumerate}
@@ -512,7 +540,7 @@ component is much broader than the noise, not its exact width.
 
 \paragraph{What the variants were standing in for.} V2 and V3 marginalise a per-star \emph{relative} excess
 $\eta$, which on these multiplicative doses plays the role of the error scale $s_b$; the first run also tried an
-additive excess, which did worse here (at errors $\times2$, 30\% false detections against 93\% at the percentile
+additive excess, which did worse here (at errors $\times2$, 30\% false alarms against 93\% at the percentile
 threshold). In the final model both roles move to the instrument: $s_b$ (relative) and $j(\Omega,G)$ (additive),
 fitted from all stars in M5b. What study 09 establishes is that once the noise variance is right, by whatever
 means, the doses come back to the baseline.
@@ -554,7 +582,7 @@ relative excess of Sec.~\ref{sec:noise} marginalised, per-band offsets marginali
 the blend columns: none, columns with a narrow prior ($\tau=0.003$), columns with a broad prior
 ($\tau=0.03$). The constant star of the comparison carries the same columns, so that
 $\Lambda=\log p(y\mid\text{template})-\log p(y\mid\text{constant})$ compares like with like (the shared
-nuisance rule, DP9). Detection: $\Lambda>3$.
+nuisance rule, DP9). A star is claimed to oscillate when $\Lambda>3$; the results use the four numbers of Sec.~\ref{sec:noise_results}.
 
 Instead of inventing a model for Gaia's diagnostic, the flag is treated as catching companions above an
 unknown flux ratio $q_{\rm det}$. Since each set has one $q$, the options are combinations of the variants:
@@ -565,57 +593,48 @@ unknown flux ratio $q_{\rm det}$. Since each set has one $q$, the options are co
 \end{itemize}
 
 \subsection{Results}
-\begin{center}
+\begin{table}[!htbp]
+\centering
 \small
-\begin{tabular}{lccc}
-\toprule
-& \multicolumn{3}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
-set & no columns & $\tau=0.003$ & $\tau=0.03$ \\
-\midrule
-baseline (no blends) & \blendFalseNoneBase/\blendDetNoneBase/\blendRecNoneBase & \blendFalseFloorBase/\blendDetFloorBase/\blendRecFloorBase & \blendFalseBroadBase/\blendDetBroadBase/\blendRecBroadBase \\
-$q=0.02$ & \blendFalseNoneQA/\blendDetNoneQA/\blendRecNoneQA & \blendFalseFloorQA/\blendDetFloorQA/\blendRecFloorQA & \blendFalseBroadQA/\blendDetBroadQA/\blendRecBroadQA \\
-$q=0.05$ & \blendFalseNoneQB/\blendDetNoneQB/\blendRecNoneQB & \blendFalseFloorQB/\blendDetFloorQB/\blendRecFloorQB & \blendFalseBroadQB/\blendDetBroadQB/\blendRecBroadQB \\
-$q=0.1$ & \blendFalseNoneQC/\blendDetNoneQC/\blendRecNoneQC & \blendFalseFloorQC/\blendDetFloorQC/\blendRecFloorQC & \blendFalseBroadQC/\blendDetBroadQC/\blendRecBroadQC \\
-$q=0.3$ & \blendFalseNoneQD/\blendDetNoneQD/\blendRecNoneQD & \blendFalseFloorQD/\blendDetFloorQD/\blendRecFloorQD & \blendFalseBroadQD/\blendDetBroadQD/\blendRecBroadQD \\
-\bottomrule
-\end{tabular}
-\end{center}
+\input{tables/blend_terms_variants.tex}
+\caption{Study 10, per set and variant: no blend columns, columns with a narrow prior ($\tau=0.003$), with a
+broad prior ($\tau=0.03$); $\Lambda>3$.}
+\label{tab:blendvariants}
+\end{table}
 
-\begin{center}
+\begin{table}[!htbp]
+\centering
 \small
-\begin{tabular}{lcccc}
-\toprule
-mean false detections over the blend sets & $q_{\rm det}=0.02$ & $0.05$ & $0.1$ & $0.3$ \\
-\midrule
-no columns & 64\% & 64\% & 64\% & 64\% \\
-flag-only & 3\% & 15\% & 29\% & 49\% \\
-every star, IPD prior & 3\% & 4\% & 14\% & 27\% \\
-every star, broad prior & 3\% & 3\% & 3\% & 3\% \\
-\bottomrule
-\end{tabular}
-\end{center}
+\input{tables/blend_terms_options.tex}
+\caption{Study 10, the options of the M5 design: the four blend sets pooled, for each sensitivity
+$q_{\rm det}$ assumed for the image diagnostics.}
+\label{tab:blendoptions}
+\end{table}
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=\textwidth]{b01_blend_terms.pdf}
-\caption{Study 10. False detections (left), true detections (middle) and $\numax$ recovery (right) against the
-companion's flux ratio, for the three variants; dotted: the baseline (no blends) of each variant.}
+\includegraphics[width=0.9\textwidth]{b01_blend_terms.pdf}
+\caption{Study 10, against the companion's flux ratio: the four numbers for the three variants; dotted: the
+baseline (no blends) of each variant.}
 \label{fig:blends}
 \end{figure}
 
 \subsection{Reading}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{Without columns, blends are the largest source of false detections we have measured}
-  (49--79\%), and they cost $\numax$ recovery on real oscillators too (25--48\% against 64\%), because the
-  false peaks compete with the real ones.
+\item \textbf{Without columns, blends are the largest source of false alarms we have measured}
+  (49--79\%), and they cost real oscillators too: $\numax$ right drops to 25--48\% (64\% without blends),
+  because the blend's peaks at the scanning-law frequencies compete with the real ones. The median bias stays
+  small ($-0.01$ to $-0.09$ dex) but its 84\% point climbs to $+0.6$ dex: a minority of oscillators are put on
+  the blend's frequencies.
 \item \textbf{A broad prior on every star removes them, whatever the diagnostics' sensitivity}, and restores
-  recovery on blended stars to 47--59\%. Its price falls on clean stars: recovery \blendRecNoneBase\ $\to$
-  \blendRecBroadBase\% (about two standard errors) and detection \blendDetNoneBase\ $\to$ \blendDetBroadBase\%,
+  $\numax$ right on blended stars to 47--59\%, with a median bias of $-0.01$ dex. Its price falls on clean
+  stars: $\numax$ right \blendRightNoneBase\ $\to$ \blendRightBroadBase\% (about two standard errors) and missed
+  \blendMissedNoneBase\ $\to$ \blendMissedBroadBase\%,
   because 36 columns with power at the scanning-law frequencies absorb part of any real signal there and
   charge an Occam factor everywhere.
 \item \textbf{A narrow prior only absorbs the faintest companions.} The options that rely on the flag for the
   rest are only as good as the flag, and the flag's sensitivity to faint companions is the unknown.
-\item \textbf{At $q=0.3$ even $\tau=0.03$ is too narrow} (\blendFalseBroadQD\% false detections): the
+\item \textbf{At $q=0.3$ even $\tau=0.03$ is too narrow} (\blendAlarmBroadQD\% false alarms): the
   harmonic amplitudes of a strong blend exceed the prior. A strong blend is also the case the diagnostics flag
   most reliably, so the diagnostics are most useful to \emph{widen} the prior, not to switch columns off.
 \end{enumerate}
@@ -700,35 +719,29 @@ $d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
 \subsection{What a per-star drift term buys (study 11)}
 Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
 and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
-the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$:
-\begin{center}
+the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$
+(Table~\ref{tab:drift}, Fig.~\ref{fig:drift}).
+\begin{table}[!htbp]
+\centering
 \small
-\begin{tabular}{lcc}
-\toprule
-& \multicolumn{2}{c}{false detections / true detections / $\numax$ recovered [\%]}\\
-drift rms $\sigma_d$ & no drift term & drift basis, $M=8$ \\
-\midrule
-none (baseline) & \driftFalseNoneBase/\driftDetNoneBase/\driftRecNoneBase & \driftFalseBasisBase/\driftDetBasisBase/\driftRecBasisBase \\
-$2.5\times10^{-4}$ & \driftFalseNoneA/\driftDetNoneA/\driftRecNoneA & \driftFalseBasisA/\driftDetBasisA/\driftRecBasisA \\
-$5\times10^{-4}$ & \driftFalseNoneB/\driftDetNoneB/\driftRecNoneB & \driftFalseBasisB/\driftDetBasisB/\driftRecBasisB \\
-$10^{-3}$ & \driftFalseNoneC/\driftDetNoneC/\driftRecNoneC & \driftFalseBasisC/\driftDetBasisC/\driftRecBasisC \\
-$2\times10^{-3}$ & \driftFalseNoneD/\driftDetNoneD/\driftRecNoneD & \driftFalseBasisD/\driftDetBasisD/\driftRecBasisD \\
-\bottomrule
-\end{tabular}
-\end{center}
-The basis costs nothing on clean stars and removes the few false detections of small drifts. From
-$\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (43\% and 100\% false
-detections), as the timescale argument above predicts. Real modes are hardly affected either way: the drift
-fakes detections at the lowest frequencies but does not move the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
+\input{tables/drift_terms.tex}
+\caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
+\label{tab:drift}
+\end{table}
+The basis costs nothing on clean stars and removes the few false alarms of small drifts. From
+$\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (\driftAlarmBasisC\% and \driftAlarmBasisD\% false
+alarms), as the timescale argument above predicts. Real modes are hardly affected either way: $\numax$ right stays at 54--65\% and the median bias
+at $-0.01$ dex, because the drift invents power at the lowest frequencies of quiet stars but does not move
+the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
 term and must be learned as one curve from all stars, the population node $d_b(t)$ of M5b, then subtracted
 from every star as an input. Until then, a drift above $\approx5\times10^{-4}$ in real data would show up as a
-pile of false low-$\numax$ detections.
+pile of false alarms at low $\numax$.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=\textwidth]{d01_drift_terms.pdf}
-\caption{Study 11. False detections (left), true detections (middle) and $\numax$ recovery (right) against
-the drift's rms, with and without the per-star drift basis; dotted: the baseline (no drift).}
+\includegraphics[width=0.9\textwidth]{d01_drift_terms.pdf}
+\caption{Study 11, against the drift's rms: the four numbers with and without the per-star drift
+basis; dotted: the baseline (no drift).}
 \label{fig:drift}
 \end{figure}
 
