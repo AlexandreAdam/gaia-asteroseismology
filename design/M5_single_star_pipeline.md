@@ -203,6 +203,35 @@ doses measure (c)'s miss rate; recovery on the baseline measures the sensitivity
 simulator would need an IPD amplitude per blended star (a function of ρ and q from the window
 model), which is the missing link between Gaia's flags and our blend parameters.
 
+**Result of the experiment (study 10, 2026-11-09).** Study 07's blend doses (every star blended,
+companion flux ratio q) and its baseline, three bands, relative jitter, per-band offsets marginalised;
+false detections / true detections / νmax recovered at Λ > 3, 300 stars per set:
+
+| set | no blend columns | columns, τ = 0.003 | columns, τ = 0.03 |
+|---|---|---|---|
+| baseline (no blends) | 0 / 88 / 64 % | 0 / 86 / 61 % | 0 / 86 / 58 % |
+| q = 0.02 | 49 / 91 / 48 % | 2 / 81 / 56 % | 0 / 80 / 59 % |
+| q = 0.05 | 55 / 95 / 38 % | 40 / 89 / 46 % | 0 / 83 / 57 % |
+| q = 0.1 | 79 / 95 / 32 % | 53 / 91 / 35 % | 0 / 83 / 54 % |
+| q = 0.3 | 74 / 96 / 25 % | 71 / 93 / 29 % | 12 / 86 / 47 % |
+
+Mean false detections over the four blend sets, by option and by the (unknown) flux ratio q_det
+above which the IPD statistics flag a companion:
+
+| option | q_det = 0.02 | 0.05 | 0.1 | 0.3 |
+|---|---|---|---|---|
+| never | 64 % | 64 % | 64 % | 64 % |
+| flag-only (no columns where unflagged) | 3 % | 15 % | 29 % | 49 % |
+| every star, IPD prior (τ = 0.003 where unflagged) | 3 % | 4 % | 14 % | 27 % |
+| every star, broad prior | 3 % | 3 % | 3 % | 3 % |
+
+Reading: the broad prior on every star removes blend false detections whatever the IPD
+sensitivity, and also restores recovery on blended stars (25–48 % → 47–59 %); its price is on clean
+stars, νmax recovery 64 → 58 % (about two standard errors) and detection 88 → 86 %, plus 0.6 s per
+star. The narrow floor only absorbs the faintest companions, so "IPD prior" is only as good as the
+diagnostics' sensitivity. At q = 0.3 even τ = 0.03 is too narrow (12 % false detections): strong
+blends need a larger prior scale, which is what a flag-dependent prior can supply.
+
 ## Proposed tasks (once D1–D9 are accepted)
 - M5.0 Review and accept D1–D9; answer Q1–Q6. *Done (Q4 open until M5.3).*
 - M5.1 Spike: `marginal_likelihood.py` (Woodbury on celerite) and `multiband.py` (D3, checked against

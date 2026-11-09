@@ -12,6 +12,7 @@ nuisance_regressors           design matrix of linear systematics (field-of-view
 marginal_likelihood           Gaussian likelihoods with linear nuisance terms marginalised (Woodbury)
 multiband                     rank-1 multiband GP reduced exactly to one band
 noise_models                  error scale, jitter, outlier mixture (EM with leave-one-out residuals)
+nuisance_models               nuisance columns and priors: band offsets, scan-angle harmonics of blends
 priors                        priors on νmax (log-normal, log-uniform) as log densities on a grid
 grid_posterior                posterior on a frequency grid and its maximum
 
