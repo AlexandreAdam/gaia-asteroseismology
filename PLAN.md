@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M3, data contract (M2b done, tag `m2b`)
-- **Next task:** M3.0 (open `design/M3_data_contract.md`; re-plan M3)
+- **Next task:** M3.0 (review and accept D1–D7 of `design/M3_data_contract.md`)
 - **Last updated:** 2026-11-08
 
 ## Goals
@@ -250,19 +250,49 @@ test is updated in each task to the D6 order for the parts that exist so far.
   *Done when:* a test checks that importing every package module loads no matplotlib; tag `m2b`.
 
 ### M3 Data contract (hand-off to the colleague)
-- [ ] M3.1 File schema in `observations/` (placement: M2b Q1): HDF5 schema v1 for tiers 1–3 as in design decisions D4 and D6 (`/sources`, ragged `/epochs` with `start`/`count`, tier 2 sorted by row count with `tier1_index`, `/provenance`, unit attributes, flag bits, band enum, `schema_version`); truth and estimates files keyed by `source_id`.
-- [ ] M3.2 HDF5 storage in `observations/`: write shards, read a `LightCurveSet` (all or a slice), `build_master()` for the VDS file, `lineage(source_id)` and `load_full(source_id)`; truth and estimates. *Done when:* round-trip tests pass for one shard and for a master over three shards, and `lineage` traces a star from tier 3 back to its raw rows.
-- [ ] M3.3 File validation in `observations/` plus a CLI (`gaia-seismo validate FILE`) with clear error messages.
-- [ ] M3.4 `docs/data_format.md` (columns, units, time system, flags, what goes in truth vs data) and an example file in `examples/`.
-- [ ] M3.6 Real DR3 epoch photometry as a reader test: run `tests/data/fetch_dr3_epoch_sample.py` (DataLink returned 503 on 2026-11-07), commit the fixture, read it into a `LightCurveSet`, and pass the skipped per-transit magnitude test.
-- [ ] M3.5 Send the contract to the colleague and agree on round-1 scope (number of stars, waveform classes allowed, outlier types, what we report).
+Design document: [design/M3_data_contract.md](design/M3_data_contract.md). Decisions D1–D7 are
+*proposed*; the tasks below assume them.
+
+**Every M3 task** adds tests for what it builds, keeps the new modules D9-documented and inside
+the layering rules (`observations/` imports only the foundations), and keeps the regression tests
+green.
+
+- [ ] M3.0 Open the design document, re-plan M3, and accept D1–D7. *Done when:* the decisions are
+  accepted (or amended) and summarised in the Decisions log.
+- [ ] M3.1 `observations/file_schema.py`: schema v1 as data for the light-curve, truth and
+  estimates files (D3, D5, D6); `schema_version`, required and optional columns, dtypes, units,
+  flag bits. *Done when:* a test renders the schema tables and every required column of D3/D5 is
+  present.
+- [ ] M3.2 `observations/hdf5_files.py`: write a `LightCurveSet` and its `Source`s; read a file
+  (all stars or a slice) back into them, grouping a long table by `source_id` and building
+  `start`/`count` (D3), shifting time to our origin (D4), converting from the declared unit; read
+  and write truth and estimates tables. *Done when:* round trips preserve every
+  `(source_id, transit_id, band)`, value, unit and `f_ref`; a file with interleaved stars and no
+  offsets reads the same as a sorted one; a `time_reference_jd = 0` file reads to the same times.
+- [ ] M3.3 `observations/file_validation.py` and the CLI `gaia-seismo validate FILE`: every rule
+  of D3–D6, each failure one clear line (what, where, how to fix). *Done when:* a gallery of
+  broken files (one defect each) produces exactly the expected messages, and valid files pass.
+- [ ] M3.4 Hand-off kit: `docs/data_format.md` (prose by hand, tables generated from the schema,
+  D7), a standalone writer `examples/write_lightcurve_file.py` (numpy + h5py only), a standalone
+  copy of the validator if Q1 is answered that way, and an example light-curve + truth pair from
+  our simulator (about 20 stars, G/BP/RP, a few outliers). *Done when:* the example files and the
+  standalone writer's output validate, and the docs test passes.
+- [ ] M3.5 Real DR3 epoch photometry through the reader: run `tests/data/fetch_dr3_epoch_sample.py`
+  (DataLink returned 503 on 2026-11-07), commit the fixture, convert it to a schema-v1 file,
+  validate and read it, and pass the skipped per-transit magnitude test.
+- [ ] M3.6 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
+  stars, waveform classes, outlier types, magnitude range, bands, what is scored. *You send it;*
+  done when the scope is recorded in the design document.
+
+Moved to M8 (design M3 D2): tier 2 files, the VDS master over shards, `lineage(source_id)`,
+`load_full(source_id)`, and M1's open questions Q5–Q7.
 
 ### Later milestones (broken into tasks when we reach them)
 - **M4 Generative simulator:** `simulation/` with systematics, outliers and pluggable waveforms, writing challenge files plus a hidden truth file; a self-challenge as rehearsal.
 - **M5 Single-star pipeline end to end:** `LightCurveSet` → estimates table; decide D1 of the M2 design (`LikelihoodGrid` / `Posterior`); robust (Student-t) likelihood; joint systematics; a branch for coherent / non-solar-like waveforms.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
-- **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands), throughput at 10⁸ stars.
+- **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars.
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference:** vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data.
 
