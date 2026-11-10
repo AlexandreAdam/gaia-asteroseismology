@@ -132,6 +132,19 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   runs of D6. The misspecification note gets a "Remedies tested" section; a remedy is accepted only
   if its rows return to the baseline.
 
+- **D10 · The space of models (2026-11-09, `notes/evidence.tex`).** A mode is parametrised by its
+  frequency ν, linewidth Γ (lifetime 1/πΓ) and rms σ: the poles of the SHO, celerite's (and tinygp's)
+  native form, with Q = √((ν/Γ)² + ¼). The two degenerate limits of (ν₀, Q) become edges at finite
+  values: coherent signals on Γ = 0 (unresolved below Γ ≈ 1/πT), red noise on ν = 0 (no spectral peak
+  below ν = Γ/2). Coherent, stochastic and red-noise behaviour are posterior labels of one mode, not
+  classes; the overdamped oscillator (Q < ½) is left out. The classes are **constant**, **one mode**
+  (ν, Γ, σ) and **solar-like** (modes tied by the scaling relations). Several coherent sinusoids, and
+  red noise with a long secondary period, leave the generative model; the simulator keeps them for
+  misspecification tests, and they will be modelled if they turn out to matter. Prior volume is
+  counted in resolution elements (cells the data can tell apart); physical priors from Gaia L and
+  Teff replace that reference prior where they exist. Open: the one-mode prior until M5b, the
+  simulator's new classes, and the integration scheme and backend (CPU screen/refine or JAX full grids).
+
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
   both before M7.
@@ -147,6 +160,8 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   or competes with `sho` and `long_period` depends on the fixed points of the EM over class
   weights; M5b first builds intuition on those fixed points under the different modelling choices.
   M5 computes evidences for the five classes of the simulator only.
+  *Superseded by D10:* the one-mode class is the catch-all for single-periodicity signals; the
+  solar-like class is the only constrained one.
 - **Q6 · Drift in M5 (DP6).** *Answered:* a long-timescale term per star in every class now; the
   population node d_b(t) in M5b.
 
