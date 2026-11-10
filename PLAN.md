@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.4a (the one-mode prior in (ν, Γ, σ)); then M5.4b–f in order, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Next task:** M5.4b (simulator classes: constant, one mode in (ν, Γ, σ), solar-like); then M5.4c–f in order, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
 - **Last updated:** 2026-11-10
 
 ## Goals
@@ -342,8 +342,9 @@ motivation of each choice, with pointers to the module and its tests.
   an instrument term, learned once from all stars (M5b) and subtracted as an input.
 - [ ] M5.4 Signal models and per-class evidences (DP4, DP7 per star, DP9, DP13; closes M2 D1), on the
   space of models of D10 (`notes/evidence.tex`). Split, in this order (agreed 2026-11-10):
-  - [ ] M5.4a Decide the one-mode prior in (ν, Γ, σ), with mass on both edges, and the solar-like
-    linewidth prior (evidence note).
+  - [x] M5.4a Decide the one-mode prior: Jeffreys on (ν, Γ) (closed-form Gaussian Fisher matrix, per
+    star, reference amplitude), physical amplitude prior; solar-like priors stay physical (evidence
+    note, M5 D10).
   - [ ] M5.4b Simulator classes: constant, one mode drawn in (ν, Γ, σ), solar-like; sinusoids and
     long-period variables kept only as misspecification sets; study 07's "other classes" redefined.
   - [ ] M5.4c Signal models: the mode kernel in (ν, Γ) (celerite `ComplexTerm`), `signal_models.py`
@@ -472,6 +473,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
 | 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 | 2026-11-09 | The space of models (M5 D10): a mode is (ν, Γ, σ); coherent / stochastic / red noise are posterior labels of one mode; classes are constant, one mode and solar-like; several sinusoids and long secondary periods leave the generative model and stay in the simulator for misspecification tests; overdamped oscillators left out | The old classes overlapped: a sinusoid is an SHO at Q → ∞ and red noise one at Q → ½. In (ν, Γ) both limits are edges at finite values whose flat regions are one resolution element wide, so prior volume can be counted in models the data can tell apart |
+| 2026-11-10 | One-mode prior (M5.4a): Jeffreys on (ν, Γ), p ∝ √det F from the closed-form Gaussian Fisher matrix, per star at a reference amplitude, on 0 ≤ ν, Γ ≤ 0.2 d⁻¹; amplitude prior physical; solar-like priors stay physical | The one-mode class is the agnostic catch-all: every model the data can tell apart gets the same mass; log-uniform ranges were neither physical nor agnostic. A physical P–L prior for long-period variables can replace it in M5b by reweighting the stored cells |
 | 2026-11-09 | HPC moves ahead of M8: studies run on a Slurm cluster through autoslurm once you have configured it; a JAX port of the likelihood is considered right after M5.4 (structure fixed), ahead of M9 | Studies already take ~1 h on 18 cores; DR4 is due in December 2026; porting the likelihood before its structure settles would mean porting it twice |
 | 2026-11-09 | M5.2 noise model: relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on leave-one-out residuals, ε = 2 %, width max(10σ, 0.3); per-band offsets become marginalised nuisance columns in every class (no centring); detection judged on evidence (Λ > 3), not on a percentile of the null (study 09) | Study 09: these bring every error-scale and outlier dose of study 07 back to the baseline; a coarse jitter grid, a non-robust band centring and a percentile threshold each reintroduced false detections |
 | 2026-11-09 | Blend columns on every star (M5 Q4): scan-angle harmonics in every class with a broad default prior, widened by the IPD statistics for flagged stars; scale and slope learned in M5b | Study 10: only this option removes blend false detections whatever Gaia's flag sensitivity (3 % vs 15–49 % for flag-only); cost about 6 points of νmax recovery on clean stars and 0.6 s per star |
@@ -534,10 +536,6 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 Ideas not yet scheduled:
 - Host the large caches (`seismo_mc.pkl`, `hier_grids.pkl`) on Zenodo at publication.
 - Add a license before going public.
-- Jeffreys (reference) prior for the one-mode class, p(ν, Γ | σ) ∝ √det F with the Gaussian Fisher
-  matrix F_ij = ½ tr(C⁻¹∂_iC C⁻¹∂_jC), in JAX (M9 or later); Monte Carlo check of the outlier
-  mixture's effect. Written down in `notes/evidence.tex` ("The Jeffreys prior: written down,
-  deferred"); physical priors stay the model until then. Applied by reweighting the stored grids.
 - Joint (νmax, Δν) grid for single stars; ℓ = 1, 2 modes in the toy giants.
 - BP/RP amplitude-ratio consistency as a systematics discriminant.
 - The on-mode criterion (estimate within half a linewidth of a true mode) is written twice, in

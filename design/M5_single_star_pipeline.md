@@ -140,12 +140,14 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   classes; the overdamped oscillator (Q < ½) is left out. The classes are **constant**, **one mode**
   (ν, Γ, σ) and **solar-like** (modes tied by the scaling relations). Several coherent sinusoids, and
   red noise with a long secondary period, leave the generative model; the simulator keeps them for
-  misspecification tests, and they will be modelled if they turn out to matter. Priors stay
-  physical (the simulator's own, D6); counting prior volume in resolution elements (cells the data can
-  tell apart) is how the note reads them, and the Jeffreys prior that makes it exact is written down
-  and deferred (PLAN parking lot). Open: the one-mode prior's physical form in (ν, Γ) with mass on both
-  edges, the simulator's new classes, and the integration scheme and backend (CPU screen/refine or JAX
-  full grids).
+  misspecification tests, and they will be modelled if they turn out to matter. Priors (2026-11-10):
+  physical for the solar-like class (D6); for the one-mode class, the agnostic catch-all, the
+  Jeffreys prior on (ν, Γ), p ∝ √det F with the closed-form Gaussian Fisher matrix
+  F_ij = ½ tr(C⁻¹∂_iC C⁻¹∂_jC), computed per star in numpy at a reference amplitude on
+  0 ≤ ν, Γ ≤ 0.2 d⁻¹, with a physical amplitude prior (0.3 dex about the amplitude relation). The
+  simulator draws one-mode stars from each star's Jeffreys prior (calibration) or from a fixed broad
+  distribution (robustness). Open: the simulator's new classes (M5.4b), and the integration scheme and
+  backend (M5.4d).
 
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),

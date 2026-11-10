@@ -68,10 +68,10 @@ variability sit where the seismic scaling relations put it? Several sinusoids, a
 secondary period, leave the generative model; the simulator keeps them for misspecification tests.
 
 \medskip
-\textbf{Priors} stay physical (the simulator's own, design D6). Counting prior volume in models the data
-can tell apart (Sec.~\ref{sec:volume}) explains why the flat regions next to the two edges cost little;
-the reference prior that makes this exact, Jeffreys', is written down for later
-(Sec.~\ref{sec:jeffreys}) and not used now.
+\textbf{Priors.} The solar-like class keeps its physical priors (Gaia $L$, $T_{\rm eff}$ and the scaling
+relations). The one-mode class is the agnostic catch-all: its $(\nu,\Gamma)$ prior is Jeffreys', which
+gives every model the data can tell apart the same mass (Secs.~\ref{sec:volume}, \ref{sec:jeffreys}),
+computed per star from the closed-form Fisher matrix of the Gaussian likelihood.
 \end{tcolorbox}
 
 \tableofcontents
@@ -234,38 +234,55 @@ This is a way of \emph{reading} a prior, not a prior. It explains two things we 
   the extent;
 \item the grid needs one cell per resolution element, which sets the cost (Sec.~\ref{sec:cost}).
 \end{itemize}
-The priors themselves stay physical (Sec.~\ref{sec:physical}).
+For the one-mode class this reading becomes the prior itself (Sec.~\ref{sec:jeffreys}); the solar-like class keeps physical priors (Sec.~\ref{sec:physical}).
 
-\subsection{The Jeffreys prior: written down, deferred}\label{sec:jeffreys}
-The prior that gives every distinguishable model the same mass is Jeffreys',
+\subsection{The Jeffreys prior of the one-mode class}\label{sec:jeffreys}
+The one-mode class stands for variability we do not model physically, so its prior on $(\nu,\Gamma)$ should
+be agnostic: every model the data can tell apart gets the same mass. That prior is Jeffreys',
 $p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment
-(Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume). For our
-Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal covariance depending on $\theta$, it is
-exact and needs no simulation:
+(Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume), and it does
+not depend on the parametrisation. For our Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal
+covariance depending on $\theta$, it is exact and needs no simulation:
 \begin{equation}
 F_{ij}(\theta)=\tfrac12\,\mathrm{tr}\big(C^{-1}\partial_iC\;C^{-1}\partial_jC\big),\qquad
 C(\theta)=R\,K_\theta R\T+D+X\Lambda X\T .
+\label{eq:fisher}
 \end{equation}
-\emph{How it would be computed (JAX, M9 or later).} Build $C(\theta)$ densely ($n\approx220$ rows), take
-$\partial C/\partial\theta$ with \code{jax.jacfwd}, whiten with the Cholesky factor $L$ of $C$,
-$A_i=L^{-1}\partial_iCL^{-\sf T}$, and $F_{ij}=\frac12\sum A_i\odot A_j$; \code{vmap} over the grid cells. The
-cost is that of a likelihood evaluation per cell, once per star, and the same covariance function serves
-the likelihood and the prior. The outlier mixture is not Gaussian; its effect on $F$ would be checked by
-Monte Carlo, simulating $y$ from the full generative model and averaging $ss\T$ of the score
-$s=\nabla_\theta\log p(y\mid\theta)$ from \code{jax.grad} (a differentiable likelihood; a differentiable
-simulator is what M10's simulation-based inference needs instead).
+With $a=\pi\Gamma$, $b=2\pi\nu$ and $\tau\ge0$, the derivatives of the mode kernel, Eq.~\eqref{eq:mode}, are
+closed-form,
+\begin{align}
+\frac{\partial k}{\partial\Gamma}&=\pi\sigma^2e^{-a\tau}\Big[-\tau\cos b\tau+(1-a\tau)\frac{\sin b\tau}{b}\Big],\\
+\frac{\partial k}{\partial\nu}&=2\pi\sigma^2e^{-a\tau}\Big[-\tau\sin b\tau+\frac{a}{b}\Big(\tau\cos b\tau-\frac{\sin b\tau}{b}\Big)\Big],
+\end{align}
+with $\sin(b\tau)/b\to\tau$ as $\nu\to0$.
 
-\emph{Choices it would raise.} Conditioning on the amplitude, $p(\nu,\Gamma\mid\sigma)\propto
-\sqrt{\det F_{(\nu,\Gamma)}}$, keeps the physical amplitude prior; its normaliser is the number of
-distinguishable models at that signal-to-noise, so weak signals pay a smaller Occam factor. The density
-is finite on both edges but its integral grows at large $\Gamma$ and $\nu$, so the domain needs physical
-bounds. $F$ is local: aliases are counted as distinct models.
+\emph{How it is computed.} Per star, in numpy: build $C(\theta)$ densely ($n\approx220$ rows), whiten the
+two derivative matrices with the Cholesky factor $L$ of $C$, $A_i=L^{-1}\partial_iCL^{-\sf T}$, and
+$F_{ij}=\frac12\sum A_i\odot A_j$. The density is smooth, so it is evaluated on a coarse set of cells
+($\sim10^2$) and interpolated onto the evidence grid in coordinates that stay regular on the edges ($\nu^2$ and $\Gamma$ near zero, logarithms above); each cell's prior mass is
+$\sqrt{\det F}$ times its volume, normalised over the domain. It is computed once per star and stored with
+its likelihood grid. JAX (M9) only makes it faster: \code{jax.jacfwd} gives $\partial C$, \code{vmap} the cells.
 
-\emph{Why not now.} It depends on each star's sampling, so it describes the experiment, not stars, and two
-stars' one-mode evidences would use different priors; a class with this reference prior compared with a
-class with physical priors partly measures the sampling. Physical priors from Gaia $L$ and $T_{\rm eff}$
-stay the model. Because the likelihood is stored per grid cell (design D7), this prior, or any other, can
-be applied later by reweighting the same cells, without refitting.
+\emph{Its shape.} At $\Gamma=0$ the density is finite: the coherent strip holds about one resolution element
+per frequency, as Sec.~\ref{sec:volume} counted. At $\nu=0$ it vanishes linearly, because the kernel depends
+on $\nu$ only through $\nu^2$ (in the coordinate $\nu^2$ it is finite); the red-noise wedge $\nu<\Gamma/2$ still
+gets a finite mass. Periods much longer than the baseline are barely distinguishable from one another, so
+they get little mass without a lower bound on $\nu$. At large $\Gamma$ and $\nu$ the integral keeps growing, so
+the domain is bounded physically: periods $1/\nu\ge5$\,d and lifetimes $1/\pi\Gamma\ge1.6$\,d
+($\nu,\Gamma\le0.2$\,d$^{-1}$). $F$ is local: aliases of the scanning law are counted as distinct models.
+
+\emph{The amplitude.} The prior on $\sigma$ stays physical (Sec.~\ref{sec:onemode}), and $F$ depends on
+$\sigma$: at a higher signal-to-noise more models can be told apart. By default $F$ is evaluated at a
+reference amplitude, the median of the $\sigma$ prior, so the $(\nu,\Gamma)$ prior does not depend on $\sigma$
+and is computed once. The conditional prior $p(\nu,\Gamma\mid\sigma)\propto\sqrt{\det F_{(\nu,\Gamma)}(\sigma)}$,
+whose normaliser is the number of distinguishable models at that signal-to-noise, is a sensitivity check.
+
+\emph{What it implies.} The prior depends on each star's sampling ($T$, the transits, the errors): it
+describes the experiment, not stars, and two stars' one-mode evidences use different priors. That is the
+price of agnosticism, accepted for a catch-all. The outlier mixture is not Gaussian; its effect on $F$ is
+checked by Monte Carlo, simulating $y$ from the full generative model and averaging $ss\T$ of the score
+$s=\nabla_\theta\log p(y\mid\theta)$. In M5b a population prior over $(\nu,\Gamma)$ can replace it by
+reweighting the stored grid cells, without refitting (design D7).
 
 \subsection{Physical priors}\label{sec:physical}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
@@ -345,11 +362,15 @@ relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
 every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
 stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
 
-\emph{Prior.} Physical and the simulator's own (design D6): the distribution the simulator's one-mode
-class draws $(\nu,\Gamma)$ from, which has to put mass on both edges (coherent pulsators on $\Gamma=0$, red
-noise near $\nu=0$) and is fixed when that class is written (Sec.~\ref{sec:choices}); the amplitude relation
-for $\ln\sigma$ with the $\numax$ prior's width added (the simulator draws the amplitude at the star's
-non-seismic $\numax$; $\approx0.14$\,dex). Population nodes in M5b.
+\emph{Prior.} $(\nu,\Gamma)$: the Jeffreys prior of Sec.~\ref{sec:jeffreys} on $0\le\nu,\Gamma\le0.2$\,d$^{-1}$,
+which puts mass on both edges by itself. $\sigma$: log-normal of width 0.3\,dex about the amplitude relation
+at the star's non-seismic $\numax$ and $T_{\rm eff}$ (covering the old simulator's factors of 0.5--3).
+Population nodes in M5b.
+
+\emph{Simulated stars.} The simulator's one-mode class draws $(\nu,\Gamma)$ in two ways: from each star's own
+Jeffreys prior, so that the inference's prior is the true one (needed to calibrate class probabilities); and
+from a fixed broad distribution (periods 5--1000\,d, with explicit fractions on the two edges), which stands
+for real non-solar variability whose distribution we do not know and tests the agnostic prior against it.
 
 \emph{Integral.} A grid of resolution elements: one cell in the coherent strip and logarithmic steps of
 $\approx0.3$ in $\ln\Gamma$ above it ($\approx25$ values); for each $\Gamma$, $\nu$ in steps of
@@ -465,13 +486,12 @@ decision (design M5, log).
 \paragraph{Decided (2026-11-09).} The $(\nu,\Gamma,\sigma)$ parametrisation; posterior labels instead of
 coherent / stochastic / red-noise classes; no overdamped oscillator; three classes (constant, one mode,
 solar-like); several sinusoids and long secondary periods out of the generative model and kept in the
-simulator for misspecification tests. Priors stay physical (the simulator's own); the Jeffreys prior is
-written down (Sec.~\ref{sec:jeffreys}) and deferred.
+simulator for misspecification tests. Priors: physical for the solar-like class (the simulator's own);
+Jeffreys for the one-mode $(\nu,\Gamma)$, computed per star in numpy at a reference amplitude, with a
+physical amplitude prior (2026-11-10).
 
 \begin{openq}{before the code}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{The one-mode prior}: its physical form in $(\nu,\Gamma)$, with mass on both edges, written
-  together with the simulator's one-mode class.
 \item \textbf{The simulator}: its classes become constant, one mode (drawn in $(\nu,\Gamma,\sigma)$) and
   solar-like, with sinusoids and long-period variables kept as misspecification sets.
 \item \textbf{The integration scheme and the backend}: screen and refine on CPU, or full grids in JAX;
