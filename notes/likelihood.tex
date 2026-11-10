@@ -65,7 +65,8 @@ section & content & status \\
 \ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
 \ref{sec:blends} & blends: scan-angle columns for every star? & M5.3 groundwork, measured \\
 \ref{sec:fullnuisance} & the object-level columns of every star & M5.3, implemented \\
--- & signal classes, $Q$, amplitude, evidences & M5.4 \\
+\ref{sec:signals} & signal models of the three classes & M5.4c, implemented \\
+-- & evidences, amplitude by Laplace, grids & M5.4e \\
 \bottomrule
 \end{tabular}
 \end{tcolorbox}
@@ -90,8 +91,8 @@ e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ \underbrace{s_b^2\sigma_{bj}^2+j(\Omega,G)^
 with
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the variability
-  class $z$ and its parameters $\theta$ (for the solar-like class: $\numax$, $\Delta\nu$, $Q$ and the
-  amplitude $A$);
+  class $z$ (constant, one mode, solar-like) and its parameters $\theta$ (Sec.~\ref{sec:signals}; for the
+  solar-like class $\numax$, the $\Delta\nu$ factor $c$, the linewidth $\Gamma$ and the rms $\sigma$);
 \item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});
 \item $x_{bj}\T\beta$ the star's own nuisance terms: band offsets, a residual field-of-view offset, the
   scan-angle harmonics of a blend (Sec.~\ref{sec:fullnuisance}), marginalised;
@@ -107,14 +108,15 @@ Z_z=\int p(y\mid\theta,z)\,p(\theta\mid z)\,\dd\theta,\qquad
 p(y\mid\theta,z)=\int p(y\mid\theta,\beta,z)\,p(\beta)\,\dd\beta,
 \end{equation}
 and, for the solar-like class, the posterior of $\numax$ and $\Delta\nu$. The integral over $\beta$ is
-exact (Sec.~\ref{sec:nuisance}); $\numax$, $\Delta\nu$ and $Q$ are summed on grids; the amplitude by
-Laplace's method; the outlier indicators by EM (M5.2, M5.4).
+exact (Sec.~\ref{sec:nuisance}); frequencies, linewidths and $\Delta\nu$ are summed on grids; the amplitude
+by Laplace's method; the outlier indicators by EM (M5.2, M5.4). Which classes, which priors, and how the
+integrals are done are the subject of \code{notes/evidence.tex}.
 
 \begin{physics}
 Each part answers a failure measured in the misspecification note: the error scale and jitter
 (false alarms from underestimated errors), the outlier mixture (spikes and foreign fluxes), the
 scan-angle harmonics (blends), the drift basis (shared calibration drifts), the free amplitude (the
-plug-in excess variance that turned noise into signal), $Q$ marginalised (a fixed $Q$ biases, a
+plug-in excess variance that turned noise into signal), the linewidth marginalised (a fixed $Q$ biases, a
 maximised one overfits), the band ratios (colour separates stellar from instrumental signals).
 \end{physics}
 
@@ -754,6 +756,63 @@ the shared drift as an input and subtracts it; \code{drift\_basis} is the option
 \code{tests/test\_nuisance\_models.py}: the simulator's blend signal lies exactly in the column space,
 the columns absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with
 their prior, a slow drift is captured by the basis.
+\end{codebox}
+
+%======================================================================
+\section{Signal models}\label{sec:signals}
+
+The covariance $K_\theta$ of the star's G-band signal is the only part of Eq.~\eqref{eq:target} that
+differs between classes. The classes are those of the space of models of \code{notes/evidence.tex}
+(design M5, D10): every signal the model contains is a sum of damped oscillators, described by where
+their poles sit.
+
+\subsection{One mode}
+A mode with rms $\sigma$, oscillation frequency $\nu$ and linewidth $\Gamma$ (the full width at half
+maximum of its line; lifetime $1/\pi\Gamma$) has poles $-\pi\Gamma\pm2\pi i\nu$ and covariance
+\begin{equation}
+k(\tau)=\sigma^2e^{-\pi\Gamma|\tau|}\Big[\cos2\pi\nu\tau+\frac{\Gamma}{2\nu}\sin2\pi\nu|\tau|\Big],
+\qquad \nu_0=\sqrt{\nu^2+\Gamma^2/4},\quad Q=\frac{\nu_0}{\Gamma},
+\label{eq:modekernel}
+\end{equation}
+the SHO of natural frequency $\nu_0$ and quality factor $Q$. The two limits that were degenerate in
+$(\nu_0,Q)$ are edges of the quadrant $\nu,\Gamma\ge0$, and both are computed exactly:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $\Gamma=0$, a coherent signal: $k=\sigma^2\cos2\pi\nu\tau$, celerite's \code{ComplexTerm} with no
+  damping ($c=0$). Its likelihood equals the dense one to $10^{-12}$ and is continuous into $\Gamma>0$;
+\item $\nu=0$, critically damped red noise: $k=\sigma^2e^{-\pi\Gamma\tau}(1+\pi\Gamma\tau)$, celerite's
+  \code{SHOTerm} at $Q=\frac12$. celerite treats $|Q-\frac12|<\epsilon$ by a small perturbation; its default
+  $\epsilon=10^{-5}$ left an error of $5\times10^{-6}\sigma^2$ in the kernel, so $\epsilon=10^{-9}$ is used
+  everywhere ($5\times10^{-10}\sigma^2$, and identical results away from $Q=\frac12$).
+\end{itemize}
+
+\subsection{Solar-like oscillations}
+The template of the simulator (\code{stars/solar\_like.py}): radial modes at natural frequencies
+$\numax+j\,c\,\Delta\nu_{\rm SR}(\numax)$, $j=-1,0,1$, rms $\sigma$ and $0.7\sigma$, a shared quality factor $Q$,
+and granulation of rms $0.5\sigma$ (an SHO with $Q=1/\sqrt2$ and its knee at $b_1(\numax)$). Its total
+variance is $(1+2\cdot0.7^2+0.5^2)\sigma^2$. The class is parametrised by $\theta=(\numax,c,\Gamma)$ and
+$\sigma$, with $\Gamma=\numax/Q$ the central mode's linewidth, so that its prior is read in the units of the
+one-mode class ($\Gamma/\numax$ log-uniform on $[0.01,0.2]$ is the simulator's $Q\sim\log\mathcal{U}(5,100)$).
+
+\begin{physics}
+Why a shared $Q$ and not a shared linewidth? With a shared $Q$ the side modes' linewidths scale with their
+frequencies ($\pm30$\% at $\numax\approx0.4\uHz$), which is how the simulator draws them, so the model is
+the simulator's. Measured red giants suggest radial modes of one star share a linewidth set by
+$T_{\rm eff}$ more nearly than a $Q$ (Vrard et al.\ 2018); the side modes carry little of the evidence at
+our signal-to-noise, so this is left for when the simulator and the template change together.
+\end{physics}
+
+\subsection{Constant}
+No signal: the likelihood is white noise plus the nuisance columns, $\N(y;0,D+X\Lambda X\T)$.
+
+\begin{codebox}
+\code{star\_inference/signal\_models.py}: \code{mode\_kernel}, the classes \code{Constant}, \code{OneMode},
+\code{SolarLike} (each with \code{kernel(theta, sigma)}, \code{valid} and the variance per $\sigma^2$),
+\code{MODELS} keyed by the simulator's class names, and \code{solver\_factory}, which gives
+\code{noise\_models.fit\_noise} the multiband solver of a class's signal. \code{stars/star\_model.py}:
+\code{SHOMode.from\_pole} and the linewidth and oscillation frequency of a mode.
+\code{tests/test\_signal\_models.py}: the mode kernel equals Eq.~\eqref{eq:modekernel} inside and on both
+edges; each class's kernel equals the simulator's for the same parameters; the multiband likelihood of
+every class equals a dense one.
 \end{codebox}
 
 %======================================================================

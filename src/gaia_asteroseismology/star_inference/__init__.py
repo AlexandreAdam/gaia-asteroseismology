@@ -14,6 +14,7 @@ multiband                     rank-1 multiband GP reduced exactly to one band
 instrument_model              instrument level: error scale, outlier process, drift, shared bad epochs (inputs)
 object_nuisance               object level: band offsets, residual FoV offsets, blend harmonics (columns)
 noise_models                  the star's jitter and the outlier mixture (EM with leave-one-out residuals)
+signal_models                 each class's kernel: constant, one mode (ν, Γ, σ), solar-like template
 priors                        priors on νmax (log-normal, log-uniform) as log densities on a grid
 grid_posterior                posterior on a frequency grid and its maximum
 

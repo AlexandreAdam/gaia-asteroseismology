@@ -338,3 +338,10 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   secondary periods for study 07's "classes" and "all" sets. Truth files gain `linewidth` (µHz). Study 07's
   cached sets predate it: their one-SHO stars are relabelled `mode` (an SHO is a mode); the numbers are
   unchanged and the sets are redrawn in M5.6. Draws from each star's Jeffreys prior come with M5.4e.
+- 2026-11-10: M5.4c done. `signal_models.py`: `mode_kernel(σ, ν, Γ)` (celerite `ComplexTerm` with c = 0 on
+  the coherent edge, matching a dense likelihood to 1e-12; `SHOTerm` at Q = ½ on the red-noise edge, with
+  celerite's critical-damping eps lowered from 1e-5 to 1e-9 in `SHOMode.term`, kernel error 5e-6 → 5e-10
+  σ²), `Constant`, `OneMode`, `SolarLike` (the simulator's template, parametrised by the central mode's
+  linewidth Γ = νmax/Q with a shared Q), `MODELS`, `solver_factory`. Each class's kernel equals the
+  simulator's for the same parameters; every multiband likelihood equals a dense one.
+

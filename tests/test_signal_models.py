@@ -1,0 +1,94 @@
+"""Signal models of the evidence classes (M5.4c; notes/evidence.tex, design M5 D10)."""
+import numpy as np
+import pytest
+from scipy.stats import multivariate_normal
+
+from gaia_asteroseismology.simulation import waveforms as wf
+from gaia_asteroseismology.star_inference import signal_models as sm
+from gaia_asteroseismology.star_inference.marginal_likelihood import (
+    DiagonalSolver,
+    gaussian_loglike,
+)
+from gaia_asteroseismology.stars.solar_like import SolarLikeStar
+
+TAU = np.linspace(0.0, 400.0, 17)
+
+
+def closed_form(sigma, nu, gamma, tau=TAU):
+    a, b = np.pi * gamma, 2 * np.pi * nu
+    sinc = tau * np.sinc(b * tau / np.pi)          # sin(b τ)/b
+    return sigma**2 * np.exp(-a * tau) * (np.cos(b * tau) + a * sinc)
+
+
+@pytest.mark.parametrize("nu, gamma", [(0.05, 0.002), (0.01, 0.03), (0.02, 0.0), (0.0, 0.01)],
+                         ids=["resolved", "broad", "coherent", "red-noise"])
+def test_mode_kernel_is_the_closed_form_everywhere(nu, gamma):
+    k = sm.mode_kernel(2e-3, nu, gamma).get_value(TAU)
+    np.testing.assert_allclose(k, closed_form(2e-3, nu, gamma), rtol=1e-7, atol=1e-14)
+
+
+def test_mode_kernel_is_continuous_at_the_coherent_edge():
+    np.testing.assert_allclose(sm.mode_kernel(2e-3, 0.02, 1e-9).get_value(TAU),
+                               sm.mode_kernel(2e-3, 0.02, 0.0).get_value(TAU), rtol=1e-5, atol=1e-15)
+
+
+@pytest.mark.parametrize("nu, gamma", [(0.05, 0.002), (0.02, 0.0), (0.0, 0.01)])
+def test_one_mode_equals_the_simulators_mode(nu, gamma):
+    model = sm.MODELS["mode"].kernel((nu, gamma), 3e-3).get_value(TAU)
+    sim = wf.ModeSignal(3e-3, nu, gamma).kernel().get_value(TAU)
+    np.testing.assert_allclose(model, sim, rtol=1e-12, atol=1e-16)
+
+
+def test_solar_like_equals_the_simulators_star():
+    """The class is parametrised by the central mode's linewidth Γ = νmax / Q."""
+    numax, amp, Q, c = 0.04, 2e-3, 25.0, 0.93
+    sim = wf.SolarLikeSignal(SolarLikeStar(numax=numax, amp=amp, Q=Q, dnu_factor=c))
+    model = sm.MODELS["solar_like"]
+    k = model.kernel((numax, c, numax / Q), amp).get_value(TAU)
+    np.testing.assert_allclose(k, sim.kernel().get_value(TAU), rtol=1e-12)
+    assert model.variance_per_sigma2 * amp**2 == pytest.approx(sim.variance)
+    assert sim.truth()["linewidth"] == pytest.approx(numax / Q)
+
+
+def test_models_are_the_simulators_classes_and_variances_per_sigma2():
+    assert set(sm.MODELS) == set(wf.CLASSES)
+    assert sm.MODELS["constant"].kernel((), 1.0) is None
+    assert sm.MODELS["mode"].kernel((0.03, 0.001), 2.0).get_value(0.0) == pytest.approx(4.0)
+
+
+def dense_loglike(kernel, t, band, sigma, ratio, y):
+    r = np.asarray(ratio)[band]
+    K = kernel.get_value(np.abs(t[:, None] - t[None, :])) * np.outer(r, r)
+    return multivariate_normal(np.zeros(t.size), K + np.diag(sigma**2)).logpdf(y)
+
+
+@pytest.mark.parametrize("name, theta", [("mode", (0.05, 0.002)), ("mode", (0.02, 0.0)),
+                                         ("mode", (0.0, 0.01)), ("solar_like", (0.05, 1.0, 0.002))])
+def test_solver_factory_gives_the_multiband_likelihood(name, theta):
+    rng = np.random.default_rng(1)
+    tj = np.sort(rng.uniform(0, 1900, 30))
+    t, band = np.repeat(tj, 3), np.tile([0, 1, 2], 30)
+    sigma = rng.uniform(2e-3, 5e-3, t.size)
+    y = rng.normal(0, 4e-3, t.size)
+    ratio = (1.0, 1.4, 0.8)
+    model = sm.MODELS[name]
+    solver = sm.solver_factory(model, theta, 3e-3, t, band, ratio)(sigma**2)
+    assert gaussian_loglike(solver, y) == pytest.approx(
+        dense_loglike(model.kernel(theta, 3e-3), t, band, sigma, ratio, y), abs=1e-8)
+
+
+def test_constant_solver_is_white_noise():
+    assert sm.solver_factory(sm.MODELS["constant"], (), 0.0, [0.0], [0]) is DiagonalSolver
+
+
+def test_invalid_parameters():
+    with pytest.raises(ValueError):
+        sm.mode_kernel(1.0, 0.0, 0.0)
+    with pytest.raises(ValueError):
+        sm.mode_kernel(1.0, -0.1, 0.01)
+    solar = sm.MODELS["solar_like"]
+    assert not solar.valid((0.01, 1.0, 0.0))
+    assert not solar.valid((1e-4, 50.0, 1e-5))          # a side mode below zero frequency
+    with pytest.raises(ValueError):
+        solar.kernel((1e-4, 50.0, 1e-5), 1.0)
+    assert not sm.MODELS["mode"].valid((0.0, 0.0))

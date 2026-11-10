@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.4c (signal models: the mode kernel in (ν, Γ), `signal_models.py`); then M5.4d–f in order, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Next task:** M5.4d (backend and integration scheme: CPU screen/refine or JAX full grids, from a benchmark); then M5.4e–f, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
 - **Last updated:** 2026-11-10
 
 ## Goals
@@ -349,8 +349,9 @@ motivation of each choice, with pointers to the module and its tests.
     `ModePopulation` generator), solar-like; sinusoids and long-period variables kept only as
     misspecification sets (`MISSPECIFIED_CLASS_WEIGHTS`, study 07's "classes" and "all" sets); truth
     reports every main mode's frequency, linewidth and Q.
-  - [ ] M5.4c Signal models: the mode kernel in (ν, Γ) (celerite `ComplexTerm`), `signal_models.py`
-    for the three classes; the reparametrisation in `notes/likelihood.tex`.
+  - [x] M5.4c Signal models: `signal_models.py` (`mode_kernel` exact on both edges, `Constant`,
+    `OneMode`, `SolarLike` parametrised by the central mode's linewidth, `solver_factory` for
+    `fit_noise`); each class's kernel equals the simulator's; likelihood note "Signal models".
   - [ ] M5.4d Decide the backend and integration scheme: CPU screen/refine (D4) or JAX full grids,
     from a benchmark of the one-mode grid for one star in numpy and JAX, once your GPU access via
     autoslurm is known.
@@ -536,6 +537,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5.3 nuisance model (band and FoV offsets, blend harmonics with IPD prior, drift basis), studies 10–11 | see `git log --grep "^M5.3:"` |
 | 2026-11-10 | M5.4a one-mode prior: Jeffreys on (ν, Γ); study 12 | see `git log --grep "^M5.4a:"` |
 | 2026-11-10 | M5.4b simulator classes: constant, one mode (ν, Γ, σ), solar-like; sinusoids and long-period variables as misspecification sets | see `git log --grep "^M5.4b:"` |
+| 2026-11-10 | M5.4c signal models of the three classes in (ν, Γ, σ), exact on both edges | see `git log --grep "^M5.4c:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

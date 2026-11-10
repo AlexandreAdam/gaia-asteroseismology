@@ -56,6 +56,11 @@ from ..conventions import one_sided_psd
 GRANULATION_Q = 1.0 / np.sqrt(2.0)
 """Q of a Harvey-like granulation background (critically damped, PSD ∝ ν⁻⁴ at high ν)."""
 
+CRITICAL_DAMPING_EPS = 1e-9
+"""celerite2's ``SHOTerm`` treats |Q − ½| < eps as critically damped through a small perturbation; its
+default 1e-5 leaves a kernel error of ~5e-6 σ² at Q = ½ (the red-noise edge, ν = 0), 1e-9 one of
+~5e-10, with the same results away from Q = ½."""
+
 
 @dataclass(frozen=True)
 class SHOMode:
@@ -101,7 +106,7 @@ class SHOMode:
 
     def term(self):
         """The celerite2 ``SHOTerm`` for this mode."""
-        return terms.SHOTerm(sigma=self.sigma, rho=self.period, Q=self.Q)
+        return terms.SHOTerm(sigma=self.sigma, rho=self.period, Q=self.Q, eps=CRITICAL_DAMPING_EPS)
 
 
 def kernel_from_modes(modes: Sequence[SHOMode]):
