@@ -140,10 +140,12 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   classes; the overdamped oscillator (Q < ½) is left out. The classes are **constant**, **one mode**
   (ν, Γ, σ) and **solar-like** (modes tied by the scaling relations). Several coherent sinusoids, and
   red noise with a long secondary period, leave the generative model; the simulator keeps them for
-  misspecification tests, and they will be modelled if they turn out to matter. Prior volume is
-  counted in resolution elements (cells the data can tell apart); physical priors from Gaia L and
-  Teff replace that reference prior where they exist. Open: the one-mode prior until M5b, the
-  simulator's new classes, and the integration scheme and backend (CPU screen/refine or JAX full grids).
+  misspecification tests, and they will be modelled if they turn out to matter. Priors stay
+  physical (the simulator's own, D6); counting prior volume in resolution elements (cells the data can
+  tell apart) is how the note reads them, and the Jeffreys prior that makes it exact is written down
+  and deferred (PLAN parking lot). Open: the one-mode prior's physical form in (ν, Γ) with mass on both
+  edges, the simulator's new classes, and the integration scheme and backend (CPU screen/refine or JAX
+  full grids).
 
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),

@@ -520,6 +520,10 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 Ideas not yet scheduled:
 - Host the large caches (`seismo_mc.pkl`, `hier_grids.pkl`) on Zenodo at publication.
 - Add a license before going public.
+- Jeffreys (reference) prior for the one-mode class, p(ν, Γ | σ) ∝ √det F with the Gaussian Fisher
+  matrix F_ij = ½ tr(C⁻¹∂_iC C⁻¹∂_jC), in JAX (M9 or later); Monte Carlo check of the outlier
+  mixture's effect. Written down in `notes/evidence.tex` ("The Jeffreys prior: written down,
+  deferred"); physical priors stay the model until then. Applied by reweighting the stored grids.
 - Joint (νmax, Δν) grid for single stars; ℓ = 1, 2 modes in the toy giants.
 - BP/RP amplitude-ratio consistency as a systematics discriminant.
 - The on-mode criterion (estimate within half a linewidth of a true mode) is written twice, in

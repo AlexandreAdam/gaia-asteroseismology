@@ -68,8 +68,10 @@ variability sit where the seismic scaling relations put it? Several sinusoids, a
 secondary period, leave the generative model; the simulator keeps them for misspecification tests.
 
 \medskip
-\textbf{Prior volume} is counted in models the data can tell apart (Sec.~\ref{sec:volume}): the flat
-regions next to the two edges are one resolution element wide, not an arbitrary prior range.
+\textbf{Priors} stay physical (the simulator's own, design D6). Counting prior volume in models the data
+can tell apart (Sec.~\ref{sec:volume}) explains why the flat regions next to the two edges cost little;
+the reference prior that makes this exact, Jeffreys', is written down for later
+(Sec.~\ref{sec:jeffreys}) and not used now.
 \end{tcolorbox}
 
 \tableofcontents
@@ -96,8 +98,8 @@ the fraction of the prior that fits:
 \end{equation}
 A class with more, or wider, parameters pays more: a constant star is not ``detected'' as oscillating,
 because the oscillating model must fit the noise better than the constant one by more than its Occam
-factor. The Occam factor is set by the prior's width, which is why the prior volume needs a
-principle (Sec.~\ref{sec:volume}).
+factor. The Occam factor is set by the prior's width, which is why the priors matter (DP9), and why it
+helps to read prior volume in units the data can tell apart (Sec.~\ref{sec:volume}).
 
 \paragraph{One likelihood for every class.} Every class carries the same noise and nuisance model
 (DP9, \code{notes/likelihood.tex}):
@@ -214,29 +216,56 @@ variables) show up as its modes and edges.
 \end{decision}
 
 \subsection{Prior volume, counted in models the data can tell apart}\label{sec:volume}
-The Occam factor of Eq.~\eqref{eq:occam} compares the posterior's volume with the prior's. Two
-parameter values that the data cannot tell apart are, for this star, the same model. So the natural unit
-of prior volume is the \emph{resolution element}: a cell over which the likelihood does not change
-(Sec.~\ref{sec:integration}). In $(\nu,\Gamma)$,
+Why count prior volume in resolution elements at all? The Occam factor of Eq.~\eqref{eq:occam} compares
+the posterior's volume with the prior's, and two parameter values the data cannot tell apart are, for
+this star, the same model. So the price a class pays is roughly the logarithm of the number of
+\emph{distinguishable} signals its prior allows, $\log N_{\rm res}$, and the natural unit of prior volume is
+the resolution element: a cell over which the likelihood does not change (Sec.~\ref{sec:integration}).
+In $(\nu,\Gamma)$,
 \begin{equation}
 \delta\Gamma\approx\frac{1}{\pi T}\ \text{near } \Gamma=0,\ \text{growing in proportion to } \Gamma\ \text{above},\qquad
-\delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big),
+\delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big).
 \end{equation}
-so the flat strip next to $\Gamma=0$ and the wedge next to $\nu=0$ each count as \emph{one} element per
-value of the other parameter, however far the prior extends into them. With a prior that gives every
-distinguishable model the same mass, an unresolved signal pays $\log N_{\rm res}$, the logarithm of the
-number of resolution elements the prior allows, and nothing depends on where an arbitrary bound on $Q$
-was put.
-
-This is the Jeffreys prior in disguise: its density $\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher
-information of the data, counts distinguishable distributions per unit volume (Balasubramanian 1997).
-It is a \emph{reference} prior: it depends on the sampling (here $T$ and the number of transits), so it
-is not a statement about stars, and it differs from star to star. Two things make it usable:
+This is a way of \emph{reading} a prior, not a prior. It explains two things we rely on:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item the likelihood is stored per grid cell (design D7), so a physical prior can replace it later
-  without refitting; the evidence of any prior is a weighted sum over the same cells;
-\item where physics gives a prior, the physics wins (below).
+\item the flat strip next to $\Gamma=0$ and the wedge next to $\nu=0$ each hold about one resolution
+  element per value of the other parameter, so whatever mass a physical prior puts there is spent on one
+  model: extending a prior far into a flat region changes the evidence only through that mass, not through
+  the extent;
+\item the grid needs one cell per resolution element, which sets the cost (Sec.~\ref{sec:cost}).
 \end{itemize}
+The priors themselves stay physical (Sec.~\ref{sec:physical}).
+
+\subsection{The Jeffreys prior: written down, deferred}\label{sec:jeffreys}
+The prior that gives every distinguishable model the same mass is Jeffreys',
+$p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment
+(Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume). For our
+Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal covariance depending on $\theta$, it is
+exact and needs no simulation:
+\begin{equation}
+F_{ij}(\theta)=\tfrac12\,\mathrm{tr}\big(C^{-1}\partial_iC\;C^{-1}\partial_jC\big),\qquad
+C(\theta)=R\,K_\theta R\T+D+X\Lambda X\T .
+\end{equation}
+\emph{How it would be computed (JAX, M9 or later).} Build $C(\theta)$ densely ($n\approx220$ rows), take
+$\partial C/\partial\theta$ with \code{jax.jacfwd}, whiten with the Cholesky factor $L$ of $C$,
+$A_i=L^{-1}\partial_iCL^{-\sf T}$, and $F_{ij}=\frac12\sum A_i\odot A_j$; \code{vmap} over the grid cells. The
+cost is that of a likelihood evaluation per cell, once per star, and the same covariance function serves
+the likelihood and the prior. The outlier mixture is not Gaussian; its effect on $F$ would be checked by
+Monte Carlo, simulating $y$ from the full generative model and averaging $ss\T$ of the score
+$s=\nabla_\theta\log p(y\mid\theta)$ from \code{jax.grad} (a differentiable likelihood; a differentiable
+simulator is what M10's simulation-based inference needs instead).
+
+\emph{Choices it would raise.} Conditioning on the amplitude, $p(\nu,\Gamma\mid\sigma)\propto
+\sqrt{\det F_{(\nu,\Gamma)}}$, keeps the physical amplitude prior; its normaliser is the number of
+distinguishable models at that signal-to-noise, so weak signals pay a smaller Occam factor. The density
+is finite on both edges but its integral grows at large $\Gamma$ and $\nu$, so the domain needs physical
+bounds. $F$ is local: aliases are counted as distinct models.
+
+\emph{Why not now.} It depends on each star's sampling, so it describes the experiment, not stars, and two
+stars' one-mode evidences would use different priors; a class with this reference prior compared with a
+class with physical priors partly measures the sampling. Physical priors from Gaia $L$ and $T_{\rm eff}$
+stay the model. Because the likelihood is stored per grid cell (design D7), this prior, or any other, can
+be applied later by reweighting the same cells, without refitting.
 
 \subsection{Physical priors}\label{sec:physical}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
@@ -316,10 +345,11 @@ relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
 every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
 stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
 
-\emph{Prior.} Until M5b: the reference prior of Sec.~\ref{sec:volume} within physical bounds (periods
-longer than 5\,d; linewidths up to the highest frequency), and the amplitude relation for $\ln\sigma$ with
-the $\numax$ prior's width added (the simulator draws the amplitude at the star's non-seismic $\numax$;
-$\approx0.14$\,dex).
+\emph{Prior.} Physical and the simulator's own (design D6): the distribution the simulator's one-mode
+class draws $(\nu,\Gamma)$ from, which has to put mass on both edges (coherent pulsators on $\Gamma=0$, red
+noise near $\nu=0$) and is fixed when that class is written (Sec.~\ref{sec:choices}); the amplitude relation
+for $\ln\sigma$ with the $\numax$ prior's width added (the simulator draws the amplitude at the star's
+non-seismic $\numax$; $\approx0.14$\,dex). Population nodes in M5b.
 
 \emph{Integral.} A grid of resolution elements: one cell in the coherent strip and logarithmic steps of
 $\approx0.3$ in $\ln\Gamma$ above it ($\approx25$ values); for each $\Gamma$, $\nu$ in steps of
@@ -435,13 +465,13 @@ decision (design M5, log).
 \paragraph{Decided (2026-11-09).} The $(\nu,\Gamma,\sigma)$ parametrisation; posterior labels instead of
 coherent / stochastic / red-noise classes; no overdamped oscillator; three classes (constant, one mode,
 solar-like); several sinusoids and long secondary periods out of the generative model and kept in the
-simulator for misspecification tests.
+simulator for misspecification tests. Priors stay physical (the simulator's own); the Jeffreys prior is
+written down (Sec.~\ref{sec:jeffreys}) and deferred.
 
 \begin{openq}{before the code}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{The one-mode prior until M5b}: the reference (resolution-counting) prior of
-  Sec.~\ref{sec:volume}, or physical priors from Gaia $L$ and $T_{\rm eff}$ (Sec.~\ref{sec:physical}) where
-  they exist.
+\item \textbf{The one-mode prior}: its physical form in $(\nu,\Gamma)$, with mass on both edges, written
+  together with the simulator's one-mode class.
 \item \textbf{The simulator}: its classes become constant, one mode (drawn in $(\nu,\Gamma,\sigma)$) and
   solar-like, with sinusoids and long-period variables kept as misspecification sets.
 \item \textbf{The integration scheme and the backend}: screen and refine on CPU, or full grids in JAX;
