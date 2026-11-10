@@ -79,10 +79,13 @@ Reference: notes/likelihood.tex, sections "Two levels" and "The noise" (M6: LaTe
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, NamedTuple
 
+import jax
+import jax.numpy as jnp
 import numpy as np
-from scipy.special import logsumexp
+from jax import lax
+from jax.scipy.special import logsumexp
 
 from .instrument_model import InstrumentModel
 from .marginal_likelihood import Marginal, Solver, marginal_loglike
@@ -91,7 +94,7 @@ LOG_2PI = float(np.log(2.0 * np.pi))
 
 
 def _log_normal(x, var):
-    return -0.5 * (x * x / var + np.log(var) + LOG_2PI)
+    return -0.5 * (x * x / var + jnp.log(var) + LOG_2PI)
 
 
 @dataclass(frozen=True)
@@ -107,7 +110,7 @@ class JitterPrior:
         if v.shape != lw.shape or np.any(v < 0):
             raise ValueError("jitter values must be non-negative, one log weight each")
         object.__setattr__(self, "values", v)
-        object.__setattr__(self, "log_weights", lw - logsumexp(lw))
+        object.__setattr__(self, "log_weights", lw - float(np.logaddexp.reduce(lw)))
 
     @classmethod
     def none(cls) -> JitterPrior:
@@ -131,64 +134,82 @@ class StarNoise:
     jitter: JitterPrior = field(default_factory=JitterPrior.none)
     relative_jitter: bool = False
 
-    def variance(self, base_variance, sigma, jitter: float = 0.0) -> np.ndarray:
+    def variance(self, base_variance, sigma, jitter=0.0):
         """v_j = base_j + x² (additive) or base_j + η² σ_j² (relative); base = s_b² σ_j² + j(Ω, G)²."""
         if self.relative_jitter:
-            return base_variance + jitter**2 * np.asarray(sigma, float) ** 2
+            return base_variance + jitter**2 * jnp.asarray(sigma, float) ** 2
         return base_variance + jitter**2
 
 
-@dataclass(frozen=True)
-class NoiseFit:
-    """The likelihood with the noise model, and what it says about each row."""
+class NoiseFit(NamedTuple):
+    """The likelihood with the noise model, and what it says about each row (JAX arrays)."""
 
-    log_likelihood: float          # jitter marginalised
-    gamma: np.ndarray              # outlier probability per row (at the most probable jitter)
-    effective_variance: np.ndarray # u_j at the most probable jitter
-    jitter_log_posterior: np.ndarray
-    marginal: Marginal             # Gaussian step at the most probable jitter
-    iterations: int
+    log_likelihood: jnp.ndarray          # jitter marginalised
+    gamma: jnp.ndarray                   # outlier probability per row (at the most probable jitter)
+    effective_variance: jnp.ndarray      # u_j at the most probable jitter
+    jitter_log_posterior: jnp.ndarray
+    marginal: Marginal                   # Gaussian step at the most probable jitter
+    iterations: jnp.ndarray
+
+
+class _Fit(NamedTuple):
+    log_likelihood: jnp.ndarray
+    gamma: jnp.ndarray
+    effective_variance: jnp.ndarray
+    marginal: Marginal
+    iterations: jnp.ndarray
 
 
 def _mixture_terms(r, w, v, out_var, rate):
-    with np.errstate(divide="ignore"):         # rows with ε_j = 0 have log ε_j = −∞
-        bad = np.log(rate) + _log_normal(r, w + v + out_var)
-    good = np.log1p(-rate) + _log_normal(r, w + v)
-    log_mix = np.logaddexp(good, bad)
-    return log_mix, np.exp(bad - log_mix)
+    bad = jnp.log(rate) + _log_normal(r, w + v + out_var)   # rows with ε_j = 0: log ε_j = −∞
+    good = jnp.log1p(-rate) + _log_normal(r, w + v)
+    log_mix = jnp.logaddexp(good, bad)
+    return log_mix, jnp.exp(bad - log_mix)
 
 
 def _loo(res, u):
     """LOO residual and the signal part of its variance."""
     d = res.inverse_diag
-    return res.inverse_y / d, np.maximum(1.0 / d - u, 0.0)
+    return res.inverse_y / d, jnp.maximum(1.0 / d - u, 0.0)
 
 
-def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol):
-    """Gaussian (rate 0), EM, or a fixed-γ evaluation at one jitter value."""
+def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol) -> _Fit:
+    """Gaussian (rate 0), EM, or a fixed-γ evaluation at one jitter value.
+
+    Which of the three is decided by per-star constants (the rates, ``gamma`` given or not), so it is
+    a Python branch; inside, everything is JAX."""
     if not np.any(rate):
         res = marginal_loglike(make_solver(v), y, X, prior_var)
-        return res.log_likelihood, np.zeros_like(v), v, res, 0
+        return _Fit(res.log_likelihood, jnp.zeros_like(v), v, res, jnp.asarray(0))
     if gamma is not None:                    # screen: fixed γ, posterior-mean residual
-        g = np.asarray(gamma, float)
+        g = jnp.asarray(gamma, float)
         u = 1.0 / ((1 - g) / v + g / (v + out_var))
         res = marginal_loglike(make_solver(u), y, X, prior_var)
         e_hat = u * res.inverse_y
         log_mix, _ = _mixture_terms(e_hat, 0.0, v, out_var, rate)
-        return res.log_likelihood + float(np.sum(log_mix - _log_normal(e_hat, u))), g, u, res, 0
-    g = np.zeros_like(v)
-    it = 0
-    while True:
+        return _Fit(res.log_likelihood + jnp.sum(log_mix - _log_normal(e_hat, u)), g, u, res,
+                    jnp.asarray(0))
+
+    def step(g):
         u = 1.0 / ((1 - g) / v + g / (v + out_var))
         res = marginal_loglike(make_solver(u), y, X, prior_var, diagonal=True)
         r, w = _loo(res, u)
         log_mix, g_new = _mixture_terms(r, w, v, out_var, rate)
-        it += 1
-        if it >= max_iter or np.max(np.abs(g_new - g)) < tol:
-            break
-        g = g_new
-    ll = res.log_likelihood + float(np.sum(log_mix - _log_normal(r, w + u)))
-    return ll, g_new, u, res, it
+        return g_new, (u, res, r, w, log_mix)
+
+    def keep_going(state):
+        g, g_new, it = state
+        return (it < max_iter) & (jnp.max(jnp.abs(g_new - g)) >= tol)
+
+    def iterate(state):
+        _, g_new, it = state
+        return g_new, step(g_new)[0], it + 1
+
+    g0 = jnp.zeros_like(v)
+    g, g_new, it = lax.while_loop(keep_going, iterate, (g0, step(g0)[0], jnp.asarray(1)))
+    _, (u, res, r, w, log_mix) = step(g)          # the last Gaussian step, at the γ it started from
+    ll = res.log_likelihood + jnp.sum(log_mix - _log_normal(r, w + u))
+    return _Fit(ll, g_new, u, res, it)
 
 
 def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
@@ -198,7 +219,7 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
 
     ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
-    per-row variance (e.g. ``CeleriteSolver`` or ``MultibandSolver``). The instrument's drift is
+    per-row variance (e.g. ``GPSolver`` or ``MultibandSolver``; ``signal_models.solver_factory``). The instrument's drift is
     subtracted and its bad epochs raise the outlier prior; both need the rows' times ``t``. A jitter
     map needs the star's direction ``position`` (û) and magnitude ``G``. Outliers
     are fitted by EM; passing ``gamma`` skips the EM and evaluates the mixture with those outlier
@@ -209,15 +230,19 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     sigma = np.asarray(sigma, float)
     if instrument.needs_time and t is None:
         raise ValueError("this instrument model needs the rows' times t")
-    y = instrument.correct(t, band, y) if instrument.drift is not None else np.asarray(y, float)
+    y = instrument.correct(t, band, y) if instrument.drift is not None else jnp.asarray(y, float)
     base = instrument.noise_variance(sigma, band, position, G)
     out_var = instrument.outlier_variance(sigma)
     rate = instrument.outlier_rates(sigma.size, t)
-    fits = [_fit_one(make_solver, y, star.variance(base, sigma, j), out_var, rate,
-                     X, prior_var, gamma, max_iter, tol) for j in star.jitter.values]
-    lls = np.array([f[0] for f in fits])
-    post = star.jitter.log_weights + lls
-    best = int(np.argmax(post))
-    ll, g, u, res, it = fits[best]
-    return NoiseFit(float(logsumexp(post)), g, u, post - logsumexp(post), res,
-                    max(f[4] for f in fits))
+
+    def one(jitter):
+        return _fit_one(make_solver, y, star.variance(base, sigma, jitter), out_var, rate,
+                        X, prior_var, gamma, max_iter, tol)
+
+    fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
+    post = jnp.asarray(star.jitter.log_weights) + fits.log_likelihood
+    best = jnp.argmax(post)
+    pick = jax.tree_util.tree_map(lambda a: a[best], fits)
+    norm = logsumexp(post)
+    return NoiseFit(norm, pick.gamma, pick.effective_variance, post - norm, pick.marginal,
+                    jnp.max(fits.iterations))

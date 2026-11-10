@@ -43,18 +43,34 @@ from dataclasses import dataclass
 import numpy as np
 from celerite2 import terms
 
-from ..conventions import microhertz_to_per_day, one_sided_psd, per_day_to_microhertz
+from ..conventions import PER_DAY_PER_MICROHERTZ, one_sided_psd
 from .star_model import GRANULATION_Q, SHOMode, kernel_from_modes
 
 
 def large_separation(numax):
-    """Δν from νmax [d⁻¹] (Stello et al. 2009 fit, made in µHz)."""
-    return microhertz_to_per_day(0.263 * per_day_to_microhertz(numax) ** 0.772)
+    """Δν from νmax [d⁻¹] (Stello et al. 2009 fit, made in µHz). Plain arithmetic: numpy or JAX."""
+    return PER_DAY_PER_MICROHERTZ * 0.263 * (numax / PER_DAY_PER_MICROHERTZ) ** 0.772
 
 
 def granulation_frequency(numax):
     """Characteristic granulation frequency b₁ from νmax [d⁻¹] (Kallinger et al. 2014)."""
-    return microhertz_to_per_day(0.317 * per_day_to_microhertz(numax) ** 0.97)
+    return PER_DAY_PER_MICROHERTZ * 0.317 * (numax / PER_DAY_PER_MICROHERTZ) ** 0.97
+
+
+def template_modes(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
+    """The template's terms at trial νmax ``f`` as three tuples (σ, ν₀, Q): radial modes at
+    f + j c Δν(f), j = −n…n, then granulation (if ``gran_amp`` > 0). Plain arithmetic, so the same
+    list builds the simulator's celerite kernel and the inference's JAX kernel."""
+    dnu = dnu_factor * large_separation(f)
+    js = range(-n_side, n_side + 1)
+    sig = [a * (1.0 if j == 0 else side_amp) for j in js]
+    nu0 = [f + j * dnu for j in js]
+    q = [Q for _ in js]
+    if gran_amp > 0:
+        sig.append(gran_amp * a)
+        nu0.append(granulation_frequency(f))
+        q.append(GRANULATION_Q)
+    return tuple(sig), tuple(nu0), tuple(q)
 
 
 @dataclass
@@ -101,13 +117,10 @@ class SolarLikeStar:
 
 
 def solar_like_kernel(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
-    """Template kernel at trial νmax ``f``: modes at f + kΔν(f), plus granulation at b₁(f)."""
-    dnu = dnu_factor * large_separation(f)
+    """Template kernel at trial νmax ``f`` (celerite2): the terms of ``template_modes``."""
     k = None
-    for j in range(-n_side, n_side + 1):
-        aj = a * (1.0 if j == 0 else side_amp)
-        term = terms.SHOTerm(sigma=aj, rho=1.0 / (f + j * dnu), Q=Q)
+    for s, nu0, q in zip(*template_modes(f, a, Q, side_amp, gran_amp, n_side, dnu_factor),
+                         strict=True):
+        term = terms.SHOTerm(sigma=s, rho=1.0 / nu0, Q=q)
         k = term if k is None else k + term
-    if gran_amp > 0:
-        k = k + terms.SHOTerm(sigma=gran_amp * a, rho=1.0 / granulation_frequency(f), Q=1 / np.sqrt(2))
     return k

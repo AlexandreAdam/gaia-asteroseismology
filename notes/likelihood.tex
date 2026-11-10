@@ -64,11 +64,12 @@ section & content & status \\
 \ref{sec:levels} & two levels: the instrument and the object & M5.3, implemented \\
 \ref{sec:nuisance} & linear nuisance terms, marginalised (Woodbury) & M5.1, implemented \\
 \ref{sec:bands} & three bands, one signal (exact reduction) & M5.1, implemented \\
-\ref{sec:cost} & what it costs per star & M5.1, measured \\
+\ref{sec:cost} & what it cost per star on CPU (history) & M5.1, measured \\
 \ref{sec:noise} & noise: error scale, jitter, outlier mixture & M5.2, implemented \\
 \ref{sec:blends} & blends: scan-angle columns for every star? & M5.3 groundwork, measured \\
 \ref{sec:fullnuisance} & the object-level columns of every star & M5.3, implemented \\
 \ref{sec:signals} & signal models of the three classes & M5.4c, implemented \\
+\ref{sec:jax} & JAX: one code path for CPU and GPU & M5.4d, implemented \\
 -- & evidences, amplitude by Laplace, grids & M5.4e \\
 \bottomrule
 \end{tabular}
@@ -242,8 +243,8 @@ Writing $b=X\T C^{-1}y$, the log marginal likelihood is
 \log p(y)=-\tfrac12\Big[y\T C^{-1}y-b\T M^{-1}b+\log\det C+\log\det\Lambda+\log\det M+n\log2\pi\Big].
 \label{eq:marginal}
 \end{equation}
-Only $C^{-1}y$ and $C^{-1}X$ are needed: $p+1$ solves with the fast solver of $C$ (celerite, or the
-reduction of Sec.~\ref{sec:bands}), then $p\times p$ linear algebra. The coefficients have the
+Only $C^{-1}y$ and $C^{-1}X$ are needed: $p+1$ solves with the fast solver of $C$ (a quasiseparable
+Gaussian process, or the reduction of Sec.~\ref{sec:bands}), then $p\times p$ linear algebra. The coefficients have the
 posterior $\beta\mid y\sim\N(M^{-1}b,\,M^{-1})$, which gives, for example, the fitted blend amplitude
 of a star.
 
@@ -269,8 +270,8 @@ than the companion's flux), and the evidence charges for every column used.
 
 \begin{codebox}
 \code{star\_inference/marginal\_likelihood.py}: \code{marginal\_loglike(solver, y, X, prior\_var)}
-returns $\log p(y)$, $M^{-1}b$ and $M^{-1}$; \code{CeleriteSolver} wraps celerite2 for rows in any
-order. \code{tests/test\_marginal\_likelihood.py} checks Eqs.~\ref{eq:woodbury}--\ref{eq:marginal} and
+returns $\log p(y)$, $M^{-1}b$ and $M^{-1}$; \code{GPSolver} wraps a tinygp Gaussian process (rows
+sorted in time). Everything is JAX (Sec.~\ref{sec:jax}). \code{tests/test\_marginal\_likelihood.py} checks Eqs.~\ref{eq:woodbury}--\ref{eq:marginal} and
 the coefficient posterior against dense matrices (diagonal and full $\Lambda$), and the
 $\tfrac12\log v$ limit.
 \end{codebox}
@@ -322,7 +323,7 @@ and integrating $s\sim\N(0,K)$ gives \emph{exactly}
 \label{eq:reduction}
 \end{equation}
 The first term is a single-band Gaussian process on the transit times with errors $\tau_j$: one
-celerite evaluation, whatever the number of bands. The remaining terms do not involve the kernel: they
+$\mathcal{O}(m)$ evaluation, whatever the number of bands. The remaining terms do not involve the kernel: they
 measure how well the bands agree with the assumed ratios, and they are what constrains $r_b$ when the
 ratios are fitted.
 
@@ -338,7 +339,7 @@ C^{-1}v=D^{-1}\Big[v-R\big(\hat v-T(K+T)^{-1}\hat v\big)\Big],\qquad
 \begin{equation}
 \log\det C=\log\det D-\log\det T+\log\det(K+T),
 \end{equation}
-again one celerite solve per vector. A transit may lack a band (it simply drops from its sums); with
+again one solve of the reduced problem per vector. A transit may lack a band (it simply drops from its sums); with
 one band and $r=1$ everything reduces to the ordinary single-band Gaussian process.
 
 \begin{codebox}
@@ -819,15 +820,17 @@ k(\tau)=\sigma^2e^{-\pi\Gamma|\tau|}\Big[\cos2\pi\nu\tau+\frac{\Gamma}{2\nu}\sin
 \label{eq:modekernel}
 \end{equation}
 the SHO of natural frequency $\nu_0$ and quality factor $Q$. The two limits that were degenerate in
-$(\nu_0,Q)$ are edges of the quadrant $\nu,\Gamma\ge0$, and both are computed exactly:
+$(\nu_0,Q)$ are edges of the quadrant $\nu,\Gamma\ge0$. Both are computed with tinygp's quasiseparable
+\code{SHO} term, so one code path serves every $(\nu,\Gamma)$ under \code{jit}:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item $\Gamma=0$, a coherent signal: $k=\sigma^2\cos2\pi\nu\tau$, celerite's \code{ComplexTerm} with no
-  damping ($c=0$). Its likelihood equals the dense one to $10^{-12}$ and is continuous into $\Gamma>0$;
-\item $\nu=0$, critically damped red noise: $k=\sigma^2e^{-\pi\Gamma\tau}(1+\pi\Gamma\tau)$, celerite's
-  \code{SHOTerm} at $Q=\frac12$. celerite treats $|Q-\frac12|<\epsilon$ by a small perturbation; its default
-  $\epsilon=10^{-5}$ left an error of $5\times10^{-6}\sigma^2$ in the kernel, so $\epsilon=10^{-9}$ is used
-  everywhere ($5\times10^{-10}\sigma^2$, and identical results away from $Q=\frac12$).
+\item $\nu=0$, critically damped red noise: $k=\sigma^2e^{-\pi\Gamma\tau}(1+\pi\Gamma\tau)$, the SHO at
+  $Q=\frac12$, which tinygp computes exactly (its likelihood equals the dense one to $10^{-13}$);
+\item $\Gamma=0$, a coherent signal: $k=\sigma^2\cos2\pi\nu\tau$, taken at $\Gamma_{\rm coh}=10^{-12}$\,d$^{-1}$,
+  a lifetime of $3\times10^{11}$\,d: the kernel differs from the cosine by $\pi\Gamma_{\rm coh}\tau\approx10^{-9}$
+  over a baseline, and its likelihood equals the dense coherent one to $10^{-12}$.
 \end{itemize}
+(The simulator's draws use celerite2, whose critically damped term is a perturbation of size
+$\epsilon$; it is set to $10^{-9}$ in \code{SHOMode.term}, an error of $5\times10^{-10}\sigma^2$.)
 
 \subsection{Solar-like oscillations}
 The template of the simulator (\code{stars/solar\_like.py}): radial modes at natural frequencies
@@ -860,7 +863,41 @@ every class equals a dense one.
 \end{codebox}
 
 %======================================================================
+\section{JAX: one code path for CPU and GPU}\label{sec:jax}
+
+The likelihood of the previous sections is written in JAX (M5.4d): the Gaussian processes are tinygp's
+quasiseparable kernels ($\mathcal{O}(n)$ like celerite, but pure JAX), and the Woodbury step, the multiband
+reduction and the outlier EM are \code{jax.numpy}. The same functions run on CPU here and on GPU on the
+cluster, and can be compiled (\code{jit}), batched over grid cells or stars (\code{vmap}) and
+differentiated (\code{grad}), which the evidences use: full grids of every class on GPU instead of the
+screen and refine of the M5 design (D4, retired), and the amplitude's Laplace step by exact derivatives.
+celerite2's own JAX interface was not an option: its compiled operations are registered for the CPU only
+and have no batching rule.
+
+What stays numpy are the per-star constants: the transit times and their index, the nuisance columns and
+their prior, the instrument's outlier rates. They enter the compiled functions as constants, so the
+choices that depend on them (whether there are outliers at all, whether $\gamma$ is given) are ordinary
+Python branches, and everything that varies within a star's fit (the kernel's parameters, the amplitude,
+the jitter, the outlier probabilities) is traced. The outlier EM runs as a \code{lax.while\_loop} with the
+same stopping rule as before (a change of $\gamma$ below $10^{-3}$, at most 20 iterations); the jitter grid
+is a \code{vmap}. JAX's 64-bit mode is on whenever the inference package is imported.
+
+\begin{codebox}
+\code{star\_inference/marginal\_likelihood.py} (\code{GPSolver}, \code{DiagonalSolver},
+\code{marginal\_loglike}), \code{multiband.py}, \code{noise\_models.py}, \code{signal\_models.py}: JAX.
+The tests compare every function with dense numpy matrices as before (multiband reduction and Woodbury to
+$10^{-10}$, the EM against brute-force sums), and \code{tests/test\_signal\_models.py} checks that a class's
+likelihood compiles, batches over its parameters and has the gradient of finite differences. Studies
+09--11 reproduce their cached $\Lambda$ (Sec.~\ref{sec:noise_results} and after).
+\end{codebox}
+
+%======================================================================
 \section{What it costs}\label{sec:cost}
+
+The numbers of this section were measured in M5.1 with the celerite2 implementation on one CPU core, to
+size the screen and refine of design D4; they are kept as the record of that decision. With the move to
+JAX and full grids on GPU (Sec.~\ref{sec:jax}) D4 is retired, and the cost that matters is the throughput
+of batched evaluations on the cluster.
 
 Study~08 times one evaluation on Gaia DR4 epochs of \likNTransit\ transits (median), with the
 solar-like template kernel (four SHO terms):

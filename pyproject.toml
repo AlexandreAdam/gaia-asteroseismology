@@ -17,6 +17,9 @@ dependencies = [
     "astropy>=6.0",
     "gaiaunlimited>=0.2",
     "h5py>=3.10",
+    # The star-inference likelihood is JAX (CPU here, GPU on the cluster: install jax[cuda12] there).
+    "jax>=0.8",
+    "tinygp>=0.3",
 ]
 
 [project.scripts]

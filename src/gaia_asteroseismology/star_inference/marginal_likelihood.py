@@ -4,7 +4,7 @@ Every likelihood of M5 has the form
 
     y ~ N(X β, C),   β ~ N(0, Λ)   ⇒   y ~ N(0, C + X Λ Xᵀ),
 
-with C the covariance of signal plus noise (a celerite GP, or the multiband reduction of
+with C the covariance of signal plus noise (a Gaussian process, or the multiband reduction of
 ``multiband``) and X the columns of linear nuisance terms (band offsets, FoV offsets, scan-angle
 harmonics, a drift basis). The coefficients β are integrated out exactly with the Woodbury identity
 and the matrix determinant lemma,
@@ -21,9 +21,10 @@ posterior of the coefficients is β | y ~ N(M⁻¹b, M⁻¹), and (C + XΛXᵀ)�
 returned too: with D the noise part of C, the posterior mean of the noise is D (C + XΛXᵀ)⁻¹y, which
 the outlier model of ``noise_models`` uses.
 
-A ``Solver`` is anything that applies C⁻¹ and knows log det C; ``CeleriteSolver`` wraps a celerite2
-GP (rows in any order), ``DiagonalSolver`` white noise alone, ``multiband.MultibandSolver`` the rank-1
-multiband covariance.
+A ``Solver`` is anything that applies C⁻¹ and knows log det C; ``GPSolver`` wraps a tinygp Gaussian
+process with a quasiseparable kernel (C = LLᵀ in O(n); rows sorted in time), ``DiagonalSolver``
+white noise alone, ``multiband.MultibandSolver`` the rank-1 multiband covariance. Everything is JAX
+(``jit``, ``vmap``, ``grad``); the prior Λ and the columns X are per-star constants.
 
 Symbols
 -------
@@ -43,11 +44,11 @@ Reference: notes/likelihood.tex, section "Linear nuisance terms" (M6: LaTeX math
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import NamedTuple, Protocol, runtime_checkable
 
-import celerite2
+import jax.numpy as jnp
 import numpy as np
+from tinygp import GaussianProcess
 
 LOG_2PI = float(np.log(2.0 * np.pi))
 
@@ -59,59 +60,54 @@ class Solver(Protocol):
     n: int
     log_det: float
 
-    def apply_inverse(self, v: np.ndarray) -> np.ndarray:
+    def apply_inverse(self, v):
         """C⁻¹ v for v of shape (n,) or (n, k)."""
         ...
 
 
-class CeleriteSolver:
-    """C = K + diag(σ²) for a celerite2 kernel, with rows in any order."""
+class GPSolver:
+    """C = K + diag(variance) for a tinygp quasiseparable kernel at times ``t`` (sorted, ascending)."""
 
     def __init__(self, kernel, t, variance):
-        t = np.asarray(t, float)
-        self.n = t.size
-        self._order = np.argsort(t, kind="stable")
-        self._gp = celerite2.GaussianProcess(kernel)
-        self._gp.compute(t[self._order], diag=np.broadcast_to(variance, t.shape)[self._order],
-                         quiet=True)
-        # log N(0; 0, C) = −½ (log det C + n log 2π), through the public API
-        self.log_det = float(-2.0 * self._gp.log_likelihood(np.zeros(self.n)) - self.n * LOG_2PI)
+        t = jnp.asarray(t, float)
+        self.n = t.shape[0]
+        gp = GaussianProcess(kernel, t, diag=jnp.broadcast_to(jnp.asarray(variance, float), t.shape))
+        self._solver = gp.solver
+        # tinygp's normalisation is ½ log det C + ½ n log 2π
+        self.log_det = 2.0 * self._solver.normalization() - self.n * LOG_2PI
 
     def apply_inverse(self, v):
-        v = np.asarray(v, float)
-        out = np.empty_like(v)
-        out[self._order] = self._gp.apply_inverse(v[self._order])
-        return out
+        z = self._solver.solve_triangular(jnp.asarray(v, float))
+        return self._solver.solve_triangular(z, transpose=True)
 
 
 class DiagonalSolver:
     """C = diag(variance): white noise only (the constant class, and tests)."""
 
     def __init__(self, variance):
-        self.variance = np.asarray(variance, float)
-        self.n = self.variance.size
-        self.log_det = float(np.sum(np.log(self.variance)))
+        self.variance = jnp.asarray(variance, float)
+        self.n = self.variance.shape[0]
+        self.log_det = jnp.sum(jnp.log(self.variance))
 
     def apply_inverse(self, v):
-        v = np.asarray(v, float)
+        v = jnp.asarray(v, float)
         return v / self.variance.reshape((-1,) + (1,) * (v.ndim - 1))
 
 
-def gaussian_loglike(solver: Solver, y) -> float:
+def gaussian_loglike(solver: Solver, y):
     """log N(y; 0, C)."""
-    y = np.asarray(y, float)
-    return float(-0.5 * (y @ solver.apply_inverse(y) + solver.log_det + solver.n * LOG_2PI))
+    y = jnp.asarray(y, float)
+    return -0.5 * (y @ solver.apply_inverse(y) + solver.log_det + solver.n * LOG_2PI)
 
 
-@dataclass(frozen=True)
-class Marginal:
+class Marginal(NamedTuple):
     """log p(y) with the nuisance coefficients integrated out, and their posterior."""
 
-    log_likelihood: float
-    coefficient_mean: np.ndarray       # M⁻¹ b
-    coefficient_cov: np.ndarray        # M⁻¹
-    inverse_y: np.ndarray              # (C + XΛXᵀ)⁻¹ y
-    inverse_diag: np.ndarray | None = None   # diag (C + XΛXᵀ)⁻¹, when asked for
+    log_likelihood: jnp.ndarray
+    coefficient_mean: jnp.ndarray       # M⁻¹ b
+    coefficient_cov: jnp.ndarray        # M⁻¹
+    inverse_y: jnp.ndarray              # (C + XΛXᵀ)⁻¹ y
+    inverse_diag: jnp.ndarray | None = None   # diag (C + XΛXᵀ)⁻¹, when asked for
 
 
 def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool = False) -> Marginal:
@@ -120,40 +116,41 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool =
     ``diagonal=True`` also returns diag (C + XΛXᵀ)⁻¹ (n extra solves), which gives leave-one-out
     residuals: y_j − E[y_j | y₋ⱼ] = [S⁻¹y]_j / [S⁻¹]_jj, with variance 1 / [S⁻¹]_jj.
     """
-    y = np.asarray(y, float)
-    diag_ci = np.diag(solver.apply_inverse(np.eye(solver.n))).copy() if diagonal else None
+    y = jnp.asarray(y, float)
+    diag_ci = jnp.diag(solver.apply_inverse(jnp.eye(solver.n))) if diagonal else None
     if X is None or np.size(X) == 0:
         ciy = solver.apply_inverse(y)
         ll = -0.5 * (y @ ciy + solver.log_det + solver.n * LOG_2PI)
-        return Marginal(float(ll), np.zeros(0), np.zeros((0, 0)), ciy, diag_ci)
-    X = np.asarray(X, float).reshape(solver.n, -1)
+        return Marginal(ll, jnp.zeros(0), jnp.zeros((0, 0)), ciy, diag_ci)
+    X = jnp.asarray(X, float).reshape(solver.n, -1)
     p = X.shape[1]
-    lam = np.asarray(prior_var, float)
-    lam_inv, logdet_lam = _inverse_and_logdet(lam, p)
-    cy = solver.apply_inverse(np.column_stack([y, X]))
+    lam_inv, logdet_lam = _inverse_and_logdet(prior_var, p)
+    cy = solver.apply_inverse(jnp.concatenate([y[:, None], X], axis=1))
     ciy, cix = cy[:, 0], cy[:, 1:]
     b = X.T @ ciy
     M = lam_inv + X.T @ cix
-    L = np.linalg.cholesky(M)
-    alpha = np.linalg.solve(L, b)
-    logdet_M = 2.0 * np.sum(np.log(np.diag(L)))
+    L = jnp.linalg.cholesky(M)
+    alpha = jnp.linalg.solve(L, b)
+    logdet_M = 2.0 * jnp.sum(jnp.log(jnp.diag(L)))
     ll = -0.5 * (y @ ciy - alpha @ alpha + solver.log_det + logdet_lam + logdet_M
                  + solver.n * LOG_2PI)
-    M_inv = np.linalg.inv(M)
+    M_inv = jnp.linalg.inv(M)
     beta = M_inv @ b
     if diagonal:
-        diag_ci = diag_ci - np.einsum("ij,jk,ik->i", cix, M_inv, cix)
-    return Marginal(float(ll), beta, M_inv, ciy - cix @ beta, diag_ci)
+        diag_ci = diag_ci - jnp.einsum("ij,jk,ik->i", cix, M_inv, cix)
+    return Marginal(ll, beta, M_inv, ciy - cix @ beta, diag_ci)
 
 
-def _inverse_and_logdet(lam: np.ndarray, p: int):
+def _inverse_and_logdet(prior_var, p: int):
+    """Λ⁻¹ and log det Λ; Λ is a per-star constant, checked here (numpy)."""
+    lam = np.asarray(prior_var, float)
     if lam.ndim == 0:
         lam = np.full(p, float(lam))
     if lam.ndim == 1:
         if lam.shape != (p,) or np.any(lam <= 0):
             raise ValueError(f"prior_var must be {p} positive variances")
-        return np.diag(1.0 / lam), float(np.sum(np.log(lam)))
+        return jnp.diag(1.0 / lam), float(np.sum(np.log(lam)))
     if lam.shape != (p, p):
         raise ValueError(f"prior_var must have shape ({p},) or ({p}, {p})")
     L = np.linalg.cholesky(lam)
-    return np.linalg.inv(lam), float(2.0 * np.sum(np.log(np.diag(L))))
+    return jnp.asarray(np.linalg.inv(lam)), float(2.0 * np.sum(np.log(np.diag(L))))

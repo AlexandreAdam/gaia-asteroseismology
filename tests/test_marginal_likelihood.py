@@ -1,23 +1,22 @@
 """Woodbury marginal likelihood and the exact multiband reduction, against dense matrices (M5.1)."""
 import numpy as np
 import pytest
-from celerite2 import terms
 from scipy.stats import multivariate_normal
 
 from gaia_asteroseismology.star_inference.marginal_likelihood import (
-    CeleriteSolver,
+    GPSolver,
     Solver,
     gaussian_loglike,
     marginal_loglike,
 )
 from gaia_asteroseismology.star_inference.multiband import MultibandSolver
+from gaia_asteroseismology.star_inference.signal_models import sho_term
 
-KERNEL = terms.SHOTerm(sigma=0.01, rho=40.0, Q=8.0) + terms.SHOTerm(sigma=0.005, rho=300.0,
-                                                                    Q=1 / np.sqrt(2))
+KERNEL = sho_term(0.01, 1 / 40.0, 8.0) + sho_term(0.005, 1 / 300.0, 1 / np.sqrt(2))
 
 
 def dense_kernel(t1, t2):
-    return KERNEL.get_value(np.abs(np.subtract.outer(t1, t2)))
+    return np.asarray(KERNEL(np.asarray(t1, float), np.asarray(t2, float)))
 
 
 def multiband_rows(n_transit=40, seed=0, drop=0.2):
@@ -39,11 +38,11 @@ def dense_cov(t, band, sigma, ratio):
     return np.outer(r, r) * dense_kernel(t, t) + np.diag(sigma**2)
 
 
-def test_celerite_solver_matches_dense():
+def test_gp_solver_matches_dense():
     rng = np.random.default_rng(1)
-    t = rng.uniform(0, 1000, 60)                      # unsorted
+    t = np.sort(rng.uniform(0, 1000, 60))              # tinygp's quasiseparable solver: sorted
     s = np.full(60, 0.004)
-    solver = CeleriteSolver(KERNEL, t, s**2)
+    solver = GPSolver(KERNEL, t, s**2)
     C = dense_kernel(t, t) + np.diag(s**2)
     y = rng.multivariate_normal(np.zeros(60), C)
     assert isinstance(solver, Solver)
@@ -74,8 +73,8 @@ def test_one_band_is_the_ordinary_gp():
     s = np.full(50, 0.004)
     y = rng.standard_normal(50) * 0.01
     mb = MultibandSolver(KERNEL, t, np.zeros(50, int), s)
-    single = CeleriteSolver(KERNEL, t, s**2)
-    assert mb.loglike(y) == pytest.approx(gaussian_loglike(single, y), rel=1e-12)
+    single = GPSolver(KERNEL, t, s**2)
+    assert float(mb.loglike(y)) == pytest.approx(float(gaussian_loglike(single, y)), rel=1e-12)
     y_hat, tau2, chi2 = mb.reduced(y)
     np.testing.assert_allclose(y_hat, y)
     assert chi2 == pytest.approx(0.0, abs=1e-6)
@@ -119,7 +118,7 @@ def test_woodbury_matches_dense(prior):
 def test_no_columns_is_the_plain_likelihood():
     rng = np.random.default_rng(4)
     t = np.sort(rng.uniform(0, 1000, 30))
-    solver = CeleriteSolver(KERNEL, t, np.full(30, 1e-5))
+    solver = GPSolver(KERNEL, t, np.full(30, 1e-5))
     y = rng.standard_normal(30) * 0.01
     assert marginal_loglike(solver, y).log_likelihood == pytest.approx(gaussian_loglike(solver, y))
 
@@ -128,7 +127,7 @@ def test_broad_prior_tends_to_the_profile_plus_occam_term():
     """As Λ grows, log p(y) + ½ log det Λ converges: the Occam penalty of each column is ½ log Λ."""
     rng = np.random.default_rng(5)
     t = np.sort(rng.uniform(0, 1000, 40))
-    solver = CeleriteSolver(KERNEL, t, np.full(40, 1e-5))
+    solver = GPSolver(KERNEL, t, np.full(40, 1e-5))
     X = np.ones((40, 1))
     y = 0.02 + rng.standard_normal(40) * 0.003
     vals = [marginal_loglike(solver, y, X, [v]).log_likelihood + 0.5 * np.log(v)
@@ -137,6 +136,6 @@ def test_broad_prior_tends_to_the_profile_plus_occam_term():
 
 
 def test_bad_prior_raises():
-    solver = CeleriteSolver(KERNEL, np.arange(5.0), np.ones(5))
+    solver = GPSolver(KERNEL, np.arange(5.0), np.ones(5))
     with pytest.raises(ValueError):
         marginal_loglike(solver, np.zeros(5), np.ones((5, 2)), [1.0, -1.0])

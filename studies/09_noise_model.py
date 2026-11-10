@@ -63,9 +63,8 @@ from gaia_asteroseismology.observations.unit_conversions import reference_flux
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
 from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
-from gaia_asteroseismology.star_inference.multiband import MultibandSolver
 from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
-from gaia_asteroseismology.stars.solar_like import solar_like_kernel
+from gaia_asteroseismology.star_inference.signal_models import SolarLike, solver_factory
 from gaia_asteroseismology.validation.monte_carlo import worker_count
 
 CACHE = DATA / "noise_model.pkl"
@@ -77,6 +76,7 @@ LABELS = {"V0": "Gaussian, reported errors", "V1": "+ additive excess",
           "V2": "+ per-star excess (relative)", "V3": "+ excess + outlier mixture"}
 RATIO = (1.0, 1.4, 0.8)
 Q_TEMPLATE = 20.0
+TEMPLATE = SolarLike()          # the solar-like class's kernel (signal_models), Γ = f/Q
 AMPLITUDES = np.array([0.5, 1.0, 2.0, 4.0])          # x median G error (screen)
 FINE_AMPLITUDES = 2.0 ** np.arange(-1.5, 2.75, 0.25)  # x median G error (refine)
 FINE_JITTER = np.arange(0.0, 3.01, 0.125)             # refine grid (relative to the prior scale)
@@ -112,14 +112,14 @@ def refined(noise, sigma_g):
 
 
 def template_loglike(t, band, y, sigma, f, a, noise, gamma=None):
-    kernel = solar_like_kernel(f, a, Q_TEMPLATE)
-    fit = fit_noise(lambda var: MultibandSolver(kernel, t, band, np.sqrt(var), RATIO),
+    fit = fit_noise(solver_factory(TEMPLATE, (f, 1.0, f / Q_TEMPLATE), a, t, band, RATIO),
                     y, sigma, band, noise.star, noise.instrument, gamma=gamma)
     return fit
 
 
 def amplitude_marginal(t, band, y, sigma, f, amps, noise, gamma=None):
-    lls = [template_loglike(t, band, y, sigma, f, a, noise, gamma).log_likelihood for a in amps]
+    lls = [float(template_loglike(t, band, y, sigma, f, a, noise, gamma).log_likelihood)
+           for a in amps]
     return float(logsumexp(lls) - np.log(len(amps)))
 
 

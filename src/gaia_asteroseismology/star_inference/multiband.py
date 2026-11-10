@@ -15,7 +15,7 @@ so the bands of a transit are sufficient for s(t_j) through (ŷ_j, τ_j), and ex
 
     log N(y; 0, C) = log N(ŷ; 0, K + T) − ½ Σ_j Q_j − ½ Σ_bj log(2π σ_bj²) + ½ Σ_j log(2π τ_j²),
 
-with T = diag(τ²): one single-band celerite GP on the transits. For linear nuisance terms
+with T = diag(τ²): one single-band GP (tinygp, O(m)) on the transits. For linear nuisance terms
 (``marginal_likelihood``) the same reduction gives C⁻¹ on any vector v of rows. With
 v̂_j = τ_j² Σ_b r_b w_bj v_bj (the combination applied to v),
 
@@ -23,7 +23,7 @@ v̂_j = τ_j² Σ_b r_b w_bj v_bj (the combination applied to v),
     log det C = log det D − log det T + log det(K + T),
 
 which follow from Woodbury with RᵀD⁻¹R = T⁻¹. A transit may lack bands; one band with r = 1 is
-the ordinary single-band GP.
+the ordinary single-band GP. JAX throughout; the transit index is a per-star constant.
 
 Symbols
 -------
@@ -42,47 +42,51 @@ Reference: notes/likelihood.tex, section "Three bands, one signal" (M6: LaTeX ma
 """
 from __future__ import annotations
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 
-from .marginal_likelihood import LOG_2PI, CeleriteSolver
+from .marginal_likelihood import LOG_2PI, GPSolver
 
 
 def transit_index(t) -> tuple[np.ndarray, np.ndarray]:
-    """Distinct times and the transit index of each row (rows at the same time share a transit)."""
+    """Distinct times (sorted) and the transit index of each row; a per-star constant (numpy)."""
     times, inverse = np.unique(np.asarray(t, float), return_inverse=True)
     return times, inverse
 
 
 class MultibandSolver:
-    """C = R K Rᵀ + D for rows (t, band, σ) and band ratios r; a ``Solver``."""
+    """C = R K Rᵀ + D for rows (t, band, σ) and band ratios r; a ``Solver`` (JAX).
 
-    def __init__(self, kernel, t, band, sigma, ratio=(1.0, 1.0, 1.0), transit=None):
-        t = np.asarray(t, float)
-        self.n = t.size
-        if transit is None:
-            self.times, self.transit = transit_index(t)
-        else:
-            self.transit = np.asarray(transit, np.int64)
-            self.times = np.zeros(self.transit.max() + 1)
-            self.times[self.transit] = t
-        self.m = self.times.size
-        self.r = np.asarray(ratio, float)[np.asarray(band, np.int64)]
-        var = np.broadcast_to(np.asarray(sigma, float) ** 2, t.shape)
+    ``t`` and ``band`` are per-star constants; ``sigma`` may be traced (the noise model varies it).
+    ``times`` and ``transit`` (from ``transit_index``) can be passed to skip recomputing them."""
+
+    def __init__(self, kernel, t, band, sigma, ratio=(1.0, 1.0, 1.0), transit=None, times=None):
+        if transit is None or times is None:
+            times, transit = transit_index(t)
+        self.times = jnp.asarray(times, float)
+        self.transit = jnp.asarray(transit, jnp.int32)
+        self.m = int(np.shape(times)[0])
+        self.n = int(np.shape(transit)[0])
+        self.r = jnp.asarray(ratio, float)[jnp.asarray(band, jnp.int32)]
+        var = jnp.broadcast_to(jnp.asarray(sigma, float) ** 2, (self.n,))
         self.w = 1.0 / var
-        self.tau2 = 1.0 / np.bincount(self.transit, self.r**2 * self.w, minlength=self.m)
-        self._gp = CeleriteSolver(kernel, self.times, self.tau2)
-        self.log_det = float(np.sum(np.log(var)) - np.sum(np.log(self.tau2)) + self._gp.log_det)
+        self.tau2 = 1.0 / self._sum(self.r**2 * self.w)
+        self._gp = GPSolver(kernel, self.times, self.tau2)
+        self.log_det = jnp.sum(jnp.log(var)) - jnp.sum(jnp.log(self.tau2)) + self._gp.log_det
 
-    def combine(self, v) -> np.ndarray:
+    def _sum(self, v):
+        """Σ over the rows of each transit."""
+        return jax.ops.segment_sum(v, self.transit, num_segments=self.m)
+
+    def combine(self, v):
         """v̂_j = τ_j² Σ_b r_b w_bj v_bj, for v of shape (n,) or (n, k)."""
-        v = np.asarray(v, float)
-        rw = (self.r * self.w).reshape((-1,) + (1,) * (v.ndim - 1))
-        out = np.zeros((self.m,) + v.shape[1:])
-        np.add.at(out, self.transit, rw * v)
-        return out * self.tau2.reshape((-1,) + (1,) * (v.ndim - 1))
+        v = jnp.asarray(v, float)
+        shape = (-1,) + (1,) * (v.ndim - 1)
+        return self._sum((self.r * self.w).reshape(shape) * v) * self.tau2.reshape(shape)
 
     def apply_inverse(self, v):
-        v = np.asarray(v, float)
+        v = jnp.asarray(v, float)
         shape = (-1,) + (1,) * (v.ndim - 1)
         v_hat = self.combine(v)
         z = v_hat - self.tau2.reshape(shape) * self._gp.apply_inverse(v_hat)
@@ -90,15 +94,15 @@ class MultibandSolver:
 
     def reduced(self, y):
         """(ŷ, τ², Σ Q_j): the single-band problem and the within-transit scatter."""
-        y = np.asarray(y, float)
+        y = jnp.asarray(y, float)
         y_hat = self.combine(y)
-        chi2_within = float(np.sum(self.w * y**2) - np.sum(y_hat**2 / self.tau2))
+        chi2_within = jnp.sum(self.w * y**2) - jnp.sum(y_hat**2 / self.tau2)
         return y_hat, self.tau2, chi2_within
 
-    def loglike(self, y) -> float:
+    def loglike(self, y):
         """log N(y; 0, C) through the reduction (module docstring)."""
         y_hat, tau2, chi2_within = self.reduced(y)
         ll_reduced = -0.5 * (y_hat @ self._gp.apply_inverse(y_hat) + self._gp.log_det
                              + self.m * LOG_2PI)
-        return float(ll_reduced - 0.5 * chi2_within - 0.5 * np.sum(np.log(2 * np.pi / self.w))
-                     + 0.5 * np.sum(np.log(2 * np.pi * tau2)))
+        return (ll_reduced - 0.5 * chi2_within - 0.5 * jnp.sum(jnp.log(2 * np.pi / self.w))
+                + 0.5 * jnp.sum(jnp.log(2 * np.pi * tau2)))

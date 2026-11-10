@@ -3,29 +3,29 @@ import itertools
 
 import numpy as np
 import pytest
-from celerite2 import terms
 from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
 from gaia_asteroseismology.star_inference.marginal_likelihood import (
-    CeleriteSolver,
     DiagonalSolver,
+    GPSolver,
     marginal_loglike,
 )
 from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
+from gaia_asteroseismology.star_inference.signal_models import sho_term
 
-KERNEL = terms.SHOTerm(sigma=0.01, rho=40.0, Q=8.0)
+KERNEL = sho_term(0.01, 1 / 40.0, 8.0)
 
 
 def gp_solver(t):
-    return lambda var: CeleriteSolver(KERNEL, t, var)
+    return lambda var: GPSolver(KERNEL, t, var)
 
 
 def gp_data(n=60, seed=0, sigma=0.003):
     rng = np.random.default_rng(seed)
     t = np.sort(rng.uniform(0, 2000, n))
-    C = KERNEL.get_value(np.abs(np.subtract.outer(t, t))) + np.eye(n) * sigma**2
+    C = np.asarray(KERNEL(t, t)) + np.eye(n) * sigma**2
     return t, rng.multivariate_normal(np.zeros(n), C), np.full(n, sigma), np.zeros(n, int), rng
 
 
@@ -33,7 +33,7 @@ def test_gaussian_limit_is_the_marginal_likelihood():
     t, y, s, band, _ = gp_data()
     fit = fit_noise(gp_solver(t), y, s, band)
     assert fit.log_likelihood == pytest.approx(
-        marginal_loglike(CeleriteSolver(KERNEL, t, s**2), y).log_likelihood)
+        marginal_loglike(GPSolver(KERNEL, t, s**2), y).log_likelihood)
     assert not fit.gamma.any()
 
 
@@ -64,7 +64,7 @@ def test_mixture_with_a_gp_is_close_to_the_brute_force_sum():
     rate, k = 0.1, 10.0
     inst = InstrumentModel(outlier_rate=rate, outlier_scale=k)
     fit = fit_noise(gp_solver(t), y, s, band, instrument=inst)
-    K = KERNEL.get_value(np.abs(np.subtract.outer(t, t)))
+    K = np.asarray(KERNEL(t, t))
     terms_ = []
     for z in itertools.product([0, 1], repeat=9):
         z = np.array(z)

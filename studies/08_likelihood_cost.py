@@ -1,8 +1,13 @@
 """
 Step 8: what does the M5 likelihood cost per star? (M5.1, design M5 D4)
 
+History: the numbers in notes/likelihood.tex ("What it costs") were measured in M5.1 with celerite2
+on one CPU core, to size the screen-and-refine of D4. M5.4d moved the likelihood to JAX (tinygp) for
+full grids on GPU and retired D4; this script now times the JAX functions (compiled, one evaluation
+at a time, on whatever device JAX has) and is kept runnable, not rerun.
+
 Times one likelihood evaluation on realistic Gaia DR4 stars (G, BP, RP rows at ~70 transits) for:
-  single   one band, celerite2, solar-like template kernel
+  single   one band, the solar-like template kernel (tinygp)
   multi    three bands through the exact rank-1 reduction (star_inference/multiband.py)
   multi+X  the same with p nuisance columns marginalised by Woodbury (marginal_likelihood.py)
 and turns them into the cost of the two-stage evaluation of design M5 D4:
@@ -21,6 +26,7 @@ os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 
 import time
 
+import jax
 import matplotlib.pyplot as plt
 import numpy as np
 from study_support import COLORS, FIGURES, apply_style, save_numbers
@@ -29,12 +35,12 @@ from gaia_asteroseismology.observations.source import Source
 from gaia_asteroseismology.simulation.gaia_dr4 import GaiaDR4Sampler
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.marginal_likelihood import (
-    CeleriteSolver,
+    GPSolver,
     gaussian_loglike,
     marginal_loglike,
 )
 from gaia_asteroseismology.star_inference.multiband import MultibandSolver
-from gaia_asteroseismology.stars.solar_like import solar_like_kernel
+from gaia_asteroseismology.star_inference.signal_models import SolarLike
 
 N_STARS = 12
 P_VALUES = [0, 6, 12, 24, 42]
@@ -45,12 +51,12 @@ BUDGET = 2.0
 
 
 def best_time(fn, *args, repeat=30):
-    """Median wall time of fn(*args) over repeats, after one warm-up [s]."""
-    fn(*args)
+    """Median wall time of fn(*args) over repeats, after one warm-up (compilation) [s]."""
+    jax.block_until_ready(fn(*args))
     ts = []
     for _ in range(repeat):
         t0 = time.perf_counter()
-        fn(*args)
+        jax.block_until_ready(fn(*args))
         ts.append(time.perf_counter() - t0)
     return float(np.median(ts))
 
@@ -84,23 +90,29 @@ def refine_evaluations(r):
     return GP_CLASSES * per_class + per_class * (r["dnus"] - 1)
 
 
-def single_band(kernel, t, sigma, y):
-    return gaussian_loglike(CeleriteSolver(kernel, t, sigma**2), y)
+def kernel():
+    return SolarLike().kernel((0.02, 1.0, 0.02 / 20.0), 0.003)
 
 
-def three_bands(kernel, t, band, sigma, y):
-    return MultibandSolver(kernel, t, band, sigma, (1, 1.4, 0.8)).loglike(y)
+def single_band(t, sigma, y):
+    return jax.jit(lambda s, yy: gaussian_loglike(GPSolver(kernel(), t, s**2), yy)), (sigma, y)
 
 
-def three_bands_columns(kernel, t, band, sigma, y, X):
+def three_bands(t, band, sigma, y):
+    return jax.jit(lambda s, yy: MultibandSolver(kernel(), t, band, s, (1, 1.4, 0.8)).loglike(yy)), \
+        (sigma, y)
+
+
+def three_bands_columns(t, band, sigma, y, X):
     lam = None if X is None else np.full(X.shape[1], 1e-5)
-    return marginal_loglike(MultibandSolver(kernel, t, band, sigma, (1, 1.4, 0.8)), y, X, lam)
+    fn = jax.jit(lambda s, yy: marginal_loglike(MultibandSolver(kernel(), t, band, s, (1, 1.4, 0.8)),
+                                                yy, X, lam).log_likelihood)
+    return fn, (sigma, y)
 
 
 def main():
     rng = np.random.default_rng(0)
     sampler = GaiaDR4Sampler()
-    kernel = solar_like_kernel(0.02, 0.003, 20.0)
     rows = {"single": [], "multi": [], **{f"p{p}": [] for p in P_VALUES}}
     n_freq, n_transit = [], []
     for i in range(N_STARS):
@@ -108,11 +120,15 @@ def main():
         g = band == 0
         n_freq.append(frequency_grid(ep.T).size)
         n_transit.append(ep.n)
-        rows["single"].append(best_time(single_band, kernel, t[g], sigma[g], y[g]))
-        rows["multi"].append(best_time(three_bands, kernel, t, band, sigma, y))
+        o = np.argsort(t[g])                       # tinygp: times in order
+        fn, args = single_band(t[g][o], sigma[g][o], y[g][o])
+        rows["single"].append(best_time(fn, *args))
+        fn, args = three_bands(t, band, sigma, y)
+        rows["multi"].append(best_time(fn, *args))
         for p in P_VALUES:
             X = nuisance_columns(band, fov, psi, p)
-            rows[f"p{p}"].append(best_time(three_bands_columns, kernel, t, band, sigma, y, X))
+            fn, args = three_bands_columns(t, band, sigma, y, X)
+            rows[f"p{p}"].append(best_time(fn, *args))
         print(f"star {i}: {ep.n} transits, {n_freq[-1]} trial frequencies", flush=True)
 
     med = {k: float(np.median(v)) for k, v in rows.items()}

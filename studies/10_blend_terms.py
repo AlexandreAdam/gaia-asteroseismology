@@ -48,10 +48,9 @@ from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read
 from gaia_asteroseismology.observations.unit_conversions import reference_flux
 from gaia_asteroseismology.star_inference.frequency_grid import frequency_grid
 from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
-from gaia_asteroseismology.star_inference.multiband import MultibandSolver
 from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
 from gaia_asteroseismology.star_inference.object_nuisance import band_offsets, scan_harmonics
-from gaia_asteroseismology.stars.solar_like import solar_like_kernel
+from gaia_asteroseismology.star_inference.signal_models import SolarLike, solver_factory
 from gaia_asteroseismology.validation.monte_carlo import worker_count
 
 CACHE = DATA / "blend_terms.pkl"
@@ -61,6 +60,7 @@ SETS = {"baseline": 0.0, "dose_blend_flux_ratio_0.02": 0.02, "dose_blend_flux_ra
 VARIANTS = {"A": None, "floor": 0.003, "broad": 0.03}
 RATIO = (1.0, 1.4, 0.8)
 Q_TEMPLATE = 20.0
+TEMPLATE = SolarLike()          # the solar-like class's kernel (signal_models), Γ = f/Q
 AMPLITUDES = np.array([0.5, 1.0, 2.0, 4.0])
 FINE_AMPLITUDES = 2.0 ** np.arange(-1.5, 2.75, 0.25)
 FREQ_STEP = 2
@@ -74,10 +74,9 @@ Q_DET = [0.0, 0.02, 0.05, 0.1, 0.3, np.inf]
 def template(t, band, y, sigma, f, amps, noise, cols):
     lls = []
     for a in amps:
-        kernel = solar_like_kernel(f, a, Q_TEMPLATE)
-        fit = fit_noise(lambda var, k=kernel: MultibandSolver(k, t, band, np.sqrt(var), RATIO),
+        fit = fit_noise(solver_factory(TEMPLATE, (f, 1.0, f / Q_TEMPLATE), a, t, band, RATIO),
                         y, sigma, band, noise, X=cols.X, prior_var=cols.prior_var)
-        lls.append(fit.log_likelihood)
+        lls.append(float(fit.log_likelihood))
     return float(logsumexp(lls) - np.log(len(amps)))
 
 

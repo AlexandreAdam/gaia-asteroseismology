@@ -1,3 +1,4 @@
+# ruff: noqa: E402  (JAX's 64-bit mode must be set before the submodules import it)
 """Measuring one star: from its light curve to νmax (and Δν).
 
 Modules
@@ -18,10 +19,19 @@ signal_models                 each class's kernel: constant, one mode (ν, Γ, �
 priors                        priors on νmax (log-normal, log-uniform) as log densities on a grid
 grid_posterior                posterior on a frequency grid and its maximum
 
+The likelihood of M5 (``signal_models``, ``marginal_likelihood``, ``multiband``, ``noise_models``) is
+written in JAX (tinygp for the Gaussian processes), so the same code runs on CPU and GPU and can be
+compiled, batched (``vmap``) and differentiated; importing this package turns on JAX's 64-bit mode,
+which likelihoods need. Per-star constants (times, transit index, nuisance columns) stay numpy.
+
 Every likelihood grid is returned relative to a null model (white noise, or nuisance terms only),
 as float arrays over the trial frequencies. Whether grids become objects is decision D1 of the M2
 design, deferred to M5 (design/M2_reorganization.md).
 """
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
 from .bandpowers import band_templates, bandpower_fisher
 from .frequency_grid import frequency_grid
 from .gaussian_process_likelihood import (

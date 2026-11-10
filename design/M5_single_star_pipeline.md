@@ -80,7 +80,7 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   tinygp's quasiseparable kernels stay the M9 route. *Check:* the reduction equals a dense
   multiband likelihood to machine precision on small cases (M5.1).
 
-- **D4 · Two-stage evaluation per star: screen, then refine.**
+- **D4 · Two-stage evaluation per star: screen, then refine.** *Retired by D11 (2026-11-10).*
   - Screen: the cheap likelihood (one band-combined series, fixed mixture weights, no blend
     columns, Q at its prior median, amplitude profiled) over the full frequency grid, for every
     class with a frequency.
@@ -148,6 +148,16 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   simulator draws one-mode stars from each star's Jeffreys prior (calibration) or from a fixed broad
   distribution (robustness). Open: the simulator's new classes (M5.4b), and the integration scheme and
   backend (M5.4d).
+
+- **D11 · The likelihood is JAX; full grids on GPU; D4 retired (2026-11-10, M5.4d).** The compute
+  will run on GPU, so the likelihood is written once in JAX and runs on CPU here and on GPU on the
+  cluster: tinygp's quasiseparable kernels replace celerite2 in the likelihood (celerite2's JAX interface
+  is CPU-only and cannot be batched), and `marginal_likelihood`, `multiband`, `noise_models` and
+  `signal_models` are `jax.numpy`, so they compile, batch with `vmap` and differentiate. Per-star constants
+  (times, transit index, nuisance columns, outlier rates) stay numpy and enter as constants. Every class is
+  evaluated on its full grid, so the screen and refine of D4 is retired; its M5.1 cost numbers are kept as
+  history. The simulator keeps celerite2 for its draws. No CPU benchmark (your call): the throughput that
+  matters is measured on the cluster.
 
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
@@ -344,4 +354,13 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   σ²), `Constant`, `OneMode`, `SolarLike` (the simulator's template, parametrised by the central mode's
   linewidth Γ = νmax/Q with a shared Q), `MODELS`, `solver_factory`. Each class's kernel equals the
   simulator's for the same parameters; every multiband likelihood equals a dense one.
+- 2026-11-10: M5.4d done (D11). The likelihood core is JAX on tinygp: `GPSolver` (replacing
+  `CeleriteSolver`), `MultibandSolver` with segment sums, Woodbury in `jax.numpy`, the outlier EM as a
+  `lax.while_loop` with the same stopping rule, the jitter grid as a `vmap`, `Marginal` and `NoiseFit` as
+  NamedTuples; `signal_models` builds tinygp SHO terms (coherent edge at Γ = 1e-12 d⁻¹, one code path),
+  the solar-like terms from `stars.solar_like.template_modes`, shared with the simulator's celerite kernel.
+  Tests against dense matrices unchanged; a class likelihood compiles, batches and has the gradient of
+  finite differences. Studies 09–11 reproduce their cached Λ: 48 comparisons (3 stars × baseline and one dose
+  × every variant, the outlier EM included), max |ΔΛ| = 2.8e-11, median 3e-13. Study 08 runs on the new
+  API (not rerun).
 

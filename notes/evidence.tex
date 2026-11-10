@@ -362,8 +362,8 @@ $u=\ln\sigma$, $g(u)=\log p(y\mid\theta_c,e^u)+\log p(u)$, and $\hat u$ its maxi
 \log\mathcal{L}_k(\theta_c)\approx g(\hat u)+\tfrac12\log\frac{2\pi}{H},\qquad H=-g''(\hat u).
 \label{eq:laplace}
 \end{equation}
-On CPU, $\hat u$ and $H$ come from a parabola through three evaluations, moved to the vertex and refitted;
-with JAX, from Newton steps with exact derivatives. The prior on $\ln\sigma$ is Gaussian, so $H\ge1/s^2$:
+$\hat u$ and $H$ come from Newton steps with exact derivatives (\code{jax.grad}; the likelihood is JAX since
+M5.4d). The prior on $\ln\sigma$ is Gaussian, so $H\ge1/s^2$:
 when the data do not constrain the amplitude, Eq.~\eqref{eq:laplace} returns the prior's own normalisation,
 as it should. Its error is measured against a dense quadrature in $u$ (DP13).
 
@@ -379,7 +379,7 @@ three bands & exact (rank-1 reduction) & dense matrices, M5.1 \\
 outlier mixture & EM lower bound on $\log p(y\mid\theta)$ & brute-force $2^9$ sums, M5.2 \\
 amplitude & Laplace & dense quadrature in $\ln\sigma$ \\
 frequency, linewidth, $\Delta\nu$ & grid quadrature & finer grids \\
-screen and refine (D4) & refine near candidates, screen elsewhere & full grids \\
+grids on GPU & every class on its full grid (the screen and refine of D4, retired) & finer grids \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -524,17 +524,16 @@ all & & $\approx10^5$ & $\approx21$\,s \\
 \bottomrule
 \end{tabular}
 \end{center}
-The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 21\,s per star,
-$10^8$ stars cost $6\times10^5$ core-hours; the screen and refine of design D4 exists to bring this to the
-$\le2$\,s target on CPU, at the price of an approximation that must itself be validated (DP13).
+The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 21\,s per star on
+one CPU core, $10^8$ stars would cost $6\times10^5$ core-hours; the screen and refine of design D4 was
+meant to bring this to $\le2$\,s, at the price of an approximation that would itself need validating.
 
-\paragraph{On a GPU the trade-off changes.} The $\approx10^5$ evaluations of a star are independent small
-problems of identical shape ($n\approx\likNTransit$ reduced transits, at most 8 celerite terms, 42
-columns): what batched (\code{vmap}) evaluation does well. A full grid of every class for every star may
-then be cheaper than writing and validating the screen and refine. The multiband reduction and Woodbury
-carry over unchanged (design D3), the mode parametrisation is \code{tinygp}'s own, and gradients make the
-Laplace step exact. Whether the likelihood moves to JAX before the integration is built is the next
-decision (design M5, log).
+\paragraph{On a GPU: full grids (decided, M5.4d).} The $\approx10^5$ evaluations of a star are independent
+small problems of identical shape ($n\approx\likNTransit$ reduced transits, at most 8 quasiseparable terms,
+42 columns): what batched (\code{vmap}) evaluation does well. The likelihood is therefore JAX (tinygp's
+quasiseparable kernels, the mode parametrisation being its own), every class is evaluated on its full
+grid on GPU, and D4's screen and refine is retired. The multiband reduction and Woodbury carry over
+unchanged (design D3), and gradients make the Laplace step exact.
 
 %======================================================================
 \section{Decisions and what is open}\label{sec:choices}
@@ -545,13 +544,14 @@ simulator for misspecification tests. Priors: physical for the solar-like class 
 Jeffreys for the one-mode $(\nu,\Gamma)$, computed per star in numpy at a reference amplitude, with a
 physical amplitude prior (2026-11-10).
 
-\begin{openq}{before the code}
-\begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{The simulator}: its classes become constant, one mode (drawn in $(\nu,\Gamma,\sigma)$) and
-  solar-like, with sinusoids and long-period variables kept as misspecification sets.
-\item \textbf{The integration scheme and the backend}: screen and refine on CPU, or full grids in JAX;
-  the check against nested sampling (DP13) is done on the scheme that is kept.
-\end{enumerate}
+\paragraph{Done (2026-11-10).} The simulator's classes are constant, one mode (drawn in
+$(\nu,\Gamma,\sigma)$) and solar-like, with sinusoids and long-period variables kept as misspecification sets
+(M5.4b); the signal models of the three classes (M5.4c); the likelihood in JAX, full grids on GPU, D4
+retired (M5.4d).
+
+\begin{openq}{next}
+The evidence grids and the Jeffreys prior in JAX (M5.4e), then the check against brute-force grids and
+nested sampling (DP13, M5.4f) on that code.
 \end{openq}
 
 \end{document}
