@@ -15,6 +15,8 @@
 \usepackage[section]{placeins}
 \captionsetup{font=small, labelfont=bf}
 \usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds, calc}
 \usepackage{fancyhdr}
 \pagestyle{fancy}
 \rhead{Alexandre Adam}
@@ -57,6 +59,7 @@ answers were measured in the misspecification note (\code{notes/misspecification
 \toprule
 section & content & status \\
 \midrule
+\ref{sec:glance} & the model at a glance & M5.4 \\
 \ref{sec:target} & the target likelihood, all parts & plan \\
 \ref{sec:levels} & two levels: the instrument and the object & M5.3, implemented \\
 \ref{sec:nuisance} & linear nuisance terms, marginalised (Woodbury) & M5.1, implemented \\
@@ -72,6 +75,47 @@ section & content & status \\
 \end{tcolorbox}
 
 \tableofcontents
+
+%======================================================================
+\section{The model at a glance}\label{sec:glance}
+
+Figure~\ref{fig:conceptual} is the whole model in words: what each node \emph{is}, not its symbols. It
+is one graphical model from the population down to a single row of photometry; the simulator draws
+from it top to bottom, and the inference runs it bottom to top. Read it in four layers.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Population level} (top, outside the plates): what is shared by every star. The
+  \emph{population of stars} holds the physics: how masses are distributed, the scaling relations that
+  give $\numax$ and $\Delta\nu$ from mass, luminosity and temperature, the amplitude relation, the class
+  weights, and the agnostic prior of non-solar variability. The \emph{instrument} holds what Gaia does to
+  every star observed at the same time: an error scale, a jitter over the sky and with magnitude, the
+  outlier process, a calibration drift and shared bad epochs (Sec.~\ref{sec:levels}). Both are learned
+  from all stars at once (M5b); in one star's likelihood they are fixed inputs.
+\item \textbf{The star} (the outer plate): its physical properties, seen by Gaia as a luminosity and a
+  temperature; its variability class, compared by evidence (constant, one mode, solar-like; see the
+  evidence note); the parameters of its signal, placed by the scaling relations for a
+  solar-like star; and the signal itself, a Gaussian process in time that is the same in the three bands
+  up to colour (Secs.~\ref{sec:bands}, \ref{sec:signals}).
+\item \textbf{Object systematics} (right): what belongs to this star but not to its pulsation: band
+  offsets, field-of-view offsets, and a blend whose flux changes with the scan angle; Gaia's image
+  diagnostics set the blend's prior, and the scanning law gives the scan angle of each transit
+  (Secs.~\ref{sec:blends}, \ref{sec:fullnuisance}).
+\item \textbf{Each transit and band} (the inner plate): the photometry, sum of the signal, the object
+  systematics and the instrument's noise, with a chance that the row is an outlier (Sec.~\ref{sec:noise}).
+\end{itemize}
+The colours say how each node is treated in one star's likelihood: integrated out exactly (Gaussian),
+compared by evidence on grids, fitted by EM, or a fixed input learned from all stars. For slides, the
+same drawing compiles to a page of its own (\code{conceptual\_model.tex} next to this note, which
+inputs \code{conceptual\_model.tikz}).
+
+\begin{figure}[p]
+\centering
+\resizebox{\textwidth}{!}{\input{conceptual_model.tikz}}
+\caption{The model at a glance: a conceptual graphical model. Boxes are quantities, arrows are ``depends
+on''; the outer plate repeats for every star, the inner one for every transit and band. Colours: how each
+node is handled in one star's fit (legend). The symbols of every node are in the sections cited in the
+text.}
+\label{fig:conceptual}
+\end{figure}
 
 %======================================================================
 \section{The target likelihood}\label{sec:target}

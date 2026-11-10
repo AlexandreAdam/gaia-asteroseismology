@@ -1,0 +1,107 @@
+% The conceptual graphical model of gaia-asteroseismology (M5): what each node is, not its symbols.
+% Used by notes/likelihood.tex (Sec. "The model at a glance") and notes/conceptual_model.tex
+% (a standalone page for slides). Needs: tikz with positioning, arrows.meta, fit, backgrounds, calc.
+\begin{tikzpicture}[
+    font=\fontsize{9.5}{11.5}\selectfont,
+    >={Stealth[length=2.4mm]},
+    box/.style={rectangle, rounded corners=3pt, draw=#1!70!black, line width=0.8pt, fill=#1!8,
+                text width=4.5cm, align=left, inner sep=4pt, minimum height=1.1cm},
+    obs/.style={box=gray, fill=gray!28},
+    known/.style={box=gray, dashed, fill=white},
+    title/.style={font=\bfseries},
+    edge/.style={->, line width=0.7pt, draw=black!70},
+    plate/.style={draw=black!55, rounded corners=6pt, line width=0.7pt, inner sep=10pt},
+    platelabel/.style={font=\fontsize{8.5}{10}\selectfont\itshape, text=black!65, anchor=south east},
+]
+% ---------------------------------------------------------------- population level
+\node[box=violet, anchor=south] (pop) at (-5.2, -1.7) {%
+  {\bfseries Population of stars}\\[1pt]
+  mass distribution\\
+  scaling relations: $\nu_{\max}$, $\Delta\nu$ from mass, $L$, $T_{\rm eff}$\\
+  amplitude relation\\
+  linewidths (to come)\\
+  class weights\\
+  non-solar variability (agnostic prior)};
+\node[box=violet, anchor=south] (inst) at (6.6, -1.7) {%
+  {\bfseries Instrument}\\[1pt]
+  error scale per band\\
+  jitter over the sky and with $G$\\
+  outlier rate and width\\
+  calibration drift in time\\
+  shared bad epochs};
+
+% ---------------------------------------------------------------- per star
+\node[box=violet, dashed] (star) at (-5.2, -3.6) {%
+  {\bfseries The star}\\[1pt]
+  mass, luminosity, $T_{\rm eff}$};
+\node[obs] (gaia) at (-5.2, -6.2) {%
+  {\bfseries Gaia measurements}\\[1pt]
+  luminosity, $T_{\rm eff}$ (and a mass, for a few)};
+\node[box=teal] (class) at (0.6, -3.6) {%
+  {\bfseries Variability class}\\[1pt]
+  constant, one mode,\\ or solar-like};
+\node[box=teal] (params) at (0.6, -6.2) {%
+  {\bfseries Signal parameters}\\[1pt]
+  solar-like: $\nu_{\max}$, $\Delta\nu$, linewidth, amplitude\\
+  one mode: frequency, linewidth, amplitude};
+\node[box=blue] (signal) at (0.6, -9.0) {%
+  {\bfseries Stellar signal}\\[1pt]
+  a Gaussian process in time\\
+  the same in G, BP, RP up to colour};
+\node[obs] (ipd) at (6.6, -3.6) {%
+  {\bfseries Gaia image diagnostics}\\[1pt]
+  scan-angle dependence of the image fit, double peaks};
+\node[box=blue] (objsys) at (6.6, -6.2) {%
+  {\bfseries Object systematics}\\[1pt]
+  band offsets\\
+  field-of-view offsets\\
+  blend: scan-angle harmonics\\
+  (extra noise: provisional)};
+\node[known] (epochs) at (6.6, -9.0) {%
+  {\bfseries Gaia epochs}\\[1pt]
+  transit times, telescope, scan angle (the scanning law)};
+
+% ---------------------------------------------------------------- per transit and band
+\node[box=orange] (outlier) at (6.6, -12.0) {%
+  {\bfseries Outlier?}\\[1pt]
+  is this row wrong};
+\node[obs] (phot) at (0.6, -12.0) {%
+  {\bfseries Photometry}\\[1pt]
+  flux in G, BP, RP, with its reported error};
+
+% ---------------------------------------------------------------- plates
+\begin{scope}[on background layer]
+  \node[plate, fit=(phot) (outlier)] (rowplate) {};
+  \node[plate, inner sep=16pt, fit=(star) (gaia) (class) (params) (signal) (ipd) (objsys) (epochs) (rowplate)] (starplate) {};
+\end{scope}
+\node[platelabel] at (rowplate.south east) {each transit and band};
+\node[platelabel] at (starplate.south east) {each star};
+
+% ---------------------------------------------------------------- edges
+\draw[edge] (pop) -- node[right, font=\fontsize{8.5}{10}\selectfont, text=black!70, pos=0.28] {mass distribution} (star);
+\draw[edge] (star) -- (gaia);
+\draw[edge] (pop.east) to[out=0, in=90] node[fill=white, inner sep=1.5pt, font=\fontsize{8.5}{10}\selectfont, text=black!70, pos=0.45] {class weights} (class.north);
+\draw[edge] (star.east) to[out=0, in=180] node[fill=white, inner sep=1.5pt, font=\fontsize{8.5}{10}\selectfont, text=black!70, align=center, pos=0.56, xshift=-0.2cm] {scaling,\\ amplitude\\ relations} (params.west);
+\draw[edge] (class) -- (params);
+\draw[edge] (params) -- (signal);
+\draw[edge] (epochs) -- (signal);
+\draw[edge] (ipd) -- node[right, font=\fontsize{8.5}{10}\selectfont, text=black!70] {blend prior} (objsys);
+\draw[edge] (epochs) -- node[right, font=\fontsize{8.5}{10}\selectfont, text=black!70] {scan angle} (objsys);
+\draw[edge] (signal) -- (phot);
+\draw[edge] (objsys.south west) to[out=-120, in=60] (phot.north east);
+\draw[edge] (outlier) -- (phot);
+\draw[line width=0.7pt, draw=black!70] (inst.east) -- ++(1.6, 0) coordinate (rail) -- (rail |- outlier.east) coordinate (railout);
+\draw[edge] (railout) -- (outlier.east);
+\node[right, font=\fontsize{8.5}{10}\selectfont, text=black!70, align=left] at (railout) {outlier rate,\\ bad epochs};
+\draw[edge] (railout) -- ($(rail |- phot.south) + (0, -1.25)$) -| node[pos=0.25, below, font=\fontsize{8.5}{10}\selectfont, text=black!70] {error scale, jitter, drift} (phot.south);
+
+% ---------------------------------------------------------------- legend
+\matrix[anchor=north west, column sep=4pt, row sep=3pt, font=\fontsize{8.5}{10}\selectfont] at (-7.9, -15.0) {
+  \node[box=violet, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {learned from all stars (M5b); fixed inputs in one star's fit}; &
+  \node[obs, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {observed}; \\
+  \node[box=teal, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {compared by evidence; parameters on grids, amplitude by Laplace}; &
+  \node[known, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {known (scanning law)}; \\
+  \node[box=blue, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {integrated out exactly (Gaussian)}; &
+  \node[box=orange, text width=4mm, minimum height=3mm] {}; & \node[anchor=west] {mixture, fitted by EM}; \\
+};
+\end{tikzpicture}
