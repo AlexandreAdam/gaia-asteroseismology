@@ -302,3 +302,10 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 - 2026-11-09: study 09's baseline and error-scale sets rerun with median centring (their cache predated
   it): numbers moved by 1–3 points; with the excess and mixture, false detections are now 0–5 % (5 % =
   3 of ~63 constant stars at errors ×1.5). Conclusions unchanged.
+- 2026-11-09: M5.4 started with a note before code: `notes/evidence.tex` writes out the evidence of
+  each simulator class (model, likelihood, D6 prior, integral, cost). Two class-model choices are
+  open there (sinusoids: one or greedy up to three; long-period: red noise alone or with the long
+  secondary period), and a third about integration: brute-force grids cost ~10⁵ evaluations
+  (~30 s on one CPU core) per star, which a batched GPU evaluation may afford without the screen and
+  refine of D4. So whether the likelihood moves to JAX before M5.5 is decided before the
+  integration scheme is built and validated against nested sampling (DP13).

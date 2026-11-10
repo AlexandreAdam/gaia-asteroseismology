@@ -1,0 +1,399 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: per-class evidences}
+
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\T}{^{\sf T}}
+\newcommand{\Z}{\mathcal{Z}}
+\newcommand{\logU}{\log\mathcal{U}}
+
+\newtcolorbox{physics}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Physical motivation}
+\newtcolorbox{choice}[1]{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Your choice: #1}
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+
+\title{The per-star evidence:\\ one integral per variability class}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+M5.4 replaces the detection threshold by per-star evidences $\Z_k=p(y\mid k)$, one per variability
+class $k$ of the simulator (DP7). This note writes each $\Z_k$ out: the generative model of the class
+as the simulator draws it, the likelihood it implies, the prior (the simulator's own, design D6), the
+integral, and how it is evaluated (grids, an exact Gaussian marginal, or a Laplace approximation). The
+likelihood itself, with its noise and nuisance terms, is the subject of \code{notes/likelihood.tex}
+and is taken as given here.
+
+\medskip
+Three classes have an exact model: \emph{constant} (no parameters), \emph{solar-like} (three radial
+modes and granulation, 4 parameters), \emph{one SHO} (3 parameters). Two are choices:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{sinusoid}: the simulator draws 1--3 coherent sinusoids. One sinusoid is exact and cheap;
+  each further one is a new frequency axis and costs an Occam factor of $\approx10$ nats, so only
+  components with $A\gtrsim0.7\sigma$ count (Sec.~\ref{sec:sinusoid}).
+\item \emph{long-period}: red noise, plus a coherent long secondary period in half of the stars. Its
+  periods (250--10\,000\,d) are mostly longer than the baseline, where it is nearly degenerate with
+  the red noise and the band offsets (Sec.~\ref{sec:lpv}).
+\end{itemize}
+The cost of brute-force evidences is dominated by the solar-like and one-SHO grids, about $10^5$
+likelihood evaluations per star in all: $\approx$30\,s on one CPU core, and the kind of batched work
+a GPU does well (Sec.~\ref{sec:cost}). The choices are collected in Sec.~\ref{sec:choices}.
+\end{tcolorbox}
+
+\tableofcontents
+
+%======================================================================
+\section{What an evidence is, and why per class}\label{sec:why}
+
+A star's data $y$ (three bands, $\approx$\likNTransit\ transits) come from one of $K$ variability
+classes. Each class $k$ has parameters $\theta_k$ with a prior $p(\theta_k\mid k)$ and a likelihood
+$p(y\mid\theta_k,k)$. The \emph{evidence} of the class is the likelihood averaged over its prior,
+\begin{equation}
+\Z_k \equiv p(y\mid k)=\int p(y\mid\theta_k,k)\,p(\theta_k\mid k)\,\dd\theta_k ,
+\label{eq:evidence}
+\end{equation}
+and with class weights $\pi_k$ the posterior probability of the class is
+\begin{equation}
+P(k\mid y)=\frac{\pi_k\Z_k}{\sum_{k'}\pi_{k'}\Z_{k'}} .
+\end{equation}
+In the population model (M5b) the $\pi_k$ and the class priors are learned from all stars by EM over
+the per-star $\Z_{nk}$; no detection threshold is ever applied (DP7). Before M5b both are the
+simulator's own (design D6), so on self-challenge data the evidences are those of the true generative
+model.
+
+\paragraph{Occam's razor.} If the likelihood is peaked, Eq.~\eqref{eq:evidence} is the best fit times
+the fraction of the prior that fits:
+\begin{equation}
+\log\Z_k\approx\log p(y\mid\hat\theta_k,k)+\log\frac{V_{\rm post}}{V_{\rm prior}} ,
+\label{eq:occam}
+\end{equation}
+with $V_{\rm post}/V_{\rm prior}$ the prior mass inside the posterior. A class with more, or wider,
+parameters pays more. This is what replaces the threshold: a constant star is not ``detected'' as
+solar-like, because the template must fit the noise better than the constant model by more than its
+Occam factor. It is also why the priors matter (DP9): the Occam factor is set by the prior's width.
+
+\paragraph{One likelihood for every class.} Every class carries the same noise and nuisance model
+(DP9, \code{notes/likelihood.tex}):
+\begin{equation}
+p(y\mid\theta_k,k)=\N\big(y;\ 0,\ R\,K_{\theta_k}R\T+D+X\Lambda X\T\big)
+\quad\text{(Gaussian part; outliers by the EM mixture)},
+\label{eq:like}
+\end{equation}
+with $K_\theta$ the class's covariance of the G-band signal at the transit times, $R$ the rank-1 band
+ratios $r=(1,1.4,0.8)$, $D$ the instrument's noise (error scale, jitter; inputs), and $X$ the
+star's 42 object-level columns (band offsets, residual FoV offsets, blend harmonics) with prior
+$\Lambda$. Coherent signals enter as more columns instead of a kernel (Sec.~\ref{sec:sinusoid}). The
+nuisance terms are integrated exactly (Woodbury), so $\theta_k$ below are the class's own parameters
+only.
+
+%======================================================================
+\section{How the integrals are done}\label{sec:integration}
+
+\subsection{Grids with prior masses}
+All class parameters except the amplitude sit on grids. A grid cell $c$ around $\theta_c$ gets the
+prior mass $w_c=\int_{\rm cell}p(\theta)\,\dd\theta$ (normalised to 1 over the grid), and
+\begin{equation}
+\log\Z_k=\log\sum_c w_c\,\mathcal{L}_k(\theta_c),\qquad
+\mathcal{L}_k(\theta_c)=\int p(y\mid\theta_c,a,k)\,p(a\mid\theta_c,k)\,\dd a ,
+\label{eq:gridsum}
+\end{equation}
+the amplitude $a$ integrated per cell. The grid sum is a quadrature: it is exact when the likelihood is
+nearly constant across a cell. The cell size therefore follows the likelihood's resolution in each
+parameter:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{a frequency} $f$ is resolved to $\delta f\approx\max(1/T,\ f/Q)$: the window's width or
+  the mode's linewidth, whichever is larger. A grid uniform in $f$ with step $1/(2T)$ is safe for every
+  class; for modes of bounded $Q$ a step uniform in $\ln f$ of $\max(1/Q_{\max},\,1/(fT))/2$ is enough, and
+  much coarser at high $f$;
+\item \textbf{a quality factor} $Q$ changes the likelihood slowly (only through the linewidth): a few
+  points per decade on $\ln Q$;
+\item \textbf{the $\Delta\nu$ factor} $c$ moves the side modes by $\delta f=\Delta\nu\,\delta c$; it needs
+  $\delta c\lesssim\delta f/\Delta\nu$.
+\end{itemize}
+Truncating each prior to its grid is part of the model and is documented with the priors (DP13: each
+grid covers its prior's support).
+
+\subsection{The amplitude, by Laplace}
+For a GP class the likelihood depends on the amplitude through the covariance, not linearly, and has
+one maximum. With $u=\ln a$, $g(u)=\log p(y\mid\theta_c,e^u)+\log p(u)$, and $\hat u$ its maximum,
+\begin{equation}
+\log\mathcal{L}_k(\theta_c)\approx g(\hat u)+\tfrac12\log\frac{2\pi}{H},\qquad H=-g''(\hat u).
+\label{eq:laplace}
+\end{equation}
+$\hat u$ and $H$ come from a parabola through three evaluations of $g$, moved once to the vertex and
+refitted (5--6 evaluations per cell). The prior on $\ln a$ is Gaussian (Sec.~\ref{sec:solar}), so
+$H\ge1/s_a^2$ always: when the data do not constrain the amplitude, Eq.~\eqref{eq:laplace} returns the
+prior's own normalisation and the cell's likelihood at the prior's centre, as it should. Its error is
+measured against a dense quadrature in $u$ (DP13).
+
+\subsection{Where approximations enter}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+step & exact or approximate & checked by \\
+\midrule
+nuisance columns $X$ & exact (Woodbury) & dense matrices, M5.1 \\
+three bands & exact (rank-1 reduction) & dense matrices, M5.1 \\
+outlier mixture & EM lower bound on $\log p(y\mid\theta)$ & brute-force $2^9$ sums, M5.2 \\
+amplitude & Laplace & dense quadrature in $\ln a$ \\
+frequency, $Q$, $\Delta\nu$ & grid quadrature & finer grids \\
+screen and refine (D4) & refine near candidates, screen elsewhere & full grids \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The last line is the one that saves time, and the one a GPU may make unnecessary (Sec.~\ref{sec:cost}).
+
+%======================================================================
+\section{The classes}\label{sec:classes}
+
+Each subsection gives the class as the simulator draws it
+(\code{population\_model.py}, \code{waveforms.py}), its likelihood,
+its prior, and its integral. Numbers come from $2\times10^5$ draws of the default population: luminous
+giants with $\numax$ between 0.04 and 3.6\uHz\ (5--95\%), amplitudes between $4\times10^{-4}$ and
+$1.4\times10^{-2}$ in relative flux, a baseline of $\approx$\misMedianBaseline\,d.
+
+\subsection{Constant}\label{sec:constant}
+\emph{Model:} no signal, $s(t)=0$. \emph{Likelihood:} Eq.~\eqref{eq:like} with $K=0$.
+\emph{Evidence:} no parameters, so
+\begin{equation}
+\Z_{\rm const}=\N\big(y;\,0,\,D+X\Lambda X\T\big),
+\end{equation}
+one evaluation. Every other class contains the constant as its zero-amplitude limit, and every
+evidence ratio below is relative to it: $\log B_k=\log\Z_k-\log\Z_{\rm const}$. On a quiet star
+$\log B_k$ is negative by the Occam factor of class $k$.
+
+\subsection{Solar-like oscillations}\label{sec:solar}
+\emph{Model.} Three radial modes and granulation,
+\begin{equation}
+K_\theta(\tau)=\sum_{j=-1}^{1}k_{\rm SHO}\big(\tau;\,a_j,\ \numax+j\,c\,\Delta\nu_{\rm SR}(\numax),\ Q\big)
++k_{\rm SHO}\big(\tau;\,0.5a,\ b_1(\numax),\ 1/\sqrt2\big),
+\end{equation}
+$a_0=a$, $a_{\pm1}=0.7a$, with $\Delta\nu_{\rm SR}$ and $b_1$ the scaling relations of
+\code{stars/solar\_like.py}. Parameters $\theta=(\numax, c, Q)$ and the amplitude $a$.
+
+\emph{Prior} (the simulator's, given the star's Gaia $L$ and $T_{\rm eff}$):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $\log\numax\mid L,T_{\rm eff}$: the scaling relations of the population model with the mass
+  prior, the Gaia errors and the intrinsic scatter, a Gaussian of width $\approx0.12$\,dex (0.13 robust;
+  a 5\% tail of luminosity outliers widens it to 0.15). A mixture with a broad component carries the
+  outliers;
+\item $\log c\mid\numax$: the population's $\Delta\nu$ relation differs from the template's
+  $\Delta\nu_{\rm SR}$ (Stello et al.) by $\langle\log c\rangle=-0.04$, with a scatter of 0.026\,dex
+  (0.022 given $\numax$);
+\item $Q\sim\logU(5,100)$;
+\item $\log a\mid\numax,T_{\rm eff}$: the amplitude relation (Mosser et al.\ 2012 with the Ballot
+  et al.\ factor), Gaussian of width 0.1\,dex.
+\end{itemize}
+
+\emph{Integral.} Four dimensions: a grid in $\ln\numax$ over $\pm4\sigma$ of its prior, with steps
+$\delta\ln\numax\approx\max\big(1/Q_{\max},\,1/(\numax T)\big)/2\ge0.005$ (at most $\approx450$ cells);
+five values of $c$
+over $\pm2.5\sigma$ ($\delta c\,\Delta\nu\approx0.01\Delta\nu$, finer than the mode linewidth), six of
+$Q$, Laplace in $a$:
+\begin{equation}
+\Z_{\rm SL}=\sum_{i,l,m}w_i^{\numax}\,w_l^{c}\,w_m^{Q}\;\mathcal{L}_{\rm SL}(\nu_{\max,i},c_l,Q_m),
+\qquad\lesssim450\times5\times6\times6\approx8\times10^4\ \text{evaluations}.
+\end{equation}
+
+\begin{physics}
+The prior on $\numax$ is what makes Gaia seismology possible at all: \likNTransit\ transits cannot
+search 0.04--4\uHz\ blindly at the evidence level, but they can confirm a $\numax$ predicted to
+0.12\,dex by the luminosity. The narrow amplitude prior (0.1\,dex) is as informative: a mode of the
+expected amplitude at the predicted frequency is a far stronger statement than ``some excess power
+somewhere''. Both are population nodes that M5b learns, and both are listed as fixed priors (DP9).
+\end{physics}
+
+\subsection{One SHO mode}\label{sec:sho}
+\emph{Model.} One stochastically driven damped oscillator, $K_\theta=k_{\rm SHO}(\tau;\,a,\,\nu,\,Q)$,
+with any quality factor, including unphysical ones (it stands for whatever is periodic-ish and not
+solar-like).
+
+\emph{Prior} (the simulator's): $\nu\sim\logU(1/500,1/5)\,$d$^{-1}$ (periods 5--500\,d),
+$Q\sim\logU(0.5,10^4)$, $\log a$ from the amplitude relation at the star's own (non-seismic) $\numax$
+and $T_{\rm eff}$: the simulator draws the amplitude before the class, so the prior is the same
+relation with the $\numax$ prior's width added in quadrature ($\approx0.14$\,dex).
+
+\emph{Integral.} Three dimensions. At $Q\approx10^4$ a mode is coherent over the baseline and the
+likelihood in $\nu$ is as sharp as the window, $1/T$; at $Q\lesssim\nu T$ it is broader. A grid uniform in
+$\nu$ with step $1/(2T)$ ($\approx800$ cells), ten values of $\ln Q$, Laplace in $a$: $\approx5\times10^4$
+evaluations. The Occam factor is large: $\ln(500/5)=4.6$ e-folds of frequency and 9.9 of $Q$.
+
+\subsection{Coherent sinusoids}\label{sec:sinusoid}
+\emph{Model.} $s(t)=\sum_{m=1}^{M}A_m\sin(2\pi\nu_mt+\phi_m)$, with $M\sim\mathcal{U}\{1,2,3\}$,
+$\nu_m\sim\logU(1/500,1/5)$, $A_m=a\,u_m$, $u_m\sim\mathcal{U}(0.5,2)$, $\phi_m\sim\mathcal{U}(0,2\pi)$,
+$a$ from the amplitude relation as for the SHO.
+
+\emph{One sinusoid, exactly.} Write each component as $\alpha\cos2\pi\nu t+\beta\sin2\pi\nu t$: linear
+in $(\alpha,\beta)$. A Gaussian prior $(\alpha,\beta)\sim\N(0,\tau^2I)$ is the same as a uniform phase and a
+Rayleigh amplitude of scale $\tau$. For fixed $\nu$ and $\tau$ the coefficients are two more nuisance
+columns $S_\nu=[\cos,\sin]$ integrated by Woodbury, so
+\begin{equation}
+\Z_{\rm sin}=\sum_i w_i^{\nu}\sum_r w_r^{\tau}\;
+\N\big(y;\,0,\,D+X\Lambda X\T+\tau_r^2\,R S_{\nu_i}S_{\nu_i}\T R\T\big).
+\label{eq:sinusoid}
+\end{equation}
+A few values of $\tau$ with weights $w_r$ make the amplitude prior a mixture of Rayleigh distributions,
+fitted to the simulator's $a\,\mathcal{U}(0.5,2)$; with that prior the result is exact. It is also cheap:
+the covariance $D+X\Lambda X\T$ does not depend on $\nu$, so each frequency costs two solves, like a
+generalised Lomb--Scargle periodogram. A grid uniform in $\nu$ with step $1/(5T)$ ($\approx2000$
+cells, a coherent peak is $1/T$ wide) and five values of $\tau$ cost about $10^4$ cheap evaluations,
+a fraction of a second.
+
+\emph{More than one sinusoid.} With $M$ components the frequencies form an $M$-dimensional space,
+and the likelihood is multimodal (any permutation, and each alias). Each extra component adds an
+Occam factor of about
+\begin{equation}
+\Delta\log\Z\approx
+\underbrace{\ln\frac{\nu\ln100}{\sqrt{2\pi}\,\sigma_\nu}}_{\text{frequency}}
++\underbrace{\ln\frac{2\pi}{\sqrt{2\pi}\,\sigma_\phi}}_{\text{phase}}
++\underbrace{\mathcal{O}(1)}_{\text{amplitude}}
+\approx 6.5+2.7+1\approx10\ \text{nats},
+\end{equation}
+with the posterior widths
+$\sigma_\nu\approx\sqrt{6/N}\,\sigma/(\pi AT)$ and $\sigma_\phi\approx\sqrt{2/N}\,\sigma/A$, for $N=73$ points, $A=\sigma$, $\nu=0.02\,$d$^{-1}$. A component is worth adding when it improves
+$\log p(y\mid\hat\theta)$ by more, $\Delta\log L\approx NA^2/(4\sigma^2)\gtrsim10$, i.e.\ $A\gtrsim0.7\sigma$.
+Three ways to compute it:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{One sinusoid only} ($M=1$). Weaker components stay in the residuals, where the noise
+  model sees them as extra variance; the class's evidence is lower than the truth's, but still far above
+  the constant's when the main component is strong. Risk: a two-component star leaks to the one-SHO
+  class, whose stochastic amplitude can mimic beating.
+\item \textbf{Greedy} (prewhitening). Find the best $\nu_1$, condition on it (its columns join $X$),
+  search $\nu_2$, and so on; $\Z_M\approx\Z_{M-1}\times$ the evidence of the new component given the
+  others; $\Z_{\rm sin}=\sum_Mp(M)\Z_M$. Exact up to the interaction between components (small when
+  $|\nu_m-\nu_{m'}|\gg1/T$), and $M$ times the cost of $M=1$.
+\item \textbf{Joint}, nested sampling over $(\nu_1,\dots,\nu_M)$: exact, the reference for 2, but far
+  too slow per star.
+\end{enumerate}
+
+\begin{choice}{sinusoids}
+$M=1$ now, greedy $M\le3$ if the M5.6 confusion matrix shows sinusoid stars leaking to other classes; or
+greedy $M\le3$ from the start ($\approx3\times$ the sinusoid cost, which is small).
+\end{choice}
+
+\subsection{Long-period variables}\label{sec:lpv}
+\emph{Model.} Red noise: one SHO with $Q=1/\sqrt2$, rms $\sigma_{\rm rn}=3a$, period
+$P\sim\logU(50,1000)$\,d. In half of the stars (a long secondary period) a coherent term is added,
+$A_s\sin(2\pi\nu_st+\phi_s)$, with $A_s=3a$ and $\nu_s=1/(P\,u)$, $u\sim\mathcal{U}(5,10)$, so periods of
+250--10\,000\,d.
+
+\emph{Red noise alone.} $K_\theta=k_{\rm SHO}(\tau;\,\sigma_{\rm rn},1/P,1/\sqrt2)$; the likelihood varies
+slowly with $P$ (the PSD is a broad knee), so 30 values of $\ln P$ and Laplace in $\sigma_{\rm rn}$:
+$\approx$200 evaluations. Prior on $\ln\sigma_{\rm rn}$: the amplitude relation plus $\ln3$.
+
+\emph{With the long secondary period.} Given $P$, the coherent term's frequency lies in a narrow
+range ($\ln2$ in $\ln\nu_s$), its amplitude is tied to $\sigma_{\rm rn}$, its phase uniform; as in
+Eq.~\eqref{eq:sinusoid} its coefficients are two columns. The class's evidence is the simulator's
+mixture,
+\begin{equation}
+\Z_{\rm LPV}=\tfrac12\,\Z_{\rm rn}+\tfrac12\,\Z_{\rm rn+LSP} ,
+\end{equation}
+about 5 values of $u$ per $P$: a few times the cost of red noise alone, still small. But for
+$1/\nu_s\gtrsim T\approx\misMedianBaseline$\,d (most of the range) the coherent term is less than
+one cycle over the data: a trend, partly absorbed by the per-band offsets and indistinguishable from
+the red noise's own low-frequency power. The mixture then changes $\Z_{\rm LPV}$ by much less than a
+nat.
+
+\begin{choice}{long-period variables}
+Red noise alone now; or the mixture with the long secondary period from the start (exact for the
+simulator, small cost, little effect on stars with baselines shorter than the period).
+\end{choice}
+
+%======================================================================
+\section{Where classes overlap}\label{sec:overlap}
+Evidences separate classes only where their likelihoods differ. Four overlaps are built in:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{One SHO at high $Q$ and a sinusoid.} An SHO with $Q\gtrsim\pi\nu T$ is coherent over the
+  baseline: a sinusoid with a random (Rayleigh) amplitude. On such stars the two evidences differ mainly
+  by their priors (the SHO's wide $Q$ prior costs an Occam factor the sinusoid does not pay).
+\item \textbf{One SHO at low $Q$ and long-period red noise}, where their frequency ranges overlap
+  (periods 50--500\,d).
+\item \textbf{Solar-like at low $\numax$, long-period variables and the shared drift.} At
+  $\numax\lesssim0.1\uHz$ (periods $\gtrsim100$\,d) a few modes over $\misMedianBaseline$\,d look like red
+  noise. The $\numax$ prior from $L$ and the amplitude relation are what still separate them.
+\item \textbf{Anything at low signal-to-noise and the constant.}
+\end{itemize}
+Where the likelihoods agree, $P(k\mid y)$ is set by the priors and the $\pi_k$: the decision is
+``prior-dominated'' and is flagged (DP12) rather than trusted.
+
+%======================================================================
+\section{What it costs, and what a GPU changes}\label{sec:cost}
+Brute-force evaluation counts per star, from the grids above, with one likelihood evaluation of the
+three bands with all 42 columns at \likUsFortyTwo\,\textmu s on one CPU core (study 08):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+class & cells & evaluations & CPU time \\
+\midrule
+constant & 1 & 1 & -- \\
+solar-like & $450\times5\times6$ & $\approx8\times10^4$ & $\approx17$\,s \\
+one SHO & $800\times10$ & $\approx5\times10^4$ & $\approx10$\,s \\
+sinusoid ($M=1$) & $2000\times5$ & $10^4$ cheap & $<1$\,s \\
+long-period (red noise $\pm$ LSP) & $30\,(\times5)$ & $\approx200$--$10^3$ & $<0.2$\,s \\
+\midrule
+all & & $\approx1.4\times10^5$ & $\approx30$\,s \\
+\bottomrule
+\end{tabular}
+\end{center}
+The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 30\,s per star,
+$10^8$ stars cost $8\times10^5$ core-hours. The screen and refine of design D4 brings this to the
+$\le2$\,s target by evaluating the full model only near a few candidates, at the price of an
+approximation that must itself be validated (DP13).
+
+\paragraph{On a GPU the trade-off changes.} The $\approx10^5$ evaluations of a star are independent small
+problems of identical shape ($n\approx\likNTransit$ reduced transits, a celerite kernel of at most 8
+terms, 42 columns): exactly what batched (\code{vmap}) evaluation does well. A full grid of every class
+for every star may then be cheaper than writing, tuning and validating the screen and refine. The
+quasiseparable kernels of \code{tinygp} cover the SHO terms; the multiband reduction and Woodbury carry
+over unchanged (design D3); the outlier EM is a fixed number of batched iterations. Gradients
+(\code{jax.grad}) also make the Laplace step exact (Newton on $\ln a$, curvature by autodiff) instead of
+a three-point parabola. Which integration scheme to validate depends on this choice
+(Sec.~\ref{sec:choices}).
+
+%======================================================================
+\section{Choices}\label{sec:choices}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Sinusoid class:} $M=1$, or greedy $M\le3$ (Sec.~\ref{sec:sinusoid}).
+\item \textbf{Long-period class:} red noise, or red noise $\pm$ the long secondary period
+  (Sec.~\ref{sec:lpv}).
+\item \textbf{Amplitude priors:} the simulator's own (0.1\,dex about the relation for solar-like; with the
+  $\numax$ prior's width added for the classes whose amplitude is drawn at a non-seismic $\numax$), as D6
+  says; widened versions are the DP9 sensitivity runs.
+\item \textbf{Integration scheme, and when to validate it against nested sampling (DP13):} the grids and
+  Laplace above are the same on CPU and GPU, but the screen and refine (D4) exists only to save CPU time.
+  If the likelihood moves to JAX before M5.5, the full grids may be affordable and the screen/refine is
+  never built; the brute-force reference (dense grids, and nested sampling on a subset) is then the same
+  code at a finer resolution.
+\end{enumerate}
+
+\end{document}
