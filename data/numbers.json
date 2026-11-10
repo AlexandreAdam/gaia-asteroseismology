@@ -1269,5 +1269,22 @@
  "driftAlarmBasisD": 100,
  "driftMissedBasisD": 0,
  "driftRightBasisD": 54,
- "driftBiasBasisD": "\\ensuremath{-0.01}"
+ "driftBiasBasisD": "\\ensuremath{-0.01}",
+ "jeffT": 1880,
+ "jeffNTransit": 62,
+ "jeffSigmaRef": "0.0024",
+ "jeffSigmaLow": "0.0006",
+ "jeffMassCoherentRef": 73,
+ "jeffMassRedNoiseRef": 0,
+ "jeffMassTrendRef": 0,
+ "jeffMassModeRef": 27,
+ "jeffLogNRef": 9.5,
+ "jeffLogUniMassCoherent": 36,
+ "jeffLogUniMassRedNoise": 34,
+ "jeffLogUniMassTrend": 32,
+ "jeffMassCoherentLow": 57,
+ "jeffMassRedNoiseLow": 0,
+ "jeffMassTrendLow": 0,
+ "jeffMassModeLow": 43,
+ "jeffLogNLow": 6.9
 }

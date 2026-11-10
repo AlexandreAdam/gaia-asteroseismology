@@ -11,6 +11,7 @@
 \usepackage{tabularx}
 \usepackage{enumitem}
 \usepackage{caption}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usepackage[section]{placeins}
 \captionsetup{font=small, labelfont=bf}
@@ -20,6 +21,7 @@
 \rhead{Alexandre Adam}
 \lhead{gaia-asteroseismology: per-class evidences}
 
+\graphicspath{{../figures/}}
 \input{numbers.tex}
 
 \newcommand{\dd}{\mathrm{d}}
@@ -221,17 +223,18 @@ the posterior's volume with the prior's, and two parameter values the data canno
 this star, the same model. So the price a class pays is roughly the logarithm of the number of
 \emph{distinguishable} signals its prior allows, $\log N_{\rm res}$, and the natural unit of prior volume is
 the resolution element: a cell over which the likelihood does not change (Sec.~\ref{sec:integration}).
-In $(\nu,\Gamma)$,
+At a signal-to-noise of order one per transit, in $(\nu,\Gamma)$,
 \begin{equation}
 \delta\Gamma\approx\frac{1}{\pi T}\ \text{near } \Gamma=0,\ \text{growing in proportion to } \Gamma\ \text{above},\qquad
-\delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big).
+\delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big);
 \end{equation}
-This is a way of \emph{reading} a prior, not a prior. It explains two things we rely on:
+both shrink as the signal grows (Sec.~\ref{sec:jeffreys} measures them). This is a way of \emph{reading} a
+prior, not a prior. It explains two things we rely on:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item the flat strip next to $\Gamma=0$ and the wedge next to $\nu=0$ each hold about one resolution
-  element per value of the other parameter, so whatever mass a physical prior puts there is spent on one
-  model: extending a prior far into a flat region changes the evidence only through that mass, not through
-  the extent;
+\item the flat regions next to the edges hold few resolution elements: the wedge next to $\nu=0$ about one
+  per value of $\Gamma$, the strip next to $\Gamma=0$ a few per frequency (more for strong signals, whose decay
+  over the baseline is measurable). Extending a prior far into a flat region changes the evidence only
+  through the mass it puts there, not through the extent;
 \item the grid needs one cell per resolution element, which sets the cost (Sec.~\ref{sec:cost}).
 \end{itemize}
 For the one-mode class this reading becomes the prior itself (Sec.~\ref{sec:jeffreys}); the solar-like class keeps physical priors (Sec.~\ref{sec:physical}).
@@ -263,13 +266,49 @@ $F_{ij}=\frac12\sum A_i\odot A_j$. The density is smooth, so it is evaluated on 
 $\sqrt{\det F}$ times its volume, normalised over the domain. It is computed once per star and stored with
 its likelihood grid. JAX (M9) only makes it faster: \code{jax.jacfwd} gives $\partial C$, \code{vmap} the cells.
 
-\emph{Its shape.} At $\Gamma=0$ the density is finite: the coherent strip holds about one resolution element
-per frequency, as Sec.~\ref{sec:volume} counted. At $\nu=0$ it vanishes linearly, because the kernel depends
+\emph{Its shape.} At $\Gamma=0$ the density is finite. At $\nu=0$ it vanishes linearly, because the kernel depends
 on $\nu$ only through $\nu^2$ (in the coordinate $\nu^2$ it is finite); the red-noise wedge $\nu<\Gamma/2$ still
 gets a finite mass. Periods much longer than the baseline are barely distinguishable from one another, so
 they get little mass without a lower bound on $\nu$. At large $\Gamma$ and $\nu$ the integral keeps growing, so
 the domain is bounded physically: periods $1/\nu\ge5$\,d and lifetimes $1/\pi\Gamma\ge1.6$\,d
 ($\nu,\Gamma\le0.2$\,d$^{-1}$). $F$ is local: aliases of the scanning law are counted as distinct models.
+
+\emph{For a typical star} (Fig.~\ref{fig:jeffreys}; study 12): the median-baseline star of study 07's
+baseline set, $T=\jeffT$\,d, \jeffNTransit\ transits in three bands with their own errors and the 42 nuisance
+columns, at the population's median amplitude $\sigma=\jeffSigmaRef$ (relative flux; a typical error is
+$3.7\times10^{-3}$). The prior is far from log-uniform:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{In frequency it is nearly uniform per unit $\nu$} (density per unit $\ln\nu\propto\nu$): a sharp line
+  can be placed to $\delta\nu\approx4\times10^{-5}$\,d$^{-1}$ wherever it is, so there are as many
+  distinguishable models between 0.1 and 0.2\,d$^{-1}$ as between 0 and 0.1. Long periods get little mass.
+\item \textbf{In linewidth it peaks at lifetimes of a few baselines} ($\Gamma\approx3$--$10\times10^{-5}$\,d$^{-1}$):
+  a strong signal's decay over the baseline is measurable, $\delta\Gamma\approx2.6\times10^{-5}$ against a
+  strip width $1/\pi T=1.7\times10^{-4}$, so the coherent strip holds several resolution elements per
+  frequency, and \jeffMassCoherentRef\% of the mass. Broad lines are fewer: at large $\Gamma$, $\delta\nu$ and
+  $\delta\Gamma$ both scale with $\Gamma$.
+\item \textbf{Red noise gets almost no mass} (\jeffMassRedNoiseRef\%, against \jeffLogUniMassRedNoise\% for a
+  log-uniform prior on the same range): below $\nu=\Gamma/2$ only the knee is resolved, about one model per
+  value of $\Gamma$, against thousands of coherent frequencies.
+\item \textbf{The count depends on the amplitude:} $\int\sqrt{\det F}\,\dd\nu\,\dd\Gamma\approx e^{\jeffLogNRef}$
+  distinguishable models at $\sigma=\jeffSigmaRef$, $e^{\jeffLogNLow}$ at $\sigma=\jeffSigmaLow$, where the
+  coherent strip's share falls to \jeffMassCoherentLow\%.
+\end{itemize}
+Red noise having almost no prior mass does not penalise a red-noise star: every distinguishable model has the
+same mass, so a red-noise star and a coherent one both pay $\approx\ln N$ against the constant class. It does
+matter where the posterior is prior-dominated: an ambiguous signal will be labelled coherent rather than red
+noise, and the agnostic prior disagrees there with the astrophysics of luminous giants, where irregular
+variables are common. That is a reason a physical prior should replace it once one exists (M5b).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{j01_jeffreys_prior.pdf}
+\caption{The Jeffreys prior of the one-mode class for a typical star (study 12). Left: density per unit
+$\ln\nu\,\ln\Gamma$, with the contours enclosing 50 and 90\% of the mass, the coherent boundary
+$\Gamma=1/\pi T$, the red-noise boundary $\nu=\Gamma/2$, $\nu=1/T$, and lines of constant $Q$. Right: the
+marginals at the reference amplitude and at a quarter of it, against log-uniform priors on the same
+range.}
+\label{fig:jeffreys}
+\end{figure}
 
 \emph{The amplitude.} The prior on $\sigma$ stays physical (Sec.~\ref{sec:onemode}), and $F$ depends on
 $\sigma$: at a higher signal-to-noise more models can be told apart. By default $F$ is evaluated at a
@@ -310,7 +349,7 @@ $w_c=\int_{\rm cell}p(\theta)\,\dd\theta$ (normalised over the grid), and
 \label{eq:gridsum}
 \end{equation}
 The grid sum is a quadrature, exact when the likelihood is nearly constant across a cell: the cells are
-the resolution elements of Sec.~\ref{sec:volume}, one cell for each flat region. Truncating a prior to
+the resolution elements of Sec.~\ref{sec:volume}, few cells in each flat region. Truncating a prior to
 its grid is part of the model and is listed with the priors (DP13: each grid covers its prior's support).
 
 \subsection{The amplitude, by Laplace}
