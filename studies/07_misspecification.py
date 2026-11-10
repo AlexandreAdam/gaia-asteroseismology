@@ -62,7 +62,7 @@ from gaia_asteroseismology.conventions import microhertz_to_per_day, per_day_to_
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth
 from gaia_asteroseismology.observations.source import Source
 from gaia_asteroseismology.population_inference.population_model import (
-    REALISTIC_CLASS_WEIGHTS,
+    MISSPECIFIED_CLASS_WEIGHTS,
     default_population,
 )
 from gaia_asteroseismology.simulation.gaia_dr4 import GaiaDR4Sampler
@@ -118,8 +118,8 @@ SETS = {
     "noise": dict(BASE, error_scale=1.5, noise_dof=3.0),
     "outliers": dict(BASE, outlier_rate=0.02),
     "bad_epochs": dict(BASE, n_bad_epochs=10),
-    "classes": dict(OFF, population=population(REALISTIC_CLASS_WEIGHTS)),
-    "all": dict(population=population(REALISTIC_CLASS_WEIGHTS)),
+    "classes": dict(OFF, population=population(MISSPECIFIED_CLASS_WEIGHTS)),
+    "all": dict(population=population(MISSPECIFIED_CLASS_WEIGHTS)),
 }
 DOSES = {
     "error_scale": ([1.1, 1.25, 1.5, 2.0], lambda v: dict(error_scale=v), r"error scale $s$"),
@@ -386,7 +386,7 @@ def q_groups(sets, thresholds):
         "constant, noise": q[const & np.isin(in_set, ["error_scale", "tails", "noise"])],
         "constant, outliers": q[const & (in_set == "outliers")],
         "sinusoid": q[det & (cls == "sinusoid")],
-        "one SHO": q[det & (cls == "sho")],
+        "one mode": q[det & (cls == "mode")],
         "long period": q[det & (cls == "long_period")],
     }
 
@@ -667,7 +667,7 @@ def fig_q(groups, sets, thresholds):
     T = column(res, "T")[det]
     q = column(res, "sho_Q")[det]
     cls = column(res, "variability_class")[det]
-    for k, c in enumerate(("solar_like", "sinusoid", "sho", "long_period")):
+    for k, c in enumerate(("solar_like", "sinusoid", "mode", "long_period")):
         sel = cls == c
         ax.scatter(per_day_to_microhertz(f[sel]), q[sel] * (1 + 0.15 * (k - 1.5)), s=10,
                    color=COLORS[k], label=c.replace("_", " "), alpha=0.7)

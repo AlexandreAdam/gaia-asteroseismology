@@ -7,14 +7,16 @@ import pytest
 from gaia_asteroseismology.simulation import waveforms as wf
 from gaia_asteroseismology.stars.solar_like import SolarLikeStar
 
-COMMON = {"variability_class", "numax", "dnu", "amplitude", "frequency", "Q", "ratio_BP",
-          "ratio_RP"}
+COMMON = {"variability_class", "numax", "dnu", "amplitude", "frequency", "linewidth", "Q",
+          "ratio_BP", "ratio_RP"}
 
 
 def signals():
     return [
         wf.SolarLikeSignal(SolarLikeStar(numax=0.05, amp=0.01, Q=20.0)),
-        wf.SHOSignal(sigma=0.02, frequency=0.03, Q=500.0),
+        wf.ModeSignal(sigma=0.02, frequency=0.03, linewidth=0.002),
+        wf.ModeSignal(sigma=0.02, frequency=0.03, linewidth=0.0),     # coherent edge
+        wf.ModeSignal(sigma=0.02, frequency=0.0, linewidth=0.01),     # red-noise edge
         wf.SinusoidSignal(frequencies=(0.02, 0.07), amplitudes=(0.01, 0.004), phases=(0.3, 1.0)),
         wf.LongPeriodSignal(sigma=0.05, period=200.0, sinusoid_frequency=1 / 330,
                             sinusoid_amplitude=0.1),
@@ -28,16 +30,27 @@ def transit_rows(n=40, seed=0):
     return np.repeat(t, 3), np.tile([0, 1, 2], n)
 
 
-@pytest.mark.parametrize("signal", signals(), ids=lambda s: s.variability_class)
+def ids(s):
+    return s.variability_class + ("_coherent" if getattr(s, "linewidth", None) == 0 else
+                                  "_rednoise" if getattr(s, "frequency", None) == 0 else "")
+
+
+def test_class_lists():
+    assert wf.CLASSES == ("solar_like", "mode", "constant")
+    assert set(wf.MISSPECIFIED_CLASSES) == {"sinusoid", "long_period"}
+    assert wf.SIMULATED_CLASSES == wf.CLASSES + wf.MISSPECIFIED_CLASSES
+
+
+@pytest.mark.parametrize("signal", signals(), ids=ids)
 def test_protocol_truth_and_classes(signal):
     assert isinstance(signal, wf.Signal)
-    assert signal.variability_class in wf.CLASSES
+    assert signal.variability_class in wf.SIMULATED_CLASSES
     truth = signal.truth()
     assert COMMON <= set(truth)
     assert all(k in COMMON or k.startswith(signal.variability_class) for k in truth)
 
 
-@pytest.mark.parametrize("signal", signals(), ids=lambda s: s.variability_class)
+@pytest.mark.parametrize("signal", signals(), ids=ids)
 def test_rows_of_a_transit_scale_by_the_band_ratios(signal):
     t, band = transit_rows()
     y = signal.draw(t, band, np.random.default_rng(1)).reshape(-1, 3)
@@ -46,7 +59,7 @@ def test_rows_of_a_transit_scale_by_the_band_ratios(signal):
     np.testing.assert_allclose(y[:, 2], r[2] * y[:, 0], rtol=1e-12, atol=1e-15)
 
 
-@pytest.mark.parametrize("signal", signals(), ids=lambda s: s.variability_class)
+@pytest.mark.parametrize("signal", signals(), ids=ids)
 def test_draws_at_any_epochs(signal):
     rng = np.random.default_rng(2)
     assert signal.draw(np.zeros(0), np.zeros(0, int), rng).shape == (0,)
@@ -55,8 +68,7 @@ def test_draws_at_any_epochs(signal):
     assert y.shape == (4,) and np.all(np.isfinite(y)) and y[1] == y[3]
 
 
-@pytest.mark.parametrize("signal", [s for s in signals() if hasattr(s, "kernel")],
-                         ids=lambda s: s.variability_class)
+@pytest.mark.parametrize("signal", [s for s in signals() if hasattr(s, "kernel")], ids=ids)
 def test_gaussian_process_draws_match_the_kernel(signal):
     """Empirical variance and lag covariance over many draws equal k(0) and k(τ)."""
     if signal.variability_class == "long_period":         # test the GP part alone
@@ -89,10 +101,21 @@ def test_long_period_adds_the_sinusoid():
     np.testing.assert_allclose(diff, 0.1 * np.sin(2 * np.pi * 0.01 * t + 0.2), atol=1e-12)
 
 
+def test_mode_truth_at_the_edges_and_inside():
+    inside = wf.ModeSignal(0.02, 0.03, 0.002).truth()
+    assert inside["frequency"] == pytest.approx(0.03) and inside["linewidth"] == pytest.approx(0.002)
+    assert inside["Q"] == pytest.approx(np.sqrt(15.0**2 + 0.25)) and math.isnan(inside["numax"])
+    coherent = wf.ModeSignal(0.02, 0.03, 0.0).truth()
+    assert coherent["linewidth"] == 0.0 and coherent["Q"] == math.inf
+    red = wf.ModeSignal(0.02, 0.0, 0.01).truth()
+    assert red["frequency"] == pytest.approx(0.0, abs=1e-12) and red["Q"] == pytest.approx(0.5)
+
+
 def test_solar_like_truth_from_the_star():
     star = SolarLikeStar(numax=0.05, amp=0.01, Q=20.0)
     truth = wf.SolarLikeSignal(star).truth()
     assert truth["numax"] == 0.05 and truth["dnu"] == star.dnu and truth["Q"] == 20.0
+    assert truth["linewidth"] == pytest.approx(0.05 / 20.0)
 
 
 def test_constant_is_zero():
@@ -101,8 +124,10 @@ def test_constant_is_zero():
 
 
 @pytest.mark.parametrize("make", [
-    lambda: wf.SHOSignal(0.01, 0.02, 10.0, band_ratio=(2.0, 1.0, 1.0)),
-    lambda: wf.SHOSignal(0.01, -0.02, 10.0),
+    lambda: wf.ModeSignal(0.01, 0.02, 0.001, band_ratio=(2.0, 1.0, 1.0)),
+    lambda: wf.ModeSignal(0.01, -0.02, 0.001),
+    lambda: wf.ModeSignal(0.01, 0.02, -0.001),
+    lambda: wf.ModeSignal(0.01, 0.0, 0.0),
     lambda: wf.SinusoidSignal(frequencies=(0.1, 0.2), amplitudes=(0.1,), phases=(0.0, 0.0)),
     lambda: wf.LongPeriodSignal(0.01, 100.0, sinusoid_amplitude=0.1),
 ])

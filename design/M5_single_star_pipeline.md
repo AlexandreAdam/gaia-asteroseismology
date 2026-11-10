@@ -328,3 +328,13 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   (~30 s on one CPU core) per star, which a batched GPU evaluation may afford without the screen and
   refine of D4. So whether the likelihood moves to JAX before M5.5 is decided before the
   integration scheme is built and validated against nested sampling (DP13).
+- 2026-11-10: M5.4a done: the one-mode class's (ν, Γ) prior is Jeffreys' (closed-form Gaussian Fisher
+  matrix, per star); study 12 shows it for a typical star (73 % of the mass in the coherent strip, almost
+  none on red noise, nearly uniform per unit ν). Solar-like priors stay physical.
+- 2026-11-10: M5.4b done: `waveforms.CLASSES` = solar_like, mode, constant; `ModeSignal` (σ, ν, Γ), exact at
+  both edges (Γ = 0 drawn as Gaussian cos/sin coefficients, ν = 0 critically damped); `SHOMode.from_pole`;
+  `ModePopulation` (coherent / red noise / resolved, 12.5 / 75 / 12.5 %, periods and knees 5–1000 d,
+  Q 1.5–100, amplitude 0.3 dex about the relation); `MISSPECIFIED_CLASS_WEIGHTS` keeps sinusoids and long
+  secondary periods for study 07's "classes" and "all" sets. Truth files gain `linewidth` (µHz). Study 07's
+  cached sets predate it: their one-SHO stars are relabelled `mode` (an SHO is a mode); the numbers are
+  unchanged and the sets are redrawn in M5.6. Draws from each star's Jeffreys prior come with M5.4e.

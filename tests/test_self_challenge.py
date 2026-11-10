@@ -5,7 +5,7 @@ import pytest
 
 from gaia_asteroseismology.observations.file_validation import validate
 from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, read_truth, sha256
-from gaia_asteroseismology.simulation.waveforms import CLASSES
+from gaia_asteroseismology.simulation.waveforms import SIMULATED_CLASSES
 from gaia_asteroseismology.validation.self_challenge import (
     ChallengeConfig,
     draw_challenge,
@@ -32,7 +32,7 @@ def test_files_validate_and_read_like_an_outside_producers(full):
     assert sorted(lcf.cleaning.dropped_reason.tolist()) == [1, 1, 2, 2, 4, 4]   # the unusable rows
     t = read_truth(truth)
     assert t.attrs["lightcurve_sha256"] == sha256(lc)
-    assert set(t["truth"]["variability_class"]) <= set(CLASSES)
+    assert set(t["truth"]["variability_class"]) <= set(SIMULATED_CLASSES)
     np.testing.assert_array_equal(np.sort(t["truth"]["source_id"]), lcf.lightcurves.source_id)
 
 

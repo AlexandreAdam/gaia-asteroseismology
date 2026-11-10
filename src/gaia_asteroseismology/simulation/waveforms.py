@@ -12,17 +12,25 @@ colour channels a discriminant.
 
 Classes
 -------
+The model's classes (``CLASSES``; notes/evidence.tex, design M5 D10):
+
 =================  =========================================================================
 class              s(t)
 =================  =========================================================================
 ``solar_like``     Gaussian process: radial modes at νmax + kΔν and granulation
                    (``stars.solar_like.SolarLikeStar``); stochastic, Q ~ 5–100
-``sho``            Gaussian process: one stochastically driven damped oscillator with any rms σ,
-                   frequency ν = 1/ρ and quality factor Q (also unphysical ones)
-``sinusoid``       Σ_k A_k sin(2π ν_k t + φ_k): coherent, Q → ∞
-``long_period``    Gaussian process: one low-Q SHO (red noise) of rms σ, period ρ, plus an
-                   optional coherent A sin(2π ν t + φ) (Miras, semi-regulars)
+``mode``           one mode of rms σ, oscillation frequency ν ≥ 0 and linewidth Γ ≥ 0:
+                   k(τ) = σ² e^{−πΓ|τ|} [cos 2πντ + (Γ/2ν) sin 2πν|τ|]; Γ = 0 is a coherent
+                   sinusoid of random (Rayleigh) amplitude, ν = 0 red noise (critically damped)
 ``constant``       0
+=================  =========================================================================
+
+Kept only to test the model under misspecification (``MISSPECIFIED_CLASSES``):
+
+=================  =========================================================================
+``sinusoid``       Σ_k A_k sin(2π ν_k t + φ_k), up to three coherent components
+``long_period``    one low-Q SHO (red noise) of rms σ, period ρ, plus an optional coherent
+                   A sin(2π ν t + φ) (a long secondary period)
 =================  =========================================================================
 
 GP classes are exact draws (``light_curves.draw_light_curve``) at the distinct times, so rows of
@@ -32,8 +40,9 @@ Truth
 -----
 Every class reports the same keys, NaN where they do not apply: ``variability_class``, ``numax``,
 ``dnu`` [d⁻¹], ``amplitude`` (rms of the main mode, or the largest semi-amplitude A), ``frequency``
-[d⁻¹] (of the main mode), ``Q`` (∞ for coherent signals), and the band ratios ``ratio_BP``,
-``ratio_RP``. Class-specific parameters follow, prefixed by the class name.
+and ``linewidth`` [d⁻¹] (the oscillation frequency ν and linewidth Γ of the main mode: its poles),
+``Q`` (∞ for coherent signals), and the band ratios ``ratio_BP``, ``ratio_RP``. Class-specific
+parameters follow, prefixed by the class name.
 
 Symbols
 -------
@@ -44,8 +53,9 @@ code               math      meaning
 ``band``           b_i       band code of row i (0 = G, 1 = BP, 2 = RP)
 ``band_ratio``     r_b       amplitude in band b relative to G
 ``sigma``          σ         rms of an SHO term (relative flux)
-``frequency``      ν         frequency [d⁻¹]; the SHO period is ρ = 1/ν
-``Q``              Q         quality factor; mode lifetime Q ρ / π
+``frequency``      ν         oscillation frequency [d⁻¹]
+``linewidth``      Γ         linewidth [d⁻¹]; lifetime 1/(πΓ)
+``Q``              Q         quality factor √((ν/Γ)² + ¼); mode lifetime Q ρ / π
 ``amplitudes``     A_k       semi-amplitudes of coherent sinusoids (relative flux)
 ``phases``         φ_k       their phases [rad]
 =================  ========  ===================================================================
@@ -59,14 +69,21 @@ from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+from celerite2 import terms
 
 from ..conventions import one_sided_psd
 from ..stars.solar_like import SolarLikeStar
 from ..stars.star_model import GRANULATION_Q, SHOMode, kernel_from_modes
 from .light_curves import draw_light_curve
 
-CLASSES = ("solar_like", "sho", "sinusoid", "long_period", "constant")
-"""Variability classes of the simulator, as written in ``variability_class`` of truth files."""
+CLASSES = ("solar_like", "mode", "constant")
+"""The model's variability classes, as written in ``variability_class`` of truth files."""
+
+MISSPECIFIED_CLASSES = ("sinusoid", "long_period")
+"""Signals the simulator draws that the model does not contain (misspecification tests)."""
+
+SIMULATED_CLASSES = CLASSES + MISSPECIFIED_CLASSES
+"""Every class the simulator can draw."""
 
 PULSATION_BAND_RATIO = (1.0, 1.4, 0.8)
 """Rough (G, BP, RP) amplitude ratios of red-giant pulsations; Teff-dependent ratios come with the
@@ -111,9 +128,14 @@ def _draw_gp(model, t, rng) -> np.ndarray:
     return draw_light_curve(model, times, rng=rng)[inverse]
 
 
-def _common(cls, ratio, *, numax=NAN, dnu=NAN, amplitude=NAN, frequency=NAN, Q=NAN) -> dict:
+def _common(cls, ratio, *, numax=NAN, dnu=NAN, amplitude=NAN, mode=None, Q=NAN, frequency=NAN,
+            linewidth=NAN) -> dict:
+    """The keys every class reports; ``mode`` (an ``SHOMode``) gives ν, Γ and Q at once."""
+    if mode is not None:
+        frequency, linewidth, Q = mode.oscillation_frequency, mode.linewidth, mode.Q
     return dict(variability_class=cls, numax=numax, dnu=dnu, amplitude=amplitude,
-                frequency=frequency, Q=Q, ratio_BP=ratio[1], ratio_RP=ratio[2])
+                frequency=frequency, linewidth=linewidth, Q=Q, ratio_BP=ratio[1],
+                ratio_RP=ratio[2])
 
 
 class _GaussianProcess:
@@ -155,38 +177,66 @@ class SolarLikeSignal(_GaussianProcess):
     def truth(self) -> dict:
         s = self.star
         return {**_common(self.variability_class, self.band_ratio, numax=s.numax, dnu=s.dnu,
-                          amplitude=s.amp, frequency=s.numax, Q=s.Q),
+                          amplitude=s.amp, mode=SHOMode(s.amp, 1.0 / s.numax, s.Q)),
                 "solar_like_side_amp": s.side_amp, "solar_like_gran_amp": s.gran_amp,
                 "solar_like_n_side": s.n_side, "solar_like_dnu_factor": s.dnu_factor}
 
 
 @dataclass(frozen=True)
-class SHOSignal(_GaussianProcess):
-    """One stochastically driven damped oscillator; any Q, including unphysical ones."""
+class ModeSignal(_GaussianProcess):
+    """One mode in (σ, ν, Γ): coherent on Γ = 0, red noise on ν = 0 (module docstring)."""
 
     sigma: float
     frequency: float
-    Q: float
+    linewidth: float
     band_ratio: tuple = PULSATION_BAND_RATIO
-    variability_class: str = field(default="sho", init=False)
+    variability_class: str = field(default="mode", init=False)
 
     def __post_init__(self):
         object.__setattr__(self, "band_ratio", _check_ratio(self.band_ratio))
-        SHOMode(self.sigma, 1.0 / self.frequency, self.Q)        # validates
+        for name in ("sigma", "frequency", "linewidth"):
+            object.__setattr__(self, name, float(getattr(self, name)))
+        if not (self.sigma >= 0 and self.frequency >= 0 and self.linewidth >= 0):
+            raise ValueError(f"need σ, ν, Γ ≥ 0; got {self}")
+        if self.frequency == 0 and self.linewidth == 0:
+            raise ValueError("ν and Γ cannot both be 0")
+
+    @property
+    def coherent(self) -> bool:
+        return self.linewidth == 0
 
     def kernel_terms(self):
-        return (SHOMode(self.sigma, 1.0 / self.frequency, self.Q),)
+        if self.coherent:
+            raise ValueError("a coherent mode (Γ = 0) has no SHO term; use kernel()")
+        return (SHOMode.from_pole(self.sigma, self.frequency, self.linewidth),)
+
+    def kernel(self):
+        if self.coherent:          # σ² cos 2πντ, the Γ → 0 limit
+            return terms.ComplexTerm(a=self.sigma**2, b=0.0, c=0.0, d=2 * np.pi * self.frequency)
+        return kernel_from_modes(self.kernel_terms())
+
+    @property
+    def variance(self) -> float:
+        return self.sigma**2
 
     @property
     def params(self):
-        return dict(sigma=self.sigma, frequency=self.frequency, Q=self.Q)
+        return dict(sigma=self.sigma, frequency=self.frequency, linewidth=self.linewidth)
 
     def draw(self, t, band, rng) -> np.ndarray:
-        return _scale(_draw_gp(self, t, rng), band, self.band_ratio)
+        if not self.coherent:
+            return _scale(_draw_gp(self, t, rng), band, self.band_ratio)
+        # exact draw of the coherent limit: Gaussian cos and sin coefficients of variance σ²
+        alpha, beta = self.sigma * rng.standard_normal(2)
+        phase = 2 * np.pi * self.frequency * np.asarray(t, float)
+        return _scale(alpha * np.cos(phase) + beta * np.sin(phase), band, self.band_ratio)
 
     def truth(self) -> dict:
+        if self.coherent:
+            return _common(self.variability_class, self.band_ratio, amplitude=self.sigma,
+                           frequency=self.frequency, linewidth=0.0, Q=math.inf)
         return _common(self.variability_class, self.band_ratio, amplitude=self.sigma,
-                       frequency=self.frequency, Q=self.Q)
+                       mode=self.kernel_terms()[0])
 
 
 @dataclass(frozen=True)
@@ -221,7 +271,7 @@ class SinusoidSignal:
     def truth(self) -> dict:
         k = int(np.argmax(self.amplitudes))
         out = _common(self.variability_class, self.band_ratio, amplitude=self.amplitudes[k],
-                      frequency=self.frequencies[k], Q=math.inf)
+                      frequency=self.frequencies[k], linewidth=0.0, Q=math.inf)
         out["sinusoid_n"] = len(self.frequencies)
         return out
 
@@ -263,7 +313,7 @@ class LongPeriodSignal(_GaussianProcess):
 
     def truth(self) -> dict:
         out = _common(self.variability_class, self.band_ratio, amplitude=self.sigma,
-                      frequency=1.0 / self.period, Q=self.Q)
+                      mode=self.kernel_terms()[0])
         out.update(long_period_sinusoid_frequency=self.sinusoid_frequency,
                    long_period_sinusoid_amplitude=self.sinusoid_amplitude)
         return out

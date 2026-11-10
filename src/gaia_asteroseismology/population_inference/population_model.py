@@ -10,7 +10,8 @@ model. Per star n, in log10 units relative to the Sun:
     seismology       y = (log νmax, log Δν) = A (m, l, τ) + b₀ + f + N(0, diag s²)
     Gaia             L_obs = l + N(0, σ_L²), plus N(0, σ_out²) for an outlier (probability η)
                      T_obs = τ + N(0, σ_T²);  anchors M_obs = m + N(0, σ_A²) (fraction a)
-    class            z ~ Cat(π) over ``waveforms.CLASSES``
+    class            z ~ Cat(π) over ``waveforms.SIMULATED_CLASSES`` (the model's classes, plus
+                     the misspecified ones for tests)
     amplitude        log A = log A₀ + b log(νmax / 1 µHz) + c log(Teff / 5934 K) + N(0, σ_A,log²)
 
 The amplitude relation is learned like the other hyperparameters (design M4, Q6). Its starting
@@ -24,7 +25,14 @@ is the planned alternative starting point.
 
 Each class's own parameters are drawn by :meth:`PopulationModel.signal`, which returns a
 ``simulation.waveforms`` signal; non-solar classes keep νmax and Δν only as physics, their truth
-reports NaN.
+reports NaN. The one-mode class is drawn from a fixed broad distribution (``ModePopulation``,
+notes/evidence.tex), standing for non-solar variability whose real distribution is unknown: a regime
+first (coherent, red noise, or a resolved mode, with fractions f), then
+
+    coherent      Γ = 0,  ν = 1/P,  P ~ logU(P_lo, P_hi)
+    red noise     ν = 0,  1/(πΓ) ~ logU(P_lo, P_hi)           (the knee's timescale)
+    resolved      ν = 1/P, P ~ logU(P_lo, P_hi), Q ~ logU(Q_lo, Q_hi), Γ = ν / √(Q² − ¼)
+    amplitude     log σ = log A(νmax, Teff) + N(0, s_σ²)       (the amplitude relation, widened)
 
 Symbols
 -------
@@ -41,6 +49,8 @@ code                   math        meaning
 ``slope``              b           amplitude exponent of νmax
 ``teff_exponent``      c           amplitude exponent of Teff
 ``scatter``            σ_A,log     amplitude scatter [dex]
+``mode``               f, P, Q     the one-mode class's generator (``ModePopulation``)
+``amplitude_scatter``  s_σ         its amplitude scatter about the relation [dex]
 =====================  ==========  ===============================================================
 
 Reference: LaTeX math reference, section "Population inference" (to be written in M6).
@@ -53,10 +63,10 @@ import numpy as np
 
 from ..conventions import per_day_to_microhertz
 from ..simulation.waveforms import (
-    CLASSES,
+    SIMULATED_CLASSES,
     ConstantSignal,
     LongPeriodSignal,
-    SHOSignal,
+    ModeSignal,
     SinusoidSignal,
     SolarLikeSignal,
 )
@@ -67,9 +77,46 @@ from .scaling_relations import B0, LOG_TEFF_SUN, A
 TEFF_KEPLER_BAND = 5934.0
 """Reference temperature of the bolometric-to-band amplitude factor (Ballot et al. 2011) [K]."""
 
-REALISTIC_CLASS_WEIGHTS = {"solar_like": 0.5, "long_period": 0.3, "sinusoid": 0.05,
-                           "sho": 0.05, "constant": 0.1}
-"""A rough starting guess for bright luminous giants; π is learned from data later (M4, Q2)."""
+REALISTIC_CLASS_WEIGHTS = {"solar_like": 0.5, "mode": 0.4, "constant": 0.1}
+"""A rough starting guess over the model's classes for bright luminous giants; π is learned from
+data later (M4, Q2)."""
+
+MISSPECIFIED_CLASS_WEIGHTS = {"solar_like": 0.5, "long_period": 0.3, "sinusoid": 0.05,
+                              "mode": 0.05, "constant": 0.1}
+"""The mix of the misspecification sets: several sinusoids and long secondary periods, which the
+model does not contain (the earlier realistic guess, with the one-mode class for the old SHO)."""
+
+
+@dataclass(frozen=True)
+class ModePopulation:
+    """The one-mode class's generator (module docstring): regime fractions, then (ν, Γ, σ)."""
+
+    period_range: tuple = (5.0, 1000.0)
+    q_range: tuple = (1.5, 100.0)
+    fractions: tuple = (0.125, 0.75, 0.125)          # coherent, red noise, resolved
+    amplitude_scatter: float = 0.3
+
+    def __post_init__(self):
+        f = np.asarray(self.fractions, float)
+        if f.shape != (3,) or np.any(f < 0) or not np.isclose(f.sum(), 1.0):
+            raise ValueError("fractions must be three non-negative numbers summing to 1")
+        if not (0 < self.period_range[0] < self.period_range[1]
+                and 0.5 < self.q_range[0] < self.q_range[1]):
+            raise ValueError("need 0 < P_lo < P_hi and 1/2 < Q_lo < Q_hi")
+
+    def draw(self, mean_log_amplitude: float, rng) -> ModeSignal:
+        def log_uniform(lo, hi):
+            return float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
+
+        sigma = float(10 ** (mean_log_amplitude + self.amplitude_scatter * rng.standard_normal()))
+        regime = int(rng.choice(3, p=np.asarray(self.fractions, float)))
+        if regime == 0:
+            return ModeSignal(sigma, 1.0 / log_uniform(*self.period_range), 0.0)
+        if regime == 1:
+            return ModeSignal(sigma, 0.0, 1.0 / (np.pi * log_uniform(*self.period_range)))
+        nu = 1.0 / log_uniform(*self.period_range)
+        q = log_uniform(*self.q_range)
+        return ModeSignal(sigma, nu, nu / np.sqrt(q**2 - 0.25))
 
 
 @dataclass(frozen=True)
@@ -109,18 +156,19 @@ class PopulationModel:
     anchor_fraction: float = 0.02
     class_weights: dict = field(default_factory=lambda: dict(REALISTIC_CLASS_WEIGHTS))
     amplitude: AmplitudeRelation = field(default_factory=AmplitudeRelation)
+    mode: ModePopulation = field(default_factory=ModePopulation)
 
     def __post_init__(self):
-        unknown = set(self.class_weights) - set(CLASSES)
+        unknown = set(self.class_weights) - set(SIMULATED_CLASSES)
         if unknown:
-            raise ValueError(f"unknown classes {sorted(unknown)}; known: {CLASSES}")
-        w = np.array([self.class_weights.get(c, 0.0) for c in CLASSES], float)
+            raise ValueError(f"unknown classes {sorted(unknown)}; known: {SIMULATED_CLASSES}")
+        w = np.array([self.class_weights.get(c, 0.0) for c in SIMULATED_CLASSES], float)
         if np.any(w < 0) or w.sum() <= 0:
             raise ValueError("class weights must be non-negative and not all zero")
 
     @property
     def class_probabilities(self) -> np.ndarray:
-        w = np.array([self.class_weights.get(c, 0.0) for c in CLASSES], float)
+        w = np.array([self.class_weights.get(c, 0.0) for c in SIMULATED_CLASSES], float)
         return w / w.sum()
 
     def sample(self, n: int, rng) -> dict:
@@ -139,17 +187,18 @@ class PopulationModel:
         M_obs = np.where(anchor, m + rng.normal(0.0, SIG_A, n), np.nan)
         numax, dnu = 10 ** y[:, 0], 10 ** y[:, 1]
         teff = 10 ** (tau + LOG_TEFF_SUN)
-        cls = np.array(CLASSES, object)[rng.choice(len(CLASSES), n, p=self.class_probabilities)]
+        cls = np.array(SIMULATED_CLASSES, object)[rng.choice(len(SIMULATED_CLASSES), n,
+                                                              p=self.class_probabilities)]
         return dict(m=m, l=l, tau=tau, eps=e, numax=numax, dnu=dnu, teff=teff, outlier=outlier,
                     L_obs=L_obs, T_obs=T_obs, anchor=anchor, M_obs=M_obs, variability_class=cls,
                     amplitude=self.amplitude.sample(numax, teff, rng), logy=y)
 
     def signal(self, star: dict, rng):
         """The ``waveforms`` signal of one star (a row of :meth:`sample`), drawing its class
-        parameters: Q ~ logU(5, 100) for solar-like modes; frequencies logU over periods 5–500 d
-        for ``sho`` and ``sinusoid``, with Q ~ logU(0.5, 10⁴) for ``sho`` (unphysical values
-        included); periods logU(50, 1000) d and 3× the amplitude for ``long_period``, with a
-        coherent component half of the time."""
+        parameters: Q ~ logU(5, 100) for solar-like modes; the ``ModePopulation`` for ``mode``;
+        for the misspecified classes, frequencies logU over periods 5–500 d for ``sinusoid``,
+        periods logU(50, 1000) d and 3× the amplitude for ``long_period``, with a coherent
+        component half of the time."""
         cls = star["variability_class"]
         amp = float(star["amplitude"])
 
@@ -161,9 +210,8 @@ class PopulationModel:
             q = log_uniform(5.0, 100.0)
             return SolarLikeSignal(SolarLikeStar(numax=numax, amp=amp, Q=q,
                                                  dnu_factor=float(star["dnu"]) / large_separation(numax)))
-        if cls == "sho":
-            return SHOSignal(sigma=amp, frequency=1.0 / log_uniform(5.0, 500.0),
-                             Q=log_uniform(0.5, 1e4))
+        if cls == "mode":
+            return self.mode.draw(float(self.amplitude.mean_log(star["numax"], star["teff"])), rng)
         if cls == "sinusoid":
             k = int(rng.integers(1, 4))
             return SinusoidSignal(frequencies=[1.0 / log_uniform(5.0, 500.0) for _ in range(k)],

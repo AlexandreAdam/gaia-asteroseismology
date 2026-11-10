@@ -165,13 +165,17 @@ frequency: the scanning law produces whatever periodicities they have.
   k(\tau)=\sum_{j=-1}^{1}k_{\rm SHO}(\tau;\numax+j\Delta\nu,Q,a_j)+k_{\rm SHO}(\tau;\nu_{\rm gran},1/\sqrt2,a_{\rm g}),
   \end{equation*}
   $Q\sim\log\mathcal{U}(5,100)$, central-mode rms $a_0=A_n$, $a_{\pm1}=0.7A_n$, $a_{\rm g}=0.5A_n$;
-\item \code{sho}: one SHO term of rms $A_n$, period $\log\mathcal{U}(5,500)$\,d and
-  $Q\sim\log\mathcal{U}(0.5,10^4)$, unphysical values included;
+\item \code{mode} (called \code{sho} when these sets were drawn): one SHO term of rms $A_n$, period
+  $\log\mathcal{U}(5,500)$\,d and $Q\sim\log\mathcal{U}(0.5,10^4)$, unphysical values included;
 \item \code{sinusoid}: $\sum_{k=1}^{K}A_k\sin(2\pi\nu_kt+\phi_k)$, $K\in\{1,2,3\}$: coherent, $Q\to\infty$;
 \item \code{long\_period}: red noise (an SHO with $Q=1/\sqrt2$, period $\log\mathcal{U}(50,1000)$\,d, rms
   $3A_n$), plus a coherent sinusoid half of the time;
 \item \code{constant}: $s_n=0$.
 \end{itemize}
+Since M5.4b the model's classes are \code{solar\_like}, \code{mode} (one mode in frequency, linewidth and
+rms, drawn from a broad generator) and \code{constant}; \code{sinusoid} and \code{long\_period} are kept as
+misspecified signals (\code{notes/evidence.tex}). The sets of this note were drawn before; their one-SHO
+stars are relabelled \code{mode}, and the sets are redrawn with the new generator in M5.6.
 Amplitudes follow the learned relation of the population half,
 \begin{equation}
 \log_{10}A_n=\log_{10}A_0+b\log_{10}(\numax/\mu{\rm Hz})+c\log_{10}(T_{\rm eff}/5934\,{\rm K})+\N(0,0.1^2),
@@ -597,7 +601,7 @@ where the coverage is denser.
 \section{Other variability classes}\label{sec:classes}
 
 In the realistic mix (Fig.~\ref{fig:classes}, Table~\ref{tab:classes}) the GP template claims
-\misClaimGpsClassLongPeriod\% of long-period variables, \misClaimGpsClassSho\% of single SHO modes and
+\misClaimGpsClassLongPeriod\% of long-period variables, \misClaimGpsClassMode\% of single modes and
 \misClaimGpsClassSinusoid\% of coherent sinusoids to oscillate, against \misClaimGpsClassSolarLike\% of
 solar-like stars and \misClaimGpsClassConstant\% of constant stars. The claim measures variability, not
 solar-like oscillation: any signal with power near some $f$ raises $\Lambda$. The $\numax$ reported for such
@@ -698,7 +702,7 @@ constant + drift (S3)       & \misQNConstantDrift & \misQLowConstantDrift & \mis
 constant + noise (S4)       & \misQNConstantNoise & \misQLowConstantNoise & \misQPhysConstantNoise & \misQHighConstantNoise \\
 constant + outliers         & \misQNConstantOutliers & \misQLowConstantOutliers & \misQPhysConstantOutliers & \misQHighConstantOutliers \\
 sinusoid ($Q=\infty$)       & \misQNSinusoid & \misQLowSinusoid & \misQPhysSinusoid & \misQHighSinusoid \\
-one SHO (any $Q$)           & \misQNOneSho & \misQLowOneSho & \misQPhysOneSho & \misQHighOneSho \\
+one mode (any $Q$)          & \misQNOneMode & \misQLowOneMode & \misQPhysOneMode & \misQHighOneMode \\
 long period ($Q=1/\sqrt2$)  & \misQNLongPeriod & \misQLowLongPeriod & \misQPhysLongPeriod & \misQHighLongPeriod \\
 \bottomrule
 \end{tabular}

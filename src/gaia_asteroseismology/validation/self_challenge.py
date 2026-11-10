@@ -218,10 +218,15 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                  amplitude_teff_exponent=pop.amplitude.teff_exponent,
                  amplitude_scatter=pop.amplitude.scatter, n_rows_drawn=n)
     truth = _table(truths)
-    for k in [k for k in truth if k.endswith("frequency")]:
+    for k in [k for k in truth if _in_frequency_units(k)]:
         truth[k] = per_day_to_microhertz(truth[k])          # human-facing files use µHz (M3 D5)
     return Challenge(src_cols, rows, truth,
                      dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs)
+
+
+def _in_frequency_units(key: str) -> bool:
+    """Truth columns in d⁻¹ internally and µHz in files: frequencies and linewidths."""
+    return key.endswith(("frequency", "linewidth"))
 
 
 def _spoil_and_shuffle(rows, out_rows, config, rng):
@@ -261,7 +266,7 @@ def write_challenge(challenge: Challenge, directory) -> tuple[Path, Path]:
                         outlier_rows=challenge.outlier_rows, extra_tables=challenge.systematics,
                         extra_attrs=challenge.attrs,
                         units={f"truth/{k}": file_schema.MICROHERTZ for k in challenge.truth
-                               if k.endswith("frequency")})
+                               if _in_frequency_units(k)})
     return lc, truth
 
 

@@ -5,19 +5,19 @@ import pytest
 from gaia_asteroseismology.conventions import microhertz_to_per_day
 from gaia_asteroseismology.population_inference import population_model as pm
 from gaia_asteroseismology.population_inference.expectation_maximization import e_step
-from gaia_asteroseismology.simulation.waveforms import CLASSES, Signal
+from gaia_asteroseismology.simulation.waveforms import SIMULATED_CLASSES, Signal
 
 
 @pytest.fixture(scope="module")
 def sample():
-    model = pm.default_population()
+    model = pm.default_population(class_weights=pm.MISSPECIFIED_CLASS_WEIGHTS)
     return model, model.sample(20000, np.random.default_rng(0))
 
 
 def test_shapes_classes_and_range(sample):
     model, s = sample
     assert all(np.shape(v)[0] == 20000 for v in s.values())
-    freq = [np.mean(s["variability_class"] == c) for c in CLASSES]
+    freq = [np.mean(s["variability_class"] == c) for c in SIMULATED_CLASSES]
     np.testing.assert_allclose(freq, model.class_probabilities, atol=0.01)
     lo, hi = pm.numax_range_microhertz(model)
     assert 0.02 < lo < hi < 10
@@ -56,7 +56,7 @@ def test_samples_agree_with_the_inference_model(sample):
     assert p_out[s["outlier"][interior]].mean() > 0.5 > p_out[~s["outlier"][interior]].mean()
 
 
-@pytest.mark.parametrize("cls", CLASSES)
+@pytest.mark.parametrize("cls", SIMULATED_CLASSES)
 def test_signal_by_class(sample, cls):
     model, s = sample
     j = int(np.flatnonzero(s["variability_class"] == cls)[0])
@@ -76,4 +76,27 @@ def test_class_weights_validated():
     with pytest.raises(ValueError):
         pm.default_population(class_weights={"rr_lyrae": 1.0})
     only = pm.default_population(class_weights={"solar_like": 1.0})
-    assert only.class_probabilities[CLASSES.index("solar_like")] == 1.0
+    assert only.class_probabilities[SIMULATED_CLASSES.index("solar_like")] == 1.0
+    realistic = pm.default_population()
+    assert set(realistic.class_weights) == {"solar_like", "mode", "constant"}
+
+
+def test_mode_population_draws_the_three_regimes():
+    gen = pm.ModePopulation()
+    rng = np.random.default_rng(5)
+    sigs = [gen.draw(np.log10(2e-3), rng) for _ in range(4000)]
+    nu = np.array([g.frequency for g in sigs])
+    gam = np.array([g.linewidth for g in sigs])
+    coherent, red = gam == 0, nu == 0
+    np.testing.assert_allclose([coherent.mean(), red.mean()], gen.fractions[:2], atol=0.02)
+    resolved = ~coherent & ~red
+    q = np.sqrt((nu[resolved] / gam[resolved]) ** 2 + 0.25)
+    assert q.min() >= gen.q_range[0] * (1 - 1e-9) and q.max() <= gen.q_range[1] * (1 + 1e-9)
+    period = 1 / nu[~red]
+    assert period.min() >= 5.0 and period.max() <= 1000.0
+    knee = 1 / (np.pi * gam[red])
+    assert knee.min() >= 5.0 and knee.max() <= 1000.0
+    r = np.log10([g.sigma for g in sigs]) - np.log10(2e-3)
+    assert abs(r.mean()) < 0.02 and abs(r.std() - 0.3) < 0.02
+    with pytest.raises(ValueError):
+        pm.ModePopulation(fractions=(0.5, 0.5, 0.5))

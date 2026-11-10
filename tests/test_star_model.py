@@ -98,3 +98,20 @@ def test_sho_mode():
         kernel_from_modes(())
     s, r, q = modes_as_arrays([m, SHOMode(0.2, 5.0, 2.0)])
     assert s.tolist() == [0.1, 0.2] and r.tolist() == [20.0, 5.0] and q.tolist() == [31.4159, 2.0]
+
+
+def test_pole_parametrisation_round_trips():
+    """(σ, ν, Γ) ↔ (σ, ρ, Q): ν₀ = √(ν² + Γ²/4), Q = ν₀/Γ (notes/evidence.tex)."""
+    for nu, gamma in [(0.05, 0.002), (0.01, 0.02), (0.0, 0.004)]:
+        m = SHOMode.from_pole(0.3, nu, gamma)
+        assert m.oscillation_frequency == pytest.approx(nu, abs=1e-12)
+        assert m.linewidth == pytest.approx(gamma)
+        assert m.Q == pytest.approx(np.sqrt((nu / gamma) ** 2 + 0.25))
+        assert m.lifetime == pytest.approx(1 / (np.pi * gamma))
+    tau = np.linspace(0, 300, 9)
+    a, b = np.pi * 0.002, 2 * np.pi * 0.05
+    k = 0.09 * np.exp(-a * tau) * (np.cos(b * tau) + a / b * np.sin(b * tau))
+    np.testing.assert_allclose(SHOMode.from_pole(0.3, 0.05, 0.002).term().get_value(tau), k,
+                               rtol=1e-10, atol=1e-14)
+    with pytest.raises(ValueError):
+        SHOMode.from_pole(0.3, 0.05, 0.0)

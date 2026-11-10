@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.4b (simulator classes: constant, one mode in (ν, Γ, σ), solar-like); then M5.4c–f in order, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Next task:** M5.4c (signal models: the mode kernel in (ν, Γ), `signal_models.py`); then M5.4d–f in order, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
 - **Last updated:** 2026-11-10
 
 ## Goals
@@ -345,15 +345,18 @@ motivation of each choice, with pointers to the module and its tests.
   - [x] M5.4a Decide the one-mode prior: Jeffreys on (ν, Γ) (closed-form Gaussian Fisher matrix, per
     star, reference amplitude), physical amplitude prior; solar-like priors stay physical (evidence
     note, M5 D10).
-  - [ ] M5.4b Simulator classes: constant, one mode drawn in (ν, Γ, σ), solar-like; sinusoids and
-    long-period variables kept only as misspecification sets; study 07's "other classes" redefined.
+  - [x] M5.4b Simulator classes: constant, one mode drawn in (ν, Γ, σ) (`ModeSignal`, a broad
+    `ModePopulation` generator), solar-like; sinusoids and long-period variables kept only as
+    misspecification sets (`MISSPECIFIED_CLASS_WEIGHTS`, study 07's "classes" and "all" sets); truth
+    reports every main mode's frequency, linewidth and Q.
   - [ ] M5.4c Signal models: the mode kernel in (ν, Γ) (celerite `ComplexTerm`), `signal_models.py`
     for the three classes; the reparametrisation in `notes/likelihood.tex`.
   - [ ] M5.4d Decide the backend and integration scheme: CPU screen/refine (D4) or JAX full grids,
     from a benchmark of the one-mode grid for one star in numpy and JAX, once your GPU access via
     autoslurm is known.
-  - [ ] M5.4e Evidences: `class_evidence.py` (grids in resolution elements, Laplace in σ) and
-    `LikelihoodGrid` storing the likelihood per cell (D7).
+  - [ ] M5.4e Evidences: `class_evidence.py` (grids in resolution elements, Laplace in σ), the one-mode
+    Jeffreys prior per star, and `LikelihoodGrid` storing the likelihood per cell (D7); self-challenge
+    sets can then draw one-mode stars from each star's Jeffreys prior (calibration sets).
   - [ ] M5.4f DP13 check: dense brute-force grids, and nested sampling (dynesty) on a subset, on the
     scheme kept in M5.4d.
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
@@ -531,6 +534,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5.1 Woodbury marginal likelihood and exact multiband reduction (dense checks); cost study 08; likelihood note | see `git log --grep "^M5.1:"` |
 | 2026-11-09 | M5.2 noise model (jitter, outlier mixture EM with LOO residuals), sky jitter in the simulator, study 09 | see `git log --grep "^M5.2:"` |
 | 2026-11-09 | M5.3 nuisance model (band and FoV offsets, blend harmonics with IPD prior, drift basis), studies 10–11 | see `git log --grep "^M5.3:"` |
+| 2026-11-10 | M5.4a one-mode prior: Jeffreys on (ν, Γ); study 12 | see `git log --grep "^M5.4a:"` |
+| 2026-11-10 | M5.4b simulator classes: constant, one mode (ν, Γ, σ), solar-like; sinusoids and long-period variables as misspecification sets | see `git log --grep "^M5.4b:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

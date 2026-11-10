@@ -10,6 +10,14 @@ and the star's kernel is
 
 The one-sided PSD in cycles per day follows from ``conventions.one_sided_psd``.
 
+A mode is equally described by its poles s = −πΓ ± 2πiν: the frequency ν at which it oscillates
+and its linewidth Γ (FWHM of its Lorentzian line; lifetime 1/πΓ), with (notes/evidence.tex)
+
+    ν₀ = 1/ρ = √(ν² + Γ²/4),      Q = ν₀ / Γ = √((ν/Γ)² + ¼),
+
+so that underdamped and critically damped modes (Q ≥ ½) are the quadrant ν ≥ 0, Γ > 0.
+``SHOMode.from_pole`` builds a mode from (σ, ν, Γ).
+
 Why parameters as well as a kernel object
 -----------------------------------------
 ``kernel()`` returns a ready-built celerite2 kernel for the NumPy pipeline.
@@ -26,7 +34,9 @@ code              math      meaning
 ``sigma``         σ_m       rms amplitude of mode m (units of the light curve)
 ``period``        ρ_m       undamped period 2π/ω_m of mode m [d]
 ``Q``             Q_m       quality factor; the mode lifetime is Q_m ρ_m / π [d]
-``frequency``     ν_m       1/ρ_m [d⁻¹]
+``frequency``     ν₀,m      natural frequency 1/ρ_m [d⁻¹]
+``oscillation_frequency``  ν    frequency of the poles, √(ν₀² − Γ²/4) [d⁻¹]
+``linewidth``     Γ         ν₀/Q, the FWHM of the mode's line [d⁻¹]
 ``kernel``        k(τ)      autocovariance, a celerite2 term
 ``params``        θ         the model's own parameters (for truth tables)
 ================  ========  =======================================================
@@ -68,8 +78,26 @@ class SHOMode:
 
     @property
     def lifetime(self) -> float:
-        """Amplitude e-folding time Q ρ / π [d]."""
+        """Amplitude e-folding time Q ρ / π = 1/(πΓ) [d]."""
         return self.Q * self.period / np.pi
+
+    @property
+    def linewidth(self) -> float:
+        """Γ = ν₀ / Q [d⁻¹]."""
+        return self.frequency / self.Q
+
+    @property
+    def oscillation_frequency(self) -> float:
+        """ν = √(ν₀² − Γ²/4) [d⁻¹]; 0 for a critically damped mode."""
+        return float(np.sqrt(max(self.frequency**2 - self.linewidth**2 / 4, 0.0)))
+
+    @classmethod
+    def from_pole(cls, sigma: float, frequency: float, linewidth: float) -> SHOMode:
+        """The mode with rms σ, oscillation frequency ν ≥ 0 and linewidth Γ > 0."""
+        if not (frequency >= 0 and linewidth > 0):
+            raise ValueError(f"need ν ≥ 0 and Γ > 0, got ν={frequency}, Γ={linewidth}")
+        nu0 = float(np.hypot(frequency, linewidth / 2))
+        return cls(sigma, 1.0 / nu0, nu0 / linewidth)
 
     def term(self):
         """The celerite2 ``SHOTerm`` for this mode."""

@@ -409,10 +409,23 @@ which puts mass on both edges by itself. $\sigma$: log-normal of width 0.3\,dex 
 at the star's non-seismic $\numax$ and $T_{\rm eff}$ (covering the old simulator's factors of 0.5--3).
 Population nodes in M5b.
 
-\emph{Simulated stars.} The simulator's one-mode class draws $(\nu,\Gamma)$ in two ways: from each star's own
-Jeffreys prior, so that the inference's prior is the true one (needed to calibrate class probabilities); and
-from a fixed broad distribution (periods 5--1000\,d, with explicit fractions on the two edges), which stands
-for real non-solar variability whose distribution we do not know and tests the agnostic prior against it.
+\emph{Simulated stars} (M5.4b, \code{waveforms.ModeSignal}, \code{population\_model.ModePopulation}). The
+simulator draws one-mode stars from a fixed broad distribution, which stands for real non-solar variability
+whose distribution we do not know and tests the agnostic prior against it: a regime first (coherent 12.5\%,
+red noise 75\%, resolved 12.5\%, the old simulator's mix of sinusoids, long-period red noise and SHOs), then
+\begin{itemize}[leftmargin=*, itemsep=0pt]
+\item coherent: $\Gamma=0$, $\nu=1/P$ with $P\sim\logU(5,1000)$\,d, drawn exactly as Gaussian $\cos$ and $\sin$
+  coefficients of variance $\sigma^2$;
+\item red noise: $\nu=0$, the knee's timescale $1/\pi\Gamma\sim\logU(5,1000)$\,d;
+\item resolved: $\nu=1/P$, $Q\sim\logU(1.5,100)$, $\Gamma=\nu/\sqrt{Q^2-\frac14}$ (so $\Gamma\le0.14$\,d$^{-1}$, inside
+  the prior's domain);
+\item $\log\sigma$: the amplitude relation at the star's $\numax$ and $T_{\rm eff}$, with 0.3\,dex scatter.
+\end{itemize}
+Drawing from each star's own Jeffreys prior, so that the inference's prior is the true one (needed to
+calibrate class probabilities, M5.6), comes with the code that computes it (M5.4e): it needs the star's
+sampling and the inference's covariance, so it belongs to the self-challenge (\code{validation}), not to the
+simulator. The truth files report every class's main mode as its oscillation frequency, its linewidth
+(both in \textmu Hz) and $Q$.
 
 \emph{Integral.} A grid of resolution elements: one cell in the coherent strip and logarithmic steps of
 $\approx0.3$ in $\ln\Gamma$ above it ($\approx25$ values); for each $\Gamma$, $\nu$ in steps of
