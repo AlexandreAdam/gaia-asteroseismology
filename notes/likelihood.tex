@@ -811,6 +811,27 @@ differs between classes. The classes are those of the space of models of \code{n
 (design M5, D10): every signal the model contains is a sum of damped oscillators, described by where
 their poles sit.
 
+\paragraph{Where the signal code lives.} Three layers, one physics:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X l}
+\toprule
+module & what it holds & library \\
+\midrule
+\code{stars/} & what a star's signal is, as parameters: a mode (\code{SHOMode}; $(\nu,\Gamma)\to(\nu_0,Q)$ in
+\code{pole\_to\_sho}), the solar-like mode list (\code{template\_modes}), the scaling relations & numpy (celerite2 kernels) \\
+\code{simulation/waveforms.py} & how the simulator draws a light curve of each class, and its truth record & celerite2 \\
+\code{star\_inference/signal\_models.py} & the kernels $K_\theta$ the likelihood evaluates, for the three classes & tinygp, JAX \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The parametrisation and the template are written once, in \code{stars/}; each library only builds its
+own kernel terms from them, so the simulator and the likelihood cannot drift apart. Two differences are
+deliberate: the simulator draws the coherent edge $\Gamma=0$ exactly, as a sinusoid of random amplitude, while
+the likelihood takes it at $\Gamma_{\rm coh}$ (below). The pre-evidence pipeline of studies 01--07
+(\code{gaussian\_process\_likelihood}, \code{solar\_like\_kernel}, \code{MultiModeStar}) is kept for those
+studies and their regression numbers.
+
 \subsection{One mode}
 A mode with rms $\sigma$, oscillation frequency $\nu$ and linewidth $\Gamma$ (the full width at half
 maximum of its line; lifetime $1/\pi\Gamma$) has poles $-\pi\Gamma\pm2\pi i\nu$ and covariance

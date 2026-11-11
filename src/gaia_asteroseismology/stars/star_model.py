@@ -16,7 +16,18 @@ and its linewidth Γ (FWHM of its Lorentzian line; lifetime 1/πΓ), with (notes
     ν₀ = 1/ρ = √(ν² + Γ²/4),      Q = ν₀ / Γ = √((ν/Γ)² + ¼),
 
 so that underdamped and critically damped modes (Q ≥ ½) are the quadrant ν ≥ 0, Γ > 0.
-``SHOMode.from_pole`` builds a mode from (σ, ν, Γ).
+``pole_to_sho`` is that conversion, written once in plain arithmetic so the simulator's celerite2
+kernels (``SHOMode.from_pole``) and the likelihood's JAX kernels (``star_inference.signal_models``)
+share it, as they share ``solar_like.template_modes``.
+
+Where the signal code lives
+---------------------------
+* ``stars/`` (here): what a star's signal is, as parameters (``SHOMode``, the solar-like template), with
+  celerite2 kernels for the numpy side.
+* ``simulation/waveforms.py``: how the simulator draws a light curve of each class (celerite2).
+* ``star_inference/signal_models.py``: the kernels the likelihood evaluates (tinygp, JAX).
+The physics (the mode parametrisation, the template's mode list) is written once, here; each backend
+only builds its own kernel terms from it.
 
 Why parameters as well as a kernel object
 -----------------------------------------
@@ -37,6 +48,7 @@ code              math      meaning
 ``frequency``     ν₀,m      natural frequency 1/ρ_m [d⁻¹]
 ``oscillation_frequency``  ν    frequency of the poles, √(ν₀² − Γ²/4) [d⁻¹]
 ``linewidth``     Γ         ν₀/Q, the FWHM of the mode's line [d⁻¹]
+``natural_frequency``  ν₀   1/ρ, returned by ``pole_to_sho`` [d⁻¹]
 ``kernel``        k(τ)      autocovariance, a celerite2 term
 ``params``        θ         the model's own parameters (for truth tables)
 ================  ========  =======================================================
@@ -101,12 +113,20 @@ class SHOMode:
         """The mode with rms σ, oscillation frequency ν ≥ 0 and linewidth Γ > 0."""
         if not (frequency >= 0 and linewidth > 0):
             raise ValueError(f"need ν ≥ 0 and Γ > 0, got ν={frequency}, Γ={linewidth}")
-        nu0 = float(np.hypot(frequency, linewidth / 2))
-        return cls(sigma, 1.0 / nu0, nu0 / linewidth)
+        nu0, q = pole_to_sho(float(frequency), float(linewidth))
+        return cls(sigma, 1.0 / nu0, q)
 
     def term(self):
         """The celerite2 ``SHOTerm`` for this mode."""
         return terms.SHOTerm(sigma=self.sigma, rho=self.period, Q=self.Q, eps=CRITICAL_DAMPING_EPS)
+
+
+def pole_to_sho(frequency, linewidth):
+    """(ν₀, Q) of the mode with oscillation frequency ν and linewidth Γ > 0 (module docstring).
+
+    Plain arithmetic, so numpy and JAX arrays both work."""
+    natural_frequency = (frequency**2 + linewidth**2 / 4) ** 0.5
+    return natural_frequency, natural_frequency / linewidth
 
 
 def kernel_from_modes(modes: Sequence[SHOMode]):

@@ -1,5 +1,8 @@
 """Single-star recovery experiments: simulate stars at one sky latitude and S/N, grid their likelihoods.
 
+*Pre-evidence pipeline* (studies 01–07 and the golden-number regression): kept for those studies; the evidence pipeline
+(M5) uses ``star_inference.class_evidence`` and ``signal_models`` instead.
+
 One trial, from its own seed:
 1. draw an ecliptic longitude uniformly and the DR4 epochs there (``GaiaDR4Sampler``), redrawing
    until there are at least 10;

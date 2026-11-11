@@ -1,5 +1,8 @@
 """Gaussian-process likelihoods of a light curve on grids of trial νmax (and Δν).
 
+*Pre-evidence pipeline* (studies 01–07 and the golden-number regression): kept for those studies; the evidence pipeline
+(M5) uses ``star_inference.class_evidence`` and ``signal_models`` instead.
+
 For a stationary GP with kernel k_θ and per-epoch white noise σ_j,
 
     log L(θ) = log N( y − ȳ | 0, K_θ + diag σ² ),        (K_θ)_ij = k_θ(t_i − t_j),

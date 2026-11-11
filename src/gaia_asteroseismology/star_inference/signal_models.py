@@ -5,7 +5,10 @@ models"); each gives the covariance K_θ of the G-band signal, which enters one 
 
     y ~ N(0, R K_θ Rᵀ + D + X Λ Xᵀ)
 
-(``multiband``, ``marginal_likelihood``, ``noise_models``). Every kernel is linear in σ², the
+(``multiband``, ``marginal_likelihood``, ``noise_models``). This module only builds the kernels; the
+physics they encode is written once in ``stars/`` (the mode's (ν, Γ) → (ν₀, Q) in
+``stars.star_model.pole_to_sho``, the solar-like mode list in ``stars.solar_like.template_modes``), which
+the simulator (``simulation.waveforms``, celerite2) uses too. Every kernel is linear in σ², the
 amplitude the evidence integrates by Laplace. Kernels are tinygp quasiseparable terms and every
 function here is JAX (``jit``, ``vmap``, ``grad``); ``valid`` is for building grids (numpy).
 
@@ -51,6 +54,7 @@ import numpy as np
 from tinygp.kernels import quasisep
 
 from ..stars.solar_like import large_separation, template_modes
+from ..stars.star_model import pole_to_sho
 from .marginal_likelihood import DiagonalSolver, Solver
 from .multiband import MultibandSolver, transit_index
 
@@ -71,8 +75,7 @@ def kernel_values(kernel, tau):
 def mode_kernel(sigma, frequency, linewidth):
     """The kernel of one mode (σ, ν, Γ), the coherent edge at Γ_coh (module docstring)."""
     gamma = jnp.maximum(jnp.asarray(linewidth, float), COHERENT_LINEWIDTH)
-    nu0 = jnp.sqrt(jnp.asarray(frequency, float) ** 2 + gamma**2 / 4)
-    return sho_term(sigma, nu0, nu0 / gamma)
+    return sho_term(sigma, *pole_to_sho(jnp.asarray(frequency, float), gamma))
 
 
 def _valid_mode(frequency, linewidth) -> bool:

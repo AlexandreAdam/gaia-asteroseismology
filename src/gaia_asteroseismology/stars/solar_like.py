@@ -117,7 +117,9 @@ class SolarLikeStar:
 
 
 def solar_like_kernel(f, a, Q, side_amp=0.7, gran_amp=0.5, n_side=1, dnu_factor=1.0):
-    """Template kernel at trial νmax ``f`` (celerite2): the terms of ``template_modes``."""
+    """Template kernel at trial νmax ``f`` (celerite2): the terms of ``template_modes``. Used by the
+    pre-evidence pipeline (``gaussian_process_likelihood``); the evidences build the same terms in JAX
+    (``star_inference.signal_models.SolarLike``)."""
     k = None
     for s, nu0, q in zip(*template_modes(f, a, Q, side_amp, gran_amp, n_side, dnu_factor),
                          strict=True):

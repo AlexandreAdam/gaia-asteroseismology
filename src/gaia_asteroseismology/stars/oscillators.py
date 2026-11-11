@@ -1,5 +1,8 @@
 """A star with a few independent oscillation modes, each a stochastically driven damped oscillator.
 
+*Pre-evidence pipeline* (studies 01–07 and the golden-number regression): kept for those studies; the evidence pipeline
+(M5) uses ``star_inference.class_evidence`` and ``signal_models`` instead.
+
 Mode k has period P_k, quality factor Q_k and rms amplitude a_k, and contributes one celerite2
 SHO term (``star_model.SHOMode(a_k, P_k, Q_k)``). The modes are independent, so the kernel and
 the PSD are sums over modes:

@@ -1,5 +1,8 @@
 """Toy populations of variable stars: random star models to simulate.
 
+*Pre-evidence pipeline* (studies 01–07 and the golden-number regression): kept for those studies; the evidence pipeline
+(M5) uses ``star_inference.class_evidence`` and ``signal_models`` instead.
+
 Two toy populations:
 
 * ``OscillatorPopulation`` draws ``MultiModeStar``s (semi-regular / Mira-like variables): the
