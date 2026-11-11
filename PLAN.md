@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5c.1 (D12: evidences by importance sampling; scan and peak list), then M5c.2–M5c.6, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Next task:** M5.5a (pipeline on the grid evidences), then M5.5b–c and M5b.0 (the end-to-end test), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -340,7 +340,7 @@ motivation of each choice, with pointers to the module and its tests.
   instrument-level drift as an input (DP3, DP6). Blend columns on every star (Q4). Study 10: blend
   doses back to baseline. Study 11: a per-star drift basis removes only small drifts, so the drift is
   an instrument term, learned once from all stars (M5b) and subtracted as an input.
-- [ ] M5.4 Signal models and per-class evidences (DP4, DP7 per star, DP9, DP13; closes M2 D1), on the
+- [x] M5.4 Signal models and per-class evidences (DP4, DP7 per star, DP9, DP13; closes M2 D1), on the
   space of models of D10 (`notes/evidence.tex`). Split, in this order (agreed 2026-11-10):
   - [x] M5.4a Decide the one-mode prior: Jeffreys on (ν, Γ) (closed-form Gaussian Fisher matrix, per
     star, reference amplitude), physical amplitude prior; solar-like priors stay physical (evidence
@@ -364,8 +364,23 @@ motivation of each choice, with pointers to the module and its tests.
     star found the νmax prior's outlier tail missing from the solar-like grid (20 nats; now covered,
     study 13 figure e02); the review of grid errors that followed led to D12 (importance sampling), and the
     remaining comparisons move to M5c.5, against the new scheme.
-- [ ] M5c Evidences by importance sampling (D12, DP16; accepted 2026-11-11, ahead of M5.5): scan, optimise,
-  sample; correctness first, computed once per star and reused by every later analysis.
+- [ ] M5.5 Pipeline, end to end on the grid evidences (moved ahead of M5c, 2026-11-11): `LightCurveSet` →
+  per-star class evidences → estimates file + likelihood file. Split:
+  - [ ] M5.5a Per-star runner: one star's three class grids (`class_evidence.evidences`) from its light
+    curves, Gaia L and Teff; batched over a set, in worker processes (GPU later).
+  - [ ] M5.5b Outputs: the estimates file (schema v1, extended per D8: class probabilities at the default
+    class weights, νmax and Δν summaries from the solar-like grid, ν and Γ from the one-mode grid) and a
+    likelihood file (per star and class, the `LikelihoodGrid`: values, log mass, log likelihood) that the
+    population fit reads; reader and writer with round-trip tests.
+  - [ ] M5.5c Runs: a self-challenge set and the DR3 epoch fixture (was M3.6); seconds per star.
+- [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the
+  likelihood file for the class fractions π and one or two population parameters (the νmax scaling offset
+  and scatter), on a self-challenge set with known truth; recovered vs true, in units of the statistical
+  error. This is the end-to-end test that ranks the evidence compressions (grid, points, summaries, with
+  and without the second pass; `notes/compression.tex`).
+- [ ] M5c Evidences by importance sampling (D12, DP16; accepted 2026-11-11; after M5.5 and M5b.0, as a
+  drop-in replacement judged by M5b.0): scan, optimise, sample; computed once per star and reused by every
+  later analysis.
   - [ ] M5c.1 Scan and peak list: the class's likelihood on a coarse alias-complete grid (frequency step
     ≤ 1/2T); candidate peaks (local maxima within 25 nats of the best, the one-mode edges separately).
     Done when, on the targeted stars of study 13, every local maximum of a fine grid within 25 nats is in
@@ -391,8 +406,6 @@ motivation of each choice, with pointers to the module and its tests.
     aliases far apart, and class fractions; bias/σ extrapolated to 10⁸ stars.
   - [ ] M5c.6 Default switch: `evidences()` uses the scheme; the grid stays as the scan; notes
     (`evidence.tex`, `likelihood.tex`) and README updated.
-- [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
-  self-challenge sets and the DR3 epoch fixture (was M3.6).
 - [ ] M5.6 Validation study: study 07 re-run with the M5 pipeline, class-probability calibration,
   prior sensitivity; "Remedies tested" in the misspecification note. **Reporting (your request):**
   the standard set in place since 2026-11-09 (`studies/study_support.py`: `oscillation_report`,
@@ -522,6 +535,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | The jitter is an instrument term: `InstrumentModel` holds the error scale s_b and a jitter j(Ω, G) (a constant or a sky and magnitude map); a per-star excess noise stays documented but provisional and off by default (`StarNoise`), pending a miscalibration study (DP15) | Your review: the jitter tracks data quality, shared by stars at the same position and magnitude; one star measures its white-noise variance only to ~17 %; in studies 09–11 the per-star excess stood in for the error scale |
 | 2026-11-09 | The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) | You found "constant stars detected / not detected" plots hard to interpret; the questions to answer are bias, calibration and classification |
 | 2026-11-11 | Evidences by importance sampling (D12, M5c, ahead of M5.5): scan a coarse alias-complete grid, optimise each peak, sample a Student-t mixture with a defensive prior component; store log L and log q per point; σ sampled | Correctness first: a grid's coverage and resolution errors grow with signal-to-noise and bias the hyperparameters (evidence note Sec. 8); the evidences are computed once per star on many GPUs and reused by every later analysis |
+| 2026-11-11 | Thin end-to-end slice first: M5.5 (pipeline on the grid evidences) and a minimal population fit (M5b.0) before M5c; M5c becomes a drop-in replacement judged end to end | Studies 13–16 mapped the evidence and compression errors per star but cannot rank the methods at the precision a 10⁸-star population needs; only an end-to-end fit against a known truth can. DR4 is three weeks away |
 
 ## Done log
 
@@ -577,6 +591,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-10 | M5.4d the likelihood in JAX on tinygp; D4 retired | see `git log --grep "^M5.4d:"` |
 | 2026-11-10 | M5.4e evidences in JAX: class priors (D6), Laplace in σ, Jeffreys prior, `LikelihoodGrid`; Jeffreys draws in the self-challenge | see `git log --grep "^M5.4e:"` |
 | 2026-11-11 | M5.4f closed with its first result (νmax tail); D12 accepted | (this commit) |
+| 2026-11-11 | M5.4 closed (M5.4f done); plan reordered: M5.5, M5b.0, then M5c | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
