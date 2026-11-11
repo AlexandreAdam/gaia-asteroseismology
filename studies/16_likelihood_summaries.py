@@ -28,13 +28,17 @@ Summaries q̂ of the posterior under p₀, fitted to the per-star set by EM:
 a prior component of weight a (it follows a flat posterior and covers every tail), and per region a mixture
 q_r with one component per peak (peaks: the heaviest scan cells at least 0.05 apart in u, up to 6 per
 region), a, m_r and the mixtures fitted jointly; a is set to 0 unless the prior component improves the
-weighted log-likelihood by 2 nats. Two families for q_r: Gaussian, and Student-t with ν chosen
-per region from {3, 6, 12, ∞} by weighted likelihood. Estimators of log Z(Λ):
+weighted log-likelihood by 2 nats. Three families for q_r: Gaussian, Student-t with ν chosen per region from
+{3, 6, 12, ∞} by weighted likelihood, and the adaptive histogram (``HistogramSummary``: a piecewise-constant
+density with bins at weighted quantiles merged with equal-width bins, autoregressive in (ln P, ln Q); its
+E_q̂[r] is exact, a sum of normal-CDF differences over bins). The adaptive estimator takes,
+per star and draw, the family whose control-variate weights are most efficient (N_eff/M, which the
+per-star step knows). Estimators of log Z(Λ):
 
   points        1000 posterior points resampled from the per-star set, log Z₀ + log mean r + Var(r)/(2 M r̄²)
   summary       log Z₀ + log((1 − a) E_peaks[r] + a)     (a variational approximation; E_p₀[r] = 1)
-  + CV, M       the control variate, by stratum (unbiased; M likelihood calls): M(1 − a) draws from the
-                peaks, M a from p₀ (at least 2), w = L p₀ / (Z₀ q̂), and
+  + CV, M       the control variate, by stratum (unbiased; M likelihood calls): M(1 − a') draws from the
+                peaks, M a' from p₀ with a' = max(a, 0.05), w = L p₀ / (Z₀ q̂), and
                 Z/Z₀ = (1 − a)[mean(w r) − β(mean(r) − E_peaks[r])] + a mean_p₀(w r),
                 β = Cov(w r, r)/Var(r) over the peak draws (the regression coefficient: it falls back to
                 plain importance sampling where the summary does not help)
@@ -58,6 +62,7 @@ import multiprocessing as mp
 import pickle
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -76,8 +81,10 @@ DIM = (1, 1, 2)
 N_REF, N_FIT, N_POINTS, K_FREE, N_SEEDS = 2**15, 2**13, 1000, 2**13, 6
 CV_M = (100, 300)
 DEFENSIVE_REF = 0.05
-METHODS = (["points 1000"] + [f"{fam}" for fam in ("Gaussian", "Student-t")]
-           + [f"{fam} + CV {m}" for fam in ("Gaussian", "Student-t") for m in CV_M])
+PRIOR_STRATUM = 0.05      # the control variate's prior draws: at least 5 % of M
+FAMILIES = ("Gaussian", "Student-t", "adaptive histogram")
+METHODS = (["points 1000"] + list(FAMILIES) + [f"{fam} + CV {m}" for fam in FAMILIES for m in CV_M]
+           + ["adaptive + CV 300"])
 
 
 def load_study13():
@@ -495,6 +502,168 @@ class Summary:
                     components={REGIONS[r]: len(m["pis"]) for r, m in self.mix.items()})
 
 
+
+def weighted_edges(x, w, lo, hi, k_mass, k_width):
+    """Bin edges on [lo, hi]: k_mass equal-mass edges (weighted quantiles) merged with k_width equal-width
+    edges, so that the bins are narrow where the mass is and the tails keep some resolution."""
+    if x.size == 0 or w.sum() <= 0:
+        return np.linspace(lo, hi, k_width + 1)
+    o = np.argsort(x)
+    cw = np.cumsum(w[o]) / w.sum()
+    q = np.interp(np.linspace(0, 1, k_mass + 1)[1:-1], cw, x[o])
+    e = np.unique(np.concatenate([[lo, hi], q, np.linspace(lo, hi, k_width + 1)]))
+    return e[(e >= lo) & (e <= hi)]
+
+
+def log_interval(a, b):
+    """log(Φ(b) − Φ(a)) for a ≤ b, stable in both tails."""
+    a, b = np.broadcast_arrays(np.asarray(a, float), np.asarray(b, float))
+    out = np.full(a.shape, -np.inf)
+    up = a > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lsa, lsb = norm.logsf(a[up]), norm.logsf(b[up])
+        out[up] = lsa + np.log1p(-np.exp(lsb - lsa))
+        lca, lcb = norm.logcdf(a[~up]), norm.logcdf(b[~up])
+        out[~up] = lcb + np.log1p(-np.exp(lca - lcb))
+    return np.where(b > a, out, -np.inf)
+
+
+def log_truncnorm_mass(lo, hi, mu, s, box_lo, box_hi):
+    """log of the truncated normal's mass over [lo, hi]."""
+    return log_interval((lo - mu) / s, (hi - mu) / s) - log_interval((box_lo - mu) / s, (box_hi - mu) / s)
+
+
+class HistogramSummary:
+    """The adaptive histogram (a piecewise-constant density; a 1-D/2-D flow with linear splines): per region,
+    bins of ln P (or ln t) at weighted quantiles merged with equal-width bins (96 + 32); for the resolved
+    region, in each ln P bin (32 + 8), bins of ln Q from that bin's points (16 + 4). No floor and no prior
+    component (a = 0): empty bins have zero density, and the control variate's prior stratum covers them.
+    (A floor is a prior component in disguise: for a population far from the star its spread mass outweighs
+    a true Z/Z₀ of e^{−60}.)"""
+
+    a = 0.0
+
+    def __init__(self, fit, floor=0.0):
+        regs = list(fit)
+        lw = np.concatenate([fit[r]["logw"] for r in regs])
+        w = {r: np.exp(fit[r]["logw"] - lw.max()) for r in regs}
+        tot = sum(w[r].sum() for r in regs)
+        self.mass = {r: w[r].sum() / tot for r in regs if w[r].sum() / tot > 1e-12}
+        self.bins = {}
+        for r in self.mass:
+            u, ww = fit[r]["u"], w[r]
+            if DIM[r] == 1:
+                e = weighted_edges(u[:, 0], ww, *P_BOX, 96, 32)
+                m = np.histogram(u[:, 0], e, weights=ww)[0]
+                m = (1 - floor) * m / m.sum() + floor * np.diff(e) / (P_BOX[1] - P_BOX[0])
+                self.bins[r] = dict(e1=e, m1=m)
+            else:
+                e1 = weighted_edges(u[:, 0], ww, *P_BOX, 32, 8)
+                k1 = np.clip(np.searchsorted(e1, u[:, 0], side="right") - 1, 0, len(e1) - 2)
+                m1 = np.bincount(k1, weights=ww, minlength=len(e1) - 1)
+                m1 = (1 - floor) * m1 / m1.sum() + floor * np.diff(e1) / (P_BOX[1] - P_BOX[0])
+                e2, m2 = [], []
+                for j in range(len(e1) - 1):
+                    sel = k1 == j
+                    e = weighted_edges(u[sel, 1], ww[sel], *Q_BOX, 16, 4)
+                    m = np.histogram(u[sel, 1], e, weights=ww[sel])[0] if sel.any() else np.zeros(len(e) - 1)
+                    tot_j = m.sum()
+                    m = (1 - floor) * (m / tot_j if tot_j > 0 else np.diff(e) / (Q_BOX[1] - Q_BOX[0])) \
+                        + floor * np.diff(e) / (Q_BOX[1] - Q_BOX[0])
+                    e2.append(e)
+                    m2.append(m)
+                self.bins[r] = dict(e1=e1, m1=m1, e2=e2, m2=m2)
+
+    def n_numbers(self):
+        n = 0
+        for b in self.bins.values():
+            n += 2 * len(b["m1"]) + 1
+            n += sum(2 * len(m) + 1 for m in b.get("m2", []))
+        return n
+
+    def log_peaks(self, r, u):
+        """log density of the histogram at points u of region r (−inf outside the box)."""
+        if r not in self.bins:
+            return np.full(len(u), -np.inf)
+        b = self.bins[r]
+        e1 = b["e1"]
+        k1 = np.searchsorted(e1, u[:, 0], side="right") - 1
+        ok = inside(r, u) & (k1 >= 0) & (k1 < len(e1) - 1)
+        k1 = np.clip(k1, 0, len(e1) - 2)
+        with np.errstate(divide="ignore"):
+            out = np.log(self.mass[r]) + np.log(b["m1"][k1]) - np.log(np.diff(e1)[k1])
+        if DIM[r] == 2:
+            for i in np.flatnonzero(ok):
+                e2, m2 = b["e2"][k1[i]], b["m2"][k1[i]]
+                k2 = min(max(np.searchsorted(e2, u[i, 1], side="right") - 1, 0), len(e2) - 2)
+                with np.errstate(divide="ignore"):
+                    out[i] += np.log(m2[k2]) - np.log(e2[k2 + 1] - e2[k2])
+        return np.where(ok, out, -np.inf)
+
+    def logpdf(self, r, u, a=None):
+        a = self.a if a is None else a
+        p0 = np.where(inside(r, u), log_p0(r), -np.inf)
+        with np.errstate(divide="ignore"):
+            return np.logaddexp(np.log(a) + p0, np.log1p(-a) + self.log_peaks(r, u))
+
+    def draw_peaks(self, n, rng):
+        regions = list(self.bins)
+        k = rng.choice(len(regions), n, p=[self.mass[r] for r in regions])
+        out = {}
+        for i, r in enumerate(regions):
+            m = int((k == i).sum())
+            if not m:
+                continue
+            b = self.bins[r]
+            j1 = rng.choice(len(b["m1"]), m, p=b["m1"] / b["m1"].sum())
+            u1 = b["e1"][j1] + np.diff(b["e1"])[j1] * rng.random(m)
+            if DIM[r] == 1:
+                out[r] = u1[:, None]
+                continue
+            u2 = np.empty(m)
+            for jj in np.unique(j1):
+                sel = j1 == jj
+                e2, m2 = b["e2"][jj], b["m2"][jj]
+                j2 = rng.choice(len(m2), sel.sum(), p=m2 / m2.sum())
+                u2[sel] = e2[j2] + (e2[j2 + 1] - e2[j2]) * rng.random(sel.sum())
+            out[r] = np.column_stack([u1, u2])
+        return out
+
+    draw_prior = staticmethod(Summary.draw_prior)
+
+    def log_expectation(self, lam):
+        """log E_q̂[r], exact: Σ_bins (mass/width)/p₀ × f_r × ∫_bin p(u | Λ)/f_r du."""
+        with np.errstate(divide="ignore"):
+            return self._log_expectation(lam)
+
+    def _log_expectation(self, lam):
+        terms = []
+        for r, b in self.bins.items():
+            e1 = b["e1"]
+            base = np.log(self.mass[r]) + np.log(lam["fractions"][r]) - log_p0(r)
+            l1 = np.log(b["m1"]) - np.log(np.diff(e1)) + log_truncnorm_mass(e1[:-1], e1[1:], lam["mu"], lam["s"], *P_BOX)
+            if DIM[r] == 1:
+                terms.append(base + l1)
+                continue
+            for j in range(len(b["m1"])):
+                e2, m2 = b["e2"][j], b["m2"][j]
+                l2 = np.log(m2) - np.log(np.diff(e2)) + log_truncnorm_mass(e2[:-1], e2[1:], lam["mu_q"], lam["s_q"],
+                                                                          *Q_BOX)
+                terms.append(base + l1[j] + l2)
+        return logsumexp(np.concatenate(terms))
+
+    def marginal_u1(self, r, x):
+        """The density of u₁ (ln P or ln t) at x, in the region, times the region's mass."""
+        if r not in self.bins:
+            return np.zeros_like(x)
+        b = self.bins[r]
+        k = np.clip(np.searchsorted(b["e1"], x, side="right") - 1, 0, len(b["m1"]) - 1)
+        return self.mass[r] * b["m1"][k] / np.diff(b["e1"])[k]
+
+    def describe(self):
+        return dict(a=0.0, numbers=self.n_numbers())
+
+
 # ---------------------------------------------------------------- estimators
 def log_r(r, u, lam):
     return log_pop(r, u, lam) - log_p0(r)
@@ -566,7 +735,7 @@ def analyse(args):
     row, quick = args
     t0 = time.time()
     loglike, T = make_loglike(row)
-    rng = np.random.default_rng(SEED + hash(row["label"]) % 1000)
+    rng = np.random.default_rng(SEED + zlib.crc32(row["label"].encode()) % 1000)   # not hash(): randomised per process
     cells = scan_cells(T, quick)
     logl = evaluate(cells, loglike)
     n_scan = len(cells)
@@ -587,7 +756,8 @@ def analyse(args):
     lw_all = np.concatenate([v["logw"] for v in ref.values()])
     out["region_mass"] = {REGIONS[r]: float(np.exp(logsumexp(v["logw"]) - logsumexp(lw_all)))
                           for r, v in ref.items()}
-    summaries = {kind: Summary(kind, fit_set, cells, logl) for kind in ("Gaussian", "Student-t")}
+    summaries = {kind: (HistogramSummary(fit_set) if kind == "adaptive histogram" else Summary(kind, fit_set, cells, logl))
+                 for kind in FAMILIES}
     out["summaries"] = {k: s.describe() for k, s in summaries.items()}
     # the posterior's marginal in ln P (ln t for red noise), reference against each summary
     bins = np.linspace(*P_BOX, 161)
@@ -596,6 +766,9 @@ def analyse(args):
         dens = {"reference": h / np.diff(bins)}
         x = 0.5 * (bins[1:] + bins[:-1])
         for kind, s in summaries.items():           # q̂'s marginal: the peaks, and the prior's flat part
+            if isinstance(s, HistogramSummary):
+                dens[kind] = s.marginal_u1(r, x)
+                continue
             prior = s.a * FRACTIONS[r] / (P_BOX[1] - P_BOX[0])
             peaks = 0.0
             if r in s.mix:
@@ -609,11 +782,14 @@ def analyse(args):
         pts = resample(fit_set, N_POINTS, srng)
         est = {"points 1000": [points_estimate(pts, log_z0_fit, lam) for lam in lams]}
         for kind, s in summaries.items():
-            free = s.draw_peaks(K_FREE, srng)
-            e_peaks = [np.exp(free_expectation(free, lam)) for lam in lams]
+            if isinstance(s, HistogramSummary):          # exact: a sum of normal-CDF differences
+                e_peaks = [np.exp(s.log_expectation(lam)) for lam in lams]
+            else:
+                free = s.draw_peaks(K_FREE, srng)
+                e_peaks = [np.exp(free_expectation(free, lam)) for lam in lams]
             est[kind] = [log_z0_fit + np.log((1 - s.a) * e + s.a) for e in e_peaks]   # E_p₀[r] = 1
             for m in CV_M:
-                n_prior = max(2, int(round(s.a * m)))
+                n_prior = max(2, int(round(max(s.a, PRIOR_STRATUM) * m)))   # covers what q̂ misses
                 a_eff = n_prior / m                               # exact stratum fractions
 
                 def weighted(draws, s=s, a_eff=a_eff):
@@ -634,6 +810,10 @@ def analyse(args):
                     lw = np.concatenate([v["logw"] for v in list(cv_peaks.values()) + list(cv_prior.values())])
                     out["efficiency"].setdefault(kind, []).append(
                         float(np.exp(2 * logsumexp(lw) - logsumexp(2 * lw)) / lw.size))
+        # adaptive: the family whose control-variate weights are most efficient for this star and draw
+        best = max(FAMILIES, key=lambda f: out["efficiency"][f][-1])
+        est["adaptive + CV 300"] = est[f"{best} + CV 300"]
+        out.setdefault("adaptive_choice", []).append(best)
         for k in METHODS:
             out["err"][k].append(np.array(est[k]) - np.array(out["ref"]))
     out["err"] = {k: np.array(v) for k, v in out["err"].items()}
@@ -646,7 +826,7 @@ def analyse(args):
 def run(quick):
     rows = star_rows()
     if quick:
-        rows = [rows[0], rows[4]]
+        rows = [rows[0], rows[6]]
     with mp.get_context("spawn").Pool(len(rows)) as pool:
         return pool.map(analyse, [(r, quick) for r in rows], chunksize=1)
 
@@ -654,10 +834,14 @@ def run(quick):
 # ---------------------------------------------------------------- figures and numbers
 INK, MUTED = "#0b0b0b", "#52514e"
 REGION_COLOUR = {"coherent": "#2a78d6", "red noise": "#eb6834", "resolved": "#1baf7a"}
-SUMMARY_STYLE = {"Gaussian": dict(ls="--", lw=2.0, color=INK), "Student-t": dict(ls=":", lw=2.4, color="#6250d6")}
+SUMMARY_STYLE = {"Gaussian": dict(ls="--", lw=2.0, color=INK), "Student-t": dict(ls=":", lw=2.4, color="#6250d6"),
+                 "adaptive histogram": dict(ls="-", lw=1.4, color="#e34948")}
 METHOD_COLOUR = {"points 1000": "#eda100", "Gaussian": "#2a78d6", "Student-t": "#6250d6",
+                 "adaptive histogram": "#e34948",
                  "Gaussian + CV 100": "#1baf7a", "Gaussian + CV 300": "#008300",
-                 "Student-t + CV 100": "#e87ba4", "Student-t + CV 300": "#eb6834"}
+                 "Student-t + CV 100": "#e87ba4", "Student-t + CV 300": "#eb6834",
+                 "adaptive histogram + CV 100": "#e34948", "adaptive histogram + CV 300": "#a01818",
+                 "adaptive + CV 300": "#0b0b0b"}
 
 
 def style():
@@ -690,9 +874,9 @@ def figure_marginals(results):
         ax.set_ylabel("posterior density")
     handles = [plt.Rectangle((0, 0), 1, 1, color=c, alpha=0.35) for c in REGION_COLOUR.values()]
     handles += [plt.Line2D([], [], **st) for st in SUMMARY_STYLE.values()]
-    labels = [f"reference, {r}" for r in REGION_COLOUR] + ["Gaussian mixture", "Student-t mixture"]
-    fig.legend(handles, labels, loc="lower center", ncol=5, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 0.0))
-    fig.tight_layout(rect=(0, 0.035, 1, 1))
+    labels = [f"reference, {r}" for r in REGION_COLOUR] + ["Gaussian mixture", "Student-t mixture", "adaptive histogram"]
+    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 0.0))
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(FIGURES / "d01_summary_marginals.pdf")
     plt.close(fig)
 
@@ -751,14 +935,17 @@ def summarise(results):
               f"  ref neff min {min(res['ref_neff']):.0f}  {res['summaries']}")
     worst = {k: max(np.nanmax(np.abs(stats(r, k)[0])) for r in results if stats(r, k)[0].size) for k in METHODS}
     noise = {k: np.nanmedian([np.nanmedian(stats(r, k)[1]) for r in results]) for k in METHODS}
+    median = {k: np.nanmedian([np.nanmedian(np.abs(stats(r, k)[0])) for r in results]) for k in METHODS}
     for k in METHODS:
-        key = (k.replace("Student-t", "T").replace("Gaussian", "Gauss").replace("points 1000", "Points")
+        key = (k.replace("adaptive histogram", "Hist").replace("adaptive", "Adaptive")
+               .replace("Student-t", "T").replace("Gaussian", "Gauss").replace("points 1000", "Points")
                .replace(" + CV 100", "CvHundred").replace(" + CV 300", "CvThreeHundred").replace(" ", ""))
         num[f"ls{key}Bias"] = f"{worst[k]:.2g}"
+        num[f"ls{key}Median"] = f"{median[k]:.2g}"
         num[f"ls{key}Noise"] = f"{noise[k]:.2g}"
-    for kind in ("Gaussian", "Student-t"):
+    for kind in FAMILIES:
         effs = [np.mean(r["efficiency"][kind]) for r in results if kind in r["efficiency"]]
-        key = "Gauss" if kind == "Gaussian" else "T"
+        key = {"Gaussian": "Gauss", "Student-t": "T", "adaptive histogram": "Hist"}[kind]
         num[f"ls{key}EffMin"], num[f"ls{key}EffMedian"] = f"{min(effs):.2f}", f"{np.median(effs):.2f}"
     num["lsNStars"] = str(len(results))
     num["lsSeconds"] = f"{np.median([r['seconds'] for r in results]):.0f}"

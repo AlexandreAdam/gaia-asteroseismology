@@ -44,6 +44,7 @@ import multiprocessing as mp
 import pickle
 import sys
 import time
+import zlib
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -244,7 +245,7 @@ def check_star(row):
     from gaia_asteroseismology.population_inference.evidence_priors import class_priors
     from gaia_asteroseismology.population_inference.population_model import default_population
     t0 = time.time()
-    rng = np.random.default_rng(abs(hash(row["label"])) % (1 << 31))
+    rng = np.random.default_rng(zlib.crc32(row["label"].encode()))   # not hash(): randomised per process
     star = star_data(row)
     solar, one = class_priors(default_population(), row["L"], row["Teff"])
     out = dict(label=row["label"], cls=row["cls"], T=star.T, n_rows=int(star.t.size))
