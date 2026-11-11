@@ -909,15 +909,23 @@ In exchange: no resolution error at any signal-to-noise, an error bar on every e
 alarm. For the EM that follows, a correct weighted-point representation of each star's likelihood is what
 matters most, and importance sampling gives it, with the reach of item 3 as the cost to manage.
 
-\subsection{What we do now, and next}
+\subsection{What we do now, and next (decided 2026-11-11, design D12)}
+Correctness first. The evidences are computed once per star, in parallel on many GPUs, and every later
+analysis reads the stored output, so a star may cost more than a grid. Per star and class (M5c):
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{Before DR4} (December 2, 2026): keep the grid, with the $\numax$ tail at the step chosen in Sec.~\ref{sec:tail} (0.005 proposed), and finish
-  the checks on the targeted stars (Sec.~\ref{sec:checks}).
-\item \textbf{Next}: replace the box sum by importance sampling from a grid-built proposal, with the same
-  container, the same reweighting, and an $N_{\rm eff}$ flag per star; nested sampling stays the reference on a
-  small set.
-\item \textbf{Later}: a normalising-flow proposal $q_\phi(\theta\mid y)$, trained on the simulator, for speed.
+\item \textbf{Scan}: the likelihood on a coarse grid whose frequency step is $\le1/2T$, so that every alias is
+  seen; the candidate peaks are its local maxima within 25 nats of the best (the one-mode edges separately).
+\item \textbf{Optimise}: from each candidate, find the peak and its curvature in unconstrained
+  coordinates, with the gradients and Hessians of JAX.
+\item \textbf{Propose}: a mixture of Student-$t$ components at the peaks (covariance the inverse curvature,
+  inflated), the edges as their own components, and the broad prior as a defensive component.
+\item \textbf{Sample}: Eq.~\eqref{eq:is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
+\item \textbf{Store} $\theta_i$, $\log\mathcal{L}_i$, $\log q_i$ per point, so that the population fit reweights
+  with Eq.~\eqref{eq:isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
 \end{enumerate}
+Nested sampling stays the reference on a small set (M5c.5), and a normalising-flow proposal can later
+replace steps 1--3 for speed. The step of the grid's $\numax$ tail (Sec.~\ref{sec:tail}) matters only for the
+scan now, which needs to find peaks, not integrate them.
 
 \section{What it costs, and what a GPU changes}\label{sec:cost}
 Brute-force evaluation counts per star, with one likelihood evaluation of the three bands with all 42

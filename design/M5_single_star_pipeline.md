@@ -162,8 +162,42 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   evaluated on its full grid, so the screen and refine of D4 is retired; its M5.1 cost numbers are kept as
   history. The simulator keeps celerite2 for its draws. No CPU benchmark (your call): the throughput that
   matters is measured on the cluster.
-- **D12 · Evidences by importance sampling, with a learned proposal later (proposed 2026-11-11; DP16, M5c).** The grid is a box sum: it fails silently when the integrand lies outside it (the νmax tail, 20 nats) or when a likelihood peak is narrower than a box (resolution errors that grow with signal-to-noise). Proposed: per star and class, importance sampling from a proposal built by a coarse alias-complete scan (heavy-tailed components at the peaks plus a defensive broad component; the one-mode edges as separate parts), storing θ_i, log L_i and log q_i in `LikelihoodGrid` so that any prior reweights them, with an N_eff flag per star; in M5b a Monte Carlo EM redraws points where the reweighted N_eff drops. Later, the proposal is a normalising flow q_φ(θ | y) trained on the simulator: it gives speed, the importance weights keep the answer exact. Not a network that outputs class probabilities (calibrated only to its training population, no likelihood to reweight, fragile under misspecification). Downsides and their remedies: `notes/evidence.tex`, Sec. "The downsides of importance sampling". The grid stays for DR4.
-
+- **D12 · Evidences by importance sampling: scan, optimise, sample (accepted 2026-11-11; DP16, M5c).**
+  Correctness first: the evidences are computed once per star, in parallel on many GPUs, and every later
+  analysis (the M5b EM, sensitivity runs, other population models) reads the stored output. So each star
+  may cost more than a grid, provided the cost is known (budget below). Per star and class:
+  1. **Scan** (find every peak): the class's likelihood on a coarse grid whose frequency step is ≤ 1/2T,
+     so every alias is seen (the present `one_mode_cells` / `solar_like_cells`, coarser in linewidth);
+     candidate peaks = local maxima whose grid mass is within a set number of nats (default 25) of the
+     best. The amplitude by Laplace, as now: the scan only has to find peaks, not integrate them.
+  2. **Optimise** (locate each peak): from each candidate, maximise the log posterior in unconstrained
+     coordinates (ln ν, ln Γ, ln σ; solar-like ln νmax, log c, ln Γ/νmax, ln σ), with `jax.grad`; the
+     covariance from `jax.hessian`. The one-mode class's edges (Γ = 0, ν = 0) are separate
+     lower-dimensional problems with their own candidates.
+  3. **Propose**: a mixture of multivariate Student-t components (ν_t = 4), one per optimised peak, its
+     covariance the inverse Hessian inflated by 2, its weight the peak's Laplace evidence; the edges as
+     their own components; plus a defensive component, the class's broad prior p₀ (weight ε = 0.1), so that
+     every weight is bounded and nothing in the prior's support has zero proposal density.
+  4. **Sample**: draw in batches (1024) until N_eff ≥ 1000 or a cap (2¹⁴ per class); the amplitude σ is
+     sampled with the rest (no Laplace in the estimate). Optionally one adaptation round (refit the
+     mixture to the weighted points); the estimate then uses all rounds with the deterministic-mixture
+     (balance-heuristic) weights, which keeps it unbiased.
+  5. **Store**, per point: θ_i (with σ), log L_i = log p(y | θ_i, σ_i), log q_i; per class: log Z,
+     its Monte Carlo error, N_eff, the scan's peak list. Any prior then gives
+     Z(Λ) = (1/N) Σ L_i p(θ_i | Λ) / q_i, with a reweighted N_eff; in M5b the EM redraws for stars whose
+     reweighted N_eff drops below a threshold (Monte Carlo EM).
+  The outlier mixture stays the EM bound of D5 per point (checked against brute-force sums in M5.2): the
+  one approximation left inside L. The grid code stays as the scan. Later (M10 shares it) the proposal is
+  a normalising flow q_φ(θ | y) trained on the simulator under the broad prior p₀; the weights keep the
+  answer exact and a star with low N_eff falls back to the scan. Not a network that outputs class
+  probabilities. Downsides and remedies: `notes/evidence.tex`, Sec. "The downsides of importance sampling".
+  **Budget (rough, to be measured in M5c.5):** per star, scan ≈ 2–5 × 10⁴ likelihood evaluations,
+  optimisation ≈ 10² per peak, sampling ≈ 4–16 × 10³ per class: ≈ 5–10 × 10⁴ evaluations. At study 08's
+  208 µs per CPU evaluation that is 10–20 s per star on one core; for 10⁸ stars ≈ 3–6 × 10⁵ core-hours,
+  or ≈ 10³–10⁴ GPU-hours if a GPU evaluates 10²× faster (unmeasured). Storage at 3 classes × 4 × 10³
+  points × 6 numbers in float32: ≈ 0.3 MB per star, 30 TB for 10⁸ stars; to be cut by storing a
+  resampled set (≈ 512 weighted points per class) for the population fit and the full set only for a
+  subset.
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
   both before M7.
@@ -389,3 +423,4 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 
 - 2026-11-11: M5.4f, first nested-sampling check (one strong coherent star): the solar-like grid's log Z was 20 nats below nested sampling's, because the νmax prior's outlier tail was truncated at ±4 core widths and a non-solar-like star's best solar-like fit lies there. `solar_like_cells` now continues ln νmax to ±4 sd of the outlier component in steps of 0.01 (`numax_axis`): 883.72 against 883.50 ± 0.16 (883.23 at steps of 0.005; 0.02 and 0.05 miss by +0.9 and −4: the tail likelihood is spiky). About 3×10⁴ solar-like cells, 2.3× before. Nested sampling cost 70 min for one class on one star. Diagnosed in notes/evidence.tex Sec. "The νmax tail" (figure e02): the tail peak is ≈0.01 wide in ln νmax, the narrowest solar-like linewidth (Γ/νmax = 0.01), so the 0.01 tail step breaks the half-linewidth rule; open: keep 0.01, 0.005 everywhere, or per-linewidth steps.
 - 2026-11-11: after the tail check, the integration method reviewed (evidence note Sec. "Where the bias comes from, and what else we could do"): which grid errors the population feels (class fractions robust on decisive stars; hyperparameters not), nested sampling as the reference, importance sampling as the replacement, a normalising-flow proposal later (D12 proposed; PLAN DP16, M5c).
+- 2026-11-11: D12 accepted (your call: correctness first; the evidences are computed once, in parallel on GPUs, and reused by every later analysis). M5c pulled ahead of M5.5: scan on a coarse alias-complete grid, optimise each peak, importance-sample from a Student-t mixture with a defensive prior component, store log L and log q per point. M5.4f closed with its first result (the νmax tail); its nested-sampling comparisons move to M5c.5, against the new scheme.
