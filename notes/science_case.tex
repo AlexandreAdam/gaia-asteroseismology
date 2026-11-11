@@ -1,0 +1,461 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds}
+\usepackage[section]{placeins}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: the science case}
+
+\graphicspath{{../figures/}}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Msun}{\ensuremath{M_\odot}}
+\newcommand{\Lsun}{\ensuremath{L_\odot}}
+
+\newtcolorbox{primer}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Primer}
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+\newtcolorbox{openq}[1]{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Open: #1}
+
+\title{The science case: luminous red giants, the TP-AGB,\\ and what a population model needs}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+So far the project has built a statistical method: alias-aware, systematics-marginalised, calibrated
+inference of stellar variability from Gaia's sparse epochs. This note asks what scientific question that
+method should serve, and what the question demands of the model. The proposal: \textbf{measure how long
+stars live in the late phases of the asymptotic giant branch}, in particular the thermally pulsing AGB
+(TP-AGB), from the number of stars in each phase. The TP-AGB lifetime is poorly constrained, matters for
+the light, dust and chemistry of galaxies, and is measured from star counts; Gaia DR4 (December 2026)
+publishes epoch photometry for essentially every source, so a sample can be chosen without first
+requiring a variability detection.
+
+\medskip
+The note gives a primer on the giant branches and their pulsations (with HR diagrams), explains how
+lifetimes follow from counts, compares the population model that this needs with the toy scaling
+relations we have now, discusses the population prior on the pulsation period (log-normal, Gamma, or a
+clock tied to the phase's lifetime), and lists the requirements on every layer of the model. It ends with
+a staged path: first the distribution of variability along the giant branch from DR4, then evolutionary
+phases and lifetimes, first in the Magellanic Clouds, eventually with Roman in other galaxies.
+\end{tcolorbox}
+
+\tableofcontents
+
+%======================================================================
+\section{Why this science}\label{sec:why}
+
+The TP-AGB is the last stage of nuclear burning of low- and intermediate-mass stars (roughly 0.8 to
+8\,\Msun). It is short (of order $10^5$--$10^6$\,yr), but the stars are very luminous, so in populations
+1--3\,Gyr old they can contribute a large share of the near-infrared light; how large has been debated for
+two decades, because it changes the masses and ages inferred from galaxy spectra (Maraston 2005 and the
+discussion that followed). TP-AGB stars also make much of the dust and some of the carbon and
+$s$-process elements of galaxies. What sets their lifetime is mass loss, the dredge-up of carbon and the
+thermal pulses, all hard to compute from first principles; stellar models therefore calibrate them
+against observations, chiefly \emph{star counts} in systems of known star-formation history: star clusters
+(Girardi \& Marigo 2007), the Magellanic Clouds (Pastorelli et al.\ 2019, 2020) and nearby galaxies
+(Rosenfield et al.\ 2014). Recent comparisons still find model predictions of AGB to RGB number ratios
+that differ substantially.
+
+What this project can add is the variability. Two things are hard in a photometric count: separating
+the evolutionary phases where they overlap in colour and luminosity, and knowing the masses that set
+the lifetimes. Pulsation helps with both, and a model that treats aliases, systematics and false alarms
+explicitly is what turns weak, sparsely sampled pulsation signals into a calibrated population measurement.
+The longer-term version of the idea is the same measurement in many galaxies with Roman; Gaia, with
+DR4 three weeks away, is where to build it.
+
+%======================================================================
+\section{A primer on luminous red giants}\label{sec:primer}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{h01_giant_branches.pdf}
+\caption{The giant branches in the Hertzsprung--Russell diagram, \textbf{schematic}: tracks sketched by hand
+from typical values for a 1 and a 2.5\,\Msun\ star of solar metallicity (study 14), to show where the phases
+sit relative to each other, not computed isochrones. The 1\,\Msun\ star climbs the RGB to its tip, ignites
+helium in a flash and settles on the red clump, then climbs again as an early-AGB and TP-AGB star, slightly
+hotter than the RGB at the same luminosity, and reaches the TP-AGB just below the RGB-tip luminosity. The
+2.5\,\Msun\ star ignites helium without a flash. Miras and carbon stars sit at the cool, luminous end of the
+TP-AGB; the most dust-enshrouded stars fade out of optical surveys.}
+\label{fig:hrd}
+\end{figure}
+
+\begin{primer}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Red giant branch (RGB).} Hydrogen burns in a shell around an inert helium core; the core
+  grows, the star brightens and cools. For stars below $\approx2\,\Msun$ the climb ends at the \textbf{tip
+  of the RGB} (TRGB, $M_{\rm bol}\approx-3.6$, $\log L/\Lsun\approx3.4$), where helium ignites in a flash: a
+  sharp, nearly universal luminosity, used as a distance indicator.
+\item \textbf{Red clump / core helium burning.} Helium burns in the core, hydrogen in a shell; the star sits
+  at $\log L\approx1.7$ for $\sim10^8$\,yr. More massive stars ignite helium quietly and make a blue loop.
+\item \textbf{Early AGB (E-AGB).} Core helium is exhausted; helium then burns in a shell around a carbon--
+  oxygen core, and the star climbs again, parallel to and slightly hotter than the RGB.
+\item \textbf{Thermally pulsing AGB (TP-AGB).} The helium shell becomes unstable: every $10^4$--$10^5$\,yr it
+  ignites in a \emph{thermal pulse}, after which convection can dredge carbon to the surface (\emph{third
+  dredge-up}); enough of it turns an oxygen-rich M star into a \textbf{carbon star} (C/O $>1$), mostly for
+  initial masses $\approx1.5$--3\,\Msun. Mass loss grows to a \emph{superwind} that removes the envelope,
+  wraps the star in dust, and ends the AGB; the star moves left in the HR diagram towards a white dwarf.
+\item \textbf{``Luminous red giant''} is not a phase: it means the upper RGB and the AGB, $\log L\gtrsim2.5$,
+  where several phases overlap. Above the TRGB essentially all red giants are AGB stars (or, at the highest
+  luminosities, red supergiants); below it, RGB, E-AGB and early TP-AGB stars mix.
+\end{itemize}
+\end{primer}
+
+%======================================================================
+\section{How luminous red giants pulsate}\label{sec:pulsation}
+
+\subsection{Solar-like oscillations, and where our model lives}
+Convection drives \emph{solar-like oscillations} in every red giant: stochastic, damped modes with a
+frequency of maximum power and a large separation set by the star's surface gravity and density,
+\begin{equation}
+\frac{\numax}{\nu_{\max,\odot}}\approx\frac{M/\Msun}{(R/R_\odot)^2\sqrt{T_{\rm eff}/T_{\rm eff,\odot}}}
+=\frac{M/\Msun}{L/\Lsun}\Big(\frac{T_{\rm eff}}{T_{\rm eff,\odot}}\Big)^{3.5},\qquad
+\frac{\Delta\nu}{\Delta\nu_\odot}\approx\sqrt{\frac{M/\Msun}{(R/R_\odot)^3}},
+\label{eq:scaling}
+\end{equation}
+with $\nu_{\max,\odot}=3090\uHz$. A giant of $1\,\Msun$, $100\,R_\odot$ and 3500\,K has $\numax\approx0.4\uHz$ (a
+period near a month) and $\Delta\nu\approx0.1\uHz$. These relations are what our model uses now
+(Fig.~\ref{fig:numax}): the simulated stars span $\numax\approx0.03$--$5\uHz$, periods of days to a year.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{h02_numax_on_hrd.pdf}
+\caption{Our simulated sample (the default population model, study 14) in the HR diagram, coloured by
+$\numax$, with lines of constant $\numax$ from Eq.~\eqref{eq:scaling} at the mean mass. The sample spans
+$\log L=2.5$--$4.3$, so half of it lies above the RGB tip, where real stars are AGB stars; the toy model gives
+them the same scaling relations and no notion of phase.}
+\label{fig:numax}
+\end{figure}
+
+\subsection{From stochastic oscillations to Miras}
+As giants grow more luminous, their pulsation changes character:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{OSARGs} (OGLE small-amplitude red giants): amplitudes of hundredths of a magnitude, several
+  periods at once, on and below the TRGB; the luminous continuation of solar-like oscillations, with the
+  periods of the strongest radial and non-radial modes (Mosser et al.\ 2013; Stello et al.\ 2014).
+\item \textbf{Semi-regular variables (SRs)}: larger amplitudes, longer and more coherent periods, mostly
+  overtone pulsation, on the AGB.
+\item \textbf{Miras}: amplitudes above $\approx2.5$\,mag in $V$ (much less in the near infrared), periods of
+  100--1000\,d, nearly coherent, pulsating in the fundamental mode, at the end of the TP-AGB. Their light
+  curves are not sinusoids.
+\item \textbf{Long secondary periods (LSPs)}: an additional, longer period of unknown origin, seen in a
+  large fraction of luminous red giants.
+\end{itemize}
+In the period--luminosity plane these stars lie on a set of parallel sequences, one per pulsation mode
+(Wood et al.\ 1999; Soszyński et al.\ for OGLE), Fig.~\ref{fig:pl}. Below the TRGB, RGB and AGB stars lie on
+slightly offset versions of the same sequences (Kiss \& Bedding 2003), which is one handle on the phase of
+a star that photometry alone cannot separate.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{h03_pl_sequences.pdf}
+\caption{Period--luminosity sequences of luminous red giants, \textbf{schematic}: bands placed at indicative
+periods at the RGB tip, with $L\propto P^{1.4}$ (study 14), labelled with their usual names and the pulsation
+they hold. Grey: the periods $1/\numax$ our current prior covers.}
+\label{fig:pl}
+\end{figure}
+
+\begin{takeaway}
+Our one-mode and solar-like classes are an \emph{observational} decomposition of this variability
+(stochastic modes, coherent modes, red noise). Along the giant branch the regimes change with luminosity
+and phase, and the TP-AGB brings what we left out of the generative model: several periods at once, long
+secondary periods, large non-sinusoidal amplitudes.
+\end{takeaway}
+
+%======================================================================
+\section{How lifetimes are measured: counting stars}\label{sec:counts}
+
+\subsection{Number counts and the steady state}
+A phase that lasts $\tau(M,Z)$ is populated in proportion to its duration. For a population with
+star-formation history $\psi(t)$, metallicity history $Z(t)$ and initial mass function $\phi(M)$, the
+expected number of stars in a phase today is
+\begin{equation}
+N_{\rm phase}=\int\!\dd M\;\phi(M)\;\psi\big(t_0-t_{\rm life}(M,Z)\big)\;\tau_{\rm phase}(M,Z),
+\label{eq:counts}
+\end{equation}
+where $t_{\rm life}$ is the age at which a star of mass $M$ reaches the phase. Ratios such as
+$N_{\rm TP\text{-}AGB}/N_{\rm RGB}$ in a luminosity range therefore measure $\tau_{\rm TP\text{-}AGB}/\tau_{\rm RGB}$,
+weighted by the mass function and the star-formation history. A useful property: the TP-AGB lasts
+$\lesssim$ Myr while star formation changes over Gyr, so within a mass bin the rate at which stars enter the
+phase is constant over its duration (a \emph{steady state}); this is what makes counts a clean clock
+(Sec.~\ref{sec:period}).
+
+\subsection{What variability adds}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Phases where photometry overlaps.} Above the TRGB, counting AGB stars needs only photometry.
+  Below it, RGB, E-AGB and early TP-AGB stars share colours and luminosities; their pulsation (which sequence,
+  which regime, which amplitude) separates them statistically.
+\item \textbf{Masses.} $\numax$ and $\Delta\nu$ give masses where they are measurable (Eq.~\ref{eq:scaling}), and the
+  periods of the radial modes depend on mass through linear pulsation models (Trabucchi et al.\ 2017, 2019);
+  masses give ages, which tie each star to the star-formation history in Eq.~\eqref{eq:counts}.
+\item \textbf{A clock within the phase.} The period grows as the star climbs the TP-AGB; its distribution
+  records how long stars spend at each stage (Sec.~\ref{sec:period}).
+\end{itemize}
+All three live where signals are weak or aliased: low-amplitude pulsators near and below the TRGB. A
+false detection, or a wrong period, biases a count directly; that is why the calibrated evidences, the
+alias handling and the systematics are not overhead here but the measurement.
+
+%======================================================================
+\section{The population model: the toy and what is needed}\label{sec:population}
+
+\subsection{What we have}
+The current population model (\code{population\_model.py}) draws $\log L$ uniformly, a temperature on a
+single giant branch, a mass from a log-normal, and $\log\numax$, $\log\Delta\nu$ from scaling relations with
+offsets and scatter; a class (constant, one mode, solar-like) from fixed weights; an amplitude from a
+relation extrapolated from Kepler. It is a calibration target for the inference, not a model of stars:
+there is no evolutionary phase, no star-formation history, no selection, and the one-mode class is a
+placeholder for all non-solar variability.
+
+\subsection{What a lifetime measurement needs}
+The population layer becomes a \emph{stellar population synthesis}: stars are born with a mass, an age
+and a metallicity; isochrones give each star its phase and its luminosity, temperature, radius and
+surface C/O; the phase and those properties give its variability; selection decides which stars we see:
+\begin{align}
+(M,t,Z)&\sim\phi(M)\,\psi(t)\,p(Z\mid t), \nonumber\\
+(z,\,L,\,T_{\rm eff},\,R,\,{\rm C/O})&=\mathrm{isochrone}(M,t,Z;\,\bm\eta),\qquad z\in\{\text{RGB},\text{RC},\text{E-AGB},\text{TP-AGB}_{\rm O},\text{TP-AGB}_{\rm C}\},\nonumber\\
+\text{variability}&\sim p(\text{regime},P,A,\Gamma\mid z,M,L,T_{\rm eff},Z;\,\bm\Lambda),\nonumber\\
+\text{in the sample}&\sim P(\text{selected}\mid L,T_{\rm eff},\text{dust},\dots).
+\label{eq:popsynth}
+\end{align}
+The parameters of interest are $\bm\eta$, the stellar-evolution parameters that set the TP-AGB lifetime
+(mass-loss efficiency, dredge-up), or directly $\tau_{\rm TP\text{-}AGB}(M,Z)$; the star-formation history and
+metallicity distribution are nuisance parameters; $\bm\Lambda$ describes variability per phase.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[font=\small, >={Stealth[length=2.2mm]},
+  box/.style={rectangle, rounded corners=3pt, draw=#1!70!black, line width=0.7pt, fill=#1!8,
+              text width=3.9cm, align=left, inner sep=4pt},
+  obs/.style={box=gray, fill=gray!25}, edge/.style={->, line width=0.6pt, draw=black!70}]
+\node[box=violet] (pop) at (0, 0) {{\bfseries Stellar population}\\ star-formation and metallicity history (nuisance), IMF};
+\node[box=red] (evol) at (5.2, 0) {{\bfseries Stellar evolution}\\ mass loss, dredge-up: the TP-AGB lifetime (target)};
+\node[box=violet] (var) at (10.4, 0) {{\bfseries Variability per phase}\\ regimes, sequences, period, amplitude, coherence};
+\node[box=blue] (star) at (0, -2.6) {{\bfseries The star}\\ mass, age, $Z$};
+\node[box=blue] (phase) at (5.2, -2.6) {{\bfseries Phase and state}\\ RGB, clump, E-AGB, TP-AGB (O/C); $L$, $T_{\rm eff}$, $R$};
+\node[box=teal] (sig) at (10.4, -2.6) {{\bfseries Its variability}\\ regime, periods, amplitudes};
+\node[obs] (gaia) at (0, -5.0) {{\bfseries Gaia and IR photometry}\\ parallax, $L$, $T_{\rm eff}$, XP (C/O), dust};
+\node[obs] (lc) at (10.4, -5.0) {{\bfseries Light curve}\\ our per-star likelihood grids};
+\node[box=orange] (sel) at (5.2, -5.0) {{\bfseries Selection}\\ completeness, crowding, dust};
+\draw[edge] (pop) -- (star); \draw[edge] (star) -- (phase); \draw[edge] (evol) -- (phase);
+\draw[edge] (phase) -- (sig); \draw[edge] (var) -- (sig); \draw[edge] (sig) -- (lc);
+\draw[edge] (phase) -- (gaia); \draw[edge] (phase) -- (sel); \draw[edge] (sel) -- (gaia); \draw[edge] (sel) -- (lc);
+\end{tikzpicture}
+\caption{The population layer a lifetime measurement needs, conceptually (compare the instrument and
+per-star layers in \code{notes/likelihood.tex}, Fig.~1). Our per-star likelihood grids enter only at
+``light curve''; everything above them is new.}
+\label{fig:popmodel}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+& toy model (now) & population synthesis (needed) \\
+\midrule
+which stars & $\log L$ uniform, one branch in $T_{\rm eff}$ & $\phi(M)\,\psi(t)\,p(Z)$ through isochrones \\
+evolutionary phase & none & latent class $z$ per star \\
+$\numax$, $\Delta\nu$ & scaling relations, offsets and scatter & the same, per phase, anchored on Kepler/TESS and clusters \\
+variability & three observational classes & regimes per phase; P--L sequences; multi-periodic; LSPs; large amplitudes \\
+amplitude & Kepler relation extrapolated & per phase, learned (OGLE, Kepler) \\
+period & log-uniform (one mode); scaling relation (solar-like) & set by phase, $L$, $M$ (pulsation models), Sec.~\ref{sec:period} \\
+selection & none & Gaia completeness, crowding, dust \\
+learned & mass prior, scaling offsets & lifetimes or mass loss; SFH, $Z$ as nuisance \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{What carries over.} The per-star grids (\code{notes/evidence.tex}) store each cell's likelihood apart from its prior,
+so whatever the population layer becomes, its evidences follow by reweighting:
+\[\mathcal{Z}_{iz}(\bm\Lambda)=\sum_{\rm cells}p(\theta_c\mid z,\bm\Lambda)\,{\rm vol}_c\,L_c .\]
+The alias handling, the nuisance
+and instrument models, the calibrated evidences and the JAX backend are what population inference needs;
+the population layer is what is missing.
+
+%======================================================================
+\section{The population prior on the period: log-normal, Gamma, or a clock?}\label{sec:period}
+
+The question: is a Gamma distribution more principled than a log-normal for the distribution of
+periods? The Gamma distribution has a natural reading in terms of lifetimes, through its \emph{hazard rate},
+and lifetimes are what we want. This section works out where that reading applies.
+
+\subsection{Hazard rates belong to lifetimes}
+Let $T$ be the time a star spends in a phase before leaving it. Its \emph{survival function} is
+$S(t)=P(T>t)$ and its \emph{hazard rate} $h(t)=f(t)/S(t)$ is the probability per unit time of leaving the phase
+at age $t$ in it, given it has not left yet; $S(t)=\exp(-\!\int_0^th)$.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Exponential} lifetime, $f=\lambda e^{-\lambda t}$: constant hazard $\lambda$, memoryless; mean $1/\lambda$.
+\item \textbf{Gamma}$(k,\lambda)$ lifetime, $f=\lambda^kt^{k-1}e^{-\lambda t}/\Gamma(k)$: the time to the $k$-th of a sequence of
+  independent exponential events of rate $\lambda$ (for example $k$ thermal pulses, or stages of growing mass
+  loss); hazard
+  \begin{equation}
+  h(t)=\frac{\lambda^k t^{k-1}e^{-\lambda t}}{\Gamma(k,\lambda t)}\ \xrightarrow{\ t\to\infty\ }\ \lambda ,
+  \end{equation}
+  increasing for $k>1$ (ageing: the longer a star has been in the phase, the likelier it is to leave), decreasing
+  for $k<1$; mean $k/\lambda$.
+\end{itemize}
+So the rate $\lambda$ and shape $k$ describe \emph{how stars leave a phase}. A pulsation period is not a waiting
+time, so a Gamma distribution \emph{of the period} has no such reading by itself.
+
+\subsection{From lifetimes to the periods we observe}
+What connects them is a snapshot. Stars enter the phase at a rate that is constant over its short duration
+(Sec.~\ref{sec:counts}); then the number of stars observed at age $a$ in the phase is proportional to the
+fraction that has not yet left,
+\begin{equation}
+n(a)\propto S(a),
+\end{equation}
+the \emph{survival function}, not the lifetime density $f$. If an observable grows monotonically with $a$ (a
+\emph{clock}: the luminosity, and with it the period, along the TP-AGB), its distribution in the sample is
+\begin{equation}
+p(x)\propto S\big(a(x)\big)\,\Big|\frac{\dd a}{\dd x}\Big| .
+\label{eq:clock}
+\end{equation}
+A simple example: if $\ln L$ grows linearly with age in the phase, $\ln L=\ln L_0+ca$, and the period follows a
+period--luminosity relation $\ln P=\ln P_0+b\ln(L/L_0)$, then $\ln P$ is linear in $a$ and
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item a constant hazard gives $p(\ln P)\propto\exp[-\lambda(\ln P-\ln P_0)/(bc)]$: an exponential in $\ln P$, a power
+  law $p(P)\propto P^{-1-\lambda/(bc)}$ above $P_0$;
+\item a Gamma lifetime gives $p(\ln P)\propto\Gamma(k,\lambda a)/\Gamma(k)$ with $a=(\ln P-\ln P_0)/(bc)$: flat at first, then
+  falling: the ageing shows as a shoulder.
+\end{itemize}
+In both cases the \emph{shape} of the period distribution along a sequence measures the hazard, and its
+normalisation, through Eq.~\eqref{eq:counts}, the lifetime. Neither is a Gamma or a log-normal in $P$.
+
+\subsection{Where a log-normal belongs}
+At fixed luminosity and pulsation mode, the period of a radial mode scales roughly as $P\propto
+R^{3/2}M^{-1/2}$ (the dynamical time). Star-to-star differences in mass, radius and metallicity enter
+multiplicatively, so the spread of $\ln P$ about a sequence is a sum of small terms: close to Gaussian, a
+log-normal in $P$. That is the natural form for the \emph{scatter about a sequence}, as it is for the scatter
+of $\numax$ about its scaling relation in our model now.
+
+\begin{takeaway}
+Neither a Gamma nor a log-normal is ``the'' period distribution. A principled period prior has three
+parts: (i) a lifetime model of the phase, exponential or Gamma, whose hazard is the target, entering through
+the survival function $S$; (ii) a clock relating age in the phase to luminosity and period (stellar tracks,
+pulsation models); (iii) log-normal scatter about each period--luminosity sequence. Gamma versus exponential is
+then a scientific question with an observable signature (a shoulder in the distribution along a sequence, and
+in the luminosity function above the TRGB), and the period distribution of a whole sample is a mixture over
+phases, modes, masses and the star-formation history, not a single family. For the per-star grids nothing
+changes: any such prior is a reweighting of the stored cells.
+\end{takeaway}
+
+%======================================================================
+\section{Requirements on the model}\label{sec:requirements}
+
+\paragraph{1. Population layer.} Stellar population synthesis as in Eq.~\eqref{eq:popsynth}: isochrones that
+include the TP-AGB (PARSEC/COLIBRI type), an IMF, a star-formation and metallicity history; the evolutionary
+phase as each star's latent class; the TP-AGB lifetime (or the mass-loss and dredge-up that set it) as the
+target parameters, the star-formation history marginalised.
+
+\paragraph{2. Variability given phase.} Per-phase distributions of regime, periods, amplitudes and coherence:
+period--luminosity sequences with log-normal scatter, tied to mass through pulsation models; the lifetime
+clock of Sec.~\ref{sec:period}; the solar-like scaling relations anchored at low luminosity (Kepler, TESS, cluster
+giants) and the sequences at high luminosity (OGLE in the Magellanic Clouds). The three observational
+classes become regimes within phases.
+
+\paragraph{3. Per-star likelihood.} What the TP-AGB brings, some of which D10 set aside:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item several simultaneous modes (OSARGs pulsate on several sequences at once);
+\item long secondary periods;
+\item large, non-sinusoidal amplitudes (Miras): harmonics, or modelling in magnitudes rather than linearised
+  relative flux;
+\item colour variability: band ratios that depend on $T_{\rm eff}$ and change strongly for cool, molecule-rich
+  atmospheres;
+\item the baseline: DR4's $\approx5.5$\,yr resolves periods up to $\approx1000$\,d, long secondary periods only partly.
+\end{itemize}
+
+\paragraph{4. Instrument and data.} Bolometric luminosities (Gaia parallaxes with infrared photometry from
+2MASS/WISE); C/O from Gaia XP spectra (carbon stars are identifiable there); per-transit errors and
+systematics of bright, very red, large-amplitude sources.
+
+\paragraph{5. Selection.} An explicit selection function in the population likelihood: Gaia's completeness
+(\code{gaiaunlimited}, already a dependency), crowding, parallax quality, and dust. The dustiest TP-AGB stars,
+in the superwind phase that dominates the lifetime question, fade out of Gaia's optical bands; either model
+their selection with infrared data, or state which part of the TP-AGB the measurement constrains.
+
+\paragraph{6. Statistics.} The class fractions are now phase fractions, the quantity of interest, so the
+calibration of Sec.~6 of \code{notes/evidence.tex} becomes central: within the model (self-challenge drawn from it)
+and outside it (wrong star-formation histories, wrong pulsation relations, other variability), measured on
+the lifetime itself, with the volume effect acting through the prior-dominated stars.
+
+\paragraph{7. Validation data.} OGLE's long-period-variable catalogues (periods and classifications, the
+Magellanic Clouds); Kepler and TESS red giants (seismic masses); Gaia DR3's long-period variables; cluster
+AGB stars of known age.
+
+%======================================================================
+\section{Where to measure it}\label{sec:sample}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+& Milky Way, local volume & Magellanic Clouds \\
+\midrule
+distance & parallaxes (good nearby) & known, one per cloud \\
+star-formation history, $Z$ & a mixed field: a Galaxy model, or a local history from Gaia & measured from colour--magnitude diagrams \\
+validation & Kepler/TESS seismic giants (masses) & OGLE: tens of thousands of classified AGB variables \\
+difficulty & extinction, a heterogeneous population & faint (TRGB near $G\approx15$--16), crowding: blending matters more \\
+relation to Roman & weak & strong: a resolved-galaxy measurement \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The Magellanic Clouds are where TP-AGB lifetimes have traditionally been calibrated and the natural
+rehearsal for Roman; the Milky Way sample is where Gaia's parallaxes and our current focus (bright luminous
+giants) are strongest.
+
+\paragraph{A staged path.}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Variability along the giant branch} (DR4, Milky Way): in a sample chosen without regard to
+  variability, the population distribution of variability regimes, periods and amplitudes as a function of
+  luminosity and temperature, with calibrated false alarms. Close to what we have; its outputs are the inputs
+  of step 2.
+\item \textbf{Phases and lifetimes} (Magellanic Clouds first): the phase layer, the selection function, the
+  lifetime clock; OGLE to validate.
+\item \textbf{Roman}: the same machinery in many galaxies.
+\end{enumerate}
+
+\begin{openq}{decisions}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item The first sample: Milky Way (step 1), Magellanic Clouds, or both.
+\item Whether step 1 extends the per-star likelihood now (several modes, long secondary periods, large
+  amplitudes) or first measures how far the current classes go.
+\item Isochrones and pulsation models to adopt (PARSEC/COLIBRI, Trabucchi's pulsation models), and which
+  parameters to free.
+\item Extra data per star (infrared photometry, XP spectra) and when to bring them in.
+\end{enumerate}
+\end{openq}
+
+\paragraph{References} (the ones cited, from memory: check before quoting). Girardi \& Marigo 2007, A\&A 462,
+237; Kiss \& Bedding 2003, MNRAS 343, L79; Maraston 2005, MNRAS 362, 799; Mosser et al.\ 2013, A\&A 559, A137;
+Pastorelli et al.\ 2019, MNRAS 485, 5666; Pastorelli et al.\ 2020, MNRAS 498, 3283; Rosenfield et al.\ 2014, ApJ
+790, 22; Soszyński et al.\ (OGLE-III LPV catalogues, 2009 onwards); Stello et al.\ 2014, ApJ 788, L10; Trabucchi
+et al.\ 2017, ApJ 847, 139; Trabucchi et al.\ 2019, MNRAS 482, 929; Wood et al.\ 1999, IAU Symp.\ 191, 151.
+Further pointers from the discussions of 2026-11-10, not yet read: recent comparisons of AGB/RGB count
+predictions, an age--mass analysis of AGB stars from the period--luminosity diagram, and a review of
+long-period variables.
+
+\end{document}
