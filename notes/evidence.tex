@@ -32,11 +32,14 @@
 \newcommand{\T}{^{\sf T}}
 \newcommand{\Z}{\mathcal{Z}}
 \newcommand{\logU}{\log\mathcal{U}}
+\newcommand{\E}{\mathbb{E}}
 
 \newtcolorbox{physics}{colback=orange!5, colframe=orange!60!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Physical motivation}
 \newtcolorbox{decision}[1]{colback=green!4, colframe=green!35!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Decision: #1}
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
 \newtcolorbox{codebox}{colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=In the code}
 \newtcolorbox{openq}[1]{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
@@ -545,6 +548,112 @@ Evidences separate models only where their likelihoods differ.
 Within the one-mode model there is no overlap between classes left: coherent, stochastic and red noise
 are posterior labels. Where the likelihoods of two classes agree, $P(k\mid y)$ is set by the priors and the
 $\pi_k$, and the decision is flagged as prior-dominated (DP12).
+
+%======================================================================
+\section{From per-star evidences to the population: volume, misspecification, and Jeffreys}\label{sec:population}
+
+The evidences of this note are per star. What the project wants is population quantities: the fraction
+of stars in each class, and the distributions of $\numax$, $\Delta\nu$, linewidths and amplitudes within each.
+This section asks what fixed per-star evidences can and cannot carry into that inference, and what that
+means for the Jeffreys prior of the one-mode class (Sec.~\ref{sec:jeffreys}). The short answer: the
+prior-volume effect and misspecification are harder than ``choose a good per-star prior'', and Jeffreys'
+prior is a sensible \emph{interim} prior for computing per-star grids, but not a population distribution.
+
+\subsection{The population likelihood}
+With class fractions $f_c$ and within-class population distributions $p(\theta\mid c,\Lambda)$ (of frequency,
+linewidth, amplitude, and the stellar relations), the stars' data are a mixture,
+\begin{equation}
+p(\{y_i\}\mid f,\Lambda)=\prod_i\sum_c f_c\,\Z_{ic}(\Lambda),\qquad
+\Z_{ic}(\Lambda)=\int p(y_i\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta,
+\label{eq:popmix}
+\end{equation}
+and its EM step is $\gamma_{ic}\propto f_c\Z_{ic}$, $f_c\leftarrow\langle\gamma_{ic}\rangle_i$. The evidences are not fixed numbers here:
+they change as $\Lambda$ is learned. Per-star class probabilities computed with interim priors
+(Sec.~\ref{sec:integration}) are therefore provisional, and they do not determine the population fractions
+by themselves.
+
+\subsection{The volume effect does not go away; it moves to the ambiguous stars}
+Prior volume enters every evidence through the prior's normalisation. In the simplest case,
+$y\mid a\sim\N(a,s^2)$ with a uniform prior of width $W$ on $a$ and $y$ well inside it, $\Z\approx1/W$: ten
+times the width, a tenth of the evidence, with the posterior barely changed. Jeffreys' prior is no
+exception: its normalisation is the number $N$ of distinguishable models in the domain, and a class with
+it pays $\approx\ln N$ (Sec.~\ref{sec:volume}). Two consequences for Eq.~\eqref{eq:popmix}:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Rescaling a class's evidences moves only the ambiguous stars.} Multiplying every $\Z_{ic}$ of class
+  $c$ by $k$ is the same as multiplying $f_c$ by $k$ in the responsibilities: a star with $|\log B|\gg|\log k|$
+  between its classes keeps $\gamma_{ic}\approx0$ or 1; a star whose evidences are comparable moves. The
+  fitted fractions are therefore biased by the volume term through the prior-dominated stars, the ones DP12
+  flags, and not through the confidently classified ones.
+\item \textbf{With Jeffreys, the volume term depends on how the star was observed.} $N$ grows with the baseline,
+  the number of transits and the signal-to-noise: for the typical star of study~12, $\ln N\approx\jeffLogNRef$ at
+  the reference amplitude and $\jeffLogNLow$ at a quarter of it. A better-observed star pays a larger Occam
+  factor for the one-mode class, for the same astrophysics; a class fraction inferred with fixed Jeffreys
+  evidences would partly track the observing conditions. Used as a population distribution, Jeffreys'
+  prior says ``stars fill the space of distinguishable light curves uniformly'', an assumption that changes
+  with the cadence and the errors.
+\end{itemize}
+Jeffreys' prior is invariant under reparametrisation; it does not make population inference unbiased.
+The two properties are different.
+
+\subsection{Misspecification is absorbed by the fractions}
+If the within-class distributions are wrong (an amplitude relation off, linewidths of the wrong
+shape, a variability component the model lacks), the population posterior still concentrates as the
+number of stars grows, but on the parameters closest to the truth in Kullback--Leibler divergence
+(Kleijn \& van der Vaart 2012): the class fractions can compensate for wrong within-class distributions,
+precisely estimated and physically wrong. More stars do not fix it.
+
+\subsection{The boundaries are not regular}
+At zero amplitude the frequency and linewidth of a mode are unidentifiable: the one-mode class contains
+the constant one at $\sigma=0$, where the Fisher information in $(\nu,\Gamma)$ vanishes. Our Jeffreys prior is
+taken at a reference amplitude to stay away from that point, which brings in another scale chosen by
+hand. Jeffreys priors of mixture weights and of components that can coincide are known to be improper,
+and can give improper posteriors (Grazian \& Robert 2018). So Jeffreys' prior is not a principled answer
+at the population level either; a prior on the population's parameters would have to be derived from the
+population likelihood, selection included, not assembled from per-star Jeffreys priors.
+
+\subsection{What the design already gives, and what it needs}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Learn the within-class populations with the fractions} (M5b, DP7, DP8): $\Lambda$ includes the
+  one-mode class's distribution over $(\ln\nu,\ln\Gamma)$, its edge masses and its amplitudes, flexible enough
+  to follow the data. The volume being averaged over is then an explicit, inferable population
+  assumption instead of a fixed one.
+\item \textbf{Reweighting is exact on our grids.} \code{LikelihoodGrid} keeps each cell's likelihood $L_c$ and its
+  interim mass $w^{(0)}_c$ apart (design D7), so for any $\Lambda$
+  \begin{equation}
+  \Z_{ic}(\Lambda)=\sum_{\rm cells}p(\theta_c\mid c,\Lambda)\,{\rm vol}_c\,L_c ,
+  \end{equation}
+  the grid version of the importance-reweighting identity $\Z(\Lambda)=\Z^{(0)}\,\E_{p_0}[p(\theta\mid\Lambda)/\pi_0(\theta)]$,
+  without sampling noise, with every alias in the grid, as long as the grid covers the support of the
+  populations considered. The interim prior then only has to put cells where the data can tell models
+  apart, which is what Jeffreys' prior is good at.
+\item \textbf{The amplitude needs one more step.} The amplitude's prior is inside $L_c$ (integrated by Laplace).
+  The grid stores each cell's Laplace centre $\hat u_c$ and width $H_c^{-1/2}$, so a Gaussian amplitude
+  population in $\ln\sigma$ can replace the interim one analytically: the integrand is Gaussian in $u$, and the
+  ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
+  the integrand on a grid in $u$.
+\item \textbf{Selection.} Conditioning on the selected sample divides Eq.~\eqref{eq:popmix} by
+  $\alpha(f,\Lambda)^N$, $\alpha=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta$ (Mandel, Farr \& Gair
+  2019). DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not
+  on variability, so $\alpha$ should depend little on $(f,\Lambda)$; the exceptions to check are large-amplitude
+  variables whose mean $G$ and colour move with their variability.
+\item \textbf{Two kinds of calibration} (M5.6): \emph{within} the hierarchy (data drawn from the model's own
+  priors, including the per-star Jeffreys draws of the self-challenge), which tests the computation; and
+  \emph{outside} it (the broad one-mode generator, displaced scaling relations, other amplitude
+  distributions, the misspecified sinusoids and long secondary periods, other noise), which tests the
+  bias. Both measured on population quantities, with recovery and interval coverage as the number of
+  stars grows.
+\end{itemize}
+
+\begin{takeaway}
+Jeffreys' prior is kept as the one-mode class's \emph{interim} prior for computing per-star grids: it places
+cells and mass where the data can tell models apart, and the grids can be reweighted to any population
+distribution afterwards. It is not the population distribution, and per-star class probabilities computed
+with it are provisional. The population's within-class distributions are learned with the class fractions
+(M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
+amplitude prior's width; DP9) and is expected to act through the prior-dominated stars; misspecification is
+measured by simulations outside the hierarchy. A conclusion about the population is reported only if it
+survives those.
+\end{takeaway}
 
 %======================================================================
 \section{What it costs, and what a GPU changes}\label{sec:cost}
