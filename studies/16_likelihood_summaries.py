@@ -21,15 +21,23 @@ from the same proposal, with its own estimate of Z₀ (so its Monte Carlo error 
 Population priors whose reweighted reference has N_eff < 300 are left out for that star. Its evidence under any population prior is
 Z(Λ) = Z₀ Σ w r / Σ w with r = p(u | Λ) / p₀(u).
 
-Summaries q̂ of the posterior under p₀, fitted to the reference's weighted points by EM, per region, one
-component per peak (peaks: the heaviest scan cells at least 0.05 apart in u, up to 6 per region):
-Gaussian, and Student-t with 4 degrees of freedom. Estimators of log Z(Λ):
+Summaries q̂ of the posterior under p₀, fitted to the per-star set by EM:
 
-  points        1000 posterior points resampled from the reference, log Z₀ + log mean r + Var(r)/(2 M r̄²)
-  summary       log Z₀ + log E_q̂[r]                    (a variational approximation: no likelihood calls)
-  + CV, M       the control variate (unbiased; M likelihood calls): M(1 − ε) draws φ from q̂ and Mε from p₀
-                (ε = 0.02, fixed proportions), w = L p₀ / (Z₀ q̂_d) with q̂_d = (1 − ε) q̂ + ε p₀, and
-                Z/Z₀ = E_q̂[r] + (1 − ε) mean_q̂((w − 1/(1 − ε)) r) + ε mean_p₀(w r)
+    q̂ = a p₀ + (1 − a) Σ_r m_r q_r,
+
+a prior component of weight a (it follows a flat posterior and covers every tail), and per region a mixture
+q_r with one component per peak (peaks: the heaviest scan cells at least 0.05 apart in u, up to 6 per
+region), a, m_r and the mixtures fitted jointly; a is set to 0 unless the prior component improves the
+weighted log-likelihood by 2 nats. Two families for q_r: Gaussian, and Student-t with ν chosen
+per region from {3, 6, 12, ∞} by weighted likelihood. Estimators of log Z(Λ):
+
+  points        1000 posterior points resampled from the per-star set, log Z₀ + log mean r + Var(r)/(2 M r̄²)
+  summary       log Z₀ + log((1 − a) E_peaks[r] + a)     (a variational approximation; E_p₀[r] = 1)
+  + CV, M       the control variate, by stratum (unbiased; M likelihood calls): M(1 − a) draws from the
+                peaks, M a from p₀ (at least 2), w = L p₀ / (Z₀ q̂), and
+                Z/Z₀ = (1 − a)[mean(w r) − β(mean(r) − E_peaks[r])] + a mean_p₀(w r),
+                β = Cov(w r, r)/Var(r) over the peak draws (the regression coefficient: it falls back to
+                plain importance sampling where the summary does not help)
 
 E_q̂[r] is a mean over 2^13 draws from q̂ (free: no likelihood). Population priors Λ: truncated normals in
 ln P (coherent, resolved) and ln t (red noise), a truncated normal in ln Q, regime fractions; a family of 9.
@@ -67,8 +75,7 @@ REGIONS = ("coherent", "red noise", "resolved")
 DIM = (1, 1, 2)
 N_REF, N_FIT, N_POINTS, K_FREE, N_SEEDS = 2**15, 2**13, 1000, 2**13, 6
 CV_M = (100, 300)
-DEFENSIVE_REF, DEFENSIVE_CV = 0.05, 0.02
-T_DF = 4.0
+DEFENSIVE_REF = 0.05
 METHODS = (["points 1000"] + [f"{fam}" for fam in ("Gaussian", "Student-t")]
            + [f"{fam} + CV {m}" for fam in ("Gaussian", "Student-t") for m in CV_M])
 
@@ -308,16 +315,17 @@ def reference(cells, logl, loglike, rng, n):
 
 
 # ---------------------------------------------------------------- mixtures
-def log_component(kind, x, mu, cov):
+def log_component(x, mu, cov, df):
+    """log density of a Gaussian (df = inf) or Student-t component."""
     d = x.shape[1]
     L = np.linalg.cholesky(cov)
     z = np.linalg.solve(L, (x - mu).T).T
     m = np.sum(z**2, axis=1)
     logdet = 2 * np.sum(np.log(np.diag(L)))
-    if kind == "Gaussian":
+    if not np.isfinite(df):
         return -0.5 * (m + logdet + d * np.log(2 * np.pi))
-    return (gammaln((T_DF + d) / 2) - gammaln(T_DF / 2) - 0.5 * d * np.log(T_DF * np.pi) - 0.5 * logdet
-            - 0.5 * (T_DF + d) * np.log1p(m / T_DF))
+    return (gammaln((df + d) / 2) - gammaln(df / 2) - 0.5 * d * np.log(df * np.pi) - 0.5 * logdet
+            - 0.5 * (df + d) * np.log1p(m / df))
 
 
 def peak_starts(cells, logl, region, max_k=6, min_sep=0.05, min_frac=1e-3):
@@ -336,8 +344,8 @@ def peak_starts(cells, logl, region, max_k=6, min_sep=0.05, min_frac=1e-3):
     return np.array(chosen)
 
 
-def fit_mixture(kind, x, w, starts, iters=80):
-    """Weighted EM for a Gaussian or Student-t (ν = 4) mixture, started at the scan's peaks."""
+def fit_mixture(df, x, w, starts, iters=80):
+    """Weighted EM for a Gaussian (df = inf) or Student-t mixture, started at the given centres."""
     w = w / w.sum()
     d = x.shape[1]
     lab = np.argmin(((x[:, None, :] - starts[None]) ** 2).sum(-1), axis=1)
@@ -347,34 +355,36 @@ def fit_mixture(kind, x, w, starts, iters=80):
     pis = np.empty(K)
     floor = 1e-10 * np.eye(d)
     for k in range(K):
-        s = lab == k
-        ww = w[s] if s.any() else np.array([1.0])
-        xx = x[s] if s.any() else starts[k:k + 1]
+        sel = lab == k
+        ww = w[sel] if sel.any() and w[sel].sum() > 0 else None
+        xx = x[sel] if ww is not None else starts[k:k + 1]
+        ww = ww if ww is not None else np.array([1.0])
         pis[k] = max(ww.sum(), 1e-12)
         mu[k] = np.average(xx, axis=0, weights=ww)
         cov[k] = np.atleast_2d(np.cov(xx.T, aweights=ww, bias=True)) + floor + 1e-6 * np.eye(d)
+    pis = pis / pis.sum()
     for _ in range(iters):
-        lc = np.stack([np.log(pis[k]) + log_component(kind, x, mu[k], cov[k]) for k in range(K)], 1)
+        lc = np.stack([np.log(pis[k]) + log_component(x, mu[k], cov[k], df) for k in range(K)], 1)
         resp = np.exp(lc - logsumexp(lc, axis=1, keepdims=True)) * w[:, None]
         for k in range(K):
             rk = resp[:, k]
             if rk.sum() < 1e-12:
                 continue
-            if kind == "Gaussian":
-                uk = np.ones_like(rk)
-            else:
+            if np.isfinite(df):
                 z = np.linalg.solve(np.linalg.cholesky(cov[k]), (x - mu[k]).T).T
-                uk = (T_DF + d) / (T_DF + np.sum(z**2, axis=1))
+                uk = (df + d) / (df + np.sum(z**2, axis=1))
+            else:
+                uk = np.ones_like(rk)
             mu[k] = (rk * uk) @ x / (rk * uk).sum()
             dx = x - mu[k]
             cov[k] = (dx * (rk * uk)[:, None]).T @ dx / rk.sum() + floor
             pis[k] = rk.sum()
         pis = pis / pis.sum()
-    return dict(kind=kind, pis=pis, mu=mu, cov=cov)
+    return dict(df=df, pis=pis, mu=mu, cov=cov)
 
 
 def mixture_logpdf(m, x):
-    return logsumexp(np.stack([np.log(m["pis"][k]) + log_component(m["kind"], x, m["mu"][k], m["cov"][k])
+    return logsumexp(np.stack([np.log(m["pis"][k]) + log_component(x, m["mu"][k], m["cov"][k], m["df"])
                                for k in range(len(m["pis"]))], 1), axis=1)
 
 
@@ -382,51 +392,107 @@ def mixture_draw(m, n, rng):
     d = m["mu"].shape[1]
     k = rng.choice(len(m["pis"]), n, p=m["pis"])
     z = rng.standard_normal((n, d))
-    if m["kind"] == "Student-t":
-        z = z / np.sqrt(rng.chisquare(T_DF, n) / T_DF)[:, None]
+    if np.isfinite(m["df"]):
+        z = z / np.sqrt(rng.chisquare(m["df"], n) / m["df"])[:, None]
     L = np.linalg.cholesky(m["cov"])
     return m["mu"][k] + np.einsum("nij,nj->ni", L[k], z)
 
 
+DF_CHOICES = {"Gaussian": (np.inf,), "Student-t": (3.0, 6.0, 12.0, np.inf)}
+
+
 class Summary:
-    """q̂ over the three regions: region masses and a mixture per region; the defensive version."""
+    """q̂ = a p₀ + (1 − a) Σ_r m_r q_r: a prior component of weight a, and per region r a mixture q_r
+    (one component per peak) of mass m_r; a and the peak mixtures fitted jointly by EM on the weighted
+    set. For the Student-t family each region's ν is chosen from DF_CHOICES by weighted likelihood."""
 
-    def __init__(self, kind, ref, cells, logl):
-        lz = {r: logsumexp(v["logw"]) for r, v in ref.items()}
-        tot = logsumexp(list(lz.values()))
-        self.mass = {r: float(np.exp(lz[r] - tot)) for r in ref}
-        self.mix = {}
-        for r, v in ref.items():
-            if self.mass[r] < 1e-8:
-                continue
-            starts = peak_starts(cells, logl, r)
-            if len(starts) == 0:
-                starts = v["u"][np.argmax(v["logw"])][None]
-            self.mix[r] = fit_mixture(kind, v["u"], np.exp(v["logw"] - v["logw"].max()), starts)
-        m = sum(self.mass[r] for r in self.mix)
-        self.mass = {r: self.mass[r] / m for r in self.mix}
+    def __init__(self, kind, fit, cells, logl, outer=6):
+        self.kind = kind
+        regs = list(fit)
+        u = {r: fit[r]["u"] for r in regs}
+        lw = np.concatenate([fit[r]["logw"] for r in regs])
+        w = {r: np.exp(fit[r]["logw"] - lw.max()) for r in regs}
+        starts = {}
+        for r in regs:
+            st = peak_starts(cells, logl, r)
+            starts[r] = st if len(st) else u[r][np.argmax(fit[r]["logw"])][None]
+        self.a = 0.1
+        keep = {r: np.ones(len(u[r])) for r in regs}         # 1 − responsibility of the prior
+        for it in range(outer):
+            tot = sum((w[r] * keep[r]).sum() for r in regs)
+            self.mass = {r: (w[r] * keep[r]).sum() / tot for r in regs}
+            self.mix = {}
+            for r in regs:
+                if self.mass[r] < 1e-8:
+                    continue
+                ww = w[r] * keep[r]
+                best = None
+                for df in DF_CHOICES[kind] if it == outer - 1 else DF_CHOICES[kind][-1:]:
+                    m = fit_mixture(df, u[r], ww, starts[r] if it == 0 else self.mix_prev[r]["mu"]
+                                    if r in getattr(self, "mix_prev", {}) else starts[r])
+                    score = np.sum(ww * mixture_logpdf(m, u[r]))
+                    if best is None or score > best[0]:
+                        best = (score, m)
+                self.mix[r] = best[1]
+            self.mix_prev = self.mix
+            m_all = sum(self.mass[r] for r in self.mix)
+            self.mass = {r: self.mass[r] / m_all for r in self.mix}
+            num, den = 0.0, 0.0                               # EM step for a
+            for r in regs:
+                lp = np.full(len(u[r]), log_p0(r))
+                lq = self.log_peaks(r, u[r])
+                with np.errstate(divide="ignore"):
+                    la = np.log(self.a) + lp
+                lb = np.log1p(-self.a) + lq
+                resp = np.exp(la - np.logaddexp(la, lb))
+                keep[r] = 1 - resp
+                num += (w[r] * resp).sum()
+                den += w[r].sum()
+            self.a = float(np.clip(num / den, 0.0, 0.999))     # 0 allowed: coverage is the CV's prior stratum
+        # keep the prior component only if it earns 2 nats of weighted log-likelihood (weights scaled to the
+        # set's effective size); a tiny a the data cannot fix would otherwise dominate distant populations
+        wall = np.concatenate([w[r] for r in regs])
+        scale = wall.sum() / (wall**2).sum()
+        lp = np.concatenate([np.full(len(u[r]), log_p0(r)) for r in regs])
+        lq = np.concatenate([self.log_peaks(r, u[r]) for r in regs])
+        use = scale * wall > 1e-6                            # points that carry weight
+        with np.errstate(divide="ignore", invalid="ignore"):
+            d = np.logaddexp(np.log(self.a) + lp[use], np.log1p(-self.a) + lq[use]) - lq[use]
+        gain = np.sum((scale * wall[use]) * np.where(np.isfinite(d), d, 50.0))
+        if not gain > 2.0:
+            self.a = 0.0
 
-    def logpdf(self, r, u, defensive=0.0):
-        q = (np.log(self.mass[r]) + mixture_logpdf(self.mix[r], u)) if r in self.mix else np.full(len(u), -np.inf)
-        if defensive:
-            p0 = np.where(inside(r, u), log_p0(r), -np.inf)
-            q = np.logaddexp(np.log1p(-defensive) + q, np.log(defensive) + p0)
-        return q
+    def log_peaks(self, r, u):
+        if r not in self.mix:
+            return np.full(len(u), -np.inf)
+        return np.log(self.mass[r]) + mixture_logpdf(self.mix[r], u)
 
-    def draw(self, n, rng, defensive=0.0):
-        """Draws by region: {r: u}; with the defensive part, from (1−ε) q̂ + ε p₀."""
+    def logpdf(self, r, u, a=None):
+        """log q̂ at points of region r (the prior part is zero outside the box)."""
+        a = self.a if a is None else a
+        p0 = np.where(inside(r, u), log_p0(r), -np.inf)
+        with np.errstate(divide="ignore"):
+            return np.logaddexp(np.log(a) + p0, np.log1p(-a) + self.log_peaks(r, u))
+
+    def draw_peaks(self, n, rng):
         regions = list(self.mix)
-        n_def = rng.binomial(n, defensive) if defensive else 0
-        k = rng.choice(len(regions), n - n_def, p=[self.mass[r] for r in regions])
-        out = {r: [mixture_draw(self.mix[r], int((k == i).sum()), rng)] for i, r in enumerate(regions)}
-        if n_def:
-            kr = rng.choice(3, n_def, p=FRACTIONS)
-            for r in range(3):
-                m = int((kr == r).sum())
-                if m:
-                    u = np.column_stack([rng.uniform(a, b, m) for a, b in box(r)])
-                    out.setdefault(r, []).append(u)
-        return {r: np.concatenate(v) for r, v in out.items() if sum(len(x) for x in v)}
+        k = rng.choice(len(regions), n, p=[self.mass[r] for r in regions])
+        out = {r: mixture_draw(self.mix[r], int((k == i).sum()), rng) for i, r in enumerate(regions)}
+        return {r: v for r, v in out.items() if len(v)}
+
+    @staticmethod
+    def draw_prior(n, rng):
+        kr = rng.choice(3, n, p=FRACTIONS)
+        out = {}
+        for r in range(3):
+            m = int((kr == r).sum())
+            if m:
+                out[r] = np.column_stack([rng.uniform(a, b, m) for a, b in box(r)])
+        return out
+
+    def describe(self):
+        return dict(a=self.a, df={REGIONS[r]: m["df"] for r, m in self.mix.items()},
+                    components={REGIONS[r]: len(m["pis"]) for r, m in self.mix.items()})
 
 
 # ---------------------------------------------------------------- estimators
@@ -472,22 +538,26 @@ def free_expectation(free, lam):
     return logsumexp(lr) - np.log(lr.size)
 
 
-def cv_estimate(free, cv_q, cv_d, eps, log_z0, lam):
-    """The control variate with a stratified defensive part (module docstring):
+def cv_estimate(e_peaks, cv_peaks, cv_prior, a, log_z0, lam):
+    """The control variate, by stratum (module docstring):
 
-        Z/Z₀ = E_q̂[r] + (1 − ε) mean_q̂((w − 1/(1 − ε)) r) + ε mean_p₀(w r),
+        Z/Z₀ = (1 − a) [mean_peaks(w r) − β (mean_peaks(r) − E_peaks[r])] + a mean_prior(w r),
 
-    w = posterior / ((1 − ε) q̂ + ε p₀); NaN if the sum is not positive."""
-    def mean_term(cv, shift):
-        terms = []
+    w = posterior / q̂, β = Cov(w r, r) / Var(r) over the peak stratum (the regression coefficient; it falls
+    to the plain importance-sampling mean when the summary does not help). NaN if the sum is not positive."""
+    def wr_r(cv):
+        wr, rr = [], []
         for r, v in cv.items():
             lr = log_r(r, v["u"], lam)
-            rr = np.where(np.isfinite(lr), np.exp(lr), 0.0)
-            terms.append((np.exp(v["logw"]) - shift) * rr)
-        return np.mean(np.concatenate(terms)) if terms else 0.0
-    val = np.exp(free_expectation(free, lam)) + (1 - eps) * mean_term(cv_q, 1 / (1 - eps))
-    if eps > 0:
-        val += eps * mean_term(cv_d, 0.0)
+            x = np.where(np.isfinite(lr), np.exp(lr), 0.0)
+            wr.append(np.exp(v["logw"]) * x)
+            rr.append(x)
+        return (np.concatenate(wr), np.concatenate(rr)) if wr else (np.zeros(0), np.zeros(0))
+    wr, rr = wr_r(cv_peaks)
+    beta = np.cov(wr, rr, bias=True)[0, 1] / rr.var() if rr.size > 2 and rr.var() > 0 else 0.0
+    peaks = wr.mean() - beta * (rr.mean() - e_peaks)
+    wr0, _ = wr_r(cv_prior)
+    val = (1 - a) * peaks + (a * wr0.mean() if wr0.size else 0.0)
     return log_z0 + np.log(val) if val > 0 else np.nan
 
 
@@ -518,44 +588,50 @@ def analyse(args):
     out["region_mass"] = {REGIONS[r]: float(np.exp(logsumexp(v["logw"]) - logsumexp(lw_all)))
                           for r, v in ref.items()}
     summaries = {kind: Summary(kind, fit_set, cells, logl) for kind in ("Gaussian", "Student-t")}
-    out["n_components"] = {k: {REGIONS[r]: len(m["pis"]) for r, m in s.mix.items()} for k, s in summaries.items()}
+    out["summaries"] = {k: s.describe() for k, s in summaries.items()}
     # the posterior's marginal in ln P (ln t for red noise), reference against each summary
     bins = np.linspace(*P_BOX, 161)
     for r, v in ref.items():
         h, _ = np.histogram(v["u"][:, 0], bins, weights=np.exp(v["logw"] - logsumexp(lw_all)))
         dens = {"reference": h / np.diff(bins)}
         x = 0.5 * (bins[1:] + bins[:-1])
-        for kind, s in summaries.items():
+        for kind, s in summaries.items():           # q̂'s marginal: the peaks, and the prior's flat part
+            prior = s.a * FRACTIONS[r] / (P_BOX[1] - P_BOX[0])
+            peaks = 0.0
             if r in s.mix:
                 m = s.mix[r]
-                mm = dict(kind=kind, pis=m["pis"], mu=m["mu"][:, :1], cov=m["cov"][:, :1, :1])
-                dens[kind] = s.mass[r] * np.exp(mixture_logpdf(mm, x[:, None]))
+                mm = dict(df=m["df"], pis=m["pis"], mu=m["mu"][:, :1], cov=m["cov"][:, :1, :1])
+                peaks = (1 - s.a) * s.mass[r] * np.exp(mixture_logpdf(mm, x[:, None]))
+            dens[kind] = np.full_like(x, prior) + peaks
         out["marginals"][REGIONS[r]] = (x, dens)
     for seed in range(N_SEEDS // (4 if quick else 1)):
         srng = np.random.default_rng(SEED * 7 + seed)
         pts = resample(fit_set, N_POINTS, srng)
         est = {"points 1000": [points_estimate(pts, log_z0_fit, lam) for lam in lams]}
         for kind, s in summaries.items():
-            free = s.draw(K_FREE, srng)
-            est[kind] = [log_z0_fit + free_expectation(free, lam) for lam in lams]
+            free = s.draw_peaks(K_FREE, srng)
+            e_peaks = [np.exp(free_expectation(free, lam)) for lam in lams]
+            est[kind] = [log_z0_fit + np.log((1 - s.a) * e + s.a) for e in e_peaks]   # E_p₀[r] = 1
             for m in CV_M:
-                n_def = int(round(DEFENSIVE_CV * m))
-                eps = n_def / m                                   # exact stratum fractions
+                n_prior = max(2, int(round(s.a * m)))
+                a_eff = n_prior / m                               # exact stratum fractions
 
-                def weighted(draws, s=s, eps=eps):
+                def weighted(draws, s=s, a_eff=a_eff):
                     cv = {}
                     for r, u in draws.items():
                         ok = inside(r, u)
                         lw = np.full(len(u), -np.inf)
                         if ok.any():
-                            lw[ok] = loglike(r, u[ok]) + log_p0(r) - log_z0_fit - s.logpdf(r, u[ok], eps)
+                            lw[ok] = loglike(r, u[ok]) + log_p0(r) - log_z0_fit - s.logpdf(r, u[ok], a_eff)
                         cv[r] = dict(u=u, logw=lw)
                     return cv
-                cv_q = weighted(s.draw(m - n_def, srng))
-                cv_d = weighted(s.draw(n_def, srng, 1.0)) if n_def else {}
-                est[f"{kind} + CV {m}"] = [cv_estimate(free, cv_q, cv_d, eps, log_z0_fit, lam) for lam in lams]
+                cv_peaks = weighted(s.draw_peaks(m - n_prior, srng))
+                cv_prior = weighted(s.draw_prior(n_prior, srng))
+                # E_peaks[r] for the stratum's own q̂ (the peaks part does not depend on a)
+                est[f"{kind} + CV {m}"] = [cv_estimate(e, cv_peaks, cv_prior, a_eff, log_z0_fit, lam)
+                                           for e, lam in zip(e_peaks, lams)]
                 if m == max(CV_M):
-                    lw = np.concatenate([v["logw"] for v in list(cv_q.values()) + list(cv_d.values())])
+                    lw = np.concatenate([v["logw"] for v in list(cv_peaks.values()) + list(cv_prior.values())])
                     out["efficiency"].setdefault(kind, []).append(
                         float(np.exp(2 * logsumexp(lw) - logsumexp(2 * lw)) / lw.size))
         for k in METHODS:
@@ -672,7 +748,7 @@ def summarise(results):
         eff = {kk: np.mean(v) for kk, v in res["efficiency"].items()}
         print(f"{res['label']:22s} " + " ".join(f"{c:>15s}" for c in cells) +
               f"   eff G {eff.get('Gaussian', np.nan):.2f} t {eff.get('Student-t', np.nan):.2f}"
-              f"  ref neff min {min(res['ref_neff']):.0f}  K {res['n_components']}")
+              f"  ref neff min {min(res['ref_neff']):.0f}  {res['summaries']}")
     worst = {k: max(np.nanmax(np.abs(stats(r, k)[0])) for r in results if stats(r, k)[0].size) for k in METHODS}
     noise = {k: np.nanmedian([np.nanmedian(stats(r, k)[1]) for r in results]) for k in METHODS}
     for k in METHODS:
