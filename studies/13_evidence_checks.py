@@ -22,7 +22,17 @@ Checks, per star and class (mode, solar-like; constant is a single exact evaluat
                 parameters with the same priors and the same JAX likelihood (EM at every call); the
                 solar-like prior conditioned on every mode at a positive frequency, as the grid is
 
-Cached results: data/evidence_checks.pkl (--rerun). Figure e01; numbers \\ev... in notes/numbers.tex;
+The nu_max tail (figure e02, data/evidence_tail.pkl, --rerun-tail): on the strong coherent star, the
+solar-like likelihood as a function of nu_max, averaged over the other cell parameters with their prior
+masses,
+
+    l(nu_max) = log sum_{c, Gamma} w(c, Gamma) L(nu_max, c, Gamma) - log sum_{c, Gamma} w(c, Gamma),
+
+on the whole prior range and, in a narrow window around its peak, at a step of 0.0005 in ln nu_max; and the
+solar-like log Z for the tail truncated (the first version of the grid) and for tail steps 0.005-0.05,
+against nested sampling on the same star (NS_COHERENT_SOLAR, from the first nested run, 2026-11-11).
+
+Cached results: data/evidence_checks.pkl (--rerun). Figures e01, e02; numbers \\ev... in notes/numbers.tex;
 write-up in notes/evidence.tex (section "Checks: are the evidences right?").
 """
 import os
@@ -51,6 +61,9 @@ DEFAULT_GRID = dict(mode=dict(), solar=dict())
 FINE_GRID = dict(mode=dict(ln_step=0.15, oversample=2.0),
                  solar=dict(ln_step=0.0025, tail_step=0.005, n_linewidth=12, n_dnu_factor=9))
 WIDE_GRID = dict(mode=dict(), solar=dict(tail_width=6.0))
+TAIL_CACHE = DATA / "evidence_tail.pkl"
+TAIL_STEPS = (0.005, 0.01, 0.02, 0.05)
+NS_COHERENT_SOLAR = (883.50, 0.16)   # solar-like log Z by nested sampling, "coherent, strong" (2026-11-11)
 
 
 # ---------------------------------------------------------------- the stars
@@ -257,8 +270,123 @@ def run_all(rows):
         return pool.map(check_star, rows, chunksize=1)
 
 
+# ---------------------------------------------------------------- the nu_max tail
+def conditional_on_numax(g):
+    """l(nu_max): the cell likelihood averaged over (c, Gamma) with their prior masses (docstring)."""
+    numax = g.values[:, 0]
+    keys, inv = np.unique(numax, return_inverse=True)
+    num = np.full(keys.size, -np.inf)
+    den = np.full(keys.size, -np.inf)
+    np.logaddexp.at(num, inv, g.log_mass + g.log_likelihood)
+    np.logaddexp.at(den, inv, g.log_mass)
+    return keys, num - den
+
+
+def tail_diagnostic():
+    """The solar-like class on the strong coherent star across the nu_max prior (module docstring)."""
+    import dataclasses
+
+    from gaia_asteroseismology.population_inference.evidence_priors import class_priors
+    from gaia_asteroseismology.population_inference.population_model import default_population
+    from gaia_asteroseismology.star_inference.class_evidence import class_grid
+    from gaia_asteroseismology.star_inference.class_priors import solar_like_cells
+    make_set()
+    row = [r for r in targeted_rows(set_rows()[0]) if r["label"] == "coherent, strong"][0]
+    star = star_data(row)
+    solar, _ = class_priors(default_population(), row["L"], row["Teff"])
+    out = dict(log10_numax=solar.log10_numax, outlier_fraction=solar.outlier_fraction,
+               outlier_sd=solar.outlier_sd, constant=star.constant_loglike(), log_z={}, profiles={})
+    for label, kw in [("truncated", dict(tail_width=0.0))] + [(f"{h:g}", dict(tail_step=h))
+                                                             for h in TAIL_STEPS]:
+        g = class_grid(star, "solar_like", solar_like_cells(solar, **kw), solar.amplitude)
+        out["log_z"][label] = (g.log_evidence, int(g.values.shape[0]))
+        out["profiles"][label] = conditional_on_numax(g)
+        print(f"tail {label:10s} log Z {g.log_evidence:9.3f}", flush=True)
+    x, ll = out["profiles"][f"{TAIL_STEPS[0]:g}"]
+    peak = x[np.argmax(ll)]
+    # a narrow window at a step of 0.0005: a prior centred on the peak, no outlier component
+    zoom = dataclasses.replace(solar, log10_numax=(np.log10(peak), 0.01), outlier_fraction=0.0)
+    g = class_grid(star, "solar_like", solar_like_cells(zoom, width=4.0, ln_step=0.0005, tail_width=0.0),
+                   solar.amplitude)
+    out["zoom"] = conditional_on_numax(g)
+    out["signal_frequency"] = 0.0437                       # targeted_rows: ModeSignal(5 s_G, 0.0437, 0)
+    return out
+
+
+def tail_figure(d):
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    from gaia_asteroseismology.star_inference.class_priors import SolarLikePrior
+    apply_style()
+    mu, s = d["log10_numax"]
+    uhz = float(np.log10(per_day_to_microhertz(1.0)))
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4.6), gridspec_kw=dict(width_ratios=[1.5, 1, 0.8]))
+    # (a) the prior and the conditional likelihood across the whole range
+    ax = axes[0]
+    x, ll = d["profiles"][f"{TAIL_STEPS[0]:g}"]
+    lx = np.log10(x)
+    prior = SolarLikePrior((mu, s), None, d["outlier_fraction"], d["outlier_sd"])
+    ax.plot(lx + uhz, ll - d["constant"], color=COLORS[0], lw=1, label=r"$\ell(\nu_{\max}) - \log L_{\rm const}$")
+    ax.set_ylabel(r"$\ell(\nu_{\max})$ vs the constant class [nats]", color=COLORS[0])
+    ax.set_ylim(-60, max(ll - d["constant"]) + 30)
+    ax.axvspan(mu - 4 * s + uhz, mu + 4 * s + uhz, color="0.88", zorder=0,
+               label=r"old grid: $\pm4$ core widths")
+    ax.axvline(np.log10(d["signal_frequency"]) + uhz, color="k", ls=":", lw=1,
+               label="the star's coherent mode")
+    ax.set_xlabel(r"$\log_{10}\nu_{\max}$ [$\mu$Hz]")
+    ax2 = ax.twinx()
+    grid = np.linspace(lx.min(), lx.max(), 600)
+    ax2.semilogy(grid + uhz, prior.log10_numax_density(grid), color=COLORS[2], lw=1.6)
+    core = (1 - d["outlier_fraction"]) * norm.pdf(grid, mu, s)
+    ax2.semilogy(grid + uhz, np.maximum(core, 1e-12), color=COLORS[2], lw=1, ls="--")
+    ax2.set_ylim(1e-4, 30)
+    ax2.set_ylabel(r"prior density of $\log_{10}\nu_{\max}$", color=COLORS[2])
+    ax.legend(fontsize=8, loc="upper left")
+    ax.set_title(r"(a) the fit puts $\nu_{\max}$ on the mode, in the tail")
+    # (b) the spikes near the peak, and where each tail step puts its nodes
+    ax = axes[1]
+    xz, lz = d["zoom"]
+    ref = lz.max()
+    ax.plot(np.log(xz), lz - ref, color="0.3", lw=1, label=r"$\ell$ at step 0.0005")
+    for k, h in enumerate(TAIL_STEPS):
+        xs, ls = d["profiles"][f"{h:g}"]
+        sel = (xs >= xz.min()) & (xs <= xz.max())
+        ax.plot(np.log(xs[sel]), ls[sel] - ref, "o", ms=4 + 1.5 * k, mfc="none", mew=1.2,
+                color=COLORS[k % len(COLORS)], label=f"the grid's nodes, tail step {h:g}")
+    ax.set_ylim(-25, 3)
+    ax.set_xlabel(r"$\ln\nu_{\max}$ [d$^{-1}$]")
+    ax.set_ylabel(r"$\ell(\nu_{\max})$ $-$ its maximum [nats]")
+    ax.legend(fontsize=7, loc="lower left")
+    ax.set_title(r"(b) the peak: $\approx0.01$ wide in $\ln\nu_{\max}$")
+    # (c) log Z against the tail step
+    ax = axes[2]
+    labels = ["truncated"] + [f"{h:g}" for h in TAIL_STEPS]
+    z = [d["log_z"][k][0] for k in labels]
+    ns, ns_err = NS_COHERENT_SOLAR
+    ax.axhspan(ns - ns_err, ns + ns_err, color=COLORS[1], alpha=0.3, lw=0, label="nested sampling")
+    ax.plot(range(len(labels)), z, "o", color=COLORS[0], label="grid")
+    for i, k in enumerate(labels):
+        ax.annotate(f"{d['log_z'][k][1] / 1e3:.0f}k cells", (i, z[i]), textcoords="offset points",
+                    xytext=(4, -10), fontsize=7, color="0.4")
+    ax.set_xticks(range(len(labels)), ["truncated\n(old)"] + [f"tail step\n{h:g}" for h in TAIL_STEPS],
+                  fontsize=8)
+    ax.set_ylabel(r"solar-like $\log Z$")
+    ax.legend(fontsize=8, loc="center right")
+    ax.set_title("(c) the evidence")
+    fig.tight_layout()
+    fig.savefig(FIGURES / "e02_numax_tail.pdf")
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------- summary
 def main():
+    if TAIL_CACHE.exists() and "--rerun-tail" not in sys.argv:
+        tail = pickle.loads(TAIL_CACHE.read_bytes())
+    else:
+        tail = tail_diagnostic()
+        TAIL_CACHE.write_bytes(pickle.dumps(tail))
+    tail_figure(tail)
+    if "--tail" in sys.argv:
+        return
     t0 = time.time()
     if CACHE.exists() and "--rerun" not in sys.argv:
         results = pickle.loads(CACHE.read_bytes())

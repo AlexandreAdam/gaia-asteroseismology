@@ -402,13 +402,9 @@ grids on GPU & every class on its full grid (the screen and refine of D4, retire
 \item \textbf{Outliers}: the EM runs once per cell at the prior's amplitude; its $\gamma$ is held fixed through
   the Newton steps (design D5).
 \item \textbf{Solar-like cells}: $\ln\numax$ over $\pm4$ widths of the prior's core in steps of 0.005, then on to
-  $\pm4$ widths of the luminosity-outlier component ($\sqrt{s^2+s_{\rm out}^2}$) in steps of 0.01; five values of
-  $\log c$, six of $\Gamma/\numax$ ($\approx3\times10^4$ cells). Cells with a mode at a non-positive frequency are
-  dropped. The tail matters for stars that are not solar-like: their best solar-like fit puts $\numax$ on
-  their signal, far out in the outlier component. Truncating it at $\pm4$ core widths, as first done, put a
-  strong coherent star's solar-like $\log\mathcal Z$ 20 nats below nested sampling's (883.50 $\pm$ 0.16); with the
-  tail it is 883.72 (883.23 with tail steps of 0.005). The likelihood there is spiky in $\numax$ (the comb
-  fitting one narrow mode): steps of 0.02 and 0.05 miss by $+0.9$ and $-4$ nats.
+  $\pm4$ widths of the luminosity-outlier component, $\sqrt{s^2+s_{\rm out}^2}$, in steps of 0.01 (the tail, added
+  in M5.4f after the check of Sec.~\ref{sec:tail}); five values of $\log c$, six of $\Gamma/\numax$
+  ($\approx3\times10^4$ cells). Cells with a mode at a non-positive frequency are dropped.
 \item \textbf{One-mode cells}: a coherent row and linewidth rows log-spaced by 0.3 from $0.1/\pi T$ to
   $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx1.2\times10^4$ cells for $T\approx1900$\,d ($7\times10^3$ with
   linewidth steps of 0.6). Masses: the generator's
@@ -521,12 +517,14 @@ scaling relations of \code{stars/solar\_like.py}. Parameters $\theta=(\numax,c,\
   al.\ factor), Gaussian of width 0.1\,dex.
 \end{itemize}
 
-\emph{Integral.} Four dimensions: $\ln\numax$ over $\pm4\sigma$ of its prior in steps of
-$\max\big(\Gamma/\numax,\,1/(\numax T)\big)/2\ge0.005$ (at most $\approx450$ cells), five values of $c$
+\emph{Integral.} Four dimensions: $\ln\numax$ over $\pm4\sigma$ of its prior's core and on through its
+outlier tail (Sec.~\ref{sec:tail}), in steps of
+$\max\big(\Gamma/\numax,\,1/(\numax T)\big)/2\ge0.005$ ($\approx450$ values in the core, $\approx1000$ with the tail at
+the 0.01 the grid now uses), five values of $c$
 over $\pm2.5\sigma$, six of $\Gamma$, Laplace in $\sigma$:
 \begin{equation}
 \Z_{\rm SL}=\sum_{i,l,m}w_i^{\numax}\,w_l^{c}\,w_m^{\Gamma}\;\mathcal{L}_{\rm SL}(\nu_{\max,i},c_l,\Gamma_m),
-\qquad\lesssim450\times5\times6\times6\approx8\times10^4\ \text{evaluations}.
+\qquad\approx1000\times5\times6\times6\approx2\times10^5\ \text{evaluations}.
 \end{equation}
 
 \begin{physics}
@@ -683,6 +681,85 @@ survives those.
 \end{takeaway}
 
 %======================================================================
+\section{Checks: are the evidences right?}\label{sec:checks}
+
+Every approximation in Sec.~\ref{sec:integration} is checked against a more brute-force computation (M5.4f,
+DP13; study 13): the amplitude's Laplace approximation against a dense quadrature in $\ln\sigma$; the grids
+against grids refined in every direction; the $\numax$ range against a wider one; and the whole integral
+against nested sampling (dynesty) over the continuous parameters with the same priors and the same
+likelihood. The stars: a self-challenge set drawn from the inference's own model, and five targeted stars
+(a strong coherent mode, red noise, a weak mode, a solar-like star at high $\numax$, a mode with outliers).
+So far one star has been through nested sampling; its first result changed the grid.
+
+\subsection{The $\numax$ tail: the first check failed}\label{sec:tail}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{e02_numax_tail.pdf}
+\caption{The solar-like class on the strong coherent star (study 13). (a) Blue: the likelihood as a function
+of $\numax$, averaged over $c$ and $\Gamma$ with their prior masses, relative to the constant class; orange: the
+prior on $\log\numax$ from the star's $L$ and $T_{\rm eff}$ (dashed: its core alone); grey: the range of the first
+grid, $\pm4$ core widths; dotted: the star's mode. (b) Near the likelihood's peak: the curve at a step of 0.0005
+in $\ln\numax$, and where the grids with tail steps 0.005--0.05 put their nodes. (c) The solar-like $\log\Z$ of
+the truncated grid and of tails at four steps, against nested sampling ($\pm1\sigma$).}
+\label{fig:tail}
+\end{figure}
+
+\paragraph{What happened.} The star has a single coherent mode at 0.0437\,d$^{-1}$ (0.51\uHz) at five times the
+noise. Its luminosity and temperature put the solar-like prior's $\numax$ at 0.0035\,d$^{-1}$ (0.040\uHz), with a
+core of 0.12\,dex. For the solar-like class, nested sampling gave $\log\Z=883.50\pm0.16$; the grid gave 863.94,
+20 nats less. Refining the grid changed nothing (863.94 with steps halved in every direction); widening it
+did (868.9 at $\pm6$ core widths, 883.2 at $\pm10$). The integrand lay outside the grid.
+
+\paragraph{Why (Fig.~\ref{fig:tail}a).} The solar-like model is the one-mode model with constraints added
+(Sec.~\ref{sec:solar}). A star that is not solar-like still has a best solar-like fit: place the comb so that
+one of its modes sits on the star's mode, here $\numax=0.0437$\,d$^{-1}$ itself. That is 1.1\,dex from the
+prior's centre: 9 widths of the core, but only 2 of the luminosity-outlier component (5\% of the prior's
+mass, 0.5\,dex wide), whose density there is $1.2\times10^{-3}$ of the centre's, 6.7 nats down. The likelihood
+there is 25 nats above its best value inside $\pm4$ core widths (which lies at the range's upper edge, where
+the prior has already fallen by 8 nats), so the evidence integral is dominated by the tail, and a grid that
+stops at $\pm4$ core widths misses it. The first grid truncated the
+tail knowingly (it was a listed approximation); this is the case where it is wrong.
+
+\paragraph{Does it matter?} For this star, not for the class: the one-mode class's $\log\Z$ is 904.5, 21 nats
+above the solar-like class's with or without the tail. It matters for two other kinds of star. A star that
+is solar-like but whose $\numax$ is far from the prediction (the 5\% the outlier component is there for) has its
+winning class's evidence underestimated, and is pushed towards the one-mode class. And the population fit
+reweights the stored cells (Sec.~\ref{sec:population}): cells that were never computed cannot be reweighted,
+so a hyperprior that moves the scaling relations, or the outlier fraction, would see no likelihood beyond
+$\pm4$ core widths.
+
+\paragraph{The fix.} The $\ln\numax$ axis continues past the core out to $\pm4\sqrt{s^2+s_{\rm out}^2}$, four
+widths of the outlier component (the function \code{numax\_axis} in \code{class\_priors}); each node's mass is the
+prior density times its own cell width. The core keeps steps of 0.005; the tail was given coarser steps to save cells.
+
+\paragraph{How coarse (Fig.~\ref{fig:tail}b, c).} The peak in $\numax$ is narrow: $\approx0.01$ wide in $\ln\numax$.
+That width is a linewidth: shifting $\numax$ moves the comb's mode across the star's coherent peak, and the
+comb's narrowest modes have $\Gamma/\numax=0.01$, the bottom of the linewidth prior. A grid step comparable to
+the width either lands on the peak and over-counts it (0.02: $+0.9$ nats) or straddles it (0.05: $-3.9$ nats).
+Steps of 0.005, half the narrowest linewidth, give 883.23, within 0.27 of nested sampling (1.7 of its
+standard errors); the default of 0.01 gives 883.72, 0.49 above that. The rule of Sec.~\ref{sec:solar}, steps of
+$\max(\Gamma/\numax,1/\numax T)/2$, gives 0.005 for the narrowest linewidths: the 0.01 tail breaks it, and
+pays half a nat.
+
+\begin{openq}{the tail step}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item Keep 0.01 in the tail ($3.0\times10^4$ cells, $\lesssim0.5$ nats where the tail dominates).
+\item Steps of 0.005 everywhere ($4.7\times10^4$ cells, 3.6$\times$ the first grid; converged).
+\item Steps set per linewidth row, $\max(\Gamma/\numax,1/\numax T)/2$, as Sec.~\ref{sec:solar} specifies but
+  the grid does not yet do: the narrowest row at 0.005, the broadest ($\Gamma/\numax\approx0.16$) at 0.08. Fewer
+  cells than either option above, in the core as well as in the tail, and the step follows the
+  likelihood's actual width.
+\end{enumerate}
+\end{openq}
+
+\subsection{Still to run}
+The remaining checks: the one-mode class's nested sampling on the same star (its result was lost from the
+first run's log), then all four checks on the five targeted stars and the self-challenge set. Nested sampling
+costs $\approx70$ minutes and $6\times10^6$ likelihood calls per class per star on one CPU, so the full set of 17
+stars takes well over a day; the five targeted stars, chosen where the approximations are most at risk,
+take about ten hours.
+
 \section{What it costs, and what a GPU changes}\label{sec:cost}
 Brute-force evaluation counts per star, with one likelihood evaluation of the three bands with all 42
 columns at \likUsFortyTwo\,\textmu s on one CPU core (study 08):
@@ -700,7 +777,8 @@ all & & $\approx10^5$ & $\approx21$\,s \\
 \bottomrule
 \end{tabular}
 \end{center}
-The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 21\,s per star on
+Since the check of Sec.~\ref{sec:tail} the solar-like grid also covers the $\numax$ prior's outlier tail:
+$\approx3\times10^4$ cells and $\approx2\times10^5$ evaluations, 2.3 times the row above. The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 21\,s per star on
 one CPU core, $10^8$ stars would cost $6\times10^5$ core-hours; the screen and refine of design D4 was
 meant to bring this to $\le2$\,s, at the price of an approximation that would itself need validating.
 
@@ -731,8 +809,8 @@ the population, the generator's one-mode masses (Jeffreys' as an option), \code{
 \begin{openq}{next (M5.4f and DP13)}
 The evidences against brute force: finer grids, a dense amplitude quadrature, and nested sampling on a
 subset. Two points to watch: a strong coherent signal is narrower in frequency ($\approx10^{-5}$\,d$^{-1}$) than
-the grid's $1/2T$ step, so its peak may need a local refinement; and the outlier tail of the $\numax$ prior
-(now covered, see the solar-like cells above).
+the grid's $1/2T$ step, so its peak may need a local refinement; and the outlier tail of the $\numax$ prior,
+now covered (Sec.~\ref{sec:tail}, with the tail's step open).
 \end{openq}
 
 \end{document}
