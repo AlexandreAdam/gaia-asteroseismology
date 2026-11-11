@@ -37,6 +37,8 @@
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Physical motivation}
 \newtcolorbox{decision}[1]{colback=green!4, colframe=green!35!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Decision: #1}
+\newtcolorbox{codebox}{colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=In the code}
 \newtcolorbox{openq}[1]{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Open: #1}
 
@@ -384,6 +386,44 @@ grids on GPU & every class on its full grid (the screen and refine of D4, retire
 \end{tabularx}
 \end{center}
 
+\subsection{As implemented (M5.4e)}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Laplace in $u=\ln\sigma$}: six Newton steps from the prior's centre, each step clipped to $\pm1$ in
+  $u$, with $g'$ and $g''$ by forward-mode derivatives (they pass through the EM's loop); $H$ is clamped
+  below at $\frac14 s_u^{-2}$. Against a dense quadrature in $u$ it is within 0.05 nats at the signal, near it,
+  far from it and on the red-noise edge.
+\item \textbf{Outliers}: the EM runs once per cell at the prior's amplitude; its $\gamma$ is held fixed through
+  the Newton steps (design D5).
+\item \textbf{Solar-like cells}: $\ln\numax$ over $\pm4$ widths of the prior's core in steps of 0.005, five values of
+  $\log c$, six of $\Gamma/\numax$; the luminosity-outlier component's mass beyond $\pm4$ core widths is
+  truncated (renormalised), an approximation for the DP13 check. Cells with a mode at a non-positive
+  frequency are dropped.
+\item \textbf{One-mode cells}: a coherent row and linewidth rows log-spaced by 0.3 from $0.1/\pi T$ to
+  $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx7000$ cells for $T\approx1900$\,d. Masses: the
+  Jeffreys density at each cell's centre (inside the quadrant on both edges) times its area, at the
+  amplitude prior's centre.
+\item \textbf{Priors} (design D6): built from the population model and the star's Gaia $L$, $T_{\rm eff}$; on stars
+  drawn from the population the standardised residuals of $\log\numax$, $\log c$ and $\log\sigma$ are $\N(0,1)$.
+\item \textbf{Cost}: on one CPU, a star's full one-mode grid and a coarse solar-like grid take $\approx5$\,s,
+  compilation included.
+\end{itemize}
+A quiet star comes out undecided rather than ``constant'': with an amplitude prior centred at a third of
+the per-transit noise and $\approx30$ transits, the data barely tell the classes apart (all evidences
+within a nat of each other), and the class probabilities follow the class weights. That is the honest
+answer at this signal-to-noise (Sec.~\ref{sec:overlap}).
+
+\begin{codebox}
+\raggedright
+\code{star\_inference/class\_priors.py}: the priors as inputs and the cells (\code{solar\_like\_cells},
+\code{one\_mode\_cells}). \code{population\_inference/evidence\_priors.py}: \code{class\_priors(population, L,
+Teff)}. \code{star\_inference/class\_evidence.py}: \code{StarData}, the Laplace step, \code{class\_grid},
+\code{jeffreys\_log\_mass}, \code{evidences}. \code{star\_inference/likelihood\_grid.py}:
+\code{LikelihoodGrid} (per-cell likelihood and mass, $\log Z$, reweighting, posterior marginals) and
+\code{class\_probabilities}. \code{validation/self\_challenge.py}: \code{mode\_prior="jeffreys"} draws
+one-mode stars from their own Jeffreys prior (calibration sets). Tests: \code{tests/test\_class\_priors.py},
+\code{tests/test\_class\_evidence.py}.
+\end{codebox}
+
 %======================================================================
 \section{The classes}\label{sec:classes}
 
@@ -549,9 +589,14 @@ $(\nu,\Gamma,\sigma)$) and solar-like, with sinusoids and long-period variables 
 (M5.4b); the signal models of the three classes (M5.4c); the likelihood in JAX, full grids on GPU, D4
 retired (M5.4d).
 
-\begin{openq}{next}
-The evidence grids and the Jeffreys prior in JAX (M5.4e), then the check against brute-force grids and
-nested sampling (DP13, M5.4f) on that code.
+\paragraph{Done (2026-11-10).} The evidences in JAX: Laplace in $\sigma$ per cell, the grids, the one-mode
+Jeffreys prior, \code{LikelihoodGrid}, the priors from the population (M5.4e).
+
+\begin{openq}{next (M5.4f and DP13)}
+The evidences against brute force: finer grids, a dense amplitude quadrature, and nested sampling on a
+subset. Two points to watch: a strong coherent signal is narrower in frequency ($\approx10^{-5}$\,d$^{-1}$) than
+the grid's $1/2T$ step, so its peak may need a local refinement; and the truncated outlier tail of the
+$\numax$ prior.
 \end{openq}
 
 \end{document}

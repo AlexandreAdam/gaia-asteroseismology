@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.4e (evidence grids, Laplace in σ and the Jeffreys prior, in JAX); then M5.4f, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Next task:** M5.4f (DP13: evidences against finer grids, a dense amplitude quadrature and nested sampling on a subset); then M5.5, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
 - **Last updated:** 2026-11-10
 
 ## Goals
@@ -354,9 +354,10 @@ motivation of each choice, with pointers to the module and its tests.
     `fit_noise`); each class's kernel equals the simulator's; likelihood note "Signal models".
   - [x] M5.4d Backend: the likelihood in JAX on tinygp (one code path for CPU and GPU; `jit`, `vmap`,
     `grad`), full grids on GPU, the screen/refine of D4 retired (M5 D11); no CPU benchmark.
-  - [ ] M5.4e Evidences: `class_evidence.py` (grids in resolution elements, Laplace in σ), the one-mode
-    Jeffreys prior per star, and `LikelihoodGrid` storing the likelihood per cell (D7); self-challenge
-    sets can then draw one-mode stars from each star's Jeffreys prior (calibration sets).
+  - [x] M5.4e Evidences in JAX: `class_priors.py` (priors as inputs, the cells), `evidence_priors.py`
+    (priors from the population and Gaia L, Teff; D6), `class_evidence.py` (Laplace in σ per cell, the
+    one-mode Jeffreys prior per star), `LikelihoodGrid` storing the likelihood per cell (D7, closes M2
+    D1); self-challenge `mode_prior="jeffreys"` for calibration sets.
   - [ ] M5.4f DP13 check: dense brute-force grids, and nested sampling (dynesty) on a subset, on the
     scheme kept in M5.4d.
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on
@@ -476,6 +477,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
 | 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 | 2026-11-09 | The space of models (M5 D10): a mode is (ν, Γ, σ); coherent / stochastic / red noise are posterior labels of one mode; classes are constant, one mode and solar-like; several sinusoids and long secondary periods leave the generative model and stay in the simulator for misspecification tests; overdamped oscillators left out | The old classes overlapped: a sinusoid is an SHO at Q → ∞ and red noise one at Q → ½. In (ν, Γ) both limits are edges at finite values whose flat regions are one resolution element wide, so prior volume can be counted in models the data can tell apart |
+| 2026-11-10 | `LikelihoodGrid` per star and class: per-cell likelihood (amplitude integrated by Laplace) and prior mass kept apart, so any prior on the same cells reweights without refitting (M5 D7; closes M2 D1) | The population prior of M5b replaces the provisional per-star priors; the per-cell likelihood is what the hierarchical model needs |
 | 2026-11-10 | The likelihood is JAX on tinygp, full grids on GPU; D4 (screen and refine) retired (M5 D11) | The compute will run on GPU; one code path for CPU and GPU that compiles, batches and differentiates; celerite2's JAX interface is CPU-only and has no batching rule |
 | 2026-11-10 | One-mode prior (M5.4a): Jeffreys on (ν, Γ), p ∝ √det F from the closed-form Gaussian Fisher matrix, per star at a reference amplitude, on 0 ≤ ν, Γ ≤ 0.2 d⁻¹; amplitude prior physical; solar-like priors stay physical | The one-mode class is the agnostic catch-all: every model the data can tell apart gets the same mass; log-uniform ranges were neither physical nor agnostic. A physical P–L prior for long-period variables can replace it in M5b by reweighting the stored cells |
 | 2026-11-09 | HPC moves ahead of M8: studies run on a Slurm cluster through autoslurm once you have configured it; a JAX port of the likelihood is considered right after M5.4 (structure fixed), ahead of M9 | Studies already take ~1 h on 18 cores; DR4 is due in December 2026; porting the likelihood before its structure settles would mean porting it twice |
@@ -539,6 +541,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-10 | M5.4b simulator classes: constant, one mode (ν, Γ, σ), solar-like; sinusoids and long-period variables as misspecification sets | see `git log --grep "^M5.4b:"` |
 | 2026-11-10 | M5.4c signal models of the three classes in (ν, Γ, σ), exact on both edges | see `git log --grep "^M5.4c:"` |
 | 2026-11-10 | M5.4d the likelihood in JAX on tinygp; D4 retired | see `git log --grep "^M5.4d:"` |
+| 2026-11-10 | M5.4e evidences in JAX: class priors (D6), Laplace in σ, Jeffreys prior, `LikelihoodGrid`; Jeffreys draws in the self-challenge | see `git log --grep "^M5.4e:"` |
 
 ## Parking lot
 Ideas not yet scheduled:

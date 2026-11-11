@@ -363,4 +363,14 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   finite differences. Studies 09–11 reproduce their cached Λ: 48 comparisons (3 stars × baseline and one dose
   × every variant, the outlier EM included), max |ΔΛ| = 2.8e-11, median 3e-13. Study 08 runs on the new
   API (not rerun).
+- 2026-11-10: M5.4e done. Priors as inputs (`star_inference/class_priors.py`) built by
+  `population_inference/evidence_priors.py` from the population and Gaia L, Teff (D6; residuals of log
+  νmax, log c, log σ are N(0, 1) on population draws). Evidences (`class_evidence.py`): Laplace in ln σ per
+  cell (6 Newton steps, forward-mode derivatives through the EM; within 0.05 nats of a dense quadrature),
+  EM γ fixed per cell (D5), cells mapped in batches; one-mode masses from the star's Jeffreys prior (dense
+  Fisher by `jax.jacfwd`, matches the numpy computation to 1e-6); `LikelihoodGrid` (D7). A coherent star
+  goes to the one-mode class with P > 0.99 and the right cell; a quiet star is undecided (evidences within
+  1 nat), the honest answer at an amplitude prior a third of the noise. ~5 s per star on one CPU with
+  coarse solar-like cells. To watch in M5.4f: coherent peaks are narrower than the 1/2T frequency step at
+  high signal-to-noise; the νmax prior's outlier tail is truncated at ±4 core widths.
 
