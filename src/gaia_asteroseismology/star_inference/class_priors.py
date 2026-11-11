@@ -106,6 +106,8 @@ class Cells:
     log_mass: np.ndarray | None        # (n,) normalised log prior mass, or None (set later)
     area: np.ndarray | None = None     # (n,) cell area, for a density prior (one mode)
     fisher_point: np.ndarray | None = None   # (n, p) where the Jeffreys density is evaluated
+    lower: np.ndarray | None = None          # (n, p) cell bounds, to draw within a cell
+    upper: np.ndarray | None = None
 
     @property
     def n(self) -> int:
@@ -147,7 +149,7 @@ def one_mode_cells(T: float, frequency_max: float = 0.2, linewidth_min: float | 
     rows = np.exp(np.arange(np.log(g_lo), np.log(frequency_max) + ln_step / 2, ln_step))
     g_edges = np.concatenate([[0.0], rows * np.exp(-ln_step / 2), [frequency_max]])
     gammas = np.concatenate([[0.0], rows])                   # the coherent row first
-    vals, area, fisher = [], [], []
+    vals, area, fisher, lo, hi = [], [], [], [], []
     for r, g in enumerate(gammas):
         width_g = g_edges[r + 1] - g_edges[r]
         centre_g = 0.5 * (g_edges[r] + g_edges[r + 1])
@@ -159,7 +161,10 @@ def one_mode_cells(T: float, frequency_max: float = 0.2, linewidth_min: float | 
         vals.append(np.column_stack([nu, np.full(nu.size, g)]))
         area.append(width_nu * width_g)
         fisher.append(np.column_stack([centre_nu, np.full(nu.size, centre_g if g == 0 else g)]))
+        lo.append(np.column_stack([np.maximum(nu - dnu / 2, 0.0), np.full(nu.size, g_edges[r])]))
+        hi.append(np.column_stack([np.minimum(nu + dnu / 2, frequency_max),
+                                   np.full(nu.size, g_edges[r + 1])]))
     values = np.concatenate(vals)
     keep = ~((values[:, 0] == 0) & (values[:, 1] == 0))   # ν = Γ = 0 is no signal
     return Cells(("frequency", "linewidth"), values[keep], None, np.concatenate(area)[keep],
-                 np.concatenate(fisher)[keep])
+                 np.concatenate(fisher)[keep], np.concatenate(lo)[keep], np.concatenate(hi)[keep])

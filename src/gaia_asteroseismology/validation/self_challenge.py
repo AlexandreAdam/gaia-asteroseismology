@@ -37,6 +37,8 @@ code                   math        meaning
 ``n_bad_epochs``       —           bad epochs shared by all stars
 ``n_unusable``         —           NaN, zero-error and flagged rows added for the clean-up
 ``sky_jitter``         j(û)        jitter as a function of the sky position (or a constant)
+``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``) or "jeffreys" (each
+                                   star's own Jeffreys prior on (ν, Γ), as the inference uses it)
 =====================  ==========  ===============================================================
 
 Reference: LaTeX math reference, section "Validation: self-challenge" (to be written in M6).
@@ -54,12 +56,13 @@ from ..observations.hdf5_files import sha256, write_tables, write_truth
 from ..observations.photometric_systems import GAIA_DR3
 from ..observations.source import Source
 from ..observations.unit_conversions import Unit, to_flux
+from ..population_inference.evidence_priors import class_priors
 from ..population_inference.population_model import PopulationModel, default_population
 from ..simulation.data_gaps import T_DR4_END, T_EPSL_START
 from ..simulation.gaia_dr4 import GaiaDR4Sampler
 from ..simulation.outliers import EpochClusters, RowOutliers
 from ..simulation.photometric_noise import per_transit_error
-from ..simulation.star_data import draw_star_data, relative_error
+from ..simulation.star_data import DEFAULT_BAND_ERROR, draw_star_data, relative_error
 from ..simulation.systematics import (
     ErrorModel,
     FieldOfViewOffset,
@@ -67,6 +70,10 @@ from ..simulation.systematics import (
     SharedDrift,
     calibration_step_epochs,
 )
+from ..simulation.waveforms import ModeSignal
+from ..star_inference.class_evidence import StarData, jeffreys_log_mass
+from ..star_inference.class_priors import one_mode_cells
+from ..star_inference.object_nuisance import standard_nuisance
 
 PRODUCER = "gaia_asteroseismology self-challenge"
 
@@ -96,6 +103,11 @@ class ChallengeConfig:
     n_bad_epochs: int = 3
     n_unusable: int = 6
     shuffle: bool = True
+    mode_prior: str = "broad"             # or "jeffreys": the inference's prior (calibration sets)
+
+    def __post_init__(self):
+        if self.mode_prior not in ("broad", "jeffreys"):
+            raise ValueError("mode_prior must be 'broad' or 'jeffreys'")
 
     @classmethod
     def matching_inference(cls, **kw) -> ChallengeConfig:
@@ -174,8 +186,11 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             components.append(drift)
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
         error_model = ErrorModel(config.error_scale, jitter, config.noise_dof)
-        data = draw_star_data(src.source_id, epochs, pop.signal(star, rng),
-                              sigma_g=float(relative_error(per_transit_error(g_mag[j]))),
+        sigma_g = float(relative_error(per_transit_error(g_mag[j])))
+        signal = pop.signal(star, rng)
+        if config.mode_prior == "jeffreys" and signal.variability_class == "mode":
+            signal = jeffreys_mode(signal, src, epochs, sigma_g, pop, config.bands, rng)
+        data = draw_star_data(src.source_id, epochs, signal, sigma_g=sigma_g,
                               rng=rng, bands=config.bands, systematics=components,
                               error_model=error_model, outliers=row_outliers)
         rows = dict(data.rows)
@@ -227,6 +242,27 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
 def _in_frequency_units(key: str) -> bool:
     """Truth columns in d⁻¹ internally and µHz in files: frequencies and linewidths."""
     return key.endswith(("frequency", "linewidth"))
+
+
+def jeffreys_mode(signal: ModeSignal, src: Source, epochs, sigma_g: float, pop: PopulationModel,
+                  bands, rng) -> ModeSignal:
+    """The one-mode signal with (ν, Γ) redrawn from this star's Jeffreys prior, exactly as the
+    inference computes it (its rows and reported errors, the standard nuisance columns, the prior's
+    reference amplitude): a cell in proportion to its mass, then a point uniform in the cell."""
+    n = epochs.t.size
+    t = np.repeat(epochs.t, len(bands))
+    band = np.tile(np.asarray(bands, np.int64), n)
+    fov = np.repeat(epochs.fov, len(bands)).astype(np.int64)
+    psi = np.repeat(epochs.psi, len(bands))
+    sigma = sigma_g * np.asarray(DEFAULT_BAND_ERROR, float)[band]
+    cols = standard_nuisance(t, band, fov, psi)
+    data = StarData(t, band, np.zeros(t.size), sigma, cols.X, cols.prior_var)
+    cells = one_mode_cells(data.T)
+    reference = 10 ** float(class_priors(pop, src.L, src.Teff)[1].amplitude.mean_log10())
+    p = np.exp(jeffreys_log_mass(data, cells, reference))
+    c = int(rng.choice(cells.n, p=p / p.sum()))
+    nu, gamma = rng.uniform(cells.lower[c], cells.upper[c])
+    return ModeSignal(signal.sigma, float(nu), float(gamma), signal.band_ratio)
 
 
 def _spoil_and_shuffle(rows, out_rows, config, rng):

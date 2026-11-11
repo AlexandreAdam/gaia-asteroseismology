@@ -88,3 +88,18 @@ def test_same_seed_same_files(tmp_path):
     b = draw_challenge(config, np.random.default_rng(5))
     for k in a.rows:
         np.testing.assert_array_equal(a.rows[k], b.rows[k])
+
+
+def test_one_mode_stars_can_be_drawn_from_their_jeffreys_prior():
+    """Calibration sets: (ν, Γ) from each star's own Jeffreys prior, inside the prior's domain."""
+    from gaia_asteroseismology.population_inference.population_model import default_population
+    from gaia_asteroseismology.validation.self_challenge import draw_challenge
+    pop = default_population(class_weights={"mode": 1.0})
+    config = ChallengeConfig.matching_inference(n_stars=2, population=pop, mode_prior="jeffreys")
+    truth = draw_challenge(config, np.random.default_rng(7)).truth
+    assert set(truth["variability_class"]) == {"mode"}
+    nu = np.asarray(truth["frequency"]) * 0.0864              # µHz in files → d⁻¹
+    gamma = np.asarray(truth["linewidth"]) * 0.0864
+    assert np.all((nu >= 0) & (nu <= 0.2)) and np.all((gamma >= 0) & (gamma <= 0.2))
+    with pytest.raises(ValueError):
+        ChallengeConfig(mode_prior="flat")
