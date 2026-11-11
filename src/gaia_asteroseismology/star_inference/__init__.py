@@ -16,6 +16,9 @@ instrument_model              instrument level: error scale, outlier process, dr
 object_nuisance               object level: band offsets, residual FoV offsets, blend harmonics (columns)
 noise_models                  the star's jitter and the outlier mixture (EM with leave-one-out residuals)
 signal_models                 each class's kernel: constant, one mode (ν, Γ, σ), solar-like template
+class_priors                  the classes' priors (inputs) and the grid cells of their evidences
+class_evidence                per-star evidences: Laplace in σ per cell, the one-mode Jeffreys prior
+likelihood_grid               a class's per-cell likelihood and prior mass; its evidence, reweighting
 priors                        priors on νmax (log-normal, log-uniform) as log densities on a grid
 grid_posterior                posterior on a frequency grid and its maximum
 
