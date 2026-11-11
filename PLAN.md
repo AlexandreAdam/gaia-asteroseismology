@@ -378,12 +378,17 @@ motivation of each choice, with pointers to the module and its tests.
     balance-heuristic weights. Store θ_i, log L_i, log q_i (the `LikelihoodGrid` container generalised to
     weighted points). Done when, on toy likelihoods with known Z (Gaussian, multimodal, on an edge), the
     estimates are unbiased within their stated errors.
-  - [ ] M5c.4 Reweighting: Z(Λ) for any prior from the stored points, the reweighted N_eff, and a redraw
-    hook for M5b. Done when reweighting to a shifted prior matches a fresh run within errors.
+  - [ ] M5c.4 Storage and reweighting (study 15, `notes/compression.tex`): per star and class, log Z₀ with
+    its Monte Carlo error, 1000 posterior points (θ, log L, log q) and a Gaussian per peak; Z(Λ) from the
+    points with the first-order log correction, the Gaussian summary as a control variate; the reweighted
+    N_eff; a hook to redraw each star's points under the fitted population (second pass). Done when
+    reweighting to a shifted prior matches a fresh run within errors.
   - [ ] M5c.5 Validation and budget (DP13): importance-sampled evidences against nested sampling on the
     targeted stars and a signal-to-noise sweep (study 13 extended), N_eff as an alarm, class
     probabilities on a self-challenge set; measured evaluations and seconds per star (CPU here, GPU on the
-    cluster), and the storage per star.
+    cluster), and the storage per star. Population bias of the stored compression on the real likelihood,
+    in the cases study 15's toy does not cover: several dimensions, non-Gaussian peaks (the one-mode edges),
+    aliases far apart, and class fractions; bias/σ extrapolated to 10⁸ stars.
   - [ ] M5c.6 Default switch: `evidences()` uses the scheme; the grid stays as the scan; notes
     (`evidence.tex`, `likelihood.tex`) and README updated.
 - [ ] M5.5 Pipeline: `LightCurveSet` → estimates file (class probabilities) + likelihood file; on

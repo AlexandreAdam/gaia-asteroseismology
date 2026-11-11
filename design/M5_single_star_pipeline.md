@@ -196,8 +196,18 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   208 µs per CPU evaluation that is 10–20 s per star on one core; for 10⁸ stars ≈ 3–6 × 10⁵ core-hours,
   or ≈ 10³–10⁴ GPU-hours if a GPU evaluates 10²× faster (unmeasured). Storage at 3 classes × 4 × 10³
   points × 6 numbers in float32: ≈ 0.3 MB per star, 30 TB for 10⁸ stars; to be cut by storing a
-  resampled set (≈ 512 weighted points per class) for the population fit and the full set only for a
-  subset.
+  resampled set for the population fit and the full set only for a subset.
+  **What is stored, and how the population reads it (2026-11-11, `notes/compression.tex`, study 15).** A
+  compression error reaches the population only if it is systematic and changes with Λ; it then biases Λ by
+  an amount that does not shrink with N, so b/σ grows as √N. In a toy with exact evidences, at 10⁸ stars:
+  100 resampled points bias the population width by ≈ 70σ, 1000 by ≈ 6σ (the log of a noisy average);
+  1000 points with the first-order correction (+Var(r)/2M r̄²) show none (< 2σ, the toy's precision);
+  Gaussian summaries ≲ 3σ but assume Gaussian peaks; grids at steps ≪ the population's width ≈ 0 (their
+  error is a constant factor per star; class probabilities do see it). So per star and class we store:
+  log Z₀ at the interim prior with its Monte Carlo error; 1000 posterior points under the interim prior
+  (θ, log L, log q), read with the correction; a Gaussian per peak with moments from the full weighted
+  set (cross-check and control variate). The population is fitted with the corrected points, and each star's
+  points are redrawn once under the fitted population (second pass). ≈ 60 kB per star, 6 TB for 10⁸.
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
   both before M7.
@@ -424,3 +434,4 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 - 2026-11-11: M5.4f, first nested-sampling check (one strong coherent star): the solar-like grid's log Z was 20 nats below nested sampling's, because the νmax prior's outlier tail was truncated at ±4 core widths and a non-solar-like star's best solar-like fit lies there. `solar_like_cells` now continues ln νmax to ±4 sd of the outlier component in steps of 0.01 (`numax_axis`): 883.72 against 883.50 ± 0.16 (883.23 at steps of 0.005; 0.02 and 0.05 miss by +0.9 and −4: the tail likelihood is spiky). About 3×10⁴ solar-like cells, 2.3× before. Nested sampling cost 70 min for one class on one star. Diagnosed in notes/evidence.tex Sec. "The νmax tail" (figure e02): the tail peak is ≈0.01 wide in ln νmax, the narrowest solar-like linewidth (Γ/νmax = 0.01), so the 0.01 tail step breaks the half-linewidth rule; open: keep 0.01, 0.005 everywhere, or per-linewidth steps.
 - 2026-11-11: after the tail check, the integration method reviewed (evidence note Sec. "Where the bias comes from, and what else we could do"): which grid errors the population feels (class fractions robust on decisive stars; hyperparameters not), nested sampling as the reference, importance sampling as the replacement, a normalising-flow proposal later (D12 proposed; PLAN DP16, M5c).
 - 2026-11-11: D12 accepted (your call: correctness first; the evidences are computed once, in parallel on GPUs, and reused by every later analysis). M5c pulled ahead of M5.5: scan on a coarse alias-complete grid, optimise each peak, importance-sample from a Student-t mixture with a defensive prior component, store log L and log q per point. M5.4f closed with its first result (the νmax tail); its nested-sampling comparisons move to M5c.5, against the new scheme.
+- 2026-11-11: study 15 (compression bias, `notes/compression.tex`): what the per-star step stores and how the population reads it, added to D12; M5c.4 and M5c.5 extended with the correction, the control variate, the second pass, and the tests the toy does not cover (several dimensions, non-Gaussian peaks, far aliases, class fractions).

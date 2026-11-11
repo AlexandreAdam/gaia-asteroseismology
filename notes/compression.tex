@@ -1,0 +1,272 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{graphicx}
+\usepackage[section]{placeins}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: compressing the per-star likelihoods}
+
+\graphicspath{{../figures/}}
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Z}{\mathcal{Z}}
+\newcommand{\Neff}{N_{\rm eff}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+\newtcolorbox{openq}[1]{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Open: #1}
+
+\title{Compressing the per-star likelihoods:\\ how much bias reaches the population?}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+The population fit reads, for every star, a compressed version of its likelihood: a grid, a set of
+points, or a smooth summary. A small error per star reaches the population only if it is
+\emph{systematic and changes with the population's parameters}; such an error shifts the fit by an amount that
+does not shrink with more stars, so relative to the statistical error it grows as $\sqrt N$. In a toy where every
+evidence is exact (study 15), extrapolated to $10^8$ stars:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{100 resampled points}: biased by $\cbPointsHundredTau\,\sigma$ in the population's width; \textbf{1000 points}:
+  $\cbPointsThousandTau\,\sigma$. The bias comes from taking the logarithm of a noisy average.
+\item \textbf{1000 points with a first-order correction} for that logarithm: no bias detected ($\cbPointsThousandCorrTau\,\sigma$).
+\item \textbf{Smooth Gaussian summaries} (a few numbers per peak): small biases ($\lesssim3\,\sigma$), but they assume
+  Gaussian peaks and bend away from the truth when the population is far from it.
+\item \textbf{Grids}: large errors per star for narrow peaks, yet nearly no population bias at steps
+  $\le0.01$, because a grid's error is mostly a constant factor per star; the class probabilities, which
+  compare classes, do see it.
+\end{itemize}
+\textbf{The compromise} (Sec.~\ref{sec:compromise}): per star and class, store the importance-sampled
+evidence, 1000 points with the correction, and a per-peak Gaussian summary; fit the population with the
+corrected points (the summary as a cross-check and a control variate); then redraw each star's points
+once under the fitted population, which removes what is left.
+\end{tcolorbox}
+
+\section{The question}
+The per-star step (design D12) is run once per star, and its output is read by every population fit
+that follows. The population fit needs, for each star, its evidence as a function of the population's
+hyperparameters $\bm\Lambda$,
+\begin{equation}
+\Z_i(\bm\Lambda)=\int L_i(\theta)\,p(\theta\mid\bm\Lambda)\,\dd\theta ,\qquad
+\log\mathcal{L}(\bm\Lambda)=\sum_{i=1}^{N}\log\Z_i(\bm\Lambda),
+\label{eq:pop}
+\end{equation}
+so what is stored per star must let $\Z_i(\bm\Lambda)$ be recomputed for any $\bm\Lambda$. We cannot store each
+star's whole likelihood; we store a \emph{compression} of it: a grid, a set of points, or a smooth
+summary. Every compression makes an error in $\log\Z_i(\bm\Lambda)$. This note asks which errors reach the
+population, and how large a compression must be for $10^8$ stars.
+
+\paragraph{Why a small error per star can matter.} An error that is \emph{random} from star to star
+averages out in the sum of Eq.~\eqref{eq:pop}, like the stars' own noise: it widens the error bars a
+little. An error that is \emph{systematic}, the same sign for many stars, and that \emph{changes with
+$\bm\Lambda$}, adds a smooth wrong term to $\log\mathcal{L}(\bm\Lambda)$ and moves its maximum. That shift $b$ does not
+shrink as stars are added, while the statistical error does, $\sigma(N)\propto N^{-1/2}$. So
+\begin{equation}
+\frac{b}{\sigma(N)}\propto\sqrt N :
+\label{eq:sqrtn}
+\end{equation}
+a bias of a hundredth of $\sigma$ with $10^4$ stars is a full $\sigma$ with $10^8$. An error that is the same for
+every $\bm\Lambda$ (a constant factor in $\Z_i$) moves nothing: the hyperparameters see only how the error
+\emph{changes} with $\bm\Lambda$. (The class probabilities are different: they compare evidences of different
+classes, so they see the error itself; Sec.~\ref{sec:classes}.)
+
+\section{A toy where every evidence is exact}
+To measure the bias we need the exact answer, so the test is a toy (study 15), built to have the features
+that make compression hard:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item one parameter per star, $\theta$ (think $\ln\numax$), from a population $\N(\mu,\tau^2)$; the
+  hyperparameters are $\bm\Lambda=(\mu,\tau)$, true values $(0.3, 0.28)$ ($\tau$ is the 0.12\,dex of our
+  $\numax$ prior);
+\item each star's likelihood is a peak of width $s_i$, and for half the stars a second, alias peak 0.3 away
+  with a random share of the weight,
+  \[
+  L_i(\theta)=(1-a_i)\,\N(\theta;x_i,s_i^2)+a_i\,\N(\theta;x_i-\delta_i,s_i^2);
+  \]
+\item the widths $s_i$ are spread log-uniformly from 0.003 (a bright star: far narrower than any grid
+  cell) to 3 (no information);
+\item the points are drawn under a broad \emph{interim} prior $p_0=\N(0,1)$, centred away from the truth,
+  as they will be in practice (the per-star step runs before the population is known).
+\end{itemize}
+With Gaussian peaks and a Gaussian population, $\Z_i(\bm\Lambda)$ is a sum of Gaussians, exact. For each
+compression, the population fit maximises Eq.~\eqref{eq:pop} with the compressed $\Z_i$, on the
+\emph{same} stars as the exact fit; the difference $\hat{\bm\Lambda}_{\rm method}-\hat{\bm\Lambda}_{\rm exact}$ is the compression's
+doing alone. Its mean over 10 sets of 20\,000 stars is the systematic bias $b$; its scatter is Monte Carlo
+noise.
+
+\section{The compressions}
+\begin{description}[leftmargin=0pt, itemsep=3pt]
+\item[A grid of step $h$] ($h=0.05$, 0.01, 0.005): the likelihood at cell centres, summed with the
+  population's mass per cell, $\Z\approx\sum_cL(\theta_c)\,p(\theta_c\mid\bm\Lambda)\,h$. Our present scheme.
+\item[$M$ points] ($M=100$, 300, 1000): $M$ draws from the star's posterior under $p_0$, reweighted to any
+  population,
+  \[
+  \Z(\bm\Lambda)\approx\Z_0\,\frac1M\sum_{j=1}^{M}r_j,\qquad r_j=\frac{p(\theta_j\mid\bm\Lambda)}{p_0(\theta_j)} .
+  \]
+  The average of the $r_j$ is unbiased, but its logarithm is biased low by about half its relative variance,
+  $\approx1/(2\Neff)$, and $\Neff$ falls as $\bm\Lambda$ moves away from $p_0$: a systematic error that changes with
+  $\bm\Lambda$, the kind that moves the fit.
+\item[$M$ points + correction:] the same, adding back the estimated half-variance,
+  $\widehat{\rm Var}(r)/(2M\bar r^2)$, to $\log\Z$; this removes the leading term of that bias.
+\item[One Gaussian:] the posterior's mean and variance (from 1000 points); $\Z(\bm\Lambda)$ then follows in
+  closed form (a Gaussian times a Gaussian over a Gaussian). Wrong for stars with an alias.
+\item[One Gaussian per peak:] the same per peak found by the scan (peaks closer than four widths
+  merged), weighted by their shares. About $3\times$(1 + 2) numbers per class instead of $M$ points.
+\end{description}
+
+\section{Per star (Fig.~\ref{fig:perstar})}\label{sec:perstar}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{c01_compression_per_star.pdf}
+\caption{Errors per star (study 15, first set of \cbNStars\ stars). (a) The error of $\log\Z_i$ at the true
+population, median in bins of the likelihood's width $s$: what the class probabilities see. (b, c) The error
+averaged over all stars as $\mu$ or $\tau$ moves away from the truth, set to zero at the truth: its
+\emph{slope} is what moves the population fit. Grey squares: grids; red circles: resampled points; orange
+triangles: points with the correction; purple and blue diamonds: Gaussian summaries.}
+\label{fig:perstar}
+\end{figure}
+
+\paragraph{(a) The error at the truth.} Each curve is a typical (median) error of one star's $\log\Z$ against
+how informative the star is. \emph{Grids} (grey) are exact for broad peaks and fail for peaks narrower than
+a cell: the coarse grid ($h=0.05$) is wrong by up to 3 nats for the brightest stars, the $h=0.01$ grid by
+0.04. This is the resolution error of the evidence note (Sec.~8), in miniature. \emph{Points} (red) have
+errors of $10^{-3}$--$10^{-1}$ nats, growing for \emph{uninformative} stars: there the posterior is the broad
+interim prior, and reweighting it to the narrow population uses only the few points that fall inside the
+population, so the average is noisy. Fewer points, more noise. \emph{Gaussian summaries} (purple, blue) are
+the smallest, because in this toy the peaks \emph{are} Gaussian; their only error is the noise in the
+moments estimated from 1000 points.
+
+\paragraph{(b, c) How the error changes with the population.} This is what matters for the
+hyperparameters. A flat curve means the error is a constant factor per star, and the fit does not move.
+\emph{Grids are flat}: a narrow peak sampled off-centre loses the same fraction of its area whatever the
+population, because the population is smooth on the scale of a cell. So a grid's large per-star errors
+barely reach $\bm\Lambda$ (they do reach the class probabilities). \emph{Points bend}: the bias of the logarithm,
+$\approx-1/(2\Neff)$, grows as the population moves away from where the points sit and $\Neff$ falls; with 100
+points the curve is steep. The \emph{correction} flattens it. The \emph{single Gaussian} is flat near the truth
+but bends sharply as $\tau$ shrinks: a narrow population resolves the alias peaks, which one Gaussian has
+merged. Near the truth it is fine; for a flexible population model it would not be.
+
+\section{The population (Fig.~\ref{fig:population})}\label{sec:population}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{c02_compression_population.pdf}
+\caption{The bias of the population fit, in units of its statistical error, against the number of stars
+(study 15: measured on \cbNReal\ sets of \cbNStars\ stars, extrapolated as $\sqrt N$, Eq.~\ref{eq:sqrtn}). Thick
+lines: biases detected at more than two standard errors. Thin lines: biases consistent with zero, drawn
+at their upper limit; at $10^8$ stars that limit, about $1$--$2\,\sigma$, is the precision of this study, not a
+property of the method. Shaded: bias larger than the statistical error.}
+\label{fig:population}
+\end{figure}
+
+\paragraph{Reading the figure.} Each line is one compression. The bias it causes is fixed; the statistical
+error shrinks as more stars are added, so the ratio climbs as $\sqrt N$ and every line has the same slope.
+What differs is the height: a line that crosses 1 before $10^8$ stars would put the Gaia measurement more
+than $1\sigma$ off for that reason alone. The statistical errors themselves, with \cbNStars\ stars, are
+$\sigma_\mu=\cbSigmaMu$ and $\sigma_\tau=\cbSigmaTau$; at $10^8$ stars they are 70 times smaller.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l l c c X}
+\toprule
+compression & stored per star (toy, 1-D) & bias of $\mu$ & bias of $\tau$ & what goes wrong \\
+ & & \multicolumn{2}{c}{at $10^8$ stars, in $\sigma$} & \\
+\midrule
+grid, $h=0.05$ & 200 numbers & \cbGridCoarseMu & \cbGridCoarseTau & cells comparable to the population's width \\
+grid, $h=0.01$ & 1000 & \cbGridMidMu & \cbGridMidTau & none here; $1000^d$ cells in $d$ dimensions \\
+grid, $h=0.005$ & 2000 & \cbGridFineMu & \cbGridFineTau & the same \\
+100 points & 100 & \cbPointsHundredMu & \cbPointsHundredTau & log of a noisy average \\
+300 points & 300 & \cbPointsThreeHundredMu & \cbPointsThreeHundredTau & the same \\
+1000 points & 1000 & \cbPointsThousandMu & \cbPointsThousandTau & the same \\
+100 points + correction & 100 & \cbPointsHundredCorrMu & \cbPointsHundredCorrTau & too noisy to tell \\
+1000 points + correction & 1000 & \cbPointsThousandCorrMu & \cbPointsThousandCorrTau & none detected \\
+one Gaussian & 2 & \cbGaussMu & \cbGaussTau & aliases merged (Fig.~\ref{fig:perstar}c) \\
+Gaussian per peak & 3 per peak & \cbPerPeakMu & \cbPerPeakTau & noise in the estimated moments \\
+\bottomrule
+\end{tabularx}
+\end{center}
+In the real problem each point carries 4--5 numbers (the class parameters, the amplitude, $\log L$, $\log q$), a
+Gaussian per peak $1+d+d(d+1)/2\approx15$, and a grid at the resolution of the last three rows is out of reach
+in 3--4 dimensions.
+
+\paragraph{What the numbers say.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Raw points are biased, and the bias falls only as $1/M$}: $\cbPointsHundredTau\,\sigma$ with 100,
+  $\cbPointsThreeHundredTau\,\sigma$ with 300, $\cbPointsThousandTau\,\sigma$ with 1000 in the population's width. Going from 100
+  to 1000 buys a factor of ten; reaching $<1\sigma$ by brute force would take $\sim10^4$ points per star.
+\item \textbf{The correction is worth more than the points}: 1000 corrected points show no bias at this study's
+  precision. With 100 points the corrected estimate is too noisy for this study to say (upper
+  limits \cbPointsHundredCorrMu\ and \cbPointsHundredCorrTau\,$\sigma$), and the next order of the same error is larger there.
+\item \textbf{Smooth summaries are cheap and nearly unbiased here}, but this toy flatters them: its peaks are
+  exactly Gaussian. A per-peak Gaussian still shows $\cbPerPeakTau\,\sigma$ in $\tau$, from the noise in its moments
+  (noise in each star's centre widens the apparent population, like a measurement error): the moments
+  should come from the full importance-sampled set, not from 1000 points.
+\item \textbf{Grids are good for the hyperparameters} at a step well below the population's width, and bad
+  for the class probabilities on bright stars (Sec.~\ref{sec:classes}).
+\end{itemize}
+
+\section{The class probabilities}\label{sec:classes}
+The class fractions see a different error: the error of $\log\Z_{ik}$ itself, class against class
+(Fig.~\ref{fig:perstar}a), weighted by $P(1-P)$, so only for ambiguous stars. For points the error is largest on
+uninformative stars, which are the ambiguous ones, at 0.03--0.1 nats per star with 100--1000 points; its
+systematic part ($-1/2\Neff$) is again a bias that does not average away. For grids it is largest on bright
+stars, which are rarely ambiguous. This toy has one class; a two-class version (a fraction fitted with the
+same compressions) is the next test, in M5c.5.
+
+\section{The compromise}\label{sec:compromise}
+\begin{takeaway}
+Per star and class, store:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item the importance-sampled evidence at the interim prior, $\log\Z_0$, with its Monte Carlo error (what the
+  class probabilities start from);
+\item 1000 points from the posterior under the interim prior, with $\log L$ and $\log q$, read with the
+  first-order correction (the population fit's main input);
+\item a Gaussian per peak, its moments from the full weighted set (a cross-check, and a \emph{control
+  variate}: the points' estimate of the Gaussian's evidence, minus its exact value, measures and removes
+  most of the points' noise; to be tested).
+\end{enumerate}
+Then fit the population, and \textbf{redraw each star's points once under the fitted population}. With the
+points drawn where the population is, the reweighting ratios are close to one, $\Neff\approx M$, and the
+remaining bias of item 2 is at its smallest exactly where the answer is. That second pass costs one more run
+of the per-star step (Monte Carlo EM, design D12).
+
+Storage: 1000 points $\times$ 5 numbers $\times$ 3 classes in float32 is 60\,kB per star, 6\,TB for $10^8$ stars;
+the summaries add $<1$\,kB per star.
+\end{takeaway}
+
+\begin{openq}{what this toy does not cover}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Several dimensions: the population acts on $\numax$, linewidth and amplitude at once, so $\Neff$ after
+  reweighting is smaller for the same $M$; the bias per point grows.
+\item Peaks that are not Gaussian (red noise near its edge, the coherent edge): the summaries are then
+  biased, the points are not.
+\item Aliases far apart compared with the population's width, where one Gaussian fails outright.
+\item Class fractions (Sec.~\ref{sec:classes}).
+\end{itemize}
+All four go into M5c.4--M5c.5, on the real likelihood.
+\end{openq}
+
+
+\end{document}
