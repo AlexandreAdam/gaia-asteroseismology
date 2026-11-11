@@ -913,6 +913,31 @@ likelihood compiles, batches over its parameters and has the gradient of finite 
 \end{codebox}
 
 %======================================================================
+\section{The pipeline: from a star's light curves to its evidences}\label{sec:pipeline}
+
+The pieces of the previous sections assemble into the per-star step of the pipeline
+(\code{star\_inference/evidence\_pipeline.py}, M5.5a). For each star, from its light curve and its Gaia
+\code{Source}:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Rows.} The light curve in relative flux, each band centred on its reference flux (the
+  error-weighted median); the band-offset columns then marginalise what centring leaves
+  (Sec.~\ref{sec:nuisance}).
+\item \textbf{Columns.} The object-level columns of Sec.~\ref{sec:fullnuisance}: band and FoV offsets and the
+  blend harmonics, 42 columns, when the data carry the field of view and the scan angle; without the scan
+  angle, the offsets only.
+\item \textbf{Noise.} The instrument's model $D$ (error scale, jitter, outliers), an input shared by every
+  star (Sec.~\ref{sec:noise}).
+\item \textbf{Priors.} The class priors from the star's $L$ and $T_{\rm eff}$, an input as well
+  (\code{notes/evidence.tex}, design D6): \code{PopulationPriors} builds them from the population model. A
+  star without $L$ or $T_{\rm eff}$ keeps its constant class only, with status \code{no\_luminosity}.
+\item \textbf{Evidences.} One \code{LikelihoodGrid} per class: constant, one mode, solar-like
+  (\code{class\_evidence.evidences}).
+\end{enumerate}
+Steps 1--4 are cheap and run in the calling process, producing plain data (\code{StarJob}); step 5 runs in
+worker processes, one JAX compilation per star (a star's constants are baked in). A star that fails is
+returned with its error as status, and the set goes on. Batching many stars into one compiled call on a GPU
+is part of M8. The outputs (an estimates file, a likelihood file the population fit reads) are M5.5b.
+
 \section{What it costs}\label{sec:cost}
 
 The numbers of this section were measured in M5.1 with the celerite2 implementation on one CPU core, to

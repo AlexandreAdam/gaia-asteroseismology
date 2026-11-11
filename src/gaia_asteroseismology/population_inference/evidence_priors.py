@@ -15,6 +15,9 @@ the star's non-seismic νmax, ``ModePopulation``) its centre is the relation at 
 generator's scatter plus the spread μ carries. The one-mode class's (ν, Γ) distribution is the
 generator's own (regime fractions, period and Q ranges), the same for every star.
 
+``PopulationPriors`` is the same as a callable of a star's ``Source``, the form the per-star pipeline
+takes its priors in (``star_inference.evidence_pipeline``; picklable, for worker processes).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -35,7 +38,7 @@ import numpy as np
 from ..conventions import PER_DAY_PER_MICROHERTZ
 from ..star_inference.class_priors import AmplitudePrior, OneModePrior, SolarLikePrior
 from .hierarchical_model import SIG_L, SIG_OUT, SIG_T
-from .population_model import TEFF_KEPLER_BAND, PopulationModel
+from .population_model import TEFF_KEPLER_BAND, PopulationModel, default_population
 from .scaling_relations import B0, LOG_TEFF_SUN, A
 
 DNU_SR_EXPONENT = 0.772
@@ -69,3 +72,13 @@ def class_priors(population: PopulationModel, L: float, Teff: float) -> tuple[So
                        period_range=tuple(mode.period_range), q_range=tuple(mode.q_range),
                        fractions=tuple(mode.fractions))
     return solar, one
+
+
+class PopulationPriors:
+    """``source ↦ class_priors(population, source.L, source.Teff)`` (module docstring)."""
+
+    def __init__(self, population: PopulationModel | None = None):
+        self.population = default_population() if population is None else population
+
+    def __call__(self, source) -> tuple[SolarLikePrior, OneModePrior]:
+        return class_priors(self.population, source.L, source.Teff)

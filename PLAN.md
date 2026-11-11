@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.5a (pipeline on the grid evidences), then M5.5b–c and M5b.0 (the end-to-end test), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5.5b (estimates and likelihood files), then M5.5c and M5b.0 (the end-to-end test), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -366,7 +366,7 @@ motivation of each choice, with pointers to the module and its tests.
     remaining comparisons move to M5c.5, against the new scheme.
 - [ ] M5.5 Pipeline, end to end on the grid evidences (moved ahead of M5c, 2026-11-11): `LightCurveSet` →
   per-star class evidences → estimates file + likelihood file. Split:
-  - [ ] M5.5a Per-star runner: one star's three class grids (`class_evidence.evidences`) from its light
+  - [x] M5.5a Per-star runner: one star's three class grids (`class_evidence.evidences`) from its light
     curves, Gaia L and Teff; batched over a set, in worker processes (GPU later).
   - [ ] M5.5b Outputs: the estimates file (schema v1, extended per D8: class probabilities at the default
     class weights, νmax and Δν summaries from the solar-like grid, ν and Γ from the one-mode grid) and a
@@ -592,6 +592,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-10 | M5.4e evidences in JAX: class priors (D6), Laplace in σ, Jeffreys prior, `LikelihoodGrid`; Jeffreys draws in the self-challenge | see `git log --grep "^M5.4e:"` |
 | 2026-11-11 | M5.4f closed with its first result (νmax tail); D12 accepted | (this commit) |
 | 2026-11-11 | M5.4 closed (M5.4f done); plan reordered: M5.5, M5b.0, then M5c | (this commit) |
+| 2026-11-11 | M5.5a per-star runner (`star_inference/evidence_pipeline.py`) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
