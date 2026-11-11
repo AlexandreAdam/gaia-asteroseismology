@@ -372,12 +372,14 @@ def read_truth(path) -> TableFile:
 
 
 def write_estimates(path, estimates: Mapping[str, np.ndarray], *, lightcurve_sha256: str,
-                    pipeline_version: str, lightcurve_file: str | None = None) -> Path:
-    """Write an estimates file; frequencies in d⁻¹ (stored in µHz)."""
+                    pipeline_version: str, lightcurve_file: str | None = None,
+                    units: Mapping[str, str] | None = None, extra_attrs: Mapping | None = None) -> Path:
+    """Write an estimates file; frequencies in d⁻¹ (stored in µHz). ``units`` maps ``"estimates/column"`` of
+    extra columns to a ``units`` attribute; ``extra_attrs`` go into the header as given."""
     return _write_table_file(path, fs.ESTIMATES, dict(lightcurve_sha256=lightcurve_sha256,
                                                       pipeline_version=pipeline_version,
-                                                      lightcurve_file=lightcurve_file),
-                             {"estimates": dict(estimates)})
+                                                      lightcurve_file=lightcurve_file, **(extra_attrs or {})),
+                             {"estimates": dict(estimates)}, units)
 
 
 def read_estimates(path) -> TableFile:

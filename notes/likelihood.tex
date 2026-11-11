@@ -27,6 +27,7 @@
 
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\providecommand{\Z}{\mathcal{Z}}
 \newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\N}{\mathcal{N}}
@@ -936,7 +937,20 @@ The pieces of the previous sections assemble into the per-star step of the pipel
 Steps 1--4 are cheap and run in the calling process, producing plain data (\code{StarJob}); step 5 runs in
 worker processes, one JAX compilation per star (a star's constants are baked in). A star that fails is
 returned with its error as status, and the set goes on. Batching many stars into one compiled call on a GPU
-is part of M8. The outputs (an estimates file, a likelihood file the population fit reads) are M5.5b.
+is part of M8.
+
+\paragraph{Outputs} (\code{star\_inference/pipeline\_files.py}, M5.5b; design D7, D8).
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The estimates file}, one row per star: the M3 contract's columns and, from the grids, each class's
+  $\log\Z_k$ and probability $p_k=\pi_k\Z_k/\sum_{k'}\pi_{k'}\Z_{k'}$ (equal $\pi_k$ unless given); \code{detected}
+  $=p_{\rm SL}>\tfrac12$; the log Bayes factor of the solar-like class against the others; $\numax$, $\Delta\nu$ and
+  $Q$ as the median and 16th/84th percentiles of the solar-like posterior over cells; the one-mode class's best
+  $(\nu,\Gamma)$ and the posterior mass of its three regimes; each star's status. The class weights and the
+  pipeline's settings go into the header.
+\item \textbf{The likelihood file}, what the population fit reads: per class, every star's cells as one ragged
+  table (\code{start}, \code{count} per star) with $\theta_c$, $\log w_c$, $\log\mathcal{L}_c$ and the amplitude's Laplace mean
+  and width. Any population prior on the same cells gives each star's evidence by reweighting.
+\end{itemize}
 
 \section{What it costs}\label{sec:cost}
 
