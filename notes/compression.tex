@@ -139,52 +139,63 @@ noise.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=\textwidth]{c01_compression_per_star.pdf}
-\caption{Errors per star (study 15, first set of \cbNStars\ stars). (a) The error of $\log\Z_i$ at the true
-population, median in bins of the likelihood's width $s$: what the class probabilities see. (b, c) The error
-averaged over all stars as $\mu$ or $\tau$ moves away from the truth, set to zero at the truth: its
-\emph{slope} is what moves the population fit. Grey squares: grids; red circles: resampled points; orange
-triangles: points with the correction; purple and blue diamonds: Gaussian summaries.}
+\includegraphics[width=0.88\textwidth]{c01_compression_per_star.pdf}
+\caption{Errors per star, for six of the ten compressions (study 15, first set of \cbNStars\ stars). Line
+style gives the family: dashed, grids; solid, resampled points; dotted, a Gaussian per peak. (a) The error of
+one star's $\log\Z$ at the true population (median in bins of how wide the star's likelihood is): what the
+class probabilities see. In (a) the 1000-point curve lies under the corrected one. (b, c) The error
+averaged over all stars as the population's centre or width moves away from the truth, set to zero at the
+truth: its \emph{tilt} is what moves the population fit. The 100-point curve leaves the scale.}
 \label{fig:perstar}
 \end{figure}
 
-\paragraph{(a) The error at the truth.} Each curve is a typical (median) error of one star's $\log\Z$ against
-how informative the star is. \emph{Grids} (grey) are exact for broad peaks and fail for peaks narrower than
-a cell: the coarse grid ($h=0.05$) is wrong by up to 3 nats for the brightest stars, the $h=0.01$ grid by
-0.04. This is the resolution error of the evidence note (Sec.~8), in miniature. \emph{Points} (red) have
-errors of $10^{-3}$--$10^{-1}$ nats, growing for \emph{uninformative} stars: there the posterior is the broad
-interim prior, and reweighting it to the narrow population uses only the few points that fall inside the
-population, so the average is noisy. Fewer points, more noise. \emph{Gaussian summaries} (purple, blue) are
-the smallest, because in this toy the peaks \emph{are} Gaussian; their only error is the noise in the
-moments estimated from 1000 points.
+\paragraph{(a) One star's error.} Left: bright stars, with narrow likelihoods; right: stars with no signal.
+\emph{Grids} (dashed) are exact for broad peaks and fail for peaks narrower than a cell: the coarse grid (step
+0.05) is wrong by up to 3 nats for the brightest stars, the step-0.01 grid by 0.03. This is the resolution
+error of the evidence note (Sec.~8), in miniature. \emph{Points} (solid) are wrong by $10^{-3}$--$10^{-1}$ nats,
+more for stars with \emph{no signal}: their posterior is the broad interim prior, and reweighting it to the
+narrow population uses only the few points that fall inside it, so the average is noisy. Fewer points, more
+noise. The \emph{Gaussian per peak} (dotted) is as small as 1000 corrected points: in this toy the peaks
+\emph{are} Gaussian, and its only error is the noise in moments estimated from 1000 points.
 
 \paragraph{(b, c) How the error changes with the population.} This is what matters for the
-hyperparameters. A flat curve means the error is a constant factor per star, and the fit does not move.
-\emph{Grids are flat}: a narrow peak sampled off-centre loses the same fraction of its area whatever the
-population, because the population is smooth on the scale of a cell. So a grid's large per-star errors
-barely reach $\bm\Lambda$ (they do reach the class probabilities). \emph{Points bend}: the bias of the logarithm,
-$\approx-1/(2\Neff)$, grows as the population moves away from where the points sit and $\Neff$ falls; with 100
-points the curve is steep. The \emph{correction} flattens it. The \emph{single Gaussian} is flat near the truth
-but bends sharply as $\tau$ shrinks: a narrow population resolves the alias peaks, which one Gaussian has
-merged. Near the truth it is fine; for a flexible population model it would not be.
+hyperparameters. A flat line means the error is a constant factor per star, and the fit does not move; a
+tilted line pulls the fit towards where the error is least negative.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{The step-0.01 grid is flat}: a narrow peak sampled off-centre loses the same fraction of its area
+  whatever the population, because the population is smooth on the scale of a cell. Its large per-star
+  errors of (a) never reach $\bm\Lambda$ (they do reach the class probabilities). The coarse grid tilts in (c):
+  its cells are a fifth of the population's width, and the sum over cells misjudges how wide the
+  population is.
+\item \emph{Points tilt}: the bias of the logarithm, $\approx-1/(2\Neff)$, grows as the population moves away from
+  where the points sit and $\Neff$ falls. With 100 points the tilt is ten times that with 1000, off the scale.
+  The \emph{correction} (pink) halves the tilt of 1000 points and flattens it near the truth, where it matters.
+\item \emph{The Gaussian per peak} is flat near the truth and bends when the width shrinks a lot ($\ln\tau<-0.2$):
+  a narrow population resolves structure that a Gaussian summary has smoothed. Near the truth it is fine;
+  for a flexible population model it may not be.
+\end{itemize}
 
 \section{The population (Fig.~\ref{fig:population})}\label{sec:population}
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=\textwidth]{c02_compression_population.pdf}
-\caption{The bias of the population fit, in units of its statistical error, against the number of stars
-(study 15: measured on \cbNReal\ sets of \cbNStars\ stars, extrapolated as $\sqrt N$, Eq.~\ref{eq:sqrtn}). Thick
-lines: biases detected at more than two standard errors. Thin lines: biases consistent with zero, drawn
-at their upper limit; at $10^8$ stars that limit, about $1$--$2\,\sigma$, is the precision of this study, not a
-property of the method. Shaded: bias larger than the statistical error.}
+\includegraphics[width=0.92\textwidth]{c02_compression_population.pdf}
+\caption{Which compression is accurate enough? For each of the ten compressions, the bias it causes in the
+population fit, in units of the statistical error with $10^8$ stars: blue circles for the population's centre
+$\mu$, orange squares for its width $\tau$. Rows are ranked from the most biased (top) to the least. Filled
+markers: biases detected (more than two standard errors in study 15's \cbNReal\ sets of \cbNStars\ stars).
+Open markers with arrows: none detected; the marker is the upper limit, and at about $2\sigma$ that limit is
+the precision of this study, not a property of the method. Background: green, negligible ($<1\sigma$); yellow,
+marginal (1--3); red, biased ($>3$). For $N$ stars, multiply by $\sqrt{N/10^8}$: $10^6$ stars divide every
+number by ten.}
 \label{fig:population}
 \end{figure}
 
-\paragraph{Reading the figure.} Each line is one compression. The bias it causes is fixed; the statistical
-error shrinks as more stars are added, so the ratio climbs as $\sqrt N$ and every line has the same slope.
-What differs is the height: a line that crosses 1 before $10^8$ stars would put the Gaia measurement more
-than $1\sigma$ off for that reason alone. The statistical errors themselves, with \cbNStars\ stars, are
+\paragraph{Reading the figure.} Each row is one compression, each marker the shift it alone would cause in
+the Gaia population fit, measured in that fit's error bar. Anything in the red zone would put the answer
+several error bars off for no other reason; the green zone is safe. The bias of a compression does not
+shrink with more stars while the error bar does, so a compression that is harmless for $10^5$ stars can be
+fatal for $10^8$ (Eq.~\ref{eq:sqrtn}). The statistical errors themselves, with \cbNStars\ stars, are
 $\sigma_\mu=\cbSigmaMu$ and $\sigma_\tau=\cbSigmaTau$; at $10^8$ stars they are 70 times smaller.
 
 \begin{center}

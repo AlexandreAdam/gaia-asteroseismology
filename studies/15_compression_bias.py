@@ -40,7 +40,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import minimize
 from scipy.special import logsumexp
-from study_support import COLORS, DATA, FIGURES, apply_style, replace_numbers
+from study_support import DATA, FIGURES, apply_style, replace_numbers
 
 CACHE = DATA / "compression_bias.pkl"
 TRUTH = (0.3, 0.28)
@@ -207,63 +207,76 @@ def run(n_stars, n_real):
 
 
 # ---------------------------------------------------------------- figures
-STYLE = {"grid 0.05": (COLORS[5], "s", "--"), "grid 0.01": (COLORS[5], "s", "-."),
-         "grid 0.005": (COLORS[5], "s", ":"), "points 100": (COLORS[3], "o", "--"),
-         "points 300": (COLORS[3], "o", "-."), "points 1000": (COLORS[3], "o", "-"),
-         "points 100 + var/2": (COLORS[2], "^", "--"), "points 1000 + var/2": (COLORS[2], "^", "-"),
-         "Gaussian": (COLORS[4], "D", "-"), "per peak": (COLORS[0], "D", "-")}
-LABEL = {"grid 0.05": "grid, h = 0.05", "grid 0.01": "grid, h = 0.01", "grid 0.005": "grid, h = 0.005",
+# six compressions in the per-star figure: a fixed colour each (validated categorical order), a line
+# style per family (grids dashed, points solid, summary dotted) so identity is never colour alone
+SHOWN = ["grid 0.05", "grid 0.01", "points 100", "points 1000", "points 1000 + var/2", "per peak"]
+COLOUR = dict(zip(SHOWN, ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]))
+FAMILY = {"grid": ("--", "s"), "points": ("-", "o"), "per peak": (":", "D")}
+LABEL = {"grid 0.05": "grid, step 0.05", "grid 0.01": "grid, step 0.01", "grid 0.005": "grid, step 0.005",
          "points 100": "100 points", "points 300": "300 points", "points 1000": "1000 points",
-         "points 100 + var/2": "100 points + correction", "points 1000 + var/2": "1000 points + correction",
-         "Gaussian": "one Gaussian", "per peak": "one Gaussian per peak"}
-
+         "points 100 + var/2": "100 points, corrected", "points 1000 + var/2": "1000 points, corrected",
+         "Gaussian": "one Gaussian", "per peak": "Gaussian per peak"}
 MACRO = {"grid 0.05": "GridCoarse", "grid 0.01": "GridMid", "grid 0.005": "GridFine",
          "points 100": "PointsHundred", "points 300": "PointsThreeHundred", "points 1000": "PointsThousand",
          "points 100 + var/2": "PointsHundredCorr", "points 1000 + var/2": "PointsThousandCorr",
          "Gaussian": "Gauss", "per peak": "PerPeak"}
+INK, MUTED = "#0b0b0b", "#52514e"
+STATUS = dict(good="#0ca30c", warning="#fab219", critical="#d03b3b")
+
+
+def line_style(k):
+    ls, mk = FAMILY["grid" if k.startswith("grid") else "points" if k.startswith("points") else "per peak"]
+    return dict(color=COLOUR[k], ls=ls, marker=mk, lw=2.4, ms=7)
 
 
 def style():
     apply_style()
-    plt.rcParams.update({"font.size": 14, "axes.labelsize": 15, "axes.titlesize": 15,
-                         "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 11})
+    plt.rcParams.update({"font.size": 17, "axes.labelsize": 18, "axes.titlesize": 18,
+                         "xtick.labelsize": 15, "ytick.labelsize": 15, "legend.fontsize": 15,
+                         "axes.edgecolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
+                         "axes.labelcolor": INK, "text.color": INK})
 
 
 def figure_per_star(d):
     style()
     ps = d["per_star"]
-    fig, axes = plt.subplots(1, 3, figsize=(17, 6.2))
+    fig = plt.figure(figsize=(12.5, 11))
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1], hspace=0.42, wspace=0.3)
+    axes = [fig.add_subplot(grid[0, :]), fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[1, 1])]
     ax = axes[0]
-    bins = np.exp(np.linspace(*np.log(S_RANGE), 13))
+    bins = np.exp(np.linspace(*np.log(S_RANGE), 11))
     mid = np.sqrt(bins[1:] * bins[:-1])
-    for k in METHODS:
-        c, mk, ls = STYLE[k]
+    for k in SHOWN:
         e = np.abs(ps["err"][k])
         med = [np.median(e[(ps["s"] >= lo) & (ps["s"] < hi)]) for lo, hi in zip(bins[:-1], bins[1:])]
-        ax.plot(mid, np.maximum(med, 1e-6), ls=ls, marker=mk, ms=4, color=c, label=LABEL[k])
+        ax.plot(mid, np.maximum(med, 1e-5), label=LABEL[k], **line_style(k))
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.axhline(0.1, color="k", lw=0.8, ls=":")
-    ax.set_xlabel(r"width of the star's likelihood, $s$")
-    ax.set_ylabel(r"$|\log Z_{\rm method}-\log Z_{\rm exact}|$, median")
-    ax.set_title("(a) per star, at the true population")
-    ax.text(0.004, 0.13, "0.1 nat", fontsize=11)
-    for ax, key, x, xl, title in ((axes[1], "slope_mu", ps["mus"] - TRUTH[0], r"$\mu-\mu_{\rm true}$",
-                                   r"(b) mean error as $\mu$ moves"),
-                                  (axes[2], "slope_tau", np.log(ps["taus"] / TRUTH[1]),
-                                   r"$\ln(\tau/\tau_{\rm true})$", r"(c) mean error as $\tau$ moves")):
-        for k in METHODS:
-            c, mk, ls = STYLE[k]
-            y = ps[key][k]
-            ax.plot(x, y - y[len(y) // 2], ls=ls, color=c, lw=1.8, marker=mk, ms=3, markevery=3)
-        ax.axhline(0, color="k", lw=0.8)
+    ax.set_ylim(1e-5, 100)
+    ax.set_xlabel("width of the star's likelihood")
+    ax.set_ylabel(r"error in $\log Z$ [nats]")
+    ax.text(0.02, 0.93, "← bright stars", transform=ax.transAxes, fontsize=15, color=MUTED, va="top")
+    ax.text(0.98, 0.93, "no signal →", transform=ax.transAxes, fontsize=15, color=MUTED, va="top", ha="right")
+    ax.set_title("(a) one star's error")
+    for ax, key, x, xl, title, ylim in ((axes[1], "slope_mu", ps["mus"] - TRUTH[0], r"shift of the centre $\mu$",
+                                         r"(b) as the centre moves", (-0.12, 0.06)),
+                                        (axes[2], "slope_tau", np.log(ps["taus"] / TRUTH[1]),
+                                         r"shift of the width, $\ln\tau$", r"(c) as the width moves", (-0.8, 0.6))):
+        for k in SHOWN:
+            y = (ps[key][k] - ps[key][k][len(x) // 2]) * 1e3
+            ax.plot(x, y, markevery=3, **line_style(k))
+            if np.max(np.abs(y)) > ylim[1] - ylim[0]:          # off scale: say so where it leaves
+                ax.text(0.03, 0.04, f"{LABEL[k]}: off scale\n(up to {np.max(np.abs(y)):.0f})",
+                        transform=ax.transAxes, fontsize=13, color=MUTED)
+        ax.set_ylim(*ylim)
+        ax.axhline(0, color=MUTED, lw=1)
         ax.set_xlabel(xl)
-        ax.set_ylabel("mean error, relative to the truth [nats]")
+        ax.set_ylabel(r"average error [$10^{-3}$ nats]")
         ax.set_title(title)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=5, fontsize=12, frameon=False,
-               bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.12, 1, 1))
+    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.005),
+               handlelength=2.6, columnspacing=1.6)
+    fig.subplots_adjust(bottom=0.15, top=0.95, left=0.1, right=0.97)
     fig.savefig(FIGURES / "c01_compression_per_star.pdf")
     plt.close(fig)
 
@@ -280,37 +293,49 @@ def population_numbers(d):
     return sig, out
 
 
-def figure_population(d):
+def figure_population(d, n_target=1e8):
+    """A ranked dot chart: bias / σ at n_target stars for each compression, the worse of μ and τ first."""
     style()
     sig, bias = population_numbers(d)
-    n = np.logspace(3, 8.3, 50)
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 6.2))
-    for j, (ax, name) in enumerate(zip(axes, (r"$\mu$", r"$\tau$"))):
-        for k in METHODS:
-            c, mk, ls = STYLE[k]
-            b, e, _ = bias[k]
-            scale = sig[j] * np.sqrt(d["n_stars"] / n)
-            if abs(b[j]) > 2 * e[j]:
-                ax.plot(n, np.abs(b[j]) / scale, ls=ls, color=c, lw=2.2, label=LABEL[k])
-            else:                            # consistent with zero: an upper limit (2 σ of the mean)
-                ax.plot(n, (np.abs(b[j]) + 2 * e[j]) / scale, ls=ls, color=c, lw=1.0, alpha=0.7,
-                        label=None if j else LABEL[k])
-            ax.lines[-1].set_label(LABEL[k])
-        ax.axhspan(1, 1e4, color=COLORS[3], alpha=0.06, lw=0)
-        ax.axhline(1, color="k", lw=0.8)
-        ax.axvline(1e8, color="0.5", lw=0.8, ls=":")
-        ax.text(1.1e8, 2e-3, "Gaia\n$10^8$", fontsize=11, color="0.35")
-        ax.text(1.5e3, 600, r"bias $>$ statistical error", fontsize=13, color=COLORS[3])
-        ax.set_xscale("log")
-        ax.set_yscale("log")
-        ax.set_ylim(1e-3, 3e3)
-        ax.set_xlabel("number of stars, $N$")
-        ax.set_ylabel(f"$|$bias of {name}$|$ / statistical error")
-        ax.set_title(f"population: the bias of {name}")
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=12, frameon=False,
-               bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.2, 1, 1))
+    scale = sig * np.sqrt(d["n_stars"] / n_target)
+    rows = []
+    for k in METHODS:
+        b, e, _ = bias[k]
+        val = np.abs(b) / scale
+        lim = (np.abs(b) + 2 * e) / scale
+        sigf = np.abs(b) > 2 * e
+        rows.append((k, val, lim, sigf, np.max(np.where(sigf, val, lim))))
+    rows.sort(key=lambda r: r[4])
+    fig, ax = plt.subplots(figsize=(11.5, 7.6))
+    lo, hi = 3e-3, 300
+    for (a, b), c, txt in (((lo, 1), STATUS["good"], "negligible"), ((1, 3), STATUS["warning"], "marginal"),
+                           ((3, hi), STATUS["critical"], "biased")):
+        ax.axvspan(a, b, color=c, alpha=0.12, lw=0)
+        ax.text(np.sqrt(a * b), len(rows) - 0.35, txt, ha="center", fontsize=15, color=MUTED)
+    ax.axvline(1, color=MUTED, lw=1)
+    for y, (k, val, lim, sigf, _) in enumerate(rows):
+        ax.axhline(y, color="#e5e4e0", lw=0.8, zorder=0)
+        for j, (mk, colr, off) in enumerate((("o", "#2a78d6", 0.13), ("s", "#eb6834", -0.13))):
+            yy = y + off
+            if sigf[j]:
+                ax.plot(val[j], yy, mk, ms=12, color=colr, mec="white", mew=1.5, zorder=3)
+            else:
+                x = max(lim[j], lo * 1.3)
+                ax.plot(x, yy, mk, ms=12, mfc="white", mec=colr, mew=2, zorder=3)
+                ax.annotate("", xy=(x / 2.2, yy), xytext=(x / 1.15, yy),
+                            arrowprops=dict(arrowstyle="-|>", color=colr, lw=1.6), zorder=2)
+    ax.set_yticks(range(len(rows)), [LABEL[r[0]] for r in rows])
+    ax.set_xscale("log")
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(-0.6, len(rows) - 0.1)
+    ax.set_xlabel(r"bias in the population fit, in statistical errors ($10^8$ stars)")
+    ax.plot([], [], "o", ms=12, color="#2a78d6", label=r"centre $\mu$")
+    ax.plot([], [], "s", ms=12, color="#eb6834", label=r"width $\tau$")
+    ax.plot([], [], "o", ms=12, mfc="white", mec=MUTED, mew=2, label="upper limit (none detected)")
+    ax.legend(loc="lower right", frameon=True, framealpha=0.95, fontsize=14)
+    ax.tick_params(axis="y", length=0)
+    ax.set_title("which compression is accurate enough for $10^8$ stars?")
+    fig.tight_layout()
     fig.savefig(FIGURES / "c02_compression_population.pdf")
     plt.close(fig)
 
