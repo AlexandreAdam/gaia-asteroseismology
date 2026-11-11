@@ -30,6 +30,8 @@ where = ["src"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+# The brute-force evidence checks of study 13 (DP13): nested sampling.
+checks = ["dynesty>=2.1"]
 # The studies: figures (matplotlib, SciencePlots) and the hierarchical MCMC (emcee, corner).
 studies = ["matplotlib>=3.8", "SciencePlots>=2.1", "emcee>=3.1", "corner>=2.2"]
 

@@ -401,10 +401,14 @@ grids on GPU & every class on its full grid (the screen and refine of D4, retire
   far from it and on the red-noise edge.
 \item \textbf{Outliers}: the EM runs once per cell at the prior's amplitude; its $\gamma$ is held fixed through
   the Newton steps (design D5).
-\item \textbf{Solar-like cells}: $\ln\numax$ over $\pm4$ widths of the prior's core in steps of 0.005, five values of
-  $\log c$, six of $\Gamma/\numax$; the luminosity-outlier component's mass beyond $\pm4$ core widths is
-  truncated (renormalised), an approximation for the DP13 check. Cells with a mode at a non-positive
-  frequency are dropped.
+\item \textbf{Solar-like cells}: $\ln\numax$ over $\pm4$ widths of the prior's core in steps of 0.005, then on to
+  $\pm4$ widths of the luminosity-outlier component ($\sqrt{s^2+s_{\rm out}^2}$) in steps of 0.01; five values of
+  $\log c$, six of $\Gamma/\numax$ ($\approx3\times10^4$ cells). Cells with a mode at a non-positive frequency are
+  dropped. The tail matters for stars that are not solar-like: their best solar-like fit puts $\numax$ on
+  their signal, far out in the outlier component. Truncating it at $\pm4$ core widths, as first done, put a
+  strong coherent star's solar-like $\log\mathcal Z$ 20 nats below nested sampling's (883.50 $\pm$ 0.16); with the
+  tail it is 883.72 (883.23 with tail steps of 0.005). The likelihood there is spiky in $\numax$ (the comb
+  fitting one narrow mode): steps of 0.02 and 0.05 miss by $+0.9$ and $-4$ nats.
 \item \textbf{One-mode cells}: a coherent row and linewidth rows log-spaced by 0.3 from $0.1/\pi T$ to
   $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx1.2\times10^4$ cells for $T\approx1900$\,d ($7\times10^3$ with
   linewidth steps of 0.6). Masses: the generator's
@@ -727,8 +731,8 @@ the population, the generator's one-mode masses (Jeffreys' as an option), \code{
 \begin{openq}{next (M5.4f and DP13)}
 The evidences against brute force: finer grids, a dense amplitude quadrature, and nested sampling on a
 subset. Two points to watch: a strong coherent signal is narrower in frequency ($\approx10^{-5}$\,d$^{-1}$) than
-the grid's $1/2T$ step, so its peak may need a local refinement; and the truncated outlier tail of the
-$\numax$ prior.
+the grid's $1/2T$ step, so its peak may need a local refinement; and the outlier tail of the $\numax$ prior
+(now covered, see the solar-like cells above).
 \end{openq}
 
 \end{document}

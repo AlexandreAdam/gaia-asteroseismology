@@ -11,8 +11,10 @@ the priors, as plain numbers (inputs: the population model builds them, design D
     Γ / νmax   ~ logU(r_lo, r_hi)                              (Q = νmax/Γ ~ logU(1/r_hi, 1/r_lo))
     log₁₀ σ    ~ N(a₀ + b log₁₀(νmax/µHz) + t, s_σ²)           (the amplitude relation; t the Teff term)
 
-Cells: ln νmax over μ ± k s in steps δ (the core's width; the outlier component's mass outside is
-truncated, a listed approximation, DP13), five values of log c at 0, ±1.25, ±2.5 s_c, and Γ/νmax
+Cells: ln νmax over μ ± k s in steps δ (the core), then out to μ ± k_t √(s² + s_out²) in coarser steps δ_t
+(the outlier component's tail: a star that is not solar-like puts its solar-like fit there, DP13),
+n_c values of log c evenly over ±2.5 s_c (five by default),
+and Γ/νmax
 at the log-midpoints of n_Γ equal bins; masses are the prior's integral over each cell, renormalised
 over the valid cells (every mode at a positive frequency).
 
@@ -41,6 +43,9 @@ code                   math        meaning
 ``outlier_sd``         s_out       its extra width [dex]
 ``log10_dnu_factor``   μ_c, s_c    the Δν factor's prior [dex]
 ``linewidth_ratio``    r_lo, r_hi  range of Γ/νmax
+``width``, ``ln_step``  k, δ       the core of the ln νmax cells: half-width [core sd], step
+``tail_width``         k_t         reach of the tail [sd of the outlier component]
+``tail_step``          δ_t         step of ln νmax in the tail
 ``log_a0``             a₀          amplitude relation at 1 µHz (with the Teff term t folded in)
 ``slope``              b           its slope in log₁₀ νmax
 ``scatter``            s_σ         its scatter [dex]
@@ -129,17 +134,32 @@ class Cells:
         return self.values.shape[0]
 
 
-def solar_like_cells(prior: SolarLikePrior, width: float = 4.0, ln_step: float = 0.005,
-                     n_linewidth: int = 6, model=None) -> Cells:
-    """The solar-like class's cells and prior masses (module docstring)."""
+def numax_axis(prior: SolarLikePrior, width: float = 4.0, ln_step: float = 0.005,
+               tail_width: float = 4.0, tail_step: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
+    """Nodes of ln νmax and their cell widths: the core at ``ln_step``, the outlier tail coarser."""
     mu, s = prior.log10_numax
-    half = width * s * LN10
-    ln_nu = mu * LN10 + np.arange(-half, half + ln_step / 2, ln_step)
-    x = ln_nu / LN10
-    m_nu = prior.log10_numax_density(x) * ln_step / LN10
-    z = np.array([-2.5, -1.25, 0.0, 1.25, 2.5])
+    core = width * s * LN10
+    reach = max(tail_width * np.hypot(s, prior.outlier_sd) * LN10, core)
+    n_core = int(np.ceil(core / ln_step))
+    n_tail = int(np.ceil((reach - n_core * ln_step) / tail_step))
+    right = np.concatenate([np.arange(1, n_core + 1) * ln_step,
+                            n_core * ln_step + np.arange(1, n_tail + 1) * tail_step])
+    offsets = np.concatenate([-right[::-1], [0.0], right])
+    edges = np.concatenate([[offsets[0] - tail_step / 2 if n_tail else offsets[0] - ln_step / 2],
+                            0.5 * (offsets[1:] + offsets[:-1]),
+                            [offsets[-1] + tail_step / 2 if n_tail else offsets[-1] + ln_step / 2]])
+    return mu * LN10 + offsets, np.diff(edges)
+
+
+def solar_like_cells(prior: SolarLikePrior, width: float = 4.0, ln_step: float = 0.005,
+                     n_linewidth: int = 6, n_dnu_factor: int = 5, tail_width: float = 4.0,
+                     tail_step: float = 0.01) -> Cells:
+    """The solar-like class's cells and prior masses (module docstring)."""
+    ln_nu, d_ln_nu = numax_axis(prior, width, ln_step, tail_width, tail_step)
+    m_nu = prior.log10_numax_density(ln_nu / LN10) * d_ln_nu / LN10
+    z = np.linspace(-2.5, 2.5, n_dnu_factor)
     mc, sc = prior.log10_dnu_factor
-    m_c = norm.pdf(z) * 1.25
+    m_c = norm.pdf(z)
     edges = np.linspace(np.log(prior.linewidth_ratio[0]), np.log(prior.linewidth_ratio[1]),
                         n_linewidth + 1)
     ratio = np.exp(0.5 * (edges[1:] + edges[:-1]))

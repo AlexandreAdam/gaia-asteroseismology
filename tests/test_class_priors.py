@@ -84,3 +84,20 @@ def test_one_mode_masses_are_the_simulators_generator():
         cell_sel = (nu_c == 0) if b == 0 else (nu_c > 0) & (nu_c >= a) & (nu_c < b)
         draw_sel = (nu == 0) if b == 0 else (nu > 0) & (nu >= a) & (nu < b)
         assert w[cell_sel].sum() == pytest.approx(draw_sel.mean(), abs=0.008)
+
+
+def test_numax_axis_covers_the_outlier_tail():
+    """The core at ln_step, the tail coarser out to ±tail_width sd of the outlier component."""
+    from gaia_asteroseismology.star_inference.class_priors import LN10, numax_axis
+    solar, _ = class_priors(default_population(), 300.0, 4300.0)
+    mu, s = solar.log10_numax
+    ln_nu, width = numax_axis(solar)
+    off = ln_nu - mu * LN10
+    assert np.allclose(off, -off[::-1]) and np.isclose(off[off.size // 2], 0.0)
+    assert off.max() >= 4 * np.hypot(s, solar.outlier_sd) * LN10 - 0.01
+    core = np.abs(off) <= 4 * s * LN10
+    assert np.allclose(width[core], 0.005)
+    assert set(np.round(width[~core], 6)) == {0.0075, 0.01}   # the first tail node straddles both
+    assert width.sum() == pytest.approx(off[-1] - off[0] + 0.01)   # the cells tile the axis
+    w = solar.log10_numax_density(ln_nu / LN10) * width / LN10
+    assert w.sum() == pytest.approx(1.0, abs=1e-3)       # the mixture's mass is all inside
