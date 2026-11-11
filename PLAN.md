@@ -7,8 +7,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.4f (DP13: evidences against finer grids, a dense amplitude quadrature and nested sampling on a subset); then M5.5, M5.5, M5.6. Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
-- **Last updated:** 2026-11-10
+- **Next task:** M5.4f (DP13: evidences against finer grids, a dense amplitude quadrature and nested sampling on a subset; first result: the νmax tail, now covered; tail step open); then M5.5, M5.6. Proposed after DR4: M5c, evidences by importance sampling with a learned proposal (DP16). Alongside: send the M3.7 kit; a minimal DR4 reader (M8.0) before DR4 (December 2026)
+- **Last updated:** 2026-11-11
 
 ## Goals
 
@@ -410,6 +410,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP13 | Approximate evidences of unequal quality (grid limits, Q grid, compression, EM bounds) | brute-force evidences (nested sampling) on a subset; grids extended to cover each class's prior support | open | approximate vs brute-force evidences agree per class |
 | DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
 | DP15 | Instrument noise terms (error scale s_b, jitter map j(Ω, G)) will be miscalibrated in real data; is a per-star excess noise also needed? | the jitter is an instrument term; a per-star excess x is provisional, off by default; a **miscalibration study**: data with a known s_b and sky jitter map, analysed with the instrument terms right, too small, too large or with the wrong map, with and without the per-star excess | open (study planned, M5b) | false detections, recovery and absorbed signal vs the size of the miscalibration; whether the excess repairs it or hurts |
+| DP16 | Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (`notes/evidence.tex`, Sec. "Where the bias comes from") | importance sampling per star and class: a proposal built from a coarse alias-complete scan, heavy-tailed and defensive; store θ_i, log L_i, log q_i so any prior reweights (Monte Carlo EM, proposals refreshed where the reweighted N_eff drops); later a normalising-flow proposal q_φ(θ | y) trained on the simulator, with the importance weights keeping the answer exact | proposed (2026-11-11) | IS evidences agree with nested sampling at every signal-to-noise; N_eff flags the failures; class fractions and Λ recovered on self-challenge sets |
 
 ### Later milestones (broken into tasks when we reach them)
 - **HPC for studies (pulled ahead of M8; after you configure autoslurm):** run the studies on a Slurm cluster through `autoslurm` (`~/Projects/autoslurm`). Its refactor happens separately; the gaps this project needs closed are in `autoslurm/REFACTORING_DOCS/requirements-gaia-asteroseismology.md` (G1–G6). This project builds against the interface below and assumes it works:
@@ -420,6 +421,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - *Operations:* per-task status of arrays; resubmit failed shards only; pull `REL/merged/` and figures back with a filtered sync.
   - *Here:* a study is HPC-ready when its per-star work is a function of (set, star index) and its summaries read only the merged cache; studies 07 and 09 already have that shape (`run_set` / `analyse`, then `figures()` from a cache).
 - **M5b Population mixture (M5 design D1):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
+- **M5c Evidences by importance sampling (DP16; proposed 2026-11-11, after the DR4 deadline):** replace the grid's box sum by importance sampling, keeping the `LikelihoodGrid` container and the reweighting:
+  - a proposal per star and class from a coarse, alias-complete scan: Student-t components at the peaks, a defensive broad component (q = (1−ε) q_peaks + ε p₀), the one-mode class's coherent and red-noise edges as separate one-dimensional parts;
+  - per point store θ_i, log L(θ_i), log q(θ_i); Z(Λ) = mean of L p(θ | Λ) / q; an N_eff flag per star; redraw for stars whose reweighted N_eff drops during the M5b EM;
+  - checked against nested sampling (study 13) across signal-to-noise;
+  - then a normalising-flow proposal q_φ(θ | y) trained on self-challenge simulations under a broad interim prior (amortised proposals, not amortised answers: the weights keep the estimate exact; a star whose N_eff is low falls back to the scan-built proposal). Shares the training loader of M10.
 - **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
