@@ -6,6 +6,7 @@ from gaia_asteroseismology.population_inference.evidence_priors import class_pri
 from gaia_asteroseismology.population_inference.population_model import default_population
 from gaia_asteroseismology.star_inference.class_priors import (
     one_mode_cells,
+    one_mode_log_mass,
     solar_like_cells,
 )
 from gaia_asteroseismology.stars.solar_like import large_separation
@@ -59,3 +60,27 @@ def test_one_mode_cells_cover_the_quadrant():
     assert np.all(fnu > 0) and np.all(fg > 0)                 # inside the quadrant
     coherent = gamma == 0
     assert np.diff(nu[coherent]).max() == pytest.approx(1 / (2 * T))
+
+
+def test_one_mode_masses_are_the_simulators_generator():
+    """Cell masses summed over linewidth rows and frequency decades equal the fractions of draws
+    from population_model.ModePopulation, the generator the simulator uses."""
+    pop = default_population()
+    _, one = class_priors(pop, 300.0, 4300.0)
+    T = 1880.0
+    cells = one_mode_cells(T)
+    w = np.exp(one_mode_log_mass(cells, one))
+    assert w.sum() == pytest.approx(1.0)
+    rng = np.random.default_rng(3)
+    draws = [pop.mode.draw(-2.6, rng) for _ in range(40000)]
+    nu = np.array([d.frequency for d in draws])
+    gamma = np.array([d.linewidth for d in draws])
+    nu_c, g_c = cells.values.T
+    edges = np.unique(cells.lower[:, 1])
+    for lo, hi in zip(edges, np.append(edges[1:], np.inf), strict=True):
+        in_row = (cells.lower[:, 1] == lo)
+        assert w[in_row].sum() == pytest.approx(np.mean((gamma >= lo) & (gamma < hi)), abs=0.006)
+    for a, b in [(0.0, 0.0), (1e-3, 1e-2), (1e-2, 1e-1), (1e-1, 0.2)]:
+        cell_sel = (nu_c == 0) if b == 0 else (nu_c > 0) & (nu_c >= a) & (nu_c < b)
+        draw_sel = (nu == 0) if b == 0 else (nu > 0) & (nu >= a) & (nu < b)
+        assert w[cell_sel].sum() == pytest.approx(draw_sel.mean(), abs=0.008)

@@ -18,9 +18,18 @@ over the valid cells (every mode at a positive frequency).
 
 **One mode** (θ = (ν, Γ), amplitude σ): log₁₀ σ ~ N(m_σ, s_σ²), and (ν, Γ) on cells of the
 quadrant 0 ≤ ν, Γ ≤ f_max: a coherent row Γ = 0, then rows log-spaced from Γ_lo to f_max in steps
-δ ln Γ; in each row, ν from 0 in steps δν = max(Γ, 1/T) / (2 m) (m the oversampling). Their masses
-are the star's Jeffreys prior (``class_evidence``); this module gives the cells, their areas, and the
-point where the Fisher matrix is evaluated (the cell centre: inside the quadrant on both edges).
+δ ln Γ; in each row, ν from 0 in steps δν = max(Γ, 1/T) / (2 m) (m the oversampling). The (ν, Γ)
+prior is the simulator's one-mode generator (design D6), the same for every star:
+
+    coherent   (fraction f_coh)  Γ = 0,  P = 1/ν ~ logU(P_lo, P_hi)
+    red noise  (fraction f_rn)   ν = 0,  1/(πΓ) ~ logU(P_lo, P_hi)
+    resolved   (fraction f_res)  P ~ logU(P_lo, P_hi), Q ~ logU(Q_lo, Q_hi), Γ = ν / √(Q² − ¼)
+
+Cell masses are the generator's probabilities, computed in its own coordinates, so no Jacobian enters:
+the two edges exactly (ratios of logarithms of the cell bounds), the resolved part as a one-dimensional
+integral in ln ν per cell (``one_mode_log_mass``). The star's Jeffreys prior
+(``class_evidence.jeffreys_log_mass``) is the alternative, for sensitivity runs; for it this module
+gives the cell areas and the points where the Fisher matrix is evaluated.
 
 Symbols
 -------
@@ -36,6 +45,9 @@ code                   math        meaning
 ``slope``              b           its slope in log₁₀ νmax
 ``scatter``            s_σ         its scatter [dex]
 ``frequency_max``      f_max       the one-mode domain's edge [d⁻¹]
+``period_range``       P_lo, P_hi  periods and knee timescales of the generator [d]
+``q_range``            Q_lo, Q_hi  quality factors of resolved modes
+``fractions``          f           coherent, red noise, resolved
 ``T``                  T           the star's baseline [d]
 =====================  ==========  ===========================================================
 
@@ -91,10 +103,13 @@ class SolarLikePrior:
 
 @dataclass(frozen=True)
 class OneModePrior:
-    """The one-mode class's prior: the amplitude here; (ν, Γ) is the star's Jeffreys prior."""
+    """The one-mode class's prior: the amplitude, and the generator's (ν, Γ) (module docstring)."""
 
     amplitude: AmplitudePrior
     frequency_max: float = 0.2
+    period_range: tuple = (5.0, 1000.0)
+    q_range: tuple = (1.5, 100.0)
+    fractions: tuple = (0.125, 0.75, 0.125)          # coherent, red noise, resolved
 
 
 @dataclass(frozen=True)
@@ -168,3 +183,53 @@ def one_mode_cells(T: float, frequency_max: float = 0.2, linewidth_min: float | 
     keep = ~((values[:, 0] == 0) & (values[:, 1] == 0))   # ν = Γ = 0 is no signal
     return Cells(("frequency", "linewidth"), values[keep], None, np.concatenate(area)[keep],
                  np.concatenate(fisher)[keep], np.concatenate(lo)[keep], np.concatenate(hi)[keep])
+
+
+def one_mode_log_mass(cells: Cells, prior: OneModePrior, nodes: int = 256) -> np.ndarray:
+    """Normalised log mass of each one-mode cell under the generator (module docstring).
+
+    The edges are exact. The resolved part, uniform in (ln P, ln Q), is a one-dimensional integral per
+    cell: for each ν, the cell's linewidth range [Γ_lo, Γ_hi] is the interval
+    Q ∈ [√((ν/Γ_hi)² + ¼), √((ν/Γ_lo)² + ¼)] clipped to [Q_lo, Q_hi], so
+
+        w_c = f_res / (ln(P_hi/P_lo) ln(Q_hi/Q_lo)) ∫ (length of that interval in ln Q) d ln ν
+
+    over the cell's ν range within [1/P_hi, 1/P_lo], by Gauss–Legendre in ln ν with ``nodes`` points."""
+    p_lo, p_hi = prior.period_range
+    q_lo, q_hi = prior.q_range
+    span = np.log(p_hi / p_lo)
+    f_coh, f_rn, f_res = prior.fractions
+    nu_lo, nu_hi = cells.lower[:, 0], cells.upper[:, 0]
+    g_lo, g_hi = cells.lower[:, 1], cells.upper[:, 1]
+    mass = np.zeros(cells.n)
+
+    def log_uniform_mass(lo, hi, a, b):
+        """Mass of a log-uniform variable on [a, b] inside [lo, hi]."""
+        lo, hi = np.maximum(lo, a), np.minimum(hi, b)
+        ok = hi > lo
+        out = np.zeros(lo.shape)
+        out[ok] = np.log(hi[ok] / lo[ok]) / np.log(b / a)
+        return out
+
+    coherent = cells.values[:, 1] == 0
+    mass[coherent] += f_coh * log_uniform_mass(nu_lo[coherent], nu_hi[coherent], 1 / p_hi, 1 / p_lo)
+    red = cells.values[:, 0] == 0
+    mass[red] += f_rn * log_uniform_mass(g_lo[red], g_hi[red], 1 / (np.pi * p_hi), 1 / (np.pi * p_lo))
+
+    a = np.log(np.maximum(nu_lo, 1 / p_hi))
+    b = np.log(np.minimum(nu_hi, 1 / p_lo))
+    live = b > a
+    x, wts = np.polynomial.legendre.leggauss(nodes)
+    half, mid = 0.5 * (b - a)[live], 0.5 * (b + a)[live]
+    nu = np.exp(mid[:, None] + half[:, None] * x[None, :])            # (cells, nodes)
+    with np.errstate(divide="ignore"):
+        q_low = np.sqrt((nu / g_hi[live, None]) ** 2 + 0.25)
+        q_high = np.where(g_lo[live, None] > 0,
+                          np.sqrt((nu / np.where(g_lo[live, None] > 0, g_lo[live, None], 1.0)) ** 2
+                                  + 0.25), np.inf)
+    length = np.clip(np.log(np.minimum(q_high, q_hi)) - np.log(np.maximum(q_low, q_lo)), 0.0, None)
+    integral = half * (length * wts[None, :]).sum(axis=1)
+    mass[live] += f_res * integral / (span * np.log(q_hi / q_lo))
+    with np.errstate(divide="ignore"):
+        lm = np.log(mass)
+    return lm - np.logaddexp.reduce(lm[np.isfinite(lm)])

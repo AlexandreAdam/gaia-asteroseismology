@@ -76,9 +76,10 @@ secondary period, leave the generative model; the simulator keeps them for missp
 
 \medskip
 \textbf{Priors.} The solar-like class keeps its physical priors (Gaia $L$, $T_{\rm eff}$ and the scaling
-relations). The one-mode class is the agnostic catch-all: its $(\nu,\Gamma)$ prior is Jeffreys', which
-gives every model the data can tell apart the same mass (Secs.~\ref{sec:volume}, \ref{sec:jeffreys}),
-computed per star from the closed-form Fisher matrix of the Gaussian likelihood.
+relations). The one-mode class's $(\nu,\Gamma)$ prior is the simulator's own generator, the same for every
+star; Jeffreys' prior, which gives every model the data can tell apart the same mass, is kept as an
+alternative for sensitivity runs (Secs.~\ref{sec:jeffreys}, \ref{sec:population}). Either is replaced by the
+population's learned distribution in the population fit, by reweighting the stored grids.
 \end{tcolorbox}
 
 \tableofcontents
@@ -242,11 +243,14 @@ prior, not a prior. It explains two things we rely on:
   through the mass it puts there, not through the extent;
 \item the grid needs one cell per resolution element, which sets the cost (Sec.~\ref{sec:cost}).
 \end{itemize}
-For the one-mode class this reading becomes the prior itself (Sec.~\ref{sec:jeffreys}); the solar-like class keeps physical priors (Sec.~\ref{sec:physical}).
+Jeffreys' prior turns this reading into a prior (Sec.~\ref{sec:jeffreys}); it is kept as an alternative,
+not the default, for the reasons of Sec.~\ref{sec:population}.
 
-\subsection{The Jeffreys prior of the one-mode class}\label{sec:jeffreys}
-The one-mode class stands for variability we do not model physically, so its prior on $(\nu,\Gamma)$ should
-be agnostic: every model the data can tell apart gets the same mass. That prior is Jeffreys',
+\subsection{The Jeffreys prior: an alternative for the one-mode class}\label{sec:jeffreys}
+\emph{Status (2026-11-10): an alternative, for sensitivity runs; the default is the simulator's generator
+(Secs.~\ref{sec:onemode}, \ref{sec:population}).} The one-mode class stands for variability we do not model
+physically, so an agnostic prior on $(\nu,\Gamma)$ would give every model the data can tell apart the same
+mass. That prior is Jeffreys',
 $p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment
 (Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume), and it does
 not depend on the parametrisation. For our Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal
@@ -402,13 +406,15 @@ grids on GPU & every class on its full grid (the screen and refine of D4, retire
   truncated (renormalised), an approximation for the DP13 check. Cells with a mode at a non-positive
   frequency are dropped.
 \item \textbf{One-mode cells}: a coherent row and linewidth rows log-spaced by 0.3 from $0.1/\pi T$ to
-  $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx7000$ cells for $T\approx1900$\,d. Masses: the
-  Jeffreys density at each cell's centre (inside the quadrant on both edges) times its area, at the
-  amplitude prior's centre.
+  $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx1.2\times10^4$ cells for $T\approx1900$\,d ($7\times10^3$ with
+  linewidth steps of 0.6). Masses: the generator's
+  probability of each cell (Sec.~\ref{sec:onemode}): exact on the two edges, a Gauss--Legendre integral in
+  $\ln\nu$ (256 nodes, $7\times10^{-5}$ relative) for resolved modes, a few hundredths of a second per grid. As an
+  alternative, the Jeffreys density at each cell's centre times its area, at the amplitude prior's centre.
 \item \textbf{Priors} (design D6): built from the population model and the star's Gaia $L$, $T_{\rm eff}$; on stars
   drawn from the population the standardised residuals of $\log\numax$, $\log c$ and $\log\sigma$ are $\N(0,1)$.
-\item \textbf{Cost}: on one CPU, a star's full one-mode grid and a coarse solar-like grid take $\approx5$\,s,
-  compilation included.
+\item \textbf{Cost}: on one CPU, a star's one-mode grid at linewidth steps of 0.6 ($7\times10^3$ cells) and a
+  coarse solar-like grid take $\approx5$\,s, compilation included.
 \end{itemize}
 A quiet star comes out undecided rather than ``constant'': with an amplitude prior centred at a third of
 the per-transit noise and $\approx30$ transits, the data barely tell the classes apart (all evidences
@@ -422,8 +428,9 @@ answer at this signal-to-noise (Sec.~\ref{sec:overlap}).
 Teff)}. \code{star\_inference/class\_evidence.py}: \code{StarData}, the Laplace step, \code{class\_grid},
 \code{jeffreys\_log\_mass}, \code{evidences}. \code{star\_inference/likelihood\_grid.py}:
 \code{LikelihoodGrid} (per-cell likelihood and mass, $\log Z$, reweighting, posterior marginals) and
-\code{class\_probabilities}. \code{validation/self\_challenge.py}: \code{mode\_prior="jeffreys"} draws
-one-mode stars from their own Jeffreys prior (calibration sets). Tests: \code{tests/test\_class\_priors.py},
+\code{class\_probabilities}. \code{class\_priors.one\_mode\_log\_mass}: the generator's cell masses.
+\code{validation/self\_challenge.py}: one-mode stars from the generator (the default prior) or, with
+\code{mode\_prior="jeffreys"}, from their own Jeffreys prior. Tests: \code{tests/test\_class\_priors.py},
 \code{tests/test\_class\_evidence.py}.
 \end{codebox}
 
@@ -447,10 +454,21 @@ relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
 every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
 stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
 
-\emph{Prior.} $(\nu,\Gamma)$: the Jeffreys prior of Sec.~\ref{sec:jeffreys} on $0\le\nu,\Gamma\le0.2$\,d$^{-1}$,
-which puts mass on both edges by itself. $\sigma$: log-normal of width 0.3\,dex about the amplitude relation
-at the star's non-seismic $\numax$ and $T_{\rm eff}$ (covering the old simulator's factors of 0.5--3).
-Population nodes in M5b.
+\emph{Prior.} $(\nu,\Gamma)$: the simulator's one-mode generator (below), the same for every star, with
+mass on both edges by construction (design D6; decided 2026-11-10, Sec.~\ref{sec:population}). $\sigma$:
+log-normal of width 0.3\,dex about the amplitude relation at the star's non-seismic $\numax$ and $T_{\rm eff}$
+(covering the old simulator's factors of 0.5--3). Population nodes in M5b; Jeffreys' prior
+(Sec.~\ref{sec:jeffreys}) is the alternative for sensitivity runs.
+
+\emph{Change of variables.} The evidence depends on the prior \emph{distribution}, not on the coordinates
+used to write it: a cell's mass is the probability of that region of parameter space, the same in $(\nu,\Gamma)$,
+$(P,Q)$ or $(\ln\nu,\ln\Gamma)$, and the likelihood at a cell is a property of the signal. What is not invariant
+is a rule such as ``flat in $x$'': flat in $\nu$ and log-flat in $P$ are different distributions. The generator is
+one definite distribution (log-uniform in period and in $Q$, with point masses on the edges); its cell
+masses are computed in its own coordinates, so no Jacobian enters: exactly on the edges (ratios of
+logarithms), and for resolved modes as a one-dimensional integral per cell (for each $\nu$ the cell's
+linewidth range is an interval in $\ln Q$). The choice of distribution is what matters, and that is the
+prior-volume question of Sec.~\ref{sec:population}.
 
 \emph{Simulated stars} (M5.4b, \code{waveforms.ModeSignal}, \code{population\_model.ModePopulation}). The
 simulator draws one-mode stars from a fixed broad distribution, which stands for real non-solar variability
@@ -464,16 +482,16 @@ red noise 75\%, resolved 12.5\%, the old simulator's mix of sinusoids, long-peri
   the prior's domain);
 \item $\log\sigma$: the amplitude relation at the star's $\numax$ and $T_{\rm eff}$, with 0.3\,dex scatter.
 \end{itemize}
-Drawing from each star's own Jeffreys prior, so that the inference's prior is the true one (needed to
-calibrate class probabilities, M5.6), comes with the code that computes it (M5.4e): it needs the star's
-sampling and the inference's covariance, so it belongs to the self-challenge (\code{validation}), not to the
-simulator. The truth files report every class's main mode as its oscillation frequency, its linewidth
+Since the inference's default prior is this same generator, the default self-challenge sets are
+drawn from the inference's own prior, as calibrating class probabilities needs (M5.6). Draws from each star's
+own Jeffreys prior (\code{mode\_prior="jeffreys"}, in the self-challenge since they need the star's sampling)
+go with the Jeffreys alternative. The truth files report every class's main mode as its oscillation frequency, its linewidth
 (both in \textmu Hz) and $Q$.
 
-\emph{Integral.} A grid of resolution elements: one cell in the coherent strip and logarithmic steps of
-$\approx0.3$ in $\ln\Gamma$ above it ($\approx25$ values); for each $\Gamma$, $\nu$ in steps of
-$\frac12\max(\Gamma,1/T)$, the wedge $\nu<\Gamma/2$ being one cell. About $3\times10^3$ cells, most of
-them at small $\Gamma$ where the line is sharp; Laplace in $\sigma$: $\approx2\times10^4$ evaluations.
+\emph{Integral.} A grid of resolution elements: a coherent row and linewidth rows log-spaced by 0.3 in
+$\ln\Gamma$ from $0.1/\pi T$ to $0.2$\,d$^{-1}$; in each row, $\nu$ from 0 in steps of $\frac12\max(\Gamma,1/T)$.
+About $1.2\times10^4$ cells for $T\approx1900$\,d, most of them at small $\Gamma$ where the line is sharp;
+Laplace in $\sigma$ in each.
 
 \subsection{Solar-like oscillations}\label{sec:solar}
 \emph{Model.} Three radial modes and granulation, in the same parametrisation:
@@ -632,23 +650,28 @@ population likelihood, selection included, not assembled from per-star Jeffreys 
   ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
   the integrand on a grid in $u$.
 \item \textbf{Selection.} Conditioning on the selected sample divides Eq.~\eqref{eq:popmix} by
-  $\alpha(f,\Lambda)^N$, $\alpha=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta$ (Mandel, Farr \& Gair
-  2019). DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not
+  $\alpha(f,\Lambda)^N$ (Mandel, Farr \& Gair 2019), with
+  \begin{equation*}
+  \alpha(f,\Lambda)=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta .
+  \end{equation*} DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not
   on variability, so $\alpha$ should depend little on $(f,\Lambda)$; the exceptions to check are large-amplitude
   variables whose mean $G$ and colour move with their variability.
 \item \textbf{Two kinds of calibration} (M5.6): \emph{within} the hierarchy (data drawn from the model's own
-  priors, including the per-star Jeffreys draws of the self-challenge), which tests the computation; and
-  \emph{outside} it (the broad one-mode generator, displaced scaling relations, other amplitude
-  distributions, the misspecified sinusoids and long secondary periods, other noise), which tests the
-  bias. Both measured on population quantities, with recovery and interval coverage as the number of
+  priors: the default self-challenge sets, whose one-mode stars come from the inference's default prior),
+  which tests the computation; and \emph{outside} it (displaced scaling relations, other amplitude and
+  one-mode distributions, the misspecified sinusoids and long secondary periods, other noise), which tests
+  the bias. Both measured on population quantities, with recovery and interval coverage as the number of
   stars grows.
 \end{itemize}
 
 \begin{takeaway}
-Jeffreys' prior is kept as the one-mode class's \emph{interim} prior for computing per-star grids: it places
-cells and mass where the data can tell models apart, and the grids can be reweighted to any population
-distribution afterwards. It is not the population distribution, and per-star class probabilities computed
-with it are provisional. The population's within-class distributions are learned with the class fractions
+Decided (2026-11-10): the per-star prior of the one-mode class is the simulator's generator, the same for
+every star (design D6), not Jeffreys'. On our grids the per-star prior cancels out of the population fit
+(the stored per-cell likelihoods are reweighted by the population's distribution), so it matters only for
+the provisional per-star outputs; a prior independent of how each star was observed keeps those free of the
+observing-dependent volume term. Jeffreys' prior is kept as an alternative for sensitivity runs; it is not
+a population distribution. The amplitude's per-star prior sits inside each cell's likelihood and has to be
+divided out explicitly in the population fit. The population's within-class distributions are learned with the class fractions
 (M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
 amplitude prior's width; DP9) and is expected to act through the prior-dominated stars; misspecification is
 measured by simulations outside the hierarchy. A conclusion about the population is reported only if it
@@ -689,17 +712,17 @@ unchanged (design D3), and gradients make the Laplace step exact.
 \paragraph{Decided (2026-11-09).} The $(\nu,\Gamma,\sigma)$ parametrisation; posterior labels instead of
 coherent / stochastic / red-noise classes; no overdamped oscillator; three classes (constant, one mode,
 solar-like); several sinusoids and long secondary periods out of the generative model and kept in the
-simulator for misspecification tests. Priors: physical for the solar-like class (the simulator's own);
-Jeffreys for the one-mode $(\nu,\Gamma)$, computed per star in numpy at a reference amplitude, with a
-physical amplitude prior (2026-11-10).
+simulator for misspecification tests. Priors: the simulator's own for both classes (design D6): the
+scaling relations and the amplitude relation for the solar-like class, the one-mode generator for
+$(\nu,\Gamma)$ (2026-11-10; Jeffreys' prior is an alternative for sensitivity runs, Sec.~\ref{sec:population}).
 
 \paragraph{Done (2026-11-10).} The simulator's classes are constant, one mode (drawn in
 $(\nu,\Gamma,\sigma)$) and solar-like, with sinusoids and long-period variables kept as misspecification sets
 (M5.4b); the signal models of the three classes (M5.4c); the likelihood in JAX, full grids on GPU, D4
 retired (M5.4d).
 
-\paragraph{Done (2026-11-10).} The evidences in JAX: Laplace in $\sigma$ per cell, the grids, the one-mode
-Jeffreys prior, \code{LikelihoodGrid}, the priors from the population (M5.4e).
+\paragraph{Done (2026-11-10).} The evidences in JAX: Laplace in $\sigma$ per cell, the grids, the priors from
+the population, the generator's one-mode masses (Jeffreys' as an option), \code{LikelihoodGrid} (M5.4e).
 
 \begin{openq}{next (M5.4f and DP13)}
 The evidences against brute force: finer grids, a dense amplitude quadrature, and nested sampling on a

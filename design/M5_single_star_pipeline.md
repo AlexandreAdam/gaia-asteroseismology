@@ -140,13 +140,17 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   classes; the overdamped oscillator (Q < ½) is left out. The classes are **constant**, **one mode**
   (ν, Γ, σ) and **solar-like** (modes tied by the scaling relations). Several coherent sinusoids, and
   red noise with a long secondary period, leave the generative model; the simulator keeps them for
-  misspecification tests, and they will be modelled if they turn out to matter. Priors (2026-11-10):
-  physical for the solar-like class (D6); for the one-mode class, the agnostic catch-all, the
-  Jeffreys prior on (ν, Γ), p ∝ √det F with the closed-form Gaussian Fisher matrix
-  F_ij = ½ tr(C⁻¹∂_iC C⁻¹∂_jC), computed per star in numpy at a reference amplitude on
-  0 ≤ ν, Γ ≤ 0.2 d⁻¹, with a physical amplitude prior (0.3 dex about the amplitude relation). The
-  simulator draws one-mode stars from each star's Jeffreys prior (calibration) or from a fixed broad
-  distribution (robustness). Open: the simulator's new classes (M5.4b), and the integration scheme and
+  misspecification tests, and they will be modelled if they turn out to matter. Priors (revised
+  2026-11-10): the simulator's own for both classes (D6). For the one-mode class, the generator's
+  (ν, Γ) distribution (`ModePopulation`), the same for every star, with cell masses computed in its own
+  coordinates (exact on the edges, a 1-D integral per cell for resolved modes); amplitude 0.3 dex about
+  the relation. The Jeffreys prior (√det F, per star) was the first choice and is kept as an option for
+  sensitivity runs and Jeffreys calibration sets: its normalisation, the number of distinguishable models,
+  grows with each star's baseline and signal-to-noise, so as a prior it makes the volume term depend on
+  how the star was observed, and it is not a population distribution (evidence note, "From per-star
+  evidences to the population"). On the grids the per-star (ν, Γ) prior cancels out of the population
+  fit, which reweights the stored per-cell likelihoods; the amplitude's per-star prior sits inside each
+  cell's likelihood and is divided out explicitly. Open: the simulator's new classes (M5.4b), and the integration scheme and
   backend (M5.4d).
 
 - **D11 · The likelihood is JAX; full grids on GPU; D4 retired (2026-11-10, M5.4d).** The compute
@@ -373,4 +377,11 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   1 nat), the honest answer at an amplitude prior a third of the noise. ~5 s per star on one CPU with
   coarse solar-like cells. To watch in M5.4f: coherent peaks are narrower than the 1/2T frequency step at
   high signal-to-noise; the νmax prior's outlier tail is truncated at ±4 core widths.
+- 2026-11-10: one-mode prior revised (D10). After reviewing the volume effect and misspecification at the
+  population level (evidence note, Sec. "From per-star evidences to the population"), the default per-star
+  (ν, Γ) prior is the simulator's generator, the same for every star; Jeffreys is an option
+  (`evidences(..., mode_mass="jeffreys")`, `ChallengeConfig(mode_prior="jeffreys")`). The generator's cell
+  masses (`class_priors.one_mode_log_mass`) are exact on the edges and integrated per cell in ln ν for
+  resolved modes (256 nodes, 7e-5 relative, ~0.05 s per grid), and match draws from `ModePopulation`. The
+  default self-challenge sets are now drawn from the inference's own prior.
 

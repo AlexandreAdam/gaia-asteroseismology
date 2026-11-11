@@ -68,8 +68,8 @@ def test_evidence_picks_a_coherent_signal_and_its_cell():
     star = make_star(ModeSignal(6e-3, 0.0106, 0.0), seed=2)
     T = star.T
     solar, one = class_priors(default_population(), 300.0, 4300.0)
-    grids = evidences(star, solar_like_cells(solar, width=2.0, ln_step=0.05, n_linewidth=3),
-                      solar.amplitude, one_mode_cells(T, ln_step=0.6), one.amplitude)
+    grids = evidences(star, solar, solar_like_cells(solar, width=2.0, ln_step=0.05, n_linewidth=3),
+                      one, one_mode_cells(T, ln_step=0.6))
     assert grids["mode"].log_evidence - grids["constant"].log_evidence > 50
     best = grids["mode"].best()
     assert best["frequency"] == pytest.approx(0.0106, abs=1 / T) and best["linewidth"] < 1 / T
@@ -80,8 +80,8 @@ def test_evidence_picks_a_coherent_signal_and_its_cell():
 def test_a_quiet_star_is_not_given_a_signal():
     star = make_star(None, seed=3)
     solar, one = class_priors(default_population(), 300.0, 4300.0)
-    grids = evidences(star, solar_like_cells(solar, width=2.0, ln_step=0.05, n_linewidth=3),
-                      solar.amplitude, one_mode_cells(star.T, ln_step=0.6), one.amplitude)
+    grids = evidences(star, solar, solar_like_cells(solar, width=2.0, ln_step=0.05, n_linewidth=3),
+                      one, one_mode_cells(star.T, ln_step=0.6))
     for k in ("mode", "solar_like"):
         assert grids[k].log_evidence - grids["constant"].log_evidence < 1.0
 
@@ -134,3 +134,16 @@ def test_jeffreys_density_matches_a_dense_numpy_computation():
 
     ref = np.array([lsd(*p) for p in pts])
     np.testing.assert_allclose(lm - lm[0], ref - ref[0], atol=1e-6)
+
+
+def test_jeffreys_masses_remain_an_option():
+    star = make_star(ModeSignal(6e-3, 0.0106, 0.0), seed=2)
+    solar, one = class_priors(default_population(), 300.0, 4300.0)
+    cells = one_mode_cells(star.T, ln_step=0.9, oversample=0.5)
+    sc = solar_like_cells(solar, width=1.0, ln_step=0.1, n_linewidth=2)
+    gen = evidences(star, solar, sc, one, cells)
+    jef = evidences(star, solar, sc, one, cells, mode_mass="jeffreys")
+    assert not np.allclose(gen["mode"].log_mass, jef["mode"].log_mass)
+    np.testing.assert_allclose(gen["mode"].log_likelihood, jef["mode"].log_likelihood)
+    with pytest.raises(ValueError):
+        evidences(star, solar, sc, one, cells, mode_mass="flat")

@@ -12,12 +12,15 @@ prior's centre, with g' and g'' by forward-mode derivatives (``jax.jvp``, which 
 fixed through the Newton steps (design D5). The class's evidence is log Z_k = log Σ_c w_c L_c
 (``likelihood_grid``); the constant class is a single evaluation.
 
-The one-mode class's masses are its Jeffreys prior on (ν, Γ) (notes/evidence.tex):
+The one-mode class's masses are, by default, the simulator's generator (``class_priors.one_mode_log_mass``,
+the same for every star). The alternative, for sensitivity runs and calibration sets, is the star's
+Jeffreys prior on (ν, Γ) (notes/evidence.tex):
 
     w_c ∝ √det F(θ_c) × area_c,     F_ij = ½ tr(C⁻¹ ∂_i C C⁻¹ ∂_j C),
 
 with C = R K_θ Rᵀ + D + XΛXᵀ built densely for the star, ∂C by ``jax.jacfwd``, at a reference
-amplitude (the prior's centre). Cells are mapped in batches (``jax.lax.map``), so the same code runs a
+amplitude (the prior's centre). Either way the grid stores each cell's likelihood apart from its mass, so
+the population fit replaces this prior by reweighting (``likelihood_grid``). Cells are mapped in batches (``jax.lax.map``), so the same code runs a
 grid on CPU or GPU.
 
 Symbols
@@ -45,7 +48,14 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.linalg import solve_triangular
 
-from .class_priors import LN10, AmplitudePrior, Cells
+from .class_priors import (
+    LN10,
+    AmplitudePrior,
+    Cells,
+    OneModePrior,
+    SolarLikePrior,
+    one_mode_log_mass,
+)
 from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
 from .marginal_likelihood import DiagonalSolver
@@ -175,14 +185,21 @@ def jeffreys_log_mass(star: StarData, cells: Cells, sigma: float, batch: int = 6
     return lm - np.logaddexp.reduce(lm)
 
 
-def evidences(star: StarData, solar_cells: Cells, solar_amplitude: AmplitudePrior,
-              mode_cells: Cells, mode_amplitude: AmplitudePrior, newton_steps: int = 6,
-              batch: int = 64) -> dict:
-    """The ``LikelihoodGrid`` of every class for one star: constant, one mode, solar-like."""
-    mode_mass = jeffreys_log_mass(star, mode_cells, 10 ** mode_amplitude.mean_log10(), batch)
-    mode_cells = Cells(mode_cells.parameters, mode_cells.values, mode_mass, mode_cells.area,
-                       mode_cells.fisher_point)
+def evidences(star: StarData, solar_prior: SolarLikePrior, solar_cells: Cells,
+              mode_prior: OneModePrior, mode_cells: Cells, mode_mass: str = "generator",
+              newton_steps: int = 6, batch: int = 64) -> dict:
+    """The ``LikelihoodGrid`` of every class for one star: constant, one mode, solar-like.
+
+    ``mode_mass``: "generator" (the default, the simulator's one-mode distribution) or "jeffreys"."""
+    if mode_mass == "generator":
+        mass = one_mode_log_mass(mode_cells, mode_prior)
+    elif mode_mass == "jeffreys":
+        mass = jeffreys_log_mass(star, mode_cells, 10 ** mode_prior.amplitude.mean_log10(), batch)
+    else:
+        raise ValueError("mode_mass must be 'generator' or 'jeffreys'")
+    mode_cells = Cells(mode_cells.parameters, mode_cells.values, mass, mode_cells.area,
+                       mode_cells.fisher_point, mode_cells.lower, mode_cells.upper)
     return {"constant": constant_grid(star),
-            "mode": class_grid(star, "mode", mode_cells, mode_amplitude, newton_steps, batch),
-            "solar_like": class_grid(star, "solar_like", solar_cells, solar_amplitude,
+            "mode": class_grid(star, "mode", mode_cells, mode_prior.amplitude, newton_steps, batch),
+            "solar_like": class_grid(star, "solar_like", solar_cells, solar_prior.amplitude,
                                      newton_steps, batch)}

@@ -11,8 +11,9 @@ with a broad component of weight η and extra width |A₀₁| σ_out for luminos
 c = Δν / Δν_SR(νmax), with Δν_SR = 0.263 µHz (νmax/µHz)^0.772 the template's relation, is
 log₁₀ c = (A₁ − 0.772 A₀)·x + const + (ε₁ − 0.772 ε₀), Gaussian in the same way. The amplitude
 prior is the population's relation with its Teff term evaluated at τ̂; for the one-mode class (drawn at
-the star's non-seismic νmax, ``ModePopulation``) its centre is the relation at μ, and its width the
-generator's scatter plus the spread μ carries.
+the star's non-seismic νmax, ``ModePopulation``) its centre is the relation at μ and its width the
+generator's scatter plus the spread μ carries. The one-mode class's (ν, Γ) distribution is the
+generator's own (regime fractions, period and Q ranges), the same for every star.
 
 Symbols
 -------
@@ -63,5 +64,8 @@ def class_priors(population: PopulationModel, L: float, Teff: float) -> tuple[So
                            log10_dnu_factor=(mu_c, s_c))
     centre = rel.log_a0 + teff_term + rel.slope * (mu - np.log10(PER_DAY_PER_MICROHERTZ))
     width = float(np.hypot(population.mode.amplitude_scatter, rel.slope * s))
-    one = OneModePrior(amplitude=AmplitudePrior(float(centre), 0.0, width))
+    mode = population.mode
+    one = OneModePrior(amplitude=AmplitudePrior(float(centre), 0.0, width),
+                       period_range=tuple(mode.period_range), q_range=tuple(mode.q_range),
+                       fractions=tuple(mode.fractions))
     return solar, one

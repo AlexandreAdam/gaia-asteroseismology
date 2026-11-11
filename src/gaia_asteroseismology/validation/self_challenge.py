@@ -37,8 +37,9 @@ code                   math        meaning
 ``n_bad_epochs``       —           bad epochs shared by all stars
 ``n_unusable``         —           NaN, zero-error and flagged rows added for the clean-up
 ``sky_jitter``         j(û)        jitter as a function of the sky position (or a constant)
-``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``) or "jeffreys" (each
-                                   star's own Jeffreys prior on (ν, Γ), as the inference uses it)
+``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``, also the inference's
+                                   default prior) or "jeffreys" (each star's own Jeffreys prior on
+                                   (ν, Γ), the inference's alternative, for sensitivity runs)
 =====================  ==========  ===============================================================
 
 Reference: LaTeX math reference, section "Validation: self-challenge" (to be written in M6).
@@ -103,7 +104,7 @@ class ChallengeConfig:
     n_bad_epochs: int = 3
     n_unusable: int = 6
     shuffle: bool = True
-    mode_prior: str = "broad"             # or "jeffreys": the inference's prior (calibration sets)
+    mode_prior: str = "broad"             # or "jeffreys" (the inference's alternative prior)
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
