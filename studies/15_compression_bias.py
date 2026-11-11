@@ -47,11 +47,20 @@ TRUTH = (0.3, 0.28)
 N_STARS, N_REAL, SEED = 20000, 10, 1500
 S_RANGE = (0.003, 3.0)
 ALIAS_FRACTION, ALIAS_OFFSET = 0.5, 0.3
-GRID_STEPS = (0.05, 0.01, 0.005)
-POINTS = (100, 300, 1000)
+GRID_STEPS = (0.2, 0.1, 0.05, 0.02, 0.01, 0.005)
+POINTS = (30, 100, 300, 1000, 3000)
 LOG_2PI = np.log(2 * np.pi)
 METHODS = ([f"grid {h:g}" for h in GRID_STEPS] + [f"points {m}" for m in POINTS]
-           + ["points 100 + var/2", "points 1000 + var/2", "Gaussian", "per peak"])
+           + [f"points {m} + var/2" for m in POINTS] + ["Gaussian", "per peak"])
+
+
+def stored(k):
+    """Numbers stored per star by a compression, in this 1-D toy (besides log Z₀)."""
+    if k.startswith("grid"):
+        return int(round(10 / float(k.split()[1]))) + 1         # log L per cell over [−5, 5]
+    if k.startswith("points"):
+        return int(k.split()[1])                                # θ per point (p₀ is known)
+    return 2 if k == "Gaussian" else 6                          # mean, variance (per peak: ×2, + weight)
 
 
 def log_normal(x, m, sd):
@@ -126,8 +135,7 @@ def make_estimators(st, rng):
 
     for m in POINTS:
         est[f"points {m}"] = points(m, False)
-    est["points 100 + var/2"] = points(100, True)
-    est["points 1000 + var/2"] = points(1000, True)
+        est[f"points {m} + var/2"] = points(m, True)
 
     g_m, g_v = pts.mean(axis=1), pts.var(axis=1)
     est["Gaussian"] = lambda mu, tau: log_z0 + log_gauss_ratio(g_m, g_v, mu, tau)
@@ -181,29 +189,42 @@ def sigma_stat(f, lam):
     return np.sqrt(np.diag(np.linalg.inv(H)))
 
 
-def run(n_stars, n_real):
-    rng = np.random.default_rng(SEED)
-    out = dict(n_stars=n_stars, fits=[], sigma=[], per_star=None)
-    for r in range(n_real):
-        t0 = time.time()
-        st = draw_stars(rng, n_stars)
-        est = make_estimators(st, rng)
-        lam_exact = fit(est["exact"])
-        out["sigma"].append(sigma_stat(est["exact"], lam_exact))
-        out["fits"].append({k: fit(f) - lam_exact for k, f in est.items() if k != "exact"})
-        if r == 0:                       # per-star errors, at the truth and as Λ moves
-            ex = est["exact"](*TRUTH)
-            mus = TRUTH[0] + np.linspace(-0.15, 0.15, 13)
-            taus = TRUTH[1] * np.exp(np.linspace(-0.4, 0.4, 13))
-            out["per_star"] = dict(
-                s=st["s"], alias=st["alias"], mus=mus, taus=taus,
-                err={k: est[k](*TRUTH) - ex for k in METHODS},
-                slope_mu={k: np.array([np.mean(est[k](m, TRUTH[1]) - est["exact"](m, TRUTH[1]))
-                                       for m in mus]) for k in METHODS},
-                slope_tau={k: np.array([np.mean(est[k](TRUTH[0], t) - est["exact"](TRUTH[0], t))
-                                        for t in taus]) for k in METHODS})
-        print(f"realisation {r}: {time.time() - t0:.0f} s", flush=True)
+def realisation(args):
+    """One set of stars: the fits of every compression (paired with the exact fit); for the first set,
+    the per-star errors and the reweighting efficiency of the points at the truth."""
+    r, n_stars = args
+    t0 = time.time()
+    rng = np.random.default_rng(SEED + r)
+    st = draw_stars(rng, n_stars)
+    est = make_estimators(st, rng)
+    lam_exact = fit(est["exact"])
+    out = dict(sigma=sigma_stat(est["exact"], lam_exact),
+               fit={k: fit(f) - lam_exact for k, f in est.items() if k != "exact"}, per_star=None)
+    if r == 0:
+        ex = est["exact"](*TRUTH)
+        mus = TRUTH[0] + np.linspace(-0.15, 0.15, 13)
+        taus = TRUTH[1] * np.exp(np.linspace(-0.4, 0.4, 13))
+        pts, _, _ = draw_points(st, np.random.default_rng(SEED - 1), 1000)
+        lr = log_normal(pts, *TRUTH) - log_normal(pts, 0.0, 1.0)
+        w = np.exp(lr - lr.max(axis=1, keepdims=True))
+        out["per_star"] = dict(
+            s=st["s"], alias=st["alias"], mus=mus, taus=taus,
+            efficiency=w.sum(axis=1) ** 2 / (w.shape[1] * (w**2).sum(axis=1)),
+            err={k: est[k](*TRUTH) - ex for k in METHODS},
+            slope_mu={k: np.array([np.mean(est[k](m, TRUTH[1]) - est["exact"](m, TRUTH[1]))
+                                   for m in mus]) for k in METHODS},
+            slope_tau={k: np.array([np.mean(est[k](TRUTH[0], t) - est["exact"](TRUTH[0], t))
+                                    for t in taus]) for k in METHODS})
+    print(f"realisation {r}: {time.time() - t0:.0f} s", flush=True)
     return out
+
+
+def run(n_stars, n_real):
+    import multiprocessing as mp
+    with mp.get_context("spawn").Pool(min(n_real, 5)) as pool:
+        res = pool.map(realisation, [(r, n_stars) for r in range(n_real)], chunksize=1)
+    return dict(n_stars=n_stars, fits=[r["fit"] for r in res], sigma=[r["sigma"] for r in res],
+                per_star=res[0]["per_star"])
 
 
 # ---------------------------------------------------------------- figures
@@ -212,13 +233,15 @@ def run(n_stars, n_real):
 SHOWN = ["grid 0.05", "grid 0.01", "points 100", "points 1000", "points 1000 + var/2", "per peak"]
 COLOUR = dict(zip(SHOWN, ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]))
 FAMILY = {"grid": ("--", "s"), "points": ("-", "o"), "per peak": (":", "D")}
-LABEL = {"grid 0.05": "grid, step 0.05", "grid 0.01": "grid, step 0.01", "grid 0.005": "grid, step 0.005",
-         "points 100": "100 points", "points 300": "300 points", "points 1000": "1000 points",
-         "points 100 + var/2": "100 points, corrected", "points 1000 + var/2": "1000 points, corrected",
+LABEL = {**{f"grid {h:g}": f"grid, step {h:g}" for h in GRID_STEPS},
+         **{f"points {m}": f"{m} points" for m in POINTS},
+         **{f"points {m} + var/2": f"{m} points, corrected" for m in POINTS},
          "Gaussian": "one Gaussian", "per peak": "Gaussian per peak"}
-MACRO = {"grid 0.05": "GridCoarse", "grid 0.01": "GridMid", "grid 0.005": "GridFine",
-         "points 100": "PointsHundred", "points 300": "PointsThreeHundred", "points 1000": "PointsThousand",
-         "points 100 + var/2": "PointsHundredCorr", "points 1000 + var/2": "PointsThousandCorr",
+_WORDS = {30: 'Thirty', 100: 'Hundred', 300: 'ThreeHundred', 1000: 'Thousand', 3000: 'ThreeThousand'}
+_GRIDS = {0.2: 'GridFifth', 0.1: 'GridTenth', 0.05: 'GridCoarse', 0.02: 'GridFiftieth', 0.01: 'GridMid', 0.005: 'GridFine'}
+MACRO = {**{f"grid {h:g}": name for h, name in _GRIDS.items()},
+         **{f"points {m}": f"Points{_WORDS[m]}" for m in POINTS},
+         **{f"points {m} + var/2": f"Points{_WORDS[m]}Corr" for m in POINTS},
          "Gaussian": "Gauss", "per peak": "PerPeak"}
 INK, MUTED = "#0b0b0b", "#52514e"
 STATUS = dict(good="#0ca30c", warning="#fab219", critical="#d03b3b")
@@ -293,13 +316,71 @@ def population_numbers(d):
     return sig, out
 
 
+RANKED = ["grid 0.05", "grid 0.01", "grid 0.005", "points 100", "points 300", "points 1000", "points 3000",
+          "points 100 + var/2", "points 1000 + var/2", "points 3000 + var/2", "Gaussian", "per peak"]
+
+
+def worst_bias(d, k, n_target=1e8):
+    """The worse of (μ, τ) in σ at n_target stars: (value, is it a detection or an upper limit)."""
+    sig, bias = population_numbers(d)
+    b, e, _ = bias[k]
+    scale = sig * np.sqrt(d["n_stars"] / n_target)
+    det = np.abs(b) > 2 * e
+    v = np.where(det, np.abs(b), np.abs(b) + 2 * e) / scale
+    j = int(np.argmax(v))
+    return float(v[j]), bool(det[j])
+
+
+def figure_pareto(d, n_target=1e8):
+    """Storage per star against the population bias at n_target stars, one curve per family."""
+    style()
+    fig, ax = plt.subplots(figsize=(11.5, 7.6))
+    lo, hi = 3e-3, 2000
+    for (a, b), c, txt in (((lo, 1), STATUS["good"], "negligible"), ((1, 3), STATUS["warning"], "marginal"),
+                           ((3, hi), STATUS["critical"], "biased")):
+        ax.axhspan(a, b, color=c, alpha=0.12, lw=0)
+        ax.text(1.25, b / 1.6, txt, va="top", fontsize=15, color=MUTED)
+    ax.axhline(1, color=MUTED, lw=1)
+    fams = [("grids", [f"grid {h:g}" for h in GRID_STEPS], "#2a78d6", "s", "--",
+             [f"{h:g}" for h in GRID_STEPS]),
+            ("points", [f"points {m}" for m in POINTS], "#eb6834", "o", "-", [str(m) for m in POINTS]),
+            ("points, corrected", [f"points {m} + var/2" for m in POINTS], "#1baf7a", "^", "-",
+             [str(m) for m in POINTS]),
+            ("Gaussian summaries", ["Gaussian", "per peak"], "#6250d6", "D", ":", ["one", "per peak"])]
+    for name, keys, c, mk, ls, tags in fams:
+        xs = np.array([stored(k) for k in keys])
+        vals = [worst_bias(d, k, n_target) for k in keys]
+        ys = np.array([max(v, lo * 1.3) for v, _ in vals])
+        ax.plot(xs, ys, ls=ls, color=c, lw=2.2, label=name, zorder=2)
+        for x, y, (v, det), tag in zip(xs, ys, vals, tags):
+            if det:
+                ax.plot(x, y, mk, ms=11, color=c, mec="white", mew=1.5, zorder=3)
+            else:
+                ax.plot(x, y, mk, ms=11, mfc="white", mec=c, mew=2, zorder=3)
+                ax.annotate("", xy=(x, y / 2.3), xytext=(x, y / 1.15),
+                            arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6), zorder=2)
+            ax.annotate(tag, (x, y), textcoords="offset points", xytext=(8, 6), fontsize=12, color=MUTED)
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_ylim(lo, hi)
+    ax.set_xlim(1, 6e3)
+    ax.set_xlabel("numbers stored per star (this 1-D toy)")
+    ax.set_ylabel(r"bias at $10^8$ stars [statistical errors]")
+    ax.plot([], [], "o", ms=11, mfc="white", mec=MUTED, mew=2, label="upper limit (none detected)")
+    ax.legend(loc="lower left", frameon=True, framealpha=0.95, fontsize=14, bbox_to_anchor=(0.0, 0.0))
+    ax.set_title("storage against bias: lower left is better")
+    fig.tight_layout()
+    fig.savefig(FIGURES / "c03_compression_pareto.pdf")
+    plt.close(fig)
+
+
 def figure_population(d, n_target=1e8):
     """A ranked dot chart: bias / σ at n_target stars for each compression, the worse of μ and τ first."""
     style()
     sig, bias = population_numbers(d)
     scale = sig * np.sqrt(d["n_stars"] / n_target)
     rows = []
-    for k in METHODS:
+    for k in RANKED:
         b, e, _ = bias[k]
         val = np.abs(b) / scale
         lim = (np.abs(b) + 2 * e) / scale
@@ -354,6 +435,12 @@ def summarise(d):
         for j, nm in enumerate(("Mu", "Tau")):      # significant: the value; else an upper limit
             num[f"cb{key}{nm}"] = (f"{at[j]:.2g}" if abs(b[j]) > 2 * e[j]
                                    else rf"$<${max(lim[j], 0.01):.0f}" if lim[j] >= 10 else rf"$<${max(lim[j], 0.01):.1g}")
+    eff = d["per_star"]["efficiency"]
+    num["cbEffMedian"] = f"{np.median(eff):.2f}"
+    num["cbEffWeak"] = f"{np.median(eff[d['per_star']['s'] > 0.3]):.2f}"
+    num["cbEffBright"] = f"{np.median(eff[d['per_star']['s'] < 0.03]):.2f}"
+    print("reweighting efficiency at the truth, median: all", num["cbEffMedian"], "weak", num["cbEffWeak"],
+          "bright", num["cbEffBright"])
     num["cbSigmaMu"], num["cbSigmaTau"] = f"{sig[0]:.4f}", f"{sig[1]:.4f}"
     num["cbNStars"], num["cbNReal"] = f"{d['n_stars']:,}".replace(",", r"\,"), str(len(d["fits"]))
     replace_numbers("cb", num)
@@ -368,6 +455,7 @@ def main():
             CACHE.write_bytes(pickle.dumps(d))
     figure_per_star(d)
     figure_population(d)
+    figure_pareto(d)
     summarise(d)
 
 

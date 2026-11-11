@@ -379,7 +379,7 @@ motivation of each choice, with pointers to the module and its tests.
     weighted points). Done when, on toy likelihoods with known Z (Gaussian, multimodal, on an edge), the
     estimates are unbiased within their stated errors.
   - [ ] M5c.4 Storage and reweighting (study 15, `notes/compression.tex`): per star and class, log Z₀ with
-    its Monte Carlo error, 1000 posterior points (θ, log L, log q) and a Gaussian per peak; Z(Λ) from the
+    its Monte Carlo error, 1000 posterior points (θ, log L, log q), a Gaussian per peak and the νmax marginal from the scan; Z(Λ) from the
     points with the first-order log correction, the Gaussian summary as a control variate; the reweighted
     N_eff; a hook to redraw each star's points under the fitted population (second pass). Done when
     reweighting to a shifted prior matches a fresh run within errors.

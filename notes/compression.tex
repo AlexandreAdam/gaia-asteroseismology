@@ -49,19 +49,22 @@ points, or a smooth summary. A small error per star reaches the population only 
 does not shrink with more stars, so relative to the statistical error it grows as $\sqrt N$. In a toy where every
 evidence is exact (study 15), extrapolated to $10^8$ stars:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{100 resampled points}: biased by $\cbPointsHundredTau\,\sigma$ in the population's width; \textbf{1000 points}:
-  $\cbPointsThousandTau\,\sigma$. The bias comes from taking the logarithm of a noisy average.
-\item \textbf{1000 points with a first-order correction} for that logarithm: no bias detected ($\cbPointsThousandCorrTau\,\sigma$).
-\item \textbf{Smooth Gaussian summaries} (a few numbers per peak): small biases ($\lesssim3\,\sigma$), but they assume
-  Gaussian peaks and bend away from the truth when the population is far from it.
-\item \textbf{Grids}: large errors per star for narrow peaks, yet nearly no population bias at steps
-  $\le0.01$, because a grid's error is mostly a constant factor per star; the class probabilities, which
-  compare classes, do see it.
+\item \textbf{Resampled points}: biased because the population fit takes the logarithm of a noisy average;
+  $\cbPointsHundredTau\,\sigma$ with 100 points, $\cbPointsThousandTau\,\sigma$ with 1000. \textbf{With a first-order correction} nothing is
+  detected from 300 points on.
+\item \textbf{Grids}: large errors per star for narrow peaks, but almost no population bias once the step is
+  below $\sim1/14$ of the population's width; in one dimension they are the best trade of storage for
+  accuracy (Fig.~\ref{fig:pareto}).
+\item \textbf{Gaussian summaries}: a few numbers, small biases here, but the toy's peaks are Gaussian and ours
+  are not all.
 \end{itemize}
-\textbf{The compromise} (Sec.~\ref{sec:compromise}): per star and class, store the importance-sampled
-evidence, 1000 points with the correction, and a per-peak Gaussian summary; fit the population with the
-corrected points (the summary as a cross-check and a control variate); then redraw each star's points
-once under the fitted population, which removes what is left.
+\textbf{In our problem} (Sec.~\ref{sec:extrapolate}) the population acts on about three parameters per class.
+A grid fine enough along all of them is $\sim10^7$ cells per star; our present grid supports a population fit of
+$\numax$ only. Points cost only linearly in dimension, but fewer of them survive reweighting.
+\textbf{The compromise} (Sec.~\ref{sec:compromise}): store the importance-sampled evidence, 1000 points read with
+the correction, a Gaussian per peak and the $\numax$ marginal; fit the population; then redraw each star's
+points once under the fitted population. Without the second pass that is about enough for $10^5$ stars sharing a
+hyperparameter; with it, for $10^8$, at 7\,TB.
 \end{tcolorbox}
 
 \section{The question}
@@ -117,9 +120,9 @@ noise.
 
 \section{The compressions}
 \begin{description}[leftmargin=0pt, itemsep=3pt]
-\item[A grid of step $h$] ($h=0.05$, 0.01, 0.005): the likelihood at cell centres, summed with the
+\item[A grid of step $h$] ($h=0.2$, 0.1, 0.05, 0.02, 0.01, 0.005): the likelihood at cell centres, summed with the
   population's mass per cell, $\Z\approx\sum_cL(\theta_c)\,p(\theta_c\mid\bm\Lambda)\,h$. Our present scheme.
-\item[$M$ points] ($M=100$, 300, 1000): $M$ draws from the star's posterior under $p_0$, reweighted to any
+\item[$M$ points] ($M=30$, 100, 300, 1000, 3000): $M$ draws from the star's posterior under $p_0$, reweighted to any
   population,
   \[
   \Z(\bm\Lambda)\approx\Z_0\,\frac1M\sum_{j=1}^{M}r_j,\qquad r_j=\frac{p(\theta_j\mid\bm\Lambda)}{p_0(\theta_j)} .
@@ -200,43 +203,125 @@ $\sigma_\mu=\cbSigmaMu$ and $\sigma_\tau=\cbSigmaTau$; at $10^8$ stars they are 
 
 \begin{center}
 \small
-\begin{tabularx}{\textwidth}{l l c c X}
+\begin{tabularx}{\textwidth}{l r c c X}
 \toprule
-compression & stored per star (toy, 1-D) & bias of $\mu$ & bias of $\tau$ & what goes wrong \\
- & & \multicolumn{2}{c}{at $10^8$ stars, in $\sigma$} & \\
+compression & stored & bias of $\mu$ & bias of $\tau$ & what goes wrong \\
+ & (1-D toy) & \multicolumn{2}{c}{at $10^8$ stars, in $\sigma$} & \\
 \midrule
-grid, $h=0.05$ & 200 numbers & \cbGridCoarseMu & \cbGridCoarseTau & cells comparable to the population's width \\
-grid, $h=0.01$ & 1000 & \cbGridMidMu & \cbGridMidTau & none here; $1000^d$ cells in $d$ dimensions \\
-grid, $h=0.005$ & 2000 & \cbGridFineMu & \cbGridFineTau & the same \\
-100 points & 100 & \cbPointsHundredMu & \cbPointsHundredTau & log of a noisy average \\
+grid, $h=0.2$ & 51 & \cbGridFifthMu & \cbGridFifthTau & cells comparable to the population's width \\
+grid, $h=0.1$ & 101 & \cbGridTenthMu & \cbGridTenthTau & the same \\
+grid, $h=0.05$ & 201 & \cbGridCoarseMu & \cbGridCoarseTau & the same, less \\
+grid, $h=0.02$ & 501 & \cbGridFiftiethMu & \cbGridFiftiethTau & none detected \\
+grid, $h=0.01$ & 1001 & \cbGridMidMu & \cbGridMidTau & none detected \\
+grid, $h=0.005$ & 2001 & \cbGridFineMu & \cbGridFineTau & none detected \\
+30 points & 30 & \cbPointsThirtyMu & \cbPointsThirtyTau & log of a noisy average \\
+100 points & 100 & \cbPointsHundredMu & \cbPointsHundredTau & the same \\
 300 points & 300 & \cbPointsThreeHundredMu & \cbPointsThreeHundredTau & the same \\
 1000 points & 1000 & \cbPointsThousandMu & \cbPointsThousandTau & the same \\
-100 points + correction & 100 & \cbPointsHundredCorrMu & \cbPointsHundredCorrTau & too noisy to tell \\
-1000 points + correction & 1000 & \cbPointsThousandCorrMu & \cbPointsThousandCorrTau & none detected \\
+3000 points & 3000 & \cbPointsThreeThousandMu & \cbPointsThreeThousandTau & the same \\
+30 points, corrected & 30 & \cbPointsThirtyCorrMu & \cbPointsThirtyCorrTau & next order of the same \\
+100 points, corrected & 100 & \cbPointsHundredCorrMu & \cbPointsHundredCorrTau & too noisy to tell \\
+300 points, corrected & 300 & \cbPointsThreeHundredCorrMu & \cbPointsThreeHundredCorrTau & none detected \\
+1000 points, corrected & 1000 & \cbPointsThousandCorrMu & \cbPointsThousandCorrTau & none detected \\
+3000 points, corrected & 3000 & \cbPointsThreeThousandCorrMu & \cbPointsThreeThousandCorrTau & none detected \\
 one Gaussian & 2 & \cbGaussMu & \cbGaussTau & aliases merged (Fig.~\ref{fig:perstar}c) \\
-Gaussian per peak & 3 per peak & \cbPerPeakMu & \cbPerPeakTau & noise in the estimated moments \\
+Gaussian per peak & 6 & \cbPerPeakMu & \cbPerPeakTau & small; the toy's peaks are Gaussian \\
 \bottomrule
 \end{tabularx}
 \end{center}
-In the real problem each point carries 4--5 numbers (the class parameters, the amplitude, $\log L$, $\log q$), a
-Gaussian per peak $1+d+d(d+1)/2\approx15$, and a grid at the resolution of the last three rows is out of reach
-in 3--4 dimensions.
+``$<$'': nothing detected, the upper limit (two standard errors). The precision of this study is about
+1--2$\,\sigma$ at $10^8$ stars for the points and summaries, much better for the grids (their Monte Carlo noise
+is zero).
 
 \paragraph{What the numbers say.}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{Raw points are biased, and the bias falls only as $1/M$}: $\cbPointsHundredTau\,\sigma$ with 100,
-  $\cbPointsThreeHundredTau\,\sigma$ with 300, $\cbPointsThousandTau\,\sigma$ with 1000 in the population's width. Going from 100
-  to 1000 buys a factor of ten; reaching $<1\sigma$ by brute force would take $\sim10^4$ points per star.
-\item \textbf{The correction is worth more than the points}: 1000 corrected points show no bias at this study's
-  precision. With 100 points the corrected estimate is too noisy for this study to say (upper
-  limits \cbPointsHundredCorrMu\ and \cbPointsHundredCorrTau\,$\sigma$), and the next order of the same error is larger there.
-\item \textbf{Smooth summaries are cheap and nearly unbiased here}, but this toy flatters them: its peaks are
-  exactly Gaussian. A per-peak Gaussian still shows $\cbPerPeakTau\,\sigma$ in $\tau$, from the noise in its moments
-  (noise in each star's centre widens the apparent population, like a measurement error): the moments
-  should come from the full importance-sampled set, not from 1000 points.
-\item \textbf{Grids are good for the hyperparameters} at a step well below the population's width, and bad
-  for the class probabilities on bright stars (Sec.~\ref{sec:classes}).
+\item \textbf{Raw points are biased, and the bias falls only as $1/M$}: in the population's width,
+  $\cbPointsHundredTau\,\sigma$ with 100 points, $\cbPointsThousandTau\,\sigma$ with 1000, $\cbPointsThreeThousandTau\,\sigma$ with 3000.
+\item \textbf{The correction is worth more than the points}: it turns the $1/M$ into roughly $1/M^2$. Corrected,
+  30 points are still biased ($\cbPointsThirtyCorrTau\,\sigma$), and from 300 points on nothing is detected.
+\item \textbf{Grids fall off a cliff}: $\cbGridFifthTau$, $\cbGridTenthTau$, $\cbGridCoarseTau\,\sigma$ at steps 0.2, 0.1, 0.05, then
+  nothing. A sum over cells is nearly exact once the cells are a few times narrower than the integrand, here
+  the population's width $\tau=0.28$ (for stars with little signal) or wider; the rule from these numbers is a
+  step $\lesssim\tau/14$ for $<1\sigma$, $\tau/6$ gives $3\sigma$, $\tau/3$ gives $25\sigma$.
+\item \textbf{Smooth summaries are cheap and small here}, but this toy flatters them: its peaks are exactly
+  Gaussian. The one-Gaussian summary shows $\cbGaussMu\,\sigma$ in $\mu$ (it merges aliases). An earlier run, with
+  other random seeds, showed $2.8\,\sigma$ for the per-peak Gaussian, which this run does not reproduce; read the
+  summaries' rows as ``small, about the study's precision''.
 \end{itemize}
+
+\section{Storage against bias (Fig.~\ref{fig:pareto})}\label{sec:pareto}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{c03_compression_pareto.pdf}
+\caption{Storage against bias. Horizontal: the numbers stored per star in the 1-D toy. Vertical: the bias of
+the population fit with $10^8$ stars, in statistical errors, the worse of $\mu$ and $\tau$. Each family is a curve,
+each point labelled by its step or number of points. Filled: detected; open with an arrow: an upper limit,
+which at about $1$--$2\,\sigma$ is this study's precision, not the method's. Background: green, negligible;
+yellow, marginal; red, biased. Lower left is better.}
+\label{fig:pareto}
+\end{figure}
+
+\paragraph{Reading the figure.} Moving right costs storage; moving down buys accuracy. A family is worth
+choosing where it reaches the green zone with the fewest numbers. In this one-dimensional toy:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{grids} cross into green at about 500 numbers (step 0.02) and keep falling steeply;
+\item \textbf{corrected points} reach the limit of this study at 300--1000 numbers;
+\item \textbf{raw points} need several thousand and are still marginal at 3000;
+\item \textbf{Gaussian summaries} sit far to the left, at a few numbers, and are as good as this study can
+  tell, because the toy's peaks are Gaussian.
+\end{itemize}
+So in one dimension a fine grid is the Pareto choice for the hyperparameters, as you read it. Our problem is
+not one-dimensional, and that changes the ranking.
+
+\section{From the toy to our problem}\label{sec:extrapolate}
+Three things change: how many parameters the population acts on, how wide the population is along each,
+and how many stars share one set of hyperparameters.
+
+\paragraph{1. Which $N$.} The bias is fixed while the error bar shrinks as $1/\sqrt N$, so the $N$ that matters is
+the \emph{largest set of stars that share one hyperparameter}. For instrument terms and the scaling-relation
+offsets that may be most of the $10^8$ stars; for the science (TP-AGB lifetimes per mass and metallicity
+bin, per sequence) it is $10^4$--$10^6$. Every number of Fig.~\ref{fig:pareto} scales as $\sqrt{N/10^8}$: divide by 10 for
+$10^6$ stars, by 100 for $10^4$. A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
+in quadrature. At $10^8$ stars, the population model's own errors will almost certainly be larger than that.
+
+\paragraph{2. Grids in several dimensions.} The grid rule, a step $\lesssim1/14$ of the population's width,
+applies to \emph{every} parameter the population acts on. Our present grid against it:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{X l l l l}
+\toprule
+class, parameter & population width & step needed & present step & verdict \\
+\midrule
+solar-like, $\ln\numax$ & 0.28 (0.12\,dex) & $\le0.02$ & 0.005--0.01 & fine \\
+solar-like, $\Delta\nu$ factor & $s_c$ (0.022\,dex) & $\le s_c/14$ & $1.25\,s_c$ (5 values) & 17$\times$ too coarse \\
+solar-like, $\ln(\Gamma/\numax)$ & 0.3--0.5 if fitted & $\le$0.02--0.04 & 0.5 (6 values) & 15--25$\times$ too coarse \\
+one mode, $\ln P$ along a P--L sequence & $\sim0.1$--0.2 & $\le0.01$ & $\approx0.03$ at 100\,d & $\sim3\times$ too coarse \\
+one mode, $\ln\Gamma$ (or $\ln Q$) & 0.5 if fitted & $\le0.04$ & 0.3 & 8$\times$ too coarse \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The present grid can carry a population fit of $\numax$ and nothing else. A grid fine enough for all three
+solar-like parameters would have $\sim10^3\times70\times150\approx10^7$ cells per star, 40\,MB, petabytes for the catalogue.
+Grids lose in more than one dimension. (The amplitude escapes this: each cell stores its Laplace mean and
+width in $\ln\sigma$, a Gaussian that any Gaussian amplitude prior integrates exactly.)
+
+\paragraph{3. Points in several dimensions.} The points' accuracy is set by how many of them survive the
+reweighting, $\Neff=M\times$(efficiency). In the toy, at the true population, the median efficiency is
+$\cbEffBright$ for bright stars and $\cbEffWeak$ for stars with little signal, per dimension: the interim prior is
+3.6 times wider than the population. Efficiencies multiply across the dimensions the population acts on:
+with three, a star with little signal keeps $0.44^3\approx0.09$ of its points, and where the interim prior is
+broader still (the log-uniform linewidth prior against a fitted width of 0.3--0.5) less, $\sim0.03$. So
+1000 stored points behave like the toy's 30--100: corrected, $\cbPointsThirtyCorrTau$ to \cbPointsHundredCorrTau$\,\sigma$ at
+$10^8$ stars, $\lesssim1$--$4\,\sigma$ at $10^6$. That is the cost of more dimensions, and it is what the second pass
+removes: redrawing each star's points under the fitted population (with a defensive part) brings the
+efficiency near 1 where the answer is, and 1000 corrected points then behave as in the toy, \cbPointsThousandCorrTau$\,\sigma$
+at $10^8$ stars. Storage grows only linearly with dimension: $M(d+3)$ numbers per class.
+
+\paragraph{4. Summaries in several dimensions.} $1+d+d(d+1)/2\approx15$ numbers per peak and a few peaks per
+class: under 1\,kB per star. Their bias depends on how Gaussian the real peaks are, which this toy cannot
+say: the one-mode edges (coherent, red noise) are not Gaussian at all. They are worth storing as a
+cross-check and as a control variate for the points, not as the main input.
 
 \section{The class probabilities}\label{sec:classes}
 The class fractions see a different error: the error of $\log\Z_{ik}$ itself, class against class
@@ -254,23 +339,35 @@ Per star and class, store:
   class probabilities start from);
 \item 1000 points from the posterior under the interim prior, with $\log L$ and $\log q$, read with the
   first-order correction (the population fit's main input);
-\item a Gaussian per peak, its moments from the full weighted set (a cross-check, and a \emph{control
-  variate}: the points' estimate of the Gaussian's evidence, minus its exact value, measures and removes
-  most of the points' noise; to be tested).
+\item a Gaussian per peak, its moments from the full weighted set (a cross-check, and a control variate
+  for the points, to be tested);
+\item the $\numax$ marginal on its fine one-dimensional grid, which the scan computes anyway (the one
+  parameter where a grid is cheap and, by Sec.~\ref{sec:pareto}, the most accurate).
 \end{enumerate}
-Then fit the population, and \textbf{redraw each star's points once under the fitted population}. With the
-points drawn where the population is, the reweighting ratios are close to one, $\Neff\approx M$, and the
-remaining bias of item 2 is at its smallest exactly where the answer is. That second pass costs one more run
-of the per-star step (Monte Carlo EM, design D12).
+How much more is needed depends on the largest $N$ sharing a hyperparameter (Sec.~\ref{sec:extrapolate}):
+\begin{center}
+\small
+\begin{tabularx}{0.95\textwidth}{l l X}
+\toprule
+largest $N$ & bias of 1000 corrected points & what to add \\
+\midrule
+$\lesssim10^5$ & $\lesssim0.5\,\sigma$ at efficiency 0.1; $\approx1\,\sigma$ at 0.03 & nothing, or the second pass where the interim prior is far wider than the population \\
+$10^6$--$10^7$ & 1--4$\,\sigma$ at $10^6$, 4--12$\,\sigma$ at $10^7$ & the second pass \\
+$10^8$ & \cbPointsThousandCorrTau$\,\sigma$ after the second pass (the toy's precision) & the second pass; 3000 points if M5c.5 finds it marginal \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The second pass is one more run of the per-star step, with each star's proposal centred on the fitted
+population (Monte Carlo EM, design D12); it replaces item 2, it does not add to it.
 
-Storage: 1000 points $\times$ 5 numbers $\times$ 3 classes in float32 is 60\,kB per star, 6\,TB for $10^8$ stars;
-the summaries add $<1$\,kB per star.
+Storage: 1000 points $\times$ 6 numbers $\times$ 3 classes in float32 is 72\,kB per star, 7\,TB for $10^8$ stars
+(3000 points: 22\,TB); the summaries and the $\numax$ marginal add a few kB.
 \end{takeaway}
 
 \begin{openq}{what this toy does not cover}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item Several dimensions: the population acts on $\numax$, linewidth and amplitude at once, so $\Neff$ after
-  reweighting is smaller for the same $M$; the bias per point grows.
+\item Several dimensions measured, not extrapolated: the product of per-dimension efficiencies
+  (Sec.~\ref{sec:extrapolate}) is an assumption.
 \item Peaks that are not Gaussian (red noise near its edge, the coherent edge): the summaries are then
   biased, the points are not.
 \item Aliases far apart compared with the population's width, where one Gaussian fails outright.

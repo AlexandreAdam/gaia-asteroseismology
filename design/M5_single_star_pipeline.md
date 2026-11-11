@@ -207,7 +207,7 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   log Z₀ at the interim prior with its Monte Carlo error; 1000 posterior points under the interim prior
   (θ, log L, log q), read with the correction; a Gaussian per peak with moments from the full weighted
   set (cross-check and control variate). The population is fitted with the corrected points, and each star's
-  points are redrawn once under the fitted population (second pass). ≈ 60 kB per star, 6 TB for 10⁸.
+  points are redrawn once under the fitted population (second pass). ≈ 72 kB per star, 7 TB for 10⁸. Also stored: the νmax marginal on its fine 1-D grid (from the scan). Storage against bias (study 15, Pareto figure c03): in one dimension a fine grid is the best trade, but a grid fine enough along the ≈ 3 parameters the population acts on per class is ≈ 10⁷ cells per star, and the present grid supports a population fit of νmax only (Δν factor, linewidth and the one-mode Γ are 8–25× too coarse). Points scale linearly with dimension but lose efficiency (multiplied across dimensions, ≈ 0.03–0.1 for stars with little signal), so the second pass is needed once ≳ 10⁶ stars share a hyperparameter.
 ## Open questions (for you)
 - **Q1 · Milestone split (D1).** *Answered:* yes, M5 (single star) and M5b (population mixture),
   both before M7.
