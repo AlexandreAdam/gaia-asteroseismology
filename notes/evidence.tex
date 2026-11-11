@@ -696,12 +696,10 @@ So far one star has been through nested sampling; its first result changed the g
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{e02_numax_tail.pdf}
-\caption{The solar-like class on the strong coherent star (study 13). (a) Blue: the likelihood as a function
-of $\numax$, averaged over $c$ and $\Gamma$ with their prior masses, relative to the constant class; orange: the
-prior on $\log\numax$ from the star's $L$ and $T_{\rm eff}$ (dashed: its core alone); grey: the range of the first
-grid, $\pm4$ core widths; dotted: the star's mode. (b) Near the likelihood's peak: the curve at a step of 0.0005
-in $\ln\numax$, and where the grids with tail steps 0.005--0.05 put their nodes. (c) The solar-like $\log\Z$ of
-the truncated grid and of tails at four steps, against nested sampling ($\pm1\sigma$).}
+\caption{Why the first solar-like grid missed 20 nats on a star with one strong coherent mode (study 13).
+(a) Across $\numax$: the prior, the likelihood, and their product, the integrand of the evidence. (b) The
+likelihood's main peak, and the points at which grids with tail steps 0.01, 0.02 and 0.05 evaluate it.
+(c) Each grid's solar-like $\log\Z$ minus nested sampling's. Reading guide in the text.}
 \label{fig:tail}
 \end{figure}
 
@@ -710,6 +708,30 @@ noise. Its luminosity and temperature put the solar-like prior's $\numax$ at 0.0
 core of 0.12\,dex. For the solar-like class, nested sampling gave $\log\Z=883.50\pm0.16$; the grid gave 863.94,
 20 nats less. Refining the grid changed nothing (863.94 with steps halved in every direction); widening it
 did (868.9 at $\pm6$ core widths, 883.2 at $\pm10$). The integrand lay outside the grid.
+
+\paragraph{Reading the figure.} All curves in (a) and (b) are logarithms, in nats (natural-log units: a
+difference of 1 is a factor $e\approx2.7$, a difference of 10 a factor $2\times10^4$), each shifted so that its
+own maximum is 0; only their shapes matter.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{(a)} The horizontal axis is $\numax$, the parameter the grid steps along; the other parameters
+  ($c$, $\Gamma$, $\sigma$) are averaged with their prior weights. \emph{Orange, the prior}: a bump where the
+  star's luminosity predicts $\numax$ (the core, 0.04\uHz), sitting on a broad plateau (the outlier
+  component), 5 nats below the bump and falling slowly: at the star's mode it is 6.7 nats below the bump. \emph{Blue, the likelihood}: how well a solar-like
+  spectrum at that $\numax$ explains the light curve. It is highest at 0.51\uHz, where the comb's central mode
+  sits on the star's mode; the side peaks (0.4 and 0.7\uHz) are where a neighbouring mode of the comb
+  ($\numax\pm c\,\Delta\nu$) sits on it instead. Inside the old grid it is more than 20 nats lower. \emph{Black, prior
+  $\times$ likelihood}: the evidence is the area under this curve (on a linear scale). It follows the likelihood,
+  because the prior is nearly flat outside the core; its area is almost all in the peaks at 0.4--0.7\uHz. The
+  grey band, the old grid, holds a part $\approx e^{-20}$ of it.
+\item \textbf{(b)} The main peak at a 20$\times$ finer step (grey), and the points each grid evaluates. The peak's
+  width is $\approx0.01$ in $\ln\numax$ (0.005\uHz\ here). A grid replaces the area under the curve by the sum of
+  its points times its step: the green points (step 0.01) trace the peak; the orange ones (0.02) land on its
+  top and have only a flank on each side, so they over-count it; the red ones (0.05) miss the top (their
+  highest point is 7 nats below it), and under-count it.
+\item \textbf{(c)} The solar-like $\log\Z$ of each grid minus nested sampling's (green line; its $\pm0.16$
+  uncertainty is thinner than the line). ``Old'' is the grid without the tail, $-19.6$; the others have the tail
+  at the step shown: 0.005 and 0.01 are within 0.3 nats, 0.02 is $+0.9$, 0.05 is $-3.9$.
+\end{itemize}
 
 \paragraph{Why (Fig.~\ref{fig:tail}a).} The solar-like model is the one-mode model with constraints added
 (Sec.~\ref{sec:solar}). A star that is not solar-like still has a best solar-like fit: place the comb so that

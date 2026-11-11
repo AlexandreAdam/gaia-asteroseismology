@@ -314,66 +314,67 @@ def tail_diagnostic():
 
 
 def tail_figure(d):
+    """Figure e02: (a) prior, likelihood and their product across nu_max; (b) the peak; (c) log Z."""
     from gaia_asteroseismology.conventions import per_day_to_microhertz
     from gaia_asteroseismology.star_inference.class_priors import SolarLikePrior
     apply_style()
+    plt.rcParams.update({"font.size": 15, "axes.labelsize": 16, "axes.titlesize": 16,
+                         "xtick.labelsize": 14, "ytick.labelsize": 14, "legend.fontsize": 13})
     mu, s = d["log10_numax"]
-    uhz = float(np.log10(per_day_to_microhertz(1.0)))
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4.6), gridspec_kw=dict(width_ratios=[1.5, 1, 0.8]))
-    # (a) the prior and the conditional likelihood across the whole range
-    ax = axes[0]
     x, ll = d["profiles"][f"{TAIL_STEPS[0]:g}"]
-    lx = np.log10(x)
+    f = per_day_to_microhertz(x)
     prior = SolarLikePrior((mu, s), None, d["outlier_fraction"], d["outlier_sd"])
-    ax.plot(lx + uhz, ll - d["constant"], color=COLORS[0], lw=1, label=r"$\ell(\nu_{\max}) - \log L_{\rm const}$")
-    ax.set_ylabel(r"$\ell(\nu_{\max})$ vs the constant class [nats]", color=COLORS[0])
-    ax.set_ylim(-60, max(ll - d["constant"]) + 30)
-    ax.axvspan(mu - 4 * s + uhz, mu + 4 * s + uhz, color="0.88", zorder=0,
-               label=r"old grid: $\pm4$ core widths")
-    ax.axvline(np.log10(d["signal_frequency"]) + uhz, color="k", ls=":", lw=1,
-               label="the star's coherent mode")
-    ax.set_xlabel(r"$\log_{10}\nu_{\max}$ [$\mu$Hz]")
-    ax2 = ax.twinx()
-    grid = np.linspace(lx.min(), lx.max(), 600)
-    ax2.semilogy(grid + uhz, prior.log10_numax_density(grid), color=COLORS[2], lw=1.6)
-    core = (1 - d["outlier_fraction"]) * norm.pdf(grid, mu, s)
-    ax2.semilogy(grid + uhz, np.maximum(core, 1e-12), color=COLORS[2], lw=1, ls="--")
-    ax2.set_ylim(1e-4, 30)
-    ax2.set_ylabel(r"prior density of $\log_{10}\nu_{\max}$", color=COLORS[2])
-    ax.legend(fontsize=8, loc="upper left")
-    ax.set_title(r"(a) the fit puts $\nu_{\max}$ on the mode, in the tail")
-    # (b) the spikes near the peak, and where each tail step puts its nodes
-    ax = axes[1]
+    log_prior = np.log(prior.log10_numax_density(np.log10(x)))
+    integrand = ll + log_prior
+    fig = plt.figure(figsize=(13, 10.5))
+    top = fig.add_gridspec(2, 2, height_ratios=[1.1, 1], hspace=0.38, wspace=0.28)
+    # (a) the three curves on one axis, each relative to its own maximum [nats]
+    ax = fig.add_subplot(top[0, :])
+    lo, hi = per_day_to_microhertz(10 ** (mu - 4 * s)), per_day_to_microhertz(10 ** (mu + 4 * s))
+    ax.axvspan(lo, hi, color="0.9", zorder=0)
+    ax.text(np.sqrt(lo * hi), 2.5, "old grid", ha="center", fontsize=15, color="0.35")
+    ax.plot(f, log_prior - log_prior.max(), color=COLORS[2], lw=2.2, label="prior")
+    ax.plot(f, ll - ll.max(), color=COLORS[0], lw=1.6, label="likelihood")
+    ax.plot(f, integrand - integrand.max(), color="k", lw=2.2, label="prior × likelihood")
+    f_mode = per_day_to_microhertz(d["signal_frequency"])
+    ax.annotate("the star's\nmode", (f_mode, 0.5), (f_mode * 2.2, 3), fontsize=14, ha="left", va="center",
+                arrowprops=dict(arrowstyle="->", color="0.3"))
+    ax.set_xscale("log")
+    ax.set_ylim(-48, 6)
+    ax.set_xlabel(r"$\nu_{\max}$ [$\mu$Hz]")
+    ax.set_ylabel("log, relative to its peak")
+    ax.legend(loc="lower left", frameon=True)
+    ax.set_title(r"(a) what the evidence integrates over $\nu_{\max}$")
+    # (b) the peak, and the points each grid step evaluates
+    ax = fig.add_subplot(top[1, 0])
     xz, lz = d["zoom"]
     ref = lz.max()
-    ax.plot(np.log(xz), lz - ref, color="0.3", lw=1, label=r"$\ell$ at step 0.0005")
-    for k, h in enumerate(TAIL_STEPS):
+    ax.plot(per_day_to_microhertz(xz), lz - ref, color="0.3", lw=1.5, label="exact")
+    for k, h in enumerate(TAIL_STEPS[1:]):
         xs, ls = d["profiles"][f"{h:g}"]
         sel = (xs >= xz.min()) & (xs <= xz.max())
-        ax.plot(np.log(xs[sel]), ls[sel] - ref, "o", ms=4 + 1.5 * k, mfc="none", mew=1.2,
-                color=COLORS[k % len(COLORS)], label=f"the grid's nodes, tail step {h:g}")
-    ax.set_ylim(-25, 3)
-    ax.set_xlabel(r"$\ln\nu_{\max}$ [d$^{-1}$]")
-    ax.set_ylabel(r"$\ell(\nu_{\max})$ $-$ its maximum [nats]")
-    ax.legend(fontsize=7, loc="lower left")
-    ax.set_title(r"(b) the peak: $\approx0.01$ wide in $\ln\nu_{\max}$")
-    # (c) log Z against the tail step
-    ax = axes[2]
+        ax.plot(per_day_to_microhertz(xs[sel]), ls[sel] - ref - 0 * k, "o", ms=7 + 3 * k, mfc="none",
+                mew=1.8, color=COLORS[(k + 1) % len(COLORS)], label=f"step {h:g}")
+    ax.set_ylim(-20, 2)
+    ax.set_xlabel(r"$\nu_{\max}$ [$\mu$Hz]")
+    ax.set_ylabel("log likelihood, relative")
+    ax.legend(loc="upper left", frameon=True, fontsize=12)
+    ax.set_title("(b) the peak, and where grids sample it")
+    # (c) the evidence
+    ax = fig.add_subplot(top[1, 1])
     labels = ["truncated"] + [f"{h:g}" for h in TAIL_STEPS]
-    z = [d["log_z"][k][0] for k in labels]
+    z = np.array([d["log_z"][k][0] for k in labels])
     ns, ns_err = NS_COHERENT_SOLAR
-    ax.axhspan(ns - ns_err, ns + ns_err, color=COLORS[1], alpha=0.3, lw=0, label="nested sampling")
-    ax.plot(range(len(labels)), z, "o", color=COLORS[0], label="grid")
-    for i, k in enumerate(labels):
-        ax.annotate(f"{d['log_z'][k][1] / 1e3:.0f}k cells", (i, z[i]), textcoords="offset points",
-                    xytext=(4, -10), fontsize=7, color="0.4")
-    ax.set_xticks(range(len(labels)), ["truncated\n(old)"] + [f"tail step\n{h:g}" for h in TAIL_STEPS],
-                  fontsize=8)
-    ax.set_ylabel(r"solar-like $\log Z$")
-    ax.legend(fontsize=8, loc="center right")
-    ax.set_title("(c) the evidence")
-    fig.tight_layout()
-    fig.savefig(FIGURES / "e02_numax_tail.pdf")
+    ax.axhspan(ns - ns_err, ns + ns_err, color=COLORS[1], alpha=0.35, lw=0)
+    ax.text(0.2, 0.8, "nested sampling", ha="left", fontsize=13, color="0.25")
+    ax.plot(range(len(labels)), z - ns, "o", ms=9, color=COLORS[0])
+    ax.axhline(0, color=COLORS[1], lw=1)
+    ax.set_ylim(-22, 3)
+    ax.set_xticks(range(len(labels)), ["old", "0.005", "0.01", "0.02", "0.05"])
+    ax.set_xlabel("tail step")
+    ax.set_ylabel(r"grid $-$ nested sampling [nats]")
+    ax.set_title(r"(c) the evidence, $\log Z$")
+    fig.savefig(FIGURES / "e02_numax_tail.pdf", bbox_inches="tight")
     plt.close(fig)
 
 
