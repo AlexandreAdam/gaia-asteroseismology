@@ -69,8 +69,10 @@ reaches the cluster only through autoslurm, and no set of versions is maintained
 - `id` = the commit when `src/` and `pyproject.toml` are clean, or `commit+<hash of the diff>` for a development
   run; only those paths count, so editing the notes or a study does not make a run dirty.
 - The cluster has one checkout under autoslurm's `software_root` (home directory, never ceph), installed in the
-  profile's single environment on scicomp's packages. Before submitting, Alexandre pulls it to the latest commit
-  of `main` (only the home directory has internet). Jobs run whatever is installed.
+  profile's single environment on scicomp's packages. `submit` pulls it to the latest commit of `main` itself,
+  through autoslurm (`update_software`, MVP7.2e: `git pull --ff-only` on the login host, which has internet),
+  then submits; it does not submit when the pull failed or its outcome is unknown, or when the pull changed the
+  dependencies (reinstall, then `--no-update`). Jobs run whatever is installed.
 - **The commit is metadata, not a gate.** `plan` records the laptop's code id and passes it to every job as
   `--planned-code-id`; each done marker records it next to the code id that actually ran. Nothing refuses to
   run because they differ. `plan` warns when the laptop holds code the cluster cannot get (uncommitted changes,
@@ -83,9 +85,7 @@ reaches the cluster only through autoslurm, and no set of versions is maintained
 - The environment is only touched when the dependencies change: the first task compares the checkout's
   `pyproject.toml` dependencies with the installed distribution's and stops with a clear message if they differ
   (reinstalling stays Alexandre's call).
-- Later, autoslurm's MVP7.2 (planned: `asl software prepare` at the latest commit, installed per release over the
-  unchanged scientific base, the release bound at `submit`) replaces the manual pull, under the same rule, and
-  lets queued jobs keep their code when a later run moves on (requirements S1–S5).
+- A pull while another run's jobs are queued changes their code too (one editable checkout); they record it.
 
 **D4. Provenance comes with the code id.** Every task writes `done.json` (code id, run hash, stage, index, host,
 device, seconds, memory peak); merges refuse inputs from different code ids. Because the code id names an exact
@@ -108,7 +108,7 @@ One laptop command, `gaia-seismo-jobs`, with the run's name or the study that de
 | subcommand | what it does |
 |---|---|
 | `plan STUDY` | writes `data/runs/<run>/run.json` and the bundle, prints the resource view; reads the profile locally and contacts nothing |
-| `submit RUN` | `submit_jobs` once; the receipt path goes into the run record (Alexandre runs it) |
+| `submit RUN` | pulls the machine's checkout (`update_software`), then `submit_jobs` once; evidence and receipt go into the run record (Alexandre runs it) |
 | `status RUN` | per stage and index: the scheduler's state (`inspect_bundle`; `DONE` when it completed, `BLOCKED` when pending on a failed dependency; on a local profile, also our done markers); once nothing of the run is queued, every index not done counts as failed; log tails on request |
 | `resubmit RUN` | a new bundle for the failed indices only, and the stages that depend on them |
 | `fetch RUN` | brings `summary/` back to `data/runs/<run>/`: on a local profile, a copy; on a remote one it waits for autoslurm's filtered retrieval (G1) and says what to copy by hand until then |
@@ -270,3 +270,6 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   (`--planned-code-id`), done markers ignore it, the merge records mixed versions; `plan` warns about unpushed
   code instead of refusing. S1 in autoslurm's requirements rewritten to "latest by default, recorded exactly",
   which matches MVP7.2's plan (not implemented yet: `asl software` has only `status`).
+- 2026-11-12: autoslurm MVP7.2e (`asl software update`, single-checkout `git pull --ff-only`) wired into
+  `gaia-seismo-jobs submit` and `resubmit` (`--no-update` to skip): failed or unknown pulls and changed
+  dependencies stop before submitting; the pull's evidence goes into the run record.

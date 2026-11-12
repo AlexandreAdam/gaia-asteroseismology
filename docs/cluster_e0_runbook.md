@@ -56,13 +56,18 @@ autoslurm profile from the local configuration and contacts nothing) and writes 
 - autoslurm's helper at the matching development version (autoslurm's own installation steps).
 
 **Before each run**
-- Push `main`, then pull the checkout under `software_root` to the latest commit (`git pull` on a login node:
-  only the home directory has internet). Jobs run whatever is installed; the commit the run was planned at is
-  recorded next to the one that ran, as metadata. `plan` warns when the laptop has uncommitted or unpushed code.
+- Push `main`. That's all: `gaia-seismo-jobs submit` pulls the checkout under `software_root` itself, through
+  autoslurm (`asl software update`: `git pull --ff-only` on the login host, where the home directory has
+  internet), then submits. The checkout must be clean, on `main`, tracking origin. Jobs run whatever is
+  installed; the planned commit and the pull's before/after commits are recorded in the run record, as
+  metadata. `plan` warns when the laptop has uncommitted or unpushed code.
+- `submit` does not submit when the pull fails, when its outcome is unknown (check
+  `asl software status --machine rusty --project gaia-asteroseismology`; never retry blindly), or when the pull
+  changed `pyproject.toml`'s dependencies: then reinstall (dry run first) and `submit --no-update`.
 - Pulling while another run's jobs are queued changes their code too: they record it, and a merge of shards
   from two commits records both (`mixed:` in `summary.json`). Pull between runs when that matters.
-- When `pyproject.toml`'s dependencies changed, the first task stops and says so: dry run, then reinstall.
-- Later, autoslurm's `asl software prepare` (MVP7.2, planned) replaces the pull.
+- If the environment still differs from `pyproject.toml` (a reinstall forgotten), the first task stops and says
+  so.
 
 ## Run
 
@@ -78,7 +83,8 @@ Only Alexandre runs the following commands, after checking the resource view:
 ```bash
 gaia-seismo-jobs submit e0-gpu-smoke
 ```
-Submits the five jobs of the table, with their dependencies, through autoslurm.
+Pulls the checkout (prints `code: updated <before> → <after> (planned at …)`), then submits the five jobs of
+the table, with their dependencies, through autoslurm.
 
 ```bash
 gaia-seismo-jobs status e0-gpu-smoke
@@ -105,7 +111,10 @@ and proposes fixes to the code or the study.
 | symptom | likely cause | what to do |
 |---|---|---|
 | `env` fails: "no GPU" | the job did not land on a GPU node, or the JAX loaded is a CPU build | check the partition and constraint in `GPU` of the study; check that `env_command` loads scicomp's CUDA JAX module |
-| `env` fails: 64-bit mode off | the checkout predates 64-bit mode in `environment_report` | pull the checkout to the latest commit |
+| `submit` stops: "the pull failed" | the checkout is dirty, detached, without upstream, or diverged | fix the checkout (yours), then `submit` again |
+| `submit` stops: "outcome is unknown" | the SSH response was lost | `asl software status --machine rusty --project gaia-asteroseismology`; then `submit` (or `--no-update` if it did update) |
+| `submit` stops: "changed pyproject.toml's dependencies" | the pull brought new requirements | dry run, reinstall, `submit --no-update` |
+| `env` fails: 64-bit mode off | `main` is not pushed | push, then `submit` again |
 | `env` fails: device and CPU differ | a numerical problem on the GPU | keep the run; fetch `env/environment.json` by hand and share it |
 | first task stops: dependencies differ | `pyproject.toml` changed since the environment was installed | dry run, then reinstall (never over a module's package) |
 | `set`, `merge` or `summary` wait forever | the CPU partition of the profile's default is not the right one | add `"partition"` to `CPU` in the study, `plan` again |

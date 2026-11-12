@@ -41,8 +41,9 @@ jobs, or hammer ceph). So:
   what it does, array size, partition/constraint/GPUs/CPUs/memory/time per task, dependencies, the total
   worst-case GPU-hours and CPU-hours, and what it writes on ceph (number of files, sizes).
 - **Where things live.** Code goes in the home directory, in the projects folder (the profile's
-  `software_root`): one checkout in one environment, installed by Alexandre and pulled to the latest commit of
-  `main` before each submission. A run's planned commit is metadata; jobs run what is installed and record it.
+  `software_root`): one checkout in one environment, installed by Alexandre; `gaia-seismo-jobs submit` pulls it
+  to the latest commit of `main` through autoslurm (`asl software update`) before submitting. A run's planned
+  commit is metadata; jobs run what is installed and record it. The pull reaches the cluster: Alexandre's step.
   **Ceph is for data only** (`results_root`): never code, Python environments or caches.
 - **The cluster's environment is Alexandre's**, on scicomp's modules. Use the installed versions of packages the
   scicomp team builds (JAX, PyTorch, NumPy, …); never `pip install` over them, and keep this package's

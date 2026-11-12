@@ -622,6 +622,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-12 | M5d.3 batched per-star step on CPU: star_likelihood (moved), masks, batched_evidence, analyse_set(batch=); equal to one star at a time to 1e-8 nats | see `git log --grep "^M5d.3"` |
 | 2026-11-12 | M5d E0 runbook brought in line with the cluster rules: who runs what, the resource view, scicomp's modules (no pip over them), code in home and data on ceph | (this commit) |
 | 2026-11-12 | M5d.2 jobs layer on autoslurm only: `machine.py` and `snapshot.py` removed; the run inline in the bundle, the installed checkout's commit checked by every job, offline `plan` with a resource view, status from Slurm, remote `fetch` waits for G1 | (this commit) |
+| 2026-11-12 | M5d.2 `submit` pulls the cluster's checkout through autoslurm (`update_software`, MVP7.2e) before submitting; stops on failed/unknown pulls and changed dependencies; `--no-update` | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

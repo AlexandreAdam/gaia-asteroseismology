@@ -1,7 +1,7 @@
 """``gaia-seismo-jobs``: plan, submit, follow, resubmit and fetch a run (design M5d, D9).
 
     gaia-seismo-jobs plan STUDY [--machine M]   write data/runs/<run>/run.json and the bundle; print the resource view
-    gaia-seismo-jobs submit RUN                 submit the planned bundle once, through autoslurm
+    gaia-seismo-jobs submit RUN [--no-update]   pull the cluster's checkout (asl software update), then submit once
     gaia-seismo-jobs status RUN                 per stage and index: the scheduler's state; failures and log tails
     gaia-seismo-jobs resubmit RUN               a new bundle for the failed indices and the stages after them
     gaia-seismo-jobs fetch RUN                  bring results/gaia-seismo/<run>/summary back to data/runs/<run>/
@@ -17,7 +17,10 @@ local configuration), ``save_bundle``, ``preview_bundle`` (local profiles only: 
 machine), ``submit_jobs``, ``inspect_bundle``. ``plan`` reads nothing remote; ``submit``, ``status``,
 ``resubmit`` reach the machine through autoslurm and are run by a person, not an agent (CLAUDE.md). The code a
 job runs is the one checkout installed in the machine's single environment, brought to the latest commit of
-``main`` before each submission; the commit the laptop was at when planning is recorded as metadata, and
+``main`` by ``submit`` itself (autoslurm's ``update_software``: ``git pull --ff-only``) before it submits. The
+pull's before and after commits go into the run record next to the commit the laptop was at when planning (all
+metadata). ``submit`` does not submit when the pull failed or its outcome is unknown (no retry), or when the pull
+changed ``pyproject.toml``'s dependencies (the environment needs reinstalling first; then ``--no-update``).
 ``plan`` warns when the laptop has code the cluster cannot get (uncommitted changes, commits not pushed).
 ``fetch`` of a remote run waits for autoslurm's retrieval of results (G1); it says what to copy until then.
 
@@ -46,10 +49,17 @@ import sys
 import time
 from pathlib import Path
 
-from ..tasks.provenance import code_id_from_git
+from ..tasks.provenance import code_id_from_git, requirements_hash
 from ..tasks.run_file import Run
 from .bundles import bundle, format_resource_view, resource_view
-from .layout import LOCAL_RUNS, REPO, SUMMARY_STAGE, local_run_dir, remote_output_root
+from .layout import (
+    LOCAL_RUNS,
+    REPO,
+    SOFTWARE_PROJECT,
+    SUMMARY_STAGE,
+    local_run_dir,
+    remote_output_root,
+)
 
 FAILED = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "CANCELLED", "NODE_FAIL", "BOOT_FAIL", "DEADLINE", "PREEMPTED"}
 ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "REQUEUED", "RESIZING", "SUSPENDED"}
@@ -142,11 +152,61 @@ def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None) -> dict:
     return record
 
 
-def submit(run_name: str, *, root=None, bundle_path=None, label="first") -> dict:
-    """Submit the planned bundle once, through autoslurm."""
+def declared_dependencies(commit: str, repo=REPO) -> str | None:
+    """The dependency hash of ``pyproject.toml`` at a commit, from this repository (None if the commit is unknown
+    here: fetch first)."""
+    import tomllib
+
+    r = subprocess.run(["git", "show", f"{commit}:pyproject.toml"], cwd=repo, capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return requirements_hash(tomllib.loads(r.stdout)["project"].get("dependencies", []))
+
+
+class CodeUpdateStopped(RuntimeError):
+    """The cluster's checkout was not brought up to date safely: nothing was submitted."""
+
+
+def update_code(record: dict, *, repo=REPO, root=None) -> dict:
+    """Pull the machine's checkout through autoslurm (``git pull --ff-only``), keep the evidence in the run record,
+    and stop before submitting if the pull failed, its outcome is unknown, or the dependencies changed."""
+    from autoslurm import SoftwareUpdateError, update_software
+    try:
+        ev = update_software(machine=record["machine"], project=SOFTWARE_PROJECT)
+    except SoftwareUpdateError as err:
+        ev = dict(err.evidence)
+        record.setdefault("code_updates", []).append(ev)
+        save_record(record, root)
+        if ev.get("state") == "unknown":
+            raise CodeUpdateStopped(
+                f"the pull's outcome is unknown ({err}); nothing submitted. Do not retry blindly: check "
+                f"`asl software status --machine {record['machine']} --project {SOFTWARE_PROJECT}` first") from err
+        raise CodeUpdateStopped(f"the pull failed at {ev.get('stage')}: {err}; nothing submitted") from err
+    before, after = ev.get("before_commit"), ev.get("after_commit")
+    ev = {**ev, "planned_code_id": record["code_id"]}
+    if before != after:
+        old, new = declared_dependencies(before, repo), declared_dependencies(after, repo)
+        ev["dependencies"] = ("unverified (fetch here to check)" if old is None or new is None
+                              else "changed" if old != new else "unchanged")
+    record.setdefault("code_updates", []).append(ev)
+    save_record(record, root)
+    if ev.get("dependencies") == "changed":
+        raise CodeUpdateStopped(
+            f"the pull ({before[:8]} → {after[:8]}) changed pyproject.toml's dependencies; nothing submitted. "
+            "Reinstall the environment (pip dry run first, never over a module's package), then submit with "
+            "--no-update")
+    return ev
+
+
+def submit(run_name: str, *, root=None, bundle_path=None, label="first", update: bool = True,
+           repo=REPO) -> dict:
+    """Pull the machine's checkout (remote profiles, unless ``update=False``), then submit the bundle once."""
     from autoslurm import submit_jobs
     from autoslurm.submission import SubmissionError
     record = load_record(run_name, root)
+    if update and record.get("remote", True):
+        update_code(record, repo=repo, root=root)
+        record = load_record(run_name, root)
     path = bundle_path or record["planned_bundle"]
     try:
         receipt = submit_jobs(Path(path).stem.rsplit("_", 1)[0], machine=record["machine"], bundle_path=path)
@@ -155,8 +215,9 @@ def submit(run_name: str, *, root=None, bundle_path=None, label="first") -> dict
                                       "state": err.receipt.get("state"), "error": str(err)})
         save_record(record, root)
         raise
+    code = record.get("code_updates", [{}])[-1].get("after_commit") if update and record.get("remote", True) else None
     record["submissions"].append({"label": label, "bundle": str(path), "receipt": receipt["receipt_path"],
-                                  "state": receipt.get("state"),
+                                  "state": receipt.get("state"), "code_after_update": code,
                                   "submitted_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
     save_record(record, root)
     return record
@@ -216,7 +277,7 @@ def _log_tail(receipt, job, index, tail=20):
         return [f"(log unavailable: {err})"]
 
 
-def resubmit(run_name: str, *, root=None) -> dict:
+def resubmit(run_name: str, *, root=None, update: bool = True) -> dict:
     """A new bundle with the failed indices of each stage and every stage after a failed one; then submit it."""
     from autoslurm import save_bundle
     st = status(run_name, root=root)
@@ -234,7 +295,7 @@ def resubmit(run_name: str, *, root=None) -> dict:
     names = [s.name for s in run.stages if s.name in redo]
     n = len(record["submissions"])
     path = save_bundle(bundle(run, record["code_id"], names, failed), f"{record['bundle_name']}-r{n}")
-    submit(run_name, root=root, bundle_path=path, label=f"resubmit {n}")
+    submit(run_name, root=root, bundle_path=path, label=f"resubmit {n}", update=update)
     return {"run": run_name, "resubmitted": {k: failed.get(k, "all") for k in names}}
 
 
@@ -271,6 +332,9 @@ def main(argv=None) -> int:
         c = sub.add_parser(name)
         c.add_argument("run")
     sub.choices["status"].add_argument("--logs", action="store_true")
+    for name in ("submit", "resubmit"):
+        sub.choices[name].add_argument("--no-update", action="store_true",
+                                       help="do not pull the machine's checkout first")
     a = p.parse_args(argv)
     if a.command == "plan":
         rec = plan(load_study(a.study).run(), a.machine)
@@ -285,12 +349,16 @@ def main(argv=None) -> int:
         study = load_study(a.study)
         study.figures(local_run_dir(study.run().name) / "summary")
     elif a.command == "submit":
-        rec = submit(a.run)
+        rec = submit(a.run, update=not a.no_update)
+        if not a.no_update and rec.get("code_updates"):
+            u = rec["code_updates"][-1]
+            print(f"code: {u.get('state')} {str(u.get('before_commit'))[:8]} → {str(u.get('after_commit'))[:8]} "
+                  f"(planned at {rec['code_id'][:8]})")
         print(json.dumps(rec["submissions"][-1], indent=2))
     elif a.command == "status":
         print(json.dumps(status(a.run, logs=a.logs), indent=2))
     elif a.command == "resubmit":
-        print(json.dumps(resubmit(a.run), indent=2))
+        print(json.dumps(resubmit(a.run, update=not a.no_update), indent=2))
     elif a.command == "fetch":
         print(fetch(a.run))
     return 0

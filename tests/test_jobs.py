@@ -169,3 +169,66 @@ def test_plan_on_a_remote_profile_opens_no_connection(tmp_path, monkeypatch):
             commands.fetch("jobs-demo", root=tmp_path / "runs")
     finally:
         storage.set_storage_root(None)
+
+
+@pytest.fixture
+def remote_profile(tmp_path, monkeypatch):
+    """A remote autoslurm profile; any ssh/rsync/scp fails the test; update and submit are faked."""
+    storage.set_storage_root(tmp_path / "autoslurm")
+    storage.ensure_storage_dirs()
+    save_config({"machines": {"far": {"slurm_account": "a", "venv_path": "/home/a/env", "ssh_alias": "far",
+                                      "results_root": "/ceph/a", "software_root": "/home/a/projects"}},
+                 "default_machine": "far"})
+    real_run = subprocess.run
+
+    def guarded(c, *a, **k):
+        name = c[0] if isinstance(c, list) else str(c).split()[0]
+        assert name not in ("ssh", "rsync", "scp"), f"connection attempted: {c}"
+        return real_run(c, *a, **k)
+
+    monkeypatch.setattr("subprocess.run", guarded)
+    submitted = []
+    monkeypatch.setattr(autoslurm, "submit_jobs", lambda name, **k: submitted.append(name) or
+                        {"receipt_path": "r.json", "state": "submitted"})
+    monkeypatch.setattr(commands, "code_id_from_git", lambda repo: "planned")
+    commands.plan(small_run(), "far", repo=REPO, root=tmp_path / "runs")
+    yield tmp_path / "runs", submitted
+    storage.set_storage_root(None)
+
+
+def _git(*args):
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_submit_pulls_the_checkout_first_and_records_it(remote_profile, monkeypatch):
+    root, submitted = remote_profile
+    before, after = _git("rev-parse", "HEAD~1"), _git("rev-parse", "HEAD")
+    calls = []
+    monkeypatch.setattr(autoslurm, "update_software", lambda **k: calls.append(k) or {
+        "state": "updated", "before_commit": before, "after_commit": after, "machine": "far"})
+    monkeypatch.setattr(commands, "declared_dependencies", lambda c, repo=REPO: "same")
+    rec = commands.submit("jobs-demo", root=root)
+    assert calls == [{"machine": "far", "project": "gaia-asteroseismology"}] and submitted
+    assert rec["code_updates"][-1]["dependencies"] == "unchanged"
+    assert rec["code_updates"][-1]["planned_code_id"] == "planned"
+    assert rec["submissions"][-1]["code_after_update"] == after
+
+
+def test_submit_stops_on_an_unknown_pull_or_changed_dependencies(remote_profile, monkeypatch):
+    root, submitted = remote_profile
+
+    def unknown(**k):
+        raise autoslurm.SoftwareUpdateError("lost", {"state": "unknown", "stage": "transport"})
+
+    monkeypatch.setattr(autoslurm, "update_software", unknown)
+    with pytest.raises(commands.CodeUpdateStopped, match="asl software status"):
+        commands.submit("jobs-demo", root=root)
+    monkeypatch.setattr(autoslurm, "update_software", lambda **k: {
+        "state": "updated", "before_commit": "a" * 40, "after_commit": "b" * 40})
+    monkeypatch.setattr(commands, "declared_dependencies", lambda c, repo=REPO: c[0])
+    with pytest.raises(commands.CodeUpdateStopped, match="dependencies"):
+        commands.submit("jobs-demo", root=root)
+    assert not submitted                                   # nothing reached the scheduler
+    assert len(commands.load_record("jobs-demo", root)["code_updates"]) == 2
+    commands.submit("jobs-demo", root=root, update=False)  # after a reinstall: submit without pulling
+    assert submitted

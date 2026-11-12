@@ -75,7 +75,7 @@ def code_id(root=ROOT) -> str:
         return "unknown"
 
 
-def _requirements_hash(reqs) -> str:
+def requirements_hash(reqs) -> str:
     norm = sorted(r.replace(" ", "").lower() for r in reqs)
     return hashlib.sha256(json.dumps(norm).encode()).hexdigest()
 
@@ -83,7 +83,7 @@ def _requirements_hash(reqs) -> str:
 def dependency_hash(pyproject=ROOT / "pyproject.toml") -> str:
     """Hash of the dependencies a source tree declares."""
     deps = tomllib.loads(Path(pyproject).read_text())["project"].get("dependencies", [])
-    return _requirements_hash(deps)
+    return requirements_hash(deps)
 
 
 def installed_dependency_hash() -> str | None:
@@ -93,7 +93,7 @@ def installed_dependency_hash() -> str | None:
         reqs = distribution("gaia-asteroseismology").requires or []
     except PackageNotFoundError:
         return None
-    return _requirements_hash(r for r in reqs if "extra" not in r)
+    return requirements_hash(r for r in reqs if "extra" not in r)
 
 
 def peak_memory_bytes() -> int:

@@ -84,15 +84,16 @@ data in `input_args` (autoslurm checks they exist before submitting), outputs in
   `commit+<hash of the diff>` for a development run; editing notes or study scripts does not make a run dirty;
 - jobs run the package installed in the machine's environment: a checkout in the home directory (autoslurm's
   `software_root`, never the data filesystem), installed on the cluster's own modules by a person;
-- the checkout is pulled to the latest commit before each submission, and jobs run whatever is installed. The
+- `submit` pulls the checkout to the latest commit through the scheduler layer (a fast-forward `git pull` on the
+  login host), stops if the pull fails, is uncertain, or changes the declared dependencies, and only then
+  submits; jobs run whatever is installed. The
   commit the run was planned at travels as metadata and is recorded next to the commit that ran; nothing
   refuses to run on a difference. Planning warns when local code is uncommitted or unpushed;
 - a done index stays done when the code moves on; a reducer accepts parts made at different commits and records
   them all, so a run that straddled an update says so in its outputs;
 - the environment is only touched when dependencies change: the first task compares the checkout's declared
   dependencies with the installed ones and stops with a clear message if they differ;
-- autoslurm's prepared releases (latest by default, prepared under `software_root` before dispatch and bound at
-  submit) will replace the manual pull, and let queued jobs keep their code when a later run moves on.
+- one checkout means a pull also changes the code of jobs still queued from an earlier run; they record it.
 Every output records the code id, so every result traces to the code that produced it.
 
 ## Data: large stays, small comes back
@@ -106,7 +107,7 @@ Every output records the code id, so every result traces to the code that produc
 | subcommand | what it does |
 |---|---|
 | `plan STUDY` | writes the run file and the bundle; prints the resource view (stages, arrays, resources per task, worst-case GPU- and CPU-hours); nothing leaves the laptop |
-| `submit RUN` | submits the bundle once; keeps the receipt in the run record |
+| `submit RUN` | pulls the cluster's checkout, then submits the bundle once; keeps the pull's evidence and the receipt in the run record |
 | `status RUN` | per stage and index: the scheduler's state through autoslurm (blocked when waiting on a failed dependency); once nothing is queued, an index not completed has failed |
 | `resubmit RUN` | a new bundle for the failed indices only and the stages depending on them |
 | `fetch RUN` | brings `summary/` back through autoslurm |

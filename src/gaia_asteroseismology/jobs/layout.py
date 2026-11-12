@@ -20,6 +20,7 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``REMOTE``          —           the project's prefix under autoslurm's results root
+``SOFTWARE_PROJECT`` —          the checkout under autoslurm's software root that jobs run
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D2 and D3; docs/cluster_workflow_pattern.md, "Data".
@@ -31,6 +32,7 @@ from pathlib import Path, PurePosixPath
 REPO = Path(__file__).resolve().parents[3]
 LOCAL_RUNS = REPO / "data" / "runs"
 REMOTE = PurePosixPath("gaia-seismo")
+SOFTWARE_PROJECT = "gaia-asteroseismology"         # the one checkout, relative to autoslurm's software_root
 SUMMARY_STAGE = "summary"
 
 
