@@ -3,7 +3,7 @@
 1. Each part of the package imports only from itself and the parts before it:
 
        foundations → observations → stars → simulation → star_inference → population_inference
-       → validation → tasks
+       → validation → tasks → jobs
 
    so the file contract (M3) depends on the observations alone, the simulator (M4, M10) on no
    inference code, and the star models on neither.
@@ -40,6 +40,8 @@ LAYERS = {
     "validation": 6,
     # the work layer of cluster runs (design M5d)
     "tasks": 7,
+    # the jobs layer (autoslurm), last: nothing imports it
+    "jobs": 8,
 }
 
 

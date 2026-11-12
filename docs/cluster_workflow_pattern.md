@@ -67,8 +67,9 @@ def figures(summary_dir):  # how to plot it, from the fetched summary
 single job), its resources (a plain dict of Slurm keys) and the stages it depends on. A typical run is
 `shards (array) → merge → summarise`, plus a CPU `figures` stage when a figure needs the large data.
 
-The run is written to `runs/<run>.json` and committed. It is the record of what was asked and the jobs' only
-argument, so no parameter is repeated in a CLI, a constants module and a bundle. It maps to one autoslurm bundle:
+The run is written next to the run's local data (`data/runs/<run>/run.json`) and is not committed: runs are many
+(every test and study), and each is regenerated from its study at its code id. It is the record of what was asked
+and the jobs' only argument, so no parameter is repeated in a CLI, a constants module and a bundle. It maps to one autoslurm bundle:
 one job per stage, `array` for counts above 1, `dependencies` from the stage graph, the run file and any real
 input data in `input_args` (autoslurm checks they exist before submitting), outputs in `path_args`.
 
@@ -77,8 +78,10 @@ Instead of a cluster checkout that has to be kept in step with the laptop:
 - each run has a **code id**: the commit when the working tree is clean, or `commit+<hash of the diff>` for a
   development run from a dirty tree (allowed and labelled; the diff is kept with the run record, so trying
   something does not require a commit);
-- `submit` first **ships** that tree to `project_root/code/<id>/` on the cluster, once (skipped if present); the
-  run file is inside it, so it reaches the cluster with the code;
+- the snapshot holds only what a task imports (the source and the package metadata), and only those paths count
+  for the code id: editing notes or study scripts does not make a run dirty;
+- `submit` first **ships** that tree to `project_root/code/<id>/` on the cluster, once (skipped if present), and
+  the run file next to it (declared as a job input, so autoslurm checks it is there);
 - jobs run from the snapshot (`working_directory: code/<id>/src`, `script: python -m <pkg>.tasks`), so they import
   exactly that code, with the dependencies of the prepared environment. A queued job keeps its code when a later
   run ships newer code; runs at different versions can share the queue;
@@ -99,7 +102,7 @@ Every output records the code id, so every result traces to the exact tree that 
 |---|---|
 | `plan STUDY` | writes the run file, the bundle and the rendered scripts; nothing leaves the laptop |
 | `submit RUN` | ships the code snapshot, then submits the bundle once; keeps the receipt in the run record |
-| `status RUN` | per stage and index: the scheduler's state and the `done.json` markers; failures with log tails |
+| `status RUN` | per stage and index: done if its marker is there, else the scheduler's state (blocked when waiting on a failed dependency); once nothing is queued, an index without a marker has failed |
 | `resubmit RUN` | a new bundle for the failed indices only and the stages depending on them; never re-submits a snapshot |
 | `fetch RUN` | brings `summary/` back |
 | `figures STUDY` | the study's `figures()` on the fetched summary |

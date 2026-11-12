@@ -3,7 +3,7 @@
 **Code id.** The exact tree a run used:
 
     code_id = <commit>                        (clean working tree)
-            = <commit>+<sha256(diff)[:12]>    (development run from a dirty tree)
+            = <commit>+<sha256(diff)[:12]>    (development run: src/ or pyproject.toml differ from the commit)
 
 A shipped snapshot has no ``.git``; the jobs layer writes the id into a ``CODE_ID`` file at the snapshot's root,
 which this module reads first (two levels above the package: ``<root>/src/gaia_asteroseismology``). Otherwise
@@ -46,11 +46,15 @@ def _git(*args, cwd=ROOT) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
 
 
+CODE_PATHS = ("src", "pyproject.toml")
+"""What the code id covers: what a task imports. Edits elsewhere (notes, studies) do not make a run dirty."""
+
+
 def code_id_from_git(root=ROOT) -> str:
-    """The commit, plus a hash of the diff (tracked and untracked files under src/) when the tree is dirty."""
+    """The commit, plus a hash of the diff (tracked and untracked files of ``CODE_PATHS``) when they are dirty."""
     commit = _git("rev-parse", "HEAD", cwd=root).strip()
-    diff = _git("diff", "HEAD", "--binary", cwd=root)
-    untracked = _git("ls-files", "--others", "--exclude-standard", cwd=root).split()
+    diff = _git("diff", "HEAD", "--binary", "--", *CODE_PATHS, cwd=root)
+    untracked = _git("ls-files", "--others", "--exclude-standard", "--", *CODE_PATHS, cwd=root).split()
     if not diff and not untracked:
         return commit
     h = hashlib.sha256(diff.encode())

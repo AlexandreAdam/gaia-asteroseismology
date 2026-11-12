@@ -1,6 +1,8 @@
 """The package's tasks, registered by name (design M5d, D1).
 
 * ``echo``: writes ``{index, count, config}`` to ``<index>.json``; the smallest task, for tests and smoke runs.
+  ``config["fail_once"]`` lists indices that fail on their first attempt (a transient failure, for tests of
+  resubmission).
 * the pipeline's tasks (``pipeline``): ``self_challenge_set``, ``pipeline_shard``, ``pipeline_merge``,
   ``pipeline_summary``.
 * ``gather``: reads every ``<index>.json`` of the stages it depends on and writes their list to
@@ -32,6 +34,11 @@ def write_json(path, obj) -> None:
 
 @task("echo")
 def echo(ctx):
+    if ctx.index in ctx.config.get("fail_once", []):
+        flag = ctx.output_dir / f"failed_once_{ctx.index}"
+        if not flag.exists():
+            flag.write_text("")
+            raise RuntimeError(f"index {ctx.index} fails on its first attempt (fail_once)")
     write_json(ctx.output_dir / f"{ctx.index}.json", {"index": ctx.index, "count": ctx.count, "config": ctx.config})
     return {"index": ctx.index}
 

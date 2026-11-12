@@ -54,9 +54,10 @@ And, so that heavy runs are decided rather than discovered: **profiles, a cost m
 **D2. A run is data, not a command line.** `Run(name, stages)`; a `Stage` is a task name, its config (plain
 JSON), a count (the array size; 1 for a single job), its resources, and the stages it depends on. A typical run
 is `shards (array) → merge → summarise`, and, when a figure needs the large data, a CPU `figures` stage that
-writes PDFs into the summary. The run is written to `runs/<run>.json` and committed: it is the record of what
-was asked, and the job's only argument (`--run`), so no parameter is repeated in a CLI, a constants module and
-the bundle (the substructure_lens pattern). Its outputs on the cluster:
+writes PDFs into the summary. The run is written to `data/runs/<run>/run.json`, not committed (your call, 2026-11-12: run files are data, many,
+and regenerable from the study at its code id). It is the record of what was asked and the job's only argument
+(`--run`), so no parameter is repeated in a CLI, a constants module and the bundle (the substructure_lens
+pattern). Its outputs on the cluster:
 `results_root/gaia-seismo/<run>/<stage>/` for the large data, which stays there, and
 `results_root/gaia-seismo/<run>/summary/` for what comes back: small JSON/npz summaries, numbers, and the
 figures made on the cluster. Plots are made on the laptop from the summary unless they need the large data.
@@ -66,10 +67,12 @@ was pushing and pulling to keep the laptop and the cluster at the same version. 
 that moves, each run ships the exact code it was planned with:
 - `id` = the commit when the tree is clean, or `commit+<hash of the diff>` for a development run from a dirty
   tree (allowed, labelled, the diff kept with the run record: no commit needed to try something).
-- `sync` copies that tree (`git archive` of the commit, or the working tree for a dirty id) to
-  `project_root/code/<id>/` on the cluster, once (skipped if present). The run file is inside it, so it reaches
-  the cluster with the code.
-- Jobs run with `working_directory: code/<id>/src` and `script: python -m gaia_asteroseismology.tasks`, so they
+- `sync` copies that tree (`git archive` of the commit, or the working tree for a dirty id), limited to what a
+  task imports (`src/`, `pyproject.toml`), to `project_root/gaia-seismo/code/<id>/` on the cluster, once (skipped
+  if present). Only those paths count for the code id: editing the notes or a study does not make a run dirty.
+  The run file goes next to it, to `project_root/gaia-seismo/runs/<run>/run.json`, declared as an input so
+  autoslurm checks it is there before submitting.
+- Jobs run with `working_directory: gaia-seismo/code/<id>/src` and `script: python -m gaia_asteroseismology.tasks`, so they
   import the snapshot; the dependencies come from the prepared environment. A queued job keeps its code even
   when a later run ships newer code; two runs at different versions can be in the queue at once.
 - No `git pull` on the cluster and no forced push (push stays an ordinary habit, not a precondition). The
@@ -96,9 +99,9 @@ account, roots and environment come from the machine profile. A run maps to one 
 One laptop command, `gaia-seismo-jobs`, with the run's name or the study that defines it:
 | subcommand | what it does |
 |---|---|
-| `plan STUDY` | writes `runs/<run>.json`, the bundle and the rendered scripts (`preview_bundle`); nothing leaves the laptop |
+| `plan STUDY` | writes `data/runs/<run>/run.json`, builds the code snapshot and the bundle; nothing leaves the laptop |
 | `submit RUN` | `sync` (D3), then `submit_jobs` once; the receipt path goes into the run record |
-| `status RUN` | per stage and index: the scheduler's state (`inspect_bundle`) and our `done.json`; failures with their log tails |
+| `status RUN` | per stage and index: `DONE` if its done marker is there (one listing of the markers), else the scheduler's state (`inspect_bundle`; `BLOCKED` when pending on a failed dependency); once nothing of the run is queued, every index without a marker counts as failed; log tails on request |
 | `resubmit RUN` | a new bundle for the failed indices only, and the stages that depend on them; never re-submits a snapshot |
 | `fetch RUN` | brings `summary/` back to `data/runs/<run>/` (rsync until autoslurm's filtered retrieval, G1) |
 | `figures STUDY` | the study's `figures()` on the fetched summary, on the laptop |
@@ -174,12 +177,13 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   `gaia-seismo-task` / `python -m gaia_asteroseismology.tasks` entry point), `run_file.py` (Run, Stage,
   hashing), `provenance.py` (code id, `done.json`), and the tasks themselves (`pipeline.py`: shard, merge,
   summarise; later `profiling.py`).
-- `src/gaia_asteroseismology/jobs/` (the only autoslurm user): `bundles.py` (run → bundle), `sync.py` (code
-  snapshots), `commands.py` (`gaia-seismo-jobs`), `records.py` (run records), `stopgaps.py` (G1/G4/G6/G7 until
-  autoslurm has them), `cost_model.py` (D7).
+- `src/gaia_asteroseismology/jobs/` (the only autoslurm user, as built): `layout.py` (where files live),
+  `snapshot.py` (code snapshots), `machine.py` (roots through autoslurm; ship, fetch and list done markers: the
+  G1/G7 stopgaps), `bundles.py` (run → bundle), `commands.py` (`gaia-seismo-jobs` and run records); later
+  `cost_model.py` (D7).
 - `star_inference/`: the batched evaluator and the `StarData` pytree (D5), in the module the B4 review named
   (`star_likelihood`).
-- `runs/`: run files (committed); `data/runs/<run>/`: fetched summaries (not committed).
+- `data/runs/<run>/`: run file, run record, fetched summary; `data/snapshots/<id>/`: code snapshots (none committed).
 - `studies/18_profiling.py` (D6), `studies/19_cost_tradeoffs.py` (D8): the first studies written as runs.
 - Layering: `tasks/` after `validation/`; `jobs/` last, and nothing imports it.
 
@@ -189,7 +193,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   idempotent indices, the pipeline tasks (shard, merge, summarise). Done when study 17's set runs as a 4-index
   shard stage + merge + summarise by calling `gaia-seismo-task` index by index here, the merged files equal a
   single `run_pipeline` call (evidences to 1e-10), and a missing or mismatched shard fails the merge.
-- [ ] M5d.2 The jobs layer (D3, D9): run → bundle, code snapshots (`sync`, clean and dirty ids), the dependency
+- [ ] M5d.2 The jobs layer (D3, D9; built and tested locally 2026-11-12, the real-cluster runs E0–E1 wait on your go): run → bundle, code snapshots (`sync`, clean and dirty ids), the dependency
   check, `gaia-seismo-jobs plan / submit / status / resubmit / fetch / figures`, run records. Done when, against
   autoslurm's local profile with a fake `sbatch`, study 17's run goes plan → submit → status → fetch → figures, a
   failed index is found and resubmitted alone, two runs at different code ids coexist, and a dependency mismatch
@@ -237,3 +241,5 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   studies that declare runs as data (D1, D2); exact code snapshots per run shipped from the laptop instead of
   push/pull (D3); provenance from the snapshot (D4); one `gaia-seismo-jobs` command (D9); compared with
   substructure_lens.
+- 2026-11-12: M5d.1 built; M5d.2 built and tested locally (fake sbatch). Run files are data, not committed;
+  snapshots and the code id cover only `src/` and `pyproject.toml`; status reads our done markers first.

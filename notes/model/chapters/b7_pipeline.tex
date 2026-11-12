@@ -62,6 +62,10 @@ The merge re-reads every shard's grids and writes the two files a single call on
 to $10^{-10}$ nats); it refuses shards with another light-curve file, pipeline version (the code id) or settings,
 and names missing shards. Every index records the code id, the run's hash, its host and time in a done marker, and
 a rerun skips the indices that are done.
+A run is submitted from the laptop by \code{gaia-seismo-jobs} (\code{jobs/}, the only code that uses autoslurm): it
+ships an exact snapshot of \code{src/} (named by its code id) and the run file to the machine, submits one job per
+stage (an array for $N>1$, with dependencies), follows the done markers, resubmits failed indices alone, and fetches
+the summary.
 
 \section{What it costs}\label{sec:cost}
 Measured on the self-challenge run of study 17 (one worker process using about 1.7 cores, JAX on CPU):

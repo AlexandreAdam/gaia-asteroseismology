@@ -55,4 +55,6 @@ first paper.
     belong in the notebook).
 - The old notes are kept in `notes/archive/`; `design/M6_documentation.md` has the books' structure.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
-- Never commit `data/*.pkl` caches or LaTeX build products.
+- Never commit `data/*.pkl` caches or LaTeX build products. Runs of the cluster workflow (`data/runs/`, `data/snapshots/`)
+  are data, regenerated from their study: never committed. Heavy work goes through `gaia-seismo-jobs` (design
+  M5d, `docs/cluster_workflow_pattern.md`); tasks (`tasks/`) never import autoslurm, only `jobs/` does.

@@ -25,6 +25,7 @@ dependencies = [
 [project.scripts]
 gaia-seismo = "gaia_asteroseismology.observations.file_validation:main"
 gaia-seismo-task = "gaia_asteroseismology.tasks.__main__:main"
+gaia-seismo-jobs = "gaia_asteroseismology.jobs.commands:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
