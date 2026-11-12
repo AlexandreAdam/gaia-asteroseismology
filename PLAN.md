@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5b.0 (the end-to-end population fit on the likelihood file), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader (first on the DR3 fixture) before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.0 (review the documentation plan, design/M6_documentation.md), then M6.1–M6.5 (the two books, and the code review that comes with them); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -373,6 +373,21 @@ motivation of each choice, with pointers to the module and its tests.
     likelihood file (per star and class, the `LikelihoodGrid`: values, log mass, log likelihood) that the
     population fit reads; reader and writer with round-trip tests.
   - [x] M5.5c Runs: a self-challenge set (study 17: 40 stars, 32/40 classes right, νmax 0.004 dex, ~400 core-s per star); seconds per star. *The DR3 epoch fixture moved to M8.0 (2026-11-11): it needs the epoch-photometry reader and the stars' L and Teff, the same work as the DR4 reader.*
+- [ ] M5d Compute: jobs, profiling, a cost model (added 2026-11-11, before any heavy end-to-end run; your
+  call: a 40-star run took 22 min on this machine, 1000 stars would take 6+ h, and GPUs should be weighed
+  before running heavy studies here):
+  - [ ] M5d.1 Job infrastructure: launch a study or the pipeline as sharded jobs on the cluster (CPU and GPU
+    partitions) through autoslurm, map and reduce as in "HPC for studies" below; results and caches back
+    here.
+  - [ ] M5d.2 A GPU path for the per-star step: one compilation shared by many stars (padding to common
+    shapes, batching cells and stars), enough to profile; not yet optimised.
+  - [ ] M5d.3 Profiling, simply: time and memory per star and class against the number of rows, nuisance
+    columns and cells, on CPU and GPU, for the grid and the importance-sampling variants.
+  - [ ] M5d.4 A cost model: functions that estimate memory and GPU- (or CPU-) hours for a study's
+    configuration and for the full pipeline from the measured costs; every heavy study states its cost
+    before it runs.
+  - [ ] M5d.5 Trade-offs: Pareto plots of accuracy against cost (grid resolution, compressions,
+    integrators), to choose configurations for M5b.0 and DR4.
 - [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the
   likelihood file for the class fractions π and one or two population parameters (the νmax scaling offset
   and scatter), on a self-challenge set with known truth; recovered vs true, in units of the statistical
@@ -464,7 +479,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - *Operations:* per-task status of arrays; resubmit failed shards only; pull `REL/merged/` and figures back with a filtered sync.
   - *Here:* a study is HPC-ready when its per-star work is a function of (set, star index) and its summaries read only the merged cache; studies 07 and 09 already have that shape (`run_set` / `analyse`, then `figures()` from a cache).
 - **M5b Population mixture (M5 design D1):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
-- **M6 Documentation:** MkDocs + mkdocstrings site; `notes/reference/` LaTeX math reference with one section per subpackage, cited from the docstrings.
+- **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), proposed 2026-11-11):** the notes become two linear books: **Track A, the study log** (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the reference** (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes go when fully mapped. Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
 - **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
@@ -536,6 +551,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) | You found "constant stars detected / not detected" plots hard to interpret; the questions to answer are bias, calibration and classification |
 | 2026-11-11 | Evidences by importance sampling (D12, M5c, ahead of M5.5): scan a coarse alias-complete grid, optimise each peak, sample a Student-t mixture with a defensive prior component; store log L and log q per point; σ sampled | Correctness first: a grid's coverage and resolution errors grow with signal-to-noise and bias the hyperparameters (evidence note Sec. 8); the evidences are computed once per star on many GPUs and reused by every later analysis |
 | 2026-11-11 | Thin end-to-end slice first: M5.5 (pipeline on the grid evidences) and a minimal population fit (M5b.0) before M5c; M5c becomes a drop-in replacement judged end to end | Studies 13–16 mapped the evidence and compression errors per star but cannot rank the methods at the precision a 10⁸-star population needs; only an end-to-end fit against a known truth can. DR4 is three weeks away |
+| 2026-11-11 | Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale | Your review: the notes are organised by topic and mix explanation with history, hard to follow; a 1000-star end-to-end run would take 6+ hours here, so jobs, GPUs and a cost model come before heavy runs |
 
 ## Done log
 
