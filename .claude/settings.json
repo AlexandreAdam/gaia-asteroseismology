@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(ssh *)",
+      "Bash(scp *)",
+      "Bash(sftp *)",
+      "Bash(rsync *)",
+      "Bash(sbatch *)",
+      "Bash(srun *)",
+      "Bash(salloc *)",
+      "Bash(scancel *)",
+      "Bash(squeue *)",
+      "Bash(sacct *)",
+      "Bash(gaia-seismo-jobs submit *)",
+      "Bash(gaia-seismo-jobs resubmit *)",
+      "Bash(gaia-seismo-jobs status *)",
+      "Bash(gaia-seismo-jobs fetch *)",
+      "Bash(autoslurm submit *)",
+      "Bash(autoslurm cancel *)",
+      "Bash(autoslurm kill *)",
+      "Bash(autoslurm sync *)",
+      "Bash(autoslurm configuration *)",
+      "Bash(asl submit *)",
+      "Bash(asl cancel *)",
+      "Bash(asl kill *)",
+      "Bash(asl sync *)",
+      "Bash(asl configuration *)",
+      "Bash(autoslurm-submit *)",
+      "Bash(autoslurm-sync *)",
+      "Bash(autoslurm-configuration *)"
+    ]
+  }
+}
