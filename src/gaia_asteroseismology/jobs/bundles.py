@@ -13,10 +13,11 @@ The job runs whatever code is installed (the checkout, brought to the latest com
 recorded next to the code id that actually ran, as metadata. A resubmission bundle has a subset of the stages, and for a
 stage the indices to run again; dependencies on stages that are not in it (already done) are dropped.
 
-The resource view is what a person reads before submitting: per stage, the array size and the resources per
-task, and the worst case over the run (every task using its whole time limit),
+The resource view is what a person reads before submitting. It is read mechanically from a bundle (the jobs as
+they will be submitted, so a resubmission bundle shows only what it reruns): per job, the array size and the
+resources per task, and the worst case (every task using its whole time limit),
 
-    GPU-hours = Σ_s N_s · g_s · t_s,        CPU-hours = Σ_s N_s · c_s · t_s.
+    GPU-hours = Σ_j N_j · g_j · t_j,        CPU-hours = Σ_j N_j · n_j · c_j · t_j.
 
 Symbols
 -------
@@ -27,10 +28,11 @@ code                math        meaning
 ``indices``         —           stage → the indices to run (default: all)
 ``max_concurrent``  K           optional cap on concurrent array tasks (``%K``), from resources
 ``environment``     —           literal environment variables of the job, from resources
-``count``           N_s         tasks of stage s
-``gpus``            g_s         GPUs per task (from ``gres``)
-``cpus``            c_s         CPUs per task (``cpus_per_task``, default 1)
-``hours``           t_s         time limit per task, in hours
+``tasks``           N_j         array tasks of job j (1 without an array)
+``gpus``            g_j         GPUs per array task (``gres`` ``gpu[:type]:N``, or ``gpus``)
+``ntasks``          n_j         Slurm tasks per array task (``tasks``/``ntasks``, default 1)
+``cpus``            c_j         CPUs per Slurm task (``cpus_per_task``, default 1)
+``hours``           t_j         time limit per array task, in hours
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D9; docs/cluster_workflow_pattern.md, "A run is data".
@@ -38,7 +40,9 @@ Reference: design/M5d_compute.md, D9; docs/cluster_workflow_pattern.md, "A run i
 from __future__ import annotations
 
 import base64
+import json
 import re
+from pathlib import Path
 
 from ..tasks.run_file import Run, canonical_json
 from .layout import remote_output_root
@@ -104,40 +108,66 @@ def hours(limit: str | None) -> float | None:
     return int(days or 0) * 24 + h + m / 60 + sec / 3600
 
 
-def gpus(gres: str | None) -> int:
-    """GPUs per task from a ``gres`` string (``gpu:1``, ``gpu:h200:2``)."""
-    m = re.match(r"gpu(?::[A-Za-z0-9_]+)?:(\d+)$", str(gres or ""))
+def gpus(slurm: dict) -> int:
+    """GPUs per array task: ``gres`` (``gpu:1``, ``gpu:h200:2``) or ``gpus``."""
+    if slurm.get("gpus") is not None:
+        return int(str(slurm["gpus"]).rsplit(":", 1)[-1])
+    m = re.match(r"gpu(?::[A-Za-z0-9_]+)?:(\d+)$", str(slurm.get("gres") or ""))
     return int(m[1]) if m else 0
 
 
-def resource_view(run: Run) -> dict:
-    """Per stage, the array and the resources per task; the run's worst-case GPU- and CPU-hours."""
+def array_tasks(spec: str | None) -> tuple[int, int | None]:
+    """(number of array tasks, concurrency cap) of an ``--array`` spec (``0-9%2``, ``1,3``, ``0-9:3``)."""
+    if not spec:
+        return 1, None
+    spec, _, cap = str(spec).partition("%")
+    n = 0
+    for part in spec.split(","):
+        rng, _, step = part.partition(":")
+        a, _, b = rng.partition("-")
+        n += len(range(int(a), int(b or a) + 1, int(step or 1)))
+    return n, int(cap) if cap else None
+
+
+def resource_view(jobs: dict) -> dict:
+    """Per job of a bundle (name → autoslurm job), the array and the resources per task; the worst case."""
     rows, gpu_h, cpu_h, unbounded = [], 0.0, 0.0, []
-    for s in run.stages:
-        r = s.resources
-        g, c, t = gpus(r.get("gres")), int(r.get("cpus_per_task", 1)), hours(r.get("time"))
+    for name, job in jobs.items():
+        r = job.get("slurm", {})
+        n, cap = array_tasks(r.get("array"))
+        g, c = gpus(r), int(r.get("tasks", r.get("ntasks", 1))) * int(r.get("cpus_per_task", 1))
+        t = hours(r.get("time"))
         if t is None:
-            unbounded.append(s.name)
+            unbounded.append(name)
         else:
-            gpu_h += s.count * g * t
-            cpu_h += s.count * c * t
-        rows.append({"stage": s.name, "task": s.task, "tasks": s.count, "max_concurrent": r.get("max_concurrent"),
+            gpu_h += n * g * t
+            cpu_h += n * c * t
+        rows.append({"job": name, "array": r.get("array"), "tasks": n, "max_concurrent": cap,
                      "partition": r.get("partition", "default"), "constraint": r.get("constraint"), "gpus": g,
-                     "cpus": c, "mem": r.get("mem"), "time": r.get("time"), "depends_on": list(s.depends_on)})
-    return {"run": run.name, "stages": rows, "worst_case_gpu_hours": round(gpu_h, 2),
-            "worst_case_cpu_hours": round(cpu_h, 2), "stages_without_time_limit": unbounded}
+                     "cpus": c, "mem": r.get("mem"), "time": r.get("time"),
+                     "depends_on": list(job.get("dependencies", []))})
+    return {"jobs": rows, "n_jobs": len(rows), "n_tasks": sum(row["tasks"] for row in rows),
+            "worst_case_gpu_hours": round(gpu_h, 2), "worst_case_cpu_hours": round(cpu_h, 2),
+            "jobs_without_time_limit": unbounded}
+
+
+def read_bundle(path) -> dict:
+    """A saved autoslurm bundle file: name → job (a plain JSON read, here)."""
+    data = json.loads(Path(path).read_text())
+    return data if isinstance(data, dict) else {j["name"]: j for j in data}
 
 
 def format_resource_view(view: dict) -> str:
     """The resource view as a plain-text table."""
-    head = ("stage", "tasks", "partition", "constraint", "GPUs", "CPUs", "mem", "time", "depends on")
-    lines = [[s["stage"], f"{s['tasks']}" + (f" (%{s['max_concurrent']})" if s["max_concurrent"] else ""),
+    head = ("job", "tasks", "partition", "constraint", "GPUs/task", "CPUs/task", "mem/task", "time/task", "after")
+    lines = [[s["job"], f"{s['tasks']}" + (f" (≤{s['max_concurrent']} at once)" if s["max_concurrent"] else ""),
               s["partition"], s["constraint"] or "—", str(s["gpus"]), str(s["cpus"]), s["mem"] or "—",
-              s["time"] or "—", ", ".join(s["depends_on"]) or "—"] for s in view["stages"]]
+              s["time"] or "—", ", ".join(s["depends_on"]) or "—"] for s in view["jobs"]]
     widths = [max(len(str(x)) for x in col) for col in zip(head, *lines, strict=True)]
     fmt = "  ".join(f"{{:<{w}}}" for w in widths)
     out = [fmt.format(*head)] + [fmt.format(*row) for row in lines]
-    out.append(f"worst case: {view['worst_case_gpu_hours']} GPU-hours, {view['worst_case_cpu_hours']} CPU-hours")
-    if view["stages_without_time_limit"]:
-        out.append(f"no time limit (the partition's default applies): {', '.join(view['stages_without_time_limit'])}")
+    out.append(f"{view['n_jobs']} jobs, {view['n_tasks']} tasks; worst case: {view['worst_case_gpu_hours']} "
+               f"GPU-hours, {view['worst_case_cpu_hours']} CPU-hours")
+    if view["jobs_without_time_limit"]:
+        out.append(f"no time limit (the partition's default applies): {', '.join(view['jobs_without_time_limit'])}")
     return "\n".join(out)

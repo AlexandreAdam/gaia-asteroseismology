@@ -108,7 +108,8 @@ One laptop command, `gaia-seismo-jobs`, with the run's name or the study that de
 | subcommand | what it does |
 |---|---|
 | `plan STUDY` | writes `data/runs/<run>/run.json` and the bundle, prints the resource view; reads the profile locally and contacts nothing |
-| `submit RUN` | pulls the machine's checkout (`update_software`), then `submit_jobs` once; evidence and receipt go into the run record (Alexandre runs it) |
+| `show RUN` | prints `context.md` (the study's docstring: purpose and stages; code, machine, warnings) and the resources read from the bundle file (jobs, tasks, GPUs/CPUs/memory/time per task, worst-case GPU- and CPU-hours); local files only |
+| `submit RUN` | with `--context`/`--resources`, prints them for the bundle about to be sent and asks first; pulls the machine's checkout (`update_software`), then `submit_jobs` once; evidence and receipt go into the run record (Alexandre runs it) |
 | `status RUN` | per stage and index: the scheduler's state (`inspect_bundle`; `DONE` when it completed, `BLOCKED` when pending on a failed dependency; on a local profile, also our done markers); once nothing of the run is queued, every index not done counts as failed; log tails on request |
 | `resubmit RUN` | a new bundle for the failed indices only, and the stages that depend on them |
 | `fetch RUN` | brings `summary/` back to `data/runs/<run>/`: on a local profile, a copy; on a remote one it waits for autoslurm's filtered retrieval (G1) and says what to copy by hand until then |
@@ -273,3 +274,6 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
 - 2026-11-12: autoslurm MVP7.2e (`asl software update`, single-checkout `git pull --ff-only`) wired into
   `gaia-seismo-jobs submit` and `resubmit` (`--no-update` to skip): failed or unknown pulls and changed
   dependencies stop before submitting; the pull's evidence goes into the run record.
+- 2026-11-12: `gaia-seismo-jobs show` and `submit`/`resubmit --context --resources [--yes]` (your request): `plan`
+  writes `context.md` from the study's docstring; the resource view is read from the bundle file (a resubmission
+  shows only what it reruns); declining sends nothing, not even the pull.

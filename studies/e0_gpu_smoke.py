@@ -15,7 +15,8 @@ an infrastructure check, run through the jobs layer (design/M5d_compute.md, expe
 Usage (on the laptop, with autoslurm's development version and a machine profile for the cluster):
 
     gaia-seismo-jobs plan studies/e0_gpu_smoke.py --machine <profile>
-    gaia-seismo-jobs submit e0-gpu-smoke
+    gaia-seismo-jobs show e0-gpu-smoke                          # this context and the bundle's resources
+    gaia-seismo-jobs submit e0-gpu-smoke --context --resources  # print them, ask, pull the checkout, submit
     gaia-seismo-jobs status e0-gpu-smoke [--logs]
     gaia-seismo-jobs fetch e0-gpu-smoke
     gaia-seismo-jobs figures studies/e0_gpu_smoke.py

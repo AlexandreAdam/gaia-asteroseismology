@@ -107,7 +107,8 @@ Every output records the code id, so every result traces to the code that produc
 | subcommand | what it does |
 |---|---|
 | `plan STUDY` | writes the run file and the bundle; prints the resource view (stages, arrays, resources per task, worst-case GPU- and CPU-hours); nothing leaves the laptop |
-| `submit RUN` | pulls the cluster's checkout, then submits the bundle once; keeps the pull's evidence and the receipt in the run record |
+| `show RUN` | prints the run's context (the study's purpose and stages) and the resources read from the bundle file (tasks, GPUs/CPUs/memory/time per task, worst-case hours) |
+| `submit RUN` | optionally prints the context and resources and asks; pulls the cluster's checkout, then submits the bundle once; keeps the pull's evidence and the receipt in the run record |
 | `status RUN` | per stage and index: the scheduler's state through autoslurm (blocked when waiting on a failed dependency); once nothing is queued, an index not completed has failed |
 | `resubmit RUN` | a new bundle for the failed indices only and the stages depending on them |
 | `fetch RUN` | brings `summary/` back through autoslurm |

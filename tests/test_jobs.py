@@ -20,9 +20,11 @@ from autoslurm.utils import save_config  # noqa: E402
 from gaia_asteroseismology.jobs import commands  # noqa: E402
 from gaia_asteroseismology.jobs.bundles import (  # noqa: E402
     array_spec,
+    array_tasks,
     bundle,
     format_resource_view,
     hours,
+    read_bundle,
     resource_view,
 )
 from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
@@ -53,16 +55,22 @@ def test_array_spec_and_bundle_shape():
     assert redo["work"]["slurm"]["array"] == "1-1%2"
 
 
-def test_resource_view_counts_the_worst_case():
-    run = Run("r", (Stage("gpu", "echo", count=2, resources={"gres": "gpu:h200:1", "cpus_per_task": 12,
-                                                               "time": "00:30:00"}),
+def test_resource_view_reads_the_bundle(tmp_path):
+    run = Run("r", (Stage("gpu", "echo", count=4, resources={"gres": "gpu:h200:1", "cpus_per_task": 12,
+                                                               "time": "00:30:00", "max_concurrent": 2}),
                     Stage("cpu", "echo", resources={"cpus_per_task": 4, "time": "15"}, depends_on=("gpu",)),
                     Stage("free", "echo")))
-    view = resource_view(run)
-    assert view["worst_case_gpu_hours"] == 1.0 and view["worst_case_cpu_hours"] == 13.0
-    assert view["stages_without_time_limit"] == ["free"]
-    assert hours("1-02:00:00") == 26 and hours(None) is None
-    assert "worst case: 1.0 GPU-hours, 13.0 CPU-hours" in format_resource_view(view)
+    view = resource_view(bundle(run, "c"))
+    assert view["n_jobs"] == 3 and view["n_tasks"] == 6
+    assert view["worst_case_gpu_hours"] == 2.0 and view["worst_case_cpu_hours"] == 25.0
+    assert view["jobs"][0]["max_concurrent"] == 2 and view["jobs_without_time_limit"] == ["free"]
+    redo = resource_view(bundle(run, "c", stages=["gpu"], indices={"gpu": [1, 3]}))   # a resubmission
+    assert redo["n_tasks"] == 2 and redo["worst_case_gpu_hours"] == 1.0
+    assert hours("1-02:00:00") == 26 and hours(None) is None and array_tasks("0-9:3%2") == (4, 2)
+    text = format_resource_view(view)
+    assert "3 jobs, 6 tasks; worst case: 2.0 GPU-hours, 25.0 CPU-hours" in text and "≤2 at once" in text
+    (tmp_path / "b.json").write_text(json.dumps(bundle(run, "c")))
+    assert resource_view(read_bundle(tmp_path / "b.json")) == view
 
 
 def test_task_takes_the_run_inline_and_records_the_planned_code(tmp_path, monkeypatch):
@@ -132,7 +140,7 @@ def test_plan_submit_status_resubmit_fetch(mock_machine):
     run = small_run(fail_once=[1])
     rec = commands.plan(run, "mock", repo=REPO, root=root)
     assert (root / run.name / "run.json").exists() and rec["code_id"] and not rec["remote"]
-    assert rec["resources"]["stages"][0]["tasks"] == 3 and rec["preview"]
+    assert rec["resources"]["jobs"][0]["tasks"] == 3 and rec["preview"]
 
     commands.submit(run.name, root=root)
     st = commands.status(run.name, root=root)
@@ -191,7 +199,7 @@ def remote_profile(tmp_path, monkeypatch):
     monkeypatch.setattr(autoslurm, "submit_jobs", lambda name, **k: submitted.append(name) or
                         {"receipt_path": "r.json", "state": "submitted"})
     monkeypatch.setattr(commands, "code_id_from_git", lambda repo: "planned")
-    commands.plan(small_run(), "far", repo=REPO, root=tmp_path / "runs")
+    commands.plan(small_run(), "far", repo=REPO, root=tmp_path / "runs", purpose="Why: to test.\n\nStages: two.")
     yield tmp_path / "runs", submitted
     storage.set_storage_root(None)
 
@@ -232,3 +240,35 @@ def test_submit_stops_on_an_unknown_pull_or_changed_dependencies(remote_profile,
     assert len(commands.load_record("jobs-demo", root)["code_updates"]) == 2
     commands.submit("jobs-demo", root=root, update=False)  # after a reinstall: submit without pulling
     assert submitted
+
+
+def test_context_and_resources_are_shown_before_submitting(remote_profile, monkeypatch):
+    root, submitted = remote_profile
+    text = commands.show("jobs-demo", root=root)
+    assert "# Run `jobs-demo`" in text and "Why: to test." in text and "| `work` | `echo` | 3 |" in text
+    assert "2 jobs, 4 tasks; worst case" in text
+    assert "Why: to test." not in commands.show("jobs-demo", root=root, context=False)
+    pulled, seen = [], []
+    monkeypatch.setattr(autoslurm, "update_software", lambda **k: pulled.append(k) or {
+        "state": "up_to_date", "before_commit": "a" * 40, "after_commit": "a" * 40})
+    with pytest.raises(commands.NotConfirmed):
+        commands.submit("jobs-demo", root=root, confirm=lambda path: seen.append(path) or False)
+    assert seen and not pulled and not submitted              # declined: not even the pull reached the machine
+    commands.submit("jobs-demo", root=root, confirm=lambda path: True)
+    assert pulled and submitted
+
+
+def test_cli_prints_then_asks(remote_profile, monkeypatch, capsys):
+    root, submitted = remote_profile
+    monkeypatch.setattr("gaia_asteroseismology.jobs.layout.LOCAL_RUNS", root)
+    monkeypatch.setattr(autoslurm, "update_software", lambda **k: {
+        "state": "up_to_date", "before_commit": "a" * 40, "after_commit": "a" * 40})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert commands.main(["submit", "jobs-demo", "--resources"]) == 1 and not submitted
+    out = capsys.readouterr().out
+    assert "time/task" in out and "not submitted" in out and "Why: to test." not in out
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert commands.main(["submit", "jobs-demo", "--context", "--resources"]) == 0 and submitted
+    assert "Why: to test." in capsys.readouterr().out
+    assert commands.main(["show", "jobs-demo"]) == 0

@@ -1,15 +1,20 @@
 """``gaia-seismo-jobs``: plan, submit, follow, resubmit and fetch a run (design M5d, D9).
 
-    gaia-seismo-jobs plan STUDY [--machine M]   write data/runs/<run>/run.json and the bundle; print the resource view
-    gaia-seismo-jobs submit RUN [--no-update]   pull the cluster's checkout (asl software update), then submit once
+    gaia-seismo-jobs plan STUDY [--machine M]   write run.json, context.md and the bundle; print the resource view
+    gaia-seismo-jobs show RUN [--context] [--resources]   print the run's context and/or its bundle's resources
+    gaia-seismo-jobs submit RUN [--no-update] [--context] [--resources] [--yes]
+                                                pull the cluster's checkout (asl software update), then submit once;
+                                                with --context/--resources, print them and ask before submitting
     gaia-seismo-jobs status RUN                 per stage and index: the scheduler's state; failures and log tails
     gaia-seismo-jobs resubmit RUN               a new bundle for the failed indices and the stages after them
     gaia-seismo-jobs fetch RUN                  bring results/gaia-seismo/<run>/summary back to data/runs/<run>/
     gaia-seismo-jobs figures STUDY              the study's figures(), on the fetched summary
 
-A study is a Python file with ``run() -> Run`` and ``figures(summary_dir)``. Everything about a run is recorded
-in ``data/runs/<run>/record.json`` (code id, machine, resource view, bundle and receipt paths, fetches), so a
-fresh session finds it by name.
+A study is a Python file with ``run() -> Run`` and ``figures(summary_dir)``; its docstring is the run's purpose.
+Everything about a run is recorded in ``data/runs/<run>/record.json`` (code id, machine, resource view, bundle
+and receipt paths, fetches), so a fresh session finds it by name; ``data/runs/<run>/context.md`` says what it is
+for (the study's docstring, the stages, the code and machine). The resource view is read from the bundle file
+itself, so a resubmission shows only what it reruns.
 
 **autoslurm is the only way to the machine.** This module and its siblings never open a connection themselves
 (no ``ssh``, ``rsync``, ``scp``), and import autoslurm lazily: ``machine_config`` (the profile, read from the
@@ -51,7 +56,7 @@ from pathlib import Path
 
 from ..tasks.provenance import code_id_from_git, requirements_hash
 from ..tasks.run_file import Run
-from .bundles import bundle, format_resource_view, resource_view
+from .bundles import bundle, format_resource_view, read_bundle, resource_view
 from .layout import (
     LOCAL_RUNS,
     REPO,
@@ -133,23 +138,59 @@ def code_warnings(code: str, repo=REPO) -> list[str]:
     return out
 
 
-def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None) -> dict:
-    """Write the run file and the bundle, and the resource view; nothing leaves here."""
+def write_context(run: Run, record: dict, purpose: str | None, path) -> Path:
+    """``context.md``: what the run is for (the study's docstring), its stages, the code and the machine."""
+    rows = []
+    for s in run.stages:
+        config = json.dumps(s.config, sort_keys=True, separators=(",", ":"))
+        config = config if len(config) <= 80 else config[:77] + "…"
+        rows.append(f"| `{s.name}` | `{s.task}` | {s.count} | {', '.join(s.depends_on) or '—'} | `{config}` |")
+    warnings = "".join(f"- {w}\n" for w in record.get("warnings", [])) or "none\n"
+    text = (f"# Run `{run.name}`\n\n{run.description or '(no description)'}\n\n"
+            f"- planned {record['planned_at']} on the laptop, code `{record['code_id']}` "
+            f"(metadata: the cluster runs the latest `main`)\n- machine `{record['machine']}`\n"
+            f"- bundle `{record['planned_bundle']}`\n\n"
+            f"## Purpose\n\n{(purpose or '(the study has no docstring)').strip()}\n\n"
+            f"## Stages\n\n| stage | task | tasks | after | config |\n|---|---|---|---|---|\n"
+            + "\n".join(rows) + f"\n\n## Warnings\n\n{warnings}")
+    path = Path(path)
+    path.write_text(text)
+    return path
+
+
+def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None, purpose: str | None = None) -> dict:
+    """Write the run file, the bundle, ``context.md`` and the resource view; nothing leaves here."""
     from autoslurm import preview_bundle, save_bundle
     name, _, remote = profile(machine)
     code = code_id_from_git(repo)
     run_dir = local_run_dir(run.name, root)
     run_file = run.write(run_dir / "run.json")
     bundle_name = f"gs-{run.name}"
-    path = save_bundle(bundle(run, code), bundle_name)
+    jobs = bundle(run, code)
+    path = save_bundle(jobs, bundle_name)
     record = {"run": run.name, "run_hash": run.run_hash, "code_id": code, "machine": name, "remote": remote,
               "bundle_name": bundle_name, "planned_bundle": str(path), "run_file": str(run_file),
-              "resources": resource_view(run), "warnings": code_warnings(code, repo) if remote else [],
+              "resources": resource_view(jobs), "warnings": code_warnings(code, repo) if remote else [],
               "submissions": [], "fetches": [],
               "planned_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     record["preview"] = None if remote else preview_bundle(path, machine=name)
+    record["context_file"] = str(write_context(run, record, purpose, run_dir / "context.md"))
     save_record(record, root)
     return record
+
+
+def show(run_name: str, *, root=None, context: bool = True, resources: bool = True, bundle_path=None) -> str:
+    """The run's context (``context.md``) and/or the resources of a bundle (default: the planned one), as text.
+    Reads local files only."""
+    record = load_record(run_name, root)
+    out = []
+    if context:
+        p = Path(record.get("context_file") or local_run_dir(run_name, root) / "context.md")
+        out.append(p.read_text() if p.exists() else f"(no context file: plan {run_name} again)")
+    if resources:
+        path = bundle_path or record["planned_bundle"]
+        out.append(f"Resources of {path}:\n" + format_resource_view(resource_view(read_bundle(path))))
+    return "\n\n".join(out)
 
 
 def declared_dependencies(commit: str, repo=REPO) -> str | None:
@@ -198,12 +239,19 @@ def update_code(record: dict, *, repo=REPO, root=None) -> dict:
     return ev
 
 
+class NotConfirmed(RuntimeError):
+    """The person reading the context or resources chose not to submit: nothing was sent."""
+
+
 def submit(run_name: str, *, root=None, bundle_path=None, label="first", update: bool = True,
-           repo=REPO) -> dict:
-    """Pull the machine's checkout (remote profiles, unless ``update=False``), then submit the bundle once."""
+           repo=REPO, confirm=None) -> dict:
+    """Pull the machine's checkout (remote profiles, unless ``update=False``), then submit the bundle once.
+    ``confirm(bundle_path) -> bool``, if given, is asked first, before anything reaches the machine."""
     from autoslurm import submit_jobs
     from autoslurm.submission import SubmissionError
     record = load_record(run_name, root)
+    if confirm is not None and not confirm(bundle_path or record["planned_bundle"]):
+        raise NotConfirmed(f"{run_name}: not submitted")
     if update and record.get("remote", True):
         update_code(record, repo=repo, root=root)
         record = load_record(run_name, root)
@@ -277,7 +325,7 @@ def _log_tail(receipt, job, index, tail=20):
         return [f"(log unavailable: {err})"]
 
 
-def resubmit(run_name: str, *, root=None, update: bool = True) -> dict:
+def resubmit(run_name: str, *, root=None, update: bool = True, confirm=None) -> dict:
     """A new bundle with the failed indices of each stage and every stage after a failed one; then submit it."""
     from autoslurm import save_bundle
     st = status(run_name, root=root)
@@ -295,7 +343,7 @@ def resubmit(run_name: str, *, root=None, update: bool = True) -> dict:
     names = [s.name for s in run.stages if s.name in redo]
     n = len(record["submissions"])
     path = save_bundle(bundle(run, record["code_id"], names, failed), f"{record['bundle_name']}-r{n}")
-    submit(run_name, root=root, bundle_path=path, label=f"resubmit {n}", update=update)
+    submit(run_name, root=root, bundle_path=path, label=f"resubmit {n}", update=update, confirm=confirm)
     return {"run": run_name, "resubmitted": {k: failed.get(k, "all") for k in names}}
 
 
@@ -321,6 +369,19 @@ def fetch(run_name: str, *, root=None) -> Path:
 
 
 # ---------------------------------------------------------------- the command line
+def _confirm_after_printing(a):
+    """Print the requested context/resources of the bundle about to be submitted, then ask (or not, with --yes)."""
+    def confirm(path) -> bool:
+        print(show(a.run, context=a.context, resources=a.resources, bundle_path=path))
+        if a.yes:
+            return True
+        if not sys.stdin.isatty():
+            print("not a terminal: pass --yes to submit after printing")
+            return False
+        return input("Submit? [y/N] ").strip().lower() in ("y", "yes")
+    return confirm
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="gaia-seismo-jobs", description="Plan, submit, follow and fetch runs.")
     sub = p.add_subparsers(dest="command", required=True)
@@ -328,18 +389,27 @@ def main(argv=None) -> int:
         c = sub.add_parser(name)
         c.add_argument("study", help="a study file with run() (and figures(summary_dir))")
         c.add_argument("--machine")
-    for name in ("submit", "status", "resubmit", "fetch"):
+    for name in ("show", "submit", "status", "resubmit", "fetch"):
         c = sub.add_parser(name)
         c.add_argument("run")
     sub.choices["status"].add_argument("--logs", action="store_true")
+    for name in ("show", "submit", "resubmit"):
+        sub.choices[name].add_argument("--context", action="store_true",
+                                       help="print the run's context.md (purpose, stages, code, machine)")
+        sub.choices[name].add_argument("--resources", action="store_true",
+                                       help="print the jobs and resources read from the bundle file")
     for name in ("submit", "resubmit"):
         sub.choices[name].add_argument("--no-update", action="store_true",
                                        help="do not pull the machine's checkout first")
+        sub.choices[name].add_argument("--yes", action="store_true",
+                                       help="with --context/--resources: print them and submit without asking")
     a = p.parse_args(argv)
     if a.command == "plan":
-        rec = plan(load_study(a.study).run(), a.machine)
+        study = load_study(a.study)
+        rec = plan(study.run(), a.machine, purpose=study.__doc__)
         print(json.dumps({k: rec[k] for k in ("run", "code_id", "machine", "planned_bundle")}, indent=2))
         print(format_resource_view(rec["resources"]))
+        print(f"context: {rec['context_file']}")
         for w in rec["warnings"]:
             print(f"warning: {w}")
         if rec["preview"]:
@@ -348,13 +418,25 @@ def main(argv=None) -> int:
     elif a.command == "figures":
         study = load_study(a.study)
         study.figures(local_run_dir(study.run().name) / "summary")
-    elif a.command == "submit":
-        rec = submit(a.run, update=not a.no_update)
+    elif a.command == "show":
+        both = not (a.context or a.resources)
+        print(show(a.run, context=a.context or both, resources=a.resources or both))
+    elif a.command in ("submit", "resubmit"):
+        confirm = _confirm_after_printing(a) if (a.context or a.resources) else None
+        try:
+            if a.command == "submit":
+                rec = submit(a.run, update=not a.no_update, confirm=confirm)
+            else:
+                out = resubmit(a.run, update=not a.no_update, confirm=confirm)
+                rec = load_record(a.run)
+        except NotConfirmed as err:
+            print(err)
+            return 1
         if not a.no_update and rec.get("code_updates"):
             u = rec["code_updates"][-1]
             print(f"code: {u.get('state')} {str(u.get('before_commit'))[:8]} → {str(u.get('after_commit'))[:8]} "
                   f"(planned at {rec['code_id'][:8]})")
-        print(json.dumps(rec["submissions"][-1], indent=2))
+        print(json.dumps(rec["submissions"][-1] if a.command == "submit" else out, indent=2))
     elif a.command == "status":
         print(json.dumps(status(a.run, logs=a.logs), indent=2))
     elif a.command == "resubmit":
@@ -368,4 +450,5 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-__all__ = ["LOCAL_RUNS", "fetch", "load_record", "load_study", "main", "plan", "resubmit", "status", "submit"]
+__all__ = ["LOCAL_RUNS", "fetch", "load_record", "load_study", "main", "plan", "resubmit", "show", "status",
+           "submit"]

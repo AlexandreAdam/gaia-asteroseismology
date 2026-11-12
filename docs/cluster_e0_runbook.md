@@ -79,10 +79,21 @@ Writes `data/runs/e0-gpu-smoke/run.json`, saves the bundle and prints the resour
 laptop: for a remote profile it does not render a preview (autoslurm's preview probes the machine); `submit`
 renders the scripts.
 
-Only Alexandre runs the following commands, after checking the resource view:
+To read what is about to run, on the laptop (local files only):
 ```bash
-gaia-seismo-jobs submit e0-gpu-smoke
+gaia-seismo-jobs show e0-gpu-smoke              # both; or --context / --resources
 ```
+`--context` prints `data/runs/e0-gpu-smoke/context.md` (the study's purpose, the stages, code, machine, warnings);
+`--resources` reads the bundle file and prints each job's tasks, partition, GPUs, CPUs, memory and time per task,
+and the worst-case GPU- and CPU-hours.
+
+Only Alexandre runs the following commands:
+```bash
+gaia-seismo-jobs submit e0-gpu-smoke --context --resources
+```
+With either flag, `submit` prints them for the bundle it is about to send and asks `Submit? [y/N]` before
+anything reaches the cluster (`--yes` skips the question). `resubmit` takes the same flags and shows only the
+jobs it reruns.
 Pulls the checkout (prints `code: updated <before> → <after> (planned at …)`), then submits the five jobs of
 the table, with their dependencies, through autoslurm.
 

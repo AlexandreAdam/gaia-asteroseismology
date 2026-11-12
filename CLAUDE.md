@@ -40,6 +40,9 @@ jobs, or hammer ceph). So:
 - **Every bundle comes with a high-level view** for Alexandre, before he looks at the file: each job (stage),
   what it does, array size, partition/constraint/GPUs/CPUs/memory/time per task, dependencies, the total
   worst-case GPU-hours and CPU-hours, and what it writes on ceph (number of files, sizes).
+  `gaia-seismo-jobs show RUN` prints the mechanical part (`--resources`, read from the bundle file) and the
+  purpose (`--context`, the study's docstring in `context.md`): keep study docstrings saying what each stage
+  does. Add the ceph estimate by hand. `submit`/`resubmit --context --resources` print them and ask first.
 - **Where things live.** Code goes in the home directory, in the projects folder (the profile's
   `software_root`): one checkout in one environment, installed by Alexandre; `gaia-seismo-jobs submit` pulls it
   to the latest commit of `main` through autoslurm (`asl software update`) before submitting. A run's planned
