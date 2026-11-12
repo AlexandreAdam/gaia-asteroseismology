@@ -22,6 +22,20 @@ first paper.
 - Check a data file: `gaia-seismo validate FILE`. Hand-off kit for an outside producer: `python examples/build_handoff_kit.py OUT`. After changing `file_schema`, regenerate the docs tables: `python docs/update_data_format.py`
 - Notes: `cd notes/model && latexmk -pdf model.tex` (the model and the code), `cd notes/lab_notebook && latexmk -pdf lab_notebook.tex` (lab notebook); shared preamble and drawings in `notes/common/`; the books cross-reference each other (prefix `M-` for model labels in the notebook, `A-` the other way), so build both; `notes/science_case.tex` stands alone; the old notes build from `notes/archive/`
 
+## The cluster: only through autoslurm, only with Alexandre's go
+The cluster (rusty) is used only in ways Alexandre can see and control: what runs, which resources it asks for,
+and whether it runs at all. So:
+- **Never touch the cluster directly**: no `ssh`, `rsync`, `scp`, `srun`, `sbatch`, `salloc`, `scancel` or
+  module commands from the shell, not even read-only ones (`squeue`, `module show`, `ls`), and no environments
+  built or packages installed there. If something on the cluster needs checking, ask, and say what and why.
+- **All work goes through the jobs layer** (`gaia-seismo-jobs` on autoslurm): `plan` shows the jobs and the
+  resources and changes nothing; `submit` waits for an explicit go from Alexandre for that run, every time.
+  Tests or checks wanted on the cluster become a run of their own (a study or task), planned and shown first.
+- **The cluster's environment is Alexandre's**: the code is installed in the project folder there, on scicomp's
+  modules. Use the installed versions of packages the scicomp team builds (JAX, PyTorch, NumPy, …); never
+  `pip install` over them, and keep this package's requirements loose enough that they are accepted.
+- Small steps, one at a time: propose, wait, then act. Speed is never a reason to skip the go.
+
 ## Conventions
 - Frequencies in d⁻¹ internally; µHz only for display, via `conventions.microhertz_to_per_day` /
   `per_day_to_microhertz`. All units, the time system and the PSD normalisation live in `conventions.py`. Time is TCB days since
