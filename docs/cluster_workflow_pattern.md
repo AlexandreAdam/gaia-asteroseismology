@@ -25,7 +25,7 @@ study file ──► run file (data, not committed)        software_root/<pkg>/ 
 jobs layer:      ├─ plan    → bundle + resource view                        autoslurm's prepared releases)
 (autoslurm API   │            (offline: nothing leaves the laptop)
  only; no ssh)   ├─ submit  → bundle (run inline) ─────► array jobs: python -m <pkg>.tasks --run-data …
-                 │                                         --stage … --code-id <commit>
+                 │                                         --stage … --planned-code-id <commit>
                  ├─ status  ◄── scheduler state (autoslurm inspection)
                  ├─ resubmit (failed indices only)
                  └─ fetch   ◄── autoslurm retrieval ──── results_root/<run>/summary/   (small)
@@ -42,8 +42,8 @@ def pipeline_shard(config: dict, index: int, count: int, output_dir: Path) -> No
 ```
 
 One installed entry point runs any task: `<pkg>-task --run RUN.json --stage NAME [--index I]` (the index defaults
-to `SLURM_ARRAY_TASK_ID`; in a job, `--run-data` carries the run inline and `--code-id` the commit it was planned
-at). A task:
+to `SLURM_ARRAY_TASK_ID`; in a job, `--run-data` carries the run inline and `--planned-code-id`, as metadata,
+the commit it was planned at). A task:
 - reads its configuration from the run file, never from a long list of command-line options;
 - writes only under its own output directory, through a temporary file and a rename;
 - writes a `done.json` marker (code id, run hash, stage, index, host, device, time, memory) and skips an index
@@ -79,18 +79,20 @@ one job per stage, `array` for counts above 1, `dependencies` from the stage gra
 job's arguments (base64 of its canonical JSON, so autoslurm's transfer of the scripts carries it), any real input
 data in `input_args` (autoslurm checks they exist before submitting), outputs in `path_args`.
 
-## Code on the cluster: the installed checkout, at a checked commit
+## Code on the cluster: one environment, the latest commit
 - each run has a **code id**: the commit when the code paths (the source and the package metadata) are clean, or
   `commit+<hash of the diff>` for a development run; editing notes or study scripts does not make a run dirty;
 - jobs run the package installed in the machine's environment: a checkout in the home directory (autoslurm's
   `software_root`, never the data filesystem), installed on the cluster's own modules by a person;
-- every job gets the planned code id and stops at once if the installed checkout is at another commit, so a job
-  never silently runs other code. A remote run therefore needs committed, pushed code, and the checkout brought to
-  that commit before submitting; dirty development runs stay on the local profile;
+- the checkout is pulled to the latest commit before each submission, and jobs run whatever is installed. The
+  commit the run was planned at travels as metadata and is recorded next to the commit that ran; nothing
+  refuses to run on a difference. Planning warns when local code is uncommitted or unpushed;
+- a done index stays done when the code moves on; a reducer accepts parts made at different commits and records
+  them all, so a run that straddled an update says so in its outputs;
 - the environment is only touched when dependencies change: the first task compares the checkout's declared
   dependencies with the installed ones and stops with a clear message if they differ;
-- autoslurm's prepared releases (a bundle naming a git revision, prepared under `software_root` before dispatch)
-  will replace the manual checkout step, and let runs at different versions share the queue.
+- autoslurm's prepared releases (latest by default, prepared under `software_root` before dispatch and bound at
+  submit) will replace the manual pull, and let queued jobs keep their code when a later run moves on.
 Every output records the code id, so every result traces to the code that produced it.
 
 ## Data: large stays, small comes back
@@ -132,7 +134,7 @@ person does the step; the client never opens its own connection to the cluster.
 ## Rules of thumb
 - Science never imports the scheduler; the scheduler layer never contains science.
 - An experiment is data (a run), not a program with its own command line.
-- Code versions are commits; a job checks it runs the one it was planned at.
+- One environment, the latest code; every output records the commit that made it.
 - The client reaches the cluster only through the scheduler layer; planning never touches it.
 - Every output says which code, run, stage and index made it; reducers refuse mismatched inputs.
 - Short jobs (an hour or two), sized from measured costs; arrays only after one task has been profiled.

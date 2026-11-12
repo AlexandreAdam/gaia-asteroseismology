@@ -16,9 +16,10 @@ fresh session finds it by name.
 local configuration), ``save_bundle``, ``preview_bundle`` (local profiles only: for a remote one it probes the
 machine), ``submit_jobs``, ``inspect_bundle``. ``plan`` reads nothing remote; ``submit``, ``status``,
 ``resubmit`` reach the machine through autoslurm and are run by a person, not an agent (CLAUDE.md). The code a
-job runs is the package installed in the machine's environment, at the commit the run was planned at (the job
-checks it), so a remote run needs committed code. ``fetch`` of a remote run waits for autoslurm's retrieval of
-results (G1); it says what to copy until then.
+job runs is the one checkout installed in the machine's single environment, brought to the latest commit of
+``main`` before each submission; the commit the laptop was at when planning is recorded as metadata, and
+``plan`` warns when the laptop has code the cluster cannot get (uncommitted changes, commits not pushed).
+``fetch`` of a remote run waits for autoslurm's retrieval of results (G1); it says what to copy until then.
 
 Symbols
 -------
@@ -40,6 +41,7 @@ import argparse
 import importlib.util
 import json
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -105,21 +107,35 @@ def load_study(path):
 
 
 # ---------------------------------------------------------------- the commands
+def code_warnings(code: str, repo=REPO) -> list[str]:
+    """What the cluster's checkout cannot get from this laptop: uncommitted code, commits not on the upstream
+    branch (local refs only: no fetch)."""
+    out = []
+    if "+" in code:
+        out.append("src/ or pyproject.toml has uncommitted changes: the cluster runs the latest pushed commit, "
+                   "without them")
+    r = subprocess.run(["git", "rev-list", "--count", "@{upstream}..HEAD"], cwd=repo, capture_output=True, text=True)
+    if r.returncode != 0:
+        out.append("this branch has no upstream: the cluster cannot pull these commits")
+    elif int(r.stdout.strip() or 0):
+        out.append(f"{r.stdout.strip()} commit(s) not pushed (as of the last fetch): push before the cluster's "
+                   "checkout is pulled")
+    return out
+
+
 def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None) -> dict:
     """Write the run file and the bundle, and the resource view; nothing leaves here."""
     from autoslurm import preview_bundle, save_bundle
     name, _, remote = profile(machine)
     code = code_id_from_git(repo)
-    if remote and "+" in code:
-        raise RuntimeError(f"the code differs from its commit ({code}): a remote job runs the installed checkout "
-                           "at a commit, so commit (and push) src/ and pyproject.toml first")
     run_dir = local_run_dir(run.name, root)
     run_file = run.write(run_dir / "run.json")
     bundle_name = f"gs-{run.name}"
     path = save_bundle(bundle(run, code), bundle_name)
     record = {"run": run.name, "run_hash": run.run_hash, "code_id": code, "machine": name, "remote": remote,
               "bundle_name": bundle_name, "planned_bundle": str(path), "run_file": str(run_file),
-              "resources": resource_view(run), "submissions": [], "fetches": [],
+              "resources": resource_view(run), "warnings": code_warnings(code, repo) if remote else [],
+              "submissions": [], "fetches": [],
               "planned_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     record["preview"] = None if remote else preview_bundle(path, machine=name)
     save_record(record, root)
@@ -260,6 +276,8 @@ def main(argv=None) -> int:
         rec = plan(load_study(a.study).run(), a.machine)
         print(json.dumps({k: rec[k] for k in ("run", "code_id", "machine", "planned_bundle")}, indent=2))
         print(format_resource_view(rec["resources"]))
+        for w in rec["warnings"]:
+            print(f"warning: {w}")
         if rec["preview"]:
             for job, info in rec["preview"]["jobs"].items():
                 print(f"--- {job}\n{info.get('script_text', info.get('script', ''))}")

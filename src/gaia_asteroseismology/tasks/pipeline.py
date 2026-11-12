@@ -124,7 +124,8 @@ def pipeline_summary(ctx):
                                     "total": float(np.sum(sec))},
                "cells_per_class": {k: int(np.median(c["count"][c["count"] > 0])) if np.any(c["count"] > 0) else 0
                                    for k, c in lf.classes.items()},
-               "code_id": provenance.code_id(), "run_hash": ctx.run.run_hash}
+               "code_id": provenance.code_id(), "pipeline_version": str(lf.attrs["pipeline_version"]),
+               "run_hash": ctx.run.run_hash}
     tmp = ctx.output_dir / "summary.json.tmp"
     tmp.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     tmp.replace(ctx.output_dir / "summary.json")

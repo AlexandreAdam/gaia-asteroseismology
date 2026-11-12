@@ -231,11 +231,13 @@ def results_from_likelihoods(lf: LikelihoodFile) -> list[StarResult]:
 def merge_pipeline_outputs(shard_dirs: Sequence, out_dir, *, log_class_weights: Mapping | None = None) -> dict:
     """Concatenate the outputs of ``run_pipeline`` on consecutive star slices of one light-curve file into one
     estimates file and one likelihood file, as a single call on the whole file would have written them.
-    The shards must share the light-curve file's sha256, the pipeline version and the settings."""
-    results, ref = [], None
+    The shards must share the light-curve file's sha256 and the settings. Their pipeline versions (code ids) are
+    recorded, not compared: one version, or ``mixed:<v1>,<v2>,…`` when shards ran at different commits."""
+    results, ref, versions = [], None, []
     for d in shard_dirs:
         lf = read_likelihoods(Path(d) / "likelihoods.h5")
-        key = {k: lf.attrs[k] for k in ("lightcurve_sha256", "pipeline_version", "pipeline_settings")}
+        versions.append(str(lf.attrs["pipeline_version"]))
+        key = {k: lf.attrs[k] for k in ("lightcurve_sha256", "pipeline_settings")}
         if ref is None:
             ref, est_attrs = key, dict(read_estimates(Path(d) / "estimates.h5").attrs)
         elif key != ref:
@@ -244,18 +246,20 @@ def merge_pipeline_outputs(shard_dirs: Sequence, out_dir, *, log_class_weights: 
         results.extend(results_from_likelihoods(lf))
     if ref is None:
         raise ValueError("no shards to merge")
+    unique = sorted(set(versions))
+    version = unique[0] if len(unique) == 1 else "mixed:" + ",".join(unique)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     settings = json.loads(ref["pipeline_settings"])
     if log_class_weights is None and "log_class_weights" in est_attrs:
         log_class_weights = json.loads(est_attrs["log_class_weights"])
     est = write_star_estimates(out_dir / "estimates.h5", results, lightcurve_sha256=ref["lightcurve_sha256"],
-                               pipeline_version=ref["pipeline_version"],
+                               pipeline_version=version,
                                lightcurve_file=est_attrs.get("lightcurve_file"),
                                log_class_weights=log_class_weights, settings=settings)
     lik = write_likelihoods(out_dir / "likelihoods.h5", results, lightcurve_sha256=ref["lightcurve_sha256"],
-                            pipeline_version=ref["pipeline_version"], settings=settings)
-    return dict(estimates=est, likelihoods=lik, n_stars=len(results))
+                            pipeline_version=version, settings=settings)
+    return dict(estimates=est, likelihoods=lik, n_stars=len(results), pipeline_version=version)
 
 
 def run_pipeline(lightcurve_path, out_dir, priors, *, pipeline_version: str = "unknown", workers: int = 1,

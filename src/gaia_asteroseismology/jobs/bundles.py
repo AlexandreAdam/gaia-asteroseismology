@@ -3,13 +3,14 @@
 For stage s of run R at code id c, the job is
 
     script             python -m gaia_asteroseismology.tasks     (the package installed on the machine)
-    script_args        --run-data <R as base64 JSON> --stage s --code-id c --output-root gaia-seismo/<R>
+    script_args        --run-data <R as base64 JSON> --stage s --planned-code-id c --output-root gaia-seismo/<R>
     path_args          output_root                              (resolved under the results root)
     slurm              s.resources, plus array = "0-(N−1)" (or the listed indices) when N > 1
     dependencies       the depended-on stages present in the bundle (afterok on the whole array)
 
 The run travels inside the job scripts (autoslurm transfers them), so nothing is copied to the machine by us.
-The task stops if the installed code is not c. A resubmission bundle has a subset of the stages, and for a
+The job runs whatever code is installed (the checkout, brought to the latest commit before submitting); c is
+recorded next to the code id that actually ran, as metadata. A resubmission bundle has a subset of the stages, and for a
 stage the indices to run again; dependencies on stages that are not in it (already done) are dropped.
 
 The resource view is what a person reads before submitting: per stage, the array size and the resources per
@@ -75,7 +76,7 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
         jobs[s.name] = {
             "name": s.name,
             "script": SCRIPT,
-            "script_args": {"run_data": data, "stage": s.name, "code_id": code_id,
+            "script_args": {"run_data": data, "stage": s.name, "planned_code_id": code_id,
                             "output_root": str(remote_output_root(run.name))},
             "path_args": ["output_root"],
             "slurm": slurm,

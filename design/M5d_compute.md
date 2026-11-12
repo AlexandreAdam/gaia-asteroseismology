@@ -64,24 +64,28 @@ pattern). Its outputs on the cluster:
 `results_root/gaia-seismo/<run>/summary/` for what comes back: small JSON/npz summaries, numbers, and the
 figures made on the cluster. Plots are made on the laptop from the summary unless they need the large data.
 
-**D3. The code on the cluster is the installed checkout, at the commit the run was planned at** (revised
-2026-11-12, your call: the jobs layer reaches the cluster only through autoslurm, so it ships nothing itself).
+**D3. One environment, and the code is the latest commit** (revised twice on 2026-11-12, your calls: the jobs layer
+reaches the cluster only through autoslurm, and no set of versions is maintained by hand).
 - `id` = the commit when `src/` and `pyproject.toml` are clean, or `commit+<hash of the diff>` for a development
   run; only those paths count, so editing the notes or a study does not make a run dirty.
-- The code a job runs is the package installed in the machine's environment: a checkout under autoslurm's
-  `software_root` (home directory, never ceph), installed by Alexandre on scicomp's modules. Jobs run
-  `python -m gaia_asteroseismology.tasks` with `--code-id <id>` and stop at once if the installed checkout is at
-  another commit. So a remote run needs committed and pushed code, and the checkout brought to that commit
-  before submitting; `plan` refuses a dirty id for a remote profile. Dirty development runs stay possible on the
-  local profile.
-- The run itself travels inside the bundle (`--run-data`), so autoslurm's own transfer of job scripts carries
-  it: nothing else is copied to the machine. The local copy stays in `data/runs/<run>/run.json`.
-- The environment is only touched when the dependencies change: the first task of a run compares the checkout's
+- The cluster has one checkout under autoslurm's `software_root` (home directory, never ceph), installed in the
+  profile's single environment on scicomp's packages. Before submitting, Alexandre pulls it to the latest commit
+  of `main` (only the home directory has internet). Jobs run whatever is installed.
+- **The commit is metadata, not a gate.** `plan` records the laptop's code id and passes it to every job as
+  `--planned-code-id`; each done marker records it next to the code id that actually ran. Nothing refuses to
+  run because they differ. `plan` warns when the laptop holds code the cluster cannot get (uncommitted changes,
+  unpushed commits); it does not refuse.
+- An index that is done stays done when the code moves on (done = same run hash and stage); `--force` redoes it.
+  The merge accepts shards made at different commits and records them (`pipeline_version = mixed:<a>,<b>`), so a
+  run that straddled a pull is visible in its outputs and `summary.json`, not silently uniform. Shards with
+  different settings or inputs are still refused.
+- The run itself travels inside the bundle (`--run-data`); nothing else is copied to the machine.
+- The environment is only touched when the dependencies change: the first task compares the checkout's
   `pyproject.toml` dependencies with the installed distribution's and stops with a clear message if they differ
   (reinstalling stays Alexandre's call).
-- Later, autoslurm's MVP7 (a bundle names a git project and revision; autoslurm prepares the release under
-  `software_root`) replaces bringing the checkout to the commit by hand. One checkout means one code version in
-  the queue at a time until then.
+- Later, autoslurm's MVP7.2 (planned: `asl software prepare` at the latest commit, installed per release over the
+  unchanged scientific base, the release bound at `submit`) replaces the manual pull, under the same rule, and
+  lets queued jobs keep their code when a later run moves on (requirements S1–S5).
 
 **D4. Provenance comes with the code id.** Every task writes `done.json` (code id, run hash, stage, index, host,
 device, seconds, memory peak); merges refuse inputs from different code ids. Because the code id names an exact
@@ -203,8 +207,8 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   check, `gaia-seismo-jobs plan / submit / status / resubmit / fetch / figures`, run records, only through
   autoslurm (revised 2026-11-12: snapshots and our own ssh/rsync removed). Done when, against autoslurm's local
   profile with a fake `sbatch`, study 17's run goes plan → submit → status → fetch → figures, a failed index is
-  found and resubmitted alone, a dependency mismatch stops a run at its first task, a job at the wrong code id
-  stops, and a remote profile is planned with no connection; then (Alexandre submits) E0 and E1 on the cluster.
+  found and resubmitted alone, a dependency mismatch stops a run at its first task, a job records the planned and
+  the actual code id, and a remote profile is planned with no connection; then (Alexandre submits) E0 and E1 on the cluster.
 - [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
   pytree with padding (exactness test), padded cells, `vmap` over cells and stars, batch sizes from memory.
   Done when padded and unpadded evidences agree to 1e-8 nats, studies 13/17 reproduce, and a batch of stars
@@ -221,8 +225,8 @@ M5d.3 (and M5d.2 for the GPU runs); M5d.5 needs M5d.4; M5d.6 needs M5d.5.
 Answered 2026-11-11: autoslurm's development version will be installed (you pull it into the dev branch); data
 stay on the cluster and only small summaries come back, plots on the laptop unless they need the large data
 (then a CPU stage); resources later. Still open:
-- ~~Q1. Code snapshots (D3)~~ Answered 2026-11-12: no shipping by the jobs layer; the installed checkout at a
-  checked commit now, autoslurm's MVP7 later.
+- ~~Q1. Code snapshots (D3)~~ Answered 2026-11-12: no shipping by the jobs layer; one checkout in one environment,
+  pulled to the latest commit (D3, revised); autoslurm's MVP7.2 later.
 - **Q2. Dependencies**: when `pyproject.toml`'s dependencies change, should the jobs layer only stop and tell you,
   or also offer to update the prepared environment (an install job on a CPU node)?
 - **Q3. Order with M6.5**: D5 includes two refactors of the B4/B5 reviews; the other M6.5 refactors are
@@ -262,3 +266,7 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   7.2 environments and 7.3 execution planned); G8 and S1–S5 written into
   `autoslurm/REFACTORING_DOCS/requirements-gaia-asteroseismology.md`. Your read-only status of rusty: checkout at
   `d21f04d`, venv over scicomp's nix Python, JAX 0.10.2 pip-installed in the venv, GPU support unverified.
+- 2026-11-12: D3 revised (your call): one environment, always the latest commit; the code id is metadata
+  (`--planned-code-id`), done markers ignore it, the merge records mixed versions; `plan` warns about unpushed
+  code instead of refusing. S1 in autoslurm's requirements rewritten to "latest by default, recorded exactly",
+  which matches MVP7.2's plan (not implemented yet: `asl software` has only `status`).

@@ -1,7 +1,7 @@
 # E0 runbook: the first run on the cluster
 
 E0 checks the whole path once, on a few stars: the jobs layer submits through autoslurm, the jobs run the
-installed checkout at the planned commit, JAX finds an H200 in 64-bit mode, the GPU gives the CPU's evidences, and a small batched pipeline run
+installed checkout, JAX finds an H200 in 64-bit mode, the GPU gives the CPU's evidences, and a small batched pipeline run
 comes back as a summary. Design: `design/M5d_compute.md` (E0); the run: `studies/e0_gpu_smoke.py`.
 
 **Who does what.** Claude Code builds the run and its bundle (`gaia-seismo-jobs plan`: offline, it reads the
@@ -56,11 +56,13 @@ autoslurm profile from the local configuration and contacts nothing) and writes 
 - autoslurm's helper at the matching development version (autoslurm's own installation steps).
 
 **Before each run**
-- The run is planned at a commit (`plan` refuses uncommitted changes to `src/` or `pyproject.toml` for a remote
-  profile). Push it, and bring the checkout under `software_root` to that commit (`git fetch && git checkout
-  <code id>`). Every job checks it and stops at once otherwise. Until autoslurm's MVP7 prepares releases itself,
-  this means one code version in the queue at a time.
+- Push `main`, then pull the checkout under `software_root` to the latest commit (`git pull` on a login node:
+  only the home directory has internet). Jobs run whatever is installed; the commit the run was planned at is
+  recorded next to the one that ran, as metadata. `plan` warns when the laptop has uncommitted or unpushed code.
+- Pulling while another run's jobs are queued changes their code too: they record it, and a merge of shards
+  from two commits records both (`mixed:` in `summary.json`). Pull between runs when that matters.
 - When `pyproject.toml`'s dependencies changed, the first task stops and says so: dry run, then reinstall.
+- Later, autoslurm's `asl software prepare` (MVP7.2, planned) replaces the pull.
 
 ## Run
 
@@ -102,9 +104,8 @@ and proposes fixes to the code or the study.
 
 | symptom | likely cause | what to do |
 |---|---|---|
-| a job stops at once: "the installed code is …, the run was planned at …" | the checkout under `software_root` is at another commit | bring it to the planned commit; `resubmit e0-gpu-smoke` |
 | `env` fails: "no GPU" | the job did not land on a GPU node, or the JAX loaded is a CPU build | check the partition and constraint in `GPU` of the study; check that `env_command` loads scicomp's CUDA JAX module |
-| `env` fails: 64-bit mode off | the checkout predates 64-bit mode in `environment_report` | bring the checkout to the planned commit |
+| `env` fails: 64-bit mode off | the checkout predates 64-bit mode in `environment_report` | pull the checkout to the latest commit |
 | `env` fails: device and CPU differ | a numerical problem on the GPU | keep the run; fetch `env/environment.json` by hand and share it |
 | first task stops: dependencies differ | `pyproject.toml` changed since the environment was installed | dry run, then reinstall (never over a module's package) |
 | `set`, `merge` or `summary` wait forever | the CPU partition of the profile's default is not the right one | add `"partition"` to `CPU` in the study, `plan` again |

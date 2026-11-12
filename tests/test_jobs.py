@@ -45,7 +45,7 @@ def test_array_spec_and_bundle_shape():
     assert "working_directory" not in b["work"] and "input_args" not in b["work"]
     assert b["work"]["script"] == "python -m gaia_asteroseismology.tasks"
     args = b["work"]["script_args"]
-    assert args["code_id"] == "abc+def" and args["output_root"] == "gaia-seismo/jobs-demo"
+    assert args["planned_code_id"] == "abc+def" and args["output_root"] == "gaia-seismo/jobs-demo"
     assert Run.from_dict(json.loads(base64.b64decode(args["run_data"]))).run_hash == small_run().run_hash
     assert re.fullmatch(r"[A-Za-z0-9+/=]+", args["run_data"])          # one shell-safe word, unquoted by autoslurm
     assert b["summary"]["dependencies"] == ["work"] and "array" not in b["summary"]["slurm"]
@@ -65,15 +65,14 @@ def test_resource_view_counts_the_worst_case():
     assert "worst case: 1.0 GPU-hours, 13.0 CPU-hours" in format_resource_view(view)
 
 
-def test_task_takes_the_run_inline_and_checks_the_code(tmp_path, monkeypatch):
+def test_task_takes_the_run_inline_and_records_the_planned_code(tmp_path, monkeypatch):
     run = small_run()
     data = bundle(run, "x")["summary"]["script_args"]["run_data"]
-    common = ["--run-data", data, "--stage", "work", "--index", "0", "--output-root", str(tmp_path)]
-    monkeypatch.setattr("gaia_asteroseismology.tasks.provenance.code_id", lambda root=None: "abc")
-    with pytest.raises(SystemExit, match="planned at def"):
-        task_main(common + ["--code-id", "def"])
-    assert task_main(common + ["--code-id", "abc"]) == 0
-    assert (tmp_path / "work" / "0.json").exists()
+    monkeypatch.setattr("gaia_asteroseismology.tasks.provenance.code_id", lambda root=None: "newer")
+    assert task_main(["--run-data", data, "--stage", "work", "--index", "0", "--output-root", str(tmp_path),
+                      "--planned-code-id", "older"]) == 0          # runs the installed code, whatever its commit
+    marker = json.loads((tmp_path / "work" / "done" / "0.json").read_text())
+    assert marker["code_id"] == "newer" and marker["planned_code_id"] == "older"
 
 
 @pytest.fixture
@@ -162,11 +161,9 @@ def test_plan_on_a_remote_profile_opens_no_connection(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.run", lambda c, *a, **k: (seen.append(c), real_run(c, *a, **k))[1])
     try:
         monkeypatch.setattr(commands, "code_id_from_git", lambda repo: "abc+123")
-        with pytest.raises(RuntimeError, match="commit"):
-            commands.plan(small_run(), "far", repo=REPO, root=tmp_path / "runs")
-        monkeypatch.setattr(commands, "code_id_from_git", lambda repo: "abc")
         rec = commands.plan(small_run(), "far", repo=REPO, root=tmp_path / "runs")
-        assert rec["remote"] and rec["preview"] is None and rec["code_id"] == "abc"
+        assert rec["remote"] and rec["preview"] is None and rec["code_id"] == "abc+123"
+        assert any("uncommitted" in w for w in rec["warnings"])        # a warning, not a refusal
         assert not [c for c in seen if (c[0] if isinstance(c, list) else str(c).split()[0]) in ("ssh", "rsync", "scp")]
         with pytest.raises(NotImplementedError, match="far:/ceph/a/gaia-seismo/jobs-demo/summary"):
             commands.fetch("jobs-demo", root=tmp_path / "runs")

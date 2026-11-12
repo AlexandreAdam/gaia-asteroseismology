@@ -7,14 +7,15 @@
 
 The id comes from ``git`` in the repository the package is installed from (an editable checkout, two levels
 above the package: ``<root>/src/gaia_asteroseismology``), or is ``unknown``. On the cluster that checkout lives
-under autoslurm's ``software_root``; a job given the planned id stops when they differ.
+under autoslurm's ``software_root`` and is brought to the latest commit before each submission. The id is
+metadata: every output records the code that made it, and nothing refuses to run because of it.
 
 **Dependency hash.** sha256 of the ``dependencies`` list of ``pyproject.toml`` (canonical JSON): the first task
 of a run compares the checkout's with the installed distribution's.
 
 **Done marker.** ``<output_dir>/done/<index>.json`` records the code id, the run hash, the stage, the index,
 the host, the seconds, the peak resident memory and the task's returned numbers. An index is done when its
-marker exists with the same run hash, stage and code id; a rerun skips it.
+marker exists with the same run hash and stage, whatever code made it; a rerun skips it (``--force`` redoes it).
 
 Symbols
 -------
@@ -108,10 +109,11 @@ def marker_path(output_dir, index: int) -> Path:
 
 
 def write_marker(output_dir, index: int, *, run_hash: str, stage: str, code: str, seconds: float,
-                 result: dict | None = None) -> Path:
+                 result: dict | None = None, planned_code: str | None = None) -> Path:
     path = marker_path(output_dir, index)
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"run_hash": run_hash, "stage": stage, "index": int(index), "code_id": code,
+              "planned_code_id": planned_code,
               "host": socket.gethostname(), "seconds": float(seconds), "peak_memory_bytes": peak_memory_bytes(),
               "slurm_job_id": os.environ.get("SLURM_JOB_ID"), "result": result or {}}
     tmp = path.with_suffix(".tmp")
@@ -130,6 +132,6 @@ def read_marker(output_dir, index: int) -> dict | None:
         return None
 
 
-def is_done(output_dir, index: int, *, run_hash: str, stage: str, code: str) -> bool:
+def is_done(output_dir, index: int, *, run_hash: str, stage: str) -> bool:
     m = read_marker(output_dir, index)
-    return bool(m and m.get("run_hash") == run_hash and m.get("stage") == stage and m.get("code_id") == code)
+    return bool(m and m.get("run_hash") == run_hash and m.get("stage") == stage)

@@ -62,9 +62,14 @@ def test_sharded_run_equals_one_pipeline_call(tmp_path):
     assert summary["n_stars"] == 3 and summary["status"] == {"ok": 3}
     assert (root / "summary" / "estimates.h5").exists() and (root / "summary" / "truth.h5").exists()
 
-    # shards from another code version or settings are refused by the merge
+    # shards from another code version are merged and the versions recorded; other settings are refused
     other = tmp_path / "other"
     run_pipeline(root / "set" / "lightcurves.h5", other, PopulationPriors(), pipeline_version="y", grid=COARSE,
-                 stars=slice(0, 1))
-    with pytest.raises(ValueError, match="pipeline_version"):
-        merge_pipeline_outputs([root / "shards" / "shard_0000", other], tmp_path / "bad")
+                 stars=slice(1, 3))                         # shard 1's stars, at another code version
+    mixed = merge_pipeline_outputs([root / "shards" / "shard_0000", other], tmp_path / "mixed")
+    assert mixed["pipeline_version"].startswith("mixed:") and mixed["pipeline_version"].endswith(",y")
+    coarser = tmp_path / "coarser"
+    run_pipeline(root / "set" / "lightcurves.h5", coarser, PopulationPriors(), pipeline_version="y",
+                 grid={**COARSE, "mode": {"ln_step": 2.0}}, stars=slice(1, 3))
+    with pytest.raises(ValueError, match="pipeline_settings"):
+        merge_pipeline_outputs([root / "shards" / "shard_0000", coarser], tmp_path / "bad")

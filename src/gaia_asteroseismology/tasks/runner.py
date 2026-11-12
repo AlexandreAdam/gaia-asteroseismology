@@ -4,7 +4,7 @@ For run R, stage s and index i, with the run's output root O:
 
     output_dir = O/<s>,      inputs = {d: O/<d> for d in s.depends_on},
 
-the runner (1) skips the index if its done marker matches (R's hash, s, this code id), (2) on the first index of
+the runner (1) skips the index if its done marker matches (R's hash and s; the code id is recorded, not compared), (2) on the first index of
 the run's first stage, checks that the code's declared dependencies match the installed ones, (3) calls the task,
 (4) writes the done marker with the seconds and the task's returned numbers. Any exception propagates, so the
 process exits nonzero and no marker is written.
@@ -47,7 +47,8 @@ def check_dependencies(root=provenance.ROOT) -> None:
             "reinstall the environment (a pip dry run first: never over a module's package) before this run")
 
 
-def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool = False) -> dict:
+def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool = False,
+              planned_code_id: str | None = None) -> dict:
     """Run one index (module docstring). Returns the done marker's record, or ``{"skipped": True}``."""
     stage = run.stage(stage_name)
     if not 0 <= index < stage.count:
@@ -55,7 +56,7 @@ def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool
     output_root = Path(output_root)
     out = output_root / stage.name
     code = provenance.code_id()
-    if not force and provenance.is_done(out, index, run_hash=run.run_hash, stage=stage.name, code=code):
+    if not force and provenance.is_done(out, index, run_hash=run.run_hash, stage=stage.name):
         return {"skipped": True}
     if stage is run.stages[0] and index == 0:
         check_dependencies()
@@ -64,7 +65,7 @@ def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool
     t0 = time.time()
     result = get_task(stage.task)(ctx)
     path = provenance.write_marker(out, index, run_hash=run.run_hash, stage=stage.name, code=code,
-                                   seconds=time.time() - t0, result=result)
+                                   seconds=time.time() - t0, result=result, planned_code=planned_code_id)
     return provenance.read_marker(out, index) | {"marker": str(path)}
 
 
