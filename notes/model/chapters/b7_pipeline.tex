@@ -42,6 +42,27 @@ with its error as status, and the set goes on. Results come back in input order.
 \end{itemize}
 Both carry the light-curve file's sha256 and the pipeline version, which tie the outputs to their input.
 
+\section{Running in shards}\label{sec:shards}
+A run is a graph of stages, each a registered task run index by index, the same on the laptop and as a Slurm
+array task (\code{tasks/}). The pipeline is four stages:
+\begin{center}
+\small
+\begin{tabular}{llll}
+\toprule
+stage & task & indices & writes \\
+\midrule
+set & \code{self\_challenge\_set} (or a real file) & 1 & the light curves, in the clean layout \\
+shards & \code{pipeline\_shard} & $N$ & \code{run\_pipeline} on stars $\lfloor iS/N\rfloor\dots\lfloor(i+1)S/N\rfloor-1$ \\
+merge & \code{pipeline\_merge} & 1 & the two files of the whole set \\
+summary & \code{pipeline\_summary} & 1 & the estimates, the truth, \code{summary.json}: what comes back \\
+\bottomrule
+\end{tabular}
+\end{center}
+The merge re-reads every shard's grids and writes the two files a single call on the whole set would write (equal
+to $10^{-10}$ nats); it refuses shards with another light-curve file, pipeline version (the code id) or settings,
+and names missing shards. Every index records the code id, the run's hash, its host and time in a done marker, and
+a rerun skips the indices that are done.
+
 \section{What it costs}\label{sec:cost}
 Measured on the self-challenge run of study 17 (one worker process using about 1.7 cores, JAX on CPU):
 \begin{center}
@@ -86,7 +107,9 @@ module & what it holds \\
   \code{evidence\_table} \\
 \code{star\_inference/\allowbreak{}pipeline\_files} & \code{estimates\_columns}, \code{weighted\_quantiles}, \code{write\_star\_estimates},
   \code{write\_likelihoods}, \code{LikelihoodFile} (\code{grid(k, j)}, \code{grids(j)}), \code{read\_likelihoods},
-  \code{run\_pipeline} \\
+  \code{run\_pipeline}, \code{merge\_pipeline\_outputs} \\
+\code{tasks/} & \code{Run}, \code{Stage}, the task registry, \code{run\_index}, provenance; the pipeline's tasks;
+  \code{gaia-seismo-task} \\
 \code{observations/\allowbreak{}hdf5\_files} & the light-curve and estimates files of the M3 contract
   (Chapter~\ref{ch:b1_data}) \\
 \bottomrule

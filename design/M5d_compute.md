@@ -185,7 +185,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
 
 ## Tasks
 - [ ] M5d.0 This design reviewed; questions Q1–Q5 answered.
-- [ ] M5d.1 The work layer (D1, D2, D4): `Run`/`Stage`, the task registry and `gaia-seismo-task`, provenance and
+- [x] M5d.1 The work layer (D1, D2, D4; done 2026-11-12): `Run`/`Stage`, the task registry and `gaia-seismo-task`, provenance and
   idempotent indices, the pipeline tasks (shard, merge, summarise). Done when study 17's set runs as a 4-index
   shard stage + merge + summarise by calling `gaia-seismo-task` index by index here, the merged files equal a
   single `run_pipeline` call (evidences to 1e-10), and a missing or mismatched shard fails the merge.

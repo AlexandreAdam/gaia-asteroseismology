@@ -8,7 +8,8 @@ run_file      Run and Stage: a run as data, its JSON file and hash
 registry      the task registry and the context a task receives
 provenance    code id, dependency hash, done markers
 runner        one index of one stage: skip if done, run, record
-builtin       the package's tasks (registered on first use)
+builtin       the package's small tasks (echo, gather), registered on first use
+pipeline      the pipeline as tasks: set, shards, merge, summary
 __main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``
 """
 from .registry import TaskContext, get_task, task

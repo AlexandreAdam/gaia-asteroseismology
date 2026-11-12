@@ -17,6 +17,9 @@ ragged table (``start``, ``count`` per star, as the light curves), with the cell
 mass log w_c, the likelihood log L_c, and the amplitude's Laplace mean and width. Any population prior
 on the same cells gives a star's evidence by reweighting, log Z = log Σ_c w'_c L_c (``LikelihoodGrid``).
 
+``merge_pipeline_outputs`` concatenates the files of consecutive star slices (the shards of a cluster run) into
+the files one call on the whole set would write (the grids are re-read and the estimates recomputed from them).
+
 ``run_pipeline`` goes from a light-curve file to both files: read, ``evidence_pipeline.analyse_set``, write;
 the light-curve file's sha256 and the pipeline version tie the outputs to their input.
 
@@ -46,7 +49,7 @@ import h5py
 import numpy as np
 from scipy.special import logsumexp
 
-from ..observations.hdf5_files import read_lightcurves, sha256, write_estimates
+from ..observations.hdf5_files import read_estimates, read_lightcurves, sha256, write_estimates
 from ..stars.solar_like import large_separation
 from .evidence_pipeline import StarResult, analyse_set
 from .likelihood_grid import LikelihoodGrid
@@ -216,6 +219,43 @@ def read_likelihoods(path) -> LikelihoodFile:
                               count=g["count"][()], log_evidence=g["log_evidence"][()],
                               cells={n: v[()] for n, v in g["cells"].items()})
     return LikelihoodFile(attrs, stars, classes)
+
+
+def results_from_likelihoods(lf: LikelihoodFile) -> list[StarResult]:
+    """The ``StarResult``s a likelihood file was written from (grids, status, seconds, rows, baseline)."""
+    st = lf.stars
+    return [StarResult(int(st["source_id"][j]), lf.grids(j), str(st["status"][j]), float(st["seconds"][j]),
+                       int(st["n_rows"][j]), float(st["baseline"][j])) for j in range(len(lf))]
+
+
+def merge_pipeline_outputs(shard_dirs: Sequence, out_dir, *, log_class_weights: Mapping | None = None) -> dict:
+    """Concatenate the outputs of ``run_pipeline`` on consecutive star slices of one light-curve file into one
+    estimates file and one likelihood file, as a single call on the whole file would have written them.
+    The shards must share the light-curve file's sha256, the pipeline version and the settings."""
+    results, ref = [], None
+    for d in shard_dirs:
+        lf = read_likelihoods(Path(d) / "likelihoods.h5")
+        key = {k: lf.attrs[k] for k in ("lightcurve_sha256", "pipeline_version", "pipeline_settings")}
+        if ref is None:
+            ref, est_attrs = key, dict(read_estimates(Path(d) / "estimates.h5").attrs)
+        elif key != ref:
+            diff = sorted(k for k in key if key[k] != ref[k])
+            raise ValueError(f"shard {d} differs from the first shard in {diff}")
+        results.extend(results_from_likelihoods(lf))
+    if ref is None:
+        raise ValueError("no shards to merge")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    settings = json.loads(ref["pipeline_settings"])
+    if log_class_weights is None and "log_class_weights" in est_attrs:
+        log_class_weights = json.loads(est_attrs["log_class_weights"])
+    est = write_star_estimates(out_dir / "estimates.h5", results, lightcurve_sha256=ref["lightcurve_sha256"],
+                               pipeline_version=ref["pipeline_version"],
+                               lightcurve_file=est_attrs.get("lightcurve_file"),
+                               log_class_weights=log_class_weights, settings=settings)
+    lik = write_likelihoods(out_dir / "likelihoods.h5", results, lightcurve_sha256=ref["lightcurve_sha256"],
+                            pipeline_version=ref["pipeline_version"], settings=settings)
+    return dict(estimates=est, likelihoods=lik, n_stars=len(results))
 
 
 def run_pipeline(lightcurve_path, out_dir, priors, *, pipeline_version: str = "unknown", workers: int = 1,

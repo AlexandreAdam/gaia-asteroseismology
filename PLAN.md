@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5d.0, review of the compute design (design/M5d_compute.md); M6.5 refactors as you choose (M5d.3 includes two of them); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.2, the jobs layer on autoslurm (design/M5d_compute.md); M6.5 refactors as you choose (M5d.3 includes two of them); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -380,7 +380,7 @@ motivation of each choice, with pointers to the module and its tests.
   - [ ] M5d.0 Design reviewed; Q1–Q5 answered (Slurm arrays, H200s, one GPU and short jobs while developing:
     answered 2026-11-11; still open: account, storage, environment, autoslurm installation, inputs, GPU-hour cap).
     Experiments E0–E5 in the design doc; capacity in `design/cluster_resources.md`.
-  - [ ] M5d.1 The work layer: tasks (no autoslurm), `gaia-seismo-task`, runs as data, provenance.
+  - [x] M5d.1 The work layer: tasks (no autoslurm), `gaia-seismo-task`, runs as data, provenance.
   - [ ] M5d.2 The jobs layer on autoslurm's API: code snapshots per run, `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
   - [ ] M5d.3 The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
@@ -615,6 +615,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | M6.0 plan accepted (old notes archived, not deleted); M6.1 skeletons of both books | (this commit) |
 | 2026-11-11 | M6.2 the model and the code, B0–B7 (move, edit, code review each); open items to notebook A16 | see `git log --grep "^M6.2"` |
 | 2026-11-11 | M6.3 the lab notebook, A0–A16 and the decisions appendix; M6.4 pointers to the books | see `git log --grep "^M6.[34]"` |
+| 2026-11-12 | M5d.1 the work layer: run files, task registry, provenance, `gaia-seismo-task`; pipeline tasks (set, shards, merge, summary); a sharded run equals one `run_pipeline` call | see `git log --grep "^M5d.1"` |
 
 ## Parking lot
 Ideas not yet scheduled:
