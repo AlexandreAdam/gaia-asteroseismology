@@ -2,8 +2,7 @@
 
 The likelihood of Chapter~\ref{ch:b4_likelihood} is a function of a class's parameters. The per-star step
 reports, for each class, its integral over them: the evidence. This chapter says what it is, which priors it
-uses, how the integral is done now (grids), where a grid goes wrong, and the method that replaces it next
-(importance sampling, M5c).
+uses, how the integral is done (grids), and where a grid goes wrong.
 
 \section{What an evidence is, and why per class}\label{sec:why}
 
@@ -142,20 +141,6 @@ mass does not penalise a red-noise star (every distinguishable model has the sam
 is labelled coherent rather than red noise, against the astrophysics of luminous giants. (Study 12 in the lab
 notebook measures it for a typical star.)
 
-\begin{living}
-\textbf{Physical priors}, to replace the generator's and the simulator's where the astrophysics is known:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Linewidth.} Radial-mode linewidths of red giants depend steeply on $T_{\rm eff}$ (Vrard et al.\ 2018).
-  A prior on $\Gamma$ given Gaia's $T_{\rm eff}$ replaces a prior on $Q$ spanning decades; its extrapolation to
-  luminous giants is a population node.
-\item \textbf{Frequency.} Given Gaia's luminosity, oscillations have $\numax$ from the scaling relations,
-  and long-period pulsators their period--luminosity sequences.
-\item \textbf{The red-noise edge.} Granulation's timescale and amplitude also scale with $\numax$
-  (Kallinger et al.\ 2014, already in the template).
-\item \textbf{The coherent edge.} The prior mass of the strip $\Gamma<1/\pi T$ is the fraction of
-  coherent pulsators, a population quantity, not an artefact of where $Q$ stops.
-\end{itemize}
-\end{living}
 
 \section{The integrals, on grids}\label{sec:integration}
 
@@ -283,76 +268,6 @@ offsets, the linewidth distribution, the period distribution) by reweighting the
 and that uses the \emph{shape} of every star's likelihood, the decisive stars' included. Missing cells (coverage)
 or a sharp peak sampled at random positions (resolution) bias $\bm\Lambda$ directly.
 
-\section{Next: importance sampling (M5c)}\label{sec:is}
-The method that replaces the grid's quadrature (design D12; not built yet). The grid stays, as a scan.
-
-\paragraph{The estimator.} With a proposal $q(\theta)$ built around the likelihood's peaks,
-\begin{equation}
-\Z\approx\frac1N\sum_{i=1}^{N}\frac{\mathcal{L}(\theta_i)\,p(\theta_i)}{q(\theta_i)},\qquad\theta_i\sim q .
-\label{eq:is}
-\end{equation}
-It is \emph{unbiased for $\Z$ whatever the peak's width}, provided $q$ covers it; it \emph{reports its own
-failures}, through the effective sample size $N_{\rm eff}=(\sum_iw_i)^2/\sum_iw_i^2$ of the weights
-$w_i=\mathcal{L}p/q$, where a grid fails silently; and it \emph{keeps the reweighting}: store, per point,
-$\theta_i$, $\log\mathcal{L}(\theta_i)$ and $\log q(\theta_i)$, and any prior gives
-\begin{equation}
-\Z(\bm\Lambda)\approx\frac1N\sum_i\frac{\mathcal{L}(\theta_i)\,p(\theta_i\mid\bm\Lambda)}{q(\theta_i)} .
-\label{eq:isreweight}
-\end{equation}
-A grid is a deterministic set of weighted points; this is a random, adaptive one.
-
-\paragraph{Per star and class.}
-\begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{Scan}: the likelihood on a coarse grid whose frequency step is $\le1/2T$, so that every alias is
-  seen; the candidate peaks are its local maxima within 25 nats of the best (the one-mode edges separately).
-\item \textbf{Optimise}: from each candidate, the peak and its curvature in unconstrained coordinates, with the
-  gradients and Hessians of JAX.
-\item \textbf{Propose}: a mixture of Student-$t$ components at the peaks (covariance the inverse curvature,
-  inflated), the edges as their own components, and the broad prior as a defensive component,
-  $q=(1-\epsilon)\,q_{\rm peaks}+\epsilon\,p_0$, which bounds every weight by $\mathcal{L}/\epsilon$.
-\item \textbf{Sample}: Eq.~\eqref{eq:is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
-\item \textbf{Store} $\theta_i$, $\log\mathcal{L}_i$, $\log q_i$ per point, so that the population fit reweights
-  with Eq.~\eqref{eq:isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
-\end{enumerate}
-A normalising-flow proposal $q_\phi(\theta\mid y)$, trained on the simulator under a broad interim prior, can later
-replace steps 1--3 for speed; the importance weights keep the answer exact.
-
-\paragraph{Its limits.}
-\begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{A missed mode is still missed}, and $N_{\rm eff}$ cannot tell: hence the alias-complete scan and the
-  defensive component.
-\item \textbf{Noise}: $\log\Z$ is biased low by about $1/(2N_{\rm eff})$; heavy-tailed components keep the variance
-  finite.
-\item \textbf{Reweighting has a reach}: as $\bm\Lambda$ moves away from where $q$ drew points, the reweighted $N_{\rm eff}$
-  falls; the population EM monitors it per star and redraws (a Monte Carlo EM with refreshed proposals).
-\item \textbf{The edges of the one-mode class} carry point masses, so $q$ is a mixture of a two-dimensional density
-  and two one-dimensional ones, kept apart in Eq.~\eqref{eq:is}.
-\item \textbf{Different every run}: results depend on the seed (fixed per star).
-\end{enumerate}
-
-\subsection{A summary corrected by a control variate}\label{sec:cv}
-What is stored per star can be smaller than the points: a smooth summary $\hat q$ of the posterior (a Student-$t$
-or Gaussian per peak, or a histogram) carries the answer, and a few points carry only its error. Write the
-posterior under the interim prior as $\pi_0=w\,\hat q$, and $r=p(\theta\mid\bm\Lambda)/p_0(\theta)$; then exactly
-\begin{equation}
-\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=
-\underbrace{\E_{\hat q}[r]}_{\text{the summary}}\;+\;\underbrace{\E_{\hat q}\big[(w-1)\,r\big]}_{\text{its correction}} .
-\label{eq:cv}
-\end{equation}
-The first term needs no likelihood calls, so it can be computed with as many draws as wanted, at any
-$\bm\Lambda$. The second is estimated from $M$ stored points $\varphi_j\sim\hat q$ with their weights $w_j$: unbiased,
-and with noise ${\rm Var}_{\hat q}[(w-1)r]/M$, small when the summary is good. A small share $\varepsilon$ of the points
-is drawn from the broad prior $p_0$ and summed separately,
-\begin{equation}
-\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\hat q}[r]+(1-\varepsilon)\,\E_{\hat q}\Big[\big(w-\tfrac1{1-\varepsilon}\big)r\Big]
-+\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},\quad \hat q_d=(1-\varepsilon)\hat q+\varepsilon p_0,
-\label{eq:cvd}
-\end{equation}
-still exact; mixing the two groups into one control variate is also exact but cancels terms to many digits when
-$\bm\Lambda$ is far from the star. Per star and class this stores the summary, $\log\Z_0$, and $M$ points with
-$\theta$, $\log\mathcal{L}$ and $\log\hat q_d$; the importance sampler produces exactly that. What to store is the
-population's question (Chapter~\ref{ch:b6_population}); the lab notebook has the tests (studies 15--16).
-
 \begin{codebox}
 \textbf{Modules.}
 \begin{center}
@@ -376,8 +291,7 @@ module & what it holds \\
 The flow: the population builds the priors (inputs); \code{class\_priors} turns them into cells with masses;
 \code{class\_evidence} evaluates the likelihood on every cell (\code{jax.lax.map} in batches, CPU or GPU) and returns
 one \code{LikelihoodGrid} per class; the pipeline (Chapter~\ref{ch:b7_pipeline}) summarises and stores them.
-Importance sampling (Sec.~\ref{sec:is}) is not in the package; study 16 has prototypes of the summaries and the
-control variate.
+
 
 \textbf{Tests.} \code{test\_class\_priors}: the priors are calibrated on the population, the cells cover the
 quadrant, the one-mode masses are the simulator's generator, the $\numax$ axis covers the outlier tail.
@@ -394,9 +308,9 @@ numpy computation. The full checks (finer and wider grids, nested sampling) are 
   multiband solver, tested against a dense numpy one but not against the solver. Acceptable for an option used in
   sensitivity runs; a test that the two covariances agree would close it.
 \item The solar-like $\numax$ step is fixed (0.005 core, 0.01 tail); the rule $\max(\Gamma/\numax,1/\numax T)/2$ per
-  linewidth row would use fewer cells and follow the likelihood's width. Moot once the grid is only a scan (M5c).
-\item \code{LikelihoodGrid} reweights masses on fixed cells; importance-sampled points need $\log q$ per point and the
-  estimator of Eq.~\eqref{eq:isreweight}. One container with an optional $\log q$, or a sibling class: an M5c.4 choice.
+  linewidth row would use fewer cells and follow the likelihood's width. 
+\item \code{LikelihoodGrid} reweights masses on fixed cells only; a weighted-point representation (planned, M5c)
+  would need $\log q$ per point, in the same container or a sibling.
 \item Docstring \code{Reference:} lines point to the archived evidence note (M6.4).
 \end{itemize}
 \end{codebox}

@@ -69,16 +69,10 @@ of its own signal. A floor shared by every star at the same place and magnitude 
 stars at once, essentially exactly, and costs each of them nothing: the same argument as for the drift.
 \end{physics}
 
-\paragraph{The per-star excess (provisional, off by default).} An object-level excess, additive $x$ or
-relative $\eta$, would carry what is specific to one star: a neighbour the blend columns miss, flicker that
-looks white at Gaia's cadence, a bad reference flux. It is marginalised on a grid with a half-normal prior of
-scale $\tau$,
-\begin{equation}
-p(y)=\sum_k \pi_k\,p(y\mid x_k),\qquad \pi_k\propto e^{-x_k^2/2\tau^2}.
-\end{equation}
-In studies 09--11 it stood in for the error scale, an instrument term. Whether it is still needed once $s_b$ and
-$j(\Omega,G)$ are calibrated, and what it costs when they are miscalibrated, is open (PLAN.md, DP15: the
-miscalibration study).
+\paragraph{A per-star excess (off by default).} The code can add an object-level excess, additive $x$ or
+relative $\eta$, marginalised on a grid with a half-normal prior of scale $\tau$,
+$p(y)=\sum_k \pi_k\,p(y\mid x_k)$, $\pi_k\propto e^{-x_k^2/2\tau^2}$. The model does not use it.
+
 
 \paragraph{The signal's amplitude is always free.} Every class's amplitude is a parameter of the class,
 integrated over with the others (Chapter~\ref{ch:b5_evidence}). The likelihood itself then decides how to split

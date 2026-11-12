@@ -187,38 +187,6 @@ confidently classified ones. Hence the within-class distributions are learned wi
 volume being averaged over is then an explicit, inferable population assumption, and sensitivity runs (domain
 bounds, the amplitude prior's width; DP9) measure what is left.
 
-\paragraph{Jeffreys' prior is not a population distribution.} Its normalisation, the number of distinguishable
-models, grows with the baseline, the number of transits and the signal-to-noise: a better-observed star would pay
-a larger Occam factor for the one-mode class for the same astrophysics, and the class fraction would track the
-observing conditions. It is invariant under reparametrisation; that does not make population inference unbiased.
-It is also taken at a reference amplitude to stay away from $\sigma=0$, where the one-mode class contains the
-constant one and the Fisher information vanishes; Jeffreys priors of mixture weights and of components that can
-coincide are known to be improper (Grazian \& Robert 2018).
-
-\subsection{Misspecification is absorbed by the fractions}
-If the within-class distributions are wrong (an amplitude relation off, linewidths of the wrong
-shape, a variability component the model lacks), the population posterior still concentrates as the
-number of stars grows, but on the parameters closest to the truth in Kullback--Leibler divergence
-(Kleijn \& van der Vaart 2012): the class fractions can compensate for wrong within-class distributions,
-precisely estimated and physically wrong. More stars do not fix it; simulations outside the hierarchy measure it.
-
-\subsection{Selection}
-Conditioning on the selected sample divides Eq.~\eqref{eq:popmix} by $\alpha(f,\bm\Lambda)^N$ (Mandel, Farr \& Gair
-2019), with
-\begin{equation}
-\alpha(f,\bm\Lambda)=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\bm\Lambda)\,\dd\theta .
-\end{equation}
-DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not on
-variability, so $\alpha$ should depend little on $(f,\bm\Lambda)$; the exceptions to check are large-amplitude
-variables whose mean $G$ and colour move with their variability.
-
-\subsection{Two kinds of calibration}
-\emph{Within} the hierarchy (data drawn from the model's own priors: the default self-challenge sets), which tests
-the computation; and \emph{outside} it (displaced scaling relations, other amplitude and one-mode distributions,
-the misspecified sinusoids and long secondary periods, other noise), which tests the bias. Both are measured on
-population quantities, with recovery and interval coverage as the number of stars grows (M5.6). A conclusion
-about the population is reported only if it survives both.
-
 \section{What each star must store}\label{sec:compression}
 
 \subsection{The question}
@@ -249,35 +217,11 @@ of the $10^8$ for instrument terms and the scaling-relation offsets, $10^4$--$10
 metallicity bin, per sequence). A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
 in quadrature.
 
-\subsection{The three families}
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{Grids} have no Monte Carlo noise, and a sum over cells is nearly exact once the cells are a few times
-  narrower than the population's width along every parameter it acts on: a step $\lesssim1/14$ of that width for
-  a bias below $1\sigma$ at $10^8$ stars (study 15). The present solar-like grid meets that for $\ln\numax$ only; the
-  $\Delta\nu$ factor is about $17\times$ too coarse and $\ln(\Gamma/\numax)$ $15$--$25\times$, if their populations are
-  fitted. A grid fine enough for all three would have $\sim10^7$ cells per star. Grids lose in more than one
-  dimension. (The amplitude escapes this, through the stored Laplace centre and width.)
-\item \textbf{Points} (importance-sampled, Chapter~\ref{ch:b5_evidence}) are unbiased only to first order: the
-  population fit takes the logarithm of their average, which is biased by $\approx-1/(2N_{\rm eff})$, and that changes
-  with $\bm\Lambda$. Their accuracy is set by how many survive reweighting, $N_{\rm eff}=M\times$ efficiency, and
-  efficiencies multiply across the dimensions the population acts on. A first-order correction turns the $1/M$
-  bias into roughly $1/M^2$, and a second pass that redraws each star's points under the fitted population brings
-  the efficiency near 1 where the answer is. Storage grows linearly with dimension: $M(d+3)$ numbers per class.
-\item \textbf{Smooth summaries} (a Gaussian or Student-$t$ per peak: $1+d+d(d+1)/2$ numbers) are small and noiseless,
-  but their error is deterministic and shared by stars with similar peaks; the one-mode edges are not Gaussian at
-  all. Corrected by a few points as a control variate (Chapter~\ref{ch:b5_evidence}), they are exact.
-\end{itemize}
-
-\subsection{The class probabilities}
-The class fractions see a different error: the error of $\log\Z_{ik}$ itself, class against class, weighted by
-$P(1-P)$, so only for ambiguous stars. For points the error is largest on uninformative stars, which are the
-ambiguous ones; its systematic part ($-1/2N_{\rm eff}$) is again a bias that does not average away. For grids it is
-largest on bright stars, which are rarely ambiguous.
-
-\paragraph{What is stored now, and next.} Now: every class's \code{LikelihoodGrid} per star, in the likelihood file
-(Chapter~\ref{ch:b7_pipeline}). Next (M5c): importance-sampled points with $\log\mathcal{L}$ and $\log q$, a summary per
-peak, and the control variate. Which is accurate enough is decided end to end (M5b.0 against a known truth), not
-per star.
+\paragraph{What is stored now.} Every class's \code{LikelihoodGrid} per star, in the likelihood file
+(Chapter~\ref{ch:b7_pipeline}). Grids have no Monte Carlo noise and reweight exactly, but only if their cells are
+a few times narrower than the population's width along every parameter it acts on (a step $\lesssim1/14$ of that
+width for a bias below $1\sigma$ at $10^8$ stars, study 15); the solar-like grid meets that for $\ln\numax$. The
+amplitude escapes it, through each cell's stored Laplace centre and width.
 
 \begin{codebox}
 \textbf{Modules.} \code{population\_inference/}, in two generations:
