@@ -78,3 +78,15 @@ def test_likelihood_file_round_trip_and_reweighting(results, tmp_path):
     g, h = results[0].grids["mode"], f.grid("mode", 0)
     new = -np.arange(g.values.shape[0]) * 1e-3                # any other prior on the same cells
     assert h.reweighted(new) == pytest.approx(g.reweighted(new))
+
+
+def test_run_pipeline_from_a_light_curve_file(tmp_path):
+    from gaia_asteroseismology.observations.hdf5_files import sha256
+    from gaia_asteroseismology.star_inference.pipeline_files import run_pipeline
+    from gaia_asteroseismology.validation.self_challenge import ChallengeConfig, make_self_challenge
+    lc_path, _ = make_self_challenge(tmp_path / "set", ChallengeConfig.matching_inference(n_stars=3), seed=4)
+    out = run_pipeline(lc_path, tmp_path / "out", PopulationPriors(), pipeline_version="test", grid=COARSE)
+    est = read_estimates(out["estimates"])
+    assert len(est["estimates"]["source_id"]) == 3 == len(read_likelihoods(out["likelihoods"]))
+    assert est.attrs["lightcurve_sha256"] == sha256(lc_path)
+    assert all(r.status == "ok" for r in out["results"]) and out["star_seconds"].shape == (3,)

@@ -17,6 +17,9 @@ ragged table (``start``, ``count`` per star, as the light curves), with the cell
 mass log w_c, the likelihood log L_c, and the amplitude's Laplace mean and width. Any population prior
 on the same cells gives a star's evidence by reweighting, log Z = log Σ_c w'_c L_c (``LikelihoodGrid``).
 
+``run_pipeline`` goes from a light-curve file to both files: read, ``evidence_pipeline.analyse_set``, write;
+the light-curve file's sha256 and the pipeline version tie the outputs to their input.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -43,9 +46,9 @@ import h5py
 import numpy as np
 from scipy.special import logsumexp
 
-from ..observations.hdf5_files import write_estimates
+from ..observations.hdf5_files import read_lightcurves, sha256, write_estimates
 from ..stars.solar_like import large_separation
-from .evidence_pipeline import StarResult
+from .evidence_pipeline import StarResult, analyse_set
 from .likelihood_grid import LikelihoodGrid
 
 CLASSES = ("constant", "mode", "solar_like")
@@ -213,3 +216,27 @@ def read_likelihoods(path) -> LikelihoodFile:
                               count=g["count"][()], log_evidence=g["log_evidence"][()],
                               cells={n: v[()] for n, v in g["cells"].items()})
     return LikelihoodFile(attrs, stars, classes)
+
+
+def run_pipeline(lightcurve_path, out_dir, priors, *, pipeline_version: str = "unknown", workers: int = 1,
+                 grid: Mapping | None = None, instrument=None, log_class_weights: Mapping | None = None,
+                 stars: slice | None = None) -> dict:
+    """Light-curve file → estimates and likelihood files in ``out_dir`` (module docstring). Returns the
+    paths, the results, and the seconds spent per star."""
+    import time
+    t0 = time.time()
+    lcf = read_lightcurves(lightcurve_path, stars=stars)
+    lcs, sources = list(lcf.lightcurves), list(lcf.sources)
+    results = analyse_set(lcs, sources, priors, instrument=instrument, grid=dict(grid or {}), workers=workers)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    digest = sha256(lightcurve_path)
+    settings = {"grid": dict(grid or {}), "workers": workers, "priors": type(priors).__name__,
+                "instrument": repr(instrument)}
+    est = write_star_estimates(out_dir / "estimates.h5", results, lightcurve_sha256=digest,
+                               pipeline_version=pipeline_version, lightcurve_file=Path(lightcurve_path).name,
+                               log_class_weights=log_class_weights, settings=settings)
+    lik = write_likelihoods(out_dir / "likelihoods.h5", results, lightcurve_sha256=digest,
+                            pipeline_version=pipeline_version, settings=settings)
+    return dict(estimates=est, likelihoods=lik, results=results, wall_seconds=time.time() - t0,
+                star_seconds=np.array([r.seconds for r in results]))

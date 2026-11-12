@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5.5c (runs on a self-challenge set and the DR3 fixture), then M5b.0 (the end-to-end test), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5b.0 (the end-to-end population fit on the likelihood file), then M5c as a drop-in replacement, then M5.6. Alongside: M8.0, a minimal DR4 reader (first on the DR3 fixture) before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -372,7 +372,7 @@ motivation of each choice, with pointers to the module and its tests.
     class weights, νmax and Δν summaries from the solar-like grid, ν and Γ from the one-mode grid) and a
     likelihood file (per star and class, the `LikelihoodGrid`: values, log mass, log likelihood) that the
     population fit reads; reader and writer with round-trip tests.
-  - [ ] M5.5c Runs: a self-challenge set and the DR3 epoch fixture (was M3.6); seconds per star.
+  - [x] M5.5c Runs: a self-challenge set (study 17: 40 stars, 32/40 classes right, νmax 0.004 dex, ~400 core-s per star); seconds per star. *The DR3 epoch fixture moved to M8.0 (2026-11-11): it needs the epoch-photometry reader and the stars' L and Teff, the same work as the DR4 reader.*
 - [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the
   likelihood file for the class fractions π and one or two population parameters (the νmax scaling offset
   and scatter), on a self-challenge set with known truth; recovered vs true, in units of the statistical
@@ -468,7 +468,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
 - **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
-- **M8.0 Minimal DR4 reader, before DR4 (December 2026):** DR4 epoch photometry onto schema v1 (bands, flags, flux or magnitude), enough to run the pipeline on day one; the rest of M8 follows.
+- **M8.0 Minimal DR4 reader, before DR4 (December 2026):** DR4 epoch photometry onto schema v1 (bands, flags, flux or magnitude), enough to run the pipeline on day one; the rest of M8 follows. First on DR3 epoch photometry (the same archive format): the fixture of `tests/data/fetch_dr3_epoch_sample.py` (was M3.6, then M5.5c), with each star's L and Teff from the DR3 astrophysical parameters, run through the pipeline.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars. Tier 2 doubles as the fast-read tier for training (M10): sorted by length, uncompressed or a fast codec (lzf/blosc, not gzip), chunks aligned with batches so a batch is one contiguous read; benchmark read + pad + host→GPU transfer.
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference:** vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
@@ -594,6 +594,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | M5.4 closed (M5.4f done); plan reordered: M5.5, M5b.0, then M5c | (this commit) |
 | 2026-11-11 | M5.5a per-star runner (`star_inference/evidence_pipeline.py`) | (this commit) |
 | 2026-11-11 | M5.5b estimates and likelihood files (`star_inference/pipeline_files.py`) | (this commit) |
+| 2026-11-11 | M5.5c first end-to-end run (study 17, `run_pipeline`); DR3 fixture moved to M8.0 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
