@@ -266,7 +266,7 @@ metallicity distribution are nuisance parameters; $\bm\Lambda$ describes variabi
 \draw[edge] (phase) -- (gaia); \draw[edge] (phase) -- (sel); \draw[edge] (sel) -- (gaia); \draw[edge] (sel) -- (lc);
 \end{tikzpicture}
 \caption{The population layer a lifetime measurement needs, conceptually (compare the instrument and
-per-star layers in \code{notes/likelihood.tex}, Fig.~1). Our per-star likelihood grids enter only at
+per-star layers in \code{notes/archive/likelihood.tex}, Fig.~1). Our per-star likelihood grids enter only at
 ``light curve''; everything above them is new.}
 \label{fig:popmodel}
 \end{figure}
@@ -289,7 +289,7 @@ learned & mass prior, scaling offsets & lifetimes or mass loss; SFH, $Z$ as nuis
 \end{tabularx}
 \end{center}
 
-\paragraph{What carries over.} The per-star grids (\code{notes/evidence.tex}) store each cell's likelihood apart from its prior,
+\paragraph{What carries over.} The per-star grids (\code{notes/archive/evidence.tex}) store each cell's likelihood apart from its prior,
 so whatever the population layer becomes, its evidences follow by reweighting:
 \[\mathcal{Z}_{iz}(\bm\Lambda)=\sum_{\rm cells}p(\theta_c\mid z,\bm\Lambda)\,{\rm vol}_c\,L_c .\]
 The alias handling, the nuisance
@@ -398,7 +398,7 @@ in the superwind phase that dominates the lifetime question, fade out of Gaia's 
 their selection with infrared data, or state which part of the TP-AGB the measurement constrains.
 
 \paragraph{6. Statistics.} The class fractions are now phase fractions, the quantity of interest, so the
-calibration of Sec.~6 of \code{notes/evidence.tex} becomes central: within the model (self-challenge drawn from it)
+calibration of Sec.~6 of \code{notes/archive/evidence.tex} becomes central: within the model (self-challenge drawn from it)
 and outside it (wrong star-formation histories, wrong pulsation relations, other variability), measured on
 the lifetime itself, with the volume effect acting through the prior-dominated stars.
 
