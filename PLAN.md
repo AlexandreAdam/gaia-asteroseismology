@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.5 (the code refactors proposed in the model book's reviews, your call on which); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.0, review of the compute design (design/M5d_compute.md); M6.5 refactors as you choose (M5d.3 includes two of them); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -373,21 +373,17 @@ motivation of each choice, with pointers to the module and its tests.
     likelihood file (per star and class, the `LikelihoodGrid`: values, log mass, log likelihood) that the
     population fit reads; reader and writer with round-trip tests.
   - [x] M5.5c Runs: a self-challenge set (study 17: 40 stars, 32/40 classes right, νmax 0.004 dex, ~400 core-s per star); seconds per star. *The DR3 epoch fixture moved to M8.0 (2026-11-11): it needs the epoch-photometry reader and the stars' L and Teff, the same work as the DR4 reader.*
-- [ ] M5d Compute: jobs, profiling, a cost model (added 2026-11-11, before any heavy end-to-end run; your
-  call: a 40-star run took 22 min on this machine, 1000 stars would take 6+ h, and GPUs should be weighed
-  before running heavy studies here):
-  - [ ] M5d.1 Job infrastructure: launch a study or the pipeline as sharded jobs on the cluster (CPU and GPU
-    partitions) through autoslurm, map and reduce as in "HPC for studies" below; results and caches back
-    here.
-  - [ ] M5d.2 A GPU path for the per-star step: one compilation shared by many stars (padding to common
-    shapes, batching cells and stars), enough to profile; not yet optimised.
-  - [ ] M5d.3 Profiling, simply: time and memory per star and class against the number of rows, nuisance
-    columns and cells, on CPU and GPU, for the grid and the importance-sampling variants.
-  - [ ] M5d.4 A cost model: functions that estimate memory and GPU- (or CPU-) hours for a study's
-    configuration and for the full pipeline from the measured costs; every heavy study states its cost
-    before it runs.
-  - [ ] M5d.5 Trade-offs: Pareto plots of accuracy against cost (grid resolution, compressions,
-    integrators), to choose configurations for M5b.0 and DR4.
+- [ ] M5d Compute: the layer that runs on the cluster (design doc [design/M5d_compute.md](design/M5d_compute.md),
+  proposed 2026-11-11; before any heavy end-to-end run: a 40-star run took 22 min here, 1000 stars would take 6+ h):
+  run specs and shards with one shard function for local and Slurm runners; a batched per-star step for GPUs;
+  profiling, a cost model, trade-offs. Tasks in the design doc:
+  - [ ] M5d.0 Design reviewed; Q1–Q5 answered (cluster, autoslurm installation, inputs, budget, order with M6.5).
+  - [ ] M5d.1 Run specs and shards, locally (`gaia-seismo-shard`, `gaia-seismo-merge`, provenance).
+  - [ ] M5d.2 The cluster runner through autoslurm (array + merge, status, resubmission, retrieval).
+  - [ ] M5d.3 The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
+  - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook).
+  - [ ] M5d.5 The cost model and `gaia-seismo-cost`; heavy studies state their cost first.
+  - [ ] M5d.6 Trade-off study: accuracy against cost, choosing M5b.0's configuration (lab notebook).
 - [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the
   likelihood file for the class fractions π and one or two population parameters (the νmax scaling offset
   and scatter), on a self-challenge set with known truth; recovered vs true, in units of the statistical

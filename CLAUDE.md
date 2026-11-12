@@ -39,9 +39,20 @@ first paper.
   stay green.
 - Every module docstring has equations, a Symbols table and a `Reference:` line naming its chapter and section of
   the model and the code (or, for pre-evidence modules, the lab notebook) (checked by `tests/test_docstrings.py`).
-- Every change to the model updates its chapter of **the model and the code** (`notes/model/`: the model as used now,
-  explanation only; open questions go to the notebook's last chapter) in the same commit; a study, or a decision it led to, goes into the **lab notebook**
-  (`notes/lab_notebook/`: why, what, results, discussion, consequences). Design doc
-  `design/M6_documentation.md` has the structure; the old notes are kept in `notes/archive/`.
+- Three places for writing, each with one job:
+  - **A study reports in the lab notebook** (`notes/lab_notebook/`), one chapter per study (or group), added in
+    the same commit as the study's results. Template, roughly: the **purpose** (the question, what we believed,
+    what decision waited on it); **what we did** (briefly; the script is the full method); the **results**,
+    with plots, math and numbers (numbers from `notes/numbers.tex`, never retyped); the **discussion**; the
+    **decisions** taken, in the model and in the code, with their dates. Open questions go to the notebook's
+    last chapter ("Open questions and options"), not into the model book.
+  - **Refactoring and code work** is tracked in `PLAN.md` (the living plan) and the milestone's design doc;
+    no notebook chapter unless it is a study.
+  - **The model and the code** (`notes/model/`) presents the model as used now: changed in the same commit
+    whenever the model changes, so it stays a coherent picture of what we do. Over time it should get cleaner,
+    not longer: what is no longer used, and supporting derivations, move to appendices so the main chapters
+    stay a streamlined presentation of the model's elements. No history and no open questions there (those
+    belong in the notebook).
+- The old notes are kept in `notes/archive/`; `design/M6_documentation.md` has the books' structure.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
 - Never commit `data/*.pkl` caches or LaTeX build products.
