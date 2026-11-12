@@ -116,8 +116,10 @@ scripts (as autoslurm's own tests do), which is how the layer is tested without 
 Asked of autoslurm (`requirements-gaia-asteroseismology.md`): **G1** filtered retrieval of `results_root` (the
 summary of a run; until then Alexandre copies it); **G8** an offline preview and execution context (render a
 bundle for a remote profile from its configured roots, without the storage-root probe), so `plan` can show the
-rendered scripts too; MVP7's prepared releases (D3); G4 a stage-graph helper; G6 resubmitting failed array
-indices. `jobs/` keeps no transport stopgap: what autoslurm cannot do yet, a person does.
+rendered scripts too; MVP7's prepared releases (D3), detailed as S1–S5 (exact commit pins; environments over
+scicomp's packages that never replace them; GPU readiness; status covering the CUDA plugins and our non-site
+packages; preparation as a person's step with readable evidence); G4 a stage-graph helper; G6 resubmitting
+failed array indices. `jobs/` keeps no transport stopgap: what autoslurm cannot do yet, a person does.
 
 **Compared with substructure_lens.** There, each experiment is a 250–500-line builder module with 30–40 CLI
 options that repeat constants already in an assumptions module and again in the bundle's script arguments, with
@@ -256,3 +258,7 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   themselves, and with autoslurm's two roots would have put code on ceph). Jobs run the installed checkout and
   check its commit (D3), the run travels in the bundle, `plan` is offline and prints the resource view, status
   comes from Slurm through autoslurm, a remote fetch waits for G1; G8 (offline preview) asked of autoslurm.
+- 2026-11-12: autoslurm's MVP7 read (git releases and prepared environments: 7.1 sources and 7.1b status built,
+  7.2 environments and 7.3 execution planned); G8 and S1–S5 written into
+  `autoslurm/REFACTORING_DOCS/requirements-gaia-asteroseismology.md`. Your read-only status of rusty: checkout at
+  `d21f04d`, venv over scicomp's nix Python, JAX 0.10.2 pip-installed in the venv, GPU support unverified.
