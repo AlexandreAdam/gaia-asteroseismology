@@ -117,6 +117,11 @@ section records what is unclear, and the fixes become tasks (separate commits, m
   to the new code; whether it moves to its own subpackage or retires with studies 01–07 is decided when
   B4 is written. `star_inference/` holds 19 modules of three kinds (per-star likelihood, evidences,
   spectral tools); a split may read better.
+  **Proposed in B4 (2026-11-11):** the spectral tools (`periodograms`, `bandpowers`, `window_function`,
+  `frequency_grid`) to `spectral/`; the pre-evidence likelihoods (`gaussian_process_likelihood`,
+  `sinusoid_likelihood`, `nuisance_regressors`, `grid_posterior`, `priors`) frozen with studies 01–11 in a
+  `legacy/` subpackage or retired; the likelihood's entry point out of `noise_models` into its own module.
+  Your call, as M6.5 tasks.
 - **To look for:** modules mixing levels (instrument and object, star and population), names that no
   longer say what a module does, duplicated physics (one fixed already: `pole_to_sho`).
 

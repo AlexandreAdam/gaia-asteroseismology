@@ -9,3 +9,55 @@ What one star's light curve gives with Gaia's sampling, method by method.
 \end{itemize}
 \textbf{Studies:} 03, 04
 \end{todo}
+
+% moved from chapter B4 (M6.2): archive/seismology.tex §4 (algorithms), verbatim; edited when this chapter is written
+\section{Algorithms, and what each assumes}\label{sec:algos}
+
+All methods below compute a score on a grid of trial frequencies with spacing $1/(5T)$, from
+$10^{-3}$ to $0.4$\,d$^{-1}$ ($\approx$\nFreq\ points), and take the maximum. They differ in the model
+the score assumes.
+
+\paragraph{1. Periodogram = sinusoid least squares.} The generalised Lomb--Scargle periodogram is the
+profile likelihood of the model \emph{one sinusoid plus white noise}:
+$\log L(\nu) = \tfrac12[\chi^2_0-\chi^2(\nu)]$. It is exact and fast (\costLSms\,ms per star here; the
+NUFFT-based \code{nifty-ls} is faster still), and it is the right tool for coherent pulsators. For a
+stochastic mode it is misspecified: whatever the sinusoid does not fit is treated as white noise, so
+the likelihood differences are absurdly large (hundreds) and its peaks are sharp and overconfident
+(Fig.~\ref{fig:onestar}, top). Prewhitening (fit, subtract, repeat) extends it to several modes.
+
+\paragraph{2. GP, one damped oscillator.} A celerite SHO kernel at the trial frequency, with $Q$
+profiled over $\{5,20,80\}$ and the variance set from the data. This is the correct model for one
+stochastically excited mode: the likelihood accounts exactly for the irregular sampling and for the
+mode's finite coherence. ``Aliasing'' does not exist inside a likelihood, but the data remain
+ambiguous, so the likelihood surface is multimodal (Fig.~\ref{fig:onestar}, middle). Its key property
+is calibration: competing peaks differ by a few units of $\log L$, which is what makes priors usable.
+
+\paragraph{3. GP, seismic template.} The kernel is the whole solar-like pattern for a trial $\numax$:
+SHO modes at $\numax$ and $\numax\pm\Delta\nu(\numax)$ from the scaling relation (amplitude ratios
+0.7), plus a granulation term at the Kallinger et al.~(2014) frequency. This bakes physics into the
+covariance: a window alias produces a spacing that does not match $\Delta\nu(\numax)$, except near the
+crossings of Fig.~\ref{fig:aliasdnu}, so it is penalised. Cost: \costEvalGPSus\,$\mu$s per likelihood,
+\costGPSs\,s per star.
+
+\paragraph{4. Priors on $\numax$.} Given $L$ and $T_{\rm eff}$ from Gaia (parallax, $G$, BP/RP
+spectra), Eq.~\eqref{eq:scaling} with $R^2\propto L/T_{\rm eff}^4$ predicts
+\begin{equation}
+\numax\propto \frac{M\,T_{\rm eff}^{3.5}}{L}.
+\end{equation}
+The unknown mass (0.8--2\,$M_\odot$ for most giants) dominates the error, so $\sigma(\log\numax)
+\approx0.1$--0.2\,dex is realistic. A prior multiplies the likelihood grid; it costs nothing, and it
+can even \emph{reduce} cost by restricting the grid. Other priors: the population distribution of
+$\numax$ (learned hierarchically, see the first note), amplitude--$\numax$ and Q--$\numax$ relations,
+and consistency between $G$, BP and RP amplitudes.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{s05_single_star.pdf}
+\caption{One toy luminous giant ($\numax=1\uHz$, $Q=30$, S/N\,=\,4) at the ecliptic (left) and at high
+latitude (right): $\log L$ against trial $\numax$ for the three methods (blue), and with a 0.2\,dex
+prior centred 0.08\,dex off the truth (red dashed; triangle = maximum). Dotted: the three true modes.
+The periodogram is a single overconfident spike; the GP surfaces are broad and multimodal within a
+few units of $\log L$, where a prior can act.}
+\label{fig:onestar}
+\end{figure}
+

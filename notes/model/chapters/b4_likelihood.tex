@@ -1,22 +1,14 @@
 \chapter{The likelihood}\label{ch:b4_likelihood}
 
-\begin{todo}
-The Gaussian-process likelihood; nuisance columns marginalised by Woodbury; three bands reduced to one; the outlier EM; one JAX code path for CPU and GPU.
+This chapter computes one number: the likelihood of one star's data for one class at one point of its
+parameters, $\log p(y\mid\theta,z,\Phi)$, with every object-level nuisance term integrated out and the
+instrument's terms as inputs. The evidence (Chapter~\ref{ch:b5_evidence}) calls it at every cell of every
+class, so it has to be exact where it can be, fast, and the same code on CPU and GPU.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §2 (target likelihood), §4 (Woodbury), §5 (three bands), §6.2 (outlier EM), §10 (JAX)
-\item seismology §4 (algorithms, briefly)
-\end{itemize}
-\textbf{Code:} star\_inference/marginal\_likelihood, multiband, noise\_models, signal\_models
-\end{todo}
-
-% moved from chapter B3 (M6.2): archive/likelihood.tex §6.2 (the outlier EM), verbatim; edited when this chapter is written
-% M6.2 step 1 (move): archive/likelihood.tex §2, verbatim
 \section{The target likelihood}\label{sec:target}
 
-For one star, stack every usable row (transit $j$, band $b$) into a vector $y$ of relative fluxes.
-The model M5 builds is
+For one star, stack every usable row (transit $j$, band $b$) into a vector $y$ of relative fluxes. The model is
+Eq.~\eqref{eq:data} written out:
 \begin{equation}
 y_{bj}=\underbrace{r_b\,s(t_j)}_{\text{star}}+\underbrace{x_{bj}\T\beta}_{\text{object nuisance}}
 +\underbrace{d_b(t_j)}_{\text{instrument}}+e_{bj},\qquad
@@ -24,48 +16,54 @@ s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
 \label{eq:target}
 \end{equation}
 \begin{equation}
-e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ \underbrace{s_b^2\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),
+e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ v_{bj}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),\qquad
+v_{bj}=\underbrace{s_b^2\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}},
 \label{eq:noise}
 \end{equation}
 with
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the variability
-  class $z$ (constant, one mode, solar-like) and its parameters $\theta$ (Sec.~\ref{sec:signals}; for the
-  solar-like class $\numax$, the $\Delta\nu$ factor $c$, the linewidth $\Gamma$ and the rms $\sigma$);
+\item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the class $z$ (constant,
+  one mode, solar-like) and its parameters $\theta$ (Chapter~\ref{ch:b2_signals});
 \item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});
-\item $x_{bj}\T\beta$ the star's own nuisance terms: band offsets, a residual field-of-view offset, the
-  scan-angle harmonics of a blend (Sec.~\ref{sec:fullnuisance}), marginalised;
-\item $d_b(t)$ the instrument's calibration drift, the same for every star, an input
-  (Sec.~\ref{sec:levels});
-\item $e_{bj}$ the noise: the reported error $\sigma_{bj}$ scaled by the instrument's $s_b$, the instrument's
-  jitter $j(\Omega,G)$, a provisional per-star excess $x$, and outliers at the instrument's rate $\epsilon_j$
-  and width $o_{bj}$ (Sec.~\ref{sec:noise}).
+\item $x_{bj}\T\beta$ the star's own columns: band offsets, a residual field-of-view offset, the scan-angle
+  harmonics of a blend (Chapter~\ref{ch:b3_noise});
+\item $d_b(t)$ the instrument's calibration drift, an input, subtracted first;
+\item $e_{bj}$ the noise: the reported error scaled by $s_b$, the jitter $j(\Omega,G)$, a provisional per-star
+  excess $x$, and outliers at the instrument's rate $\epsilon_j$ and width $o_{bj}$ (Chapter~\ref{ch:b3_noise}).
 \end{itemize}
-The quantity we report for class $z$ is the evidence
-\begin{equation}
-Z_z=\int p(y\mid\theta,z)\,p(\theta\mid z)\,\dd\theta,\qquad
-p(y\mid\theta,z)=\int p(y\mid\theta,\beta,z)\,p(\beta)\,\dd\beta,
-\end{equation}
-and, for the solar-like class, the posterior of $\numax$ and $\Delta\nu$. The integral over $\beta$ is
-exact (Sec.~\ref{sec:nuisance}); frequencies, linewidths and $\Delta\nu$ are summed on grids; the amplitude
-by Laplace's method; the outlier indicators by EM (M5.2, M5.4). Which classes, which priors, and how the
-integrals are done are the subject of \code{notes/evidence.tex}.
+What this chapter integrates, and how:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+what & how & section \\
+\midrule
+the signal $s$ at the transits & Gaussian process, $\mathcal O(n)$ & Sec.~\ref{sec:bands} \\
+the three bands & exact reduction to one & Sec.~\ref{sec:bands} \\
+the columns' weights $\beta$ & exact (Woodbury) & Sec.~\ref{sec:nuisance} \\
+the outlier indicators & EM over Gaussian problems & Sec.~\ref{sec:em} \\
+the excess $x$ (if on) & sum over a small grid & Chapter~\ref{ch:b3_noise} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The class's parameters $\theta$ and its amplitude are integrated by the evidence (Chapter~\ref{ch:b5_evidence}).
 
 \begin{physics}
-Each part answers a failure measured in the misspecification note: the error scale and jitter
-(false alarms from underestimated errors), the outlier mixture (spikes and foreign fluxes), the
-scan-angle harmonics (blends), the drift basis (shared calibration drifts), the free amplitude (the
-plug-in excess variance that turned noise into signal), the linewidth marginalised (a fixed $Q$ biases, a
-maximised one overfits), the band ratios (colour separates stellar from instrumental signals).
+Why a Gaussian process, and not a periodogram. The Lomb--Scargle periodogram is the profile likelihood of
+\emph{one sinusoid plus white noise}. For a stochastic mode it is misspecified: whatever the sinusoid does not
+fit is treated as white noise, so likelihood differences are hundreds of nats and its peaks are sharp and
+overconfident. A Gaussian process with a damped-oscillator kernel is the correct model for a stochastically
+excited mode: it accounts exactly for the irregular sampling and the mode's finite coherence. ``Aliasing''
+does not exist inside a likelihood, but the data remain ambiguous, so the surface is multimodal; competing
+peaks differ by a few nats, which is what makes priors and evidences usable. (The comparison is study 03--04
+in the lab notebook.)
 \end{physics}
 
-
-% M6.2 step 1 (move): archive/likelihood.tex §4--5, verbatim
 \section{Linear nuisance terms, marginalised}\label{sec:nuisance}
 
 \subsection{The model}
 Let $C=R\,K_\theta R\T+D$ be the covariance of the signal and the noise of all rows (for one band,
-$C=K_\theta+{\rm diag}\,\sigma^2$), and $X$ the $n\times p$ matrix whose columns are the nuisance
+$C=K_\theta+{\rm diag}\,v$), and $X$ the $n\times p$ matrix whose columns are the nuisance
 terms evaluated at each row. With $\beta\sim\N(0,\Lambda)$,
 \begin{equation}
 y\mid\beta\sim\N(X\beta,C)\quad\Rightarrow\quad y\sim\N\big(0,\ C+X\Lambda X\T\big).
@@ -83,16 +81,15 @@ Writing $b=X\T C^{-1}y$, the log marginal likelihood is
 \label{eq:marginal}
 \end{equation}
 Only $C^{-1}y$ and $C^{-1}X$ are needed: $p+1$ solves with the fast solver of $C$ (a quasiseparable
-Gaussian process, or the reduction of Sec.~\ref{sec:bands}), then $p\times p$ linear algebra. The coefficients have the
-posterior $\beta\mid y\sim\N(M^{-1}b,\,M^{-1})$, which gives, for example, the fitted blend amplitude
+Gaussian process, or the reduction of Sec.~\ref{sec:bands}), then $p\times p$ linear algebra. The coefficients
+have the posterior $\beta\mid y\sim\N(M^{-1}b,\,M^{-1})$, which gives, for example, the fitted blend amplitude
 of a star.
 
 \subsection{What the prior does: Occam's razor per column}
-For a single column with a very broad prior ($\Lambda=v\to\infty$), Eq.~\ref{eq:marginal} becomes the
+For a single column with a very broad prior ($\Lambda=v\to\infty$), Eq.~\eqref{eq:marginal} becomes the
 likelihood at the best-fit coefficient (the profile) minus $\tfrac12\log v$ plus a term that does not
 depend on $v$. Every column therefore costs $\tfrac12\log(v/v_{\rm post})$: the log of the ratio of
-the prior to the posterior width of its coefficient. This is the prior-volume effect of the
-misspecification note, in its simplest form. Two consequences:
+the prior to the posterior width of its coefficient. Two consequences:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item a column the data do not need costs its Occam factor and is effectively ignored;
 \item an improper (flat) prior makes the penalty infinite and the evidence meaningless, so every
@@ -100,22 +97,13 @@ misspecification note, in its simplest form. Two consequences:
 \end{itemize}
 
 \begin{physics}
-Why marginalise rather than fit the coefficients (as ``LS + regressors'' did)? With $\approx$\likNTransit\
+Why marginalise rather than fit the coefficients by least squares? With $\approx$\likNTransit\
 transits and up to 42 columns, a least-squares fit absorbs real signal at the frequencies where the
 columns have power: for scan-angle terms these are the scanning-law frequencies, inside our $\numax$
 range. A proper Gaussian prior bounds each coefficient by its physical scale (a blend cannot add more
 than the companion's flux), and the evidence charges for every column used.
 \end{physics}
 
-\begin{codebox}
-\code{star\_inference/marginal\_likelihood.py}: \code{marginal\_loglike(solver, y, X, prior\_var)}
-returns $\log p(y)$, $M^{-1}b$ and $M^{-1}$; \code{GPSolver} wraps a tinygp Gaussian process (rows
-sorted in time). Everything is JAX (Sec.~\ref{sec:jax}). \code{tests/test\_marginal\_likelihood.py} checks Eqs.~\ref{eq:woodbury}--\ref{eq:marginal} and
-the coefficient posterior against dense matrices (diagonal and full $\Lambda$), and the
-$\tfrac12\log v$ limit.
-\end{codebox}
-
-%======================================================================
 \section{Three bands, one signal}\label{sec:bands}
 
 \subsection{The model}
@@ -123,11 +111,12 @@ Gaia measures G, BP and RP at the same transit: the three photometers read the s
 seconds. A stellar pulsation is one physical brightness change; each band sees it with its own
 amplitude, so
 \begin{equation}
-y_{bj}=r_b\,s(t_j)+e_{bj},\qquad e_{bj}\sim\N(0,\sigma_{bj}^2)\ \text{independent},\qquad r_{\rm G}=1,
+y_{bj}=r_b\,s(t_j)+e_{bj},\qquad e_{bj}\sim\N(0,v_{bj})\ \text{independent},\qquad r_{\rm G}=1,
 \end{equation}
 and the covariance of all rows is $C=RKR\T+D$, where $K_{jj'}=k(t_j-t_{j'})$ is the covariance of the
-signal at the transits, $R$ maps transit $j$ to its rows with weights $r_b$, and $D={\rm diag}(\sigma^2)$.
-The covariance between bands is \emph{rank 1}: one latent signal, scaled.
+signal at the transits, $R$ maps transit $j$ to its rows with weights $r_b$, and $D={\rm diag}(v)$.
+The covariance between bands is \emph{rank 1}: one latent signal, scaled. The ratios are fixed at
+$(r_{\rm G},r_{\rm BP},r_{\rm RP})=(1,1.4,0.8)$ for now, the simulator's values.
 
 \begin{physics}
 Why a constant ratio $r_b$? For a radial pulsation the flux change is driven mostly by the change of
@@ -140,7 +129,7 @@ likely to be stellar; this is what the colour channel adds beyond more data.
 \end{physics}
 
 \subsection{The exact reduction to one band}
-Fix a transit $j$ and write $w_{bj}=1/\sigma_{bj}^2$. Completing the square in $s_j=s(t_j)$,
+Fix a transit $j$ and write $w_{bj}=1/v_{bj}$. Completing the square in $s_j=s(t_j)$,
 \begin{equation}
 \sum_b w_{bj}\big(y_{bj}-r_bs_j\big)^2=\frac{(s_j-\hat y_j)^2}{\tau_j^2}+Q_j,
 \end{equation}
@@ -153,40 +142,33 @@ Q_j=\sum_bw_{bj}y_{bj}^2-\frac{\hat y_j^2}{\tau_j^2}.
 $\hat y_j$ is the inverse-variance weighted mean of the bands, each divided by its ratio, and
 $\tau_j^2$ its variance. The Gaussian density of the rows given the signal therefore factorises,
 \begin{equation}
-\N(y;Rs,D)=\N(\hat y;s,T)\ \prod_j\Big[(2\pi\tau_j^2)^{1/2}\prod_b(2\pi\sigma_{bj}^2)^{-1/2}\Big]\,e^{-\frac12\sum_jQ_j},
+\N(y;Rs,D)=\N(\hat y;s,T)\ \prod_j\Big[(2\pi\tau_j^2)^{1/2}\prod_b(2\pi v_{bj})^{-1/2}\Big]\,e^{-\frac12\sum_jQ_j},
 \qquad T={\rm diag}(\tau^2),
 \end{equation}
 and integrating $s\sim\N(0,K)$ gives \emph{exactly}
 \begin{equation}
-\log\N(y;0,C)=\log\N(\hat y;0,K+T)-\tfrac12\sum_jQ_j-\tfrac12\sum_{bj}\log(2\pi\sigma^2_{bj})+\tfrac12\sum_j\log(2\pi\tau_j^2).
+\log\N(y;0,C)=\log\N(\hat y;0,K+T)-\tfrac12\sum_jQ_j-\tfrac12\sum_{bj}\log(2\pi v_{bj})+\tfrac12\sum_j\log(2\pi\tau_j^2).
 \label{eq:reduction}
 \end{equation}
 The first term is a single-band Gaussian process on the transit times with errors $\tau_j$: one
 $\mathcal{O}(m)$ evaluation, whatever the number of bands. The remaining terms do not involve the kernel: they
-measure how well the bands agree with the assumed ratios, and they are what constrains $r_b$ when the
-ratios are fitted.
+measure how well the bands agree with the assumed ratios, and they are what would constrain $r_b$ if the
+ratios were fitted.
 
 \subsection{With nuisance columns}
 Nuisance terms differ between bands (a blend's colour, per-band offsets), so they cannot be folded into
-$\hat y$; they enter through Eq.~\ref{eq:woodbury}, which needs $C^{-1}$ on any vector $v$ of rows.
+$\hat y$; they enter through Eq.~\eqref{eq:woodbury}, which needs $C^{-1}$ on any vector $u$ of rows.
 With $R\T D^{-1}R=T^{-1}$ and the Woodbury identity applied to $C=D+RKR\T$,
 \begin{equation}
-C^{-1}v=D^{-1}\Big[v-R\big(\hat v-T(K+T)^{-1}\hat v\big)\Big],\qquad
-\hat v_j=\tau_j^2\sum_br_bw_{bj}v_{bj},
+C^{-1}u=D^{-1}\Big[u-R\big(\hat u-T(K+T)^{-1}\hat u\big)\Big],\qquad
+\hat u_j=\tau_j^2\sum_br_bw_{bj}u_{bj},
 \label{eq:mbinverse}
 \end{equation}
 \begin{equation}
 \log\det C=\log\det D-\log\det T+\log\det(K+T),
 \end{equation}
-again one solve of the reduced problem per vector. A transit may lack a band (it simply drops from its sums); with
-one band and $r=1$ everything reduces to the ordinary single-band Gaussian process.
-
-\begin{codebox}
-\code{star\_inference/multiband.py}: \code{MultibandSolver(kernel, t, band, sigma, ratio)} implements
-Eqs.~\ref{eq:combine}--\ref{eq:mbinverse} and is a solver for \code{marginal\_loglike}. The tests check
-the reduction and the inverse against dense $3n\times3n$ matrices to $10^{-10}$, with missing bands, a
-zero ratio, shuffled rows, and that one band gives the ordinary GP.
-\end{codebox}
+again one solve of the reduced problem per vector. A transit may lack a band (it simply drops from its sums);
+with one band and $r=1$ everything reduces to the ordinary single-band Gaussian process.
 
 \paragraph{Assumptions to keep in view.} The reduction is exact under three conditions: the bands of a
 transit share one time (true for Gaia's photometers to within seconds, negligible against periods of
@@ -195,16 +177,11 @@ field, so a shared error source, e.g.\ a bad attitude solution, would correlate 
 to the nuisance or outlier model); and one rank-1 signal (a star with two mechanisms of different
 colours would need two latent processes, i.e.\ a rank-2 model).
 
-
-\subsection{Outliers: a mixture, fitted by EM}
-Each row is good or an outlier,
-\begin{equation}
-e_j\sim(1-\epsilon)\,\N(0,v_j)+\epsilon\,\N(0,v_j+o_j^2),\qquad o_j=k\sigma_j,
-\end{equation}
-with $\epsilon$ the outlier rate (a population node, $1\%$ for now) and $k$ the outlier width ($10$).
-With latent indicators $z_j\in\{0,1\}$, the noise of row $j$ given $z_j$ is Gaussian with variance
-$v_j$ or $v_j+o_j^2$; summing over the $2^n$ configurations is exact but impossible for $n\approx200$.
-EM replaces the sum by a sequence of Gaussian problems.
+\section{Outliers: the mixture by EM}\label{sec:em}
+Each row is good or an outlier (Eq.~\eqref{eq:noise}; Chapter~\ref{ch:b3_noise} for the model). With latent
+indicators $z_j\in\{0,1\}$, the noise of row $j$ given $z_j$ is Gaussian with variance $v_j$ or $v_j+o_j^2$;
+summing over the $2^n$ configurations is exact but impossible for $n\approx200$. EM replaces the sum by a
+sequence of Gaussian problems.
 
 \paragraph{M-step: effective variances.} Given the probabilities $\gamma_j=P(z_j=1\mid y)$, the
 expected complete-data log-likelihood is, row by row, a Gaussian with precision
@@ -217,7 +194,7 @@ outlier gets a large variance and stops pulling the fit.
 
 \paragraph{E-step: leave-one-out residuals.} The probability that row $j$ is an outlier compares how
 well the \emph{other} rows predict it under each hypothesis. For the Gaussian model
-$y\sim\N(0,S)$, $S=K+{\rm diag}(u)+X\Lambda X\T$, the leave-one-out prediction is exact and cheap in
+$y\sim\N(0,S)$, $S=RKR\T+{\rm diag}(u)+X\Lambda X\T$, the leave-one-out prediction is exact and cheap in
 terms of $S^{-1}$:
 \begin{equation}
 r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
@@ -225,17 +202,17 @@ r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
 \end{equation}
 where $w_j$ is the variance of the prediction of the signal. Then
 \begin{equation}
-\gamma_j=\frac{\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon)\,\N(r_j;0,w_j+v_j)+\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}.
+\gamma_j=\frac{\epsilon_j\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon_j)\,\N(r_j;0,w_j+v_j)+\epsilon_j\,\N(r_j;0,w_j+v_j+o_j^2)}.
 \label{eq:estep}
 \end{equation}
-Both steps are iterated until $\gamma$ stops changing (a few iterations in the tests).
+Both steps are iterated from $\gamma=0$ until $\gamma$ changes by less than $10^{-3}$ (at most 20 iterations).
 
 \begin{physics}
 Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value
-it is given. The posterior-mean residual of a spike is then small, and the spike looks like signal.
-The first implementation used that residual and missed a $12\sigma$ spike ($\gamma=0.005$); with the
-leave-one-out residual the same spike gets $\gamma=0.92$. The question the E-step must ask is ``would
-the other transits have predicted this value?'', which is the leave-one-out question.
+it is given. The posterior-mean residual of a spike is then small, and the spike looks like signal: a
+$12\sigma$ spike gets $\gamma=0.005$ from it, and $\gamma=0.92$ from the leave-one-out residual. The question
+the E-step must ask is ``would the other transits have predicted this value?'', which is the leave-one-out
+question.
 \end{physics}
 
 \paragraph{The likelihood reported.} Each row's Gaussian leave-one-out factor is swapped for its
@@ -248,110 +225,98 @@ For independent rows (no signal, no nuisance) this is exact. With a Gaussian pro
 approximation, which the tests compare with the brute-force sum over all $2^9$ configurations of a
 9-row light curve: they agree to $10^{-4}$ nats, and the injected spike gets $\gamma=1.00$.
 
-\paragraph{Cost, and the screen.} The diagonal of $S^{-1}$ costs $n$ solves, so the EM runs only where
-it matters: at the best candidates (the refine of D4). In the screen the probabilities $\gamma$ are held
-fixed and the correction of Eq.~\ref{eq:mixll} uses the posterior-mean residual
-$\hat e_j=u_j[S^{-1}y]_j$, which needs no diagonal; it only ranks frequencies, and the refine
-recomputes with leave-one-out residuals.
+\paragraph{With $\gamma$ held fixed.} The diagonal of $S^{-1}$ costs $n$ solves. Where the likelihood is
+evaluated many times at nearby parameters (the Newton steps of the amplitude's Laplace integral,
+Chapter~\ref{ch:b5_evidence}), the EM runs once and $\gamma$ is then held fixed: Eq.~\eqref{eq:mixll} is evaluated
+with the posterior-mean residual $\hat e_j=u_j[S^{-1}y]_j$ in place of $r_j$ (and $w_j=0$), which needs no
+diagonal and is also exact for independent rows.
 
-\paragraph{What the mixture does and does not bound.} Fig.~11 of the misspecification note shows
-the weight of a row. A test checks the behaviour that matters: when a spike grows from $12\sigma$ to
-$40\sigma$, it costs a Gaussian model more than 100 nats more, the mixture about 7, the logarithmic
-growth of the broad Gaussian component. A uniform outlier component would bound it completely; the broad
-Gaussian is kept because it is smooth and its width is a physical parameter.
+\paragraph{What the mixture does and does not bound.} When a spike grows from $12\sigma$ to $40\sigma$, it
+costs a Gaussian model more than 100 nats more, the mixture about 7: the logarithmic growth of the broad
+Gaussian component. A uniform outlier component would bound it completely; the broad Gaussian is kept because
+it is smooth and its width is a physical parameter.
 
-\begin{codebox}
-\code{star\_inference/noise\_models.py}: \code{StarNoise} (the provisional per-star excess, a
-\code{JitterPrior}, additive or relative; off by default) and \code{fit\_noise(make\_solver, y, sigma, band,
-star, instrument, t, X, prior\_var, gamma, position, G)}, which takes the instrument's error scale, jitter (or
-jitter map), outlier rate and width from an \code{InstrumentModel} (Sec.~\ref{sec:levels}), marginalises the
-excess if there is one, and runs the EM (or uses a fixed $\gamma$).
-\code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
-nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
-\code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
-$2^9$ comparison, spike detection and saturation, the jitter posterior. The simulator gained
-\code{simulation.systematics.SkyJitter}, a jitter that varies smoothly over the sky, for later tests of a
-jitter map.
-\end{codebox}
+\section{One evaluation, in order}\label{sec:order}
+One call of the likelihood for a class $z$ at $(\theta,\sigma)$, as the code runs it:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item subtract the instrument's drift; form the instrument's variance $s_b^2\sigma_j^2+j^2$, the outlier
+  widths and rates (inputs, per star);
+\item for each value of the excess $x$ on its grid (one value, $0$, by default), in parallel:
+  \begin{enumerate}[itemsep=0pt]
+  \item build the class's kernel $k_\theta$ and the multiband solver with variance $v$ (or $u$);
+  \item no outliers: one Woodbury evaluation, Eq.~\eqref{eq:marginal}; with outliers: the EM of
+    Sec.~\ref{sec:em}, or one evaluation at a fixed $\gamma$;
+  \end{enumerate}
+\item sum over the excess grid with its prior weights.
+\end{enumerate}
+Which branch runs depends only on per-star constants (are there outliers, is $\gamma$ given), so it is
+decided before compilation.
 
-% M6.2 step 1 (move): archive/likelihood.tex §10, verbatim
 \section{JAX: one code path for CPU and GPU}\label{sec:jax}
-
-The likelihood of the previous sections is written in JAX (M5.4d): the Gaussian processes are tinygp's
-quasiseparable kernels ($\mathcal{O}(n)$ like celerite, but pure JAX), and the Woodbury step, the multiband
-reduction and the outlier EM are \code{jax.numpy}. The same functions run on CPU here and on GPU on the
-cluster, and can be compiled (\code{jit}), batched over grid cells or stars (\code{vmap}) and
-differentiated (\code{grad}), which the evidences use: full grids of every class on GPU instead of the
-screen and refine of the M5 design (D4, retired), and the amplitude's Laplace step by exact derivatives.
+The likelihood is written in JAX: the Gaussian processes are tinygp's quasiseparable kernels
+($\mathcal{O}(n)$ like celerite, but pure JAX), and the Woodbury step, the multiband reduction and the outlier
+EM are \code{jax.numpy}. The same functions run on CPU and on GPU, and can be compiled (\code{jit}), batched
+over grid cells or stars (\code{vmap}, \code{lax.map}) and differentiated (\code{grad}, \code{jvp}), which the
+evidence uses: full grids of every class on GPU, and the amplitude's Laplace step by exact derivatives.
 celerite2's own JAX interface was not an option: its compiled operations are registered for the CPU only
 and have no batching rule.
 
 What stays numpy are the per-star constants: the transit times and their index, the nuisance columns and
 their prior, the instrument's outlier rates. They enter the compiled functions as constants, so the
-choices that depend on them (whether there are outliers at all, whether $\gamma$ is given) are ordinary
-Python branches, and everything that varies within a star's fit (the kernel's parameters, the amplitude,
-the jitter, the outlier probabilities) is traced. The outlier EM runs as a \code{lax.while\_loop} with the
-same stopping rule as before (a change of $\gamma$ below $10^{-3}$, at most 20 iterations); the jitter grid
-is a \code{vmap}. JAX's 64-bit mode is on whenever the inference package is imported.
+choices that depend on them are ordinary Python branches, and everything that varies within a star's fit
+(the kernel's parameters, the amplitude, the excess, the outlier probabilities) is traced. The outlier EM runs
+as a \code{lax.while\_loop}; the excess grid is a \code{vmap}. JAX's 64-bit mode is on whenever the inference
+package is imported.
 
 \begin{codebox}
-\code{star\_inference/marginal\_likelihood.py} (\code{GPSolver}, \code{DiagonalSolver},
-\code{marginal\_loglike}), \code{multiband.py}, \code{noise\_models.py}, \code{signal\_models.py}: JAX.
-The tests compare every function with dense numpy matrices as before (multiband reduction and Woodbury to
-$10^{-10}$, the EM against brute-force sums), and \code{tests/test\_signal\_models.py} checks that a class's
-likelihood compiles, batches over its parameters and has the gradient of finite differences. Studies
-09--11 reproduce their cached $\Lambda$ (Sec.~\ref{sec:noise_results} and after).
+\textbf{Modules.} Four, in the order a call goes through them:
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+module & what it holds \\
+\midrule
+\code{noise\_models} & \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, prior\_var, gamma, ...)}:
+  the entry point, Sec.~\ref{sec:order}; the EM (\code{\_fit\_one}); \code{StarNoise}, \code{JitterPrior} (the excess) \\
+\code{signal\_models} & each class's kernel; \code{solver\_factory(model, theta, sigma, t, band, ratio)}, which
+  turns a variance into a solver \\
+\code{multiband} & \code{MultibandSolver}, Eqs.~\eqref{eq:combine}--\eqref{eq:mbinverse}; \code{transit\_index} \\
+\code{marginal\_likelihood} & the \code{Solver} protocol (\code{apply\_inverse}, \code{log\_det}); \code{GPSolver},
+  \code{DiagonalSolver} (the constant class); \code{marginal\_loglike(solver, y, X, prior\_var, diagonal)}, Woodbury,
+  returning $\log p$, $M^{-1}b$, $M^{-1}$, $S^{-1}y$ and, when asked, ${\rm diag}\,S^{-1}$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The caller is \code{class\_evidence.StarData.loglike} (Chapter~\ref{ch:b5_evidence}). The \code{Solver} protocol
+is the seam: anything that applies $C^{-1}$ and knows $\log\det C$ can carry the columns and the EM.
+
+\textbf{Tests.} \code{test\_marginal\_likelihood}: Woodbury and the multiband reduction against dense
+$3n\times3n$ matrices to $10^{-10}$ (missing bands, a zero ratio, shuffled rows, one band gives the ordinary GP),
+the coefficient posterior, the $\tfrac12\log v$ limit. \code{test\_noise\_models}: the Gaussian limit, exactness
+for independent rows, the brute-force $2^9$ comparison, spike detection and saturation, the excess posterior.
+\code{test\_signal\_models}: every class's likelihood compiles, batches and has the gradient of finite differences.
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The entry point of the likelihood is \code{noise\_models.fit\_noise}: a reader looking for ``the
+  likelihood'' finds it in a module named after the noise, together with an object-level term (\code{StarNoise}).
+  Proposed: a module \code{star\_likelihood} with \code{fit\_noise} (renamed, e.g.\ \code{star\_loglike}) and the EM;
+  \code{StarNoise} stays with the noise, or retires after the miscalibration study (DP15).
+\item The fixed-$\gamma$ branch is still documented as ``the cheap screen of design D4''; the screen is retired
+  and the branch now serves the Laplace step (D5). Update the docstrings.
+\item \code{marginal\_loglike(diagonal=True)} applies $S^{-1}$ to the $n\times n$ identity: $n$ solves and an
+  $n\times n$ array per EM step. Fine at $n\approx200$ on CPU; on GPU, batched over cells, it is likely the
+  memory and time peak. A selected inversion for the quasiseparable kernel would give the diagonal in $\mathcal
+  O(n)$. Measure first (M5d profiling).
+\item The band ratios are a constant $(1,1.4,0.8)$, written in \code{class\_evidence.StarData} and in
+  \code{simulation.waveforms}, not tied to $T_{\rm eff}$ as the model says: one constant, two holders. The
+  $T_{\rm eff}$ dependence comes with the population.
+\item The pre-evidence likelihoods sit in the same subpackage: \code{gaussian\_process\_likelihood} (celerite2
+  grids), \code{sinusoid\_likelihood}, \code{nuisance\_regressors}, \code{grid\_posterior}, \code{priors} (a $\numax$
+  prior on a frequency grid), and the spectral tools \code{periodograms}, \code{bandpowers}, \code{window\_function},
+  \code{frequency\_grid}. They serve studies 01--11 and \code{validation/monte\_carlo}. Proposed for M6.5: the
+  spectral tools to their own subpackage (\code{spectral/}; the window is used by B1), the pre-evidence likelihoods
+  frozen with the studies that use them (a \code{legacy/} subpackage, or retired with those studies' caches),
+  leaving \code{star\_inference/} with the likelihood, the evidence and the pipeline only.
+\end{itemize}
 \end{codebox}
-
-
-% M6.2 step 1 (move): archive/seismology.tex §4, verbatim
-\section{Algorithms, and what each assumes}\label{sec:algos}
-
-All methods below compute a score on a grid of trial frequencies with spacing $1/(5T)$, from
-$10^{-3}$ to $0.4$\,d$^{-1}$ ($\approx$\nFreq\ points), and take the maximum. They differ in the model
-the score assumes.
-
-\paragraph{1. Periodogram = sinusoid least squares.} The generalised Lomb--Scargle periodogram is the
-profile likelihood of the model \emph{one sinusoid plus white noise}:
-$\log L(\nu) = \tfrac12[\chi^2_0-\chi^2(\nu)]$. It is exact and fast (\costLSms\,ms per star here; the
-NUFFT-based \code{nifty-ls} is faster still), and it is the right tool for coherent pulsators. For a
-stochastic mode it is misspecified: whatever the sinusoid does not fit is treated as white noise, so
-the likelihood differences are absurdly large (hundreds) and its peaks are sharp and overconfident
-(Fig.~\ref{fig:onestar}, top). Prewhitening (fit, subtract, repeat) extends it to several modes.
-
-\paragraph{2. GP, one damped oscillator.} A celerite SHO kernel at the trial frequency, with $Q$
-profiled over $\{5,20,80\}$ and the variance set from the data. This is the correct model for one
-stochastically excited mode: the likelihood accounts exactly for the irregular sampling and for the
-mode's finite coherence. ``Aliasing'' does not exist inside a likelihood, but the data remain
-ambiguous, so the likelihood surface is multimodal (Fig.~\ref{fig:onestar}, middle). Its key property
-is calibration: competing peaks differ by a few units of $\log L$, which is what makes priors usable.
-
-\paragraph{3. GP, seismic template.} The kernel is the whole solar-like pattern for a trial $\numax$:
-SHO modes at $\numax$ and $\numax\pm\Delta\nu(\numax)$ from the scaling relation (amplitude ratios
-0.7), plus a granulation term at the Kallinger et al.~(2014) frequency. This bakes physics into the
-covariance: a window alias produces a spacing that does not match $\Delta\nu(\numax)$, except near the
-crossings of Fig.~\ref{fig:aliasdnu}, so it is penalised. Cost: \costEvalGPSus\,$\mu$s per likelihood,
-\costGPSs\,s per star.
-
-\paragraph{4. Priors on $\numax$.} Given $L$ and $T_{\rm eff}$ from Gaia (parallax, $G$, BP/RP
-spectra), Eq.~\eqref{eq:scaling} with $R^2\propto L/T_{\rm eff}^4$ predicts
-\begin{equation}
-\numax\propto \frac{M\,T_{\rm eff}^{3.5}}{L}.
-\end{equation}
-The unknown mass (0.8--2\,$M_\odot$ for most giants) dominates the error, so $\sigma(\log\numax)
-\approx0.1$--0.2\,dex is realistic. A prior multiplies the likelihood grid; it costs nothing, and it
-can even \emph{reduce} cost by restricting the grid. Other priors: the population distribution of
-$\numax$ (learned hierarchically, see the first note), amplitude--$\numax$ and Q--$\numax$ relations,
-and consistency between $G$, BP and RP amplitudes.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=\textwidth]{s05_single_star.pdf}
-\caption{One toy luminous giant ($\numax=1\uHz$, $Q=30$, S/N\,=\,4) at the ecliptic (left) and at high
-latitude (right): $\log L$ against trial $\numax$ for the three methods (blue), and with a 0.2\,dex
-prior centred 0.08\,dex off the truth (red dashed; triangle = maximum). Dotted: the three true modes.
-The periodogram is a single overconfident spike; the GP surfaces are broad and multimodal within a
-few units of $\log L$, where a prior can act.}
-\label{fig:onestar}
-\end{figure}
-
