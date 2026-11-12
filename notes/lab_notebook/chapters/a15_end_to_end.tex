@@ -9,3 +9,31 @@ The first run file to files.
 \end{itemize}
 \textbf{Studies:} 17
 \end{todo}
+
+% moved from chapter B7 (M6.2): archive/likelihood.tex §11, the first end-to-end run (study 17), verbatim; edited when this chapter is written
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{p01_pipeline_run.pdf}
+\caption{The pipeline end to end on a self-challenge set of \prNStars\ stars drawn from the inference's own model
+(study 17). (a) True against assigned class (largest probability, equal class weights). (b) $\numax$ of the
+true solar-like stars: posterior median and 16--84\,\% interval against the truth. (c) Seconds per star in one
+worker process.}
+\label{fig:pipelinerun}
+\end{figure}
+
+\paragraph{A first end-to-end run} (study 17, M5.5c). \prNStars\ stars from a self-challenge set that matches the
+inference's model (\code{matching\_inference}) went file to files with the default cells (\prCellsSolar\ solar-like, \prCellsMode\ one-mode cells per star):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Classes} (Fig.~\ref{fig:pipelinerun}a): \prCorrect\ of \prNStars\ assigned to their true class. All constant and
+  all solar-like stars are right; of the one-mode stars, \prConfModeMode\ are assigned one mode, \prConfModeConstant\ constant
+  and \prConfModeSolar\ solar-like. The one-mode stars called constant have amplitudes of 0.14--0.5 times the noise
+  (and one red-noise star at 1.0), where the data cannot tell a mode from nothing; their probabilities say so
+  (0.4--0.9 for the constant class, not 1).
+\item \textbf{$\numax$} (b): \prSolarDetected\ of \prSolarTrue\ solar-like stars detected; median error \prNumaxDex\,dex; the 16--84\,\%
+  interval holds the truth for \prCoverage\ of them (0.68 expected; a test of calibration with 14 stars is weak).
+\item \textbf{Cost} (c): \prSecondsMedian\,s per star in the median (\prSecondsMax\,s at most), in a worker process using about
+  1.7 cores, so about 400 core-seconds per star with the 42 nuisance columns and the $\numax$ tail. For $10^8$
+  stars that is out of reach on CPUs: the GPU batching of M8 is required, not optional.
+\end{itemize}
+
+

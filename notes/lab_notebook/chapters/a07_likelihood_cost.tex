@@ -10,3 +10,58 @@ Can the M5 likelihood afford full grids? The screen-and-refine design and its re
 \end{itemize}
 \textbf{Studies:} 08
 \end{todo}
+
+% moved from chapter B7 (M6.2): archive/likelihood.tex §12 (the cost on celerite2 and the screen-and-refine of D4), verbatim; edited when this chapter is written
+\section{What it costs}\label{sec:cost}
+
+The numbers of this section were measured in M5.1 with the celerite2 implementation on one CPU core, to
+size the screen and refine of design D4; they are kept as the record of that decision. With the move to
+JAX and full grids on GPU (Sec.~\ref{sec:jax}) D4 is retired, and the cost that matters is the throughput
+of batched evaluations on the cluster.
+
+Study~08 times one evaluation on Gaia DR4 epochs of \likNTransit\ transits (median), with the
+solar-like template kernel (four SHO terms):
+\begin{center}
+\small
+\begin{tabular}{lr}
+\toprule
+evaluation & time [$\mu$s] \\
+\midrule
+G only (celerite2) & \likUsSingle \\
+three bands, exact reduction & \likUsMulti \\
+three bands + 6 nuisance columns & \likUsSix \\
+three bands + 12 columns & \likUsTwelve \\
+three bands + 24 columns & \likUsTwentyFour \\
+three bands + 42 columns (blend harmonics per FoV and band) & \likUsFortyTwo \\
+\bottomrule
+\end{tabular}
+\end{center}
+The three bands cost about as much as one: the reduction is one GP on the transits, plus sums over
+rows. Each nuisance column adds a solve.
+
+The two-stage evaluation of the M5 design (D4) then costs, per star on one core:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{screen}: \likNFreq\ trial frequencies $\times$ 3 GP classes, no columns: \likScreenS\,s;
+\item \textbf{refine}, ``full'' (5 candidates $\times$ 21 frequencies $\times$ 6 $Q$ $\times$ 9 $\Delta\nu$
+  $\times$ 5 amplitude evaluations, \likRefineEvalsFull\ evaluations): \likTotalSFullZero\,s in total
+  without columns, \likTotalSFullFortyTwo\,s with 42: over the 2\,s budget;
+\item \textbf{refine}, ``lean'' (3 candidates $\times$ 11 frequencies $\times$ 6 $Q$ $\times$ 5 $\Delta\nu$
+  $\times$ 3 amplitude evaluations, \likRefineEvalsLean\ evaluations): \likTotalSLeanZero\,s without
+  columns, \likTotalSLeanTwelve\,s with 12, \likTotalSLeanFortyTwo\,s with all 42.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{l01_likelihood_cost.pdf}
+\caption{Left: one likelihood evaluation against the number of nuisance columns. Right: seconds per
+star for the screen and the two refine sizes; dotted: the 2\,s budget.}
+\label{fig:cost}
+\end{figure}
+
+\begin{takeaway}
+The lean refine fits the budget with every nuisance column, including the blend harmonics for every
+star (\likTotalSLeanFortyTwo\,s). Its resolution is enough if a peak of width $\approx1/T$ is sampled
+by 11 points at spacing $1/(5T)$ and $\Delta\nu$ by 5 values; that is checked against the full grid
+when the evidences are built (M5.4). For the open question of the M5 design (blend terms for every
+star or only IPD-flagged ones), the cost difference is $\approx$0.6\,s per star.
+\end{takeaway}
