@@ -162,7 +162,7 @@ model replaces them with measured numbers after E2.
 
 | # | experiment | resources | what it settles |
 |---|---|---|---|
-| E0 | **Environment smoke test**: JAX sees the GPU, float64 on, one star's evidences match the CPU result to 1e-8 | 1 A100 MIG slice or 1 H200, 15 min | the prepared environment works; GPU and CPU agree |
+| E0 | **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 H200 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
 | E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 H200, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
 | E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 H200, 1–2 h; repeated on 1 H100 and 1 A100 (1 h each) | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
@@ -235,6 +235,8 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
 - 2026-11-11: proposed (after the documentation refactor, M6).
 - 2026-11-11: revised with your answers: Slurm arrays, no process pool (D1); resource policy (D10); H200 by
   default; experiments E0–E5; capacity in `cluster_resources.md`.
+- 2026-11-12: E0 prepared: the `environment_report` task, stages with environment variables, the E0 run and its
+  runbook; the run's graph passes end to end on the laptop's CPU.
 - 2026-11-12: M5d.3 on CPU: `star_likelihood` (moved), masks in the solver, Woodbury and EM, `batched_evidence`
   (pack, class grids of many stars in one call), `analyse_set(batch=)`; equal to one star at a time to 1e-8 nats;
   8 stars on this laptop's CPU: 92 s batched vs 126 s one at a time.

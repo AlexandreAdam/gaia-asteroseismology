@@ -12,8 +12,9 @@ A pipeline run is the stage graph
   p}``: a clean-layout file), ``grid`` (the cells' options, as in ``run_pipeline``), ``batch`` (stars per compiled call: the GPU path; 0 one
   star at a time). The pipeline version is the code id.
 * ``pipeline_merge``: ``merge_pipeline_outputs`` over every shard, in order; fails naming missing shards.
-* ``pipeline_summary``: what travels back: the estimates file, the truth file if there is one, and
-  ``summary.json`` (stars per status, seconds per star, class counts).
+* ``pipeline_summary``: what travels back: the estimates file, the truth file if there is one, the JSON files of
+  the stages in ``config["include"]`` (prefixed by the stage), and ``summary.json`` (stars per status, seconds per
+  star, cells per class).
 
 Symbols
 -------
@@ -112,6 +113,9 @@ def pipeline_summary(ctx):
     shutil.copy(merged / "estimates.h5", ctx.output_dir / "estimates.h5")
     if "set" in ctx.config and (ctx.inputs[ctx.config["set"]] / "truth.h5").exists():
         shutil.copy(ctx.inputs[ctx.config["set"]] / "truth.h5", ctx.output_dir / "truth.h5")
+    for name in ctx.config.get("include", []):                 # small JSON outputs of other stages
+        for f in ctx.inputs[name].glob("*.json"):
+            shutil.copy(f, ctx.output_dir / f"{name}_{f.name}")
     lf = read_likelihoods(merged / "likelihoods.h5")
     status, counts = np.unique(lf.stars["status"].astype(str), return_counts=True)
     sec = lf.stars["seconds"]

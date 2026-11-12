@@ -21,6 +21,7 @@ code                math        meaning
 ``stages``          —           names of the stages to include (default: all)
 ``indices``         —           stage → the indices to run (default: all)
 ``max_concurrent``  K           optional cap on concurrent array tasks (``%K``), from resources
+``environment``     —           literal environment variables of the job, from resources
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D9; docs/cluster_workflow_pattern.md, "A run is data".
@@ -49,6 +50,7 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
             continue
         resources = dict(s.resources)
         cap = resources.pop("max_concurrent", None)
+        env = resources.pop("environment", {})
         idx = indices.get(s.name, range(s.count))
         slurm = {"tasks": 1, **resources}
         if s.count > 1:
@@ -68,4 +70,6 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
         }
         if not jobs[s.name]["runtime_environment"]:
             del jobs[s.name]["runtime_environment"]
+        if env:
+            jobs[s.name]["environment"] = dict(env)
     return jobs

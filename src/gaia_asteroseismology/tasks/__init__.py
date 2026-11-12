@@ -10,6 +10,7 @@ provenance    code id, dependency hash, done markers
 runner        one index of one stage: skip if done, run, record
 builtin       the package's small tasks (echo, gather), registered on first use
 pipeline      the pipeline as tasks: set, shards, merge, summary
+diagnostics   what JAX sees on the machine, and device–CPU agreement
 __main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``
 """
 from .registry import TaskContext, get_task, task

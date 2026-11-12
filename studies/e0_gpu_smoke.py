@@ -1,0 +1,68 @@
+"""
+E0: the first run on the cluster: does the environment work, and does a GPU give the CPU's evidences?
+
+Not a study of the model (no lab-notebook chapter of its own; its result goes into the profiling chapter, M5d.4):
+an infrastructure check, run through the jobs layer (design/M5d_compute.md, experiment E0). The run:
+
+  env       environment_report on one GPU: JAX's versions, backend and devices, 64-bit mode, the device's
+            memory; class grids of 3 synthetic stars on the GPU and on the CPU, their largest difference
+            (must be ≤ 1e-6 nats; ≈ 1e-10 expected). The run stops here if the environment is wrong.
+  set       a self-challenge set of 8 stars drawn from the inference's own model (CPU)
+  shards    the pipeline on the set in 2 shards of 4 stars, each batched in one compiled call on one GPU
+  merge     the two shards into the set's estimates and likelihood files (CPU)
+  summary   estimates, truth, environment.json and summary.json: what comes back
+
+Usage (on the laptop, with autoslurm's development version and a machine profile for the cluster):
+
+    gaia-seismo-jobs plan studies/e0_gpu_smoke.py --machine <profile>
+    gaia-seismo-jobs submit e0-gpu-smoke
+    gaia-seismo-jobs status e0-gpu-smoke [--logs]
+    gaia-seismo-jobs fetch e0-gpu-smoke
+    gaia-seismo-jobs figures studies/e0_gpu_smoke.py
+
+``run(local=True)`` is the same graph on CPUs with a tiny grid, for tests on the laptop.
+"""
+import json
+
+from gaia_asteroseismology.tasks import Run, Stage
+
+NAME = "e0-gpu-smoke"
+
+GPU = {"partition": "gpuxl", "constraint": "h200", "gres": "gpu:1", "cpus_per_task": 12, "mem": "100G",
+       "time": "00:30:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}      # the cluster's default partition
+
+MEDIUM_GRID = {"solar": {"ln_step": 0.02, "tail_step": 0.05}, "mode": {"ln_step": 0.6}}
+TINY_GRID = {"solar": {"width": 2.0, "ln_step": 0.08, "n_linewidth": 2, "n_dnu_factor": 3, "tail_step": 0.3},
+             "mode": {"ln_step": 1.2, "oversample": 0.25}}
+
+
+def run(local: bool = False) -> Run:
+    gpu, cpu = ({}, {}) if local else (GPU, CPU)
+    grid = TINY_GRID if local else MEDIUM_GRID
+    n_stars = 4 if local else 8
+    return Run(NAME, (
+        Stage("env", "environment_report", {"require_gpu": not local, "n_stars": 2 if local else 3},
+              resources=gpu),
+        Stage("set", "self_challenge_set", {"preset": "matching_inference", "n_stars": n_stars, "seed": 1700},
+              resources=cpu),
+        Stage("shards", "pipeline_shard", {"input": {"stage": "set"}, "grid": grid, "batch": n_stars // 2},
+              count=2, resources=gpu, depends_on=("set", "env")),
+        Stage("merge", "pipeline_merge", resources=cpu, depends_on=("shards",)),
+        Stage("summary", "pipeline_summary", {"merge": "merge", "set": "set", "include": ["env"]},
+              resources=cpu, depends_on=("merge", "set", "env")),
+    ), description="E0: environment, device-CPU agreement, a small batched pipeline run on GPUs")
+
+
+def figures(summary_dir):
+    """No figure: print what E0 settles."""
+    env = json.loads((summary_dir / "env_environment.json").read_text())
+    summary = json.loads((summary_dir / "summary.json").read_text())
+    agree = env["agreement"]
+    print(f"code {env['code_id']} on {env['host']}: JAX {env['jax']} ({env['backend']}: {', '.join(env['devices'])}),"
+          f" float64 {env['x64']}")
+    print(f"device vs CPU: max |Δ log L| = {agree['max_abs_diff']:.2e} nats; "
+          f"{agree['seconds_device']:.1f} s on the device, {agree['seconds_cpu']:.1f} s on the CPU "
+          f"({agree['n_stars']} stars, cells {agree['cells']})")
+    print(f"pipeline: {summary['n_stars']} stars, status {summary['status']}, "
+          f"seconds per star {summary['seconds_per_star']}, cells {summary['cells_per_class']}")

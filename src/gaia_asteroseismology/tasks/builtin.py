@@ -3,6 +3,7 @@
 * ``echo``: writes ``{index, count, config}`` to ``<index>.json``; the smallest task, for tests and smoke runs.
   ``config["fail_once"]`` lists indices that fail on their first attempt (a transient failure, for tests of
   resubmission).
+* ``environment_report`` (``diagnostics``): what JAX sees, and device–CPU agreement (E0).
 * the pipeline's tasks (``pipeline``): ``self_challenge_set``, ``pipeline_shard``, ``pipeline_merge``,
   ``pipeline_summary``.
 * ``gather``: reads every ``<index>.json`` of the stages it depends on and writes their list to
@@ -57,4 +58,4 @@ def gather(ctx):
     return {"n": len(items)}
 
 
-from . import pipeline  # noqa: E402,F401  (registers the pipeline's tasks)
+from . import diagnostics, pipeline  # noqa: E402,F401  (registers their tasks)
