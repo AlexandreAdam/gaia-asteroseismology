@@ -1,47 +1,13 @@
 \chapter{Signals}\label{ch:b2_signals}
 
-\begin{todo}
-Stars as sums of damped oscillators; the space of models \((\nu,\Gamma,\sigma)\) and its edges; the solar-like template and the scaling relations; the classes and what is left out.
+What a star's variability looks like to the model: every signal is a sum of stochastically driven damped
+oscillators, a Gaussian process whose covariance is fixed by where each oscillator's poles sit. This chapter
+starts with the stars (what solar-like oscillations are, and which of them Gaia can see), then gives the one
+object everything is built from, a single mode $(\nu,\Gamma,\sigma)$, the template of solar-like oscillations
+built from three of them, and the classes the model compares. How a class's signal enters the likelihood is
+Chapter~\ref{ch:b4_likelihood}; its prior and evidence, Chapter~\ref{ch:b5_evidence}.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item seismology §1--2 (primer; what DR4 brings)
-\item main §5.1--5.2 (the toy oscillators)
-\item evidence §2 (space of models), §4 (classes), §5 (overlaps)
-\item likelihood §9 (signal models)
-\end{itemize}
-\textbf{Code:} stars/, simulation/waveforms, star\_inference/signal\_models
-\end{todo}
-
-% moved from misspecification.tex §2.3 via chapter B0 (M6.2); edited when this chapter is written
-\section*{Moved in: the simulator's components (study 07's description)}
-\paragraph{Signal classes.} The class $z_n\sim{\rm Cat}(\pi)$ picks the signal $s_n(t)$:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \code{solar\_like}: a Gaussian process with kernel
-  \begin{equation*}
-  k(\tau)=\sum_{j=-1}^{1}k_{\rm SHO}(\tau;\numax+j\Delta\nu,Q,a_j)+k_{\rm SHO}(\tau;\nu_{\rm gran},1/\sqrt2,a_{\rm g}),
-  \end{equation*}
-  $Q\sim\log\mathcal{U}(5,100)$, central-mode rms $a_0=A_n$, $a_{\pm1}=0.7A_n$, $a_{\rm g}=0.5A_n$;
-\item \code{mode} (called \code{sho} when these sets were drawn): one SHO term of rms $A_n$, period
-  $\log\mathcal{U}(5,500)$\,d and $Q\sim\log\mathcal{U}(0.5,10^4)$, unphysical values included;
-\item \code{sinusoid}: $\sum_{k=1}^{K}A_k\sin(2\pi\nu_kt+\phi_k)$, $K\in\{1,2,3\}$: coherent, $Q\to\infty$;
-\item \code{long\_period}: red noise (an SHO with $Q=1/\sqrt2$, period $\log\mathcal{U}(50,1000)$\,d, rms
-  $3A_n$), plus a coherent sinusoid half of the time;
-\item \code{constant}: $s_n=0$.
-\end{itemize}
-Since M5.4b the model's classes are \code{solar\_like}, \code{mode} (one mode in frequency, linewidth and
-rms, drawn from a broad generator) and \code{constant}; \code{sinusoid} and \code{long\_period} are kept as
-misspecified signals (\code{notes/archive/evidence.tex}). The sets of this note were drawn before; their one-SHO
-stars are relabelled \code{mode}, and the sets are redrawn with the new generator in M5.6.
-Amplitudes follow the learned relation of the population half,
-\begin{equation}
-\log_{10}A_n=\log_{10}A_0+b\log_{10}(\numax/\mu{\rm Hz})+c\log_{10}(T_{\rm eff}/5934\,{\rm K})+\N(0,0.1^2),
-\end{equation}
-started from the Kepler giant fit $A_0=860$\,ppm, $b=-0.71$, $c=-0.8$ (Mosser et al.\ 2012).
-
-% M6.2 step 1 (move): archive/seismology.tex §1-2, verbatim
-\section{Asteroseismology in one section}\label{sec:intro}
-
+\section{Pulsating red giants, in brief}\label{sec:primer}
 \subsection{Two kinds of pulsating stars}
 \emph{Classical pulsators} (Cepheids, RR~Lyrae, $\delta$~Scuti, $\gamma$~Doradus, Miras) are
 self-excited heat engines: a few modes grow to large, nearly constant amplitude and the light curve
@@ -52,7 +18,7 @@ its power spectrum is a Lorentzian of width $\Gamma = 1/(\pi\tau)$. A stochastic
 oscillator is exactly the \code{celerite} SHO kernel, which is why Gaussian processes are the natural
 language for these stars.
 
-\subsection{The solar-like spectrum}
+\subsection{The solar-like spectrum}\label{sec:slspectrum}
 Figure~\ref{fig:kepler}a--b shows the anatomy, for a synthetic red giant as Kepler would see it.
 \begin{itemize}[itemsep=2pt]
 \item \textbf{Granulation background}: red noise from surface convection, roughly Harvey profiles
@@ -103,7 +69,7 @@ amplitudes growing to tens of mmag. The long-known sequences of semi-regular var
 small-amplitude red giants in the period--luminosity diagram are radial orders of these oscillations
 (Mosser et al.~2013; Stello et al.~2014; Yu et al.~2020).
 
-\section{What Gaia DR4 brings, and what it cannot}\label{sec:gaia}
+\section{What Gaia can see}\label{sec:gaia}
 
 \paragraph{Numbers.} Gaia DR3 already classified $\approx10.5$ million variable sources, including
 $\approx1.7$ million long-period variable candidates. DR4 (expected December 2026) covers 66 months
@@ -141,55 +107,7 @@ samples instead of $\sim$65\,000.
 
 
 
-% M6.2 step 1 (move): archive/main.tex §5.1-5.2, verbatim
-\section{A toy population of damped oscillators}\label{sec:population}
-
-\subsection{One star}
-Each star's light curve is a sum of $N=3$ independent stochastically driven damped harmonic
-oscillators (\code{celerite2} \code{SHOTerm}). Mode $k$ has undamped period $P_k$, quality factor
-$Q_k$ and rms amplitude $a_k$. We use a one-sided spectrum in cycles per day,
-\begin{gather}
-k(\tau) = \int_0^\infty P(f)\cos(2\pi f\tau)\,\dd f, \qquad
-P_k(f) = \frac{4\,S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega^2\omega_0^2/Q_k^2},\\
-\omega=2\pi f,\qquad \omega_0=\frac{2\pi}{P_k},\qquad S_0=\frac{a_k^2}{\omega_0 Q_k},
-\end{gather}
-so that $\int_0^\infty P_k\,\dd f = a_k^2$ (checked numerically). High $Q$ gives a narrow line
-(coherent pulsation); $Q\lesssim1$ gives broad red noise. Light curves are drawn exactly from this
-Gaussian process, and observational noise is white with $\sigma=10$\,mmag.
-
-\subsection{The population law}
-\begin{center}
-\small
-\begin{tabular}{lll}
-\toprule
-quantity & distribution & default \\
-\midrule
-dominant period $P_1$ & log-normal & median 200\,d, $\sigma_{\ln}=0.5$ \\
-overtone ratios $P_k/P_1$ & fixed $\times$ log-normal scatter & $(1, 0.52, 0.35)$, scatter 0.03 \\
-amplitude $a_1$ & log-normal & median 0.15\,mag, $\sigma_{\ln}=0.5$ \\
-amplitude ratios $a_k/a_1$ & fixed & $(1, 0.4, 0.2)$ \\
-quality factors $Q_k$ & log-uniform, independent & $[3, 60]$ \\
-noise & white & 10\,mmag per transit \\
-\bottomrule
-\end{tabular}
-\end{center}
-These defaults are loosely semi-regular / Mira-like; they are illustrative, not fitted to data.
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.9\textwidth]{f08_toy_star.pdf}
-\caption{One toy star at mid latitude. (a) The true light curve and its \toyN\ Gaia epochs.
-(b) Its true spectrum: modes at \toyPone, \toyPtwo\ and \toyPthree\,d. (c) The periodogram of the
-epochs (orange) and its expectation from Eq.~\eqref{eq:expper} (black). Only the strongest mode is
-visible; the rest is buried under power aliased by the window. Dotted lines: multiples of $1/63$\,d.}
-\label{fig:toy}
-\end{figure}
-
-
-
-% M6.2 step 1 (move): archive/evidence.tex §2.1-2.3, verbatim
-\section{The space of models}\label{sec:space}
-
+\section{One mode}\label{sec:space}
 \subsection{One mode, three numbers}
 A stochastically driven damped oscillator (SHO) has a covariance that is a damped cosine. With $\nu$
 the frequency at which it oscillates, $\Gamma$ its linewidth (the full width at half maximum of its
@@ -200,7 +118,7 @@ k(\tau)=\sigma^2\,e^{-\pi\Gamma|\tau|}\Big[\cos(2\pi\nu\tau)+\frac{\Gamma}{2\nu}
 \label{eq:mode}
 \end{equation}
 These are the poles of the oscillator, $s=-\pi\Gamma\pm2\pi i\nu$, and celerite's native form
-(\code{ComplexTerm}, $c=\pi\Gamma$, $d=2\pi\nu$; the same in \code{tinygp} for M9). They map exactly onto
+(\code{ComplexTerm}, $c=\pi\Gamma$, $d=2\pi\nu$). They map exactly onto
 the usual natural frequency $\nu_0$ and quality factor $Q$:
 \begin{equation}
 \nu_0=\sqrt{\nu^2+\Gamma^2/4},\qquad Q=\sqrt{(\nu/\Gamma)^2+\tfrac14}\ \approx\ \nu/\Gamma\ \ (Q\gg1),
@@ -276,82 +194,22 @@ prior-dominated by construction, which gives DP12 a precise definition. In M5b t
 density over $(\log\nu,\log\Gamma)$ instead of class weights; populations (coherent pulsators, irregular
 variables) show up as its modes and edges.
 
-\begin{decision}{the space of models (2026-11-09)}
+
+\subsection{Computing it}
+The likelihood computes every mode with tinygp's quasiseparable \code{SHO} term, from $(\nu_0,Q)$ given by
+\code{pole\_to\_sho} (Eq.~\ref{eq:mode} and below), so one code path serves every $(\nu,\Gamma)$ under \code{jit}:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item A mode is parametrised by $(\nu,\Gamma,\sigma)$: frequency, linewidth, rms (Eq.~\ref{eq:mode}).
-\item Coherent, stochastic and red-noise behaviour are posterior labels of one mode, not classes.
-\item The overdamped oscillator ($Q<\frac12$, beyond the $\nu=0$ edge) is left out: at the edge the model
-  is already red noise with a knee at $\Gamma$, and two real decay rates add a degenerate direction.
-\item The classes are \emph{constant}, \emph{one mode} and \emph{solar-like} (Sec.~\ref{sec:classes}).
-\item Several coherent sinusoids, and red noise with a long secondary period, are left out of the
-  generative model (Sec.~\ref{sec:leftout}). The simulator keeps them to test the model under
-  misspecification; if they turn out to matter, they will be modelled.
+\item $\nu=0$, critically damped red noise: $k=\sigma^2e^{-\pi\Gamma\tau}(1+\pi\Gamma\tau)$, the SHO at
+  $Q=\frac12$, which tinygp computes exactly (its likelihood equals the dense one to $10^{-13}$);
+\item $\Gamma=0$, a coherent signal: $k=\sigma^2\cos2\pi\nu\tau$, taken at $\Gamma_{\rm coh}=10^{-12}$\,d$^{-1}$,
+  a lifetime of $3\times10^{11}$\,d: the kernel differs from the cosine by $\pi\Gamma_{\rm coh}\tau\approx10^{-9}$
+  over a baseline, and its likelihood equals the dense coherent one to $10^{-12}$.
 \end{itemize}
-\end{decision}
+(The simulator's draws use celerite2, whose critically damped term is a perturbation of size
+$\epsilon$; it is set to $10^{-9}$ in \code{SHOMode.term}, an error of $5\times10^{-10}\sigma^2$.)
 
-
-
-% M6.2 step 1 (move): archive/evidence.tex §4-5, verbatim
-\section{The classes}\label{sec:classes}
-
-Numbers come from $2\times10^5$ draws of the default population: luminous giants with $\numax$ between
-0.04 and 3.6\uHz\ (5--95\%), amplitudes between $4\times10^{-4}$ and $1.4\times10^{-2}$ in relative flux,
-a baseline of $\approx$\misMedianBaseline\,d.
-
-\subsection{Constant}\label{sec:constant}
-No signal, $K=0$, no parameters:
-\begin{equation}
-\Z_{\rm const}=\N\big(y;\,0,\,D+X\Lambda X\T\big),
-\end{equation}
-one evaluation. Every other class contains it as its zero-amplitude limit, and evidence ratios are quoted
-relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
-
-\subsection{One mode}\label{sec:onemode}
-\emph{Model.} $K_\theta$ of Eq.~\eqref{eq:mode}, $\theta=(\nu,\Gamma)$ and the rms $\sigma$. It covers
-every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
-stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
-
-\emph{Prior.} $(\nu,\Gamma)$: the simulator's one-mode generator (below), the same for every star, with
-mass on both edges by construction (design D6; decided 2026-11-10, Sec.~\ref{sec:population}). $\sigma$:
-log-normal of width 0.3\,dex about the amplitude relation at the star's non-seismic $\numax$ and $T_{\rm eff}$
-(covering the old simulator's factors of 0.5--3). Population nodes in M5b; Jeffreys' prior
-(Sec.~\ref{sec:jeffreys}) is the alternative for sensitivity runs.
-
-\emph{Change of variables.} The evidence depends on the prior \emph{distribution}, not on the coordinates
-used to write it: a cell's mass is the probability of that region of parameter space, the same in $(\nu,\Gamma)$,
-$(P,Q)$ or $(\ln\nu,\ln\Gamma)$, and the likelihood at a cell is a property of the signal. What is not invariant
-is a rule such as ``flat in $x$'': flat in $\nu$ and log-flat in $P$ are different distributions. The generator is
-one definite distribution (log-uniform in period and in $Q$, with point masses on the edges); its cell
-masses are computed in its own coordinates, so no Jacobian enters: exactly on the edges (ratios of
-logarithms), and for resolved modes as a one-dimensional integral per cell (for each $\nu$ the cell's
-linewidth range is an interval in $\ln Q$). The choice of distribution is what matters, and that is the
-prior-volume question of Sec.~\ref{sec:population}.
-
-\emph{Simulated stars} (M5.4b, \code{waveforms.ModeSignal}, \code{population\_model.ModePopulation}). The
-simulator draws one-mode stars from a fixed broad distribution, which stands for real non-solar variability
-whose distribution we do not know and tests the agnostic prior against it: a regime first (coherent 12.5\%,
-red noise 75\%, resolved 12.5\%, the old simulator's mix of sinusoids, long-period red noise and SHOs), then
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item coherent: $\Gamma=0$, $\nu=1/P$ with $P\sim\logU(5,1000)$\,d, drawn exactly as Gaussian $\cos$ and $\sin$
-  coefficients of variance $\sigma^2$;
-\item red noise: $\nu=0$, the knee's timescale $1/\pi\Gamma\sim\logU(5,1000)$\,d;
-\item resolved: $\nu=1/P$, $Q\sim\logU(1.5,100)$, $\Gamma=\nu/\sqrt{Q^2-\frac14}$ (so $\Gamma\le0.14$\,d$^{-1}$, inside
-  the prior's domain);
-\item $\log\sigma$: the amplitude relation at the star's $\numax$ and $T_{\rm eff}$, with 0.3\,dex scatter.
-\end{itemize}
-Since the inference's default prior is this same generator, the default self-challenge sets are
-drawn from the inference's own prior, as calibrating class probabilities needs (M5.6). Draws from each star's
-own Jeffreys prior (\code{mode\_prior="jeffreys"}, in the self-challenge since they need the star's sampling)
-go with the Jeffreys alternative. The truth files report every class's main mode as its oscillation frequency, its linewidth
-(both in \textmu Hz) and $Q$.
-
-\emph{Integral.} A grid of resolution elements: a coherent row and linewidth rows log-spaced by 0.3 in
-$\ln\Gamma$ from $0.1/\pi T$ to $0.2$\,d$^{-1}$; in each row, $\nu$ from 0 in steps of $\frac12\max(\Gamma,1/T)$.
-About $1.2\times10^4$ cells for $T\approx1900$\,d, most of them at small $\Gamma$ where the line is sharp;
-Laplace in $\sigma$ in each.
-
-\subsection{Solar-like oscillations}\label{sec:solar}
-\emph{Model.} Three radial modes and granulation, in the same parametrisation:
+\section{Solar-like oscillations: the template}\label{sec:solar}
+Three radial modes and granulation, in the same parametrisation as one mode:
 \begin{equation}
 K_\theta=\sum_{j=-1}^{1}k\big(\tau;\,\sigma_j,\ \numax+j\,c\,\Delta\nu_{\rm SR}(\numax),\ \Gamma\big)
 +k\big(\tau;\,0.5\sigma,\ b_1/\sqrt2,\ \sqrt2\,b_1\big),
@@ -361,37 +219,39 @@ granulation the template's $Q=1/\sqrt2$ term with its knee at $b_1(\numax)$: in 
 line $\nu=\Gamma/2$, the boundary of the red-noise wedge (a spectrum flat up to its knee, with no peak). $\Delta\nu_{\rm SR}$ and $b_1$ are the
 scaling relations of \code{stars/solar\_like.py}. Parameters $\theta=(\numax,c,\Gamma)$ and $\sigma$.
 
-\emph{Prior} (the simulator's, given Gaia's $L$ and $T_{\rm eff}$):
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item $\log\numax\mid L,T_{\rm eff}$: the scaling relations with the mass prior, the Gaia errors and the
-  intrinsic scatter, a Gaussian of width $\approx0.12$\,dex, with a broad component for luminosity
-  outliers (they widen it to 0.15);
-\item $\log c\mid\numax$: the population's $\Delta\nu$ differs from the template's $\Delta\nu_{\rm SR}$
-  (Stello et al.) by $\langle\log c\rangle=-0.04$, scatter 0.022\,dex given $\numax$;
-\item $\Gamma\mid\numax$: the simulator's $Q\sim\logU(5,100)$, i.e.\ $\Gamma/\numax$ log-uniform in
-  $[0.01,0.2]$; to become a function of $T_{\rm eff}$ (Sec.~\ref{sec:physical});
-\item $\log\sigma\mid\numax,T_{\rm eff}$: the amplitude relation (Mosser et al.\ 2012 with the Ballot et
-  al.\ factor), Gaussian of width 0.1\,dex.
-\end{itemize}
 
-\emph{Integral.} Four dimensions: $\ln\numax$ over $\pm4\sigma$ of its prior's core and on through its
-outlier tail (Sec.~\ref{sec:tail}), in steps of
-$\max\big(\Gamma/\numax,\,1/(\numax T)\big)/2\ge0.005$ ($\approx450$ values in the core, $\approx1000$ with the tail at
-the 0.01 the grid now uses), five values of $c$
-over $\pm2.5\sigma$, six of $\Gamma$, Laplace in $\sigma$:
-\begin{equation}
-\Z_{\rm SL}=\sum_{i,l,m}w_i^{\numax}\,w_l^{c}\,w_m^{\Gamma}\;\mathcal{L}_{\rm SL}(\nu_{\max,i},c_l,\Gamma_m),
-\qquad\approx1000\times5\times6\times6\approx2\times10^5\ \text{evaluations}.
-\end{equation}
+The simulator (\code{stars/solar\_like.py}) writes the same template with a shared quality factor $Q$ for the
+three modes; the class is parametrised by $\Gamma=\numax/Q$, the central mode's linewidth, so that its prior
+reads in the units of the one-mode class ($\Gamma/\numax$ log-uniform on $[0.01,0.2]$ is the simulator's
+$Q\sim\log\mathcal{U}(5,100)$). Its total variance is $(1+2\cdot0.7^2+0.5^2)\sigma^2$.
 
 \begin{physics}
-The prior on $\numax$ is what makes Gaia seismology possible: \likNTransit\ transits cannot search
-0.04--4\uHz\ blindly at the evidence level, but they can confirm a $\numax$ predicted to 0.12\,dex by the
-luminosity, with the amplitude the relation predicts (0.1\,dex). The solar-like model is the one-mode
-model with these constraints added (modes tied by $\Delta\nu$, a linewidth set by the star, granulation set
-by $\numax$), so comparing the two asks exactly whether the star's variability sits where the scaling
-relations put it.
+Why a shared $Q$ and not a shared linewidth? With a shared $Q$ the side modes' linewidths scale with their
+frequencies ($\pm30$\% at $\numax\approx0.4\uHz$), which is how the simulator draws them, so the model is
+the simulator's. Measured red giants suggest radial modes of one star share a linewidth set by
+$T_{\rm eff}$ more nearly than a $Q$ (Vrard et al.\ 2018); the side modes carry little of the evidence at
+our signal-to-noise, so this is left for when the simulator and the template change together.
 \end{physics}
+
+\section{No signal}\label{sec:constant}
+
+No signal, $K=0$, no parameters:
+\begin{equation}
+\Z_{\rm const}=\N\big(y;\,0,\,D+X\Lambda X\T\big),
+\end{equation}
+one evaluation. Every other class contains it as its zero-amplitude limit, and evidence ratios are quoted
+relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
+
+\section{The classes the model compares}\label{sec:classes}
+The model has three classes: \emph{constant}, \emph{one mode} (Eq.~\ref{eq:mode}, $\theta=(\nu,\Gamma)$ and $\sigma$)
+and \emph{solar-like} ($\theta=(\numax,c,\Gamma)$ and $\sigma$). The one-mode class covers
+every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
+stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
+
+
+For scale, in the default population (from $2\times10^5$ draws), luminous giants have $\numax$ between 0.04 and
+3.6\uHz\ (5--95\%) and amplitudes between $4\times10^{-4}$ and $1.4\times10^{-2}$ in relative flux, over a baseline
+of $\approx$\misMedianBaseline\,d.
 
 \subsection{Left out of the generative model}\label{sec:leftout}
 Two kinds of signal the simulator can make are not classes of the model:
@@ -410,7 +270,7 @@ Both stay in the simulator to measure what the model does with them (M5.6, the `
 study 07). If they turn out to matter, through misclassified stars or biased $\numax$ in the population,
 they will be modelled: greedy extra sinusoids conditioned on the first, and a two-component one-mode model.
 
-\section{Where models still overlap}\label{sec:overlap}
+\subsection{Where models still overlap}\label{sec:overlap}
 Evidences separate models only where their likelihoods differ.
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{Solar-like and one mode.} At low $Q$ the three modes blend into one line (when
@@ -427,84 +287,66 @@ $\pi_k$, and the decision is flagged as prior-dominated (DP12).
 
 
 
-% M6.2 step 1 (move): archive/likelihood.tex §9, verbatim
-\section{Signal models}\label{sec:signals}
+\section{What the simulator draws}\label{sec:simdraws}
+The simulator's classes are the model's (\code{CLASSES}: \code{solar\_like}, \code{mode}, \code{constant}), drawn from
+the population model, plus two kept only to test misspecification (\code{MISSPECIFIED\_CLASSES}:
+\code{sinusoid}, one to three coherent components; \code{long\_period}, red noise with an optional long
+secondary period). Every class's G-band signal $s(t)$ is seen in band $b$ scaled by a ratio $r_b$ (larger in
+BP than in RP for pulsations), and drawn exactly at the distinct transit times. Solar-like stars use the
+template above at the population's $\numax$, $\Delta\nu$, $Q$ and amplitude.
+\paragraph{One-mode stars} (\code{waveforms.ModeSignal}, \code{population\_model.ModePopulation}). The
+simulator draws one-mode stars from a fixed broad distribution, which stands for real non-solar variability
+whose distribution we do not know and tests the agnostic prior against it: a regime first (coherent 12.5\%,
+red noise 75\%, resolved 12.5\%, the old simulator's mix of sinusoids, long-period red noise and SHOs), then
+\begin{itemize}[leftmargin=*, itemsep=0pt]
+\item coherent: $\Gamma=0$, $\nu=1/P$ with $P\sim\logU(5,1000)$\,d, drawn exactly as Gaussian $\cos$ and $\sin$
+  coefficients of variance $\sigma^2$;
+\item red noise: $\nu=0$, the knee's timescale $1/\pi\Gamma\sim\logU(5,1000)$\,d;
+\item resolved: $\nu=1/P$, $Q\sim\logU(1.5,100)$, $\Gamma=\nu/\sqrt{Q^2-\frac14}$ (so $\Gamma\le0.14$\,d$^{-1}$, inside
+  the prior's domain);
+\item $\log\sigma$: the amplitude relation at the star's $\numax$ and $T_{\rm eff}$, with 0.3\,dex scatter.
+\end{itemize}
+Since the inference's default prior is this same generator, the default self-challenge sets are
+drawn from the inference's own prior, as calibrating class probabilities needs (M5.6). Draws from each star's
+own Jeffreys prior (\code{mode\_prior="jeffreys"}, in the self-challenge since they need the star's sampling)
+go with the Jeffreys alternative. The truth files report every class's main mode as its oscillation frequency, its linewidth
+(both in \textmu Hz) and $Q$.
 
-The covariance $K_\theta$ of the star's G-band signal is the only part of Eq.~\eqref{eq:target} that
-differs between classes. The classes are those of the space of models of \code{notes/evidence.tex}
-(design M5, D10): every signal the model contains is a sum of damped oscillators, described by where
-their poles sit.
 
-\paragraph{Where the signal code lives.} Three layers, one physics:
+\begin{codebox}
+\textbf{Modules.} Three layers, one physics:
 \begin{center}
 \small
-\begin{tabularx}{\textwidth}{l X l}
+\begin{tabularx}{\linewidth}{l X l}
 \toprule
 module & what it holds & library \\
 \midrule
-\code{stars/} & what a star's signal is, as parameters: a mode (\code{SHOMode}; $(\nu,\Gamma)\to(\nu_0,Q)$ in
-\code{pole\_to\_sho}), the solar-like mode list (\code{template\_modes}), the scaling relations & numpy (celerite2 kernels) \\
-\code{simulation/waveforms.py} & how the simulator draws a light curve of each class, and its truth record & celerite2 \\
-\code{star\_inference/signal\_models.py} & the kernels $K_\theta$ the likelihood evaluates, for the three classes & tinygp, JAX \\
+\code{stars/} & a mode (\code{SHOMode}, \code{pole\_to\_sho}), the solar-like mode list (\code{template\_modes}), the
+$\Delta\nu$ and granulation relations, the \code{StarModel} protocol & numpy, celerite2 \\
+\code{simulation/waveforms} & each class's \code{draw} and \code{truth}; \code{CLASSES}, \code{MISSPECIFIED\_CLASSES} & celerite2 \\
+\code{star\_inference/signal\_models} & each class's kernel $K_\theta$ (\code{Constant}, \code{OneMode}, \code{SolarLike},
+\code{MODELS}), \code{solver\_factory} & tinygp, JAX \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The parametrisation and the template are written once, in \code{stars/}; each library only builds its
-own kernel terms from them, so the simulator and the likelihood cannot drift apart. Two differences are
-deliberate: the simulator draws the coherent edge $\Gamma=0$ exactly, as a sinusoid of random amplitude, while
-the likelihood takes it at $\Gamma_{\rm coh}$ (below). The pre-evidence pipeline of studies 01--07
-(\code{gaussian\_process\_likelihood}, \code{solar\_like\_kernel}, \code{MultiModeStar}) is kept for those
-studies and their regression numbers.
+The parametrisation and the template are written once, in \code{stars/}; each library builds its own kernel
+terms from them. Two differences are deliberate: the simulator draws the coherent edge exactly, the likelihood
+takes it at $\Gamma_{\rm coh}$.
 
-\subsection{One mode}
-A mode with rms $\sigma$, oscillation frequency $\nu$ and linewidth $\Gamma$ (the full width at half
-maximum of its line; lifetime $1/\pi\Gamma$) has poles $-\pi\Gamma\pm2\pi i\nu$ and covariance
-\begin{equation}
-k(\tau)=\sigma^2e^{-\pi\Gamma|\tau|}\Big[\cos2\pi\nu\tau+\frac{\Gamma}{2\nu}\sin2\pi\nu|\tau|\Big],
-\qquad \nu_0=\sqrt{\nu^2+\Gamma^2/4},\quad Q=\frac{\nu_0}{\Gamma},
-\label{eq:modekernel}
-\end{equation}
-the SHO of natural frequency $\nu_0$ and quality factor $Q$. The two limits that were degenerate in
-$(\nu_0,Q)$ are edges of the quadrant $\nu,\Gamma\ge0$. Both are computed with tinygp's quasiseparable
-\code{SHO} term, so one code path serves every $(\nu,\Gamma)$ under \code{jit}:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item $\nu=0$, critically damped red noise: $k=\sigma^2e^{-\pi\Gamma\tau}(1+\pi\Gamma\tau)$, the SHO at
-  $Q=\frac12$, which tinygp computes exactly (its likelihood equals the dense one to $10^{-13}$);
-\item $\Gamma=0$, a coherent signal: $k=\sigma^2\cos2\pi\nu\tau$, taken at $\Gamma_{\rm coh}=10^{-12}$\,d$^{-1}$,
-  a lifetime of $3\times10^{11}$\,d: the kernel differs from the cosine by $\pi\Gamma_{\rm coh}\tau\approx10^{-9}$
-  over a baseline, and its likelihood equals the dense coherent one to $10^{-12}$.
-\end{itemize}
-(The simulator's draws use celerite2, whose critically damped term is a perturbation of size
-$\epsilon$; it is set to $10^{-9}$ in \code{SHOMode.term}, an error of $5\times10^{-10}\sigma^2$.)
-
-\subsection{Solar-like oscillations}
-The template of the simulator (\code{stars/solar\_like.py}): radial modes at natural frequencies
-$\numax+j\,c\,\Delta\nu_{\rm SR}(\numax)$, $j=-1,0,1$, rms $\sigma$ and $0.7\sigma$, a shared quality factor $Q$,
-and granulation of rms $0.5\sigma$ (an SHO with $Q=1/\sqrt2$ and its knee at $b_1(\numax)$). Its total
-variance is $(1+2\cdot0.7^2+0.5^2)\sigma^2$. The class is parametrised by $\theta=(\numax,c,\Gamma)$ and
-$\sigma$, with $\Gamma=\numax/Q$ the central mode's linewidth, so that its prior is read in the units of the
-one-mode class ($\Gamma/\numax$ log-uniform on $[0.01,0.2]$ is the simulator's $Q\sim\log\mathcal{U}(5,100)$).
-
-\begin{physics}
-Why a shared $Q$ and not a shared linewidth? With a shared $Q$ the side modes' linewidths scale with their
-frequencies ($\pm30$\% at $\numax\approx0.4\uHz$), which is how the simulator draws them, so the model is
-the simulator's. Measured red giants suggest radial modes of one star share a linewidth set by
-$T_{\rm eff}$ more nearly than a $Q$ (Vrard et al.\ 2018); the side modes carry little of the evidence at
-our signal-to-noise, so this is left for when the simulator and the template change together.
-\end{physics}
-
-\subsection{Constant}
-No signal: the likelihood is white noise plus the nuisance columns, $\N(y;0,D+X\Lambda X\T)$.
-
-\begin{codebox}
-\code{star\_inference/signal\_models.py}: \code{mode\_kernel}, the classes \code{Constant}, \code{OneMode},
-\code{SolarLike} (each with \code{kernel(theta, sigma)}, \code{valid} and the variance per $\sigma^2$),
-\code{MODELS} keyed by the simulator's class names, and \code{solver\_factory}, which gives
-\code{noise\_models.fit\_noise} the multiband solver of a class's signal. \code{stars/star\_model.py}:
-\code{SHOMode.from\_pole} and the linewidth and oscillation frequency of a mode.
-\code{tests/test\_signal\_models.py}: the mode kernel equals Eq.~\eqref{eq:modekernel} inside and on both
-edges; each class's kernel equals the simulator's for the same parameters; the multiband likelihood of
+\textbf{Tests.} \code{tests/test\_signal\_models.py}: the mode kernel equals Eq.~\eqref{eq:mode} inside and on
+both edges; each class's kernel equals the simulator's for the same parameters; the multiband likelihood of
 every class equals a dense one.
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The solar-like template has two parametrisations: the simulator's \code{SolarLikeStar}
+  ($\numax$, amplitude, $Q$, $\Delta\nu$ factor) and the likelihood's \code{SolarLike} ($\numax$, $c$, $\Gamma$).
+  The map is one line ($\Gamma=\numax/Q$) but it is written in two places (the class and the truth file); a
+  function in \code{stars/solar\_like} would make it explicit.
+\item \code{stars/oscillators} (\code{MultiModeStar}) and \code{stars/solar\_like.solar\_like\_kernel} belong to the
+  pre-evidence studies (01--07).
+\item The one-mode generator lives in \code{population\_inference/population\_model} (\code{ModePopulation}), and its
+  numbers are copied into \code{OneModePrior} by \code{evidence\_priors}: one distribution, two holders, kept in
+  sync by a test. Acceptable; the population layer owns it.
+\end{itemize}
 \end{codebox}
-
-

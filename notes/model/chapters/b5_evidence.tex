@@ -10,3 +10,60 @@ What an evidence is and why per class; priors (the generator, Jeffreys, physical
 \end{itemize}
 \textbf{Code:} star\_inference/class\_priors, class\_evidence, likelihood\_grid; population\_inference/evidence\_priors
 \end{todo}
+
+% moved from chapter B2 (M6.2); edited when this chapter is written
+\section*{Moved in: class priors and integrals}
+\paragraph{One mode.}
+\emph{Prior.} $(\nu,\Gamma)$: the simulator's one-mode generator (below), the same for every star, with
+mass on both edges by construction (design D6; decided 2026-11-10, Sec.~\ref{sec:population}). $\sigma$:
+log-normal of width 0.3\,dex about the amplitude relation at the star's non-seismic $\numax$ and $T_{\rm eff}$
+(covering the old simulator's factors of 0.5--3). Population nodes in M5b; Jeffreys' prior
+(Sec.~\ref{sec:jeffreys}) is the alternative for sensitivity runs.
+
+\emph{Change of variables.} The evidence depends on the prior \emph{distribution}, not on the coordinates
+used to write it: a cell's mass is the probability of that region of parameter space, the same in $(\nu,\Gamma)$,
+$(P,Q)$ or $(\ln\nu,\ln\Gamma)$, and the likelihood at a cell is a property of the signal. What is not invariant
+is a rule such as ``flat in $x$'': flat in $\nu$ and log-flat in $P$ are different distributions. The generator is
+one definite distribution (log-uniform in period and in $Q$, with point masses on the edges); its cell
+masses are computed in its own coordinates, so no Jacobian enters: exactly on the edges (ratios of
+logarithms), and for resolved modes as a one-dimensional integral per cell (for each $\nu$ the cell's
+linewidth range is an interval in $\ln Q$). The choice of distribution is what matters, and that is the
+prior-volume question of Sec.~\ref{sec:population}.
+
+\emph{Integral.} A grid of resolution elements: a coherent row and linewidth rows log-spaced by 0.3 in
+$\ln\Gamma$ from $0.1/\pi T$ to $0.2$\,d$^{-1}$; in each row, $\nu$ from 0 in steps of $\frac12\max(\Gamma,1/T)$.
+About $1.2\times10^4$ cells for $T\approx1900$\,d, most of them at small $\Gamma$ where the line is sharp;
+Laplace in $\sigma$ in each.
+
+\paragraph{Solar-like.}
+\emph{Prior} (the simulator's, given Gaia's $L$ and $T_{\rm eff}$):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $\log\numax\mid L,T_{\rm eff}$: the scaling relations with the mass prior, the Gaia errors and the
+  intrinsic scatter, a Gaussian of width $\approx0.12$\,dex, with a broad component for luminosity
+  outliers (they widen it to 0.15);
+\item $\log c\mid\numax$: the population's $\Delta\nu$ differs from the template's $\Delta\nu_{\rm SR}$
+  (Stello et al.) by $\langle\log c\rangle=-0.04$, scatter 0.022\,dex given $\numax$;
+\item $\Gamma\mid\numax$: the simulator's $Q\sim\logU(5,100)$, i.e.\ $\Gamma/\numax$ log-uniform in
+  $[0.01,0.2]$; to become a function of $T_{\rm eff}$ (Sec.~\ref{sec:physical});
+\item $\log\sigma\mid\numax,T_{\rm eff}$: the amplitude relation (Mosser et al.\ 2012 with the Ballot et
+  al.\ factor), Gaussian of width 0.1\,dex.
+\end{itemize}
+
+\emph{Integral.} Four dimensions: $\ln\numax$ over $\pm4\sigma$ of its prior's core and on through its
+outlier tail (Sec.~\ref{sec:tail}), in steps of
+$\max\big(\Gamma/\numax,\,1/(\numax T)\big)/2\ge0.005$ ($\approx450$ values in the core, $\approx1000$ with the tail at
+the 0.01 the grid now uses), five values of $c$
+over $\pm2.5\sigma$, six of $\Gamma$, Laplace in $\sigma$:
+\begin{equation}
+\Z_{\rm SL}=\sum_{i,l,m}w_i^{\numax}\,w_l^{c}\,w_m^{\Gamma}\;\mathcal{L}_{\rm SL}(\nu_{\max,i},c_l,\Gamma_m),
+\qquad\approx1000\times5\times6\times6\approx2\times10^5\ \text{evaluations}.
+\end{equation}
+
+\begin{physics}
+The prior on $\numax$ is what makes Gaia seismology possible: \likNTransit\ transits cannot search
+0.04--4\uHz\ blindly at the evidence level, but they can confirm a $\numax$ predicted to 0.12\,dex by the
+luminosity, with the amplitude the relation predicts (0.1\,dex). The solar-like model is the one-mode
+model with these constraints added (modes tied by $\Delta\nu$, a linewidth set by the star, granulation set
+by $\numax$), so comparing the two asks exactly whether the star's variability sits where the scaling
+relations put it.
+\end{physics}

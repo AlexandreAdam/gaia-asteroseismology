@@ -9,3 +9,48 @@ Can pooling many stars measure the spectrum where one star cannot?
 \end{itemize}
 \textbf{Studies:} 02
 \end{todo}
+
+% moved from chapter B2 (M6.2); edited when this chapter is written
+\section*{Moved in: the toy population of studies 01--02}
+\section{A toy population of damped oscillators}\label{sec:population}
+
+\subsection{One star}
+Each star's light curve is a sum of $N=3$ independent stochastically driven damped harmonic
+oscillators (\code{celerite2} \code{SHOTerm}). Mode $k$ has undamped period $P_k$, quality factor
+$Q_k$ and rms amplitude $a_k$. We use a one-sided spectrum in cycles per day,
+\begin{gather}
+k(\tau) = \int_0^\infty P(f)\cos(2\pi f\tau)\,\dd f, \qquad
+P_k(f) = \frac{4\,S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega^2\omega_0^2/Q_k^2},\\
+\omega=2\pi f,\qquad \omega_0=\frac{2\pi}{P_k},\qquad S_0=\frac{a_k^2}{\omega_0 Q_k},
+\end{gather}
+so that $\int_0^\infty P_k\,\dd f = a_k^2$ (checked numerically). High $Q$ gives a narrow line
+(coherent pulsation); $Q\lesssim1$ gives broad red noise. Light curves are drawn exactly from this
+Gaussian process, and observational noise is white with $\sigma=10$\,mmag.
+
+\subsection{The population law}
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+quantity & distribution & default \\
+\midrule
+dominant period $P_1$ & log-normal & median 200\,d, $\sigma_{\ln}=0.5$ \\
+overtone ratios $P_k/P_1$ & fixed $\times$ log-normal scatter & $(1, 0.52, 0.35)$, scatter 0.03 \\
+amplitude $a_1$ & log-normal & median 0.15\,mag, $\sigma_{\ln}=0.5$ \\
+amplitude ratios $a_k/a_1$ & fixed & $(1, 0.4, 0.2)$ \\
+quality factors $Q_k$ & log-uniform, independent & $[3, 60]$ \\
+noise & white & 10\,mmag per transit \\
+\bottomrule
+\end{tabular}
+\end{center}
+These defaults are loosely semi-regular / Mira-like; they are illustrative, not fitted to data.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{f08_toy_star.pdf}
+\caption{One toy star at mid latitude. (a) The true light curve and its \toyN\ Gaia epochs.
+(b) Its true spectrum: modes at \toyPone, \toyPtwo\ and \toyPthree\,d. (c) The periodogram of the
+epochs (orange) and its expectation from Eq.~\eqref{eq:expper} (black). Only the strongest mode is
+visible; the rest is buried under power aliased by the window. Dotted lines: multiples of $1/63$\,d.}
+\label{fig:toy}
+\end{figure}
