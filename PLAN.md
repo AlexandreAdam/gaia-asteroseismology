@@ -381,7 +381,8 @@ motivation of each choice, with pointers to the module and its tests.
     answered 2026-11-11; still open: account, storage, environment, autoslurm installation, inputs, GPU-hour cap).
     Experiments E0–E5 in the design doc; capacity in `design/cluster_resources.md`.
   - [ ] M5d.1 Run specs and shards, locally (`gaia-seismo-shard`, `gaia-seismo-merge`, provenance).
-  - [ ] M5d.2 The cluster runner through autoslurm (array + merge, status, resubmission, retrieval).
+  - [ ] M5d.2 The submission layer on autoslurm's Python API (D9): bundles of a shard array + merge,
+    `gaia-seismo-run plan / submit / status / resubmit / fetch`, run records, a commit check in each shard.
   - [ ] M5d.3 The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
   - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook).
   - [ ] M5d.5 The cost model and `gaia-seismo-cost`; heavy studies state their cost first.

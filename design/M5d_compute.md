@@ -1,7 +1,8 @@
 # M5d Compute: the layer that runs on the cluster
 
 Status: **proposed 2026-11-11**, revised the same day with your answers: Slurm arrays (no process pool), H200
-GPUs by default, one GPU per task while developing, short jobs. Cluster capacity: [cluster_resources.md](cluster_resources.md).
+GPUs by default, one GPU per task while developing, short jobs; the submission goes through autoslurm, which
+owns the machine (account, roots, environment): D9. Cluster capacity: [cluster_resources.md](cluster_resources.md).
 
 ## Problem
 The per-star step costs about 400 core-seconds on CPU (study 17: 228 s per star in one worker of ~1.7 cores,
@@ -41,18 +42,19 @@ Nothing scientific knows about Slurm; a thin adapter reads `SLURM_ARRAY_TASK_ID`
 runs a shard in-process (on CPU, for tests and small runs); `analyse_set`'s process pool stays only for the
 existing small studies and is not part of the new layer.
 
-**D2. A run spec is a small file, not a command line.** `RunSpec` (JSON, plain types): what to analyse (a
+**D2. A run spec is a small JSON object, not a list of options.** `RunSpec` (plain types): what to analyse (a
 light-curve file, or a self-challenge set by config and seed, regenerated in the shard), the pipeline
 configuration (grid options, instrument, priors' population, class weights), the device and batch settings,
 `n_shards`, the output directory. Its hash names the run and is written into every output. Studies build
-specs; the entry points take a spec path and a shard index.
+specs; the entry points take the spec inline (`--spec-json`, as the cluster jobs do, D9) or a spec file (locally),
+and a shard index.
 
 **D3. Entry points** (installed, `pyproject.toml`), the interface promised to autoslurm, generalised from
 "study" to "spec":
-- `gaia-seismo-shard SPEC --shard I` → `OUT/partial/shard_I/{estimates,likelihoods}.h5` + `done.json`
+- `gaia-seismo-shard --spec-json SPEC [--shard I] --output-dir OUT` → `OUT/partial/shard_I/{estimates,likelihoods}.h5` + `done.json`
   (provenance: package commit and dirty flag, spec hash, host, device, seconds, memory peak). Idempotent:
   a shard with a valid `done.json` is skipped.
-- `gaia-seismo-merge SPEC` → checks that every shard is done with the same spec hash and commit, concatenates
+- `gaia-seismo-merge --spec-json SPEC --output-dir OUT` → checks that every shard is done with the same spec hash and commit, concatenates
   (estimates by row, likelihood tables by ragged append), writes `OUT/merged/`, and a `run.json` summary.
   Fails loudly naming the missing or inconsistent shards.
 - `gaia-seismo-cost SPEC` → the cost model's estimate (D7) before anything runs.
@@ -88,11 +90,76 @@ margin, memory, GPU). Every heavy study prints its estimate before it runs and n
 **D8. Trade-offs** (M5d.5): Pareto plots of accuracy against cost for the grid resolutions, the compressions
 and the integrators, on the same specs, to choose the configurations of M5b.0 and DR4.
 
-**D9. Workarounds until autoslurm has G1, G3, G4, G6**: the map array and the merge job are two jobs of one
-bundle with an `afterok` dependency (by hand, G4); provenance is ours (D4); failed shards are found from our
-`done.json` files (or autoslurm's per-task status) and resubmitted as an array of those indices (G6 by hand);
-results come back by `rsync` of `OUT/merged/` and figures only (G1). Each workaround is one small function in
-a `cluster` module of this project, deleted when autoslurm provides the feature.
+**D9. The submission layer: our code builds autoslurm bundles and drives them through autoslurm's Python
+API; the science never imports autoslurm.** This is the main piece of M5d (your call, 2026-11-11: autoslurm owns
+the machine, the account, the roots and the environment; we own what runs and how it is checked). It follows
+autoslurm's own client recipe (`autoslurm/agent/01_client_workflow.md`) and its reference client (an array of
+shards plus a dependent reducer).
+
+*The two sides.*
+- **Science side** (no autoslurm import): the installed entry points `gaia-seismo-shard` and
+  `gaia-seismo-merge` (D3). A shard reads `SLURM_ARRAY_TASK_ID` (or `--shard I` locally), writes only under its
+  `--output-dir`, exits nonzero on any failure, and is idempotent. The merge validates every expected shard
+  (present, same spec hash, same commit) and fails naming what is missing.
+- **Submission side** (`compute/submission.py`, imports autoslurm lazily): turns a run into a bundle, previews,
+  submits, inspects, resubmits and fetches, all through autoslurm's public functions (`save_bundle`,
+  `preview_bundle`, `submit_jobs`, `inspect_bundle`, `refresh_submission`, `resolve_results_path`). We never
+  write sbatch scripts, never parse terminal output, never edit autoslurm's tracking files.
+
+*One run = one bundle of two jobs.*
+```json
+{
+  "shards": {
+    "script": "gaia-seismo-shard",
+    "script_args": {"spec-json": "<the spec, inline>", "output_dir": "gaia-seismo/<run>"},
+    "slurm": {"array": "0-63%8", "partition": "gpuxl", "constraint": "h200", "gres": "gpu:1",
+              "cpus_per_task": 12, "mem": "200G", "time": "02:00:00"},
+    "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false", "JAX_ENABLE_X64": "1"},
+    "runtime_environment": {"OMP_NUM_THREADS": "SLURM_CPUS_PER_TASK"}
+  },
+  "merge": {
+    "script": "gaia-seismo-merge", "dependencies": ["shards"],
+    "script_args": {"spec-json": "<the same spec>", "output_dir": "gaia-seismo/<run>"},
+    "path_args": ["output_dir"],
+    "slurm": {"partition": "<a CPU partition>", "cpus_per_task": 4, "mem": "32G", "time": "00:30:00"}
+  }
+}
+```
+(Slurm keys are written as `#SBATCH --key=value`; the account and roots come from autoslurm's machine profile,
+so they never appear in our code. Exact keys and the CPU partition to be confirmed in M5d.2's first preview.)
+
+*The spec travels inside the bundle.* autoslurm does not stage inputs, so the spec is passed inline
+(`--spec-json`), not as a file to copy: the saved bundle is then the complete record of what was asked, and the
+shard re-hashes the spec it received. Self-challenge sets are regenerated from their seed inside each shard,
+so they need no input at all. Real light-curve files are declared in `input_args` (relative to the cluster
+project root, checked by autoslurm before submission; putting them there is a separate, manual step).
+
+*The code that runs is checked, not assumed.* Compute jobs run the package installed in autoslurm's prepared
+environment (no git or installs in jobs). The spec carries the commit we submit from (`expected_commit`,
+refused if the local tree is dirty unless forced); each shard compares it with the commit of the package it
+imports and exits at once if they differ (a stale checkout on the cluster costs seconds, not GPU-hours).
+Updating the cluster's checkout is a deploy step outside the jobs (Q2).
+
+*The run's life, as one command* `gaia-seismo-run` (our CLI, on the workstation):
+| subcommand | what it does | autoslurm calls |
+|---|---|---|
+| `plan SPEC` | cost estimate (D7), shard count and Slurm request, the bundle, the rendered scripts; submits nothing | `save_bundle`, `preview_bundle` |
+| `submit RUN` | submits the planned bundle once; writes the receipt path into the run record | `submit_jobs` |
+| `status RUN` | per-shard scheduler state + our own `done.json` markers; which shards failed and why (log tails) | `inspect_bundle`, `refresh_submission`, `path_exists` |
+| `resubmit RUN` | a *new* bundle for the failed shard indices only (`array: "3,17,40"`) plus a new merge; never re-submits a snapshot | `save_bundle`, `submit_jobs` |
+| `fetch RUN` | copies `merged/` and the small files back (rsync over the profile's host until autoslurm's filtered retrieval, MVP4) | `resolve_results_path` |
+
+*Run records.* Each run has a small JSON record here (`runs/<run>.json`: spec, spec hash, commit, cost
+estimate, bundle and receipt paths, submissions and resubmissions, fetch time), the hand-off autoslurm's recipe
+asks clients to keep. It lets a fresh session find a run without reconstructing paths.
+
+*Testing without a cluster.* The whole path runs locally against autoslurm's local profile with a fake
+`sbatch` that executes the generated scripts (as autoslurm's own integration tests do): plan → submit →
+status → merge → fetch on 4 CPU shards of study 17. Then one real E1 run, with your go.
+
+*What we wait for in autoslurm, and what we do meanwhile*: G1 retrieval (rsync in `fetch`), G3 provenance (ours,
+D4), G4 map–reduce (two jobs with a dependency, above), G6 resubmission (a new bundle of failed indices). Each
+stopgap is one function in `compute/submission.py`, removed when autoslurm provides it.
 
 **D10. Resource policy** (your call, 2026-11-11). H200 (`-p gpuxl -C h200`) by default. While developing: one
 node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
@@ -118,9 +185,10 @@ Nothing beyond E3 runs before the cost model gives its estimate.
 
 ## Where the code goes
 - `src/gaia_asteroseismology/compute/` (new, after `validation/` in the layering): `run_spec.py` (RunSpec,
-  hashing), `shards.py` (shard function, merge, provenance), `entry_points.py` (the three commands),
-  `cost_model.py`. `cluster.py` (autoslurm bundle building and the D9 workarounds) imports autoslurm lazily,
-  so the package does not depend on it.
+  hashing, commit), `shards.py` (shard function, merge, provenance), `entry_points.py` (`gaia-seismo-shard`,
+  `-merge`, `-cost`), `cost_model.py`, `submission.py` (D9: bundles, `gaia-seismo-run` and the stopgaps; the
+  only module that imports autoslurm, lazily, so the package does not depend on it).
+- `runs/`: the run records (small JSON, committed: they are the provenance of the results in the notebook).
 - `star_inference/`: the batched evaluator and the `StarData` pytree (D5), in the module the B4 review named
   (`star_likelihood`), plus bucketing and padding helpers.
 - `studies/18_profiling.py` (D6), `studies/19_cost_tradeoffs.py` (D8).
@@ -131,10 +199,11 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   idempotent shards. Done when study 17's set runs as 4 shards (run in-process here) + merge and the merged
   files equal a single `run_pipeline` call (same evidences to 1e-10), and a missing or mismatched shard fails
   the merge.
-- [ ] M5d.2 The cluster runner: bundle building for autoslurm (array + merge with dependency, per-job
-  environment, Slurm requests from the cost model), status, resubmission of failed shards, retrieval.
-  Done when a 4-shard CPU run goes through autoslurm with mocked Slurm in tests, and then (with your go)
-  once on the real cluster.
+- [ ] M5d.2 The submission layer (D9): run spec → bundle (shards array + merge), `gaia-seismo-run plan /
+  submit / status / resubmit / fetch`, run records, the commit check in shards. Done when, locally with
+  autoslurm's local profile and a fake `sbatch`, study 17's set goes plan → submit → status → merge → fetch on
+  4 CPU shards, a failed shard is found and resubmitted alone, and a stale commit stops a shard at once; then
+  (with your go) E0 and E1 on the cluster.
 - [ ] M5d.3 The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
   pytree with padding (exactness test), padded cells, `vmap` over cells and stars, batch sizes from memory.
   Done when padded and unpadded evidences agree to 1e-8 nats, studies 13/17 reproduce, and a batch of stars
@@ -148,22 +217,19 @@ M5d.1 and M5d.3 are independent (different modules) and can run in parallel; M5d
 M5d.3 (and M5d.2 for the GPU runs); M5d.5 needs M5d.4; M5d.6 needs M5d.5.
 
 ## Questions for you
-- **Q1. The cluster** (partly answered: GPU nodes in [cluster_resources.md](cluster_resources.md), H200 by
-  default). Still open: the Slurm account, the partition for the 80 GB H100 and A100 nodes, the storage for
-  `project_root` and `results_root` and their quotas, and how the prepared environment is made (JAX with CUDA
-  12 for H200s).
-- **Q2. autoslurm**: will its development version (MVP3) be installed on the cluster for us, or do we start on
-  the pinned stable installation (no per-job environment; we would then set threads inside our entry point)?
-  Its PLAN says cluster validation needs your explicit go.
-- **Q3. Inputs on the cluster**: self-challenge sets are regenerated from their seed in each shard (no input
-  transfer). Real light-curve files (DR3 fixture now, DR4 later) must be on the cluster's filesystem: copied
-  by you, or by a small `rsync` helper here?
-- **Q4. Budget** (partly answered: one GPU, short jobs, profile first; D10). Still open: a GPU-hour cap per
-  development run above which submission needs a flag (I suggest 20 GPU-hours), and the cap on concurrent array
-  tasks (I suggest 8, one node's worth).
-- **Q5. Order with M6.5**: D5 includes the two refactors of the B4/B5 reviews (likelihood entry point,
-  `StarData`). The other M6.5 refactors (simulation systematics split, the pre-evidence `legacy/` move, the
-  physics drawn twice) are independent; do them before M5d, after, or leave them for now?
+- **Q1. autoslurm's version**: the layer needs the development version (receipts, per-job environment, array
+  inspection: MVP2–MVP3). Will it be the one installed on your workstation and the cluster's helper when we
+  start E0? (Its own PLAN keeps cluster validation as a separately authorised step.)
+- **Q2. Deploying our code**: jobs never pull or install. How should the cluster's checkout of this package be
+  updated to the commit we submit from: by you (`git pull` on the cluster, editable install in the prepared
+  environment), or by a `gaia-seismo-run deploy` that does it over SSH on the login node? The shards' commit
+  check catches a mismatch either way.
+- **Q3. Real light-curve files**: copied to the cluster's project root by you, or by a `gaia-seismo-run stage`
+  helper (rsync)? Not needed until the DR3 fixture / DR4.
+- **Q4. Caps while developing**: a GPU-hour cap per run above which `submit` needs a flag (I suggest 20) and the
+  concurrent-task cap (`%8`, one node's worth).
+- **Q5. Order with M6.5**: D5 includes two refactors of the B4/B5 reviews; the other M6.5 refactors are
+  independent: before M5d, after, or not now?
 
 ## Forward constraints
 - **M5c (importance sampling)**: per-star outputs become weighted points of varying number; the shard and merge
@@ -178,3 +244,5 @@ M5d.3 (and M5d.2 for the GPU runs); M5d.5 needs M5d.4; M5d.6 needs M5d.5.
 - 2026-11-11: proposed (after the documentation refactor, M6).
 - 2026-11-11: revised with your answers: Slurm arrays, no process pool (D1); resource policy (D10); H200 by
   default; experiments E0–E5; capacity in `cluster_resources.md`.
+- 2026-11-11: the submission layer on autoslurm's Python API (D9) replaces the old list of workarounds (D9 now);
+  questions rewritten around autoslurm's version, deploying our code, inputs and caps.
