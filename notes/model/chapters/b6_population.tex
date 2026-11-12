@@ -11,3 +11,461 @@ The hierarchical model and its EM; class fractions and the volume effect; compre
 \end{itemize}
 \textbf{Code:} population\_inference/
 \end{todo}
+
+% M6.2 step 1 (move): archive/hierarchical.tex §2--4, verbatim
+\section{Where we are, and why this inference method}\label{sec:why}
+
+The first two notes established the following facts, which fix the design of the model below.
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{The light-curve likelihood must be a GP with a seismic template.} For stochastically
+  excited modes sampled by Gaia, the periodogram's floor is the star's own leaked variance; the
+  sinusoid fit is overconfident and finds $\numax$ in under half of the stars, independently of S/N.
+  A celerite GP whose kernel contains the solar-like pattern (modes at $\numax$ and
+  $\numax\pm\Delta\nu(\numax)$, granulation) is calibrated and recovers 76--99\% depending on sky
+  position (seismology note, Table~1).
+\item \textbf{The likelihood is intrinsically multimodal}, because of the window aliases. Any
+  per-star summary must keep all modes; a point estimate or a Gaussian approximation throws away the
+  information a prior needs to act on.
+\item \textbf{A $\numax$ prior helps a lot, but only if it is right.} A correctly sized, unbiased
+  0.1--0.2\,dex prior lifted recovery from $\sim$80\% to 86--97\%. In reality the prior comes from Gaia
+  $L$ and $T_{\rm eff}$ through the scaling relations, whose offsets, scatter and the stellar mass are
+  unknown, and Gaia luminosities have outliers. A hand-made prior therefore risks being biased,
+  overconfident or heavy-tailed.
+\item \textbf{Population information is real}: the first note showed that a shared population model is
+  well constrained even when no single star is, and that stars at different sky positions break each
+  other's alias degeneracies.
+\end{enumerate}
+The natural combination is a hierarchical model: compute each star's GP likelihood once, on a grid
+that keeps every mode, and let a population model (fitted to all stars) supply each star's prior.
+Compute is cheap: the GP grid costs $\sim$1--3\,s per star and is done once; everything after that
+operates on stored likelihoods.
+
+%======================================================================
+\section{The model}\label{sec:model}
+
+All quantities are $\log_{10}$; frequencies in d$^{-1}$; solar units for $M$, $L$, $T$.
+
+\paragraph{Per-star physics.} Star $n$ has latent $x_n=(m_n,\ell_n,\tau_n)=(\log M,\log L,\log T_{\rm eff}/T_\odot)$
+and seismic observables $y_n=(\log\numax,\log\Delta\nu)$. The scaling relations
+$\numax\propto M T_{\rm eff}^{3.5}/L$ and $\Delta\nu\propto M^{1/2}T_{\rm eff}^{3}/L^{3/4}$ become linear:
+\begin{equation}
+y_n = A\,x_n + b_0 + f + e_n,\qquad A=\begin{pmatrix}1&-1&3.5\\ 0.5&-0.75&3\end{pmatrix},\qquad
+e_n\sim\N(0,\mathrm{diag}(s_\nu^2,s_{\Delta\nu}^2)),
+\label{eq:scaling}
+\end{equation}
+with solar reference values $b_0$, \emph{offsets} $f=(f_\nu,f_{\Delta\nu})$ (corrections to the scaling
+relations for luminous giants) and \emph{intrinsic scatters} $s=(s_\nu,s_{\Delta\nu})$.
+
+\paragraph{Population.} $m_n\sim\N(\mu_M,\sigma_M^2)$; $\ell_n$ and $\tau_n$ get broad priors (Gaia
+constrains them). This is the simplest population model; Sec.~\ref{sec:next} lists the extensions
+(dependence on colour, metallicity, evolutionary state, position).
+
+\paragraph{Gaia and anchor measurements.}
+\begin{equation}
+L^{\rm obs}_n = \ell_n + \N(0,\sigma_L^2)\ \ \text{or, with probability }\eta,\ \ \ell_n + \N(0,\sigma_L^2+\sigma_{\rm out}^2),
+\qquad T^{\rm obs}_n = \tau_n+\N(0,\sigma_T^2),
+\end{equation}
+with $\sigma_L=0.08$\,dex (parallax), $\sigma_{\rm out}=0.5$\,dex (bad parallaxes, binaries, wrong
+extinction) and $\sigma_T=0.0085$\,dex ($\approx$80\,K). A small set of \emph{anchor} stars (Kepler/APOKASC,
+clusters, eclipsing binaries) has an independent mass: $M^{\rm obs}_n=m_n+\N(0,\sigma_A^2)$, $\sigma_A=0.04$\,dex.
+
+\paragraph{Light curve.} $D_n$ is the Gaia epoch photometry. Its likelihood $p(D_n\mid y_n)$ is the
+seismic-template GP of Sec.~\ref{sec:gp}, with systematics $\beta_n$ (per-FoV offsets, scan-angle terms)
+marginalised analytically under their prior $\phi_{\rm sys}$.
+
+\paragraph{Hyperparameters.} $\psi=(\mu_M,\sigma_M,f_\nu,f_{\Delta\nu},s_\nu,s_{\Delta\nu},\eta)$, with a weak
+$\N(0,0.1^2)$ prior on $f$ and broad priors on the rest.
+
+\begin{figure}[!htbp]
+\centering
+\input{../common/hier_graph.tex}
+\caption{Graphical model. Open circles: latent; shaded: observed. Per star $n$: mass $m_n$, luminosity
+$\ell_n$, temperature $\tau_n$, outlier flag $z_n$, seismic observables $y_n=(\log\numax,\log\Delta\nu)$
+and systematics $\beta_n$; data are the light curve $D_n$, Gaia $L^{\rm obs}_n$, $T^{\rm obs}_n$, and
+for anchors $M^{\rm obs}_n$. Population: $\mu_M,\sigma_M$; scaling relations $f,s$; outlier fraction
+$\eta$; instrument $\phi_{\rm sys}$ (held fixed here).}
+\label{fig:graph}
+\end{figure}
+
+\paragraph{A built-in degeneracy.} Shifting every mass by $\delta$ while changing $(\mu_M,f_\nu,f_{\Delta\nu})
+\to(\mu_M+\delta,f_\nu-\delta,f_{\Delta\nu}-\delta/2)$ leaves every non-anchor star's likelihood exactly
+unchanged: seismology plus Gaia measures $M$ only up to the absolute calibration of the scaling
+relations. Only anchors (or the prior on $f$) fix $\delta$. This is physics, not a modelling artefact,
+and it is the main reason anchors are part of the model.
+
+%======================================================================
+\section{The light-curve likelihood}\label{sec:gp}
+For a trial $(\numax,\Delta\nu)$ the kernel is the seismic template of the previous note,
+\begin{equation}
+k(\tau) = \sum_{j=-1}^{1} k_{\rm SHO}\big(\tau;\ \numax+j\Delta\nu,\ Q,\ a_j\big) + k_{\rm SHO}\big(\tau;\ \nu_{\rm gran}(\numax),\ 1/\sqrt2,\ a_{\rm g}\big),
+\end{equation}
+with amplitude ratios $a_{\pm1}/a_0=0.7$, $a_{\rm g}/a_0=0.5$, the total variance set by the data,
+$Q\in\{8,40\}$ profiled, and $\nu_{\rm gran}$ from Kallinger et al.~(2014). celerite evaluates
+$\log p(D_n\mid\numax,\Delta\nu)$ in $O(n)$; we compute it on a grid of $\approx$\fullCells\ cells per
+star: trial $\numax$ every $1/(5T)$ from $10^{-3}$ to $0.4$\,d$^{-1}$, times nine values of
+$\Delta\nu/\Delta\nu_{\rm scal}(\numax)$ between 0.9 and 1.1 (2.5\,s per star on one core). Each cell
+becomes a narrow Gaussian component in $y$-space, with weight
+$w_k\propto p(D_n\mid y_k)\times$(cell volume): the full grid is a mixture representation of the
+likelihood.
+
+\paragraph{Compression.} For the hyperparameter fit we keep only the $K$ strongest modes: the
+$\numax$ profile is split into basins between its local minima, and each basin is moment-matched to one
+2D Gaussian (weight, mean, covariance: 6 numbers). Sec.~\ref{sec:scale} measures the cost of this.
+
+%======================================================================
+\section{Inference}\label{sec:inference}
+
+\subsection{Closed-form marginal likelihood}
+Below the light curve everything is linear-Gaussian. For star $n$ and outlier flag $z$, the Gaia and
+anchor data give a Gaussian $q(x_n)=\N(\mu_x,P_x)$ (diagonal, since each latent is constrained by one
+measurement); the scaling relations then predict
+\begin{equation}
+p(y_n\mid \text{Gaia}_n,z,\psi)=\N\!\big(y_n;\ m_z,\ C_z\big),\qquad m_z=A\mu_x+b_0+f,\quad C_z=AP_xA^{\sf T}+\mathrm{diag}(s^2).
+\end{equation}
+Against a likelihood stored as components $(w_k,\mu_k,\Sigma_k)$,
+\begin{equation}
+p(D_n,\text{Gaia}_n\mid\psi)=\sum_{z\in\{0,1\}}\pi_z\,p(\text{Gaia}_n\mid z,\psi)\sum_k w_k\,\N\!\big(\mu_k;\ m_z,\ C_z+\Sigma_k\big),
+\qquad \pi_1=\eta.
+\label{eq:marg}
+\end{equation}
+This is exact given the grid, costs $O(K)$ per star, and has an exact gradient (below). The per-star
+posterior over components, $r_{nkz}\propto\pi_z w_k\N(\mu_k;m_z,C_z+\Sigma_k)$, is the hierarchical
+posterior: the likelihood multiplied by the population-implied prior.
+
+\subsection{EM}
+\textbf{E-step}: for each star, the responsibilities $r_{nkz}$ and, for each $(k,z)$, the Gaussian
+posterior of $(x_n,y_n)$ (standard Kalman conditioning). They give the expected sufficient statistics
+$\E[m_n]$, $\E[m_n^2]$, $\E[d_n]$, $\E[d_n^2]$ with $d_n=y_n-Ax_n-b_0$, and $\E[z_n]$.
+\textbf{M-step} (closed form):
+\begin{equation}
+\mu_M=\overline{\E m},\quad \sigma_M^2=\overline{\E m^2}-\mu_M^2,\quad
+f_i=\frac{\overline{\E d_i}}{1+s_i^2/(N\,0.1^2)},\quad s_i^2=\overline{\E d_i^2}-2f_i\overline{\E d_i}+f_i^2,\quad
+\eta=\overline{\E z},
+\end{equation}
+where overlines are averages over stars. Each iteration is one pass over the data; the M-step is
+free. The statistics are 7 numbers per star, so a pass is a map--reduce.
+
+\paragraph{Why EM is slow here, and three remedies.} EM converges at a rate set by the fraction of
+information that is missing: when a parameter is barely constrained per star, each iteration moves it
+only a little. Here two directions are like that: the mass--offset degeneracy (only
+\nAnchors\ anchors constrain it) and the split of variance between $\sigma_M$ and the scatters $s$
+(a 0.015\,dex scatter in the $\numax$ relation hides under a 0.08\,dex luminosity error). We compare
+\begin{itemize}[itemsep=1pt]
+\item \textbf{PX-EM}: after each M-step, a 1D optimisation along the exact degeneracy direction, which
+  needs only the anchor stars (parameter expansion, Liu, Rubin \& Wu 1998);
+\item \textbf{SQUAREM} (Varadhan \& Roland 2008): extrapolation along the EM path, 3 passes per step;
+\item \textbf{L-BFGS on the exact marginal}: by Fisher's identity the gradient of
+  $\log p(D\mid\psi)$ is the expected complete-data score under the E-step posterior, i.e.\ it is
+  computed from the \emph{same} sufficient statistics. Each function+gradient evaluation is one pass.
+\end{itemize}
+
+\subsection{Hyperparameter uncertainty}
+The marginal likelihood Eq.~\eqref{eq:marg} is cheap with compressed likelihoods (14\,ms for 3600 stars
+and $K=20$), so we sample $p(\psi\mid D)$ with \code{emcee} (28 walkers, 2000 steps). At large $N$ the
+Laplace approximation from the Hessian of the same objective is the scalable alternative
+(Sec.~\ref{sec:scale}). Per-star results are reported either at the best-fit $\psi$ or averaged over
+posterior draws of $\psi$ (``$\psi$ marginalised'').
+
+\subsection{Online EM}
+For data that do not fit in one pass, online EM (Capp\'e \& Moulines 2009) keeps a running average of
+the sufficient statistics, $S_t=(1-\rho_t)S_{t-1}+\rho_t\,\bar s(\text{minibatch}_t)$ with
+$\rho_t=(t+2)^{-0.6}$, and applies the M-step after every minibatch.
+
+%======================================================================
+
+% M6.2 step 1 (move): archive/evidence.tex §6, verbatim
+\section{From per-star evidences to the population: volume, misspecification, and Jeffreys}\label{sec:population}
+
+The evidences of this note are per star. What the project wants is population quantities: the fraction
+of stars in each class, and the distributions of $\numax$, $\Delta\nu$, linewidths and amplitudes within each.
+This section asks what fixed per-star evidences can and cannot carry into that inference, and what that
+means for the Jeffreys prior of the one-mode class (Sec.~\ref{sec:jeffreys}). The short answer: the
+prior-volume effect and misspecification are harder than ``choose a good per-star prior'', and Jeffreys'
+prior is a sensible \emph{interim} prior for computing per-star grids, but not a population distribution.
+
+\subsection{The population likelihood}
+With class fractions $f_c$ and within-class population distributions $p(\theta\mid c,\Lambda)$ (of frequency,
+linewidth, amplitude, and the stellar relations), the stars' data are a mixture,
+\begin{equation}
+p(\{y_i\}\mid f,\Lambda)=\prod_i\sum_c f_c\,\Z_{ic}(\Lambda),\qquad
+\Z_{ic}(\Lambda)=\int p(y_i\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta,
+\label{eq:popmix}
+\end{equation}
+and its EM step is $\gamma_{ic}\propto f_c\Z_{ic}$, $f_c\leftarrow\langle\gamma_{ic}\rangle_i$. The evidences are not fixed numbers here:
+they change as $\Lambda$ is learned. Per-star class probabilities computed with interim priors
+(Sec.~\ref{sec:integration}) are therefore provisional, and they do not determine the population fractions
+by themselves.
+
+\subsection{The volume effect does not go away; it moves to the ambiguous stars}
+Prior volume enters every evidence through the prior's normalisation. In the simplest case,
+$y\mid a\sim\N(a,s^2)$ with a uniform prior of width $W$ on $a$ and $y$ well inside it, $\Z\approx1/W$: ten
+times the width, a tenth of the evidence, with the posterior barely changed. Jeffreys' prior is no
+exception: its normalisation is the number $N$ of distinguishable models in the domain, and a class with
+it pays $\approx\ln N$ (Sec.~\ref{sec:volume}). Two consequences for Eq.~\eqref{eq:popmix}:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Rescaling a class's evidences moves only the ambiguous stars.} Multiplying every $\Z_{ic}$ of class
+  $c$ by $k$ is the same as multiplying $f_c$ by $k$ in the responsibilities: a star with $|\log B|\gg|\log k|$
+  between its classes keeps $\gamma_{ic}\approx0$ or 1; a star whose evidences are comparable moves. The
+  fitted fractions are therefore biased by the volume term through the prior-dominated stars, the ones DP12
+  flags, and not through the confidently classified ones.
+\item \textbf{With Jeffreys, the volume term depends on how the star was observed.} $N$ grows with the baseline,
+  the number of transits and the signal-to-noise: for the typical star of study~12, $\ln N\approx\jeffLogNRef$ at
+  the reference amplitude and $\jeffLogNLow$ at a quarter of it. A better-observed star pays a larger Occam
+  factor for the one-mode class, for the same astrophysics; a class fraction inferred with fixed Jeffreys
+  evidences would partly track the observing conditions. Used as a population distribution, Jeffreys'
+  prior says ``stars fill the space of distinguishable light curves uniformly'', an assumption that changes
+  with the cadence and the errors.
+\end{itemize}
+Jeffreys' prior is invariant under reparametrisation; it does not make population inference unbiased.
+The two properties are different.
+
+\subsection{Misspecification is absorbed by the fractions}
+If the within-class distributions are wrong (an amplitude relation off, linewidths of the wrong
+shape, a variability component the model lacks), the population posterior still concentrates as the
+number of stars grows, but on the parameters closest to the truth in Kullback--Leibler divergence
+(Kleijn \& van der Vaart 2012): the class fractions can compensate for wrong within-class distributions,
+precisely estimated and physically wrong. More stars do not fix it.
+
+\subsection{The boundaries are not regular}
+At zero amplitude the frequency and linewidth of a mode are unidentifiable: the one-mode class contains
+the constant one at $\sigma=0$, where the Fisher information in $(\nu,\Gamma)$ vanishes. Our Jeffreys prior is
+taken at a reference amplitude to stay away from that point, which brings in another scale chosen by
+hand. Jeffreys priors of mixture weights and of components that can coincide are known to be improper,
+and can give improper posteriors (Grazian \& Robert 2018). So Jeffreys' prior is not a principled answer
+at the population level either; a prior on the population's parameters would have to be derived from the
+population likelihood, selection included, not assembled from per-star Jeffreys priors.
+
+\subsection{What the design already gives, and what it needs}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Learn the within-class populations with the fractions} (M5b, DP7, DP8): $\Lambda$ includes the
+  one-mode class's distribution over $(\ln\nu,\ln\Gamma)$, its edge masses and its amplitudes, flexible enough
+  to follow the data. The volume being averaged over is then an explicit, inferable population
+  assumption instead of a fixed one.
+\item \textbf{Reweighting is exact on our grids.} \code{LikelihoodGrid} keeps each cell's likelihood $L_c$ and its
+  interim mass $w^{(0)}_c$ apart (design D7), so for any $\Lambda$
+  \begin{equation}
+  \Z_{ic}(\Lambda)=\sum_{\rm cells}p(\theta_c\mid c,\Lambda)\,{\rm vol}_c\,L_c ,
+  \end{equation}
+  the grid version of the importance-reweighting identity $\Z(\Lambda)=\Z^{(0)}\,\E_{p_0}[p(\theta\mid\Lambda)/\pi_0(\theta)]$,
+  without sampling noise, with every alias in the grid, as long as the grid covers the support of the
+  populations considered. The interim prior then only has to put cells where the data can tell models
+  apart, which is what Jeffreys' prior is good at.
+\item \textbf{The amplitude needs one more step.} The amplitude's prior is inside $L_c$ (integrated by Laplace).
+  The grid stores each cell's Laplace centre $\hat u_c$ and width $H_c^{-1/2}$, so a Gaussian amplitude
+  population in $\ln\sigma$ can replace the interim one analytically: the integrand is Gaussian in $u$, and the
+  ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
+  the integrand on a grid in $u$.
+\item \textbf{Selection.} Conditioning on the selected sample divides Eq.~\eqref{eq:popmix} by
+  $\alpha(f,\Lambda)^N$ (Mandel, Farr \& Gair 2019), with
+  \begin{equation*}
+  \alpha(f,\Lambda)=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta .
+  \end{equation*} DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not
+  on variability, so $\alpha$ should depend little on $(f,\Lambda)$; the exceptions to check are large-amplitude
+  variables whose mean $G$ and colour move with their variability.
+\item \textbf{Two kinds of calibration} (M5.6): \emph{within} the hierarchy (data drawn from the model's own
+  priors: the default self-challenge sets, whose one-mode stars come from the inference's default prior),
+  which tests the computation; and \emph{outside} it (displaced scaling relations, other amplitude and
+  one-mode distributions, the misspecified sinusoids and long secondary periods, other noise), which tests
+  the bias. Both measured on population quantities, with recovery and interval coverage as the number of
+  stars grows.
+\end{itemize}
+
+\begin{takeaway}
+Decided (2026-11-10): the per-star prior of the one-mode class is the simulator's generator, the same for
+every star (design D6), not Jeffreys'. On our grids the per-star prior cancels out of the population fit
+(the stored per-cell likelihoods are reweighted by the population's distribution), so it matters only for
+the provisional per-star outputs; a prior independent of how each star was observed keeps those free of the
+observing-dependent volume term. Jeffreys' prior is kept as an alternative for sensitivity runs; it is not
+a population distribution. The amplitude's per-star prior sits inside each cell's likelihood and has to be
+divided out explicitly in the population fit. The population's within-class distributions are learned with the class fractions
+(M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
+amplitude prior's width; DP9) and is expected to act through the prior-dominated stars; misspecification is
+measured by simulations outside the hierarchy. A conclusion about the population is reported only if it
+survives those.
+\end{takeaway}
+
+%======================================================================
+
+% M6.2 step 1 (move): archive/compression.tex §1, §5--8, verbatim
+\section{The question}
+The per-star step (design D12) is run once per star, and its output is read by every population fit
+that follows. The population fit needs, for each star, its evidence as a function of the population's
+hyperparameters $\bm\Lambda$,
+\begin{equation}
+\Z_i(\bm\Lambda)=\int L_i(\theta)\,p(\theta\mid\bm\Lambda)\,\dd\theta ,\qquad
+\log\mathcal{L}(\bm\Lambda)=\sum_{i=1}^{N}\log\Z_i(\bm\Lambda),
+\label{eq:pop}
+\end{equation}
+so what is stored per star must let $\Z_i(\bm\Lambda)$ be recomputed for any $\bm\Lambda$. We cannot store each
+star's whole likelihood; we store a \emph{compression} of it: a grid, a set of points, or a smooth
+summary. Every compression makes an error in $\log\Z_i(\bm\Lambda)$. This note asks which errors reach the
+population, and how large a compression must be for $10^8$ stars.
+
+\paragraph{Why a small error per star can matter.} An error that is \emph{random} from star to star
+averages out in the sum of Eq.~\eqref{eq:pop}, like the stars' own noise: it widens the error bars a
+little. An error that is \emph{systematic}, the same sign for many stars, and that \emph{changes with
+$\bm\Lambda$}, adds a smooth wrong term to $\log\mathcal{L}(\bm\Lambda)$ and moves its maximum. That shift $b$ does not
+shrink as stars are added, while the statistical error does, $\sigma(N)\propto N^{-1/2}$. So
+\begin{equation}
+\frac{b}{\sigma(N)}\propto\sqrt N :
+\label{eq:sqrtn}
+\end{equation}
+a bias of a hundredth of $\sigma$ with $10^4$ stars is a full $\sigma$ with $10^8$. An error that is the same for
+every $\bm\Lambda$ (a constant factor in $\Z_i$) moves nothing: the hyperparameters see only how the error
+\emph{changes} with $\bm\Lambda$. (The class probabilities are different: they compare evidences of different
+classes, so they see the error itself; Sec.~\ref{sec:classes}.)
+
+
+\section{The population (Fig.~\ref{fig:population})}\label{sec:population}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{c02_compression_population.pdf}
+\caption{Which compression is accurate enough? For each of the ten compressions, the bias it causes in the
+population fit, in units of the statistical error with $10^8$ stars: blue circles for the population's centre
+$\mu$, orange squares for its width $\tau$. Rows are ranked from the most biased (top) to the least. Filled
+markers: biases detected (more than two standard errors in study 15's \cbNReal\ sets of \cbNStars\ stars).
+Open markers with arrows: none detected; the marker is the upper limit, and at about $2\sigma$ that limit is
+the precision of this study, not a property of the method. Background: green, negligible ($<1\sigma$); yellow,
+marginal (1--3); red, biased ($>3$). For $N$ stars, multiply by $\sqrt{N/10^8}$: $10^6$ stars divide every
+number by ten.}
+\label{fig:population}
+\end{figure}
+
+\paragraph{Reading the figure.} Each row is one compression, each marker the shift it alone would cause in
+the Gaia population fit, measured in that fit's error bar. Anything in the red zone would put the answer
+several error bars off for no other reason; the green zone is safe. The bias of a compression does not
+shrink with more stars while the error bar does, so a compression that is harmless for $10^5$ stars can be
+fatal for $10^8$ (Eq.~\ref{eq:sqrtn}). The statistical errors themselves, with \cbNStars\ stars, are
+$\sigma_\mu=\cbSigmaMu$ and $\sigma_\tau=\cbSigmaTau$; at $10^8$ stars they are 70 times smaller.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l r c c X}
+\toprule
+compression & stored & bias of $\mu$ & bias of $\tau$ & what goes wrong \\
+ & (1-D toy) & \multicolumn{2}{c}{at $10^8$ stars, in $\sigma$} & \\
+\midrule
+grid, $h=0.2$ & 51 & \cbGridFifthMu & \cbGridFifthTau & cells comparable to the population's width \\
+grid, $h=0.1$ & 101 & \cbGridTenthMu & \cbGridTenthTau & the same \\
+grid, $h=0.05$ & 201 & \cbGridCoarseMu & \cbGridCoarseTau & the same, less \\
+grid, $h=0.02$ & 501 & \cbGridFiftiethMu & \cbGridFiftiethTau & none detected \\
+grid, $h=0.01$ & 1001 & \cbGridMidMu & \cbGridMidTau & none detected \\
+grid, $h=0.005$ & 2001 & \cbGridFineMu & \cbGridFineTau & none detected \\
+30 points & 30 & \cbPointsThirtyMu & \cbPointsThirtyTau & log of a noisy average \\
+100 points & 100 & \cbPointsHundredMu & \cbPointsHundredTau & the same \\
+300 points & 300 & \cbPointsThreeHundredMu & \cbPointsThreeHundredTau & the same \\
+1000 points & 1000 & \cbPointsThousandMu & \cbPointsThousandTau & the same \\
+3000 points & 3000 & \cbPointsThreeThousandMu & \cbPointsThreeThousandTau & the same \\
+30 points, corrected & 30 & \cbPointsThirtyCorrMu & \cbPointsThirtyCorrTau & next order of the same \\
+100 points, corrected & 100 & \cbPointsHundredCorrMu & \cbPointsHundredCorrTau & too noisy to tell \\
+300 points, corrected & 300 & \cbPointsThreeHundredCorrMu & \cbPointsThreeHundredCorrTau & none detected \\
+1000 points, corrected & 1000 & \cbPointsThousandCorrMu & \cbPointsThousandCorrTau & none detected \\
+3000 points, corrected & 3000 & \cbPointsThreeThousandCorrMu & \cbPointsThreeThousandCorrTau & none detected \\
+one Gaussian & 2 & \cbGaussMu & \cbGaussTau & aliases merged (Fig.~\ref{fig:perstar}c) \\
+Gaussian per peak & 6 & \cbPerPeakMu & \cbPerPeakTau & small; the toy's peaks are Gaussian \\
+\bottomrule
+\end{tabularx}
+\end{center}
+``$<$'': nothing detected, the upper limit (two standard errors). The precision of this study is about
+1--2$\,\sigma$ at $10^8$ stars for the points and summaries, much better for the grids (their Monte Carlo noise
+is zero).
+
+\paragraph{What the numbers say.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Raw points are biased, and the bias falls only as $1/M$}: in the population's width,
+  $\cbPointsHundredTau\,\sigma$ with 100 points, $\cbPointsThousandTau\,\sigma$ with 1000, $\cbPointsThreeThousandTau\,\sigma$ with 3000.
+\item \textbf{The correction is worth more than the points}: it turns the $1/M$ into roughly $1/M^2$. Corrected,
+  30 points are still biased ($\cbPointsThirtyCorrTau\,\sigma$), and from 300 points on nothing is detected.
+\item \textbf{Grids fall off a cliff}: $\cbGridFifthTau$, $\cbGridTenthTau$, $\cbGridCoarseTau\,\sigma$ at steps 0.2, 0.1, 0.05, then
+  nothing. A sum over cells is nearly exact once the cells are a few times narrower than the integrand, here
+  the population's width $\tau=0.28$ (for stars with little signal) or wider; the rule from these numbers is a
+  step $\lesssim\tau/14$ for $<1\sigma$, $\tau/6$ gives $3\sigma$, $\tau/3$ gives $25\sigma$.
+\item \textbf{Smooth summaries are cheap and small here}, but this toy flatters them: its peaks are exactly
+  Gaussian. The one-Gaussian summary shows $\cbGaussMu\,\sigma$ in $\mu$ (it merges aliases). An earlier run, with
+  other random seeds, showed $2.8\,\sigma$ for the per-peak Gaussian, which this run does not reproduce; read the
+  summaries' rows as ``small, about the study's precision''.
+\end{itemize}
+
+\section{Storage against bias (Fig.~\ref{fig:pareto})}\label{sec:pareto}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{c03_compression_pareto.pdf}
+\caption{Storage against bias. Horizontal: the numbers stored per star in the 1-D toy. Vertical: the bias of
+the population fit with $10^8$ stars, in statistical errors, the worse of $\mu$ and $\tau$. Each family is a curve,
+each point labelled by its step or number of points. Filled: detected; open with an arrow: an upper limit,
+which at about $1$--$2\,\sigma$ is this study's precision, not the method's. Background: green, negligible;
+yellow, marginal; red, biased. Lower left is better.}
+\label{fig:pareto}
+\end{figure}
+
+\paragraph{Reading the figure.} Moving right costs storage; moving down buys accuracy. A family is worth
+choosing where it reaches the green zone with the fewest numbers. In this one-dimensional toy:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{grids} cross into green at about 500 numbers (step 0.02) and keep falling steeply;
+\item \textbf{corrected points} reach the limit of this study at 300--1000 numbers;
+\item \textbf{raw points} need several thousand and are still marginal at 3000;
+\item \textbf{Gaussian summaries} sit far to the left, at a few numbers, and are as good as this study can
+  tell, because the toy's peaks are Gaussian.
+\end{itemize}
+So in one dimension a fine grid is the Pareto choice for the hyperparameters, as you read it. Our problem is
+not one-dimensional, and that changes the ranking.
+
+\section{From the toy to our problem}\label{sec:extrapolate}
+Three things change: how many parameters the population acts on, how wide the population is along each,
+and how many stars share one set of hyperparameters.
+
+\paragraph{1. Which $N$.} The bias is fixed while the error bar shrinks as $1/\sqrt N$, so the $N$ that matters is
+the \emph{largest set of stars that share one hyperparameter}. For instrument terms and the scaling-relation
+offsets that may be most of the $10^8$ stars; for the science (TP-AGB lifetimes per mass and metallicity
+bin, per sequence) it is $10^4$--$10^6$. Every number of Fig.~\ref{fig:pareto} scales as $\sqrt{N/10^8}$: divide by 10 for
+$10^6$ stars, by 100 for $10^4$. A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
+in quadrature. At $10^8$ stars, the population model's own errors will almost certainly be larger than that.
+
+\paragraph{2. Grids in several dimensions.} The grid rule, a step $\lesssim1/14$ of the population's width,
+applies to \emph{every} parameter the population acts on. Our present grid against it:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{X l l l l}
+\toprule
+class, parameter & population width & step needed & present step & verdict \\
+\midrule
+solar-like, $\ln\numax$ & 0.28 (0.12\,dex) & $\le0.02$ & 0.005--0.01 & fine \\
+solar-like, $\Delta\nu$ factor & $s_c$ (0.022\,dex) & $\le s_c/14$ & $1.25\,s_c$ (5 values) & 17$\times$ too coarse \\
+solar-like, $\ln(\Gamma/\numax)$ & 0.3--0.5 if fitted & $\le$0.02--0.04 & 0.5 (6 values) & 15--25$\times$ too coarse \\
+one mode, $\ln P$ along a P--L sequence & $\sim0.1$--0.2 & $\le0.01$ & $\approx0.03$ at 100\,d & $\sim3\times$ too coarse \\
+one mode, $\ln\Gamma$ (or $\ln Q$) & 0.5 if fitted & $\le0.04$ & 0.3 & 8$\times$ too coarse \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The present grid can carry a population fit of $\numax$ and nothing else. A grid fine enough for all three
+solar-like parameters would have $\sim10^3\times70\times150\approx10^7$ cells per star, 40\,MB, petabytes for the catalogue.
+Grids lose in more than one dimension. (The amplitude escapes this: each cell stores its Laplace mean and
+width in $\ln\sigma$, a Gaussian that any Gaussian amplitude prior integrates exactly.)
+
+\paragraph{3. Points in several dimensions.} The points' accuracy is set by how many of them survive the
+reweighting, $\Neff=M\times$(efficiency). In the toy, at the true population, the median efficiency is
+$\cbEffBright$ for bright stars and $\cbEffWeak$ for stars with little signal, per dimension: the interim prior is
+3.6 times wider than the population. Efficiencies multiply across the dimensions the population acts on:
+with three, a star with little signal keeps $0.44^3\approx0.09$ of its points, and where the interim prior is
+broader still (the log-uniform linewidth prior against a fitted width of 0.3--0.5) less, $\sim0.03$. So
+1000 stored points behave like the toy's 30--100: corrected, $\cbPointsThirtyCorrTau$ to \cbPointsHundredCorrTau$\,\sigma$ at
+$10^8$ stars, $\lesssim1$--$4\,\sigma$ at $10^6$. That is the cost of more dimensions, and it is what the second pass
+removes: redrawing each star's points under the fitted population (with a defensive part) brings the
+efficiency near 1 where the answer is, and 1000 corrected points then behave as in the toy, \cbPointsThousandCorrTau$\,\sigma$
+at $10^8$ stars. Storage grows only linearly with dimension: $M(d+3)$ numbers per class.
+
+\paragraph{4. Summaries in several dimensions.} $1+d+d(d+1)/2\approx15$ numbers per peak and a few peaks per
+class: under 1\,kB per star. Their bias depends on how Gaussian the real peaks are, which this toy cannot
+say: the one-mode edges (coherent, red noise) are not Gaussian at all. They are worth storing as a
+cross-check and as a control variate for the points, not as the main input.
+
+\section{The class probabilities}\label{sec:classes}
+The class fractions see a different error: the error of $\log\Z_{ik}$ itself, class against class
+(Fig.~\ref{fig:perstar}a), weighted by $P(1-P)$, so only for ambiguous stars. For points the error is largest on
+uninformative stars, which are the ambiguous ones, at 0.03--0.1 nats per star with 100--1000 points; its
+systematic part ($-1/2\Neff$) is again a bias that does not average away. For grids it is largest on bright
+stars, which are rarely ambiguous. This toy has one class; a two-class version (a fraction fitted with the
+same compressions) is the next test, in M5c.5.
+
