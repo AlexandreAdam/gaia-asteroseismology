@@ -9,3 +9,67 @@ Mixtures, histograms and the control variate on real posteriors; three rounds.
 \end{itemize}
 \textbf{Studies:} 16
 \end{todo}
+
+% moved from chapter B5 (M6.2): archive/compression.tex §9 (the control variate, why), verbatim; edited when this chapter is written
+\section{A summary corrected by a control variate}\label{sec:cv}
+
+\paragraph{The two problems.} Stored points are unbiased only to first order: the population fit takes the
+logarithm of their average, and the bias of that logarithm, $\approx-1/(2\Neff)$, changes with $\bm\Lambda$
+(Sec.~\ref{sec:perstar}); in several dimensions few points survive the reweighting, so $\Neff$ is small
+(Sec.~\ref{sec:extrapolate}). A smooth summary $\hat q$ of each star's posterior (a Gaussian or Student-$t$ per peak)
+has neither problem: $\Z(\bm\Lambda)$ follows from $\hat q$ by an integral that needs no likelihood calls and can be
+done as accurately as we like. But $\hat q$ is an approximation, and its error is \emph{deterministic}: it does not
+shrink with more stars or more computation, and it is shared by every star with similar peaks.
+
+\paragraph{The idea.} Keep the summary as the main estimate, and correct it with a few stored points whose
+only job is to measure the summary's error. Write the posterior under the interim prior, $\pi_0(\theta)=
+L(\theta)p_0(\theta)/\Z_0$, as the summary times a weight, $\pi_0=w\,\hat q$ with $w=\pi_0/\hat q$. Then, with
+$r=p(\theta\mid\bm\Lambda)/p_0(\theta)$,
+\begin{equation}
+\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=\E_{\hat q}[w\,r]=
+\underbrace{\E_{\hat q}[r]}_{\text{the summary}}\;+\;\underbrace{\E_{\hat q}\big[(w-1)\,r\big]}_{\text{its correction}} .
+\label{eq:cv}
+\end{equation}
+This is exact: nothing is approximated, the identity only splits the integral in two.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The first term is the summary's own answer.} It needs only $\hat q$: draws from $\hat q$ cost no
+  likelihood calls (or, for Gaussians and a Gaussian population, a closed form), so it can be computed with as
+  many draws as wanted, at any $\bm\Lambda$, however far from $p_0$. The variance of $r$, the source of the points'
+  trouble, sits entirely here, where it costs nothing.
+\item \textbf{The second term measures how wrong the summary is.} It is estimated from $M$ points
+  $\varphi_j\sim\hat q$, each with its weight $w_j=L(\varphi_j)p_0(\varphi_j)/(\Z_0\hat q(\varphi_j))$: one likelihood
+  call per point, made once, by the per-star step:
+  \[
+  \E_{\hat q}\big[(w-1)\,r\big]\approx\frac1M\sum_{j=1}^{M}(w_j-1)\,r(\varphi_j).
+  \]
+  The estimate is unbiased, so the summary's deterministic error is removed on average. Its noise is
+  ${\rm Var}_{\hat q}[(w-1)r]/M$: \emph{small when the summary is good}, because then $w\approx1$ everywhere and the
+  terms $(w_j-1)$ are small. If $\hat q$ were perfect the correction would be exactly zero, with no noise.
+\end{itemize}
+So the summary carries the answer and the points carry only the residual: a good summary needs few points,
+a poor one more, and neither is biased. This is a \emph{control variate} in the language of Monte Carlo, with
+$r$ as the control and $\E_{\hat q}[r]$ its known mean.
+
+\paragraph{A defensive part, kept apart.} If $\hat q$ missed a mode of the posterior, the correction would see
+it only through rare large weights. A small share $\varepsilon$ of the points (2\,\%) is therefore drawn from the
+broad prior $p_0$, and the weights use the mixture $\hat q_d=(1-\varepsilon)\hat q+\varepsilon p_0$. The two
+groups are drawn in fixed proportions and summed separately,
+\begin{equation}
+\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\hat q}[r]+(1-\varepsilon)\,\E_{\hat q}\Big[\big(w-\tfrac1{1-\varepsilon}\big)r\Big]
++\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},
+\label{eq:cvd}
+\end{equation}
+still exact. (Mixing the two groups into one control variate is also exact, but numerically poor: for a
+population far from the star, $\Z(\bm\Lambda)/\Z_0$ can be $e^{-60}$ while the prior part of $\E_{\hat q_d}[r]$ is
+$\varepsilon$, and the few prior draws would have to cancel it to sixty digits. The first test of study 16
+did exactly that, 68 nats off.) The last term is close to zero unless $\hat q$ missed something, which is what it
+is there to catch.
+
+\paragraph{What is stored, and how it fits the per-star step.} Per star and class: the summary (about 15
+numbers per peak in 3--4 dimensions), $\log\Z_0$, and $M$ points with $\theta$, $\log L$ and $\log\hat q_d$. With
+$M=100$--300 that is $\sim0.6$--2\,k numbers per class, three to ten times fewer than 1000 bare points, and it is
+what the importance sampler of design D12 produces anyway: its proposal is a mixture fitted to the
+star's peaks, and its last round of draws, with their weights, is exactly the second group above.
+A better summary (a normalising flow, later) would only reduce $M$; the estimate stays exact. Whether this
+works in practice depends on how good the summary is where the population looks, which study 16 tests next.
+

@@ -1,17 +1,10 @@
 \chapter{The evidence}\label{ch:b5_evidence}
 
-\begin{todo}
-What an evidence is and why per class; priors (the generator, Jeffreys, physical); integrals (grids, Laplace, importance sampling, the control variate); \code{LikelihoodGrid}.
+The likelihood of Chapter~\ref{ch:b4_likelihood} is a function of a class's parameters. The per-star step
+reports, for each class, its integral over them: the evidence. This chapter says what it is, which priors it
+uses, how the integral is done now (grids), where a grid goes wrong, and the method that replaces it next
+(importance sampling, M5c).
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item evidence §1 (what an evidence is), §2.4--2.6 (prior volume, Jeffreys, physical priors), §3 (integrals), §7 (the \(\nu_{\max}\) tail as built), §8 (integration methods)
-\item compression §9 (the control variate)
-\end{itemize}
-\textbf{Code:} star\_inference/class\_priors, class\_evidence, likelihood\_grid; population\_inference/evidence\_priors
-\end{todo}
-
-% M6.2 step 1 (move): archive/evidence.tex §1, verbatim
 \section{What an evidence is, and why per class}\label{sec:why}
 
 A star's data $y$ (three bands, $\approx$\likNTransit\ transits) come from one of $K$ classes. Each
@@ -21,9 +14,9 @@ The \emph{evidence} of the class is the likelihood averaged over its prior,
 \Z_k \equiv p(y\mid k)=\int p(y\mid\theta_k,k)\,p(\theta_k\mid k)\,\dd\theta_k ,
 \label{eq:evidence}
 \end{equation}
-and with class weights $\pi_k$, $P(k\mid y)=\pi_k\Z_k/\sum_{k'}\pi_{k'}\Z_{k'}$. In the population model
-(M5b) the $\pi_k$ and the class priors are learned from all stars by EM over the per-star $\Z_{nk}$; no
-detection threshold is applied (DP7).
+and with class weights $\pi_k$, $P(k\mid y)=\pi_k\Z_k/\sum_{k'}\pi_{k'}\Z_{k'}$. In the population model the
+$\pi_k$ and the class priors are learned from all stars by EM over the per-star $\Z_{nk}$
+(Chapter~\ref{ch:b6_population}); no detection threshold is applied (DP7).
 
 \paragraph{Occam's razor.} If the likelihood is peaked, Eq.~\eqref{eq:evidence} is the best fit times
 the fraction of the prior that fits:
@@ -36,67 +29,38 @@ because the oscillating model must fit the noise better than the constant one by
 factor. The Occam factor is set by the prior's width, which is why the priors matter (DP9), and why it
 helps to read prior volume in units the data can tell apart (Sec.~\ref{sec:volume}).
 
-\paragraph{One likelihood for every class.} Every class carries the same noise and nuisance model
-(DP9, \code{notes/likelihood.tex}):
+\paragraph{One likelihood for every class.} Every class carries the same noise and nuisance model (DP9),
 \begin{equation}
 p(y\mid\theta_k,k)=\N\big(y;\ 0,\ R\,K_{\theta_k}R\T+D+X\Lambda X\T\big)
 \quad\text{(Gaussian part; outliers by the EM mixture)},
 \label{eq:like}
 \end{equation}
-with $K_\theta$ the class's covariance of the G-band signal at the transit times, $R$ the rank-1 band
-ratios, $D$ the instrument's noise (error scale, jitter; inputs), and $X$ the star's 42 object-level
-columns with prior $\Lambda$, integrated exactly (Woodbury). $\theta_k$ below are the class's own
-parameters only.
+with $K_\theta$ the class's covariance of the G-band signal at the transit times, $R$ the band ratios, $D$ the
+instrument's noise, and $X$ the star's 42 object-level columns with prior $\Lambda$, integrated exactly
+(Chapter~\ref{ch:b4_likelihood}). So $\theta_k$ are the class's own parameters only: none for the constant
+class; $(\nu,\Gamma,\sigma)$ for one mode; $(\numax,c,\Gamma,\sigma)$ for the solar-like class
+(Chapter~\ref{ch:b2_signals}).
 
-%======================================================================
+\section{The priors}\label{sec:priors}
 
-% moved from chapter B2 (M6.2); edited when this chapter is written
-\section*{Moved in: class priors and integrals}
-\paragraph{One mode.}
-\emph{Prior.} $(\nu,\Gamma)$: the simulator's one-mode generator (below), the same for every star, with
-mass on both edges by construction (design D6; decided 2026-11-10, Sec.~\ref{sec:population}). $\sigma$:
-log-normal of width 0.3\,dex about the amplitude relation at the star's non-seismic $\numax$ and $T_{\rm eff}$
-(covering the old simulator's factors of 0.5--3). Population nodes in M5b; Jeffreys' prior
-(Sec.~\ref{sec:jeffreys}) is the alternative for sensitivity runs.
+The priors are inputs to the per-star step, built from the population model and the star's Gaia $L$ and
+$T_{\rm eff}$ (design D6). Before the population fit they are the simulator's own: on stars drawn from the
+population, the standardised residuals of $\log\numax$, $\log c$ and $\log\sigma$ are $\N(0,1)$.
 
-\emph{Change of variables.} The evidence depends on the prior \emph{distribution}, not on the coordinates
-used to write it: a cell's mass is the probability of that region of parameter space, the same in $(\nu,\Gamma)$,
-$(P,Q)$ or $(\ln\nu,\ln\Gamma)$, and the likelihood at a cell is a property of the signal. What is not invariant
-is a rule such as ``flat in $x$'': flat in $\nu$ and log-flat in $P$ are different distributions. The generator is
-one definite distribution (log-uniform in period and in $Q$, with point masses on the edges); its cell
-masses are computed in its own coordinates, so no Jacobian enters: exactly on the edges (ratios of
-logarithms), and for resolved modes as a one-dimensional integral per cell (for each $\nu$ the cell's
-linewidth range is an interval in $\ln Q$). The choice of distribution is what matters, and that is the
-prior-volume question of Sec.~\ref{sec:population}.
-
-\emph{Integral.} A grid of resolution elements: a coherent row and linewidth rows log-spaced by 0.3 in
-$\ln\Gamma$ from $0.1/\pi T$ to $0.2$\,d$^{-1}$; in each row, $\nu$ from 0 in steps of $\frac12\max(\Gamma,1/T)$.
-About $1.2\times10^4$ cells for $T\approx1900$\,d, most of them at small $\Gamma$ where the line is sharp;
-Laplace in $\sigma$ in each.
-
-\paragraph{Solar-like.}
-\emph{Prior} (the simulator's, given Gaia's $L$ and $T_{\rm eff}$):
+\subsection{Solar-like}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item $\log\numax\mid L,T_{\rm eff}$: the scaling relations with the mass prior, the Gaia errors and the
-  intrinsic scatter, a Gaussian of width $\approx0.12$\,dex, with a broad component for luminosity
-  outliers (they widen it to 0.15);
-\item $\log c\mid\numax$: the population's $\Delta\nu$ differs from the template's $\Delta\nu_{\rm SR}$
-  (Stello et al.) by $\langle\log c\rangle=-0.04$, scatter 0.022\,dex given $\numax$;
-\item $\Gamma\mid\numax$: the simulator's $Q\sim\logU(5,100)$, i.e.\ $\Gamma/\numax$ log-uniform in
-  $[0.01,0.2]$; to become a function of $T_{\rm eff}$ (Sec.~\ref{sec:physical});
-\item $\log\sigma\mid\numax,T_{\rm eff}$: the amplitude relation (Mosser et al.\ 2012 with the Ballot et
+\item $\log_{10}\numax\mid L,T_{\rm eff}$: the scaling relations with the mass prior, the Gaia errors and the
+  intrinsic scatter give a Gaussian of width $s\approx0.12$\,dex; a broad component of weight $\eta$ (5\%) and
+  extra width $s_{\rm out}$ covers luminosity outliers,
+  \begin{equation}
+  \log_{10}\numax\sim(1-\eta)\,\N(\mu,s^2)+\eta\,\N(\mu,s^2+s_{\rm out}^2);
+  \end{equation}
+\item $\log_{10}c\mid\numax$: the population's $\Delta\nu$ differs from the template's $\Delta\nu_{\rm SR}$ by a
+  factor $c$, $\langle\log c\rangle\approx-0.04$, scatter $\approx0.025$\,dex given $\numax$;
+\item $\Gamma\mid\numax$: $\Gamma/\numax$ log-uniform in $[0.01,0.2]$ (the simulator's $Q\sim\logU(5,100)$);
+\item $\log_{10}\sigma\mid\numax,T_{\rm eff}$: the amplitude relation (Mosser et al.\ 2012 with the Ballot et
   al.\ factor), Gaussian of width 0.1\,dex.
 \end{itemize}
-
-\emph{Integral.} Four dimensions: $\ln\numax$ over $\pm4\sigma$ of its prior's core and on through its
-outlier tail (Sec.~\ref{sec:tail}), in steps of
-$\max\big(\Gamma/\numax,\,1/(\numax T)\big)/2\ge0.005$ ($\approx450$ values in the core, $\approx1000$ with the tail at
-the 0.01 the grid now uses), five values of $c$
-over $\pm2.5\sigma$, six of $\Gamma$, Laplace in $\sigma$:
-\begin{equation}
-\Z_{\rm SL}=\sum_{i,l,m}w_i^{\numax}\,w_l^{c}\,w_m^{\Gamma}\;\mathcal{L}_{\rm SL}(\nu_{\max,i},c_l,\Gamma_m),
-\qquad\approx1000\times5\times6\times6\approx2\times10^5\ \text{evaluations}.
-\end{equation}
 
 \begin{physics}
 The prior on $\numax$ is what makes Gaia seismology possible: \likNTransit\ transits cannot search
@@ -107,39 +71,48 @@ by $\numax$), so comparing the two asks exactly whether the star's variability s
 relations put it.
 \end{physics}
 
-% M6.2 step 1 (move): archive/evidence.tex §2.4--2.6, verbatim
+\subsection{One mode}
+\emph{Amplitude:} log-normal of width $\approx0.3$\,dex about the amplitude relation at the star's non-seismic
+$\numax$ and $T_{\rm eff}$. \emph{$(\nu,\Gamma)$:} the simulator's one-mode generator, the same for every star,
+with point masses on both edges (Chapter~\ref{ch:b2_signals}): a regime first (coherent 12.5\%, red noise 75\%,
+resolved 12.5\%), then periods and knee timescales log-uniform in $[5,1000]$\,d and $Q$ log-uniform in
+$[1.5,100]$. It stands for variability we do not model physically; the population fit will learn it.
+
+\paragraph{Coordinates do not matter; distributions do.} The evidence depends on the prior
+\emph{distribution}, not on the coordinates used to write it: a cell's mass is the probability of that region
+of parameter space, the same in $(\nu,\Gamma)$, $(P,Q)$ or $(\ln\nu,\ln\Gamma)$, and the likelihood at a cell is
+a property of the signal. What is not invariant is a rule such as ``flat in $x$'': flat in $\nu$ and log-flat in
+$P$ are different distributions. The generator's cell masses are computed in its own coordinates, so no Jacobian
+enters: exactly on the edges (ratios of logarithms), and for resolved modes as a one-dimensional integral per
+cell (for each $\nu$ the cell's linewidth range is an interval in $\ln Q$).
+
 \subsection{Prior volume, counted in models the data can tell apart}\label{sec:volume}
-Why count prior volume in resolution elements at all? The Occam factor of Eq.~\eqref{eq:occam} compares
-the posterior's volume with the prior's, and two parameter values the data cannot tell apart are, for
-this star, the same model. So the price a class pays is roughly the logarithm of the number of
-\emph{distinguishable} signals its prior allows, $\log N_{\rm res}$, and the natural unit of prior volume is
-the resolution element: a cell over which the likelihood does not change (Sec.~\ref{sec:integration}).
-At a signal-to-noise of order one per transit, in $(\nu,\Gamma)$,
+The Occam factor of Eq.~\eqref{eq:occam} compares the posterior's volume with the prior's, and two parameter
+values the data cannot tell apart are, for this star, the same model. So the price a class pays is roughly the
+logarithm of the number of \emph{distinguishable} signals its prior allows, $\log N_{\rm res}$, and the natural
+unit of prior volume is the resolution element: a cell over which the likelihood does not change. At a
+signal-to-noise of order one per transit, in $(\nu,\Gamma)$,
 \begin{equation}
 \delta\Gamma\approx\frac{1}{\pi T}\ \text{near } \Gamma=0,\ \text{growing in proportion to } \Gamma\ \text{above},\qquad
 \delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big);
 \end{equation}
-both shrink as the signal grows (Sec.~\ref{sec:jeffreys} measures them). This is a way of \emph{reading} a
-prior, not a prior. It explains two things we rely on:
+both shrink as the signal grows. This is a way of \emph{reading} a prior, not a prior. It explains two things
+we rely on:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item the flat regions next to the edges hold few resolution elements: the wedge next to $\nu=0$ about one
   per value of $\Gamma$, the strip next to $\Gamma=0$ a few per frequency (more for strong signals, whose decay
   over the baseline is measurable). Extending a prior far into a flat region changes the evidence only
   through the mass it puts there, not through the extent;
-\item the grid needs one cell per resolution element, which sets the cost (Sec.~\ref{sec:cost}).
+\item the grid needs one cell per resolution element, which sets the cost (Chapter~\ref{ch:b7_pipeline}).
 \end{itemize}
-Jeffreys' prior turns this reading into a prior (Sec.~\ref{sec:jeffreys}); it is kept as an alternative,
-not the default, for the reasons of Sec.~\ref{sec:population}.
 
-\subsection{The Jeffreys prior: an alternative for the one-mode class}\label{sec:jeffreys}
-\emph{Status (2026-11-10): an alternative, for sensitivity runs; the default is the simulator's generator
-(Secs.~\ref{sec:onemode}, \ref{sec:population}).} The one-mode class stands for variability we do not model
-physically, so an agnostic prior on $(\nu,\Gamma)$ would give every model the data can tell apart the same
-mass. That prior is Jeffreys',
-$p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment
-(Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume), and it does
-not depend on the parametrisation. For our Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal
-covariance depending on $\theta$, it is exact and needs no simulation:
+\subsection{The alternative: Jeffreys' prior}\label{sec:jeffreys}
+Jeffreys' prior turns that reading into a prior: every model the data can tell apart gets the same mass,
+$p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment (Balasubramanian
+1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume); it does not depend on the
+parametrisation. It is an option for the one-mode class (\code{mode\_mass="jeffreys"}), for sensitivity runs;
+the default is the generator, for the population reasons of Chapter~\ref{ch:b6_population}. For our Gaussian
+likelihood, with only the signal covariance depending on $\theta$, it is exact and needs no simulation:
 \begin{equation}
 F_{ij}(\theta)=\tfrac12\,\mathrm{tr}\big(C^{-1}\partial_iC\;C^{-1}\partial_jC\big),\qquad
 C(\theta)=R\,K_\theta R\T+D+X\Lambda X\T .
@@ -151,81 +124,30 @@ closed-form,
 \frac{\partial k}{\partial\Gamma}&=\pi\sigma^2e^{-a\tau}\Big[-\tau\cos b\tau+(1-a\tau)\frac{\sin b\tau}{b}\Big],\\
 \frac{\partial k}{\partial\nu}&=2\pi\sigma^2e^{-a\tau}\Big[-\tau\sin b\tau+\frac{a}{b}\Big(\tau\cos b\tau-\frac{\sin b\tau}{b}\Big)\Big],
 \end{align}
-with $\sin(b\tau)/b\to\tau$ as $\nu\to0$.
+with $\sin(b\tau)/b\to\tau$ as $\nu\to0$; the code takes $\partial C$ by \code{jax.jacfwd} instead. Per star, $C$
+is built densely ($n\approx220$ rows), the derivatives are whitened with its Cholesky factor $L$,
+$A_i=L^{-1}\partial_iCL^{-\sf T}$, and $F_{ij}=\frac12\sum A_i\odot A_j$. Each cell's mass is $\sqrt{\det F}$ at a point
+of the cell (regular on the edges) times its area, normalised; $F$ is evaluated at a reference amplitude, the
+amplitude prior's centre, so the $(\nu,\Gamma)$ prior is computed once per star.
 
-\emph{How it is computed.} Per star, in numpy: build $C(\theta)$ densely ($n\approx220$ rows), whiten the
-two derivative matrices with the Cholesky factor $L$ of $C$, $A_i=L^{-1}\partial_iCL^{-\sf T}$, and
-$F_{ij}=\frac12\sum A_i\odot A_j$. The density is smooth, so it is evaluated on a coarse set of cells
-($\sim10^2$) and interpolated onto the evidence grid in coordinates that stay regular on the edges ($\nu^2$ and $\Gamma$ near zero, logarithms above); each cell's prior mass is
-$\sqrt{\det F}$ times its volume, normalised over the domain. It is computed once per star and stored with
-its likelihood grid. JAX (M9) only makes it faster: \code{jax.jacfwd} gives $\partial C$, \code{vmap} the cells.
+\emph{Its shape.} At $\Gamma=0$ the density is finite; at $\nu=0$ it vanishes linearly (the kernel depends on $\nu$
+only through $\nu^2$), and the red-noise wedge still gets a finite mass. In frequency it is nearly uniform per
+unit $\nu$, so long periods get little mass; in linewidth it peaks at lifetimes of a few baselines; red noise
+gets almost no mass, because below $\nu=\Gamma/2$ only the knee is resolved. $F$ is local: aliases of the scanning
+law count as distinct models. The domain is bounded physically: periods $\ge5$\,d, lifetimes $\ge1.6$\,d.
 
-\emph{Its shape.} At $\Gamma=0$ the density is finite. At $\nu=0$ it vanishes linearly, because the kernel depends
-on $\nu$ only through $\nu^2$ (in the coordinate $\nu^2$ it is finite); the red-noise wedge $\nu<\Gamma/2$ still
-gets a finite mass. Periods much longer than the baseline are barely distinguishable from one another, so
-they get little mass without a lower bound on $\nu$. At large $\Gamma$ and $\nu$ the integral keeps growing, so
-the domain is bounded physically: periods $1/\nu\ge5$\,d and lifetimes $1/\pi\Gamma\ge1.6$\,d
-($\nu,\Gamma\le0.2$\,d$^{-1}$). $F$ is local: aliases of the scanning law are counted as distinct models.
+\emph{What it implies.} The prior depends on each star's sampling ($T$, the transits, the errors): it describes
+the experiment, not stars, and two stars' one-mode evidences use different priors. Red noise having little
+mass does not penalise a red-noise star (every distinguishable model has the same mass), but an ambiguous signal
+is labelled coherent rather than red noise, against the astrophysics of luminous giants. (Study 12 in the lab
+notebook measures it for a typical star.)
 
-\emph{For a typical star} (Fig.~\ref{fig:jeffreys}; study 12): the median-baseline star of study 07's
-baseline set, $T=\jeffT$\,d, \jeffNTransit\ transits in three bands with their own errors and the 42 nuisance
-columns, at the population's median amplitude $\sigma=\jeffSigmaRef$ (relative flux; a typical error is
-$3.7\times10^{-3}$). The prior is far from log-uniform:
+\begin{living}
+\textbf{Physical priors}, to replace the generator's and the simulator's where the astrophysics is known:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{In frequency it is nearly uniform per unit $\nu$} (density per unit $\ln\nu\propto\nu$): a sharp line
-  can be placed to $\delta\nu\approx4\times10^{-5}$\,d$^{-1}$ wherever it is, so there are as many
-  distinguishable models between 0.1 and 0.2\,d$^{-1}$ as between 0 and 0.1. Long periods get little mass.
-\item \textbf{In linewidth it peaks at lifetimes of a few baselines} ($\Gamma\approx3$--$10\times10^{-5}$\,d$^{-1}$):
-  a strong signal's decay over the baseline is measurable, $\delta\Gamma\approx2.6\times10^{-5}$ against a
-  strip width $1/\pi T=1.7\times10^{-4}$, so the coherent strip holds several resolution elements per
-  frequency, and \jeffMassCoherentRef\% of the mass. Broad lines are fewer: at large $\Gamma$, $\delta\nu$ and
-  $\delta\Gamma$ both scale with $\Gamma$.
-\item \textbf{Red noise gets almost no mass} (\jeffMassRedNoiseRef\%, against \jeffLogUniMassRedNoise\% for a
-  log-uniform prior on the same range): below $\nu=\Gamma/2$ only the knee is resolved, about one model per
-  value of $\Gamma$, against thousands of coherent frequencies.
-\item \textbf{The count depends on the amplitude:} $\int\sqrt{\det F}\,\dd\nu\,\dd\Gamma\approx e^{\jeffLogNRef}$
-  distinguishable models at $\sigma=\jeffSigmaRef$, $e^{\jeffLogNLow}$ at $\sigma=\jeffSigmaLow$, where the
-  coherent strip's share falls to \jeffMassCoherentLow\%.
-\end{itemize}
-Red noise having almost no prior mass does not penalise a red-noise star: every distinguishable model has the
-same mass, so a red-noise star and a coherent one both pay $\approx\ln N$ against the constant class. It does
-matter where the posterior is prior-dominated: an ambiguous signal will be labelled coherent rather than red
-noise, and the agnostic prior disagrees there with the astrophysics of luminous giants, where irregular
-variables are common. That is a reason a physical prior should replace it once one exists (M5b).
-\emph{Accepted (2026-11-10):} red noise stays in the model and is still detected (its knee $\Gamma$ is measured,
-and a strong red-noise star beats the constant class), but the data cannot tell many red-noise models
-apart, so the agnostic prior rightly spends little mass there.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=\textwidth]{j01_jeffreys_prior.pdf}
-\caption{The Jeffreys prior of the one-mode class for a typical star (study 12). Left: density per unit
-$\ln\nu\,\ln\Gamma$, with the contours enclosing 50 and 90\% of the mass, the coherent boundary
-$\Gamma=1/\pi T$, the red-noise boundary $\nu=\Gamma/2$, $\nu=1/T$, and lines of constant $Q$. Right: the
-marginals at the reference amplitude and at a quarter of it, against log-uniform priors on the same
-range.}
-\label{fig:jeffreys}
-\end{figure}
-
-\emph{The amplitude.} The prior on $\sigma$ stays physical (Sec.~\ref{sec:onemode}), and $F$ depends on
-$\sigma$: at a higher signal-to-noise more models can be told apart. By default $F$ is evaluated at a
-reference amplitude, the median of the $\sigma$ prior, so the $(\nu,\Gamma)$ prior does not depend on $\sigma$
-and is computed once. The conditional prior $p(\nu,\Gamma\mid\sigma)\propto\sqrt{\det F_{(\nu,\Gamma)}(\sigma)}$,
-whose normaliser is the number of distinguishable models at that signal-to-noise, is a sensitivity check.
-
-\emph{What it implies.} The prior depends on each star's sampling ($T$, the transits, the errors): it
-describes the experiment, not stars, and two stars' one-mode evidences use different priors. That is the
-price of agnosticism, accepted for a catch-all. The outlier mixture is not Gaussian; its effect on $F$ is
-checked by Monte Carlo, simulating $y$ from the full generative model and averaging $ss\T$ of the score
-$s=\nabla_\theta\log p(y\mid\theta)$. In M5b a population prior over $(\nu,\Gamma)$ can replace it by
-reweighting the stored grid cells, without refitting (design D7).
-
-\subsection{Physical priors}\label{sec:physical}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Linewidth.} Radial-mode linewidths of red giants depend steeply on $T_{\rm eff}$ (measured
-  for red-clump and red-giant-branch stars by Vrard et al.\ 2018). A prior on $\Gamma$ given Gaia's
-  $T_{\rm eff}$ replaces a prior on $Q$ spanning decades; its extrapolation to luminous giants is a
-  population node (M5b).
+\item \textbf{Linewidth.} Radial-mode linewidths of red giants depend steeply on $T_{\rm eff}$ (Vrard et al.\ 2018).
+  A prior on $\Gamma$ given Gaia's $T_{\rm eff}$ replaces a prior on $Q$ spanning decades; its extrapolation to
+  luminous giants is a population node.
 \item \textbf{Frequency.} Given Gaia's luminosity, oscillations have $\numax$ from the scaling relations,
   and long-period pulsators their period--luminosity sequences.
 \item \textbf{The red-noise edge.} Granulation's timescale and amplitude also scale with $\numax$
@@ -233,39 +155,54 @@ reweighting the stored grid cells, without refitting (design D7).
 \item \textbf{The coherent edge.} The prior mass of the strip $\Gamma<1/\pi T$ is the fraction of
   coherent pulsators, a population quantity, not an artefact of where $Q$ stops.
 \end{itemize}
+\end{living}
 
-%======================================================================
-
-% M6.2 step 1 (move): archive/evidence.tex §3, verbatim
-\section{How the integrals are done}\label{sec:integration}
+\section{The integrals, on grids}\label{sec:integration}
 
 \subsection{In plain terms}\label{sec:plain}
 For each star and each class, the evidence is an average: \emph{how well the class explains the light
 curve, averaged over every version of the class, each weighted by how plausible the prior finds it}
-(Eq.~\ref{eq:evidence}). The grid computes this average the way one estimates the area under a curve with
+(Eq.~\eqref{eq:evidence}). The grid computes this average the way one estimates the area under a curve with
 a histogram: cut parameter space into boxes; evaluate the likelihood once per box, at its centre (the
 amplitude is integrated separately, by Laplace); multiply by the prior mass of the box; add up.
 
-Why we chose it: \textbf{the grid stores each box's likelihood apart from its prior mass.} The population
-fit (M5b) can then change the priors (its hyperparameters $\bm\Lambda$) and recompute every star's evidence by
-reweighting the stored boxes, without touching the light curves again. It is also deterministic, and easy
-to batch on a GPU.
+\textbf{The grid stores each box's likelihood apart from its prior mass.} The population fit can then change
+the priors (its hyperparameters $\bm\Lambda$) and recompute every star's evidence by reweighting the stored
+boxes, without touching the light curves again. It is also deterministic, and easy to batch on a GPU.
+A box sum is right only if (a) the boxes cover everywhere the integrand is large, and (b) the likelihood is
+nearly flat inside each box (Sec.~\ref{sec:bias}).
 
-A box sum is right only if (a) the boxes cover everywhere the integrand is large, and (b) the likelihood
-is nearly flat inside each box. Section~\ref{sec:bias} lists what goes wrong when either fails, and what
-else could be done.
-
-\subsection{Grids with prior masses}
-All class parameters except the amplitude sit on grids. A cell $c$ around $\theta_c$ gets the prior mass
+\subsection{Cells with prior masses}
+All class parameters except the amplitude sit on cells. A cell $c$ around $\theta_c$ gets the prior mass
 $w_c=\int_{\rm cell}p(\theta)\,\dd\theta$ (normalised over the grid), and
 \begin{equation}
 \log\Z_k=\log\sum_c w_c\,\mathcal{L}_k(\theta_c),\qquad
 \mathcal{L}_k(\theta_c)=\int p(y\mid\theta_c,\sigma,k)\,p(\sigma\mid\theta_c,k)\,\dd\sigma .
 \label{eq:gridsum}
 \end{equation}
-The grid sum is a quadrature, exact when the likelihood is nearly constant across a cell: the cells are
-the resolution elements of Sec.~\ref{sec:volume}, few cells in each flat region. Truncating a prior to
-its grid is part of the model and is listed with the priors (DP13: each grid covers its prior's support).
+The grid sum is a quadrature, exact when the likelihood is nearly constant across a cell: the cells are the
+resolution elements of Sec.~\ref{sec:volume}. Truncating a prior to its grid is part of the model (DP13: each
+grid covers its prior's support).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Solar-like}, four dimensions with Laplace in $\sigma$: $\ln\numax$ over $\pm4s$ in steps of 0.005
+  (the core), then on to $\pm4\sqrt{s^2+s_{\rm out}^2}$ in steps of 0.01 (the outlier tail, below); five values of
+  $\log c$ over $\pm2.5$ of its widths; six of $\Gamma/\numax$, at the log-midpoints of equal bins. Cells with a
+  mode at a non-positive frequency are dropped. About $3\times10^4$ cells.
+\item \textbf{One mode}, three dimensions with Laplace in $\sigma$: a coherent row ($\Gamma=0$), then linewidth rows
+  log-spaced by 0.3 in $\ln\Gamma$ from $0.1/\pi T$ to 0.2\,d$^{-1}$; in each row, $\nu$ from 0 (the red-noise edge)
+  in steps of $\frac12\max(\Gamma,1/T)$. About $1.2\times10^4$ cells for $T\approx1900$\,d, most of them at small
+  $\Gamma$ where the line is sharp. Masses: the generator's probability of each cell (exact on the edges, a
+  256-node Gauss--Legendre integral in $\ln\nu$ for resolved modes), or Jeffreys'.
+\item \textbf{Constant}: one evaluation.
+\end{itemize}
+
+\paragraph{The $\numax$ tail.} A star that is not solar-like still has a best solar-like fit: place the comb so
+that one of its modes sits on the star's mode. That can be far outside the prior's core, where only the outlier
+component has mass; there the likelihood can be tens of nats above its best value inside the core, and the
+evidence is dominated by the tail. The grid therefore covers the outlier component too
+(\code{numax\_axis}). It matters for solar-like stars far from their predicted $\numax$ (the outlier component's
+5\%), and for the population fit, which can only reweight cells that were computed. (Study 13 in the lab
+notebook: the first grid missed 20 nats.)
 
 \subsection{The amplitude, by Laplace}
 The likelihood depends on the rms through the covariance, not linearly, and has one maximum. With
@@ -274,10 +211,13 @@ $u=\ln\sigma$, $g(u)=\log p(y\mid\theta_c,e^u)+\log p(u)$, and $\hat u$ its maxi
 \log\mathcal{L}_k(\theta_c)\approx g(\hat u)+\tfrac12\log\frac{2\pi}{H},\qquad H=-g''(\hat u).
 \label{eq:laplace}
 \end{equation}
-$\hat u$ and $H$ come from Newton steps with exact derivatives (\code{jax.grad}; the likelihood is JAX since
-M5.4d). The prior on $\ln\sigma$ is Gaussian, so $H\ge1/s^2$:
-when the data do not constrain the amplitude, Eq.~\eqref{eq:laplace} returns the prior's own normalisation,
-as it should. Its error is measured against a dense quadrature in $u$ (DP13).
+Six Newton steps from the prior's centre, each clipped to $\pm1$ in $u$, with $g'$ and $g''$ by forward-mode
+derivatives (\code{jax.jvp}, which passes through the EM's loop). The prior on $u$ is Gaussian with width $s_u$, so
+$H\ge1/s_u^2$ at the maximum; $H$ is clamped below at $\frac14 s_u^{-2}$ in case the steps have not converged.
+When the data do not constrain the amplitude, Eq.~\eqref{eq:laplace} returns the prior's own normalisation, as it
+should. With outliers, the EM runs once per cell at the prior's amplitude and its $\gamma$ is held fixed through
+the Newton steps (design D5; Chapter~\ref{ch:b4_likelihood}). Against a dense quadrature in $u$ it is within
+0.05 nats at the signal, near it, far from it and on the red-noise edge.
 
 \subsection{Where approximations enter}
 \begin{center}
@@ -286,351 +226,177 @@ as it should. Its error is measured against a dense quadrature in $u$ (DP13).
 \toprule
 step & exact or approximate & checked by \\
 \midrule
-nuisance columns $X$ & exact (Woodbury) & dense matrices, M5.1 \\
-three bands & exact (rank-1 reduction) & dense matrices, M5.1 \\
-outlier mixture & EM lower bound on $\log p(y\mid\theta)$ & brute-force $2^9$ sums, M5.2 \\
+nuisance columns $X$ & exact (Woodbury) & dense matrices \\
+three bands & exact (rank-1 reduction) & dense matrices \\
+outlier mixture & EM approximation to $\log p(y\mid\theta)$ & brute-force $2^9$ sums \\
 amplitude & Laplace & dense quadrature in $\ln\sigma$ \\
-frequency, linewidth, $\Delta\nu$ & grid quadrature & finer grids \\
-grids on GPU & every class on its full grid (the screen and refine of D4, retired) & finer grids \\
+frequency, linewidth, $\numax$, $\Delta\nu$ & grid quadrature & finer grids, wider grids, nested sampling \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-\subsection{As implemented (M5.4e)}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Laplace in $u=\ln\sigma$}: six Newton steps from the prior's centre, each step clipped to $\pm1$ in
-  $u$, with $g'$ and $g''$ by forward-mode derivatives (they pass through the EM's loop); $H$ is clamped
-  below at $\frac14 s_u^{-2}$. Against a dense quadrature in $u$ it is within 0.05 nats at the signal, near it,
-  far from it and on the red-noise edge.
-\item \textbf{Outliers}: the EM runs once per cell at the prior's amplitude; its $\gamma$ is held fixed through
-  the Newton steps (design D5).
-\item \textbf{Solar-like cells}: $\ln\numax$ over $\pm4$ widths of the prior's core in steps of 0.005, then on to
-  $\pm4$ widths of the luminosity-outlier component, $\sqrt{s^2+s_{\rm out}^2}$, in steps of 0.01 (the tail, added
-  in M5.4f after the check of Sec.~\ref{sec:tail}); five values of $\log c$, six of $\Gamma/\numax$
-  ($\approx3\times10^4$ cells). Cells with a mode at a non-positive frequency are dropped.
-\item \textbf{One-mode cells}: a coherent row and linewidth rows log-spaced by 0.3 from $0.1/\pi T$ to
-  $0.2$\,d$^{-1}$, frequency steps $\max(\Gamma,1/T)/2$: $\approx1.2\times10^4$ cells for $T\approx1900$\,d ($7\times10^3$ with
-  linewidth steps of 0.6). Masses: the generator's
-  probability of each cell (Sec.~\ref{sec:onemode}): exact on the two edges, a Gauss--Legendre integral in
-  $\ln\nu$ (256 nodes, $7\times10^{-5}$ relative) for resolved modes, a few hundredths of a second per grid. As an
-  alternative, the Jeffreys density at each cell's centre times its area, at the amplitude prior's centre.
-\item \textbf{Priors} (design D6): built from the population model and the star's Gaia $L$, $T_{\rm eff}$; on stars
-  drawn from the population the standardised residuals of $\log\numax$, $\log c$ and $\log\sigma$ are $\N(0,1)$.
-\item \textbf{Cost}: on one CPU, a star's one-mode grid at linewidth steps of 0.6 ($7\times10^3$ cells) and a
-  coarse solar-like grid take $\approx5$\,s, compilation included.
-\end{itemize}
-A quiet star comes out undecided rather than ``constant'': with an amplitude prior centred at a third of
-the per-transit noise and $\approx30$ transits, the data barely tell the classes apart (all evidences
-within a nat of each other), and the class probabilities follow the class weights. That is the honest
-answer at this signal-to-noise (Sec.~\ref{sec:overlap}).
+\paragraph{A quiet star comes out undecided, not ``constant''.} With an amplitude prior centred at a third of
+the per-transit noise and $\approx30$ transits, the data barely tell the classes apart (all evidences within a nat
+of each other), and the class probabilities follow the class weights. That is the honest answer at this
+signal-to-noise (Chapter~\ref{ch:b2_signals}, where models overlap).
 
-\begin{codebox}
-\raggedright
-\code{star\_inference/class\_priors.py}: the priors as inputs and the cells (\code{solar\_like\_cells},
-\code{one\_mode\_cells}). \code{population\_inference/evidence\_priors.py}: \code{class\_priors(population, L,
-Teff)}. \code{star\_inference/class\_evidence.py}: \code{StarData}, the Laplace step, \code{class\_grid},
-\code{jeffreys\_log\_mass}, \code{evidences}. \code{star\_inference/likelihood\_grid.py}:
-\code{LikelihoodGrid} (per-cell likelihood and mass, $\log Z$, reweighting, posterior marginals) and
-\code{class\_probabilities}. \code{class\_priors.one\_mode\_log\_mass}: the generator's cell masses.
-\code{validation/self\_challenge.py}: one-mode stars from the generator (the default prior) or, with
-\code{mode\_prior="jeffreys"}, from their own Jeffreys prior. Tests: \code{tests/test\_class\_priors.py},
-\code{tests/test\_class\_evidence.py}.
-\end{codebox}
+\section{What a grid stores, and reweighting}\label{sec:grid}
+A class's grid for one star holds, per cell, $\theta_c$, $\log w_c$, $\log\mathcal{L}_c$, and the amplitude's
+$\hat\sigma_c$ and $1/\sqrt{H_c}$. From it:
+\begin{equation}
+\log\Z_k=\log\sum_c w_c\mathcal{L}_c,\qquad
+P(c\mid y,k)=\frac{w_c\mathcal{L}_c}{\Z_k},\qquad
+\log\Z_k(\bm\Lambda)=\log\sum_c w_c(\bm\Lambda)\,\mathcal{L}_c ,
+\label{eq:reweight}
+\end{equation}
+the last for any other normalised prior on the same cells: the population's, at its current hyperparameters.
+The amplitude's prior is inside $\mathcal{L}_c$ (it depends on $\theta$), so only the masses of the class parameters
+can be reweighted. Marginal posteriors are sums of $P(c\mid y,k)$ over cells with the same value of a parameter;
+the class probabilities are $\pi_k\Z_k/\sum\pi\Z$.
 
-%======================================================================
-
-% M6.2 step 1 (move): archive/evidence.tex §7--8, verbatim
-\section{Checks: are the evidences right?}\label{sec:checks}
-
-Every approximation in Sec.~\ref{sec:integration} is checked against a more brute-force computation (M5.4f,
-DP13; study 13): the amplitude's Laplace approximation against a dense quadrature in $\ln\sigma$; the grids
-against grids refined in every direction; the $\numax$ range against a wider one; and the whole integral
-against nested sampling (dynesty) over the continuous parameters with the same priors and the same
-likelihood. The stars: a self-challenge set drawn from the inference's own model, and five targeted stars
-(a strong coherent mode, red noise, a weak mode, a solar-like star at high $\numax$, a mode with outliers).
-So far one star has been through nested sampling; its first result changed the grid.
-
-\subsection{The $\numax$ tail: the first check failed}\label{sec:tail}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=\textwidth]{e02_numax_tail.pdf}
-\caption{Why the first solar-like grid missed 20 nats on a star with one strong coherent mode (study 13).
-(a) Across $\numax$: the prior, the likelihood, and their product, the integrand of the evidence. (b) The
-likelihood's main peak, and the points at which grids with tail steps 0.01, 0.02 and 0.05 evaluate it.
-(c) Each grid's solar-like $\log\Z$ minus nested sampling's. Reading guide in the text.}
-\label{fig:tail}
-\end{figure}
-
-\paragraph{What happened.} The star has a single coherent mode at 0.0437\,d$^{-1}$ (0.51\uHz) at five times the
-noise. Its luminosity and temperature put the solar-like prior's $\numax$ at 0.0035\,d$^{-1}$ (0.040\uHz), with a
-core of 0.12\,dex. For the solar-like class, nested sampling gave $\log\Z=883.50\pm0.16$; the grid gave 863.94,
-20 nats less. Refining the grid changed nothing (863.94 with steps halved in every direction); widening it
-did (868.9 at $\pm6$ core widths, 883.2 at $\pm10$). The integrand lay outside the grid.
-
-\paragraph{Reading the figure.} All curves in (a) and (b) are logarithms, in nats (natural-log units: a
-difference of 1 is a factor $e\approx2.7$, a difference of 10 a factor $2\times10^4$), each shifted so that its
-own maximum is 0; only their shapes matter.
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{(a)} The horizontal axis is $\numax$, the parameter the grid steps along; the other parameters
-  ($c$, $\Gamma$, $\sigma$) are averaged with their prior weights. \emph{Orange, the prior}: a bump where the
-  star's luminosity predicts $\numax$ (the core, 0.04\uHz), sitting on a broad plateau (the outlier
-  component), 5 nats below the bump and falling slowly: at the star's mode it is 6.7 nats below the bump. \emph{Blue, the likelihood}: how well a solar-like
-  spectrum at that $\numax$ explains the light curve. It is highest at 0.51\uHz, where the comb's central mode
-  sits on the star's mode; the side peaks (0.4 and 0.7\uHz) are where a neighbouring mode of the comb
-  ($\numax\pm c\,\Delta\nu$) sits on it instead. Inside the old grid it is more than 20 nats lower. \emph{Black, prior
-  $\times$ likelihood}: the evidence is the area under this curve (on a linear scale). It follows the likelihood,
-  because the prior is nearly flat outside the core; its area is almost all in the peaks at 0.4--0.7\uHz. The
-  grey band, the old grid, holds a part $\approx e^{-20}$ of it.
-\item \textbf{(b)} The main peak at a 20$\times$ finer step (grey), and the points each grid evaluates. The peak's
-  width is $\approx0.01$ in $\ln\numax$ (0.005\uHz\ here). A grid replaces the area under the curve by the sum of
-  its points times its step: the green points (step 0.01) trace the peak; the orange ones (0.02) land on its
-  top and have only a flank on each side, so they over-count it; the red ones (0.05) miss the top (their
-  highest point is 7 nats below it), and under-count it.
-\item \textbf{(c)} The solar-like $\log\Z$ of each grid minus nested sampling's (green line; its $\pm0.16$
-  uncertainty is thinner than the line). ``Old'' is the grid without the tail, $-19.6$; the others have the tail
-  at the step shown: 0.005 and 0.01 are within 0.3 nats, 0.02 is $+0.9$, 0.05 is $-3.9$.
-\end{itemize}
-
-\paragraph{Why (Fig.~\ref{fig:tail}a).} The solar-like model is the one-mode model with constraints added
-(Sec.~\ref{sec:solar}). A star that is not solar-like still has a best solar-like fit: place the comb so that
-one of its modes sits on the star's mode, here $\numax=0.0437$\,d$^{-1}$ itself. That is 1.1\,dex from the
-prior's centre: 9 widths of the core, but only 2 of the luminosity-outlier component (5\% of the prior's
-mass, 0.5\,dex wide), whose density there is $1.2\times10^{-3}$ of the centre's, 6.7 nats down. The likelihood
-there is 25 nats above its best value inside $\pm4$ core widths (which lies at the range's upper edge, where
-the prior has already fallen by 8 nats), so the evidence integral is dominated by the tail, and a grid that
-stops at $\pm4$ core widths misses it. The first grid truncated the
-tail knowingly (it was a listed approximation); this is the case where it is wrong.
-
-\paragraph{Does it matter?} For this star, not for the class: the one-mode class's $\log\Z$ is 904.5, 21 nats
-above the solar-like class's with or without the tail. It matters for two other kinds of star. A star that
-is solar-like but whose $\numax$ is far from the prediction (the 5\% the outlier component is there for) has its
-winning class's evidence underestimated, and is pushed towards the one-mode class. And the population fit
-reweights the stored cells (Sec.~\ref{sec:population}): cells that were never computed cannot be reweighted,
-so a hyperprior that moves the scaling relations, or the outlier fraction, would see no likelihood beyond
-$\pm4$ core widths.
-
-\paragraph{The fix.} The $\ln\numax$ axis continues past the core out to $\pm4\sqrt{s^2+s_{\rm out}^2}$, four
-widths of the outlier component (the function \code{numax\_axis} in \code{class\_priors}); each node's mass is the
-prior density times its own cell width. The core keeps steps of 0.005; the tail was given coarser steps to save cells.
-
-\paragraph{How coarse (Fig.~\ref{fig:tail}b, c).} The peak in $\numax$ is narrow: $\approx0.01$ wide in $\ln\numax$.
-Two widths set it, and on this star they coincide: the comb's narrowest modes have $\Gamma/\numax=0.01$ (the
-bottom of the linewidth prior), and the frequency resolution is $1/(\numax T)=0.012$. Shifting $\numax$ moves the
-comb's mode across the star's coherent peak, and the likelihood falls once the shift exceeds the wider of
-the two; at higher signal-to-noise it falls sooner (Sec.~\ref{sec:bias}), so this star does not fix the step
-for brighter ones. A grid step comparable to
-the width either lands on the peak and over-counts it (0.02: $+0.9$ nats) or straddles it (0.05: $-3.9$ nats).
-Steps of 0.005, half the narrowest linewidth, give 883.23, within 0.27 of nested sampling (1.7 of its
-standard errors); the default of 0.01 gives 883.72, 0.49 above that. The rule of Sec.~\ref{sec:solar}, steps of
-$\max(\Gamma/\numax,1/\numax T)/2$, gives 0.005 for the narrowest linewidths: the 0.01 tail breaks it, and
-pays half a nat.
-
-\begin{openq}{the tail step}
-\begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item Keep 0.01 in the tail ($3.0\times10^4$ cells, $\lesssim0.5$ nats where the tail dominates).
-\item Steps of 0.005 everywhere ($4.7\times10^4$ cells, 3.6$\times$ the first grid; converged).
-\item Steps set per linewidth row, $\max(\Gamma/\numax,1/\numax T)/2$, as Sec.~\ref{sec:solar} specifies but
-  the grid does not yet do: the narrowest row at 0.005, the broadest ($\Gamma/\numax\approx0.16$) at 0.08. Fewer
-  cells than either option above, in the core as well as in the tail, and the step follows the
-  likelihood's actual width.
-\end{enumerate}
-\end{openq}
-
-\subsection{Still to run}
-The remaining checks: the one-mode class's nested sampling on the same star (its result was lost from the
-first run's log), then all four checks on the five targeted stars and the self-challenge set. Nested sampling
-costs $\approx70$ minutes and $6\times10^6$ likelihood calls per class per star on one CPU, so the full set of 17
-stars takes well over a day; the five targeted stars, chosen where the approximations are most at risk,
-take about ten hours.
-
-\section{Where the bias comes from, and what else we could do}\label{sec:bias}
-
+\section{Where a grid goes wrong}\label{sec:bias}
 The evidences feed the population fit: the EM updates the class fractions from each star's
 $P(k\mid y)\propto\pi_k\Z_k$, and the hyperparameters from the stored cells. An evidence that is wrong
-systematically, the same way for many stars, biases both. This section says, in simple terms, where a
-grid's errors come from, which of them the population feels, and what the alternatives are.
+systematically, the same way for many stars, biases both.
 
 \subsection{Three sources of error}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{Coverage.} The integrand lives outside the grid, so $\Z$ is too low. This is the failure of
-  Sec.~\ref{sec:tail}: 20 nats.
+\item \textbf{Coverage.} The integrand lives outside the grid, so $\Z$ is too low (the $\numax$ tail).
 \item \textbf{Resolution.} The likelihood's peak is narrower than a box, and whether the box's centre lands
-  on it or beside it is luck: $+0.9$ or $-3.9$ nats in Fig.~\ref{fig:tail}. The error is not zero on
-  average (a miss costs more than a hit gains). It grows with the signal-to-noise, because peaks narrow as
-  the data get better: at high signal-to-noise a peak is narrower than both the linewidth and the
-  frequency resolution, roughly $\Gamma/\sqrt{\rm SNR}$. And it is worst for the classes with sharp peaks
-  (coherent modes), so it pushes stars one way, not at random. It applies along every axis, the five
-  values of the $\Delta\nu$ factor included.
+  on it or beside it is luck. The error is not zero on average (a miss costs more than a hit gains). It grows
+  with the signal-to-noise, because peaks narrow as the data get better: at high signal-to-noise a peak is
+  narrower than both the linewidth and the frequency resolution, roughly $\Gamma/\sqrt{\rm SNR}$. It is worst for
+  the classes with sharp peaks (coherent modes), so it pushes stars one way, not at random. It applies along
+  every axis, the five values of the $\Delta\nu$ factor included.
 \item \textbf{Inside a box.} The Laplace approximation in the amplitude, and the EM's outlier weights held
-  fixed per box: small, $<0.05$ nats so far (Sec.~\ref{sec:checks}).
+  fixed per box: small, $<0.05$ nats so far.
 \end{enumerate}
 
 \subsection{Which errors the population feels}
 \paragraph{The class fractions are robust to large errors on decisive stars.} An error $\delta$ in $\log\Z_k$
-moves $P(k\mid y)$ by about $\delta\,P(1-P)$. For a star whose classes are 20 nats apart, $P(1-P)\approx e^{-20}$: even a
-4-nat error changes nothing. Errors matter for ambiguous stars, a few nats apart, and those are the
-stars with little signal, whose likelihoods are broad: where a grid is accurate. So the fractions are less
-fragile than a 20-nat error suggests.
+moves $P(k\mid y)$ by about $\delta\,P(1-P)$. For a star whose classes are 20 nats apart, $P(1-P)\approx e^{-20}$:
+even a 4-nat error changes nothing. Errors matter for ambiguous stars, a few nats apart, and those are the
+stars with little signal, whose likelihoods are broad: where a grid is accurate.
 
 \paragraph{The hyperparameters are not.} The population fit also learns $\bm\Lambda$ (the scaling-relation
 offsets, the linewidth distribution, the period distribution) by reweighting the cells within each class,
 and that uses the \emph{shape} of every star's likelihood, the decisive stars' included. Missing cells (coverage)
-or a sharp peak sampled at random positions (resolution) bias $\bm\Lambda$ directly. The tail failure was of
-this kind: the population fit could never have moved the $\numax$ prior to where those cells were missing.
+or a sharp peak sampled at random positions (resolution) bias $\bm\Lambda$ directly.
 
-\subsection{The options}
-\paragraph{With unlimited compute: nested sampling for every star and class.} It gives $\Z$ with an error
-bar and needs no grid. For the population, it is run once under a broad \emph{interim} prior $p_0$, and the
-evidence under any hyperparameters follows by reweighting its posterior samples,
-\begin{equation}
-\Z(\bm\Lambda)\approx\Z_0\,\frac1N\sum_i\frac{p(\theta_i\mid\bm\Lambda)}{p_0(\theta_i)},
-\end{equation}
-the standard hierarchical trick, and the samples' version of reweighting grid cells. Its cost was 70 minutes
-per class per star on one CPU; GPU nested samplers are much faster, but $10^8$ stars stay out of reach. It
-is the reference, not the method.
+\section{Next: importance sampling (M5c)}\label{sec:is}
+The method that replaces the grid's quadrature (design D12; not built yet). The grid stays, as a scan.
 
-\paragraph{At a grid's cost: importance sampling.} First find where the peaks are with something cheap (a
-coarse grid, which keeps the grid's exhaustive search over aliases); build a proposal $q(\theta)$ around them,
-heavy-tailed (Student-$t$ components) and mixed with a broad defensive component; draw $N\sim10^3$--$10^4$
-points; then
+\paragraph{The estimator.} With a proposal $q(\theta)$ built around the likelihood's peaks,
 \begin{equation}
 \Z\approx\frac1N\sum_{i=1}^{N}\frac{\mathcal{L}(\theta_i)\,p(\theta_i)}{q(\theta_i)},\qquad\theta_i\sim q .
 \label{eq:is}
 \end{equation}
-It is \emph{unbiased for $\Z$ whatever the peak's width} (0.01 or $10^{-5}$), provided $q$ covers it; it
-\emph{reports its own failures}, through the effective sample size $N_{\rm eff}=(\sum_iw_i)^2/\sum_iw_i^2$ of the
-weights $w_i=\mathcal{L}p/q$, where a grid fails silently; and it \emph{keeps the reweighting}: store, per point,
+It is \emph{unbiased for $\Z$ whatever the peak's width}, provided $q$ covers it; it \emph{reports its own
+failures}, through the effective sample size $N_{\rm eff}=(\sum_iw_i)^2/\sum_iw_i^2$ of the weights
+$w_i=\mathcal{L}p/q$, where a grid fails silently; and it \emph{keeps the reweighting}: store, per point,
 $\theta_i$, $\log\mathcal{L}(\theta_i)$ and $\log q(\theta_i)$, and any prior gives
 \begin{equation}
-\Z(\bm\Lambda)\approx\frac1N\sum_i\frac{\mathcal{L}(\theta_i)\,p(\theta_i\mid\bm\Lambda)}{q(\theta_i)} ,
+\Z(\bm\Lambda)\approx\frac1N\sum_i\frac{\mathcal{L}(\theta_i)\,p(\theta_i\mid\bm\Lambda)}{q(\theta_i)} .
 \label{eq:isreweight}
 \end{equation}
-with no interim prior to divide out. A grid is a deterministic set of weighted points; this is a random,
-adaptive one, and fits the same container (\code{LikelihoodGrid}).
+A grid is a deterministic set of weighted points; this is a random, adaptive one.
 
-\paragraph{Where machine learning helps: amortised proposals, not amortised answers.} Tempting but risky:
-train a network on the simulator to output class probabilities directly. It is fast, but calibrated only
-to its training population, it gives no likelihood to reweight, and it is fragile under
-misspecification, which the population model will certainly have: a bias one can measure is traded for
-one one cannot. Instead, train a \textbf{normalising flow} $q_\phi(\theta\mid y)$ (a learned, flexible density
-over the class parameters given the light curve) on simulations, and use it as the proposal in
-Eq.~\eqref{eq:is}. The network supplies the speed (one pass gives a good proposal, no search); the
-importance weights keep the answer exact; where the flow is wrong for a star, $N_{\rm eff}$ drops and that star
-falls back to the slow path (grid-built proposal, or nested sampling). The network never touches the
-estimate itself, so it cannot bias it. Training data come from the self-challenge simulator (the same
-graphical model), and the flow is trained under a broad interim prior so that it covers what the
-hyperparameters may later prefer.
-
-\subsection{The downsides of importance sampling}\label{sec:isdown}
-\begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{A missed mode is still missed.} If $q$ puts almost no mass on a peak of the integrand, the
-  estimate is low, and $N_{\rm eff}$ cannot tell, because it only sees the points that were drawn: the grid's
-  coverage problem in another form. Gaia's sampling makes this the main risk: aliases give many peaks of
-  similar height. Remedies: build $q$ from a scan that sees every alias (a coarse grid, or the flow plus
-  that scan), and keep a broad defensive component, $q=(1-\epsilon)\,q_{\rm peaks}+\epsilon\,p_0$, which bounds every
-  weight by $\mathcal{L}/\epsilon$.
-\item \textbf{Noise, and heavy-tailed weights.} The estimate of $\Z$ is unbiased but random; $\log\Z$ is biased
-  low by about half its relative variance, $\approx1/(2N_{\rm eff})$, small when $N_{\rm eff}\gtrsim100$. If $q$'s
-  tails are lighter than the integrand's the variance is infinite; heavy-tailed components and the
-  defensive mixture prevent that.
-\item \textbf{Reweighting has a reach.} Eq.~\eqref{eq:isreweight} is accurate for hyperparameters whose prior
-  puts its mass where $q$ drew points; as $\bm\Lambda$ moves away, the reweighted $N_{\rm eff}$ falls. A grid evaluates
-  everywhere uniformly, so it reweights to any $\bm\Lambda$ equally well (and equally coarsely). For the EM,
-  this means monitoring each star's reweighted $N_{\rm eff}$ at every step and redrawing points for the stars
-  where it drops (a Monte Carlo EM with refreshed proposals). For informative stars the points sit at the
-  likelihood's peak, which is where the reweighting needs them; for uninformative stars the defensive
-  component keeps points spread over the prior.
-\item \textbf{The edges of the one-mode class.} The coherent ($\Gamma=0$) and red-noise ($\nu=0$) edges carry
-  point masses (Sec.~\ref{sec:space}), so $q$ must be a mixture of a two-dimensional density and two
-  one-dimensional ones, with the edge masses kept apart in Eq.~\eqref{eq:is}. Doable; easy to get wrong.
-\item \textbf{Different every run.} Results depend on the random seed (fixed per star for
-  reproducibility), and the stored set differs from star to star in size and position; summaries such as
-  marginal posteriors are weighted histograms, not values on a common grid.
-\end{enumerate}
-In exchange: no resolution error at any signal-to-noise, an error bar on every evidence, and a per-star
-alarm. For the EM that follows, a correct weighted-point representation of each star's likelihood is what
-matters most, and importance sampling gives it, with the reach of item 3 as the cost to manage.
-
-\subsection{What we do now, and next (decided 2026-11-11, design D12)}
-Correctness first. The evidences are computed once per star, in parallel on many GPUs, and every later
-analysis reads the stored output, so a star may cost more than a grid. Per star and class (M5c):
+\paragraph{Per star and class.}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{Scan}: the likelihood on a coarse grid whose frequency step is $\le1/2T$, so that every alias is
   seen; the candidate peaks are its local maxima within 25 nats of the best (the one-mode edges separately).
-\item \textbf{Optimise}: from each candidate, find the peak and its curvature in unconstrained
-  coordinates, with the gradients and Hessians of JAX.
+\item \textbf{Optimise}: from each candidate, the peak and its curvature in unconstrained coordinates, with the
+  gradients and Hessians of JAX.
 \item \textbf{Propose}: a mixture of Student-$t$ components at the peaks (covariance the inverse curvature,
-  inflated), the edges as their own components, and the broad prior as a defensive component.
+  inflated), the edges as their own components, and the broad prior as a defensive component,
+  $q=(1-\epsilon)\,q_{\rm peaks}+\epsilon\,p_0$, which bounds every weight by $\mathcal{L}/\epsilon$.
 \item \textbf{Sample}: Eq.~\eqref{eq:is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
 \item \textbf{Store} $\theta_i$, $\log\mathcal{L}_i$, $\log q_i$ per point, so that the population fit reweights
   with Eq.~\eqref{eq:isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
 \end{enumerate}
-Nested sampling stays the reference on a small set (M5c.5), and a normalising-flow proposal can later
-replace steps 1--3 for speed. The step of the grid's $\numax$ tail (Sec.~\ref{sec:tail}) matters only for the
-scan now, which needs to find peaks, not integrate them.
+A normalising-flow proposal $q_\phi(\theta\mid y)$, trained on the simulator under a broad interim prior, can later
+replace steps 1--3 for speed; the importance weights keep the answer exact.
 
+\paragraph{Its limits.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A missed mode is still missed}, and $N_{\rm eff}$ cannot tell: hence the alias-complete scan and the
+  defensive component.
+\item \textbf{Noise}: $\log\Z$ is biased low by about $1/(2N_{\rm eff})$; heavy-tailed components keep the variance
+  finite.
+\item \textbf{Reweighting has a reach}: as $\bm\Lambda$ moves away from where $q$ drew points, the reweighted $N_{\rm eff}$
+  falls; the population EM monitors it per star and redraws (a Monte Carlo EM with refreshed proposals).
+\item \textbf{The edges of the one-mode class} carry point masses, so $q$ is a mixture of a two-dimensional density
+  and two one-dimensional ones, kept apart in Eq.~\eqref{eq:is}.
+\item \textbf{Different every run}: results depend on the seed (fixed per star).
+\end{enumerate}
 
-% M6.2 step 1 (move): archive/compression.tex §9, verbatim
-\section{A summary corrected by a control variate}\label{sec:cv}
-
-\paragraph{The two problems.} Stored points are unbiased only to first order: the population fit takes the
-logarithm of their average, and the bias of that logarithm, $\approx-1/(2\Neff)$, changes with $\bm\Lambda$
-(Sec.~\ref{sec:perstar}); in several dimensions few points survive the reweighting, so $\Neff$ is small
-(Sec.~\ref{sec:extrapolate}). A smooth summary $\hat q$ of each star's posterior (a Gaussian or Student-$t$ per peak)
-has neither problem: $\Z(\bm\Lambda)$ follows from $\hat q$ by an integral that needs no likelihood calls and can be
-done as accurately as we like. But $\hat q$ is an approximation, and its error is \emph{deterministic}: it does not
-shrink with more stars or more computation, and it is shared by every star with similar peaks.
-
-\paragraph{The idea.} Keep the summary as the main estimate, and correct it with a few stored points whose
-only job is to measure the summary's error. Write the posterior under the interim prior, $\pi_0(\theta)=
-L(\theta)p_0(\theta)/\Z_0$, as the summary times a weight, $\pi_0=w\,\hat q$ with $w=\pi_0/\hat q$. Then, with
-$r=p(\theta\mid\bm\Lambda)/p_0(\theta)$,
+\subsection{A summary corrected by a control variate}\label{sec:cv}
+What is stored per star can be smaller than the points: a smooth summary $\hat q$ of the posterior (a Student-$t$
+or Gaussian per peak, or a histogram) carries the answer, and a few points carry only its error. Write the
+posterior under the interim prior as $\pi_0=w\,\hat q$, and $r=p(\theta\mid\bm\Lambda)/p_0(\theta)$; then exactly
 \begin{equation}
-\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=\E_{\hat q}[w\,r]=
+\frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=
 \underbrace{\E_{\hat q}[r]}_{\text{the summary}}\;+\;\underbrace{\E_{\hat q}\big[(w-1)\,r\big]}_{\text{its correction}} .
 \label{eq:cv}
 \end{equation}
-This is exact: nothing is approximated, the identity only splits the integral in two.
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{The first term is the summary's own answer.} It needs only $\hat q$: draws from $\hat q$ cost no
-  likelihood calls (or, for Gaussians and a Gaussian population, a closed form), so it can be computed with as
-  many draws as wanted, at any $\bm\Lambda$, however far from $p_0$. The variance of $r$, the source of the points'
-  trouble, sits entirely here, where it costs nothing.
-\item \textbf{The second term measures how wrong the summary is.} It is estimated from $M$ points
-  $\varphi_j\sim\hat q$, each with its weight $w_j=L(\varphi_j)p_0(\varphi_j)/(\Z_0\hat q(\varphi_j))$: one likelihood
-  call per point, made once, by the per-star step:
-  \[
-  \E_{\hat q}\big[(w-1)\,r\big]\approx\frac1M\sum_{j=1}^{M}(w_j-1)\,r(\varphi_j).
-  \]
-  The estimate is unbiased, so the summary's deterministic error is removed on average. Its noise is
-  ${\rm Var}_{\hat q}[(w-1)r]/M$: \emph{small when the summary is good}, because then $w\approx1$ everywhere and the
-  terms $(w_j-1)$ are small. If $\hat q$ were perfect the correction would be exactly zero, with no noise.
-\end{itemize}
-So the summary carries the answer and the points carry only the residual: a good summary needs few points,
-a poor one more, and neither is biased. This is a \emph{control variate} in the language of Monte Carlo, with
-$r$ as the control and $\E_{\hat q}[r]$ its known mean.
-
-\paragraph{A defensive part, kept apart.} If $\hat q$ missed a mode of the posterior, the correction would see
-it only through rare large weights. A small share $\varepsilon$ of the points (2\,\%) is therefore drawn from the
-broad prior $p_0$, and the weights use the mixture $\hat q_d=(1-\varepsilon)\hat q+\varepsilon p_0$. The two
-groups are drawn in fixed proportions and summed separately,
+The first term needs no likelihood calls, so it can be computed with as many draws as wanted, at any
+$\bm\Lambda$. The second is estimated from $M$ stored points $\varphi_j\sim\hat q$ with their weights $w_j$: unbiased,
+and with noise ${\rm Var}_{\hat q}[(w-1)r]/M$, small when the summary is good. A small share $\varepsilon$ of the points
+is drawn from the broad prior $p_0$ and summed separately,
 \begin{equation}
 \frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\hat q}[r]+(1-\varepsilon)\,\E_{\hat q}\Big[\big(w-\tfrac1{1-\varepsilon}\big)r\Big]
-+\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},
++\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},\quad \hat q_d=(1-\varepsilon)\hat q+\varepsilon p_0,
 \label{eq:cvd}
 \end{equation}
-still exact. (Mixing the two groups into one control variate is also exact, but numerically poor: for a
-population far from the star, $\Z(\bm\Lambda)/\Z_0$ can be $e^{-60}$ while the prior part of $\E_{\hat q_d}[r]$ is
-$\varepsilon$, and the few prior draws would have to cancel it to sixty digits. The first test of study 16
-did exactly that, 68 nats off.) The last term is close to zero unless $\hat q$ missed something, which is what it
-is there to catch.
+still exact; mixing the two groups into one control variate is also exact but cancels terms to many digits when
+$\bm\Lambda$ is far from the star. Per star and class this stores the summary, $\log\Z_0$, and $M$ points with
+$\theta$, $\log\mathcal{L}$ and $\log\hat q_d$; the importance sampler produces exactly that. What to store is the
+population's question (Chapter~\ref{ch:b6_population}); the lab notebook has the tests (studies 15--16).
 
-\paragraph{What is stored, and how it fits the per-star step.} Per star and class: the summary (about 15
-numbers per peak in 3--4 dimensions), $\log\Z_0$, and $M$ points with $\theta$, $\log L$ and $\log\hat q_d$. With
-$M=100$--300 that is $\sim0.6$--2\,k numbers per class, three to ten times fewer than 1000 bare points, and it is
-what the importance sampler of design D12 produces anyway: its proposal is a mixture fitted to the
-star's peaks, and its last round of draws, with their weights, is exactly the second group above.
-A better summary (a normalising flow, later) would only reduce $M$; the estimate stays exact. Whether this
-works in practice depends on how good the summary is where the population looks, which study 16 tests next.
+\begin{codebox}
+\textbf{Modules.}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+module & what it holds \\
+\midrule
+\code{population\_inference/evidence\_priors} & \code{class\_priors(population, L, Teff)}: the solar-like and one-mode
+  priors of one star; \code{PopulationPriors}, the same as a picklable callable of a \code{Source} \\
+\code{star\_inference/class\_priors} & the priors as plain numbers (\code{AmplitudePrior}, \code{SolarLikePrior},
+  \code{OneModePrior}); the cells (\code{Cells}, \code{numax\_axis}, \code{solar\_like\_cells}, \code{one\_mode\_cells});
+  the generator's masses (\code{one\_mode\_log\_mass}) \\
+\code{star\_inference/class\_evidence} & \code{StarData} (one star's constants and its \code{loglike}); the Laplace step;
+  \code{class\_grid}, \code{constant\_grid}, \code{jeffreys\_log\_mass}, \code{evidences} \\
+\code{star\_inference/likelihood\_grid} & \code{LikelihoodGrid} (\code{log\_evidence}, \code{reweighted}, \code{posterior},
+  \code{marginal}, \code{best}); \code{class\_probabilities} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The flow: the population builds the priors (inputs); \code{class\_priors} turns them into cells with masses;
+\code{class\_evidence} evaluates the likelihood on every cell (\code{jax.lax.map} in batches, CPU or GPU) and returns
+one \code{LikelihoodGrid} per class; the pipeline (Chapter~\ref{ch:b7_pipeline}) summarises and stores them.
+Importance sampling (Sec.~\ref{sec:is}) is not in the package; study 16 has prototypes of the summaries and the
+control variate.
 
+\textbf{Tests.} \code{test\_class\_priors}: the priors are calibrated on the population, the cells cover the
+quadrant, the one-mode masses are the simulator's generator, the $\numax$ axis covers the outlier tail.
+\code{test\_class\_evidence}: Laplace against dense quadrature; a coherent signal picks its cell; a quiet star is not
+given a signal; the evidence is the weighted sum and reweights; outliers inside each cell; Jeffreys against a dense
+numpy computation. The full checks (finer and wider grids, nested sampling) are study 13.
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{StarData} and its \code{loglike} (the call into Chapter~\ref{ch:b4_likelihood}) live in
+  \code{class\_evidence}; if the likelihood's entry point moves to its own module (B4 review), \code{StarData} belongs
+  there too, and \code{class\_evidence} keeps only the integrals.
+\item \code{jeffreys\_log\_mass} builds $C$ densely, a second implementation of the covariance next to the fast
+  multiband solver, tested against a dense numpy one but not against the solver. Acceptable for an option used in
+  sensitivity runs; a test that the two covariances agree would close it.
+\item The solar-like $\numax$ step is fixed (0.005 core, 0.01 tail); the rule $\max(\Gamma/\numax,1/\numax T)/2$ per
+  linewidth row would use fewer cells and follow the likelihood's width. Moot once the grid is only a scan (M5c).
+\item \code{LikelihoodGrid} reweights masses on fixed cells; importance-sampled points need $\log q$ per point and the
+  estimator of Eq.~\eqref{eq:isreweight}. One container with an optional $\log q$, or a sibling class: an M5c.4 choice.
+\item Docstring \code{Reference:} lines point to the archived evidence note (M6.4).
+\end{itemize}
+\end{codebox}

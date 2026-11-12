@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.2 (Track B, the model and the code, chapter by chapter: B1 next) and M6.3 (Track A, the lab notebook); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.2 (Track B, the model and the code, chapter by chapter: B6 next) and M6.3 (Track A, the lab notebook); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals

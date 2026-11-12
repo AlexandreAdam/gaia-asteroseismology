@@ -25,3 +25,44 @@ From classes to \((\nu,\Gamma,\sigma)\); Jeffreys, then the generator; the revis
   misspecification; if they turn out to matter, they will be modelled.
 \end{itemize}
 \end{decision}
+
+% moved from chapter B5 (M6.2): archive/evidence.tex §2.5, the Jeffreys prior for a typical star (study 12), verbatim; edited when this chapter is written
+\emph{For a typical star} (Fig.~\ref{fig:jeffreys}; study 12): the median-baseline star of study 07's
+baseline set, $T=\jeffT$\,d, \jeffNTransit\ transits in three bands with their own errors and the 42 nuisance
+columns, at the population's median amplitude $\sigma=\jeffSigmaRef$ (relative flux; a typical error is
+$3.7\times10^{-3}$). The prior is far from log-uniform:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{In frequency it is nearly uniform per unit $\nu$} (density per unit $\ln\nu\propto\nu$): a sharp line
+  can be placed to $\delta\nu\approx4\times10^{-5}$\,d$^{-1}$ wherever it is, so there are as many
+  distinguishable models between 0.1 and 0.2\,d$^{-1}$ as between 0 and 0.1. Long periods get little mass.
+\item \textbf{In linewidth it peaks at lifetimes of a few baselines} ($\Gamma\approx3$--$10\times10^{-5}$\,d$^{-1}$):
+  a strong signal's decay over the baseline is measurable, $\delta\Gamma\approx2.6\times10^{-5}$ against a
+  strip width $1/\pi T=1.7\times10^{-4}$, so the coherent strip holds several resolution elements per
+  frequency, and \jeffMassCoherentRef\% of the mass. Broad lines are fewer: at large $\Gamma$, $\delta\nu$ and
+  $\delta\Gamma$ both scale with $\Gamma$.
+\item \textbf{Red noise gets almost no mass} (\jeffMassRedNoiseRef\%, against \jeffLogUniMassRedNoise\% for a
+  log-uniform prior on the same range): below $\nu=\Gamma/2$ only the knee is resolved, about one model per
+  value of $\Gamma$, against thousands of coherent frequencies.
+\item \textbf{The count depends on the amplitude:} $\int\sqrt{\det F}\,\dd\nu\,\dd\Gamma\approx e^{\jeffLogNRef}$
+  distinguishable models at $\sigma=\jeffSigmaRef$, $e^{\jeffLogNLow}$ at $\sigma=\jeffSigmaLow$, where the
+  coherent strip's share falls to \jeffMassCoherentLow\%.
+\end{itemize}
+Red noise having almost no prior mass does not penalise a red-noise star: every distinguishable model has the
+same mass, so a red-noise star and a coherent one both pay $\approx\ln N$ against the constant class. It does
+matter where the posterior is prior-dominated: an ambiguous signal will be labelled coherent rather than red
+noise, and the agnostic prior disagrees there with the astrophysics of luminous giants, where irregular
+variables are common. That is a reason a physical prior should replace it once one exists (M5b).
+\emph{Accepted (2026-11-10):} red noise stays in the model and is still detected (its knee $\Gamma$ is measured,
+and a strong red-noise star beats the constant class), but the data cannot tell many red-noise models
+apart, so the agnostic prior rightly spends little mass there.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{j01_jeffreys_prior.pdf}
+\caption{The Jeffreys prior of the one-mode class for a typical star (study 12). Left: density per unit
+$\ln\nu\,\ln\Gamma$, with the contours enclosing 50 and 90\% of the mass, the coherent boundary
+$\Gamma=1/\pi T$, the red-noise boundary $\nu=\Gamma/2$, $\nu=1/T$, and lines of constant $Q$. Right: the
+marginals at the reference amplitude and at a quarter of it, against log-uniform priors on the same
+range.}
+\label{fig:jeffreys}
+\end{figure}
