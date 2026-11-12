@@ -11,3 +11,206 @@ The per-star step, the output files, a run; what each piece costs on CPU and GPU
 \end{itemize}
 \textbf{Code:} star\_inference/evidence\_pipeline, pipeline\_files
 \end{todo}
+
+% M6.2 step 1 (move): archive/likelihood.tex §11--12, verbatim
+\section{The pipeline: from a star's light curves to its evidences}\label{sec:pipeline}
+
+The pieces of the previous sections assemble into the per-star step of the pipeline (M5.5a; module
+\code{evidence\_pipeline} of \code{star\_inference}). For each star, from its light curve and its Gaia
+\code{Source}:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Rows.} The light curve in relative flux, each band centred on its reference flux (the
+  error-weighted median); the band-offset columns then marginalise what centring leaves
+  (Sec.~\ref{sec:nuisance}).
+\item \textbf{Columns.} The object-level columns of Sec.~\ref{sec:fullnuisance}: band and FoV offsets and the
+  blend harmonics, 42 columns, when the data carry the field of view and the scan angle; without the scan
+  angle, the offsets only.
+\item \textbf{Noise.} The instrument's model $D$ (error scale, jitter, outliers), an input shared by every
+  star (Sec.~\ref{sec:noise}).
+\item \textbf{Priors.} The class priors from the star's $L$ and $T_{\rm eff}$, an input as well
+  (\code{notes/evidence.tex}, design D6): \code{PopulationPriors} builds them from the population model. A
+  star without $L$ or $T_{\rm eff}$ keeps its constant class only, with status \code{no\_luminosity}.
+\item \textbf{Evidences.} One \code{LikelihoodGrid} per class: constant, one mode, solar-like (the
+  function \code{evidences} of \code{class\_evidence}).
+\end{enumerate}
+Steps 1--4 are cheap and run in the calling process, producing plain data (\code{StarJob}); step 5 runs in
+worker processes, one JAX compilation per star (a star's constants are baked in). A star that fails is
+returned with its error as status, and the set goes on. Batching many stars into one compiled call on a GPU
+is part of M8.
+
+\paragraph{Outputs} (\code{star\_inference/pipeline\_files.py}, M5.5b; design D7, D8).
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The estimates file}, one row per star: the M3 contract's columns and, from the grids, each class's
+  $\log\Z_k$ and probability $p_k=\pi_k\Z_k/\sum_{k'}\pi_{k'}\Z_{k'}$ (equal $\pi_k$ unless given); \code{detected}
+  $=p_{\rm SL}>\tfrac12$; the log Bayes factor of the solar-like class against the others; $\numax$, $\Delta\nu$ and
+  $Q$ as the median and 16th/84th percentiles of the solar-like posterior over cells; the one-mode class's best
+  $(\nu,\Gamma)$ and the posterior mass of its three regimes; each star's status. The class weights and the
+  pipeline's settings go into the header.
+\item \textbf{The likelihood file}, what the population fit reads: per class, every star's cells as one ragged
+  table (\code{start}, \code{count} per star) with $\theta_c$, $\log w_c$, $\log\mathcal{L}_c$ and the amplitude's Laplace mean
+  and width. Any population prior on the same cells gives each star's evidence by reweighting.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{p01_pipeline_run.pdf}
+\caption{The pipeline end to end on a self-challenge set of \prNStars\ stars drawn from the inference's own model
+(study 17). (a) True against assigned class (largest probability, equal class weights). (b) $\numax$ of the
+true solar-like stars: posterior median and 16--84\,\% interval against the truth. (c) Seconds per star in one
+worker process.}
+\label{fig:pipelinerun}
+\end{figure}
+
+\paragraph{A first end-to-end run} (study 17, M5.5c). \prNStars\ stars from a self-challenge set that matches the
+inference's model (\code{matching\_inference}) went file to files with the default cells (\prCellsSolar\ solar-like, \prCellsMode\ one-mode cells per star):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Classes} (Fig.~\ref{fig:pipelinerun}a): \prCorrect\ of \prNStars\ assigned to their true class. All constant and
+  all solar-like stars are right; of the one-mode stars, \prConfModeMode\ are assigned one mode, \prConfModeConstant\ constant
+  and \prConfModeSolar\ solar-like. The one-mode stars called constant have amplitudes of 0.14--0.5 times the noise
+  (and one red-noise star at 1.0), where the data cannot tell a mode from nothing; their probabilities say so
+  (0.4--0.9 for the constant class, not 1).
+\item \textbf{$\numax$} (b): \prSolarDetected\ of \prSolarTrue\ solar-like stars detected; median error \prNumaxDex\,dex; the 16--84\,\%
+  interval holds the truth for \prCoverage\ of them (0.68 expected; a test of calibration with 14 stars is weak).
+\item \textbf{Cost} (c): \prSecondsMedian\,s per star in the median (\prSecondsMax\,s at most), in a worker process using about
+  1.7 cores, so about 400 core-seconds per star with the 42 nuisance columns and the $\numax$ tail. For $10^8$
+  stars that is out of reach on CPUs: the GPU batching of M8 is required, not optional.
+\end{itemize}
+
+
+\section{What it costs}\label{sec:cost}
+
+The numbers of this section were measured in M5.1 with the celerite2 implementation on one CPU core, to
+size the screen and refine of design D4; they are kept as the record of that decision. With the move to
+JAX and full grids on GPU (Sec.~\ref{sec:jax}) D4 is retired, and the cost that matters is the throughput
+of batched evaluations on the cluster.
+
+Study~08 times one evaluation on Gaia DR4 epochs of \likNTransit\ transits (median), with the
+solar-like template kernel (four SHO terms):
+\begin{center}
+\small
+\begin{tabular}{lr}
+\toprule
+evaluation & time [$\mu$s] \\
+\midrule
+G only (celerite2) & \likUsSingle \\
+three bands, exact reduction & \likUsMulti \\
+three bands + 6 nuisance columns & \likUsSix \\
+three bands + 12 columns & \likUsTwelve \\
+three bands + 24 columns & \likUsTwentyFour \\
+three bands + 42 columns (blend harmonics per FoV and band) & \likUsFortyTwo \\
+\bottomrule
+\end{tabular}
+\end{center}
+The three bands cost about as much as one: the reduction is one GP on the transits, plus sums over
+rows. Each nuisance column adds a solve.
+
+The two-stage evaluation of the M5 design (D4) then costs, per star on one core:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{screen}: \likNFreq\ trial frequencies $\times$ 3 GP classes, no columns: \likScreenS\,s;
+\item \textbf{refine}, ``full'' (5 candidates $\times$ 21 frequencies $\times$ 6 $Q$ $\times$ 9 $\Delta\nu$
+  $\times$ 5 amplitude evaluations, \likRefineEvalsFull\ evaluations): \likTotalSFullZero\,s in total
+  without columns, \likTotalSFullFortyTwo\,s with 42: over the 2\,s budget;
+\item \textbf{refine}, ``lean'' (3 candidates $\times$ 11 frequencies $\times$ 6 $Q$ $\times$ 5 $\Delta\nu$
+  $\times$ 3 amplitude evaluations, \likRefineEvalsLean\ evaluations): \likTotalSLeanZero\,s without
+  columns, \likTotalSLeanTwelve\,s with 12, \likTotalSLeanFortyTwo\,s with all 42.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{l01_likelihood_cost.pdf}
+\caption{Left: one likelihood evaluation against the number of nuisance columns. Right: seconds per
+star for the screen and the two refine sizes; dotted: the 2\,s budget.}
+\label{fig:cost}
+\end{figure}
+
+\begin{takeaway}
+The lean refine fits the budget with every nuisance column, including the blend harmonics for every
+star (\likTotalSLeanFortyTwo\,s). Its resolution is enough if a peak of width $\approx1/T$ is sampled
+by 11 points at spacing $1/(5T)$ and $\Delta\nu$ by 5 values; that is checked against the full grid
+when the evidences are built (M5.4). For the open question of the M5 design (blend terms for every
+star or only IPD-flagged ones), the cost difference is $\approx$0.6\,s per star.
+\end{takeaway}
+
+% M6.2 step 1 (move): archive/evidence.tex §9, verbatim
+\section{What it costs, and what a GPU changes}\label{sec:cost}
+Brute-force evaluation counts per star, with one likelihood evaluation of the three bands with all 42
+columns at \likUsFortyTwo\,\textmu s on one CPU core (study 08):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+class & cells & evaluations & CPU time \\
+\midrule
+constant & 1 & 1 & -- \\
+one mode & $\approx3\times10^3$ & $\approx2\times10^4$ & $\approx4$\,s \\
+solar-like & $450\times5\times6$ & $\approx8\times10^4$ & $\approx17$\,s \\
+\midrule
+all & & $\approx10^5$ & $\approx21$\,s \\
+\bottomrule
+\end{tabular}
+\end{center}
+Since the check of Sec.~\ref{sec:tail} the solar-like grid also covers the $\numax$ prior's outlier tail:
+$\approx3\times10^4$ cells and $\approx2\times10^5$ evaluations, 2.3 times the row above. The outlier EM multiplies this unless its weights are fixed after a first pass (D5). At 21\,s per star on
+one CPU core, $10^8$ stars would cost $6\times10^5$ core-hours; the screen and refine of design D4 was
+meant to bring this to $\le2$\,s, at the price of an approximation that would itself need validating.
+
+\paragraph{On a GPU: full grids (decided, M5.4d).} The $\approx10^5$ evaluations of a star are independent
+small problems of identical shape ($n\approx\likNTransit$ reduced transits, at most 8 quasiseparable terms,
+42 columns): what batched (\code{vmap}) evaluation does well. The likelihood is therefore JAX (tinygp's
+quasiseparable kernels, the mode parametrisation being its own), every class is evaluated on its full
+grid on GPU, and D4's screen and refine is retired. The multiband reduction and Woodbury carry over
+unchanged (design D3), and gradients make the Laplace step exact.
+
+%======================================================================
+\section{Decisions and what is open}\label{sec:choices}
+\paragraph{Decided (2026-11-09).} The $(\nu,\Gamma,\sigma)$ parametrisation; posterior labels instead of
+
+% M6.2 step 1 (move): archive/hierarchical.tex §7, verbatim
+\section{Scaling to $10^9$ stars}\label{sec:scale}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h08_scaling.pdf}
+\caption{(a) $1\sigma$ uncertainty of the hyperparameters (Laplace approximation) against the number of
+stars used, extrapolated as $N^{-1/2}$. (b) Bias of the compressed fit relative to the full grid against
+the number of modes kept per star (dashed: median fraction of likelihood weight kept). (c) Online EM
+with minibatches of 50--800 stars against full-batch L-BFGS and EM, for the well-measured combination
+$\mu_M+f_\nu$. (d) Measured cost of one pass and extrapolations.}
+\label{fig:scale}
+\end{figure}
+
+\paragraph{Per-star cost (done once).} The GP grid is 2.5\,s per star on one core, i.e.\
+$\sim$$7\times10^5$ CPU-hours for $10^9$ stars: the dominant cost, embarrassingly parallel, and reducible
+by restricting the grid with the Gaia prior and by batched (JAX/GPU) likelihoods.
+
+\paragraph{Storage.} With $K=20$ modes per star (\keepTwenty\% of the likelihood weight for the median
+star; \keepFive\% at $K=5$, \keepOne\% at $K=1$), a star is \bytesPerStar\ bytes, so $10^9$ stars are
+\tbBillion\,TB.
+
+\paragraph{One pass.} An E-step costs \usPerStarPass\,$\mu$s per star (numpy, one core), so a full pass over
+$10^9$ stars takes $\sim$\hPassBillion\,h on one core and is a map--reduce of 7 numbers per star. An
+L-BFGS fit ($\sim$100--150 passes) is $\sim$\hFitBillionThousand\,h on 1000 cores. \emph{Full-batch
+optimisation is affordable}; it is not necessary to fall back to minibatch EM.
+
+\paragraph{Subsampling.} Panel (a): with 2\% anchors the uncertainties fall as $N^{-1/2}$; $\mu_M$ is
+known to \errMuMfull\,dex from 3600 stars and would reach 0.001\,dex with $\sim$\nForTenMilli\ stars.
+The hyperparameters of a model this simple are therefore determined by a random subsample of
+$10^5$--$10^6$ stars, after which a single pass over all stars produces their posteriors. Systematics,
+not statistics, will limit the hyperparameters; the full sample is needed only when $\psi$ itself becomes
+rich (maps over the sky, dependence on metallicity and evolutionary state).
+
+\paragraph{Online EM.} Panel (c): for well-identified combinations, online EM with minibatches of
+50--800 stars gets within $10^{-3}$\,dex of the optimum in about one pass over the data, much faster than
+full-batch methods. For the weakly identified
+directions it inherits EM's slowness. A practical schedule: a few passes of online EM to get close,
+then full-batch L-BFGS (or L-BFGS on a subsample) to converge.
+
+\paragraph{Compression.} Panel (b): location-type hyperparameters ($\mu_M$, $f$) are biased by
+$<$0.002\,dex already at $K=1$--5, and $\eta$ needs $K\gtrsim20$ so that the alias modes of the
+outliers are kept. But $\sigma_M$ is biased by $\approx$0.015\,dex at every $K$: the problem is the
+\emph{shape} of each stored mode, not their number. Matching only the core of each mode reduces the
+bias (to $\sigma_M\approx0.052$ with modes cut at $e^{-1.5}$ of their peak, against 0.062 on the full
+grid), but does not remove it. The production format should store each mode's profile more faithfully
+(a few Gaussians per mode, or the profile on a coarse local grid), or the final fit should use the full
+grid for a subsample.
+
