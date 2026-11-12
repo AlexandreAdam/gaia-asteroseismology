@@ -12,8 +12,9 @@ from gaia_asteroseismology.star_inference.marginal_likelihood import (
     GPSolver,
     marginal_loglike,
 )
-from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise, fit_noise
+from gaia_asteroseismology.star_inference.noise_models import JitterPrior, StarNoise
 from gaia_asteroseismology.star_inference.signal_models import sho_term
+from gaia_asteroseismology.star_inference.star_likelihood import fit_noise
 
 KERNEL = sho_term(0.01, 1 / 40.0, 8.0)
 

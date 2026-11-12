@@ -72,9 +72,10 @@ from ..simulation.systematics import (
     calibration_step_epochs,
 )
 from ..simulation.waveforms import ModeSignal
-from ..star_inference.class_evidence import StarData, jeffreys_log_mass
+from ..star_inference.class_evidence import jeffreys_log_mass
 from ..star_inference.class_priors import one_mode_cells
 from ..star_inference.object_nuisance import standard_nuisance
+from ..star_inference.star_likelihood import StarData
 
 PRODUCER = "gaia_asteroseismology self-challenge"
 

@@ -281,7 +281,7 @@ module & what it holds \\
 \code{star\_inference/\allowbreak{}class\_priors} & the priors as plain numbers (\code{AmplitudePrior}, \code{SolarLikePrior},
   \code{OneModePrior}); the cells (\code{Cells}, \code{numax\_axis}, \code{solar\_like\_cells}, \code{one\_mode\_cells});
   the generator's masses (\code{one\_mode\_log\_mass}) \\
-\code{star\_inference/\allowbreak{}class\_evidence} & \code{StarData} (one star's constants and its \code{loglike}); the Laplace step;
+\code{star\_inference/\allowbreak{}class\_evidence} & the Laplace step;
   \code{class\_grid}, \code{constant\_grid}, \code{jeffreys\_log\_mass}, \code{evidences} \\
 \code{star\_inference/\allowbreak{}likelihood\_grid} & \code{LikelihoodGrid} (\code{log\_evidence}, \code{reweighted}, \code{posterior},
   \code{marginal}, \code{best}); \code{class\_probabilities} \\
@@ -301,9 +301,6 @@ numpy computation. The full checks (finer and wider grids, nested sampling) are 
 
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \code{StarData} and its \code{loglike} (the call into Chapter~\ref{ch:b4_likelihood}) live in
-  \code{class\_evidence}; if the likelihood's entry point moves to its own module (B4 review), \code{StarData} belongs
-  there too, and \code{class\_evidence} keeps only the integrals.
 \item \code{jeffreys\_log\_mass} builds $C$ densely, a second implementation of the covariance next to the fast
   multiband solver, tested against a dense numpy one but not against the solver. Acceptable for an option used in
   sensitivity runs; a test that the two covariances agree would close it.

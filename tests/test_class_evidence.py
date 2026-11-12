@@ -9,7 +9,6 @@ from gaia_asteroseismology.population_inference.evidence_priors import class_pri
 from gaia_asteroseismology.population_inference.population_model import default_population
 from gaia_asteroseismology.simulation.waveforms import ModeSignal
 from gaia_asteroseismology.star_inference.class_evidence import (
-    StarData,
     _laplace,
     class_grid,
     constant_grid,
@@ -27,6 +26,7 @@ from gaia_asteroseismology.star_inference.instrument_model import InstrumentMode
 from gaia_asteroseismology.star_inference.likelihood_grid import class_probabilities
 from gaia_asteroseismology.star_inference.object_nuisance import band_offsets
 from gaia_asteroseismology.star_inference.signal_models import MODELS
+from gaia_asteroseismology.star_inference.star_likelihood import StarData
 
 
 def make_star(signal=None, n=30, seed=0, instrument=None, spike=False):

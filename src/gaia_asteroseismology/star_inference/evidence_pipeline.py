@@ -52,12 +52,13 @@ import numpy as np
 from ..observations.lightcurve import LightCurve
 from ..observations.source import Source
 from ..observations.unit_conversions import reference_flux
-from .class_evidence import StarData, constant_grid, evidences
+from .class_evidence import constant_grid, evidences
 from .class_priors import one_mode_cells, solar_like_cells
 from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
 from .noise_models import StarNoise
 from .object_nuisance import band_offsets, fov_offsets, standard_nuisance
+from .star_likelihood import StarData
 
 
 @dataclass

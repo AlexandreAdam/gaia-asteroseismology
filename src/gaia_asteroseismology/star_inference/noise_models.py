@@ -79,22 +79,9 @@ Reference: the model and the code (notes/model), Chapter B3, "The instrument lev
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, NamedTuple
 
-import jax
 import jax.numpy as jnp
 import numpy as np
-from jax import lax
-from jax.scipy.special import logsumexp
-
-from .instrument_model import InstrumentModel
-from .marginal_likelihood import Marginal, Solver, marginal_loglike
-
-LOG_2PI = float(np.log(2.0 * np.pi))
-
-
-def _log_normal(x, var):
-    return -0.5 * (x * x / var + jnp.log(var) + LOG_2PI)
 
 
 @dataclass(frozen=True)
@@ -139,110 +126,3 @@ class StarNoise:
         if self.relative_jitter:
             return base_variance + jitter**2 * jnp.asarray(sigma, float) ** 2
         return base_variance + jitter**2
-
-
-class NoiseFit(NamedTuple):
-    """The likelihood with the noise model, and what it says about each row (JAX arrays)."""
-
-    log_likelihood: jnp.ndarray          # jitter marginalised
-    gamma: jnp.ndarray                   # outlier probability per row (at the most probable jitter)
-    effective_variance: jnp.ndarray      # u_j at the most probable jitter
-    jitter_log_posterior: jnp.ndarray
-    marginal: Marginal                   # Gaussian step at the most probable jitter
-    iterations: jnp.ndarray
-
-
-class _Fit(NamedTuple):
-    log_likelihood: jnp.ndarray
-    gamma: jnp.ndarray
-    effective_variance: jnp.ndarray
-    marginal: Marginal
-    iterations: jnp.ndarray
-
-
-def _mixture_terms(r, w, v, out_var, rate):
-    bad = jnp.log(rate) + _log_normal(r, w + v + out_var)   # rows with ε_j = 0: log ε_j = −∞
-    good = jnp.log1p(-rate) + _log_normal(r, w + v)
-    log_mix = jnp.logaddexp(good, bad)
-    return log_mix, jnp.exp(bad - log_mix)
-
-
-def _loo(res, u):
-    """LOO residual and the signal part of its variance."""
-    d = res.inverse_diag
-    return res.inverse_y / d, jnp.maximum(1.0 / d - u, 0.0)
-
-
-def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol) -> _Fit:
-    """Gaussian (rate 0), EM, or a fixed-γ evaluation at one jitter value.
-
-    Which of the three is decided by per-star constants (the rates, ``gamma`` given or not), so it is
-    a Python branch; inside, everything is JAX."""
-    if not np.any(rate):
-        res = marginal_loglike(make_solver(v), y, X, prior_var)
-        return _Fit(res.log_likelihood, jnp.zeros_like(v), v, res, jnp.asarray(0))
-    if gamma is not None:                    # screen: fixed γ, posterior-mean residual
-        g = jnp.asarray(gamma, float)
-        u = 1.0 / ((1 - g) / v + g / (v + out_var))
-        res = marginal_loglike(make_solver(u), y, X, prior_var)
-        e_hat = u * res.inverse_y
-        log_mix, _ = _mixture_terms(e_hat, 0.0, v, out_var, rate)
-        return _Fit(res.log_likelihood + jnp.sum(log_mix - _log_normal(e_hat, u)), g, u, res,
-                    jnp.asarray(0))
-
-    def step(g):
-        u = 1.0 / ((1 - g) / v + g / (v + out_var))
-        res = marginal_loglike(make_solver(u), y, X, prior_var, diagonal=True)
-        r, w = _loo(res, u)
-        log_mix, g_new = _mixture_terms(r, w, v, out_var, rate)
-        return g_new, (u, res, r, w, log_mix)
-
-    def keep_going(state):
-        g, g_new, it = state
-        return (it < max_iter) & (jnp.max(jnp.abs(g_new - g)) >= tol)
-
-    def iterate(state):
-        _, g_new, it = state
-        return g_new, step(g_new)[0], it + 1
-
-    g0 = jnp.zeros_like(v)
-    g, g_new, it = lax.while_loop(keep_going, iterate, (g0, step(g0)[0], jnp.asarray(1)))
-    _, (u, res, r, w, log_mix) = step(g)          # the last Gaussian step, at the γ it started from
-    ll = res.log_likelihood + jnp.sum(log_mix - _log_normal(r, w + u))
-    return _Fit(ll, g_new, u, res, it)
-
-
-def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
-              star: StarNoise | None = None, instrument: InstrumentModel | None = None, t=None,
-              X=None, prior_var=None, gamma=None, max_iter: int = 20, tol: float = 1e-3,
-              position=None, G=None) -> NoiseFit:
-    """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
-
-    ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
-    per-row variance (e.g. ``GPSolver`` or ``MultibandSolver``; ``signal_models.solver_factory``). The instrument's drift is
-    subtracted and its bad epochs raise the outlier prior; both need the rows' times ``t``. A jitter
-    map needs the star's direction ``position`` (û) and magnitude ``G``. Outliers
-    are fitted by EM; passing ``gamma`` skips the EM and evaluates the mixture with those outlier
-    probabilities (the cheap screen of design D4).
-    """
-    star = StarNoise() if star is None else star
-    instrument = InstrumentModel() if instrument is None else instrument
-    sigma = np.asarray(sigma, float)
-    if instrument.needs_time and t is None:
-        raise ValueError("this instrument model needs the rows' times t")
-    y = instrument.correct(t, band, y) if instrument.drift is not None else jnp.asarray(y, float)
-    base = instrument.noise_variance(sigma, band, position, G)
-    out_var = instrument.outlier_variance(sigma)
-    rate = instrument.outlier_rates(sigma.size, t)
-
-    def one(jitter):
-        return _fit_one(make_solver, y, star.variance(base, sigma, jitter), out_var, rate,
-                        X, prior_var, gamma, max_iter, tol)
-
-    fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
-    post = jnp.asarray(star.jitter.log_weights) + fits.log_likelihood
-    best = jnp.argmax(post)
-    pick = jax.tree_util.tree_map(lambda a: a[best], fits)
-    norm = logsumexp(post)
-    return NoiseFit(norm, pick.gamma, pick.effective_variance, post - norm, pick.marginal,
-                    jnp.max(fits.iterations))

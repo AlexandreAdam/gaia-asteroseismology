@@ -150,7 +150,7 @@ MODELS = {m.name: m for m in (Constant(), OneMode(), SolarLike())}
 
 def solver_factory(model, theta, sigma, t, band,
                    ratio=(1.0, 1.0, 1.0)) -> Callable[..., Solver]:
-    """``variance ↦ Solver`` of the class's signal plus a diagonal noise, for ``noise_models.fit_noise``:
+    """``variance ↦ Solver`` of the class's signal plus a diagonal noise, for ``star_likelihood.fit_noise``:
     the multiband covariance R K_θ Rᵀ + diag(variance), or white noise for the constant class. ``t``
     and ``band`` are per-star constants; θ, σ and the variance may be traced."""
     kernel = model.kernel(theta, sigma)

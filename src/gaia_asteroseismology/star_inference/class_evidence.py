@@ -6,7 +6,7 @@ For class k and a grid cell θ_c, with u = ln σ the amplitude and a Gaussian pr
     log L_c ≈ g(û) + ½ log(2π / H),      H = −g''(û) (clamped from below),
 
 where p(y | θ, σ) is the full likelihood (multiband signal, object nuisance columns, instrument noise,
-outlier mixture: ``noise_models.fit_noise``). û comes from a fixed number of Newton steps from the
+outlier mixture: ``star_likelihood.fit_noise``). û comes from a fixed number of Newton steps from the
 prior's centre, with g' and g'' by forward-mode derivatives (``jax.jvp``, which goes through the EM's
 ``while_loop``). With outliers, the EM runs once per cell at the prior's amplitude and its γ is held
 fixed through the Newton steps (design D5). The class's evidence is log Z_k = log Σ_c w_c L_c
@@ -40,8 +40,6 @@ Reference: the model and the code (notes/model), Chapter B5, "The integrals, on 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -55,48 +53,12 @@ from .class_priors import (
     SolarLikePrior,
     one_mode_log_mass,
 )
-from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
-from .marginal_likelihood import DiagonalSolver
 from .multiband import transit_index
-from .noise_models import StarNoise, fit_noise
 from .signal_models import MODELS, solver_factory
+from .star_likelihood import StarData, fit_noise
 
 LOG_2PI = float(np.log(2 * np.pi))
-
-
-@dataclass(frozen=True)
-class StarData:
-    """One star's rows and the per-star constants of its likelihood (all numpy)."""
-
-    t: np.ndarray
-    band: np.ndarray
-    y: np.ndarray
-    sigma: np.ndarray
-    X: np.ndarray | None = None
-    prior_var: np.ndarray | None = None
-    ratio: tuple = (1.0, 1.4, 0.8)
-    noise: StarNoise = field(default_factory=StarNoise)
-    instrument: InstrumentModel = field(default_factory=InstrumentModel)
-
-    @property
-    def T(self) -> float:
-        return float(np.max(self.t) - np.min(self.t))
-
-    @property
-    def has_outliers(self) -> bool:
-        return bool(np.any(self.instrument.outlier_rates(self.sigma.size, self.t)))
-
-    def loglike(self, model, theta, sigma, gamma=None):
-        """log p(y | θ, σ) of a class (JAX)."""
-        make = solver_factory(model, theta, sigma, self.t, self.band, self.ratio)
-        return fit_noise(make, self.y, self.sigma, self.band, self.noise, self.instrument,
-                         t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma).log_likelihood
-
-    def constant_loglike(self) -> float:
-        return float(fit_noise(DiagonalSolver, self.y, self.sigma, self.band, self.noise,
-                               self.instrument, t=self.t, X=self.X,
-                               prior_var=self.prior_var).log_likelihood)
 
 
 def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, newton_steps: int):

@@ -126,9 +126,9 @@ def targeted_rows(base):
 
 # ---------------------------------------------------------------- per star (worker)
 def star_data(row):
-    from gaia_asteroseismology.star_inference.class_evidence import StarData
     from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
     from gaia_asteroseismology.star_inference.object_nuisance import band_offsets, fov_offsets
+    from gaia_asteroseismology.star_inference.star_likelihood import StarData
     cols = band_offsets(row["band"]) + fov_offsets(row["band"], row["fov"])
     inst = (InstrumentModel(outlier_rate=0.02, outlier_scale=10.0, outlier_floor=0.3)
             if row["outliers"] else InstrumentModel())

@@ -276,8 +276,10 @@ package is imported.
 \toprule
 module & what it holds \\
 \midrule
-\code{noise\_models} & \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X, prior\_var, gamma, ...)}:
-  the entry point, Sec.~\ref{sec:order}; the EM (\code{\_fit\_one}); \code{StarNoise}, \code{JitterPrior} (the excess) \\
+\code{star\_likelihood} & \code{StarData} (one star's constants and its \code{loglike}); \code{fit\_noise(make\_solver, y,
+  sigma, band, star, instrument, t, X, prior\_var, gamma, ...)}: the entry point, Sec.~\ref{sec:order}; the EM
+  (\code{\_fit\_one}) \\
+\code{noise\_models} & \code{StarNoise}, \code{JitterPrior}: the provisional excess (Chapter~\ref{ch:b3_noise}) \\
 \code{signal\_models} & each class's kernel; \code{solver\_factory(model, theta, sigma, t, band, ratio)}, which
   turns a variance into a solver \\
 \code{multiband} & \code{MultibandSolver}, Eqs.~\eqref{eq:combine}--\eqref{eq:mbinverse}; \code{transit\_index} \\
@@ -287,7 +289,7 @@ module & what it holds \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The caller is \code{class\_evidence.StarData.loglike} (Chapter~\ref{ch:b5_evidence}). The \code{Solver} protocol
+The caller is \code{StarData.loglike}, from the evidence (Chapter~\ref{ch:b5_evidence}). The \code{Solver} protocol
 is the seam: anything that applies $C^{-1}$ and knows $\log\det C$ can carry the columns and the EM.
 
 \textbf{Tests.} \code{test\_marginal\_likelihood}: Woodbury and the multiband reduction against dense
@@ -298,17 +300,15 @@ for independent rows, the brute-force $2^9$ comparison, spike detection and satu
 
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item The entry point of the likelihood is \code{noise\_models.fit\_noise}: a reader looking for ``the
-  likelihood'' finds it in a module named after the noise, together with an object-level term (\code{StarNoise}).
-  Proposed: a module \code{star\_likelihood} with \code{fit\_noise} (renamed, e.g.\ \code{star\_loglike}) and the EM;
-  \code{StarNoise} stays with the noise, or retires after the miscalibration study (DP15).
+\item \code{fit\_noise} is the likelihood's entry point under a name about the noise; renaming it (e.g.\
+  \code{star\_loglike}) is a separate, mechanical step.
 \item The fixed-$\gamma$ branch is still documented as ``the cheap screen of design D4''; the screen is retired
   and the branch now serves the Laplace step (D5). Update the docstrings.
 \item \code{marginal\_loglike(diagonal=True)} applies $S^{-1}$ to the $n\times n$ identity: $n$ solves and an
   $n\times n$ array per EM step. Fine at $n\approx200$ on CPU; on GPU, batched over cells, it is likely the
   memory and time peak. A selected inversion for the quasiseparable kernel would give the diagonal in $\mathcal
   O(n)$. Measure first (M5d profiling).
-\item The band ratios are a constant $(1,1.4,0.8)$, written in \code{class\_evidence.StarData} and in
+\item The band ratios are a constant $(1,1.4,0.8)$, written in \code{star\_likelihood.StarData} and in
   \code{simulation.waveforms}, not tied to $T_{\rm eff}$ as the model says: one constant, two holders. The
   $T_{\rm eff}$ dependence comes with the population.
 \item The pre-evidence likelihoods sit in the same subpackage: \code{gaussian\_process\_likelihood} (celerite2
