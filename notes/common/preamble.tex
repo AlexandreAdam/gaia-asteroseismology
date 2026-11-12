@@ -1,0 +1,56 @@
+% Shared preamble of the two books (design M6): packages, layout, macros, boxes.
+% Each book sets \graphicspath and inputs ../numbers.tex itself.
+\usepackage[a4paper, margin=2.4cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[section]{placeins}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds, calc, bayesnet}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+
+% ------------------------------------------------------------ macros
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Z}{\mathcal{Z}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\T}{^{\sf T}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\tr}{\operatorname{tr}}
+\newcommand{\logU}{\log\mathcal{U}}
+\newcommand{\Neff}{N_{\rm eff}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\Msun}{\ensuremath{M_\odot}}
+\newcommand{\Lsun}{\ensuremath{L_\odot}}
+
+% ------------------------------------------------------------ boxes
+\tcbset{notebox/.style={boxrule=0.5pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries}}
+\newtcolorbox{takeaway}{notebox, colback=blue!4, colframe=blue!40!black, title=Take-away}
+\newtcolorbox{physics}{notebox, colback=orange!5, colframe=orange!60!black, title=Physical motivation}
+\newtcolorbox{primer}{notebox, colback=orange!5, colframe=orange!60!black, title=Primer}
+\newtcolorbox{assume}{notebox, colback=orange!5, colframe=orange!60!black, title=Assumptions}
+\newtcolorbox{codebox}{notebox, colback=gray!5, colframe=gray!50!black, title=In the code}
+\newtcolorbox{decision}[1]{notebox, colback=green!4, colframe=green!35!black, title=Decision: #1}
+\newtcolorbox{living}{notebox, colback=green!4, colframe=green!40!black, title=To extend}
+\newtcolorbox{openq}[1]{notebox, colback=red!3, colframe=red!45!black, title=Open: #1}
+% scaffolding while the books are filled (M6): what a chapter is for, and what moves into it
+\newtcolorbox{todo}{notebox, colback=yellow!8, colframe=yellow!45!black, title=To fill (M6)}

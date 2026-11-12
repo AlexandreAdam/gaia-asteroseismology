@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.0 (review the documentation plan, design/M6_documentation.md), then M6.1–M6.5 (the two books, and the code review that comes with them); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.2 (Track B, the reference, chapter by chapter from B0) and M6.3 (Track A, the study log); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -479,7 +479,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - *Operations:* per-task status of arrays; resubmit failed shards only; pull `REL/merged/` and figures back with a filtered sync.
   - *Here:* a study is HPC-ready when its per-star work is a function of (set, star index) and its summaries read only the merged cache; studies 07 and 09 already have that shape (`run_set` / `analyse`, then `figures()` from a cache).
 - **M5b Population mixture (M5 design D1):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
-- **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), proposed 2026-11-11):** the notes become two linear books: **Track A, the study log** (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the reference** (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes go when fully mapped. Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
+- **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), accepted 2026-11-11; M6.0–M6.1 done):** the notes become two linear books: **Track A, the study log** (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the reference** (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes move to `notes/archive/` when fully mapped (kept, your call). Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
 - **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
@@ -611,6 +611,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | M5.5a per-star runner (`star_inference/evidence_pipeline.py`) | (this commit) |
 | 2026-11-11 | M5.5b estimates and likelihood files (`star_inference/pipeline_files.py`) | (this commit) |
 | 2026-11-11 | M5.5c first end-to-end run (study 17, `run_pipeline`); DR3 fixture moved to M8.0 | (this commit) |
+| 2026-11-11 | M6.0 plan accepted (old notes archived, not deleted); M6.1 skeletons of both books | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

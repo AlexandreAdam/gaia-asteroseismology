@@ -1,6 +1,6 @@
 # M6 Documentation: two tracks, linear
 
-Status: **proposed 2026-11-11**, for your review before anything is moved.
+Status: **accepted 2026-11-11**, with one change (your call): the present notes are kept in `notes/archive/`, not deleted. Q1–Q3 take the proposed answers.
 
 ## Problem
 The notes grew by topic as the work went (`main`, `seismology`, `hierarchical`, `misspecification`,
@@ -13,8 +13,8 @@ not the reasoning or the evidence behind them.
 
 ## Decision (proposed)
 Two documents, each read front to back, each with its own purpose. Nothing is deleted: every section of
-the present notes gets a home in one of them (the mapping below), and the old files go only when the
-mapping is complete.
+the present notes gets a home in one of them (the mapping below), and the old files move to
+`notes/archive/` when the mapping is complete.
 
 ### Track A, the study log: how we got here
 One chapter per study (or a few related studies), in the order we did them. Each chapter:
@@ -52,8 +52,8 @@ than explaining code or history.
   chapter (`\include`), one PDF with a table of contents and cross-references across chapters.
 - One shared preamble and set of macros (`notes/common/`): the notes now redefine `\numax`, `\Z`, colours
   and boxes each in their own way. Figures stay in `figures/`, numbers in `numbers.tex`.
-- The present notes build until their content has moved; then they are deleted in the same commit as
-  their last section's move.
+- The present notes build until their content has moved; then they move to `notes/archive/` (kept, still
+  buildable), in the same commit as their last section's move.
 
 ### How the content moves
 **Move first, edit second** (as with code): a section is first copied into its new chapter verbatim (its
@@ -98,7 +98,7 @@ Nothing is paraphrased away on the way.
 | `science_case` | — | stays separate |
 | design docs `M1`–`M5`, PLAN decisions log | A, appendix of decisions | — (pointers only) |
 
-Track A chapters, in order: A0 introduction and roadmap · A1 Gaia's sampling (01) · A2 the population
+Track A chapters, in order (as built, M6.1): A0 introduction and roadmap · A1 Gaia's sampling (01) · A2 the population
 spectrum forecast (02) · A3 single-star methods and recovery (03–04) · A4 the hierarchical prior (05–06) ·
 A5 misspecification (07) · A6 the likelihood's cost and the screen-and-refine (08) · A7 the noise model (09)
 · A8 blends (10) · A9 drift (11) · A10 the space of models and its priors (12) · A11 checking the evidences
@@ -119,12 +119,15 @@ section records what is unclear, and the fixes become tasks (separate commits, m
   longer say what a module does, duplicated physics (one fixed already: `pole_to_sho`).
 
 ## Tasks
-- [ ] M6.0 This plan reviewed and accepted (chapter lists, mapping, format).
-- [ ] M6.1 Skeletons: `notes/common/` (preamble, macros), both books with empty chapters; they build.
+- [x] M6.0 This plan reviewed and accepted (chapter lists, mapping, format); old notes archived, not deleted.
+- [x] M6.1 Skeletons: `notes/common/preamble.tex` (packages, macros, boxes), `notes/reference/` and
+  `notes/log/` with every chapter (a "To fill" box: its purpose, the sections that move in, its code or
+  studies); both build.
 - [ ] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review.
 - [ ] M6.3 Track A, chapter by chapter (A0 → A14), each: move, write the "why at the time" from the
   design docs, PLAN and the studies' docstrings, link the decisions.
-- [ ] M6.4 The old notes deleted once fully mapped; README and CLAUDE.md point to the two books.
+- [ ] M6.4 The old notes moved to `notes/archive/` once fully mapped; module docstrings' `Reference:` lines,
+  README and CLAUDE.md point to the two books.
 - [ ] M6.5 Code refactors found in M6.2, as their own tasks.
 
 The MkDocs site of the old M6 plan (API reference from the docstrings) is kept for later; the two books

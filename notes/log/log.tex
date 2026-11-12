@@ -1,0 +1,37 @@
+\documentclass[11pt, oneside]{book}
+\input{../common/preamble.tex}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\nouppercase{\leftmark}}
+\fancyhead[R]{Alexandre Adam}
+\fancyfoot[C]{\thepage}
+
+\title{gaia-asteroseismology: the study log\\[0.5em]\large How we got here, study by study}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\include{chapters/a00_introduction}
+\include{chapters/a01_sampling}
+\include{chapters/a02_forecast}
+\include{chapters/a03_single_star}
+\include{chapters/a04_hierarchical}
+\include{chapters/a05_package}
+\include{chapters/a06_misspecification}
+\include{chapters/a07_likelihood_cost}
+\include{chapters/a08_noise}
+\include{chapters/a09_blends}
+\include{chapters/a10_drift}
+\include{chapters/a11_space_of_models}
+\include{chapters/a12_evidence_checks}
+\include{chapters/a13_compression_toy}
+\include{chapters/a14_compression_real}
+\include{chapters/a15_end_to_end}
+\appendix
+\include{chapters/decisions}
+\end{document}

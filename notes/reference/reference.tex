@@ -1,0 +1,27 @@
+\documentclass[11pt, oneside]{book}
+\input{../common/preamble.tex}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\nouppercase{\leftmark}}
+\fancyhead[R]{Alexandre Adam}
+\fancyfoot[C]{\thepage}
+
+\title{gaia-asteroseismology: the reference\\[0.5em]\large How the model and the code work now}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\include{chapters/b0_overview}
+\include{chapters/b1_data}
+\include{chapters/b2_signals}
+\include{chapters/b3_noise}
+\include{chapters/b4_likelihood}
+\include{chapters/b5_evidence}
+\include{chapters/b6_population}
+\include{chapters/b7_pipeline}
+\end{document}
