@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
 - **Next task:** E0–E1 on the cluster (your go; autoslurm's development version installed there): the jobs layer and the batched step on a GPU; then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
-- **Last updated:** 2026-11-11
+- **Last updated:** 2026-11-12
 
 ## Goals
 
@@ -618,6 +618,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-12 | M5d.1 the work layer: run files, task registry, provenance, `gaia-seismo-task`; pipeline tasks (set, shards, merge, summary); a sharded run equals one `run_pipeline` call | see `git log --grep "^M5d.1"` |
 | 2026-11-12 | M5d.2 jobs layer built and tested locally (code snapshots, bundles, gaia-seismo-jobs plan/submit/status/resubmit/fetch/figures); run files are data, not committed | see `git log --grep "^M5d.2"` |
 | 2026-11-12 | M5d.3 batched per-star step on CPU: star_likelihood (moved), masks, batched_evidence, analyse_set(batch=); equal to one star at a time to 1e-8 nats | see `git log --grep "^M5d.3"` |
+| 2026-11-12 | M5d E0 runbook brought in line with the cluster rules: who runs what, the resource view, scicomp's modules (no pip over them), code in home and data on ceph | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
