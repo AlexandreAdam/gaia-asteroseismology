@@ -38,7 +38,7 @@ code                math        meaning
 ``chi2_within``     Σ Q_j       scatter of the bands about the combined value
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 4, "Three bands, one signal".
+Reference: the model and the code (notes/model), Chapter B4, "Three bands, one signal".
 """
 from __future__ import annotations
 

@@ -1,24 +1,65 @@
 \chapter{The likelihood's cost, screen and refine (study 08)}\label{ch:a07_likelihood_cost}
 
-\begin{todo}
-Can the M5 likelihood afford full grids? The screen-and-refine design and its retirement.
+Can the likelihood that study~07 asked for be afforded on full grids, for every star? In November 2026 the
+answer was no, on one CPU core, and the M5 design built a two-stage evaluation around it (design D4, the screen
+and refine). Study~08 measured what that design costs. A day later the question changed: the compute would run
+on GPUs, the likelihood moved to JAX, and D4 was retired (D11). This chapter keeps both: the measurements that
+sized D4, and the reasons it went.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §12 (cost history)
-\item design M5 D4, D11
+\section{Why, at the time}\label{sec:a07_why}
+
+\paragraph{What study~07 asked of the likelihood.} The misspecification study
+(Chapter~\ref{ch:a06_misspecification}, 2026-11-08) turned its findings into remedies, accepted on 2026-11-09
+(PLAN.md, Decisions log; decision points DP1--DP6): a fitted error scale and jitter with a free signal amplitude
+(DP1), a mixture outlier model fitted by EM with the Gaussian process (DP2), blends as scan-angle harmonics per
+field of view and band marginalised by Woodbury (DP3), $Q$ marginalised on a log grid rather than fixed or
+maximised (DP4), the three bands together through a rank-1 multiband Gaussian process (DP5), and a drift term
+(DP6). Every one of them adds either a dimension to integrate over (amplitude, $Q$, $\Delta\nu$, the jitter) or
+columns to marginalise (offsets, 36 blend harmonics), and every class must carry the same nuisance model (DP9).
+
+\paragraph{The problem.} The M5 design (\code{design/\allowbreak{}M5\_single\_star\_pipeline.md}, opened and accepted on
+2026-11-09) listed it as P4: marginalising amplitude, $Q$, $\Delta\nu$ and the blend terms on full grids
+multiplies the cost of a star by $\sim10^3$. The budget it set (Q2, answered the same day) was \textbf{at most
+2\,s per star on one core} before any move to JAX, about $6\times10^4$ core-hours for $10^8$ stars.
+
+\paragraph{The design it led to: D4, screen then refine.} Accepted with D1--D9 on 2026-11-09:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Screen}: the cheap likelihood (one band-combined series, fixed mixture weights, no blend columns,
+  $Q$ at its prior median, amplitude profiled) over the full frequency grid, for every class with a frequency.
+\item \textbf{Refine}: around the top few candidates of each class (and always around the population prior's
+  $\numax$ range), the full likelihood: blend columns, $Q$ marginalised on 5--8 values, amplitude by Laplace
+  (profile $\log A$, then its curvature), $\Delta\nu$ marginalised on the template classes.
+\item \textbf{Evidence}: refined cells summed exactly, the rest of the grid from the screen, corrected by the
+  mean refine/screen ratio; the approximation checked against full grids on a subset (DP13).
 \end{itemize}
-\textbf{Studies:} 08
-\end{todo}
+The outlier mixture was made to fit the same split (D5): the EM, whose E-step needs the diagonal of $S^{-1}$
+and so $n$ solves, would run only at the best candidates of the refine. In the screen the outlier
+probabilities $\gamma$ were held fixed and the mixture correction used the posterior-mean residual
+$\hat e_j=u_j[S^{-1}y]_j$, which needs no diagonal; it only ranked frequencies, and the refine recomputed with
+leave-one-out residuals (Sec.~\ref{M-sec:em} for the EM as it is now).
 
-% moved from chapter B7 (M6.2): archive/likelihood.tex §12 (the cost on celerite2 and the screen-and-refine of D4), verbatim; edited when this chapter is written
-\section{What it costs}\label{sec:cost}
+\paragraph{What waited on it.} Whether D4 fitted the budget at all, and which refine size to adopt; and one
+open question of the design, Q4 (blend columns for every star, or only for those Gaia's image diagnostics
+flag; Chapter~\ref{ch:a09_blends}), whose cost side is the price of the blend columns per star.
 
-The numbers of this section were measured in M5.1 with the celerite2 implementation on one CPU core, to
-size the screen and refine of design D4; they are kept as the record of that decision. With the move to
-JAX and full grids on GPU (Sec.~\ref{sec:jax}) D4 is retired, and the cost that matters is the throughput
-of batched evaluations on the cluster.
+\section{What we did}\label{sec:a07_what}
+Task M5.1 (2026-11-09) built the two routines every class would use: \code{marginal\_likelihood.py}, the
+Gaussian log-likelihood with nuisance columns marginalised by Woodbury on top of any solver, and
+\code{multiband.py}, the exact rank-1 reduction of three bands to one (design D3). Both were checked against
+dense matrices to $10^{-10}$. Study~08 (\code{studies/\allowbreak{}08\_likelihood\_cost.py}) then timed one likelihood
+evaluation with the celerite2 implementation of the time, on one CPU core, on realistic Gaia DR4 stars (G, BP
+and RP rows at the median number of transits) with the solar-like template kernel (four SHO terms):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{single}: one band;
+\item \emph{multi}: three bands through the exact reduction;
+\item \emph{multi + X}: the same with $p$ nuisance columns marginalised by Woodbury, $p\in\{6,12,24,42\}$.
+\end{itemize}
+It turned these into the cost of D4: the screen (every trial frequency, three GP classes, no columns) and the
+refine (candidates per class $\times$ frequencies around each $\times$ $Q$ values $\times$ $\Delta\nu$ values
+(solar-like) $\times$ amplitude evaluations for the Laplace step, with the columns), at two sizes: ``full'',
+the first guess, and ``lean''.
 
+\section{Results}\label{sec:a07_results}
 Study~08 times one evaluation on Gaia DR4 epochs of \likNTransit\ transits (median), with the
 solar-like template kernel (four SHO terms):
 \begin{center}
@@ -53,15 +94,87 @@ The two-stage evaluation of the M5 design (D4) then costs, per star on one core:
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{l01_likelihood_cost.pdf}
-\caption{Left: one likelihood evaluation against the number of nuisance columns. Right: seconds per
-star for the screen and the two refine sizes; dotted: the 2\,s budget.}
-\label{fig:cost}
+\caption{Study 08 (celerite2, one CPU core). Left: one likelihood evaluation against the number of nuisance
+columns. Right: seconds per star for the screen and the two refine sizes; dotted: the 2\,s budget.}
+\label{fig:a07_cost}
 \end{figure}
 
 \begin{takeaway}
 The lean refine fits the budget with every nuisance column, including the blend harmonics for every
 star (\likTotalSLeanFortyTwo\,s). Its resolution is enough if a peak of width $\approx1/T$ is sampled
-by 11 points at spacing $1/(5T)$ and $\Delta\nu$ by 5 values; that is checked against the full grid
-when the evidences are built (M5.4). For the open question of the M5 design (blend terms for every
+by 11 points at spacing $1/(5T)$ and $\Delta\nu$ by 5 values; that was to be checked against the full grid
+when the evidences were built (M5.4). For the open question of the M5 design (blend terms for every
 star or only IPD-flagged ones), the cost difference is $\approx$0.6\,s per star.
 \end{takeaway}
+
+\section{Discussion}\label{sec:a07_discussion}
+\paragraph{Where the cost goes.} Two things the study settled have outlived D4. The three bands cost about as
+much as one (\likUsMulti\ against \likUsSingle\,$\mu$s), because the exact reduction leaves one Gaussian process
+on the transits; so using colour (DP5) is nearly free. And each nuisance column adds one solve, so the cost
+grows linearly with the columns: the 42 columns of the object level about triple an evaluation
+(\likUsFortyTwo\ against \likUsMulti\,$\mu$s). Both statements still describe the JAX likelihood
+(Sec.~\ref{M-sec:cost}).
+
+\paragraph{What the screen and refine traded away.} The refine fitted the budget only by giving up resolution
+and by trusting the screen: a candidate the screen ranked low (with no blend columns, $Q$ at its median and the
+outlier probabilities frozen) was never refined, and the rest of the grid entered the evidence through a mean
+correction factor. The lean refine's resolution was an argument (11 points across a peak of width $1/T$), not a
+measurement; the check against full grids was planned for M5.4 and never run, because D4 was retired first.
+Study~09, which used the two stages itself (Chapter~\ref{ch:a08_noise}), showed the risk in a small way: a
+nuisance grid that is coarse where the decision is made acts as a misspecification of its own, and its first
+run failed for that reason.
+
+\paragraph{What the numbers do not measure.} These are celerite2 timings on one core, one evaluation at a time.
+They say nothing about batched evaluations on a GPU, which is what the evidences were eventually computed
+with; the study was kept runnable on the JAX API but not rerun (M5.4d, 2026-11-10).
+
+\section{Consequences}\label{sec:a07_consequences}
+
+\begin{decision}{the lean refine (2026-11-09, M5.1; design D4)}
+The refine of the two-stage evaluation is the ``lean'' size (3 candidates $\times$ 11 frequencies $\times$
+6~$Q$ $\times$ 5~$\Delta\nu$ $\times$ 3 amplitude evaluations), within budget even with 42 nuisance columns;
+the full refine measured \likTotalSFullZero--\likTotalSFullFortyTwo\,s per star, the lean one
+\likTotalSLeanZero--\likTotalSLeanFortyTwo\,s (PLAN.md, Decisions log). The same entry made every M5 task keep
+the likelihood note up to date, which is where the sections of this chapter and the next three were first
+written.
+\end{decision}
+
+\paragraph{The blend question, priced (2026-11-09).} The 0.6\,s per star of the blend columns went into the
+context of Q4 and was one of the two costs weighed by study~10 (Chapter~\ref{ch:a09_blends}); the other, the
+sensitivity lost on clean stars, turned out to matter more.
+
+\paragraph{Brute force comes back into view (2026-11-09).} When M5.4 started with a note on the evidence of each
+class (now Chapter~\ref{ch:a11_space_of_models}), brute-force grids were estimated at $\sim10^5$ evaluations,
+about 30\,s on one CPU core per star, which a batched GPU evaluation might afford without the screen and refine.
+On the same day the plan moved computing on a cluster ahead of M8 and put a JAX port of the likelihood right
+after M5.4, once its structure was fixed (porting it before would have meant porting it twice). Whether the
+likelihood moved to JAX before M5.5 was to be decided before the integration scheme was built.
+
+\begin{decision}{D11, the likelihood in JAX, full grids on GPU, D4 retired (2026-11-10, M5.4d)}
+The compute will run on GPU, so the likelihood is written once in JAX and runs on CPU here and on GPU on the
+cluster: tinygp's quasiseparable kernels ($\mathcal{O}(n)$ like celerite, but pure JAX) replace celerite2 in the
+likelihood, and \code{marginal\_likelihood}, \code{multiband}, \code{noise\_models} and \code{signal\_models} are
+\code{jax.numpy}, so they compile (\code{jit}), batch over grid cells or stars (\code{vmap}) and differentiate
+(\code{grad}). celerite2's own JAX interface was not an option: its compiled operations are registered for the
+CPU only and have no batching rule. Per-star constants (times, transit index, nuisance columns, outlier rates)
+stay numpy and enter as constants. Every class is evaluated on its full grid, so the screen and refine of D4 is
+retired; its M5.1 cost numbers are kept as history. The simulator keeps celerite2 for its draws. No CPU
+benchmark (your call): the throughput that matters is measured on the cluster.
+\end{decision}
+
+The port changed no result: studies 09--11 reproduced their cached $\Lambda$ in 48 comparisons (three stars
+$\times$ the baseline and one dose $\times$ every variant, the outlier EM included), with a largest difference of
+$2.8\times10^{-11}$ and a median of $3\times10^{-13}$. With the screen gone, the fixed-$\gamma$ branch of the EM
+lost its first use and found another: the Newton steps of the amplitude's Laplace integral, where the likelihood
+is evaluated many times at nearby parameters (Sec.~\ref{M-sec:em}).
+
+\paragraph{What became of the per-evaluation cost.} Study~08's \likUsFortyTwo\,$\mu$s per CPU evaluation with
+all 42 columns was used once more, on 2026-11-11, to put a rough budget on the importance-sampled evidences of
+design D12 (Chapter~\ref{ch:a12_evidence_checks}); the end-to-end run of study~17
+(Chapter~\ref{ch:a15_end_to_end}) then measured the full per-star step at about 400 core-seconds, which is why
+GPU batching, a cost model and profiling came before runs at scale.
+
+\paragraph{Where it lives now.} The JAX likelihood and why it is one code path for CPU and GPU:
+Sec.~\ref{M-sec:jax}. What a star costs now, and where the cost goes: Sec.~\ref{M-sec:cost}. The exact
+multiband reduction and the Woodbury step that study~08 timed: Sections~\ref{M-sec:bands}
+and~\ref{M-sec:nuisance}.

@@ -34,7 +34,7 @@ code          math      meaning
 ``rng``       —         ``numpy.random.Generator``
 ============  ========  =====================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "When Gaia observes a star".
+Reference: the model and the code (notes/model), Chapter B1, "When Gaia observes a star".
 """
 from __future__ import annotations
 

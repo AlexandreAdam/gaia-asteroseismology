@@ -1,30 +1,73 @@
 \chapter{The noise model (study 09)}\label{ch:a08_noise}
 
-\begin{todo}
-Do error scale, jitter and the outlier mixture undo misdescribed noise?
+Do an error scale, a jitter and an outlier mixture undo the damage that misdescribed noise did in study~07?
+Study~09 (M5.2, 2026-11-09) re-ran study~07's error-scale and outlier doses with the new noise model. The
+answer was yes, but only on the third run: the first two failed for reasons that shaped the pipeline as much as
+the result did. The same day, a review moved the error scale and the jitter out of the star and into the
+instrument.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §6.3--6.4
+\section{Why, at the time}\label{sec:a08_why}
+
+\paragraph{What study~07 had shown.} Misdescribed noise did the most damage of all the misspecifications
+(Chapter~\ref{ch:a06_misspecification}, 2026-11-08). With the solar-like template on reported errors, errors
+10\% larger than reported gave \misDoseAlarmGpsErrorScaleA\% false detections among constant stars, and 25\%
+larger \misDoseAlarmGpsErrorScaleB\%; a row-outlier rate of 0.5\% gave \misDoseAlarmGpsOutlierRateA\%. The
+template Gaussian process was the best method on clean data and the most fragile on dirty data, because its
+amplitude was set from the excess variance: any noise the model did not describe was handed to the modes.
+
+\paragraph{The remedies, as decision points.} The misspecification note's remedies were accepted on 2026-11-09
+and tracked as decision points (PLAN.md, ``Decision points carried into M5 and later''):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{DP1}, underestimated errors: $\sigma^2\to s_b^2\sigma^2+j_b(\Omega,G)^2$, with the error scale
+  $s_b$ and the jitter $j_b$ population-level, and a \emph{free} signal amplitude (no plug-in excess variance).
+  Decided in form; the calibration route open.
+\item \textbf{DP2}, row outliers: a mixture likelihood with a population-level outlier rate $\epsilon$, fitted by
+  EM together with the Gaussian process; a Student-$t$ as fallback.
+\item \textbf{DP11}, the error scale enters every evidence (a constant class collapses when the errors are
+  wrong): fit $s_b$ before class weights are interpreted.
 \end{itemize}
-\textbf{Studies:} 09
-\end{todo}
+A decision of the same day added that the error scale is a population node, the same for all stars to first
+order, and that a sky-dependent jitter is to be investigated as a map of data quality. The M5 design turned this
+into D5: the error scale and jitter as inputs fixed per run until the population fit (M5b) exists; the outlier
+weights by EM; and, for the simulator, a sky-dependent jitter (\code{SkyJitter}) for later tests. The question
+of a calibrated jitter map (Q3) was deferred: a constant jitter for now.
 
-% moved from chapter B3 (M6.2): archive/likelihood.tex §6.3--6.4, verbatim; edited when this chapter is written
-\subsection{Does it work? Study 09}\label{sec:noise_results}
-Study~09 re-analyses the self-challenge sets of the misspecification study (the baseline, four
-error-scale doses, four outlier-rate doses; \misNStar\ stars each, 80\% solar-like, 20\% constant) with the
-three bands together and three noise models: \emph{V0} Gaussian with the reported errors, \emph{V2} a
-relative excess $\eta$ marginalised (standing in for the error scale), \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
-$o_j=\max(10\sigma_j,0.3)$). In all three the template's amplitude is free (marginalised on a log grid),
-and the template is compared with a constant star under the \emph{same} noise model,
+\paragraph{The question.} Task M5.2's criterion: are the error-scale and outlier doses of study~07, run on single
+stars with the new noise model, back near the baseline? Without a population fit there was no fitted $s_b$ to
+use, so the study let each star carry its own excess, which on study~07's multiplicative doses plays the role of
+the error scale. What waited on the answer was the noise model of every class in M5.
+
+\paragraph{Why the amplitude must be free.} With a jitter but a plug-in amplitude (the excess variance of
+study~07's template) the excess would still be handed to the modes. With a free amplitude $A$, marginalised on a
+grid, the likelihood itself decides how to split the variance: white excess goes to the noise terms (it has no
+frequency structure), structured excess to $A$. Every variant of study~09 has the amplitude free.
+
+\section{What we did}\label{sec:a08_what}
+\paragraph{The code (M5.2).} \code{noise\_models.py}: an error scale per band, a jitter (additive or relative)
+marginalised on a grid with a half-normal prior, and the outlier mixture fitted by EM
+(Sections~\ref{M-sec:instrument} and~\ref{M-sec:em} for both as they are now). The E-step's residual was the
+one thing the first implementation got wrong: it used the posterior-mean residual, and a flexible Gaussian
+process bends towards an isolated spike, so a $12\sigma$ spike got an outlier probability of 0.005; with the
+leave-one-out residual it gets 0.92. The EM's likelihood was checked against brute-force sums over all $2^9$
+configurations of a 9-row light curve, to $10^{-4}$ nats.
+
+\paragraph{The study.} Study~09 (\code{studies/\allowbreak{}09\_noise\_model.py}) re-analyses the self-challenge sets of the
+misspecification study (the baseline, four error-scale doses, four outlier-rate doses; \misNStar\ stars each,
+80\% solar-like, 20\% constant) with the three bands together and three noise models: \emph{V0} Gaussian with
+the reported errors, \emph{V2} a relative excess $\eta$ marginalised (standing in for the error scale), \emph{V3}
+the same plus the outlier mixture ($\epsilon=2\%$, $o_j=\max(10\sigma_j,0.3)$). (\emph{V1}, an additive excess,
+was tried in the first run only; \emph{V4}, V3 with a much broader outlier component, on the outlier sets only.)
+In all of them the template's amplitude is free (marginalised on a log grid), and the template is compared with
+a constant star under the \emph{same} noise model,
 \begin{equation}
 \Lambda=\log p(y\mid\text{template, best }\numax)-\log p(y\mid\text{constant}).
+\label{eq:a08_lambda}
 \end{equation}
-The evaluation has the two stages of the M5 design: a screen over the frequency grid with coarse jitter and
-amplitude grids, then a refine at the best frequency with fine ones (jitter in steps of $0.125$, amplitude in
-steps of $2^{1/4}$); for V3, one EM at the best coarse point, then $\gamma$ held fixed over the fine grids.
-A star is \emph{claimed to oscillate} when $\Lambda>3$, an evidence ratio of about 20.
+The evaluation has the two stages of the M5 design (D4, Chapter~\ref{ch:a07_likelihood_cost}): a screen over
+the frequency grid with coarse jitter and amplitude grids, then a refine at the best frequency with fine ones
+(jitter in steps of $0.125$, amplitude in steps of $2^{1/4}$); for V3, one EM at the best coarse point, then
+$\gamma$ held fixed over the fine grids. A star is \emph{claimed to oscillate} when $\Lambda>3$, an evidence ratio
+of about 20.
 
 \begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{How the studies report results}]
 Every set mixes stars that oscillate (solar-like, 80\%) and stars that do not (constant, 20\%). Four
@@ -42,6 +85,10 @@ numbers answer four questions, each with its denominator:
 \end{itemize}
 Tables give counts (``3/63 (5\%)''); figures show the same four numbers in a $2\times2$ layout.
 \end{tcolorbox}
+This way of reporting dates from the same day (2026-11-09): the write-ups of studies 09--11 were redone with the
+four numbers, after ``constant stars detected / not detected'' had proved hard to read.
+
+\section{Results}\label{sec:a08_results}
 
 \paragraph{Reading the baseline.} Even with no misspecification the median bias is zero but the 16\%
 point is near $-0.65$ dex: about a third of the oscillators are found on a lower-frequency peak, a window
@@ -53,7 +100,7 @@ compared with.
 \small
 \input{../tables/noise_model_scale.tex}
 \caption{Study 09, the error-scale doses (errors $s$ times larger than reported); $\Lambda>3$.}
-\label{tab:noisescale}
+\label{tab:a08_scale}
 \end{table}
 
 \begin{table}[!htbp]
@@ -61,48 +108,53 @@ compared with.
 \small
 \input{../tables/noise_model_outliers.tex}
 \caption{Study 09, the outlier-rate doses; $\Lambda>3$.}
-\label{tab:noiseout}
+\label{tab:a08_outliers}
 \end{table}
 
-With the excess and the mixture, false alarms stay at 0--5\% at every dose (\noiseAlarmMixBase\% at the
-baseline), and the median $\numax$ bias stays at about $-0.01$ dex. The Gaussian model fails in the way the
-bias column makes plain: at 2\% outliers it raises false alarms to \noiseAlarmGaussOutC\% and pushes
-$\numax$ up by \noiseBiasGaussOutC\ dex, only \noiseRightGaussOutC\% right; with errors twice the reported
-ones the bias is \noiseBiasGaussScaleD\ dex. It ``found'' oscillations at high frequency because the
-unmodelled noise is white, and white noise looks like power at every frequency. With the noise modelled, more
-oscillators are missed when the errors are twice the reported ones (\noiseMissedMixScaleD\%, against
-\noiseMissedMixBase\% at the baseline): that is the honest loss of signal-to-noise, not a failure.
+With the excess and the mixture, false alarms stay at \noiseAlarmMixBase--\noiseAlarmMixScaleC\% at every dose
+(\noiseAlarmMixBase\% at the baseline), and the median $\numax$ bias stays at about $-0.01$ dex. The Gaussian
+model fails in the way the bias column makes plain: at 2\% outliers it raises false alarms to
+\noiseAlarmGaussOutC\% and pushes $\numax$ up by \noiseBiasGaussOutC\ dex, only \noiseRightGaussOutC\% right;
+with errors twice the reported ones the bias is \noiseBiasGaussScaleD\ dex. It ``found'' oscillations at high
+frequency because the unmodelled noise is white, and white noise looks like power at every frequency. With the
+noise modelled, more oscillators are missed when the errors are twice the reported ones
+(\noiseMissedMixScaleD\%, against \noiseMissedMixBase\% at the baseline): that is the honest loss of
+signal-to-noise, not a failure. The excess alone (V2) is enough for the error-scale doses but not for the
+outliers: at 2\% outliers it still has \noiseAlarmRelOutC\% false alarms
+(Tables~\ref{tab:a08_scale}--\ref{tab:a08_outliers}).
 
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.9\textwidth]{n01_noise_model_scale.pdf}
 \caption{Study 09, against the error scale: false alarms, missed oscillators, $\numax$ right and $\numax$
 bias (median, band: 16--84\%), for the three noise models; $\Lambda>3$.}
-\label{fig:noisescale}
+\label{fig:a08_scale}
 \end{figure}
 
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.9\textwidth]{n02_noise_model_outliers.pdf}
-\caption{Study 09, against the outlier rate; as Fig.~\ref{fig:noisescale}.}
-\label{fig:noiseout}
+\caption{Study 09, against the outlier rate; as Fig.~\ref{fig:a08_scale}.}
+\label{fig:a08_outliers}
 \end{figure}
 
-\subsection{Three lessons from the runs that failed}
-The table above is the third run. The first two did not reach the baseline, and why is worth keeping.
+\section{Discussion}\label{sec:a08_discussion}
+
+\subsection{Three lessons from the runs that failed}\label{sec:a08_lessons}
+The tables above are the third run. The first two did not reach the baseline, and why is worth keeping.
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{A nuisance parameter needs a fine grid where the decision is made.} With the jitter on four values
-  ($\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between two grid points. The constant
-  model could not match the variance; the template's free amplitude filled the gap, and false alarms stayed
-  at 30--45\%. The fine grid of the refine removed it. A grid coarser than the posterior of a nuisance
-  parameter acts as a misspecification of its own.
+\item \textbf{A nuisance parameter needs a fine grid where the decision is made.} In the first run (no refine,
+  the jitter on four values $\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between
+  two grid points. The constant model could not match the variance; the template's free amplitude filled the
+  gap, and false alarms stayed at 30--45\%. The fine grid of the refine removed it. A grid coarser than the
+  posterior of a nuisance parameter acts as a misspecification of its own.
 \item \textbf{Outliers come back through any step that is not robust.} The second run still had 34--70\%
   false alarms on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
   70 nats at its lowest frequency: each band had been centred on its weighted mean, which a single foreign flux
   with a small error drags. The three bands then disagreed by constant offsets that the constant model cannot
   absorb and the slowest template mode partly can. Centring on the error-weighted median fixed it. The pipeline
-  will not centre at all: per-band offsets become nuisance columns marginalised in every class (M5.3), which is
-  robust by construction because the outlier mixture acts on the same fit.
+  does not centre at all: per-band offsets became nuisance columns marginalised in every class (M5.3,
+  Chapter~\ref{ch:a09_blends}), which is robust by construction because the outlier mixture acts on the same fit.
 \item \textbf{With marginalised noise, calibrate detection on evidence, not on a percentile.} Study~07 set its
   threshold at the 95th percentile of the baseline's constant stars. With the noise marginalised, that null
   distribution is narrow and centred near $\Lambda\approx-4$, so the percentile falls at $\Lambda\approx$
@@ -111,13 +163,68 @@ The table above is the third run. The first two did not reach the baseline, and 
   is replaced by class probabilities (M5.4, M5b).
 \end{enumerate}
 
-\paragraph{The outlier width.} Raising the floor of the outlier width from $0.3$ to $3$ (in relative flux) made
-no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is that the
-component is much broader than the noise, not its exact width.
+\paragraph{A fourth slip, in the cache.} After the median centring the outlier sets were rerun, but the baseline
+and error-scale sets were not: their cache predated the change (mean and median centring differ by about 1 in
+$\Lambda$ even without outliers). This was found later the same day, when the jitter moved into the instrument model and the
+studies were checked for exact reproduction; those sets were rerun with median centring. The
+numbers moved by 1--3 points; with the excess and the mixture the false alarms became 0--5\% (5\% being 3 of
+about 63 constant stars at errors $\times1.5$). The conclusions did not change.
+
+\paragraph{The outlier width.} Raising the floor of the outlier width from $0.3$ to $3$ (in relative flux; V4)
+made no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is
+that the component is much broader than the noise, not its exact width.
 
 \paragraph{What the variants were standing in for.} V2 and V3 marginalise a per-star \emph{relative} excess
 $\eta$, which on these multiplicative doses plays the role of the error scale $s_b$; the first run also tried an
 additive excess, which did worse here (at errors $\times2$, 30\% false alarms against 93\% at the percentile
 threshold). In the final model both roles move to the instrument: $s_b$ (relative) and $j(\Omega,G)$ (additive),
-fitted from all stars in M5b. What study 09 establishes is that once the noise variance is right, by whatever
-means, the doses come back to the baseline.
+fitted from all stars in M5b. What study~09 establishes is that once the noise variance is right, by whatever
+means, the doses come back to the baseline. What it does not establish is what happens when the instrument terms
+are themselves wrong, which is the question left open below.
+
+\section{Consequences}\label{sec:a08_consequences}
+
+\begin{decision}{the M5.2 noise model (2026-11-09)}
+Relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on
+leave-one-out residuals, $\epsilon=2\%$, width $\max(10\sigma,0.3)$; per-band offsets become marginalised
+nuisance columns in every class (no centring); detection judged on evidence ($\Lambda>3$), not on a percentile
+of the null. Reason (PLAN.md, Decisions log): these bring every error-scale and outlier dose of study~07 back to
+the baseline; a coarse jitter grid, a non-robust band centring and a percentile threshold each reintroduced false
+detections. DP2 is decided.
+\end{decision}
+
+\paragraph{The two levels (2026-11-09).} Later the same day, after review, the nuisance terms were split by level
+(Chapter~\ref{ch:a10_drift} for the drift, which forced the split): terms shared by every star observed at the
+same time (the error scale, the outlier process, the drift, shared bad epochs) became an \code{InstrumentModel},
+inputs to each star's likelihood fitted from all stars in M5b; terms of one star became columns. Moving the
+instrument terms into their own object reproduced studies 09--11 exactly ($|\Delta\Lambda|<10^{-12}$); after the
+jitter followed them (below), studies 10--11 and study~09's outlier sets again reproduced exactly, and the stale
+cache above came to light.
+
+\begin{decision}{the jitter is an instrument term; DP15 (2026-11-09)}
+\code{InstrumentModel} holds the error scale $s_b$ and a jitter $j(\Omega,G)$, a constant or a sky and magnitude
+map; a per-star excess noise stays documented but provisional and off by default (\code{StarNoise}), pending a
+miscalibration study (DP15). Reasons (your review): the jitter tracks data quality, shared by stars at the same
+position and magnitude; one star's $\approx70$ epochs per band measure its white-noise variance only to
+$\approx\sqrt{2/70}\approx17\%$, partly degenerate with the whitest part of its own signal; and in studies
+09--11 the per-star excess stood in for the error scale, which is an instrument term: the same stopgap as a
+per-star drift basis.
+\end{decision}
+
+\paragraph{What stays open: DP15.} Whether a per-star excess is still needed once $s_b$ and $j(\Omega,G)$ are
+calibrated, and what it costs when they are \emph{mis}calibrated, is open. A miscalibration study, planned in
+M5b, will decide it: draw data with a known $s_b$ and sky jitter map, analyse them with the instrument terms
+right, too small, too large or with the wrong map, with and without a per-star excess, and measure false alarms,
+missed oscillators, $\numax$ bias, and whether the excess absorbs real signal
+(Chapter~\ref{ch:a16_open}). Until then the excess is off by default, and the error scale and jitter are at their
+neutral values ($s_b=1$, $j=0$). DP1's calibration route is open with it. A second open point grew out of the
+outlier model later: whether the two-component mixture should give way to a Student-$t$ noise with a fitted
+number of degrees of freedom (DP17, 2026-11-11).
+
+\paragraph{Later checks.} When the likelihood moved to JAX (D11, 2026-11-10), study~09's cached $\Lambda$ was
+among those reproduced to $\approx10^{-11}$, the outlier EM included (Chapter~\ref{ch:a07_likelihood_cost}).
+
+\paragraph{Where it lives now.} The error scale, the jitter, the provisional excess and the outlier mixture as
+the model uses them: Sec.~\ref{M-sec:instrument} (Eqs.~\eqref{M-eq:jitter} and~\eqref{M-eq:outliers}); the EM
+with leave-one-out residuals and the fixed-$\gamma$ branch: Sec.~\ref{M-sec:em}; the two levels:
+Sec.~\ref{M-sec:levels}; the band offsets that replaced centring: Sec.~\ref{M-sec:fullnuisance}.

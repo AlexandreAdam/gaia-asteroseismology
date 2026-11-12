@@ -43,7 +43,7 @@ code               math       meaning
 ``raw_row``        —          index of each clean row in the input
 =================  =========  ==================================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "Light curves, sources and files".
+Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files".
 """
 from __future__ import annotations
 

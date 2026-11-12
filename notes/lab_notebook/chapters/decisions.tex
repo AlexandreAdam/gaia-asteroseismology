@@ -2,7 +2,7 @@
 
 Every entry of the decisions log in \code{PLAN.md}, in date order, with the chapter of this notebook that tells
 its story; then the decision points DP1--DP18 carried into M5 and later, with their status. The reasons are in
-\code{PLAN.md} and in the chapters; the milestone design documents (\code{design/M*.md}) hold the numbered
+\code{PLAN.md} and in the chapters; the milestone design documents (\code{design/\allowbreak{}M*.md}) hold the numbered
 decisions (D1, D2, \dots) of each milestone.
 
 \section*{Before M5: the package, the contract, the simulator (M0--M4)}
@@ -17,16 +17,12 @@ date & decision & chapter \\
 2026-11-07 & Docs: LaTeX math reference + MkDocs site & Ch.~\ref{ch:a00_introduction} \\
 2026-11-07 & Commit directly to \code{main}, small commits, tests green & Ch.~\ref{ch:a00_introduction} \\
 2026-11-07 & Restructure by moving code first, rewriting later & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & One living design document per milestone in \code{design/} & Ch.~\ref{ch:a00_introduction} \\
+2026-11-07 & One living design document per milestone in \code{design/\allowbreak{}} & Ch.~\ref{ch:a00_introduction} \\
 2026-11-07 & Core objects are designed for a later JAX backend and SBI (pure functions, explicit rng, padded batches, \code{Posterior} protocol) & Ch.~\ref{ch:a05_package} \\
 2026-11-07 & M1 build order: Epochs before LightCurve (design D1) & Ch.~\ref{ch:a05_package} \\
 2026-11-07 & Randomness is always passed explicitly; no object owns a generator (D2) & Ch.~\ref{ch:a05_package} \\
 2026-11-07 & Star properties live in a \code{Source} dataclass (D5) & Ch.~\ref{ch:a05_package} \\
 2026-11-07 & Light curves are stored ragged (CSR) on disk in every tier; padding happens only per batch in memory, to a multiple of 32 (D6) & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & Physical units tracked everywhere: \code{photometry/} subpackage, Gaia flux stored, Vega/AB mag, Jy and relative flux convertible both ways, validated against DR3 (D3) & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & Star identity \code{source\_id} and measurement identity \code{(source\_id, transit\_id, band)} kept through data tiers 0--3, with lineage links and provenance (D4) & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & \code{UHZ} becomes \code{PER\_DAY\_PER\_MICROHERTZ = 0.0864} with conversion functions (D7) & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & Every new module docstring has equations and a Symbols table, checked by a test (D9) & Ch.~\ref{ch:a05_package} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -36,22 +32,18 @@ date & decision & chapter \\
 \toprule
 date & decision & chapter \\
 \midrule
+2026-11-07 & Physical units tracked everywhere: \code{photometry/\allowbreak{}} subpackage, Gaia flux stored, Vega/AB mag, Jy and relative flux convertible both ways, validated against DR3 (D3) & Ch.~\ref{ch:a05_package} \\
+2026-11-07 & Star identity \code{source\_id} and measurement identity \code{(source\_id, transit\_id, band)} kept through data tiers 0--3, with lineage links and provenance (D4) & Ch.~\ref{ch:a05_package} \\
+2026-11-07 & \code{UHZ} becomes \code{PER\_DAY\_PER\_MICROHERTZ = 0.0864} with conversion functions (D7) & Ch.~\ref{ch:a05_package} \\
+2026-11-07 & Every new module docstring has equations and a Symbols table, checked by a test (D9) & Ch.~\ref{ch:a05_package} \\
 2026-11-07 & M1.8 (\code{LikelihoodGrid}/\code{Posterior}) deferred to M2.5; D8 decided there & Ch.~\ref{ch:a05_package} \\
-2026-11-07 & Whole-word names for modules and classes (Naming rules); \code{hier} $\to$ \code{population\_inference/}, \code{models/} $\to$ \code{stars/}, \code{Psi} $\to$ \code{Hyperparameters} & Ch.~\ref{ch:a05_package} \\
+2026-11-07 & Whole-word names for modules and classes (Naming rules); \code{hier} $\to$ \code{population\_inference/\allowbreak{}}, \code{models/\allowbreak{}} $\to$ \code{stars/\allowbreak{}}, \code{Psi} $\to$ \code{Hyperparameters} & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & M2 leaves the flat layout behind: each move deletes the old code and names and updates every caller in one commit; no shims or aliases (M2 D2, D3) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & New layout never imports a flat module; core objects never import downstream code or matplotlib, enforced by a test (M2 D4) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Regression references are plain data frozen before M2: golden numbers (01--03), Monte Carlo regeneration (04), cached numbers (04, 06) (M2 D5) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Caches hold only plain types; \code{Psi} cached as its vector (M2 D6) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Sky coordinates in a top-level \code{coordinates.py} (M2 D8) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & D1 (\code{LikelihoodGrid} / \code{Posterior}) deferred to M5; through M2 grids stay arrays with small functions (M2 D1) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & Transit loss becomes \code{GaiaDR4Sampler.transit\_loss} (M2 Q2) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & Before M3, regroup the package by use (M2b): \code{observations/}, \code{stars/}, \code{simulation/}, \code{star\_inference/}, \code{population\_inference/}, \code{validation/}; \code{physics/} dissolved; study helpers leave the package (M2b D1--D6) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & Light-curve files have an exchange layout (long table, any row order, forgiving types, TCB or TDB) that any producer writes, and a clean layout (grouped, sorted, \code{start}/\code{count}) that we write; scale-out tiers move to M8 (M3 D2--D4) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & A clean-up step (\code{observations/cleaning.py}) drops unusable rows (non-finite, error $\le$ 0, flux $\le$ 0, flagged unusable, duplicates) with a recorded reason; code after it assumes clean data. Amends M1 D4: outlier judgements stay flags (M3 D8) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & Truth and estimates files store $\nu$max, $\Delta$$\nu$ in $\mu$Hz; the schema is stdlib-only code that the validator and docs are generated from; the colleague gets standalone copies, not repo access (M3 D5, D7) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & M3 closed without the DR3 epoch fixture: it moves to M5, where the pipeline is validated module by module and end to end; M3.7 (hand-off) stays open & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & M4: the simulator and the hierarchical model are one graphical model, sampled one way and evaluated the other; population half in \code{population\_inference/}, star half in \code{simulation/}, joint draw in \code{validation/} (M4 D1, D5) & Ch.~\ref{ch:a05_package} \\
-2026-11-08 & M4 measures, M5 models: every simulator component is switchable, and a misspecification study decides what the likelihood gets (M4 D1) & Ch.~\ref{ch:a05_package} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -61,6 +53,14 @@ date & decision & chapter \\
 \toprule
 date & decision & chapter \\
 \midrule
+2026-11-08 & Transit loss becomes \code{GaiaDR4Sampler.transit\_loss} (M2 Q2) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & Before M3, regroup the package by use (M2b): \code{observations/\allowbreak{}}, \code{stars/\allowbreak{}}, \code{simulation/\allowbreak{}}, \code{star\_inference/\allowbreak{}}, \code{population\_inference/\allowbreak{}}, \code{validation/\allowbreak{}}; \code{physics/\allowbreak{}} dissolved; study helpers leave the package (M2b D1--D6) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & Light-curve files have an exchange layout (long table, any row order, forgiving types, TCB or TDB) that any producer writes, and a clean layout (grouped, sorted, \code{start}/\code{count}) that we write; scale-out tiers move to M8 (M3 D2--D4) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & A clean-up step (\code{observations/\allowbreak{}cleaning.py}) drops unusable rows (non-finite, error $\le$ 0, flux $\le$ 0, flagged unusable, duplicates) with a recorded reason; code after it assumes clean data. Amends M1 D4: outlier judgements stay flags (M3 D8) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & Truth and estimates files store $\nu$max, $\Delta$$\nu$ in $\mu$Hz; the schema is stdlib-only code that the validator and docs are generated from; the colleague gets standalone copies, not repo access (M3 D5, D7) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & M3 closed without the DR3 epoch fixture: it moves to M5, where the pipeline is validated module by module and end to end; M3.7 (hand-off) stays open & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & M4: the simulator and the hierarchical model are one graphical model, sampled one way and evaluated the other; population half in \code{population\_inference/\allowbreak{}}, star half in \code{simulation/\allowbreak{}}, joint draw in \code{validation/\allowbreak{}} (M4 D1, D5) & Ch.~\ref{ch:a05_package} \\
+2026-11-08 & M4 measures, M5 models: every simulator component is switchable, and a misspecification study decides what the likelihood gets (M4 D1) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Systematics are functions of the instrument state (FoV, $\psi$, t, G, blend geometry), never of frequency; scan-angle harmonics per FoV for blends; a shared calibration drift is a population-level node $\phi$\_sys (M4 D3, Q4) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Star classes solar\_like, sho, sinusoid, long\_period, constant behind one \code{Signal} protocol; class weights $\pi$ learned from data; class mixture in the hierarchical model after M5's per-star model comparison (M4 D2, D4, Q2, Q3) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Mode amplitudes follow a learned relation A($\nu$max, Teff) whose coefficients are population hyperparameters, started from the Kepler giant fit of Mosser et al. 2012 (860 ppm $\nu$max\^{}$-$0.71) with the Ballot et al. band factor; an OGLE-based start is planned (M4 Q6) & Ch.~\ref{ch:a05_package} \\
@@ -81,16 +81,12 @@ date & decision & chapter \\
 2026-11-09 & Accepted for M5: Q is marginalised; the outlier model is the mixture (Student-t only as fallback); colour through a rank-1 multiband GP, G/BP/RP sharing transit times in DR3 and DR4; every class carries the same nuisance model (jitter, blend terms, drift) & Ch.~\ref{ch:a06_misspecification} \\
 2026-11-09 & The problems and guards of the misspecification and prior-volume analysis are tracked as decision points DP1--DP14 (Milestones, "Decision points carried into M5 and later"); open ones are settled in the M5 design document & Ch.~\ref{ch:a06_misspecification} \\
 2026-11-09 & M5 accepted (D1--D9): single star only, population mixture in a new M5b; $\le$ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b & Ch.~\ref{ch:a06_misspecification} \\
-2026-11-09 & Every M5 task keeps \code{notes/archive/likelihood.tex} up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates $\times$ 11 frequencies $\times$ 6 Q $\times$ 5 $\Delta$$\nu$ $\times$ 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) & Ch.~\ref{ch:a07_likelihood_cost} \\
+2026-11-09 & Every M5 task keeps \code{notes/\allowbreak{}archive/\allowbreak{}likelihood.tex} up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates $\times$ 11 frequencies $\times$ 6 Q $\times$ 5 $\Delta$$\nu$ $\times$ 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) & Ch.~\ref{ch:a07_likelihood_cost} \\
 2026-11-09 & The space of models (M5 D10): a mode is ($\nu$, $\Gamma$, $\sigma$); coherent / stochastic / red noise are posterior labels of one mode; classes are constant, one mode and solar-like; several sinusoids and long secondary periods leave the generative model and stay in the simulator for misspecification tests; overdamped oscillators left out & Ch.~\ref{ch:a11_space_of_models} \\
 2026-11-09 & HPC moves ahead of M8: studies run on a Slurm cluster through autoslurm once you have configured it; a JAX port of the likelihood is considered right after M5.4 (structure fixed), ahead of M9 & Ch.~\ref{ch:a07_likelihood_cost} \\
 2026-11-09 & M5.2 noise model: relative jitter (a per-star error scale) marginalised on a fine grid at the refine; outlier mixture with EM on leave-one-out residuals, $\epsilon$ = 2 \%, width max(10$\sigma$, 0.3); per-band offsets become marginalised nuisance columns in every class (no centring); detection judged on evidence ($\Lambda$ > 3), not on a percentile of the null (study 09) & Ch.~\ref{ch:a08_noise} \\
 2026-11-09 & Blend columns on every star (M5 Q4): scan-angle harmonics in every class with a broad default prior, widened by the IPD statistics for flagged stars; scale and slope learned in M5b & Ch.~\ref{ch:a09_blends} \\
 2026-11-09 & The nuisance model of every star and class: band offsets (replacing any centring), FoV offsets per band, blend harmonics (K = 3 per FoV and band, $\tau$ = max(0.03, 0.3 A\_IPD)), a per-star drift basis (cosine series, M = 8 per band); 66 columns (M5.3) & Ch.~\ref{ch:a09_blends} \\
-2026-11-09 & Nuisance terms split by level: object level (reference flux per band, blend harmonics, residual FoV offset) are per-star columns; instrument level (calibration drift d\_b(t), shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each star's likelihood; the per-star drift basis is dropped from the default model (42 columns, not 66) & Ch.~\ref{ch:a10_drift} \\
-2026-11-09 & The two levels are explicit in the code: \code{star\_inference/instrument\_model.py} (\code{InstrumentModel}: error scale, outlier process, drift, shared bad epochs; inputs) and \code{star\_inference/object\_nuisance.py} (per-star columns); \code{noise\_models.StarNoise} holds only the star's jitter; \code{notes/archive/likelihood.tex} has a section "Two levels: the instrument and the object" & Ch.~\ref{ch:a10_drift} \\
-2026-11-09 & The jitter is an instrument term: \code{InstrumentModel} holds the error scale s\_b and a jitter j($\Omega$, G) (a constant or a sky and magnitude map); a per-star excess noise stays documented but provisional and off by default (\code{StarNoise}), pending a miscalibration study (DP15) & Ch.~\ref{ch:a08_noise} \\
-2026-11-09 & The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) & Ch.~\ref{ch:a15_end_to_end} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -100,6 +96,10 @@ date & decision & chapter \\
 \toprule
 date & decision & chapter \\
 \midrule
+2026-11-09 & Nuisance terms split by level: object level (reference flux per band, blend harmonics, residual FoV offset) are per-star columns; instrument level (calibration drift d\_b(t), shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each star's likelihood; the per-star drift basis is dropped from the default model (42 columns, not 66) & Ch.~\ref{ch:a10_drift} \\
+2026-11-09 & The two levels are explicit in the code: \code{star\_inference/\allowbreak{}instrument\_model.py} (\code{InstrumentModel}: error scale, outlier process, drift, shared bad epochs; inputs) and \code{star\_inference/\allowbreak{}object\_nuisance.py} (per-star columns); \code{noise\_models.StarNoise} holds only the star's jitter; \code{notes/\allowbreak{}archive/\allowbreak{}likelihood.tex} has a section "Two levels: the instrument and the object" & Ch.~\ref{ch:a10_drift} \\
+2026-11-09 & The jitter is an instrument term: \code{InstrumentModel} holds the error scale s\_b and a jitter j($\Omega$, G) (a constant or a sky and magnitude map); a per-star excess noise stays documented but provisional and off by default (\code{StarNoise}), pending a miscalibration study (DP15) & Ch.~\ref{ch:a08_noise} \\
+2026-11-09 & The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) & Ch.~\ref{ch:a15_end_to_end} \\
 2026-11-10 & One-mode prior revised: the simulator's generator (\code{ModePopulation}), the same for every star, is the default per-star ($\nu$, $\Gamma$) prior; Jeffreys is an option (sensitivity runs, Jeffreys calibration sets) (M5 D10) & Ch.~\ref{ch:a11_space_of_models} \\
 2026-11-10 & \code{LikelihoodGrid} per star and class: per-cell likelihood (amplitude integrated by Laplace) and prior mass kept apart, so any prior on the same cells reweights without refitting (M5 D7; closes M2 D1) & Ch.~\ref{ch:a11_space_of_models} \\
 2026-11-10 & The likelihood is JAX on tinygp, full grids on GPU; D4 (screen and refine) retired (M5 D11) & Ch.~\ref{ch:a07_likelihood_cost} \\
@@ -123,9 +123,6 @@ DP4 & Q fixed or maximised biases $\nu$max / overfits & decided & Ch.~\ref{ch:a0
 DP5 & Colour unused & decided & Ch.~\ref{ch:a06_misspecification} \\
 DP6 & Shared drift fakes low-$\nu$max detections & decided (study 11 and your review) & Ch.~\ref{ch:a10_drift} \\
 DP7 & Detection threshold lets false detections into the prior & decided (direction) & Ch.~\ref{ch:a06_misspecification} \\
-DP8 & Population family too narrow (e.g. one log-normal for LPV sequences) & open & Ch.~\ref{ch:a06_misspecification} \\
-DP9 & Hand-set nuisance priors act as arbitrary Occam factors & decided (shared nuisance); open: list of fixed priors & Ch.~\ref{ch:a06_misspecification} \\
-DP10 & Rare classes stuck at rich-get-richer EM fixed points & open (Dirichlet concentration) & Ch.~\ref{ch:a06_misspecification} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -135,12 +132,24 @@ DP10 & Rare classes stuck at rich-get-richer EM fixed points & open (Dirichlet c
 \toprule
 & problem & status & chapter \\
 \midrule
+DP8 & Population family too narrow (e.g. one log-normal for LPV sequences) & open & Ch.~\ref{ch:a06_misspecification} \\
+DP9 & Hand-set nuisance priors act as arbitrary Occam factors & decided (shared nuisance); open: list of fixed priors & Ch.~\ref{ch:a06_misspecification} \\
+DP10 & Rare classes stuck at rich-get-richer EM fixed points & open (Dirichlet concentration) & Ch.~\ref{ch:a06_misspecification} \\
 DP11 & Error scale enters every evidence (constant class collapses) & decided (follows DP1) & Ch.~\ref{ch:a08_noise} \\
 DP12 & Classes the data cannot separate (low $\nu$max: solar-like vs red noise vs drift) & open (flag definition) & Ch.~\ref{ch:a11_space_of_models} \\
 DP13 & Approximate evidences of unequal quality (grid limits, Q grid, compression, EM bounds) & open & Ch.~\ref{ch:a12_evidence_checks} \\
 DP14 & Hyperpriors on $\Psi$\_k matter for small classes & open & Ch.~\ref{ch:a06_misspecification} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l X p{3.2cm} l}
+\toprule
+& problem & status & chapter \\
+\midrule
 DP15 & Instrument noise terms (error scale s\_b, jitter map j($\Omega$, G)) will be miscalibrated in real data; is a per-star excess noise also needed? & open (study planned, M5b) & Ch.~\ref{ch:a08_noise} \\
-DP16 & Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (\code{notes/archive/evidence.tex}, Sec. "Where the bias comes from") & decided (2026-11-11, D12; M5c) & Ch.~\ref{ch:a12_evidence_checks} \\
+DP16 & Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (\code{notes/\allowbreak{}archive/\allowbreak{}evidence.tex}, Sec. "Where the bias comes from") & decided (2026-11-11, D12; M5c) & Ch.~\ref{ch:a12_evidence_checks} \\
 DP17 & Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with $\nu$ fitted over the population (lab notebook A16) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
 DP18 & Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest $\nu$max vs the coherent strip (lab notebook A16) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
 \bottomrule

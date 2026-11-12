@@ -74,7 +74,7 @@ code                math        meaning
 ``w``               w_j         variance of the LOO prediction of the signal
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 3, "The instrument level"; Chapter 4, "Outliers: the mixture by EM".
+Reference: the model and the code (notes/model), Chapter B3, "The instrument level"; Chapter B4, "Outliers: the mixture by EM".
 """
 from __future__ import annotations
 

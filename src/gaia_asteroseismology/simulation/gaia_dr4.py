@@ -21,7 +21,7 @@ code                       math        meaning
 ``precession_frequency``   f_prec      mean precession frequency of the spin axis [d⁻¹]
 =========================  ==========  ========================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "When Gaia observes a star".
+Reference: the model and the code (notes/model), Chapter B1, "When Gaia observes a star".
 """
 from __future__ import annotations
 

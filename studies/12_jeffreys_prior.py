@@ -9,7 +9,7 @@ its 42 object-level nuisance columns), the Fisher information of the Gaussian li
 
 with the mode kernel k(tau) = sigma^2 exp(-pi Gamma tau) [cos 2 pi nu tau + Gamma/(2 nu) sin 2 pi nu tau]
 at a reference amplitude sigma_ref (the population's median), and the Jeffreys density sqrt(det F),
-normalised on 0 <= nu, Gamma <= 0.2 d^-1 (the model and the code (notes/model), Chapter 5, "The alternative: Jeffreys' prior"; the one-mode
+normalised on 0 <= nu, Gamma <= 0.2 d^-1 (the model and the code (notes/model), Chapter B5, "The alternative: Jeffreys' prior"; the one-mode
 class"). Shown per unit (ln nu, ln Gamma), with its marginals against log-uniform ones.
 
 Writes figures/j01_jeffreys_prior.pdf and the \\jeff... numbers. No cache: about a minute.
@@ -65,7 +65,7 @@ def setup(star):
 
 
 def kernel_and_derivatives(tau, nu, gamma, s2):
-    """k, dk/dnu, dk/dGamma of the mode kernel (the model and the code, Chapter 5, Jeffreys' prior)."""
+    """k, dk/dnu, dk/dGamma of the mode kernel (the model and the code, Chapter B5, Jeffreys' prior)."""
     a, b = np.pi * gamma, 2 * np.pi * nu
     e = np.exp(-a * tau)
     cos = np.cos(b * tau)

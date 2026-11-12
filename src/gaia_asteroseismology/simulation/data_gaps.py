@@ -18,7 +18,7 @@ code                math        meaning
 ``gaps``            [g₀, g₁]    (k, 2) array of gap intervals [TCB d]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "When Gaia observes a star".
+Reference: the model and the code (notes/model), Chapter B1, "When Gaia observes a star".
 """
 from __future__ import annotations
 

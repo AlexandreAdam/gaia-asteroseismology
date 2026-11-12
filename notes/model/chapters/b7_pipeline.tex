@@ -81,13 +81,13 @@ stars: one E-step pass costs about \usPerStarPass\,\textmu s per star on one cor
 \toprule
 module & what it holds \\
 \midrule
-\code{star\_inference/evidence\_pipeline} & \code{centred\_rows}, \code{star\_data} (rows, columns, noise), \code{StarJob},
+\code{star\_inference/\allowbreak{}evidence\_pipeline} & \code{centred\_rows}, \code{star\_data} (rows, columns, noise), \code{StarJob},
   \code{prepare}, \code{run}, \code{StarResult}, \code{analyse\_star}, \code{analyse\_set} (a spawn pool),
   \code{evidence\_table} \\
-\code{star\_inference/pipeline\_files} & \code{estimates\_columns}, \code{weighted\_quantiles}, \code{write\_star\_estimates},
+\code{star\_inference/\allowbreak{}pipeline\_files} & \code{estimates\_columns}, \code{weighted\_quantiles}, \code{write\_star\_estimates},
   \code{write\_likelihoods}, \code{LikelihoodFile} (\code{grid(k, j)}, \code{grids(j)}), \code{read\_likelihoods},
   \code{run\_pipeline} \\
-\code{observations/hdf5\_files} & the light-curve and estimates files of the M3 contract
+\code{observations/\allowbreak{}hdf5\_files} & the light-curve and estimates files of the M3 contract
   (Chapter~\ref{ch:b1_data}) \\
 \bottomrule
 \end{tabularx}
@@ -103,7 +103,7 @@ trips of both files with reweighting, \code{run\_pipeline} from a light-curve fi
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item The likelihood file has its own HDF5 layout written in \code{pipeline\_files}, outside the file schema of
-  \code{observations/file\_schema} that the light curves and estimates follow; \code{gaia-seismo validate} cannot
+  \code{observations/\allowbreak{}file\_schema} that the light curves and estimates follow; \code{gaia-seismo validate} cannot
   check it. It should join the schema (M5c.4 changes its contents anyway).
 \item One JAX compilation per star (the star's constants are baked in) is the CPU design; on a GPU the constants
   become padded batch inputs. That reshaping is M5d's first task, and it decides where \code{StarData} lives.

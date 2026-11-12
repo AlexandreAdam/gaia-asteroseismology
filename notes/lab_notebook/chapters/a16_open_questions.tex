@@ -5,15 +5,15 @@ want to keep, questions the studies left open, and methods designed but not buil
 settle it. When a question is settled, its answer moves to the model book and its story to the chapter of the
 study that settled it.
 
-\section{Outliers: a Student-$t$ noise, its variance an inverse gamma fitted over the population}\label{sec:open_t}
+\section{Outliers: a Student-$t$ noise, its variance an inverse gamma fitted over the population}\label{sec:a16_t}
 \emph{Raised 2026-11-11.} The present outlier model is a two-component mixture per row, fitted per star by a
 leave-one-out EM, with the outlier rate $\epsilon$ and width $k$ as instrument inputs (the model and the code,
-Chapters 3--4). The alternative to keep: a continuous scale mixture. Each row's variance is scaled by a latent
+Chapters~\ref{M-ch:b3_noise}--\ref{M-ch:b4_likelihood}). The alternative to keep: a continuous scale mixture. Each row's variance is scaled by a latent
 $\lambda_j$ with an inverse-gamma prior,
 \begin{equation}
 e_j\mid\lambda_j\sim\N(0,\lambda_jv_j),\qquad \lambda_j\sim{\rm InvGamma}\big(\tfrac\nu2,\tfrac\nu2\big)
 \quad\Longrightarrow\quad e_j\sim t_\nu\big(0,\sqrt{v_j}\big),
-\label{eq:open_t}
+\label{eq:a16_t}
 \end{equation}
 a Student-$t$ with $\nu$ degrees of freedom. $\nu$ (and, if wanted, a scale) is an instrument node: the same for
 every star, fitted from all of them.
@@ -44,7 +44,7 @@ directly; the $t$ describes a noise whose tails are heavy everywhere.
 fluxes, scaled values and $t_\nu$ noise: false alarms, missed oscillators, $\numax$ bias, and the fitted $\nu$ or
 $\epsilon$ against the truth. The leave-one-out EM stays either way.
 
-\section{The signal model where classes are confused}\label{sec:open_classes}
+\section{The signal model where classes are confused}\label{sec:a16_classes}
 \emph{Raised 2026-11-11, after study 17.} On a set drawn from the inference's own model, 7 of the 19 one-mode stars
 were assigned to the constant class and one to the solar-like class; all constant and solar-like stars were right.
 The one-mode stars called constant have amplitudes of 0.14--0.5 times the noise, where the data cannot tell a mode
@@ -79,24 +79,27 @@ question is whether the classes are cut in the right places.
 \paragraph{What would settle it.} Confusion matrices and population fractions on sets drawn inside and outside the
 model, against signal-to-noise, before and after the population fit sets the class weights.
 
-\section{Moved from the model and the code: open items}\label{sec:open_moved}
-% moved from the model book (M6.2): the open parts of chapters B2, B3, B5, B6, verbatim; edited when this chapter is written
-
-\subsection*{The per-star excess noise (from B3; DP15)}
-\paragraph{The per-star excess (provisional, off by default).} An object-level excess, additive $x$ or
+\section{The per-star excess noise (DP15)}\label{sec:a16_excess}
+\emph{Raised 2026-11-09, when the jitter became an instrument term (M5.3).} An object-level excess, additive $x$ or
 relative $\eta$, would carry what is specific to one star: a neighbour the blend columns miss, flicker that
-looks white at Gaia's cadence, a bad reference flux. It is marginalised on a grid with a half-normal prior of
-scale $\tau$,
+looks white at Gaia's cadence, a bad reference flux. It is provisional and off by default. It is marginalised on a
+grid with a half-normal prior of scale $\tau$,
 \begin{equation}
 p(y)=\sum_k \pi_k\,p(y\mid x_k),\qquad \pi_k\propto e^{-x_k^2/2\tau^2}.
+\label{eq:a16_excess}
 \end{equation}
-In studies 09--11 it stood in for the error scale, an instrument term. Whether it is still needed once $s_b$ and
-$j(\Omega,G)$ are calibrated, and what it costs when they are miscalibrated, is open (PLAN.md, DP15: the
-miscalibration study).
+In studies 09--11 (Chapters~\ref{ch:a08_noise}--\ref{ch:a10_drift}) it stood in for the error scale, an instrument term.
+Whether it is still needed once $s_b$ and $j(\Omega,G)$ are calibrated, and what it costs when they are
+miscalibrated, is open (PLAN.md, DP15).
 
-\subsection*{Physical priors (from B5)}
-\begin{living}
-\textbf{Physical priors}, to replace the generator's and the simulator's where the astrophysics is known:
+\paragraph{What would settle it.} The miscalibration study planned for M5b: data with a known error scale $s_b$ and sky
+jitter map, analysed with the instrument terms right, too small, too large or with the wrong map, with and without
+the per-star excess. Measured: false detections, recovery and absorbed signal against the size of the
+miscalibration, and whether the excess repairs it or hurts.
+
+\section{Physical priors}\label{sec:a16_physical}
+\emph{Kept since the space of models was written (design D10, 2026-11-09).} The per-star priors are the generator's
+and the simulator's (Sec.~\ref{M-sec:priors}). Where the astrophysics is known, physical priors would replace them:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{Linewidth.} Radial-mode linewidths of red giants depend steeply on $T_{\rm eff}$ (Vrard et al.\ 2018).
   A prior on $\Gamma$ given Gaia's $T_{\rm eff}$ replaces a prior on $Q$ spanning decades; its extrapolation to
@@ -108,16 +111,20 @@ miscalibration study).
 \item \textbf{The coherent edge.} The prior mass of the strip $\Gamma<1/\pi T$ is the fraction of
   coherent pulsators, a population quantity, not an artefact of where $Q$ stops.
 \end{itemize}
-\end{living}
+\paragraph{What would settle it.} No test has been written down. These priors enter where the population fit learns
+the within-class distributions (M5b); since the grids store each cell's likelihood apart from its prior mass, they can
+replace the interim priors by reweighting, without rerunning the per-star step.
 
-\subsection*{Importance sampling and the control variate (from B5; M5c)}
-
-The method that replaces the grid's quadrature (design D12; not built yet). The grid stays, as a scan.
+\section{Importance sampling and the control variate (M5c, D12)}\label{sec:a16_is}
+\emph{Accepted 2026-11-11 (design D12, DP16); built after the end-to-end slice} (Chapter~\ref{ch:a15_end_to_end}).
+The method that replaces the grid's quadrature (not built yet). The grid stays, as a scan. Why it was chosen is in
+Chapter~\ref{ch:a12_evidence_checks}; the tests of what it would store are studies 15--16
+(Chapters~\ref{ch:a13_compression_toy}--\ref{ch:a14_compression_real}).
 
 \paragraph{The estimator.} With a proposal $q(\theta)$ built around the likelihood's peaks,
 \begin{equation}
 \Z\approx\frac1N\sum_{i=1}^{N}\frac{\mathcal{L}(\theta_i)\,p(\theta_i)}{q(\theta_i)},\qquad\theta_i\sim q .
-\label{eq:open_is}
+\label{eq:a16_is}
 \end{equation}
 It is \emph{unbiased for $\Z$ whatever the peak's width}, provided $q$ covers it; it \emph{reports its own
 failures}, through the effective sample size $N_{\rm eff}=(\sum_iw_i)^2/\sum_iw_i^2$ of the weights
@@ -125,7 +132,7 @@ $w_i=\mathcal{L}p/q$, where a grid fails silently; and it \emph{keeps the reweig
 $\theta_i$, $\log\mathcal{L}(\theta_i)$ and $\log q(\theta_i)$, and any prior gives
 \begin{equation}
 \Z(\bm\Lambda)\approx\frac1N\sum_i\frac{\mathcal{L}(\theta_i)\,p(\theta_i\mid\bm\Lambda)}{q(\theta_i)} .
-\label{eq:open_isreweight}
+\label{eq:a16_isreweight}
 \end{equation}
 A grid is a deterministic set of weighted points; this is a random, adaptive one.
 
@@ -138,9 +145,9 @@ A grid is a deterministic set of weighted points; this is a random, adaptive one
 \item \textbf{Propose}: a mixture of Student-$t$ components at the peaks (covariance the inverse curvature,
   inflated), the edges as their own components, and the broad prior as a defensive component,
   $q=(1-\epsilon)\,q_{\rm peaks}+\epsilon\,p_0$, which bounds every weight by $\mathcal{L}/\epsilon$.
-\item \textbf{Sample}: Eq.~\eqref{eq:open_is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
+\item \textbf{Sample}: Eq.~\eqref{eq:a16_is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
 \item \textbf{Store} $\theta_i$, $\log\mathcal{L}_i$, $\log q_i$ per point, so that the population fit reweights
-  with Eq.~\eqref{eq:open_isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
+  with Eq.~\eqref{eq:a16_isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
 \end{enumerate}
 A normalising-flow proposal $q_\phi(\theta\mid y)$, trained on the simulator under a broad interim prior, can later
 replace steps 1--3 for speed; the importance weights keep the answer exact.
@@ -154,7 +161,7 @@ replace steps 1--3 for speed; the importance weights keep the answer exact.
 \item \textbf{Reweighting has a reach}: as $\bm\Lambda$ moves away from where $q$ drew points, the reweighted $N_{\rm eff}$
   falls; the population EM monitors it per star and redraws (a Monte Carlo EM with refreshed proposals).
 \item \textbf{The edges of the one-mode class} carry point masses, so $q$ is a mixture of a two-dimensional density
-  and two one-dimensional ones, kept apart in Eq.~\eqref{eq:open_is}.
+  and two one-dimensional ones, kept apart in Eq.~\eqref{eq:a16_is}.
 \item \textbf{Different every run}: results depend on the seed (fixed per star).
 \end{enumerate}
 
@@ -165,7 +172,7 @@ posterior under the interim prior as $\pi_0=w\,\hat q$, and $r=p(\theta\mid\bm\L
 \begin{equation}
 \frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=
 \underbrace{\E_{\hat q}[r]}_{\text{the summary}}\;+\;\underbrace{\E_{\hat q}\big[(w-1)\,r\big]}_{\text{its correction}} .
-\label{eq:open_cv}
+\label{eq:a16_cv}
 \end{equation}
 The first term needs no likelihood calls, so it can be computed with as many draws as wanted, at any
 $\bm\Lambda$. The second is estimated from $M$ stored points $\varphi_j\sim\hat q$ with their weights $w_j$: unbiased,
@@ -174,50 +181,77 @@ is drawn from the broad prior $p_0$ and summed separately,
 \begin{equation}
 \frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\hat q}[r]+(1-\varepsilon)\,\E_{\hat q}\Big[\big(w-\tfrac1{1-\varepsilon}\big)r\Big]
 +\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},\quad \hat q_d=(1-\varepsilon)\hat q+\varepsilon p_0,
-\label{eq:open_cvd}
+\label{eq:a16_cvd}
 \end{equation}
 still exact; mixing the two groups into one control variate is also exact but cancels terms to many digits when
 $\bm\Lambda$ is far from the star. Per star and class this stores the summary, $\log\Z_0$, and $M$ points with
-$\theta$, $\log\mathcal{L}$ and $\log\hat q_d$; the importance sampler produces exactly that. What to store is the
-population's question (Chapter~\ref{ch:b6_population}); the lab notebook has the tests (studies 15--16).
+$\theta$, $\log\mathcal{L}$ and $\log\hat q_d$; the importance sampler produces exactly that. Study 16 found it as good
+as 1000 corrected points at typical population priors, and, like every per-star compression, unsafe for narrow
+priors far from a star's posterior without a second pass (Chapter~\ref{ch:a14_compression_real}).
 
+\paragraph{What would settle it.} The M5c tasks each end with a test: every local maximum of a fine grid within 25
+nats in the scan's peak list, on the targeted stars of study 13 (M5c.1); optimised peaks matching fine-grid maxima and
+Hessians matching finite differences (M5c.2); estimates unbiased within their stated errors on toy likelihoods with
+known $\Z$, Gaussian, multimodal and on an edge (M5c.3); reweighting to a shifted prior matching a fresh run within
+errors (M5c.4); and, for DP16, importance-sampled evidences agreeing with nested sampling at every signal-to-noise,
+$N_{\rm eff}$ flagging the failures, and class fractions and $\bm\Lambda$ recovered on self-challenge sets (M5c.5). As a
+whole, the scheme is a drop-in replacement for the grids, judged end to end by M5b.0.
 
-\subsection*{The population: Jeffreys, misspecification, selection, calibration (from B6)}
-\paragraph{Jeffreys' prior is not a population distribution.} Its normalisation, the number of distinguishable
+\section{The population: Jeffreys, misspecification, selection, calibration}\label{sec:a16_population}
+\emph{Raised 2026-11-10, when the per-star evidences were first taken to the population} (the evidence note,
+``From per-star evidences to the population''; Chapter~\ref{ch:a11_space_of_models}). The population likelihood is the
+class mixture of the model book, Eq.~\eqref{M-eq:popmix}.
+
+\subsection{Jeffreys' prior is not a population distribution}\label{sec:a16_jeffreys}
+Its normalisation, the number of distinguishable
 models, grows with the baseline, the number of transits and the signal-to-noise: a better-observed star would pay
 a larger Occam factor for the one-mode class for the same astrophysics, and the class fraction would track the
 observing conditions. It is invariant under reparametrisation; that does not make population inference unbiased.
 It is also taken at a reference amplitude to stay away from $\sigma=0$, where the one-mode class contains the
 constant one and the Fisher information vanishes; Jeffreys priors of mixture weights and of components that can
-coincide are known to be improper (Grazian \& Robert 2018).
+coincide are known to be improper (Grazian \& Robert 2018). This is why the default per-star prior is the generator
+and Jeffreys an option (D10, revised 2026-11-10; Sec.~\ref{M-sec:jeffreys}).
+\paragraph{What would settle it.} Settled for the default (the generator, D10); Jeffreys stays an option
+(\code{evidences(..., mode\_mass="jeffreys")}, and self-challenge sets drawn from it). No test of the class fractions
+under it is planned.
 
-\paragraph{Misspecification is absorbed by the fractions}
+\subsection{Misspecification is absorbed by the fractions}\label{sec:a16_misspec}
 If the within-class distributions are wrong (an amplitude relation off, linewidths of the wrong
 shape, a variability component the model lacks), the population posterior still concentrates as the
 number of stars grows, but on the parameters closest to the truth in Kullback--Leibler divergence
 (Kleijn \& van der Vaart 2012): the class fractions can compensate for wrong within-class distributions,
-precisely estimated and physically wrong. More stars do not fix it; simulations outside the hierarchy measure it.
+precisely estimated and physically wrong. More stars do not fix it.
+\paragraph{What would settle it.} Simulations outside the hierarchy measure it (the calibration below); flexible
+families per class, checked by posterior predictive checks of each class's parameters (DP8), reduce it.
 
-\paragraph{Selection}
-Conditioning on the selected sample divides Eq.~\eqref{eq:popmix} by $\alpha(f,\bm\Lambda)^N$ (Mandel, Farr \& Gair
+\subsection{Selection}\label{sec:a16_selection}
+Conditioning on the selected sample divides Eq.~\eqref{M-eq:popmix} by $\alpha(f,\bm\Lambda)^N$ (Mandel, Farr \& Gair
 2019), with
 \begin{equation}
 \alpha(f,\bm\Lambda)=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\bm\Lambda)\,\dd\theta .
+\label{eq:a16_selection}
 \end{equation}
 DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not on
-variability, so $\alpha$ should depend little on $(f,\bm\Lambda)$; the exceptions to check are large-amplitude
-variables whose mean $G$ and colour move with their variability.
+variability, so $\alpha$ should depend little on $(f,\bm\Lambda)$.
+\paragraph{What would settle it.} The exceptions to check are large-amplitude variables whose mean $G$ and colour move
+with their variability: whether the cuts select them differently as their amplitude changes.
 
-\paragraph{Two kinds of calibration}
+\subsection{Two kinds of calibration}\label{sec:a16_calibration}
 \emph{Within} the hierarchy (data drawn from the model's own priors: the default self-challenge sets), which tests
 the computation; and \emph{outside} it (displaced scaling relations, other amplitude and one-mode distributions,
 the misspecified sinusoids and long secondary periods, other noise), which tests the bias. Both are measured on
 population quantities, with recovery and interval coverage as the number of stars grows (M5.6). A conclusion
 about the population is reported only if it survives both.
+\paragraph{What would settle it.} This is itself the test (M5.6, after M5b.0 and M5c): recovered against true
+population quantities, in units of the statistical error, and interval coverage, inside and outside the model.
 
+\section{What each star must store}\label{sec:a16_store}
+\emph{Raised 2026-11-11, by studies 15--16} (Chapters~\ref{ch:a13_compression_toy}--\ref{ch:a14_compression_real}). Now
+every class's \code{LikelihoodGrid} is stored per star, in the likelihood file (Chapter~\ref{M-ch:b7_pipeline}); D12's
+compromise (corrected points, a summary per peak, the $\numax$ marginal, a second pass) is what would replace it with
+M5c.
 
-\subsection*{What each star must store (from B6)}
-\paragraph{The three families}
+\paragraph{The three families.}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{Grids} have no Monte Carlo noise, and a sum over cells is nearly exact once the cells are a few times
   narrower than the population's width along every parameter it acts on: a step $\lesssim1/14$ of that width for
@@ -225,7 +259,7 @@ about the population is reported only if it survives both.
   $\Delta\nu$ factor is about $17\times$ too coarse and $\ln(\Gamma/\numax)$ $15$--$25\times$, if their populations are
   fitted. A grid fine enough for all three would have $\sim10^7$ cells per star. Grids lose in more than one
   dimension. (The amplitude escapes this, through the stored Laplace centre and width.)
-\item \textbf{Points} (importance-sampled, Chapter~\ref{ch:b5_evidence}) are unbiased only to first order: the
+\item \textbf{Points} (importance-sampled, Sec.~\ref{sec:a16_is}) are unbiased only to first order: the
   population fit takes the logarithm of their average, which is biased by $\approx-1/(2N_{\rm eff})$, and that changes
   with $\bm\Lambda$. Their accuracy is set by how many survive reweighting, $N_{\rm eff}=M\times$ efficiency, and
   efficiencies multiply across the dimensions the population acts on. A first-order correction turns the $1/M$
@@ -233,17 +267,16 @@ about the population is reported only if it survives both.
   the efficiency near 1 where the answer is. Storage grows linearly with dimension: $M(d+3)$ numbers per class.
 \item \textbf{Smooth summaries} (a Gaussian or Student-$t$ per peak: $1+d+d(d+1)/2$ numbers) are small and noiseless,
   but their error is deterministic and shared by stars with similar peaks; the one-mode edges are not Gaussian at
-  all. Corrected by a few points as a control variate (Chapter~\ref{ch:b5_evidence}), they are exact.
+  all. Corrected by a few points as a control variate (Sec.~\ref{sec:a16_is}), they are exact.
 \end{itemize}
 
-\paragraph{The class probabilities}
+\paragraph{The class probabilities.}
 The class fractions see a different error: the error of $\log\Z_{ik}$ itself, class against class, weighted by
 $P(1-P)$, so only for ambiguous stars. For points the error is largest on uninformative stars, which are the
 ambiguous ones; its systematic part ($-1/2N_{\rm eff}$) is again a bias that does not average away. For grids it is
 largest on bright stars, which are rarely ambiguous.
 
-\paragraph{What is stored now, and next.} Now: every class's \code{LikelihoodGrid} per star, in the likelihood file
-(Chapter~\ref{ch:b7_pipeline}). Next (M5c): importance-sampled points with $\log\mathcal{L}$ and $\log q$, a summary per
-peak, and the control variate. Which is accurate enough is decided end to end (M5b.0 against a known truth), not
-per star.
-
+\paragraph{What would settle it.} Which is accurate enough is decided end to end, not per star: M5b.0 fits the class
+fractions and one or two population parameters from the likelihood file against a known truth, in units of the
+statistical error, with each compression, with and without the second pass. M5c.5 adds the cases study 15's toy does
+not cover: several dimensions, non-Gaussian peaks (the one-mode edges), aliases far apart, and class fractions.

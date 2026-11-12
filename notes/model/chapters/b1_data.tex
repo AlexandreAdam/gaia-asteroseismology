@@ -289,7 +289,7 @@ which; every pair of conversions is an exact inverse (\code{unit\_conversions}, 
 median (Chapter~\ref{ch:b7_pipeline}).
 
 \paragraph{Files.} The file contract (schema v1, in the module \code{file\_schema} of \code{observations};
-full tables in \code{docs/data\_format.md}) has two layouts of one light-curve file. The \emph{exchange} layout is what any
+full tables in \code{docs/\allowbreak{}data\_format.md}) has two layouts of one light-curve file. The \emph{exchange} layout is what any
 producer writes: two flat tables (sources, rows) and a header, rows in any order. The \emph{clean} layout is
 what we work from: rows grouped by star with \code{start}/\code{count}, sorted in time, every row usable, times
 in our TCB origin, and a report linking each row back to the exchange file. Reading a file runs three steps:
@@ -310,25 +310,25 @@ d$^{-1}$.
 \begin{codebox}
 \textbf{Modules.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \code{simulation/nominal\_scanning\_law} (the NSL, transits), \code{commanded\_scanning\_law} (ESA's law
+\item \code{simulation/\allowbreak{}nominal\_scanning\_law} (the NSL, transits), \code{commanded\_scanning\_law} (ESA's law
   through \code{gaiaunlimited}), \code{data\_gaps} (DR ranges, DR3 gaps), \code{gaia\_dr4}
   (\code{GaiaDR4Sampler}); \code{coordinates} (directions);
-\item \code{star\_inference/window\_function}, \code{periodograms} (FINUFFT), \code{frequency\_grid};
-\item \code{observations/}: \code{source}, \code{epochs} (the \code{Sampler} protocol), \code{lightcurve},
+\item \code{star\_inference/\allowbreak{}window\_function}, \code{periodograms} (FINUFFT), \code{frequency\_grid};
+\item \code{observations/\allowbreak{}}: \code{source}, \code{epochs} (the \code{Sampler} protocol), \code{lightcurve},
   \code{lightcurve\_set}, \code{photometric\_systems}, \code{unit\_conversions}, \code{file\_schema},
   \code{file\_validation} (and the CLI), \code{cleaning}, \code{hdf5\_files}.
 \end{itemize}
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item The sampling code is split between \code{simulation/} (scan laws, gaps, the sampler) and
-  \code{observations/epochs} (the protocol): sensible, since real data arrive with their epochs and only
+\item The sampling code is split between \code{simulation/\allowbreak{}} (scan laws, gaps, the sampler) and
+  \code{observations/\allowbreak{}epochs} (the protocol): sensible, since real data arrive with their epochs and only
   simulations need a sampler.
-\item The window function and periodograms sit in \code{star\_inference/}, though they describe the
-  \emph{sampling} and are used by the early studies, not by the evidence pipeline. A \code{spectral/} part
+\item The window function and periodograms sit in \code{star\_inference/\allowbreak{}}, though they describe the
+  \emph{sampling} and are used by the early studies, not by the evidence pipeline. A \code{spectral/\allowbreak{}} part
   (window, periodograms, frequency grids, bandpowers) would separate them from the likelihood code; to
-  decide with the split of \code{star\_inference/} (Chapter~\ref{ch:b0_overview}).
+  decide with the split of \code{star\_inference/\allowbreak{}} (Chapter~\ref{ch:b0_overview}).
 \item \code{hdf5\_files} reads and writes the light-curve, truth and estimates files; the likelihood file is
-  written by \code{star\_inference/pipeline\_files}, outside the schema. Registering it in
+  written by \code{star\_inference/\allowbreak{}pipeline\_files}, outside the schema. Registering it in
   \code{file\_schema} would put every file under the same validator.
 \end{itemize}
 \end{codebox}

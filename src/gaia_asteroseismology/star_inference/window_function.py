@@ -17,7 +17,7 @@ code                math        meaning
 ``oversample``      m           grid points per 1/T
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "The spectral window".
+Reference: the model and the code (notes/model), Chapter B1, "The spectral window".
 """
 from __future__ import annotations
 

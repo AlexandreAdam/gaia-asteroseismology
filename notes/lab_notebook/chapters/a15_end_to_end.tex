@@ -1,16 +1,39 @@
 \chapter{The pipeline end to end (study 17)}\label{ch:a15_end_to_end}
 
-\begin{todo}
-The first run file to files.
+The first time the per-star pipeline ran from a file of light curves to its two output files, on a self-challenge
+set with a known truth (study 17, \code{studies/\allowbreak{}17\_pipeline\_run.py}, task M5.5c).
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §11 (the run)
-\end{itemize}
-\textbf{Studies:} 17
-\end{todo}
+\section{Why, at the time}\label{sec:a15_why}
+\emph{2026-11-11.} Earlier that day D12 had been accepted and M5c (evidences by importance sampling) pulled ahead of
+the pipeline. Studies 13--16 had then mapped the evidence and compression errors star by star
+(Chapters~\ref{ch:a12_evidence_checks}--\ref{ch:a14_compression_real}), and study 16 ended at 16:17 with the
+conclusion that no per-star test could rank the compressions: the deciding test is a population fit against a known
+truth. Twelve minutes later the plan was reordered (PLAN Decisions log, 2026-11-11):
+\begin{decision}{thin end-to-end slice first (2026-11-11)}
+M5.5 (the pipeline on the grid evidences) and a minimal population fit (M5b.0) before M5c; M5c becomes a drop-in
+replacement judged end to end. \emph{Why:} studies 13--16 mapped the evidence and compression errors per star but
+cannot rank the methods at the precision a $10^8$-star population needs; only an end-to-end fit against a known truth
+can. DR4 is three weeks away.
+\end{decision}
+The pieces existed: the class evidences on grids (M5.4), the per-star runner (M5.5a) and the estimates and likelihood
+files (M5.5b), both done the same day. What nobody had seen was the whole chain on one set: whether the classes
+come out right on data drawn from the inference's own model, how well $\numax$ is recovered, and what a star costs
+with everything switched on (42 nuisance columns, the $\numax$ tail of Chapter~\ref{ch:a12_evidence_checks}). The cost
+mattered for what came next: M5b.0 needs many stars.
 
-% moved from chapter B7 (M6.2): archive/likelihood.tex §11, the first end-to-end run (study 17), verbatim; edited when this chapter is written
+\section{What we did}\label{sec:a15_did}
+A self-challenge set of \prNStars\ stars drawn from the inference's own model
+(\code{matching\_inference} of \code{ChallengeConfig}: Gaussian noise, FoV offsets; classes constant, one mode and solar-like
+from the population model) went through \code{star\_inference.pipeline\_files.run\_pipeline}: read the light curves,
+build each star's likelihood constants and priors (\code{PopulationPriors}), compute the three class grids with the
+default cells, write the estimates and likelihood files. The steps and the files are described in the model book
+(Secs.~\ref{M-sec:pipeline} and~\ref{M-sec:outputs}). Against the truth: the class with the largest probability
+(equal class weights) against the true class; for true solar-like stars detected as such, the $\numax$ estimate
+(posterior median) and whether its 16--84\,\% interval holds the truth; and the seconds per star in one worker
+process (about 1.7 cores each: JAX threads). Reading and writing are negligible.
+
+\section{Results}\label{sec:a15_results}
+
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\textwidth]{p01_pipeline_run.pdf}
@@ -18,13 +41,13 @@ The first run file to files.
 (study 17). (a) True against assigned class (largest probability, equal class weights). (b) $\numax$ of the
 true solar-like stars: posterior median and 16--84\,\% interval against the truth. (c) Seconds per star in one
 worker process.}
-\label{fig:pipelinerun}
+\label{fig:a15_pipelinerun}
 \end{figure}
 
 \paragraph{A first end-to-end run} (study 17, M5.5c). \prNStars\ stars from a self-challenge set that matches the
 inference's model (\code{matching\_inference}) went file to files with the default cells (\prCellsSolar\ solar-like, \prCellsMode\ one-mode cells per star):
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Classes} (Fig.~\ref{fig:pipelinerun}a): \prCorrect\ of \prNStars\ assigned to their true class. All constant and
+\item \textbf{Classes} (Fig.~\ref{fig:a15_pipelinerun}a): \prCorrect\ of \prNStars\ assigned to their true class. All constant and
   all solar-like stars are right; of the one-mode stars, \prConfModeMode\ are assigned one mode, \prConfModeConstant\ constant
   and \prConfModeSolar\ solar-like. The one-mode stars called constant have amplitudes of 0.14--0.5 times the noise
   (and one red-noise star at 1.0), where the data cannot tell a mode from nothing; their probabilities say so
@@ -36,4 +59,36 @@ inference's model (\code{matching\_inference}) went file to files with the defau
   stars that is out of reach on CPUs: the GPU batching of M8 is required, not optional.
 \end{itemize}
 
+\section{Discussion}\label{sec:a15_discussion}
+\paragraph{The pipeline works, file to files.} Every star went through; the solar-like stars, the science case, are
+all found, and their $\numax$ is recovered to a few thousandths of a dex. The interval coverage is too weakly tested
+with 14 stars to say more than that it is not grossly wrong.
 
+\paragraph{The one-mode stars called constant are the surprise, and not a bug.} On a set drawn from the inference's
+own model, the misclassified stars are the weak one-mode stars, at or below the noise, where the constant class is
+the one-mode class at $\sigma=0$ and the data cannot tell them apart. With equal class weights a probability of
+0.4--0.9 for the constant class is the honest answer. What the run cannot say is whether the classes are cut in the
+right places: whether ``one mode or constant'' should be a class at all at low amplitude, or a posterior on the
+amplitude. That is a modelling question, not a computational one.
+
+\paragraph{The cost is the other result.} About 400 core-seconds per star: the 40-star run took 22 minutes on this
+machine, so a 1000-star run, the size an end-to-end population test needs, would take more than six hours. At $10^8$
+stars the per-star step is out of reach on CPUs (the model book, Sec.~\ref{M-sec:cost}, has the breakdown).
+
+\section{Consequences}\label{sec:a15_consequences}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{2026-11-11 (20:51), M5.5c done} (PLAN Done log): the self-challenge run. The DR3 epoch fixture, the
+  other half of M5.5c, moved to M8.0: it needs the epoch-photometry reader and the stars' $L$ and $T_{\rm eff}$, the
+  same work as the DR4 reader.
+\item \textbf{2026-11-11, compute before the population fit} (PLAN Decisions log): documentation first (M6), then
+  M5d (jobs on the cluster, a GPU path for the per-star step, profiling, a cost model, accuracy-against-cost
+  trade-offs) before M5b.0 runs at scale. The reason given: a 40-star run took 22 minutes here and 1000 stars would
+  take 6+ hours, so jobs, GPUs and a cost model come before heavy runs. The ``GPU batching of M8'' of the run's
+  write-up became M5d.2.
+\item \textbf{2026-11-11, DP18 opened} (your review, recorded in the commit that closed M6.2): classes confused in the signal
+  model, one mode against constant at low amplitude (7 of the 19 one-mode stars here), solar-like against one mode at
+  low $Q$, the lowest $\numax$ against the coherent strip. The options and what would settle it are in
+  Chapter~\ref{ch:a16_open}.
+\end{itemize}
+\textbf{Where it lives now.} The per-star step, its outputs and their cost (with this run's numbers) are in the
+model book, Chapter~\ref{M-ch:b7_pipeline}.

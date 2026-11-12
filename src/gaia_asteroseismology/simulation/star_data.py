@@ -29,7 +29,7 @@ code               math        meaning
 ``outliers``       —           row-outlier models applied last, recorded
 =================  ==========  ===================================================================
 
-Reference: the model and the code (notes/model), Chapter 3, "What the simulator draws".
+Reference: the model and the code (notes/model), Chapter B3, "What the simulator draws".
 """
 from __future__ import annotations
 

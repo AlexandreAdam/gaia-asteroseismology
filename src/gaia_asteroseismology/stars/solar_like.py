@@ -34,7 +34,7 @@ code                math        meaning
 ``mode_freqs``      f_k         mode frequencies [d⁻¹]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 2, "Solar-like oscillations: the template".
+Reference: the model and the code (notes/model), Chapter B2, "Solar-like oscillations: the template".
 """
 from __future__ import annotations
 

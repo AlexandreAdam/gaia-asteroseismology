@@ -1,26 +1,28 @@
 \chapter{A hierarchical prior for \(\nu_{\max}\) (studies 05--06)}\label{ch:a04_hierarchical}
 
-\begin{todo}
-Why a population prior, and how well EM recovers it.
+Why a population prior, and how well EM recovers it. Study 05 (\code{studies/\allowbreak{}05\_hierarchical\_likelihood\_grids.py})
+computes each toy giant's two-dimensional likelihood grid; study 06 (\code{studies/\allowbreak{}06\_hierarchical\_inference.py})
+fits the population model to them, compares six priors, four optimisers and the cost of scaling to $10^9$ stars.
+The model itself and its EM are in the model book (Sec.~\ref{M-sec:scalinglayer}, Chapter~\ref{M-ch:b6_population});
+this chapter says why it was built and what the experiment showed.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item hierarchical §1, §5--9
-\end{itemize}
-\textbf{Studies:} 05, 06
-\end{todo}
+%======================================================================
+\section{Why, at the time}\label{sec:a04_why}
 
-% moved from chapter B6 (M6.2): archive/hierarchical.tex §2 (why this method, at the time) and §3 (the light-curve likelihood of studies 05--06), verbatim; edited when this chapter is written
-\section{Where we are, and why this inference method}\label{sec:why}
+\paragraph{When.} Like studies 03--04, these were done before the repository existed: its first commit
+(2026-11-07) already holds \code{scripts/\allowbreak{}05\_hier\_grids.py}, \code{scripts/\allowbreak{}06\_hierarchical.py}, the module
+\code{hier.py}, the figures h02--h08 and the note \code{hierarchical.tex}. The dates of the work itself are not
+recorded. The code moved to \code{population\_inference/\allowbreak{}} on 2026-11-08 (M2.6) and the scripts to their present
+names the same day (M2.8), with the cached numbers of study 06 frozen as regression references (M2 D5).
 
-The first two notes established the following facts, which fix the design of the model below.
+\paragraph{Where we were.} Studies 01--04 had established the following facts, which fixed the design of the model.
 \begin{enumerate}[itemsep=2pt]
 \item \textbf{The light-curve likelihood must be a GP with a seismic template.} For stochastically
   excited modes sampled by Gaia, the periodogram's floor is the star's own leaked variance; the
   sinusoid fit is overconfident and finds $\numax$ in under half of the stars, independently of S/N.
   A celerite GP whose kernel contains the solar-like pattern (modes at $\numax$ and
   $\numax\pm\Delta\nu(\numax)$, granulation) is calibrated and recovers 76--99\% depending on sky
-  position (seismology note, Table~1).
+  position (Chapter~\ref{ch:a03_single_star}, its table of recovery rates).
 \item \textbf{The likelihood is intrinsically multimodal}, because of the window aliases. Any
   per-star summary must keep all modes; a point estimate or a Gaussian approximation throws away the
   information a prior needs to act on.
@@ -29,20 +31,41 @@ The first two notes established the following facts, which fix the design of the
   $L$ and $T_{\rm eff}$ through the scaling relations, whose offsets, scatter and the stellar mass are
   unknown, and Gaia luminosities have outliers. A hand-made prior therefore risks being biased,
   overconfident or heavy-tailed.
-\item \textbf{Population information is real}: the first note showed that a shared population model is
-  well constrained even when no single star is, and that stars at different sky positions break each
-  other's alias degeneracies.
+\item \textbf{Population information is real}: study 02 (Chapter~\ref{ch:a02_forecast}) showed that a shared
+  population model is well constrained even when no single star is, and that stars at different sky positions
+  break each other's alias degeneracies.
 \end{enumerate}
 The natural combination is a hierarchical model: compute each star's GP likelihood once, on a grid
 that keeps every mode, and let a population model (fitted to all stars) supply each star's prior.
 Compute is cheap: the GP grid costs $\sim$1--3\,s per star and is done once; everything after that
 operates on stored likelihoods.
 
+\paragraph{The questions.} Does a prior learned from the population perform like the true one, and better than a
+hand-made one? Is it robust to bad Gaia luminosities? Which hyperparameters can Gaia measure, and what do anchor
+stars of known mass add? How many passes over the data does the fit need, and does it scale to $10^9$ stars?
+
+\paragraph{What waited on it.} The architecture of the population inference: per-star likelihoods computed once
+and stored, a closed-form population layer on top, and the optimiser that fits it.
+
+\paragraph{The model, in brief.} Each star's latent mass, luminosity and temperature map linearly (in logs) onto
+$(\log\numax,\log\Delta\nu)$ through the scaling relations with free offsets $f$ and intrinsic scatters $s$
+(model book, Eq.~\eqref{M-eq:scalingrel}); masses are drawn from $\N(\mu_M,\sigma_M^2)$; Gaia measures $L$ (with an outlier
+fraction $\eta$) and $T_{\rm eff}$; a few anchor stars have an independent mass. The hyperparameters are
+$\psi=(\mu_M,\sigma_M,f_\nu,f_{\Delta\nu},s_\nu,s_{\Delta\nu},\eta)$ (graph: model book, Fig.~\ref{M-fig:hiergraph}). Below the
+light curve everything is linear-Gaussian, so each star's marginal likelihood is closed form against a likelihood
+stored as Gaussian components (model book, Eq.~\eqref{M-eq:marg}), and EM, PX-EM, SQUAREM and L-BFGS all run on the same
+E-step statistics. The model has a built-in degeneracy: shifting every mass by $\delta$ while changing
+$(\mu_M,f_\nu,f_{\Delta\nu})\to(\mu_M+\delta,f_\nu-\delta,f_{\Delta\nu}-\delta/2)$ leaves every non-anchor star's
+likelihood unchanged, so only anchors (or the prior on $f$) fix the absolute mass scale.
+
 %======================================================================
-\section{The light-curve likelihood}\label{sec:gp}
-For a trial $(\numax,\Delta\nu)$ the kernel is the seismic template of the previous note,
+\section{What we did}\label{sec:a04_what}
+
+\subsection{The light-curve likelihood (study 05)}\label{sec:a04_gp}
+For a trial $(\numax,\Delta\nu)$ the kernel is the seismic template of studies 03--04,
 \begin{equation}
 k(\tau) = \sum_{j=-1}^{1} k_{\rm SHO}\big(\tau;\ \numax+j\Delta\nu,\ Q,\ a_j\big) + k_{\rm SHO}\big(\tau;\ \nu_{\rm gran}(\numax),\ 1/\sqrt2,\ a_{\rm g}\big),
+\label{eq:a04_kernel}
 \end{equation}
 with amplitude ratios $a_{\pm1}/a_0=0.7$, $a_{\rm g}/a_0=0.5$, the total variance set by the data,
 $Q\in\{8,40\}$ profiled, and $\nu_{\rm gran}$ from Kallinger et al.~(2014). celerite evaluates
@@ -55,12 +78,175 @@ likelihood.
 
 \paragraph{Compression.} For the hyperparameter fit we keep only the $K$ strongest modes: the
 $\numax$ profile is split into basins between its local minima, and each basin is moment-matched to one
-2D Gaussian (weight, mean, covariance: 6 numbers). Sec.~\ref{sec:scale} measures the cost of this.
+2D Gaussian (weight, mean, covariance: 6 numbers). Section~\ref{sec:a04_scale} measures the cost of this.
+
+\subsection{The experiment (study 06)}\label{sec:a04_sim}
+
+\begin{assume}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \nHier\ stars: the toy luminous giants of study 04 at S/N\,=\,2, 4, 8 per transit, five
+  latitudes (ecliptic, mid latitude, coverage ridge, high latitude, LMC-like cap), with their
+  light curves and 2D GP grids.
+\item Their physics is drawn from the model itself: each star's mass and scaling-relation scatter are
+  drawn jointly, conditioned on the $(\numax,\Delta\nu)$ of its light curve, so the sample is an exact
+  draw of the model book's Eq.~\eqref{M-eq:scalingrel}. Truth: mean mass $10^{\truemuM}\,M_\odot$, $\sigma_M=\truesigM$\,dex,
+  offsets $f=(\truefnu,\truefdnu)$\,dex, scatters $s=(\truesnu,\truesdnu)$\,dex, outlier fraction
+  $\eta=\trueeta$, anchors: \nAnchors\ stars (2\%).
+\item The offsets are chosen so that a \emph{naive} prior, which assumes $M=1.2\,M_\odot$ and exact
+  scaling relations, is wrong by $\approx$0.1\,dex in $\numax$: about its own width.
+\end{itemize}
+\end{assume}
+
+We compare six priors, all expressed in the same model so they differ only in $\psi$:
+no prior (very broad $\psi$); the naive prior; the naive prior \emph{centred by luck} (same width and no
+outlier model, but with the correct mean $\numax$); the hierarchical prior at the best-fit $\psi$; the
+hierarchical prior averaged over 16 posterior draws of $\psi$; and the oracle (true $\psi$).
+
+The hyperparameters are fitted by EM, PX-EM, SQUAREM and L-BFGS on the exact marginal from three starting points;
+their posterior is sampled with \code{emcee} (28 walkers, 2000 steps) on the $K=20$ compressed likelihoods, where
+the marginal costs 14\,ms for all 3600 stars. Online EM (minibatches of 50--800 stars) and the Laplace
+approximation are tested for scaling.
+
+\paragraph{Reproducing.} \code{python studies/\allowbreak{}05\_hierarchical\_likelihood\_grids.py} (about 10 minutes on 16 cores;
+cache \code{data/\allowbreak{}hier\_grids.pkl}), then \code{python studies/\allowbreak{}06\_hierarchical\_inference.py} (about 1\,h from scratch;
+cache \code{data/\allowbreak{}hier\_cache.pkl}).
 
 %======================================================================
+\section{Results}\label{sec:a04_results}
 
-% moved from chapter B7 (M6.2): archive/hierarchical.tex §7 (scaling to 10^9 stars, study 06), verbatim; edited when this chapter is written
-\section{Scaling to $10^9$ stars}\label{sec:scale}
+\subsection{How the population pins down $\numax$}
+Figure~\ref{fig:a04_alias} shows the mechanism. Each star's likelihood has many modes (grey); the Gaia
+data, through the population model, predict where $\numax$ should be (horizontal axis). The posterior
+picks the mode that is both strong and compatible with that prediction. With the naive prior the band
+is offset by $\approx$0.1\,dex, so for many stars it straddles an alias and the wrong mode wins; the
+fitted prior is centred and the choice is right more often. Stars whose likelihood has a dominant mode
+are unaffected by either prior.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h02_alias_selection.pdf}
+\caption{Likelihood modes (grey, size $\propto$ weight) of ecliptic, high-latitude and LMC-like stars at
+S/N\,=\,4, plotted against the $\numax$ predicted from Gaia $L$, $T_{\rm eff}$ and the population model;
+the black line is the one-to-one relation and the band the prior's $\pm2\sigma$. Green: modes chosen by
+the posterior that are correct; red: wrong. Left: naive prior; right: fitted hierarchical prior.}
+\label{fig:a04_alias}
+\end{figure}
+
+Figure~\ref{fig:a04_fits} shows four individual stars where the naive prior fails and the hierarchical one
+succeeds: in each, the likelihood has several comparable modes and the prior decides.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h03_star_fits.pdf}
+\caption{Four stars. Top: DR4 epochs and the GP prediction ($\pm1\sigma$) of the seismic template at the
+hierarchical posterior's $\numax$. Bottom: the light-curve likelihood marginalised over $\Delta\nu$
+(grey), the naive (orange dashed) and hierarchical (blue) priors, the true modes (dotted; $\numax$
+thick) and the posterior maxima. The last star has an outlying Gaia luminosity: both priors are
+displaced, but the outlier component of the hierarchical model lets the likelihood win.}
+\label{fig:a04_fits}
+\end{figure}
+
+\subsection{Recovery by sky position}
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h06_recovery.pdf}
+\caption{Fraction of stars recovered at S/N\,=\,4, by sky region, for the six priors; dots: stars with an
+outlying Gaia luminosity (all S/N). Left: $\numax$ within $1.5\Delta\nu$; middle: on a true mode
+(within its half-linewidth); right: $\Delta\nu$ within 10\%.}
+\label{fig:a04_recovery}
+\end{figure}
+
+Over all stars, the hierarchical prior recovers $\numax$ (within the mode envelope) for \recNuHierAll\% of stars
+and $\Delta\nu$ to 10\% for \recDnuHierAll\%, the same as the oracle (\recNuOracleAll\%, \recDnuOracleAll\%). The
+naive prior gets \recNuNaiveAll\% and \recDnuNaiveAll\%; no prior \recNuFlatAll\% and \recDnuFlatAll\%.
+By region (Fig.~\ref{fig:a04_recovery}):
+\begin{itemize}[itemsep=2pt]
+\item \textbf{The fitted prior matches the oracle everywhere}, and averaging over the posterior of
+  $\psi$ changes nothing: with 3600 stars $\psi$ is already well determined.
+\item \textbf{Against no prior} the gain is largest where the window is worst: on the ecliptic
+  $\numax$ goes from \recNuFlatEcl\% to \recNuHierEcl\% and $\Delta\nu$ from \recDnuFlatEcl\% to
+  \recDnuHierEcl\%; in the LMC-like cap from \recNuFlatCap\% to \recNuHierCap\% and from
+  \recDnuFlatCap\% to \recDnuHierCap\%. On the coverage ridge the data alone already succeed
+  (\recNuFlatRidge\%).
+\item \textbf{Against the naive prior} the gain is 0--8 points on $\numax$ (none on the ridge, where
+  the data decide alone) and 4--16 points on $\Delta\nu$; most of it comes from the population being
+  centred correctly.
+\item \textbf{The lucky naive prior} is as good as the hierarchical one on $\numax$ for normal stars
+  (sometimes better, \recNuLuckyEcl\% on the ecliptic, because it is narrower) but worse on $\Delta\nu$
+  (\recDnuLuckyAll\% vs \recDnuHierAll\% overall), because it gets the mass, and hence the expected
+  $\Delta\nu$, wrong.
+\item \textbf{Gaia outliers} (\nOutliers\ stars) are where a fixed prior hurts: naive and lucky priors
+  recover $\numax$ for \recNuNaiveOut\% and \recNuLuckyOut\%, well \emph{below} no prior
+  (\recNuFlatOut\%): a confident prior in the wrong place overrides good data. The hierarchical model,
+  with its outlier component, keeps \recNuHierOut\%, close to (but still slightly below) the data
+  alone.
+\end{itemize}
+
+\subsection{Are the posteriors honest?}
+Figure~\ref{fig:a04_calib} checks calibration: across stars, a nominal 68\% central interval of the
+posterior on $\log\numax$ contains the truth for \covHier\% of stars with the hierarchical prior
+(oracle \covOracle\%, no prior \covFlat\%), but only \covNaive\% with the naive prior, whose bias
+makes it overconfident. On $\log\Delta\nu$ all priors are slightly overconfident; for the hierarchical
+one this follows from the scatter $s_{\Delta\nu}$ being driven to its floor (next subsection).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{h07_calibration.pdf}
+\caption{Coverage of central posterior intervals across all stars. On the diagonal, a $c$ interval
+contains the truth for a fraction $c$ of stars.}
+\label{fig:a04_calib}
+\end{figure}
+
+\subsection{The hyperparameters}\label{sec:a04_hyper}
+Figure~\ref{fig:a04_corner} shows the MCMC posteriors (on the $K=20$ compressed likelihoods).
+\begin{itemize}[itemsep=2pt]
+\item \textbf{With anchors}, $\mu_M=\postmuMA\pm\errmuMA$ (truth \truemuM) and
+  $f_\nu=\postfnuA\pm\errfnuA$ (truth \truefnu); $\eta=\postetaA$ (truth \trueeta).
+\item \textbf{Without anchors} the same parameters are $\postmuMNoA\pm\errmuMNoA$ and
+  $\postfnuNoA\pm\errfnuNoA$: the posterior runs along the exact degeneracy
+  $(\mu_M+\delta, f_\nu-\delta, f_{\Delta\nu}-\delta/2)$ and is bounded only by the $\N(0,0.1^2)$
+  prior on $f$. Seismology with Gaia measures masses relative to each other; the absolute scale needs
+  anchors.
+\item \textbf{The scatters} $s_\nu$, $s_{\Delta\nu}$ pile up at the 0.003\,dex floor, below their true
+  values: a 0.015\,dex scatter is $<$4\% of the variance budget set by the 0.08\,dex luminosity errors,
+  and the fit trades it against $\sigma_M$. They are not identifiable with this data and should be fixed
+  from external calibration or given informative priors.
+\item \textbf{$\sigma_M$ is biased by the compression}: the compressed fit gives \postsigMA\ against
+  \hatsigM\ on the full grid (truth \truesigM). Each compressed mode is a moment-matched Gaussian over
+  its whole basin, wider than the likelihood peak; the model then attributes too much of the scatter to
+  measurement and too little to the population. Location parameters are unaffected
+  (Sec.~\ref{sec:a04_scale}). The per-star results above use the full-grid fit.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h05_corner.pdf}
+\caption{Posterior of the hyperparameters with (blue) and without (grey) the \nAnchors\ anchor stars.
+Black lines: truth (the true $s$ lie outside the plotted range). Contours: 39\% and 86\%.}
+\label{fig:a04_corner}
+\end{figure}
+
+\subsection{How many EM steps?}
+Figure~\ref{fig:a04_conv} compares the optimisers from three starting points. All reach the same optimum,
+but plain EM is still \emph{tens} of log-likelihood units away after 1500 passes (\passesEM\ passes to
+converge), and PX-EM and SQUAREM need \passesPXEM\ and \passesSQUAREM\ passes to get within 0.1; L-BFGS needs
+\passesLbfgs. The reason is the high fraction of missing information along two directions: the mass--offset
+degeneracy (only anchors constrain it), and the variance split between $\sigma_M$ and $s$. EM moves along such
+directions by a small fraction of the remaining distance per iteration; a quasi-Newton method sees the
+curvature and does not. Since the gradient comes from the same E-step (Fisher's identity), L-BFGS costs nothing
+extra to implement.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{h04_convergence.pdf}
+\caption{Left: distance to the optimum of the log posterior against the number of passes over the
+data (E-steps), for EM, PX-EM, SQUAREM and L-BFGS from three starting points (line styles). Middle and
+right: $\mu_M$ and $\sigma_M$ along the way (accepted iterates). Dashed: truth; dotted: optimum of the
+compressed fit.}
+\label{fig:a04_conv}
+\end{figure}
+
+\subsection{Scaling to $10^9$ stars}\label{sec:a04_scale}
 
 \begin{figure}[!htbp]
 \centering
@@ -70,7 +256,7 @@ stars used, extrapolated as $N^{-1/2}$. (b) Bias of the compressed fit relative 
 the number of modes kept per star (dashed: median fraction of likelihood weight kept). (c) Online EM
 with minibatches of 50--800 stars against full-batch L-BFGS and EM, for the well-measured combination
 $\mu_M+f_\nu$. (d) Measured cost of one pass and extrapolations.}
-\label{fig:scale}
+\label{fig:a04_scale}
 \end{figure}
 
 \paragraph{Per-star cost (done once).} The GP grid is 2.5\,s per star on one core, i.e.\
@@ -108,3 +294,104 @@ grid), but does not remove it. The production format should store each mode's pr
 (a few Gaussians per mode, or the profile on a coarse local grid), or the final fit should use the full
 grid for a subsample.
 
+\begin{takeaway}
+The hierarchical prior performs like the true one and is robust where a fixed prior is not. With
+\nAnchors\ anchors the mean mass and the $\numax$ offset are measured to $\pm$\errmuMA\,dex; without them they are
+degenerate. The scatters of the scaling relations are not identifiable at Gaia luminosity precision. EM is the
+wrong optimiser here; L-BFGS on the exact marginal needs \passesLbfgs\ passes. One pass over $10^9$ stars is about
+\hPassBillion\,h on one core, but Gaussian compression of the likelihood biases the variance hyperparameters, so
+the final fit needs the full likelihood shape.
+\end{takeaway}
+
+%======================================================================
+\section{Discussion}\label{sec:a04_discussion}
+
+\paragraph{What the results mean.} The architecture works: per-star likelihoods computed once, a
+linear-Gaussian physics layer that makes every star's marginal closed form, a population fit on top. The gain
+over a hand-made prior comes mostly from the population being centred correctly, and it shows most on
+$\Delta\nu$ and on stars with bad Gaia luminosities, where a confident prior in the wrong place does worse than
+no prior at all.
+
+\paragraph{What surprised us.} How slow EM is: over 1500 passes, against \passesLbfgs\ for L-BFGS on the same
+statistics, because the two weakly informed directions (the mass--offset degeneracy and the variance split)
+are exactly where EM crawls. That the bias from compression sits in $\sigma_M$ at every $K$: the number of stored
+modes was not the problem, their shape was. And that even with its outlier component the hierarchical prior
+stays slightly below the data alone on the \nOutliers\ outlier stars (\recNuHierOut\% against \recNuFlatOut\%): a
+broad outlier component is not free.
+
+\paragraph{What went wrong in the study, or flattered it.} The per-star results use the full-grid fit because
+the compressed one biases $\sigma_M$; the hyperparameter posteriors (Fig.~\ref{fig:a04_corner}) are on the
+compressed likelihoods and carry that bias. The scatters run to their 0.003\,dex floor, which makes the
+$\Delta\nu$ posteriors slightly overconfident. And the experiment is as favourable as it could be; the
+assumptions, as recorded at the time:
+\begin{enumerate}[itemsep=2pt]
+\item Light curves and their grids are the toy luminous giants of study 04 (three radial
+      modes, granulation, analytic scanning law with DR3 gaps), S/N\,=\,2, 4, 8 at five latitudes.
+\item The physics layer is simulated exactly from the model (Sec.~\ref{sec:a04_sim}); real stars will
+      violate it (non-Gaussian mass distribution, metallicity, evolutionary-state dependence).
+\item Gaia errors are known and Gaussian, apart from the outlier mixture; $T_{\rm eff}$ has no outliers.
+\item Systematics are absent from these light curves, and $\phi_{\rm sys}$ is not fitted.
+\item The template GP's amplitude ratios match the simulation; $Q$ is profiled over two values.
+\end{enumerate}
+The outliers here are star-level, in the Gaia luminosity; outliers in the light curve itself (bad rows) were
+never simulated. That gap, and the fact that the simulated population and the hierarchical prior were written
+separately, are where M4 started.
+
+%======================================================================
+\section{Consequences}\label{sec:a04_consequences}
+
+\paragraph{Concluded at the time.}
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{The architecture works}: per-star GP likelihood grids computed once, a linear-Gaussian
+  physics layer that makes each star's marginal likelihood closed form, and a population fit on top.
+  The fitted prior performs like the true one, protects against Gaia outliers, and gives calibrated
+  $\numax$ posteriors.
+\item \textbf{Optimise with L-BFGS on the exact marginal}, using the E-step statistics for the gradient;
+  use online EM only to warm-start. Report $\psi$ with MCMC or Laplace uncertainties.
+\item \textbf{Anchors are not optional} for absolute masses: Gaia alone fixes masses up to the scaling
+  relations' zero point.
+\item \textbf{Fix or inform the scaling-relation scatters}; they are not identifiable from Gaia
+  luminosities.
+\item \textbf{Store likelihood shapes faithfully}: compression is safe for the mean of the population,
+  not for its width.
+\end{enumerate}
+
+\paragraph{Next, as listed then.} Richer population models (dependence of the mass distribution on colour,
+metallicity and position; evolutionary-state mixture; amplitude and linewidth relations); systematics inside
+the GP and the instrument layer $\phi_{\rm sys}$ fitted from constant stars; real anchors (Kepler/APOKASC stars
+in Gaia); a batched JAX implementation of the grid and of the E-step; and a test on DR3 epoch photometry of
+stars with Kepler or OGLE seismology.
+
+\subsection*{What became of them}
+\begin{decision}{the code (2026-11-08)}
+\code{hier.py} was split into \code{population\_inference/\allowbreak{}} (\code{hierarchical\_model}, \code{likelihood\_compression},
+\code{expectation\_maximization}, \code{gradient\_optimization}; M2.6, 2026-11-08), with L-BFGS on the exact
+marginal as the optimiser and EM, PX-EM, SQUAREM and online EM kept beside it. It is the stellar-relations layer of
+the model book (Sec.~\ref{M-sec:scalinglayer}), including the anchors and the degeneracy.
+\end{decision}
+
+\begin{decision}{one graphical model (M4 D1, D5, 2026-11-08)}
+The simulator and the hierarchical model became one joint distribution, sampled one way and evaluated the other
+(M4 P5: ``the simulated population and the hierarchical prior are written separately, so they can drift
+apart''). The outlier result above (no prior \recNuFlatOut\%, hierarchical \recNuHierOut\%, naive \recNuNaiveOut\%)
+is listed in the M4 design as what was known, and the absence of light-curve outliers as what was not: study 07
+(Chapter~\ref{ch:a06_misspecification}) simulated them.
+\end{decision}
+
+\begin{decision}{storing the likelihood (2026-11-10 and 2026-11-11)}
+``Store likelihood shapes faithfully'' became M5 D7 (2026-11-10): a per-star, per-class \code{LikelihoodGrid}
+whose solar-like grid is still compressed to Gaussian components for this model. What a star must store for the
+population, and how compression errors reach the hyperparameters, became studies 15--16
+(Chapters~\ref{ch:a13_compression_toy} and~\ref{ch:a14_compression_real}) and M5 D12 (2026-11-11); the argument
+now lives in the model book, Sec.~\ref{M-sec:compression}.
+\end{decision}
+
+\begin{decision}{from one class to a mixture (2026-11-08 onwards)}
+This model assumes every star is a solar-like giant. M4 D2 and D4 (2026-11-08) added other classes with weights
+$\pi$ learned from data; the class mixture over per-star evidences (DP7) is the second population layer
+(model book, Sec.~\ref{M-sec:mixture}), whose first version, M5b.0, was pulled ahead on 2026-11-11. The amplitude relation is
+a hyperparameter of the same population (M4 Q6, 2026-11-08).
+\end{decision}
+
+Still open: the scaling-relation scatters (fixed or informed, no decision recorded), real anchors, richer
+population models, and the DR3 test on stars with known seismology (Chapter~\ref{ch:a16_open}).

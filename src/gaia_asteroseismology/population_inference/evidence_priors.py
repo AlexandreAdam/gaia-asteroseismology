@@ -29,7 +29,7 @@ code                math        meaning
 ``SIG_L``, ``SIG_T``, ``SIG_OUT``  σ_L, σ_T, σ_out   Gaia errors and the outlier width [dex]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 5, "The priors".
+Reference: the model and the code (notes/model), Chapter B5, "The priors".
 """
 from __future__ import annotations
 

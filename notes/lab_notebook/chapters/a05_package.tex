@@ -1,11 +1,290 @@
 \chapter{Rebuilding the code (milestones M1--M4)}\label{ch:a05_package}
 
-\begin{todo}
-Why the scripts became a package before M5: core objects, the reorganisation, the data contract, the simulator.
+\begin{sloppypar}
+No study in this chapter. Between the hierarchical prior (Chapter~\ref{ch:a04_hierarchical}) and the
+misspecification study (Chapter~\ref{ch:a06_misspecification}) the scripts of studies 01--06 became a
+package, in four milestones over three days (2026-11-07 to 2026-11-09). This chapter records why, and the
+decisions each milestone took; the design documents (\code{design/\allowbreak{}M1\_core\_objects.md},
+\code{M2\_reorganization.md}, \code{M2b\_restructure.md}, \code{M3\_data\_contract.md},
+\code{M4\_generative\_simulator.md}) hold the full reasoning, and the model book the structure as it is now
+(Sec.~\ref{M-sec:layout} for the layout, Sec.~\ref{M-sec:files} for the files, Sec.~\ref{M-sec:joint} for the
+joint distribution).
+\end{sloppypar}
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item design M1, M2, M2b, M3, M4
+\section{Why, at the time}\label{sec:a05_why}
+
+\paragraph{Where we stood.} On 2026-11-07 the work was six study scripts (\code{scripts/\allowbreak{}}, steps 01--06:
+Gaia's sampling, the population forecast, single-star methods and their recovery, the hierarchical prior)
+over seven flat modules: \code{common}, \code{gaia\_nsl}, \code{population}, \code{seismo},
+\code{seismo\_mc}, \code{hier} and \code{spectral}. They answered the question ``how well can we do if our
+model is right?'', and every number quoted in the notes came out of them. The baseline was committed and
+tagged \code{v0.0-scripts} that day (M0.1).
+
+\paragraph{What was about to ask more of the code.} Three things, all with dates attached:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Gaia DR4} (due December 2026) would bring real epoch photometry for $\sim10^8$ luminous giants,
+  in its own units, flags and time system; the scripts only knew simulated arrays.
+\item \textbf{A blind test with a colleague}: he simulates light curves with his own code (his sampling,
+  waveforms and outliers), keeps the truth, and scores what we return. That needs a file both sides can write
+  and read, and our code reading foreign data (PLAN, Decisions log, 2026-11-07: ``a file contract, not our
+  simulator'', which keeps the test blind and exercises our reader).
+\item \textbf{The next science step} (what we later called study 07): data richer than the model. The scripts
+  could only simulate what the inference assumed.
 \end{itemize}
-\textbf{Studies:} --
-\end{todo}
+The goals written into PLAN.md at M0 follow from these: a package organised by use and modular by
+mathematical role, real objects instead of dicts (\code{LightCurve}, \code{Epochs}, \code{StarModel},
+\code{LikelihoodGrid}, truth and estimates tables), a file contract for the blind test, a mathematical
+reference, and reproducibility guarded by a golden-number regression test.
+
+\paragraph{The constraint on how.} The studies' numbers had to survive. The rule chosen on 2026-11-07 was
+\emph{move the code first, rewrite it later}, because then a regression test can prove that a move changed
+nothing; and each milestone got its own living design document in \code{design/\allowbreak{}}, so that the reasons sat next
+to the task list without bloating PLAN.md. Both rules are still how the project works.
+
+\paragraph{Looking further ahead.} Two later milestones were already in view and shaped M1: a JAX backend for
+speed and gradients (M9), and simulation-based inference (M10). Hence the general principle accepted with
+M1's first decisions: \textbf{objects hold data; functions compute.} Dataclasses are containers; likelihoods,
+simulators and conversions are pure functions of arrays and an explicit random generator, so that a JAX
+backend can reimplement a module without touching the objects.
+
+\section{What we did}\label{sec:a05_what}
+
+\subsection{M0: hygiene (2026-11-07)}
+The baseline commit and tag, PLAN.md and a repository \code{CLAUDE.md} describing the workflow, dev
+dependencies with pytest and ruff, a fast import test and a slow golden-number regression for steps 01--03
+(\code{tests/\allowbreak{}golden\_numbers.json}, 85 numbers).
+
+\subsection{M1: conventions and core objects (2026-11-07, tag \code{m1})}
+M1 defined the objects every later milestone passes around. The decisions (M1 design, D1--D9):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{D1, build order:} conventions $\to$ \code{Epochs} $\to$ \code{Source} $\to$ photometry
+  conversions $\to$ \code{LightCurve} $\to$ \code{LightCurveSet} $\to$ \code{StarModel}. A light curve is
+  epochs plus values, so \code{lc.epochs} is what a simulator receives.
+\item \textbf{D2, explicit randomness:} no object owns a random generator. The sampler had hidden one, and
+  callers swapped it from outside (in \code{seismo\_mc.py} and the step-01 script); now each script creates
+  one generator and passes it everywhere, so the draws come out in the same order and the golden numbers are
+  unchanged. This matches JAX's explicit PRNG keys.
+\item \textbf{D3, physical units everywhere} (your requirement at the first review): a \code{photometry/\allowbreak{}}
+  subpackage with the photometric systems (zero points with their provenance, first the (E)DR3 system of
+  Riello et al.\ 2021) and pure conversion functions between Gaia flux, Vega and AB magnitudes, flux density in
+  Jy and relative flux $y=F/F_{\rm ref}-1$. Gaia flux is the canonical stored unit, because it handles faint and
+  negative measurements that magnitudes cannot; relative flux keeps its reference $F_{\rm ref}$, so every
+  conversion round-trips. Plain NumPy, not \code{astropy.units}, so the arrays work in JAX later; astropy
+  only in the tests.
+\item \textbf{D4, identity:} a star is its \code{source\_id}, a measurement the triple
+  \code{(source\_id, transit\_id, band)}, kept through data tiers 0 (raw) to 3 (results) with lineage links,
+  and nothing deleted between tiers (amended in M3, below). One \code{LightCurve} holds all bands of a star,
+  because BP/RP amplitude ratios will be needed together with G.
+\item \sloppy\textbf{D5:} a \code{Source} dataclass (only \code{source\_id}, \code{ra}, \code{dec} required), mapping
+  one-to-one onto \code{/\allowbreak{}sources} in every tier.
+\item \textbf{D6, storage:} ragged (CSR) on disk, padded per batch in memory to a multiple of 32 with a mask, so
+  JAX sees a bounded set of shapes; padded cells hold finite values, not NaN, because NaN propagates through
+  JAX gradients even under a mask. Bucketed padding on disk, one fixed width and packed rows were rejected.
+\item \textbf{D7:} the $\mu$Hz $\leftrightarrow$ d$^{-1}$ factor, then a rounded constant \code{UHZ} whose name
+  read as ``$\mu$Hz'', became the exact $0.0864$ with two named conversion functions
+  (Sec.~\ref{M-sec:conventions}).
+\item \textbf{D8} (\code{LikelihoodGrid} and a \code{Posterior} protocol) was not decided; it moved to M2.
+\item \textbf{D9, documentation is part of done:} every module docstring has its equations, a Symbols table
+  and a pointer to its reference section, checked by a test.
+\end{itemize}
+
+\subsection{M2: subpackages (2026-11-07 to 2026-11-08, tag \code{m2})}
+M2 moved the flat modules into one subpackage per mathematical topic, applied whole-word names
+(\code{hier} $\to$ \code{population\_inference/\allowbreak{}}, \code{Psi} $\to$ \code{Hyperparameters}, \code{seismo} split
+into scaling relations, the noise model, star models, likelihoods and priors) and turned \code{scripts/\allowbreak{}} into
+\code{studies/\allowbreak{}}, renamed by the question each answers. Its decisions, accepted 2026-11-08 after a revision
+that left the flat layout behind rather than keeping it working:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{D2, a move is one complete, mechanical commit}: code, every caller and the deletion of the old
+  code together, changing only names, imports, docstrings and lint, so any change in the regression numbers
+  in a move commit is a bug.
+\item \textbf{D3, no shims, no aliases}: old names exist nowhere after their move; the renames table in
+  PLAN.md is the only record (for reading old notes).
+\item \textbf{D4, dependency order} and one import rule, enforced by \code{tests/\allowbreak{}test\_layering.py}.
+\item \textbf{D5, a regression net that depends on no old code}: references frozen as plain data before M2 (the
+  golden numbers of steps 01--03; a regeneration of 12 Monte Carlo stars of step 04 compared with its cache;
+  328 numbers of steps 04 and 06 from the caches; a check that every name a script imports exists).
+\item \textbf{D6, caches hold only plain types}: a pickled cache that names a class breaks when the class moves,
+  so \code{Psi} was cached as its vector, and the two existing caches were converted once.
+\item \textbf{D1}, the \code{LikelihoodGrid}/\code{Posterior} question inherited from M1, was deferred to M5:
+  the per-star output was not settled (grids then, samples or an SBI posterior later), and an object would have
+  forced non-mechanical changes in a milestone of mechanical moves.
+\end{itemize}
+
+\subsection{M2b: the package by use (2026-11-08, tag \code{m2b})}
+\begin{sloppypar}
+M2 left a top level of eleven topics (\code{sampling}, \code{physics}, \code{photometry}, \code{stars},
+\code{spectral}, \code{likelihoods}, \code{inference}, \code{population\_inference}, \code{validation}, plus
+\code{paths} and \code{plotting}); each file was well scoped, but the top level did not say where to start or
+how the parts connect. M2b, proposed and accepted the same day, regrouped the same files in the order the
+package is used (M2b design, D1):
+\end{sloppypar}
+\noindent foundations (\code{conventions}, \code{coordinates}) $\to$ \code{observations/\allowbreak{}} $\to$ \code{stars/\allowbreak{}} $\to$
+\code{simulation/\allowbreak{}} $\to$ \code{star\_inference/\allowbreak{}} $\to$ \code{population\_inference/\allowbreak{}} $\to$ \code{validation/\allowbreak{}},
+each part importing only those before it (D6). The reasons for the cuts:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{D2:} \code{physics/\allowbreak{}} served two levels: $\Delta\nu(\numax)$ and the granulation frequency define
+  the solar-like template (to \code{stars/\allowbreak{}}), the solar references and the $M,L,T$ relations belong to the
+  population model (to \code{population\_inference/\allowbreak{}}). Putting all of it in the population code would have made
+  \code{stars/\allowbreak{}} import from it.
+\item \textbf{D3:} measuring one star was spread over \code{spectral/\allowbreak{}}, \code{likelihoods/\allowbreak{}} and
+  \code{inference/\allowbreak{}}; one \code{star\_inference/\allowbreak{}} pairs with \code{population\_inference/\allowbreak{}}.
+\item \sloppy\textbf{D4:} \code{Epochs} is a data object (real DR4 light curves carry epochs too) and went to
+  \code{observations/\allowbreak{}}; the scanning laws only make synthetic epochs and went to \code{simulation/\allowbreak{}}; reading
+  data needs the photometric systems (\code{observations/\allowbreak{}}), simulating needs $\sigma(G)$ (\code{simulation/\allowbreak{}}).
+\item \textbf{D5:} paths and plotting serve only the studies; they became \code{studies/\allowbreak{}study\_support.py}, and the
+  package never imports matplotlib.
+\end{itemize}
+Doing this before M3 meant the file contract was written against the final paths (Decisions log,
+2026-11-08).
+
+\subsection{M3: the data contract (2026-11-08, tag \code{m3})}
+M3 defined the files light curves enter and leave the pipeline through: for the colleague's blind test first,
+later for DR4 (M8) and our own simulations (M4). Its decisions were revised with you the same day around one
+idea: \emph{a file that is easy to write, a separate clean-up step, then clean data for the code}.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{D2, two layouts of one file.} An \emph{exchange} layout (tier 0) that any producer writes: two
+  flat tables, sources and measurements, rows in any order, forgiving types; and a \emph{clean} layout (tier
+  1) that we write: rows grouped by star with \code{start}/\code{count}, sorted in time, every row usable, our
+  time origin, and a report linking each row back to the exchange file. M1's scale-out design (sharded tier 2,
+  a virtual-dataset master, \code{lineage}, \code{load\_full}) was sized for $10^8$ stars; round 1 of the blind
+  test is $10^3$--$10^4$ stars in one file, and building all of it first would have delayed the hand-off by
+  weeks, so it moved to M8.
+\item \textbf{D3:} schema v1, a long table; the validator checks the \emph{kind} of a column, not its width,
+  except \code{time}, which must be float64 (float32 loses $\approx20$\,s at $t\approx3000$\,d).
+\item \textbf{D4:} time in TCB or TDB days since a declared origin, converted exactly (IAU 2006 Resolution B3).
+\item \textbf{D5:} truth and estimates files as flat tables keyed by \code{source\_id}, with $\numax$ and
+  $\Delta\nu$ in $\mu$Hz, because people read and compare these by hand.
+\item \textbf{D6:} flag bits v1: bit 0 ``unusable'', 1--7 the producer's, 8--15 our quality cuts. The colleague's
+  injected outliers must not be flagged: they are part of the test.
+\item \textbf{D7, the schema is code}: \code{file\_schema.py} uses only the standard library, the validator reads
+  it, and the documentation's tables are generated from it, so the spec cannot drift from the code that reads
+  it.
+\item \textbf{D8, a clean-up step between the file and the code}, which drops rows no analysis can use (non-finite,
+  error $\le0$, flux $\le0$, flagged unusable, duplicates), each with one recorded reason, so that no downstream
+  module has to defend against them. This amended M1 D4: deletion is for unusable rows only; judgements about
+  outliers stay flags, because the robust likelihood and the blind test need those rows.
+\end{itemize}
+\paragraph{The hand-off kit} (M3.5, answer to M3's Q1). The colleague gets no repository access (it stays
+private until the first paper): he gets \code{docs/\allowbreak{}data\_format.md} with tables generated from the schema, a
+standalone writer (numpy and h5py only), standalone copies of the schema, the clean-up and the validator, and an
+example light-curve and truth pair from our simulator (about 20 stars, G/BP/RP, a few outliers and bad rows).
+Sending it and agreeing on the round-1 scope (M3.7) is still open; it blocks nothing.
+
+\subsection{M4: the generative simulator (2026-11-08 to 2026-11-09, tag \code{m4})}
+M4 built the generative model of Gaia light curves and wrote challenge files through the M3 writer. Its second
+job, the reason its design document is long, was \textbf{misspecification}: the simulator had to be able to make
+things the inference does not model, so we could measure what breaks before DR4 and before the colleague's files
+did it for us. What the earlier studies had established and what they had not
+(M4 design, ``What we already know''): Gaia's window has strong spacings at 1/yr, 1/63\,d and 2/63\,d that can
+equal $\Delta\nu$ (Chapter~\ref{ch:a03_single_star}); systematics were only sketched (FoV offsets and
+$\cos2\psi$, $\sin2\psi$ as regressors, fixing one toy case); outliers had only been star-level, in Gaia
+luminosity (Chapter~\ref{ch:a04_hierarchical}), never bad rows; every simulated star was solar-like; and the
+inference had only ever been run on data drawn from the model it assumes. The literature added the mechanism of
+scan-angle spurious periods (Holl et al.\ 2023: optical pairs closer than about $0.5''$ bias the image parameters as
+a function of scan direction, and the scanning law turns that into periods), residual calibration systematics in
+DR3 (Eyer et al.\ 2023), and the per-transit rejection flags. The decisions, accepted 2026-11-08 (M4.0):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{D1, one generative model with every component switchable}, misspecification a first-class output:
+  population $\to$ class $\to$ signal per band $\to$ instrument $\to$ noise $\to$ row outliers $\to$ files. Each
+  component has an ``off'' setting, a ``matches the inference'' setting and richer ones. Its principle:
+  \textbf{M4 measures, M5 models}: the likelihood gets only the components whose damage is measured, which keeps the
+  inference model as small as the data allow. The measuring is study 07 (Chapter~\ref{ch:a06_misspecification}).
+\item \textbf{D2, a waveform library behind one \code{Signal} protocol} (\code{draw(t, band, rng)},
+  \code{truth()}): \code{solar\_like}, \code{sho} (one mode, any $Q$), \code{sinusoid}, \code{long\_period},
+  \code{constant}, each with per-band amplitude ratios. Nothing in the inference may assume a class exists only
+  because our simulator makes it.
+\item \textbf{D3, systematics are functions of the instrument state, never of frequency}: FoV, scan angle, time,
+  magnitude, blend geometry. We never inject ``a signal at 63\,d''; we inject what causes it, and the scanning law
+  makes the periods. Components S1 (FoV offsets), S2 (scan-angle harmonics per FoV for blends), S3 (a slow
+  calibration drift shared by all stars, a population-level node), S4 (underestimated errors).
+\item \textbf{D4, two kinds of outliers kept apart}: row outliers (spikes, scaled fluxes, foreign values;
+  heavy-tailed noise as a separate switch), and star outliers, which are the class $z\sim{\rm Cat}(\pi)$ with $\pi$ a
+  population hyperparameter learned from data, the same structure as the hierarchical model's luminosity-outlier
+  flag extended to one state per class.
+\item \textbf{D5, one graphical model; the simulator samples it, the inference evaluates it.} The hierarchical model
+  and the simulator are the same joint distribution seen from two sides (today Eq.~\eqref{M-eq:joint}). The graph
+  splits along the layering: the population half in \code{population\_inference/\allowbreak{}} (physical relations stay there,
+  answer to Q5), the star half in \code{simulation/\allowbreak{}}, the joint draw in \code{validation/\allowbreak{}self\_challenge.py}, where
+  both may be imported. Misspecification is then explicit: the set of nodes the simulator runs in a richer setting
+  than the inference. This was rewritten around one graphical model at the first review, so that the population
+  and the prior could never drift apart.
+\item \textbf{D6:} $Q$ and the amplitude are truth parameters, and the hypothesis that instrumental signals and
+  aliases prefer an unphysical $Q$ was to be tested in study 07. \textbf{D7:} a truth schema by class, one parameter
+  schema for truth files, SBI labels and scoring. \textbf{D8:} placement in \code{simulation/\allowbreak{}} (\code{waveforms},
+  \code{systematics}, \code{outliers}, \code{star\_data}) and \code{validation/\allowbreak{}self\_challenge.py}.
+\item \textbf{Q4:} the shared drift is a population-level node $d_b(t)$, learned from many stars like Kepler's
+  cotrending basis vectors, later. \textbf{Q6} (answered in M4.4): amplitudes follow a learned relation
+  $\log A=\log A_0+b\log(\numax/\mu{\rm Hz})+c\log(T_{\rm eff}/5934\,{\rm K})+\N(0,\sigma^2)$, started from the
+  Kepler giant fit of Mosser et al.\ (2012), $A_0=860$\,ppm, $b=-0.71$, with $c=-0.8$ from Ballot et al.\ (2011) and
+  0.1\,dex scatter; our $\numax$ range is an extrapolation of that fit, so the relation must be fitted, not fixed.
+\end{itemize}
+
+\section{What the checks showed}\label{sec:a05_results}
+No figures: the results of these milestones are checks, each recorded in its design document's log.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Storage benchmark} (M1 D6, 2026-11-07; 50\,000 synthetic stars of about 255 rows, gzip and shuffle):
+  ragged on disk 141\,MB (204\,MB uncompressed) against 145\,MB for bucketed padding (padding compresses away);
+  memory waste of per-batch padding $\approx5\%$ (rounding to 32) to 27\% (coarse fixed widths); padding or reading
+  one 4096-star batch $\approx11$\,ms each, against about 0.4\,s per star for the template GP: loading is negligible.
+  The first \code{LightCurveSet} had 16\% padding overhead (a sorted batch spans many lengths and its longest star
+  sets the width); ending a batch where the width would change brought it to 6.1\% (M1.6: all 34 batches in 0.26\,s,
+  28 distinct widths). A test overwrites every padded cell with garbage and finds a masked likelihood bit-identical.
+\item \textbf{Units against the archive} (M1.4): the zero points match the DR3 documentation; an astropy cross-check
+  found that ``3631\,Jy'' is a rounded AB reference (now the exact $m_{\rm AB}=-2.5\log_{10}f_\nu-48.60$, 3630.78\,Jy,
+  0.06\,mmag); our flux $\to$ Vega magnitude reproduces the archive's mean photometry to $<10^{-4}$\,mag (largest
+  $5.3\times10^{-5}$), the residual being the rounding of the documented four-decimal zero points.
+\item \textbf{Nothing moved}: the exact $\mu$Hz factor (M1.1) changed none of the 85 golden numbers nor the 331 numbers
+  of steps 04 and 06; every move of M2 and M2b kept the regression net green; \code{coordinates.py} agrees with astropy
+  to $2\times10^{-7}$\,rad (the IAU 1976 vs 2006 obliquity); the PSD normalisation $\sqrt{8\pi}$ integrates to the kernel
+  variance to $10^{-3}$.
+\item \textbf{The contract} (M3): a gallery of 23 single-defect files each produces its expected message; an
+  interleaved exchange file reads the same as a sorted one; TDB and TCB files read to the same times (checked against
+  astropy).
+\item \textbf{One model, two directions} (M4): with no frequency put in, the scan-angle signal's periodogram peaks at
+  the precession frequency $\pm n$/yr ($n\le2$) at ecliptic latitudes 0--85$^\circ$, periods $\approx54$--97\,d, exactly
+  the long-period range (M4.2); with the exact $(\numax,\Delta\nu)$ of sampled stars, the existing EM E-step gives
+  calibrated mass posteriors (z-scores of mean $<0.05$ and standard deviation $1\pm0.05$) and outlier probabilities
+  (M4.4); 200 self-challenge stars take $<1$\,s, and their files pass validation, clean-up (exactly the 6 unusable rows
+  dropped) and reading (M4.5).
+\end{itemize}
+
+\section{Discussion}\label{sec:a05_discussion}
+\paragraph{Mechanical moves paid for themselves.} Splitting ``move'' from ``rewrite'' made every reorganisation
+cheap to check: three days of moves, two complete restructurings, and not one study number changed without a
+reason. The price was a second restructuring (M2b) on the same day as the first was closed: M2 grouped by mathematical topic, which
+read well file by file but not as a whole. Grouping by use is what the model book now follows chapter by chapter.
+
+\paragraph{Validation caught our own errors.} The validator, written for the colleague's files, caught a float
+\code{source\_id} in our own truth writer while M4.5 was being developed; the clean-up and validation run on our
+simulations exactly as on foreign files, which is the point.
+
+\paragraph{What was deferred, and why it mattered.} The \code{LikelihoodGrid} question went from M1 to M2 to M5,
+where the per-star output was finally known (grids per class and cell, M5 D7, 2026-11-10). The DR3 epoch-photometry
+fixture went from M1.4 (archive returning HTTP 503) to M3 (HTTP 429 to anonymous queries) to M5 and then M8.0. The
+scale-out storage went to M8. Each deferral was taken where the question would be answered by the work next to it,
+not by guesswork.
+
+\paragraph{The simulator was built to be wrong in known ways.} M4 is the hinge between the two halves of the
+notebook: before it, every experiment drew its data from the model it then fitted; after it, the inference is judged
+on data that are richer than its model, and the likelihood grows only where that damage is measured.
+
+\section{Consequences}\label{sec:a05_consequences}
+\begin{decision}{the scripts become a package before the single-star pipeline (M0--M4)}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item 2026-11-07: move first, rewrite later; one design document per milestone; objects hold data, functions
+  compute; explicit randomness; units tracked everywhere; identity kept through the tiers; ragged storage with
+  per-batch padding; documented docstrings checked by a test (M1 D1--D7, D9). Tag \code{m1}.
+\item 2026-11-08: no shims or aliases; plain caches; a regression net of frozen data; layering enforced by a test
+  (M2 D2--D6). Tag \code{m2}. The same day, the package regrouped by use (M2b D1--D6), tag \code{m2b}.
+\item 2026-11-08: the exchange and clean layouts, the clean-up step, the schema as code, truth and estimates in
+  $\mu$Hz, the hand-off kit (M3 D1--D8). Tag \code{m3}; M3.7 (sending the kit) open.
+\item 2026-11-08: one generative model, sampled one way and evaluated the other; every component switchable;
+  systematics as functions of the instrument state; class weights learned; a learned amplitude relation (M4 D1--D8,
+  Q4, Q6). Tag \code{m4} on 2026-11-09, with study 07.
+\end{itemize}
+\end{decision}
+Where these live now: the layout and its layering in Sec.~\ref{M-sec:layout}; units, time and the PSD normalisation
+in Sec.~\ref{M-sec:conventions}; light curves, sources and the file contract in Sec.~\ref{M-sec:files}; the joint
+distribution in Sec.~\ref{M-sec:joint}; what the simulator draws in Secs.~\ref{M-sec:simdraws}, \ref{M-sec:simnoise}
+and \ref{M-sec:popdraw}. The first use of the simulator, and what it showed, is the next chapter.

@@ -1,17 +1,49 @@
 \chapter{Single-star methods and recovery (studies 03--04)}\label{ch:a03_single_star}
 
-\begin{todo}
-What one star's light curve gives with Gaia's sampling, method by method.
+What one star's light curve gives with Gaia's sampling, method by method: the periodogram, a Gaussian
+process with one damped oscillator, and a Gaussian process whose kernel is the whole solar-like pattern, each
+with and without a prior on $\numax$. Study 03 (\code{studies/\allowbreak{}03\_single\_star\_methods.py}) makes the context
+figures, the single-star likelihood surfaces, the systematics toy and the cost benchmarks; study 04
+(\code{studies/\allowbreak{}04\_single\_star\_recovery.py}) is the Monte Carlo of $\numax$ and $\Delta\nu$ recovery. The
+asteroseismology primer and what Gaia brings, which the same study drew, now live in the model book
+(Chapter~\ref{M-ch:b2_signals}, Secs.~\ref{M-sec:primer} and~\ref{M-sec:gaia}).
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item seismology §3--9
-\end{itemize}
-\textbf{Studies:} 03, 04
-\end{todo}
+%======================================================================
+\section{Why, at the time}\label{sec:a03_why}
 
-% moved from chapter B4 (M6.2): archive/seismology.tex §4 (algorithms), verbatim; edited when this chapter is written
-\section{Algorithms, and what each assumes}\label{sec:algos}
+\paragraph{When.} Studies 03 and 04 were done before the repository existed: its first commit (2026-11-07)
+already holds them, as \code{scripts/\allowbreak{}03\_seismology\_context.py} and \code{scripts/\allowbreak{}04\_seismology\_mc.py}, with
+their figures (s01--s06, m01--m05), their numbers and the note \code{seismology.tex}. The exact dates of the
+work itself are not recorded. They were renamed to their present names on 2026-11-08 (M2.8) and have not
+changed their results since (the regression references of M2 D5 were frozen before the move).
+
+\paragraph{What we believed.} Studies 01--02 (Chapters~\ref{ch:a01_sampling} and~\ref{ch:a02_forecast}) had
+shown that Gaia DR4's sampling is the limit: 50--180 epochs over 5.5 years, grouped in passages, with strong
+window aliases at $1/{\rm yr}$, $1/63$\,d and $2/63$\,d, and that a population spectrum is well constrained even
+when no single star is. The targets were settled: luminous red giants, with solar-like oscillations at
+$\numax\approx0.02$--$2\uHz$ (periods of 5--500\,d), and classical pulsators; Kepler-type giants and
+main-sequence stars are three orders of magnitude below the Gaia noise (model book, Sec.~\ref{M-sec:gaia} and
+Fig.~\ref{M-fig:landscape}, both made by study 03). DR4's resolution, $1/T=\resUHz$\,nHz, is as good as
+Kepler's; what Gaia lacks is coverage.
+
+\paragraph{The question.} Can one star's $\numax$ and $\Delta\nu$ be recovered from its Gaia light curve, and
+with which method? The default of the field for sparse photometry was the periodogram (sinusoid least
+squares, prewhitening); the alternative was a likelihood that models a stochastically excited mode for what
+it is. Does a $\numax$ prior from Gaia's luminosity and temperature help, and does it help every method
+equally? Where on the sky does it work, at which periods, and at what cost for $10^8$ stars?
+
+\paragraph{What waited on it.} The per-star likelihood on which everything after would be built: the
+hierarchical prior (Chapter~\ref{ch:a04_hierarchical}), what each star must store, and the compute budget.
+
+%======================================================================
+\section{What we did}\label{sec:a03_what}
+
+Study 03 draws one toy luminous giant ($\numax=1\uHz$, $Q=30$, three radial modes plus granulation) at
+several sky positions and evaluates three likelihoods on a frequency grid, with and without a prior; it also
+compares the window's alias spacings with the large separation, builds a toy of instrumental systematics,
+and times each method. Study 04 runs the three methods on \mcNtotal\ toy stars and scores the recovery.
+
+\subsection{The methods, and what each assumes}\label{sec:a03_methods}
 
 All methods below compute a score on a grid of trial frequencies with spacing $1/(5T)$, from
 $10^{-3}$ to $0.4$\,d$^{-1}$ ($\approx$\nFreq\ points), and take the maximum. They differ in the model
@@ -23,32 +55,124 @@ $\log L(\nu) = \tfrac12[\chi^2_0-\chi^2(\nu)]$. It is exact and fast (\costLSms\
 NUFFT-based \code{nifty-ls} is faster still), and it is the right tool for coherent pulsators. For a
 stochastic mode it is misspecified: whatever the sinusoid does not fit is treated as white noise, so
 the likelihood differences are absurdly large (hundreds) and its peaks are sharp and overconfident
-(Fig.~\ref{fig:onestar}, top). Prewhitening (fit, subtract, repeat) extends it to several modes.
+(Fig.~\ref{fig:a03_onestar}, top). Prewhitening (fit, subtract, repeat) extends it to several modes.
 
 \paragraph{2. GP, one damped oscillator.} A celerite SHO kernel at the trial frequency, with $Q$
 profiled over $\{5,20,80\}$ and the variance set from the data. This is the correct model for one
 stochastically excited mode: the likelihood accounts exactly for the irregular sampling and for the
 mode's finite coherence. ``Aliasing'' does not exist inside a likelihood, but the data remain
-ambiguous, so the likelihood surface is multimodal (Fig.~\ref{fig:onestar}, middle). Its key property
+ambiguous, so the likelihood surface is multimodal (Fig.~\ref{fig:a03_onestar}, middle). Its key property
 is calibration: competing peaks differ by a few units of $\log L$, which is what makes priors usable.
 
 \paragraph{3. GP, seismic template.} The kernel is the whole solar-like pattern for a trial $\numax$:
 SHO modes at $\numax$ and $\numax\pm\Delta\nu(\numax)$ from the scaling relation (amplitude ratios
 0.7), plus a granulation term at the Kallinger et al.~(2014) frequency. This bakes physics into the
 covariance: a window alias produces a spacing that does not match $\Delta\nu(\numax)$, except near the
-crossings of Fig.~\ref{fig:aliasdnu}, so it is penalised. Cost: \costEvalGPSus\,$\mu$s per likelihood,
+crossings of Fig.~\ref{fig:a03_aliasdnu}, so it is penalised. Cost: \costEvalGPSus\,$\mu$s per likelihood,
 \costGPSs\,s per star.
 
 \paragraph{4. Priors on $\numax$.} Given $L$ and $T_{\rm eff}$ from Gaia (parallax, $G$, BP/RP
-spectra), Eq.~\eqref{eq:scaling} with $R^2\propto L/T_{\rm eff}^4$ predicts
+spectra), the scaling relations (model book, Eq.~\eqref{M-eq:scaling}) with $R^2\propto L/T_{\rm eff}^4$ predict
 \begin{equation}
 \numax\propto \frac{M\,T_{\rm eff}^{3.5}}{L}.
+\label{eq:a03_numaxprior}
 \end{equation}
 The unknown mass (0.8--2\,$M_\odot$ for most giants) dominates the error, so $\sigma(\log\numax)
 \approx0.1$--0.2\,dex is realistic. A prior multiplies the likelihood grid; it costs nothing, and it
 can even \emph{reduce} cost by restricting the grid. Other priors: the population distribution of
-$\numax$ (learned hierarchically, see the first note), amplitude--$\numax$ and Q--$\numax$ relations,
-and consistency between $G$, BP and RP amplitudes.
+$\numax$ (learned hierarchically, Chapter~\ref{ch:a04_hierarchical}), amplitude--$\numax$ and Q--$\numax$
+relations, and consistency between $G$, BP and RP amplitudes.
+
+\subsection{The Monte Carlo (study 04)}
+
+\begin{assume}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Toy solar-like luminous giants: $1/\numax$ log-uniform in 5--500\,d; three radial modes at
+      $\numax$ and $\numax\pm\Delta\nu$ with rms ratios $(0.7,1,0.7)$; $\Delta\nu$ from the scaling
+      relation with 5\% (0.02\,dex) star-to-star scatter; $Q$ log-uniform in 5--100 (the same for the
+      three modes); granulation with rms 0.5 of the central mode. No $\ell=1,2$ modes.
+\item S/N = rms of the central mode / per-transit white noise, from 1 to 16.
+\item Epochs from the nominal-scanning-law simulator of study 01 (Chapter~\ref{ch:a01_sampling}), at random
+      longitudes for five latitudes: ecliptic ($\beta=0^\circ$), mid latitude ($20^\circ$), coverage ridge
+      ($45^\circ$), high latitude ($70^\circ$) and an LMC-like cap ($-85^\circ$); \mcNstar\ stars per latitude
+      and S/N (\mcNtotal\ in total).
+\item Prior centres are drawn as $\numax\times10^{\mathcal N(0,s)}$, so a prior of width $s$ is
+      correctly calibrated but never exactly right.
+\item The template GP uses the true amplitude ratios and scaling relation (but not the true $\Delta\nu$
+      scatter or $Q$), so it is optimistic about model correctness.
+\end{itemize}
+\end{assume}
+
+\paragraph{Metrics.} \emph{Coarse}: $|\hat\nu-\numax|<1.5\,\Delta\nu$, i.e.\ $\numax$ located within
+the mode envelope (picking a side mode counts, because stochastic excitation often makes a side mode
+the tallest). \emph{Fine}: $\hat\nu$ additionally lies on a true mode, within its half-linewidth
+$\nu/2Q$ or $2/T$. Only the fine metric measures something a prior cannot supply on its own.
+
+\paragraph{Reproducing.} \code{python studies/\allowbreak{}03\_single\_star\_methods.py \&\& python
+studies/\allowbreak{}04\_single\_star\_recovery.py} (about 10 minutes on 16 cores; the Monte Carlo is cached in
+\code{data/\allowbreak{}seismo\_mc.pkl}).
+
+%======================================================================
+\section{Results}\label{sec:a03_results}
+
+\subsection{The Gaia window seen by an asteroseismologist}\label{sec:a03_window}
+
+\paragraph{Where a star is on the sky matters.} Study 01 explains the scanning geometry in detail
+(Chapter~\ref{ch:a01_sampling}; Figs.~\ref{M-fig:sky} and~\ref{M-fig:geometry} in the model book); the
+essentials for one star are:
+\begin{itemize}[itemsep=2pt]
+\item Gaia's spin axis is always $45^\circ$ from the Sun, so a star is observed only when the
+      Sun--star angle is between $45^\circ$ and $135^\circ$.
+\item \textbf{Ecliptic} ($|\beta|<45^\circ$): unobservable for about half of each year; $\sim$\nEcl\
+      transits grouped in $\approx6$ passages per year, with seasonal gaps of 100--200\,d.
+\item \textbf{Coverage ridge} ($|\beta|\approx45^\circ$): stars graze the scan circle; $\sim$\nRidge\
+      transits, $\approx11$ passages per year with long bursts. The best place for seismology.
+\item \textbf{High latitude and the LMC} ($|\beta|>45^\circ$): observable all year, $\approx11$
+      short passages per year, very regular 31.5-day revisits, hence a strong alias at
+      $2/63$\,d$^{-1}=0.37\uHz$ (\sideLMC\ of the main peak for the LMC).
+\end{itemize}
+For variability on time scales of days or longer, the transits within a passage are nearly redundant:
+\emph{passages}, not transits, carry the information.
+
+\paragraph{Alias spacings versus the large separation.} Window sidelobes copy power from a true frequency
+$\nu$ to $\nu\pm\delta$, for the alias spacings $\delta = 1/{\rm yr}$, $1/63$\,d (precession) and
+$2/63$\,d (31.5-day revisits). For seismology the dangerous case is $\delta\approx\Delta\nu$: a single
+mode plus its alias then looks like two modes one radial order apart. Figure~\ref{fig:a03_aliasdnu} shows
+that this happens at $\numax\approx\numaxCrossPrec\uHz$ (period $\approx\PCrossPrec$\,d) for the
+precession alias, and at $\numax\approx\numaxCrossTwoPrec\uHz$ (period $\approx\PCrossTwoPrec$\,d) for the
+31.5-day alias, which dominates at high latitude. Any $\Delta\nu$ measurement near these $\numax$ needs
+care. (The explanation now lives in the model book, Sec.~\ref{M-sec:aliasdnu}.)
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.7\textwidth]{s03_alias_vs_dnu.pdf}
+\caption{The large separation against $\numax$ (blue, $\pm10\%$ band), compared with the spacings of
+the main window aliases and with the DR4 resolution. Dots mark where an alias spacing equals
+$\Delta\nu$.}
+\label{fig:a03_aliasdnu}
+\end{figure}
+
+\paragraph{What the periodogram shows.} Figure~\ref{fig:a03_kvg} takes one luminous giant ($\numax=1\uHz$,
+$Q=30$, three radial modes plus granulation) and compares its true spectrum with the \emph{expected}
+periodogram under Gaia sampling, i.e.\ the true spectrum convolved with the window plus noise. Even
+averaged over infinitely many realisations, the Gaia periodogram is nearly flat: the modes stand only
+$\sim$1.5--2$\times$ above a floor made of the star's own leaked variance. A single realisation (orange)
+adds $\chi^2_2$ scatter, and its highest peak is usually not a mode. More photons do not help, because the
+floor is signal, not noise.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{s04_kepler_vs_gaia.pdf}
+\caption{One luminous giant (S/N\,=\,4 per transit). (a) True spectrum, close to what a long continuous
+light curve would give. (b--d) Gaia DR4 periodograms at three sky positions: expected (black) and one
+realisation (orange). Dotted: true mode frequencies.}
+\label{fig:a03_kvg}
+\end{figure}
+
+\subsection{One star, three likelihoods}
+Figure~\ref{fig:a03_onestar} shows the three methods of Sec.~\ref{sec:a03_methods} on one star at two sky
+positions. The periodogram is a single overconfident spike; the two GP surfaces are broad and multimodal, with
+competing peaks within a few units of $\log L$, which is where a prior can act.
 
 \begin{figure}[!htbp]
 \centering
@@ -58,6 +182,292 @@ latitude (right): $\log L$ against trial $\numax$ for the three methods (blue), 
 prior centred 0.08\,dex off the truth (red dashed; triangle = maximum). Dotted: the three true modes.
 The periodogram is a single overconfident spike; the GP surfaces are broad and multimodal within a
 few units of $\log L$, where a prior can act.}
-\label{fig:onestar}
+\label{fig:a03_onestar}
 \end{figure}
 
+\subsection{What can be recovered per star (S/N\,=\,4)}
+
+\begin{table}[!htbp]
+\centering
+\small
+\input{../seismo_table.tex}
+\caption{Percentage of stars recovered at S/N\,=\,4, coarse / fine metric. The last two rows use the
+prior centre as the estimate, with no data: the baseline any data-driven method must beat.}
+\label{tab:a03_results}
+\end{table}
+
+Table~\ref{tab:a03_results} and Fig.~\ref{fig:a03_period}:
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{The periodogram fails half the time} (\succLSEcl\% coarse on the ecliptic), almost
+      independently of S/N (Fig.~\ref{fig:a03_snr}; \succLSSNRsixteenEcl\% at S/N\,=\,16). Its failures are
+      not discrete aliases: on the ecliptic \farHighLSEcl\% of its picks are more than $0.8\uHz$ above every
+      true mode (Fig.~\ref{fig:a03_offsets}), i.e.\ the leaked-variance floor of Fig.~\ref{fig:a03_kvg}.
+\item \textbf{Modelling the covariance helps most.} One SHO mode reaches \succGPEcl\%; the seismic
+      template \succGPSEcl\% on the ecliptic and \succGPSRidge\% on the ridge, with \onModeGPSEcl\% of
+      picks within $0.1\uHz$ of a true mode (\onModeLSEcl\% for the periodogram).
+\item \textbf{Sky position matters as much as the method.} The ridge is nearly solved by the
+      template GP alone (\succGPSRidge\% coarse, 90\% fine). High-latitude and LMC-like stars lose
+      most to the 31.5-day alias with the one-mode GP (\succGPHigh\% and \succGPCap\%) and gain most
+      from the template (\succGPSHigh\% and \succGPSCap\%).
+\item \textbf{Period dependence} (Fig.~\ref{fig:a03_period}). Short periods (5--20\,d, $\numax\approx
+      0.6$--$2\uHz$) are the hardest: many more cycles fall between passages, and this range contains
+      the $\Delta\nu$--alias crossings. Above $\sim150$\,d the GP methods succeed, but so does a 0.1\,dex
+      prior alone: the baseline covers too few cycles for the data to locate a mode better than the
+      prior.
+\end{enumerate}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{m01_recovery_vs_period.pdf}
+\caption{Fraction of stars whose estimate lies on a true mode (fine metric), against period
+$1/\numax$, at S/N\,=\,4. Black dashed: a 0.1\,dex prior alone, no data. Dotted vertical line: where
+the 31.5-day alias spacing equals $\Delta\nu$.}
+\label{fig:a03_period}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{m02_alias_offsets.pdf}
+\caption{Offset of the estimate from the nearest true mode (clipped at $\pm0.8\uHz$), for the
+periodogram (top) and the template GP (bottom), on the ecliptic and in the LMC-like cap. Red dotted:
+$\pm1/63$ and $\pm2/63$\,d$^{-1}$; orange dashed: $\pm1$/yr. The periodogram's failures pile up far
+from any mode (right edge), not at the alias spacings.}
+\label{fig:a03_offsets}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{m03_recovery_vs_snr.pdf}
+\caption{Coarse recovery against S/N per transit for the periodogram, the template GP and the template
+GP with a 0.2\,dex prior. The periodogram is flat: its limitation is the model, not the noise.}
+\label{fig:a03_snr}
+\end{figure}
+
+\subsection{How much can a prior buy?}
+Figure~\ref{fig:a03_prior} varies the prior width, reusing the same likelihood grids (applying a new prior
+costs nothing).
+\begin{itemize}[itemsep=2pt]
+\item With the template GP, any prior helps and the posterior is never worse than the prior alone. A
+      0.2\,dex prior lifts the coarse success from \succGPSEcl\% to \succPriorTwoEcl\% on the
+      ecliptic (prior alone: \succAloneTwoEcl\%), and from \succGPSCap\% to \succPriorTwoCap\% in the
+      LMC-like cap; a 0.1\,dex prior reaches \succPriorOneEcl\% on the ecliptic.
+\item With the periodogram, a 0.1\,dex prior gives \succLSPriorOneEcl\% on the ecliptic,
+      \emph{worse than the \succAloneOneEcl\% of the prior alone}. Its overconfident spikes ($\Delta\log
+      L\sim10^2$) override any reasonable prior. Priors are only as useful as the likelihood is
+      calibrated.
+\item A prior as broad as the population range (5--500\,d) adds nothing (\succPopPriorEcl\% vs
+      \succGPSEcl\%): the useful priors are star-specific. Population information enters properly
+      through a hierarchical model, which effectively narrows the prior using stars with similar
+      luminosity and colour.
+\item Below $\sim$0.05\,dex the prior alone recovers $\numax$ to the coarse tolerance; the data's
+      contribution is then the mode frequency itself (fine metric) and $\Delta\nu$.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{m04_recovery_vs_prior.pdf}
+\caption{Coarse recovery against the width of a log-normal $\numax$ prior, at S/N\,=\,4, for the
+periodogram (left) and the template GP (right). Black dashed: the prior alone. Squares: no prior;
+open diamonds: a log-uniform prior over the population range.}
+\label{fig:a03_prior}
+\end{figure}
+
+\subsection{The large separation}
+Once $\numax$ is located (template GP with a 0.2\,dex prior), we estimate $\Delta\nu$ three ways
+(Fig.~\ref{fig:a03_dnu}): the highest residual periodogram peak after prewhitening the first mode; the
+same restricted to $[0.6,1.6]\times\Delta\nu(\hat\nu_{\max})$ (a scaling-relation window); and a 1D
+scan of the template's $\Delta\nu$ at fixed $\hat\nu_{\max}$ (\costDnums\,ms per star). The scan
+recovers $\Delta\nu$ to 10\% for \dnuGPEclFour\% (ecliptic) to \dnuGPRidgeFour\% (ridge) of stars at
+S/N\,=\,4, against \dnuGlobEclFour--\dnuGlobRidgeFour\% for global prewhitening. Quadrupling the S/N
+barely changes this: the limit is again the sampling. Combined with $\numax$ and $T_{\rm eff}$, this
+gives scaling-relation masses and radii (model book, Eq.~\eqref{M-eq:scaling}) for a substantial fraction of luminous
+giants, with errors to be quantified.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{m05_dnu_recovery.pdf}
+\caption{Fraction of stars with $\Delta\nu$ recovered to 10\%, at S/N\,=\,4 (bars) and 16 (black
+ticks), for prewhitening (global and within a scaling window) and for the template $\Delta\nu$ scan.}
+\label{fig:a03_dnu}
+\end{figure}
+
+\subsection{Systematics}\label{sec:a03_sys}
+
+Gaia photometry has instrumental signals that the scanning law turns into periodicities: offsets
+between the two fields of view, scan-angle-dependent flux for sources with close neighbours or extended
+structure, calibration changes with time (e.g.\ around decontamination events), magnitude-dependent
+gating, and crowding (bulge, LMC). Spurious periods tied to the scanning law are documented for DR3.
+Because they are sampled by the same scanning law, these signals have frequencies set by the
+precession and the Sun's motion, i.e.\ exactly the long-period-variable range.
+
+The natural fix is to put them in the model. Linear systematics (per-FoV offsets, $\cos2\psi$ and
+$\sin2\psi$ in the scan angle $\psi$) enter as regressors whose amplitudes are marginalised:
+analytically in the least-squares fit, or as a low-rank term $C\to C+X\Lambda X^{\sf T}$ in the GP (a
+Woodbury update, cheap for a handful of columns). Slow calibration drifts can be an extra long-timescale
+GP term; outliers call for a Student-$t$ likelihood. Figure~\ref{fig:a03_sys} shows the linear case: a
+scan-angle term of amplitude $2\sigma$ and FoV offsets of $\pm1\sigma$ ($\sigma$ the per-transit noise),
+against a long-lived 15-day mode of rms $1.4\sigma$, create peaks at 23--77\,d that rival the real
+mode; marginalising them recovers the clean result.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{s06_systematics.pdf}
+\caption{Mid-latitude star, $n=\sysN$. (a) Systematics plus noise alone produce strong spurious peaks
+near $0.15$--$0.5\uHz$. (b) A long-lived mode at 15\,d (dotted) plus systematics, plain fit. (c) The
+same, with FoV offsets and $\cos2\psi$, $\sin2\psi$ marginalised. (d) Reference without systematics.
+Triangle: highest peak.}
+\label{fig:a03_sys}
+\end{figure}
+
+\begin{takeaway}
+Systematics must be modelled jointly with the star, not removed beforehand: their frequencies overlap
+the signal's, and the marginalisation costs a few extra columns. The colour channels help too: a
+pulsation has a known BP/RP amplitude ratio, most instrumental terms do not.
+\end{takeaway}
+
+\subsection{Cost}\label{sec:a03_cost}
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+step (one core, $n\approx60$, \nFreq\ frequencies) & per star & $10^8$ stars & $2\times10^9$ stars \\
+\midrule
+periodogram (least squares grid) & \costLSms\,ms & \cpuhLSeEight\ CPU-h & \cpuhLSbillion\ CPU-h \\
+GP, one SHO mode, full grid ($3\times$\nFreq\ likelihoods) & \costGPs\,s & & \\
+GP, seismic template, full grid & \costGPSs\,s & \cpuhGPSeEight\ CPU-h & \cpuhGPSbillion\ CPU-h \\
+$\Delta\nu$ scan (template, $3\times51$ likelihoods) & \costDnums\,ms & & \\
+\bottomrule
+\end{tabular}
+\caption{Measured single-core costs (Apple M5 Max, Python, \code{celerite2}). One template likelihood
+costs \costEvalGPSus\,$\mu$s, one SHO likelihood \costEvalGPus\,$\mu$s.}
+\label{tab:a03_cost}
+\end{table}
+
+\begin{itemize}[itemsep=2pt]
+\item At Gaia sizes ($n\approx60$) \code{celerite2} and a dense Cholesky cost the same ($\approx$\,20\,$\mu$s
+      each); both are dominated by Python overhead, not arithmetic. celerite's $O(n)$ scaling matters
+      for Roman ($n\sim10^4$: 0.7\,ms per likelihood against $\sim$1\,s dense), not for Gaia.
+\item The real cost is the \emph{search}: the likelihood is multimodal in frequency, so it must be
+      evaluated on a $\sim$$10^3$--$10^4$-point grid per star. Brute force with the template GP is
+      $\sim$\cpuhGPSeEight\ CPU-hours for $10^8$ stars: about half a day on 1000 cores.
+\item This shrinks a lot with a staged pipeline: (i) the periodogram on the full grid (ms) as a
+      pre-filter; (ii) the GP only within $\pm3\sigma$ of the prior and around the top periodogram
+      candidates; (iii) batched likelihoods (JAX or C++ over many stars and frequencies), which should
+      remove most of the per-call overhead.
+\item Priors and hierarchical reweighting are free: store each star's $\log L$ grid ($\sim$\nFreq\
+      floats) once; any prior, including one learned from the population, is applied by adding it.
+\end{itemize}
+
+\begin{takeaway}
+celerite is fast enough that compute is not the bottleneck: even the brute-force template search over
+$10^8$ stars is affordable. The binding constraint is the information in 60 sparse epochs, which is
+why the model (seismic template) and the priors matter far more than the speed of the solver.
+\end{takeaway}
+
+%======================================================================
+\section{Discussion}\label{sec:a03_discussion}
+
+\paragraph{What the results mean.} The limit is sampling, not resolution, and not photons. The window leaks a
+stochastic star's own variance over the whole spectrum, so the periodogram's floor is signal: its success
+does not move between S/N\,=\,4 and 16, and its failures are not at the alias spacings but far from every
+mode. A likelihood that models the covariance (one SHO, then the template) wins most of the ground the
+periodogram loses; the template wins the rest where an alias does not mimic $\Delta\nu$. Where on the sky a
+star is matters as much as the method: the ridge is nearly solved, the high-latitude and LMC-like positions
+are the hardest because of the 31.5-day alias.
+
+\paragraph{What surprised us.} That a good prior can make a method \emph{worse} than the prior alone: with the
+periodogram, a correct 0.1\,dex prior is overridden by spikes of $\Delta\log L\sim10^2$. Calibration of the
+likelihood, not its sharpness, is what lets prior information in. And that at long periods ($\gtrsim150$\,d)
+a 0.1\,dex prior alone does as well as the data: the baseline covers too few cycles.
+
+\paragraph{What the study did not test, or flattered.} All experiments here draw the data from the model
+the inference assumes. The caveats, as recorded at the time:
+\begin{enumerate}[itemsep=2pt]
+\item Epochs from the analytic nominal scanning law with DR3 gaps and 20\% transit loss (study 01);
+      real DR4 epochs will differ in detail.
+\item Illustrative noise model $\sigma(G)$ and approximate class ranges in the model book's Fig.~\ref{M-fig:landscape}.
+\item Toy luminous giants: radial modes only, equal $Q$, fixed amplitude ratios, granulation tied to
+      $\numax$; the template GP matches this structure, which flatters it.
+\item Variance of the GP fixed to the data's excess variance; $Q$ profiled over three values; no
+      optimisation of amplitudes. A full fit can only improve the GP results.
+\item Success metrics are coarse (within $1.5\Delta\nu$) or fine (on a mode, within its half-linewidth
+      or $2/T$); precision on the recovered frequency is not yet quantified.
+\item Synthetic spectra in the model book's Fig.~\ref{M-fig:kepler} use literature scaling relations for the envelope width,
+      granulation and $\Delta\nu$, with illustrative amplitudes.
+\end{enumerate}
+The fourth caveat turned out to cut the other way once the data were richer than the model. What happens
+then (instrumental systematics, misestimated errors, outliers, other variability classes) became study 07
+(Chapter~\ref{ch:a06_misspecification}; the pointer was added to the note on 2026-11-09). In short:
+underestimated errors and row outliers do the most damage, blends put false peaks at the scanning-law
+frequencies inside the $\numax$ range, a shared calibration drift fakes low-$\numax$ detections, and the
+template GP is the most fragile method because its amplitude is set by the excess variance. The systematics
+toy of Sec.~\ref{sec:a03_sys} is a single star with the inference's own regressors; it shows that
+marginalisation works, not which systematics Gaia has.
+
+\paragraph{From single stars back to the population.} Study 02 showed that a population spectrum is well
+constrained even when no single star is. For seismology, the two views meet in a hierarchical model: each
+star has $(\numax,\Delta\nu,Q,A)$ with a likelihood grid computed once; the population model (e.g.\ the
+distribution of $\numax$ at given luminosity and colour, the $\Delta\nu$--$\numax$ relation and its scatter,
+amplitude and linewidth relations) acts as the prior and is fitted to all stars together. Gaia's numbers make
+ensemble quantities measurable even where individual stars are ambiguous: the mean $\Delta\nu$--$\numax$
+relation and $\epsilon$ of luminous giants, its dependence on metallicity, and mode linewidths as a function
+of luminosity, using the diversity of windows across the sky to break the aliases of any one position.
+
+%======================================================================
+\section{Consequences}\label{sec:a03_consequences}
+
+\paragraph{Recommended at the time.} The note ended with these recommendations and next steps:
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Use a GP likelihood with a seismic template} as the core per-star model for solar-like
+      giants; keep the (NUFFT) periodogram as the pre-filter and for coherent pulsators.
+\item \textbf{Always attach a star-specific $\numax$ prior} from Gaia $L$ and $T_{\rm eff}$, and keep the
+      likelihood grids so priors can be updated hierarchically.
+\item \textbf{Model systematics jointly}: per-FoV offsets and scan-angle terms as marginalised
+      regressors; slow drifts as a GP term; robust likelihood; BP/RP consistency.
+\item \textbf{Report per-star posteriors, not point estimates}: multimodality is intrinsic, and the
+      population analysis needs the full grid.
+\item Next experiments: real GOST/commanded-law epochs and DR3 epoch photometry of known Kepler or OGLE
+      luminous giants as ground truth; $\ell=1,2$ modes and realistic amplitude--$\numax$ relations;
+      a joint ($\numax$, $\Delta\nu$) grid; a batched (JAX) implementation and its throughput.
+\end{enumerate}
+
+\subsection*{What became of them}
+\begin{decision}{the template GP and stored likelihoods (before 2026-11-07)}
+The seismic-template GP became the per-star likelihood, and its grids the input of the hierarchical prior:
+the joint $(\numax,\Delta\nu)$ grid was built at once in study 05 (Chapter~\ref{ch:a04_hierarchical}). The
+template is now the solar-like class of the model (model book, Sec.~\ref{M-sec:solar}); the periodogram survives only as
+a diagnostic. Keeping the likelihood grids became M2 D1 (deferred to M5, 2026-11-08) and then M5 D7
+(2026-11-10): a \code{LikelihoodGrid} per star and class, per-cell likelihood and prior mass kept apart so any
+prior reweights without refitting (model book, Sec.~\ref{M-sec:grid}). Reporting posteriors rather than points is the
+same decision.
+\end{decision}
+
+\begin{decision}{systematics in the model, not removed (2026-11-08 to 2026-11-09)}
+The systematics toy was the starting point of M4 D3 (2026-11-08): systematics are functions of the instrument
+state, never of frequency, with scan-angle harmonics per FoV for blends and a shared calibration drift as a
+population node. Study 07 then measured what breaks, and the remedies (error scale and jitter, the outlier
+mixture rather than Student-$t$ alone, blend harmonics, the drift as an instrument term) were decided
+2026-11-09 (DP1--DP3, DP6; Chapters~\ref{ch:a06_misspecification} to~\ref{ch:a10_drift}). The columns as built
+are in the model book's Chapter~\ref{M-ch:b3_noise}, their marginalisation by Woodbury in Sec.~\ref{M-sec:nuisance}.
+\end{decision}
+
+\begin{decision}{$Q$ (2026-11-09)}
+Here $Q$ was profiled over a few values. On 2026-11-09 it became a parameter inferred inside the template,
+marginalised on a grid with a population prior (DP4), not taken from a one-mode fit.
+\end{decision}
+
+\begin{decision}{the staged pipeline (2026-11-09, retired 2026-11-10)}
+The cost section's staged search (cheap pre-filter, then the expensive likelihood around the candidates)
+became M5 D4, the screen and refine (accepted 2026-11-09, measured in study 08,
+Chapter~\ref{ch:a07_likelihood_cost}). It was retired by M5 D11 (2026-11-10) when
+the likelihood moved to JAX and full grids on GPU, the batched implementation this note had listed as a
+next step (model book, Sec.~\ref{M-sec:jax} and Chapter~\ref{M-ch:b7_pipeline}).
+\end{decision}
+
+The code of these two studies (\code{sinusoid\_likelihood}, \code{gaussian\_process\_likelihood},
+\code{nuisance\_regressors}, the Monte Carlo of \code{validation/\allowbreak{}monte\_carlo}) is the pre-evidence pipeline. It
+still sits next to the new code; whether it is frozen with studies 01--11 in a \code{legacy/\allowbreak{}} subpackage or
+retired is a refactor proposed in M6 (2026-11-11). The real-data next steps (DR3 epochs of known Kepler or OGLE
+giants as ground truth, $\ell=1,2$ modes) are still open (Chapter~\ref{ch:a16_open}).

@@ -132,10 +132,11 @@ section records what is unclear, and the fixes become tasks (separate commits, m
   studies); both build.
 - [x] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review. The model book records
   the model as used; open questions and planned methods moved to a lab-notebook chapter A16 (2026-11-11).
-- [ ] M6.3 Track A, chapter by chapter (A0 → A14), each: move, write the "why at the time" from the
-  design docs, PLAN and the studies' docstrings, link the decisions.
-- [ ] M6.4 The old notes moved to `notes/archive/` once fully mapped; module docstrings' `Reference:` lines,
-  README and CLAUDE.md point to the two books.
+- [x] M6.3 Track A, chapter by chapter (A0 → A16), each: move, write the "why at the time" from the
+  design docs, PLAN and the studies' docstrings, link the decisions; appendix of every decision (2026-11-11).
+- [x] M6.4 The old notes moved to `notes/archive/` once fully mapped; module docstrings' `Reference:` lines,
+  README and CLAUDE.md point to the two books (2026-11-11). Chapters are numbered B0–B7 and A0–A16 so
+  cross-references say which book.
 - [ ] M6.5 Code refactors found in M6.2, as their own tasks.
 
 The MkDocs site of the old M6 plan (API reference from the docstrings) is kept for later; the two books

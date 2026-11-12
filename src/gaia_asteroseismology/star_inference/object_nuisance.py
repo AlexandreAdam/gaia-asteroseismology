@@ -56,7 +56,7 @@ code                math        meaning
 ``drift_scale``     —           prior rms of the drift [relative flux]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 3, "The object level: the columns of every star".
+Reference: the model and the code (notes/model), Chapter B3, "The object level: the columns of every star".
 """
 from __future__ import annotations
 

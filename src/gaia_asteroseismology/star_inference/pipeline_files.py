@@ -33,7 +33,7 @@ code                math        meaning
 ``start``, ``count``  —         a star's rows in a class's ragged cell table
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 7, "The outputs"; design M5, D7 and D8.
+Reference: the model and the code (notes/model), Chapter B7, "The outputs"; design M5, D7 and D8.
 """
 from __future__ import annotations
 

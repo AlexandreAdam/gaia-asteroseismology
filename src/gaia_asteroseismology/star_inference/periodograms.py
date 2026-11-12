@@ -26,7 +26,7 @@ code                math        meaning
 ``eps``             —           NUFFT relative precision
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "The spectral window"; the lab notebook (notes/lab_notebook), Chapter 3.
+Reference: the model and the code (notes/model), Chapter B1, "The spectral window"; the lab notebook (notes/lab_notebook), Chapter A3.
 """
 from __future__ import annotations
 

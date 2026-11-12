@@ -1,27 +1,61 @@
 \chapter{Checking the evidences (study 13)}\label{ch:a12_evidence_checks}
 
-\begin{todo}
-Are the grid evidences the integrals they claim to be? The \(\nu_{\max}\) tail; the review that led to D12.
+On 2026-11-11 the grid evidences of M5.4e were checked against brute force for the first time. The first star
+through nested sampling failed by 20 nats, for a reason the grid had listed as an approximation: the outlier tail
+of the $\numax$ prior. The tail was added the same morning; the review of grid errors that followed replaced the
+grid by importance sampling (design D12) before any other check was run. The evidences as they are computed now
+are in Chapter~\ref{M-ch:b5_evidence}.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item evidence §7--8
-\end{itemize}
-\textbf{Studies:} 13
-\end{todo}
+%======================================================================
+\section{Why, at the time}\label{sec:a12_why}
 
-% moved from chapter B5 (M6.2): archive/evidence.tex §7 and §8.3, §8.5 (checks, the tail, the options, the decision), verbatim; edited when this chapter is written
-\section{Checks: are the evidences right?}\label{sec:checks}
+By the evening of 2026-11-10 every class had its evidence on a grid (M5.4e, Chapter~\ref{ch:a11_space_of_models}):
+cells with prior masses, the amplitude integrated by Laplace in each cell, the likelihood in JAX, full grids on GPU
+(Sec.~\ref{M-sec:integration}). Each step was either exact or an approximation with a check attached: the nuisance
+columns and the three bands exact against dense matrices (M5.1), the outlier mixture an EM lower bound checked
+against brute-force sums (M5.2), the amplitude's Laplace step within 0.05 nats of a dense quadrature on a few cells.
+The grids themselves were a quadrature, exact only where the likelihood is nearly constant across a cell, and
+truncated at each prior's grid. M5.4e named two points to watch: coherent peaks are narrower than the $1/2T$
+frequency step at high signal-to-noise; and the $\numax$ prior's outlier tail is truncated at $\pm4$ core widths.
 
-Every approximation in Sec.~\ref{sec:integration} is checked against a more brute-force computation (M5.4f,
-DP13; study 13): the amplitude's Laplace approximation against a dense quadrature in $\ln\sigma$; the grids
-against grids refined in every direction; the $\numax$ range against a wider one; and the whole integral
-against nested sampling (dynesty) over the continuous parameters with the same priors and the same
-likelihood. The stars: a self-challenge set drawn from the inference's own model, and five targeted stars
-(a strong coherent mode, red noise, a weak mode, a solar-like star at high $\numax$, a mode with outliers).
-So far one star has been through nested sampling; its first result changed the grid.
+DP13 (approximate evidences of unequal quality: grid limits, the $Q$ grid, compression, EM bounds) asked for
+brute-force evidences on a subset, and grids extended to cover each class's prior support, before the evidences
+feed the population fit. That was task M5.4f, the last of M5.4: the pipeline end to end (M5.5) waited on it.
 
-\subsection{The $\numax$ tail: the first check failed}\label{sec:tail}
+%======================================================================
+\section{What we did}\label{sec:a12_what}
+
+Every approximation in the evidences (Sec.~\ref{M-sec:integration}) is checked against a more brute-force
+computation (M5.4f, DP13; \code{studies/\allowbreak{}13\_evidence\_checks.py}):
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{amplitude}: the Laplace approximation in $\ln\sigma$ against a dense quadrature in $\ln\sigma$ (301 points),
+  on the 32 most probable and 32 random cells; for the outlier star the quadrature re-runs the EM at every
+  amplitude, so it also checks holding the outlier weights fixed per cell;
+\item \textbf{resolution}: $\log\Z$ on the default grids and on grids refined in every direction (one mode: linewidth
+  step $0.3\to0.15$, frequency step halved; solar-like: $\ln\numax$ steps halved in the core and the tail, linewidth
+  ratios $6\to12$, $\Delta\nu$ factors $5\to9$);
+\item \textbf{coverage}: the solar-like $\numax$ range against a wider one;
+\item \textbf{the whole integral}: nested sampling (dynesty, static, 500 live points, $\Delta\log\Z=0.05$) over the
+  continuous parameters with the same priors and the same JAX likelihood (the EM at every call), the solar-like
+  prior conditioned on every mode at a positive frequency, as the grid is.
+\end{enumerate}
+The stars: a self-challenge set drawn from the inference's own model (12 stars: Gaussian noise, FoV offsets,
+the three classes from their default priors), and five targeted stars where the approximations are most at risk:
+a strong coherent mode (its peak narrower than the $1/2T$ frequency step), red noise near the $\nu=0$ edge, a weak
+mode, a solar-like star at high $\numax$, and a mode with outliers.
+
+So far one star has been through nested sampling (the strong coherent one); its first result changed the grid. On
+that star the study then adds a diagnostic of the $\numax$ tail (figure e02): the solar-like likelihood as a
+function of $\numax$, averaged over the other cell parameters with their prior masses,
+\begin{equation}
+\ell(\numax)=\log\sum_{c,\Gamma}w(c,\Gamma)\,\mathcal{L}(\numax,c,\Gamma)-\log\sum_{c,\Gamma}w(c,\Gamma),
+\end{equation}
+on the whole prior range and, in a narrow window around its peak, at a step of 0.0005 in $\ln\numax$; and the
+solar-like $\log\Z$ for the tail truncated (the first version of the grid) and for tail steps 0.005--0.05, against
+nested sampling on the same star.
+
+%======================================================================
+\section{Results: the $\numax$ tail, the first check failed}\label{sec:a12_tail}
 
 \begin{figure}[!htbp]
 \centering
@@ -30,7 +64,7 @@ So far one star has been through nested sampling; its first result changed the g
 (a) Across $\numax$: the prior, the likelihood, and their product, the integrand of the evidence. (b) The
 likelihood's main peak, and the points at which grids with tail steps 0.01, 0.02 and 0.05 evaluate it.
 (c) Each grid's solar-like $\log\Z$ minus nested sampling's. Reading guide in the text.}
-\label{fig:tail}
+\label{fig:a12_tail}
 \end{figure}
 
 \paragraph{What happened.} The star has a single coherent mode at 0.0437\,d$^{-1}$ (0.51\uHz) at five times the
@@ -46,13 +80,13 @@ own maximum is 0; only their shapes matter.
 \item \textbf{(a)} The horizontal axis is $\numax$, the parameter the grid steps along; the other parameters
   ($c$, $\Gamma$, $\sigma$) are averaged with their prior weights. \emph{Orange, the prior}: a bump where the
   star's luminosity predicts $\numax$ (the core, 0.04\uHz), sitting on a broad plateau (the outlier
-  component), 5 nats below the bump and falling slowly: at the star's mode it is 6.7 nats below the bump. \emph{Blue, the likelihood}: how well a solar-like
-  spectrum at that $\numax$ explains the light curve. It is highest at 0.51\uHz, where the comb's central mode
-  sits on the star's mode; the side peaks (0.4 and 0.7\uHz) are where a neighbouring mode of the comb
-  ($\numax\pm c\,\Delta\nu$) sits on it instead. Inside the old grid it is more than 20 nats lower. \emph{Black, prior
-  $\times$ likelihood}: the evidence is the area under this curve (on a linear scale). It follows the likelihood,
-  because the prior is nearly flat outside the core; its area is almost all in the peaks at 0.4--0.7\uHz. The
-  grey band, the old grid, holds a part $\approx e^{-20}$ of it.
+  component), 5 nats below the bump and falling slowly: at the star's mode it is 6.7 nats below the bump.
+  \emph{Blue, the likelihood}: how well a solar-like spectrum at that $\numax$ explains the light curve. It is
+  highest at 0.51\uHz, where the comb's central mode sits on the star's mode; the side peaks (0.4 and 0.7\uHz) are
+  where a neighbouring mode of the comb ($\numax\pm c\,\Delta\nu$) sits on it instead. Inside the old grid it is more
+  than 20 nats lower. \emph{Black, prior $\times$ likelihood}: the evidence is the area under this curve (on a linear
+  scale). It follows the likelihood, because the prior is nearly flat outside the core; its area is almost all in
+  the peaks at 0.4--0.7\uHz. The grey band, the old grid, holds a part $\approx e^{-20}$ of it.
 \item \textbf{(b)} The main peak at a 20$\times$ finer step (grey), and the points each grid evaluates. The peak's
   width is $\approx0.01$ in $\ln\numax$ (0.005\uHz\ here). A grid replaces the area under the curve by the sum of
   its points times its step: the green points (step 0.01) trace the peak; the orange ones (0.02) land on its
@@ -63,59 +97,105 @@ own maximum is 0; only their shapes matter.
   at the step shown: 0.005 and 0.01 are within 0.3 nats, 0.02 is $+0.9$, 0.05 is $-3.9$.
 \end{itemize}
 
-\paragraph{Why (Fig.~\ref{fig:tail}a).} The solar-like model is the one-mode model with constraints added
-(Sec.~\ref{sec:solar}). A star that is not solar-like still has a best solar-like fit: place the comb so that
+\paragraph{Why (Fig.~\ref{fig:a12_tail}a).} The solar-like model is the one-mode model with constraints added
+(Sec.~\ref{M-sec:solar}). A star that is not solar-like still has a best solar-like fit: place the comb so that
 one of its modes sits on the star's mode, here $\numax=0.0437$\,d$^{-1}$ itself. That is 1.1\,dex from the
 prior's centre: 9 widths of the core, but only 2 of the luminosity-outlier component (5\% of the prior's
 mass, 0.5\,dex wide), whose density there is $1.2\times10^{-3}$ of the centre's, 6.7 nats down. The likelihood
 there is 25 nats above its best value inside $\pm4$ core widths (which lies at the range's upper edge, where
 the prior has already fallen by 8 nats), so the evidence integral is dominated by the tail, and a grid that
-stops at $\pm4$ core widths misses it. The first grid truncated the
-tail knowingly (it was a listed approximation); this is the case where it is wrong.
+stops at $\pm4$ core widths misses it. The first grid truncated the tail knowingly (it was a listed approximation);
+this is the case where it is wrong.
 
 \paragraph{Does it matter?} For this star, not for the class: the one-mode class's $\log\Z$ is 904.5, 21 nats
 above the solar-like class's with or without the tail. It matters for two other kinds of star. A star that
 is solar-like but whose $\numax$ is far from the prediction (the 5\% the outlier component is there for) has its
 winning class's evidence underestimated, and is pushed towards the one-mode class. And the population fit
-reweights the stored cells (Sec.~\ref{sec:population}): cells that were never computed cannot be reweighted,
-so a hyperprior that moves the scaling relations, or the outlier fraction, would see no likelihood beyond
-$\pm4$ core widths.
+reweights the stored cells (Chapter~\ref{M-ch:b6_population}): cells that were never computed cannot be
+reweighted, so a hyperprior that moves the scaling relations, or the outlier fraction, would see no likelihood
+beyond $\pm4$ core widths.
 
-\paragraph{The fix.} The $\ln\numax$ axis continues past the core out to $\pm4\sqrt{s^2+s_{\rm out}^2}$, four
-widths of the outlier component (the function \code{numax\_axis} in \code{class\_priors}); each node's mass is the
-prior density times its own cell width. The core keeps steps of 0.005; the tail was given coarser steps to save cells.
+\paragraph{The fix (2026-11-11).} The $\ln\numax$ axis continues past the core out to $\pm4\sqrt{s^2+s_{\rm out}^2}$,
+four widths of the outlier component (the function \code{numax\_axis} in \code{class\_priors}); each node's mass is the
+prior density times its own cell width. The core keeps steps of 0.005; the tail was given coarser steps (0.01) to
+save cells. With it the grid gives 883.72 against nested sampling's $883.50\pm0.16$. The solar-like grid grows to
+$\approx3\times10^4$ cells and $\approx2\times10^5$ evaluations, 2.3 times the grid without the tail.
 
-\paragraph{How coarse (Fig.~\ref{fig:tail}b, c).} The peak in $\numax$ is narrow: $\approx0.01$ wide in $\ln\numax$.
+\paragraph{How coarse (Fig.~\ref{fig:a12_tail}b, c).} The peak in $\numax$ is narrow: $\approx0.01$ wide in $\ln\numax$.
 Two widths set it, and on this star they coincide: the comb's narrowest modes have $\Gamma/\numax=0.01$ (the
 bottom of the linewidth prior), and the frequency resolution is $1/(\numax T)=0.012$. Shifting $\numax$ moves the
 comb's mode across the star's coherent peak, and the likelihood falls once the shift exceeds the wider of
-the two; at higher signal-to-noise it falls sooner (Sec.~\ref{sec:bias}), so this star does not fix the step
-for brighter ones. A grid step comparable to
-the width either lands on the peak and over-counts it (0.02: $+0.9$ nats) or straddles it (0.05: $-3.9$ nats).
-Steps of 0.005, half the narrowest linewidth, give 883.23, within 0.27 of nested sampling (1.7 of its
-standard errors); the default of 0.01 gives 883.72, 0.49 above that. The rule of Sec.~\ref{sec:solar}, steps of
-$\max(\Gamma/\numax,1/\numax T)/2$, gives 0.005 for the narrowest linewidths: the 0.01 tail breaks it, and
-pays half a nat.
+the two; at higher signal-to-noise it falls sooner (Sec.~\ref{sec:a12_review}), so this star does not fix the step
+for brighter ones. A grid step comparable to the width either lands on the peak and over-counts it (0.02:
+$+0.9$ nats) or straddles it (0.05: $-3.9$ nats). Steps of 0.005, half the narrowest linewidth, give 883.23, within
+0.27 of nested sampling (1.7 of its standard errors); the default of 0.01 gives 883.72, 0.49 above that. The
+solar-like grid's own rule, steps in $\ln\numax$ of $\max(\Gamma/\numax,1/\numax T)/2$, gives 0.005 for the narrowest
+linewidths: the 0.01 tail breaks it, and pays half a nat.
 
-\begin{openq}{the tail step}
+\begin{openq}{the tail step (2026-11-11)}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item Keep 0.01 in the tail ($3.0\times10^4$ cells, $\lesssim0.5$ nats where the tail dominates).
 \item Steps of 0.005 everywhere ($4.7\times10^4$ cells, 3.6$\times$ the first grid; converged).
-\item Steps set per linewidth row, $\max(\Gamma/\numax,1/\numax T)/2$, as Sec.~\ref{sec:solar} specifies but
-  the grid does not yet do: the narrowest row at 0.005, the broadest ($\Gamma/\numax\approx0.16$) at 0.08. Fewer
+\item Steps set per linewidth row, $\max(\Gamma/\numax,1/\numax T)/2$, as the evidence note specified but
+  the grid did not yet do: the narrowest row at 0.005, the broadest ($\Gamma/\numax\approx0.16$) at 0.08. Fewer
   cells than either option above, in the core as well as in the tail, and the step follows the
   likelihood's actual width.
 \end{enumerate}
 \end{openq}
 
-\subsection{Still to run}
-The remaining checks: the one-mode class's nested sampling on the same star (its result was lost from the
-first run's log), then all four checks on the five targeted stars and the self-challenge set. Nested sampling
-costs $\approx70$ minutes and $6\times10^6$ likelihood calls per class per star on one CPU, so the full set of 17
-stars takes well over a day; the five targeted stars, chosen where the approximations are most at risk,
-take about ten hours.
+%======================================================================
+\section{Discussion}\label{sec:a12_discussion}
 
-\subsection{The options}
+\paragraph{What the check told us.} The grid failed silently: refining it changed nothing, and nothing in its
+output said that the integrand lay elsewhere. Only an independent computation over the whole prior found it. And
+the peak that the tail had to resolve was as narrow as the grid's finest step, so the tail's step mattered at the
+half-nat level on a star of only moderate signal-to-noise; a brighter star would need finer steps still.
+
+\paragraph{What went wrong in the study itself.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The one-mode class's nested-sampling result on the same star was lost from the first run's log, so the
+  one-mode $\log\Z$ quoted above (904.5) is the grid's, not checked.
+\item Nested sampling costs $\approx70$ minutes and $6\times10^6$ likelihood calls per class per star on one CPU,
+  so the full set of 17 stars takes well over a day; the five targeted stars, chosen where the approximations are
+  most at risk, take about ten hours. Only the one star was run before the method changed.
+\item The study seeded each star's random generator from Python's string hash, which is randomised per process, so
+  each run drew a different reference (studies 13 and 16 alike; up to 0.3 nats of test noise in study 16). Fixed on
+  2026-11-11 with a CRC32 of the star's label.
+\end{itemize}
+
+\subsection{The review: where the bias comes from, and what else we could do}\label{sec:a12_review}
+The tail check prompted a review of the grid itself (2026-11-11). The evidences feed the population fit: the EM
+updates the class fractions from each star's $P(k\mid y)\propto\pi_k\Z_k$, and the hyperparameters from the stored
+cells. An evidence that is wrong systematically, the same way for many stars, biases both. The review asked, in
+simple terms, where a grid's errors come from, which of them the population feels, and what the alternatives are.
+
+\paragraph{Three sources of error.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Coverage.} The integrand lives outside the grid, so $\Z$ is too low. This is the failure of
+  Sec.~\ref{sec:a12_tail}: 20 nats.
+\item \textbf{Resolution.} The likelihood's peak is narrower than a box, and whether the box's centre lands
+  on it or beside it is luck: $+0.9$ or $-3.9$ nats in Fig.~\ref{fig:a12_tail}. The error is not zero on
+  average (a miss costs more than a hit gains). It grows with the signal-to-noise, because peaks narrow as
+  the data get better: at high signal-to-noise a peak is narrower than both the linewidth and the
+  frequency resolution, roughly $\Gamma/\sqrt{\rm SNR}$. And it is worst for the classes with sharp peaks
+  (coherent modes), so it pushes stars one way, not at random. It applies along every axis, the five
+  values of the $\Delta\nu$ factor included.
+\item \textbf{Inside a box.} The Laplace approximation in the amplitude, and the EM's outlier weights held
+  fixed per box: small, $<0.05$ nats so far.
+\end{enumerate}
+
+\paragraph{The class fractions are robust to large errors on decisive stars.} An error $\delta$ in $\log\Z_k$
+moves $P(k\mid y)$ by about $\delta\,P(1-P)$. For a star whose classes are 20 nats apart, $P(1-P)\approx e^{-20}$: even a
+4-nat error changes nothing. Errors matter for ambiguous stars, a few nats apart, and those are the
+stars with little signal, whose likelihoods are broad: where a grid is accurate. So the fractions are less
+fragile than a 20-nat error suggests.
+
+\paragraph{The hyperparameters are not.} The population fit also learns $\bm\Lambda$ (the scaling-relation
+offsets, the linewidth distribution, the period distribution) by reweighting the cells within each class,
+and that uses the \emph{shape} of every star's likelihood, the decisive stars' included. Missing cells (coverage)
+or a sharp peak sampled at random positions (resolution) bias $\bm\Lambda$ directly. The tail failure was of
+this kind: the population fit could never have moved the $\numax$ prior to where those cells were missing.
+
 \paragraph{With unlimited compute: nested sampling for every star and class.} It gives $\Z$ with an error
 bar and needs no grid. For the population, it is run once under a broad \emph{interim} prior $p_0$, and the
 evidence under any hyperparameters follows by reweighting its posterior samples,
@@ -132,15 +212,15 @@ heavy-tailed (Student-$t$ components) and mixed with a broad defensive component
 points; then
 \begin{equation}
 \Z\approx\frac1N\sum_{i=1}^{N}\frac{\mathcal{L}(\theta_i)\,p(\theta_i)}{q(\theta_i)},\qquad\theta_i\sim q .
-\label{eq:is}
+\label{eq:a12_is}
 \end{equation}
 It is \emph{unbiased for $\Z$ whatever the peak's width} (0.01 or $10^{-5}$), provided $q$ covers it; it
-\emph{reports its own failures}, through the effective sample size $N_{\rm eff}=(\sum_iw_i)^2/\sum_iw_i^2$ of the
+\emph{reports its own failures}, through the effective sample size $\Neff=(\sum_iw_i)^2/\sum_iw_i^2$ of the
 weights $w_i=\mathcal{L}p/q$, where a grid fails silently; and it \emph{keeps the reweighting}: store, per point,
 $\theta_i$, $\log\mathcal{L}(\theta_i)$ and $\log q(\theta_i)$, and any prior gives
 \begin{equation}
 \Z(\bm\Lambda)\approx\frac1N\sum_i\frac{\mathcal{L}(\theta_i)\,p(\theta_i\mid\bm\Lambda)}{q(\theta_i)} ,
-\label{eq:isreweight}
+\label{eq:a12_isreweight}
 \end{equation}
 with no interim prior to divide out. A grid is a deterministic set of weighted points; this is a random,
 adaptive one, and fits the same container (\code{LikelihoodGrid}).
@@ -151,16 +231,59 @@ to its training population, it gives no likelihood to reweight, and it is fragil
 misspecification, which the population model will certainly have: a bias one can measure is traded for
 one one cannot. Instead, train a \textbf{normalising flow} $q_\phi(\theta\mid y)$ (a learned, flexible density
 over the class parameters given the light curve) on simulations, and use it as the proposal in
-Eq.~\eqref{eq:is}. The network supplies the speed (one pass gives a good proposal, no search); the
-importance weights keep the answer exact; where the flow is wrong for a star, $N_{\rm eff}$ drops and that star
+Eq.~\eqref{eq:a12_is}. The network supplies the speed (one pass gives a good proposal, no search); the
+importance weights keep the answer exact; where the flow is wrong for a star, $\Neff$ drops and that star
 falls back to the slow path (grid-built proposal, or nested sampling). The network never touches the
 estimate itself, so it cannot bias it. Training data come from the self-challenge simulator (the same
 graphical model), and the flow is trained under a broad interim prior so that it covers what the
 hyperparameters may later prefer.
 
-\subsection{What we do now, and next (decided 2026-11-11, design D12)}
-Correctness first. The evidences are computed once per star, in parallel on many GPUs, and every later
-analysis reads the stored output, so a star may cost more than a grid. Per star and class (M5c):
+\paragraph{The downsides of importance sampling.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A missed mode is still missed.} If $q$ puts almost no mass on a peak of the integrand, the
+  estimate is low, and $\Neff$ cannot tell, because it only sees the points that were drawn: the grid's
+  coverage problem in another form. Gaia's sampling makes this the main risk: aliases give many peaks of
+  similar height. Remedies: build $q$ from a scan that sees every alias (a coarse grid, or the flow plus
+  that scan), and keep a broad defensive component, $q=(1-\epsilon)\,q_{\rm peaks}+\epsilon\,p_0$, which bounds every
+  weight by $\mathcal{L}/\epsilon$.
+\item \textbf{Noise, and heavy-tailed weights.} The estimate of $\Z$ is unbiased but random; $\log\Z$ is biased
+  low by about half its relative variance, $\approx1/(2\Neff)$, small when $\Neff\gtrsim100$. If $q$'s
+  tails are lighter than the integrand's the variance is infinite; heavy-tailed components and the
+  defensive mixture prevent that.
+\item \textbf{Reweighting has a reach.} Eq.~\eqref{eq:a12_isreweight} is accurate for hyperparameters whose prior
+  puts its mass where $q$ drew points; as $\bm\Lambda$ moves away, the reweighted $\Neff$ falls. A grid evaluates
+  everywhere uniformly, so it reweights to any $\bm\Lambda$ equally well (and equally coarsely). For the EM,
+  this means monitoring each star's reweighted $\Neff$ at every step and redrawing points for the stars
+  where it drops (a Monte Carlo EM with refreshed proposals). For informative stars the points sit at the
+  likelihood's peak, which is where the reweighting needs them; for uninformative stars the defensive
+  component keeps points spread over the prior.
+\item \textbf{The edges of the one-mode class.} The coherent ($\Gamma=0$) and red-noise ($\nu=0$) edges carry
+  point masses (Sec.~\ref{M-sec:space}), so $q$ must be a mixture of a two-dimensional density and two
+  one-dimensional ones, with the edge masses kept apart in Eq.~\eqref{eq:a12_is}. Doable; easy to get wrong.
+\item \textbf{Different every run.} Results depend on the random seed (fixed per star for
+  reproducibility), and the stored set differs from star to star in size and position; summaries such as
+  marginal posteriors are weighted histograms, not values on a common grid.
+\end{enumerate}
+In exchange: no resolution error at any signal-to-noise, an error bar on every evidence, and a per-star
+alarm. For the EM that follows, a correct weighted-point representation of each star's likelihood is what
+matters most, and importance sampling gives it, with the reach of item 3 as the cost to manage.
+
+%======================================================================
+\section{Consequences}\label{sec:a12_consequences}
+
+\paragraph{The tail is covered (2026-11-11, M5.4f).} \code{solar\_like\_cells} continues $\ln\numax$ to $\pm4$ standard
+deviations of the outlier component (\code{numax\_axis}), steps of 0.005 in the core and 0.01 in the tail. DP13's
+``grids extended to cover each class's prior support'' became concrete here.
+
+\paragraph{The review became a decision point (DP16), then a decision (D12).} The review was written up the same
+morning as DP16 (grid quadrature of the evidences: boxes that miss the integrand, or sample a peak narrower than a
+box; errors that grow with signal-to-noise, favour the classes with broad peaks, and bias the hyperparameters
+through reweighting even where the class fractions are safe), and D12 was proposed. It was accepted within the
+hour, on the grounds that correctness comes first:
+
+\begin{decision}{evidences by importance sampling (2026-11-11, design D12; DP16 decided)}
+The evidences are computed once per star, in parallel on many GPUs, and every later analysis reads the stored
+output, so a star may cost more than a grid. Per star and class (M5c):
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{Scan}: the likelihood on a coarse grid whose frequency step is $\le1/2T$, so that every alias is
   seen; the candidate peaks are its local maxima within 25 nats of the best (the one-mode edges separately).
@@ -168,12 +291,33 @@ analysis reads the stored output, so a star may cost more than a grid. Per star 
   coordinates, with the gradients and Hessians of JAX.
 \item \textbf{Propose}: a mixture of Student-$t$ components at the peaks (covariance the inverse curvature,
   inflated), the edges as their own components, and the broad prior as a defensive component.
-\item \textbf{Sample}: Eq.~\eqref{eq:is}, the amplitude sampled with the rest, until $N_{\rm eff}\ge1000$.
+\item \textbf{Sample}: Eq.~\eqref{eq:a12_is}, the amplitude sampled with the rest, until $\Neff\ge1000$.
 \item \textbf{Store} $\theta_i$, $\log\mathcal{L}_i$, $\log q_i$ per point, so that the population fit reweights
-  with Eq.~\eqref{eq:isreweight} and redraws where the reweighted $N_{\rm eff}$ drops.
+  with Eq.~\eqref{eq:a12_isreweight} and redraws where the reweighted $\Neff$ drops.
 \end{enumerate}
 Nested sampling stays the reference on a small set (M5c.5), and a normalising-flow proposal can later
-replace steps 1--3 for speed. The step of the grid's $\numax$ tail (Sec.~\ref{sec:tail}) matters only for the
-scan now, which needs to find peaks, not integrate them.
+replace steps 1--3 for speed.
+\end{decision}
+The design gives the numbers behind the steps (Student-$t$ with 4 degrees of freedom, covariance the inverse
+Hessian inflated by 2, a defensive weight $\epsilon=0.1$, batches of 1024 up to $2^{14}$ points per class) and a
+rough budget: $\approx5$--$10\times10^4$ evaluations per star, 10--20\,s on one core at study 08's cost per
+evaluation, to be measured in M5c.5.
 
+\paragraph{The tail step: overtaken, not chosen.} The open question of Sec.~\ref{sec:a12_tail} was never settled on
+its own terms. D12 made it secondary: with importance sampling the grid is only the scan, which needs to find
+peaks, not integrate them. The code kept option 1, 0.01 in the tail (the default of \code{numax\_axis}, unchanged
+since the fix); the per-linewidth-row rule (option 3) is noted as an improvement not made in the review of
+Chapter~\ref{M-ch:b5_evidence}. Since M5.5 was later moved ahead of M5c and runs on the grid evidences, the 0.01
+tail and its $\lesssim0.5$-nat error are what the pipeline uses until M5c lands.
 
+\paragraph{The plan changed (2026-11-11).} M5.4f was closed with this first result, and M5.4 with it. The remaining
+checks (the one-mode class's nested sampling on the same star, then all four checks on the five targeted stars and
+the self-challenge set) moved to M5c.5, against the new scheme: importance-sampled evidences against nested
+sampling on the targeted stars and a signal-to-noise sweep (study 13 extended). M5c was first pulled ahead of M5.5,
+then, the same day, put after M5.5 and the minimal population fit M5b.0, as a drop-in replacement judged by it.
+What each star stores, and how the population reads it, became the next question: studies 15 and 16
+(Chapters~\ref{ch:a13_compression_toy} and \ref{ch:a14_compression_real}).
+
+\paragraph{Where it lives now.} The grid as built, with its tail, the three sources of error and which of them the
+population feels: Chapter~\ref{M-ch:b5_evidence} (Secs.~\ref{M-sec:integration}, \ref{M-sec:bias}). Importance
+sampling, its downsides and the control variate, as open work: Chapter~\ref{ch:a16_open}.

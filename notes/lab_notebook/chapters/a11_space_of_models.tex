@@ -1,36 +1,148 @@
 \chapter{The space of models and its priors (study 12)}\label{ch:a11_space_of_models}
 
-\begin{todo}
-From classes to \((\nu,\Gamma,\sigma)\); Jeffreys, then the generator; the revisions of D10.
+Between the evening of 2026-11-09 and the evening of 2026-11-10 the per-star evidences got their space of
+models and, for the one-mode class, a prior that changed three times: physical, then Jeffreys', then the
+simulator's generator. Study 12 measured Jeffreys' prior for a typical star; a review of what per-star
+evidences carry into the population fit then made the generator the default. This chapter is that story;
+the model as it stands is in Chapters~\ref{M-ch:b2_signals} and \ref{M-ch:b5_evidence}.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item evidence §2, §6, §10
-\item design M5 D10
-\end{itemize}
-\textbf{Studies:} 12
-\end{todo}
+%======================================================================
+\section{Why, at the time}\label{sec:a11_why}
 
-% moved from chapter B2 (M6.2); edited when this chapter is written
-\section*{Moved in: the decision on the space of models}
-\begin{decision}{the space of models (2026-11-09)}
+\paragraph{The question.} M5 replaces the detection threshold by per-star evidences $\Z_k=p(y\mid k)$, one per
+class, combined in a mixture of populations fitted by EM (DP7, decided in direction on 2026-11-09). The M5 design,
+accepted that morning, computed evidences for the five classes of the simulator: \code{solar\_like},
+\code{long\_period}, \code{sinusoid}, \code{sho} and \code{constant}; whether a broad catch-all class would protect
+the others was moved to M5b (design Q5). An evidence compares models through their Occam factors,
+\begin{equation}
+\log\Z_k\approx\log p(y\mid\hat\theta_k,k)+\log\frac{V_{\rm post}}{V_{\rm prior}}
+\label{eq:a11_occam}
+\end{equation}
+(Eq.~\eqref{M-eq:occam}), so before M5.4 could compute anything we had to fix \emph{which} models are compared and
+\emph{with which priors}: the prior's width sets the Occam factor, and hand-set priors act as arbitrary Occam
+factors (DP9).
+
+\paragraph{What was wrong with the classes.} The simulator's classes overlapped. A sinusoid is a stochastically
+driven damped oscillator (SHO) at $Q\to\infty$, and red noise one at $Q\to\frac12$. In the usual $(\nu_0,Q)$ both
+limits are at infinity: a coherent signal sits on a tail of the prior on which the likelihood is flat, and red
+noise on a ridge along which only one combination of $\nu_0$ and $Q$ is measured. An evidence for ``sinusoid''
+against ``SHO'' would then be decided by where each prior stops, not by the data.
+
+\paragraph{The idea: one mode, three numbers.} Parametrise a mode by the poles of the oscillator,
+$s=-\pi\Gamma\pm2\pi i\nu$: its frequency $\nu$, its linewidth $\Gamma$ (lifetime $1/\pi\Gamma$) and its rms $\sigma$
+(Eq.~\eqref{M-eq:mode}; celerite's native \code{ComplexTerm}, $c=\pi\Gamma$, $d=2\pi\nu$, and the same in
+\code{tinygp}), with
+\begin{equation}
+\nu_0=\sqrt{\nu^2+\Gamma^2/4},\qquad Q=\sqrt{(\nu/\Gamma)^2+\tfrac14}\ \approx\ \nu/\Gamma\ \ (Q\gg1).
+\end{equation}
+The underdamped and critically damped oscillators ($Q\ge\frac12$) are exactly the quadrant $\nu\ge0$, $\Gamma\ge0$,
+and the two degenerate limits become its edges at finite values (Fig.~\ref{M-fig:quadrant}): coherent signals on
+$\Gamma=0$, unresolved below $\Gamma\approx1/\pi T$; red noise on $\nu=0$, with no spectral peak below $\nu=\Gamma/2$.
+The likelihood is smooth across both edges, and the two flat regions next to them have a size set by the data's
+resolution, not by the prior. Coherent, stochastic and red-noise behaviour are then regions of one parameter
+space, and their probabilities posterior masses,
+\begin{equation}
+P(\text{coherent}\mid y)=P\big(\Gamma<1/\pi T\mid y\big),\qquad
+P(\text{red noise}\mid y)=P\big(\nu<\Gamma/2\mid y\big),
+\end{equation}
+the rest being a resolved stochastic mode. A label whose posterior mass sits mostly in a flat region is
+prior-dominated by construction, which gave DP12 a precise definition. In M5b the population would learn a
+density over $(\log\nu,\log\Gamma)$ instead of class weights.
+
+\begin{decision}{the space of models (2026-11-09, design D10)}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item A mode is parametrised by $(\nu,\Gamma,\sigma)$: frequency, linewidth, rms (Eq.~\ref{eq:mode}).
+\item A mode is parametrised by $(\nu,\Gamma,\sigma)$: frequency, linewidth, rms (Eq.~\eqref{M-eq:mode}).
 \item Coherent, stochastic and red-noise behaviour are posterior labels of one mode, not classes.
 \item The overdamped oscillator ($Q<\frac12$, beyond the $\nu=0$ edge) is left out: at the edge the model
   is already red noise with a knee at $\Gamma$, and two real decay rates add a degenerate direction.
-\item The classes are \emph{constant}, \emph{one mode} and \emph{solar-like} (Sec.~\ref{sec:classes}).
+\item The classes are \emph{constant}, \emph{one mode} and \emph{solar-like} (Sec.~\ref{M-sec:classes}).
 \item Several coherent sinusoids, and red noise with a long secondary period, are left out of the
-  generative model (Sec.~\ref{sec:leftout}). The simulator keeps them to test the model under
+  generative model (Sec.~\ref{M-sec:leftout}). The simulator keeps them to test the model under
   misspecification; if they turn out to matter, they will be modelled.
 \end{itemize}
 \end{decision}
+Design Q5 (the catch-all class) was superseded: the one-mode class is the catch-all for single-periodicity
+signals, and the solar-like class the only constrained one. The one comparison between models that are close is
+the science question: does this star's variability sit where the seismic scaling relations put it?
 
-% moved from chapter B5 (M6.2): archive/evidence.tex §2.5, the Jeffreys prior for a typical star (study 12), verbatim; edited when this chapter is written
-\emph{For a typical star} (Fig.~\ref{fig:jeffreys}; study 12): the median-baseline star of study 07's
-baseline set, $T=\jeffT$\,d, \jeffNTransit\ transits in three bands with their own errors and the 42 nuisance
-columns, at the population's median amplitude $\sigma=\jeffSigmaRef$ (relative flux; a typical error is
-$3.7\times10^{-3}$). The prior is far from log-uniform:
+\paragraph{The question that remained: the one-mode prior.} D10 also said how prior volume would be read: in
+resolution elements, cells over which the likelihood does not change, because two parameter values the data
+cannot tell apart are, for this star, the same model. A class then pays roughly $\log N_{\rm res}$, the logarithm
+of the number of distinguishable signals its prior allows (Sec.~\ref{M-sec:volume}). At a signal-to-noise of order
+one per transit,
+\begin{equation}
+\delta\Gamma\approx\frac{1}{\pi T}\ \text{near } \Gamma=0,\ \text{growing in proportion to } \Gamma\ \text{above},\qquad
+\delta\nu\approx\tfrac12\max\big(\Gamma,\,1/T\big).
+\label{eq:a11_resolution}
+\end{equation}
+The decision log of 2026-11-09 gave as the reason for D10 that ``both limits are edges at finite values whose
+flat regions are one resolution element wide''; study 12 corrected half of that (Sec.~\ref{sec:a11_results}).
+On 2026-11-09 the plan was that physical priors from Gaia $L$ and $T_{\rm eff}$ replace this reference prior where
+they exist, and the one-mode prior until M5b was left open. It then moved twice on 2026-11-10:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{Morning:} the Jeffreys prior, which turns the reading in resolution elements into a prior, was
+  written down and \emph{deferred} (parked for M9 or later); priors stay physical, the simulator's own (D6), and
+  the one-mode prior's physical form in $(\nu,\Gamma)$, with mass on both edges, was left to be fixed with the
+  simulator's new class.
+\item \emph{An hour later} (M5.4a, the first of the six M5.4 tasks agreed that morning): Jeffreys on $(\nu,\Gamma)$
+  \emph{for the one-mode class}, with a physical amplitude prior; the solar-like priors stay physical. The reason
+  in the decision log: the one-mode class is the agnostic catch-all, so every model the data can tell apart should
+  get the same mass; log-uniform ranges were neither physical nor agnostic. A physical period--luminosity prior
+  for long-period variables could replace it in M5b by reweighting the stored cells.
+\end{itemize}
+Study 12 was run the same morning to see what that prior looks like for a real sampling.
+
+%======================================================================
+\section{What we did}\label{sec:a11_what}
+
+Jeffreys' prior is $p(\theta)\propto\sqrt{\det F(\theta)}$, with $F$ the Fisher information of the experiment
+(Balasubramanian 1997: $\sqrt{\det F}$ counts distinguishable distributions per unit volume); it does not depend on
+the parametrisation. For our Gaussian likelihood, $y\sim\N(0,C(\theta))$ with only the signal covariance depending
+on $\theta$, it is exact and needs no simulation:
+\begin{equation}
+F_{ij}(\theta)=\tfrac12\,\mathrm{tr}\big(C^{-1}\partial_iC\;C^{-1}\partial_jC\big),\qquad
+C(\theta)=R\,K_\theta R\T+D+X\Lambda X\T ,
+\label{eq:a11_fisher}
+\end{equation}
+with $R$ the band ratios, $D$ the instrument's noise and $X$ the 42 object-level columns with prior $\Lambda$
+(Eq.~\eqref{M-eq:fisher}). With $a=\pi\Gamma$, $b=2\pi\nu$ and $\tau\ge0$, the derivatives of the mode kernel are
+closed-form,
+\begin{align}
+\frac{\partial k}{\partial\Gamma}&=\pi\sigma^2e^{-a\tau}\Big[-\tau\cos b\tau+(1-a\tau)\frac{\sin b\tau}{b}\Big],\\
+\frac{\partial k}{\partial\nu}&=2\pi\sigma^2e^{-a\tau}\Big[-\tau\sin b\tau+\frac{a}{b}\Big(\tau\cos b\tau-\frac{\sin b\tau}{b}\Big)\Big],
+\end{align}
+with $\sin(b\tau)/b\to\tau$ as $\nu\to0$ (checked against finite differences in M5.4a).
+
+\emph{How it is computed.} Per star, in numpy: build $C(\theta)$ densely ($n\approx220$ rows), whiten the
+two derivative matrices with the Cholesky factor $L$ of $C$, $A_i=L^{-1}\partial_iCL^{-\sf T}$, and
+$F_{ij}=\frac12\sum A_i\odot A_j$. The density is smooth, so it is evaluated on a coarse set of cells
+($\sim10^2$) and interpolated onto the evidence grid in coordinates that stay regular on the edges ($\nu^2$ and
+$\Gamma$ near zero, logarithms above); each cell's prior mass is $\sqrt{\det F}$ times its volume, normalised over
+the domain. It is computed once per star and stored with its likelihood grid. JAX (M9) only makes it faster:
+\code{jax.jacfwd} gives $\partial C$, \code{vmap} the cells. (In M5.4e the evidences took the dense Fisher matrix by
+\code{jax.jacfwd}; it matched the numpy computation to $10^{-6}$.)
+
+\emph{The domain.} At large $\Gamma$ and $\nu$ the integral of $\sqrt{\det F}$ keeps growing, so the domain is bounded
+physically: periods $1/\nu\ge5$\,d and lifetimes $1/\pi\Gamma\ge1.6$\,d ($\nu,\Gamma\le0.2$\,d$^{-1}$).
+
+\emph{The amplitude.} The prior on $\sigma$ stays physical (log-normal, 0.3\,dex about the amplitude relation), and $F$
+depends on $\sigma$: at a higher signal-to-noise more models can be told apart. By default $F$ is evaluated at a
+reference amplitude, the median of the $\sigma$ prior, so the $(\nu,\Gamma)$ prior does not depend on $\sigma$
+and is computed once. The conditional prior $p(\nu,\Gamma\mid\sigma)\propto\sqrt{\det F_{(\nu,\Gamma)}(\sigma)}$,
+whose normaliser is the number of distinguishable models at that signal-to-noise, is a sensitivity check.
+
+\emph{Study 12} (\code{studies/\allowbreak{}12\_jeffreys\_prior.py}, 2026-11-10) evaluates $\sqrt{\det F}$ on a $72\times72$ grid of
+$(\log\nu,\log\Gamma)$ for one typical star: the median-baseline star of study 07's baseline set, with its three
+bands, its own errors and its 42 object-level nuisance columns, at the population's median amplitude and at a
+quarter of it. It shows the density per unit $(\ln\nu,\ln\Gamma)$ and its marginals against log-uniform priors on
+the same range, and writes figure j01 and the \code{\textbackslash jeff\dots} numbers. It runs in about a minute.
+
+%======================================================================
+\section{Results}\label{sec:a11_results}
+
+\emph{For a typical star} (Fig.~\ref{fig:a11_jeffreys}): $T=\jeffT$\,d, \jeffNTransit\ transits in three bands
+with their own errors and the 42 nuisance columns, at the population's median amplitude $\sigma=\jeffSigmaRef$
+(relative flux; a typical error is $3.7\times10^{-3}$). The prior is far from log-uniform:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{In frequency it is nearly uniform per unit $\nu$} (density per unit $\ln\nu\propto\nu$): a sharp line
   can be placed to $\delta\nu\approx4\times10^{-5}$\,d$^{-1}$ wherever it is, so there are as many
@@ -47,14 +159,6 @@ $3.7\times10^{-3}$). The prior is far from log-uniform:
   distinguishable models at $\sigma=\jeffSigmaRef$, $e^{\jeffLogNLow}$ at $\sigma=\jeffSigmaLow$, where the
   coherent strip's share falls to \jeffMassCoherentLow\%.
 \end{itemize}
-Red noise having almost no prior mass does not penalise a red-noise star: every distinguishable model has the
-same mass, so a red-noise star and a coherent one both pay $\approx\ln N$ against the constant class. It does
-matter where the posterior is prior-dominated: an ambiguous signal will be labelled coherent rather than red
-noise, and the agnostic prior disagrees there with the astrophysics of luminous giants, where irregular
-variables are common. That is a reason a physical prior should replace it once one exists (M5b).
-\emph{Accepted (2026-11-10):} red noise stays in the model and is still detected (its knee $\Gamma$ is measured,
-and a strong red-noise star beats the constant class), but the data cannot tell many red-noise models
-apart, so the agnostic prior rightly spends little mass there.
 
 \begin{figure}[!htbp]
 \centering
@@ -64,10 +168,142 @@ $\ln\nu\,\ln\Gamma$, with the contours enclosing 50 and 90\% of the mass, the co
 $\Gamma=1/\pi T$, the red-noise boundary $\nu=\Gamma/2$, $\nu=1/T$, and lines of constant $Q$. Right: the
 marginals at the reference amplitude and at a quarter of it, against log-uniform priors on the same
 range.}
-\label{fig:jeffreys}
+\label{fig:a11_jeffreys}
 \end{figure}
 
-% moved from chapter B6 (M6.2): archive/evidence.tex §6, the decision of 2026-11-10, verbatim; edited when this chapter is written
+\emph{Its shape.} At $\Gamma=0$ the density is finite. At $\nu=0$ it vanishes linearly, because the kernel depends
+on $\nu$ only through $\nu^2$ (in the coordinate $\nu^2$ it is finite); the red-noise wedge $\nu<\Gamma/2$ still
+gets a finite mass. Periods much longer than the baseline are barely distinguishable from one another, so
+they get little mass without a lower bound on $\nu$. $F$ is local: aliases of the scanning law are counted as
+distinct models.
+
+%======================================================================
+\section{Discussion}\label{sec:a11_discussion}
+
+\paragraph{What surprised us.} D10 had said that each flat region next to an edge is one resolution element wide.
+That holds for the red-noise wedge (about one model per value of $\Gamma$), not for the coherent strip at a
+realistic signal-to-noise: there a strong signal's decay over the baseline is measurable, and the strip holds
+several resolution elements per frequency. The evidence note was corrected with the study (2026-11-10). Extending
+a prior far into a flat region still changes the evidence only through the mass it puts there, not through the
+extent.
+
+\paragraph{Red noise gets almost no mass: accepted (2026-11-10).} Red noise having almost no prior mass does not
+penalise a red-noise star: every distinguishable model has the same mass, so a red-noise star and a coherent one
+both pay $\approx\ln N$ against the constant class. It does matter where the posterior is prior-dominated: an
+ambiguous signal will be labelled coherent rather than red noise, and the agnostic prior disagrees there with the
+astrophysics of luminous giants, where irregular variables are common. That is a reason a physical prior should
+replace it once one exists (M5b). Accepted: red noise stays in the model and is still detected (its knee $\Gamma$ is
+measured, and a strong red-noise star beats the constant class), but the data cannot tell many red-noise models
+apart, so the agnostic prior rightly spends little mass there.
+
+\paragraph{What the prior implies.} It depends on each star's sampling ($T$, the transits, the errors): it describes
+the experiment, not stars, and two stars' one-mode evidences use different priors. That was taken, at first, as the
+price of agnosticism, accepted for a catch-all. The outlier mixture is not Gaussian; its effect on $F$ was to be
+checked by Monte Carlo, simulating $y$ from the full generative model and averaging $ss\T$ of the score
+$s=\nabla_\theta\log p(y\mid\theta)$. In M5b a population prior over $(\nu,\Gamma)$ could replace it by reweighting the
+stored grid cells, without refitting (design D7). The same evening (M5.4e) the self-challenge learned to draw
+one-mode stars from each star's own Jeffreys prior, computed exactly as the inference does
+(\code{ChallengeConfig(mode\_prior="jeffreys")}), so that calibration sets would have the inference's prior as
+their truth.
+
+\subsection{The review: what per-star evidences carry into the population}\label{sec:a11_review}
+That evening (2026-11-10) we asked what fixed per-star evidences can and cannot carry into the population
+inference, and what that means for Jeffreys' prior. What the project wants is population quantities: the
+fraction of stars in each class, and the distributions of $\numax$, $\Delta\nu$, linewidths and amplitudes within each.
+The short answer: the prior-volume effect and misspecification are harder than ``choose a good per-star prior'',
+and Jeffreys' prior is a sensible \emph{interim} prior for computing per-star grids, but not a population
+distribution.
+
+\paragraph{The population likelihood.} With class fractions $f_c$ and within-class population distributions
+$p(\theta\mid c,\Lambda)$ (of frequency, linewidth, amplitude, and the stellar relations), the stars' data are a
+mixture,
+\begin{equation}
+p(\{y_i\}\mid f,\Lambda)=\prod_i\sum_c f_c\,\Z_{ic}(\Lambda),\qquad
+\Z_{ic}(\Lambda)=\int p(y_i\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta,
+\label{eq:a11_popmix}
+\end{equation}
+and its EM step is $\gamma_{ic}\propto f_c\Z_{ic}$, $f_c\leftarrow\langle\gamma_{ic}\rangle_i$
+(Eq.~\eqref{M-eq:popmix}). The evidences are not fixed numbers here: they change as $\Lambda$ is learned. Per-star
+class probabilities computed with interim priors are therefore provisional, and they do not determine the
+population fractions by themselves.
+
+\paragraph{The volume effect does not go away; it moves to the ambiguous stars.} Prior volume enters every evidence
+through the prior's normalisation. In the simplest case, $y\mid a\sim\N(a,s^2)$ with a uniform prior of width $W$ on
+$a$ and $y$ well inside it, $\Z\approx1/W$: ten times the width, a tenth of the evidence, with the posterior barely
+changed. Jeffreys' prior is no exception: its normalisation is the number $N$ of distinguishable models in the
+domain, and a class with it pays $\approx\ln N$. Two consequences for Eq.~\eqref{eq:a11_popmix}:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Rescaling a class's evidences moves only the ambiguous stars.} Multiplying every $\Z_{ic}$ of class
+  $c$ by $k$ is the same as multiplying $f_c$ by $k$ in the responsibilities: a star with $|\log B|\gg|\log k|$
+  between its classes keeps $\gamma_{ic}\approx0$ or 1; a star whose evidences are comparable moves. The
+  fitted fractions are therefore biased by the volume term through the prior-dominated stars, the ones DP12
+  flags, and not through the confidently classified ones.
+\item \textbf{With Jeffreys, the volume term depends on how the star was observed.} $N$ grows with the baseline,
+  the number of transits and the signal-to-noise: for the typical star of study~12, $\ln N\approx\jeffLogNRef$ at
+  the reference amplitude and $\jeffLogNLow$ at a quarter of it. A better-observed star pays a larger Occam
+  factor for the one-mode class, for the same astrophysics; a class fraction inferred with fixed Jeffreys
+  evidences would partly track the observing conditions. Used as a population distribution, Jeffreys'
+  prior says ``stars fill the space of distinguishable light curves uniformly'', an assumption that changes
+  with the cadence and the errors.
+\end{itemize}
+Jeffreys' prior is invariant under reparametrisation; it does not make population inference unbiased.
+The two properties are different.
+
+\paragraph{Misspecification is absorbed by the fractions.} If the within-class distributions are wrong (an
+amplitude relation off, linewidths of the wrong shape, a variability component the model lacks), the population
+posterior still concentrates as the number of stars grows, but on the parameters closest to the truth in
+Kullback--Leibler divergence (Kleijn \& van der Vaart 2012): the class fractions can compensate for wrong
+within-class distributions, precisely estimated and physically wrong. More stars do not fix it.
+
+\paragraph{The boundaries are not regular.} At zero amplitude the frequency and linewidth of a mode are
+unidentifiable: the one-mode class contains the constant one at $\sigma=0$, where the Fisher information in
+$(\nu,\Gamma)$ vanishes. Our Jeffreys prior is taken at a reference amplitude to stay away from that point, which
+brings in another scale chosen by hand. Jeffreys priors of mixture weights and of components that can coincide are
+known to be improper, and can give improper posteriors (Grazian \& Robert 2018). So Jeffreys' prior is not a
+principled answer at the population level either; a prior on the population's parameters would have to be derived
+from the population likelihood, selection included, not assembled from per-star Jeffreys priors.
+
+\paragraph{What the design already gave, and what it needed.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Learn the within-class populations with the fractions} (M5b, DP7, DP8): $\Lambda$ includes the
+  one-mode class's distribution over $(\ln\nu,\ln\Gamma)$, its edge masses and its amplitudes, flexible enough
+  to follow the data. The volume being averaged over is then an explicit, inferable population
+  assumption instead of a fixed one.
+\item \textbf{Reweighting is exact on our grids.} \code{LikelihoodGrid} keeps each cell's likelihood $L_c$ and its
+  interim mass $w^{(0)}_c$ apart (design D7), so for any $\Lambda$
+  \begin{equation}
+  \Z_{ic}(\Lambda)=\sum_{\rm cells}p(\theta_c\mid c,\Lambda)\,{\rm vol}_c\,L_c ,
+  \end{equation}
+  the grid version of the importance-reweighting identity $\Z(\Lambda)=\Z^{(0)}\,\E_{p_0}[p(\theta\mid\Lambda)/\pi_0(\theta)]$,
+  without sampling noise, with every alias in the grid, as long as the grid covers the support of the
+  populations considered. The interim prior then only has to put cells where the data can tell models
+  apart, which is what Jeffreys' prior is good at.
+\item \textbf{The amplitude needs one more step.} The amplitude's prior is inside $L_c$ (integrated by Laplace).
+  The grid stores each cell's Laplace centre $\hat u_c$ and width $H_c^{-1/2}$, so a Gaussian amplitude
+  population in $\ln\sigma$ can replace the interim one analytically: the integrand is Gaussian in $u$, and the
+  ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
+  the integrand on a grid in $u$.
+\item \textbf{Selection.} Conditioning on the selected sample divides Eq.~\eqref{eq:a11_popmix} by
+  $\alpha(f,\Lambda)^N$ (Mandel, Farr \& Gair 2019), with
+  \begin{equation*}
+  \alpha(f,\Lambda)=\sum_cf_c\int P({\rm selected}\mid\theta,c)\,p(\theta\mid c,\Lambda)\,\dd\theta .
+  \end{equation*}
+  DR4 publishes epoch photometry for every source, and our sample is cut on $G$, $L$ and $T_{\rm eff}$, not
+  on variability, so $\alpha$ should depend little on $(f,\Lambda)$; the exceptions to check are large-amplitude
+  variables whose mean $G$ and colour move with their variability.
+\item \textbf{Two kinds of calibration} (M5.6): \emph{within} the hierarchy (data drawn from the model's own
+  priors: the default self-challenge sets, whose one-mode stars come from the inference's default prior),
+  which tests the computation; and \emph{outside} it (displaced scaling relations, other amplitude and
+  one-mode distributions, the misspecified sinusoids and long secondary periods, other noise), which tests
+  the bias. Both measured on population quantities, with recovery and interval coverage as the number of
+  stars grows.
+\end{itemize}
+
+The review was committed (23:24) with Jeffreys kept as the one-mode class's interim prior for computing the
+per-star grids. Twenty minutes later the default changed: if the per-star prior cancels out of the population fit,
+the only place it acts is the provisional per-star output, and there a prior that grows with how well each star was
+observed is the wrong one.
+
 \begin{takeaway}
 Decided (2026-11-10): the per-star prior of the one-mode class is the simulator's generator, the same for
 every star (design D6), not Jeffreys'. On our grids the per-star prior cancels out of the population fit
@@ -75,9 +311,72 @@ every star (design D6), not Jeffreys'. On our grids the per-star prior cancels o
 the provisional per-star outputs; a prior independent of how each star was observed keeps those free of the
 observing-dependent volume term. Jeffreys' prior is kept as an alternative for sensitivity runs; it is not
 a population distribution. The amplitude's per-star prior sits inside each cell's likelihood and has to be
-divided out explicitly in the population fit. The population's within-class distributions are learned with the class fractions
-(M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
+divided out explicitly in the population fit. The population's within-class distributions are learned with the class
+fractions (M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
 amplitude prior's width; DP9) and is expected to act through the prior-dominated stars; misspecification is
 measured by simulations outside the hierarchy. A conclusion about the population is reported only if it
 survives those.
 \end{takeaway}
+
+\paragraph{What went wrong in the study itself.} Little: study 12 is a deterministic computation on one star. Its
+limits are those of its scope: one star, two amplitudes, and the Gaussian part of the likelihood only (the outlier
+mixture's effect on $F$, to be checked by Monte Carlo, is not part of the study; with Jeffreys demoted to an option
+it no longer bears on the default).
+
+%======================================================================
+\section{Consequences}\label{sec:a11_consequences}
+
+\paragraph{The revisions of design D10.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{2026-11-09}, D10 accepted: the space of models above; prior volume counted in resolution elements;
+  physical priors from Gaia $L$ and $T_{\rm eff}$ replace that reference prior where they exist; open: the one-mode
+  prior until M5b, the simulator's new classes, the integration scheme and backend. DP7 updated to name the three
+  classes; design Q5 superseded.
+\item \textbf{2026-11-10, morning}: priors stay physical (D6); Jeffreys written down and deferred; open: the
+  one-mode prior's physical form in $(\nu,\Gamma)$ with mass on both edges.
+\item \textbf{2026-11-10, M5.4a}: the one-mode prior is Jeffreys on $(\nu,\Gamma)$, per star, at a reference
+  amplitude, on $0\le\nu,\Gamma\le0.2$\,d$^{-1}$; amplitude prior physical; solar-like priors physical; the
+  simulator to draw one-mode stars from each star's Jeffreys prior (calibration) or from a fixed broad distribution
+  (robustness). Study 12 the same morning; its small red-noise mass accepted.
+\item \textbf{2026-11-10, evening} (M5.4e, after the review of Sec.~\ref{sec:a11_review}): the default per-star
+  $(\nu,\Gamma)$ prior is the simulator's generator (\code{ModePopulation}), the same for every star, with cell masses
+  computed in its own coordinates, so no Jacobian enters: exact on the two edges (ratios of logarithms), a
+  Gauss--Legendre integral in $\ln\nu$ per cell for resolved modes (256 nodes, $7\times10^{-5}$ relative,
+  $\approx0.05$\,s per grid; \code{class\_priors.one\_mode\_log\_mass}), matching draws from \code{ModePopulation}.
+  Jeffreys stays an option (\code{evidences(..., mode\_mass="jeffreys")}, \code{ChallengeConfig(mode\_prior="jeffreys")})
+  for sensitivity runs and Jeffreys calibration sets. The default self-challenge sets are now drawn from the
+  inference's own prior, as calibrating class probabilities needs (M5.6). The decision log records the reason:
+  Jeffreys' normalisation grows with each star's baseline and signal-to-noise, so the volume term would track how
+  stars were observed; it guarantees invariance, not unbiased population inference.
+\end{itemize}
+
+\paragraph{The evidence note's decisions and what was open (as of 2026-11-10).}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \emph{Decided (2026-11-09).} The $(\nu,\Gamma,\sigma)$ parametrisation; posterior labels instead of
+  coherent / stochastic / red-noise classes; no overdamped oscillator; three classes (constant, one mode,
+  solar-like); several sinusoids and long secondary periods out of the generative model and kept in the
+  simulator for misspecification tests. Priors: the simulator's own for both classes (design D6): the
+  scaling relations and the amplitude relation for the solar-like class, the one-mode generator for
+  $(\nu,\Gamma)$ (2026-11-10; Jeffreys' prior is an alternative for sensitivity runs).
+\item \emph{Done (2026-11-10).} The simulator's classes are constant, one mode (drawn in $(\nu,\Gamma,\sigma)$) and
+  solar-like, with sinusoids and long-period variables kept as misspecification sets (M5.4b); the signal models of
+  the three classes (M5.4c); the likelihood in JAX, full grids on GPU, D4 retired (M5.4d,
+  Chapter~\ref{ch:a07_likelihood_cost}).
+\item \emph{Done (2026-11-10).} The evidences in JAX: Laplace in $\sigma$ per cell, the grids, the priors from the
+  population, the generator's one-mode masses (Jeffreys' as an option), \code{LikelihoodGrid} (M5.4e).
+\end{itemize}
+
+\begin{openq}{next (M5.4f and DP13), as of 2026-11-10}
+The evidences against brute force: finer grids, a dense amplitude quadrature, and nested sampling on a
+subset. Two points to watch: a strong coherent signal is narrower in frequency ($\approx10^{-5}$\,d$^{-1}$) than
+the grid's $1/2T$ step, so its peak may need a local refinement; and the outlier tail of the $\numax$ prior,
+truncated at $\pm4$ core widths. Both are the subject of Chapter~\ref{ch:a12_evidence_checks}.
+\end{openq}
+
+\paragraph{Where it lives now.} The space of models, the classes and what is left out of the generative model:
+Chapter~\ref{M-ch:b2_signals} (Secs.~\ref{M-sec:space}, \ref{M-sec:classes}, \ref{M-sec:leftout}). The priors,
+prior volume in resolution elements and Jeffreys' prior as the alternative: Chapter~\ref{M-ch:b5_evidence}
+(Secs.~\ref{M-sec:priors}, \ref{M-sec:volume}, \ref{M-sec:jeffreys}). The population likelihood and why the
+interim prior cancels: Chapter~\ref{M-ch:b6_population} (Sec.~\ref{M-sec:mixture}). Physical priors, and what
+remains open about Jeffreys, misspecification, selection and calibration at the population level:
+Chapter~\ref{ch:a16_open}.

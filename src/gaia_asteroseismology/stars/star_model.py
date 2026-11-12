@@ -11,7 +11,7 @@ and the star's kernel is
 The one-sided PSD in cycles per day follows from ``conventions.one_sided_psd``.
 
 A mode is equally described by its poles s = −πΓ ± 2πiν: the frequency ν at which it oscillates
-and its linewidth Γ (FWHM of its Lorentzian line; lifetime 1/πΓ), with (the model and the code, Chapter 2)
+and its linewidth Γ (FWHM of its Lorentzian line; lifetime 1/πΓ), with (the model and the code, Chapter B2)
 
     ν₀ = 1/ρ = √(ν² + Γ²/4),      Q = ν₀ / Γ = √((ν/Γ)² + ¼),
 
@@ -53,7 +53,7 @@ code              math      meaning
 ``params``        θ         the model's own parameters (for truth tables)
 ================  ========  =======================================================
 
-Reference: the model and the code (notes/model), Chapter 2, "One mode".
+Reference: the model and the code (notes/model), Chapter B2, "One mode".
 """
 from __future__ import annotations
 

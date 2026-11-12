@@ -217,10 +217,10 @@ K_\theta=\sum_{j=-1}^{1}k\big(\tau;\,\sigma_j,\ \numax+j\,c\,\Delta\nu_{\rm SR}(
 $\sigma_0=\sigma$, $\sigma_{\pm1}=0.7\sigma$, with one linewidth $\Gamma$ for the three modes, and the
 granulation the template's $Q=1/\sqrt2$ term with its knee at $b_1(\numax)$: in these units it sits on the
 line $\nu=\Gamma/2$, the boundary of the red-noise wedge (a spectrum flat up to its knee, with no peak). $\Delta\nu_{\rm SR}$ and $b_1$ are the
-scaling relations of \code{stars/solar\_like.py}. Parameters $\theta=(\numax,c,\Gamma)$ and $\sigma$.
+scaling relations of \code{stars/\allowbreak{}solar\_like.py}. Parameters $\theta=(\numax,c,\Gamma)$ and $\sigma$.
 
 
-The simulator (\code{stars/solar\_like.py}) writes the same template with a shared quality factor $Q$ for the
+The simulator (\code{stars/\allowbreak{}solar\_like.py}) writes the same template with a shared quality factor $Q$ for the
 three modes; the class is parametrised by $\Gamma=\numax/Q$, the central mode's linewidth, so that its prior
 reads in the units of the one-mode class ($\Gamma/\numax$ log-uniform on $[0.01,0.2]$ is the simulator's
 $Q\sim\log\mathcal{U}(5,100)$). Its total variance is $(1+2\cdot0.7^2+0.5^2)\sigma^2$.
@@ -320,19 +320,19 @@ go with the Jeffreys alternative. The truth files report every class's main mode
 \toprule
 module & what it holds & library \\
 \midrule
-\code{stars/} & a mode (\code{SHOMode}, \code{pole\_to\_sho}), the solar-like mode list (\code{template\_modes}), the
+\code{stars/\allowbreak{}} & a mode (\code{SHOMode}, \code{pole\_to\_sho}), the solar-like mode list (\code{template\_modes}), the
 $\Delta\nu$ and granulation relations, the \code{StarModel} protocol & numpy, celerite2 \\
-\code{simulation/waveforms} & each class's \code{draw} and \code{truth}; \code{CLASSES}, \code{MISSPECIFIED\_CLASSES} & celerite2 \\
-\code{star\_inference/signal\_models} & each class's kernel $K_\theta$ (\code{Constant}, \code{OneMode}, \code{SolarLike},
+\code{simulation/\allowbreak{}waveforms} & each class's \code{draw} and \code{truth}; \code{CLASSES}, \code{MISSPECIFIED\_CLASSES} & celerite2 \\
+\code{star\_inference/\allowbreak{}signal\_models} & each class's kernel $K_\theta$ (\code{Constant}, \code{OneMode}, \code{SolarLike},
 \code{MODELS}), \code{solver\_factory} & tinygp, JAX \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The parametrisation and the template are written once, in \code{stars/}; each library builds its own kernel
+The parametrisation and the template are written once, in \code{stars/\allowbreak{}}; each library builds its own kernel
 terms from them. Two differences are deliberate: the simulator draws the coherent edge exactly, the likelihood
 takes it at $\Gamma_{\rm coh}$.
 
-\textbf{Tests.} \code{tests/test\_signal\_models.py}: the mode kernel equals Eq.~\eqref{eq:mode} inside and on
+\textbf{Tests.} \code{tests/\allowbreak{}test\_signal\_models.py}: the mode kernel equals Eq.~\eqref{eq:mode} inside and on
 both edges; each class's kernel equals the simulator's for the same parameters; the multiband likelihood of
 every class equals a dense one.
 
@@ -341,10 +341,10 @@ every class equals a dense one.
 \item The solar-like template has two parametrisations: the simulator's \code{SolarLikeStar}
   ($\numax$, amplitude, $Q$, $\Delta\nu$ factor) and the likelihood's \code{SolarLike} ($\numax$, $c$, $\Gamma$).
   The map is one line ($\Gamma=\numax/Q$) but it is written in two places (the class and the truth file); a
-  function in \code{stars/solar\_like} would make it explicit.
-\item \code{stars/oscillators} (\code{MultiModeStar}) and \code{stars/solar\_like.solar\_like\_kernel} belong to the
+  function in \code{stars/\allowbreak{}solar\_like} would make it explicit.
+\item \code{stars/\allowbreak{}oscillators} (\code{MultiModeStar}) and \code{stars/\allowbreak{}solar\_like.solar\_like\_kernel} belong to the
   pre-evidence studies (01--07).
-\item The one-mode generator lives in \code{population\_inference/population\_model} (\code{ModePopulation}), and its
+\item The one-mode generator lives in \code{population\_inference/\allowbreak{}population\_model} (\code{ModePopulation}), and its
   numbers are copied into \code{OneModePrior} by \code{evidence\_priors}: one distribution, two holders, kept in
   sync by a test. Acceptable; the population layer owns it.
 \end{itemize}

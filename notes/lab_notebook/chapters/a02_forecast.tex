@@ -1,33 +1,54 @@
 \chapter{The population spectrum forecast (study 02)}\label{ch:a02_forecast}
 
-\begin{todo}
-Can pooling many stars measure the spectrum where one star cannot?
+The second study asked the first note's science question directly: from Gaia's sparse epochs, can the power
+spectrum of a population of variable stars be measured, when no single star's spectrum can? It drew light
+curves from a toy population of damped oscillators, forecast bandpower errors with a Fisher matrix for one
+star and for many, and checked the forecast with simulations.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item main §5--6
-\end{itemize}
-\textbf{Studies:} 02
-\end{todo}
+\section{Why, at the time}\label{sec:a02_why}
 
-% moved from chapter B2 (M6.2); edited when this chapter is written
-\section*{Moved in: the toy population of studies 01--02}
-\section{A toy population of damped oscillators}\label{sec:population}
+The first note (\code{notes/\allowbreak{}archive/\allowbreak{}main.tex}) set the goal as the \emph{population} power spectrum of
+long-period variables: how well can it be inferred from Gaia's irregular, sparse sampling? Study 01
+(Chapter~\ref{ch:a01_sampling}) had shown what the sampling is: \nSkyMean\ transits per star on average,
+grouped in passages, and a window with strong aliases tied to the 63-day precession. Three questions
+followed, and the choice of method waited on them:
+\begin{enumerate}[itemsep=1pt]
+\item Can one star's spectrum be measured at all, without a parametric model?
+\item If not, does pooling many stars that share one spectrum measure it, and does it matter where on the
+  sky they are (each position has its own window)?
+\item Is a Gaussian likelihood with the population-mean spectrum good enough for real populations, whose
+  stars each have their own periods and amplitudes?
+\end{enumerate}
+The study's premise, stated in its docstring, is that a star drawn at random from the population has
+exactly the covariance of the mean spectrum, so a quadratic estimator is unbiased for the population-mean
+spectrum and only its variance depends on the star-to-star scatter. The last question tests how much that
+variance costs.
 
-\subsection{One star}
+\paragraph{Dates.} Like study 01, study 02 predates the repository: it was in the baseline commit of
+2026-11-07 (tag \code{v0.0-scripts}) as \code{scripts/\allowbreak{}02\_fisher\_forecast.py}, renamed
+\code{studies/\allowbreak{}02\_population\_spectrum\_forecast.py} on 2026-11-08 (M2.8). No earlier date is recorded.
+
+\section{What we did}\label{sec:a02_methods}
+
+The script \code{studies/\allowbreak{}02\_population\_spectrum\_forecast.py} is the full method; the toy star of
+Fig.~\ref{fig:a02_toy} is drawn by \code{studies/\allowbreak{}01\_gaia\_sampling.py}, at the epochs of study 01.
+
+\subsection{A toy population of damped oscillators}\label{sec:a02_population}
+
+\paragraph{One star.}
 Each star's light curve is a sum of $N=3$ independent stochastically driven damped harmonic
 oscillators (\code{celerite2} \code{SHOTerm}). Mode $k$ has undamped period $P_k$, quality factor
 $Q_k$ and rms amplitude $a_k$. We use a one-sided spectrum in cycles per day,
 \begin{gather}
 k(\tau) = \int_0^\infty P(f)\cos(2\pi f\tau)\,\dd f, \qquad
-P_k(f) = \frac{4\,S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega^2\omega_0^2/Q_k^2},\\
-\omega=2\pi f,\qquad \omega_0=\frac{2\pi}{P_k},\qquad S_0=\frac{a_k^2}{\omega_0 Q_k},
+P_k(f) = \frac{4\,S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega^2\omega_0^2/Q_k^2},\label{eq:a02_sho}\\
+\omega=2\pi f,\qquad \omega_0=\frac{2\pi}{P_k},\qquad S_0=\frac{a_k^2}{\omega_0 Q_k},\nonumber
 \end{gather}
 so that $\int_0^\infty P_k\,\dd f = a_k^2$ (checked numerically). High $Q$ gives a narrow line
 (coherent pulsation); $Q\lesssim1$ gives broad red noise. Light curves are drawn exactly from this
 Gaussian process, and observational noise is white with $\sigma=10$\,mmag.
 
-\subsection{The population law}
+\paragraph{The population law.}
 \begin{center}
 \small
 \begin{tabular}{lll}
@@ -45,12 +66,226 @@ noise & white & 10\,mmag per transit \\
 \end{center}
 These defaults are loosely semi-regular / Mira-like; they are illustrative, not fitted to data.
 
+\subsection{Bandpower model}\label{sec:a02_bandpowers}
+Split the frequency axis into \nBands\ bands $b$ (Fig.~\ref{fig:a02_pop}): one ``trend'' band for periods
+longer than 2000\,d (beyond the baseline) and twelve log-spaced bands from 2000\,d to 10\,d. In each
+band the spectrum keeps the shape of the population mean but has a free amplitude $p_b$:
+\begin{equation}
+P(f) = \sum_b p_b\,\bar P(f)\,\mathbb{1}_b(f)
+\quad\Longrightarrow\quad
+C_{ij} = \sum_b p_b\,Q_{b,ij} + \sigma^2\delta_{ij},\qquad
+Q_{b,ij} = \int_b \bar P(f)\cos\!\big(2\pi f(t_i-t_j)\big)\,\dd f .
+\label{eq:a02_bandpower}
+\end{equation}
+The fiducial is $p_b=1$, so $\sigma(p_b)$ is a fractional error. With $n\lesssim 200$ epochs the
+covariance matrices are small and we use dense linear algebra; FINUFFT is not needed at this step
+(it would be for Roman, with $n\sim10^4$).
+
+\paragraph{Why the mean spectrum is the right target.} Averaging the covariance of one star over the
+population law gives $\E_\theta[k_\theta(\tau)] = \int \bar P(f)\cos(2\pi f\tau)\,\dd f$:
+a star drawn at random from the population has exactly the covariance $C$ above. Its light curve is
+\emph{not} Gaussian, however (it is a mixture of Gaussian processes), which matters in
+Sec.~\ref{sec:a02_mc}.
+
+\subsection{Fisher matrix and quadratic estimator}\label{sec:a02_fisher}
+For Gaussian data $y\sim\N(0,C(p))$ the Fisher matrix of the bandpowers is
+\begin{equation}
+F_{bb'} = \tfrac12\tr\!\big(C^{-1}Q_b\,C^{-1}Q_{b'}\big),
+\label{eq:a02_fisher}
+\end{equation}
+and the marginal error is $\sigma(p_b)=\sqrt{(F^{-1})_{bb}}$; independent stars add their Fisher
+matrices. The matching estimator is the quadratic maximum-likelihood (QML) estimator
+\begin{equation}
+\hat p_b = 1 + \sum_{b'}(F^{-1})_{bb'}\Big[\tfrac12\,y\T C^{-1}Q_{b'}C^{-1}y - \tfrac12\tr(C^{-1}Q_{b'})\Big],
+\label{eq:a02_qml}
+\end{equation}
+with $C$, $F$ evaluated at the fiducial. Because $C$ is linear in $p$, $\hat p$ is \emph{exactly}
+unbiased for any true $p$; for Gaussian data at the fiducial its covariance is $F^{-1}$.
+
+We evaluated the Fisher matrix for one star at each reference position of study 01, for \nPool\ stars
+pooled in three ways, and ran the QML estimator on \nMC\ simulated stars at mid latitude.
+
+\begin{assume}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item White noise of 10\,mmag per transit, independent of magnitude.
+\item Light curves are stationary Gaussian processes (sums of SHO terms); the population law of
+      Sec.~\ref{sec:a02_population}.
+\item Bandpower model: the mean spectrum's shape within each band, free amplitudes; the noise level
+      is known.
+\item Pooled forecasts assume all stars share one spectrum; Sec.~\ref{sec:a02_mc} quantifies the cost
+      of this assumption.
+\end{itemize}
+\end{assume}
+
+\section{Results}\label{sec:a02_results}
+
+\subsection{What a single periodogram shows}\label{sec:a02_periodogram}
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.9\textwidth]{f08_toy_star.pdf}
 \caption{One toy star at mid latitude. (a) The true light curve and its \toyN\ Gaia epochs.
 (b) Its true spectrum: modes at \toyPone, \toyPtwo\ and \toyPthree\,d. (c) The periodogram of the
-epochs (orange) and its expectation from Eq.~\eqref{eq:expper} (black). Only the strongest mode is
+epochs (orange) and its expectation from Eq.~\eqref{M-eq:expper} of the model book (black). Only the strongest mode is
 visible; the rest is buried under power aliased by the window. Dotted lines: multiples of $1/63$\,d.}
-\label{fig:toy}
+\label{fig:a02_toy}
 \end{figure}
+
+Figure~\ref{fig:a02_toy} makes the problem concrete. Even the \emph{expected} periodogram (black, an
+average over infinitely many realisations) is nearly flat: the window's sidelobes spread the
+variance of the 200-day mode over all frequencies, and the mode itself stands less than a factor of
+ten above this floor. The 103- and 68-day modes, which are clear in panel (b), leave no
+recognisable feature. The realised periodogram additionally has the usual $\chi^2_2$
+scatter (100\% per frequency). Reading a spectrum off a periodogram is therefore hopeless; the window
+has to be modelled, which a likelihood does automatically.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{f09_population_psd.pdf}
+\caption{Spectra of 25 individual stars (grey) and the population mean $\bar P(f)$ (blue, average over
+40\,000 stars). Dashed: the edges of the \nBands\ bandpowers used in Sec.~\ref{sec:a02_bandpowers}. The bands
+between 50 and 500\,d hold \coreVarFrac\% of the variance.}
+\label{fig:a02_pop}
+\end{figure}
+
+\subsection{One star}\label{sec:a02_single}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f10_fisher_single.pdf}
+\caption{Fractional bandpower errors from one star at each reference position. Below the dashed
+line a band is measured better than 100\%.}
+\label{fig:a02_single}
+\end{figure}
+Figure~\ref{fig:a02_single}: even in the best bands (100--500\,d) a single star measures its bandpower to
+\bestErrRidge\ (ridge), \bestErrHigh\ (high latitude), \bestErrLMC\ (LMC) and \bestErrEcl\
+(ecliptic). Outside this range errors exceed 100\% and reach $10^2$--$10^3$ for periods below 30\,d,
+where the population has little power. The ranking follows the number of passages, not of transits:
+the ridge is best, but only by a factor $\sim2$ over the ecliptic despite having $3.6\times$ the
+transits. As expected, a non-parametric spectrum of one star is out of reach; any per-star statement
+must come from a parametric model or from a population prior.
+
+\subsection{Pooling many stars}\label{sec:a02_pooled}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f11_fisher_pooled.pdf}
+\caption{Bandpower errors for \nPool\ stars sharing one spectrum, with the same total number of epochs
+(\nPoolEpochs) in all three cases: all at mid latitude, all at the LMC (i.e.\ identical windows), or
+spread uniformly over the sky (each star its own window).}
+\label{fig:a02_pooled}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f12_correlations.pdf}
+\caption{Correlation of bandpower errors, $(F^{-1})_{bb'}/\sqrt{(F^{-1})_{bb}(F^{-1})_{b'b'}}$. Strong
+off-diagonal terms are degeneracies created by the window. Pooling identical windows rescales $F$ but
+leaves these correlations unchanged; spreading stars over the sky removes them.}
+\label{fig:a02_corr}
+\end{figure}
+
+If all stars share the same spectrum (an assumption we revisit below), pooling \nPool\ stars gives
+\poolBest--\poolCoreMax\% errors in the bands holding the power (Fig.~\ref{fig:a02_pooled}). The effect of
+\emph{where} the stars are is visible at the edges:
+\begin{itemize}[itemsep=2pt]
+\item At 1600\,d the sky pool reaches \poolLongSky, against \poolLongMid\ for the same number of
+      epochs all at mid latitude.
+\item At 30\,d the sky pool reaches \poolThirtySky, against \poolThirtyLMC\ for the LMC-only pool:
+      the LMC's 31.5-day alias (Fig.~\ref{fig:a01_winlow} in Chapter~\ref{ch:a01_sampling}) makes that
+      band nearly degenerate with the long-period bands (correlation \corrLMCtrendThirty,
+      Fig.~\ref{fig:a02_corr}).
+\end{itemize}
+Because the alias pattern changes with sky position, stars at different positions are degenerate in
+different directions, and combining them breaks the degeneracies. In the sky pool the only remaining
+strong correlation (\corrMaxSky) is between the two shortest bands (19 and 12\,d), which contain
+almost no power. This requires pooling \emph{in the likelihood} (adding Fisher matrices); averaging
+periodograms would average windows instead.
+
+\subsection{Checking the forecast with simulations}\label{sec:a02_mc}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{f13_qml_montecarlo.pdf}
+\caption{Scatter of the QML bandpowers over \nMC\ simulated stars at mid latitude. Blue: Gaussian
+draws with the mean spectrum, which reproduce the Fisher forecast (black). Orange: stars drawn from
+the actual population law, each with its own periods, $Q$s and amplitudes.}
+\label{fig:a02_qml}
+\end{figure}
+Figure~\ref{fig:a02_qml} applies the QML estimator to \nMC\ simulated stars at mid latitude.
+\begin{itemize}[itemsep=2pt]
+\item For Gaussian draws the scatter matches the Fisher prediction to within
+      \qmlGaussLo--\qmlGaussHi: the machinery is correct.
+\item For stars drawn from the population law, the estimator stays unbiased, but its scatter is
+      \qmlPopCoreLo--\qmlPopCoreHi$\times$ larger in the bands holding the power (\qmlPopLo--\qmlPopHi\ over
+      all bands). Equivalently, a pooled analysis that treats every star as a Gaussian process with
+      the mean spectrum needs \neffLo--\neffHi$\times$ more stars than the Fisher forecast suggests.
+\end{itemize}
+
+\section{Discussion}\label{sec:a02_discussion}
+
+The first note's conclusions from this study were:
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{One star.} A non-parametric spectrum of a single star is not measurable from
+      $\sim$50--80 epochs (best bandpower error \bestErrRidge--\bestErrEcl).
+\item \textbf{Population.} A shared population spectrum is measurable to a few per cent from
+      $\sim10^3$ stars, and the diversity of windows across the sky removes the degeneracies of any
+      single window.
+\item \textbf{The likelihood matters.} Stars are not draws of one Gaussian process; ignoring their
+      individuality costs a factor \neffLo--\neffHi\ in effective sample size.
+\end{enumerate}
+
+\paragraph{Why the simulations disagree with the forecast.} Individual spectra are much more ``peaky'' than
+the mean (Fig.~\ref{fig:a02_pop}): a given star puts most of its variance in a narrow line in one or two
+bands. The mixture over stars has heavy tails (large fourth moments), which inflates the variance of any
+quadratic statistic. The Gaussian likelihood with the mean spectrum is the wrong likelihood for such data;
+it is unbiased but inefficient. This was the study's main surprise: the premise of its docstring (the
+mixture has exactly the mean covariance, so the estimator is unbiased) held, and the Fisher forecast was
+still optimistic by a large factor, because a covariance says nothing about the fourth moments.
+
+\paragraph{The study's limits.} The population law is illustrative, not fitted to data; the noise level is
+known and independent of magnitude; the bands keep the mean spectrum's shape; the pooled forecasts assume
+one shared spectrum, and the Monte Carlo check was run at one position (mid latitude) only. The numbers are
+therefore a statement about the method (one star cannot, many stars can, the likelihood decides the
+efficiency), not a forecast for a real Gaia population.
+
+\section{Consequences}\label{sec:a02_consequences}
+
+The first note ended with four next steps:
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Hierarchical model.} Fit each star with its own $(P_k,Q_k,a_k)$ under a population prior
+      whose hyperparameters (the law in Sec.~\ref{sec:a02_population}) are the target. Per-star likelihoods
+      are cheap ($n\lesssim200$, or \code{celerite2} in $O(n)$). Compare its errors with
+      Fig.~\ref{fig:a02_qml}.
+\item \textbf{Real epochs.} Replace the analytic law with ESA's commanded scan law
+      (\code{gaiaunlimited}, ``full\_operational\_mission'') or GOST epochs, and check that the window
+      statistics are unchanged.
+\item \textbf{Realism.} Magnitude-dependent noise, the selection of variables, and the
+      flux-to-magnitude transformation, which makes the likelihood non-Gaussian.
+\item \textbf{Roman.} Repeat with Roman bulge cadence ($n\sim10^4$), where FINUFFT-based covariance
+      operators become necessary.
+\end{enumerate}
+What became of them:
+\begin{itemize}[itemsep=3pt]
+\item \textbf{The target changed.} The next studies (03--04, Chapter~\ref{ch:a03_single_star}) turned to
+  the seismology of single luminous red giants, with $\numax$ and $\Delta\nu$ as the per-star parameters,
+  rather than the bandpowers of a population of long-period variables. The repository records no date or
+  reason for this turn beyond the order of the scripts in the baseline commit of 2026-11-07.
+\item \textbf{The hierarchical model was built}, for $\numax$ and $\Delta\nu$ rather than the oscillator
+  law: studies 05--06 (Chapter~\ref{ch:a04_hierarchical}). Their note names this study as one of three
+  reasons for it: a shared population model is well constrained even when no single star is, and stars at
+  different sky positions break each other's alias degeneracies. Pooling \emph{in the likelihood}, each star
+  through its own likelihood with its own window, has stayed the principle of the population fit since
+  (model book, Chapter~\ref{M-ch:b6_population}).
+\item \textbf{Realism} came in steps: a magnitude-dependent per-transit error $\sigma(G)$ in the
+  single-star studies 03--04; physical units, photometric systems and the flux--magnitude conversions in M1
+  (M1.4, 2026-11-07); the generative simulator of M4 (closed 2026-11-09; Chapter~\ref{ch:a05_package}) and
+  its misspecification study 07 (Chapter~\ref{ch:a06_misspecification}). The selection of variables is not
+  modelled yet.
+\item \textbf{Real epochs}: see Chapter~\ref{ch:a01_sampling}; the commanded law is available, the check
+  of the window statistics is not recorded.
+\item \textbf{Roman} was not pursued.
+\item \textbf{The toy population's code} (\code{OscillatorPopulation} in \code{simulation/\allowbreak{}star\_populations},
+  \code{MultiModeStar} in \code{stars/\allowbreak{}oscillators}) and the bandpower and Fisher tools
+  (\code{star\_inference/\allowbreak{}bandpowers}) belong to the pre-evidence studies; the model book proposes moving
+  the spectral tools to their own subpackage (M6.5, proposed 2026-11-11 in the review of model book Chapter~\ref{M-ch:b4_likelihood}).
+  The damped oscillator of Eq.~\eqref{eq:a02_sho} lives on as the one-mode class, now written in
+  $(\nu,\Gamma,\sigma)$ (model book, Sec.~\ref{M-sec:space}).
+\end{itemize}

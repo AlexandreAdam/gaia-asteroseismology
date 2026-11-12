@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.3 (Track A, the lab notebook, chapter by chapter), M6.4 (pointers to the books); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.5 (the code refactors proposed in the model book's reviews, your call on which); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -615,6 +615,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | M5.5c first end-to-end run (study 17, `run_pipeline`); DR3 fixture moved to M8.0 | (this commit) |
 | 2026-11-11 | M6.0 plan accepted (old notes archived, not deleted); M6.1 skeletons of both books | (this commit) |
 | 2026-11-11 | M6.2 the model and the code, B0–B7 (move, edit, code review each); open items to notebook A16 | see `git log --grep "^M6.2"` |
+| 2026-11-11 | M6.3 the lab notebook, A0–A16 and the decisions appendix; M6.4 pointers to the books | see `git log --grep "^M6.[34]"` |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -276,14 +276,14 @@ or a sharp peak sampled at random positions (resolution) bias $\bm\Lambda$ direc
 \toprule
 module & what it holds \\
 \midrule
-\code{population\_inference/evidence\_priors} & \code{class\_priors(population, L, Teff)}: the solar-like and one-mode
+\code{population\_inference/\allowbreak{}evidence\_priors} & \code{class\_priors(population, L, Teff)}: the solar-like and one-mode
   priors of one star; \code{PopulationPriors}, the same as a picklable callable of a \code{Source} \\
-\code{star\_inference/class\_priors} & the priors as plain numbers (\code{AmplitudePrior}, \code{SolarLikePrior},
+\code{star\_inference/\allowbreak{}class\_priors} & the priors as plain numbers (\code{AmplitudePrior}, \code{SolarLikePrior},
   \code{OneModePrior}); the cells (\code{Cells}, \code{numax\_axis}, \code{solar\_like\_cells}, \code{one\_mode\_cells});
   the generator's masses (\code{one\_mode\_log\_mass}) \\
-\code{star\_inference/class\_evidence} & \code{StarData} (one star's constants and its \code{loglike}); the Laplace step;
+\code{star\_inference/\allowbreak{}class\_evidence} & \code{StarData} (one star's constants and its \code{loglike}); the Laplace step;
   \code{class\_grid}, \code{constant\_grid}, \code{jeffreys\_log\_mass}, \code{evidences} \\
-\code{star\_inference/likelihood\_grid} & \code{LikelihoodGrid} (\code{log\_evidence}, \code{reweighted}, \code{posterior},
+\code{star\_inference/\allowbreak{}likelihood\_grid} & \code{LikelihoodGrid} (\code{log\_evidence}, \code{reweighted}, \code{posterior},
   \code{marginal}, \code{best}); \code{class\_probabilities} \\
 \bottomrule
 \end{tabularx}

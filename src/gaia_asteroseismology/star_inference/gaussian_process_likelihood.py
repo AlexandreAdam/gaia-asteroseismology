@@ -38,7 +38,7 @@ code                math        meaning
 ``ll0``             log L₀      white-noise log likelihood
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapters 3-4 (studies 03-06).
+Reference: the lab notebook (notes/lab_notebook), Chapters A3-A4 (studies 03-06).
 """
 from __future__ import annotations
 

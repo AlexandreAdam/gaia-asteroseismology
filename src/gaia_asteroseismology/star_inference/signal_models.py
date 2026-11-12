@@ -1,7 +1,7 @@
 """The signal of each class the evidences compare: its kernel as a function of its parameters (M5 D10).
 
 The model's classes are those of ``simulation.waveforms.CLASSES`` (the model and the code,
-Chapter 2); each gives the covariance K_θ of the G-band signal, which enters one star's likelihood as
+Chapter B2); each gives the covariance K_θ of the G-band signal, which enters one star's likelihood as
 
     y ~ N(0, R K_θ Rᵀ + D + X Λ Xᵀ)
 
@@ -42,7 +42,7 @@ code                math        meaning
 ``COHERENT_LINEWIDTH``  Γ_coh   the linewidth that stands for Γ = 0 [d⁻¹]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 2, "One mode" and "The classes the model compares"; Chapter 4, "JAX".
+Reference: the model and the code (notes/model), Chapter B2, "One mode" and "The classes the model compares"; Chapter B4, "JAX".
 """
 from __future__ import annotations
 

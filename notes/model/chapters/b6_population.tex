@@ -224,7 +224,7 @@ width for a bias below $1\sigma$ at $10^8$ stars, study 15); the solar-like grid
 amplitude escapes it, through each cell's stored Laplace centre and width.
 
 \begin{codebox}
-\textbf{Modules.} \code{population\_inference/}, in two generations:
+\textbf{Modules.} \code{population\_inference/\allowbreak{}}, in two generations:
 \begin{center}
 \small
 \begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
@@ -264,7 +264,7 @@ the strongest basins), \code{test\_population\_model}, \code{test\_class\_priors
   same closed form. That decides whether \code{likelihood\_compression} survives.
 \item The Gaia error constants ($\sigma_L$, $\sigma_T$, $\sigma_{\rm out}$, $\sigma_A$) live in \code{hierarchical\_model} and
   are imported by \code{population\_model} and \code{evidence\_priors}: observation-model constants held by an inference
-  module. They belong with the population model (or \code{observations/}).
+  module. They belong with the population model (or \code{observations/\allowbreak{}}).
 \item \code{population\_inference} will hold the class-mixture EM next to the stellar-relations EM; naming them
   (\code{class\_mixture}, \code{stellar\_relations}) would say which is which.
 \end{itemize}

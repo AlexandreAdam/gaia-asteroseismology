@@ -35,7 +35,7 @@ code                   math        meaning
 ``psi``                ψ           scan position angle at the source [rad], east of north
 =====================  ==========  ============================================================
 
-Reference: the model and the code (notes/model), Chapter 1, "When Gaia observes a star".
+Reference: the model and the code (notes/model), Chapter B1, "When Gaia observes a star".
 """
 from __future__ import annotations
 

@@ -26,7 +26,7 @@ is the planned alternative starting point.
 Each class's own parameters are drawn by :meth:`PopulationModel.signal`, which returns a
 ``simulation.waveforms`` signal; non-solar classes keep νmax and Δν only as physics, their truth
 reports NaN. The one-mode class is drawn from a fixed broad distribution (``ModePopulation``,
-the model and the code, Chapter 2), standing for non-solar variability whose real distribution is unknown: a regime
+the model and the code, Chapter B2), standing for non-solar variability whose real distribution is unknown: a regime
 first (coherent, red noise, or a resolved mode, with fractions f), then
 
     coherent      Γ = 0,  ν = 1/P,  P ~ logU(P_lo, P_hi)
@@ -53,7 +53,7 @@ code                   math        meaning
 ``amplitude_scatter``  s_σ         its amplitude scatter about the relation [dex]
 =====================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 6, "The population as the simulator draws it".
+Reference: the model and the code (notes/model), Chapter B6, "The population as the simulator draws it".
 """
 from __future__ import annotations
 

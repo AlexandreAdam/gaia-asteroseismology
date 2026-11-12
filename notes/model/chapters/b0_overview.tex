@@ -6,7 +6,7 @@ giant, what its variability is (nothing, one damped or coherent mode, or solar-l
 parameters, and from all of them, the population: how $\numax$ follows from mass, luminosity and temperature,
 how often each kind of variability occurs, and the instrument's own systematics. This book explains how the
 model and the code work \emph{now}; how we got here, study by study and decision by decision, is the lab
-notebook (\code{notes/lab\_notebook/}).
+notebook (\code{notes/\allowbreak{}lab\_notebook/\allowbreak{}}).
 
 \section{The model at a glance}\label{sec:glance}
 
@@ -34,7 +34,7 @@ from it top to bottom, and the inference runs it bottom to top. Read it in four 
 \end{itemize}
 The colours say how each node is treated in one star's likelihood: integrated out exactly (Gaussian),
 compared by evidence on grids, fitted by EM, or a fixed input learned from all stars. For slides, the
-same drawing compiles to a page of its own (\code{notes/common/conceptual\_model.tex}, which inputs
+same drawing compiles to a page of its own (\code{notes/\allowbreak{}common/\allowbreak{}conceptual\_model.tex}, which inputs
 \code{conceptual\_model.tikz}).
 
 \begin{figure}[p]
@@ -59,7 +59,7 @@ $\Psi$ holds the population's physics (the mass distribution, the scaling relati
 the class weights, the one-mode generator; Chapters~\ref{ch:b2_signals}, \ref{ch:b6_population}); $\Phi$ holds
 what Gaia does to every star at the same time (error scale, jitter, outlier process, calibration drift,
 shared bad epochs; Chapter~\ref{ch:b3_noise}); $\theta_n$ is everything about star $n$: its class, its signal's
-parameters, its object-level systematics. The simulator (\code{simulation/}) draws Eq.~\eqref{eq:joint} from the
+parameters, its object-level systematics. The simulator (\code{simulation/\allowbreak{}}) draws Eq.~\eqref{eq:joint} from the
 top; the inference reads it from the data up, in two steps:
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{per star}, with $\Psi$ and $\Phi$ as inputs: the likelihood of $D_n$ for each class
@@ -133,8 +133,8 @@ P(f)=\sqrt{8\pi}\,S(2\pi f).
 \section{How the code is laid out}\label{sec:layout}
 
 The package \code{gaia\_asteroseismology} is ordered the way it is used; each part imports only the parts
-before it (checked by \code{tests/test\_layering.py}), and no package module imports matplotlib (plots live in
-\code{studies/}).
+before it (checked by \code{tests/\allowbreak{}test\_layering.py}), and no package module imports matplotlib (plots live in
+\code{studies/\allowbreak{}}).
 \begin{center}
 \small
 \begin{tabularx}{\textwidth}{l X l}
@@ -142,17 +142,17 @@ before it (checked by \code{tests/test\_layering.py}), and no package module imp
 part & what it holds & chapter \\
 \midrule
 \code{conventions}, \code{coordinates} & units, time, PSD normalisation; sky directions & B0, B1 \\
-\code{observations/} & sources, epochs, light curves and sets; photometric systems; the file contract & B1 \\
-\code{stars/} & what a star's signal is: damped oscillators, the solar-like template, scaling relations & B2 \\
-\code{simulation/} & the forward model: scanning laws, noise, systematics, outliers, waveforms & B1--B3 \\
-\code{star\_inference/} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, B5, B7 \\
-\code{population\_inference/} & all stars: the population model, the hierarchical prior, EM & B6 \\
-\code{validation/} & self-challenge sets, recovery metrics, Monte Carlo experiments & B7 \\
+\code{observations/\allowbreak{}} & sources, epochs, light curves and sets; photometric systems; the file contract & B1 \\
+\code{stars/\allowbreak{}} & what a star's signal is: damped oscillators, the solar-like template, scaling relations & B2 \\
+\code{simulation/\allowbreak{}} & the forward model: scanning laws, noise, systematics, outliers, waveforms & B1--B3 \\
+\code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, B5, B7 \\
+\code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B6 \\
+\code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & B7 \\
 \bottomrule
 \end{tabularx}
 \end{center}
-Studies (\code{studies/NN\_*.py}) use the package and write figures, caches and the numbers quoted in the
-notes (\code{notes/numbers.tex}); the lab notebook follows them in order.
+Studies (\code{studies/\allowbreak{}NN\_*.py}) use the package and write figures, caches and the numbers quoted in the
+notes (\code{notes/\allowbreak{}numbers.tex}); the lab notebook follows them in order.
 
 \section{This book}\label{sec:thisbook}
 Chapter~\ref{ch:b1_data} describes the data and Gaia's sampling; Chapter~\ref{ch:b2_signals} the signals;
@@ -169,13 +169,13 @@ chapter ends with the modules that implement it and a short review of their stru
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item The layering is clear and enforced. The package's own docstring (\code{\_\_init\_\_.py}) still describes
-  the layout of M2b (\code{star\_inference/} as frequency grids and periodograms, \code{population\_inference/}
+  the layout of M2b (\code{star\_inference/\allowbreak{}} as frequency grids and periodograms, \code{population\_inference/\allowbreak{}}
   as the hierarchical prior on $\numax$): it should list the evidence pipeline and point to this book.
-\item \code{star\_inference/} has 21 modules of three kinds: the per-star likelihood and evidence (the
+\item \code{star\_inference/\allowbreak{}} has 21 modules of three kinds: the per-star likelihood and evidence (the
   current pipeline), the spectral tools (periodograms, window function, bandpowers, frequency grids), and
   the pre-evidence pipeline (\code{gaussian\_process\_likelihood}, \code{sinusoid\_likelihood},
   \code{grid\_posterior}, \code{priors}). Whether to split it is decided with Chapters B4--B5.
-\item \code{validation/monte\_carlo} and \code{simulation/star\_populations} belong to the pre-evidence studies
+\item \code{validation/\allowbreak{}monte\_carlo} and \code{simulation/\allowbreak{}star\_populations} belong to the pre-evidence studies
   (01--07); see Chapter~\ref{ch:b7_pipeline}.
 \end{itemize}
 \end{codebox}

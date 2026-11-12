@@ -28,7 +28,8 @@
 
 % ------------------------------------------------------------ macros
 \newcommand{\dd}{\mathrm{d}}
-\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\code}[1]{\texttt{\let\_\breakableunderscore #1}}
+\newcommand{\breakableunderscore}{\textunderscore\allowbreak}
 \newcommand{\N}{\mathcal{N}}
 \newcommand{\Z}{\mathcal{Z}}
 \newcommand{\E}{\mathbb{E}}

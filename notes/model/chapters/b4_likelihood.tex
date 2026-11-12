@@ -314,9 +314,9 @@ for independent rows, the brute-force $2^9$ comparison, spike detection and satu
 \item The pre-evidence likelihoods sit in the same subpackage: \code{gaussian\_process\_likelihood} (celerite2
   grids), \code{sinusoid\_likelihood}, \code{nuisance\_regressors}, \code{grid\_posterior}, \code{priors} (a $\numax$
   prior on a frequency grid), and the spectral tools \code{periodograms}, \code{bandpowers}, \code{window\_function},
-  \code{frequency\_grid}. They serve studies 01--11 and \code{validation/monte\_carlo}. Proposed for M6.5: the
-  spectral tools to their own subpackage (\code{spectral/}; the window is used by B1), the pre-evidence likelihoods
-  frozen with the studies that use them (a \code{legacy/} subpackage, or retired with those studies' caches),
-  leaving \code{star\_inference/} with the likelihood, the evidence and the pipeline only.
+  \code{frequency\_grid}. They serve studies 01--11 and \code{validation/\allowbreak{}monte\_carlo}. Proposed for M6.5: the
+  spectral tools to their own subpackage (\code{spectral/\allowbreak{}}; the window is used by B1), the pre-evidence likelihoods
+  frozen with the studies that use them (a \code{legacy/\allowbreak{}} subpackage, or retired with those studies' caches),
+  leaving \code{star\_inference/\allowbreak{}} with the likelihood, the evidence and the pipeline only.
 \end{itemize}
 \end{codebox}

@@ -1,27 +1,53 @@
 \chapter{Drift (study 11)}\label{ch:a10_drift}
 
-\begin{todo}
-Can a per-star term remove a shared calibration drift? Why the drift is an instrument term.
+Can a per-star term remove a calibration drift that all stars share? The M5 design said yes, for now: a
+long-timescale term in every star's model, until the population fit could learn the drift itself. Study~11
+(M5.3, 2026-11-09) measured how far that goes, and a review the same day drew the conclusion: the drift is an
+instrument term, and the instrument level became its own object in the model and the code.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §8
-\end{itemize}
-\textbf{Studies:} 11
-\end{todo}
+\section{Why, at the time}\label{sec:a10_why}
 
-% moved from chapter B3 (M6.2): archive/likelihood.tex §8.1--8.2 (the drift), verbatim; edited when this chapter is written
-\subsection{Why the drift is not a per-star column}
-A first version also gave every star a drift basis, a cosine series per band,
+\paragraph{The drift in the simulator (M4, 2026-11-08).} The generative simulator draws a shared calibration
+drift, one curve for every star (S3: a Gaussian process of rms $\sigma_d$ and period 200\,d plus steps at the ends
+of the long DR3 photometry gaps; Sec.~\ref{M-sec:simnoise}). The M4 design already put it at the population
+level, a node shared by all stars (M4 D3, Q4), with the reason that a drift common to all stars is best learned
+from all of them.
+
+\paragraph{What study~07 had shown.} With no drift term, the drift doses
+($\sigma_d=2.5\times10^{-4}$, $5\times10^{-4}$, $10^{-3}$, $2\times10^{-3}$) gave
+\misDoseAlarmGpsDriftRmsA, \misDoseAlarmGpsDriftRmsB, \misDoseAlarmGpsDriftRmsC\ and \misDoseAlarmGpsDriftRmsD\%
+false detections among constant stars with the template (Chapter~\ref{ch:a06_misspecification}): a shared drift
+fakes low-$\numax$ detections (DP6). The decision of 2026-11-09 on M5's likelihood listed the remedy as ``a
+long-timescale (or population) drift term''.
+
+\paragraph{What M5 planned, and the question.} The population fit was split off into M5b (design D1), so the
+population node could not exist before it. The M5 design's answer to Q6 (2026-11-09): a long-timescale term per
+star in every class now, the population node $d_b(t)$ in M5b. The question for study~11: how much of study~07's
+drift does a per-star term remove before M5b? What waited on it was the standard nuisance model of every star
+(M5.3), which then held a drift basis in every class.
+
+\section{What we did}\label{sec:a10_what}
+\paragraph{The basis.} The per-star term was a cosine series per band,
 \begin{equation}
 \cos(\pi m x_j),\qquad x_j=\frac{t_j-t_{\min}}{t_{\max}-t_{\min}},\qquad m=1\dots M,
+\label{eq:a10_basis}
 \end{equation}
-with prior variance $\sigma_d^2/M$ per coefficient. It is kept in the code as an optional diagnostic, off by
-default. The two checks below are why.
-A drift with timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$ independent stretches. To remove
-it, a star needs about that many basis terms per band, and the star's own long-period variability lives
-in exactly the same space. Least-squares fits of the basis to simulated drifts (70 epochs over
-$\approx2000$\,d) leave a residual rms of:
+with prior variance $\sigma_d^2/M$ per coefficient, marginalised like the other columns
+(Sec.~\ref{M-sec:nuisance}).
+
+\paragraph{A check on paper first.} A drift with timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$
+independent stretches. To remove it, a star needs about that many basis terms per band, and the star's own
+long-period variability lives in exactly the same space. Least-squares fits of the basis to simulated drifts (70
+epochs over $\approx2000$\,d) measure how much of a drift the basis can absorb at all.
+
+\paragraph{Study~11.} \code{studies/\allowbreak{}11\_drift\_terms.py} re-analyses study~07's drift doses (a curve shared by all
+stars: red noise of timescale 200\,d and rms $\sigma_d$ from $2.5\times10^{-4}$ to $2\times10^{-3}$, plus steps of
+rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without the drift basis ($M=8$ per band, prior rms
+$10^{-3}$), for the template and the constant star alike; three bands, relative excess, band and FoV offsets
+marginalised, $\Lambda>3$ (the four numbers of Chapter~\ref{ch:a08_noise}).
+
+\section{Results}\label{sec:a10_results}
+The least-squares fits leave a residual rms of:
 \begin{center}
 \small
 \begin{tabular}{lcccc}
@@ -39,6 +65,35 @@ slow drifts ($\gtrsim500$\,d) and only part of faster ones; pushing $M$ to 20 pe
 the star's $\approx200$ rows on a curve that is indistinguishable, for one star, from red-noise
 variability.
 
+\begin{table}[!htbp]
+\centering
+\small
+\input{../tables/drift_terms.tex}
+\caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
+\label{tab:a10_drift}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{d01_drift_terms.pdf}
+\caption{Study 11, against the drift's rms: the four numbers with and without the per-star drift
+basis; dotted: the baseline (no drift).}
+\label{fig:a10_drift}
+\end{figure}
+
+In study~11 (Table~\ref{tab:a10_drift}, Fig.~\ref{fig:a10_drift}) the basis costs nothing on clean stars and
+removes the few false alarms of small drifts. From $\sigma_d\approx10^{-3}$, half the per-transit noise of a
+$G<13$ star, it cannot keep up (\driftAlarmBasisC\% and \driftAlarmBasisD\% false alarms, against
+\driftAlarmNoneC\% and \driftAlarmNoneD\% without it), as the timescale argument predicts. Real modes are hardly
+affected either way: $\numax$ right stays at \driftRightBasisD--\driftRightBasisBase\% and the median bias at
+$-0.01$ dex, because the drift invents power at the lowest frequencies of quiet stars but does not move the
+peaks of real oscillators.
+
+\section{Discussion}\label{sec:a10_discussion}
+Both checks say the same thing: a per-star term is a stopgap that works only for drifts slower than about $T/M$,
+and the drift of study~07, at a 200-day timescale, is faster than that. The reason is not the choice of basis but
+the information one star has.
+
 \begin{physics}
 A calibration drift is the same curve in every star observed at the same time. For one star it is
 degenerate with intrinsic long-period variability; for $10^8$ stars it is pinned down almost exactly,
@@ -47,31 +102,47 @@ per-star basis is therefore a stopgap for slow drifts; the drift belongs to the 
 $d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
 \end{physics}
 
-\subsection{What a per-star drift term buys (study 11)}
-Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
-and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
-the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$
-(Table~\ref{tab:drift}, Fig.~\ref{fig:drift}).
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/drift_terms.tex}
-\caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
-\label{tab:drift}
-\end{table}
-The basis costs nothing on clean stars and removes the few false alarms of small drifts. From
-$\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (\driftAlarmBasisC\% and \driftAlarmBasisD\% false
-alarms), as the timescale argument above predicts. Real modes are hardly affected either way: $\numax$ right stays at 54--65\% and the median bias
-at $-0.01$ dex, because the drift invents power at the lowest frequencies of quiet stars but does not move
-the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
-term and must be learned as one curve from all stars, the population node $d_b(t)$ of M5b, then subtracted
-from every star as an input. Until then, a drift above $\approx5\times10^{-4}$ in real data would show up as a
-pile of false alarms at low $\numax$.
+The same argument holds for every term that is a property of Gaia at a given time rather than of one star: an
+instrument term fitted per star is degenerate with each star's own variability (a slow drift looks like red
+noise), wastes each star's data re-learning the same curve, and can absorb real long-period signal; fitted once
+from all stars, it is known almost exactly and costs each star nothing. An object term (a companion's flux,
+separation and orientation) is the opposite: only that star's data, and Gaia's image diagnostics of that star,
+constrain it. Study~11 is the measured version of this argument for the drift, and it is what turned the
+distinction into the structure of the model. Until the population node exists, a drift above
+$\approx5\times10^{-4}$ in real data would show up as a pile of false alarms at low $\numax$.
 
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{d01_drift_terms.pdf}
-\caption{Study 11, against the drift's rms: the four numbers with and without the per-star drift
-basis; dotted: the baseline (no drift).}
-\label{fig:drift}
-\end{figure}
+\section{Consequences}\label{sec:a10_consequences}
+
+\paragraph{First, a basis in every class (M5.3, 2026-11-09).} The nuisance model of every star and class was
+built with the drift basis in it ($M=8$ per band): band offsets, FoV offsets, blend harmonics and the basis, 66
+columns. The decision log of that commit already noted that a per-star term cannot separate fast drifts from
+intrinsic red noise, so the population node stayed in M5b.
+
+\begin{decision}{nuisance terms split by level; the drift an instrument input (2026-11-09; DP6 decided)}
+After your review: the drift is an instrument systematic shared by all stars, unlike a blend, and study~11
+showed that a per-star term cannot separate fast drifts from red noise. Object-level terms (reference flux per
+band, blend harmonics, residual FoV offset) are per-star columns; instrument-level terms (calibration drift
+$d_b(t)$, shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each
+star's likelihood. The per-star drift basis is dropped from the default model (42 columns, not 66) and kept as an
+optional diagnostic, off by default. DP6: one curve $d_b(t)$ learned from all stars, subtracted in every star's
+likelihood; no per-star drift columns.
+\end{decision}
+
+\paragraph{The two levels in the code (2026-11-09).} You asked for the distinction to show in the objects and
+modules, not only in the notes. In the joint distribution it is the split between the instrument $\Phi$ (outside
+the plate over stars) and the star's own parameters $\theta_n$ (inside it); one star's likelihood is
+$p(D_n\mid\theta_n,\Phi)$ with $\Phi$ held at its current estimate, and the population fit alternates between
+the two. \code{instrument\_model.InstrumentModel} holds the error scale, the outlier process, the drift (which its
+\code{correct} subtracts from the rows) and shared bad epochs that raise the outlier rate;
+\code{object\_nuisance} (renamed from \code{nuisance\_models}) holds the per-star columns. Studies 09--11
+reproduced their caches exactly ($|\Delta\Lambda|<10^{-12}$). The jitter followed the drift into the instrument
+the same day (Chapter~\ref{ch:a08_noise}). \code{drift\_basis} stays in \code{object\_nuisance} as the diagnostic,
+used only by study~11.
+
+\paragraph{Still open.} The population node $d_b(t)$ itself is M5b's work, with the error scale and jitter map
+(PLAN.md, M5b); DP6's check, the drift doses back at the baseline, waits for it. Until then the drift input is
+zero.
+
+\paragraph{Where it lives now.} The drift as an input subtracted before anything else, and why it is not a
+per-star column: Sec.~\ref{M-sec:instrument}; the two levels: Sec.~\ref{M-sec:levels}; the simulator's drift (S3):
+Sec.~\ref{M-sec:simnoise}.

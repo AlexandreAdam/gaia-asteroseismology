@@ -42,7 +42,7 @@ code                   math        meaning
                                    (ν, Γ), the inference's alternative, for sensitivity runs)
 =====================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 0, "When the data are richer than the model"; Chapter 2, "What the simulator draws".
+Reference: the model and the code (notes/model), Chapter B0, "When the data are richer than the model"; Chapter B2, "What the simulator draws".
 """
 from __future__ import annotations
 

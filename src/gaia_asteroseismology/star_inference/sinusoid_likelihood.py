@@ -29,7 +29,7 @@ code                math        meaning
 ``dchi2``           Δχ²         improvement of χ² over the nuisance-only model
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter 3 (studies 03-04).
+Reference: the lab notebook (notes/lab_notebook), Chapter A3 (studies 03-04).
 """
 from __future__ import annotations
 

@@ -50,7 +50,7 @@ its noise. The efficiency of the CV weights, N_eff/M, measures how well q̂ fits
 
 Cache: data/likelihood_summaries.pkl (--rerun; --quick: 2 stars, small sets). Figures d01 (the summaries
 against the reference posterior), d02 (bias and noise of each estimator); write-up in
-the lab notebook (notes/lab_notebook), Chapter 14.
+the lab notebook (notes/lab_notebook), Chapter A14.
 """
 import os
 

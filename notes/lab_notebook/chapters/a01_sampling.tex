@@ -1,11 +1,263 @@
 \chapter{Gaia's sampling (study 01)}\label{ch:a01_sampling}
 
-\begin{todo}
-Why we first simulated DR4's epochs; coverage and the spectral window.
+The first study simulated when Gaia observes a star during DR4, and what that sampling does to a spectrum.
+Everything later stands on it: every light curve in every later study is drawn at the epochs of the sampler
+built here. The scanning law, the transit finder and the spectral window are explained, as they are used
+now, in the model book (Chapter~\ref{M-ch:b1_data}); this chapter keeps the question, the results and what followed from
+them.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item main §2--4 (results)
+\section{Why, at the time}\label{sec:a01_why}
+
+The project began as a toy problem, written up in the first note (\code{notes/\allowbreak{}archive/\allowbreak{}main.tex}): how well
+can a \emph{population} power spectrum of long-period variables be inferred from Gaia's irregular, sparse
+sampling? DR4's epochs were not public, so before any question about spectra could be asked we needed the
+epochs themselves: when, and how often, does Gaia look at a star at a given position? The note built the
+problem bottom-up, and its first three steps are this study:
+\begin{enumerate}[itemsep=1pt]
+\item simulate Gaia's scanning law and get the DR4 epochs of any star;
+\item understand where and how often stars are observed;
+\item compute the spectral window, which determines what a periodogram can show.
+\end{enumerate}
+The steps after it (a toy population, and a Fisher forecast of how well its spectrum can be measured) are
+study 02 (Chapter~\ref{ch:a02_forecast}), and they waited on this one: which sky positions to compare,
+how many epochs a star gets, and which frequencies the window confuses.
+
+\paragraph{Dates.} Study 01 predates the repository. It was in the baseline commit of 2026-11-07 (tag
+\code{v0.0-scripts}) as \code{scripts/\allowbreak{}01\_gaia\_window.py}, and was renamed by its question to
+\code{studies/\allowbreak{}01\_gaia\_sampling.py} on 2026-11-08 (M2.8). The repository holds no earlier date for it.
+
+\section{What we did}\label{sec:a01_methods}
+
+The script \code{studies/\allowbreak{}01\_gaia\_sampling.py} is the full method. In short:
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Scanning law.} We integrate the Nominal Scanning Law (Lindegren et al.~2012) on a 10-minute
+  grid: a 6\,h spin, two fields of view separated by the basic angle $\Gamma=106.5^\circ$, the spin axis
+  kept $\xi=45^\circ$ from the Sun and precessing around it, with the 28-day Ecliptic Pole Scanning Law
+  at the start of DR4 (the equations are in the model book, Sec.~\ref{M-sec:scanlaw}). The DR4 interval spans
+  \DRspanDays\,d (2014-07-25 to 2020-01-20).
+\item \textbf{Transits.} A source is observed when it lies within the across-scan half-width of a field
+  of view and its along-scan phase crosses the field's centre; one crossing is one \emph{transit}, the
+  natural ``epoch'' of Gaia time-series photometry. Gaps and a random transit loss are then applied.
+\item \textbf{Six reference positions}, in ecliptic coordinates $(\lambda,\beta)$, used throughout this
+  study and the next ones: ecliptic $(60^\circ,0^\circ)$, mid latitude $(150^\circ,20^\circ)$, the
+  coverage ridge $(240^\circ,45^\circ)$, high latitude $(330^\circ,70^\circ)$, the Galactic bulge
+  $(271^\circ,-7^\circ)$ [i.e.\ $(l,b)=(1^\circ,-4^\circ)$] and the LMC $(312^\circ,-85^\circ)$; and a sky
+  map on a $3^\circ\times2^\circ$ grid in $(\lambda,\beta)$.
+\item \textbf{The spectral window} $W(f)=\sum_j e^{2\pi i f t_j}$ of each star's epochs, on a uniform grid
+  $f_k=k\,\Delta f$ with $\Delta f=1/(10\,T)$ ($T$ the baseline) up to 30\,d$^{-1}$, i.e.\
+  $\sim6\times10^5$ frequencies, computed as a type-1 non-uniform FFT with FINUFFT: $\approx17$\,ms per
+  star, with a relative error of $\sim10^{-9}$ against the direct sum (checked). Why the window matters,
+  Eq.~\eqref{M-eq:expper}, and how the NUFFT is set up are in the model book, Sec.~\ref{M-sec:window}.
 \end{itemize}
-\textbf{Studies:} 01
-\end{todo}
+
+\begin{assume}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Analytic NSL, not the ESA \emph{commanded} scan law: the statistics are right, but the exact
+      mission phases (hence the exact epochs of a given star) are not. GOST/commanded-law epochs will
+      differ in detail. NSL parameters: $\xi=45^\circ$, $S=4.22$, 6\,h spin, $\Gamma=106.5^\circ$,
+      across-scan half-width $0.35^\circ$; arbitrary initial phases $\nu_0=\Omega_0=0$.
+\item 28-day EPSL at the start of DR4 ($\nu=0$).
+\item DR4 interval: OBMT 1078.38 rev (2014-07-25) to 2020-01-20.
+\item Data gaps: the DR3 photometry gap list (shipped with \code{gaiaunlimited}) is applied up to
+      2017-05-28; DR4 gap lists are not public yet, so no gaps are applied after that.
+\item A random 20\% of transits are discarded (dead time, flagged data). With this value the
+      all-sky mean is \nSkyPerYear\ transits/yr, matching Gaia's $\approx 14$/yr.
+\item Barycentric light-time corrections ($\le 8.3$\,min) are ignored; they do not matter for
+      periods of days or longer.
+\item No dependence of the transit count on magnitude or crowding.
+\item One epoch per FoV transit; per-CCD measurements are averaged into it.
+\end{itemize}
+\end{assume}
+
+\paragraph{Validation.} The simulator reproduces: the FoV1$\to$FoV2 spacing
+$106.5^\circ/360^\circ\times 6\,{\rm h} = 1.78$\,h (and FoV2$\to$FoV1, 4.22\,h); the 63-day precession
+(a mean precession period of \PprecDays\,d, against the real 63.12\,d);
+a 45$^\circ$ solar aspect angle to machine precision; and the known peak of coverage at
+$|\beta|\approx 45^\circ$. The across-scan half-width is the main tunable; the 20\% loss absorbs the
+difference to the real mean.
+
+\section{Results}\label{sec:a01_results}
+
+\subsection{Where and how often a star is observed}\label{sec:a01_coverage}
+A star gets on average \nSkyMean\ field-of-view transits over DR4 (\nSkyPerYear/yr), with 90\% of the sky
+between \nSkyLow\ and \nSkyHigh\ (Fig.~\ref{fig:a01_sky}). Coverage is \emph{not} highest at the
+ecliptic poles: it peaks on a narrow ridge at ecliptic latitude $|\beta|=45^\circ$ (\nBetaFortyFive\
+transits), against \nBetaZero\ on the ecliptic and $\sim$\nBetaSeventy\ above $|\beta|=60^\circ$
+(Fig.~\ref{fig:a01_latitude}a).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{f01_sky_counts.pdf}
+\caption{Number of DR4 transits over the sky, in ecliptic coordinates (Mollweide projection,
+longitude increasing to the right). Dots mark the six reference positions used throughout. The dark
+bands are the coverage ridges at $\beta=\pm45^\circ$; the ecliptic ($\beta=0$) is the least
+covered region. The all-sky mean is \nSkyMean\ transits, with 90\% of the sky between \nSkyLow\ and
+\nSkyHigh.}
+\label{fig:a01_sky}
+\end{figure}
+
+The reason is purely geometric (it is derived in the model book, Sec.~\ref{M-sec:latitude}): a star is on the scan circle
+when its angle $\theta(t)$ to the spin axis is $90^\circ$, and because the spin axis is always $45^\circ$
+from the Sun, $\theta$ is confined to $[\psi-45^\circ,\psi+45^\circ]$, with $\psi$ the Sun--star angle,
+which over a year sweeps between $|\beta|$ and $180^\circ-|\beta|$. The study measured three regimes
+(Figs.~\ref{fig:a01_latitude} and~\ref{fig:a01_geometry}):
+\begin{description}[leftmargin=1em, itemsep=2pt]
+\item[$|\beta|<45^\circ$ (ecliptic):] the star cannot be observed when the Sun is within $45^\circ$ of it
+  or of its antipode, for about half the year on the ecliptic (fraction \fobsEcl\ of the year observable),
+  so it gets only $\approx$\passEcl\ scan passages per year.
+\item[$|\beta|>45^\circ$ (high latitude):] observable all year, $\theta$ crossing $90^\circ$ twice per
+  precession cycle: $\approx$\passHigh\ passages per year, regularly spaced by $\approx 31.5$\,d, each
+  with only $\approx$\perPassHigh\ transits because each crossing is steep.
+\item[$|\beta|=45^\circ$ (the ridge):] the edge of the allowed range lingers at $90^\circ$ at the yearly
+  minimum of $\psi$, so the star grazes the scan circle tangentially and stays in it for several spins:
+  $\approx$\perPassFortyFive\ transits per passage on average, and in the rare fully tangential grazes
+  (about 1\% of passages) 25--40 transits within a few days (the clustered ticks around day 265 in
+  Fig.~\ref{fig:a01_geometry}).
+\end{description}
+High latitudes therefore beat the ecliptic because they are observable all year (more passages), and
+the ridge beats everything because its passages are long (more transits per passage). The exact
+ecliptic poles (within $0.35^\circ$) are a separate special case: during the 28-day EPSL every scan
+circle passed through them, adding $\sim$200 transits, but this concerns a tiny area.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f02_counts_vs_latitude.pdf}
+\caption{Coverage against $|\beta|$. (a) Transits per star (median and 16--84\% range over
+longitude). (b) Fraction of the year in which the Sun--star angle lies in $[45^\circ,135^\circ]$, the
+only time the star can be observed. (c) The transits decomposed into the number of scan passages per
+year (groups separated by more than a day) and the number of transits per passage.}
+\label{fig:a01_latitude}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{f03_scan_geometry.pdf}
+\caption{First year of the nominal scanning law for three stars. Coloured curve: angle $\theta(t)$
+between the star and the spin axis. Grey band: the range allowed by the $45^\circ$ solar aspect
+angle. The star is observed when $\theta$ crosses $90^\circ$ (dashed line, black ticks; one tick can
+hide several transits a few hours apart). Top: on the ecliptic the band moves off $90^\circ$ for months.
+Middle: on the ridge the band edge touches $90^\circ$ and $\theta$ grazes it (day $\approx 265$).
+Bottom: at high latitude the band always contains $90^\circ$, giving regular crossings.}
+\label{fig:a01_geometry}
+\end{figure}
+
+\subsection{What the epochs look like}\label{sec:a01_epochs}
+Figure~\ref{fig:a01_epochs} shows the DR4 epochs at the reference positions and Fig.~\ref{fig:a01_dt} the
+distribution of time gaps. Two time scales dominate: \emph{hours} (consecutive transits in the same
+passage, 1.8\,h, 4.2\,h and 6\,h apart) and \emph{weeks to months} (between passages). Nothing lies in
+between. The ecliptic star (\nEcl\ transits) shows long seasonal gaps of 100--200\,d; the LMC is revisited
+almost exactly every 31.5\,d (half the precession period).
+
+\begin{takeaway}
+For variability on time scales of days or longer, transits within one passage are nearly redundant:
+the number of \emph{passages}, not the number of transits, sets the information. The ridge has
+$3.6\times$ the transits of the ecliptic (\nRidge\ against \nEcl) but only $\approx 2\times$ the passages.
+\end{takeaway}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{f04_epochs.pdf}
+\caption{DR4 epochs at the six reference positions; each tick is one transit and $n$ is the total.}
+\label{fig:a01_epochs}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f05_dt_hist.pdf}
+\caption{Time between consecutive transits for three positions (log scale). Dotted lines: the
+FoV spacings (1.8\,h, 4.2\,h), half the precession period (31\,d) and the precession period (63\,d).}
+\label{fig:a01_dt}
+\end{figure}
+
+\subsection{The spectral window}\label{sec:a01_window}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{f06_window_low.pdf}
+\caption{Spectral window up to $0.08$\,d$^{-1}$ (periods $>12.5$\,d), the range relevant for
+long-period variables. Dashed: $1/{\rm yr}$; dotted: multiples of the precession frequency $1/63$\,d.
+The peak at $f=0$ has width $\sim 1/T\approx 5\times10^{-4}$\,d$^{-1}$; everything else is sidelobes.}
+\label{fig:a01_winlow}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{f07_window_high.pdf}
+\caption{Spectral window up to 30\,d$^{-1}$ (maximum within bins of width $0.0075$\,d$^{-1}$). Dotted:
+multiples of the spin frequency 4\,d$^{-1}$.}
+\label{fig:a01_winhigh}
+\end{figure}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Low frequencies (Fig.~\ref{fig:a01_winlow}).} With $n\sim50$--$70$ epochs, the typical
+  sidelobe level is $\sim 1/n$ (median \floorEcl\ on the ecliptic) with many peaks at 0.1--0.4.
+  At high latitude the regular 31.5-day revisits produce a single dominant alias at $2/63$\,d$^{-1}$:
+  \sideHigh\ of the main peak at $\beta=70^\circ$ and \sideLMC\ for the LMC (the sidelobe at
+  $1/\sideLMCfreqP$\,d). A star with a 200-day period ($f=0.005$) is then nearly indistinguishable from
+  one at $f=0.005+0.032$ (27\,d).
+\item \textbf{The ridge} has more epochs but its sidelobe floor (\floorRidge) is barely lower than on
+  the ecliptic, because its extra transits are clustered (Sec.~\ref{sec:a01_coverage}).
+\item \textbf{High frequencies (Fig.~\ref{fig:a01_winhigh}).} The spin produces a comb at multiples of
+  4\,d$^{-1}$; the comb is strongest near multiples of $1/1.78\,{\rm h}=13.5$\,d$^{-1}$ (12, 16, 28\,d$^{-1}$),
+  where the two FoV spacings are also in phase. This matters for short-period classes, not for
+  long-period variables.
+\item The yearly frequency is not a strong feature: the Sun's motion enters through the
+  observability seasons rather than as a clean periodicity.
+\end{itemize}
+
+\section{Discussion}\label{sec:a01_discussion}
+
+The first note drew two conclusions from this study:
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Sampling.} The analytic scanning law reproduces Gaia's sampling statistics. Coverage
+      peaks on a narrow ridge at $|\beta|=45^\circ$ because stars there graze the scan circle
+      tangentially; high latitudes are observable all year with a regular 31.5-day revisit; the
+      ecliptic is unobservable for about half the year.
+\item \textbf{Window.} The window is set by the precession: aliases at multiples of $1/63$\,d, very
+      strong at high latitude (\sideLMC\ for the LMC). The information is counted in passages,
+      not transits.
+\end{enumerate}
+
+\paragraph{What surprised us.} The sky map (Fig.~\ref{fig:a01_sky}) suggests that coverage grows towards
+the poles; it does not. It peaks on the $45^\circ$ ridge, a consequence of the solar aspect angle alone.
+The second surprise was how little the extra transits buy: the ridge's $3.6\times$ more transits come in
+bursts, so its passages, its sidelobe floor and (in study 02) its bandpower errors improve on the ecliptic's
+by only about a factor of two. And the regularity that makes high latitudes look well sampled is exactly
+what creates their one strong alias.
+
+\paragraph{The study's limits.} The scanning law is the analytic one, so the statistics are right but the
+epochs of a given star are not; the DR4 gaps after 2017-05-28 are unknown; the 20\% transit loss was set to
+match Gaia's mean rate, and the across-scan half-width is the one tunable. None of this changes the window's
+structure, which is set by the spin and the precession, but a study that needs the exact epochs of a real
+star cannot use this sampler as it stands.
+
+\section{Consequences}\label{sec:a01_consequences}
+
+\begin{itemize}[itemsep=3pt]
+\item \textbf{The sampler became the epoch source of every later study.} The \code{Sampler} of the first
+  scripts became \code{GaiaDR4Sampler} in \code{simulation/\allowbreak{}gaia\_dr4.py}, with the scanning laws and the
+  gap list split into their own modules (M2.1, 2026-11-08; moved to \code{simulation/\allowbreak{}} in M2b.4,
+  2026-11-08), and the transit loss became its field \code{transit\_loss} (M2 Q2, 2026-11-08), so that the
+  colleague's sampling choices can be mirrored. Epochs became an \code{Epochs} object carrying, with each
+  time, its field of view and scan angle (M1.2, 2026-11-07); the blend columns of study 10
+  (Chapter~\ref{ch:a09_blends}) need both.
+\item \textbf{Randomness passed explicitly} (M1 D2, accepted 2026-11-07): the study swapped the sampler's
+  random generator from outside (\code{01\_gaia\_window.py}), one of the two cases that motivated the
+  decision. The rewritten study passes one generator for the epochs and the toy star's noise, and its
+  numbers did not change.
+\item \textbf{A regression net.} The numbers of steps 01--03 were frozen as golden numbers before the code
+  moved (M0.4, 2026-11-07; M2 D5, 2026-11-08), and guarded every move of M1--M2b
+  (Chapter~\ref{ch:a05_package}).
+\item \textbf{Aliases and the large separation.} The window's alias spacings ($1/{\rm yr}$, $1/63$\,d,
+  $2/63$\,d) were compared with the seismic large separation in study 03
+  (Chapter~\ref{ch:a03_single_star}); the scanning law as a source of spurious periods by itself came
+  back in the simulator's systematics, which are functions of the instrument state only (M4 D3,
+  2026-11-08).
+\item \textbf{Still open from the first note's next steps:} replace the analytic law with ESA's commanded scan
+  law (\code{gaiaunlimited}, ``full\_operational\_mission'') or GOST epochs, and check that the window
+  statistics are unchanged. The commanded law is available as an alternative sampler
+  (model book, Sec.~\ref{M-sec:scanlaw}), but we found no record that the check was made.
+\end{itemize}
+
+\paragraph{Where it lives now, in the model book.} The scanning law, transits and the sampler: Sec.~\ref{M-sec:scanlaw}; coverage
+and its geometry: Secs.~\ref{M-sec:coverage} and~\ref{M-sec:latitude}; the window and the expected
+periodogram: Sec.~\ref{M-sec:window} and Eq.~\eqref{M-eq:expper}.

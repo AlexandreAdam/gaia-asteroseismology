@@ -24,7 +24,7 @@ code                math        meaning
 ``acf``             k(τ)        autocovariance
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter 2 (the toy population of studies 01-02).
+Reference: the lab notebook (notes/lab_notebook), Chapter A2 (the toy population of studies 01-02).
 """
 from __future__ import annotations
 

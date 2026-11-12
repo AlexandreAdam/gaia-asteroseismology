@@ -25,7 +25,7 @@ code                math        meaning
 ``n_quad``          —           quadrature nodes per band
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter 2 (study 02).
+Reference: the lab notebook (notes/lab_notebook), Chapter A2 (study 02).
 """
 from __future__ import annotations
 

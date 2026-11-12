@@ -17,7 +17,7 @@ code                math        meaning
 ``sigma``           σ_G         uncertainty of one field-of-view transit [mag]
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 3, "What the simulator draws".
+Reference: the model and the code (notes/model), Chapter B3, "What the simulator draws".
 """
 from __future__ import annotations
 

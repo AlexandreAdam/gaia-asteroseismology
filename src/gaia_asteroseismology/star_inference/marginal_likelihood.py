@@ -40,7 +40,7 @@ code                math        meaning
 ``log_det``         log det C   log-determinant of C
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 4, "Linear nuisance terms, marginalised".
+Reference: the model and the code (notes/model), Chapter B4, "Linear nuisance terms, marginalised".
 """
 from __future__ import annotations
 

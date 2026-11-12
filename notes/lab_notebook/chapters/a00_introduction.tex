@@ -1,12 +1,148 @@
 \chapter{Introduction and roadmap}\label{ch:a00_introduction}
 
-\begin{todo}
-The project's goal, the order things were done in, how to read this notebook.
+This notebook tells how the project got to where it is: one chapter per study (or group of studies), in the
+order the work was done, each with what we believed at the time, what we did, what we found, and what we
+decided because of it. How the model and the code work \emph{now} is the other book, \emph{the model and the
+code} (\code{notes/\allowbreak{}model/\allowbreak{}}, Chapters~B0--B7); this one gives the reasons.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item main §1, §7--8
-\item PLAN.md (goals, milestones)
+\section{The goal}\label{sec:a00_goal}
+
+Gaia DR4, due in December 2026, publishes epoch photometry for about $10^8$ stars: some 70 transits each
+over five and a half years, in three bands, on a sampling set by the scanning law. The project infers, for
+every luminous red giant, what its variability is (nothing, one damped or coherent mode, or solar-like
+oscillations) and its parameters, and from all of them, the population: how $\numax$ follows from mass,
+luminosity and temperature, how often each kind of variability occurs, and the instrument's own
+systematics (model book, Chapter~\ref{M-ch:b0_overview}).
+
+The goal was not stated this way at the start; it grew with the studies.
+\begin{itemize}[itemsep=2pt]
+\item \textbf{The first note} (\code{notes/\allowbreak{}archive/\allowbreak{}main.tex}, studies 01--02) asked how well a
+  \emph{population} power spectrum of long-period variables can be inferred from Gaia's irregular, sparse
+  sampling, and built the problem bottom-up: simulate Gaia's scanning law and get the DR4 epochs of any star;
+  understand where and how often stars are observed; compute the spectral window, which determines what a
+  periodogram can show (Chapter~\ref{ch:a01_sampling}); define a toy population of damped-oscillator light
+  curves; forecast bandpower errors with a Fisher matrix, for one star and for pooled stars, and check the
+  forecast with simulations (Chapter~\ref{ch:a02_forecast}).
+\item \textbf{The baseline repository} (2026-11-07) put the question more broadly: what can Gaia DR4 epoch
+  photometry tell us about stellar oscillations? With 50--180 sparse epochs per star over 5.5 years, it
+  simulated Gaia's sampling, tested how well per-star seismic quantities ($\numax$, $\Delta\nu$) can be
+  recovered (studies 03--04), and built a hierarchical population prior meant for $10^8$--$10^9$ stars
+  (studies 05--06). Everything was a toy study (synthetic stars, an analytic scanning law, illustrative
+  noise) whose aim was to choose methods before DR4 arrives, not to report measurements.
+\item \textbf{The package} (PLAN.md, Goals, 2026-11-07) turned the scripts into a modular package ready for
+  DR4 and for a blind light-curve challenge with a colleague: organised by use and modular by mathematical
+  role, with real objects instead of dicts, a file contract for the blind test, documentation, and
+  reproducible study figures and numbers guarded by a golden-number regression test.
+\item \textbf{The single-star pipeline} (M5, from 2026-11-09) replaced the per-star $\numax$ fit by
+  evidences for each variability class under a likelihood that survives a misspecified simulator, with the
+  population fit (M5b) to follow.
 \end{itemize}
-\textbf{Studies:} --
-\end{todo}
+
+\section{The order of the work}\label{sec:a00_order}
+
+\paragraph{Before the repository.} Studies 01--06 were written as scripts, with three notes (\code{main},
+\code{seismology}, \code{hierarchical}), before the repository existed. They are all in its first commit,
+2026-11-07 (tag \code{v0.0-scripts}); the repository holds no earlier dates for them.
+
+\paragraph{Milestones.} From then on the work followed PLAN.md, one milestone at a time, each with its
+design document (\code{design/\allowbreak{}M*.md}):
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X l l}
+\toprule
+milestone & what & dates & chapter \\
+\midrule
+M0 & hygiene: plan, workflow, test harness, golden numbers of steps 01--03 & 2026-11-07 & -- \\
+M1 & conventions and core objects (\code{Epochs}, \code{Source}, \code{LightCurve}, \code{StarModel}) & 2026-11-07 (tag \code{m1}) & \ref{ch:a05_package} \\
+M2 & reorganise into subpackages; \code{scripts/\allowbreak{}} $\to$ \code{studies/\allowbreak{}} & 2026-11-08 (tag \code{m2}) & \ref{ch:a05_package} \\
+M2b & restructure the package by use & 2026-11-08 (tag \code{m2b}) & \ref{ch:a05_package} \\
+M3 & the data contract (files, validator, hand-off kit); M3.7 open & 2026-11-08 (tag \code{m3}) & \ref{ch:a05_package} \\
+M4 & the generative simulator; study 07 & 2026-11-08 to 2026-11-09 (tag \code{m4}) & \ref{ch:a05_package}, \ref{ch:a06_misspecification} \\
+M5 & the single-star pipeline (accepted 2026-11-09; open) & 2026-11-09 to now & \ref{ch:a07_likelihood_cost}--\ref{ch:a15_end_to_end} \\
+M6 & documentation in two books (accepted 2026-11-11; open) & 2026-11-11 & -- \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Still ahead in PLAN.md: M5d (jobs, profiling, a cost model), M5b (the population mixture), M5c (evidences by
+importance sampling), M5.6 (the validation report), M7 (the blind challenge), M8.0 (a minimal DR4 reader
+before DR4) and M8 (DR4 readiness), M9 (a JAX backend: batched likelihoods, gradient-based sampling) and M10 (simulation-based inference).
+
+\paragraph{Studies.} Each study is a script in \code{studies/\allowbreak{}}, named by its question; the dates are those
+of its first commit (\code{git log}).
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{r >{\raggedright\arraybackslash}X l l}
+\toprule
+study & question & date & chapter \\
+\midrule
+01 & Gaia's DR4 sampling and spectral window & $\le$ 2026-11-07 & \ref{ch:a01_sampling} \\
+02 & what can DR4 sampling tell us about a population power spectrum? & $\le$ 2026-11-07 & \ref{ch:a02_forecast} \\
+03--04 & single-star seismology: methods, and $\numax$/$\Delta\nu$ recovery & $\le$ 2026-11-07 & \ref{ch:a03_single_star} \\
+05--06 & a hierarchical prior for $\numax$ and $\Delta\nu$ & $\le$ 2026-11-07 & \ref{ch:a04_hierarchical} \\
+07 & misspecification: what breaks when the data are richer than the model? (M4.6) & 2026-11-09 & \ref{ch:a06_misspecification} \\
+08 & what does the M5 likelihood cost per star? (M5.1) & 2026-11-09 & \ref{ch:a07_likelihood_cost} \\
+09 & does the noise model undo misdescribed errors and outliers? (M5.2) & 2026-11-09 & \ref{ch:a08_noise} \\
+10 & blend terms for every star, or only flagged ones? (M5 Q4) & 2026-11-09 & \ref{ch:a09_blends} \\
+11 & does a per-star drift term remove a shared drift's false detections? (M5.3) & 2026-11-09 & \ref{ch:a10_drift} \\
+12 & the Jeffreys prior of the one-mode class (M5.4a) & 2026-11-10 & \ref{ch:a11_space_of_models} \\
+13 & are the evidences the integrals they claim to be? (M5.4f) & 2026-11-11 & \ref{ch:a12_evidence_checks} \\
+14 & figures of the science-case note (no chapter) & 2026-11-11 & -- \\
+15 & how much does compressing each star's likelihood bias the population? & 2026-11-11 & \ref{ch:a13_compression_toy} \\
+16 & can a mixture summarise one star's one-mode likelihood? & 2026-11-11 & \ref{ch:a14_compression_real} \\
+17 & the pipeline end to end on a self-challenge set (M5.5c) & 2026-11-11 & \ref{ch:a15_end_to_end} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Chapter~\ref{ch:a05_package} sits between the hierarchical prior and misspecification: it tells why the code
+was rebuilt (M1--M4) before M5. Chapter~\ref{ch:a16_open} collects the questions still open, and the
+appendix (Chapter~\ref{ch:decisions}) lists every decision with the chapter that motivated it.
+
+\paragraph{The first note's code.} Studies 01--02 used, in today's layout (modules in
+\code{src/\allowbreak{}gaia\_asteroseismology/\allowbreak{}}, steps in \code{studies/\allowbreak{}}):
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+file & role \\
+\midrule
+\code{simulation/\allowbreak{}} & scanning-law simulator, transit finder, gap list, DR4 sampler, \\
+ & damped-oscillator population, exact GP sampling (\code{celerite2}) \\
+\code{stars/\allowbreak{}} & star models and their PSDs \\
+\code{star\_inference/\allowbreak{}} & window and periodogram (\code{finufft}), bandpowers, Fisher matrix \\
+\code{studies/\allowbreak{}study\_support.py} & exported numbers, plotting style \\
+\code{01\_gaia\_sampling.py} & Figs.~\ref{fig:a01_sky}--\ref{fig:a02_toy} \\
+\code{02\_population\_spectrum\_forecast.py} & Figs.~\ref{fig:a02_pop}--\ref{fig:a02_qml} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Running \code{python studies/\allowbreak{}01\_gaia\_sampling.py \&\& python studies/\allowbreak{}02\_population\_spectrum\_forecast.py}
+($\approx 1$\,min) regenerates all their figures and the numbers quoted (\code{notes/\allowbreak{}numbers.tex}).
+
+\section{How to read this notebook}\label{sec:a00_reading}
+
+Each study chapter has five sections:
+\begin{enumerate}[itemsep=1pt]
+\item \textbf{Why, at the time}: what we believed then, the question, and what decision waited on it,
+  reconstructed from the design documents, PLAN.md (its Decisions and Done logs, and the decision points
+  DP1--DP18), the study's docstring and the git history;
+\item \textbf{What we did}: the experiment, briefly; the study script is the full method;
+\item \textbf{Results}: figures and numbers;
+\item \textbf{Discussion}: what the results mean, what surprised us, what went wrong in the study itself;
+\item \textbf{Consequences}: the decisions taken, each with its date, and where the result lives now in
+  the model book.
+\end{enumerate}
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Numbers} are macros from \code{notes/\allowbreak{}numbers.tex}, written by the studies themselves, so the
+  text stays in step with the code: re-running a study updates the numbers here.
+\item \textbf{Figures} are in \code{figures/\allowbreak{}}, named by study (\code{f01}--\code{f13} for studies 01--02, and
+  so on); both books draw on the same files.
+\item \textbf{The model book} (Chapters B0--B7, numbered 0--7 like this one) is always cited as such: its Chapter~\ref{M-ch:b1_data} is
+  the data and Gaia's sampling, \ref{M-ch:b2_signals} the signals, \ref{M-ch:b3_noise} noise and
+  systematics, \ref{M-ch:b4_likelihood} the likelihood, \ref{M-ch:b5_evidence} the evidence,
+  \ref{M-ch:b6_population} the population, \ref{M-ch:b7_pipeline} the pipeline and its cost. Where a
+  chapter here repeats an explanation, the model book's version is the current one.
+\item \textbf{What was believed at the time} is reported as it was, also where later studies proved it
+  wrong; the later chapter says so.
+\item \textbf{The old topic notes} (\code{notes/\allowbreak{}archive/\allowbreak{}}) remain as they were; everything in them has a home
+  in one of the two books (design M6).
+\end{itemize}

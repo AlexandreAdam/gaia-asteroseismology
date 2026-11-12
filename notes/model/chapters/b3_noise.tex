@@ -23,7 +23,7 @@ constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
 in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
 in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
 fitted & with the population (Chapter~\ref{ch:b6_population}) & per star (Chapters~\ref{ch:b4_likelihood}--\ref{ch:b5_evidence}) \\
-code & \code{star\_inference/instrument\_model} & \code{star\_inference/object\_nuisance} (columns), \code{noise\_models.StarNoise} (excess) \\
+code & \code{star\_inference/\allowbreak{}instrument\_model} & \code{star\_inference/\allowbreak{}object\_nuisance} (columns), \code{noise\_models.StarNoise} (excess) \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -119,7 +119,7 @@ bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\si
 callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift;
 \code{error\_variance} gives $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)}
 gives $\epsilon_j$, raised inside shared bad epochs. Defaults are neutral (no drift, $s_b=1$, $j=0$, no outliers).
-\code{tests/test\_instrument\_model.py}.
+\code{tests/\allowbreak{}test\_instrument\_model.py}.
 \end{codebox}
 
 \section{The object level: the columns of every star}\label{sec:fullnuisance}
@@ -179,11 +179,11 @@ an Occam factor everywhere.
 \end{physics}
 
 \begin{codebox}
-\code{star\_inference/object\_nuisance.py}: \code{Columns} (the matrix, prior variances, names; added with
+\code{star\_inference/\allowbreak{}object\_nuisance.py}: \code{Columns} (the matrix, prior variances, names; added with
 \code{+}), \code{band\_offsets}, \code{fov\_offsets}, \code{scan\_harmonics}, \code{blend\_prior\_scale} and
 \code{standard\_nuisance}, the 42 columns; \code{drift\_basis} is the optional per-star diagnostic.
 \code{evidence\_pipeline.star\_data} builds them when the field of view and scan angle are known.
-\code{tests/test\_object\_nuisance.py}: the simulator's blend signal lies exactly in the column space, the columns
+\code{tests/\allowbreak{}test\_object\_nuisance.py}: the simulator's blend signal lies exactly in the column space, the columns
 absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with their prior, a slow
 drift is captured by the basis.
 \end{codebox}
@@ -259,13 +259,13 @@ model is tested against.
 \toprule
 module & what it holds & level \\
 \midrule
-\code{simulation/photometric\_noise} & $\sigma_G(G)$, the reported errors & --- \\
-\code{simulation/systematics} & S1 \code{FieldOfViewOffset}, S2 \code{ScanAngleSignal} (\code{window\_fraction}), S3
+\code{simulation/\allowbreak{}photometric\_noise} & $\sigma_G(G)$, the reported errors & --- \\
+\code{simulation/\allowbreak{}systematics} & S1 \code{FieldOfViewOffset}, S2 \code{ScanAngleSignal} (\code{window\_fraction}), S3
 \code{SharedDrift}, S4 \code{ErrorModel}, \code{SkyJitter} & both \\
-\code{simulation/outliers} & \code{RowOutliers}, \code{EpochClusters}, the record \code{Outliers} & both \\
-\code{star\_inference/instrument\_model} & \code{InstrumentModel}: the inputs $s_b$, $j$, $\epsilon$, $o$, $d_b$, bad epochs & instrument \\
-\code{star\_inference/object\_nuisance} & the 42 columns and their priors; the drift diagnostic & object \\
-\code{star\_inference/noise\_models} & \code{StarNoise}, the provisional excess; the outlier EM (\code{fit\_noise}, Chapter~\ref{ch:b4_likelihood}) & object, algorithm \\
+\code{simulation/\allowbreak{}outliers} & \code{RowOutliers}, \code{EpochClusters}, the record \code{Outliers} & both \\
+\code{star\_inference/\allowbreak{}instrument\_model} & \code{InstrumentModel}: the inputs $s_b$, $j$, $\epsilon$, $o$, $d_b$, bad epochs & instrument \\
+\code{star\_inference/\allowbreak{}object\_nuisance} & the 42 columns and their priors; the drift diagnostic & object \\
+\code{star\_inference/\allowbreak{}noise\_models} & \code{StarNoise}, the provisional excess; the outlier EM (\code{fit\_noise}, Chapter~\ref{ch:b4_likelihood}) & object, algorithm \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -278,13 +278,13 @@ object reproduced studies 09--11 exactly ($|\Delta\Lambda|<10^{-12}$).
 
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \code{simulation/systematics} mixes the two levels: S1 and S2 are object terms, S3, S4 and \code{SkyJitter}
+\item \code{simulation/\allowbreak{}systematics} mixes the two levels: S1 and S2 are object terms, S3, S4 and \code{SkyJitter}
   instrument terms. Splitting it (instrument, object) would mirror \code{instrument\_model} and
   \code{object\_nuisance}, and make the generative model's $\Phi$ and $\theta_n$ visible in the simulator.
 \item \code{noise\_models} holds an object-level term (\code{StarNoise}) and an algorithm (the outlier EM). The EM
   belongs with the likelihood; the excess may retire after the miscalibration study (DP15). Decide when B4 is
   written.
-\item \code{star\_inference/nuisance\_regressors} (\code{nuisance\_matrix}: one offset per field of view and a
+\item \code{star\_inference/\allowbreak{}nuisance\_regressors} (\code{nuisance\_matrix}: one offset per field of view and a
   single $\cos2\psi$, $\sin2\psi$ pair) is the pre-evidence version of \code{object\_nuisance}, used by
   \code{sinusoid\_likelihood} and studies 03 and 07. It retires with the pre-evidence pipeline.
 \item \code{drift\_basis} sits in \code{object\_nuisance} although the drift is an instrument term; it is a

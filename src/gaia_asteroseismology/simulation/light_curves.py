@@ -18,7 +18,7 @@ code                math        meaning
 ``jitter``          —           added to the kernel diagonal for numerical stability
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 2, "What the simulator draws".
+Reference: the model and the code (notes/model), Chapter B2, "What the simulator draws".
 """
 from __future__ import annotations
 

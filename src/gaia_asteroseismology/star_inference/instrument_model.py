@@ -41,7 +41,7 @@ code                       math        meaning
 ``drift``                  d_b(t)      calibration drift per band [relative flux]
 =========================  ==========  =========================================================
 
-Reference: the model and the code (notes/model), Chapter 3, "The instrument level".
+Reference: the model and the code (notes/model), Chapter B3, "The instrument level".
 """
 from __future__ import annotations
 

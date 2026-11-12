@@ -23,7 +23,7 @@ code                math        meaning
 ``log_evidence``    log Z_k     the class's evidence
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 5, "What a grid stores, and reweighting".
+Reference: the model and the code (notes/model), Chapter B5, "What a grid stores, and reweighting".
 """
 from __future__ import annotations
 

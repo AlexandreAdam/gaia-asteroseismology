@@ -21,7 +21,7 @@ code                math        meaning
 ``n_stars``         N           number of stars
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 6, "The stellar relations".
+Reference: the model and the code (notes/model), Chapter B6, "The stellar relations".
 """
 from __future__ import annotations
 

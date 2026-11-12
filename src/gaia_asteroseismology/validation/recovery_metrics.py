@@ -16,7 +16,7 @@ code                math        meaning
 ``T``               T           time span of the light curve [d]
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapters 3-4 (studies 03-06).
+Reference: the lab notebook (notes/lab_notebook), Chapters A3-A4 (studies 03-06).
 """
 from __future__ import annotations
 

@@ -1,22 +1,28 @@
 \chapter{Compression, realistic stars (study 16)}\label{ch:a14_compression_real}
 
-\begin{todo}
-Mixtures, histograms and the control variate on real posteriors; three rounds.
+Study 15 (Chapter~\ref{ch:a13_compression_toy}) ranked the compressions of a star's likelihood on a toy whose peaks
+are Gaussian. This chapter asks whether its cheapest option, a smooth summary of each star's posterior corrected
+by a few points (a control variate), survives realistic one-mode posteriors (study 16,
+\code{studies/\allowbreak{}16\_likelihood\_summaries.py}), and how the test itself had to be fixed, three rounds in one
+afternoon, before it could answer.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item compression §9--11
-\end{itemize}
-\textbf{Studies:} 16
-\end{todo}
+\section{Why, at the time}\label{sec:a14_why}
+\emph{2026-11-11, early afternoon.} Study 15 had just set the compromise of design D12: 1000 corrected points per
+star and class as the population fit's input, a Gaussian per peak stored alongside as a cross-check, and a second
+pass under the fitted population (Chapter~\ref{ch:a13_compression_toy}). The toy also suggested a way to store
+less: the Gaussian summaries were tiny and, in the toy, about as accurate as anything the study could resolve; but
+the toy's peaks were Gaussian by construction. If a summary could carry the answer and a few points only its error,
+storage per star would drop three- to ten-fold without bias. Whether it could depended on how well a summary fits
+the real posteriors, aliases, edges and all, where the population looks. The format of the per-star output (M5c.4)
+waited on that, and so did the choice of what to rank in a population-level test.
 
-% moved from chapter B5 (M6.2): archive/compression.tex §9 (the control variate, why), verbatim; edited when this chapter is written
-\section{A summary corrected by a control variate}\label{sec:cv}
+\subsection{The idea: a summary corrected by a control variate}\label{sec:a14_cv}
 
 \paragraph{The two problems.} Stored points are unbiased only to first order: the population fit takes the
 logarithm of their average, and the bias of that logarithm, $\approx-1/(2\Neff)$, changes with $\bm\Lambda$
-(Sec.~\ref{sec:perstar}); in several dimensions few points survive the reweighting, so $\Neff$ is small
-(Sec.~\ref{sec:extrapolate}). A smooth summary $\hat q$ of each star's posterior (a Gaussian or Student-$t$ per peak)
+(study 15, per star); in several dimensions few points survive the reweighting, so $\Neff$ is small
+(study 15, the extrapolation to our problem; Chapter~\ref{ch:a13_compression_toy}). A smooth summary $\hat q$ of each
+star's posterior (a Gaussian or Student-$t$ per peak)
 has neither problem: $\Z(\bm\Lambda)$ follows from $\hat q$ by an integral that needs no likelihood calls and can be
 done as accurately as we like. But $\hat q$ is an approximation, and its error is \emph{deterministic}: it does not
 shrink with more stars or more computation, and it is shared by every star with similar peaks.
@@ -28,7 +34,7 @@ $r=p(\theta\mid\bm\Lambda)/p_0(\theta)$,
 \begin{equation}
 \frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\pi_0}[r]=\E_{\hat q}[w\,r]=
 \underbrace{\E_{\hat q}[r]}_{\text{the summary}}\;+\;\underbrace{\E_{\hat q}\big[(w-1)\,r\big]}_{\text{its correction}} .
-\label{eq:cv}
+\label{eq:a14_cv}
 \end{equation}
 This is exact: nothing is approximated, the identity only splits the integral in two.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
@@ -57,13 +63,13 @@ groups are drawn in fixed proportions and summed separately,
 \begin{equation}
 \frac{\Z(\bm\Lambda)}{\Z_0}=\E_{\hat q}[r]+(1-\varepsilon)\,\E_{\hat q}\Big[\big(w-\tfrac1{1-\varepsilon}\big)r\Big]
 +\varepsilon\,\E_{p_0}[w\,r],\qquad w=\frac{\pi_0}{\hat q_d},
-\label{eq:cvd}
+\label{eq:a14_cvd}
 \end{equation}
 still exact. (Mixing the two groups into one control variate is also exact, but numerically poor: for a
 population far from the star, $\Z(\bm\Lambda)/\Z_0$ can be $e^{-60}$ while the prior part of $\E_{\hat q_d}[r]$ is
 $\varepsilon$, and the few prior draws would have to cancel it to sixty digits. The first test of study 16
-did exactly that, 68 nats off.) The last term is close to zero unless $\hat q$ missed something, which is what it
-is there to catch.
+did exactly that, 68 nats off; Sec.~\ref{sec:a14_fixes}.) The last term is close to zero unless $\hat q$ missed
+something, which is what it is there to catch.
 
 \paragraph{What is stored, and how it fits the per-star step.} Per star and class: the summary (about 15
 numbers per peak in 3--4 dimensions), $\log\Z_0$, and $M$ points with $\theta$, $\log L$ and $\log\hat q_d$. With
@@ -71,5 +77,262 @@ $M=100$--300 that is $\sim0.6$--2\,k numbers per class, three to ten times fewer
 what the importance sampler of design D12 produces anyway: its proposal is a mixture fitted to the
 star's peaks, and its last round of draws, with their weights, is exactly the second group above.
 A better summary (a normalising flow, later) would only reduce $M$; the estimate stays exact. Whether this
-works in practice depends on how good the summary is where the population looks, which study 16 tests next.
+works in practice depends on how good the summary is where the population looks: the question of study 16.
 
+\section{What we did}\label{sec:a14_did}
+
+\subsection{The test}\label{sec:a14_test}
+\lsNStars\ stars on one realistic Gaia sampling, each analysed under the one-mode class
+with the full likelihood (nuisance columns, three bands, the amplitude by Laplace): a strong and a weak
+coherent mode, resolved modes with $Q=20$ and $Q=3$, strong and weak red noise, no signal, and a solar-like
+star (the wrong class). The class lives in three regions, each in the coordinates where the interim prior
+$p_0$ (the simulator's generator) is flat: $\ln P$ on the coherent edge, $\ln t$ (the knee timescale) on the
+red-noise edge, $(\ln P,\ln Q)$ for resolved modes. Per star:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item a \textbf{reference}: importance sampling with $2^{15}$ points from a scan of every region (alias-complete in
+  frequency), a zoom into the best cells that finds peaks narrower than the scan's step (the strong coherent
+  mode is $4\times10^{-6}$\,d$^{-1}$ wide, 30 times narrower), and a split of the cells holding 99.9\,\% of the mass;
+\item an \textbf{independent} importance-sampled set of $2^{13}$ points, standing for the per-star step's output:
+  the summaries are fitted to it by EM (one component per peak, up to six per region, plus a prior
+  component $a\,p_0$ kept only if it improves the fit by 2 nats; for the Student-$t$, $\nu$ chosen per region from
+  $\{3,6,12,\infty\}$), the 1000 points are
+  resampled from it, and its own $\Z_0$ is used, so its Monte Carlo error is part of what is tested;
+\item nine \textbf{population priors} $\bm\Lambda$: log-normal periods centred at 15, 50, 150 or 500\,d with widths
+  0.25 or 0.8, a log-normal $Q$, equal or unequal regime fractions; those under which the reference keeps fewer
+  than 300 effective points are left out for that star;
+\item each estimator repeated with 6 seeds: the mean error is its bias, the spread its noise.
+\end{itemize}
+The estimators of $\log\Z(\bm\Lambda)$: 1000 points resampled from the per-star set, with the first-order correction of
+study 15; the summary alone, $\log\Z_0+\log\big((1-a)\E_{\rm peaks}[r]+a\big)$; and the summary with the control
+variate on $M=100$ or 300 points, drawn by stratum (the peaks and the prior component). The study's docstring has
+the formulas.
+
+The test resolves errors down to about 0.01--0.05 nats, the reference's own precision. That is enough to
+find gross failures, not to certify an estimator for $10^8$ stars, where the tolerable tilt per star is
+$\sim10^{-4}$ nats (study 15).
+
+\subsection{Fixes before the first result}\label{sec:a14_fixes}
+Four things in the first versions of the test were wrong. The first three were fixed before the first commit
+(2026-11-11, 14:35), the fourth in round 2.
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The scan missed a narrow coherent peak.} The strong coherent mode is $4\times10^{-6}$\,d$^{-1}$ wide, 30
+  times narrower than the scan's $1/4T$ step, so the reference proposal put almost no mass on it. Fix: a zoom into
+  the best cells that re-tiles each peak's cells at a quarter of its width. (Recorded for M5c.2, where the real
+  per-star step optimises each peak.)
+\item \textbf{The defensive component cancelled to 68 nats.} With the prior draws mixed into one control variate,
+  a population far from the star needed the few prior draws to cancel the prior part of $\E_{\hat q_d}[r]$ to sixty
+  digits (Eq.~\eqref{eq:a14_cvd}). Fix: the two groups drawn in fixed proportions and summed by stratum.
+\item \textbf{The summaries were fitted to the reference's own points}, so the test could not see the per-star
+  set's Monte Carlo error, and summaries and reference shared their noise. Fix: a second, independent draw of
+  $2^{13}$ points as the per-star step's output, with its own $\Z_0$. (A sentence of the round-1 docstring still
+  described the old fit.)
+\item \textbf{A floor on the summary} (a small spread mass everywhere) is a prior component in disguise: for a
+  population far from the star its mass outweighs a true $\Z/\Z_0$ of $e^{-60}$. Fix, in round 2: a prior
+  component kept only if it earns 2 nats of weighted log-likelihood, since a tiny weight the data cannot fix would
+  otherwise dominate distant populations; the histogram of round 3 has no floor at all, the control variate's
+  prior stratum covering its empty bins.
+\end{enumerate}
+
+\subsection{Three rounds}\label{sec:a14_rounds}
+The test was then run three times, each fixing what the previous one showed (commits at 14:35, 15:27 and 16:17).
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item Gaussian and Student-$t$ ($\nu=4$) mixtures with the plain control variate of Eq.~\eqref{eq:a14_cvd}: the
+  control variate was worse than the summary alone, because a narrow population far from a star's peak
+  weights the posterior's tails, where the summary fits least.
+\item A prior component in the summary (kept if it improves the fit by 2 nats), $\nu$ chosen per region, and the
+  \emph{regression} form of the control variate,
+  \[
+  \E_{\hat q}[w\,r]\approx\overline{w r}-\beta\big(\overline r-\E_{\hat q}[r]\big),\qquad \beta=\frac{{\rm Cov}(w r,\,r)}{{\rm Var}(r)},
+  \]
+  with $\beta$ fitted per star and prior (it falls back to plain importance sampling, $\beta=0$, where the summary
+  carries no information).
+\item A third family for weak stars, the \textbf{adaptive histogram}: a piecewise-constant density with bins at
+  the weighted quantiles merged with equal-width bins (96 + 32 per 1-D region; 40 bins of $\ln P$, each with
+  20 of $\ln Q$, for resolved modes), the simplest one- and two-dimensional flow. Its $\E_{\hat q}[r]$ is exact, a sum
+  of normal-CDF differences over bins, and it needs no floor (a floor is a prior component in disguise). The
+  control variate's prior stratum was raised to at least 5\,\% of the points, and an \emph{adaptive} estimator
+  takes, per star, the family whose weights are most efficient. This round also fixed a bug in the test:
+  its random seeds came from Python's string hash, which changes from process to process, so every earlier
+  run drew a different reference, and the test's own run-to-run noise was up to 0.3 nats for some stars
+  (studies 13 and 16; now \code{zlib.crc32}).
+  Rounds 1 and 2 are therefore indicative only; the numbers below are from round 3, reproducible.
+\end{enumerate}
+
+\section{Results}\label{sec:a14_results}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{d01_summary_marginals.pdf}
+\caption{The posterior under the interim prior, for each star: its marginal in the period (or, for red noise,
+the knee timescale), reference by region (shaded), and the Gaussian (dashed) and Student-$t$ (dotted) mixtures
+and the adaptive histogram (solid) fitted to the independent set (round 3). The share of each region is written in each panel. For the strong coherent
+star the summaries are narrower than the plot's bins.}
+\label{fig:a14_marginals}
+\end{figure}
+
+\paragraph{The shapes (Fig.~\ref{fig:a14_marginals}).} For stars with a signal, a mixture with one component per
+peak follows the posterior closely, aliases and both edges included: the efficiency of the weights $w$ (how
+many of the points count, $\Neff/M$) has a median of \lsGaussEffMedian\ for Gaussians (\lsHistEffMedian\ for the adaptive
+histogram, whose bins smear sharp peaks). Two cases go wrong:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{A star with no signal.} Its posterior is the flat prior with a forest of narrow alias spikes in the
+  coherent region; six components cannot follow either, and the efficiency falls to \lsGaussEffMin\ (Gaussian),
+  \lsTEffMin\ (Student-$t$), even with the prior component (fitted weight 0.06). These are most of the Gaia
+  stars.
+\item \textbf{Heavy tails rarely help.} With $\nu$ chosen per region, the Gaussian ($\nu=\infty$) wins in most
+  regions; a first run with $\nu$ fixed at 4 put mass two decades below the posterior's edge for strong red
+  noise.
+\end{itemize}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{d02_summary_errors.pdf}
+\caption{The error of each estimator of $\log\Z(\bm\Lambda)$ against the reference, one dot per star. Left: the
+worst bias over the population priors. Right: the noise of one draw. Dotted: 0.01 nat; dashed: 0.1 nat.}
+\label{fig:a14_errors}
+\end{figure}
+
+\paragraph{The errors (Fig.~\ref{fig:a14_errors}), round 3.} For each estimator: the worst bias over the priors and
+stars; the typical bias (median over priors, then over stars); and the median noise of one draw.
+\begin{center}
+\small
+\begin{tabular}{l c c c}
+\toprule
+estimator & worst bias & typical bias & noise \\
+ & \multicolumn{3}{c}{[nats]} \\
+\midrule
+1000 points, corrected & \lsPointsBias & \lsPointsMedian & \lsPointsNoise \\
+Gaussian summary & \lsGaussBias & \lsGaussMedian & \lsGaussNoise \\
+Student-$t$ summary & \lsTBias & \lsTMedian & \lsTNoise \\
+adaptive histogram & \lsHistBias & \lsHistMedian & -- \\
+Gaussian + control variate, $M=100$ & \lsGaussCvHundredBias & \lsGaussCvHundredMedian & \lsGaussCvHundredNoise \\
+Gaussian + control variate, $M=300$ & \lsGaussCvThreeHundredBias & \lsGaussCvThreeHundredMedian & \lsGaussCvThreeHundredNoise \\
+Student-$t$ + control variate, $M=300$ & \lsTCvThreeHundredBias & \lsTCvThreeHundredMedian & \lsTCvThreeHundredNoise \\
+histogram + control variate, $M=300$ & \lsHistCvThreeHundredBias & \lsHistCvThreeHundredMedian & \lsHistCvThreeHundredNoise \\
+adaptive + control variate, $M=300$ & \lsAdaptiveCvThreeHundredBias & \lsAdaptiveCvThreeHundredMedian & \lsAdaptiveCvThreeHundredNoise \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What it says.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{At typical priors every reasonable estimator is within a few hundredths of a nat} (the middle
+  column), at or below what this test resolves. Per star, the test cannot rank them.
+\item \textbf{The large errors all come from narrow priors far from where a star's posterior sits.} There
+  $\Z(\bm\Lambda)/\Z_0$ is tiny, and every compression built from the per-star set (points, summaries, and the
+  summary the control variate starts from) has few points where the prior looks. This is the reach of
+  importance sampling (its third limit, Chapter~\ref{ch:a16_open}), met on real posteriors; it is what the second
+  pass is for.
+\item \textbf{The summary alone is unsafe in the tails} (13 nats for the weak coherent mode). It must be
+  corrected, by the control variate or by the second pass.
+\item \textbf{The adaptive histogram fits the weak stars' shape, not the strong stars' peaks.} For the star with
+  no signal its weights were the most efficient in one (irreproducible) run, 0.57 against 0.31--0.37, and are
+  comparable to the others here (\lsHistEffMin\ against 0.31--0.44). For sharp single peaks it smears the peak
+  over a bin: 5--6 nats off on its own, and still 4.7 with the control variate for the weak coherent mode
+  (0.1 for the strong one). The adaptive choice by
+  efficiency picks Gaussians for strong stars and the histogram or Student-$t$ for weak ones, as intended.
+\item \textbf{The control variate's noise is largest for weak stars} (0.2--0.9 nats for some draws), where every
+  family fits the flat-with-spikes posterior least well; for stars with a clear signal it is 0.01--0.03.
+\end{itemize}
+
+\section{Discussion}\label{sec:a14_discussion}
+
+\paragraph{What the earlier rounds showed.} Their numbers are not reproducible (the seed bug), but what they showed
+held up in round 3, and it is why each round changed what it did.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{Round 1.} With $M=100$ the control variate was the worst estimator (0.7 nats), and with $M=300$ no better
+  than the summary alone. The identity is exact, but its correction term is small only where $\hat q$ fits the
+  posterior, and a narrow population far from the star's peak weights exactly the posterior's tails, where $\hat q$
+  fits least. There $\Z(\bm\Lambda)/\Z_0$ is small, the correction's noise is large compared with it, and the logarithm
+  of a small noisy sum is biased and occasionally far off (one draw of the weak red-noise star was 3 nats low).
+  For the star with no signal the summary is poor everywhere. So a control variate needs a summary that is good in
+  the tails, not only at the peaks. Split into a part common to all priors (which shifts a star's class
+  probability, not the population's shape) and a tilt across priors (which biases the hyperparameters), the
+  Gaussian summary's tilt was below 0.12 nats on every star, and that of 1000 corrected points below 0.16.
+\item \emph{Round 2.} With the better-fitting family (Gaussian for red noise, Student-$t$ for the $Q=20$ mode) the
+  300-point regression control variate was within 0.001--0.06 nats of the reference at every prior for strong and
+  weak red noise, the weak coherent mode and the $Q=20$ mode: about 1000 points' accuracy with a third of the points.
+  It still failed for the star with no signal (noise 0.2--0.5 nats, worst bias 0.2--0.6); for the low-$Q$ resolved
+  mode every estimator, the 1000 points included, was 0.15--0.25 nats off, perhaps the reference's own limit. The
+  summary alone got worse: the 2-nat rule removes the prior component for strong stars, a summary then has Gaussian
+  tails, and for the weak coherent mode under a narrow distant population it was 13 nats off. 1000 corrected points
+  stayed the most predictable, never catastrophic. The candidates for round 3 were a flat-plus-spikes summary for
+  weak stars, or points for weak stars and summaries for strong ones, chosen by the efficiency.
+\end{itemize}
+
+\paragraph{What went wrong in the study.} The four faults of Sec.~\ref{sec:a14_fixes}, and the seed bug found in
+round 3, which had made the reference itself differ from run to run by up to 0.3 nats: the first two rounds
+compared estimators against a moving target, and study 13 had the same bug.
+
+\begin{openq}{where this leaves the design}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item Per star, at the resolution this test has, 1000 corrected points, a Gaussian summary with a 300-point
+  control variate, and the adaptive choice are equivalent at typical priors; none survives narrow, distant
+  priors without the second pass. Adding families to the summary does not change that: the limit is how
+  much each star's set knows about its own tails, not the family's flexibility.
+\item The deciding test is therefore at the population level: fit $\bm\Lambda$ on many realistic stars with each
+  compression, with and without the second pass, and compare with the truth in units of the statistical
+  error, as study 15 does for the toy.
+\item A learned flow (amortised over stars) remains the way to compress further, once that test says how
+  good the summary must be.
+\end{enumerate}
+Until then the design stays as in Sec.~\ref{sec:a14_compromise}: corrected points and a second pass as the
+population fit's input, a summary (Gaussian, or histogram for weak stars, chosen by efficiency) and its
+control-variate points stored alongside.
+\end{openq}
+
+\section{Consequences}\label{sec:a14_consequences}
+
+\subsection{The compromise}\label{sec:a14_compromise}
+D12's compromise from study 15 stood after each of the three rounds (design M5 log, 2026-11-11), with the summary
+given a prior component and the control variate kept as a stored cross-check:
+\begin{takeaway}
+Per star and class, store:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item the importance-sampled evidence at the interim prior, $\log\Z_0$, with its Monte Carlo error (what the
+  class probabilities start from);
+\item 1000 points from the posterior under the interim prior, with $\log L$ and $\log q$, read with the
+  first-order correction (the population fit's main input);
+\item a Gaussian per peak (with a prior component, Sec.~\ref{sec:a14_test}), fitted to the full weighted set,
+  with $M$ of the sampler's last draws from it and their weights: a cross-check, and the control variate of
+  Sec.~\ref{sec:a14_cv} once it is made to work in the tails;
+\item the $\numax$ marginal on its fine one-dimensional grid, which the scan computes anyway (the one
+  parameter where a grid is cheap and, by study 15's storage against bias, the most accurate).
+\end{enumerate}
+How much more is needed depends on the largest $N$ sharing a hyperparameter (study 15,
+Chapter~\ref{ch:a13_compression_toy}):
+\begin{center}
+\small
+\begin{tabularx}{0.95\textwidth}{l l X}
+\toprule
+largest $N$ & bias of 1000 corrected points & what to add \\
+\midrule
+$\lesssim10^5$ & $\lesssim0.5\,\sigma$ at efficiency 0.1; $\approx1\,\sigma$ at 0.03 & nothing, or the second pass where the interim prior is far wider than the population \\
+$10^6$--$10^7$ & 1--4$\,\sigma$ at $10^6$, 4--12$\,\sigma$ at $10^7$ & the second pass \\
+$10^8$ & \cbPointsThousandCorrTau$\,\sigma$ after the second pass (the toy's precision) & the second pass; 3000 points if M5c.5 finds it marginal \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The second pass is one more run of the per-star step, with each star's proposal centred on the fitted
+population (Monte Carlo EM, design D12); it replaces item 2, it does not add to it.
+
+Storage: 1000 points $\times$ 6 numbers $\times$ 3 classes in float32 is 72\,kB per star, 7\,TB for $10^8$ stars
+(3000 points: 22\,TB); the summaries and the $\numax$ marginal add a few kB.
+\end{takeaway}
+Without the second pass that is about enough for $10^5$ stars sharing a hyperparameter; with it, for $10^8$, at 7\,TB.
+
+\subsection{Decisions}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{2026-11-11, after each round} (design M5 log): D12's compromise stands (corrected points and the second
+  pass; summaries as a cross-check). Round 1 noted the need for a peak zoom in the per-star step (M5c.2).
+\item \textbf{2026-11-11, 16:29, twelve minutes after round 3} (PLAN Decisions log): \emph{thin end-to-end slice
+  first}. M5.5 (the pipeline on the grid evidences) and a minimal population fit (M5b.0) come before M5c, which
+  becomes a drop-in replacement judged end to end. The reason given: studies 13--16 mapped the evidence and
+  compression errors per star but cannot rank the methods at the precision a $10^8$-star population needs; only an
+  end-to-end fit against a known truth can, and DR4 was three weeks away. M5b.0 is the population-level test this
+  chapter asks for: it ranks grid, points and summaries, with and without the second pass. The slice's first run
+  is Chapter~\ref{ch:a15_end_to_end}.
+\end{itemize}
+\textbf{Where it lives now.} The model book records what is stored now, the grids (Sec.~\ref{M-sec:compression}).
+Importance sampling, the control variate and what each star should store next are open, in
+Chapter~\ref{ch:a16_open}.

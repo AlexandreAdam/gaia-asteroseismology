@@ -14,7 +14,7 @@ fixed through the Newton steps (design D5). The class's evidence is log Z_k = lo
 
 The one-mode class's masses are, by default, the simulator's generator (``class_priors.one_mode_log_mass``,
 the same for every star). The alternative, for sensitivity runs and calibration sets, is the star's
-Jeffreys prior on (ν, Γ) (the model and the code, Chapter 5):
+Jeffreys prior on (ν, Γ) (the model and the code, Chapter B5):
 
     w_c ∝ √det F(θ_c) × area_c,     F_ij = ½ tr(C⁻¹ ∂_i C C⁻¹ ∂_j C),
 
@@ -36,7 +36,7 @@ code                math        meaning
 ``batch``           —           cells per batch of ``lax.map``
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter 5, "The integrals, on grids" and "The alternative: Jeffreys' prior".
+Reference: the model and the code (notes/model), Chapter B5, "The integrals, on grids" and "The alternative: Jeffreys' prior".
 """
 from __future__ import annotations
 
