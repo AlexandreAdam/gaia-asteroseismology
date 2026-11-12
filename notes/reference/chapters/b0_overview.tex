@@ -1,14 +1,236 @@
 \chapter{Overview}\label{ch:b0_overview}
 
-\begin{todo}
-The problem, the graphical model end to end (generative and inference model, three views), notation, units and time.
+% M6.2 step 1 (move): sections copied verbatim from likelihood.tex §1, misspecification.tex §2, and the
+% docstring of conventions.py. Step 2 edits them for the reference.
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §1 (the model at a glance)
-\item misspecification §2 (one generative model, one inference model)
-\item conceptual\_model, hier\_graph, misspec\_graph (TikZ)
-\item conventions.py docstring (units, time, PSD normalisation)
+\section{The model at a glance}\label{sec:glance}
+
+Figure~\ref{fig:conceptual} is the whole model in words: what each node \emph{is}, not its symbols. It
+is one graphical model from the population down to a single row of photometry; the simulator draws
+from it top to bottom, and the inference runs it bottom to top. Read it in four layers.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Population level} (top, outside the plates): what is shared by every star. The
+  \emph{population of stars} holds the physics: how masses are distributed, the scaling relations that
+  give $\numax$ and $\Delta\nu$ from mass, luminosity and temperature, the amplitude relation, the class
+  weights, and the agnostic prior of non-solar variability. The \emph{instrument} holds what Gaia does to
+  every star observed at the same time: an error scale, a jitter over the sky and with magnitude, the
+  outlier process, a calibration drift and shared bad epochs (Sec.~\ref{sec:levels}). Both are learned
+  from all stars at once (M5b); in one star's likelihood they are fixed inputs.
+\item \textbf{The star} (the outer plate): its physical properties, seen by Gaia as a luminosity and a
+  temperature; its variability class, compared by evidence (constant, one mode, solar-like; see the
+  evidence note); the parameters of its signal, placed by the scaling relations for a
+  solar-like star; and the signal itself, a Gaussian process in time that is the same in the three bands
+  up to colour (Secs.~\ref{sec:bands}, \ref{sec:signals}).
+\item \textbf{Object systematics} (right): what belongs to this star but not to its pulsation: band
+  offsets, field-of-view offsets, and a blend whose flux changes with the scan angle; Gaia's image
+  diagnostics set the blend's prior, and the scanning law gives the scan angle of each transit
+  (Secs.~\ref{sec:blends}, \ref{sec:fullnuisance}).
+\item \textbf{Each transit and band} (the inner plate): the photometry, sum of the signal, the object
+  systematics and the instrument's noise, with a chance that the row is an outlier (Sec.~\ref{sec:noise}).
 \end{itemize}
-\textbf{Code:} conventions, coordinates
-\end{todo}
+The colours say how each node is treated in one star's likelihood: integrated out exactly (Gaussian),
+compared by evidence on grids, fitted by EM, or a fixed input learned from all stars. For slides, the
+same drawing compiles to a page of its own (\code{conceptual\_model.tex} next to this note, which
+inputs \code{conceptual\_model.tikz}).
+
+\begin{figure}[p]
+\centering
+\resizebox{\textwidth}{!}{\input{../conceptual_model.tikz}}
+\caption{The model at a glance: a conceptual graphical model. Boxes are quantities, arrows are ``depends
+on''; the outer plate repeats for every star, the inner one for every transit and band. Colours: how each
+node is handled in one star's fit (legend). The symbols of every node are in the sections cited in the
+text.}
+\label{fig:conceptual}
+\end{figure}
+
+
+\section{One generative model, one inference model}\label{sec:models}
+
+\subsection{The joint distribution}
+The simulator draws from one joint distribution over population hyperparameters, star parameters,
+instrument state and data (M4 design, D5),
+\begin{equation}
+p(\Psi, \Theta, \Phi, D) = p(\Psi)\, p(\Phi) \prod_{n=1}^{N} p(\theta_n \mid \Psi)\,
+p(D_n \mid \theta_n, \Phi),
+\label{eq:joint}
+\end{equation}
+with $\Psi$ the population hyperparameters (the scaling-relation model $\psi$, the class weights
+$\pi$, the amplitude relation $\alpha$), $\theta_n$ everything about star $n$, and $\Phi$ the
+\emph{instrument} at population level: quantities shared by all stars, such as a calibration drift
+or a bad epoch. Figure~\ref{fig:graph} shows the graph. The inference of today's methods sees only
+part of it: the solid nodes. The dashed nodes are simulated but absent from the inference model;
+the orange ones are in the model but plugged in rather than inferred.
+
+\begin{figure}[!htbp]
+\centering
+\input{../misspec_graph.tex}
+\caption{Generative model of the self-challenge data. Solid circles: in today's inference model;
+orange: in the model but plugged in, not inferred; dashed red: simulated but not modelled;
+shaded: observed. Population: $\psi$ (mass distribution and
+scaling relations), $\pi$ (class weights), $\alpha$ (amplitude relation); instrument: shared drift
+$d_b(t)$, shared bad epochs $\mathcal{B}$, error scale and tail index $(s,\nu)$. Per star: physics
+$x_n=(m,\ell,\tau)$, seismic observables $y_n=(\log\numax,\log\Delta\nu)$, class $z_n$, amplitude
+$A_n$, signal $s_n(t)$, blend geometry $\beta_n$, field-of-view offsets $o_n$ (modelled by least
+squares with regressors only), outlier indicators $\omega_{nj}$; observed: epochs $(t,f,\psi)$,
+reported errors $\sigma_{nj}$, data $D_n$.}
+\label{fig:graph}
+\end{figure}
+
+\subsection{The data of one star}
+For transit $j$ of star $n$ in band $b$ (only G is analysed here), the relative flux is
+\begin{equation}
+y_{nj} = s_n(t_j) \;+\; \underbrace{o_{n,f_j}}_{\text{S1}} \;+\; \underbrace{\Delta_{\rm S2}(\psi_j, f_j;\beta_n)}_{\text{S2}}
+\;+\; \underbrace{d(t_j)}_{\text{S3}} \;+\; \underbrace{\sigma^{\rm true}_{nj}\,\varepsilon_{nj}}_{\text{S4}}
+\;+\; \underbrace{\omega_{nj}}_{\text{outliers}}
+\;+\; \underbrace{\textstyle\sum_{c} \delta_c \mathbf{1}[|t_j - t_c|\le w]}_{\text{shared bad epochs}},
+\label{eq:data}
+\end{equation}
+where every term but the first and the noise is zero in the baseline. Each term is a function of the
+instrument state at that transit (field of view $f_j$, scan angle $\psi_j$, time $t_j$), never of a
+frequency: the scanning law produces whatever periodicities they have.
+
+\subsection{The components}\label{sec:components}
+\paragraph{Signal classes.} The class $z_n\sim{\rm Cat}(\pi)$ picks the signal $s_n(t)$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{solar\_like}: a Gaussian process with kernel
+  \begin{equation*}
+  k(\tau)=\sum_{j=-1}^{1}k_{\rm SHO}(\tau;\numax+j\Delta\nu,Q,a_j)+k_{\rm SHO}(\tau;\nu_{\rm gran},1/\sqrt2,a_{\rm g}),
+  \end{equation*}
+  $Q\sim\log\mathcal{U}(5,100)$, central-mode rms $a_0=A_n$, $a_{\pm1}=0.7A_n$, $a_{\rm g}=0.5A_n$;
+\item \code{mode} (called \code{sho} when these sets were drawn): one SHO term of rms $A_n$, period
+  $\log\mathcal{U}(5,500)$\,d and $Q\sim\log\mathcal{U}(0.5,10^4)$, unphysical values included;
+\item \code{sinusoid}: $\sum_{k=1}^{K}A_k\sin(2\pi\nu_kt+\phi_k)$, $K\in\{1,2,3\}$: coherent, $Q\to\infty$;
+\item \code{long\_period}: red noise (an SHO with $Q=1/\sqrt2$, period $\log\mathcal{U}(50,1000)$\,d, rms
+  $3A_n$), plus a coherent sinusoid half of the time;
+\item \code{constant}: $s_n=0$.
+\end{itemize}
+Since M5.4b the model's classes are \code{solar\_like}, \code{mode} (one mode in frequency, linewidth and
+rms, drawn from a broad generator) and \code{constant}; \code{sinusoid} and \code{long\_period} are kept as
+misspecified signals (\code{notes/evidence.tex}). The sets of this note were drawn before; their one-SHO
+stars are relabelled \code{mode}, and the sets are redrawn with the new generator in M5.6.
+Amplitudes follow the learned relation of the population half,
+\begin{equation}
+\log_{10}A_n=\log_{10}A_0+b\log_{10}(\numax/\mu{\rm Hz})+c\log_{10}(T_{\rm eff}/5934\,{\rm K})+\N(0,0.1^2),
+\end{equation}
+started from the Kepler giant fit $A_0=860$\,ppm, $b=-0.71$, $c=-0.8$ (Mosser et al.\ 2012).
+
+\paragraph{S1, field-of-view offsets.} $o_{n,f}\sim\N(0,\sigma_o^2)$ for $f\in\{1,2\}$: the two
+telescopes disagree by a constant.
+
+\paragraph{S2, blends.} A companion at separation $\rho$, position angle $\theta$ and flux ratio $q$
+enters the primary's window by a fraction that depends on the scan direction. For a Gaussian image of
+width $s=0.06''$ in a window of half sizes $(w_{\rm AL},w_{\rm AC})=(0.354'',1.062'')$,
+\begin{equation}
+F(\psi)=q\prod_{u\in\{{\rm AL},{\rm AC}\}}\Big[\Phi\Big(\tfrac{w_u-x_u}{s}\Big)-\Phi\Big(\tfrac{-w_u-x_u}{s}\Big)\Big],
+\qquad (x_{\rm AL},x_{\rm AC})=\rho\,(\cos(\psi-\theta),\sin(\psi-\theta)),
+\end{equation}
+which is even and $\pi$-periodic in $\psi-\theta$, hence
+\begin{equation}
+\Delta_{\rm S2}(\psi,f)=m_f\sum_{k=1}^{3}a_k\cos 2k(\psi-\theta),\qquad
+a_k=\frac{2}{\pi}\int_0^\pi F(\psi')\cos 2k\psi'\,\dd\psi',
+\end{equation}
+with a per-telescope multiplier $m_f$ (here $m_1=1$, $m_2\sim\mathcal{U}(0.7,1.3)$). The mean
+$a_0$ only brightens the star and is dropped. Nominal: $\rho\sim\mathcal{U}(0.1'',0.5'')$,
+$q\sim\mathcal{U}(0.05,0.5)$, $\theta\sim\mathcal{U}(0,\pi)$. This follows the mechanism identified
+by Holl et al.\ (2023) for DR3's spurious periods; its amplitudes are not yet fitted to data.
+
+\paragraph{S3, shared calibration drift.} One curve for all stars,
+$d(t)=g(t)+\sum_{e}h_e\,\mathbf{1}[t\ge t_e]$, with $g$ a Gaussian process with an SHO kernel of
+rms $\sigma_d$, period 200\,d and $Q=1/\sqrt2$, and steps $h_e\sim\N(0,\sigma_{\rm step}^2)$ at the
+ends of the DR3 photometry gaps longer than 2\,d (decontaminations, refocusing).
+
+\paragraph{S4, the error model.} The reported error $\sigma_{nj}$ is not the true one:
+\begin{equation}
+\sigma^{\rm true}_{nj}=\sqrt{s^2\sigma_{nj}^2+j^2},\qquad
+\varepsilon_{nj}\sim\begin{cases}\N(0,1)&\nu=\infty\\ t_\nu&\nu<\infty\end{cases}.
+\end{equation}
+We separate a \emph{scale} ($s>1$, Gaussian) from \emph{tails} ($t_\nu$ with $s=\sqrt{(\nu-2)/\nu}$,
+which keeps the variance equal to $\sigma_{nj}^2$ so that only the shape changes).
+
+\paragraph{Row outliers.} Each row is replaced with probability $\epsilon$ by a spike
+($y+s_{\rm sp}|t_3|\sigma$, positive with probability 0.8, $s_{\rm sp}=10$), a scaled value
+($(1+y)k-1$, $k\sim\mathcal{U}(0.7,1.3)$) or a foreign source ($10^{-0.4\Delta m}-1$,
+$\Delta m\sim\N(0,2^2)$), with weights 0.6, 0.2, 0.2.
+
+\paragraph{Shared bad epochs.} $C$ windows of half width $w=0.5$\,d at random times, each shifting
+every row inside by $\delta_c\sim\N(0,0.05^2)$, for all stars.
+
+\subsection{What the inference assumes}\label{sec:inference}
+All methods treat the G-band relative flux of one star, with the reported errors, as
+\begin{equation}
+y_j = \mu + s(t_j) + \sigma_j\varepsilon_j,\qquad \varepsilon_j\sim\N(0,1),
+\label{eq:inference}
+\end{equation}
+and evaluate a likelihood on a grid of trial frequencies $f$ between $10^{-3}$ and $0.4$\,d$^{-1}$
+with spacing $1/(5T)$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{LS}: $s(t)=a\cos2\pi ft+b\sin2\pi ft$, profiled over $(\mu,a,b)$:
+  $\Delta\log L_{\rm LS}(f)=\tfrac12\Delta\chi^2(f)$.
+\item \textbf{LS + regressors}: the same with $X\beta$ added to the mean, $X=[\mathbf{1}_{f=1},
+  \mathbf{1}_{f=2},\cos2\psi,\sin2\psi]$, profiled: S1 and the first harmonic of S2 are modelled.
+\item \textbf{GP template}: $s$ a Gaussian process with the \code{solar\_like} kernel at
+  $\numax=f$, $\Delta\nu$ from the scaling relation, maximised over $Q\in\{5,20,80\}$, and an
+  amplitude fixed from the data,
+  \begin{equation}
+  \hat v=\max\big(\widehat{\rm Var}(y)-\langle\sigma^2\rangle,\ \tfrac14\langle\sigma^2\rangle\big),
+  \label{eq:excess}
+  \end{equation}
+  the \emph{excess variance}, and
+  \begin{equation*}
+  \Delta\log L_{\rm GP}(f)=\log\N(y;0,K_f+{\rm diag}\,\sigma^2)-\log\N(y;0,{\rm diag}\,\sigma^2).
+  \end{equation*}
+\item \textbf{GP one SHO}: one SHO mode at $f$, same amplitude rule, $Q$ on the grid
+  $\{1,3,10,30,100,300,10^3,10^4\}$; used for the $Q$ diagnostic of Sec.~\ref{sec:q}.
+\end{itemize}
+
+\paragraph{What misspecification does, formally.} If the data come from $p(D\mid\theta,\Phi)$ but we
+maximise $q(D\mid\theta)$, the estimate converges (per star, as data accumulate) to the
+pseudo-true value
+\begin{equation}
+\theta^\star=\arg\min_\theta\ \KL\big(p(\cdot\mid\theta_{\rm true},\Phi)\,\big\|\,q(\cdot\mid\theta)\big),
+\end{equation}
+which differs from $\theta_{\rm true}$ whenever $q$ cannot represent the extra structure. With
+$\approx$\misMedianEpochs\ epochs per star we are far from that limit, so the damage shows up in two
+finite-sample ways that we measure directly: \emph{false alarms} (a constant star whose
+maximum $\Delta\log L$ is large because $q$ explains unmodelled structure with signal) and
+\emph{a wrong or biased $\numax$} (the maximum moves away from the true $\numax$, at random or
+systematically to one side). A population prior then acts on these
+damaged likelihoods; Sec.~\ref{sec:priors} asks whether it repairs or amplifies them.
+
+
+\section{Conventions: units, time, spectra}\label{sec:conventions}
+% moved from the docstring of src/gaia_asteroseismology/conventions.py (M6.2, verbatim in substance)
+\paragraph{Frequencies.} Time stamps are in days, so frequencies are handled internally in cycles per day
+(d$^{-1}$). Asteroseismology quotes frequencies in microhertz ($\mu$Hz). The conversion is exact:
+\[
+1\,\mu{\rm Hz}=10^{-6}\,{\rm cycles\,s^{-1}}\times86\,400\,{\rm s\,d^{-1}}=0.0864\,{\rm d}^{-1}.
+\]
+The code converts with \code{microhertz\_to\_per\_day} and \code{per\_day\_to\_microhertz} rather than
+multiplying by the constant, so the direction of each conversion is explicit.
+
+\paragraph{Time.} Times are TCB days since 2010-01-01T00:00 (JD 2455197.5), the Gaia convention. Gaia's
+on-board mission time (OBMT, in 6\,h revolutions) converts with \code{obmt\_to\_tcb}. Files may give
+times in TDB (design M3, D4). IAU 2006 Resolution B3 defines
+\[
+{\rm TDB}={\rm TCB}-L_B\,({\rm JD_{TCB}}-T_0)\times86\,400\,{\rm s}+{\rm TDB}_0,
+\]
+with $L_B=1.550519768\times10^{-8}$, $T_0=2443144.5003725$, ${\rm TDB}_0=-6.55\times10^{-5}$\,s. It is linear,
+so it inverts exactly: with $R$ the JD of our origin and $\Delta={\rm JD_{TDB}}-R$,
+\[
+{\rm JD_{TCB}}-R=\frac{\Delta+L_B(R-T_0)-{\rm TDB}_0/86\,400}{1-L_B}.
+\]
+TCB runs ahead of TDB by 18--21\,s over the Gaia mission; \code{to\_reference\_time} converts days since any
+origin, in TCB or TDB, to our time.
+
+\paragraph{Power spectral density.} A stationary process with autocovariance $k(\tau)$ has a
+\emph{one-sided PSD in cycles per day}, $P(f)$, defined by
+\[
+k(\tau)=\int_0^\infty P(f)\cos(2\pi f\tau)\,\dd f,\qquad\text{so that}\qquad k(0)=\int_0^\infty P(f)\,\dd f=\text{variance}.
+\]
+celerite2 kernels instead return $S(\omega)$ in angular frequency, with
+$k(\tau)=(2\pi)^{-1/2}\int_{-\infty}^{\infty}S(\omega)e^{i\omega\tau}\dd\omega$. $S$ is even, and with
+$\omega=2\pi f$ this gives $k(\tau)=2\sqrt{2\pi}\int_0^\infty S(2\pi f)\cos(2\pi f\tau)\,\dd f$, hence
+\[
+P(f)=\sqrt{8\pi}\,S(2\pi f).
+\]
+\code{PSD\_NORM} is that factor $\sqrt{8\pi}$, and \code{one\_sided\_psd} applies it.
