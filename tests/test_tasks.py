@@ -89,20 +89,21 @@ def test_module_runs_as_a_process(tmp_path):
     assert bad.returncode != 0
 
 
-def test_code_id_prefers_the_snapshot_marker(tmp_path):
-    (tmp_path / "CODE_ID").write_text("abc123+def456\n")
-    assert provenance.code_id(tmp_path) == "abc123+def456"
+def test_code_id_is_the_checkout_commit(tmp_path):
+    assert provenance.code_id(tmp_path) == "unknown"                 # not a repository
     cid = provenance.code_id()
     assert cid == "unknown" or len(cid.split("+")[0]) == 40
 
 
 def test_dependency_mismatch_stops_the_first_index(tmp_path, monkeypatch):
-    (tmp_path / "DEPENDENCIES").write_text("not-the-same\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\ndependencies = ["numpy>=1"]\n')
     monkeypatch.setattr(provenance, "installed_dependency_hash", lambda: "installed")
     with pytest.raises(runner.DependencyMismatch):
         runner.check_dependencies(tmp_path)
-    (tmp_path / "DEPENDENCIES").write_text("installed\n")
+    monkeypatch.setattr(provenance, "installed_dependency_hash",
+                        lambda: provenance.dependency_hash(tmp_path / "pyproject.toml"))
     runner.check_dependencies(tmp_path)
+    runner.check_dependencies(tmp_path / "elsewhere")                # no pyproject: nothing to compare
 
 
 def test_declared_and_installed_dependencies_hash_alike():

@@ -29,6 +29,10 @@ jobs, or hammer ceph). So:
 - **Never touch the cluster directly**: no `ssh`, `rsync`, `scp`, `srun`, `sbatch`, `salloc`, `scancel` or
   module commands, not even read-only ones (`squeue`, `module show`, `ls`). No environments built, packages
   installed or files copied there. If something on the cluster needs checking, ask Alexandre, saying what and why.
+- **Some autoslurm calls reach the cluster without saying so.** Resolving a remote profile
+  (`resolve_execution_context`, `preview_bundle`, `path_exists`, `remote_storage_root_from_config`, …) SSHes to the
+  machine to probe its storage root. Never call them for a remote profile; read profiles with `machine_config` or
+  the config file. `gaia-seismo-jobs plan` is offline (a test checks that nothing starts ssh, rsync or scp).
 - **autoslurm is the only layer, and I never submit.** I may build a run and its job bundle (`gaia-seismo-jobs
   plan`, which works on the laptop and sends nothing). `submit`, `resubmit`, `status` and `fetch` reach the
   cluster: Alexandre runs them, not me. Tests or checks wanted on the cluster become a run of their own (a study
@@ -37,8 +41,8 @@ jobs, or hammer ceph). So:
   what it does, array size, partition/constraint/GPUs/CPUs/memory/time per task, dependencies, the total
   worst-case GPU-hours and CPU-hours, and what it writes on ceph (number of files, sizes).
 - **Where things live.** Code goes in the home directory, in the projects folder (the profile's
-  `project_root`); the code there is installed by Alexandre. **Ceph is for data only** (`results_root`): never
-  code, Python environments or caches.
+  `software_root`); the checkout there is installed by Alexandre, and jobs check it is at the run's commit.
+  **Ceph is for data only** (`results_root`): never code, Python environments or caches.
 - **The cluster's environment is Alexandre's**, on scicomp's modules. Use the installed versions of packages the
   scicomp team builds (JAX, PyTorch, NumPy, …); never `pip install` over them, and keep this package's
   requirements loose enough that they are accepted.
@@ -83,6 +87,6 @@ jobs, or hammer ceph). So:
     belong in the notebook).
 - The old notes are kept in `notes/archive/`; `design/M6_documentation.md` has the books' structure.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
-- Never commit `data/*.pkl` caches or LaTeX build products. Runs of the cluster workflow (`data/runs/`, `data/snapshots/`)
+- Never commit `data/*.pkl` caches or LaTeX build products. Runs of the cluster workflow (`data/runs/`)
   are data, regenerated from their study: never committed. Heavy work goes through `gaia-seismo-jobs` (design
   M5d, `docs/cluster_workflow_pattern.md`); tasks (`tasks/`) never import autoslurm, only `jobs/` does.

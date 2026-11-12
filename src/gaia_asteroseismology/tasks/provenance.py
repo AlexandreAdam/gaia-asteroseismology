@@ -5,12 +5,12 @@
     code_id = <commit>                        (clean working tree)
             = <commit>+<sha256(diff)[:12]>    (development run: src/ or pyproject.toml differ from the commit)
 
-A shipped snapshot has no ``.git``; the jobs layer writes the id into a ``CODE_ID`` file at the snapshot's root,
-which this module reads first (two levels above the package: ``<root>/src/gaia_asteroseismology``). Otherwise
-the id comes from ``git`` in the package's repository, or is ``unknown``.
+The id comes from ``git`` in the repository the package is installed from (an editable checkout, two levels
+above the package: ``<root>/src/gaia_asteroseismology``), or is ``unknown``. On the cluster that checkout lives
+under autoslurm's ``software_root``; a job given the planned id stops when they differ.
 
 **Dependency hash.** sha256 of the ``dependencies`` list of ``pyproject.toml`` (canonical JSON): the first task
-of a run compares it with the environment it runs in (``DEPENDENCIES`` file next to ``CODE_ID``).
+of a run compares the checkout's with the installed distribution's.
 
 **Done marker.** ``<output_dir>/done/<index>.json`` records the code id, the run hash, the stage, the index,
 the host, the seconds, the peak resident memory and the task's returned numbers. An index is done when its
@@ -68,9 +68,6 @@ def code_id_from_git(root=ROOT) -> str:
 
 def code_id(root=ROOT) -> str:
     """The id of the code this process runs (module docstring)."""
-    marker = Path(root) / "CODE_ID"
-    if marker.exists():
-        return marker.read_text().strip()
     try:
         return code_id_from_git(root)
     except (OSError, subprocess.CalledProcessError):

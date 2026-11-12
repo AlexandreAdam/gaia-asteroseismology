@@ -2,7 +2,8 @@
 
 A reference for how a research project runs its heavy work on a cluster through autoslurm, written from
 gaia-asteroseismology (2026-11-11) and meant to become a best practice for autoslurm clients. It names what each
-part owns, how a run is described, how code versions reach the cluster, and what comes back.
+part owns, how a run is described, how code versions reach the cluster, and what comes back. Revised
+2026-11-12: the client reaches the cluster only through autoslurm, and ships nothing itself.
 
 ## The problem it solves
 - Work is heavy and highly parallel (many independent items: stars, lenses, simulations), so it must run as
@@ -19,15 +20,16 @@ part owns, how a run is described, how code versions reach the cluster, and what
 ```
 laptop                                           cluster
 ──────                                           ───────
-study file ──► run file (data, committed)
-                 │
-jobs layer:      ├─ plan    → bundle + rendered scripts (nothing leaves the laptop)
-(autoslurm API)  ├─ submit  → ship code snapshot ──────► code/<id>/   (exact tree, once)
-                 │            submit bundle    ──────► array jobs: python -m <pkg>.tasks --run … --stage …
-                 ├─ status  ◄── scheduler state + done markers
+study file ──► run file (data, not committed)        software_root/<pkg>/   checkout at a commit,
+                 │                                                          installed by a person (later:
+jobs layer:      ├─ plan    → bundle + resource view                        autoslurm's prepared releases)
+(autoslurm API   │            (offline: nothing leaves the laptop)
+ only; no ssh)   ├─ submit  → bundle (run inline) ─────► array jobs: python -m <pkg>.tasks --run-data …
+                 │                                         --stage … --code-id <commit>
+                 ├─ status  ◄── scheduler state (autoslurm inspection)
                  ├─ resubmit (failed indices only)
-                 └─ fetch   ◄────────────────────────── results/<run>/summary/   (small)
-figures from the summary                          results/<run>/<stage>/   (large, stays)
+                 └─ fetch   ◄── autoslurm retrieval ──── results_root/<run>/summary/   (small)
+figures from the summary                                 results_root/<run>/<stage>/   (large, stays)
 ```
 
 ## Three layers
@@ -40,7 +42,8 @@ def pipeline_shard(config: dict, index: int, count: int, output_dir: Path) -> No
 ```
 
 One installed entry point runs any task: `<pkg>-task --run RUN.json --stage NAME [--index I]` (the index defaults
-to `SLURM_ARRAY_TASK_ID`). A task:
+to `SLURM_ARRAY_TASK_ID`; in a job, `--run-data` carries the run inline and `--code-id` the commit it was planned
+at). A task:
 - reads its configuration from the run file, never from a long list of command-line options;
 - writes only under its own output directory, through a temporary file and a rename;
 - writes a `done.json` marker (code id, run hash, stage, index, host, device, time, memory) and skips an index
@@ -51,9 +54,11 @@ to `SLURM_ARRAY_TASK_ID`). A task:
 Everything in this layer runs on the laptop too, one index at a time: the cluster adds parallelism, not logic.
 
 **2. Jobs, the only code that imports autoslurm.** It turns a run into an autoslurm bundle and drives it through
-autoslurm's public Python API (save, preview, submit, inspect, refresh, resolve paths). It never writes sbatch
-scripts, parses terminal output or edits autoslurm's tracking files; the account, roots and environment come from
-autoslurm's machine profile. It contains no science.
+autoslurm's public Python API (profile, save, preview, submit, inspect). It never opens a connection itself (no
+ssh, rsync or scp), never writes sbatch scripts, parses terminal output or edits autoslurm's tracking files; the
+account, roots and environment come from autoslurm's machine profile. It contains no science. Planning is
+offline: autoslurm functions that resolve a remote profile probe the machine over SSH, so they are only called by
+the commands a person runs (submit, status, fetch), never by plan.
 
 **3. Studies, on top.** A study is a short file that says what to compute and how to plot it:
 
@@ -70,25 +75,23 @@ single job), its resources (a plain dict of Slurm keys) and the stages it depend
 The run is written next to the run's local data (`data/runs/<run>/run.json`) and is not committed: runs are many
 (every test and study), and each is regenerated from its study at its code id. It is the record of what was asked
 and the jobs' only argument, so no parameter is repeated in a CLI, a constants module and a bundle. It maps to one autoslurm bundle:
-one job per stage, `array` for counts above 1, `dependencies` from the stage graph, the run file and any real
-input data in `input_args` (autoslurm checks they exist before submitting), outputs in `path_args`.
+one job per stage, `array` for counts above 1, `dependencies` from the stage graph, the run itself inline in the
+job's arguments (base64 of its canonical JSON, so autoslurm's transfer of the scripts carries it), any real input
+data in `input_args` (autoslurm checks they exist before submitting), outputs in `path_args`.
 
-## Code on the cluster: an exact snapshot per run
-Instead of a cluster checkout that has to be kept in step with the laptop:
-- each run has a **code id**: the commit when the working tree is clean, or `commit+<hash of the diff>` for a
-  development run from a dirty tree (allowed and labelled; the diff is kept with the run record, so trying
-  something does not require a commit);
-- the snapshot holds only what a task imports (the source and the package metadata), and only those paths count
-  for the code id: editing notes or study scripts does not make a run dirty;
-- `submit` first **ships** that tree to `project_root/code/<id>/` on the cluster, once (skipped if present), and
-  the run file next to it (declared as a job input, so autoslurm checks it is there);
-- jobs run from the snapshot (`working_directory: code/<id>/src`, `script: python -m <pkg>.tasks`), so they import
-  exactly that code, with the dependencies of the prepared environment. A queued job keeps its code when a later
-  run ships newer code; runs at different versions can share the queue;
-- nothing pulls on the cluster and nothing has to be pushed first (pushing remains an ordinary habit);
-- the environment is only touched when dependencies change: the snapshot carries a hash of the declared
-  dependencies, and the first task stops with a clear message if the prepared environment does not match.
-Every output records the code id, so every result traces to the exact tree that produced it, dirty runs included.
+## Code on the cluster: the installed checkout, at a checked commit
+- each run has a **code id**: the commit when the code paths (the source and the package metadata) are clean, or
+  `commit+<hash of the diff>` for a development run; editing notes or study scripts does not make a run dirty;
+- jobs run the package installed in the machine's environment: a checkout in the home directory (autoslurm's
+  `software_root`, never the data filesystem), installed on the cluster's own modules by a person;
+- every job gets the planned code id and stops at once if the installed checkout is at another commit, so a job
+  never silently runs other code. A remote run therefore needs committed, pushed code, and the checkout brought to
+  that commit before submitting; dirty development runs stay on the local profile;
+- the environment is only touched when dependencies change: the first task compares the checkout's declared
+  dependencies with the installed ones and stops with a clear message if they differ;
+- autoslurm's prepared releases (a bundle naming a git revision, prepared under `software_root` before dispatch)
+  will replace the manual checkout step, and let runs at different versions share the queue.
+Every output records the code id, so every result traces to the code that produced it.
 
 ## Data: large stays, small comes back
 - `results_root/<project>/<run>/<stage>/`: the large outputs; they stay on the cluster.
@@ -100,11 +103,11 @@ Every output records the code id, so every result traces to the exact tree that 
 ## One laptop command
 | subcommand | what it does |
 |---|---|
-| `plan STUDY` | writes the run file, the bundle and the rendered scripts; nothing leaves the laptop |
-| `submit RUN` | ships the code snapshot, then submits the bundle once; keeps the receipt in the run record |
-| `status RUN` | per stage and index: done if its marker is there, else the scheduler's state (blocked when waiting on a failed dependency); once nothing is queued, an index without a marker has failed |
-| `resubmit RUN` | a new bundle for the failed indices only and the stages depending on them; never re-submits a snapshot |
-| `fetch RUN` | brings `summary/` back |
+| `plan STUDY` | writes the run file and the bundle; prints the resource view (stages, arrays, resources per task, worst-case GPU- and CPU-hours); nothing leaves the laptop |
+| `submit RUN` | submits the bundle once; keeps the receipt in the run record |
+| `status RUN` | per stage and index: the scheduler's state through autoslurm (blocked when waiting on a failed dependency); once nothing is queued, an index not completed has failed |
+| `resubmit RUN` | a new bundle for the failed indices only and the stages depending on them |
+| `fetch RUN` | brings `summary/` back through autoslurm |
 | `figures STUDY` | the study's `figures()` on the fetched summary |
 
 Each run keeps a small record (run file, code id, bundle and receipt paths, submissions, fetch time), the hand-off
@@ -112,23 +115,25 @@ autoslurm asks clients to keep, so a fresh session finds a run without reconstru
 
 ## Testing without a cluster
 The whole path runs against autoslurm's local profile with a fake `sbatch` that executes the generated scripts:
-plan → submit → status → fetch → figures on a few CPU indices, a failed index found and resubmitted alone, two
-runs at different code ids side by side, a dependency mismatch stopping a run at its first task. Only then a
-first small run on the cluster.
+plan → submit → status → fetch → figures on a few CPU indices, a failed index found and resubmitted alone, a
+dependency mismatch stopping a run at its first task, a job at the wrong code id stopping, and a remote profile
+planned while the tests check that nothing started ssh, rsync or scp. Only then a first small run on the cluster.
 
 ## What belongs in autoslurm
 Transport and scheduling are autoslurm's; the pattern needs from it:
-- **ship a local directory** to a project-relative path on the selected machine, idempotently (code snapshots);
+- **prepared code releases** (a bundle names a git revision; autoslurm prepares it under `software_root`);
 - **filtered retrieval** of one results subtree (the summaries);
+- an **offline preview** of a bundle for a remote profile (rendered from the configured roots, no probe);
 - a **stage-graph helper** (array plus dependent jobs from a stage list);
 - **resubmitting failed array indices** while keeping dependents intact.
-Until autoslurm has each, the client keeps a small stopgap (rsync over the profile's host, a bundle built by hand,
-a new bundle of the failed indices), removed when autoslurm provides it.
+Until autoslurm has each, the client does without (a bundle built by hand, a new bundle of the failed indices) or a
+person does the step; the client never opens its own connection to the cluster.
 
 ## Rules of thumb
 - Science never imports the scheduler; the scheduler layer never contains science.
 - An experiment is data (a run), not a program with its own command line.
-- Code versions are exact trees identified by an id, shipped, not synchronised.
+- Code versions are commits; a job checks it runs the one it was planned at.
+- The client reaches the cluster only through the scheduler layer; planning never touches it.
 - Every output says which code, run, stage and index made it; reducers refuse mismatched inputs.
 - Short jobs (an hour or two), sized from measured costs; arrays only after one task has been profiled.
 - Large data stay where they were made; summaries travel; plots are made where the summary is.

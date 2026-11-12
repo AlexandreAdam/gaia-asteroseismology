@@ -381,7 +381,7 @@ motivation of each choice, with pointers to the module and its tests.
     answered 2026-11-11; still open: account, storage, environment, autoslurm installation, inputs, GPU-hour cap).
     Experiments E0–E5 in the design doc; capacity in `design/cluster_resources.md`.
   - [x] M5d.1 The work layer: tasks (no autoslurm), `gaia-seismo-task`, runs as data, provenance.
-  - [ ] M5d.2 (built and tested locally 2026-11-12; E0–E1 on the cluster wait on your go) The jobs layer on autoslurm's API: code snapshots per run, `gaia-seismo-jobs plan / submit /
+  - [ ] M5d.2 (built and tested locally 2026-11-12; E0–E1 on the cluster wait on your go) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
   - [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
   - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook).
@@ -553,6 +553,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | Evidences by importance sampling (D12, M5c, ahead of M5.5): scan a coarse alias-complete grid, optimise each peak, sample a Student-t mixture with a defensive prior component; store log L and log q per point; σ sampled | Correctness first: a grid's coverage and resolution errors grow with signal-to-noise and bias the hyperparameters (evidence note Sec. 8); the evidences are computed once per star on many GPUs and reused by every later analysis |
 | 2026-11-11 | Thin end-to-end slice first: M5.5 (pipeline on the grid evidences) and a minimal population fit (M5b.0) before M5c; M5c becomes a drop-in replacement judged end to end | Studies 13–16 mapped the evidence and compression errors per star but cannot rank the methods at the precision a 10⁸-star population needs; only an end-to-end fit against a known truth can. DR4 is three weeks away |
 | 2026-11-11 | Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale | Your review: the notes are organised by topic and mix explanation with history, hard to follow; a 1000-star end-to-end run would take 6+ hours here, so jobs, GPUs and a cost model come before heavy runs |
+| 2026-11-12 | The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under `software_root` and check its commit; `plan` is offline | Your call. Our stopgaps went around autoslurm, `plan` probed rusty over SSH through autoslurm's profile resolution, and with autoslurm's two roots (MVP7.0c) the snapshots would have landed on ceph |
 
 ## Done log
 
@@ -619,6 +620,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-12 | M5d.2 jobs layer built and tested locally (code snapshots, bundles, gaia-seismo-jobs plan/submit/status/resubmit/fetch/figures); run files are data, not committed | see `git log --grep "^M5d.2"` |
 | 2026-11-12 | M5d.3 batched per-star step on CPU: star_likelihood (moved), masks, batched_evidence, analyse_set(batch=); equal to one star at a time to 1e-8 nats | see `git log --grep "^M5d.3"` |
 | 2026-11-12 | M5d E0 runbook brought in line with the cluster rules: who runs what, the resource view, scicomp's modules (no pip over them), code in home and data on ceph | (this commit) |
+| 2026-11-12 | M5d.2 jobs layer on autoslurm only: `machine.py` and `snapshot.py` removed; the run inline in the bundle, the installed checkout's commit checked by every job, offline `plan` with a resource view, status from Slurm, remote `fetch` waits for G1 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

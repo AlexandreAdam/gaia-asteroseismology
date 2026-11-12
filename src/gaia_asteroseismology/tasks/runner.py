@@ -5,7 +5,7 @@ For run R, stage s and index i, with the run's output root O:
     output_dir = O/<s>,      inputs = {d: O/<d> for d in s.depends_on},
 
 the runner (1) skips the index if its done marker matches (R's hash, s, this code id), (2) on the first index of
-the run's first stage, checks that the snapshot's dependency hash matches this environment, (3) calls the task,
+the run's first stage, checks that the code's declared dependencies match the installed ones, (3) calls the task,
 (4) writes the done marker with the seconds and the task's returned numbers. Any exception propagates, so the
 process exits nonzero and no marker is written.
 
@@ -32,22 +32,19 @@ from .run_file import Run
 
 
 class DependencyMismatch(RuntimeError):
-    """The snapshot was planned against other dependencies than this environment has."""
+    """The code declares other dependencies than the installed distribution was installed with."""
 
 
 def check_dependencies(root=provenance.ROOT) -> None:
-    """Compare the snapshot's ``DEPENDENCIES`` file (written when it was shipped) with this environment."""
-    marker = Path(root) / "DEPENDENCIES"
-    if not marker.exists():
-        return
-    expected = marker.read_text().strip()
+    """Compare the dependencies ``pyproject.toml`` declares with those of the installed distribution."""
+    pyproject = Path(root) / "pyproject.toml"
     installed = provenance.installed_dependency_hash()
-    if installed is None:
-        return                                              # not installed as a distribution: nothing to compare
-    if installed != expected:
+    if not pyproject.exists() or installed is None:
+        return                                              # not a checkout, or not installed: nothing to compare
+    if installed != provenance.dependency_hash(pyproject):
         raise DependencyMismatch(
-            "the code snapshot declares other dependencies than the installed environment; update the prepared "
-            "environment (pip install -e at this snapshot) before running this run")
+            "pyproject.toml declares other dependencies than the installed environment was installed with; "
+            "reinstall the environment (a pip dry run first: never over a module's package) before this run")
 
 
 def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool = False) -> dict:

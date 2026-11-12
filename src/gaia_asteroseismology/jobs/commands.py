@@ -1,16 +1,24 @@
 """``gaia-seismo-jobs``: plan, submit, follow, resubmit and fetch a run (design M5d, D9).
 
-    gaia-seismo-jobs plan STUDY [--machine M]   write data/runs/<run>/run.json and the bundle; render the scripts
-    gaia-seismo-jobs submit RUN [--machine M]   ship the code snapshot and the run file, submit once
+    gaia-seismo-jobs plan STUDY [--machine M]   write data/runs/<run>/run.json and the bundle; print the resource view
+    gaia-seismo-jobs submit RUN                 submit the planned bundle once, through autoslurm
     gaia-seismo-jobs status RUN                 per stage and index: the scheduler's state; failures and log tails
     gaia-seismo-jobs resubmit RUN               a new bundle for the failed indices and the stages after them
     gaia-seismo-jobs fetch RUN                  bring results/gaia-seismo/<run>/summary back to data/runs/<run>/
     gaia-seismo-jobs figures STUDY              the study's figures(), on the fetched summary
 
 A study is a Python file with ``run() -> Run`` and ``figures(summary_dir)``. Everything about a run is recorded
-in ``data/runs/<run>/record.json`` (code id, machine, bundle and receipt paths, fetches), so a fresh session
-finds it by name. Only this module and its siblings import autoslurm (lazily), and only through its public
-functions: ``save_bundle``, ``preview_bundle``, ``submit_jobs``, ``inspect_bundle``.
+in ``data/runs/<run>/record.json`` (code id, machine, resource view, bundle and receipt paths, fetches), so a
+fresh session finds it by name.
+
+**autoslurm is the only way to the machine.** This module and its siblings never open a connection themselves
+(no ``ssh``, ``rsync``, ``scp``), and import autoslurm lazily: ``machine_config`` (the profile, read from the
+local configuration), ``save_bundle``, ``preview_bundle`` (local profiles only: for a remote one it probes the
+machine), ``submit_jobs``, ``inspect_bundle``. ``plan`` reads nothing remote; ``submit``, ``status``,
+``resubmit`` reach the machine through autoslurm and are run by a person, not an agent (CLAUDE.md). The code a
+job runs is the package installed in the machine's environment, at the commit the run was planned at (the job
+checks it), so a remote run needs committed code. ``fetch`` of a remote run waits for autoslurm's retrieval of
+results (G1); it says what to copy until then.
 
 Symbols
 -------
@@ -19,7 +27,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``record``          —           the run record (``record.json``)
 ``FAILED``          —           scheduler states that mean an index must run again
-``DONE``            —           an index with our done marker (whatever the scheduler last said)
+``DONE``            —           an index that completed (Slurm), or has our done marker (local profile)
 ``ACTIVE``          —           states of a run still in the queue; while any remains, nothing counts as missing
 ``BLOCKED``         —           pending on a dependency that failed: it will never start
 ==================  ==========  ===============================================================
@@ -31,27 +39,35 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import shutil
 import sys
 import time
 from pathlib import Path
 
+from ..tasks.provenance import code_id_from_git
 from ..tasks.run_file import Run
-from . import machine as machines
-from .bundles import bundle
-from .layout import (
-    LOCAL_RUNS,
-    LOCAL_SNAPSHOTS,
-    REPO,
-    SUMMARY_STAGE,
-    local_run_dir,
-    remote_code,
-    remote_output_root,
-    remote_run_file,
-)
-from .snapshot import build_snapshot
+from .bundles import bundle, format_resource_view, resource_view
+from .layout import LOCAL_RUNS, REPO, SUMMARY_STAGE, local_run_dir, remote_output_root
 
 FAILED = {"FAILED", "TIMEOUT", "OUT_OF_MEMORY", "CANCELLED", "NODE_FAIL", "BOOT_FAIL", "DEADLINE", "PREEMPTED"}
 ACTIVE = {"PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "REQUEUED", "RESIZING", "SUSPENDED"}
+
+
+def profile(machine: str | None) -> tuple[str, dict, bool]:
+    """The autoslurm profile, from the local configuration only: (name, config, is remote)."""
+    from autoslurm import machine_config
+    from autoslurm.config import is_remote_machine
+    name, config = machine_config(machine=machine)
+    return name, config, bool(is_remote_machine(config))
+
+
+def local_results_root(name: str) -> Path:
+    """The results root of a local profile (no connection: refuses a remote one)."""
+    from autoslurm import resolve_execution_context
+    _, config, remote = profile(name)
+    if remote:
+        raise RuntimeError(f"{name} is a remote machine: its files are reached through autoslurm only")
+    return Path(resolve_execution_context(name, config).results_root)
 
 
 # ---------------------------------------------------------------- records
@@ -89,37 +105,35 @@ def load_study(path):
 
 
 # ---------------------------------------------------------------- the commands
-def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None, snapshots=None) -> dict:
-    """Write the run file, build the code snapshot and the bundle, render the scripts; nothing leaves here."""
+def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None) -> dict:
+    """Write the run file and the bundle, and the resource view; nothing leaves here."""
     from autoslurm import preview_bundle, save_bundle
-    m = machines.machine(machine)
-    code, snap = build_snapshot(repo, snapshots or LOCAL_SNAPSHOTS)
+    name, _, remote = profile(machine)
+    code = code_id_from_git(repo)
+    if remote and "+" in code:
+        raise RuntimeError(f"the code differs from its commit ({code}): a remote job runs the installed checkout "
+                           "at a commit, so commit (and push) src/ and pyproject.toml first")
     run_dir = local_run_dir(run.name, root)
     run_file = run.write(run_dir / "run.json")
-    name = f"gs-{run.name}"
-    path = save_bundle(bundle(run, code), name)
-    record = {"run": run.name, "run_hash": run.run_hash, "code_id": code, "snapshot": str(snap),
-              "machine": m.name, "bundle_name": name, "planned_bundle": str(path), "run_file": str(run_file),
-              "submissions": [], "fetches": [], "planned_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    bundle_name = f"gs-{run.name}"
+    path = save_bundle(bundle(run, code), bundle_name)
+    record = {"run": run.name, "run_hash": run.run_hash, "code_id": code, "machine": name, "remote": remote,
+              "bundle_name": bundle_name, "planned_bundle": str(path), "run_file": str(run_file),
+              "resources": resource_view(run), "submissions": [], "fetches": [],
+              "planned_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    record["preview"] = None if remote else preview_bundle(path, machine=name)
     save_record(record, root)
-    try:
-        record["preview"] = preview_bundle(path, machine=m.name)
-    except FileNotFoundError:
-        record["preview"] = None             # the snapshot and run file are not on the machine yet: shown at submit
     return record
 
 
 def submit(run_name: str, *, root=None, bundle_path=None, label="first") -> dict:
-    """Ship the snapshot and the run file, then submit the planned bundle once."""
+    """Submit the planned bundle once, through autoslurm."""
     from autoslurm import submit_jobs
     from autoslurm.submission import SubmissionError
     record = load_record(run_name, root)
-    m = machines.machine(record["machine"])
-    machines.ship(m, record["snapshot"], remote_code(record["code_id"]))
-    machines.put_file(m, record["run_file"], remote_run_file(run_name))
     path = bundle_path or record["planned_bundle"]
     try:
-        receipt = submit_jobs(Path(path).stem.rsplit("_", 1)[0], machine=m.name, bundle_path=path)
+        receipt = submit_jobs(Path(path).stem.rsplit("_", 1)[0], machine=record["machine"], bundle_path=path)
     except SubmissionError as err:                       # keep the evidence, do not retry
         record["submissions"].append({"label": label, "bundle": str(path), "receipt": err.receipt["receipt_path"],
                                       "state": err.receipt.get("state"), "error": str(err)})
@@ -148,10 +162,11 @@ def status(run_name: str, *, root=None, refresh: bool = True, logs: bool = False
                     st = "BLOCKED"                        # an upstream index failed; it will never start
                 states.setdefault(job["name"], {})[i] = st
     run = Run.read(record["run_file"])
-    done = machines.list_done(machines.machine(record["machine"]), remote_output_root(run_name))
+    done = {} if record.get("remote", True) else local_done(record["machine"], run_name)
     for s in run.stages:
         for i in range(s.count):
-            st = "DONE" if i in done.get(s.name, set()) else states.get(s.name, {}).get(i, "UNKNOWN")
+            st = states.get(s.name, {}).get(i, "UNKNOWN")
+            st = "DONE" if st == "COMPLETED" or i in done.get(s.name, set()) else st
             states.setdefault(s.name, {})[i] = st
     active = any(st in ACTIVE for v in states.values() for st in v.values())
     for s in run.stages:
@@ -165,6 +180,15 @@ def status(run_name: str, *, root=None, refresh: bool = True, logs: bool = False
                 failures.append(item)
     return {"run": run_name, "active": active,
             "stages": {k: dict(sorted(v.items())) for k, v in states.items()}, "failed": failures}
+
+
+def local_done(machine: str, run_name: str) -> dict[str, set[int]]:
+    """Stage → indices with a done marker, for a run on a local profile (a directory listing here)."""
+    root = local_results_root(machine) / remote_output_root(run_name)
+    done: dict[str, set[int]] = {}
+    for p in root.glob("*/done/*.json"):
+        done.setdefault(p.parent.parent.name, set()).add(int(p.stem))
+    return done
 
 
 def _log_tail(receipt, job, index, tail=20):
@@ -199,14 +223,24 @@ def resubmit(run_name: str, *, root=None) -> dict:
 
 
 def fetch(run_name: str, *, root=None) -> Path:
-    """Bring the run's summary back to ``data/runs/<run>/summary``."""
+    """Bring the run's summary back to ``data/runs/<run>/summary`` (local profiles; remote ones wait for G1)."""
     record = load_record(run_name, root)
-    m = machines.machine(record["machine"])
-    out = machines.fetch(m, f"{remote_output_root(run_name)}/{SUMMARY_STAGE}",
-                         local_run_dir(run_name, root) / "summary")
-    record["fetches"].append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "to": str(out)})
+    target = local_run_dir(run_name, root) / "summary"
+    relative = f"{remote_output_root(run_name)}/{SUMMARY_STAGE}"
+    if record.get("remote", True):
+        _, config, _ = profile(record["machine"])
+        source = f"{config.get('results_root', '<results_root>')}/{relative}"
+        raise NotImplementedError(
+            f"autoslurm cannot bring results back yet (G1, filtered retrieval of results_root). Until it can, copy "
+            f"{record['machine']}:{source}/ to {target}/ yourself; gaia-seismo-jobs figures reads it from there.")
+    source = local_results_root(record["machine"]) / relative
+    if not source.is_dir():
+        raise FileNotFoundError(f"{source} does not exist (has the run finished?)")
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target)
+    record["fetches"].append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "to": str(target)})
     save_record(record, root)
-    return out
+    return target
 
 
 # ---------------------------------------------------------------- the command line
@@ -225,6 +259,7 @@ def main(argv=None) -> int:
     if a.command == "plan":
         rec = plan(load_study(a.study).run(), a.machine)
         print(json.dumps({k: rec[k] for k in ("run", "code_id", "machine", "planned_bundle")}, indent=2))
+        print(format_resource_view(rec["resources"]))
         if rec["preview"]:
             for job, info in rec["preview"]["jobs"].items():
                 print(f"--- {job}\n{info.get('script_text', info.get('script', ''))}")

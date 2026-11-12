@@ -4,8 +4,6 @@ autoslurm, and nothing in the package imports it.
 Modules
 -------
 layout      where a run's files live, here and on the machine
-snapshot    code snapshots: the exact tree a run uses
-machine     the machine's roots through autoslurm; shipping and fetching files
-bundles     a run as an autoslurm bundle
+bundles     a run as an autoslurm bundle; its resource view
 commands    ``gaia-seismo-jobs``: plan, submit, status, resubmit, fetch, figures
 """
