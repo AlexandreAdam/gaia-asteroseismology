@@ -66,3 +66,18 @@ marginals at the reference amplitude and at a quarter of it, against log-uniform
 range.}
 \label{fig:jeffreys}
 \end{figure}
+
+% moved from chapter B6 (M6.2): archive/evidence.tex §6, the decision of 2026-11-10, verbatim; edited when this chapter is written
+\begin{takeaway}
+Decided (2026-11-10): the per-star prior of the one-mode class is the simulator's generator, the same for
+every star (design D6), not Jeffreys'. On our grids the per-star prior cancels out of the population fit
+(the stored per-cell likelihoods are reweighted by the population's distribution), so it matters only for
+the provisional per-star outputs; a prior independent of how each star was observed keeps those free of the
+observing-dependent volume term. Jeffreys' prior is kept as an alternative for sensitivity runs; it is not
+a population distribution. The amplitude's per-star prior sits inside each cell's likelihood and has to be
+divided out explicitly in the population fit. The population's within-class distributions are learned with the class fractions
+(M5b); the volume effect is measured by sensitivity runs (domain bounds, reference amplitude, the
+amplitude prior's width; DP9) and is expected to act through the prior-dominated stars; misspecification is
+measured by simulations outside the hierarchy. A conclusion about the population is reported only if it
+survives those.
+\end{takeaway}

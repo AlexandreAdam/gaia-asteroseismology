@@ -9,3 +9,52 @@ Why a population prior, and how well EM recovers it.
 \end{itemize}
 \textbf{Studies:} 05, 06
 \end{todo}
+
+% moved from chapter B6 (M6.2): archive/hierarchical.tex §2 (why this method, at the time) and §3 (the light-curve likelihood of studies 05--06), verbatim; edited when this chapter is written
+\section{Where we are, and why this inference method}\label{sec:why}
+
+The first two notes established the following facts, which fix the design of the model below.
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{The light-curve likelihood must be a GP with a seismic template.} For stochastically
+  excited modes sampled by Gaia, the periodogram's floor is the star's own leaked variance; the
+  sinusoid fit is overconfident and finds $\numax$ in under half of the stars, independently of S/N.
+  A celerite GP whose kernel contains the solar-like pattern (modes at $\numax$ and
+  $\numax\pm\Delta\nu(\numax)$, granulation) is calibrated and recovers 76--99\% depending on sky
+  position (seismology note, Table~1).
+\item \textbf{The likelihood is intrinsically multimodal}, because of the window aliases. Any
+  per-star summary must keep all modes; a point estimate or a Gaussian approximation throws away the
+  information a prior needs to act on.
+\item \textbf{A $\numax$ prior helps a lot, but only if it is right.} A correctly sized, unbiased
+  0.1--0.2\,dex prior lifted recovery from $\sim$80\% to 86--97\%. In reality the prior comes from Gaia
+  $L$ and $T_{\rm eff}$ through the scaling relations, whose offsets, scatter and the stellar mass are
+  unknown, and Gaia luminosities have outliers. A hand-made prior therefore risks being biased,
+  overconfident or heavy-tailed.
+\item \textbf{Population information is real}: the first note showed that a shared population model is
+  well constrained even when no single star is, and that stars at different sky positions break each
+  other's alias degeneracies.
+\end{enumerate}
+The natural combination is a hierarchical model: compute each star's GP likelihood once, on a grid
+that keeps every mode, and let a population model (fitted to all stars) supply each star's prior.
+Compute is cheap: the GP grid costs $\sim$1--3\,s per star and is done once; everything after that
+operates on stored likelihoods.
+
+%======================================================================
+\section{The light-curve likelihood}\label{sec:gp}
+For a trial $(\numax,\Delta\nu)$ the kernel is the seismic template of the previous note,
+\begin{equation}
+k(\tau) = \sum_{j=-1}^{1} k_{\rm SHO}\big(\tau;\ \numax+j\Delta\nu,\ Q,\ a_j\big) + k_{\rm SHO}\big(\tau;\ \nu_{\rm gran}(\numax),\ 1/\sqrt2,\ a_{\rm g}\big),
+\end{equation}
+with amplitude ratios $a_{\pm1}/a_0=0.7$, $a_{\rm g}/a_0=0.5$, the total variance set by the data,
+$Q\in\{8,40\}$ profiled, and $\nu_{\rm gran}$ from Kallinger et al.~(2014). celerite evaluates
+$\log p(D_n\mid\numax,\Delta\nu)$ in $O(n)$; we compute it on a grid of $\approx$\fullCells\ cells per
+star: trial $\numax$ every $1/(5T)$ from $10^{-3}$ to $0.4$\,d$^{-1}$, times nine values of
+$\Delta\nu/\Delta\nu_{\rm scal}(\numax)$ between 0.9 and 1.1 (2.5\,s per star on one core). Each cell
+becomes a narrow Gaussian component in $y$-space, with weight
+$w_k\propto p(D_n\mid y_k)\times$(cell volume): the full grid is a mixture representation of the
+likelihood.
+
+\paragraph{Compression.} For the hyperparameter fit we keep only the $K$ strongest modes: the
+$\numax$ profile is split into basins between its local minima, and each basin is moment-matched to one
+2D Gaussian (weight, mean, covariance: 6 numbers). Sec.~\ref{sec:scale} measures the cost of this.
+
+%======================================================================

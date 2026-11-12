@@ -9,3 +9,150 @@ How much does compressing each star's likelihood bias the population?
 \end{itemize}
 \textbf{Studies:} 15
 \end{todo}
+
+% moved from chapter B6 (M6.2): archive/compression.tex §5--7 (study 15: the population, storage against bias, the extrapolation), verbatim; edited when this chapter is written
+\section{The population (Fig.~\ref{fig:population})}\label{sec:cbpopulation}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{c02_compression_population.pdf}
+\caption{Which compression is accurate enough? For each of the ten compressions, the bias it causes in the
+population fit, in units of the statistical error with $10^8$ stars: blue circles for the population's centre
+$\mu$, orange squares for its width $\tau$. Rows are ranked from the most biased (top) to the least. Filled
+markers: biases detected (more than two standard errors in study 15's \cbNReal\ sets of \cbNStars\ stars).
+Open markers with arrows: none detected; the marker is the upper limit, and at about $2\sigma$ that limit is
+the precision of this study, not a property of the method. Background: green, negligible ($<1\sigma$); yellow,
+marginal (1--3); red, biased ($>3$). For $N$ stars, multiply by $\sqrt{N/10^8}$: $10^6$ stars divide every
+number by ten.}
+\label{fig:population}
+\end{figure}
+
+\paragraph{Reading the figure.} Each row is one compression, each marker the shift it alone would cause in
+the Gaia population fit, measured in that fit's error bar. Anything in the red zone would put the answer
+several error bars off for no other reason; the green zone is safe. The bias of a compression does not
+shrink with more stars while the error bar does, so a compression that is harmless for $10^5$ stars can be
+fatal for $10^8$ (Eq.~\ref{eq:sqrtn}). The statistical errors themselves, with \cbNStars\ stars, are
+$\sigma_\mu=\cbSigmaMu$ and $\sigma_\tau=\cbSigmaTau$; at $10^8$ stars they are 70 times smaller.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l r c c X}
+\toprule
+compression & stored & bias of $\mu$ & bias of $\tau$ & what goes wrong \\
+ & (1-D toy) & \multicolumn{2}{c}{at $10^8$ stars, in $\sigma$} & \\
+\midrule
+grid, $h=0.2$ & 51 & \cbGridFifthMu & \cbGridFifthTau & cells comparable to the population's width \\
+grid, $h=0.1$ & 101 & \cbGridTenthMu & \cbGridTenthTau & the same \\
+grid, $h=0.05$ & 201 & \cbGridCoarseMu & \cbGridCoarseTau & the same, less \\
+grid, $h=0.02$ & 501 & \cbGridFiftiethMu & \cbGridFiftiethTau & none detected \\
+grid, $h=0.01$ & 1001 & \cbGridMidMu & \cbGridMidTau & none detected \\
+grid, $h=0.005$ & 2001 & \cbGridFineMu & \cbGridFineTau & none detected \\
+30 points & 30 & \cbPointsThirtyMu & \cbPointsThirtyTau & log of a noisy average \\
+100 points & 100 & \cbPointsHundredMu & \cbPointsHundredTau & the same \\
+300 points & 300 & \cbPointsThreeHundredMu & \cbPointsThreeHundredTau & the same \\
+1000 points & 1000 & \cbPointsThousandMu & \cbPointsThousandTau & the same \\
+3000 points & 3000 & \cbPointsThreeThousandMu & \cbPointsThreeThousandTau & the same \\
+30 points, corrected & 30 & \cbPointsThirtyCorrMu & \cbPointsThirtyCorrTau & next order of the same \\
+100 points, corrected & 100 & \cbPointsHundredCorrMu & \cbPointsHundredCorrTau & too noisy to tell \\
+300 points, corrected & 300 & \cbPointsThreeHundredCorrMu & \cbPointsThreeHundredCorrTau & none detected \\
+1000 points, corrected & 1000 & \cbPointsThousandCorrMu & \cbPointsThousandCorrTau & none detected \\
+3000 points, corrected & 3000 & \cbPointsThreeThousandCorrMu & \cbPointsThreeThousandCorrTau & none detected \\
+one Gaussian & 2 & \cbGaussMu & \cbGaussTau & aliases merged (Fig.~\ref{fig:perstar}c) \\
+Gaussian per peak & 6 & \cbPerPeakMu & \cbPerPeakTau & small; the toy's peaks are Gaussian \\
+\bottomrule
+\end{tabularx}
+\end{center}
+``$<$'': nothing detected, the upper limit (two standard errors). The precision of this study is about
+1--2$\,\sigma$ at $10^8$ stars for the points and summaries, much better for the grids (their Monte Carlo noise
+is zero).
+
+\paragraph{What the numbers say.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Raw points are biased, and the bias falls only as $1/M$}: in the population's width,
+  $\cbPointsHundredTau\,\sigma$ with 100 points, $\cbPointsThousandTau\,\sigma$ with 1000, $\cbPointsThreeThousandTau\,\sigma$ with 3000.
+\item \textbf{The correction is worth more than the points}: it turns the $1/M$ into roughly $1/M^2$. Corrected,
+  30 points are still biased ($\cbPointsThirtyCorrTau\,\sigma$), and from 300 points on nothing is detected.
+\item \textbf{Grids fall off a cliff}: $\cbGridFifthTau$, $\cbGridTenthTau$, $\cbGridCoarseTau\,\sigma$ at steps 0.2, 0.1, 0.05, then
+  nothing. A sum over cells is nearly exact once the cells are a few times narrower than the integrand, here
+  the population's width $\tau=0.28$ (for stars with little signal) or wider; the rule from these numbers is a
+  step $\lesssim\tau/14$ for $<1\sigma$, $\tau/6$ gives $3\sigma$, $\tau/3$ gives $25\sigma$.
+\item \textbf{Smooth summaries are cheap and small here}, but this toy flatters them: its peaks are exactly
+  Gaussian. The one-Gaussian summary shows $\cbGaussMu\,\sigma$ in $\mu$ (it merges aliases). An earlier run, with
+  other random seeds, showed $2.8\,\sigma$ for the per-peak Gaussian, which this run does not reproduce; read the
+  summaries' rows as ``small, about the study's precision''.
+\end{itemize}
+
+\section{Storage against bias (Fig.~\ref{fig:pareto})}\label{sec:pareto}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{c03_compression_pareto.pdf}
+\caption{Storage against bias. Horizontal: the numbers stored per star in the 1-D toy. Vertical: the bias of
+the population fit with $10^8$ stars, in statistical errors, the worse of $\mu$ and $\tau$. Each family is a curve,
+each point labelled by its step or number of points. Filled: detected; open with an arrow: an upper limit,
+which at about $1$--$2\,\sigma$ is this study's precision, not the method's. Background: green, negligible;
+yellow, marginal; red, biased. Lower left is better.}
+\label{fig:pareto}
+\end{figure}
+
+\paragraph{Reading the figure.} Moving right costs storage; moving down buys accuracy. A family is worth
+choosing where it reaches the green zone with the fewest numbers. In this one-dimensional toy:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{grids} cross into green at about 500 numbers (step 0.02) and keep falling steeply;
+\item \textbf{corrected points} reach the limit of this study at 300--1000 numbers;
+\item \textbf{raw points} need several thousand and are still marginal at 3000;
+\item \textbf{Gaussian summaries} sit far to the left, at a few numbers, and are as good as this study can
+  tell, because the toy's peaks are Gaussian.
+\end{itemize}
+So in one dimension a fine grid is the Pareto choice for the hyperparameters, as you read it. Our problem is
+not one-dimensional, and that changes the ranking.
+
+\section{From the toy to our problem}\label{sec:extrapolate}
+Three things change: how many parameters the population acts on, how wide the population is along each,
+and how many stars share one set of hyperparameters.
+
+\paragraph{1. Which $N$.} The bias is fixed while the error bar shrinks as $1/\sqrt N$, so the $N$ that matters is
+the \emph{largest set of stars that share one hyperparameter}. For instrument terms and the scaling-relation
+offsets that may be most of the $10^8$ stars; for the science (TP-AGB lifetimes per mass and metallicity
+bin, per sequence) it is $10^4$--$10^6$. Every number of Fig.~\ref{fig:pareto} scales as $\sqrt{N/10^8}$: divide by 10 for
+$10^6$ stars, by 100 for $10^4$. A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
+in quadrature. At $10^8$ stars, the population model's own errors will almost certainly be larger than that.
+
+\paragraph{2. Grids in several dimensions.} The grid rule, a step $\lesssim1/14$ of the population's width,
+applies to \emph{every} parameter the population acts on. Our present grid against it:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{X l l l l}
+\toprule
+class, parameter & population width & step needed & present step & verdict \\
+\midrule
+solar-like, $\ln\numax$ & 0.28 (0.12\,dex) & $\le0.02$ & 0.005--0.01 & fine \\
+solar-like, $\Delta\nu$ factor & $s_c$ (0.022\,dex) & $\le s_c/14$ & $1.25\,s_c$ (5 values) & 17$\times$ too coarse \\
+solar-like, $\ln(\Gamma/\numax)$ & 0.3--0.5 if fitted & $\le$0.02--0.04 & 0.5 (6 values) & 15--25$\times$ too coarse \\
+one mode, $\ln P$ along a P--L sequence & $\sim0.1$--0.2 & $\le0.01$ & $\approx0.03$ at 100\,d & $\sim3\times$ too coarse \\
+one mode, $\ln\Gamma$ (or $\ln Q$) & 0.5 if fitted & $\le0.04$ & 0.3 & 8$\times$ too coarse \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The present grid can carry a population fit of $\numax$ and nothing else. A grid fine enough for all three
+solar-like parameters would have $\sim10^3\times70\times150\approx10^7$ cells per star, 40\,MB, petabytes for the catalogue.
+Grids lose in more than one dimension. (The amplitude escapes this: each cell stores its Laplace mean and
+width in $\ln\sigma$, a Gaussian that any Gaussian amplitude prior integrates exactly.)
+
+\paragraph{3. Points in several dimensions.} The points' accuracy is set by how many of them survive the
+reweighting, $\Neff=M\times$(efficiency). In the toy, at the true population, the median efficiency is
+$\cbEffBright$ for bright stars and $\cbEffWeak$ for stars with little signal, per dimension: the interim prior is
+3.6 times wider than the population. Efficiencies multiply across the dimensions the population acts on:
+with three, a star with little signal keeps $0.44^3\approx0.09$ of its points, and where the interim prior is
+broader still (the log-uniform linewidth prior against a fitted width of 0.3--0.5) less, $\sim0.03$. So
+1000 stored points behave like the toy's 30--100: corrected, $\cbPointsThirtyCorrTau$ to \cbPointsHundredCorrTau$\,\sigma$ at
+$10^8$ stars, $\lesssim1$--$4\,\sigma$ at $10^6$. That is the cost of more dimensions, and it is what the second pass
+removes: redrawing each star's points under the fitted population (with a defensive part) brings the
+efficiency near 1 where the answer is, and 1000 corrected points then behave as in the toy, \cbPointsThousandCorrTau$\,\sigma$
+at $10^8$ stars. Storage grows only linearly with dimension: $M(d+3)$ numbers per class.
+
+\paragraph{4. Summaries in several dimensions.} $1+d+d(d+1)/2\approx15$ numbers per peak and a few peaks per
+class: under 1\,kB per star. Their bias depends on how Gaussian the real peaks are, which this toy cannot
+say: the one-mode edges (coherent, red noise) are not Gaussian at all. They are worth storing as a
+cross-check and as a control variate for the points, not as the main input.
+
