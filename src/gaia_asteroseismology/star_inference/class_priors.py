@@ -1,6 +1,6 @@
 """The priors of the evidence classes, and the grids their integrals are summed on (M5.4e).
 
-Each class's evidence (notes/evidence.tex) is a sum over grid cells c of the prior mass w_c times
+Each class's evidence (notes/archive/evidence.tex) is a sum over grid cells c of the prior mass w_c times
 the amplitude-marginalised likelihood. This module holds what is fixed before any data are touched:
 the priors, as plain numbers (inputs: the population model builds them, design D6), and the cells.
 
@@ -56,7 +56,7 @@ code                   math        meaning
 ``T``                  T           the star's baseline [d]
 =====================  ==========  ===========================================================
 
-Reference: notes/evidence.tex, sections "The classes" and "How the integrals are done".
+Reference: notes/archive/evidence.tex, sections "The classes" and "How the integrals are done".
 """
 from __future__ import annotations
 

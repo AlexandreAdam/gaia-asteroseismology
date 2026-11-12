@@ -5,8 +5,8 @@ years, in three bands, on a sampling set by the scanning law. This project infer
 giant, what its variability is (nothing, one damped or coherent mode, or solar-like oscillations) and its
 parameters, and from all of them, the population: how $\numax$ follows from mass, luminosity and temperature,
 how often each kind of variability occurs, and the instrument's own systematics. This book explains how the
-model and the code work \emph{now}; how we got here, study by study and decision by decision, is the study
-log (\code{notes/log/}).
+model and the code work \emph{now}; how we got here, study by study and decision by decision, is the lab
+notebook (\code{notes/lab\_notebook/}).
 
 \section{The model at a glance}\label{sec:glance}
 
@@ -34,12 +34,12 @@ from it top to bottom, and the inference runs it bottom to top. Read it in four 
 \end{itemize}
 The colours say how each node is treated in one star's likelihood: integrated out exactly (Gaussian),
 compared by evidence on grids, fitted by EM, or a fixed input learned from all stars. For slides, the
-same drawing compiles to a page of its own (\code{notes/conceptual\_model.tex}, which inputs
+same drawing compiles to a page of its own (\code{notes/common/conceptual\_model.tex}, which inputs
 \code{conceptual\_model.tikz}).
 
 \begin{figure}[p]
 \centering
-\resizebox{\textwidth}{!}{\input{../conceptual_model.tikz}}
+\resizebox{\textwidth}{!}{\input{../common/conceptual_model.tikz}}
 \caption{The model at a glance: a conceptual graphical model. Boxes are quantities, arrows are ``depends
 on''; the outer plate repeats for every star, the inner one for every transit and band. Colours: how each
 node is handled in one star's fit (legend). The symbols of every node are in the chapters cited in the text.}
@@ -91,7 +91,7 @@ which differs from $\theta_{\rm true}$ whenever $q$ cannot represent the extra s
 transits per star we are far from that limit, and the damage shows up in two finite-sample ways: false
 alarms (a quiet star given a signal because $q$ explains unmodelled structure with one) and wrong or biased
 parameters. At the population level, a misspecified star mostly shifts the class fractions
-(Chapter~\ref{ch:b6_population}). What study 07 measured, and the remedies it led to, are in the study log.
+(Chapter~\ref{ch:b6_population}). What study 07 measured, and the remedies it led to, are in the lab notebook.
 
 \section{Conventions: units, time, spectra}\label{sec:conventions}
 % moved from the docstring of src/gaia_asteroseismology/conventions.py (M6.2, verbatim in substance)
@@ -152,7 +152,7 @@ part & what it holds & chapter \\
 \end{tabularx}
 \end{center}
 Studies (\code{studies/NN\_*.py}) use the package and write figures, caches and the numbers quoted in the
-notes (\code{notes/numbers.tex}); the study log follows them in order.
+notes (\code{notes/numbers.tex}); the lab notebook follows them in order.
 
 \section{This book}\label{sec:thisbook}
 Chapter~\ref{ch:b1_data} describes the data and Gaia's sampling; Chapter~\ref{ch:b2_signals} the signals;

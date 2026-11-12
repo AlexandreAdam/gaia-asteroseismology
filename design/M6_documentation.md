@@ -1,5 +1,7 @@
 # M6 Documentation: two tracks, linear
 
+Names (2026-11-11, your choice): Track A is the **lab notebook** (`notes/lab_notebook/`), Track B **the model and the code** (`notes/model/`); the old notes are in `notes/archive/`, the shared preamble and TikZ drawings in `notes/common/`.
+
 Status: **accepted 2026-11-11**, with one change (your call): the present notes are kept in `notes/archive/`, not deleted. Q1–Q3 take the proposed answers.
 
 ## Problem
@@ -16,7 +18,7 @@ Two documents, each read front to back, each with its own purpose. Nothing is de
 the present notes gets a home in one of them (the mapping below), and the old files move to
 `notes/archive/` when the mapping is complete.
 
-### Track A, the study log: how we got here
+### Track A, the lab notebook: how we got here
 One chapter per study (or a few related studies), in the order we did them. Each chapter:
 1. **Why, at the time**: what we believed, the question, what decision waited on it.
 2. **What we did**: the experiment, briefly (the study script is the full method).
@@ -28,7 +30,7 @@ Design choices live here, attached to the study that led to them. An appendix li
 (D1–D12 of each milestone, DP1–DP16) with the chapter that motivated it. This is the document for
 writing the paper and for coming back in six months.
 
-### Track B, the reference: how it works now
+### Track B, the model and the code: how it works now
 Hierarchical, roughly following the code from the data upwards; explanation only, the current state, no
 history (a sentence and a pointer to Track A where a choice needs its reason). Each chapter ends with
 **In the code**: the modules, what each holds, and how they connect.
@@ -48,7 +50,7 @@ The science case (`science_case.tex`) stays a separate, standalone document: it 
 than explaining code or history.
 
 ### Format
-- Each track is one LaTeX book (`notes/reference/reference.tex`, `notes/log/log.tex`), one file per
+- Each track is one LaTeX book (`notes/model/model.tex`, `notes/lab_notebook/lab_notebook.tex`), one file per
   chapter (`\include`), one PDF with a table of contents and cross-references across chapters.
 - One shared preamble and set of macros (`notes/common/`): the notes now redefine `\numax`, `\Z`, colours
   and boxes each in their own way. Figures stay in `figures/`, numbers in `numbers.tex`.
@@ -62,7 +64,7 @@ purpose (cutting history out of Track B, adding the "why at the time" to Track A
 Nothing is paraphrased away on the way.
 
 ### Mapping of the present notes (draft)
-| present note, sections | Track A (study log) | Track B (reference) |
+| present note, sections | Track A (lab notebook) | Track B (the model and the code) |
 |---|---|---|
 | `main` §2–4 scan law, coverage, window | A1 study 01 (results) | B1 (sampling, window) |
 | `main` §5 toy population, §6 bandpower forecast | A2 study 02 | B2 (toy oscillators, briefly) |
@@ -120,8 +122,8 @@ section records what is unclear, and the fixes become tasks (separate commits, m
 
 ## Tasks
 - [x] M6.0 This plan reviewed and accepted (chapter lists, mapping, format); old notes archived, not deleted.
-- [x] M6.1 Skeletons: `notes/common/preamble.tex` (packages, macros, boxes), `notes/reference/` and
-  `notes/log/` with every chapter (a "To fill" box: its purpose, the sections that move in, its code or
+- [x] M6.1 Skeletons: `notes/common/preamble.tex` (packages, macros, boxes), `notes/model/` and
+  `notes/lab_notebook/` with every chapter (a "To fill" box: its purpose, the sections that move in, its code or
   studies); both build.
 - [ ] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review.
 - [ ] M6.3 Track A, chapter by chapter (A0 → A14), each: move, write the "why at the time" from the

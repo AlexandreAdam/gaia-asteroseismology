@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.2 (Track B, the reference, chapter by chapter from B0) and M6.3 (Track A, the study log); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.2 (Track B, the model and the code, chapter by chapter: B1 next) and M6.3 (Track A, the lab notebook); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -317,7 +317,7 @@ explicit `rng`, and keeps the regression tests green.
   the existing log-density.
 - [x] M4.5 `validation/self_challenge.py`: the joint draw and a self-challenge set (exchange + truth)
   that validates, cleans and reads through M3 like the colleague's files.
-- [x] M4.6 `studies/07_misspecification.py` and its document `notes/misspecification.tex` (was a notes section): the misspecification matrix with
+- [x] M4.6 `studies/07_misspecification.py` and its document `notes/archive/misspecification.tex` (was a notes section): the misspecification matrix with
   the current inference, alias maps by νmax and sky position, and the Q diagnostic (D6).
 
 ### M5 Single-star pipeline
@@ -325,13 +325,13 @@ Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipel
 D1–D9 accepted 2026-11-09; Q4 answered after study 10: blend columns on every star.
 The population side is M5b.
 
-**Every M5 task** updates the living note `notes/likelihood.tex` in the same commit as the code: the
+**Every M5 task** updates the living note `notes/archive/likelihood.tex` in the same commit as the code: the
 mathematical structure of what changed (model, derivation, what the code computes) and the physical
 motivation of each choice, with pointers to the module and its tests.
 
 - [x] M5.0 Review and accept D1–D9; answer Q1–Q6 (Q4 open until M5.3, Q5 moved to M5b).
 - [x] M5.1 Spike: Woodbury marginal likelihood on celerite and the exact multiband reduction (checked
-  against dense matrices); cost of screen and refine (budget ≤ 2 s per star); `notes/likelihood.tex`
+  against dense matrices); cost of screen and refine (budget ≤ 2 s per star); `notes/archive/likelihood.tex`
   opened.
 - [x] M5.2 Noise: error scale, per-star jitter (constant prior; code accepts a map j(Ω, G)), mixture
   outlier EM (DP1, DP2); sky-dependent jitter in the simulator for later tests. Study 09: every
@@ -341,7 +341,7 @@ motivation of each choice, with pointers to the module and its tests.
   doses back to baseline. Study 11: a per-star drift basis removes only small drifts, so the drift is
   an instrument term, learned once from all stars (M5b) and subtracted as an input.
 - [x] M5.4 Signal models and per-class evidences (DP4, DP7 per star, DP9, DP13; closes M2 D1), on the
-  space of models of D10 (`notes/evidence.tex`). Split, in this order (agreed 2026-11-10):
+  space of models of D10 (`notes/archive/evidence.tex`). Split, in this order (agreed 2026-11-10):
   - [x] M5.4a Decide the one-mode prior: Jeffreys on (ν, Γ) (closed-form Gaussian Fisher matrix, per
     star, reference amplitude), physical amplitude prior; solar-like priors stay physical (evidence
     note, M5 D10). *Revised 2026-11-10:* the default is the simulator's one-mode generator, the same for
@@ -392,7 +392,7 @@ motivation of each choice, with pointers to the module and its tests.
   likelihood file for the class fractions π and one or two population parameters (the νmax scaling offset
   and scatter), on a self-challenge set with known truth; recovered vs true, in units of the statistical
   error. This is the end-to-end test that ranks the evidence compressions (grid, points, summaries, with
-  and without the second pass; `notes/compression.tex`).
+  and without the second pass; `notes/archive/compression.tex`).
 - [ ] M5c Evidences by importance sampling (D12, DP16; accepted 2026-11-11; after M5.5 and M5b.0, as a
   drop-in replacement judged by M5b.0): scan, optimise, sample; computed once per star and reused by every
   later analysis.
@@ -408,7 +408,7 @@ motivation of each choice, with pointers to the module and its tests.
     balance-heuristic weights. Store θ_i, log L_i, log q_i (the `LikelihoodGrid` container generalised to
     weighted points). Done when, on toy likelihoods with known Z (Gaussian, multimodal, on an edge), the
     estimates are unbiased within their stated errors.
-  - [ ] M5c.4 Storage and reweighting (study 15, `notes/compression.tex`): per star and class, log Z₀ with
+  - [ ] M5c.4 Storage and reweighting (study 15, `notes/archive/compression.tex`): per star and class, log Z₀ with
     its Monte Carlo error, 1000 posterior points (θ, log L, log q), a Gaussian per peak and the νmax marginal from the scan; Z(Λ) from the
     points with the first-order log correction, the Gaussian summary as a control variate; the reweighted
     N_eff; a hook to redraw each star's points under the fitted population (second pass). Done when
@@ -440,7 +440,7 @@ motivation of each choice, with pointers to the module and its tests.
   - each figure captioned with the one sentence it supports.
 
 ### Decision points carried into M5 and later
-From `notes/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can
+From `notes/archive/misspecification.tex` ("Remedies proposed for M5" and "The prior volume, and where it can
 still bias us"). **Decided** points are in the Decisions log; **open** ones are settled in the M5
 design document. Every remedy counts only if its rows of study 07 return to the baseline.
 
@@ -459,7 +459,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 
 | # | where bias can survive | guard | status | check |
 |---|---|---|---|---|
-| DP7 | Detection threshold lets false detections into the prior | per-star evidences Z_nk for constant, one mode (ν, Γ, σ) and solar-like (D10, `notes/evidence.tex`); mixture of populations Π_n Σ_k π_k Z_nk fitted by EM; no threshold | decided (direction) | γ_nk calibrated on self-challenge sets |
+| DP7 | Detection threshold lets false detections into the prior | per-star evidences Z_nk for constant, one mode (ν, Γ, σ) and solar-like (D10, `notes/archive/evidence.tex`); mixture of populations Π_n Σ_k π_k Z_nk fitted by EM; no threshold | decided (direction) | γ_nk calibrated on self-challenge sets |
 | DP8 | Population family too narrow (e.g. one log-normal for LPV sequences) | flexible families (mixtures, splines) per class | open | posterior predictive checks of each class's parameters |
 | DP9 | Hand-set nuisance priors act as arbitrary Occam factors | **every class carries the same nuisance model** (jitter, blend terms, drift); fixed priors (Q range, Λ, band ratios, grid limits) listed and varied | decided (shared nuisance); open: list of fixed priors | sensitivity runs: π, γ shift when each fixed prior changes |
 | DP10 | Rare classes stuck at rich-get-richer EM fixed points | several starts incl. high-entropy π; Dirichlet prior keeping every class alive | open (Dirichlet concentration) | fitted π stable across starts |
@@ -468,7 +468,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP13 | Approximate evidences of unequal quality (grid limits, Q grid, compression, EM bounds) | brute-force evidences (nested sampling) on a subset; grids extended to cover each class's prior support | open | approximate vs brute-force evidences agree per class |
 | DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
 | DP15 | Instrument noise terms (error scale s_b, jitter map j(Ω, G)) will be miscalibrated in real data; is a per-star excess noise also needed? | the jitter is an instrument term; a per-star excess x is provisional, off by default; a **miscalibration study**: data with a known s_b and sky jitter map, analysed with the instrument terms right, too small, too large or with the wrong map, with and without the per-star excess | open (study planned, M5b) | false detections, recovery and absorbed signal vs the size of the miscalibration; whether the excess repairs it or hurts |
-| DP16 | Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (`notes/evidence.tex`, Sec. "Where the bias comes from") | importance sampling per star and class: a proposal built from a coarse alias-complete scan, heavy-tailed and defensive; store θ_i, log L_i, log q_i so any prior reweights (Monte Carlo EM, proposals refreshed where the reweighted N_eff drops); later a normalising-flow proposal q_φ(θ | y) trained on the simulator, with the importance weights keeping the answer exact | decided (2026-11-11, D12; M5c) | IS evidences agree with nested sampling at every signal-to-noise; N_eff flags the failures; class fractions and Λ recovered on self-challenge sets |
+| DP16 | Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (`notes/archive/evidence.tex`, Sec. "Where the bias comes from") | importance sampling per star and class: a proposal built from a coarse alias-complete scan, heavy-tailed and defensive; store θ_i, log L_i, log q_i so any prior reweights (Monte Carlo EM, proposals refreshed where the reweighted N_eff drops); later a normalising-flow proposal q_φ(θ | y) trained on the simulator, with the importance weights keeping the answer exact | decided (2026-11-11, D12; M5c) | IS evidences agree with nested sampling at every signal-to-noise; N_eff flags the failures; class fractions and Λ recovered on self-challenge sets |
 
 ### Later milestones (broken into tasks when we reach them)
 - **HPC for studies (pulled ahead of M8; after you configure autoslurm):** run the studies on a Slurm cluster through `autoslurm` (`~/Projects/autoslurm`). Its refactor happens separately; the gaps this project needs closed are in `autoslurm/REFACTORING_DOCS/requirements-gaia-asteroseismology.md` (G1–G6). This project builds against the interface below and assumes it works:
@@ -479,7 +479,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - *Operations:* per-task status of arrays; resubmit failed shards only; pull `REL/merged/` and figures back with a filtered sync.
   - *Here:* a study is HPC-ready when its per-star work is a function of (set, star index) and its summaries read only the merged cache; studies 07 and 09 already have that shape (`run_set` / `analyse`, then `figures()` from a cache).
 - **M5b Population mixture (M5 design D1):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
-- **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), accepted 2026-11-11; M6.0–M6.1 done):** the notes become two linear books: **Track A, the study log** (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the reference** (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes move to `notes/archive/` when fully mapped (kept, your call). Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
+- **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), accepted 2026-11-11; M6.0–M6.1 done):** the notes become two linear books: **Track A, the lab notebook** (`notes/lab_notebook/`) (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the model and the code** (`notes/model/`) (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes are in `notes/archive/` (kept, buildable; moved 2026-11-11, before their content had all moved, so the books read from there). Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
 - **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
 - **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
 - **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
@@ -535,7 +535,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | Accepted for M5: Q is marginalised; the outlier model is the mixture (Student-t only as fallback); colour through a rank-1 multiband GP, G/BP/RP sharing transit times in DR3 and DR4; every class carries the same nuisance model (jitter, blend terms, drift) | Your review of the misspecification note's remedies; the shared nuisance model keeps the class evidences comparable (prior-volume subsection) |
 | 2026-11-09 | The problems and guards of the misspecification and prior-volume analysis are tracked as decision points DP1–DP14 (Milestones, "Decision points carried into M5 and later"); open ones are settled in the M5 design document | Keeps every known source of bias attached to a solution and a check before the pipeline is built |
 | 2026-11-09 | M5 accepted (D1–D9): single star only, population mixture in a new M5b; ≤ 2 s per star before JAX; constant jitter for now (code accepts a sky/magnitude map; calibration deferred); drift as a per-star long-timescale term; blend terms for every star vs IPD-flagged only left open until M5.3; catch-all class and EM fixed points studied in M5b | Your review of the M5 design (Q1–Q6) |
-| 2026-11-09 | Every M5 task keeps `notes/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
+| 2026-11-09 | Every M5 task keeps `notes/archive/likelihood.tex` up to date (math and physical motivation); the refine of the two-stage evaluation is the "lean" size (3 candidates × 11 frequencies × 6 Q × 5 Δν × 3 amplitude evaluations), within budget even with 42 nuisance columns (M5.1) | You asked for the likelihood's structure to be documented as the code changes; study 08 measured the full refine at 2.6–7.9 s per star and the lean one at 0.9–1.5 s |
 | 2026-11-09 | The space of models (M5 D10): a mode is (ν, Γ, σ); coherent / stochastic / red noise are posterior labels of one mode; classes are constant, one mode and solar-like; several sinusoids and long secondary periods leave the generative model and stay in the simulator for misspecification tests; overdamped oscillators left out | The old classes overlapped: a sinusoid is an SHO at Q → ∞ and red noise one at Q → ½. In (ν, Γ) both limits are edges at finite values whose flat regions are one resolution element wide, so prior volume can be counted in models the data can tell apart |
 | 2026-11-10 | One-mode prior revised: the simulator's generator (`ModePopulation`), the same for every star, is the default per-star (ν, Γ) prior; Jeffreys is an option (sensitivity runs, Jeffreys calibration sets) (M5 D10) | Jeffreys' normalisation grows with each star's baseline and signal-to-noise, so the volume term would track how stars were observed; it guarantees invariance, not unbiased population inference. The per-star prior cancels out of the population fit on our grids, so it matters only for provisional per-star outputs; D6 already says the simulator's priors until M5b |
 | 2026-11-10 | `LikelihoodGrid` per star and class: per-cell likelihood (amplitude integrated by Laplace) and prior mass kept apart, so any prior on the same cells reweights without refitting (M5 D7; closes M2 D1) | The population prior of M5b replaces the provisional per-star priors; the per-cell likelihood is what the hierarchical model needs |
@@ -546,7 +546,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-09 | Blend columns on every star (M5 Q4): scan-angle harmonics in every class with a broad default prior, widened by the IPD statistics for flagged stars; scale and slope learned in M5b | Study 10: only this option removes blend false detections whatever Gaia's flag sensitivity (3 % vs 15–49 % for flag-only); cost about 6 points of νmax recovery on clean stars and 0.6 s per star |
 | 2026-11-09 | The nuisance model of every star and class: band offsets (replacing any centring), FoV offsets per band, blend harmonics (K = 3 per FoV and band, τ = max(0.03, 0.3 A_IPD)), a per-star drift basis (cosine series, M = 8 per band); 66 columns (M5.3) | Studies 09–11; a per-star drift term cannot separate fast drifts from intrinsic red noise, so the drift's population node stays in M5b |
 | 2026-11-09 | Nuisance terms split by level: object level (reference flux per band, blend harmonics, residual FoV offset) are per-star columns; instrument level (calibration drift d_b(t), shared bad epochs, error scale) are population nodes fitted from all stars (M5b) and inputs to each star's likelihood; the per-star drift basis is dropped from the default model (42 columns, not 66) | Your review: the drift is an instrument systematic shared by all stars, unlike a blend; study 11 showed a per-star term cannot separate fast drifts from red noise |
-| 2026-11-09 | The two levels are explicit in the code: `star_inference/instrument_model.py` (`InstrumentModel`: error scale, outlier process, drift, shared bad epochs; inputs) and `star_inference/object_nuisance.py` (per-star columns); `noise_models.StarNoise` holds only the star's jitter; `notes/likelihood.tex` has a section "Two levels: the instrument and the object" | You asked for the distinction to show in the object and module structure, not only in the docs; the split mirrors Φ (population) vs θ_n (per star) in the graph |
+| 2026-11-09 | The two levels are explicit in the code: `star_inference/instrument_model.py` (`InstrumentModel`: error scale, outlier process, drift, shared bad epochs; inputs) and `star_inference/object_nuisance.py` (per-star columns); `noise_models.StarNoise` holds only the star's jitter; `notes/archive/likelihood.tex` has a section "Two levels: the instrument and the object" | You asked for the distinction to show in the object and module structure, not only in the docs; the split mirrors Φ (population) vs θ_n (per star) in the graph |
 | 2026-11-09 | The jitter is an instrument term: `InstrumentModel` holds the error scale s_b and a jitter j(Ω, G) (a constant or a sky and magnitude map); a per-star excess noise stays documented but provisional and off by default (`StarNoise`), pending a miscalibration study (DP15) | Your review: the jitter tracks data quality, shared by stars at the same position and magnitude; one star measures its white-noise variance only to ~17 %; in studies 09–11 the per-star excess stood in for the error scale |
 | 2026-11-09 | The M5 validation report reads bias directly: estimates vs truth with median residual and scatter, interval coverage, confusion matrix and reliability diagrams; rates named with their denominators (M5.6) | You found "constant stars detected / not detected" plots hard to interpret; the questions to answer are bias, calibration and classification |
 | 2026-11-11 | Evidences by importance sampling (D12, M5c, ahead of M5.5): scan a coarse alias-complete grid, optimise each peak, sample a Student-t mixture with a defensive prior component; store log L and log q per point; σ sampled | Correctness first: a grid's coverage and resolution errors grow with signal-to-noise and bias the hyperparameters (evidence note Sec. 8); the evidences are computed once per star on many GPUs and reused by every later analysis |

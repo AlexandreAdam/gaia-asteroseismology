@@ -15,15 +15,15 @@ colleague's files do it for us.
 ## What we already know (from the studies and notes)
 - **Sampling is the limit, and aliases sit on the physics.** Gaia's window has strong spacings at
   1/yr, 1/63 d (precession) and 2/63 d (31.5-day revisits); for some νmax the alias spacing equals
-  Δν, so a mode and its alias look like two radial orders (`notes/seismology.tex`, Sec. 3).
+  Δν, so a mode and its alias look like two radial orders (`notes/archive/seismology.tex`, Sec. 3).
 - **The template GP works where periodograms fail**, because a window alias rarely has the Δν
   spacing the template expects. That protection is weakest exactly at the alias–Δν crossings.
-- **Systematics are already sketched** (`notes/seismology.tex`, "Systematics"): per-FoV offsets
+- **Systematics are already sketched** (`notes/archive/seismology.tex`, "Systematics"): per-FoV offsets
   and cos 2ψ, sin 2ψ, marginalised as regressors (`star_inference/nuisance_regressors.py`), fix a
   toy case with spurious peaks at 23–77 d. Nothing else is simulated, and the inference is only
   ever run on data drawn from the same model it assumes.
 - **Outliers so far are star-level and in Gaia luminosity, not in light curves.** On the 172 stars
-  with bad Gaia luminosities (`notes/hierarchical.tex`), νmax recovery is 85 % with no prior, 81 %
+  with bad Gaia luminosities (`notes/archive/hierarchical.tex`), νmax recovery is 85 % with no prior, 81 %
   with the hierarchical prior and its outlier component, 70 % with a fixed naive prior. The
   hierarchical model beats the naive prior but still loses to the data alone: a broad outlier
   component is not free. **Light-curve outliers (bad rows) have never been simulated.**
@@ -280,7 +280,7 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   shared drift and bad epochs, and ψ as header attributes. 200 stars take < 1 s; the files pass
   validation, clean-up (exactly the 6 unusable rows dropped) and reading. The validator caught a
   float `source_id` in our own truth writer during development.
-- 2026-11-09: M4.6 done; M4 closed (tag `m4`). Study 07 (`notes/seismology.tex`, "Misspecification"):
+- 2026-11-09: M4.6 done; M4 closed (tag `m4`). Study 07 (`notes/archive/seismology.tex`, "Misspecification"):
   9 sets × 300 stars, current methods unchanged. Damage in order: underestimated, heavy-tailed
   errors (template GP 56 → 12 % recovered, 100 % constant stars detected; least squares keeps 40 %),
   row outliers (2 % of rows: 30 %, 68 % false), blends (28 %, 80 % false; profiling cos/sin 2ψ
@@ -291,7 +291,7 @@ D1–D8 **accepted** 2026-11-08 (M4.0).
   SHO). Verdict for M5 (D1, "M5 models"): Student-t / outlier noise with a fitted error scale, a
   fitted amplitude, scan-angle harmonics per FoV, a long-timescale or population drift term, and
   per-star model comparison against non-solar classes; Q inferred inside the template only.
-- 2026-11-09: study 07 moved to its own living document, `notes/misspecification.tex`, with the
+- 2026-11-09: study 07 moved to its own living document, `notes/archive/misspecification.tex`, with the
   graphical model, the equations of every component, dose-response (5 components × 4 levels), the
   noise split (error scale vs variance-matched tails: the scale does the damage, tails at equal
   variance do not), priors under misspecification, recovery by νmax and latitude, and the Q

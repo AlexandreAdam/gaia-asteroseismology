@@ -12,7 +12,7 @@ colour channels a discriminant.
 
 Classes
 -------
-The model's classes (``CLASSES``; notes/evidence.tex, design M5 D10):
+The model's classes (``CLASSES``; notes/archive/evidence.tex, design M5 D10):
 
 =================  =========================================================================
 class              s(t)

@@ -22,8 +22,8 @@
 \rhead{Alexandre Adam}
 \lhead{gaia-asteroseismology: the single-star likelihood}
 
-\graphicspath{{../figures/}}
-\input{numbers.tex}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
 
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\numax}{\ensuremath{\nu_{\max}}}
@@ -111,7 +111,7 @@ inputs \code{conceptual\_model.tikz}).
 
 \begin{figure}[p]
 \centering
-\resizebox{\textwidth}{!}{\input{conceptual_model.tikz}}
+\resizebox{\textwidth}{!}{\input{../common/conceptual_model.tikz}}
 \caption{The model at a glance: a conceptual graphical model. Boxes are quantities, arrows are ``depends
 on''; the outer plate repeats for every star, the inner one for every transit and band. Colours: how each
 node is handled in one star's fit (legend). The symbols of every node are in the sections cited in the
@@ -522,7 +522,7 @@ compared with.
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/noise_model_scale.tex}
+\input{../tables/noise_model_scale.tex}
 \caption{Study 09, the error-scale doses (errors $s$ times larger than reported); $\Lambda>3$.}
 \label{tab:noisescale}
 \end{table}
@@ -530,7 +530,7 @@ compared with.
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/noise_model_outliers.tex}
+\input{../tables/noise_model_outliers.tex}
 \caption{Study 09, the outlier-rate doses; $\Lambda>3$.}
 \label{tab:noiseout}
 \end{table}
@@ -644,7 +644,7 @@ unknown flux ratio $q_{\rm det}$. Since each set has one $q$, the options are co
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/blend_terms_variants.tex}
+\input{../tables/blend_terms_variants.tex}
 \caption{Study 10, per set and variant: no blend columns, columns with a narrow prior ($\tau=0.003$), with a
 broad prior ($\tau=0.03$); $\Lambda>3$.}
 \label{tab:blendvariants}
@@ -653,7 +653,7 @@ broad prior ($\tau=0.03$); $\Lambda>3$.}
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/blend_terms_options.tex}
+\input{../tables/blend_terms_options.tex}
 \caption{Study 10, the options of the M5 design: the four blend sets pooled, for each sensitivity
 $q_{\rm det}$ assumed for the image diagnostics.}
 \label{tab:blendoptions}
@@ -772,7 +772,7 @@ the drift basis; three bands, relative excess, band and FoV offsets marginalised
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/drift_terms.tex}
+\input{../tables/drift_terms.tex}
 \caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
 \label{tab:drift}
 \end{table}

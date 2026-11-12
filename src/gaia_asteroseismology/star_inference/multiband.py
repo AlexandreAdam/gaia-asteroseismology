@@ -38,7 +38,7 @@ code                math        meaning
 ``chi2_within``     Σ Q_j       scatter of the bands about the combined value
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, section "Three bands, one signal" (M6: LaTeX math reference).
+Reference: notes/archive/likelihood.tex, section "Three bands, one signal" (M6: LaTeX math reference).
 """
 from __future__ import annotations
 

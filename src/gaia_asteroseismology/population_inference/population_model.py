@@ -26,7 +26,7 @@ is the planned alternative starting point.
 Each class's own parameters are drawn by :meth:`PopulationModel.signal`, which returns a
 ``simulation.waveforms`` signal; non-solar classes keep νmax and Δν only as physics, their truth
 reports NaN. The one-mode class is drawn from a fixed broad distribution (``ModePopulation``,
-notes/evidence.tex), standing for non-solar variability whose real distribution is unknown: a regime
+notes/archive/evidence.tex), standing for non-solar variability whose real distribution is unknown: a regime
 first (coherent, red noise, or a resolved mode, with fractions f), then
 
     coherent      Γ = 0,  ν = 1/P,  P ~ logU(P_lo, P_hi)

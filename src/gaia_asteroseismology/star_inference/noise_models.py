@@ -74,7 +74,7 @@ code                math        meaning
 ``w``               w_j         variance of the LOO prediction of the signal
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, sections "Two levels" and "The noise" (M6: LaTeX math reference).
+Reference: notes/archive/likelihood.tex, sections "Two levels" and "The noise" (M6: LaTeX math reference).
 """
 from __future__ import annotations
 

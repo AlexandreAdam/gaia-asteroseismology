@@ -1,5 +1,5 @@
 % The conceptual graphical model of gaia-asteroseismology (M5): what each node is, not its symbols.
-% Used by notes/likelihood.tex (Sec. "The model at a glance") and notes/conceptual_model.tex
+% Used by notes/archive/likelihood.tex (Sec. "The model at a glance") and notes/common/conceptual_model.tex
 % (a standalone page for slides). Needs: tikz with positioning, arrows.meta, fit, backgrounds, calc.
 \begin{tikzpicture}[
     font=\fontsize{9.5}{11.5}\selectfont,

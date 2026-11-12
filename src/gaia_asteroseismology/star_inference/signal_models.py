@@ -1,6 +1,6 @@
 """The signal of each class the evidences compare: its kernel as a function of its parameters (M5 D10).
 
-The model's classes are those of ``simulation.waveforms.CLASSES`` (notes/evidence.tex, "The space of
+The model's classes are those of ``simulation.waveforms.CLASSES`` (notes/archive/evidence.tex, "The space of
 models"); each gives the covariance K_θ of the G-band signal, which enters one star's likelihood as
 
     y ~ N(0, R K_θ Rᵀ + D + X Λ Xᵀ)
@@ -42,7 +42,7 @@ code                math        meaning
 ``COHERENT_LINEWIDTH``  Γ_coh   the linewidth that stands for Γ = 0 [d⁻¹]
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, section "Signal models"; notes/evidence.tex, "The classes".
+Reference: notes/archive/likelihood.tex, section "Signal models"; notes/archive/evidence.tex, "The classes".
 """
 from __future__ import annotations
 

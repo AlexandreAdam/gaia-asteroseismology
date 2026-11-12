@@ -20,7 +20,7 @@ first paper.
   `tests/golden_numbers_cached.json`. Refreeze only on purpose: `python tests/update_golden.py [--cached]`.
 - Lint: `ruff check src tests studies examples docs`
 - Check a data file: `gaia-seismo validate FILE`. Hand-off kit for an outside producer: `python examples/build_handoff_kit.py OUT`. After changing `file_schema`, regenerate the docs tables: `python docs/update_data_format.py`
-- Notes: `cd notes && latexmk -pdf <name>.tex`
+- Notes: `cd notes/model && latexmk -pdf model.tex` (the model and the code), `cd notes/lab_notebook && latexmk -pdf lab_notebook.tex` (lab notebook); shared preamble and drawings in `notes/common/`; `notes/science_case.tex` stands alone; the old notes build from `notes/archive/`
 
 ## Conventions
 - Frequencies in d⁻¹ internally; µHz only for display, via `conventions.microhertz_to_per_day` /
@@ -39,7 +39,9 @@ first paper.
   stay green.
 - Every module docstring has equations, a Symbols table and a `Reference:` line (checked by
   `tests/test_docstrings.py`).
-- During M5, every change to the likelihood also updates `notes/likelihood.tex` (structure, derivation,
-  physical motivation) in the same commit.
+- Every change to the model updates its chapter of **the model and the code** (`notes/model/`: how it works now,
+  explanation only) in the same commit; a study, or a decision it led to, goes into the **lab notebook**
+  (`notes/lab_notebook/`: why, what, results, discussion, consequences). Design doc
+  `design/M6_documentation.md` has the structure; the old notes are kept in `notes/archive/`.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
 - Never commit `data/*.pkl` caches or LaTeX build products.

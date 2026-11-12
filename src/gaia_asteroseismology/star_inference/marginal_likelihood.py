@@ -40,7 +40,7 @@ code                math        meaning
 ``log_det``         log det C   log-determinant of C
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, section "Linear nuisance terms" (M6: LaTeX math reference).
+Reference: notes/archive/likelihood.tex, section "Linear nuisance terms" (M6: LaTeX math reference).
 """
 from __future__ import annotations
 

@@ -23,7 +23,7 @@ code                math        meaning
 ``log_evidence``    log Z_k     the class's evidence
 ==================  ==========  ===============================================================
 
-Reference: notes/evidence.tex, section "How the integrals are done".
+Reference: notes/archive/evidence.tex, section "How the integrals are done".
 """
 from __future__ import annotations
 

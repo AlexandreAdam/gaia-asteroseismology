@@ -56,7 +56,7 @@ code                math        meaning
 ``drift_scale``     —           prior rms of the drift [relative flux]
 ==================  ==========  ===============================================================
 
-Reference: notes/likelihood.tex, section "Two levels: the instrument and the object".
+Reference: notes/archive/likelihood.tex, section "Two levels: the instrument and the object".
 """
 from __future__ import annotations
 

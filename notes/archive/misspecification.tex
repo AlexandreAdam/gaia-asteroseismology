@@ -26,8 +26,8 @@
 \rhead{Alexandre Adam}
 \lhead{gaia-asteroseismology: misspecification}
 
-\graphicspath{{../figures/}}
-\input{numbers.tex}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
 
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\numax}{\ensuremath{\nu_{\max}}}
@@ -131,7 +131,7 @@ the orange ones are in the model but plugged in rather than inferred.
 
 \begin{figure}[!htbp]
 \centering
-\input{misspec_graph.tex}
+\input{../common/misspec_graph.tex}
 \caption{Generative model of the self-challenge data. Solid circles: in today's inference model;
 orange: in the model but plugged in, not inferred; dashed red: simulated but not modelled;
 shaded: observed. Population: $\psi$ (mass distribution and
@@ -366,7 +366,7 @@ $2f_{\rm prec}\pm n$/yr, $n\le2$, the frequencies the scanning law imprints.}
 \begin{table}[!htbp]
 \centering
 \footnotesize
-\input{tables/misspecification_sets.tex}
+\input{../tables/misspecification_sets.tex}
 \caption{The four numbers per set and method. Claimed to oscillate: $\Lambda>\Lambda_\star$, each method
 tuned to 5\% false alarms on the baseline. Bias: median of $\log_{10}(\hat\nu_{\max}/\numax)$ over the
 oscillating stars, with the 16--84\% range.}
@@ -443,7 +443,7 @@ missed, $\numax$ right, $\numax$ bias (median; band: 16--84\%). Each point is a 
 \begin{table}[!htbp]
 \centering
 \footnotesize
-\input{tables/misspecification_doses.tex}
+\input{../tables/misspecification_doses.tex}
 \caption{The dose-response experiments: the four numbers per dose, LS and GP template.}
 \label{tab:doses}
 \end{table}
@@ -610,7 +610,7 @@ a star is meaningless, and in a population fit it is a contamination. Least squa
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/misspecification_classes.tex}
+\input{../tables/misspecification_classes.tex}
 \caption{The ``other classes'' set: stars of each true class claimed to oscillate, per method.}
 \label{tab:classes}
 \end{table}
@@ -639,7 +639,7 @@ itself):
 \begin{table}[!htbp]
 \centering
 \small
-\input{tables/misspecification_priors.tex}
+\input{../tables/misspecification_priors.tex}
 \caption{GP template: $\numax$ right and $\numax$ bias without a prior and with correctly centred log-normal
 priors of 0.3 and 0.1\,dex. False alarms and missed oscillators do not depend on the prior.}
 \label{tab:priors}

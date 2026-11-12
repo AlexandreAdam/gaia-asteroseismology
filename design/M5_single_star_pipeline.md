@@ -2,7 +2,7 @@
 
 ## Status
 **Accepted** (2026-11-09, M5.0). Opened after M4 closed (tag `m4`) and the misspecification note
-(`notes/misspecification.tex`) turned its findings into decision points DP1–DP14 (PLAN.md,
+(`notes/archive/misspecification.tex`) turned its findings into decision points DP1–DP14 (PLAN.md,
 "Decision points carried into M5 and later"). D1–D9 accepted with your answers to Q1–Q6: Q3 deferred
 (constant jitter for now), Q4 answered after study 10 (every star), Q5 moved to M5b.
 
@@ -132,7 +132,7 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   runs of D6. The misspecification note gets a "Remedies tested" section; a remedy is accepted only
   if its rows return to the baseline.
 
-- **D10 · The space of models (2026-11-09, `notes/evidence.tex`).** A mode is parametrised by its
+- **D10 · The space of models (2026-11-09, `notes/archive/evidence.tex`).** A mode is parametrised by its
   frequency ν, linewidth Γ (lifetime 1/πΓ) and rms σ: the poles of the SHO, celerite's (and tinygp's)
   native form, with Q = √((ν/Γ)² + ¼). The two degenerate limits of (ν₀, Q) become edges at finite
   values: coherent signals on Γ = 0 (unresolved below Γ ≈ 1/πT), red noise on ν = 0 (no spectral peak
@@ -190,14 +190,14 @@ D1–D9 **accepted** 2026-11-09 (M5.0), with the amendments to D2 and D5 below.
   one approximation left inside L. The grid code stays as the scan. Later (M10 shares it) the proposal is
   a normalising flow q_φ(θ | y) trained on the simulator under the broad prior p₀; the weights keep the
   answer exact and a star with low N_eff falls back to the scan. Not a network that outputs class
-  probabilities. Downsides and remedies: `notes/evidence.tex`, Sec. "The downsides of importance sampling".
+  probabilities. Downsides and remedies: `notes/archive/evidence.tex`, Sec. "The downsides of importance sampling".
   **Budget (rough, to be measured in M5c.5):** per star, scan ≈ 2–5 × 10⁴ likelihood evaluations,
   optimisation ≈ 10² per peak, sampling ≈ 4–16 × 10³ per class: ≈ 5–10 × 10⁴ evaluations. At study 08's
   208 µs per CPU evaluation that is 10–20 s per star on one core; for 10⁸ stars ≈ 3–6 × 10⁵ core-hours,
   or ≈ 10³–10⁴ GPU-hours if a GPU evaluates 10²× faster (unmeasured). Storage at 3 classes × 4 × 10³
   points × 6 numbers in float32: ≈ 0.3 MB per star, 30 TB for 10⁸ stars; to be cut by storing a
   resampled set for the population fit and the full set only for a subset.
-  **What is stored, and how the population reads it (2026-11-11, `notes/compression.tex`, study 15).** A
+  **What is stored, and how the population reads it (2026-11-11, `notes/archive/compression.tex`, study 15).** A
   compression error reaches the population only if it is systematic and changes with Λ; it then biases Λ by
   an amount that does not shrink with N, so b/σ grows as √N. In a toy with exact evidences, at 10⁸ stars:
   100 resampled points bias the population width by ≈ 70σ, 1000 by ≈ 6σ (the log of a noisy average);
@@ -349,7 +349,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 - 2026-11-09: M5.0 done. D1–D9 accepted; Q1, Q2, Q6 answered; Q3 deferred (constant jitter, map-ready code); Q4 open until M5.3; Q5 moved to M5b with a study of EM fixed points.
 - 2026-11-09: M5.1 done. `marginal_likelihood.py` (Woodbury on any solver) and `multiband.py` (exact
   rank-1 reduction: three bands cost one celerite GP, 60 µs vs 40 µs for G alone) match dense
-  matrices to 1e-10. Lean refine adopted (D4). `notes/likelihood.tex` opened.
+  matrices to 1e-10. Lean refine adopted (D4). `notes/archive/likelihood.tex` opened.
 - 2026-11-09: M5.2 done. `noise_models.py`: error scale per band, jitter (additive or relative)
   marginalised on a grid, outlier mixture by EM with leave-one-out residuals (the posterior-mean
   residual missed spikes a flexible GP absorbs), checked against brute-force 2⁹ sums (10⁻⁴ nats).
@@ -380,7 +380,7 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
 - 2026-11-09: study 09's baseline and error-scale sets rerun with median centring (their cache predated
   it): numbers moved by 1–3 points; with the excess and mixture, false detections are now 0–5 % (5 % =
   3 of ~63 constant stars at errors ×1.5). Conclusions unchanged.
-- 2026-11-09: M5.4 started with a note before code: `notes/evidence.tex` writes out the evidence of
+- 2026-11-09: M5.4 started with a note before code: `notes/archive/evidence.tex` writes out the evidence of
   each simulator class (model, likelihood, D6 prior, integral, cost). Two class-model choices are
   open there (sinusoids: one or greedy up to three; long-period: red noise alone or with the long
   secondary period), and a third about integration: brute-force grids cost ~10⁵ evaluations
@@ -431,11 +431,11 @@ blends need a larger prior scale, which is what a flag-dependent prior can suppl
   default self-challenge sets are now drawn from the inference's own prior.
 
 
-- 2026-11-11: M5.4f, first nested-sampling check (one strong coherent star): the solar-like grid's log Z was 20 nats below nested sampling's, because the νmax prior's outlier tail was truncated at ±4 core widths and a non-solar-like star's best solar-like fit lies there. `solar_like_cells` now continues ln νmax to ±4 sd of the outlier component in steps of 0.01 (`numax_axis`): 883.72 against 883.50 ± 0.16 (883.23 at steps of 0.005; 0.02 and 0.05 miss by +0.9 and −4: the tail likelihood is spiky). About 3×10⁴ solar-like cells, 2.3× before. Nested sampling cost 70 min for one class on one star. Diagnosed in notes/evidence.tex Sec. "The νmax tail" (figure e02): the tail peak is ≈0.01 wide in ln νmax, the narrowest solar-like linewidth (Γ/νmax = 0.01), so the 0.01 tail step breaks the half-linewidth rule; open: keep 0.01, 0.005 everywhere, or per-linewidth steps.
+- 2026-11-11: M5.4f, first nested-sampling check (one strong coherent star): the solar-like grid's log Z was 20 nats below nested sampling's, because the νmax prior's outlier tail was truncated at ±4 core widths and a non-solar-like star's best solar-like fit lies there. `solar_like_cells` now continues ln νmax to ±4 sd of the outlier component in steps of 0.01 (`numax_axis`): 883.72 against 883.50 ± 0.16 (883.23 at steps of 0.005; 0.02 and 0.05 miss by +0.9 and −4: the tail likelihood is spiky). About 3×10⁴ solar-like cells, 2.3× before. Nested sampling cost 70 min for one class on one star. Diagnosed in notes/archive/evidence.tex Sec. "The νmax tail" (figure e02): the tail peak is ≈0.01 wide in ln νmax, the narrowest solar-like linewidth (Γ/νmax = 0.01), so the 0.01 tail step breaks the half-linewidth rule; open: keep 0.01, 0.005 everywhere, or per-linewidth steps.
 - 2026-11-11: after the tail check, the integration method reviewed (evidence note Sec. "Where the bias comes from, and what else we could do"): which grid errors the population feels (class fractions robust on decisive stars; hyperparameters not), nested sampling as the reference, importance sampling as the replacement, a normalising-flow proposal later (D12 proposed; PLAN DP16, M5c).
 - 2026-11-11: D12 accepted (your call: correctness first; the evidences are computed once, in parallel on GPUs, and reused by every later analysis). M5c pulled ahead of M5.5: scan on a coarse alias-complete grid, optimise each peak, importance-sample from a Student-t mixture with a defensive prior component, store log L and log q per point. M5.4f closed with its first result (the νmax tail); its nested-sampling comparisons move to M5c.5, against the new scheme.
-- 2026-11-11: study 15 (compression bias, `notes/compression.tex`): what the per-star step stores and how the population reads it, added to D12; M5c.4 and M5c.5 extended with the correction, the control variate, the second pass, and the tests the toy does not cover (several dimensions, non-Gaussian peaks, far aliases, class fractions).
-- 2026-11-11: study 16 (realistic stars, `notes/compression.tex` Sec. "Realistic stars"): per-peak mixtures fitted to an independent importance-sampled set follow the one-mode posterior well for stars with a signal (median weight efficiency 0.94) and badly for stars with no signal (0.3–0.4: a flat prior with alias spikes); Student-t (ν = 4) tails are too heavy. The control variate (exact identity) did not beat the summary alone at M = 100–300: narrow, distant populations weight the posterior's tails, where the summary is worst. Next: a prior component in the summary, Gaussians or fitted ν, a regression control variate, a population-level realistic test. Until then D12's compromise stands (corrected points + second pass; summaries as a cross-check). The study needed a peak zoom: a strong coherent mode is 30× narrower than the scan's 1/4T step (M5c.2).
+- 2026-11-11: study 15 (compression bias, `notes/archive/compression.tex`): what the per-star step stores and how the population reads it, added to D12; M5c.4 and M5c.5 extended with the correction, the control variate, the second pass, and the tests the toy does not cover (several dimensions, non-Gaussian peaks, far aliases, class fractions).
+- 2026-11-11: study 16 (realistic stars, `notes/archive/compression.tex` Sec. "Realistic stars"): per-peak mixtures fitted to an independent importance-sampled set follow the one-mode posterior well for stars with a signal (median weight efficiency 0.94) and badly for stars with no signal (0.3–0.4: a flat prior with alias spikes); Student-t (ν = 4) tails are too heavy. The control variate (exact identity) did not beat the summary alone at M = 100–300: narrow, distant populations weight the posterior's tails, where the summary is worst. Next: a prior component in the summary, Gaussians or fitted ν, a regression control variate, a population-level realistic test. Until then D12's compromise stands (corrected points + second pass; summaries as a cross-check). The study needed a peak zoom: a strong coherent mode is 30× narrower than the scan's 1/4T step (M5c.2).
 - 2026-11-11: study 16, second round: a prior component in the summary (kept if it earns 2 nats), ν chosen per region, and the regression control variate (β = Cov(wr, r)/Var r). With the better-fitting family the 300-point control variate is within 0.001–0.06 nats for stars with a clear signal (about 1000 points' accuracy at a third of the storage); it still fails for the no-signal star (efficiency 0.2–0.4) and the summary alone is unsafe in the tails (13 nats once). D12's compromise stands; next candidates: a flat-plus-spikes summary for weak stars, or points for weak stars and summaries for strong ones, chosen by the efficiency.
 - 2026-11-11: study 16, round 3 (reproducible): seeds were drawn from Python's per-process string hash (studies 13 and 16), so earlier runs each drew a different reference (up to 0.3 nats of test noise); now crc32. Added the adaptive histogram (a 1-D/2-D piecewise-constant flow, exact E_q̂[r]) and an adaptive choice by efficiency; prior stratum ≥ 5 %. At typical population priors every estimator is within a few hundredths of a nat (test resolution); all fail for narrow priors far from a star's posterior, where the per-star set has no points: richer families do not fix that, the second pass does. Deciding test: population-level on realistic stars.
 - 2026-11-11: M5.5a done. `star_inference/evidence_pipeline.py`: `prepare` (rows centred per band, the 42 object columns when FoV and scan angle are present, the instrument model, the priors from a callable of the `Source`, D6) builds a picklable `StarJob` in the calling process; `run` computes the three class grids, in worker processes if asked; failures become a per-star status. `PopulationPriors` (population_inference.evidence_priors) supplies the priors; the runner cannot import the population layer.
