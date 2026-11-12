@@ -9,3 +9,97 @@ What breaks when the data are richer than the model; the remedies proposed for M
 \end{itemize}
 \textbf{Studies:} 07
 \end{todo}
+
+% moved from misspecification.tex §2 via chapter B0 (M6.2): the joint distribution as study 07 saw it,
+% its graph, the data of one star in G, and the inference methods of the time
+\section*{Moved in: the model and the methods of study 07}
+\section{One generative model, one inference model}\label{sec:models}
+
+\subsection{The joint distribution}
+The simulator draws from one joint distribution over population hyperparameters, star parameters,
+instrument state and data (M4 design, D5),
+\begin{equation}
+p(\Psi, \Theta, \Phi, D) = p(\Psi)\, p(\Phi) \prod_{n=1}^{N} p(\theta_n \mid \Psi)\,
+p(D_n \mid \theta_n, \Phi),
+\label{eq:joint}
+\end{equation}
+with $\Psi$ the population hyperparameters (the scaling-relation model $\psi$, the class weights
+$\pi$, the amplitude relation $\alpha$), $\theta_n$ everything about star $n$, and $\Phi$ the
+\emph{instrument} at population level: quantities shared by all stars, such as a calibration drift
+or a bad epoch. Figure~\ref{fig:graph} shows the graph. The inference of today's methods sees only
+part of it: the solid nodes. The dashed nodes are simulated but absent from the inference model;
+the orange ones are in the model but plugged in rather than inferred.
+
+\begin{figure}[!htbp]
+\centering
+\input{../misspec_graph.tex}
+\caption{Generative model of the self-challenge data. Solid circles: in today's inference model;
+orange: in the model but plugged in, not inferred; dashed red: simulated but not modelled;
+shaded: observed. Population: $\psi$ (mass distribution and
+scaling relations), $\pi$ (class weights), $\alpha$ (amplitude relation); instrument: shared drift
+$d_b(t)$, shared bad epochs $\mathcal{B}$, error scale and tail index $(s,\nu)$. Per star: physics
+$x_n=(m,\ell,\tau)$, seismic observables $y_n=(\log\numax,\log\Delta\nu)$, class $z_n$, amplitude
+$A_n$, signal $s_n(t)$, blend geometry $\beta_n$, field-of-view offsets $o_n$ (modelled by least
+squares with regressors only), outlier indicators $\omega_{nj}$; observed: epochs $(t,f,\psi)$,
+reported errors $\sigma_{nj}$, data $D_n$.}
+\label{fig:graph}
+\end{figure}
+
+
+\subsection{The data of one star}
+For transit $j$ of star $n$ in band $b$ (only G is analysed here), the relative flux is
+\begin{equation}
+y_{nj} = s_n(t_j) \;+\; \underbrace{o_{n,f_j}}_{\text{S1}} \;+\; \underbrace{\Delta_{\rm S2}(\psi_j, f_j;\beta_n)}_{\text{S2}}
+\;+\; \underbrace{d(t_j)}_{\text{S3}} \;+\; \underbrace{\sigma^{\rm true}_{nj}\,\varepsilon_{nj}}_{\text{S4}}
+\;+\; \underbrace{\omega_{nj}}_{\text{outliers}}
+\;+\; \underbrace{\textstyle\sum_{c} \delta_c \mathbf{1}[|t_j - t_c|\le w]}_{\text{shared bad epochs}},
+\label{eq:data}
+\end{equation}
+where every term but the first and the noise is zero in the baseline. Each term is a function of the
+instrument state at that transit (field of view $f_j$, scan angle $\psi_j$, time $t_j$), never of a
+frequency: the scanning law produces whatever periodicities they have.
+
+
+\subsection{What the inference assumes}\label{sec:inference}
+All methods treat the G-band relative flux of one star, with the reported errors, as
+\begin{equation}
+y_j = \mu + s(t_j) + \sigma_j\varepsilon_j,\qquad \varepsilon_j\sim\N(0,1),
+\label{eq:inference}
+\end{equation}
+and evaluate a likelihood on a grid of trial frequencies $f$ between $10^{-3}$ and $0.4$\,d$^{-1}$
+with spacing $1/(5T)$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{LS}: $s(t)=a\cos2\pi ft+b\sin2\pi ft$, profiled over $(\mu,a,b)$:
+  $\Delta\log L_{\rm LS}(f)=\tfrac12\Delta\chi^2(f)$.
+\item \textbf{LS + regressors}: the same with $X\beta$ added to the mean, $X=[\mathbf{1}_{f=1},
+  \mathbf{1}_{f=2},\cos2\psi,\sin2\psi]$, profiled: S1 and the first harmonic of S2 are modelled.
+\item \textbf{GP template}: $s$ a Gaussian process with the \code{solar\_like} kernel at
+  $\numax=f$, $\Delta\nu$ from the scaling relation, maximised over $Q\in\{5,20,80\}$, and an
+  amplitude fixed from the data,
+  \begin{equation}
+  \hat v=\max\big(\widehat{\rm Var}(y)-\langle\sigma^2\rangle,\ \tfrac14\langle\sigma^2\rangle\big),
+  \label{eq:excess}
+  \end{equation}
+  the \emph{excess variance}, and
+  \begin{equation*}
+  \Delta\log L_{\rm GP}(f)=\log\N(y;0,K_f+{\rm diag}\,\sigma^2)-\log\N(y;0,{\rm diag}\,\sigma^2).
+  \end{equation*}
+\item \textbf{GP one SHO}: one SHO mode at $f$, same amplitude rule, $Q$ on the grid
+  $\{1,3,10,30,100,300,10^3,10^4\}$; used for the $Q$ diagnostic of Sec.~\ref{sec:q}.
+\end{itemize}
+
+\paragraph{What misspecification does, formally.} If the data come from $p(D\mid\theta,\Phi)$ but we
+maximise $q(D\mid\theta)$, the estimate converges (per star, as data accumulate) to the
+pseudo-true value
+\begin{equation}
+\theta^\star=\arg\min_\theta\ \KL\big(p(\cdot\mid\theta_{\rm true},\Phi)\,\big\|\,q(\cdot\mid\theta)\big),
+\end{equation}
+which differs from $\theta_{\rm true}$ whenever $q$ cannot represent the extra structure. With
+$\approx$\misMedianEpochs\ epochs per star we are far from that limit, so the damage shows up in two
+finite-sample ways that we measure directly: \emph{false alarms} (a constant star whose
+maximum $\Delta\log L$ is large because $q$ explains unmodelled structure with signal) and
+\emph{a wrong or biased $\numax$} (the maximum moves away from the true $\numax$, at random or
+systematically to one side). A population prior then acts on these
+damaged likelihoods; Sec.~\ref{sec:priors} asks whether it repairs or amplifies them.
+
+
