@@ -33,7 +33,7 @@ solar-like log Z for the tail truncated (the first version of the grid) and for 
 against nested sampling on the same star (NS_COHERENT_SOLAR, from the first nested run, 2026-11-11).
 
 Cached results: data/evidence_checks.pkl (--rerun). Figures e01, e02; numbers \\ev... in notes/numbers.tex;
-write-up in notes/archive/evidence.tex (section "Checks: are the evidences right?").
+write-up in the lab notebook (notes/lab_notebook), Chapter 12.
 """
 import os
 

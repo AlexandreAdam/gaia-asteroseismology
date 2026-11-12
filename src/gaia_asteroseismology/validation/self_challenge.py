@@ -42,7 +42,7 @@ code                   math        meaning
                                    (ν, Γ), the inference's alternative, for sensitivity runs)
 =====================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Validation: self-challenge" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 0, "When the data are richer than the model"; Chapter 2, "What the simulator draws".
 """
 from __future__ import annotations
 

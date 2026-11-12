@@ -21,7 +21,7 @@ code                math        meaning
 ``n_stars``         N           number of stars
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Population inference" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 6, "The stellar relations".
 """
 from __future__ import annotations
 

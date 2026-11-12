@@ -101,7 +101,7 @@ def test_sho_mode():
 
 
 def test_pole_parametrisation_round_trips():
-    """(σ, ν, Γ) ↔ (σ, ρ, Q): ν₀ = √(ν² + Γ²/4), Q = ν₀/Γ (notes/archive/evidence.tex)."""
+    """(σ, ν, Γ) ↔ (σ, ρ, Q): ν₀ = √(ν² + Γ²/4), Q = ν₀/Γ (the model and the code, Chapter 2)."""
     for nu, gamma in [(0.05, 0.002), (0.01, 0.02), (0.0, 0.004)]:
         m = SHOMode.from_pole(0.3, nu, gamma)
         assert m.oscillation_frequency == pytest.approx(nu, abs=1e-12)

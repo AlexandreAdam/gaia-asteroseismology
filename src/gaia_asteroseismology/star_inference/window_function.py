@@ -17,7 +17,7 @@ code                math        meaning
 ``oversample``      m           grid points per 1/T
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Star inference: spectral analysis" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 1, "The spectral window".
 """
 from __future__ import annotations
 

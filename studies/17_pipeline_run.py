@@ -14,7 +14,7 @@ three class grids with the default cells, write the estimates and likelihood fil
                writing are negligible
 
 Outputs: data/pipeline_run/ (the set, the estimates and likelihood files; --rerun to redo), figure p01,
-numbers \\pr... in notes/numbers.tex; write-up in notes/archive/likelihood.tex, section "The pipeline".
+numbers \\pr... in notes/numbers.tex; write-up in the lab notebook (notes/lab_notebook), Chapter 15.
 """
 import os
 

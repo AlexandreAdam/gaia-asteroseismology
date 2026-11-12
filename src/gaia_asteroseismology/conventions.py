@@ -66,7 +66,7 @@ code                            math         meaning
 ``L_B``, ``T0_JD``, ``TDB0``    L_B, T₀, TDB₀  constants of the TCB ↔ TDB relation (IAU 2006 B3)
 ==============================  ===========  =====================================================
 
-Reference: LaTeX math reference, section "Conventions" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 0, "Conventions: units, time, spectra".
 """
 from __future__ import annotations
 

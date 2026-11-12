@@ -29,7 +29,7 @@ code                math        meaning
 ``ls, gp, gps``     log L(f)    sinusoid, one-mode GP and template likelihood grids
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Validation" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapter 3 (studies 03-04).
 """
 from __future__ import annotations
 

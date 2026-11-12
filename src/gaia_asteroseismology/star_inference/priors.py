@@ -18,7 +18,7 @@ code                math        meaning
 ``width_dex``       s           width of the log-normal [dex]
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Star inference: priors and posteriors" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapter 3 (studies 03-04).
 """
 from __future__ import annotations
 

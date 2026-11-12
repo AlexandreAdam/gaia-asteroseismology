@@ -1,4 +1,4 @@
-"""Signal models of the evidence classes (M5.4c; notes/archive/evidence.tex, design M5 D10)."""
+"""Signal models of the evidence classes (M5.4c; the model and the code, Chapter 2; design M5 D10)."""
 import numpy as np
 import pytest
 from scipy.stats import multivariate_normal

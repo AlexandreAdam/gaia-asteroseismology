@@ -38,7 +38,7 @@ code                meaning
 ``TABLES``          generated LaTeX tables (``notes/tables``)
 ==================  ===============================================================
 
-Reference: none (infrastructure; not part of the LaTeX math reference).
+Reference: none (infrastructure; not described in the books).
 """
 from __future__ import annotations
 

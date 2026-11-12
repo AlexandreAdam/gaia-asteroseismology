@@ -26,7 +26,7 @@ code                math        meaning
 ``B0``              b₀          (log νmax,☉, log Δν,☉)
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Population inference" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 6, "The stellar relations".
 """
 from __future__ import annotations
 

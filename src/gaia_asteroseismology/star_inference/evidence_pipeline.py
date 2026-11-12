@@ -6,7 +6,7 @@ p(θ | k, s_i) given by ``priors(s_i)``, the step computes for each class k the 
     Z_ik = Σ_c w_ikc L_ik(θ_c),       L_ik(θ_c) = ∫ p(y_i | θ_c, σ, k) p(σ | θ_c, k) dσ ,
 
 (``class_evidence.evidences``: Laplace in the amplitude σ, cells from ``class_priors``) and returns one
-``LikelihoodGrid`` per class. The likelihood p(y | θ, σ, k) is the full one of ``notes/archive/likelihood.tex``:
+``LikelihoodGrid`` per class. The likelihood p(y | θ, σ, k) is the full one of the model and the code, Chapter 4:
 
     y ~ N(0, R K_θ Rᵀ + D + X Λ Xᵀ),
 
@@ -39,7 +39,7 @@ code                math        meaning
 ``workers``         —           worker processes for ``analyse_set``
 ==================  ==========  ===============================================================
 
-Reference: notes/archive/likelihood.tex, section "The pipeline"; notes/archive/evidence.tex, "How the integrals are done".
+Reference: the model and the code (notes/model), Chapter 7, "The per-star step".
 """
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """Design decision D9: every module documents its maths and symbols.
 
-Each module's docstring has a Symbols table and a pointer to its section of the LaTeX math
-reference (or says it has none). Package ``__init__`` files list their modules instead.
+Each module's docstring has a Symbols table and a pointer to its section of the books
+(the model and the code, or the lab notebook) (or says it has none). Package ``__init__`` files list their modules instead.
 """
 import importlib
 import pkgutil
@@ -22,4 +22,4 @@ def test_modules_found():
 def test_module_docstring_has_symbols_and_reference(name):
     doc = importlib.import_module(name).__doc__ or ""
     assert "Symbols" in doc, f"{name}: docstring needs a Symbols section"
-    assert "Reference:" in doc, f"{name}: docstring needs a pointer to the LaTeX reference"
+    assert "Reference:" in doc, f"{name}: docstring needs a Reference: line pointing to the books"

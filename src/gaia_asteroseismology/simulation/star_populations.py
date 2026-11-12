@@ -21,7 +21,7 @@ code                math        meaning
 ``dnu_scatter_dex`` s           log10 scatter of c_Δν
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Simulation: star populations" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapter 2 (the toy population of studies 01-02).
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Class priors and grids of the evidences (M5.4e; notes/archive/evidence.tex, design D6)."""
+"""Class priors and grids of the evidences (M5.4e; the model and the code, Chapter 5; design D6)."""
 import numpy as np
 import pytest
 

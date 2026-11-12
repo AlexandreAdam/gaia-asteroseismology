@@ -38,7 +38,7 @@ code                math        meaning
 ``ll0``             log L₀      white-noise log likelihood
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Star inference: likelihoods" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapters 3-4 (studies 03-06).
 """
 from __future__ import annotations
 

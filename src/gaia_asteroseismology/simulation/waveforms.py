@@ -12,7 +12,7 @@ colour channels a discriminant.
 
 Classes
 -------
-The model's classes (``CLASSES``; notes/archive/evidence.tex, design M5 D10):
+The model's classes (``CLASSES``; the model and the code, Chapter 2; design M5 D10):
 
 =================  =========================================================================
 class              s(t)
@@ -60,7 +60,7 @@ code               math      meaning
 ``phases``         φ_k       their phases [rad]
 =================  ========  ===================================================================
 
-Reference: LaTeX math reference, section "Simulation: signals" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 2, "What the simulator draws".
 """
 from __future__ import annotations
 

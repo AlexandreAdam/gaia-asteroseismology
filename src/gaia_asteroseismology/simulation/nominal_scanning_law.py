@@ -35,7 +35,7 @@ code                   math        meaning
 ``psi``                ψ           scan position angle at the source [rad], east of north
 =====================  ==========  ============================================================
 
-Reference: LaTeX math reference, section "Simulation: Gaia sampling" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 1, "When Gaia observes a star".
 """
 from __future__ import annotations
 

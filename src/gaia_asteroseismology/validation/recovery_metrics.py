@@ -16,7 +16,7 @@ code                math        meaning
 ``T``               T           time span of the light curve [d]
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Validation" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapters 3-4 (studies 03-06).
 """
 from __future__ import annotations
 

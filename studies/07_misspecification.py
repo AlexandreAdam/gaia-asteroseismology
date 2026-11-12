@@ -1,7 +1,7 @@
 """
 Step 7: misspecification. What breaks today's inference when the data are richer than its model?
 
-Write-up: notes/archive/misspecification.tex. Design M4, D1 ("M4 measures, M5 models").
+Write-up: the lab notebook (notes/lab_notebook), Chapter 6. Design M4, D1 ("M4 measures, M5 models").
 
 Self-challenge sets (validation/self_challenge.py) switch on, one at a time, a component of the
 generative model that the inference does not model: instrumental systematics S1-S4, row outliers,

@@ -57,7 +57,7 @@ code                     math    meaning
 ``FLAG_UNUSABLE``        —       bit 0 of ``flag``
 =======================  ======  ===============================================================
 
-Reference: LaTeX math reference, section "Observations: file contract" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 1, "Light curves, sources and files".
 """
 from __future__ import annotations
 

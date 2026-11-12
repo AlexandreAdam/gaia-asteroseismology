@@ -14,7 +14,7 @@ together (star_inference/multiband.py) and four noise models of increasing richn
       `python studies/09_noise_model.py --add-v4` adds it to the cache
 
 Run 1 (data/noise_model_run1.pkl) used no refine and a 10-sigma outlier width; see
-notes/archive/likelihood.tex for why both were too coarse. Run 2 centred each band on its weighted mean, which
+the lab notebook, Chapter 8, for why both were too coarse. Run 2 centred each band on its weighted mean, which
 outliers pull; bands are now centred on their error-weighted median, for every set
 (`--rerun-outliers`, then `--rerun-others` for the baseline and error-scale sets: mean and median
 differ slightly even without outliers, by about 1 in Lambda).

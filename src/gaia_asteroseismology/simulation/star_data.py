@@ -29,7 +29,7 @@ code               math        meaning
 ``outliers``       —           row-outlier models applied last, recorded
 =================  ==========  ===================================================================
 
-Reference: LaTeX math reference, section "Simulation: light curves" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 3, "What the simulator draws".
 """
 from __future__ import annotations
 

@@ -40,7 +40,7 @@ src/gaia_asteroseismology/   library code, in the order it is used (each part im
   validation/      recovery criteria, parallel Monte Carlo recovery experiments
 studies/           numbered study steps, named by the question they answer; each writes figures and numbers;
                    study_support.py (output paths, quoted numbers, figure style), reference_positions.py
-notes/             LaTeX research notes (+ built PDFs); numbers.tex is generated
+notes/             LaTeX books (model/, lab_notebook/, common/, archive/); numbers.tex is generated
 figures/           every figure used in the notes (PDF + PNG)
 data/              small results; large caches are regenerated (see below)
 ```
@@ -96,24 +96,20 @@ git-ignored. Step 04 reuses `seismo_mc.pkl` and step 06 reuses `hier_cache.pkl` 
 
 ## Notes
 
-Build with `latexmk -pdf <name>.tex` inside `notes/`. Built PDFs are committed.
+Two LaTeX books, sharing a preamble and drawings in `notes/common/`:
 
-1. **`main.tex`**: *Power-spectrum inference with Gaia DR4 sampling.* Covers the scanning law,
-   where and how often stars are observed, the spectral window, and a Fisher forecast for a
-   population spectrum (steps 01–02).
-2. **`seismology.tex`**: *Asteroseismology of individual stars with Gaia DR4.* Covers targets,
-   aliasing vs Δν, periodogram vs GP likelihoods, priors, Δν, systematics and cost (steps 03–04).
-3. **`hierarchical.tex`**: *Hierarchical seismic prior.* Covers the scaling-relation population
-   model with outliers and anchors, the closed-form marginal likelihood, EM vs L-BFGS, and scaling
-   to 10⁹ stars (steps 05–06).
-4. **`misspecification.tex`**: *Misspecification and systematics.* What breaks single-star
-   seismology when the data are richer than the model: error scale, outliers, blends (scan-angle
-   signals), shared drift, other classes, and their interaction with priors; a living document
-   (step 07).
-5. **`likelihood.tex`**: *The single-star likelihood.* A living note that grows with M5: the
-   mathematical structure of the likelihood (linear nuisance terms marginalised by Woodbury, the
-   exact reduction of three bands to one Gaussian process, noise, classes) and the physical
-   motivation of each choice; cost per star (step 08).
+1. **The model and the code** (`notes/model/model.tex`): how the model works now, following the code from the
+   data upwards: overview and conventions, data and Gaia's sampling, signals, noise and systematics, the
+   likelihood, the evidence, the population, the pipeline and its cost. Each chapter ends with the modules
+   that implement it and a review of them.
+2. **The lab notebook** (`notes/lab_notebook/lab_notebook.tex`): how we got here, one chapter per study
+   (01–17): why at the time, what we did, results, discussion, consequences; a chapter of open questions and
+   options; an appendix of every decision and where it came from.
+
+Build with `latexmk -pdf model.tex` in `notes/model/` and `latexmk -pdf lab_notebook.tex` in
+`notes/lab_notebook/` (each reads the other's `.aux` for cross-references, so build both twice after large
+changes). `notes/science_case.tex` stands alone. The old topic notes (`main`, `seismology`, `hierarchical`,
+`misspecification`, `likelihood`, `evidence`, `compression`) are kept, buildable, in `notes/archive/`.
 
 ## Caveats
 

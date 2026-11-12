@@ -18,7 +18,7 @@ code                math        meaning
 ``jitter``          —           added to the kernel diagonal for numerical stability
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Simulation: light curves" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 2, "What the simulator draws".
 """
 from __future__ import annotations
 

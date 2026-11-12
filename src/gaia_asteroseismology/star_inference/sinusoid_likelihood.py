@@ -29,7 +29,7 @@ code                math        meaning
 ``dchi2``           Δχ²         improvement of χ² over the nuisance-only model
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Star inference: likelihoods" (to be written in M6).
+Reference: the lab notebook (notes/lab_notebook), Chapter 3 (studies 03-04).
 """
 from __future__ import annotations
 

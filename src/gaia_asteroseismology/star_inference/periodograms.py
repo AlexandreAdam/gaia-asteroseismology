@@ -26,7 +26,7 @@ code                math        meaning
 ``eps``             —           NUFFT relative precision
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Star inference: spectral analysis" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 1, "The spectral window"; the lab notebook (notes/lab_notebook), Chapter 3.
 """
 from __future__ import annotations
 

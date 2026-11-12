@@ -30,7 +30,7 @@ N, so b/σ(N) grows as √N; its scatter is Monte Carlo noise, which shrinks lik
 widens the error bars. Truth Λ = (0.3, 0.28); N = 20000 stars, 10 realisations.
 
 Cache: data/compression_bias.pkl (--rerun; --quick for a small run). Figures c01 (per star), c02
-(population); numbers \\cb... in notes/numbers.tex; write-up in notes/archive/compression.tex.
+(population); numbers \\cb... in notes/numbers.tex; write-up in the lab notebook (notes/lab_notebook), Chapter 13.
 """
 import pickle
 import sys

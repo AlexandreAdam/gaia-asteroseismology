@@ -23,7 +23,7 @@ code                math        meaning
 ``K``               K           components kept per star
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Population inference" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 6, "The stellar relations"; the lab notebook (notes/lab_notebook), Chapter 4.
 """
 from __future__ import annotations
 

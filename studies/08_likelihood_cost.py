@@ -1,7 +1,7 @@
 """
 Step 8: what does the M5 likelihood cost per star? (M5.1, design M5 D4)
 
-History: the numbers in notes/archive/likelihood.tex ("What it costs") were measured in M5.1 with celerite2
+History: the numbers in the lab notebook, Chapter 7 were measured in M5.1 with celerite2
 on one CPU core, to size the screen-and-refine of D4. M5.4d moved the likelihood to JAX (tinygp) for
 full grids on GPU and retired D4; this script now times the JAX functions (compiled, one evaluation
 at a time, on whatever device JAX has) and is kept runnable, not rerun.
@@ -17,7 +17,7 @@ and turns them into the cost of the two-stage evaluation of design M5 D4:
            "full" (5 x 21 x 6 x 9 x 5, the first guess) and "lean" (3 x 11 x 6 x 5 x 3)
 Budget (M5 Q2): <= 2 s per star on one core.
 
-Figure l01; numbers \\lik... in notes/numbers.tex; write-up in notes/archive/likelihood.tex.
+Figure l01; numbers \\lik... in notes/numbers.tex; write-up in the lab notebook (notes/lab_notebook), Chapter 7.
 """
 import os
 

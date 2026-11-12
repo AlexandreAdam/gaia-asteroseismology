@@ -42,7 +42,7 @@ code                math        meaning
 ``hit_probability`` h           probability that a row inside a bad epoch is shifted
 ==================  ==========  ===================================================================
 
-Reference: LaTeX math reference, section "Simulation: outliers" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 3, "What the simulator draws".
 """
 from __future__ import annotations
 

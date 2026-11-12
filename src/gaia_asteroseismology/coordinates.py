@@ -28,7 +28,7 @@ code                math        meaning
 ``OBLIQUITY_DEG``   ε           obliquity of the ecliptic [deg]
 ==================  ==========  ===============================================================
 
-Reference: LaTeX math reference, section "Sampling" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 1, "Where and how often is a star observed?".
 """
 from __future__ import annotations
 

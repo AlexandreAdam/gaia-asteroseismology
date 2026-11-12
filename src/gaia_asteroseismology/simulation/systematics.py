@@ -64,7 +64,7 @@ code                math         meaning
 ``SkyJitter``       j(û)         jitter as a smooth function of the direction
 ==================  ===========  ==============================================================
 
-Reference: LaTeX math reference, section "Simulation: systematics" (to be written in M6).
+Reference: the model and the code (notes/model), Chapter 3, "What the simulator draws".
 """
 from __future__ import annotations
 
