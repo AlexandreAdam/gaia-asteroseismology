@@ -198,7 +198,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   autoslurm's local profile with a fake `sbatch`, study 17's run goes plan → submit → status → fetch → figures, a
   failed index is found and resubmitted alone, two runs at different code ids coexist, and a dependency mismatch
   stops a run at its first task; then (with your go) E0 and E1 on the cluster.
-- [ ] M5d.3 The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
+- [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
   pytree with padding (exactness test), padded cells, `vmap` over cells and stars, batch sizes from memory.
   Done when padded and unpadded evidences agree to 1e-8 nats, studies 13/17 reproduce, and a batch of stars
   runs on a GPU node.
@@ -235,6 +235,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
 - 2026-11-11: proposed (after the documentation refactor, M6).
 - 2026-11-11: revised with your answers: Slurm arrays, no process pool (D1); resource policy (D10); H200 by
   default; experiments E0–E5; capacity in `cluster_resources.md`.
+- 2026-11-12: M5d.3 on CPU: `star_likelihood` (moved), masks in the solver, Woodbury and EM, `batched_evidence`
+  (pack, class grids of many stars in one call), `analyse_set(batch=)`; equal to one star at a time to 1e-8 nats;
+  8 stars on this laptop's CPU: 92 s batched vs 126 s one at a time.
 - 2026-11-11: the submission layer on autoslurm's Python API (D9) replaces the old list of workarounds (D9 now);
   questions rewritten around autoslurm's version, deploying our code, inputs and caps.
 - 2026-11-11: workflow rewritten with your answers: two layers (tasks without autoslurm; jobs on its API) and

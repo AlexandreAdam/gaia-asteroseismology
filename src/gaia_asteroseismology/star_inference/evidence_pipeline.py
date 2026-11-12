@@ -150,9 +150,11 @@ def analyse_star(lc: LightCurve, source: Source, priors: Callable, instrument: I
 
 def analyse_set(lightcurves: Sequence[LightCurve], sources: Sequence[Source], priors: Callable,
                 instrument: InstrumentModel | None = None, grid: dict | None = None,
-                mode_mass: str = "generator", workers: int = 1) -> list[StarResult]:
+                mode_mass: str = "generator", workers: int = 1, batch: int = 0) -> list[StarResult]:
     """``analyse_star`` for every star, in input order; ``workers`` > 1 runs them in processes. A star
-    whose priors cannot be built gets an error status, like one whose evidences fail."""
+    whose priors cannot be built gets an error status, like one whose evidences fail. ``batch`` > 0
+    evaluates the stars ``batch`` at a time in one compiled call (``batched_evidence``: the GPU path; generator
+    masses only), sorted by size to limit padding; a batch that fails falls back to one star at a time."""
     if len(lightcurves) != len(sources):
         raise ValueError("need one Source per light curve")
     jobs = []
@@ -162,7 +164,11 @@ def analyse_set(lightcurves: Sequence[LightCurve], sources: Sequence[Source], pr
         except Exception as err:
             jobs.append(StarResult(src.source_id, status=f"error: {type(err).__name__}: {err}"))
     todo = [j for j in jobs if isinstance(j, StarJob)]
-    if workers <= 1:
+    if batch > 0:
+        if mode_mass != "generator":
+            raise ValueError("batched evidences use the generator's one-mode masses")
+        done = run_batched(todo, batch)
+    elif workers <= 1:
         done = [run(j) for j in todo]
     else:
         import multiprocessing as mp
@@ -170,6 +176,37 @@ def analyse_set(lightcurves: Sequence[LightCurve], sources: Sequence[Source], pr
             done = pool.map(run, todo, chunksize=1)
     it = iter(done)
     return [next(it) if isinstance(j, StarJob) else j for j in jobs]
+
+
+def run_batched(jobs: Sequence[StarJob], batch: int) -> list[StarResult]:
+    """The evidences of ``jobs`` (in their order), ``batch`` stars per compiled call (``analyse_set``)."""
+    from .batched_evidence import evidences_batch
+    out: dict[int, StarResult] = {}
+    with_priors = [k for k, j in enumerate(jobs) if j.priors is not None]
+    for k, j in enumerate(jobs):
+        if j.priors is None:
+            out[k] = run(j)
+    order = sorted(with_priors, key=lambda k: jobs[k].star.t.size)
+    for i in range(0, len(order), batch):
+        group = order[i:i + batch]
+        t0 = time.time()
+        try:
+            stars = [jobs[k].star for k in group]
+            sol = [jobs[k].priors[0] for k in group]
+            mod = [jobs[k].priors[1] for k in group]
+            grids = evidences_batch(stars, sol, [solar_like_cells(p, **jobs[k].grid.get("solar", {}))
+                                                 for p, k in zip(sol, group, strict=True)],
+                                    mod, [one_mode_cells(jobs[k].star.T, **jobs[k].grid.get("mode", {}))
+                                          for k in group])
+        except Exception:                                      # isolate the failing star
+            for k in group:
+                out[k] = run(jobs[k])
+            continue
+        sec = (time.time() - t0) / len(group)
+        for k, g in zip(group, grids, strict=True):
+            star = jobs[k].star
+            out[k] = StarResult(jobs[k].source_id, g, "ok", sec, int(star.t.size), star.T)
+    return [out[k] for k in range(len(jobs))]
 
 
 def evidence_table(results: Sequence[StarResult]) -> dict:

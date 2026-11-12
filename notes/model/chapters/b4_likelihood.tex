@@ -268,6 +268,13 @@ choices that depend on them are ordinary Python branches, and everything that va
 as a \code{lax.while\_loop}; the excess grid is a \code{vmap}. JAX's 64-bit mode is on whenever the inference
 package is imported.
 
+\paragraph{Many stars in one call.} For a GPU, the per-star constants become inputs: each star is a set of arrays
+padded to a common shape, so one compiled function serves a batch of stars and is mapped over their cells and
+over the stars. The padding changes nothing: padded rows have infinite variance (weight zero) and a zero row of
+$X$; padded columns are zero with prior variance one, so their Woodbury terms cancel; padded transits lie after the
+last real one with a variance of $10^{20}$ in the reduced problem, and their $\log\det$ is subtracted; the EM's
+sums run over the real rows only. Batched and one-star evidences agree to $10^{-8}$ nats.
+
 \begin{codebox}
 \textbf{Modules.} Four, in the order a call goes through them:
 \begin{center}
@@ -282,7 +289,8 @@ module & what it holds \\
 \code{noise\_models} & \code{StarNoise}, \code{JitterPrior}: the provisional excess (Chapter~\ref{ch:b3_noise}) \\
 \code{signal\_models} & each class's kernel; \code{solver\_factory(model, theta, sigma, t, band, ratio)}, which
   turns a variance into a solver \\
-\code{multiband} & \code{MultibandSolver}, Eqs.~\eqref{eq:combine}--\eqref{eq:mbinverse}; \code{transit\_index} \\
+\code{multiband} & \code{MultibandSolver}, Eqs.~\eqref{eq:combine}--\eqref{eq:mbinverse} (with masks for padded
+  rows and transits); \code{transit\_index} \\
 \code{marginal\_likelihood} & the \code{Solver} protocol (\code{apply\_inverse}, \code{log\_det}); \code{GPSolver},
   \code{DiagonalSolver} (the constant class); \code{marginal\_loglike(solver, y, X, prior\_var, diagonal)}, Woodbury,
   returning $\log p$, $M^{-1}b$, $M^{-1}$, $S^{-1}y$ and, when asked, ${\rm diag}\,S^{-1}$ \\

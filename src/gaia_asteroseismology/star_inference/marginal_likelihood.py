@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from typing import NamedTuple, Protocol, runtime_checkable
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from tinygp import GaussianProcess
@@ -82,12 +83,18 @@ class GPSolver:
 
 
 class DiagonalSolver:
-    """C = diag(variance): white noise only (the constant class, and tests)."""
+    """C = diag(variance): white noise only (the constant class, and tests). Padded rows (``mask`` False)
+    have infinite variance and count for nothing."""
 
-    def __init__(self, variance):
+    def __init__(self, variance, mask=None):
         self.variance = jnp.asarray(variance, float)
         self.n = self.variance.shape[0]
-        self.log_det = jnp.sum(jnp.log(self.variance))
+        logv = jnp.log(self.variance)
+        if mask is None:
+            self.log_det = jnp.sum(logv)
+        else:
+            self.log_det = jnp.sum(jnp.where(mask, logv, 0.0))
+            self.n_effective = jnp.sum(mask)
 
     def apply_inverse(self, v):
         v = jnp.asarray(v, float)
@@ -110,6 +117,11 @@ class Marginal(NamedTuple):
     inverse_diag: jnp.ndarray | None = None   # diag (C + XΛXᵀ)⁻¹, when asked for
 
 
+def _n_effective(solver):
+    """Rows that count: all of them, or the real ones of a padded solver (``n_effective``)."""
+    return getattr(solver, "n_effective", solver.n)
+
+
 def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool = False) -> Marginal:
     """log N(y; 0, C + XΛXᵀ) by Woodbury (module docstring); X None means no nuisance terms.
 
@@ -120,7 +132,7 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool =
     diag_ci = jnp.diag(solver.apply_inverse(jnp.eye(solver.n))) if diagonal else None
     if X is None or np.size(X) == 0:
         ciy = solver.apply_inverse(y)
-        ll = -0.5 * (y @ ciy + solver.log_det + solver.n * LOG_2PI)
+        ll = -0.5 * (y @ ciy + solver.log_det + _n_effective(solver) * LOG_2PI)
         return Marginal(ll, jnp.zeros(0), jnp.zeros((0, 0)), ciy, diag_ci)
     X = jnp.asarray(X, float).reshape(solver.n, -1)
     p = X.shape[1]
@@ -133,7 +145,7 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool =
     alpha = jnp.linalg.solve(L, b)
     logdet_M = 2.0 * jnp.sum(jnp.log(jnp.diag(L)))
     ll = -0.5 * (y @ ciy - alpha @ alpha + solver.log_det + logdet_lam + logdet_M
-                 + solver.n * LOG_2PI)
+                 + _n_effective(solver) * LOG_2PI)
     M_inv = jnp.linalg.inv(M)
     beta = M_inv @ b
     if diagonal:
@@ -142,7 +154,10 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool =
 
 
 def _inverse_and_logdet(prior_var, p: int):
-    """Λ⁻¹ and log det Λ; Λ is a per-star constant, checked here (numpy)."""
+    """Λ⁻¹ and log det Λ; Λ is a per-star constant, checked here (numpy), or a traced diagonal (batched stars)."""
+    if isinstance(prior_var, jax.core.Tracer):
+        lam = jnp.broadcast_to(prior_var, (p,))
+        return jnp.diag(1.0 / lam), jnp.sum(jnp.log(lam))
     lam = np.asarray(prior_var, float)
     if lam.ndim == 0:
         lam = np.full(p, float(lam))

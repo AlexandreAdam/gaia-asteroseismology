@@ -9,7 +9,8 @@ A pipeline run is the stage graph
   ``n_stars``, ``seed``, ``overrides`` (fields of ``ChallengeConfig``).
 * ``pipeline_shard``: ``run_pipeline`` on stars ⌊iS/N⌋ … ⌊(i+1)S/N⌋ − 1 of the input (S stars, N indices),
   into ``shard_<i>/``. Config: ``input`` (``{"stage": name}``: that stage's ``lightcurves.h5``; or ``{"path":
-  p}``: a clean-layout file), ``grid`` (the cells' options, as in ``run_pipeline``). The pipeline version is the code id.
+  p}``: a clean-layout file), ``grid`` (the cells' options, as in ``run_pipeline``), ``batch`` (stars per compiled call: the GPU path; 0 one
+  star at a time). The pipeline version is the code id.
 * ``pipeline_merge``: ``merge_pipeline_outputs`` over every shard, in order; fails naming missing shards.
 * ``pipeline_summary``: what travels back: the estimates file, the truth file if there is one, and
   ``summary.json`` (stars per status, seconds per star, class counts).
@@ -86,7 +87,7 @@ def pipeline_shard(ctx):
     stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
     out = run_pipeline(path, ctx.output_dir / f"shard_{ctx.index:04d}", PopulationPriors(),
                        pipeline_version=provenance.code_id(), grid=ctx.config.get("grid", {}),
-                       stars=stars)
+                       stars=stars, batch=int(ctx.config.get("batch", 0)))
     sec = out["star_seconds"]
     return {"n_stars": int(sec.size), "first_star": stars.start,
             "seconds_per_star_median": float(np.median(sec)) if sec.size else None}

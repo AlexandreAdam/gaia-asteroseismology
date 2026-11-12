@@ -61,20 +61,11 @@ from .star_likelihood import StarData, fit_noise
 LOG_2PI = float(np.log(2 * np.pi))
 
 
-def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, newton_steps: int):
-    """(log L_c, û, 1/√H) for one cell (module docstring)."""
-    mu_u = amplitude.mean_log10(mean_at(theta)) * LN10
-    s_u = amplitude.scatter * LN10
-    gamma = None
-    if star.has_outliers:
-        gamma = jax.lax.stop_gradient(
-            fit_noise(solver_factory(model, theta, jnp.exp(mu_u), star.t, star.band, star.ratio),
-                      star.y, star.sigma, star.band, star.noise, star.instrument, t=star.t,
-                      X=star.X, prior_var=star.prior_var).gamma)
-
+def laplace_in_u(loglike, mu_u, s_u, newton_steps: int):
+    """(log L, û, 1/√H) of g(u) = loglike(u) + log N(u; μ_u, s_u²) by Laplace (module docstring): Newton steps from
+    the prior's centre, each clipped to ±1, with g' and g'' by forward-mode derivatives."""
     def g(u):
-        return (star.loglike(model, theta, jnp.exp(u), gamma)
-                - 0.5 * ((u - mu_u) / s_u) ** 2 - jnp.log(s_u) - 0.5 * LOG_2PI)
+        return loglike(u) - 0.5 * ((u - mu_u) / s_u) ** 2 - jnp.log(s_u) - 0.5 * LOG_2PI
 
     def d1(u):
         return jax.jvp(g, (u,), (jnp.ones_like(u),))[1]
@@ -91,6 +82,19 @@ def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, n
     u = jax.lax.fori_loop(0, newton_steps, newton, jnp.asarray(mu_u, float))
     H = jnp.maximum(-d1d2(u)[1], h_min)
     return g(u) + 0.5 * (LOG_2PI - jnp.log(H)), jnp.exp(u), 1.0 / jnp.sqrt(H)
+
+
+def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, newton_steps: int):
+    """(log L_c, û, 1/√H) for one cell (module docstring)."""
+    mu_u = amplitude.mean_log10(mean_at(theta)) * LN10
+    s_u = amplitude.scatter * LN10
+    gamma = None
+    if star.has_outliers:
+        gamma = jax.lax.stop_gradient(
+            fit_noise(solver_factory(model, theta, jnp.exp(mu_u), star.t, star.band, star.ratio),
+                      star.y, star.sigma, star.band, star.noise, star.instrument, t=star.t,
+                      X=star.X, prior_var=star.prior_var).gamma)
+    return laplace_in_u(lambda u: star.loglike(model, theta, jnp.exp(u), gamma), mu_u, s_u, newton_steps)
 
 
 def class_grid(star: StarData, class_name: str, cells: Cells, amplitude: AmplitudePrior,

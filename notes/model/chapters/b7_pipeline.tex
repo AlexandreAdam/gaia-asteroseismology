@@ -19,8 +19,10 @@ For each star, from its light curve and its Gaia \code{Source}:
 \item \textbf{Evidences.} One \code{LikelihoodGrid} per class: constant, one mode, solar-like
   (Chapter~\ref{ch:b5_evidence}).
 \end{enumerate}
-Steps 1--4 are cheap and run in the calling process, producing plain, picklable data (\code{StarJob}); step 5 runs
-in worker processes, one JAX compilation per star (a star's constants are baked in). A star that fails is returned
+Steps 1--4 are cheap and run in the calling process, producing plain, picklable data (\code{StarJob}). Step 5 runs
+either one star at a time (one JAX compilation per star, its constants baked in; optionally in worker processes)
+or, with \code{batch} $>0$, a batch of stars in one compiled call (the stars sorted by size, padded to a common
+shape: the GPU path, Chapter~\ref{ch:b4_likelihood}); a batch that fails is rerun one star at a time. A star that fails is returned
 with its error as status, and the set goes on. Results come back in input order.
 
 \section{The outputs}\label{sec:outputs}

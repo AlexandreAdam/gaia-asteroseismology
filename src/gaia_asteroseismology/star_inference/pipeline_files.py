@@ -260,14 +260,15 @@ def merge_pipeline_outputs(shard_dirs: Sequence, out_dir, *, log_class_weights: 
 
 def run_pipeline(lightcurve_path, out_dir, priors, *, pipeline_version: str = "unknown", workers: int = 1,
                  grid: Mapping | None = None, instrument=None, log_class_weights: Mapping | None = None,
-                 stars: slice | None = None) -> dict:
+                 stars: slice | None = None, batch: int = 0) -> dict:
     """Light-curve file → estimates and likelihood files in ``out_dir`` (module docstring). Returns the
     paths, the results, and the seconds spent per star."""
     import time
     t0 = time.time()
     lcf = read_lightcurves(lightcurve_path, stars=stars)
     lcs, sources = list(lcf.lightcurves), list(lcf.sources)
-    results = analyse_set(lcs, sources, priors, instrument=instrument, grid=dict(grid or {}), workers=workers)
+    results = analyse_set(lcs, sources, priors, instrument=instrument, grid=dict(grid or {}), workers=workers,
+                          batch=batch)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     digest = sha256(lightcurve_path)
