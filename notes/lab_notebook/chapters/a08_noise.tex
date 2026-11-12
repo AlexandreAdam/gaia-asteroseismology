@@ -9,3 +9,115 @@ Do error scale, jitter and the outlier mixture undo misdescribed noise?
 \end{itemize}
 \textbf{Studies:} 09
 \end{todo}
+
+% moved from chapter B3 (M6.2): archive/likelihood.tex §6.3--6.4, verbatim; edited when this chapter is written
+\subsection{Does it work? Study 09}\label{sec:noise_results}
+Study~09 re-analyses the self-challenge sets of the misspecification study (the baseline, four
+error-scale doses, four outlier-rate doses; \misNStar\ stars each, 80\% solar-like, 20\% constant) with the
+three bands together and three noise models: \emph{V0} Gaussian with the reported errors, \emph{V2} a
+relative excess $\eta$ marginalised (standing in for the error scale), \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
+$o_j=\max(10\sigma_j,0.3)$). In all three the template's amplitude is free (marginalised on a log grid),
+and the template is compared with a constant star under the \emph{same} noise model,
+\begin{equation}
+\Lambda=\log p(y\mid\text{template, best }\numax)-\log p(y\mid\text{constant}).
+\end{equation}
+The evaluation has the two stages of the M5 design: a screen over the frequency grid with coarse jitter and
+amplitude grids, then a refine at the best frequency with fine ones (jitter in steps of $0.125$, amplitude in
+steps of $2^{1/4}$); for V3, one EM at the best coarse point, then $\gamma$ held fixed over the fine grids.
+A star is \emph{claimed to oscillate} when $\Lambda>3$, an evidence ratio of about 20.
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{How the studies report results}]
+Every set mixes stars that oscillate (solar-like, 80\%) and stars that do not (constant, 20\%). Four
+numbers answer four questions, each with its denominator:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{false alarms}: of the stars that do \emph{not} oscillate, the fraction claimed to oscillate.
+  \emph{Does the method invent oscillations?} Ideally 0.
+\item \textbf{missed}: of the stars that oscillate, the fraction \emph{not} claimed. \emph{Does it miss real
+  ones?} Some are missed honestly: their modes are below the noise.
+\item \textbf{$\numax$ right}: of the stars that oscillate, the fraction whose best $\hat\nu_{\max}$ is within
+  $\max(1.5\Delta\nu,\,2/T)$ of the truth. \emph{Is $\numax$ right?}
+\item \textbf{$\numax$ bias}: over the stars that oscillate, the median of $\log_{10}(\hat\nu_{\max}/\numax)$
+  in dex, with its 16--84\% range in brackets. \emph{Is $\numax$ pushed one way?} $+0.3$ dex is a factor 2
+  too high. The median says where most stars land; the range shows the minority on a wrong peak.
+\end{itemize}
+Tables give counts (``3/63 (5\%)''); figures show the same four numbers in a $2\times2$ layout.
+\end{tcolorbox}
+
+\paragraph{Reading the baseline.} Even with no misspecification the median bias is zero but the 16\%
+point is near $-0.65$ dex: about a third of the oscillators are found on a lower-frequency peak, a window
+alias or granulation (``$\numax$ right'' is \noiseRightRelBase\%). That is the starting point every dose is
+compared with.
+
+\begin{table}[!htbp]
+\centering
+\small
+\input{../tables/noise_model_scale.tex}
+\caption{Study 09, the error-scale doses (errors $s$ times larger than reported); $\Lambda>3$.}
+\label{tab:noisescale}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\small
+\input{../tables/noise_model_outliers.tex}
+\caption{Study 09, the outlier-rate doses; $\Lambda>3$.}
+\label{tab:noiseout}
+\end{table}
+
+With the excess and the mixture, false alarms stay at 0--5\% at every dose (\noiseAlarmMixBase\% at the
+baseline), and the median $\numax$ bias stays at about $-0.01$ dex. The Gaussian model fails in the way the
+bias column makes plain: at 2\% outliers it raises false alarms to \noiseAlarmGaussOutC\% and pushes
+$\numax$ up by \noiseBiasGaussOutC\ dex, only \noiseRightGaussOutC\% right; with errors twice the reported
+ones the bias is \noiseBiasGaussScaleD\ dex. It ``found'' oscillations at high frequency because the
+unmodelled noise is white, and white noise looks like power at every frequency. With the noise modelled, more
+oscillators are missed when the errors are twice the reported ones (\noiseMissedMixScaleD\%, against
+\noiseMissedMixBase\% at the baseline): that is the honest loss of signal-to-noise, not a failure.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{n01_noise_model_scale.pdf}
+\caption{Study 09, against the error scale: false alarms, missed oscillators, $\numax$ right and $\numax$
+bias (median, band: 16--84\%), for the three noise models; $\Lambda>3$.}
+\label{fig:noisescale}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{n02_noise_model_outliers.pdf}
+\caption{Study 09, against the outlier rate; as Fig.~\ref{fig:noisescale}.}
+\label{fig:noiseout}
+\end{figure}
+
+\subsection{Three lessons from the runs that failed}
+The table above is the third run. The first two did not reach the baseline, and why is worth keeping.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A nuisance parameter needs a fine grid where the decision is made.} With the jitter on four values
+  ($\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between two grid points. The constant
+  model could not match the variance; the template's free amplitude filled the gap, and false alarms stayed
+  at 30--45\%. The fine grid of the refine removed it. A grid coarser than the posterior of a nuisance
+  parameter acts as a misspecification of its own.
+\item \textbf{Outliers come back through any step that is not robust.} The second run still had 34--70\%
+  false alarms on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
+  70 nats at its lowest frequency: each band had been centred on its weighted mean, which a single foreign flux
+  with a small error drags. The three bands then disagreed by constant offsets that the constant model cannot
+  absorb and the slowest template mode partly can. Centring on the error-weighted median fixed it. The pipeline
+  will not centre at all: per-band offsets become nuisance columns marginalised in every class (M5.3), which is
+  robust by construction because the outlier mixture acts on the same fit.
+\item \textbf{With marginalised noise, calibrate detection on evidence, not on a percentile.} Study~07 set its
+  threshold at the 95th percentile of the baseline's constant stars. With the noise marginalised, that null
+  distribution is narrow and centred near $\Lambda\approx-4$, so the percentile falls at $\Lambda\approx$
+  $-0.8$: a star claimed to oscillate when the template was merely not much worse than a constant, and
+  two nats of shift flipped many stars. An evidence threshold ($\Lambda>3$) is stable; in the full pipeline it
+  is replaced by class probabilities (M5.4, M5b).
+\end{enumerate}
+
+\paragraph{The outlier width.} Raising the floor of the outlier width from $0.3$ to $3$ (in relative flux) made
+no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is that the
+component is much broader than the noise, not its exact width.
+
+\paragraph{What the variants were standing in for.} V2 and V3 marginalise a per-star \emph{relative} excess
+$\eta$, which on these multiplicative doses plays the role of the error scale $s_b$; the first run also tried an
+additive excess, which did worse here (at errors $\times2$, 30\% false alarms against 93\% at the percentile
+threshold). In the final model both roles move to the instrument: $s_b$ (relative) and $j(\Omega,G)$ (additive),
+fitted from all stars in M5b. What study 09 establishes is that once the noise variance is right, by whatever
+means, the doses come back to the baseline.

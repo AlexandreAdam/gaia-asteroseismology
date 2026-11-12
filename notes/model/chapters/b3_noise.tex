@@ -1,21 +1,213 @@
 \chapter{Noise and systematics}\label{ch:b3_noise}
 
-\begin{todo}
-The instrument level (error scale, jitter, outliers, drift, bad epochs) and the object level (band and FoV offsets, blends); how the simulator draws them.
+Everything in a star's data other than its signal: the last two terms of Eq.~\eqref{eq:data}, the linear
+columns $x_{nj}\T\beta_n$ and the noise $\epsilon_{nj}$. This chapter says what each term is, at which level
+it lives, how it enters one star's likelihood and how the simulator draws it. How the likelihood is computed
+with them (Woodbury, the outlier EM) is Chapter~\ref{ch:b4_likelihood}; why each choice was made is in the lab
+notebook (the noise model, study 09; blends, study 10; drift, study 11).
 
-\textbf{Moves in:}
-\begin{itemize}[leftmargin=*, itemsep=0pt]
-\item likelihood §3 (two levels), §6 (noise: the model), §7 (blend columns as built), §8 (object columns, why no per-star drift)
-\item misspecification §2.3 (the components)
-\item design M4 (simulator systematics)
+\section{Two levels: the instrument and the object}\label{sec:levels}
+
+Every term other than the signal belongs to one of two levels, and the level decides how the term enters a
+star's likelihood.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+& \textbf{instrument level} & \textbf{object level} \\
+\midrule
+what it is & a property of Gaia at a given time, shared by every star observed then & a property of this star alone \\
+terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; jitter $j(\Omega,G)$ (a constant or a sky and magnitude map); outlier rate $\epsilon$ and width $o$ & reference flux per band; residual FoV offset; blend scan-angle harmonics; excess noise $x$ (\emph{provisional}) \\
+constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
+in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
+in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
+fitted & with the population (Chapter~\ref{ch:b6_population}) & per star (Chapters~\ref{ch:b4_likelihood}--\ref{ch:b5_evidence}) \\
+code & \code{star\_inference/instrument\_model} & \code{star\_inference/object\_nuisance} (columns), \code{noise\_models.StarNoise} (excess) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+In the joint distribution of Eq.~\eqref{eq:joint} this is the split between $\Phi$ (outside the plate over
+stars) and $\theta_n$ (inside it). One star's likelihood is $p(D_n\mid\theta_n,\Phi)$ with $\Phi$ held at its
+current estimate. The population fit alternates: given $\Phi$, each star's object terms are marginalised;
+given all stars' likelihoods, $\Phi$ is updated.
+
+\begin{physics}
+Why the distinction matters. An instrument term is the same error for every star observed at the same
+time: a decontamination shifts every zero point, a calibration drift moves every flux. Fitted per star, it
+is degenerate with each star's own variability (a slow drift looks like red noise), it wastes each star's
+data re-learning the same curve, and it can absorb real long-period signal. Fitted once from all stars, it is
+known almost exactly and costs each star nothing. An object term is the opposite: a companion's flux,
+separation and orientation belong to one star, so only that star's data (and Gaia's image diagnostics of
+that star) constrain them.
+\end{physics}
+
+\section{The instrument level}\label{sec:instrument}
+
+\subsection{Error scale and jitter}
+The reported error $\sigma_j$ of row $j$ is replaced by a variance with an instrument part and, possibly, an
+object part:
+\begin{equation}
+v_j=\underbrace{s_b^2\sigma_j^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2\ \text{or}\ \eta^2\sigma_j^2}_{\text{object, provisional}}.
+\label{eq:jitter}
+\end{equation}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item $s_b$, the \textbf{error scale} per band: the reported errors are right in shape (brighter is better, BP
+  and RP worse than G) but wrong in scale. Shared by all stars.
+\item $j(\Omega,G)$, the \textbf{jitter}: a white-noise floor that does not shrink with the photon count
+  (calibration residuals, flat-field and attitude errors), which matters most for bright stars and depends on
+  where a star is (scanning-law coverage, crowding) and how bright it is. Shared by all stars at the same
+  position and magnitude: a constant, or a smooth map over the sky, in effect a map of data quality.
 \end{itemize}
-\textbf{Code:} simulation/photometric\_noise, systematics, outliers; star\_inference/instrument\_model, noise\_models, object\_nuisance
-\end{todo}
+Until the population fit estimates them, $s_b=1$ and $j=0$.
 
-% moved from misspecification.tex §2.3 via chapter B0 (M6.2); edited when this chapter is written
-\section*{Moved in: the simulator's components (study 07's description)}
+\begin{physics}
+Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise
+variance only to $\approx\sqrt{2/70}\approx17\%$, and that variance is partly degenerate with the whitest part
+of its own signal. A floor shared by every star at the same place and magnitude is measured by thousands of
+stars at once, essentially exactly, and costs each of them nothing: the same argument as for the drift.
+\end{physics}
 
-\paragraph{S1, field-of-view offsets.} $o_{n,f}\sim\N(0,\sigma_o^2)$ for $f\in\{1,2\}$: the two
+\paragraph{The per-star excess (provisional, off by default).} An object-level excess, additive $x$ or
+relative $\eta$, would carry what is specific to one star: a neighbour the blend columns miss, flicker that
+looks white at Gaia's cadence, a bad reference flux. It is marginalised on a grid with a half-normal prior of
+scale $\tau$,
+\begin{equation}
+p(y)=\sum_k \pi_k\,p(y\mid x_k),\qquad \pi_k\propto e^{-x_k^2/2\tau^2}.
+\end{equation}
+In studies 09--11 it stood in for the error scale, an instrument term. Whether it is still needed once $s_b$ and
+$j(\Omega,G)$ are calibrated, and what it costs when they are miscalibrated, is open (PLAN.md, DP15: the
+miscalibration study).
+
+\paragraph{The signal's amplitude is always free.} Every class's amplitude is a parameter of the class,
+integrated over with the others (Chapter~\ref{ch:b5_evidence}). The likelihood itself then decides how to split
+the variance: white excess goes to the noise terms (it has no frequency structure), structured excess to the
+signal. A plug-in amplitude would hand any unmodelled white noise to the modes.
+
+\subsection{Outliers}
+Each row is good or an outlier,
+\begin{equation}
+e_j\sim(1-\epsilon_j)\,\N(0,v_j)+\epsilon_j\,\N(0,v_j+o_j^2),\qquad o_j=\max(k\sigma_j,\,o_{\min}),
+\label{eq:outliers}
+\end{equation}
+with $\epsilon_j$ the outlier rate and $k$ the outlier width in units of the reported error ($k=10$). The rate
+is a population node: $0$ by default until the population fit estimates it. The outlier component is a broad
+Gaussian rather than a uniform: it is smooth, its width is a physical parameter, and it bounds the pull of a
+spike to a logarithmic growth. What matters is that it is much broader than the noise, not its exact width.
+The sum over the $2^n$ good/outlier configurations is replaced by an EM over Gaussian problems
+(Chapter~\ref{ch:b4_likelihood}).
+
+\paragraph{Shared bad epochs.} A calibration problem can hit every star observed in a time window
+$[t_0,t_1]$. Inside such a window a row's outlier rate is raised from $\epsilon$ to $\epsilon_{\rm bad}$ ($0.5$
+by default), for every star. The windows are instrument terms, found from all stars.
+
+\subsection{Calibration drift}
+One curve per band, $d_b(t)$, the same for every star, subtracted from the rows before anything else:
+\begin{equation}
+y_{bj}\leftarrow y_{bj}-d_b(t_j).
+\end{equation}
+It is an input, not a per-star column.
+
+\begin{physics}
+A calibration drift is the same curve in every star observed at the same time. For one star it is
+degenerate with intrinsic long-period variability; for $10^8$ stars it is pinned down almost exactly,
+because each star samples it at different epochs and the stars' own signals are independent. A drift with
+timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$ independent stretches; to remove it, a star would
+need about that many basis terms per band, and its own long-period variability lives in exactly the same
+space. A per-star cosine basis with $M=8$ terms per band removes slow drifts ($\gtrsim500$\,d) but only part of
+faster ones (study 11 in the lab notebook). It is kept in the code as an optional diagnostic, off by default.
+\end{physics}
+
+\begin{codebox}
+\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, drift,
+bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
+callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift;
+\code{error\_variance} gives $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)}
+gives $\epsilon_j$, raised inside shared bad epochs. Defaults are neutral (no drift, $s_b=1$, $j=0$, no outliers).
+\code{tests/test\_instrument\_model.py}.
+\end{codebox}
+
+\section{The object level: the columns of every star}\label{sec:fullnuisance}
+
+The object-level systematics are linear in their coefficients, so they enter as columns of a design matrix
+with Gaussian priors on their weights, marginalised exactly (Woodbury, Chapter~\ref{ch:b4_likelihood}). Every
+class (constant, one mode, solar-like) carries the same columns, so that their evidences compare like with
+like (DP9):
+\begin{equation}
+X=\big[\underbrace{X_{\rm band}}_{3}\ \big|\ \underbrace{X_{\rm FoV}}_{3}\ \big|\ \underbrace{X_{\rm blend}}_{36}\big],
+\end{equation}
+42 columns for a star with three bands and both fields of view.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Band offsets} $\mathbf 1[b_j=b]$, prior $0.05$. The reference flux of each band is
+  uncertain at that level; marginalising the offset replaces any centring of the data, which outliers would
+  drag (lesson 2 of study 09).
+\item \textbf{Field-of-view offsets} $\mathbf 1[f_j=2,\,b_j=b]$, prior $2\times10^{-3}$: the second
+  telescope's offset from the first, per band (the first is absorbed by the band offset).
+\item \textbf{Blend harmonics}, $K=3$ per field of view and band (below).
+\end{itemize}
+
+\subsection{Blends}\label{sec:blends}
+A companion inside Gaia's window enters it by a fraction that depends on the scan direction. That fraction is
+even and $\pi$-periodic in $\psi-\theta$ (Sec.~\ref{sec:simnoise}), so the flux excess is a harmonic series in
+$2\psi$, linear in its coefficients:
+\begin{equation}
+\Delta_{\rm S2}(\psi_j,f_j,b_j)=\sum_{k=1}^{K}\big[A_{f_jb_jk}\cos2k\psi_j+B_{f_jb_jk}\sin2k\psi_j\big],
+\qquad A,B\sim\N(0,\tau_n^2).
+\label{eq:blendcols}
+\end{equation}
+The scanning law turns this signal into false peaks at $f_{\rm prec}\pm n$/yr and $2f_{\rm prec}\pm n$/yr, inside
+our $\numax$ range, even when the companion carries only 2\% of the flux. Every star carries the columns; the
+prior scale is
+\begin{equation}
+\tau_n=\max\big(\tau_0,\ \kappa\,A_{{\rm IPD},n}\big),\qquad \tau_0=0.03,\ \kappa=0.3,
+\end{equation}
+with $A_{\rm IPD}$ the star's \code{ipd\_gof\_harmonic\_amplitude}: broad by default, wider when Gaia's image
+fit sees structure. $\tau_0$ and $\kappa$ are population hyperparameters; the values here are starting points.
+
+\begin{physics}
+What the image diagnostics measure. For each source, Gaia publishes how the goodness of fit of its image
+model varies with the scan direction (\code{ipd\_gof\_harmonic\_amplitude} and its phase, the position angle of
+a pair modulo $180^\circ$), the fraction of windows with a second peak (\code{ipd\_frac\_multi\_peak}), and the
+astrometric RUWE. A large harmonic amplitude is the image-level signature of exactly the mechanism of
+Eq.~\eqref{eq:blendcols}. How faint a companion they catch is not known, which is why they widen the prior
+rather than switch the columns on.
+\end{physics}
+
+\begin{physics}
+Why the prior scale matters. Each column costs $\tfrac12\log(\tau^2/v_{\rm post})$ when unused and can absorb a
+signal only up to a few $\tau$. For the simulator's window model the harmonic amplitudes come out at about
+$0.1q$ for a flux ratio $q$: $\sim5\times10^{-3}$ for $q=0.05$, $\sim3\times10^{-2}$ for $q=0.3$, right at
+$\tau_0$. The prior scale is a physical statement about how strong a blend can be; a single value cannot be
+right for all companions, hence a scale that grows with the diagnostics. The price of the columns falls on
+clean stars: they have power at the scanning-law frequencies, absorb part of any real signal there and charge
+an Occam factor everywhere.
+\end{physics}
+
+\begin{codebox}
+\code{star\_inference/object\_nuisance.py}: \code{Columns} (the matrix, prior variances, names; added with
+\code{+}), \code{band\_offsets}, \code{fov\_offsets}, \code{scan\_harmonics}, \code{blend\_prior\_scale} and
+\code{standard\_nuisance}, the 42 columns; \code{drift\_basis} is the optional per-star diagnostic.
+\code{evidence\_pipeline.star\_data} builds them when the field of view and scan angle are known.
+\code{tests/test\_object\_nuisance.py}: the simulator's blend signal lies exactly in the column space, the columns
+absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with their prior, a slow
+drift is captured by the basis.
+\end{codebox}
+
+\section{What the simulator draws}\label{sec:simnoise}
+
+The simulator draws every term above, and some the inference does not model, so that the inference can be
+tested against them. Systematics are functions of what the instrument was doing at a transit (field of view,
+scan angle, time, band), never of a frequency: the spurious periods come out of the scanning law by themselves.
+In the order they are applied:
+
+\paragraph{Reported errors.} \code{photometric\_noise.per\_transit\_error}: an illustrative $\sigma_G(G)$,
+\begin{equation}
+\sigma_G=\sqrt{0.002^2+\big(0.003\cdot10^{0.2(G-15)}\big)^2+\big(0.0015\cdot10^{0.4(G-17)}\big)^2}\ \text{mag},
+\end{equation}
+about 2\,mmag at $G\le13$; to be replaced by the empirical DR3/DR4 errors.
+
+\paragraph{S1, field-of-view offsets.} $o_{n,f}\sim\N(0,\sigma_o^2)$ for $f\in\{1,2\}$, per band: the two
 telescopes disagree by a constant.
 
 \paragraph{S2, blends.} A companion at separation $\rho$, position angle $\theta$ and flux ratio $q$
@@ -30,10 +222,11 @@ which is even and $\pi$-periodic in $\psi-\theta$, hence
 \Delta_{\rm S2}(\psi,f)=m_f\sum_{k=1}^{3}a_k\cos 2k(\psi-\theta),\qquad
 a_k=\frac{2}{\pi}\int_0^\pi F(\psi')\cos 2k\psi'\,\dd\psi',
 \end{equation}
-with a per-telescope multiplier $m_f$ (here $m_1=1$, $m_2\sim\mathcal{U}(0.7,1.3)$). The mean
-$a_0$ only brightens the star and is dropped. Nominal: $\rho\sim\mathcal{U}(0.1'',0.5'')$,
-$q\sim\mathcal{U}(0.05,0.5)$, $\theta\sim\mathcal{U}(0,\pi)$. This follows the mechanism identified
-by Holl et al.\ (2023) for DR3's spurious periods; its amplitudes are not yet fitted to data.
+with a per-telescope multiplier $m_f$ ($m_1=1$, $m_2\sim\mathcal{U}(0.7,1.3)$). The mean $a_0$ only brightens
+the star and is dropped. Nominal: $\rho\sim\mathcal{U}(0.1'',0.5'')$, $q\sim\mathcal{U}(0.05,0.5)$,
+$\theta\sim\mathcal{U}(0,\pi)$. This follows the mechanism identified by Holl et al.\ (2023) for DR3's spurious
+periods; its amplitudes are not yet fitted to data. The inference's columns span this signal exactly (with
+$m_f$ absorbed by separate coefficients per field of view).
 
 \paragraph{S3, shared calibration drift.} One curve for all stars,
 $d(t)=g(t)+\sum_{e}h_e\,\mathbf{1}[t\ge t_e]$, with $g$ a Gaussian process with an SHO kernel of
@@ -45,518 +238,64 @@ ends of the DR3 photometry gaps longer than 2\,d (decontaminations, refocusing).
 \sigma^{\rm true}_{nj}=\sqrt{s^2\sigma_{nj}^2+j^2},\qquad
 \varepsilon_{nj}\sim\begin{cases}\N(0,1)&\nu=\infty\\ t_\nu&\nu<\infty\end{cases}.
 \end{equation}
-We separate a \emph{scale} ($s>1$, Gaussian) from \emph{tails} ($t_\nu$ with $s=\sqrt{(\nu-2)/\nu}$,
-which keeps the variance equal to $\sigma_{nj}^2$ so that only the shape changes).
+A \emph{scale} ($s>1$, Gaussian) is separate from \emph{tails} ($t_\nu$ with $s=\sqrt{(\nu-2)/\nu}$, which keeps
+the variance equal to $\sigma_{nj}^2$ so that only the shape changes). \code{SkyJitter} makes $j$ a smooth function
+of the direction, $j(\hat u)=j_0\,e^{a f(\hat u)}/\langle e^{af}\rangle$ with $f$ a random combination of the
+degree $\le2$ polynomials in $\hat u$, for tests of a jitter map.
 
 \paragraph{Row outliers.} Each row is replaced with probability $\epsilon$ by a spike
 ($y+s_{\rm sp}|t_3|\sigma$, positive with probability 0.8, $s_{\rm sp}=10$), a scaled value
 ($(1+y)k-1$, $k\sim\mathcal{U}(0.7,1.3)$) or a foreign source ($10^{-0.4\Delta m}-1$,
-$\Delta m\sim\N(0,2^2)$), with weights 0.6, 0.2, 0.2.
+$\Delta m\sim\N(0,2^2)$), with weights 0.6, 0.2, 0.2. Every outlier is recorded in the truth file; none is
+flagged.
 
 \paragraph{Shared bad epochs.} $C$ windows of half width $w=0.5$\,d at random times, each shifting
 every row inside by $\delta_c\sim\N(0,0.05^2)$, for all stars.
 
-% M6.2 step 1 (move): archive/likelihood.tex §3, verbatim
-\section{Two levels: the instrument and the object}\label{sec:levels}
+\paragraph{Where the simulator and the inference differ, on purpose.} Heavy tails ($t_\nu$) and the three outlier
+mechanisms are drawn but modelled only by the broad Gaussian of Eq.~\eqref{eq:outliers}; a bad epoch shifts rows
+by a common $\delta_c$, which the inference sees as raised outlier rates. These are the misspecifications the
+model is tested against.
 
-Every term of Eqs.~\ref{eq:target}--\ref{eq:noise} other than the signal belongs to one of two levels,
-and the level decides how the term enters a star's likelihood.
-
+\begin{codebox}
+\textbf{Modules.} The two levels are explicit in the inference, not in the simulator:
 \begin{center}
 \small
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X l}
 \toprule
-& \textbf{instrument level} & \textbf{object level} \\
+module & what it holds & level \\
 \midrule
-what it is & a property of Gaia at a given time, shared by every star observed then & a property of this star alone \\
-terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; jitter $j(\Omega,G)$ (a constant or a sky and magnitude map); outlier rate $\epsilon$ and width $o$ & reference flux per band; blend scan-angle harmonics; residual FoV offset; excess noise $x$ (\emph{provisional}) \\
-constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
-in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
-in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
-fitted & M5b, from per-star likelihoods & M5, per star \\
-code & \code{star\_inference/instrument\_model.py}: \code{InstrumentModel} & \code{star\_inference/object\_nuisance.py} (columns), \code{noise\_models.StarNoise} (jitter) \\
+\code{simulation/photometric\_noise} & $\sigma_G(G)$, the reported errors & --- \\
+\code{simulation/systematics} & S1 \code{FieldOfViewOffset}, S2 \code{ScanAngleSignal} (\code{window\_fraction}), S3
+\code{SharedDrift}, S4 \code{ErrorModel}, \code{SkyJitter} & both \\
+\code{simulation/outliers} & \code{RowOutliers}, \code{EpochClusters}, the record \code{Outliers} & both \\
+\code{star\_inference/instrument\_model} & \code{InstrumentModel}: the inputs $s_b$, $j$, $\epsilon$, $o$, $d_b$, bad epochs & instrument \\
+\code{star\_inference/object\_nuisance} & the 42 columns and their priors; the drift diagnostic & object \\
+\code{star\_inference/noise\_models} & \code{StarNoise}, the provisional excess; the outlier EM (\code{fit\_noise}, Chapter~\ref{ch:b4_likelihood}) & object, algorithm \\
 \bottomrule
 \end{tabularx}
 \end{center}
+\code{fit\_noise} takes both levels: the instrument's terms as an \code{InstrumentModel}, the object's as columns
+and a \code{StarNoise}.
 
-In the graph of the misspecification note this is the split between $\Phi$ (outside the plate over stars)
-and $\theta_n$ (inside it), so the joint distribution is
-\begin{equation}
-p(\Psi,\Phi,\Theta,D)=p(\Psi)\,p(\Phi)\prod_n p(\theta_n\mid\Psi)\,p(D_n\mid\theta_n,\Phi),
-\end{equation}
-and one star's likelihood is $p(D_n\mid\theta_n,\Phi)$ with $\Phi$ held at its current estimate. The
-population fit of M5b alternates: given $\Phi$, each star's object terms are marginalised (M5); given
-all stars' likelihoods, $\Phi$ is updated.
+\textbf{Tests.} \code{test\_systematics}, \code{test\_outliers} (simulator); \code{test\_instrument\_model},
+\code{test\_object\_nuisance}, \code{test\_noise\_models} (inference). Moving the instrument terms into their own
+object reproduced studies 09--11 exactly ($|\Delta\Lambda|<10^{-12}$).
 
-\begin{physics}
-Why the distinction matters. An instrument term is the same error for every star observed at the same
-time: a decontamination shifts every zero point, a calibration drift moves every flux. Fitted per star, it
-is degenerate with each star's own variability (a slow drift looks like red noise), it wastes each star's
-data re-learning the same curve, and it can absorb real long-period signal. Fitted once from all stars, it is
-known almost exactly and costs each star nothing. An object term is the opposite: a companion's flux,
-separation and orientation belong to one star, so only that star's data (and Gaia's image diagnostics of
-that star) constrain them. Study~11 (Sec.~\ref{sec:fullnuisance}) is the measured version of this
-argument for the drift.
-\end{physics}
-
-\begin{codebox}
-\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, drift,
-bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
-callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift; \code{error\_variance} gives
-$s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)} gives $\epsilon_j$, raised
-inside shared bad epochs (a calibration problem that hits every star then). Defaults are neutral (no drift,
-$s_b=1$, no outliers) until M5b provides estimates. The object side is \code{object\_nuisance} (columns) and
-\code{StarNoise} (the provisional excess); \code{fit\_noise(make\_solver, y, sigma, band, star, instrument, t, X,
-position, G, ...)} takes
-both. Moving the instrument terms into their own object reproduced studies 09--11 exactly ($|\Delta\Lambda|<
-10^{-12}$). \code{tests/test\_instrument\_model.py}.
-\end{codebox}
-
-
-
-% M6.2 step 1 (move): archive/likelihood.tex §6-8, verbatim
-\section{The noise}\label{sec:noise}
-
-\subsection{Error scale, jitter, and a per-star excess}
-The reported error $\sigma_j$ of row $j$ is replaced by a variance with an instrument part and, possibly, an
-object part:
-\begin{equation}
-v_j=\underbrace{s_b^2\sigma_j^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2\ \text{or}\ \eta^2\sigma_j^2}_{\text{object, provisional}}.
-\label{eq:jitter}
-\end{equation}
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item $s_b$, the \textbf{error scale} per band: the reported errors are right in shape (brighter is better, BP
-  and RP worse than G) but wrong in scale. Shared by all stars.
-\item $j(\Omega,G)$, the \textbf{jitter}: a white-noise floor that does not shrink with the photon count
-  (calibration residuals, flat-field and attitude errors), which matters most for bright stars and depends on
-  where a star is (scanning-law coverage, crowding) and how bright it is. Shared by all stars at the same
-  position and magnitude: a constant, or a smooth map over the sky, in effect a map of data quality.
-\item $x$ (additive) or $\eta$ (relative), a per-star \textbf{excess}: what is specific to one star (a neighbour
-  the blend columns miss, flicker that looks white at Gaia's cadence, a bad reference flux). Marginalised on a
-  grid with a half-normal prior of scale $\tau$,
-  \begin{equation}
-  p(y)=\sum_k \pi_k\,p(y\mid x_k),\qquad \pi_k\propto e^{-x_k^2/2\tau^2}.
-  \end{equation}
-\end{itemize}
-$s_b$ and $j(\Omega,G)$ are instrument terms, population nodes fitted from all stars in M5b and inputs to a
-star's likelihood (Sec.~\ref{sec:levels}); until then they are $1$ and $0$.
-
-\begin{physics}
-Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise
-variance only to $\approx\sqrt{2/70}\approx17\%$, and that variance is partly degenerate with the whitest part
-of its own signal. A floor shared by every star at the same place and magnitude is measured by thousands of
-stars at once, essentially exactly, and costs each of them nothing: the same argument as for the drift.
-\end{physics}
-
-\paragraph{The per-star excess is provisional.} In studies 09--11 the instrument terms were at their neutral
-defaults, so the per-star relative excess $\eta$ stood in for a misestimated error scale, which is an instrument
-term: the same stopgap as a per-star drift basis. Whether an excess is still needed once $s_b$ and $j(\Omega,G)$
-are calibrated, and what it costs when they are \emph{mis}calibrated, is open. A miscalibration study will
-decide it (PLAN.md, DP15): draw data with a known $s_b$ and sky jitter map, analyse them with the instrument
-terms right, too small, too large or with the wrong map, with and without a per-star excess, and measure false
-alarms, missed oscillators, $\numax$ bias, and whether the excess absorbs real signal. Until then the excess is off by default.
-
-\paragraph{Why the amplitude must be free.} With a jitter but a plug-in amplitude (the excess
-variance of Eq.~(8) of the misspecification note) the excess would still be handed to the modes. With a
-free amplitude $A$, marginalised on a grid, the likelihood itself decides how to split the variance:
-white excess goes to the noise terms (it has no frequency structure), structured excess to $A$.
-
-\subsection{Outliers: a mixture, fitted by EM}
-Each row is good or an outlier,
-\begin{equation}
-e_j\sim(1-\epsilon)\,\N(0,v_j)+\epsilon\,\N(0,v_j+o_j^2),\qquad o_j=k\sigma_j,
-\end{equation}
-with $\epsilon$ the outlier rate (a population node, $1\%$ for now) and $k$ the outlier width ($10$).
-With latent indicators $z_j\in\{0,1\}$, the noise of row $j$ given $z_j$ is Gaussian with variance
-$v_j$ or $v_j+o_j^2$; summing over the $2^n$ configurations is exact but impossible for $n\approx200$.
-EM replaces the sum by a sequence of Gaussian problems.
-
-\paragraph{M-step: effective variances.} Given the probabilities $\gamma_j=P(z_j=1\mid y)$, the
-expected complete-data log-likelihood is, row by row, a Gaussian with precision
-\begin{equation}
-\frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j}{v_j+o_j^2},
-\label{eq:effective}
-\end{equation}
-so the model with signal and nuisance terms is fitted with noise ${\rm diag}(u)$: a row believed to be an
-outlier gets a large variance and stops pulling the fit.
-
-\paragraph{E-step: leave-one-out residuals.} The probability that row $j$ is an outlier compares how
-well the \emph{other} rows predict it under each hypothesis. For the Gaussian model
-$y\sim\N(0,S)$, $S=K+{\rm diag}(u)+X\Lambda X\T$, the leave-one-out prediction is exact and cheap in
-terms of $S^{-1}$:
-\begin{equation}
-r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
-{\rm Var}[y_j\mid y_{-j}]=\frac1{[S^{-1}]_{jj}}=w_j+u_j,
-\end{equation}
-where $w_j$ is the variance of the prediction of the signal. Then
-\begin{equation}
-\gamma_j=\frac{\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon)\,\N(r_j;0,w_j+v_j)+\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}.
-\label{eq:estep}
-\end{equation}
-Both steps are iterated until $\gamma$ stops changing (a few iterations in the tests).
-
-\begin{physics}
-Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value
-it is given. The posterior-mean residual of a spike is then small, and the spike looks like signal.
-The first implementation used that residual and missed a $12\sigma$ spike ($\gamma=0.005$); with the
-leave-one-out residual the same spike gets $\gamma=0.92$. The question the E-step must ask is ``would
-the other transits have predicted this value?'', which is the leave-one-out question.
-\end{physics}
-
-\paragraph{The likelihood reported.} Each row's Gaussian leave-one-out factor is swapped for its
-mixture factor,
-\begin{equation}
-\log p(y)\approx\log\N\big(y;0,S(u)\big)+\sum_j\Big[\log{\rm mix}_j(r_j)-\log\N\big(r_j;0,w_j+u_j\big)\Big].
-\label{eq:mixll}
-\end{equation}
-For independent rows (no signal, no nuisance) this is exact. With a Gaussian process it is an
-approximation, which the tests compare with the brute-force sum over all $2^9$ configurations of a
-9-row light curve: they agree to $10^{-4}$ nats, and the injected spike gets $\gamma=1.00$.
-
-\paragraph{Cost, and the screen.} The diagonal of $S^{-1}$ costs $n$ solves, so the EM runs only where
-it matters: at the best candidates (the refine of D4). In the screen the probabilities $\gamma$ are held
-fixed and the correction of Eq.~\ref{eq:mixll} uses the posterior-mean residual
-$\hat e_j=u_j[S^{-1}y]_j$, which needs no diagonal; it only ranks frequencies, and the refine
-recomputes with leave-one-out residuals.
-
-\paragraph{What the mixture does and does not bound.} Fig.~11 of the misspecification note shows
-the weight of a row. A test checks the behaviour that matters: when a spike grows from $12\sigma$ to
-$40\sigma$, it costs a Gaussian model more than 100 nats more, the mixture about 7, the logarithmic
-growth of the broad Gaussian component. A uniform outlier component would bound it completely; the broad
-Gaussian is kept because it is smooth and its width is a physical parameter.
-
-\begin{codebox}
-\code{star\_inference/noise\_models.py}: \code{StarNoise} (the provisional per-star excess, a
-\code{JitterPrior}, additive or relative; off by default) and \code{fit\_noise(make\_solver, y, sigma, band,
-star, instrument, t, X, prior\_var, gamma, position, G)}, which takes the instrument's error scale, jitter (or
-jitter map), outlier rate and width from an \code{InstrumentModel} (Sec.~\ref{sec:levels}), marginalises the
-excess if there is one, and runs the EM (or uses a fixed $\gamma$).
-\code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
-nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
-\code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
-$2^9$ comparison, spike detection and saturation, the jitter posterior. The simulator gained
-\code{simulation.systematics.SkyJitter}, a jitter that varies smoothly over the sky, for later tests of a
-jitter map.
-\end{codebox}
-
-\subsection{Does it work? Study 09}\label{sec:noise_results}
-Study~09 re-analyses the self-challenge sets of the misspecification study (the baseline, four
-error-scale doses, four outlier-rate doses; \misNStar\ stars each, 80\% solar-like, 20\% constant) with the
-three bands together and three noise models: \emph{V0} Gaussian with the reported errors, \emph{V2} a
-relative excess $\eta$ marginalised (standing in for the error scale), \emph{V3} the same plus the outlier mixture ($\epsilon=2\%$,
-$o_j=\max(10\sigma_j,0.3)$). In all three the template's amplitude is free (marginalised on a log grid),
-and the template is compared with a constant star under the \emph{same} noise model,
-\begin{equation}
-\Lambda=\log p(y\mid\text{template, best }\numax)-\log p(y\mid\text{constant}).
-\end{equation}
-The evaluation has the two stages of the M5 design: a screen over the frequency grid with coarse jitter and
-amplitude grids, then a refine at the best frequency with fine ones (jitter in steps of $0.125$, amplitude in
-steps of $2^{1/4}$); for V3, one EM at the best coarse point, then $\gamma$ held fixed over the fine grids.
-A star is \emph{claimed to oscillate} when $\Lambda>3$, an evidence ratio of about 20.
-
-\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{How the studies report results}]
-Every set mixes stars that oscillate (solar-like, 80\%) and stars that do not (constant, 20\%). Four
-numbers answer four questions, each with its denominator:
+\textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{false alarms}: of the stars that do \emph{not} oscillate, the fraction claimed to oscillate.
-  \emph{Does the method invent oscillations?} Ideally 0.
-\item \textbf{missed}: of the stars that oscillate, the fraction \emph{not} claimed. \emph{Does it miss real
-  ones?} Some are missed honestly: their modes are below the noise.
-\item \textbf{$\numax$ right}: of the stars that oscillate, the fraction whose best $\hat\nu_{\max}$ is within
-  $\max(1.5\Delta\nu,\,2/T)$ of the truth. \emph{Is $\numax$ right?}
-\item \textbf{$\numax$ bias}: over the stars that oscillate, the median of $\log_{10}(\hat\nu_{\max}/\numax)$
-  in dex, with its 16--84\% range in brackets. \emph{Is $\numax$ pushed one way?} $+0.3$ dex is a factor 2
-  too high. The median says where most stars land; the range shows the minority on a wrong peak.
+\item \code{simulation/systematics} mixes the two levels: S1 and S2 are object terms, S3, S4 and \code{SkyJitter}
+  instrument terms. Splitting it (instrument, object) would mirror \code{instrument\_model} and
+  \code{object\_nuisance}, and make the generative model's $\Phi$ and $\theta_n$ visible in the simulator.
+\item \code{noise\_models} holds an object-level term (\code{StarNoise}) and an algorithm (the outlier EM). The EM
+  belongs with the likelihood; the excess may retire after the miscalibration study (DP15). Decide when B4 is
+  written.
+\item \code{star\_inference/nuisance\_regressors} (\code{nuisance\_matrix}: one offset per field of view and a
+  single $\cos2\psi$, $\sin2\psi$ pair) is the pre-evidence version of \code{object\_nuisance}, used by
+  \code{sinusoid\_likelihood} and studies 03 and 07. It retires with the pre-evidence pipeline.
+\item \code{drift\_basis} sits in \code{object\_nuisance} although the drift is an instrument term; it is a
+  diagnostic, used only by study 11. Acceptable, but it could move to the study.
+\item The module docstrings' \code{Reference:} lines still point to the archived notes or to the old ``LaTeX
+  math reference'' (M6.4).
 \end{itemize}
-Tables give counts (``3/63 (5\%)''); figures show the same four numbers in a $2\times2$ layout.
-\end{tcolorbox}
-
-\paragraph{Reading the baseline.} Even with no misspecification the median bias is zero but the 16\%
-point is near $-0.65$ dex: about a third of the oscillators are found on a lower-frequency peak, a window
-alias or granulation (``$\numax$ right'' is \noiseRightRelBase\%). That is the starting point every dose is
-compared with.
-
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/noise_model_scale.tex}
-\caption{Study 09, the error-scale doses (errors $s$ times larger than reported); $\Lambda>3$.}
-\label{tab:noisescale}
-\end{table}
-
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/noise_model_outliers.tex}
-\caption{Study 09, the outlier-rate doses; $\Lambda>3$.}
-\label{tab:noiseout}
-\end{table}
-
-With the excess and the mixture, false alarms stay at 0--5\% at every dose (\noiseAlarmMixBase\% at the
-baseline), and the median $\numax$ bias stays at about $-0.01$ dex. The Gaussian model fails in the way the
-bias column makes plain: at 2\% outliers it raises false alarms to \noiseAlarmGaussOutC\% and pushes
-$\numax$ up by \noiseBiasGaussOutC\ dex, only \noiseRightGaussOutC\% right; with errors twice the reported
-ones the bias is \noiseBiasGaussScaleD\ dex. It ``found'' oscillations at high frequency because the
-unmodelled noise is white, and white noise looks like power at every frequency. With the noise modelled, more
-oscillators are missed when the errors are twice the reported ones (\noiseMissedMixScaleD\%, against
-\noiseMissedMixBase\% at the baseline): that is the honest loss of signal-to-noise, not a failure.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{n01_noise_model_scale.pdf}
-\caption{Study 09, against the error scale: false alarms, missed oscillators, $\numax$ right and $\numax$
-bias (median, band: 16--84\%), for the three noise models; $\Lambda>3$.}
-\label{fig:noisescale}
-\end{figure}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{n02_noise_model_outliers.pdf}
-\caption{Study 09, against the outlier rate; as Fig.~\ref{fig:noisescale}.}
-\label{fig:noiseout}
-\end{figure}
-
-\subsection{Three lessons from the runs that failed}
-The table above is the third run. The first two did not reach the baseline, and why is worth keeping.
-\begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{A nuisance parameter needs a fine grid where the decision is made.} With the jitter on four values
-  ($\eta\in\{0,0.5,1,2\}$), an error scale of 1.25 needs $\eta\approx0.75$, between two grid points. The constant
-  model could not match the variance; the template's free amplitude filled the gap, and false alarms stayed
-  at 30--45\%. The fine grid of the refine removed it. A grid coarser than the posterior of a nuisance
-  parameter acts as a misspecification of its own.
-\item \textbf{Outliers come back through any step that is not robust.} The second run still had 34--70\%
-  false alarms on the outlier sets. Both models flagged the same outlier rows, yet the template won by about
-  70 nats at its lowest frequency: each band had been centred on its weighted mean, which a single foreign flux
-  with a small error drags. The three bands then disagreed by constant offsets that the constant model cannot
-  absorb and the slowest template mode partly can. Centring on the error-weighted median fixed it. The pipeline
-  will not centre at all: per-band offsets become nuisance columns marginalised in every class (M5.3), which is
-  robust by construction because the outlier mixture acts on the same fit.
-\item \textbf{With marginalised noise, calibrate detection on evidence, not on a percentile.} Study~07 set its
-  threshold at the 95th percentile of the baseline's constant stars. With the noise marginalised, that null
-  distribution is narrow and centred near $\Lambda\approx-4$, so the percentile falls at $\Lambda\approx$
-  $-0.8$: a star claimed to oscillate when the template was merely not much worse than a constant, and
-  two nats of shift flipped many stars. An evidence threshold ($\Lambda>3$) is stable; in the full pipeline it
-  is replaced by class probabilities (M5.4, M5b).
-\end{enumerate}
-
-\paragraph{The outlier width.} Raising the floor of the outlier width from $0.3$ to $3$ (in relative flux) made
-no difference to the outlier sets, once the centring was fixed. The floor $0.3$ is kept; what matters is that the
-component is much broader than the noise, not its exact width.
-
-\paragraph{What the variants were standing in for.} V2 and V3 marginalise a per-star \emph{relative} excess
-$\eta$, which on these multiplicative doses plays the role of the error scale $s_b$; the first run also tried an
-additive excess, which did worse here (at errors $\times2$, 30\% false alarms against 93\% at the percentile
-threshold). In the final model both roles move to the instrument: $s_b$ (relative) and $j(\Omega,G)$ (additive),
-fitted from all stars in M5b. What study 09 establishes is that once the noise variance is right, by whatever
-means, the doses come back to the baseline.
-
-
-\section{Blends: scan-angle columns for every star, or only for flagged ones?}\label{sec:blends}
-
-\subsection{The question}
-The misspecification note showed that a companion inside Gaia's window produces a scan-angle signal that
-the scanning law turns into false peaks at $f_{\rm prec}\pm n$/yr and $2f_{\rm prec}\pm n$/yr, inside our
-$\numax$ range, even when the companion carries only 2\% of the flux. Section~\ref{sec:nuisance} gives the
-remedy: the harmonic series is linear in its coefficients,
-\begin{equation}
-\Delta_{\rm S2}(\psi_j,f_j,b_j)=\sum_{k=1}^{K}\big[A_{f_jb_jk}\cos2k\psi_j+B_{f_jb_jk}\sin2k\psi_j\big],
-\qquad A,B\sim\N(0,\tau^2),
-\label{eq:blendcols}
-\end{equation}
-so $K=3$ harmonics per field of view and band are $36$ columns, marginalised by Woodbury. The open
-question of the M5 design (Q4) is \emph{for which stars}: every star (costing $\approx0.6$\,s each,
-Sec.~\ref{sec:cost}), or only those Gaia's image diagnostics flag as possible doubles.
-
-\begin{physics}
-What the diagnostics measure. For each source, Gaia DR3 publishes how the goodness of fit of its image
-model varies with the scan direction (\code{ipd\_gof\_harmonic\_amplitude} and its phase, the position angle of
-a pair modulo $180^\circ$), the fraction of windows with a second peak (\code{ipd\_frac\_multi\_peak}), and the
-astrometric RUWE. A large harmonic amplitude is the image-level signature of exactly the mechanism of
-Eq.~\ref{eq:blendcols}. Among 11\,516 bright luminous giants of DR3 ($G<13$, $BP-RP>1.4$, $M_G<-1$; a
-3\% random subsample), 2.9\% have an amplitude above 0.1, 2.3\% a multi-peak fraction above 10\%, 4.6\%
-RUWE above 1.4 (inflated for giants by their large, variable surfaces), and 9.3\% at least one of these.
-What is not known is how faint a companion they can catch.
-\end{physics}
-
-\subsection{The experiment (study 10)}
-Study~07's blend sets have every star blended with a companion of flux ratio $q\in\{0.02,0.05,0.1,0.3\}$ at
-$\rho\sim\mathcal{U}(0.1'',0.5'')$; the baseline has none. Every star is analysed in three bands with the
-relative excess of Sec.~\ref{sec:noise} marginalised, per-band offsets marginalised as columns
-(Sec.~\ref{sec:noise_results}, lesson 2), and the template's amplitude free. Three variants differ only in
-the blend columns: none, columns with a narrow prior ($\tau=0.003$), columns with a broad prior
-($\tau=0.03$). The constant star of the comparison carries the same columns, so that
-$\Lambda=\log p(y\mid\text{template})-\log p(y\mid\text{constant})$ compares like with like (the shared
-nuisance rule, DP9). A star is claimed to oscillate when $\Lambda>3$; the results use the four numbers of Sec.~\ref{sec:noise_results}.
-
-Instead of inventing a model for Gaia's diagnostic, the flag is treated as catching companions above an
-unknown flux ratio $q_{\rm det}$. Since each set has one $q$, the options are combinations of the variants:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \emph{flag-only}: no columns where unflagged ($q<q_{\rm det}$), broad prior where flagged;
-\item \emph{every star, IPD prior}: narrow prior where unflagged, broad where flagged;
-\item \emph{every star, broad prior}: the broad prior everywhere.
-\end{itemize}
-
-\subsection{Results}
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/blend_terms_variants.tex}
-\caption{Study 10, per set and variant: no blend columns, columns with a narrow prior ($\tau=0.003$), with a
-broad prior ($\tau=0.03$); $\Lambda>3$.}
-\label{tab:blendvariants}
-\end{table}
-
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/blend_terms_options.tex}
-\caption{Study 10, the options of the M5 design: the four blend sets pooled, for each sensitivity
-$q_{\rm det}$ assumed for the image diagnostics.}
-\label{tab:blendoptions}
-\end{table}
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{b01_blend_terms.pdf}
-\caption{Study 10, against the companion's flux ratio: the four numbers for the three variants; dotted: the
-baseline (no blends) of each variant.}
-\label{fig:blends}
-\end{figure}
-
-\subsection{Reading}
-\begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{Without columns, blends are the largest source of false alarms we have measured}
-  (49--79\%), and they cost real oscillators too: $\numax$ right drops to 25--48\% (64\% without blends),
-  because the blend's peaks at the scanning-law frequencies compete with the real ones. The median bias stays
-  small ($-0.01$ to $-0.09$ dex) but its 84\% point climbs to $+0.6$ dex: a minority of oscillators are put on
-  the blend's frequencies.
-\item \textbf{A broad prior on every star removes them, whatever the diagnostics' sensitivity}, and restores
-  $\numax$ right on blended stars to 47--59\%, with a median bias of $-0.01$ dex. Its price falls on clean
-  stars: $\numax$ right \blendRightNoneBase\ $\to$ \blendRightBroadBase\% (about two standard errors) and missed
-  \blendMissedNoneBase\ $\to$ \blendMissedBroadBase\%,
-  because 36 columns with power at the scanning-law frequencies absorb part of any real signal there and
-  charge an Occam factor everywhere.
-\item \textbf{A narrow prior only absorbs the faintest companions.} The options that rely on the flag for the
-  rest are only as good as the flag, and the flag's sensitivity to faint companions is the unknown.
-\item \textbf{At $q=0.3$ even $\tau=0.03$ is too narrow} (\blendAlarmBroadQD\% false alarms): the
-  harmonic amplitudes of a strong blend exceed the prior. A strong blend is also the case the diagnostics flag
-  most reliably, so the diagnostics are most useful to \emph{widen} the prior, not to switch columns off.
-\end{enumerate}
-
-\begin{physics}
-Why does the prior scale matter so much? From Sec.~\ref{sec:nuisance}, each column costs
-$\tfrac12\log(\tau^2/v_{\rm post})$ when unused and can absorb a signal only up to a few $\tau$. A companion of
-flux ratio $q$ at $0.1$--$0.5''$ moves in and out of a $0.71''$-wide window; for the simulator's window
-model the harmonic amplitudes come out at about $0.1q$ (e.g.\ $a_1\approx-0.04$ for $q=0.5$, $\rho=0.3''$):
-$\sim5\times10^{-3}$ for $q=0.05$, $\sim3\times10^{-2}$ for $q=0.3$, right at $\tau=0.03$. The prior scale is a
-physical statement about how strong a blend can be, and a single value cannot be right for all companions;
-a scale that grows with the image diagnostics is the natural per-star prior, and its default (the floor) and
-slope are population hyperparameters, learned in M5b.
-\end{physics}
-
-\paragraph{Decision (2026-11-09).} Blend columns on every star; a broad prior by default;
-the IPD statistics widen the prior for flagged stars rather than switching columns off for the others; the
-default scale and its dependence on the diagnostics become population hyperparameters (M5b). Two parts of the
-pipeline still to come can win back part of the cost on clean stars: the band ratios (a blend's colour is the
-companion's, not the pulsation's) and the class evidences (M5.4).
-
-\section{The object-level columns of every star}\label{sec:fullnuisance}
-
-The object level of Sec.~\ref{sec:levels}, as linear columns. Every class (solar-like, one SHO, sinusoids, red noise, constant) carries the same object-level columns,
-so that their evidences compare like with like (DP9):
-\begin{equation}
-X=\big[\underbrace{X_{\rm band}}_{3}\ \big|\ \underbrace{X_{\rm FoV}}_{3}\ \big|\ \underbrace{X_{\rm blend}}_{36}\big],
-\end{equation}
-42 columns for a star with three bands and both fields of view, marginalised by Sec.~\ref{sec:nuisance}.
-\begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{Band offsets} $\mathbf 1[b_j=b]$, prior $0.05$. The reference flux of each band is
-  uncertain at that level; marginalising the offset replaces any centring of the data (lesson 2 of
-  Sec.~\ref{sec:noise_results}).
-\item \textbf{Field-of-view offsets} $\mathbf 1[f_j=2,\,b_j=b]$, prior $2\times10^{-3}$: the second
-  telescope's offset from the first, per band (S1 of the misspecification note).
-\item \textbf{Blend harmonics}, Eq.~\eqref{eq:blendcols}, $K=3$ per field of view and band, prior
-  \begin{equation}
-  \tau_n=\max\big(\tau_0,\ \kappa\,A_{{\rm IPD},n}\big),\qquad \tau_0=0.03,\ \kappa=0.3,
-  \end{equation}
-  with $A_{\rm IPD}$ the star's DR3 \code{ipd\_gof\_harmonic\_amplitude}: broad by default (study 10),
-  wider when Gaia's image fit sees structure. $\tau_0$ and $\kappa$ are population hyperparameters
-  (M5b); the values here are starting points.
-\end{itemize}
-
-\subsection{Why the drift is not a per-star column}
-A first version also gave every star a drift basis, a cosine series per band,
-\begin{equation}
-\cos(\pi m x_j),\qquad x_j=\frac{t_j-t_{\min}}{t_{\max}-t_{\min}},\qquad m=1\dots M,
-\end{equation}
-with prior variance $\sigma_d^2/M$ per coefficient. It is kept in the code as an optional diagnostic, off by
-default. The two checks below are why.
-A drift with timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$ independent stretches. To remove
-it, a star needs about that many basis terms per band, and the star's own long-period variability lives
-in exactly the same space. Least-squares fits of the basis to simulated drifts (70 epochs over
-$\approx2000$\,d) leave a residual rms of:
-\begin{center}
-\small
-\begin{tabular}{lcccc}
-\toprule
-drift timescale & $M=4$ & $M=8$ & $M=12$ & $M=20$ \\
-\midrule
-200\,d & 0.87 & 0.71 & 0.60 & 0.37 \\
-300\,d & 0.80 & 0.61 & 0.47 & 0.21 \\
-600\,d & 0.66 & 0.33 & 0.20 & 0.08 \\
-\bottomrule
-\end{tabular}
-\end{center}
-(fractions of the drift's rms; medians of 30 draws, without steps). With $M=8$ the per-star term removes
-slow drifts ($\gtrsim500$\,d) and only part of faster ones; pushing $M$ to 20 per band would spend 60 of
-the star's $\approx200$ rows on a curve that is indistinguishable, for one star, from red-noise
-variability.
-
-\begin{physics}
-A calibration drift is the same curve in every star observed at the same time. For one star it is
-degenerate with intrinsic long-period variability; for $10^8$ stars it is pinned down almost exactly,
-because each star samples it at different epochs and the stars' own signals are independent. The
-per-star basis is therefore a stopgap for slow drifts; the drift belongs to the population node
-$d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
-\end{physics}
-
-\subsection{What a per-star drift term buys (study 11)}
-Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
-and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
-the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$
-(Table~\ref{tab:drift}, Fig.~\ref{fig:drift}).
-\begin{table}[!htbp]
-\centering
-\small
-\input{../tables/drift_terms.tex}
-\caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
-\label{tab:drift}
-\end{table}
-The basis costs nothing on clean stars and removes the few false alarms of small drifts. From
-$\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (\driftAlarmBasisC\% and \driftAlarmBasisD\% false
-alarms), as the timescale argument above predicts. Real modes are hardly affected either way: $\numax$ right stays at 54--65\% and the median bias
-at $-0.01$ dex, because the drift invents power at the lowest frequencies of quiet stars but does not move
-the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
-term and must be learned as one curve from all stars, the population node $d_b(t)$ of M5b, then subtracted
-from every star as an input. Until then, a drift above $\approx5\times10^{-4}$ in real data would show up as a
-pile of false alarms at low $\numax$.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.9\textwidth]{d01_drift_terms.pdf}
-\caption{Study 11, against the drift's rms: the four numbers with and without the per-star drift
-basis; dotted: the baseline (no drift).}
-\label{fig:drift}
-\end{figure}
-
-
-\begin{codebox}
-\code{star\_inference/nuisance\_models.py}: \code{band\_offsets}, \code{fov\_offsets},
-\code{scan\_harmonics}, \code{blend\_prior\_scale} and \code{standard\_nuisance} (the object level, 42
-columns), each returning the columns, their prior variances and their names; \code{InstrumentModel} takes
-the shared drift as an input and subtracts it; \code{drift\_basis} is the optional per-star diagnostic.
-\code{tests/test\_nuisance\_models.py}: the simulator's blend signal lies exactly in the column space,
-the columns absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with
-their prior, a slow drift is captured by the basis.
 \end{codebox}
-
-

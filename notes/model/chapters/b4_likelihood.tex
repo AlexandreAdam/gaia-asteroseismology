@@ -10,3 +10,82 @@ The Gaussian-process likelihood; nuisance columns marginalised by Woodbury; thre
 \end{itemize}
 \textbf{Code:} star\_inference/marginal\_likelihood, multiband, noise\_models, signal\_models
 \end{todo}
+
+% moved from chapter B3 (M6.2): archive/likelihood.tex §6.2 (the outlier EM), verbatim; edited when this chapter is written
+\subsection{Outliers: a mixture, fitted by EM}
+Each row is good or an outlier,
+\begin{equation}
+e_j\sim(1-\epsilon)\,\N(0,v_j)+\epsilon\,\N(0,v_j+o_j^2),\qquad o_j=k\sigma_j,
+\end{equation}
+with $\epsilon$ the outlier rate (a population node, $1\%$ for now) and $k$ the outlier width ($10$).
+With latent indicators $z_j\in\{0,1\}$, the noise of row $j$ given $z_j$ is Gaussian with variance
+$v_j$ or $v_j+o_j^2$; summing over the $2^n$ configurations is exact but impossible for $n\approx200$.
+EM replaces the sum by a sequence of Gaussian problems.
+
+\paragraph{M-step: effective variances.} Given the probabilities $\gamma_j=P(z_j=1\mid y)$, the
+expected complete-data log-likelihood is, row by row, a Gaussian with precision
+\begin{equation}
+\frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j}{v_j+o_j^2},
+\label{eq:effective}
+\end{equation}
+so the model with signal and nuisance terms is fitted with noise ${\rm diag}(u)$: a row believed to be an
+outlier gets a large variance and stops pulling the fit.
+
+\paragraph{E-step: leave-one-out residuals.} The probability that row $j$ is an outlier compares how
+well the \emph{other} rows predict it under each hypothesis. For the Gaussian model
+$y\sim\N(0,S)$, $S=K+{\rm diag}(u)+X\Lambda X\T$, the leave-one-out prediction is exact and cheap in
+terms of $S^{-1}$:
+\begin{equation}
+r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
+{\rm Var}[y_j\mid y_{-j}]=\frac1{[S^{-1}]_{jj}}=w_j+u_j,
+\end{equation}
+where $w_j$ is the variance of the prediction of the signal. Then
+\begin{equation}
+\gamma_j=\frac{\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon)\,\N(r_j;0,w_j+v_j)+\epsilon\,\N(r_j;0,w_j+v_j+o_j^2)}.
+\label{eq:estep}
+\end{equation}
+Both steps are iterated until $\gamma$ stops changing (a few iterations in the tests).
+
+\begin{physics}
+Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value
+it is given. The posterior-mean residual of a spike is then small, and the spike looks like signal.
+The first implementation used that residual and missed a $12\sigma$ spike ($\gamma=0.005$); with the
+leave-one-out residual the same spike gets $\gamma=0.92$. The question the E-step must ask is ``would
+the other transits have predicted this value?'', which is the leave-one-out question.
+\end{physics}
+
+\paragraph{The likelihood reported.} Each row's Gaussian leave-one-out factor is swapped for its
+mixture factor,
+\begin{equation}
+\log p(y)\approx\log\N\big(y;0,S(u)\big)+\sum_j\Big[\log{\rm mix}_j(r_j)-\log\N\big(r_j;0,w_j+u_j\big)\Big].
+\label{eq:mixll}
+\end{equation}
+For independent rows (no signal, no nuisance) this is exact. With a Gaussian process it is an
+approximation, which the tests compare with the brute-force sum over all $2^9$ configurations of a
+9-row light curve: they agree to $10^{-4}$ nats, and the injected spike gets $\gamma=1.00$.
+
+\paragraph{Cost, and the screen.} The diagonal of $S^{-1}$ costs $n$ solves, so the EM runs only where
+it matters: at the best candidates (the refine of D4). In the screen the probabilities $\gamma$ are held
+fixed and the correction of Eq.~\ref{eq:mixll} uses the posterior-mean residual
+$\hat e_j=u_j[S^{-1}y]_j$, which needs no diagonal; it only ranks frequencies, and the refine
+recomputes with leave-one-out residuals.
+
+\paragraph{What the mixture does and does not bound.} Fig.~11 of the misspecification note shows
+the weight of a row. A test checks the behaviour that matters: when a spike grows from $12\sigma$ to
+$40\sigma$, it costs a Gaussian model more than 100 nats more, the mixture about 7, the logarithmic
+growth of the broad Gaussian component. A uniform outlier component would bound it completely; the broad
+Gaussian is kept because it is smooth and its width is a physical parameter.
+
+\begin{codebox}
+\code{star\_inference/noise\_models.py}: \code{StarNoise} (the provisional per-star excess, a
+\code{JitterPrior}, additive or relative; off by default) and \code{fit\_noise(make\_solver, y, sigma, band,
+star, instrument, t, X, prior\_var, gamma, position, G)}, which takes the instrument's error scale, jitter (or
+jitter map), outlier rate and width from an \code{InstrumentModel} (Sec.~\ref{sec:levels}), marginalises the
+excess if there is one, and runs the EM (or uses a fixed $\gamma$).
+\code{marginal\_loglike(..., diagonal=True)} returns ${\rm diag}\,S^{-1}$, by Woodbury when there are
+nuisance columns. \code{DiagonalSolver} is white noise alone (the constant class).
+\code{tests/test\_noise\_models.py}: the Gaussian limit, exactness for independent rows, the brute-force
+$2^9$ comparison, spike detection and saturation, the jitter posterior. The simulator gained
+\code{simulation.systematics.SkyJitter}, a jitter that varies smoothly over the sky, for later tests of a
+jitter map.
+\end{codebox}

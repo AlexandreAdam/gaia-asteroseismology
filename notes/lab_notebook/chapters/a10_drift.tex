@@ -9,3 +9,69 @@ Can a per-star term remove a shared calibration drift? Why the drift is an instr
 \end{itemize}
 \textbf{Studies:} 11
 \end{todo}
+
+% moved from chapter B3 (M6.2): archive/likelihood.tex §8.1--8.2 (the drift), verbatim; edited when this chapter is written
+\subsection{Why the drift is not a per-star column}
+A first version also gave every star a drift basis, a cosine series per band,
+\begin{equation}
+\cos(\pi m x_j),\qquad x_j=\frac{t_j-t_{\min}}{t_{\max}-t_{\min}},\qquad m=1\dots M,
+\end{equation}
+with prior variance $\sigma_d^2/M$ per coefficient. It is kept in the code as an optional diagnostic, off by
+default. The two checks below are why.
+A drift with timescale $\tau_d$ over a baseline $T$ has about $T/\tau_d$ independent stretches. To remove
+it, a star needs about that many basis terms per band, and the star's own long-period variability lives
+in exactly the same space. Least-squares fits of the basis to simulated drifts (70 epochs over
+$\approx2000$\,d) leave a residual rms of:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+drift timescale & $M=4$ & $M=8$ & $M=12$ & $M=20$ \\
+\midrule
+200\,d & 0.87 & 0.71 & 0.60 & 0.37 \\
+300\,d & 0.80 & 0.61 & 0.47 & 0.21 \\
+600\,d & 0.66 & 0.33 & 0.20 & 0.08 \\
+\bottomrule
+\end{tabular}
+\end{center}
+(fractions of the drift's rms; medians of 30 draws, without steps). With $M=8$ the per-star term removes
+slow drifts ($\gtrsim500$\,d) and only part of faster ones; pushing $M$ to 20 per band would spend 60 of
+the star's $\approx200$ rows on a curve that is indistinguishable, for one star, from red-noise
+variability.
+
+\begin{physics}
+A calibration drift is the same curve in every star observed at the same time. For one star it is
+degenerate with intrinsic long-period variability; for $10^8$ stars it is pinned down almost exactly,
+because each star samples it at different epochs and the stars' own signals are independent. The
+per-star basis is therefore a stopgap for slow drifts; the drift belongs to the population node
+$d_b(t)$ of M5b, whose estimate is then subtracted with negligible uncertainty.
+\end{physics}
+
+\subsection{What a per-star drift term buys (study 11)}
+Study~11 re-analyses study~07's drift doses (a curve shared by all stars: red noise of timescale 200\,d
+and rms $\sigma_d$, plus steps of rms $\sigma_d/2$ at the ends of the long DR3 gaps) with and without
+the drift basis; three bands, relative excess, band and FoV offsets marginalised, $\Lambda>3$
+(Table~\ref{tab:drift}, Fig.~\ref{fig:drift}).
+\begin{table}[!htbp]
+\centering
+\small
+\input{../tables/drift_terms.tex}
+\caption{Study 11: the drift doses, without and with the per-star drift basis ($M=8$); $\Lambda>3$.}
+\label{tab:drift}
+\end{table}
+The basis costs nothing on clean stars and removes the few false alarms of small drifts. From
+$\sigma_d\approx10^{-3}$, half the per-transit noise of a $G<13$ star, it cannot keep up (\driftAlarmBasisC\% and \driftAlarmBasisD\% false
+alarms), as the timescale argument above predicts. Real modes are hardly affected either way: $\numax$ right stays at 54--65\% and the median bias
+at $-0.01$ dex, because the drift invents power at the lowest frequencies of quiet stars but does not move
+the peaks of real oscillators. Both checks say the same thing: the drift is an instrument
+term and must be learned as one curve from all stars, the population node $d_b(t)$ of M5b, then subtracted
+from every star as an input. Until then, a drift above $\approx5\times10^{-4}$ in real data would show up as a
+pile of false alarms at low $\numax$.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{d01_drift_terms.pdf}
+\caption{Study 11, against the drift's rms: the four numbers with and without the per-star drift
+basis; dotted: the baseline (no drift).}
+\label{fig:drift}
+\end{figure}
