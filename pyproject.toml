@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Asteroseismology of luminous red giants with Gaia DR4 sampling: windows, single-star likelihoods, hierarchical priors"
 readme = "README.md"
 authors = [{ name = "Alexandre Adam" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
@@ -24,6 +24,7 @@ dependencies = [
 
 [project.scripts]
 gaia-seismo = "gaia_asteroseismology.observations.file_validation:main"
+gaia-seismo-task = "gaia_asteroseismology.tasks.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -43,7 +44,7 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
