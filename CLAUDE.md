@@ -22,18 +22,32 @@ first paper.
 - Check a data file: `gaia-seismo validate FILE`. Hand-off kit for an outside producer: `python examples/build_handoff_kit.py OUT`. After changing `file_schema`, regenerate the docs tables: `python docs/update_data_format.py`
 - Notes: `cd notes/model && latexmk -pdf model.tex` (the model and the code), `cd notes/lab_notebook && latexmk -pdf lab_notebook.tex` (lab notebook); shared preamble and drawings in `notes/common/`; the books cross-reference each other (prefix `M-` for model labels in the notebook, `A-` the other way), so build both; `notes/science_case.tex` stands alone; the old notes build from `notes/archive/`
 
-## The cluster: only through autoslurm, only with Alexandre's go
-The cluster (rusty) is used only in ways Alexandre can see and control: what runs, which resources it asks for,
-and whether it runs at all. So:
+## The cluster (rusty): autoslurm only, and Alexandre submits
+Alexandre decides what runs on the cluster and sees every resource it asks for. Flatiron's (SCC) rules for
+LLM agents apply on top: agents must not submit jobs autonomously (they can flood Slurm, loop on failing
+jobs, or hammer ceph). So:
 - **Never touch the cluster directly**: no `ssh`, `rsync`, `scp`, `srun`, `sbatch`, `salloc`, `scancel` or
-  module commands from the shell, not even read-only ones (`squeue`, `module show`, `ls`), and no environments
-  built or packages installed there. If something on the cluster needs checking, ask, and say what and why.
-- **All work goes through the jobs layer** (`gaia-seismo-jobs` on autoslurm): `plan` shows the jobs and the
-  resources and changes nothing; `submit` waits for an explicit go from Alexandre for that run, every time.
-  Tests or checks wanted on the cluster become a run of their own (a study or task), planned and shown first.
-- **The cluster's environment is Alexandre's**: the code is installed in the project folder there, on scicomp's
-  modules. Use the installed versions of packages the scicomp team builds (JAX, PyTorch, NumPy, …); never
-  `pip install` over them, and keep this package's requirements loose enough that they are accepted.
+  module commands, not even read-only ones (`squeue`, `module show`, `ls`). No environments built, packages
+  installed or files copied there. If something on the cluster needs checking, ask Alexandre, saying what and why.
+- **autoslurm is the only layer, and I never submit.** I may build a run and its job bundle (`gaia-seismo-jobs
+  plan`, which works on the laptop and sends nothing). `submit`, `resubmit`, `status` and `fetch` reach the
+  cluster: Alexandre runs them, not me. Tests or checks wanted on the cluster become a run of their own (a study
+  or task), planned like any other.
+- **Every bundle comes with a high-level view** for Alexandre, before he looks at the file: each job (stage),
+  what it does, array size, partition/constraint/GPUs/CPUs/memory/time per task, dependencies, the total
+  worst-case GPU-hours and CPU-hours, and what it writes on ceph (number of files, sizes).
+- **Where things live.** Code goes in the home directory, in the projects folder (the profile's
+  `project_root`); the code there is installed by Alexandre. **Ceph is for data only** (`results_root`): never
+  code, Python environments or caches.
+- **The cluster's environment is Alexandre's**, on scicomp's modules. Use the installed versions of packages the
+  scicomp team builds (JAX, PyTorch, NumPy, …); never `pip install` over them, and keep this package's
+  requirements loose enough that they are accepted.
+- **Be gentle with ceph** (metadata load: creating, opening, listing, searching files; SCC's Storage page):
+  no `find` or recursive `du` over ceph trees, in code or commands; no more than ~10k files in one directory,
+  never millions in all; aggregate small outputs into one file (HDF5, Parquet) instead of one file per number or
+  per star; many small temporary files go to node-local `/tmp`. When a task scales from a few inputs to hundreds
+  of jobs, check its I/O pattern (files created, opened, listed per job) before planning the run.
+- **Never bypass Flatiron's VPN or gateways**, and use no software that lets outside machines reach FI computers.
 - Small steps, one at a time: propose, wait, then act. Speed is never a reason to skip the go.
 
 ## Conventions
