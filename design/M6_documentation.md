@@ -130,7 +130,8 @@ section records what is unclear, and the fixes become tasks (separate commits, m
 - [x] M6.1 Skeletons: `notes/common/preamble.tex` (packages, macros, boxes), `notes/model/` and
   `notes/lab_notebook/` with every chapter (a "To fill" box: its purpose, the sections that move in, its code or
   studies); both build.
-- [ ] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review.
+- [x] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review. The model book records
+  the model as used; open questions and planned methods moved to a lab-notebook chapter A16 (2026-11-11).
 - [ ] M6.3 Track A, chapter by chapter (A0 → A14), each: move, write the "why at the time" from the
   design docs, PLAN and the studies' docstrings, link the decisions.
 - [ ] M6.4 The old notes moved to `notes/archive/` once fully mapped; module docstrings' `Reference:` lines,

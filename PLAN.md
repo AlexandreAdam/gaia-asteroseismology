@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M6.2 (Track B, the model and the code, chapter by chapter: B7 next) and M6.3 (Track A, the lab notebook); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M6.3 (Track A, the lab notebook, chapter by chapter), M6.4 (pointers to the books); then M5d (jobs, profiling, a cost model) before M5b.0 runs at scale; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-11
 
 ## Goals
@@ -469,6 +469,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 | DP14 | Hyperpriors on Ψ_k matter for small classes | weakly informative hyperpriors, reported; small classes flagged | open | sensitivity of small-class π to hyperpriors |
 | DP15 | Instrument noise terms (error scale s_b, jitter map j(Ω, G)) will be miscalibrated in real data; is a per-star excess noise also needed? | the jitter is an instrument term; a per-star excess x is provisional, off by default; a **miscalibration study**: data with a known s_b and sky jitter map, analysed with the instrument terms right, too small, too large or with the wrong map, with and without the per-star excess | open (study planned, M5b) | false detections, recovery and absorbed signal vs the size of the miscalibration; whether the excess repairs it or hurts |
 | DP16 | Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (`notes/archive/evidence.tex`, Sec. "Where the bias comes from") | importance sampling per star and class: a proposal built from a coarse alias-complete scan, heavy-tailed and defensive; store θ_i, log L_i, log q_i so any prior reweights (Monte Carlo EM, proposals refreshed where the reweighted N_eff drops); later a normalising-flow proposal q_φ(θ | y) trained on the simulator, with the importance weights keeping the answer exact | decided (2026-11-11, D12; M5c) | IS evidences agree with nested sampling at every signal-to-noise; N_eff flags the failures; class fractions and Λ recovered on self-challenge sets |
+| DP17 | Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with ν fitted over the population (lab notebook A16) | keep both options; the leave-one-out EM carries over (the E-step weight changes); ν an instrument node | open (2026-11-11, your review) | same self-challenge doses (spikes, foreign fluxes, scaled values, t noise) with both: false alarms, misses, νmax bias, fitted ν or ε against the truth |
+| DP18 | Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest νmax vs the coherent strip (lab notebook A16) | rethink where the classes are cut: nested classes and amplitude posteriors, population-set class weights, classes as regions of one parameter space | open (2026-11-11, your review) | confusion matrices and population fractions inside and outside the model, against signal-to-noise, before and after the population fit |
 
 ### Later milestones (broken into tasks when we reach them)
 - **HPC for studies (pulled ahead of M8; after you configure autoslurm):** run the studies on a Slurm cluster through `autoslurm` (`~/Projects/autoslurm`). Its refactor happens separately; the gaps this project needs closed are in `autoslurm/REFACTORING_DOCS/requirements-gaia-asteroseismology.md` (G1–G6). This project builds against the interface below and assumes it works:
@@ -612,6 +614,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | M5.5b estimates and likelihood files (`star_inference/pipeline_files.py`) | (this commit) |
 | 2026-11-11 | M5.5c first end-to-end run (study 17, `run_pipeline`); DR3 fixture moved to M8.0 | (this commit) |
 | 2026-11-11 | M6.0 plan accepted (old notes archived, not deleted); M6.1 skeletons of both books | (this commit) |
+| 2026-11-11 | M6.2 the model and the code, B0–B7 (move, edit, code review each); open items to notebook A16 | see `git log --grep "^M6.2"` |
 
 ## Parking lot
 Ideas not yet scheduled:
