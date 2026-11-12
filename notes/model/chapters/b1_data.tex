@@ -1,10 +1,12 @@
 \chapter{Data}\label{ch:b1_data}
 
-% M6.2 step 1 (move): archive/main.tex §2-4 and archive/seismology.tex §3, verbatim
-% (labels of the second made unique). Step 2 edits them.
+The data are a light curve per star: Gaia's photometry at the times its scanning law puts the star in one of
+the two fields of view, in three bands. This chapter explains when a star is observed and what that sampling
+does to its spectrum (the window), then how a light curve is represented and stored. Both are inputs to
+everything that follows: the simulator draws its epochs from the scanning law, and the likelihood of
+Chapter~\ref{ch:b4_likelihood} is evaluated at exactly those epochs.
 
-\section{Simulating Gaia's DR4 sampling}\label{sec:scanlaw}
-
+\section{When Gaia observes a star}\label{sec:scanlaw}
 \subsection{The nominal scanning law}
 Gaia spins about an axis $\hat{\bm z}$ every 6\,h, sweeping two fields of view (FoV) separated by the
 \emph{basic angle} $\Gamma = 106.5^\circ$ along a great circle, the \emph{scan circle}
@@ -52,7 +54,19 @@ a 45$^\circ$ solar aspect angle to machine precision; and the known peak of cove
 $|\beta|\approx 45^\circ$. The across-scan half-width is the main tunable; the 20\% loss absorbs the
 difference to the real mean.
 
-%======================================================================
+
+\subsection{The DR4 sampler, and the commanded law}
+\code{GaiaDR4Sampler} turns a star's direction $\hat{\bm u}$ (ecliptic unit vector, \code{coordinates}) into its
+DR4 epochs: the field-of-view transits of the nominal law over the DR4 range, minus those in the DR3
+photometry gaps, each remaining transit kept with probability $1-p_{\rm loss}$,
+\[
+\{t_k\}=\{t\in\text{NSL transits of }\hat{\bm u}:\ t\notin\text{gaps},\ U_k>p_{\rm loss}\},\qquad U_k\sim\mathcal{U}(0,1),
+\]
+with $p_{\rm loss}=0.2$. Each epoch carries its field of view ($f=1,2$) and its scan angle $\psi$, which the
+blend columns of Chapter~\ref{ch:b3_noise} need. The ESA \emph{commanded} law (through \code{gaiaunlimited})
+gives the mission's real transit times instead, at the price of a dependency and a slower call; it is the
+alternative sampler for studies that need the exact epochs of a given star.
+
 \section{Where and how often is a star observed?}\label{sec:coverage}
 
 We use six reference positions, given in ecliptic coordinates $(\lambda,\beta)$:
@@ -152,7 +166,14 @@ FoV spacings (1.8\,h, 4.2\,h), half the precession period (31\,d) and the preces
 \label{fig:dt}
 \end{figure}
 
-%======================================================================
+\begin{takeaway}
+Where a star is decides its sampling. On the ecliptic ($|\beta|<45^\circ$) it is unobservable for about half
+of each year: few passages, seasonal gaps of 100--200\,d. On the ridge ($|\beta|\approx45^\circ$) it grazes the
+scan circle: the most transits, in long bursts. At high latitude and in the LMC it is observed all year in
+short, very regular passages 31.5\,d apart, hence a strong alias at $2/63$\,d$^{-1}$. For variability on
+time scales of days or longer, \emph{passages}, not transits, carry the information.
+\end{takeaway}
+
 \section{The spectral window}\label{sec:window}
 
 \subsection{Definition and why it matters}
@@ -212,35 +233,8 @@ multiples of the spin frequency 4\,d$^{-1}$.}
 \end{itemize}
 
 
-\section{The Gaia window seen by an asteroseismologist}\label{sec:window-seismo}
 
-\subsection{Where a star is on the sky matters}
-The first note explains the scanning geometry in detail; the essentials for one star are:
-\begin{itemize}[itemsep=2pt]
-\item Gaia's spin axis is always $45^\circ$ from the Sun, so a star is observed only when the
-      Sun--star angle is between $45^\circ$ and $135^\circ$ (Fig.~\ref{fig:geom-seismo}).
-\item \textbf{Ecliptic} ($|\beta|<45^\circ$): unobservable for about half of each year; $\sim$\nEcl\
-      transits grouped in $\approx6$ passages per year, with seasonal gaps of 100--200\,d.
-\item \textbf{Coverage ridge} ($|\beta|\approx45^\circ$): stars graze the scan circle; $\sim$\nRidge\
-      transits, $\approx11$ passages per year with long bursts. The best place for seismology.
-\item \textbf{High latitude and the LMC} ($|\beta|>45^\circ$): observable all year, $\approx11$
-      short passages per year, very regular 31.5-day revisits, hence a strong alias at
-      $2/63$\,d$^{-1}=0.37\uHz$ (\sideLMC\ of the main peak for the LMC).
-\end{itemize}
-For variability on time scales of days or longer, the transits within a passage are nearly redundant:
-\emph{passages}, not transits, carry the information.
-
-\begin{figure}[!htbp]
-\centering
-\includegraphics[width=0.75\textwidth]{f01_sky_counts.pdf}\\[2pt]
-\includegraphics[width=0.85\textwidth]{f03_scan_geometry.pdf}
-\caption{Top: DR4 transit counts in ecliptic coordinates, with the reference positions. Bottom: why:
-angle $\theta$ between the star and the spin axis over the first year (transits when $\theta=90^\circ$)
-for an ecliptic, a ridge and a high-latitude star (see the first note for details).}
-\label{fig:geom-seismo}
-\end{figure}
-
-\subsection{Alias spacings versus the large separation}
+\subsection{Alias spacings and the large separation}\label{sec:aliasdnu}
 Window sidelobes copy power from a true frequency $\nu$ to $\nu\pm\delta$, for the alias spacings
 $\delta = 1/{\rm yr}$, $1/63$\,d (precession) and $2/63$\,d (31.5-day revisits). For seismology the
 dangerous case is $\delta\approx\Delta\nu$: a single mode plus its alias then looks like two modes one
@@ -258,7 +252,8 @@ $\Delta\nu$.}
 \label{fig:aliasdnu}
 \end{figure}
 
-\subsection{What the periodogram shows}
+
+\subsection{What a periodogram of a giant shows}\label{sec:kvg}
 Figure~\ref{fig:kvg} takes one luminous giant ($\numax=1\uHz$, $Q=30$, three radial modes plus
 granulation) and compares its true spectrum with the \emph{expected} periodogram under Gaia sampling,
 i.e.\ the true spectrum convolved with the window plus noise. Even averaged over infinitely many
@@ -276,3 +271,64 @@ realisation (orange). Dotted: true mode frequencies.}
 \label{fig:kvg}
 \end{figure}
 
+
+\section{Light curves, sources and files}\label{sec:files}
+
+\paragraph{Objects.} A \code{Source} is one star: \code{source\_id}, position, Gaia photometry and parallax, and,
+when known, its luminosity $L$ and temperature $T_{\rm eff}$ (the priors of Chapter~\ref{ch:b5_evidence} need
+them); anything else a file provides travels in \code{extra}. A \code{LightCurve} holds every measurement of
+one star in every band: row $i$ is one measurement, identified by \code{(source\_id, transit\_id, band)},
+with its \code{Epochs} (time, field of view, scan angle), value, error, unit and flags. A \code{LightCurveSet}
+stores many light curves in one ragged table (\code{start}, \code{count} per star) and cuts padded batches for
+vectorised computation.
+
+\paragraph{Bands and units.} Bands are integer codes 0, 1, 2 for G, BP, RP. A file may store Gaia flux
+(e$^-$\,s$^{-1}$), Vega or AB magnitudes, flux density in Jy, or relative flux $y=F/F_{\rm ref}-1$, and declares
+which; every pair of conversions is an exact inverse (\code{unit\_conversions}, zero points in
+\code{photometric\_systems}). The likelihood works in relative flux, each band centred on its error-weighted
+median (Chapter~\ref{ch:b7_pipeline}).
+
+\paragraph{Files.} The file contract (schema v1, in the module \code{file\_schema} of \code{observations};
+full tables in \code{docs/data\_format.md}) has two layouts of one light-curve file. The \emph{exchange} layout is what any
+producer writes: two flat tables (sources, rows) and a header, rows in any order. The \emph{clean} layout is
+what we work from: rows grouped by star with \code{start}/\code{count}, sorted in time, every row usable, times
+in our TCB origin, and a report linking each row back to the exchange file. Reading a file runs three steps:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{validate} (\code{gaia-seismo validate FILE}): can the file be read without guessing? header,
+  tables, columns, units, codes;
+\item \textbf{clean} (\code{cleaning}): each row gets the first reason that applies, in order: non-finite
+  time, value or error; error $\le0$; implied flux $\le0$; flagged unusable by the producer (flag bit 0); a
+  duplicate of an earlier kept row. Rows with a reason are dropped and recorded, never silently;
+\item \textbf{convert} to the objects above, in the unit asked for.
+\end{enumerate}
+The \code{flag} column is a 16-bit mask: bit 0, unusable (dropped); bits 1--7, the producer's reasons; bits
+8--15, our quality cuts. The same schema holds the truth file (what a simulator drew, opened only to score)
+and the estimates file (Chapter~\ref{ch:b7_pipeline}), with frequencies stored in $\mu$Hz and read back in
+d$^{-1}$.
+
+
+\begin{codebox}
+\textbf{Modules.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{simulation/nominal\_scanning\_law} (the NSL, transits), \code{commanded\_scanning\_law} (ESA's law
+  through \code{gaiaunlimited}), \code{data\_gaps} (DR ranges, DR3 gaps), \code{gaia\_dr4}
+  (\code{GaiaDR4Sampler}); \code{coordinates} (directions);
+\item \code{star\_inference/window\_function}, \code{periodograms} (FINUFFT), \code{frequency\_grid};
+\item \code{observations/}: \code{source}, \code{epochs} (the \code{Sampler} protocol), \code{lightcurve},
+  \code{lightcurve\_set}, \code{photometric\_systems}, \code{unit\_conversions}, \code{file\_schema},
+  \code{file\_validation} (and the CLI), \code{cleaning}, \code{hdf5\_files}.
+\end{itemize}
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The sampling code is split between \code{simulation/} (scan laws, gaps, the sampler) and
+  \code{observations/epochs} (the protocol): sensible, since real data arrive with their epochs and only
+  simulations need a sampler.
+\item The window function and periodograms sit in \code{star\_inference/}, though they describe the
+  \emph{sampling} and are used by the early studies, not by the evidence pipeline. A \code{spectral/} part
+  (window, periodograms, frequency grids, bandpowers) would separate them from the likelihood code; to
+  decide with the split of \code{star\_inference/} (Chapter~\ref{ch:b0_overview}).
+\item \code{hdf5\_files} reads and writes the light-curve, truth and estimates files; the likelihood file is
+  written by \code{star\_inference/pipeline\_files}, outside the schema. Registering it in
+  \code{file\_schema} would put every file under the same validator.
+\end{itemize}
+\end{codebox}
