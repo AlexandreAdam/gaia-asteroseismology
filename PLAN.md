@@ -377,7 +377,9 @@ motivation of each choice, with pointers to the module and its tests.
   proposed 2026-11-11; before any heavy end-to-end run: a 40-star run took 22 min here, 1000 stars would take 6+ h):
   run specs and shards with one shard function for local and Slurm runners; a batched per-star step for GPUs;
   profiling, a cost model, trade-offs. Tasks in the design doc:
-  - [ ] M5d.0 Design reviewed; Q1–Q5 answered (cluster, autoslurm installation, inputs, budget, order with M6.5).
+  - [ ] M5d.0 Design reviewed; Q1–Q5 answered (Slurm arrays, H200s, one GPU and short jobs while developing:
+    answered 2026-11-11; still open: account, storage, environment, autoslurm installation, inputs, GPU-hour cap).
+    Experiments E0–E5 in the design doc; capacity in `design/cluster_resources.md`.
   - [ ] M5d.1 Run specs and shards, locally (`gaia-seismo-shard`, `gaia-seismo-merge`, provenance).
   - [ ] M5d.2 The cluster runner through autoslurm (array + merge, status, resubmission, retrieval).
   - [ ] M5d.3 The batched per-star step (StarData as a padded pytree, vmap over cells and stars).

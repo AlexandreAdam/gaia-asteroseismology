@@ -1,6 +1,7 @@
 # M5d Compute: the layer that runs on the cluster
 
-Status: **proposed 2026-11-11**, for your review (questions at the end).
+Status: **proposed 2026-11-11**, revised the same day with your answers: Slurm arrays (no process pool), H200
+GPUs by default, one GPU per task while developing, short jobs. Cluster capacity: [cluster_resources.md](cluster_resources.md).
 
 ## Problem
 The per-star step costs about 400 core-seconds on CPU (study 17: 228 s per star in one worker of ~1.7 cores,
@@ -8,7 +9,7 @@ The per-star step costs about 400 core-seconds on CPU (study 17: 228 s per star 
 would take 6+ hours, M5b.0 needs a few thousand, and DR4 ~10⁸ (≈10⁷ core-hours, ≈100 TB of likelihood files at
 today's cells). Two things are missing:
 
-1. **A way to run work elsewhere**: shards on the cluster (CPU and GPU partitions), merged, brought back,
+1. **A way to run work elsewhere**: shards as Slurm array tasks on the GPU nodes, merged, brought back,
    reproducible.
 2. **A per-star step that uses a GPU**: today each star is its own JAX compilation (its constants are baked
    in), cells are mapped sequentially (`lax.map`), and stars run one per process. Nothing is batched across
@@ -32,10 +33,13 @@ And, so that heavy runs are decided rather than discovered: **profiles, a cost m
 
 ## Decisions (proposed)
 
-**D1. One work unit, two runners.** The unit of work is a *shard*: (run spec, shard index, number of shards) →
-a partial output directory. The same shard function runs locally (a process pool, as `analyse_set` does now)
-or on Slurm (one array task per shard). Nothing scientific knows about Slurm; a thin adapter reads
-`SLURM_ARRAY_TASK_ID`. Local runs of the entry points are the tests of the cluster path.
+**D1. One work unit: a shard, run as a Slurm array task.** The unit of work is a *shard*: (run spec, shard
+index, number of shards) → a partial output directory. On the cluster each shard is one array task on one GPU
+(or a few GPUs of one node), and parallelism comes from the array, not from a process pool inside the task.
+Inside a task, the stars of the shard go through the batched GPU evaluator (D5) one batch after another.
+Nothing scientific knows about Slurm; a thin adapter reads `SLURM_ARRAY_TASK_ID`. Locally, the same entry point
+runs a shard in-process (on CPU, for tests and small runs); `analyse_set`'s process pool stays only for the
+existing small studies and is not part of the new layer.
 
 **D2. A run spec is a small file, not a command line.** `RunSpec` (JSON, plain types): what to analyse (a
 light-curve file, or a self-challenge set by config and seed, regenerated in the shard), the pipeline
@@ -90,6 +94,28 @@ bundle with an `afterok` dependency (by hand, G4); provenance is ours (D4); fail
 results come back by `rsync` of `OUT/merged/` and figures only (G1). Each workaround is one small function in
 a `cluster` module of this project, deleted when autoslurm provides the feature.
 
+**D10. Resource policy** (your call, 2026-11-11). H200 (`-p gpuxl -C h200`) by default. While developing: one
+node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
+run has been profiled, and a cap on concurrent tasks (`--array=0-N%K`). The cost model sizes shards so a task
+finishes well inside its time limit (target ≤ 1 h of work in a 2 h request) and requests CPU and memory in
+proportion to the GPUs taken (12 cores and ~250 GB per H200).
+
+## Experiments on the cluster, in order
+Each step is small, and its result sizes the next. GPU-hours are upper bounds for the requests; the cost
+model replaces them with measured numbers after E2.
+
+| # | experiment | resources | what it settles |
+|---|---|---|---|
+| E0 | **Environment smoke test**: JAX sees the GPU, float64 on, one star's evidences match the CPU result to 1e-8 | 1 A100 MIG slice or 1 H200, 15 min | the prepared environment works; GPU and CPU agree |
+| E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 H200, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
+| E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 H200, 1–2 h; repeated on 1 H100 and 1 A100 (1 h each) | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
+| E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
+| E4 | **Trade-offs** (study 19): grid resolutions, compressions, integrators on the same few hundred stars | array of ≤ 8 × 1 H200, ≤ 2 h each | the configuration for M5b.0 (M5d.6) |
+| E5 | **M5b.0's input**: a few thousand self-challenge stars at the chosen configuration | array sized by the cost model, ≤ 8 concurrent, ≤ 2 h tasks | the first population fit end to end |
+
+E0 and E1 need M5d.1–M5d.2 and the GPU path of M5d.3 only far enough to run (no tuning); E2 is what tunes it.
+Nothing beyond E3 runs before the cost model gives its estimate.
+
 ## Where the code goes
 - `src/gaia_asteroseismology/compute/` (new, after `validation/` in the layering): `run_spec.py` (RunSpec,
   hashing), `shards.py` (shard function, merge, provenance), `entry_points.py` (the three commands),
@@ -101,9 +127,10 @@ a `cluster` module of this project, deleted when autoslurm provides the feature.
 
 ## Tasks
 - [ ] M5d.0 This design reviewed; questions Q1–Q5 answered.
-- [ ] M5d.1 Run specs and shards, locally: `RunSpec`, `gaia-seismo-shard`, `gaia-seismo-merge`, provenance,
-  idempotent shards. Done when study 17's set runs as 4 local shards + merge and the merged files equal a
-  single `run_pipeline` call (same evidences to 1e-10), and a missing or mismatched shard fails the merge.
+- [ ] M5d.1 Run specs and shards: `RunSpec`, `gaia-seismo-shard`, `gaia-seismo-merge`, provenance,
+  idempotent shards. Done when study 17's set runs as 4 shards (run in-process here) + merge and the merged
+  files equal a single `run_pipeline` call (same evidences to 1e-10), and a missing or mismatched shard fails
+  the merge.
 - [ ] M5d.2 The cluster runner: bundle building for autoslurm (array + merge with dependency, per-job
   environment, Slurm requests from the cost model), status, resubmission of failed shards, retrieval.
   Done when a 4-shard CPU run goes through autoslurm with mocked Slurm in tests, and then (with your go)
@@ -121,17 +148,19 @@ M5d.1 and M5d.3 are independent (different modules) and can run in parallel; M5d
 M5d.3 (and M5d.2 for the GPU runs); M5d.5 needs M5d.4; M5d.6 needs M5d.5.
 
 ## Questions for you
-- **Q1. Which cluster**, and its GPU partitions (GPU type and memory), CPU partition, account, the storage
-  for `project_root` and `results_root` and their quotas, and how the prepared environment is made (JAX with
-  CUDA). I assumed one Slurm cluster with CPU and GPU partitions.
+- **Q1. The cluster** (partly answered: GPU nodes in [cluster_resources.md](cluster_resources.md), H200 by
+  default). Still open: the Slurm account, the partition for the 80 GB H100 and A100 nodes, the storage for
+  `project_root` and `results_root` and their quotas, and how the prepared environment is made (JAX with CUDA
+  12 for H200s).
 - **Q2. autoslurm**: will its development version (MVP3) be installed on the cluster for us, or do we start on
   the pinned stable installation (no per-job environment; we would then set threads inside our entry point)?
   Its PLAN says cluster validation needs your explicit go.
 - **Q3. Inputs on the cluster**: self-challenge sets are regenerated from their seed in each shard (no input
   transfer). Real light-curve files (DR3 fixture now, DR4 later) must be on the cluster's filesystem: copied
   by you, or by a small `rsync` helper here?
-- **Q4. Budget**: a default local budget above which a study refuses to run without a flag (I suggest 2
-  hours), and a GPU-hour budget per run on the cluster.
+- **Q4. Budget** (partly answered: one GPU, short jobs, profile first; D10). Still open: a GPU-hour cap per
+  development run above which submission needs a flag (I suggest 20 GPU-hours), and the cap on concurrent array
+  tasks (I suggest 8, one node's worth).
 - **Q5. Order with M6.5**: D5 includes the two refactors of the B4/B5 reviews (likelihood entry point,
   `StarData`). The other M6.5 refactors (simulation systematics split, the pre-evidence `legacy/` move, the
   physics drawn twice) are independent; do them before M5d, after, or leave them for now?
@@ -147,3 +176,5 @@ M5d.3 (and M5d.2 for the GPU runs); M5d.5 needs M5d.4; M5d.6 needs M5d.5.
 
 ## Log
 - 2026-11-11: proposed (after the documentation refactor, M6).
+- 2026-11-11: revised with your answers: Slurm arrays, no process pool (D1); resource policy (D10); H200 by
+  default; experiments E0–E5; capacity in `cluster_resources.md`.
