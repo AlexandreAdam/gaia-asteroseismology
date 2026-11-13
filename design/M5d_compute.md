@@ -321,3 +321,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   else: the code changed since study 17 (`f3ed2b8`, M5d.3's masks in the solver; `da07403`), or the JAX version
   (0.11 here, the laptop's then). Open; a local rerun of two stars at `8eaffec` would separate the two. Not a
   blocker for E2 (classes and νmax agree), but it must be explained before the cost model fixes tolerances.
+- 2026-11-13: the 1.6e-2 nats narrowed: only 3 of 40 stars moved by more than 1e-4 (median 6e-7), each by the same
+  amount in all classes. Stars 5 and 13 rerun on the laptop at `8eaffec` reproduce study 17 to 1e-13 (single and
+  batched): not the code. Not the outlier EM (0 iterations), not conditioning (fluxes perturbed by 1e-10 move the
+  evidence by ≲1e-7; nuisance condition numbers 1e3–1e4). Candidate left: the light curves regenerated on the cluster
+  (other numpy/scipy/celerite2 versions draw the signals). To settle: copy E1's `set/lightcurves.h5` from ceph and
+  compare fluxes. Either way: sets compared across machines should travel as files (a `--lightcurves PATH` input).

@@ -96,11 +96,15 @@ binds, and compiling (about an eighth of each shard here) is paid once per call.
 showed that the batched step builds a new compiled function at every call, so every batch compiles again; with larger
 batches that matters less, with many small ones it would dominate. E2 (profiling) measures all of this.
 
-\paragraph{The evidences moved by up to \eOneDlogZ\ nats, and we do not know why yet.} The light curves are identical,
-the classes and $\numax$ agree, and the GPU is not the cause (E0). Two things changed since study 17: the code (the
-masks in the solver and the move of the likelihood's entry point, M5d.3) and the JAX version. A hundredth of a nat
-changes no class here, but the cost model will set accuracy tolerances, and those need the error budget of the
-evidences to be understood first.
+\paragraph{The evidences moved by up to \eOneDlogZ\ nats, on three stars.} For most stars E1 and study 17 agree to
+$\sim10^{-7}$ nats; three stars moved by $10^{-3}$--$10^{-2}$, and on each the three classes moved together, so no
+class probability changed. The same day, two of them (the largest shifts) were rerun on the laptop with E1's code:
+they reproduce study 17 exactly, one star at a time and batched, so the code is not the cause; nor is the GPU (E0),
+nor the outlier EM (it does not iterate on these stars), and the evidence is well conditioned in the fluxes (a
+relative change of $10^{-10}$ moves it by $\lesssim10^{-7}$ nats). The candidate left is the input: the cluster
+regenerated the set, and its light curves may differ slightly from the laptop's for the strongest signals (other
+library versions draw the signal), which the truth file, equal to \eOneTruthDiff, cannot show
+(Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
 
 \section{Consequences}\label{sec:a16c_consequences}
 \begin{itemize}[leftmargin=*, itemsep=1pt]

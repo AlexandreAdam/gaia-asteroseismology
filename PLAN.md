@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. Open: E1's evidences differ from study 17's by up to 0.016 nats on the same light curves (code since study 17, or JAX versions; a local rerun of 2 stars would tell). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. Open: E1's evidences differ from study 17's by up to 0.016 nats on 3 of 40 stars; not the code (a local rerun matches study 17 to 1e-13); likely the regenerated light curves (compare E1's set file from ceph). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
