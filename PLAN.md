@@ -381,7 +381,7 @@ motivation of each choice, with pointers to the module and its tests.
     answered 2026-11-11; still open: account, storage, environment, autoslurm installation, inputs, GPU-hour cap).
     Experiments E0–E5 in the design doc; capacity in `design/cluster_resources.md`.
   - [x] M5d.1 The work layer: tasks (no autoslurm), `gaia-seismo-task`, runs as data, provenance.
-  - [ ] M5d.2 (built and tested locally 2026-11-12; E0–E1 on the cluster wait on your go) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
+  - [x] M5d.2 (built and tested locally 2026-11-12; E0 and E1 passed on rusty 2026-11-13) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
   - [x] M5d.3 (built and tested on CPU 2026-11-12; on an A100 in E0, 2026-11-13) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
   - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook): on A100s first (test and development jobs), then on H200s before any production run (2026-11-12, your call).

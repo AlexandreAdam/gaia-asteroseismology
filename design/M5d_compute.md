@@ -210,7 +210,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   idempotent indices, the pipeline tasks (shard, merge, summarise). Done when study 17's set runs as a 4-index
   shard stage + merge + summarise by calling `gaia-seismo-task` index by index here, the merged files equal a
   single `run_pipeline` call (evidences to 1e-10), and a missing or mismatched shard fails the merge.
-- [ ] M5d.2 The jobs layer (D3, D9; built and tested locally 2026-11-12, the real-cluster runs E0–E1 wait on your go): run → bundle (the run inline, the code id checked), the resource view, the dependency
+- [x] M5d.2 The jobs layer (D3, D9; built and tested locally 2026-11-12; E0 and E1 passed on rusty 2026-11-13): run → bundle (the run inline, the code id checked), the resource view, the dependency
   check, `gaia-seismo-jobs plan / submit / status / resubmit / fetch / figures`, run records, only through
   autoslurm (revised 2026-11-12: snapshots and our own ssh/rsync removed). Done when, against autoslurm's local
   profile with a fake `sbatch`, study 17's run goes plan → submit → status → fetch → figures, a failed index is
