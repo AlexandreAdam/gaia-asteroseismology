@@ -181,7 +181,7 @@ model replaces them with measured numbers after E2.
 | # | experiment | resources | what it settles |
 |---|---|---|---|
 | E0 | **Passed 2026-11-13.** **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 A100 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
-| E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 A100, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
+| E1 | **Passed 2026-11-13.** **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 A100, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
 | E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
 | E4 | **Trade-offs** (study 19): grid resolutions, compressions, integrators on the same few hundred stars | array of ≤ 8 × 1 H200, ≤ 2 h each | the configuration for M5b.0 (M5d.6) |
@@ -310,3 +310,14 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   prepared: `studies/e1_shard_round_trip.py` (4 jobs, 7 tasks; 4 × 1 A100 ≤ 30 min, worst case 2.0 GPU-hours and
   19 CPU-hours; on ceph about 20 files, a few MB). Seen while reading the code, for E2: `batched_evidence` builds a
   new `jax.jit` closure per call, so every batch compiles again; E1's compile seconds will say how much that costs.
+- 2026-11-13: E1 passed on rusty (code `8eaffec`; summary fetched by hand). 40/40 stars `ok`, 4 A100 shards of 10
+  stars at study 17's default cells (12 300 one-mode, 34 803 solar-like per star): 204–274 s per shard, of which
+  29–31 s compiling (one compiled call per shard: batch 10); **24.4 s per star** in the median (25.9 at most);
+  GPU memory peak 0.4–0.5 GiB per shard (the device allows ~60 GB: batches can grow by two orders of magnitude);
+  host memory 1.8 GB. In all 0.27 GPU-hours of the 2.0 requested. Against study 17 (laptop CPU, 228 s per star in
+  one worker of ~1.7 cores): the same 40 stars with the same light curves (the regenerated truth equals study 17's
+  to 1e-14), the same class for 40/40, νmax within 6.2e-4 dex, and class evidences within **1.6e-2 nats**. That
+  last number is larger than E0's GPU–CPU 1e-12 and M5d.3's batched-vs-single 1e-8, so it comes from something
+  else: the code changed since study 17 (`f3ed2b8`, M5d.3's masks in the solver; `da07403`), or the JAX version
+  (0.11 here, the laptop's then). Open; a local rerun of two stars at `8eaffec` would separate the two. Not a
+  blocker for E2 (classes and νmax agree), but it must be explained before the cost model fixes tolerances.

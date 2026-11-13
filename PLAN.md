@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E1 on the cluster (your go; planned: `studies/e1_shard_round_trip.py`, 4 A100 shards, worst case 2 GPU-hours): study 17's 40 stars as GPU shards + merge. E0 passed on rusty 2026-11-13 (GPU–CPU agreement 1.6e-12 nats; 16 s per star untuned). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. Open: E1's evidences differ from study 17's by up to 0.016 nats on the same light curves (code since study 17, or JAX versions; a local rerun of 2 stars would tell). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -632,6 +632,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.3 done and E0 passed on rusty (Alexandre): every stage done on one A100 (`env` within its 1e-6-nat GPU–CPU check, 8 stars in 2 GPU shards, merge, summary); environment: scicomp's `jax/0.11.0`, a Python 3.13 venv; runbook updated with the fixes; numbers in the next line | (this commit) |
 | 2026-11-13 | E0's numbers (summary fetched by hand): GPU–CPU agreement 1.6e-12 nats; 8 stars at 16.0 s per star on one A100, untuned (medium grid, compile included); the GPU memory figure is read too early (fix before E2) | (this commit) |
 | 2026-11-13 | M5d.2 E1 prepared (`studies/e1_shard_round_trip.py`: study 17's 40 stars, 4 A100 shards of 10 at the default cells, merge, summary; worst case 2.0 GPU-hours; `figures` compares with study 17's estimates); shards and the env check record compile seconds (JAX's monitoring events) and the GPU memory peak after the work; the summary lists each shard | (this commit) |
+| 2026-11-13 | M5d.2 E1 passed on rusty: 40/40 stars ok in 4 A100 shards (204–274 s each, 30 s of it compiling), merge and summary; against study 17: same stars and light curves (truth equal to 1e-14), same class 40/40, νmax within 6e-4 dex, class evidences within 0.016 nats (cause open); 24 s per star median at the default cells (47k), GPU peak 0.5 GiB; 0.27 GPU-hours used of 2.0 asked | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
