@@ -32,5 +32,5 @@ def test_local_run_end_to_end(tmp_path, capsys):
     summary = json.loads((tmp_path / "summary" / "summary.json").read_text())
     assert summary["status"] == {"ok": 4} and [s["index"] for s in summary["shards"]] == [0, 1]
     assert all(s["compile_seconds"] > 0 and s["n_stars"] == 2 for s in summary["shards"])
-    study.figures(tmp_path / "summary")
+    study.figures(tmp_path / "summary", write_numbers=False)
     assert "shard 1" in capsys.readouterr().out

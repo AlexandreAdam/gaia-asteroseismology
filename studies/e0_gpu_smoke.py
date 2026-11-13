@@ -24,6 +24,8 @@ Usage (on the laptop, with autoslurm's development version and a machine profile
 ``run(local=True)`` is the same graph on CPUs with a tiny grid, for tests on the laptop.
 """
 import json
+import sys
+from pathlib import Path
 
 from gaia_asteroseismology.tasks import Run, Stage
 
@@ -58,8 +60,21 @@ def run(local: bool = False) -> Run:
     ), description="E0: environment, device-CPU agreement, a small batched pipeline run on GPUs")
 
 
-def figures(summary_dir):
-    """No figure: print what E0 settles."""
+def study_support():
+    """studies/study_support.py (the notes' paths; needs the ``studies`` extra), or None without matplotlib."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        import study_support as support
+    except ImportError as err:
+        print(f"(numbers not written: {err}; install the studies extra)")
+        return None
+    finally:
+        sys.path.remove(str(Path(__file__).parent))
+    return support
+
+
+def figures(summary_dir, write_numbers: bool = True):
+    """No figure: print what E0 settles, and write its numbers (\\eZero…) into notes/numbers.tex."""
     env = json.loads((summary_dir / "env_environment.json").read_text())
     summary = json.loads((summary_dir / "summary.json").read_text())
     agree = env["agreement"]
@@ -70,3 +85,15 @@ def figures(summary_dir):
           f"({agree['n_stars']} stars, cells {agree['cells']})")
     print(f"pipeline: {summary['n_stars']} stars, status {summary['status']}, "
           f"seconds per star {summary['seconds_per_star']}, cells {summary['cells_per_class']}")
+    support = study_support()
+    if support is None:
+        return None
+    sec, cells = summary["seconds_per_star"], summary["cells_per_class"]
+    return support.save_run_numbers("eZero", {
+        "eZeroDiff": support.sci(agree["max_abs_diff"]), "eZeroCheckStars": agree["n_stars"],
+        "eZeroCheckCells": sum(agree["cells"].values()), "eZeroSecGpu": f"{agree['seconds_device']:.1f}",
+        "eZeroSecCpu": f"{agree['seconds_cpu']:.1f}", "eZeroJax": env["jax"], "eZeroPython": env["python"],
+        "eZeroStars": summary["n_stars"], "eZeroOk": summary["status"].get("ok", 0),
+        "eZeroSecStar": f"{sec['median']:.1f}", "eZeroSecStarMax": f"{sec['max']:.1f}",
+        "eZeroCellsMode": f"{cells['mode']:,}".replace(",", "\\,"),
+        "eZeroCellsSolar": f"{cells['solar_like']:,}".replace(",", "\\,")}, write_numbers)

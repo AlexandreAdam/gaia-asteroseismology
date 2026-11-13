@@ -83,6 +83,20 @@ def replace_numbers(prefix: str, d: dict):
     save_numbers(d)
 
 
+def sci(x: float, digits: int = 1) -> str:
+    """A number in scientific notation for the notes: 1.6e-12 → \\ensuremath{1.6\\times10^{-12}}."""
+    mantissa, exponent = f"{x:.{digits}e}".split("e")
+    return rf"\ensuremath{{{mantissa}\times10^{{{int(exponent)}}}}}"
+
+
+def save_run_numbers(prefix: str, numbers: dict, write: bool = True) -> dict:
+    """The numbers of a cluster run's ``figures`` (E0, E1, …): written under ``prefix`` unless ``write`` is False
+    (tests), and returned."""
+    if write:
+        replace_numbers(prefix, numbers)
+    return numbers
+
+
 COLORS = ["#0C5DA5", "#00B945", "#FF9500", "#FF2C00", "#845B97", "#474747", "#9e9e9e"]
 
 

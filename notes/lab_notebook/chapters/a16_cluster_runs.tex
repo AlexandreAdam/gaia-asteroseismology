@@ -1,0 +1,119 @@
+\chapter{The first runs on the cluster (E0, E1)}\label{ch:a16_cluster}
+
+The first two runs of the per-star pipeline on the Flatiron cluster (rusty) through the jobs layer: E0, the
+environment and the GPU against the CPU (\code{studies/\allowbreak{}e0\_gpu\_smoke.py}), and E1, study 17's set as GPU
+shards (\code{studies/\allowbreak{}e1\_shard\_round\_trip.py}); experiments E0 and E1 of
+\code{design/\allowbreak{}M5d\_compute.md}, tasks M5d.2 and M5d.3. They test the machinery, not the model, but they gave the
+first numbers on what a star costs on a GPU, and one question.
+
+\section{Why, at the time}\label{sec:a16c_why}
+\emph{2026-11-12.} Study 17 (Chapter~\ref{ch:a15_end_to_end}) had shown that the pipeline works file to files, and that
+it costs about 400 core-seconds per star: 22 minutes for 40 stars on the laptop, more than six hours for the
+thousand-odd stars an end-to-end population test (M5b.0) needs. The plan had been reordered for it (PLAN Decisions
+log, 2026-11-11): compute first. Three pieces were built and tested on the laptop's CPU: the work layer (tasks, runs
+as data, done markers; M5d.1), the jobs layer on autoslurm (M5d.2) and the batched per-star step, many stars in one
+compiled call (M5d.3). None had run on the cluster, and none had run on a GPU. Two things could not be settled
+without the cluster:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item whether the cluster's JAX sees a GPU in 64-bit mode and gives the CPU's likelihoods, cell for cell: the
+  evidences of the whole project rest on that;
+\item whether a sharded run (array tasks, a merge, a summary) behaves on Slurm as it did under a fake
+  \code{sbatch}, and what a star costs on a GPU at study 17's grid.
+\end{itemize}
+How the runs would be launched had been settled the same day, after a first attempt that went around autoslurm:
+\begin{decision}{the cluster only through autoslurm (2026-11-12)}
+The jobs layer reaches the cluster only through autoslurm: no code shipped by us, no \code{ssh} or \code{rsync} of our
+own; jobs run the checkout installed in the home directory, pulled to the latest commit before each submission;
+planning is offline; Alexandre submits, after seeing each run's purpose and its resources. One environment, always
+the latest commit: the commit a run was planned at is metadata, recorded next to the commit that ran.
+\end{decision}
+
+\section{What we did}\label{sec:a16c_did}
+Each run is a study file whose \code{run()} returns a graph of stages; \code{gaia-seismo-jobs plan} turns it into an
+autoslurm bundle (one job per stage, every option by name, Slurm dependencies \code{afterok} along the graph) and
+prints its resources; Alexandre submitted from a rusty login node. Test jobs ask for one A100 each (\code{-p gpu -C
+a100}, 8 cores, 64\,GB, 30 minutes).
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{E0} (6 jobs, worst case 1.5 GPU-hours): \code{env} computes the class grids of \eZeroCheckStars\ synthetic
+  stars (\eZeroCheckCells\ cells) on the GPU and on the CPU of the same node and records the largest difference of a
+  cell's log likelihood; the run stops if it exceeds $10^{-6}$ nats or if JAX's default backend is the CPU. Then a
+  self-challenge set of \eZeroStars\ stars, the pipeline on it in 2 GPU shards with a medium grid (\eZeroCellsMode\
+  one-mode and \eZeroCellsSolar\ solar-like cells per star), a merge and a summary.
+\item \textbf{E1} (7 tasks, worst case 2.0 GPU-hours): study 17's set regenerated on the cluster (\eOneStars\ stars,
+  \code{matching\_inference}, the same seed), the pipeline in \eOneShards\ array tasks of 10 stars, each one compiled
+  call on one A100, at study 17's default cells (\eOneCellsMode\ one-mode and \eOneCellsSolar\ solar-like per star), a
+  merge and a summary. Each shard recorded its seconds, the seconds JAX spent compiling, and the GPU's memory peak.
+  On the laptop, the merged estimates were compared with study 17's.
+\end{itemize}
+The summaries came back by hand (autoslurm cannot bring results back yet); their numbers are written by the studies'
+\code{figures}.
+
+\section{Results}\label{sec:a16c_results}
+
+\paragraph{Getting the environment right took four tries.} E0's first submission stopped at \code{env}, as designed:
+JAX had fallen back to the CPU, because the JAX in the environment was a CPU build installed with \code{pip}. The fix
+was scicomp's own build, the \code{jax/0.11.0} module, with a Python \eZeroPython\ environment over it. Three smaller
+problems followed, each in the software update that runs before every submission: the profile still named the old
+environment; \code{pip} would have installed its own \code{jaxlib} over the module's (it cannot see it), so JAX and
+\code{tinygp} became an optional extra of the package; and two versions of \code{setuptools\_scm} broke the editable
+reinstall. The runbook (\code{docs/\allowbreak{}cluster\_e0\_runbook.md}) now lists the environment that worked and each
+failure with its fix.
+
+\paragraph{E0: the GPU gives the CPU's likelihoods.} On \eZeroCheckCells\ cells of \eZeroCheckStars\ stars, the largest
+difference between the GPU and the CPU was \eZeroDiff\ nats (JAX \eZeroJax, 64-bit). The \eZeroStars\ stars of the
+pipeline all came out \code{ok}, at \eZeroSecStar\,s per star (\eZeroSecStarMax\,s at most), compiling included. On
+those 3 stars the GPU was not faster than the node's 8 cores (\eZeroSecGpu\,s against \eZeroSecCpu\,s): at that size
+compiling dominates.
+
+\paragraph{E1: a sharded run gives study 17's answers.} All \eOneOk\ of \eOneStars\ stars came out \code{ok}, from shards
+on three different GPU nodes, merged in order. Against study 17:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the same stars and the same light curves (the regenerated truth equals study 17's to \eOneTruthDiff);
+\item the same class (largest probability) for \eOneSameClass\ of \eOneStars\ stars;
+\item $\numax$ within \eOneDnumax\ dex;
+\item the class evidences within \eOneDlogZ\ nats. That is far larger than E0's GPU--CPU difference, and larger than
+  the $10^{-8}$ nats between batched and one-star-at-a-time evaluation on the laptop (M5d.3); see the discussion.
+\end{itemize}
+
+\paragraph{E1: the cost on a GPU.} \eOneSecStar\,s per star in the median (\eOneSecStarMax\,s at most), untuned, against
+\prSecondsMedian\,s in one CPU worker for study 17: about \eOneSpeedup\ times faster per star, or about
+\eOneStarsPerGpuHour\ stars per GPU-hour. A shard of 10 stars took \eOneShardMin--\eOneShardMax\,s, of which
+\eOneCompileMin--\eOneCompileMax\,s compiling. The GPU's memory peaked at \eOneGpuPeak\,GiB of about 60 available.
+The whole run used \eOneGpuHours\ GPU-hours of the 2.0 requested.
+
+\section{Discussion}\label{sec:a16c_discussion}
+\paragraph{The machinery works.} Runs as data, bundles that name every option, Slurm dependencies, array tasks, done
+markers, the merge and the summary all behaved on the cluster as on the laptop. Nothing had to change in the code to
+run there; everything that went wrong was the environment, and the check at the head of E0 caught the worst of it
+before any star ran.
+
+\paragraph{The GPU agrees with the CPU to rounding.} \eZeroDiff\ nats is the difference of a summation order, nothing
+more. The batched step can replace the CPU path without changing an answer.
+
+\paragraph{The speed is a floor, not a measurement.} Nothing was tuned: one compiled call per shard, ten stars per
+call, a memory peak a hundred times below the limit. The batches can grow by two orders of magnitude before memory
+binds, and compiling (about an eighth of each shard here) is paid once per call. Reading the code for this chapter
+showed that the batched step builds a new compiled function at every call, so every batch compiles again; with larger
+batches that matters less, with many small ones it would dominate. E2 (profiling) measures all of this.
+
+\paragraph{The evidences moved by up to \eOneDlogZ\ nats, and we do not know why yet.} The light curves are identical,
+the classes and $\numax$ agree, and the GPU is not the cause (E0). Two things changed since study 17: the code (the
+masks in the solver and the move of the likelihood's entry point, M5d.3) and the JAX version. A hundredth of a nat
+changes no class here, but the cost model will set accuracy tolerances, and those need the error budget of the
+evidences to be understood first.
+
+\section{Consequences}\label{sec:a16c_consequences}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{2026-11-13, M5d.2 and M5d.3 done} (PLAN Done log): the jobs layer and the batched step, on the cluster.
+\item \textbf{2026-11-13, the cluster's environment} (runbook): scicomp's \code{jax/0.11.0} module and a Python 3.13
+  environment over it; the module is loaded by the environment's activation script, because autoslurm's job scripts
+  ignore extra activation commands when an environment path is set. JAX has no version bound, and JAX and
+  \code{tinygp} are an optional extra (\code{pip install -e '.[jax]'} on laptops), so \code{pip} never installs over the
+  module.
+\item \textbf{2026-11-13, measurements}: every shard now records its compile seconds and the GPU's memory peak after
+  its work, and the summary lists them per shard (the first version read the memory before any work).
+\item \textbf{Next: E2}, profiling on an A100, then an H200: batch sizes, compile time, memory, throughput per GPU; the
+  coefficients of the cost model (M5d.4--5).
+\item \textbf{Open}: the \eOneDlogZ-nat difference with study 17 (Chapter~\ref{ch:a16_open},
+  Sec.~\ref{sec:a16_repro}).
+\end{itemize}

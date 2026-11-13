@@ -30,6 +30,7 @@ Usage (on rusty with a local profile, or on the laptop with a remote one; Alexan
 ``run(local=True)`` is the same graph on CPUs with 4 stars and a tiny grid, for tests on the laptop.
 """
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -72,29 +73,91 @@ def read_estimates(path) -> dict:
     return read(path)["estimates"]
 
 
-def figures(summary_dir):
-    """No figure: print what E1 settles, and the comparison with study 17 when its estimates are here."""
+def study_support():
+    """studies/study_support.py (the notes' paths; needs the ``studies`` extra), or None without matplotlib."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        import study_support as support
+    except ImportError as err:
+        print(f"(numbers not written: {err}; install the studies extra)")
+        return None
+    finally:
+        sys.path.remove(str(Path(__file__).parent))
+    return support
+
+
+def truth_difference(summary_dir) -> float | None:
+    """Largest difference of the numeric truth columns against study 17's set (None if it is not here)."""
+    import h5py
+    ref = STUDY_17.parent.parent / "set" / "truth.h5"
+    if not ref.exists():
+        return None
+    out = []
+    with h5py.File(summary_dir / "truth.h5", "r") as a, h5py.File(ref, "r") as b:
+        def visit(name, obj):
+            if isinstance(obj, h5py.Dataset) and name in b and obj.dtype.kind in "fiu" and obj.shape == b[name].shape:
+                with np.errstate(invalid="ignore"):
+                    d = np.abs(obj[()].astype(float) - b[name][()].astype(float))
+                if np.any(np.isfinite(d)):
+                    out.append(float(np.nanmax(d)))
+        a.visititems(visit)
+    return max(out) if out else None
+
+
+def figures(summary_dir, write_numbers: bool = True):
+    """No figure: print what E1 settles, the comparison with study 17 when its files are here, and write E1's
+    numbers (\\eOne…) into notes/numbers.tex."""
     summary = json.loads((summary_dir / "summary.json").read_text())
     print(f"code {summary['code_id']}: {summary['n_stars']} stars, status {summary['status']}, "
           f"seconds per star {summary['seconds_per_star']}, cells {summary['cells_per_class']}")
-    for s in summary.get("shards", []):
+    shards = summary.get("shards", [])
+    for s in shards:
         peak = s.get("device_peak_bytes")
         print(f"  shard {s['index']} on {s['host']}: {s['n_stars']} stars in {s['seconds']:.0f} s "
               f"({s['compile_seconds']:.0f} s compiling), GPU peak "
               f"{'n/a' if peak is None else f'{peak / 2**30:.1f} GiB'}")
+    support = study_support()
+    if support is None:
+        return None
+    sec, cells = summary["seconds_per_star"], summary["cells_per_class"]
+    num = {"eOneStars": summary["n_stars"], "eOneOk": summary["status"].get("ok", 0), "eOneShards": len(shards),
+           "eOneSecStar": f"{sec['median']:.1f}", "eOneSecStarMax": f"{sec['max']:.1f}",
+           "eOneCellsMode": f"{cells['mode']:,}".replace(",", "\\,"),
+           "eOneCellsSolar": f"{cells['solar_like']:,}".replace(",", "\\,")}
+    if shards:
+        seconds, compile_ = [s["seconds"] for s in shards], [s["compile_seconds"] for s in shards]
+        peaks = [s["device_peak_bytes"] for s in shards if s.get("device_peak_bytes")]
+        num |= {"eOneShardMin": f"{min(seconds):.0f}", "eOneShardMax": f"{max(seconds):.0f}",
+                "eOneCompileMin": f"{min(compile_):.0f}", "eOneCompileMax": f"{max(compile_):.0f}",
+                "eOneGpuHours": f"{sum(seconds) / 3600:.2f}",
+                "eOneStarsPerGpuHour": f"{3600 * summary['n_stars'] / sum(seconds):.0f}"}
+        if peaks:
+            num["eOneGpuPeak"] = f"{max(peaks) / 2**30:.1f}"
     if not STUDY_17.exists():
         print(f"(no {STUDY_17}: run study 17 here to compare)")
-        return
+        return support.save_run_numbers("eOne", num, write_numbers)
     ours, ref = read_estimates(summary_dir / "estimates.h5"), read_estimates(STUDY_17)
     same = np.array_equal(np.asarray(ours["source_id"]), np.asarray(ref["source_id"]))
     print(f"against study 17: same stars {same}")
     if not same:
-        return
+        return support.save_run_numbers("eOne", num, write_numbers)
     classes = ("constant", "mode", "solar_like")
     best = lambda t: np.argmax(np.stack([np.asarray(t[f"p_{k}"]) for k in classes]), axis=0)
-    print(f"  same class for {int(np.sum(best(ours) == best(ref)))}/{len(best(ref))} stars")
+    n_same = int(np.sum(best(ours) == best(ref)))
+    print(f"  same class for {n_same}/{len(best(ref))} stars")
+    dz = {}
     for k in classes:
-        d = np.abs(np.asarray(ours[f"log_z_{k}"]) - np.asarray(ref[f"log_z_{k}"]))
-        print(f"  max |Δ log Z_{k}| = {np.nanmax(d):.2e} nats")
-    nu = np.log10(np.asarray(ours["numax"]) / np.asarray(ref["numax"]))
-    print(f"  max |Δ log10 νmax| = {np.nanmax(np.abs(nu)):.2e} dex (where both have one)")
+        dz[k] = float(np.nanmax(np.abs(np.asarray(ours[f"log_z_{k}"]) - np.asarray(ref[f"log_z_{k}"]))))
+        print(f"  max |Δ log Z_{k}| = {dz[k]:.2e} nats")
+    dnu = float(np.nanmax(np.abs(np.log10(np.asarray(ours["numax"]) / np.asarray(ref["numax"])))))
+    print(f"  max |Δ log10 νmax| = {dnu:.2e} dex (where both have one)")
+    num |= {"eOneSameClass": n_same, "eOneDlogZ": f"{max(dz.values()):.3f}", "eOneDnumax": support.sci(dnu)}
+    truth = truth_difference(summary_dir)
+    if truth is not None:
+        print(f"  truth files differ by {truth:.1e} at most")
+        num["eOneTruthDiff"] = support.sci(truth, 0)
+    ref_seconds = json.loads(support.NUMBERS_JSON.read_text()).get("prSecondsMedian") \
+        if support.NUMBERS_JSON.exists() else None
+    if ref_seconds:
+        num["eOneSpeedup"] = f"{float(ref_seconds) / sec['median']:.0f}"
+    return support.save_run_numbers("eOne", num, write_numbers)

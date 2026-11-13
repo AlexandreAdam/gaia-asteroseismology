@@ -79,6 +79,22 @@ question is whether the classes are cut in the right places.
 \paragraph{What would settle it.} Confusion matrices and population fractions on sets drawn inside and outside the
 model, against signal-to-noise, before and after the population fit sets the class weights.
 
+\section{Evidences that moved between study 17 and E1}\label{sec:a16_repro}
+On the same light curves (the truth files agree to \eOneTruthDiff), the cluster run E1 and study 17 give the same
+classes and the same $\numax$ to \eOneDnumax\ dex, but class evidences that differ by up to \eOneDlogZ\ nats
+(Chapter~\ref{ch:a16_cluster}). The GPU is not the cause: on one node it agrees with the CPU to \eZeroDiff\ nats
+(E0), and batched evaluation agrees with one star at a time to $10^{-8}$ nats (M5d.3).
+
+\paragraph{Candidates.} The code changed between the two runs (M5d.3: masks in the solver, the likelihood's entry
+point moved), and so did the JAX version (0.11 on the cluster; the laptop's then and now). A change in the Newton
+steps of the amplitude's Laplace approximation, or in the handling of padded rows, would move evidences at this
+level without moving a class.
+
+\paragraph{What would settle it.} Two stars of study 17's set rerun on the laptop with the code of E1: if they match E1,
+the code change is the cause and study 17's stored evidences are out of date by that much; if they match study 17,
+the JAX version is. Either way the number joins the evidences' error budget before the cost model sets tolerances
+(M5d.5).
+
 \section{The per-star excess noise (DP15)}\label{sec:a16_excess}
 \emph{Raised 2026-11-09, when the jitter became an instrument term (M5.3).} An object-level excess, additive $x$ or
 relative $\eta$, would carry what is specific to one star: a neighbour the blend columns miss, flicker that

@@ -65,6 +65,8 @@ date & decision & chapter \\
 2026-11-08 & Star classes solar\_like, sho, sinusoid, long\_period, constant behind one \code{Signal} protocol; class weights $\pi$ learned from data; class mixture in the hierarchical model after M5's per-star model comparison (M4 D2, D4, Q2, Q3) & Ch.~\ref{ch:a05_package} \\
 2026-11-08 & Mode amplitudes follow a learned relation A($\nu$max, Teff) whose coefficients are population hyperparameters, started from the Kepler giant fit of Mosser et al. 2012 (860 ppm $\nu$max\^{}$-$0.71) with the Ballot et al. band factor; an OGLE-based start is planned (M4 Q6) & Ch.~\ref{ch:a05_package} \\
 2026-11-11 & Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale & Ch.~\ref{ch:a00_introduction} \\
+2026-11-12 & The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under \code{software\_root} and check its commit; \code{plan} is offline & Ch.~\ref{ch:a16_cluster} \\
+2026-11-12 & One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; \code{plan} warns about unpushed code & Ch.~\ref{ch:a16_cluster} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -150,8 +152,8 @@ DP14 & Hyperpriors on $\Psi$\_k matter for small classes & open & Ch.~\ref{ch:a0
 \midrule
 DP15 & Instrument noise terms (error scale s\_b, jitter map j($\Omega$, G)) will be miscalibrated in real data; is a per-star excess noise also needed? & open (study planned, M5b) & Ch.~\ref{ch:a08_noise} \\
 DP16 & Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (\code{notes/\allowbreak{}archive/\allowbreak{}evidence.tex}, Sec. "Where the bias comes from") & decided (2026-11-11, D12; M5c) & Ch.~\ref{ch:a12_evidence_checks} \\
-DP17 & Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with $\nu$ fitted over the population (lab notebook A16) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
-DP18 & Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest $\nu$max vs the coherent strip (lab notebook A16) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
+DP17 & Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with $\nu$ fitted over the population (lab notebook A17) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
+DP18 & Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest $\nu$max vs the coherent strip (lab notebook A17) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
 \bottomrule
 \end{tabularx}
 \end{center}
