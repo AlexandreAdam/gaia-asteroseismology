@@ -149,6 +149,7 @@ Why the module load sits in the venv's `activate`: when a profile has `venv_path
 venv's Python). Until autoslurm renders both, the activate script loads the module.
 Each run:
 ```bash
+asl software update --machine rusty-local --project gaia-asteroseismology   # pull + editable install, before plan
 cd ~/projects/gaia-asteroseismology
 gaia-seismo-jobs plan studies/e0_gpu_smoke.py --machine rusty-local
 gaia-seismo-jobs submit e0-gpu-smoke --context --resources
