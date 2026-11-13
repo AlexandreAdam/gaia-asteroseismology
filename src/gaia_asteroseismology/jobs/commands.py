@@ -61,7 +61,7 @@ from pathlib import Path
 
 from ..tasks.provenance import code_id_from_git, requirements_hash
 from ..tasks.run_file import Run
-from .bundles import bundle, format_resource_view, read_bundle, resource_view
+from .bundles import bundle, check_job_count, format_resource_view, read_bundle, resource_view
 from .layout import (
     LOCAL_RUNS,
     REPO,
@@ -272,6 +272,7 @@ def submit(run_name: str, *, root=None, bundle_path=None, label="first", update:
     from autoslurm import submit_jobs
     from autoslurm.submission import SubmissionError
     record = load_record(run_name, root)
+    check_job_count(read_bundle(bundle_path or record["planned_bundle"]))   # ≤ 50 Slurm submissions at a time
     if confirm is not None and not confirm(bundle_path or record["planned_bundle"]):
         raise NotConfirmed(f"{run_name}: not submitted")
     update = update and updates_code(record)

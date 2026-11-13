@@ -314,3 +314,12 @@ def test_submit_from_the_cluster_pulls_the_local_checkout(tmp_path, monkeypatch)
         assert len(calls) == 1 and len(submitted) == 2
     finally:
         storage.set_storage_root(None)
+
+
+def test_a_bundle_has_at_most_fifty_jobs_but_arrays_of_any_size():
+    from gaia_asteroseismology.jobs.bundles import MAX_JOBS, TooManyJobs
+    big_array = Run("wide", (Stage("work", "echo", {}, count=500),))
+    assert bundle(big_array, "abc")["work"]["slurm"]["array"] == "0-499"
+    many = Run("many", tuple(Stage(f"s{i}", "echo", {}) for i in range(MAX_JOBS + 1)))
+    with pytest.raises(TooManyJobs, match="51 jobs"):
+        bundle(many, "abc")

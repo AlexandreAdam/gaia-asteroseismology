@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E2 on the cluster (your go; planned: `studies/18_profiling.py`, 9 A100 configurations up to 256× E1's working set to find the memory limit, at most 5 GPUs at once, worst case 9 GPU-hours, expected about 1.7): seconds, compile and memory of the batched step against batch and chunk sizes, and a CPU-node baseline; then M5d.5 the cost model, before M5b.0 runs at scale. E0 and E1 passed on rusty 2026-11-13 (lab notebook A16). Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** E2 on the cluster (your go; planned: `studies/18_profiling.py`, 9 A100 configurations up to 256× E1's working set to find the memory limit, arrays uncapped (9 GPU tasks may run at once), worst case 9 GPU-hours, expected about 1.7): seconds, compile and memory of the batched step against batch and chunk sizes, and a CPU-node baseline; then M5d.5 the cost model, before M5b.0 runs at scale. E0 and E1 passed on rusty 2026-11-13 (lab notebook A16). Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -639,6 +639,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | Reference flux interpolated (`reference_flux`: the error-weighted median interpolated at half the weight; why, beside the line): two copies of E1's set now agree to 3.5e-5 nats (from 1.6e-2), the rest continuous in the scan angles; tests for ties, outliers, equal weights; golden numbers unchanged (full suite green); model book B7, lab notebook A16 (decision), A17 question closed | (this commit) |
 | 2026-11-13 | M5d.4 E2 prepared: `profile-evidences` and `profile-summary` tasks (per call: seconds, compile seconds, rows, columns, cells; per configuration: GPU and host memory peaks), `studies/18_profiling.py` (batch sweep B = 5–40 at C = 64, chunk sweep C = 32–256 at B = 10, a 16-core CPU baseline; worst case 7 GPU-hours) | (this commit) |
 | 2026-11-13 | M5d.4 E2 widened (your review: E1's GPU peak was 0.5 GiB of ~60): chunk sweep C = 256–16384 at B = 10 (4×–256× E1's working set), a joint B = 40, C = 1024; out of memory is recorded (`"oom": true`), not a failure, so the summary still runs; worst case 9 GPU-hours | (this commit) |
+| 2026-11-13 | M5d.2 concurrency policy (your call): arrays uncapped; at most 50 jobs (Slurm submissions) per bundle, enforced by `bundle` and `submit` (`MAX_JOBS`); CLAUDE.md, D10, `cluster_resources.md` | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

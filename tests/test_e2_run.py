@@ -1,4 +1,4 @@
-"""E2 (design M5d, study 18): the profiling run's bundle asks for A100s at most 2 at a time; its graph runs here."""
+"""E2 (design M5d, study 18): the profiling run's bundle asks for A100s, arrays uncapped; its graph runs here."""
 import json
 from pathlib import Path
 
@@ -16,10 +16,10 @@ def test_configurations_are_batches_outer_chunks_inner():
     assert configurations("5,10", "32,64") == [(5, 32), (5, 64), (10, 32), (10, 64)]
 
 
-def test_bundle_sweeps_on_a100s_two_at_a_time():
+def test_bundle_sweeps_on_a100s_without_a_cap():
     b = bundle(load_study(STUDY).run(), "abc")
     assert set(b) == {"set", "batches", "chunks", "joint", "cpu", "summary"}
-    assert b["batches"]["slurm"]["array"] == "0-3%2" and b["chunks"]["slurm"]["array"] == "0-3%2"
+    assert b["batches"]["slurm"]["array"] == "0-3" and b["chunks"]["slurm"]["array"] == "0-3"
     assert b["batches"]["slurm"]["constraint"] == "a100" and "gres" not in b["cpu"]["slurm"]
     assert b["batches"]["script_args"]["batches"] == "5,10,20,40" and b["chunks"]["script_args"]["chunks"] == "256,1024,4096,16384"
     assert b["set"]["script_args"]["n_stars"] == 80

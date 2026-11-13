@@ -57,6 +57,9 @@ jobs, or hammer ceph). So:
   never millions in all; aggregate small outputs into one file (HDF5, Parquet) instead of one file per number or
   per star; many small temporary files go to node-local `/tmp`. When a task scales from a few inputs to hundreds
   of jobs, check its I/O pattern (files created, opened, listed per job) before planning the run.
+- **At most 50 jobs per submission** (Slurm submissions; an array is one job, whatever its size): arrays of
+  hundreds of tasks are fine and need no cap on how many run at once (`--array=0-N`, no `%K`). `bundle` and `submit`
+  refuse a bundle of more than 50 jobs; merge stages into arrays instead of adding jobs.
 - **Never bypass Flatiron's VPN or gateways**, and use no software that lets outside machines reach FI computers.
 - Small steps, one at a time: propose, wait, then act. Speed is never a reason to skip the go.
 

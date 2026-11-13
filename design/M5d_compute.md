@@ -170,7 +170,8 @@ and the integrators, on the same runs, to choose the configurations of M5b.0 and
 **D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) for production-size runs; A100 (`-p gpu -C a100`) for test and development jobs
 (revised 2026-11-12, your call; the code is profiled on H200s before production). While developing: one
 node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
-run has been profiled, and a cap on concurrent tasks (`--array=0-N%K`). The cost model sizes shards so a task
+run has been profiled. *Revised 2026-11-13 (your call):* no cap on concurrent array tasks; at most 50 jobs (Slurm
+submissions, an array counting once) per bundle, enforced by `bundle` and `submit`. The cost model sizes shards so a task
 finishes well inside its time limit (target ≤ 1 h of work in a 2 h request) and requests CPU and memory in
 proportion to the GPUs taken (12 cores and ~250 GB per H200; 16 cores and ~256 GB per A100).
 
@@ -185,7 +186,7 @@ model replaces them with measured numbers after E2.
 | E2 | **Prepared 2026-11-13** (`studies/18_profiling.py`: batch × chunk and a CPU baseline first; rows and columns are read off each call, a dedicated sweep later if the cost model needs it). **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
 | E4 | **Trade-offs** (study 19): grid resolutions, compressions, integrators on the same few hundred stars | array of ≤ 8 × 1 H200, ≤ 2 h each | the configuration for M5b.0 (M5d.6) |
-| E5 | **M5b.0's input**: a few thousand self-challenge stars at the chosen configuration | array sized by the cost model, ≤ 8 concurrent, ≤ 2 h tasks | the first population fit end to end |
+| E5 | **M5b.0's input**: a few thousand self-challenge stars at the chosen configuration | array sized by the cost model, ≤ 2 h tasks | the first population fit end to end |
 
 E0 and E1 need M5d.1–M5d.2 and the GPU path of M5d.3 only far enough to run (no tuning); E2 is what tunes it.
 Nothing beyond E3 runs before the cost model gives its estimate.
@@ -335,7 +336,7 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   the cluster is fine.
 - 2026-11-13: E2 prepared as study 18 (`studies/18_profiling.py`, tasks `profile-evidences`, `profile-summary` in
   `tasks/profiling.py`): 80 self-challenge stars; a batch sweep (B = 5, 10, 20, 40 at C = 64) and a chunk sweep
-  (C = 32, 128, 256 at B = 10), each configuration an array task on its own A100 (≤ 2 at once per sweep) timing 2
+  (C = 32, 128, 256 at B = 10), each configuration an array task on its own A100 timing 2
   calls; a 16-core CPU node at B = 10 as the cluster's CPU baseline. Per call: seconds, compile seconds, rows,
   columns, cells; per configuration: GPU and host memory peaks. Worst case 7 GPU-hours (1 h per configuration),
   expected about 1.2. The second call of each configuration says whether `batched_evidence` compiles again.
@@ -346,3 +347,5 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   GPU-hours, expected about 1.7. Note: cells are padded to the largest star of a call, so the shapes, and the
   compiled function, change from one call to the next; caching the compiled function alone would not avoid
   recompiling. Fixed cell buckets would (a candidate fix, if E2 shows compiling matters).
+- 2026-11-13: concurrency policy revised (your call): no `%K` cap on arrays (E2's caps removed); at most 50 jobs per
+  bundle (`MAX_JOBS`, checked in `bundle` and again in `submit`). D10 and `cluster_resources.md` updated.

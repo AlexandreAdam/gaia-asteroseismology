@@ -15,6 +15,10 @@ us. The job runs whatever code is installed (the checkout, brought to the latest
 recorded next to the code id that actually ran, as metadata. A resubmission bundle has a subset of the stages, and for a
 stage the indices to run again; dependencies on stages that are not in it (already done) are dropped.
 
+**At most 50 jobs per bundle** (``MAX_JOBS``; Alexandre's rule, 2026-11-13): a job is one Slurm submission, and an
+array is one job whatever its size, so arrays of hundreds of tasks are fine and need no cap on how many run at once.
+``bundle`` refuses a larger bundle, and ``gaia-seismo-jobs submit`` checks the bundle file again before sending it.
+
 The resource view is what a person reads before submitting. It is read mechanically from a bundle (the jobs as
 they will be submitted, so a resubmission bundle shows only what it reruns): per job, the array size and the
 resources per task, and the worst case (every task using its whole time limit),
@@ -28,7 +32,8 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``stages``          —           names of the stages to include (default: all)
 ``indices``         —           stage → the indices to run (default: all)
-``max_concurrent``  K           optional cap on concurrent array tasks (``%K``), from resources
+``max_concurrent``  K           optional cap on concurrent array tasks (``%K``), from resources (none by default)
+``MAX_JOBS``        —           the most jobs (Slurm submissions) one bundle may have: 50
 ``environment``     —           literal environment variables of the job, from resources
 ``tasks``           N_j         array tasks of job j (1 without an array)
 ``gpus``            g_j         GPUs per array task (``gres`` ``gpu[:type]:N``, or ``gpus``)
@@ -56,6 +61,20 @@ def array_spec(indices, max_concurrent=None) -> str:
     idx = sorted(int(i) for i in indices)
     spec = f"{idx[0]}-{idx[-1]}" if idx == list(range(idx[0], idx[-1] + 1)) else ",".join(map(str, idx))
     return f"{spec}%{int(max_concurrent)}" if max_concurrent else spec
+
+
+MAX_JOBS = 50
+
+
+class TooManyJobs(ValueError):
+    """A bundle with more jobs (Slurm submissions) than ``MAX_JOBS``."""
+
+
+def check_job_count(jobs: dict) -> None:
+    """Raise unless the bundle has at most ``MAX_JOBS`` jobs (arrays count once, whatever their size)."""
+    if len(jobs) > MAX_JOBS:
+        raise TooManyJobs(f"{len(jobs)} jobs in one bundle (at most {MAX_JOBS}): merge stages into arrays, "
+                          "or split the run")
 
 
 def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> dict:
@@ -89,6 +108,7 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
             del jobs[s.name]["runtime_environment"]
         if env:
             jobs[s.name]["environment"] = dict(env)
+    check_job_count(jobs)
     return jobs
 
 

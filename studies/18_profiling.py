@@ -18,7 +18,8 @@ the two sizes, and whether a second call of the same shape compiles again. Its n
   summary   every configuration's profile in profiles.json: what comes back
 
 E1's peak was 0.5 GiB of about 60 at B = 10, C = 64, so the sweeps go well past 1× to find the limit. Each configuration
-is an array task in its own process, so its memory peak is its own; at most 2 tasks per sweep run at once.
+is an array task in its own process, so its memory peak is its own; the arrays are not capped (9 GPU tasks may run
+at once).
 Per call: seconds, compile seconds, seconds per star, padded rows, columns, cells per class; per configuration: the
 GPU's and the host's memory peaks.
 
@@ -41,7 +42,7 @@ NAME = "e2-profiling"
 # One A100 per configuration (test jobs; the H200 profile follows before production runs, design D10). The largest
 # configuration is 80 stars; at E1's 24 s per star that is 32 min of work, so 1 h is the cap.
 GPU = {"partition": "gpu", "constraint": "a100", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
-       "time": "01:00:00", "max_concurrent": 2, "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+       "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 CPU_NODE = {"cpus_per_task": 16, "mem": "64G", "time": "01:00:00"}
 CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}
 

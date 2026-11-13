@@ -27,7 +27,8 @@ All nodes are on InfiniBand. `-C h100` alone may match both H100 kinds; ask for 
 ## Usage policy while developing
 - One node, one GPU, short jobs, until the profiles say what a run costs.
 - Every heavy run states its cost (GPU-hours, memory, output size) before it is submitted (M5d cost model).
-- Scale out with arrays only after a one-GPU run has been profiled; cap concurrent tasks (`--array=0-N%K`)
-  so a development run does not take a large share of the GPUs.
+- Scale out with arrays; no cap on how many array tasks run at once (your call, 2026-11-13: common practice on
+  rusty). The limit is on jobs: at most 50 Slurm submissions at a time (an array counts once), checked by
+  `gaia-seismo-jobs plan` and `submit`.
 - A100s (`-p gpu -C a100`) for test and development jobs; H200s for production runs, after profiling on them.
 - The Slurm account is the autoslurm profile's `slurm_account`; partitions and constraints are per study.
