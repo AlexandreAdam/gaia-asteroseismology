@@ -14,9 +14,12 @@ A pipeline run is the stage graph
   (``--mode-*``); an option left out keeps that function's default. The pipeline version is the code id.
 * ``pipeline-merge --shards-stage shards --n-shards N``: ``merge_pipeline_outputs`` over every shard, in order;
   fails naming missing shards.
-* ``pipeline-summary --merge-stage merge --set-stage set --include env``: what travels back: the estimates file,
-  the truth file of the set stage if there is one, the JSON files of the stages in ``--include`` (comma-separated,
-  prefixed by the stage), and ``summary.json`` (stars per status, seconds per star, cells per class).
+* ``pipeline-summary --merge-stage merge --set-stage set --include env [--shards-stage shards]``: what travels
+  back: the estimates file, the truth file of the set stage if there is one, the JSON files of the stages in
+  ``--include`` (comma-separated, prefixed by the stage), and ``summary.json`` (stars per status, seconds per star,
+  cells per class; with ``--shards-stage``, each shard's seconds, compile seconds and memory peaks).
+  ``pipeline-shard`` records its compile seconds (JAX's monitoring events) and the device's memory peak after its
+  work in its done marker.
 
 Symbols
 -------
@@ -89,6 +92,7 @@ def pipeline_shard(ctx, lightcurves_stage: str = "", lightcurves: str = "", batc
     """Run the pipeline on this index's slice of stars, into shard_<index>/."""
     from ..population_inference.evidence_priors import PopulationPriors
     from ..star_inference.pipeline_files import run_pipeline
+    from .diagnostics import compile_clock, device_memory
     if bool(lightcurves_stage) == bool(lightcurves):
         raise ValueError("pipeline-shard needs exactly one of --lightcurves-stage and --lightcurves")
     path = ctx.stage_dir(lightcurves_stage) / LIGHTCURVES if lightcurves_stage else Path(lightcurves)
@@ -96,12 +100,16 @@ def pipeline_shard(ctx, lightcurves_stage: str = "", lightcurves: str = "", batc
     grid = {cls: {k[len(cls) + 1:]: v for k, v in opts.items() if k.startswith(cls + "_") and v is not None}
             for cls in ("solar", "mode")}
     stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
-    out = run_pipeline(path, ctx.output_dir / f"shard_{ctx.index:04d}", PopulationPriors(),
-                       pipeline_version=provenance.code_id(), grid={k: v for k, v in grid.items() if v},
-                       stars=stars, batch=batch)
+    with compile_clock() as clock:
+        out = run_pipeline(path, ctx.output_dir / f"shard_{ctx.index:04d}", PopulationPriors(),
+                           pipeline_version=provenance.code_id(), grid={k: v for k, v in grid.items() if v},
+                           stars=stars, batch=batch)
     sec = out["star_seconds"]
+    memory = device_memory()
     return {"n_stars": int(sec.size), "first_star": stars.start,
-            "seconds_per_star_median": float(np.median(sec)) if sec.size else None}
+            "seconds_per_star_median": float(np.median(sec)) if sec.size else None,
+            "compile_seconds": clock["seconds"],
+            "device_peak_bytes": memory.get("peak_bytes_in_use") if memory else None}
 
 
 @task("pipeline-merge")
@@ -119,7 +127,8 @@ def pipeline_merge(ctx, shards_stage: str = "shards", n_shards: int = 0):
 
 
 @task("pipeline-summary")
-def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", include: str = ""):
+def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", include: str = "",
+                     shards_stage: str = ""):
     """Collect what travels back: estimates, truth, included JSON files, summary.json."""
     from ..star_inference.pipeline_files import read_likelihoods
     merged = ctx.stage_dir(merge_stage)
@@ -139,6 +148,14 @@ def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", inclu
                                    for k, c in lf.classes.items()},
                "code_id": provenance.code_id(), "pipeline_version": str(lf.attrs["pipeline_version"]),
                "run": ctx.run}
+    if shards_stage:                                            # each shard's done marker: time, compile, memory
+        keep = ("n_stars", "compile_seconds", "device_peak_bytes", "seconds_per_star_median")
+        summary["shards"] = [
+            {"index": m["index"], "host": m.get("host"), "seconds": m.get("seconds"),
+             "peak_memory_bytes": m.get("peak_memory_bytes"),
+             **{k: (m.get("result") or {}).get(k) for k in keep}}
+            for m in sorted((json.loads(f.read_text()) for f in (ctx.stage_dir(shards_stage) / "done").glob("*.json")),
+                            key=lambda m: m["index"])]
     tmp = ctx.output_dir / "summary.json.tmp"
     tmp.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     tmp.replace(ctx.output_dir / "summary.json")

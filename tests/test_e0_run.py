@@ -31,6 +31,7 @@ def test_local_run_end_to_end(tmp_path, capsys):
             run_index(run, stage.name, i, tmp_path)
     env = json.loads((tmp_path / "summary" / "env_environment.json").read_text())
     assert env["x64"] and env["agreement"]["max_abs_diff"] < 1e-8
+    assert env["agreement"]["compile_seconds_device"] > 0 and env["agreement"]["compile_seconds_cpu"] > 0
     assert json.loads((tmp_path / "summary" / "summary.json").read_text())["status"] == {"ok": 4}
     study.figures(tmp_path / "summary")
     assert "device vs CPU" in capsys.readouterr().out

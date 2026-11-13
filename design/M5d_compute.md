@@ -304,3 +304,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   study 17's ~400 core-s per star (other cells, compile not separated): that is E2's job. **On ceph:** the summary is
   7 files, 0.16 MB. **To fix before E2:** the GPU memory figure (`peak_bytes_in_use` = 512 B) is read before any
   work, so it says nothing; read it after the agreement check and per shard, and record compile time apart.
+- 2026-11-13: fixed: `environment-report` reads the GPU memory after its check and splits each device's seconds into
+  compiling and the rest (JAX's `/jax/core/compile/` monitoring events); `pipeline-shard` records its compile
+  seconds and the GPU memory peak in its done marker; `pipeline-summary --shards-stage` lists every shard. E1
+  prepared: `studies/e1_shard_round_trip.py` (4 jobs, 7 tasks; 4 × 1 A100 ≤ 30 min, worst case 2.0 GPU-hours and
+  19 CPU-hours; on ceph about 20 files, a few MB). Seen while reading the code, for E2: `batched_evidence` builds a
+  new `jax.jit` closure per call, so every batch compiles again; E1's compile seconds will say how much that costs.
