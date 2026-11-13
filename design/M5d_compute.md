@@ -162,11 +162,12 @@ margin, memory, GPU). Every heavy study prints its estimate before it runs and n
 **D8. Trade-offs** (M5d.5): Pareto plots of accuracy against cost for the grid resolutions, the compressions
 and the integrators, on the same runs, to choose the configurations of M5b.0 and DR4.
 
-**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) by default. While developing: one
+**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) for production-size runs; A100 (`-p gpu -C a100`) for test and development jobs
+(revised 2026-11-12, your call; the code is profiled on H200s before production). While developing: one
 node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
 run has been profiled, and a cap on concurrent tasks (`--array=0-N%K`). The cost model sizes shards so a task
 finishes well inside its time limit (target ≤ 1 h of work in a 2 h request) and requests CPU and memory in
-proportion to the GPUs taken (12 cores and ~250 GB per H200).
+proportion to the GPUs taken (12 cores and ~250 GB per H200; 16 cores and ~256 GB per A100).
 
 ## Experiments on the cluster, in order
 Each step is small, and its result sizes the next. GPU-hours are upper bounds for the requests; the cost
@@ -174,9 +175,9 @@ model replaces them with measured numbers after E2.
 
 | # | experiment | resources | what it settles |
 |---|---|---|---|
-| E0 | **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 H200 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
-| E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 H200, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
-| E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 H200, 1–2 h; repeated on 1 H100 and 1 A100 (1 h each) | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
+| E0 | **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 A100 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
+| E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 A100, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
+| E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
 | E4 | **Trade-offs** (study 19): grid resolutions, compressions, integrators on the same few hundred stars | array of ≤ 8 × 1 H200, ≤ 2 h each | the configuration for M5b.0 (M5d.6) |
 | E5 | **M5b.0's input**: a few thousand self-challenge stars at the chosen configuration | array sized by the cost model, ≤ 8 concurrent, ≤ 2 h tasks | the first population fit end to end |
@@ -277,3 +278,5 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
 - 2026-11-12: `gaia-seismo-jobs show` and `submit`/`resubmit --context --resources [--yes]` (your request): `plan`
   writes `context.md` from the study's docstring; the resource view is read from the bundle file (a resubmission
   shows only what it reruns); declining sends nothing, not even the pull.
+- 2026-11-12: test jobs (E0, E1) on one A100 (`-p gpu -C a100`, 8 CPUs, 64G); H200s for production, after
+  profiling on them (M5d.4). The Slurm account comes from the autoslurm profile (`slurm_account`), not the studies.

@@ -7,10 +7,10 @@ cluster's documentation before relying on a number. Updated 2026-11-11 from your
 
 | GPU | GPU memory | GPUs / node | nodes | GPUs total | CPU (cores / node) | RAM / node | per GPU (cores, RAM) | Slurm selection |
 |---|---|---|---|---|---|---|---|---|
-| **H200** (our default) | 144 GB | 8 | 24 | 192 | Emerald Rapids, 96 | 2 TB | 12, ~250 GB | `-p gpuxl -C h200` |
+| **H200** (production-size runs) | 144 GB | 8 | 24 | 192 | Emerald Rapids, 96 | 2 TB | 12, ~250 GB | `-p gpuxl -C h200` |
 | H100 | 94 GB | 4 | 24 | 96 | Genoa, 96 | 1.5 TB | 24, ~375 GB | `-p gpuxl -C h100` |
 | H100 | 80 GB | 8 | 18 | 144 | Ice Lake, 64 | 1 TB | 8, ~128 GB | `-C h100` (partition to confirm) |
-| A100 | 80 GB | 4 | 36 | 144 | Ice Lake, 64 | 1 TB | 16, ~256 GB | `-C a100-80gb`; MIG slices `-C a100-mig` |
+| A100 (test and development jobs) | 40/80 GB | 4 | 36 | 144 | Ice Lake, 64 | 1 TB | 16, ~256 GB | `-p gpu -C a100` (E0, 2026-11-12); `-C a100-80gb`; MIG slices `-C a100-mig` |
 
 All nodes are on InfiniBand. `-C h100` alone may match both H100 kinds; ask for the one you want.
 
@@ -29,4 +29,5 @@ All nodes are on InfiniBand. `-C h100` alone may match both H100 kinds; ask for 
 - Every heavy run states its cost (GPU-hours, memory, output size) before it is submitted (M5d cost model).
 - Scale out with arrays only after a one-GPU run has been profiled; cap concurrent tasks (`--array=0-N%K`)
   so a development run does not take a large share of the GPUs.
-- Use H200s by default; A100/H100 when H200s are busy or for portability checks of the cost model.
+- A100s (`-p gpu -C a100`) for test and development jobs; H200s for production runs, after profiling on them.
+- The Slurm account is the autoslurm profile's `slurm_account`; partitions and constraints are per study.

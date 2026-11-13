@@ -29,7 +29,8 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "e0-gpu-smoke"
 
-GPU = {"partition": "gpuxl", "constraint": "h200", "gres": "gpu:1", "cpus_per_task": 12, "mem": "100G",
+# One A100 on rusty's gpu partition: a smoke test needs no H200 (an A100 node has 16 cores and ~256 GB per GPU).
+GPU = {"partition": "gpu", "constraint": "a100", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
        "time": "00:30:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}      # the cluster's default partition
 

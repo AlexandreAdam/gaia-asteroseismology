@@ -11,10 +11,11 @@ from gaia_asteroseismology.tasks import run_index
 STUDY = Path(__file__).resolve().parents[1] / "studies" / "e0_gpu_smoke.py"
 
 
-def test_bundle_asks_for_h200s_and_orders_the_stages():
+def test_bundle_asks_for_a100s_and_orders_the_stages():
     run = load_study(STUDY).run()
     b = bundle(run, "abc")
-    assert b["env"]["slurm"]["constraint"] == "h200" and b["env"]["slurm"]["gres"] == "gpu:1"
+    assert b["env"]["slurm"]["partition"] == "gpu" and b["env"]["slurm"]["constraint"] == "a100"
+    assert b["env"]["slurm"]["gres"] == "gpu:1"
     assert b["env"]["environment"] == {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}
     assert b["shards"]["slurm"]["array"] == "0-1" and set(b["shards"]["dependencies"]) == {"set", "env"}
     assert b["summary"]["dependencies"] == ["merge", "set", "env"]

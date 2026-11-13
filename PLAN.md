@@ -384,7 +384,7 @@ motivation of each choice, with pointers to the module and its tests.
   - [ ] M5d.2 (built and tested locally 2026-11-12; E0–E1 on the cluster wait on your go) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
   - [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
-  - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook).
+  - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook): on A100s first (test and development jobs), then on H200s before any production run (2026-11-12, your call).
   - [ ] M5d.5 The cost model and `gaia-seismo-cost`; heavy studies state their cost first.
   - [ ] M5d.6 Trade-off study: accuracy against cost, choosing M5b.0's configuration (lab notebook).
 - [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the

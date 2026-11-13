@@ -1,7 +1,7 @@
 # E0 runbook: the first run on the cluster
 
 E0 checks the whole path once, on a few stars: the jobs layer submits through autoslurm, the jobs run the
-installed checkout, JAX finds an H200 in 64-bit mode, the GPU gives the CPU's evidences, and a small batched pipeline run
+installed checkout, JAX finds an A100 in 64-bit mode, the GPU gives the CPU's evidences, and a small batched pipeline run
 comes back as a summary. Design: `design/M5d_compute.md` (E0); the run: `studies/e0_gpu_smoke.py`.
 
 **Who does what.** Claude Code builds the run and its bundle (`gaia-seismo-jobs plan`: offline, it reads the
@@ -12,14 +12,14 @@ autoslurm profile from the local configuration and contacts nothing) and writes 
 
 | stage | what it does | array | partition / constraint | GPUs | CPUs | memory | time | depends on |
 |---|---|---|---|---|---|---|---|---|
-| `env` | JAX's versions and devices, 64-bit mode; class grids of 3 stars on the GPU and on the CPU, their largest difference (stops the run above 1e-6 nats) | 1 | `gpuxl` / `h200` | 1 | 12 | 100G | 30 min | — |
+| `env` | JAX's versions and devices, 64-bit mode; class grids of 3 stars on the GPU and on the CPU, their largest difference (stops the run above 1e-6 nats) | 1 | `gpu` / `a100` | 1 | 8 | 64G | 30 min | — |
 | `set` | a self-challenge set of 8 stars | 1 | default | 0 | 4 | 16G | 15 min | — |
-| `shards` | the pipeline on 4 stars per index, batched in one compiled call | 2 | `gpuxl` / `h200` | 1 | 12 | 100G | 30 min | `set`, `env` |
+| `shards` | the pipeline on 4 stars per index, batched in one compiled call | 2 | `gpu` / `a100` | 1 | 8 | 64G | 30 min | `set`, `env` |
 | `merge` | the shards into one estimates file and one likelihood file | 1 | default | 0 | 4 | 16G | 15 min | `shards` |
 | `summary` | what comes back: estimates, truth, `environment.json`, `summary.json` | 1 | default | 0 | 4 | 16G | 15 min | `merge`, `set`, `env` |
 
-- **Worst case** (every job uses its whole time limit): **1.5 GPU-hours** (3 H200 jobs × 30 min) and **21
-  CPU-hours** (18 on the GPU jobs, 3 on the CPU jobs). Expected: a few minutes per job.
+- **Worst case** (every job uses its whole time limit): **1.5 GPU-hours** (3 A100 jobs × 30 min) and **15
+  CPU-hours** (12 on the GPU jobs, 3 on the CPU jobs). Expected: a few minutes per job.
 - **On ceph** (`results_root/gaia-seismo/e0-gpu-smoke/`, from the task code; not measured yet): about 25
   files in 5 stage directories. Each stage writes small HDF5 files (light curves, truth, estimates, likelihoods)
   and JSON files (environment, summary, one `done/<index>.json` per index); the `set` stage also keeps its
