@@ -10,8 +10,10 @@ default cells; ``--coarse``, a small grid, for tests). For each call it records
 
 the stars' padded rows and nuisance columns and the cells per class, then, once, the device's memory peak and the
 process's host memory peak. A configuration runs in its own process (an array task), so its memory peak is its
-own. The second call of a configuration shows whether a call of the same shape compiles again. Writes
-``<index>.json`` in the stage directory.
+own. The second call of a configuration shows whether the next batch compiles again. A call that runs out of device
+memory (XLA's ``RESOURCE_EXHAUSTED``) is a result, not a failure: it is recorded with ``"oom": true`` and the
+configuration stops there, so a sweep that looks for the memory limit still completes. Writes ``<index>.json`` in
+the stage directory.
 
 ``profile-summary --stages batches,chunks,cpu``: every ``<index>.json`` of those stages into ``profiles.json``,
 the input of the cost model (M5d.5).
@@ -44,6 +46,13 @@ from .builtin import int_list, write_json
 from .diagnostics import SMALL_GRID, compile_clock, device_memory
 from .pipeline import LIGHTCURVES
 from .registry import task
+
+OUT_OF_MEMORY = ("RESOURCE_EXHAUSTED", "out of memory", "Out of memory")
+
+
+def out_of_memory(err: BaseException) -> bool:
+    """Whether an exception is the device running out of memory (XLA's message)."""
+    return any(s in str(err) for s in OUT_OF_MEMORY)
 
 
 def configurations(batches: str, chunks: str) -> list[tuple[int, int]]:
@@ -83,20 +92,30 @@ def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", 
         solar_cells = [solar_like_cells(p, **grid["solar"]) for p in sol]
         mode_cells = [one_mode_cells(j.star.T, **grid["mode"]) for j in group]
         t0 = time.time()
+        oom = False
         with compile_clock() as clock:
-            grids = evidences_batch([j.star for j in group], sol, solar_cells, mod, mode_cells, chunk=chunk,
-                                    quantum=quantum)
-            jax.block_until_ready([g["solar_like"].log_likelihood for g in grids])
+            try:
+                grids = evidences_batch([j.star for j in group], sol, solar_cells, mod, mode_cells, chunk=chunk,
+                                        quantum=quantum)
+                jax.block_until_ready([g["solar_like"].log_likelihood for g in grids])
+            except Exception as err:                            # out of memory is what a memory sweep looks for
+                if not out_of_memory(err):
+                    raise
+                oom = True
         seconds = time.time() - t0
-        calls.append({"call": i, "stars": len(group), "seconds": seconds, "compile_seconds": clock["seconds"],
+        calls.append({"call": i, "stars": len(group), "oom": oom, "seconds": seconds,
+                      "compile_seconds": clock["seconds"],
                       "seconds_per_star": seconds / len(group),
                       "rows_max": int(max(j.star.t.size for j in group)),
                       "rows_median": float(np.median([j.star.t.size for j in group])),
                       "columns": int(group[0].star.X.shape[1]) if group[0].star.X is not None else 0,
                       "cells_mode": int(np.median([c.values.shape[0] for c in mode_cells])),
                       "cells_solar": int(np.median([c.values.shape[0] for c in solar_cells]))})
+        if oom:
+            break
     memory = device_memory()
     out = {"stage": ctx.stage, "index": ctx.index, "batch": batch, "chunk": chunk, "quantum": quantum,
+           "oom": any(c["oom"] for c in calls),
            "backend": jax.default_backend(), "devices": [str(d) for d in jax.devices()],
            "code_id": provenance.code_id(), "calls": calls,
            "device_peak_bytes": memory.get("peak_bytes_in_use") if memory else None,
@@ -104,7 +123,7 @@ def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", 
            "host_peak_bytes": provenance.peak_memory_bytes()}
     write_json(ctx.output_dir / f"{ctx.index}.json", out)
     last = calls[-1]
-    return {"batch": batch, "chunk": chunk, "seconds_per_star_last": last["seconds_per_star"],
+    return {"batch": batch, "chunk": chunk, "oom": out["oom"], "seconds_per_star_last": last["seconds_per_star"],
             "compile_seconds_last": last["compile_seconds"], "device_peak_bytes": out["device_peak_bytes"]}
 
 

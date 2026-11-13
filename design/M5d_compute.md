@@ -339,3 +339,10 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   calls; a 16-core CPU node at B = 10 as the cluster's CPU baseline. Per call: seconds, compile seconds, rows,
   columns, cells; per configuration: GPU and host memory peaks. Worst case 7 GPU-hours (1 h per configuration),
   expected about 1.2. The second call of each configuration says whether `batched_evidence` compiles again.
+- 2026-11-13: E2 widened (your review): E1's peak was 0.5 GiB of ~60 GB, and the first sweep stopped at 4× that. The
+  chunk sweep is now C = 256, 1024, 4096, 16384 at B = 10 (4×–256× E1's B·C working set), plus one joint
+  configuration B = 40, C = 1024 (64×) to check that memory scales with B·C; a call that runs out of device memory
+  is recorded (`"oom": true`) instead of failing, so `afterok` still lets the summary run. 12 tasks, worst case 9
+  GPU-hours, expected about 1.7. Note: cells are padded to the largest star of a call, so the shapes, and the
+  compiled function, change from one call to the next; caching the compiled function alone would not avoid
+  recompiling. Fixed cell buckets would (a candidate fix, if E2 shows compiling matters).
