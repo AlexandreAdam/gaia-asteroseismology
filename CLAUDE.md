@@ -13,7 +13,8 @@ first paper.
 - `README.md` describes the layout and how to reproduce the studies.
 
 ## Commands
-- Install: `pip install -e '.[dev,studies]'` (`studies`: matplotlib, SciencePlots, emcee, corner)
+- Install: `pip install -e '.[dev,studies,jax]'` (`studies`: matplotlib, SciencePlots, emcee, corner; `jax`: JAX and
+  tinygp, an extra so that pip never installs them over the cluster's JAX module)
 - Fast tests: `pytest -q -m "not slow"`
 - Regression (about 4 min): `pytest -q -m slow`. Steps 01–03 against `tests/golden_numbers.json`;
   with the caches in `data/`, also the Monte Carlo regeneration and steps 04 and 06 against

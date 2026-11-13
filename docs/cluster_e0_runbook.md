@@ -42,17 +42,20 @@ autoslurm profile from the local configuration and contacts nothing) and writes 
 
   This project writes under `gaia-seismo/` in the results root. autoslurm needs passwordless SSH to the profile's
   host (its `ssh_alias`); the jobs layer itself never opens a connection.
-- This package installed (`pip install -e '.[dev]'`), so `gaia-seismo-jobs` exists.
+- This package installed (`pip install -e '.[dev,jax]'`), so `gaia-seismo-jobs` exists.
 
 **On the cluster** (yours; scicomp's packages, never installed over)
 - Load scicomp's modules for Python (≥ 3.11) and for JAX with CUDA. Take the names and versions from `module avail`;
   the same module lines go into the profile's activation.
 - A virtual environment in the home directory that sees the modules' packages
   (`python -m venv --system-site-packages …`), and a git checkout of this repository under `software_root`.
-- First a dry run: `pip install --dry-run -e <checkout>`. It should list only packages scicomp does not provide
-  (celerite2, finufft, gaiaunlimited, tinygp, …). If it would replace a module's package (jax, jaxlib, numpy, scipy,
-  h5py, astropy), stop: the requirement in `pyproject.toml` is too strict, and loosening it is a code change
-  (planned like any other). Otherwise run `pip install -e <checkout>`.
+- First a dry run: `pip install --dry-run -e <checkout>` (no `[jax]`: JAX comes from the module). It should list only
+  packages scicomp does not provide (celerite2, finufft, gaiaunlimited, typer, …). If it would replace a module's
+  package (numpy, scipy, h5py, astropy), stop: the requirement in `pyproject.toml` is too strict, and loosening it is
+  a code change (planned like any other). Otherwise run `pip install -e <checkout>`.
+- Then tinygp and its pure-Python dependencies, without letting pip pull a jax or jaxlib:
+  `pip install --no-deps tinygp equinox jaxtyping wadler-lindig` (skip any the module already provides: `pip list`).
+- Check: `python -c "import jax, jaxlib, tinygp; print(jax.__version__, jaxlib.__file__)"` shows the module's path.
 - autoslurm's helper at the matching development version (autoslurm's own installation steps).
 
 **Before each run**

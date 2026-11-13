@@ -628,6 +628,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-12 | M5d.1 (revised) tasks as typed functions; `gaia-seismo-task` a Typer app, one command per task; bundles pass every option by name (no base64 run); options checked at plan; done markers on a stage hash; typer added | (this commit) |
 | 2026-11-13 | M5d.1 JAX unbounded in `pyproject.toml`: the cluster's environment sets the version; the env stage records it | (this commit) |
 | 2026-11-13 | M5d.2 run records name the run's own files relative to its directory (`run.json`, `context.md`, `summary`), so the repository can move | (this commit) |
+| 2026-11-13 | M5d.1 JAX and tinygp moved to the `jax` extra: pip never installs a jax/jaxlib over scicomp's module on the cluster (pip does not see its jaxlib); laptops install `.[dev,studies,jax]` | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -50,7 +50,7 @@ data/              small results; large caches are regenerated (see below)
 ```bash
 git clone <repo-url> gaia-asteroseismology
 cd gaia-asteroseismology
-pip install -e '.[studies]'
+pip install -e '.[studies,jax]'
 ```
 
 The `studies` extra adds what only the studies need (matplotlib, SciencePlots, emcee, corner); the

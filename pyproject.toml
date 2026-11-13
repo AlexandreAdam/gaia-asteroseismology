@@ -17,10 +17,6 @@ dependencies = [
     "astropy>=6.0",
     "gaiaunlimited>=0.2",
     "h5py>=3.10",
-    # The star-inference likelihood is JAX. No version bound: the cluster's environment sets the version (never
-    # installed over), and the env stage of each run records it (jax, jaxlib, backend).
-    "jax",
-    "tinygp>=0.3",
     # gaia-seismo-task: one command per task, every option named (job scripts and bundles are readable).
     "typer>=0.12",
 ]
@@ -34,6 +30,10 @@ gaia-seismo-jobs = "gaia_asteroseismology.jobs.commands:main"
 where = ["src"]
 
 [project.optional-dependencies]
+# The star-inference likelihood is JAX: needed at run time, but an extra, so pip never installs a jax or jaxlib
+# over the cluster's (scicomp's jax module, whose jaxlib pip cannot see). On the cluster install tinygp and its
+# pure-Python dependencies with --no-deps; the env stage of each run records the jax, jaxlib and backend it got.
+jax = ["jax", "tinygp>=0.3"]
 dev = ["pytest>=8", "ruff>=0.6"]
 # The brute-force evidence checks of study 13 (DP13): nested sampling.
 checks = ["dynesty>=2.1"]
