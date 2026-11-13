@@ -33,6 +33,9 @@ handoff_kit.zip
 # regenerable self-challenge sets of study 07
 data/misspecification/
 
-# runs of the cluster workflow (run files, records, fetched summaries, code snapshots): regenerable from the studies
+# regenerable sets and outputs of studies 13 and 17 (--rerun rebuilds them)
+data/evidence_checks/
+data/pipeline_run/
+
+# runs of the cluster workflow (run files, records, context, fetched summaries): regenerable from the studies
 data/runs/
-data/snapshots/
