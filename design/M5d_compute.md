@@ -182,7 +182,7 @@ model replaces them with measured numbers after E2.
 |---|---|---|---|
 | E0 | **Passed 2026-11-13.** **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 A100 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
 | E1 | **Passed 2026-11-13.** **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 A100, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
-| E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
+| E2 | **Prepared 2026-11-13** (`studies/18_profiling.py`: batch × chunk and a CPU baseline first; rows and columns are read off each call, a dedicated sweep later if the cost model needs it). **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
 | E4 | **Trade-offs** (study 19): grid resolutions, compressions, integrators on the same few hundred stars | array of ≤ 8 × 1 H200, ≤ 2 h each | the configuration for M5b.0 (M5d.6) |
 | E5 | **M5b.0's input**: a few thousand self-challenge stars at the chosen configuration | array sized by the cost model, ≤ 8 concurrent, ≤ 2 h tasks | the first population fit end to end |
@@ -333,3 +333,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   function that picks a neighbouring row when two rows straddle the half weight. Shifts common to all classes; no
   class changes. Whether to smooth it is a model question (lab notebook A17), not a compute one; regenerating sets on
   the cluster is fine.
+- 2026-11-13: E2 prepared as study 18 (`studies/18_profiling.py`, tasks `profile-evidences`, `profile-summary` in
+  `tasks/profiling.py`): 80 self-challenge stars; a batch sweep (B = 5, 10, 20, 40 at C = 64) and a chunk sweep
+  (C = 32, 128, 256 at B = 10), each configuration an array task on its own A100 (≤ 2 at once per sweep) timing 2
+  calls; a 16-core CPU node at B = 10 as the cluster's CPU baseline. Per call: seconds, compile seconds, rows,
+  columns, cells; per configuration: GPU and host memory peaks. Worst case 7 GPU-hours (1 h per configuration),
+  expected about 1.2. The second call of each configuration says whether `batched_evidence` compiles again.

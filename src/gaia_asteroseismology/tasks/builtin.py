@@ -8,6 +8,7 @@
 * ``environment-report`` (``diagnostics``): what JAX sees, and device–CPU agreement (E0).
 * the pipeline's tasks (``pipeline``): ``self-challenge-set``, ``pipeline-shard``, ``pipeline-merge``,
   ``pipeline-summary``.
+* ``profile-evidences``, ``profile-summary`` (``profiling``): seconds, compile and memory of the batched step (E2).
 
 Symbols
 -------
@@ -63,4 +64,4 @@ def gather(ctx, from_stage: str = "", from_count: int = 0):
     return {"n": len(items)}
 
 
-from . import diagnostics, pipeline  # noqa: E402,F401  (registers their tasks)
+from . import diagnostics, pipeline, profiling  # noqa: E402,F401  (registers their tasks)

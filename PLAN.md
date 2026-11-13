@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. E1's 0.016-nat difference with study 17 explained and fixed: the reference flux is now an interpolated weighted median (continuous). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** E2 on the cluster (your go; planned: `studies/18_profiling.py`, 7 A100 configurations, at most 4 GPUs at once, worst case 7 GPU-hours, expected about 1.2): seconds, compile and memory of the batched step against batch and chunk sizes, and a CPU-node baseline; then M5d.5 the cost model, before M5b.0 runs at scale. E0 and E1 passed on rusty 2026-11-13 (lab notebook A16). Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -637,6 +637,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d lab notebook A16 "The first runs on the cluster (E0, E1)": why, what, results (numbers `\eZero…`, `\eOne…` written by the studies' `figures`), discussion, consequences; the 0.016-nat difference with study 17 opened in A17 (open questions, renumbered from A16; labels kept); the 2026-11-12 jobs-layer decisions added to the decisions appendix; contents tables of both books with room for section numbers (tocloft) | (this commit) |
 | 2026-11-13 | E1's 0.016 nats explained: not the code (local rerun = study 17 to 1e-13), not the cluster (E1's file on the laptop = E1); the reference flux (error-weighted median) jumps on rounding-level differences, shifting every class alike; options in lab notebook A17 | (this commit) |
 | 2026-11-13 | Reference flux interpolated (`reference_flux`: the error-weighted median interpolated at half the weight; why, beside the line): two copies of E1's set now agree to 3.5e-5 nats (from 1.6e-2), the rest continuous in the scan angles; tests for ties, outliers, equal weights; golden numbers unchanged (full suite green); model book B7, lab notebook A16 (decision), A17 question closed | (this commit) |
+| 2026-11-13 | M5d.4 E2 prepared: `profile-evidences` and `profile-summary` tasks (per call: seconds, compile seconds, rows, columns, cells; per configuration: GPU and host memory peaks), `studies/18_profiling.py` (batch sweep B = 5–40 at C = 64, chunk sweep C = 32–256 at B = 10, a 16-core CPU baseline; worst case 7 GPU-hours) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

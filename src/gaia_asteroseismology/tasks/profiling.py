@@ -1,0 +1,125 @@
+"""Profiling the per-star step: seconds, compile seconds and memory against the batch and chunk sizes (M5d.4, E2).
+
+``profile-evidences --lightcurves-stage set --batches 5,10,20,40 --chunks 64 --n-batches 2``: index i of the stage
+takes configuration i of the product batches × chunks (in that order; the stage's count must equal its size),
+reads the first K = n_batches · B stars of the set, sorts them by rows as the pipeline does, and computes their class
+grids in K / B calls of ``evidences_batch``, B stars per call and C cells per step of the cell loop (study 17's
+default cells; ``--coarse``, a small grid, for tests). For each call it records
+
+    t = t_compile + t_run,   t / B   (seconds per star),
+
+the stars' padded rows and nuisance columns and the cells per class, then, once, the device's memory peak and the
+process's host memory peak. A configuration runs in its own process (an array task), so its memory peak is its
+own. The second call of a configuration shows whether a call of the same shape compiles again. Writes
+``<index>.json`` in the stage directory.
+
+``profile-summary --stages batches,chunks,cpu``: every ``<index>.json`` of those stages into ``profiles.json``,
+the input of the cost model (M5d.5).
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``batch``           B           stars per compiled call
+``chunk``           C           cells per step of the cell loop (``lax.map`` batch size)
+``n_batches``       —           calls timed per configuration
+``t``               t           seconds of one call
+``t_compile``       t_compile   seconds JAX spent compiling in that call
+``quantum``         —           rows are padded to a multiple of it
+==================  ==========  ===============================================================
+
+Reference: design/M5d_compute.md, D6 and experiment E2; the model and the code (notes/model), Chapter B7,
+"The per-star step".
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import numpy as np
+
+from . import provenance
+from .builtin import int_list, write_json
+from .diagnostics import SMALL_GRID, compile_clock, device_memory
+from .pipeline import LIGHTCURVES
+from .registry import task
+
+
+def configurations(batches: str, chunks: str) -> list[tuple[int, int]]:
+    """(B, C) for every index, batches outer, chunks inner."""
+    return [(b, c) for b in int_list(batches) for c in int_list(chunks)]
+
+
+@task("profile-evidences")
+def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", chunks: str = "64",
+                      n_batches: int = 2, quantum: int = 16, coarse: bool = False):
+    """Time the batched class grids at one (batch, chunk) configuration: seconds, compile, memory."""
+    import jax
+
+    from ..observations.hdf5_files import read_lightcurves
+    from ..population_inference.evidence_priors import PopulationPriors
+    from ..star_inference.batched_evidence import evidences_batch
+    from ..star_inference.class_priors import one_mode_cells, solar_like_cells
+    from ..star_inference.evidence_pipeline import prepare
+    configs = configurations(batches, chunks)
+    if ctx.count != len(configs):
+        raise ValueError(f"the stage has {ctx.count} indices but {len(configs)} configurations")
+    if n_batches < 1:
+        raise ValueError("--n-batches must be ≥ 1")
+    batch, chunk = configs[ctx.index]
+    n = n_batches * batch
+    lcf = read_lightcurves(ctx.stage_dir(lightcurves_stage) / LIGHTCURVES, stars=slice(0, n))
+    priors = PopulationPriors()
+    jobs = [prepare(lc, src, priors) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
+    jobs = sorted((j for j in jobs if j.priors is not None), key=lambda j: j.star.t.size)
+    if len(jobs) < n:
+        raise ValueError(f"the set has {len(jobs)} stars with priors here; this configuration needs {n}")
+    calls = []
+    for i in range(n_batches):
+        group = jobs[i * batch:(i + 1) * batch]
+        sol, mod = [j.priors[0] for j in group], [j.priors[1] for j in group]
+        grid = SMALL_GRID if coarse else {"solar": {}, "mode": {}}
+        solar_cells = [solar_like_cells(p, **grid["solar"]) for p in sol]
+        mode_cells = [one_mode_cells(j.star.T, **grid["mode"]) for j in group]
+        t0 = time.time()
+        with compile_clock() as clock:
+            grids = evidences_batch([j.star for j in group], sol, solar_cells, mod, mode_cells, chunk=chunk,
+                                    quantum=quantum)
+            jax.block_until_ready([g["solar_like"].log_likelihood for g in grids])
+        seconds = time.time() - t0
+        calls.append({"call": i, "stars": len(group), "seconds": seconds, "compile_seconds": clock["seconds"],
+                      "seconds_per_star": seconds / len(group),
+                      "rows_max": int(max(j.star.t.size for j in group)),
+                      "rows_median": float(np.median([j.star.t.size for j in group])),
+                      "columns": int(group[0].star.X.shape[1]) if group[0].star.X is not None else 0,
+                      "cells_mode": int(np.median([c.values.shape[0] for c in mode_cells])),
+                      "cells_solar": int(np.median([c.values.shape[0] for c in solar_cells]))})
+    memory = device_memory()
+    out = {"stage": ctx.stage, "index": ctx.index, "batch": batch, "chunk": chunk, "quantum": quantum,
+           "backend": jax.default_backend(), "devices": [str(d) for d in jax.devices()],
+           "code_id": provenance.code_id(), "calls": calls,
+           "device_peak_bytes": memory.get("peak_bytes_in_use") if memory else None,
+           "device_bytes_limit": memory.get("bytes_limit") if memory else None,
+           "host_peak_bytes": provenance.peak_memory_bytes()}
+    write_json(ctx.output_dir / f"{ctx.index}.json", out)
+    last = calls[-1]
+    return {"batch": batch, "chunk": chunk, "seconds_per_star_last": last["seconds_per_star"],
+            "compile_seconds_last": last["compile_seconds"], "device_peak_bytes": out["device_peak_bytes"]}
+
+
+@task("profile-summary")
+def profile_summary(ctx, stages: str = ""):
+    """Collect every <index>.json of the profiling stages into profiles.json."""
+    names = [s.strip() for s in stages.split(",") if s.strip()]
+    if not names:
+        raise ValueError("profile-summary needs --stages")
+    profiles = []
+    for name in names:
+        files = sorted(ctx.stage_dir(name).glob("[0-9]*.json"), key=lambda p: int(p.stem))
+        if not files:
+            raise RuntimeError(f"stage {name}: no profiles")
+        profiles += [json.loads(f.read_text()) for f in files]
+    write_json(ctx.output_dir / "profiles.json", {"run": ctx.run, "code_id": provenance.code_id(),
+                                                  "profiles": profiles})
+    return {"n_profiles": len(profiles)}
