@@ -180,7 +180,7 @@ model replaces them with measured numbers after E2.
 
 | # | experiment | resources | what it settles |
 |---|---|---|---|
-| E0 | **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 A100 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
+| E0 | **Passed 2026-11-13.** **Environment smoke test** (`studies/e0_gpu_smoke.py`, runbook `docs/cluster_e0_runbook.md`): JAX sees the GPU, float64 on, the GPU's class grids match the CPU's (≤ 1e-6 nats), then 8 self-challenge stars through the batched pipeline in 2 GPU shards | 3 × 1 A100 and 3 CPU jobs, ≤ 30 min each | the environment, the jobs layer and the GPU path, together |
 | E1 | **Shard round trip**: study 17's 40 stars as 4 array tasks + merge, through autoslurm | 4 × 1 A100, ≤ 30 min each | the runner, provenance, merge, retrieval (M5d.2) |
 | E2 | **Profiling sweep** (study 18): one GPU, star batch × cell chunk × row bucket × columns × outliers on/off; time, compile time, memory peak | 1 A100, 1–2 h; then 1 H200 (1–2 h) before production runs | throughput per GPU; the batch and chunk sizes; the cost model's coefficients (M5d.4–5) |
 | E3 | **One full shard at production settings**: as many stars as fit in 1 h of work | 1 H200, 2 h request | stars per GPU-hour at the chosen settings; stability over a long task |
@@ -216,7 +216,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   profile with a fake `sbatch`, study 17's run goes plan → submit → status → fetch → figures, a failed index is
   found and resubmitted alone, a dependency mismatch stops a run at its first task, a job records the planned and
   the actual code id, and a remote profile is planned with no connection; then (Alexandre submits) E0 and E1 on the cluster.
-- [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
+- [x] M5d.3 (built and tested on CPU 2026-11-12; on an A100 in E0, 2026-11-13) The batched per-star step (D5): move the likelihood entry point and `StarData` first; then the
   pytree with padding (exactness test), padded cells, `vmap` over cells and stars, batch sizes from memory.
   Done when padded and unpadded evidences agree to 1e-8 nats, studies 13/17 reproduce, and a batch of stars
   runs on a GPU node.
@@ -288,3 +288,10 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
 - 2026-11-12: tasks as typed functions and `gaia-seismo-task` a Typer app, one command per task (your call): bundles
   carry each option by name (`--batch 4 --solar-ln-step 0.02 …`), checked against the task's signature at plan;
   the base64 run (`--run-data`) is gone; done markers match a stage hash; typer added to the dependencies.
+- 2026-11-13: E0 passed on rusty (Alexandre submitted; every stage done; numbers wait on the fetch, which is G1 for
+  a remote profile). Getting there: the venv's pip-installed JAX was a CPU build (`env` stopped it, as designed);
+  scicomp's `jax/0.11.0` module with a Python 3.13 venv over it fixed it. JAX unbounded, then moved with tinygp to
+  the `jax` extra (pip cannot see the module's jaxlib and would install its own); run records relative to their
+  directory. autoslurm gaps met on the way, for its agent: job scripts ignore `env_command` when `venv_path` is set
+  (worked around: the module load in the venv's `activate`); the editable refresh builds without isolation, so the
+  venv's own build plugins break it (two setuptools_scm), and pip's error is not shown.

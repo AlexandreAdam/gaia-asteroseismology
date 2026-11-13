@@ -7,8 +7,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E0–E1 on the cluster (your go; autoslurm's development version installed there): the jobs layer and the batched step on a GPU; then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
-- **Last updated:** 2026-11-12
+- **Next task:** E1 on the cluster (your go): study 17's 40 stars as GPU shards + merge. E0 passed on rusty 2026-11-13 (every stage done; its numbers wait on the fetch). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Last updated:** 2026-11-13
 
 ## Goals
 
@@ -383,7 +383,7 @@ motivation of each choice, with pointers to the module and its tests.
   - [x] M5d.1 The work layer: tasks (no autoslurm), `gaia-seismo-task`, runs as data, provenance.
   - [ ] M5d.2 (built and tested locally 2026-11-12; E0–E1 on the cluster wait on your go) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
-  - [ ] M5d.3 (built and tested on CPU 2026-11-12; the GPU run is E0) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
+  - [x] M5d.3 (built and tested on CPU 2026-11-12; on an A100 in E0, 2026-11-13) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
   - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook): on A100s first (test and development jobs), then on H200s before any production run (2026-11-12, your call).
   - [ ] M5d.5 The cost model and `gaia-seismo-cost`; heavy studies state their cost first.
   - [ ] M5d.6 Trade-off study: accuracy against cost, choosing M5b.0's configuration (lab notebook).
@@ -629,6 +629,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.1 JAX unbounded in `pyproject.toml`: the cluster's environment sets the version; the env stage records it | (this commit) |
 | 2026-11-13 | M5d.2 run records name the run's own files relative to its directory (`run.json`, `context.md`, `summary`), so the repository can move | (this commit) |
 | 2026-11-13 | M5d.1 JAX and tinygp moved to the `jax` extra: pip never installs a jax/jaxlib over scicomp's module on the cluster (pip does not see its jaxlib); laptops install `.[dev,studies,jax]` | (this commit) |
+| 2026-11-13 | M5d.3 done and E0 passed on rusty (Alexandre): every stage done on one A100 (`env` within its 1e-6-nat GPU–CPU check, 8 stars in 2 GPU shards, merge, summary); environment: scicomp's `jax/0.11.0`, a Python 3.13 venv; runbook updated with the fixes; numbers wait on the fetch | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
