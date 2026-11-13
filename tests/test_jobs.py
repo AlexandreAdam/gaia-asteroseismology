@@ -157,6 +157,19 @@ def test_plan_submit_status_resubmit_fetch(mock_machine):
     assert len(record["submissions"]) == 2 and record["fetches"]
 
 
+def test_the_record_names_the_runs_own_files_relative_to_its_directory(mock_machine):
+    """No absolute path of the laptop in the record: the runs folder can move and still be read."""
+    root = mock_machine / "runs"
+    run = small_run()
+    commands.plan(run, "mock", repo=REPO, root=root, purpose="Why: to move it.")
+    record = commands.load_record(run.name, root)
+    assert record["run_file"] == "run.json" and record["context_file"] == "context.md"
+    moved = mock_machine / "elsewhere"
+    root.rename(moved)
+    assert "Why: to move it." in commands.show(run.name, root=moved, resources=False)
+    assert commands.run_path(record, "run_file", moved).exists()
+
+
 def test_plan_on_a_remote_profile_opens_no_connection(tmp_path, monkeypatch):
     storage.set_storage_root(tmp_path / "autoslurm")
     storage.ensure_storage_dirs()

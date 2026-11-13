@@ -12,7 +12,9 @@
 
 A study is a Python file with ``run() -> Run`` and ``figures(summary_dir)``; its docstring is the run's purpose.
 Everything about a run is recorded in ``data/runs/<run>/record.json`` (code id, machine, resource view, bundle
-and receipt paths, fetches), so a fresh session finds it by name; ``data/runs/<run>/context.md`` says what it is
+and receipt paths, fetches), so a fresh session finds it by name. The run's own files are named relative to its
+directory (``run.json``, ``context.md``, ``summary``), so the repository can move; bundle and receipt paths are
+autoslurm's, as it returns them; ``data/runs/<run>/context.md`` says what it is
 for (the study's docstring, the stages, the code and machine). The resource view is read from the bundle file
 itself, so a resubmission shows only what it reruns.
 
@@ -111,6 +113,13 @@ def save_record(record: dict, root=None) -> Path:
     return p
 
 
+def run_path(record: dict, key: str, root=None) -> Path:
+    """A file of the run's own directory named in the record. The record stores these relative to the run's
+    directory (``run.json``, ``context.md``), so a repository moved or copied to another machine still finds
+    them; an absolute path (records written before 2026-11-13) is kept as is."""
+    return local_run_dir(record["run"], root) / record[key]
+
+
 def load_study(path):
     """Import a study file (``run()`` and, optionally, ``figures(summary_dir)``)."""
     path = Path(path)
@@ -172,12 +181,12 @@ def plan(run: Run, machine: str | None = None, *, repo=REPO, root=None, purpose:
     jobs = bundle(run, code)
     path = save_bundle(jobs, bundle_name)
     record = {"run": run.name, "run_hash": run.run_hash, "code_id": code, "machine": name, "remote": remote,
-              "bundle_name": bundle_name, "planned_bundle": str(path), "run_file": str(run_file),
+              "bundle_name": bundle_name, "planned_bundle": str(path), "run_file": run_file.name,
               "resources": resource_view(jobs), "warnings": code_warnings(code, repo) if remote else [],
               "submissions": [], "fetches": [],
               "planned_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     record["preview"] = None if remote else preview_bundle(path, machine=name)
-    record["context_file"] = str(write_context(run, record, purpose, run_dir / "context.md"))
+    record["context_file"] = write_context(run, record, purpose, run_dir / "context.md").name
     save_record(record, root)
     return record
 
@@ -188,7 +197,7 @@ def show(run_name: str, *, root=None, context: bool = True, resources: bool = Tr
     record = load_record(run_name, root)
     out = []
     if context:
-        p = Path(record.get("context_file") or local_run_dir(run_name, root) / "context.md")
+        p = run_path({"context_file": "context.md"} | record, "context_file", root)
         out.append(p.read_text() if p.exists() else f"(no context file: plan {run_name} again)")
     if resources:
         path = bundle_path or record["planned_bundle"]
@@ -300,7 +309,7 @@ def status(run_name: str, *, root=None, refresh: bool = True, logs: bool = False
                 if st == "PENDING" and "DependencyNeverSatisfied" in str(t.get("reason") or ""):
                     st = "BLOCKED"                        # an upstream index failed; it will never start
                 states.setdefault(job["name"], {})[i] = st
-    run = Run.read(record["run_file"])
+    run = Run.read(run_path(record, "run_file", root))
     done = {} if record.get("remote", True) else local_done(record["machine"], run_name)
     for s in run.stages:
         for i in range(s.count):
@@ -346,7 +355,7 @@ def resubmit(run_name: str, *, root=None, update: bool = True, confirm=None) -> 
     if not st["failed"]:
         return {"run": run_name, "resubmitted": {}}
     record = load_record(run_name, root)
-    run = Run.read(record["run_file"])
+    run = Run.read(run_path(record, "run_file", root))
     failed: dict[str, list[int]] = {}
     for f in st["failed"]:
         failed.setdefault(f["stage"], []).append(f["index"])
@@ -377,7 +386,7 @@ def fetch(run_name: str, *, root=None) -> Path:
         raise FileNotFoundError(f"{source} does not exist (has the run finished?)")
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(source, target)
-    record["fetches"].append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "to": str(target)})
+    record["fetches"].append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "to": target.name})
     save_record(record, root)
     return target
 
