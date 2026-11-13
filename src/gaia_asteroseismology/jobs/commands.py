@@ -22,7 +22,10 @@ local configuration), ``save_bundle``, ``preview_bundle`` (local profiles only: 
 machine), ``submit_jobs``, ``inspect_bundle``. ``plan`` reads nothing remote; ``submit``, ``status``,
 ``resubmit`` reach the machine through autoslurm and are run by a person, not an agent (CLAUDE.md). The code a
 job runs is the one checkout installed in the machine's single environment, brought to the latest commit of
-``main`` by ``submit`` itself (autoslurm's ``update_software``: ``git pull --ff-only``) before it submits. The
+``main`` by ``submit`` itself (autoslurm's ``update_software``: ``git pull --ff-only``, then ``pip install
+--no-deps --editable`` of the checkout into the profile's venv, so new command-line tools are installed and the
+dependencies stay the machine's) before it submits. This happens for a remote profile, and for a local profile
+whose ``software_root`` holds the checkout (submitting from the cluster itself). The
 pull's before and after commits go into the run record next to the commit the laptop was at when planning (all
 metadata). ``submit`` does not submit when the pull failed or its outcome is unknown (no retry), or when the pull
 changed ``pyproject.toml``'s dependencies (the environment needs reinstalling first; then ``--no-update``).
@@ -243,6 +246,16 @@ class NotConfirmed(RuntimeError):
     """The person reading the context or resources chose not to submit: nothing was sent."""
 
 
+def updates_code(record: dict) -> bool:
+    """Whether ``submit`` pulls a checkout first: always for a remote profile; for a local one, when its
+    ``software_root`` holds the project's checkout (on the cluster). Local test profiles have none."""
+    if record.get("remote", True):
+        return True
+    _, config, _ = profile(record["machine"])
+    root = config.get("software_root")
+    return bool(root) and (Path(root) / SOFTWARE_PROJECT / ".git").exists()
+
+
 def submit(run_name: str, *, root=None, bundle_path=None, label="first", update: bool = True,
            repo=REPO, confirm=None) -> dict:
     """Pull the machine's checkout (remote profiles, unless ``update=False``), then submit the bundle once.
@@ -252,7 +265,8 @@ def submit(run_name: str, *, root=None, bundle_path=None, label="first", update:
     record = load_record(run_name, root)
     if confirm is not None and not confirm(bundle_path or record["planned_bundle"]):
         raise NotConfirmed(f"{run_name}: not submitted")
-    if update and record.get("remote", True):
+    update = update and updates_code(record)
+    if update:
         update_code(record, repo=repo, root=root)
         record = load_record(run_name, root)
     path = bundle_path or record["planned_bundle"]
@@ -263,7 +277,7 @@ def submit(run_name: str, *, root=None, bundle_path=None, label="first", update:
                                       "state": err.receipt.get("state"), "error": str(err)})
         save_record(record, root)
         raise
-    code = record.get("code_updates", [{}])[-1].get("after_commit") if update and record.get("remote", True) else None
+    code = record.get("code_updates", [{}])[-1].get("after_commit") if update else None
     record["submissions"].append({"label": label, "bundle": str(path), "receipt": receipt["receipt_path"],
                                   "state": receipt.get("state"), "code_after_update": code,
                                   "submitted_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
@@ -434,8 +448,9 @@ def main(argv=None) -> int:
             return 1
         if not a.no_update and rec.get("code_updates"):
             u = rec["code_updates"][-1]
+            inst = u.get("installation") or {}
             print(f"code: {u.get('state')} {str(u.get('before_commit'))[:8]} → {str(u.get('after_commit'))[:8]} "
-                  f"(planned at {rec['code_id'][:8]})")
+                  f"(planned at {rec['code_id'][:8]}); install: {inst.get('state', '—')} with {inst.get('python')}")
         print(json.dumps(rec["submissions"][-1] if a.command == "submit" else out, indent=2))
     elif a.command == "status":
         print(json.dumps(status(a.run, logs=a.logs), indent=2))

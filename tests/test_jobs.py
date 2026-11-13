@@ -272,3 +272,33 @@ def test_cli_prints_then_asks(remote_profile, monkeypatch, capsys):
     assert commands.main(["submit", "jobs-demo", "--context", "--resources"]) == 0 and submitted
     assert "Why: to test." in capsys.readouterr().out
     assert commands.main(["show", "jobs-demo"]) == 0
+
+
+def test_submit_from_the_cluster_pulls_the_local_checkout(tmp_path, monkeypatch):
+    """A local profile whose software_root holds the checkout (submitting on the cluster) is updated too."""
+    storage.set_storage_root(tmp_path / "autoslurm")
+    storage.ensure_storage_dirs()
+    software = tmp_path / "projects"
+    (software / "gaia-asteroseismology" / ".git").mkdir(parents=True)
+    save_config({"machines": {"here": {"slurm_account": "a", "venv_path": str(tmp_path / "env"),
+                                       "software_root": str(software), "results_root": str(tmp_path / "ceph")},
+                              "laptop": {"slurm_account": "a", "env_command": "true"}},
+                 "default_machine": "here"})
+    (tmp_path / "ceph").mkdir()
+    try:
+        calls, submitted = [], []
+        monkeypatch.setattr(autoslurm, "update_software", lambda **k: calls.append(k) or {
+            "state": "up_to_date", "before_commit": "a" * 40, "after_commit": "a" * 40,
+            "installation": {"state": "installed", "python": "/env/bin/python"}})
+        monkeypatch.setattr(autoslurm, "submit_jobs", lambda name, **k: submitted.append(name) or
+                            {"receipt_path": "r.json", "state": "submitted"})
+        monkeypatch.setattr(autoslurm, "preview_bundle", lambda path, machine=None: {"jobs": {}})
+        root = tmp_path / "runs"
+        commands.plan(small_run(), "here", repo=REPO, root=root)
+        commands.submit("jobs-demo", root=root)
+        assert calls == [{"machine": "here", "project": "gaia-asteroseismology"}] and submitted
+        commands.plan(small_run("other"), "laptop", repo=REPO, root=root)   # no software_root: no pull
+        commands.submit("other", root=root)
+        assert len(calls) == 1 and len(submitted) == 2
+    finally:
+        storage.set_storage_root(None)

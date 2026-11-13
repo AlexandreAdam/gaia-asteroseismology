@@ -115,6 +115,32 @@ Prints what E0 settles: JAX's versions and devices, float64, the largest deviceâ
 likelihood (expected â‰ˆ 1e-10 nats; the run fails above 1e-6), seconds on the GPU and on the CPU, and the pipeline's
 status and seconds per star.
 
+## From rusty itself (a local profile; no SSH)
+The same commands work on a rusty login node, with an autoslurm profile that has no `ssh_alias`: autoslurm then calls
+`sbatch` directly. `submit` still pulls the checkout and refreshes its editable install first (the profile's
+`software_root` holds it).
+
+Once:
+```bash
+source /mnt/home/aadam/envs/python3.11/bin/activate
+python -c "import setuptools; print(setuptools.__version__)"      # the editable refresh needs setuptools>=68 here
+cd ~/projects/autoslurm && git pull --ff-only && python -m pip install --no-deps --no-build-isolation -e .
+asl config -i                      # add a machine, e.g. rusty-local: slurm_account, venv_path; no ssh_alias
+asl config --machine rusty-local --software-root /mnt/home/aadam/projects --results-root /mnt/home/aadam/ceph
+asl config --summary
+asl software update --machine rusty-local --project gaia-asteroseismology   # first pull + editable install
+```
+Each run:
+```bash
+cd ~/projects/gaia-asteroseismology
+gaia-seismo-jobs plan studies/e0_gpu_smoke.py --machine rusty-local
+gaia-seismo-jobs submit e0-gpu-smoke --context --resources
+gaia-seismo-jobs status e0-gpu-smoke --logs
+gaia-seismo-jobs fetch e0-gpu-smoke && gaia-seismo-jobs figures studies/e0_gpu_smoke.py
+```
+`fetch` works here (a copy from ceph into `data/runs/e0-gpu-smoke/summary/`, git-ignored); copy that directory to
+the laptop's `data/runs/e0-gpu-smoke/` to read it there.
+
 ## If something fails
 Every fix that touches the cluster is Alexandre's. Claude Code reads the logs and outputs once they are fetched,
 and proposes fixes to the code or the study.
