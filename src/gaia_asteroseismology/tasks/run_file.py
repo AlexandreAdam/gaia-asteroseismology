@@ -4,10 +4,13 @@ A run is what a study asks the cluster (or the laptop) to compute. It is a DAG o
 
     Run(name, stages),   Stage(name, task, config, count, resources, depends_on),
 
-where ``task`` names a function of the task registry, ``config`` is plain JSON, ``count`` is the number of
-indices (the size of the Slurm array; 1 for a single job), ``resources`` is a plain dict of Slurm keys used only
-by the jobs layer, and ``depends_on`` lists earlier stages whose outputs this one reads. The run is written as
-JSON (``runs/<name>.json``) and is the only argument of a task: no parameter is repeated in a command line.
+where ``task`` names a registered task (its ``gaia-seismo-task`` command), ``config`` holds that task's options
+by name (scalars: ``registry`` checks them before any job is written), ``count`` is the number of indices (the
+size of the Slurm array; 1 for a single job), ``resources`` is a plain dict of Slurm keys used only by the jobs
+layer, and ``depends_on`` lists earlier stages that must finish first (the Slurm dependencies; a task names the
+stages it reads in its own options). Each job receives its stage's options one by one on its command line, so
+the job script and the bundle JSON say everything; the run file (``data/runs/<name>/run.json``) is the local
+record of the whole run.
 
 Its hash, the sha256 of its canonical JSON (sorted keys, no whitespace), identifies it in every output.
 
@@ -17,8 +20,8 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``name``            —           run or stage name: letters, digits, ``-``, ``_``
-``task``            —           name of a registered task (``tasks.registry``)
-``config``          —           the task's configuration, plain JSON
+``task``            —           name of a registered task (``tasks.registry``), its command
+``config``          —           the task's options, by name
 ``count``           N           indices of a stage, 0 … N − 1
 ``resources``       —           Slurm keys for the stage's job (jobs layer only)
 ``depends_on``      —           earlier stages whose outputs the stage reads

@@ -1,13 +1,13 @@
 """The package's tasks, registered by name (design M5d, D1).
 
-* ``echo``: writes ``{index, count, config}`` to ``<index>.json``; the smallest task, for tests and smoke runs.
-  ``config["fail_once"]`` lists indices that fail on their first attempt (a transient failure, for tests of
-  resubmission).
-* ``environment_report`` (``diagnostics``): what JAX sees, and device–CPU agreement (E0).
-* the pipeline's tasks (``pipeline``): ``self_challenge_set``, ``pipeline_shard``, ``pipeline_merge``,
-  ``pipeline_summary``.
-* ``gather``: reads every ``<index>.json`` of the stages it depends on and writes their list to
+* ``echo --payload P --fail-once 1,3``: writes ``{index, count, payload}`` to ``<index>.json``; the smallest
+  task, for tests and smoke runs. ``--fail-once`` lists indices that fail on their first attempt (a transient
+  failure, for tests of resubmission).
+* ``gather --from-stage S --from-count N``: reads every ``<index>.json`` of stage S and writes their list to
   ``gathered.json``; fails naming the indices that are missing (the shape every reducer follows).
+* ``environment-report`` (``diagnostics``): what JAX sees, and device–CPU agreement (E0).
+* the pipeline's tasks (``pipeline``): ``self-challenge-set``, ``pipeline-shard``, ``pipeline-merge``,
+  ``pipeline-summary``.
 
 Symbols
 -------
@@ -15,6 +15,7 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``ctx``             —           the task's context (``registry.TaskContext``)
+``int_list``        —           a comma-separated option as integers (``"1,3"`` → ``[1, 3]``)
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D1; docs/cluster_workflow_pattern.md, "Three layers".
@@ -33,27 +34,31 @@ def write_json(path, obj) -> None:
     tmp.replace(path)
 
 
+def int_list(value: str) -> list[int]:
+    return [int(x) for x in value.split(",") if x.strip()]
+
+
 @task("echo")
-def echo(ctx):
-    if ctx.index in ctx.config.get("fail_once", []):
+def echo(ctx, payload: str = "", fail_once: str = ""):
+    """Write {index, count, payload} to <index>.json (tests and smoke runs)."""
+    if ctx.index in int_list(fail_once):
         flag = ctx.output_dir / f"failed_once_{ctx.index}"
         if not flag.exists():
             flag.write_text("")
             raise RuntimeError(f"index {ctx.index} fails on its first attempt (fail_once)")
-    write_json(ctx.output_dir / f"{ctx.index}.json", {"index": ctx.index, "count": ctx.count, "config": ctx.config})
+    write_json(ctx.output_dir / f"{ctx.index}.json", {"index": ctx.index, "count": ctx.count, "payload": payload})
     return {"index": ctx.index}
 
 
 @task("gather")
-def gather(ctx):
-    root = ctx.output_dir.parent
-    items = []
-    for name in ctx.stage.depends_on:
-        missing = missing_indices(ctx.run, name, root)
-        if missing:
-            raise RuntimeError(f"stage {name}: indices {missing} are not done")
-        for i in range(ctx.run.stage(name).count):
-            items.append(json.loads((ctx.inputs[name] / f"{i}.json").read_text()))
+def gather(ctx, from_stage: str = "", from_count: int = 0):
+    """Gather every <index>.json of --from-stage into gathered.json; fail on missing indices."""
+    if not from_stage or from_count < 1:
+        raise ValueError("gather needs --from-stage and --from-count")
+    missing = missing_indices(ctx.output_root, from_stage, from_count)
+    if missing:
+        raise RuntimeError(f"stage {from_stage}: indices {missing} are not done")
+    items = [json.loads((ctx.stage_dir(from_stage) / f"{i}.json").read_text()) for i in range(from_count)]
     write_json(ctx.output_dir / "gathered.json", items)
     return {"n": len(items)}
 

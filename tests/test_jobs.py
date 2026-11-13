@@ -2,7 +2,6 @@
 
 The layer reaches a machine only through autoslurm: no test here may see it start ssh, rsync or scp, and a
 remote profile is planned without any connection."""
-import base64
 import json
 import os
 import re
@@ -34,9 +33,9 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def small_run(name="jobs-demo", fail_once=()):
-    return Run(name, (Stage("work", "echo", {"fail_once": list(fail_once)}, count=3,
+    return Run(name, (Stage("work", "echo", {"payload": "hi", "fail_once": ",".join(map(str, fail_once))}, count=3,
                             resources={"time": "00:05:00", "mem": "1G", "max_concurrent": 2}),
-                      Stage("summary", "gather", depends_on=("work",))))
+                      Stage("summary", "gather", {"from_stage": "work", "from_count": 3}, depends_on=("work",))))
 
 
 def test_array_spec_and_bundle_shape():
@@ -45,11 +44,13 @@ def test_array_spec_and_bundle_shape():
     b = bundle(small_run(), "abc+def")
     assert b["work"]["slurm"]["array"] == "0-2%2" and "max_concurrent" not in b["work"]["slurm"]
     assert "working_directory" not in b["work"] and "input_args" not in b["work"]
-    assert b["work"]["script"] == "python -m gaia_asteroseismology.tasks"
-    args = b["work"]["script_args"]
-    assert args["planned_code_id"] == "abc+def" and args["output_root"] == "gaia-seismo/jobs-demo"
-    assert Run.from_dict(json.loads(base64.b64decode(args["run_data"]))).run_hash == small_run().run_hash
-    assert re.fullmatch(r"[A-Za-z0-9+/=]+", args["run_data"])          # one shell-safe word, unquoted by autoslurm
+    assert b["work"]["script"] == "python -m gaia_asteroseismology.tasks echo"
+    assert b["work"]["script_args"] == {"run": "jobs-demo", "stage": "work", "count": 3,   # every setting, by name
+                                        "planned_code_id": "abc+def", "output_root": "gaia-seismo/jobs-demo",
+                                        "payload": "hi", "fail_once": ""}
+    assert b["summary"]["script_args"]["from_stage"] == "work" and b["summary"]["script_args"]["from_count"] == 3
+    with pytest.raises(ValueError, match="no option"):
+        bundle(Run("x", (Stage("w", "echo", {"payloud": "typo"}),)), "c")
     assert b["summary"]["dependencies"] == ["work"] and "array" not in b["summary"]["slurm"]
     redo = bundle(small_run(), "abc", stages=["work", "summary"], indices={"work": [1]})
     assert redo["work"]["slurm"]["array"] == "1-1%2"
@@ -73,14 +74,12 @@ def test_resource_view_reads_the_bundle(tmp_path):
     assert resource_view(read_bundle(tmp_path / "b.json")) == view
 
 
-def test_task_takes_the_run_inline_and_records_the_planned_code(tmp_path, monkeypatch):
-    run = small_run()
-    data = bundle(run, "x")["summary"]["script_args"]["run_data"]
+def test_job_command_records_the_planned_code(tmp_path, monkeypatch):
     monkeypatch.setattr("gaia_asteroseismology.tasks.provenance.code_id", lambda root=None: "newer")
-    assert task_main(["--run-data", data, "--stage", "work", "--index", "0", "--output-root", str(tmp_path),
-                      "--planned-code-id", "older"]) == 0          # runs the installed code, whatever its commit
+    assert task_main(["echo", "--run", "jobs-demo", "--stage", "work", "--index", "0", "--count", "3",
+                      "--output-root", str(tmp_path), "--planned-code-id", "older", "--payload", "hi"]) == 0
     marker = json.loads((tmp_path / "work" / "done" / "0.json").read_text())
-    assert marker["code_id"] == "newer" and marker["planned_code_id"] == "older"
+    assert marker["code_id"] == "newer" and marker["planned_code_id"] == "older"   # runs what is installed
 
 
 @pytest.fixture

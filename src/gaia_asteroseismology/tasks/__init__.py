@@ -5,16 +5,17 @@ Nothing here imports the scheduler; every task runs the same on the laptop and i
 Modules
 -------
 run_file      Run and Stage: a run as data, its JSON file and hash
-registry      the task registry and the context a task receives
+registry      the task registry: typed task functions, their options, the context a task receives
 provenance    code id, dependency hash, done markers
-runner        one index of one stage: skip if done, run, record
+runner        one index of one stage: skip if done, run, record; missing indices for reducers
 builtin       the package's small tasks (echo, gather), registered on first use
 pipeline      the pipeline as tasks: set, shards, merge, summary
 diagnostics   what JAX sees on the machine, and device–CPU agreement
-__main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``
+__main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``: one Typer command per task
 """
-from .registry import TaskContext, get_task, task
+from .registry import TaskContext, get_task, task, validate_run
 from .run_file import Run, Stage
-from .runner import missing_indices, run_index
+from .runner import execute, missing_indices, run_index
 
-__all__ = ["Run", "Stage", "TaskContext", "get_task", "missing_indices", "run_index", "task"]
+__all__ = ["Run", "Stage", "TaskContext", "execute", "get_task", "missing_indices", "run_index", "task",
+           "validate_run"]

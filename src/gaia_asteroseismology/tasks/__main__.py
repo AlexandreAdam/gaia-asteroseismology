@@ -1,38 +1,45 @@
-"""``gaia-seismo-task``: run one index of one stage of a run (design M5d, D1).
+"""``gaia-seismo-task``: run one index of one stage, one Typer command per task (design M5d, D1).
 
-    gaia-seismo-task (--run RUN.json | --run-data BASE64) --stage NAME --output-root DIR
-                     [--planned-code-id ID] [--index I] [--force]
+    gaia-seismo-task TASK --run R --stage S --output-root DIR [--index I] [--count N]
+                          [--planned-code-id ID] [--force] [task options…]
 
-The run is a file, or (in a job of the jobs layer) its canonical JSON in base64 inside the job script.
-``--planned-code-id`` is metadata: the commit the laptop was at when the run was planned. The task runs the
-installed code whatever its commit, and its done marker records both. The index defaults to ``$SLURM_ARRAY_TASK_ID`` (an array task), or to 0 for a stage of
-one index. The exit code is 0 when the index ran or was already done, nonzero on any failure.
+    e.g. gaia-seismo-task pipeline-shard --run e0-gpu-smoke --stage shards --count 2 \\
+             --output-root gaia-seismo/e0-gpu-smoke --lightcurves-stage set --batch 4 --solar-ln-step 0.02
+
+Each registered task is a command whose options are the task function's own (``--option-name`` for
+``option_name``), after the options every command shares. The index defaults to ``$SLURM_ARRAY_TASK_ID`` (an
+array task), or to 0 for a stage of one index. ``--planned-code-id`` is metadata: the commit the laptop was at when
+the run was planned; the task runs the installed code, and its done marker records both. The exit code is 0 when
+the index ran or was already done, nonzero on any failure. ``gaia-seismo-task --help`` lists the tasks;
+``gaia-seismo-task TASK --help`` lists a task's options.
 
 Symbols
 -------
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``--run``           —           the run file
-``--run-data``      —           the run, base64 of its canonical JSON
-``--planned-code-id`` —         the laptop's code id when the run was planned (recorded)
-``--stage``         —           the stage to run
-``--output-root``   O           the run's output directory (stage outputs are O/<stage>)
+``--run``           —           the run's name (recorded in done markers)
+``--stage``         —           the stage's name; its outputs go to ``<output-root>/<stage>``
+``--output-root``   O           the run's output directory
 ``--index``         i           the index; else SLURM_ARRAY_TASK_ID; else 0 if the stage has one
+``--count``         N           the stage's number of indices (its array size)
+``--planned-code-id`` —         the laptop's code id when the run was planned (recorded)
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D1; docs/cluster_workflow_pattern.md, "Three layers".
 """
 from __future__ import annotations
 
-import argparse
-import base64
+import inspect
 import json
 import os
 import sys
+from typing import Optional
 
-from .run_file import Run
-from .runner import run_index
+import typer
+
+from .registry import TaskSpec, all_tasks
+from .runner import execute
 
 
 def resolve_index(given: int | None, count: int) -> int:
@@ -46,22 +53,55 @@ def resolve_index(given: int | None, count: int) -> int:
     raise SystemExit("this stage has several indices: give --index or run it as an array task")
 
 
+def _common() -> list[inspect.Parameter]:
+    kw = inspect.Parameter.KEYWORD_ONLY
+    return [
+        inspect.Parameter("run", kw, annotation=str, default=typer.Option(..., help="the run's name")),
+        inspect.Parameter("stage", kw, annotation=str, default=typer.Option(..., help="the stage's name")),
+        inspect.Parameter("output_root", kw, annotation=str,
+                          default=typer.Option(..., help="the run's output directory")),
+        inspect.Parameter("index", kw, annotation=Optional[int],  # noqa: UP045  (Typer reads the annotation)
+                          default=typer.Option(None, help="the index (default: SLURM_ARRAY_TASK_ID)")),
+        inspect.Parameter("count", kw, annotation=int, default=typer.Option(1, help="the stage's indices")),
+        inspect.Parameter("planned_code_id", kw, annotation=Optional[str],  # noqa: UP045
+                          default=typer.Option(None, help="the code id the run was planned at (recorded)")),
+        inspect.Parameter("force", kw, annotation=bool, default=typer.Option(False, help="rerun a done index")),
+    ]
+
+
+def _command(spec: TaskSpec):
+    """A Typer command for one task: the common options, then the task's own (its signature)."""
+    def command(**kw):
+        common = {k: kw.pop(k) for k in ("run", "stage", "output_root", "index", "count", "planned_code_id",
+                                         "force")}
+        index = resolve_index(common.pop("index"), common["count"])
+        record = execute(spec.name, index=index, options=kw, **common)
+        print(json.dumps({k: record.get(k) for k in ("stage", "index", "code_id", "planned_code_id", "seconds",
+                                                     "skipped") if k in record}))
+
+    own = [inspect.Parameter(o.name, inspect.Parameter.KEYWORD_ONLY, default=o.default,
+                             annotation=Optional[o.type] if o.optional else o.type)  # noqa: UP045
+           for o in spec.options]
+    command.__signature__ = inspect.Signature(_common() + own)
+    command.__doc__ = (inspect.getdoc(spec.function) or f"The {spec.name} task.").split("\n")[0]
+    return command
+
+
+def app() -> typer.Typer:
+    cli = typer.Typer(add_completion=False, no_args_is_help=True,
+                      help="Run one index of one stage of a gaia-asteroseismology run.")
+    for name, spec in sorted(all_tasks().items()):
+        cli.command(name)(_command(spec))
+    return cli
+
+
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="gaia-seismo-task", description=__doc__.split("\n")[0])
-    src = p.add_mutually_exclusive_group(required=True)
-    src.add_argument("--run", help="the run file (JSON)")
-    src.add_argument("--run-data", help="the run: base64 of its canonical JSON")
-    p.add_argument("--stage", required=True)
-    p.add_argument("--output-root", required=True, help="the run's output directory")
-    p.add_argument("--planned-code-id", help="the code id the run was planned at (recorded, not enforced)")
-    p.add_argument("--index", type=int)
-    p.add_argument("--force", action="store_true", help="rerun even if the index is done")
-    a = p.parse_args(argv)
-    run = Run.read(a.run) if a.run else Run.from_dict(json.loads(base64.b64decode(a.run_data)))
-    index = resolve_index(a.index, run.stage(a.stage).count)
-    record = run_index(run, a.stage, index, a.output_root, force=a.force, planned_code_id=a.planned_code_id)
-    print(json.dumps({k: record.get(k) for k in ("stage", "index", "code_id", "planned_code_id", "seconds", "skipped")
-                      if k in record}))
+    """The entry point. From the shell (``argv`` None) Typer handles usage errors and exit codes; called with a
+    list (tests), it returns 0 or raises."""
+    command = typer.main.get_command(app())
+    if argv is None:
+        command.main(prog_name="gaia-seismo-task")             # exits
+    command.main(args=list(argv), prog_name="gaia-seismo-task", standalone_mode=False)
     return 0
 
 

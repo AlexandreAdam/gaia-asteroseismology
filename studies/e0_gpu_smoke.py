@@ -4,7 +4,7 @@ E0: the first run on the cluster: does the environment work, and does a GPU give
 Not a study of the model (no lab-notebook chapter of its own; its result goes into the profiling chapter, M5d.4):
 an infrastructure check, run through the jobs layer (design/M5d_compute.md, experiment E0). The run:
 
-  env       environment_report on one GPU: JAX's versions, backend and devices, 64-bit mode, the device's
+  env       environment-report on one GPU: JAX's versions, backend and devices, 64-bit mode, the device's
             memory; class grids of 3 synthetic stars on the GPU and on the CPU, their largest difference
             (must be ≤ 1e-6 nats; ≈ 1e-10 expected). The run stops here if the environment is wrong.
   set       a self-challenge set of 8 stars drawn from the inference's own model (CPU)
@@ -34,24 +34,26 @@ GPU = {"partition": "gpu", "constraint": "a100", "gres": "gpu:1", "cpus_per_task
        "time": "00:30:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}      # the cluster's default partition
 
-MEDIUM_GRID = {"solar": {"ln_step": 0.02, "tail_step": 0.05}, "mode": {"ln_step": 0.6}}
-TINY_GRID = {"solar": {"width": 2.0, "ln_step": 0.08, "n_linewidth": 2, "n_dnu_factor": 3, "tail_step": 0.3},
-             "mode": {"ln_step": 1.2, "oversample": 0.25}}
+# The grid, as pipeline-shard options (solar_* for solar_like_cells, mode_* for one_mode_cells).
+MEDIUM_GRID = {"solar_ln_step": 0.02, "solar_tail_step": 0.05, "mode_ln_step": 0.6}
+TINY_GRID = {"solar_width": 2.0, "solar_ln_step": 0.08, "solar_n_linewidth": 2, "solar_n_dnu_factor": 3,
+             "solar_tail_step": 0.3, "mode_ln_step": 1.2, "mode_oversample": 0.25}
 
 
 def run(local: bool = False) -> Run:
     gpu, cpu = ({}, {}) if local else (GPU, CPU)
     grid = TINY_GRID if local else MEDIUM_GRID
-    n_stars = 4 if local else 8
+    n_stars, n_shards = (4, 2) if local else (8, 2)
     return Run(NAME, (
-        Stage("env", "environment_report", {"require_gpu": not local, "n_stars": 2 if local else 3},
+        Stage("env", "environment-report", {"require_gpu": not local, "n_stars": 2 if local else 3},
               resources=gpu),
-        Stage("set", "self_challenge_set", {"preset": "matching_inference", "n_stars": n_stars, "seed": 1700},
+        Stage("set", "self-challenge-set", {"preset": "matching_inference", "n_stars": n_stars, "seed": 1700},
               resources=cpu),
-        Stage("shards", "pipeline_shard", {"input": {"stage": "set"}, "grid": grid, "batch": n_stars // 2},
-              count=2, resources=gpu, depends_on=("set", "env")),
-        Stage("merge", "pipeline_merge", resources=cpu, depends_on=("shards",)),
-        Stage("summary", "pipeline_summary", {"merge": "merge", "set": "set", "include": ["env"]},
+        Stage("shards", "pipeline-shard", {"lightcurves_stage": "set", "batch": n_stars // n_shards, **grid},
+              count=n_shards, resources=gpu, depends_on=("set", "env")),
+        Stage("merge", "pipeline-merge", {"shards_stage": "shards", "n_shards": n_shards}, resources=cpu,
+              depends_on=("shards",)),
+        Stage("summary", "pipeline-summary", {"merge_stage": "merge", "set_stage": "set", "include": "env"},
               resources=cpu, depends_on=("merge", "set", "env")),
     ), description="E0: environment, device-CPU agreement, a small batched pipeline run on GPUs")
 

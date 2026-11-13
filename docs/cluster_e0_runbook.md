@@ -83,6 +83,9 @@ To read what is about to run, on the laptop (local files only):
 ```bash
 gaia-seismo-jobs show e0-gpu-smoke              # both; or --context / --resources
 ```
+Each job script runs `python -m gaia_asteroseismology.tasks <task>` with every option by name (`--run`, `--stage`,
+`--count`, `--output-root`, then the task's own, e.g. `--batch=4 --solar-ln-step=0.02`), the same arguments as
+the bundle JSON's `script_args`; `gaia-seismo-task <task> --help` lists a task's options.
 `--context` prints `data/runs/e0-gpu-smoke/context.md` (the study's purpose, the stages, code, machine, warnings);
 `--resources` reads the bundle file and prints each job's tasks, partition, GPUs, CPUs, memory and time per task,
 and the worst-case GPU- and CPU-hours.
@@ -128,6 +131,8 @@ cd ~/projects/autoslurm && git pull --ff-only && python -m pip install --no-deps
 asl config -i                      # add a machine, e.g. rusty-local: slurm_account, venv_path; no ssh_alias
 asl config --machine rusty-local --software-root /mnt/home/aadam/projects --results-root /mnt/home/aadam/ceph
 asl config --summary
+python -m pip install --dry-run typer   # gaia-seismo-task is a Typer app (new dependency, 2026-11-12):
+python -m pip install typer             #   only if the dry run replaces no scicomp package
 asl software update --machine rusty-local --project gaia-asteroseismology   # first pull + editable install
 ```
 Each run:
@@ -150,7 +155,7 @@ and proposes fixes to the code or the study.
 | `env` fails: "no GPU" | the job did not land on a GPU node, or the JAX loaded is a CPU build | check the partition and constraint in `GPU` of the study; check that `env_command` loads scicomp's CUDA JAX module |
 | `submit` stops: "the pull failed" | the checkout is dirty, detached, without upstream, or diverged | fix the checkout (yours), then `submit` again |
 | `submit` stops: "outcome is unknown" | the SSH response was lost | `asl software status --machine rusty --project gaia-asteroseismology`; then `submit` (or `--no-update` if it did update) |
-| `submit` stops: "changed pyproject.toml's dependencies" | the pull brought new requirements | dry run, reinstall, `submit --no-update` |
+| `submit` stops: "changed pyproject.toml's dependencies" | the pull brought new requirements (typer, 2026-11-12) | dry run, `pip install` what is missing, `asl software update …`, then `submit --no-update` |
 | `env` fails: 64-bit mode off | `main` is not pushed | push, then `submit` again |
 | `env` fails: device and CPU differ | a numerical problem on the GPU | keep the run; fetch `env/environment.json` by hand and share it |
 | first task stops: dependencies differ | `pyproject.toml` changed since the environment was installed | dry run, then reinstall (never over a module's package) |

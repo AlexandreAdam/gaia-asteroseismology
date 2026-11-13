@@ -15,6 +15,7 @@ from gaia_asteroseismology.tasks import Run, Stage, run_index
 from gaia_asteroseismology.tasks.pipeline import star_slice
 
 COARSE = dict(solar=dict(width=2.0, ln_step=0.05, n_linewidth=3, tail_step=0.2), mode=dict(ln_step=0.6))
+COARSE_OPTIONS = {f"{cls}_{k}": v for cls, opts in COARSE.items() for k, v in opts.items()}   # as task options
 
 
 def test_star_slices_cover_the_set_once():
@@ -25,11 +26,12 @@ def test_star_slices_cover_the_set_once():
 
 def pipeline_run(n_stars=3, shards=2):
     return Run("pipe", (
-        Stage("set", "self_challenge_set", {"preset": "matching_inference", "n_stars": n_stars, "seed": 5}),
-        Stage("shards", "pipeline_shard", {"input": {"stage": "set"}, "grid": COARSE}, count=shards,
+        Stage("set", "self-challenge-set", {"preset": "matching_inference", "n_stars": n_stars, "seed": 5}),
+        Stage("shards", "pipeline-shard", {"lightcurves_stage": "set", **COARSE_OPTIONS}, count=shards,
               depends_on=("set",)),
-        Stage("merge", "pipeline_merge", depends_on=("shards",)),
-        Stage("summary", "pipeline_summary", {"merge": "merge", "set": "set"}, depends_on=("merge", "set")),
+        Stage("merge", "pipeline-merge", {"shards_stage": "shards", "n_shards": shards}, depends_on=("shards",)),
+        Stage("summary", "pipeline-summary", {"merge_stage": "merge", "set_stage": "set"},
+              depends_on=("merge", "set")),
     ))
 
 

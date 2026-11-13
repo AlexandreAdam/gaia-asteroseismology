@@ -39,12 +39,14 @@ And, so that heavy runs are decided rather than discovered: **profiles, a cost m
 ### The workflow (D1–D4, D9; rewritten with your answers, 2026-11-11)
 
 **D1. Two layers, and the studies on top.**
-- **Work** (`src/gaia_asteroseismology/tasks/`, no autoslurm): *tasks* are plain functions registered by name,
-  `task(config: dict, index: int, count: int, output_dir: Path) -> None`, e.g. `pipeline_shard`,
-  `pipeline_merge`, `profile_sweep`, `summarise`. One installed entry point runs any of them:
-  `gaia-seismo-task --run RUN.json --stage NAME [--index I]` (the index defaults to `SLURM_ARRAY_TASK_ID`). It
-  reads the stage's config from the run file, calls the task, writes only under the stage's output directory
-  (temporary file then rename), records provenance (D4) and exits nonzero on failure. A task is idempotent: a
+- **Work** (`src/gaia_asteroseismology/tasks/`, no autoslurm): *tasks* are typed functions registered by name,
+  `task(ctx, *, option: type = default, …) -> dict | None`, e.g. `pipeline-shard`, `pipeline-merge`,
+  `environment-report`. One installed entry point, a Typer app, has one command per task whose options are the
+  function's (revised 2026-11-12, your call):
+  `gaia-seismo-task pipeline-shard --run R --stage shards --count 2 --output-root DIR --batch 4 --solar-ln-step 0.02 …`
+  (the index defaults to `SLURM_ARRAY_TASK_ID`). It calls the task, writes only under the stage's output directory
+  (temporary file then rename), records provenance (D4) and exits nonzero on failure. Options are scalars with
+  defaults (booleans default to off, lists are comma-separated), so every setting is one named argument. A task is idempotent: a
   finished index (valid `done.json`) is skipped. Everything here runs on the laptop too, one index at a time.
 - **Jobs** (`src/gaia_asteroseismology/jobs/`, the only package that imports autoslurm, lazily): turns a run into
   an autoslurm bundle, submits, follows, resubmits, and brings the summary back, only through autoslurm (D9). No
@@ -53,13 +55,16 @@ And, so that heavy runs are decided rather than discovered: **profiles, a cost m
   from the fetched summary (`figures(summary_dir)`). A study is a short file: what to compute, at which
   settings, and how to plot it.
 
-**D2. A run is data, not a command line.** `Run(name, stages)`; a `Stage` is a task name, its config (plain
-JSON), a count (the array size; 1 for a single job), its resources, and the stages it depends on. A typical run
+**D2. A run is data; each job gets its options by name.** `Run(name, stages)`; a `Stage` is a task name, its
+config (the task's options by name, checked against the task's signature before any job is written), a count
+(the array size; 1 for a single job), its resources, and the stages it depends on. A typical run
 is `shards (array) → merge → summarise`, and, when a figure needs the large data, a CPU `figures` stage that
 writes PDFs into the summary. The run is written to `data/runs/<run>/run.json`, not committed (your call, 2026-11-12: run files are data, many,
-and regenerable from the study at its code id). It is the record of what was asked and the job's only argument
-(`--run`, or inside a bundle `--run-data`: the same JSON in base64, written into the job script), so no parameter is repeated in a CLI, a constants module and the bundle (the substructure_lens
-pattern). Its outputs on the cluster:
+and regenerable from the study at its code id). It is the local record of what was asked. The study states each
+setting once (its `Run`), and the jobs layer passes a stage's options one by one to autoslurm as `script_args`, so
+the bundle JSON and the job script list every argument by name (your call, 2026-11-12: no encoded run); a task
+names the stages it reads in its own options (`--lightcurves-stage set`, `--shards-stage shards --n-shards 2`).
+A done marker matches the stage's own hash (run, stage, task, count, options), not the run's. Its outputs on the cluster:
 `results_root/gaia-seismo/<run>/<stage>/` for the large data, which stays there, and
 `results_root/gaia-seismo/<run>/summary/` for what comes back: small JSON/npz summaries, numbers, and the
 figures made on the cluster. Plots are made on the laptop from the summary unless they need the large data.
@@ -81,7 +86,7 @@ reaches the cluster only through autoslurm, and no set of versions is maintained
   The merge accepts shards made at different commits and records them (`pipeline_version = mixed:<a>,<b>`), so a
   run that straddled a pull is visible in its outputs and `summary.json`, not silently uniform. Shards with
   different settings or inputs are still refused.
-- The run itself travels inside the bundle (`--run-data`); nothing else is copied to the machine.
+- Each job's options travel in its script (autoslurm transfers it); nothing else is copied to the machine.
 - The environment is only touched when the dependencies change: the first task compares the checkout's
   `pyproject.toml` dependencies with the installed distribution's and stops with a clear message if they differ
   (reinstalling stays Alexandre's call).
@@ -280,3 +285,6 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   shows only what it reruns); declining sends nothing, not even the pull.
 - 2026-11-12: test jobs (E0, E1) on one A100 (`-p gpu -C a100`, 8 CPUs, 64G); H200s for production, after
   profiling on them (M5d.4). The Slurm account comes from the autoslurm profile (`slurm_account`), not the studies.
+- 2026-11-12: tasks as typed functions and `gaia-seismo-task` a Typer app, one command per task (your call): bundles
+  carry each option by name (`--batch 4 --solar-ln-step 0.02 …`), checked against the task's signature at plan;
+  the base64 run (`--run-data`) is gone; done markers match a stage hash; typer added to the dependencies.

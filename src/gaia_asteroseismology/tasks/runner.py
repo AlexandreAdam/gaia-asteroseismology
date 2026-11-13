@@ -1,13 +1,17 @@
-"""Running one index of one stage of a run: the whole contract of a task, in one place (design M5d, D1, D4).
+"""Running one index of one stage: the whole contract of a task, in one place (design M5d, D1, D4).
 
-For run R, stage s and index i, with the run's output root O:
+For run R, stage s of task T with options o and N indices, index i, and the run's output root O:
 
-    output_dir = O/<s>,      inputs = {d: O/<d> for d in s.depends_on},
+    output_dir = O/<s>,      stage_hash = h(R, s, T, N, o),
 
-the runner (1) skips the index if its done marker matches (R's hash and s; the code id is recorded, not compared), (2) on the first index of
-the run's first stage, checks that the code's declared dependencies match the installed ones, (3) calls the task,
-(4) writes the done marker with the seconds and the task's returned numbers. Any exception propagates, so the
-process exits nonzero and no marker is written.
+the runner (1) skips the index if its done marker has this stage hash (the code id is recorded, not compared),
+(2) checks that the code's declared dependencies match the installed ones, (3) calls ``T(ctx, **o)``, (4) writes
+the done marker with the seconds and the task's returned numbers. Any exception propagates, so the process exits
+nonzero and no marker is written. ``execute`` is that step; the command line (``__main__``) and ``run_index``
+(a stage of a ``Run``, here) both call it, with the same options.
+
+A reducer checks its inputs with ``missing_indices(O, s, N)``: the indices of stage s without a done marker,
+and all present markers must share one stage hash (one set of options).
 
 Symbols
 -------
@@ -15,7 +19,8 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``output_root``     O           the run's directory: one subdirectory per stage
-``index``           i           0 … count − 1
+``index``           i           0 … N − 1
+``options``         o           the task's options (the stage's config)
 ``force``           —           rerun an index even if it is done
 ==================  ==========  ===============================================================
 
@@ -27,7 +32,7 @@ import time
 from pathlib import Path
 
 from . import provenance
-from .registry import TaskContext, get_task
+from .registry import TaskContext, check_value, get_task
 from .run_file import Run
 
 
@@ -47,35 +52,48 @@ def check_dependencies(root=provenance.ROOT) -> None:
             "reinstall the environment (a pip dry run first: never over a module's package) before this run")
 
 
-def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool = False,
-              planned_code_id: str | None = None) -> dict:
+def execute(task: str, *, run: str, stage: str, index: int, count: int, output_root, options: dict,
+            force: bool = False, planned_code_id: str | None = None) -> dict:
     """Run one index (module docstring). Returns the done marker's record, or ``{"skipped": True}``."""
-    stage = run.stage(stage_name)
-    if not 0 <= index < stage.count:
-        raise ValueError(f"stage {stage_name} has indices 0…{stage.count - 1}, not {index}")
-    output_root = Path(output_root)
-    out = output_root / stage.name
+    spec = get_task(task)
+    for name, value in options.items():
+        check_value(spec, name, value)
+    if not 0 <= index < count:
+        raise ValueError(f"stage {stage} has indices 0…{count - 1}, not {index}")
+    full = {o.name: options.get(o.name, o.default) for o in spec.options}
+    h = provenance.stage_hash(run, stage, task, count, full)
+    ctx = TaskContext(run, stage, index, count, Path(output_root), full)
+    out = ctx.output_dir
     code = provenance.code_id()
-    if not force and provenance.is_done(out, index, run_hash=run.run_hash, stage=stage.name):
+    if not force and provenance.is_done(out, index, stage_hash=h):
         return {"skipped": True}
-    if stage is run.stages[0] and index == 0:
-        check_dependencies()
+    check_dependencies()
     out.mkdir(parents=True, exist_ok=True)
-    ctx = TaskContext(run, stage, index, out, {d: output_root / d for d in stage.depends_on})
     t0 = time.time()
-    result = get_task(stage.task)(ctx)
-    path = provenance.write_marker(out, index, run_hash=run.run_hash, stage=stage.name, code=code,
+    result = spec.function(ctx, **full)
+    path = provenance.write_marker(out, index, run=run, stage=stage, stage_hash=h, code=code,
                                    seconds=time.time() - t0, result=result, planned_code=planned_code_id)
     return provenance.read_marker(out, index) | {"marker": str(path)}
 
 
-def missing_indices(run: Run, stage_name: str, output_root) -> list[int]:
-    """Indices of a stage without a matching done marker (any code id): what a reducer would miss."""
-    stage = run.stage(stage_name)
-    out = Path(output_root) / stage.name
-    missing = []
-    for i in range(stage.count):
+def run_index(run: Run, stage_name: str, index: int, output_root, *, force: bool = False,
+              planned_code_id: str | None = None) -> dict:
+    """One index of a stage of ``run``, in this process (the same step a job runs from its command line)."""
+    s = run.stage(stage_name)
+    return execute(s.task, run=run.name, stage=s.name, index=index, count=s.count, output_root=output_root,
+                   options=dict(s.config), force=force, planned_code_id=planned_code_id)
+
+
+def missing_indices(output_root, stage: str, count: int) -> list[int]:
+    """Indices 0…count−1 of ``stage`` without a done marker; raises if the markers disagree on the stage hash."""
+    out = Path(output_root) / stage
+    missing, hashes = [], set()
+    for i in range(count):
         m = provenance.read_marker(out, i)
-        if not (m and m.get("run_hash") == run.run_hash and m.get("stage") == stage.name):
+        if m and m.get("stage") == stage:
+            hashes.add(m.get("stage_hash"))
+        else:
             missing.append(i)
+    if len(hashes) > 1:
+        raise RuntimeError(f"stage {stage}: its indices were done with different options ({sorted(hashes)})")
     return missing

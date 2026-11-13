@@ -4,17 +4,19 @@ A pipeline run is the stage graph
 
     set (1) → shards (N) → merge (1) → summary (1),
 
-* ``self_challenge_set``: draws a self-challenge set (``validation.self_challenge``) and writes it in the clean
-  layout, so shards can read star slices. Config: ``preset`` (``"default"`` or ``"matching_inference"``),
-  ``n_stars``, ``seed``, ``overrides`` (fields of ``ChallengeConfig``).
-* ``pipeline_shard``: ``run_pipeline`` on stars ⌊iS/N⌋ … ⌊(i+1)S/N⌋ − 1 of the input (S stars, N indices),
-  into ``shard_<i>/``. Config: ``input`` (``{"stage": name}``: that stage's ``lightcurves.h5``; or ``{"path":
-  p}``: a clean-layout file), ``grid`` (the cells' options, as in ``run_pipeline``), ``batch`` (stars per compiled call: the GPU path; 0 one
-  star at a time). The pipeline version is the code id.
-* ``pipeline_merge``: ``merge_pipeline_outputs`` over every shard, in order; fails naming missing shards.
-* ``pipeline_summary``: what travels back: the estimates file, the truth file if there is one, the JSON files of
-  the stages in ``config["include"]`` (prefixed by the stage), and ``summary.json`` (stars per status, seconds per
-  star, cells per class).
+* ``self-challenge-set --preset matching_inference --n-stars S --seed K``: draws a self-challenge set
+  (``validation.self_challenge``; preset ``default`` or ``matching_inference``) and writes it in the clean
+  layout, so shards can read star slices.
+* ``pipeline-shard --lightcurves-stage set`` (or ``--lightcurves PATH``, a clean-layout file) ``--batch B
+  [--solar-ln-step …] [--mode-ln-step …]``: ``run_pipeline`` on stars ⌊iS/N⌋ … ⌊(i+1)S/N⌋ − 1 of the input
+  (S stars, N indices), into ``shard_<i>/``. ``--batch``: stars per compiled call (the GPU path; 0 one star at
+  a time). The grid options are those of ``solar_like_cells`` (``--solar-*``) and ``one_mode_cells``
+  (``--mode-*``); an option left out keeps that function's default. The pipeline version is the code id.
+* ``pipeline-merge --shards-stage shards --n-shards N``: ``merge_pipeline_outputs`` over every shard, in order;
+  fails naming missing shards.
+* ``pipeline-summary --merge-stage merge --set-stage set --include env``: what travels back: the estimates file,
+  the truth file of the set stage if there is one, the JSON files of the stages in ``--include`` (comma-separated,
+  prefixed by the stage), and ``summary.json`` (stars per status, seconds per star, cells per class).
 
 Symbols
 -------
@@ -49,13 +51,8 @@ def star_slice(index: int, count: int, n_stars: int) -> slice:
     return slice(index * n_stars // count, (index + 1) * n_stars // count)
 
 
-def input_path(ctx) -> Path:
-    spec = ctx.config.get("input", {})
-    if "stage" in spec:
-        return ctx.inputs[spec["stage"]] / LIGHTCURVES
-    if "path" in spec:
-        return Path(spec["path"])
-    raise ValueError("pipeline_shard needs config.input = {'stage': name} or {'path': file}")
+def names(value: str) -> list[str]:
+    return [x.strip() for x in value.split(",") if x.strip()]
 
 
 def n_stars_in(path) -> int:
@@ -65,56 +62,72 @@ def n_stars_in(path) -> int:
         return int(h5["sources/source_id"].shape[0])
 
 
-@task("self_challenge_set")
-def self_challenge_set(ctx):
+@task("self-challenge-set")
+def self_challenge_set(ctx, preset: str = "default", n_stars: int = 0, seed: int = 0):
+    """Draw a self-challenge set and write it in the clean layout (lightcurves.h5, truth.h5)."""
     from ..observations.hdf5_files import read_lightcurves, write_clean
     from ..validation.self_challenge import ChallengeConfig, make_self_challenge
-    c = ctx.config
-    kw = dict(c.get("overrides", {}), n_stars=int(c["n_stars"]))
-    config = ChallengeConfig.matching_inference(**kw) if c.get("preset") == "matching_inference" \
-        else ChallengeConfig(**kw)
-    raw = ctx.output_dir / "exchange"
-    lc, truth = make_self_challenge(raw, config, seed=int(c["seed"]))
-    write_clean(ctx.output_dir / LIGHTCURVES, read_lightcurves(lc), producer="self_challenge_set")
+    if n_stars < 1:
+        raise ValueError("self-challenge-set needs --n-stars ≥ 1")
+    if preset not in ("default", "matching_inference"):
+        raise ValueError(f"--preset {preset!r}: default or matching_inference")
+    config = (ChallengeConfig.matching_inference(n_stars=n_stars) if preset == "matching_inference"
+              else ChallengeConfig(n_stars=n_stars))
+    lc, truth = make_self_challenge(ctx.output_dir / "exchange", config, seed=seed)
+    write_clean(ctx.output_dir / LIGHTCURVES, read_lightcurves(lc), producer="self-challenge-set")
     shutil.copy(truth, ctx.output_dir / "truth.h5")
     return {"n_stars": n_stars_in(ctx.output_dir / LIGHTCURVES)}
 
 
-@task("pipeline_shard")
-def pipeline_shard(ctx):
+@task("pipeline-shard")
+def pipeline_shard(ctx, lightcurves_stage: str = "", lightcurves: str = "", batch: int = 0,
+                   solar_width: float | None = None, solar_ln_step: float | None = None,
+                   solar_n_linewidth: int | None = None, solar_n_dnu_factor: int | None = None,
+                   solar_tail_width: float | None = None, solar_tail_step: float | None = None,
+                   mode_frequency_max: float | None = None, mode_ln_step: float | None = None,
+                   mode_oversample: float | None = None):
+    """Run the pipeline on this index's slice of stars, into shard_<index>/."""
     from ..population_inference.evidence_priors import PopulationPriors
     from ..star_inference.pipeline_files import run_pipeline
-    path = input_path(ctx)
+    if bool(lightcurves_stage) == bool(lightcurves):
+        raise ValueError("pipeline-shard needs exactly one of --lightcurves-stage and --lightcurves")
+    path = ctx.stage_dir(lightcurves_stage) / LIGHTCURVES if lightcurves_stage else Path(lightcurves)
+    opts = ctx.options
+    grid = {cls: {k[len(cls) + 1:]: v for k, v in opts.items() if k.startswith(cls + "_") and v is not None}
+            for cls in ("solar", "mode")}
     stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
     out = run_pipeline(path, ctx.output_dir / f"shard_{ctx.index:04d}", PopulationPriors(),
-                       pipeline_version=provenance.code_id(), grid=ctx.config.get("grid", {}),
-                       stars=stars, batch=int(ctx.config.get("batch", 0)))
+                       pipeline_version=provenance.code_id(), grid={k: v for k, v in grid.items() if v},
+                       stars=stars, batch=batch)
     sec = out["star_seconds"]
     return {"n_stars": int(sec.size), "first_star": stars.start,
             "seconds_per_star_median": float(np.median(sec)) if sec.size else None}
 
 
-@task("pipeline_merge")
-def pipeline_merge(ctx):
+@task("pipeline-merge")
+def pipeline_merge(ctx, shards_stage: str = "shards", n_shards: int = 0):
+    """Merge every shard into one estimates file and one likelihood file."""
     from ..star_inference.pipeline_files import merge_pipeline_outputs
-    (shards,) = ctx.stage.depends_on
-    missing = missing_indices(ctx.run, shards, ctx.output_dir.parent)
+    if n_shards < 1:
+        raise ValueError("pipeline-merge needs --n-shards ≥ 1")
+    missing = missing_indices(ctx.output_root, shards_stage, n_shards)
     if missing:
-        raise RuntimeError(f"stage {shards}: shards {missing} are not done")
-    n = ctx.run.stage(shards).count
-    out = merge_pipeline_outputs([ctx.inputs[shards] / f"shard_{i:04d}" for i in range(n)], ctx.output_dir)
+        raise RuntimeError(f"stage {shards_stage}: shards {missing} are not done")
+    out = merge_pipeline_outputs([ctx.stage_dir(shards_stage) / f"shard_{i:04d}" for i in range(n_shards)],
+                                 ctx.output_dir)
     return {"n_stars": out["n_stars"]}
 
 
-@task("pipeline_summary")
-def pipeline_summary(ctx):
+@task("pipeline-summary")
+def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", include: str = ""):
+    """Collect what travels back: estimates, truth, included JSON files, summary.json."""
     from ..star_inference.pipeline_files import read_likelihoods
-    merged = ctx.inputs[ctx.config.get("merge", "merge")]
+    merged = ctx.stage_dir(merge_stage)
     shutil.copy(merged / "estimates.h5", ctx.output_dir / "estimates.h5")
-    if "set" in ctx.config and (ctx.inputs[ctx.config["set"]] / "truth.h5").exists():
-        shutil.copy(ctx.inputs[ctx.config["set"]] / "truth.h5", ctx.output_dir / "truth.h5")
-    for name in ctx.config.get("include", []):                 # small JSON outputs of other stages
-        for f in ctx.inputs[name].glob("*.json"):
+    if set_stage and (ctx.stage_dir(set_stage) / "truth.h5").exists():
+        shutil.copy(ctx.stage_dir(set_stage) / "truth.h5", ctx.output_dir / "truth.h5")
+    for name in names(include):                                 # small JSON outputs of other stages
+        for f in ctx.stage_dir(name).glob("*.json"):
             shutil.copy(f, ctx.output_dir / f"{name}_{f.name}")
     lf = read_likelihoods(merged / "likelihoods.h5")
     status, counts = np.unique(lf.stars["status"].astype(str), return_counts=True)
@@ -125,7 +138,7 @@ def pipeline_summary(ctx):
                "cells_per_class": {k: int(np.median(c["count"][c["count"] > 0])) if np.any(c["count"] > 0) else 0
                                    for k, c in lf.classes.items()},
                "code_id": provenance.code_id(), "pipeline_version": str(lf.attrs["pipeline_version"]),
-               "run_hash": ctx.run.run_hash}
+               "run": ctx.run}
     tmp = ctx.output_dir / "summary.json.tmp"
     tmp.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     tmp.replace(ctx.output_dir / "summary.json")

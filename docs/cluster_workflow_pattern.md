@@ -24,7 +24,7 @@ study file ──► run file (data, not committed)        software_root/<pkg>/ 
                  │                                                          installed by a person (later:
 jobs layer:      ├─ plan    → bundle + resource view                        autoslurm's prepared releases)
 (autoslurm API   │            (offline: nothing leaves the laptop)
- only; no ssh)   ├─ submit  → bundle (run inline) ─────► array jobs: python -m <pkg>.tasks --run-data …
+ only; no ssh)   ├─ submit  → bundle (named args) ─────► array jobs: python -m <pkg>.tasks <task> --run … --batch 4 …
                  │                                         --stage … --planned-code-id <commit>
                  ├─ status  ◄── scheduler state (autoslurm inspection)
                  ├─ resubmit (failed indices only)
@@ -34,17 +34,18 @@ figures from the summary                                 results_root/<run>/<sta
 
 ## Three layers
 
-**1. Work (tasks), no autoslurm.** The science, as plain functions registered by name:
+**1. Work (tasks), no autoslurm.** The science, as typed functions registered by name:
 
 ```python
-@task("pipeline_shard")
-def pipeline_shard(config: dict, index: int, count: int, output_dir: Path) -> None: ...
+@task("pipeline-shard")
+def pipeline_shard(ctx, lightcurves_stage: str = "", batch: int = 0, solar_ln_step: float | None = None): ...
 ```
 
-One installed entry point runs any task: `<pkg>-task --run RUN.json --stage NAME [--index I]` (the index defaults
-to `SLURM_ARRAY_TASK_ID`; in a job, `--run-data` carries the run inline and `--planned-code-id`, as metadata,
-the commit it was planned at). A task:
-- reads its configuration from the run file, never from a long list of command-line options;
+One installed entry point (a Typer app) has one command per task, whose options are the function's:
+`<pkg>-task pipeline-shard --run R --stage shards --count N --output-root DIR --batch 4 [--index I]` (the index
+defaults to `SLURM_ARRAY_TASK_ID`; `--planned-code-id` records, as metadata, the commit it was planned at). A task:
+- takes every setting as a named, typed option with a default (scalars; lists comma-separated; flags off by
+  default), so a job's command line, and its bundle, say everything it was asked;
 - writes only under its own output directory, through a temporary file and a rename;
 - writes a `done.json` marker (code id, run hash, stage, index, host, device, time, memory) and skips an index
   whose marker is valid, so reruns are safe;
@@ -73,11 +74,12 @@ single job), its resources (a plain dict of Slurm keys) and the stages it depend
 `shards (array) → merge → summarise`, plus a CPU `figures` stage when a figure needs the large data.
 
 The run is written next to the run's local data (`data/runs/<run>/run.json`) and is not committed: runs are many
-(every test and study), and each is regenerated from its study at its code id. It is the record of what was asked
-and the jobs' only argument, so no parameter is repeated in a CLI, a constants module and a bundle. It maps to one autoslurm bundle:
-one job per stage, `array` for counts above 1, `dependencies` from the stage graph, the run itself inline in the
-job's arguments (base64 of its canonical JSON, so autoslurm's transfer of the scripts carries it), any real input
-data in `input_args` (autoslurm checks they exist before submitting), outputs in `path_args`.
+(every test and study), and each is regenerated from its study at its code id. It is the local record of what was
+asked; each setting is stated once, in the study. It maps to one autoslurm bundle: one job per stage, the task as
+the script's subcommand, the stage's options one by one in `script_args` (checked against the task's signature
+before the bundle is written, so a typo fails on the laptop), `array` for counts above 1, `dependencies` from the
+stage graph, any real input data in `input_args` (autoslurm checks they exist before submitting), outputs in
+`path_args`. The bundle JSON and the job script are readable as they are.
 
 ## Code on the cluster: one environment, the latest commit
 - each run has a **code id**: the commit when the code paths (the source and the package metadata) are clean, or

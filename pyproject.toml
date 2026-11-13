@@ -21,6 +21,8 @@ dependencies = [
     # installed over: keep these lower bounds loose enough that the modules' versions satisfy them).
     "jax>=0.8",
     "tinygp>=0.3",
+    # gaia-seismo-task: one command per task, every option named (job scripts and bundles are readable).
+    "typer>=0.12",
 ]
 
 [project.scripts]

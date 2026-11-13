@@ -13,9 +13,14 @@ metadata: every output records the code that made it, and nothing refuses to run
 **Dependency hash.** sha256 of the ``dependencies`` list of ``pyproject.toml`` (canonical JSON): the first task
 of a run compares the checkout's with the installed distribution's.
 
-**Done marker.** ``<output_dir>/done/<index>.json`` records the code id, the run hash, the stage, the index,
-the host, the seconds, the peak resident memory and the task's returned numbers. An index is done when its
-marker exists with the same run hash and stage, whatever code made it; a rerun skips it (``--force`` redoes it).
+**Stage hash.** What an index of a stage is asked to do, independent of the code:
+
+    stage_hash = sha256(canonical JSON of {run, stage, task, count, options})[:16]
+
+**Done marker.** ``<output_dir>/done/<index>.json`` records the run, the stage, the stage hash, the index, the
+code id that ran (and the planned one), the host, the seconds, the peak resident memory and the task's returned
+numbers. An index is done when its marker has the same stage hash, whatever code made it; a rerun skips it
+(``--force`` redoes it), and a stage asked with other options runs again.
 
 Symbols
 -------
@@ -24,6 +29,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``code_id``         —           commit, or commit+diff hash
 ``dependency_hash`` —           sha256 of pyproject's dependency list
+``stage_hash``      —           what a stage's indices are asked to do (its task, options, count)
 ``marker``          —           the ``done.json`` record of one index
 ==================  ==========  ===============================================================
 
@@ -108,11 +114,18 @@ def marker_path(output_dir, index: int) -> Path:
     return Path(output_dir) / "done" / f"{index}.json"
 
 
-def write_marker(output_dir, index: int, *, run_hash: str, stage: str, code: str, seconds: float,
+def stage_hash(run: str, stage: str, task: str, count: int, options: dict) -> str:
+    """The stage hash of the module docstring."""
+    blob = json.dumps({"run": run, "stage": stage, "task": task, "count": int(count), "options": options},
+                      sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def write_marker(output_dir, index: int, *, run: str, stage: str, stage_hash: str, code: str, seconds: float,
                  result: dict | None = None, planned_code: str | None = None) -> Path:
     path = marker_path(output_dir, index)
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"run_hash": run_hash, "stage": stage, "index": int(index), "code_id": code,
+    record = {"run": run, "stage": stage, "stage_hash": stage_hash, "index": int(index), "code_id": code,
               "planned_code_id": planned_code,
               "host": socket.gethostname(), "seconds": float(seconds), "peak_memory_bytes": peak_memory_bytes(),
               "slurm_job_id": os.environ.get("SLURM_JOB_ID"), "result": result or {}}
@@ -132,6 +145,6 @@ def read_marker(output_dir, index: int) -> dict | None:
         return None
 
 
-def is_done(output_dir, index: int, *, run_hash: str, stage: str) -> bool:
+def is_done(output_dir, index: int, *, stage_hash: str) -> bool:
     m = read_marker(output_dir, index)
-    return bool(m and m.get("run_hash") == run_hash and m.get("stage") == stage)
+    return bool(m and m.get("stage_hash") == stage_hash)

@@ -1,15 +1,17 @@
 """A run as an autoslurm bundle: one job per stage, and the resource view of it (design M5d, D9).
 
-For stage s of run R at code id c, the job is
+For stage s (task T, options o, N indices) of run R at code id c, the job is
 
-    script             python -m gaia_asteroseismology.tasks     (the package installed on the machine)
-    script_args        --run-data <R as base64 JSON> --stage s --planned-code-id c --output-root gaia-seismo/<R>
+    script             python -m gaia_asteroseismology.tasks T   (the package installed on the machine)
+    script_args        --run R --stage s --count N --planned-code-id c --output-root gaia-seismo/<R>
+                       then every option of o by name (--batch 4 --solar-ln-step 0.02 …)
     path_args          output_root                              (resolved under the results root)
     slurm              s.resources, plus array = "0-(N−1)" (or the listed indices) when N > 1
     dependencies       the depended-on stages present in the bundle (afterok on the whole array)
 
-The run travels inside the job scripts (autoslurm transfers them), so nothing is copied to the machine by us.
-The job runs whatever code is installed (the checkout, brought to the latest commit before submitting); c is
+so the bundle JSON and the job script list every setting by name; the run's options are checked against the
+task commands before the bundle is written (``tasks.registry.validate_run``). Nothing is copied to the machine by
+us. The job runs whatever code is installed (the checkout, brought to the latest commit before submitting); c is
 recorded next to the code id that actually ran, as metadata. A resubmission bundle has a subset of the stages, and for a
 stage the indices to run again; dependencies on stages that are not in it (already done) are dropped.
 
@@ -39,20 +41,15 @@ Reference: design/M5d_compute.md, D9; docs/cluster_workflow_pattern.md, "A run i
 """
 from __future__ import annotations
 
-import base64
 import json
 import re
 from pathlib import Path
 
-from ..tasks.run_file import Run, canonical_json
+from ..tasks.registry import validate_run
+from ..tasks.run_file import Run
 from .layout import remote_output_root
 
 SCRIPT = "python -m gaia_asteroseismology.tasks"
-
-
-def encode_run(run: Run) -> str:
-    """The run as one shell-safe word (base64 of its canonical JSON)."""
-    return base64.b64encode(canonical_json(run.to_dict()).encode()).decode()
 
 
 def array_spec(indices, max_concurrent=None) -> str:
@@ -63,9 +60,9 @@ def array_spec(indices, max_concurrent=None) -> str:
 
 def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> dict:
     """The autoslurm bundle definition of ``run`` (module docstring)."""
+    validate_run(run)
     names = [s.name for s in run.stages] if stages is None else list(stages)
     indices = indices or {}
-    data = encode_run(run)
     jobs = {}
     for s in run.stages:
         if s.name not in names:
@@ -79,9 +76,9 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
             slurm["array"] = array_spec(idx, cap)
         jobs[s.name] = {
             "name": s.name,
-            "script": SCRIPT,
-            "script_args": {"run_data": data, "stage": s.name, "planned_code_id": code_id,
-                            "output_root": str(remote_output_root(run.name))},
+            "script": f"{SCRIPT} {s.task}",
+            "script_args": {"run": run.name, "stage": s.name, "count": s.count, "planned_code_id": code_id,
+                            "output_root": str(remote_output_root(run.name)), **s.config},
             "path_args": ["output_root"],
             "slurm": slurm,
             "runtime_environment": {"OMP_NUM_THREADS": "SLURM_CPUS_PER_TASK"} if "cpus_per_task" in resources

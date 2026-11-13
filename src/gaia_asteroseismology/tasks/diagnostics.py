@@ -1,6 +1,6 @@
 """Diagnostics of the machine a run lands on: what JAX sees, and whether its device agrees with the CPU (M5d, E0).
 
-``environment_report`` writes ``environment.json``: the code id, Python, JAX and jaxlib versions, the default
+``environment-report`` writes ``environment.json``: the code id, Python, JAX and jaxlib versions, the default
 backend and its devices, whether 64-bit mode is on, the host and the Slurm job, the device's memory statistics
 when it has them; then it computes the class grids of a few synthetic stars (``batched_evidence``) on the default
 device and on the CPU, and records the largest difference of the cells' log likelihoods,
@@ -8,9 +8,9 @@ device and on the CPU, and records the largest difference of the cells' log like
     Δ = max_c |log L_c(device) − log L_c(CPU)|,
 
 which should be ≲ 1e-8 nats in 64-bit arithmetic (a summation order differs between devices, nothing else). The
-task fails if 64-bit mode is off, or if Δ exceeds ``config["tolerance"]`` (default 1e-6), so a bad environment
-stops a run at its first stage. Config: ``n_stars`` (default 3), ``grid`` (cells' options),
-``require_gpu`` (fail if the default backend is the CPU).
+task fails if 64-bit mode is off, or if Δ exceeds ``--tolerance`` (default 1e-6), so a bad environment stops a
+run at its first stage. Options: ``--n-stars`` (default 3), ``--require-gpu`` (fail if the default backend is
+the CPU), ``--tolerance``.
 
 Symbols
 -------
@@ -104,20 +104,20 @@ def environment() -> dict:
     return info
 
 
-@task("environment_report")
-def environment_report(ctx):
+@task("environment-report")
+def environment_report(ctx, n_stars: int = 3, require_gpu: bool = False, tolerance: float = 1e-6):
+    """Report what JAX sees and check that the device gives the CPU's class grids (E0)."""
     from ..star_inference import class_priors  # noqa: F401  (importing star_inference turns 64-bit mode on)
     info = environment()
-    cfg = ctx.config
     if not info["x64"]:
         raise RuntimeError("JAX's 64-bit mode is off: the likelihood needs float64")
-    if cfg.get("require_gpu") and info["backend"] == "cpu":
+    if require_gpu and info["backend"] == "cpu":
         raise RuntimeError(f"no GPU: JAX's default backend is the CPU (devices {info['devices']})")
-    info["agreement"] = device_agreement(int(cfg.get("n_stars", 3)), cfg.get("grid"))
+    info["agreement"] = device_agreement(n_stars)
     tmp = ctx.output_dir / "environment.json.tmp"
     tmp.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
     tmp.replace(ctx.output_dir / "environment.json")
-    tol = float(cfg.get("tolerance", 1e-6))
+    tol = tolerance
     if info["agreement"]["max_abs_diff"] > tol:
         raise RuntimeError(f"device and CPU differ by {info['agreement']['max_abs_diff']:.2e} nats (> {tol:.0e})")
     return {"backend": info["backend"], "max_abs_diff": info["agreement"]["max_abs_diff"]}
