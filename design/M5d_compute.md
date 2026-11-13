@@ -327,3 +327,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   evidence by ≲1e-7; nuisance condition numbers 1e3–1e4). Candidate left: the light curves regenerated on the cluster
   (other numpy/scipy/celerite2 versions draw the signals). To settle: copy E1's `set/lightcurves.h5` from ceph and
   compare fluxes. Either way: sets compared across machines should travel as files (a `--lightcurves PATH` input).
+- 2026-11-13: settled. E1's `set/lightcurves.h5` (copied from ceph) read on the laptop gives E1's evidences exactly, so the
+  cluster's arithmetic is fine; the two files differ only by rounding (fluxes 1e-12 rel., errors 2e-15). The flux
+  errors become σ 2.6e-4 apart through the reference flux: an error-weighted median (`reference_flux`), a step
+  function that picks a neighbouring row when two rows straddle the half weight. Shifts common to all classes; no
+  class changes. Whether to smooth it is a model question (lab notebook A17), not a compute one; regenerating sets on
+  the cluster is fine.

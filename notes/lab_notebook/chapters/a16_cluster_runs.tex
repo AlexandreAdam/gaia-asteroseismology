@@ -96,15 +96,23 @@ binds, and compiling (about an eighth of each shard here) is paid once per call.
 showed that the batched step builds a new compiled function at every call, so every batch compiles again; with larger
 batches that matters less, with many small ones it would dominate. E2 (profiling) measures all of this.
 
-\paragraph{The evidences moved by up to \eOneDlogZ\ nats, on three stars.} For most stars E1 and study 17 agree to
-$\sim10^{-7}$ nats; three stars moved by $10^{-3}$--$10^{-2}$, and on each the three classes moved together, so no
-class probability changed. The same day, two of them (the largest shifts) were rerun on the laptop with E1's code:
-they reproduce study 17 exactly, one star at a time and batched, so the code is not the cause; nor is the GPU (E0),
-nor the outlier EM (it does not iterate on these stars), and the evidence is well conditioned in the fluxes (a
-relative change of $10^{-10}$ moves it by $\lesssim10^{-7}$ nats). The candidate left is the input: the cluster
-regenerated the set, and its light curves may differ slightly from the laptop's for the strongest signals (other
-library versions draw the signal), which the truth file, equal to \eOneTruthDiff, cannot show
-(Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
+\paragraph{The evidences moved by up to \eOneDlogZ\ nats, on three stars, and the cause is the reference flux.} For
+most stars E1 and study 17 agree to $\sim10^{-7}$ nats; three moved by $10^{-3}$--$10^{-2}$, and on each the three
+classes moved together, so no class probability changed. The search, the same day:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item rerun on the laptop with E1's code, the two largest reproduce study 17 to $10^{-13}$: not the code, not batching;
+\item E1's own light-curve file, read on the laptop, gives E1's evidences to every printed digit: not the cluster's
+  arithmetic either. The two files differ only by rounding (fluxes $10^{-12}$ relative, times $10^{-10}$\,d, scan
+  angles $10^{-8}$\,rad, flux errors $2\times10^{-15}$ relative);
+\item swapped one at a time, the flux errors alone carry star 5's shift. Turned into the likelihood's $\sigma$ they
+  differ by $2.6\times10^{-4}$: an amplification of $10^{11}$.
+\end{itemize}
+The amplifier is the reference flux of each band, by which every flux and error is divided: an error-weighted median
+(\code{observations/\allowbreak{}unit\_conversions.py}, \code{reference\_flux}), which returns one row's flux, the first whose
+cumulative weight passes half the total. When two rows sit at that crossing, a change of $10^{-15}$ in the weights
+picks the neighbour, and the reference jumps by the gap between two fluxes. The evidence is a discontinuous function
+of the data, at a level that changes no class but would enter any comparison of evidences across machines, codes
+or reprocessings (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
 
 \section{Consequences}\label{sec:a16c_consequences}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
@@ -118,6 +126,6 @@ library versions draw the signal), which the truth file, equal to \eOneTruthDiff
   its work, and the summary lists them per shard (the first version read the memory before any work).
 \item \textbf{Next: E2}, profiling on an A100, then an H200: batch sizes, compile time, memory, throughput per GPU; the
   coefficients of the cost model (M5d.4--5).
-\item \textbf{Open}: the \eOneDlogZ-nat difference with study 17 (Chapter~\ref{ch:a16_open},
-  Sec.~\ref{sec:a16_repro}).
+\item \textbf{2026-11-13, the \eOneDlogZ-nat difference explained}: a discontinuous reference flux (the weighted
+  median); whether to make it smooth is open (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
 \end{itemize}

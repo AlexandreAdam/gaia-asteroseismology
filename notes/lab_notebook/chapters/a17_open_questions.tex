@@ -79,29 +79,27 @@ question is whether the classes are cut in the right places.
 \paragraph{What would settle it.} Confusion matrices and population fractions on sets drawn inside and outside the
 model, against signal-to-noise, before and after the population fit sets the class weights.
 
-\section{Evidences that moved between study 17 and E1}\label{sec:a16_repro}
-On the same light curves (the truth files agree to \eOneTruthDiff), the cluster run E1 and study 17 give the same
-classes and the same $\numax$ to \eOneDnumax\ dex, but class evidences that differ by up to \eOneDlogZ\ nats
-(Chapter~\ref{ch:a16_cluster}). The GPU is not the cause: on one node it agrees with the CPU to \eZeroDiff\ nats
-(E0), and batched evaluation agrees with one star at a time to $10^{-8}$ nats (M5d.3).
+\section{A reference flux that jumps}\label{sec:a16_repro}
+Each band is put in relative flux by dividing by a reference flux, today the error-weighted median of the band's
+fluxes (\code{reference\_flux}): the flux of the first row, in flux order, whose cumulative weight $\sum 1/\sigma^2$
+passes half the total. It is a step function of the data. On three stars of 40, rounding-level differences between two
+copies of the same set (errors $2\times10^{-15}$ relative apart) picked a neighbouring row and moved the reference by up
+to $2.6\times10^{-4}$, and every class evidence by up to \eOneDlogZ\ nats (Chapter~\ref{ch:a16_cluster}). No class
+probability moved: the shift is common to all classes.
 
-\paragraph{What was ruled out (2026-11-13).} Only three of the 40 stars moved by more than $10^{-4}$ nats (the median
-is $6\times10^{-7}$), and on each the three classes moved together. Rerun on the laptop with E1's code, the two
-largest reproduce study 17 exactly (to $10^{-13}$, one star at a time and batched): not the code. Not the GPU (E0),
-not batching. Not the outlier EM: it does not iterate on these stars. The evidence is well conditioned in the fluxes
-(a relative perturbation of $10^{-10}$ moves the constant class by $\lesssim10^{-7}$ nats) and the nuisance design
-is not badly conditioned (condition numbers $10^3$--$10^4$).
+\paragraph{Why it matters later.} Shifts common to the classes cancel in class probabilities and fractions, but not in
+anything that compares a star's evidences across runs (a reprocessed release, a check against stored results, the
+golden numbers), and the reference also sets the units of the amplitude, so a jump rescales it by the same factor.
 
-\paragraph{The candidate left.} The input: E1 regenerated the set on the cluster from the same seed. The truth
-parameters agree to \eOneTruthDiff, but the signal draws (exact GP sampling with \code{celerite2}, \code{numpy},
-\code{scipy}, other versions there) may differ at the $10^{-4}$ level for the strongest signals; the two stars that
-moved most are the strongest solar-like signals of the set.
+\paragraph{Options.} (a) A smooth reference: the weighted median interpolated between the two rows that straddle the
+half weight (continuous, same robustness), or a weighted mean after clipping; (b) treat the reference as a nuisance:
+the band offsets already marginalise the level, and a band scale would marginalise the rest, at a column per band;
+(c) keep it and give comparisons a tolerance of $10^{-2}$ nats. (a) is a one-line change, but it moves every stored
+evidence slightly, so the golden numbers and study 17's outputs would be refrozen on purpose.
 
-\paragraph{What would settle it.} E1's \code{set/\allowbreak{}lightcurves.h5}, still on ceph (a few MB), compared star by
-star with the laptop's. If the fluxes differ, nothing is wrong with the inference, but a self-challenge set must
-travel as a file, not be regenerated, wherever two machines are compared. If they agree, the cluster's arithmetic
-(JAX 0.11 and its self-built jaxlib on x86) is the cause, and the number joins the evidences' error budget before
-the cost model sets tolerances (M5d.5).
+\paragraph{What would settle it.} Evidences of study 17's set before and after (a): the shifts should be the size of
+the jumps above, no class should change, and two copies of a set differing by rounding should then agree to
+$\lesssim10^{-7}$ nats.
 
 \section{The per-star excess noise (DP15)}\label{sec:a16_excess}
 \emph{Raised 2026-11-09, when the jitter became an instrument term (M5.3).} An object-level excess, additive $x$ or

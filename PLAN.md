@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. Open: E1's evidences differ from study 17's by up to 0.016 nats on 3 of 40 stars; not the code (a local rerun matches study 17 to 1e-13); likely the regenerated light curves (compare E1's set file from ceph). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. E1's 0.016-nat difference with study 17 explained: the reference flux is an error-weighted median, a step function of the data (lab notebook A17: smooth it or not, your call). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -634,6 +634,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.2 E1 prepared (`studies/e1_shard_round_trip.py`: study 17's 40 stars, 4 A100 shards of 10 at the default cells, merge, summary; worst case 2.0 GPU-hours; `figures` compares with study 17's estimates); shards and the env check record compile seconds (JAX's monitoring events) and the GPU memory peak after the work; the summary lists each shard | (this commit) |
 | 2026-11-13 | M5d.2 E1 passed on rusty: 40/40 stars ok in 4 A100 shards (204–274 s each, 30 s of it compiling), merge and summary; against study 17: same stars and light curves (truth equal to 1e-14), same class 40/40, νmax within 6e-4 dex, class evidences within 0.016 nats (cause open); 24 s per star median at the default cells (47k), GPU peak 0.5 GiB; 0.27 GPU-hours used of 2.0 asked | (this commit) |
 | 2026-11-13 | M5d lab notebook A16 "The first runs on the cluster (E0, E1)": why, what, results (numbers `\eZero…`, `\eOne…` written by the studies' `figures`), discussion, consequences; the 0.016-nat difference with study 17 opened in A17 (open questions, renumbered from A16; labels kept); the 2026-11-12 jobs-layer decisions added to the decisions appendix; contents tables of both books with room for section numbers (tocloft) | (this commit) |
+| 2026-11-13 | E1's 0.016 nats explained: not the code (local rerun = study 17 to 1e-13), not the cluster (E1's file on the laptop = E1); the reference flux (error-weighted median) jumps on rounding-level differences, shifting every class alike; options in lab notebook A17 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
