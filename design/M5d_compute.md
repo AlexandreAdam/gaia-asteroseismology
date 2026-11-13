@@ -295,3 +295,12 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   directory. autoslurm gaps met on the way, for its agent: job scripts ignore `env_command` when `venv_path` is set
   (worked around: the module load in the venv's `activate`); the editable refresh builds without isolation, so the
   venv's own build plugins break it (two setuptools_scm), and pip's error is not shown.
+- 2026-11-13: E0's numbers (summary fetched by hand to `data/runs/e0-gpu-smoke/summary/`; code `46c2a8a`, A100
+  `workergpu052`, jax 0.11.0 with scicomp's self-built jaxlib, Python 3.13.13, float64 on). **Agreement:** 3 stars'
+  class grids (1 + 985 + 306 cells), largest GPU–CPU difference of a cell's log likelihood **1.6e-12 nats** (limit
+  1e-6). **Speed, untuned:** those 3 stars took 29.6 s on the GPU against 23.6 s on the node's 8 CPU cores, compile
+  included; the pipeline (medium grid: median 6609 one-mode and 7671 solar-like cells per star) ran 8 stars in 2
+  shards at **16.0 s per star** in the median (16.9 s at most, 128 s in all), all 8 `ok`. Not comparable yet with
+  study 17's ~400 core-s per star (other cells, compile not separated): that is E2's job. **On ceph:** the summary is
+  7 files, 0.16 MB. **To fix before E2:** the GPU memory figure (`peak_bytes_in_use` = 512 B) is read before any
+  work, so it says nothing; read it after the agreement check and per shard, and record compile time apart.

@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E1 on the cluster (your go): study 17's 40 stars as GPU shards + merge. E0 passed on rusty 2026-11-13 (every stage done; its numbers wait on the fetch). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** E1 on the cluster (your go): study 17's 40 stars as GPU shards + merge. E0 passed on rusty 2026-11-13 (GPU–CPU agreement 1.6e-12 nats; 16 s per star untuned). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -629,7 +629,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.1 JAX unbounded in `pyproject.toml`: the cluster's environment sets the version; the env stage records it | (this commit) |
 | 2026-11-13 | M5d.2 run records name the run's own files relative to its directory (`run.json`, `context.md`, `summary`), so the repository can move | (this commit) |
 | 2026-11-13 | M5d.1 JAX and tinygp moved to the `jax` extra: pip never installs a jax/jaxlib over scicomp's module on the cluster (pip does not see its jaxlib); laptops install `.[dev,studies,jax]` | (this commit) |
-| 2026-11-13 | M5d.3 done and E0 passed on rusty (Alexandre): every stage done on one A100 (`env` within its 1e-6-nat GPU–CPU check, 8 stars in 2 GPU shards, merge, summary); environment: scicomp's `jax/0.11.0`, a Python 3.13 venv; runbook updated with the fixes; numbers wait on the fetch | (this commit) |
+| 2026-11-13 | M5d.3 done and E0 passed on rusty (Alexandre): every stage done on one A100 (`env` within its 1e-6-nat GPU–CPU check, 8 stars in 2 GPU shards, merge, summary); environment: scicomp's `jax/0.11.0`, a Python 3.13 venv; runbook updated with the fixes; numbers in the next line | (this commit) |
+| 2026-11-13 | E0's numbers (summary fetched by hand): GPU–CPU agreement 1.6e-12 nats; 8 stars at 16.0 s per star on one A100, untuned (medium grid, compile included); the GPU memory figure is read too early (fix before E2) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
