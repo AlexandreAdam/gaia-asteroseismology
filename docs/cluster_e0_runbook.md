@@ -155,7 +155,7 @@ and proposes fixes to the code or the study.
 | `env` fails: "no GPU" | the job did not land on a GPU node, or the JAX loaded is a CPU build | check the partition and constraint in `GPU` of the study; check that `env_command` loads scicomp's CUDA JAX module |
 | `submit` stops: "the pull failed" | the checkout is dirty, detached, without upstream, or diverged | fix the checkout (yours), then `submit` again |
 | `submit` stops: "outcome is unknown" | the SSH response was lost | `asl software status --machine rusty --project gaia-asteroseismology`; then `submit` (or `--no-update` if it did update) |
-| `submit` stops: "changed pyproject.toml's dependencies" | the pull brought new requirements (typer, 2026-11-12) | dry run, `pip install` what is missing, `asl software update …`, then `submit --no-update` |
+| `submit` stops: "changed pyproject.toml's dependencies" | the pull brought new requirements (typer, 2026-11-12; `jax` unbounded, 2026-11-13: nothing to install) | dry run, `pip install` what is missing, `asl software update …`, then `submit --no-update` |
 | `env` fails: 64-bit mode off | `main` is not pushed | push, then `submit` again |
 | `env` fails: device and CPU differ | a numerical problem on the GPU | keep the run; fetch `env/environment.json` by hand and share it |
 | first task stops: dependencies differ | `pyproject.toml` changed since the environment was installed | dry run, then reinstall (never over a module's package) |

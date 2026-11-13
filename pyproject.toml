@@ -17,9 +17,9 @@ dependencies = [
     "astropy>=6.0",
     "gaiaunlimited>=0.2",
     "h5py>=3.10",
-    # The star-inference likelihood is JAX (CPU here; on the cluster, scicomp's CUDA JAX module, never
-    # installed over: keep these lower bounds loose enough that the modules' versions satisfy them).
-    "jax>=0.8",
+    # The star-inference likelihood is JAX. No version bound: the cluster's environment sets the version (never
+    # installed over), and the env stage of each run records it (jax, jaxlib, backend).
+    "jax",
     "tinygp>=0.3",
     # gaia-seismo-task: one command per task, every option named (job scripts and bundles are readable).
     "typer>=0.12",
