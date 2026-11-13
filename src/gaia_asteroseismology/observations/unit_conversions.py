@@ -16,7 +16,18 @@ Units
   the AB-equivalent flux density at the band's pivot wavelength, not a spectral measurement.
   It is linear in F, so it stays defined for F ≤ 0.
 * ``relative_flux``: y = F / F_ref − 1, dimensionless. F_ref is the star's reference flux in
-  that band (by default the error-weighted median, :func:`reference_flux`). Inference works in y.
+  that band (by default the interpolated error-weighted median, :func:`reference_flux`). Inference works in y.
+
+Reference flux
+--------------
+With the band's fluxes sorted, F₍₁₎ ≤ … ≤ F₍ₙ₎, and weights w = 1/σ_F², each row sits at the middle of its share
+of the total weight,
+
+    P_i = (Σ_{j≤i} w_j − w_i / 2) / Σ_j w_j,
+
+and F_ref is the flux at P = 1/2, interpolated linearly between the two rows that straddle it (the first or last
+flux beyond the ends). Without errors (equal weights) this is the ordinary median. It is as robust to outliers as a
+median, and continuous in the fluxes and errors: rounding-level changes move it by rounding-level amounts.
 
 Errors
 ------
@@ -40,6 +51,8 @@ code               math      meaning
 ``f_nu``           f_ν       AB-equivalent flux density [Jy]
 ``relative``       y         relative flux F/F_ref − 1
 ``f_ref``          F_ref     reference flux of the star in that band [e⁻ s⁻¹]
+``w``              w         weight of a row in the reference flux, 1/σ_F²
+``p``              P_i       a sorted row's position in the cumulative weight, 0 … 1
 ``band``           —         ``Band`` or integer band codes (0 = G, 1 = BP, 2 = RP)
 =================  ========  ==========================================================
 
@@ -130,17 +143,27 @@ def jansky_to_flux(f_nu, zero_point_ab):
 
 # ---------------------------------------------------------------- flux ↔ relative flux
 def reference_flux(flux, flux_error=None):
-    """Error-weighted median of F (weights 1/σ_F²); the plain median without errors."""
+    """Error-weighted median of F (weights 1/σ_F²), interpolated between the two rows that straddle half the
+    total weight (module docstring, "Reference flux"); the plain median without errors."""
     flux = np.asarray(flux, dtype=float)
     ok = np.isfinite(flux)
     if flux_error is None:
         return float(np.median(flux[ok]))
     w = 1.0 / np.asarray(flux_error, dtype=float) ** 2
-    ok &= np.isfinite(w)
+    ok &= np.isfinite(w) & (w > 0)
     f, w = flux[ok], w[ok]
-    order = np.argsort(f)
-    f, cw = f[order], np.cumsum(w[order])
-    return float(f[np.searchsorted(cw, 0.5 * cw[-1])])
+    order = np.argsort(f, kind="stable")
+    f, w = f[order], w[order]
+    # Interpolate, do not pick a row. A median that returns one row's flux (the first whose cumulative weight
+    # passes half the total) is a step function: when two rows straddle the half weight, a change of 1e-15 in the
+    # errors picks the neighbour and F_ref jumps by the gap between two fluxes. Every flux and error of the band
+    # is divided by F_ref, so the jump shifts every class evidence of the star alike and rescales its amplitudes.
+    # Seen 2026-11-13 (experiment E1): two copies of one set, equal to rounding, gave F_ref 2.6e-4 apart and
+    # evidences 0.016 nats apart on 3 of 40 stars (lab notebook, Chapter A16). Placing each row at the middle of
+    # its share of the weight and interpolating at 1/2 keeps the median's robustness to outliers and makes F_ref
+    # continuous in the data; with equal weights it is the ordinary median.
+    p = (np.cumsum(w) - 0.5 * w) / np.sum(w)
+    return float(np.interp(0.5, p, f))
 
 
 def flux_to_relative(flux, f_ref):

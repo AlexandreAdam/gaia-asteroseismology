@@ -140,8 +140,32 @@ def test_magnitude_error_accuracy_flag():
 def test_reference_flux_is_weighted_median():
     assert uc.reference_flux([1.0, 2.0, 100.0]) == 2.0
     # A very precise point dominates the weighted median.
-    assert uc.reference_flux([1.0, 2.0, 100.0], [10.0, 10.0, 0.01]) == 100.0
+    assert uc.reference_flux([1.0, 2.0, 100.0], [10.0, 10.0, 0.01]) == pytest.approx(100.0, rel=1e-5)
     assert uc.reference_flux([1.0, np.nan, 3.0, 2.0]) == 2.0
+
+
+def test_reference_flux_with_equal_errors_is_the_median():
+    rng = np.random.default_rng(3)
+    for n in (5, 6, 51, 52):
+        f = rng.normal(1000.0, 5.0, n)
+        assert uc.reference_flux(f, np.full(n, 2.0)) == pytest.approx(np.median(f), rel=1e-14)
+
+
+def test_reference_flux_is_continuous_at_a_near_tie():
+    """E1 (2026-11-13): errors 1e-15 apart must not move F_ref by the gap between two rows."""
+    f = np.array([990.0, 1000.0, 1000.26, 1010.0])
+    e = np.array([1.0, 1.0, 1.0, 1.0])
+    base = uc.reference_flux(f, e)
+    for k in range(4):
+        for s in (-1, 1):
+            nudged = e.copy()
+            nudged[k] *= 1 + s * 1e-15
+            assert abs(uc.reference_flux(f, nudged) - base) < 1e-9
+
+
+def test_reference_flux_ignores_one_wild_outlier():
+    f = np.r_[np.full(49, 1000.0) + np.linspace(-1, 1, 49), 10_000.0]
+    assert uc.reference_flux(f, np.ones(50)) == pytest.approx(1000.0, abs=0.1)
 
 
 # ---------------------------------------------------------------- real Gaia DR3 epoch photometry

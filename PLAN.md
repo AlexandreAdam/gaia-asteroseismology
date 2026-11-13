@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. E1's 0.016-nat difference with study 17 explained: the reference flux is an error-weighted median, a step function of the data (lab notebook A17: smooth it or not, your call). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M5d.4 profiling (E2) on an A100. E0 and E1 passed on rusty 2026-11-13: GPU–CPU agreement 1.6e-12 nats; study 17's 40 stars as 4 A100 shards, all ok, same classes, 24 s per star untuned (about 9× faster than a CPU worker), GPU memory 0.5 GiB of ~60. E1's 0.016-nat difference with study 17 explained and fixed: the reference flux is now an interpolated weighted median (continuous). Then M5d.4 profiling (E2) and M5d.5 the cost model, before M5b.0 runs at scale; M6.5 refactors as you choose; then M5c, M5.6. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -555,6 +555,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale | Your review: the notes are organised by topic and mix explanation with history, hard to follow; a 1000-star end-to-end run would take 6+ hours here, so jobs, GPUs and a cost model come before heavy runs |
 | 2026-11-12 | The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under `software_root` and check its commit; `plan` is offline | Your call. Our stopgaps went around autoslurm, `plan` probed rusty over SSH through autoslurm's profile resolution, and with autoslurm's two roots (MVP7.0c) the snapshots would have landed on ceph |
 | 2026-11-12 | One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; `plan` warns about unpushed code | Your call: maintaining several code versions at once is not wanted, only the home directory has internet so the checkout is pulled before submitting, and there is a single environment |
+| 2026-11-13 | The reference flux of a band is the interpolated error-weighted median (`reference_flux`), not the row that crosses half the weight | E1 found the evidences of 3 of 40 stars 0.016 nats apart between two copies of one set equal to rounding: the median picked a neighbouring row (a step function of the data). Interpolating keeps its robustness and makes it continuous; a mean would not be robust (lab notebook A16) |
 
 ## Done log
 
@@ -635,6 +636,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.2 E1 passed on rusty: 40/40 stars ok in 4 A100 shards (204–274 s each, 30 s of it compiling), merge and summary; against study 17: same stars and light curves (truth equal to 1e-14), same class 40/40, νmax within 6e-4 dex, class evidences within 0.016 nats (cause open); 24 s per star median at the default cells (47k), GPU peak 0.5 GiB; 0.27 GPU-hours used of 2.0 asked | (this commit) |
 | 2026-11-13 | M5d lab notebook A16 "The first runs on the cluster (E0, E1)": why, what, results (numbers `\eZero…`, `\eOne…` written by the studies' `figures`), discussion, consequences; the 0.016-nat difference with study 17 opened in A17 (open questions, renumbered from A16; labels kept); the 2026-11-12 jobs-layer decisions added to the decisions appendix; contents tables of both books with room for section numbers (tocloft) | (this commit) |
 | 2026-11-13 | E1's 0.016 nats explained: not the code (local rerun = study 17 to 1e-13), not the cluster (E1's file on the laptop = E1); the reference flux (error-weighted median) jumps on rounding-level differences, shifting every class alike; options in lab notebook A17 | (this commit) |
+| 2026-11-13 | Reference flux interpolated (`reference_flux`: the error-weighted median interpolated at half the weight; why, beside the line): two copies of E1's set now agree to 3.5e-5 nats (from 1.6e-2), the rest continuous in the scan angles; tests for ties, outliers, equal weights; golden numbers unchanged (full suite green); model book B7, lab notebook A16 (decision), A17 question closed | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

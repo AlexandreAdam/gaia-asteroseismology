@@ -7,8 +7,13 @@ Chapter~\ref{ch:b6_population} reads). This chapter says what the step does, wha
 \section{The per-star step}\label{sec:pipeline}
 For each star, from its light curve and its Gaia \code{Source}:
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{Rows.} The light curve in relative flux, each band centred on its reference flux (the
-  error-weighted median); the band-offset columns then marginalise what centring leaves.
+\item \textbf{Rows.} The light curve in relative flux, each band centred on its reference flux; the band-offset
+  columns then marginalise what centring leaves. The reference flux is the error-weighted median, interpolated: with
+  the band's fluxes sorted and weights $w=1/\sigma_F^2$, each row sits at the middle of its share of the weight,
+  $P_i=(\sum_{j\le i}w_j-w_i/2)/\sum_j w_j$, and $F_{\rm ref}$ is the flux at $P=1/2$, interpolated between the two rows
+  that straddle it. It is as robust to outliers as a median and continuous in the data, so rounding-level changes
+  in the inputs move the evidences by rounding-level amounts (a median that picks one row does not: Lab notebook,
+  Chapter~\ref{A-ch:a16_cluster}).
 \item \textbf{Columns.} The object-level columns (Chapter~\ref{ch:b3_noise}): band and FoV offsets and the blend
   harmonics, 42 columns, when the data carry the field of view and the scan angle; without the scan angle, the
   offsets only.

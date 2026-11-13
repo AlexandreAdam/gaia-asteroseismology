@@ -112,7 +112,22 @@ The amplifier is the reference flux of each band, by which every flux and error 
 cumulative weight passes half the total. When two rows sit at that crossing, a change of $10^{-15}$ in the weights
 picks the neighbour, and the reference jumps by the gap between two fluxes. The evidence is a discontinuous function
 of the data, at a level that changes no class but would enter any comparison of evidences across machines, codes
-or reprocessings (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
+or reprocessings, and it rescales the star's amplitudes by the same factor.
+
+\paragraph{The fix.} Three options were weighed: a smooth reference; the band's scale as a nuisance column; or
+keeping the median and comparing evidences with a $10^{-2}$-nat tolerance. A plain mean would be smooth but not
+robust: one wild transit among fifty moves it by tens of per cent, and every amplitude with it.
+\begin{decision}{an interpolated reference flux (2026-11-13)}
+The reference flux of a band is the error-weighted median, interpolated: each sorted row sits at the middle of its
+share of the weight, $P_i=(\sum_{j\le i}w_j-w_i/2)/\sum_j w_j$ with $w=1/\sigma_F^2$, and $F_{\rm ref}$ is the flux at
+$P=1/2$, interpolated between the two rows that straddle it. \emph{Why:} as robust as the median, continuous in the
+data; with equal weights it is the ordinary median. The model book (Sec.~\ref{M-sec:pipeline}) states it; the code
+says why beside the line (\code{reference\_flux}).
+\end{decision}
+After the change, the two copies of E1's set give constant-class evidences within $3.5\times10^{-5}$ nats of each other
+(median $3.5\times10^{-7}$; star 5 moved from $1.6\times10^{-2}$ to $3\times10^{-6}$). What remains is continuous: on the
+worst star it comes from the scan angles, $10^{-8}$\,rad apart between the copies, and half their difference gives half
+the shift.
 
 \section{Consequences}\label{sec:a16c_consequences}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
@@ -126,6 +141,7 @@ or reprocessings (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
   its work, and the summary lists them per shard (the first version read the memory before any work).
 \item \textbf{Next: E2}, profiling on an A100, then an H200: batch sizes, compile time, memory, throughput per GPU; the
   coefficients of the cost model (M5d.4--5).
-\item \textbf{2026-11-13, the \eOneDlogZ-nat difference explained}: a discontinuous reference flux (the weighted
-  median); whether to make it smooth is open (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a16_repro}).
+\item \textbf{2026-11-13, the reference flux interpolated} (PLAN Decisions log; \code{observations/\allowbreak{}unit\_conversions.py}):
+  the \eOneDlogZ-nat difference came from a median that jumps. The golden numbers (studies 01--06) did not move at
+  their tolerances; study 17's stored outputs predate the change, by up to \eOneDlogZ\ nats on a few stars.
 \end{itemize}

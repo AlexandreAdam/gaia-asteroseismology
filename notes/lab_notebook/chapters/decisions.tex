@@ -67,6 +67,7 @@ date & decision & chapter \\
 2026-11-11 & Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale & Ch.~\ref{ch:a00_introduction} \\
 2026-11-12 & The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under \code{software\_root} and check its commit; \code{plan} is offline & Ch.~\ref{ch:a16_cluster} \\
 2026-11-12 & One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; \code{plan} warns about unpushed code & Ch.~\ref{ch:a16_cluster} \\
+2026-11-13 & The reference flux of a band is the interpolated error-weighted median (continuous in the data, as robust as the median) & Ch.~\ref{ch:a16_cluster} \\
 \bottomrule
 \end{tabularx}
 \end{center}
