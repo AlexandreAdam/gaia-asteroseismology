@@ -221,7 +221,7 @@ Nothing beyond E3 runs before the cost model gives its estimate.
   pytree with padding (exactness test), padded cells, `vmap` over cells and stars, batch sizes from memory.
   Done when padded and unpadded evidences agree to 1e-8 nats, studies 13/17 reproduce, and a batch of stars
   runs on a GPU node.
-- [ ] M5d.4 Profiling study (D6), CPU and GPU, reported in the lab notebook.
+- [x] M5d.4 Profiling study (D6), CPU and GPU, reported in the lab notebook (done 2026-11-14: study 18, A17).
 - [ ] M5d.5 The cost model (D7), shown by `gaia-seismo-jobs plan`; heavy studies state their cost and need a flag above
   the budget.
 - [ ] M5d.6 Trade-off study (D8), reported in the lab notebook; it chooses M5b.0's configuration.

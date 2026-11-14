@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** your choice from E2's results (lab notebook A17, 2026-11-14): (a) calls of stars of similar length with fixed shapes (padding and recompiling are the GPU's main costs); (b) the CPU path at one process per core; (c) amortizing the per-star step with a neural network (design in lab notebook A18: at 10⁹ stars the grid costs ~2 million A100-hours, or 72 days of every node we use, and 1 PB of grids); then M5d.5 the cost model. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** M10.1, the sampler for the nested-template prior (the gate of the first paper's plan, lab notebook A18, 2026-11-14): the first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026. In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -384,7 +384,7 @@ motivation of each choice, with pointers to the module and its tests.
   - [x] M5d.2 (built and tested locally 2026-11-12; E0 and E1 passed on rusty 2026-11-13) The jobs layer on autoslurm's API only (no ssh/rsync of its own, offline plan with a resource view; jobs run the installed checkout at a checked commit; revised 2026-11-12): `gaia-seismo-jobs plan / submit /
     status / resubmit / fetch / figures`, run records.
   - [x] M5d.3 (built and tested on CPU 2026-11-12; on an A100 in E0, 2026-11-13) The batched per-star step (StarData as a padded pytree, vmap over cells and stars).
-  - [ ] M5d.4 Profiling study, CPU and GPU (lab notebook): on A100s first (test and development jobs), then on H200s before any production run (2026-11-12, your call).
+  - [x] M5d.4 (done 2026-11-14: study 18, lab notebook A17) Profiling study, CPU and GPU (lab notebook): on A100s first (test and development jobs), then on H200s before any production run (2026-11-12, your call).
   - [ ] M5d.5 The cost model and `gaia-seismo-cost`; heavy studies state their cost first.
   - [ ] M5d.6 Trade-off study: accuracy against cost, choosing M5b.0's configuration (lab notebook).
 - [ ] M5b.0 Minimal population fit, end to end (pulled ahead of the rest of M5b, 2026-11-11): EM over the
@@ -488,6 +488,24 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars. Tier 2 doubles as the fast-read tier for training (M10): sorted by length, uncompressed or a fast codec (lzf/blosc, not gzip), chunks aligned with batches so a batch is one contiguous read; benchmark read + pad + host→GPU transfer.
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference** (the design: lab notebook, Chapter A18 "Amortized inference: the design", proposed 2026-11-14; pointer and log in [design/M10_simulation_based_inference.md](design/M10_simulation_based_inference.md); amortization is required for the full catalogue, your call): vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
+  The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14), to DR4 on December 2, 2026:
+  - [ ] M10.1 **The nested-template prior** (the gate): a sampler in `simulation/` for θ = (A, ν_c, Γ, s, c), s continuous
+    in [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's
+    one-mode and solar-like kernels (test). Decide whether TP-AGB-like light curves enter the prior for the first paper.
+  - [ ] M10.2 **The exact reference**, in parallel: the classical pipeline on 10⁴–10⁵ held-out self-challenge stars on
+    the cluster (a run through `gaia-seismo-jobs`; ~23–230 A100-hours); the validation set and later the debiasing
+    subsample.
+  - [ ] M10.3 **Training simulations**: 10⁷–10⁸ stars from M10.1's prior on the CPU nodes (a run), in the M10 storage
+    layout (length buckets, a fast-read tier).
+  - [ ] M10.4 **The training pipeline** (about a week): the star encoder (start time as context, relative epoch times
+    by random Fourier features, padded and masked, bucketed by length) and the flow-matching head conditioned on Λ;
+    first on the one-mode slice, then the nested template.
+  - [ ] M10.5 **Validation** against M10.2: posteriors, region probabilities, coverage; importance sampling with the
+    exact likelihood on flagged stars (efficiency, fraction flagged).
+  - [ ] M10.6 **The population head** and its debiasing by the exact likelihood on simulated surveys with known Λ
+    (a TP-AGB component among them); the subsample size from measured residuals.
+  - [ ] M10.7 **DR4**: applied on December 2 (with M8.0), the classical pipeline on a quality cut independent of the
+    signal as fallback and cross-check.
 
 The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_objects.md) lists what M9 and M10 require from the core objects.
 
@@ -557,6 +575,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-12 | One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; `plan` warns about unpushed code | Your call: maintaining several code versions at once is not wanted, only the home directory has internet so the checkout is pulled before submitting, and there is a single environment |
 | 2026-11-13 | Our compute: the A100 80 GB SXM4 (`-C a100-80gb`) and H100 80 GB PCIe (`-C h100-80gb`) GPU nodes, not the H200s; and the genoa, icelake and rome CPU nodes as a second pool | Your call: these suit the work; the CPU fleet (1288 nodes) is roughly ten times the GPU fleet in aggregate at today's speeds, so a deluge of stars is split between the pools by the cost model |
 | 2026-11-14 | Amortization is required for the full catalogue: a network trained on simulations (M10, DINGO as the template), the per-star likelihood kept as the reference, the correction and the fallback | Study 18: by grid, 10⁹ stars cost ~2.3 million A100-hours (72 days of every node we use) and 1.1 PB; the fixes in sight gain a factor of a few to ten, not the thousand needed to iterate on the model |
+| 2026-11-14 | The first paper is amortized (M10, lab notebook A18), applied to DR4 on December 2; the classical pipeline is its reference (validation, coverage, debiasing subsample) and its fallback on a quality cut independent of the signal | Your call: the classical pipeline is affordable on 10⁶–10⁷ stars, but beyond ~10⁶ stars per iteration of the model the networks win on compute; the training pipeline is about a week (the methods are known); the critical path is the simulator's prior, the training simulations, the exact reference and the DR4 reader |
 | 2026-11-13 | The reference flux of a band is the interpolated error-weighted median (`reference_flux`), not the row that crosses half the weight | E1 found the evidences of 3 of 40 stars 0.016 nats apart between two copies of one set equal to rounding: the median picked a neighbouring row (a step function of the data). Interpolating keeps its robustness and makes it continuous; a mean would not be robust (lab notebook A16) |
 
 ## Done log
@@ -652,6 +671,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 design moved into the lab notebook as Chapter A18 "Amortized inference: the design" (your request); open questions renumbered A19; `design/M10_…md` keeps a pointer and the log | (this commit) |
 | 2026-11-14 | M10 (lab notebook A18): the requirement that decides the design (bias below the statistical error at 10⁸ stars), the debiased population fit with the subsample size set by measured residuals, Λ fitted without per-star posteriors, a flow conditioned on Λ (LoRA once as fallback), and what is guaranteed and what is not | (this commit) |
 | 2026-11-14 | M10 (A18): time encoded as a start time (star context) plus relative epoch times (Fourier features); bad epochs as a per-token flag | (this commit) |
+| 2026-11-14 | M10 the first paper's plan (lab notebook A18): amortized first paper, the classical pipeline as reference and fallback; the critical path and timeline to DR4; tasks M10.1–M10.7; M5d.4 ticked (study 18) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

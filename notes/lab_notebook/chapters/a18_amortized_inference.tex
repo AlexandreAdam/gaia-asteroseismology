@@ -285,6 +285,62 @@ sampling cost), and how many samples small regions such as TP-AGB need.
   (M5d.5) in forward passes.
 \end{enumerate}
 
+\section{The first paper: the plan}\label{sec:a18_plan}
+\emph{2026-11-14.} Before committing, the question was put the other way: could a first paper settle for the best
+data, a fraction of the $10^8$ stars, with the classical pipeline alone, and would that be the more convincing choice?
+The arguments on each side:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The classical pipeline is affordable on a subset.} At study 18's cost, $10^6$ stars take about
+  \eTwoMillionGpuA\ A100-hours (hours on all our GPUs) and $10^7$ about \eTwoTenMillionGpuA\ (\eTwoTenMillionDaysGpu\ days),
+  with 1 and 11\,TB of grids. The bias requirement relaxes with fewer stars ($\sqrt{\bar F/N}$: one part in $10^3$ at
+  $10^6$), and the grid's error is deterministic and checked by refining.
+\item \textbf{Where amortization wins on compute.} A change of the model costs a rerun of the grid or a retraining of
+  the networks (about $10^3$ GPU-hours, to be measured); they cost the same near $\eTwoCrossover\times10^5$ stars per
+  iteration of the model. Beyond about $10^6$ stars, and for the full catalogue, the networks win by orders of magnitude:
+  that, not a preference for the method, is the case for them.
+\item \textbf{What a quality cut costs} depends on how the information is spread over the stars: little if the best tenth
+  carries most of it, about $\sqrt{10}$ in error bars if it is spread evenly. TP-AGB stars, luminous and of large
+  amplitude, probably keep most of their information under a cut. A cut must depend only on observables the population
+  model conditions on ($G$, number of epochs, crowding, sky region), never on detected variability, which would bring the
+  selection into the inference.
+\item \textbf{Time.} Building the training pipeline is about a week (your estimate: the methods are known, and the parts
+  exist in libraries); the critical path lies elsewhere: the simulator's prior, the training simulations, the exact
+  reference, the DR4 reader.
+\end{itemize}
+\begin{decision}{the first paper is amortized; the classical pipeline is its reference and fallback (2026-11-14)}
+The first paper uses the amortized pipeline of this chapter on DR4. The classical pipeline runs on held-out stars as
+the reference (validation, coverage, the debiasing subsample) and on a quality cut independent of the signal as the
+fallback and cross-check. \emph{Why:} beyond about $10^6$ stars per iteration of the model the networks win on compute;
+the classical reference is needed anyway, and makes the result convincing.
+\end{decision}
+
+\paragraph{What makes the first paper convincing} (all in the design above, planned in the timeline, not left for
+after): agreement with the exact likelihood on held-out stars (posteriors, region probabilities, coverage); importance
+sampling with the exact likelihood on flagged stars, its effective sample size reported; a debiased population fit, the
+subsample size justified by measured residuals; model checks on real stars.
+
+\paragraph{The critical path.}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The simulator's prior} (the gate): a sampler for the nested template, with $s$ continuous and $A$ far below
+  the noise, its $s=0$ and $s=1$ slices equal to today's kernels. It must be right: misspecification is the one error
+  nothing downstream corrects. The decision whether TP-AGB-like light curves enter the prior for the first paper is made
+  here.
+\item \textbf{The training simulations:} $10^7$--$10^8$ stars on the CPU nodes through the jobs layer, in the storage
+  layout planned for M10 (length buckets, a fast-read tier).
+\item \textbf{The exact reference:} the classical pipeline on $10^4$--$10^5$ held-out stars on the cluster.
+\item \textbf{The DR4 reader} (M8.0), needed by either method.
+\end{enumerate}
+
+\paragraph{The timeline to DR4} (December 2, 2026):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{days 1--3:} the nested-template sampler; the training pipeline (star encoder, flow-matching head) on the
+  one-mode slice; the classical reference set launched on the cluster;
+\item \textbf{days 4--7:} the full nested template; validation against the grid; coverage (experiments 1--3);
+\item \textbf{week 2:} the population head and its debiasing on simulated surveys; scale-up (experiments 4--5);
+\item \textbf{throughout:} the DR4 reader;
+\item \textbf{December 2:} applied to DR4, with the classical pipeline on a quality cut as fallback and cross-check.
+\end{itemize}
+
 \section{Alternatives considered}\label{sec:a18_alternatives}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{Discrete classes, one network each:} each network's evidence has its own denominator, so classes are not

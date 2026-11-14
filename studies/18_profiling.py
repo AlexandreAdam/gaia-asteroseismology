@@ -196,6 +196,10 @@ def numbers_and_figure(data, support, write: bool = True) -> dict:
             "eTwoHundredMillionDaysAll": fmt(1e8 / cluster / 24),
             "eTwoAmortizedHours": fmt(n_all * 1e-3 / 3600),
             "eTwoValidationHours": fmt(1e5 * best["a100"] / 3600),
+            "eTwoMillionGpuA": fmt(1e6 * best["a100"] / 3600),
+            "eTwoTenMillionGpuA": fmt(1e7 * best["a100"] / 3600),
+            "eTwoTenMillionDaysGpu": f"{1e7 / fleet_gpu / 24:.1f}",
+            "eTwoCrossover": f"{1e3 / (best['a100'] / 3600) / 1e5:.0f}",     # stars per model iteration, 10³ GPU-h training
             "eTwoHinGenoa": f"{per_node['h100'] / per_core['genoa']:.0f}",
             "eTwoAinGenoa": f"{per_node['a100'] / per_core['genoa']:.1f}",
             "eTwoClusterProcs": fmt(sum(FLEET[n] * p["cores"] for n, p in cpu.items()) + FLEET["a100"] + FLEET["h100"])}

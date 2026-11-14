@@ -2,8 +2,7 @@
 
 Status: **proposed 2026-11-14.** The design is written in the lab notebook, **Chapter A18, "Amortized inference: the
 design"** (`notes/lab_notebook/chapters/a18_amortized_inference.tex`), moved there at your request so it sits next to
-study 18 (A17), which motivates it. This file keeps the milestone's pointer and log; tasks are added here when M10
-starts. Related: the M10 entry of `PLAN.md` (loader, layout); the forward constraints of
+study 18 (A17), which motivates it. This file keeps the milestone's pointer and log; the tasks (M10.1–M10.7) are in `PLAN.md`. Related: the M10 entry of `PLAN.md` (loader, layout); the forward constraints of
 [M1_core_objects.md](M1_core_objects.md) and [M3_data_contract.md](M3_data_contract.md); the lab notebook's open
 questions (A19).
 
@@ -36,3 +35,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: time split in two (your proposal): the start time t₀ as star-level context, epoch times relative to it in
   the Fourier features (shift invariance by construction, generalises to longer baselines; arguments in float64);
   bad epochs as a per-token flag.
+- 2026-11-14: the first paper's plan (A18, your call): amortized, applied to DR4 on December 2, with the classical
+  pipeline as reference and fallback; the critical path (the simulator's prior, training simulations, the exact
+  reference, the DR4 reader) and the timeline; tasks M10.1–M10.7 in `PLAN.md`.
