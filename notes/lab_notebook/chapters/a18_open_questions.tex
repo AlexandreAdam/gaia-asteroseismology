@@ -85,7 +85,10 @@ model, against signal-to-noise, before and after the population fit sets the cla
 A network trained once on simulated light curves would make a star a forward pass. \emph{Decided the same day} (your
 call): amortization is required for the full catalogue; what stays open is how. The proposed design (DINGO as the
 template, Fourier-feature epoch tokens, a ratio estimator over classes and parameters, the exact likelihood as check and
-fallback) is in \code{design/\allowbreak{}M10\_simulation\_based\_inference.md}.
+fallback) is in \code{design/\allowbreak{}M10\_simulation\_based\_inference.md}. Revised the same day: one nested template for the observations, $\theta=(A,\nu_c,\Gamma,s,c)$, whose slices are
+the classes ($A=0$ constant, $s=0$ one mode, $s=1$ solar-like), which also answers the question of the next section
+(DP18); and, at the population level, one star encoder with a per-star head and a population head, the latter debiased
+by the exact likelihood on a random subsample.
 
 \paragraph{Options.} (a) Neural posterior estimation per class, with the class probabilities from a classifier
 (neural evidence or model comparison). (b) Neural likelihood or ratio estimation, so the hierarchical fit keeps a
