@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E3 on the cluster (your go; `studies/e3_mixture_10k.py`): the classical pipeline on 10⁴ simulated DR4 stars of the class mixture, with a report (confusion matrix, νmax and Δν against the truth, PP plots of calibration, sky maps); 5 jobs, 203 tasks, worst case 100 A100-hours (expected ~30); it is also M10.2's reference set. Then back to M10.1b, the population-synthesis prior (the critical path), and M10.1c. The first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M8.0 (the DR4 reader). Send the M3.7 kit
+- **Next task:** the parts of M10 that do not depend on the hyperprior (M10.1b deferred, your call, 2026-11-14): submit `m10-training-v0` (M10.3 v0: 2 × 10⁶ training stars, one-mode slice and whole template, 200 one-core tasks, ~10 GB on ceph), then M10.4, the training pipeline on the one-mode slice (experiment 1), checked against E3's grids. E3 (10⁴ stars, the classical reference with its report) is running. The first paper is amortized, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M8.0 (the DR4 reader). Send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -493,7 +493,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] M10.1a (done 2026-11-14) **The nested-template sampler** in `simulation/`: θ = (A, ν_c, Γ, s, c) given the star, s continuous in
       [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's one-mode
       and solar-like kernels (test).
-    - [ ] M10.1b **The population-synthesis prior** π_train (the critical path, most of the physics judgement): a Galaxy
+    - [ ] M10.1b (deferred 2026-11-14, your call: the hyperprior needs more thought, with your collaborator; the parts that do not depend on it go first) **The population-synthesis prior** π_train (the critical path, most of the physics judgement): a Galaxy
       model (positions, distances, extinction, magnitudes), stellar evolution through the TP-AGB phase (L, T_eff, phase),
       the map to the template (scaling relations; TP-AGB periods and modes); broad enough to contain reality. A simplified
       version (empirical relations over a smooth Galaxy) may serve the first paper. Decide whether TP-AGB-like light curves
@@ -505,7 +505,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] M10.2 (prepared 2026-11-14: `studies/e3_mixture_10k.py`, run `e3-mixture-10k`) **The exact reference**, in parallel: the classical pipeline on 10⁴–10⁵ held-out self-challenge stars on
     the cluster (a run through `gaia-seismo-jobs`; ~23–230 A100-hours); the validation set and later the debiasing
     subsample.
-  - [ ] M10.3 **Training simulations**: 10⁷–10⁸ stars from M10.1's prior on the CPU nodes (a run), in the M10 storage
+  - [ ] M10.3 (v0 prepared 2026-11-14: `studies/m10_training_v0.py`, task `training-set`) **Training simulations**: 10⁷–10⁸ stars from M10.1's prior on the CPU nodes (a run), in the M10 storage
     layout (length buckets, a fast-read tier).
   - [ ] M10.4 **The training pipeline** (about a week): the star encoder (start time as context, relative epoch times
     by random Fourier features, padded and masked, bucketed by length) and the flow-matching head conditioned on Λ;
@@ -683,8 +683,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 (A18): time encoded as a start time (star context) plus relative epoch times (Fourier features); bad epochs as a per-token flag | (this commit) |
 | 2026-11-14 | M10 the first paper's plan (lab notebook A18): amortized first paper, the classical pipeline as reference and fallback; the critical path and timeline to DR4; tasks M10.1–M10.7; M5d.4 ticked (study 18) | (this commit) |
 | 2026-11-14 | M10 (A18): the prior as three distributions (training prior, population model, hyperprior) from a population-synthesis simulator; selection as a step of the simulator (the population head learns the selected likelihood; the debiasing still needs α(Λ) by simulation); when the selection depends on the light curve (TP-AGB: mean shifts, scatter-based flags) and the check; M10.1 split into a (template sampler), b (population-synthesis prior), c (selection) | (this commit) |
-| 2026-11-14 | M10.1a the nested template: `stars.solar_like.nested_template_modes` (central mode ν_c, Γ; side modes and granulation grown by s; total rms A), the JAX kernel `signal_models.NestedTemplate` (in `MODELS`), the simulator's `waveforms.NestedTemplateSignal`, the training prior `simulation.template_prior.TemplatePrior` (A log-uniform 1e-5–0.3, 1/ν_c 2–1000 d, Q ½–1e4, s uniform, log c clipped at 3σ: every draw valid); s = 0 equals the one-mode kernel and s = 1 the solar-like kernel to 1e-12 in JAX and celerite (tests); model book B2 "One family: the nested template" | (this commit) |
+| 2026-11-14 | M10.1a the nested template: `stars.solar_like.nested_template_modes` (central mode ν_c, Γ; side modes and granulation grown by s; total rms A), the JAX kernel `signal_models.NestedTemplate` (beside `MODELS`, which stays the classes), the simulator's `waveforms.NestedTemplateSignal`, the training prior `simulation.template_prior.TemplatePrior` (A log-uniform 1e-5–0.3, 1/ν_c 2–1000 d, Q ½–1e4, s uniform, log c clipped at 3σ: every draw valid); s = 0 equals the one-mode kernel and s = 1 the solar-like kernel to 1e-12 in JAX and celerite (tests); model book B2 "One family: the nested template" | (this commit) |
 | 2026-11-14 | M10.2 E3 prepared (`studies/e3_mixture_10k.py`): 10⁴ self-challenge stars (`matching_inference`, DR4 sampling) in 100 A100 shards, a `pipeline-calibration` task per shard (PIT of νmax and Δν under each star's solar-like posterior, so the ~11 GB of grids stay on the cluster), merge, and a summary with `calibration.json` and `sources.json`; the summary no longer loads the merged grids; the report: confusion matrix, νmax and Δν against the truth, PP plots, sky maps in ecliptic coordinates (figures v01, v02; numbers \eThree…) | (this commit) |
+| 2026-11-14 | M10.3 v0: `ChallengeConfig.signal_prior` (a signal prior replacing the population's class draw; context, DR4 epochs, noise and systematics unchanged), task `training-set` (shards seeded by (seed, index), unique source ids, clean-layout light curves and `params.h5` with θ in d⁻¹ and context incl. n_rows and t₀; exchange file on node-local storage), `TemplatePrior.shape_range` and `--one-mode`; `studies/m10_training_v0.py`: 2 × 10⁶ stars, 4.7 kB a star (measured), ~4 ms a star; `MODELS` stays the classes, the template beside it | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

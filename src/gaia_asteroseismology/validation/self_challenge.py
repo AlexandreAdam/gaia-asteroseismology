@@ -40,6 +40,10 @@ code                   math        meaning
 ``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``, also the inference's
                                    default prior) or "jeffreys" (each star's own Jeffreys prior on
                                    (ν, Γ), the inference's alternative, for sensitivity runs)
+``signal_prior``       —           if set, every star's signal is drawn from it instead of the
+                                   population's classes (e.g. ``simulation.template_prior.TemplatePrior``,
+                                   the training sets of M10); the star's context, epochs, noise and
+                                   systematics are drawn as before
 =====================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B0, "When the data are richer than the model"; Chapter B2, "What the simulator draws".
@@ -106,6 +110,7 @@ class ChallengeConfig:
     n_unusable: int = 6
     shuffle: bool = True
     mode_prior: str = "broad"             # or "jeffreys" (the inference's alternative prior)
+    signal_prior: object = None           # an object with draw(rng) -> Signal, replacing the class draw
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -189,7 +194,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
         error_model = ErrorModel(config.error_scale, jitter, config.noise_dof)
         sigma_g = float(relative_error(per_transit_error(g_mag[j])))
-        signal = pop.signal(star, rng)
+        signal = config.signal_prior.draw(rng) if config.signal_prior is not None else pop.signal(star, rng)
         if config.mode_prior == "jeffreys" and signal.variability_class == "mode":
             signal = jeffreys_mode(signal, src, epochs, sigma_g, pop, config.bands, rng)
         data = draw_star_data(src.source_id, epochs, signal, sigma_g=sigma_g,
@@ -290,15 +295,19 @@ def _spoil_and_shuffle(rows, out_rows, config, rng):
     return rows, out_rows
 
 
+def write_challenge_lightcurves(challenge: Challenge, path) -> Path:
+    """Write the exchange light-curve file alone (validated on writing)."""
+    attrs = dict(file_kind="lightcurves", schema_version=file_schema.SCHEMA_VERSION,
+                 unit="gaia_flux", photometric_system=GAIA_DR3.name, time_scale="TCB",
+                 time_reference_jd=file_schema.TIME_REFERENCE_JD, producer=PRODUCER)
+    return write_tables(path, attrs, {"sources": challenge.sources, "lightcurves": challenge.rows})
+
+
 def write_challenge(challenge: Challenge, directory) -> tuple[Path, Path]:
     """Write the exchange light-curve file and its truth file; both are validated on writing."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    attrs = dict(file_kind="lightcurves", schema_version=file_schema.SCHEMA_VERSION,
-                 unit="gaia_flux", photometric_system=GAIA_DR3.name, time_scale="TCB",
-                 time_reference_jd=file_schema.TIME_REFERENCE_JD, producer=PRODUCER)
-    lc = write_tables(directory / "lightcurves.h5", attrs,
-                      {"sources": challenge.sources, "lightcurves": challenge.rows})
+    lc = write_challenge_lightcurves(challenge, directory / "lightcurves.h5")
     truth = write_truth(directory / "truth.h5", challenge.truth, lightcurve_sha256=sha256(lc),
                         lightcurve_file=lc.name, producer=PRODUCER,
                         outlier_rows=challenge.outlier_rows, extra_tables=challenge.systematics,

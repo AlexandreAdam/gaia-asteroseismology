@@ -44,3 +44,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: M10.1a done: the nested template in `stars.solar_like`, its JAX kernel, the simulator's signal and the
   training prior; its s = 0 and s = 1 slices equal today's one-mode and solar-like kernels to 1e-12 (tests). The central
   mode is parametrised by its natural frequency ν_c (= νmax at s = 1); the one-mode slice is at ν = √(ν_c² − Γ²/4).
+- 2026-11-14: M10.1b (the population-synthesis prior and the hyperprior) deferred (your call: needs more thought, with
+  your collaborator); the parts that do not depend on it first. M10.3 v0: the `training-set` task and
+  `studies/m10_training_v0.py` (2 × 10⁶ stars: the one-mode slice and the whole template, star context from the
+  self-challenge's generative model, signals from `TemplatePrior`).
