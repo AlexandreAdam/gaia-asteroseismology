@@ -1,0 +1,167 @@
+"""Simulated stars as tokens, drawn in memory, read through the same code as real files (M10.3; lab notebook A18).
+
+A batch of stars is drawn with the self-challenge's generative model (``validation.self_challenge.draw_challenge``):
+positions and DR4 epochs from an epoch library (``simulation.epoch_library``) of one split, the noise model and the
+preset's systematics, and each star's signal from the nested template's training prior. Its exchange tables are
+cleaned in memory exactly as a real exchange file is read (``observations.hdf5_files.lightcurves_from_exchange``),
+and every star is put in relative flux exactly as the pipeline does (``star_inference.evidence_pipeline.centred_rows``:
+each band divided by its interpolated reference flux and centred). The network therefore sees simulated stars and
+real ones through one code path.
+
+**Tokens** (A18, "The star encoder"). For a star with rows (t_k, b_k, y_k, σ_k, f_k, ψ_k), its start time
+t₀ = min_k t_k goes to the star's context, and each row becomes
+
+    Δt_k = t_k − t₀  (float64, kept apart: its Fourier features are computed in float64 by the network),
+    v_k = (y_k, σ_k, [b_k = G], [b_k = BP], [b_k = RP], [f_k = 2], sin ψ_k, cos ψ_k)   (``VALUE_FEATURES``).
+
+The star's context is ``CONTEXT``; its parameters θ (``PARAMS``, d⁻¹) are what the network learns. ``pack`` pads a
+list of stars to the longest of them, rounded up to a multiple of ``quantum``, with a mask.
+
+**Random streams** (the held-out convention of A18): every stream comes from ``SeedSequence(seed, spawn_key=(split
+code, …))``, with the split codes of ``simulation.epoch_library.SPLITS`` (train 0, validation 1, test 2), so streams
+of different splits never overlap, and a held-out star never shares a sky position with a training star.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``dt``              Δt_k        time of row k since the star's first epoch [d]
+``values``          v_k         the row's other features (``VALUE_FEATURES``)
+``t0``              t₀          the star's first epoch [TCB d since 2010.0]
+``theta``           θ           (A, ν_c, Γ, s, c): the nested template's parameters
+``mask``            —           true on real rows, false on padding
+``quantum``         —           padded lengths are multiples of it
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A18, "The star encoder: epochs as tokens" and "The
+first paper: the plan"; the model and the code (notes/model), Chapter B7, "The per-star step".
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import h5py
+import numpy as np
+
+from ..observations.hdf5_files import lightcurves_from_exchange
+from ..simulation.epoch_library import SPLITS
+from ..simulation.template_prior import TemplatePrior
+from ..star_inference.evidence_pipeline import centred_rows
+from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchange_attrs
+
+PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
+VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
+CONTEXT = ("t0", "G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
+
+
+def stream_rng(seed: int, split: str, *keys: int):
+    """The random generator of one stream: ``SeedSequence(seed, spawn_key=(split code, *keys))``."""
+    return np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(SPLITS[split], *keys)))
+
+
+@dataclass(frozen=True)
+class StarTokens:
+    """One star: its rows as tokens, its context and its parameters (module docstring)."""
+
+    source_id: int
+    dt: np.ndarray          # (n,) float64
+    values: np.ndarray      # (n, len(VALUE_FEATURES)) float32
+    context: np.ndarray     # (len(CONTEXT),) float64
+    theta: np.ndarray       # (len(PARAMS),) float64
+
+    @property
+    def n_rows(self) -> int:
+        return int(self.dt.size)
+
+
+def tokens(lc, source, theta) -> StarTokens:
+    """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring)."""
+    t, band, y, sigma, fov, psi = centred_rows(lc)
+    t0 = float(np.min(t))
+    psi = np.zeros_like(t) if psi is None else np.asarray(psi, float)
+    fov = np.ones_like(band) if fov is None else np.asarray(fov)
+    values = np.stack([y, sigma, band == 0, band == 1, band == 2, fov == 2, np.sin(psi), np.cos(psi)],
+                      axis=1).astype(np.float32)
+    context = np.array([t0, source.G, source.bp_rp, source.L, source.Teff, source.ra, source.dec, t.size], float)
+    return StarTokens(int(source.source_id), t - t0, values, context, np.asarray(theta, float))
+
+
+def theta_by_source(truth: dict) -> dict:
+    """θ of every star of a self-challenge truth table drawn with the nested template, by source_id (d⁻¹)."""
+    nu_c = np.asarray(truth["numax"], float)                  # d⁻¹ in memory (files hold µHz)
+    columns = (np.asarray(truth["nested_template_total_rms"], float), nu_c, nu_c / np.asarray(truth["Q"], float),
+               np.asarray(truth["nested_template_shape"], float), np.asarray(truth["nested_template_dnu_factor"], float))
+    return {int(s): np.array([c[j] for c in columns]) for j, s in enumerate(truth["source_id"])}
+
+
+def challenge_config(n_stars: int, *, library=None, split: str = "train", prior=None, preset: str = "default"):
+    """The self-challenge configuration of a stream: the preset's noise and systematics, the template prior, the
+    library's split."""
+    if preset not in ("default", "matching_inference"):
+        raise ValueError(f"preset {preset!r}: default or matching_inference")
+    make = ChallengeConfig.matching_inference if preset == "matching_inference" else ChallengeConfig
+    return make(n_stars=n_stars, signal_prior=prior or TemplatePrior(), epoch_library=library, library_split=split)
+
+
+def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, preset: str = "default"):
+    """n simulated stars as ``StarTokens`` (stars that cleaning empties are dropped), and the cleaned light-curve
+    file they came from."""
+    challenge = draw_challenge(challenge_config(n, library=library, split=split, prior=prior, preset=preset), rng)
+    lcf = lightcurves_from_exchange(challenge.sources, challenge.rows, exchange_attrs())
+    theta = theta_by_source(challenge.truth)
+    stars = [tokens(lc, src, theta[int(src.source_id)]) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
+    return stars, lcf, challenge
+
+
+def pack(stars, quantum: int = 16) -> dict:
+    """Pad a list of stars to one batch (module docstring): dt, values, mask, context, theta, n_rows, source_id."""
+    if not stars:
+        raise ValueError("pack needs at least one star")
+    n_max = max(s.n_rows for s in stars)
+    n_pad = int(np.ceil(n_max / quantum) * quantum)
+    b, f = len(stars), len(VALUE_FEATURES)
+    dt = np.zeros((b, n_pad))
+    values = np.zeros((b, n_pad, f), np.float32)
+    mask = np.zeros((b, n_pad), bool)
+    for i, s in enumerate(stars):
+        dt[i, : s.n_rows], values[i, : s.n_rows], mask[i, : s.n_rows] = s.dt, s.values, True
+    return {"dt": dt, "values": values, "mask": mask,
+            "context": np.stack([s.context for s in stars]), "theta": np.stack([s.theta for s in stars]),
+            "n_rows": np.array([s.n_rows for s in stars], np.int64),
+            "source_id": np.array([s.source_id for s in stars], np.int64)}
+
+
+def buckets(stars, batch_size: int, rng) -> list:
+    """Cut a pool of stars into batches of similar length (sorted by rows, then the batches shuffled), so each
+    batch is padded to little more than its own stars' length."""
+    order = sorted(range(len(stars)), key=lambda i: stars[i].n_rows)
+    groups = [[stars[i] for i in order[k:k + batch_size]] for k in range(0, len(order), batch_size)]
+    groups = [g for g in groups if len(g) == batch_size] or groups
+    return [groups[i] for i in rng.permutation(len(groups))]
+
+
+def write_params(path, columns: dict, **attrs):
+    """Write a stored set's ``params.h5`` (atomically): its columns, and ``attrs`` in the header (JSON for dicts)."""
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with h5py.File(tmp, "w") as h5:
+        group = h5.create_group("params")
+        for k, v in columns.items():
+            group.create_dataset(k, data=v)
+        h5.attrs.update({k: json.dumps(v) if isinstance(v, (dict, list, tuple)) else v for k, v in attrs.items()})
+    tmp.replace(path)
+    return path
+
+
+def read_params(path) -> dict:
+    """A stored set's ``params.h5``: the columns, and the header (JSON fields decoded)."""
+    with h5py.File(path, "r") as h5:
+        columns = {k: v[()] for k, v in h5["params"].items()}
+        attrs = dict(h5.attrs)
+    for k in ("prior", "parameters", "context"):
+        if k in attrs:
+            attrs[k] = json.loads(attrs[k])
+    return {"columns": columns, "attrs": attrs}

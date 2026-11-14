@@ -1,0 +1,142 @@
+"""Batches for training, drawn by worker processes while the network trains; the held-out sets (M10.4; lab notebook A18).
+
+**The training stream is infinite.** ``TrainingLoader`` starts W worker processes. Worker w draws pools of P · B stars
+from the train split (``stream.draw_stars`` with ``stream_rng(seed, "train", w, k)`` for its k-th pool), cuts each pool
+into P batches of B stars of similar length (``stream.buckets``) and puts them on a queue of at most Q batches; the
+training loop takes batches from the queue while the GPU computes, so drawing overlaps training. The rate a loader can
+sustain is W / (P · B · τ) pools per second for τ seconds a star; it must exceed what the network consumes, which
+``benchmark`` measures. Batches are plain numpy dictionaries (``stream.pack``): the package never imports a training
+framework; the loop hands them to JAX or PyTorch. With W = 0 the batches are drawn in the calling process
+(deterministic; for tests and debugging).
+
+**The held-out convention.** Training data is never stored; progress is counted in samples seen, not epochs. The
+validation and test sets are fixed, stored sets (the ``training-set`` task with a library split), drawn
+from positions of the library that training never uses and from random streams that cannot overlap the training
+stream; validation serves training (stopping, model choice), the test set only the final evaluation. A new prior or
+simulator means new held-out sets under a new name. ``heldout_batches`` reads a stored set into the same batches.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``n_workers``       W           worker processes drawing batches
+``batch_size``      B           stars per batch
+``pool_batches``    P           batches cut from one pool (length buckets)
+``prefetch``        Q           batches kept ready on the queue
+``tau``             τ           seconds to draw one star
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A18, "The star encoder: epochs as tokens" and "Cost".
+"""
+from __future__ import annotations
+
+import multiprocessing as mp
+import queue
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .stream import buckets, draw_stars, pack, stream_rng, tokens
+
+
+def _draw_pool(library, seed, worker, k, batch_size, pool_batches, quantum, prior, preset):
+    rng = stream_rng(seed, "train", worker, k)
+    stars, _, _ = draw_stars(batch_size * pool_batches, rng, library=library, split="train", prior=prior,
+                             preset=preset)
+    return [pack(g, quantum) for g in buckets(stars, batch_size, rng)]
+
+
+def _worker(library_path, seed, worker, batch_size, pool_batches, quantum, prior, preset, out, stop):
+    from ..simulation.epoch_library import read_epoch_library
+    library = read_epoch_library(library_path) if library_path else None
+    k = 0
+    while not stop.is_set():
+        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, quantum, prior, preset):
+            while not stop.is_set():
+                try:
+                    out.put(batch, timeout=0.5)
+                    break
+                except queue.Full:
+                    continue
+        k += 1
+
+
+class TrainingLoader:
+    """The infinite training stream (module docstring). Use as a context manager, then iterate."""
+
+    def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
+                 pool_batches: int = 8, quantum: int = 16, prior=None, preset: str = "default"):
+        self.library_path = str(library_path) if library_path else ""
+        self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
+        self.prefetch, self.pool_batches, self.quantum = prefetch, pool_batches, quantum
+        self.prior, self.preset = prior, preset
+        self._procs, self._queue, self._stop = [], None, None
+
+    def __enter__(self):
+        if self.n_workers > 0:
+            ctx = mp.get_context("spawn")
+            self._queue, self._stop = ctx.Queue(self.prefetch), ctx.Event()
+            self._procs = [ctx.Process(target=_worker, daemon=True,
+                                       args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
+                                             self.quantum, self.prior, self.preset, self._queue, self._stop))
+                           for w in range(self.n_workers)]
+            for p in self._procs:
+                p.start()
+        return self
+
+    def __exit__(self, *exc):
+        if self._stop is not None:
+            self._stop.set()
+            for p in self._procs:
+                p.join(timeout=5)
+                if p.is_alive():
+                    p.terminate()
+        self._procs = []
+
+    def __iter__(self):
+        if self.n_workers > 0:
+            while True:
+                yield self._queue.get()
+        from ..simulation.epoch_library import read_epoch_library
+        library = read_epoch_library(self.library_path) if self.library_path else None
+        k = 0
+        while True:
+            yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.quantum,
+                                  self.prior, self.preset)
+            k += 1
+
+
+def benchmark(loader: TrainingLoader, n_batches: int = 20) -> dict:
+    """Stars per second the loader delivers, over n batches after the first (its warm-up)."""
+    with loader:
+        it = iter(loader)
+        next(it)
+        t0 = time.time()
+        rows = [next(it)["n_rows"] for _ in range(n_batches)]
+        dt = time.time() - t0
+    n = sum(r.size for r in rows)
+    return {"stars_per_second": n / dt, "batches": n_batches, "seconds": dt,
+            "rows_median": float(np.median(np.concatenate(rows)))}
+
+
+def heldout_stars(shard_dir) -> list:
+    """The stars of one stored held-out shard (``lightcurves.h5`` and ``params.h5``), as ``StarTokens``."""
+    from ..observations.hdf5_files import read_lightcurves
+    from .stream import PARAMS as STORED
+    from .stream import read_params
+    shard_dir = Path(shard_dir)
+    lcf = read_lightcurves(shard_dir / "lightcurves.h5")
+    columns = read_params(shard_dir / "params.h5")["columns"]
+    row = {int(s): j for j, s in enumerate(columns["source_id"])}
+    return [tokens(lc, src, [columns[k][row[int(src.source_id)]] for k in STORED])
+            for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
+
+
+def heldout_batches(shard_dirs, batch_size: int = 256, quantum: int = 16):
+    """A stored held-out set as batches, in a fixed order (by length within each shard)."""
+    for d in shard_dirs:
+        stars = sorted(heldout_stars(d), key=lambda s: s.n_rows)
+        for k in range(0, len(stars), batch_size):
+            yield pack(stars[k:k + batch_size], quantum)

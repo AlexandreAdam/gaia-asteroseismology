@@ -219,18 +219,26 @@ def _build(src: Mapping, rows: Mapping, start, count, attrs, cleaning, has_psi) 
     return LightCurveFile(lcs, _sources_from_columns(src), cleaning, attrs, extra)
 
 
-def _read_exchange(h5, path, attrs) -> LightCurveFile:
-    src = {k: _read(v) for k, v in h5["sources"].items()}
-    rows = {k: _read(v) for k, v in h5["lightcurves"].items()}
+def lightcurves_from_exchange(src: Mapping, rows: Mapping, attrs: Mapping, *, source_file: str = "memory",
+                              source_sha256: str = "") -> LightCurveFile:
+    """Clean light curves from exchange-layout tables held in memory: what :func:`read_lightcurves` does with an
+    exchange file after reading it (cleaning, time reference). The training stream (M10) uses it so simulated stars
+    reach the networks through the same code as real files."""
     out = clean(src["source_id"], rows, attrs["unit"])
-    kept = {k: v[out.source_index] for k, v in src.items() if k not in ("start", "count")}
+    kept = {k: np.asarray(v)[out.source_index] for k, v in src.items() if k not in ("start", "count")}
     cols = dict(out.columns)
     cols["time"] = to_reference_time(cols["time"], attrs["time_reference_jd"], attrs["time_scale"])
     has_psi = "psi" in rows and bool(np.all(np.isfinite(cols["psi"])))
-    record = CleaningRecord(path.name, sha256(path), out.raw_row, out.dropped_row,
+    record = CleaningRecord(source_file, source_sha256, out.raw_row, out.dropped_row,
                             out.dropped_reason, out.emptied_source_id)
     attrs = {**attrs, "time_scale": "TCB", "time_reference_jd": TIME_REFERENCE_JD}
     return _build(kept, cols, out.start, out.count, attrs, record, has_psi)
+
+
+def _read_exchange(h5, path, attrs) -> LightCurveFile:
+    src = {k: _read(v) for k, v in h5["sources"].items()}
+    rows = {k: _read(v) for k, v in h5["lightcurves"].items()}
+    return lightcurves_from_exchange(src, rows, attrs, source_file=path.name, source_sha256=sha256(path))
 
 
 def _read_clean(h5, path, attrs, stars) -> LightCurveFile:

@@ -1,33 +1,30 @@
-"""Training sets for the amortized pipeline: simulated stars with known parameters, in shards (M10.3; lab notebook A18).
+"""The amortized pipeline's stored data on the cluster: the epoch library and the held-out sets (M10.3; lab notebook A18).
 
-``training-set --n-stars K --seed S [--preset default] [--one-mode]``: index i of the stage draws K stars with the self-challenge's
-generative model (``validation.self_challenge.draw_challenge``: sky position, G, L, T_eff, Gaia DR4 epochs at that
-position, the noise model and, with the ``default`` preset, blends, drift, outliers and unusable rows), each star's
-signal drawn from the nested template's training prior (``simulation.template_prior.TemplatePrior``) instead of the
-population's classes (with ``--one-mode``, the slice s = 0: experiment 1 of A18). Its random stream is seeded by (S, i), so every shard is reproducible and independent of the
-others, and its source ids are 10⁷ + i K + j, unique across shards. It writes, in ``shard_<i>/``:
+Training draws its stars while it runs (``amortized.loader``) and stores nothing; what is stored is drawn here.
 
-* ``lightcurves.h5``: the light curves in the clean layout (the file format the pipeline and the training loader read),
-  cleaned as real files are;
-* ``params.h5``: per star, aligned with the light curves' sources, θ = (A, ν_c, Γ, s, c) in d⁻¹, and the context the
-  networks are conditioned on (ra, dec, G, bp_rp, L, T_eff, the number of rows n and the start time t₀ = the first
-  epoch), with a few nuisance truths (blended, n_outliers) for diagnostics.
-
-The exchange file is written to node-local temporary storage (``$TMPDIR``), not to ceph. The prior's settings, the
-preset, the seed and the code id are recorded in ``params.h5``'s header.
+* ``epoch-library --n-positions M --seed S [--guard g]``: the DR4 epochs at M sky positions, split train /
+  validation / test (``simulation.epoch_library``: validation and test are each one contiguous lune of ecliptic
+  longitude, 36° wide, pole to pole, facing each other; their position drawn from S; positions within g degrees of a
+  lune's edge unused), into ``library.h5``. One task; ~2 ms a position.
+* ``training-set --n-stars K --seed S [--split validation] [--library-stage library] [--preset default] [--one-mode]``:
+  index i of the stage draws K stars of one split through the training stream's own code (``amortized.stream``:
+  positions and epochs from the library's split, the preset's noise and systematics, the nested template's prior, the
+  slice s = 0 with ``--one-mode``), from the stream ``stream_rng(S, split, i)``, so stored sets and the training stream
+  never overlap. Source ids are 10⁷ + i K + j. It writes, in ``shard_<i>/``, the light curves in the clean layout and
+  ``params.h5``: θ = (A, ν_c, Γ, s, c) in d⁻¹, the context (ra, dec, G, bp_rp, L, T_eff, the rows n and the start
+  time t₀), with the prior's settings, the split, the preset, the seed and the code id in its header. The exchange file
+  goes to node-local storage (``$TMPDIR``), not ceph. These are the held-out sets of A18's convention: validation
+  serves training, the test set only the final evaluation.
 
 Symbols
 -------
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
+``n_positions``     M           positions in the epoch library
 ``n_stars``         K           stars per shard
-``seed``            S           the base seed; shard i uses (S, i)
-``amplitude``       A           total rms of the signal [relative flux]
-``frequency``       ν_c         natural frequency of the central mode [d⁻¹]
-``linewidth``       Γ           its linewidth ν_c / Q [d⁻¹]
-``shape``           s           one mode (0) to solar-like (1)
-``dnu_factor``      c           Δν / Δν_SR(ν_c)
+``seed``            S           the base seed of a stream
+``split``           —           train, validation or test (the library's split, and the stream's)
 ``t0``              t₀          the star's first epoch [TCB d since 2010.0]
 ``n_rows``          n           the star's rows after cleaning
 ==================  ==========  ===============================================================
@@ -38,90 +35,73 @@ paper: the plan"; the model and the code (notes/model), Chapter B2, "One family:
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
 import tempfile
 from pathlib import Path
 
-import h5py
 import numpy as np
 
 from . import provenance
 from .registry import task
 
 ID_BASE = 10_000_000
-PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
-CONTEXT = ("ra", "dec", "G", "bp_rp", "L", "Teff")
+LIBRARY = "library.h5"
 
 
-def shard_dir(ctx) -> Path:
-    return ctx.output_dir / f"shard_{ctx.index:04d}"
+@task("epoch-library")
+def epoch_library(ctx, n_positions: int = 0, seed: int = 0, guard: float = 0.0):
+    """Compute the epoch library: DR4 epochs at sky positions split train / validation / test."""
+    from ..simulation.epoch_library import build_epoch_library, write_epoch_library
+    if n_positions < 3:
+        raise ValueError("epoch-library needs --n-positions ≥ 3")
+    library = build_epoch_library(n_positions, np.random.default_rng([seed, ctx.index]), split_seed=seed, guard=guard)
+    write_epoch_library(ctx.output_dir / LIBRARY, library, seed=seed, code_id=provenance.code_id())
+    return {"n_positions": len(library), "transits_median": float(np.median(library.count))}
 
 
 @task("training-set")
-def training_set(ctx, n_stars: int = 0, seed: int = 0, preset: str = "default", one_mode: bool = False):
-    """Draw one shard of a training set: light curves and their parameters (module docstring)."""
-    from ..observations.hdf5_files import read_lightcurves, write_clean
-    from ..simulation.template_prior import TemplatePrior
-    from ..validation.self_challenge import (
-        ChallengeConfig,
-        draw_challenge,
-        write_challenge_lightcurves,
+def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation", library_stage: str = "",
+                 preset: str = "default", one_mode: bool = False):
+    """Draw one shard of a stored set of one split: light curves and their parameters (module docstring)."""
+    from ..amortized.stream import (
+        CONTEXT,
+        PARAMS,
+        challenge_config,
+        stream_rng,
+        theta_by_source,
+        write_params,
     )
+    from ..observations.hdf5_files import read_lightcurves, write_clean
+    from ..simulation.epoch_library import SPLITS, read_epoch_library
+    from ..simulation.template_prior import TemplatePrior
+    from ..validation.self_challenge import draw_challenge, write_challenge_lightcurves
     if n_stars < 1:
         raise ValueError("training-set needs --n-stars ≥ 1")
-    if preset not in ("default", "matching_inference"):
-        raise ValueError(f"--preset {preset!r}: default or matching_inference")
+    if split not in SPLITS:
+        raise ValueError(f"--split {split!r}: one of {sorted(SPLITS)}")
+    library = read_epoch_library(ctx.stage_dir(library_stage) / LIBRARY) if library_stage else None
     prior = TemplatePrior(shape_range=(0.0, 0.0)) if one_mode else TemplatePrior()
-    make = ChallengeConfig.matching_inference if preset == "matching_inference" else ChallengeConfig
-    config = make(n_stars=n_stars, signal_prior=prior)
-    challenge = draw_challenge(config, np.random.default_rng([seed, ctx.index]))
+    config = challenge_config(n_stars, library=library, split=split, prior=prior, preset=preset)
+    challenge = draw_challenge(config, stream_rng(seed, split, ctx.index))
 
     new_id = {int(s): ID_BASE + ctx.index * n_stars + j for j, s in enumerate(challenge.sources["source_id"])}
     for table in (challenge.sources, challenge.rows, challenge.truth):
         table["source_id"] = np.array([new_id[int(s)] for s in table["source_id"]], np.int64)
-
-    out = shard_dir(ctx)
+    out = ctx.output_dir / f"shard_{ctx.index:04d}"
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:       # node-local, not ceph
-        exchange = write_challenge_lightcurves(challenge, Path(tmp) / "exchange.h5")
-        lcf = read_lightcurves(exchange)
+        lcf = read_lightcurves(write_challenge_lightcurves(challenge, Path(tmp) / "exchange.h5"))
         write_clean(out / "lightcurves.h5", lcf, producer="training-set")
 
-    truth = challenge.truth
-    row_of = {int(s): j for j, s in enumerate(truth["source_id"])}
-    order = [row_of[int(src.source_id)] for src in lcf.sources]
-    q = np.asarray(truth["Q"], float)[order]
-    nu_c = np.asarray(truth["numax"], float)[order]                   # d⁻¹ in memory (files hold µHz)
-    columns = {"source_id": np.array([src.source_id for src in lcf.sources], np.int64),
-               "amplitude": np.asarray(truth["nested_template_total_rms"], float)[order],
-               "frequency": nu_c, "linewidth": nu_c / q,
-               "shape": np.asarray(truth["nested_template_shape"], float)[order],
-               "dnu_factor": np.asarray(truth["nested_template_dnu_factor"], float)[order],
+    theta = theta_by_source(challenge.truth)
+    ids = [int(src.source_id) for src in lcf.sources]
+    columns = {"source_id": np.array(ids, np.int64),
+               **{k: np.array([theta[i][j] for i in ids]) for j, k in enumerate(PARAMS)},
                "n_rows": np.array([lc.t.size for lc in lcf.lightcurves], np.int64),
-               "t0": np.array([float(np.min(lc.t)) if lc.t.size else np.nan for lc in lcf.lightcurves]),
-               "blended": np.asarray(truth.get("blended", np.zeros(len(order), bool)), bool)[order],
-               "n_outliers": np.asarray(truth.get("n_outliers", np.zeros(len(order))), float)[order]}
-    sid = {int(s): j for j, s in enumerate(challenge.sources["source_id"])}
-    src_order = [sid[int(s)] for s in columns["source_id"]]
-    for k in CONTEXT:
-        columns[k] = np.asarray(challenge.sources[k], float)[src_order]
-    tmp_path = out / "params.h5.tmp"
-    with h5py.File(tmp_path, "w") as h5:
-        group = h5.create_group("params")
-        for k, v in columns.items():
-            group.create_dataset(k, data=v)
-        h5.attrs.update(file_kind="training_params", parameters=json.dumps(PARAMS), context=json.dumps(CONTEXT),
-                        prior=json.dumps(dataclasses.asdict(prior)), preset=preset, seed=seed, index=ctx.index,
-                        code_id=provenance.code_id())
-    tmp_path.replace(out / "params.h5")
-    return {"n_stars": int(columns["source_id"].size), "rows_median": float(np.median(columns["n_rows"]))}
-
-
-def read_params(path) -> dict:
-    """A shard's params.h5: the columns, and the header (prior settings, preset, seed)."""
-    with h5py.File(path, "r") as h5:
-        columns = {k: v[()] for k, v in h5["params"].items()}
-        attrs = dict(h5.attrs)
-    attrs["prior"] = json.loads(attrs["prior"])
-    return {"columns": columns, "attrs": attrs}
+               "t0": np.array([float(np.min(lc.t)) if lc.t.size else np.nan for lc in lcf.lightcurves])}
+    for k in ("ra", "dec", "G", "bp_rp", "L", "Teff"):
+        columns[k] = np.array([getattr(src, k) for src in lcf.sources], float)
+    write_params(out / "params.h5", columns, file_kind="training_params", parameters=list(PARAMS),
+                 context=list(CONTEXT), prior=dataclasses.asdict(prior), split=split, preset=preset, seed=seed,
+                 index=ctx.index, library=library_stage, code_id=provenance.code_id())
+    return {"n_stars": len(ids), "rows_median": float(np.median(columns["n_rows"]))}

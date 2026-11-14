@@ -9,7 +9,8 @@
 * the pipeline's tasks (``pipeline``): ``self-challenge-set``, ``pipeline-shard``, ``pipeline-merge``,
   ``pipeline-summary``.
 * ``profile-evidences``, ``profile-summary`` (``profiling``): seconds, compile and memory of the batched step (E2).
-* ``training-set`` (``training``): shards of simulated stars with known parameters for the amortized pipeline (M10.3).
+* ``epoch-library``, ``training-set`` (``training``): the epoch library and the stored held-out sets of the amortized
+  pipeline (M10.3).
 
 Symbols
 -------

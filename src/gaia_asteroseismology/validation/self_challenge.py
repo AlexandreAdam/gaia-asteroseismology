@@ -40,6 +40,9 @@ code                   math        meaning
 ``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``, also the inference's
                                    default prior) or "jeffreys" (each star's own Jeffreys prior on
                                    (ν, Γ), the inference's alternative, for sensitivity runs)
+``epoch_library``      —           if set, positions and DR4 epochs come from this library
+                                   (``simulation.epoch_library``), from its split ``library_split``,
+                                   instead of uniform positions and the scanning law
 ``signal_prior``       —           if set, every star's signal is drawn from it instead of the
                                    population's classes (e.g. ``simulation.template_prior.TemplatePrior``,
                                    the training sets of M10); the star's context, epochs, noise and
@@ -111,6 +114,8 @@ class ChallengeConfig:
     shuffle: bool = True
     mode_prior: str = "broad"             # or "jeffreys" (the inference's alternative prior)
     signal_prior: object = None           # an object with draw(rng) -> Signal, replacing the class draw
+    epoch_library: object = None          # a simulation.epoch_library.EpochLibrary: positions and epochs from it
+    library_split: str = "train"          # which of its splits the positions come from
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -159,7 +164,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     """One joint draw of the generative model (module docstring, steps 1–3)."""
     pop = config.population
     stars = pop.sample(config.n_stars, rng)
-    sampler = GaiaDR4Sampler()
+    sampler = GaiaDR4Sampler() if config.epoch_library is None else None
     drift = SharedDrift.draw(rng, rms=config.drift_rms, timescale=config.drift_timescale,
                              step_rms=config.drift_step_rms,
                              step_epochs=calibration_step_epochs()) if config.drift_rms or \
@@ -172,15 +177,20 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
 
     ids = 3_000_000 + np.arange(config.n_stars)
     g_mag = rng.uniform(*config.g_range, config.n_stars)
-    lon = rng.uniform(0.0, 360.0, config.n_stars)
-    lat = np.degrees(np.arcsin(rng.uniform(-1.0, 1.0, config.n_stars)))
+    library = config.epoch_library
+    if library is not None:
+        where = library.sample(config.n_stars, config.library_split, rng)
+        lon, lat = library.lon[where], library.lat[where]
+    else:
+        lon = rng.uniform(0.0, 360.0, config.n_stars)
+        lat = np.degrees(np.arcsin(rng.uniform(-1.0, 1.0, config.n_stars)))
     sources, all_rows, truths, outliers = [], [], [], []
     for j in range(config.n_stars):
         star = {k: v[j] for k, v in stars.items()}
         src = Source.from_ecliptic(int(ids[j]), lon[j], lat[j], G=g_mag[j],
                                    bp_rp=config.band_offset[1] - config.band_offset[2],
                                    L=10 ** star["L_obs"], Teff=10 ** (star["T_obs"]) * 5777.0)
-        epochs = sampler.epochs(src, rng, scan_angle=True)
+        epochs = library.epochs(int(where[j]), rng) if library is not None else sampler.epochs(src, rng, scan_angle=True)
         components = []
         if config.fov_offset_rms:
             components.append(FieldOfViewOffset.draw(rng, config.fov_offset_rms))
@@ -295,12 +305,16 @@ def _spoil_and_shuffle(rows, out_rows, config, rng):
     return rows, out_rows
 
 
+def exchange_attrs() -> dict:
+    """The header of a self-challenge exchange light-curve file."""
+    return dict(file_kind="lightcurves", schema_version=file_schema.SCHEMA_VERSION,
+                unit="gaia_flux", photometric_system=GAIA_DR3.name, time_scale="TCB",
+                time_reference_jd=file_schema.TIME_REFERENCE_JD, producer=PRODUCER)
+
+
 def write_challenge_lightcurves(challenge: Challenge, path) -> Path:
     """Write the exchange light-curve file alone (validated on writing)."""
-    attrs = dict(file_kind="lightcurves", schema_version=file_schema.SCHEMA_VERSION,
-                 unit="gaia_flux", photometric_system=GAIA_DR3.name, time_scale="TCB",
-                 time_reference_jd=file_schema.TIME_REFERENCE_JD, producer=PRODUCER)
-    return write_tables(path, attrs, {"sources": challenge.sources, "lightcurves": challenge.rows})
+    return write_tables(path, exchange_attrs(), {"sources": challenge.sources, "lightcurves": challenge.rows})
 
 
 def write_challenge(challenge: Challenge, directory) -> tuple[Path, Path]:

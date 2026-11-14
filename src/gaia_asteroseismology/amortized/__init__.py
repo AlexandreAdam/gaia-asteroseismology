@@ -1,0 +1,8 @@
+"""The amortized pipeline's data: simulated stars drawn while the networks train, and the held-out sets (M10; lab
+notebook A18).
+
+Modules
+-------
+stream    simulated stars as tokens, in memory, through the same reading code as real files
+loader    worker processes that draw batches while the network trains; length buckets; the held-out convention
+"""

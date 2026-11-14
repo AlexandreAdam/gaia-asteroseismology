@@ -152,6 +152,28 @@ Each epoch is a token, and a transformer (or set attention) reads the tokens, pa
   decides whether it stays.
 \end{itemize}
 
+\paragraph{The training stream: drawn while the network trains.} Drawing a star costs about half a millisecond on one
+core once its epochs are known (measured 2026-11-14, default preset: about 2100 stars per second and core), and the
+scanning law, which was two thirds of the cost before, depends only on the position: it is computed once into an
+\emph{epoch library} of DR4 transits at $10^5$ sky positions (about 2\,ms a position, 170\,MB), and each draw applies the
+random transit loss afresh. So the training stars are not stored: worker processes on the GPU node's CPUs draw them
+while the network trains (four workers on a laptop: about 9000 stars per second, beyond what an encoder of this size
+consumes), each star read through the same cleaning and relative-flux code as a real file. A star is never seen
+twice, and the number of training stars stops being a decision.
+
+\paragraph{The held-out convention.} An infinite stream has no epochs and no natural test set, so:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{held-out sets are fixed and stored,} training data never is; progress is counted in stars seen;
+\item \textbf{each held-out set is one contiguous region of the sky}: a lune of ecliptic longitude $36^\circ$ wide, from
+  pole to pole, so it spans every ecliptic latitude (which mostly sets Gaia's sampling) while no held-out position sits
+  among training positions whose sampling it would nearly share; validation and test face each other $180^\circ$ apart,
+  each 10\,\% of the sky, training the other 80\,\%, with an optional guard band at each edge used by no one;
+\item \textbf{random streams cannot overlap}: every stream is seeded by (seed, split, \dots), so held-out stars share
+  neither positions nor random numbers with training;
+\item \textbf{validation serves training} (stopping, model choice), \textbf{the test set only the final evaluation};
+  a new prior or simulator means new held-out sets under a new name.
+\end{itemize}
+
 \section{Per star: a flow-matching posterior, conditioned on the population}\label{sec:a18_flow}
 A flow-matching model (a continuous normalizing flow trained by regression on its vector field), conditioned on $z_i$
 and on the population parameters, draws samples from the star's posterior under that population,
@@ -308,7 +330,7 @@ $\log q$ for every star (only if every star were importance-sampled) & $\sim3000
 population fit with the head ($\sim1000$ steps over $\Lambda$) & $\sim15$ \\
 exact importance sampling: $10^5$ debiasing stars / a 1\,\% triage / every star & $\sim4$ / $\sim400$ / $\sim44\,000$ \\
 once per model: training & $\sim10^3$, to measure \\
-once per model: simulating $10^8$ training stars & $\sim3000$ CPU core-hours \\
+once per model: drawing $10^8$ training stars (in the loop, not stored) & $\sim15$ CPU core-hours \\
 \bottomrule
 \end{tabularx}
 \end{center}

@@ -38,6 +38,8 @@ LAYERS = {
     "population_inference": 5,
     # validation
     "validation": 6,
+    # the amortized pipeline's data (M10): after validation, whose generative model it draws from
+    "amortized": 6.5,
     # the work layer of cluster runs (design M5d)
     "tasks": 7,
     # the jobs layer (autoslurm), last: nothing imports it

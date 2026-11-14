@@ -48,3 +48,8 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   your collaborator); the parts that do not depend on it first. M10.3 v0: the `training-set` task and
   `studies/m10_training_v0.py` (2 × 10⁶ stars: the one-mode slice and the whole template, star context from the
   self-challenge's generative model, signals from `TemplatePrior`).
+- 2026-11-14: the training stars are drawn in the loop, not stored (your call: the CPU route, drawing on the GPU node's
+  CPUs while the network trains). The scanning law is cached in an epoch library; the held-out convention: stored,
+  versioned validation and test sets, each one contiguous lune of the sky (36° of ecliptic longitude, pole to pole, 180°
+  apart; your call: contiguous held-out regions), streams seeded by split, progress in stars seen. The v0 study becomes
+  `studies/m10_heldout_v0.py` (the library and four held-out sets).

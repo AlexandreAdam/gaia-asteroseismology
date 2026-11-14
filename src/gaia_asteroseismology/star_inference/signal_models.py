@@ -185,7 +185,6 @@ class NestedTemplate:
 
 MODELS = {m.name: m for m in (Constant(), OneMode(), SolarLike())}
 """The classes the evidences compare (the simulator's ``CLASSES``); the nested template is not one of them."""
-"""The model's classes by name, the names of ``simulation.waveforms.CLASSES``."""
 
 
 def solver_factory(model, theta, sigma, t, band,
