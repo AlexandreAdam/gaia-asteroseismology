@@ -28,9 +28,9 @@ while the oscillation, whose phase is random, is read from relative times only.
 r·D (GELU). Padded rows are masked as keys. **Summary**: z = W_s LN(h_0^{(L)}) ∈ ℝ^S, the star token's final state.
 
 **Size handles** (``EncoderConfig``): width D, depth L, heads H, MLP ratio r, number of frequencies F and the summary
-size S. ``max_rows`` is the longest star accepted, chosen from Gaia DR4's sampling (measured 2026-11-14 on the
-nominal scanning law, no transit loss: median 93 transits per position, 99.9th percentile 236, maximum 254, about
-3 rows per transit, so at most ~760 rows): 1024. DR5 (twice the baseline) would double it. The cost of one star is
+size S. ``max_rows`` is the longest star accepted, chosen from Gaia DR4's sampling (study 19, 2026-11-14: on the nominal
+scanning law at 20 000 positions, median 93 transits per position, 99.9th percentile 243, maximum 318, about 3 rows
+per transit, so at most ~950 rows with no transit lost and ~630 among simulated stars): 1024. DR5 (twice the baseline) would double it. The cost of one star is
 about 2 n P_block + 4 n² D L multiply-adds for P_block the parameters of the blocks (``flops_per_star``).
 
 Every layer computes in float32 (the package enables float64 for the likelihood; the encoder asks for float32

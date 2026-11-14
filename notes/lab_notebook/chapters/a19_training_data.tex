@@ -1,0 +1,192 @@
+\chapter{The training data and the star encoder (study 19)}\label{ch:a19_training}
+
+What the amortized pipeline of Chapter~\ref{ch:a18_amortized} trains on, how its held-out sets are defined, and the
+network that reads a star: study 19 (\code{studies/\allowbreak{}19\_training\_data.py}), tasks M10.3 and M10.4.
+
+\section{Why, at the time}\label{sec:a19_why}
+\emph{2026-11-14.} Drawing a star turned out to be cheap enough to do while the network trains (about half a millisecond
+on one core once its epochs are known), so the training stars are drawn in the loop by CPU workers and never stored.
+That raised two questions. An infinite stream has no epochs and no natural test set: what, then, is held out, and how is
+it kept apart from training? And before training anything we wanted to see the data the network sees, and to fix an
+encoder that is standard at its core, with explicit handles to make it more expressive, and specific only in how Gaia's
+inputs enter it.
+
+\section{What a training star is}\label{sec:a19_star}
+One training star is drawn exactly as a self-challenge star (Chapter~\ref{ch:a15_end_to_end}), with two substitutions:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{its epochs} come from an \emph{epoch library}: the DR4 transits (times, field of view, scan angle) of the
+  nominal scanning law outside the DR3 photometry gaps at fixed sky positions, computed once
+  (\code{simulation.\allowbreak{}epoch\_library}); each draw loses transits at random afresh, so two draws at one
+  position differ as two stars there would;
+\item \textbf{its signal} comes from the nested template's broad training prior (\code{TemplatePrior}, M10.1a) instead
+  of the population's class draw.
+\end{itemize}
+Its context ($G$, colour, $L$, $T_{\rm eff}$), noise, and the default preset's blends, drift, outliers and unusable rows
+are the self-challenge's generative model unchanged. Its exchange tables are then cleaned in memory exactly as a real
+exchange file is read, and each band is put in relative flux on its interpolated reference flux
+(Sec.~\ref{sec:a16c_discussion}), so the network sees simulated and real stars through one code path
+(\code{amortized.\allowbreak{}stream}).
+
+The scanning law was two thirds of the cost of a star; with the library it is paid once: \tdMsPosition\,ms a position,
+\tdBytesPosition\ bytes of transits a position. A star then costs \tdMsStar\,ms on one laptop core (\tdStarsPerSecond\
+stars a second), and the loader's worker processes scale this with the cores of the GPU node.
+
+\section{The sky and the held-out sets}\label{sec:a19_sky}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{t01_training_sky.pdf}
+\caption{The epoch library of study 19 (\tdPositions\ positions, at the split of the held-out run: split seed
+\tdSplitSeed). (a) The splits: validation and test are each one lune of ecliptic longitude, \tdLuneWidth$^\circ$ wide,
+from pole to pole, facing each other; training draws from the rest. (b) Transits per position with no transit lost:
+Gaia's sampling depends mostly on ecliptic latitude, richest near $|\beta|\approx45^\circ$. (c) Rows per star after
+cleaning, for stars drawn from each split; the encoder's limit \code{max\_rows} is far beyond them.}
+\label{fig:a19_sky}
+\end{figure}
+Figure~\ref{fig:a19_sky}. The library's positions are uniform on the sphere; the validation lune starts at ecliptic
+longitude \tdLonValidation$^\circ$ and the test lune at \tdLonTest$^\circ$, holding \tdFracValidation\,\% and
+\tdFracTest\,\% of the positions, and training the other \tdFracTrain\,\%. A position has a median of
+\tdTransitsMedian\ transits (99.9th percentile \tdTransitsHigh, maximum \tdTransitsMax), and a simulated star a median of
+\tdRowsMedian\ rows after cleaning (99th percentile \tdRowsHigh, maximum \tdRowsMax\ of the stars drawn). The three
+splits' lengths agree (panel c), as they must: each lune spans every ecliptic latitude, so it samples every regime of
+Gaia's sampling.
+
+\paragraph{Why one contiguous region per held-out set.} The scanning law varies smoothly over the sky. Held-out
+positions scattered among training positions (our first version) would share their neighbours' sampling almost exactly,
+and a network that had learned the sampling pattern of a patch of sky would look better on validation than on new data.
+Contiguous tiles in each latitude band were the second version; the held-out region as one piece is the third (your
+call): a lune is the only contiguous region that contains every latitude, and with the test lune $180^\circ$ away the two
+never touch. A guard band at each lune's edge, used by no split, is available (\code{guard}, 0 by default).
+
+\begin{decision}{the held-out convention of the training stream (2026-11-14)}
+Training stars are drawn in the loop and never stored; progress is counted in stars seen. The validation and test sets
+are fixed, stored and versioned: each one contiguous lune of ecliptic longitude, \tdLuneWidth$^\circ$ wide, pole to pole,
+$180^\circ$ apart, from library positions training never uses, and from random streams that cannot overlap the training
+stream (every stream is seeded by (seed, split, \dots)). Validation serves training (stopping, model choice); the test set
+only the final evaluation. A new prior or simulator means new held-out sets under a new name. In the code:
+\code{simulation.\allowbreak{}epoch\_library.\allowbreak{}sky\_split}, \code{amortized.\allowbreak{}stream.\allowbreak{}stream\_rng},
+the task \code{training-set} with \code{--split}, and the run \code{m10-heldout-v0} (the library, then $4\times10^5$
+held-out stars: validation and test, each for the one-mode slice and for the whole template). \emph{Why:} a test set
+must be what new data would be; with an infinite stream that cannot come from ``unseen draws'' alone, since the sky
+itself is shared.
+\end{decision}
+
+\section{The stars}\label{sec:a19_stars}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{t02_training_stars.pdf}
+\caption{Training stars of study 19. (a) One star as the encoder receives it: relative flux against time since its first
+epoch, in three bands (error bars: the reported errors). (b)--(d) The training prior of the nested template:
+log-uniform amplitude, period and coherence, uniform shape $s$, and the $\Delta\nu$ factor $c$ (clipped at $3\sigma$).
+(e) The context the generative model draws. (f) Rows per star, and the start time $t_0$, the absolute time the encoder
+receives separately.}
+\label{fig:a19_stars}
+\end{figure}
+Figure~\ref{fig:a19_stars}. The prior is broad and flat on purpose: it must contain every population fitted later, not
+resemble one (Chapter~\ref{ch:a18_amortized}, ``The prior: three distributions''). Two features to keep in mind. The
+amplitudes reach $10^{-5}$, far below the noise ($\sim3\times10^{-3}$ per epoch), so many training stars carry no
+detectable signal: that is what lets the network report the prior when the data say nothing. And $t_0$ is not
+continuous: it takes the dates when the scanning law first reaches each part of the sky, and the photometry gaps remove
+some, so the start time does carry information about sampling, which is why it reaches the encoder.
+
+\section{The star encoder}\label{sec:a19_encoder}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, node distance=4mm and 6mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=7mm},
+  data/.style={box, fill=gray!10}, net/.style={box, fill=blue!8}, arr/.style={-{Stealth[length=2mm]}}]
+\node[data] (dt) {$\Delta t_k$ (float64)};
+\node[data, below=of dt] (v) {$v_k$: $y$, $\sigma$, band,\\ field of view, $\psi$};
+\node[data, below=10mm of v] (c) {context $c$: $t_0$, $G$, colour,\\ $L$, $T_{\rm eff}$, sky, $n$};
+\node[net, right=of dt] (four) {$\sin,\cos(2\pi f_j\Delta t_k)$\\ $j=1\ldots F$};
+\node[net, right=of v] (u) {\code{token\_features}};
+\node[net, right=of c] (uc) {\code{context\_features}\\ $\to$ MLP $+\,e_{\rm star}$};
+\coordinate (m) at ($(four.east)!0.5!(u.east)$);
+\node[net, right=10mm of m] (emb) {linear\\ $\to\mathbb R^D$};
+\node[box, right=18mm of emb, minimum height=30mm, text width=34mm] (tf) {$L$ blocks, pre-norm:\\[2pt]
+  $h \mathrel{+}= \mathrm{MHA}_H(\mathrm{LN}\,h)$\\ $h \mathrel{+}= \mathrm{MLP}_{rD}(\mathrm{LN}\,h)$\\[2pt]
+  padding masked};
+\node[net, right=10mm of tf] (out) {LN, linear\\ $z\in\mathbb R^S$};
+\draw[arr] (dt) -- (four); \draw[arr] (v) -- (u);
+\draw[arr] (four) -- (emb); \draw[arr] (u) -- (emb); \draw[arr] (c) -- (uc);
+\draw[arr] (emb) -- node[above, font=\scriptsize, align=center]{$n$ epoch\\tokens} (tf);
+\draw[arr] (uc) -| node[pos=0.5, right, font=\scriptsize]{star token $h_0$} (tf.south);
+\draw[arr] (tf) -- node[above, font=\scriptsize]{$h_0^{(L)}$} (out);
+\end{tikzpicture}
+\caption{The star encoder (\code{amortized.\allowbreak{}encoder}). Each epoch becomes a token from its relative time
+and its values; the star's absolute information becomes one more token; a standard transformer reads them all; the star
+token's final state is the summary $z$ that the flow-matching head conditions on.}
+\label{fig:a19_encoder}
+\end{figure}
+Figure~\ref{fig:a19_encoder}. The core is a standard pre-norm transformer; only the inputs are specific to Gaia.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Relative time.} Each row's time since the star's first epoch enters as random Fourier features,
+  $\phi_k=(\sin2\pi f_j\Delta t_k,\ \cos2\pi f_j\Delta t_k)_{j\le F}$, at $F$ fixed frequencies drawn log-uniform between
+  $f_{\min}=1/4000\,{\rm d}^{-1}$ (half the inverse baseline) and $f_{\max}=16\,{\rm d}^{-1}$ (beyond the 106-minute
+  field-of-view pairs, $13.6\,{\rm d}^{-1}$, and the 6\,h spin). They are not trained. The phases reach $\sim10^5$\,rad,
+  so they are computed in float64; only the features, in $[-1,1]$, are cast to float32. \emph{Why:} oscillation phases
+  are random, so a signal does not depend on where time starts; with relative times this holds by construction instead
+  of being learned.
+\item \textbf{Values.} One function, \code{token\_features}, presents each row's values at order one: $\mathrm{asinh}
+  (y/\sigma)/3$ (signal to noise, compressed at large amplitude), $\mathrm{asinh}(y/0.01)$ (the flux itself, for
+  amplitudes far above the noise), standardized $\log_{10}\sigma$, the band and field-of-view flags, $\sin\psi$ and
+  $\cos\psi$ (the blend terms depend on the scan angle). A token is $h_k=W_e[\phi_k,u(v_k)]+b_e\in\mathbb R^D$.
+\item \textbf{Absolute information: the star token.} The start time $t_0$, $G$, colour, $\log L$ and $\log T_{\rm eff}$
+  (zero with a flag when missing), the unit vector of the sky position and $\log n$ enter once, through
+  \code{context\_features} and a small MLP, as an extra token $h_0$ with a learned offset $e_{\rm star}$. It attends to
+  every epoch and every epoch to it, so the absolute time and the star's properties reach every layer; the slow drift,
+  the scanning law's phase and the star's place on the HR diagram can all be used, while the oscillation is read from
+  relative times.
+\item \textbf{No row index.} The rows are a set, ordered only by their times: there is no positional encoding, so the
+  encoder is invariant to the order of the rows and to padding (both tested), and batches of different lengths need no
+  care beyond the mask.
+\item \textbf{The summary} is the star token's final state, $z=W_s\,\mathrm{LN}(h_0^{(L)})\in\mathbb R^S$.
+\end{itemize}
+Everything computes in float32 (the package enables float64 for the likelihood; the encoder asks for float32 explicitly),
+except the Fourier phases. The code uses JAX and equinox, the stack of the likelihood (your call, 2026-11-14).
+
+\paragraph{The input size.} The longest star accepted, \code{max\_rows}, is fixed in advance from DR4's sampling, so that
+every shape is known before training: at most \tdTransitsMax\ transits at any position with none lost, three rows a
+transit, about 950 rows; and \tdRowsMax\ among the simulated stars. \code{max\_rows} $=$ \tdMaxRows. Batches are still
+grouped by length (\code{stream.\allowbreak{}buckets}), so a typical star of \tdRowsMedian\ rows is padded to little more
+than itself, not to the limit. DR5, with twice the baseline, will need twice the limit.
+
+\section{The handles}\label{sec:a19_handles}
+Everything that sets the encoder's size is one frozen configuration, \code{EncoderConfig}; a new size is
+\code{StarEncoder(EncoderConfig(width=256, depth=6, heads=8), key)}, with nothing else to change:
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+handle & symbol & default & what it changes \\
+\midrule
+\code{width} & $D$ & 128 & token width: the capacity of every layer (parameters $\propto D^2$) \\
+\code{depth} & $L$ & 4 & number of blocks: how many rounds of attention (parameters $\propto L$) \\
+\code{heads} & $H$ & 4 & attention heads per block ($D$ must be a multiple of $H$) \\
+\code{mlp\_ratio} & $r$ & 4 & width of each block's MLP, $rD$ \\
+\code{n\_frequencies} & $F$ & 64 & Fourier frequencies of $\Delta t$ ($2F$ features a token) \\
+\code{f\_min}, \code{f\_max} & & $1/4000$, 16\,d$^{-1}$ & the range of time scales the features resolve \\
+\code{summary} & $S$ & 128 & size of $z$, what the heads receive \\
+\code{max\_rows} & $n_{\max}$ & \tdMaxRows & longest star accepted \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A forward pass costs about $2n\,P_{\rm block}+4n^2DL$ floating-point operations for $n$ rows and $P_{\rm block}$ the
+parameters of the blocks (\code{flops\_per\_star}): linear in the parameters, quadratic in the rows through attention.
+Over a ladder of sizes:
+\begin{center}\small
+\input{../tables/encoder_sizes.tex}
+\end{center}
+The default, \tdEncoderParams\,M parameters and \tdEncoderGflop\,GFLOP for a typical star, is a starting point to grow
+from, not a choice: the size is settled by validation loss against stars seen, on the one-mode slice first. The default costs a
+fraction of the 2\,GFLOP a star assumed in Chapter~\ref{ch:a18_amortized}'s cost estimate, the largest rung about
+ten times it; even then, encoding each star once stays a small part of a catalogue's cost, which sampling dominates. Beyond the size, three places are meant to
+change if experiments ask: \code{token\_features} and \code{context\_features} (how values and context are presented)
+and the frequency range. What is deliberately not a handle: the block itself (pre-norm attention and MLP), the
+readout through the star token, and the absence of positional indices.
+
+\begin{decision}{the encoder (2026-11-14)}
+A standard pre-norm transformer over the epochs, with relative times as fixed random Fourier features (phases in
+float64), the star's absolute information as one star token whose final state is the summary, no positional index, and
+every size in \code{EncoderConfig}; inputs fixed at \tdMaxRows\ rows. Code: \code{amortized.\allowbreak{}encoder}.
+\emph{Why:} the core is the best-understood architecture there is, so what we learn is about our inputs; time
+translation of the oscillation is built in rather than learned; and growing the network is one line.
+\end{decision}

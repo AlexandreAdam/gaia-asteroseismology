@@ -79,6 +79,7 @@ Run the steps in order from the repo root:
 | `python studies/06_hierarchical_inference.py` | h02–h08: hierarchical fits, convergence, posteriors, calibration, scaling | ~1 h from scratch |
 | `python studies/11_drift_terms.py [--rerun]` | d01: per-star drift basis on study 07's drift doses; cache `data/drift_terms.pkl` | ~20 min on 18 cores |
 | `python studies/10_blend_terms.py [--rerun]` | b01: blend columns never, for flagged stars, or for every star (M5 Q4); cache `data/blend_terms.pkl` | ~30 min on 18 cores |
+| `python studies/19_training_data.py` | t01–t02: the epoch library's splits on the sky (held-out lunes), transits and rows per star, the training stars and prior; `notes/tables/encoder_sizes.tex` | ~1 min |
 | `python studies/09_noise_model.py [--rerun]` | n01: error-scale and outlier doses of study 07 with the M5 noise model; cache `data/noise_model.pkl` | ~1 h on 18 cores |
 | `python studies/08_likelihood_cost.py` | l01: cost of one likelihood evaluation and of the two-stage evaluation per star | ~5 s |
 | `python studies/07_misspecification.py [--rerun]` | q01–q09: misspecification and systematics (11 sets, 20 dose levels); cache `data/misspecification.pkl` | ~17 min on 18 cores |
