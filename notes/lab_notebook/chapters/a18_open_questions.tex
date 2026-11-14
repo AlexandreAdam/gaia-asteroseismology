@@ -82,7 +82,10 @@ model, against signal-to-noise, before and after the population fit sets the cla
 \section{Amortizing the per-star step with a neural network}\label{sec:a18_amortize}
 \emph{Raised 2026-11-14,} from study 18 (Chapter~\ref{ch:a17_profiling}): by today's method, $10^9$ stars cost about
 \eTwoBillionGpuA\ million A100-hours, or \eTwoBillionDaysAll\ days of every node we use, and \eTwoStoreBillion\,PB of grids.
-A network trained once on simulated light curves would make a star a forward pass.
+A network trained once on simulated light curves would make a star a forward pass. \emph{Decided the same day} (your
+call): amortization is required for the full catalogue; what stays open is how. The proposed design (DINGO as the
+template, Fourier-feature epoch tokens, a ratio estimator over classes and parameters, the exact likelihood as check and
+fallback) is in \code{design/\allowbreak{}M10\_simulation\_based\_inference.md}.
 
 \paragraph{Options.} (a) Neural posterior estimation per class, with the class probabilities from a classifier
 (neural evidence or model comparison). (b) Neural likelihood or ratio estimation, so the hierarchical fit keeps a

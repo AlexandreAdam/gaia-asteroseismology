@@ -105,7 +105,7 @@ might gain a factor of about two, and a cheaper method (a coarser grid, or impor
 in evaluations. Even a tenfold gain leaves $10^9$ stars at about a week of the whole cluster and a petabyte-scale
 output to compress: possible, but a dedicated campaign, not something to repeat for each change of the model.
 
-\paragraph{Amortizing instead (open).} A neural network trained once on simulated light curves (simulation-based
+\paragraph{Amortizing instead.} A neural network trained once on simulated light curves (simulation-based
 inference: a posterior, evidence or likelihood estimator) would replace the per-star optimisation by one forward pass.
 At about a millisecond per star (an assumption, to be measured), $10^9$ stars take some \eTwoAmortizedHours\ GPU hours,
 against millions; the cost moves to simulating the training set and training, paid once per model. The per-star grid
@@ -141,7 +141,7 @@ configuration's first call; longer stars cost more, as (a) shows.
   XLA at CUDA before each job activates the environment (runbook).
 \item \textbf{2026-11-14, M5d.4 measured} (PLAN Done log). Next, in order: calls of stars of similar length with fixed
   shapes (padding and recompiling); the CPU path at one process per core; the cost model in evaluations per node (M5d.5).
-\item \textbf{2026-11-14, amortization considered} (your note): at $10^9$ stars the per-star grid is a campaign of
-  millions of GPU-hours; a neural network trained on simulations is now a serious option (Chapter~\ref{ch:a16_open},
-  Sec.~\ref{sec:a18_amortize}).
+\item \textbf{2026-11-14, amortization required} (PLAN Decisions log): at $10^9$ stars the per-star grid is a campaign
+  of millions of GPU-hours; a network trained on simulations does the bulk, the per-star likelihood checks and backs it
+  up (\code{design/\allowbreak{}M10\_simulation\_based\_inference.md}; Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a18_amortize}).
 \end{itemize}
