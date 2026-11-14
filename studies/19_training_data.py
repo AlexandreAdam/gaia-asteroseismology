@@ -5,7 +5,8 @@ On the laptop, at the held-out run's split (``m10-heldout-v0``: split seed 2026,
 
   library   an epoch library of 20 000 sky positions (``simulation.epoch_library``), its split and its transits
   stars     4000 training stars, 1000 validation and 1000 test stars from the stream (``amortized.stream``), timed
-  encoder   the encoder's parameters and cost over a ladder of sizes (``amortized.encoder``)
+  encoder   the encoder's parameters and cost over a ladder of sizes (``amortized.encoder``), and the flow head's
+            parameters (``amortized.flow``)
 
 Writes figures t01 (the sky: splits, transits per position, rows per star) and t02 (the stars: one star's tokens,
 the training prior's θ, the context), the table ``notes/tables/encoder_sizes.tex``, and the numbers ``td…``.
@@ -27,6 +28,8 @@ from gaia_asteroseismology.amortized.encoder import (
     flops_per_star,
     n_parameters,
 )
+from gaia_asteroseismology.amortized.flow import HeadConfig
+from gaia_asteroseismology.amortized.posterior import build_posterior, parameter_counts
 from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
 from gaia_asteroseismology.simulation.epoch_library import (
     SPLITS,
@@ -205,6 +208,8 @@ def numbers(library, library_seconds, stars, seconds):
         "tdBytesPosition": f"{(library.t.nbytes + library.fov.nbytes + library.psi.nbytes) / N_POSITIONS:.0f}",
         "tdEncoderParams": f"{n_parameters(StarEncoder(default, jax.random.PRNGKey(0))) / 1e6:.2f}",
         "tdEncoderGflop": f"{flops_per_star(default, 225) / 1e9:.2f}",
+        "tdHeadParams": f"{parameter_counts(build_posterior())['head'] / 1e6:.2f}",
+        "tdHeadWidth": str(HeadConfig().width),
     }
     support.replace_numbers("td", num)
     return num

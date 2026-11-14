@@ -1502,10 +1502,12 @@
  "tdRowsHigh": "489",
  "tdRowsMax": "630",
  "tdMaxRows": "1024",
- "tdMsPosition": "1.8",
- "tdMsStar": "0.52",
- "tdStarsPerSecond": "1\\,923",
+ "tdMsPosition": "1.9",
+ "tdMsStar": "0.54",
+ "tdStarsPerSecond": "1\\,838",
  "tdBytesPosition": "1642",
  "tdEncoderParams": "0.84",
- "tdEncoderGflop": "0.47"
+ "tdEncoderGflop": "0.47",
+ "tdHeadParams": "1.39",
+ "tdHeadWidth": "256"
 }

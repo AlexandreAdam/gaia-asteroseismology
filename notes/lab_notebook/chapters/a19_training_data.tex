@@ -1,4 +1,4 @@
-\chapter{The training data and the star encoder (study 19)}\label{ch:a19_training}
+\chapter{The training data and the posterior network (study 19)}\label{ch:a19_training}
 
 What the amortized pipeline of Chapter~\ref{ch:a18_amortized} trains on, how its held-out sets are defined, and the
 network that reads a star: study 19 (\code{studies/\allowbreak{}19\_training\_data.py}), tasks M10.3 and M10.4.
@@ -102,7 +102,7 @@ some, so the start time does carry information about sampling, which is why it r
 \node[net, right=of c] (uc) {\code{context\_features}\\ $\to$ MLP $+\,e_{\rm star}$};
 \coordinate (m) at ($(four.east)!0.5!(u.east)$);
 \node[net, right=10mm of m] (emb) {linear\\ $\to\mathbb R^D$};
-\node[box, right=18mm of emb, minimum height=30mm, text width=34mm] (tf) {$L$ blocks, pre-norm:\\[2pt]
+\node[box, right=14mm of emb, minimum height=30mm, text width=30mm] (tf) {$L$ blocks, pre-norm:\\[2pt]
   $h \mathrel{+}= \mathrm{MHA}_H(\mathrm{LN}\,h)$\\ $h \mathrel{+}= \mathrm{MLP}_{rD}(\mathrm{LN}\,h)$\\[2pt]
   padding masked};
 \node[net, right=10mm of tf] (out) {LN, linear\\ $z\in\mathbb R^S$};
@@ -189,4 +189,83 @@ float64), the star's absolute information as one star token whose final state is
 every size in \code{EncoderConfig}; inputs fixed at \tdMaxRows\ rows. Code: \code{amortized.\allowbreak{}encoder}.
 \emph{Why:} the core is the best-understood architecture there is, so what we learn is about our inputs; time
 translation of the oscillation is built in rather than learned; and growing the network is one line.
+\end{decision}
+
+\section{The flow-matching head}\label{sec:a19_head}
+The head turns the summary $z$ into draws from the star's posterior, $q(\theta\mid z)$
+(\code{amortized.\allowbreak{}flow}); with the encoder it forms one model trained end to end
+(\code{amortized.\allowbreak{}posterior}). Like the encoder, its core is standard; what is ours is the coordinates it
+works in.
+
+\paragraph{Coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$, fixed from the training
+prior so that the prior is of order one in each:
+\begin{center}\small
+\begin{tabular}{l l l}
+\toprule
+parameter & coordinate $\phi$ & under the training prior \\
+\midrule
+amplitude $A$ & $(\log_{10}A-m_A)/h_A$ & uniform on $[-1,1]$ \\
+frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & uniform on $[-1,1]$ \\
+linewidth $\Gamma$ & $(\log_{10}Q-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & uniform on $[-1,1]$ \\
+shape $s$ & $\mathrm{logit}(s)/1.8$ & close to a unit logistic \\
+$\Delta\nu$ factor $c$ & $(\log_{10}c-\mu_c)/3s_c$ & normal, within $[-1,1]$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+with $m$, $h$ the centre and half-width of each log-uniform range. The linewidth enters as the coherence $Q$, the
+quantity the classes are defined by (A18), so the map is triangular and $\log|\partial\phi/\partial\theta|$ is a sum of
+one-dimensional terms; densities in $\phi$ and in $\theta$ differ by it. Which parameters are inferred is a choice: the
+one-mode slice infers $(A,\nu_c,\Gamma)$, the whole template all five.
+
+\paragraph{Training: flow matching.} For a training star with $\phi_1=T(\theta)$ and summary $z$, and noise
+$\phi_0\sim\mathcal N(0,I)$, the straight path $\phi_t=(1-t)\phi_0+t\phi_1$ has velocity $\phi_1-\phi_0$. The head
+$v(\phi_t,t,z)$ is fitted by regression,
+\[
+\mathcal L=\mathbb E_{t\sim U(0,1),\,\phi_0,\,(\phi_1,z)}\bigl\|v(\phi_t,t,z)-(\phi_1-\phi_0)\bigr\|^2,
+\]
+whose minimizer carries $\mathcal N(0,I)$ to the posterior $p(\phi\mid z)$ along $\dd\phi/\dd t=v$ (Lipman et~al.\ 2023).
+The encoder and the head are trained together on this loss; each star's $z$, the expensive part, is reused for $K$ draws
+of $(t,\phi_0)$. \emph{Sampling} integrates the ODE from $t=0$ to 1 with $N$ fixed steps of Heun's method; \emph{the
+density}, needed only for importance sampling (A18), integrates it backwards with the change of variables,
+$\log q(\phi_1\mid z)=\log\mathcal N(\phi_0;0,I)-\int_0^1\nabla\!\cdot v\,\dd t$, the divergence computed exactly
+(at most five dimensions).
+
+\paragraph{The network.} The input $\phi_t$ and the condition $c=[z,\ \text{Fourier features of }t]$ are each mapped to
+width $W$ and added; then $R$ residual blocks, each a layer norm, a modulation by the condition,
+$x\leftarrow x\,(1+\gamma(c))+\beta(c)$ (FiLM), and an MLP of width $rW$; then a layer norm and a linear map to the $d$
+velocities. The modulations and the output layer start at zero, so a fresh head is $v=0$, whose posterior is the
+standard normal in $\phi$: roughly the prior (a test checks the density). The population parameters $\Lambda$ will join
+the condition $c$ once the hyperprior exists (A18); nothing else changes. At width \tdHeadWidth\ the head has
+\tdHeadParams\,M parameters, about as many as the default encoder; its cost per evaluation is tiny next to the
+encoder's, since it sees one vector, not hundreds of tokens.
+
+\paragraph{The handles} are \code{HeadConfig}, beside \code{EncoderConfig}:
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+handle & symbol & default & what it changes \\
+\midrule
+\code{parameters} & & $(A,\nu_c,\Gamma)$ & what is inferred (\code{ONE\_MODE} or \code{TEMPLATE}) \\
+\code{width} & $W$ & \tdHeadWidth & width of the residual stream \\
+\code{blocks} & $R$ & 4 & residual blocks \\
+\code{mlp\_ratio} & $r$ & 2 & width of each block's MLP, $rW$ \\
+\code{time\_frequencies} & & 16 & Fourier features of the flow time \\
+\code{samples\_per\_star} & $K$ & 4 & draws of $(t,\phi_0)$ per star in the loss \\
+\bottomrule
+\end{tabularx}
+\end{center}
+and, at use, the number of ODE steps $N$ (32 by default), traded against accuracy when sampling.
+
+\paragraph{A check on a known answer.} Trained alone on a conditional Gaussian in two dimensions,
+$\phi\mid z\sim\mathcal N(Mz,LL^\top)$, for 1500 steps (seconds on a laptop), the head's samples recover the mean and
+covariance and its density the Gaussian's (median difference below 0.1 nat; a test,
+\code{tests/\allowbreak{}test\_flow.py}). With the encoder in front, the first real check is the one-mode slice
+against E3's grids (M10.5).
+
+\begin{decision}{the flow-matching head (2026-11-14)}
+Conditional flow matching on the straight path, in coordinates standardized from the training prior ($\log A$,
+$\log\nu_c$, $\log Q$, $\mathrm{logit}\,s$, $\log c$), a residual MLP with FiLM conditioning on $[z,t]$ that starts at
+$v=0$, Heun sampling, and the exact divergence for densities; trained end to end with the encoder; sizes in
+\code{HeadConfig}. \emph{Why:} the standard recipe of current flow models, stable to train, expressive for multimodal
+posteriors (aliases); coordinates in which the prior is flat and of order one make the regression well conditioned.
 \end{decision}

@@ -56,4 +56,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: M10.4 starts with the encoder (JAX, equinox, optax; your call). The core is a standard pre-norm transformer
   with size handles (width, depth, heads, MLP ratio); only the inputs are specific: relative time by fixed random
   Fourier features, absolute information (t₀, star properties, sky) as one star token read out as the summary. Input
-  size fixed in advance at 1024 rows (DR4's nominal sampling gives at most ~760).
+  size fixed in advance at 1024 rows (DR4's nominal sampling gives at most ~950, study 19).
+- 2026-11-14: the flow-matching head: straight-path conditional flow matching in prior-standardized coordinates
+  (the linewidth as log Q), FiLM residual MLP on [z, t], zero-initialized; trained end to end with the encoder. Λ joins
+  the condition when the hyperprior exists. optax (and its absl-py, toolz, chex) waits for the training loop.
