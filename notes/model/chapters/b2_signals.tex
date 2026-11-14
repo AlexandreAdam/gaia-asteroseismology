@@ -284,6 +284,31 @@ Within the one-mode model there is no overlap between classes left: coherent, st
 are posterior labels. Where the likelihoods of two classes agree, $P(k\mid y)$ is set by the priors and the
 $\pi_k$, and the decision is flagged as prior-dominated (DP12).
 
+\section{One family: the nested template}\label{sec:nested}
+The amortized pipeline (lab notebook, Chapter~\ref{A-ch:a18_amortized}) replaces the classes by one family whose
+regions they are. Its central mode has natural frequency $\nu_c$ and linewidth $\Gamma$ ($Q=\nu_c/\Gamma$); the
+template's side modes and granulation grow with a shape $s\in[0,1]$:
+\begin{equation}
+K_\theta=k\big(\tau;\,\sigma,\nu_c,\Gamma\big)+\sum_{j=\pm1}k\big(\tau;\,0.7\,s\,\sigma,\ \nu_c+j\,c\,\Delta\nu_{\rm SR}(\nu_c),
+\ \Gamma_j\big)+k\big(\tau;\,0.5\,s\,\sigma,\ b_1/\sqrt2,\ \sqrt2\,b_1\big),\qquad
+\sigma=\frac{A}{\sqrt{1+2(0.7s)^2+(0.5s)^2}},
+\label{eq:nested}
+\end{equation}
+with the side modes sharing the central mode's $Q$, as in the template, and $A$ the total rms of the signal.
+Parameters $\theta=(\nu_c,\Gamma,s,c)$ and $A$. Its slices are the classes exactly: $s=0$ is one mode
+(Eq.~\ref{eq:mode}) at $\nu=\sqrt{\nu_c^2-\Gamma^2/4}$, $s=1$ the solar-like template at $\numax=\nu_c$, and
+``constant'' the region where $A$ is too small to detect (\code{stars.solar\_like.nested\_template\_modes};
+the kernel \code{signal\_models.NestedTemplate}, the simulator's \code{waveforms.NestedTemplateSignal}; both
+slices are tested to $10^{-12}$). The total rms $A$ separates how much signal from what shape, and $c$ matters
+only when $s>0$.
+
+\paragraph{The training prior} (\code{simulation/\allowbreak{}template\_prior.py}) is broad by design, to contain
+every population fitted later: $A$ log-uniform on $[10^{-5},0.3]$ (far below Gaia's noise), $1/\nu_c$ log-uniform
+on $[2,1000]$\,d, $Q$ log-uniform on $[\tfrac12,10^4]$ (red noise to nearly coherent), $s$ uniform on $[0,1]$,
+$\log_{10}c\sim\N(-0.043,\,0.05^2)$ clipped at three standard deviations, so that every side mode sits at a
+positive frequency. It does not yet depend on the star; the population-synthesis prior will tie it to $L$,
+$T_{\rm eff}$ and the Galaxy.
+
 
 
 \section{What the simulator draws}\label{sec:simdraws}

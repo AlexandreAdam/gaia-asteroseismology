@@ -41,3 +41,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: the prior as three distributions from a population-synthesis simulator (Galaxy, evolution through the
   TP-AGB phase, the map to the template, Gaia's observing, selection); selection as a step of the simulator, with the
   check that it does not depend on the light curve; M10.1 split into a, b, c (PLAN).
+- 2026-11-14: M10.1a done: the nested template in `stars.solar_like`, its JAX kernel, the simulator's signal and the
+  training prior; its s = 0 and s = 1 slices equal today's one-mode and solar-like kernels to 1e-12 (tests). The central
+  mode is parametrised by its natural frequency ν_c (= νmax at s = 1); the one-mode slice is at ν = √(ν_c² − Γ²/4).

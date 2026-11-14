@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M10.1a, the nested-template sampler, then M10.1b, the population-synthesis prior (the critical path) and M10.1c, the selection with its check (lab notebook A18, the first paper's plan, 2026-11-14): the first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026. In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
+- **Next task:** M10.1b, the population-synthesis prior (the critical path), then M10.1c, the selection with its check; M10.1a done (the nested template: `stars.solar_like.nested_template_modes`, `signal_models.NestedTemplate`, `waveforms.NestedTemplateSignal`, `simulation.template_prior.TemplatePrior`; slices equal today's kernels to 1e-12). The first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -490,7 +490,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 - **M10 Simulation-based inference** (the design: lab notebook, Chapter A18 "Amortized inference: the design", proposed 2026-11-14; pointer and log in [design/M10_simulation_based_inference.md](design/M10_simulation_based_inference.md); amortization is required for the full catalogue, your call): vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
   The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14), to DR4 on December 2, 2026:
   - [ ] M10.1 **The simulator** (the gate; lab notebook A18, "The prior" and "Selection"), in three parts:
-    - [ ] M10.1a **The nested-template sampler** in `simulation/`: θ = (A, ν_c, Γ, s, c) given the star, s continuous in
+    - [x] M10.1a (done 2026-11-14) **The nested-template sampler** in `simulation/`: θ = (A, ν_c, Γ, s, c) given the star, s continuous in
       [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's one-mode
       and solar-like kernels (test).
     - [ ] M10.1b **The population-synthesis prior** π_train (the critical path, most of the physics judgement): a Galaxy
@@ -683,6 +683,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 (A18): time encoded as a start time (star context) plus relative epoch times (Fourier features); bad epochs as a per-token flag | (this commit) |
 | 2026-11-14 | M10 the first paper's plan (lab notebook A18): amortized first paper, the classical pipeline as reference and fallback; the critical path and timeline to DR4; tasks M10.1–M10.7; M5d.4 ticked (study 18) | (this commit) |
 | 2026-11-14 | M10 (A18): the prior as three distributions (training prior, population model, hyperprior) from a population-synthesis simulator; selection as a step of the simulator (the population head learns the selected likelihood; the debiasing still needs α(Λ) by simulation); when the selection depends on the light curve (TP-AGB: mean shifts, scatter-based flags) and the check; M10.1 split into a (template sampler), b (population-synthesis prior), c (selection) | (this commit) |
+| 2026-11-14 | M10.1a the nested template: `stars.solar_like.nested_template_modes` (central mode ν_c, Γ; side modes and granulation grown by s; total rms A), the JAX kernel `signal_models.NestedTemplate` (in `MODELS`), the simulator's `waveforms.NestedTemplateSignal`, the training prior `simulation.template_prior.TemplatePrior` (A log-uniform 1e-5–0.3, 1/ν_c 2–1000 d, Q ½–1e4, s uniform, log c clipped at 3σ: every draw valid); s = 0 equals the one-mode kernel and s = 1 the solar-like kernel to 1e-12 in JAX and celerite (tests); model book B2 "One family: the nested template" | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

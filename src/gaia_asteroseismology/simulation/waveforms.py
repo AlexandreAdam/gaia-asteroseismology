@@ -33,6 +33,14 @@ Kept only to test the model under misspecification (``MISSPECIFIED_CLASSES``):
                    A sin(2π ν t + φ) (a long secondary period)
 =================  =========================================================================
 
+Not a class, the signal of the amortized design (lab notebook A18; ``NestedTemplateSignal``):
+
+=====================  =====================================================================
+``nested_template``    the nested template of ``stars.solar_like``: a central mode (ν_c, Γ) whose
+                       side modes and granulation grow with the shape s ∈ [0, 1], total rms A;
+                       s = 0 is the ``mode`` class at ν = √(ν_c² − Γ²/4), s = 1 ``solar_like``
+=====================  =====================================================================
+
 GP classes are exact draws (``light_curves.draw_light_curve``) at the distinct times, so rows of
 one transit share one value of s. Their variance is k(0) = Σ_m σ_m².
 
@@ -72,7 +80,12 @@ import numpy as np
 from celerite2 import terms
 
 from ..conventions import one_sided_psd
-from ..stars.solar_like import SolarLikeStar
+from ..stars.solar_like import (
+    SolarLikeStar,
+    large_separation,
+    nested_template_modes,
+    nested_template_variance,
+)
 from ..stars.star_model import GRANULATION_Q, SHOMode, kernel_from_modes
 from .light_curves import draw_light_curve
 
@@ -331,3 +344,56 @@ class ConstantSignal:
 
     def truth(self) -> dict:
         return _common(self.variability_class, _check_ratio(self.band_ratio), amplitude=0.0)
+
+
+@dataclass(frozen=True)
+class NestedTemplateSignal(_GaussianProcess):
+    """The nested template (module docstring): total rms A, central mode (ν_c, Γ), shape s, Δν factor c."""
+
+    amplitude: float
+    frequency: float
+    linewidth: float
+    shape: float
+    dnu_factor: float = 1.0
+    band_ratio: tuple = PULSATION_BAND_RATIO
+    variability_class: str = field(default="nested_template", init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "band_ratio", _check_ratio(self.band_ratio))
+        for name in ("amplitude", "frequency", "linewidth", "shape", "dnu_factor"):
+            object.__setattr__(self, name, float(getattr(self, name)))
+        if not (self.amplitude >= 0 and self.linewidth > 0 and self.frequency >= self.linewidth / 2
+                and 0 <= self.shape <= 1 and self.dnu_factor > 0):
+            raise ValueError(f"need A ≥ 0, Γ > 0, ν_c ≥ Γ/2, 0 ≤ s ≤ 1, c > 0; got {self}")
+        if self.shape > 0 and self.frequency - self.dnu_factor * large_separation(self.frequency) <= 0:
+            raise ValueError(f"a side mode would sit at a non-positive frequency: {self}")
+
+    def kernel_terms(self):
+        """The template's SHO terms, those of zero amplitude left out (s = 0: the central mode alone)."""
+        sig, nu0, q = nested_template_modes(self.frequency, self.linewidth, self.amplitude, self.shape,
+                                            self.dnu_factor)
+        kept = tuple(SHOMode(s, 1.0 / f, qq) for s, f, qq in zip(sig, nu0, q, strict=True) if s > 0)
+        return kept or (SHOMode(0.0, 1.0 / self.frequency, self.frequency / self.linewidth),)
+
+    @property
+    def variance(self) -> float:
+        return self.amplitude**2
+
+    @property
+    def params(self):
+        return dict(amplitude=self.amplitude, frequency=self.frequency, linewidth=self.linewidth,
+                    shape=self.shape, dnu_factor=self.dnu_factor)
+
+    def draw(self, t, band, rng) -> np.ndarray:
+        if self.amplitude == 0:
+            return np.zeros(np.shape(t), float)
+        return _scale(_draw_gp(self, t, rng), band, self.band_ratio)
+
+    def truth(self) -> dict:
+        central = SHOMode(self.amplitude / nested_template_variance(self.shape) ** 0.5, 1.0 / self.frequency,
+                          self.frequency / self.linewidth)
+        return {**_common(self.variability_class, self.band_ratio, numax=self.frequency,
+                          dnu=self.dnu_factor * large_separation(self.frequency), amplitude=central.sigma,
+                          mode=central),
+                "nested_template_total_rms": self.amplitude, "nested_template_shape": self.shape,
+                "nested_template_dnu_factor": self.dnu_factor}

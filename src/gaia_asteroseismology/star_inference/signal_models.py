@@ -26,6 +26,13 @@ function here is JAX (``jit``, ``vmap``, ``grad``); ``valid`` is for building gr
   (Q = 1/√2, knee b₁(νmax), rms r_gran σ). It is parametrised by the central mode's linewidth
   Γ = νmax / Q, so that its prior reads in the same units as the one-mode class; with a shared Q the
   side modes' linewidths scale with their frequencies, exactly as the simulator draws them.
+* **nested_template** (not one of the classes the evidences compare; the amortized design, lab notebook
+  A18): θ = (ν_c, Γ, s, c) with σ the *total* rms A, the terms of ``stars.solar_like.nested_template_modes``:
+  a central mode of natural frequency ν_c and linewidth Γ, side modes and granulation grown by the shape
+  s ∈ [0, 1]. s = 0 is the one-mode kernel at ν = √(ν_c² − Γ²/4); s = 1 the solar-like kernel at
+  νmax = ν_c with central rms A / √(1 + 2 r_side² + r_gran²). Every term is kept at every s (zero
+  amplitudes), so the kernel has one structure under ``jit``; side-mode frequencies are floored at Γ_coh,
+  harmless where their amplitude is 0 and excluded by ``valid`` where it is not.
 
 Symbols
 -------
@@ -40,6 +47,7 @@ code                math        meaning
 ``variance_per_sigma2``  k(0)/σ²  total variance of the signal per σ²
 ``ratio``           r_b         band ratios of the signal (G, BP, RP)
 ``COHERENT_LINEWIDTH``  Γ_coh   the linewidth that stands for Γ = 0 [d⁻¹]
+``shape``           s           the nested template's shape, 0 (one mode) … 1 (solar-like)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B2, "One mode" and "The classes the model compares"; Chapter B4, "JAX".
@@ -53,7 +61,7 @@ import jax.numpy as jnp
 import numpy as np
 from tinygp.kernels import quasisep
 
-from ..stars.solar_like import large_separation, template_modes
+from ..stars.solar_like import large_separation, nested_template_modes, template_modes
 from ..stars.star_model import pole_to_sho
 from .marginal_likelihood import DiagonalSolver, Solver
 from .multiband import MultibandSolver, transit_index
@@ -144,7 +152,38 @@ class SolarLike:
                     and numax - self.n_side * dnu_factor * large_separation(numax) > 0)
 
 
-MODELS = {m.name: m for m in (Constant(), OneMode(), SolarLike())}
+@dataclass(frozen=True)
+class NestedTemplate:
+    """The nested template, θ = (ν_c, Γ, s, c), σ its total rms A (module docstring)."""
+
+    side_amp: float = 0.7
+    gran_amp: float = 0.5
+    n_side: int = 1
+    name: str = "nested_template"
+    parameters: tuple = ("frequency", "linewidth", "shape", "dnu_factor")
+    variance_per_sigma2: float = 1.0
+
+    def kernel(self, theta, sigma):
+        nu_c, linewidth, shape, dnu_factor = (jnp.asarray(x, float) for x in theta)
+        gamma = jnp.maximum(linewidth, COHERENT_LINEWIDTH)
+        sig, nu0, q = nested_template_modes(nu_c, gamma, sigma, shape, dnu_factor, self.side_amp,
+                                            self.gran_amp, self.n_side)
+        terms = [sho_term(s, jnp.maximum(f, COHERENT_LINEWIDTH), qq) for s, f, qq in
+                 zip(sig, nu0, q, strict=True)]
+        k = terms[0]
+        for t in terms[1:]:
+            k = k + t
+        return k
+
+    def valid(self, theta) -> bool:
+        """Γ > 0, ν_c ≥ Γ/2 (Q ≥ ½), 0 ≤ s ≤ 1, c > 0; and every side mode at a positive frequency if s > 0."""
+        nu_c, linewidth, shape, dnu_factor = theta
+        if not (linewidth > 0 and nu_c >= linewidth / 2 and 0 <= shape <= 1 and dnu_factor > 0):
+            return False
+        return bool(shape == 0 or nu_c - self.n_side * dnu_factor * large_separation(nu_c) > 0)
+
+
+MODELS = {m.name: m for m in (Constant(), OneMode(), SolarLike(), NestedTemplate())}
 """The model's classes by name, the names of ``simulation.waveforms.CLASSES``."""
 
 
