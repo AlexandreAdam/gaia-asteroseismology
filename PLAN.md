@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E2 again, on A100 80 GB only (your go on the sweep): its first run mixed 20 GB MIG slices and 80 GB A100s under `-C a100`, so speeds were confounded; memory (0.7–1 MiB per cell in flight), recompiling (25–34 s per call) and rows (1.5–2× from ~210 to ~450) came out clearly. Then M5d.5 the cost model, before M5b.0 runs at scale. E0 and E1 passed (lab notebook A16). Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** E2 on the cluster (your go; planned: `studies/18_profiling.py` as `e2-profiling-80gb`, 12 jobs, 18 tasks: the GPU sweep on A100 80 GB and H100 80 GB, an H100 environment check, one whole genoa, icelake and rome node each; worst case 13 GPU-hours, expected about 2). Our nodes: A100 80 GB and H100 80 GB GPUs, not the H200s, plus the CPU nodes as a second pool (`design/cluster_resources.md`). Then M5d.5 the cost model, before M5b.0 runs at scale. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -555,6 +555,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-11 | Documentation first (M6, two tracks), then compute infrastructure (M5d: jobs, profiling, a cost model, trade-offs), before M5b.0 runs at scale | Your review: the notes are organised by topic and mix explanation with history, hard to follow; a 1000-star end-to-end run would take 6+ hours here, so jobs, GPUs and a cost model come before heavy runs |
 | 2026-11-12 | The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under `software_root` and check its commit; `plan` is offline | Your call. Our stopgaps went around autoslurm, `plan` probed rusty over SSH through autoslurm's profile resolution, and with autoslurm's two roots (MVP7.0c) the snapshots would have landed on ceph |
 | 2026-11-12 | One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; `plan` warns about unpushed code | Your call: maintaining several code versions at once is not wanted, only the home directory has internet so the checkout is pulled before submitting, and there is a single environment |
+| 2026-11-13 | Our compute: the A100 80 GB SXM4 (`-C a100-80gb`) and H100 80 GB PCIe (`-C h100-80gb`) GPU nodes, not the H200s; and the genoa, icelake and rome CPU nodes as a second pool | Your call: these suit the work; the CPU fleet (1288 nodes) is roughly ten times the GPU fleet in aggregate at today's speeds, so a deluge of stars is split between the pools by the cost model |
 | 2026-11-13 | The reference flux of a band is the interpolated error-weighted median (`reference_flux`), not the row that crosses half the weight | E1 found the evidences of 3 of 40 stars 0.016 nats apart between two copies of one set equal to rounding: the median picked a neighbouring row (a step function of the data). Interpolating keeps its robustness and makes it continuous; a mean would not be robust (lab notebook A16) |
 
 ## Done log
@@ -641,6 +642,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.4 E2 widened (your review: E1's GPU peak was 0.5 GiB of ~60): chunk sweep C = 256–16384 at B = 10 (4×–256× E1's working set), a joint B = 40, C = 1024; out of memory is recorded (`"oom": true`), not a failure, so the summary still runs; worst case 9 GPU-hours | (this commit) |
 | 2026-11-13 | M5d.2 concurrency policy (your call): arrays uncapped; at most 50 jobs (Slurm submissions) per bundle, enforced by `bundle` and `submit` (`MAX_JOBS`); CLAUDE.md, D10, `cluster_resources.md` | (this commit) |
 | 2026-11-13 | M5d.4 E2 first run read: 9 GPU configurations done, CPU baseline timed out; `-C a100` mixed MIG slices (7 tasks) and 80 GB A100s (2), so speeds are confounded; memory ~0.7–1 MiB per cell in flight, every call compiles (25–34 s), rows drive cost; `-C a100-80gb` everywhere, `device_kind` recorded, profiles saved after every call | (this commit) |
+| 2026-11-13 | M5d.4 E2 rewritten (`e2-profiling-80gb`): the GPU sweep on A100 80 GB and H100 80 GB, an H100 environment check, `profile-workers` (the CPU path on a whole node, one star per process) on genoa, icelake and rome; capacity of both pools in `design/cluster_resources.md` | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

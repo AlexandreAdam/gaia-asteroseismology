@@ -17,6 +17,16 @@ memory (XLA's ``RESOURCE_EXHAUSTED``) is a result, not a failure: it is recorded
 configuration stops there, so a sweep that looks for the memory limit still completes. Writes ``<index>.json`` in
 the stage directory.
 
+``profile-workers --lightcurves-stage set --n-stars S [--workers W]``: the CPU path on a whole node, as study 17 ran
+it: the first S stars of the set, one star per process, W processes at a time (default half the task's cores: each
+uses about 1.7 cores, with JAX's intra-op threads off), each star on its own (no batching). Records the wall time T,
+the seconds of each star, and the node's throughput
+
+    stars per hour per node = 3600 · S / T,
+
+with the CPU model, the cores and the host. S ≈ 2W measures a full node twice over (the processes' compiling is
+paid once per process, in the first wave). Writes ``<index>.json``.
+
 ``profile-summary --stages batches,chunks,cpu``: every ``<index>.json`` of those stages into ``profiles.json``,
 the input of the cost model (M5d.5).
 
@@ -31,6 +41,9 @@ code                math        meaning
 ``t``               t           seconds of one call
 ``t_compile``       t_compile   seconds JAX spent compiling in that call
 ``quantum``         —           rows are padded to a multiple of it
+``workers``         W           processes at a time on a CPU node (one star each)
+``n_stars``         S           stars timed on a CPU node
+``wall_seconds``    T           wall time of the S stars on the node
 ==================  ==========  ===============================================================
 
 Reference: design/M5d_compute.md, D6 and experiment E2; the model and the code (notes/model), Chapter B7,
@@ -39,6 +52,9 @@ Reference: design/M5d_compute.md, D6 and experiment E2; the model and the code (
 from __future__ import annotations
 
 import json
+import os
+import platform
+import socket
 import time
 
 import numpy as np
@@ -133,6 +149,59 @@ def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", 
     return {"batch": batch, "chunk": chunk, "oom": out["oom"], "device_kind": out["device_kind"],
             "seconds_per_star_last": last["seconds_per_star"],
             "compile_seconds_last": last["compile_seconds"], "device_peak_bytes": out["device_peak_bytes"]}
+
+
+def cpu_model() -> str:
+    """The CPU's model name (Linux: /proc/cpuinfo), else what ``platform`` knows."""
+    try:
+        for line in open("/proc/cpuinfo"):
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def task_cores() -> int:
+    """The cores this task may use: Slurm's allocation, else the machine's."""
+    given = os.environ.get("SLURM_CPUS_PER_TASK")
+    return int(given) if given else (os.cpu_count() or 1)
+
+
+@task("profile-workers")
+def profile_workers(ctx, lightcurves_stage: str = "set", n_stars: int = 0, workers: int = 0, coarse: bool = False):
+    """Time the CPU path on a whole node: one star per process, many processes at a time."""
+    from ..observations.hdf5_files import read_lightcurves
+    from ..population_inference.evidence_priors import PopulationPriors
+    from ..star_inference.evidence_pipeline import analyse_set
+    from .diagnostics import SMALL_GRID
+    if n_stars < 1:
+        raise ValueError("profile-workers needs --n-stars ≥ 1")
+    cores = task_cores()
+    workers = workers or max(1, cores // 2)
+    # One thread per process (study 17): the processes, not JAX's threads, fill the node. Spawned workers read these
+    # when they import JAX; the parent's own JAX is already set up and is not used for the stars.
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["XLA_FLAGS"] = "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+    lcf = read_lightcurves(ctx.stage_dir(lightcurves_stage) / LIGHTCURVES, stars=slice(0, n_stars))
+    t0 = time.time()
+    results = analyse_set(list(lcf.lightcurves), list(lcf.sources), PopulationPriors(),
+                          grid=SMALL_GRID if coarse else None, workers=workers)
+    wall = time.time() - t0
+    seconds = [r.seconds for r in results if r.status == "ok"]
+    statuses: dict[str, int] = {}
+    for r in results:
+        statuses[r.status.split(":")[0]] = statuses.get(r.status.split(":")[0], 0) + 1
+    out = {"stage": ctx.stage, "index": ctx.index, "mode": "workers", "backend": "cpu", "device_kind": cpu_model(),
+           "host": socket.gethostname(), "cores": cores, "workers": workers, "n_stars": len(results),
+           "wall_seconds": wall, "stars_per_hour_node": 3600 * len(results) / wall,
+           "seconds_per_star_median": float(np.median(seconds)) if seconds else None,
+           "seconds_per_star_max": float(np.max(seconds)) if seconds else None,
+           "rows_median": float(np.median([r.n_rows for r in results])), "status": statuses,
+           "code_id": provenance.code_id(), "host_peak_bytes": provenance.peak_memory_bytes()}
+    write_json(ctx.output_dir / f"{ctx.index}.json", out)
+    return {"workers": workers, "stars_per_hour_node": out["stars_per_hour_node"],
+            "seconds_per_star_median": out["seconds_per_star_median"]}
 
 
 @task("profile-summary")

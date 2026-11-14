@@ -167,7 +167,7 @@ margin, memory, GPU). Every heavy study prints its estimate before it runs and n
 **D8. Trade-offs** (M5d.5): Pareto plots of accuracy against cost for the grid resolutions, the compressions
 and the integrators, on the same runs, to choose the configurations of M5b.0 and DR4.
 
-**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) for production-size runs; A100 80 GB (`-p gpu -C a100-80gb`; `-C a100` also matches 20 GB MIG slices, 2026-11-13) for test and development jobs
+**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). *Revised 2026-11-13 (your call):* our GPUs are the A100 80 GB SXM4 (`-C a100-80gb`) and H100 80 GB PCIe (`-C h100-80gb`) nodes, not the H200s, and the genoa, icelake and rome CPU nodes join as a second pool (`cluster_resources.md`). Before that: H200 (`-p gpuxl -C h200`) for production-size runs; A100 80 GB (`-p gpu -C a100-80gb`; `-C a100` also matches 20 GB MIG slices, 2026-11-13) for test and development jobs
 (revised 2026-11-12, your call; the code is profiled on H200s before production). While developing: one
 node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
 run has been profiled. *Revised 2026-11-13 (your call):* no cap on concurrent array tasks; at most 50 jobs (Slurm
@@ -367,3 +367,9 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   rewritten after every call, so a timeout keeps what finished. To do: rerun E2 on 80 GB A100s (a new run name: the
   constraint is not in the stage hash, so the old done markers would skip it), a cheaper CPU baseline, fixed cell
   shapes against recompiling.
+- 2026-11-13: our nodes (your call): A100 80 GB SXM4 and H100 80 GB PCIe GPUs, not the H200s; and the CPU nodes
+  (genoa 432 × 96 cores, icelake 216 × 64, rome 640 × 128) as a second pool, roughly ten times the GPU fleet in
+  aggregate at today's speeds. E2 rewritten as `e2-profiling-80gb`: the same GPU sweep on both GPUs (B = 10, 20, 40 at
+  C = 256; C = 1024, 4096 at B = 10; B = 40, C = 1024), an H100 environment check the H100 stages wait on, and one
+  whole node of each CPU type running the CPU path (`profile-workers`: one star per process, half the cores' worth,
+  2 waves); a set of 160 stars.
