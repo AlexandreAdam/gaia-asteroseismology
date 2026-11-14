@@ -28,3 +28,8 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   advantage came from point masses; the two reweightings separated (another prior: free; the network's correction:
   exact likelihood, subsets only); costs estimated per step; score models, NRE and discrete flows under alternatives.
 - 2026-11-14: moved into the lab notebook as Chapter A18 (your request); this file keeps the pointer and the log.
+- 2026-11-14: A18 gains the requirement that decides the design (a bias below the statistical error at N stars needs
+  per-star errors below ~1/√N of a star's information, so the population fit must admit an exact, unbiased correction;
+  no EM over approximate posteriors; population quantities only from the population fit), the subsample size from
+  measured residuals (N s²/n F̄), the flow conditioned on Λ (LoRA once at Λ̂ as fallback), the exact subsample's own
+  accuracy, selection's precision, and what is guaranteed and what is not (misspecification).

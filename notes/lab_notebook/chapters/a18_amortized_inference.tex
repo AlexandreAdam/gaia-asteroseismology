@@ -21,6 +21,37 @@ sampling with the exact likelihood corrects it, and the population is inferred f
 in Gaia's irregular, sky-dependent sampling, in having $10^8$--$10^9$ objects instead of hundreds, and in Gaia's
 systematics (scan-angle blends, drift, outliers).
 
+\section{The requirement that decides the design}\label{sec:a18_requirement}
+There is no time to build and compare every combination of networks, so the design is settled by argument, starting
+from the one requirement that $10^8$--$10^9$ stars impose: \textbf{no approximation may bias the population}.
+
+Write the population log-likelihood as $\ell(\Lambda)=\sum_i\log I_i(\Lambda)$ (Sec.~\ref{sec:a18_population}), and let an
+approximation replace each term by $\log I_i+\delta_i(\Lambda)$. For one population parameter, the estimate moves by
+\[
+\Delta\hat\Lambda\approx\frac{\sum_i\delta_i'(\Lambda)}{N\bar F},\qquad\text{against a statistical error}\quad
+\sigma_\Lambda\approx\frac1{\sqrt{N\bar F}},
+\]
+with $\bar F$ the mean Fisher information a star carries on $\Lambda$. An error shared by the stars (the same sign,
+star after star) adds up as $N$, the statistical error shrinks as $\sqrt N$, and the bias stays below the error only if
+\[
+\bigl\langle\delta_i'\bigr\rangle\ll\sqrt{\bar F/N}:
+\]
+at $N=10^8$, one part in $10^4$ of a star's own information. No network trained on simulations can promise that,
+nor can a Monte Carlo estimate at a reasonable number of samples (the logarithm of an average is biased by about
+$-1/2\Neff$ per star). Three consequences settle most of the design:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The population fit must admit an exact, unbiased correction,} so that the network's quality decides only
+  the variance, which can be measured, not the bias, which cannot. That needs \emph{values} of $\log I_i(\Lambda)$ from the
+  network and from the exact likelihood (Sec.~\ref{sec:a18_population}): it rules out estimators that give only gradients.
+\item \textbf{The population is fitted without per-star posteriors.} An EM whose E-step uses approximate posteriors settles
+  where the network's error puts it, and iterating does not remove that shift; each iteration would also redraw $10^9$
+  posteriors (Sec.~\ref{sec:a18_alternatives}).
+\item \textbf{Population quantities come only from the population fit,} never from sums of per-star outputs (counting
+  stars with $P({\rm TP\text{-}AGB})>0.5$, say): per-star outputs carry the training prior and errors that add up. Per-star
+  outputs are for individual stars, where errors do not accumulate.
+\end{enumerate}
+What remains is guaranteed or measured in Sec.~\ref{sec:a18_guarantees}.
+
 \section{What is inferred: one model, classes as regions}\label{sec:a18_model}
 The science goal is broad: separate the thermally pulsing AGB stars (TP-AGB) from the other luminous giants, and measure
 the oscillations of all of them. The classes used so far (constant, one mode, solar-like) were a working device, and
@@ -63,7 +94,7 @@ into fewer, more coherent modes).
   box/.style={draw, rounded corners, align=center, inner sep=4pt, text width=30mm, minimum height=13mm}]
 \node[box] (x) at (0, 0) {light curve $x_i$};
 \node[box] (e) at (4.2, 0) {star encoder\\ $z_i=E(x_i)$\\ \footnotesize once per star};
-\node[box] (f) at (9.2, 1.9) {flow posterior\\ $q(\theta\mid z_i)$\\ \footnotesize the catalogue};
+\node[box] (f) at (9.2, 1.9) {flow posterior\\ $q(\theta\mid z_i,\hat\Lambda)$\\ \footnotesize the catalogue};
 \node[box] (g) at (9.2, 0) {population head\\ $g(z_i,\Lambda)$\\ \footnotesize the population fit};
 \node[box] (l) at (9.2, -1.9) {exact likelihood\\ \footnotesize subsets only};
 \draw[-{Latex}] (x) -- (e);
@@ -72,8 +103,10 @@ into fewer, more coherent modes).
 \draw[-{Latex}] (e.east) -- (l.west);
 \end{tikzpicture}
 \end{center}
-Each light curve is read once by the encoder. Two small heads share it: one draws the star's posterior, the other gives
-the star's term of the population likelihood. The exact likelihood runs only where it is needed.
+Each light curve is read once by the encoder. Two small heads share it: the population head gives the star's term of
+the population likelihood, from which $\Lambda$ is fitted; the flow then draws the star's posterior under the fitted
+population $\hat\Lambda$. Both heads are trained on the same simulations (draw $\Lambda$, then $\theta$, then $x$). The
+exact likelihood runs only where it is needed.
 
 \section{The star encoder: epochs as tokens}\label{sec:a18_encoder}
 Each epoch is a token, and a transformer (or set attention) reads the tokens, padded and masked.
@@ -93,16 +126,28 @@ Each epoch is a token, and a transformer (or set attention) reads the tokens, pa
   decides whether it stays.
 \end{itemize}
 
-\section{Per star: a flow-matching posterior}\label{sec:a18_flow}
-A flow-matching model (a continuous normalizing flow trained by regression on its vector field), conditioned on $z_i$,
-draws samples from the star's posterior, $q(\theta\mid x_i)\approx p(\theta\mid x_i)\propto p(x_i\mid\theta)\,\pi_{\rm
-train}(\theta)$. It does not model the likelihood. It is preferred over a discrete normalizing flow for its expressiveness
+\section{Per star: a flow-matching posterior, conditioned on the population}\label{sec:a18_flow}
+A flow-matching model (a continuous normalizing flow trained by regression on its vector field), conditioned on $z_i$
+and on the population parameters, draws samples from the star's posterior under that population,
+$q(\theta\mid x_i,\Lambda)\approx p(\theta\mid x_i,\Lambda)\propto p(x_i\mid\theta)\,\pi(\theta\mid\Lambda)$. It does not
+model the likelihood.
+
+\paragraph{Why conditioned on $\Lambda$.} The prior that matters for a star's posterior is the population's, and the
+population is what the fit learns: a flow trained under one fixed prior $\pi_{\rm train}$ would be under the wrong prior
+once $\hat\Lambda$ is known. Trained on draws of $\Lambda$ from a hyperprior, then $\theta\sim\pi(\theta\mid\Lambda)$, then
+$x$ (the population head's own simulations), the flow gives the posterior under $\hat\Lambda$, or under any $\Lambda$ for
+sensitivity checks, without retraining; the population family is fixed at training, as for the head. Fallbacks: fine-tune
+the flow once at $\hat\Lambda$ (LoRA adapters on simulations from $\pi(\theta\mid\hat\Lambda)$: a fraction of a training run,
+and no loop to converge), or reweight samples (below).
+ It is preferred over a discrete normalizing flow for its expressiveness
 on multimodal and ridge-shaped posteriors (the aliases, the $s$ ambiguity) and its stable training.
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The catalogue} comes from the samples: posteriors of $A$, $\nu_c$, $\Gamma$, $s$, $\Delta\nu$, and region
   probabilities by counting (1000 samples give a probability to about $\pm1.5\,\%$; small regions need more).
-\item \textbf{Another prior, no likelihood:} weighting the samples by $\pi_{\rm new}(\theta)/\pi_{\rm train}(\theta)$ gives
-  the posterior under $\pi_{\rm new}$, as long as the weights' effective sample size stays large.
+\item \textbf{Another prior, no likelihood:} weighting samples drawn under one prior by $\pi_{\rm new}(\theta)/\pi_{\rm old}
+  (\theta)$ gives the posterior under $\pi_{\rm new}$, as long as the weights' effective sample size stays large: fine for
+  well-constrained stars (the prior is nearly flat across their posterior), poor where the posterior is the prior. A free
+  check of the conditioning on $\Lambda$.
 \item \textbf{Its density, when needed:} $\log q(\theta\mid x)=\log p_0(\theta_0)-\int\nabla\!\cdot v_t\,\dd t$ along the
   flow's ODE, as for any continuous flow or diffusion model. With $\theta$ of dimension about six the divergence is
   computed exactly, and at the flow's own samples $\log q$ comes out of the same ODE for about six times the cost of
@@ -126,8 +171,14 @@ star's information (the lesson of studies 15 and 16, Chapters~\ref{ch:a13_compre
 \paragraph{The population head} $g(z,\Lambda)\approx\log I(\Lambda)-\log p(x)$ is a small network trained on the
 hierarchy itself (draw $\Lambda$ from a hyperprior, $\theta$ from $\pi(\theta\mid\Lambda)$, $x$ from the simulator, and
 contrast pairs, as a ratio estimator does). Then $\log p(\{x_i\}\mid\Lambda)=\sum_i g(z_i,\Lambda)+{\rm const}$: no
-per-star integral, no Monte Carlo noise, differentiable in $\Lambda$. The population family is fixed at training; a new
-family retrains the head, not the encoder. The selection term is simulated in the same pipeline.
+per-star integral, no Monte Carlo noise, differentiable in $\Lambda$. $\Lambda$ is fitted directly, by gradient steps or
+by sampling the population posterior, with no E-step over per-star posteriors (Sec.~\ref{sec:a18_requirement}). The
+population family is fixed at training; a new family retrains the head, not the encoder.
+
+\paragraph{Selection.} The term $N\log\alpha(\Lambda)$ is estimated from simulated draws, and its Monte Carlo error is
+multiplied by $N$ too: the simulated draws must outnumber the observed stars, by a margin (gravitational-wave populations ask for an
+effective number of simulated detections several times the number of events). Draws that need only magnitudes and
+colours are cheap; if the selection depends on detecting variability, they need light curves.
 
 \paragraph{Why not reweight per-star samples.} The usual route for gravitational-wave populations,
 $I_i(\Lambda)/p_{\rm train}(x_i)\approx$ the mean of $\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$ over a star's
@@ -139,8 +190,16 @@ cross-check on small sets.
 \[
 \sum_i g(z_i,\Lambda)+\frac Nn\sum_{i\in{\rm subsample}}\Bigl[\log I_i^{\rm exact}(\Lambda)-g(z_i,\Lambda)\Bigr]
 \]
-is unbiased whatever the network's error, with a variance set by how good the network is and by $n$ (the idea of
-prediction-powered inference). Trusting the network becomes a measured, corrected error.
+is unbiased for $\ell(\Lambda)$ whatever the network's error, because the subsample is random (the idea of
+prediction-powered inference); so is its gradient. The network's quality enters only the variance. With
+$s^2=\operatorname{Var}_i\bigl[\partial_\Lambda\log I_i^{\rm exact}-\partial_\Lambda g_i\bigr]$ the spread of the network's
+per-star error, the correction adds a fraction
+\[
+\frac{N\,s^2}{n\,\bar F}
+\]
+to the statistical variance of the fit. A network whose per-star error is a tenth of a star's information
+($s^2/\bar F=10^{-2}$) needs $n/N\approx0.1$ for a 10\,\% increase; one ten times better needs $n/N\approx10^{-3}$. The
+subsample size is set from measured residuals, and trusting the network becomes a measured, corrected error.
 
 \section{The exact likelihood: validation, correction, debiasing}\label{sec:a18_exact}
 Our per-star likelihood (the model book, Chapters~\ref{M-ch:b3_noise}--\ref{M-ch:b7_pipeline}; batched on GPUs, study 18)
@@ -150,13 +209,35 @@ stays, used on subsets only.
   $w=p(x\mid\theta)\,\pi_{\rm train}(\theta)/q(\theta\mid x)$. The weighted samples are exact posterior samples, and the
   effective sample size is a per-star alarm. Run on the validation sets, the debiasing subsample, and the stars flagged as
   uncertain (low efficiency, near a region boundary, outside the training range): a triage of a few per cent.
-\item \textbf{Exact $I_i(\Lambda)$ for the debiasing subsample:} the same weighted points give $\log I_i(\Lambda)$ for any
-  $\Lambda$ by reweighting, stored for those stars only.
+\item \textbf{Exact $I_i(\Lambda)$ for the debiasing subsample,} the one place where ``exact'' must be pushed: its own error
+  enters the correction multiplied by $N/n$, so its $\Lambda$-dependence must meet the requirement of
+  Sec.~\ref{sec:a18_requirement}. The logarithm of an importance-sampling average is biased by about $-1/2\Neff$, and
+  $\Neff$ changes with $\Lambda$. So the subsample uses deterministic quadrature (the grid, refined until $\log I_i(\Lambda)$
+  stops changing at that level), or importance sampling with a large $\Neff$ and a bias correction, checked the same way.
+  The points are stored for those stars only, and give $\log I_i(\Lambda)$ for any $\Lambda$ by reweighting.
 \item \textbf{Validation:} the slices $s=0$ and $s=1$ reproduce today's kernels exactly, so the grid checks the networks
   star by star on self-challenge sets: posteriors, region probabilities, coverage.
 \end{itemize}
 Two reweightings, then, not to be confused: to another prior (free: a ratio of priors), and to correct the network
 (the exact likelihood, on subsets).
+
+\section{What is guaranteed, and what is not}\label{sec:a18_guarantees}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Guaranteed by construction:} the corrected population objective and its gradient are unbiased, whatever the
+  networks' errors (a random subsample), up to two terms that are checked separately.
+\item \textbf{Checked to the required level:} the exact subsample's accuracy (refine until $\log I_i(\Lambda)$ is stable to
+  $\sqrt{\bar F/N}$ in its $\Lambda$-dependence) and the selection term's Monte Carlo error (more simulated draws than stars).
+\item \textbf{Measured:} the variance the correction adds ($N s^2/n\bar F$), from the residuals on the subsample; it sets
+  $n$, and it improves as the network improves.
+\item \textbf{Tested per star:} calibration of the flow (coverage on held-out simulations, the triage's importance-sampling
+  efficiency). Per-star errors do not accumulate, as long as population quantities come only from the population fit.
+\item \textbf{Tested end to end:} recovered $\Lambda$ against the truth on simulated surveys. Limited by how large a survey
+  can be simulated, which is why the guarantee above does not rest on it.
+\item \textbf{Not guaranteed by any of this: misspecification.} If the simulator, and so the exact likelihood, misses what
+  real stars do (TP-AGB light curves, systematics), every estimate is unbiased for the wrong model. Only model checking on
+  real data addresses it: posterior predictive checks with the exact likelihood on a subsample of real stars, and study 07's
+  doses in training.
+\end{itemize}
 
 \section{Cost}\label{sec:a18_cost}
 Assumptions, all to be measured: an encoder of about 2\,GFLOP per star (six layers, width 256, some 300 tokens), a head
@@ -192,7 +273,8 @@ sampling cost), and how many samples small regions such as TP-AGB need.
   fraction flagged, the cost.
 \item \textbf{Population:} the population head on simulated surveys with known $\Lambda$ (a TP-AGB component among them),
   with and without debiasing, against per-star reweighting and the grid on small sets; recovered $\Lambda$ against the
-  truth in units of its statistical error.
+  truth in units of its statistical error; the residual spread $s^2/\bar F$ that sets the subsample size; the
+  conditioned flow against reweighting at the fitted $\hat\Lambda$.
 \item \textbf{Scale:} throughput of encoder, flow and head on a GPU and a CPU node; training cost; the cost model
   (M5d.5) in forward passes.
 \end{enumerate}
@@ -207,10 +289,17 @@ sampling cost), and how many samples small regions such as TP-AGB need.
   well-constrained stars. With no point masses in the model its advantage shrinks; a ratio is kept where values are
   needed: the population head is one.
 \item \textbf{Score or diffusion models:} expressive, stable to train, and a population composes by summing per-star
-  scores. But they give gradients, not values: log densities need the probability-flow ODE (the flow's cost), prior swaps
+  scores. But they give gradients, not values, and the exact correction of the population needs values: log densities need the probability-flow ODE (the flow's cost), prior swaps
   are exact only at zero noise, and the debiasing needs values. Flow matching, from DINGO's group, is the variant chosen.
 \item \textbf{A discrete normalizing flow:} its density in one pass, but less expressive on multimodal posteriors; with
   six parameters the flow-matching density is affordable where needed.
+\item \textbf{EM over per-star posteriors, with the flow re-fine-tuned (LoRA) at each step:} a stochastic EM. It settles in
+  a distribution around a fixed point, but the network's error moves that fixed point, and iterating does not remove the
+  shift: harmless at $10^4$ stars, not at $10^8$ where the statistical error is tiny, with no exact correction inside the
+  loop. Each iteration would also redraw $10^9$ posteriors (about 400 GPU-hours of flow sampling) besides the
+  fine-tuning. Kept: fine-tuning once at $\hat\Lambda$, as a fallback for the conditioned flow.
+\item \textbf{Population quantities from per-star outputs} (fractions by counting stars, relations by fitting per-star
+  medians): they carry the training prior and errors that add up. Ruled out by Sec.~\ref{sec:a18_requirement}.
 \item \textbf{A network over the whole sample:} selection comes free, but per-star information is lost and nothing can
   be checked star by star.
 \end{itemize}

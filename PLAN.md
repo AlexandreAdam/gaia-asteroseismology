@@ -650,6 +650,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 design revised: one nested template θ = (A, ν_c, Γ, s, c) with the classes as exact slices (answers DP18); the population step as one star encoder with per-star and population heads, debiased by the exact likelihood on a random subsample | (this commit) |
 | 2026-11-14 | M10 design rewritten as one linear design: classes as regions with movable boundaries, TP-AGB vs the rest as a population mixture; flow-matching posterior per star, population head debiased by the exact likelihood, exact likelihood on subsets only; the two reweightings separated; costs per step (~500 GPU-hours plus training for 10⁹ stars); TP-AGB light curves in the simulator as an open modelling question | (this commit) |
 | 2026-11-14 | M10 design moved into the lab notebook as Chapter A18 "Amortized inference: the design" (your request); open questions renumbered A19; `design/M10_…md` keeps a pointer and the log | (this commit) |
+| 2026-11-14 | M10 (lab notebook A18): the requirement that decides the design (bias below the statistical error at 10⁸ stars), the debiased population fit with the subsample size set by measured residuals, Λ fitted without per-star posteriors, a flow conditioned on Λ (LoRA once as fallback), and what is guaranteed and what is not | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
