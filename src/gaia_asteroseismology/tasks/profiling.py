@@ -9,7 +9,9 @@ default cells; ``--coarse``, a small grid, for tests). For each call it records
     t = t_compile + t_run,   t / B   (seconds per star),
 
 the stars' padded rows and nuisance columns and the cells per class, then, once, the device's memory peak and the
-process's host memory peak. A configuration runs in its own process (an array task), so its memory peak is its
+process's host memory peak, and the GPU's model (``device_kind``: on rusty ``-C a100`` also matches 20 GB MIG slices,
+so every profile names its device). The profile is rewritten after every call, so a task that times out keeps the
+calls it finished. A configuration runs in its own process (an array task), so its memory peak is its
 own. The second call of a configuration shows whether the next batch compiles again. A call that runs out of device
 memory (XLA's ``RESOURCE_EXHAUSTED``) is a result, not a failure: it is recorded with ``"oom": true`` and the
 configuration stops there, so a sweep that looks for the memory limit still completes. Writes ``<index>.json`` in
@@ -85,6 +87,19 @@ def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", 
     if len(jobs) < n:
         raise ValueError(f"the set has {len(jobs)} stars with priors here; this configuration needs {n}")
     calls = []
+
+    def save() -> dict:
+        memory = device_memory()
+        out = {"stage": ctx.stage, "index": ctx.index, "batch": batch, "chunk": chunk, "quantum": quantum,
+               "oom": any(c["oom"] for c in calls), "complete": len(calls) == n_batches or any(c["oom"] for c in calls),
+               "backend": jax.default_backend(), "devices": [str(d) for d in jax.devices()],
+               "device_kind": jax.devices()[0].device_kind, "code_id": provenance.code_id(), "calls": calls,
+               "device_peak_bytes": memory.get("peak_bytes_in_use") if memory else None,
+               "device_bytes_limit": memory.get("bytes_limit") if memory else None,
+               "host_peak_bytes": provenance.peak_memory_bytes()}
+        write_json(ctx.output_dir / f"{ctx.index}.json", out)          # after every call: a timeout keeps them
+        return out
+
     for i in range(n_batches):
         group = jobs[i * batch:(i + 1) * batch]
         sol, mod = [j.priors[0] for j in group], [j.priors[1] for j in group]
@@ -111,19 +126,12 @@ def profile_evidences(ctx, lightcurves_stage: str = "set", batches: str = "10", 
                       "columns": int(group[0].star.X.shape[1]) if group[0].star.X is not None else 0,
                       "cells_mode": int(np.median([c.values.shape[0] for c in mode_cells])),
                       "cells_solar": int(np.median([c.values.shape[0] for c in solar_cells]))})
+        out = save()
         if oom:
             break
-    memory = device_memory()
-    out = {"stage": ctx.stage, "index": ctx.index, "batch": batch, "chunk": chunk, "quantum": quantum,
-           "oom": any(c["oom"] for c in calls),
-           "backend": jax.default_backend(), "devices": [str(d) for d in jax.devices()],
-           "code_id": provenance.code_id(), "calls": calls,
-           "device_peak_bytes": memory.get("peak_bytes_in_use") if memory else None,
-           "device_bytes_limit": memory.get("bytes_limit") if memory else None,
-           "host_peak_bytes": provenance.peak_memory_bytes()}
-    write_json(ctx.output_dir / f"{ctx.index}.json", out)
     last = calls[-1]
-    return {"batch": batch, "chunk": chunk, "oom": out["oom"], "seconds_per_star_last": last["seconds_per_star"],
+    return {"batch": batch, "chunk": chunk, "oom": out["oom"], "device_kind": out["device_kind"],
+            "seconds_per_star_last": last["seconds_per_star"],
             "compile_seconds_last": last["compile_seconds"], "device_peak_bytes": out["device_peak_bytes"]}
 
 

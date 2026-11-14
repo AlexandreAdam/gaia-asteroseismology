@@ -20,7 +20,7 @@ def test_bundle_sweeps_on_a100s_without_a_cap():
     b = bundle(load_study(STUDY).run(), "abc")
     assert set(b) == {"set", "batches", "chunks", "joint", "cpu", "summary"}
     assert b["batches"]["slurm"]["array"] == "0-3" and b["chunks"]["slurm"]["array"] == "0-3"
-    assert b["batches"]["slurm"]["constraint"] == "a100" and "gres" not in b["cpu"]["slurm"]
+    assert b["batches"]["slurm"]["constraint"] == "a100-80gb" and "gres" not in b["cpu"]["slurm"]
     assert b["batches"]["script_args"]["batches"] == "5,10,20,40" and b["chunks"]["script_args"]["chunks"] == "256,1024,4096,16384"
     assert b["set"]["script_args"]["n_stars"] == 80
     assert b["joint"]["script_args"]["batches"] == "40" and b["joint"]["script_args"]["chunks"] == "1024"
@@ -37,7 +37,7 @@ def test_local_run_end_to_end(tmp_path, capsys):
     profiles = json.loads((tmp_path / "summary" / "profiles.json").read_text())["profiles"]
     assert [(p["stage"], p["batch"], p["chunk"]) for p in profiles] == [
         ("batches", 1, 16), ("batches", 2, 16), ("chunks", 1, 8), ("chunks", 1, 32), ("joint", 2, 64), ("cpu", 1, 16)]
-    assert not any(p["oom"] for p in profiles)
+    assert not any(p["oom"] for p in profiles) and all(p["complete"] and p["device_kind"] for p in profiles)
     assert all(c["compile_seconds"] > 0 and c["seconds_per_star"] > 0 for p in profiles for c in p["calls"])
     study.figures(tmp_path / "summary")
     assert "configurations" in capsys.readouterr().out

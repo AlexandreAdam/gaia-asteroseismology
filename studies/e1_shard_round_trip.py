@@ -40,9 +40,10 @@ from gaia_asteroseismology.tasks import Run, Stage
 NAME = "e1-shard-round-trip"
 STUDY_17 = Path(__file__).resolve().parents[1] / "data" / "pipeline_run" / "out" / "estimates.h5"
 
-# One A100 per shard on rusty's gpu partition (test jobs; H200s after profiling). 10 stars at study 17's grid:
+# One A100 80 GB per shard on rusty's gpu partition (-C a100-80gb: -C a100 also matches 20 GB MIG slices) (test
+# jobs; H200s after profiling). 10 stars at study 17's grid:
 # E0 ran 16 s per star at about a third of these cells, so a shard should take minutes; 30 min is the cap.
-GPU = {"partition": "gpu", "constraint": "a100", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
+GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
        "time": "00:30:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}
 

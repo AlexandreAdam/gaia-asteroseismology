@@ -39,9 +39,10 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "e2-profiling"
 
-# One A100 per configuration (test jobs; the H200 profile follows before production runs, design D10). The largest
+# One A100 80 GB per configuration (-C a100-80gb: -C a100 also matches 20 GB MIG slices) (test jobs; the H200
+# profile follows before production runs, design D10). The largest
 # configuration is 80 stars; at E1's 24 s per star that is 32 min of work, so 1 h is the cap.
-GPU = {"partition": "gpu", "constraint": "a100", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
+GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 8, "mem": "64G",
        "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 CPU_NODE = {"cpus_per_task": 16, "mem": "64G", "time": "01:00:00"}
 CPU = {"cpus_per_task": 4, "mem": "16G", "time": "00:15:00"}
@@ -83,11 +84,11 @@ def figures(summary_dir):
     """No figure yet: print each configuration (the chapter's figures come with the results)."""
     data = json.loads((summary_dir / "profiles.json").read_text())
     print(f"code {data['code_id']}: {len(data['profiles'])} configurations")
-    print(f"{'stage':8} {'backend':7} {'B':>3} {'C':>5}  {'s/star (calls)':24} {'compile s (calls)':20} {'GPU peak':>9}")
+    print(f"{'stage':8} {'device':22} {'B':>3} {'C':>5}  {'s/star (calls)':24} {'compile s (calls)':20} {'GPU peak':>9}")
     for p in data["profiles"]:
         per_star = ", ".join(f"{c['seconds_per_star']:.1f}" for c in p["calls"])
         compile_ = ", ".join(f"{c['compile_seconds']:.0f}" for c in p["calls"])
         peak = p.get("device_peak_bytes")
-        print(f"{p['stage']:8} {p['backend']:7} {p['batch']:>3} {p['chunk']:>5}  {per_star:24} {compile_:20} "
+        print(f"{p['stage']:8} {p.get('device_kind', p['backend'])[:22]:22} {p['batch']:>3} {p['chunk']:>5}  {per_star:24} {compile_:20} "
               f"{'—' if peak is None else f'{peak / 2**30:.2f} GiB':>9}" + ("  OUT OF MEMORY" if p.get("oom") else ""))
     return data

@@ -30,5 +30,7 @@ All nodes are on InfiniBand. `-C h100` alone may match both H100 kinds; ask for 
 - Scale out with arrays; no cap on how many array tasks run at once (your call, 2026-11-13: common practice on
   rusty). The limit is on jobs: at most 50 Slurm submissions at a time (an array counts once), checked by
   `gaia-seismo-jobs plan` and `submit`.
-- A100s (`-p gpu -C a100`) for test and development jobs; H200s for production runs, after profiling on them.
+- A100s **80 GB** (`-p gpu -C a100-80gb`) for test and development jobs; H200s for production runs, after profiling on them.
+  Not `-C a100` alone: it also matches `workergpu037` and `workergpu067`, whose A100s are split into 20 GB slices
+  (`a100-mig`, 14.6 GiB usable by JAX); E2 landed there by chance (2026-11-13, `sinfo -p gpu -o "%N %G %f"`).
 - The Slurm account is the autoslurm profile's `slurm_account`; partitions and constraints are per study.

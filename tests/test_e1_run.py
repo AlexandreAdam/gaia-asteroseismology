@@ -16,7 +16,7 @@ def test_bundle_is_four_a100_shards_of_study_17s_set():
     b = bundle(run, "abc")
     assert set(b) == {"set", "shards", "merge", "summary"}
     shards = b["shards"]
-    assert shards["slurm"]["array"] == "0-3" and shards["slurm"]["constraint"] == "a100"
+    assert shards["slurm"]["array"] == "0-3" and shards["slurm"]["constraint"] == "a100-80gb"
     assert shards["script_args"]["batch"] == 10 and "solar_ln_step" not in shards["script_args"]
     assert b["set"]["script_args"]["n_stars"] == 40 and b["set"]["script_args"]["seed"] == 1700
     assert b["summary"]["script_args"]["shards_stage"] == "shards"

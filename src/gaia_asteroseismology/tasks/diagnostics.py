@@ -1,7 +1,7 @@
 """Diagnostics of the machine a run lands on: what JAX sees, and whether its device agrees with the CPU (M5d, E0).
 
 ``environment-report`` writes ``environment.json``: the code id, Python, JAX and jaxlib versions, the default
-backend and its devices, whether 64-bit mode is on, the host and the Slurm job, the device's memory statistics
+backend, its devices and their model (``device_kind``, e.g. an A100 80 GB or a MIG slice), whether 64-bit mode is on, the host and the Slurm job, the device's memory statistics
 when it has them; then it computes the class grids of a few synthetic stars (``batched_evidence``) on the default
 device and on the CPU, and records the largest difference of the cells' log likelihoods,
 
@@ -139,7 +139,8 @@ def environment() -> dict:
     devices = jax.devices()
     info = {"code_id": provenance.code_id(), "host": socket.gethostname(), "python": platform.python_version(),
             "jax": jax.__version__, "jaxlib": jaxlib.__version__, "backend": jax.default_backend(),
-            "devices": [str(d) for d in devices], "x64": str(jax.numpy.zeros(1).dtype) == "float64",
+            "devices": [str(d) for d in devices], "device_kind": devices[0].device_kind,
+            "x64": str(jax.numpy.zeros(1).dtype) == "float64",
             "slurm": {k: os.environ.get(k) for k in ("SLURM_JOB_ID", "SLURM_ARRAY_TASK_ID", "SLURM_JOB_PARTITION",
                                                       "SLURM_CPUS_PER_TASK", "CUDA_VISIBLE_DEVICES")}}
     return info

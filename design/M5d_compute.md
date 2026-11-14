@@ -167,7 +167,7 @@ margin, memory, GPU). Every heavy study prints its estimate before it runs and n
 **D8. Trade-offs** (M5d.5): Pareto plots of accuracy against cost for the grid resolutions, the compressions
 and the integrators, on the same runs, to choose the configurations of M5b.0 and DR4.
 
-**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) for production-size runs; A100 (`-p gpu -C a100`) for test and development jobs
+**D10. Resource policy** (your call, 2026-11-11; the details are revisited after the workflow is built). H200 (`-p gpuxl -C h200`) for production-size runs; A100 80 GB (`-p gpu -C a100-80gb`; `-C a100` also matches 20 GB MIG slices, 2026-11-13) for test and development jobs
 (revised 2026-11-12, your call; the code is profiled on H200s before production). While developing: one
 node and one GPU per task, jobs of one to a couple of hours (they schedule sooner), arrays only once a one-GPU
 run has been profiled. *Revised 2026-11-13 (your call):* no cap on concurrent array tasks; at most 50 jobs (Slurm
@@ -349,3 +349,21 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   recompiling. Fixed cell buckets would (a candidate fix, if E2 shows compiling matters).
 - 2026-11-13: concurrency policy revised (your call): no `%K` cap on arrays (E2's caps removed); at most 50 jobs per
   bundle (`MAX_JOBS`, checked in `bundle` and again in `submit`). D10 and `cluster_resources.md` updated.
+- 2026-11-13: E2's first run (code `4006c29`): the 9 GPU configurations finished, the CPU baseline (B = 10 on 16
+  cores) timed out at 1 h, so the summary was cancelled (autoslurm now cancels jobs whose dependency failed). Profiles
+  fetched by hand (`data/runs/e2-profiling/stages/`). **`-C a100` mixed two GPUs:** 7 of 9 tasks landed on
+  `workergpu037`/`067`, whose A100s are 20 GB MIG slices (14.6 GiB usable), 2 on A100 80 GB nodes (59.5 GiB; E0 and
+  E1 ran on those too). Speeds across configurations are therefore confounded; what holds:
+  - on a MIG slice every configuration gives 25–31 s per star (first call): the slice is saturated at E1's settings;
+  - on an 80 GB A100, B = 20, C = 64 gave 11.5 s and B = 10, C = 256 gave 10.6 s per star (first call), about half of
+    E1's 24 s at B = 10, C = 64 on the same kind of GPU;
+  - GPU memory grows with the cells in flight, B·C, at about 0.7–1 MiB per cell (rows ≲ 400): 0.5 GiB at 320–640,
+    1–2.5 GiB at 1280–2560, 7.2 GiB at 10 240; 40 960 and more ran out of memory on the slices. An 80 GB A100 should
+    hold 60–80 thousand cells in flight;
+  - every call compiles again, 25–34 s (cells are padded per call, so shapes change);
+  - rows drive the cost: the second call of each configuration (stars sorted by rows; up to 400–480 rows against
+    ~210) cost 1.5–2× the first.
+  Fixed: `-C a100-80gb` in E0, E1 and E2; profiles and environment reports name the GPU (`device_kind`); a profile is
+  rewritten after every call, so a timeout keeps what finished. To do: rerun E2 on 80 GB A100s (a new run name: the
+  constraint is not in the stage hash, so the old done markers would skip it), a cheaper CPU baseline, fixed cell
+  shapes against recompiling.
