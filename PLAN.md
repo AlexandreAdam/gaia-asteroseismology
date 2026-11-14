@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M10.1b, the population-synthesis prior (the critical path), then M10.1c, the selection with its check; M10.1a done (the nested template: `stars.solar_like.nested_template_modes`, `signal_models.NestedTemplate`, `waveforms.NestedTemplateSignal`, `simulation.template_prior.TemplatePrior`; slices equal today's kernels to 1e-12). The first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
+- **Next task:** E3 on the cluster (your go; `studies/e3_mixture_10k.py`): the classical pipeline on 10⁴ simulated DR4 stars of the class mixture, with a report (confusion matrix, νmax and Δν against the truth, PP plots of calibration, sky maps); 5 jobs, 203 tasks, worst case 100 A100-hours (expected ~30); it is also M10.2's reference set. Then back to M10.1b, the population-synthesis prior (the critical path), and M10.1c. The first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M8.0 (the DR4 reader). Send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -502,7 +502,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       quantities robust to variability (no scatter-based quality flags), including noisy L and T_eff; the check that the
       probability of selection is flat against amplitude, s and period; confirm DR4's publication policy for epoch
       photometry.
-  - [ ] M10.2 **The exact reference**, in parallel: the classical pipeline on 10⁴–10⁵ held-out self-challenge stars on
+  - [ ] M10.2 (prepared 2026-11-14: `studies/e3_mixture_10k.py`, run `e3-mixture-10k`) **The exact reference**, in parallel: the classical pipeline on 10⁴–10⁵ held-out self-challenge stars on
     the cluster (a run through `gaia-seismo-jobs`; ~23–230 A100-hours); the validation set and later the debiasing
     subsample.
   - [ ] M10.3 **Training simulations**: 10⁷–10⁸ stars from M10.1's prior on the CPU nodes (a run), in the M10 storage
@@ -684,6 +684,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 the first paper's plan (lab notebook A18): amortized first paper, the classical pipeline as reference and fallback; the critical path and timeline to DR4; tasks M10.1–M10.7; M5d.4 ticked (study 18) | (this commit) |
 | 2026-11-14 | M10 (A18): the prior as three distributions (training prior, population model, hyperprior) from a population-synthesis simulator; selection as a step of the simulator (the population head learns the selected likelihood; the debiasing still needs α(Λ) by simulation); when the selection depends on the light curve (TP-AGB: mean shifts, scatter-based flags) and the check; M10.1 split into a (template sampler), b (population-synthesis prior), c (selection) | (this commit) |
 | 2026-11-14 | M10.1a the nested template: `stars.solar_like.nested_template_modes` (central mode ν_c, Γ; side modes and granulation grown by s; total rms A), the JAX kernel `signal_models.NestedTemplate` (in `MODELS`), the simulator's `waveforms.NestedTemplateSignal`, the training prior `simulation.template_prior.TemplatePrior` (A log-uniform 1e-5–0.3, 1/ν_c 2–1000 d, Q ½–1e4, s uniform, log c clipped at 3σ: every draw valid); s = 0 equals the one-mode kernel and s = 1 the solar-like kernel to 1e-12 in JAX and celerite (tests); model book B2 "One family: the nested template" | (this commit) |
+| 2026-11-14 | M10.2 E3 prepared (`studies/e3_mixture_10k.py`): 10⁴ self-challenge stars (`matching_inference`, DR4 sampling) in 100 A100 shards, a `pipeline-calibration` task per shard (PIT of νmax and Δν under each star's solar-like posterior, so the ~11 GB of grids stay on the cluster), merge, and a summary with `calibration.json` and `sources.json`; the summary no longer loads the merged grids; the report: confusion matrix, νmax and Δν against the truth, PP plots, sky maps in ecliptic coordinates (figures v01, v02; numbers \eThree…) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

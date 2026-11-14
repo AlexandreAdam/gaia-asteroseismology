@@ -19,7 +19,17 @@ A pipeline run is the stage graph
   ``--include`` (comma-separated, prefixed by the stage), and ``summary.json`` (stars per status, seconds per star,
   cells per class; with ``--shards-stage``, each shard's seconds, compile seconds and memory peaks).
   ``pipeline-shard`` records its compile seconds (JAX's monitoring events) and the device's memory peak after its
-  work in its done marker.
+  work in its done marker. With ``--calibration-stage`` it gathers the calibration values into ``calibration.json``;
+  with ``--sources-stage`` it writes ``sources.json`` (source_id, ra, dec, G, number of epochs) from that stage's
+  light curves, for maps on the sky.
+* ``pipeline-calibration --shards-stage shards --set-stage set``: for each true solar-like star of shard i, where
+  its truth falls in its solar-like posterior (the probability integral transform, PIT),
+
+      u = Σ_c w_c [θ_c < θ_true] + ½ Σ_c w_c [θ_c = θ_true],     w_c = P(c | y, solar-like),
+
+  for θ = νmax and Δν (= c Δν_SR(νmax) per cell), the same posterior the estimates' quantiles use. Calibrated
+  intervals make u uniform on [0, 1] (the PP plot). Writes ``calibration_<i>.json`` in its own stage directory,
+  an array task per shard (the stage's count is the shard stage's), so the likelihood grids never leave the cluster.
 
 Symbols
 -------
@@ -29,6 +39,8 @@ code                math        meaning
 ``S``               S           stars in the input file
 ``N``               N           indices of the shard stage
 ``i``               i           this shard
+``u``               u           the PIT value: posterior mass below the truth
+``w_c``             w_c         posterior mass of cell c of the solar-like grid
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B7, "The per-star step" and "The outputs";
@@ -126,11 +138,26 @@ def pipeline_merge(ctx, shards_stage: str = "shards", n_shards: int = 0):
     return {"n_stars": out["n_stars"]}
 
 
+def likelihood_overview(path) -> dict:
+    """The star table and each class's cell counts of a likelihood file, without its cells (which can be GBs)."""
+    with h5py.File(path, "r") as h5:
+        stars = {k: v[()] for k, v in h5["stars"].items()}
+        counts = {k: h5[k]["count"][()] for k in h5 if k != "stars" and "count" in h5[k]}
+        version = str(h5.attrs["pipeline_version"])
+    stars["status"] = np.array([s.decode() if isinstance(s, bytes) else str(s) for s in stars["status"]])
+    return {"stars": stars, "counts": counts, "pipeline_version": version}
+
+
+def write_json_atomic(path: Path, obj) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=1, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
 @task("pipeline-summary")
 def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", include: str = "",
-                     shards_stage: str = ""):
-    """Collect what travels back: estimates, truth, included JSON files, summary.json."""
-    from ..star_inference.pipeline_files import read_likelihoods
+                     shards_stage: str = "", calibration_stage: str = "", sources_stage: str = ""):
+    """Collect what travels back: estimates, truth, included JSON files, calibration, sources, summary.json."""
     merged = ctx.stage_dir(merge_stage)
     shutil.copy(merged / "estimates.h5", ctx.output_dir / "estimates.h5")
     if set_stage and (ctx.stage_dir(set_stage) / "truth.h5").exists():
@@ -138,15 +165,24 @@ def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", inclu
     for name in names(include):                                 # small JSON outputs of other stages
         for f in ctx.stage_dir(name).glob("*.json"):
             shutil.copy(f, ctx.output_dir / f"{name}_{f.name}")
-    lf = read_likelihoods(merged / "likelihoods.h5")
-    status, counts = np.unique(lf.stars["status"].astype(str), return_counts=True)
-    sec = lf.stars["seconds"]
-    summary = {"n_stars": len(lf), "status": dict(zip(status.tolist(), counts.tolist(), strict=True)),
+    if calibration_stage:
+        files = sorted(ctx.stage_dir(calibration_stage).glob("calibration_*.json"))
+        rows = [r for f in files for r in json.loads(f.read_text())]
+        write_json_atomic(ctx.output_dir / "calibration.json", rows)
+    if sources_stage:
+        with h5py.File(ctx.stage_dir(sources_stage) / LIGHTCURVES, "r") as h5:
+            src = h5["sources"]
+            table = {k: src[k][()].tolist() for k in ("source_id", "ra", "dec", "G", "count")}
+        write_json_atomic(ctx.output_dir / "sources.json", table)
+    lf = likelihood_overview(merged / "likelihoods.h5")
+    status, counts = np.unique(lf["stars"]["status"], return_counts=True)
+    sec = lf["stars"]["seconds"]
+    summary = {"n_stars": int(sec.size), "status": dict(zip(status.tolist(), counts.tolist(), strict=True)),
                "seconds_per_star": {"median": float(np.median(sec)), "max": float(np.max(sec)),
                                     "total": float(np.sum(sec))},
-               "cells_per_class": {k: int(np.median(c["count"][c["count"] > 0])) if np.any(c["count"] > 0) else 0
-                                   for k, c in lf.classes.items()},
-               "code_id": provenance.code_id(), "pipeline_version": str(lf.attrs["pipeline_version"]),
+               "cells_per_class": {k: int(np.median(c[c > 0])) if np.any(c > 0) else 0
+                                   for k, c in lf["counts"].items()},
+               "code_id": provenance.code_id(), "pipeline_version": lf["pipeline_version"],
                "run": ctx.run}
     if shards_stage:                                            # each shard's done marker: time, compile, memory
         keep = ("n_stars", "compile_seconds", "device_peak_bytes", "seconds_per_star_median")
@@ -159,4 +195,35 @@ def pipeline_summary(ctx, merge_stage: str = "merge", set_stage: str = "", inclu
     tmp = ctx.output_dir / "summary.json.tmp"
     tmp.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     tmp.replace(ctx.output_dir / "summary.json")
-    return {"n_stars": len(lf)}
+    return {"n_stars": int(sec.size)}
+
+
+def pit(values, weights, truth) -> float:
+    """Posterior mass below ``truth`` (half the mass at it): the probability integral transform."""
+    values, weights = np.asarray(values, float), np.asarray(weights, float)
+    return float(weights[values < truth].sum() + 0.5 * weights[values == truth].sum())
+
+
+@task("pipeline-calibration")
+def pipeline_calibration(ctx, shards_stage: str = "shards", set_stage: str = "set"):
+    """PIT values of νmax and Δν for the true solar-like stars of shard i (module docstring)."""
+    from ..observations.hdf5_files import read_truth
+    from ..star_inference.pipeline_files import read_likelihoods
+    from ..stars.solar_like import large_separation
+    truth = read_truth(ctx.stage_dir(set_stage) / "truth.h5")["truth"]
+    classes = [c.decode() if isinstance(c, bytes) else str(c) for c in truth["variability_class"]]
+    index = {int(s): i for i, s in enumerate(truth["source_id"])}
+    lf = read_likelihoods(ctx.stage_dir(shards_stage) / f"shard_{ctx.index:04d}" / "likelihoods.h5")
+    rows = []
+    for j, source in enumerate(lf.stars["source_id"]):
+        i = index[int(source)]
+        row = {"source_id": int(source), "true_class": classes[i], "u_numax": None, "u_dnu": None}
+        grid = lf.grid("solar_like", j)
+        if classes[i] == "solar_like" and grid is not None:
+            numax, c, _ = grid.values.T
+            w = grid.posterior()
+            row["u_numax"] = pit(numax, w, float(truth["numax"][i]))
+            row["u_dnu"] = pit(c * large_separation(numax), w, float(truth["dnu"][i]))
+        rows.append(row)
+    write_json_atomic(ctx.output_dir / f"calibration_{ctx.index:04d}.json", rows)
+    return {"n_stars": len(rows), "n_solar_like": sum(r["u_numax"] is not None for r in rows)}
