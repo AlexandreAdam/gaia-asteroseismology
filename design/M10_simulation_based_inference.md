@@ -53,3 +53,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   versioned validation and test sets, each one contiguous lune of the sky (36° of ecliptic longitude, pole to pole, 180°
   apart; your call: contiguous held-out regions), streams seeded by split, progress in stars seen. The v0 study becomes
   `studies/m10_heldout_v0.py` (the library and four held-out sets).
+- 2026-11-14: M10.4 starts with the encoder (JAX, equinox, optax; your call). The core is a standard pre-norm transformer
+  with size handles (width, depth, heads, MLP ratio); only the inputs are specific: relative time by fixed random
+  Fourier features, absolute information (t₀, star properties, sky) as one star token read out as the summary. Input
+  size fixed in advance at 1024 rows (DR4's nominal sampling gives at most ~760).

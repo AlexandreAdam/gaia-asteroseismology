@@ -33,7 +33,7 @@ where = ["src"]
 # The star-inference likelihood is JAX: needed at run time, but an extra, so pip never installs a jax or jaxlib
 # over the cluster's (scicomp's jax module, whose jaxlib pip cannot see). On the cluster install tinygp and its
 # pure-Python dependencies with --no-deps; the env stage of each run records the jax, jaxlib and backend it got.
-jax = ["jax", "tinygp>=0.3"]
+jax = ["jax", "tinygp>=0.3", "equinox>=0.11"]
 dev = ["pytest>=8", "ruff>=0.6"]
 # The brute-force evidence checks of study 13 (DP13): nested sampling.
 checks = ["dynesty>=2.1"]
