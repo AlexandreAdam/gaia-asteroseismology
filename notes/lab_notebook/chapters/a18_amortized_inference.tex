@@ -1,0 +1,240 @@
+\chapter{Amortized inference: the design}\label{ch:a18_amortized}
+
+How the per-star step and the population fit would be amortized by networks trained on simulations: the design that
+followed study 18, as discussed on 2026-11-14 (milestone M10). Proposed, not built; every decision here waits for
+review, and the experiments of Sec.~\ref{sec:a18_experiments} test it.
+
+\section{Why}\label{sec:a18_why}
+The per-star step computes each class's evidence on a grid: \eTwoCells\ cells per star at study 17's resolution, each a
+Laplace step in the amplitude with the full likelihood. Study 18 (Chapter~\ref{ch:a17_profiling}) measured
+\eTwoEvalGpu\,ms per likelihood evaluation on a GPU and \eTwoEvalCpu\,ms on a genoa core. For $10^9$ stars that is
+\eTwoBillionGpuA\ million A100-hours, or \eTwoBillionDaysAll\ days of every node we use, or \eTwoBillionYearsTenth\ years
+at a tenth of them, and \eTwoStoreBillion\,PB of grids. The fixes in sight gain a factor of a few to ten, not the
+thousand needed to iterate on the model.
+\begin{decision}{amortization is required for the full catalogue (2026-11-14)}
+Networks trained once on simulations do the bulk of the per-star work and of the population fit; the exact per-star
+likelihood is kept as the reference, the correction and the fallback. \emph{Why:} the numbers above.
+\end{decision}
+The template is DINGO (gravitational waves: Dax, Green et al.), which faces the same structure: many events, an expensive
+likelihood, a known simulator; a network conditioned on each event's data and noise draws its posterior, importance
+sampling with the exact likelihood corrects it, and the population is inferred from many events (DINGO-pop). We differ
+in Gaia's irregular, sky-dependent sampling, in having $10^8$--$10^9$ objects instead of hundreds, and in Gaia's
+systematics (scan-angle blends, drift, outliers).
+
+\section{What is inferred: one model, classes as regions}\label{sec:a18_model}
+The science goal is broad: separate the thermally pulsing AGB stars (TP-AGB) from the other luminous giants, and measure
+the oscillations of all of them. The classes used so far (constant, one mode, solar-like) were a working device, and
+the boundaries between kinds of star are not fixed in advance.
+
+\paragraph{One continuous model of each light curve.} The code builds both oscillating classes from the same pieces
+(the model book, Chapter~\ref{M-ch:b2_signals}): one mode is an SHO term of rms $\sigma$ at frequency $\nu$ and linewidth
+$\Gamma$; solar-like is a central SHO term at $\numax$ of rms $\sigma$, side modes at $\numax\pm c\,\Delta\nu_{\rm SR}(\numax)$
+of rms $0.7\sigma$, and granulation of rms $0.5\sigma$. The \emph{nested template} shares the central mode and lets the
+extra terms grow with one shape parameter,
+\[
+\theta=(A,\nu_c,\Gamma,s,c),\qquad \text{side modes } 0.7\,s\,\sigma,\quad \text{granulation } 0.5\,s\,\sigma,\quad s\in[0,1],
+\]
+with $A$ the total rms of the signal and $\sigma$ derived from $A$ and $s$. $s=0$ is exactly today's one-mode kernel,
+$s=1$ exactly today's solar-like template ($\numax=\nu_c$), $0<s<1$ the continuum between them. The amplitude's prior
+reaches far below the noise.
+
+\paragraph{Degeneracies.} A plain sum of the two models (one mode plus solar-like) contains every class but lets an
+oscillator and solar-like's central mode trade amplitude freely. The nested template removes the degeneracies that come
+from a parametrization: one central mode; the total rms $A$ separates how much signal from what shape; $\Delta\nu$
+matters only when $s>0$, and its prior ties it to $\numax$ ($c\approx1$). The degeneracies the data impose stay, and the
+posterior should show them: aliases of Gaia's sampling, $A$ against $\Gamma$ near the noise, and a coherent mode against
+solar-like oscillations with few modes resolved ($s$ uncertain: study 17's confusion, now an uncertain parameter rather
+than split classes).
+
+\paragraph{Classes as regions.} A class is a region of $\theta$, with a probability $P(\theta\in R\mid x)$ read from
+posterior samples. ``Constant'' is the region where variability cannot be detected (an amplitude below what this star's
+noise and sampling reveal), not $A=0$. Boundaries are drawn afterwards and can move without retraining. This also answers
+DP18 (classes confused in the signal model): classes become regions of one space. TP-AGB against the rest is a question
+for the population (Sec.~\ref{sec:a18_population}).
+
+\paragraph{The prior.} The population-synthesis prior $\pi_{\rm train}(\theta)$, broad enough to cover any population
+fitted later. Physics concentrates it near a low-dimensional surface: $\Delta\nu$ against $\numax$, $Q$ and amplitude
+against $\numax$, and perhaps $s$ itself against $\numax$ (semiregular variables are where solar-like oscillations turn
+into fewer, more coherent modes).
+
+\section{The pipeline}\label{sec:a18_pipeline}
+\begin{center}
+\begin{tikzpicture}[every node/.style={font=\small},
+  box/.style={draw, rounded corners, align=center, inner sep=4pt, text width=30mm, minimum height=13mm}]
+\node[box] (x) at (0, 0) {light curve $x_i$};
+\node[box] (e) at (4.2, 0) {star encoder\\ $z_i=E(x_i)$\\ \footnotesize once per star};
+\node[box] (f) at (9.2, 1.9) {flow posterior\\ $q(\theta\mid z_i)$\\ \footnotesize the catalogue};
+\node[box] (g) at (9.2, 0) {population head\\ $g(z_i,\Lambda)$\\ \footnotesize the population fit};
+\node[box] (l) at (9.2, -1.9) {exact likelihood\\ \footnotesize subsets only};
+\draw[-{Latex}] (x) -- (e);
+\draw[-{Latex}] (e.east) -- (f.west);
+\draw[-{Latex}] (e.east) -- (g.west);
+\draw[-{Latex}] (e.east) -- (l.west);
+\end{tikzpicture}
+\end{center}
+Each light curve is read once by the encoder. Two small heads share it: one draws the star's posterior, the other gives
+the star's term of the population likelihood. The exact likelihood runs only where it is needed.
+
+\section{The star encoder: epochs as tokens}\label{sec:a18_encoder}
+Each epoch is a token, and a transformer (or set attention) reads the tokens, padded and masked.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Time} by random Fourier features, $[\sin 2\pi f_j t,\ \cos 2\pi f_j t]$, with $f_j$ log-uniform from about
+  $1/T$ ($T\approx2000$\,d) to beyond the sampling's structure (transit pairs 106 minutes apart, the 6\,h spin: up to
+  $\sim10\,{\rm d}^{-1}$); our signals sit at $0.003$--$0.3\,{\rm d}^{-1}$. Absolute time is kept: oscillation phases do
+  not care where time starts, but the instrument does (drift, bad epochs).
+\item \textbf{Token values:} flux relative to the band's reference flux (continuous in the data since
+  Chapter~\ref{ch:a16_cluster}), its error, band, field of view, scan angle (sine and cosine harmonics: the blend terms
+  depend on it), flags. \textbf{Context:} $G$, colour, $L$ and $T_{\rm eff}$ with uncertainties, sky position.
+\item \textbf{Why:} no resampling. The network sees each star's real window function, gaps and aliases included, as
+  DINGO conditions on each event's noise spectrum.
+\item \textbf{Padding:} stars are bucketed by number of epochs, so a batch is not padded to its longest star
+  (study 18's lesson). Attention grows as the square of the epoch count: fine at a few hundred, to check at DR4's lengths.
+\item \textbf{Optional helper input:} a periodogram on a fixed frequency grid (FINUFFT) beside the tokens; an ablation
+  decides whether it stays.
+\end{itemize}
+
+\section{Per star: a flow-matching posterior}\label{sec:a18_flow}
+A flow-matching model (a continuous normalizing flow trained by regression on its vector field), conditioned on $z_i$,
+draws samples from the star's posterior, $q(\theta\mid x_i)\approx p(\theta\mid x_i)\propto p(x_i\mid\theta)\,\pi_{\rm
+train}(\theta)$. It does not model the likelihood. It is preferred over a discrete normalizing flow for its expressiveness
+on multimodal and ridge-shaped posteriors (the aliases, the $s$ ambiguity) and its stable training.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The catalogue} comes from the samples: posteriors of $A$, $\nu_c$, $\Gamma$, $s$, $\Delta\nu$, and region
+  probabilities by counting (1000 samples give a probability to about $\pm1.5\,\%$; small regions need more).
+\item \textbf{Another prior, no likelihood:} weighting the samples by $\pi_{\rm new}(\theta)/\pi_{\rm train}(\theta)$ gives
+  the posterior under $\pi_{\rm new}$, as long as the weights' effective sample size stays large.
+\item \textbf{Its density, when needed:} $\log q(\theta\mid x)=\log p_0(\theta_0)-\int\nabla\!\cdot v_t\,\dd t$ along the
+  flow's ODE, as for any continuous flow or diffusion model. With $\theta$ of dimension about six the divergence is
+  computed exactly, and at the flow's own samples $\log q$ comes out of the same ODE for about six times the cost of
+  sampling. Only the correction of Sec.~\ref{sec:a18_exact} needs it.
+\end{itemize}
+
+\section{The population: a mixture, fitted with a population head}\label{sec:a18_population}
+The population model $\pi(\theta\mid\Lambda)$ is a mixture of components over $\theta$ together with $L$, $T_{\rm eff}$
+and sky position: a TP-AGB component and an RGB/early-AGB component, say, each with its distribution of period
+($\numax$), amplitude, coherence and luminosity, the period--luminosity sequences included. A star's membership comes out
+of the fit, $P({\rm TP\text{-}AGB}\mid x_i,\Lambda)\propto w_{\rm TP}\int p(x_i\mid\theta)\,\pi_{\rm TP}(\theta\mid
+\Lambda)\,\dd\theta$, informed by all the other stars. The fit uses
+\[
+\log p(\{x_i\}\mid\Lambda)=\sum_i\log I_i(\Lambda)-N\log\alpha(\Lambda),\qquad
+I_i(\Lambda)=\int p(x_i\mid\theta)\,\pi(\theta\mid\Lambda)\,\dd\theta,
+\]
+with $\alpha(\Lambda)$ the selection term. At $N=10^8$--$10^9$, any error every star shares is multiplied by $N$ while
+the statistical error shrinks as $1/\sqrt N$: the population step must be unbiased to about one part in $\sqrt N$ of a
+star's information (the lesson of studies 15 and 16, Chapters~\ref{ch:a13_compression_toy}--\ref{ch:a14_compression_real}).
+
+\paragraph{The population head} $g(z,\Lambda)\approx\log I(\Lambda)-\log p(x)$ is a small network trained on the
+hierarchy itself (draw $\Lambda$ from a hyperprior, $\theta$ from $\pi(\theta\mid\Lambda)$, $x$ from the simulator, and
+contrast pairs, as a ratio estimator does). Then $\log p(\{x_i\}\mid\Lambda)=\sum_i g(z_i,\Lambda)+{\rm const}$: no
+per-star integral, no Monte Carlo noise, differentiable in $\Lambda$. The population family is fixed at training; a new
+family retrains the head, not the encoder. The selection term is simulated in the same pipeline.
+
+\paragraph{Why not reweight per-star samples.} The usual route for gravitational-wave populations,
+$I_i(\Lambda)/p_{\rm train}(x_i)\approx$ the mean of $\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$ over a star's
+samples, takes the logarithm of a Monte Carlo average, biased by about $-1/(2\Neff)$ per star, a bias that does not
+average away; and $10^9$ stars $\times$ 1000 samples is some 24\,TB to read at every step of the fit. It stays as a
+cross-check on small sets.
+
+\paragraph{Debiasing with the exact likelihood.} On a random subsample of $n$ stars,
+\[
+\sum_i g(z_i,\Lambda)+\frac Nn\sum_{i\in{\rm subsample}}\Bigl[\log I_i^{\rm exact}(\Lambda)-g(z_i,\Lambda)\Bigr]
+\]
+is unbiased whatever the network's error, with a variance set by how good the network is and by $n$ (the idea of
+prediction-powered inference). Trusting the network becomes a measured, corrected error.
+
+\section{The exact likelihood: validation, correction, debiasing}\label{sec:a18_exact}
+Our per-star likelihood (the model book, Chapters~\ref{M-ch:b3_noise}--\ref{M-ch:b7_pipeline}; batched on GPUs, study 18)
+stays, used on subsets only.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Correction by importance sampling:} draw $\theta$ from the flow and weight by
+  $w=p(x\mid\theta)\,\pi_{\rm train}(\theta)/q(\theta\mid x)$. The weighted samples are exact posterior samples, and the
+  effective sample size is a per-star alarm. Run on the validation sets, the debiasing subsample, and the stars flagged as
+  uncertain (low efficiency, near a region boundary, outside the training range): a triage of a few per cent.
+\item \textbf{Exact $I_i(\Lambda)$ for the debiasing subsample:} the same weighted points give $\log I_i(\Lambda)$ for any
+  $\Lambda$ by reweighting, stored for those stars only.
+\item \textbf{Validation:} the slices $s=0$ and $s=1$ reproduce today's kernels exactly, so the grid checks the networks
+  star by star on self-challenge sets: posteriors, region probabilities, coverage.
+\end{itemize}
+Two reweightings, then, not to be confused: to another prior (free: a ratio of priors), and to correct the network
+(the exact likelihood, on subsets).
+
+\section{Cost}\label{sec:a18_cost}
+Assumptions, all to be measured: an encoder of about 2\,GFLOP per star (six layers, width 256, some 300 tokens), a head
+evaluation of about 0.5\,MFLOP, about 10\,TFLOP/s effective on an A100; six parameters, 1000 samples per star, about 30
+ODE steps; the exact likelihood at study 18's cost, 1000 evaluations per importance-sampled star. A100-hours for $10^9$
+stars (the grid: \eTwoBillionGpuA\ million):
+\begin{center}\small
+\begin{tabularx}{\textwidth}{X r}
+\toprule
+step & A100-hours \\
+\midrule
+encoder, once per star & $\sim60$ \\
+flow samples & $\sim400$ \\
+$\log q$ for every star (only if every star were importance-sampled) & $\sim3000$ \\
+population fit with the head ($\sim1000$ steps over $\Lambda$) & $\sim15$ \\
+exact importance sampling: $10^5$ debiasing stars / a 1\,\% triage / every star & $\sim4$ / $\sim400$ / $\sim44\,000$ \\
+once per model: training & $\sim10^3$, to measure \\
+once per model: simulating $10^8$ training stars & $\sim3000$ CPU core-hours \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A catalogue is about 500 GPU-hours plus training: hours on all our GPUs, days on twenty. What moves these numbers: the
+encoder's size (attention with the square of the epoch count), the ODE steps (distilled or one-step flows divide the
+sampling cost), and how many samples small regions such as TP-AGB need.
+
+\section{Experiments, in order}\label{sec:a18_experiments}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{One shape:} the flow on the one-mode slice ($s=0$) on self-challenge sets; coverage, and against the grid
+  on held-out stars. Decides the encoder's input (Fourier tokens, with and without the periodogram).
+\item \textbf{The nested template:} the flow over $(A,\nu_c,\Gamma,s,c)$; region probabilities and the slices against the
+  grid's class evidences; the undetectable region against today's constant class.
+\item \textbf{Correction:} importance sampling with the exact likelihood on the flow's samples: efficiency per star, the
+  fraction flagged, the cost.
+\item \textbf{Population:} the population head on simulated surveys with known $\Lambda$ (a TP-AGB component among them),
+  with and without debiasing, against per-star reweighting and the grid on small sets; recovered $\Lambda$ against the
+  truth in units of its statistical error.
+\item \textbf{Scale:} throughput of encoder, flow and head on a GPU and a CPU node; training cost; the cost model
+  (M5d.5) in forward passes.
+\end{enumerate}
+
+\section{Alternatives considered}\label{sec:a18_alternatives}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Discrete classes, one network each:} each network's evidence has its own denominator, so classes are not
+  comparable without a shared marginal or a classifier whose training class weights are divided out. Dropped with the
+  classes themselves.
+\item \textbf{A ratio estimator per star:} priors stay free and point masses are easy, but region probabilities need an
+  integral of the ratio over the prior, cheap only with a proposal (the flow) and hopeless from the prior for
+  well-constrained stars. With no point masses in the model its advantage shrinks; a ratio is kept where values are
+  needed: the population head is one.
+\item \textbf{Score or diffusion models:} expressive, stable to train, and a population composes by summing per-star
+  scores. But they give gradients, not values: log densities need the probability-flow ODE (the flow's cost), prior swaps
+  are exact only at zero noise, and the debiasing needs values. Flow matching, from DINGO's group, is the variant chosen.
+\item \textbf{A discrete normalizing flow:} its density in one pass, but less expressive on multimodal posteriors; with
+  six parameters the flow-matching density is affordable where needed.
+\item \textbf{A network over the whole sample:} selection comes free, but per-star information is lost and nothing can
+  be checked star by star.
+\end{itemize}
+
+\section{Open questions, and what to ask DINGO's authors}\label{sec:a18_open}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{TP-AGB light curves inside the model.} If TP-AGB stars are the target, their light curves must lie within
+  the simulator's prior, not only in the misspecification sets where long-period variables and sinusoids are kept today:
+  large amplitudes, several periods, semiregular behaviour, perhaps long secondary periods. A modelling decision for the
+  model book's signal chapter, before training.
+\item \textbf{Calibration under misspecification:} coverage on held-out simulations in every training run; a training
+  set spanning Gaia's sky-dependent sampling, the noise and blend terms and study 07's misspecification doses
+  (Chapter~\ref{ch:a06_misspecification}); exact-likelihood checks on real DR3 and DR4 stars.
+\item \textbf{Nuisance terms are fixed at training:} the networks average over the noise model, offsets, blends and drift
+  as simulated, so their ranges must be broad and cover the data (DP15).
+\item \textbf{Selection:} $\alpha(\Lambda)$ for Gaia's sample of luminous giants, simulated with the population.
+\end{itemize}
+Questions for DINGO's and DINGO-pop's authors: whether epoch tokens with Fourier-feature times have been tried against a
+spectral input, and what from conditioning on each event's noise spectrum carries over to Gaia's window function; what
+moving from a normalizing flow to flow matching gained, and how $\log q$ is kept accurate enough for the weights; how to
+triage importance sampling at $10^8$--$10^9$ objects; whether DINGO-pop amortizes the population likelihood directly or
+reweights per-event samples, whether it scales to $10^8$ objects, how it treats selection and sub-populations as mixture
+components; how calibration is kept when data differ from simulations.
+
+\paragraph{References,} to be checked before this chapter is shared: Dax et al.\ 2021 and 2023 (Phys.\ Rev.\ Lett.) for
+DINGO and its importance sampling; Wildberger et al.\ 2023 for flow matching in simulation-based inference; Geffner et
+al.\ 2023 for compositional score modelling; Angelopoulos et al.\ 2023 for prediction-powered inference.

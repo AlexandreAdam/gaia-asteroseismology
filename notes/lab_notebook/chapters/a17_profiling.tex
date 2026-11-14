@@ -110,9 +110,8 @@ inference: a posterior, evidence or likelihood estimator) would replace the per-
 At about a millisecond per star (an assumption, to be measured), $10^9$ stars take some \eTwoAmortizedHours\ GPU hours,
 against millions; the cost moves to simulating the training set and training, paid once per model. The per-star grid
 does not go away: it is the reference that validates the network (\eTwoValidationHours\ A100 hours per $10^5$ stars),
-the fallback for stars the network flags as uncertain, and the teacher for the cases simulation covers badly. The open
-questions (what the network must output for the hierarchical fit, how to keep it calibrated under misspecification) are
-in Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a18_amortize}.
+the fallback for stars the network flags as uncertain, and the teacher for the cases simulation covers badly. The design that
+follows from this is Chapter~\ref{ch:a18_amortized}.
 
 \section{Discussion}\label{sec:a17_discussion}
 \paragraph{Per star is the grid's unit; per evaluation is the likelihood's.} Every number per star is for study 17's grid:
@@ -143,5 +142,5 @@ configuration's first call; longer stars cost more, as (a) shows.
   shapes (padding and recompiling); the CPU path at one process per core; the cost model in evaluations per node (M5d.5).
 \item \textbf{2026-11-14, amortization required} (PLAN Decisions log): at $10^9$ stars the per-star grid is a campaign
   of millions of GPU-hours; a network trained on simulations does the bulk, the per-star likelihood checks and backs it
-  up (\code{design/\allowbreak{}M10\_simulation\_based\_inference.md}; Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a18_amortize}).
+  up (the design: Chapter~\ref{ch:a18_amortized}).
 \end{itemize}
