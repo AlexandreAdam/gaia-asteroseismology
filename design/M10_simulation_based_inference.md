@@ -38,3 +38,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: the first paper's plan (A18, your call): amortized, applied to DR4 on December 2, with the classical
   pipeline as reference and fallback; the critical path (the simulator's prior, training simulations, the exact
   reference, the DR4 reader) and the timeline; tasks M10.1–M10.7 in `PLAN.md`.
+- 2026-11-14: the prior as three distributions from a population-synthesis simulator (Galaxy, evolution through the
+  TP-AGB phase, the map to the template, Gaia's observing, selection); selection as a step of the simulator, with the
+  check that it does not depend on the light curve; M10.1 split into a, b, c (PLAN).

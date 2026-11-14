@@ -83,10 +83,30 @@ noise and sampling reveal), not $A=0$. Boundaries are drawn afterwards and can m
 DP18 (classes confused in the signal model): classes become regions of one space. TP-AGB against the rest is a question
 for the population (Sec.~\ref{sec:a18_population}).
 
-\paragraph{The prior.} The population-synthesis prior $\pi_{\rm train}(\theta)$, broad enough to cover any population
-fitted later. Physics concentrates it near a low-dimensional surface: $\Delta\nu$ against $\numax$, $Q$ and amplitude
-against $\numax$, and perhaps $s$ itself against $\numax$ (semiregular variables are where solar-like oscillations turn
-into fewer, more coherent modes).
+\paragraph{The prior: three distributions.} Not yet built, and the science aimed at (TP-AGB against the rest) asks for
+care. Three distributions are kept apart:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $\pi_{\rm train}(\theta)$, the \emph{training} prior: deliberately broad, so that the networks cover any population
+  fitted later. It need not be realistic, only contain reality.
+\item $\pi(\theta\mid\Lambda)$, the \emph{population model} that is fitted: population synthesis gives its structure, and
+  $\Lambda$ parametrizes departures from it (offsets of the scaling relations, the TP-AGB fraction, where the
+  period--luminosity sequences sit).
+\item the \emph{hyperprior} on $\Lambda$, over which the population head and the conditioned flow are trained.
+\end{itemize}
+Physics concentrates the population near a low-dimensional surface: $\Delta\nu$ against $\numax$, $Q$ and amplitude
+against $\numax$, perhaps $s$ itself against $\numax$ (semiregular variables are where solar-like oscillations turn into
+fewer, more coherent modes).
+
+\paragraph{The population-synthesis simulator} chains: (i) a Galaxy model (disc, bulge, halo, extinction), giving sky
+position, distance and apparent magnitudes; (ii) stellar evolution through the TP-AGB phase (mass, age, metallicity),
+giving $L$, $T_{\rm eff}$ and the evolutionary phase; (iii) the map to the nested template: the scaling relations for
+$\numax$, $\Delta\nu$, amplitude and $Q$ on the solar-like side, pulsation periods and modes for TP-AGB stars (some
+evolutionary model sets include periods of long-period variables: to be checked); (iv) Gaia's observing: the scanning
+law at that position, the noise against $G$, the systematics, and Gaia's processing of each transit (outlier rejection,
+saturation of bright stars), which shapes the observed light curve; (v) the selection of the sample
+(Sec.~\ref{sec:a18_population}). The nested template is (iii)'s output; the prior comes from (i)--(iii). For the first
+paper, a simplified but broad version (empirical relations over a smooth Galaxy) may serve as $\pi_{\rm train}$, the
+physics being refined in $\pi(\theta\mid\Lambda)$ later.
 
 \section{The pipeline}\label{sec:a18_pipeline}
 \begin{center}
@@ -181,10 +201,37 @@ per-star integral, no Monte Carlo noise, differentiable in $\Lambda$. $\Lambda$ 
 by sampling the population posterior, with no E-step over per-star posteriors (Sec.~\ref{sec:a18_requirement}). The
 population family is fixed at training; a new family retrains the head, not the encoder.
 
-\paragraph{Selection.} The term $N\log\alpha(\Lambda)$ is estimated from simulated draws, and its Monte Carlo error is
-multiplied by $N$ too: the simulated draws must outnumber the observed stars, by a margin (gravitational-wave populations ask for an
-effective number of simulated detections several times the number of events). Draws that need only magnitudes and
-colours are cheap; if the selection depends on detecting variability, they need light curves.
+\paragraph{Selection: one more step of the simulator.} With simulation-based inference, the sample is simulated the
+way it is built (Gaia's processing, then our cuts, including cuts on noisy derived quantities such as $L$ and $T_{\rm
+eff}$) and the networks are trained only on what survives. Per-star posteriors need nothing more when the selection
+depends only on observed data; and the population head, trained on selected simulations, learns the selected
+likelihood $p(x\mid\Lambda,S)=p(x\mid\Lambda)/\alpha(\Lambda)$, its normalization included. The likelihood approach can
+handle selection too (an $\alpha(\Lambda)$ estimated from simulated injections, as for gravitational-wave populations),
+but as extra machinery, painful when the selection depends on the light curve; here it costs nothing more. The
+guarantee is unchanged, though: the debiasing compares the network with the exact likelihood, which has no selection
+in it, so the correction still needs $\alpha(\Lambda)$ estimated by simulation, with more simulated draws than observed
+stars (its Monte Carlo error is multiplied by $N$ too).
+
+\paragraph{Does the selection depend on the light curve?} For most luminous red giants, essentially not; for TP-AGB
+stars, it can, through cuts that look innocent:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{what Gaia publishes:} DR3 released epoch photometry mostly for sources its variability pipeline flagged, a
+  selection on the light curve; DR4 is planned to publish epoch data for all sources (to be confirmed against its
+  documentation);
+\item \textbf{cuts on mean quantities} ($G$, colour, $L$ from parallaxes, $T_{\rm eff}$ from photometry or XP spectra) are
+  independent of the light curve at low amplitude; at TP-AGB amplitudes, up to magnitudes in $G$, the means themselves
+  shift, and variability that changes the colour biases the mean colour and the $T_{\rm eff}$ derived from it;
+\item \textbf{quality flags tied to scatter} (photometric errors, the BP/RP flux excess, astrometric noise or RUWE, which
+  large colour-changing variability can disturb) correlate with amplitude: cutting on them removes exactly the stars of
+  largest amplitude;
+\item \textbf{the faint limit:} near $G\approx20.7$, a variable star can drop below detection at its faint phases,
+  censoring epochs; negligible for most luminous giants, possible for distant or reddened ones (bulge, Magellanic Clouds).
+\end{itemize}
+Hence the rules: cuts on quantities robust to variability, no scatter-based quality flags, Gaia's processing of each
+transit in the simulator; and a check, cheap and decisive for any choice of cuts: the probability of selection against
+amplitude, $s$ and period in the simulator. Flat across the TP-AGB range, the selection is ignorable for the light curves
+and $\alpha(\Lambda)$ needs only magnitudes, colours and sky positions; not flat, simulation-based inference absorbs it,
+and $\alpha(\Lambda)$ for the debiasing needs light-curve simulations.
 
 \paragraph{Why not reweight per-star samples.} The usual route for gravitational-wave populations,
 $I_i(\Lambda)/p_{\rm train}(x_i)\approx$ the mean of $\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$ over a star's
@@ -321,10 +368,12 @@ subsample size justified by measured residuals; model checks on real stars.
 
 \paragraph{The critical path.}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item \textbf{The simulator's prior} (the gate): a sampler for the nested template, with $s$ continuous and $A$ far below
-  the noise, its $s=0$ and $s=1$ slices equal to today's kernels. It must be right: misspecification is the one error
+\item \textbf{The simulator} (the gate), in three parts: the sampler for the nested template, with $s$ continuous and $A$ far
+  below the noise, its $s=0$ and $s=1$ slices equal to today's kernels; the population-synthesis prior (Galaxy, stellar
+  evolution through the TP-AGB phase, the map to the template), broad enough for $\pi_{\rm train}$; the selection, with the
+  check that its probability does not depend on the light curve. It must be right: misspecification is the one error
   nothing downstream corrects. The decision whether TP-AGB-like light curves enter the prior for the first paper is made
-  here.
+  here; the population-synthesis prior is where most of the physics judgement sits.
 \item \textbf{The training simulations:} $10^7$--$10^8$ stars on the CPU nodes through the jobs layer, in the storage
   layout planned for M10 (length buckets, a fast-read tier).
 \item \textbf{The exact reference:} the classical pipeline on $10^4$--$10^5$ held-out stars on the cluster.
@@ -377,7 +426,8 @@ subsample size justified by measured residuals; model checks on real stars.
   (Chapter~\ref{ch:a06_misspecification}); exact-likelihood checks on real DR3 and DR4 stars.
 \item \textbf{Nuisance terms are fixed at training:} the networks average over the noise model, offsets, blends and drift
   as simulated, so their ranges must be broad and cover the data (DP15).
-\item \textbf{Selection:} $\alpha(\Lambda)$ for Gaia's sample of luminous giants, simulated with the population.
+\item \textbf{Selection:} which cuts define the sample, and whether its probability depends on the light curve
+  (Sec.~\ref{sec:a18_population}); DR4's publication policy for epoch photometry, to confirm.
 \end{itemize}
 Questions for DINGO's and DINGO-pop's authors: whether epoch tokens with Fourier-feature times have been tried against a
 spectral input, and what from conditioning on each event's noise spectrum carries over to Gaia's window function; what

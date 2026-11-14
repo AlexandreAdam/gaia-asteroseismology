@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** M10.1, the sampler for the nested-template prior (the gate of the first paper's plan, lab notebook A18, 2026-11-14): the first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026. In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
+- **Next task:** M10.1a, the nested-template sampler, then M10.1b, the population-synthesis prior (the critical path) and M10.1c, the selection with its check (lab notebook A18, the first paper's plan, 2026-11-14): the first paper is amortized, the classical pipeline its reference and fallback, applied to DR4 on December 2, 2026. In parallel: M10.2 (the classical reference set on the cluster) and M8.0 (the DR4 reader). Send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -489,9 +489,19 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference** (the design: lab notebook, Chapter A18 "Amortized inference: the design", proposed 2026-11-14; pointer and log in [design/M10_simulation_based_inference.md](design/M10_simulation_based_inference.md); amortization is required for the full catalogue, your call): vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
   The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14), to DR4 on December 2, 2026:
-  - [ ] M10.1 **The nested-template prior** (the gate): a sampler in `simulation/` for θ = (A, ν_c, Γ, s, c), s continuous
-    in [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's
-    one-mode and solar-like kernels (test). Decide whether TP-AGB-like light curves enter the prior for the first paper.
+  - [ ] M10.1 **The simulator** (the gate; lab notebook A18, "The prior" and "Selection"), in three parts:
+    - [ ] M10.1a **The nested-template sampler** in `simulation/`: θ = (A, ν_c, Γ, s, c) given the star, s continuous in
+      [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's one-mode
+      and solar-like kernels (test).
+    - [ ] M10.1b **The population-synthesis prior** π_train (the critical path, most of the physics judgement): a Galaxy
+      model (positions, distances, extinction, magnitudes), stellar evolution through the TP-AGB phase (L, T_eff, phase),
+      the map to the template (scaling relations; TP-AGB periods and modes); broad enough to contain reality. A simplified
+      version (empirical relations over a smooth Galaxy) may serve the first paper. Decide whether TP-AGB-like light curves
+      (large amplitude, several periods, semiregular) enter it.
+    - [ ] M10.1c **The selection**: Gaia's processing of each transit (outlier rejection, saturation) and our cuts on
+      quantities robust to variability (no scatter-based quality flags), including noisy L and T_eff; the check that the
+      probability of selection is flat against amplitude, s and period; confirm DR4's publication policy for epoch
+      photometry.
   - [ ] M10.2 **The exact reference**, in parallel: the classical pipeline on 10⁴–10⁵ held-out self-challenge stars on
     the cluster (a run through `gaia-seismo-jobs`; ~23–230 A100-hours); the validation set and later the debiasing
     subsample.
@@ -672,6 +682,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | M10 (lab notebook A18): the requirement that decides the design (bias below the statistical error at 10⁸ stars), the debiased population fit with the subsample size set by measured residuals, Λ fitted without per-star posteriors, a flow conditioned on Λ (LoRA once as fallback), and what is guaranteed and what is not | (this commit) |
 | 2026-11-14 | M10 (A18): time encoded as a start time (star context) plus relative epoch times (Fourier features); bad epochs as a per-token flag | (this commit) |
 | 2026-11-14 | M10 the first paper's plan (lab notebook A18): amortized first paper, the classical pipeline as reference and fallback; the critical path and timeline to DR4; tasks M10.1–M10.7; M5d.4 ticked (study 18) | (this commit) |
+| 2026-11-14 | M10 (A18): the prior as three distributions (training prior, population model, hyperprior) from a population-synthesis simulator; selection as a step of the simulator (the population head learns the selected likelihood; the debiasing still needs α(Λ) by simulation); when the selection depends on the light curve (TP-AGB: mean shifts, scatter-based flags) and the check; M10.1 split into a (template sampler), b (population-synthesis prior), c (selection) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
