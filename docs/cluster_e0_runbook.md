@@ -126,11 +126,10 @@ The same commands work on a rusty login node, with an autoslurm profile that has
 `sbatch` directly. `submit` still pulls the checkout and refreshes its editable install first (the profile's
 `software_root` holds it).
 
-Once (the environment E0 passed with, 2026-11-13: scicomp's `jax/0.11.0` module, a Python 3.13 venv over it):
+Once (the environment E2 ran with, 2026-11-14: scicomp's Python 3.13 module, whose extension is JAX 0.11, CUDA 13.3, and a venv over that Python):
 ```bash
-module load jax/0.11.0                                           # scicomp's CUDA JAX (and its Python 3.13)
+module load modules/2.5-20261027 python/3.13.13 cuda/13.3.0      # scicomp's Python 3.13 (JAX is its extension) and CUDA
 python -m venv --system-site-packages /mnt/home/aadam/envs/python3.13
-echo 'module load jax/0.11.0' >> /mnt/home/aadam/envs/python3.13/bin/activate   # jobs source this (see below)
 source /mnt/home/aadam/envs/python3.13/bin/activate
 python -I -c "import setuptools; print(setuptools.__version__)"  # the editable refresh builds in the venv: >=68
 cd ~/projects/autoslurm && git pull --ff-only && python -m pip install --no-deps --no-build-isolation -e .
@@ -142,11 +141,14 @@ python -c "import jax, jaxlib, tinygp; print(jax.__version__, jaxlib.__file__)" 
 asl config -i                      # add a machine, e.g. rusty-local: slurm_account, venv_path; no ssh_alias
 asl config --machine rusty-local --software-root /mnt/home/aadam/projects --results-root /mnt/home/aadam/ceph
 asl config --summary               # venv_path = /mnt/home/aadam/envs/python3.13
+asl config -i                      # rusty-local, "Environment setup command" (runs before the venv, in every job):
+#   module load modules/2.5-20261027 python/3.13.13 cuda/13.3.0 && export XLA_FLAGS=--xla_gpu_cuda_data_dir=$CUDA_HOME
 asl software update --machine rusty-local --project gaia-asteroseismology   # first pull + editable install
 ```
-Why the module load sits in the venv's `activate`: when a profile has `venv_path`, autoslurm's job scripts only
-`source <venv>/bin/activate` and ignore `env_command`, and its software update needs `venv_path` (it pulls with that
-venv's Python). Until autoslurm renders both, the activate script loads the module.
+Why the profile loads the modules (2026-11-13): a venv remembers its Python, not the modules around it, and Slurm
+passes the submitting shell's environment to the job, so jobs worked only when that shell had the modules loaded.
+autoslurm runs the profile's `env_command` before `source <venv>/bin/activate` in every job script. scicomp's JAX is an
+extension of the `python` module (`module spider jax`), and XLA finds CUDA's `libdevice` only through `XLA_FLAGS`.
 Each run:
 ```bash
 asl software update --machine rusty-local --project gaia-asteroseismology   # pull + editable install, before plan
@@ -166,6 +168,7 @@ and proposes fixes to the code or the study.
 | symptom | likely cause | what to do |
 |---|---|---|
 | `env` fails: "no GPU" ("a CUDA-enabled jaxlib is not installed") | the JAX loaded is a CPU build (a pip-installed jax/jaxlib in the venv, 2026-11-13), or the job did not land on a GPU node | the venv's `activate` loads `jax/0.11.0`; no jax/jaxlib pip-installed in the venv (`jaxlib.__file__` under `/mnt/sw`); check the partition and constraint in `GPU` of the study |
+| GPU jobs fail: "Can't find libdevice directory", "Autotuning failed … No configs could be compiled" | the job has no CUDA toolkit: the modules were not loaded in the job (a venv does not remember them) | set the profile's environment setup command (above); test with `srun -p gpu -C a100-80gb --gres=gpu:1 -c 8 -t 00:15:00 bash -c "<env setup> && source <venv>/bin/activate && gaia-seismo-task environment-report --run t --stage env --output-root /tmp/t --require-gpu"` |
 | `submit` stops at preflight: "could not finish" | the profile's `venv_path` has no runnable `bin/python` (2026-11-13: it still named the old venv) | `asl config --summary`, point `venv_path` at the venv |
 | `submit` stops at install: "Editable installation failed" | the build in the venv itself (`--no-build-isolation`): setuptools missing, or a broken build plugin (2026-11-13: two setuptools_scm versions, "no attribute infer_version") | rerun autoslurm's command by hand to see pip's error: `<venv>/bin/python -I -B -m pip install --no-deps --no-build-isolation --no-cache-dir --no-index --editable .`; keep one setuptools_scm |
 | `submit` stops: "the pull failed" | the checkout is dirty, detached, without upstream, or diverged | fix the checkout (yours), then `submit` again |

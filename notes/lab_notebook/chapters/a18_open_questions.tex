@@ -79,6 +79,26 @@ question is whether the classes are cut in the right places.
 \paragraph{What would settle it.} Confusion matrices and population fractions on sets drawn inside and outside the
 model, against signal-to-noise, before and after the population fit sets the class weights.
 
+\section{Amortizing the per-star step with a neural network}\label{sec:a18_amortize}
+\emph{Raised 2026-11-14,} from study 18 (Chapter~\ref{ch:a17_profiling}): by today's method, $10^9$ stars cost about
+\eTwoBillionGpuA\ million A100-hours, or \eTwoBillionDaysAll\ days of every node we use, and \eTwoStoreBillion\,PB of grids.
+A network trained once on simulated light curves would make a star a forward pass.
+
+\paragraph{Options.} (a) Neural posterior estimation per class, with the class probabilities from a classifier
+(neural evidence or model comparison). (b) Neural likelihood or ratio estimation, so the hierarchical fit keeps a
+per-star likelihood it can reweight. (c) A hybrid: the network for the bulk, the per-star grid (or importance sampling,
+M5c) for stars it flags as uncertain, near class boundaries, or out of its training range. (d) The network as a fast
+proposal for M5c's importance sampling, keeping exact evidences at a fraction of the cost.
+
+\paragraph{What it must keep.} The population fit (M5b) needs per-star quantities it can combine across $10^8$ stars
+without accumulating bias: a likelihood, or a posterior under a known interim prior. Calibration must survive the gap
+between simulation and data (Chapter~\ref{ch:a06_misspecification}); Gaia's sampling, noise and blends vary over the sky,
+so the training set must span them, or the network must be conditioned on them.
+
+\paragraph{What would settle it.} A network trained on self-challenge sets, compared with the per-star grid on held-out
+stars (class probabilities, $\numax$, coverage) and, end to end, in the population fit of M5b.0; its cost: simulation,
+training and a forward pass, against \eTwoValidationHours\ A100-hours per $10^5$ stars by the grid.
+
 \section{The per-star excess noise (DP15)}\label{sec:a16_excess}
 \emph{Raised 2026-11-09, when the jitter became an instrument term (M5.3).} An object-level excess, additive $x$ or
 relative $\eta$, would carry what is specific to one star: a neighbour the blend columns miss, flicker that

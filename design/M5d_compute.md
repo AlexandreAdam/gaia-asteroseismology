@@ -387,8 +387,8 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   genoa (EPYC 9474F) 531 s per star, 251 stars per hour per node; icelake (Xeon 8362) 568 s, 138; rome (EPYC 7742)
   1369 s, 131. With one thread per process, half of each node sat idle: one process per core should roughly double
   these (to verify). A GPU star (~7.5 s) is worth about 70 genoa core-seconds' worth of stars per second: an A100 ≈
-  0.7 genoa node at one process per core; an H100 node (8 GPUs) ≈ 6 genoa nodes. In aggregate the CPU fleet
-  (genoa + icelake + rome, about 90 thousand genoa-core equivalents) is about 4–5 times the GPU fleet (about 19 thousand).
+  0.7 genoa node at one process per core; an H100 node (8 GPUs) ≈ 6 genoa nodes. In aggregate the CPU fleet,
+  at one process per core, is about 3.4 times the GPU fleet in stars per hour (lab notebook A17).
   **The jobs' environment** (2026-11-13): a venv does not remember modules, and E0/E1 had only worked because the
   submitting shell had them loaded. Jobs now load them through the autoslurm profile's `env_command`:
   `module load modules/2.5-20261027 python/3.13.13 cuda/13.3.0 && export XLA_FLAGS=--xla_gpu_cuda_data_dir=$CUDA_HOME`

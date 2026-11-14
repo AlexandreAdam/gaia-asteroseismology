@@ -68,6 +68,7 @@ date & decision & chapter \\
 2026-11-12 & The jobs layer reaches the cluster only through autoslurm: no code snapshots shipped by us, no ssh/rsync of our own; jobs run the checkout installed under \code{software\_root} and check its commit; \code{plan} is offline & Ch.~\ref{ch:a16_cluster} \\
 2026-11-12 & One environment, always the latest commit: the planned code id is metadata, not a gate; done indices survive code changes; merges record mixed versions; \code{plan} warns about unpushed code & Ch.~\ref{ch:a16_cluster} \\
 2026-11-13 & The reference flux of a band is the interpolated error-weighted median (continuous in the data, as robust as the median) & Ch.~\ref{ch:a16_cluster} \\
+2026-11-13 & Our compute: the A100 80\,GB SXM4 (\code{-C a100-80gb}) and H100 80\,GB PCIe (\code{-C h100-80gb}) GPU nodes, not the H200s; and the genoa, icelake and rome CPU nodes as a second pool & Ch.~\ref{ch:a17_profiling} \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -153,8 +154,8 @@ DP14 & Hyperpriors on $\Psi$\_k matter for small classes & open & Ch.~\ref{ch:a0
 \midrule
 DP15 & Instrument noise terms (error scale s\_b, jitter map j($\Omega$, G)) will be miscalibrated in real data; is a per-star excess noise also needed? & open (study planned, M5b) & Ch.~\ref{ch:a08_noise} \\
 DP16 & Grid quadrature of the evidences: boxes that miss the integrand (coverage) or sample a peak narrower than a box (resolution); errors grow with signal-to-noise and favour the classes with broad peaks; they bias the hyperparameters through reweighting even where class fractions are safe (\code{notes/\allowbreak{}archive/\allowbreak{}evidence.tex}, Sec. "Where the bias comes from") & decided (2026-11-11, D12; M5c) & Ch.~\ref{ch:a12_evidence_checks} \\
-DP17 & Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with $\nu$ fitted over the population (lab notebook A17) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
-DP18 & Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest $\nu$max vs the coherent strip (lab notebook A17) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
+DP17 & Outliers: the two-component mixture per row, or a Student-t noise whose variance is an inverse gamma with $\nu$ fitted over the population (lab notebook A18) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
+DP18 & Classes confused in the signal model: one mode vs constant at low amplitude (study 17: 7 of 19), solar-like vs one mode at low Q, lowest $\nu$max vs the coherent strip (lab notebook A18) & open (2026-11-11, your review) & Ch.~\ref{ch:a16_open} \\
 \bottomrule
 \end{tabularx}
 \end{center}

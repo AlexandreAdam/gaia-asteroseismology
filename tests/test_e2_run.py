@@ -50,7 +50,7 @@ def test_local_run_end_to_end(tmp_path, capsys):
     cpu = [p for p in profiles if p.get("mode") == "workers"]
     assert all(p["n_stars"] == 2 and p["status"] == {"ok": 2} and p["stars_per_hour_node"] > 0 for p in cpu)
     assert all(c["compile_seconds"] > 0 and c["seconds_per_star"] > 0 for p in gpu for c in p["calls"])
-    study.figures(tmp_path / "summary")
+    study.figures(tmp_path / "summary", write_numbers=False)
     assert "configurations" in capsys.readouterr().out
 
 

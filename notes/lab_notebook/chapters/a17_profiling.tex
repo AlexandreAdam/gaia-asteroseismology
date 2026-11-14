@@ -1,0 +1,147 @@
+\chapter{The cost of a star on the cluster (study 18)}\label{ch:a17_profiling}
+
+What one star's class evidences cost on each kind of node we use, and what that cost depends on: study 18
+(\code{studies/\allowbreak{}18\_profiling.py}), experiment E2 of \code{design/\allowbreak{}M5d\_compute.md}, task M5d.4.
+
+\section{Why, at the time}\label{sec:a17_why}
+\emph{2026-11-13.} E1 (Chapter~\ref{ch:a16_cluster}) had run study 17's 40 stars on A100s at \eOneSecStar\,s per star,
+untuned: ten stars per compiled call, 64 cells per step of the cell loop, a GPU memory peak of \eOneGpuPeak\,GiB of about
+60. Two questions waited on a measurement. How should a GPU be driven (stars per call, cells per step), and what is it then
+worth? And how does it compare with the CPU nodes, which outnumber the GPU nodes by far? The cost model (M5d.5), which
+sizes every heavy run before it is submitted, needs both. The same day, the nodes were settled:
+\begin{decision}{our compute nodes (2026-11-13)}
+GPUs: the A100 80\,GB SXM4 nodes (\code{-C a100-80gb}) and the H100 80\,GB PCIe nodes (\code{-C h100-80gb}) of rusty's
+\code{gpu} partition; not the H200s. CPUs: the genoa, icelake and rome nodes, as a second pool. \emph{Why:} these suit
+many independent, modest jobs; the CPU fleet (1288 nodes) is large enough that a deluge of stars is split between the
+pools.
+\end{decision}
+
+\section{What we did}\label{sec:a17_did}
+A self-challenge set of 160 stars (\code{matching\_inference}), then, on each GPU type, a sweep of the batched per-star step
+at study 17's default cells (\eTwoCells\ per star): stars per call $B=10, 20, 40$ at $C=256$ cells per step, $C=1024, 4096$
+at $B=10$, and $B=40$, $C=1024$ together. Each configuration ran in its own process (an array task) and timed two calls
+on the first $2B$ stars, sorted by light-curve length as the pipeline sorts them, so the second call has the longer stars.
+Per call: the seconds, the seconds spent compiling (JAX's monitoring events), the padded rows (a call is padded to its
+longest star) and the cells; per configuration, the GPU's memory peak and model. A call that ran out of GPU memory was
+recorded, not counted as a failure. On one whole node of each CPU type, the CPU path as study 17 runs it: one star per
+process, with \eTwoProcsGenoa, \eTwoProcsIcelake\ and \eTwoProcsRome\ processes on the \eTwoCoresGenoa-, \eTwoCoresIcelake-
+and \eTwoCoresRome-core genoa, icelake and rome nodes (two stars each).
+
+Two first attempts taught as much as the run. The first asked for \code{-C a100}, which also matches two nodes whose A100s
+are split into 20\,GB slices (MIG); most configurations landed there and every speed was confounded with the GPU, so the
+constraints became \code{a100-80gb} and \code{h100-80gb} and every profile now names its GPU. The second failed to compile
+anything on the GPU: XLA could not find CUDA's \code{libdevice}. E0 and E1 had worked only because the shell they were
+submitted from still had scicomp's modules loaded, which Slurm passes on to the jobs; a virtual environment remembers its
+Python, not the modules around it. Jobs now load them themselves, through the autoslurm profile (the runbook has the line).
+
+\section{Results}\label{sec:a17_results}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{g01_profiling.pdf}
+\caption{The batched per-star step on an A100 80\,GB and an H100 PCIe, and the CPU path on whole CPU nodes (study 18).
+(a) Seconds per star, compiling excluded, against the call's padded rows; marker size the stars per call. (b) The same for
+each configuration's first call (about \eTwoRowsFirst\ padded rows) against the cells in flight, stars per call $\times$
+cells per step. (c) The GPU's memory peak against cells in flight $\times$ padded rows; crosses ran out of memory.
+(d) Stars per hour per node: a GPU node at its best configuration, and a CPU node as measured (half the cores used)
+with, hatched, the estimate at one process per core.}
+\label{fig:a17_profiling}
+\end{figure}
+
+\paragraph{The GPU is saturated from small batches} (Fig.~\ref{fig:a17_profiling}b). At about \eTwoRowsFirst\ padded rows,
+a star costs \eTwoRunMinA--\eTwoRunMaxA\,s of computing on the A100 and \eTwoRunMinH--\eTwoRunMaxH\,s on the H100 PCIe,
+for every configuration, from 2.6 thousand cells in flight to 41 thousand. Larger calls buy almost nothing; the H100 is
+up to about 20\,\% faster.
+
+\paragraph{The padded rows set the cost} (a). A call is padded to its longest star. The second call of $B=40$ was padded to
+\eTwoPadRows\ rows for a median star of \eTwoPadMedRows\ and cost \eTwoPadSecA\,s per star on the A100 (\eTwoPadSecH\,s on
+the H100), more than twice its first call. The cost grows roughly in proportion to the padded rows.
+
+\paragraph{Every call compiles again,} for \eTwoCompileMin--\eTwoCompileMax\,s: a quarter of a ten-star call, a tenth of a
+forty-star one. The cells, too, are padded per call, so the shapes and the compiled function change each time.
+
+\paragraph{Memory grows with cells in flight and rows} (c). \eTwoMemBigCells\ cells in flight at \eTwoMemBigRows\ rows
+peaked at \eTwoMemBig\,GiB of the \eTwoLimitGiB\ usable; \eTwoOomCells\ ran at about \eTwoRowsFirst\ rows and ran out of
+memory at 400--580 on both GPUs.
+
+\paragraph{CPU nodes} (d). One star took \eTwoSecGenoa\,s on a genoa core, \eTwoSecIcelake\ on icelake and \eTwoSecRome\ on
+rome: \eTwoNodeGenoa, \eTwoNodeIcelake\ and \eTwoNodeRome\ stars per hour per node. Each process used one core, so half of
+every node was idle; at one process per core a node would do about twice as many (\eTwoCoreGenoa, \eTwoCoreIcelake,
+\eTwoCoreRome, not measured).
+
+\paragraph{The cost of one likelihood evaluation.} Per cell of the grid, the GPU spends about \eTwoEvalGpu\,ms and a genoa
+core about \eTwoEvalCpu\,ms: one GPU does the work of about \eTwoGpuCores\ genoa cores. At their best configuration an A100
+node (4 GPUs) does about \eTwoNodeA\ stars per hour and an H100 node (8 GPUs) about \eTwoNodeH. Over our fleets, the GPUs
+would do about \eTwoFleetGpu\ thousand stars per hour and the CPU nodes, at one process per core, about \eTwoFleetCpu\
+thousand: \eTwoFleetRatio\ times as many.
+
+\section{What $10^9$ stars would cost}\label{sec:a17_billion}
+Gaia's whole catalogue, $10^9$ stars, through today's per-star step (the grid at study 17's resolution, about 200--250
+rows per star, the GPUs at their best configuration, the CPU nodes at one process per core):
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l X r}
+\toprule
+pool & what it takes & time with every node of ours \\
+\midrule
+GPUs only & \eTwoBillionGpuA\ million A100-hours (\eTwoBillionGpuH\ million on H100s): \eTwoBillionGpuTasks\ million one-hour
+  GPU tasks & \eTwoBillionDaysGpu\ days on 272 GPUs \\
+CPU nodes only & \eTwoBillionGenoa\ million genoa core-hours (\eTwoBillionIcelake\ million on icelake, \eTwoBillionRome\
+  million on rome) & \eTwoBillionDaysCpu\ days \\
+both & about \eTwoClusterProcs\ processes at once (272 on GPUs, the rest one per CPU core) & \eTwoBillionDaysAll\ days \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Nobody gets every node: at a tenth of them the catalogue takes \eTwoBillionYearsTenth\ years. $10^8$ stars, the size of
+the population fit's ambition, take \eTwoHundredMillionDaysAll\ days of the whole cluster. And the grids themselves weigh
+about \eTwoStoreStar\,MB per star (study 17's likelihood file): \eTwoStoreBillion\,PB for the catalogue, before any
+compression.
+
+\paragraph{The best combination, by today's numbers.} Per node, an H100 node (\eTwoNodeH\ stars per hour) is worth about
+\eTwoHinGenoa\ genoa nodes at one process per core, and an A100 node (\eTwoNodeA) about \eTwoAinGenoa; rome nodes are the
+weakest per core but the most numerous. Since every pool is needed at this scale, the combination is all of them in
+proportion to what each delivers: GPU shards sized to about an hour, CPU shards sized to a node-hour, each pool fed
+stars of similar length. The fixes in sight (stars of similar length per call, fixed shapes, one process per core)
+might gain a factor of about two, and a cheaper method (a coarser grid, or importance sampling, M5c) another factor
+in evaluations. Even a tenfold gain leaves $10^9$ stars at about a week of the whole cluster and a petabyte-scale
+output to compress: possible, but a dedicated campaign, not something to repeat for each change of the model.
+
+\paragraph{Amortizing instead (open).} A neural network trained once on simulated light curves (simulation-based
+inference: a posterior, evidence or likelihood estimator) would replace the per-star optimisation by one forward pass.
+At about a millisecond per star (an assumption, to be measured), $10^9$ stars take some \eTwoAmortizedHours\ GPU hours,
+against millions; the cost moves to simulating the training set and training, paid once per model. The per-star grid
+does not go away: it is the reference that validates the network (\eTwoValidationHours\ A100 hours per $10^5$ stars),
+the fallback for stars the network flags as uncertain, and the teacher for the cases simulation covers badly. The open
+questions (what the network must output for the hierarchical fit, how to keep it calibrated under misspecification) are
+in Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a18_amortize}.
+
+\section{Discussion}\label{sec:a17_discussion}
+\paragraph{Per star is the grid's unit; per evaluation is the likelihood's.} Every number per star is for study 17's grid:
+the fixed cells of each class, each with a Laplace step in the amplitude. A coarser grid, or evidences by importance
+sampling (M5c), change the number of evaluations per star, not their cost. The cost model is therefore built on the cost
+of one evaluation per kind of node, times the number a method needs.
+
+\paragraph{The GPU's waste is padding and compiling, not idle silicon.} The batch size barely matters once a call fills the
+GPU, which it does at about 2.5 thousand cells in flight. What costs is padding every star of a call to the longest one,
+and compiling every call anew. Calls of stars of similar length, with shapes drawn from a few fixed buckets of rows and
+cells, would remove most of both; that is the change to make before tuning anything else.
+
+\paragraph{The CPU pool is the larger one.} A GPU is worth about \eTwoGpuCores\ genoa cores, but there are about
+\eTwoFleetRatio\ times more stars per hour in the CPU nodes than in the GPU nodes, at today's speeds. A deluge of stars goes
+to both pools, in proportion to what each delivers and to what Slurm grants.
+
+\paragraph{Caveats.} One set of 160 stars, at about 200--250 rows (DR4's light curves will be longer); one run per
+configuration, on one node of each kind; the CPU nodes at half their cores. The GPU-node figures take the best
+configuration's first call; longer stars cost more, as (a) shows.
+
+\section{Consequences}\label{sec:a17_consequences}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{2026-11-13, our nodes} (PLAN Decisions log; the cluster's resources note in \code{design/}): the A100
+  80\,GB and H100 80\,GB PCIe GPU nodes, and the genoa, icelake and rome CPU nodes.
+\item \textbf{2026-11-13, the jobs' environment}: the autoslurm profile loads scicomp's Python and CUDA modules and points
+  XLA at CUDA before each job activates the environment (runbook).
+\item \textbf{2026-11-14, M5d.4 measured} (PLAN Done log). Next, in order: calls of stars of similar length with fixed
+  shapes (padding and recompiling); the CPU path at one process per core; the cost model in evaluations per node (M5d.5).
+\item \textbf{2026-11-14, amortization considered} (your note): at $10^9$ stars the per-star grid is a campaign of
+  millions of GPU-hours; a neural network trained on simulations is now a serious option (Chapter~\ref{ch:a16_open},
+  Sec.~\ref{sec:a18_amortize}).
+\end{itemize}
