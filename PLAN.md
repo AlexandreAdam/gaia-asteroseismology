@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** E2 on the cluster (your go; planned: `studies/18_profiling.py` as `e2-profiling-80gb`, 12 jobs, 18 tasks: the GPU sweep on A100 80 GB and H100 80 GB, an H100 environment check, one whole genoa, icelake and rome node each; worst case 13 GPU-hours, expected about 2). Our nodes: A100 80 GB and H100 80 GB GPUs, not the H200s, plus the CPU nodes as a second pool (`design/cluster_resources.md`). Then M5d.5 the cost model, before M5b.0 runs at scale. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
+- **Next task:** your choice from E2's results (2026-11-14): (a) batches of similar rows with fixed shapes (padding and recompiling are now the GPU's main costs: 6–8 s per star of computing at ~200 rows on both GPUs whatever the batch, up to 18 s when padded); (b) CPU at one process per core (E2 used half the cores); then M5d.5 the cost model and the lab-notebook chapter of study 18. Alongside: M8.0, a minimal DR4 reader before DR4 (December 2, 2026); send the M3.7 kit
 - **Last updated:** 2026-11-13
 
 ## Goals
@@ -643,6 +643,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-13 | M5d.2 concurrency policy (your call): arrays uncapped; at most 50 jobs (Slurm submissions) per bundle, enforced by `bundle` and `submit` (`MAX_JOBS`); CLAUDE.md, D10, `cluster_resources.md` | (this commit) |
 | 2026-11-13 | M5d.4 E2 first run read: 9 GPU configurations done, CPU baseline timed out; `-C a100` mixed MIG slices (7 tasks) and 80 GB A100s (2), so speeds are confounded; memory ~0.7–1 MiB per cell in flight, every call compiles (25–34 s), rows drive cost; `-C a100-80gb` everywhere, `device_kind` recorded, profiles saved after every call | (this commit) |
 | 2026-11-13 | M5d.4 E2 rewritten (`e2-profiling-80gb`): the GPU sweep on A100 80 GB and H100 80 GB, an H100 environment check, `profile-workers` (the CPU path on a whole node, one star per process) on genoa, icelake and rome; capacity of both pools in `design/cluster_resources.md` | (this commit) |
+| 2026-11-14 | M5d.4 E2 done on both GPUs and three CPU node types: 6–8 s per star on A100 80 GB and H100 PCIe whatever B and C (saturated from ~2.5k cells in flight), padding and per-call compiling dominate; memory limit ~10–20k cells at ~500 rows; CPU nodes 251 (genoa), 138 (icelake), 131 (rome) stars per hour per node at half the cores; jobs' environment through the profile's `env_command` (modules + `XLA_FLAGS`) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

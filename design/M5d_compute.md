@@ -373,3 +373,25 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   C = 256; C = 1024, 4096 at B = 10; B = 40, C = 1024), an H100 environment check the H100 stages wait on, and one
   whole node of each CPU type running the CPU path (`profile-workers`: one star per process, half the cores' worth,
   2 waves); a set of 160 stars.
+- 2026-11-14: E2 (`e2-profiling-80gb`, code `f89d3c5`) done, after fixing the jobs' environment (below); summary in
+  `data/runs/e2-profiling-80gb/summary/`. **GPUs** (A100-SXM4-80GB, H100 PCIe), study 17's default cells:
+  - run-only time (compile removed) is **6–8 s per star at ~190–230 rows on both GPUs, for every B and C** (B = 10–40,
+    C = 256–4096): the GPU is saturated from about 2.5 thousand cells in flight; the H100 PCIe is 0–20 % faster;
+  - **padding drives the cost**: a call is padded to its largest star; B = 40's second call padded to 582 rows for a
+    median of 268 and cost 17.8 s per star (A100), against 12–13 s for B = 10–20 padded to 399;
+  - compiling: 23–41 s per call, every call (26 % of a B = 10 call, about 9 % at B = 40);
+  - memory: 10 thousand cells at 582 rows peak at 10.7 GiB; 41 thousand cells run at ~220 rows but run out of memory
+    at 399–582 rows (C = 4096 at B = 10, and B = 40 at C = 1024, on both GPUs). Memory grows with cells in flight and
+    rows; keep cells in flight ≲ 10–20 thousand at ~500 rows.
+  **CPU nodes** (one process per star, half the cores' worth of processes, one thread each), median ~230 rows:
+  genoa (EPYC 9474F) 531 s per star, 251 stars per hour per node; icelake (Xeon 8362) 568 s, 138; rome (EPYC 7742)
+  1369 s, 131. With one thread per process, half of each node sat idle: one process per core should roughly double
+  these (to verify). A GPU star (~7.5 s) is worth about 70 genoa core-seconds' worth of stars per second: an A100 ≈
+  0.7 genoa node at one process per core; an H100 node (8 GPUs) ≈ 6 genoa nodes. In aggregate the CPU fleet
+  (genoa + icelake + rome, about 90 thousand genoa-core equivalents) is about 4–5 times the GPU fleet (about 19 thousand).
+  **The jobs' environment** (2026-11-13): a venv does not remember modules, and E0/E1 had only worked because the
+  submitting shell had them loaded. Jobs now load them through the autoslurm profile's `env_command`:
+  `module load modules/2.5-20261027 python/3.13.13 cuda/13.3.0 && export XLA_FLAGS=--xla_gpu_cuda_data_dir=$CUDA_HOME`
+  (scicomp's JAX is an extension of the Python module, and XLA finds libdevice only through that flag).
+  Next: batches of similar rows with fixed shapes (row and cell buckets: removes most padding and the recompiling),
+  CPU at one process per core, then the cost model (M5d.5) and the lab-notebook chapter of study 18.
