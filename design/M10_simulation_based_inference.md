@@ -33,3 +33,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   no EM over approximate posteriors; population quantities only from the population fit), the subsample size from
   measured residuals (N s²/n F̄), the flow conditioned on Λ (LoRA once at Λ̂ as fallback), the exact subsample's own
   accuracy, selection's precision, and what is guaranteed and what is not (misspecification).
+- 2026-11-14: time split in two (your proposal): the start time t₀ as star-level context, epoch times relative to it in
+  the Fourier features (shift invariance by construction, generalises to longer baselines; arguments in float64);
+  bad epochs as a per-token flag.

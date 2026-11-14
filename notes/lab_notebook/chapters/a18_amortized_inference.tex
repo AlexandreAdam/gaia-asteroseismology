@@ -111,10 +111,16 @@ exact likelihood runs only where it is needed.
 \section{The star encoder: epochs as tokens}\label{sec:a18_encoder}
 Each epoch is a token, and a transformer (or set attention) reads the tokens, padded and masked.
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Time} by random Fourier features, $[\sin 2\pi f_j t,\ \cos 2\pi f_j t]$, with $f_j$ log-uniform from about
-  $1/T$ ($T\approx2000$\,d) to beyond the sampling's structure (transit pairs 106 minutes apart, the 6\,h spin: up to
-  $\sim10\,{\rm d}^{-1}$); our signals sit at $0.003$--$0.3\,{\rm d}^{-1}$. Absolute time is kept: oscillation phases do
-  not care where time starts, but the instrument does (drift, bad epochs).
+\item \textbf{Time, split in two} (your proposal): the star's start time $t_0$ (its first epoch) once, as star-level
+  context, and each epoch's time relative to it, $\Delta t=t-t_0$, by random Fourier features,
+  $[\sin 2\pi f_j\Delta t,\ \cos 2\pi f_j\Delta t]$, with $f_j$ log-uniform from about $1/T$ ($T\approx2000$\,d) to beyond the
+  sampling's structure (transit pairs 106 minutes apart, the 6\,h spin: up to $\sim10\,{\rm d}^{-1}$); our signals sit at
+  $0.003$--$0.3\,{\rm d}^{-1}$. \emph{Why:} oscillation phases are random, so the signal does not depend on where time
+  starts; with relative times that holds by construction instead of being learned, and a longer baseline (DR5) stays in
+  the trained range. The arguments $2\pi f_j\Delta t$ reach $\sim10^5$\,rad, so they are computed in float64 before the
+  features (in $[-1,1]$) are cast to float32. The instrument's time-dependent effects stay reachable: slow drift and the
+  scanning law's phase through $t_0$; bad epochs, which are dates shared by all stars, as a per-token flag from the
+  instrument model rather than reconstructed from $t_0+\Delta t$.
 \item \textbf{Token values:} flux relative to the band's reference flux (continuous in the data since
   Chapter~\ref{ch:a16_cluster}), its error, band, field of view, scan angle (sine and cosine harmonics: the blend terms
   depend on it), flags. \textbf{Context:} $G$, colour, $L$ and $T_{\rm eff}$ with uncertainties, sky position.
