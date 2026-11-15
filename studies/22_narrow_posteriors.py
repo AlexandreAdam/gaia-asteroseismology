@@ -27,6 +27,14 @@ periodogram's, a proxy for the mode's signal-to-noise; the estimate is rough, an
             peaks at σ̃ = w with slope 1/(2w), times the input scale s = √v); and the exact tier below w_min on E3's set
             with its cost at 10⁸ stars (the table ``notes/tables/narrow_target.tex``)
 
+  compute   the whole catalogue's cost at 10⁸ stars against w_min, in A100-hours: the encoder once per star
+            (study 19's GFLOP); the head's samples (SAMPLES per star, two evaluations per Heun step, each a forward and
+            a backward pass of the energy, about 3 × 2 FLOP per parameter); the exact tier below w_min; a safety band,
+            the stars between w_min and BAND × w_min importance-sampled with the exact likelihood (BAND_EVALS each),
+            the price of not trusting the head at its edge; and the debiasing subsample (DEBIAS stars). FLOP become
+            hours at EFFECTIVE_FLOPS, A18's assumption, to be measured (the table ``notes/tables/narrow_compute.tex``,
+            figure y02)
+
 Figure y01 (the width estimate of each one-mode star against its period, coherent and damped); numbers ``nw…``.
 
 Usage: ``python studies/22_narrow_posteriors.py`` (seconds; needs E3's summary and study 21's cache).
@@ -51,6 +59,10 @@ NARROW, VERY_NARROW = 1e-3, 1e-4
 REFERENCE_PERIOD = 10.0          # d
 N_CATALOGUE = 1e8
 NARROW_EVALS, ALL_EVALS = 3000, 1000
+SAMPLES = 1000
+BAND, BAND_EVALS = 3.0, 1000
+DEBIAS, DEBIAS_EVALS = 1e5, 3000
+EFFECTIVE_FLOPS = 1e13           # A100, A18's assumption
 TARGETS = (-2.0, -2.5, -3.0, -3.5, -4.0, -4.5)   # log₁₀ w_min
 LAMBDA_MIN = -3.0
 DATA_SCALE = 0.6
@@ -128,6 +140,62 @@ def target_table(tier, hours, spacing):
     return rows
 
 
+def compute_rows(tier, spacing, eval_ms, numbers):
+    """The catalogue's cost at N_CATALOGUE stars for each w_min (module docstring), in A100-hours."""
+    encoder_flop = float(numbers["tdEncoderGflop"]) * 1e9
+    head_eval_flop = 3 * 2 * float(numbers["tdHeadParams"]) * 1e6         # forward + backward of the energy
+
+    def flop_hours(flop):
+        return flop / EFFECTIVE_FLOPS / 3600
+
+    def exact_hours(stars, evals):
+        return stars * evals * eval_ms / 1e3 / 3600
+
+    rows = []
+    for log_w in TARGETS:
+        w = 10.0 ** log_w
+        steps = int(np.ceil((np.log(10 / w) - LAMBDA_MIN) / spacing))
+        share, band = tier(w).mean(), tier(BAND * w).mean() - tier(w).mean()
+        row = {"log_w": log_w, "steps": steps,
+               "encoder": flop_hours(N_CATALOGUE * encoder_flop),
+               "head": flop_hours(N_CATALOGUE * (1 - share) * SAMPLES * 2 * steps * head_eval_flop),
+               "exact": exact_hours(N_CATALOGUE * share, NARROW_EVALS),
+               "band": exact_hours(N_CATALOGUE * band, BAND_EVALS),
+               "debias": exact_hours(DEBIAS, DEBIAS_EVALS)}
+        row["total"] = sum(row[k] for k in ("encoder", "head", "exact", "band", "debias"))
+        rows.append(row)
+    return rows
+
+
+def compute_table(rows):
+    def h(v):
+        return f"{v:,.0f}".replace(",", "\\,")
+
+    lines = [r"\begin{tabular}{r r r r r r r r}", r"\toprule",
+             r"$w_{\min}$ & steps & encoder & head & exact tier & band & debiasing & total \\", r"\midrule"]
+    for r in rows:
+        lines.append(f"$10^{{{r['log_w']:g}}}$ & {r['steps']} & {h(r['encoder'])} & {h(r['head'])} & {h(r['exact'])} & "
+                     f"{h(r['band'])} & {h(r['debias'])} & {h(r['total'])} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "narrow_compute.tex").write_text("\n".join(lines) + "\n")
+
+
+def compute_figure(rows):
+    w = 10.0 ** np.array([r["log_w"] for r in rows])
+    parts = (("head", "head samples"), ("exact", "exact tier"), ("band", "safety band"))
+    with plt.rc_context(BIG):
+        fig, ax = plt.subplots(figsize=(7.5, 5.5))
+        ax.plot(w, [r["total"] for r in rows], "o-", color="k", lw=2.5, label="total")
+        for (key, label), color in zip(parts, support.COLORS):
+            ax.plot(w, [r[key] for r in rows], "o--", color=color, lw=2, label=label)
+        ax.set(xscale="log", yscale="log", xlabel=r"$w_{\min}$", ylabel="A100-hours at $10^8$ stars")
+        ax.invert_xaxis()
+        ax.legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "y02_narrow_compute.pdf")
+        plt.close(fig)
+
+
 def main():
     support.apply_style()
     s = load()
@@ -154,6 +222,10 @@ def main():
     spacing = float(json.loads(support.NUMBERS_JSON.read_text())["dfLogSnrSpacing"])
     rows = target_table(tier, hours, spacing)
     target = dict(zip(TARGETS, rows))
+    stored = json.loads(support.NUMBERS_JSON.read_text())
+    budget = {r["log_w"]: r for r in compute_rows(tier, spacing, eval_ms, stored)}
+    compute_table(list(budget.values()))
+    compute_figure(list(budget.values()))
     num = {
         "nwStars": f"{len(w):,}".replace(",", "\\,"),
         "nwModeStars": f"{mode.sum():,}".replace(",", "\\,"),
@@ -187,6 +259,15 @@ def main():
         num[f"nwTarget{key}Share"] = f"{100 * share:.1f}"
         num[f"nwTarget{key}Hours"] = f"{hours(share, NARROW_EVALS):,.0f}".replace(",", "\\,")
     num["nwLambdaMin"] = f"{LAMBDA_MIN:g}"
+    for log_w, key in ((-2.0, "Two"), (-3.0, "Three"), (-4.0, "Four")):
+        b = budget[log_w]
+        for part in ("total", "head", "exact", "band", "encoder"):
+            num[f"nwCompute{key}{part.capitalize()}"] = f"{b[part]:,.0f}".replace(",", "\\,")
+    num["nwSamples"] = f"{SAMPLES:,}".replace(",", "\\,")
+    num["nwBand"] = f"{BAND:g}"
+    num["nwBandEvals"] = f"{BAND_EVALS:,}".replace(",", "\\,")
+    num["nwDebias"] = support.sci(DEBIAS, 0)
+    num["nwEffectiveTflops"] = f"{EFFECTIVE_FLOPS / 1e12:g}"
     support.replace_numbers("nw", num)
     for k, v in num.items():
         print(f"{k:22s} {v}")

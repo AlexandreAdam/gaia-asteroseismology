@@ -82,3 +82,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-15: correction to study 20: drawing λ uniformly in training is what narrow posteriors need (at 10⁻³ the
   efficiency rises from ~0.1 to ~0.5 for VP, cosine, straight; VE unchanged, its natural draw being uniform in log σ,
   which is why VE looked best at narrow widths). The head's diffusion, proposed: λ drawn uniformly, cosine (VP equivalent).
+- 2026-11-15: the head's sharpness, simplified (A22 §6): no Lipschitz constant; σ_min = w_min/10 sets the resolution, the
+  constraint is Tweedie's ∇²E ⪯ I/σ_t² (hinge), plus the second-order Tweedie loss (one weight). Adam with EMA
+  everywhere. Compute against w_min at 10⁸ stars: total flat (~1.7k A100-h) below 10⁻³·⁵, head samples dominating.

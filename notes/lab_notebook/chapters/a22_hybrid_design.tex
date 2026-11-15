@@ -318,30 +318,60 @@ is of order one; its value is then one hyperparameter, set on the density error 
 The cost: for the energy, a loss on $\nabla^2E$ back-propagates through a Hessian (third derivatives), some ten times the
 head's first-order cost; the head is small next to the encoder, and the term can be applied to a fraction of the draws.
 
-\paragraph{Setting the Lipschitz constant: three routes} (Table~\ref{tab:a22_routes}).
-\begin{table}[t]
+\paragraph{No Lipschitz constant to choose (revised 2026-11-15).} A first version of this section set a bound on the
+network, $L\approx s/2w_{\min}$, by architecture (spectral normalization), trained with Muon. That bound is on $h$, and its
+size comes from our parametrization, not from the problem, so it reads as an arbitrary dial: why not larger, to resolve
+smaller things, or none, and let training decide? Both questions have an answer that removes the dial.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Let training decide, mostly.} Training stars are drawn afresh at every step, so the minimizer of denoising
+  score matching is the true score, exactly as sharp as it needs to be; the overfitting to a finite training set that
+  makes unconstrained sharpness dangerous in most diffusion models does not arise. What training does not control: the
+  field where noised samples never land (regions the high-noise paths cross, real stars' summaries slightly off the
+  simulations), and how the head fails when its capacity runs out. For the hybrid it should fail conservatively, too broad
+  in the right place (safe for importance sampling, and visible to the triage), not overconfident in the wrong place.
+\item \textbf{The resolution is $\sigma_{\min}$, and the sharpness bound is Tweedie's.} Every noised density is the posterior
+  blurred by $\sigma_t$, so it has no peak narrower than $\sigma_t$: $\nabla_x^2E\preceq I/\sigma_t^2$, for any target, with
+  no free constant. To resolve smaller things one lowers $\sigma_{\min}$, set from the science target ($w_{\min}/10$); the
+  cost is a few steps and the capacity to learn it (Table~\ref{tab:a22_target}), not a constant to justify.
+\end{itemize}
+\textbf{The design, simplified:} the loss is first-order score matching, plus the second-order Tweedie term with weight
+$\alpha$ (the one weight to tune, of order one since both residuals are dimensionless; set on the density error and the
+efficiency), plus a hinge on violations of $\nabla^2_xE\preceq I/\sigma_t^2$, whose weight is not delicate since the true
+score never violates it. Both terms use the Hessian of $E$, already computed for the density. The resolution is
+$\sigma_{\min}=w_{\min}/10$, the steps follow from the spacing in $\lambda$. Diagnostics: the Hessian's spectrum against
+$I/\sigma_t^2$ at every noise level, and the head's reported width as the triage signal. No architectural certificate;
+the optimizer is Adam with an exponential moving average of the weights, for the encoder and the head. Muon (with Polar
+Express) stays an optional speed test for the transformer encoder, should training time become the constraint; it plays
+no part in the argument.
+
+\paragraph{What the whole catalogue costs, against $w_{\min}$} (Table~\ref{tab:a22_compute},
+Figure~\ref{fig:a22_compute}). At $10^8$ stars, with \nwSamples\ samples a star, the head's evaluations costed as a forward
+and backward pass of the energy, a safety band (the stars between $w_{\min}$ and \nwBand$\,w_{\min}$ importance-sampled
+with \nwBandEvals\ exact evaluations each, the price of not trusting the head at its edge), a debiasing subsample of
+\nwDebias\ stars, and \nwEffectiveTflops\,TFLOP/s effective on an A100 (A18's assumption, to be measured). Lowering
+$w_{\min}$ from $10^{-2}$ to $10^{-3}$ halves the total (\nwComputeTwoTotal\ to \nwComputeThreeTotal\ A100-hours), as
+stars leave the exact tier; below about $10^{-3.5}$ it is flat (\nwComputeFourTotal\ at $10^{-4}$), because the head's
+samples then dominate (\nwComputeFourHead) and grow only with the logarithm of $1/w_{\min}$. The encoder is negligible
+(\nwComputeFourEncoder). So inference cost favours a small $w_{\min}$ down to $10^{-3.5}$ and is indifferent below; the
+choice there rests on accuracy (what the head reaches at its edge, measured by the scaling run) and on training cost.
+The levers on the dominant term are the samples per star (the catalogue may not need a thousand for every star) and
+the steps.
+
+\begin{table}[h]
 \centering\small
-\begin{tabularx}{\textwidth}{l X X}
-\toprule
-route & what it sets & what it costs \\
-\midrule
-architecture: spectral normalization of each matrix, bounded FiLM gains, a normalization that is Lipschitz (not
-  LayerNorm, which divides by the activations' spread) & a certified bound, a number on paper & loose for residual stacks
-  (a product of per-block bounds), so it restricts more than intended \\
-optimizer: Muon (Polar Express for its polar factor) with weight decay & soft: spectral norms settle near the inverse of
-  the decay; faster training & no certified number \\
-loss: second-order Tweedie & not a bound: the Jacobian made right, the divergence trained & a weight, and third
-  derivatives \\
-\bottomrule
-\end{tabularx}
-\caption{Three ways to set the head's Lipschitz constant.}
-\label{tab:a22_routes}
+\input{../tables/narrow_compute.tex}
+\caption{A100-hours for $10^8$ stars against $w_{\min}$: the encoder, the head's samples, the exact tier, the safety band,
+the debiasing subsample, and the total (assumptions in the text; E3's narrow shares are upper bounds for the catalogue).}
+\label{tab:a22_compute}
 \end{table}
-Proposed, as the simplest to justify: the architecture sets the bound to the target, $L\approx s/2w_{\min}$, with the
-certified number on paper; Muon trains it (steepest descent under the spectral norm suits spectrally constrained
-weights); the second-order trace loss is added for the density; and the Lipschitz constant actually reached, with the
-Tweedie bound, is measured at every noise level on held-out stars (Hessians of a five-dimensional energy are cheap). If
-the certificate proves too loose, the measurement takes its place and the bound becomes a penalty.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.6\textwidth]{y02_narrow_compute.pdf}
+\caption{The catalogue's compute at $10^8$ stars against the narrowest width the head serves: total, head samples, exact
+tier, safety band.}
+\label{fig:a22_compute}
+\end{figure}
 
 \paragraph{Below $10^{-4}$: zoom.} If the science wants the head itself narrower than about $10^{-4}$ (sharpness in the
 thousands), the way out is to make the required slope of order one: a coarse first output gives a centre $\hat m(z)$ and
@@ -360,7 +390,7 @@ per-star network & flow matching, conditioned on $z$ and $\Lambda$ & energy-base
 population term & population head $g(z,\Lambda)$ & $\int q\,r_\Lambda$: Fisher-identity gradients, annealing, or mixture
   summaries \\
 narrow posteriors & the network, corrected by importance sampling on a triage & a target $w_{\min}$ for the head
-  (Lipschitz $\approx s/2w_{\min}$); below it, the exact likelihood, located by the head \\
+  ($\sigma_{\min}=w_{\min}/10$, Tweedie's bound in the loss); below it, the exact likelihood, located by the head \\
 diffusion time & $t$ & $\lambda$ throughout (conditioning, grid, training); $t$ derived \\
 catalogue under $\hat\Lambda$ & the conditioned flow & guided ODE, then MCMC to $-E+\log r_{\hat\Lambda}$ \\
 guarantee & debiasing on a random subsample & the same \\
@@ -374,8 +404,8 @@ selection & learned by the population head & $\alpha(\Lambda)$ from injections \
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{The narrow tier on E3's set,} buildable now: start from E3's best-fit frequencies blurred to the head's
   accuracy, and compare the tier's posteriors, mode weights and evidences with E3's grids; its cost per star.
-\item \textbf{A scaling run towards $w_{\min}$:} a wider head trained longer, conditioned on $\lambda$, with the
-  Lipschitz bound, Muon and the second-order loss, on study 20's targets extended to $10^{-4}$: sample error and density
+\item \textbf{A scaling run towards $w_{\min}$:} a wider head trained longer, conditioned on $\lambda$, $\lambda$ drawn
+  uniformly, with the second-order loss and the Tweedie hinge, on study 20's targets extended to $10^{-4}$: sample error and density
   error against width, the measured Lipschitz constant and the Tweedie check against noise level.
 \item \textbf{Energy against score:} the same network with a vector output, on study 20's targets: the curl of the
   score head, density error and steps; then a composition, each target times a narrow Gaussian population, with and
@@ -396,14 +426,14 @@ is the $1/T$ basin, within its reach; the tier costs at most a few thousand GPU-
 
 \begin{decision}{a target for the narrowest posterior (2026-11-15, proposed)}
 The head is designed for a stated $w_{\min}$: $\tilde\sigma_{\min}=w_{\min}/10$, the steps from the spacing in $\lambda$,
-a Lipschitz bound $L\approx s/2w_{\min}$ set by architecture (spectral normalization, Lipschitz normalization), trained with
-Muon, measured on held-out stars together with the Tweedie bound $\nabla^2E\preceq I/\sigma_t^2$; the second-order trace
-loss for the density; the head conditioned on $\lambda$, with $t$ derived. The exact tier takes everything below
+no Lipschitz constant chosen: the sharpness constraint is Tweedie's, $\nabla^2E\preceq I/\sigma_t^2$, as a hinge in the
+loss, with the second-order Tweedie term (one weight to tune) for the density; Adam with an exponential moving average;
+the head conditioned on $\lambda$, with $t$ derived. The exact tier takes everything below
 $w_{\min}$. First target $10^{-3}$ (sharpness \nwTargetThreeLipschitz, \nwTargetThreeSteps\ steps, exact tier
 \nwTargetThreeShare\% of E3's stars), $10^{-4}$ the aim if a scaling run reaches it (\nwTargetFourLipschitz,
-\nwTargetFourSteps, \nwTargetFourShare\%). \emph{Why:} $w_{\min}$ sets the cost downstream; the steps grow only as
-$\log(1/w_{\min})$ while the sharpness asked of the network grows as $1/w_{\min}$, so it is a capacity decision, made
-explicitly rather than inherited from a test.
+\nwTargetFourSteps, \nwTargetFourShare\%). \emph{Why:} $w_{\min}$ sets the cost downstream; the total falls by half from
+$10^{-2}$ to $10^{-3}$ and is flat below $10^{-3.5}$ (about \nwComputeFourTotal\ A100-hours at $10^8$ stars), so below
+that the choice is one of accuracy and training, made explicitly rather than inherited from a test.
 \end{decision}
 
 \begin{decision}{the hierarchy through the energy (2026-11-15, proposed)}
