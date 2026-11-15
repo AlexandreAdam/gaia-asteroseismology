@@ -1,0 +1,126 @@
+\chapter{Amortized inference: the plan at a glance}\label{ch:b8_amortized}
+
+Part~I is the model and the exact pipeline that runs it: grids of evidences per star, then the population. It is
+exact, and too slow for the full catalogue. Part~II is how the same model is run on $10^8$--$10^9$ stars: networks
+trained on simulations do the bulk of the per-star work, and the exact likelihood of Part~I stays as the reference,
+the correction and the fallback. This chapter is the map: what the pieces are, how they connect, what is built and what
+is designed, and what the whole costs. The chapters that follow describe each piece; how each choice was made is in the
+lab notebook (Chapters~\ref{A-ch:a18_amortized}--\ref{A-ch:a23_solvers}). Elements that are designed but not yet in the
+code are tagged \designed, and those not started \notbuilt.
+
+\section{Why amortize}\label{sec:b8_why}
+The exact per-star step evaluates each class's evidence on a grid, about $3\times10^5$ likelihood evaluations a star
+(Chapter~\ref{ch:b7_pipeline}). For $10^9$ stars that is \eTwoBillionGpuA\ million A100-hours (lab notebook,
+Chapter~\ref{A-ch:a17_profiling}). Amortized, the per-star step is one pass of a star encoder and a few hundred
+evaluations of a small network per sample; the whole catalogue of $10^8$ stars costs about \nwComputeFourTotal\
+A100-hours (Sec.~\ref{sec:b8_cost}), with the exact likelihood spent only where the network cannot be trusted.
+
+\section{One joint distribution, read three ways}\label{sec:b8_three}
+The model is the joint distribution of Chapter~\ref{ch:b0_overview}, Eq.~\eqref{eq:joint}. The simulator draws it from
+the top; the exact pipeline inverts it star by star with grids (Part~I); the amortized pipeline learns the inversion once,
+from draws:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Training.} Stars are drawn by the simulator of Chapters~\ref{ch:b1_data}--\ref{ch:b3_noise}, their signal
+  from the nested template (Chapter~\ref{ch:b2_signals}, Sec.~\ref{sec:nested}) under a broad \emph{training prior}
+  $\pi_{\rm train}(\theta)$; a network learns their posterior $q(\theta\mid x)\approx p(\theta\mid x)\propto
+  p(x\mid\theta)\,\pi_{\rm train}(\theta)$ (Chapters~\ref{ch:b9_training}--\ref{ch:b11_head}).
+\item \textbf{Per star.} For each real star, samples of $\theta$ and the density $q(\theta\mid x)$; where the network is not
+  accurate enough, the exact likelihood corrects it or replaces it (Chapter~\ref{ch:b12_catalogue}).
+\item \textbf{The population.} The population prior $\pi(\theta\mid\Lambda)$ enters through its ratio to the training
+  prior, $r_\Lambda=\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$, a function written down, not learned; the fit of
+  $\Lambda$ is made unbiased by the exact likelihood on a random subsample of stars (Chapter~\ref{ch:b12_catalogue}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, node distance=5mm and 7mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm, text width=27mm},
+  data/.style={box, fill=gray!10}, net/.style={box, fill=blue!8}, exact/.style={box, fill=green!8},
+  design/.style={box, fill=orange!10}, arr/.style={-{Stealth[length=2mm]}}]
+\node[data] (sim) {simulator, training prior\\ \footnotesize B1--B3, B9};
+\node[net, right=of sim] (enc) {star encoder\\ $z=E(x)$\\ \footnotesize B10};
+\node[net, right=of enc] (head) {energy head\\ $q(\phi\mid z)$, samples, $\log q$\\ \footnotesize B11};
+\node[data, above=of enc] (x) {light curve $x$\\ \footnotesize B1};
+\node[design, below=12mm of head, text width=36mm] (route) {route per star: head,\\ importance sampling,\\ or exact tier \footnotesize B12};
+\node[exact, left=of route] (lik) {exact likelihood\\ \footnotesize B4};
+\node[design, right=of route, text width=34mm] (cat) {catalogue: posteriors,\\ region probabilities \footnotesize B12};
+\node[design, below=of route, text width=40mm] (pop) {population: $\int q\,r_\Lambda$, debiased\\ on a random subsample\\ \footnotesize B12, B6};
+\draw[arr] (sim) -- node[above, font=\scriptsize]{training} (enc);
+\draw[arr] (x) -- (enc);
+\draw[arr] (enc) -- (head);
+\draw[arr] (head) -- (route);
+\draw[arr] (lik) -- (route);
+\draw[arr] (route) -- (cat);
+\draw[arr] (route) -- (pop);
+\draw[arr] (lik) |- (pop);
+\end{tikzpicture}
+\caption{The amortized pipeline. Grey: data and simulation; blue: the networks (in code); green: the exact likelihood of
+Part~I; orange: designed, not yet in code. Each light curve is read once by the encoder; the head gives its posterior;
+each star then takes the route its accuracy calls for; the population is fitted from all stars and corrected on a
+random subsample.}
+\label{fig:b8_pipeline}
+\end{figure}
+
+\section{What is built, what is designed}\label{sec:b8_status}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{X l l l}
+\toprule
+component & chapter & status & argued in \\
+\midrule
+nested template, training prior $\pi_{\rm train}$ & B2, B9 & \built & A18 \\
+epoch library, training stream, held-out sets & B9 & \built & A19 \\
+loader (worker processes drawing while training) & B9 & \built & A19 \\
+star encoder & B10 & \built & A19 \\
+energy head, the five SDEs, conditioning on $\lambda$ & B11 & \built & A19, A21, A22 \\
+samplers: fixed log-SNR grid, stiffness grid, reverse SDE; density & B11 & \built & A21, A23 \\
+training draws $\lambda$ uniformly; the SDE (cosine or VP) & B11 & \designed\ (code default: $t$, VP) & A21 \\
+training loop (Adam with a moving average) & B11 & \notbuilt & A22 \\
+target width $w_{\min}$, $\sigma_{\min}=w_{\min}/10$ & B11 & \designed & A22 \\
+second-order Tweedie loss and bound & B11 & \designed & A22 \\
+route per star ($\varepsilon$, Pareto $\hat k$, pilot), exact tier & B12 & \designed & A22 \\
+energy-based corrections (Metropolis-adjusted, annealing) & B12 & \designed & A22 \\
+population term $\int q\,r_\Lambda$, debiasing subsample & B12 & \designed & A18, A22 \\
+population-synthesis prior and hyperprior (M10.1b) & --- & \notbuilt & A18 \\
+comparison with E3's grids (M10.5) & --- & \notbuilt & A18 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The order of work: the training loop on the one-mode slice, a scaling run of the head towards $w_{\min}$, the exact tier
+on E3's set (which needs no trained head), then the comparison with E3 (lab notebook, Chapter~\ref{A-ch:a22_hybrid},
+``Experiments, in order'').
+
+\section{The requirement, and the guarantee}\label{sec:b8_guarantee}
+With $10^8$ stars, any error the stars share is multiplied by $N$ while the statistical error shrinks as $1/\sqrt N$: no
+network can be trusted to the one part in $10^4$ of a star's information that the population needs (lab notebook,
+Chapter~\ref{A-ch:a18_amortized}, ``The requirement that decides the design''). So the population fit is built to admit
+an exact correction: on a random subsample, the exact $\log I_i(\Lambda)$ replaces the network's, which makes the
+objective unbiased whatever the network's error, at a cost in variance that is measured (Chapter~\ref{ch:b12_catalogue}).
+The network's quality decides the variance, not the bias. Misspecification is not covered by this, nor by anything
+short of checking the model on real data.
+
+\section{The main choices}\label{sec:b8_choices}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{An energy-based diffusion model for the posterior} (Chapter~\ref{ch:b11_head}): the hierarchy is a change
+  of prior, additive in scores, and an energy gives density values in one forward pass, which makes exact corrections
+  affordable (lab notebook, Chapters~\ref{A-ch:a19_training} and \ref{A-ch:a22_hybrid}).
+\item \textbf{One network under the training prior, the population through $r_\Lambda$} rather than a network
+  conditioned on $\Lambda$: the network's error enters only through each star's posterior, which is tested star by star,
+  and any population can be fitted after training (Chapter~\ref{ch:b12_catalogue}).
+\item \textbf{A hybrid per star:} the head serves the stars whose posteriors it resolves; the narrowest (coherent modes at
+  high signal-to-noise) get the exact likelihood, located by the head (Chapter~\ref{ch:b12_catalogue}).
+\item \textbf{Everything in the log signal-to-noise ratio $\lambda$:} the head's conditioning, the step grid and the
+  training draws; the SDE then matters through its endpoints and its coordinates only (Chapter~\ref{ch:b11_head}).
+\end{itemize}
+
+\section{What it costs}\label{sec:b8_cost}
+For $10^8$ stars, against the narrowest width $w_{\min}$ the head is asked to serve (lab notebook, study 22), in
+A100-hours at an assumed \nwEffectiveTflops\,TFLOP/s:
+\begin{center}\small
+\input{../tables/narrow_compute.tex}
+\end{center}
+The head's samples (\nwSamples\ a star) dominate below $w_{\min}\approx10^{-3}$ and grow only with $\log(1/w_{\min})$; the
+exact tier (the stars narrower than $w_{\min}$, from E3's bright stars: an upper bound) shrinks; the safety band
+importance-samples the stars just above $w_{\min}$; the encoder is negligible. The total halves from $10^{-2}$ to
+$10^{-3}$ and is flat below about $10^{-3.5}$, so the choice of $w_{\min}$ there rests on accuracy and training cost. The
+levers on the dominant term are the samples per star and the steps (adaptive steps halve them, Chapter~\ref{ch:b11_head}).
+Training is extra and still to be measured.

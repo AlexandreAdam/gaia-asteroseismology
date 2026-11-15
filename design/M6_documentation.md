@@ -150,3 +150,6 @@ come first.
   compression, end to end)? (Proposed: per study, with part headings grouping them.)
 - **Q3.** Do the milestone design docs stay as working documents for future milestones? (Proposed: yes,
   as now; Track A tells the story after the fact, the design doc is where a decision is made.)
+- 2026-11-15: the model book gains Part II, "Amortized inference" (B8–B12), Part I being the model and the exact pipeline
+  (B1–B7). Part II describes what is in the code and, tagged [designed] or [not started], what is designed but not yet
+  built, so that the whole architecture is visible in one place; the arguments and open questions stay in the notebook.

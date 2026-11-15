@@ -1,0 +1,119 @@
+\chapter{The star encoder}\label{ch:b10_encoder}
+
+The encoder reads a star's light curve once and summarizes it as a vector $z$ that the score head conditions on
+(Chapter~\ref{ch:b11_head}); the two are trained together. Its core is a standard pre-norm transformer; only the way
+Gaia's inputs enter it is specific. In the code \built\ (\code{amortized.\allowbreak{}encoder}).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, node distance=4mm and 6mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=7mm},
+  data/.style={box, fill=gray!10}, net/.style={box, fill=blue!8}, arr/.style={-{Stealth[length=2mm]}}]
+\node[data] (dt) {$\Delta t_k$ (float64)};
+\node[data, below=of dt] (v) {$v_k$: $y$, $\sigma$, band,\\ field of view, $\psi$};
+\node[data, below=10mm of v] (c) {context $c$: $t_0$, $G$, colour,\\ $L$, $T_{\rm eff}$, sky, $n$};
+\node[net, right=of dt] (four) {$\sin,\cos(2\pi f_j\Delta t_k)$\\ $j=1\ldots F$};
+\node[net, right=of v] (u) {\code{token\_features}};
+\node[net, right=of c] (uc) {\code{context\_features}\\ $\to$ MLP $+\,e_{\rm star}$};
+\coordinate (m) at ($(four.east)!0.5!(u.east)$);
+\node[net, right=10mm of m] (emb) {linear\\ $\to\mathbb R^D$};
+\node[box, right=14mm of emb, minimum height=30mm, text width=30mm] (tf) {$L$ blocks, pre-norm:\\[2pt]
+  $h \mathrel{+}= \mathrm{MHA}_H(\mathrm{LN}\,h)$\\ $h \mathrel{+}= \mathrm{MLP}_{rD}(\mathrm{LN}\,h)$\\[2pt]
+  padding masked};
+\node[net, right=10mm of tf] (out) {LN, linear\\ $z\in\mathbb R^S$};
+\draw[arr] (dt) -- (four); \draw[arr] (v) -- (u);
+\draw[arr] (four) -- (emb); \draw[arr] (u) -- (emb); \draw[arr] (c) -- (uc);
+\draw[arr] (emb) -- node[above, font=\scriptsize, align=center]{$n$ epoch\\tokens} (tf);
+\draw[arr] (uc) -| node[pos=0.5, right, font=\scriptsize]{star token $h_0$} (tf.south);
+\draw[arr] (tf) -- node[above, font=\scriptsize]{$h_0^{(L)}$} (out);
+\end{tikzpicture}
+\caption{The star encoder (\code{amortized.\allowbreak{}encoder}). Each epoch becomes a token from its relative time
+and its values; the star's absolute information becomes one more token; a standard transformer reads them all; the star
+token's final state is the summary $z$ that the score head conditions on.}
+\label{fig:b10_encoder}
+\end{figure}
+
+\section{The inputs, and the readout}\label{sec:b10_inputs}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Relative time.} Each row's time since the star's first epoch enters as random Fourier features,
+  $\phi_k=(\sin2\pi f_j\Delta t_k,\ \cos2\pi f_j\Delta t_k)_{j\le F}$, at $F$ fixed frequencies drawn log-uniform between
+  $f_{\min}=1/4000\,{\rm d}^{-1}$ (half the inverse baseline) and $f_{\max}=16\,{\rm d}^{-1}$ (beyond the 106-minute
+  field-of-view pairs, $13.6\,{\rm d}^{-1}$, and the 6\,h spin). They are not trained. The phases reach $\sim10^5$\,rad,
+  so they are computed in float64; only the features, in $[-1,1]$, are cast to float32. \emph{Why:} oscillation phases
+  are random, so a signal does not depend on where time starts; with relative times this holds by construction instead
+  of being learned.
+\item \textbf{Values.} One function, \code{token\_features}, presents each row's values at order one: $\mathrm{asinh}
+  (y/\sigma)/3$ (signal to noise, compressed at large amplitude), $\mathrm{asinh}(y/0.01)$ (the flux itself, for
+  amplitudes far above the noise), standardized $\log_{10}\sigma$, the band and field-of-view flags, $\sin\psi$ and
+  $\cos\psi$ (the blend terms depend on the scan angle). A token is $h_k=W_e[\phi_k,u(v_k)]+b_e\in\mathbb R^D$.
+\item \textbf{Absolute information: the star token.} The start time $t_0$, $G$, colour, $\log L$ and $\log T_{\rm eff}$
+  (zero with a flag when missing), the unit vector of the sky position and $\log n$ enter once, through
+  \code{context\_features} and a small MLP, as an extra token $h_0$ with a learned offset $e_{\rm star}$. It attends to
+  every epoch and every epoch to it, so the absolute time and the star's properties reach every layer; the slow drift,
+  the scanning law's phase and the star's place on the HR diagram can all be used, while the oscillation is read from
+  relative times.
+\item \textbf{No row index.} The rows are a set, ordered only by their times: there is no positional encoding, so the
+  encoder is invariant to the order of the rows and to padding (both tested), and batches of different lengths need no
+  care beyond the mask.
+\item \textbf{The summary} is the star token's final state, $z=W_s\,\mathrm{LN}(h_0^{(L)})\in\mathbb R^S$.
+\end{itemize}
+Everything computes in float32 (the package enables float64 for the likelihood; the encoder asks for float32 explicitly),
+except the Fourier phases. The code uses JAX and equinox, the stack of the likelihood .
+
+
+\paragraph{The input size.} The longest star accepted, \code{max\_rows} $=$ \tdMaxRows, is fixed in advance from DR4's
+sampling (at most about 950 rows: \tdTransitsMax\ transits at the richest position, three rows a transit), so that every
+shape is known before training. Batches are grouped by length, so a typical star of \tdRowsMedian\ rows is padded to
+little more than itself. DR5, with twice the baseline, will need twice the limit.
+
+\section{The handles and the cost}\label{sec:b10_handles}
+Everything that sets the encoder's size is one frozen configuration, \code{EncoderConfig}; a new size is
+\code{StarEncoder(EncoderConfig(width=256, depth=6, heads=8), key)}, with nothing else to change:
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+handle & symbol & default & what it changes \\
+\midrule
+\code{width} & $D$ & 128 & token width: the capacity of every layer (parameters $\propto D^2$) \\
+\code{depth} & $L$ & 4 & number of blocks: how many rounds of attention (parameters $\propto L$) \\
+\code{heads} & $H$ & 4 & attention heads per block ($D$ must be a multiple of $H$) \\
+\code{mlp\_ratio} & $r$ & 4 & width of each block's MLP, $rD$ \\
+\code{n\_frequencies} & $F$ & 64 & Fourier frequencies of $\Delta t$ ($2F$ features a token) \\
+\code{f\_min}, \code{f\_max} & & $1/4000$, 16\,d$^{-1}$ & the range of time scales the features resolve \\
+\code{summary} & $S$ & 128 & size of $z$, what the heads receive \\
+\code{max\_rows} & $n_{\max}$ & \tdMaxRows & longest star accepted \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A forward pass costs about $2n\,P_{\rm block}+4n^2DL$ floating-point operations for $n$ rows and $P_{\rm block}$ the
+parameters of the blocks (\code{flops\_per\_star}): linear in the parameters, quadratic in the rows through attention.
+Over a ladder of sizes:
+\begin{center}\small
+\input{../tables/encoder_sizes.tex}
+\end{center}
+The default, \tdEncoderParams\,M parameters and \tdEncoderGflop\,GFLOP for a typical star, is a starting point to grow
+from, not a choice: the size is settled by validation loss against stars seen, on the one-mode slice first. The default costs a
+fraction of the 2\,GFLOP a star assumed in the cost estimate of Chapter~\ref{ch:b8_amortized}, the largest rung about
+ten times it; even then, encoding each star once stays a small part of a catalogue's cost, which sampling dominates. Beyond the size, three places are meant to
+change if experiments ask: \code{token\_features} and \code{context\_features} (how values and context are presented)
+and the frequency range. What is deliberately not a handle: the block itself (pre-norm attention and MLP), the
+readout through the star token, and the absence of positional indices.
+
+
+\begin{codebox}
+\textbf{Modules.} \code{amortized/\allowbreak{}encoder}: \code{EncoderConfig}, \code{StarEncoder} (\code{encode}),
+\code{token\_features}, \code{context\_features}, the Fourier features of $\Delta t$, \code{flops\_per\_star},
+\code{n\_parameters}.
+
+\textbf{Tests.} \code{test\_encoder}: one finite float32 summary per star, invariance to padding and to the order of
+the rows, the context reaches the summary, missing $L$ and $T_{\rm eff}$, float64 Fourier phases, fixed untrained
+frequencies, the size handles, stars longer than \code{max\_rows} refused.
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The size is a starting point, settled by validation loss against stars seen once the training loop exists
+  \notbuilt; the ladder above is what it can grow to.
+\item Attention is quadratic in the rows; at DR4's lengths it is a small part of a star's cost, and DR5's doubling would
+  make it four times larger.
+\end{itemize}
+\end{codebox}

@@ -22,8 +22,8 @@ code                math        meaning
 ``z``               z           summary of a star
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A18, "Per star: a flow-matching posterior, conditioned on
-the population"; Chapter A19, "The score head".
+Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
+Chapters A18, A19.
 """
 from __future__ import annotations
 

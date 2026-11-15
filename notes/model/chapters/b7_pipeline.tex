@@ -1,4 +1,4 @@
-\chapter{The pipeline and its cost}\label{ch:b7_pipeline}
+\chapter{The exact pipeline and its cost}\label{ch:b7_pipeline}
 
 The pieces of Chapters~\ref{ch:b1_data}--\ref{ch:b5_evidence} assemble into the per-star step: from a file of
 light curves to two files, the estimates (one row per star) and the likelihoods (what the population fit of
@@ -103,7 +103,9 @@ for the diagonal of $S^{-1}$, once per cell.
 
 \paragraph{The population side.} The stellar-relations fit (Chapter~\ref{ch:b6_population}) is a map--reduce over
 stars: one E-step pass costs about \usPerStarPass\,\textmu s per star on one core (numpy, compressed likelihoods), and an L-BFGS fit takes
-100--150 passes. Full-batch optimisation over $10^8$--$10^9$ stars is affordable; the per-star step dominates.
+100--150 passes. Full-batch optimisation over $10^8$--$10^9$ stars is affordable; the per-star step dominates. That per-star cost is why the catalogue is made by the amortized pipeline of Part~II, with this one as its reference:
+it validates the networks, corrects them where they are not accurate enough, and gives the exact population terms on a
+random subsample (Chapter~\ref{ch:b12_catalogue}).
 
 \begin{codebox}
 \textbf{Modules.}

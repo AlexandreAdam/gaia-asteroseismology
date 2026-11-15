@@ -1,0 +1,156 @@
+\chapter{From the head to the catalogue and the population}\label{ch:b12_catalogue}
+
+The head gives each star a posterior under the training prior. This chapter is what is done with it: the route each star
+takes to exact samples (the head alone, importance sampling on the head, or the exact tier), the samplers the energy
+makes possible, and how the population is fitted from all stars without letting the network's error bias it. Almost all
+of it is designed and not yet in the code \designed; the pieces it uses that exist are the head's samples and density
+(Chapter~\ref{ch:b11_head}) and the exact likelihood (Chapter~\ref{ch:b4_likelihood}).
+
+\section{Which stars the head cannot serve}\label{sec:b12_narrow}
+A frequency posterior has two limits. A mode coherent over the baseline ($\Gamma T<1$) has an error that shrinks with
+signal-to-noise without end, $\sigma_\nu=\sqrt6/(\pi T\sqrt{2\Delta\chi^2})$; a damped mode stops at its linewidth,
+$\sigma_\nu\gtrsim\sqrt{\Gamma/4\pi T}$, however bright the star. So the posteriors too narrow for the head are coherent
+modes at high signal-to-noise: on E3's bright stars, \nwNarrowMode\% of one-mode stars and \nwNarrowAll\% of all stars
+are narrower than $10^{-3}$ (Figure~\ref{fig:b12_widths}), an upper bound for the fainter catalogue. For those stars the
+head still has a job it can do: a coherent mode's likelihood has side lobes every $1/T$, and the basin of the central peak
+stays $1/T$ wide (\nwBasin\ in $\phi$ for a \nwReferencePeriod\,d period) whatever the signal-to-noise. The head
+\emph{locates} (which modes, which basin); the likelihood \emph{shapes}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{y01_narrow_widths.pdf}
+\caption{The estimated width of each detected one-mode star's frequency posterior on E3's set, against its period:
+damped modes stop near $10^{-3}$, coherent modes go down to $10^{-6}$.}
+\label{fig:b12_widths}
+\end{figure}
+
+\section{Two routes to exact samples}\label{sec:b12_routes}
+Both end in importance sampling with the exact likelihood, so both give exact posterior samples; they differ in the
+proposal.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Importance sampling on the head:} draw $N$ samples from $q(\theta\mid x)$, weight each by
+  $w=p(x\mid\theta)\,\pi(\theta)/q(\theta\mid x)$, normalize. The head supplies the whole shape; the cost is $N$ exact
+  evaluations and $N$ values of $\log q$, and grows with the head's error.
+\item \textbf{The exact tier:} the head supplies only the modes and their basins. In each, a zoomed periodogram over a
+  few $1/T$ picks the side lobe (closed form), a few Newton steps on the exact log posterior find the peak, and a
+  Student-$t$ from the exact Hessian is the proposal; the known aliases of each mode are tried; importance sampling then
+  draws from the mixture of the modes' $t$ distributions plus a small share of the head's samples (a defensive component),
+  giving exact samples, mode weights and each mode's evidence. Its proposal is fitted to the posterior, so its cost is
+  roughly fixed, about \nwNarrowEvals\ evaluations, whatever the head's accuracy at fine scales.
+\end{itemize}
+
+\paragraph{How many samples.} With normalized weights, the efficiency is $\varepsilon=1/\mathbb E_q[\tilde w^2]$ and a star
+needs $N=\Neff/\varepsilon$ samples for a target $\Neff$ (region probabilities to about $\pm1.5\%$: $\Neff\approx$\,
+\nwCatalogueNeff). When the head's density error $\delta=\log p-\log q$ is small and made of many small parts, it is near
+Gaussian with scatter $s$, the weights are log-normal, and
+\[
+\varepsilon\approx e^{-s^2},\qquad N\approx\Neff\,e^{s^2}.
+\]
+On study 20's heads this holds closely below half a nat (\dfLognormalBPredicted\ predicted against
+\dfLognormalBMeasured\ measured from 0.3 to 0.5\,nat) and overestimates beyond (\dfLognormalDMeasured\ measured against
+\dfLognormalDPredicted\ from 0.8 to 1.2\,nat): larger errors are structural, and their tails heavier.
+
+\paragraph{Heavy tails, and the Pareto diagnostic.} A head too narrow, off-centre or missing a mode makes $w=p/q$
+unbounded where $q$ falls off faster than $p$. For Gaussians, $q$ narrower than $p$ gives a Pareto tail,
+$P(w>t)\propto t^{-1/k}$ with $k=1-\sigma_q^2/\sigma_p^2$: infinite variance once $\sigma_q<\sigma_p/\sqrt2$, and $k\to1$ for a
+missed mode. Too broad is benign: the weights are bounded, and the efficiency falls only as $\sqrt2/r$ per dimension for
+a head $r$ times too wide; hence a head should fail broad, not narrow. Pareto-smoothed importance sampling (Vehtari
+et~al.\ 2024) fits a generalized Pareto distribution to the largest $\min(N/5,3\sqrt N)$ weights and reads off $\hat k$:
+below $\tfrac12$ the estimates converge normally, between $\tfrac12$ and 0.7 the smoothed estimate is still usable, above
+0.7 no practical number of samples will do (a threshold that tightens for small $N$, $1-1/\log_{10}N$). The efficiency
+says how many samples; $\hat k$ whether any number will do.
+
+\paragraph{The rule.} Importance sampling on the head costs about $\Neff\,e^{s^2}$ evaluations and the exact tier about
+\nwNarrowEvals; they cross at $s^*\approx$\,\nwCrossoverNat\,nat, an efficiency of \nwCrossoverEss:
+\begin{center}\small
+\begin{tabular}{l l}
+\toprule
+the star's head & route \\
+\midrule
+$\varepsilon$ well above \nwCrossoverEss, $\hat k<0.7$ & the head's samples (importance-sampled where the use asks) \\
+$s$ near \nwCrossoverNat\,nat, $\hat k<0.7$ & importance sampling on the head, $N=\Neff/\varepsilon$ \\
+$s$ above \nwCrossoverNat\,nat, or $\hat k\ge0.7$ & the exact tier \\
+\bottomrule
+\end{tabular}
+\end{center}
+$s$ and $\hat k$ are calibrated against what the head reports (its width, its modes, the signal-to-noise) on simulated
+validation stars, and checked per star by a pilot of \nwPilot\ exact evaluations (\nwPilotHours\ A100-hours at $10^8$
+stars for the likelihood). The triage is a fixed rule of the star's data and the head's output, applied identically to
+every star, which the debiasing of Sec.~\ref{sec:b12_population} requires.
+
+\section{What the energy makes possible}\label{sec:b12_energy}
+$-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$ gives density values up to a constant in one pass, where a score model needs a whole
+ODE per value. That makes affordable the samplers that need values:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Metropolis-adjusted correctors:} MALA or HMC steps at fixed $t$ with $\exp(-E_t)$ as the target, interleaved
+  with the ODE; bad steps are rejected, and the acceptance rate is a per-star diagnostic.
+\item \textbf{An exact final correction} to a composed target, $-E(\phi,\epsilon,z)+\log r(\phi)$ for a change of prior $r$,
+  by MCMC started from the ODE's samples ($C$ cancels).
+\item \textbf{Annealing along a change of prior,} $\pi_\beta\propto\exp(-E_\epsilon)\,r^\beta$ from $\beta=0$ to 1:
+  annealed importance sampling, unbiased for $\int q\,r$ with a variance that falls with the steps; and \textbf{annealing
+  to the exact likelihood}, which gives the exact evidence seeded by the head's geometry.
+\item \textbf{A free alarm:} $-E$ and the ODE's $\log q$ should differ by a constant across a star's samples.
+\end{itemize}
+At the narrowest widths $E$ is large and the differences Metropolis--Hastings needs are small; those stars are the exact
+tier's, or the steps run in float64.
+
+\section{The population}\label{sec:b12_population}
+\paragraph{The population term.} With $r_\Lambda=\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$, each star's term in the
+population likelihood (Chapter~\ref{ch:b6_population}) is, exactly,
+\[
+\frac{I_i(\Lambda)}{Z_i}=\int p(\theta\mid x_i)\,r_\Lambda(\theta)\,\dd\theta,\qquad
+\partial_\Lambda\log I_i(\Lambda)=\mathbb E_{p(\theta\mid x_i,\Lambda)}\bigl[\partial_\Lambda\log\pi(\theta\mid\Lambda)\bigr],
+\]
+with $p(\theta\mid x_i)$ the posterior under the training prior and $Z_i$ its evidence. The only per-star object the
+population needs is that posterior, which does not depend on $\Lambda$; $\Lambda$ enters through $r_\Lambda$, a function
+written down. The head's $q(\theta\mid x)$ stands for $p(\theta\mid x)$, and the term is computed from its samples:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item by its gradient, the second form (the Fisher identity), an expectation with no logarithm of a Monte Carlo average,
+  with samples drawn under the current $\Lambda$ (or reweighted by $r_\Lambda/r_{\hat\Lambda_k}$ while the weights stay
+  even);
+\item by annealed importance sampling along $r_\Lambda$ (Sec.~\ref{sec:b12_energy}), where the head's samples are spread
+  over the training prior and plain reweighting keeps few (faint stars under a narrow population);
+\item or with each $q$ summarized by a small Gaussian mixture, against which Gaussian-mixture populations integrate in
+  closed form.
+\end{itemize}
+The stars of the exact tier enter through their modes' evidences and positions; the population prior is flat across each
+of their peaks.
+
+\paragraph{The debiasing.} The network's error enters only through each star's $q$: on a star's gradient it is
+$\mathbb E_{q_\Lambda}[u]-\mathbb E_{p_\Lambda}[u]$ with $u=\partial_\Lambda\log\pi(\theta\mid\Lambda)$, near zero for stars whose
+likelihood is flat and zero for the exact tier. It is removed by the exact likelihood on a random subsample of $n$ stars:
+\[
+\sum_i\log\hat I_i(\Lambda)+\frac Nn\sum_{i\in\text{subsample}}\Bigl[\log I_i^{\rm exact}(\Lambda)-\log\hat I_i(\Lambda)\Bigr]
+\]
+is unbiased for the population log-likelihood whatever the network's error, because the subsample is random; so is its
+gradient. The price is variance, a fraction $N s_\Lambda^2/(n\bar F)$ of the statistical variance, with $s_\Lambda^2$ the
+spread of the per-star error on $\partial_\Lambda\log I_i$ and $\bar F$ a star's mean information on $\Lambda$. Compute
+spent per star (a wider exact tier, more samples, annealing) lowers $s_\Lambda$, and so the subsample needed. The
+subsample's own $\log I_i^{\rm exact}$ must be accurate to the requirement of Chapter~\ref{ch:b8_amortized}, by
+deterministic quadrature or by importance sampling with a large $\Neff$ and a bias correction.
+
+\paragraph{The catalogue under the fitted population} is $q\,r_{\hat\Lambda}$ per star: the probability-flow ODE with the
+added score $\nabla\log r_{\hat\Lambda}$ (an approximation along the diffusion, evaluated at the denoised mean or switched
+on only at low noise), then the exact correction to $-E+\log r_{\hat\Lambda}$; for the exact tier, its samples reweighted by
+$r_{\hat\Lambda}$. Population quantities (fractions, relations) come only from the population fit, never from sums of
+per-star outputs, which carry the training prior.
+
+\paragraph{The fallback: conditioning the head on $\Lambda$.} A head trained with $\Lambda$ drawn from a hyperprior is
+accurate at every noise level without a correction step, but fixes the population family at training and needs the
+hyperprior; it stays the fallback, should the corrected alias weights or the faint stars fail the comparison with E3's
+grids (lab notebook, Chapter~\ref{A-ch:a22_hybrid}). The energy head can take $\Lambda$ into its condition with no other
+change. Selection, which a population head trained on selected simulations would learn, is here estimated by injections,
+as the debiasing needs anyway.
+
+\begin{codebox}
+\textbf{In the code.} The head's samples and density with added scores (\code{amortized/\allowbreak{}score}:
+\code{sample\_ode}, \code{log\_prob}, \code{extra\_score}); the exact likelihood and its batched GPU path
+(\code{star\_inference}, Chapter~\ref{ch:b4_likelihood}); the closed-form generalized Lomb--Scargle periodogram
+(\code{star\_inference/\allowbreak{}sinusoid\_likelihood}). Not yet written \designed: the triage rule and the pilot, the
+exact tier's proposal (zoom, Newton, Student-$t$ mixture), Pareto smoothing and $\hat k$, the Metropolis-adjusted
+correctors and annealing on the energy, the population term and the debiasing subsample.
+
+\textbf{Review.} The lab notebook's Chapter~\ref{A-ch:a22_hybrid} argues each piece and lists the experiments that come
+first: the exact tier on E3's set (buildable now, starting from E3's best fits), the calibration of $s$ and $\hat k$
+against the head's width, and the population term against E3's grids at the true $\Lambda$.
+\end{codebox}

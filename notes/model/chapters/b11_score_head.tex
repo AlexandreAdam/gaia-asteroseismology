@@ -1,0 +1,190 @@
+\chapter{The score head}\label{ch:b11_head}
+
+The head turns a star's summary $z$ into its posterior $q(\phi\mid z)$, in the coordinates of
+Chapter~\ref{ch:b9_training}: samples, and the density at any point. It is an energy-based diffusion model: a scalar
+network whose gradient is the score of the posterior blurred by noise, sampled by integrating an ODE from noise to the
+data. This chapter gives the diffusion, the energy, the training loss, the samplers and the density, and the target
+width the head is designed for. The diffusion, energy, samplers and density are in the code \built
+(\code{amortized.\allowbreak{}sde}, \code{amortized.\allowbreak{}score}, \code{amortized.\allowbreak{}posterior}).
+
+\section{The diffusion}\label{sec:b11_sde}
+Every diffusion used is linear: the parameters are blurred by noise, $x_t\mid\phi\sim\mathcal N(\mu_t\phi,\sigma_t^2I)$,
+from $t=\epsilon$ (the data) to $t=T$ (noise). The SDE is defined by $\mu_t$ and $\sigma_t$ alone; its drift and diffusion
+follow, $f=\dd\log\mu/\dd t$ and $g^2=\dd\sigma^2/\dd t-2f\sigma^2$ (by automatic differentiation). The noise level that
+matters is the log signal-to-noise ratio
+\[
+\lambda=\log(\mu_t/\sigma_t),\qquad \tilde\sigma=\sigma_t/\mu_t=e^{-\lambda},
+\]
+and five schedules are implemented (Table~\ref{tab:b11_sdes}).
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{\input{../tables/diffusion_sdes.tex}}
+\caption{The five SDEs, as compared in study 20 with their smallest noise level matched to $10^{-4}$: $\mu_t$, $\sigma_t$
+(VP: $B_t=\int_0^t\beta$), parameters, time range, lowest $\lambda$ reached and the signal left at $T$; the last three
+columns: the share of training at noise below the data scale $\sqrt v$ and below $10^{-3}$ when $t$ is drawn uniformly,
+and below $\sqrt v$ when $\lambda$ is.}
+\label{tab:b11_sdes}
+\end{table}
+
+\paragraph{One ODE in different coordinates.} With $\tilde x=x/\mu_t$, every linear SDE is variance exploding in $\tilde x$,
+$\tilde x_t=\phi+\tilde\sigma\varepsilon$, and its probability-flow ODE is the same for all,
+$\dd\tilde x/\dd\tilde\sigma=-\tilde\sigma\,\nabla_{\tilde x}\log\tilde p_{\tilde\sigma}(\tilde x)$ (Karras et~al.\ 2022).
+So the schedules differ only in their endpoints $[\lambda_{\min},\lambda_{\max}]$, in where training is spent, and in the
+coordinates in which the steps are taken. Everything is therefore written in $\lambda$, with $t$ derived (by bisection,
+exact near the data): the head is told $\lambda$, the step grid is uniform in $\lambda$, and training draws $\lambda$.
+For VP, cosine and the straight path, $\lambda\to\infty$ as $t\to0$ with $\dd\lambda/\dd t\sim1/t$, so anything uniform in
+$t$ misses the low-noise end where narrow posteriors are resolved; VE alone is regular in $t$, because its $t$ is already
+$\log\sigma$.
+
+\paragraph{Choosing the endpoints} is VE's familiar choice, made on $\tilde\sigma$. The smallest noise sits below the
+narrowest posterior to be represented, $\tilde\sigma_{\min}=w_{\min}/10$ (the head's $q$ at $\epsilon$ is the posterior
+blurred by $\tilde\sigma_{\min}$, a 1\% excess variance), and the largest above the prior's diameter, $2\sqrt d$ in $\phi$
+(Song \& Ermon 2020), or $\lambda_{\min}\lesssim-3$. The other SDEs take these through $\epsilon$ and $T$.
+
+\section{The energy}\label{sec:b11_energy}
+The head is a scalar energy whose negative gradient is the score of the blurred posterior,
+\[
+E(x,t,z)=\frac{\|x\|^2}{2s_t^2}+\frac{h(x/s_t,\,c)}{\sigma_t},\qquad s(x,t,z)=-\nabla_xE\approx\nabla_x\log q_t(x\mid z),
+\qquad s_t^2=\mu_t^2v+\sigma_t^2,
+\]
+built around the reference marginal $\mathcal N(0,s_t^2I)$, the exact marginal if the data were $\mathcal N(0,vI)$
+($\sqrt v=0.6$). The network $h$ sees an input of order one at every noise level, $x/s_t$, and its last layer starts at
+zero, so a fresh head is exactly that Gaussian. This is EDM's preconditioning (Karras et~al.\ 2022) written as an energy:
+the reference term is their skip connection, $h/\sigma_t$ their scaled output; it gives the network targets of unit
+variance at every noise level. The condition is $c=[z,\ \text{Fourier features of }\ell,\ \lambda/8]$, with
+$\ell\in[0,1]$ the position of $\lambda$ between the SDE's ends (\code{conditioning="log\_snr"}, the default).
+
+\paragraph{The network} $h$: the input and the condition are each mapped to width $W$ and added; $R$ residual blocks,
+each a layer norm, a FiLM modulation by the condition, $x\leftarrow x(1+\gamma(c))+\beta(c)$, and an MLP of width $rW$ with
+GELU (smooth, so that $\nabla_xE$ is), added back; a layer norm and a linear map to one number, initialized at zero.
+Width \tdHeadWidth, 4 blocks: \tdHeadParams\,M parameters. The population parameters could join the condition, but the
+design does not need them (Chapter~\ref{ch:b12_catalogue}).
+
+\paragraph{What an energy gives over a score network:} a score that is a gradient by construction, so a sum of scores is
+the score of a product of densities; $-E=\log q_t+C(t,z)$, density values up to a constant in one forward pass (a score
+network needs a whole ODE integration per value), which makes Metropolis--Hastings corrections and annealing affordable
+(Chapter~\ref{ch:b12_catalogue}); and Tweedie's bound below, which only an energy can be held to. It costs two to three
+times a score network per evaluation (each score is a backward pass), small next to the encoder.
+
+\section{Training}\label{sec:b11_training}
+\paragraph{The loss} is denoising score matching with the $\varepsilon$ weighting, with the encoder and head trained end to
+end:
+\[
+\mathcal L=\mathbb E_{(\theta,x)}\,\mathbb E_{\lambda,\varepsilon}\,\bigl\|\sigma_t\,s\bigl(\mu_t\phi+\sigma_t\varepsilon,\,t,\,E(x)\bigr)
++\varepsilon\bigr\|^2,\qquad\phi=T(\theta),
+\]
+each star's summary, the expensive part, reused for $K=4$ draws of $(\lambda,\varepsilon)$. Training differentiates the
+score, so the gradient goes through $\nabla_xE$ (double back-propagation). With $\varepsilon$ weighting the loss is the same
+in $\tilde x$ for every SDE, so drawing $\lambda$ uniformly over $[\lambda_{\min},\lambda_{\max}]$ \emph{is} VE trained
+uniformly in $\log\sigma$: the balance between low and high noise is set by how many decades of $\tilde\sigma$ lie below
+the data scale against above it. This is what narrow posteriors need: at width $10^{-3}$, drawing $\lambda$ uniformly
+raises the efficiency from about a tenth to about a half (lab notebook, Chapter~\ref{A-ch:a21_diffusion}). The design
+draws $\lambda$ uniformly \designed\ (in the code a handle, \code{time\_sampling="log\_snr"}; the default is still
+uniform in $t$), with the cosine schedule, VP equivalent \designed\ (the code's default SDE is still VP).
+
+\paragraph{Sharpness: no Lipschitz constant to choose} \designed. Every blurred density has no peak narrower than
+$\tilde\sigma$; Tweedie's formula makes this exact,
+\[
+\operatorname{Cov}[\varepsilon\mid x_t]=I+\sigma_t^2\nabla_xs=I-\sigma_t^2\nabla_x^2E\succeq0,\qquad\text{so}\qquad
+\nabla_x^2E\preceq I/\sigma_t^2,
+\]
+for any target, with no free constant. The resolution is therefore $\sigma_{\min}$, chosen from the target $w_{\min}$, and
+the sharpness constraint is Tweedie's. Training stars are drawn afresh at every step, so the loss's minimizer is the
+true score, as sharp as it needs to be; the constraint matters where the loss is silent (regions noised samples never
+reach) and in how the head fails when its capacity runs out (broad rather than misplaced). The loss adds two terms from
+the same identity, both using the Hessian of $E$ that the density already computes: the second-order Tweedie term
+(Meng et~al.\ 2021; Lu et~al.\ 2022),
+\[
+\alpha\,\mathbb E\,\bigl\|I+\sigma_t^2\nabla_xs-(\varepsilon-\hat\varepsilon)(\varepsilon-\hat\varepsilon)^\top\bigr\|_F^2,
+\qquad\hat\varepsilon=-\sigma_t\,\mathrm{sg}[s],
+\]
+which trains the divergence the density integrates (first-order matching alone does not control the ODE's likelihood),
+with $\alpha$ the one weight to tune (of order one, both residuals being dimensionless); and a hinge on violations of
+$\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it.
+
+\paragraph{The optimizer} \notbuilt: Adam with gradient clipping, warm-up then a cosine learning rate, and a moving average of
+the weights for evaluation and inference, for the encoder and the head alike.
+
+\paragraph{The target width} \designed. The head is designed for a stated $w_{\min}$, the narrowest posterior it serves;
+narrower stars go to the exact tier (Chapter~\ref{ch:b12_catalogue}). $w_{\min}$ sets the noise floor, the steps (which
+grow only as $\log1/w_{\min}$) and the cost (Chapter~\ref{ch:b8_amortized}); the first target is $10^{-3}$, the aim
+$10^{-4}$, to be reached by a larger head trained longer.
+
+\section{Sampling}\label{sec:b11_sampling}
+Samples start from $\mathcal N(0,s_T^2I)$, the reference marginal at $T$, and integrate the probability-flow ODE
+\[
+\frac{\dd x}{\dd t}=f_t\,x-\tfrac12g_t^2\bigl[s(x,t,z)+s_{\rm extra}(x,t)\bigr]
+\]
+from $T$ to $\epsilon$, with $s_{\rm extra}$ an optional added score (a change of prior, or a likelihood). The ODE is used
+rather than the reverse SDE because it gives the density, needs tens of steps rather than hundreds, and is deterministic
+given the noise (the same draws move smoothly when an added score changes). Two step rules:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The fixed grid} (the default and the reference): Heun's method (an Euler step, then the average of the
+  slopes at both ends; two evaluations per step) on $N$ steps uniform in $\lambda$, 32 by default. Uniform in $\lambda$
+  because a posterior of width $w$ is shaped where the noise is about $w$: every decade of width gets the same number of
+  steps. In $\lambda$-time the ODE is not stiff at any width: near a locally Gaussian posterior of width $w$,
+  $\dd\tilde x/\dd\log\tilde\sigma=\tilde\sigma^2(\tilde x-m)/(\tilde\sigma^2+w^2)$, a rate between 0 and 1.
+\item \textbf{The stiffness grid} (\code{grid="stiffness"}): each sample takes its own steps,
+  \[
+  \Delta\lambda=\frac{c}{\max(\rho,\rho_0)},\qquad\rho=\frac{\bigl\|f\,I+\tfrac12g^2(\nabla_x^2E-\nabla_xs_{\rm extra})\bigr\|_2}
+  {|\dd\lambda/\dd t|},
+  \]
+  the Jacobian exact (a Hessian of the energy), $c=0.25$ by default, and the floor $\rho_0=\tfrac14$ keeping the step below
+  $4c$ where the flow is nearly still. It reaches a given integration error with about half the evaluations of the
+  fixed grid (lab notebook, Chapter~\ref{A-ch:a23_solvers}). On a GPU a batch costs its slowest sample's steps.
+\end{itemize}
+The reverse SDE (Euler--Maruyama, returning the last step's mean) is available as a check: at the narrowest widths its
+samples are better than any converged ODE's, its noise forgetting part of the score's error, but it gives no density. At
+the narrow end the integration is not what limits the head: converged, the error is the network's
+(Chapter~\ref{A-ch:a23_solvers}).
+
+\section{The density}\label{sec:b11_density}
+The same ODE, integrated forwards from $x_\epsilon=\phi$ to $T$ with the same step rule, carries the log-determinant:
+\[
+\log q(\phi\mid z)=\log\mathcal N(x_T;0,s_T^2I)+\int_\epsilon^T\Bigl(d\,f_t+\tfrac12g_t^2\,\mathrm{tr}\,\nabla_x^2E\Bigr)\dd t,
+\]
+the trace exact ($d\le5$: one Hessian of $E$ per evaluation), and in $\theta$, $\log q(\theta\mid x)=\log q(\phi\mid z)+
+\log|\partial\phi/\partial\theta|$. Two approximations: $q$ at $\epsilon$ stands for $q$ at 0 (the posterior blurred by
+$\tilde\sigma_{\min}$), and the forward integration from $\phi$ is not exactly the inverse of the discretized sampler. The
+density's accuracy is measured by the scatter $s$ of $\log q-\log p$ against the true posterior: about a third of a nat
+over moderate widths in study 20, more at the narrow end; it sets the cost of importance sampling
+(Chapter~\ref{ch:b12_catalogue}).
+
+\paragraph{Added scores.} The samplers accept $s_{\rm extra}(x,t)$, for instance the change of prior
+$\nabla\log\pi(\phi\mid\Lambda)-\nabla\log\pi_{\rm train}(\phi)$. That is exact at the data and an approximation along the
+diffusion, where the correct term is the gradient of the prior ratio's average over the denoising posterior; the
+approximations (evaluating it at $x/\mu_t$, at the denoised mean, or switching it on only at low noise) and the exact
+correction at the end are in Chapter~\ref{ch:b12_catalogue}. The added score must be evaluated at $x/\mu_t$ and divided by
+$\mu_t$ for every SDE but VE; the caller does this.
+
+\begin{codebox}
+\textbf{Modules.}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+module & what it holds \\
+\midrule
+\code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
+\code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{score\_matching\_loss}, \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
+\code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Tests.} \code{test\_score}: drift and diffusion follow from the marginals; $\lambda$ inverts near the data; training
+draws uniform in $\lambda$; the head is told the noise level; the grids run from noise to data; a fresh head is the
+reference Gaussian (samples and density, every SDE), on the fixed grid and the stiffness grid; an added score moves the
+samples; the head learns a conditional Gaussian; the posterior model trains, samples (ODE, SDE, stiffness grid) and gives
+densities.
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Two defaults lag the design: \code{time\_sampling} is still \code{"time"} and the SDE still VP; both change with the
+  training loop, once the scaling run confirms them.
+\item The second-order loss and the Tweedie hinge are not written; they need the Hessian in the loss (third
+  derivatives through the energy), affordable at $d\le5$.
+\item The modules' docstrings point to this chapter; the comparisons behind the choices are the lab notebook's
+  Chapters~\ref{A-ch:a21_diffusion} and \ref{A-ch:a23_solvers}.
+\end{itemize}
+\end{codebox}

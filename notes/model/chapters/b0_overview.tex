@@ -93,6 +93,15 @@ alarms (a quiet star given a signal because $q$ explains unmodelled structure wi
 parameters. At the population level, a misspecified star mostly shifts the class fractions
 (Chapter~\ref{ch:b6_population}). What study 07 measured, and the remedies it led to, are in the lab notebook.
 
+\section{Two ways to run the model}\label{sec:tworoutes}
+The joint distribution \eqref{eq:joint} is run in two ways. \textbf{The exact pipeline} (Part~I, Chapters~\ref{ch:b1_data}--\ref{ch:b7_pipeline}) computes each star's evidence per class on grids of the
+likelihood, then fits the population from what each star stores: exact, and run on self-challenge sets of $10^4$ stars,
+but about $10^7$ core-hours for $10^8$ stars. \textbf{The amortized pipeline} (Part~II, Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}) trains networks once on draws from the same model: a star encoder and an energy-based
+diffusion model give each star's posterior under a broad training prior in a fraction of a second; the exact likelihood
+corrects or replaces them where they are not accurate enough, and corrects the population fit on a random subsample so
+that the network's error cannot bias it. The second is how the catalogue will be made; the first is its reference.
+Part~II is partly built: what exists and what is designed is mapped in Chapter~\ref{ch:b8_amortized}.
+
 \section{Conventions: units, time, spectra}\label{sec:conventions}
 % moved from the docstring of src/gaia_asteroseismology/conventions.py (M6.2, verbatim in substance)
 \paragraph{Frequencies.} Time stamps are in days, so frequencies are handled internally in cycles per day
@@ -148,6 +157,8 @@ part & what it holds & chapter \\
 \code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, B5, B7 \\
 \code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B6 \\
 \code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & B7 \\
+\code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B9--B11 \\
+\code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & B7 \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -158,8 +169,12 @@ notes (\code{notes/\allowbreak{}numbers.tex}); the lab notebook follows them in 
 Chapter~\ref{ch:b1_data} describes the data and Gaia's sampling; Chapter~\ref{ch:b2_signals} the signals;
 Chapter~\ref{ch:b3_noise} the noise and systematics, at the instrument and object levels;
 Chapter~\ref{ch:b4_likelihood} one star's likelihood; Chapter~\ref{ch:b5_evidence} its evidence per class;
-Chapter~\ref{ch:b6_population} the population; Chapter~\ref{ch:b7_pipeline} the pipeline and its cost. Each
-chapter ends with the modules that implement it and a short review of their structure.
+Chapter~\ref{ch:b6_population} the population; Chapter~\ref{ch:b7_pipeline} the exact pipeline and its cost. Part~II:
+Chapter~\ref{ch:b8_amortized} maps the amortized pipeline (what is built, what is designed, what it costs);
+Chapter~\ref{ch:b9_training} its training data; Chapter~\ref{ch:b10_encoder} the star encoder;
+Chapter~\ref{ch:b11_head} the score head; Chapter~\ref{ch:b12_catalogue} the route of each star and the population.
+Elements of Part~II designed but not yet in the code are tagged \designed. Each chapter ends with the modules that
+implement it and a short review of their structure.
 
 
 \begin{codebox}

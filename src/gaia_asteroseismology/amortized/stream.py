@@ -34,8 +34,8 @@ code                math        meaning
 ``quantum``         —           padded lengths are multiples of it
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A18, "The star encoder: epochs as tokens" and "The
-first paper: the plan"; the model and the code (notes/model), Chapter B7, "The per-star step".
+Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
+Chapters A18, A19.
 """
 from __future__ import annotations
 

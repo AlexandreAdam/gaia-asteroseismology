@@ -17,9 +17,10 @@
 \maketitle
 \tableofcontents
 \renewcommand{\thechapter}{B\arabic{chapter}}
-\setcounter{chapter}{-1}   % chapters numbered as in the plan: B0–B7, A0–A19
+\setcounter{chapter}{-1}   % chapters numbered as in the plan: B0–B12, A0–A24
 
 \include{chapters/b0_overview}
+\part{The model and the exact pipeline}
 \include{chapters/b1_data}
 \include{chapters/b2_signals}
 \include{chapters/b3_noise}
@@ -27,4 +28,10 @@
 \include{chapters/b5_evidence}
 \include{chapters/b6_population}
 \include{chapters/b7_pipeline}
+\part{Amortized inference}
+\include{chapters/b8_amortized}
+\include{chapters/b9_training_data}
+\include{chapters/b10_encoder}
+\include{chapters/b11_score_head}
+\include{chapters/b12_catalogue_population}
 \end{document}

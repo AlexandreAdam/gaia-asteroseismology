@@ -53,7 +53,8 @@ code                math        meaning
 ``frequencies``     f_j         the Fourier frequencies [d⁻¹]
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A18, "The star encoder: epochs as tokens".
+Reference: the model and the code (notes/model), Chapter B10, "The star encoder"; how it was chosen: the lab notebook (notes/lab_notebook),
+Chapter A19.
 """
 from __future__ import annotations
 

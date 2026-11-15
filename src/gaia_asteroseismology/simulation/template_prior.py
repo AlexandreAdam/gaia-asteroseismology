@@ -33,8 +33,8 @@ code                math        meaning
 ``shape_range``     s_lo, s_hi  range of s
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A18, "What is inferred: one model, classes as regions";
-the model and the code (notes/model), Chapter B2, "Solar-like oscillations: the template".
+Reference: the model and the code (notes/model), Chapter B9, "The training data", and Chapter B2, "One family: the
+nested template"; the lab notebook (notes/lab_notebook), Chapter A18, "What is inferred: one model, classes as regions".
 """
 from __future__ import annotations
 

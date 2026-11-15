@@ -1,0 +1,128 @@
+\chapter{The training data}\label{ch:b9_training}
+
+What the networks learn from: stars drawn by the simulator of Part~I with their signal from the nested template under a
+broad prior, drawn while the network trains and never stored; and the held-out sets that measure it. All of this is in
+the code \built.
+
+\section{What is inferred}\label{sec:b9_theta}
+The per-star parameters are those of the nested template (Chapter~\ref{ch:b2_signals}, Sec.~\ref{sec:nested}),
+\[
+\theta=(A,\nu_c,\Gamma,s,c):
+\]
+the total rms $A$, the central mode's frequency $\nu_c$ and linewidth $\Gamma$, the shape $s\in[0,1]$ from one mode ($s=0$)
+to the solar-like template ($s=1$), and the $\Delta\nu$ factor $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)$. The classes of
+Part~I are regions of $\theta$, not separate models: ``constant'' is an amplitude the data cannot detect, one mode is
+$s\approx0$, solar-like $s\approx1$, and boundaries are drawn afterwards. Which parameters a network infers is a
+choice: the one-mode slice $(A,\nu_c,\Gamma)$, or all five.
+
+\section{The training prior}\label{sec:b9_prior}
+The prior the networks are trained under must contain every population fitted later, not resemble one
+(\code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior}):
+\[
+\log A\sim\mathcal U,\qquad \log P\sim\mathcal U\ (\nu_c=1/P),\qquad \log Q\sim\mathcal U\ (\Gamma=\nu_c/Q),\qquad
+s\sim\mathcal U(0,1),\qquad \log_{10}c\sim\mathcal N(\mu_c,s_c^2),
+\]
+with $A$ from $10^{-5}$ (far below Gaia's noise, so that many training stars carry no detectable signal and the network
+learns to report the prior) to 0.3, $P$ from 2 to 1000\,d, $Q$ from $\tfrac12$ (red noise) to $10^4$ (near-coherent), and
+$c$ clipped at $3s_c$ so that every side mode sits at a positive frequency. There is no point mass at $A=0$ or at
+$s\in\{0,1\}$. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
+$T_{\rm eff}$ and the Galaxy is \notbuilt.
+
+\paragraph{The network's coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$, fixed from
+the training prior so that the prior is of order one in each (\code{amortized.\allowbreak{}parameters}):
+\begin{center}\small
+\begin{tabular}{l l l}
+\toprule
+parameter & coordinate $\phi$ & under the training prior \\
+\midrule
+amplitude $A$ & $(\log_{10}A-m_A)/h_A$ & uniform on $[-1,1]$ \\
+frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & uniform on $[-1,1]$ \\
+linewidth $\Gamma$ & $(\log_{10}Q-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & uniform on $[-1,1]$ \\
+shape $s$ & $\mathrm{logit}(s)/1.8$ & close to a unit logistic \\
+$\Delta\nu$ factor $c$ & $(\log_{10}c-\mu_c)/3s_c$ & normal, within $[-1,1]$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+with $m$, $h$ the centre and half-width of each log-uniform range. The map is triangular ($Q$ uses $\nu_c$), so
+$\log|\partial\phi/\partial\theta|$ is a sum of one-dimensional terms, and a density in $\phi$ becomes one in $\theta$ by
+adding it. Widths quoted in Part~II (``a posterior of width $10^{-3}$'') are in these coordinates, where the prior's range
+is about 2.
+
+\section{A training star}\label{sec:b9_star}
+A training star is drawn exactly as a self-challenge star (Chapter~\ref{ch:b7_pipeline}), with two substitutions:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{its epochs} come from an \emph{epoch library}: the DR4 transits (times, field of view, scan angle) of the
+  nominal scanning law outside the DR3 photometry gaps, at fixed sky positions, computed once
+  (\code{simulation.\allowbreak{}epoch\_library}); each draw loses transits at random afresh, so two draws at one
+  position differ as two stars there would;
+\item \textbf{its signal} is drawn from the training prior above instead of the population's class draw.
+\end{itemize}
+Its context ($G$, colour, $L$, $T_{\rm eff}$), noise (Chapter~\ref{ch:b3_noise}), blends, drift, outliers and unusable rows
+are the self-challenge's generative model unchanged. Its exchange tables are then cleaned in memory exactly as a real file
+is read, and each band put in relative flux on its interpolated reference flux (Chapter~\ref{ch:b7_pipeline}, step 1),
+so the network sees simulated and real stars through one code path (\code{amortized.\allowbreak{}stream}). With the
+library, a star costs \tdMsStar\,ms on one core (\tdStarsPerSecond\ stars a second): cheap enough to draw while the network
+trains.
+
+\paragraph{Tokens.} For a star with rows $(t_k,b_k,y_k,\sigma_k,f_k,\psi_k)$ (time, band, flux, error, field of view, scan
+angle), its start time $t_0=\min_kt_k$ goes to the star's context, and each row becomes a token: its time since the
+first epoch, $\Delta t_k=t_k-t_0$ (kept in float64), and its other values $v_k$. The star's context is its start time, $G$,
+colour, $L$, $T_{\rm eff}$, sky position and number of rows. \code{pack} pads a list of stars to a common length with a
+mask; \code{buckets} groups stars of similar length so that padding stays small.
+
+\section{The stream and the loader}\label{sec:b9_loader}
+The training stream is infinite: progress is counted in stars seen, not epochs. \code{TrainingLoader} starts $W$ worker
+processes; each draws pools of stars from the training split, cuts them into batches of similar length, and puts them on
+a queue that the training loop reads while the GPU computes, so drawing overlaps training. Batches are plain numpy
+dictionaries: the package never imports a training framework. With $W=0$ the batches are drawn in the calling process
+(deterministic, for tests).
+
+\section{The held-out sets}\label{sec:b9_heldout}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{t01_training_sky.pdf}
+\caption{The epoch library (\tdPositions\ positions). (a) The splits: validation and test are each one lune of ecliptic
+longitude, \tdLuneWidth$^\circ$ wide, pole to pole, facing each other; training draws from the rest. (b) Transits per
+position: Gaia's sampling depends mostly on ecliptic latitude. (c) Rows per star after cleaning, for each split.}
+\label{fig:b9_sky}
+\end{figure}
+An infinite stream has no natural test set, and the sky itself is shared: a held-out star at a position next to training
+positions would share their sampling almost exactly. So the validation and test sets are fixed, stored and versioned,
+each one contiguous lune of ecliptic longitude, \tdLuneWidth$^\circ$ wide, pole to pole, $180^\circ$ apart
+(Figure~\ref{fig:b9_sky}), from library positions training never uses (\tdFracTrain\% of positions train,
+\tdFracValidation\% validation, \tdFracTest\% test), and from random streams that cannot overlap the training stream
+(every stream is seeded by seed, split and purpose). A lune is the only contiguous region that contains every ecliptic
+latitude, so each held-out set samples every regime of Gaia's sampling. Validation serves training (stopping, model
+choice); the test set only the final evaluation. A new prior or simulator means new held-out sets under a new name. The
+first sets ($4\times10^5$ stars, validation and test, for the one-mode slice and the whole template) are the run
+\code{m10-heldout-v0}.
+
+\begin{codebox}
+\textbf{Modules.}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+module & what it holds \\
+\midrule
+\code{simulation/\allowbreak{}template\_prior} & \code{TemplatePrior}: the training prior of the nested template, its ranges and draws \\
+\code{simulation/\allowbreak{}epoch\_library} & the epoch library (positions, transits), \code{sky\_split}, \code{SPLITS} \\
+\code{amortized/\allowbreak{}parameters} & \code{ParameterSpace}: $\theta\leftrightarrow\phi$, its Jacobian; \code{ONE\_MODE}, \code{TEMPLATE} \\
+\code{amortized/\allowbreak{}stream} & \code{draw\_stars}, \code{stream\_rng}, tokens (\code{VALUE\_FEATURES}, \code{CONTEXT}, \code{PARAMS}), \code{pack}, \code{buckets} \\
+\code{amortized/\allowbreak{}loader} & \code{TrainingLoader} (worker processes, queue), \code{heldout\_batches}, \code{benchmark} \\
+\code{tasks/} & the \code{training-set} task (a held-out set from one library split) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Tests.} \code{test\_nested\_template} (the template's slices, the prior's ranges and draws),
+\code{test\_parameters} (the coordinates, their inverse and Jacobian), \code{test\_training\_set} (the library, the
+splits, the streams that never overlap, the stored sets).
+
+\textbf{Review.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item The modules' docstrings point to this chapter; their history (why lunes, why draw in the loop) is the lab
+  notebook's Chapter~\ref{A-ch:a19_training}.
+\item The training prior does not depend on the star; when the population-synthesis prior arrives, the held-out sets
+  are redrawn under a new name, as the convention requires.
+\end{itemize}
+\end{codebox}

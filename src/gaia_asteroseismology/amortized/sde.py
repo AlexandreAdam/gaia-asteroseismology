@@ -45,7 +45,8 @@ code                math        meaning
 ``lam``             λ           log(μ/σ), the log signal-to-noise ratio
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A19, "The score head".
+Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
+Chapters A19, A21, A23.
 """
 from __future__ import annotations
 

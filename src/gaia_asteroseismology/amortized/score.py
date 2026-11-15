@@ -85,8 +85,8 @@ code                math        meaning
 ``extra_score``                 a score added to s when sampling (prior change, likelihood)
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A18, "Per star: a flow-matching posterior, conditioned on
-the population"; Chapter A19, "The score head".
+Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
+Chapters A19, A21, A22, A23.
 """
 from __future__ import annotations
 
