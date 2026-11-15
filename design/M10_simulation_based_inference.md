@@ -89,3 +89,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   (log-normal weights, valid below ~0.5 nat of density error), guarded by PSIS's k̂ (< 0.7); the exact tier beyond
   s* ≈ 1 nat (where its ~3000 evaluations are cheaper). s and k̂ calibrated against the head's width on validation stars,
   checked per star by a 64-evaluation pilot.
+- 2026-11-15: study 23 (A23): the solver is not what limits narrow posteriors (converged integration leaves the error
+  almost unchanged; the network's error dominates); adaptive steps, best the stiffness rule Δλ = c/ρ with the energy's
+  exact Jacobian, save ~2× at a given accuracy, proposed as a sampler option.

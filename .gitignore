@@ -39,3 +39,4 @@ data/pipeline_run/
 
 # runs of the cluster workflow (run files, records, context, fetched summaries): regenerable from the studies
 data/runs/
+data/solver_heads/

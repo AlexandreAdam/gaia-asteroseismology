@@ -1,0 +1,115 @@
+\chapter{Is the solver the limit? Adaptive and stiffness-aware steps (study 23)}\label{ch:a23_solvers}
+
+Does the probability-flow ODE's integration limit the head on the narrowest posteriors, and do adaptive steps, chosen
+by an error estimate or in proportion to the stiffness, do better than the fixed log-SNR grid? Study 23
+(\code{studies/\allowbreak{}23\_adaptive\_solvers.py}) separates the integration's error from the network's.
+
+\section{Why, at the time}\label{sec:a23_why}
+\emph{2026-11-15.} Even trained with $\lambda$ drawn uniformly (A21), the head's efficiency at width $10^{-3}$ was about
+one half, and VE's errors were still falling at 64 steps while the straight path's and cosine's had stopped at 32. The
+suspicion: the solver, not the network, is what fails at the narrow end, and steps sized to the local difficulty (an
+embedded error estimate, or the stiffness, $\Delta\lambda\propto1/\rho$) would fix it. If the integration error is small
+next to the total, the remaining lever is the network (A22, the scaling run); if large, adaptive steps go into the
+package's samplers.
+
+\section{What we did}\label{sec:a23_did}
+Three heads (VE, straight, cosine) trained as in study 20, with $\lambda$ drawn uniformly and the head told $\lambda$,
+saved once, on study 20's exact targets (24 conditions, widths $10^{-3}$ to $10^{-0.5}$). Solvers, all choosing their
+steps in $\lambda$ and taking them in $t$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{fixed:} Heun on a grid uniform in $\lambda$, $N=16$ to 512 (the package's sampler);
+\item \textbf{adaptive 2(1) and 3(2):} embedded Runge--Kutta pairs (Heun--Euler, Bogacki--Shampine) with per-sample steps:
+  the local error is measured against $\mathrm{tol}\times\sigma_t$, the noise in $x$ at the step's low-noise end (the
+  scale on which the path has structure there), tolerances \soTolerances;
+\item \textbf{stiffness:} Heun with $\Delta\lambda=c/\rho$, $\rho$ the spectral radius of the drift's Jacobian in
+  $\lambda$-time, $|\dd t/\dd\lambda|\,(f\,I+\tfrac12g^2\nabla^2E)$, exact (a $3\times3$ Hessian of the energy),
+  $c=1$, 0.5, 0.25;
+\item \textbf{reverse SDE:} Euler--Maruyama, 256 and 1024 steps (samples only).
+\end{itemize}
+Every ODE solver starts from the same noise, so its distance to the \soReference-step solution is its
+\emph{integration error} alone (in true widths, RMS over coordinates, median over samples); the sliced Wasserstein distance
+to exact samples is the \emph{total error}, network included. Densities and the importance-sampling efficiency use the
+same solver forwards. Cost is counted in network evaluations per sample (NFE).
+
+\section{Results}\label{sec:a23_results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{o01_solver_errors.pdf}
+\caption{At width $10^{-3}$, against evaluations per sample: integration error (top: distance to the \soReference-step
+solution from the same noise) and total error (bottom: sliced Wasserstein distance to exact samples, with the reverse
+SDE in grey), for each SDE (columns) and solver.}
+\label{fig:a23_errors}
+\end{figure}
+
+\paragraph{The network, not the solver, sets the error at the narrow end} (Figure~\ref{fig:a23_errors},
+Table~\ref{tab:a23_table}). Converged (\soReference\ steps), the total error at $10^{-3}$ is still \soVeSlicedFinest\
+widths for VE, \soStraightSlicedFinest\ for the straight path and \soCosineSlicedFinest\ for cosine, with an efficiency
+of \soVeEssFinest, \soStraightEssFinest\ and \soCosineEssFinest: that is the network's error. At the default 32 steps the
+integration error is \soVeIntegrationThirtyTwo, \soStraightIntegrationThirtyTwo\ and \soCosineIntegrationThirtyTwo\
+widths, a fifth to a quarter of the total. Integrating more accurately changes the total little.
+
+\paragraph{Adaptive steps reach a given integration error with fewer evaluations.} The stiffness rule is the most
+economical here: at $c=0.25$ it reaches an integration error of \soVeIntegrationStiffnessFine\ (VE),
+\soStraightIntegrationStiffnessFine\ (straight) and \soCosineIntegrationStiffnessFine\ (cosine) with
+\soVeNfeStiffnessFine, \soStraightNfeStiffnessFine\ and \soCosineNfeStiffnessFine\ evaluations, where the fixed grid needs
+128 (64 steps) for about the same (\soVeIntegrationSixtyFour, \soStraightIntegrationSixtyFour,
+\soCosineIntegrationSixtyFour). The embedded 2(1) pair is close behind (\soVeIntegrationHeunEulerLoose,
+\soStraightIntegrationHeunEulerLoose, \soCosineIntegrationHeunEulerLoose\ with \soVeNfeHeunEulerLoose,
+\soStraightNfeHeunEulerLoose, \soCosineNfeHeunEulerLoose\ evaluations at tolerance 0.03). A saving of about two at a
+given accuracy, worth having, not a fix for the narrow end. VE, as study 20 had shown, needs the most steps of the three
+on the fixed grid; adaptive steps close most of that gap.
+
+\paragraph{A warning: coarse integration can look better than converged.} Some of the cheapest settings give a lower total
+error and a higher efficiency at $10^{-3}$ than the converged solution (VE with the 3(2) pair at a loose tolerance, cosine
+with 16 fixed steps or the stiffness rule at $c=1$; Figure~\ref{fig:a23_efficiency}). Their integration errors are large,
+so this is the discretization error partly cancelling the network's, most likely by broadening samples that the network
+places too narrowly. It is not a property to rely on: it varies with the SDE and the setting, and the converged solution
+is the honest measure of the head.
+
+\paragraph{The reverse SDE does better than any converged ODE at the narrow end.} With 256 steps its total error at
+$10^{-3}$ is \soVeSlicedSde\ (VE), \soStraightSlicedSde\ (straight) and \soCosineSlicedSde\ (cosine), below the converged
+ODE's: its noise forgets part of the score's error along the way, which the ODE carries to the end (A21). It gives no
+density, but the Metropolis-adjusted correctors that the energy makes possible (A22) are the stochastic correction with a
+density.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{o02_solver_efficiency.pdf}
+\caption{Importance-sampling efficiency at widths $10^{-3}$ (solid) and $10^{-2.5}$ (dotted) against evaluations per
+point, densities from the same solver.}
+\label{fig:a23_efficiency}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\input{../tables/adaptive_solvers.tex}
+\caption{Each SDE and a selection of solvers: evaluations per sample; at width $10^{-3}$ the integration error, the total
+error (SW, in widths) and the efficiency; over all widths the total error and the density error (nat).}
+\label{tab:a23_table}
+\end{table}
+
+\section{Discussion}\label{sec:a23_discussion}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The solver is not what limits the narrowest posteriors;} the network is. The remaining levers are those of
+  A22: a larger head trained longer, $\lambda$ drawn uniformly (already the cause of most of the gain, A21), the
+  second-order Tweedie loss for the density, and the stochastic correction (the reverse SDE's advantage, through
+  Metropolis-adjusted correctors on the energy).
+\item \textbf{Adaptive steps are an efficiency gain of about two} at a given integration accuracy, the stiffness rule
+  ($\Delta\lambda=c/\rho$, with the exact Jacobian the energy gives) the most economical. Since the head's samples dominate
+  the catalogue's compute (A22), a factor of two there is about half the inference budget.
+\item \textbf{Integration error should be measured against a converged solution,} not judged from the total error, which
+  coarse steps can flatter.
+\item \textbf{What this does not test:} three dimensions, not five; one seed; widths down to $10^{-3}$ only (the training
+  range); per-sample adaptive steps on a GPU cost the slowest sample's number of iterations in a batch, not the mean,
+  which the counts here do not include.
+\end{itemize}
+
+\section{Decisions}\label{sec:a23_decisions}
+\begin{decision}{the solver (2026-11-15, proposed)}
+Keep the fixed log-SNR grid as the reference; add the stiffness rule, $\Delta\lambda=c/\rho$ with the exact Jacobian of
+the energy, to the package's samplers as an option, with $c$ chosen against a converged solution, for about half the
+evaluations at a given accuracy. Measure integration error against a converged solution in every later study.
+\emph{Why:} the integration error at 32 steps is a fifth to a quarter of the total at the narrow end, the rest is the
+network's; adaptive steps save about a factor of two, on the term that dominates the catalogue's compute.
+\end{decision}
