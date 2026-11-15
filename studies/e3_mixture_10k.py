@@ -140,6 +140,9 @@ def figures(summary_dir, write_numbers: bool = True):
     """The report: confusion matrix, νmax and Δν against the truth, PP plots, sky maps (module docstring)."""
     d = load(summary_dir)
     num, conf = report_numbers(d)
+    seconds = json.loads((summary_dir / "summary.json").read_text())["seconds_per_star"]
+    num["eThreeSecondsStar"] = f"{seconds['median']:.1f}"
+    num["eThreeGpuHours"] = f"{seconds['total'] / 3600:.0f}"
     print(f"{num['eThreeStars']} stars, {num['eThreeCorrect']} in their true class")
     print("confusion (rows true, columns assigned):", dict(zip(CLASSES, conf.tolist(), strict=True)))
     print(f"solar-like: {num['eThreeSolar']}; median |Δlog10 νmax| {num['eThreeNumaxDex']} dex (bias "

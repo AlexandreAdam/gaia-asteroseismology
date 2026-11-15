@@ -1,5 +1,5 @@
 """
-Study 20: which diffusion makes the score head's probability-flow ODE accurate in few steps (M10.4; lab notebook A20).
+Study 20: which diffusion makes the score head's probability-flow ODE accurate in few steps (M10.4; lab notebook: its chapter follows its run).
 
 Stage A of the SDE comparison, on the laptop, with targets whose densities are exact. One conditional head learns a
 family p(φ | z) in three dimensions shaped like our posteriors (z says which member):
