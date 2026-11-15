@@ -21,6 +21,12 @@ periodogram's, a proxy for the mode's signal-to-noise; the estimate is rough, an
             the narrow tier (w below a triage threshold: 10⁻², where study 20's head is still good, or 10⁻²·⁵) at
             NARROW_EVALS evaluations a star, against importance sampling every star at 1000
 
+  target    the narrowest width the head is asked to represent, w_min, as a design input: for each candidate, the
+            noise floor σ̃_min = w_min/10 and λ_max = log(1/σ̃_min); the steps at study 20's log-SNR spacing from
+            λ_min = −3; the Lipschitz constant the network needs, about s/(2 w_min) (the ε-like part of the score
+            peaks at σ̃ = w with slope 1/(2w), times the input scale s = √v); and the exact tier below w_min on E3's set
+            with its cost at 10⁸ stars (the table ``notes/tables/narrow_target.tex``)
+
 Figure y01 (the width estimate of each one-mode star against its period, coherent and damped); numbers ``nw…``.
 
 Usage: ``python studies/22_narrow_posteriors.py`` (seconds; needs E3's summary and study 21's cache).
@@ -45,6 +51,9 @@ NARROW, VERY_NARROW = 1e-3, 1e-4
 REFERENCE_PERIOD = 10.0          # d
 N_CATALOGUE = 1e8
 NARROW_EVALS, ALL_EVALS = 3000, 1000
+TARGETS = (-2.0, -2.5, -3.0, -3.5, -4.0, -4.5)   # log₁₀ w_min
+LAMBDA_MIN = -3.0
+DATA_SCALE = 0.6
 BIG = {"font.size": 16, "axes.labelsize": 17, "axes.titlesize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14,
        "legend.fontsize": 14}
 
@@ -99,6 +108,26 @@ def figure(s, w, coherent, detected):
         plt.close(fig)
 
 
+def target_table(tier, hours, spacing):
+    """The trade of w_min (module docstring): one row per candidate."""
+    lines = [r"\begin{tabular}{r r r r r r r}", r"\toprule",
+             r"$w_{\min}$ & $\tilde\sigma_{\min}$ & $\lambda_{\max}$ & steps & Lipschitz & exact tier & A100-h \\",
+             r"\midrule"]
+    rows = []
+    for log_w in TARGETS:
+        w = 10.0 ** log_w
+        lam_max = np.log(10 / w)
+        steps = int(np.ceil((lam_max - LAMBDA_MIN) / spacing))
+        share = tier(w).mean()
+        rows.append((w, lam_max, steps, DATA_SCALE / (2 * w), share))
+        lines.append(f"$10^{{{log_w:g}}}$ & $10^{{{log_w - 1:g}}}$ & {lam_max:.1f} & {steps} & "
+                     f"{DATA_SCALE / (2 * w):,.0f} & {100 * share:.1f}\\% & {hours(share, NARROW_EVALS):,.0f} \\\\"
+                     .replace(",", "\\,"))
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "narrow_target.tex").write_text("\n".join(lines) + "\n")
+    return rows
+
+
 def main():
     support.apply_style()
     s = load()
@@ -122,6 +151,9 @@ def main():
         return N_CATALOGUE * share * evals * eval_ms / 1e3 / 3600
 
     figure(s, w, coherent, detected)
+    spacing = float(json.loads(support.NUMBERS_JSON.read_text())["dfLogSnrSpacing"])
+    rows = target_table(tier, hours, spacing)
+    target = dict(zip(TARGETS, rows))
     num = {
         "nwStars": f"{len(w):,}".replace(",", "\\,"),
         "nwModeStars": f"{mode.sum():,}".replace(",", "\\,"),
@@ -148,6 +180,13 @@ def main():
         "nwHoursTriageLow": f"{hours(tier(TRIAGE_LOW).mean(), NARROW_EVALS):,.0f}".replace(",", "\\,"),
         "nwHoursAll": f"{hours(1.0, ALL_EVALS):,.0f}".replace(",", "\\,"),
     }
+    for log_w, key in ((-3.0, "Three"), (-4.0, "Four")):
+        w_min, _, steps, lipschitz, share = target[log_w]
+        num[f"nwTarget{key}Steps"] = str(steps)
+        num[f"nwTarget{key}Lipschitz"] = f"{lipschitz:,.0f}".replace(",", "\\,")
+        num[f"nwTarget{key}Share"] = f"{100 * share:.1f}"
+        num[f"nwTarget{key}Hours"] = f"{hours(share, NARROW_EVALS):,.0f}".replace(",", "\\,")
+    num["nwLambdaMin"] = f"{LAMBDA_MIN:g}"
     support.replace_numbers("nw", num)
     for k, v in num.items():
         print(f"{k:22s} {v}")

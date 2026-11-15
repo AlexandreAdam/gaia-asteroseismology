@@ -74,3 +74,8 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   A18's debiasing kept: the network's error enters only through the per-star posterior, and the cheap estimate improves
   with compute. The population head and the Λ-conditioned network become the fallback. The energy's value is density
   values in one pass (MH correctors, an exact correction to −E + log r, annealing), not a more stable ODE.
+- 2026-11-15: a target for the narrowest posterior the head represents (A22 §6, proposed): w_min is a design input
+  (σ̃_min = w_min/10, steps ∝ log 1/w_min, network Lipschitz ≈ s/2w_min, exact tier below it); everything parametrized
+  by λ, the head conditioned on λ rather than t (the clock's singularity at t = 0 for VP, cosine, straight); the
+  Lipschitz bound set by architecture (spectral normalization), trained with Muon, measured with Tweedie's
+  ∇²E ⪯ I/σ² check; the second-order Tweedie trace loss for the density. First target 10⁻³, aim 10⁻⁴.

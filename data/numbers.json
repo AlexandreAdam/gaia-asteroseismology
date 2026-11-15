@@ -1624,5 +1624,14 @@
  "nwAllEvals": "1\\,000",
  "nwHoursTriage": "2\\,787",
  "nwHoursTriageLow": "1\\,177",
- "nwHoursAll": "4\\,444"
+ "nwHoursAll": "4\\,444",
+ "nwTargetThreeSteps": "25",
+ "nwTargetThreeLipschitz": "300",
+ "nwTargetThreeShare": "4.7",
+ "nwTargetThreeHours": "631",
+ "nwTargetFourSteps": "30",
+ "nwTargetFourLipschitz": "3\\,000",
+ "nwTargetFourShare": "2.2",
+ "nwTargetFourHours": "297",
+ "nwLambdaMin": "-3"
 }

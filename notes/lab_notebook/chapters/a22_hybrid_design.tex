@@ -236,6 +236,116 @@ the trace of a Hessian of $E$, the same cost as the trace of a score network's J
 widths $E$ is large (its $h/\sigma_t$ term) and the differences Metropolis--Hastings needs are small, so float32 may not
 resolve them; the exact tier, or float64 for those steps.
 
+\section{The narrowest posterior the head represents: a design target}\label{sec:a22_target}
+\paragraph{Why a target.} The narrowest width the head is asked to represent, $w_{\min}$ (in its coordinate, where the
+prior is of order one), is a design input, not an outcome to read off a test: it sets the noise floor, the number of
+steps, how sharp the network must be allowed to be, the triage threshold, and so the cost of the exact tier. Study 20's
+head (width 128, 8000 steps, conditioned on $t$) is no estimate of what a larger head trained longer, with the
+diffusion set as below, will reach; the target is chosen first, the head is then sized and trained to meet it, and a
+study checks that it does. Table~\ref{tab:a22_target} lays out the trade:
+
+\begin{table}[h]
+\centering\small
+\input{../tables/narrow_target.tex}
+\caption{For each target $w_{\min}$: the noise floor $\tilde\sigma_{\min}=w_{\min}/10$ and $\lambda_{\max}$; the steps at
+study 20's spacing $\Delta\lambda=$\,\dfLogSnrSpacing\ from $\lambda_{\min}=\nwLambdaMin$; the Lipschitz constant the
+network needs, about $s/2w_{\min}$; and the exact tier below $w_{\min}$ on E3's set (an upper bound for the catalogue)
+with its cost at $10^8$ stars.}
+\label{tab:a22_target}
+\end{table}
+The steps grow with $\log(1/w_{\min})$ only, the exact tier shrinks, and what grows as $1/w_{\min}$ is the sharpness asked
+of the network. That last column is where the cost of a narrow target goes: capacity and training, not inference.
+
+\paragraph{Where the sharpness comes from.} Our energy, $E=\|x\|^2/2s_t^2+h(x/s_t,c)/\sigma_t$, is EDM's preconditioning
+(Karras et~al.\ 2022) written as an energy: with the denoiser $D=c_{\rm skip}\tilde x+c_{\rm out}\nabla G$ and EDM's
+$c_{\rm skip}=v/(\tilde\sigma^2+v)$, $c_{\rm out}=\tilde\sigma\sqrt v/\sqrt{\tilde\sigma^2+v}$, the energy is the reference
+Gaussian term plus a network term scaled by $1/\tilde\sigma$, which is ours. That choice gives the network targets of unit
+variance at every noise level; its price is that the network carries the $\varepsilon$-like part of the score. For a
+posterior of width $w$, locally Gaussian, that part is $\tilde\sigma(\tilde x-m)/(\tilde\sigma^2+w^2)$, whose slope peaks at
+$1/2w$ when $\tilde\sigma=w$; on the network's input $x/s_t$ it is multiplied by $s\approx\sqrt v$. Hence a Lipschitz
+constant of about $s/2w_{\min}$, intrinsic to resolving a width $w$ in coordinates where the prior is of order one; and
+a second requirement, that the head place the posterior's centre $m(z)$ to an absolute accuracy well below $w$, which is
+what study 20's narrowest members missed (their sample error was about one width).
+
+\paragraph{The singularity at $t=0$, and what it means for the design.} Three forms of it:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{In the clock.} For VP, cosine and the straight path, $\lambda=\log(\mu_t/\sigma_t)\to\infty$ as $t\to0$, with
+  $\dd\lambda/\dd t\sim1/t$: all the low-noise structure sits in a sliver of $t$ that a uniform grid, a uniform training
+  draw, and Fourier features of $t$ (which the head is conditioned on today) all fail to resolve. VE alone is regular in
+  $t$, because its $t$ is already $\log\sigma$. The design consequence: \emph{everything is parametrized by $\lambda$, and
+  $t$ is derived}: the head is conditioned on $\lambda$ (Fourier features of $\lambda$ scaled to $[\lambda_{\min},\lambda_{
+  \max}]$, not of $t$), the grid is uniform in $\lambda$, training draws $\lambda$ from a density of its own, and the SDE
+  only chooses the coordinates in which the steps are taken (A21: every linear SDE is VE in $\tilde x$). In this form the
+  ODE is not stiff at any width (Sec.~\ref{sec:a22_energy}), and the endpoints $[\lambda_{\min},\lambda_{\max}]$ come
+  from $w_{\min}$ and the prior's diameter.
+\item \textbf{In the score.} The true score's Jacobian grows as $1/(\tilde\sigma^2+w^2)$, up to $1/\tilde\sigma_{\min}^2$
+  near the data. The preconditioning carries one power of $1/\tilde\sigma$ analytically; the network carries the rest,
+  bounded by the $s/2w_{\min}$ above.
+\item \textbf{In the arithmetic.} The form that would carry everything analytically (next paragraph) computes $E$ as a
+  difference of two large terms divided by $\sigma_t^2$, which float32 cannot do at small noise: this is the
+  cancellation EDM's preconditioning exists to avoid. So the analytic structure is enforced softly, not built in.
+\end{itemize}
+
+\paragraph{What Tweedie says, exactly.} For any target, $\mathbb E[\phi\mid x]=(x+\sigma_t^2s)/\mu_t$ (first order) and
+\[
+\operatorname{Cov}[\varepsilon\mid x_t]=I+\sigma_t^2\,\nabla_xs=I-\sigma_t^2\,\nabla_x^2E\qquad\text{(second order)}.
+\]
+Two consequences. (i) A bound from first principles, one-sided: $\nabla^2_xE\preceq I/\sigma_t^2$ for every target, at every
+noise level; equivalently $\|x\|^2/2-\sigma_t^2E$ is convex, its gradient being $\mu_t$ times the denoiser. Built into the
+architecture (an input-convex network) it would make the head obey Tweedie by construction, a property only an energy can
+have, but at the price of the cancellation above; we keep it as a free check (the eigenvalues of a $5\times5$ matrix per
+sample) and a soft penalty. (ii) In the other direction the covariance is unbounded only on the boundaries between
+modes, at noise below their separation, where almost no mass is: the ``Lipschitz'' that matters, that of the
+denoiser, is at most 1 for a unimodal posterior, so the large slopes of the network are the price of the
+parametrization, not of the target.
+
+\paragraph{A second-order loss.} The second identity gives a loss on the Jacobian itself (Meng et~al.\ 2021; Lu et~al.\
+2022):
+\[
+\mathcal L_2=\mathbb E\,\bigl\|I+\sigma_t^2\,\nabla_xs-(\varepsilon-\hat\varepsilon)(\varepsilon-\hat\varepsilon)^\top
+\bigr\|_F^2,\qquad\hat\varepsilon=-\sigma_t\,\mathrm{sg}[s],
+\]
+or its trace alone, $\bigl(d+\sigma_t^2\,\mathrm{tr}\nabla_xs-\|\varepsilon-\hat\varepsilon\|^2\bigr)^2$. It does more than
+tame the Jacobian: it trains it to be \emph{right}, and the divergence $\mathrm{tr}\nabla_xs$ is exactly what the
+probability-flow density integrates. Lu et~al.\ show that first-order score matching alone does not control the ODE's
+likelihood, which is bounded by the first-, second- and third-order errors together; our density floor of a third of a
+nat (A21) is that term. On the weight between $\mathcal L$ and $\mathcal L_2$: both have the true score as minimizer, so
+the weight does not move the target, only the trade at finite capacity; both residuals are dimensionless (in units of
+$\varepsilon$ and of $\operatorname{Cov}[\varepsilon\mid x]$, whose eigenvalues are of order one), so the natural weight
+is of order one; its value is then one hyperparameter, set on the density error and the importance-sampling efficiency.
+The cost: for the energy, a loss on $\nabla^2E$ back-propagates through a Hessian (third derivatives), some ten times the
+head's first-order cost; the head is small next to the encoder, and the term can be applied to a fraction of the draws.
+
+\paragraph{Setting the Lipschitz constant: three routes} (Table~\ref{tab:a22_routes}).
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+route & what it sets & what it costs \\
+\midrule
+architecture: spectral normalization of each matrix, bounded FiLM gains, a normalization that is Lipschitz (not
+  LayerNorm, which divides by the activations' spread) & a certified bound, a number on paper & loose for residual stacks
+  (a product of per-block bounds), so it restricts more than intended \\
+optimizer: Muon (Polar Express for its polar factor) with weight decay & soft: spectral norms settle near the inverse of
+  the decay; faster training & no certified number \\
+loss: second-order Tweedie & not a bound: the Jacobian made right, the divergence trained & a weight, and third
+  derivatives \\
+\bottomrule
+\end{tabularx}
+\caption{Three ways to set the head's Lipschitz constant.}
+\label{tab:a22_routes}
+\end{table}
+Proposed, as the simplest to justify: the architecture sets the bound to the target, $L\approx s/2w_{\min}$, with the
+certified number on paper; Muon trains it (steepest descent under the spectral norm suits spectrally constrained
+weights); the second-order trace loss is added for the density; and the Lipschitz constant actually reached, with the
+Tweedie bound, is measured at every noise level on held-out stars (Hessians of a five-dimensional energy are cheap). If
+the certificate proves too loose, the measurement takes its place and the bound becomes a penalty.
+
+\paragraph{Below $10^{-4}$: zoom.} If the science wants the head itself narrower than about $10^{-4}$ (sharpness in the
+thousands), the way out is to make the required slope of order one: a coarse first output gives a centre $\hat m(z)$ and
+scale $\hat w(z)$, and the network sees $(\tilde x-\hat m)/\sqrt{\tilde\sigma^2+\hat w^2}$; the burden moves to the coarse
+centre being within a few $\hat w$, which the hybrid's periodogram zoom already does for the exact tier.
+
 \section{What changes from A18}\label{sec:a22_changes}
 \begin{center}\small
 \begin{tabularx}{\textwidth}{l X X}
@@ -246,8 +356,9 @@ per-star network & flow matching, conditioned on $z$ and $\Lambda$ & energy-base
   $\pi_{\rm train}$ \\
 population term & population head $g(z,\Lambda)$ & $\int q\,r_\Lambda$: Fisher-identity gradients, annealing, or mixture
   summaries \\
-narrow posteriors & the network, corrected by importance sampling on a triage & the exact likelihood, located by the head
-  (a tier of at most \nwTriagedAll\%) \\
+narrow posteriors & the network, corrected by importance sampling on a triage & a target $w_{\min}$ for the head
+  (Lipschitz $\approx s/2w_{\min}$); below it, the exact likelihood, located by the head \\
+diffusion time & $t$ & $\lambda$ throughout (conditioning, grid, training); $t$ derived \\
 catalogue under $\hat\Lambda$ & the conditioned flow & guided ODE, then MCMC to $-E+\log r_{\hat\Lambda}$ \\
 guarantee & debiasing on a random subsample & the same \\
 hyperprior & needed for training & not needed \\
@@ -260,6 +371,9 @@ selection & learned by the population head & $\alpha(\Lambda)$ from injections \
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{The narrow tier on E3's set,} buildable now: start from E3's best-fit frequencies blurred to the head's
   accuracy, and compare the tier's posteriors, mode weights and evidences with E3's grids; its cost per star.
+\item \textbf{A scaling run towards $w_{\min}$:} a wider head trained longer, conditioned on $\lambda$, with the
+  Lipschitz bound, Muon and the second-order loss, on study 20's targets extended to $10^{-4}$: sample error and density
+  error against width, the measured Lipschitz constant and the Tweedie check against noise level.
 \item \textbf{Energy against score:} the same network with a vector output, on study 20's targets: the curl of the
   score head, density error and steps; then a composition, each target times a narrow Gaussian population, with and
   without the Metropolis-adjusted correction (alias weights, annealed $\int q\,r$ against the exact value).
@@ -275,6 +389,18 @@ its coordinate, a fixed rule of the star's data and the head's output) it only l
 likelihood shapes them (zoomed periodogram, Newton, Student-$t$ mixture, importance sampling). \emph{Why:} the narrow
 posteriors are coherent modes at high signal-to-noise, at most \nwTriagedAll\% of E3's bright stars; the head's job there
 is the $1/T$ basin, within its reach; the tier costs at most a few thousand GPU-hours at $10^8$.
+\end{decision}
+
+\begin{decision}{a target for the narrowest posterior (2026-11-15, proposed)}
+The head is designed for a stated $w_{\min}$: $\tilde\sigma_{\min}=w_{\min}/10$, the steps from the spacing in $\lambda$,
+a Lipschitz bound $L\approx s/2w_{\min}$ set by architecture (spectral normalization, Lipschitz normalization), trained with
+Muon, measured on held-out stars together with the Tweedie bound $\nabla^2E\preceq I/\sigma_t^2$; the second-order trace
+loss for the density; the head conditioned on $\lambda$, with $t$ derived. The exact tier takes everything below
+$w_{\min}$. First target $10^{-3}$ (sharpness \nwTargetThreeLipschitz, \nwTargetThreeSteps\ steps, exact tier
+\nwTargetThreeShare\% of E3's stars), $10^{-4}$ the aim if a scaling run reaches it (\nwTargetFourLipschitz,
+\nwTargetFourSteps, \nwTargetFourShare\%). \emph{Why:} $w_{\min}$ sets the cost downstream; the steps grow only as
+$\log(1/w_{\min})$ while the sharpness asked of the network grows as $1/w_{\min}$, so it is a capacity decision, made
+explicitly rather than inherited from a test.
 \end{decision}
 
 \begin{decision}{the hierarchy through the energy (2026-11-15, proposed)}
