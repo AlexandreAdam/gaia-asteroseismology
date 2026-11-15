@@ -1,0 +1,273 @@
+"""The score head: a star's posterior q(φ | z) as an energy-based diffusion model (M10.4; lab notebook A19).
+
+**What is learned.** For a linear diffusion of the parameters φ (``sde``: x_t = μ φ + σ ε), the head is a scalar
+energy E(x, t, z) whose negative gradient is the score of the noised posterior,
+
+    s(x, t, z) = −∇ₓ E(x, t, z) ≈ ∇ₓ log q_t(x | z),
+
+so −E is log q_t up to a constant in x, and the score is a gradient by construction (conservative). Scores add:
+the population posterior is sampled by passing the samplers an extra score (``extra_score``), e.g. the change of
+prior −∇ log π_train + ∇ log p_Λ (A18), which is exact at t = 0 and an approximation at t > 0.
+
+**The energy** is built around the reference marginal N(0, s_t² I) of the SDE (``sde.SDE.scale``),
+
+    E(x, t, z) = ‖x‖² / (2 s_t²) + h(x / s_t, c) / σ_t,        c = [z, Fourier(t/T), log(μ/σ)/8],
+
+with h a network whose last layer starts at zero: a fresh head is exactly the reference Gaussian at every t, and
+its samples and density are N(0, v I). The input x/s_t is of order one at every t and for every SDE, and the 1/σ_t
+lets the score grow as 1/σ near the data, where a narrow posterior needs it.
+
+**The loss** is denoising score matching with the ε weighting (Vincent 2011; Song et al. 2021):
+
+    L = E_{t ~ U(ε,T), ε ~ N(0,I), (φ, z)} ‖σ_t s(μ_t φ + σ_t ε, t, z) + ε‖²,
+
+with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Training
+differentiates the score, so the gradient goes through ∇ₓ E (double back-propagation).
+
+**Sampling** starts from N(0, s_T² I) and integrates from T to ε in N steps, either the probability-flow ODE with
+Heun's method (``sample_ode``),
+
+    dx/dt = f x − ½ g² [s(x, t, z) + extra(x, t)],
+
+or the reverse SDE with Euler–Maruyama (``sample_sde``), dx = [f x − g² (s + extra)] dt + g dW̄, returning the
+noise-free mean of the last step. The N steps are uniform in log(μ/σ) by default (``grid="log_snr"``), or in t
+(``"time"``); for VE and TSVE the two coincide, for VP, cosine and the straight path the log-SNR grid is far more
+accurate at a given N (the toy problem of A19). **The density** (``log_prob``) integrates the probability-flow ODE forwards from
+x_ε = φ with the instantaneous change of variables,
+
+    log q(φ | z) = log N(x_T; 0, s_T² I) + ∫_ε^T ∇·(dx/dt) dt,      ∇·(dx/dt) = d f + ½ g² tr ∇²ₓE,
+
+the trace exact (d ≤ 5: one Hessian of E per evaluation), and q at t = ε standing for q at t = 0.
+
+**The network** h: the input x/s_t and the condition c, each mapped to width W and added; R residual blocks, each
+LN, then a FiLM modulation by c, x ← x (1 + γ(c)) + β(c), then an MLP (W → rW → W, GELU, smooth so that ∇ₓE is),
+added back; LN and a linear map to one output, initialized at zero. Float32. The population parameters Λ will join
+c when the hyperprior exists (A18).
+
+**Handles** (``HeadConfig``): the inferred parameters, the SDE, width W, blocks R, MLP ratio r, time frequencies,
+draws per star K; the number of steps N and their grid are chosen when sampling.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``x``               x           noised standardized parameters (``parameters.ParameterSpace``)
+``z``               z           the encoder's summary of the star
+``t``               t           diffusion time, ε (data) … T (noise)
+``energy``          E           the energy; s = −∇ₓE
+``sde``                         the diffusion (``sde.SDE``): μ, σ, f, g², s_t
+``width``           W           width of the residual stream
+``blocks``          R           residual blocks
+``mlp_ratio``       r           MLP width / W
+``samples_per_star``  K         (t, ε) draws per star in the loss
+``steps``           N           integration steps for sampling and density
+``extra_score``                 a score added to s when sampling (prior change, likelihood)
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A18, "Per star: a flow-matching posterior, conditioned on
+the population"; Chapter A19, "The score head".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+
+from .parameters import ONE_MODE
+from .sde import SDE, VP
+
+F32 = jnp.float32
+
+
+@dataclass(frozen=True)
+class HeadConfig:
+    """What the head infers, its diffusion and its size (module docstring)."""
+
+    parameters: tuple = ONE_MODE
+    sde: SDE = field(default_factory=VP)
+    width: int = 256
+    blocks: int = 4
+    mlp_ratio: int = 2
+    time_frequencies: int = 16
+    samples_per_star: int = 4
+
+    def __post_init__(self):
+        if "linewidth" in self.parameters and "frequency" not in self.parameters:
+            raise ValueError("the linewidth is inferred through Q = ν_c / Γ: infer the frequency with it")
+
+
+def time_features(t, n: int):
+    """Fourier features of t ∈ [0, 1]: (sin, cos)(π 2^j t), j < n/2, and t (n + 1,)."""
+    k = jnp.pi * 2.0 ** jnp.arange(n // 2, dtype=F32)
+    return jnp.concatenate([jnp.sin(k * t), jnp.cos(k * t), jnp.atleast_1d(t)]).astype(F32)
+
+
+class FiLMBlock(eqx.Module):
+    """LN, modulation by the condition, MLP, residual."""
+
+    norm: eqx.nn.LayerNorm
+    film: eqx.nn.Linear
+    mlp: eqx.nn.MLP
+
+    def __init__(self, width, condition, mlp_ratio, key):
+        k1, k2 = jax.random.split(key)
+        self.norm = eqx.nn.LayerNorm(width, use_weight=False, use_bias=False, dtype=F32)
+        film = eqx.nn.Linear(condition, 2 * width, dtype=F32, key=k1)
+        self.film = eqx.tree_at(lambda m: (m.weight, m.bias), film,
+                                (jnp.zeros_like(film.weight), jnp.zeros_like(film.bias)))
+        self.mlp = eqx.nn.MLP(width, width, mlp_ratio * width, depth=1, activation=jax.nn.gelu, dtype=F32, key=k2)
+
+    def __call__(self, h, c):
+        gamma, beta = jnp.split(self.film(c), 2)
+        return h + self.mlp(self.norm(h) * (1 + gamma) + beta)
+
+
+class EnergyHead(eqx.Module):
+    """E(x, t, z) (module docstring), for one star and one point; ``jax.vmap`` maps a batch."""
+
+    config: HeadConfig = eqx.field(static=True)
+    summary: int = eqx.field(static=True)
+    embed: eqx.nn.Linear
+    condition: eqx.nn.Linear
+    blocks: tuple
+    norm: eqx.nn.LayerNorm
+    out: eqx.nn.Linear
+
+    def __init__(self, config: HeadConfig, summary: int, key):
+        k_e, k_c, k_b, k_o = jax.random.split(key, 4)
+        self.config, self.summary = config, summary
+        d, w = len(config.parameters), config.width
+        condition = summary + config.time_frequencies // 2 * 2 + 2
+        self.embed = eqx.nn.Linear(d, w, dtype=F32, key=k_e)
+        self.condition = eqx.nn.Linear(condition, w, dtype=F32, key=k_c)
+        self.blocks = tuple(FiLMBlock(w, condition, config.mlp_ratio, k)
+                            for k in jax.random.split(k_b, config.blocks))
+        self.norm = eqx.nn.LayerNorm(w, dtype=F32)
+        out = eqx.nn.Linear(w, "scalar", dtype=F32, key=k_o)
+        self.out = eqx.tree_at(lambda m: (m.weight, m.bias), out,
+                               (jnp.zeros_like(out.weight), jnp.zeros_like(out.bias)))
+
+    @property
+    def sde(self) -> SDE:
+        return self.config.sde
+
+    def energy(self, x, t, z):
+        sde, t = self.sde, jnp.asarray(t, F32)
+        x = jnp.asarray(x, F32)
+        s, sigma = sde.scale(t), sde.sigma(t)
+        c = jnp.concatenate([jnp.asarray(z, F32), time_features(t / sde.T, self.config.time_frequencies),
+                             jnp.atleast_1d(sde.log_snr(t) / 8)])
+        h = self.embed(x / s) + self.condition(c)
+        for block in self.blocks:
+            h = block(h, c)
+        return 0.5 * jnp.sum(x**2) / s**2 + self.out(self.norm(h)) / sigma
+
+    def score(self, x, t, z):
+        return -jax.grad(self.energy)(jnp.asarray(x, F32), t, z)
+
+    def __call__(self, x, t, z):
+        return self.score(x, t, z)
+
+
+def score_matching_loss(head: EnergyHead, phi, z, key):
+    """L of the module docstring for a batch: φ (B, d), z (B, S), K draws of (t, ε) per star."""
+    b, d = phi.shape
+    sde, k = head.sde, head.config.samples_per_star
+    kt, ke = jax.random.split(key)
+    t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
+    eps = jax.random.normal(ke, (b, k, d), F32)
+    x = sde.perturb(phi[:, None, :], t[..., None], eps)
+    s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)
+    return jnp.mean(jnp.sum((sde.sigma(t)[..., None] * s + eps) ** 2, -1))
+
+
+def _no_extra(x, t):
+    return jnp.zeros_like(x)
+
+
+def probability_flow(head: EnergyHead, x, t, z, extra_score=None):
+    """dx/dt of the probability-flow ODE at one point."""
+    extra = extra_score or _no_extra
+    sde = head.sde
+    return (sde.f(t) * x - 0.5 * sde.g2(t) * (head.score(x, t, z) + extra(x, t))).astype(F32)
+
+
+GRIDS = ("time", "log_snr")
+
+
+def time_grid(sde: SDE, steps: int, grid: str = "log_snr"):
+    """steps + 1 times from T down to ε, uniform in t or in log(μ/σ) (``grid``)."""
+    if grid == "time":
+        return jnp.linspace(sde.T, sde.epsilon, steps + 1, dtype=F32)
+    if grid != "log_snr":
+        raise ValueError(f"grid must be one of {GRIDS}")
+    dense = jnp.linspace(sde.epsilon, sde.T, 4097, dtype=F32)
+    lam = jax.vmap(sde.log_snr)(dense)                              # decreasing in t
+    targets = jnp.linspace(lam[-1], lam[0], steps + 1)
+    return jnp.interp(targets, lam[::-1], dense[::-1]).astype(F32)
+
+
+def sample_ode(head: EnergyHead, z, key, n: int, steps: int = 32, extra_score=None, grid: str = "log_snr"):
+    """n draws of φ for one star (n, d): the probability-flow ODE from T to ε, Heun's method."""
+    sde, d = head.sde, len(head.config.parameters)
+    v = jax.vmap(lambda x, t: probability_flow(head, x, t, z, extra_score), in_axes=(0, None))
+    ts = time_grid(sde, steps, grid)
+
+    def step(x, pair):
+        t0, t1 = pair
+        dt = t1 - t0
+        k1 = v(x, t0)
+        k2 = v(x + dt * k1, t1)
+        return x + dt * (k1 + k2) / 2, None
+
+    x, _ = jax.lax.scan(step, sde.prior_sample(key, (n, d)), (ts[:-1], ts[1:]))
+    return x
+
+
+def sample_sde(head: EnergyHead, z, key, n: int, steps: int = 256, extra_score=None, grid: str = "log_snr"):
+    """n draws of φ for one star (n, d): the reverse SDE from T to ε, Euler–Maruyama, the last step's mean."""
+    sde, d = head.sde, len(head.config.parameters)
+    extra = extra_score or _no_extra
+    score = jax.vmap(lambda x, t: (head.score(x, t, z) + extra(x, t)).astype(F32), in_axes=(0, None))
+    ts = time_grid(sde, steps, grid)
+    k0, kw = jax.random.split(key)
+
+    def step(carry, inputs):
+        x, _ = carry
+        t0, t1, k = inputs
+        h = t0 - t1
+        mean = x - h * (sde.f(t0) * x - sde.g2(t0) * score(x, t0))
+        return (mean + jnp.sqrt(sde.g2(t0) * h) * jax.random.normal(k, x.shape, F32), mean), None
+
+    x0 = sde.prior_sample(k0, (n, d))
+    (_, mean), _ = jax.lax.scan(step, (x0, x0), (ts[:-1], ts[1:], jax.random.split(kw, steps)))
+    return mean
+
+
+def log_prob(head: EnergyHead, phi, z, steps: int = 32, grid: str = "log_snr"):
+    """log q(φ | z) for one star at points φ (n, d): the probability-flow ODE from ε to T, exact divergence (Heun)."""
+    sde = head.sde
+    d = phi.shape[-1]
+    ts = time_grid(sde, steps, grid)[::-1]
+
+    def field(x, t):
+        divergence = d * sde.f(t) + 0.5 * sde.g2(t) * jnp.trace(jax.hessian(head.energy)(x, t, z))
+        return probability_flow(head, x, t, z), divergence
+
+    def one(x_start):
+        def step(carry, pair):
+            x, total = carry
+            t0, t1 = pair
+            dt = t1 - t0
+            v1, d1 = field(x, t0)
+            v2, d2 = field(x + dt * v1, t1)
+            return (x + dt * (v1 + v2) / 2, total + dt * (d1 + d2) / 2), None
+
+        (x_end, integral), _ = jax.lax.scan(step, (jnp.asarray(x_start, F32), jnp.zeros((), F32)),
+                                            (ts[:-1], ts[1:]))
+        return sde.prior_log_prob(x_end) + integral
+
+    return jax.vmap(one)(phi)

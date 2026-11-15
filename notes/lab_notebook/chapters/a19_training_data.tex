@@ -114,7 +114,7 @@ some, so the start time does carry information about sampling, which is why it r
 \end{tikzpicture}
 \caption{The star encoder (\code{amortized.\allowbreak{}encoder}). Each epoch becomes a token from its relative time
 and its values; the star's absolute information becomes one more token; a standard transformer reads them all; the star
-token's final state is the summary $z$ that the flow-matching head conditions on.}
+token's final state is the summary $z$ that the score head conditions on.}
 \label{fig:a19_encoder}
 \end{figure}
 Figure~\ref{fig:a19_encoder}. The core is a standard pre-norm transformer; only the inputs are specific to Gaia.
@@ -191,14 +191,27 @@ every size in \code{EncoderConfig}; inputs fixed at \tdMaxRows\ rows. Code: \cod
 translation of the oscillation is built in rather than learned; and growing the network is one line.
 \end{decision}
 
-\section{The flow-matching head}\label{sec:a19_head}
-The head turns the summary $z$ into draws from the star's posterior, $q(\theta\mid z)$
-(\code{amortized.\allowbreak{}flow}); with the encoder it forms one model trained end to end
+\section{The score head}\label{sec:a19_head}
+The head turns the summary $z$ into draws from the star's posterior, $q(\theta\mid z)$, and its density
+(\code{amortized.\allowbreak{}score}); with the encoder it forms one model trained end to end
 (\code{amortized.\allowbreak{}posterior}). Like the encoder, its core is standard; what is ours is the coordinates it
-works in.
+works in, and the choice of diffusion, which is left open for experiment.
 
-\paragraph{Coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$, fixed from the training
-prior so that the prior is of order one in each:
+\paragraph{Why a diffusion model, not flow matching.} We first built a flow-matching head (straight path, velocity
+regression) and replaced it the same day. With Gaussian paths the two are nearly the same method: velocity, noise and
+score are linear in one another, and both give exact densities through the probability-flow ODE. What decides is the
+hierarchy (A18): the per-star posteriors are learned under the training prior and must be reused under the population
+prior $p_\Lambda$, and in terms of scores a change of prior is additive,
+\[
+\nabla\log p_\Lambda(\phi\mid x)=\nabla\log q(\phi\mid x)-\nabla\log\pi_{\rm train}(\phi)+\nabla\log p_\Lambda(\phi),
+\]
+exact at zero noise and an approximation along the diffusion. A head that gives the score directly, and samplers that
+accept an extra score, make that the natural operation. A18 had set score models aside because they give
+gradients, not values; but the values come the same way for both, from the probability-flow ODE at the same cost, and
+an energy parameterization gives $\log q_t$ up to a constant besides.
+
+\paragraph{Coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$
+(\code{amortized.\allowbreak{}parameters}), fixed from the training prior so that the prior is of order one in each:
 \begin{center}\small
 \begin{tabular}{l l l}
 \toprule
@@ -217,27 +230,53 @@ quantity the classes are defined by (A18), so the map is triangular and $\log|\p
 one-dimensional terms; densities in $\phi$ and in $\theta$ differ by it. Which parameters are inferred is a choice: the
 one-mode slice infers $(A,\nu_c,\Gamma)$, the whole template all five.
 
-\paragraph{Training: flow matching.} For a training star with $\phi_1=T(\theta)$ and summary $z$, and noise
-$\phi_0\sim\mathcal N(0,I)$, the straight path $\phi_t=(1-t)\phi_0+t\phi_1$ has velocity $\phi_1-\phi_0$. The head
-$v(\phi_t,t,z)$ is fitted by regression,
-\[
-\mathcal L=\mathbb E_{t\sim U(0,1),\,\phi_0,\,(\phi_1,z)}\bigl\|v(\phi_t,t,z)-(\phi_1-\phi_0)\bigr\|^2,
-\]
-whose minimizer carries $\mathcal N(0,I)$ to the posterior $p(\phi\mid z)$ along $\dd\phi/\dd t=v$ (Lipman et~al.\ 2023).
-The encoder and the head are trained together on this loss; each star's $z$, the expensive part, is reused for $K$ draws
-of $(t,\phi_0)$. \emph{Sampling} integrates the ODE from $t=0$ to 1 with $N$ fixed steps of Heun's method; \emph{the
-density}, needed only for importance sampling (A18), integrates it backwards with the change of variables,
-$\log q(\phi_1\mid z)=\log\mathcal N(\phi_0;0,I)-\int_0^1\nabla\!\cdot v\,\dd t$, the divergence computed exactly
-(at most five dimensions).
+\paragraph{The diffusions} (\code{amortized.\allowbreak{}sde}). Every candidate is linear,
+$\dd x=f(t)\,x\,\dd t+g(t)\,\dd W$, with Gaussian kernel $x_t\mid\phi\sim\mathcal N(\mu_t\phi,\sigma_t^2I)$, and is
+defined by $\mu_t$ and $\sigma_t$ alone; the drift and diffusion follow, $f=\dd\log\mu/\dd t$ and
+$g^2=\dd\sigma^2/\dd t-2f\sigma^2$, by automatic differentiation, so a new schedule is two lines. The candidates are
+variance exploding (VE), variance preserving with a linear $\beta$ (VP) and with the cosine schedule, the straight path
+$\mu=1-t$, $\sigma=t$ (whose probability-flow ODE is the rectified flow of the head we replaced), and the truncated
+scaled VE of \code{score\_models} (TSVE). Which one makes the probability-flow ODE easiest to integrate (few steps,
+accurate densities) is a question for experiment, not a choice to make now.
 
-\paragraph{The network.} The input $\phi_t$ and the condition $c=[z,\ \text{Fourier features of }t]$ are each mapped to
-width $W$ and added; then $R$ residual blocks, each a layer norm, a modulation by the condition,
-$x\leftarrow x\,(1+\gamma(c))+\beta(c)$ (FiLM), and an MLP of width $rW$; then a layer norm and a linear map to the $d$
-velocities. The modulations and the output layer start at zero, so a fresh head is $v=0$, whose posterior is the
-standard normal in $\phi$: roughly the prior (a test checks the density). The population parameters $\Lambda$ will join
-the condition $c$ once the hyperprior exists (A18); nothing else changes. At width \tdHeadWidth\ the head has
-\tdHeadParams\,M parameters, about as many as the default encoder; its cost per evaluation is tiny next to the
-encoder's, since it sees one vector, not hundreds of tokens.
+\paragraph{The energy.} The head is a scalar energy whose negative gradient is the score,
+\[
+E(x,t,z)=\frac{\|x\|^2}{2s_t^2}+\frac{h(x/s_t,\,c)}{\sigma_t},\qquad s(x,t,z)=-\nabla_xE\approx\nabla_x\log q_t(x\mid z),
+\qquad s_t^2=\mu_t^2v+\sigma_t^2,
+\]
+built around the reference marginal $\mathcal N(0,s_t^2I)$, which is the exact marginal if the data were
+$\mathcal N(0,vI)$ ($\sqrt v=0.6$, close to that of a coordinate uniform on $[-1,1]$). The network $h$ sees an input of
+order one at every $t$ and for every SDE, $x/s_t$, and its output layer starts at zero, so a fresh head is exactly that
+Gaussian, at every noise level (a test checks its samples and density for each SDE); the $1/\sigma_t$ lets the score
+grow near the data, where a narrow posterior needs it. The score is a gradient by construction, and $-E$ is
+$\log q_t$ up to a constant in $x$. The condition is $c=[z,\ \text{Fourier features of }t/T,\ \log(\mu_t/\sigma_t)/8]$.
+
+\paragraph{Training: denoising score matching.} For a training star with $\phi=T(\theta)$ and summary $z$,
+\[
+\mathcal L=\mathbb E_{t\sim U(\epsilon,T),\,\varepsilon\sim\mathcal N(0,I),\,(\phi,z)}
+\bigl\|\sigma_t\,s(\mu_t\phi+\sigma_t\varepsilon,t,z)+\varepsilon\bigr\|^2
+\]
+(the $\varepsilon$ weighting; Vincent 2011, Song et~al.\ 2021). The encoder and the head are trained together on it; each
+star's $z$, the expensive part, is reused for $K$ draws of $(t,\varepsilon)$. The loss differentiates the score, so
+training goes through $\nabla_xE$ (double back-propagation), affordable because the head sees a vector of at most five
+numbers.
+
+\paragraph{Sampling and density.} Samples start from $\mathcal N(0,s_T^2I)$, the reference marginal at $T$, and
+integrate either the probability-flow ODE, $\dd x/\dd t=fx-\tfrac12g^2(s+s_{\rm extra})$, with Heun's method, or the
+reverse SDE with Euler--Maruyama; $s_{\rm extra}$ is the extra score (a change of prior, or a likelihood).
+\emph{The density}, needed for importance sampling (A18), integrates the probability-flow ODE forwards from $\phi$ with
+the change of variables, $\log q(\phi\mid z)=\log\mathcal N(x_T;0,s_T^2I)+\int_\epsilon^T\nabla\!\cdot(\dd x/\dd t)\,\dd t$,
+with $\nabla\!\cdot(\dd x/\dd t)=d\,f+\tfrac12g^2\,\mathrm{tr}\,\nabla_x^2E$ computed exactly (at most five dimensions).
+The $N$ steps are spaced uniformly in $\log(\mu_t/\sigma_t)$ by default, or in $t$. For VE and TSVE the two are the
+same; for VP, cosine and the straight path, a first look at a toy problem says the log-SNR spacing is far more accurate
+at a given $N$, which is why it is the default (to be measured properly in the SDE study).
+
+\paragraph{The network.} The input $x/s_t$ and the condition $c$ are each mapped to width $W$ and added; then $R$
+residual blocks, each a layer norm, a modulation by the condition, $x\leftarrow x\,(1+\gamma(c))+\beta(c)$ (FiLM), and an
+MLP of width $rW$ with GELU (smooth, so that $\nabla_xE$ is); then a layer norm and a linear map to one number. The
+modulations and the output layer start at zero. The population parameters $\Lambda$ will join the condition $c$ once
+the hyperprior exists (A18); nothing else changes. At width \tdHeadWidth\ the head has \tdHeadParams\,M parameters;
+its cost per evaluation is small next to the encoder's, since it sees one vector, not hundreds of tokens.
 
 \paragraph{The handles} are \code{HeadConfig}, beside \code{EncoderConfig}:
 \begin{center}\small
@@ -246,26 +285,29 @@ encoder's, since it sees one vector, not hundreds of tokens.
 handle & symbol & default & what it changes \\
 \midrule
 \code{parameters} & & $(A,\nu_c,\Gamma)$ & what is inferred (\code{ONE\_MODE} or \code{TEMPLATE}) \\
+\code{sde} & & VP & the diffusion (\code{sde.SDES}: VE, VP, cosine, straight, TSVE, each with its own parameters) \\
 \code{width} & $W$ & \tdHeadWidth & width of the residual stream \\
 \code{blocks} & $R$ & 4 & residual blocks \\
 \code{mlp\_ratio} & $r$ & 2 & width of each block's MLP, $rW$ \\
-\code{time\_frequencies} & & 16 & Fourier features of the flow time \\
-\code{samples\_per\_star} & $K$ & 4 & draws of $(t,\phi_0)$ per star in the loss \\
+\code{time\_frequencies} & & 16 & Fourier features of the diffusion time \\
+\code{samples\_per\_star} & $K$ & 4 & draws of $(t,\varepsilon)$ per star in the loss \\
 \bottomrule
 \end{tabularx}
 \end{center}
-and, at use, the number of ODE steps $N$ (32 by default), traded against accuracy when sampling.
+and, at use, the sampler (ODE or SDE), the number of steps $N$ (32 for the ODE by default) and their spacing.
 
 \paragraph{A check on a known answer.} Trained alone on a conditional Gaussian in two dimensions,
-$\phi\mid z\sim\mathcal N(Mz,LL^\top)$, for 1500 steps (seconds on a laptop), the head's samples recover the mean and
-covariance and its density the Gaussian's (median difference below 0.1 nat; a test,
-\code{tests/\allowbreak{}test\_flow.py}). With the encoder in front, the first real check is the one-mode slice
-against E3's grids (M10.5).
+$\phi\mid z\sim\mathcal N(Mz,LL^\top)$, with the cosine SDE for 2000 steps (seconds on a laptop), the head's samples
+recover the mean and covariance, from both the ODE and the SDE, and its density the Gaussian's (a test,
+\code{tests/\allowbreak{}test\_score.py}). With the encoder in front, the first real check is the one-mode slice against
+E3's grids (M10.5).
 
-\begin{decision}{the flow-matching head (2026-11-14)}
-Conditional flow matching on the straight path, in coordinates standardized from the training prior ($\log A$,
-$\log\nu_c$, $\log Q$, $\mathrm{logit}\,s$, $\log c$), a residual MLP with FiLM conditioning on $[z,t]$ that starts at
-$v=0$, Heun sampling, and the exact divergence for densities; trained end to end with the encoder; sizes in
-\code{HeadConfig}. \emph{Why:} the standard recipe of current flow models, stable to train, expressive for multimodal
-posteriors (aliases); coordinates in which the prior is flat and of order one make the regression well conditioned.
+\begin{decision}{the score head (2026-11-14)}
+An energy-based diffusion model: a scalar energy built around the SDE's reference Gaussian, whose gradient is the score;
+denoising score matching with the $\varepsilon$ weighting; probability-flow ODE (Heun) or reverse SDE (Euler--Maruyama)
+samplers that accept an extra score; exact divergence for densities. Same coordinates and FiLM network as the
+flow-matching head it replaces, trained end to end with the encoder; sizes and the SDE in \code{HeadConfig}.
+\emph{Why:} the hierarchy is a sum of scores, and an energy gives a conservative score and $\log q_t$ up to a constant
+at every noise level. VP is a placeholder default: the SDE, the time spacing and the loss weighting will be chosen by a
+study of how well the probability-flow ODE integrates.
 \end{decision}

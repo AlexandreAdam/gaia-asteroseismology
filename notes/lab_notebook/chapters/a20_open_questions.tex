@@ -82,9 +82,11 @@ model, against signal-to-noise, before and after the population fit sets the cla
 \section{Amortizing the per-star step with a neural network}\label{sec:a18_amortize}
 \emph{Raised and decided 2026-11-14,} from study 18 (Chapter~\ref{ch:a17_profiling}): amortization is required for the
 full catalogue. How is the design of Chapter~\ref{ch:a18_amortized}, proposed and not yet tested: one continuous model of
-each light curve with the classes as regions of its parameters, a flow-matching posterior per star on a shared star
-encoder, a population head debiased by the exact likelihood, the exact likelihood on subsets only. Open there: whether
-TP-AGB light curves must enter the simulator's prior; calibration under misspecification; selection.
+each light curve with the classes as regions of its parameters, a posterior per star on a shared star encoder (since
+built as a diffusion model, Section~\ref{sec:a19_head}), a population head debiased by the exact likelihood, the exact
+likelihood on subsets only. Open there: whether TP-AGB light curves must enter the simulator's prior; calibration under
+misspecification; selection. Open on the head: the SDE, the spacing of the integration steps and the loss weighting,
+to be chosen by how accurately the probability-flow ODE gives samples and densities at a given number of steps.
 
 \section{The signal model where classes are confused}\label{sec:a16_classes}
 \emph{Raised 2026-11-11, after study 17.} On a set drawn from the inference's own model, 7 of the 19 one-mode stars

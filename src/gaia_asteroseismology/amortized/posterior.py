@@ -1,13 +1,13 @@
-"""The per-star posterior network: the star encoder and the flow-matching head, trained together (M10.4; A18, A19).
+"""The per-star posterior network: the star encoder and the score head, trained together (M10.4; A18, A19).
 
-For a batch of stars (``stream.pack``), the encoder gives z = E(x) and the head the velocity field of q(φ | z)
-(``flow``); the parameters are those of ``ParameterSpace``. The loss is the flow-matching loss with z computed once
-per star,
+For a batch of stars (``stream.pack``), the encoder gives z = E(x) and the head the energy of the noised posterior
+q_t(φ | z) (``score``); the parameters are those of ``parameters.ParameterSpace``. The loss is denoising score
+matching with z computed once per star,
 
-    L(E, v) = E_{(θ, x)} E_{t, φ₀} ‖v((1 − t) φ₀ + t T(θ), t, E(x)) − (T(θ) − φ₀)‖²,
+    L(E, h) = E_{(θ, x)} E_{t, ε} ‖σ_t s_h(μ_t T(θ) + σ_t ε, t, E(x)) + ε‖²,     s_h = −∇ₓ E_h,
 
-and both networks are trained end to end on it. Draws of θ come from the head's ODE and ``ParameterSpace.inverse``;
-the density in θ is
+and both networks are trained end to end on it. Draws of θ come from the probability-flow ODE (or the reverse SDE)
+and ``ParameterSpace.inverse``; the density in θ is
 
     log q(θ | x) = log q(φ | z) + log |∂φ/∂θ|,    φ = T(θ),  z = E(x).
 
@@ -17,13 +17,13 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``encoder``         E           the star encoder (``encoder.StarEncoder``)
-``head``            v           the flow-matching head (``flow.FlowHead``)
-``space``           T           θ ↦ φ (``flow.ParameterSpace``)
+``head``            E_h, s_h    the score head (``score.EnergyHead``): energy and score
+``space``           T           θ ↦ φ (``parameters.ParameterSpace``)
 ``z``               z           summary of a star
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A18, "Per star: a flow-matching posterior, conditioned on
-the population"; Chapter A19, "The flow-matching head".
+the population"; Chapter A19, "The score head".
 """
 from __future__ import annotations
 
@@ -33,33 +33,41 @@ import jax.numpy as jnp
 
 from ..simulation.template_prior import TemplatePrior
 from .encoder import EncoderConfig, StarEncoder, n_parameters
-from .flow import FlowHead, HeadConfig, flow_matching_loss, log_prob, sample
 from .parameters import ParameterSpace
+from .score import EnergyHead, HeadConfig, log_prob, sample_ode, sample_sde, score_matching_loss
 
 
 class PosteriorModel(eqx.Module):
-    """E and v together (module docstring)."""
+    """E and the head together (module docstring)."""
 
     encoder: StarEncoder
-    head: FlowHead
+    head: EnergyHead
     space: ParameterSpace = eqx.field(static=True)
 
     def loss(self, batch: dict, key):
         z = self.encoder.encode(batch)
-        return flow_matching_loss(self.head, self.space.forward(batch["theta"]).astype(jnp.float32), z, key)
+        return score_matching_loss(self.head, self.space.forward(batch["theta"]).astype(jnp.float32), z, key)
 
-    def sample(self, batch: dict, key, n: int, steps: int = 32) -> dict:
-        """n draws of the inferred parameters for every star of the batch, by name (B, n), in physical units."""
+    def sample(self, batch: dict, key, n: int, steps: int = 32, method: str = "ode", extra_score=None,
+               grid: str = "log_snr") -> dict:
+        """n draws of the inferred parameters for every star of the batch, by name (B, n), in physical units.
+
+        ``method``: "ode" (probability flow, Heun) or "sde" (reverse SDE, Euler–Maruyama); ``extra_score(x, t)`` is
+        added to the head's score (the same for every star: a change of prior).
+        """
+        if method not in ("ode", "sde"):
+            raise ValueError("method must be 'ode' or 'sde'")
+        sampler = sample_ode if method == "ode" else sample_sde
         z = self.encoder.encode(batch)
         keys = jax.random.split(key, z.shape[0])
-        phi = jax.vmap(lambda zi, ki: sample(self.head, zi, ki, n, steps))(z, keys)
+        phi = jax.vmap(lambda zi, ki: sampler(self.head, zi, ki, n, steps, extra_score, grid))(z, keys)
         return self.space.inverse(phi)
 
-    def log_prob(self, batch: dict, theta, steps: int = 32):
+    def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr"):
         """log q(θ | x) at θ (B, n, 5) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
         z = self.encoder.encode(batch)
         phi = self.space.forward(theta)
-        lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps))(phi, z)
+        lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid))(phi, z)
         return lq + self.space.log_jacobian(theta)
 
 
@@ -68,7 +76,7 @@ def build_posterior(encoder: EncoderConfig | None = None, head: HeadConfig | Non
     """A fresh model: the encoder and head of these sizes, the parameter space of the head's parameters."""
     encoder, head = encoder or EncoderConfig(), head or HeadConfig()
     k_e, k_h = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
-    return PosteriorModel(StarEncoder(encoder, k_e), FlowHead(head, encoder.summary, k_h),
+    return PosteriorModel(StarEncoder(encoder, k_e), EnergyHead(head, encoder.summary, k_h),
                           ParameterSpace.from_prior(head.parameters, prior))
 
 

@@ -8,7 +8,7 @@ questions (A19).
 
 In brief: one continuous model of each light curve (a nested template whose slices are today's classes), classes as
 regions of its parameters with movable boundaries; a star encoder reading epochs as tokens with Fourier-feature times; a
-flow-matching posterior per star; TP-AGB against the other giants as a mixture in the population, fitted with a
+diffusion (energy-based score) posterior per star (flow matching until 2026-11-14, see the log); TP-AGB against the other giants as a mixture in the population, fitted with a
 population head debiased by the exact likelihood on a random subsample; the exact likelihood on subsets only; about 500
 GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 
@@ -60,3 +60,9 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-14: the flow-matching head: straight-path conditional flow matching in prior-standardized coordinates
   (the linewidth as log Q), FiLM residual MLP on [z, t], zero-initialized; trained end to end with the encoder. Λ joins
   the condition when the hyperprior exists. optax (and its absl-py, toolz, chex) waits for the training loop.
+- 2026-11-14: the head becomes a diffusion model (your call): the hierarchy is a change of prior, which is additive in
+  scores (∇log p_Λ(φ|x) = s_q − ∇log π_train + ∇log p_Λ, exact at zero noise). Energy parameterization (as
+  `score_models.EnergyModel`): E = ‖x‖²/2s_t² + h(x/s_t, c)/σ_t, score −∇E, conservative, log q_t up to a constant.
+  Written from scratch in JAX (not the PyTorch `score_models`), with the SDE pluggable: VE, VP, cosine, straight, TSVE.
+  The SDE, the step spacing and the loss weighting are open, to be chosen by a study of the probability-flow ODE's
+  accuracy per step; VP is a placeholder default.
