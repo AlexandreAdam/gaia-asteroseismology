@@ -1,165 +1,238 @@
-\chapter{The classical pipeline on $10^4$ stars, and against the periodogram (E3, study 21)}\label{ch:a20_e3}
+\chapter{The hierarchical model against the periodogram on $10^4$ stars (E3, study 21)}\label{ch:a20_e3}
 
-E3 is the first run of the whole per-star pipeline at scale: the classes, $\numax$ and $\Delta\nu$ of \eThreeStars\
-simulated stars with Gaia DR4's sampling, on the cluster (\code{studies/\allowbreak{}e3\_mixture\_10k.py}; PLAN M10.2).
-Study 21 runs the field's default for sparse photometry, the periodogram, on the same stars, to see what the pipeline
-buys (\code{studies/\allowbreak{}21\_naive\_comparison.py}).
+Two methods on the same \eThreeStars\ simulated stars with Gaia DR4's sampling: the hierarchical model, whose per-star
+step ran on the cluster as run E3 (\code{studies/\allowbreak{}e3\_mixture\_10k.py}; PLAN M10.2), and the field's default
+for sparse photometry, the generalised Lomb--Scargle periodogram, run on the laptop (study 21,
+\code{studies/\allowbreak{}21\_naive\_comparison.py}).
 
 \section{Why, at the time}\label{sec:a20_why}
-\emph{2026-11-14.} Every test of the pipeline so far had used tens of stars (study 17, E1). Two things waited on a large
-set. First, the amortized pipeline (Chapter~\ref{ch:a18_amortized}) is to be checked against the exact per-star answer,
-so that answer had to exist on a set big enough for statistics, and be right: well-calibrated intervals, with errors
-that do not depend on where the star is on the sky. Second, the classes had been seen to be confused at low amplitude on
-19 one-mode stars (DP18, Section~\ref{sec:a16_classes}); $10^4$ stars say how often. The comparison with the
-periodogram came after: once E3's numbers were in, how much of them is the method, and how much would any method get?
+\emph{2026-11-14.} The question: \emph{when the prior is well calibrated, does the hierarchical model infer the classes,
+$\numax$ and $\Delta\nu$ of luminous giants from Gaia's sparse photometry with less bias than the traditional method?}
+Well calibrated here means the best case: the population the stars are drawn from is the one the inference uses as its
+prior, at its true hyperparameters. So this is a test of the method when its assumptions hold, not of misspecification
+(Section~\ref{sec:a20_set}); a prior that is fitted, or wrong, is the next test.
 
-\section{What we did}\label{sec:a20_did}
-\paragraph{E3.} A self-challenge set of \eThreeStars\ stars drawn from the inference's own model
-(\code{matching\_inference}: the class mixture of the population model, Gaussian noise and field-of-view offsets; no
-blends, drift or outliers), each at a random position with Gaia DR4's scanning law; the pipeline of the model book
-(Chapter~\ref{M-ch:b7_pipeline}) in 100 array tasks of 100 stars on A100 GPUs; per true solar-like star, where the true
-$\numax$ and $\Delta\nu$ fall in its posterior (the PIT value $u$), computed on the cluster so that the likelihood grids
-stay there; a merge and a small summary, brought back by hand. The run took \eThreeSecondsStar\,s per star (median),
-\eThreeGpuHours\ GPU-hours in all. The plan was made at one commit and the jobs ran a later one; the code between them
-does not touch anything E3 uses.
+Two other things waited on a set this large. The amortized pipeline (Chapter~\ref{ch:a18_amortized}) is to be checked
+against the exact per-star answer, so that answer had to exist for enough stars to judge calibration and the sky.
+And the classes had been seen to be confused at low amplitude on 19 one-mode stars (DP18,
+Section~\ref{sec:a16_classes}); $10^4$ stars say how often.
 
-\paragraph{Study 21.} The summary holds estimates and truth, not light curves, so the study draws the set again on the
-laptop (same preset and seed; the simulation code has not changed since) and checks it against E3's truth file: the
-source ids, classes, $\numax$, $\Delta\nu$, amplitudes and magnitudes all agree. Then the generalised Lomb--Scargle
-periodogram of each star's G band (a sinusoid with a free constant at each trial frequency, known errors), from
-$1/1000$ to \naiveFmax\,d$^{-1}$ (\naiveFmaxMicrohertz\,$\mu$Hz, the largest $\numax$ of the set), \naiveMsStar\,ms per
-star. For each star: \emph{detected} if its highest peak passes the analytic false-alarm level at \naiveFap\%;
-$\numax$ is that peak's frequency; $\Delta\nu$ follows from it by the scaling relation; and the error bar is the formal
-error of a sinusoid's frequency, $\sigma_\nu=\sqrt6/(\pi T\sqrt{2\Delta\chi^2})$. A periodogram cannot tell one mode
-from solar-like, so classes are compared as constant against variable. Stars count as \emph{recovered} when $\numax$ is
-within \naiveRecoveredDex\,dex of the truth; signal-to-noise is the amplitude over the per-transit error.
+\section{The self-challenge set}\label{sec:a20_set}
+The set is one draw of the generative model (\code{validation.\allowbreak{}self\_challenge}, preset
+\code{matching\_inference}, seed 2026; the model book, Chapter~\ref{M-ch:b2_signals}). What it contains:
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+element & as drawn \\
+\midrule
+stars & \eThreeStars, each at a uniform position on the sky, G uniform in 8--13 \\
+sampling & Gaia DR4's scanning law at that position (G, BP and RP per transit, scan angles), with the per-transit
+  error of the G magnitude \\
+physics & $\log L/L_\odot$ uniform in 2.5--4.3; $T_{\rm eff}$ on the giant branch; mass $\log M\sim\mathcal N(\log1.2,
+  0.08^2)$; $\numax$ and $\Delta\nu$ from the scaling relations with small offsets and scatter \\
+Gaia's view & $L$ and $T_{\rm eff}$ with their errors; 5\% of luminosities are outliers \\
+classes & solar-like 50\%, one mode 40\%, constant 10\% (\eThreeNSolar, \eThreeNMode\ and \eThreeNConstant\ stars) \\
+solar-like signal & radial modes at $\numax$ and $\numax\pm\Delta\nu$ (side modes at 0.7 of the central amplitude),
+  $Q\sim\log U(5,100)$, granulation; amplitude from the $\numax$--amplitude relation \\
+one-mode signal & a coherent sinusoid (12.5\%), red noise (75\%) or a resolved mode (12.5\%), periods
+  $\log U(5,1000)$\,d, $Q\sim\log U(1.5,100)$ \\
+noise & Gaussian, the per-transit errors as given; field-of-view offsets (rms $5\times10^{-4}$) \\
+switched off & blends, the shared calibration drift, outliers, bad epochs, unusable rows, excess noise \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The inference models every element that is switched on, with the same population: \emph{no model misspecification is
+tested here.} Chapter~\ref{ch:a06_misspecification} did that on smaller sets; at this scale it is still to be done.
+
+\section{The two methods}\label{sec:a20_methods}
+
+\paragraph{The hierarchical model} (the model book, Chapters~\ref{M-ch:b5_evidence}--\ref{M-ch:b7_pipeline}). For each
+star, the evidence of each class (constant, one mode, solar-like) on a grid of its parameters, with the Gaussian-process
+likelihood of all three bands and the field-of-view offsets marginalized; the priors come from the population model:
+for solar-like stars, $\numax$ from the scaling relations given Gaia's $L$ and $T_{\rm eff}$, with the outlier
+component. Here the population is at its true hyperparameters (no population fit). Out come the class probabilities
+and the posteriors of $\numax$ and $\Delta\nu$: the median is the estimate, the 16--84\% interval its error.
+
+\paragraph{The generalised Lomb--Scargle periodogram} (\code{star\_inference.\allowbreak{}sinusoid\_likelihood}; A3,
+Section~\ref{sec:a03_methods}). For the G-band relative fluxes $y_j$ with errors $\sigma_j$ at times $t_j$, at each
+trial frequency $f$ the model
+\[
+y_j=\beta+A\cos2\pi ft_j+B\sin2\pi ft_j+\varepsilon_j,\qquad \varepsilon_j\sim\mathcal N(0,\sigma_j^2),
+\]
+is fitted by weighted least squares, and the periodogram is the improvement of $\chi^2$ over the constant alone. With
+rows divided by $\sigma_j$, the constant projected out ($r$, $c$, $s$ the projected data, cosine and sine),
+\[
+\Delta\chi^2(f)=\frac{(s\cdot s)(r\cdot c)^2-2(c\cdot s)(r\cdot c)(r\cdot s)+(c\cdot c)(r\cdot s)^2}
+{(c\cdot c)(s\cdot s)-(c\cdot s)^2},
+\]
+exact at every $f$. It is computed from $1/1000$ to \naiveFmax\,d$^{-1}$ (\naiveFmaxMicrohertz\,$\mu$Hz, above the
+largest $\numax$ of the set) in steps of $1/5T$, $T$ the time span; \naiveMsStar\,ms per star. Then, per star:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{detection:} without a signal, $\Delta\chi^2$ at one frequency is $\chi^2_2$; over $M=T(f_{\max}-f_{\min})$
+  independent frequencies, the highest peak exceeds $z$ with probability $1-(1-e^{-z/2})^M$. The star is variable if
+  its highest peak exceeds the level of a \naiveFap\% false-alarm probability;
+\item \textbf{$\numax$:} the frequency of the highest peak;
+\item \textbf{$\Delta\nu$:} from that $\numax$ by the scaling relation, $\Delta\nu=0.263\,\numax^{0.772}$ ($\mu$Hz);
+\item \textbf{error:} the formal error of a sinusoid's frequency (Montgomery \& O'Donoghue 1999),
+  $\sigma_\nu=\sqrt6\,\sigma/(\pi T\sqrt N A)=\sqrt6/(\pi T\sqrt{2\Delta\chi^2})$, and $0.772\,\sigma_\nu/\nu$ in
+  $\log\Delta\nu$.
+\end{itemize}
+A periodogram cannot tell one mode from solar-like, so classes are compared as constant against variable.
+
+\paragraph{The runs.} E3 ran the hierarchical model in 100 array tasks of 100 stars on A100 GPUs, \eThreeSecondsStar\,s
+per star (median), \eThreeGpuHours\ GPU-hours in all; per true solar-like star it computed where the true $\numax$ and
+$\Delta\nu$ fall in the posterior (the PIT value $u$) on the cluster, so that the likelihood grids stay there; a small
+summary came back by hand. The plan was made at one commit and the jobs ran a later one; nothing between them touches
+what E3 uses. The summary holds estimates and truth, not light curves, so study 21 draws the set again on the laptop
+(same preset and seed) and checks it against E3's truth file: the source ids, classes, $\numax$, $\Delta\nu$,
+amplitudes and magnitudes all agree. Stars count as \emph{recovered} when $\numax$ is within \naiveRecoveredDex\,dex of
+the truth; signal-to-noise is the amplitude over the per-transit error.
 
 \section{Results}\label{sec:a20_results}
+
+\subsection{The hierarchical model}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{v01_mixture_10k_report.pdf}
-\caption{E3, \eThreeStars\ stars. (a) True class against the class of largest probability. (b, c) Estimated against
-true $\numax$ and $\Delta\nu$ for the \eThreeSolar\ true solar-like stars (median and 16--84\% interval); red: stars
-assigned another class. (d) PP plots of $u$, the posterior mass below the truth: calibrated intervals give the diagonal;
-grey, the 95\% Kolmogorov--Smirnov band.}
+\caption{The hierarchical model on \eThreeStars\ stars. (a) True class against the class of largest probability.
+(b, c) Estimated against true $\numax$ and $\Delta\nu$ for the \eThreeSolar\ true solar-like stars (median and 16--84\%
+interval); red: stars assigned another class. (d) PP plots of $u$, the posterior mass below the truth: calibrated
+intervals give the diagonal; grey, the 95\% Kolmogorov--Smirnov band.}
 \label{fig:a20_report}
 \end{figure}
 
 \paragraph{Classes.} \eThreeCorrect\ of the \eThreeStars\ stars are assigned their true class
 (Figure~\ref{fig:a20_report}a). Constant stars are kept constant (\eThreeRecallConstant) and solar-like stars found
 (\eThreeRecallSolar); one-mode stars are the weak class (\eThreeRecallMode), most of the rest going to constant. Those
-lost to constant are faint signals: their median signal-to-noise per transit is \naiveEthreeModeLostSnr, against
-\naiveEthreeModeKeptSnr\ for the one-mode stars kept. This is DP18 at scale: below a signal-to-noise of about one half,
-a single damped mode and no signal give nearly the same likelihood.
+lost to constant are faint: their median signal-to-noise per transit is \naiveHierModeLostSnr, against
+\naiveHierModeKeptSnr\ for the one-mode stars kept. This is DP18 at scale: at low signal-to-noise a single damped mode
+and no signal give nearly the same likelihood.
 
-\paragraph{$\numax$ and $\Delta\nu$.} For the true solar-like stars, the median error is \eThreeNumaxDex\,dex on $\numax$
+\paragraph{$\numax$ and $\Delta\nu$.} For the true solar-like stars the median error is \eThreeNumaxDex\,dex on $\numax$
 and \eThreeDnuDex\,dex on $\Delta\nu$, with no bias (\eThreeNumaxBias\ and \eThreeDnuBias\,dex;
 Figure~\ref{fig:a20_report}b, c). The stars assigned another class (red) are not worse: their $\numax$ comes from the
 solar-like posterior all the same.
 
 \paragraph{Calibration.} The 68\% intervals contain the true $\numax$ for \eThreeCoverNumax\ of the stars and the true
 $\Delta\nu$ for \eThreeCoverDnu; the PP plots lie on the diagonal (largest distance \eThreeKsNumax\ and \eThreeKsDnu,
-within the band for $\numax$, at its edge for $\Delta\nu$; Figure~\ref{fig:a20_report}d). The intervals mean what they
-say.
+within the band for $\numax$, at its edge for $\Delta\nu$; Figure~\ref{fig:a20_report}d).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{v02_mixture_10k_sky.pdf}
-\caption{E3 on the sky (ecliptic coordinates, where the scanning law is symmetric). (a, b) The median $\numax$ and
-$\Delta\nu$ errors of the solar-like stars per cell; (c) the median number of transits.}
+\caption{The hierarchical model on the sky (ecliptic coordinates, where the scanning law is symmetric). (a, b) The
+median $\numax$ and $\Delta\nu$ errors of the solar-like stars per cell; (c) the median number of transits.}
 \label{fig:a20_sky}
 \end{figure}
 
-\paragraph{On the sky.} The errors show no pattern on the sky (Figure~\ref{fig:a20_sky}a, b), though the number of
-transits varies by a factor of three, from the ecliptic to the ridges near $\pm45^\circ$ (c): with these stars, the
-sampling's differences are absorbed by the posteriors' widths, not left in the errors.
+\paragraph{On the sky.} The errors show no pattern (Figure~\ref{fig:a20_sky}a, b), though the number of transits varies
+by a factor of three from the ecliptic to the ridges near $\pm45^\circ$ (c): the sampling's differences go into the
+posteriors' widths, not into the errors.
+
+\subsection{Against the periodogram}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{w01_naive_truth.pdf}
 \caption{True against estimated $\numax$ (top) and $\Delta\nu$ (bottom) for the \naiveSolar\ true solar-like stars:
-E3 (left) and the periodogram (right) on the same axes. Dashed: $\pm$\naiveRecoveredDex\,dex.}
+the hierarchical model (left) and the periodogram (right) on the same axes. Dashed: $\pm$\naiveRecoveredDex\,dex.}
 \label{fig:a20_truth}
 \end{figure}
 
-\paragraph{It rarely finds $\numax$.} Figure~\ref{fig:a20_truth} puts the two methods side by side. E3's estimates lie
-along the diagonal; \naiveEthreeRecNumax\% of the stars are within \naiveRecoveredDex\,dex. The periodogram's are
-within it for \naiveLsRecNumax\% (median error \naiveLsDexNumax\,dex, against \naiveEthreeDexNumax), and the rest
-fall into three groups that the figure shows directly:
+\paragraph{The periodogram rarely finds $\numax$.} Figure~\ref{fig:a20_truth} puts the two methods side by side. The
+hierarchical model's estimates lie along the diagonal; \naiveHierRecNumax\% are within \naiveRecoveredDex\,dex. The
+periodogram's are within it for \naiveLsRecNumax\% (median error \naiveLsDexNumax\,dex, against \naiveHierDexNumax), and
+most of the rest fall into two groups the figure shows directly:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item two tracks parallel to the diagonal: the peak is a side mode, $\pm\Delta\nu$ from $\numax$, for
   \naiveLsSideMode\% of the stars (the central mode for \naiveLsCentralMode\%);
 \item a broad cloud above the diagonal: for \naiveLsFarHigh\% of the stars the peak is more than a factor of ten above
   $\numax$, spread over the whole grid up to its edge (the flat top), and every one of them passes the false-alarm
   level (\naiveLsFarSignificant\%). That is A3's flat Gaia periodogram at scale: the window spreads a red giant's
-  low-frequency power over all frequencies, and a sinusoid model has no way to tell;
-\item a thinner cloud below it.
+  low-frequency power over all frequencies, and a sinusoid model cannot tell.
 \end{itemize}
 $\Delta\nu$ from the scaling relation inherits all of it (\naiveLsRecDnu\% within \naiveRecoveredDex\,dex, against
-\naiveEthreeRecDnu\% for E3).
+\naiveHierRecDnu\%).
+
+\begin{table}[t]
+\centering\small
+\input{../tables/naive_bias.tex}
+\caption{Bias: the mean and median of $\log_{10}$(estimate / truth) over the \naiveSolar\ true solar-like stars, for
+the hierarchical model and the periodogram, all together and by signal-to-noise per transit.}
+\label{tab:a20_bias}
+\end{table}
+
+\paragraph{Bias.} Table~\ref{tab:a20_bias} answers the question of the chapter. The hierarchical model's mean error is
+\naiveHierMeanBiasNumax\,dex on $\numax$ and \naiveHierMeanBiasDnu\,dex on $\Delta\nu$, and stays within a few
+thousandths of a dex in every signal-to-noise group. The periodogram's is \naiveLsMeanBiasNumax\,dex and
+\naiveLsMeanBiasDnu\,dex: its misses are not symmetric, since the window's power lands above $\numax$, so a population
+summary built from periodogram estimates, a mean $\log\numax$ or a $\numax$--luminosity relation, would be off by about
+a factor of two. Its bias is smallest at the lowest signal-to-noise only because there the peak lands anywhere on the
+grid, above and below alike; the median shows it is not unbiased there either.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{w02_naive_summary.pdf}
-\caption{E3 and the periodogram on the same stars. Left: the fraction of constant stars kept constant, and of one-mode
-and solar-like stars found variable. Middle: the fraction of solar-like stars with $\numax$ within
-\naiveRecoveredDex\,dex, against signal-to-noise per transit. Right: calibration of $\numax$, the fraction of stars
-against the posterior mass below the truth (the diagonal for calibrated intervals; for the periodogram, its formal
-error as a Gaussian).}
+\caption{The two methods on the same stars. Left: the fraction of constant stars kept constant, and of one-mode and
+solar-like stars found variable. Middle: the fraction of solar-like stars with $\numax$ within \naiveRecoveredDex\,dex,
+against signal-to-noise per transit. Right: calibration of $\numax$, the fraction of stars against the posterior mass
+below the truth (the diagonal for calibrated intervals; for the periodogram, its formal error as a Gaussian).}
 \label{fig:a20_summary}
 \end{figure}
 
-\paragraph{It detects less.} At its \naiveFap\% false-alarm level the periodogram keeps more constant stars
-(\naiveLsKeptConstant\% against \naiveEthreeKeptConstant\%) but finds fewer variable ones: \naiveLsDetectMode\% of the
-one-mode stars against \naiveEthreeDetectMode\%, \naiveLsDetectSolar\% of the solar-like against
-\naiveEthreeDetectSolar\% (Figure~\ref{fig:a20_summary}, left).
+\paragraph{Detection.} At its \naiveFap\% false-alarm level the periodogram keeps more constant stars
+(\naiveLsKeptConstant\% against \naiveHierKeptConstant\%) but finds fewer variable ones: \naiveLsDetectMode\% of the
+one-mode stars against \naiveHierDetectMode\%, \naiveLsDetectSolar\% of the solar-like against \naiveHierDetectSolar\%
+(Figure~\ref{fig:a20_summary}, left).
 
-\paragraph{The gap holds at every signal-to-noise} (Figure~\ref{fig:a20_summary}, middle): below \naiveSnrLow, E3
-recovers $\numax$ for \naiveEthreeRecLowSnr\% of the stars and the periodogram for \naiveLsRecLowSnr\%; between
-\naiveSnrHighLo\ and \naiveSnrHighHi, \naiveEthreeRecHighSnr\% and \naiveLsRecHighSnr\%.
+\paragraph{The gap holds at every signal-to-noise} (Figure~\ref{fig:a20_summary}, middle): below \naiveSnrLow, the
+hierarchical model recovers $\numax$ for \naiveHierRecLowSnr\% of the stars and the periodogram for
+\naiveLsRecLowSnr\%; between \naiveSnrHighLo\ and \naiveSnrHighHi, \naiveHierRecHighSnr\% and \naiveLsRecHighSnr\%.
 
-\paragraph{Its error bars mean nothing.} The formal frequency error is the width of one peak, about $1/T$: its 68\%
-interval contains the truth for \naiveLsCoverNumax\% of the stars (\naiveLsCoverDnu\% for $\Delta\nu$), where E3's
-contain it for \naiveEthreeCoverNumax\% and \naiveEthreeCoverDnu\% (Figure~\ref{fig:a20_summary}, right).
+\paragraph{The periodogram's error bars mean nothing.} The formal frequency error is the width of one peak, about
+$1/T$: its 68\% interval contains the truth for \naiveLsCoverNumax\% of the stars (\naiveLsCoverDnu\% for $\Delta\nu$),
+where the hierarchical model's contain it for \naiveHierCoverNumax\% and \naiveHierCoverDnu\%
+(Figure~\ref{fig:a20_summary}, right).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{w03_naive_sky.pdf}
 \caption{The fraction of solar-like stars with $\numax$ within \naiveRecoveredDex\,dex, per cell of the sky
-(ecliptic coordinates): E3 (left) and the periodogram (right).}
+(ecliptic coordinates): the hierarchical model (left) and the periodogram (right).}
 \label{fig:a20_naive_sky}
 \end{figure}
 
-\paragraph{On the sky,} E3's recovery is high everywhere, the periodogram's low everywhere
+\paragraph{On the sky,} the hierarchical model's recovery is high everywhere and the periodogram's low everywhere
 (Figure~\ref{fig:a20_naive_sky}); neither has a clear pattern at this number of stars per cell.
 
 \section{Discussion}\label{sec:a20_discussion}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{The reference exists and is honest.} On stars drawn from its own model, the classical pipeline measures
-  $\numax$ to \eThreeNumaxDex\,dex with calibrated intervals, everywhere on the sky. That is what M10.5 needs: the
-  amortized posteriors are checked against these, star by star.
-\item \textbf{Recovery and the median error say different things.} E3's median error is \eThreeNumaxDex\,dex, yet only
-  \naiveEthreeRecNumax\% of the stars are within \naiveRecoveredDex\,dex: at low signal-to-noise the posterior is broad,
-  its median wanders within it, and the interval says so. Recovery is the periodogram's metric, a point estimate's;
-  coverage is the one E3 is built for.
-\item \textbf{The comparison mixes the model and the prior.} E3 uses a prior on $\numax$ from the scaling relations
-  given Gaia's luminosity and temperature; the periodogram searches the whole range. At the lowest signal-to-noise E3's
-  \naiveEthreeRecLowSnr\% is mostly that prior. A3 found that a 0.1\,dex prior does not rescue the periodogram
-  (Section~\ref{sec:a03_methods}), so most of the gap at high signal-to-noise is the model: a sinusoid against a
-  stochastic, damped signal seen through Gaia's window. A periodogram restricted to the prior's window would separate
-  the two, if a reader asks.
-\item \textbf{What E3 does not test.} The set is drawn from the inference's own model: no blends, drift, outliers or
-  excess noise (A6 and A8 for those), and no population fit. One-mode stars below a signal-to-noise of about one half
-  cannot be told from constant ones (DP18); whether that matters depends on what the population fit does with them,
-  not on the per-star step.
+\item \textbf{With a well-calibrated prior, the hierarchical model is unbiased; the periodogram is not.} Its estimates
+  are unbiased at every signal-to-noise, its intervals calibrated, and it is so everywhere on the sky. The periodogram is
+  biased high by \naiveLsMeanBiasNumax\,dex on average, and its error bars are a hundred times too small.
+\item \textbf{Part of it is the prior, by design.} The hierarchical model knows where $\numax$ should be from Gaia's
+  luminosity and temperature; the periodogram searches the whole range. At the lowest signal-to-noise the hierarchical
+  model's \naiveHierRecLowSnr\% is mostly that prior, and it is unbiased there because the prior is the true one. A3
+  found that a 0.1\,dex prior does not rescue the periodogram (Section~\ref{sec:a03_methods}), so most of the gap at
+  high signal-to-noise is the model: a sinusoid against a stochastic, damped signal seen through Gaia's window. A
+  periodogram restricted to the prior's window would separate the two.
+\item \textbf{Recovery and the median error say different things.} The hierarchical model's median error is
+  \eThreeNumaxDex\,dex, yet only \naiveHierRecNumax\% of the stars are within \naiveRecoveredDex\,dex: at low
+  signal-to-noise the posterior is broad, its median wanders within it, and the interval says so. Recovery is a point
+  estimate's metric; coverage is the one the hierarchical model is built for.
+\item \textbf{What this does not test.} No misspecification (Section~\ref{sec:a20_set}): no blends, drift, outliers or
+  excess noise, and a prior that is exactly right. The low-signal-to-noise stars, whose estimates lean on the prior, are
+  where a wrong prior would show as bias; the next tests are the population fitted rather than given (M5b.0), and the
+  prior shifted or widened on purpose. One-mode stars at low signal-to-noise cannot be told from constant ones (DP18);
+  whether that matters depends on what the population fit does with them.
 \end{itemize}
 
 \section{Decisions}\label{sec:a20_decisions}
 \begin{decision}{E3 is the reference for the amortized pipeline (2026-11-14)}
-The \eThreeStars\ stars of E3, their estimates and their calibration values are the exact answer the amortized
-pipeline is compared with (M10.5): classes, $\numax$, $\Delta\nu$ and coverage, star by star and on the sky. The
-likelihood grids stay on the cluster; study 21 regenerates the light curves on the laptop when they are needed.
-\emph{Why:} the pipeline is calibrated on its own model at every signal-to-noise and position, and the light curves are
-reproducible from the preset and the seed.
+The \eThreeStars\ stars of E3, the hierarchical model's estimates and calibration values on them are the exact answer
+the amortized pipeline is compared with (M10.5): classes, $\numax$, $\Delta\nu$ and coverage, star by star and on the
+sky. The likelihood grids stay on the cluster; study 21 regenerates the light curves on the laptop when they are needed.
+\emph{Why:} the hierarchical model is unbiased and calibrated on its own model at every signal-to-noise and position,
+and the light curves are reproducible from the preset and the seed.
 \end{decision}
