@@ -245,35 +245,11 @@ uniformly helped none. At this training length, what limits the narrow posterior
 Whether that still holds at widths of \dfRealWidth\ is the question for the head's next study.
 
 \section{Why an energy, not a score}\label{sec:a21_energy}
-The head outputs a scalar $E(x,t,z)$ and the score is $-\nabla_xE$ (A19), where a score model outputs the vector
-directly. What that buys:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{A conservative field.} A score network's field can have a curl: then it is the gradient of no density, the
-  ODE still defines a $q$ by its change of variables, but ``adding the score of a prior'' composes nothing in
-  particular. $-\nabla E$ is a gradient by construction, so a sum of scores is the score of a product of densities.
-\item \textbf{The unnormalized density at every noise level, in one forward pass:} $-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$.
-  That opens samplers that need density values, not only gradients:
-  \begin{itemize}[itemsep=0pt]
-  \item Metropolis--Hastings corrections (MALA, HMC) at a fixed $t$, with $\exp(-E)$ as the exact target: corrector
-    steps that are accepted or rejected, not merely added;
-  \item for a changed prior, the target at $t\approx0$ known up to a constant, $-E(\phi,\epsilon,z)-\log\pi_{\rm train}
-    (\phi)+\log p_\Lambda(\phi)$: MCMC started from the ODE's samples, or self-normalized importance weights, in
-    which $C(\epsilon,z)$ cancels per star (Sec.~\ref{sec:a21_scores});
-  \item annealed or sequential Monte Carlo along $t$, with intermediate targets $\exp(-E_t)$ times the added terms:
-    Du et~al.\ (2023) show that composing diffusion models works markedly better with such corrected samplers, which
-    need the energy, than by summing scores;
-  \item a free per-star alarm: $-E(\phi,\epsilon,z)$ and the ODE's $\log q(\phi\mid z)$ should differ by a constant across
-    a star's samples; their spread measures how far the integrated map is from the energy it integrates, without the
-    likelihood.
-  \end{itemize}
-\item \textbf{What it costs.} Each score is a backward pass through the network, and training differentiates the score
-  (double back-propagation), so roughly two to three times a score network per step; the divergence is the trace of a
-  Hessian of $E$, the same cost as the trace of a score network's Jacobian. With a head that sees five numbers this is
-  small next to the encoder. Salimans \& Ho (2021) found the two parameterizations about equally good.
-\item \textbf{What it does not give:} the normalization $C(t,z)$. $\log q$ itself still needs the ODE; and $\exp(-E)$ at
-  $\epsilon$ is the model's density, which the ODE's samples follow only as far as the model is consistent with
-  itself.
-\end{itemize}
+The head outputs a scalar $E(x,t,z)$, the score being $-\nabla_xE$ (A19), so $-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$: density
+values up to a constant in one forward pass, where a score model needs a whole probability-flow integration per value.
+What that buys (Metropolis-adjusted correctors, an exact correction to a composed target, annealing along a change of
+prior), whether it makes the probability-flow ODE more stable (mostly not: the stiffness is the SDE's clock), and what
+it costs are argued in Chapter~\ref{ch:a22_hybrid}, Sec.~\ref{sec:a22_energy}.
 
 \section{Adding scores: what is exact, what is approximate}\label{sec:a21_scores}
 \paragraph{What we want.} A star's posterior under the population, $p_\Lambda(\phi\mid x)\propto q(\phi\mid x)\,r(\phi)$
@@ -320,29 +296,8 @@ evaluated at $x/\mu_t$ and divided by $\mu_t$ (the samplers' \code{extra\_score}
 this), and near $T$ that point is far outside the prior, hence the denoised mean or the taper. A taper written in
 $\lambda$ is the same for all five.
 
-\paragraph{Against conditioning the head on $\Lambda$,} the plan of A18 (a flow conditioned on the population
-parameters, trained on $\Lambda$ drawn from a hyperprior):
-\begin{center}\small
-\begin{tabularx}{\textwidth}{l X X}
-\toprule
-& added scores & conditioning on $\Lambda$ \\
-\midrule
-exactness & approximate along the diffusion; exact after a correction at the end & as good as the training, at every
-  noise level; alias weights learned under $p_\Lambda$ \\
-flexibility & any prior, any family, an added likelihood, misspecification checks, after training & the population
-  family fixed at training; a new family means retraining or fine-tuning \\
-training & one broad training prior & $\Lambda$ from a hyperprior: more simulations, a harder conditional problem \\
-at use & guided ODE, then reweighting or MCMC per star & one ODE per star and per $\Lambda$ \\
-weak where & low signal-to-noise stars under a narrow population; alias weights & $\Lambda$ outside the hyperprior;
-  families not foreseen \\
-\bottomrule
-\end{tabularx}
-\end{center}
-They do not exclude each other: the energy head can take $\Lambda$ in its condition (A19) and still accept added scores
-for what lies outside the family. The order proposed: added scores first, since they need no hyperprior; then, on the
-self-challenge set where E3's priors are known (study 21), compare the guided and corrected posteriors with E3's grids at
-the true $\Lambda$, with the alias weights and class probabilities as the test. If those are biased, or the efficiency
-of the correction is low for faint stars, condition on $\Lambda$.
+\paragraph{Against conditioning the head on $\Lambda$} (A18's plan), and what the added scores and the energy are for in
+the population fit: Chapter~\ref{ch:a22_hybrid}, Sec.~\ref{sec:a22_hierarchy}.
 
 \section{Decisions}\label{sec:a21_decisions}
 \begin{decision}{the score head's diffusion (2026-11-15, proposed)}
@@ -357,7 +312,7 @@ $\lambda$, and training drawn in $\lambda$ over a range of its own, set as for V
 \begin{decision}{changing the prior (2026-11-15, proposed)}
 The population prior enters as an added score, evaluated at the denoised mean or tapered in $\lambda$, followed by an exact
 correction at $t\approx0$ with the energy (importance weights or MCMC); conditioning the head on $\Lambda$ is kept for if
-the alias weights or the faint stars fail the comparison with E3's grids. \emph{Why:} it needs no hyperprior and keeps
+the alias weights or the faint stars fail the comparison with E3's grids (the argument: Chapter~\ref{ch:a22_hybrid}). \emph{Why:} it needs no hyperprior and keeps
 every prior open, and the energy makes the end exact; the approximation's risk is in the alias weights, which the
 comparison tests directly.
 \end{decision}

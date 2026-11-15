@@ -1,0 +1,288 @@
+\chapter{The inference revised: a hybrid per star, the hierarchy through the energy (design, study 22)}
+\label{ch:a22_hybrid}
+
+A revision of the design of Chapter~\ref{ch:a18_amortized}, after the score head (A19) and the choice of its diffusion
+(A21). Three questions: what to do where the network cannot match the likelihood; what the score and the energy are
+for in the hierarchy, against a network conditioned on the population; and what an energy gives beyond a score.
+Proposed, not built. Study 22 (\code{studies/\allowbreak{}22\_narrow\_posteriors.py}) supplies the numbers of the first.
+
+\section{Why, at the time}\label{sec:a22_why}
+\emph{2026-11-15.} Study 20 showed the head converging in 16--32 steps but degrading below widths of $10^{-2}$ of the
+prior's range, poor at $10^{-3}$, under every diffusion; the real problem's coherent modes reach $10^{-5}$ (A21). A
+diffusion model is an efficient proposal; making it as precise as the likelihood looks unfeasible, and need not be the
+goal if the precise stars are few. And the head had become a score model, an energy model even, because ``the
+hierarchy is a sum of scores'' (A19), without the argument being made of what that buys over A18's network conditioned
+on the population parameters $\Lambda$. This chapter makes it.
+
+\section{Which stars the head cannot serve (study 22)}\label{sec:a22_narrow}
+\paragraph{Two limits to a frequency posterior.} A mode that stays coherent over the baseline ($\Gamma T<1$) has a
+frequency error that shrinks with signal-to-noise without end, $\sigma_\nu=\sqrt6/(\pi T\sqrt{2\Delta\chi^2})$; a damped
+mode ($\Gamma T\ge1$) stops at its linewidth, $\sigma_\nu\gtrsim\sqrt{\Gamma/4\pi T}$ (Libbrecht 1992), however bright the
+star. So the narrow posteriors are not the bright stars as such: they are the coherent modes at high signal-to-noise.
+
+\paragraph{How many,} on E3's \nwStars\ stars (G from 8 to 13, amplitudes from the population's scaling relations; the
+widths of one-mode stars from the truth and study 21's periodogram, those of solar-like stars from E3's grids):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item of the \nwModeStars\ one-mode stars, \nwRedNoise\% are drawn as red noise (no frequency to pin down) and
+  \nwCoherentShare\% are coherent; \nwNarrowMode\% have a frequency posterior narrower than $10^{-3}$ (\nwNarrowAll\% of
+  all stars), \nwNarrowCoherent\% of those coherent; \nwVeryNarrowMode\% are narrower than $10^{-4}$, all coherent
+  (Figure~\ref{fig:a22_widths});
+\item solar-like stars' $\numax$ posteriors are broader: none below \nwSolarMin\ (near the grid's resolution), but
+  \nwTriagedSolar\% below $10^{-2}$;
+\item below a triage threshold of $10^{-2}$, where study 20's head is still good: \nwTriagedAll\% of all stars; below
+  $10^{-2.5}$: \nwTriagedLowAll\%.
+\end{itemize}
+E3 holds bright giants only; the catalogue goes some seven magnitudes fainter, where signal-to-noise drops, so these
+shares are upper bounds for the full sample.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{y01_narrow_widths.pdf}
+\caption{The estimated width of each detected one-mode star's frequency posterior (in the head's coordinate) against
+its period, on E3's set. Damped modes stop near $10^{-3}$; coherent modes go down to $10^{-6}$. Above the dashed line
+the head alone serves; below it, the exact likelihood.}
+\label{fig:a22_widths}
+\end{figure}
+
+\paragraph{What the head must still do there: find the basin.} A coherent mode's likelihood in frequency has side lobes
+every $1/T$. Only the central peak narrows with signal-to-noise; the basin around it stays $1/T$ wide, which is
+\nwBasin\ in the head's coordinate for a \nwReferencePeriod\,d period (and scales with the period as the width does),
+whatever the signal-to-noise. Study 20's head places its samples to about that accuracy. So for the narrow stars the head
+is a \emph{locator}: it says which modes and which basin, and the likelihood says where in it.
+
+\section{The per-star hybrid}\label{sec:a22_hybrid}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Every star:} the encoder once, the head's samples by the probability-flow ODE (A21), and cheap flags: the
+  spread of the head's samples in each coordinate, the number of separate modes, and the agreement between $-E$ and the
+  ODE's $\log q$ across the samples (Sec.~\ref{sec:a22_samplers}).
+\item \textbf{Triage,} a fixed rule of the star's data and the head's output: narrow if the head's frequency spread is
+  below the threshold (the head's own spread overestimates a narrow width, so it errs on the side of the exact tier), or
+  if a flag fires. Being a fixed rule matters for the debiasing (Sec.~\ref{sec:a22_hierarchy}): it is applied identically
+  to the random subsample.
+\item \textbf{Broad tier:} the head's posterior as it is, put under the population through the energy
+  (Sec.~\ref{sec:a22_hierarchy}).
+\item \textbf{Narrow tier:} the head locates, the likelihood shapes.
+  \begin{itemize}[itemsep=0pt]
+  \item group the head's samples into modes (aliases);
+  \item in each, find the right side lobe by a zoomed periodogram over a few $1/T$ around the head's estimate (closed
+    form, milliseconds), then a few Newton steps on the exact log posterior (gradients and Hessian by automatic
+    differentiation), and a Student-$t$ approximation from the exact Hessian;
+  \item evaluate the exact likelihood at the known aliases of each mode found ($\pm$ the scanning law's alias
+    frequencies), so that a mode the head missed is still tried;
+  \item importance-sample from the mixture of the modes' $t$ approximations plus a small share of the head's own
+    samples (a defensive component): exact samples, mode weights, each mode's evidence, and the effective sample size as
+    an alarm.
+  \end{itemize}
+\end{enumerate}
+
+\paragraph{Cost at $10^8$ stars,} at study 18's \eTwoEvalGpu\,ms per likelihood evaluation on an A100 and \nwNarrowEvals\
+evaluations per narrow star:
+\begin{center}\small
+\begin{tabular}{l r}
+\toprule
+step & A100-hours \\
+\midrule
+narrow tier, threshold $10^{-2}$ (\nwTriagedAll\% of E3's stars) & \nwHoursTriage \\
+narrow tier, threshold $10^{-2.5}$ (\nwTriagedLowAll\%) & \nwHoursTriageLow \\
+for comparison: importance sampling every star, \nwAllEvals\ evaluations & \nwHoursAll \\
+\bottomrule
+\end{tabular}
+\end{center}
+plus the encoder and head on every star, tens of hours at $10^8$ (A18's estimate scaled). E3's shares being upper bounds,
+the narrow tier is at most a few thousand GPU-hours, and the threshold is a dial between cost and how much is asked of
+the head.
+
+\paragraph{The tiers fit the hierarchy.} The stars where the population prior matters, where shrinkage happens, are the
+ones whose posteriors are broad: there the head is accurate. The stars where the head fails are the ones dominated by
+their likelihood: the population prior is flat across each of their peaks, and they enter the hierarchy only through
+each peak's evidence and position, which the exact tier gives. The two weak points do not overlap.
+
+\section{The hierarchy: what the score and the energy are for}\label{sec:a22_hierarchy}
+\paragraph{The population term.} With $\pi(\theta\mid\Lambda)$ the population, $\pi_{\rm train}$ the training prior and
+$r_\Lambda=\pi(\cdot\mid\Lambda)/\pi_{\rm train}$ their ratio, each star's term in the population likelihood (A18) is
+\[
+\frac{I_i(\Lambda)}{Z_i}=\int p(\theta\mid x_i)\,r_\Lambda(\theta)\,\dd\theta,\qquad
+\partial_\Lambda\log I_i(\Lambda)=\mathbb E_{p(\theta\mid x_i,\Lambda)}\bigl[\partial_\Lambda\log\pi(\theta\mid\Lambda)\bigr],
+\]
+with $p(\theta\mid x_i)$ the posterior under the training prior, $Z_i$ its evidence (independent of $\Lambda$), and the
+second form the Fisher identity: the gradient is an expectation under the star's posterior \emph{under the population}.
+Both are exact. They say that the only per-star object the population needs is one that does not depend on $\Lambda$, the
+posterior under the training prior; $\Lambda$ enters through a function we write down, $r_\Lambda$.
+
+\paragraph{Two designs.} A18 learned the dependence on $\Lambda$: a population head $g(z,\Lambda)\approx\log I(\Lambda)$
+for the fit, and a flow conditioned on $\Lambda$ for the catalogue, both trained on simulations with $\Lambda$ drawn from a
+hyperprior. The design proposed here learns only the $\Lambda$-free posterior, the energy head $q(\theta\mid x)$ under
+$\pi_{\rm train}$, and computes the $\Lambda$-dependence from $r_\Lambda$. In both, the guarantee is A18's: on a random
+subsample the exact $\log I_i(\Lambda)$ corrects the cheap estimate, which makes the population objective unbiased
+whatever the network's error, at a cost in variance, $N s^2/(n\bar F)$, with $s$ the spread of the network's per-star
+error on $\partial_\Lambda\log I_i$ (A18, Sec.~\ref{sec:a18_population}). What differs is the cheap estimate, and what can
+be done to it.
+
+\paragraph{What we gain.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The network's error enters through one object, validated star by star.} With $q_\Lambda\propto q\,r_\Lambda$
+  and $p_\Lambda\propto p\,r_\Lambda$, the error on a star's gradient is
+  \[
+  \delta_i'(\Lambda)=\mathbb E_{q_\Lambda}[u]-\mathbb E_{p_\Lambda}[u],\qquad u=\partial_\Lambda\log\pi(\theta\mid\Lambda):
+  \]
+  only how $q$ differs from the posterior, where the population puts mass. It nearly vanishes for stars whose likelihood
+  is flat (both sides are the population itself, and $\mathbb E[u]=0$: they carry no information), and it vanishes for
+  the stars of the exact tier. It is the same object the catalogue's tests check (coverage, the efficiency of importance
+  sampling with the exact likelihood). A population head's error is in a function of $\Lambda$, checkable only against
+  exact $I_i(\Lambda)$ over the range of $\Lambda$.
+\item \textbf{The cheap estimate improves with compute; a trained network's does not.} The knobs: the exact tier's share
+  (the triage threshold), the samples per star, the annealing steps of Sec.~\ref{sec:a22_samplers}. Each lowers $s$, and so
+  the subsample the debiasing needs for a given precision on $\Lambda$; in the limit, every star importance-sampled with
+  the exact likelihood (\nwHoursAll\ A100-hours at $10^8$) makes the cheap estimate exact up to Monte Carlo error.
+  Strictly, the bias on $\Lambda$ is removed by the debiasing in either design; what compute buys here is a cheap
+  estimate whose error can be driven down and measured, rather than frozen at training, and a debiasing that costs less.
+  This is the sense in which we are no longer entirely conditioned on a network.
+\item \textbf{Any population, after training.} Any family, any $\Lambda$, inside or outside a hyperprior, with no
+  hyperprior at training: populations can be compared (one family against another) and the population model checked for
+  misspecification with the same per-star objects. A conditioned network fixes the family at training.
+\item \textbf{Legibility.} Each star's term is an explicit integral of the population density against its posterior;
+  which stars pull $\Lambda$, and how hard, can be read off; and the object that drives the population fit is the one
+  published in the catalogue.
+\item \textbf{One network} to train and validate instead of two, and a training set drawn from one broad prior, not
+  from a hyperprior (fewer simulations, an easier conditional problem).
+\end{itemize}
+
+\paragraph{What it costs, and the answers.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The logarithm of a Monte Carlo average.} A18 rejected reweighting per-star samples because $\log$ of an
+  average of $r_\Lambda$ is biased by about $-1/2\Neff$ per star, a bias that adds up. Three ways round it: fit $\Lambda$ by
+  its gradient, the Fisher identity, which is an expectation and has no logarithm of an average (with samples drawn
+  under the current $\Lambda$, Sec.~\ref{sec:a22_catalogue}); estimate $\int q\,r_\Lambda$ by annealed importance
+  sampling, which is unbiased for the integral and whose variance falls with steps (Sec.~\ref{sec:a22_samplers}); or
+  summarize each $q$ by a small Gaussian mixture, against which Gaussian-mixture populations integrate in closed form. The
+  debiasing covers what is left.
+\item \textbf{Each evaluation of the population likelihood reads every star's samples,} not one forward pass of $g$:
+  $10^8$ stars $\times$ 1000 samples $\times$ 5 numbers is 2\,TB in float32. Kept on the GPUs across the fit, or
+  replaced by the mixture summaries; a fit of $\sim10^3$ steps is $\sim10^{14}$ evaluations of a closed-form density.
+\item \textbf{Selection is no longer free.} The population head learned the selected likelihood, normalization included;
+  here $\alpha(\Lambda)$ is estimated by injections, which A18's debiasing needed anyway.
+\item \textbf{Faint stars under a narrow population.} The head's samples are spread over the training prior, $r_\Lambda$
+  varies across them, and reweighting keeps few: those stars need samples drawn under the population, which is what the
+  energy is for (Sec.~\ref{sec:a22_samplers}).
+\end{itemize}
+
+\paragraph{Not EM.} The gradient fit uses expectations under each star's posterior under the current $\Lambda$, which looks
+like the E-step A18 rejected (an EM settles where the network's error puts it). The difference is that the gradient is
+debiased on the random subsample before each step, so its fixed point is unbiased; and samples need not be redrawn at
+every step: drawn at $\hat\Lambda_k$, they are reweighted by $r_\Lambda/r_{\hat\Lambda_k}$ while the weights stay even, and
+redrawn a handful of times as $\hat\Lambda$ moves.
+
+\paragraph{The catalogue under $\hat\Lambda$}\label{sec:a22_catalogue} is $q\,r_{\hat\Lambda}$ per star: the guided
+probability-flow ODE (the added score, with A21's approximations at $t>0$), then a correction to the exact target
+$-E+\log r_{\hat\Lambda}$ at $t\approx0$ (Sec.~\ref{sec:a22_samplers}); for the narrow tier, the exact tier's samples
+weighted by $r_{\hat\Lambda}$, nearly flat across each peak.
+
+\paragraph{Against conditioning on $\Lambda$, for the record.} Conditioning keeps two advantages: it is accurate at every
+noise level, alias weights included, without a correction step; and its population head gives $\log I_i(\Lambda)$ in one
+pass. It is the fallback if the comparison with E3's grids (Sec.~\ref{sec:a22_experiments}) shows the corrected alias
+weights or the faint stars failing, and the energy head can take $\Lambda$ into its condition without other change.
+
+\section{The energy: what it buys, and what it does not}\label{sec:a22_energy}
+\paragraph{Is the probability-flow ODE more stable with an energy?} Mostly not, and the reason is worth stating. Near a
+posterior of width $w$, locally Gaussian about $m$, the ODE in the VE coordinates of A21, timed by $\log\tilde\sigma$, is
+\[
+\frac{\dd\tilde x}{\dd\log\tilde\sigma}=\frac{\tilde\sigma^2}{\tilde\sigma^2+w^2}\,(\tilde x-m),
+\]
+with a rate between 0 and 1 at every noise level and for every width: not stiff. The stiffness study 20 met came from the
+clock: in $t$, the same ODE is multiplied by $\dd\log\tilde\sigma/\dd t$, which blows up near the data for VP and cosine.
+That is a property of the target and of the SDE's clock, the same for a score and an energy, and the log-SNR grid is its
+fix. What the energy changes is smaller:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the drift's Jacobian, $f\,I+\tfrac12g^2\nabla^2E$, is symmetric: real eigenvalues, no rotation, so the ODE's errors
+  do not oscillate, and an Euler step $x\mapsto x-h\nabla\Phi$ is the gradient of a convex function, hence invertible, as
+  long as $h$ times the largest eigenvalue of $\nabla^2\Phi$ stays below one; a score network's Jacobian has an
+  antisymmetric part, small when well trained, that rotates;
+\item the energy is built around the reference Gaussian, and the quadratic term outgrows the network (GELU, at most
+  linear growth), so $\exp(-E_t)$ is normalizable at every $t$: samples cannot run away, and it is a proper target for
+  Metropolis--Hastings.
+\end{itemize}
+In the literature the two parameterizations sample about equally well (Salimans \& Ho 2021), and the energy wins
+markedly once models are composed and the sampler corrected (Du et~al.\ 2023). Our expectation is the same: little
+difference for the plain ODE, a large one for what follows. To be measured (Sec.~\ref{sec:a22_experiments}).
+
+\paragraph{What the energy really buys: density values in one forward pass.} $-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$.
+With a score model, a value of $\log q$ at a point costs a whole probability-flow integration with its divergence,
+$2N$ evaluations each with a Hessian (64 at $N=32$); with the energy it costs one. Every sampler that needs values, not
+only gradients, is therefore some hundred times cheaper, which is the difference between possible and not.
+
+\paragraph{The samplers it opens}\label{sec:a22_samplers} (stability by correction, rather than by the ODE):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Metropolis-adjusted correctors.} Predictor--corrector samplers interleave the ODE or SDE with Langevin
+  steps at fixed $t$; unadjusted, those need tuned step sizes and can bias or diverge. With $\exp(-E_t)$ as the target,
+  MALA or HMC correctors reject bad steps, their acceptance rate is a per-star diagnostic, and it sets the step size.
+\item \textbf{A final correction to the exact composed target,} $-E(\phi,\epsilon,z)+\log r_\Lambda(\phi)$, by MCMC started
+  from the guided ODE's samples: it removes the integration's error and the added score's approximations at $t>0$
+  (A21), relative to the head's own posterior. $C(\epsilon,z)$ cancels.
+\item \textbf{Annealing along the change of prior,} $\pi_\beta\propto\exp(-E_\epsilon)\,r_\Lambda^\beta$ from $\beta=0$ to
+  1, with MH kernels at each $\beta$: annealed importance sampling, unbiased for $\int q\,r_\Lambda$, the population term,
+  with a variance that falls with the number of steps. Compute in, error out, precisely where reweighting fails (faint
+  stars under a narrow population).
+\item \textbf{Annealing to the exact likelihood,} $\pi_\beta\propto\exp(-(1-\beta)E_\epsilon)\,[p(x\mid\theta)\,\pi_{\rm train}
+  (\theta)]^\beta$, started from the ODE's samples with their normalized $\log q$: the exact evidence, seeded by the head's
+  geometry, for the debiasing subsample (where A18 planned grids, painful in five dimensions) and the stars of the exact
+  tier; the head's $\nabla^2E$ gives HMC its mass matrix where the head resolves the posterior.
+\item \textbf{A free alarm:} $-E$ and the ODE's $\log q$ should differ by a constant across a star's samples; their spread
+  measures how far the sampled map is from the energy, without the likelihood.
+\end{itemize}
+
+\paragraph{What it costs and what to watch.} Each score is a backward pass, and training differentiates the score
+(double back-propagation): two to three times a score network per step, small next to the encoder. The density needs
+the trace of a Hessian of $E$, the same cost as the trace of a score network's Jacobian. To watch: at the narrowest
+widths $E$ is large (its $h/\sigma_t$ term) and the differences Metropolis--Hastings needs are small, so float32 may not
+resolve them; the exact tier, or float64 for those steps.
+
+\section{What changes from A18}\label{sec:a22_changes}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+& A18 (2026-11-14) & now (proposed) \\
+\midrule
+per-star network & flow matching, conditioned on $z$ and $\Lambda$ & energy-based diffusion, conditioned on $z$, under
+  $\pi_{\rm train}$ \\
+population term & population head $g(z,\Lambda)$ & $\int q\,r_\Lambda$: Fisher-identity gradients, annealing, or mixture
+  summaries \\
+narrow posteriors & the network, corrected by importance sampling on a triage & the exact likelihood, located by the head
+  (a tier of at most \nwTriagedAll\%) \\
+catalogue under $\hat\Lambda$ & the conditioned flow & guided ODE, then MCMC to $-E+\log r_{\hat\Lambda}$ \\
+guarantee & debiasing on a random subsample & the same \\
+hyperprior & needed for training & not needed \\
+selection & learned by the population head & $\alpha(\Lambda)$ from injections \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Experiments, in order}\label{sec:a22_experiments}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The narrow tier on E3's set,} buildable now: start from E3's best-fit frequencies blurred to the head's
+  accuracy, and compare the tier's posteriors, mode weights and evidences with E3's grids; its cost per star.
+\item \textbf{Energy against score:} the same network with a vector output, on study 20's targets: the curl of the
+  score head, density error and steps; then a composition, each target times a narrow Gaussian population, with and
+  without the Metropolis-adjusted correction (alias weights, annealed $\int q\,r$ against the exact value).
+\item \textbf{The population term on E3's set at the true $\Lambda$,} once the head trains (M10.5): gradients from the
+  Fisher identity, from annealing, and from E3's grids, by tier.
+\item \textbf{A fainter self-challenge set,} to replace E3's upper bounds on the narrow share by a forecast.
+\end{enumerate}
+
+\section{Decisions}\label{sec:a22_decisions}
+\begin{decision}{a hybrid per star (2026-11-15, proposed)}
+The head serves the stars whose posteriors it resolves; below a triage threshold (between $10^{-2.5}$ and $10^{-2}$ in
+its coordinate, a fixed rule of the star's data and the head's output) it only locates the modes, and the exact
+likelihood shapes them (zoomed periodogram, Newton, Student-$t$ mixture, importance sampling). \emph{Why:} the narrow
+posteriors are coherent modes at high signal-to-noise, at most \nwTriagedAll\% of E3's bright stars; the head's job there
+is the $1/T$ basin, within its reach; the tier costs at most a few thousand GPU-hours at $10^8$.
+\end{decision}
+
+\begin{decision}{the hierarchy through the energy (2026-11-15, proposed)}
+One energy head under the training prior; the population enters through the known ratio $r_\Lambda$, its term
+$\int q\,r_\Lambda$ computed by Fisher-identity gradients, annealing or mixture summaries; the catalogue under
+$\hat\Lambda$ by the guided ODE corrected to $-E+\log r_{\hat\Lambda}$; A18's debiasing on a random subsample unchanged.
+The population head and conditioning on $\Lambda$ become the fallback. \emph{Why:} the network's error enters only
+through the posterior, which is tested star by star; the cheap estimate improves with compute instead of being fixed at
+training; any population can be fitted after training; the energy makes the corrections affordable (one forward pass
+per density value, against a whole ODE for a score model).
+\end{decision}

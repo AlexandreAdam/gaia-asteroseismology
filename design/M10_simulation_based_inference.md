@@ -8,8 +8,9 @@ questions (A19).
 
 In brief: one continuous model of each light curve (a nested template whose slices are today's classes), classes as
 regions of its parameters with movable boundaries; a star encoder reading epochs as tokens with Fourier-feature times; a
-diffusion (energy-based score) posterior per star (flow matching until 2026-11-14, see the log); TP-AGB against the other giants as a mixture in the population, fitted with a
-population head debiased by the exact likelihood on a random subsample; the exact likelihood on subsets only; about 500
+diffusion (energy-based score) posterior per star (flow matching until 2026-11-14, see the log); TP-AGB against the other giants as a mixture in the population (proposed 2026-11-15, A22: fitted through the
+energy head and the known prior ratio r_Λ rather than a population head, debiased by the exact likelihood on a random
+subsample; the narrow posteriors, coherent modes at high S/N, shaped by the exact likelihood with the head locating them); the exact likelihood on subsets only; about 500
 GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 
 ## Log
@@ -66,3 +67,10 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   Written from scratch in JAX (not the PyTorch `score_models`), with the SDE pluggable: VE, VP, cosine, straight, TSVE.
   The SDE, the step spacing and the loss weighting are open, to be chosen by a study of the probability-flow ODE's
   accuracy per step; VP is a placeholder default.
+- 2026-11-15: design revised (lab notebook A22, study 22; proposed). A hybrid per star: below a triage threshold
+  (10⁻²·⁵–10⁻² in the head's coordinate) the head only locates modes (the 1/T basin) and the exact likelihood shapes
+  them; on E3's bright set at most 21% of stars, ~1–3k A100-h at 10⁸. The hierarchy through one Λ-free energy head and
+  the known ratio r_Λ = π(θ|Λ)/π_train (Fisher-identity gradients, annealed importance sampling, or mixture summaries),
+  A18's debiasing kept: the network's error enters only through the per-star posterior, and the cheap estimate improves
+  with compute. The population head and the Λ-conditioned network become the fallback. The energy's value is density
+  values in one pass (MH correctors, an exact correction to −E + log r, annealing), not a more stable ODE.
