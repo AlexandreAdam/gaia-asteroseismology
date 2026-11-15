@@ -1595,5 +1595,10 @@
  "dfStraightScatterSixteen": "0.32",
  "dfStraightScatter": "0.33",
  "dfStraightEss": "91",
- "dfStraightSliced": "0.071"
+ "dfStraightSliced": "0.071",
+ "dfRealWidth": "\\ensuremath{3\\times10^{-5}}",
+ "dfRealSigmaZero": "\\ensuremath{3\\times10^{-6}}",
+ "dfLogSnrSpacing": "0.50",
+ "dfRealSteps": "40",
+ "dfLambdaMax": "9.2"
 }

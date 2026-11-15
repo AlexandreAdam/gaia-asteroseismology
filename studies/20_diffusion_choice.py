@@ -24,8 +24,9 @@ with log₁₀ w uniform on [−3, −0.5] (the narrowest, 10⁻³, is a frequen
 
 Cache: data/diffusion_choice.pkl, one entry per model, so an interrupted run resumes (--rerun starts over; --quick:
 a few hundred training steps and no cache, to check that it runs). Figures k01 (each SDE's samples on each kind),
-k02 (errors against N), k03 (errors against width at N = 32); the table ``notes/tables/diffusion_choice.tex``; the
-numbers ``df…``.
+k02 (errors against N), k03 (errors against width at N = 32); the tables ``notes/tables/diffusion_choice.tex`` and
+``diffusion_sdes.tex`` (the five SDEs as compared); the numbers ``df…``, with an estimate of how narrow the real
+posteriors get (``real_case_numbers``).
 
 Usage: ``python studies/20_diffusion_choice.py`` (about an hour on a laptop: 10 models, a few minutes each).
 """
@@ -503,12 +504,74 @@ def numbers(rows, results):
     num["dfStraightScatter"] = f"{straight['scatter']:.2f}"
     num["dfStraightEss"] = f"{100 * straight['ess']:.0f}"
     num["dfStraightSliced"] = f"{straight['sliced']:.3f}"
+    num.update(real_case_numbers())
     support.replace_numbers("df", num)
     return num
 
 
+def training_shares(sde, n=200_000):
+    """Share of training with noise σ̃ = σ/μ below the data scale √v and below 10⁻³, t uniform; below √v, λ uniform."""
+    t = jnp.linspace(sde.epsilon, sde.T, n + 2, dtype=F32)[1:-1]
+    noise = np.exp(-np.asarray(sde.log_snr(t)))
+    lo, hi = float(sde.log_snr(F32(sde.T))), float(sde.log_snr(F32(sde.epsilon)))
+    return (float(np.mean(noise < sde.data_scale)), float(np.mean(noise < 1e-3)),
+            (hi + np.log(sde.data_scale)) / (hi - lo))
+
+
+def sde_table():
+    """The five diffusions as compared (σ₀ matched): their schedules, endpoints and log-SNR range."""
+    formulas = {
+        "ve": (r"$1$", r"$\sigma_{\min}(\sigma_{\max}/\sigma_{\min})^{t}$",
+               r"$\sigma_{\min}$, $\sigma_{\max}=5$"),
+        "vp": (r"$e^{-B_t/2}$", r"$\sqrt{1-e^{-B_t}}$", r"$\beta_t$ linear, $0.1\to20$"),
+        "cosine": (r"$\cos a(t+s)/\cos as$", r"$\sqrt{1-\mu_t^2}$", r"$s=0.008$, $a=\frac{\pi/2}{1+s}$"),
+        "straight": (r"$1-t$", r"$t$", r"none"),
+        "tsve": (r"$e^{-\beta(t-t_*)_+}$", r"$\mu_t\,\sigma_{\min}(\sigma_{\max}/\sigma_{\min})^{t}$",
+                 r"$\sigma_{\max}=50$, $t_*=0.4$, $\beta=5$"),
+    }
+    lines = [r"\begin{tabular}{l c c l r r r r r r r}", r"\toprule",
+             r"& & & & & & & & \multicolumn{3}{c}{training below $\tilde\sigma$} \\",
+             r"\cmidrule(l){9-11}",
+             r"SDE & $\mu_t$ & $\sigma_t$ & parameters & $\epsilon$ & $T$ & $\lambda_{\min}$ & $\mu_T$ "
+             r"& $\sqrt v$, $t$ & $10^{-3}$, $t$ & $\sqrt v$, $\lambda$ \\",
+             r"\midrule"]
+    for name in SDES:
+        sde = matched(name)
+        mu, sigma, params = formulas[name]
+        lam_min, mu_t = float(sde.log_snr(F32(sde.T))), float(sde.mu(F32(sde.T)))
+        eps = "0" if sde.epsilon == 0 else support.sci(sde.epsilon, 1)
+        share_v, share_narrow, share_v_lambda = training_shares(sde)
+        lines.append(f"{NAMES[name]} & {mu} & {sigma} & {params} & {eps} & {sde.T:g} & {lam_min:.1f} & "
+                     f"{mu_t:.3g} & {share_v:.2f} & {share_narrow:.4f} & {share_v_lambda:.2f} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "diffusion_sdes.tex").write_text("\n".join(lines) + "\n")
+
+
+def real_case_numbers():
+    """How narrow the real posteriors get, and what σ₀ and N that asks for (A21, choosing the hyperparameters).
+
+    A coherent mode's frequency error, σ_ν = √6 / (π T √(2 Δχ²)) (the periodogram's, study 21), in the head's
+    coordinate φ = (log₁₀ ν − m_ν) / h_ν, for DR4's ~2000 d baseline, Δχ² = 10³ and a 10 d period; σ₀ a tenth of it;
+    and the steps that keep the straight path's log-SNR spacing of this study at that σ₀.
+    """
+    from gaia_asteroseismology.amortized.parameters import ParameterSpace
+    baseline, chi2, period = 2000.0, 1e3, 10.0
+    space = ParameterSpace.from_prior()
+    h_nu = space.scales[space.names.index("frequency")]
+    sigma_nu = np.sqrt(6) / (np.pi * baseline * np.sqrt(2 * chi2))
+    width = sigma_nu * period / np.log(10) / h_nu
+    sde = matched("straight")
+    spacing = (float(sde.log_snr(F32(sde.epsilon))) - float(sde.log_snr(F32(sde.T)))) / N_REFERENCE
+    real = matched("straight", width / 10)
+    span = float(real.log_snr(F32(real.epsilon))) - float(real.log_snr(F32(real.T)))
+    return {"dfRealWidth": support.sci(width, 0), "dfRealSigmaZero": support.sci(width / 10, 0),
+            "dfLogSnrSpacing": f"{spacing:.2f}", "dfRealSteps": f"{int(np.ceil(span / spacing))}",
+            "dfLambdaMax": f"{float(sde.log_snr(F32(sde.epsilon))):.1f}"}
+
+
 def main():
     support.apply_style()
+    sde_table()
     results, conditions, exact = run()
     if QUICK:
         print("quick run: no figures, table or numbers")

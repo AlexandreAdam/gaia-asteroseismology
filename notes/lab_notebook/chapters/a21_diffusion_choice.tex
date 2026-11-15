@@ -13,6 +13,78 @@ sets the inference cost for $10^9$ stars, and the accuracy of $\log q$ sets the 
 the exact likelihood (A18). A first look at a toy Gaussian had shown that the spacing of the steps mattered more than
 the SDE, and that the narrowest posteriors would be the hard part.
 
+\section{The sampler: the probability-flow ODE}\label{sec:a21_sampler}
+\paragraph{Why an ODE, in this project.} A diffusion model can be sampled two ways: the reverse SDE, which adds noise at
+every step, or the probability-flow ODE, $\dd x/\dd t=f_tx-\tfrac12g_t^2\,s(x,t,z)$, which has the same marginals at
+every $t$ and no noise. We sample and compute densities with the ODE, for three reasons particular to the pipeline (A18):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{It gives the density.} The ODE is an invertible map from the reference Gaussian to $\phi$, so
+  $\log q(\phi\mid z)$ follows from the change of variables (below), at the head's samples or at any point. The
+  pipeline needs it wherever the network is checked or corrected with the exact likelihood: the importance weights
+  $p(x\mid\theta)\,\pi(\theta)/q(\theta\mid x)$ (A18, Sec.~\ref{sec:a18_exact}), their effective sample size as a
+  per-star alarm, and the debiasing subsample. The reverse SDE gives samples only.
+\item \textbf{It needs few steps.} The ODE has converged by 16--32 steps (two network evaluations each with Heun); the
+  reverse SDE needs hundreds (\dfSdeSteps\ here). For $10^9$ stars and $\sim10^3$ samples each, the number of steps is
+  the inference budget.
+\item \textbf{It is deterministic given the noise.} The same starting draws give samples that move smoothly when the
+  condition or an added score changes (another $\Lambda$, another prior): common random numbers, so that sensitivity
+  checks and fits over $\Lambda$ see smooth Monte Carlo estimates instead of fresh noise at every $\Lambda$.
+\end{itemize}
+What the ODE gives up: the reverse SDE's noise forgets errors made earlier on the path, the ODE carries them to the end.
+Table~\ref{tab:a21_table} shows it: with \dfSdeSteps\ steps the reverse SDE's samples are as good as the ODE's or better,
+much better for VE and TSVE. The reverse SDE stays available as a check, and where only samples are needed.
+
+\paragraph{How it is solved.} From $\mathcal N(0,s_T^2I)$ at $t=T$ to $t=\epsilon$, with Heun's method (the explicit
+trapezoid rule: an Euler step, then the average of the slopes at both ends; second order, two evaluations per step) on a
+fixed grid of $N$ steps uniform in the log signal-to-noise ratio $\lambda=\log(\mu_t/\sigma_t)$, the $t$ of each
+$\lambda$ found by bisection. A fixed grid, not an adaptive solver, because the stars are integrated in batches on the
+GPU (\code{jax.lax.scan}): every star takes the same steps, and the density integral uses the same grid. Uniform in
+$\lambda$ because the structure of a posterior of width $w$ appears where the noise $\sigma_t/\mu_t$ is about $w$: a grid
+uniform in $\lambda$ gives every decade of width the same number of steps, from the prior's scale down to the narrowest
+posterior. The step that matters is then $\Delta\lambda$ (\dfLogSnrSpacing\ for the straight path at 32 steps here).
+Not tried yet: exponential integrators (DPM-Solver), which integrate the linear drift $f_tx$ exactly and spend the
+network only on the rest, higher order for the same evaluations; an adaptive Dormand--Prince solver, as a reference
+for the integration error star by star.
+
+\paragraph{Its density.} The same ODE, integrated forwards from $x_\epsilon=\phi$ to $T$ with Heun on the same grid,
+carries the log-determinant,
+\[
+\log q(\phi\mid z)=\log\mathcal N(x_T;0,s_T^2I)+\int_\epsilon^T\Bigl(d\,f_t+\tfrac12g_t^2\,\mathrm{tr}\,\nabla_x^2E\Bigr)\dd t ,
+\]
+the trace exact (one Hessian of $E$ per evaluation; $d\le5$). Two approximations: $q$ at $t=\epsilon$ stands for $q$ at
+$t=0$ (the posterior smoothed by $\sigma_\epsilon/\mu_\epsilon$, hence $\sigma_0$ below the narrowest width), and the
+forward integration from $\phi$ is not exactly the inverse of the discretized sampler, so the density error measured
+below contains the integration's error as well as the network's.
+
+\section{The five diffusions}\label{sec:a21_sdes}
+Every candidate is linear, $x_t\mid\phi\sim\mathcal N(\mu_t\phi,\sigma_t^2I)$, and is defined by $\mu_t$ and $\sigma_t$
+(A19); Table~\ref{tab:a21_sdes} lists them as compared here, each with its smallest noise level matched to
+$\sigma_0=$\,\dfSigmaZero\ (through $\sigma_{\min}$ for VE and TSVE, through $\epsilon$ for the others), so that every one
+reaches $\lambda_{\max}=$\,\dfLambdaMax.
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{\input{../tables/diffusion_sdes.tex}}
+\caption{The five SDEs as compared: mean scale $\mu_t$ and noise $\sigma_t$ of $x_t\mid\phi$ (VP: $B_t=\int_0^t\beta$);
+their parameters; the time range $[\epsilon,T]$; the lowest log signal-to-noise ratio reached, $\lambda_{\min}=\log(\mu_T/
+\sigma_T)$, and the signal left at $T$, $\mu_T$. All reach $\lambda_{\max}=$\,\dfLambdaMax\ ($\sigma_0=$\,\dfSigmaZero). Last three columns: the share of training
+spent at noise $\tilde\sigma=\sigma_t/\mu_t$ below the data scale $\sqrt v$ and below $10^{-3}$ when $t$ is drawn
+uniformly, and below $\sqrt v$ when $\lambda$ is drawn uniformly over the SDE's range.
+VE: variance exploding, VP: variance preserving (Song et~al.\ 2021); cosine: Nichol \& Dhariwal (2021); straight: the
+rectified-flow path; TSVE: truncated scaled VE (\code{score\_models}).}
+\label{tab:a21_sdes}
+\end{table}
+
+\paragraph{They are one ODE in different coordinates.} Write $\tilde x=x/\mu_t$ and $\tilde\sigma_t=\sigma_t/\mu_t=
+e^{-\lambda}$. Then $\tilde x_t=\phi+\tilde\sigma_t\varepsilon$ for every SDE: each is VE in $\tilde x$, and its
+probability-flow ODE becomes $\dd\tilde x/\dd\tilde\sigma=-\tilde\sigma\,\nabla_{\tilde x}\log\tilde p_{\tilde\sigma}(
+\tilde x)$, the same for all (Karras et~al.\ 2022). The head's input $x/s_t$ is also the same function of $(\tilde x,
+\tilde\sigma)$ for all. So, with steps uniform in $\lambda$, the five differ in three places only: \emph{the endpoints}
+($\lambda_{\min}$, $\lambda_{\max}$); \emph{where training is spent}, since $t$ uniform puts a different density on
+$\lambda$ for each SDE (uniform for VE, concentrated near $\lambda=0$ with exponential tails for the straight path); and
+\emph{the coordinates in which Heun steps} ($x$ or $\tilde x$). This study measures the sum of the three; it does not
+separate them. It is also why VE's way of choosing parameters carries over to all of them (Sec.~\ref{sec:a21_real}).
+
 \section{What we did}\label{sec:a21_did}
 \paragraph{Targets.} One conditional head learns a family $p(\phi\mid z)$ in three dimensions, the member given by $z$,
 with exact samples and densities:
@@ -119,10 +191,173 @@ paths (1 is straight).}
   is exact); one seed. The real shapes come from E3's posteriors, once the encoder trains (M10.5).
 \end{itemize}
 
+\section{Choosing the diffusion's parameters for the real problem}\label{sec:a21_real}
+Because every SDE is VE in $\tilde x$ (Sec.~\ref{sec:a21_sdes}), the choice is the familiar one for VE, made on the noise
+$\tilde\sigma=\sigma_t/\mu_t$; the other SDEs take it through $\epsilon$ and $T$ (as \code{matched} does in the study).
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The smallest noise, $\tilde\sigma_{\min}$ (that is, $\lambda_{\max}$),} below the narrowest posterior: the
+  head's $q$ at $\epsilon$ is the posterior smoothed by $\tilde\sigma_{\min}$, whose variance grows by
+  $\tilde\sigma_{\min}^2$, a relative $1\%$ for $\tilde\sigma_{\min}=w_{\min}/10$. The narrowest posteriors are the
+  frequencies of coherent modes at high signal-to-noise, $\sigma_\nu=\sqrt6/(\pi T\sqrt{2\Delta\chi^2})$ (study 21): for
+  DR4's $T\approx2000$\,d, $\Delta\chi^2=10^3$ and a 10\,d period, $w=$\,\dfRealWidth\ in the head's coordinate (it
+  scales with the period: five times narrower at 2\,d). That is thirty times narrower than the narrowest member of this
+  study, where the head already struggles, and asks $\tilde\sigma_{\min}\approx$\,\dfRealSigmaZero. In practice: compute
+  each training star's width (the formula above, or the Fisher matrix), take a low quantile, divide by ten. Float32
+  resolves about $10^{-7}$ relative to $x\sim1$, so $10^{-6}$ is within reach but close; if narrower is needed, the head
+  should infer the frequency relative to a coarse estimate (from the encoder, or a periodogram), so that its coordinate
+  is of order one at the posterior's own scale.
+\item \textbf{The largest noise, $\tilde\sigma_{\max}$ (that is, $\lambda_{\min}$),} above the largest distance between
+  training points, so that the start covers every mode (Song \& Ermon 2020): the diagonal of the prior box,
+  $2\sqrt d$ in $\phi$ (3.5 for three parameters, 4.5 for five), which VE's $\sigma_{\max}=5$ meets. For the others,
+  $\mu_T$ small enough that the signal left is buried, $\lambda_{\min}\lesssim-3$; the straight path goes to $-6.9$,
+  further than needed, and spends a few of its steps where nothing happens.
+\item \textbf{The number of steps,} from the spacing, not as such: on a $\lambda$-uniform grid what converges is
+  $\Delta\lambda$. Keeping this study's \dfLogSnrSpacing\ down to $\tilde\sigma_{\min}=$\,\dfRealSigmaZero\ takes
+  \dfRealSteps\ steps instead of 32.
+\item \textbf{Where training is spent:} the next paragraph.
+\item \textbf{The reference scale,} $\sqrt v=0.6$, the spread of $\phi$ under the training prior; it only sets the head's
+  starting point.
+\end{itemize}
+
+\paragraph{The training schedule, with VE's intuition.} With VE and $t$ uniform, training is uniform in $\log\sigma$, so
+the balance between low and high noise is set by how many decades of $\sigma$ lie below the data's scale against above
+it: $\sigma_{\min}=10^{-4}$ and $\sigma_{\max}=5$ put \emph{four decades below} $\sqrt v=0.6$ and one above, 80\% of the
+training at noise smaller than the signal (Table~\ref{tab:a21_sdes}). The same intuition holds for every SDE, exactly,
+once training draws $\lambda$ rather than $t$. The $\varepsilon$-weighted loss is the same in $\tilde x$ for all SDEs,
+$\sigma_t\,s_x=\tilde\sigma_t\,s_{\tilde x}$, so drawing $\lambda$ uniformly on $[\lambda_{\min},\lambda_{\max}]$ \emph{is}
+VE trained uniformly in $\log\tilde\sigma$ from $\tilde\sigma_{\min}=e^{-\lambda_{\max}}$ to $\tilde\sigma_{\max}=
+e^{-\lambda_{\min}}$ (\code{time\_sampling="log\_snr"}). Drawing $t$ uniformly instead hides a schedule inside the SDE:
+the straight path's $\lambda$ is logistic around zero, VP's and cosine's tails fall as $e^{-2\lambda}$ towards the data,
+so with $t$ uniform they spend 17--38\% of training below the data scale and almost nothing below $10^{-3}$
+(Table~\ref{tab:a21_sdes}). The recipe, then, whatever the SDE:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item choose $\tilde\sigma_{\min}$ and $\tilde\sigma_{\max}$ as for VE (above), which fixes the sampler's $[\epsilon,T]$;
+\item choose the training density over $\log\tilde\sigma$ directly, as you would for VE: uniform, so that the decades
+  below and above $\sqrt v$ set the balance, or tilted towards low noise; and draw $t=t(\lambda)$ from it (bisection);
+\item keep the two ranges separate if useful: the sampler may start at a $\lambda_{\min}$ lower than training needs (the
+  straight path's $-6.9$), but training uniform over that range spends a third of its draws above VE's $\sigma_{\max}$,
+  where there is nothing to learn. A training range of its own, not tied to $[\epsilon,T]$, is a handle the code does not
+  have yet.
+\end{enumerate}
+Here the schedule did not decide: the straight path trained with $t$ uniform spent under 0.1\% of its training below
+$10^{-3}$ and VE a fifth, yet both, like every SDE, did equally poorly on the narrowest members, and drawing $\lambda$
+uniformly helped none. At this training length, what limits the narrow posteriors is not where the training is spent.
+Whether that still holds at widths of \dfRealWidth\ is the question for the head's next study.
+
+\section{Why an energy, not a score}\label{sec:a21_energy}
+The head outputs a scalar $E(x,t,z)$ and the score is $-\nabla_xE$ (A19), where a score model outputs the vector
+directly. What that buys:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{A conservative field.} A score network's field can have a curl: then it is the gradient of no density, the
+  ODE still defines a $q$ by its change of variables, but ``adding the score of a prior'' composes nothing in
+  particular. $-\nabla E$ is a gradient by construction, so a sum of scores is the score of a product of densities.
+\item \textbf{The unnormalized density at every noise level, in one forward pass:} $-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$.
+  That opens samplers that need density values, not only gradients:
+  \begin{itemize}[itemsep=0pt]
+  \item Metropolis--Hastings corrections (MALA, HMC) at a fixed $t$, with $\exp(-E)$ as the exact target: corrector
+    steps that are accepted or rejected, not merely added;
+  \item for a changed prior, the target at $t\approx0$ known up to a constant, $-E(\phi,\epsilon,z)-\log\pi_{\rm train}
+    (\phi)+\log p_\Lambda(\phi)$: MCMC started from the ODE's samples, or self-normalized importance weights, in
+    which $C(\epsilon,z)$ cancels per star (Sec.~\ref{sec:a21_scores});
+  \item annealed or sequential Monte Carlo along $t$, with intermediate targets $\exp(-E_t)$ times the added terms:
+    Du et~al.\ (2023) show that composing diffusion models works markedly better with such corrected samplers, which
+    need the energy, than by summing scores;
+  \item a free per-star alarm: $-E(\phi,\epsilon,z)$ and the ODE's $\log q(\phi\mid z)$ should differ by a constant across
+    a star's samples; their spread measures how far the integrated map is from the energy it integrates, without the
+    likelihood.
+  \end{itemize}
+\item \textbf{What it costs.} Each score is a backward pass through the network, and training differentiates the score
+  (double back-propagation), so roughly two to three times a score network per step; the divergence is the trace of a
+  Hessian of $E$, the same cost as the trace of a score network's Jacobian. With a head that sees five numbers this is
+  small next to the encoder. Salimans \& Ho (2021) found the two parameterizations about equally good.
+\item \textbf{What it does not give:} the normalization $C(t,z)$. $\log q$ itself still needs the ODE; and $\exp(-E)$ at
+  $\epsilon$ is the model's density, which the ODE's samples follow only as far as the model is consistent with
+  itself.
+\end{itemize}
+
+\section{Adding scores: what is exact, what is approximate}\label{sec:a21_scores}
+\paragraph{What we want.} A star's posterior under the population, $p_\Lambda(\phi\mid x)\propto q(\phi\mid x)\,r(\phi)$
+with $r=p_\Lambda/\pi_{\rm train}$ (A18, A19); the same form serves an added likelihood (another data set) for $r$. The
+sampler needs the score of its \emph{noised} version at every $t$,
+\[
+\nabla_x\log q^\Lambda_t(x)=s(x,t,z)+\nabla_x\log\mathbb E_{q(\phi\mid x_t=x,\,z)}\bigl[r(\phi)\bigr],
+\]
+the expectation over the denoising posterior, where $\phi$ would be given its noisy version. That second term is not
+available. As $t\to0$ the denoising posterior shrinks to a point and it becomes $\nabla\log r(x)$: exact at the data
+only.
+
+\paragraph{The approximations,} in order of cost:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Plug-in:} use $\nabla_x\log r(\tilde x)$ with $\tilde x=x/\mu_t$. Good while the noise $\tilde\sigma_t$ is
+  small next to the scale $L$ over which $\log r$ varies (a population's width, $\sim0.1$--$0.3$ in $\phi$), wrong when
+  $\tilde\sigma_t\gtrsim L$; and at high noise $\tilde x$ lies far outside the prior box ($\mu_T=10^{-3}$ for the straight
+  path), where $r$ must still be defined and smooth: Gaussian populations are, the training prior's hard edges are not.
+\item \textbf{At the denoised mean:} evaluate $r$ at Tweedie's estimate $\hat\phi=(x+\sigma_t^2s)/\mu_t$ (as in diffusion
+  posterior sampling, Chung et~al.\ 2023), which stays inside the support; differentiating through $\hat\phi$ needs the
+  Hessian of $E$, which we have.
+\item \textbf{A taper:} switch the added score on only below $\tilde\sigma\sim L$, with a weight in $\lambda$.
+\end{itemize}
+None is exact, and their errors are largest where the noise is comparable to the distance between alias modes: that is
+where the reverse process decides how mass is shared between the modes. So the outputs most at risk from an
+approximate added score are the alias weights and the class probabilities, which the catalogue reports.
+
+\paragraph{Making it exact at the end.} The guided ODE need only be a good proposal; the target is known up to a
+constant at $t\approx0$, $-E(\phi,\epsilon,z)+\log r(\phi)$ (Sec.~\ref{sec:a21_energy}). Three ways to use it:
+importance weights, which need the guided proposal's density, the ODE's change of variables with the added term's
+divergence $\tfrac12g^2\,\mathrm{tr}\nabla^2\log r$ (analytic for a Gaussian mixture; \code{log\_prob} does not take an
+added score yet); MCMC on that target, started from the guided samples, which needs no proposal density; or no guidance
+at all, reweighting unguided samples by $r$ (A18's free reweighting), fine for well-measured stars, poor where the
+posterior is the prior and $p_\Lambda$ is narrower than $\pi_{\rm train}$, which is where guidance earns its keep.
+These corrections lead to the head's own posterior under $\Lambda$; correcting the head itself is the exact likelihood's
+job (A18).
+
+\paragraph{Will the five SDEs behave alike?} Yes, in continuous time. In the ODE the added score is multiplied by
+$\tfrac12g_t^2$, like the learned one, and in $\tilde x$ both scale by the same $1/\mu_t$, so the guided ODE of every
+SDE is guided VE in $\tilde x$ (Sec.~\ref{sec:a21_sdes}): the approximation's error depends on $\tilde\sigma$ (that is,
+$\lambda$) and on where $r$ is evaluated, not on the SDE. What differs is bookkeeping: under VE, $x$ is in parameter units
+at every $t$ and the plug-in reads $r(x)$ directly; under VP, cosine and the straight path the added score must be
+evaluated at $x/\mu_t$ and divided by $\mu_t$ (the samplers' \code{extra\_score} receives $x$, so the caller does
+this), and near $T$ that point is far outside the prior, hence the denoised mean or the taper. A taper written in
+$\lambda$ is the same for all five.
+
+\paragraph{Against conditioning the head on $\Lambda$,} the plan of A18 (a flow conditioned on the population
+parameters, trained on $\Lambda$ drawn from a hyperprior):
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+& added scores & conditioning on $\Lambda$ \\
+\midrule
+exactness & approximate along the diffusion; exact after a correction at the end & as good as the training, at every
+  noise level; alias weights learned under $p_\Lambda$ \\
+flexibility & any prior, any family, an added likelihood, misspecification checks, after training & the population
+  family fixed at training; a new family means retraining or fine-tuning \\
+training & one broad training prior & $\Lambda$ from a hyperprior: more simulations, a harder conditional problem \\
+at use & guided ODE, then reweighting or MCMC per star & one ODE per star and per $\Lambda$ \\
+weak where & low signal-to-noise stars under a narrow population; alias weights & $\Lambda$ outside the hyperprior;
+  families not foreseen \\
+\bottomrule
+\end{tabularx}
+\end{center}
+They do not exclude each other: the energy head can take $\Lambda$ in its condition (A19) and still accept added scores
+for what lies outside the family. The order proposed: added scores first, since they need no hyperprior; then, on the
+self-challenge set where E3's priors are known (study 21), compare the guided and corrected posteriors with E3's grids at
+the true $\Lambda$, with the alias weights and class probabilities as the test. If those are biased, or the efficiency
+of the correction is low for faint stars, condition on $\Lambda$.
+
 \section{Decisions}\label{sec:a21_decisions}
 \begin{decision}{the score head's diffusion (2026-11-15, proposed)}
 The straight path ($\mu=1-t$, $\sigma=t$) with its smallest noise level at \dfSigmaZero, steps spaced uniformly in
 log-SNR, 32 steps for sampling and densities; $t$ drawn uniform in training. Cosine is the fallback. \emph{Why:} the
 lowest density error and sample error at 16--32 steps, an importance-sampling efficiency near 90\%; log-SNR spacing is
-required for VP and cosine at this noise floor. To be confirmed with more seeds, and on E3's posteriors.
+required for VP and cosine at this noise floor. To be confirmed with more seeds, and on E3's posteriors. For the real
+problem, $\sigma_0$ from the narrowest training posteriors (Sec.~\ref{sec:a21_real}), $N$ from the spacing in
+$\lambda$, and training drawn in $\lambda$ over a range of its own, set as for VE.
+\end{decision}
+
+\begin{decision}{changing the prior (2026-11-15, proposed)}
+The population prior enters as an added score, evaluated at the denoised mean or tapered in $\lambda$, followed by an exact
+correction at $t\approx0$ with the energy (importance weights or MCMC); conditioning the head on $\Lambda$ is kept for if
+the alias weights or the faint stars fail the comparison with E3's grids. \emph{Why:} it needs no hyperprior and keeps
+every prior open, and the energy makes the end exact; the approximation's risk is in the alias weights, which the
+comparison tests directly.
 \end{decision}
