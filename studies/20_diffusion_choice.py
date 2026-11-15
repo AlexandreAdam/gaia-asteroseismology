@@ -1,5 +1,5 @@
 """
-Study 20: which diffusion makes the score head's probability-flow ODE accurate in few steps (M10.4; lab notebook: its chapter follows its run).
+Study 20: which diffusion makes the score head's probability-flow ODE accurate in few steps (M10.4; lab notebook A21).
 
 Stage A of the SDE comparison, on the laptop, with targets whose densities are exact. One conditional head learns a
 family p(φ | z) in three dimensions shaped like our posteriors (z says which member):
@@ -89,7 +89,6 @@ N_SAMPLES, N_DENSITY, N_EXACT, N_PROJECTIONS = 1000, 200, 20000, 64
 
 NAMES = {"ve": "VE", "vp": "VP", "cosine": "cosine", "straight": "straight", "tsve": "TSVE"}
 SDE_COLORS = dict(zip(SDES, support.COLORS))
-STYLES = {"time": "--", "log_snr": "-"}
 
 
 # ---------------------------------------------------------------------------------------------------- targets
@@ -286,7 +285,7 @@ def sample_metrics(x, exact, conditions, projections):
                                 for p in projections]) for a, b in zip(xw, ew)])
     m_eff, _, delta, weight, _ = (np.asarray(v) for v in members(*conditions))
     split = m_eff[:, 1] + delta / 2
-    upper = np.where(delta > 0, x[..., 1] > split[:, None], x[..., 1] < split[:, None])
+    upper = np.where(delta[:, None] > 0, x[..., 1] > split[:, None], x[..., 1] < split[:, None])
     alias_error = np.where(kind == 1, np.abs(upper.mean(1) - (1 - weight)), np.nan)
     leak = np.where(kind == 2, (x[..., 0] < -1.0).mean(1), np.nan)
     return {"mean": np.abs(xw.mean(1)).max(-1), "spread": np.abs(xw.std(1) - 1).max(-1), "sliced": sliced,
@@ -363,78 +362,75 @@ def median_over_seeds(results, name, sampling, get):
     return np.median(np.stack(vals), 0)
 
 
+BIG = {"font.size": 16, "axes.labelsize": 17, "axes.titlesize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14,
+       "legend.fontsize": 14}
+SHOWN = "time"          # the figures show heads trained uniform in t (the default); the table has both
+
+
 def figure_gallery(results, conditions, exact):
     gallery = WIDTHS.index(GALLERY_WIDTH)
-    fig, axes = plt.subplots(len(SDES), len(KINDS), figsize=(11, 2.4 * len(SDES)), sharex="col", sharey="col")
-    for i, name in enumerate(SDES):
-        x = results[f"{name}/log_snr/{SEEDS[0]}"]["gallery"]
-        for j, kind in enumerate(KINDS):
-            a, b = PLANES[kind]
-            ax = axes[i, j]
-            ex = exact[j * len(WIDTHS) + gallery]
-            ax.scatter(ex[:2000, a], ex[:2000, b], s=1, color=support.COLORS[6], alpha=0.4, rasterized=True)
-            ax.scatter(x[j, :, a], x[j, :, b], s=1, color=SDE_COLORS[name], alpha=0.6, rasterized=True)
-            if kind == "edge":
-                ax.axvline(-1, color="k", lw=0.6)
-            if i == 0:
-                ax.set_title(kind)
-            if j == 0:
-                ax.set_ylabel(f"{NAMES[name]}\n" + rf"$\phi_{b}$")
-            if i == len(SDES) - 1:
-                ax.set_xlabel(rf"$\phi_{a}$")
-    fig.tight_layout()
-    fig.savefig(support.FIGURES / "k01_diffusion_gallery.pdf")
-    plt.close(fig)
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(len(SDES), len(KINDS), figsize=(13, 2.9 * len(SDES)), sharex="col", sharey="col")
+        for i, name in enumerate(SDES):
+            x = results[f"{name}/{SHOWN}/{SEEDS[0]}"]["gallery"]
+            for j, kind in enumerate(KINDS):
+                a, b = PLANES[kind]
+                ax = axes[i, j]
+                ex = exact[j * len(WIDTHS) + gallery]
+                ax.scatter(ex[:1000, a], ex[:1000, b], s=2, color="0.6", alpha=0.5, rasterized=True)
+                ax.scatter(x[j, :1000, a], x[j, :1000, b], s=2, color=SDE_COLORS[name], alpha=0.6, rasterized=True)
+                if kind == "edge":
+                    ax.axvline(-1, color="k", lw=0.8)
+                ax.tick_params(labelbottom=False, labelleft=False)
+                if i == 0:
+                    ax.set_title(kind)
+                if j == 0:
+                    ax.set_ylabel(NAMES[name])
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k01_diffusion_gallery.pdf")
+        plt.close(fig)
 
 
-PANELS = [("sliced Wasserstein [widths]", lambda r, g, n: r["ode"][g, n]["sliced"], "log"),
-          (r"scatter of $\log q-\log p$ [nat]", lambda r, g, n: r["density"][g, n]["scatter"], "log"),
-          ("ESS fraction of $p/q$", lambda r, g, n: r["ess"][g, n], "linear")]
+PANELS = [("sample error [widths]", lambda r, g, n: r["ode"][g, n]["sliced"], "log"),
+          (r"density error [nat]", lambda r, g, n: r["density"][g, n]["scatter"], "log"),
+          ("importance-sampling efficiency", lambda r, g, n: r["ess"][g, n], "linear")]
 
 
 def figure_against_steps(results):
-    fig, axes = plt.subplots(1, len(PANELS), figsize=(12, 3.6))
-    for ax, (label, get, scale) in zip(axes, PANELS):
-        for name in SDES:
-            for sampling in TIME_SAMPLING:
-                y = [np.median(median_over_seeds(results, name, sampling, lambda r, n=n, get=get: get(r, "log_snr", n)))
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, len(PANELS), figsize=(17, 5.2))
+        for ax, (label, get, scale) in zip(axes, PANELS):
+            for name in SDES:
+                y = [np.median(median_over_seeds(results, name, SHOWN, lambda r, n=n, get=get: get(r, "log_snr", n)))
                      for n in N_STEPS]
-                ax.plot(N_STEPS, y, STYLES[sampling], color=SDE_COLORS[name], marker="o", ms=3,
-                        label=NAMES[name] if sampling == "log_snr" else None)
-                y_time = np.median(median_over_seeds(results, name, sampling, lambda r, get=get: get(r, "time", N_REFERENCE)))
-                ax.plot([N_REFERENCE], [y_time], "x", color=SDE_COLORS[name], ms=5)
-        ax.set_xscale("log", base=2)
-        ax.set_yscale(scale)
-        ax.set_xlabel("steps $N$")
-        ax.set_ylabel(label)
-    axes[0].legend(frameon=False)
-    axes[-1].plot([], [], "k-", label="trained uniform in log-SNR")
-    axes[-1].plot([], [], "k--", label="trained uniform in $t$")
-    axes[-1].plot([], [], "kx", label="steps uniform in $t$")
-    axes[-1].legend(frameon=False, fontsize=8)
-    fig.tight_layout()
-    fig.savefig(support.FIGURES / "k02_diffusion_steps.pdf")
-    plt.close(fig)
+                ax.plot(N_STEPS, y, "o-", color=SDE_COLORS[name], lw=2, label=NAMES[name])
+            ax.set_xscale("log", base=2)
+            ax.set_xticks(N_STEPS, [str(n) for n in N_STEPS])
+            ax.set_yscale(scale)
+            ax.set(xlabel="steps", title=label)
+        axes[2].set_ylim(0, 1)
+        axes[0].legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k02_diffusion_steps.pdf")
+        plt.close(fig)
 
 
 def figure_against_width(results):
-    fig, axes = plt.subplots(1, len(PANELS), figsize=(12, 3.6))
-    for ax, (label, get, scale) in zip(axes, PANELS):
-        for name in SDES:
-            for sampling in TIME_SAMPLING:
-                per = median_over_seeds(results, name, sampling, lambda r, get=get: get(r, "log_snr", N_REFERENCE))
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, len(PANELS), figsize=(17, 5.2))
+        for ax, (label, get, scale) in zip(axes, PANELS):
+            for name in SDES:
+                per = median_over_seeds(results, name, SHOWN, lambda r, get=get: get(r, "log_snr", N_REFERENCE))
                 y = np.median(per.reshape(len(KINDS), len(WIDTHS)), 0)
-                ax.plot(10.0 ** np.array(WIDTHS), y, STYLES[sampling], color=SDE_COLORS[name], marker="o", ms=3,
-                        label=NAMES[name] if sampling == "log_snr" else None)
-        ax.set_xscale("log")
-        ax.set_yscale(scale)
-        ax.set_xlabel("width $w$ (frequency axis)")
-        ax.set_ylabel(label)
-    axes[0].legend(frameon=False)
-    fig.suptitle(f"$N={N_REFERENCE}$, steps uniform in log-SNR", fontsize=11)
-    fig.tight_layout()
-    fig.savefig(support.FIGURES / "k03_diffusion_widths.pdf")
-    plt.close(fig)
+                ax.plot(10.0 ** np.array(WIDTHS), y, "o-", color=SDE_COLORS[name], lw=2, label=NAMES[name])
+            ax.set_xscale("log")
+            ax.set_yscale(scale)
+            ax.set(xlabel="posterior width", title=label)
+        axes[2].set_ylim(0, 1)
+        axes[0].legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k03_diffusion_widths.pdf")
+        plt.close(fig)
 
 
 def summary_rows(results):
@@ -493,6 +489,20 @@ def numbers(rows, results):
         "dfBestEss": f"{100 * best['ess']:.0f}",
         "dfBestStepsTenth": str(good[0]) if good else f"more than {N_STEPS[-1]}",
     }
+    def per_width(name, get):
+        per = median_over_seeds(results, name, SHOWN, get)
+        return np.median(per.reshape(len(KINDS), len(WIDTHS)), 0)
+
+    ess_narrow = [per_width(n, lambda r: r["ess"]["log_snr", N_REFERENCE])[0] for n in SDES]
+    num["dfNarrowEssLow"] = f"{min(ess_narrow):.2f}"
+    num["dfNarrowEssHigh"] = f"{max(ess_narrow):.2f}"
+    num["dfTimeGridVp"] = f"{np.median(median_over_seeds(results, 'vp', SHOWN, lambda r: r['ode']['time', N_REFERENCE]['sliced'])):.0f}"
+    num["dfTimeGridCosine"] = f"{np.median(median_over_seeds(results, 'cosine', SHOWN, lambda r: r['ode']['time', N_REFERENCE]['sliced'])):.0f}"
+    straight = next(r for r in rows if r["name"] == "straight" and r["sampling"] == SHOWN)
+    num["dfStraightScatterSixteen"] = f"{straight['scatter_by_n'][N_STEPS.index(16)]:.2f}"
+    num["dfStraightScatter"] = f"{straight['scatter']:.2f}"
+    num["dfStraightEss"] = f"{100 * straight['ess']:.0f}"
+    num["dfStraightSliced"] = f"{straight['sliced']:.3f}"
     support.replace_numbers("df", num)
     return num
 

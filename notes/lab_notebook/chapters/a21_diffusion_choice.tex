@@ -1,0 +1,128 @@
+\chapter{Choosing the diffusion (study 20)}\label{ch:a21_diffusion}
+
+Which diffusion should the score head use (Section~\ref{sec:a19_head})? Study 20
+(\code{studies/\allowbreak{}20\_diffusion\_choice.py}) trains the head under each of five SDEs on targets whose densities
+are known exactly, shaped like our posteriors, and measures how accurate its samples and densities are against the
+number of integration steps.
+
+\section{Why, at the time}\label{sec:a21_why}
+\emph{2026-11-14.} The head had become an energy-based diffusion model the same day, because the hierarchy is a sum of
+scores (A19). Five SDEs were built (VE, VP, cosine, the straight path, TSVE), with VP as a placeholder default. What
+decides between them is the probability-flow ODE, through which we both sample and compute $\log q$: the number of steps
+sets the inference cost for $10^9$ stars, and the accuracy of $\log q$ sets the efficiency of importance sampling with
+the exact likelihood (A18). A first look at a toy Gaussian had shown that the spacing of the steps mattered more than
+the SDE, and that the narrowest posteriors would be the hard part.
+
+\section{What we did}\label{sec:a21_did}
+\paragraph{Targets.} One conditional head learns a family $p(\phi\mid z)$ in three dimensions, the member given by $z$,
+with exact samples and densities:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{gauss:} a Gaussian with widths $w\,(10,1,3)$, capped at 0.5: broad in amplitude, narrow in frequency;
+\item \textbf{alias:} two such modes along the frequency axis, unequal weights;
+\item \textbf{edge:} the amplitude cut at the prior's edge, $\phi_0=-1$;
+\item \textbf{banana:} the third coordinate bent by the first (the $A$--$Q$ banana);
+\end{itemize}
+with $\log_{10}w$ uniform from $-3$ to $-0.5$: the narrowest, \dfWidthMin, is a frequency posterior at high
+signal-to-noise.
+
+\paragraph{Models.} For each SDE and each way of drawing $t$ in training (uniform in $t$, or in log-SNR), a head of width
+\dfWidth\ with 4 blocks, trained \dfSteps\ steps of \dfBatch\ conditions (four draws of $t$ each) by denoising score
+matching, with Adam, a cosine learning rate, gradient clipping and an exponential moving average of the weights;
+\dfTrainSeconds\,s each on the laptop. Every SDE's smallest noise level is set to the same $\sigma_0=$\,\dfSigmaZero, a
+tenth of the narrowest width, so that none is handicapped by where it stops. \dfModels\ models, one seed each.
+
+\paragraph{Evaluation,} on \dfConditions\ fixed conditions (every kind at six widths), against exact samples and
+densities:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{sample error:} a sliced Wasserstein distance between the head's samples and exact ones, in units of the
+  true widths, so that narrow and broad posteriors count alike;
+\item \textbf{density error:} the spread (standard deviation) of $\log q-\log p$ at exact samples;
+\item \textbf{importance-sampling efficiency:} the effective sample size of the weights $p/q$ at the head's own samples,
+  as a fraction of their number: what importance sampling with the exact likelihood would keep;
+\item for samples and densities, the probability-flow ODE with 8 to 64 steps spaced uniformly in log-SNR, and
+  \dfReferenceSteps\ steps uniform in $t$; the reverse SDE with \dfSdeSteps\ steps; the alias weights, the mass leaking
+  past the edge, and the straightness of the paths.
+\end{itemize}
+
+\section{Results}\label{sec:a21_results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{k01_diffusion_gallery.pdf}
+\caption{Each SDE (rows) on each kind of target (columns), at width $10^{-1.5}$: exact samples (grey) and the head's
+(colour), probability-flow ODE with \dfReferenceSteps\ steps. The vertical line marks the prior's edge.}
+\label{fig:a21_gallery}
+\end{figure}
+
+\paragraph{Every SDE learns the shapes} (Figure~\ref{fig:a21_gallery}): the aliases with their weights, the edge, the
+banana. The differences are in how accurately, and in how many steps.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{k02_diffusion_steps.pdf}
+\caption{Sample error, density error and importance-sampling efficiency against the number of steps (uniform in
+log-SNR), median over the \dfConditions\ conditions; heads trained with $t$ uniform.}
+\label{fig:a21_steps}
+\end{figure}
+
+\paragraph{Steps must be spaced in log-SNR.} With steps uniform in $t$, VP and cosine fail outright at this $\sigma_0$:
+their sample error at \dfReferenceSteps\ steps is \dfTimeGridVp\ and \dfTimeGridCosine\ widths, against below 0.1 with
+log-SNR spacing (Table~\ref{tab:a21_table}). The noise levels that matter for narrow posteriors are crowded into a
+sliver of $t$ next to the data, which a uniform grid steps over. For VE and TSVE the two spacings are the same.
+
+\paragraph{Against the number of steps} (Figure~\ref{fig:a21_steps}): VP, cosine and the straight path have converged
+by 16--32 steps; VE needs 32 or more (at 8 steps its samples are far off), and TSVE is the worst everywhere. The
+straight path is the best: its density error is \dfStraightScatterSixteen\,nat at 16 steps and \dfStraightScatter\ at
+32, its importance-sampling efficiency \dfStraightEss\% and its sample error \dfStraightSliced\ widths at 32 steps.
+Cosine is close behind and the most efficient at 8 steps.
+
+\paragraph{The density error stops falling at about a third of a nat,} for every SDE, beyond 32 steps: from there on
+it is the network's error, not the integration's. More steps buy nothing; a better-trained head would.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{k03_diffusion_widths.pdf}
+\caption{The same three measures against the posterior's width (on the frequency axis), at \dfReferenceSteps\ steps.}
+\label{fig:a21_widths}
+\end{figure}
+
+\paragraph{The narrowest posteriors are the hard part, under every SDE} (Figure~\ref{fig:a21_widths}). Down to widths of
+$10^{-2}$ all but TSVE do well; at $10^{-3}$ the sample error grows to about one width and the importance-sampling
+efficiency falls to \dfNarrowEssLow--\dfNarrowEssHigh, whatever the diffusion. That is the head, not the SDE: posteriors a
+thousandth of the prior's range need more training, more capacity, or more of the training spent at low noise.
+
+\paragraph{Drawing $t$ uniform in log-SNR in training does not help}: it is neither consistently better nor worse than
+uniform in $t$ (Table~\ref{tab:a21_table}), including at the narrowest widths.
+
+\begin{table}[t]
+\centering\scriptsize
+\input{../tables/diffusion_choice.tex}
+\caption{Every model at \dfReferenceSteps\ steps: training time; sample error (SW, in widths) with steps uniform in
+log-SNR, uniform in $t$, and from the reverse SDE (\dfSdeSteps\ steps); density error (scatter, nat) and its median
+(bias); importance-sampling efficiency; alias-weight error; mass leaking past the edge (exact: 0); straightness of the
+paths (1 is straight).}
+\label{tab:a21_table}
+\end{table}
+
+\section{Discussion}\label{sec:a21_discussion}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The straight path wins, by a little.} It is the rectified-flow path of the flow-matching head we replaced
+  (A19), now with an energy, so the hierarchy's sum of scores is kept. VP and cosine are close; with one seed each, the
+  differences between the three are suggestive, not settled.
+\item \textbf{The spacing of the steps mattered more than the SDE}, as the toy had said: with steps uniform in $t$ two of
+  the five fail.
+\item \textbf{The next gain is the head, not the diffusion.} The density error has a floor of about a third of a nat and
+  the narrowest posteriors are poor under every SDE. The levers, in order: training longer (\dfSteps\ steps is short),
+  a wider head, and more of the training at low noise for narrow members. A third of a nat of scatter still keeps an
+  importance-sampling efficiency near 90\% at moderate widths.
+\item \textbf{What this does not test.} Targets in three dimensions, not five; no encoder in front (the summary $z$ here
+  is exact); one seed. The real shapes come from E3's posteriors, once the encoder trains (M10.5).
+\end{itemize}
+
+\section{Decisions}\label{sec:a21_decisions}
+\begin{decision}{the score head's diffusion (2026-11-15, proposed)}
+The straight path ($\mu=1-t$, $\sigma=t$) with its smallest noise level at \dfSigmaZero, steps spaced uniformly in
+log-SNR, 32 steps for sampling and densities; $t$ drawn uniform in training. Cosine is the fallback. \emph{Why:} the
+lowest density error and sample error at 16--32 steps, an importance-sampling efficiency near 90\%; log-SNR spacing is
+required for VP and cosine at this noise floor. To be confirmed with more seeds, and on E3's posteriors.
+\end{decision}

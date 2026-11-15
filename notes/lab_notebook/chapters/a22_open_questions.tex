@@ -85,8 +85,10 @@ full catalogue. How is the design of Chapter~\ref{ch:a18_amortized}, proposed an
 each light curve with the classes as regions of its parameters, a posterior per star on a shared star encoder (since
 built as a diffusion model, Section~\ref{sec:a19_head}), a population head debiased by the exact likelihood, the exact
 likelihood on subsets only. Open there: whether TP-AGB light curves must enter the simulator's prior; calibration under
-misspecification; selection. Open on the head: the SDE, the spacing of the integration steps and the loss weighting,
-to be chosen by how accurately the probability-flow ODE gives samples and densities at a given number of steps.
+misspecification; selection. Open on the head: the SDE and the spacing of the steps are answered on synthetic targets
+(Chapter~\ref{ch:a21_diffusion}: the straight path, steps uniform in log-SNR, proposed); still open, the head's accuracy
+on the narrowest posteriors (a density floor of about a third of a nat, poor importance sampling at widths of
+$10^{-3}$), which is training, capacity and the loss weighting, and the check on E3's posteriors.
 
 \section{The signal model where classes are confused}\label{sec:a16_classes}
 \emph{Raised 2026-11-11, after study 17.} On a set drawn from the inference's own model, 7 of the 19 one-mode stars
