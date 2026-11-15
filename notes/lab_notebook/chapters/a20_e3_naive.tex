@@ -77,48 +77,57 @@ sampling's differences are absorbed by the posteriors' widths, not left in the e
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{w01_naive_errors.pdf}
-\caption{E3 against the periodogram on the same stars. (a) Detection, constant against variable. (b, c) Errors on
-$\numax$ and $\Delta\nu$ of the \naiveSolar\ true solar-like stars (clipped at $\pm1.5$\,dex).}
-\label{fig:a20_naive}
+\includegraphics[width=\textwidth]{w01_naive_truth.pdf}
+\caption{True against estimated $\numax$ (top) and $\Delta\nu$ (bottom) for the \naiveSolar\ true solar-like stars:
+E3 (left) and the periodogram (right) on the same axes. Dashed: $\pm$\naiveRecoveredDex\,dex.}
+\label{fig:a20_truth}
 \end{figure}
+
+\paragraph{It rarely finds $\numax$.} Figure~\ref{fig:a20_truth} puts the two methods side by side. E3's estimates lie
+along the diagonal; \naiveEthreeRecNumax\% of the stars are within \naiveRecoveredDex\,dex. The periodogram's are
+within it for \naiveLsRecNumax\% (median error \naiveLsDexNumax\,dex, against \naiveEthreeDexNumax), and the rest
+fall into three groups that the figure shows directly:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item two tracks parallel to the diagonal: the peak is a side mode, $\pm\Delta\nu$ from $\numax$, for
+  \naiveLsSideMode\% of the stars (the central mode for \naiveLsCentralMode\%);
+\item a broad cloud above the diagonal: for \naiveLsFarHigh\% of the stars the peak is more than a factor of ten above
+  $\numax$, spread over the whole grid up to its edge (the flat top), and every one of them passes the false-alarm
+  level (\naiveLsFarSignificant\%). That is A3's flat Gaia periodogram at scale: the window spreads a red giant's
+  low-frequency power over all frequencies, and a sinusoid model has no way to tell;
+\item a thinner cloud below it.
+\end{itemize}
+$\Delta\nu$ from the scaling relation inherits all of it (\naiveLsRecDnu\% within \naiveRecoveredDex\,dex, against
+\naiveEthreeRecDnu\% for E3).
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\textwidth]{w02_naive_recovery.pdf}
-\caption{(a) The fraction of solar-like stars with $\numax$ within \naiveRecoveredDex\,dex, against signal-to-noise
-per transit. (b, c) Where the periodogram's highest peak falls, in units of the true $\Delta\nu$ and in
-d$^{-1}$, with the window's aliases (1/yr, 1/63\,d); both clipped. (d) PP plots of E3 and of the periodogram's
-formal errors.}
-\label{fig:a20_recovery}
+\includegraphics[width=\textwidth]{w02_naive_summary.pdf}
+\caption{E3 and the periodogram on the same stars. Left: the fraction of constant stars kept constant, and of one-mode
+and solar-like stars found variable. Middle: the fraction of solar-like stars with $\numax$ within
+\naiveRecoveredDex\,dex, against signal-to-noise per transit. Right: calibration of $\numax$, the fraction of stars
+against the posterior mass below the truth (the diagonal for calibrated intervals; for the periodogram, its formal
+error as a Gaussian).}
+\label{fig:a20_summary}
 \end{figure}
 
-\paragraph{The periodogram detects less.} At its \naiveFap\% false-alarm level it keeps more constant stars
-(\naiveLsKeptConstant\% against \naiveEthreeKeptConstant\%) but finds fewer variable ones (\naiveLsDetected\% against
-\naiveEthreeDetected\%): \naiveLsDetectMode\% of the one-mode stars against \naiveEthreeDetectMode\%, \naiveLsDetectSolar\%
-of the solar-like against \naiveEthreeDetectSolar\% (Figure~\ref{fig:a20_naive}a).
+\paragraph{It detects less.} At its \naiveFap\% false-alarm level the periodogram keeps more constant stars
+(\naiveLsKeptConstant\% against \naiveEthreeKeptConstant\%) but finds fewer variable ones: \naiveLsDetectMode\% of the
+one-mode stars against \naiveEthreeDetectMode\%, \naiveLsDetectSolar\% of the solar-like against
+\naiveEthreeDetectSolar\% (Figure~\ref{fig:a20_summary}, left).
 
-\paragraph{It rarely finds $\numax$.} \naiveLsRecNumax\% of the solar-like stars have the peak within
-\naiveRecoveredDex\,dex of $\numax$, against \naiveEthreeRecNumax\% for E3; the median error is \naiveLsDexNumax\,dex
-against \naiveEthreeDexNumax, and $\Delta\nu$ by the scaling relation fares no better (\naiveLsRecDnu\% against
-\naiveEthreeRecDnu\%; Figure~\ref{fig:a20_naive}b, c). The gap holds at every signal-to-noise
-(Figure~\ref{fig:a20_recovery}a): below \naiveSnrLow, E3 recovers \naiveEthreeRecLowSnr\% and the periodogram
-\naiveLsRecLowSnr\%; between \naiveSnrHighLo\ and \naiveSnrHighHi, \naiveEthreeRecHighSnr\% and \naiveLsRecHighSnr\%. The
-peak lands on the central mode for \naiveLsCentralMode\% of the stars and on a side mode, $\pm\Delta\nu$ away, for
-\naiveLsSideMode\% (b). Most failures are not aliases of the true modes: for \naiveLsFarHigh\% of the stars the peak is
-more than a factor of ten above $\numax$, spread over the whole grid (c), and every one of them passes the false-alarm
-level (\naiveLsFarSignificant\%). That is A3's flat Gaia periodogram at scale: the window spreads a red giant's
-low-frequency power over all frequencies, and a sinusoid model has no way to tell.
+\paragraph{The gap holds at every signal-to-noise} (Figure~\ref{fig:a20_summary}, middle): below \naiveSnrLow, E3
+recovers $\numax$ for \naiveEthreeRecLowSnr\% of the stars and the periodogram for \naiveLsRecLowSnr\%; between
+\naiveSnrHighLo\ and \naiveSnrHighHi, \naiveEthreeRecHighSnr\% and \naiveLsRecHighSnr\%.
 
-\paragraph{Its error bars mean nothing.} The formal frequency error is the width of one peak, about $1/T$: it contains
-the truth for \naiveLsCoverNumax\% of the stars in 68\% intervals (\naiveLsCoverDnu\% for $\Delta\nu$;
-Figure~\ref{fig:a20_recovery}d), where E3's contain it for \naiveEthreeCoverNumax\% and \naiveEthreeCoverDnu\%.
+\paragraph{Its error bars mean nothing.} The formal frequency error is the width of one peak, about $1/T$: its 68\%
+interval contains the truth for \naiveLsCoverNumax\% of the stars (\naiveLsCoverDnu\% for $\Delta\nu$), where E3's
+contain it for \naiveEthreeCoverNumax\% and \naiveEthreeCoverDnu\% (Figure~\ref{fig:a20_summary}, right).
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{w03_naive_sky.pdf}
-\caption{The fraction of solar-like stars with $\numax$ within \naiveRecoveredDex\,dex, per cell of the sky: E3 (a) and
-the periodogram (b).}
+\caption{The fraction of solar-like stars with $\numax$ within \naiveRecoveredDex\,dex, per cell of the sky
+(ecliptic coordinates): E3 (left) and the periodogram (right).}
 \label{fig:a20_naive_sky}
 \end{figure}
 
