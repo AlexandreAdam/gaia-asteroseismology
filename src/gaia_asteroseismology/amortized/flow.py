@@ -64,88 +64,10 @@ from dataclasses import dataclass
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-import numpy as np
 
-from ..simulation.template_prior import TemplatePrior
-from .stream import PARAMS
+from .parameters import ONE_MODE
 
 F32 = jnp.float32
-LOGIT_SCALE = 1.8
-ONE_MODE = ("amplitude", "frequency", "linewidth")
-TEMPLATE = PARAMS
-
-
-def _log_range(lo, hi):
-    a, b = np.log10(lo), np.log10(hi)
-    return float((a + b) / 2), float((b - a) / 2)
-
-
-@dataclass(frozen=True)
-class ParameterSpace:
-    """θ ↔ φ for a chosen subset of the template's parameters (module docstring)."""
-
-    names: tuple
-    centres: tuple
-    scales: tuple
-
-    @classmethod
-    def from_prior(cls, names=ONE_MODE, prior: TemplatePrior | None = None):
-        prior = prior or TemplatePrior()
-        p_lo, p_hi = prior.period_range
-        table = {"amplitude": _log_range(*prior.amplitude_range), "frequency": _log_range(1 / p_hi, 1 / p_lo),
-                 "linewidth": _log_range(*prior.q_range), "shape": (0.0, LOGIT_SCALE),
-                 "dnu_factor": (prior.log10_dnu_factor[0], 3 * prior.log10_dnu_factor[1])}
-        unknown = set(names) - set(table)
-        if unknown:
-            raise ValueError(f"unknown parameters {sorted(unknown)}; choose from {PARAMS}")
-        names = tuple(n for n in PARAMS if n in names)              # always in stream order
-        return cls(names, tuple(table[n][0] for n in names), tuple(table[n][1] for n in names))
-
-    @property
-    def dim(self) -> int:
-        return len(self.names)
-
-    def _raw(self, theta):
-        """The unscaled coordinate of each inferred parameter, and its derivative, from θ (…, 5)."""
-        th = {n: theta[..., i] for i, n in enumerate(PARAMS)}
-        ln10 = jnp.log(10.0)
-        out, der = [], []
-        for n in self.names:
-            if n == "linewidth":
-                out.append(jnp.log10(th["frequency"] / th["linewidth"]))
-                der.append(-1.0 / (th["linewidth"] * ln10))
-            elif n == "shape":
-                s = jnp.clip(th["shape"], 1e-6, 1 - 1e-6)
-                out.append(jnp.log(s / (1 - s)))
-                der.append(1.0 / (s * (1 - s)))
-            else:
-                out.append(jnp.log10(th[n]))
-                der.append(1.0 / (th[n] * ln10))
-        return jnp.stack(out, -1), jnp.stack(der, -1)
-
-    def forward(self, theta):
-        """φ (…, d) from θ (…, 5) in ``stream.PARAMS`` order."""
-        raw, _ = self._raw(jnp.asarray(theta))
-        return (raw - jnp.asarray(self.centres)) / jnp.asarray(self.scales)
-
-    def log_jacobian(self, theta):
-        """log |∂φ/∂θ| of the inferred parameters (…,)."""
-        _, der = self._raw(jnp.asarray(theta))
-        return jnp.sum(jnp.log(jnp.abs(der)) - jnp.log(jnp.asarray(self.scales)), -1)
-
-    def inverse(self, phi) -> dict:
-        """The inferred parameters, by name, from φ (…, d) (the linewidth needs the frequency: inferred, always with it)."""
-        raw = jnp.asarray(phi) * jnp.asarray(self.scales) + jnp.asarray(self.centres)
-        r = {n: raw[..., i] for i, n in enumerate(self.names)}
-        out = {}
-        for n in self.names:
-            if n == "linewidth":
-                out[n] = 10 ** r["frequency"] / 10 ** r[n]
-            elif n == "shape":
-                out[n] = jax.nn.sigmoid(r[n])
-            else:
-                out[n] = 10 ** r[n]
-        return out
 
 
 @dataclass(frozen=True)

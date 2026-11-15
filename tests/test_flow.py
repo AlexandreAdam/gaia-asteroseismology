@@ -8,15 +8,13 @@ from jax.scipy.stats import multivariate_normal
 
 from gaia_asteroseismology.amortized.encoder import EncoderConfig
 from gaia_asteroseismology.amortized.flow import (
-    ONE_MODE,
-    TEMPLATE,
     FlowHead,
     HeadConfig,
-    ParameterSpace,
     flow_matching_loss,
     log_prob,
     sample,
 )
+from gaia_asteroseismology.amortized.parameters import ONE_MODE, TEMPLATE, ParameterSpace
 from gaia_asteroseismology.amortized.posterior import build_posterior
 from gaia_asteroseismology.amortized.stream import PARAMS, draw_stars, pack
 from gaia_asteroseismology.simulation.template_prior import TemplatePrior

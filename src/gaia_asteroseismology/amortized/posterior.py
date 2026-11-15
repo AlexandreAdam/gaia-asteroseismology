@@ -33,7 +33,8 @@ import jax.numpy as jnp
 
 from ..simulation.template_prior import TemplatePrior
 from .encoder import EncoderConfig, StarEncoder, n_parameters
-from .flow import FlowHead, HeadConfig, ParameterSpace, flow_matching_loss, log_prob, sample
+from .flow import FlowHead, HeadConfig, flow_matching_loss, log_prob, sample
+from .parameters import ParameterSpace
 
 
 class PosteriorModel(eqx.Module):
