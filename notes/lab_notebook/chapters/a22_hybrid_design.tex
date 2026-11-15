@@ -532,7 +532,7 @@ selection & learned by the population head & $\alpha(\Lambda)$ from injections \
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{The narrow tier on E3's set,} buildable now: start from E3's best-fit frequencies blurred to the head's
   accuracy, and compare the tier's posteriors, mode weights and evidences with E3's grids; its cost per star.
-\item \textbf{A scaling run towards $w_{\min}$:} a wider head trained longer, conditioned on $\lambda$, $\lambda$ drawn
+\item \textbf{A scaling run towards $w_{\min}$} (planned in Chapter~\ref{ch:a24_scaling}): a wider head trained longer, conditioned on $\lambda$, $\lambda$ drawn
   uniformly, with the second-order loss and the Tweedie hinge, on study 20's targets extended to $10^{-4}$: sample error and density
   error against width, the measured Lipschitz constant and the Tweedie check against noise level.
 \item \textbf{Energy against score:} the same network with a vector output, on study 20's targets: the curl of the

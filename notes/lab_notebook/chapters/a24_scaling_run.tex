@@ -1,0 +1,116 @@
+\chapter{The scaling run: how narrow can the head go? (study 24, planned)}\label{ch:a24_scaling}
+
+A plan, written before the run: the question, the design, what is measured, how the answer turns into decisions, what
+must be built first, and what it costs. Results will be added here when the run is done.
+
+\section{Why}\label{sec:a24_why}
+\emph{2026-11-15.} The head's narrowest posterior, $w_{\min}$, is a design input (Chapter~\ref{ch:a22_hybrid},
+Sec.~\ref{sec:a22_target}): it sets the noise floor, the steps, the exact tier's size and the catalogue's cost, which is
+flat below $10^{-3.5}$ at about \nwComputeFourTotal\ A100-hours for $10^8$ stars. What we know of the head comes from
+small, short trainings: width \dfWidth, \dfSteps\ steps, \dfTrainSeconds\,s on a laptop. Trained with $\lambda$ drawn
+uniformly, it reaches an efficiency of about one half at width $10^{-3}$ (A21), and study 23 showed that the rest of its
+error is the network's, not the solver's. We believe a larger head trained longer reaches $10^{-4}$. The scaling run
+tests that, and settles the choices left open on the way: the weight of the second-order Tweedie loss, cosine against
+VE at the narrow end, the training length, and the calibration of the head's accuracy against its width that the
+per-star rule needs (Sec.~\ref{sec:a22_is}).
+
+\section{The question}\label{sec:a24_question}
+For each configuration, the narrowest width it \emph{serves},
+\[
+w_{\rm reach}=\min\bigl\{w:\ \text{median efficiency }\varepsilon(w)\ge\varepsilon^*=\text{\nwCrossoverEss}\ \text{and}\
+\hat k<0.7\ \text{in at least 90\% of the conditions at }w\bigr\},
+\]
+the width below which a star would go to the exact tier by the rule of A22. Does $w_{\rm reach}$ reach $10^{-4}$, with which
+size, how much training, and which loss?
+
+\section{Design}\label{sec:a24_design}
+\paragraph{Targets.} Study 20's family (Gaussian, aliases, prior edge, banana, in three dimensions, densities exact),
+extended to narrower members: $\log_{10}w$ uniform on $[-4.5,-0.5]$ in training, so that $10^{-4}$ is inside the training
+range, not at its edge. Every SDE's smallest noise matched to $\sigma_0=10^{-5.5}$, a tenth of the narrowest width.
+Evaluation on fixed conditions: the four kinds at nine widths, $10^{-4.5}$ to $10^{-0.5}$ by half decades.
+
+\paragraph{Fixed in every run} (the decisions so far): the energy head of B11; conditioned on $\lambda$; $\lambda$ drawn
+uniformly in training; denoising score matching with the $\varepsilon$ weighting, four draws per condition, batches of
+256 conditions; Adam with warm-up, a cosine learning rate, gradient clipping and a moving average of the weights (study
+20's, without a new dependency).
+
+\paragraph{The grid.}
+\begin{center}\small
+\begin{tabular}{l l}
+\toprule
+axis & values \\
+\midrule
+SDE & cosine (the proposed default), VE (best at the narrow end with $t$ drawn uniformly) \\
+width $W$ (4 blocks) & 128, 256, 512 \\
+loss & first order; $+$ second-order Tweedie term and hinge with $\alpha=0.3$; with $\alpha=1$ \\
+training length & one run to $4\times10^5$ steps, evaluated at $10^4$, $3\times10^4$, $10^5$, $4\times10^5$ \\
+seeds & one; three for cosine at $W=512$ (each loss) \\
+\bottomrule
+\end{tabular}
+\end{center}
+$2\times3\times3=18$ configurations, plus six seeds: 24 runs, one array job. The training length is a curve from
+checkpoints, not separate runs.
+
+\section{What is measured}\label{sec:a24_metrics}
+At each checkpoint, on every condition, with the converged and the default solvers:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{total error:} sliced Wasserstein distance to exact samples, in true widths (fixed grid at 32 steps, the
+  stiffness grid at $c=0.25$, and 256 steps as the converged reference);
+\item \textbf{integration error:} each solver's distance to the 256-step solution from the same noise (study 23's
+  measure), to keep the network's error and the solver's apart;
+\item \textbf{density error $s$} (scatter of $\log q-\log p$ at exact points) and \textbf{efficiency} $\varepsilon$ (at the
+  head's own samples, 1000 per condition);
+\item \textbf{Pareto $\hat k$} of the importance weights (Pareto-smoothed importance sampling on the same 1000), and the
+  check of $\varepsilon\approx e^{-s^2}$;
+\item \textbf{Tweedie's bound:} at sampled points and noise levels, the largest eigenvalue of $\sigma_t^2\nabla_x^2E$, which
+  must not exceed 1; the share of violations and their size;
+\item \textbf{calibration:} the coverage of central 68\% and 95\% intervals per coordinate;
+\item \textbf{cost:} training seconds per step, and evaluations per sample of each solver.
+\end{itemize}
+
+\section{How the answer becomes decisions}\label{sec:a24_decisions_rule}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{$w_{\min}$:} the smallest $w_{\rm reach}$ among the configurations whose training cost scales to the
+  real head; $10^{-4}$ if reached, otherwise the narrowest reached, and the exact tier takes the rest (its cost at each
+  $w_{\min}$ is already known, A22).
+\item \textbf{The second-order loss:} kept, with the $\alpha$ that lowers the density error at the narrow end without
+  raising the sample error; dropped if neither $\alpha$ helps (one handle fewer).
+\item \textbf{The SDE:} cosine or VE, by $w_{\rm reach}$, then by evaluations per sample at equal accuracy; the code's
+  defaults (\code{time\_sampling="log\_snr"}, the SDE) change to the result.
+\item \textbf{Size and training length:} where the narrow-end metrics stop improving along width and along the checkpoint
+  curve; that sets the real head's starting size and the training budget of M10.4.
+\item \textbf{The triage's calibration:} the curves $s(w)$ and $\hat k(w)$ of the chosen configuration, which the per-star
+  rule (A22, B12) reads; and whether the log-normal relation holds as the head improves.
+\end{itemize}
+
+\section{What must be built first}\label{sec:a24_build}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The second-order loss and the Tweedie hinge} in \code{score\_matching\_loss}, as \code{HeadConfig} handles
+  (their weights; zero by default), with a test that both vanish for the reference Gaussian and that the hinge fires on an
+  energy made too sharp.
+\item \textbf{Pareto-smoothed importance sampling and $\hat k$}, a small function with tests on Gaussians of known ratio
+  (the $k=1-\sigma_q^2/\sigma_p^2$ of A22).
+\item \textbf{The study} \code{studies/\allowbreak{}24\_scaling\_run.py}: study 20's targets and training, extended; one
+  configuration per array index; checkpoints evaluated in the run; one results file per run (arrays only), and the head's
+  final weights; a laptop \code{--quick} that runs every stage at toy size and measures the seconds per step.
+\item \textbf{The run} through \code{gaia-seismo-jobs plan}: a task per configuration, one array, the bundle and its
+  summary for Alexandre (jobs, GPUs, hours, files on ceph). A one-task smoke run first, to measure the GPU's seconds per
+  step before the 24.
+\end{enumerate}
+
+\section{What it costs}\label{sec:a24_cost}
+On the laptop's CPU, study 20's head (width \dfWidth, first order) trains at about 22\,ms a step (\dfTrainSeconds\,s
+for \dfSteps\ steps).
+Width scales the cost about as $W^2$ (16 times at 512), the second-order term multiplies it by about five (a Hessian of
+$E$ in the loss, three dimensions), and $4\times10^5$ steps are fifty times study 20's: the large runs are out of reach on
+the laptop and are cluster work. On an A100 the head is small and the step is limited by latency more than arithmetic;
+taking 1--3\,ms a step at $W=512$ to first order, a run is 10--20 minutes, an hour or two with the second-order term, plus
+about 40 minutes of evaluation at the four checkpoints. Worst case, about 3 GPU-hours a run and 72 for the array;
+expected 20--30. The smoke run replaces these guesses with a measurement before the array is planned. On ceph: one
+results file of a few MB and one set of weights (about 17\,MB at $W=512$) per run, under 0.5\,GB in 48 files.
+
+\section{What it does not test}\label{sec:a24_limits}
+Three dimensions and exact summaries $z$: the real head infers five parameters from the encoder's summary, and the
+encoder's own error adds to the head's. That is the training loop's first experiment (M10.4, the one-mode slice against
+E3's grids). The targets are shaped like our posteriors but are not them; the narrowest real posteriors are coherent
+modes, whose basins of $1/T$ the exact tier handles whatever $w_{\min}$ is.
