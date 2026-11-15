@@ -18,6 +18,7 @@ from gaia_asteroseismology.amortized.score import (
     sample_ode,
     sample_sde,
     score_matching_loss,
+    stiffness_flow,
     time_grid,
 )
 from gaia_asteroseismology.amortized.sde import SDES, VP
@@ -96,6 +97,21 @@ def test_a_fresh_head_is_the_reference_gaussian(name):
     np.testing.assert_allclose(draws.std(0), np.sqrt(v), rtol=0.06)
 
 
+@pytest.mark.parametrize("name", sorted(SDES))
+def test_the_stiffness_grid_reproduces_the_reference_gaussian(name):
+    """Steps sized to the stiffness: a fresh head's samples and density are N(0, v I), as on the fixed grid."""
+    sde = SDES[name]()
+    head = EnergyHead(HeadConfig(sde=sde, width=32, blocks=2), 8, jax.random.PRNGKey(0))
+    z, v = jnp.ones(8), sde.data_scale**2
+    pts = jnp.sqrt(v) * jax.random.normal(jax.random.PRNGKey(1), (5, 3))
+    np.testing.assert_allclose(log_prob(head, pts, z, grid="stiffness", c=0.05),
+                               multivariate_normal.logpdf(pts, jnp.zeros(3), v * jnp.eye(3)), atol=0.05)
+    draws = np.asarray(sample_ode(head, z, jax.random.PRNGKey(2), 4000, grid="stiffness", c=0.05))
+    np.testing.assert_allclose(draws.std(0), np.sqrt(v), rtol=0.06)
+    _, _, steps = stiffness_flow(head, z, sde.prior_sample(jax.random.PRNGKey(3), (4, 3)), c=0.25)
+    assert np.all(np.asarray(steps) > 0) and np.all(np.asarray(steps) < 4000)
+
+
 def test_an_extra_score_moves_the_samples():
     head = EnergyHead(HeadConfig(width=32, blocks=2), 8, jax.random.PRNGKey(0))
     z = jnp.ones(8)
@@ -169,7 +185,13 @@ def test_the_posterior_model_trains_samples_and_scores(batch, names):
         draws = model.sample(batch, jax.random.PRNGKey(2), 7, steps=4, method=method)
         assert set(draws) == set(names) and all(v.shape == (6, 7) for v in draws.values())
         assert all(np.all(np.asarray(v) > 0) for v in draws.values())
+    draws = model.sample(batch, jax.random.PRNGKey(2), 7, grid="stiffness", c=1.0)
+    assert all(v.shape == (6, 7) and np.all(np.isfinite(np.asarray(v))) for v in draws.values())
     lq = model.log_prob(batch, np.repeat(batch["theta"][:, None], 3, 1), steps=4)
+    assert lq.shape == (6, 3) and np.isfinite(lq).all()
+    lq = model.log_prob(batch, np.repeat(batch["theta"][:, None], 3, 1), grid="stiffness", c=1.0)
     assert lq.shape == (6, 3) and np.isfinite(lq).all()
     with pytest.raises(ValueError):
         model.sample(batch, jax.random.PRNGKey(2), 7, method="langevin")
+    with pytest.raises(ValueError):
+        model.sample(batch, jax.random.PRNGKey(2), 7, method="sde", grid="stiffness")

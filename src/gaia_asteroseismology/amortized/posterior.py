@@ -34,7 +34,15 @@ import jax.numpy as jnp
 from ..simulation.template_prior import TemplatePrior
 from .encoder import EncoderConfig, StarEncoder, n_parameters
 from .parameters import ParameterSpace
-from .score import EnergyHead, HeadConfig, log_prob, sample_ode, sample_sde, score_matching_loss
+from .score import (
+    STIFFNESS_C,
+    EnergyHead,
+    HeadConfig,
+    log_prob,
+    sample_ode,
+    sample_sde,
+    score_matching_loss,
+)
 
 
 class PosteriorModel(eqx.Module):
@@ -49,25 +57,30 @@ class PosteriorModel(eqx.Module):
         return score_matching_loss(self.head, self.space.forward(batch["theta"]).astype(jnp.float32), z, key)
 
     def sample(self, batch: dict, key, n: int, steps: int = 32, method: str = "ode", extra_score=None,
-               grid: str = "log_snr") -> dict:
+               grid: str = "log_snr", c: float = STIFFNESS_C) -> dict:
         """n draws of the inferred parameters for every star of the batch, by name (B, n), in physical units.
 
         ``method``: "ode" (probability flow, Heun) or "sde" (reverse SDE, Euler–Maruyama); ``extra_score(x, t)`` is
-        added to the head's score (the same for every star: a change of prior).
+        added to the head's score (the same for every star: a change of prior). ``grid``: "log_snr" or "time" (fixed,
+        ``steps``), or "stiffness" (the ODE only: steps sized to the stiffness, ``c``).
         """
         if method not in ("ode", "sde"):
             raise ValueError("method must be 'ode' or 'sde'")
-        sampler = sample_ode if method == "ode" else sample_sde
+        if method == "sde" and grid == "stiffness":
+            raise ValueError("the stiffness grid is for the probability-flow ODE")
         z = self.encoder.encode(batch)
         keys = jax.random.split(key, z.shape[0])
-        phi = jax.vmap(lambda zi, ki: sampler(self.head, zi, ki, n, steps, extra_score, grid))(z, keys)
+        if method == "ode":
+            phi = jax.vmap(lambda zi, ki: sample_ode(self.head, zi, ki, n, steps, extra_score, grid, c))(z, keys)
+        else:
+            phi = jax.vmap(lambda zi, ki: sample_sde(self.head, zi, ki, n, steps, extra_score, grid))(z, keys)
         return self.space.inverse(phi)
 
-    def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr"):
+    def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C):
         """log q(θ | x) at θ (B, n, 5) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
         z = self.encoder.encode(batch)
         phi = self.space.forward(theta)
-        lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid))(phi, z)
+        lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid, c))(phi, z)
         return lq + self.space.log_jacobian(theta)
 
 

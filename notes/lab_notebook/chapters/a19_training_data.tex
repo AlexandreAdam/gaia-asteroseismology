@@ -271,7 +271,10 @@ reverse SDE with Euler--Maruyama; $s_{\rm extra}$ is the extra score (a change o
 \emph{The density}, needed for importance sampling (A18), integrates the probability-flow ODE forwards from $\phi$ with
 the change of variables, $\log q(\phi\mid z)=\log\mathcal N(x_T;0,s_T^2I)+\int_\epsilon^T\nabla\!\cdot(\dd x/\dd t)\,\dd t$,
 with $\nabla\!\cdot(\dd x/\dd t)=d\,f+\tfrac12g^2\,\mathrm{tr}\,\nabla_x^2E$ computed exactly (at most five dimensions).
-The $N$ steps are spaced uniformly in $\log(\mu_t/\sigma_t)$ by default, or in $t$. For VE and TSVE the two are the
+The $N$ steps are spaced uniformly in $\log(\mu_t/\sigma_t)$ by default, or in $t$; or, for the probability-flow
+ODE, each sample takes its own steps sized to the stiffness, $\Delta\lambda=c/\max(\rho,\tfrac14)$ with $\rho$ the norm of
+the drift's Jacobian in $\lambda$-time, exact from the energy's Hessian (\code{grid="stiffness"}, added 2026-11-15 after
+study 23, Chapter~\ref{ch:a23_solvers}: about half the evaluations at a given accuracy). For VE and TSVE the two are the
 same; for VP, cosine and the straight path, a first look at a toy problem says the log-SNR spacing is far more accurate
 at a given $N$, which is why it is the default (to be measured properly in the SDE study).
 
