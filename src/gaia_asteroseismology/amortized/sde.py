@@ -42,6 +42,7 @@ code                math        meaning
 ``scale``           s_t         standard deviation of the reference marginal, √(μ² v + σ²)
 ``epsilon``         ε           smallest time (the samplers stop there)
 ``T``               T           largest time
+``lam``             λ           log(μ/σ), the log signal-to-noise ratio
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A19, "The score head".
@@ -71,6 +72,21 @@ class SDE:
     def log_snr(self, t):
         """log(μ/σ), the noise level that every SDE shares (decreasing in t)."""
         return jnp.log(self.mu(t)) - jnp.log(self.sigma(t))
+
+    def time_at_log_snr(self, lam, iterations: int = 60):
+        """t where log(μ/σ) = λ, by bisection on [ε, T] (λ falls monotonically in t); λ outside the range clips."""
+        lam = jnp.asarray(lam, jnp.float32)
+
+        def step(_, bounds):
+            lo, hi = bounds
+            mid = 0.5 * (lo + hi)
+            above = self.log_snr(mid) > lam                         # mid is still too close to the data
+            return jnp.where(above, mid, lo), jnp.where(above, hi, mid)
+
+        lo = jnp.full_like(lam, self.epsilon)
+        hi = jnp.full_like(lam, self.T)
+        lo, hi = jax.lax.fori_loop(0, iterations, step, (lo, hi))
+        return 0.5 * (lo + hi)
 
     def f(self, t):
         return jax.grad(lambda s: jnp.log(self.mu(s)))(jnp.asarray(t, jnp.float32))
@@ -134,7 +150,8 @@ class Cosine(SDE):
         return jnp.cos(a * (t + self.offset)) / jnp.cos(a * self.offset)
 
     def sigma(self, t):
-        return jnp.sqrt(1 - self.mu(t) ** 2)
+        a = 0.5 * jnp.pi / (1 + self.offset)                       # 1 − μ², without cancellation near t = 0
+        return jnp.sqrt(jnp.sin(a * (t + 2 * self.offset)) * jnp.sin(a * t)) / jnp.cos(a * self.offset)
 
 
 @dataclass(frozen=True)

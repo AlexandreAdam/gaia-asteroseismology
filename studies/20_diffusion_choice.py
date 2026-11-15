@@ -1,0 +1,516 @@
+"""
+Study 20: which diffusion makes the score head's probability-flow ODE accurate in few steps (M10.4; lab notebook A20).
+
+Stage A of the SDE comparison, on the laptop, with targets whose densities are exact. One conditional head learns a
+family p(φ | z) in three dimensions shaped like our posteriors (z says which member):
+
+  gauss    N(m, diag s²), with widths s = w (10, 1, 3), capped at 0.5: broad in amplitude, narrow in frequency
+  alias    two such modes separated along the frequency axis (δ from 0.05 to 0.3), weights a and 1 − a
+  edge     the amplitude cut at the prior edge φ₀ = −1, the centre within a couple of widths of it
+  banana   φ₂ bent by the amplitude, φ₂ = m₂ + s₂ (ξ₂ + β (ξ₀² − 1)): the A–Q banana
+
+with log₁₀ w uniform on [−3, −0.5] (the narrowest, 10⁻³, is a frequency posterior at high signal-to-noise).
+
+  models     for each SDE (VE, VP, cosine, straight, TSVE) × how training draws t (uniform in t, in log-SNR): a head
+             (width 128, 4 blocks) trained by denoising score matching. Every SDE's smallest noise level is set to
+             the same σ₀ = 10⁻⁴, a tenth of the narrowest width, so they are compared on equal terms.
+  evaluate   on 24 fixed conditions (4 kinds × 6 widths), against exact samples and densities:
+               samples, probability-flow ODE, steps uniform in log-SNR, N = 8, 16, 32, 64, and uniform in t at N = 32;
+               the reverse SDE at N = 256: mean and spread errors and a sliced Wasserstein distance, all in units
+               of the true widths; the alias weights; the mass leaking past the edge;
+               densities: log q − log p at exact points (median and spread), and the effective sample size of the
+               importance weights p/q at the model's own samples, per N;
+               the straightness of the ODE paths (chord / length).
+
+Cache: data/diffusion_choice.pkl, one entry per model, so an interrupted run resumes (--rerun starts over; --quick:
+a few hundred training steps and no cache, to check that it runs). Figures k01 (each SDE's samples on each kind),
+k02 (errors against N), k03 (errors against width at N = 32); the table ``notes/tables/diffusion_choice.tex``; the
+numbers ``df…``.
+
+Usage: ``python studies/20_diffusion_choice.py`` (about an hour on a laptop: 10 models, a few minutes each).
+"""
+from __future__ import annotations
+
+import dataclasses
+import pickle
+import sys
+import time
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import matplotlib.pyplot as plt
+import numpy as np
+import study_support as support
+from jax.scipy.special import log_ndtr
+from jax.scipy.stats import norm
+
+from gaia_asteroseismology.amortized.score import (
+    EnergyHead,
+    HeadConfig,
+    log_prob,
+    probability_flow,
+    sample_ode,
+    sample_sde,
+    score_matching_loss,
+    time_grid,
+)
+from gaia_asteroseismology.amortized.sde import SDES
+
+F32 = jnp.float32
+CACHE = support.DATA / "diffusion_choice.pkl"
+QUICK = "--quick" in sys.argv
+
+# the targets
+KINDS = ("gauss", "alias", "edge", "banana")
+PLANES = {"gauss": (0, 1), "alias": (0, 1), "edge": (0, 1), "banana": (0, 2)}
+D = 3
+LOG_WIDTH = (-3.0, -0.5)
+STRETCH = np.array([10.0, 1.0, 3.0], np.float32)
+MAX_SCALE = 0.5
+Z_DIM = len(KINDS) + 1 + D + 2
+
+# the models
+SIGMA_ZERO = 1e-4
+TIME_SAMPLING = ("time", "log_snr")
+SEEDS = (0,)
+WIDTH, BLOCKS = 128, 4
+STEPS = 300 if QUICK else 8000
+BATCH, LR, WARMUP, CLIP, EMA = 256, 1e-3, 200, 1.0, 0.999
+
+# the evaluation
+WIDTHS = (-3.0, -2.5, -2.0, -1.5, -1.0, -0.5)
+GALLERY_WIDTH = -1.5
+CENTRE, EXTRA = (0.2, -0.3, 0.1), (0.8, 0.3)
+N_STEPS = (8, 16, 32) if QUICK else (8, 16, 32, 64)
+N_REFERENCE = 32
+SDE_STEPS = 64 if QUICK else 256
+N_SAMPLES, N_DENSITY, N_EXACT, N_PROJECTIONS = 1000, 200, 20000, 64
+
+NAMES = {"ve": "VE", "vp": "VP", "cosine": "cosine", "straight": "straight", "tsve": "TSVE"}
+SDE_COLORS = dict(zip(SDES, support.COLORS))
+STYLES = {"time": "--", "log_snr": "-"}
+
+
+# ---------------------------------------------------------------------------------------------------- targets
+
+def matched(name: str, sigma_zero: float = SIGMA_ZERO):
+    """The SDE ``name`` with its smallest noise level σ(ε) = σ₀ (VE, TSVE through σ_min, the others through ε)."""
+    sde = SDES[name]()
+    if name in ("ve", "tsve"):
+        return dataclasses.replace(sde, sigma_min=sigma_zero)
+    lo, hi = np.log(1e-12), np.log(0.5)
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if float(sde.sigma(jnp.float32(np.exp(mid)))) < sigma_zero else (lo, mid)
+    return dataclasses.replace(sde, epsilon=float(np.exp(0.5 * (lo + hi))))
+
+
+def scales(logw):
+    return jnp.minimum(10.0 ** jnp.asarray(logw, F32)[..., None] * STRETCH, MAX_SCALE).astype(F32)
+
+
+def members(kind, logw, m, e):
+    """The parameters of each member: centre (after the edge's shift), widths, alias shift and weight, bend."""
+    s = scales(logw)
+    m0 = jnp.where(kind == 2, -1.0 + (-0.5 + 2.5 * e[..., 0]) * s[..., 0], m[..., 0])
+    m = jnp.concatenate([m0[..., None], m[..., 1:]], -1)
+    delta = jnp.sign(e[..., 0] - 0.5) * (0.05 + 0.25 * jnp.abs(2 * e[..., 0] - 1))
+    weight = 0.5 + 0.45 * e[..., 1]
+    beta = 0.5 + 1.5 * e[..., 0]
+    return m, s, delta, weight, beta
+
+
+def condition_vector(kind, logw, m, e):
+    m_eff = members(kind, logw, m, e)[0]
+    centre = (np.mean(LOG_WIDTH), 0.5 * (LOG_WIDTH[1] - LOG_WIDTH[0]))
+    return jnp.concatenate([jax.nn.one_hot(kind, len(KINDS), dtype=F32), ((logw - centre[0]) / centre[1])[..., None],
+                            m_eff, e], -1).astype(F32)
+
+
+def draw_conditions(key, n):
+    k1, k2, k3, k4 = jax.random.split(key, 4)
+    kind = jax.random.randint(k1, (n,), 0, len(KINDS))
+    logw = jax.random.uniform(k2, (n,), F32, *LOG_WIDTH)
+    m = jax.random.uniform(k3, (n, D), F32, -0.7, 0.7)
+    e = jax.random.uniform(k4, (n, 2), F32)
+    return kind, logw, m, e
+
+
+def sample_targets(key, kind, logw, m, e):
+    """One exact draw per condition (…, D)."""
+    m, s, delta, weight, beta = members(kind, logw, m, e)
+    k1, k2, k3 = jax.random.split(key, 3)
+    xi = jax.random.normal(k1, s.shape, F32)
+    gauss = m + s * xi
+    second = jax.random.uniform(k2, kind.shape) > weight
+    alias = gauss.at[..., 1].add(jnp.where(second, delta, 0.0))
+    lower = (-1.0 - m[..., 0]) / s[..., 0]
+    edge = gauss.at[..., 0].set(m[..., 0] + s[..., 0] * jax.random.truncated_normal(k3, lower, jnp.inf, kind.shape, F32))
+    banana = gauss.at[..., 2].set(m[..., 2] + s[..., 2] * (xi[..., 2] + beta * (xi[..., 0] ** 2 - 1)))
+    choice = jnp.stack([gauss, alias, edge, banana])
+    return jnp.take_along_axis(choice, kind[None, ..., None].astype(int) * jnp.ones((1, 1, D), int), 0)[0]
+
+
+def log_target(x, kind, logw, m, e):
+    """log p(x | z) for one condition at points x (n, D)."""
+    m, s, delta, weight, beta = members(kind, logw, m, e)
+    log_s = jnp.sum(jnp.log(s))
+
+    def gaussian(centre):
+        return jnp.sum(norm.logpdf((x - centre) / s), -1) - log_s
+
+    gauss = gaussian(m)
+    alias = jnp.logaddexp(jnp.log(weight) + gauss, jnp.log1p(-weight) + gaussian(m.at[1].add(delta)))
+    edge = jnp.where(x[:, 0] >= -1.0, gauss - log_ndtr((m[0] + 1.0) / s[0]), -jnp.inf)
+    xi0 = (x[:, 0] - m[0]) / s[0]
+    xi2 = (x[:, 2] - m[2]) / s[2] - beta * (xi0**2 - 1)
+    banana = (norm.logpdf(xi0) + norm.logpdf((x[:, 1] - m[1]) / s[1]) + norm.logpdf(xi2)) - log_s
+    return jnp.stack([gauss, alias, edge, banana])[kind]
+
+
+def test_conditions():
+    """The 24 fixed conditions of the evaluation: every kind at every width, one centre and one set of extras."""
+    kind = np.repeat(np.arange(len(KINDS)), len(WIDTHS))
+    logw = np.tile(np.array(WIDTHS, np.float32), len(KINDS))
+    m = np.tile(np.array(CENTRE, np.float32), (len(kind), 1))
+    e = np.tile(np.array(EXTRA, np.float32), (len(kind), 1))
+    return jnp.asarray(kind), jnp.asarray(logw), jnp.asarray(m), jnp.asarray(e)
+
+
+def exact_samples(conditions, n=N_EXACT, seed=20):
+    kind, logw, m, e = conditions
+    rep = [jnp.repeat(a[:, None], n, 1) for a in (kind, logw)] + [jnp.repeat(a[:, None], n, 1) for a in (m, e)]
+    return np.asarray(sample_targets(jax.random.PRNGKey(seed), *rep))
+
+
+# ---------------------------------------------------------------------------------------------------- training
+
+def _adam(params, grads, state, i, lr):
+    m, v = state
+    m = jax.tree.map(lambda m, g: 0.9 * m + 0.1 * g, m, grads)
+    v = jax.tree.map(lambda v, g: 0.999 * v + 0.001 * g * g, v, grads)
+    update = jax.tree.map(lambda m, v: -lr * (m / (1 - 0.9**i)) / (jnp.sqrt(v / (1 - 0.999**i)) + 1e-8), m, v)
+    return eqx.apply_updates(params, update), (m, v)
+
+
+def learning_rate(i):
+    warm = jnp.minimum(i / WARMUP, 1.0)
+    progress = jnp.clip((i - WARMUP) / max(STEPS - WARMUP, 1), 0.0, 1.0)
+    return LR * warm * (0.01 + 0.99 * 0.5 * (1 + jnp.cos(jnp.pi * progress)))
+
+
+def train(name: str, time_sampling: str, seed: int):
+    """A head for the SDE ``name``, trained STEPS steps; the EMA of its weights, and the seconds it took."""
+    config = HeadConfig(parameters=("amplitude", "frequency", "linewidth"), sde=matched(name), width=WIDTH,
+                        blocks=BLOCKS, time_sampling=time_sampling)
+    head = EnergyHead(config, Z_DIM, jax.random.PRNGKey(seed))
+    params, static = eqx.partition(head, eqx.is_inexact_array)
+    state = (jax.tree.map(jnp.zeros_like, params), jax.tree.map(jnp.zeros_like, params))
+    ema = params
+
+    @jax.jit
+    def step(params, state, ema, key, i):
+        k1, k2, k3 = jax.random.split(key, 3)
+        cond = draw_conditions(k1, BATCH)
+        phi = sample_targets(k2, *cond)
+        loss, grads = jax.value_and_grad(lambda p: score_matching_loss(eqx.combine(p, static), phi,
+                                                                       condition_vector(*cond), k3))(params)
+        norm_ = jnp.sqrt(sum(jnp.sum(g**2) for g in jax.tree.leaves(grads)))
+        grads = jax.tree.map(lambda g: g * jnp.minimum(1.0, CLIP / (norm_ + 1e-12)), grads)
+        params, state = _adam(params, grads, state, i, learning_rate(i))
+        ema = jax.tree.map(lambda a, b: EMA * a + (1 - EMA) * b, ema, params)
+        return params, state, ema, loss
+
+    key = jax.random.PRNGKey(1000 + seed)
+    start, losses = time.time(), []
+    for i in range(1, STEPS + 1):
+        key, k = jax.random.split(key)
+        params, state, ema, loss = step(params, state, ema, k, jnp.asarray(i, F32))
+        if i % 100 == 0:
+            losses.append(float(loss))
+    jax.block_until_ready(ema)
+    return eqx.combine(ema, static), time.time() - start, np.array(losses)
+
+
+# ---------------------------------------------------------------------------------------------------- evaluation
+
+@eqx.filter_jit
+def _samples_ode(head, Z, key, n, steps, grid):
+    keys = jax.random.split(key, Z.shape[0])
+    return jax.vmap(lambda z, k: sample_ode(head, z, k, n, steps, None, grid))(Z, keys)
+
+
+@eqx.filter_jit
+def _samples_sde(head, Z, key, n, steps):
+    keys = jax.random.split(key, Z.shape[0])
+    return jax.vmap(lambda z, k: sample_sde(head, z, k, n, steps, None, "log_snr"))(Z, keys)
+
+
+@eqx.filter_jit
+def _log_q(head, Z, X, steps, grid):
+    return jax.vmap(lambda z, x: log_prob(head, x, z, steps, grid))(Z, X)
+
+
+@eqx.filter_jit
+def _straightness(head, Z, key, n, steps):
+    """chord / path length of the probability-flow paths from noise to data, per condition (median over paths)."""
+    sde = head.sde
+    ts = time_grid(sde, steps, "log_snr")
+
+    def one(z, k):
+        v = jax.vmap(lambda x, t: probability_flow(head, x, t, z), in_axes=(0, None))
+
+        def step(carry, pair):
+            x, length = carry
+            t0, t1 = pair
+            dt = t1 - t0
+            k1 = v(x, t0)
+            new = x + dt * (k1 + v(x + dt * k1, t1)) / 2
+            return (new, length + jnp.linalg.norm(new - x, axis=-1)), None
+
+        x0 = sde.prior_sample(k, (n, D))
+        (x1, length), _ = jax.lax.scan(step, (x0, jnp.zeros(n, F32)), (ts[:-1], ts[1:]))
+        return jnp.median(jnp.linalg.norm(x1 - x0, axis=-1) / length)
+
+    return jax.vmap(one)(Z, jax.random.split(key, Z.shape[0]))
+
+
+def sample_metrics(x, exact, conditions, projections):
+    """Errors of samples x (C, n, D) against exact samples (C, n_exact, D), in units of the true widths."""
+    kind, logw, m, e = (np.asarray(a) for a in conditions)
+    mean, std = exact.mean(1, keepdims=True), exact.std(1, keepdims=True)
+    xw, ew = (x - mean) / std, (exact - mean) / std
+    levels = (np.arange(x.shape[1]) + 0.5) / x.shape[1]
+    sliced = np.array([np.mean([np.mean(np.abs(np.quantile(a @ p, levels) - np.quantile(b @ p, levels)))
+                                for p in projections]) for a, b in zip(xw, ew)])
+    m_eff, _, delta, weight, _ = (np.asarray(v) for v in members(*conditions))
+    split = m_eff[:, 1] + delta / 2
+    upper = np.where(delta > 0, x[..., 1] > split[:, None], x[..., 1] < split[:, None])
+    alias_error = np.where(kind == 1, np.abs(upper.mean(1) - (1 - weight)), np.nan)
+    leak = np.where(kind == 2, (x[..., 0] < -1.0).mean(1), np.nan)
+    return {"mean": np.abs(xw.mean(1)).max(-1), "spread": np.abs(xw.std(1) - 1).max(-1), "sliced": sliced,
+            "alias": alias_error, "leak": leak}
+
+
+def density_metrics(lq, lp):
+    """log q − log p at exact points: its median (a bias) and its spread (what the importance weights feel)."""
+    return {"median": np.median(lq - lp, -1), "scatter": np.std(lq - lp, -1)}
+
+
+def ess_fraction(lq, lp):
+    """The effective sample size of the weights p/q at the model's own samples, as a fraction of their number."""
+    logw = np.where(np.isfinite(lp), lp - lq, -np.inf)
+    logw = logw - logw.max(-1, keepdims=True)
+    w = np.exp(logw)
+    return w.sum(-1) ** 2 / (w.shape[-1] * (w**2).sum(-1))
+
+
+def evaluate(head, conditions, exact):
+    Z = condition_vector(*conditions)
+    rng = np.random.default_rng(7)
+    projections = rng.normal(size=(N_PROJECTIONS, D))
+    projections /= np.linalg.norm(projections, axis=1, keepdims=True)
+    lp_exact_points = exact[:, :N_DENSITY]
+    lp_exact = np.asarray(jax.vmap(log_target)(jnp.asarray(lp_exact_points), *conditions))
+    out = {"ode": {}, "density": {}, "ess": {}}
+    for grid, steps_list in (("log_snr", N_STEPS), ("time", (N_REFERENCE,))):
+        for n_steps in steps_list:
+            x = np.asarray(_samples_ode(head, Z, jax.random.PRNGKey(n_steps), N_SAMPLES, n_steps, grid))
+            out["ode"][grid, n_steps] = sample_metrics(x, exact, conditions, projections)
+            if grid == "log_snr" and n_steps == N_REFERENCE:
+                gallery = WIDTHS.index(GALLERY_WIDTH)
+                out["gallery"] = x[gallery::len(WIDTHS)]
+            lq = np.asarray(_log_q(head, Z, jnp.asarray(lp_exact_points), n_steps, grid))
+            out["density"][grid, n_steps] = density_metrics(lq, lp_exact)
+            own = jnp.asarray(x[:, :N_DENSITY])
+            lq_own = np.asarray(_log_q(head, Z, own, n_steps, grid))
+            lp_own = np.asarray(jax.vmap(log_target)(own, *conditions))
+            out["ess"][grid, n_steps] = ess_fraction(lq_own, lp_own)
+    x = np.asarray(_samples_sde(head, Z, jax.random.PRNGKey(99), N_SAMPLES, SDE_STEPS))
+    out["sde"] = sample_metrics(x, exact, conditions, projections)
+    out["straightness"] = np.asarray(_straightness(head, Z, jax.random.PRNGKey(5), N_DENSITY, 64))
+    return out
+
+
+def run():
+    results = pickle.loads(CACHE.read_bytes()) if CACHE.exists() and "--rerun" not in sys.argv and not QUICK else {}
+    conditions = test_conditions()
+    exact = exact_samples(conditions)
+    for name in SDES:
+        for sampling in TIME_SAMPLING:
+            for seed in SEEDS:
+                key = f"{name}/{sampling}/{seed}"
+                if key in results:
+                    continue
+                head, seconds, losses = train(name, sampling, seed)
+                result = evaluate(head, conditions, exact)
+                result.update({"seconds": seconds, "losses": losses, "epsilon": float(head.sde.epsilon)})
+                results[key] = result
+                print(f"{key:24s} trained in {seconds:6.0f} s; at N = {N_REFERENCE}: sliced "
+                      f"{np.median(result['ode']['log_snr', N_REFERENCE]['sliced']):.3f}, density scatter "
+                      f"{np.median(result['density']['log_snr', N_REFERENCE]['scatter']):.3f}, ESS "
+                      f"{np.median(result['ess']['log_snr', N_REFERENCE]):.2f}", flush=True)
+                if not QUICK:
+                    CACHE.write_bytes(pickle.dumps(results))
+    return results, conditions, exact
+
+
+# ---------------------------------------------------------------------------------------------------- reports
+
+def median_over_seeds(results, name, sampling, get):
+    vals = [get(results[f"{name}/{sampling}/{s}"]) for s in SEEDS if f"{name}/{sampling}/{s}" in results]
+    return np.median(np.stack(vals), 0)
+
+
+def figure_gallery(results, conditions, exact):
+    gallery = WIDTHS.index(GALLERY_WIDTH)
+    fig, axes = plt.subplots(len(SDES), len(KINDS), figsize=(11, 2.4 * len(SDES)), sharex="col", sharey="col")
+    for i, name in enumerate(SDES):
+        x = results[f"{name}/log_snr/{SEEDS[0]}"]["gallery"]
+        for j, kind in enumerate(KINDS):
+            a, b = PLANES[kind]
+            ax = axes[i, j]
+            ex = exact[j * len(WIDTHS) + gallery]
+            ax.scatter(ex[:2000, a], ex[:2000, b], s=1, color=support.COLORS[6], alpha=0.4, rasterized=True)
+            ax.scatter(x[j, :, a], x[j, :, b], s=1, color=SDE_COLORS[name], alpha=0.6, rasterized=True)
+            if kind == "edge":
+                ax.axvline(-1, color="k", lw=0.6)
+            if i == 0:
+                ax.set_title(kind)
+            if j == 0:
+                ax.set_ylabel(f"{NAMES[name]}\n" + rf"$\phi_{b}$")
+            if i == len(SDES) - 1:
+                ax.set_xlabel(rf"$\phi_{a}$")
+    fig.tight_layout()
+    fig.savefig(support.FIGURES / "k01_diffusion_gallery.pdf")
+    plt.close(fig)
+
+
+PANELS = [("sliced Wasserstein [widths]", lambda r, g, n: r["ode"][g, n]["sliced"], "log"),
+          (r"scatter of $\log q-\log p$ [nat]", lambda r, g, n: r["density"][g, n]["scatter"], "log"),
+          ("ESS fraction of $p/q$", lambda r, g, n: r["ess"][g, n], "linear")]
+
+
+def figure_against_steps(results):
+    fig, axes = plt.subplots(1, len(PANELS), figsize=(12, 3.6))
+    for ax, (label, get, scale) in zip(axes, PANELS):
+        for name in SDES:
+            for sampling in TIME_SAMPLING:
+                y = [np.median(median_over_seeds(results, name, sampling, lambda r, n=n, get=get: get(r, "log_snr", n)))
+                     for n in N_STEPS]
+                ax.plot(N_STEPS, y, STYLES[sampling], color=SDE_COLORS[name], marker="o", ms=3,
+                        label=NAMES[name] if sampling == "log_snr" else None)
+                y_time = np.median(median_over_seeds(results, name, sampling, lambda r, get=get: get(r, "time", N_REFERENCE)))
+                ax.plot([N_REFERENCE], [y_time], "x", color=SDE_COLORS[name], ms=5)
+        ax.set_xscale("log", base=2)
+        ax.set_yscale(scale)
+        ax.set_xlabel("steps $N$")
+        ax.set_ylabel(label)
+    axes[0].legend(frameon=False)
+    axes[-1].plot([], [], "k-", label="trained uniform in log-SNR")
+    axes[-1].plot([], [], "k--", label="trained uniform in $t$")
+    axes[-1].plot([], [], "kx", label="steps uniform in $t$")
+    axes[-1].legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(support.FIGURES / "k02_diffusion_steps.pdf")
+    plt.close(fig)
+
+
+def figure_against_width(results):
+    fig, axes = plt.subplots(1, len(PANELS), figsize=(12, 3.6))
+    for ax, (label, get, scale) in zip(axes, PANELS):
+        for name in SDES:
+            for sampling in TIME_SAMPLING:
+                per = median_over_seeds(results, name, sampling, lambda r, get=get: get(r, "log_snr", N_REFERENCE))
+                y = np.median(per.reshape(len(KINDS), len(WIDTHS)), 0)
+                ax.plot(10.0 ** np.array(WIDTHS), y, STYLES[sampling], color=SDE_COLORS[name], marker="o", ms=3,
+                        label=NAMES[name] if sampling == "log_snr" else None)
+        ax.set_xscale("log")
+        ax.set_yscale(scale)
+        ax.set_xlabel("width $w$ (frequency axis)")
+        ax.set_ylabel(label)
+    axes[0].legend(frameon=False)
+    fig.suptitle(f"$N={N_REFERENCE}$, steps uniform in log-SNR", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(support.FIGURES / "k03_diffusion_widths.pdf")
+    plt.close(fig)
+
+
+def summary_rows(results):
+    rows = []
+    for name in SDES:
+        for sampling in TIME_SAMPLING:
+            def med(get, name=name, sampling=sampling):
+                return float(np.nanmedian(median_over_seeds(results, name, sampling, get)))
+            rows.append({
+                "name": name, "sampling": sampling,
+                "seconds": med(lambda r: np.array(r["seconds"])),
+                "sliced": med(lambda r: r["ode"]["log_snr", N_REFERENCE]["sliced"]),
+                "sliced_time": med(lambda r: r["ode"]["time", N_REFERENCE]["sliced"]),
+                "sliced_sde": med(lambda r: r["sde"]["sliced"]),
+                "scatter": med(lambda r: r["density"]["log_snr", N_REFERENCE]["scatter"]),
+                "bias": med(lambda r: r["density"]["log_snr", N_REFERENCE]["median"]),
+                "ess": med(lambda r: r["ess"]["log_snr", N_REFERENCE]),
+                "alias": med(lambda r: r["ode"]["log_snr", N_REFERENCE]["alias"]),
+                "leak": med(lambda r: r["ode"]["log_snr", N_REFERENCE]["leak"]),
+                "straight": med(lambda r: r["straightness"]),
+                "scatter_by_n": [med(lambda r, n=n: r["density"]["log_snr", n]["scatter"]) for n in N_STEPS],
+            })
+    return rows
+
+
+def table(rows):
+    lines = [r"\begin{tabular}{l l r r r r r r r r r r}", r"\toprule",
+             r"SDE & $t$ drawn & train [s] & SW & SW, $t$ grid & SW, SDE & scatter & bias & ESS & alias & leak "
+             r"& straight \\", r"\midrule"]
+    for r in rows:
+        lines.append(f"{NAMES[r['name']]} & {'log-SNR' if r['sampling'] == 'log_snr' else '$t$'} & "
+                     f"{r['seconds']:.0f} & {r['sliced']:.3f} & {r['sliced_time']:.3f} & {r['sliced_sde']:.3f} & "
+                     f"{r['scatter']:.3f} & {r['bias']:+.3f} & {r['ess']:.2f} & {r['alias']:.3f} & "
+                     f"{r['leak']:.3f} & {r['straight']:.2f} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "diffusion_choice.tex").write_text("\n".join(lines) + "\n")
+
+
+def numbers(rows, results):
+    best = min(rows, key=lambda r: r["scatter"])
+    good = [n for n, s in zip(N_STEPS, best["scatter_by_n"]) if s < 0.1]
+    num = {
+        "dfModels": str(len(results)),
+        "dfSteps": f"{STEPS:,}".replace(",", "\\,"),
+        "dfBatch": str(BATCH),
+        "dfWidth": str(WIDTH),
+        "dfConditions": str(len(KINDS) * len(WIDTHS)),
+        "dfSigmaZero": support.sci(SIGMA_ZERO, 0),
+        "dfWidthMin": f"{10 ** LOG_WIDTH[0]:g}",
+        "dfReferenceSteps": str(N_REFERENCE),
+        "dfSdeSteps": str(SDE_STEPS),
+        "dfTrainSeconds": f"{np.median([r['seconds'] for r in rows]):.0f}",
+        "dfBest": f"{NAMES[best['name']]}, trained uniform in {'log-SNR' if best['sampling'] == 'log_snr' else '$t$'}",
+        "dfBestSliced": f"{best['sliced']:.3f}",
+        "dfBestScatter": f"{best['scatter']:.3f}",
+        "dfBestEss": f"{100 * best['ess']:.0f}",
+        "dfBestStepsTenth": str(good[0]) if good else f"more than {N_STEPS[-1]}",
+    }
+    support.replace_numbers("df", num)
+    return num
+
+
+def main():
+    support.apply_style()
+    results, conditions, exact = run()
+    if QUICK:
+        print("quick run: no figures, table or numbers")
+        return
+    figure_gallery(results, conditions, exact)
+    figure_against_steps(results)
+    figure_against_width(results)
+    rows = summary_rows(results)
+    table(rows)
+    for k, v in numbers(rows, results).items():
+        print(f"{k:20s} {v}")
+
+
+if __name__ == "__main__":
+    main()

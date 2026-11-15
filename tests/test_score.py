@@ -1,4 +1,6 @@
 """The diffusions, the score head and the posterior model (M10.4): SDEs, energy, loss, samplers, density."""
+import dataclasses
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -33,6 +35,22 @@ def test_drift_and_diffusion_follow_from_the_marginals(name):
     assert np.all(np.asarray(jax.vmap(sde.g2)(ts)) > 0)
     assert np.all(np.diff(np.asarray(jax.vmap(sde.log_snr)(ts))) < 0)
     assert abs(float(sde.mu(sde.epsilon)) - 1) < 2e-3 and float(sde.sigma(sde.epsilon)) < 3e-3
+
+
+@pytest.mark.parametrize("name", sorted(SDES))
+def test_the_log_snr_inverts_even_close_to_the_data(name):
+    sde = dataclasses.replace(SDES[name](), epsilon=1e-7) if name in ("vp", "cosine") else SDES[name]()
+    ts = jnp.concatenate([jnp.geomspace(max(sde.epsilon, 1e-7) * 2, 1e-2, 10), jnp.linspace(0.05, sde.T - 1e-3, 10)])
+    back = sde.time_at_log_snr(jax.vmap(sde.log_snr)(ts))
+    np.testing.assert_allclose(back, ts, rtol=1e-3, atol=1e-6)
+
+
+def test_training_times_can_be_drawn_uniform_in_log_snr():
+    head = EnergyHead(HeadConfig(width=16, blocks=1, time_sampling="log_snr"), 2, jax.random.PRNGKey(0))
+    loss = score_matching_loss(head, jnp.zeros((8, 3)), jnp.zeros((8, 2)), jax.random.PRNGKey(1))
+    assert np.isfinite(loss)
+    with pytest.raises(ValueError):
+        HeadConfig(time_sampling="edm")
 
 
 @pytest.mark.parametrize("name", sorted(SDES))

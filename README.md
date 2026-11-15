@@ -80,6 +80,7 @@ Run the steps in order from the repo root:
 | `python studies/11_drift_terms.py [--rerun]` | d01: per-star drift basis on study 07's drift doses; cache `data/drift_terms.pkl` | ~20 min on 18 cores |
 | `python studies/10_blend_terms.py [--rerun]` | b01: blend columns never, for flagged stars, or for every star (M5 Q4); cache `data/blend_terms.pkl` | ~30 min on 18 cores |
 | `python studies/19_training_data.py` | t01–t02: the epoch library's splits on the sky (held-out lunes), transits and rows per star, the training stars and prior; `notes/tables/encoder_sizes.tex` | ~1 min |
+| `python studies/20_diffusion_choice.py` | k01–k03: the score head under each SDE and training-time sampling, on targets with exact densities shaped like our posteriors (narrow, aliased, at the prior edge, bent): sample and density errors and importance-sampling ESS against steps and width; `notes/tables/diffusion_choice.tex` (`--quick` checks that it runs) | ~1 h |
 | `python studies/09_noise_model.py [--rerun]` | n01: error-scale and outlier doses of study 07 with the M5 noise model; cache `data/noise_model.pkl` | ~1 h on 18 cores |
 | `python studies/08_likelihood_cost.py` | l01: cost of one likelihood evaluation and of the two-stage evaluation per star | ~5 s |
 | `python studies/07_misspecification.py [--rerun]` | q01–q09: misspecification and systematics (11 sets, 20 dose levels); cache `data/misspecification.pkl` | ~17 min on 18 cores |

@@ -21,7 +21,9 @@ lets the score grow as 1/σ near the data, where a narrow posterior needs it.
 
     L = E_{t ~ U(ε,T), ε ~ N(0,I), (φ, z)} ‖σ_t s(μ_t φ + σ_t ε, t, z) + ε‖²,
 
-with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Training
+with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. t is drawn
+uniform in t or uniform in log(μ/σ) (``time_sampling``); with the ε weighting, the second spends more of the
+training on the low-noise end, where narrow posteriors are resolved. Training
 differentiates the score, so the gradient goes through ∇ₓ E (double back-propagation).
 
 **Sampling** starts from N(0, s_T² I) and integrates from T to ε in N steps, either the probability-flow ODE with
@@ -45,7 +47,7 @@ added back; LN and a linear map to one output, initialized at zero. Float32. The
 c when the hyperprior exists (A18).
 
 **Handles** (``HeadConfig``): the inferred parameters, the SDE, width W, blocks R, MLP ratio r, time frequencies,
-draws per star K; the number of steps N and their grid are chosen when sampling.
+draws per star K, how training draws t; the number of steps N and their grid are chosen when sampling.
 
 Symbols
 -------
@@ -80,6 +82,7 @@ from .parameters import ONE_MODE
 from .sde import SDE, VP
 
 F32 = jnp.float32
+GRIDS = ("time", "log_snr")
 
 
 @dataclass(frozen=True)
@@ -93,8 +96,11 @@ class HeadConfig:
     mlp_ratio: int = 2
     time_frequencies: int = 16
     samples_per_star: int = 4
+    time_sampling: str = "time"
 
     def __post_init__(self):
+        if self.time_sampling not in GRIDS:
+            raise ValueError(f"time_sampling must be one of {GRIDS}")
         if "linewidth" in self.parameters and "frequency" not in self.parameters:
             raise ValueError("the linewidth is inferred through Q = ν_c / Γ: infer the frequency with it")
 
@@ -177,7 +183,10 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
     b, d = phi.shape
     sde, k = head.sde, head.config.samples_per_star
     kt, ke = jax.random.split(key)
-    t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
+    if head.config.time_sampling == "time":
+        t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
+    else:
+        t = sde.time_at_log_snr(jax.random.uniform(kt, (b, k), F32, sde.log_snr(sde.T), sde.log_snr(sde.epsilon)))
     eps = jax.random.normal(ke, (b, k, d), F32)
     x = sde.perturb(phi[:, None, :], t[..., None], eps)
     s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)
@@ -195,19 +204,14 @@ def probability_flow(head: EnergyHead, x, t, z, extra_score=None):
     return (sde.f(t) * x - 0.5 * sde.g2(t) * (head.score(x, t, z) + extra(x, t))).astype(F32)
 
 
-GRIDS = ("time", "log_snr")
-
-
 def time_grid(sde: SDE, steps: int, grid: str = "log_snr"):
     """steps + 1 times from T down to ε, uniform in t or in log(μ/σ) (``grid``)."""
     if grid == "time":
         return jnp.linspace(sde.T, sde.epsilon, steps + 1, dtype=F32)
     if grid != "log_snr":
         raise ValueError(f"grid must be one of {GRIDS}")
-    dense = jnp.linspace(sde.epsilon, sde.T, 4097, dtype=F32)
-    lam = jax.vmap(sde.log_snr)(dense)                              # decreasing in t
-    targets = jnp.linspace(lam[-1], lam[0], steps + 1)
-    return jnp.interp(targets, lam[::-1], dense[::-1]).astype(F32)
+    lam = jnp.linspace(sde.log_snr(sde.T), sde.log_snr(sde.epsilon), steps + 1)
+    return sde.time_at_log_snr(lam).at[0].set(sde.T).at[-1].set(sde.epsilon).astype(F32)
 
 
 def sample_ode(head: EnergyHead, z, key, n: int, steps: int = 32, extra_score=None, grid: str = "log_snr"):
