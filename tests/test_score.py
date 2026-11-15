@@ -53,6 +53,24 @@ def test_training_times_can_be_drawn_uniform_in_log_snr():
         HeadConfig(time_sampling="edm")
 
 
+@pytest.mark.parametrize("name", ["vp", "cosine", "straight"])
+def test_the_head_sees_the_noise_level_not_the_time(name):
+    """Conditioned on λ, the head tells apart the last two nats of noise before the data, a sliver of t for these SDEs;
+    conditioned on t, the features there barely change."""
+    sde = dataclasses.replace(SDES[name](), epsilon=1e-6)
+    ts = sde.time_at_log_snr(jnp.linspace(float(sde.log_snr(sde.epsilon)), float(sde.log_snr(sde.epsilon)) - 2, 2))
+    spread = {}
+    for conditioning in ("log_snr", "time"):
+        head = EnergyHead(HeadConfig(width=16, blocks=1, sde=sde, conditioning=conditioning), 2, jax.random.PRNGKey(0))
+        a, b = (np.asarray(head.noise_features(t))[:-1] for t in ts)      # the Fourier part, without λ/8
+        spread[conditioning] = np.abs(a - b).max()
+        position = a[-1]
+        assert 0 <= position <= 1
+    assert spread["log_snr"] > 0.2 and spread["time"] < 0.05
+    with pytest.raises(ValueError):
+        HeadConfig(conditioning="sigma")
+
+
 @pytest.mark.parametrize("name", sorted(SDES))
 @pytest.mark.parametrize("grid", ["time", "log_snr"])
 def test_the_time_grids_run_from_noise_to_data(name, grid):

@@ -12,7 +12,9 @@ family p(φ | z) in three dimensions shaped like our posteriors (z says which me
 with log₁₀ w uniform on [−3, −0.5] (the narrowest, 10⁻³, is a frequency posterior at high signal-to-noise).
 
   models     for each SDE (VE, VP, cosine, straight, TSVE) × how training draws t (uniform in t, in log-SNR): a head
-             (width 128, 4 blocks) trained by denoising score matching. Every SDE's smallest noise level is set to
+             (width 128, 4 blocks) trained by denoising score matching, conditioned on t (Fourier features of t/T);
+             and for each SDE (t drawn uniformly) a head conditioned on λ instead (``HeadConfig.conditioning``), the
+             comparison of what the head is told. Every SDE's smallest noise level is set to
              the same σ₀ = 10⁻⁴, a tenth of the narrowest width, so they are compared on equal terms.
   evaluate   on 24 fixed conditions (4 kinds × 6 widths), against exact samples and densities:
                samples, probability-flow ODE, steps uniform in log-SNR, N = 8, 16, 32, 64, and uniform in t at N = 32;
@@ -23,9 +25,9 @@ with log₁₀ w uniform on [−3, −0.5] (the narrowest, 10⁻³, is a frequen
                the straightness of the ODE paths (chord / length).
 
 Cache: data/diffusion_choice.pkl, one entry per model, so an interrupted run resumes (--rerun starts over; --quick:
-a few hundred training steps and no cache, to check that it runs). Figures k01 (each SDE's samples on each kind),
+a few hundred training steps and no cache, to check that it runs). Figures k04 (sample error and efficiency against width, told t or λ) and k01 (each SDE's samples on each kind),
 k02 (errors against N), k03 (errors against width at N = 32); the tables ``notes/tables/diffusion_choice.tex`` and
-``diffusion_sdes.tex`` (the five SDEs as compared); the numbers ``df…``, with an estimate of how narrow the real
+``diffusion_sdes.tex`` (the five SDEs as compared) and ``diffusion_conditioning.tex`` (told t or λ); the numbers ``df…``, with an estimate of how narrow the real
 posteriors get (``real_case_numbers``).
 
 Usage: ``python studies/20_diffusion_choice.py`` (about an hour on a laptop: 10 models, a few minutes each).
@@ -72,6 +74,7 @@ MAX_SCALE = 0.5
 Z_DIM = len(KINDS) + 1 + D + 2
 
 # the models
+CONDITIONINGS = ("time", "log_snr")     # what the head is told: t (the SDE comparison) or λ
 SIGMA_ZERO = 1e-4
 TIME_SAMPLING = ("time", "log_snr")
 SEEDS = (0,)
@@ -200,10 +203,10 @@ def learning_rate(i):
     return LR * warm * (0.01 + 0.99 * 0.5 * (1 + jnp.cos(jnp.pi * progress)))
 
 
-def train(name: str, time_sampling: str, seed: int):
+def train(name: str, time_sampling: str, seed: int, conditioning: str = "time"):
     """A head for the SDE ``name``, trained STEPS steps; the EMA of its weights, and the seconds it took."""
     config = HeadConfig(parameters=("amplitude", "frequency", "linewidth"), sde=matched(name), width=WIDTH,
-                        blocks=BLOCKS, time_sampling=time_sampling)
+                        blocks=BLOCKS, time_sampling=time_sampling, conditioning=conditioning)
     head = EnergyHead(config, Z_DIM, jax.random.PRNGKey(seed))
     params, static = eqx.partition(head, eqx.is_inexact_array)
     state = (jax.tree.map(jnp.zeros_like, params), jax.tree.map(jnp.zeros_like, params))
@@ -333,33 +336,43 @@ def evaluate(head, conditions, exact):
     return out
 
 
+def model_keys():
+    """Every SDE × training draw of t, conditioned on t (the comparison of the SDEs); and every SDE with t drawn
+    uniformly, conditioned on λ (the comparison of the conditionings)."""
+    keys = [(n, sampling, seed, "time") for n in SDES for sampling in TIME_SAMPLING for seed in SEEDS]
+    return keys + [(n, "time", seed, "log_snr") for n in SDES for seed in SEEDS]
+
+
+def cache_key(name, sampling, seed, conditioning):
+    return f"{name}/{sampling}/{seed}" + ("" if conditioning == "time" else "/lambda")
+
+
 def run():
     results = pickle.loads(CACHE.read_bytes()) if CACHE.exists() and "--rerun" not in sys.argv and not QUICK else {}
     conditions = test_conditions()
     exact = exact_samples(conditions)
-    for name in SDES:
-        for sampling in TIME_SAMPLING:
-            for seed in SEEDS:
-                key = f"{name}/{sampling}/{seed}"
-                if key in results:
-                    continue
-                head, seconds, losses = train(name, sampling, seed)
-                result = evaluate(head, conditions, exact)
-                result.update({"seconds": seconds, "losses": losses, "epsilon": float(head.sde.epsilon)})
-                results[key] = result
-                print(f"{key:24s} trained in {seconds:6.0f} s; at N = {N_REFERENCE}: sliced "
-                      f"{np.median(result['ode']['log_snr', N_REFERENCE]['sliced']):.3f}, density scatter "
-                      f"{np.median(result['density']['log_snr', N_REFERENCE]['scatter']):.3f}, ESS "
-                      f"{np.median(result['ess']['log_snr', N_REFERENCE]):.2f}", flush=True)
-                if not QUICK:
-                    CACHE.write_bytes(pickle.dumps(results))
+    for name, sampling, seed, conditioning in model_keys():
+        key = cache_key(name, sampling, seed, conditioning)
+        if key in results:
+            continue
+        head, seconds, losses = train(name, sampling, seed, conditioning)
+        result = evaluate(head, conditions, exact)
+        result.update({"seconds": seconds, "losses": losses, "epsilon": float(head.sde.epsilon)})
+        results[key] = result
+        print(f"{key:24s} trained in {seconds:6.0f} s; at N = {N_REFERENCE}: sliced "
+              f"{np.median(result['ode']['log_snr', N_REFERENCE]['sliced']):.3f}, density scatter "
+              f"{np.median(result['density']['log_snr', N_REFERENCE]['scatter']):.3f}, ESS "
+              f"{np.median(result['ess']['log_snr', N_REFERENCE]):.2f}", flush=True)
+        if not QUICK:
+            CACHE.write_bytes(pickle.dumps(results))
     return results, conditions, exact
 
 
 # ---------------------------------------------------------------------------------------------------- reports
 
-def median_over_seeds(results, name, sampling, get):
-    vals = [get(results[f"{name}/{sampling}/{s}"]) for s in SEEDS if f"{name}/{sampling}/{s}" in results]
+def median_over_seeds(results, name, sampling, get, conditioning="time"):
+    keys = [cache_key(name, sampling, s, conditioning) for s in SEEDS]
+    vals = [get(results[k]) for k in keys if k in results]
     return np.median(np.stack(vals), 0)
 
 
@@ -470,6 +483,68 @@ def table(rows):
     (support.TABLES / "diffusion_choice.tex").write_text("\n".join(lines) + "\n")
 
 
+def conditioning_rows(results):
+    """Each SDE conditioned on t and on λ (t drawn uniformly): overall at N = 32, and at the narrowest width."""
+    rows = []
+    for name in SDES:
+        for conditioning in CONDITIONINGS:
+            if cache_key(name, "time", SEEDS[0], conditioning) not in results:
+                continue
+
+            def get(f, conditioning=conditioning, name=name):
+                return median_over_seeds(results, name, "time", f, conditioning)
+
+            def narrow(f):
+                return float(np.median(get(f).reshape(len(KINDS), len(WIDTHS)), 0)[0])
+
+            rows.append({"name": name, "conditioning": conditioning,
+                         "sliced": float(np.median(get(lambda r: r["ode"]["log_snr", N_REFERENCE]["sliced"]))),
+                         "scatter": float(np.median(get(lambda r: r["density"]["log_snr", N_REFERENCE]["scatter"]))),
+                         "ess": float(np.median(get(lambda r: r["ess"]["log_snr", N_REFERENCE]))),
+                         "sliced_narrow": narrow(lambda r: r["ode"]["log_snr", N_REFERENCE]["sliced"]),
+                         "scatter_narrow": narrow(lambda r: r["density"]["log_snr", N_REFERENCE]["scatter"]),
+                         "ess_narrow": narrow(lambda r: r["ess"]["log_snr", N_REFERENCE])})
+    return rows
+
+
+def conditioning_table(rows):
+    lines = [r"\begin{tabular}{l l r r r r r r}", r"\toprule",
+             r"& & \multicolumn{3}{c}{all widths} & \multicolumn{3}{c}{width $10^{-3}$} \\",
+             r"\cmidrule(lr){3-5}\cmidrule(l){6-8}",
+             r"SDE & told & SW & scatter & ESS & SW & scatter & ESS \\", r"\midrule"]
+    for r in rows:
+        told = "$\\lambda$" if r["conditioning"] == "log_snr" else "$t$"
+        lines.append(f"{NAMES[r['name']]} & {told} & {r['sliced']:.3f} & {r['scatter']:.3f} & {r['ess']:.2f} & "
+                     f"{r['sliced_narrow']:.2f} & {r['scatter_narrow']:.2f} & {r['ess_narrow']:.2f} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "diffusion_conditioning.tex").write_text("\n".join(lines) + "\n")
+
+
+def figure_conditioning(results):
+    """Sample error and importance-sampling efficiency against width, each SDE told t (dashed) or λ (solid)."""
+    panels = [PANELS[0], PANELS[2]]
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5.2))
+        for ax, (label, get, scale) in zip(axes, panels):
+            for name in SDES:
+                for conditioning, style in (("time", "--"), ("log_snr", "-")):
+                    if cache_key(name, "time", SEEDS[0], conditioning) not in results:
+                        continue
+                    per = median_over_seeds(results, name, "time",
+                                            lambda r, get=get: get(r, "log_snr", N_REFERENCE), conditioning)
+                    y = np.median(per.reshape(len(KINDS), len(WIDTHS)), 0)
+                    ax.plot(10.0 ** np.array(WIDTHS), y, style, marker="o", color=SDE_COLORS[name], lw=2,
+                            label=NAMES[name] if conditioning == "log_snr" else None)
+            ax.set_xscale("log")
+            ax.set_yscale(scale)
+            ax.set(xlabel="posterior width", title=label)
+        axes[1].set_ylim(0, 1)
+        axes[0].legend(frameon=False, title="solid: told $\\lambda$")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k04_diffusion_conditioning.pdf")
+        plt.close(fig)
+
+
 def numbers(rows, results):
     best = min(rows, key=lambda r: r["scatter"])
     good = [n for n, s in zip(N_STEPS, best["scatter_by_n"]) if s < 0.1]
@@ -505,6 +580,19 @@ def numbers(rows, results):
     num["dfStraightEss"] = f"{100 * straight['ess']:.0f}"
     num["dfStraightSliced"] = f"{straight['sliced']:.3f}"
     num.update(real_case_numbers())
+    by = {(r["name"], r["conditioning"]): r for r in conditioning_rows(results)}
+    if ("straight", "log_snr") in by:
+        lam, t = by["straight", "log_snr"], by["straight", "time"]
+        num["dfLambdaStraightSliced"] = f"{lam['sliced']:.3f}"
+        num["dfLambdaStraightScatter"] = f"{lam['scatter']:.2f}"
+        num["dfLambdaStraightEss"] = f"{100 * lam['ess']:.0f}"
+        num["dfLambdaStraightNarrowSliced"] = f"{lam['sliced_narrow']:.2f}"
+        num["dfTimeStraightNarrowSliced"] = f"{t['sliced_narrow']:.2f}"
+        num["dfLambdaStraightNarrowEss"] = f"{lam['ess_narrow']:.2f}"
+        num["dfTimeStraightNarrowEss"] = f"{t['ess_narrow']:.2f}"
+        lam_narrow = [by[n, "log_snr"]["ess_narrow"] for n in SDES if (n, "log_snr") in by]
+        num["dfLambdaNarrowEssLow"] = f"{min(lam_narrow):.2f}"
+        num["dfLambdaNarrowEssHigh"] = f"{max(lam_narrow):.2f}"
     support.replace_numbers("df", num)
     return num
 
@@ -581,6 +669,8 @@ def main():
     figure_against_width(results)
     rows = summary_rows(results)
     table(rows)
+    figure_conditioning(results)
+    conditioning_table(conditioning_rows(results))
     for k, v in numbers(rows, results).items():
         print(f"{k:20s} {v}")
 

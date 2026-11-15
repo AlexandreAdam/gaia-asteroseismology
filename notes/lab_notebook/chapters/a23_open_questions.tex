@@ -88,7 +88,8 @@ likelihood on subsets only. Open there: whether TP-AGB light curves must enter t
 misspecification; selection. Open on the head: the SDE and the spacing of the steps are answered on synthetic targets
 (Chapter~\ref{ch:a21_diffusion}: the straight path, steps uniform in log-SNR, proposed); still open, the head's accuracy
 on the narrowest posteriors (a density floor of about a third of a nat, poor importance sampling at widths of
-$10^{-3}$), which is training and capacity, not where training is spent (Section~\ref{sec:a21_real}); the real
+$10^{-3}$), which is training and capacity, not where training is spent (Section~\ref{sec:a21_real}) nor whether the
+head is told $t$ or $\lambda$ (Chapter~\ref{ch:a21_diffusion}); the real
 problem's coherent modes are thirty times narrower still (\dfRealWidth), now proposed to go to the exact likelihood,
 the head locating them (Chapter~\ref{ch:a22_hybrid}: the triage threshold, the narrow tier's cost and reliability, a
 fainter set to replace E3's upper bounds); a training range in $\lambda$ of its own, separate from the sampler's; and the check on
@@ -362,3 +363,35 @@ largest on bright stars, which are rarely ambiguous.
 fractions and one or two population parameters from the likelihood file against a known truth, in units of the
 statistical error, with each compression, with and without the second pass. M5c.5 adds the cases study 15's toy does
 not cover: several dimensions, non-Gaussian peaks (the one-mode edges), aliases far apart, and class fractions.
+
+\section{A zoom stack: narrow posteriors by a few tame models}\label{sec:a23_zoom}
+\emph{Raised 2026-11-15, after the design target of Chapter~\ref{ch:a22_hybrid} (Sec.~\ref{sec:a22_target}).} One head
+resolving a width $w_{\min}$ needs a Lipschitz constant of about $s/2w_{\min}$. Instead: a stack of $N$ small models
+($N$ two or three), each with a tame constant $L_0$, each working in coordinates where its posterior is of order one
+again. Stage $k+1$ is conditioned on the star's summary and on stage $k$'s output (a centre $m_k$ and scale $w_k$ per
+mode) and infers $u=(\phi-m_k)/(c\,w_k)$, with $c$ a few. Each stage narrows by a factor of about $2L_0/s$, so with
+$L_0\sim30$--100, two stages reach $10^{-4}$ from the prior and three reach $10^{-6}$, the coherent modes included,
+where a single head would need a Lipschitz constant of thousands. It is a renormalization-group flow, of a kind: each
+stage integrates out the coarse scales and rescales the rest to order one. At high signal-to-noise the local posterior
+tends to a Gaussian (Bernstein--von Mises), so the deeper stages see ever more similar shapes: the flow's fixed point is
+the Laplace approximation, and the stages beyond the first might share their weights.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Zooming the data as well as the parameters.} The summary $z$ must carry the fine information. For the
+  frequency, the natural zoom is in the data: demodulate the light curve at the previous stage's frequency (multiply by
+  $e^{-2\pi i m_k t}$), so that the peak sits near zero frequency and its offset becomes a slow drift on the scale $1/T$;
+  the next stage's encoder reads that. That is the rescaling step of the analogy, done on the observations.
+\item \textbf{Densities stay exact.} Each zoom is an affine map with a known Jacobian, and a mode's density is its weight
+  from stage $k$ times stage $k+1$'s density in $u$ times $|\partial u/\partial\phi|$; so importance sampling, the
+  population term (Chapter~\ref{ch:a22_hybrid}) and the energy-based corrections carry over. Several modes mean one zoom
+  per mode, as in the hybrid's narrow tier.
+\item \textbf{Against a likelihood grid.} A grid at width $w$ needs about $(1/w)^d$ cells; the stack needs $N$ passes of
+  small networks. The exact likelihood can be the last stage, on a window of a few cells per dimension: the hybrid's
+  narrow tier is a stack of one network and one grid.
+\item \textbf{The risks.} Errors compound: a stage whose centre is off by more than a few $w_k$ loses the peak, hence
+  windows with margin and a defensive share of the previous stage's samples. Stage $k+1$ must be trained on what
+  stage $k$ actually outputs (as cascaded diffusion models are), or on a broad distribution of offsets, to be robust to
+  it. The modes must be split cleanly between zooms.
+\end{itemize}
+\paragraph{What would settle it.} A two-stage stack on study 20's targets extended to $10^{-5}$: the second stage
+conditioned on the first's centre and scale, against a single head of the same total size, on sample error, density
+error and efficiency against width; then the demodulated encoder on simulated coherent modes.

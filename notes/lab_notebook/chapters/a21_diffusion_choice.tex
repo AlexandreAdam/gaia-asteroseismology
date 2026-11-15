@@ -166,6 +166,37 @@ thousandth of the prior's range need more training, more capacity, or more of th
 \paragraph{Drawing $t$ uniform in log-SNR in training does not help}: it is neither consistently better nor worse than
 uniform in $t$ (Table~\ref{tab:a21_table}), including at the narrowest widths.
 
+\paragraph{Telling the head $\lambda$ instead of $t$ does not help either} (added 2026-11-15;
+Table~\ref{tab:a21_conditioning}, Figure~\ref{fig:a21_conditioning}). The heads above were conditioned on Fourier features
+of $t/T$ and on $\lambda/8$. Since the low noise of VP, cosine and the straight path is a sliver of $t$, a head told
+$\lambda$ instead (Fourier features of its position in $[\lambda_{\min},\lambda_{\max}]$, and $\lambda/8$) was trained for
+each SDE ($t$ drawn uniformly, otherwise identical). Over all widths nothing changes (the straight path: sample error
+\dfLambdaStraightSliced\ widths, density error \dfLambdaStraightScatter\,nat, efficiency \dfLambdaStraightEss\%); at width
+$10^{-3}$ the $\lambda$-conditioned heads are, if anything, slightly worse (the straight path's efficiency
+\dfLambdaStraightNarrowEss\ against \dfTimeStraightNarrowEss; \dfLambdaNarrowEssLow--\dfLambdaNarrowEssHigh\ across the
+SDEs), within what one seed can tell. The $t$-conditioned heads could already see the noise level through $\lambda/8$, so
+the conditioning was not what limited them. With the training schedule ruled out too, what is left for the narrowest
+posteriors is the head's capacity and training, and how sharp it is allowed to be (Chapter~\ref{ch:a22_hybrid},
+Sec.~\ref{sec:a22_target}). The code's default is now $\lambda$, for consistency with a design written in $\lambda$
+throughout, not for a measured gain.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{k04_diffusion_conditioning.pdf}
+\caption{Sample error and importance-sampling efficiency against width at \dfReferenceSteps\ steps, each SDE's head told
+$\lambda$ (solid) or $t$ (dashed).}
+\label{fig:a21_conditioning}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\input{../tables/diffusion_conditioning.tex}
+\caption{Each SDE's head told $t$ or $\lambda$ ($t$ drawn uniformly), at \dfReferenceSteps\ steps: sample error (SW, in
+widths), density error (scatter, nat) and importance-sampling efficiency, the median over all conditions and at the
+narrowest width.}
+\label{tab:a21_conditioning}
+\end{table}
+
 \begin{table}[t]
 \centering\scriptsize
 \input{../tables/diffusion_choice.tex}

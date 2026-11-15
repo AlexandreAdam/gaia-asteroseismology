@@ -249,7 +249,11 @@ $\mathcal N(0,vI)$ ($\sqrt v=0.6$, close to that of a coordinate uniform on $[-1
 order one at every $t$ and for every SDE, $x/s_t$, and its output layer starts at zero, so a fresh head is exactly that
 Gaussian, at every noise level (a test checks its samples and density for each SDE); the $1/\sigma_t$ lets the score
 grow near the data, where a narrow posterior needs it. The score is a gradient by construction, and $-E$ is
-$\log q_t$ up to a constant in $x$. The condition is $c=[z,\ \text{Fourier features of }t/T,\ \log(\mu_t/\sigma_t)/8]$.
+$\log q_t$ up to a constant in $x$. The condition is $c=[z,\ \text{Fourier features of }\ell,\ \lambda/8]$, with $\lambda=\log(\mu_t/\sigma_t)$ and
+$\ell\in[0,1]$ its position between the SDE's ends: the head is told the noise level, not the time (changed on
+2026-11-15 from Fourier features of $t/T$, which barely vary over the sliver of $t$ where VP, cosine and the straight path
+put their low noise, so that the design is written in $\lambda$ throughout; study 20 measured no gain, the old condition
+having had $\lambda/8$ already: Chapter~\ref{ch:a21_diffusion}).
 
 \paragraph{Training: denoising score matching.} For a training star with $\phi=T(\theta)$ and summary $z$,
 \[
@@ -291,6 +295,7 @@ handle & symbol & default & what it changes \\
 \code{mlp\_ratio} & $r$ & 2 & width of each block's MLP, $rW$ \\
 \code{time\_frequencies} & & 16 & Fourier features of the diffusion time \\
 \code{samples\_per\_star} & $K$ & 4 & draws of $(t,\varepsilon)$ per star in the loss \\
+\code{conditioning} & & $\lambda$ & what the head is told of the noise: $\lambda$ (log-SNR) or $t$ \\
 \bottomrule
 \end{tabularx}
 \end{center}

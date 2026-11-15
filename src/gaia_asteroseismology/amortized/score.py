@@ -11,7 +11,13 @@ prior −∇ log π_train + ∇ log p_Λ (A18), which is exact at t = 0 and an a
 
 **The energy** is built around the reference marginal N(0, s_t² I) of the SDE (``sde.SDE.scale``),
 
-    E(x, t, z) = ‖x‖² / (2 s_t²) + h(x / s_t, c) / σ_t,        c = [z, Fourier(t/T), log(μ/σ)/8],
+    E(x, t, z) = ‖x‖² / (2 s_t²) + h(x / s_t, c) / σ_t,        c = [z, Fourier(ℓ), λ/8],
+
+with λ = log(μ_t/σ_t) the log signal-to-noise ratio and ℓ = (λ − λ_min)/(λ_max − λ_min) ∈ [0, 1] its position between
+the SDE's ends (``conditioning="log_snr"``, the default). The head is told the noise level, not the time: for VP,
+cosine and the straight path λ → ∞ as t → 0 with dλ/dt ~ 1/t, so the low-noise end, where narrow posteriors are
+resolved, is a sliver of t that Fourier features of t barely see (lab notebook A22, the target section).
+``conditioning="time"`` gives c = [z, Fourier(t/T), λ/8], the conditioning of study 20.
 
 with h a network whose last layer starts at zero: a fresh head is exactly the reference Gaussian at every t, and
 its samples and density are N(0, v I). The input x/s_t is of order one at every t and for every SDE, and the 1/σ_t
@@ -47,7 +53,7 @@ added back; LN and a linear map to one output, initialized at zero. Float32. The
 c when the hyperprior exists (A18).
 
 **Handles** (``HeadConfig``): the inferred parameters, the SDE, width W, blocks R, MLP ratio r, time frequencies,
-draws per star K, how training draws t; the number of steps N and their grid are chosen when sampling.
+draws per star K, how training draws t, what the head is conditioned on (λ or t); the number of steps N and their grid are chosen when sampling.
 
 Symbols
 -------
@@ -57,6 +63,7 @@ code                math        meaning
 ``x``               x           noised standardized parameters (``parameters.ParameterSpace``)
 ``z``               z           the encoder's summary of the star
 ``t``               t           diffusion time, ε (data) … T (noise)
+``lam``             λ           log(μ_t/σ_t), the log signal-to-noise ratio; ℓ its position in [λ_min, λ_max]
 ``energy``          E           the energy; s = −∇ₓE
 ``sde``                         the diffusion (``sde.SDE``): μ, σ, f, g², s_t
 ``width``           W           width of the residual stream
@@ -97,10 +104,13 @@ class HeadConfig:
     time_frequencies: int = 16
     samples_per_star: int = 4
     time_sampling: str = "time"
+    conditioning: str = "log_snr"
 
     def __post_init__(self):
         if self.time_sampling not in GRIDS:
             raise ValueError(f"time_sampling must be one of {GRIDS}")
+        if self.conditioning not in GRIDS:
+            raise ValueError(f"conditioning must be one of {GRIDS}")
         if "linewidth" in self.parameters and "frequency" not in self.parameters:
             raise ValueError("the linewidth is inferred through Q = ν_c / Γ: infer the frequency with it")
 
@@ -164,12 +174,22 @@ class EnergyHead(eqx.Module):
         sde, t = self.sde, jnp.asarray(t, F32)
         x = jnp.asarray(x, F32)
         s, sigma = sde.scale(t), sde.sigma(t)
-        c = jnp.concatenate([jnp.asarray(z, F32), time_features(t / sde.T, self.config.time_frequencies),
-                             jnp.atleast_1d(sde.log_snr(t) / 8)])
+        c = jnp.concatenate([jnp.asarray(z, F32), self.noise_features(t)])
         h = self.embed(x / s) + self.condition(c)
         for block in self.blocks:
             h = block(h, c)
         return 0.5 * jnp.sum(x**2) / s**2 + self.out(self.norm(h)) / sigma
+
+    def noise_features(self, t):
+        """The noise level as the head sees it: Fourier(ℓ) and λ/8, or Fourier(t/T) and λ/8 (module docstring)."""
+        sde, t = self.sde, jnp.asarray(t, F32)
+        lam = sde.log_snr(t)
+        if self.config.conditioning == "time":
+            position = t / sde.T
+        else:
+            lam_min, lam_max = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))
+            position = jnp.clip((lam - lam_min) / (lam_max - lam_min), 0.0, 1.0)
+        return jnp.concatenate([time_features(position, self.config.time_frequencies), jnp.atleast_1d(lam / 8)])
 
     def score(self, x, t, z):
         return -jax.grad(self.energy)(jnp.asarray(x, F32), t, z)

@@ -270,11 +270,12 @@ what study 20's narrowest members missed (their sample error was about one width
 \paragraph{The singularity at $t=0$, and what it means for the design.} Three forms of it:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{In the clock.} For VP, cosine and the straight path, $\lambda=\log(\mu_t/\sigma_t)\to\infty$ as $t\to0$, with
-  $\dd\lambda/\dd t\sim1/t$: all the low-noise structure sits in a sliver of $t$ that a uniform grid, a uniform training
-  draw, and Fourier features of $t$ (which the head is conditioned on today) all fail to resolve. VE alone is regular in
+  $\dd\lambda/\dd t\sim1/t$: all the low-noise structure sits in a sliver of $t$ that a uniform grid and a uniform training
+  draw fail to resolve (study 20). Fourier features of $t$ barely vary there either, though the head had $\lambda$ as
+  a feature as well, and telling it $\lambda$ instead changed nothing measurable (A21). VE alone is regular in
   $t$, because its $t$ is already $\log\sigma$. The design consequence: \emph{everything is parametrized by $\lambda$, and
   $t$ is derived}: the head is conditioned on $\lambda$ (Fourier features of $\lambda$ scaled to $[\lambda_{\min},\lambda_{
-  \max}]$, not of $t$), the grid is uniform in $\lambda$, training draws $\lambda$ from a density of its own, and the SDE
+  \max}]$, not of $t$; the code's default since 2026-11-15), the grid is uniform in $\lambda$, training draws $\lambda$ from a density of its own, and the SDE
   only chooses the coordinates in which the steps are taken (A21: every linear SDE is VE in $\tilde x$). In this form the
   ODE is not stiff at any width (Sec.~\ref{sec:a22_energy}), and the endpoints $[\lambda_{\min},\lambda_{\max}]$ come
   from $w_{\min}$ and the prior's diameter.
@@ -344,7 +345,8 @@ the certificate proves too loose, the measurement takes its place and the bound 
 \paragraph{Below $10^{-4}$: zoom.} If the science wants the head itself narrower than about $10^{-4}$ (sharpness in the
 thousands), the way out is to make the required slope of order one: a coarse first output gives a centre $\hat m(z)$ and
 scale $\hat w(z)$, and the network sees $(\tilde x-\hat m)/\sqrt{\tilde\sigma^2+\hat w^2}$; the burden moves to the coarse
-centre being within a few $\hat w$, which the hybrid's periodogram zoom already does for the exact tier.
+centre being within a few $\hat w$, which the hybrid's periodogram zoom already does for the exact tier. Taken further,
+a stack of a few tame models, each zooming on the last (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a23_zoom}).
 
 \section{What changes from A18}\label{sec:a22_changes}
 \begin{center}\small
