@@ -27,7 +27,8 @@ with log₁₀ w uniform on [−3, −0.5] (the narrowest, 10⁻³, is a frequen
 Cache: data/diffusion_choice.pkl, one entry per model, so an interrupted run resumes (--rerun starts over; --quick:
 a few hundred training steps and no cache, to check that it runs). Figures k04 (sample error and efficiency against width, told t or λ) and k01 (each SDE's samples on each kind),
 k02 (errors against N), k03 (errors against width at N = 32); the tables ``notes/tables/diffusion_choice.tex`` and
-``diffusion_sdes.tex`` (the five SDEs as compared) and ``diffusion_conditioning.tex`` (told t or λ); the numbers ``df…``, with an estimate of how narrow the real
+``diffusion_sdes.tex`` (the five SDEs as compared) and ``diffusion_conditioning.tex`` (told t or λ) and ``diffusion_training.tex`` with figure k05 (t or λ drawn in training, by
+width); the numbers ``df…``, with an estimate of how narrow the real
 posteriors get (``real_case_numbers``).
 
 Usage: ``python studies/20_diffusion_choice.py`` (about an hour on a laptop: 10 models, a few minutes each).
@@ -545,6 +546,63 @@ def figure_conditioning(results):
         plt.close(fig)
 
 
+def training_rows(results):
+    """Each SDE trained with t drawn uniformly or λ drawn uniformly (conditioned on t), at N = 32: overall and at the
+    two narrowest widths."""
+    rows = []
+    for name in SDES:
+        for sampling in TIME_SAMPLING:
+            def get(f, name=name, sampling=sampling):
+                return median_over_seeds(results, name, sampling, f)
+
+            def at(f, i):
+                return float(np.median(get(f).reshape(len(KINDS), len(WIDTHS)), 0)[i])
+
+            sliced = lambda r: r["ode"]["log_snr", N_REFERENCE]["sliced"]     # noqa: E731
+            ess = lambda r: r["ess"]["log_snr", N_REFERENCE]                  # noqa: E731
+            rows.append({"name": name, "sampling": sampling,
+                         "sliced": float(np.median(get(sliced))), "ess": float(np.median(get(ess))),
+                         "sliced_narrow": at(sliced, 0), "ess_narrow": at(ess, 0),
+                         "sliced_next": at(sliced, 1), "ess_next": at(ess, 1)})
+    return rows
+
+
+def training_table(rows):
+    lines = [r"\begin{tabular}{l l r r r r r r}", r"\toprule",
+             r"& & \multicolumn{2}{c}{all widths} & \multicolumn{2}{c}{width $10^{-2.5}$} & "
+             r"\multicolumn{2}{c}{width $10^{-3}$} \\",
+             r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}",
+             r"SDE & drawn & SW & ESS & SW & ESS & SW & ESS \\", r"\midrule"]
+    for r in rows:
+        drawn = "$\\lambda$" if r["sampling"] == "log_snr" else "$t$"
+        lines.append(f"{NAMES[r['name']]} & {drawn} & {r['sliced']:.3f} & {r['ess']:.2f} & {r['sliced_next']:.2f} & "
+                     f"{r['ess_next']:.2f} & {r['sliced_narrow']:.2f} & {r['ess_narrow']:.2f} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "diffusion_training.tex").write_text("\n".join(lines) + "\n")
+
+
+def figure_training(results):
+    """Sample error and efficiency against width, each SDE trained with λ drawn uniformly (solid) or t (dashed)."""
+    panels = [PANELS[0], PANELS[2]]
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5.2))
+        for ax, (label, get, scale) in zip(axes, panels):
+            for name in SDES:
+                for sampling, style in (("time", "--"), ("log_snr", "-")):
+                    per = median_over_seeds(results, name, sampling, lambda r, get=get: get(r, "log_snr", N_REFERENCE))
+                    y = np.median(per.reshape(len(KINDS), len(WIDTHS)), 0)
+                    ax.plot(10.0 ** np.array(WIDTHS), y, style, marker="o", color=SDE_COLORS[name], lw=2,
+                            label=NAMES[name] if sampling == "log_snr" else None)
+            ax.set_xscale("log")
+            ax.set_yscale(scale)
+            ax.set(xlabel="posterior width", title=label)
+        axes[1].set_ylim(0, 1)
+        axes[0].legend(frameon=False, title="solid: $\\lambda$ drawn")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k05_diffusion_training.pdf")
+        plt.close(fig)
+
+
 def numbers(rows, results):
     best = min(rows, key=lambda r: r["scatter"])
     good = [n for n, s in zip(N_STEPS, best["scatter_by_n"]) if s < 0.1]
@@ -580,6 +638,15 @@ def numbers(rows, results):
     num["dfStraightEss"] = f"{100 * straight['ess']:.0f}"
     num["dfStraightSliced"] = f"{straight['sliced']:.3f}"
     num.update(real_case_numbers())
+    train = {(r["name"], r["sampling"]): r for r in training_rows(results)}
+    for name, key in (("vp", "Vp"), ("straight", "Straight"), ("cosine", "Cosine"), ("ve", "Ve")):
+        for sampling, skey in (("time", "TimeDrawn"), ("log_snr", "LambdaDrawn")):
+            r = train[name, sampling]
+            num[f"df{key}{skey}NarrowSliced"] = f"{r['sliced_narrow']:.2f}"
+            num[f"df{key}{skey}NarrowEss"] = f"{r['ess_narrow']:.2f}"
+    lam_drawn = [train[n, "log_snr"]["ess_narrow"] for n in ("vp", "cosine", "straight")]
+    num["dfLambdaDrawnNarrowEssLow"] = f"{min(lam_drawn):.2f}"
+    num["dfLambdaDrawnNarrowEssHigh"] = f"{max(lam_drawn):.2f}"
     by = {(r["name"], r["conditioning"]): r for r in conditioning_rows(results)}
     if ("straight", "log_snr") in by:
         lam, t = by["straight", "log_snr"], by["straight", "time"]
@@ -670,6 +737,8 @@ def main():
     rows = summary_rows(results)
     table(rows)
     figure_conditioning(results)
+    figure_training(results)
+    training_table(training_rows(results))
     conditioning_table(conditioning_rows(results))
     for k, v in numbers(rows, results).items():
         print(f"{k:20s} {v}")

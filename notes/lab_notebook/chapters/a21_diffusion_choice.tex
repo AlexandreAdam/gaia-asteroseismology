@@ -158,26 +158,51 @@ it is the network's error, not the integration's. More steps buy nothing; a bett
 \label{fig:a21_widths}
 \end{figure}
 
-\paragraph{The narrowest posteriors are the hard part, under every SDE} (Figure~\ref{fig:a21_widths}). Down to widths of
-$10^{-2}$ all but TSVE do well; at $10^{-3}$ the sample error grows to about one width and the importance-sampling
-efficiency falls to \dfNarrowEssLow--\dfNarrowEssHigh, whatever the diffusion. That is the head, not the SDE: posteriors a
-thousandth of the prior's range need more training, more capacity, or more of the training spent at low noise.
+\paragraph{The narrowest posteriors are the hard part, with $t$ drawn uniformly} (Figure~\ref{fig:a21_widths}). Down to
+widths of $10^{-2}$ all but TSVE do well; at $10^{-3}$ the sample error grows to about one width and the
+importance-sampling efficiency falls to \dfNarrowEssLow--\dfNarrowEssHigh, whatever the diffusion. Most of that is where
+the training is spent, as the next paragraph shows.
 
-\paragraph{Drawing $t$ uniform in log-SNR in training does not help}: it is neither consistently better nor worse than
-uniform in $t$ (Table~\ref{tab:a21_table}), including at the narrowest widths.
+\paragraph{Drawing $\lambda$ uniformly in training is what the narrowest posteriors need} (corrected 2026-11-15;
+Table~\ref{tab:a21_training}, Figure~\ref{fig:a21_training}). Over all widths it is slightly worse than drawing $t$
+uniformly (Table~\ref{tab:a21_table}), which is what this paragraph first reported, from medians over all widths. By width,
+it is decisive at the narrow end: at $10^{-3}$, VP's sample error goes from \dfVpTimeDrawnNarrowSliced\ widths to
+\dfVpLambdaDrawnNarrowSliced\ and its efficiency from \dfVpTimeDrawnNarrowEss\ to \dfVpLambdaDrawnNarrowEss; cosine's from
+\dfCosineTimeDrawnNarrowEss\ to \dfCosineLambdaDrawnNarrowEss, the straight path's from \dfStraightTimeDrawnNarrowEss\ to
+\dfStraightLambdaDrawnNarrowEss. VE does not change (\dfVeTimeDrawnNarrowEss\ and \dfVeLambdaDrawnNarrowEss), because for
+VE the two draws are the same: its $t$ is $\log\sigma$. That is why VE looked best at narrow widths with $t$ drawn
+uniformly, and why VE has a reputation for narrow posteriors: it is the only SDE whose natural training draw already
+spends its effort evenly in $\log\sigma$ (the training shares of Table~\ref{tab:a21_sdes}). With $\lambda$ drawn, VP,
+cosine and the straight path match or beat it (efficiency \dfLambdaDrawnNarrowEssLow--\dfLambdaDrawnNarrowEssHigh\ at
+$10^{-3}$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{k05_diffusion_training.pdf}
+\caption{Sample error and importance-sampling efficiency against width at \dfReferenceSteps\ steps, each SDE trained with
+$\lambda$ drawn uniformly (solid) or $t$ (dashed); heads conditioned on $t$.}
+\label{fig:a21_training}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\input{../tables/diffusion_training.tex}
+\caption{Each SDE trained with $t$ or $\lambda$ drawn uniformly, at \dfReferenceSteps\ steps: sample error (SW, in
+widths) and importance-sampling efficiency, the median over all conditions and at the two narrowest widths.}
+\label{tab:a21_training}
+\end{table}
 
 \paragraph{Telling the head $\lambda$ instead of $t$ does not help either} (added 2026-11-15;
 Table~\ref{tab:a21_conditioning}, Figure~\ref{fig:a21_conditioning}). The heads above were conditioned on Fourier features
 of $t/T$ and on $\lambda/8$. Since the low noise of VP, cosine and the straight path is a sliver of $t$, a head told
 $\lambda$ instead (Fourier features of its position in $[\lambda_{\min},\lambda_{\max}]$, and $\lambda/8$) was trained for
-each SDE ($t$ drawn uniformly, otherwise identical). Over all widths nothing changes (the straight path: sample error
+each SDE ($t$ drawn uniformly, otherwise identical; the test was made before the correction above, so with
+the schedule that is poor at narrow widths). Over all widths nothing changes (the straight path: sample error
 \dfLambdaStraightSliced\ widths, density error \dfLambdaStraightScatter\,nat, efficiency \dfLambdaStraightEss\%); at width
 $10^{-3}$ the $\lambda$-conditioned heads are, if anything, slightly worse (the straight path's efficiency
 \dfLambdaStraightNarrowEss\ against \dfTimeStraightNarrowEss; \dfLambdaNarrowEssLow--\dfLambdaNarrowEssHigh\ across the
 SDEs), within what one seed can tell. The $t$-conditioned heads could already see the noise level through $\lambda/8$, so
-the conditioning was not what limited them. With the training schedule ruled out too, what is left for the narrowest
-posteriors is the head's capacity and training, and how sharp it is allowed to be (Chapter~\ref{ch:a22_hybrid},
-Sec.~\ref{sec:a22_target}). The code's default is now $\lambda$, for consistency with a design written in $\lambda$
+the conditioning was not what limited them; the training schedule was. The code's default is now $\lambda$, for consistency with a design written in $\lambda$
 throughout, not for a measured gain.
 
 \begin{figure}[t]
@@ -209,15 +234,18 @@ paths (1 is straight).}
 
 \section{Discussion}\label{sec:a21_discussion}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{The straight path wins, by a little.} It is the rectified-flow path of the flow-matching head we replaced
-  (A19), now with an energy, so the hierarchy's sum of scores is kept. VP and cosine are close; with one seed each, the
-  differences between the three are suggestive, not settled.
+\item \textbf{With $t$ drawn uniformly the straight path wins over all widths, by a little;} it is the rectified-flow
+  path of the flow-matching head we replaced (A19), now with an energy. VP and cosine are close; with one seed each, the
+  differences between the three are suggestive, not settled. At the narrow end the training draw matters far more than
+  the SDE (next items).
 \item \textbf{The spacing of the steps mattered more than the SDE}, as the toy had said: with steps uniform in $t$ two of
   the five fail.
-\item \textbf{The next gain is the head, not the diffusion.} The density error has a floor of about a third of a nat and
-  the narrowest posteriors are poor under every SDE. The levers, in order: training longer (\dfSteps\ steps is short),
-  a wider head, and more of the training at low noise for narrow members. A third of a nat of scatter still keeps an
-  importance-sampling efficiency near 90\% at moderate widths.
+\item \textbf{For narrow posteriors, train uniformly in $\lambda$.} The schedule that VE gets for free (uniform in
+  $\log\sigma$) is what the other SDEs need, and with it they do at least as well; drawn in $t$, they spend almost none of
+  their training at the noise levels where narrow posteriors are resolved.
+\item \textbf{What is left is the head.} The density error has a floor of about a third of a nat, and at $10^{-3}$ the
+  efficiency is still about one half: training longer (\dfSteps\ steps is short), a wider head, and the solver (VE's
+  errors still fall at 64 steps; study 23).
 \item \textbf{What this does not test.} Targets in three dimensions, not five; no encoder in front (the summary $z$ here
   is exact); one seed. The real shapes come from E3's posteriors, once the encoder trains (M10.5).
 \end{itemize}
@@ -270,10 +298,12 @@ so with $t$ uniform they spend 17--38\% of training below the data scale and alm
   where there is nothing to learn. A training range of its own, not tied to $[\epsilon,T]$, is a handle the code does not
   have yet.
 \end{enumerate}
-Here the schedule did not decide: the straight path trained with $t$ uniform spent under 0.1\% of its training below
-$10^{-3}$ and VE a fifth, yet both, like every SDE, did equally poorly on the narrowest members, and drawing $\lambda$
-uniformly helped none. At this training length, what limits the narrow posteriors is not where the training is spent.
-Whether that still holds at widths of \dfRealWidth\ is the question for the head's next study.
+Here the schedule decides at the narrow end: the straight path trained with $t$ uniform spent under 0.1\% of its
+training below $10^{-3}$ and VE a fifth, and at width $10^{-3}$ VE did three times better; drawn uniformly in $\lambda$,
+VP, cosine and the straight path catch up or overtake it (Table~\ref{tab:a21_training}). An earlier version of this
+paragraph said the opposite, from medians over all widths. Uniform in $\lambda$ over the sampler's range, or over a
+range of its own tilted to low noise, is the recipe; how much tilt pays at widths of \dfRealWidth\ is the question for
+the head's next study.
 
 \section{Why an energy, not a score}\label{sec:a21_energy}
 The head outputs a scalar $E(x,t,z)$, the score being $-\nabla_xE$ (A19), so $-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$: density
@@ -331,11 +361,14 @@ $\lambda$ is the same for all five.
 the population fit: Chapter~\ref{ch:a22_hybrid}, Sec.~\ref{sec:a22_hierarchy}.
 
 \section{Decisions}\label{sec:a21_decisions}
-\begin{decision}{the score head's diffusion (2026-11-15, proposed)}
-The straight path ($\mu=1-t$, $\sigma=t$) with its smallest noise level at \dfSigmaZero, steps spaced uniformly in
-log-SNR, 32 steps for sampling and densities; $t$ drawn uniform in training. Cosine is the fallback. \emph{Why:} the
-lowest density error and sample error at 16--32 steps, an importance-sampling efficiency near 90\%; log-SNR spacing is
-required for VP and cosine at this noise floor. To be confirmed with more seeds, and on E3's posteriors. For the real
+\begin{decision}{the score head's diffusion (2026-11-15, proposed; revised the same day)}
+Training draws $\lambda$ uniformly (\code{time\_sampling="log\_snr"}), steps spaced uniformly in log-SNR, 32 steps for
+sampling and densities, the smallest noise level at \dfSigmaZero. Among the SDEs so trained, VP and cosine are best at the
+narrow end and close everywhere, the straight path a little behind; cosine is proposed, VP equivalent. \emph{Why:}
+drawing $\lambda$ uniformly is what makes narrow posteriors work (efficiency at $10^{-3}$ up from
+\dfVpTimeDrawnNarrowEss\ to \dfVpLambdaDrawnNarrowEss\ for VP), at a small cost over all widths; log-SNR spacing is
+required for VP and cosine at this noise floor. The first version of this decision, the straight path with $t$ drawn
+uniformly, rested on medians over all widths. To be confirmed with more seeds, and on E3's posteriors. For the real
 problem, $\sigma_0$ from the narrowest training posteriors (Sec.~\ref{sec:a21_real}), $N$ from the spacing in
 $\lambda$, and training drawn in $\lambda$ over a range of its own, set as for VE.
 \end{decision}

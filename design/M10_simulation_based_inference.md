@@ -79,3 +79,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   by λ, the head conditioned on λ rather than t (the clock's singularity at t = 0 for VP, cosine, straight); the
   Lipschitz bound set by architecture (spectral normalization), trained with Muon, measured with Tweedie's
   ∇²E ⪯ I/σ² check; the second-order Tweedie trace loss for the density. First target 10⁻³, aim 10⁻⁴.
+- 2026-11-15: correction to study 20: drawing λ uniformly in training is what narrow posteriors need (at 10⁻³ the
+  efficiency rises from ~0.1 to ~0.5 for VP, cosine, straight; VE unchanged, its natural draw being uniform in log σ,
+  which is why VE looked best at narrow widths). The head's diffusion, proposed: λ drawn uniformly, cosine (VP equivalent).
