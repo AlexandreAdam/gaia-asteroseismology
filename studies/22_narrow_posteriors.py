@@ -35,6 +35,10 @@ periodogram's, a proxy for the mode's signal-to-noise; the estimate is rough, an
             hours at EFFECTIVE_FLOPS, A18's assumption, to be measured (the table ``notes/tables/narrow_compute.tex``,
             figure y02)
 
+  pilot     the cost of a per-star pilot of PILOT exact evaluations at 10⁸ stars, and the density error s at which
+            importance sampling on the head's samples (CATALOGUE_NEFF / e^{−s²} evaluations) costs as much as the exact
+            tier (NARROW_EVALS): s* = √(ln(NARROW_EVALS / CATALOGUE_NEFF))
+
 Figure y01 (the width estimate of each one-mode star against its period, coherent and damped); numbers ``nw…``.
 
 Usage: ``python studies/22_narrow_posteriors.py`` (seconds; needs E3's summary and study 21's cache).
@@ -60,6 +64,8 @@ REFERENCE_PERIOD = 10.0          # d
 N_CATALOGUE = 1e8
 NARROW_EVALS, ALL_EVALS = 3000, 1000
 SAMPLES = 1000
+PILOT = 64                       # exact evaluations of a per-star pilot (A22, how many samples)
+CATALOGUE_NEFF = 1000            # effective samples for region probabilities to about ±1.5 %
 BAND, BAND_EVALS = 3.0, 1000
 DEBIAS, DEBIAS_EVALS = 1e5, 3000
 EFFECTIVE_FLOPS = 1e13           # A100, A18's assumption
@@ -264,6 +270,12 @@ def main():
         for part in ("total", "head", "exact", "band", "encoder"):
             num[f"nwCompute{key}{part.capitalize()}"] = f"{b[part]:,.0f}".replace(",", "\\,")
     num["nwSamples"] = f"{SAMPLES:,}".replace(",", "\\,")
+    crossover = np.sqrt(np.log(NARROW_EVALS / CATALOGUE_NEFF))
+    num["nwPilot"] = str(PILOT)
+    num["nwPilotHours"] = f"{N_CATALOGUE * PILOT * eval_ms / 1e3 / 3600:,.0f}".replace(",", "\\,")
+    num["nwCatalogueNeff"] = f"{CATALOGUE_NEFF:,}".replace(",", "\\,")
+    num["nwCrossoverNat"] = f"{crossover:.1f}"
+    num["nwCrossoverEss"] = f"{np.exp(-crossover**2):.2f}"
     num["nwBand"] = f"{BAND:g}"
     num["nwBandEvals"] = f"{BAND_EVALS:,}".replace(",", "\\,")
     num["nwDebias"] = support.sci(DEBIAS, 0)

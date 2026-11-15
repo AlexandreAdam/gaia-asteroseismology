@@ -85,3 +85,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-15: the head's sharpness, simplified (A22 §6): no Lipschitz constant; σ_min = w_min/10 sets the resolution, the
   constraint is Tweedie's ∇²E ⪯ I/σ_t² (hinge), plus the second-order Tweedie loss (one weight). Adam with EMA
   everywhere. Compute against w_min at 10⁸ stars: total flat (~1.7k A100-h) below 10⁻³·⁵, head samples dominating.
+- 2026-11-15: the route of each star (A22 §7, proposed): importance sampling on the head with N = N_eff/ε, ε ≈ e^{−s²}
+  (log-normal weights, valid below ~0.5 nat of density error), guarded by PSIS's k̂ (< 0.7); the exact tier beyond
+  s* ≈ 1 nat (where its ~3000 evaluations are cheaper). s and k̂ calibrated against the head's width on validation stars,
+  checked per star by a 64-evaluation pilot.

@@ -28,7 +28,8 @@ Cache: data/diffusion_choice.pkl, one entry per model, so an interrupted run res
 a few hundred training steps and no cache, to check that it runs). Figures k04 (sample error and efficiency against width, told t or λ) and k01 (each SDE's samples on each kind),
 k02 (errors against N), k03 (errors against width at N = 32); the tables ``notes/tables/diffusion_choice.tex`` and
 ``diffusion_sdes.tex`` (the five SDEs as compared) and ``diffusion_conditioning.tex`` (told t or λ) and ``diffusion_training.tex`` with figure k05 (t or λ drawn in training, by
-width); the numbers ``df…``, with an estimate of how narrow the real
+width), and ``diffusion_lognormal.tex`` with figure k06 (the measured efficiency against the density error, with the
+log-normal prediction e^{−s²}); the numbers ``df…``, with an estimate of how narrow the real
 posteriors get (``real_case_numbers``).
 
 Usage: ``python studies/20_diffusion_choice.py`` (about an hour on a laptop: 10 models, a few minutes each).
@@ -603,6 +604,47 @@ def figure_training(results):
         plt.close(fig)
 
 
+LOGNORMAL_BINS = ((0.0, 0.3), (0.3, 0.5), (0.5, 0.8), (0.8, 1.2), (1.2, 2.0))
+
+
+def lognormal_points(results):
+    """Every model × condition × N (log-SNR grid): the density error s (scatter of log q − log p at exact points) and
+    the measured importance-sampling efficiency at the model's own samples."""
+    s, e = [], []
+    for r in results.values():
+        for n in N_STEPS:
+            s.append(np.asarray(r["density"]["log_snr", n]["scatter"]))
+            e.append(np.asarray(r["ess"]["log_snr", n]))
+    s, e = np.concatenate(s), np.concatenate(e)
+    ok = np.isfinite(s) & np.isfinite(e)
+    return s[ok], e[ok]
+
+
+def lognormal_table(s, e):
+    lines = [r"\begin{tabular}{l r r r r}", r"\toprule",
+             r"density error $s$ [nat] & cases & $e^{-s^2}$ & measured & 16--84\% \\", r"\midrule"]
+    for lo, hi in LOGNORMAL_BINS:
+        m = (s >= lo) & (s < hi)
+        lines.append(f"{lo:g}--{hi:g} & {m.sum()} & {np.median(np.exp(-s[m] ** 2)):.2f} & {np.median(e[m]):.2f} & "
+                     f"{np.percentile(e[m], 16):.2f}--{np.percentile(e[m], 84):.2f} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    (support.TABLES / "diffusion_lognormal.tex").write_text("\n".join(lines) + "\n")
+
+
+def figure_lognormal(s, e):
+    """Measured efficiency against density error, with the log-normal prediction e^{−s²}."""
+    with plt.rc_context(BIG):
+        fig, ax = plt.subplots(figsize=(7.5, 5.5))
+        ax.scatter(s, e, s=8, color=support.COLORS[0], alpha=0.35, label="head × condition")
+        grid = np.linspace(0, 2.2, 200)
+        ax.plot(grid, np.exp(-grid**2), color="k", lw=2.5, label="log-normal, $e^{-s^2}$")
+        ax.set(xlim=(0, 2.2), ylim=(0, 1), xlabel="density error $s$ [nat]", ylabel="efficiency")
+        ax.legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "k06_diffusion_lognormal.pdf")
+        plt.close(fig)
+
+
 def numbers(rows, results):
     best = min(rows, key=lambda r: r["scatter"])
     good = [n for n, s in zip(N_STEPS, best["scatter_by_n"]) if s < 0.1]
@@ -660,6 +702,13 @@ def numbers(rows, results):
         lam_narrow = [by[n, "log_snr"]["ess_narrow"] for n in SDES if (n, "log_snr") in by]
         num["dfLambdaNarrowEssLow"] = f"{min(lam_narrow):.2f}"
         num["dfLambdaNarrowEssHigh"] = f"{max(lam_narrow):.2f}"
+    ls, le = lognormal_points(results)
+    num["dfLognormalCases"] = f"{len(ls):,}".replace(",", "\\,")
+    num["dfLognormalCorrelation"] = f"{np.corrcoef(np.exp(-ls**2), le)[0, 1]:.2f}"
+    for (lo, hi), key in zip(LOGNORMAL_BINS, ("A", "B", "C", "D", "E")):
+        m = (ls >= lo) & (ls < hi)
+        num[f"dfLognormal{key}Predicted"] = f"{np.median(np.exp(-ls[m] ** 2)):.2f}"
+        num[f"dfLognormal{key}Measured"] = f"{np.median(le[m]):.2f}"
     support.replace_numbers("df", num)
     return num
 
@@ -738,6 +787,8 @@ def main():
     table(rows)
     figure_conditioning(results)
     figure_training(results)
+    lognormal_table(*lognormal_points(results))
+    figure_lognormal(*lognormal_points(results))
     training_table(training_rows(results))
     conditioning_table(conditioning_rows(results))
     for k, v in numbers(rows, results).items():

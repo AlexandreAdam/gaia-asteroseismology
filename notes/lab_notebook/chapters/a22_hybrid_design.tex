@@ -379,6 +379,134 @@ scale $\hat w(z)$, and the network sees $(\tilde x-\hat m)/\sqrt{\tilde\sigma^2+
 centre being within a few $\hat w$, which the hybrid's periodogram zoom already does for the exact tier. Taken further,
 a stack of a few tame models, each zooming on the last (Chapter~\ref{ch:a16_open}, Sec.~\ref{sec:a23_zoom}).
 
+\section{Importance sampling or the exact tier: how many samples, and when to trust the head}\label{sec:a22_is}
+\emph{2026-11-15.} The hybrid needs a rule: for a given star, use the head's samples as they are, correct them by
+importance sampling, or send the star to the exact tier; and if importance sampling, with how many samples. This
+section gives the rule, from one relation between the head's density error and its efficiency, checked on study 20,
+and from the Pareto diagnostic for when that relation fails.
+
+\paragraph{Two ways to exact samples.} Both end in importance sampling with the exact likelihood, so both give exact
+posterior samples; what differs is the proposal.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Importance sampling on the head.} The proposal is the head's posterior $q(\theta\mid x)$: draw $N$ samples
+  by the ODE, weight each by $w=p(x\mid\theta)\,\pi(\theta)/q(\theta\mid x)$, normalize. The head supplies the whole
+  shape. Cost: $N$ exact evaluations and $N$ values of $\log q$ (from the ODE, or $-E$ where the two agree,
+  Sec.~\ref{sec:a22_samplers}). It is cheap when the head is accurate, and its cost grows with the head's error.
+\item \textbf{The exact tier.} The head supplies only the location: which modes, and the $1/T$ basin of each. The
+  proposal is built from the exact likelihood itself (a zoomed periodogram, Newton steps, a Student-$t$ from the exact
+  Hessian, plus a small defensive share of the head's samples), then importance sampling as above. Because the proposal is
+  fitted to the posterior, its efficiency is high whatever the head's error at fine scales; the cost is roughly fixed,
+  about \nwNarrowEvals\ evaluations (tens for the search and Newton steps, the rest for the sampling).
+\end{itemize}
+So importance sampling on the head wins when the head is accurate, the exact tier when it is not, and the question is
+where the crossing lies.
+
+\paragraph{Efficiency and the number of samples.} With normalized weights $\tilde w=w/\mathbb E_q[w]$, the efficiency (the
+effective sample size per sample drawn) is $\varepsilon=1/\mathbb E_q[\tilde w^2]=1/(1+\chi^2(p\,\|\,q))$, and a star needs
+\[
+N=\Neff/\varepsilon
+\]
+samples for a target $\Neff$, set by the use: region probabilities to about $\pm1.5\%$ need $\Neff\approx$\,\nwCatalogueNeff;
+an alarm a few hundred; the population term on the debiasing subsample more (its logarithm is biased by about
+$(1/\varepsilon-1)/2N$ per star, which can be estimated and subtracted; only its dependence on $\Lambda$ matters, against
+the requirement of A18).
+
+\paragraph{Small errors: log-normal weights.} Write $\delta(\theta)=\log p(\theta\mid x)-\log q(\theta\mid x)$, the head's
+density error. When it is small and smooth, made of many small contributions, it is close to Gaussian over the proposal,
+$\delta\sim\mathcal N(m,s^2)$, so the weights are log-normal, $\mathbb E[\tilde w^2]=e^{s^2}$, and
+\[
+\varepsilon\approx e^{-s^2},\qquad N\approx\Neff\,e^{s^2},
+\]
+with $s$ the scatter of $\log q-\log p$, the density error of A21. On study 20's heads (\dfLognormalCases\ head $\times$
+condition $\times$ step cases, Table~\ref{tab:a22_lognormal}, Figure~\ref{fig:a22_lognormal}) it holds closely for small
+errors: \dfLognormalAPredicted\ predicted against \dfLognormalAMeasured\ measured below 0.3\,nat,
+\dfLognormalBPredicted\ against \dfLognormalBMeasured\ from 0.3 to 0.5\,nat. Beyond, the measured efficiency falls below
+the prediction (\dfLognormalCMeasured\ against \dfLognormalCPredicted\ from 0.5 to 0.8\,nat, \dfLognormalDMeasured\
+against \dfLognormalDPredicted\ from 0.8 to 1.2), with a wide spread: the tails are heavier than log-normal.
+
+\begin{table}[h]
+\centering\small
+\input{../tables/diffusion_lognormal.tex}
+\caption{The importance-sampling efficiency of study 20's heads against their density error $s$: the log-normal
+prediction $e^{-s^2}$ and the measured efficiency (median and 16--84\% range), by bins of $s$.}
+\label{tab:a22_lognormal}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.6\textwidth]{k06_diffusion_lognormal.pdf}
+\caption{Measured efficiency against density error for every head, condition and number of steps of study 20, with the
+log-normal prediction.}
+\label{fig:a22_lognormal}
+\end{figure}
+
+\paragraph{Larger errors: heavy tails, and why the head should fail broad.} Large errors are seldom many small ones; they
+are structural: the head too narrow, off-centre, or missing a mode. Then $w=p/q$ is unbounded wherever $q$ falls off
+faster than $p$, and the weights have a power-law tail. The Gaussian case is exact: with $p=\mathcal N(0,\sigma_p^2)$ and a
+narrower $q=\mathcal N(0,\sigma_q^2)$, $w\propto\exp(cx^2/2)$ with $c=1/\sigma_q^2-1/\sigma_p^2$, and under $q$
+\[
+P(w>t)\propto t^{-1/k},\qquad k=1-\sigma_q^2/\sigma_p^2:
+\]
+a Pareto tail whose index measures how much too narrow the head is. A head 20\% too narrow gives $k=0.36$; at
+$\sigma_q<\sigma_p/\sqrt2$, $k\ge\tfrac12$ and the weights' variance is infinite; a missed mode drives $k$ towards 1.
+Too broad is benign by contrast: the weights are bounded and, per dimension, $\varepsilon=\sqrt{2r^2-1}/r^2\approx\sqrt2/r$
+for $r=\sigma_q/\sigma_p$, a cost linear in the excess width. This asymmetry is why the head should fail broad rather
+than narrow (Sec.~\ref{sec:a22_target}).
+
+\paragraph{The Pareto diagnostic.} Pareto-smoothed importance sampling (Vehtari, Simpson, Gelman, Yao \& Gabry 2024) fits
+a generalized Pareto distribution to the $M$ largest weights, $M=\min(N/5,3\sqrt N)$, and reads off its shape $\hat k$,
+an estimate of the tail index above:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $\hat k<\tfrac12$: the weights have a finite variance, and estimates converge at the usual $1/\sqrt N$ rate;
+\item $\tfrac12\le\hat k<0.7$: a finite mean but no variance; the Pareto-smoothed estimate (the largest weights replaced by
+  the fitted distribution's quantiles) is still usable;
+\item $\hat k\ge0.7$: unreliable at any practical $N$, the samples needed growing very fast with $\hat k$; $\hat k\ge1$: not
+  even the mean exists.
+\end{itemize}
+The threshold depends on the sample size, $1-1/\log_{10}N$ (0.67 at $N=1000$, 0.45 at $N=64$), and $\hat k$ from a few
+dozen samples rests on a dozen tail points. $\varepsilon$ and $\hat k$ answer different questions: $\varepsilon$ (or $s$)
+how many samples, $\hat k$ whether any number will do. A log-normal has all its moments, so small errors give small $\hat
+k$; a head too narrow or missing a mode shows up in $\hat k$ before it shows in a modest sample's $\varepsilon$.
+
+\paragraph{Estimating them for a star.} Two ways, used together:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Calibrated in advance:} on simulated validation stars, where the exact likelihood is known, measure $s$ and
+  $\hat k$ against what the head reports (its width, its modes, the signal-to-noise). Study 20's curve is a first
+  version: drawn uniformly in $\lambda$, the head's efficiency at width $10^{-3}$ is about one half (A21).
+\item \textbf{Measured, by a pilot:} \nwPilot\ exact evaluations on the head's samples estimate $\varepsilon$ for that star
+  (\nwPilotHours\ A100-hours at $10^8$ stars for the likelihood; the matching $\log q$ from the ODE costs about as much as
+  sampling, or one pass of $-E$ where the head's alarm shows it consistent). $\hat k$ from \nwPilot\ samples is a coarse
+  flag; it is computed properly on the full draw whenever importance sampling runs.
+\end{itemize}
+
+\paragraph{The rule.} Importance sampling on the head costs about $\Neff\,e^{s^2}$ evaluations, the exact tier about
+\nwNarrowEvals; with $\Neff=$\,\nwCatalogueNeff\ they cross at $s^*=\sqrt{\ln(\nwNarrowEvals/\nwCatalogueNeff)}\approx$\,
+\nwCrossoverNat\,nat, an efficiency of \nwCrossoverEss. Hence:
+\begin{center}\small
+\begin{tabular}{l l}
+\toprule
+the star's head & what it gets \\
+\midrule
+$\varepsilon$ well above \nwCrossoverEss, $\hat k<0.7$ & the head's samples (importance-sampled only where the use asks) \\
+$s$ near \nwCrossoverNat\,nat, $\hat k<0.7$ & importance sampling on the head, $N=\Neff/\varepsilon$ \\
+$s$ above \nwCrossoverNat\,nat, or $\hat k\ge0.7$ & the exact tier \\
+\bottomrule
+\end{tabular}
+\end{center}
+The triage then rests on measured accuracy, not on width directly: the width enters through the calibration $s(w)$, and
+the triage width is where $s(w)$ crosses $s^*$; on study 20's numbers, below $10^{-3}$ for a head drawn uniformly in
+$\lambda$. This replaces the fixed safety band of the compute estimate ($w_{\min}$ to \nwBand$\,w_{\min}$) once $s(w)$ and
+$\hat k(w)$ are measured, which the scaling run and study 23's heads can do.
+
+\begin{decision}{importance sampling or the exact tier (2026-11-15, proposed)}
+Each star's route is set by its head's measured accuracy: the efficiency $\varepsilon\approx e^{-s^2}$ (log-normal, valid
+for density errors up to about half a nat) and the Pareto $\hat k$ (for the heavier tails beyond); importance sampling on
+the head with $N=\Neff/\varepsilon$ while $s$ stays below $s^*\approx$\,\nwCrossoverNat\,nat and $\hat k<0.7$, the exact
+tier beyond. $s$ and $\hat k$ are calibrated against the head's reported width on validation stars and checked per star
+by a pilot of \nwPilot\ exact evaluations. \emph{Why:} both routes are exact; the cheaper one depends on the head's error,
+which the log-normal relation turns into a sample count and the Pareto diagnostic guards where that relation fails.
+\end{decision}
+
 \section{What changes from A18}\label{sec:a22_changes}
 \begin{center}\small
 \begin{tabularx}{\textwidth}{l X X}
