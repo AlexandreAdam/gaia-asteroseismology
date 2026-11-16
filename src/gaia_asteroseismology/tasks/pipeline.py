@@ -30,6 +30,12 @@ A pipeline run is the stage graph
   for θ = νmax and Δν (= c Δν_SR(νmax) per cell), the same posterior the estimates' quantiles use. Calibrated
   intervals make u uniform on [0, 1] (the PP plot). Writes ``calibration_<i>.json`` in its own stage directory,
   an array task per shard (the stage's count is the shard stage's), so the likelihood grids never leave the cluster.
+* ``prior-ablation --source-run R --shards-stage shards --set-stage set --width W``: in a run of its own, reading the
+  shards and truth of an earlier run R (``<output root>/../R``), for each true solar-like star of shard i, the
+  solar-like posterior of νmax and Δν under each νmax prior of ``validation.prior_ablation`` (the stored population
+  prior, flat in log νmax, a log-normal of width W): quantiles, PIT, and the grid's νmax range; with the star's
+  amplitude and G. Writes ``ablation_<i>.json``; no likelihood is recomputed (study 26).
+* ``prior-ablation-summary --ablation-stage reweight --n-shards N``: gathers them into ``ablation.npz``.
 
 Symbols
 -------
@@ -227,3 +233,61 @@ def pipeline_calibration(ctx, shards_stage: str = "shards", set_stage: str = "se
         rows.append(row)
     write_json_atomic(ctx.output_dir / f"calibration_{ctx.index:04d}.json", rows)
     return {"n_stars": len(rows), "n_solar_like": sum(r["u_numax"] is not None for r in rows)}
+
+
+@task("prior-ablation")
+def prior_ablation(ctx, source_run: str = "e3-mixture-10k", shards_stage: str = "shards", set_stage: str = "set",
+                   width: float = 0.3):
+    """Posterior quantiles under each νmax prior for the true solar-like stars of shard i (module docstring)."""
+    from ..observations.hdf5_files import read_truth
+    from ..star_inference.pipeline_files import read_likelihoods, weighted_quantiles
+    from ..stars.solar_like import large_separation
+    from ..validation.prior_ablation import PRIORS, posterior
+    source = ctx.output_root.parent / source_run
+    truth = read_truth(source / set_stage / "truth.h5")["truth"]
+    classes = [c.decode() if isinstance(c, bytes) else str(c) for c in truth["variability_class"]]
+    index = {int(s): i for i, s in enumerate(truth["source_id"])}
+    lf = read_likelihoods(source / shards_stage / f"shard_{ctx.index:04d}" / "likelihoods.h5")
+    rows = []
+    for j, sid in enumerate(lf.stars["source_id"]):
+        i = index[int(sid)]
+        grid = lf.grid("solar_like", j)
+        if classes[i] != "solar_like" or grid is None:
+            continue
+        numax, c, _ = grid.values.T
+        dnu = c * large_separation(numax)
+        row = {"source_id": int(sid), "true_numax": float(truth["numax"][i]), "true_dnu": float(truth["dnu"][i]),
+               "amplitude": float(truth["amplitude"][i]), "G": float(truth["G"][i]),
+               "log10_numax_range": [float(np.log10(numax.min())), float(np.log10(numax.max()))]}
+        for prior in PRIORS:
+            w = posterior(grid, prior, width)
+            row[f"{prior}_numax"] = [float(v) for v in weighted_quantiles(numax, w)]
+            row[f"{prior}_dnu"] = [float(v) for v in weighted_quantiles(dnu, w)]
+            row[f"{prior}_u_numax"] = pit(numax, w, row["true_numax"])
+        rows.append(row)
+    write_json_atomic(ctx.output_dir / f"ablation_{ctx.index:04d}.json", rows)
+    return {"n_solar_like": len(rows)}
+
+
+@task("prior-ablation-summary")
+def prior_ablation_summary(ctx, ablation_stage: str = "reweight", n_shards: int = 100):
+    """The ablation rows of every shard as arrays (``ablation.npz``; quantile columns median, 16 %, 84 %)."""
+    from ..validation.prior_ablation import PRIORS
+    rows, missing = [], []
+    for i in range(n_shards):
+        path = ctx.stage_dir(ablation_stage) / f"ablation_{i:04d}.json"
+        if not path.exists():
+            missing.append(i)
+            continue
+        rows += json.loads(path.read_text())
+    if not rows:
+        raise FileNotFoundError(f"no ablation rows (missing shards {missing})")
+    out = {k: np.array([r[k] for r in rows], float) for k in ("true_numax", "true_dnu", "amplitude", "G",
+                                                                   "log10_numax_range")}
+    out["source_id"] = np.array([r["source_id"] for r in rows], np.int64)
+    for prior in PRIORS:
+        for k in ("numax", "dnu", "u_numax"):
+            out[f"{prior}_{k}"] = np.array([r[f"{prior}_{k}"] for r in rows], float)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / "ablation.npz", missing=np.array(missing, np.int64), **out)
+    return {"n_stars": len(rows), "missing": missing}
