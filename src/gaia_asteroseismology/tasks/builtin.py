@@ -66,4 +66,12 @@ def gather(ctx, from_stage: str = "", from_count: int = 0):
     return {"n": len(items)}
 
 
-from . import diagnostics, pipeline, posterior_training, profiling, scaling, training  # noqa: E402,F401  (registers their tasks)
+from . import (  # noqa: E402,F401  (registers their tasks)
+    calibration,
+    diagnostics,
+    pipeline,
+    posterior_training,
+    profiling,
+    scaling,
+    training,
+)

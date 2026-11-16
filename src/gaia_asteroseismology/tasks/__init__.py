@@ -10,6 +10,7 @@ provenance    code id, dependency hash, done markers
 runner        one index of one stage: skip if done, run, record; missing indices for reducers
 builtin       the package's small tasks (echo, gather), registered on first use
 pipeline      the pipeline as tasks: set, shards, merge, summary
+calibration   how much each simulated star tells about the drift (study 28)
 diagnostics   what JAX sees on the machine, and device–CPU agreement
 __main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``: one Typer command per task
 """

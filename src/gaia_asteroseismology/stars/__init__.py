@@ -6,6 +6,7 @@ This is the physics layer, written once. The simulator draws light curves from i
 
 Modules
 -------
+band_ratios   the amplitude in G, BP, RP: a black-body law in T_eff, each star's scatter about it
 star_model    StarModel protocol, SHOMode (the backend-neutral kernel parameters), pole_to_sho
 oscillators   MultiModeStar: independent SHO modes (long-period variables; pre-evidence pipeline)
 solar_like    SolarLikeStar, template_modes: modes spaced by Δν(νmax), plus granulation b₁(νmax);

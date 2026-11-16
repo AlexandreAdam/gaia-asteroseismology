@@ -103,3 +103,11 @@ def test_one_mode_stars_can_be_drawn_from_their_jeffreys_prior():
     assert np.all((nu >= 0) & (nu <= 0.2)) and np.all((gamma >= 0) & (gamma <= 0.2))
     with pytest.raises(ValueError):
         ChallengeConfig(mode_prior="flat")
+
+
+def test_the_draw_keeps_each_stars_signal(full):
+    """``Challenge.signals``: one signal object per star, in source order, its class the truth's (study 28)."""
+    _, challenge, _ = full
+    assert len(challenge.signals) == len(challenge.sources["source_id"]) == 25
+    classes = [getattr(s, "variability_class", "constant") for s in challenge.signals]
+    assert classes == list(challenge.truth["variability_class"])

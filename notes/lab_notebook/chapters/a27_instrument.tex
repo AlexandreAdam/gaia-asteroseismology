@@ -182,13 +182,17 @@ gives once its signal is modelled. Per frequency $f$ of the drift, with $b_f$ a 
 is roughly the number of transits over $\sigma^2+P_i(f)$, the star's noise plus its own power there. A quiet star at the
 same rows gives $F_i^{\rm quiet}(f)$, the same with $P_i=0$.
 
-\paragraph{What is computed} (laptop, CPU minutes; no network, no cluster):
+\paragraph{What is computed} (no network; on the cluster's CPU nodes, \texttt{drift-information-v0}: 30 tasks of 200
+stars, one CPU each, about 2\,s a star):
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Stars:} a few thousand drawn by the stream's machinery (an epoch library of a few thousand positions built
-  locally, the default preset's noise and nuisance columns): giants from the template's one-mode slice over its prior, and
-  E3's solar-like population for realistic amplitudes; for each, a quiet twin, the same rows with $A=0$.
-\item \textbf{Three readings of each star:} with its signal model ($C_i$ from its true $\theta$); without one (its variance
-  $\sigma^2+A^2$ as white noise, what a calibration that ignores variability would do); and as a quiet star rejects it
+\item \textbf{Stars:} 2000 over the nested template's training prior and 4000 from the self-challenge's population
+  (classes, $\nu_{\max}$ and amplitudes from the scaling relations), the default preset's rows and nuisance columns, from
+  an epoch library of 2000 positions; each star's band ratios drawn about the law with a 15\,\% scatter
+  (Section~\ref{sec:a27_ratios}); for each, a quiet twin, the same rows with no signal.
+\item \textbf{Four readings of each star:} with its signal model ($C_i$ from its true $\theta$ and its own ratios);
+  with the model but the law's ratios while the star has its own (the information the misspecified estimator achieves,
+  $(b^\top S_a^{-1}b)^2/b^\top S_a^{-1}S\,S_a^{-1}b$); its signal as white noise of the same variance (a calibration that
+  ignores variability); and the model on its G rows alone (what BP and RP add). A quiet-star calibration rejects it
   (zero).
 \item \textbf{The measure:} the ratio $R_i(f)=F_i(f)/F_i^{\rm quiet}(f)$, how many quiet stars at the same rows a variable
   star is worth, for drift periods from 10 to 2000 days, by $\nu_c$, amplitude and colour. The ratio needs no star counts.

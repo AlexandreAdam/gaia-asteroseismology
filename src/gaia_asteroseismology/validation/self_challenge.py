@@ -140,6 +140,7 @@ class Challenge:
     outlier_rows: dict     # /truth_rows columns (indices in file order)
     systematics: dict      # population-level tables: drift, bad epochs
     attrs: dict            # hyperparameters for the truth header
+    signals: tuple = ()    # each star's signal object, in source order (its kernel: the simulated covariance)
 
 
 def _table(records: list[dict]) -> dict:
@@ -184,7 +185,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     else:
         lon = rng.uniform(0.0, 360.0, config.n_stars)
         lat = np.degrees(np.arcsin(rng.uniform(-1.0, 1.0, config.n_stars)))
-    sources, all_rows, truths, outliers = [], [], [], []
+    sources, all_rows, truths, outliers, signals = [], [], [], [], []
     for j in range(config.n_stars):
         star = {k: v[j] for k, v in stars.items()}
         src = Source.from_ecliptic(int(ids[j]), lon[j], lat[j], G=g_mag[j],
@@ -217,6 +218,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         rows["value"], rows["error"] = to_flux(rows["value"], rows["error"], Unit.relative_flux,
                                                band, f_ref=f_ref)
         sources.append(src)
+        signals.append(signal)
         all_rows.append(rows)
         truths.append({**data.truth, "G": g_mag[j], "log_mass": star["m"],
                        "log_luminosity": star["l"], "log_teff": star["tau"],
@@ -253,7 +255,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     for k in [k for k in truth if _in_frequency_units(k)]:
         truth[k] = per_day_to_microhertz(truth[k])          # human-facing files use µHz (M3 D5)
     return Challenge(src_cols, rows, truth,
-                     dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs)
+                     dict(row=out_rows[order], outlier_type=out_types[order]), systematics, attrs, tuple(signals))
 
 
 def _in_frequency_units(key: str) -> bool:

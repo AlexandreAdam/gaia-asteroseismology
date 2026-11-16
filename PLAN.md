@@ -556,10 +556,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] M10.5 **Validation** against M10.2, as **E5, the nested template against E3**: the same pipeline on the whole
     template, star by star against E3's 10⁴ stars: posteriors, region probabilities (classes), coverage; importance
     sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
-  - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; laptop, no
-    network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
+  - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; built: run
+    `drift-information-v0`, 30 CPU tasks of 200 stars, `tasks.calibration`, `validation.drift_calibration`; no network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
     parameters are orthogonal, so the true θ gives it), per drift period 10–2000 d, against a quiet twin at the same rows:
-    with the signal model, as white noise, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
+    with the signal model, with the law's band ratios while the star has its own (15 % scatter), as white noise, on G
+    alone, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
     counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
     M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
   - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
@@ -787,6 +788,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4, A27 "How many stars, and which": the loop's subsample sized (10⁴ against noise, 10⁵–10⁶ against the giants' slow variability), its cost per iteration (network + IS ~1 A100-h at 10⁵; the exact pipeline ~200, used once at 10⁴ as a check); the drift preferably from quiet stars by one exact solve, selected without a network (CMD and flags, the drift-free FoV difference, the exact constant model in the loop); A18's bad-epoch flag token superseded by removing those rows; E6 extended | (this commit) |
 | 2026-11-16 | Study 28 planned (lab notebook A27): how much our signal model adds to the drift's calibration over quiet stars alone; each star's Fisher information on the drift against a quiet twin, with and without its signal model, by period, ν_c, amplitude and colour; then the attainable error with DR4's counts | (this commit) |
 | 2026-11-16 | M10.4, decision (A27 "The band ratios", model book B4 designed): band ratios become each star's parameters with a prior from its measured T_eff (black-body law at the pivot wavelengths, r_BP ≈ 1.21, r_RP ≈ 0.80; log-normal scatter 0.15, conservative); simulator draws them, the head infers them beside θ, the exact likelihood takes them; `stars.band_ratios` (law and draws); M10.4i and M10.4h extended; the M5 grid pipeline keeps the constant for now | (this commit) |
+| 2026-11-16 | Study 28 built (not run): `star_inference.drift_information` (a star's Fisher information on the drift, Woodbury over its own columns; tested against dense), `validation.drift_calibration` (four readings against a quiet twin: model, law ratios while the star scatters (the sandwich), white, G only), `stars.band_ratios` (the law and draws), `Challenge.signals` (each star's simulated signal kept), tasks `drift-information` and `drift-information-summary`; `studies/28_drift_information.py` (run `drift-information-v0`: 10 + 20 CPU tasks of 200 stars, ≤ 30 CPU-h, figures i01–i02, numbers `dcal…`). First finding while testing: with three bands the other two predict the signal in G, so a G drift stands out even under a loud signal; a loud star sparsely sampled loses drift information at every period, not only near its own | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

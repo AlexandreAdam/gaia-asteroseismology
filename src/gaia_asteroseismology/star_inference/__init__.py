@@ -12,6 +12,7 @@ gaussian_process_likelihood   GP likelihoods: one SHO mode, the solar-like templ
 nuisance_regressors           design matrix of linear systematics (field-of-view offsets, scan angle)
 marginal_likelihood           Gaussian likelihoods with linear nuisance terms marginalised (Woodbury)
 multiband                     rank-1 multiband GP reduced exactly to one band
+drift_information             a star's Fisher information on the instrument's drift (study 28)
 instrument_model              instrument level: error scale, outlier process, drift, shared bad epochs (inputs)
 object_nuisance               object level: band offsets, residual FoV offsets, blend harmonics (columns)
 noise_models                  the star's jitter and the outlier mixture (EM with leave-one-out residuals)
