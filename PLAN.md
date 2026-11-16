@@ -555,6 +555,12 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] M10.5 **Validation** against M10.2, as **E5, the nested template against E3**: the same pipeline on the whole
     template, star by star against E3's 10⁴ stars: posteriors, region probabilities (classes), coverage; importance
     sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
+  - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; laptop, no
+    network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
+    parameters are orthogonal, so the true θ gives it), per drift period 10–2000 d, against a quiet twin at the same rows:
+    with the signal model, as white noise, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
+    counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
+    M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
   - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
     toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
     10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
@@ -778,6 +784,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4, study 27 results (lab notebook A24 "The second-order term, ablated"; decision accepted): with the density by RK4 at 128 steps, α = 1 lowers the density error at width 10⁻³ (0.43 → 0.34 nat, efficiency 0.80 → 0.88) and raises it at 3 × 10⁻³–10⁻², equal over all widths (0.36–0.39), a worse population error (0.0011 → 0.0015), 4.8 against 2.7 ms; the hinge alone changes nothing; Heun at 32 steps flatters first-order heads by ~0.1 nat at 10⁻³ (why study 24 saw no gain). α = η = 0 stays. One first-order run went NaN near step 1.38 × 10⁵: the trainer now skips non-finite steps (weights, moments, averages kept; `Result.skipped`, reported by `train-posterior`; tested with NaN batches); the study leaves diverged runs out of its means | (this commit) |
 | 2026-11-16 | M10.4, design (lab notebook A27 "The instrument under an amortized network", decision accepted; open questions renumbered A28; model book B12 "The instrument, learned from the data", designed): instrument terms correct the network's input (drift subtracted, error scale and jitter folded into σ, bad-epoch rows removed), never a retraining; training with a residual drift and no t₀ in the context; on DR4 the drift learned by EM over the instrument on a random subsample (robust common-mode start; network posteriors weighted by the exact likelihood; the drift as one Gaussian solve), jointly with Λ. M10.4i added (the stream and held-out sets), M10.4h and E6 extended | (this commit) |
 | 2026-11-16 | M10.4, A27 "How many stars, and which": the loop's subsample sized (10⁴ against noise, 10⁵–10⁶ against the giants' slow variability), its cost per iteration (network + IS ~1 A100-h at 10⁵; the exact pipeline ~200, used once at 10⁴ as a check); the drift preferably from quiet stars by one exact solve, selected without a network (CMD and flags, the drift-free FoV difference, the exact constant model in the loop); A18's bad-epoch flag token superseded by removing those rows; E6 extended | (this commit) |
+| 2026-11-16 | Study 28 planned (lab notebook A27): how much our signal model adds to the drift's calibration over quiet stars alone; each star's Fisher information on the drift against a quiet twin, with and without its signal model, by period, ν_c, amplitude and colour; then the attainable error with DR4's counts | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

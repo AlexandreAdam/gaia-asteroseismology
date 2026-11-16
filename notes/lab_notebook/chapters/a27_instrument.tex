@@ -166,6 +166,42 @@ In the M-step itself each quiet star keeps a small marginalized excess white noi
 classifier would add nothing that the constant model's likelihood, a test with a known null distribution, does not
 already give. Whether the selection biases $\hat d$ is measured in E6, where the drift is known.
 
+\section{Study 28, planned: how well do the stars calibrate the drift?}\label{sec:a27_study28}
+\emph{2026-11-16.} If the drift came only from quiet stars, it would be what Gaia's calibration already removes, and a
+small systematic. The question is what our signal model adds: whether the variable stars, read through their
+generative model, constrain the drift where quiet stars do not.
+
+\paragraph{The information a star carries.} With the drift a mean, $y_i=B_iw+\dots$, the star's Fisher information on the
+drift's coefficients is
+\[
+F_i=B_i^\top\bigl(C_i+X_i\Lambda_iX_i^\top\bigr)^{-1}B_i,
+\]
+its own nuisances integrated out. For a Gaussian likelihood the information on mean parameters and on covariance parameters
+is block diagonal, so to first order not knowing $\theta$ costs the drift nothing: $F_i$ at the true $\theta$ is what a star
+gives once its signal is modelled. Per frequency $f$ of the drift, with $b_f$ a sine or a cosine at the star's rows, $F_i(f)$
+is roughly the number of transits over $\sigma^2+P_i(f)$, the star's noise plus its own power there. A quiet star at the
+same rows gives $F_i^{\rm quiet}(f)$, the same with $P_i=0$.
+
+\paragraph{What is computed} (laptop, CPU minutes; no network, no cluster):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Stars:} a few thousand drawn by the stream's machinery (an epoch library of a few thousand positions built
+  locally, the default preset's noise and nuisance columns): giants from the template's one-mode slice over its prior, and
+  E3's solar-like population for realistic amplitudes; for each, a quiet twin, the same rows with $A=0$.
+\item \textbf{Three readings of each star:} with its signal model ($C_i$ from its true $\theta$); without one (its variance
+  $\sigma^2+A^2$ as white noise, what a calibration that ignores variability would do); and as a quiet star rejects it
+  (zero).
+\item \textbf{The measure:} the ratio $R_i(f)=F_i(f)/F_i^{\rm quiet}(f)$, how many quiet stars at the same rows a variable
+  star is worth, for drift periods from 10 to 2000 days, by $\nu_c$, amplitude and colour. The ratio needs no star counts.
+\item \textbf{Then the precision:} multiplied by DR4's numbers of stars per colour and magnitude bin (Gaia's source
+  counts; DR4's epoch photometry for quiet stars to be confirmed), the drift's attainable error by period and colour, from
+  quiet stars alone, from the giants alone, and from both, for a drift with a colour term.
+\end{itemize}
+Expected: the giants add little for a drift in time alone, where quiet stars are counted in millions, and much at the red
+end of a colour-dependent drift, where luminous red giants are the bright red stars; less luminous giants, quiet at the
+drift's timescales, worth nearly a quiet star each with the model and nothing without it. The code is the drift's M-step
+of M10.4h in prototype ($B_i^\top S_i^{-1}B_i$ by the likelihood's solvers). Figures \texttt{i01}--\texttt{i02}, numbers
+\texttt{dcal\dots}; the results will be reported here.
+
 \section{What it changes}\label{sec:a27_changes}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back; rows inside the
