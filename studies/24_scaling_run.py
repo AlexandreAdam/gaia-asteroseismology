@@ -250,8 +250,9 @@ def cpu_timing(steps: int = 200):
     ``scTime…``."""
     import jax
 
-    from gaia_asteroseismology.amortized.benchmarks import Training, matched, train_head
+    from gaia_asteroseismology.amortized.benchmarks import matched, train_head
     from gaia_asteroseismology.amortized.score import HeadConfig
+    from gaia_asteroseismology.amortized.trainer import Training
     from gaia_asteroseismology.tasks.scaling import PARAMETERS
     support = study_support()
     num = {}

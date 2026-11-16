@@ -65,7 +65,6 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     import jax
 
     from ..amortized.benchmarks import (
-        Training,
         evaluate_head,
         exact_samples,
         matched,
@@ -74,6 +73,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     )
     from ..amortized.checkpoints import save_checkpoint
     from ..amortized.score import HeadConfig
+    from ..amortized.trainer import Training
 
     index = ctx.index if config_index < 0 else config_index
     cfg = scaling_grid()[index]

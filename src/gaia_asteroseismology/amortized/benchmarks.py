@@ -57,7 +57,6 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from dataclasses import dataclass
 
 import equinox as eqx
 import jax
@@ -78,6 +77,7 @@ from .score import (
     time_grid,
 )
 from .sde import SDES
+from .trainer import Training, _adam, learning_rate
 
 F32 = jnp.float32
 
@@ -216,36 +216,11 @@ def ess_fraction(lq, lp):
 
 # ---------------------------------------------------------------------------------------------------- training
 
-@dataclass(frozen=True)
-class Training:
-    """Steps, batch of conditions, learning rate (peak), warm-up steps, gradient clip, moving-average decay."""
-
-    steps: int = 8000
-    batch: int = 256
-    lr: float = 1e-3
-    warmup: int = 200
-    clip: float = 1.0
-    ema: float = 0.999
-
-
-def learning_rate(i, training: Training):
-    warm = jnp.minimum(1.0, i / training.warmup)
-    progress = jnp.minimum(1.0, i / training.steps)
-    return training.lr * warm * (0.01 + 0.99 * 0.5 * (1 + jnp.cos(jnp.pi * progress)))
-
-
-def _adam(params, grads, state, i, lr):
-    m, v = state
-    m = jax.tree.map(lambda m, g: 0.9 * m + 0.1 * g, m, grads)
-    v = jax.tree.map(lambda v, g: 0.999 * v + 0.001 * g * g, v, grads)
-    update = jax.tree.map(lambda m, v: -lr * (m / (1 - 0.9**i)) / (jnp.sqrt(v / (1 - 0.999**i)) + 1e-8), m, v)
-    return eqx.apply_updates(params, update), (m, v)
-
-
-def train_head(config: HeadConfig, key, training: Training = Training(), log_width=LOG_WIDTH, checkpoints=(),
+def train_head(config: HeadConfig, key, training: Training | None = None, log_width=LOG_WIDTH, checkpoints=(),
                on_checkpoint=None):
     """A head trained on the family (module docstring); returns the averaged head, the training seconds (without the
     callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds, loss)`` is called at each checkpoint."""
+    training = Training() if training is None else training
     k_init, k_loop = jax.random.split(key)
     head = build_head(config, Z_DIM, k_init)
     params, static = eqx.partition(head, eqx.is_inexact_array)

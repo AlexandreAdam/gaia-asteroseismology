@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from gaia_asteroseismology.amortized.benchmarks import (
-    Training,
     _log_population,
     evaluate_head,
     exact_log_i,
@@ -17,6 +16,7 @@ from gaia_asteroseismology.amortized.benchmarks import (
     test_conditions as fixed_conditions,
 )
 from gaia_asteroseismology.amortized.score import HeadConfig
+from gaia_asteroseismology.amortized.trainer import Training  # noqa: E402
 
 LOG_WIDTH = (-4.5, -0.5)
 
