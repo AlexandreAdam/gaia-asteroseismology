@@ -12,7 +12,17 @@ with δ, a, β set by the extras e ∈ [0, 1]². The head is conditioned on z = 
 effective centre, e] (``condition_vector``). The metrics compare a head's samples and densities with the exact ones:
 a sliced Wasserstein distance in true widths, the alias-weight error and the mass past the edge (``sample_metrics``),
 the spread of log q − log p at exact points (``density_metrics``), and the efficiency of the weights p/q at the head's
-own samples, (Σw)² / (n Σw²) (``ess_fraction``). ``matched`` gives each SDE the same smallest noise σ(ε) = σ₀.
+own samples, (Σw)² / (n Σw²) (``ess_fraction``). ``matched`` gives each SDE the same smallest noise σ(ε) = σ₀. The
+width range of the family (``log_width``) and the evaluation's widths are parameters.
+
+**Training** (``train_head``): Adam with gradient clipping, a linear warm-up then a cosine learning rate, and an
+exponential moving average of the weights, on fresh draws of conditions and exact samples at every step; a callback at
+chosen steps (checkpoints) receives the averaged head. **The scaling evaluation** (``evaluate_head``; lab notebook A24)
+measures, per condition: the total error (sliced Wasserstein, in true widths) of the fixed grid, the stiffness grid and
+a converged reference; each solver's integration error (its distance to the reference from the same noise, RMS over
+coordinates, median over samples); the density error s; the efficiency and the Pareto k̂ of the weights p/q at the head's
+own samples (``importance``); the coverage of central 68 % and 95 % intervals; and Tweedie's bound, the largest
+eigenvalue of σ_t² ∇²ₓE at noised exact samples over a grid of λ, which no blurred density exceeds 1.
 
 Symbols
 -------
@@ -33,13 +43,18 @@ Chapters A21 and A23 (studies 20 and 23).
 from __future__ import annotations
 
 import dataclasses
+import time
+from dataclasses import dataclass
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import log_ndtr
 from jax.scipy.stats import norm
 
+from .importance import efficiency, psis
+from .score import EnergyHead, HeadConfig, integrate_ode, log_prob, score_matching_loss
 from .sde import SDES
 
 F32 = jnp.float32
@@ -84,17 +99,17 @@ def members(kind, logw, m, e):
     return m, s, delta, weight, beta
 
 
-def condition_vector(kind, logw, m, e):
+def condition_vector(kind, logw, m, e, log_width=LOG_WIDTH):
     m_eff = members(kind, logw, m, e)[0]
-    centre = (np.mean(LOG_WIDTH), 0.5 * (LOG_WIDTH[1] - LOG_WIDTH[0]))
+    centre = (np.mean(log_width), 0.5 * (log_width[1] - log_width[0]))
     return jnp.concatenate([jax.nn.one_hot(kind, len(KINDS), dtype=F32), ((logw - centre[0]) / centre[1])[..., None],
                             m_eff, e], -1).astype(F32)
 
 
-def draw_conditions(key, n):
+def draw_conditions(key, n, log_width=LOG_WIDTH):
     k1, k2, k3, k4 = jax.random.split(key, 4)
     kind = jax.random.randint(k1, (n,), 0, len(KINDS))
-    logw = jax.random.uniform(k2, (n,), F32, *LOG_WIDTH)
+    logw = jax.random.uniform(k2, (n,), F32, *log_width)
     m = jax.random.uniform(k3, (n, D), F32, -0.7, 0.7)
     e = jax.random.uniform(k4, (n, 2), F32)
     return kind, logw, m, e
@@ -132,10 +147,10 @@ def log_target(x, kind, logw, m, e):
     return jnp.stack([gauss, alias, edge, banana])[kind]
 
 
-def test_conditions():
-    """The 24 fixed conditions of the evaluation: every kind at every width, one centre and one set of extras."""
-    kind = np.repeat(np.arange(len(KINDS)), len(WIDTHS))
-    logw = np.tile(np.array(WIDTHS, np.float32), len(KINDS))
+def test_conditions(widths=WIDTHS):
+    """The fixed conditions of the evaluation: every kind at every width, one centre and one set of extras."""
+    kind = np.repeat(np.arange(len(KINDS)), len(widths))
+    logw = np.tile(np.array(widths, np.float32), len(KINDS))
     m = np.tile(np.array(CENTRE, np.float32), (len(kind), 1))
     e = np.tile(np.array(EXTRA, np.float32), (len(kind), 1))
     return jnp.asarray(kind), jnp.asarray(logw), jnp.asarray(m), jnp.asarray(e)
@@ -175,3 +190,137 @@ def ess_fraction(lq, lp):
     logw = logw - logw.max(-1, keepdims=True)
     w = np.exp(logw)
     return w.sum(-1) ** 2 / (w.shape[-1] * (w**2).sum(-1))
+
+
+# ---------------------------------------------------------------------------------------------------- training
+
+@dataclass(frozen=True)
+class Training:
+    """Steps, batch of conditions, learning rate (peak), warm-up steps, gradient clip, moving-average decay."""
+
+    steps: int = 8000
+    batch: int = 256
+    lr: float = 1e-3
+    warmup: int = 200
+    clip: float = 1.0
+    ema: float = 0.999
+
+
+def learning_rate(i, training: Training):
+    warm = jnp.minimum(1.0, i / training.warmup)
+    progress = jnp.minimum(1.0, i / training.steps)
+    return training.lr * warm * (0.01 + 0.99 * 0.5 * (1 + jnp.cos(jnp.pi * progress)))
+
+
+def _adam(params, grads, state, i, lr):
+    m, v = state
+    m = jax.tree.map(lambda m, g: 0.9 * m + 0.1 * g, m, grads)
+    v = jax.tree.map(lambda v, g: 0.999 * v + 0.001 * g * g, v, grads)
+    update = jax.tree.map(lambda m, v: -lr * (m / (1 - 0.9**i)) / (jnp.sqrt(v / (1 - 0.999**i)) + 1e-8), m, v)
+    return eqx.apply_updates(params, update), (m, v)
+
+
+def train_head(config: HeadConfig, key, training: Training = Training(), log_width=LOG_WIDTH, checkpoints=(),
+               on_checkpoint=None):
+    """A head trained on the family (module docstring); returns the averaged head, the training seconds (without the
+    callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds)`` is called at each checkpoint."""
+    k_init, k_loop = jax.random.split(key)
+    head = EnergyHead(config, Z_DIM, k_init)
+    params, static = eqx.partition(head, eqx.is_inexact_array)
+    state = (jax.tree.map(jnp.zeros_like, params), jax.tree.map(jnp.zeros_like, params))
+    ema = params
+
+    @jax.jit
+    def step(params, state, ema, key, i):
+        k1, k2, k3 = jax.random.split(key, 3)
+        cond = draw_conditions(k1, training.batch, log_width)
+        phi = sample_targets(k2, *cond)
+        z = condition_vector(*cond, log_width)
+        loss, grads = jax.value_and_grad(lambda p: score_matching_loss(eqx.combine(p, static), phi, z, k3))(params)
+        norm_ = jnp.sqrt(sum(jnp.sum(g**2) for g in jax.tree.leaves(grads)))
+        grads = jax.tree.map(lambda g: g * jnp.minimum(1.0, training.clip / (norm_ + 1e-12)), grads)
+        params, state = _adam(params, grads, state, i, learning_rate(i, training))
+        ema = jax.tree.map(lambda a, b: training.ema * a + (1 - training.ema) * b, ema, params)
+        return params, state, ema, loss
+
+    checkpoints, seconds, losses = set(checkpoints), 0.0, []
+    for i in range(1, training.steps + 1):
+        k_loop, k = jax.random.split(k_loop)
+        start = time.time()
+        params, state, ema, loss = step(params, state, ema, k, jnp.asarray(i, F32))
+        if i % 100 == 0 or i in checkpoints:
+            loss = float(loss)
+            if i % 100 == 0:
+                losses.append(loss)
+        seconds += time.time() - start
+        if on_checkpoint is not None and i in checkpoints:
+            on_checkpoint(i, eqx.combine(ema, static), seconds)
+    return eqx.combine(ema, static), seconds, np.array(losses)
+
+
+# ---------------------------------------------------------------------------------------------------- evaluation
+
+@eqx.filter_jit
+def _solve(head, Z, X0, steps, grid, c):
+    return jax.vmap(lambda z, x0: integrate_ode(head, z, x0, steps, None, grid, c))(Z, X0)
+
+
+@eqx.filter_jit
+def _log_q(head, Z, X, steps):
+    return jax.vmap(lambda z, x: log_prob(head, x, z, steps))(Z, X)
+
+
+@eqx.filter_jit
+def _tweedie(head, Z, X, T):
+    """σ_t² λ_max(∇²ₓE) at points X (C, n, d), each at its own time T (C, n)."""
+    def one(z, x, t):
+        return head.sde.sigma(t) ** 2 * jnp.linalg.eigvalsh(jax.hessian(head.energy)(x, t, z))[-1]
+    return jax.vmap(lambda z, xs, ts: jax.vmap(lambda x, t: one(z, x, t))(xs, ts))(Z, X, T)
+
+
+def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH, n_samples=1000, n_density=200,
+                  steps=32, reference_steps=256, c=0.25, n_projections=64, n_tweedie=64, n_levels=8):
+    """The scaling evaluation of the module docstring: a dict of arrays over the conditions."""
+    sde, d = head.sde, exact.shape[-1]
+    Z = condition_vector(*conditions, log_width)
+    C = Z.shape[0]
+    k_noise, k_tw = jax.random.split(key)
+    x0 = sde.prior_sample(k_noise, (C, n_samples, d))
+    rng = np.random.default_rng(7)
+    projections = rng.normal(size=(n_projections, d))
+    projections /= np.linalg.norm(projections, axis=1, keepdims=True)
+    widths = exact.std(1)
+    out = {}
+    reference = np.asarray(_solve(head, Z, x0, reference_steps, "log_snr", c))
+    out["sliced_reference"] = sample_metrics(reference, exact, conditions, projections)["sliced"]
+    samples = {}
+    for name, grid in (("fixed", "log_snr"), ("stiffness", "stiffness")):
+        x = np.asarray(_solve(head, Z, x0, steps, grid, c))
+        samples[name] = x
+        metrics = sample_metrics(x, exact, conditions, projections)
+        out[f"sliced_{name}"] = metrics["sliced"]
+        out[f"alias_{name}"] = metrics["alias"]
+        out[f"integration_{name}"] = np.median(np.sqrt(np.mean(((x - reference) / widths[:, None, :]) ** 2, -1)), -1)
+    points = jnp.asarray(exact[:, :n_density])
+    lp_exact = np.asarray(jax.vmap(log_target)(points, *conditions))
+    out["density_error"] = density_metrics(np.asarray(_log_q(head, Z, points, steps)), lp_exact)["scatter"]
+    own = jnp.asarray(samples["fixed"])
+    lw = np.asarray(jax.vmap(log_target)(own, *conditions)) - np.asarray(_log_q(head, Z, own, steps))
+    out["efficiency"] = np.array([efficiency(row) for row in lw])
+    out["k_hat"] = np.array([psis(row)[1] for row in lw])
+    for level in (0.68, 0.95):
+        lo, hi = np.quantile(samples["fixed"], [(1 - level) / 2, (1 + level) / 2], axis=1)       # (C, d)
+        inside = (exact >= lo[:, None, :]) & (exact <= hi[:, None, :])
+        out[f"coverage_{int(100 * level)}"] = inside.mean((1, 2))
+    lam = np.linspace(float(sde.log_snr(jnp.asarray(sde.T, F32))), float(sde.log_snr(jnp.asarray(sde.epsilon, F32))),
+                      n_levels)
+    t = np.asarray(sde.time_at_log_snr(jnp.asarray(lam, F32)))
+    k1, k2 = jax.random.split(k_tw)
+    phi = exact[:, :n_tweedie]
+    tt = np.asarray(t)[np.asarray(jax.random.randint(k1, (C, n_tweedie), 0, n_levels))]
+    noise = np.asarray(jax.random.normal(k2, phi.shape, F32))
+    xt = np.asarray(sde.mu(jnp.asarray(tt)))[..., None] * phi + np.asarray(sde.sigma(jnp.asarray(tt)))[..., None] * noise
+    top = np.asarray(_tweedie(head, Z, jnp.asarray(xt, F32), jnp.asarray(tt, F32)))
+    out["tweedie_max"] = top.max(1)
+    out["tweedie_violations"] = (top > 1.0).mean(1)
+    return out

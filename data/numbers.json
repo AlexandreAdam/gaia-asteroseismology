@@ -1754,5 +1754,9 @@
  "soCosineSlicedSde": "0.56",
  "soCosineIntegrationSixtyFour": "0.075",
  "soCosineNfeHeunEulerLoose": "62",
- "soCosineIntegrationHeunEulerLoose": "0.073"
+ "soCosineIntegrationHeunEulerLoose": "0.073",
+ "scTimeSmall": "12",
+ "scTimeLarge": "67",
+ "scTimeLargeSecond": "387",
+ "scTimeSteps": "200"
 }

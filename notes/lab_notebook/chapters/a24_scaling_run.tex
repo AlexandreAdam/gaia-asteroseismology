@@ -83,7 +83,7 @@ At each checkpoint, on every condition, with the converged and the default solve
   rule (A22, B12) reads; and whether the log-normal relation holds as the head improves.
 \end{itemize}
 
-\section{What must be built first}\label{sec:a24_build}
+\section{What must be built first (built 2026-11-15)}\label{sec:a24_build}
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
 \item \textbf{The second-order loss and the Tweedie hinge} in \code{score\_matching\_loss}, as \code{HeadConfig} handles
   (their weights; zero by default), with a test that both vanish for the reference Gaussian and that the hinge fires on an
@@ -97,13 +97,19 @@ At each checkpoint, on every condition, with the converged and the default solve
   summary for Alexandre (jobs, GPUs, hours, files on ceph). A one-task smoke run first, to measure the GPU's seconds per
   step before the 24.
 \end{enumerate}
+All four are in place: \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}
+(\code{amortized.\allowbreak{}score}), \code{amortized.\allowbreak{}importance} (\code{psis}, \code{efficiency}), the
+synthetic family with its training loop and evaluation moved into the package (\code{amortized.\allowbreak{}benchmarks}:
+\code{train\_head}, \code{evaluate\_head}), the tasks \code{scaling-run} and \code{scaling-summary}
+(\code{tasks.\allowbreak{}scaling}), and the studies \code{studies/\allowbreak{}24\_scaling\_run.py} (the 24) and
+\code{24\_scaling\_smoke.py} (one task, the slowest configuration, 5000 steps). The toy graph runs end to end on the laptop
+(a test).
 
 \section{What it costs}\label{sec:a24_cost}
-On the laptop's CPU, study 20's head (width \dfWidth, first order) trains at about 22\,ms a step (\dfTrainSeconds\,s
-for \dfSteps\ steps).
-Width scales the cost about as $W^2$ (16 times at 512), the second-order term multiplies it by about five (a Hessian of
-$E$ in the loss, three dimensions), and $4\times10^5$ steps are fifty times study 20's: the large runs are out of reach on
-the laptop and are cluster work. On an A100 the head is small and the step is limited by latency more than arithmetic;
+Measured on the laptop's CPU (\code{24\_scaling\_run.py --time}, \scTimeSteps\ steps after compilation, batches of
+256 conditions): \scTimeSmall\,ms a step at width 128 to first order, \scTimeLarge\,ms at width 512, \scTimeLargeSecond\,ms
+at width 512 with the second-order term, which multiplies the cost by about six.
+$4\times10^5$ steps of the slowest configuration would take about two days on that CPU: the run is cluster work. On an A100 the head is small and the step is limited by latency more than arithmetic;
 taking 1--3\,ms a step at $W=512$ to first order, a run is 10--20 minutes, an hour or two with the second-order term, plus
 about 40 minutes of evaluation at the four checkpoints. Worst case, about 3 GPU-hours a run and 72 for the array;
 expected 20--30. The smoke run replaces these guesses with a measurement before the array is planned. On ceph: one

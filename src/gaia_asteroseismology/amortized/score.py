@@ -27,7 +27,18 @@ lets the score grow as 1/σ near the data, where a narrow posterior needs it.
 
     L = E_{t ~ U(ε,T), ε ~ N(0,I), (φ, z)} ‖σ_t s(μ_t φ + σ_t ε, t, z) + ε‖²,
 
-with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. t is drawn
+with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Two optional terms
+come from Tweedie's second-order identity, Cov[ε | x_t] = I + σ_t² ∇ₓs = I − σ_t² ∇²ₓE (lab notebook A22; the model
+book B11): the second-order term (Meng et al. 2021, Lu et al. 2022), with weight α (``second_order_weight``),
+
+    α ‖I − σ_t² ∇²ₓE − (ε − ε̂)(ε − ε̂)ᵀ‖²_F,      ε̂ = −σ_t sg[s],
+
+which trains the Jacobian the density integrates, and a hinge on Tweedie's bound ∇²ₓE ⪯ I/σ_t², which no blurred
+density violates, with weight η (``tweedie_weight``),
+
+    η relu(λ_max(σ_t² ∇²ₓE) − 1)².
+
+Both use the Hessian of E (d ≤ 5); both are off by default. t is drawn
 uniform in t or uniform in log(μ/σ) (``time_sampling``); with the ε weighting, the second spends more of the
 training on the low-noise end, where narrow posteriors are resolved. Training
 differentiates the score, so the gradient goes through ∇ₓ E (double back-propagation).
@@ -79,6 +90,8 @@ code                math        meaning
 ``blocks``          R           residual blocks
 ``mlp_ratio``       r           MLP width / W
 ``samples_per_star``  K         (t, ε) draws per star in the loss
+``second_order_weight``  α      weight of the second-order Tweedie term
+``tweedie_weight``  η           weight of the hinge on Tweedie's bound
 ``steps``           N           integration steps for sampling and density (fixed grids)
 ``c``               c           the stiffness grid's step in units of 1/ρ
 ``rho``             ρ, ρ₀       the drift's stiffness in λ-time, and its floor
@@ -121,6 +134,8 @@ class HeadConfig:
     samples_per_star: int = 4
     time_sampling: str = "time"
     conditioning: str = "log_snr"
+    second_order_weight: float = 0.0
+    tweedie_weight: float = 0.0
 
     def __post_init__(self):
         if self.time_sampling not in GRIDS:
@@ -226,7 +241,20 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
     eps = jax.random.normal(ke, (b, k, d), F32)
     x = sde.perturb(phi[:, None, :], t[..., None], eps)
     s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)
-    return jnp.mean(jnp.sum((sde.sigma(t)[..., None] * s + eps) ** 2, -1))
+    sigma = sde.sigma(t)
+    loss = jnp.mean(jnp.sum((sigma[..., None] * s + eps) ** 2, -1))
+    alpha, eta = head.config.second_order_weight, head.config.tweedie_weight
+    if alpha or eta:
+        hess = jax.vmap(jax.vmap(jax.hessian(head.energy), in_axes=(0, 0, None)))(x, t, z)     # (B, K, d, d)
+        curvature = sigma[..., None, None] ** 2 * hess
+        if alpha:
+            residual = eps + sigma[..., None] * jax.lax.stop_gradient(s)                        # ε − ε̂
+            target = residual[..., :, None] * residual[..., None, :]
+            loss = loss + alpha * jnp.mean(jnp.sum((jnp.eye(d) - curvature - target) ** 2, (-2, -1)))
+        if eta:
+            top = jnp.linalg.eigvalsh(curvature)[..., -1]
+            loss = loss + eta * jnp.mean(jax.nn.relu(top - 1.0) ** 2)
+    return loss
 
 
 def _no_extra(x, t):
@@ -307,25 +335,32 @@ def stiffness_flow(head: EnergyHead, z, x0, c: float = STIFFNESS_C, extra_score=
     return jax.vmap(one)(x0)
 
 
-def sample_ode(head: EnergyHead, z, key, n: int, steps: int = 32, extra_score=None, grid: str = "log_snr",
-               c: float = STIFFNESS_C):
-    """n draws of φ for one star (n, d): the probability-flow ODE from T to ε, Heun's method, on a fixed grid of
-    ``steps`` (``grid`` "log_snr" or "time") or with steps sized to the stiffness (``grid="stiffness"``, ``c``)."""
-    sde, d = head.sde, len(head.config.parameters)
+def integrate_ode(head: EnergyHead, z, x0, steps: int = 32, extra_score=None, grid: str = "log_snr",
+                  c: float = STIFFNESS_C):
+    """The probability-flow ODE from given points x0 (n, d) at T to ε, Heun's method, on a fixed grid of ``steps``
+    (``grid`` "log_snr" or "time") or with steps sized to the stiffness (``grid="stiffness"``, ``c``): the same noise
+    through different solvers."""
     if grid == "stiffness":
-        return stiffness_flow(head, z, sde.prior_sample(key, (n, d)), c, extra_score)[0]
+        return stiffness_flow(head, z, x0, c, extra_score)[0]
     v = jax.vmap(lambda x, t: probability_flow(head, x, t, z, extra_score), in_axes=(0, None))
-    ts = time_grid(sde, steps, grid)
+    ts = time_grid(head.sde, steps, grid)
 
     def step(x, pair):
         t0, t1 = pair
         dt = t1 - t0
         k1 = v(x, t0)
         k2 = v(x + dt * k1, t1)
-        return x + dt * (k1 + k2) / 2, None
+        return (x + dt * (k1 + k2) / 2).astype(F32), None
 
-    x, _ = jax.lax.scan(step, sde.prior_sample(key, (n, d)), (ts[:-1], ts[1:]))
+    x, _ = jax.lax.scan(step, jnp.asarray(x0, F32), (ts[:-1], ts[1:]))
     return x
+
+
+def sample_ode(head: EnergyHead, z, key, n: int, steps: int = 32, extra_score=None, grid: str = "log_snr",
+               c: float = STIFFNESS_C):
+    """n draws of φ for one star (n, d): ``integrate_ode`` from n draws of the reference Gaussian at T."""
+    x0 = head.sde.prior_sample(key, (n, len(head.config.parameters)))
+    return integrate_ode(head, z, x0, steps, extra_score, grid, c)
 
 
 def sample_sde(head: EnergyHead, z, key, n: int, steps: int = 256, extra_score=None, grid: str = "log_snr"):

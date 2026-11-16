@@ -146,8 +146,10 @@ as the debiasing needs anyway.
 \textbf{In the code.} The head's samples and density with added scores (\code{amortized/\allowbreak{}score}:
 \code{sample\_ode}, \code{log\_prob}, \code{extra\_score}); the exact likelihood and its batched GPU path
 (\code{star\_inference}, Chapter~\ref{ch:b4_likelihood}); the closed-form generalized Lomb--Scargle periodogram
-(\code{star\_inference/\allowbreak{}sinusoid\_likelihood}). Not yet written \designed: the triage rule and the pilot, the
-exact tier's proposal (zoom, Newton, Student-$t$ mixture), Pareto smoothing and $\hat k$, the Metropolis-adjusted
+(\code{star\_inference/\allowbreak{}sinusoid\_likelihood}); the efficiency of importance weights and Pareto-smoothed
+importance sampling with its $\hat k$ (\code{amortized/\allowbreak{}importance}: \code{efficiency}, \code{psis},
+\code{generalized\_pareto\_fit}; tested on Gaussian ratios, whose $k=1-\sigma_q^2/\sigma_p^2$ it recovers). Not yet written \designed: the triage rule and the pilot, the
+exact tier's proposal (zoom, Newton, Student-$t$ mixture), the Metropolis-adjusted
 correctors and annealing on the energy, the population term and the debiasing subsample.
 
 \textbf{Review.} The lab notebook's Chapter~\ref{A-ch:a22_hybrid} argues each piece and lists the experiments that come

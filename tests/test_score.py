@@ -72,6 +72,26 @@ def test_the_head_sees_the_noise_level_not_the_time(name):
         HeadConfig(conditioning="sigma")
 
 
+def test_the_tweedie_terms_of_the_loss():
+    """The hinge is silent for the reference Gaussian (σ²/s_t² ≤ 1) and fires on an energy made too sharp; the
+    second-order term adds a finite amount with finite gradients."""
+    phi, z, key = 0.3 * jax.random.normal(jax.random.PRNGKey(0), (16, 3)), jnp.ones((16, 2)), jax.random.PRNGKey(1)
+
+    def loss(head):
+        return score_matching_loss(head, phi, z, key)
+
+    fresh = EnergyHead(HeadConfig(width=16, blocks=1), 2, jax.random.PRNGKey(2))
+    hinged = EnergyHead(HeadConfig(width=16, blocks=1, tweedie_weight=1.0), 2, jax.random.PRNGKey(2))
+    assert float(loss(hinged)) == pytest.approx(float(loss(fresh)), rel=1e-6)
+    big = 30.0 * jax.random.normal(jax.random.PRNGKey(3), fresh.out.weight.shape)
+    sharpen = lambda h: eqx.tree_at(lambda m: m.out.weight, h, big)  # noqa: E731
+    assert float(loss(sharpen(hinged))) > float(loss(sharpen(fresh))) + 1e-3
+    second = EnergyHead(HeadConfig(width=16, blocks=1, second_order_weight=1.0), 2, jax.random.PRNGKey(2))
+    value, grads = eqx.filter_value_and_grad(loss)(second)
+    assert np.isfinite(float(value)) and float(value) > float(loss(fresh))
+    assert all(np.all(np.isfinite(np.asarray(g))) for g in jax.tree.leaves(grads))
+
+
 @pytest.mark.parametrize("name", sorted(SDES))
 @pytest.mark.parametrize("grid", ["time", "log_snr"])
 def test_the_time_grids_run_from_noise_to_data(name, grid):

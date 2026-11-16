@@ -76,7 +76,9 @@ samplers: fixed log-SNR grid, stiffness grid, reverse SDE; density & B11 & \buil
 training draws $\lambda$ uniformly; the SDE (cosine or VP) & B11 & \designed\ (code default: $t$, VP) & A21 \\
 training loop (Adam with a moving average) & B11 & \notbuilt & A22 \\
 target width $w_{\min}$, $\sigma_{\min}=w_{\min}/10$ & B11 & \designed & A22 \\
-second-order Tweedie loss and bound & B11 & \designed & A22 \\
+second-order Tweedie loss and bound & B11 & \built\ (off by default) & A22 \\
+Pareto-smoothed importance sampling, $\hat k$ & B12 & \built & A22 \\
+scaling run of the head on synthetic posteriors & B11 & \built, not run & A24 \\
 route per star ($\varepsilon$, Pareto $\hat k$, pilot), exact tier & B12 & \designed & A22 \\
 energy-based corrections (Metropolis-adjusted, annealing) & B12 & \designed & A22 \\
 population term $\int q\,r_\Lambda$, debiasing subsample & B12 & \designed & A18, A22 \\

@@ -83,7 +83,7 @@ raises the efficiency from about a tenth to about a half (lab notebook, Chapter~
 draws $\lambda$ uniformly \designed\ (in the code a handle, \code{time\_sampling="log\_snr"}; the default is still
 uniform in $t$), with the cosine schedule, VP equivalent \designed\ (the code's default SDE is still VP).
 
-\paragraph{Sharpness: no Lipschitz constant to choose} \designed. Every blurred density has no peak narrower than
+\paragraph{Sharpness: no Lipschitz constant to choose.} Every blurred density has no peak narrower than
 $\tilde\sigma$; Tweedie's formula makes this exact,
 \[
 \operatorname{Cov}[\varepsilon\mid x_t]=I+\sigma_t^2\nabla_xs=I-\sigma_t^2\nabla_x^2E\succeq0,\qquad\text{so}\qquad
@@ -101,7 +101,8 @@ the same identity, both using the Hessian of $E$ that the density already comput
 \]
 which trains the divergence the density integrates (first-order matching alone does not control the ODE's likelihood),
 with $\alpha$ the one weight to tune (of order one, both residuals being dimensionless); and a hinge on violations of
-$\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it.
+$\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it. Both are in the code \built, as \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}, zero by
+default; their weights are chosen by the scaling run (lab notebook, Chapter~\ref{A-ch:a24_scaling}) \designed.
 
 \paragraph{The optimizer} \notbuilt: Adam with gradient clipping, warm-up then a cosine learning rate, and a moving average of
 the weights for evaluation and inference, for the encoder and the head alike.
@@ -169,11 +170,13 @@ module & what it holds \\
 \code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
 \code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{score\_matching\_loss}, \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
 \code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
+\code{amortized/\allowbreak{}benchmarks} & synthetic posteriors with exact samples and densities, their metrics, \code{train\_head}, \code{evaluate\_head} \\
 \bottomrule
 \end{tabularx}
 \end{center}
 \textbf{Tests.} \code{test\_score}: drift and diffusion follow from the marginals; $\lambda$ inverts near the data; training
-draws uniform in $\lambda$; the head is told the noise level; the grids run from noise to data; a fresh head is the
+draws uniform in $\lambda$; the head is told the noise level; the Tweedie hinge silent for the reference Gaussian and
+firing on an energy made too sharp, the second-order term finite with finite gradients; the grids run from noise to data; a fresh head is the
 reference Gaussian (samples and density, every SDE), on the fixed grid and the stiffness grid; an added score moves the
 samples; the head learns a conditional Gaussian; the posterior model trains, samples (ODE, SDE, stiffness grid) and gives
 densities.
@@ -182,8 +185,12 @@ densities.
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item Two defaults lag the design: \code{time\_sampling} is still \code{"time"} and the SDE still VP; both change with the
   training loop, once the scaling run confirms them.
-\item The second-order loss and the Tweedie hinge are not written; they need the Hessian in the loss (third
-  derivatives through the energy), affordable at $d\le5$.
+\item The second-order loss and the Tweedie hinge put a Hessian of the energy in the loss (third derivatives in its
+  gradient): about six times the first-order cost per step at width 512 (\scTimeLargeSecond\ against \scTimeLarge\,ms on
+  the laptop's CPU).
+\item \code{amortized/\allowbreak{}benchmarks} holds the synthetic posteriors of studies 20, 23 and 24, the training loop
+  on them (\code{train\_head}) and the scaling evaluation (\code{evaluate\_head}); \code{tasks/\allowbreak{}scaling} runs
+  it on the cluster.
 \item The modules' docstrings point to this chapter; the comparisons behind the choices are the lab notebook's
   Chapters~\ref{A-ch:a21_diffusion} and \ref{A-ch:a23_solvers}.
 \end{itemize}
