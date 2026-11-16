@@ -50,8 +50,9 @@ K_HAT_MAX, K_HAT_SHARE = 0.7, 0.9
 N_KINDS = 4
 
 # Worst case per run (width 512, α = 1): ~2 h of training at a guessed 1–3 ms a step, ×5 for the Hessian in the loss,
-# plus ~40 min of evaluation; 4 h is the cap. The smoke run measures it first.
-GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 4, "mem": "32G",
+# plus ~40 min of evaluation; 4 h is the cap. The smoke run measures it first. One CPU: the targets are drawn and the
+# step computed on the GPU inside one compiled call, so the host only launches it (Slurm charges allocated cores × time).
+GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "8G",
        "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
 

@@ -25,7 +25,7 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "scaling-v0-smoke"
 STEPS = 5000
-GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 4, "mem": "32G",
+GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "8G",
        "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}
 
