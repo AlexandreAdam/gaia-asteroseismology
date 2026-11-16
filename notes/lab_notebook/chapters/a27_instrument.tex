@@ -1,0 +1,135 @@
+\chapter{The instrument under an amortized network: the drift learned from the data}\label{ch:a27_instrument}
+
+A design chapter, not a study: how the instrument's terms (the calibration drift above all) meet a network trained
+once, and how the drift is learned from DR4 itself. Raised while specifying the exact likelihood for importance sampling
+(M10.4h): the stream draws a new drift for every pool of batches, so the network learns posteriors averaged over drifts it
+never sees, while the exact likelihood takes the drift as a known input (the model and the code,
+Chapter~\ref{M-ch:b3_noise}). Compared on the same star, the two answer different questions, and the importance weights
+would charge the network for information it was never given. The answer is a rule for every instrument term, and an
+algorithm for the one that matters most on real data.
+
+\section{Why}\label{sec:a27_why}
+\emph{2026-11-16.} The drift is an instrument term: one curve per band, $d_b(t)$, the same in every star observed at the
+same time (Chapter~\ref{ch:a10_drift}). One star cannot separate a slow drift from its own red noise (study 11); the
+population can, because the stars' signals are independent and the drift is shared. The exact pipeline was built that
+way: the drift is an input of each star's likelihood, subtracted from the rows, and estimated once from all stars (M5b).
+The amortized side had not said how it fits in. Three facts frame it:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the network is trained once and must not be retrained when the instrument's terms are re-estimated;
+\item on DR4 the drift is not known at the start: it has to be estimated with the network in the loop;
+\item the network's error must not leak into the drift's estimate (the guarantee of Chapter~\ref{ch:a25_necessity}).
+\end{itemize}
+
+\section{The rule: instrument terms correct the input}\label{sec:a27_rule}
+The network reads each row's flux $y_k$ and error $\sigma_k$ as tokens. Every instrument term that acts on a row is applied
+to those tokens before the network reads them, so a new estimate of the instrument means re-correcting the light curves
+and reading them again, never retraining:
+\begin{center}\small
+\begin{tabular}{l l l}
+\toprule
+instrument term & correction of the input & what training must cover \\
+\midrule
+calibration drift $d_b(t)$ & $y_k\leftarrow y_k-\hat d_{b_k}(t_k)$ & a residual drift of the size of $\hat d$'s error \\
+error scale $s_b$, jitter $j$ & $\sigma_k\leftarrow\sqrt{s_{b_k}^2\sigma_k^2+j^2}$ & the range of the corrected $\sigma_k$ \\
+shared bad epochs & rows inside them removed & nothing \\
+\bottomrule
+\end{tabular}
+\end{center}
+The noise is Gaussian with variance $s_b^2\sigma^2+j^2$, so a row whose error token carries that variance is, for the
+network, exactly a row of the training distribution: the error scale and the jitter need no range of their own in
+training, only errors that span the corrected ones. Removing the rows of known bad epochs loses a few rows (three windows
+in the simulator) and keeps the network and the likelihood on the same data; the alternative, the mixture with a raised
+outlier rate inside the windows, has no counterpart the network could read.
+
+The drift is the one term that needs a residual in training. The estimate $\hat d$ is never exact, and the network must
+average over what is left: the stream subtracts the drift it draws and adds back a residual drift (the same process, at a
+smaller rms $\sigma_{\rm res}$). The inference is then right as long as the calibration on DR4 is at least as good as
+$\sigma_{\rm res}$, which the estimate's own uncertainty says (below). The exact likelihood of M10.4h works on the same
+corrected rows, with the residual drift as a small Gaussian-process term of each band, or left out if it is negligible
+against the noise.
+
+\paragraph{The network reads time only as intervals.} Once every effect tied to absolute time is corrected at the input,
+the start time $t_0$ carries no information about $\theta$: the signal is stationary, the encoder reads the rows'
+intervals $\Delta t_k$, and in the stream the drift and the bad epochs were redrawn for every pool, so $t_0$ never told the
+network anything (the model and the code, Chapter~\ref{M-ch:b10_encoder}, gave the drift as a reason to keep it). On real
+data it would only invite the network to extrapolate along a time-dependent error the simulator lacked. It is removed from
+the star's context. The rest of the context stays: under today's training prior $\theta$ does not depend on it either, but
+$G$ and the sky position may help with effects tied to crowding, and a population-synthesis prior (M10.1b) would make $L$
+and $T_{\rm eff}$ informative.
+
+\section{Learning the drift from the data}\label{sec:a27_drift}
+Write star $i$'s rows (band $b$, already in relative flux) as
+\[
+y_i=B_i w+s_i+n_i,\qquad s_i\sim\mathcal N(0,K_{\theta_i}),\qquad n_i\sim\mathcal N(0,N_i),
+\]
+with the drift $d_b(t)=\sum_m w_{bm}\,\phi_m(t)$ in a smooth basis over the mission (B-splines or a reduced-rank Gaussian
+process; a node every few days per band, a few hundred to a few thousand coefficients in all), $B_i$ the basis at star
+$i$'s rows, and a Gaussian prior $w\sim\mathcal N(0,\Sigma_w)$ that sets the drift's smoothness. Each star's own linear
+nuisances (band and field-of-view offsets, blend harmonics) are integrated out as in the exact likelihood, so they are part
+of $S_i(\theta_i)=K_{\theta_i}+N_i+X_i\Lambda_iX_i^\top$, the covariance its solver already handles.
+
+\paragraph{Given the stars' parameters, the drift is one linear solve.} The drift is a mean shared by every star, so
+conditional on the $\theta_i$ its posterior is Gaussian, with
+\[
+P=\Sigma_w^{-1}+\sum_iB_i^\top S_i^{-1}B_i,\qquad \hat w=P^{-1}\sum_iB_i^\top S_i^{-1}y_i,\qquad \mathrm{Cov}[w]=P^{-1}.
+\]
+Each star adds a small matrix (its rows touch a few basis functions), computed by its solver with as many right-hand sides
+as it touches; the sum is a sparse, banded system of the basis's size. The cost is that of a few likelihood evaluations a
+star.
+
+\paragraph{The alternation (expectation--maximization over the instrument).}
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Start without the network.} In each short time bin and band, a robust mean of the relative flux over all the
+  stars observed then. The stars' signals are independent and average down as $1/\sqrt N$, with thousands of stars a day at
+  Gaia's rate; the band offsets (each star's own) are removed by centring each star first. Gaia's photometric calibration
+  has already taken out most of the drift, so this start is close.
+\item \textbf{E-step, on a random subsample} of $10^5$--$10^6$ stars: correct their rows with $\hat d$, read them with the
+  network, draw $\theta_i^{(k)}\sim q(\theta\mid x_i-\hat d)$, and weight the draws by the exact likelihood at $\hat d$ (the
+  importance sampling of M10.4h). The weights make the step exact whatever the network's error; the network only makes it
+  cheap.
+\item \textbf{M-step:} the linear solve above with $S_i^{-1}$ averaged over each star's weighted draws (a Monte Carlo EM),
+  giving $\hat w$ and its covariance.
+\item Repeat until $\hat d$ moves by less than its own uncertainty (a few iterations: each star constrains $d$ only
+  weakly). Then correct every star once and run the network on the whole catalogue.
+\end{enumerate}
+The subsample is random, so the drift's estimate inherits A25's guarantee: the network's error costs variance (more draws
+or more stars), not bias. The loop is the same as the population fit's (Chapter~\ref{ch:a22_hybrid}, the model and the
+code, Section~\ref{M-sec:b12_population}): the instrument $(d, s_b, j)$ and the population $\Lambda$ at the top, the stars'
+posteriors from the network corrected by the exact likelihood below. They can run together, the population's ratio
+$r_\Lambda$ entering the E-step's weights. The error scale and the jitter are estimated in the same M-step, from the
+residuals' spread against the reported errors.
+
+\paragraph{What fixes the drift, and what does not.} A component of the drift that lies in every star's own nuisance
+columns cannot be told from them: a constant per band (every star has a free band offset) and a constant difference
+between the fields of view. Those components are fixed to zero (the basis is constrained to mean zero per band). The
+drift's resolution in time is set by how many stars Gaia observes in a bin, and those stars all lie on the strip of sky
+being scanned then, which moves slowly: at a day's resolution a drift that depends on the sky position cannot be told
+from one that depends on time (a question for the real calibration, Chapter~\ref{ch:a16_open}). The condition for the network is $\sqrt{\mathrm{Var}[\hat d]}\lesssim
+\sigma_{\rm res}$, read from $P^{-1}$.
+
+\section{What it changes}\label{sec:a27_changes}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back; rows inside the
+  drawn bad epochs removed; the blends, outliers and unusable rows kept as the default preset draws them (the network is
+  tested in their presence, and the exact likelihood models each of them).
+\item \textbf{The encoder:} $t_0$ removed from the star's context.
+\item \textbf{The held-out sets:} each shard also saves its draw's instrument (drift curves, residual, bad epochs, outlier
+  rate and width) so that the exact likelihood can be evaluated on its stars: a new held-out run, \texttt{m10-heldout-v1}.
+\item \textbf{M10.4h:} the exact likelihood on the corrected rows, with every nuisance of the default preset (band,
+  field-of-view and blend columns; the outlier mixture; the residual drift), batched over stars and samples; and the drift's
+  M-step as a function of it.
+\item \textbf{E6:} the drift recovered on simulated surveys beside $\Lambda$, from the robust start, against its truth;
+  and the network's posteriors with the drift left uncorrected, as the measure of what calibration buys.
+\end{itemize}
+
+\section{Decision}\label{sec:a27_decision}
+\begin{decision}{the instrument under the network (2026-11-16, accepted)}
+Instrument terms are applied to the input before the network reads it: the drift subtracted, the error scale and the jitter
+folded into each row's error, the rows of known bad epochs removed. The network is never retrained when they are
+re-estimated. It is trained with a residual drift and without $t_0$ in its context. On DR4 the drift is learned from the
+data by an expectation--maximization over the instrument: a robust common-mode start, then on a random subsample the
+stars' posteriors from the network weighted by the exact likelihood, and the drift as one linear solve given them,
+alternating to convergence, jointly with the population fit. \emph{Why:} the drift is shared and only the population
+identifies it (study 11); correcting the input keeps the network and the exact likelihood on the same data, so importance
+weights measure the network alone; and the random subsample keeps the network's error out of the drift's estimate.
+\end{decision}

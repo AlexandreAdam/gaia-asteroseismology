@@ -5,6 +5,18 @@ want to keep, questions the studies left open, and methods designed but not buil
 settle it. When a question is settled, its answer moves to the model book and its story to the chapter of the
 study that settled it.
 
+\section{Instrument terms the input cannot correct}\label{sec:a16_instrument}
+\emph{Raised 2026-11-16} (Chapter~\ref{ch:a27_instrument}). The drift, the error scale, the jitter and the bad epochs reach
+the network as corrections of its input. Two terms do not. The outlier rate $\epsilon$ and width $o$ shape the noise's
+tails, which the error token cannot carry: the network learns the simulator's values, and a different rate in DR4 is a
+misspecification it cannot be told about. Options: train over a range of $\epsilon$ and $o$ and give them as context
+(two numbers per star, from the instrument's fit), or measure how far the posteriors move when they differ (a dose study,
+as study 07 did for the exact pipeline). And the drift may depend on more than time: Gaia's calibration residuals depend
+on magnitude, colour and the position across the scan. A basis in $(t, G, \text{colour})$ keeps the M-step linear; at a
+day's resolution, a dependence on sky position cannot be told from one on time, because the stars observed together lie
+on one strip of sky. What would settle both: the instrument's fit on DR4 itself, with the dose studies to say what
+accuracy it needs.
+
 \section{Outliers: a Student-$t$ noise, its variance an inverse gamma fitted over the population}\label{sec:a16_t}
 \emph{Raised 2026-11-11.} The present outlier model is a two-component mixture per row, fitted per star by a
 leave-one-out EM, with the outlier rate $\epsilon$ and width $k$ as instrument inputs (the model and the code,

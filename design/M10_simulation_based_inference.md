@@ -124,3 +124,12 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   worse population error, 1.8× the step. Heun at 32 steps flatters a first-order head by ~0.1 nat at 10⁻³: head
   comparisons now use RK4 at 128 steps. One first-order run went NaN near step 1.4 × 10⁵; the trainer skips
   non-finite steps (`Result.skipped`).
+- 2026-11-16 (accepted; lab notebook A27, model book B12 "The instrument, learned from the data"): instrument terms
+  correct the network's input, so it is never retrained when they are re-estimated: the drift subtracted, the error scale
+  and jitter folded into each row's error (exact for Gaussian noise), rows of known bad epochs removed. The stream trains
+  with a residual drift (rms σ_res) and the encoder drops t₀ from its context (the signal is stationary; nothing tied to
+  absolute time is left in the input). On DR4 the drift is learned by EM over the instrument on a random subsample: a
+  robust common-mode start, then the stars' posteriors from the network weighted by the exact likelihood, and the drift as
+  one Gaussian linear solve given them, jointly with Λ. Blends, outliers and unusable rows stay in the stream (default
+  preset) and in the exact likelihood. Open (A28): the outlier rate and width, which the input cannot carry; a drift
+  depending on G, colour or scan position.

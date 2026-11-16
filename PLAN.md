@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** submit `e4-loader-smoke` (CPUs per GPU), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
+- **Next task:** `e4-loader-smoke` submitted (CPUs per GPU); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -535,9 +535,17 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       validation loss at each checkpoint), a laptop test, a smoke run sizing CPUs per GPU.
     - [x] M10.4g (dropped 2026-11-16, A26 decision): the training library stays as the sky gives it; the stars the
       network serves poorly go to the exact likelihood by the per-star pilot (A22), not by flattening.
-  - [ ] M10.4h **The exact likelihood for importance sampling** (before E4): the one-mode slice's exact likelihood
-    evaluable at arbitrary θ, batched on a GPU, as the reference for importance sampling on the validation set and the
-    per-star pilot of the triage (A22: ε, k̂).
+  - [ ] M10.4i **The instrument at the input** (A27, before E4): the stream subtracts its drawn drift and adds a
+    residual drift (rms σ_res, an option), removes rows inside the drawn bad epochs, keeps the default preset's blends,
+    outliers and unusable rows; t₀ removed from the encoder's context; each held-out shard saves its draw's instrument
+    (drift curves, residual, bad epochs, outlier rate and width); a new held-out run `m10-heldout-v1` (one-mode
+    validation and test sets).
+  - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
+    likelihood at arbitrary θ = (A, ν_c, Γ) on the corrected rows, with every nuisance of the default preset (band,
+    FoV and blend columns; the outlier mixture; the residual drift), the nested template at s = 0, batched over stars
+    and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
+    coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
+    control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
   - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
     SDE): encoder and head trained end to end on the stream (the sky's mix, A26) in the default configuration (B11);
     on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
@@ -550,7 +558,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
     10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
     subsample; the bias of Λ against its error, its coverage over surveys, the per-star error s and the subsample size
-    n it implies; selection by injections; a TP-AGB component among the populations once the family exists.
+    n it implies; selection by injections; a TP-AGB component among the populations once the family exists. The
+    drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample, d̂
+    against the truth and its effect on Λ; and the network's posteriors with the drift left uncorrected.
   - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
     DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
     fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
@@ -764,6 +774,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.2, study 26 results (lab notebook A20 "The model or the prior?"): on E3's 5012 solar-like stars, νmax right 21% periodogram, 54% GP + broad prior, 65% GP + correct prior: the model gives 33 points, the prior 11; above S/N 2 the prior is irrelevant (88 against 90%) and the periodogram loses 23% to a neighbouring radial mode; below 0.5 the broad prior is barely better than the periodogram (13 against 11%) and biased +0.27 dex; z01 redrawn at a glance (three methods and a PP plot, large type) | c78d261 |
 | 2026-11-16 | M10.4, study 27 prepared (`studies/27_second_order_ablation.py`, run `second-order-v0`): the second-order term separated from the hinge, its weight varied and the seeds repeated on the chosen head ((α, η) ∈ {(0,0), (0,1), (0.1,0), (1,0), (1,1)} × 2 seeds), the density also by RK4 at 128 steps (samples and density from the same flow) beside Heun at 32: `scaling-run --grid second_order --accurate-steps N`, `benchmarks.evaluate_head(accurate=…)`; 10 A100 tasks ≤ 2 h | (this commit) |
 | 2026-11-16 | M10.4, study 27 results (lab notebook A24 "The second-order term, ablated"; decision accepted): with the density by RK4 at 128 steps, α = 1 lowers the density error at width 10⁻³ (0.43 → 0.34 nat, efficiency 0.80 → 0.88) and raises it at 3 × 10⁻³–10⁻², equal over all widths (0.36–0.39), a worse population error (0.0011 → 0.0015), 4.8 against 2.7 ms; the hinge alone changes nothing; Heun at 32 steps flatters first-order heads by ~0.1 nat at 10⁻³ (why study 24 saw no gain). α = η = 0 stays. One first-order run went NaN near step 1.38 × 10⁵: the trainer now skips non-finite steps (weights, moments, averages kept; `Result.skipped`, reported by `train-posterior`; tested with NaN batches); the study leaves diverged runs out of its means | (this commit) |
+| 2026-11-16 | M10.4, design (lab notebook A27 "The instrument under an amortized network", decision accepted; open questions renumbered A28; model book B12 "The instrument, learned from the data", designed): instrument terms correct the network's input (drift subtracted, error scale and jitter folded into σ, bad-epoch rows removed), never a retraining; training with a residual drift and no t₀ in the context; on DR4 the drift learned by EM over the instrument on a random subsample (robust common-mode start; network posteriors weighted by the exact likelihood; the drift as one Gaussian solve), jointly with Λ. M10.4i added (the stream and held-out sets), M10.4h and E6 extended | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
