@@ -222,7 +222,7 @@ def test_the_posterior_model_trains_samples_and_scores(batch, names):
     moved = eqx.tree_at(lambda m: m.head.out.weight, model, 0.1 * jnp.ones_like(model.head.out.weight))
     g = eqx.filter_grad(lambda m: m.loss(batch, jax.random.PRNGKey(1)))(moved)
     assert np.abs(np.asarray(g.encoder.token_embedding.weight)).max() > 0
-    for method in ("ode", "sde"):
+    for method in ("euler", "heun", "rk4", "euler_maruyama"):
         draws = model.sample(batch, jax.random.PRNGKey(2), 7, steps=4, method=method)
         assert set(draws) == set(names) and all(v.shape == (6, 7) for v in draws.values())
         assert all(np.all(np.asarray(v) > 0) for v in draws.values())
@@ -235,4 +235,4 @@ def test_the_posterior_model_trains_samples_and_scores(batch, names):
     with pytest.raises(ValueError):
         model.sample(batch, jax.random.PRNGKey(2), 7, method="langevin")
     with pytest.raises(ValueError):
-        model.sample(batch, jax.random.PRNGKey(2), 7, method="sde", grid="stiffness")
+        model.sample(batch, jax.random.PRNGKey(2), 7, method="euler_maruyama", grid="stiffness")

@@ -1,14 +1,21 @@
 """Sampling a head and its density: the probability-flow ODE, the reverse SDE, and the steps they take (M10.4c; lab
 notebook A21, A23).
 
-**Sampling** starts from N(0, s_T² I) and integrates from T to ε in N steps, either the probability-flow ODE with
-Heun's method (``sample_ode``),
+**Sampling** starts from N(0, s_T² I) and integrates from T to ε in N steps, either the probability-flow ODE (``sample_ode``),
 
     dx/dt = f x − ½ g² [s(x, t, z) + extra(x, t)],
 
-or the reverse SDE with Euler–Maruyama (``sample_sde``), dx = [f x − g² (s + extra)] dt + g dW̄, returning the
-noise-free mean of the last step. The N steps are uniform in log(μ/σ) by default (``grid="log_snr"``), or in t
-(``"time"``); for VE and TSVE the two coincide, for VP, cosine and the straight path the log-SNR grid is far more
+by an explicit Runge–Kutta method (``method``: "euler", "heun", the default, or "rk4"; one, two or four evaluations of
+the score a step, errors of order N⁻¹, N⁻², N⁻⁴), or the reverse SDE with Euler–Maruyama (``sample_sde``,
+"euler_maruyama"), dx = [f x − g² (s + extra)] dt + g dW̄, returning the noise-free mean of the last step; ``sample``
+picks one by name, as ``score_models``' solvers do. The N steps (``grid``) are uniform in λ = log(μ/σ) by default
+("log_snr"); "edm" is Karras et al.'s (2022) grid in σ̃ = σ/μ = e^{−λ},
+
+    σ̃_i = (σ̃_T^{1/ρ} + (i/N)(σ̃_ε^{1/ρ} − σ̃_T^{1/ρ}))^ρ,      ρ = 7,
+
+whose steps in λ grow towards the data, Δλ ∝ σ̃^{−1/ρ} (ρ → ∞ is the uniform λ grid): finer than the λ grid at high
+noise, coarser near the data, where our narrowest posteriors are resolved (their σ̃ reaches 10⁻⁵, far below images'); "time"
+is uniform in t. For VE and TSVE the λ and t grids coincide; for VP, cosine and the straight path the λ grid is far more
 accurate at a given N (the toy problem of A19). With ``grid="stiffness"`` the probability-flow ODE takes its own steps
 per sample instead, sized to the local stiffness,
 
@@ -33,6 +40,8 @@ code                math        meaning
 ``head``                        the score head (``score.EnergyHead`` or ``score.ScoreHead``)
 ``steps``           N           integration steps for sampling and density (fixed grids)
 ``c``               c           the stiffness grid's step in units of 1/ρ
+``method``          —           the solver: euler, heun, rk4 (ODE), euler_maruyama (SDE)
+``EDM_RHO``         ρ           the exponent of EDM's grid (7)
 ``rho``             ρ, ρ₀       the drift's stiffness in λ-time, and its floor
 ``extra_score``                 a score added to s when sampling (prior change, likelihood)
 ==================  ==========  ===============================================================
@@ -48,7 +57,18 @@ import jax.numpy as jnp
 from .score import F32, GRIDS, EnergyHead, score_jacobian
 from .sde import SDE
 
-SOLVER_GRIDS = GRIDS + ("stiffness",)
+FIXED_GRIDS = GRIDS + ("edm",)
+SOLVER_GRIDS = FIXED_GRIDS + ("stiffness",)
+EDM_RHO = 7.0
+# Butcher tableaus (a, b, c) of the explicit Runge–Kutta methods: stages k_i = F(y + h Σ_j a_ij k_j, t + c_i h),
+# y ← y + h Σ_i b_i k_i.
+TABLEAUS = {
+    "euler": (((),), (1.0,), (0.0,)),
+    "heun": (((), (1.0,)), (0.5, 0.5), (0.0, 1.0)),
+    "rk4": (((), (0.5,), (0.0, 0.5), (0.0, 0.0, 1.0)), (1 / 6, 1 / 3, 1 / 3, 1 / 6), (0.0, 0.5, 0.5, 1.0)),
+}
+ODE_METHODS = tuple(TABLEAUS)
+METHODS = ODE_METHODS + ("euler_maruyama",)
 STIFFNESS_C = 0.25
 STIFFNESS_DLAM_MIN = 1e-3
 STIFFNESS_RATE_FLOOR = 0.25
@@ -66,13 +86,18 @@ def probability_flow(head: EnergyHead, x, t, z, extra_score=None):
     return (sde.f(t) * x - 0.5 * sde.g2(t) * (head.score(x, t, z) + extra(x, t))).astype(F32)
 
 
-def time_grid(sde: SDE, steps: int, grid: str = "log_snr"):
-    """steps + 1 times from T down to ε, uniform in t or in log(μ/σ) (``grid``)."""
+def time_grid(sde: SDE, steps: int, grid: str = "log_snr", rho: float = EDM_RHO):
+    """steps + 1 times from T down to ε (module docstring): uniform in t, uniform in λ, or EDM's grid (``grid``)."""
     if grid == "time":
         return jnp.linspace(sde.T, sde.epsilon, steps + 1, dtype=F32)
-    if grid != "log_snr":
-        raise ValueError(f"grid must be one of {GRIDS}")
-    lam = jnp.linspace(sde.log_snr(sde.T), sde.log_snr(sde.epsilon), steps + 1)
+    lam_T, lam_eps = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))
+    if grid == "log_snr":
+        lam = jnp.linspace(lam_T, lam_eps, steps + 1)
+    elif grid == "edm":
+        hi, lo = jnp.exp(-lam_T / rho), jnp.exp(-lam_eps / rho)          # σ̃^{1/ρ} at T and at ε
+        lam = -rho * jnp.log(hi + jnp.linspace(0.0, 1.0, steps + 1) * (lo - hi))
+    else:
+        raise ValueError(f"grid must be one of {FIXED_GRIDS}")
     return sde.time_at_log_snr(lam).at[0].set(sde.T).at[-1].set(sde.epsilon).astype(F32)
 
 
@@ -133,32 +158,50 @@ def stiffness_flow(head: EnergyHead, z, x0, c: float = STIFFNESS_C, extra_score=
     return jax.vmap(one)(x0)
 
 
+def _explicit_rk(field, state, ts, method: str):
+    """Integrate d(state)/dt = field(state, t) over the times ``ts`` with an explicit Runge–Kutta ``method``
+    (``TABLEAUS``); ``state`` and ``field``'s value are pytrees of the same shape."""
+    if method not in TABLEAUS:
+        raise ValueError(f"method must be one of {ODE_METHODS}")
+    a, b, c = TABLEAUS[method]
+    axpy = lambda y, h, k: jax.tree.map(lambda u, v: u + h * v, y, k)      # noqa: E731
+
+    def step(y, pair):
+        t0, t1 = pair
+        h = t1 - t0
+        ks = []
+        for i, ci in enumerate(c):
+            yi = y
+            for j, aij in enumerate(a[i]):
+                if aij:
+                    yi = axpy(yi, h * aij, ks[j])
+            ks.append(field(yi, t0 + ci * h))
+        for bi, k in zip(b, ks, strict=True):
+            y = axpy(y, h * bi, k)
+        return jax.tree.map(lambda u: u.astype(F32), y), None
+
+    y, _ = jax.lax.scan(step, state, (ts[:-1], ts[1:]))
+    return y
+
+
 def integrate_ode(head: EnergyHead, z, x0, steps: int = 32, extra_score=None, grid: str = "log_snr",
-                  c: float = STIFFNESS_C):
-    """The probability-flow ODE from given points x0 (n, d) at T to ε, Heun's method, on a fixed grid of ``steps``
-    (``grid`` "log_snr" or "time") or with steps sized to the stiffness (``grid="stiffness"``, ``c``): the same noise
-    through different solvers."""
+                  c: float = STIFFNESS_C, method: str = "heun"):
+    """The probability-flow ODE from given points x0 (n, d) at T to ε: ``method`` (Euler, Heun, RK4) on a fixed grid of
+    ``steps`` (``grid`` "log_snr", "edm" or "time"), or Heun with steps sized to the stiffness (``grid="stiffness"``,
+    ``c``): the same noise through different solvers."""
     if grid == "stiffness":
+        if method != "heun":
+            raise ValueError("the stiffness grid is Heun's")
         return stiffness_flow(head, z, x0, c, extra_score)[0]
     v = jax.vmap(lambda x, t: probability_flow(head, x, t, z, extra_score), in_axes=(0, None))
-    ts = time_grid(head.sde, steps, grid)
-
-    def step(x, pair):
-        t0, t1 = pair
-        dt = t1 - t0
-        k1 = v(x, t0)
-        k2 = v(x + dt * k1, t1)
-        return (x + dt * (k1 + k2) / 2).astype(F32), None
-
-    x, _ = jax.lax.scan(step, jnp.asarray(x0, F32), (ts[:-1], ts[1:]))
-    return x
+    return _explicit_rk(v, jnp.asarray(x0, F32), time_grid(head.sde, steps, grid), method)
 
 
 def sample_ode(head: EnergyHead, z, key, n: int, steps: int = 32, extra_score=None, grid: str = "log_snr",
-               c: float = STIFFNESS_C):
+               c: float = STIFFNESS_C, method: str = "heun"):
     """n draws of φ for one star (n, d): ``integrate_ode`` from n draws of the reference Gaussian at T."""
     x0 = head.sde.prior_sample(key, (n, len(head.config.parameters)))
-    return integrate_ode(head, z, x0, steps, extra_score, grid, c)
+    return integrate_ode(head, z, x0, steps, extra_score, grid, c, method)
 
 
 def sample_sde(head: EnergyHead, z, key, n: int, steps: int = 256, extra_score=None, grid: str = "log_snr"):
@@ -181,31 +224,35 @@ def sample_sde(head: EnergyHead, z, key, n: int, steps: int = 256, extra_score=N
     return mean
 
 
-def log_prob(head: EnergyHead, phi, z, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C):
-    """log q(φ | z) for one star at points φ (n, d): the probability-flow ODE from ε to T, exact divergence (Heun), on
-    a fixed grid or with steps sized to the stiffness (``grid="stiffness"``)."""
+def log_prob(head: EnergyHead, phi, z, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C,
+             method: str = "heun"):
+    """log q(φ | z) for one star at points φ (n, d): the probability-flow ODE from ε to T with the exact divergence
+    integrated along, by ``method`` on a fixed grid, or Heun with steps sized to the stiffness (``grid="stiffness"``)."""
     sde = head.sde
     if grid == "stiffness":
+        if method != "heun":
+            raise ValueError("the stiffness grid is Heun's")
         end, integral, _ = stiffness_flow(head, z, jnp.asarray(phi, F32), c, density=True)
         return sde.prior_log_prob(end) + integral
     d = phi.shape[-1]
     ts = time_grid(sde, steps, grid)[::-1]
 
-    def field(x, t):
+    def field(state, t):
+        x, _ = state
         divergence = d * sde.f(t) - 0.5 * sde.g2(t) * jnp.trace(score_jacobian(head, x, t, z))
         return probability_flow(head, x, t, z), divergence
 
     def one(x_start):
-        def step(carry, pair):
-            x, total = carry
-            t0, t1 = pair
-            dt = t1 - t0
-            v1, d1 = field(x, t0)
-            v2, d2 = field(x + dt * v1, t1)
-            return (x + dt * (v1 + v2) / 2, total + dt * (d1 + d2) / 2), None
-
-        (x_end, integral), _ = jax.lax.scan(step, (jnp.asarray(x_start, F32), jnp.zeros((), F32)),
-                                            (ts[:-1], ts[1:]))
+        x_end, integral = _explicit_rk(field, (jnp.asarray(x_start, F32), jnp.zeros((), F32)), ts, method)
         return sde.prior_log_prob(x_end) + integral
 
     return jax.vmap(one)(phi)
+
+
+def sample(head: EnergyHead, z, key, n: int, method: str = "heun", steps: int | None = None, extra_score=None,
+           grid: str = "log_snr", c: float = STIFFNESS_C):
+    """n draws of φ for one star (n, d) by the solver named ``method``: "euler", "heun" or "rk4" (the probability-flow
+    ODE, 32 steps by default) or "euler_maruyama" (the reverse SDE, 256 steps by default)."""
+    if method == "euler_maruyama":
+        return sample_sde(head, z, key, n, 256 if steps is None else steps, extra_score, grid)
+    return sample_ode(head, z, key, n, 32 if steps is None else steps, extra_score, grid, c, method)
