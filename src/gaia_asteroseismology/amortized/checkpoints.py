@@ -12,8 +12,18 @@ The layout follows ``score_models`` (its ``dev`` branch, ``save_load_utils``), s
 Checkpoints are numbered n = 1, 2, … in the order saved; the step is in the name. Weights are written with
 ``equinox.tree_serialise_leaves``, which stores the arrays only: reading them needs a skeleton of the same model, built
 from ``hyperparameters.json`` (``build_model``), which is why that file holds every argument. The hyperparameters are
-written once; saving a different model into the same directory is refused. Nothing is ever deleted here (post-hoc
-moving averages, M10.4e, need every snapshot).
+written once; saving a different model into the same directory is refused.
+
+**What is kept.** Every weight checkpoint, by default: post-hoc moving averages (M10.4e) need every snapshot, so a
+training directory grows (a width-512 head is 17 MB a checkpoint). ``keep`` prunes the oldest weights when no post-hoc
+average is wanted. The optimizer's state, twice the weights' size, is needed only to resume, so only the latest
+``keep_optimizers`` (default 1) are kept.
+
+**The portable model** (``export_model``, ``load_portable``): one file holding one chosen model, a line of JSON (the
+format, its hyperparameters, where it came from: directory, checkpoint, step, and the training settings) followed by
+its weights; no optimizer state and no other snapshot. That file is what leaves the training directory (fetched from
+ceph, shared, applied to DR4); the directory can then be deleted. The averaged weights synthesized after training
+(M10.4e) are exported the same way.
 
 The hyperparameters of a head are flat, as in ``score_models``: ``model_architecture`` (``"posterior_head"``),
 ``summary`` (the length of z), the fields of ``HeadConfig`` except ``sde``, ``sde`` (its name in ``sde.SDES``) and the
@@ -27,6 +37,8 @@ code                   math        meaning
 ``n``, ``checkpoint``  n           the checkpoint's number, 1, 2, … in the order saved
 ``step``               s           the training step at which it was taken
 ``summary``            dim z       the length of the conditioning summary the head reads
+``keep``               —           weight checkpoints kept (None: all)
+``keep_optimizers``    —           optimizer states kept (the latest)
 =====================  ==========  ================================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A24, "The benchmark of the head", section "What is built";
@@ -48,6 +60,7 @@ from .sde import SDES
 HYPERPARAMETERS, SCRIPT_PARAMS, LOSS_FILE = "hyperparameters", "script_params", "loss.txt"
 CHECKPOINT = re.compile(r"^checkpoint_step(\d+)_(\d+)\.eqx$")
 OPTIMIZER = re.compile(r"^optimizer_(\d+)\.eqx$")
+PORTABLE_FORMAT, PORTABLE_VERSION = "gaia-seismo-model", 1
 SDE_NAMES = {cls: name for name, cls in SDES.items()}
 
 
@@ -162,11 +175,12 @@ def load_global_step(path, checkpoint: int | None = None) -> int:
 
 def save_checkpoint(path, model, step: int, optimizer_state=None, loss: float | None = None,
                     seconds_per_step: float | None = None, hyperparameters: dict | None = None,
-                    script_params: dict | None = None) -> int:
+                    script_params: dict | None = None, keep: int | None = None, keep_optimizers: int = 1) -> int:
     """Save ``model`` (and the optimizer's state) as the next checkpoint; returns its number n.
 
     ``hyperparameters`` default to ``head_hyperparameters(model)``; ``script_params`` (the training settings) are
-    written once, like the hyperparameters."""
+    written once, like the hyperparameters. Then only the latest ``keep`` weight checkpoints (None: all) and the
+    latest ``keep_optimizers`` optimizer states remain."""
     path = Path(path)
     save_hyperparameters(path, hyperparameters if hyperparameters is not None else head_hyperparameters(model))
     if script_params is not None:
@@ -177,7 +191,23 @@ def save_checkpoint(path, model, step: int, optimizer_state=None, loss: float | 
         eqx.tree_serialise_leaves(path / f"optimizer_{n:03d}.eqx", optimizer_state)
     if loss is not None:
         update_loss_file(path, n, step, float(loss), float(seconds_per_step or 0.0))
+    prune(path, keep, keep_optimizers)
     return n
+
+
+def prune(path, keep: int | None = None, keep_optimizers: int | None = 1):
+    """Delete all but the latest ``keep`` weight checkpoints and ``keep_optimizers`` optimizer states (None: keep all).
+    The numbering goes on from the last checkpoint, so later ones never reuse a deleted number."""
+    path = Path(path)
+    if keep is not None:
+        if keep < 1:
+            raise ValueError("keep at least one checkpoint")
+        for _, _, file in checkpoints(path)[:-keep]:
+            file.unlink()
+    if keep_optimizers is not None:
+        states = sorted((int(m[1]), f) for f in path.glob("optimizer_*.eqx") if (m := OPTIMIZER.match(f.name)))
+        for _, file in states[:len(states) - keep_optimizers] if keep_optimizers else states:
+            file.unlink()
 
 
 def load_model(path, checkpoint: int | None = None):
@@ -195,3 +225,40 @@ def load_optimizer_state(path, like, checkpoint: int | None = None):
     if not file.exists():
         raise FileNotFoundError(f"no optimizer state for checkpoint {n} in {path}")
     return eqx.tree_deserialise_leaves(file, like)
+
+
+# ------------------------------------------------------------------------------------------------ portable model
+
+def export_model(path, file, checkpoint: int | None = None) -> Path:
+    """Write checkpoint n of the directory ``path`` (default: the last) as one portable file (module docstring)."""
+    model, n, step = load_model(path, checkpoint)
+    path = Path(path)
+    header = {"format": PORTABLE_FORMAT, "version": PORTABLE_VERSION,
+              "hyperparameters": load_hyperparameters(path),
+              "source": {"directory": path.name, "checkpoint": n, "step": step},
+              "script_params": load_hyperparameters(path, SCRIPT_PARAMS)
+              if (path / f"{SCRIPT_PARAMS}.json").exists() else None}
+    return write_portable(file, model, header)
+
+
+def write_portable(file, model, header: dict) -> Path:
+    """One line of JSON (``header``, which must hold ``hyperparameters``), then the weights."""
+    file = Path(file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    header = {"format": PORTABLE_FORMAT, "version": PORTABLE_VERSION, **header}
+    with file.open("wb") as f:
+        f.write((json.dumps(header, sort_keys=True) + "\n").encode())
+        eqx.tree_serialise_leaves(f, model)
+    return file
+
+
+def load_portable(file):
+    """The model in a portable file and its header (``export_model``). Returns (model, header)."""
+    with Path(file).open("rb") as f:
+        header = json.loads(f.readline().decode())
+        if header.get("format") != PORTABLE_FORMAT:
+            raise ValueError(f"{file} is not a {PORTABLE_FORMAT} file")
+        if header.get("version") != PORTABLE_VERSION:
+            raise ValueError(f"{file} is version {header.get('version')}; this code reads {PORTABLE_VERSION}")
+        model = eqx.tree_deserialise_leaves(f, build_model(header["hyperparameters"]))
+    return model, header

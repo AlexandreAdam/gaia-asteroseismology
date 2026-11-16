@@ -73,3 +73,27 @@ def test_one_model_per_directory(tmp_path):
         ck.save_checkpoint(tmp_path, b, 2)
     with pytest.raises(FileNotFoundError):
         ck.find_checkpoint(tmp_path, checkpoint=5)
+
+
+def test_retention_and_portable_export(tmp_path):
+    config = HeadConfig(parameters=("amplitude", "frequency", "linewidth"), sde=Cosine(epsilon=2.5e-9), width=16,
+                        blocks=2, parameterization="score")
+    heads = [trained_like(build_head(config, 10, jax.random.PRNGKey(1)), jax.random.PRNGKey(k)) for k in range(4)]
+    state = jax.tree.map(jnp.ones_like, eqx.filter(heads[0], eqx.is_inexact_array))
+    run = tmp_path / "run"
+    for i, head in enumerate(heads):
+        ck.save_checkpoint(run, head, 100 * (i + 1), optimizer_state=state, keep=3, script_params={"lr": 1e-3})
+    assert [n for n, _, _ in ck.checkpoints(run)] == [2, 3, 4]                # the oldest weights pruned
+    assert sorted(f.name for f in run.glob("optimizer_*")) == ["optimizer_004.eqx"]   # only the latest state
+
+    file = ck.export_model(run, tmp_path / "head.eqx", checkpoint=3)
+    model, header = ck.load_portable(file)
+    assert header["source"] == {"directory": "run", "checkpoint": 3, "step": 300}
+    assert header["script_params"] == {"lr": 1e-3} and header["format"] == ck.PORTABLE_FORMAT
+    x, z = jnp.array([0.1, -0.2, 0.3]), jnp.linspace(-1, 1, 10)
+    assert jnp.allclose(model.score(x, 0.3, z), heads[2].score(x, 0.3, z))
+    assert file.stat().st_size < 1.1 * (run / "checkpoint_step0000300_003.eqx").stat().st_size + 4096
+
+    (tmp_path / "other.eqx").write_bytes(b'{"format": "other"}\n')
+    with pytest.raises(ValueError, match="not a"):
+        ck.load_portable(tmp_path / "other.eqx")
