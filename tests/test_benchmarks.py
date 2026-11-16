@@ -28,7 +28,7 @@ def test_train_evaluate_round_trip():
     seen = []
     head, seconds, losses = train_head(config, jax.random.PRNGKey(0), Training(steps=200, batch=16, warmup=20),
                                        LOG_WIDTH, checkpoints=(100, 200),
-                                       on_checkpoint=lambda i, h, s: seen.append((i, s)))
+                                       on_checkpoint=lambda i, h, s, loss: seen.append((i, s)))
     assert [i for i, _ in seen] == [100, 200] and seconds > 0 and len(losses) == 2 and np.all(np.isfinite(losses))
     conditions = fixed_conditions((-4.0, -1.0))
     exact = exact_samples(conditions, n=300)

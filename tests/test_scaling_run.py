@@ -40,5 +40,10 @@ def test_local_run_end_to_end(tmp_path, capsys, monkeypatch):
             run_index(run, stage.name, i, tmp_path)
     grid = json.loads((tmp_path / "summary" / "grid.json").read_text())
     assert len(grid["runs"]) == 2 and grid["missing"] == []
+    from gaia_asteroseismology.amortized.checkpoints import load_model, read_loss_file
+    from gaia_asteroseismology.tasks.scaling import scaling_grid
+    head, n, step = load_model(tmp_path / "runs" / "run_01")                # rebuilt from its directory alone
+    assert (n, step) == (2, 200) and head.config.parameterization == scaling_grid()[1]["parameterization"]
+    assert [r["step"] for r in read_loss_file(tmp_path / "runs" / "run_01")] == [100, 200]
     study.figures(tmp_path / "summary", write_numbers=False)
     assert "ms/step" in capsys.readouterr().out

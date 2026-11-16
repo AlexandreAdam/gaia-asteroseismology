@@ -245,7 +245,7 @@ def _adam(params, grads, state, i, lr):
 def train_head(config: HeadConfig, key, training: Training = Training(), log_width=LOG_WIDTH, checkpoints=(),
                on_checkpoint=None):
     """A head trained on the family (module docstring); returns the averaged head, the training seconds (without the
-    callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds)`` is called at each checkpoint."""
+    callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds, loss)`` is called at each checkpoint."""
     k_init, k_loop = jax.random.split(key)
     head = build_head(config, Z_DIM, k_init)
     params, static = eqx.partition(head, eqx.is_inexact_array)
@@ -276,7 +276,7 @@ def train_head(config: HeadConfig, key, training: Training = Training(), log_wid
                 losses.append(loss)
         seconds += time.time() - start
         if on_checkpoint is not None and i in checkpoints:
-            on_checkpoint(i, eqx.combine(ema, static), seconds)
+            on_checkpoint(i, eqx.combine(ema, static), seconds, loss)
     return eqx.combine(ema, static), seconds, np.array(losses)
 
 

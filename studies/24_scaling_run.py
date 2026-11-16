@@ -23,7 +23,7 @@ told λ, width 512:
               by noise level: score and divergence errors against λ, the head's paths against the true ones, and for
               aliases when the paths commit to a mode;
               samples and solvers: total and integration errors, coverage; training seconds per step.
-            Writes run_<i>.npz and the head's weights run_<i>.eqx.
+            Writes run_<i>.npz and run_<i>/, the averaged head at each checkpoint (amortized.checkpoints' layout).
   summary   gathers the 8 run files into scaling.npz and grid.json (``scaling-summary``): what is fetched.
 
 Figures x01 (efficiency, density error and population error against width), x02 (score and divergence errors against

@@ -7,8 +7,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** the parts of M10 that do not depend on the hyperprior (M10.1b deferred, your call, 2026-11-14): submit `m10-heldout-v0` (M10.3 v0: the epoch library and four held-out sets of 10⁵ stars, validation and test lunes × one-mode slice and whole template, 41 one-core tasks, ~2 GB on ceph; training draws its stars in the loop and stores none), then M10.4: a study choosing the score head's SDE (how well the probability-flow ODE gives samples and densities per step), the training pipeline on the one-mode slice (experiment 1), checked against E3's grids. E3 is done (lab notebook A20: 81% of classes right, νmax to 0.020 dex, calibrated; the periodogram on the same stars recovers νmax for 21% against E3's 65%) and is the reference for M10.5. The first paper is amortized, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M8.0 (the DR4 reader). Send the M3.7 kit
-- **Last updated:** 2026-11-14
+- **Next task:** M10.4b, the trainer (M10.4a, checkpoints, done 2026-11-16; study 24's benchmark `scaling-v0` running on rusty). Earlier: the parts of M10 that do not depend on the hyperprior (M10.1b deferred, your call, 2026-11-14): submit `m10-heldout-v0` (M10.3 v0: the epoch library and four held-out sets of 10⁵ stars, validation and test lunes × one-mode slice and whole template, 41 one-core tasks, ~2 GB on ceph; training draws its stars in the loop and stores none), then M10.4: a study choosing the score head's SDE (how well the probability-flow ODE gives samples and densities per step), the training pipeline on the one-mode slice (experiment 1), checked against E3's grids. E3 is done (lab notebook A20: 81% of classes right, νmax to 0.020 dex, calibrated; the periodogram on the same stars recovers νmax for 21% against E3's 65%) and is the reference for M10.5. The first paper is amortized, applied to DR4 on December 2, 2026 (lab notebook A18). In parallel: M8.0 (the DR4 reader). Send the M3.7 kit
+- **Last updated:** 2026-11-16
 
 ## Goals
 
@@ -509,6 +509,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] M10.4 (encoder and score head built 2026-11-14: `amortized/encoder.py`, `amortized/parameters.py`, `amortized/sde.py`, `amortized/score.py`, `amortized/posterior.py`; study 20 run 2026-11-15, lab notebook A21: the straight path with log-SNR steps proposed; next: the training loop) **The training pipeline** (about a week): the star encoder (start time as context, relative epoch times
     by random Fourier features, padded and masked, bucketed by length) and the score head (energy-based diffusion) conditioned on Λ;
     first on the one-mode slice, then the nested template.
+    The training infrastructure, ported from `score_models` (its `dev` branch, PyTorch) to JAX, one sub-task at a time
+    (design M10, 2026-11-16):
+    - [x] M10.4a (done 2026-11-16) **Checkpoints** (`amortized/checkpoints.py`), `score_models`' layout: `hyperparameters.json` (the whole
+      `HeadConfig`, the SDE included), `script_params.json`, `checkpoint_step{step:07d}_{n:03d}.eqx`,
+      `optimizer_{n:03d}.eqx`, `loss.txt`; `load_model(path, checkpoint=None)` rebuilds through `build_head`.
+    - [ ] M10.4b **The trainer**: one loop for the benchmarks and the stream; warm-up then cosine or inverse square root,
+      clipping, the moving average with warm-up or Karras's power law (the 0.9999 average without warm-up keeps 37% of
+      the starting network at 10⁴ steps), checkpoints every N steps or minutes, resuming, a time budget that saves
+      before the Slurm limit. Our own Adam unless optax becomes worth its dependency.
+    - [ ] M10.4c **Solvers** by name: Euler, Heun, RK4 for the probability-flow ODE, Euler–Maruyama for the reverse
+      SDE; the λ grid and the stiffness grid as step choices; the density alongside.
+    - [ ] M10.4d **EDM's preconditioning and loss** as options: c_skip, c_out, c_in, c_noise written out (energy and
+      score network), EDM's log-normal draw as a training-draw distribution in λ, EDM2's learned uncertainty weighting.
+    - [ ] M10.4e **Post-hoc EMA** (Karras et al. 2024), with care: two power-law averages saved at every checkpoint,
+      snapshot weights by least squares with a condition check, accumulation in float64 reading each snapshot once, no
+      pruning; tested to reproduce a tracked average and a third one tracked directly before any use.
   - [ ] M10.5 **Validation** against M10.2: posteriors, region probabilities, coverage; importance sampling with the
     exact likelihood on flagged stars (efficiency, fraction flagged).
   - [ ] M10.6 **The population head** and its debiasing by the exact likelihood on simulated surveys with known Λ
@@ -708,6 +724,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-15 | M10.4, the scaling run built (not run): `HeadConfig.second_order_weight`/`tweedie_weight` (the second-order Tweedie term and the hinge on ∇²E ⪯ I/σ², off by default), `amortized.importance` (efficiency, PSIS k̂, tested on Gaussian ratios), `amortized.benchmarks` (study 20's targets moved in `01324f1`, then a width-range parameter, `train_head` with checkpoints, `evaluate_head`), `score.integrate_ode`, the tasks `scaling-run`/`scaling-summary` (`tasks.scaling`, 24 configurations), studies `24_scaling_run.py` (24-task GPU array + summary, figures x01–x02, table) and `24_scaling_smoke.py` (the slowest configuration, 5000 steps); laptop CPU timing: 12 / 67 / 387 ms a step (W 128, W 512, W 512 with the second-order term); tests | `9fd77d5` |
 | 2026-11-15 | M10.4, study 24's GPU tasks sized to their use: 1 CPU and 8 GB each (was 4 CPUs, 32 GB): the step runs on the device, and Slurm charges allocated cores × time; the array's worst case 96 CPU-h instead of 384. Earlier GPU runs (E0–E3) reserved 8 CPUs a task, most of the ~746 CPU-h used so far | `9cb4dd8` |
 | 2026-11-15 | M10.4, the design reasoned from necessity (lab notebook A25; open questions renumbered A26): the critical path is the exact likelihood on a random subsample, an amortized sampler with a normalized density resolved to ~10⁻³, and selection; the debiasing removes any bias of the cheap estimate (the log-of-a-Monte-Carlo-average included), so the head's quality buys compute, not correctness; energy, second-order loss, exact tier, w_min = 10⁻⁴ become optimizations to measure. Study 24 reframed as a benchmark of the head (A24): score network (`ScoreHead`, `HeadConfig.parameterization`, `build_head`, density via `score_jacobian`) against energy × first/second-order loss × cosine/VE, width 512: 8 runs (≤ 32 GPU-h, 32 CPU-h); new metrics in `amortized.benchmarks`: the population error of three estimators against a closed-form ∂Λ log I, the tails' density error, score and divergence errors by noise level, learned against true paths. CPU timing: score 42 / 220 ms against energy 71 / 403 ms a step (first / second order, width 512) | (this commit) |
+| 2026-11-16 | M10.4a checkpoints: `amortized.checkpoints`, `score_models`' layout in JAX (`hyperparameters.json` flat, the SDE's name and fields included; `script_params.json`; `checkpoint_step{s:07d}_{n:03d}.eqx`; `optimizer_{n:03d}.eqx`; `loss.txt`), written once and refused for a different model, nothing deleted; `load_model` rebuilds a head from its directory alone (both heads, round trip tested); the scaling task saves every checkpoint in `run_<i>/` (from the next run; `scaling-v0` writes the final weights only); M10.4b–e planned, composition parked | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
@@ -717,6 +734,8 @@ Ideas not yet scheduled:
 - BP/RP amplitude-ratio consistency as a systematics discriminant.
 - The on-mode criterion (estimate within half a linewidth of a true mode) is written twice, in
   scripts 04 and 06; move it to `validation/recovery_metrics.py` with one signature (M5 or M7).
+- Composition of scores (after M10.4e): more general than `score_models`' `JointScoreModel` — sums of energies or
+  scores, each term with its own noise conditioning, likelihood terms under A21's approximations, guidance.
 
 ## How we work
 

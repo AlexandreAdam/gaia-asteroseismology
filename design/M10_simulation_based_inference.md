@@ -96,3 +96,9 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   an amortized sampler with a normalized density resolved to ~10⁻³, and selection; the debiasing removes any bias of the
   cheap estimate, so the head's quality sets the compute only. The energy and the second-order loss are kept only if
   study 24's benchmark (score network against energy, 8 runs) shows a better density per unit of compute.
+- 2026-11-16: the training infrastructure is ported from `score_models` (`dev`, PyTorch) to JAX as M10.4a–e:
+  checkpoints, trainer, solvers, EDM's preconditioning and loss, post-hoc EMA; composition parked. No code is shared
+  (the framework differs); the layout and names follow `score_models` so the two read alike. Post-hoc EMA failed there
+  on large networks, probably because the snapshot weights come from `np.linalg.solve` on a near-singular Gram matrix
+  (large alternating weights, cancelled in float32) and the synthesis reloads and rebuilds the model per snapshot;
+  here: least squares, a condition check, float64 accumulation, tests first.

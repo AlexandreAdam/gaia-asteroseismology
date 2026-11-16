@@ -5,13 +5,14 @@
   smallest noise at ``sigma_zero``; at each checkpoint it evaluates the averaged head on the fixed conditions (the four
   kinds at the half decades of ``eval_widths``; ``benchmarks.evaluate_head``) and keeps the training seconds. It writes
   ``run_<i>.npz`` (arrays only: ``<step>/<metric>`` over the conditions, the losses, the seconds per checkpoint, the
-  configuration) and the head's final weights ``run_<i>.eqx`` in the stage's directory.
+  configuration) and, in ``run_<i>/``, the averaged head at every checkpoint in ``amortized.checkpoints``' layout
+  (``hyperparameters.json``, ``script_params.json``, ``checkpoint_step…_n.eqx``, ``loss.txt``; ``load_model`` rebuilds it).
 * ``scaling-summary --runs-stage runs --n-runs N``: gathers the N run files into ``scaling.npz`` (keys prefixed
   ``<i>/``) and ``grid.json``, the summary that is fetched.
 
 The grid: SDE ∈ {cosine, VE} × head ∈ {score network, energy} × loss ∈ {first order, second-order Tweedie term and hinge
 (α = η = 1)}, width 512, seed 0: 8 configurations. What it answers (A24, A25): which head gives the most accurate
-normalized density, and the smallest error on the population term, per unit of compute. ``--quick`` replaces the sizes by toy ones (a laptop check of every
+normalized density, and the smallest error on the population term, after the same training, and at what cost per step. ``--quick`` replaces the sizes by toy ones (a laptop check of every
 stage); ``--config-index j`` trains configuration j whatever the index (the smoke run, on the slowest one: index 3, cosine,
 energy, second order).
 
@@ -34,6 +35,7 @@ Chapter B11, "The score head".
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import numpy as np
@@ -60,7 +62,6 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
                 n_exact: int = 20_000, config_index: int = -1, quick: bool = False):
     """Train configuration ``index`` of the grid (or ``config_index``, for a smoke run) and evaluate it at each
     checkpoint."""
-    import equinox as eqx
     import jax
 
     from ..amortized.benchmarks import (
@@ -71,6 +72,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
         test_conditions,
         train_head,
     )
+    from ..amortized.checkpoints import save_checkpoint
     from ..amortized.score import HeadConfig
 
     index = ctx.index if config_index < 0 else config_index
@@ -89,22 +91,26 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     conditions = test_conditions(widths)
     exact = exact_samples(conditions, n=n_exact)
     results = {}
+    training = Training(steps=steps, batch=batch, ema=ema)
+    out = ctx.output_dir
+    run_dir = out / f"run_{ctx.index:02d}"
+    script_params = {**dataclasses.asdict(training), "log_width": list(log_width), "seed": cfg["seed"],
+                     "key": 2026 + 1000 * cfg["seed"] + index, "checkpoints": list(stops)}
 
-    def on_checkpoint(step, head, seconds):
+    def on_checkpoint(step, head, seconds, loss):
+        save_checkpoint(run_dir, head, step, loss=loss, seconds_per_step=seconds / step, script_params=script_params)
         metrics = evaluate_head(head, conditions, exact, jax.random.PRNGKey(24), log_width, n_samples=n_samples,
                                 **eval_sizes)
         for name, values in metrics.items():
             results[f"{step}/{name}"] = np.asarray(values)
         results[f"{step}/seconds"] = np.asarray(seconds)
 
-    head, seconds, losses = train_head(config, jax.random.PRNGKey(2026 + 1000 * cfg["seed"] + index),
-                                       Training(steps=steps, batch=batch, ema=ema), log_width, stops, on_checkpoint)
-    out = ctx.output_dir
+    head, seconds, losses = train_head(config, jax.random.PRNGKey(script_params["key"]), training, log_width, stops,
+                                       on_checkpoint)
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / f"run_{ctx.index:02d}.npz", losses=losses, checkpoints=np.asarray(stops),
              eval_widths=np.asarray(widths), config=np.asarray(json.dumps({**cfg, "steps": steps, "width": width})),
              **results)
-    eqx.tree_serialise_leaves(out / f"run_{ctx.index:02d}.eqx", head)
     last = stops[-1]
     return {"config": cfg, "seconds_per_step": seconds / steps,
             "efficiency_narrowest": float(np.median(results[f"{last}/efficiency"][::len(widths)]))}
