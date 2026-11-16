@@ -547,7 +547,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
     control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
   - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
-    SDE): encoder and head trained end to end on the stream (the sky's mix, A26) in the default configuration (B11);
+    SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
+    and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11);
     on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
     (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
     regime (the exact side's cost); a lab notebook chapter.

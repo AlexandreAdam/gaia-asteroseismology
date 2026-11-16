@@ -187,7 +187,11 @@ already give. Whether the selection biases $\hat d$ is measured in E6, where the
 \begin{decision}{the instrument under the network (2026-11-16, accepted)}
 Instrument terms are applied to the input before the network reads it: the drift subtracted, the error scale and the jitter
 folded into each row's error, the rows of known bad epochs removed. The network is never retrained when they are
-re-estimated. It is trained with a residual drift and without $t_0$ in its context. On DR4 the drift is learned from the
+re-estimated. It is trained with a residual drift and without $t_0$ in its context. The stream keeps the default preset's blends, outliers
+and unusable rows, and the exact likelihood models each of them (blend harmonics, the outlier mixture, cleaning), rather
+than training and validating on the \code{matching\_inference} preset without them: the network is tested in their
+presence, and the importance weights still measure the network, up to the outlier EM's approximation, which M10.4h
+measures. On DR4 the drift is learned from the
 data by an expectation--maximization over the instrument: a robust common-mode start, then on a random subsample the
 stars' posteriors from the network weighted by the exact likelihood, and the drift as one linear solve given them,
 alternating to convergence, jointly with the population fit; where DR4 has epoch photometry for quiet stars of the
