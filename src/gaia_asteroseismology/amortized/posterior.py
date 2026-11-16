@@ -35,14 +35,16 @@ from ..simulation.template_prior import TemplatePrior
 from .encoder import EncoderConfig, StarEncoder, n_parameters
 from .parameters import ParameterSpace
 from .score import (
-    STIFFNESS_C,
     EnergyHead,
     HeadConfig,
     build_head,
+    score_matching_loss,
+)
+from .solvers import (
+    STIFFNESS_C,
     log_prob,
     sample_ode,
     sample_sde,
-    score_matching_loss,
 )
 
 

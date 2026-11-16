@@ -15,7 +15,7 @@ trained with λ drawn uniformly, which study 20 shows is what the narrowest post
               |dt/dλ| (f I + ½ g² ∇²E), exact (a 3 × 3 Hessian of the energy); Δλ within [10⁻³, 1]
   reverse SDE Euler–Maruyama, N = 256 and 1024 (samples only)
 
-Steps are chosen in λ and taken in t (the field of ``score.probability_flow``), as the package's samplers do. Every
+Steps are chosen in λ and taken in t (the field of ``solvers.probability_flow``), as the package's samplers do. Every
 ODE solver starts from the same noise, so each one's distance to the 512-step solution is its integration error alone
 (in units of the true widths, RMS over coordinates, median over samples); the distance to exact samples (sliced
 Wasserstein) is the total, network included. Densities (log q at exact points; importance-sampling efficiency at the
@@ -47,6 +47,8 @@ import study_support as support
 from gaia_asteroseismology.amortized.score import (
     EnergyHead,
     HeadConfig,
+)
+from gaia_asteroseismology.amortized.solvers import (
     probability_flow,
     time_grid,
 )

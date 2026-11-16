@@ -115,7 +115,7 @@ network's; adaptive steps save about a factor of two, on the term that dominates
 \end{decision}
 
 \paragraph{Added to the package (2026-11-15).} \code{grid="stiffness"} in \code{sample\_ode}, \code{log\_prob} and the
-posterior model (\code{amortized.\allowbreak{}score.\allowbreak{}stiffness\_flow}), default $c=0.25$, the Jacobian
+posterior model (\code{amortized.\allowbreak{}solvers.\allowbreak{}stiffness\_flow}), default $c=0.25$, the Jacobian
 including any added score. One change from the study: the stiffness has a floor, $\Delta\lambda=c/\max(\rho,\tfrac14)$,
 so that the step stays below $4c$ where the flow is nearly still; without it, on a fresh head (the reference Gaussian)
 the density's divergence integral was under-resolved near the data (0.2\,nat for VE at $c=0.1$). At $c=0.25$ the floor

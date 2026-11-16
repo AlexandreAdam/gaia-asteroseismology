@@ -174,7 +174,8 @@ $\mu_t$ for every SDE but VE; the caller does this.
 module & what it holds \\
 \midrule
 \code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
-\code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{ScoreHead}, \code{build\_head}, \code{score\_jacobian}, \code{score\_matching\_loss}, \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
+\code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{ScoreHead}, \code{build\_head}, \code{score\_jacobian}, \code{score\_matching\_loss} \\
+\code{amortized/\allowbreak{}solvers} & \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{integrate\_ode}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
 \code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
 \code{amortized/\allowbreak{}benchmarks} & synthetic posteriors with exact samples and densities, their metrics, \code{train\_head}, \code{evaluate\_head} \\
 \bottomrule

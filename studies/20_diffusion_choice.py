@@ -69,14 +69,16 @@ from gaia_asteroseismology.amortized.benchmarks import (
 from gaia_asteroseismology.amortized.score import (
     EnergyHead,
     HeadConfig,
+    score_matching_loss,
+)
+from gaia_asteroseismology.amortized.sde import SDES
+from gaia_asteroseismology.amortized.solvers import (
     log_prob,
     probability_flow,
     sample_ode,
     sample_sde,
-    score_matching_loss,
     time_grid,
 )
-from gaia_asteroseismology.amortized.sde import SDES
 
 F32 = jnp.float32
 CACHE = support.DATA / "diffusion_choice.pkl"
