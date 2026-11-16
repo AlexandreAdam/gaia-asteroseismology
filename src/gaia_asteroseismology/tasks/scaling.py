@@ -11,7 +11,10 @@
   ``<i>/``) and ``grid.json``, the summary that is fetched.
 
 The grid: SDE ∈ {cosine, VE} × head ∈ {score network, energy} × loss ∈ {first order, second-order Tweedie term and hinge
-(α = η = 1)}, width 512, seed 0: 8 configurations. What it answers (A24, A25): which head gives the most accurate
+(α = η = 1)}, width 512, seed 0: 8 configurations (``--grid head``). ``--grid second_order`` (study 27): the
+score network on cosine under (α, η) ∈ {(0, 0), (0, 1), (0.1, 0), (1, 0), (1, 1)}, seeds 0 and 1: 10 configurations.
+``--accurate-steps N`` adds the density, its efficiency and k̂ computed with RK4 at N steps (samples and density from
+the same nearly converged flow) beside Heun at ``steps``. What it answers (A24, A25): which head gives the most accurate
 normalized density, and the smallest error on the population term, after the same training, and at what cost per step. ``--quick`` replaces the sizes by toy ones (a laptop check of every
 stage); ``--config-index j`` trains configuration j whatever the index (the smoke run, on the slowest one: index 3, cosine,
 energy, second order).
@@ -50,16 +53,27 @@ EVAL_WIDTHS = (-4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5)
 PARAMETERS = ("amplitude", "frequency", "linewidth")
 
 
-def scaling_grid() -> list[dict]:
-    """The 8 configurations of the benchmark (module docstring), in index order."""
-    return [{"sde": sde, "parameterization": head, "width": WIDTH, "alpha": a, "eta": e, "seed": 0}
-            for sde in SDE_NAMES for head in HEADS for a, e in LOSSES]
+SECOND_ORDER = ((0.0, 0.0), (0.0, 1.0), (0.1, 0.0), (1.0, 0.0), (1.0, 1.0))
+SEEDS = (0, 1)
+
+
+def scaling_grid(name: str = "head") -> list[dict]:
+    """The configurations of a grid (module docstring), in index order: ``head``, study 24's 8 (SDE × head × loss);
+    ``second_order``, study 27's 10 (the chosen head, the score network on cosine, under five (α, η) × two seeds)."""
+    if name == "head":
+        return [{"sde": sde, "parameterization": head, "width": WIDTH, "alpha": a, "eta": e, "seed": 0}
+                for sde in SDE_NAMES for head in HEADS for a, e in LOSSES]
+    if name == "second_order":
+        return [{"sde": "cosine", "parameterization": "score", "width": WIDTH, "alpha": a, "eta": e, "seed": seed}
+                for a, e in SECOND_ORDER for seed in SEEDS]
+    raise ValueError(f"grid {name!r}: head or second_order")
 
 
 @task("scaling-run")
 def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,100000,200000", batch: int = 256,
                 sigma_rel: float = 0.05, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
-                n_exact: int = 20_000, config_index: int = -1, quick: bool = False):
+                n_exact: int = 20_000, config_index: int = -1, quick: bool = False, grid: str = "head",
+                accurate_steps: int = 0):
     """Train configuration ``index`` of the grid (or ``config_index``, for a smoke run) and evaluate it at each
     checkpoint."""
     import jax
@@ -75,7 +89,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     from ..amortized.trainer import Training
 
     index = ctx.index if config_index < 0 else config_index
-    cfg = scaling_grid()[index]
+    cfg = scaling_grid(grid)[index]
     width, widths, eval_sizes = cfg["width"], EVAL_WIDTHS, {}
     stops = tuple(int(c) for c in checkpoints.split(","))
     if quick:
@@ -83,6 +97,9 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
         widths = (-3.0, -1.0)
         eval_sizes = {"n_density": 20, "steps": 8, "reference_steps": 16, "n_projections": 8, "n_tweedie": 8,
                       "n_levels": 3, "noise_sizes": {"n_levels": 3, "n_points": 8, "n_paths": 16}}
+        accurate_steps = min(accurate_steps, 8)
+    if accurate_steps:
+        eval_sizes["accurate"] = ("rk4", accurate_steps)
     log_width = (log_width_min, -0.5)
     config = HeadConfig(parameters=PARAMETERS, sde=matched(cfg["sde"], sigma_zero), width=width, blocks=4,
                         time_sampling="log_snr", second_order_weight=cfg["alpha"], tweedie_weight=cfg["eta"],
@@ -107,7 +124,9 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
                                        on_checkpoint, path=run_dir, script_params=script_params)
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / f"run_{ctx.index:02d}.npz", losses=losses, checkpoints=np.asarray(stops),
-             eval_widths=np.asarray(widths), config=np.asarray(json.dumps({**cfg, "steps": steps, "width": width})),
+             eval_widths=np.asarray(widths),
+             config=np.asarray(json.dumps({**cfg, "steps": steps, "width": width, "grid": grid,
+                                           "accurate_steps": accurate_steps})),
              **results)
     last = stops[-1]
     return {"config": cfg, "seconds_per_step": seconds / steps,

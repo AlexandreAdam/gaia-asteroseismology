@@ -240,13 +240,13 @@ def train_head(config: HeadConfig, key, training: Training | None = None, log_wi
 # ---------------------------------------------------------------------------------------------------- evaluation
 
 @eqx.filter_jit
-def _solve(head, Z, X0, steps, grid, c):
-    return jax.vmap(lambda z, x0: integrate_ode(head, z, x0, steps, None, grid, c))(Z, X0)
+def _solve(head, Z, X0, steps, grid, c, method="heun"):
+    return jax.vmap(lambda z, x0: integrate_ode(head, z, x0, steps, None, grid, c, method))(Z, X0)
 
 
 @eqx.filter_jit
-def _log_q(head, Z, X, steps):
-    return jax.vmap(lambda z, x: log_prob(head, x, z, steps))(Z, X)
+def _log_q(head, Z, X, steps, method="heun"):
+    return jax.vmap(lambda z, x: log_prob(head, x, z, steps, method=method))(Z, X)
 
 
 @eqx.filter_jit
@@ -259,8 +259,11 @@ def _tweedie(head, Z, X, T):
 
 
 def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH, n_samples=1000, n_density=200,
-                  steps=32, reference_steps=256, c=0.25, n_projections=64, n_tweedie=64, n_levels=8, noise_sizes=None):
-    """The scaling evaluation of the module docstring: a dict of arrays over the conditions."""
+                  steps=32, reference_steps=256, c=0.25, n_projections=64, n_tweedie=64, n_levels=8, noise_sizes=None,
+                  accurate=None):
+    """The scaling evaluation of the module docstring: a dict of arrays over the conditions. With ``accurate`` =
+    (method, steps), also the density error, efficiency and k̂ from that solver (samples and density from the same
+    flow), as ``density_error_accurate``, ``efficiency_accurate`` and ``k_hat_accurate``."""
     sde, d = head.sde, exact.shape[-1]
     noise_sizes = noise_sizes or {}
     Z = condition_vector(*conditions, log_width)
@@ -290,6 +293,14 @@ def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH,
     out["efficiency"] = np.array([efficiency(row) for row in lw])
     out["k_hat"] = np.array([psis(row)[1] for row in lw])
     lq_own = np.asarray(jax.vmap(log_target)(own, *conditions)) - lw
+    if accurate is not None:
+        method, n = accurate
+        out["density_error_accurate"] = density_metrics(np.asarray(_log_q(head, Z, points, n, method)),
+                                                        lp_exact)["scatter"]
+        xa = _solve(head, Z, x0, n, "log_snr", c, method)
+        lwa = np.asarray(jax.vmap(log_target)(xa, *conditions)) - np.asarray(_log_q(head, Z, xa, n, method))
+        out["efficiency_accurate"] = np.array([efficiency(row) for row in lwa])
+        out["k_hat_accurate"] = np.array([psis(row)[1] for row in lwa])
     k_pop, k_noise = jax.random.split(jax.random.fold_in(key, 25))
     out.update(population_metrics(head, conditions, samples["fixed"], lq_own, k_pop, steps, log_width=log_width))
     out["tail_density_error"] = tail_density_error(head, conditions, exact, steps, n_density, log_width=log_width)
