@@ -1,12 +1,16 @@
 """The synthetic posteriors, the training loop and the scaling evaluation (M10.4; studies 20, 23, 24)."""
 import jax
 import numpy as np
+import pytest
 
 from gaia_asteroseismology.amortized.benchmarks import (
     Training,
+    _log_population,
     evaluate_head,
+    exact_log_i,
     exact_samples,
     matched,
+    population_lambda,
     train_head,
 )
 from gaia_asteroseismology.amortized.benchmarks import (
@@ -36,3 +40,20 @@ def test_train_evaluate_round_trip():
     for k in keys:
         assert out[k].shape == (8,), k
     assert np.all(np.isfinite(out["efficiency"])) and np.all((out["efficiency"] > 0) & (out["efficiency"] <= 1))
+
+
+def test_the_exact_population_term_agrees_with_monte_carlo():
+    """log ∫ p(φ | z) N(φ; m_pop, τ² I) dφ in closed form (gauss, alias, edge) against the average over exact samples."""
+    import jax.numpy as jnp
+    from jax.scipy.special import logsumexp
+    conditions = fixed_conditions((-2.0, -1.0))
+    exact = exact_samples(conditions, n=200_000, seed=3)
+    m_pop, log_tau = population_lambda(conditions, 0.1)
+    kinds = np.asarray(conditions[0])
+    for c in range(len(kinds)):
+        if kinds[c] == 3:
+            continue
+        cond = tuple(jnp.asarray(a)[c] for a in conditions)
+        closed = float(exact_log_i(*cond, m_pop[c], log_tau[c]))
+        mc = float(logsumexp(_log_population(jnp.asarray(exact[c]), m_pop[c], log_tau[c])) - np.log(len(exact[c])))
+        assert closed == pytest.approx(mc, abs=0.02), (c, kinds[c])

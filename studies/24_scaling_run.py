@@ -1,25 +1,32 @@
 """
-Study 24: the scaling run. How narrow a posterior can the score head serve, with which size, training and loss?
-(M10.4; lab notebook A24.)
+Study 24: the benchmark of the posterior head. Score network or energy, with or without the second-order Tweedie loss:
+which gives the most accurate density, and the smallest error on the population term, per unit of compute?
+(M10.4; lab notebook A24, reasoned in A25.)
 
-On the cluster's GPUs, 24 trainings of the score head on the synthetic posteriors of studies 20 and 23
-(``amortized.benchmarks``), extended to widths 10⁻⁴·⁵ (every SDE's smallest noise at 10⁻⁵·⁵), λ drawn uniformly in
-training, the head told λ:
+What the population fit needs from the head (A25) is a sampler and an accurate normalized density under the training
+prior, at a resolution of about 10⁻³; the debiasing subsample removes any bias, and the head's quality sets how many
+exact stars that takes. On the cluster's GPUs, 8 trainings on the synthetic posteriors of studies 20 and 23
+(``amortized.benchmarks``), with widths down to 10⁻⁴ (every SDE's smallest noise at 10⁻⁵), λ drawn uniformly, the head
+told λ, width 512:
 
-  runs      one array of 24 tasks (``scaling-run``), configuration i of ``tasks.scaling.scaling_grid()``: SDE ∈ {cosine,
-            VE} × width ∈ {128, 256, 512} × loss ∈ {first order, + second-order Tweedie term and hinge at α = 0.3, at
-            α = 1}, seed 0; seeds 1, 2 for cosine at width 512. Each trains to 4 × 10⁵ steps (batches of 256 conditions,
-            four noise draws each, Adam, cosine learning rate, moving average 0.9999) and evaluates the averaged head
-            at 10⁴, 3 × 10⁴, 10⁵ and 4 × 10⁵ steps on 36 fixed conditions (four kinds × nine widths, 10⁻⁴·⁵ … 10⁻⁰·⁵):
-            total and integration errors (fixed grid at 32 steps, stiffness grid, 256-step reference), density error,
-            efficiency and Pareto k̂ of the importance weights (1000 samples), interval coverage, Tweedie's bound.
+  runs      one array of 8 tasks (``scaling-run``), configuration i of ``tasks.scaling.scaling_grid()``: SDE ∈ {cosine,
+            VE} × head ∈ {score network, energy} × loss ∈ {first order, + second-order Tweedie term and hinge}. Each
+            trains to 4 × 10⁵ steps (batches of 256 conditions, four noise draws each, Adam, cosine learning rate,
+            moving average 0.9999) and evaluates the averaged head at 10⁴, 3 × 10⁴, 10⁵ and 4 × 10⁵ steps on 32 fixed
+            conditions (four kinds × eight widths, 10⁻⁴ … 10⁻⁰·⁵):
+              the density: its error at exact points and in the tails, the efficiency and Pareto k̂ of the importance
+              weights (1000 samples), Tweedie's bound;
+              the population: against a Gaussian population at τ = 0.01 and 0.1, with ∂Λ log I exact, the error of
+              three estimators (reweighting the head's samples, the reverse estimator on its density, importance
+              sampling with the exact target) and the last one's bias;
+              by noise level: score and divergence errors against λ, the head's paths against the true ones, and for
+              aliases when the paths commit to a mode;
+              samples and solvers: total and integration errors, coverage; training seconds per step.
             Writes run_<i>.npz and the head's weights run_<i>.eqx.
-  summary   gathers the 24 run files into scaling.npz and grid.json (``scaling-summary``): what is fetched.
+  summary   gathers the 8 run files into scaling.npz and grid.json (``scaling-summary``): what is fetched.
 
-The answer per configuration is w_reach, the narrowest width from which, and above, the median efficiency is at least
-ε* (the crossover of the per-star rule, A22) and k̂ < 0.7 in at least 90 % of the conditions. Figures x01 (efficiency
-against width at the last checkpoint) and x02 (w_reach against training steps), the table
-``notes/tables/scaling_run.tex``, the numbers ``sc…``.
+Figures x01 (efficiency, density error and population error against width), x02 (score and divergence errors against
+noise level), x03 (accuracy against cost); the table ``notes/tables/scaling_run.tex``; the numbers ``scResult…``.
 
 Usage (Alexandre submits; after the smoke run, studies/24_scaling_smoke.py, has measured the seconds per step):
 
@@ -30,8 +37,7 @@ Usage (Alexandre submits; after the smoke run, studies/24_scaling_smoke.py, has 
     gaia-seismo-jobs figures studies/24_scaling_run.py
 
 ``run(local=True)``: two toy configurations (``--quick``) and the summary, for tests on the laptop.
-``python studies/24_scaling_run.py --time``: seconds per training step on the laptop's CPU for three configurations
-(numbers ``scTime…``), the base of the GPU estimate.
+``python studies/24_scaling_run.py --time``: seconds per training step on the laptop's CPU (numbers ``scTime…``).
 """
 from __future__ import annotations
 
@@ -44,14 +50,13 @@ import numpy as np
 from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "scaling-v0"
-N_RUNS = 24
-EPSILON_STAR = 0.33                 # the per-star rule's crossover (A22: nwCrossoverEss)
-K_HAT_MAX, K_HAT_SHARE = 0.7, 0.9
+N_RUNS = 8
 N_KINDS = 4
+POPULATION_TAU = 0.01
 
-# Worst case per run (width 512, α = 1): ~2 h of training at a guessed 1–3 ms a step, ×5 for the Hessian in the loss,
-# plus ~40 min of evaluation; 4 h is the cap. The smoke run measures it first. One CPU: the targets are drawn and the
-# step computed on the GPU inside one compiled call, so the host only launches it (Slurm charges allocated cores × time).
+# Worst case per run (energy, second order): ~2 h of training at a guessed 1–3 ms a step, ×6 for the Jacobian in the
+# loss, plus ~40 min of evaluation; 4 h is the cap. The smoke run measures it first. One CPU: the targets are drawn and
+# the step computed on the GPU inside one compiled call (Slurm charges allocated cores × time).
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "8G",
        "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
@@ -64,7 +69,7 @@ def run(local: bool = False) -> Run:
     return Run(NAME, (
         Stage("runs", "scaling-run", options, count=n, resources=gpu),
         Stage("summary", "scaling-summary", {"runs_stage": "runs", "n_runs": n}, resources=summ, depends_on=("runs",)),
-    ), description="Study 24: the score head's scaling run on synthetic posteriors down to widths of 10⁻⁴·⁵")
+    ), description="Study 24: score network against energy on synthetic posteriors (density, population error, cost)")
 
 
 def study_support():
@@ -86,24 +91,42 @@ def load(summary_dir) -> tuple[list[dict], dict]:
     return grid, data
 
 
-def by_width(values, n_widths):
-    """(kinds × widths) → per width: the array reshaped (N_KINDS, n_widths)."""
-    return np.asarray(values).reshape(N_KINDS, n_widths)
+def per_width(values, n_widths):
+    """Median over the four kinds at each width (NaN-aware): (n_widths,)."""
+    return np.nanmedian(np.asarray(values, float).reshape(N_KINDS, n_widths), 0)
 
 
-def reach(data, i, step, widths):
-    """w_reach of run i at a checkpoint: the narrowest width from which, and above, the criterion holds (NaN if none)."""
-    n = len(widths)
-    eff = np.median(by_width(data[f"{i}/{step}/efficiency"], n), 0)
-    good_k = (by_width(data[f"{i}/{step}/k_hat"], n) < K_HAT_MAX).mean(0) >= K_HAT_SHARE
-    ok = (eff >= EPSILON_STAR) & good_k
-    order = np.argsort(widths)[::-1]                    # widest first
-    reached = np.nan
-    for j in order:
-        if not ok[j]:
-            break
-        reached = widths[j]
-    return reached
+def label(r):
+    return f"{r['parameterization']}{', 2nd order' if r['alpha'] else ''}"
+
+
+def milli(r):
+    """Index of width 10⁻³ (or the narrowest evaluated)."""
+    return r["at"].get(-3.0, int(np.argmin(r["widths"])))
+
+
+def summarize(grid, data):
+    rows = []
+    for g in grid:
+        i = g["index"]
+        widths = data[f"{i}/eval_widths"]
+        last = int(data[f"{i}/checkpoints"][-1])
+        n = len(widths)
+
+        def get(name, last=last, i=i):
+            return data[f"{i}/{last}/{name}"]
+
+        row = {**g, "widths": widths, "seconds_per_step": float(get("seconds")) / last,
+               "efficiency": per_width(get("efficiency"), n), "density_error": per_width(get("density_error"), n),
+               "tail_error": per_width(get("tail_density_error"), n), "k_hat": per_width(get("k_hat"), n),
+               "tweedie": float(np.mean(get("tweedie_violations"))), "lambda_levels": get("lambda_levels"),
+               "score_error_by_level": np.nanmedian(get("score_error_by_level"), 0),
+               "divergence_error_by_level": np.nanmedian(get("divergence_error_by_level"), 0),
+               "at": {round(float(w), 1): j for j, w in enumerate(widths)}}
+        for est in ("forward", "reverse", "importance"):
+            row[f"population_{est}"] = per_width(get(f"population_{est}_{POPULATION_TAU:g}"), n)
+        rows.append(row)
+    return rows
 
 
 def figures(summary_dir, write_numbers: bool = True):
@@ -111,32 +134,19 @@ def figures(summary_dir, write_numbers: bool = True):
     if not grid:
         print("no runs in the summary")
         return
-    support = study_support()
-    rows = []
-    for g in grid:
-        i = g["index"]
-        widths = data[f"{i}/eval_widths"]
-        stops = data[f"{i}/checkpoints"]
-        last = int(stops[-1])
-        n = len(widths)
-        narrow = int(np.argmin(widths))
-        rows.append({**g, "widths": widths, "stops": stops,
-                     "reach": [reach(data, i, int(s), widths) for s in stops],
-                     "efficiency": np.median(by_width(data[f"{i}/{last}/efficiency"], n), 0),
-                     "density_error": np.median(by_width(data[f"{i}/{last}/density_error"], n), 0),
-                     "k_hat_narrow": float(np.median(by_width(data[f"{i}/{last}/k_hat"], n)[:, narrow])),
-                     "tweedie": float(np.mean(data[f"{i}/{last}/tweedie_violations"])),
-                     "coverage_narrow": float(np.mean(by_width(data[f"{i}/{last}/coverage_68"], n)[:, narrow])),
-                     "seconds_per_step": float(data[f"{i}/{last}/seconds"]) / last})
+    rows = summarize(grid, data)
     for r in rows:
-        print(f"{r['index']:2d} {r['sde']:6s} W={r['width']:3d} α={r['alpha']:.1f} seed={r['seed']}: "
-              f"w_reach {r['reach'][-1]:g}, ε(narrowest) {r['efficiency'][np.argmin(r['widths'])]:.2f}, "
-              f"{1e3 * r['seconds_per_step']:.1f} ms/step")
+        j = milli(r)
+        print(f"{r['index']:2d} {r['sde']:6s} {label(r):20s}: {1e3 * r['seconds_per_step']:.1f} ms/step; at width "
+              f"{10.0 ** r['widths'][j]:g}: efficiency {r['efficiency'][j]:.2f}, density error "
+              f"{r['density_error'][j]:.2f} nat, population error (importance) {r['population_importance'][j]:.2g}")
+    support = study_support()
     if support is None:
         return
     support.apply_style()
-    _figure_efficiency(rows, support)
-    _figure_reach(rows, support)
+    _figure_widths(rows, support)
+    _figure_levels(rows, support)
+    _figure_cost(rows, support)
     _table(rows, support)
     if write_numbers:
         _numbers(rows, support)
@@ -144,82 +154,95 @@ def figures(summary_dir, write_numbers: bool = True):
 
 BIG = {"font.size": 16, "axes.labelsize": 17, "axes.titlesize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14,
        "legend.fontsize": 13}
-STYLES = {0.0: "-", 0.3: "--", 1.0: ":"}
+STYLES = {"cosine": "-", "ve": "--"}
 
 
-def _figure_efficiency(rows, support):
+def _colors(rows, support):
+    return dict(zip(sorted({label(r) for r in rows}), support.COLORS))
+
+
+def _figure_widths(rows, support):
     import matplotlib.pyplot as plt
+    panels = (("efficiency", "efficiency", "linear"), ("density_error", "density error [nat]", "log"),
+              ("population_importance", "population error", "log"))
+    colors = _colors(rows, support)
     with plt.rc_context(BIG):
-        sdes = sorted({r["sde"] for r in rows})
-        fig, axes = plt.subplots(1, len(sdes), figsize=(7 * len(sdes), 5.5), squeeze=False, sharey=True)
-        colors = dict(zip(sorted({r["width"] for r in rows}), support.COLORS))
-        for ax, sde in zip(axes[0], sdes):
+        fig, axes = plt.subplots(1, 3, figsize=(18, 5.5))
+        for ax, (key, title, scale) in zip(axes, panels):
             for r in rows:
-                if r["sde"] != sde or r["seed"] != 0:
-                    continue
                 order = np.argsort(r["widths"])
-                ax.plot(10.0 ** r["widths"][order], r["efficiency"][order], STYLES.get(r["alpha"], "-"), marker="o",
-                        color=colors[r["width"]], lw=2,
-                        label=f"W={r['width']}" if r["alpha"] == 0.0 else None)
-            ax.axhline(EPSILON_STAR, color="0.4", lw=1, ls="--")
-            ax.set(xscale="log", xlabel="posterior width", title=sde, ylim=(0, 1))
-        axes[0, 0].set_ylabel("efficiency")
-        axes[0, 0].legend(frameon=False, title="solid: first order")
+                ax.plot(10.0 ** r["widths"][order], r[key][order], STYLES.get(r["sde"], "-"), marker="o", lw=2,
+                        color=colors[label(r)], label=label(r) if r["sde"] == "cosine" else None)
+            ax.set(xscale="log", yscale=scale, xlabel="posterior width", title=title)
+        axes[0].set_ylim(0, 1)
+        axes[0].legend(frameon=False, title="solid: cosine")
         fig.tight_layout()
-        fig.savefig(support.FIGURES / "x01_scaling_efficiency.pdf")
+        fig.savefig(support.FIGURES / "x01_benchmark_widths.pdf")
         plt.close(fig)
 
 
-def _figure_reach(rows, support):
+def _figure_levels(rows, support):
     import matplotlib.pyplot as plt
+    colors = _colors(rows, support)
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
+        for ax, (key, title) in zip(axes, (("score_error_by_level", "score error"),
+                                          ("divergence_error_by_level", "divergence error"))):
+            for r in rows:
+                ax.plot(r["lambda_levels"], r[key], STYLES.get(r["sde"], "-"), marker="o", lw=2, color=colors[label(r)],
+                        label=label(r) if r["sde"] == "cosine" else None)
+            ax.set(yscale="log", xlabel=r"noise level $\lambda$ (data to the right)", title=title)
+        axes[0].legend(frameon=False, title="solid: cosine")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "x02_benchmark_levels.pdf")
+        plt.close(fig)
+
+
+def _figure_cost(rows, support):
+    import matplotlib.pyplot as plt
+    colors = _colors(rows, support)
     with plt.rc_context(BIG):
         fig, ax = plt.subplots(figsize=(7.5, 5.5))
-        colors = dict(zip(sorted({r["width"] for r in rows}), support.COLORS))
         for r in rows:
-            if r["seed"] != 0:
-                continue
-            marker = "o" if r["sde"] == "cosine" else "s"
-            ax.plot(r["stops"], 10.0 ** np.asarray(r["reach"], float), STYLES.get(r["alpha"], "-"), marker=marker,
-                    color=colors[r["width"]], lw=2)
-        ax.set(xscale="log", xlabel="training steps", ylabel="narrowest width served")
-        if any(np.isfinite(np.asarray(r["reach"], float)).any() for r in rows):
-            ax.set_yscale("log")
+            ax.scatter(1e3 * r["seconds_per_step"], r["density_error"][milli(r)], s=120, color=colors[label(r)],
+                       marker="o" if r["sde"] == "cosine" else "s", label=label(r) if r["sde"] == "cosine" else None)
+        ax.set(xlabel="training ms per step", ylabel=r"density error at $10^{-3}$ [nat]", xscale="log")
+        ax.legend(frameon=False, title="circles: cosine")
         fig.tight_layout()
-        fig.savefig(support.FIGURES / "x02_scaling_reach.pdf")
+        fig.savefig(support.FIGURES / "x03_benchmark_cost.pdf")
         plt.close(fig)
 
 
 def _table(rows, support):
-    lines = [r"\begin{tabular}{l r r r r r r r r}", r"\toprule",
-             r"SDE & $W$ & $\alpha$ & seed & ms/step & $w_{\rm reach}$ & $\varepsilon$, narrowest & $\hat k$, narrowest & "
-             r"Tweedie \\", r"\midrule"]
+    lines = [r"\begin{tabular}{l l r r r r r r r}", r"\toprule",
+             r"& & & \multicolumn{5}{c}{width $10^{-3}$} & \\", r"\cmidrule(lr){4-8}",
+             r"SDE & head & ms/step & $\varepsilon$ & density & tails & $\hat k$ & population & Tweedie \\", r"\midrule"]
     for r in rows:
-        w = r["reach"][-1]
-        reach_text = "---" if not np.isfinite(w) else f"$10^{{{w:g}}}$"
-        lines.append(f"{r['sde']} & {r['width']} & {r['alpha']:g} & {r['seed']} & {1e3 * r['seconds_per_step']:.1f} & "
-                     f"{reach_text} & {r['efficiency'][np.argmin(r['widths'])]:.2f} & {r['k_hat_narrow']:.2f} & "
-                     f"{100 * r['tweedie']:.1f}\\% \\\\")
+        j = milli(r)
+        lines.append(f"{r['sde']} & {label(r)} & {1e3 * r['seconds_per_step']:.1f} & {r['efficiency'][j]:.2f} & "
+                     f"{r['density_error'][j]:.2f} & {r['tail_error'][j]:.2f} & {r['k_hat'][j]:.2f} & "
+                     f"{r['population_importance'][j]:.2g} & {100 * r['tweedie']:.1f}\\% \\\\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     (support.TABLES / "scaling_run.tex").write_text("\n".join(lines) + "\n")
 
 
 def _numbers(rows, support):
-    finite = [r for r in rows if np.isfinite(r["reach"][-1])]
-    best = min(finite, key=lambda r: r["reach"][-1]) if finite else None
+    best = min(rows, key=lambda r: r["density_error"][milli(r)])
     num = {"scResultRuns": str(len(rows)),
-           "scResultBestReach": "---" if best is None else support.sci(10.0 ** best["reach"][-1], 0),
-           "scResultBestConfig": "---" if best is None else
-           f"{best['sde']}, $W={best['width']}$, $\\alpha={best['alpha']:g}$",
+           "scResultBest": f"{best['sde']}, {label(best)}",
+           "scResultBestDensityError": f"{best['density_error'][milli(best)]:.2f}",
            "scResultMsPerStepMax": f"{1e3 * max(r['seconds_per_step'] for r in rows):.1f}"}
     support.replace_numbers("scResult", num)
 
 
-TIMED = (("Small", 128, 0.0, 0.0), ("Large", 512, 0.0, 0.0), ("LargeSecond", 512, 1.0, 1.0))
+TIMED = (("Small", 128, 0.0, 0.0, "energy"), ("Large", 512, 0.0, 0.0, "energy"),
+         ("LargeSecond", 512, 1.0, 1.0, "energy"), ("ScoreLarge", 512, 0.0, 0.0, "score"),
+         ("ScoreLargeSecond", 512, 1.0, 1.0, "score"))
 
 
 def cpu_timing(steps: int = 200):
-    """Seconds per training step on this machine's CPU for three configurations (compilation excluded): the base of
-    the GPU estimate. Numbers ``scTime…``."""
+    """Seconds per training step on this machine's CPU (compilation excluded): the base of the GPU estimate. Numbers
+    ``scTime…``."""
     import jax
 
     from gaia_asteroseismology.amortized.benchmarks import Training, matched, train_head
@@ -227,14 +250,17 @@ def cpu_timing(steps: int = 200):
     from gaia_asteroseismology.tasks.scaling import PARAMETERS
     support = study_support()
     num = {}
-    for key, width, alpha, eta in TIMED:
-        config = HeadConfig(parameters=PARAMETERS, sde=matched("cosine", 10**-5.5), width=width, blocks=4,
-                            time_sampling="log_snr", second_order_weight=alpha, tweedie_weight=eta)
+    for key, width, alpha, eta, head in TIMED:
+        config = HeadConfig(parameters=PARAMETERS, sde=matched("cosine", 1e-5), width=width, blocks=4,
+                            time_sampling="log_snr", second_order_weight=alpha, tweedie_weight=eta,
+                            parameterization=head)
+
         def seconds(n, config=config):
-            return train_head(config, jax.random.PRNGKey(0), Training(steps=n, warmup=5), (-4.5, -0.5))[1]
+            return train_head(config, jax.random.PRNGKey(0), Training(steps=n, warmup=5), (-4.0, -0.5))[1]
+
         per_step = (seconds(20 + steps) - seconds(20)) / steps
         num[f"scTime{key}"] = f"{1e3 * per_step:.0f}"
-        print(f"width {width}, α = {alpha:g}: {1e3 * per_step:.1f} ms a step on this CPU")
+        print(f"{head}, width {width}, α = {alpha:g}: {1e3 * per_step:.1f} ms a step on this CPU")
     num["scTimeSteps"] = str(steps)
     if support is not None:
         support.replace_numbers("scTime", num)

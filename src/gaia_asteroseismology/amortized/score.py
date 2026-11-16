@@ -9,6 +9,11 @@ so −E is log q_t up to a constant in x, and the score is a gradient by constru
 the population posterior is sampled by passing the samplers an extra score (``extra_score``), e.g. the change of
 prior −∇ log π_train + ∇ log p_Λ (A18), which is exact at t = 0 and an approximation at t > 0.
 
+**A score network instead** (``parameterization="score"``, ``ScoreHead``): the same body and preconditioning with a
+vector output, s = −x/s_t² − F(x/s_t, c)/(s_t σ_t), F zero at initialization; it is cheaper per evaluation (no backward
+pass) and has no energy. Everything else (loss, samplers, density through the trace of ∇ₓs) is shared; ``build_head``
+picks the class. Which gives the better density per unit of compute is study 24's question (lab notebook A24).
+
 **The energy** is built around the reference marginal N(0, s_t² I) of the SDE (``sde.SDE.scale``),
 
     E(x, t, z) = ‖x‖² / (2 s_t²) + h(x / s_t, c) / σ_t,        c = [z, Fourier(ℓ), λ/8],
@@ -91,6 +96,7 @@ code                math        meaning
 ``mlp_ratio``       r           MLP width / W
 ``samples_per_star``  K         (t, ε) draws per star in the loss
 ``second_order_weight``  α      weight of the second-order Tweedie term
+``parameterization``  —         "energy" (E, s = −∇ₓE) or "score" (s directly)
 ``tweedie_weight``  η           weight of the hinge on Tweedie's bound
 ``steps``           N           integration steps for sampling and density (fixed grids)
 ``c``               c           the stiffness grid's step in units of 1/ρ
@@ -114,6 +120,7 @@ from .sde import SDE, VP
 
 F32 = jnp.float32
 GRIDS = ("time", "log_snr")
+PARAMETERIZATIONS = ("energy", "score")
 SOLVER_GRIDS = GRIDS + ("stiffness",)
 STIFFNESS_C = 0.25
 STIFFNESS_DLAM_MIN = 1e-3
@@ -136,8 +143,11 @@ class HeadConfig:
     conditioning: str = "log_snr"
     second_order_weight: float = 0.0
     tweedie_weight: float = 0.0
+    parameterization: str = "energy"
 
     def __post_init__(self):
+        if self.parameterization not in PARAMETERIZATIONS:
+            raise ValueError(f"parameterization must be one of {PARAMETERIZATIONS}")
         if self.time_sampling not in GRIDS:
             raise ValueError(f"time_sampling must be one of {GRIDS}")
         if self.conditioning not in GRIDS:
@@ -229,6 +239,42 @@ class EnergyHead(eqx.Module):
         return self.score(x, t, z)
 
 
+class ScoreHead(EnergyHead):
+    """The score network (``parameterization="score"``): the same body and preconditioning as ``EnergyHead``, its last
+    layer giving a vector, s(x, t, z) = −x/s_t² − F(x/s_t, c)/(s_t σ_t), F zero at initialization (module docstring).
+    It has no energy."""
+
+    def __init__(self, config: HeadConfig, summary: int, key):
+        super().__init__(config, summary, key)
+        d, k_o = len(config.parameters), jax.random.split(key, 5)[-1]
+        out = eqx.nn.Linear(config.width, d, dtype=F32, key=k_o)
+        self.out = eqx.tree_at(lambda m: (m.weight, m.bias), out,
+                               (jnp.zeros_like(out.weight), jnp.zeros_like(out.bias)))
+
+    def energy(self, x, t, z):
+        raise TypeError("a score network has no energy: use parameterization='energy'")
+
+    def score(self, x, t, z):
+        sde, t = self.sde, jnp.asarray(t, F32)
+        x = jnp.asarray(x, F32)
+        s, sigma = sde.scale(t), sde.sigma(t)
+        c = jnp.concatenate([jnp.asarray(z, F32), self.noise_features(t)])
+        h = self.embed(x / s) + self.condition(c)
+        for block in self.blocks:
+            h = block(h, c)
+        return -x / s**2 - self.out(self.norm(h)) / (s * sigma)
+
+
+def build_head(config: HeadConfig, summary: int, key) -> EnergyHead:
+    """The head ``config.parameterization`` asks for: an energy (``EnergyHead``) or a score network (``ScoreHead``)."""
+    return (ScoreHead if config.parameterization == "score" else EnergyHead)(config, summary, key)
+
+
+def score_jacobian(head: EnergyHead, x, t, z):
+    """∇ₓs (d, d) at one point, forward-mode through the score: minus the Hessian of E for an energy head."""
+    return jax.jacfwd(head.score)(jnp.asarray(x, F32), t, z)
+
+
 def score_matching_loss(head: EnergyHead, phi, z, key):
     """L of the module docstring for a batch: φ (B, d), z (B, S), K draws of (t, ε) per star."""
     b, d = phi.shape
@@ -245,12 +291,14 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
     loss = jnp.mean(jnp.sum((sigma[..., None] * s + eps) ** 2, -1))
     alpha, eta = head.config.second_order_weight, head.config.tweedie_weight
     if alpha or eta:
-        hess = jax.vmap(jax.vmap(jax.hessian(head.energy), in_axes=(0, 0, None)))(x, t, z)     # (B, K, d, d)
-        curvature = sigma[..., None, None] ** 2 * hess
+        jac = jax.vmap(jax.vmap(lambda xi, ti, zi: score_jacobian(head, xi, ti, zi), in_axes=(0, 0, None)))(
+            x, t, z)                                                                                # (B, K, d, d)
+        curvature = -sigma[..., None, None] ** 2 * 0.5 * (jac + jnp.swapaxes(jac, -1, -2))
         if alpha:
             residual = eps + sigma[..., None] * jax.lax.stop_gradient(s)                        # ε − ε̂
             target = residual[..., :, None] * residual[..., None, :]
-            loss = loss + alpha * jnp.mean(jnp.sum((jnp.eye(d) - curvature - target) ** 2, (-2, -1)))
+            covariance = jnp.eye(d) + sigma[..., None, None] ** 2 * jac                         # I + σ² ∇ₓs
+            loss = loss + alpha * jnp.mean(jnp.sum((covariance - target) ** 2, (-2, -1)))
         if eta:
             top = jnp.linalg.eigvalsh(curvature)[..., -1]
             loss = loss + eta * jnp.mean(jax.nn.relu(top - 1.0) ** 2)
@@ -301,8 +349,8 @@ def stiffness_flow(head: EnergyHead, z, x0, c: float = STIFFNESS_C, extra_score=
         return probability_flow(head, x, t, z, extra_score)
 
     def divergence(x, t):
-        return d * sde.f(t) + 0.5 * sde.g2(t) * (jnp.trace(jax.hessian(head.energy)(x, t, z))
-                                                  - jnp.trace(jax.jacfwd(lambda y: extra(y, t))(x)))
+        return d * sde.f(t) - 0.5 * sde.g2(t) * (jnp.trace(score_jacobian(head, x, t, z))
+                                                  + jnp.trace(jax.jacfwd(lambda y: extra(y, t))(x)))
 
     def rate(x, t):
         return jnp.linalg.norm(jax.jacfwd(flow)(x, t), 2) / jnp.maximum(jnp.abs(jax.grad(sde.log_snr)(t)), 1e-12)
@@ -394,7 +442,7 @@ def log_prob(head: EnergyHead, phi, z, steps: int = 32, grid: str = "log_snr", c
     ts = time_grid(sde, steps, grid)[::-1]
 
     def field(x, t):
-        divergence = d * sde.f(t) + 0.5 * sde.g2(t) * jnp.trace(jax.hessian(head.energy)(x, t, z))
+        divergence = d * sde.f(t) - 0.5 * sde.g2(t) * jnp.trace(score_jacobian(head, x, t, z))
         return probability_flow(head, x, t, z), divergence
 
     def one(x_start):

@@ -22,7 +22,20 @@ measures, per condition: the total error (sliced Wasserstein, in true widths) of
 a converged reference; each solver's integration error (its distance to the reference from the same noise, RMS over
 coordinates, median over samples); the density error s; the efficiency and the Pareto k̂ of the weights p/q at the head's
 own samples (``importance``); the coverage of central 68 % and 95 % intervals; and Tweedie's bound, the largest
-eigenvalue of σ_t² ∇²ₓE at noised exact samples over a grid of λ, which no blurred density exceeds 1.
+eigenvalue of −σ_t² sym(∇ₓs) at noised exact samples over a grid of λ, which no blurred density exceeds 1.
+
+**What the population needs** (``population_metrics``; lab notebook A25). A Gaussian population π(φ | Λ) = N(m_pop,
+τ² I), Λ = (m_pop, log τ), against a flat training prior: each condition's population term is log I(Λ) = log ∫ p(φ | z)
+π(φ | Λ) dφ, closed-form for the gauss, alias and edge members (Gaussian products; the edge through Φ), so ∂Λ log I is
+exact. Three cheap estimators of it from the head: reweighting its samples, log mean_j π(φ_j | Λ); the reverse estimator,
+log mean_k q(φ_k | z) over draws φ_k of the population, which needs the head's normalized density; and importance
+sampling with the exact target, log mean_j p(φ_j) π(φ_j | Λ) / q(φ_j), the debiasing subsample's estimator. Each one's
+error on ∂Λ log I, in units of the exact gradients' spread over the conditions (a stand-in for s²/F̄), and the last one's
+bias on log I. **Density off the head's samples:** the scatter of log q − log p at exact samples pushed twice as far from
+the member's centre (the tails). **By noise level** (gauss and alias members, whose noised marginal is a Gaussian mixture
+with an analytic score): the score error σ_t ‖s − s_true‖ and the divergence error σ_t² |tr ∇ₓs − tr ∇ₓs_true| at noised
+exact samples on a grid of λ; and the head's probability-flow paths against the true ones from the same noise (their
+distance in widths along the steps, and for aliases the share of paths in the second mode).
 
 Symbols
 -------
@@ -50,11 +63,20 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from jax.scipy.special import log_ndtr
+from jax.scipy.special import log_ndtr, logsumexp
 from jax.scipy.stats import norm
 
 from .importance import efficiency, psis
-from .score import EnergyHead, HeadConfig, integrate_ode, log_prob, score_matching_loss
+from .score import (
+    EnergyHead,
+    HeadConfig,
+    build_head,
+    integrate_ode,
+    log_prob,
+    score_jacobian,
+    score_matching_loss,
+    time_grid,
+)
 from .sde import SDES
 
 F32 = jnp.float32
@@ -225,7 +247,7 @@ def train_head(config: HeadConfig, key, training: Training = Training(), log_wid
     """A head trained on the family (module docstring); returns the averaged head, the training seconds (without the
     callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds)`` is called at each checkpoint."""
     k_init, k_loop = jax.random.split(key)
-    head = EnergyHead(config, Z_DIM, k_init)
+    head = build_head(config, Z_DIM, k_init)
     params, static = eqx.partition(head, eqx.is_inexact_array)
     state = (jax.tree.map(jnp.zeros_like, params), jax.tree.map(jnp.zeros_like, params))
     ema = params
@@ -274,14 +296,16 @@ def _log_q(head, Z, X, steps):
 def _tweedie(head, Z, X, T):
     """σ_t² λ_max(∇²ₓE) at points X (C, n, d), each at its own time T (C, n)."""
     def one(z, x, t):
-        return head.sde.sigma(t) ** 2 * jnp.linalg.eigvalsh(jax.hessian(head.energy)(x, t, z))[-1]
+        jac = score_jacobian(head, x, t, z)
+        return head.sde.sigma(t) ** 2 * jnp.linalg.eigvalsh(-0.5 * (jac + jac.T))[-1]
     return jax.vmap(lambda z, xs, ts: jax.vmap(lambda x, t: one(z, x, t))(xs, ts))(Z, X, T)
 
 
 def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH, n_samples=1000, n_density=200,
-                  steps=32, reference_steps=256, c=0.25, n_projections=64, n_tweedie=64, n_levels=8):
+                  steps=32, reference_steps=256, c=0.25, n_projections=64, n_tweedie=64, n_levels=8, noise_sizes=None):
     """The scaling evaluation of the module docstring: a dict of arrays over the conditions."""
     sde, d = head.sde, exact.shape[-1]
+    noise_sizes = noise_sizes or {}
     Z = condition_vector(*conditions, log_width)
     C = Z.shape[0]
     k_noise, k_tw = jax.random.split(key)
@@ -308,6 +332,12 @@ def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH,
     lw = np.asarray(jax.vmap(log_target)(own, *conditions)) - np.asarray(_log_q(head, Z, own, steps))
     out["efficiency"] = np.array([efficiency(row) for row in lw])
     out["k_hat"] = np.array([psis(row)[1] for row in lw])
+    lq_own = np.asarray(jax.vmap(log_target)(own, *conditions)) - lw
+    k_pop, k_noise = jax.random.split(jax.random.fold_in(key, 25))
+    out.update(population_metrics(head, conditions, samples["fixed"], lq_own, k_pop, steps, log_width=log_width))
+    out["tail_density_error"] = tail_density_error(head, conditions, exact, steps, n_density, log_width=log_width)
+    out.update(noise_level_metrics(head, conditions, exact, k_noise, steps=steps, log_width=log_width,
+                                   **noise_sizes))
     for level in (0.68, 0.95):
         lo, hi = np.quantile(samples["fixed"], [(1 - level) / 2, (1 + level) / 2], axis=1)       # (C, d)
         inside = (exact >= lo[:, None, :]) & (exact <= hi[:, None, :])
@@ -324,3 +354,195 @@ def evaluate_head(head: EnergyHead, conditions, exact, key, log_width=LOG_WIDTH,
     out["tweedie_max"] = top.max(1)
     out["tweedie_violations"] = (top > 1.0).mean(1)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------- the population
+
+POPULATION_WIDTHS = (0.01, 0.1)                 # τ: as tight as the scaling relations' scatter, and a broad one
+POPULATION_OFFSET = 0.5                         # m_pop = the member's centre + ½ τ in every coordinate
+
+
+def population_lambda(conditions, tau):
+    """Λ = (m_pop (C, 3), log τ (C,)) for each condition: the population sits half a width off the member."""
+    m_eff = members(*conditions)[0]
+    return m_eff + POPULATION_OFFSET * tau, jnp.full(m_eff.shape[0], np.log(tau), F32)
+
+
+def _log_population(phi, m_pop, log_tau):
+    tau = jnp.exp(log_tau)
+    return jnp.sum(norm.logpdf((phi - m_pop) / tau), -1) - phi.shape[-1] * log_tau
+
+
+def exact_log_i(kind, logw, m, e, m_pop, log_tau):
+    """log ∫ p(φ | z) N(φ; m_pop, τ² I) dφ for one condition (gauss, alias, edge; NaN for the banana)."""
+    centre, s, delta, weight, _ = members(kind, logw, m, e)
+    tau2 = jnp.exp(2 * log_tau)
+    var = s**2 + tau2
+
+    def gaussian(c):
+        return jnp.sum(norm.logpdf(c - m_pop, scale=jnp.sqrt(var)))
+
+    gauss = gaussian(centre)
+    alias = jnp.logaddexp(jnp.log(weight) + gauss, jnp.log1p(-weight) + gaussian(centre.at[1].add(delta)))
+    # edge: coordinate 0 truncated at −1; the product with the population is a Gaussian in φ₀ of mean c, variance v
+    v0 = s[0] ** 2 * tau2 / var[0]
+    c0 = (centre[0] * tau2 + m_pop[0] * s[0] ** 2) / var[0]
+    edge = gauss + log_ndtr((c0 + 1.0) / jnp.sqrt(v0)) - log_ndtr((centre[0] + 1.0) / s[0])
+    return jnp.stack([gauss, alias, edge, jnp.nan])[kind]
+
+
+@eqx.filter_jit
+def _log_q_points(head, Z, X, steps):
+    return jax.vmap(lambda z, x: log_prob(head, x, z, steps))(Z, X)
+
+
+def population_metrics(head, conditions, samples, lq_samples, key, steps=32, n_reverse=256, log_width=LOG_WIDTH):
+    """The population's needs (module docstring): per population width τ, each estimator's squared error on ∂Λ log I in
+    units of the exact gradients' spread (C,), and the importance-sampling estimate's bias on log I (C,)."""
+    Z = condition_vector(*conditions, log_width)
+    kind = np.asarray(conditions[0])
+    lp_samples = np.asarray(jax.vmap(log_target)(jnp.asarray(samples), *conditions))
+    out = {}
+    for tau in POPULATION_WIDTHS:
+        m_pop, log_tau = population_lambda(conditions, tau)
+        lam = jnp.concatenate([m_pop, log_tau[:, None]], -1)
+
+        def split(lam_i):
+            return lam_i[:3], lam_i[3]
+
+        exact = jax.vmap(lambda c, l: jax.grad(lambda li: exact_log_i(*c, *split(li)))(l))(
+            tuple(jnp.asarray(a) for a in conditions), lam)
+        exact_value = jax.vmap(lambda c, l: exact_log_i(*c, *split(l)))(tuple(jnp.asarray(a) for a in conditions), lam)
+
+        def forward(lam_i, x):
+            return logsumexp(_log_population(x, *split(lam_i))) - jnp.log(x.shape[0])
+
+        g_forward = jax.vmap(jax.grad(forward))(lam, jnp.asarray(samples))
+
+        def importance(lam_i, x, lp, lq):
+            return logsumexp(lp + _log_population(x, *split(lam_i)) - lq) - jnp.log(x.shape[0])
+
+        lp, lq = jnp.asarray(lp_samples), jnp.asarray(lq_samples)
+        g_is = jax.vmap(jax.grad(importance))(lam, jnp.asarray(samples), lp, lq)
+        v_is = jax.vmap(importance)(lam, jnp.asarray(samples), lp, lq)
+        xi = jax.random.normal(jax.random.fold_in(key, int(1e4 * tau)), (n_reverse, 3), F32)
+        draws = m_pop[:, None, :] + jnp.exp(log_tau)[:, None, None] * xi[None]
+        lq_draws = jnp.asarray(_log_q_points(head, Z, draws, steps))
+
+        def reverse(lam_i, x, lqd):
+            w = jax.nn.softmax(lqd)                                    # q-weighted average of ∂ log π (likelihood ratio)
+            return jnp.sum(w[:, None] * jax.vmap(jax.grad(lambda l, xx: _log_population(xx, *split(l))),
+                                                 in_axes=(None, 0))(lam_i, x), 0)
+
+        g_reverse = jax.vmap(reverse)(lam, draws, lq_draws)
+        ok = kind != 3
+        scale = np.sqrt(np.mean(np.asarray(exact)[ok] ** 2, 0))           # the exact gradients' spread, per component
+        for name, g in (("forward", g_forward), ("reverse", g_reverse), ("importance", g_is)):
+            err = np.mean(((np.asarray(g) - np.asarray(exact)) / scale) ** 2, -1)
+            out[f"population_{name}_{tau:g}"] = np.where(ok, err, np.nan)
+        out[f"population_importance_bias_{tau:g}"] = np.where(ok, np.asarray(v_is) - np.asarray(exact_value), np.nan)
+    return out
+
+
+def tail_density_error(head, conditions, exact, steps=32, n_points=200, stretch=2.0, log_width=LOG_WIDTH):
+    """Scatter of log q − log p at exact samples pushed ``stretch`` times as far from the member's centre (C,)."""
+    Z = condition_vector(*conditions, log_width)
+    centre = np.asarray(members(*conditions)[0])[:, None, :]
+    pts = centre + stretch * (exact[:, :n_points] - centre)
+    lp = np.asarray(jax.vmap(log_target)(jnp.asarray(pts, F32), *conditions))
+    lq = np.asarray(_log_q_points(head, Z, jnp.asarray(pts, F32), steps))
+    diff = np.where(np.isfinite(lp), lq - lp, np.nan)
+    return np.nanstd(diff, -1)
+
+
+# ---------------------------------------------------------------------------------------------------- by noise level
+
+def true_log_marginal(sde, x, t, kind, logw, m, e):
+    """log of the exact noised marginal at x (gauss and alias members: a Gaussian mixture), one point."""
+    centre, s, delta, weight, _ = members(kind, logw, m, e)
+    mu, sigma = sde.mu(t), sde.sigma(t)
+    sd = jnp.sqrt(mu**2 * s**2 + sigma**2)
+
+    def comp(c):
+        return jnp.sum(norm.logpdf(x, loc=mu * c, scale=sd))
+
+    first = comp(centre)
+    second = comp(centre.at[1].add(delta))
+    alias = jnp.logaddexp(jnp.log(weight) + first, jnp.log1p(-weight) + second)
+    return jnp.where(kind == 1, alias, first)
+
+
+def noise_level_metrics(head, conditions, exact, key, n_levels=8, n_points=64, n_paths=256, steps=32,
+                        log_width=LOG_WIDTH):
+    """Score and divergence errors by λ (C, L), path distance by step (C, steps + 1) and, for aliases, the share of
+    paths in the second mode by step, the head's and the truth's (C, steps + 1); gauss and alias members only (NaN
+    for the others)."""
+    sde = head.sde
+    Z = condition_vector(*conditions, log_width)
+    kind = np.asarray(conditions[0])
+    use = (kind == 0) | (kind == 1)
+    cond = tuple(jnp.asarray(a) for a in conditions)
+    lam = np.linspace(float(sde.log_snr(jnp.asarray(sde.T, F32))), float(sde.log_snr(jnp.asarray(sde.epsilon, F32))),
+                      n_levels)
+    ts = sde.time_at_log_snr(jnp.asarray(lam, F32))
+    k1, k2 = jax.random.split(key)
+    phi = jnp.asarray(exact[:, :n_points])
+    noise = jax.random.normal(k1, (n_levels,) + phi.shape, F32)
+
+    def per_level(t, eps):
+        x = sde.mu(t) * phi + sde.sigma(t) * eps                                         # (C, n, d)
+
+        def one(z, c, xs):
+            learned = jax.vmap(lambda xx: head.score(xx, t, z))(xs)
+            true = jax.vmap(jax.grad(lambda xx: true_log_marginal(sde, xx, t, *c)))(xs)
+            div_l = jax.vmap(lambda xx: jnp.trace(score_jacobian(head, xx, t, z)))(xs)
+            div_t = jax.vmap(lambda xx: jnp.trace(jax.hessian(lambda y: true_log_marginal(sde, y, t, *c))(xx)))(xs)
+            return (jnp.sqrt(jnp.mean(jnp.sum((sde.sigma(t) * (learned - true)) ** 2, -1))),
+                    jnp.mean(sde.sigma(t) ** 2 * jnp.abs(div_l - div_t)))
+
+        return jax.vmap(one)(Z, cond, x)
+
+    score_err, div_err = jax.lax.map(lambda args: per_level(*args), (ts, noise))       # (L, C) each
+    grid = time_grid(sde, steps, "log_snr")
+
+    def path(score_fn, x0):
+        v = jax.vmap(lambda x, t: (sde.f(t) * x - 0.5 * sde.g2(t) * score_fn(x, t)).astype(F32), in_axes=(0, None))
+
+        def step(x, pair):
+            t0, t1 = pair
+            dt = t1 - t0
+            k1_ = v(x, t0)
+            x1 = x + dt * (k1_ + v(x + dt * k1_, t1)) / 2
+            return x1.astype(F32), x1
+
+        _, xs = jax.lax.scan(step, x0, (grid[:-1], grid[1:]))
+        return jnp.concatenate([x0[None], xs])                                           # (steps + 1, n, d)
+
+    x0 = sde.prior_sample(k2, (Z.shape[0], n_paths, exact.shape[-1]))
+
+    @eqx.filter_jit
+    def both(head):
+        def one(z, c, x):
+            learned = path(lambda xx, t: head.score(xx, t, z), x)
+            true = path(lambda xx, t: jax.grad(lambda y: true_log_marginal(sde, y, t, *c))(xx), x)
+            return learned, true
+        return jax.vmap(one)(Z, cond, x0)
+
+    learned, true = (np.asarray(a) for a in both(head))                                 # (C, steps + 1, n, d)
+    widths = exact.std(1)[:, None, None, :]
+    mu = np.asarray(sde.mu(grid))[None, :, None, None]
+    distance = np.median(np.sqrt(np.mean(((learned - true) / (mu * widths)) ** 2, -1)), -1)
+    centre, _, delta, _, _ = (np.asarray(a) for a in members(*conditions))
+    split = (centre[:, 1] + delta / 2)[:, None, None]
+    sign = np.sign(delta)[:, None, None]
+
+    def second_share(x):
+        return np.mean(sign * (x[..., 1] / mu[..., 0] - split) > 0, -1)
+
+    nan = np.full((Z.shape[0], len(lam)), np.nan)
+    return {"lambda_levels": lam,
+            "score_error_by_level": np.where(use[:, None], np.asarray(score_err).T, nan),
+            "divergence_error_by_level": np.where(use[:, None], np.asarray(div_err).T, nan),
+            "path_distance": np.where(use[:, None], distance, np.nan),
+            "second_mode_learned": np.where((kind == 1)[:, None], second_share(learned), np.nan),
+            "second_mode_true": np.where((kind == 1)[:, None], second_share(true), np.nan)}

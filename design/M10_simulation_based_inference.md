@@ -92,3 +92,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-15: study 23 (A23): the solver is not what limits narrow posteriors (converged integration leaves the error
   almost unchanged; the network's error dominates); adaptive steps, best the stiffness rule Δλ = c/ρ with the energy's
   exact Jacobian, save ~2× at a given accuracy, proposed as a sampler option.
+- 2026-11-15: the design reasoned from necessity (A25): the population needs the exact likelihood on a random subsample,
+  an amortized sampler with a normalized density resolved to ~10⁻³, and selection; the debiasing removes any bias of the
+  cheap estimate, so the head's quality sets the compute only. The energy and the second-order loss are kept only if
+  study 24's benchmark (score network against energy, 8 runs) shows a better density per unit of compute.

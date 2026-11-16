@@ -1,0 +1,106 @@
+\chapter{The design reasoned from necessity}\label{ch:a25_necessity}
+
+A revision of Chapters~\ref{ch:a18_amortized} and \ref{ch:a22_hybrid}, reasoned backwards from what the science needs
+rather than forwards from what the tools allow. It separates what the pipeline must have from what would make it
+cheaper or nicer, and it changes what the benchmark of study 24 measures (Chapter~\ref{ch:a24_scaling}).
+
+\section{Why, at the time}\label{sec:a25_why}
+\emph{2026-11-15.} By A22 the head had become an energy-based diffusion model with a second-order loss, a Tweedie hinge,
+a target width of $10^{-4}$, an exact tier, Metropolis-adjusted correctors and annealing, each argued on its own. Asked
+which of these the population inference actually requires, we could not say: ``the hierarchy is a sum of scores'' is
+true, but no step of the population fit used it. So the design was redone from the goal down.
+
+\section{What the science forces}\label{sec:a25_forces}
+The goal: the population parameters $\Lambda$ from $10^8$ stars, with any bias far below the statistical error.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A correction with the exact likelihood on a random subsample.} No network is accurate to the part in $10^4$
+  of a star's information that $10^8$ stars require (A18). The only guarantee is the debiasing: on $n$ random stars the
+  exact $\log I_i(\Lambda)$ replaces the cheap estimate $\hat g_i(\Lambda)$, and the objective is unbiased whatever the
+  cheap estimate's error. \emph{A consequence we had missed:} this removes any bias of the cheap estimate, the
+  $-1/2\Neff$ of a logarithm of a Monte Carlo average included, as long as the same estimator is applied to the
+  subsample stars. A18 and A22 worried about that bias; under the debiasing it does not matter. What remains is
+  variance: the correction inflates the statistical variance by $N s^2/(n\bar F)$, with $s$ the spread of the per-star
+  error of $\hat g$ and $\bar F$ a star's information on $\Lambda$. \textbf{The cheap estimate's quality buys compute, not
+  correctness.}
+\item \textbf{An affordable exact side.} For a 10\% inflation, $n\approx10\,N s^2/\bar F$: $10^7$ stars at
+  $s^2/\bar F=10^{-2}$, $10^6$ at $10^{-3}$. By grids (\eThreeSecondsStar\,s a star, E3) $10^6$ stars are about
+  3000 GPU-hours; by importance sampling with the exact likelihood (a thousand evaluations at \eTwoEvalGpu\,ms) about
+  seventy times less. Importance sampling needs the head's \emph{normalized density} at its samples, accurate enough that
+  its own bias, about $(1/\varepsilon-1)/2N$ a star, is controlled: on the subsample the exact side must be exact.
+\item \textbf{A cheap term for every star.} For informative stars, whose posterior is narrower than the population,
+  reweighting the head's samples by $r_\Lambda$ needs \emph{samples only}. For faint stars, whose posterior is close to
+  the training prior, reweighting keeps few samples and is noisy; the reverse estimator (draws from the population,
+  weighted by $q/\pi_{\rm train}$) needs the \emph{normalized density}, at points not drawn from $q$. A sampler
+  conditioned on $\Lambda$ would be the alternative.
+\item \textbf{The resolution the population needs} is set by the population's narrowest scale, not by the narrowest
+  posterior. A narrow star enters the population term through where its posterior sits against how fast
+  $\log\pi(\theta\mid\Lambda)$ changes; a location error $\Delta$ costs about $(\Delta/\sigma_{\rm pop})^2$ of that star's
+  information. The tightest relation in the simulator's population, $\numax$'s scatter of 0.015\,dex at fixed mass,
+  luminosity and temperature, is about $10^{-2}$ in the head's coordinate; resolving $10^{-3}$ makes the cost about 1\%,
+  which the debiasing pays. \textbf{For the population, $w_{\min}\approx10^{-3}$.} The coherent modes at $10^{-5}$ are a
+  question for the catalogue.
+\item \textbf{Selection} by injections.
+\end{enumerate}
+
+\section{Necessary, and optional}\label{sec:a25_table}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+element & for the population & why \\
+\midrule
+random subsample with the exact likelihood & necessary & the only guarantee \\
+amortized sampler under $\pi_{\rm train}$ & necessary & the cheap term for every star \\
+normalized density $q$ & necessary & an affordable exact side; faint stars \\
+resolution $\approx10^{-3}$ & necessary & the population's scale \\
+diffusion or flow matching & either & both give samples, and densities through the ODE \\
+energy or score network & either & the energy's own gain, density values up to a constant in one pass, is off the
+  critical path; it costs about twice a score network per step (study 24's timing) \\
+second-order Tweedie loss & to measure & it trains the divergence the density integrates, whose accuracy sets the exact
+  side's cost \\
+Tweedie hinge, $w_{\min}=10^{-4}$, exact tier, triage & optional & robustness, catalogue quality, variance reduction \\
+added scores, guidance, conditioning on $\Lambda$ & optional & the catalogue under $\hat\Lambda$; faint stars \\
+Metropolis-adjusted correctors, annealing & optional & they need the energy; useful only if the density's errors
+  require them \\
+stiffness solver & optional & half the sampling cost \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{What this changes}\label{sec:a25_changes}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The figure of merit is the density, not the samples.} The normalized density from the probability-flow
+  ODE, which even an energy head needs (its $-E$ is known only up to a constant per star). Sample-quality measures
+  (sliced Wasserstein distances) become secondary.
+\item \textbf{The head is judged by what it costs the debiasing:} its error on $\partial_\Lambda\log I$ relative to a
+  star's information, which sets $n$ and so the exact side's compute; and its own cost per evaluation.
+\item \textbf{Energy against score network is an empirical question,} answered by the benchmark: the energy is kept if
+  it gives a better density per unit of compute, not because of the sum of scores.
+\item \textbf{The target width for the population is $10^{-3}$;} narrower is a catalogue choice.
+\end{itemize}
+
+\section{What the benchmark must measure}\label{sec:a25_metrics}
+Study 24 (Chapter~\ref{ch:a24_scaling}), on synthetic posteriors whose densities, and population terms, are exact:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item the efficiency and Pareto $\hat k$ of the weights $p/q$ at the head's samples (the exact side's cost and trust);
+\item the importance-sampling estimate's bias on $\log I$, and how it varies with $\Lambda$;
+\item the density's accuracy away from the head's samples (the tails, and the points the reverse estimator uses);
+\item the location error of narrow members in units of the population's scale;
+\item the end-to-end figure: for a Gaussian population, whose $\partial_\Lambda\log I$ is closed-form for the Gaussian,
+  alias and edge members, the error of each cheap estimator (reweighting, the reverse estimator, importance sampling)
+  relative to the exact gradients' spread, a stand-in for $s^2/\bar F$.
+\end{enumerate}
+And, because the noised marginal of a Gaussian mixture has an analytic score, diagnostics no real star can give: the
+score and divergence errors against the noise level (where the density error builds up), and the head's
+probability-flow paths against the true ones from the same noise, with the moment an alias is committed to.
+
+\section{Decisions}\label{sec:a25_decisions}
+\begin{decision}{the critical path (2026-11-15, proposed)}
+The population fit rests on three things: the exact likelihood on a random subsample (by importance sampling where the
+head's density allows, by grids otherwise), an amortized sampler with a normalized density under the training prior,
+resolved to about $10^{-3}$, and selection by injections. Everything else is an optimization, adopted when a
+measurement shows it pays: the energy and the second-order loss (study 24), the exact tier and triage (catalogue and
+variance), guidance and conditioning on $\Lambda$ (faint stars and the catalogue under $\hat\Lambda$).
+\emph{Why:} the debiasing makes the population unbiased whatever the head's error; the head's quality decides only the
+compute, through the size of the exact subsample and the efficiency of its importance sampling, both of which depend on
+the density.
+\end{decision}

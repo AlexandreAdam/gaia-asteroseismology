@@ -4,7 +4,9 @@
 A revision of the design of Chapter~\ref{ch:a18_amortized}, after the score head (A19) and the choice of its diffusion
 (A21). Three questions: what to do where the network cannot match the likelihood; what the score and the energy are
 for in the hierarchy, against a network conditioned on the population; and what an energy gives beyond a score.
-Proposed, not built. Study 22 (\code{studies/\allowbreak{}22\_narrow\_posteriors.py}) supplies the numbers of the first.
+Proposed, not built. Study 22 (\code{studies/\allowbreak{}22\_narrow\_posteriors.py}) supplies the numbers of the first. Revised by Chapter~\ref{ch:a25_necessity}: reasoned from what the population needs, the energy, the second-order
+loss, the exact tier and the target of $10^{-4}$ are optimizations rather than requirements, and the debiasing makes the
+cheap estimate's own bias (the logarithm of a Monte Carlo average included) irrelevant.
 
 \section{Why, at the time}\label{sec:a22_why}
 \emph{2026-11-15.} Study 20 showed the head converging in 16--32 steps but degrading below widths of $10^{-2}$ of the

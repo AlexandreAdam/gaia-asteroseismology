@@ -38,6 +38,7 @@ from .score import (
     STIFFNESS_C,
     EnergyHead,
     HeadConfig,
+    build_head,
     log_prob,
     sample_ode,
     sample_sde,
@@ -89,7 +90,7 @@ def build_posterior(encoder: EncoderConfig | None = None, head: HeadConfig | Non
     """A fresh model: the encoder and head of these sizes, the parameter space of the head's parameters."""
     encoder, head = encoder or EncoderConfig(), head or HeadConfig()
     k_e, k_h = jax.random.split(jax.random.PRNGKey(0) if key is None else key)
-    return PosteriorModel(StarEncoder(encoder, k_e), EnergyHead(head, encoder.summary, k_h),
+    return PosteriorModel(StarEncoder(encoder, k_e), build_head(head, encoder.summary, k_h),
                           ParameterSpace.from_prior(head.parameters, prior))
 
 

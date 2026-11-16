@@ -1,7 +1,7 @@
-"""The scaling run of the score head on synthetic posteriors (study 24; lab notebook A24).
+"""The benchmark of the posterior head on synthetic posteriors: score network against energy (study 24; lab notebook A24).
 
-* ``scaling-run``: index i of the stage trains configuration i of ``scaling_grid()`` (SDE, width W, loss weights α, η,
-  seed) on the synthetic family of ``amortized.benchmarks`` with log₁₀ w on [``log_width_min``, −0.5] and every SDE's
+* ``scaling-run``: index i of the stage trains configuration i of ``scaling_grid()`` (SDE, parameterization, width W,
+  loss weights α, η, seed) on the synthetic family of ``amortized.benchmarks`` with log₁₀ w on [``log_width_min``, −0.5] and every SDE's
   smallest noise at ``sigma_zero``; at each checkpoint it evaluates the averaged head on the fixed conditions (the four
   kinds at the half decades of ``eval_widths``; ``benchmarks.evaluate_head``) and keeps the training seconds. It writes
   ``run_<i>.npz`` (arrays only: ``<step>/<metric>`` over the conditions, the losses, the seconds per checkpoint, the
@@ -9,9 +9,11 @@
 * ``scaling-summary --runs-stage runs --n-runs N``: gathers the N run files into ``scaling.npz`` (keys prefixed
   ``<i>/``) and ``grid.json``, the summary that is fetched.
 
-The grid: SDE ∈ {cosine, VE} × W ∈ {128, 256, 512} × (α, η) ∈ {(0, 0), (0.3, 1), (1, 1)}, seed 0; and seeds 1, 2 for
-cosine at W = 512 with each loss: 24 configurations. ``--quick`` replaces the sizes by toy ones (a laptop check of every
-stage); ``--config-index j`` trains configuration j whatever the index (the smoke run, on the slowest one).
+The grid: SDE ∈ {cosine, VE} × head ∈ {score network, energy} × loss ∈ {first order, second-order Tweedie term and hinge
+(α = η = 1)}, width 512, seed 0: 8 configurations. What it answers (A24, A25): which head gives the most accurate
+normalized density, and the smallest error on the population term, per unit of compute. ``--quick`` replaces the sizes by toy ones (a laptop check of every
+stage); ``--config-index j`` trains configuration j whatever the index (the smoke run, on the slowest one: index 3, cosine,
+energy, second order).
 
 Symbols
 -------
@@ -19,6 +21,7 @@ Symbols
 code                math        meaning
 ==================  ==========  ===============================================================
 ``width``           W           the head's width (4 blocks)
+``parameterization``  —         "score" (a score network) or "energy"
 ``alpha``           α           weight of the second-order Tweedie term
 ``eta``             η           weight of the hinge on Tweedie's bound
 ``log_width_min``   log₁₀ w     the narrowest member of the training family
@@ -38,24 +41,22 @@ import numpy as np
 from .registry import task
 
 SDE_NAMES = ("cosine", "ve")
-WIDTHS = (128, 256, 512)
-LOSSES = ((0.0, 0.0), (0.3, 1.0), (1.0, 1.0))
-EXTRA_SEEDS = (1, 2)
-EVAL_WIDTHS = (-4.5, -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5)
+HEADS = ("score", "energy")
+LOSSES = ((0.0, 0.0), (1.0, 1.0))
+WIDTH = 512
+EVAL_WIDTHS = (-4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5)
 PARAMETERS = ("amplitude", "frequency", "linewidth")
 
 
 def scaling_grid() -> list[dict]:
-    """The 24 configurations of the scaling run (module docstring), in index order."""
-    rows = [{"sde": sde, "width": w, "alpha": a, "eta": e, "seed": 0}
-            for sde in SDE_NAMES for w in WIDTHS for a, e in LOSSES]
-    rows += [{"sde": "cosine", "width": 512, "alpha": a, "eta": e, "seed": s} for a, e in LOSSES for s in EXTRA_SEEDS]
-    return rows
+    """The 8 configurations of the benchmark (module docstring), in index order."""
+    return [{"sde": sde, "parameterization": head, "width": WIDTH, "alpha": a, "eta": e, "seed": 0}
+            for sde in SDE_NAMES for head in HEADS for a, e in LOSSES]
 
 
 @task("scaling-run")
 def scaling_run(ctx, steps: int = 400_000, checkpoints: str = "10000,30000,100000,400000", batch: int = 256,
-                ema: float = 0.9999, log_width_min: float = -4.5, sigma_zero: float = 10**-5.5, n_samples: int = 1000,
+                ema: float = 0.9999, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
                 n_exact: int = 20_000, config_index: int = -1, quick: bool = False):
     """Train configuration ``index`` of the grid (or ``config_index``, for a smoke run) and evaluate it at each
     checkpoint."""
@@ -78,12 +79,13 @@ def scaling_run(ctx, steps: int = 400_000, checkpoints: str = "10000,30000,10000
     stops = tuple(int(c) for c in checkpoints.split(","))
     if quick:
         width, steps, batch, stops, n_samples, n_exact = 16, 200, 16, (100, 200), 60, 300
-        widths = (-4.0, -1.0)
+        widths = (-3.0, -1.0)
         eval_sizes = {"n_density": 20, "steps": 8, "reference_steps": 16, "n_projections": 8, "n_tweedie": 8,
-                      "n_levels": 3}
+                      "n_levels": 3, "noise_sizes": {"n_levels": 3, "n_points": 8, "n_paths": 16}}
     log_width = (log_width_min, -0.5)
     config = HeadConfig(parameters=PARAMETERS, sde=matched(cfg["sde"], sigma_zero), width=width, blocks=4,
-                        time_sampling="log_snr", second_order_weight=cfg["alpha"], tweedie_weight=cfg["eta"])
+                        time_sampling="log_snr", second_order_weight=cfg["alpha"], tweedie_weight=cfg["eta"],
+                        parameterization=cfg["parameterization"])
     conditions = test_conditions(widths)
     exact = exact_samples(conditions, n=n_exact)
     results = {}
@@ -109,7 +111,7 @@ def scaling_run(ctx, steps: int = 400_000, checkpoints: str = "10000,30000,10000
 
 
 @task("scaling-summary")
-def scaling_summary(ctx, runs_stage: str = "runs", n_runs: int = 24):
+def scaling_summary(ctx, runs_stage: str = "runs", n_runs: int = 8):
     """Gather the run files into one summary (module docstring)."""
     source = ctx.stage_dir(runs_stage)
     merged, grid, missing = {}, [], []

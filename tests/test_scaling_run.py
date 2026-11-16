@@ -13,14 +13,15 @@ from gaia_asteroseismology.tasks.scaling import scaling_grid
 STUDIES = Path(__file__).resolve().parents[1] / "studies"
 
 
-def test_the_grid_has_24_configurations_and_the_smoke_run_picks_the_slowest():
+def test_the_grid_has_8_configurations_and_the_smoke_run_picks_the_slowest():
     grid = scaling_grid()
-    assert len(grid) == 24 and len({json.dumps(g, sort_keys=True) for g in grid}) == 24
-    assert grid[8] == {"sde": "cosine", "width": 512, "alpha": 1.0, "eta": 1.0, "seed": 0}
+    assert len(grid) == 8 and len({json.dumps(g, sort_keys=True) for g in grid}) == 8
+    assert {g["parameterization"] for g in grid} == {"score", "energy"}
+    assert grid[3] == {"sde": "cosine", "parameterization": "energy", "width": 512, "alpha": 1.0, "eta": 1.0, "seed": 0}
 
 
 def test_bundles_ask_for_a100s():
-    for name, array in (("24_scaling_run.py", "0-23"), ("24_scaling_smoke.py", None)):
+    for name, array in (("24_scaling_run.py", "0-7"), ("24_scaling_smoke.py", None)):
         b = bundle(load_study(STUDIES / name).run(), "abc")
         assert b["runs"]["slurm"]["gres"] == "gpu:1" and b["runs"]["slurm"]["constraint"] == "a100-80gb"
         assert b["runs"]["slurm"].get("array") == array
@@ -40,4 +41,4 @@ def test_local_run_end_to_end(tmp_path, capsys, monkeypatch):
     grid = json.loads((tmp_path / "summary" / "grid.json").read_text())
     assert len(grid["runs"]) == 2 and grid["missing"] == []
     study.figures(tmp_path / "summary", write_numbers=False)
-    assert "w_reach" in capsys.readouterr().out
+    assert "ms/step" in capsys.readouterr().out

@@ -1,9 +1,9 @@
 """
 Study 24, smoke run: one task of the scaling run on a GPU, to measure its cost before the 24 (M10.4; lab notebook A24).
 
-  runs      one task (``scaling-run --config-index 8``): the slowest configuration of the grid (cosine, width 512,
-            second-order Tweedie term and hinge at α = 1), trained 5000 steps and evaluated once, as in the full run
-            (36 conditions, 1000 samples each). Its seconds per step and the evaluation's wall time set the full run's
+  runs      one task (``scaling-run --config-index 3``): the slowest configuration of the grid (cosine, the energy
+            head, width 512, second-order Tweedie term and hinge), trained 5000 steps and evaluated once, as in the full
+            run (32 conditions, 1000 samples each, the population and noise-level diagnostics included). Its seconds per step and the evaluation's wall time set the full run's
             time limit; its results check that every metric comes out on the GPU.
   summary   its run file as scaling.npz and grid.json (``scaling-summary``): what is fetched.
 
@@ -32,11 +32,11 @@ SUMMARY = {"cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}
 
 def run(local: bool = False) -> Run:
     gpu, summ = ({}, {}) if local else (GPU, SUMMARY)
-    options = {"config_index": 8, **({"quick": True} if local else {"steps": STEPS, "checkpoints": str(STEPS)})}
+    options = {"config_index": 3, **({"quick": True} if local else {"steps": STEPS, "checkpoints": str(STEPS)})}
     return Run(NAME, (
         Stage("runs", "scaling-run", options, count=1, resources=gpu),
         Stage("summary", "scaling-summary", {"runs_stage": "runs", "n_runs": 1}, resources=summ, depends_on=("runs",)),
-    ), description="Study 24 smoke run: the slowest configuration of the scaling run, 5000 steps, on one A100")
+    ), description="Study 24 smoke run: the slowest configuration of the benchmark, 5000 steps, on one A100")
 
 
 def figures(summary_dir, write_numbers: bool = True):

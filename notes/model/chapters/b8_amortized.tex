@@ -71,14 +71,15 @@ nested template, training prior $\pi_{\rm train}$ & B2, B9 & \built & A18 \\
 epoch library, training stream, held-out sets & B9 & \built & A19 \\
 loader (worker processes drawing while training) & B9 & \built & A19 \\
 star encoder & B10 & \built & A19 \\
-energy head, the five SDEs, conditioning on $\lambda$ & B11 & \built & A19, A21, A22 \\
+energy head and score network, the five SDEs, conditioning on $\lambda$ & B11 & \built & A19, A21, A22, A25 \\
+energy or score network (which one) & B11 & \designed: study 24 decides & A24, A25 \\
 samplers: fixed log-SNR grid, stiffness grid, reverse SDE; density & B11 & \built & A21, A23 \\
 training draws $\lambda$ uniformly; the SDE (cosine or VP) & B11 & \designed\ (code default: $t$, VP) & A21 \\
 training loop (Adam with a moving average) & B11 & \notbuilt & A22 \\
 target width $w_{\min}$, $\sigma_{\min}=w_{\min}/10$ & B11 & \designed & A22 \\
 second-order Tweedie loss and bound & B11 & \built\ (off by default) & A22 \\
 Pareto-smoothed importance sampling, $\hat k$ & B12 & \built & A22 \\
-scaling run of the head on synthetic posteriors & B11 & \built, not run & A24 \\
+benchmark of the head on synthetic posteriors (study 24) & B11 & \built, not run & A24 \\
 route per star ($\varepsilon$, Pareto $\hat k$, pilot), exact tier & B12 & \designed & A22 \\
 energy-based corrections (Metropolis-adjusted, annealing) & B12 & \designed & A22 \\
 population term $\int q\,r_\Lambda$, debiasing subsample & B12 & \designed & A18, A22 \\
@@ -93,6 +94,11 @@ on E3's set (which needs no trained head), then the comparison with E3 (lab note
 ``Experiments, in order'').
 
 \section{The requirement, and the guarantee}\label{sec:b8_guarantee}
+\textbf{What is necessary, and what is optional} (lab notebook, Chapter~\ref{A-ch:a25_necessity}): the exact likelihood on a
+random subsample, an amortized sampler with a normalized density under the training prior resolved to about $10^{-3}$,
+and selection by injections are the critical path; the energy, the second-order loss, the exact tier, triage, guidance
+and the energy-based samplers are optimizations, adopted when a measurement shows they pay.
+
 With $10^8$ stars, any error the stars share is multiplied by $N$ while the statistical error shrinks as $1/\sqrt N$: no
 network can be trusted to the one part in $10^4$ of a star's information that the population needs (lab notebook,
 Chapter~\ref{A-ch:a18_amortized}, ``The requirement that decides the design''). So the population fit is built to admit
@@ -103,9 +109,10 @@ short of checking the model on real data.
 
 \section{The main choices}\label{sec:b8_choices}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{An energy-based diffusion model for the posterior} (Chapter~\ref{ch:b11_head}): the hierarchy is a change
-  of prior, additive in scores, and an energy gives density values in one forward pass, which makes exact corrections
-  affordable (lab notebook, Chapters~\ref{A-ch:a19_training} and \ref{A-ch:a22_hybrid}).
+\item \textbf{A diffusion model for the posterior, judged by its density} (Chapter~\ref{ch:b11_head}): what the population
+  needs is a sampler and an accurate normalized density under the training prior, resolved to about $10^{-3}$; whether
+  the head is an energy or a score network is decided by which gives the better density per unit of compute (lab
+  notebook, Chapters~\ref{A-ch:a24_scaling} and \ref{A-ch:a25_necessity}).
 \item \textbf{One network under the training prior, the population through $r_\Lambda$} rather than a network
   conditioned on $\Lambda$: the network's error enters only through each star's posterior, which is tested star by star,
   and any population can be fitted after training (Chapter~\ref{ch:b12_catalogue}).

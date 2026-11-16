@@ -123,7 +123,9 @@ likelihood is flat and zero for the exact tier. It is removed by the exact likel
 \sum_i\log\hat I_i(\Lambda)+\frac Nn\sum_{i\in\text{subsample}}\Bigl[\log I_i^{\rm exact}(\Lambda)-\log\hat I_i(\Lambda)\Bigr]
 \]
 is unbiased for the population log-likelihood whatever the network's error, because the subsample is random; so is its
-gradient. The price is variance, a fraction $N s_\Lambda^2/(n\bar F)$ of the statistical variance, with $s_\Lambda^2$ the
+gradient. That includes any bias of the cheap estimate itself (the logarithm of a Monte Carlo average, say), as long as the same
+estimator is applied to the subsample's stars: what the cheap estimate's quality decides is the variance, and so how
+large the exact subsample must be. The price is variance, a fraction $N s_\Lambda^2/(n\bar F)$ of the statistical variance, with $s_\Lambda^2$ the
 spread of the per-star error on $\partial_\Lambda\log I_i$ and $\bar F$ a star's mean information on $\Lambda$. Compute
 spent per star (a wider exact tier, more samples, annealing) lowers $s_\Lambda$, and so the subsample needed. The
 subsample's own $\log I_i^{\rm exact}$ must be accurate to the requirement of Chapter~\ref{ch:b8_amortized}, by

@@ -14,6 +14,7 @@ from gaia_asteroseismology.amortized.posterior import build_posterior
 from gaia_asteroseismology.amortized.score import (
     EnergyHead,
     HeadConfig,
+    build_head,
     log_prob,
     sample_ode,
     sample_sde,
@@ -70,6 +71,24 @@ def test_the_head_sees_the_noise_level_not_the_time(name):
     assert spread["log_snr"] > 0.2 and spread["time"] < 0.05
     with pytest.raises(ValueError):
         HeadConfig(conditioning="sigma")
+
+
+@pytest.mark.parametrize("name", ["cosine", "ve"])
+def test_a_fresh_score_network_is_the_reference_gaussian_too(name):
+    """The score network shares the energy head's body and preconditioning: fresh, it is N(0, v I), samples and
+    density; it has no energy."""
+    sde = SDES[name]()
+    head = build_head(HeadConfig(sde=sde, width=32, blocks=2, parameterization="score"), 8, jax.random.PRNGKey(0))
+    z, v = jnp.ones(8), sde.data_scale**2
+    x = jnp.array([0.3, -1.0, 2.0])
+    np.testing.assert_allclose(head.score(x, 0.4, z), -x / sde.scale(0.4) ** 2, rtol=1e-5)
+    pts = jnp.sqrt(v) * jax.random.normal(jax.random.PRNGKey(1), (5, 3))
+    np.testing.assert_allclose(log_prob(head, pts, z, steps=64),
+                               multivariate_normal.logpdf(pts, jnp.zeros(3), v * jnp.eye(3)), atol=0.05)
+    with pytest.raises(TypeError):
+        head.energy(x, 0.4, z)
+    with pytest.raises(ValueError):
+        HeadConfig(parameterization="flow")
 
 
 def test_the_tweedie_terms_of_the_loss():

@@ -61,6 +61,12 @@ GELU (smooth, so that $\nabla_xE$ is), added back; a layer norm and a linear map
 Width \tdHeadWidth, 4 blocks: \tdHeadParams\,M parameters. The population parameters could join the condition, but the
 design does not need them (Chapter~\ref{ch:b12_catalogue}).
 
+\paragraph{Or a score network} (\code{parameterization="score"}, \code{ScoreHead}): the same body and preconditioning,
+the last layer giving the vector $s=-x/s_t^2-F(x/s_t,c)/(s_t\sigma_t)$, $F$ zero at initialization, so that it too starts
+as the reference Gaussian. It is about half the cost per step (no backward pass for the score), has no energy, and shares
+everything else: the loss, the samplers, and the density through the trace of $\nabla_xs$, which for the energy is minus
+the trace of its Hessian. Which head gives the better density per unit of compute is study 24's question \designed.
+
 \paragraph{What an energy gives over a score network:} a score that is a gradient by construction, so a sum of scores is
 the score of a product of densities; $-E=\log q_t+C(t,z)$, density values up to a constant in one forward pass (a score
 network needs a whole ODE integration per value), which makes Metropolis--Hastings corrections and annealing affordable
@@ -168,7 +174,7 @@ $\mu_t$ for every SDE but VE; the caller does this.
 module & what it holds \\
 \midrule
 \code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
-\code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{score\_matching\_loss}, \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
+\code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{ScoreHead}, \code{build\_head}, \code{score\_jacobian}, \code{score\_matching\_loss}, \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob} \\
 \code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
 \code{amortized/\allowbreak{}benchmarks} & synthetic posteriors with exact samples and densities, their metrics, \code{train\_head}, \code{evaluate\_head} \\
 \bottomrule
