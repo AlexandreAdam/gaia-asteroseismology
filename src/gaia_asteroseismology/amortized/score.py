@@ -283,7 +283,8 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
     if head.config.time_sampling == "time":
         t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
     else:
-        t = sde.time_at_log_snr(jax.random.uniform(kt, (b, k), F32, sde.log_snr(sde.T), sde.log_snr(sde.epsilon)))
+        lam_lo, lam_hi = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))
+        t = sde.time_at_log_snr(jax.random.uniform(kt, (b, k), F32, lam_lo, lam_hi))
     eps = jax.random.normal(ke, (b, k, d), F32)
     x = sde.perturb(phi[:, None, :], t[..., None], eps)
     s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)
@@ -297,12 +298,12 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
         if alpha:
             residual = eps + sigma[..., None] * jax.lax.stop_gradient(s)                        # ε − ε̂
             target = residual[..., :, None] * residual[..., None, :]
-            covariance = jnp.eye(d) + sigma[..., None, None] ** 2 * jac                         # I + σ² ∇ₓs
+            covariance = jnp.eye(d, dtype=F32) + sigma[..., None, None] ** 2 * jac             # I + σ² ∇ₓs
             loss = loss + alpha * jnp.mean(jnp.sum((covariance - target) ** 2, (-2, -1)))
         if eta:
             top = jnp.linalg.eigvalsh(curvature)[..., -1]
             loss = loss + eta * jnp.mean(jax.nn.relu(top - 1.0) ** 2)
-    return loss
+    return loss.astype(F32)
 
 
 def _no_extra(x, t):

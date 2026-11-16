@@ -1756,9 +1756,9 @@
  "soCosineNfeHeunEulerLoose": "62",
  "soCosineIntegrationHeunEulerLoose": "0.073",
  "scTimeSmall": "13",
- "scTimeLarge": "71",
- "scTimeLargeSecond": "403",
- "scTimeScoreLarge": "42",
- "scTimeScoreLargeSecond": "220",
+ "scTimeLarge": "69",
+ "scTimeLargeSecond": "417",
+ "scTimeScoreLarge": "44",
+ "scTimeScoreLargeSecond": "227",
  "scTimeSteps": "200"
 }
