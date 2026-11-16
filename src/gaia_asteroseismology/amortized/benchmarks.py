@@ -15,8 +15,8 @@ the spread of log q − log p at exact points (``density_metrics``), and the eff
 own samples, (Σw)² / (n Σw²) (``ess_fraction``). ``matched`` gives each SDE the same smallest noise σ(ε) = σ₀. The
 width range of the family (``log_width``) and the evaluation's widths are parameters.
 
-**Training** (``train_head``): Adam with gradient clipping, a linear warm-up then a cosine learning rate, and an
-exponential moving average of the weights, on fresh draws of conditions and exact samples at every step; a callback at
+**Training** (``train_head``, through ``trainer.fit``): Adam with gradient clipping, a linear warm-up then a cosine
+learning rate, and a moving average of the weights (``trainer``), on fresh draws of conditions and exact samples at every step; a callback at
 chosen steps (checkpoints) receives the averaged head. **The scaling evaluation** (``evaluate_head``; lab notebook A24)
 measures, per condition: the total error (sliced Wasserstein, in true widths) of the fixed grid, the stiffness grid and
 a converged reference; each solver's integration error (its distance to the reference from the same noise, RMS over
@@ -56,7 +56,6 @@ Chapters A21 and A23 (studies 20 and 23).
 from __future__ import annotations
 
 import dataclasses
-import time
 
 import equinox as eqx
 import jax
@@ -77,7 +76,7 @@ from .score import (
     time_grid,
 )
 from .sde import SDES
-from .trainer import Training, _adam, learning_rate
+from .trainer import Training, fit
 
 F32 = jnp.float32
 
@@ -217,42 +216,23 @@ def ess_fraction(lq, lp):
 # ---------------------------------------------------------------------------------------------------- training
 
 def train_head(config: HeadConfig, key, training: Training | None = None, log_width=LOG_WIDTH, checkpoints=(),
-               on_checkpoint=None):
-    """A head trained on the family (module docstring); returns the averaged head, the training seconds (without the
-    callbacks) and the loss every 100 steps. ``on_checkpoint(step, head, seconds, loss)`` is called at each checkpoint."""
+               on_checkpoint=None, path=None, script_params=None):
+    """A head trained on the family (module docstring) by ``trainer.fit``, with fresh conditions and exact samples
+    drawn on the device at every step; returns the averaged head, the training seconds (without the callbacks) and the
+    loss every ``log_every`` steps. ``on_checkpoint(step, head, seconds, loss)`` is called at each checkpoint; with
+    ``path``, checkpoints are saved there (and a training found there is resumed)."""
     training = Training() if training is None else training
     k_init, k_loop = jax.random.split(key)
     head = build_head(config, Z_DIM, k_init)
-    params, static = eqx.partition(head, eqx.is_inexact_array)
-    state = (jax.tree.map(jnp.zeros_like, params), jax.tree.map(jnp.zeros_like, params))
-    ema = params
 
-    @jax.jit
-    def step(params, state, ema, key, i):
-        k1, k2, k3 = jax.random.split(key, 3)
+    def data(k):
+        k1, k2 = jax.random.split(k)
         cond = draw_conditions(k1, training.batch, log_width)
-        phi = sample_targets(k2, *cond)
-        z = condition_vector(*cond, log_width)
-        loss, grads = jax.value_and_grad(lambda p: score_matching_loss(eqx.combine(p, static), phi, z, k3))(params)
-        norm_ = jnp.sqrt(sum(jnp.sum(g**2) for g in jax.tree.leaves(grads)))
-        grads = jax.tree.map(lambda g: g * jnp.minimum(1.0, training.clip / (norm_ + 1e-12)), grads)
-        params, state = _adam(params, grads, state, i, learning_rate(i, training))
-        ema = jax.tree.map(lambda a, b: training.ema * a + (1 - training.ema) * b, ema, params)
-        return params, state, ema, loss
+        return sample_targets(k2, *cond), condition_vector(*cond, log_width)
 
-    checkpoints, seconds, losses = set(checkpoints), 0.0, []
-    for i in range(1, training.steps + 1):
-        k_loop, k = jax.random.split(k_loop)
-        start = time.time()
-        params, state, ema, loss = step(params, state, ema, k, jnp.asarray(i, F32))
-        if i % 100 == 0 or i in checkpoints:
-            loss = float(loss)
-            if i % 100 == 0:
-                losses.append(loss)
-        seconds += time.time() - start
-        if on_checkpoint is not None and i in checkpoints:
-            on_checkpoint(i, eqx.combine(ema, static), seconds, loss)
-    return eqx.combine(ema, static), seconds, np.array(losses)
+    result = fit(head, lambda model, batch, k: score_matching_loss(model, *batch, k), data, training, k_loop, path,
+                 checkpoints, on_checkpoint, script_params=script_params)
+    return result.model, result.seconds, result.losses[:, 1]
 
 
 # ---------------------------------------------------------------------------------------------------- evaluation

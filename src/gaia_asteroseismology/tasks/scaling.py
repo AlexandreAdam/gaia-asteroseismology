@@ -58,7 +58,7 @@ def scaling_grid() -> list[dict]:
 
 @task("scaling-run")
 def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,100000,200000", batch: int = 256,
-                ema: float = 0.9999, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
+                sigma_rel: float = 0.05, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
                 n_exact: int = 20_000, config_index: int = -1, quick: bool = False):
     """Train configuration ``index`` of the grid (or ``config_index``, for a smoke run) and evaluate it at each
     checkpoint."""
@@ -71,7 +71,6 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
         test_conditions,
         train_head,
     )
-    from ..amortized.checkpoints import save_checkpoint
     from ..amortized.score import HeadConfig
     from ..amortized.trainer import Training
 
@@ -91,14 +90,13 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     conditions = test_conditions(widths)
     exact = exact_samples(conditions, n=n_exact)
     results = {}
-    training = Training(steps=steps, batch=batch, ema=ema)
+    training = Training(steps=steps, batch=batch, sigma_rel=sigma_rel)
     out = ctx.output_dir
     run_dir = out / f"run_{ctx.index:02d}"
     script_params = {**dataclasses.asdict(training), "log_width": list(log_width), "seed": cfg["seed"],
                      "key": 2026 + 1000 * cfg["seed"] + index, "checkpoints": list(stops)}
 
     def on_checkpoint(step, head, seconds, loss):
-        save_checkpoint(run_dir, head, step, loss=loss, seconds_per_step=seconds / step, script_params=script_params)
         metrics = evaluate_head(head, conditions, exact, jax.random.PRNGKey(24), log_width, n_samples=n_samples,
                                 **eval_sizes)
         for name, values in metrics.items():
@@ -106,7 +104,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
         results[f"{step}/seconds"] = np.asarray(seconds)
 
     head, seconds, losses = train_head(config, jax.random.PRNGKey(script_params["key"]), training, log_width, stops,
-                                       on_checkpoint)
+                                       on_checkpoint, path=run_dir, script_params=script_params)
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / f"run_{ctx.index:02d}.npz", losses=losses, checkpoints=np.asarray(stops),
              eval_widths=np.asarray(widths), config=np.asarray(json.dumps({**cfg, "steps": steps, "width": width})),
