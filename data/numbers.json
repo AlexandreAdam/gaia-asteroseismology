@@ -1784,5 +1784,10 @@
  "tsContext": "8",
  "tsPositionsTrain": "16\\,048",
  "tsFlatEss": "225",
- "tsTailPositions": "160"
+ "tsTailPositions": "160",
+ "tsMeanTransitsSky": "97",
+ "tsMeanTransitsFlat": "139",
+ "tsAttentionFactorFlat": "2.4",
+ "tsBandShareSky": "12",
+ "tsBandShareFlat": "36"
 }

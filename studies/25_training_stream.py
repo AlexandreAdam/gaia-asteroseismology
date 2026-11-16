@@ -213,6 +213,11 @@ def numbers(library, stars, count, w):
         "tsPositionsTrain": f"{count.size:,}".replace(",", "\\,"),
         "tsFlatEss": f"{1 / np.sum(w**2):,.0f}".replace(",", "\\,"),
         "tsTailPositions": f"{np.sum(count > p99)}",
+        "tsMeanTransitsSky": f"{count.mean():.0f}",
+        "tsMeanTransitsFlat": f"{w @ count:.0f}",
+        "tsAttentionFactorFlat": f"{(w @ count**2) / np.mean(count**2):.1f}",
+        "tsBandShareSky": f"{100 * np.mean((lat > 40) & (lat < 50)):.0f}",
+        "tsBandShareFlat": f"{100 * w[(lat > 40) & (lat < 50)].sum():.0f}",
     }
     support.replace_numbers("ts", num)
     return num

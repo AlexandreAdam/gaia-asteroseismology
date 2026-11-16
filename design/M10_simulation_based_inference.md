@@ -109,3 +109,10 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   guard, its norm logged; the power-law average σ_rel = 0.05, with post-hoc averages (0.05, 0.10) once M10.4e exists;
   at least 2 × 10⁵ steps; no dropout (the data never repeats); float32. Not adopted: EDM2's magnitude-preserving
   layers, learned uncertainty weighting and inverse-square-root schedule (tied to that architecture).
+- 2026-11-16 (accepted; lab notebook A26): the training stream draws sky positions as the sky gives them. Flattening
+  the scanning law in log transits was considered and rejected: it takes training from the common light curves (the
+  bulk of the catalogue and of the debiasing's cost), makes each step dearer (attention ×2.4), concentrates the sky
+  around |β| ≈ 45°, and adds little diversity. Where the network is weaker (long, high-signal light curves expected), the
+  per-star pilot with the exact likelihood (A22: ε, k̂) sends stars to more importance samples or the exact tier.
+  Coverage in information is defined without the population model (every decade of posterior width). Metrics are
+  reported by sampling regime. `max_rows` stays 1024.

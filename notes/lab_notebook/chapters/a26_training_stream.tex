@@ -3,8 +3,8 @@
 What the network trains on, shown: the prior it is drawn from, what its light curves look like, and how Gaia's
 scanning law shapes the mix of light curves it sees. Raised by the last point: the stream draws sky positions as the
 sky gives them, so the network sees the scanning law's common light curves far more often than its rare, long ones,
-which are among the most informative. Here the problem is stated, measured, and options are proposed. Nothing is
-decided yet.
+which are among the most informative. Here the problem is stated, measured and discussed, and a decision is taken: train
+on the sky's mix, and let a per-star check against the exact likelihood decide where the network is not enough.
 
 \section{Why}\label{sec:a26_why}
 \emph{2026-11-16.} The stream (\code{amortized.\allowbreak{}stream}, \code{amortized.\allowbreak{}loader}; built for
@@ -105,31 +105,66 @@ importance weight on the training set. This holds today, where $\pi$ does not de
 population-synthesis prior ties the parameters to the position, provided the parameters are drawn given the position
 and the position is an input. (The magnitude's uniform draw rests on the same argument, with $G$ in the context.)
 
-\section{Options}\label{sec:a26_options}
+\section{What ``information'' means here}\label{sec:a26_information}
+A star's information on the population, $F_i$, the $\bar F$ of the debiasing's cost $Ns^2/(n\bar F)$
+(Chapter~\ref{ch:a25_necessity}), depends on the population model: for a population of scale $\tau$ and a posterior of
+width $w$, $F_i\propto1/(\tau^2+w^2)$, growing as the posterior narrows and saturating once it is narrower than $\tau$.
+The population model is not settled (M10.1b), so the training draw must not be weighted by $F_i$: it would favour the
+stars that matter under one population, and be redone when the population changes. What does not depend on the
+population is what a light curve says about its own parameters: the width $w$ of its likelihood, from the prior's (about
+2 in the head's coordinates) for a star with nothing to see down to $10^{-4}$ for the brightest coherent modes, with the
+signal-to-noise ratio $\mathrm{SNR}^2\approx n(A/\sigma)^2$ as its proxy, and the sampling's quality (aliases,
+coverage) beyond it. \emph{Coverage in information} therefore means: every decade of $w$, from the prior to the
+resolution, and every sampling regime, represented. The amplitude's log-uniform prior already spreads $\mathrm{SNR}^2$
+over about nine decades; the number of transits adds a factor of about four, and the sampling's quality at a given
+SNR. Whatever $\tau$ turns out to be, the stars with $w\approx\tau$, whose errors cost most under that population, are
+then trained like any others; the population enters only later, when the per-star errors are converted into the
+debiasing's cost for a chosen family.
+
+\section{Flattening the sampling, and its costs}\label{sec:a26_options}
+Four ways to treat the sampling were considered.
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item \textbf{As the sky gives it} (now). Best on the common light curves; the tail learned from about 1\% of the draws.
 \item \textbf{Flattened in log transits.} Draw positions so that each decade of transits is equally represented
   (Figure~\ref{fig:a26_sampling}c). The longest 1\% then make \tsTailShareFlat\% of the draws (\tsTailFactorFlat\
-  times more), and the middle half of the sky's distribution \tsBulkShareFlat\% instead of 50\%. \emph{This cannot be done
-  by reweighting the library we have}: its \tsTailPositions\ positions above the 99th percentile would be drawn over
-  and over, an effective \tsFlatEss\ positions out of \tsPositionsTrain, so the network would learn those few sampling
-  patterns rather than long light curves in general. The library itself must be built with more positions where the
-  transits are many: positions drawn with a density in ecliptic latitude that flattens the transit count, and many more
-  of them. This is cheap: the library is computed once, at \tdMsPosition\,ms a position.
-\item \textbf{Weighted by information.} Flatten further, in proportion to what a star contributes to the population
-  ($\bar F$, which grows with the number of epochs and the brightness). This is the choice that most directly serves
-  the debiasing; it needs a model of $\bar F$, which E4 will measure.
-\item \textbf{Hybrid.} Amortize up to a length cap, say the 99th percentile (about \tsRowsPninetynine\ rows), and send
-  the longer light curves to the exact sampler. About 1\% of $10^8$ stars is $10^6$ stars, too many for grids
-  (Chapter~\ref{ch:a25_necessity}: about 3000 GPU-hours a million) but affordable by importance sampling with the
-  exact likelihood, which needs a proposal: the head trained up to the cap, or a broader one. The cap also halves the
-  encoder's longest sequences (attention costs grow as the square of the length). The tail then gets the exact
-  treatment rather than a weaker amortization.
+  times more), and the middle half of the sky's distribution \tsBulkShareFlat\% instead of 50\%. This cannot be done by
+  reweighting the library we have: its \tsTailPositions\ positions above the 99th percentile would be drawn over and over,
+  an effective \tsFlatEss\ positions out of \tsPositionsTrain. The library itself would have to be built with more
+  positions where the transits are many.
+\item \textbf{Weighted by information:} the version of 2 in $w$ rather than transits (above).
+\item \textbf{Hybrid.} Train on the sky's mix and send the stars the network serves poorly to the exact likelihood.
 \end{enumerate}
-The options combine: flattening (2 or 3) for every star, and the hybrid (4) as the fallback for what the network
-still serves poorly. Whatever is chosen, the held-out sets stay as the sky gives them, since they measure the
-catalogue. \textbf{Every validation metric is reported by sampling regime} (by transits, or by $|\beta|$), never only
-averaged: an average over the sky hides exactly the stars this chapter is about.
+\paragraph{What flattening costs.} Against its gain on the tail:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{less training on the common light curves}, the bulk of the catalogue and of the debiasing's cost (the middle
+  half of the sky's distribution falls from 50\% to \tsBulkShareFlat\% of the draws); the total cost may rise while the
+  tail improves;
+\item \emph{a dearer step}: the mean number of transits a drawn star has rises from \tsMeanTransitsSky\ to
+  \tsMeanTransitsFlat, and attention, quadratic in the length, costs about \tsAttentionFactorFlat\ times more a batch, so a
+  run sees fewer stars in the same time;
+\item \emph{a concentrated sky}: the long light curves come mostly from the band around $|\beta|\approx45^\circ$ (from
+  \tsBandShareSky\% of the draws to \tsBandShareFlat\%), so whatever correlates with position (scan angles, the position
+  in the context, a Galactic population prior later) is over-represented, and the network may lean on it;
+\item \emph{little new diversity}: nearby positions share almost the same epochs, so more positions in the small
+  long-sampling regions repeat a limited set of patterns more often rather than adding new ones;
+\item \emph{the smaller lever}: across the draws $\mathrm{SNR}^2$ spans about nine decades through the amplitude, the
+  number of transits a factor of four;
+\item and evaluation must then be by regime, which it should be anyway.
+\end{itemize}
+
+\paragraph{The hybrid, by measurement rather than by a cap.} The hybrid needs no cut on the number of transits. The
+per-star pilot of Chapter~\ref{ch:a22_hybrid}, importance sampling with the exact likelihood at 64 of the head's
+samples (about 284 A100-hours for $10^8$ stars), gives each star's efficiency $\varepsilon$ and Pareto $\hat k$, and the
+triage follows: the head's samples and density where both are good, more importance samples where they are moderate,
+the exact tier (the head locates, the exact likelihood shapes) where $\hat k$ is too high. A long light curve of a faint
+signal is easy for the network and a short one with a bright coherent mode may not be; the pilot measures what matters
+star by star, costs nothing in training, and degrades gracefully. Larger errors where there is more signal are then
+expected and paid for on the exact side, for those stars only. The debiasing's random subsample is unchanged.
+
+\paragraph{The encoder's length limit.} \code{max\_rows} (\tsMaxRows) is a guard, not an input size: the encoder has
+no positional index and no weight sized by the number of rows, so the same network reads a star of any length, and a
+batch costs according to its own padded length (model book, Appendix~\ref{M-ch:bA_transformer}). It stays at
+\tsMaxRows; stars beyond it, if real DR4 has any, go to the exact route.
 
 \section{The stream into the trainer}\label{sec:a26_trainer}
 Built next (M10.4f): worker processes draw pools of stars and cut them into batches of similar length; the trainer
@@ -141,11 +176,15 @@ measures how many stars a second the step consumes against how many a worker dra
 one job that needs several CPUs per GPU, sized from that measurement.
 
 \section{Decisions}\label{sec:a26_decisions}
-\begin{decision}{the training stream's sky (2026-11-16, proposed)}
-Treat the sky position like the parameters: draw it for coverage, not realism. Build the training library flattened
-in log transits (option 2), with enough positions that the tail is not a few repeated patterns. Report every metric
-by sampling regime. Keep the hybrid (option 4) as the fallback for the longest light curves, decided by E4's metrics
-by length. \emph{Why:} the target posterior does not depend on how positions are drawn, so the choice costs no bias,
-and the stars Gaia samples most densely carry the most information per star, which is where the population fit is
-most sensitive to the network's errors.
+\begin{decision}{the training stream's sky (2026-11-16, accepted)}
+Train on the sky's mix of light curves, as the scanning law gives it; do not flatten the library. Send the stars the
+network serves poorly to the exact likelihood by the per-star pilot of A22 ($\varepsilon$, $\hat k$), not by a cap on
+the number of transits, expecting larger errors where there is more signal. Report every validation metric by sampling
+regime (transits, $|\beta|$) and by posterior width, never only averaged; E4 must give the share of stars flagged by
+regime, which sets the exact side's cost. Define coverage in information without the population: every decade of
+posterior width, from the prior to the resolution. Keep \code{max\_rows} at \tsMaxRows. \emph{Why:} the bulk of the
+catalogue, and of the debiasing's cost, is in the common light curves; flattening would take training from them, cost
+about \tsAttentionFactorFlat\ times more in attention, and concentrate the sky, for a gain on the tail that the
+per-star check secures anyway. Revisit with a mild flattening (the sky's density raised to a power between 0 and 1) only
+if E4 shows a flagged share in the tail large enough to be costly.
 \end{decision}

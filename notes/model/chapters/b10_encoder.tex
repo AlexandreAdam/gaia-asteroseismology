@@ -2,7 +2,9 @@
 
 The encoder reads a star's light curve once and summarizes it as a vector $z$ that the score head conditions on
 (Chapter~\ref{ch:b11_head}); the two are trained together. Its core is a standard pre-norm transformer; only the way
-Gaia's inputs enter it is specific. In the code \built\ (\code{amortized.\allowbreak{}encoder}).
+Gaia's inputs enter it is specific. In the code \built\ (\code{amortized.\allowbreak{}encoder}). How a transformer
+reads a light curve of any length, why no weight depends on the number of rows, and why a batch costs according to its
+own padded length, is recalled from the ground up in Appendix~\ref{ch:bA_transformer}.
 
 \begin{figure}[t]
 \centering
@@ -86,7 +88,10 @@ handle & symbol & default & what it changes \\
 \end{tabularx}
 \end{center}
 A forward pass costs about $2n\,P_{\rm block}+4n^2DL$ floating-point operations for $n$ rows and $P_{\rm block}$ the
-parameters of the blocks (\code{flops\_per\_star}): linear in the parameters, quadratic in the rows through attention.
+parameters of the blocks (\code{flops\_per\_star}): linear in the parameters, quadratic in the rows through attention. A batch
+costs according to its padded length: stars of similar length are batched together, and each batch is padded to the
+next power of two (64 to 1024 rows, at most five compiled shapes) \designed, so a typical batch runs at 256 rows and
+\code{max\_rows} is a guard on the longest star, not an input size (Appendix~\ref{ch:bA_transformer}).
 Over a ladder of sizes:
 \begin{center}\small
 \input{../tables/encoder_sizes.tex}

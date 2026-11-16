@@ -1,0 +1,74 @@
+\chapter{How a transformer reads a light curve of any length}\label{ch:bA_transformer}
+
+A reminder, from the ground up, of how the star encoder (Chapter~\ref{ch:b10_encoder}) works, written for a reader who
+knows neural networks but not transformers. One idea carries everything: \emph{a transformer's weights do not depend on
+how many tokens there are.} The numbers below are the default encoder's: tokens of width $D=128$, four blocks, a summary of
+$S=128$ numbers, and a typical star of $n=222$ rows.
+
+\section{A star is a set of vectors}
+Each row of a light curve (one epoch in one band) becomes one vector of $D$ numbers, a \emph{token}. Its features, the
+Fourier features of its time since the first epoch and its values (flux, error, band, field of view, scan angle), 137
+numbers in all, are mapped to the token by \emph{one} matrix $W_e$, applied to every row separately:
+$h_k=W_e\,u_k+b_e$. A star of 222 rows becomes a table of $222\times128$ numbers. $W_e$ is $128\times137$: sized by the
+features, never by the number of rows, so it serves a star of 100 rows or of 900 alike.
+
+\section{Attention: every token looks at every other}
+Each block holds three more matrices, $W_Q$, $W_K$, $W_V$ (each $D\times D$), again applied to every token separately. Token
+$k$ gets a \emph{query} $q_k=W_Qh_k$ (what it looks for), a \emph{key} $k_k=W_Kh_k$ (what it offers) and a \emph{value}
+$v_k=W_Vh_k$ (what it passes on). Every token compares its query with every token's key,
+\[
+a_{kl}=\operatorname{softmax}_l\Bigl(\frac{q_k\cdot k_l}{\sqrt{D/H}}\Bigr),\qquad h_k\leftarrow h_k+\sum_l a_{kl}\,v_l,
+\]
+so that its new state is a weighted average of what the others pass on, weighted by how relevant it finds each (``is
+that epoch half a period from me?'', a question the Fourier features of the times make answerable). With $H$ heads this
+is done $H$ times in parallel on slices of the token. For our star the weights $a_{kl}$ form a $222\times222$ table: that
+table is where the cost quadratic in the number of rows comes from. The matrices that build it are still $D\times D$,
+whatever $n$ is. A small MLP then acts on each token separately (shared weights again); attention and MLP, each added
+back to the token and each preceded by a layer norm, make one block, and the encoder stacks four.
+
+\section{Why the number of rows can vary}
+No weight is sized by $n$, so one network reads every length; only the arithmetic grows, the attention table being
+$n\times n$. There is no input slot $k=600$ that exists only for long stars and is rarely trained, as there would be
+for a plain MLP fed a fixed-length light curve. The rows also carry no index: they are a set, ordered only by their own
+times, so the output does not depend on their order (tested). \code{max\_rows} (1024) is the longest star accepted, a
+guard, not the size of an input.
+
+\section{The batch: padding and its cost}
+A GPU processes many stars at once as one rectangular array, (stars $\times$ rows $\times$ $D$). Rectangles need equal
+lengths, so within a batch every star is padded with empty rows to the longest, and a \emph{mask} marks the real ones.
+In attention the scores of padded rows are set to $-\infty$, so their weights are zero and they contribute nothing. The
+arithmetic is still done, though: a batch padded to 256 rows computes $256\times256$ tables for every star in it, even
+one of 150 real rows. Hence:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item a batch costs according to its \emph{padded} length, squared for attention;
+\item the loader puts stars of similar length in the same batch (it sorts each pool by length before cutting it), so a
+  typical batch pads to 256 and only a rare one of the longest stars to 1024; padding every batch to 1024 would cost
+  about $(1024/256)^2=16$ times more in attention for the typical ones;
+\item the training step is compiled once per array shape: padding to powers of two (64 to 1024) gives at most five
+  shapes, five compilations, each made once and reused \designed.
+\end{itemize}
+The same holds when the catalogue is computed: stars sorted by length, batched, each batch padded to its own power of two;
+the total cost is dominated by the typical stars, not by the limit.
+
+\section{One vector out: the star token}
+The head needs a summary of fixed size whatever the star's length. The encoder adds one token at the front, the
+\emph{star token}, built from the star's context ($t_0$, $G$, colour, $L$, $T_{\rm eff}$, position, number of rows). Through
+the four blocks it attends to every epoch, gathering what matters, and every epoch attends to it, receiving the star's
+absolute information. At the end only its final state is kept: $z=W_s\,\mathrm{LN}(h_0^{(4)})$, the $S$ numbers the
+score head reads.
+
+\begin{center}\small
+\begin{tabular}{l c l}
+\toprule
+array & shape & sized by \\
+\midrule
+a star's row features & $n\times137$ & its length $n$ \\
+its tokens, with the star token & $(n+1)\times D$ & its length \\
+one attention table (per head and block) & $(n+1)\times(n+1)$ & its length, squared \\
+$W_e$, $W_Q$, $W_K$, $W_V$, the MLPs & $D\times137$, $D\times D$, \ldots & the width only \\
+the summary $z$ & $S$ & fixed \\
+\bottomrule
+\end{tabular}
+\end{center}
+The number of rows appears only in the shapes of the arrays that flow through, never in the shapes of the weights:
+that is why one network reads every length, and why its cost follows the lengths it is fed.
