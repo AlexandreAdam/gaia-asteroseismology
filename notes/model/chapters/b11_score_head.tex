@@ -45,14 +45,19 @@ blurred by $\tilde\sigma_{\min}$, a 1\% excess variance), and the largest above 
 \section{The energy}\label{sec:b11_energy}
 The head is a scalar energy whose negative gradient is the score of the blurred posterior,
 \[
-E(x,t,z)=\frac{\|x\|^2}{2s_t^2}+\frac{h(x/s_t,\,c)}{\sigma_t},\qquad s(x,t,z)=-\nabla_xE\approx\nabla_x\log q_t(x\mid z),
+E(x,t,z)=\frac{\|x\|^2}{2s_t^2}+\frac{\sigma_d\,h(x/s_t,\,c)}{\sigma_t},\qquad s(x,t,z)=-\nabla_xE\approx\nabla_x\log q_t(x\mid z),
 \qquad s_t^2=\mu_t^2v+\sigma_t^2,
 \]
 built around the reference marginal $\mathcal N(0,s_t^2I)$, the exact marginal if the data were $\mathcal N(0,vI)$
-($\sqrt v=0.6$). The network $h$ sees an input of order one at every noise level, $x/s_t$, and its last layer starts at
-zero, so a fresh head is exactly that Gaussian. This is EDM's preconditioning (Karras et~al.\ 2022) written as an energy:
-the reference term is their skip connection, $h/\sigma_t$ their scaled output; it gives the network targets of unit
-variance at every noise level. The condition is $c=[z,\ \text{Fourier features of }\ell,\ \lambda/8]$, with
+($\sigma_d=\sqrt v=0.6$, the data scale). The network $h$ sees an input of order one at every noise level, $x/s_t$, and
+its last layer starts at zero, so a fresh head is exactly that Gaussian. This is EDM's preconditioning (Karras et~al.\
+2022) written as an energy, exactly: in $\tilde x=x/\mu_t$, with $\tilde\sigma=\sigma_t/\mu_t=e^{-\lambda}$, the score is
+$-\tilde x/(\tilde\sigma^2+\sigma_d^2)-\sigma_dF/(\tilde\sigma\sqrt{\tilde\sigma^2+\sigma_d^2})$ ($F=\nabla h$), which is
+their denoiser $D=c_{\rm skip}\tilde x+c_{\rm out}F(c_{\rm in}\tilde x)$, with $c_{\rm skip}=\sigma_d^2/(\tilde\sigma^2+\sigma_d^2)$,
+$c_{\rm out}=\tilde\sigma\sigma_d/\sqrt{\tilde\sigma^2+\sigma_d^2}$ and $c_{\rm in}=1/\sqrt{\tilde\sigma^2+\sigma_d^2}=\mu_t/s_t$,
+turned into a score, $s=(D-\tilde x)/\tilde\sigma^2$; it gives the network targets of unit variance at every noise level.
+Only the noise input differs: Fourier features of $\lambda=-\ln\tilde\sigma$ rather than EDM's $\tfrac14\ln\tilde\sigma$,
+an affine map of the same variable \built. The condition is $c=[z,\ \text{Fourier features of }\ell,\ \lambda/8]$, with
 $\ell\in[0,1]$ the position of $\lambda$ between the SDE's ends (\code{conditioning="log\_snr"}, the default).
 
 \paragraph{The network} $h$: the input and the condition are each mapped to width $W$ and added; $R$ residual blocks,
@@ -62,7 +67,7 @@ Width \tdHeadWidth, 4 blocks: \tdHeadParams\,M parameters. The population parame
 design does not need them (Chapter~\ref{ch:b12_catalogue}).
 
 \paragraph{Or a score network} (\code{parameterization="score"}, \code{ScoreHead}): the same body and preconditioning,
-the last layer giving the vector $s=-x/s_t^2-F(x/s_t,c)/(s_t\sigma_t)$, $F$ zero at initialization, so that it too starts
+the last layer giving the vector $s=-x/s_t^2-\sigma_dF(x/s_t,c)/(s_t\sigma_t)$, $F$ zero at initialization, so that it too starts
 as the reference Gaussian. It is about half the cost per step (no backward pass for the score), has no energy, and shares
 everything else: the loss, the samplers, and the density through the trace of $\nabla_xs$, which for the energy is minus
 the trace of its Hessian. Which head gives the better density per unit of compute is study 24's question \designed.
@@ -74,20 +79,24 @@ network needs a whole ODE integration per value), which makes Metropolis--Hastin
 times a score network per evaluation (each score is a backward pass), small next to the encoder.
 
 \section{Training}\label{sec:b11_training}
-\paragraph{The loss} is denoising score matching with the $\varepsilon$ weighting, with the encoder and head trained end to
-end:
+\paragraph{The loss} is denoising score matching with EDM's weighting, with the encoder and head trained end to end:
 \[
-\mathcal L=\mathbb E_{(\theta,x)}\,\mathbb E_{\lambda,\varepsilon}\,\bigl\|\sigma_t\,s\bigl(\mu_t\phi+\sigma_t\varepsilon,\,t,\,E(x)\bigr)
-+\varepsilon\bigr\|^2,\qquad\phi=T(\theta),
+\mathcal L=\mathbb E_{(\theta,x)}\,\mathbb E_{\lambda,\varepsilon}\,w(\lambda)\bigl\|\sigma_t\,s\bigl(\mu_t\phi+\sigma_t\varepsilon,\,t,\,E(x)\bigr)
++\varepsilon\bigr\|^2,\qquad w=1+\tilde\sigma^2/\sigma_d^2,\qquad\phi=T(\theta),
 \]
+EDM's $\lambda(\sigma)=1/\tilde\sigma^2+1/\sigma_d^2$ on $\|D-\phi\|^2=\tilde\sigma^2\|\sigma s+\varepsilon\|^2$: unit weight on
+the network's output at every noise level. At low noise $w\to1$, the $\varepsilon$ weighting; at high noise it lifts
+an error of order $\sigma_d^2/\tilde\sigma^2$ to order one \built.
 each star's summary, the expensive part, reused for $K=4$ draws of $(\lambda,\varepsilon)$. Training differentiates the
 score, so the gradient goes through $\nabla_xE$ (double back-propagation). With $\varepsilon$ weighting the loss is the same
 in $\tilde x$ for every SDE, so drawing $\lambda$ uniformly over $[\lambda_{\min},\lambda_{\max}]$ \emph{is} VE trained
 uniformly in $\log\sigma$: the balance between low and high noise is set by how many decades of $\tilde\sigma$ lie below
 the data scale against above it. This is what narrow posteriors need: at width $10^{-3}$, drawing $\lambda$ uniformly
-raises the efficiency from about a tenth to about a half (lab notebook, Chapter~\ref{A-ch:a21_diffusion}). The design
-draws $\lambda$ uniformly \designed\ (in the code a handle, \code{time\_sampling="log\_snr"}; the default is still
-uniform in $t$), with the cosine schedule, VP equivalent \designed\ (the code's default SDE is still VP).
+raises the efficiency from about a tenth to about a half (lab notebook, Chapter~\ref{A-ch:a21_diffusion}). The noise
+level is drawn uniformly in $\lambda$ \built, not from EDM's log-normal ($\ln\tilde\sigma\sim\mathcal N(-1.2,1.2^2)$, which
+draws below $\tilde\sigma=10^{-3}$ about once in $10^6$ and so would never train the low-noise end). The SDE, cosine or
+VE (EDM's is VE, and every linear SDE is VE in $\tilde x$ with this preconditioning), is study 24's \designed\ (the
+code's default SDE is still VP).
 
 \paragraph{Sharpness: no Lipschitz constant to choose.} Every blurred density has no peak narrower than
 $\tilde\sigma$; Tweedie's formula makes this exact,
@@ -110,8 +119,36 @@ with $\alpha$ the one weight to tune (of order one, both residuals being dimensi
 $\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it. Both are in the code \built, as \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}, zero by
 default; their weights are chosen by the scaling run (lab notebook, Chapter~\ref{A-ch:a24_scaling}) \designed.
 
-\paragraph{The optimizer} \notbuilt: Adam with gradient clipping, warm-up then a cosine learning rate, and a moving average of
-the weights for evaluation and inference, for the encoder and the head alike.
+\paragraph{The training configuration} is fixed (2026-11-16): EDM's (Karras et~al.\ 2022), with a standard architecture,
+except for the noise draw; nothing in it is tuned per run but the weight $\alpha$ of the second-order term
+(Table~\ref{tab:b11_training}; \code{amortized.\allowbreak{}trainer}). A constant learning rate suits long runs: the moving
+average does what a decay would, and a run can be stopped, resumed or extended at any step.
+
+\begin{table}[h]
+\centering\small
+\caption{The default training configuration, for the encoder and the head alike (\code{trainer.Training},
+\code{score.HeadConfig}).}
+\label{tab:b11_training}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+setting & value & why \\
+\midrule
+preconditioning & EDM's, exactly ($\sigma_d=0.6$) & unit-variance inputs and targets at every noise level \built \\
+loss weighting & EDM's, $w=1+\tilde\sigma^2/\sigma_d^2$ & unit weight on the network's output \built \\
+noise draw & $\lambda$ uniform over the SDE's range & not EDM's log-normal: the narrow posteriors live at low noise \built \\
+noise draws per star & $K=4$ & the encoder is the expensive part \built \\
+batch & 256 stars & \built \\
+optimizer & Adam, $(0.9,0.999,10^{-8})$, $\eta_0=10^{-3}$ & EDM's with a standard architecture \built \\
+learning rate & linear warm-up over $10^4$ steps, then constant & EDM's; no schedule tied to the run's length \built \\
+gradient clipping & global norm 1 & a guard; the norm is logged to see how often it acts \built \\
+moving average & power law, $\sigma_{\rm rel}=0.05$ & Karras et~al.\ 2024; never remembers the start for long \built \\
+post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 2.5\% of training & chosen after training \notbuilt \\
+steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
+dropout, precision & none, float32 & the training data never repeats \built \\
+tuned per run & the second-order weight $\alpha$ & study 24 \designed \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \paragraph{The target width} \designed. The head is designed for a stated $w_{\min}$, the narrowest posterior it serves;
 narrower stars go to the exact tier (Chapter~\ref{ch:b12_catalogue}). $w_{\min}$ sets the noise floor, the steps (which
@@ -175,6 +212,8 @@ module & what it holds \\
 \midrule
 \code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
 \code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{ScoreHead}, \code{build\_head}, \code{score\_jacobian}, \code{score\_matching\_loss} \\
+\code{amortized/\allowbreak{}trainer} & \code{Training} (the default configuration), \code{fit}, \code{learning\_rate}, \code{ema\_beta}, \code{power\_gamma} \\
+\code{amortized/\allowbreak{}checkpoints} & \code{save\_checkpoint}, \code{load\_model}, \code{export\_model}, \code{load\_portable}, \code{prune} \\
 \code{amortized/\allowbreak{}solvers} & \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{integrate\_ode}, \code{sample} (by name: Euler, Heun, RK4, Euler--Maruyama), \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob}; grids in $\lambda$, EDM's ($\rho=7$), $t$, and the stiffness \\
 \code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
 \code{amortized/\allowbreak{}benchmarks} & synthetic posteriors with exact samples and densities, their metrics, \code{train\_head}, \code{evaluate\_head} \\

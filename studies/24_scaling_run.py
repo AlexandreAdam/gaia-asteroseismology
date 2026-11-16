@@ -12,8 +12,10 @@ told λ, width 512:
 
   runs      one array of 8 tasks (``scaling-run``), configuration i of ``tasks.scaling.scaling_grid()``: SDE ∈ {cosine,
             VE} × head ∈ {score network, energy} × loss ∈ {first order, + second-order Tweedie term and hinge}. Each
-            trains to the same 2 × 10⁵ steps (batches of 256 conditions, four noise draws each, Adam, cosine learning
-            rate, the power-law moving average with σ_rel = 0.05; scaling-v0 ran a 0.9999 decay without warm-up) and evaluates the averaged head at 10⁴, 3 × 10⁴, 10⁵ and 2 × 10⁵ steps on 32 fixed
+            trains to the same 2 × 10⁵ steps (batches of 256 conditions, four noise draws each) in the default
+            training configuration (model book B11: EDM's preconditioning and weighting, Adam at 10⁻³ constant after
+            10⁴ warm-up steps, the power-law average σ_rel = 0.05; scaling-v0 ran the ε weighting, a cosine rate and a
+            0.9999 average without warm-up) and evaluates the averaged head at 10⁴, 3 × 10⁴, 10⁵ and 2 × 10⁵ steps on 32 fixed
             conditions (four kinds × eight widths, 10⁻⁴ … 10⁻⁰·⁵):
               the density: its error at exact points and in the tails, the efficiency and Pareto k̂ of the importance
               weights (1000 samples), Tweedie's bound;

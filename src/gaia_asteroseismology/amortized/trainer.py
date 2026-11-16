@@ -8,9 +8,9 @@ the step. The key depends on i only, so a resumed training draws what the uninte
 
 **The learning rate** rises linearly over ``warmup`` steps, then (``schedule``)
 
+    constant      η(i) = η₀                                                       (the default, EDM's)
     cosine        η(i) = η₀ · (f + (1 − f) · ½ (1 + cos(π min(1, i / steps)))),   f = ``lr_final``
     inverse_sqrt  η(i) = η₀ / √max(1, i / t_ref),                                 t_ref = ``decay_steps`` (EDM2)
-    constant      η(i) = η₀
 
 each multiplied by min(1, i / warmup).
 
@@ -22,6 +22,12 @@ each multiplied by min(1, i / warmup).
                the last ~5%: 10⁴ steps at 2 × 10⁵, like a decay of 0.9999 there).
     classical  β_i = min(β, (1 + i) / (10 + i)): a fixed decay β reached through a warm-up. Without one, a decay of
                0.9999 keeps e⁻¹ = 37% of the starting network at 10⁴ steps.
+
+**The defaults** are the project's training configuration (2026-11-16; the model book, Chapter B11), EDM's
+(Karras et al. 2022) with a standard architecture: Adam with η₀ = 10⁻³, a warm-up of 10⁴ steps then a constant rate
+(the moving average does what a decay would, and a run can stop at any point), gradients clipped to a global norm of 1
+(a guard; the norm is logged), the power-law average with σ_rel = 0.05, 2 × 10⁵ steps; the head brings EDM's
+preconditioning and loss weighting, and the noise drawn uniform in λ (``score``).
 
 **Checkpoints** (``amortized.checkpoints``' layout, when ``path`` is given) are taken at the listed steps, every
 ``checkpoint_every`` steps, every ``checkpoint_minutes`` of training, at the last step, and when the time budget
@@ -70,11 +76,11 @@ AVERAGES = ("power", "classical")
 class Training:
     """The trainer's settings (module docstring)."""
 
-    steps: int = 8000
+    steps: int = 200_000
     batch: int = 256
     lr: float = 1e-3
-    warmup: int = 200
-    schedule: str = "cosine"
+    warmup: int = 10_000
+    schedule: str = "constant"
     lr_final: float = 0.01
     decay_steps: int = 0
     clip: float = 1.0
@@ -131,15 +137,16 @@ def adam_step(params, grads, state, i, lr):
 
 
 def clip_by_global_norm(grads, clip: float):
+    """The gradients clipped to a global norm ``clip``, and their norm before clipping."""
     norm = jnp.sqrt(sum(jnp.sum(g**2) for g in jax.tree.leaves(grads)))
-    return jax.tree.map(lambda g: g * jnp.minimum(1.0, clip / (norm + 1e-12)), grads)
+    return jax.tree.map(lambda g: g * jnp.minimum(1.0, clip / (norm + 1e-12)), grads), norm
 
 
 @dataclass
 class Result:
     """What ``fit`` returns: the averaged model, the step reached, the training seconds (compilation included,
-    checkpoints and callbacks not), the losses as (step, loss) every ``log_every`` steps, and why it stopped
-    ("steps" or "time")."""
+    checkpoints and callbacks not), the losses as (step, loss, gradient norm before clipping) every ``log_every``
+    steps (the norm against ``clip`` tells how often clipping acts), and why it stopped ("steps" or "time")."""
 
     model: eqx.Module
     step: int
@@ -185,11 +192,11 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
         if on_device:
             batch = data(k_data)
         loss, grads = jax.value_and_grad(lambda p: loss_fn(eqx.combine(p, static), batch, k_loss))(state["params"])
-        grads = clip_by_global_norm(grads, training.clip)
+        grads, norm = clip_by_global_norm(grads, training.clip)
         params, (m, v) = adam_step(state["params"], grads, (state["m"], state["v"]), i, learning_rate(i, training))
         beta = ema_beta(i, training)
         averaged = jax.tree.map(lambda a, p: beta * a + (1 - beta) * p, averaged, params)
-        return {"params": params, "m": m, "v": v}, averaged, loss
+        return {"params": params, "m": m, "v": v}, averaged, loss, norm
 
     update = jax.jit(update)
     listed = set(int(c) for c in checkpoints)
@@ -199,7 +206,7 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
     for i in range(start + 1, training.steps + 1):
         tick = time.time()
         batch = None if on_device else next(data)
-        state, averaged, loss_i = update(state, averaged, jnp.asarray(i, F32), batch, jax.random.fold_in(key, i))
+        state, averaged, loss_i, norm_i = update(state, averaged, jnp.asarray(i, F32), batch, jax.random.fold_in(key, i))
         out_of_time = max_seconds is not None and seconds + time.time() - tick > max_seconds
         event = (i in listed or (training.checkpoint_every and i % training.checkpoint_every == 0)
                  or (path is not None and (i == training.steps or out_of_time
@@ -207,7 +214,7 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
         if event or i % training.log_every == 0:
             loss = float(loss_i)                                   # waits for the step
             if i % training.log_every == 0:
-                losses.append((i, loss))
+                losses.append((i, loss, float(norm_i)))
         seconds += time.time() - tick
         if event:
             last_save = seconds
@@ -223,4 +230,4 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
             stopped = "time"
             break
     step = i if training.steps > start else start
-    return Result(eqx.combine(averaged, static), step, seconds, np.array(losses).reshape(-1, 2), stopped, saved)
+    return Result(eqx.combine(averaged, static), step, seconds, np.array(losses).reshape(-1, 3), stopped, saved)

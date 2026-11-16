@@ -52,7 +52,9 @@ def test_averages_start_at_the_first_weights():
 
 
 def test_schedules():
-    t = Training(steps=1000, warmup=100, lr=1.0)
+    t = Training(steps=1000, warmup=100, lr=1.0, schedule="cosine")
+    assert float(learning_rate(5000.0, Training(lr=1.0))) == 0.5     # the default: warm-up of 10⁴ steps, then constant
+    assert float(learning_rate(10**6, Training(lr=1.0))) == 1.0
     assert float(learning_rate(50.0, t)) == pytest.approx(0.5 * (0.01 + 0.99 * 0.5 * (1 + np.cos(np.pi * 0.05))))
     assert float(learning_rate(1000.0, t)) == pytest.approx(0.01)
     inv = Training(steps=1000, warmup=100, lr=1.0, schedule="inverse_sqrt", decay_steps=400)
@@ -68,7 +70,7 @@ def test_fit_learns_and_saves(tmp_path):
     result = fit(toy(), loss, data, t, jax.random.PRNGKey(1), path=tmp_path, checkpoints=(150,),
                  on_checkpoint=lambda i, m, s, lo: seen.append(i), hyperparameters=TOY)
     assert seen == [100, 150, 200, 300] == result.checkpoints and result.stopped == "steps"
-    assert result.losses.shape == (6, 2) and result.losses[-1, 1] < 1e-3
+    assert result.losses.shape == (6, 3) and result.losses[-1, 1] < 1e-3
     assert [n for n, _, _ in ck.checkpoints(tmp_path)] == [1, 2, 3, 4]
     assert sorted(f.name for f in tmp_path.glob("optimizer_*")) == ["optimizer_004.eqx"]
     assert ck.load_hyperparameters(tmp_path, "script_params")["steps"] == 300

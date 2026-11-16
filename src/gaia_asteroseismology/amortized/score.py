@@ -10,13 +10,13 @@ the population posterior is sampled by passing the samplers an extra score (``ex
 prior −∇ log π_train + ∇ log p_Λ (A18), which is exact at t = 0 and an approximation at t > 0.
 
 **A score network instead** (``parameterization="score"``, ``ScoreHead``): the same body and preconditioning with a
-vector output, s = −x/s_t² − F(x/s_t, c)/(s_t σ_t), F zero at initialization; it is cheaper per evaluation (no backward
+vector output, s = −x/s_t² − σ_d F(x/s_t, c)/(s_t σ_t), F zero at initialization; it is cheaper per evaluation (no backward
 pass) and has no energy. Everything else (loss, samplers, density through the trace of ∇ₓs) is shared; ``build_head``
 picks the class. Which gives the better density per unit of compute is study 24's question (lab notebook A24).
 
 **The energy** is built around the reference marginal N(0, s_t² I) of the SDE (``sde.SDE.scale``),
 
-    E(x, t, z) = ‖x‖² / (2 s_t²) + h(x / s_t, c) / σ_t,        c = [z, Fourier(ℓ), λ/8],
+    E(x, t, z) = ‖x‖² / (2 s_t²) + σ_d h(x / s_t, c) / σ_t,        c = [z, Fourier(ℓ), λ/8],
 
 with λ = log(μ_t/σ_t) the log signal-to-noise ratio and ℓ = (λ − λ_min)/(λ_max − λ_min) ∈ [0, 1] its position between
 the SDE's ends (``conditioning="log_snr"``, the default). The head is told the noise level, not the time: for VP,
@@ -28,9 +28,22 @@ with h a network whose last layer starts at zero: a fresh head is exactly the re
 its samples and density are N(0, v I). The input x/s_t is of order one at every t and for every SDE, and the 1/σ_t
 lets the score grow as 1/σ near the data, where a narrow posterior needs it.
 
-**The loss** is denoising score matching with the ε weighting (Vincent 2011; Song et al. 2021):
+**This is EDM's preconditioning** (Karras et al. 2022) for every linear SDE: in x̃ = x/μ, with σ̃ = σ/μ = e^{−λ} and
+σ_d the data scale (``sde.data_scale``), the score is −x̃/(σ̃² + σ_d²) − σ_d F/(σ̃ √(σ̃² + σ_d²)), which is EDM's
+denoiser D = c_skip x̃ + c_out F(c_in x̃) with c_skip = σ_d²/(σ̃² + σ_d²), c_out = σ̃ σ_d/√(σ̃² + σ_d²),
+c_in = 1/√(σ̃² + σ_d²) (= μ/s_t: our input x/s_t), turned into a score, s = (D − x̃)/σ̃². The noise input differs:
+Fourier features of λ = −ln σ̃ instead of EDM's c_noise = ¼ ln σ̃, an affine map of the same variable.
 
-    L = E_{t ~ U(ε,T), ε ~ N(0,I), (φ, z)} ‖σ_t s(μ_t φ + σ_t ε, t, z) + ε‖²,
+**The loss** is denoising score matching (Vincent 2011; Song et al. 2021) with EDM's weighting (the default,
+``loss_weighting="edm"``),
+
+    L = E_{λ ~ U(λ_min, λ_max), ε ~ N(0,I), (φ, z)} w(λ) ‖σ_t s(μ_t φ + σ_t ε, t, z) + ε‖²,     w = 1 + σ̃²/σ_d²,
+
+which is EDM's λ(σ) = 1/σ̃² + 1/σ_d² on ‖D − φ‖² (= σ̃² ‖σ s + ε‖²): unit weight on the network's output F at every noise
+level. At low noise w → 1, the ε weighting (``loss_weighting="epsilon"``); at high noise, where the ε error is of order
+σ_d²/σ̃², w lifts it to order one. The noise level is drawn uniform in λ (``time_sampling="log_snr"``, the default),
+not from EDM's log-normal (ln σ̃ ~ N(−1.2, 1.2²), which puts a draw below σ̃ = 10⁻³ about once in 10⁶): the narrow
+posteriors are resolved at the low-noise end (study 20, lab notebook A21).
 
 with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Two optional terms
 come from Tweedie's second-order identity, Cov[ε | x_t] = I + σ_t² ∇ₓs = I − σ_t² ∇²ₓE (lab notebook A22; the model
@@ -43,9 +56,8 @@ density violates, with weight η (``tweedie_weight``),
 
     η relu(λ_max(σ_t² ∇²ₓE) − 1)².
 
-Both use the Hessian of E (d ≤ 5); both are off by default. t is drawn
-uniform in t or uniform in log(μ/σ) (``time_sampling``); with the ε weighting, the second spends more of the
-training on the low-noise end, where narrow posteriors are resolved. Training
+Both use the Hessian of E (d ≤ 5); both are off by default. ``time_sampling="time"`` draws t uniform instead (study
+20's comparison). Training
 differentiates the score, so the gradient goes through ∇ₓ E (double back-propagation).
 
 **Sampling and the density** are in ``solvers``.
@@ -76,6 +88,8 @@ code                math        meaning
 ``second_order_weight``  α      weight of the second-order Tweedie term
 ``parameterization``  —         "energy" (E, s = −∇ₓE) or "score" (s directly)
 ``tweedie_weight``  η           weight of the hinge on Tweedie's bound
+``loss_weighting``  w           "edm" (1 + σ̃²/σ_d²) or "epsilon" (1)
+``data_scale``      σ_d         the data scale of the preconditioning (``sde.SDE.data_scale``)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
@@ -94,6 +108,7 @@ from .sde import SDE, VP
 
 F32 = jnp.float32
 GRIDS = ("time", "log_snr")
+LOSS_WEIGHTINGS = ("edm", "epsilon")
 PARAMETERIZATIONS = ("energy", "score")
 
 
@@ -108,15 +123,18 @@ class HeadConfig:
     mlp_ratio: int = 2
     time_frequencies: int = 16
     samples_per_star: int = 4
-    time_sampling: str = "time"
+    time_sampling: str = "log_snr"
     conditioning: str = "log_snr"
     second_order_weight: float = 0.0
     tweedie_weight: float = 0.0
     parameterization: str = "energy"
+    loss_weighting: str = "edm"
 
     def __post_init__(self):
         if self.parameterization not in PARAMETERIZATIONS:
             raise ValueError(f"parameterization must be one of {PARAMETERIZATIONS}")
+        if self.loss_weighting not in LOSS_WEIGHTINGS:
+            raise ValueError(f"loss_weighting must be one of {LOSS_WEIGHTINGS}")
         if self.time_sampling not in GRIDS:
             raise ValueError(f"time_sampling must be one of {GRIDS}")
         if self.conditioning not in GRIDS:
@@ -188,7 +206,7 @@ class EnergyHead(eqx.Module):
         h = self.embed(x / s) + self.condition(c)
         for block in self.blocks:
             h = block(h, c)
-        return 0.5 * jnp.sum(x**2) / s**2 + self.out(self.norm(h)) / sigma
+        return 0.5 * jnp.sum(x**2) / s**2 + sde.data_scale * self.out(self.norm(h)) / sigma
 
     def noise_features(self, t):
         """The noise level as the head sees it: Fourier(ℓ) and λ/8, or Fourier(t/T) and λ/8 (module docstring)."""
@@ -231,7 +249,7 @@ class ScoreHead(EnergyHead):
         h = self.embed(x / s) + self.condition(c)
         for block in self.blocks:
             h = block(h, c)
-        return -x / s**2 - self.out(self.norm(h)) / (s * sigma)
+        return -x / s**2 - sde.data_scale * self.out(self.norm(h)) / (s * sigma)
 
 
 def build_head(config: HeadConfig, summary: int, key) -> EnergyHead:
@@ -258,7 +276,8 @@ def score_matching_loss(head: EnergyHead, phi, z, key):
     x = sde.perturb(phi[:, None, :], t[..., None], eps)
     s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)
     sigma = sde.sigma(t)
-    loss = jnp.mean(jnp.sum((sigma[..., None] * s + eps) ** 2, -1))
+    weight = 1.0 + jnp.exp(-2 * sde.log_snr(t)) / sde.data_scale**2 if head.config.loss_weighting == "edm" else 1.0
+    loss = jnp.mean(weight * jnp.sum((sigma[..., None] * s + eps) ** 2, -1))
     alpha, eta = head.config.second_order_weight, head.config.tweedie_weight
     if alpha or eta:
         jac = jax.vmap(jax.vmap(lambda xi, ti, zi: score_jacobian(head, xi, ti, zi), in_axes=(0, 0, None)))(

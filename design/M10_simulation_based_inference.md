@@ -102,3 +102,10 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   on large networks, probably because the snapshot weights come from `np.linalg.solve` on a near-singular Gram matrix
   (large alternating weights, cancelled in float32) and the synthesis reloads and rebuilds the model per snapshot;
   here: least squares, a condition check, float64 accumulation, tests first.
+- 2026-11-16 (accepted): the default training configuration is EDM's with a standard architecture, fixed once and not
+  tuned per run except the second-order weight α: EDM's preconditioning (exact, c_out = σ_d) and loss weighting; the
+  noise drawn uniform in λ rather than EDM's log-normal (which never reaches our low-noise end); Adam 10⁻³, 10⁴
+  warm-up steps then a constant rate (the average does the decay; runs can stop or extend at any step); clip 1 as a
+  guard, its norm logged; the power-law average σ_rel = 0.05, with post-hoc averages (0.05, 0.10) once M10.4e exists;
+  at least 2 × 10⁵ steps; no dropout (the data never repeats); float32. Not adopted: EDM2's magnitude-preserving
+  layers, learned uncertainty weighting and inverse-square-root schedule (tied to that architecture).
