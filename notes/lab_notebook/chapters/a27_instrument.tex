@@ -202,6 +202,42 @@ drift's timescales, worth nearly a quiet star each with the model and nothing wi
 of M10.4h in prototype ($B_i^\top S_i^{-1}B_i$ by the likelihood's solvers). Figures \texttt{i01}--\texttt{i02}, numbers
 \texttt{dcal\dots}; the results will be reported here.
 
+\section{The band ratios: a prior in $T_{\rm eff}$ with a conservative scatter}\label{sec:a27_ratios}
+\emph{2026-11-16.} The model reads one signal in three bands, $y_{bj}=r_b\,s(t_j)+e_{bj}$ (the model and the code,
+Section~\ref{M-sec:bands}), with the ratios fixed at $(1,1.4,0.8)$ for every star, in the likelihood and in the
+simulator alike. Study 28 showed how much the other bands do: they predict a star's signal in G, so what does not follow
+the ratios stands out, a drift or a blend. That is only as good as the ratios, and stars do not share one.
+
+\paragraph{The law.} A pulsation or a granulation cell changes the flux mostly through the temperature; for a black body,
+$\delta F_\lambda/F_\lambda=(\partial\ln B_\lambda/\partial\ln T)\,\delta T/T$ with $\partial\ln B_\lambda/\partial\ln T=x/(1-e^{-x})$,
+$x=hc/\lambda kT$. At Gaia's pivot wavelengths this gives $r_{\rm BP}\approx1.21$ and $r_{\rm RP}\approx0.80$ between
+3500 and 5000\,K, nearly flat in $T_{\rm eff}$ (\code{stars.\allowbreak{}band\_ratios.\allowbreak{}ratio\_law}). Real stars
+depart from it: molecular opacity raises the blue amplitudes of the coolest giants, each band's effective wavelength moves
+with the star's colour, and modes are not purely thermal. The constant we used, 1.4 in BP, is itself 15\,\% above the law.
+
+\paragraph{The decision: the ratios are each star's parameters, with a prior from its measured $T_{\rm eff}$.}
+\[
+\ln r_b\sim\mathcal N\bigl(\ln r_b^{\rm law}(T_{\rm eff}),\,s_r^2\bigr),\qquad b\in\{\rm BP,RP\},\qquad s_r=0.15,
+\]
+a scatter chosen broad on purpose: it covers the gap between the law and our old constant, and any star that does not
+follow the law, so the model does not claim more colour information than we have. $T_{\rm eff}$'s own error matters
+little, the law being flat. The law's offset and $s_r$ are population-level quantities, to be calibrated from all stars
+(the ratios' posteriors pooled, in the same loop as the drift and $\Lambda$) and narrowed only then.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The simulator} draws each star's ratios from this prior (\code{draw\_ratio}), in the stream and the held-out
+  sets, instead of the constant.
+\item \textbf{The network} infers them: the head's parameters gain $(\ln r_{\rm BP},\ln r_{\rm RP})$ beside $\theta$. Two
+  more dimensions, and in return importance sampling stays exact without an integral over the ratios inside the
+  likelihood: each draw $(\theta,r)$ is weighted by $p(x\mid\theta,r)\,\pi(\theta)\,\pi(r\mid T_{\rm eff})/q(\theta,r\mid x)$.
+  The ratios' posteriors are also what calibrates the law, and a diagnostic: a signal whose ratios are far from a star's
+  is likely not the star's (a blend, an instrumental effect).
+\item \textbf{The exact likelihood} (M10.4h) takes the ratios as arguments. The grid pipeline of M5 still uses the
+  constant; to follow, a quadrature over $\ln r$ (a few nodes in each band) or the law's ratios with the scatter left
+  as a misspecification.
+\item \textbf{The drift:} the ratios sit in the covariance, so to first order fitting them costs the drift nothing; fixing
+  them at the law while stars scatter about it is what study 28's ``law'' reading measures.
+\end{itemize}
+
 \section{What it changes}\label{sec:a27_changes}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back; rows inside the

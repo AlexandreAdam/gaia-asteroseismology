@@ -116,7 +116,13 @@ y_{bj}=r_b\,s(t_j)+e_{bj},\qquad e_{bj}\sim\N(0,v_{bj})\ \text{independent},\qqu
 and the covariance of all rows is $C=RKR\T+D$, where $K_{jj'}=k(t_j-t_{j'})$ is the covariance of the
 signal at the transits, $R$ maps transit $j$ to its rows with weights $r_b$, and $D={\rm diag}(v)$.
 The covariance between bands is \emph{rank 1}: one latent signal, scaled. The ratios are fixed at
-$(r_{\rm G},r_{\rm BP},r_{\rm RP})=(1,1.4,0.8)$ for now, the simulator's values.
+$(r_{\rm G},r_{\rm BP},r_{\rm RP})=(1,1.4,0.8)$ for now, the simulator's values. They are to become each star's
+parameters \designed, with a prior from its measured temperature, $\ln r_b\sim\N(\ln r_b^{\rm law}(T_{\rm eff}),s_r^2)$:
+the law that of a black body's temperature derivative at the bands' pivot wavelengths ($r_{\rm BP}\approx1.21$,
+$r_{\rm RP}\approx0.80$ for giants, \code{stars.\allowbreak{}band\_ratios}), the scatter $s_r=0.15$ broad on purpose,
+so that stars departing from the law are allowed and the colour channel is not over-trusted (lab notebook,
+Section~\ref{A-sec:a27_ratios}). The amortized head infers them beside $\theta$; the exact likelihood takes them as
+arguments.
 
 \begin{physics}
 Why a constant ratio $r_b$? For a radial pulsation the flux change is driven mostly by the change of

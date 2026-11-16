@@ -139,3 +139,10 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   ~10⁻⁵ from 10⁵ stars), selected without a network: by what they are (CMD, parallax, Gaia's variability flags), by the
   drift-free difference of the two fields of view, by the exact constant model inside the loop; the giants' loop checks.
   Needs DR4 epoch photometry for those stars.
+- 2026-11-16 (accepted; A27 "The band ratios", model book B4, designed): the band ratios become each star's parameters
+  with a prior from its measured T_eff, ln r_b ~ N(ln r_b^law(T_eff), 0.15²): the law a black body's temperature
+  derivative at the pivot wavelengths (r_BP ≈ 1.21, r_RP ≈ 0.80, flat in T_eff; `stars.band_ratios`), the scatter broad
+  on purpose (it covers our old constant 1.4 and stars off the law). The simulator draws them; the head infers
+  (ln r_BP, ln r_RP) beside θ, so importance sampling stays exact with no integral over r in the likelihood; the exact
+  likelihood takes them as arguments; the law's offset and scatter are population-level, calibrated later from the
+  pooled ratio posteriors. The M5 grid pipeline keeps the constant for now (quadrature over ln r to follow).

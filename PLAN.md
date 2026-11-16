@@ -538,10 +538,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] M10.4i **The instrument at the input** (A27, before E4): the stream subtracts its drawn drift and adds a
     residual drift (rms σ_res, an option), removes rows inside the drawn bad epochs, keeps the default preset's blends,
     outliers and unusable rows; t₀ removed from the encoder's context; each held-out shard saves its draw's instrument
-    (drift curves, residual, bad epochs, outlier rate and width); a new held-out run `m10-heldout-v1` (one-mode
-    validation and test sets).
+    (drift curves, residual, bad epochs, outlier rate and width); each star's band ratios drawn from the law in T_eff
+    with a 15 % scatter (`stars.band_ratios`, A27) instead of the constant, and stored with θ; the head's parameter
+    space gains (ln r_BP, ln r_RP); a new held-out run `m10-heldout-v1` (one-mode validation and test sets).
   - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
-    likelihood at arbitrary θ = (A, ν_c, Γ) on the corrected rows, with every nuisance of the default preset (band,
+    likelihood at arbitrary θ = (A, ν_c, Γ) and band ratios (r_BP, r_RP) on the corrected rows, with every nuisance of the default preset (band,
     FoV and blend columns; the outlier mixture; the residual drift), the nested template at s = 0, batched over stars
     and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
     coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
@@ -785,6 +786,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4, design (lab notebook A27 "The instrument under an amortized network", decision accepted; open questions renumbered A28; model book B12 "The instrument, learned from the data", designed): instrument terms correct the network's input (drift subtracted, error scale and jitter folded into σ, bad-epoch rows removed), never a retraining; training with a residual drift and no t₀ in the context; on DR4 the drift learned by EM over the instrument on a random subsample (robust common-mode start; network posteriors weighted by the exact likelihood; the drift as one Gaussian solve), jointly with Λ. M10.4i added (the stream and held-out sets), M10.4h and E6 extended | (this commit) |
 | 2026-11-16 | M10.4, A27 "How many stars, and which": the loop's subsample sized (10⁴ against noise, 10⁵–10⁶ against the giants' slow variability), its cost per iteration (network + IS ~1 A100-h at 10⁵; the exact pipeline ~200, used once at 10⁴ as a check); the drift preferably from quiet stars by one exact solve, selected without a network (CMD and flags, the drift-free FoV difference, the exact constant model in the loop); A18's bad-epoch flag token superseded by removing those rows; E6 extended | (this commit) |
 | 2026-11-16 | Study 28 planned (lab notebook A27): how much our signal model adds to the drift's calibration over quiet stars alone; each star's Fisher information on the drift against a quiet twin, with and without its signal model, by period, ν_c, amplitude and colour; then the attainable error with DR4's counts | (this commit) |
+| 2026-11-16 | M10.4, decision (A27 "The band ratios", model book B4 designed): band ratios become each star's parameters with a prior from its measured T_eff (black-body law at the pivot wavelengths, r_BP ≈ 1.21, r_RP ≈ 0.80; log-normal scatter 0.15, conservative); simulator draws them, the head infers them beside θ, the exact likelihood takes them; `stars.band_ratios` (law and draws); M10.4i and M10.4h extended; the M5 grid pipeline keeps the constant for now | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
