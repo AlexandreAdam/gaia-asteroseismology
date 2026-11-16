@@ -42,7 +42,9 @@ narrowest posterior to be represented, $\tilde\sigma_{\min}=w_{\min}/10$ (the he
 blurred by $\tilde\sigma_{\min}$, a 1\% excess variance), and the largest above the prior's diameter, $2\sqrt d$ in $\phi$
 (Song \& Ermon 2020), or $\lambda_{\min}\lesssim-3$. The other SDEs take these through $\epsilon$ and $T$.
 
-\section{The energy}\label{sec:b11_energy}
+\section{The head and its preconditioning}\label{sec:b11_energy}
+The preconditioning is written first as an energy, where it is clearest; the head used is a score network with the same
+preconditioning and body (below, ``The head used''), chosen by study 24.
 The head is a scalar energy whose negative gradient is the score of the blurred posterior,
 \[
 E(x,t,z)=\frac{\|x\|^2}{2s_t^2}+\frac{\sigma_d\,h(x/s_t,\,c)}{\sigma_t},\qquad s(x,t,z)=-\nabla_xE\approx\nabla_x\log q_t(x\mid z),
@@ -66,13 +68,16 @@ GELU (smooth, so that $\nabla_xE$ is), added back; a layer norm and a linear map
 Width \tdHeadWidth, 4 blocks: \tdHeadParams\,M parameters. The population parameters could join the condition, but the
 design does not need them (Chapter~\ref{ch:b12_catalogue}).
 
-\paragraph{Or a score network} (\code{parameterization="score"}, \code{ScoreHead}): the same body and preconditioning,
-the last layer giving the vector $s=-x/s_t^2-\sigma_dF(x/s_t,c)/(s_t\sigma_t)$, $F$ zero at initialization, so that it too starts
-as the reference Gaussian. It is about half the cost per step (no backward pass for the score), has no energy, and shares
-everything else: the loss, the samplers, and the density through the trace of $\nabla_xs$, which for the energy is minus
-the trace of its Hessian. Which head gives the better density per unit of compute is study 24's question \designed.
+\paragraph{The head used: a score network} (\code{parameterization="score"}, \code{ScoreHead}, the default) \built: the
+same body and preconditioning, the last layer giving the vector $s=-x/s_t^2-\sigma_dF(x/s_t,c)/(s_t\sigma_t)$, $F$ zero at
+initialization, so that it too starts as the reference Gaussian. It has no energy, and shares everything else: the loss,
+the samplers, and the density through the trace of $\nabla_xs$, which for the energy is minus the trace of its Hessian.
+Study 24 chose it (lab notebook, Chapter~\ref{A-ch:a24_scaling}): on the cosine SDE, at a posterior width of
+$10^{-3}$, importance sampling with its density keeps \scResultCosineScoreEff\ of the samples, against
+\scResultCosineEnergyEff\ for the energy, at \scResultCosineScoreMs\ against \scResultCosineEnergyMs\,ms a step. The
+energy stays in the code as an option.
 
-\paragraph{What an energy gives over a score network:} a score that is a gradient by construction, so a sum of scores is
+\paragraph{What an energy would give} (not used, kept for reference): a score that is a gradient by construction, so a sum of scores is
 the score of a product of densities; $-E=\log q_t+C(t,z)$, density values up to a constant in one forward pass (a score
 network needs a whole ODE integration per value), which makes Metropolis--Hastings corrections and annealing affordable
 (Chapter~\ref{ch:b12_catalogue}); and Tweedie's bound below, which only an energy can be held to. It costs two to three
@@ -94,9 +99,10 @@ uniformly in $\log\sigma$: the balance between low and high noise is set by how 
 the data scale against above it. This is what narrow posteriors need: at width $10^{-3}$, drawing $\lambda$ uniformly
 raises the efficiency from about a tenth to about a half (lab notebook, Chapter~\ref{A-ch:a21_diffusion}). The noise
 level is drawn uniformly in $\lambda$ \built, not from EDM's log-normal ($\ln\tilde\sigma\sim\mathcal N(-1.2,1.2^2)$, which
-draws below $\tilde\sigma=10^{-3}$ about once in $10^6$ and so would never train the low-noise end). The SDE, cosine or
-VE (EDM's is VE, and every linear SDE is VE in $\tilde x$ with this preconditioning), is study 24's \designed\ (the
-code's default SDE is still VP).
+draws below $\tilde\sigma=10^{-3}$ about once in $10^6$ and so would never train the low-noise end). The SDE is the cosine
+schedule, its smallest noise at $\sigma(\epsilon)=10^{-5}$ \built: in study 24 it beat VE (EDM's, and every linear SDE is VE in
+$\tilde x$ with this preconditioning) for the score network, \scResultCosineScoreEff\ against \scResultVeScoreEff\ at
+$10^{-3}$.
 
 \paragraph{Sharpness: no Lipschitz constant to choose.} Every blurred density has no peak narrower than
 $\tilde\sigma$; Tweedie's formula makes this exact,
@@ -116,11 +122,12 @@ the same identity, both using the Hessian of $E$ that the density already comput
 \]
 which trains the divergence the density integrates (first-order matching alone does not control the ODE's likelihood),
 with $\alpha$ the one weight to tune (of order one, both residuals being dimensionless); and a hinge on violations of
-$\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it. Both are in the code \built, as \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}, zero by
-default; their weights are chosen by the scaling run (lab notebook, Chapter~\ref{A-ch:a24_scaling}) \designed.
+$\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it. Both are in the code \built, as \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}, and both are off:
+in study 24 the second-order term left the score network's density unchanged (\scResultCosineScoreSecondEff\ against
+\scResultCosineScoreEff\ at $10^{-3}$) at twice the cost a step (lab notebook, Chapter~\ref{A-ch:a24_scaling}).
 
 \paragraph{The training configuration} is fixed (2026-11-16): EDM's (Karras et~al.\ 2022), with a standard architecture,
-except for the noise draw; nothing in it is tuned per run but the weight $\alpha$ of the second-order term
+except for the noise draw; nothing in it is tuned per run
 (Table~\ref{tab:b11_training}; \code{amortized.\allowbreak{}trainer}). A constant learning rate suits long runs: the moving
 average does what a decay would, and a run can be stopped, resumed or extended at any step.
 
@@ -145,7 +152,8 @@ moving average & power law, $\sigma_{\rm rel}=0.05$ & Karras et~al.\ 2024; never
 post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 5000 steps (2.5\% of $2\times10^5$) & any width chosen after training, by constrained least squares on the snapshots' profiles \built \\
 steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
 dropout, precision & none, float32 & the training data never repeats \built \\
-tuned per run & the second-order weight $\alpha$ & study 24 \designed \\
+second-order term & off ($\alpha=0$) & no gain in study 24, twice the cost a step \built \\
+head and SDE & score network, cosine, $\sigma(\epsilon)=10^{-5}$ & study 24 \built \\
 \bottomrule
 \end{tabularx}
 \end{table}

@@ -1,0 +1,16 @@
+\begin{tabular}{l l r r r r r r r}
+\toprule
+& & & \multicolumn{5}{c}{width $10^{-3}$} & \\
+\cmidrule(lr){4-8}
+SDE & head & ms/step & $\varepsilon$ & density & tails & $\hat k$ & population & Tweedie \\
+\midrule
+cosine & score & 2.7 & 0.91 & 0.32 & 34.24 & 0.12 & 0.00089 & 36.9\% \\
+cosine & score, 2nd order & 5.0 & 0.91 & 0.33 & 34.01 & 0.21 & 0.0016 & 35.3\% \\
+cosine & energy & 3.0 & 0.44 & 1.01 & 34.28 & 0.39 & 0.006 & 40.1\% \\
+cosine & energy, 2nd order & 11.4 & 0.15 & 4.02 & 36.61 & 0.72 & 0.0062 & 43.9\% \\
+ve & score & 2.7 & 0.64 & 0.55 & 34.73 & 0.02 & 0.0022 & 25.8\% \\
+ve & score, 2nd order & 5.1 & 0.66 & 0.52 & 34.59 & -0.22 & 0.0044 & 25.2\% \\
+ve & energy & 3.0 & 0.56 & 0.77 & 33.85 & 0.21 & 0.0016 & 31.0\% \\
+ve & energy, 2nd order & 11.5 & 0.75 & 0.43 & 33.99 & 0.46 & 0.012 & 30.5\% \\
+\bottomrule
+\end{tabular}

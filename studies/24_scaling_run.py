@@ -241,6 +241,18 @@ def _numbers(rows, support):
            "scResultBest": f"{best['sde']}, {label(best)}",
            "scResultBestDensityError": f"{best['density_error'][milli(best)]:.2f}",
            "scResultMsPerStepMax": f"{1e3 * max(r['seconds_per_step'] for r in rows):.1f}"}
+    for r in rows:                     # per configuration, at width 10⁻³ (and the efficiency at 10^-3.5)
+        tag = ("Cosine" if r["sde"] == "cosine" else "Ve") + r["parameterization"].capitalize() + \
+            ("Second" if r["alpha"] else "")
+        j, k = milli(r), int(np.argmin(np.abs(r["widths"] + 3.5)))
+        num.update({f"scResult{tag}Ms": f"{1e3 * r['seconds_per_step']:.1f}",
+                    f"scResult{tag}Eff": f"{r['efficiency'][j]:.2f}",
+                    f"scResult{tag}EffNarrow": f"{r['efficiency'][k]:.2f}",
+                    f"scResult{tag}Density": f"{r['density_error'][j]:.2f}",
+                    f"scResult{tag}Tail": f"{r['tail_error'][j]:.0f}",
+                    f"scResult{tag}KHat": f"{r['k_hat'][j]:.2f}",
+                    f"scResult{tag}Population": f"{r['population_importance'][j]:.2g}",
+                    f"scResult{tag}Tweedie": f"{100 * r['tweedie']:.0f}"})
     support.replace_numbers("scResult", num)
 
 

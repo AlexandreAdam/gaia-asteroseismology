@@ -116,3 +116,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   per-star pilot with the exact likelihood (A22: ε, k̂) sends stars to more importance samples or the exact tier.
   Coverage in information is defined without the population model (every decade of posterior width). Metrics are
   reported by sampling regime. `max_rows` stays 1024.
+- 2026-11-16 (accepted; lab notebook A24): the head is a score network on the cosine SDE (σ(ε) = 10⁻⁵), without the
+  second-order term or the hinge; study 24 measured it best and cheapest at the population's resolution (IS efficiency
+  0.91 at width 10⁻³ against 0.44 for the energy). The energy stays in the code, unused. These are the code's defaults.

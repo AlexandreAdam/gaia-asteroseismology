@@ -1,7 +1,8 @@
-\chapter{The benchmark of the head: score network or energy? (study 24, planned: v0 and v1)}\label{ch:a24_scaling}
+\chapter{The benchmark of the head: score network or energy? (study 24)}\label{ch:a24_scaling}
 
-A plan, written before the run: the question, the design, what is measured, how the answer becomes decisions, what is
-built, and what it costs. Results will be added when the run is done. First planned as a scaling run (how narrow can the
+The plan, written before the run (the question, the design, what is measured, how the answer becomes decisions, what is
+built, what it costs), then the results of \texttt{scaling-v1} and the decisions: the head is a score network on the
+cosine SDE, without the second-order term. First planned as a scaling run (how narrow can the
 head go?), it was reframed the same day by the necessity analysis of Chapter~\ref{ch:a25_necessity}: what the population
 needs from the head is an accurate normalized density at a resolution of about $10^{-3}$, and the head's quality decides
 the compute of the debiasing, not its correctness.
@@ -146,6 +147,73 @@ network). v1 is the run the decisions rest on; v0, run first, says how much the 
 results. Each run now saves its averaged head at every checkpoint (\code{amortized.\allowbreak{}checkpoints}), no
 post-hoc snapshots (they would be about 11\,GB): on ceph about 1.0\,GB in about 75 files (per run, four heads of 17\,MB and the last training state, 52\,MB). Same resources as v0: one
 A100, one CPU and 8\,GB a task, 5\,h; 40 GPU-hours and 40 CPU-hours at worst, about 15 expected.
+
+\section{Results}\label{sec:a24_results}
+\emph{2026-11-16.} \texttt{scaling-v0}, submitted from the laptop, never ran: every task died at activation (the job script
+could not load the module system; autoslurm's report of 2026-11-16), so v1 is the only run. Its eight trainings finished
+within the hour: a step took \scResultCosineScoreMs\ to \scResultMsPerStepMax\,ms on an A100, not the 66\,ms the smoke run
+measured, which was spent on a float64 leak in the loss, since fixed. Table~\ref{tab:a24_results} gives every
+configuration at a posterior width of $10^{-3}$, the population's resolution; Figure~\ref{fig:a24_widths} the main
+measures against width.
+
+\begin{table}[ht]
+\centering\small
+\caption{Study 24 (\texttt{scaling-v1}), after $2\times10^5$ steps, at a posterior width of $10^{-3}$ (median over the four
+kinds): training milliseconds a step on an A100; the efficiency $\varepsilon$ of importance sampling with the head's
+density at 1000 samples; the density error (the spread of $\log q-\log p$ at exact points) and in the tails (points twice
+as far out), in nats; Pareto $\hat k$; the population error (importance sampling with the exact target, in units of the
+exact gradients' spread, $\tau=0.01$); and the share of noised points violating Tweedie's bound.}
+\label{tab:a24_results}
+\input{../tables/scaling_run.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{x01_benchmark_widths.pdf}
+\caption{Study 24: efficiency, density error and population error against the posterior's width. Solid: the cosine SDE;
+dashed: VE. Colours: the head and the loss.}
+\label{fig:a24_widths}
+\end{figure}
+
+\paragraph{The score network on the cosine SDE is best, and cheapest.} At $10^{-3}$ it keeps \scResultCosineScoreEff\ of
+its importance samples, with a density error of \scResultCosineScoreDensity\,nat, $\hat k=\scResultCosineScoreKHat$ and
+the smallest population error, \scResultCosineScorePopulation, at \scResultCosineScoreMs\,ms a step. On the same SDE the
+energy keeps \scResultCosineEnergyEff\ (density error \scResultCosineEnergyDensity\,nat) at
+\scResultCosineEnergyMs\,ms; it is behind at every width below $10^{-1}$.
+\paragraph{The second-order term buys nothing.} For the score network it leaves the efficiency at
+\scResultCosineScoreSecondEff\ and the density error at \scResultCosineScoreSecondDensity\,nat, raises the population error to
+\scResultCosineScoreSecondPopulation, and doubles the step (\scResultCosineScoreSecondMs\,ms). For the energy on the cosine
+SDE it is harmful: efficiency \scResultCosineEnergySecondEff, density error \scResultCosineEnergySecondDensity\,nat. Only for
+the energy on VE does it help (\scResultVeEnergySecondEff\ against \scResultVeEnergyEff), still below the cosine score
+network. Training the divergence directly, the argument for it (A22), did not show in the density.
+\paragraph{Cosine beats VE} for the score network, \scResultCosineScoreEff\ against \scResultVeScoreEff\ at $10^{-3}$.
+\paragraph{The narrow end.} Every head falls off below $10^{-3}$: at $10^{-3.5}$ the cosine score network keeps
+\scResultCosineScoreEffNarrow. That is the resolution limit as designed: the population needs about $10^{-3}$
+(Chapter~\ref{ch:a25_necessity}), and narrower stars go to the exact side by the per-star pilot (A26).
+\paragraph{Where the errors are} (Figure~\ref{fig:a24_levels}): the score and divergence errors peak at intermediate noise
+($\lambda\approx2$--4) and fall towards the data and towards the prior; every head shares the shape, the energies'
+errors several times higher at the peak.
+\paragraph{Two measures that do not discriminate.} The density in the tails is off by about \scResultCosineScoreTail\,nat for
+every head: points twice as far out as the exact samples fall where no training sample reaches. It matters for the
+reverse estimator at faint stars, not for importance sampling. Tweedie's bound is violated at \scResultVeScoreTweedie--\scResultCosineEnergySecondTweedie\% of the noised points by every head, the hinge included, so holding the
+head to it does not track the density's quality.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\textwidth]{x02_benchmark_levels.pdf}
+\caption{Study 24: the score and divergence errors against the noise level $\lambda$ (Gaussian and alias members, whose
+noised marginal is known), the data to the right.}
+\label{fig:a24_levels}
+\end{figure}
+
+\section{Decisions}\label{sec:a24_decisions}
+\begin{decision}{the head (2026-11-16, accepted)}
+The head is a score network (\code{ScoreHead}) on the cosine SDE, its smallest noise at $\sigma(\epsilon)=10^{-5}$, trained
+without the second-order Tweedie term and the hinge ($\alpha=\eta=0$); these are the code's defaults and the model
+book's (Table~\ref{M-tab:b11_training}). The energy stays as an option, not used. \emph{Why:} on the benchmark, at the
+population's resolution, the score network on the cosine SDE gives the most accurate density and the smallest error on the
+population term, at the lowest cost a step; the second-order term changes nothing for it at twice the cost.
+\end{decision}
 
 \section{What it does not test}\label{sec:a24_limits}
 Three dimensions and exact summaries $z$: the real head infers five parameters from the encoder's summary, whose error

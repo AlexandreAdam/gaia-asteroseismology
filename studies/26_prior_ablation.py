@@ -13,7 +13,8 @@ prior is the same likelihood with other masses (``validation.prior_ablation``):
             prior is. Reads one shard's likelihood file (~110 MB) and E3's truth; writes one small JSON.
   summary   gathers them into ablation.npz (``prior-ablation-summary``): what is fetched.
 
-Figures z01 (estimated against true νmax: the three priors and the periodogram) and z02 (νmax right, and the median
+Figures z01 (at a glance: estimated against true νmax for the periodogram, GP + broad prior and GP + the
+correct prior, and their PP plots) and z02 (νmax right, and the median
 log error, against signal-to-noise; PP plots of νmax), the table ``notes/tables/prior_ablation.tex`` and the numbers
 ``pab…``. The periodogram's column comes from study 21's cache (``data/naive_comparison.pkl``), if present.
 
@@ -33,6 +34,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import norm
 
 from gaia_asteroseismology.tasks import Run, Stage
 
@@ -44,7 +46,7 @@ SUMMARY = {"cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}
 RECOVERED_DEX = 0.05                                   # as study 21
 SNR_EDGES = np.array([0, 0.25, 0.5, 1, 2, 4, 8, 16, np.inf])
 GROUPS = (("all", 0.0, np.inf), ("below 0.5", 0.0, 0.5), ("0.5 to 2", 0.5, 2.0), ("above 2", 2.0, np.inf))
-COLUMNS = (("population", "population prior (E3)"), ("lognormal", "0.3 dex prior"), ("broad", "broad prior"),
+COLUMNS = (("population", "GP + correct prior"), ("lognormal", "GP + 0.3 dex prior"), ("broad", "GP + broad prior"),
            ("naive", "periodogram"))
 
 
@@ -79,12 +81,18 @@ def load(summary_dir, support=None) -> dict:
         d = {k: f[k] for k in f.files}
     d["snr"] = d["amplitude"] / np.array([float(relative_error(per_transit_error(g))) for g in d["G"]])
     d["naive_numax"] = np.full(d["source_id"].size, np.nan)
+    d["naive_u_numax"] = np.full(d["source_id"].size, np.nan)
     cache = None if support is None else support.DATA / "naive_comparison.pkl"
     if cache is not None and cache.exists():
         naive = pickle.loads(cache.read_bytes())
         pos = {int(s): i for i, s in enumerate(naive["source_id"])}
         d["naive_numax"] = np.array([naive["frequency"][pos[int(s)]] if int(s) in pos else np.nan
                                      for s in d["source_id"]])
+        idx = [pos.get(int(s)) for s in d["source_id"]]
+        dchi2 = np.array([naive["dchi2"][i] if i is not None else np.nan for i in idx])
+        T = np.array([naive["T"][i] if i is not None else np.nan for i in idx])
+        sigma = np.sqrt(6) / (np.pi * T * np.sqrt(2 * np.maximum(dchi2, 1e-12)))     # study 21's formal error
+        d["naive_u_numax"] = norm.cdf((d["true_numax"] - d["naive_numax"]) / sigma)
     for prior, _ in COLUMNS[:3]:
         d[f"{prior}_numax_median"] = d[f"{prior}_numax"][:, 0]
     d["naive_numax_median"] = d["naive_numax"]
@@ -113,30 +121,51 @@ def summarize(d) -> dict:
     return out
 
 
+BIG = {"font.size": 18, "axes.labelsize": 20, "axes.titlesize": 21, "xtick.labelsize": 16, "ytick.labelsize": 16,
+       "legend.fontsize": 16}
+COMPARE = (("naive", "Periodogram"), ("broad", "GP + broad prior"), ("population", "GP + correct prior"))
+
+
 def figure_truth(d, s, support):
+    """At a glance: estimated against true νmax for the periodogram, the GP with a broad prior and the GP with the
+    correct (population) prior, side by side, and their PP plots."""
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.conventions import per_day_to_microhertz
     to_uhz = per_day_to_microhertz(1.0)
-    cols = [c for c in COLUMNS if (c[0], "all") in s]
-    fig, axes = plt.subplots(1, len(cols), figsize=(5.2 * len(cols), 5.6), sharex=True, sharey=True)
-    t = d["true_numax"] * to_uhz
-    lim = np.array([t.min() / 2, t.max() * 2])
-    for ax, (column, label) in zip(np.atleast_1d(axes), cols, strict=True):
-        e = d[f"{column}_numax_median"] * to_uhz
-        color = support.COLORS[3] if column == "naive" else support.COLORS[0]
-        ax.scatter(t, np.clip(e, *lim), s=3, alpha=0.35, color=color, rasterized=True)
-        ax.plot(lim, lim, color="k", lw=1)
-        for f in (10**RECOVERED_DEX, 10**-RECOVERED_DEX):
-            ax.plot(lim, lim * f, color="k", lw=0.7, ls="--")
-        ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=label)
-        ax.text(0.04, 0.95, f"{100 * s[column, 'all']['right']:.0f}% within {RECOVERED_DEX} dex",
-                transform=ax.transAxes, va="top", fontsize=15)
-        ax.set_xlabel(r"true $\nu_{\max}$ [$\mu$Hz]")
-    np.atleast_1d(axes)[0].set_ylabel(r"estimated $\nu_{\max}$ [$\mu$Hz]")
-    fig.tight_layout()
-    fig.savefig(support.FIGURES / "z01_prior_ablation_truth.pdf")
-    plt.close(fig)
+    cols = [c for c in COMPARE if (c[0], "all") in s]
+    colors = {"naive": support.COLORS[3], "broad": support.COLORS[2], "population": support.COLORS[0]}
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, len(cols) + 1, figsize=(6.2 * (len(cols) + 1), 6.4))
+        t = d["true_numax"] * to_uhz
+        lim = np.array([t.min() / 2, t.max() * 2])
+        for k, (ax, (column, label)) in enumerate(zip(axes, cols, strict=False)):
+            e = d[f"{column}_numax_median"] * to_uhz
+            ax.scatter(t, np.clip(e, *lim), s=3, alpha=0.35, color=colors[column], rasterized=True)
+            ax.plot(lim, lim, color="k", lw=1.2)
+            for f in (10**RECOVERED_DEX, 10**-RECOVERED_DEX):
+                ax.plot(lim, lim * f, color="k", lw=0.8, ls="--")
+            ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, title=label)
+            ax.text(0.04, 0.95, rf"{100 * s[column, 'all']['right']:.0f}\% within {RECOVERED_DEX} dex",
+                    transform=ax.transAxes, va="top")
+            ax.set_xlabel(r"true $\nu_{\max}$ [$\mu$Hz]")
+            if k == 0:
+                ax.set_ylabel(r"estimated $\nu_{\max}$ [$\mu$Hz]")
+        ax = axes[-1]
+        grid = np.linspace(0, 1, 201)
+        for column, label in cols:
+            u = d[f"{column}_u_numax"]
+            u = np.sort(u[np.isfinite(u)])
+            ax.plot(grid, np.searchsorted(u, grid, side="right") / max(u.size, 1), color=colors[column], lw=3,
+                    label=label)
+        ax.plot([0, 1], [0, 1], color="k", lw=1.2, ls="--", label="calibrated")
+        ax.set(xlim=(0, 1), ylim=(0, 1), title=r"PP plot of $\nu_{\max}$", xlabel="posterior quantile level",
+               ylabel="fraction of stars with the truth below it")
+        ax.set_aspect("equal")
+        ax.legend(frameon=False, loc="upper left")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "z01_prior_ablation_truth.pdf")
+        plt.close(fig)
 
 
 def figure_snr(d, s, support):
@@ -195,6 +224,9 @@ def numbers(d, s, support) -> dict:
     grp = {"all": "", "below 0.5": "Low", "0.5 to 2": "Mid", "above 2": "High"}
     num = {"pabStars": str(d["source_id"].size),
            "pabGridDex": f"{np.median(np.diff(d['log10_numax_range'], axis=1)) / 2:.1f}"}
+    if ("naive", "all") in s:
+        num["pabGainModel"] = f"{100 * (s['broad', 'all']['right'] - s['naive', 'all']['right']):.0f}"
+        num["pabGainPrior"] = f"{100 * (s['population', 'all']['right'] - s['broad', 'all']['right']):.0f}"
     for (column, name), r in s.items():
         num[f"pabRight{tag[column]}{grp[name]}"] = f"{100 * r['right']:.0f}"
         num[f"pabBias{tag[column]}{grp[name]}"] = f"{r['bias']:+.2f}"

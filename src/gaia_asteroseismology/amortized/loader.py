@@ -41,7 +41,6 @@ import numpy as np
 
 from .stream import PAD_LADDER, buckets, draw_stars, pack, stream_rng, tokens
 
-
 WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its workers are alive
 
 

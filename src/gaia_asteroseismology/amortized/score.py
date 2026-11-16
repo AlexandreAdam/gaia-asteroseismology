@@ -9,10 +9,11 @@ so −E is log q_t up to a constant in x, and the score is a gradient by constru
 the population posterior is sampled by passing the samplers an extra score (``extra_score``), e.g. the change of
 prior −∇ log π_train + ∇ log p_Λ (A18), which is exact at t = 0 and an approximation at t > 0.
 
-**A score network instead** (``parameterization="score"``, ``ScoreHead``): the same body and preconditioning with a
+**A score network, the default** (``parameterization="score"``, ``ScoreHead``; study 24, lab notebook A24): the same body and preconditioning with a
 vector output, s = −x/s_t² − σ_d F(x/s_t, c)/(s_t σ_t), F zero at initialization; it is cheaper per evaluation (no backward
 pass) and has no energy. Everything else (loss, samplers, density through the trace of ∇ₓs) is shared; ``build_head``
-picks the class. Which gives the better density per unit of compute is study 24's question (lab notebook A24).
+picks the class. Study 24 chose it: on the cosine SDE it gives the more accurate density at a tenth of
+the width and about the same cost per step; the energy (``parameterization="energy"``) remains available.
 
 **The energy** is built around the reference marginal N(0, s_t² I) of the SDE (``sde.SDE.scale``),
 
@@ -104,11 +105,14 @@ import jax
 import jax.numpy as jnp
 
 from .parameters import ONE_MODE
-from .sde import SDE, VP
+from .sde import SDE, Cosine
 
 F32 = jnp.float32
 GRIDS = ("time", "log_snr")
 LOSS_WEIGHTINGS = ("edm", "epsilon")
+# The default SDE (study 24, 2026-11-16): the cosine schedule, ε chosen so that its smallest noise is σ(ε) = 10⁻⁵, as
+# ``benchmarks.matched("cosine", 1e-5)`` finds it.
+COSINE_EPSILON = 2.5735863440346043e-09
 PARAMETERIZATIONS = ("energy", "score")
 
 
@@ -117,7 +121,7 @@ class HeadConfig:
     """What the head infers, its diffusion and its size (module docstring)."""
 
     parameters: tuple = ONE_MODE
-    sde: SDE = field(default_factory=VP)
+    sde: SDE = field(default_factory=lambda: Cosine(epsilon=COSINE_EPSILON))
     width: int = 256
     blocks: int = 4
     mlp_ratio: int = 2
@@ -127,7 +131,7 @@ class HeadConfig:
     conditioning: str = "log_snr"
     second_order_weight: float = 0.0
     tweedie_weight: float = 0.0
-    parameterization: str = "energy"
+    parameterization: str = "score"
     loss_weighting: str = "edm"
 
     def __post_init__(self):

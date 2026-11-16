@@ -1,4 +1,4 @@
-\chapter{The hierarchical model against the periodogram on $10^4$ stars (E3, study 21)}\label{ch:a20_e3}
+\chapter{The hierarchical model against the periodogram on $10^4$ stars (E3, studies 21 and 26)}\label{ch:a20_e3}
 
 Two methods on the same \eThreeStars\ simulated stars with Gaia DR4's sampling: the hierarchical model, whose per-star
 step ran on the cluster as run E3 (\code{studies/\allowbreak{}e3\_mixture\_10k.py}; PLAN M10.2), and the field's default
@@ -205,6 +205,63 @@ where the hierarchical model's contain it for \naiveHierCoverNumax\% and \naiveH
 
 \paragraph{On the sky,} the hierarchical model's recovery is high everywhere and the periodogram's low everywhere
 (Figure~\ref{fig:a20_naive_sky}); neither has a clear pattern at this number of stars per cell.
+
+\section{The model or the prior? (study 26)}\label{sec:a20_ablation}
+\emph{2026-11-16.} The hierarchical model had two advantages over the periodogram here: a correct model (the template,
+with the noise and the band and field-of-view offsets the set was drawn with) and the true population prior. Which made
+the difference? The periodogram's side branches turned out to be the radial modes one $\Delta\nu$ from $\nu_{\max}$, and
+its cloud at high $\nu_{\max}$ noise peaks, neither an alias; both are the model's business, not the prior's. To separate
+the two, E3's stored likelihood grids were reweighted under other $\nu_{\max}$ priors, with no likelihood recomputed
+(\code{validation.\allowbreak{}prior\_ablation}; run \texttt{e3-prior-ablation}): a cell's prior mass is the population's
+density of $\log\nu_{\max}$ times the cell's width and the other parameters' masses, so the density can be swapped. Three
+priors: the population prior E3 used, given each star's $L$ and $T_{\rm eff}$ (``correct''); flat in $\log\nu_{\max}$ over
+the grid, about $\pm$\pabGridDex\,dex around the predicted $\nu_{\max}$ (``broad'': the model alone); and a log-normal of
+0.3\,dex at the population's centre. The amplitude's prior and the class masses, inside the stored likelihood, stay the
+population's.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{z01_prior_ablation_truth.pdf}
+\caption{Study 26, the \pabStars\ true solar-like stars of E3: estimated (posterior median) against true $\nu_{\max}$ for the
+periodogram, the GP model with a broad prior, and the GP model with the correct population prior; dashed, $\pm0.05$\,dex.
+Right: the PP plot of $\nu_{\max}$, the fraction of stars whose true $\nu_{\max}$ lies below each quantile level of their
+posterior (the periodogram's from its formal error); a calibrated method follows the diagonal.}
+\label{fig:a20_ablation}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\caption{Study 26: $\nu_{\max}$ within 0.05\,dex, the median log error with its 16--84\% range, and the share of estimates
+one $\Delta\nu$ from the truth, by signal-to-noise per transit.}
+\label{tab:a20_ablation}
+\resizebox{\textwidth}{!}{\input{../tables/prior_ablation.tex}}
+\end{table}
+
+\paragraph{The model does most of the work} (Figure~\ref{fig:a20_ablation}, Table~\ref{tab:a20_ablation}). Over all stars
+$\nu_{\max}$ is right for \pabRightNaive\% with the periodogram, \pabRightBroad\% with the GP model and a broad prior, and
+\pabRightPopulation\% with the correct prior: of the gap between the periodogram and E3, the model gives
+\pabGainModel\ points and the prior \pabGainPrior. Where the data say something,
+the prior is almost irrelevant: above a signal-to-noise of 2 per transit, \pabRightBroadHigh\% with the broad prior against
+\pabRightPopulationHigh\% with the correct one, while the periodogram reaches \pabRightNaiveHigh\%, losing
+\pabSideNaiveHigh\% of those stars to a neighbouring radial mode (the template: \pabSideBroadHigh\%).
+
+\paragraph{The prior earns its keep where the data say little.} Below 0.5 per transit the GP model with a broad prior is
+barely better than the periodogram (\pabRightBroadLow\% against \pabRightNaiveLow\%) and biased, a median error of
+\pabBiasBroadLow\,dex: with nothing in the data the posterior spreads over the grid and leans towards high $\nu_{\max}$. The
+correct prior holds those stars at \pabRightPopulationLow\% without bias; a 0.3\,dex prior at the right centre recovers
+part of it (\pabRightLognormalLow\%). In the middle (0.5 to 2), \pabRightNaiveMid, \pabRightBroadMid\ and
+\pabRightPopulationMid\%: the model first, the prior after.
+
+\paragraph{Calibration.} With the correct prior the posteriors are calibrated (the PP plot on the diagonal); with the broad
+one they are slightly skewed, as they must be when the truths were drawn from a population the prior ignores. The
+periodogram's formal errors are far too small: nearly every true $\nu_{\max}$ lies at its posterior's 0 or 100\% level.
+
+\paragraph{What it means.} On simulated stars, where the model is right, correctness of the model removes the bias and
+the side-mode confusion wherever there is signal; the population prior then matters for the faint stars, which are many.
+For the amortized pipeline this is the expected division of labour: the network's catalogue, trained under a broad prior,
+is the ``broad'' column (unbiased where there is signal, uninformative where there is none), and the population fit
+supplies the prior. On real stars the model may be wrong for some, and A6 showed how bias then appears; this ablation
+says nothing about that.
 
 \section{Discussion}\label{sec:a20_discussion}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
