@@ -1,0 +1,151 @@
+\chapter{The training stream, and which light curves the amortization is for (study 25)}\label{ch:a26_stream}
+
+What the network trains on, shown: the prior it is drawn from, what its light curves look like, and how Gaia's
+scanning law shapes the mix of light curves it sees. Raised by the last point: the stream draws sky positions as the
+sky gives them, so the network sees the scanning law's common light curves far more often than its rare, long ones,
+which are among the most informative. Here the problem is stated, measured, and options are proposed. Nothing is
+decided yet.
+
+\section{Why}\label{sec:a26_why}
+\emph{2026-11-16.} The stream (\code{amortized.\allowbreak{}stream}, \code{amortized.\allowbreak{}loader}; built for
+M10.3, Chapter~\ref{ch:a19_training}) is about to feed the trainer for the first real training run (E4). Three questions
+first:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item What exactly is drawn, and from what ranges?
+\item What does a training light curve look like?
+\item Does the mix of light curves serve what the amortization is for?
+\end{itemize}
+The parameters are drawn from a deliberately broad prior, so that the network is accurate wherever a star may lie
+rather than only where stars are common. The sampling of the light curves (how many epochs, how they are spaced) was
+left as the sky gives it.
+
+\section{What is drawn}\label{sec:a26_prior}
+One training star is drawn in seven steps:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item a sky position from the epoch library's train split, uniformly over its positions, which are uniform on the sky;
+\item that position's DR4 transits, each lost with probability $\ell$;
+\item a mean magnitude;
+\item the signal's parameters from the training prior (Table~\ref{tab:a26_prior});
+\item the light curve, from the nested template with the preset's noise and systematics;
+\item cleaning and conversion to relative flux, by the code that reads real files;
+\item tokens: each row's time since the first epoch, and its other features.
+\end{enumerate}
+The network's inputs are the rows and a context of \tsContext\ numbers (the start time, $G$, colour, $L$, $T_{\rm eff}$, the
+position, the number of rows). Its targets are the parameters, in the standardized coordinates of the last column.
+
+\begin{table}[ht]
+\centering\small
+\caption{The training stream's draws (study 25; \code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior},
+\code{validation.\allowbreak{}self\_challenge.\allowbreak{}ChallengeConfig},
+\code{simulation.\allowbreak{}epoch\_library}). The first five are the parameters the network infers, all independent and
+independent of the position; widths quoted in Part~II are in the coordinates of the last column, where each prior spans
+about 2.}
+\label{tab:a26_prior}
+\input{../tables/stream_prior.tex}
+\end{table}
+
+\paragraph{What the stream looks like} (Figure~\ref{fig:a26_examples}): six training stars, five with an ordinary
+clear signal ($A/\sigma\approx8$) and one far below the noise ($A/\sigma\approx0.05$). The short light curve (the
+5th percentile of length) covers the same five years as the long one (the 99th), with a quarter of the epochs. That
+difference is what the rest of this chapter is about. Many training stars look like the last panel: the
+amplitude's prior reaches $10^{-5}$, so that the network learns to return the prior when there is nothing to see.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{r01_stream_examples.pdf}
+\caption{Six stars from the training stream (study 25): relative flux in $G$, $BP$ and $RP$ against time since the
+first epoch, with the per-row errors. Titles: the number of rows, the amplitude, its ratio to the median per-row error,
+the period and the quality factor. Top: short, typical and long light curves (5th, 50th and 99th percentiles of
+length) with a clear signal. Bottom: red noise ($Q<1$), a near-coherent mode ($Q>1000$), and a signal below the noise.}
+\label{fig:a26_examples}
+\end{figure}
+
+\section{Gaia's sampling as a training distribution}\label{sec:a26_sampling}
+The number of transits depends mainly on the ecliptic latitude (Figure~\ref{fig:a26_sampling}a): a median of
+\tsTransitsEcliptic\ near the ecliptic, \tsTransitsFortyFive\ near $|\beta|=45^\circ$, where the scanning law's
+precession cone piles up its scans. Over the train split's \tsPositionsTrain\ positions the median is \tsTransitsMedian;
+the 5th, 95th and 99th percentiles are \tsTransitsPfive, \tsTransitsPninetyfive\ and \tsTransitsPninetynine, and the
+maximum is \tsTransitsMax. A star has about \tsRowsPerTransit\ rows per transit (three bands, after cleaning). Training stars
+have a median of \tsRowsMedian\ rows, \tsRowsPninetyfive\ at the 95th percentile, \tsRowsPninetynine\ at the 99th and
+\tsRowsMax\ at most (Figure~\ref{fig:a26_sampling}b). \tsFracRowsAbove\% have more than 256 rows and
+\tsFracRowsAboveFiveTwelve\% more than 512, against the encoder's limit of \tsMaxRows.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{r02_stream_sampling.pdf}
+\caption{Gaia's sampling as a training distribution (study 25). (a) Transits per position against ecliptic latitude
+(no transit loss): median and 5--95\% range. (b) Rows per training star; dashed: the 50th, 95th and 99th percentiles.
+(c) The share of training draws by transits per position: as the sky gives it (positions uniform on the sky, as the
+stream draws now), and flattened, uniform in log transits.}
+\label{fig:a26_sampling}
+\end{figure}
+
+\paragraph{Why the mix matters.} The loss is an average over the training distribution, so the network spends its
+capacity in proportion to how often each kind of input appears. A light curve at the 99th percentile of length is one
+draw in a hundred. Over the default $2\times10^5$ steps of 256 stars (\tsStarsSeen\ stars), that is still about
+\tsTailStarsSky\ stars, not few in absolute terms. But each of those stars counts for one percent of the loss's
+attention, while the information it carries is larger: at fixed amplitude and noise, a posterior narrows as
+$1/\sqrt{n}$ with the number of epochs, and the long light curves are also those with the best-resolved frequencies.
+The amortization is thus best where Gaia samples most often and least good where a star says most. For the population
+fit, that is the wrong way round. The debiasing's cost grows as $s^2/\bar F$ (Chapter~\ref{ch:a25_necessity}): an error
+$s$ costs most on stars with the most information. The same concern made the parameters' prior broad rather than
+realistic. The magnitude is already drawn uniformly in $G$ rather than from the luminosity function, for the same
+reason; the sky position is the one draw left as nature gives it.
+
+\section{Choosing the mix is free}\label{sec:a26_free}
+Which positions training draws does not change what the network should learn. The network approximates the posterior
+$p(\theta\mid x,c)$, where the rows $x$ include their times and the context $c$ includes the position. Training draws
+the position $u$ from some $q(u)$, then $\theta\sim\pi(\theta\mid u)$ and $x\sim p(x\mid\theta,u)$; the minimizer of the
+loss at each input is
+\[
+p(\theta\mid x,u)=\frac{\pi(\theta\mid u)\,p(x\mid\theta,u)}{\int\pi(\theta'\mid u)\,p(x\mid\theta',u)\,d\theta'},
+\]
+in which $q(u)$ does not appear. The position's distribution only sets where the network is accurate, like an
+importance weight on the training set. This holds today, where $\pi$ does not depend on $u$. It still holds once the
+population-synthesis prior ties the parameters to the position, provided the parameters are drawn given the position
+and the position is an input. (The magnitude's uniform draw rests on the same argument, with $G$ in the context.)
+
+\section{Options}\label{sec:a26_options}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{As the sky gives it} (now). Best on the common light curves; the tail learned from about 1\% of the draws.
+\item \textbf{Flattened in log transits.} Draw positions so that each decade of transits is equally represented
+  (Figure~\ref{fig:a26_sampling}c). The longest 1\% then make \tsTailShareFlat\% of the draws (\tsTailFactorFlat\
+  times more), and the middle half of the sky's distribution \tsBulkShareFlat\% instead of 50\%. \emph{This cannot be done
+  by reweighting the library we have}: its \tsTailPositions\ positions above the 99th percentile would be drawn over
+  and over, an effective \tsFlatEss\ positions out of \tsPositionsTrain, so the network would learn those few sampling
+  patterns rather than long light curves in general. The library itself must be built with more positions where the
+  transits are many: positions drawn with a density in ecliptic latitude that flattens the transit count, and many more
+  of them. This is cheap: the library is computed once, at \tdMsPosition\,ms a position.
+\item \textbf{Weighted by information.} Flatten further, in proportion to what a star contributes to the population
+  ($\bar F$, which grows with the number of epochs and the brightness). This is the choice that most directly serves
+  the debiasing; it needs a model of $\bar F$, which E4 will measure.
+\item \textbf{Hybrid.} Amortize up to a length cap, say the 99th percentile (about \tsRowsPninetynine\ rows), and send
+  the longer light curves to the exact sampler. About 1\% of $10^8$ stars is $10^6$ stars, too many for grids
+  (Chapter~\ref{ch:a25_necessity}: about 3000 GPU-hours a million) but affordable by importance sampling with the
+  exact likelihood, which needs a proposal: the head trained up to the cap, or a broader one. The cap also halves the
+  encoder's longest sequences (attention costs grow as the square of the length). The tail then gets the exact
+  treatment rather than a weaker amortization.
+\end{enumerate}
+The options combine: flattening (2 or 3) for every star, and the hybrid (4) as the fallback for what the network
+still serves poorly. Whatever is chosen, the held-out sets stay as the sky gives them, since they measure the
+catalogue. \textbf{Every validation metric is reported by sampling regime} (by transits, or by $|\beta|$), never only
+averaged: an average over the sky hides exactly the stars this chapter is about.
+
+\section{The stream into the trainer}\label{sec:a26_trainer}
+Built next (M10.4f): worker processes draw pools of stars and cut them into batches of similar length; the trainer
+(\code{amortized.\allowbreak{}trainer.\allowbreak{}fit}) takes them as an iterator. Padding goes to powers of two (64 to
+1024 rows), so the training step compiles at most five times. The whole posterior model (encoder, head, parameter
+space) is checkpointed and exported as one file. A time budget under the Slurm limit lets long training continue over
+resubmissions. A fixed slice of the validation set gives a validation loss at each checkpoint. A smoke run on one GPU
+measures how many stars a second the step consumes against how many a worker draws (about 2000 on the laptop): the
+one job that needs several CPUs per GPU, sized from that measurement.
+
+\section{Decisions}\label{sec:a26_decisions}
+\begin{decision}{the training stream's sky (2026-11-16, proposed)}
+Treat the sky position like the parameters: draw it for coverage, not realism. Build the training library flattened
+in log transits (option 2), with enough positions that the tail is not a few repeated patterns. Report every metric
+by sampling regime. Keep the hybrid (option 4) as the fallback for the longest light curves, decided by E4's metrics
+by length. \emph{Why:} the target posterior does not depend on how positions are drawn, so the choice costs no bias,
+and the stars Gaia samples most densely carry the most information per star, which is where the population fit is
+most sensitive to the network's errors.
+\end{decision}
