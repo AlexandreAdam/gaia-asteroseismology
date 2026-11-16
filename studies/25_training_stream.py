@@ -58,7 +58,7 @@ def prior_table():
          rf"{per_day_to_microhertz(nu_hi):.1f}\,$\mu$Hz)"),
         (r"quality $Q=\nu_c/\Gamma$", r"log-uniform", rf"{p.q_range[0]:g} to $10^{{{np.log10(p.q_range[1]):.0f}}}$"),
         (r"shape $s$", r"uniform", rf"{p.shape_range[0]:g} to {p.shape_range[1]:g}"),
-        (r"$\Delta\nu$ factor $c$", r"log-normal", rf"$\log_{{10}}c$: {mu:g} $\pm$ {sd:g}, clipped at $3\sigma$"),
+        (r"$\Delta\nu$ factor $c$", r"log-normal", rf"$\log_{{10}}c = {mu:g} \pm {sd:g}$, clipped at $3\sigma$"),
         (r"magnitude $G$", r"uniform", rf"{cfg.g_range[0]:g} to {cfg.g_range[1]:g}"),
         (r"sky position", r"uniform on the sky", r"the train split (80\%)"),
         (r"transit loss", r"per transit", rf"{100 * DEFAULT_TRANSIT_LOSS:g}\% lost"),
