@@ -29,7 +29,10 @@ ceph, shared, applied to DR4); the directory can then be deleted. The averaged w
 
 The hyperparameters of a head are flat, as in ``score_models``: ``model_architecture`` (``"posterior_head"``),
 ``summary`` (the length of z), the fields of ``HeadConfig`` except ``sde``, ``sde`` (its name in ``sde.SDES``) and the
-SDE's fields beside them.
+SDE's fields beside them. A whole posterior model (``posterior.PosteriorModel``: encoder, head and parameter space)
+has ``model_architecture`` ``"posterior_model"`` and three groups, ``encoder`` (the fields of ``EncoderConfig``),
+``head`` (the head's flat dictionary) and ``space`` (the names, centres and scales of ``ParameterSpace``).
+``model_hyperparameters`` and ``build_model`` handle both.
 
 Symbols
 -------
@@ -81,6 +84,20 @@ def head_hyperparameters(head) -> dict:
             "sde": SDE_NAMES[type(sde)], **dataclasses.asdict(sde)}
 
 
+def posterior_hyperparameters(model) -> dict:
+    """The dictionary that rebuilds a ``PosteriorModel`` (module docstring)."""
+    space = model.space
+    return {"model_architecture": "posterior_model", "encoder": dataclasses.asdict(model.encoder.config),
+            "head": head_hyperparameters(model.head),
+            "space": {"names": list(space.names), "centres": list(space.centres), "scales": list(space.scales)}}
+
+
+def model_hyperparameters(model) -> dict:
+    """The hyperparameters of a head or of a whole posterior model."""
+    from .posterior import PosteriorModel
+    return posterior_hyperparameters(model) if isinstance(model, PosteriorModel) else head_hyperparameters(model)
+
+
 def head_config(hyperparameters: dict) -> tuple[HeadConfig, int]:
     """The ``HeadConfig`` and summary length written by ``head_hyperparameters``."""
     h = dict(hyperparameters)
@@ -95,11 +112,25 @@ def head_config(hyperparameters: dict) -> tuple[HeadConfig, int]:
 
 
 def build_model(hyperparameters: dict, key=None):
-    """An untrained model (the skeleton weights are read into) from its hyperparameters."""
-    if hyperparameters.get("model_architecture") != "posterior_head":
-        raise ValueError(f"unknown model_architecture {hyperparameters.get('model_architecture')!r}")
-    config, summary = head_config(hyperparameters)
-    return build_head(config, summary, jax.random.PRNGKey(0) if key is None else key)
+    """An untrained model (the skeleton weights are read into) from its hyperparameters: a head or a posterior model."""
+    key = jax.random.PRNGKey(0) if key is None else key
+    kind = hyperparameters.get("model_architecture")
+    if kind == "posterior_head":
+        config, summary = head_config(hyperparameters)
+        return build_head(config, summary, key)
+    if kind == "posterior_model":
+        from .encoder import EncoderConfig, StarEncoder
+        from .parameters import ParameterSpace
+        from .posterior import PosteriorModel
+        encoder = EncoderConfig(**hyperparameters["encoder"])
+        config, summary = head_config(hyperparameters["head"])
+        if summary != encoder.summary:
+            raise ValueError(f"the head reads {summary} numbers, the encoder gives {encoder.summary}")
+        k_e, k_h = jax.random.split(key)
+        sp = hyperparameters["space"]
+        space = ParameterSpace(tuple(sp["names"]), tuple(sp["centres"]), tuple(sp["scales"]))
+        return PosteriorModel(StarEncoder(encoder, k_e), build_head(config, summary, k_h), space)
+    raise ValueError(f"unknown model_architecture {kind!r}")
 
 
 def save_hyperparameters(path, hyperparameters: dict, key: str = HYPERPARAMETERS) -> Path:
@@ -162,7 +193,7 @@ def snapshots(path) -> list[tuple[int, float, Path]]:
 def save_snapshot(path, model, step: int, sigma_rel: float, hyperparameters: dict | None = None) -> Path:
     """Save one snapshot of the power-law average of relative width ``sigma_rel`` (module docstring)."""
     path = Path(path)
-    save_hyperparameters(path, hyperparameters if hyperparameters is not None else head_hyperparameters(model))
+    save_hyperparameters(path, hyperparameters if hyperparameters is not None else model_hyperparameters(model))
     m = sum(1 for _, s, _ in snapshots(path) if abs(s - sigma_rel) < 5e-4) + 1
     file = path / f"checkpoint_step{step:07d}_emalength{sigma_rel:.3f}_{m:03d}.eqx"
     eqx.tree_serialise_leaves(file, model)
@@ -199,11 +230,11 @@ def save_checkpoint(path, model, step: int, optimizer_state=None, loss: float | 
                     script_params: dict | None = None, keep: int | None = None, keep_optimizers: int = 1) -> int:
     """Save ``model`` (and the optimizer's state) as the next checkpoint; returns its number n.
 
-    ``hyperparameters`` default to ``head_hyperparameters(model)``; ``script_params`` (the training settings) are
+    ``hyperparameters`` default to ``model_hyperparameters(model)``; ``script_params`` (the training settings) are
     written once, like the hyperparameters. Then only the latest ``keep`` weight checkpoints (None: all) and the
     latest ``keep_optimizers`` optimizer states remain."""
     path = Path(path)
-    save_hyperparameters(path, hyperparameters if hyperparameters is not None else head_hyperparameters(model))
+    save_hyperparameters(path, hyperparameters if hyperparameters is not None else model_hyperparameters(model))
     if script_params is not None:
         save_hyperparameters(path, script_params, SCRIPT_PARAMS)
     n = last_checkpoint(path) + 1

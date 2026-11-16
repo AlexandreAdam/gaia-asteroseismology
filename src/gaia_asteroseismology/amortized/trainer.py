@@ -142,14 +142,17 @@ def adam_step(params, grads, state, i, lr):
     m, v = state
     m = jax.tree.map(lambda m, g: 0.9 * m + 0.1 * g, m, grads)
     v = jax.tree.map(lambda v, g: 0.999 * v + 0.001 * g * g, v, grads)
-    update = jax.tree.map(lambda m, v: -lr * (m / (1 - 0.9**i)) / (jnp.sqrt(v / (1 - 0.999**i)) + 1e-8), m, v)
+    update = jax.tree.map(lambda m, v: (-lr * (m / (1 - 0.9**i)) / (jnp.sqrt(v / (1 - 0.999**i)) + 1e-8)).astype(m.dtype),
+                          m, v)
     return eqx.apply_updates(params, update), (m, v)
 
 
 def clip_by_global_norm(grads, clip: float):
-    """The gradients clipped to a global norm ``clip``, and their norm before clipping."""
-    norm = jnp.sqrt(sum(jnp.sum(g**2) for g in jax.tree.leaves(grads)))
-    return jax.tree.map(lambda g: g * jnp.minimum(1.0, clip / (norm + 1e-12)), grads), norm
+    """The gradients clipped to a global norm ``clip``, and their norm before clipping. Each leaf keeps its dtype (a
+    float64 leaf, such as the encoder's fixed frequencies, must not promote the others)."""
+    norm = jnp.sqrt(sum(jnp.sum(jnp.square(g.astype(F32))) for g in jax.tree.leaves(grads)))
+    scale = jnp.minimum(1.0, clip / (norm + 1e-12))
+    return jax.tree.map(lambda g: g * scale.astype(g.dtype), grads), norm
 
 
 @dataclass
@@ -207,11 +210,11 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
         grads, norm = clip_by_global_norm(grads, training.clip)
         params, (m, v) = adam_step(state["params"], grads, (state["m"], state["v"]), i, learning_rate(i, training))
         beta = ema_beta(i, training)
-        averaged = jax.tree.map(lambda a, p: beta * a + (1 - beta) * p, averaged, params)
+        averaged = jax.tree.map(lambda a, p: (beta * a + (1 - beta) * p).astype(a.dtype), averaged, params)
         posthoc = []
         for gamma, a in zip(gammas, state["posthoc"], strict=True):
             b = jnp.exp((gamma + 1) * jnp.log1p(-1.0 / jnp.maximum(i, 1.0)))
-            posthoc.append(jax.tree.map(lambda a, p, b=b: b * a + (1 - b) * p, a, params))
+            posthoc.append(jax.tree.map(lambda a, p, b=b: (b * a + (1 - b) * p).astype(a.dtype), a, params))
         return {"params": params, "m": m, "v": v, "posthoc": tuple(posthoc)}, averaged, loss, norm
 
     update = jax.jit(update)

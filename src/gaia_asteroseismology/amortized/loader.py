@@ -39,22 +39,25 @@ from pathlib import Path
 
 import numpy as np
 
-from .stream import buckets, draw_stars, pack, stream_rng, tokens
+from .stream import PAD_LADDER, buckets, draw_stars, pack, stream_rng, tokens
 
 
-def _draw_pool(library, seed, worker, k, batch_size, pool_batches, quantum, prior, preset):
+WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its workers are alive
+
+
+def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset):
     rng = stream_rng(seed, "train", worker, k)
     stars, _, _ = draw_stars(batch_size * pool_batches, rng, library=library, split="train", prior=prior,
                              preset=preset)
-    return [pack(g, quantum) for g in buckets(stars, batch_size, rng)]
+    return [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
 
 
-def _worker(library_path, seed, worker, batch_size, pool_batches, quantum, prior, preset, out, stop):
+def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, out, stop):
     from ..simulation.epoch_library import read_epoch_library
     library = read_epoch_library(library_path) if library_path else None
     k = 0
     while not stop.is_set():
-        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, quantum, prior, preset):
+        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset):
             while not stop.is_set():
                 try:
                     out.put(batch, timeout=0.5)
@@ -68,10 +71,10 @@ class TrainingLoader:
     """The infinite training stream (module docstring). Use as a context manager, then iterate."""
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
-                 pool_batches: int = 8, quantum: int = 16, prior=None, preset: str = "default"):
+                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "default"):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
-        self.prefetch, self.pool_batches, self.quantum = prefetch, pool_batches, quantum
+        self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder
         self.prior, self.preset = prior, preset
         self._procs, self._queue, self._stop = [], None, None
 
@@ -81,7 +84,7 @@ class TrainingLoader:
             self._queue, self._stop = ctx.Queue(self.prefetch), ctx.Event()
             self._procs = [ctx.Process(target=_worker, daemon=True,
                                        args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
-                                             self.quantum, self.prior, self.preset, self._queue, self._stop))
+                                             self.ladder, self.prior, self.preset, self._queue, self._stop))
                            for w in range(self.n_workers)]
             for p in self._procs:
                 p.start()
@@ -99,12 +102,18 @@ class TrainingLoader:
     def __iter__(self):
         if self.n_workers > 0:
             while True:
-                yield self._queue.get()
+                try:
+                    yield self._queue.get(timeout=WORKER_CHECK_SECONDS)
+                except queue.Empty:
+                    dead = [p.exitcode for p in self._procs if not p.is_alive()]
+                    if dead:                               # a dead worker must not leave the GPU waiting forever
+                        raise RuntimeError(f"{len(dead)} of {len(self._procs)} loader workers died "
+                                           f"(exit codes {dead}); see their errors above") from None
         from ..simulation.epoch_library import read_epoch_library
         library = read_epoch_library(self.library_path) if self.library_path else None
         k = 0
         while True:
-            yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.quantum,
+            yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.ladder,
                                   self.prior, self.preset)
             k += 1
 
@@ -135,9 +144,9 @@ def heldout_stars(shard_dir) -> list:
             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
 
 
-def heldout_batches(shard_dirs, batch_size: int = 256, quantum: int = 16):
+def heldout_batches(shard_dirs, batch_size: int = 256, ladder=PAD_LADDER):
     """A stored held-out set as batches, in a fixed order (by length within each shard)."""
     for d in shard_dirs:
         stars = sorted(heldout_stars(d), key=lambda s: s.n_rows)
         for k in range(0, len(stars), batch_size):
-            yield pack(stars[k:k + batch_size], quantum)
+            yield pack(stars[k:k + batch_size], ladder)

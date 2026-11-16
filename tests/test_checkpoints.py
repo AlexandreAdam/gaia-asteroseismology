@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+import numpy as np
 import pytest
 
 jax = pytest.importorskip("jax")
@@ -97,3 +98,23 @@ def test_retention_and_portable_export(tmp_path):
     (tmp_path / "other.eqx").write_bytes(b'{"format": "other"}\n')
     with pytest.raises(ValueError, match="not a"):
         ck.load_portable(tmp_path / "other.eqx")
+
+
+def test_a_whole_posterior_model_round_trips(tmp_path):
+    from gaia_asteroseismology.amortized.encoder import EncoderConfig
+    from gaia_asteroseismology.amortized.posterior import build_posterior
+    from gaia_asteroseismology.amortized.stream import draw_stars, pack
+
+    model = build_posterior(EncoderConfig(width=16, depth=1, heads=2, n_frequencies=4, summary=8),
+                            HeadConfig(width=16, blocks=1), jax.random.PRNGKey(5))
+    model = trained_like(model, jax.random.PRNGKey(6))
+    ck.save_checkpoint(tmp_path, model, 10)
+    h = ck.load_hyperparameters(tmp_path)
+    assert h["model_architecture"] == "posterior_model" and h["encoder"]["width"] == 16 and h["head"]["summary"] == 8
+    loaded, n, step = ck.load_model(tmp_path)
+    batch = pack(draw_stars(3, np.random.default_rng(1))[0])
+    assert np.allclose(loaded.encoder.encode(batch), model.encoder.encode(batch), atol=1e-6)
+    assert loaded.space == model.space
+    file = ck.export_model(tmp_path, tmp_path / "model.eqx")
+    portable, _ = ck.load_portable(file)
+    assert np.allclose(portable.encoder.encode(batch), model.encoder.encode(batch), atol=1e-6)

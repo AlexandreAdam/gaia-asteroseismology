@@ -167,13 +167,18 @@ batch costs according to its own padded length (model book, Appendix~\ref{M-ch:b
 \tsMaxRows; stars beyond it, if real DR4 has any, go to the exact route.
 
 \section{The stream into the trainer}\label{sec:a26_trainer}
-Built next (M10.4f): worker processes draw pools of stars and cut them into batches of similar length; the trainer
-(\code{amortized.\allowbreak{}trainer.\allowbreak{}fit}) takes them as an iterator. Padding goes to powers of two (64 to
-1024 rows), so the training step compiles at most five times. The whole posterior model (encoder, head, parameter
-space) is checkpointed and exported as one file. A time budget under the Slurm limit lets long training continue over
-resubmissions. A fixed slice of the validation set gives a validation loss at each checkpoint. A smoke run on one GPU
-measures how many stars a second the step consumes against how many a worker draws (about 2000 on the laptop): the
-one job that needs several CPUs per GPU, sized from that measurement.
+Built (M10.4f, 2026-11-16). Worker processes draw pools of stars and cut them into batches of similar length; each
+batch is padded to the next of 64, 128, 256, 512 or 1024 rows (\code{stream.\allowbreak{}PAD\_LADDER}), so the training
+step compiles at most five times and a batch costs about its own length. The task \code{train-posterior} trains a whole
+posterior model (encoder, head, parameter space) by \code{trainer.\allowbreak{}fit} in the default configuration; its
+checkpoints (\code{amortized.\allowbreak{}checkpoints}, now for whole posterior models too) let a training stopped by
+its time budget fail, be resubmitted and resume. A fixed slice of the validation lune gives a validation loss at each
+checkpoint. The time the step waits for a batch is measured. Two faults were found on the way: a float64 leaf (the
+encoder's fixed Fourier frequencies) promoted every weight to float64 through the gradient clip's global norm (fixed:
+every update keeps each leaf's dtype), and a dead loader worker would have left the GPU waiting until the Slurm limit
+(fixed: the loader checks its workers while it waits, and raises). A smoke run on one A100 (\code{studies/\allowbreak{}e4\_loader\_smoke.py})
+trains the real model 3000 steps with 2, 4 and 8 workers, to size the CPUs from the waiting share: the one job of the
+project that needs several CPUs per GPU.
 
 \section{Decisions}\label{sec:a26_decisions}
 \begin{decision}{the training stream's sky (2026-11-16, accepted)}

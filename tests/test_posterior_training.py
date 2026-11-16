@@ -1,0 +1,77 @@
+"""The train-posterior task end to end on the laptop: a local held-out run, a tiny model, the stream into the trainer,
+validation at checkpoints, a time budget and resuming, and the exported model."""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.jobs.commands import load_study
+from gaia_asteroseismology.tasks import Run, Stage, run_index
+
+pytest.importorskip("jax")
+STUDIES = Path(__file__).resolve().parents[1] / "studies"
+TINY = {"source_run": "m10-heldout-v0", "steps": 12, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
+        "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "checkpoint_every": 6,
+        "validation_batches": 1, "warmup": 2}
+
+
+def train(tmp_path, **options):
+    run = Run("train", (Stage("model", "train-posterior", {**TINY, **options}),))
+    return run_index(run, "model", 0, tmp_path / "train")["result"]
+
+
+@pytest.fixture(scope="module")
+def heldout(tmp_path_factory):
+    root = tmp_path_factory.mktemp("runs")
+    run = load_study(STUDIES / "m10_heldout_v0.py").run(local=True)
+    for stage in run.stages:
+        if stage.name in ("library", "validation-one-mode"):
+            for i in range(stage.count):
+                run_index(run, stage.name, i, root / "m10-heldout-v0")
+    return root
+
+
+def test_the_stream_trains_the_posterior(heldout):
+    from gaia_asteroseismology.amortized import checkpoints as ck
+
+    result = train(heldout)
+    out = heldout / "train" / "model"
+    assert result["stopped"] == "steps" and result["step"] == 12 and 0 <= result["wait_share"] <= 1
+    history = json.loads((out / "model_00" / "validation.json").read_text())
+    assert [h["step"] for h in history] == [6, 12] and all(np.isfinite(h["validation_loss"]) for h in history)
+    model, header = ck.load_portable(out / "model_00.eqx")
+    assert header["hyperparameters"]["model_architecture"] == "posterior_model"
+    assert model.space.names == ("amplitude", "frequency", "linewidth")
+
+
+def test_a_time_budget_stops_and_a_rerun_resumes(heldout, tmp_path):
+    from gaia_asteroseismology.amortized import checkpoints as ck
+    from gaia_asteroseismology.tasks.posterior_training import TrainingIncomplete
+
+    shutil.copytree(heldout / "m10-heldout-v0", tmp_path / "m10-heldout-v0")
+    with pytest.raises(TrainingIncomplete):                       # out of time: a checkpoint, and not marked done
+        train(tmp_path, max_minutes=1e-6)
+    path = tmp_path / "train" / "model" / "model_00"
+    step = ck.load_global_step(path)
+    second = train(tmp_path)
+    assert second["stopped"] == "steps" and second["step"] == 12 and ck.load_global_step(path) == 12 > step
+
+
+def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
+    from gaia_asteroseismology.jobs.bundles import bundle
+
+    study = load_study(STUDIES / "e4_loader_smoke.py")
+    b = bundle(study.run(), "abc")
+    assert set(b) == {"w2", "w4", "w8", "summary"}
+    assert [b[f"w{w}"]["slurm"]["cpus_per_task"] for w in (2, 4, 8)] == [3, 5, 9]
+    assert b["w4"]["script_args"]["n_workers"] == 4 and b["w4"]["script_args"]["no_posthoc"] is True
+    run = study.run(local=True)
+    for stage in run.stages:
+        run_index(run, stage.name, 0, heldout / "e4-loader-smoke")
+    rows = study.figures(heldout / "e4-loader-smoke" / "summary")
+    assert len(rows) == 3 and all(r["result"]["step"] == 12 for r in rows)
+    assert "smallest worker count" in capsys.readouterr().out

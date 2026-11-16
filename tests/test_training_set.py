@@ -95,7 +95,7 @@ def test_drawn_stars_are_tokens_of_valid_parameters(library_path):
         a, nu, gamma, shape, c = s.theta
         assert model.valid((nu, gamma, shape, c))
         assert np.allclose(s.values[:, 2:5].sum(axis=1), 1)  # one band per row
-    batch = pack(stars, quantum=16)
+    batch = pack(stars)
     assert batch["dt"].shape[1] % 16 == 0 and batch["mask"].sum() == sum(s.n_rows for s in stars)
     assert batch["theta"].shape == (len(stars), len(PARAMS)) and batch["dt"].dtype == np.float64
 

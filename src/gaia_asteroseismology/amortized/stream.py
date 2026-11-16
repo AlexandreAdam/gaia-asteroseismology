@@ -15,7 +15,9 @@ t₀ = min_k t_k goes to the star's context, and each row becomes
     v_k = (y_k, σ_k, [b_k = G], [b_k = BP], [b_k = RP], [f_k = 2], sin ψ_k, cos ψ_k)   (``VALUE_FEATURES``).
 
 The star's context is ``CONTEXT``; its parameters θ (``PARAMS``, d⁻¹) are what the network learns. ``pack`` pads a
-list of stars to the longest of them, rounded up to a multiple of ``quantum``, with a mask.
+list of stars to the longest of them, rounded up to the next length of a ladder (``PAD_LADDER``: 64, 128, 256, 512,
+1024 rows), with a mask: a compiled step sees at most five shapes, and a batch costs about its own length (attention
+quadratically), not the encoder's limit (the model book, Appendix BA).
 
 **Random streams** (the held-out convention of A18): every stream comes from ``SeedSequence(seed, spawn_key=(split
 code, …))``, with the split codes of ``simulation.epoch_library.SPLITS`` (train 0, validation 1, test 2), so streams
@@ -31,7 +33,7 @@ code                math        meaning
 ``t0``              t₀          the star's first epoch [TCB d since 2010.0]
 ``theta``           θ           (A, ν_c, Γ, s, c): the nested template's parameters
 ``mask``            —           true on real rows, false on padding
-``quantum``         —           padded lengths are multiples of it
+``ladder``          —           the padded lengths a batch may take (``PAD_LADDER``)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
@@ -55,6 +57,7 @@ from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchang
 PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
 VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
 CONTEXT = ("t0", "G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
+PAD_LADDER = (64, 128, 256, 512, 1024)
 
 
 def stream_rng(seed: int, split: str, *keys: int):
@@ -116,12 +119,19 @@ def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, p
     return stars, lcf, challenge
 
 
-def pack(stars, quantum: int = 16) -> dict:
+def padded_length(n: int, ladder=PAD_LADDER) -> int:
+    """The first length of ``ladder`` that holds n rows; beyond the ladder, a multiple of its last."""
+    for length in ladder:
+        if n <= length:
+            return int(length)
+    return int(np.ceil(n / ladder[-1]) * ladder[-1])
+
+
+def pack(stars, ladder=PAD_LADDER) -> dict:
     """Pad a list of stars to one batch (module docstring): dt, values, mask, context, theta, n_rows, source_id."""
     if not stars:
         raise ValueError("pack needs at least one star")
-    n_max = max(s.n_rows for s in stars)
-    n_pad = int(np.ceil(n_max / quantum) * quantum)
+    n_pad = padded_length(max(s.n_rows for s in stars), ladder)
     b, f = len(stars), len(VALUE_FEATURES)
     dt = np.zeros((b, n_pad))
     values = np.zeros((b, n_pad, f), np.float32)

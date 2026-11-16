@@ -1,0 +1,163 @@
+"""Training the amortized posterior on the stream (M10.4f; lab notebook A26; the model book, Chapters B9–B11).
+
+* ``train-posterior``: index i of the stage trains one posterior model (``amortized.posterior``: encoder, head and
+  parameter space) on the training stream (``amortized.loader.TrainingLoader``: worker processes draw stars from the
+  epoch library's train split and cut them into batches of similar length, padded to ``stream.PAD_LADDER``) by
+  ``amortized.trainer.fit`` in the default training configuration (the model book, Table B11). The library and the
+  validation set come from a stored run (``--source-run``, e.g. ``m10-heldout-v0``; ``<output root>/../<run>``) or
+  from stages of this run. Checkpoints go to ``model_<i>/`` (``amortized.checkpoints``' layout); training already there
+  is resumed, so with ``--max-minutes`` below the Slurm limit a long training continues over resubmissions: when the
+  budget runs out the task saves a checkpoint and fails (``TrainingIncomplete``), so the runner does not mark it done
+  and ``resubmit`` runs it again. At each
+  checkpoint the loss on a fixed slice of the validation set (``validation_batches`` batches, a fixed key) is
+  recorded with the training loss in ``model_<i>/validation.json``. The time the step waits for the loader is
+  measured: its share of the training time says whether the workers keep up (the smoke run sizes the CPUs from it).
+  The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``; post-hoc
+  averages tracked unless ``--no-posthoc``. When the run reaches its steps, the averaged model is exported as ``model_<i>.eqx`` (``checkpoints.export_model``).
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``steps``           —           training steps (default 2 × 10⁵)
+``batch``           B           stars per batch (the head draws K = 4 noise levels per star)
+``n_workers``       W           loader worker processes (one CPU each)
+``sigma_zero``      σ₀          the SDE's smallest noise level (``benchmarks.matched``)
+``max_minutes``     —           training time after which a checkpoint is taken and the task ends
+``wait_share``      —           share of the training time spent waiting for a batch
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
+(notes/model), Chapter B11, "The training configuration".
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import time
+
+from .registry import task
+
+LIBRARY = "library.h5"
+
+
+class TrainingIncomplete(RuntimeError):
+    """The time budget ran out: the checkpoint is saved; the task fails so that it is resubmitted, not marked done."""
+
+
+class TimedIterator:
+    """An iterator that counts the seconds spent waiting for each item and the stars it delivered."""
+
+    def __init__(self, it):
+        self.it, self.seconds, self.stars = iter(it), 0.0, 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        t = time.time()
+        item = next(self.it)
+        self.seconds += time.time() - t
+        self.stars += int(item["n_rows"].size)
+        return item
+
+
+def _validation_batches(shard_dirs, batch_size, n_batches):
+    from ..amortized.loader import heldout_batches
+    out = []
+    for b in heldout_batches(shard_dirs, batch_size):
+        out.append(b)
+        if len(out) >= n_batches:
+            break
+    return out
+
+
+@task("train-posterior")
+def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
+                    validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 200_000,
+                    batch: int = 256, n_workers: int = 4, seed: int = 0, sde: str = "cosine",
+                    parameterization: str = "score", second_order_weight: float = 0.0, sigma_zero: float = 1e-5,
+                    head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
+                    encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
+                    max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
+                    warmup: int = 10_000):
+    """Train posterior model i on the stream (module docstring)."""
+    import jax
+
+    from ..amortized import checkpoints as ck
+    from ..amortized.benchmarks import matched
+    from ..amortized.encoder import EncoderConfig
+    from ..amortized.loader import TrainingLoader
+    from ..amortized.parameters import ONE_MODE
+    from ..amortized.posterior import build_posterior
+    from ..amortized.score import HeadConfig
+    from ..amortized.stream import PARAMS
+    from ..amortized.trainer import Training, fit
+    from ..simulation.template_prior import TemplatePrior
+
+    root = ctx.output_root.parent / source_run if source_run else ctx.output_root
+    library = root / library_stage / LIBRARY
+    shards = sorted((root / validation_stage).glob("shard_*")) if validation_stage else []
+    prior = TemplatePrior() if template else TemplatePrior(shape_range=(0.0, 0.0))
+    names = PARAMS if template else ONE_MODE
+    encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary)
+    head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
+                      second_order_weight=second_order_weight, parameterization=parameterization)
+    key = jax.random.PRNGKey(seed + 1000 * ctx.index)
+    k_init, k_fit, k_val = jax.random.split(key, 3)
+    model = build_posterior(encoder, head, k_init, prior)
+    training = Training(steps=steps, batch=batch, warmup=min(warmup, max(steps // 10, 1)),
+                        checkpoint_every=checkpoint_every, posthoc=() if no_posthoc else (0.05, 0.10),
+                        snapshot_every=max(steps // 40, 1), log_every=max(min(100, steps // 10), 1))
+    path = ctx.output_dir / f"model_{ctx.index:02d}"
+    path.mkdir(parents=True, exist_ok=True)
+    validation = _validation_batches(shards, batch, validation_batches)
+    record = path / "validation.json"
+    history = json.loads(record.read_text()) if record.exists() else []
+
+    def validation_loss(m):
+        if not validation:
+            return None
+        return float(sum(float(m.loss(b, k_val)) for b in validation) / len(validation))
+
+    def on_checkpoint(step, m, seconds, loss):
+        history.append({"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds})
+        tmp = record.with_suffix(".tmp")
+        tmp.write_text(json.dumps(history, indent=1))
+        tmp.replace(record)
+
+    script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
+                     "template": template, "sigma_zero": sigma_zero}
+    with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
+                        n_workers=n_workers, prior=prior) as loader:
+        data = TimedIterator(loader)
+        result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
+                     max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)
+    if result.stopped == "time":
+        raise TrainingIncomplete(f"time budget reached at step {result.step} of {steps}; checkpoint saved in {path}: "
+                                 "resubmit this task to continue")
+    ck.export_model(path, ctx.output_dir / f"model_{ctx.index:02d}.eqx")
+    return {"stopped": result.stopped, "step": result.step, "seconds": result.seconds,
+            "wait_share": data.seconds / max(result.seconds, 1e-9),
+            "stars_per_second": data.stars / max(result.seconds, 1e-9),
+            "validation_loss": history[-1]["validation_loss"] if history else None}
+
+
+@task("train-summary")
+def train_summary(ctx, stages: str = "model", counts: str = ""):
+    """The results and validation histories of training stages, into ``summary.json`` (module docstring)."""
+    from .provenance import read_marker
+    names = [n for n in stages.split(",") if n]
+    numbers = [int(c) for c in counts.split(",")] if counts else [1] * len(names)
+    out = []
+    for name, count in zip(names, numbers, strict=True):
+        for i in range(count):
+            marker = read_marker(ctx.stage_dir(name), i)
+            record = ctx.stage_dir(name) / f"model_{i:02d}" / "validation.json"
+            out.append({"stage": name, "index": i, "result": (marker or {}).get("result"),
+                        "seconds": (marker or {}).get("seconds"),
+                        "validation": json.loads(record.read_text()) if record.exists() else []})
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.output_dir / "summary.json").write_text(json.dumps(out, indent=1))
+    return {"entries": len(out), "done": sum(e["result"] is not None for e in out)}

@@ -32,8 +32,8 @@ def test_a_batch_gives_one_finite_float32_summary_per_star(model, stars):
 
 
 def test_padding_does_not_change_the_summary(model, stars):
-    a = model.encode(pack(stars, quantum=16))
-    b = model.encode(pack(stars, quantum=256))
+    a = model.encode(pack(stars, ladder=(16,)))
+    b = model.encode(pack(stars, ladder=(256,)))
     np.testing.assert_allclose(a, b, atol=2e-5)
 
 

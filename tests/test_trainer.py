@@ -96,3 +96,18 @@ def test_resumed_training_equals_the_uninterrupted_one(tmp_path):
     assert runs == t.steps
     assert np.allclose(leaves(part.model), leaves(whole.model), rtol=1e-6, atol=1e-7)
     assert ck.load_global_step(tmp_path / "parts") == 12
+
+
+def test_mixed_precision_leaves_keep_their_dtypes():
+    """A float64 leaf (like the encoder's fixed frequencies) must not promote the float32 weights."""
+    class Mixed(eqx.Module):
+        lin: eqx.nn.Linear
+        fixed: jax.Array
+
+        def __call__(self, x):
+            return self.lin(x) + 0.0 * jax.lax.stop_gradient(self.fixed).sum().astype(jnp.float32)
+
+    model = Mixed(eqx.nn.Linear(3, 1, dtype=jnp.float32, key=jax.random.PRNGKey(0)), jnp.ones(2, jnp.float64))
+    result = fit(model, lambda m, b, k: jnp.mean((jax.vmap(m)(b[0])[:, 0] - b[1]) ** 2), data,
+                 Training(steps=5, lr=0.05, warmup=1, log_every=5, posthoc=()), jax.random.PRNGKey(0))
+    assert result.model.lin.weight.dtype == jnp.float32 and result.model.fixed.dtype == jnp.float64
