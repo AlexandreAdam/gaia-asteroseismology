@@ -25,7 +25,9 @@ told λ, width 512:
               by noise level: score and divergence errors against λ, the head's paths against the true ones, and for
               aliases when the paths commit to a mode;
               samples and solvers: total and integration errors, coverage; training seconds per step.
-            Writes run_<i>.npz and run_<i>/, the averaged head at each checkpoint (amortized.checkpoints' layout).
+            Writes run_<i>.npz and run_<i>/, the averaged head at each checkpoint (amortized.checkpoints' layout: four
+            weight files of ~17 MB, the last training state, ~52 MB, and the JSON and loss files); no post-hoc
+            snapshots (they would be ~11 GB for the eight runs).
   summary   gathers the 8 run files into scaling.npz and grid.json (``scaling-summary``): what is fetched.
 
 Figures x01 (efficiency, density error and population error against width), x02 (score and divergence errors against
@@ -34,9 +36,9 @@ noise level), x03 (accuracy against cost); the table ``notes/tables/scaling_run.
 Usage (Alexandre submits; after the smoke run, studies/24_scaling_smoke.py, has measured the seconds per step):
 
     gaia-seismo-jobs plan studies/24_scaling_run.py --machine <profile>
-    gaia-seismo-jobs submit scaling-v0 --context --resources
-    gaia-seismo-jobs status scaling-v0
-    gaia-seismo-jobs fetch scaling-v0
+    gaia-seismo-jobs submit scaling-v1 --context --resources
+    gaia-seismo-jobs status scaling-v1
+    gaia-seismo-jobs fetch scaling-v1
     gaia-seismo-jobs figures studies/24_scaling_run.py
 
 ``run(local=True)``: two toy configurations (``--quick``) and the summary, for tests on the laptop.
@@ -52,7 +54,7 @@ import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "scaling-v0"
+NAME = "scaling-v1"   # v0 (2026-11-16): the same grid before the default training configuration
 N_RUNS = 8
 N_KINDS = 4
 POPULATION_TAU = 0.01
@@ -76,7 +78,7 @@ def run(local: bool = False) -> Run:
     return Run(NAME, (
         Stage("runs", "scaling-run", options, count=n, resources=gpu),
         Stage("summary", "scaling-summary", {"runs_stage": "runs", "n_runs": n}, resources=summ, depends_on=("runs",)),
-    ), description="Study 24: score network against energy on synthetic posteriors (density, population error, cost)")
+    ), description="Study 24 (v1, the default training configuration): score network against energy on synthetic posteriors")
 
 
 def study_support():

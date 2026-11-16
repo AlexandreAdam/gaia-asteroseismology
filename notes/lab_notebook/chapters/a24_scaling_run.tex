@@ -1,4 +1,4 @@
-\chapter{The benchmark of the head: score network or energy? (study 24, planned)}\label{ch:a24_scaling}
+\chapter{The benchmark of the head: score network or energy? (study 24, planned: v0 and v1)}\label{ch:a24_scaling}
 
 A plan, written before the run: the question, the design, what is measured, how the answer becomes decisions, what is
 built, and what it costs. Results will be added when the run is done. First planned as a scaling run (how narrow can the
@@ -135,6 +135,17 @@ early in training, which the laptop reproduces with every head (about 0.01 at $1
 fault. At $2\times10^5$ steps the slowest run trains 3.7\,h, the fastest 0.4\,h, about 13 GPU-hours for the eight, plus
 evaluation; the cap is 5 hours, 40 GPU-hours and 40 CPU-hours at worst (one CPU and 8\,GB per task besides its GPU;
 Slurm charges allocated cores times wall time). On ceph, under 0.2\,GB in 16 files.
+
+\section{The second run, in the default training configuration}\label{sec:a24_v1}
+\emph{2026-11-16.} Once the training configuration was fixed (model book, Table~\ref{M-tab:b11_training}), the same eight
+runs were planned again as \texttt{scaling-v1}: the same grid, targets, steps, checkpoints and evaluation, trained by
+\code{amortized.\allowbreak{}trainer} with EDM's preconditioning and loss weighting, a constant learning rate after
+$10^4$ warm-up steps and the power-law average ($\sigma_{\rm rel}=0.05$), instead of v0's $\varepsilon$ weighting,
+cosine rate and 0.9999 average without warm-up (whose first checkpoint, at $10^4$ steps, still holds 37\% of the starting
+network). v1 is the run the decisions rest on; v0, run first, says how much the configuration itself moves the
+results. Each run now saves its averaged head at every checkpoint (\code{amortized.\allowbreak{}checkpoints}), no
+post-hoc snapshots (they would be about 11\,GB): on ceph about 1.0\,GB in about 75 files (per run, four heads of 17\,MB and the last training state, 52\,MB). Same resources as v0: one
+A100, one CPU and 8\,GB a task, 5\,h; 40 GPU-hours and 40 CPU-hours at worst, about 15 expected.
 
 \section{What it does not test}\label{sec:a24_limits}
 Three dimensions and exact summaries $z$: the real head infers five parameters from the encoder's summary, whose error
