@@ -138,7 +138,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         raise TrainingIncomplete(f"time budget reached at step {result.step} of {steps}; checkpoint saved in {path}: "
                                  "resubmit this task to continue")
     ck.export_model(path, ctx.output_dir / f"model_{ctx.index:02d}.eqx")
-    return {"stopped": result.stopped, "step": result.step, "seconds": result.seconds,
+    return {"stopped": result.stopped, "step": result.step, "seconds": result.seconds, "skipped": result.skipped,
             "wait_share": data.seconds / max(result.seconds, 1e-9),
             "stars_per_second": data.stars / max(result.seconds, 1e-9),
             "validation_loss": history[-1]["validation_loss"] if history else None}

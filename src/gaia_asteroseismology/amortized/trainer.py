@@ -6,6 +6,11 @@ for targets drawn on the device; or the next batch of an iterator, for the strea
 of ``loss_fn(model, batch, k)`` is clipped to a global norm ``clip`` and Adam (β₁ = 0.9, β₂ = 0.999, ε = 10⁻⁸) takes
 the step. The key depends on i only, so a resumed training draws what the uninterrupted one would have.
 
+**A non-finite step is skipped.** When the loss or the gradient's norm is not finite, the weights, Adam's moments and
+the averages keep their values (the step counter still advances); ``Result.skipped`` counts these steps. Without the
+guard, one such gradient passes through the clipping (its norm is NaN) and makes every weight and average NaN for good,
+as one run of study 27 did at step ~1.4 × 10⁵ (lab notebook A24).
+
 **The learning rate** rises linearly over ``warmup`` steps, then (``schedule``)
 
     constant      η(i) = η₀                                                       (the default, EDM's)
@@ -159,7 +164,8 @@ def clip_by_global_norm(grads, clip: float):
 class Result:
     """What ``fit`` returns: the averaged model, the step reached, the training seconds (compilation included,
     checkpoints and callbacks not), the losses as (step, loss, gradient norm before clipping) every ``log_every``
-    steps (the norm against ``clip`` tells how often clipping acts), and why it stopped ("steps" or "time")."""
+    steps (the norm against ``clip`` tells how often clipping acts), why it stopped ("steps" or "time"), and the
+    steps skipped in this call because their loss or gradient was not finite."""
 
     model: eqx.Module
     step: int
@@ -167,6 +173,7 @@ class Result:
     losses: np.ndarray
     stopped: str
     checkpoints: list = field(default_factory=list)
+    skipped: int = 0
 
 
 def _training_state(params, n_posthoc: int = 0):
@@ -202,7 +209,7 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
     on_device = callable(data)
     script_params = script_params if script_params is not None else dataclasses.asdict(training)
 
-    def update(state, averaged, i, batch, k):
+    def update(state, averaged, skipped, i, batch, k):
         k_data, k_loss = jax.random.split(k)
         if on_device:
             batch = data(k_data)
@@ -210,22 +217,27 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
         grads, norm = clip_by_global_norm(grads, training.clip)
         params, (m, v) = adam_step(state["params"], grads, (state["m"], state["v"]), i, learning_rate(i, training))
         beta = ema_beta(i, training)
-        averaged = jax.tree.map(lambda a, p: (beta * a + (1 - beta) * p).astype(a.dtype), averaged, params)
+        new_averaged = jax.tree.map(lambda a, p: (beta * a + (1 - beta) * p).astype(a.dtype), averaged, params)
         posthoc = []
         for gamma, a in zip(gammas, state["posthoc"], strict=True):
             b = jnp.exp((gamma + 1) * jnp.log1p(-1.0 / jnp.maximum(i, 1.0)))
             posthoc.append(jax.tree.map(lambda a, p, b=b: (b * a + (1 - b) * p).astype(a.dtype), a, params))
-        return {"params": params, "m": m, "v": v, "posthoc": tuple(posthoc)}, averaged, loss, norm
+        new = {"params": params, "m": m, "v": v, "posthoc": tuple(posthoc)}
+        ok = jnp.isfinite(loss) & jnp.isfinite(norm)
+        keep = lambda a, b: jax.tree.map(lambda x, y: jnp.where(ok, x, y), a, b)          # noqa: E731
+        return keep(new, state), keep(new_averaged, averaged), loss, norm, skipped + (~ok).astype(jnp.int32)
 
     update = jax.jit(update)
     listed = set(int(c) for c in checkpoints)
     seconds, losses, saved, stopped = 0.0, [], [], "steps"
     last_save = 0.0
     loss = float("nan")
+    skipped = jnp.zeros((), jnp.int32)
     for i in range(start + 1, training.steps + 1):
         tick = time.time()
         batch = None if on_device else next(data)
-        state, averaged, loss_i, norm_i = update(state, averaged, jnp.asarray(i, F32), batch, jax.random.fold_in(key, i))
+        state, averaged, loss_i, norm_i, skipped = update(state, averaged, skipped, jnp.asarray(i, F32), batch,
+                                                          jax.random.fold_in(key, i))
         out_of_time = max_seconds is not None and seconds + time.time() - tick > max_seconds
         event = (i in listed or (training.checkpoint_every and i % training.checkpoint_every == 0)
                  or (path is not None and (i == training.steps or out_of_time
@@ -252,4 +264,5 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
             stopped = "time"
             break
     step = i if training.steps > start else start
-    return Result(eqx.combine(averaged, static), step, seconds, np.array(losses).reshape(-1, 3), stopped, saved)
+    return Result(eqx.combine(averaged, static), step, seconds, np.array(losses).reshape(-1, 3), stopped, saved,
+                  int(skipped))

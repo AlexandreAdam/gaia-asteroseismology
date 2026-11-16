@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** submit `e4-loader-smoke` (CPUs per GPU), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE (study 24, 2026-11-16). Done today: M10.4a–f, studies 24 (v1) and 26.
+- **Next task:** submit `e4-loader-smoke` (CPUs per GPU), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -763,6 +763,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4, study 24 v1 results (lab notebook A24 "Results", decision accepted): the score network on the cosine SDE is best and cheapest (at width 10⁻³ IS efficiency 0.91, density error 0.32 nat, 2.7 ms a step; the energy 0.44 on cosine); the second-order term buys nothing at twice the cost; cosine beats VE (0.64); every head falls off below 10⁻³ (0.41 at 10⁻³·⁵). v0 never ran (activation). Code defaults: `HeadConfig` parameterization "score", SDE cosine with σ(ε) = 10⁻⁵ (`COSINE_EPSILON`); model book B11 updated (the head used, table rows) | (this commit) |
 | 2026-11-16 | M10.2, study 26 results (lab notebook A20 "The model or the prior?"): on E3's 5012 solar-like stars, νmax right 21% periodogram, 54% GP + broad prior, 65% GP + correct prior: the model gives 33 points, the prior 11; above S/N 2 the prior is irrelevant (88 against 90%) and the periodogram loses 23% to a neighbouring radial mode; below 0.5 the broad prior is barely better than the periodogram (13 against 11%) and biased +0.27 dex; z01 redrawn at a glance (three methods and a PP plot, large type) | c78d261 |
 | 2026-11-16 | M10.4, study 27 prepared (`studies/27_second_order_ablation.py`, run `second-order-v0`): the second-order term separated from the hinge, its weight varied and the seeds repeated on the chosen head ((α, η) ∈ {(0,0), (0,1), (0.1,0), (1,0), (1,1)} × 2 seeds), the density also by RK4 at 128 steps (samples and density from the same flow) beside Heun at 32: `scaling-run --grid second_order --accurate-steps N`, `benchmarks.evaluate_head(accurate=…)`; 10 A100 tasks ≤ 2 h | (this commit) |
+| 2026-11-16 | M10.4, study 27 results (lab notebook A24 "The second-order term, ablated"; decision accepted): with the density by RK4 at 128 steps, α = 1 lowers the density error at width 10⁻³ (0.43 → 0.34 nat, efficiency 0.80 → 0.88) and raises it at 3 × 10⁻³–10⁻², equal over all widths (0.36–0.39), a worse population error (0.0011 → 0.0015), 4.8 against 2.7 ms; the hinge alone changes nothing; Heun at 32 steps flatters first-order heads by ~0.1 nat at 10⁻³ (why study 24 saw no gain). α = η = 0 stays. One first-order run went NaN near step 1.38 × 10⁵: the trainer now skips non-finite steps (weights, moments, averages kept; `Result.skipped`, reported by `train-posterior`; tested with NaN batches); the study leaves diverged runs out of its means | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -91,7 +91,11 @@ def load(summary_dir) -> list[dict]:
         def get(name, i=i, last=last):
             return data[f"{i}/{last}/{name}"]
 
-        row = {**g, "widths": widths, "ms": 1e3 * float(get("seconds")) / last,
+        losses = data[f"{i}/losses"]
+        bad = np.flatnonzero(~np.isfinite(losses))
+        row = {**g, "widths": widths, "diverged": bool(len(bad) or np.isnan(get("density_error")).all()),
+               "diverged_at": int(bad[0] * last / len(losses)) if len(bad) else None,
+               "ms": 1e3 * float(get("seconds")) / last,
                "milli": int(np.argmin(np.abs(widths + 3.0))),
                "lambda_levels": get("lambda_levels"),
                "divergence_by_level": np.nanmedian(get("divergence_error_by_level"), 0),
@@ -111,10 +115,10 @@ SETTINGS = ((0.0, 0.0), (0.0, 1.0), (0.1, 0.0), (1.0, 0.0), (1.0, 1.0))
 
 
 def summarize(rows) -> list[dict]:
-    """Per (α, η): the mean and half-range over seeds of each measure at width 10⁻³."""
+    """Per (α, η): the mean and half-range over the seeds that did not diverge, of each measure at width 10⁻³."""
     out = []
     for a, e in SETTINGS:
-        group = [r for r in rows if r["alpha"] == a and r["eta"] == e]
+        group = [r for r in rows if r["alpha"] == a and r["eta"] == e and not r["diverged"]]
         if not group:
             continue
         entry = {"alpha": a, "eta": e, "n": len(group), "ms": float(np.mean([r["ms"] for r in group])),
@@ -123,6 +127,7 @@ def summarize(rows) -> list[dict]:
                      "k_hat_accurate", "population_importance_0.01"):
             v = np.array([r[name][r["milli"]] for r in group])
             entry[name], entry[name + "_spread"] = float(v.mean()), float((v.max() - v.min()) / 2)
+        entry["density_error_accurate_all"] = float(np.mean([np.mean(r["density_error_accurate"]) for r in group]))
         out.append(entry)
     return out
 
@@ -188,9 +193,12 @@ def table(summary, support):
     (support.TABLES / "second_order_ablation.tex").write_text("\n".join(lines) + "\n")
 
 
-def numbers(summary) -> dict:
+def numbers(summary, rows) -> dict:
     tag = {(0.0, 0.0): "None", (0.0, 1.0): "Hinge", (0.1, 0.0): "SmallTerm", (1.0, 0.0): "Term", (1.0, 1.0): "Both"}
-    num = {}
+    num = {"sordRuns": str(sum(e["n"] for e in summary))}
+    diverged = [r["diverged_at"] for r in rows if r["diverged"] and r["diverged_at"] is not None]
+    if diverged:
+        num["sordDivergedStep"] = f"{min(diverged) / 1e5:.2f}"
     for e in summary:
         t = tag[(e["alpha"], e["eta"])]
         num.update({f"sord{t}Ms": f"{e['ms']:.1f}", f"sord{t}Eff": f"{e['efficiency']:.2f}",
@@ -198,6 +206,7 @@ def numbers(summary) -> dict:
                     f"sord{t}DensityRk": f"{e['density_error_accurate']:.2f}",
                     f"sord{t}DensitySpread": f"{e['density_error_spread']:.2f}",
                     f"sord{t}DensityRkSpread": f"{e['density_error_accurate_spread']:.2f}",
+                    f"sord{t}DensityRkAll": f"{e['density_error_accurate_all']:.2f}",
                     f"sord{t}Population": f"{e['population_importance_0.01']:.2g}"})
     return num
 
@@ -205,12 +214,16 @@ def numbers(summary) -> dict:
 def figures(summary_dir, write_numbers: bool = True):
     rows = load(summary_dir)
     summary = summarize(rows)
+    for r in rows:
+        if r["diverged"]:
+            print(f"run {r['index']} (α={r['alpha']:g}, η={r['eta']:g}, seed {r['seed']}) diverged near step "
+                  f"{r['diverged_at']}: left out of the means")
     for e in summary:
         print(f"α={e['alpha']:<4g} η={e['eta']:<2g} {e['ms']:5.1f} ms  ε Heun {e['efficiency']:.2f}±"
               f"{e['efficiency_spread']:.2f}  RK4 {e['efficiency_accurate']:.2f}±{e['efficiency_accurate_spread']:.2f}"
               f"  density Heun {e['density_error']:.2f}±{e['density_error_spread']:.2f}  RK4 "
               f"{e['density_error_accurate']:.2f}±{e['density_error_accurate_spread']:.2f}  population "
-              f"{e['population_importance_0.01']:.2g}")
+              f"{e['population_importance_0.01']:.2g}  RK4 density over all widths {e['density_error_accurate_all']:.2f}")
     support = study_support()
     if support is None:
         return rows
@@ -219,5 +232,5 @@ def figures(summary_dir, write_numbers: bool = True):
     figure_widths(rows, support)
     table(summary, support)
     if write_numbers:
-        support.replace_numbers("sord", numbers(summary))
+        support.replace_numbers("sord", numbers(summary, rows))
     return rows

@@ -2,7 +2,7 @@
 
 The plan, written before the run (the question, the design, what is measured, how the answer becomes decisions, what is
 built, what it costs), then the results of \texttt{scaling-v1} and the decisions: the head is a score network on the
-cosine SDE, without the second-order term. First planned as a scaling run (how narrow can the
+cosine SDE, without the second-order term, confirmed by the ablation of study 27 (Section~\ref{sec:a24_second_order}). First planned as a scaling run (how narrow can the
 head go?), it was reframed the same day by the necessity analysis of Chapter~\ref{ch:a25_necessity}: what the population
 needs from the head is an accurate normalized density at a resolution of about $10^{-3}$, and the head's quality decides
 the compute of the debiasing, not its correctness.
@@ -206,6 +206,64 @@ noised marginal is known), the data to the right.}
 \label{fig:a24_levels}
 \end{figure}
 
+\section{The second-order term, ablated (study 27)}\label{sec:a24_second_order}
+\emph{2026-11-16.} Study 24 switched the second-order Tweedie term and the hinge on together ($\alpha=\eta=1$), with one seed,
+and computed the density with Heun at 32 steps. Any of the three could hide what the term does. Study 27
+(\texttt{second-order-v0}, \texttt{studies/27\_second\_order\_ablation.py}) trains the chosen head (score network, cosine
+SDE, $\sigma(\epsilon)=10^{-5}$, width 512, the default training configuration, $2\times10^5$ steps) at five settings,
+$(\alpha,\eta)\in\{(0,0),(0,1),(0.1,0),(1,0),(1,1)\}$, two seeds each. It measures the density with Heun at 32 steps and
+with RK4 at 128 steps. RK4's own error on the reference Gaussian is $4\times10^{-5}$\,nat at 64 steps, so its numbers are
+the head's error and not the solver's. \sordRuns\ of the ten runs finished. The tenth ($\alpha=\eta=0$, seed 1) turned to
+NaN near step $\sordDivergedStep\times10^5$ and is left out (below).
+
+\begin{table}[ht]
+\centering\small
+\caption{Study 27 (\texttt{second-order-v0}), after $2\times10^5$ steps, at a posterior width of $10^{-3}$: mean $\pm$
+half-range over the two seeds ($\alpha=\eta=0$: one seed). Milliseconds a step on an A100; the importance efficiency
+$\varepsilon$ and the density error in nats, with the density from Heun at 32 steps and from RK4 at 128; the population
+error (as in Table~\ref{tab:a24_results}).}
+\label{tab:a24_second_order}
+\input{../tables/second_order_ablation.tex}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{u01_second_order_settings.pdf}
+\caption{Study 27 at width $10^{-3}$, every run: the density error (left) and the importance efficiency (right) for each
+setting, with the density from Heun at 32 steps (red) and from RK4 at 128 steps (blue).}
+\label{fig:a24_second_order_settings}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{u02_second_order_widths.pdf}
+\caption{Study 27: the density error with RK4 at 128 steps against the posterior's width (left), and the divergence error
+against the noise level (right). Solid: seed 0; dashed: seed 1.}
+\label{fig:a24_second_order_widths}
+\end{figure}
+
+\paragraph{Heun at 32 steps flatters the first-order head.} With RK4 the first-order head's density error at $10^{-3}$ is
+\sordNoneDensityRk\,nat (\sordHingeDensityRk\ with the hinge), not the \sordNoneDensity--\sordHingeDensity\ that Heun gives;
+its efficiency is \sordNoneEffRk, not \sordNoneEff. Heun's integration error partly cancels the head's own error. With
+the second-order term the two solvers agree (\sordTermDensity\ and \sordTermDensityRk\,nat). This is what made study 24
+see the term as doing nothing, or harm, on the density.
+\paragraph{At $10^{-3}$ the term helps; over all widths it does not.} Measured with RK4, $\alpha=1$ lowers the density
+error at $10^{-3}$ from \sordNoneDensityRk\ to \sordTermDensityRk\,nat and raises the efficiency from \sordNoneEffRk\ to
+\sordTermEffRk. Figure~\ref{fig:a24_second_order_widths} shows the other side: at widths $3\times10^{-3}$ to $10^{-2}$ the
+term's runs are worse, about 0.2\,nat against 0.13. Averaged over the eight widths, every setting has the same density
+error, \sordSmallTermDensityRkAll--\sordNoneDensityRkAll\,nat. The term moves error between widths and does not remove
+it. The population error goes the wrong way with it, \sordNonePopulation\ without and \sordTermPopulation\ with
+($\alpha=\eta=1$: \sordBothPopulation). The step costs \sordTermMs\ against \sordNoneMs\,ms.
+\paragraph{The hinge alone changes nothing} at $10^{-3}$ (\sordHingeDensityRk\,nat with RK4); $\alpha=0.1$ sits between the
+first-order head and $\alpha=1$. The divergence error by noise level (right panel) is the same for every setting.
+\paragraph{One first-order run diverged.} Seed 1 at $\alpha=\eta=0$ trained normally, loss about 1.5, until one logged
+step gave NaN near step $\sordDivergedStep\times10^5$. Every logged loss after it was NaN. The trainer had no guard: a
+non-finite gradient passes through the clipping (its norm is NaN), and Adam then writes NaN into every weight and every
+average. The batch that caused it is not known (the targets are drawn on the device; nothing was saved). It happened in
+the configuration E4 will use, so the trainer now skips any step whose loss or gradient norm is not finite and counts
+the skips (\code{Result.skipped}; tested with NaN batches, the post-hoc averages and resuming included). One divergence
+in nine first-order seeds trained this far does not say how often it happens or whether the term prevents it.
+
 \section{Decisions}\label{sec:a24_decisions}
 \begin{decision}{the head (2026-11-16, accepted)}
 The head is a score network (\code{ScoreHead}) on the cosine SDE, its smallest noise at $\sigma(\epsilon)=10^{-5}$, trained
@@ -213,6 +271,16 @@ without the second-order Tweedie term and the hinge ($\alpha=\eta=0$); these are
 book's (Table~\ref{M-tab:b11_training}). The energy stays as an option, not used. \emph{Why:} on the benchmark, at the
 population's resolution, the score network on the cosine SDE gives the most accurate density and the smallest error on the
 population term, at the lowest cost a step; the second-order term changes nothing for it at twice the cost.
+\end{decision}
+
+\begin{decision}{the second-order term stays off (2026-11-16, study 27, accepted)}
+$\alpha=\eta=0$ is confirmed with the density measured by RK4. The term improves the density at $10^{-3}$ and costs it at
+$3\times10^{-3}$--$10^{-2}$, gives the same error averaged over widths, raises the population error and costs
+\sordTermMs\ against \sordNoneMs\,ms a step. \emph{In the code:} the trainer skips non-finite steps
+(\code{amortized.trainer}, \code{Result.skipped}; \code{train-posterior} reports the count). \emph{For evaluation:}
+densities are measured with RK4 at 128 steps (\code{evaluate\_head(accurate=...)}). Heun at 32 steps is biased by about
+0.1\,nat at $10^{-3}$ for a first-order head, so the head comparisons above, all made with Heun, are approximate at that
+level.
 \end{decision}
 
 \section{What it does not test}\label{sec:a24_limits}

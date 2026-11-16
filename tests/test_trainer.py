@@ -1,6 +1,8 @@
 """The trainer (amortized.trainer): schedules, the moving averages, checkpoints, resuming and the time budget."""
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -111,3 +113,23 @@ def test_mixed_precision_leaves_keep_their_dtypes():
     result = fit(model, lambda m, b, k: jnp.mean((jax.vmap(m)(b[0])[:, 0] - b[1]) ** 2), data,
                  Training(steps=5, lr=0.05, warmup=1, log_every=5, posthoc=()), jax.random.PRNGKey(0))
     assert result.model.lin.weight.dtype == jnp.float32 and result.model.fixed.dtype == jnp.float64
+
+
+def test_a_non_finite_step_is_skipped(tmp_path):
+    """A NaN batch leaves the weights, the moments and the averages as they were (study 27's diverged run)."""
+    def poisoned(n):
+        for i in range(10**6):
+            x, y = data(jax.random.PRNGKey(i))
+            yield (x, y.at[0].set(jnp.nan)) if i in n else (x, y)
+
+    t = Training(steps=60, lr=0.05, warmup=5, log_every=10, posthoc=(0.05,), snapshot_every=30)
+    clean = fit(toy(), loss, poisoned(()), t, jax.random.PRNGKey(1), path=tmp_path / "clean", hyperparameters=TOY)
+    hit = fit(toy(), loss, poisoned((20, 41)), t, jax.random.PRNGKey(1), path=tmp_path / "hit", hyperparameters=TOY)
+    assert clean.skipped == 0 and hit.skipped == 2
+    assert np.all(np.isfinite(leaves(hit.model))) and np.isfinite(hit.losses[-1, 1]) and hit.losses[-1, 1] < 0.1
+    for _, _, file in ck.snapshots(tmp_path / "hit"):                   # the post-hoc averages too
+        assert np.all(np.isfinite(leaves(eqx.tree_deserialise_leaves(file, toy()))))
+    longer = dataclasses.replace(t, steps=70)                          # and the saved training state resumes
+    resumed = fit(toy(), loss, poisoned(()), longer, jax.random.PRNGKey(1), path=tmp_path / "hit", hyperparameters=TOY,
+                  script_params=dataclasses.asdict(t))
+    assert resumed.step == 70 and np.all(np.isfinite(leaves(resumed.model)))

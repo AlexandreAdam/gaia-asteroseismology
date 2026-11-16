@@ -119,3 +119,8 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-16 (accepted; lab notebook A24): the head is a score network on the cosine SDE (σ(ε) = 10⁻⁵), without the
   second-order term or the hinge; study 24 measured it best and cheapest at the population's resolution (IS efficiency
   0.91 at width 10⁻³ against 0.44 for the energy). The energy stays in the code, unused. These are the code's defaults.
+- 2026-11-16 (accepted; lab notebook A24, study 27): the second-order term stays off. With the density from RK4 at 128
+  steps it lowers the error at 10⁻³ (0.43 → 0.34 nat) and raises it at 3 × 10⁻³–10⁻²: equal averaged over widths, a
+  worse population error, 1.8× the step. Heun at 32 steps flatters a first-order head by ~0.1 nat at 10⁻³: head
+  comparisons now use RK4 at 128 steps. One first-order run went NaN near step 1.4 × 10⁵; the trainer skips
+  non-finite steps (`Result.skipped`).

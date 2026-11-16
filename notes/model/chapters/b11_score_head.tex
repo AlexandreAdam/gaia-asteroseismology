@@ -123,8 +123,10 @@ the same identity, both using the Hessian of $E$ that the density already comput
 which trains the divergence the density integrates (first-order matching alone does not control the ODE's likelihood),
 with $\alpha$ the one weight to tune (of order one, both residuals being dimensionless); and a hinge on violations of
 $\nabla_x^2E\preceq I/\sigma_t^2$, whose weight is not delicate since the true score never violates it. Both are in the code \built, as \code{HeadConfig.second\_order\_weight} and \code{tweedie\_weight}, and both are off:
-in study 24 the second-order term left the score network's density unchanged (\scResultCosineScoreSecondEff\ against
-\scResultCosineScoreEff\ at $10^{-3}$) at twice the cost a step (lab notebook, Chapter~\ref{A-ch:a24_scaling}).
+with the density measured by RK4 (study 27), $\alpha=1$ improves it at $10^{-3}$ (\sordTermDensityRk\ against
+\sordNoneDensityRk\,nat) and costs it at $3\times10^{-3}$--$10^{-2}$, so it is no better averaged over widths. It also raises
+the population error, and a step costs \sordTermMs\ against \sordNoneMs\,ms (lab notebook,
+Section~\ref{A-sec:a24_second_order}).
 
 \paragraph{The training configuration} is fixed (2026-11-16): EDM's (Karras et~al.\ 2022), with a standard architecture,
 except for the noise draw; nothing in it is tuned per run
@@ -148,11 +150,12 @@ batch & 256 stars & \built \\
 optimizer & Adam, $(0.9,0.999,10^{-8})$, $\eta_0=10^{-3}$ & EDM's with a standard architecture \built \\
 learning rate & linear warm-up over $10^4$ steps, then constant & EDM's; no schedule tied to the run's length \built \\
 gradient clipping & global norm 1 & a guard; the norm is logged to see how often it acts \built \\
+non-finite steps & skipped (weights, moments and averages kept), counted & one first-order run of study 27 turned NaN \built \\
 moving average & power law, $\sigma_{\rm rel}=0.05$ & Karras et~al.\ 2024; never remembers the start for long \built \\
 post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 5000 steps (2.5\% of $2\times10^5$) & any width chosen after training, by constrained least squares on the snapshots' profiles \built \\
 steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
 dropout, precision & none, float32 & the training data never repeats \built \\
-second-order term & off ($\alpha=0$) & no gain in study 24, twice the cost a step \built \\
+second-order term & off ($\alpha=0$) & study 27: no gain over all widths, 1.8 times the cost a step \built \\
 head and SDE & score network, cosine, $\sigma(\epsilon)=10^{-5}$ & study 24 \built \\
 \bottomrule
 \end{tabularx}
