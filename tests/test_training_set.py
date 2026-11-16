@@ -109,6 +109,22 @@ def test_buckets_group_similar_lengths(library_path):
     assert np.mean(spreads) < np.ptp([s.n_rows for s in stars])
 
 
+def test_batches_keep_to_the_memory_budget():
+    """B L² ≤ B₀ L_ref²: 256 stars up to 512 rows, 64 at 1024 (the smoke run's out-of-memory, 2026-11-16)."""
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.amortized.stream import batch_size_at, cut_by_length, padded_length
+    assert batch_size_at(256, 512) == 256 and batch_size_at(256, 1024) == 64 and batch_size_at(256, 64) == 256
+    rng = np.random.default_rng(0)
+    stars = [SimpleNamespace(n_rows=int(n)) for n in rng.integers(30, 1000, 3000)]
+    groups = cut_by_length(stars, 256)
+    assert sum(len(g) for g in groups) == 3000
+    for g in groups:
+        length = padded_length(max(s.n_rows for s in g))
+        assert len(g) * length**2 <= 256 * 512**2
+    assert any(len(g) == 64 for g in groups) and any(len(g) == 256 for g in groups)
+
+
 def test_loader_in_process_is_deterministic(library_path):
     def first(seed):
         with TrainingLoader(library_path, seed=seed, batch_size=4, n_workers=0, pool_batches=2) as loader:

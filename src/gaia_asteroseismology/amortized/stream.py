@@ -19,6 +19,12 @@ list of stars to the longest of them, rounded up to the next length of a ladder 
 1024 rows), with a mask: a compiled step sees at most five shapes, and a batch costs about its own length (attention
 quadratically), not the encoder's limit (the model book, Appendix BA).
 
+**Batches under a memory budget.** Attention keeps B·H·L² weights a layer for the gradient, so a batch of B stars
+padded to L rows costs memory ∝ B L². ``cut_by_length`` cuts stars sorted by length into batches of B(L) =
+⌊B₀ min(1, (L_ref / L)²)⌋ stars, L the batch's padded length: B₀ stars up to L_ref = 512 rows (``ATTENTION_REFERENCE``),
+a quarter of them at 1024. Without it, the longest stars of every pool filled a batch of B₀ = 256 at 1024 rows, about
+45 GB of temporaries, beyond an A100 (the smoke run e4-loader-smoke, 2026-11-16).
+
 **Random streams** (the held-out convention of A18): every stream comes from ``SeedSequence(seed, spawn_key=(split
 code, …))``, with the split codes of ``simulation.epoch_library.SPLITS`` (train 0, validation 1, test 2), so streams
 of different splits never overlap, and a held-out star never shares a sky position with a training star.
@@ -34,6 +40,7 @@ code                math        meaning
 ``theta``           θ           (A, ν_c, Γ, s, c): the nested template's parameters
 ``mask``            —           true on real rows, false on padding
 ``ladder``          —           the padded lengths a batch may take (``PAD_LADDER``)
+``reference``       L_ref       the length up to which a batch holds B₀ stars (``ATTENTION_REFERENCE``)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
@@ -58,6 +65,7 @@ PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
 VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
 CONTEXT = ("t0", "G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
 PAD_LADDER = (64, 128, 256, 512, 1024)
+ATTENTION_REFERENCE = 512
 
 
 def stream_rng(seed: int, split: str, *keys: int):
@@ -144,12 +152,30 @@ def pack(stars, ladder=PAD_LADDER) -> dict:
             "source_id": np.array([s.source_id for s in stars], np.int64)}
 
 
-def buckets(stars, batch_size: int, rng) -> list:
-    """Cut a pool of stars into batches of similar length (sorted by rows, then the batches shuffled), so each
-    batch is padded to little more than its own stars' length."""
-    order = sorted(range(len(stars)), key=lambda i: stars[i].n_rows)
-    groups = [[stars[i] for i in order[k:k + batch_size]] for k in range(0, len(order), batch_size)]
-    groups = [g for g in groups if len(g) == batch_size] or groups
+def batch_size_at(batch_size: int, length: int, reference: int = ATTENTION_REFERENCE) -> int:
+    """B(L): the stars a batch padded to ``length`` rows may hold under the memory budget (module docstring)."""
+    return max(1, int(batch_size * min(1.0, (reference / length) ** 2)))
+
+
+def cut_by_length(stars, batch_size: int, ladder=PAD_LADDER, reference: int = ATTENTION_REFERENCE) -> list:
+    """Stars sorted by rows, cut into consecutive batches of B(L) stars (module docstring); the last may be short."""
+    stars = sorted(stars, key=lambda s: s.n_rows)
+    groups, i = [], 0
+    while i < len(stars):
+        size = batch_size
+        size = batch_size_at(batch_size, padded_length(max(s.n_rows for s in stars[i:i + size]), ladder), reference)
+        groups.append(stars[i:i + size])
+        i += size
+    return groups
+
+
+def buckets(stars, batch_size: int, rng, ladder=PAD_LADDER, reference: int = ATTENTION_REFERENCE) -> list:
+    """Cut a pool of stars into batches of similar length under the memory budget (``cut_by_length``), keep the full
+    ones, and shuffle them, so each batch is padded to little more than its own stars' length."""
+    groups = cut_by_length(stars, batch_size, ladder, reference)
+    full = [g for g in groups
+            if len(g) == batch_size_at(batch_size, padded_length(max(s.n_rows for s in g), ladder), reference)]
+    groups = full or groups
     return [groups[i] for i in rng.permutation(len(groups))]
 
 

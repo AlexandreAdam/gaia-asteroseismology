@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** `e4-loader-smoke` submitted (CPUs per GPU); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
+- **Next task:** resubmit `e4-loader-smoke` (it ran out of GPU memory on 1024-row batches; fixed); submit `drift-information-v0` (study 28); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -789,6 +789,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | Study 28 planned (lab notebook A27): how much our signal model adds to the drift's calibration over quiet stars alone; each star's Fisher information on the drift against a quiet twin, with and without its signal model, by period, ν_c, amplitude and colour; then the attainable error with DR4's counts | (this commit) |
 | 2026-11-16 | M10.4, decision (A27 "The band ratios", model book B4 designed): band ratios become each star's parameters with a prior from its measured T_eff (black-body law at the pivot wavelengths, r_BP ≈ 1.21, r_RP ≈ 0.80; log-normal scatter 0.15, conservative); simulator draws them, the head infers them beside θ, the exact likelihood takes them; `stars.band_ratios` (law and draws); M10.4i and M10.4h extended; the M5 grid pipeline keeps the constant for now | (this commit) |
 | 2026-11-16 | Study 28 built (not run): `star_inference.drift_information` (a star's Fisher information on the drift, Woodbury over its own columns; tested against dense), `validation.drift_calibration` (four readings against a quiet twin: model, law ratios while the star scatters (the sandwich), white, G only), `stars.band_ratios` (the law and draws), `Challenge.signals` (each star's simulated signal kept), tasks `drift-information` and `drift-information-summary`; `studies/28_drift_information.py` (run `drift-information-v0`: 10 + 20 CPU tasks of 200 stars, ≤ 30 CPU-h, figures i01–i02, numbers `dcal…`). First finding while testing: with three bands the other two predict the signal in G, so a G drift stands out even under a loud signal; a loud star sparsely sampled loses drift information at every period, not only near its own | (this commit) |
+| 2026-11-16 | M10.4f, `e4-loader-smoke` failed: out of GPU memory (44.7 GiB asked) in all three tasks. Every pool's longest stars filled one batch of 256 padded to 1024 rows, and attention keeps B·H·L² weights a layer for the gradient (~175 MB a star at 1024). Fix: batches under a memory budget, B(L) = B₀ min(1, (512/L)²) (`stream.cut_by_length`, used by `buckets` and `heldout_batches`): 256 stars up to 512 rows, 64 at 1024; tested; model book Appendix BA. Resubmit the smoke run | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

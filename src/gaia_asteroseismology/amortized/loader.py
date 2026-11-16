@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .stream import PAD_LADDER, buckets, draw_stars, pack, stream_rng, tokens
+from .stream import PAD_LADDER, buckets, cut_by_length, draw_stars, pack, stream_rng, tokens
 
 WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its workers are alive
 
@@ -146,6 +146,5 @@ def heldout_stars(shard_dir) -> list:
 def heldout_batches(shard_dirs, batch_size: int = 256, ladder=PAD_LADDER):
     """A stored held-out set as batches, in a fixed order (by length within each shard)."""
     for d in shard_dirs:
-        stars = sorted(heldout_stars(d), key=lambda s: s.n_rows)
-        for k in range(0, len(stars), batch_size):
-            yield pack(stars[k:k + batch_size], ladder)
+        for group in cut_by_length(heldout_stars(d), batch_size, ladder):
+            yield pack(group, ladder)

@@ -44,6 +44,10 @@ one of 150 real rows. Hence:
 \item the loader puts stars of similar length in the same batch (it sorts each pool by length before cutting it), so a
   typical batch pads to 256 and only a rare one of the longest stars to 1024; padding every batch to 1024 would cost
   about $(1024/256)^2=16$ times more in attention for the typical ones;
+\item memory follows the same square: for the gradient, attention keeps $B\,H\,L^2$ weights a layer, so a batch holds
+  $B(L)=B_0\min(1,(512/L)^2)$ stars, all 256 up to 512 rows and 64 at 1024 \built (\code{stream.\allowbreak{}cut\_by\_length}).
+  A full batch of 256 stars at 1024 rows needs about 45\,GB of temporaries, beyond an A100: the first smoke run of the
+  stream ran out of memory on it, since every pool's longest stars filled one;
 \item the training step is compiled once per array shape: padding to powers of two (64 to 1024) gives at most five
   shapes, five compilations, each made once and reused \designed.
 \end{itemize}
