@@ -23,7 +23,10 @@ smallest noise at $10^{-5}$. Evaluation on 32 fixed conditions: the four kinds a
 
 \paragraph{Fixed in every run:} width 512, four blocks; conditioned on $\lambda$; $\lambda$ drawn uniformly; denoising
 score matching, four noise draws per condition, batches of 256; Adam with warm-up, a cosine learning rate, clipping, and a
-moving average of the weights (0.9999); $4\times10^5$ steps, evaluated at $10^4$, $3\times10^4$, $10^5$ and $4\times10^5$.
+moving average of the weights (0.9999); the same $2\times10^5$ steps for every run, evaluated at $10^4$, $3\times10^4$,
+$10^5$ and $2\times10^5$. The comparison is at equal training: a cheaper head is not given more steps to spend its
+saving. Its cost is reported beside its accuracy, as seconds per step, and the checkpoints show whether more training
+would still change the ranking.
 
 \paragraph{The grid,} $2\times2\times2=8$ runs, one array job:
 \begin{center}\small
@@ -55,8 +58,8 @@ At each checkpoint, per condition:
 
 \section{How the answer becomes decisions}\label{sec:a24_decisions_rule}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{The head:} the one with the smallest density and population errors at $10^{-3}$ per unit of cost; the energy
-  is kept only if it is better there, by enough to pay for its cost.
+\item \textbf{The head:} the one with the smallest density and population errors at $10^{-3}$ after the same training;
+  the energy is kept only if it is better there, by enough to pay for its cost per step.
 \item \textbf{The second-order loss:} kept, for the head chosen, if it lowers the density error and the population error
   without raising the sample error; dropped otherwise.
 \item \textbf{The SDE:} cosine or VE, by the same measures; the code's defaults follow.
@@ -78,11 +81,14 @@ closed-form population term agrees with Monte Carlo, and that the toy graph runs
 \section{What it costs}\label{sec:a24_cost}
 On the laptop's CPU (\scTimeSteps\ steps after compilation, batches of 256): \scTimeScoreLarge\,ms a step for the score
 network at width 512, \scTimeLarge\,ms for the energy; with the second-order term \scTimeScoreLargeSecond\ and
-\scTimeLargeSecond\,ms. $4\times10^5$ steps are cluster work. On an A100, guessing 1--3\,ms a step to first order, a run
-is under an hour, a few hours with the second-order term for the energy; 4 hours is the cap, 32 GPU-hours the array's
-worst case, expected 10--15. Each task asks for one CPU and 8\,GB besides its GPU (the step runs on the device; Slurm
-charges allocated cores times wall time): 32 CPU-hours at worst. On ceph, under 0.2\,GB in 16 files. The smoke run measures
-the seconds per step first.
+\scTimeLargeSecond\,ms. \emph{2026-11-16.} The smoke run (one task, the slowest configuration, the energy with the
+second-order term, 5000 steps on an A100) measured 66\,ms a step: the Jacobian in the loss dominates, and the GPU gains
+less on it than guessed. Scaled by the laptop's ratios, about 36\,ms for the score network with the second-order term,
+11 and 7\,ms to first order. Its median efficiency after 5000 steps, 0.00, is a median dominated by the narrow members
+early in training, which the laptop reproduces with every head (about 0.01 at $10^{-3}$, 0.7--0.8 at $10^{-1}$), not a
+fault. At $2\times10^5$ steps the slowest run trains 3.7\,h, the fastest 0.4\,h, about 13 GPU-hours for the eight, plus
+evaluation; the cap is 5 hours, 40 GPU-hours and 40 CPU-hours at worst (one CPU and 8\,GB per task besides its GPU;
+Slurm charges allocated cores times wall time). On ceph, under 0.2\,GB in 16 files.
 
 \section{What it does not test}\label{sec:a24_limits}
 Three dimensions and exact summaries $z$: the real head infers five parameters from the encoder's summary, whose error

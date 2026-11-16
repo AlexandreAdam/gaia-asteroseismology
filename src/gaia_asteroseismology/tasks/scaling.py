@@ -55,7 +55,7 @@ def scaling_grid() -> list[dict]:
 
 
 @task("scaling-run")
-def scaling_run(ctx, steps: int = 400_000, checkpoints: str = "10000,30000,100000,400000", batch: int = 256,
+def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,100000,200000", batch: int = 256,
                 ema: float = 0.9999, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
                 n_exact: int = 20_000, config_index: int = -1, quick: bool = False):
     """Train configuration ``index`` of the grid (or ``config_index``, for a smoke run) and evaluate it at each

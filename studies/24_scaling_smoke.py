@@ -40,7 +40,7 @@ def run(local: bool = False) -> Run:
 
 
 def figures(summary_dir, write_numbers: bool = True):
-    """The measured cost, and what it means for the full run's 4 h limit."""
+    """The measured cost, and what it means for the full run's 5 h limit."""
     grid = json.loads((Path(summary_dir) / "grid.json").read_text())["runs"]
     with np.load(Path(summary_dir) / "scaling.npz") as f:
         stops = f["0/checkpoints"]
@@ -50,8 +50,8 @@ def figures(summary_dir, write_numbers: bool = True):
         by_width = {name: np.nanmedian(f[f"0/{last}/{name}"].reshape(4, len(widths)), 0)
                     for name in ("efficiency", "density_error", "population_importance_0.01")}
     per_step = seconds / last
-    print(f"configuration {grid[0]}: {1e3 * per_step:.2f} ms a step; 4 × 10⁵ steps would take "
-          f"{4e5 * per_step / 3600:.2f} h of training. After {last} steps, by width (median over the four kinds):")
+    print(f"configuration {grid[0]}: {1e3 * per_step:.2f} ms a step; 2 × 10⁵ steps would take "
+          f"{2e5 * per_step / 3600:.2f} h of training. After {last} steps, by width (median over the four kinds):")
     for j in np.argsort(widths):
         print(f"  10^{widths[j]:+.1f}: efficiency {by_width['efficiency'][j]:.2f}, density error "
               f"{by_width['density_error'][j]:.2f} nat, population error {by_width['population_importance_0.01'][j]:.2g}")

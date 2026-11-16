@@ -11,8 +11,8 @@ told λ, width 512:
 
   runs      one array of 8 tasks (``scaling-run``), configuration i of ``tasks.scaling.scaling_grid()``: SDE ∈ {cosine,
             VE} × head ∈ {score network, energy} × loss ∈ {first order, + second-order Tweedie term and hinge}. Each
-            trains to 4 × 10⁵ steps (batches of 256 conditions, four noise draws each, Adam, cosine learning rate,
-            moving average 0.9999) and evaluates the averaged head at 10⁴, 3 × 10⁴, 10⁵ and 4 × 10⁵ steps on 32 fixed
+            trains to the same 2 × 10⁵ steps (batches of 256 conditions, four noise draws each, Adam, cosine learning
+            rate, moving average 0.9999) and evaluates the averaged head at 10⁴, 3 × 10⁴, 10⁵ and 2 × 10⁵ steps on 32 fixed
             conditions (four kinds × eight widths, 10⁻⁴ … 10⁻⁰·⁵):
               the density: its error at exact points and in the tails, the efficiency and Pareto k̂ of the importance
               weights (1000 samples), Tweedie's bound;
@@ -54,18 +54,22 @@ N_RUNS = 8
 N_KINDS = 4
 POPULATION_TAU = 0.01
 
-# Worst case per run (energy, second order): ~2 h of training at a guessed 1–3 ms a step, ×6 for the Jacobian in the
-# loss, plus ~40 min of evaluation; 4 h is the cap. The smoke run measures it first. One CPU: the targets are drawn and
-# the step computed on the GPU inside one compiled call (Slurm charges allocated cores × time).
+# Every configuration trains the same number of steps: the comparison is at equal training, and the cost is
+# reported beside it (seconds per step), not traded for extra steps. The smoke run measured the slowest configuration
+# (energy, second order) at 66 ms a step on an A100: 2 × 10⁵ steps are 3.7 h of training, plus evaluation at four
+# checkpoints; 5 h is the cap. One CPU: the targets are drawn and the step computed on the GPU inside one compiled call
+# (Slurm charges allocated cores × time).
+STEPS = 200_000
+CHECKPOINTS = "10000,30000,100000,200000"
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "8G",
-       "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+       "time": "05:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
 
 
 def run(local: bool = False) -> Run:
     gpu, summ = ({}, {}) if local else (GPU, SUMMARY)
     n = 2 if local else N_RUNS
-    options = {"quick": True} if local else {}
+    options = {"quick": True} if local else {"steps": STEPS, "checkpoints": CHECKPOINTS}
     return Run(NAME, (
         Stage("runs", "scaling-run", options, count=n, resources=gpu),
         Stage("summary", "scaling-summary", {"runs_stage": "runs", "n_runs": n}, resources=summ, depends_on=("runs",)),
