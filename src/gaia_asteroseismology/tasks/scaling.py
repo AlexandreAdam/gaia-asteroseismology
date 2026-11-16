@@ -90,7 +90,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     conditions = test_conditions(widths)
     exact = exact_samples(conditions, n=n_exact)
     results = {}
-    training = Training(steps=steps, batch=batch, sigma_rel=sigma_rel)
+    training = Training(steps=steps, batch=batch, sigma_rel=sigma_rel, posthoc=())   # no post-hoc snapshots: 11 GB
     out = ctx.output_dir
     run_dir = out / f"run_{ctx.index:02d}"
     script_params = {**dataclasses.asdict(training), "log_width": list(log_width), "seed": cfg["seed"],

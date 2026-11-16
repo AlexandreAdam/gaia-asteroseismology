@@ -142,7 +142,7 @@ optimizer & Adam, $(0.9,0.999,10^{-8})$, $\eta_0=10^{-3}$ & EDM's with a standar
 learning rate & linear warm-up over $10^4$ steps, then constant & EDM's; no schedule tied to the run's length \built \\
 gradient clipping & global norm 1 & a guard; the norm is logged to see how often it acts \built \\
 moving average & power law, $\sigma_{\rm rel}=0.05$ & Karras et~al.\ 2024; never remembers the start for long \built \\
-post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 2.5\% of training & chosen after training \notbuilt \\
+post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 5000 steps (2.5\% of $2\times10^5$) & any width chosen after training, by constrained least squares on the snapshots' profiles \built \\
 steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
 dropout, precision & none, float32 & the training data never repeats \built \\
 tuned per run & the second-order weight $\alpha$ & study 24 \designed \\
@@ -213,7 +213,8 @@ module & what it holds \\
 \code{amortized/\allowbreak{}sde} & \code{SDE} (from $\mu_t$, $\sigma_t$: $f$, $g^2$, $\lambda$, its inverse by bisection, the reference marginal), \code{VE}, \code{VP}, \code{Cosine}, \code{Straight}, \code{TSVE}, \code{SDES} \\
 \code{amortized/\allowbreak{}score} & \code{HeadConfig}, \code{EnergyHead} (\code{energy}, \code{score}, \code{noise\_features}), \code{ScoreHead}, \code{build\_head}, \code{score\_jacobian}, \code{score\_matching\_loss} \\
 \code{amortized/\allowbreak{}trainer} & \code{Training} (the default configuration), \code{fit}, \code{learning\_rate}, \code{ema\_beta}, \code{power\_gamma} \\
-\code{amortized/\allowbreak{}checkpoints} & \code{save\_checkpoint}, \code{load\_model}, \code{export\_model}, \code{load\_portable}, \code{prune} \\
+\code{amortized/\allowbreak{}posthoc} & \code{synthesize}, \code{export\_posthoc}, \code{solve\_weights}, \code{profile\_dot} \\
+\code{amortized/\allowbreak{}checkpoints} & \code{save\_checkpoint}, \code{save\_snapshot}, \code{load\_model}, \code{export\_model}, \code{load\_portable}, \code{prune} \\
 \code{amortized/\allowbreak{}solvers} & \code{probability\_flow}, \code{time\_grid}, \code{stiffness\_flow}, \code{integrate\_ode}, \code{sample} (by name: Euler, Heun, RK4, Euler--Maruyama), \code{sample\_ode}, \code{sample\_sde}, \code{log\_prob}; grids in $\lambda$, EDM's ($\rho=7$), $t$, and the stiffness \\
 \code{amortized/\allowbreak{}posterior} & \code{PosteriorModel} (encoder and head: \code{loss}, \code{sample}, \code{log\_prob} in $\theta$), \code{build\_posterior}, \code{parameter\_counts} \\
 \code{amortized/\allowbreak{}benchmarks} & synthetic posteriors with exact samples and densities, their metrics, \code{train\_head}, \code{evaluate\_head} \\

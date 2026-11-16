@@ -7,6 +7,8 @@ The layout follows ``score_models`` (its ``dev`` branch, ``save_load_utils``), s
     ├── script_params.json              the training settings (optional)
     ├── checkpoint_step{s:07d}_{n:03d}.eqx   the weights at checkpoint n, taken at step s
     ├── optimizer_{n:03d}.eqx           the optimizer's state at checkpoint n (optional)
+    ├── checkpoint_step{s:07d}_emalength{σ:.3f}_{m:03d}.eqx   snapshot m of the power-law average of relative
+    │                                   width σ, for post-hoc averages (``posthoc``; never pruned)
     └── loss.txt                        one line per checkpoint: n, step, loss, seconds per step
 
 Checkpoints are numbered n = 1, 2, … in the order saved; the step is in the name. Weights are written with
@@ -60,6 +62,7 @@ from .sde import SDES
 HYPERPARAMETERS, SCRIPT_PARAMS, LOSS_FILE = "hyperparameters", "script_params", "loss.txt"
 CHECKPOINT = re.compile(r"^checkpoint_step(\d+)_(\d+)\.eqx$")
 OPTIMIZER = re.compile(r"^optimizer_(\d+)\.eqx$")
+SNAPSHOT = re.compile(r"^checkpoint_step(\d+)_emalength(\d+\.\d+)_(\d+)\.eqx$")
 PORTABLE_FORMAT, PORTABLE_VERSION = "gaia-seismo-model", 1
 SDE_NAMES = {cls: name for name, cls in SDES.items()}
 
@@ -146,6 +149,24 @@ def find_checkpoint(path, checkpoint: int | None = None) -> tuple[int, int, Path
         if entry[0] == checkpoint:
             return entry
     raise FileNotFoundError(f"checkpoint {checkpoint} not in {path} (have {[e[0] for e in found]})")
+
+
+def snapshots(path) -> list[tuple[int, float, Path]]:
+    """(step, σ_rel, file) of every post-hoc snapshot in ``path``, by step then σ_rel."""
+    path = Path(path)
+    found = [(int(m[1]), float(m[2]), f) for f in path.glob("checkpoint_step*_emalength*.eqx")
+             if (m := SNAPSHOT.match(f.name))]
+    return sorted(found)
+
+
+def save_snapshot(path, model, step: int, sigma_rel: float, hyperparameters: dict | None = None) -> Path:
+    """Save one snapshot of the power-law average of relative width ``sigma_rel`` (module docstring)."""
+    path = Path(path)
+    save_hyperparameters(path, hyperparameters if hyperparameters is not None else head_hyperparameters(model))
+    m = sum(1 for _, s, _ in snapshots(path) if abs(s - sigma_rel) < 5e-4) + 1
+    file = path / f"checkpoint_step{step:07d}_emalength{sigma_rel:.3f}_{m:03d}.eqx"
+    eqx.tree_serialise_leaves(file, model)
+    return file
 
 
 def update_loss_file(path, checkpoint: int, step: int, loss: float, seconds_per_step: float):

@@ -26,7 +26,8 @@ each multiplied by min(1, i / warmup).
 **The defaults** are the project's training configuration (2026-11-16; the model book, Chapter B11), EDM's
 (Karras et al. 2022) with a standard architecture: Adam with η₀ = 10⁻³, a warm-up of 10⁴ steps then a constant rate
 (the moving average does what a decay would, and a run can stop at any point), gradients clipped to a global norm of 1
-(a guard; the norm is logged), the power-law average with σ_rel = 0.05, 2 × 10⁵ steps; the head brings EDM's
+(a guard; the norm is logged), the power-law average with σ_rel = 0.05, post-hoc averages tracked at 0.05 and
+0.10 with a snapshot every 5000 steps (2.5% of 2 × 10⁵), 2 × 10⁵ steps; the head brings EDM's
 preconditioning and loss weighting, and the noise drawn uniform in λ (``score``).
 
 **Checkpoints** (``amortized.checkpoints``' layout, when ``path`` is given) are taken at the listed steps, every
@@ -34,6 +35,11 @@ preconditioning and loss weighting, and the noise drawn uniform in λ (``score``
 ``max_seconds`` runs out (training then stops, to be resumed by running it again with the same ``path``). A checkpoint
 holds the averaged weights; ``optimizer_{n}.eqx`` holds what resuming needs, the online weights and Adam's moments.
 ``on_checkpoint(step, model, seconds, loss)`` is called at each, with the averaged model.
+
+**Post-hoc averages** (Karras et al. 2024): with ``path``, the trainer also tracks power-law averages of the relative
+widths ``posthoc`` (default 0.05 and 0.10) and saves a snapshot of each every ``snapshot_every`` steps and at the last
+step (``checkpoints.save_snapshot``); ``posthoc.synthesize`` builds from them, after training, the average of any
+other width. Their state is part of what resuming reads.
 
 Symbols
 -------
@@ -49,6 +55,8 @@ code                    math        meaning
 ``sigma_rel``           σ_rel       the power-law average's relative width
 ``ema_decay``           β           the classical average's decay
 ``max_seconds``         —           the training time after which a checkpoint is taken and training stops
+``posthoc``             σ_rel,k     the power-law averages tracked for post-hoc averaging (``posthoc``)
+``snapshot_every``      —           steps between their snapshots
 ======================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A24, "The benchmark of the head", section "Design";
@@ -87,6 +95,8 @@ class Training:
     ema: str = "power"
     sigma_rel: float = 0.05
     ema_decay: float = 0.9999
+    posthoc: tuple = (0.05, 0.10)
+    snapshot_every: int = 5000
     checkpoint_every: int = 0
     checkpoint_minutes: float = 0.0
     log_every: int = 100
@@ -96,8 +106,8 @@ class Training:
             raise ValueError(f"schedule must be one of {SCHEDULES}")
         if self.ema not in AVERAGES:
             raise ValueError(f"ema must be one of {AVERAGES}")
-        if not 0 < self.sigma_rel < 0.28:
-            raise ValueError("sigma_rel must be in (0, 0.28) (Karras et al. 2024)")
+        if not all(0 < r < 0.28 for r in (self.sigma_rel, *self.posthoc)):
+            raise ValueError("sigma_rel and posthoc must be in (0, 0.28) (Karras et al. 2024)")
 
 
 def learning_rate(i, training: Training):
@@ -156,19 +166,20 @@ class Result:
     checkpoints: list = field(default_factory=list)
 
 
-def _training_state(params):
-    return {"params": params, "m": jax.tree.map(jnp.zeros_like, params), "v": jax.tree.map(jnp.zeros_like, params)}
+def _training_state(params, n_posthoc: int = 0):
+    zeros = lambda: jax.tree.map(jnp.zeros_like, params)                   # noqa: E731
+    return {"params": params, "m": zeros(), "v": zeros(), "posthoc": tuple(params for _ in range(n_posthoc))}
 
 
-def _resume(path, model, params, static):
+def _resume(path, model, params, static, n_posthoc: int):
     """(step, training state, averaged params) from the last checkpoint of ``path``, or a fresh start."""
-    fresh = (0, _training_state(params), params)
+    fresh = (0, _training_state(params, n_posthoc), params)
     if path is None or ck.last_checkpoint(path) == 0:
         return fresh
     n, step, file = ck.find_checkpoint(path)
     averaged = eqx.filter(eqx.tree_deserialise_leaves(file, model), eqx.is_inexact_array)
     try:
-        state = ck.load_optimizer_state(path, _training_state(params), n)
+        state = ck.load_optimizer_state(path, _training_state(params, n_posthoc), n)
     except FileNotFoundError as err:
         raise FileNotFoundError(f"{path}: checkpoint {n} has no training state to resume from") from err
     return step, state, averaged
@@ -183,7 +194,8 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
     batches. With ``path``, checkpoints are saved there (``hyperparameters`` default to the head's; ``script_params``
     to ``training``'s fields) and a training already in ``path`` is resumed from its last checkpoint."""
     params, static = eqx.partition(model, eqx.is_inexact_array)
-    start, state, averaged = _resume(path, model, params, static)
+    start, state, averaged = _resume(path, model, params, static, len(training.posthoc))
+    gammas = tuple(power_gamma(r) for r in training.posthoc)
     on_device = callable(data)
     script_params = script_params if script_params is not None else dataclasses.asdict(training)
 
@@ -196,7 +208,11 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
         params, (m, v) = adam_step(state["params"], grads, (state["m"], state["v"]), i, learning_rate(i, training))
         beta = ema_beta(i, training)
         averaged = jax.tree.map(lambda a, p: beta * a + (1 - beta) * p, averaged, params)
-        return {"params": params, "m": m, "v": v}, averaged, loss, norm
+        posthoc = []
+        for gamma, a in zip(gammas, state["posthoc"], strict=True):
+            b = jnp.exp((gamma + 1) * jnp.log1p(-1.0 / jnp.maximum(i, 1.0)))
+            posthoc.append(jax.tree.map(lambda a, p, b=b: b * a + (1 - b) * p, a, params))
+        return {"params": params, "m": m, "v": v, "posthoc": tuple(posthoc)}, averaged, loss, norm
 
     update = jax.jit(update)
     listed = set(int(c) for c in checkpoints)
@@ -226,6 +242,9 @@ def fit(model, loss_fn, data, training: Training, key, path=None, checkpoints=()
             saved.append(i)
             if on_checkpoint is not None:
                 on_checkpoint(i, current, seconds, loss)
+        if path is not None and training.posthoc and (i % training.snapshot_every == 0 or i == training.steps):
+            for r, a in zip(training.posthoc, state["posthoc"], strict=True):
+                ck.save_snapshot(path, eqx.combine(a, static), i, r, hyperparameters)
         if out_of_time:
             stopped = "time"
             break
