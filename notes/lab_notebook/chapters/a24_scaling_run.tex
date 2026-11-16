@@ -21,12 +21,54 @@ are known only through the exact likelihood, would answer it less directly and a
 uniform on $[-4,-0.5]$ in training, so that $10^{-3}$, the population's resolution, sits well inside; every SDE's
 smallest noise at $10^{-5}$. Evaluation on 32 fixed conditions: the four kinds at eight widths, $10^{-4}$ to $10^{-0.5}$.
 
-\paragraph{Fixed in every run:} width 512, four blocks; conditioned on $\lambda$; $\lambda$ drawn uniformly; denoising
-score matching, four noise draws per condition, batches of 256; Adam with warm-up, a cosine learning rate, clipping, and a
-moving average of the weights (0.9999); the same $2\times10^5$ steps for every run, evaluated at $10^4$, $3\times10^4$,
-$10^5$ and $2\times10^5$. The comparison is at equal training: a cheaper head is not given more steps to spend its
-saving. Its cost is reported beside its accuracy, as seconds per step, and the checkpoints show whether more training
-would still change the ranking.
+\paragraph{Fixed in every run} (Table~\ref{tab:a24_hyper}): the same $2\times10^5$ steps for every run, evaluated at
+$10^4$, $3\times10^4$, $10^5$ and $2\times10^5$. The comparison is at equal training: a cheaper head is not given more
+steps to spend its saving. Its cost is reported beside its accuracy, as seconds per step, and the checkpoints show
+whether more training would still change the ranking. Three settings are inherited rather than tuned here: the
+learning rate and warm-up (study 20's short runs), the four noise draws per condition, and VE's $\sigma_{\max}$; none
+should change the ranking between heads, which is what the run tests.
+
+\begin{table}[ht]
+\centering\small
+\caption{The hyperparameters fixed in every run of study 24 (\code{tasks.scaling}, \code{amortized.benchmarks}).}
+\label{tab:a24_hyper}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+group & setting & value \\
+\midrule
+targets & kinds & Gaussian, aliases, prior edge, banana; three dimensions \\
+ & widths in training & $\log_{10}w$ uniform on $[-4,-0.5]$; per-axis stretch $(10,1,3)$, scales capped at 0.5 \\
+ & condition $z$ & ten numbers: the kind (one-hot), $\log_{10}w$, the centre, two shape draws \\
+\midrule
+SDE & smallest noise & $\sigma_0=10^{-5}$ for both (cosine through its $\epsilon$, VE through $\sigma_{\min}$) \\
+ & VE & $\sigma_{\max}=5$; $\lambda\in[-1.6,\,11.5]$ \\
+ & cosine & offset 0.008, $T=0.995$; $\lambda\in[-4.9,\,11.5]$ \\
+ & data scale & 0.6, the reference distribution's standard deviation \\
+\midrule
+head & network & four FiLM residual blocks, width 512, MLP ratio 2, layer norm \\
+ & noise input & $\lambda$: 16 Fourier features and $\lambda/8$ \\
+\midrule
+training & noise level & $\lambda$ uniform over the SDE's range \\
+ & noise draws & four per condition \\
+ & batch & 256 conditions (1024 noised points a step) \\
+ & optimizer & Adam; peak learning rate $10^{-3}$, 200 warm-up steps, cosine decay to 1\% of the peak \\
+ & gradient clip & global norm 1 \\
+ & weights evaluated & moving average, decay 0.9999 \\
+ & steps & $2\times10^5$; checkpoints at $10^4$, $3\times10^4$, $10^5$, $2\times10^5$ \\
+ & seed & one per run \\
+\midrule
+evaluation & conditions & 32 fixed: four kinds at eight widths, $10^{-4}$ to $10^{-0.5}$ \\
+ & samples & 1000 from the head per condition; 20\,000 exact \\
+ & solver & probability-flow ODE, Heun on the $\lambda$ grid, 32 steps; reference 256 steps; stiffness grid $c=0.25$ \\
+ & density & 200 exact points, and tail points pushed twice as far from the centre \\
+ & population & Gaussian population, $\tau=0.01$ and 0.1, half a width off each member \\
+ & by noise level & eight levels, 64 points each, 256 paths \\
+ & others & 64 projections for the sliced Wasserstein distance; 64 points for Tweedie's bound \\
+\midrule
+resources & per task & one A100 (80\,GB), one CPU, 8\,GB, 5\,h \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \paragraph{The grid,} $2\times2\times2=8$ runs, one array job:
 \begin{center}\small

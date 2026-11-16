@@ -1,6 +1,7 @@
 """
 Study 24: the benchmark of the posterior head. Score network or energy, with or without the second-order Tweedie loss:
-which gives the most accurate density, and the smallest error on the population term, per unit of compute?
+which gives the most accurate density, and the smallest error on the population term, after the same training, and at
+what cost per step?
 (M10.4; lab notebook A24, reasoned in A25.)
 
 What the population fit needs from the head (A25) is a sampler and an accurate normalized density under the training
