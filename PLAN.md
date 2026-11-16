@@ -535,12 +535,26 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       validation loss at each checkpoint), a laptop test, a smoke run sizing CPUs per GPU.
     - [x] M10.4g (dropped 2026-11-16, A26 decision): the training library stays as the sky gives it; the stars the
       network serves poorly go to the exact likelihood by the per-star pilot (A22), not by flattening.
-  - [ ] M10.5 **Validation** against M10.2: posteriors, region probabilities, coverage; importance sampling with the
-    exact likelihood on flagged stars (efficiency, fraction flagged).
-  - [ ] M10.6 **The population head** and its debiasing by the exact likelihood on simulated surveys with known Λ
-    (a TP-AGB component among them); the subsample size from measured residuals.
-  - [ ] M10.7 **DR4**: applied on December 2 (with M8.0), the classical pipeline on a quality cut independent of the
-    signal as fallback and cross-check.
+  - [ ] M10.4h **The exact likelihood for importance sampling** (before E4): the one-mode slice's exact likelihood
+    evaluable at arbitrary θ, batched on a GPU, as the reference for importance sampling on the validation set and the
+    per-star pilot of the triage (A22: ε, k̂).
+  - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
+    SDE): encoder and head trained end to end on the stream (the sky's mix, A26) in the default configuration (B11);
+    on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
+    (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
+    regime (the exact side's cost); a lab notebook chapter.
+  - [ ] M10.5 **Validation** against M10.2, as **E5, the nested template against E3**: the same pipeline on the whole
+    template, star by star against E3's 10⁴ stars: posteriors, region probabilities (classes), coverage; importance
+    sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
+  - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
+    toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
+    10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
+    subsample; the bias of Λ against its error, its coverage over surveys, the per-star error s and the subsample size
+    n it implies; selection by injections; a TP-AGB component among the populations once the family exists.
+  - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
+    DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
+    fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
+    the signal as fallback and cross-check.
 
 The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_objects.md) lists what M9 and M10 require from the core objects.
 
@@ -743,7 +757,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4, study 24 v1 prepared: `scaling-v1`, the same eight runs in the default training configuration (the trainer, EDM's preconditioning and weighting, constant rate, power-law average), each run saving its head at every checkpoint (~1.0 GB, ~75 files on ceph; no post-hoc snapshots); v0 kept as the comparison; A24 §"The second run" | 2901cef |
 | 2026-11-16 | M10.4, study 25 (`studies/25_training_stream.py`) and lab notebook A26 "The training stream" (open questions renumbered A27): the prior as a table (`notes/tables/stream_prior.tex`), six training light curves (r01), Gaia's sampling as a training distribution (r02: transits 59–205 from the 5th to the 99th percentile, 67 near the ecliptic against 146 at |β| ≈ 45°; rows median 222, 99th percentile 495); why the mix matters (the loss's attention goes to common light curves, the information to long ones), why choosing it is free (q(position) drops out of p(θ | x, position)), options (flatten in log transits, by information, hybrid with the exact sampler above a cap); reweighting the present library would use an effective 225 positions of 16 048, so the library itself must be built flattened; decision proposed; M10.4f–g added | d0b755a |
 | 2026-11-16 | M10.4, decision (lab notebook A26, accepted): train on the sky's mix of light curves, no flattened library (M10.4g dropped); flattening costs measured by study 25 (mean transits 97 → 139, attention ×2.4, the |β| ≈ 45° band 12% → 36% of draws, the bulk 50% → 22%); the stars the network serves poorly go to the exact likelihood by A22's per-star pilot (ε, k̂), not by a cap on transits; every metric by sampling regime and by posterior width; E4 reports the flagged share by regime; coverage in information defined without the population (every decade of posterior width); `max_rows` stays 1024 (a guard, not an input size). Model book Appendix BA: how a transformer reads a light curve of any length (weights not sized by n, attention n², padding, batching by length); B10 points to it | e316e1a |
-| 2026-11-16 | M10.2, study 26 prepared (`studies/26_prior_ablation.py`, run `e3-prior-ablation`): is E3's accuracy the model's or the prior's? E3's stored solar-like likelihood grids reweighted under three νmax priors (`validation.prior_ablation`: the stored population prior, flat in log νmax over the grid, a 0.3 dex log-normal at the population's centre; masses rebuilt from the cells, exact for the population prior), no likelihood recomputed; tasks `prior-ablation` (one per E3 shard, reading `../e3-mixture-10k`) and `prior-ablation-summary`; figures z01–z02 with the periodogram from study 21's cache; 100 one-CPU tasks of ≤ 20 min | (this commit) |
+| 2026-11-16 | M10.2, study 26 prepared (`studies/26_prior_ablation.py`, run `e3-prior-ablation`): is E3's accuracy the model's or the prior's? E3's stored solar-like likelihood grids reweighted under three νmax priors (`validation.prior_ablation`: the stored population prior, flat in log νmax over the grid, a 0.3 dex log-normal at the population's centre; masses rebuilt from the cells, exact for the population prior), no likelihood recomputed; tasks `prior-ablation` (one per E3 shard, reading `../e3-mixture-10k`) and `prior-ablation-summary`; figures z01–z02 with the periodogram from study 21's cache; 100 one-CPU tasks of ≤ 20 min | 1f56218 |
+| 2026-11-16 | M10 experiments planned: M10.4h (the exact likelihood batched for importance sampling), E4 (the amortized posterior on the one-mode slice), E5 = M10.5 (the nested template against E3), E6 = M10.6 (population inference with debiasing on simulated surveys, a toy population first), E7 before M10.7 (a DR4 rehearsal) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
