@@ -133,3 +133,9 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   one Gaussian linear solve given them, jointly with Λ. Blends, outliers and unusable rows stay in the stream (default
   preset) and in the exact likelihood. Open (A28): the outlier rate and width, which the input cannot carry; a drift
   depending on G, colour or scan position.
+- 2026-11-16 (A27, "How many stars, and which"): against the giants' own slow variability the loop needs 10⁵–10⁶
+  stars (~1 A100-h an iteration with the network and importance sampling at 10⁵, ~200 with the exact pipeline, which
+  checks the loop once at 10⁴); the drift preferably from quiet stars of the giants' G and colour (no θ, one exact solve,
+  ~10⁻⁵ from 10⁵ stars), selected without a network: by what they are (CMD, parallax, Gaia's variability flags), by the
+  drift-free difference of the two fields of view, by the exact constant model inside the loop; the giants' loop checks.
+  Needs DR4 epoch photometry for those stars.

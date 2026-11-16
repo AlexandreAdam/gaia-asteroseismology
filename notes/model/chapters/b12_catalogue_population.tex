@@ -178,5 +178,8 @@ random subsample: the stars' posteriors from the network on the corrected rows, 
 (Section~\ref{sec:b12_routes}), then the drift by the solve above, averaged over each star's weighted draws. Components in
 every star's own columns (a constant per band, a constant field-of-view difference) are not identifiable and are fixed to
 zero. The random subsample keeps the network's error out of $\hat d$, as it does for $\Lambda$; the two are fitted in one
-loop. The calibration is good enough when $\hat d$'s uncertainty, from $P^{-1}$, is below $\sigma_{\rm res}$. The lab
+loop. Where DR4 has epoch photometry for quiet stars of the giants' magnitudes and colours (selected by what they are, by the
+drift-free difference of their two fields of view, and by the exact constant model), their $S_i$ does not depend on
+$\theta$ and the drift is one solve; the loop on the giants, which needs $10^5$--$10^6$ of them against their own slow
+variability, is then the check. The calibration is good enough when $\hat d$'s uncertainty, from $P^{-1}$, is below $\sigma_{\rm res}$. The lab
 notebook's Chapter~\ref{A-ch:a27_instrument} argues it.

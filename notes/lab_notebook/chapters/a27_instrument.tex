@@ -107,19 +107,80 @@ being scanned then, which moves slowly: at a day's resolution a drift that depen
 from one that depends on time (a question for the real calibration, Chapter~\ref{ch:a16_open}). The condition for the network is $\sqrt{\mathrm{Var}[\hat d]}\lesssim
 \sigma_{\rm res}$, read from $P^{-1}$.
 
+\section{How many stars, and which}\label{sec:a27_sample}
+\paragraph{The subsample's size} is set by what the drift must be told apart from in each star. A star has about 100
+transits over about 2000 days, so a subsample of $n$ stars puts about $n/20$ stars in a day and $n/2$ transits in a node
+of the drift's basis ten days wide.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{Against the photometric noise alone} (1--3\,mmag a transit at $G=10$--13), $n=10^4$ fixes the drift to about
+  $10^{-4}$ a day and $3\times10^{-5}$ in ten days, well below the simulator's drift rms of $5\times10^{-4}$.
+\item \emph{Against the stars' own slow variability}, it takes far more. The drift's timescales (weeks to hundreds of
+  days) are where luminous red giants vary most, by percents. The likelihood models that variability, but each star then
+  gives about one weak measure of the drift per drift timescale: study 11's degeneracy, averaged over stars. At $10^{-2}$
+  of red noise, $n=10^4$ gives about $3\times10^{-4}$, $10^5$ about $10^{-4}$ and $10^6$ about $3\times10^{-5}$; a drift
+  that also depends on magnitude or colour needs that many stars in each cell.
+\end{itemize}
+
+\paragraph{The network or the exact pipeline in the E-step.} Either can draw the stars' posteriors: the importance weights
+make the step exact whatever the proposal, so the choice sets the cost, not the answer. Per iteration, from E2's costs
+(the exact pipeline 6--8\,s a star on an A100; one likelihood evaluation about 0.16\,ms, Chapter~\ref{ch:a17_profiling}):
+\begin{center}\small
+\begin{tabular}{r r r}
+\toprule
+subsample & exact pipeline (grids) & network and importance sampling (${\sim}256$ evaluations a star) \\
+\midrule
+$10^4$ & ${\sim}20$ A100-h & ${\sim}0.1$ A100-h \\
+$10^5$ & ${\sim}200$ A100-h & ${\sim}1$ A100-h \\
+$10^6$ & ${\sim}2000$ A100-h & ${\sim}10$ A100-h \\
+\bottomrule
+\end{tabular}
+\end{center}
+With a few iterations, the exact pipeline is affordable at $10^4$ stars, not at the $10^5$--$10^6$ the giants need. The
+network runs the loop; the exact pipeline on $10^4$ stars checks it once (the same drift within its error).
+
+\paragraph{Quiet stars give the drift almost for free.} The drift is the same for every star, so it need not come from our
+giants. For a star with no detectable variability the covariance $S_i$ does not depend on $\theta$: no network, no
+expectation--maximization, one solve. With $10^5$ quiet stars of the giants' magnitudes and colours, the drift is fixed to
+about $10^{-5}$ in minutes of GPU time; this is how Gaia's own photometric calibration works. It needs DR4's epoch
+photometry for those stars, not only for our sample (to confirm when DR4's contents are final). The route then is: the drift
+from quiet stars by the exact solve; the loop on the giants as the check that they see the same drift; a difference
+would point to a drift that depends on colour or magnitude.
+
+\paragraph{Finding the quiet stars, without a network.} The selection must not bias the drift. A star chosen because its
+light curve is flat is slightly more likely to be one whose own fluctuations happened to cancel the drift, so the
+selection should use information the drift does not touch. In order:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{By what the star is,} not by its light curve: main-sequence dwarfs and the least luminous giants at the
+  giants' magnitudes and colours, from the colour--magnitude diagram and parallaxes. Their intrinsic variability over days
+  to years is well below a millimagnitude: oscillations of low-luminosity giants are at hours and tenths of a mmag, below
+  Gaia's noise. Known variables are excluded by Gaia's own variability flags.
+\item \textbf{By a drift-free statistic of the light curve:} Gaia observes a star in its two fields of view 106.5 minutes
+  apart, and the difference of those two observations cancels any drift slower than that. Their scatter against the
+  reported errors flags stars variable at short timescales, independently of the drift.
+\item \textbf{By the exact constant model on the corrected rows}, inside the loop: the constant class's likelihood is
+  closed form and cheap (no grid), and its $\chi^2$ against a modest excess-noise alternative removes what stayed variable.
+  The selection is redone with each $\hat d$, so its coupling to the drift is of second order.
+\end{enumerate}
+In the M-step itself each quiet star keeps a small marginalized excess white noise and the outlier mixture
+(\code{noise\_models}), so a mildly variable star that slipped through is down-weighted rather than pulling the drift. A
+classifier would add nothing that the constant model's likelihood, a test with a known null distribution, does not
+already give. Whether the selection biases $\hat d$ is measured in E6, where the drift is known.
+
 \section{What it changes}\label{sec:a27_changes}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back; rows inside the
   drawn bad epochs removed; the blends, outliers and unusable rows kept as the default preset draws them (the network is
   tested in their presence, and the exact likelihood models each of them).
-\item \textbf{The encoder:} $t_0$ removed from the star's context.
+\item \textbf{The encoder:} $t_0$ removed from the star's context. A18 had planned the bad epochs as a per-row flag token (never built); removing their rows replaces it and leaves
+  the network and the likelihood the same rows, with nothing about the windows to learn.
 \item \textbf{The held-out sets:} each shard also saves its draw's instrument (drift curves, residual, bad epochs, outlier
   rate and width) so that the exact likelihood can be evaluated on its stars: a new held-out run, \texttt{m10-heldout-v1}.
 \item \textbf{M10.4h:} the exact likelihood on the corrected rows, with every nuisance of the default preset (band,
   field-of-view and blend columns; the outlier mixture; the residual drift), batched over stars and samples; and the drift's
   M-step as a function of it.
-\item \textbf{E6:} the drift recovered on simulated surveys beside $\Lambda$, from the robust start, against its truth;
-  and the network's posteriors with the drift left uncorrected, as the measure of what calibration buys.
+\item \textbf{E6:} the drift recovered on simulated surveys beside $\Lambda$, from the robust start, against its truth,
+  from the giants alone and from simulated quiet stars, with the selection above (its bias measured); and the network's
+  posteriors with the drift left uncorrected, as the measure of what calibration buys.
 \end{itemize}
 
 \section{Decision}\label{sec:a27_decision}
@@ -129,7 +190,9 @@ folded into each row's error, the rows of known bad epochs removed. The network 
 re-estimated. It is trained with a residual drift and without $t_0$ in its context. On DR4 the drift is learned from the
 data by an expectation--maximization over the instrument: a robust common-mode start, then on a random subsample the
 stars' posteriors from the network weighted by the exact likelihood, and the drift as one linear solve given them,
-alternating to convergence, jointly with the population fit. \emph{Why:} the drift is shared and only the population
+alternating to convergence, jointly with the population fit; where DR4 has epoch photometry for quiet stars of the
+giants' magnitudes and colours, the drift comes from them by one exact solve and the loop on the giants checks it.
+\emph{Why:} the drift is shared and only the population
 identifies it (study 11); correcting the input keeps the network and the exact likelihood on the same data, so importance
 weights measure the network alone; and the random subsample keeps the network's error out of the drift's estimate.
 \end{decision}
