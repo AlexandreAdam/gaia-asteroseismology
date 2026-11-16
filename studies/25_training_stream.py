@@ -23,8 +23,7 @@ import numpy as np
 import study_support as support
 
 from gaia_asteroseismology.amortized.encoder import EncoderConfig
-from gaia_asteroseismology.amortized.parameters import ParameterSpace
-from gaia_asteroseismology.amortized.stream import CONTEXT, PARAMS, draw_stars, stream_rng
+from gaia_asteroseismology.amortized.stream import CONTEXT, draw_stars, stream_rng
 from gaia_asteroseismology.amortized.trainer import Training
 from gaia_asteroseismology.conventions import per_day_to_microhertz
 from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
@@ -47,33 +46,27 @@ def build():
 # ------------------------------------------------------------------------------------------------ the prior
 
 def prior_table():
+    """Three short columns: what is drawn, how, and over what range. The network's coordinates are in the model book
+    (Chapter B9)."""
     p, cfg = TemplatePrior(), ChallengeConfig()
-    space = ParameterSpace.from_prior(PARAMS)
     nu_lo, nu_hi = 1 / p.period_range[1], 1 / p.period_range[0]
     mu, sd = p.log10_dnu_factor
     rows = [
-        (r"amplitude $A$ (rms, relative flux)", r"log-uniform", rf"${support.sci(p.amplitude_range[0], 0)}$ to "
-         rf"${p.amplitude_range[1]:g}$", r"$(\log_{10}A-m_A)/h_A$"),
-        (r"frequency $\nu_c=1/P$", r"$\log P$ uniform",
-         rf"$P$ = {p.period_range[0]:g}--{p.period_range[1]:g}\,d "
-         rf"({per_day_to_microhertz(nu_lo):.3f}--{per_day_to_microhertz(nu_hi):.2f}\,$\mu$Hz)",
-         r"$(\log_{10}\nu_c-m_\nu)/h_\nu$"),
-        (r"linewidth $\Gamma=\nu_c/Q$", r"$\log Q$ uniform", rf"$Q$ = {p.q_range[0]:g} to ${support.sci(p.q_range[1], 0)}$",
-         r"$(\log_{10}Q-m_Q)/h_Q$"),
-        (r"shape $s$", r"uniform", rf"{p.shape_range[0]:g} to {p.shape_range[1]:g}", r"$\mathrm{logit}(s)/1.8$"),
-        (r"$\Delta\nu$ factor $c$", r"$\log_{10}c$ normal, clipped at $3\sigma$",
-         rf"$\mu={mu:g}$, $\sigma={sd:g}$", r"$(\log_{10}c-\mu)/3\sigma$"),
-        (r"\midrule mean magnitude $G$", r"uniform", rf"{cfg.g_range[0]:g} to {cfg.g_range[1]:g}", r"context"),
-        (r"sky position", r"uniform on the sky (in $\lambda$ and $\sin\beta$)", r"the train split, 80\% of the sky",
-         r"context; sets the epochs"),
-        (r"transit loss", r"each transit kept with probability $1-\ell$", rf"$\ell={DEFAULT_TRANSIT_LOSS:g}$", "--"),
+        (r"amplitude $A$", r"log-uniform", rf"$10^{{{np.log10(p.amplitude_range[0]):.0f}}}$ to {p.amplitude_range[1]:g}"),
+        (r"period $P=1/\nu_c$", r"log-uniform",
+         rf"{p.period_range[0]:g} to {p.period_range[1]:g}\,d ({per_day_to_microhertz(nu_lo):.3f} to "
+         rf"{per_day_to_microhertz(nu_hi):.1f}\,$\mu$Hz)"),
+        (r"quality $Q=\nu_c/\Gamma$", r"log-uniform", rf"{p.q_range[0]:g} to $10^{{{np.log10(p.q_range[1]):.0f}}}$"),
+        (r"shape $s$", r"uniform", rf"{p.shape_range[0]:g} to {p.shape_range[1]:g}"),
+        (r"$\Delta\nu$ factor $c$", r"log-normal", rf"$\log_{{10}}c$: {mu:g} $\pm$ {sd:g}, clipped at $3\sigma$"),
+        (r"magnitude $G$", r"uniform", rf"{cfg.g_range[0]:g} to {cfg.g_range[1]:g}"),
+        (r"sky position", r"uniform on the sky", r"the train split (80\%)"),
+        (r"transit loss", r"per transit", rf"{100 * DEFAULT_TRANSIT_LOSS:g}\% lost"),
     ]
-    lines = [r"\begin{tabularx}{\textwidth}{l l l X}", r"\toprule",
-             r"draw & distribution & range & what the network gets \\", r"\midrule"]
-    lines += [" & ".join(r) + r" \\" for r in rows]
-    lines += [r"\bottomrule", r"\end{tabularx}"]
+    lines = [r"\begin{tabular}{l l l}", r"\toprule", r"draw & distribution & range \\", r"\midrule"]
+    lines += [" & ".join(r) + r" \\" + (r" \midrule" if r[0] == r"$\Delta\nu$ factor $c$" else "") for r in rows]
+    lines += [r"\bottomrule", r"\end{tabular}"]
     (support.TABLES / "stream_prior.tex").write_text("\n".join(lines) + "\n")
-    assert space.names == PARAMS
 
 
 # ------------------------------------------------------------------------------------------------ the stars

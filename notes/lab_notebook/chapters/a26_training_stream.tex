@@ -31,15 +31,15 @@ One training star is drawn in seven steps:
 \item tokens: each row's time since the first epoch, and its other features.
 \end{enumerate}
 The network's inputs are the rows and a context of \tsContext\ numbers (the start time, $G$, colour, $L$, $T_{\rm eff}$, the
-position, the number of rows). Its targets are the parameters, in the standardized coordinates of the last column.
+position, the number of rows). Its targets are the parameters, in standardized coordinates.
 
 \begin{table}[ht]
 \centering\small
 \caption{The training stream's draws (study 25; \code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior},
 \code{validation.\allowbreak{}self\_challenge.\allowbreak{}ChallengeConfig},
-\code{simulation.\allowbreak{}epoch\_library}). The first five are the parameters the network infers, all independent and
-independent of the position; widths quoted in Part~II are in the coordinates of the last column, where each prior spans
-about 2.}
+\code{simulation.\allowbreak{}epoch\_library}). The first five are the parameters the network infers, independent of each other
+and of the position; the network sees them in standardized coordinates in which each prior spans about 2 (model book,
+Chapter~\ref{M-ch:b9_training}).}
 \label{tab:a26_prior}
 \input{../tables/stream_prior.tex}
 \end{table}

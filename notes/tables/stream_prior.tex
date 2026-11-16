@@ -1,14 +1,14 @@
-\begin{tabularx}{\textwidth}{l l l X}
+\begin{tabular}{l l l}
 \toprule
-draw & distribution & range & what the network gets \\
+draw & distribution & range \\
 \midrule
-amplitude $A$ (rms, relative flux) & log-uniform & $\ensuremath{1\times10^{-5}}$ to $0.3$ & $(\log_{10}A-m_A)/h_A$ \\
-frequency $\nu_c=1/P$ & $\log P$ uniform & $P$ = 2--1000\,d (0.012--5.79\,$\mu$Hz) & $(\log_{10}\nu_c-m_\nu)/h_\nu$ \\
-linewidth $\Gamma=\nu_c/Q$ & $\log Q$ uniform & $Q$ = 0.5 to $\ensuremath{1\times10^{4}}$ & $(\log_{10}Q-m_Q)/h_Q$ \\
-shape $s$ & uniform & 0 to 1 & $\mathrm{logit}(s)/1.8$ \\
-$\Delta\nu$ factor $c$ & $\log_{10}c$ normal, clipped at $3\sigma$ & $\mu=-0.043$, $\sigma=0.05$ & $(\log_{10}c-\mu)/3\sigma$ \\
-\midrule mean magnitude $G$ & uniform & 8 to 13 & context \\
-sky position & uniform on the sky (in $\lambda$ and $\sin\beta$) & the train split, 80\% of the sky & context; sets the epochs \\
-transit loss & each transit kept with probability $1-\ell$ & $\ell=0.2$ & -- \\
+amplitude $A$ & log-uniform & $10^{-5}$ to 0.3 \\
+period $P=1/\nu_c$ & log-uniform & 2 to 1000\,d (0.012 to 5.8\,$\mu$Hz) \\
+quality $Q=\nu_c/\Gamma$ & log-uniform & 0.5 to $10^{4}$ \\
+shape $s$ & uniform & 0 to 1 \\
+$\Delta\nu$ factor $c$ & log-normal & $\log_{10}c$: -0.043 $\pm$ 0.05, clipped at $3\sigma$ \\ \midrule
+magnitude $G$ & uniform & 8 to 13 \\
+sky position & uniform on the sky & the train split (80\%) \\
+transit loss & per transit & 20\% lost \\
 \bottomrule
-\end{tabularx}
+\end{tabular}
