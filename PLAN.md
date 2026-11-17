@@ -568,6 +568,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     a box against super-Gaussian shoulders exp(−|φ|^p), p = 8 and 4, on a family whose bounded coordinate is a Gaussian
     likelihood times the prior (`amortized.prior_shapes`, exact targets); 6 A100 tasks ≤ 1 h; density error,
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
+  - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A28, "Why not amortize everything?"): on the
+    benchmark's Λ-free targets (study 24's harness, RK4 densities), the score network on the cosine SDE against flow
+    matching on the straight path and a normalizing flow (neural spline; to build), at equal parameters and steps:
+    density error, efficiency, k̂, cost. Picks the best architecture for each design, so that E6's comparison is of designs,
+    not of architectures.
   - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
     toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
     10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
@@ -576,6 +581,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample of
     giants and the exact solve on simulated quiet stars (with A27's selection, its bias measured), d̂ against the truth
     and its effect on Λ; and the network's posteriors with the drift left uncorrected.
+    **The ablation, "why not amortize everything"** (A28): on the same surveys, a second arm with the population
+    amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
+    a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
+    and cost under the right and a misspecified population family, and under selection.
   - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
     DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
     fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
@@ -803,6 +812,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4i (4/4): each held-out shard also writes `instrument.h5` (the drift left in the data on its grid, the shared bad epochs, the preset's instrument settings: `stream.write_instrument`/`read_instrument`); `training-set` defaults to the calibrated preset; study `m10_heldout_v1.py` (the library and the one-mode validation and test sets, 10 shards of 10⁴ each, calibrated; 61 files, ~1 GB on ceph; CPU, ≤ 5.5 CPU-h). M10.4i done | (this commit) |
 | 2026-11-16 | M10.4i, the ratios standardized by each star's own prior: φ_r = (ln r − ln r_law(T_eff)) / s_r, exactly the head's reference N(0, 1), so a fresh head is exact in the ratios and the network learns only what the data add (`ParameterSpace.forward/inverse(…, teff)`, `parameters.ln_ratio_law`, T_eff from the context in `PosteriorModel`; 4000 K when missing); model book B9 | (this commit) |
 | 2026-11-16 | Study 29 built (not run): the training prior's edges, a box against super-Gaussian shoulders, rather than a probit or mirror map, which would bend log-Gaussian populations and the guidance term (A27); `amortized.prior_shapes` (exact targets: truncated normal, inverse CDF on a grid, normalization checked against quadrature), task `prior-shape-run` (summary by `scaling-summary`), `studies/29_prior_shape.py` (6 GPU tasks ≤ 1 h, figures a01–a02, numbers `psh…`) | (this commit) |
+| 2026-11-16 | Planned: the ablation "why not amortize everything" (A28): study 30 (the heads' families on Λ-free benchmarks: score network, flow matching on the straight path, a normalizing flow) and a second arm of E6 (A18's Λ-conditioned design against ours, same encoder, simulations and budget). A27 records why the head infers the band ratios (no Woodbury, no conjugate prior; quadrature 10–25× the cost; prior draws wasteful on bright stars). A28's duplicated block (one section repeated, two multiply-defined labels since 2026-11-14) removed | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

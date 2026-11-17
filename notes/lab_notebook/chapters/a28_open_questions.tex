@@ -5,6 +5,28 @@ want to keep, questions the studies left open, and methods designed but not buil
 settle it. When a question is settled, its answer moves to the model book and its story to the chapter of the
 study that settled it.
 
+\section{Why not amortize everything? The ablation}\label{sec:a16_amortize_all}
+\emph{Raised 2026-11-16.} The design learns each star's posterior under a broad training prior, without the population,
+and brings the population in through the known ratio $r_\Lambda$: reweighting, guidance $\nabla\log r_\Lambda$ with an exact
+correction, and the debiasing on a random subsample (Chapters~\ref{ch:a22_hybrid} and~\ref{ch:a25_necessity}). The
+alternative it was chosen over (A18's first design) amortizes the population too: a posterior head conditioned on $\Lambda$
+(a flow, or a normalizing flow) trained with $\Lambda$ drawn from a hyperprior, and a population head
+$g(z,\Lambda)\approx\log I(\Lambda)$; or, further, a network that reads the whole catalogue and returns $p(\Lambda\mid\text{data})$.
+A referee will ask why not. What we expect: the $\Lambda$-free head keeps the population family open after training (a new
+family, a new $r_\Lambda$, no retraining), its error enters through one object checked star by star against the exact
+likelihood, and its answers are interpretable (each star's posterior under a stated prior, the population as a fit);
+the conditioned networks fix the family and the hyperprior at training, their error is a function of $\Lambda$ checkable
+only against simulations, and selection must be learned rather than modelled. Against that, they are faster at
+inference, need no guidance, and avoid the $r_\Lambda$ reweighting's low effective sample size for faint stars under a narrow
+population (Chapter~\ref{ch:a22_hybrid}). Expectations are not results: the comparison is planned as an ablation, in two
+steps so that design and architecture are not confounded: the heads' families on $\Lambda$-free benchmarks (the score
+network against flow matching on the straight path and a normalizing flow), then both designs on E6's simulated surveys,
+with the same encoder, simulations and budget (PLAN.md, study 30 and E6).
+
+\paragraph{What would settle it.} On simulated surveys with known $\Lambda$: the bias of $\hat\Lambda$ against its error,
+its coverage over surveys, the cost, and the same under a misspecified population family and under selection; then, on
+DR4, whether the two agree.
+
 \section{Instrument terms the input cannot correct}\label{sec:a16_instrument}
 \emph{Raised 2026-11-16} (Chapter~\ref{ch:a27_instrument}). The drift, the error scale, the jitter and the bad epochs reach
 the network as corrections of its input. Two terms do not. The outlier rate $\epsilon$ and width $o$ shape the noise's
@@ -110,54 +132,6 @@ E3's posteriors, which also decides between the energy route and conditioning on
 (Section~\ref{sec:a22_hierarchy}: the alias weights, class probabilities and population gradients as the test); and
 whether energy and score heads differ for the plain ODE and for composition (Section~\ref{sec:a22_energy}); energy or score network, and whether the second-order Tweedie loss pays (the benchmark, Chapter~\ref{ch:a24_scaling});
 the population needs a resolution of about $10^{-3}$ (Chapter~\ref{ch:a25_necessity}), narrower being a catalogue choice.
-
-\section{The signal model where classes are confused}\label{sec:a16_classes}
-\emph{Raised 2026-11-11, after study 17.} On a set drawn from the inference's own model, 7 of the 19 one-mode stars
-were assigned to the constant class and one to the solar-like class; all constant and solar-like stars were right.
-The one-mode stars called constant have amplitudes of 0.14--0.5 times the noise, where the data cannot tell a mode
-from nothing, and their probabilities say so (0.4--0.9). With equal class weights that is the honest answer; the
-question is whether the classes are cut in the right places.
-
-\paragraph{Where the present classes overlap.}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{One mode and constant}, at low signal-to-noise: the constant class is the one-mode class at $\sigma=0$.
-  The split is set by the amplitude prior (centred on the amplitude relation, 0.3\,dex wide) and the class weights.
-\item \textbf{Solar-like and one mode}, at low $Q$: the three modes blend into one line when $\Gamma>\Delta\nu/2$
-  ($Q\lesssim4$--10 in our range), and with $\approx70$ transits the $\Delta\nu$ comb is weak even when resolved. What
-  separates them is mostly the priors (the predicted $\numax$, amplitude, granulation). This overlap is the science
-  question; whether it is posed well is not settled.
-\item \textbf{Solar-like at the lowest $\numax$} ($\approx0.04\uHz$, periods $\approx300$\,d) and the coherent strip, for
-  $Q\gtrsim\pi\numax T\approx20$.
-\item \textbf{Signals outside the model}: several coherent sinusoids, and red noise with a long secondary period. If
-  they matter (misclassified stars, biased $\numax$), they would be modelled: greedy extra sinusoids conditioned on
-  the first, and a two-component one-mode model.
-\end{itemize}
-
-\paragraph{Options to think through.}
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item Treat the classes as nested (constant $\subset$ one mode; one mode $\approx$ solar-like with the constraints
-  relaxed) and report a detection as the posterior of the amplitude rather than as a class.
-\item Let the population fit set the class weights and the amplitude distribution per class (M5b.0), and judge the
-  confusion on population quantities rather than per-star assignments.
-\item Merge or reparametrise where two classes differ only by their priors, so that a star's class is a region of
-  one parameter space, as coherent, stochastic and red noise already are within the one-mode class.
-\end{itemize}
-
-\paragraph{What would settle it.} Confusion matrices and population fractions on sets drawn inside and outside the
-model, against signal-to-noise, before and after the population fit sets the class weights.
-
-\section{Amortizing the per-star step with a neural network}\label{sec:a18_amortize}
-\emph{Raised 2026-11-14,} from study 18 (Chapter~\ref{ch:a17_profiling}): by today's method, $10^9$ stars cost about
-\eTwoBillionGpuA\ million A100-hours, or \eTwoBillionDaysAll\ days of every node we use, and \eTwoStoreBillion\,PB of grids.
-A network trained once on simulated light curves would make a star a forward pass. \emph{Decided the same day} (your
-call): amortization is required for the full catalogue; what stays open is how. The proposed design (DINGO as the
-template, Fourier-feature epoch tokens, a ratio estimator over classes and parameters, the exact likelihood as check and
-fallback) is in \code{design/\allowbreak{}M10\_simulation\_based\_inference.md}. Revised the same day: one continuous model of each light curve (a nested template whose $s=0$ and $s=1$ slices are
-today's one-mode and solar-like kernels), with the classes as regions of its parameters whose boundaries can move
-(``constant'' is the region where variability cannot be detected), which also answers DP18 (next section); a
-flow-matching posterior per star; and TP-AGB against the other giants as a mixture in the population, fitted with a
-population head debiased by the exact likelihood on a random subsample. Open in the design: whether TP-AGB light curves
-must enter the simulator's prior (today they are only misspecification tests).
 
 \paragraph{Options.} (a) Neural posterior estimation per class, with the class probabilities from a classifier
 (neural evidence or model comparison). (b) Neural likelihood or ratio estimation, so the hierarchical fit keeps a

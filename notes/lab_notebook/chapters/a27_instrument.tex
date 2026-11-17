@@ -242,6 +242,20 @@ little, the law being flat. The law's offset and $s_r$ are population-level quan
   them at the law while stars scatter about it is what study 28's ``law'' reading measures.
 \end{itemize}
 
+\paragraph{Why the head infers them, and not something else} (discussed the same day). The ratio multiplies the signal,
+which is itself random, so it sits in the covariance, $C=RKR^\top+D$, not in the mean: unlike the band offsets or the
+blend harmonics, it cannot be integrated out by Woodbury. No prior is conjugate to it either: a Gaussian prior on $r_b$ is
+conjugate given the latent signal, and the signal's Gaussian process given $r$, but not the two together, and the noise
+$D$, which does not scale with $r$, rules out the textbook inverse-gamma case (the reason the pipeline integrates the
+amplitude by Laplace too). The remaining routes are numerical: a quadrature over $\ln r$ inside the likelihood (exact up to
+its nodes, 10 to 25 times the cost of every importance weight), a Laplace step in $\ln r$ (approximate; the natural fit
+for the grid pipeline), or drawing $r$ from its prior inside importance sampling (exact, but wasteful for bright stars,
+whose data fix their ratios to about a percent, far tighter than the prior). Inferring $r$ with the head keeps one
+likelihood evaluation per draw and exact weights; where the data say nothing, the head returns the prior (and since the
+ratios are standardized by each star's own prior, a fresh head already does), so the two extra dimensions cost no
+efficiency; where the data are strong, the head learns the narrow ratio posterior, and the pilot flags it if it fails.
+The ratios' posteriors are what calibrates the law over the population.
+
 \section{Study 29, planned: the training prior's edges}\label{sec:a27_study29}
 \emph{2026-11-16.} The amplitude, frequency and coherence have box priors in the head's coordinates: $\theta$ log-uniform,
 $\phi\in[-1,1]$. A diffusion on $\mathbb R^d$ can only approximate the walls (its density leaks past them, its score blows

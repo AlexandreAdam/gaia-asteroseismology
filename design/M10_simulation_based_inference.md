@@ -146,3 +146,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   (ln r_BP, ln r_RP) beside θ, so importance sampling stays exact with no integral over r in the likelihood; the exact
   likelihood takes them as arguments; the law's offset and scatter are population-level, calibrated later from the
   pooled ratio posteriors. The M5 grid pipeline keeps the constant for now (quadrature over ln r to follow).
+- 2026-11-16 (planned; A28): the ablation "why not amortize everything": study 30 compares the heads' families on
+  Λ-free benchmarks (score network, straight-path flow matching, a normalizing flow); E6 runs A18's Λ-conditioned design
+  (conditioned posterior head + population head) against ours on the same simulated surveys, same encoder and budget.
