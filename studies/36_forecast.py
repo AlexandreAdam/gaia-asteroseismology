@@ -52,13 +52,21 @@ from gaia_asteroseismology.stars.solar_like import large_separation
 
 SEED, N_MC = 36, 400_000                 # Monte Carlo stars per component
 R0, Z0 = 8200.0, 20.0                    # the Sun's galactocentric radius and height [pc]
-RHO_GIANTS = 5e-6                        # local density of luminous giants, log L ≥ 2.5 [pc⁻³]: to calibrate on DR3
-COMPONENTS = {                           # share of the local density, scale lengths [pc], mass, metallicity
-    "thin": {"share": 0.88, "h_R": 2600.0, "h_z": 300.0, "log_mass": (np.log10(1.3), 0.10), "feh": (-0.10, 0.20)},
-    "thick": {"share": 0.115, "h_R": 3000.0, "h_z": 900.0, "log_mass": (np.log10(1.0), 0.05), "feh": (-0.60, 0.30)},
-    "halo": {"share": 0.005, "r_range": (1000.0, 100_000.0), "log_mass": (np.log10(0.85), 0.03), "feh": (-1.50, 0.50)},
+# The Galaxy (notes/forecast.tex, Sect. 2): each component's local mass in stars alive today, its geometry, its star
+# formation history (a window of ages, the rate flat within it), and its metallicities.
+COMPONENTS = {
+    "thin": {"rho_alive": 0.040, "h_R": 2600.0, "h_z": 300.0, "ages": (0.0, 10.0)},
+    "thick": {"rho_alive": 0.0048, "h_R": 3000.0, "h_z": 900.0, "ages": (10.0, 12.0)},
+    "halo": {"rho_alive": 0.0002, "r_range": (1000.0, 100_000.0), "ages": (12.0, 13.0)},
 }
-LF_SLOPE, LOG_L_RANGE, TIP, ABOVE_TIP = 1.0, (2.5, 4.3), 3.4, 0.3     # dn/dlog L ∝ 10^{−β(log L − 2.5)}; AGB above the tip
+# Stars: the initial mass function (Kroupa 2001: dN/dM ∝ M^{−α}, α = 1.3 below 0.5 M☉, 2.3 above), lifetimes
+# t(M) = 10 Gyr (M/M☉)^{−2.5}, and the giants' climb, set by the growth of their helium core: L = 2.3 × 10⁵ L☉ (M_c/M☉)⁶,
+# Ṁ_c = L / (X Q_H), X = 0.7 the envelope's hydrogen, Q_H = 0.007 c² the energy hydrogen burning releases per gram.
+IMF = ((0.08, 0.5, 1.3), (0.5, 100.0, 2.3))
+LIFETIME_10, LIFETIME_SLOPE = 10.0, -2.5
+CORE_L0, CORE_POWER, X_H = 2.3e5, 6.0, 0.7
+LOG_L_MIN, LOG_L_AGB_END = 2.5, 4.0
+AGB_WEIGHT, MASS_NO_RGB_TIP = 0.5, 2.0   # the AGB's time per dex, relative to the RGB's; heavier stars skip the RGB's top
 DUST_A_V, DUST_H = 0.7, 100.0            # A_V per kpc in the plane [mag/kpc]; the dust layer's scale height [pc]
 A_G_OVER_A_V = 0.8
 BC_HOT = (6.000e-02, 6.731e-05, -6.647e-08, 2.859e-11, -7.197e-15)     # Andrae et al. 2018, Table 4, 4000–8000 K
@@ -75,13 +83,124 @@ BIG = {"font.size": 18, "axes.labelsize": 20, "axes.titlesize": 20, "xtick.label
 
 
 # --- 1. the Galaxy ---------------------------------------------------------------------------------------------------
+def imf(mass):
+    """Kroupa's initial mass function, stars per M☉ of mass formed, per M☉ of stellar mass (normalized below)."""
+    m = np.asarray(mass, float)
+    lo = m < 0.5
+    return np.where(lo, (m / 0.5) ** -1.3, (m / 0.5) ** -2.3) * IMF_NORM
+
+
+def _imf_norm():
+    m = np.geomspace(0.08, 100.0, 200_001)
+    raw = np.where(m < 0.5, (m / 0.5) ** -1.3, (m / 0.5) ** -2.3)
+    return 1.0 / np.trapezoid(m * raw, m)                                   # ∫ M ξ(M) dM = 1 M☉
+
+
+IMF_NORM = _imf_norm()
+
+
+def lifetime(mass):
+    """Main-sequence lifetime [Gyr]."""
+    return LIFETIME_10 * np.asarray(mass, float) ** LIFETIME_SLOPE
+
+
+def turnoff_mass(age):
+    """The mass whose lifetime is ``age`` [Gyr]: the giants of a population that age."""
+    return (np.asarray(age, float) / LIFETIME_10) ** (1.0 / LIFETIME_SLOPE)
+
+
+def core_mass(log_l):
+    return (10 ** np.asarray(log_l, float) / CORE_L0) ** (1.0 / CORE_POWER)
+
+
+def years_per_dex(log_l):
+    """The time a giant spends per dex of luminosity [yr]: L = L₀ M_c⁶ and Ṁ_c = L/(X Q_H) give
+    dt/dlog L = ln 10 · M_c / (6 L / (X Q_H))."""
+    q_h = 0.007 * 2.998e10**2                                             # erg g⁻¹
+    lsun_per_year, msun = 3.828e33 * 3.156e7, 1.989e33                     # erg yr⁻¹, g
+    growth = lsun_per_year / (X_H * q_h) / msun                            # Ṁ_c per L☉ [M☉ yr⁻¹]
+    return np.log(10.0) * core_mass(log_l) / (CORE_POWER * growth * 10 ** np.asarray(log_l, float))
+
+
+LOG_L_TIP = float(np.log10(CORE_L0 * 0.47**CORE_POWER))                    # helium ignites at M_c ≈ 0.47 M☉
+
+
+def phase_weight(log_l, mass):
+    """How many giant phases a star of this mass spends at this luminosity, per dex, relative to the RGB: the RGB up to
+    its tip (only below ``MASS_NO_RGB_TIP``), and the AGB, with weight ``AGB_WEIGHT``, up to ``LOG_L_AGB_END``."""
+    log_l, mass = np.asarray(log_l, float), np.asarray(mass, float)
+    rgb = (log_l <= LOG_L_TIP) & (mass <= MASS_NO_RGB_TIP)
+    agb = log_l <= LOG_L_AGB_END
+    return rgb.astype(float) + AGB_WEIGHT * agb
+
+
+def mass_grid(c):
+    lo, hi = c["ages"]
+    m_lo, m_hi = turnoff_mass(max(hi, 1e-3)), turnoff_mass(max(lo, 0.3))   # the youngest ages cap the mass at ~6 M☉
+    return np.geomspace(m_lo, min(m_hi, 8.0), 400)
+
+
+LOG_L_GRID = np.linspace(LOG_L_MIN, LOG_L_AGB_END, 301)
+
+
+def giants_per_formed_mass(c) -> np.ndarray:
+    """dN/(dM dlog L) of luminous giants per M☉ ever formed in the component (grid ``mass_grid`` × ``LOG_L_GRID``):
+    stars of mass M are giants now if born a lifetime ago, at the formation rate per unit time ψ = 1/(age window), so
+    dN/(dM dlog L) = ψ ξ(M) w(L, M) dt/dlog L."""
+    lo, hi = c["ages"]
+    rate = 1.0 / ((hi - lo) * 1e9)                                           # M☉ formed per yr, per M☉ formed
+    m = mass_grid(c)
+    w = phase_weight(LOG_L_GRID[None, :], m[:, None]) * years_per_dex(LOG_L_GRID)[None, :]
+    return rate * imf(m)[:, None] * w
+
+
+def alive_fraction(c) -> float:
+    """The share of the mass formed still in living stars, averaged over the component's ages."""
+    lo, hi = c["ages"]
+    m = np.geomspace(0.08, 100.0, 20_001)
+    out = []
+    for age in np.linspace(max(lo, 0.05), hi, 41):
+        alive = m <= turnoff_mass(age)
+        out.append(np.trapezoid(np.where(alive, m * imf(m), 0.0), m))
+    return float(np.mean(out))
+
+
+def local_giants(c) -> float:
+    """The local density of luminous giants [pc⁻³]: the mass formed, ρ_alive / f_alive, times giants per mass formed."""
+    dens = giants_per_formed_mass(c)
+    per_mass = np.trapezoid(np.trapezoid(dens, LOG_L_GRID, axis=1), mass_grid(c))
+    return c["rho_alive"] / alive_fraction(c) * per_mass
+
+
 def component_total(c: dict) -> float:
     """The component's luminous giants in the whole Galaxy, from its local density (module docstring)."""
-    rho = RHO_GIANTS * c["share"]
+    rho = local_giants(c)
     if "r_range" in c:
         lo, hi = c["r_range"]
         return 4 * np.pi * rho * R0**2.5 * 2 * (np.sqrt(hi) - np.sqrt(lo))
     return 2 * np.pi * c["h_R"] ** 2 * 2 * c["h_z"] * rho * np.exp(R0 / c["h_R"])
+
+
+def masses_and_luminosities(c, n, rng):
+    """n giants' (M, log L) drawn from dN/(dM dlog L) (``giants_per_formed_mass``) on its grid, jittered in each cell."""
+    dens = giants_per_formed_mass(c)
+    m = mass_grid(c)
+    cell = dens * np.gradient(m)[:, None] * np.gradient(LOG_L_GRID)[None, :]
+    k = rng.choice(cell.size, n, p=(cell / cell.sum()).ravel())
+    i, j = np.unravel_index(k, cell.shape)
+    dm = np.gradient(np.log(m))[i]
+    return m[i] * np.exp(dm * (rng.random(n) - 0.5)), LOG_L_GRID[j] + np.gradient(LOG_L_GRID)[j] * (rng.random(n) - 0.5)
+
+
+def metallicities(name, age, radius, rng):
+    """[Fe/H]: in the thin disc an age-metallicity relation and a radial gradient, in the thick disc and the halo a
+    spread about their means (module docstring)."""
+    n = np.size(age)
+    if name == "thin":
+        return 0.05 - 0.04 * age - 0.06 * (radius - R0) / 1000.0 + 0.15 * rng.standard_normal(n)
+    if name == "thick":
+        return -0.5 + 0.25 * rng.standard_normal(n)
+    return -1.5 + 0.5 * rng.standard_normal(n)
 
 
 def positions(c: dict, n: int, rng) -> np.ndarray:
@@ -106,16 +225,6 @@ def heliocentric(xyz):
 
 
 # --- 2. the giants, 3. magnitudes ------------------------------------------------------------------------------------
-def luminosities(n, rng):
-    lo, hi = LOG_L_RANGE
-    out = np.empty(0)
-    while out.size < n:
-        x = rng.uniform(lo, hi, 2 * n)
-        w = 10 ** (-LF_SLOPE * (x - lo)) * np.where(x > TIP, ABOVE_TIP, 1.0)
-        out = np.concatenate([out, x[rng.random(x.size) < w]])
-    return out[:n]
-
-
 def bolometric_correction(teff):
     """BC_G(T_eff) = M_bol − M_G, Andrae et al. 2018, Eq. 7."""
     x = np.asarray(teff, float) - TEFF_SUN
@@ -156,9 +265,11 @@ def draw(rng):
     for name, c in COMPONENTS.items():
         xyz = positions(c, N_MC, rng)
         dist, l, b = heliocentric(xyz)
-        log_l = luminosities(N_MC, rng)
-        feh = rng.normal(*c["feh"], N_MC)
-        log_m = rng.normal(*c["log_mass"], N_MC)
+        mass, log_l = masses_and_luminosities(c, N_MC, rng)
+        age = lifetime(mass)
+        radius = np.hypot(xyz[:, 0], xyz[:, 1])
+        feh = metallicities(name, age, radius, rng)
+        log_m = np.log10(mass)
         teff = 10 ** (np.log10(4000.0) - 0.058 * (log_l - 3.0) - 0.03 * feh + 0.02 * rng.standard_normal(N_MC))
         m_g = 4.74 - 2.5 * log_l - bolometric_correction(teff)
         g = m_g + 5 * np.log10(dist / 10.0) + extinction_g(dist, b)
@@ -166,7 +277,7 @@ def draw(rng):
         dnu = large_separation(numax * PER_DAY_PER_MICROHERTZ) / PER_DAY_PER_MICROHERTZ      # the law in d⁻¹
         amp = AMP0 * numax**AMP_SLOPE * (teff / 5934.0) ** AMP_TEFF
         transits = np.interp(np.degrees(np.abs(ecliptic_latitude(l, b))), beta_c, n_med)
-        out.append({"component": np.full(N_MC, name), "dist": dist, "l": l, "b": b, "log_l": log_l, "feh": feh,
+        out.append({"component": np.full(N_MC, name), "dist": dist, "l": l, "b": b, "log_l": log_l, "feh": feh, "age": age,
                     "teff": teff, "mass": 10**log_m, "G": g, "numax": numax, "dnu": dnu, "amp": amp,
                     "transits": transits, "weight": np.full(N_MC, component_total(c) / N_MC)})
     return {k: np.concatenate([o[k] for o in out]) for k in out[0]}
@@ -253,7 +364,7 @@ def figure_laws(s, det, rng):
         axes[0].scatter(s["numax"][pick][ok], s["log_l"][pick][ok], s=4, color=support.COLORS[0],
                         label=r"$\nu_{\max}$ measured")
         axes[0].axvspan(KEPLER_NUMAX, 10, color=support.COLORS[1], alpha=0.15, label="Kepler's calibration")
-        axes[0].axhline(TIP, color="0.4", lw=1.5, ls="--")
+        axes[0].axhline(LOG_L_TIP, color="0.4", lw=1.5, ls="--")
         axes[0].set(xscale="log", xlim=(0.005, 10), xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel=r"$\log L/L_\odot$")
         axes[0].legend(frameon=False, loc="lower left", markerscale=4)
         bins = np.linspace(-3, 0.8, 39)
@@ -316,8 +427,21 @@ def numbers(s, det, m) -> dict:
     g_window = (s["G"] >= T1.g[0]) & (s["G"] <= T1.g[1])
     t1 = det["t1"]
     n_t1 = float(w[t1].sum())
-    num = {"fcRho": support.sci(RHO_GIANTS, 0), "fcGalaxy": sci(float(w.sum())),
-           "fcWindow": sci(float(w[g_window].sum())), "fcTOne": sci(n_t1),
+    num = {"fcGalaxy": sci(float(w.sum())),
+           "fcYearsDexLow": support.sci(float(years_per_dex(2.5)), 1),
+           "fcYearsDexMid": support.sci(float(years_per_dex(3.0)), 1),
+           "fcTip": f"{LOG_L_TIP:.2f}", "fcCoreTip": "0.47",
+           "fcCoreLow": f"{float(core_mass(2.5)):.2f}"}
+    for name, word in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
+        c = COMPONENTS[name]
+        num[f"fcRho{word}"] = support.sci(local_giants(c), 1)
+        num[f"fcAlive{word}"] = f"{alive_fraction(c):.2f}"
+        sel = t1 & det["numax_ok"] & (s["component"] == name)
+        if sel.any():
+            q = np.percentile(s["mass"][sel], [16, 50, 84])
+            num[f"fcMass{word}"] = f"{q[1]:.2f}"
+            num[f"fcMassLo{word}"], num[f"fcMassHi{word}"] = f"{q[0]:.2f}", f"{q[2]:.2f}"
+    num.update({"fcWindow": sci(float(w[g_window].sum())), "fcTOne": sci(n_t1),
            "fcDetected": sci(float(w[t1 & det["detected"]].sum())),
            "fcNumax": sci(float(w[t1 & det["numax_ok"]].sum())), "fcDnu": sci(float(w[t1 & det["dnu_ok"]].sum())),
            "fcBeyondKepler": f"{100 * w[t1 & det['numax_ok'] & (s['numax'] < KEPLER_NUMAX)].sum() / max(w[t1 & det['numax_ok']].sum(), 1e-300):.0f}",
@@ -325,7 +449,7 @@ def numbers(s, det, m) -> dict:
            "fcNumaxMin": f"{np.percentile(s['numax'][t1 & det['numax_ok']], 1):.2f}",
            "fcDistMedian": f"{np.median(s['dist'][t1]) / 1000:.1f}",
            "fcMetalPoor": sci(float(w[t1 & det["numax_ok"] & (s["feh"] < -1)].sum())),
-           "fcFehSpread": f"{np.sqrt(np.cov(s['feh'][t1 & det['numax_ok']], aweights=w[t1 & det['numax_ok']])):.2f}"}
+           "fcFehSpread": f"{np.sqrt(np.cov(s['feh'][t1 & det['numax_ok']], aweights=w[t1 & det['numax_ok']])):.2f}"})
     for name, word in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
         sel = t1 & det["numax_ok"] & (s["component"] == name)
         num[f"fcNumax{word}"] = sci(float(w[sel].sum()))
@@ -339,6 +463,10 @@ def numbers(s, det, m) -> dict:
         c = costs(n, m["exact_tier_share"], m)
         num[f"fcExactGpu{label}"] = sci(c["exact_gpu"])
         num[f"fcExactCpu{label}"] = sci(c["exact_cpu"])
+    n_numax = float(w[t1 & det["numax_ok"]].sum())                      # the hybrid: exact on the measured, amortized on all
+    hybrid = n_numax * m["exact_a100_s"] / 3600 + costs(n_t1, m["exact_tier_share"], m)["ml_gpu"]
+    num["fcHybridTOne"] = sci(hybrid)
+    num["fcHybridShare"] = f"{100 * hybrid / costs(n_t1, m['exact_tier_share'], m)['exact_gpu']:.0f}"
     num["fcTrainGpu"] = sci(costs(1, 0, m)["train_gpu"])
     num["fcTrainCpu"] = sci(costs(1, 0, m)["train_gpu"] * m["training_cpus"])
     return num
