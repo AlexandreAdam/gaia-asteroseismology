@@ -11,8 +11,10 @@ a mask, and the star's context c (``stream.CONTEXT``).
     φ_k = (sin 2π f_j Δt_k, cos 2π f_j Δt_k)_{j=1…F},
 
 with the phases 2π f_j Δt_k computed in float64 (they reach ~10⁵ rad) and only the features cast to float32. The
-values enter through ``token_features`` (the one place where flux is rescaled: asinh(y/σ), asinh(y/y₀),
-log10 σ, flags, scan angle), and the token is
+values enter through ``token_features`` (the one place where flux is rescaled), in one of two ways (``inputs``):
+"raw", asinh(y/σ), asinh(y/y₀), log10 σ, flags, scan angle; or "mixture" (lab notebook A29), the row's Z score through
+the star's per-band outlier mixture and its outlier responsibility (``input_mixture``) in place of the two asinh, the
+bands' centres and scales entering the context instead. The token is
 
     h_k = W_e [φ_k, u(v_k)] + b_e ∈ ℝ^D.
 
@@ -21,12 +23,15 @@ order of the rows and to padding (tests).
 
 **The star token.** Absolute information (magnitude, colour, L, T_eff, sky position, number of
 rows) enters once, as an extra token h_0 = MLP(u_c(c)) + e_star prepended to the epoch tokens (``context_features``).
-It attends to every epoch and every epoch to it, so the star's properties reach every layer; time is read from the
-rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
+With "mixture" inputs the context also has, per band, a presence flag, log₁₀ s_b, asinh(s_b/σ̃_b) and asinh(μ_b/σ̃_b)
+(σ̃_b the band's median error), so the map from the rows is invertible. It attends to every epoch and every epoch to
+it, so the star's properties reach every layer; time is read from the rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
 at the input, lab notebook A27).
 
 **Blocks** (L of them, pre-norm): h ← h + MHA(LN h, mask), h ← h + MLP(LN h), with H heads and an MLP of width
 r·D (GELU). Padded rows are masked as keys. **Summary**: z = W_s LN(h_0^{(L)}) ∈ ℝ^S, the star token's final state.
+**The skip** (``skip`` = K > 0, lab notebook A29): the output is [z, g(u_c)] ∈ ℝ^{S+K}, g a small MLP of the context
+features, so that the head reads the star's measured properties directly, not only through the summary.
 
 **Size handles** (``EncoderConfig``): width D, depth L, heads H, MLP ratio r, number of frequencies F and the summary
 size S. ``max_rows`` is the longest star accepted, chosen from Gaia DR4's sampling (study 19, 2026-11-14: on the nominal
@@ -52,10 +57,12 @@ code                math        meaning
 ``max_rows``        n_max       longest star accepted
 ``dt``              Δt_k        time since the star's first epoch [d]
 ``frequencies``     f_j         the Fourier frequencies [d⁻¹]
+``inputs``          —           how the rows' values enter: "raw" or "mixture"
+``skip``            K           size of the context's skip into the output (0: none)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B8, "The star encoder"; how it was chosen: the lab notebook (notes/lab_notebook),
-Chapter A19.
+Chapters A19 and A29.
 """
 from __future__ import annotations
 
@@ -65,6 +72,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
+from .input_mixture import BANDS, star_inputs
 from .stream import CONTEXT, VALUE_FEATURES
 
 F32 = jnp.float32
@@ -79,6 +87,8 @@ LOG_TEFF_CENTRE, LOG_TEFF_SCALE = 3.58, 0.05
 LOG_ROWS_CENTRE, LOG_ROWS_SCALE = 5.4, 0.5
 Y_SCALE = 0.01                               # y₀, relative flux
 LOG_SIGMA_CENTRE, LOG_SIGMA_SCALE = -2.4, 0.5
+LOG_S_CENTRE, LOG_S_FLOOR = -2.5, 1e-5           # log10 of a band's scale s_b (mixture inputs)
+INPUTS = ("raw", "mixture")
 
 
 @dataclass(frozen=True)
@@ -94,14 +104,30 @@ class EncoderConfig:
     f_max: float = 16.0             # beyond the 106 min field-of-view pairs (13.6 d⁻¹) and the 6 h spin
     summary: int = 128
     max_rows: int = MAX_ROWS_DR4
+    inputs: str = "raw"             # "raw" or "mixture" (lab notebook A29)
+    skip: int = 0                   # the context's skip into the output (0: none)
 
     def __post_init__(self):
         if self.width % self.heads:
             raise ValueError("width must be a multiple of heads")
+        if self.inputs not in INPUTS:
+            raise ValueError(f"inputs must be one of {INPUTS}")
+        if self.skip < 0:
+            raise ValueError("skip must be ≥ 0")
+
+    @property
+    def n_context(self) -> int:
+        return N_CONTEXT_FEATURES + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
+
+    @property
+    def output_size(self) -> int:
+        """What the head reads: the summary and the skip."""
+        return self.summary + self.skip
 
 
-N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features
+N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features (both inputs)
 N_CONTEXT_FEATURES = 11        # context_features
+N_BAND_FEATURES = 4            # per band, with mixture inputs: present, log10 s_b, asinh(s_b/σ̃_b), asinh(μ_b/σ̃_b)
 
 
 def token_features(values):
@@ -113,6 +139,23 @@ def token_features(values):
                       (jnp.log10(sigma) - LOG_SIGMA_CENTRE) / LOG_SIGMA_SCALE,
                       col["band_G"], col["band_BP"], col["band_RP"], col["fov_2"], col["sin_psi"], col["cos_psi"]],
                      axis=1).astype(F32)
+
+
+def mixture_features(values, mask):
+    """u(v) with mixture inputs (n, 9) and the bands' features (12,): the rows' Z score through the star's outlier
+    mixture /3 and their responsibility in place of the two asinh (``input_mixture``; lab notebook A29)."""
+    col = {k: values[:, i] for i, k in enumerate(VALUE_FEATURES)}
+    sigma = jnp.maximum(col["sigma"], 1e-12)
+    flags = jnp.stack([col[b] for b in BANDS], axis=1)
+    z, gamma, band = star_inputs(col["y"], sigma, flags, mask)
+    rows = jnp.stack([z / 3.0, gamma, (jnp.log10(sigma) - LOG_SIGMA_CENTRE) / LOG_SIGMA_SCALE,
+                      col["band_G"], col["band_BP"], col["band_RP"], col["fov_2"], col["sin_psi"], col["cos_psi"]],
+                     axis=1).astype(F32)
+    noise = jnp.maximum(band["noise"], 1e-12)
+    per_band = jnp.stack([band["present"].astype(jnp.float64),
+                          band["present"] * (jnp.log10(band["scale"] + LOG_S_FLOOR) - LOG_S_CENTRE),
+                          jnp.arcsinh(band["scale"] / noise) / 3.0, jnp.arcsinh(band["centre"] / noise) / 3.0], axis=1)
+    return rows, per_band.reshape(-1).astype(F32)
 
 
 def context_features(context):
@@ -171,36 +214,46 @@ class StarEncoder(eqx.Module):
     blocks: tuple
     norm: eqx.nn.LayerNorm
     readout: eqx.nn.Linear
+    skip: eqx.nn.MLP | None
 
     def __init__(self, config: EncoderConfig, key):
-        k_f, k_t, k_c, k_s, k_b, k_r = jax.random.split(key, 6)
+        k_f, k_t, k_c, k_s, k_b, k_r, k_k = jax.random.split(key, 7)
         self.config = config
         u = jax.random.uniform(k_f, (config.n_frequencies,), jnp.float64)
         self.frequencies = jnp.sort(config.f_min * (config.f_max / config.f_min) ** u)
         d = config.width
         self.token_embedding = eqx.nn.Linear(2 * config.n_frequencies + N_TOKEN_FEATURES, d, dtype=F32, key=k_t)
-        self.context_embedding = eqx.nn.MLP(N_CONTEXT_FEATURES, d, d, depth=1, activation=jax.nn.gelu, dtype=F32,
+        self.context_embedding = eqx.nn.MLP(config.n_context, d, d, depth=1, activation=jax.nn.gelu, dtype=F32,
                                             key=k_c)
         self.star_token = 0.02 * jax.random.normal(k_s, (d,), F32)
         self.blocks = tuple(Block(d, config.heads, config.mlp_ratio, k)
                             for k in jax.random.split(k_b, config.depth))
         self.norm = eqx.nn.LayerNorm(d, dtype=F32)
         self.readout = eqx.nn.Linear(d, config.summary, dtype=F32, key=k_r)
+        self.skip = (eqx.nn.MLP(config.n_context, config.skip, d, depth=1, activation=jax.nn.gelu, dtype=F32, key=k_k)
+                     if config.skip else None)
 
     def __call__(self, dt, values, mask, context):
         frequencies = jax.lax.stop_gradient(self.frequencies)
-        tokens = jnp.concatenate([fourier_features(dt, frequencies), token_features(values)], axis=1)
+        u_c = context_features(context)
+        if self.config.inputs == "mixture":
+            rows, bands = mixture_features(values, mask)
+            u_c = jnp.concatenate([u_c, bands])
+        else:
+            rows = token_features(values)
+        tokens = jnp.concatenate([fourier_features(dt, frequencies), rows], axis=1)
         h = jax.vmap(self.token_embedding)(tokens)
-        star = self.context_embedding(context_features(context)) + self.star_token
+        star = self.context_embedding(u_c) + self.star_token
         h = jnp.concatenate([star[None], h], axis=0)
         keys = jnp.concatenate([jnp.ones(1, bool), mask])
         attend = jnp.broadcast_to(keys[None, :], (keys.size, keys.size))
         for block in self.blocks:
             h = block(h, attend)
-        return self.readout(self.norm(h[0]))
+        out = self.readout(self.norm(h[0]))
+        return out if self.skip is None else jnp.concatenate([out, self.skip(u_c)])
 
     def encode(self, batch: dict):
-        """z for a batch of ``stream.pack`` (B, S)."""
+        """z for a batch of ``stream.pack`` (B, S + K), the skip's K included."""
         n = batch["dt"].shape[1]
         if n > self.config.max_rows:
             raise ValueError(f"batch padded to {n} rows; this encoder accepts at most {self.config.max_rows}")

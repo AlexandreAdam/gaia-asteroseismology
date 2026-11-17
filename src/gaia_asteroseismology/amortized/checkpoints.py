@@ -124,8 +124,8 @@ def build_model(hyperparameters: dict, key=None):
         from .posterior import PosteriorModel
         encoder = EncoderConfig(**hyperparameters["encoder"])
         config, summary = head_config(hyperparameters["head"])
-        if summary != encoder.summary:
-            raise ValueError(f"the head reads {summary} numbers, the encoder gives {encoder.summary}")
+        if summary != encoder.output_size:
+            raise ValueError(f"the head reads {summary} numbers, the encoder gives {encoder.output_size}")
         k_e, k_h = jax.random.split(key)
         sp = hyperparameters["space"]
         space = ParameterSpace(tuple(sp["names"]), tuple(sp["centres"]), tuple(sp["scales"]))

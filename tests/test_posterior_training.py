@@ -75,3 +75,22 @@ def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     rows = study.figures(heldout / "e4-loader-smoke" / "summary", write_numbers=False)
     assert len(rows) == 3 and all(r["result"]["step"] == 12 for r in rows)
     assert "smallest worker count" in capsys.readouterr().out
+
+
+def test_the_input_ablation_study_runs_end_to_end(heldout, capsys):
+    """Study 32 on the laptop: four tiny arms (raw or mixture inputs, with or without a skip), each checked against the
+    exact likelihood on four validation stars, gathered and summarized (lab notebook A29)."""
+    from gaia_asteroseismology.jobs.bundles import bundle
+
+    study = load_study(STUDIES / "32_input_ablation.py")
+    b = bundle(study.run(), "abc")
+    assert len(b) == 9 and b["mix-skip"]["script_args"]["encoder_inputs"] == "mixture"
+    assert b["mix-skip"]["script_args"]["skip"] == 32 and b["raw"]["slurm"]["cpus_per_task"] == 13
+    assert b["check-raw"]["slurm"]["cpus_per_task"] == 1
+    run = study.run(local=True)
+    for stage in run.stages:
+        run_index(run, stage.name, 0, heldout / "input-ablation-v0")
+    summary = study.figures(heldout / "input-ablation-v0" / "summary", write_numbers=False)
+    assert set(summary) == {"raw", "raw-skip", "mix", "mix-skip"}
+    assert all(0 <= r["coverage"] <= 1 and r["n"] >= 1 for r in summary.values())
+    assert "eff clean" in capsys.readouterr().out

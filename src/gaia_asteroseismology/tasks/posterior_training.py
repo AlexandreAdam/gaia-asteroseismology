@@ -28,6 +28,8 @@ code                math        meaning
 ``wait_share``      —           share of the training time spent waiting for a batch
 ``preset``          —           the stream's systematics (``stream.PRESETS``; ``calibrated``: the instrument applied
                                 to the input, lab notebook A27)
+``encoder_inputs``  —           how the rows enter the encoder: "raw" or "mixture" (lab notebook A29)
+``skip``            K           size of the context's skip into the head (0: none; lab notebook A29)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
@@ -83,7 +85,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
-                    warmup: int = 10_000, preset: str = "calibrated"):
+                    warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0):
     """Train posterior model i on the stream (module docstring)."""
     import jax
 
@@ -103,7 +105,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     shards = sorted((root / validation_stage).glob("shard_*")) if validation_stage else []
     prior = TemplatePrior() if template else TemplatePrior(shape_range=(0.0, 0.0))
     names = PARAMS if template else ONE_MODE
-    encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary)
+    encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
+                            inputs=encoder_inputs, skip=skip)
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
                       second_order_weight=second_order_weight, parameterization=parameterization)
     key = jax.random.PRNGKey(seed + 1000 * ctx.index)
@@ -130,7 +133,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         tmp.replace(record)
 
     script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
-                     "template": template, "sigma_zero": sigma_zero, "preset": preset}
+                     "template": template, "sigma_zero": sigma_zero, "preset": preset,
+                     "encoder_inputs": encoder_inputs, "skip": skip}
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
                         n_workers=n_workers, prior=prior, preset=preset) as loader:
         data = TimedIterator(loader)

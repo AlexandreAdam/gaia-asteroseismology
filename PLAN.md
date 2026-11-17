@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
+- **Next task:** submit study 32 (`input-ablation-v0`, Alexandre; T1.3b), and meanwhile T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
   for T1.8). Done 2026-11-17: study 29 (A28), the scoping (A30).
@@ -590,7 +590,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
       coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
       control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
-  - [ ] **T1.3b The encoder's inputs and the head's skip** (lab notebook A29, designed 2026-11-17; before E4): rows as their
+  - [ ] **T1.3b The encoder's inputs and the head's skip** (lab notebook A29, designed and built 2026-11-17, the options `inputs` and `skip`; study 32 to submit, run `input-ablation-v0`; before E4): rows as their
     Z score through a per-star, per-band marginal outlier mixture (centre μ_b, scale s_b by a few EM iterations from a
     robust start; ε = 0.01, o = max(10σ, 0.1)) and their outlier responsibility γ, the band's log s_b and μ_b into the
     star's context; the head conditioned on [E(x), g(context)], g a small MLP. Built as options, then **study 32, the
@@ -896,6 +896,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | PLAN revised on the science goal: a "Science goal" section (T1: the seismic scaling relations at high luminosity, its domain, population quantities, anchors, what it is not); M10 rewritten as the linear path T1.1–T1.11, every open item placed on it or under "After T1" (nothing removed); M5's open items, M3.7, M5b, M7 and the real-data systematics marked after T1; Status updated | (this commit) |
 | 2026-11-17 | The model book scoped around T1: Part I the model (B1 data, B2 signals, B3 noise, B4 likelihood, B5 the population: the stellar relations), Part II amortized inference (B6–B10); the appendices keep what later goals need (BB the evidence per class, BC the exact pipeline, BD the classes and their mixture, moved from B2 and the population chapter, BE the energy's samplers, moved from the catalogue chapter); labels and files unchanged, every live textual chapter number renumbered (109, in code, notes, design and the plan's items; dated logs kept) | (this commit) |
 | 2026-11-17 | Designed (lab notebook A29, a new chapter; open questions renumbered A30): the encoder's rows as a Z score through a per-star marginal outlier mixture with their responsibility, the scale kept in the context; a skip of the star's context into the head; study 32 (the ablation) planned; T1.3b added to the path | (this commit) |
+| 2026-11-17 | T1.3b built: `amortized.input_mixture` (each band's marginal outlier mixture by EM from a robust start; rows as Φ⁻¹ of its CDF and their responsibility; strictly increasing, padding ignored), the encoder's options `inputs` ("raw", "mixture": the bands' presence, log s, s/σ̃ and μ/σ̃ in the context) and `skip` (the output [z, g(context)], the head sized by `output_size`; checkpoints round-trip), `train-posterior` options, tasks `posterior-check` (ε, k̂ and the truth's rank against the exact likelihood on fixed validation stars) and `check-summary`; study 32 (`studies/32_input_ablation.py`, 4 arms × 2 seeds, 8 training + 8 check A100 tasks, figures aa01–aa02, numbers `iab…`) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

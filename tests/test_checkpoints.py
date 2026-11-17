@@ -118,3 +118,20 @@ def test_a_whole_posterior_model_round_trips(tmp_path):
     file = ck.export_model(tmp_path, tmp_path / "model.eqx")
     portable, _ = ck.load_portable(file)
     assert np.allclose(portable.encoder.encode(batch), model.encoder.encode(batch), atol=1e-6)
+
+
+def test_a_posterior_model_with_mixture_inputs_and_a_skip_round_trips(tmp_path):
+    """The head reads the encoder's summary and its skip (lab notebook A29); both survive a checkpoint."""
+    from gaia_asteroseismology.amortized.encoder import EncoderConfig
+    from gaia_asteroseismology.amortized.posterior import build_posterior
+    from gaia_asteroseismology.amortized.stream import draw_stars, pack
+
+    config = EncoderConfig(width=16, depth=1, heads=2, n_frequencies=4, summary=8, inputs="mixture", skip=4)
+    model = trained_like(build_posterior(config, HeadConfig(width=16, blocks=1), jax.random.PRNGKey(5)),
+                         jax.random.PRNGKey(6))
+    ck.save_checkpoint(tmp_path, model, 10)
+    h = ck.load_hyperparameters(tmp_path)
+    assert h["encoder"]["inputs"] == "mixture" and h["encoder"]["skip"] == 4 and h["head"]["summary"] == 12
+    loaded, _, _ = ck.load_model(tmp_path)
+    batch = pack(draw_stars(3, np.random.default_rng(1))[0])
+    assert np.allclose(loaded.encoder.encode(batch), model.encoder.encode(batch), atol=1e-6)

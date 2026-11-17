@@ -70,6 +70,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     calibration,
     diagnostics,
     pipeline,
+    posterior_check,
     posterior_training,
     prior_shape,
     profiling,

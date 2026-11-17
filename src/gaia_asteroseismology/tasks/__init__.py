@@ -12,6 +12,7 @@ builtin       the package's small tasks (echo, gather), registered on first use
 pipeline      the pipeline as tasks: set, shards, merge, summary
 prior_shape   the training prior's shape at its edges, box against soft (study 29)
 calibration   how much each simulated star tells about the drift (study 28)
+posterior_check  a trained posterior against the exact likelihood on fresh validation stars (study 32)
 diagnostics   what JAX sees on the machine, and device–CPU agreement
 __main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``: one Typer command per task
 """

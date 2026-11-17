@@ -66,9 +66,12 @@ mixture with the signal on the raw rows (model book, Section~\ref{M-sec:em}), so
 head against the model.
 
 \section{Study 32, planned: the ablation}\label{sec:a29_study32}
-The head on the one-mode slice, trained on the stream as for E4 (the calibrated preset, its outliers at the simulator's
-rate), shorter ($5\times10^4$ steps), in four arms: the present inputs or the Z score, each with or without the skip, two
-seeds each. Measured on validation stars drawn from the validation split: the validation loss; the posterior's
+\emph{Built 2026-11-17} (\code{studies/32\_input\_ablation.py}, run \texttt{input-ablation-v0}; the encoder's options
+\code{inputs} and \code{skip}, \code{amortized.\allowbreak{}input\_mixture}, tasks \code{posterior-check} and
+\code{check-summary}). The head on the one-mode slice, trained on the stream as for E4 (the calibrated preset, its
+outliers at the simulator's rate), shorter ($5\times10^4$ steps, no post-hoc averages), in four arms: the present inputs
+or the Z score, each with or without a skip of 32 numbers, two seeds each (8 A100 tasks of about an hour); each model then
+checked on the same 256 fresh validation stars (8 tasks). Measured on validation stars drawn from the validation split: the validation loss; the posterior's
 calibration; and, against the exact likelihood (\code{amortized.exact.check}, RK4 at 128 steps), the efficiency $\varepsilon$
 and $\hat k$, apart for stars with and without outliers and against signal-to-noise. The Z score is kept if it helps
 the stars with outliers without hurting the others; the skip if it helps at equal cost.
