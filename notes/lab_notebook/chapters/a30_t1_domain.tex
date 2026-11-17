@@ -1,0 +1,144 @@
+\chapter{T1's domain, and what the training prior must cover (study 34)}\label{ch:a30_domain}
+
+\section{Purpose}\label{sec:a30_purpose}
+\emph{2026-11-17.} The first paper, T1, measures the seismic scaling relations of small-amplitude luminous giants
+(Appendix~\ref{ch:a16_open}, Section~\ref{sec:a30_ladder}). Two things had to be fixed before training for it.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Which stars.} The domain must be where the model is valid (the flux Gaussian process at small amplitude),
+  and it must be a selection that can be applied to simulated stars exactly as to real ones, so that its effect on the
+  population fit can be measured by injection rather than modelled.
+\item \textbf{What the training prior covers.} The prior must contain every population the fit may reach, including laws
+  that deviate from the ones measured with \emph{Kepler}: the laws are anchored there, and their offsets, slopes and
+  scatters are the population's to change. Where the prior is narrower than that, the reweighting
+  $r_\Lambda=p(\theta\mid\Lambda)/\pi_{\rm train}$ has nothing to reweight, and the posterior model breaks exactly where
+  the data ask for something new.
+\end{itemize}
+We believed the selection could be made on observables without touching the posteriors, and that the training prior
+covered the relations, since none of $\numax$'s relation to the star is in it. We had not checked the one law that is in
+it, $\Delta\nu$ against $\numax$.
+
+\section{The principle}\label{sec:a30_principle}
+A selection on the data alone leaves each star's posterior unchanged: for $S$ a set of light curves,
+$p(\theta\mid x,\,x\in S)=p(\theta\mid x)$. The head trained on a broader prior is therefore correct for the selected
+stars, and training on the selected stars only puts its capacity where it is used. The selection enters only the
+population fit, through
+\begin{equation}
+p(S\mid\theta,\text{star})=\int\mathbb 1[x\in S]\;p(x\mid\theta,\text{star})\,\dd x,
+\end{equation}
+which simulated stars give by injection (E6).
+
+\section{What we did}\label{sec:a30_did}
+\paragraph{The domain} (\code{amortized.domain}): $\log L\in[2.5,3.7]$ (\emph{Kepler}'s most luminous giants at the
+low end, a little past the RGB tip at the high end), $T_{\rm eff}\in[3300,5200]$\,K (the coolest stars, where molecules
+make the band ratios uncertain, left out), $G\in[8,13]$ (the simulator's range), at least 30 rows in $G$, and the star's
+robust scale in $G$, $\hat s_G\le0.1$: the per-star mixture fit of the encoder's inputs (Chapter~\ref{ch:a29_inputs}),
+the rows' spread less their noise with outliers discounted, an estimate of the signal's rms $A$. The cut at 0.1 (about
+0.3\,mag peak to peak) keeps the stars where a Gaussian process in flux is valid. Gaia DR3's variability classes are not
+a cut: they cannot be simulated; they measure what passes the cuts (T1.9).
+
+\paragraph{The selection function.} \domStars\ stars of the stream (the calibrated preset, the whole template prior, an
+epoch library of 2000 positions) through the cuts: how many pass each, how well $\hat s_G$ tracks $A$, and $p(S\mid A)$
+by magnitude and by period.
+
+\paragraph{The coverage of the $\Delta\nu$ law.} The template sets $\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$, with
+$\Delta\nu_{\rm SR}$ Stello et al.'s (2009) relation, calibrated at $\numax$ of tens of \uHz, and
+$\log_{10}c\sim\N(\mu_0,0.05^2)$ clipped at $\pm3\sigma$. A population law anchored at $\nu_K=3\uHz$,
+\begin{equation}
+\log_{10}c\sim\N\bigl(\mu_0+b+a\,(\log_{10}\nu_c-\log_{10}\nu_K),\;s^2\bigr),\qquad|b|\le\Delta b,\ |a|\le\Delta a,\
+s\le s_{\max},
+\end{equation}
+with the placeholders $\Delta b=\Delta a=s_{\max}=0.05$ (to be set from the literature on the most luminous
+\emph{Kepler} giants), deviates from the anchor by more the further $\nu_c$ is from it, and we extrapolate two to three
+decades below it. The proposed prior widens with that distance and has no clip,
+\begin{equation}
+\log_{10}c\sim\N\bigl(\mu_0,\,w(\nu_c)^2\bigr),\qquad w(\nu)=\sqrt{s_{\max}^2+\bigl(\Delta b+\Delta a\,|\log_{10}\nu-\log_{10}\nu_K|\bigr)^2},
+\label{eq:a30_width}
+\end{equation}
+the only hard limit being physical: the side modes at positive frequency, $c<c_{\max}(\nu_c)=\nu_c/\Delta\nu_{\rm SR}(\nu_c)$.
+For the hyperprior's corner populations (both signs of $b$ and $a$, the largest and a narrow scatter, $s=0.01$), each
+truncated at the physical limit like any population, on a grid of $\nu_c$: the mass outside the prior's support and the
+efficiency $1/\int p^2/\pi$ of reweighting a star whose data say nothing to that population.
+The script is \code{studies/34\_t1\_domain.py}.
+
+\section{Results}\label{sec:a30_results}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ac01_t1_selection.pdf}
+\caption{Left: the robust scale $\hat s_G$ against the signal's true rms, coloured by $G$; red, the cut. Middle and right:
+the probability of passing the amplitude cut against $A$, among stars that pass the others, by magnitude and by period.}
+\label{fig:a30_selection}
+\end{figure}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ac02_t1_coverage.pdf}
+\caption{Left: the band of $\log_{10}c$ the training prior covers today (grey, clipped at $\pm3\sigma$) and as proposed
+(green, $\pm3w$), the corner populations' $\pm3s$ (dashed), and the physical limit (red); dotted, the anchor. Right: the
+efficiency of reweighting the prior to the worst corner population, today and as proposed, and the share of that
+population inside today's prior.}
+\label{fig:a30_coverage}
+\end{figure}
+
+\paragraph{The selection} (Figure~\ref{fig:a30_selection}). \domKept\,\% of the stream's stars pass all the cuts:
+luminosity \domPassLuminosity\,\%, temperature \domPassTemperature\,\%, amplitude \domPassAmplitude\,\%, magnitude and
+rows all of them (the luminosity cut keeps \domPassLuminosity\,\% of a population drawn over $\log L\in[2.5,4.3]$, by
+construction). $\hat s_G$ tracks $A$ wherever the signal is above the noise: their ratio is \domScaleRatio\ in the
+median, with a scatter of $\pm$\domScaleSpread\ (the sampling scatter of a variance from sparse epochs). The amplitude
+cut is sharp and does not depend on anything else: $p(S\mid A)$ crosses $\tfrac12$ at $A=$\domHalfBright,
+\domHalfMid\ and \domHalfFaint\ for the bright, middle and faint thirds, and at \domHalfLong\ for periods longer than
+500 days, whose variance a baseline of 2000 days samples less. Below $A=0.03$ it loses \domLossSmall\,\% of the stars,
+those whose rows inflate $\hat s_G$ (a blend, a cluster of outliers), flat in $A$.
+
+\paragraph{The coverage} (Figure~\ref{fig:a30_coverage}). Today's prior, constant in width and clipped, covers the
+corner populations near the anchor and loses them below it: at the lowest frequency it holds only
+\domInsideNowLowest\,\% of the worst one's mass, and the efficiency falls to \domEffNowLowest. The proposed width
+grows from \domWidthAnchor\ dex at the anchor to \domWidthLowest\ at the lowest frequency, and holds every corner
+population entirely (at most \domOutsideNewWorst\,\% outside). Its efficiency is at worst \domEffNewWorst, for the
+narrowest population ($s=0.01$) at the lowest frequency: a broader prior costs reweighting efficiency for the stars whose
+data say nothing about $c$. The physical limit cuts into the proposed band below about $0.1\uHz$
+($c_{\max}=$\domCmaxLowest\ at the lowest frequency), and there into the corner populations themselves.
+
+\section{Discussion}\label{sec:a30_discussion}
+\paragraph{The domain works as a selection.} Every cut is on an observable the simulator reproduces, and the amplitude
+cut is a function of $A$ alone, the same at every magnitude and nearly at every period: E6 can model it as a smooth
+$p(S\mid A)$ from injections. It breaks the rule of A18 (M10.1c), a selection flat in amplitude, on purpose: removing
+the large amplitudes removes the stars the model cannot describe, and since amplitude falls as $\numax$ rises, it
+removes low-$\numax$ stars at a given luminosity more often. The relations' fit must therefore carry $p(S\mid A)$ and an
+amplitude relation as a nuisance part of the population. With $p(S\mid A)\approx0$ above $A\approx0.25$, no selected
+star's posterior reaches $A=0.3$: the training prior's amplitude core can end at 0.3 with its shoulder cut at 0.5, a wall
+no selected star presses against (study 29), and the logarithmic map for $A$ (Chapter~\ref{ch:a28_prior_shape}) is not
+needed for T1.
+
+\paragraph{The law in the prior must widen with the extrapolation.} A constant width is right only near the anchor. The
+proposed width does what is required (the training prior contains every population the hyperprior allows) at a cost
+that is the price of not knowing the law: where the data say nothing about $\Delta\nu$, most stars at Gaia's sampling,
+reweighting to a narrow population keeps a few per cent of the samples. That is what guidance is for (A21): the
+population's score added along the flow, where reweighting alone would be poor. The clip goes; the physical limit stays,
+by a coordinate that puts it at infinity (Chapter~\ref{ch:a28_prior_shape}).
+
+\paragraph{The same rule elsewhere.} The band ratios' law against $T_{\rm eff}$ is in the prior with a constant 15\,\%
+scatter; its hyperprior must be checked the same way. The template's own ratios (the side modes' amplitude, the
+granulation's) are fixed constants, laws with no freedom: either they become parameters with broad priors, or T1.6
+measures the bias they cause. And the simulator gives every star the same colour, $G_{\rm BP}-G_{\rm RP}=1.3$: colour
+must follow $T_{\rm eff}$ before it can be a cut or carry information to the encoder.
+
+\section{Decisions}\label{sec:a30_decisions}
+\begin{decision}{T1's domain (2026-11-17, accepted)}
+T1's stars are those with $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 $G$ rows and
+$\hat s_G\le0.1$ (\code{amortized.domain.T1}). The selection is applied to simulated stars as to real ones; the
+population fit carries $p(S\mid A)$ from injections and an amplitude relation as a nuisance. The training prior's
+amplitude core ends at 0.3, its shoulder cut at 0.5.
+\emph{Why:} a selection on the data leaves the posteriors unchanged and is measured by injection; the amplitude cut
+keeps the model where it is valid, at the cost of a selection the fit must carry.
+\end{decision}
+
+\begin{decision}{the training prior covers every population the fit may reach (2026-11-17, accepted as a rule; the
+$\Delta\nu$ prior proposed)}
+Every law in the training prior is anchored where it is measured and covers, with a soft shoulder and no clip, every
+deviation its hyperprior allows, widening with the distance from the anchor; only physical limits are hard, put at
+infinity by the coordinate. For $\Delta\nu$: $\log_{10}c\sim\N(\mu_0,w(\nu_c)^2)$ with $w$ of Eq.~\eqref{eq:a30_width},
+the side modes' positive frequency as the physical limit; to be built with the super-Gaussian prior (T1.2), the
+hyperprior's ranges set from the literature first. The same check for the band ratios' law; the template's fixed ratios
+tested by T1.6; colour drawn from $T_{\rm eff}$.
+\emph{Why:} the population fit can only move a law within the prior's support; outside it the posterior model breaks
+where the data ask for something new.
+\end{decision}

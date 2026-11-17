@@ -58,6 +58,14 @@ $\log|\partial\phi/\partial\theta|$ is a sum of one-dimensional terms, and a den
 adding it. Widths quoted in Part~II (``a posterior of width $10^{-3}$'') are in these coordinates, where the prior's range
 is about 2.
 
+\paragraph{The domain, and what the prior covers.} The first paper's stars (T1) are selected on observables alone
+(\code{amortized.domain}): $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 $G$ rows,
+and the star's robust scale in $G$, $\hat s_G\le0.1$ (the encoder's per-star mixture fit, an estimate of the rms $A$).
+A selection on the data leaves each posterior unchanged, $p(\theta\mid x,x\in S)=p(\theta\mid x)$; it enters only the
+population fit, as $p(S\mid A)$ from injections (lab notebook, Chapter~\ref{A-ch:a30_domain}). The training prior must
+contain every population the fit may reach: each law in it is anchored where it is measured and widens, without a
+clip, with the deviations its hyperprior allows; only physical limits are hard.
+
 \section{A training star}\label{sec:b9_star}
 A training star is drawn exactly as a self-challenge star (Chapter~\ref{ch:b7_pipeline}), with two substitutions:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
