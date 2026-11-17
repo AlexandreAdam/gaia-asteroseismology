@@ -169,3 +169,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   luminosity, on small-amplitude giants selected on observables (measured rms, DR3's classes): the domain where the flux
   Gaussian process is valid, its selection simulated. M10's training prior and the amplitude's upper edge follow T1's
   domain. The later goals (T2′, T3, T4, T2, T5) are climbed in the graph's order, each reusing the pipeline below it.
+- 2026-11-17 (accepted; PLAN "The path to T1"): M10's tasks are linearized on T1: T1.1 the domain, T1.2 the training
+  data, T1.3 the exact likelihood, T1.4 E4, T1.5 E5, T1.6 misspecification in the domain, T1.7 luminosities, T1.8 E6,
+  T1.9 the DR4 reader, T1.10–11 E7 and DR4. Study 30, the amortize-everything ablation, M10.1b and the ratios' scatter
+  come after T1. The pipeline is to be ready on December 2; the measurement follows on the real data.

@@ -6,9 +6,30 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 ## Status
 
-- **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** define T1's domain (A29: the first paper is T1, the seismic scaling relations at high luminosity, on small-amplitude giants selected on observables, the measured rms and DR3's classes), which sets the amplitude's upper edge; then build the super-Gaussian training prior (A28: p = 4; Q's coordinate log₁₀(Q − ½) done, core from Q = 1), then `m10-heldout-v1` drawn with it; fetch `drift-information-v0` (study 28); M10.4h (1/3 done: the likelihood, the prior and the weights; next the outlier EM's accuracy and the drift's M-step); then E4 on the one-mode slice (score network, cosine SDE, first order, band ratios inferred; 12 loader workers). Done today: M10.4a–f, M10.4i, studies 24 (v1), 26 and 27; built: studies 28, 29.
-- **Last updated:** 2026-11-16
+- **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
+  T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
+- **Next task:** T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
+  edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
+  outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
+  for T1.8). Done 2026-11-17: study 29 (A28), the scoping (A29).
+- **Last updated:** 2026-11-17
+
+## Science goal
+
+**The first paper (T1, decided 2026-11-17; lab notebook A29, "The goals as a dependency graph"):** the seismic
+scaling relations of luminous red giants above the reach of *Kepler* and TESS: how ν_max (and Δν where Gaia resolves
+it) scale with luminosity and T_eff, from log L ≈ 2.5 up to and past the RGB tip, the continuation of solar-like
+oscillations into the OSARGs, from Gaia DR4's epoch photometry.
+
+- **Domain:** small-amplitude giants, where the flux Gaussian process is valid, selected on observables (the measured
+  rms, Gaia DR3's variability classes; luminosity, colour and magnitude), so that Miras and large semiregulars are cut
+  by a selection that is simulated, not modelled by the likelihood.
+- **Population quantities:** the relations' coefficients and intrinsic scatter (Λ), with the instrument (the drift)
+  learned beside them; a per-star bias matters past s/√N, so the misspecification budget is set on these.
+- **Anchors:** *Kepler* and TESS giants where they overlap, for the zero point.
+- **What it is not:** variability along the whole branch (T2), the RGB/AGB separation (T3), mode lifetimes and Miras
+  (T4), TP-AGB lifetimes (T5, the ultimate goal). They are the later rungs, climbed in the order of A29's graph, each
+  reusing the pipeline below it.
 
 ## Goals
 
@@ -283,7 +304,7 @@ green.
   simulator (about 20 stars, G/BP/RP, a few outliers and a few bad rows). *Done when:* the example
   files and the standalone writer's output validate with the standalone validator, and the docs
   test passes.
-- [ ] M3.7 Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
+- [ ] M3.7 (after T1, 2026-11-17) Send the hand-off kit to the colleague and agree on round-1 scope (Q2, Q3): number of
   stars, waveform classes, outlier types, magnitude range, bands, what is scored. *You send it;*
   done when the scope is recorded in the design document.
 
@@ -324,6 +345,10 @@ explicit `rng`, and keeps the regression tests green.
 Design document: [design/M5_single_star_pipeline.md](design/M5_single_star_pipeline.md). Decisions
 D1–D9 accepted 2026-11-09; Q4 answered after study 10: blend columns on every star.
 The population side is M5b.
+
+*After T1 (2026-11-17):* the open items below (M5.5, M5d.0, M5d.5–6, M5b.0, M5c, M5.6) are off T1's path. E3
+(M10.2) is the classical reference; M5c's importance sampling is superseded by the head with the exact likelihood (A22);
+M5b.0's population fit becomes E6 (T1.8). They stay here as written, for after T1.
 
 **Every M5 task** updates the living note `notes/archive/likelihood.tex` in the same commit as the code: the
 mathematical structure of what changed (model, derivation, what the code computes) and the physical
@@ -479,16 +504,20 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - *Provenance:* the bundle and every result record the package commit.
   - *Operations:* per-task status of arrays; resubmit failed shards only; pull `REL/merged/` and figures back with a filtered sync.
   - *Here:* a study is HPC-ready when its per-star work is a function of (set, star index) and its summaries read only the merged cache; studies 07 and 09 already have that shape (`run_set` / `analyse`, then `figures()` from a cache).
-- **M5b Population mixture (M5 design D1):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
+- **M5b Population mixture (M5 design D1; after T1, its T1 part is E6):** the miscalibration study of the instrument noise terms and the per-star excess (DP15); a study of the fixed points of the EM over class weights under different modelling choices (initial π, Dirichlet prior, catch-all class or not, family flexibility), then: class weights π and per-class populations Ψ_k learned by EM over per-star evidences (DP7); the catch-all class decision (M5 Q5); flexible families (DP8); several starts and a Dirichlet prior (DP10); error scale and jitter as population nodes, drift node d_b(t) (DP1, DP6); hyperprior sensitivity (DP14). Before M7.
 - **M6 Documentation (now, design doc [design/M6_documentation.md](design/M6_documentation.md), accepted 2026-11-11; M6.0–M6.1 done):** the notes become two linear books: **Track A, the lab notebook** (`notes/lab_notebook/`) (one chapter per study, in order: why at the time, what we did, results, discussion, consequences; design decisions live here, with an appendix of every decision) and **Track B, the model and the code** (`notes/model/`) (hierarchical, following the code: overview, data, signals, noise and systematics, likelihood, evidence, population, pipeline and cost; explanation only, each chapter ending with its code and a review of it). Content moves first, edits second; nothing is lost; the old notes are in `notes/archive/` (kept, buildable; moved 2026-11-11, before their content had all moved, so the books read from there). Tasks M6.0–M6.5 in the design doc. The MkDocs API site comes after.
-- **M7 Blind challenge round 1:** ingest, run, score with `validation/blind_challenge.py`, write up.
-- **Amplitude relation from luminous giants (with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
-- **Instrument systematics from real data (after M5, before and during M8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
+- **M7 Blind challenge round 1 (after T1):** ingest, run, score with `validation/blind_challenge.py`, write up.
+- **Amplitude relation from luminous giants (after T1; with the systematics fit below):** calibrate the starting guess of the amplitude relation on OGLE small-amplitude red giants and semiregulars (amplitude–luminosity–period), and compare with the Kepler extrapolation (M4 design Q6); the relation stays learned in the hierarchical model.
+- **Instrument systematics from real data (after T1; for T1 the drift is learned from DR4 itself, A27, T1.8):** fit the scan-angle signal (harmonics in ψ per FoV, M4 design S2) and the shared calibration drift (S3) to DR3 epoch photometry of known blends and calibrators (Holl et al. 2023 statistics to select them); prepare the same fit for DR4 epoch photometry as soon as it is released; learn the shared drift as a population-level node φ_sys (M4 design Q4), so the simulator's systematics are data-driven before the DR4 science runs.
 - **M8.0 Minimal DR4 reader, before DR4 (December 2026):** DR4 epoch photometry onto schema v1 (bands, flags, flux or magnitude), enough to run the pipeline on day one; the rest of M8 follows. First on DR3 epoch photometry (the same archive format): the fixture of `tests/data/fetch_dr3_epoch_sample.py` (was M3.6, then M5.5c), with each star's L and Teff from the DR3 astrophysical parameters, run through the pipeline.
 - **M8 DR4 readiness:** DR4 epoch-photometry reader (mag/flux, flags, bands) onto schema v1; tier 2 files, VDS master over shards, `lineage` / `load_full` (from M3, design M3 D2); throughput at 10⁸ stars. Tier 2 doubles as the fast-read tier for training (M10): sorted by length, uncompressed or a fast codec (lzf/blosc, not gzip), chunks aligned with batches so a batch is one contiguous read; benchmark read + pad + host→GPU transfer.
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference** (the design: lab notebook, Chapter A18 "Amortized inference: the design", proposed 2026-11-14; pointer and log in [design/M10_simulation_based_inference.md](design/M10_simulation_based_inference.md); amortization is required for the full catalogue, your call): vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
-  The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14), to DR4 on December 2, 2026:
+  The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14; reordered 2026-11-17 as the
+  linear path to T1, the science goal above, lab notebook A29): the pipeline ready to run on DR4 on December 2, 2026;
+  the measurement itself (steps T1.6–T1.8 on the real data, T1.11) after. One step at a time, in order.
+
+  **Foundations** (built or running; their open parts are steps below or after T1):
   - [ ] M10.1 **The simulator** (the gate; lab notebook A18, "The prior" and "Selection"), in three parts:
     - [x] M10.1a (done 2026-11-14) **The nested-template sampler** in `simulation/`: θ = (A, ν_c, Γ, s, c) given the star, s continuous in
       [0, 1], A reaching far below the noise, Δν tied to νmax (c ≈ 1); its s = 0 and s = 1 slices equal today's one-mode
@@ -541,63 +570,92 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     (drift curves, residual, bad epochs, outlier rate and width); each star's band ratios drawn from the law in T_eff
     with a 15 % scatter (`stars.band_ratios`, A27) instead of the constant, and stored with θ; the head's parameter
     space gains (ln r_BP, ln r_RP); a new held-out run `m10-heldout-v1` (one-mode validation and test sets).
-  - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
-    likelihood at arbitrary θ = (A, ν_c, Γ) and band ratios (r_BP, r_RP) on the corrected rows, with every nuisance of the default preset (band,
-    FoV and blend columns; the outlier mixture; the residual drift), the nested template at s = 0, batched over stars
-    and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
-    coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
-    control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
-  - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
-    SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
-    and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11), with 12
-    loader workers on 13 CPUs, 24 GB, a 6 h limit (A26, the smoke run's sizing);
-    on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
-    (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
-    regime (the exact side's cost); a lab notebook chapter.
-  - [ ] M10.5 **Validation** against M10.2, as **E5, the nested template against E3**: the same pipeline on the whole
-    template, star by star against E3's 10⁴ stars: posteriors, region probabilities (classes), coverage; importance
-    sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
-  - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; built: run
-    `drift-information-v0`, 30 CPU tasks of 200 stars, `tasks.calibration`, `validation.drift_calibration`; no network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
-    parameters are orthogonal, so the true θ gives it), per drift period 10–2000 d, against a quiet twin at the same rows:
-    with the signal model, with the law's band ratios while the star has its own (15 % scatter), as white noise, on G
-    alone, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
-    counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
-    M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
   - [x] **Study 29, the training prior's edges** (lab notebook A28, built 2026-11-16, run `prior-shape-v0` 2026-11-17; the box fails for narrow posteriors at its walls, both shoulders hold; decided: p = 4, Q's coordinate log₁₀(Q − ½)):
     a box against super-Gaussian shoulders exp(−|φ|^p), p = 8 and 4, on a family whose bounded coordinate is a Gaussian
     likelihood times the prior (`amortized.prior_shapes`, exact targets); 6 A100 tasks ≤ 1 h; density error,
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
-  - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B9 follow; then `m10-heldout-v1` is drawn from it.
-  - [ ] **Scope against misspecification** (lab notebook A29, raised 2026-11-17; before E4's training data is final; target decided 2026-11-17: T1 first, then the ladder T2′ → T3 → T4 → T2 → T5 of A29's dependency graph): T1's domain (C1: a selection on the measured rms and DR3's variability classes, simulated), its luminosities (C2), and the misspecification study inside it (C3: dipole modes, long secondary periods); originally: settle the target science and the population quantities it needs; the domain where the model must be valid, as a selection that can be simulated, or a mixture of models each valid in its regime (flux against log flux at large amplitude; long secondary periods; binaries); the misspecification budget (a per-star bias matters past s/√N, 10⁻³ s at 10⁶ stars); then the misspecification study of the template's missing terms inside the domain.
-  - [ ] **The sample and the signal model on real variability** (lab notebook A29, raised 2026-11-16; before DR4):
-    (a) the purity of a preselected luminous-giant sample from Gaia DR3's long-period variables and epoch photometry
-    (needs M8.0's reader): the share of long secondary periods, binaries, Miras and semiregulars by luminosity and colour;
-    (b) the template's flexibility by a study-07-style misspecification study: long-secondary-period component, dipole
-    modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
-    statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
-    wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
+
+  **The path to T1** (linear):
+  - [ ] **T1.1 T1's domain** (next): the selection on observables (C1, lab notebook A29): the measured rms, Gaia DR3's
+    variability classes, the ranges of luminosity (log L ≈ 2.5–3.5 to start), colour and magnitude; defined so that it
+    can be simulated in the stream (M10.1c's cuts belong here); the training prior must cover it with a margin, which
+    sets the amplitude's upper edge (A28). The scoping it comes from:
+    - [ ] **Scope against misspecification** (lab notebook A29, raised 2026-11-17; before E4's training data is final; target decided 2026-11-17: T1 first, then the ladder T2′ → T3 → T4 → T2 → T5 of A29's dependency graph): T1's domain (C1: a selection on the measured rms and DR3's variability classes, simulated), its luminosities (C2), and the misspecification study inside it (C3: dipole modes, long secondary periods); originally: settle the target science and the population quantities it needs; the domain where the model must be valid, as a selection that can be simulated, or a mixture of models each valid in its regime (flux against log flux at large amplitude; long secondary periods; binaries); the misspecification budget (a per-star bias matters past s/√N, 10⁻³ s at 10⁶ stars); then the misspecification study of the template's missing terms inside the domain.
+  - [ ] **T1.2 The training data for the domain**:
+    - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B9 follow; then `m10-heldout-v1` is drawn from it.
+  - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
+    - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
+      likelihood at arbitrary θ = (A, ν_c, Γ) and band ratios (r_BP, r_RP) on the corrected rows, with every nuisance of the default preset (band,
+      FoV and blend columns; the outlier mixture; the residual drift), the nested template at s = 0, batched over stars
+      and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
+      coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
+      control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
+  - [ ] **T1.4 E4**, the one-mode slice:
+    - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
+      SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
+      and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11), with 12
+      loader workers on 13 CPUs, 24 GB, a 6 h limit (A26, the smoke run's sizing);
+      on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
+      (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
+      regime (the exact side's cost); a lab notebook chapter.
+  - [ ] **T1.5 E5**, the nested template (ν_max and Δν, T1's parameters):
+    - [ ] M10.5 **Validation** against M10.2, as **E5, the nested template against E3**: the same pipeline on the whole
+      template, star by star against E3's 10⁴ stars: posteriors, region probabilities (classes), coverage; importance
+      sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
+  - [ ] **T1.6 Misspecification inside the domain** (C3): dipole modes and long secondary periods injected at the rates
+    of the purity check, the bias on ν_max, Δν and the relations against the budget; the template extended and the head
+    retrained only where the bias exceeds it. Part (b) of the item below; part (a) is T1.9, part (c) after T1:
+    - [ ] **The sample and the signal model on real variability** (lab notebook A29, raised 2026-11-16; before DR4):
+      (a) the purity of a preselected luminous-giant sample from Gaia DR3's long-period variables and epoch photometry
+      (needs M8.0's reader): the share of long secondary periods, binaries, Miras and semiregulars by luminosity and colour;
+      (b) the template's flexibility by a study-07-style misspecification study: long-secondary-period component, dipole
+      modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
+      statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
+      wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
+  - [ ] **T1.7 Luminosities and temperatures** (C2): L from Gaia parallaxes with infrared bolometric corrections
+    (2MASS, WISE), T_eff from DR3's astrophysical parameters or XP, each with its error; the same quantities simulated
+    for the training stars and the surveys, their errors entering the population fit.
+  - [ ] **T1.8 E6**, the population fit on simulated surveys, Λ = the relations ν_max(L, T_eff) (and Δν) with their
+    scatter, the selection of T1.1, the drift learned beside Λ (study 28 first), the debiasing by the exact subsample.
+    The ablation inside M10.6 ("why not amortize everything") is after T1:
+    - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; built: run
+      `drift-information-v0`, 30 CPU tasks of 200 stars, `tasks.calibration`, `validation.drift_calibration`; no network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
+      parameters are orthogonal, so the true θ gives it), per drift period 10–2000 d, against a quiet twin at the same rows:
+      with the signal model, with the law's band ratios while the star has its own (15 % scatter), as white noise, on G
+      alone, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
+      counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
+      M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
+    - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
+      toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
+      10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
+      subsample; the bias of Λ against its error, its coverage over surveys, the per-star error s and the subsample size
+      n it implies; selection by injections; a TP-AGB component among the populations once the family exists. The
+      drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample of
+      giants and the exact solve on simulated quiet stars (with A27's selection, its bias measured), d̂ against the truth
+      and its effect on Λ; and the network's posteriors with the drift left uncorrected.
+      **The ablation, "why not amortize everything"** (A29): on the same surveys, a second arm with the population
+      amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
+      a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
+      and cost under the right and a misspecified population family, and under selection.
+  - [ ] **T1.9 The DR4 reader** (M8.0, under Later milestones; tested on DR3's epoch photometry) and the domain's
+    purity on DR3 (part (a) of T1.6's item: the share of long secondary periods, binaries and large-amplitude variables
+    left inside the selection).
+  - [ ] **T1.10 E7 and T1.11 DR4**: the rehearsal at DR4's scale, then the run on December 2; then the relations
+    measured (T1.6–T1.8 on the real data), compared with *Kepler* and TESS giants where they overlap, and the paper:
+    - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
+      DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
+      fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
+      the signal as fallback and cross-check.
+
+  **After T1** (deferred 2026-11-17, not on T1's path; the later rungs T2′–T5 of A29's graph come with their own plans):
   - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A29, "Why not amortize everything?"): on the
     benchmark's Λ-free targets (study 24's harness, RK4 densities), the score network on the cosine SDE against flow
     matching on the straight path and a normalizing flow (neural spline; to build), at equal parameters and steps:
     density error, efficiency, k̂, cost. Picks the best architecture for each design, so that E6's comparison is of designs,
     not of architectures.
-  - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
-    toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
-    10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
-    subsample; the bias of Λ against its error, its coverage over surveys, the per-star error s and the subsample size
-    n it implies; selection by injections; a TP-AGB component among the populations once the family exists. The
-    drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample of
-    giants and the exact solve on simulated quiet stars (with A27's selection, its bias measured), d̂ against the truth
-    and its effect on Λ; and the network's posteriors with the drift left uncorrected.
-    **The ablation, "why not amortize everything"** (A29): on the same surveys, a second arm with the population
-    amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
-    a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
-    and cost under the right and a misspecified population family, and under selection.
-  - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
-    DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
-    fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
-    the signal as fallback and cross-check.
+  - [ ] The ablation "why not amortize everything" (inside M10.6 above, A29): after T1, or beside it if there is time.
+  - [ ] M10.1b, the population-synthesis prior (inside M10.1 above): T5's; T1's population model is the scaling relations.
+  - [ ] The band ratios' scatter against T_eff (part (c) of T1.6's item): the conservative 15 % stays for T1.
 
 The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_objects.md) lists what M9 and M10 require from the core objects.
 
@@ -670,6 +728,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-14 | The first paper is amortized (M10, lab notebook A18), applied to DR4 on December 2; the classical pipeline is its reference (validation, coverage, debiasing subsample) and its fallback on a quality cut independent of the signal | Your call: the classical pipeline is affordable on 10⁶–10⁷ stars, but beyond ~10⁶ stars per iteration of the model the networks win on compute; the training pipeline is about a week (the methods are known); the critical path is the simulator's prior, the training simulations, the exact reference and the DR4 reader |
 | 2026-11-13 | The reference flux of a band is the interpolated error-weighted median (`reference_flux`), not the row that crosses half the weight | E1 found the evidences of 3 of 40 stars 0.016 nats apart between two copies of one set equal to rounding: the median picked a neighbouring row (a step function of the data). Interpolating keeps its robustness and makes it continuous; a mean would not be robust (lab notebook A16) |
 | 2026-11-17 | The first paper is T1: the seismic scaling relations (ν_max, and Δν where resolved) against luminosity and T_eff above Kepler's reach, on small-amplitude giants selected on observables (measured rms, DR3's variability classes), Miras and large semiregulars cut by a simulated selection. Then the ladder of A29's dependency graph: T2′ (variability in T1's range), T3 (RGB and AGB below the tip), T4 (mode lifetimes, the large-amplitude likelihood), T2 (the whole branch), T5 (TP-AGB lifetimes, the ultimate goal) | Every goal needs the ones below it; T1 needs least that is new, keeps the model where it is valid (the flux Gaussian process at small amplitude) and has an external zero point; misspecification is measured inside one domain, not everywhere at once (lab notebook A29) |
+| 2026-11-17 | The plan is linearized on T1: M10 becomes its foundations, the path to T1 (T1.1 domain, T1.2 training data, T1.3 exact likelihood, T1.4 E4, T1.5 E5, T1.6 misspecification in the domain, T1.7 luminosities, T1.8 E6, T1.9 DR4 reader, T1.10–11 E7 and DR4) and what comes after T1 (study 30, the amortize-everything ablation, M10.1b, the ratio scatter, M5's open items, M3.7, M7); the pipeline is to be ready on December 2, the measurement after | One goal, one path: each step is needed by T1 and done in order; everything else waits, recorded, so that scope is explicit |
 
 ## Done log
 
@@ -827,6 +886,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | Recorded (A28, three open questions; plan item before DR4): how pure a preselected red-giant sample is (long secondary periods the largest contaminant; binaries, Miras, semiregulars; fractions to measure on Gaia DR3's long-period variables); how flexible the template must be (a long-secondary-period term, dipole modes, free granulation, a coherent component; by a misspecification study); how uncertain the band ratios are (extinction leaves relative amplitudes unchanged; TiO below ~3800 K; scatter by T_eff; the reference likelihood stays exact at each draw) | (this commit) |
 | 2026-11-17 | Study 29 run (`prior-shape-v0`) and written up as its own chapter, A28 (open questions renumbered A29): in the median the box, p = 8 and p = 4 are alike (efficiency ≥ 0.99), but for narrow posteriors at the box's walls its efficiency falls to 0.34, k̂ to 0.88 and up to 14 % of samples land outside; both super-Gaussians stay ≥ 0.96 everywhere. Worst-case numbers added (`psh…Min/Max`). Decided: p = 4 (worst k̂ 0.35, below 0.5 everywhere); physical limits never crossed, the coordinates affine in the logarithm except near one (A28, "The reparametrization": the constraints, the maps, figures a03–a04 of the prior's regions): Q's coordinate becomes log₁₀(Q − ½), core from Q = 1 (`amortized.parameters`, test); A's becomes log₁₀(A/(1 − A/A_max)), A_max open (a cap in log A would be a wall at φ ≈ 1.2); model book B9 updated | (this commit) |
 | 2026-11-17 | Recorded (A29, "Misspecification and scope"): the flux Gaussian process fails at large amplitude, a log-flux model breaks the likelihood's structure; selection or mixture, chosen by the science; the template still a toy; a per-star bias matters past s/√N; amortization hides misspecification. Five candidate targets (T1–T5) drafted from the science case, their dependency graph (figure A29.1) and ranking by new capabilities; decided T1 first. A28: the amplitude's cap is the flux model's validity, set by T1's domain | (this commit) |
+| 2026-11-17 | PLAN revised on the science goal: a "Science goal" section (T1: the seismic scaling relations at high luminosity, its domain, population quantities, anchors, what it is not); M10 rewritten as the linear path T1.1–T1.11, every open item placed on it or under "After T1" (nothing removed); M5's open items, M3.7, M5b, M7 and the real-data systematics marked after T1; Status updated | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
