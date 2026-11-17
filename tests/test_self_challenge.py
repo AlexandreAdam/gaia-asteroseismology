@@ -90,6 +90,7 @@ def test_same_seed_same_files(tmp_path):
         np.testing.assert_array_equal(a.rows[k], b.rows[k])
 
 
+@pytest.mark.slow
 def test_one_mode_stars_can_be_drawn_from_their_jeffreys_prior():
     """Calibration sets: (ν, Γ) from each star's own Jeffreys prior, inside the prior's domain."""
     from gaia_asteroseismology.population_inference.population_model import default_population

@@ -84,6 +84,7 @@ def test_earlier_steps_and_refusals(run):
         posthoc.synthesize(run, 0.3, model=toy())
 
 
+@pytest.mark.slow
 def test_export(run, tmp_path):
     from gaia_asteroseismology.amortized.score import HeadConfig, build_head
 

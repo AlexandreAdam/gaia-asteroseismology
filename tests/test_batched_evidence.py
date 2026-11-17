@@ -38,6 +38,7 @@ def make(source_id, n, seed, instrument=None):
     return star_data(lc, src, instrument), src
 
 
+@pytest.mark.slow
 def test_padded_multiband_woodbury_equals_unpadded():
     star, _ = make(1, 25, 0)
     a = pack(star, 96, 40, 48)
@@ -51,6 +52,7 @@ def test_padded_multiband_woodbury_equals_unpadded():
     assert float(got) == pytest.approx(float(ref), abs=1e-8)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("outliers", [False, True])
 def test_batched_grids_equal_one_star_at_a_time(outliers):
     inst = InstrumentModel(outlier_rate=0.02, outlier_scale=10.0, outlier_floor=0.3) if outliers else None
@@ -75,6 +77,7 @@ def test_batched_grids_equal_one_star_at_a_time(outliers):
         assert b.log_evidence == pytest.approx(constant_grid(st).log_evidence, abs=1e-8)
 
 
+@pytest.mark.slow
 def test_analyse_set_in_batches_equals_one_star_at_a_time():
     from gaia_asteroseismology.star_inference.evidence_pipeline import analyse_set
     lcs, srcs = [], []

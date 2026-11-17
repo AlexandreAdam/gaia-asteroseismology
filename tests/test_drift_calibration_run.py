@@ -21,6 +21,7 @@ def test_bundle():
     assert b["template"]["script_args"]["kind"] == "template" and b["summary"]["script_args"]["counts"] == "10,20"
 
 
+@pytest.mark.slow
 def test_local_run_end_to_end(tmp_path, capsys, monkeypatch):
     (tmp_path / "root" / "notes" / "tables").mkdir(parents=True)
     (tmp_path / "root" / "figures").mkdir(parents=True)

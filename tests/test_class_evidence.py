@@ -56,6 +56,7 @@ def quadrature(star, theta, amp: AmplitudePrior, mean_numax=None):
 
 @pytest.mark.parametrize("theta", [(0.02, 0.0), (0.02, 3e-4), (0.07, 0.01), (0.0, 0.002)],
                          ids=["at the signal", "near", "far", "red noise"])
+@pytest.mark.slow
 def test_laplace_matches_dense_quadrature(theta):
     star = make_star(ModeSignal(5e-3, 0.02, 0.0), seed=1)
     amp = AmplitudePrior(np.log10(2e-3), 0.0, 0.3)
@@ -64,6 +65,7 @@ def test_laplace_matches_dense_quadrature(theta):
     assert float(s_hat) > 0 and 0 < float(s_sd) <= 2 * amp.scatter * LN10 + 1e-12
 
 
+@pytest.mark.slow
 def test_evidence_picks_a_coherent_signal_and_its_cell():
     star = make_star(ModeSignal(6e-3, 0.0106, 0.0), seed=2)
     T = star.T
@@ -77,6 +79,7 @@ def test_evidence_picks_a_coherent_signal_and_its_cell():
     assert sum(p.values()) == pytest.approx(1.0) and p["mode"] > 0.99
 
 
+@pytest.mark.slow
 def test_a_quiet_star_is_not_given_a_signal():
     star = make_star(None, seed=3)
     solar, one = class_priors(default_population(), 300.0, 4300.0)
@@ -86,6 +89,7 @@ def test_a_quiet_star_is_not_given_a_signal():
         assert grids[k].log_evidence - grids["constant"].log_evidence < 1.0
 
 
+@pytest.mark.slow
 def test_grid_evidence_is_the_weighted_sum_and_reweights():
     star = make_star(ModeSignal(5e-3, 0.02, 0.0), seed=4)
     cells = one_mode_cells(star.T, ln_step=0.9, oversample=0.5)
@@ -99,6 +103,7 @@ def test_grid_evidence_is_the_weighted_sum_and_reweights():
     assert constant_grid(star).log_evidence == pytest.approx(star.constant_loglike())
 
 
+@pytest.mark.slow
 def test_outliers_are_handled_inside_each_cell():
     inst = InstrumentModel(outlier_rate=0.02, outlier_scale=10.0, outlier_floor=0.3)
     star = make_star(ModeSignal(5e-3, 0.02, 0.0), seed=5, instrument=inst, spike=True)
@@ -136,6 +141,7 @@ def test_jeffreys_density_matches_a_dense_numpy_computation():
     np.testing.assert_allclose(lm - lm[0], ref - ref[0], atol=1e-6)
 
 
+@pytest.mark.slow
 def test_jeffreys_masses_remain_an_option():
     star = make_star(ModeSignal(6e-3, 0.0106, 0.0), seed=2)
     solar, one = class_priors(default_population(), 300.0, 4300.0)

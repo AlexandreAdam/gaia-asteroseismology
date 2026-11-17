@@ -35,6 +35,7 @@ def test_targets_are_normalized_and_their_draws_follow_them(shape):
         assert draws.mean() == pytest.approx(expected, abs=4 * draws.std() / np.sqrt(draws.size) + 1e-5)
 
 
+@pytest.mark.slow
 def test_bundle_and_local_graph(tmp_path, capsys, monkeypatch):
     b = bundle(load_study(STUDY).run(), "abc")
     assert b["runs"]["slurm"]["array"] == "0-5" and b["runs"]["slurm"]["cpus_per_task"] == 1

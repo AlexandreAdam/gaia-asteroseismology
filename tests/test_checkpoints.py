@@ -24,6 +24,7 @@ def trained_like(head, key):
     return eqx.combine(jax.tree.unflatten(tree, leaves), static)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("parameterization", ["energy", "score"])
 def test_round_trip(tmp_path, parameterization):
     config = HeadConfig(parameters=("amplitude", "frequency", "linewidth"), sde=Cosine(epsilon=2.5e-9), width=16,
@@ -100,6 +101,7 @@ def test_retention_and_portable_export(tmp_path):
         ck.load_portable(tmp_path / "other.eqx")
 
 
+@pytest.mark.slow
 def test_a_whole_posterior_model_round_trips(tmp_path):
     from gaia_asteroseismology.amortized.encoder import EncoderConfig
     from gaia_asteroseismology.amortized.posterior import build_posterior
@@ -120,6 +122,7 @@ def test_a_whole_posterior_model_round_trips(tmp_path):
     assert np.allclose(portable.encoder.encode(batch), model.encoder.encode(batch), atol=1e-6)
 
 
+@pytest.mark.slow
 def test_a_posterior_model_with_mixture_inputs_and_a_skip_round_trips(tmp_path):
     """The head reads the encoder's summary and its skip (lab notebook A29); both survive a checkpoint."""
     from gaia_asteroseismology.amortized.encoder import EncoderConfig

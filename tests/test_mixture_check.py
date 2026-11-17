@@ -23,6 +23,7 @@ def data(n, seed, spike=None):
     return t, y, s, kernel
 
 
+@pytest.mark.slow
 def test_importance_sampling_agrees_with_enumeration():
     t, y, s, kernel = data(11, 0, spike=5)
     inst = InstrumentModel(outlier_rate=0.05, outlier_scale=10.0)
@@ -37,6 +38,7 @@ def test_importance_sampling_agrees_with_enumeration():
     assert abs(float(fit.log_likelihood) - full["log_likelihood"]) < 0.1                # the EM, close at n = 11
 
 
+@pytest.mark.slow
 def test_a_realistic_light_curve_is_measured():
     t, y, s, kernel = data(150, 1, spike=40)
     inst = InstrumentModel(outlier_rate=0.005, outlier_scale=10.0)

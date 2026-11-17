@@ -30,6 +30,7 @@ def fresh(sde):
 Z = jnp.zeros(4)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("method", "order"), [("euler", 1), ("heun", 2), ("rk4", 4)])
 def test_each_method_has_its_order(method, order):
     head = fresh(Cosine(epsilon=1e-3))
@@ -41,6 +42,7 @@ def test_each_method_has_its_order(method, order):
     assert err[0] / err[1] > 0.7 * 2**order
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(("method", "order", "tol"), [("euler", 1, 2.0), ("heun", 2, 0.06), ("rk4", 4, 1e-3)])
 @pytest.mark.parametrize("grid", ["log_snr", "edm"])
 def test_the_density_of_the_reference_gaussian(method, order, tol, grid):
@@ -64,6 +66,7 @@ def test_edm_grid():
         time_grid(sde, 8, "karras")
 
 
+@pytest.mark.slow
 def test_sample_by_name():
     head = fresh(Cosine(epsilon=1e-3))
     for method in ("euler", "heun", "rk4", "euler_maruyama"):

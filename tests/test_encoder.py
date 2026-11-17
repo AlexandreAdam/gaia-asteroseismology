@@ -26,17 +26,20 @@ def model():
     return StarEncoder(SMALL, jax.random.PRNGKey(0))
 
 
+@pytest.mark.slow
 def test_a_batch_gives_one_finite_float32_summary_per_star(model, stars):
     z = model.encode(pack(stars))
     assert z.shape == (len(stars), SMALL.summary) and z.dtype == jnp.float32 and np.isfinite(z).all()
 
 
+@pytest.mark.slow
 def test_padding_does_not_change_the_summary(model, stars):
     a = model.encode(pack(stars, ladder=(16,)))
     b = model.encode(pack(stars, ladder=(256,)))
     np.testing.assert_allclose(a, b, atol=2e-5)
 
 
+@pytest.mark.slow
 def test_the_order_of_the_rows_does_not_matter(model, stars):
     b = pack(stars[:1])
     n = int(b["n_rows"][0])
@@ -70,6 +73,7 @@ def test_fourier_phases_are_computed_in_float64():
                                atol=1e-6)
 
 
+@pytest.mark.slow
 def test_frequencies_are_fixed_log_uniform_and_not_trained(model, stars):
     f = np.asarray(model.frequencies)
     assert f.size == SMALL.n_frequencies and np.all(np.diff(f) > 0)

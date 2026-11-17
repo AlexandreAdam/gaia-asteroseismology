@@ -86,6 +86,7 @@ def test_iterator_data():
     assert result.losses[-1, 1] < 1e-2
 
 
+@pytest.mark.slow
 def test_resumed_training_equals_the_uninterrupted_one(tmp_path):
     t = Training(steps=12, lr=0.05, warmup=3, log_every=4)
     whole = fit(toy(), loss, data, t, jax.random.PRNGKey(2), path=tmp_path / "whole", hyperparameters=TOY)

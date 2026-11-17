@@ -94,6 +94,7 @@ def test_imports_only_from_earlier_layers(path):
     assert not bad, f"{module_name(path)} (layer {rank}) imports later layers: {bad}"
 
 
+@pytest.mark.slow
 def test_package_imports_without_matplotlib():
     names = sorted({module_name(p) for p in MODULES})
     code = (f"import sys\nfor m in {names!r}:\n    __import__('{PACKAGE}.' + m)\n"

@@ -58,6 +58,7 @@ def test_mixture_is_exact_for_independent_rows():
     assert fit.gamma[3] > 0.99 and fit.gamma[17] > 0.99 and np.median(fit.gamma) < 0.05
 
 
+@pytest.mark.slow
 def test_mixture_with_a_gp_is_close_to_the_brute_force_sum():
     """n = 9 rows: the exact mixture likelihood sums 2⁹ indicator configurations."""
     t, y, s, band, _ = gp_data(n=9, seed=2)
@@ -77,6 +78,7 @@ def test_mixture_with_a_gp_is_close_to_the_brute_force_sum():
     assert fit.gamma[4] > 0.9
 
 
+@pytest.mark.slow
 def test_spike_in_a_gp_light_curve_is_found_and_discounted():
     t, y, s, band, _ = gp_data(n=70, seed=3)
     y_spiked = y.copy()
@@ -97,6 +99,7 @@ def test_spike_in_a_gp_light_curve_is_found_and_discounted():
     assert growth_gauss > 30 and growth_mix < 0.1 * growth_gauss
 
 
+@pytest.mark.slow
 def test_fixed_gamma_screen_is_close_to_the_em_result():
     t, y, s, band, _ = gp_data(n=50, seed=4)
     y[10] += 0.05

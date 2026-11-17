@@ -50,6 +50,7 @@ def test_the_map_is_strictly_increasing():
     assert np.all(np.diff(np.asarray(z)) > 0)
 
 
+@pytest.mark.slow
 def test_padded_rows_and_absent_bands_are_ignored():
     y, sigma = band_rows(n=60, scale=0.02, sigma=1e-3, seed=1)
     flags = np.zeros((70, 3))
@@ -68,6 +69,7 @@ def stars():
     return draw_stars(5, np.random.default_rng(3))[0]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("skip", [0, 6])
 def test_the_encoder_with_mixture_inputs_and_a_skip(stars, skip):
     config = EncoderConfig(width=32, depth=2, heads=4, n_frequencies=8, summary=8, inputs="mixture", skip=skip)

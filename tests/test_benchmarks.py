@@ -21,6 +21,7 @@ from gaia_asteroseismology.amortized.trainer import Training  # noqa: E402
 LOG_WIDTH = (-4.5, -0.5)
 
 
+@pytest.mark.slow
 def test_train_evaluate_round_trip():
     """A tiny head on a wider family: checkpoints are called with the averaged head, and every metric is there."""
     config = HeadConfig(parameters=("amplitude", "frequency", "linewidth"), sde=matched("cosine", 10**-5.5), width=16,
@@ -42,6 +43,7 @@ def test_train_evaluate_round_trip():
     assert np.all(np.isfinite(out["efficiency"])) and np.all((out["efficiency"] > 0) & (out["efficiency"] <= 1))
 
 
+@pytest.mark.slow
 def test_the_exact_population_term_agrees_with_monte_carlo():
     """log ∫ p(φ | z) N(φ; m_pop, τ² I) dφ in closed form (gauss, alias, edge) against the average over exact samples."""
     import jax.numpy as jnp

@@ -35,6 +35,7 @@ def heldout(tmp_path_factory):
     return root
 
 
+@pytest.mark.slow
 def test_the_stream_trains_the_posterior(heldout):
     from gaia_asteroseismology.amortized import checkpoints as ck
 
@@ -48,6 +49,7 @@ def test_the_stream_trains_the_posterior(heldout):
     assert model.space.names == ("amplitude", "frequency", "linewidth", "ratio_bp", "ratio_rp")
 
 
+@pytest.mark.slow
 def test_a_time_budget_stops_and_a_rerun_resumes(heldout, tmp_path):
     from gaia_asteroseismology.amortized import checkpoints as ck
     from gaia_asteroseismology.tasks.posterior_training import TrainingIncomplete
@@ -61,6 +63,7 @@ def test_a_time_budget_stops_and_a_rerun_resumes(heldout, tmp_path):
     assert second["stopped"] == "steps" and second["step"] == 12 and ck.load_global_step(path) == 12 > step
 
 
+@pytest.mark.slow
 def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     from gaia_asteroseismology.jobs.bundles import bundle
 
@@ -77,6 +80,7 @@ def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     assert "smallest worker count" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_the_input_ablation_study_runs_end_to_end(heldout, capsys, tmp_path, monkeypatch):
     """Study 32 on the laptop: four tiny arms (raw or mixture inputs, with or without a skip), each checked against the
     exact likelihood on four validation stars, gathered and summarized (lab notebook A29). Figures go to a temporary

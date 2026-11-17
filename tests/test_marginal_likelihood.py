@@ -52,6 +52,7 @@ def test_gp_solver_matches_dense():
         multivariate_normal(np.zeros(60), C).logpdf(y), rel=1e-10)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("ratio", [(1.0, 1.0, 1.0), (1.0, 1.4, 0.8), (1.0, 0.0, 2.0)])
 def test_multiband_reduction_is_exact(ratio):
     t, band, sigma, rng = multiband_rows()
@@ -89,6 +90,7 @@ def test_combined_value_is_the_weighted_mean_of_scaled_bands():
     assert tau2[0] == pytest.approx(1 / (1e4 + 4 / 4e-4 + 0.25 / 4e-4))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("prior", ["diag", "full"])
 def test_woodbury_matches_dense(prior):
     t, band, sigma, rng = multiband_rows(seed=3)

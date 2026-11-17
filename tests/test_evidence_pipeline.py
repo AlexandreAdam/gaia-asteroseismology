@@ -52,6 +52,7 @@ def test_nuisance_columns_follow_what_the_data_have():
     assert star_data(lc, src).X.shape[1] < 42                 # no scan angle: no blend harmonics
 
 
+@pytest.mark.slow
 def test_one_star_gives_every_class_and_finds_its_mode():
     lc, src = make(signal=ModeSignal(0.02, 0.021, 0.0))
     res = analyse_star(lc, src, PopulationPriors(), grid=COARSE)
@@ -81,6 +82,7 @@ class FailingPriors(PopulationPriors):
         return super().__call__(source)
 
 
+@pytest.mark.slow
 def test_a_set_keeps_order_and_isolates_failures():
     stars = [make(source_id=i, seed=i) for i in (1, 2, 3)]
     res = analyse_set([s[0] for s in stars], [s[1] for s in stars], FailingPriors(), grid=COARSE)

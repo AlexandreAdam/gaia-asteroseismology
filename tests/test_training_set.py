@@ -44,6 +44,7 @@ def library_path(tmp_path_factory):
     return path
 
 
+@pytest.mark.slow
 def test_each_held_out_set_is_one_contiguous_lune_spanning_every_latitude(library_path):
     lib = read_epoch_library(library_path)
     edges = lune_edges(lib.split_seed)
@@ -76,6 +77,7 @@ def test_streams_of_different_splits_differ():
     assert not np.allclose(a, b) and np.allclose(a, stream_rng(5, "train", 0).random(4))
 
 
+@pytest.mark.slow
 def test_the_signal_prior_and_the_library_replace_the_class_draw_and_the_scanning_law(library_path):
     lib = read_epoch_library(library_path)
     config = ChallengeConfig.matching_inference(n_stars=6, signal_prior=TemplatePrior(), epoch_library=lib,
@@ -125,6 +127,7 @@ def test_batches_keep_to_the_memory_budget():
     assert any(len(g) == 64 for g in groups) and any(len(g) == 256 for g in groups)
 
 
+@pytest.mark.slow
 def test_loader_in_process_is_deterministic(library_path):
     def first(seed):
         with TrainingLoader(library_path, seed=seed, batch_size=4, n_workers=0, pool_batches=2) as loader:
@@ -134,6 +137,7 @@ def test_loader_in_process_is_deterministic(library_path):
     assert not np.allclose(a["theta"][:, 0], c["theta"][:, 0])
 
 
+@pytest.mark.slow
 def test_loader_with_worker_processes_delivers_batches(library_path):
     result = benchmark(TrainingLoader(library_path, seed=1, batch_size=8, n_workers=2, pool_batches=2), n_batches=4)
     assert result["stars_per_second"] > 0 and result["batches"] == 4
@@ -147,6 +151,7 @@ def make_run(split="validation", n_stars=5, count=2, seed=7, one_mode=False):
     ))
 
 
+@pytest.mark.slow
 def test_stored_held_out_shards_read_back_as_the_streams_tokens(tmp_path):
     run = make_run()
     run_index(run, "library", 0, tmp_path)
@@ -175,6 +180,7 @@ def test_stored_held_out_shards_read_back_as_the_streams_tokens(tmp_path):
     assert sum(b["n_rows"].size for b in batches) == len(ids)
 
 
+@pytest.mark.slow
 def test_one_mode_held_out_shards_sit_on_the_slice(tmp_path):
     run = make_run(one_mode=True, count=1)
     run_index(run, "library", 0, tmp_path)
@@ -183,6 +189,7 @@ def test_one_mode_held_out_shards_sit_on_the_slice(tmp_path):
     assert np.all(p["columns"]["shape"] == 0) and p["attrs"]["prior"]["shape_range"] == [0.0, 0.0]
 
 
+@pytest.mark.slow
 def test_calibrated_shards_keep_their_instrument_and_ratios(tmp_path):
     from gaia_asteroseismology.amortized.stream import read_instrument
     run = Run("heldout-test", (

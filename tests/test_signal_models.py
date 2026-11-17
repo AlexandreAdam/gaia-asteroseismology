@@ -68,6 +68,7 @@ def dense_loglike(kernel, t, band, sigma, ratio, y):
 
 @pytest.mark.parametrize("name, theta", [("mode", (0.05, 0.002)), ("mode", (0.02, 0.0)),
                                          ("mode", (0.0, 0.01)), ("solar_like", (0.05, 1.0, 0.002))])
+@pytest.mark.slow
 def test_solver_factory_gives_the_multiband_likelihood(name, theta):
     rng = np.random.default_rng(1)
     tj = np.sort(rng.uniform(0, 1900, 30))
@@ -93,6 +94,7 @@ def test_validity_for_building_grids():
     assert not solar.valid((1e-4, 50.0, 1e-5))          # a side mode below zero frequency
 
 
+@pytest.mark.slow
 def test_jit_vmap_and_grad_through_a_class_likelihood():
     import jax
     rng = np.random.default_rng(3)

@@ -37,6 +37,7 @@ def stars():
     return out[:4]
 
 
+@pytest.mark.slow
 def test_the_batched_likelihood_is_the_pipelines(stars):
     rng = np.random.default_rng(1)
     theta = np.array([[t * np.r_[np.exp(0.3 * rng.normal(size=3)), 1, 1, np.exp(0.1 * rng.normal(size=2))]
@@ -52,6 +53,7 @@ def test_the_batched_likelihood_is_the_pipelines(stars):
             assert ll[k, n] == pytest.approx(ref, abs=1e-6)
 
 
+@pytest.mark.slow
 def test_the_truth_is_likelier_than_a_far_draw(stars):
     s, t, _ = max(stars, key=lambda x: x[1][0] / np.median(x[0].sigma))                 # the loudest star
     far = t.copy()
@@ -95,6 +97,7 @@ def test_weights_and_assembly():
     assert np.isneginf(lw[0, 1]) and lw[0, 2] == 0.0
 
 
+@pytest.mark.slow
 def test_a_fresh_model_is_checked_end_to_end(stars):
     """The whole check on a tiny untrained model: the weights are finite where the draws are inside the prior."""
     from gaia_asteroseismology.amortized.benchmarks import matched

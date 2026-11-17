@@ -49,6 +49,7 @@ def test_the_log_snr_inverts_even_close_to_the_data(name):
     np.testing.assert_allclose(back, ts, rtol=1e-3, atol=1e-6)
 
 
+@pytest.mark.slow
 def test_training_times_can_be_drawn_uniform_in_log_snr():
     head = EnergyHead(HeadConfig(width=16, blocks=1, time_sampling="log_snr"), 2, jax.random.PRNGKey(0))
     loss = score_matching_loss(head, jnp.zeros((8, 3)), jnp.zeros((8, 2)), jax.random.PRNGKey(1))
@@ -75,6 +76,7 @@ def test_the_head_sees_the_noise_level_not_the_time(name):
         HeadConfig(conditioning="sigma")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["cosine", "ve"])
 def test_a_fresh_score_network_is_the_reference_gaussian_too(name):
     """The score network shares the energy head's body and preconditioning: fresh, it is N(0, v I), samples and
@@ -93,6 +95,7 @@ def test_a_fresh_score_network_is_the_reference_gaussian_too(name):
         HeadConfig(parameterization="flow")
 
 
+@pytest.mark.slow
 def test_the_tweedie_terms_of_the_loss():
     """The hinge is silent for the reference Gaussian (σ²/s_t² ≤ 1) and fires on an energy made too sharp; the
     second-order term adds a finite amount with finite gradients."""
@@ -122,6 +125,7 @@ def test_the_time_grids_run_from_noise_to_data(name, grid):
     np.testing.assert_allclose([ts[0], ts[-1]], [sde.T, sde.epsilon], rtol=1e-4, atol=1e-6)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(SDES))
 def test_a_fresh_head_is_the_reference_gaussian(name):
     """Zero output layer: the score is −x/s_t², the samples and the density those of N(0, v I)."""
@@ -138,6 +142,7 @@ def test_a_fresh_head_is_the_reference_gaussian(name):
     np.testing.assert_allclose(draws.std(0), np.sqrt(v), rtol=0.06)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(SDES))
 def test_the_stiffness_grid_reproduces_the_reference_gaussian(name):
     """Steps sized to the stiffness: a fresh head's samples and density are N(0, v I), as on the fixed grid."""
@@ -153,6 +158,7 @@ def test_the_stiffness_grid_reproduces_the_reference_gaussian(name):
     assert np.all(np.asarray(steps) > 0) and np.all(np.asarray(steps) < 4000)
 
 
+@pytest.mark.slow
 def test_an_extra_score_moves_the_samples():
     head = EnergyHead(HeadConfig(width=32, blocks=2), 8, jax.random.PRNGKey(0))
     z = jnp.ones(8)
@@ -173,6 +179,7 @@ def _adam(head, grads, state, i, lr=2e-3, b1=0.9, b2=0.999):
     return eqx.apply_updates(head, update), (m, v)
 
 
+@pytest.mark.slow
 def test_the_head_learns_a_conditional_gaussian():
     """φ | z ~ N(M z, L Lᵀ), cosine SDE: after training, its samples (ODE and SDE) and its density match."""
     M = jnp.array([[0.8, 0.0], [0.3, -0.5]])
@@ -213,6 +220,7 @@ def batch():
 SMALL = EncoderConfig(width=32, depth=1, heads=4, n_frequencies=8, summary=16)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("names", [ONE_MODE, TEMPLATE])
 def test_the_posterior_model_trains_samples_and_scores(batch, names):
     model = build_posterior(SMALL, HeadConfig(parameters=names, sde=VP(), width=32, blocks=2), jax.random.PRNGKey(0))

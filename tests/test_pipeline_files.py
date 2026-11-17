@@ -32,6 +32,7 @@ def test_weighted_quantiles():
     assert weighted_quantiles([1.0, 2.0], [1.0, 0.0])[0] == pytest.approx(1.0)
 
 
+@pytest.mark.slow
 def test_estimates_columns(results):
     col = estimates_columns(results)
     p = np.column_stack([col[f"p_{k}"] for k in ("constant", "mode", "solar_like")])
@@ -44,6 +45,7 @@ def test_estimates_columns(results):
     assert col["status"][2] == "no_luminosity" and np.isnan(col["numax"][2]) and col["p_constant"][2] == 1.0
 
 
+@pytest.mark.slow                      # the module's `results` fixture runs the pipeline (~25 s)
 def test_class_weights_move_the_probabilities(results):
     even = estimates_columns(results)
     tilted = estimates_columns(results, {"constant": np.log(0.98), "mode": np.log(0.01),
@@ -51,6 +53,7 @@ def test_class_weights_move_the_probabilities(results):
     assert tilted["p_constant"][1] > even["p_constant"][1]
 
 
+@pytest.mark.slow                      # the module's `results` fixture runs the pipeline (~25 s)
 def test_estimates_file_round_trip(results, tmp_path):
     path = write_star_estimates(tmp_path / "est.h5", results, lightcurve_sha256="0" * 64, pipeline_version="test",
                                 settings={"grid": COARSE})
@@ -64,6 +67,7 @@ def test_estimates_file_round_trip(results, tmp_path):
         assert h5["estimates/numax"].attrs["units"] == "uHz"
 
 
+@pytest.mark.slow                      # the module's `results` fixture runs the pipeline (~25 s)
 def test_likelihood_file_round_trip_and_reweighting(results, tmp_path):
     path = write_likelihoods(tmp_path / "lik.h5", results, lightcurve_sha256="0" * 64, pipeline_version="test")
     f = read_likelihoods(path)
@@ -80,6 +84,7 @@ def test_likelihood_file_round_trip_and_reweighting(results, tmp_path):
     assert h.reweighted(new) == pytest.approx(g.reweighted(new))
 
 
+@pytest.mark.slow
 def test_run_pipeline_from_a_light_curve_file(tmp_path):
     from gaia_asteroseismology.observations.hdf5_files import sha256
     from gaia_asteroseismology.star_inference.pipeline_files import run_pipeline
