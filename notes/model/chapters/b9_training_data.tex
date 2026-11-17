@@ -16,8 +16,9 @@ $s\approx0$, solar-like $s\approx1$, and boundaries are drawn afterwards. Each s
 are parameters too (Chapter~\ref{ch:b4_likelihood}, Sec.~\ref{sec:bands}), drawn in training about the law in $T_{\rm eff}$
 with a 15\,\% scatter and inferred beside $\theta$, so that importance sampling needs no integral over them (lab notebook,
 Section~\ref{A-sec:a27_ratios}). Which parameters a network infers is a choice: the one-mode slice $(A,\nu_c,\Gamma)$ with
-the ratios, or all seven; in the head's coordinates each ratio is $\log_{10}r$ centred on the law at 4000\,K, scaled by three
-times its scatter.
+the ratios, or all seven. In the head's coordinates each ratio is standardized by the star's own prior,
+$\phi_r=(\ln r-\ln r^{\rm law}(T_{\rm eff}))/s_r$, so its prior is exactly the head's reference $\mathcal N(0,1)$: a fresh
+head is already right about the ratios, and the network learns only what the data add.
 
 \section{The training prior}\label{sec:b9_prior}
 The prior the networks are trained under must contain every population fitted later, not resemble one

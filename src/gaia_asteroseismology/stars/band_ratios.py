@@ -38,6 +38,7 @@ from ..observations.photometric_systems import GAIA_DR3, Band
 
 HC_OVER_K = 1.438776877e7          # h c / k [nm K]
 DEFAULT_SCATTER = 0.15
+PIVOTS = np.array([GAIA_DR3.pivot_wavelength[b] for b in (Band.G, Band.BP, Band.RP)])     # [nm]
 
 
 def _g(x):
@@ -47,8 +48,7 @@ def _g(x):
 def ratio_law(teff) -> np.ndarray:
     """(1, r_BP, r_RP) at T_eff (module docstring); shape (..., 3)."""
     teff = np.asarray(teff, float)[..., None]
-    lam = np.array([GAIA_DR3.pivot_wavelength[b] for b in (Band.G, Band.BP, Band.RP)])
-    g = _g(HC_OVER_K / (lam * teff))
+    g = _g(HC_OVER_K / (PIVOTS * teff))
     return g / g[..., :1]
 
 

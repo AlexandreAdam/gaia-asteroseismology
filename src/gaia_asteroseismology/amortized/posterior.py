@@ -46,6 +46,7 @@ from .solvers import (
     log_prob,
     sample,
 )
+from .stream import CONTEXT
 
 
 class PosteriorModel(eqx.Module):
@@ -57,7 +58,8 @@ class PosteriorModel(eqx.Module):
 
     def loss(self, batch: dict, key):
         z = self.encoder.encode(batch)
-        return score_matching_loss(self.head, self.space.forward(batch["theta"]).astype(jnp.float32), z, key)
+        phi = self.space.forward(batch["theta"], teff_of(batch))
+        return score_matching_loss(self.head, phi.astype(jnp.float32), z, key)
 
     def sample(self, batch: dict, key, n: int, steps: int | None = None, method: str = "heun", extra_score=None,
                grid: str = "log_snr", c: float = STIFFNESS_C) -> dict:
@@ -75,15 +77,20 @@ class PosteriorModel(eqx.Module):
         z = self.encoder.encode(batch)
         keys = jax.random.split(key, z.shape[0])
         phi = jax.vmap(lambda zi, ki: sample(self.head, zi, ki, n, method, steps, extra_score, grid, c))(z, keys)
-        return self.space.inverse(phi)
+        return self.space.inverse(phi, teff_of(batch)[:, None])
 
     def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C,
                  method: str = "heun"):
         """log q(θ | x) at θ (B, n, len(PARAMS)) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
         z = self.encoder.encode(batch)
-        phi = self.space.forward(theta)
+        phi = self.space.forward(theta, teff_of(batch)[:, None])
         lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid, c, method))(phi, z)
         return lq + self.space.log_jacobian(theta)
+
+
+def teff_of(batch: dict):
+    """Each star's T_eff from its context (B,): it centres the band ratios' coordinates (``ParameterSpace``)."""
+    return jnp.asarray(batch["context"], jnp.float64)[:, CONTEXT.index("Teff")]
 
 
 def build_posterior(encoder: EncoderConfig | None = None, head: HeadConfig | None = None, key=None,
