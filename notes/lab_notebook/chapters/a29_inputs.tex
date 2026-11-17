@@ -129,14 +129,25 @@ posterior covers the truth and the head's draws do not match it, the head is at 
 misses the truth, the likelihood is.
 
 \section{Decision}\label{sec:a29_decision}
-\begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted for now)}
-Study 32 found no gain from either at $5\times10^4$ steps: the skip changes nothing, the Z score trains more slowly.
-E4 keeps the raw inputs and no skip (the defaults); both stay options. The inputs are revisited once the cause of the
-detected stars' low efficiency, common to every arm, is known (the diagnostic above). What was proposed:
-Rows enter as their Z score through a per-star, per-band marginal outlier mixture (Eq.~\ref{eq:a29_z}) and their
-outlier responsibility, the mixture's centre and scale per band entering the star's context; the head is conditioned on
-the encoder's summary and, by a skip, on the star's context through a small MLP. Both are built as options and decided
-by study 32 before E4.
-\emph{Why:} the network should not have to learn what an outlier is, nor to carry measured quantities through its
-summary; the map is invertible given the scales, so nothing is lost, and the exact likelihood is unchanged.
+\begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted, for lack of
+measured benefit)}
+Neither option is adopted; E4 keeps the raw inputs and no skip (the defaults), and both stay built as options. The
+verdict is \emph{no measured benefit}, not \emph{shown not to help}:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{the Z-score inputs} train more slowly (a higher validation loss at every checkpoint) and end within the
+  seeds' spread at $5\times10^4$ steps. They were meant to help with outliers, but on the detected stars every arm was
+  limited by the same thing, posteriors narrower than the head resolved at that training, which would hide such a
+  benefit. Revisit if E4 shows outliers as a failure mode;
+\item \textbf{the skip} changes nothing, and there was little for it to deliver: the training prior is independent of
+  the star, so under it $p(\theta\mid x)$ barely depends on $L$, $T_{\rm eff}$ or colour, except through the band ratios,
+  whose coordinate is already centred on each star's $T_{\rm eff}$ outside the network. Revisit with the Z-score inputs
+  (where each band's scale must reach the head intact), once the training prior depends on the star (the
+  population-synthesis prior, after T1), or if E6 finds the population term sensitive to how well the encoder carries
+  $L$ and $T_{\rm eff}$.
+\end{itemize}
+What was proposed: rows enter as their Z score through a per-star, per-band marginal outlier mixture
+(Eq.~\ref{eq:a29_z}) and their outlier responsibility, the mixture's centre and scale per band entering the star's
+context; the head is conditioned on the encoder's summary and, by a skip, on the star's context through a small MLP.
+\emph{Why it was proposed:} the network should not have to learn what an outlier is, nor to carry measured quantities
+through its summary; the map is invertible given the scales, so nothing is lost, and the exact likelihood is unchanged.
 \end{decision}
