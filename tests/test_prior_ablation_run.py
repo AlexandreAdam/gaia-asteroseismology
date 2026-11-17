@@ -1,4 +1,5 @@
 """Study 26 (the model or the prior): its bundle, and its graph end to end on a local E3 run."""
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ def test_bundle_is_one_cpu_array_and_a_summary():
 @pytest.mark.slow
 def test_local_run_reads_a_local_e3(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GAIA_SEISMO_ROOT", str(tmp_path / "root"))
+    monkeypatch.delitem(sys.modules, "study_support", raising=False)    # else a cached one writes into the working tree
     (tmp_path / "root" / "notes" / "tables").mkdir(parents=True)
     (tmp_path / "root" / "figures").mkdir(parents=True)
     e3 = load_study(STUDIES / "e3_mixture_10k.py").run(local=True)
