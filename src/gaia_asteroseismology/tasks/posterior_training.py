@@ -81,7 +81,7 @@ def _validation_batches(shard_dirs, batch_size, n_batches):
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 200_000,
-                    batch: int = 256, n_workers: int = 12, seed: int = 0, sde: str = "cosine",
+                    batch: int = 256, n_workers: int = 12, seed: int = 0, sde: str = "straight-matched",
                     parameterization: str = "score", second_order_weight: float = 0.0, sigma_zero: float = 1e-5,
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,

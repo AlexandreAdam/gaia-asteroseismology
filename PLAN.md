@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** T1.3d, why the detected stars' weights collapse (study 32's finding), and the choice of SDE (study 33); submit `m10-heldout-v1` (Alexandre); T1.2's remainder: colour from T_eff, the band ratios' law checked (the selection on observables, simulated in the stream; it sets the amplitude's upper
+- **Next task:** T1.2's remainder (colour from T_eff; the band ratios' law checked), then `m10-heldout-v1` (Alexandre); T1.3d (study 35, running on the laptop); T1.3, the outlier EM's robust start and floor. SDE decided: the straight path at cosine's range (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
   for T1.8). Done 2026-11-17: study 29 (A28), the scoping (Appendix Q).
@@ -602,7 +602,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     E4 uses what it decides.
   - [x] **T1.3c Study 33, the straight path at scale** (lab notebook A24, run 2026-11-17: matched to cosine's range the
     straight path equals cosine, efficiency 0.83 against 0.80 at 10⁻³; at its own range it is behind; the range, not the
-    path, matters; adopting it is your call before E4): the score network on the straight path in study 24's harness, at its own range and with its end
+    path, matters; adopted 2026-11-17: the head's default SDE, `sde.straight_matched`): the score network on the straight path in study 24's harness, at its own range and with its end
     matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
     (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
   - [ ] **T1.3d Why detected stars' importance weights collapse** (study 32's finding, A29; before E4): on the laptop,
@@ -751,6 +751,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | The plan is linearized on T1: M10 becomes its foundations, the path to T1 (T1.1 domain, T1.2 training data, T1.3 exact likelihood, T1.4 E4, T1.5 E5, T1.6 misspecification in the domain, T1.7 luminosities, T1.8 E6, T1.9 DR4 reader, T1.10–11 E7 and DR4) and what comes after T1 (study 30, the amortize-everything ablation, M10.1b, the ratio scatter, M5's open items, M3.7, M7); the pipeline is to be ready on December 2, the measurement after | One goal, one path: each step is needed by T1 and done in order; everything else waits, recorded, so that scope is explicit |
 | 2026-11-17 | T1's domain: log L 2.5–3.7, T_eff 3300–5200 K, G 8–13, ≥ 30 G rows, robust G scale ≤ 0.1, applied to simulated stars as to real ones; the population fit carries p(S | A) from injections and an amplitude relation as a nuisance. The training prior covers every population the fit may reach: each law anchored where measured, widening with its hyperprior's deviations, no clip, only physical limits hard | A selection on the data leaves the posteriors unchanged; a law outside the prior's support cannot be fitted (lab notebook A30, study 34) |
 | 2026-11-17 | Δν leaves the training prior: the template's orders between modes n = ν_c/Δν are drawn broadly (log₁₀(n − 1) super-Gaussian over the core n ∈ [1.2, 15], n > 1 at −∞), no scaling relation in the prior; every Δν law, Kepler's included, is the population's, applied by guidance rather than by a network conditioned on Λ | A law kept in the prior must widen with its extrapolation and ends against a physical limit; guidance keeps a deliberately broad prior affordable without fixing the population's family before training (lab notebook A30) |
+| 2026-11-17 | The head's SDE is the straight path with its end at cosine's λ(T) (σ(ε) = 10⁻⁵), not cosine | Study 33: equal to cosine at equal cost (0.83 against 0.80 at width 10⁻³), the plainer path; the λ range, not the SDE, matters (lab notebook A24) |
 
 ## Done log
 

@@ -105,14 +105,16 @@ import jax
 import jax.numpy as jnp
 
 from .parameters import ONE_MODE_SIGNAL
-from .sde import SDE, Cosine
+from .sde import SDE, straight_matched
 
 F32 = jnp.float32
 GRIDS = ("time", "log_snr")
 LOSS_WEIGHTINGS = ("edm", "epsilon")
-# The default SDE (study 24, 2026-11-16): the cosine schedule, ε chosen so that its smallest noise is σ(ε) = 10⁻⁵, as
+# The default SDE (study 33, 2026-11-17): the straight path with its end at cosine's λ(T), its smallest noise σ(ε) =
+# 10⁻⁵; as good as cosine (study 24's choice) with the plainer path. COSINE_EPSILON: cosine's ε for σ(ε) = 10⁻⁵, as
 # ``benchmarks.matched("cosine", 1e-5)`` finds it.
 COSINE_EPSILON = 2.5735863440346043e-09
+STRAIGHT_EPSILON = 1e-5
 PARAMETERIZATIONS = ("energy", "score")
 
 
@@ -121,7 +123,7 @@ class HeadConfig:
     """What the head infers, its diffusion and its size (module docstring)."""
 
     parameters: tuple = ONE_MODE_SIGNAL
-    sde: SDE = field(default_factory=lambda: Cosine(epsilon=COSINE_EPSILON))
+    sde: SDE = field(default_factory=lambda: straight_matched(STRAIGHT_EPSILON))
     width: int = 256
     blocks: int = 4
     mlp_ratio: int = 2

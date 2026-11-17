@@ -76,16 +76,6 @@ def scaling_grid(name: str = "head") -> list[dict]:
     raise ValueError(f"grid {name!r}: head, second_order or straight")
 
 
-def straight_matched(sigma_zero: float):
-    """The straight path whose end has cosine's λ(T) (``--grid straight``, range "cosine")."""
-    import jax.numpy as jnp
-
-    from ..amortized.benchmarks import matched
-    cos = matched("cosine", sigma_zero)
-    lam = float(jnp.log(cos.mu(jnp.float64(cos.T)) / cos.sigma(jnp.float64(cos.T))))
-    return dataclasses.replace(matched("straight", sigma_zero), T=float(1.0 / (1.0 + np.exp(lam))))
-
-
 @task("scaling-run")
 def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,100000,200000", batch: int = 256,
                 sigma_rel: float = 0.05, log_width_min: float = -4.0, sigma_zero: float = 1e-5, n_samples: int = 1000,
@@ -118,7 +108,7 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     if accurate_steps:
         eval_sizes["accurate"] = ("rk4", accurate_steps)
     log_width = (log_width_min, -0.5)
-    sde = straight_matched(sigma_zero) if cfg.get("range") == "cosine" else matched(cfg["sde"], sigma_zero)
+    sde = matched("straight-matched" if cfg.get("range") == "cosine" else cfg["sde"], sigma_zero)
     config = HeadConfig(parameters=PARAMETERS, sde=sde, width=width, blocks=4,
                         time_sampling="log_snr", second_order_weight=cfg["alpha"], tweedie_weight=cfg["eta"],
                         parameterization=cfg["parameterization"])

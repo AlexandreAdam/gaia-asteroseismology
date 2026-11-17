@@ -72,7 +72,7 @@ from .score import (
     score_jacobian,
     score_matching_loss,
 )
-from .sde import SDES
+from .sde import SDES, straight_matched
 from .solvers import (
     integrate_ode,
     log_prob,
@@ -96,7 +96,10 @@ N_EXACT = 20000
 
 
 def matched(name: str, sigma_zero: float = SIGMA_ZERO):
-    """The SDE ``name`` with its smallest noise level σ(ε) = σ₀ (VE, TSVE through σ_min, the others through ε)."""
+    """The SDE ``name`` with its smallest noise level σ(ε) = σ₀ (VE, TSVE through σ_min, the others through ε);
+    "straight-matched" is the straight path with its end at cosine's λ(T) (``sde.straight_matched``, study 33)."""
+    if name == "straight-matched":
+        return straight_matched(sigma_zero)
     sde = SDES[name]()
     if name in ("ve", "tsve"):
         return dataclasses.replace(sde, sigma_min=sigma_zero)

@@ -6,10 +6,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from gaia_asteroseismology.amortized.sde import straight_matched
 from gaia_asteroseismology.jobs.bundles import bundle
 from gaia_asteroseismology.jobs.commands import load_study
 from gaia_asteroseismology.tasks import run_index
-from gaia_asteroseismology.tasks.scaling import scaling_grid, straight_matched
+from gaia_asteroseismology.tasks.scaling import scaling_grid
 
 STUDY = Path(__file__).resolve().parents[1] / "studies" / "33_straight_path.py"
 

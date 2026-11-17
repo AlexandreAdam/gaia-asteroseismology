@@ -322,11 +322,11 @@ densities are measured with RK4 at 128 steps (\code{evaluate\_head(accurate=...)
 level.
 \end{decision}
 
-\begin{decision}{the straight path, matched to cosine's range (2026-11-17, study 33, proposed)}
-The head's SDE may be the straight path with its end at cosine's $\lambda(T)$ ($T=0.9923$,
-\code{tasks.scaling.straight\_matched}) instead of cosine: equal efficiency, density error and population error at
-equal cost, and the plainer path. The training range of $\lambda$, not the SDE, is what matters; any SDE's end is set
-from it. Pending Alexandre's choice before E4.
+\begin{decision}{the straight path, matched to cosine's range (2026-11-17, study 33, accepted)}
+The head's SDE is the straight path with its end at cosine's $\lambda(T)$ ($T=0.9923$, $\sigma(\epsilon)=10^{-5}$;
+\code{amortized.sde.straight\_matched}, the default of \code{HeadConfig} and of \code{train-posterior}) instead of cosine:
+equal efficiency, density error and population error at equal cost, and the plainer path. The training range of
+$\lambda$, not the SDE, is what matters; any SDE's end is set from it.
 \end{decision}
 
 \section{What it does not test}\label{sec:a24_limits}

@@ -99,10 +99,13 @@ uniformly in $\log\sigma$: the balance between low and high noise is set by how 
 the data scale against above it. This is what narrow posteriors need: at width $10^{-3}$, drawing $\lambda$ uniformly
 raises the efficiency from about a tenth to about a half (lab notebook, Chapter~\ref{A-ch:a21_diffusion}). The noise
 level is drawn uniformly in $\lambda$ \built, not from EDM's log-normal ($\ln\tilde\sigma\sim\mathcal N(-1.2,1.2^2)$, which
-draws below $\tilde\sigma=10^{-3}$ about once in $10^6$ and so would never train the low-noise end). The SDE is the cosine
-schedule, its smallest noise at $\sigma(\epsilon)=10^{-5}$ \built: in study 24 it beat VE (EDM's, and every linear SDE is VE in
-$\tilde x$ with this preconditioning) for the score network, \scResultCosineScoreEff\ against \scResultVeScoreEff\ at
-$10^{-3}$.
+draws below $\tilde\sigma=10^{-3}$ about once in $10^6$ and so would never train the low-noise end). The SDE is the straight
+path, $x_t=(1-t)\,x_0+t\,\epsilon$, its end at cosine's $\lambda(T)$ and its smallest noise at $\sigma(\epsilon)=10^{-5}$
+\built (\code{sde.straight\_matched}): once training is drawn in $\lambda$, the SDEs are one transport in different
+bookkeeping and only the range of $\lambda$ they cover matters. In study 24 cosine beat VE (EDM's, and every linear SDE is
+VE in $\tilde x$ with this preconditioning) for the score network, \scResultCosineScoreEff\ against \scResultVeScoreEff\
+at $10^{-3}$; in study 33 the straight path matched to cosine's range equalled cosine (\spStraightMatchedEffAccurateMilli\
+against \spCosineEffAccurateMilli\ by RK4), while at its own, longer range it was behind (\spStraightEffAccurateMilli).
 
 \paragraph{Sharpness: no Lipschitz constant to choose.} Every blurred density has no peak narrower than
 $\tilde\sigma$; Tweedie's formula makes this exact,
@@ -156,7 +159,7 @@ post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 50
 steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
 dropout, precision & none, float32 & the training data never repeats \built \\
 second-order term & off ($\alpha=0$) & study 27: no gain over all widths, 1.8 times the cost a step \built \\
-head and SDE & score network, cosine, $\sigma(\epsilon)=10^{-5}$ & study 24 \built \\
+head and SDE & score network, straight path at cosine's range, $\sigma(\epsilon)=10^{-5}$ & studies 24, 33 \built \\
 \bottomrule
 \end{tabularx}
 \end{table}

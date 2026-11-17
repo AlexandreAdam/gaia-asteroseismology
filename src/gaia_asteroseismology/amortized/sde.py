@@ -54,6 +54,7 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 
 @dataclass(frozen=True)
@@ -187,3 +188,12 @@ class TSVE(SDE):
 
 
 SDES = {"ve": VE, "vp": VP, "cosine": Cosine, "straight": Straight, "tsve": TSVE}
+
+
+def straight_matched(epsilon: float = 1e-5, reference: SDE | None = None) -> Straight:
+    """The straight path whose end has the reference SDE's λ(T) (cosine's by default): training drawn uniformly in λ
+    then covers the same range, and only the path differs (study 33; lab notebook A24). ε sets the smallest noise,
+    σ(ε) = ε."""
+    ref = reference or Cosine()
+    lam = float(ref.log_snr(jnp.float64(ref.T)))
+    return Straight(epsilon=epsilon, T=float(1.0 / (1.0 + np.exp(lam))))
