@@ -112,16 +112,20 @@ def theta_by_source(truth: dict) -> dict:
     return {int(s): np.array([c[j] for c in columns]) for j, s in enumerate(truth["source_id"])}
 
 
-def challenge_config(n_stars: int, *, library=None, split: str = "train", prior=None, preset: str = "default"):
-    """The self-challenge configuration of a stream: the preset's noise and systematics, the template prior, the
-    library's split."""
-    if preset not in ("default", "matching_inference"):
-        raise ValueError(f"preset {preset!r}: default or matching_inference")
-    make = ChallengeConfig.matching_inference if preset == "matching_inference" else ChallengeConfig
+PRESETS = {"calibrated": ChallengeConfig.calibrated, "default": ChallengeConfig,
+           "matching_inference": ChallengeConfig.matching_inference}
+
+
+def challenge_config(n_stars: int, *, library=None, split: str = "train", prior=None, preset: str = "calibrated"):
+    """The self-challenge configuration of a stream: the preset's noise and systematics (``calibrated`` by default,
+    the instrument applied to the input as on real data, lab notebook A27), the template prior, the library's split."""
+    if preset not in PRESETS:
+        raise ValueError(f"preset {preset!r}: one of {sorted(PRESETS)}")
+    make = PRESETS[preset]
     return make(n_stars=n_stars, signal_prior=prior or TemplatePrior(), epoch_library=library, library_split=split)
 
 
-def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, preset: str = "default"):
+def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, preset: str = "calibrated"):
     """n simulated stars as ``StarTokens`` (stars that cleaning empties are dropped), and the cleaned light-curve
     file they came from."""
     challenge = draw_challenge(challenge_config(n, library=library, split=split, prior=prior, preset=preset), rng)

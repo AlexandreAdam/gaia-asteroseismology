@@ -40,6 +40,12 @@ code                   math        meaning
 ``mode_prior``         —           one-mode stars: "broad" (``ModePopulation``, also the inference's
                                    default prior) or "jeffreys" (each star's own Jeffreys prior on
                                    (ν, Γ), the inference's alternative, for sensitivity runs)
+``drift_residual``     σ_res       if set, the drift as calibration leaves it: the shared drift replaced by
+                                   a residual of rms σ_res (steps scaled alike), what remains after the
+                                   instrument's drift is subtracted (lab notebook A27)
+``drop_bad_epoch_rows``  —         remove the rows inside the shared bad epochs (known, so cut)
+``band_ratio_scatter``   s_r       if set, each star's band ratios drawn about the law in T_eff with this
+                                   log-normal scatter (``stars.band_ratios``), not the class constant
 ``epoch_library``      —           if set, positions and DR4 epochs come from this library
                                    (``simulation.epoch_library``), from its split ``library_split``,
                                    instead of uniform positions and the scanning law
@@ -53,6 +59,7 @@ Reference: the model and the code (notes/model), Chapter B0, "When the data are 
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -83,6 +90,7 @@ from ..star_inference.class_evidence import jeffreys_log_mass
 from ..star_inference.class_priors import one_mode_cells
 from ..star_inference.object_nuisance import standard_nuisance
 from ..star_inference.star_likelihood import StarData
+from ..stars.band_ratios import draw_ratio
 
 PRODUCER = "gaia_asteroseismology self-challenge"
 
@@ -116,6 +124,9 @@ class ChallengeConfig:
     signal_prior: object = None           # an object with draw(rng) -> Signal, replacing the class draw
     epoch_library: object = None          # a simulation.epoch_library.EpochLibrary: positions and epochs from it
     library_split: str = "train"          # which of its splits the positions come from
+    drift_residual: float | None = None   # the drift after calibration: a residual of this rms (A27)
+    drop_bad_epoch_rows: bool = False     # cut the rows inside the shared bad epochs
+    band_ratio_scatter: float | None = None   # each star's band ratios about the law in T_eff (A27)
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -127,6 +138,15 @@ class ChallengeConfig:
         outliers or unusable rows."""
         base = dict(blend_fraction=0.0, drift_rms=0.0, drift_step_rms=0.0, outlier_rate=0.0,
                     n_bad_epochs=0, n_unusable=0)
+        return cls(**{**base, **kw})
+
+    @classmethod
+    def calibrated(cls, **kw) -> ChallengeConfig:
+        """The amortized side's preset (lab notebook A27): the default systematics, with the instrument applied to the
+        input as on real data: the drift subtracted, a residual of 10⁻⁴ left (a fifth of the drift's rms); the rows of
+        the known bad epochs removed; each star's band ratios about the law with a 15 % scatter. Blends, outliers and
+        unusable rows stay."""
+        base = dict(drift_residual=1e-4, drop_bad_epoch_rows=True, band_ratio_scatter=0.15)
         return cls(**{**base, **kw})
 
 
@@ -166,10 +186,12 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     pop = config.population
     stars = pop.sample(config.n_stars, rng)
     sampler = GaiaDR4Sampler() if config.epoch_library is None else None
-    drift = SharedDrift.draw(rng, rms=config.drift_rms, timescale=config.drift_timescale,
-                             step_rms=config.drift_step_rms,
-                             step_epochs=calibration_step_epochs()) if config.drift_rms or \
-        config.drift_step_rms else None
+    drift_rms, step_rms = config.drift_rms, config.drift_step_rms
+    if config.drift_residual is not None and (drift_rms or step_rms):     # what calibration leaves of the drift
+        scale = config.drift_residual / drift_rms if drift_rms else 0.0
+        drift_rms, step_rms = config.drift_residual, step_rms * scale
+    drift = SharedDrift.draw(rng, rms=drift_rms, timescale=config.drift_timescale, step_rms=step_rms,
+                             step_epochs=calibration_step_epochs()) if drift_rms or step_rms else None
     clusters = EpochClusters.draw(rng, config.n_bad_epochs, T_EPSL_START, T_DR4_END) \
         if config.n_bad_epochs else None
     row_outliers = [RowOutliers(config.outlier_rate)] if config.outlier_rate else []
@@ -208,6 +230,8 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         signal = config.signal_prior.draw(rng) if config.signal_prior is not None else pop.signal(star, rng)
         if config.mode_prior == "jeffreys" and signal.variability_class == "mode":
             signal = jeffreys_mode(signal, src, epochs, sigma_g, pop, config.bands, rng)
+        if config.band_ratio_scatter is not None and hasattr(signal, "band_ratio"):
+            signal = dataclasses.replace(signal, band_ratio=draw_ratio(src.Teff, rng, config.band_ratio_scatter))
         data = draw_star_data(src.source_id, epochs, signal, sigma_g=sigma_g,
                               rng=rng, bands=config.bands, systematics=components,
                               error_model=error_model, outliers=row_outliers)
@@ -231,6 +255,8 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     n = rows["time"].size
     out_rows = np.concatenate([o[0] for o in outliers]).astype(np.int64)
     out_types = np.concatenate([o[1] for o in outliers]).astype(object)
+    if config.drop_bad_epoch_rows and clusters is not None:
+        rows, out_rows, out_types = _drop_bad_epochs(rows, out_rows, out_types, clusters)
     rows, out_rows = _spoil_and_shuffle(rows, out_rows, config, rng)
     order = np.argsort(out_rows)
     src_cols = {k: np.array([s.to_record()[k] for s in sources])
@@ -282,6 +308,19 @@ def jeffreys_mode(signal: ModeSignal, src: Source, epochs, sigma_g: float, pop: 
     c = int(rng.choice(cells.n, p=p / p.sum()))
     nu, gamma = rng.uniform(cells.lower[c], cells.upper[c])
     return ModeSignal(signal.sigma, float(nu), float(gamma), signal.band_ratio)
+
+
+def _drop_bad_epochs(rows, out_rows, out_types, clusters):
+    """Remove the rows inside the shared bad epochs (known to the instrument, so cut before reading); the outlier
+    indices follow."""
+    t = np.asarray(rows["time"], float)
+    inside = np.zeros(t.size, bool)
+    for c in clusters.centers:
+        inside |= np.abs(t - c) <= clusters.half_width
+    keep = ~inside
+    new_index = np.cumsum(keep) - 1
+    kept = keep[out_rows]
+    return {k: v[keep] for k, v in rows.items()}, new_index[out_rows[kept]], out_types[kept]
 
 
 def _spoil_and_shuffle(rows, out_rows, config, rng):

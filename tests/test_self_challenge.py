@@ -111,3 +111,20 @@ def test_the_draw_keeps_each_stars_signal(full):
     assert len(challenge.signals) == len(challenge.sources["source_id"]) == 25
     classes = [getattr(s, "variability_class", "constant") for s in challenge.signals]
     assert classes == list(challenge.truth["variability_class"])
+
+
+def test_the_calibrated_preset_applies_the_instrument_to_the_input():
+    """A27: the drift replaced by its residual, the bad epochs' rows cut, each star's band ratios about the law."""
+    cfg = ChallengeConfig.calibrated(n_stars=30)
+    assert cfg.drift_residual == 1e-4 and cfg.drop_bad_epoch_rows and cfg.band_ratio_scatter == 0.15
+    raw = draw_challenge(ChallengeConfig(n_stars=30), np.random.default_rng(3))
+    cal = draw_challenge(cfg, np.random.default_rng(3))
+    rms = lambda c: float(np.std(c.systematics["truth_drift"]["drift_G"]))           # noqa: E731
+    assert rms(cal) < 0.5 * rms(raw)
+    bad = cal.systematics["truth_bad_epochs"]
+    t = cal.rows["time"]
+    for c, w in zip(bad["center"], bad["half_width"], strict=True):
+        assert not np.any(np.abs(t - c) <= w)
+    assert np.all(np.diff(cal.outlier_rows["row"]) > 0) and np.all(cal.outlier_rows["row"] < t.size)
+    ratios = [s.band_ratio[1] for s in cal.signals if hasattr(s, "band_ratio")]
+    assert np.std(np.log(ratios)) > 0.05 and abs(np.median(ratios) - 1.21) < 0.15

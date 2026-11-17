@@ -70,7 +70,7 @@ class TrainingLoader:
     """The infinite training stream (module docstring). Use as a context manager, then iterate."""
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
-                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "default"):
+                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated"):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
         self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder

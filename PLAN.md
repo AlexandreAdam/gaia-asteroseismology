@@ -794,6 +794,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4f, `e4-loader-smoke` results (resubmitted after the batching fix; lab notebook A26): all three trainings ran 3000 steps, none skipped, validation loss 2.66 → 2.62; the step waited 64 % (2 workers), 44 % (4), 12 % (8) of the time; the step's own time 0.074 s, so the GPU asks ~3100 stars/s, a worker gives ~450 (less at 8, contention): ~7 workers just keep up; 2 × 10⁵ steps take 4.1 GPU-hours. Numbers `lsm…` | (this commit) |
 | 2026-11-16 | M10.4f, decision (A26): a stream training runs 12 loader workers on 13 CPUs, 24 GB, 6 h for 2 × 10⁵ steps (~60 CPU-h, ≤ 78, against ~5 GPU-h); `train-posterior`'s default `n_workers` 4 → 12 | (this commit) |
 | 2026-11-16 | M10.4i (1/4): t₀ removed from the star's context (`stream.CONTEXT`, 7 entries; `encoder.context_features`, 11 features); the network reads time only as intervals (A27); model book B9, B10 | (this commit) |
+| 2026-11-16 | M10.4i (2/4): the `calibrated` preset (`ChallengeConfig.calibrated`, A27): the default systematics with the instrument applied to the input: the drift replaced by a residual of rms 10⁻⁴ (`drift_residual`, steps scaled alike), the rows inside the shared bad epochs removed (`drop_bad_epoch_rows`), each star's band ratios about the law with a 15 % scatter (`band_ratio_scatter`); blends, outliers and unusable rows kept. It is the stream's default (`stream.PRESETS`; loader, `training-set`, `train-posterior --preset`); tested | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

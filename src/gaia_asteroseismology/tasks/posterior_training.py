@@ -26,6 +26,8 @@ code                math        meaning
 ``sigma_zero``      σ₀          the SDE's smallest noise level (``benchmarks.matched``)
 ``max_minutes``     —           training time after which a checkpoint is taken and the task ends
 ``wait_share``      —           share of the training time spent waiting for a batch
+``preset``          —           the stream's systematics (``stream.PRESETS``; ``calibrated``: the instrument applied
+                                to the input, lab notebook A27)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
@@ -81,7 +83,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
-                    warmup: int = 10_000):
+                    warmup: int = 10_000, preset: str = "calibrated"):
     """Train posterior model i on the stream (module docstring)."""
     import jax
 
@@ -128,9 +130,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         tmp.replace(record)
 
     script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
-                     "template": template, "sigma_zero": sigma_zero}
+                     "template": template, "sigma_zero": sigma_zero, "preset": preset}
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
-                        n_workers=n_workers, prior=prior) as loader:
+                        n_workers=n_workers, prior=prior, preset=preset) as loader:
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)

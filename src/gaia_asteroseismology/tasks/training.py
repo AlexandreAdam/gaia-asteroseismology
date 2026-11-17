@@ -6,7 +6,7 @@ Training draws its stars while it runs (``amortized.loader``) and stores nothing
   validation / test (``simulation.epoch_library``: validation and test are each one contiguous lune of ecliptic
   longitude, 36° wide, pole to pole, facing each other; their position drawn from S; positions within g degrees of a
   lune's edge unused), into ``library.h5``. One task; ~2 ms a position.
-* ``training-set --n-stars K --seed S [--split validation] [--library-stage library] [--preset default] [--one-mode]``:
+* ``training-set --n-stars K --seed S [--split validation] [--library-stage library] [--preset calibrated] [--one-mode]``:
   index i of the stage draws K stars of one split through the training stream's own code (``amortized.stream``:
   positions and epochs from the library's split, the preset's noise and systematics, the nested template's prior, the
   slice s = 0 with ``--one-mode``), from the stream ``stream_rng(S, split, i)``, so stored sets and the training stream
@@ -61,7 +61,7 @@ def epoch_library(ctx, n_positions: int = 0, seed: int = 0, guard: float = 0.0):
 
 @task("training-set")
 def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation", library_stage: str = "",
-                 preset: str = "default", one_mode: bool = False):
+                 preset: str = "calibrated", one_mode: bool = False):
     """Draw one shard of a stored set of one split: light curves and their parameters (module docstring)."""
     from ..amortized.stream import (
         CONTEXT,
