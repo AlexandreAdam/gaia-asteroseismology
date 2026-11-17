@@ -18,7 +18,7 @@
 \usepackage{fancyhdr}
 \pagestyle{fancy}
 \rhead{Alexandre Adam}
-\lhead{gaia-asteroseismology: the forecast for T1}
+\lhead{gaia-asteroseismology: a forecast for Gaia DR4}
 
 \graphicspath{{../figures/}}
 \input{numbers.tex}
@@ -29,12 +29,14 @@
 \newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\Lsun}{\ensuremath{L_\odot}}
+\newtcolorbox{terms}{colback=gray!3, colframe=gray!45!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Terms used throughout}
 \newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
 \newtcolorbox{caveat}{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Provisional}
 
-\title{The forecast for T1: what Gaia DR4 will give, and what it will cost}
+\title{A forecast for Gaia DR4: how many oscillating giants, and what analysing them costs}
 \author{Alexandre Adam}
 \date{\today}
 
@@ -42,31 +44,51 @@
 \maketitle
 
 \begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
-The first paper (T1) calibrates the seismic scaling relations of luminous red giants, now with their dependence on
-metallicity. Before choosing how to analyse DR4, this note forecasts what DR4 will give: how many luminous giants Gaia
-sees between $G=8$ and 13, how many of them its sparse epochs detect, measure $\numax$ for and resolve $\Delta\nu$ for,
-how far those stars lie from where \emph{Kepler} calibrated the laws, and what analysing them costs, by the exact
-pipeline and by the amortized one. A forward model from a Galaxy to T1's stars gives
-\fcTOne\ giants in T1's domain, \fcNumax\ of them with a measured $\numax$ and \fcDnu\ with a resolved $\Delta\nu$; every
-measured $\numax$ lies below 1\uHz, beyond the range assumed calibrated here; and \fcMetalPoor\ of them are more metal-poor
-than $[{\rm Fe/H}]=-1$. Analysing T1's stars costs about \fcExactGpuTOne\ A100-hours by the exact pipeline and
-\fcMlTOneLow--\fcMlTOneHigh\ by the amortized one: at T1's size the exact pipeline is within reach,
-though costly, and the amortized one is fifty to a hundred and forty times cheaper. The model's least certain inputs (the
-Galaxy's normalization, the AGB's share, the bulge, the dust) are what Gaia DR3's counts will calibrate next.
+Our first Gaia DR4 paper will measure how the oscillations of luminous red giants scale with their luminosity,
+temperature and metallicity: the seismic scaling relations, in a regime where they have so far only been extrapolated.
+Before choosing how to analyse DR4, this note forecasts what DR4 will give: how many luminous giants Gaia sees between
+$G=8$ and 13, how many of them its sparse observations detect, how many have a measurable frequency of maximum power
+(\numax) and a resolvable spacing between modes ($\Delta\nu$), how far those stars lie from where \emph{Kepler} calibrated
+the relations, and what analysing them costs. A forward model, from a model of the Galaxy to Gaia's measurements, gives
+\fcTOne\ giants in our selection, \fcNumax\ of them with a measured \numax\ and \fcDnu\ with a resolved $\Delta\nu$. Every
+measured \numax\ lies below 1\uHz, where the relations are extrapolated, and \fcMetalPoor\ of the stars are more
+metal-poor than a tenth of the Sun's iron abundance. Analysing the selection costs about \fcExactGpuTOne\ GPU-hours with
+the classical pipeline and \fcMlTOneLow--\fcMlTOneHigh\ with the neural-network pipeline. The classical pipeline is within
+reach, though costly; the neural network is fifty to a hundred and forty times cheaper. The model's least certain inputs
+(the Galaxy's normalization, the share of the brightest giants, the bulge, the dust) are what Gaia DR3's counts will
+calibrate next.
 \end{tcolorbox}
+
+\begin{terms}
+\begin{description}[leftmargin=0pt, itemsep=1pt, font=\normalfont\bfseries]
+\item[$G$, magnitude.] Gaia's broad-band brightness; larger is fainter, 5 magnitudes a factor 100 in flux.
+\item[dex.] A factor of ten: one unit of a base-10 logarithm. ``0.3 dex'' is a factor of 2.
+\item[Transit.] One pass of Gaia's field of view over a star, giving one measurement; DR4 has about 70 per star.
+\item[\numax, $\Delta\nu$.] A red giant oscillates in many modes at once; their power peaks at the frequency \numax,
+  and consecutive modes are spaced by $\Delta\nu$. Both scale with the star's mass, radius and temperature: the
+  \emph{seismic scaling relations}. In \uHz; 1\uHz\ is a period of about 12 days.
+\item[Likelihood, posterior.] The likelihood is the probability of a star's data given its parameters ($A$, \numax,
+  \dots); the posterior, what the data say about the parameters: their probability given the data.
+\item[The classical pipeline.] Computes each star's exact likelihood on a grid of its parameters: exact, but about
+  \fcInExactAOneHundredS\ GPU-seconds a star.
+\item[The neural-network pipeline.] A network, trained once on simulated stars, gives each star's posterior in a fraction
+  of a second; the exact likelihood checks it, and takes over the stars it cannot handle.
+\item[GPU-hour, core-hour.] An hour of one NVIDIA A100 GPU, or of one CPU core, on the Flatiron cluster.
+\end{description}
+\end{terms}
 
 \tableofcontents
 
 %======================================================================
 \section{Why a forecast now}\label{sec:why}
-T1's design so far assumed the amortized pipeline because the full catalogue, some $10^8$ stars, would cost millions of
-GPU-hours by the exact one. T1 does not need the full catalogue: it needs the stars that carry the scaling relations.
-Two questions decide the analysis, and both depend on how many such stars DR4 will hold:
+Our plan assumed the neural-network pipeline, because the full DR4 catalogue, some $10^8$ stars, would cost millions of
+GPU-hours with the classical one. The first paper does not need the full catalogue: it needs the stars that carry the
+scaling relations. Two questions decide how to analyse them, and both depend on how many such stars DR4 will hold:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Can the exact pipeline analyse T1's stars,} or is the amortized one required for T1 already?
-\item \textbf{Where in the space of the laws do T1's stars lie}: how far past \emph{Kepler}'s calibration, and with what
-  leverage on a metallicity term, now a chief requirement (relations suspected from radial-velocity work could be
-  confirmed and their coefficients fixed)?
+\item \textbf{Can the classical pipeline analyse them all,} or is the neural network needed already?
+\item \textbf{Where do these stars lie relative to what is known}: how far beyond \emph{Kepler}'s calibration of the
+  relations, and how wide a range of metallicity they span, now a chief requirement (a dependence on metallicity,
+  suspected from radial-velocity work, could be confirmed and its coefficients measured)?
 \end{itemize}
 The forecast is deliberately simple: each step is a short model with named inputs (Table~\ref{tab:inputs}); its value is
 in the orders of magnitude and in showing which inputs matter. Every number here comes from the script
@@ -77,7 +99,7 @@ in the orders of magnitude and in showing which inputs matter. Every number here
 The forecast follows a star from its birth to Gaia's detector, in six steps: where the stars are (the Galaxy's
 structure), which of them are luminous giants today and with what mass (their history and evolution), how bright they
 look (magnitudes and dust), what Gaia records of them (its sampling and noise), what signal they carry (the seismic laws),
-and which of them T1 can use (detection and the domain). Each step is a short model; this section explains each from the
+and which of them we can use (detection and the selection). Each step is a short model; this section explains each from the
 beginning, and Table~\ref{tab:inputs} lists every number it uses.
 
 \subsection{Where the stars are: the Galaxy's structure}
@@ -113,7 +135,7 @@ t(M)\approx10\,{\rm Gyr}\,\Bigl(\frac{M}{M_\odot}\Bigr)^{-2.5}:
 \label{eq:lifetime}
 \end{equation}
 10\,Gyr for the Sun, 1.8\,Gyr for a star twice as massive. It then becomes a red giant, and the giant phases are short,
-about a tenth of the main sequence and much less at the high luminosities T1 looks at. So the giants seen today are the
+about a tenth of the main sequence and much less at the high luminosities we look at. So the giants seen today are the
 stars whose lifetime is about equal to their age: a population of age $\tau$ shows giants of essentially one mass, its
 \emph{turn-off mass} $M_{\rm TO}(\tau)$, the inverse of Eq.~\eqref{eq:lifetime}. Old populations have light giants, young
 ones heavy giants.
@@ -147,7 +169,7 @@ Together they give the time a giant spends per decade of luminosity,
 the rarer giants of that luminosity are. The climb ends when helium ignites in the core, at $M_c\approx0.47\,M_\odot$,
 $\log L=\fcTip$: the \emph{tip of the RGB}. After a quieter phase burning helium in the core, the star climbs again as an
 \emph{asymptotic giant branch} (AGB) star, past the tip, to about $\log L=4$. Stars heavier than about $2\,M_\odot$ ignite
-helium before reaching the RGB's top, so for them only the AGB contributes at T1's luminosities. The AGB is counted with
+helium before reaching the RGB's top, so for them only the AGB contributes at the luminosities we select. The AGB is counted with
 half the RGB's time per decade (it is climbed faster and ends in strong mass loss): a rough weight that DR3's counts above
 and below the tip will calibrate.
 
@@ -223,18 +245,20 @@ surface gravity and temperature,
 A=860\,{\rm ppm}\,\Bigl(\frac{\numax}{1\uHz}\Bigr)^{-0.71}\Bigl(\frac{T_{\rm eff}}{5934\,{\rm K}}\Bigr)^{-0.8}
 \end{equation}
 (\numax\ and $\Delta\nu$ in \uHz). The forecast takes $\numax=1\uHz$ as the low end of where these laws were calibrated
-(to be checked against the luminous \emph{Kepler} giants) and reports how much of T1 lies below it.
+(to be checked against the luminous \emph{Kepler} giants) and reports how much of our selection lies below it.
 
-\subsection{Which stars T1 can use: detection and the domain}
-A star's signal-to-noise compares its amplitude with the noise of one transit, and grows with the number of transits:
+\subsection{Which stars we can use: detection and the selection}
+A star's signal-to-noise compares the amplitude of its oscillations with the noise of one transit, and grows with the
+square root of the number of transits:
 \begin{equation}
 S=\frac{A}{\sigma}\sqrt{\frac{N}{70}} .
 \end{equation}
-The star is \emph{detected} if $S\ge0.5$, has \numax\ \emph{measured} if $S\ge1$, and has $\Delta\nu$ \emph{resolved} if
-$S\ge3$, \numax\ lying within the sampling's reach (periods from 2 days to a third of the 2000-day baseline). These
-thresholds are placeholders read from studies 17 and E3, to be replaced by the curves E4 and E5 measure. T1's domain is
-\code{amortized.domain.T1}: $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 transits,
-$A\le0.1$.
+The star is \emph{detected} (its variability is seen) if $S\ge0.5$, has \numax\ \emph{measured} if $S\ge1$, and has
+$\Delta\nu$ \emph{resolved} if $S\ge3$, provided its oscillations are slow and fast enough for Gaia's sampling (periods from
+2 days to a third of the 2000-day span of DR4). These thresholds are provisional, read from our earlier tests on simulated
+stars; the network's validation will replace them with measured ones. The selection keeps the stars where our model of the
+light curves is valid (\code{amortized.domain}): luminosity $\log L\in[2.5,3.7]$, temperature $T_{\rm eff}\in[3300,5200]$\,K,
+$G\in[8,13]$, at least 30 transits, and an oscillation amplitude below 10\,\% of the flux.
 
 \begin{table}[ht]
 \centering\small
@@ -273,11 +297,11 @@ Sections~\ref{sec:counts}--\ref{sec:metals} is a forecast of shapes and orders o
 \begin{figure}[ht]
 \centering
 \includegraphics[width=\textwidth]{ae01_forecast_counts.pdf}
-\caption{Left: luminous giants per half magnitude in $G$, by component, and those in T1's domain (black; grey band,
-$G\in[8,13]$). Right: the distances of T1's stars.}
+\caption{Left: luminous giants per half magnitude in $G$, by component of the Galaxy, and those in our selection (black;
+grey band, $G\in[8,13]$). Right: the distances of the selected stars.}
 \label{fig:counts}
 \end{figure}
-Between $G=8$ and 13 the model holds \fcWindow\ luminous giants, \fcTOne\ of them in T1's domain
+Between $G=8$ and 13 the model holds \fcWindow\ luminous giants, \fcTOne\ of them in our selection
 (Figure~\ref{fig:counts}). Their counts rise steeply with $G$, so the faint limit sets the number; their median distance
 is \fcDistMedian\,kpc.
 
@@ -285,10 +309,11 @@ is \fcDistMedian\,kpc.
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.62\textwidth]{ae03_forecast_detection.pdf}
-\caption{The fraction of T1's giants that Gaia detects, measures $\numax$ for, and resolves $\Delta\nu$ for, against $G$.}
+\caption{The fraction of the selected giants that Gaia detects, measures \numax\ for, and resolves $\Delta\nu$ for,
+against $G$.}
 \label{fig:detection}
 \end{figure}
-Of T1's stars, \fcDetected\ are detected, \fcNumax\ have $\numax$ measured and \fcDnu\ have $\Delta\nu$ resolved
+Of the selected stars, \fcDetected\ are detected, \fcNumax\ have $\numax$ measured and \fcDnu\ have $\Delta\nu$ resolved
 (Figure~\ref{fig:detection}). The fractions are nearly flat to $G\approx12$, where the per-transit error starts to rise
 above its bright-star floor, and fall past it. $\Delta\nu$ is out of reach for nearly all: with 70 sparse epochs the comb
 needs signal-to-noise near 3, which only the brightest, largest-amplitude stars reach.
@@ -297,14 +322,14 @@ needs signal-to-noise near 3, which only the brightest, largest-amplitude stars 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=\textwidth]{ae02_forecast_laws.pdf}
-\caption{Left: T1's stars in $(\numax,\log L)$, those with $\numax$ measured in blue; green, the range taken as
+\caption{Left: the selected stars by \numax\ and luminosity, those with \numax\ measured in blue; green, the range taken as
 \emph{Kepler}-calibrated; dashed, the RGB tip. Right: the metallicities of the stars with $\numax$ measured, by component.}
 \label{fig:laws}
 \end{figure}
 Every star with a measured $\numax$ has $\numax<1\uHz$ (\fcBeyondKepler\,\% of them; Figure~\ref{fig:laws}), down to
 \fcNumaxMin\uHz: Gaia's sparse epochs reach the large amplitudes of the most luminous giants only, a decade below where
-the relations are taken as calibrated here. T1 is therefore a measurement of the scaling relations where they have been
-extrapolated, not a re-measurement where they are known; the anchor to \emph{Kepler} is the overlap near 1\uHz, whose
+the relations are taken as calibrated here. The paper is therefore a measurement of the scaling relations where they
+have been extrapolated, not a re-measurement where they are known; the anchor to \emph{Kepler} is the overlap near 1\uHz, whose
 extent (the luminous \emph{Kepler} giants' $\numax$) must be pinned down. Above the RGB tip, a share of the measured stars
 are AGB stars, whose relations may differ.
 
@@ -319,71 +344,86 @@ stars, and from catalogues trained on the BP/RP spectra) enters the population f
 \section{Compute}\label{sec:compute}
 
 \subsection{What each part costs}
-The costs measured so far are in Table~\ref{tab:costs}, per star unless stated.
-\begin{table}[ht]
+Two ways of analysing the stars are compared. \textbf{The classical pipeline} evaluates each star's exact likelihood on a
+grid of its parameters. \textbf{The neural-network pipeline} trains a network once on simulated stars; for each real star
+it draws samples of the posterior from the network, then checks them against the exact likelihood in four ways:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{a quick check} of every star, the exact likelihood at 64 of the network's draws, which tells whether the
+  network can be trusted for that star;
+\item \textbf{a reweighting} of the stars just inside the network's limit of resolution (posteriors narrower than about
+  $10^{-3}$ of the prior's range), where the check is uncertain;
+\item \textbf{the exact likelihood} for the stars beyond that limit, a share $f$ of all stars;
+\item \textbf{a random subsample} analysed exactly, so that any bias of the network is measured and removed from the
+  population fit.
+\end{itemize}
+The costs measured so far are in Table~\ref{tab:costs}.
+\begin{table}[t]
 \centering\small
-\caption{The measured costs the forecast uses, and where they come from.}
+\caption{The measured costs the forecast uses, and where they come from (study and lab notebook chapter).}
 \label{tab:costs}
-\begin{tabularx}{\textwidth}{l r X}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.2cm} r X}
 \toprule
 part & cost & measured in \\
 \midrule
-\multicolumn{3}{l}{\emph{The exact pipeline} (grids of evidences per star)} \\
-one star, A100 & \fcInExactAOneHundredS\,s & E2's profiling, the median star (lab notebook A17) \\
-one star, A100, in a run & \fcInExactEThreeS\,s & E3, $10^4$ stars on the cluster (A20) \\
-one star, a genoa core & \fcInExactGenoaCoreS\,s & E2's profiling on the CPU nodes (A17) \\
+\multicolumn{3}{l}{\emph{The classical pipeline}, per star} \\
+on a GPU & \fcInExactAOneHundredS\,s & profiling of the median star (E2, A17) \\
+on a GPU, in a production run & \fcInExactEThreeS\,s & $10^4$ stars on the cluster (E3, A20) \\
+on a CPU core & \fcInExactGenoaCoreS\,s & profiling on the CPU nodes (E2, A17) \\
 \midrule
-\multicolumn{3}{l}{\emph{The amortized pipeline} (study 22's model, $w_{\min}=10^{-3}$, lab notebook A22)} \\
-the head's samples & \fcInHeadAOneHundredS\,A100-s & 1000 draws a star, 25 steps \\
-the pilot & \fcInPilotAOneHundredS\,A100-s & 64 draws a star against the exact likelihood \\
-the safety band & \fcInBandAOneHundredS\,A100-s & importance sampling of the stars just above $w_{\min}$ \\
-one star of the exact tier & \fcInExactTierAOneHundredS\,A100-s & the stars narrower than $w_{\min}$, \fcInExactTierShare\ of them \\
-debiasing & \fcInDebiasAOneHundredH\,A100-h & the exact likelihood on a random subsample \\
-one training & \fcInTrainingAOneHundredH\,A100-h & $2\times10^5$ steps, 13 CPUs (the smoke run, A26) \\
+\multicolumn{3}{l}{\emph{The neural-network pipeline}, per star unless stated (study 22's model, A22)} \\
+the network's samples (1000 a star) & \fcInHeadAOneHundredS\,GPU-s & 25 steps of the sampler \\
+the quick check (64 draws) & \fcInPilotAOneHundredS\,GPU-s & \\
+the reweighting near the limit & \fcInBandAOneHundredS\,GPU-s & averaged over all stars \\
+the exact likelihood, per star beyond the limit & \fcInExactTierAOneHundredS\,GPU-s & a share \fcInExactTierShare\ of
+stars there \\
+the random subsample & \fcInDebiasAOneHundredH\,GPU-h & in all \\
+one training of the network & \fcInTrainingAOneHundredH\,GPU-h & $2\times10^5$ steps, 13 CPUs (A26) \\
 \bottomrule
 \end{tabularx}
 \end{table}
-The totals, for $n$ stars and a share $f$ of them in the exact tier, with six trainings for T1 (the one-mode slice, the
-template, and retrainings):
+For $n$ stars, a share $f$ of them beyond the network's limit, and six trainings (two stages of the network, and
+retrainings):
 \begin{align}
-\text{exact:}\quad&n\,t_{\rm exact},\\
-\text{amortized:}\quad&6\,t_{\rm train}+t_{\rm debias}+n\,\bigl(t_{\rm head}+t_{\rm pilot}+t_{\rm band}+f\,t_{\rm tier}\bigr).
+\text{classical:}\quad&n\,t_{\rm exact},\\
+\text{neural network:}\quad&6\,t_{\rm train}+t_{\rm subsample}+n\,\bigl(t_{\rm samples}+t_{\rm check}+t_{\rm reweight}
++f\,t_{\rm exact,\,tier}\bigr).
 \end{align}
-The amortized costs are study 22's model, not yet measured end to end, and study 32 found the head serving detected stars
-poorly at short training: the exact tier's share $f$ may be well above study 22's \fcInExactTierShare, so it is varied
-to 0.5.
+The neural-network costs are study 22's model, not yet measured end to end, and our latest test (study 32) found the
+network serving the most clearly detected stars poorly after a short training, so the share $f$ beyond its limit may be
+well above study 22's \fcInExactTierShare: it is varied up to 0.5.
 
 \subsection{What it adds up to}
 \begin{figure}[ht]
 \centering
 \includegraphics[width=0.66\textwidth]{ae04_forecast_compute.pdf}
-\caption{A100-hours against the number of stars analysed, by the exact pipeline and by the amortized one with three shares
-of the exact tier; the vertical line, T1's stars.}
+\caption{GPU-hours against the number of stars analysed, by the classical pipeline and by the neural network with three
+shares of stars beyond its limit; the vertical line, our selection.}
 \label{fig:compute}
 \end{figure}
 \begin{center}\small
 \begin{tabular}{l r r r r r}
 \toprule
- & \multicolumn{2}{c}{exact} & \multicolumn{3}{c}{amortized (A100-h), exact tier} \\
-stars & A100-h & core-h & $f=$\fcInExactTierShare & $f=0.2$ & $f=0.5$ \\
+ & \multicolumn{2}{c}{classical} & \multicolumn{3}{c}{neural network (GPU-h), share $f$} \\
+stars & GPU-h & core-h & $f=$\fcInExactTierShare & $f=0.2$ & $f=0.5$ \\
 \midrule
-T1's domain (\fcTOne) & \fcExactGpuTOne & \fcExactCpuTOne & \fcMlTOneLow & \fcMlTOneMid & \fcMlTOneHigh \\
+our selection (\fcTOne) & \fcExactGpuTOne & \fcExactCpuTOne & \fcMlTOneLow & \fcMlTOneMid & \fcMlTOneHigh \\
 $G\in[8,13]$ (\fcWindow) & \fcExactGpuWindow & \fcExactCpuWindow & \fcMlWindowLow & \fcMlWindowMid & \fcMlWindowHigh \\
 $10^8$ & \fcExactGpuBillion & \fcExactCpuBillion & \fcMlBillionLow & \fcMlBillionMid & \fcMlBillionHigh \\
 \bottomrule
 \end{tabular}
 \end{center}
-The amortized pipeline's training (\fcTrainGpu\ A100-hours, \fcTrainCpu\ CPU-hours for the loaders) is a fixed cost that
+The network's training (\fcTrainGpu\ GPU-hours, and \fcTrainCpu\ CPU core-hours for simulating its training stars) is a
+fixed cost that
 dominates below about $10^6$ stars (Figure~\ref{fig:compute}).
 
 \begin{takeaway}
-At T1's size, a few million stars, the exact pipeline costs about \fcExactGpuTOne\ A100-hours, some two weeks on forty
-of the cluster's GPUs, or \fcExactCpuTOne\ core-hours on its CPU nodes: within reach, and exact, but a large share of the
-cluster. The amortized pipeline is fifty to a hundred and forty times cheaper there, and its advantage grows towards
-$10^8$ stars (\fcExactGpuBillion\ against \fcMlBillionLow--\fcMlBillionHigh\ A100-hours). For T1 the choice rests on
-accuracy and on the time to a result as much as on compute; a hybrid (the exact pipeline on the stars with a measured
-\numax, \fcNumax\ of them, the amortized one for all) would cost \fcHybridTOne\ A100-hours, \fcHybridShare\,\% of
-the exact pipeline's total.
+For our selection, a few million stars, the classical pipeline costs about \fcExactGpuTOne\ GPU-hours, some two weeks on
+forty of the cluster's GPUs, or \fcExactCpuTOne\ core-hours on its CPU nodes: within reach, and exact, but a large share
+of the cluster. The neural network is fifty to a hundred and forty times cheaper there, and its advantage grows towards
+$10^8$ stars (\fcExactGpuBillion\ against \fcMlBillionLow--\fcMlBillionHigh\ GPU-hours). The choice can therefore rest on
+accuracy and on the time to a result as much as on compute. A hybrid, the classical pipeline on the \fcNumax\ stars with
+a measured \numax\ and the network for all, would cost \fcHybridTOne\ GPU-hours, \fcHybridShare\,\% of the classical
+pipeline's total.
 \end{takeaway}
 
 %======================================================================
@@ -395,8 +435,9 @@ the exact pipeline's total.
   whether the bulge matters at $G\le13$.
 \item \textbf{The laws below 1\uHz} are extrapolations: the overlap with the luminous \emph{Kepler} giants fixes where
   the anchor is; DR3's long-period variables show what Gaia's epochs actually measure there.
-\item \textbf{The detection thresholds} are placeholders: E4 and E5 replace them with measured curves.
-\item \textbf{Metallicity}: the precision of Gaia's metallicities for T1's stars, from DR3's catalogues.
+\item \textbf{The detection thresholds} are provisional: the network's validation on simulated stars replaces them with
+  measured ones.
+\item \textbf{Metallicity}: the precision of Gaia's metallicities for the selected stars, from DR3's catalogues.
 \end{itemize}
 The next step is the DR3 query.
 

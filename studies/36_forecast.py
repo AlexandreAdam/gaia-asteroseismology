@@ -341,13 +341,13 @@ def figure_counts(s, det):
             axes[0].bar(centres, h, 0.5, bottom=bottom, color=support.COLORS[k], label=LABELS[name])
             bottom += h
         h, _ = np.histogram(s["G"][det["t1"]], G_BINS, weights=s["weight"][det["t1"]])
-        axes[0].step(centres, h, where="mid", color="k", lw=3, label="T1's domain")
+        axes[0].step(centres, h, where="mid", color="k", lw=3, label="our selection")
         axes[0].axvspan(*T1.g, color="0.85", zorder=-1)
         axes[0].set(yscale="log", xlabel="G [mag]", ylabel="luminous giants per 0.5 mag", xlim=(5, 16))
         axes[0].legend(frameon=False, loc="upper left")
         sel = det["t1"]
         axes[1].hist(s["dist"][sel] / 1000, bins=np.linspace(0, 12, 49), weights=s["weight"][sel], color=support.COLORS[0])
-        axes[1].set(xlabel="distance [kpc]", ylabel="T1's stars per 0.25 kpc")
+        axes[1].set(xlabel="distance [kpc]", ylabel="selected stars per 0.25 kpc")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ae01_forecast_counts.pdf")
         plt.close(fig)
@@ -372,7 +372,7 @@ def figure_laws(s, det, rng):
             m = det["t1"] & det["numax_ok"] & (s["component"] == name)
             axes[1].hist(s["feh"][m], bins=bins, weights=s["weight"][m], histtype="step", lw=3, color=support.COLORS[k],
                          label=LABELS[name])
-        axes[1].set(yscale="log", xlabel="[Fe/H]", ylabel=r"T1's stars with $\nu_{\max}$, per 0.1 dex")
+        axes[1].set(yscale="log", xlabel="[Fe/H]", ylabel=r"selected stars with $\nu_{\max}$, per 0.1 dex")
         axes[1].legend(frameon=False)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ae02_forecast_laws.pdf")
@@ -392,7 +392,7 @@ def figure_detection(s, det):
             ax.plot(centres, np.where(den > 0, num / np.maximum(den, 1e-300), np.nan), lw=3, marker="o",
                     color=support.COLORS[k], label=label)
         ax.axvspan(*T1.g, color="0.9", zorder=-1)
-        ax.set(xlabel="G [mag]", ylabel="fraction of T1's giants", ylim=(0, 1.02), xlim=(5, 16))
+        ax.set(xlabel="G [mag]", ylabel="fraction of selected giants", ylim=(0, 1.02), xlim=(5, 16))
         ax.legend(frameon=False, loc="lower left")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ae03_forecast_detection.pdf")
@@ -405,13 +405,13 @@ def figure_compute(m, n_t1):
     with plt.rc_context(BIG):
         fig, ax = plt.subplots(figsize=(10, 6.5))
         c = costs(n, m["exact_tier_share"], m)
-        ax.plot(n, c["exact_gpu"], color=support.COLORS[3], lw=3, label="exact pipeline (A100)")
+        ax.plot(n, c["exact_gpu"], color=support.COLORS[3], lw=3, label="classical pipeline")
         for k, share in enumerate((m["exact_tier_share"], 0.2, 0.5)):
             ax.plot(n, costs(n, share, m)["ml_gpu"], color=support.COLORS[0], lw=3, ls=("-", "--", ":")[k],
-                    label=rf"amortized, {100 * share:.0f}\,\% in the exact tier")
+                    label=rf"neural network, {100 * share:.0f}\,\% beyond its limit")
         ax.axvline(n_t1, color="0.4", lw=1.5)
-        ax.text(n_t1 * 1.15, 2e5, "T1's stars", fontsize=16)
-        ax.set(xscale="log", yscale="log", xlabel="stars analysed", ylabel="A100-hours")
+        ax.text(n_t1 * 1.15, 2e5, "our selection", fontsize=16)
+        ax.set(xscale="log", yscale="log", xlabel="stars analysed", ylabel="GPU-hours")
         ax.legend(frameon=False, loc="upper left")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ae04_forecast_compute.pdf")
