@@ -47,15 +47,18 @@ def test_the_order_of_the_rows_does_not_matter(model, stars):
 
 
 def test_the_context_reaches_the_summary(model, stars):
+    from gaia_asteroseismology.amortized.stream import CONTEXT
+    assert "t0" not in CONTEXT                     # time enters only as intervals (A27)
     b = pack(stars[:1])
     c = {k: v.copy() for k, v in b.items()}
-    c["context"][0, 0] += 50.0                     # the start time t0
+    c["context"][0, CONTEXT.index("G")] += 2.0     # the magnitude
     assert np.abs(np.asarray(model.encode(b) - model.encode(c))).max() > 1e-4
 
 
 def test_missing_luminosity_and_temperature_are_handled(model, stars):
     b = pack(stars[:1])
-    b["context"][0, 3:5] = np.nan
+    from gaia_asteroseismology.amortized.stream import CONTEXT
+    b["context"][0, [CONTEXT.index("L"), CONTEXT.index("Teff")]] = np.nan
     assert np.isfinite(model.encode(b)).all()
 
 

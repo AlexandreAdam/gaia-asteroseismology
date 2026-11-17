@@ -13,7 +13,7 @@ own padded length, is recalled from the ground up in Appendix~\ref{ch:bA_transfo
   data/.style={box, fill=gray!10}, net/.style={box, fill=blue!8}, arr/.style={-{Stealth[length=2mm]}}]
 \node[data] (dt) {$\Delta t_k$ (float64)};
 \node[data, below=of dt] (v) {$v_k$: $y$, $\sigma$, band,\\ field of view, $\psi$};
-\node[data, below=10mm of v] (c) {context $c$: $t_0$, $G$, colour,\\ $L$, $T_{\rm eff}$, sky, $n$};
+\node[data, below=10mm of v] (c) {context $c$: $G$, colour,\\ $L$, $T_{\rm eff}$, sky, $n$};
 \node[net, right=of dt] (four) {$\sin,\cos(2\pi f_j\Delta t_k)$\\ $j=1\ldots F$};
 \node[net, right=of v] (u) {\code{token\_features}};
 \node[net, right=of c] (uc) {\code{context\_features}\\ $\to$ MLP $+\,e_{\rm star}$};
@@ -48,12 +48,12 @@ token's final state is the summary $z$ that the score head conditions on.}
   (y/\sigma)/3$ (signal to noise, compressed at large amplitude), $\mathrm{asinh}(y/0.01)$ (the flux itself, for
   amplitudes far above the noise), standardized $\log_{10}\sigma$, the band and field-of-view flags, $\sin\psi$ and
   $\cos\psi$ (the blend terms depend on the scan angle). A token is $h_k=W_e[\phi_k,u(v_k)]+b_e\in\mathbb R^D$.
-\item \textbf{Absolute information: the star token.} The start time $t_0$, $G$, colour, $\log L$ and $\log T_{\rm eff}$
+\item \textbf{Absolute information: the star token.} $G$, colour, $\log L$ and $\log T_{\rm eff}$
   (zero with a flag when missing), the unit vector of the sky position and $\log n$ enter once, through
   \code{context\_features} and a small MLP, as an extra token $h_0$ with a learned offset $e_{\rm star}$. It attends to
-  every epoch and every epoch to it, so the absolute time and the star's properties reach every layer; the slow drift,
-  the scanning law's phase and the star's place on the HR diagram can all be used, while the oscillation is read from
-  relative times.
+  every epoch and every epoch to it, so the star's properties reach every layer. Time is read only from the rows'
+  intervals: there is no start time, the signal being stationary and the instrument's time-dependent effects (the
+  drift, the bad epochs) corrected at the input (lab notebook, Chapter~\ref{A-ch:a27_instrument}).
 \item \textbf{No row index.} The rows are a set, ordered only by their times: there is no positional encoding, so the
   encoder is invariant to the order of the rows and to padding (both tested), and batches of different lengths need no
   care beyond the mask.

@@ -8,11 +8,15 @@ and every star is put in relative flux exactly as the pipeline does (``star_infe
 each band divided by its interpolated reference flux and centred). The network therefore sees simulated stars and
 real ones through one code path.
 
-**Tokens** (A18, "The star encoder"). For a star with rows (t_k, b_k, y_k, σ_k, f_k, ψ_k), its start time
-t₀ = min_k t_k goes to the star's context, and each row becomes
+**Tokens** (A18, "The star encoder"). For a star with rows (t_k, b_k, y_k, σ_k, f_k, ψ_k) and first epoch
+t₀ = min_k t_k, each row becomes
 
     Δt_k = t_k − t₀  (float64, kept apart: its Fourier features are computed in float64 by the network),
     v_k = (y_k, σ_k, [b_k = G], [b_k = BP], [b_k = RP], [f_k = 2], sin ψ_k, cos ψ_k)   (``VALUE_FEATURES``).
+
+The network reads time only as these intervals: t₀ itself is not in the context (lab notebook A27, 2026-11-16). The
+signal is stationary, and every instrument effect tied to absolute time (the drift, the bad epochs) is corrected at the
+input, so t₀ carries no information about θ, and on real data it would only invite extrapolation.
 
 The star's context is ``CONTEXT``; its parameters θ (``PARAMS``, d⁻¹) are what the network learns. ``pack`` pads a
 list of stars to the longest of them, rounded up to the next length of a ladder (``PAD_LADDER``: 64, 128, 256, 512,
@@ -63,7 +67,7 @@ from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchang
 
 PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
 VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
-CONTEXT = ("t0", "G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
+CONTEXT = ("G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
 PAD_LADDER = (64, 128, 256, 512, 1024)
 ATTENTION_REFERENCE = 512
 
@@ -96,7 +100,7 @@ def tokens(lc, source, theta) -> StarTokens:
     fov = np.ones_like(band) if fov is None else np.asarray(fov)
     values = np.stack([y, sigma, band == 0, band == 1, band == 2, fov == 2, np.sin(psi), np.cos(psi)],
                       axis=1).astype(np.float32)
-    context = np.array([t0, source.G, source.bp_rp, source.L, source.Teff, source.ra, source.dec, t.size], float)
+    context = np.array([source.G, source.bp_rp, source.L, source.Teff, source.ra, source.dec, t.size], float)
     return StarTokens(int(source.source_id), t - t0, values, context, np.asarray(theta, float))
 
 

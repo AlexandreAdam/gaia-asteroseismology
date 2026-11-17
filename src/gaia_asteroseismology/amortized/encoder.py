@@ -19,10 +19,11 @@ log10 σ, flags, scan angle), and the token is
 There is no positional index: the rows are a set, ordered only by their times, so the encoder is invariant to the
 order of the rows and to padding (tests).
 
-**The star token.** Absolute information (the start time t₀, magnitude, colour, L, T_eff, sky position, number of
+**The star token.** Absolute information (magnitude, colour, L, T_eff, sky position, number of
 rows) enters once, as an extra token h_0 = MLP(u_c(c)) + e_star prepended to the epoch tokens (``context_features``).
-It attends to every epoch and every epoch to it, so the absolute time and the star's properties reach every layer,
-while the oscillation, whose phase is random, is read from relative times only.
+It attends to every epoch and every epoch to it, so the star's properties reach every layer; time is read from the
+rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
+at the input, lab notebook A27).
 
 **Blocks** (L of them, pre-norm): h ← h + MHA(LN h, mask), h ← h + MLP(LN h), with H heads and an MLP of width
 r·D (GELU). Padded rows are masked as keys. **Summary**: z = W_s LN(h_0^{(L)}) ∈ ℝ^S, the star token's final state.
@@ -71,7 +72,6 @@ MAX_ROWS_DR4 = 1024
 
 # Fixed rescalings of the context, so every feature is of order one (centres and scales from the default preset's
 # stream, 2026-11-14; they need not be exact).
-T0_CENTRE, T0_SCALE = 1800.0, 100.0          # d
 G_CENTRE, G_SCALE = 10.5, 2.0
 BP_RP_CENTRE, BP_RP_SCALE = 1.5, 0.5
 LOG_L_CENTRE, LOG_L_SCALE = 3.4, 0.7         # log10 L/L☉
@@ -101,7 +101,7 @@ class EncoderConfig:
 
 
 N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features
-N_CONTEXT_FEATURES = 12        # context_features
+N_CONTEXT_FEATURES = 11        # context_features
 
 
 def token_features(values):
@@ -116,7 +116,7 @@ def token_features(values):
 
 
 def context_features(context):
-    """u_c(c): the star's context as order-one features (12,): t₀, G, BP−RP, log L, log T_eff (0 when missing, with
+    """u_c(c): the star's context as order-one features (11,): G, BP−RP, log L, log T_eff (0 when missing, with
     a flag each), the unit vector of (ra, dec), log n."""
     c = {k: context[i] for i, k in enumerate(CONTEXT)}
     def standard(x, centre, scale):
@@ -127,10 +127,10 @@ def context_features(context):
     g, _ = standard(c["G"], G_CENTRE, G_SCALE)
     bp_rp, _ = standard(c["bp_rp"], BP_RP_CENTRE, BP_RP_SCALE)
     ra, dec = jnp.radians(c["ra"]), jnp.radians(c["dec"])
-    return jnp.stack([(c["t0"] - T0_CENTRE) / T0_SCALE, g, bp_rp, log_l, no_l, log_t, no_t,
+    return jnp.stack([g, bp_rp, log_l, no_l, log_t, no_t,
                       jnp.cos(dec) * jnp.cos(ra), jnp.cos(dec) * jnp.sin(ra), jnp.sin(dec),
                       (jnp.log(jnp.maximum(c["n_rows"], 1.0)) - LOG_ROWS_CENTRE) / LOG_ROWS_SCALE,
-                      jnp.ones_like(c["t0"])]).astype(F32)
+                      jnp.ones_like(c["G"])]).astype(F32)
 
 
 def fourier_features(dt, frequencies):

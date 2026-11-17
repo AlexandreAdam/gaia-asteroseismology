@@ -65,8 +65,9 @@ library, a star costs \tdMsStar\,ms on one core (\tdStarsPerSecond\ stars a seco
 trains.
 
 \paragraph{Tokens.} For a star with rows $(t_k,b_k,y_k,\sigma_k,f_k,\psi_k)$ (time, band, flux, error, field of view, scan
-angle), its start time $t_0=\min_kt_k$ goes to the star's context, and each row becomes a token: its time since the
-first epoch, $\Delta t_k=t_k-t_0$ (kept in float64), and its other values $v_k$. The star's context is its start time, $G$,
+angle) and first epoch $t_0=\min_kt_k$, each row becomes a token: its time since the first epoch,
+$\Delta t_k=t_k-t_0$ (kept in float64), and its other values $v_k$; $t_0$ itself is not given to the network. The star's
+context is $G$,
 colour, $L$, $T_{\rm eff}$, sky position and number of rows. \code{pack} pads a list of stars to a common length with a
 mask; \code{buckets} groups stars of similar length so that padding stays small.
 
