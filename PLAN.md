@@ -11,12 +11,12 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 - **Next task:** T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
-  for T1.8). Done 2026-11-17: study 29 (A28), the scoping (A29).
+  for T1.8). Done 2026-11-17: study 29 (A28), the scoping (A30).
 - **Last updated:** 2026-11-17
 
 ## Science goal
 
-**The first paper (T1, decided 2026-11-17; lab notebook A29, "The goals as a dependency graph"):** the seismic
+**The first paper (T1, decided 2026-11-17; lab notebook A30, "The goals as a dependency graph"):** the seismic
 scaling relations of luminous red giants above the reach of *Kepler* and TESS: how ν_max (and Δν where Gaia resolves
 it) scale with luminosity and T_eff, from log L ≈ 2.5 up to and past the RGB tip, the continuation of solar-like
 oscillations into the OSARGs, from Gaia DR4's epoch photometry.
@@ -28,7 +28,7 @@ oscillations into the OSARGs, from Gaia DR4's epoch photometry.
   learned beside them; a per-star bias matters past s/√N, so the misspecification budget is set on these.
 - **Anchors:** *Kepler* and TESS giants where they overlap, for the zero point.
 - **What it is not:** variability along the whole branch (T2), the RGB/AGB separation (T3), mode lifetimes and Miras
-  (T4), TP-AGB lifetimes (T5, the ultimate goal). They are the later rungs, climbed in the order of A29's graph, each
+  (T4), TP-AGB lifetimes (T5, the ultimate goal). They are the later rungs, climbed in the order of A30's graph, each
   reusing the pipeline below it.
 
 ## Goals
@@ -514,7 +514,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
 - **M9 JAX backend:** JAX versions of the likelihood modules (`celerite2.jax` or `tinygp`), batched with `vmap` over padded light curves; gradient-based sampling (NumPyro / BlackJAX) of per-star and hierarchical posteriors.
 - **M10 Simulation-based inference** (the design: lab notebook, Chapter A18 "Amortized inference: the design", proposed 2026-11-14; pointer and log in [design/M10_simulation_based_inference.md](design/M10_simulation_based_inference.md); amortization is required for the full catalogue, your call): vectorised simulator, samplable priors, light-curve embeddings, neural posterior estimation; SBI posteriors compared with grid and GP posteriors on the blind-challenge data. Training loader: `Batch` → plain dict of float32/int32/bool arrays (time referenced per batch in float64 before the cast; `psi` added to `Batch`), handed to `jax.device_put` or `torch.from_numpy(...).to(device)`, so the package never imports torch or JAX; shuffle within length buckets, then the batch order; whole set in host RAM up to ~10⁶ stars, streamed from tier 2 beyond; one HDF5 handle per worker; prefetch thread. Packed (unpadded) loader from `start`/`count` for varlen attention / segment ids.
   The first paper's plan (lab notebook A18, "The first paper: the plan"; decided 2026-11-14; reordered 2026-11-17 as the
-  linear path to T1, the science goal above, lab notebook A29): the pipeline ready to run on DR4 on December 2, 2026;
+  linear path to T1, the science goal above, lab notebook A30): the pipeline ready to run on DR4 on December 2, 2026;
   the measurement itself (steps T1.6–T1.8 on the real data, T1.11) after. One step at a time, in order.
 
   **Foundations** (built or running; their open parts are steps below or after T1):
@@ -576,11 +576,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
 
   **The path to T1** (linear):
-  - [ ] **T1.1 T1's domain** (next): the selection on observables (C1, lab notebook A29): the measured rms, Gaia DR3's
+  - [ ] **T1.1 T1's domain** (next): the selection on observables (C1, lab notebook A30): the measured rms, Gaia DR3's
     variability classes, the ranges of luminosity (log L ≈ 2.5–3.5 to start), colour and magnitude; defined so that it
     can be simulated in the stream (M10.1c's cuts belong here); the training prior must cover it with a margin, which
     sets the amplitude's upper edge (A28). The scoping it comes from:
-    - [ ] **Scope against misspecification** (lab notebook A29, raised 2026-11-17; before E4's training data is final; target decided 2026-11-17: T1 first, then the ladder T2′ → T3 → T4 → T2 → T5 of A29's dependency graph): T1's domain (C1: a selection on the measured rms and DR3's variability classes, simulated), its luminosities (C2), and the misspecification study inside it (C3: dipole modes, long secondary periods); originally: settle the target science and the population quantities it needs; the domain where the model must be valid, as a selection that can be simulated, or a mixture of models each valid in its regime (flux against log flux at large amplitude; long secondary periods; binaries); the misspecification budget (a per-star bias matters past s/√N, 10⁻³ s at 10⁶ stars); then the misspecification study of the template's missing terms inside the domain.
+    - [ ] **Scope against misspecification** (lab notebook A30, raised 2026-11-17; before E4's training data is final; target decided 2026-11-17: T1 first, then the ladder T2′ → T3 → T4 → T2 → T5 of A30's dependency graph): T1's domain (C1: a selection on the measured rms and DR3's variability classes, simulated), its luminosities (C2), and the misspecification study inside it (C3: dipole modes, long secondary periods); originally: settle the target science and the population quantities it needs; the domain where the model must be valid, as a selection that can be simulated, or a mixture of models each valid in its regime (flux against log flux at large amplitude; long secondary periods; binaries); the misspecification budget (a per-star bias matters past s/√N, 10⁻³ s at 10⁶ stars); then the misspecification study of the template's missing terms inside the domain.
   - [ ] **T1.2 The training data for the domain**:
     - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
   - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
@@ -590,6 +590,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
       coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
       control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
+  - [ ] **T1.3b The encoder's inputs and the head's skip** (lab notebook A29, designed 2026-11-17; before E4): rows as their
+    Z score through a per-star, per-band marginal outlier mixture (centre μ_b, scale s_b by a few EM iterations from a
+    robust start; ε = 0.01, o = max(10σ, 0.1)) and their outlier responsibility γ, the band's log s_b and μ_b into the
+    star's context; the head conditioned on [E(x), g(context)], g a small MLP. Built as options, then **study 32, the
+    ablation**: the present inputs or the Z score × with or without the skip × 2 seeds, 5 × 10⁴ steps on the stream (8 A100
+    tasks); validation loss, calibration, ε and k̂ against the exact likelihood for stars with and without outliers.
+    E4 uses what it decides.
   - [ ] **T1.4 E4**, the one-mode slice:
     - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
       SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
@@ -605,7 +612,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] **T1.6 Misspecification inside the domain** (C3): dipole modes and long secondary periods injected at the rates
     of the purity check, the bias on ν_max, Δν and the relations against the budget; the template extended and the head
     retrained only where the bias exceeds it. Part (b) of the item below; part (a) is T1.9, part (c) after T1:
-    - [ ] **The sample and the signal model on real variability** (lab notebook A29, raised 2026-11-16; before DR4):
+    - [ ] **The sample and the signal model on real variability** (lab notebook A30, raised 2026-11-16; before DR4):
       (a) the purity of a preselected luminous-giant sample from Gaia DR3's long-period variables and epoch photometry
       (needs M8.0's reader): the share of long secondary periods, binaries, Miras and semiregulars by luminosity and colour;
       (b) the template's flexibility by a study-07-style misspecification study: long-secondary-period component, dipole
@@ -633,7 +640,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample of
       giants and the exact solve on simulated quiet stars (with A27's selection, its bias measured), d̂ against the truth
       and its effect on Λ; and the network's posteriors with the drift left uncorrected.
-      **The ablation, "why not amortize everything"** (A29): on the same surveys, a second arm with the population
+      **The ablation, "why not amortize everything"** (A30): on the same surveys, a second arm with the population
       amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
       a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
       and cost under the right and a misspecified population family, and under selection.
@@ -647,13 +654,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       fits the compute and the days; then applied on December 2, the classical pipeline on a quality cut independent of
       the signal as fallback and cross-check.
 
-  **After T1** (deferred 2026-11-17, not on T1's path; the later rungs T2′–T5 of A29's graph come with their own plans):
-  - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A29, "Why not amortize everything?"): on the
+  **After T1** (deferred 2026-11-17, not on T1's path; the later rungs T2′–T5 of A30's graph come with their own plans):
+  - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A30, "Why not amortize everything?"): on the
     benchmark's Λ-free targets (study 24's harness, RK4 densities), the score network on the cosine SDE against flow
     matching on the straight path and a normalizing flow (neural spline; to build), at equal parameters and steps:
     density error, efficiency, k̂, cost. Picks the best architecture for each design, so that E6's comparison is of designs,
     not of architectures.
-  - [ ] The ablation "why not amortize everything" (inside M10.6 above, A29): after T1, or beside it if there is time.
+  - [ ] The ablation "why not amortize everything" (inside M10.6 above, A30): after T1, or beside it if there is time.
   - [ ] M10.1b, the population-synthesis prior (inside M10.1 above): T5's; T1's population model is the scaling relations.
   - [ ] The band ratios' scatter against T_eff (part (c) of T1.6's item): the conservative 15 % stays for T1.
 
@@ -888,6 +895,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Recorded (A29, "Misspecification and scope"): the flux Gaussian process fails at large amplitude, a log-flux model breaks the likelihood's structure; selection or mixture, chosen by the science; the template still a toy; a per-star bias matters past s/√N; amortization hides misspecification. Five candidate targets (T1–T5) drafted from the science case, their dependency graph (figure A29.1) and ranking by new capabilities; decided T1 first. A28: the amplitude's cap is the flux model's validity, set by T1's domain | (this commit) |
 | 2026-11-17 | PLAN revised on the science goal: a "Science goal" section (T1: the seismic scaling relations at high luminosity, its domain, population quantities, anchors, what it is not); M10 rewritten as the linear path T1.1–T1.11, every open item placed on it or under "After T1" (nothing removed); M5's open items, M3.7, M5b, M7 and the real-data systematics marked after T1; Status updated | (this commit) |
 | 2026-11-17 | The model book scoped around T1: Part I the model (B1 data, B2 signals, B3 noise, B4 likelihood, B5 the population: the stellar relations), Part II amortized inference (B6–B10); the appendices keep what later goals need (BB the evidence per class, BC the exact pipeline, BD the classes and their mixture, moved from B2 and the population chapter, BE the energy's samplers, moved from the catalogue chapter); labels and files unchanged, every live textual chapter number renumbered (109, in code, notes, design and the plan's items; dated logs kept) | (this commit) |
+| 2026-11-17 | Designed (lab notebook A29, a new chapter; open questions renumbered A30): the encoder's rows as a Z score through a per-star marginal outlier mixture with their responsibility, the scale kept in the context; a skip of the star's context into the head; study 32 (the ablation) planned; T1.3b added to the path | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

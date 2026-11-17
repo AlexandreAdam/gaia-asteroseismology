@@ -1,0 +1,84 @@
+\chapter{The encoder's inputs and a skip into the head (design; study 32 planned)}\label{ch:a29_inputs}
+
+\section{Why}\label{sec:a29_why}
+\emph{2026-11-17.} Two things are asked of the network that it should not have to learn.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{What an outlier is.} Each row enters as its relative flux $y_k$ (each band divided by its reference flux and
+  centred), through $\mathrm{asinh}(y/\sigma)$ and $\mathrm{asinh}(y/0.01)$ (the model book, Section~\ref{M-sec:b10_inputs}).
+  An outlier of the simulator (a scaled or foreign transit, tens of per cent off) is then a value tens or hundreds of
+  noise widths from the rest, and the network must learn from examples, at a rate of $5\times10^{-3}$ a row, that such a
+  row says nothing about $\theta$. The exact likelihood handles them by a mixture (model book, Section~\ref{M-sec:em}); the
+  network has had no such structure, and outliers were one of the things it handled worst.
+\item \textbf{Carrying the star's properties.} The head is conditioned only on the encoder's summary $z=E(x)$. $G$,
+  colour, $L$, $T_{\rm eff}$ and the star's amplitude scale reach it only through the star token after $L$ layers of
+  mixing with the light curve, compressed with it into $S$ numbers. Yet they are measured directly, they are the
+  covariates of T1's relations (the population term $r_\Lambda$ depends on $L$ and $T_{\rm eff}$ exactly), and a bias in
+  how the encoder preserves them is the kind of systematic T1 cannot absorb (Section~\ref{sec:a30_scope}).
+\end{itemize}
+
+\section{The design}\label{sec:a29_design}
+\paragraph{A Z score through the outlier mixture.} For each star and band $b$, a two-component mixture is fitted to the
+band's rows, ignoring their correlation in time:
+\begin{equation}
+y_k\sim(1-\varepsilon)\,\N\bigl(\mu_b,\;s_b^2+\sigma_k^2\bigr)+\varepsilon\,\N\bigl(\mu_b,\;s_b^2+\sigma_k^2+o_k^2\bigr),
+\qquad o_k=\max(10\,\sigma_k,\;o_{\min}),
+\label{eq:a29_mixture}
+\end{equation}
+with $s_b$ the star's own scale in that band (its variability, of order $A$ times the band ratio), $\varepsilon$ and
+$o_{\min}$ fixed ($\varepsilon=0.01$, twice the simulator's rate; $o_{\min}=0.1$, the floor of study 31). It is fitted
+by a few iterations of EM from a robust start ($\mu_b$ the median, $s_b^2$ the median absolute deviation's variance less
+the median noise variance, floored at 0). Each row then enters as
+\begin{equation}
+z_k=\Phi^{-1}\bigl(F_k(y_k)\bigr),\qquad F_k(y)=(1-\varepsilon)\,\Phi\Bigl(\frac{y-\mu_b}{\sqrt{s_b^2+\sigma_k^2}}\Bigr)
++\varepsilon\,\Phi\Bigl(\frac{y-\mu_b}{\sqrt{s_b^2+\sigma_k^2+o_k^2}}\Bigr),
+\label{eq:a29_z}
+\end{equation}
+and its responsibility $\gamma_k$, the posterior probability that it is an outlier. A core row has
+$z_k\approx(y_k-\mu_b)/\sqrt{s_b^2+\sigma_k^2}$, an ordinary Z score; an outlier is brought to $|z_k|\approx3$--4 instead
+of tens or hundreds, and marked by $\gamma_k\approx1$. The rows are kept: $\gamma_k$ tells the network which to discount,
+softly, where dropping them would bias the stars the mixture misjudges. The tails are computed from the survival function
+in float64 ($z=-\Phi^{-1}(1-F)$ above the centre), then cast.
+
+\paragraph{The scale is kept.} The Z score removes each band's centre and scale from the rows; they enter the star's
+context instead ($\log s_b$ and $\mu_b$ per band), so no information is lost: for given $(\mu_b,s_b)$ the map
+$y_k\mapsto z_k$ is monotone and invertible row by row, and $p(\theta\mid x)=p(\theta\mid z,\gamma,\mu,s)$. The
+amplitude scale, which $\mathrm{asinh}(y/0.01)$ carried, is now $\log s_b$. Each row keeps its standardized
+$\log_{10}\sigma_k$, its flags and its scan angle.
+
+\paragraph{The scale must come from the data.} $s_b$ cannot be the noise alone: for a bright star ($\sigma=10^{-3}$)
+with $A=0.05$ the signal is at 50 noise widths, and a mixture without $s_b$ would call every row an outlier and squash
+the signal. Nor can it be the model's $A$, which is what is inferred. The robust fit of Eq.~\eqref{eq:a29_mixture}
+estimates it per star, as part of the input map, identically in training and at inference.
+
+\paragraph{A skip into the head.} The head is conditioned on
+\begin{equation}
+z_{\rm head}=\bigl[\,E(x),\;g(u_c)\,\bigr],
+\end{equation}
+$u_c$ the star's context features ($G$, colour, $\log L$, $\log T_{\rm eff}$ with their missing flags, sky position,
+$\log n$, and now $\log s_b$ and $\mu_b$) and $g$ a small MLP. The star token still carries the same context, so the
+encoder can correlate it with the light curve; it no longer has to deliver it to the head intact.
+
+\paragraph{What it cannot do.} The mixture is marginal: it cannot tell an outlier from a large excursion of the
+signal, so it catches the rows far from the star's own distribution, which at small amplitudes, T1's domain, are the
+outliers. Inside a large-amplitude star a scaled transit of 20\,\% is within the signal's own spread; there the network
+and the exact likelihood, which models the correlation, are left to it. The exact likelihood is unchanged: it fits the
+mixture with the signal on the raw rows (model book, Section~\ref{M-sec:em}), so the importance weights still check the
+head against the model.
+
+\section{Study 32, planned: the ablation}\label{sec:a29_study32}
+The head on the one-mode slice, trained on the stream as for E4 (the calibrated preset, its outliers at the simulator's
+rate), shorter ($5\times10^4$ steps), in four arms: the present inputs or the Z score, each with or without the skip, two
+seeds each. Measured on validation stars drawn from the validation split: the validation loss; the posterior's
+calibration; and, against the exact likelihood (\code{amortized.exact.check}, RK4 at 128 steps), the efficiency $\varepsilon$
+and $\hat k$, apart for stars with and without outliers and against signal-to-noise. The Z score is kept if it helps
+the stars with outliers without hurting the others; the skip if it helps at equal cost.
+
+\section{Decision}\label{sec:a29_decision}
+\begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, proposed)}
+Rows enter as their Z score through a per-star, per-band marginal outlier mixture (Eq.~\ref{eq:a29_z}) and their
+outlier responsibility, the mixture's centre and scale per band entering the star's context; the head is conditioned on
+the encoder's summary and, by a skip, on the star's context through a small MLP. Both are built as options and decided
+by study 32 before E4.
+\emph{Why:} the network should not have to learn what an outlier is, nor to carry measured quantities through its
+summary; the map is invertible given the scales, so nothing is lost, and the exact likelihood is unchanged.
+\end{decision}

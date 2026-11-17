@@ -131,7 +131,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   absolute time is left in the input). On DR4 the drift is learned by EM over the instrument on a random subsample: a
   robust common-mode start, then the stars' posteriors from the network weighted by the exact likelihood, and the drift as
   one Gaussian linear solve given them, jointly with Λ. Blends, outliers and unusable rows stay in the stream (default
-  preset) and in the exact likelihood. Open (A29): the outlier rate and width, which the input cannot carry; a drift
+  preset) and in the exact likelihood. Open (A30): the outlier rate and width, which the input cannot carry; a drift
   depending on G, colour or scan position.
 - 2026-11-16 (A27, "How many stars, and which"): against the giants' own slow variability the loop needs 10⁵–10⁶
   stars (~1 A100-h an iteration with the network and importance sampling at 10⁵, ~200 with the exact pipeline, which
@@ -146,10 +146,10 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   (ln r_BP, ln r_RP) beside θ, so importance sampling stays exact with no integral over r in the likelihood; the exact
   likelihood takes them as arguments; the law's offset and scatter are population-level, calibrated later from the
   pooled ratio posteriors. The M5 grid pipeline keeps the constant for now (quadrature over ln r to follow).
-- 2026-11-16 (planned; A29): the ablation "why not amortize everything": study 30 compares the heads' families on
+- 2026-11-16 (planned; A30): the ablation "why not amortize everything": study 30 compares the heads' families on
   Λ-free benchmarks (score network, straight-path flow matching, a normalizing flow); E6 runs A18's Λ-conditioned design
   (conditioned posterior head + population head) against ours on the same simulated surveys, same encoder and budget.
-- 2026-11-16 (open; A29): the sample's purity (long secondary periods, binaries, Miras in a luminous-giant selection),
+- 2026-11-16 (open; A30): the sample's purity (long secondary periods, binaries, Miras in a luminous-giant selection),
   the template's flexibility (long-secondary-period term, dipole modes, free granulation, coherent component), and a
   ratio scatter depending on T_eff, to settle on Gaia DR3's long-period variables and a misspecification study.
 - 2026-11-17 (accepted; lab notebook A28, study 29; model book B7): the training prior of (A, ν_c, Q) becomes a
@@ -158,14 +158,14 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   never crossed, and the coordinates stay affine in the logarithm except near one: Q's becomes log₁₀(Q − ½) (Q = ½ at
   φ = −∞, core from Q = 1; built). The amplitude's upper edge is the flux model's limit of validity, not a physical
   one, and waits on the scoping below.
-- 2026-11-17 (open; A29 "Misspecification and scope"): a Gaussian process in relative flux fails at large amplitude
+- 2026-11-17 (open; A30 "Misspecification and scope"): a Gaussian process in relative flux fails at large amplitude
   (negative fluxes, no skew), while one in log flux breaks the likelihood's structure (non-Gaussian noise for faint
   stars, blends no longer linear); the template is still a toy (no non-radial, mixed or gravity modes, no long secondary
   period). Either a selection where the model is valid (a modelled selection function) or a mixture of models each valid
   in its regime; chosen by the target science, to settle first, with a misspecification budget (a bias matters past
   s/√N). Amortization hides misspecification: the importance weights check the head against the model, not the model
   against the data.
-- 2026-11-17 (accepted; A29, dependency graph): the first paper is T1, the seismic scaling relations at high
+- 2026-11-17 (accepted; A30, dependency graph): the first paper is T1, the seismic scaling relations at high
   luminosity, on small-amplitude giants selected on observables (measured rms, DR3's classes): the domain where the flux
   Gaussian process is valid, its selection simulated. M10's training prior and the amplitude's upper edge follow T1's
   domain. The later goals (T2′, T3, T4, T2, T5) are climbed in the graph's order, each reusing the pipeline below it.
@@ -173,3 +173,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   data, T1.3 the exact likelihood, T1.4 E4, T1.5 E5, T1.6 misspecification in the domain, T1.7 luminosities, T1.8 E6,
   T1.9 the DR4 reader, T1.10–11 E7 and DR4. Study 30, the amortize-everything ablation, M10.1b and the ratios' scatter
   come after T1. The pipeline is to be ready on December 2; the measurement follows on the real data.
+- 2026-11-17 (proposed; lab notebook A29): the encoder's rows enter as a Z score through a per-star, per-band
+  marginal outlier mixture (Φ⁻¹ of its CDF) with their outlier responsibility, the mixture's centre and scale entering
+  the star's context (invertible: nothing lost); the head is conditioned on [E(x), g(context)]. Options, decided by
+  study 32 (the ablation) before E4.
