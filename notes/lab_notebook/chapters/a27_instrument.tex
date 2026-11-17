@@ -244,7 +244,9 @@ little, the law being flat. The law's offset and $s_r$ are population-level quan
 
 \section{What it changes}\label{sec:a27_changes}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back; rows inside the
+\item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back
+  ($10^{-4}$ for now, a fifth of the simulator's drift: a placeholder for the calibration study 28 and E6 will say we
+  reach; built, the \code{calibrated} preset); rows inside the
   drawn bad epochs removed; the blends, outliers and unusable rows kept as the default preset draws them (the network is
   tested in their presence, and the exact likelihood models each of them).
 \item \textbf{The encoder:} $t_0$ removed from the star's context. A18 had planned the bad epochs as a per-row flag token (never built); removing their rows replaces it and leaves

@@ -202,6 +202,36 @@ def write_params(path, columns: dict, **attrs):
     return path
 
 
+INSTRUMENT_FIELDS = ("drift_rms", "drift_timescale", "drift_step_rms", "drift_residual", "drop_bad_epoch_rows",
+                     "outlier_rate", "n_bad_epochs", "error_scale", "error_jitter", "noise_dof", "fov_offset_rms",
+                     "blend_fraction", "blend_harmonics", "band_ratio_scatter")
+
+
+def write_instrument(path, challenge, config):
+    """A stored set's ``instrument.h5`` (atomically): the draw's population-level systematics, as the exact likelihood
+    needs them (lab notebook A27): the drift left in the data (the residual, under the ``calibrated`` preset) on its
+    time grid, the shared bad epochs (centres, half-width, shifts per band), and the preset's instrument settings
+    (outlier rate, error scale, …) in the header."""
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with h5py.File(tmp, "w") as h5:
+        for name, table in challenge.systematics.items():
+            group = h5.create_group(name.removeprefix("truth_"))
+            for k, v in table.items():
+                group.create_dataset(k, data=np.asarray(v))
+        h5.attrs.update({k: (np.nan if getattr(config, k) is None else getattr(config, k)) for k in INSTRUMENT_FIELDS})
+    tmp.replace(path)
+    return path
+
+
+def read_instrument(path) -> dict:
+    """A stored set's ``instrument.h5``: {"drift": {...}, "bad_epochs": {...}, "attrs": {...}} (the groups present)."""
+    with h5py.File(path, "r") as h5:
+        out = {name: {k: v[()] for k, v in group.items()} for name, group in h5.items()}
+        out["attrs"] = dict(h5.attrs)
+    return out
+
+
 def read_params(path) -> dict:
     """A stored set's ``params.h5``: the columns, and the header (JSON fields decoded)."""
     with h5py.File(path, "r") as h5:

@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** `drift-information-v0` (study 28) running; E4's CPUs set (12 workers, A26); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
+- **Next task:** submit `m10-heldout-v1` (M10.4i's held-out sets); `drift-information-v0` (study 28) running; then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -535,7 +535,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       validation loss at each checkpoint), a laptop test, a smoke run sizing CPUs per GPU.
     - [x] M10.4g (dropped 2026-11-16, A26 decision): the training library stays as the sky gives it; the stars the
       network serves poorly go to the exact likelihood by the per-star pilot (A22), not by flattening.
-  - [ ] M10.4i **The instrument at the input** (A27, before E4): the stream subtracts its drawn drift and adds a
+  - [x] M10.4i (done 2026-11-16; held-out run `m10-heldout-v1` to submit) **The instrument at the input** (A27, before E4): the stream subtracts its drawn drift and adds a
     residual drift (rms σ_res, an option), removes rows inside the drawn bad epochs, keeps the default preset's blends,
     outliers and unusable rows; t₀ removed from the encoder's context; each held-out shard saves its draw's instrument
     (drift curves, residual, bad epochs, outlier rate and width); each star's band ratios drawn from the law in T_eff
@@ -796,6 +796,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4i (1/4): t₀ removed from the star's context (`stream.CONTEXT`, 7 entries; `encoder.context_features`, 11 features); the network reads time only as intervals (A27); model book B9, B10 | (this commit) |
 | 2026-11-16 | M10.4i (2/4): the `calibrated` preset (`ChallengeConfig.calibrated`, A27): the default systematics with the instrument applied to the input: the drift replaced by a residual of rms 10⁻⁴ (`drift_residual`, steps scaled alike), the rows inside the shared bad epochs removed (`drop_bad_epoch_rows`), each star's band ratios about the law with a 15 % scatter (`band_ratio_scatter`); blends, outliers and unusable rows kept. It is the stream's default (`stream.PRESETS`; loader, `training-set`, `train-posterior --preset`); tested | (this commit) |
 | 2026-11-16 | M10.4i (3/4): the band ratios join θ (`stream.PARAMS`: A, ν_c, Γ, s, c, r_BP, r_RP, read from each star's truth) and the head's space (`ONE_MODE` = (A, ν_c, Γ) + the ratios, `TEMPLATE` all seven; log₁₀ r centred on the law at 4000 K, scaled by three scatters); `ONE_MODE_SIGNAL` keeps the benchmarks' 3-D heads; held-out sets without ratio columns (v0) read as the old constant (1.4, 0.8); model book B4, B9 | (this commit) |
+| 2026-11-16 | M10.4i (4/4): each held-out shard also writes `instrument.h5` (the drift left in the data on its grid, the shared bad epochs, the preset's instrument settings: `stream.write_instrument`/`read_instrument`); `training-set` defaults to the calibrated preset; study `m10_heldout_v1.py` (the library and the one-mode validation and test sets, 10 shards of 10⁴ each, calibrated; 61 files, ~1 GB on ceph; CPU, ≤ 5.5 CPU-h). M10.4i done | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -183,6 +183,34 @@ def test_one_mode_held_out_shards_sit_on_the_slice(tmp_path):
     assert np.all(p["columns"]["shape"] == 0) and p["attrs"]["prior"]["shape_range"] == [0.0, 0.0]
 
 
+def test_calibrated_shards_keep_their_instrument_and_ratios(tmp_path):
+    from gaia_asteroseismology.amortized.stream import read_instrument
+    run = Run("heldout-test", (
+        Stage("library", "epoch-library", {"n_positions": 200, "seed": 0}),
+        Stage("set", "training-set", {"n_stars": 8, "seed": 3, "split": "validation", "library_stage": "library",
+                                      "preset": "calibrated", "one_mode": True}, depends_on=("library",)),
+    ))
+    run_index(run, "library", 0, tmp_path)
+    run_index(run, "set", 0, tmp_path)
+    shard = tmp_path / "set" / "shard_0000"
+    inst = read_instrument(shard / "instrument.h5")
+    assert inst["attrs"]["drift_residual"] == 1e-4 and bool(inst["attrs"]["drop_bad_epoch_rows"])
+    assert {"drift", "bad_epochs"} <= set(inst) and inst["bad_epochs"]["center"].size == 3
+    p = read_params(shard / "params.h5")
+    assert p["attrs"]["preset"] == "calibrated" and np.std(np.log(p["columns"]["ratio_bp"])) > 0.02
+    assert len(heldout_stars(shard)) == p["columns"]["source_id"].size
+
+
+def test_the_v1_study_plans_the_library_then_the_one_mode_sets():
+    from gaia_asteroseismology.jobs.bundles import bundle
+    from gaia_asteroseismology.jobs.commands import load_study
+    study = load_study(Path(__file__).resolve().parents[1] / "studies" / "m10_heldout_v1.py")
+    b = bundle(study.run(), "abc")
+    assert set(b) == {"library", "validation-one-mode", "test-one-mode"}
+    assert b["validation-one-mode"]["script_args"]["preset"] == "calibrated"
+    assert b["test-one-mode"]["slurm"]["array"] == "0-9" and b["test-one-mode"]["slurm"]["cpus_per_task"] == 1
+
+
 def test_the_v0_study_plans_the_library_then_four_held_out_sets():
     from gaia_asteroseismology.jobs.bundles import bundle
     from gaia_asteroseismology.jobs.commands import load_study

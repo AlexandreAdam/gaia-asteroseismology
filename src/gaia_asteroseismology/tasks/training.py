@@ -11,8 +11,10 @@ Training draws its stars while it runs (``amortized.loader``) and stores nothing
   positions and epochs from the library's split, the preset's noise and systematics, the nested template's prior, the
   slice s = 0 with ``--one-mode``), from the stream ``stream_rng(S, split, i)``, so stored sets and the training stream
   never overlap. Source ids are 10⁷ + i K + j. It writes, in ``shard_<i>/``, the light curves in the clean layout and
-  ``params.h5``: θ = (A, ν_c, Γ, s, c) in d⁻¹, the context (ra, dec, G, bp_rp, L, T_eff, the rows n and the start
-  time t₀), with the prior's settings, the split, the preset, the seed and the code id in its header. The exchange file
+  ``params.h5``: θ = (A, ν_c, Γ, s, c, r_BP, r_RP) in d⁻¹, the context (ra, dec, G, bp_rp, L, T_eff, the rows n; and
+  the first epoch t₀, kept for bookkeeping, not read by the network), with the prior's settings, the split, the preset,
+  the seed and the code id in its header; and ``instrument.h5``: the draw's drift left in the data, its shared bad epochs
+  and the preset's instrument settings, which the exact likelihood needs (``stream.write_instrument``). The exchange file
   goes to node-local storage (``$TMPDIR``), not ceph. These are the held-out sets of A18's convention: validation
   serves training, the test set only the final evaluation.
 
@@ -69,6 +71,7 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
         challenge_config,
         stream_rng,
         theta_by_source,
+        write_instrument,
         write_params,
     )
     from ..observations.hdf5_files import read_lightcurves, write_clean
@@ -104,4 +107,5 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
     write_params(out / "params.h5", columns, file_kind="training_params", parameters=list(PARAMS),
                  context=list(CONTEXT), prior=dataclasses.asdict(prior), split=split, preset=preset, seed=seed,
                  index=ctx.index, library=library_stage, code_id=provenance.code_id())
+    write_instrument(out / "instrument.h5", challenge, config)
     return {"n_stars": len(ids), "rows_median": float(np.median(columns["n_rows"]))}
