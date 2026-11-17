@@ -185,6 +185,29 @@ $\int\pi_{\rm train}\,r_\Lambda=1$, so $c$ costs nothing when the $\numax$ relat
 approximation (the population's score evaluated at intermediate noise levels, A21) is a risk where the posterior has
 aliases; E6's second arm (conditioning on $\Lambda$, Appendix~\ref{ch:a16_open}) measures it against the alternative.
 
+\section{Colour from temperature (provisional)}\label{sec:a30_colour}
+\emph{2026-11-17.} The simulator gave every star the same colour, $G_{\rm BP}-G_{\rm RP}=1.3$, so colour could neither be
+a cut nor carry information to the encoder. It now follows each star's temperature (\code{stars.colours}; the
+\code{colour="teff"} option of \code{ChallengeConfig}, the calibrated preset's): Mucciarelli, Bellazzini \& Massari
+(2021, A\&A 653, A90, Table~1, giants with $\log g<3$) calibrate, on infrared-flux-method temperatures and Gaia EDR3,
+\begin{equation}
+\theta=\frac{5040}{T_{\rm eff}}=b_0+b_1C+b_2C^2+b_3[{\rm Fe/H}]+b_4[{\rm Fe/H}]^2+b_5[{\rm Fe/H}]\,C,\qquad
+C=(G_{\rm BP}-G_{\rm RP})_0,
+\end{equation}
+$b_0\ldots b_5=0.5323,\ 0.4775,\ -0.0344,\ -0.0110,\ -0.0020,\ -0.0009$, with a scatter of 83\,K over
+$C\in[0.33,1.81]$. The simulator inverts it on its rising branch after drawing $T_{\rm eff}'=T_{\rm eff}+\N(0,\sigma_T^2)$,
+adds a reddening $E\sim{\rm Exp}(0.1\,{\rm mag})$, and lets each band's mean magnitude follow the colour
+($G_{\rm BP}-G=0.46\,C$, $G-G_{\rm RP}=0.54\,C$, the split of the earlier fixed colour). [Fe/H] is 0: its term moves
+$T_{\rm eff}$ by about 25\,K per dex, a third of the scatter, and metallicity is held as an open question
+(Appendix~\ref{ch:a16_open}).
+
+\paragraph{Provisional at the cool end.} The calibration stops at $C=1.81$, $T_{\rm eff}\approx3900$\,K at solar
+metallicity, while T1's domain goes down to 3300\,K, where the most luminous giants are. There the quadratic is
+extrapolated: it stays monotonic and gives plausible colours ($C=2.55$ at 3300\,K), but nothing validates it, so the
+temperature scatter is widened to 150\,K below the calibration. Colour is not a cut of T1's domain; it only enters the
+encoder's context, so realistic pairs with an honest scatter are what is needed. To be checked against DR3's measured
+colours of giants with known temperatures (T1.9), and replaced by a calibration of M giants if it fails.
+
 \section{Decisions}\label{sec:a30_decisions}
 \begin{decision}{T1's domain (2026-11-17, accepted)}
 T1's stars are those with $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 $G$ rows and

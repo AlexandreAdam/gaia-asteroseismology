@@ -118,19 +118,23 @@ PRESETS = {"calibrated": ChallengeConfig.calibrated, "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}
 
 
-def challenge_config(n_stars: int, *, library=None, split: str = "train", prior=None, preset: str = "calibrated"):
+def challenge_config(n_stars: int, *, library=None, split: str = "train", prior=None, preset: str = "calibrated",
+                     overrides: dict | None = None):
     """The self-challenge configuration of a stream: the preset's noise and systematics (``calibrated`` by default,
     the instrument applied to the input as on real data, lab notebook A27), the template prior, the library's split."""
     if preset not in PRESETS:
         raise ValueError(f"preset {preset!r}: one of {sorted(PRESETS)}")
     make = PRESETS[preset]
-    return make(n_stars=n_stars, signal_prior=prior or TemplatePrior(), epoch_library=library, library_split=split)
+    return make(n_stars=n_stars, signal_prior=prior or TemplatePrior(), epoch_library=library, library_split=split,
+                **(overrides or {}))
 
 
-def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, preset: str = "calibrated"):
+def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, preset: str = "calibrated",
+               overrides: dict | None = None):
     """n simulated stars as ``StarTokens`` (stars that cleaning empties are dropped), and the cleaned light-curve
     file they came from."""
-    challenge = draw_challenge(challenge_config(n, library=library, split=split, prior=prior, preset=preset), rng)
+    challenge = draw_challenge(challenge_config(n, library=library, split=split, prior=prior, preset=preset,
+                                                overrides=overrides), rng)
     lcf = lightcurves_from_exchange(challenge.sources, challenge.rows, exchange_attrs())
     theta = theta_by_source(challenge.truth)
     stars = [tokens(lc, src, theta[int(src.source_id)]) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]

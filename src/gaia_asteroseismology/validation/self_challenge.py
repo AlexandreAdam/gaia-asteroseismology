@@ -44,6 +44,8 @@ code                   math        meaning
                                    a residual of rms σ_res (steps scaled alike), what remains after the
                                    instrument's drift is subtracted (lab notebook A27)
 ``drop_bad_epoch_rows``  —         remove the rows inside the shared bad epochs (known, so cut)
+``colour``             —           "fixed" (every star G_BP − G_RP from ``band_offset``) or "teff" (each star's colour
+                                   from its T_eff, ``stars.colours``, its bands' mean magnitudes following it)
 ``band_ratio_scatter``   s_r       if set, each star's band ratios drawn about the law in T_eff with this
                                    log-normal scatter (``stars.band_ratios``), not the class constant
 ``epoch_library``      —           if set, positions and DR4 epochs come from this library
@@ -91,6 +93,7 @@ from ..star_inference.class_priors import one_mode_cells
 from ..star_inference.object_nuisance import standard_nuisance
 from ..star_inference.star_likelihood import StarData
 from ..stars.band_ratios import draw_ratio
+from ..stars.colours import band_offsets, draw_colour
 
 PRODUCER = "gaia_asteroseismology self-challenge"
 
@@ -127,6 +130,7 @@ class ChallengeConfig:
     drift_residual: float | None = None   # the drift after calibration: a residual of this rms (A27)
     drop_bad_epoch_rows: bool = False     # cut the rows inside the shared bad epochs
     band_ratio_scatter: float | None = None   # each star's band ratios about the law in T_eff (A27)
+    colour: str = "fixed"                 # "fixed" (band_offset) or "teff" (stars.colours; A30)
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -146,7 +150,7 @@ class ChallengeConfig:
         input as on real data: the drift subtracted, a residual of 10⁻⁴ left (a fifth of the drift's rms); the rows of
         the known bad epochs removed; each star's band ratios about the law with a 15 % scatter. Blends, outliers and
         unusable rows stay."""
-        base = dict(drift_residual=1e-4, drop_bad_epoch_rows=True, band_ratio_scatter=0.15)
+        base = dict(drift_residual=1e-4, drop_bad_epoch_rows=True, band_ratio_scatter=0.15, colour="teff")
         return cls(**{**base, **kw})
 
 
@@ -210,8 +214,12 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
     sources, all_rows, truths, outliers, signals = [], [], [], [], []
     for j in range(config.n_stars):
         star = {k: v[j] for k, v in stars.items()}
+        offsets = config.band_offset
+        if config.colour == "teff":                     # the colour follows the true temperature (A30)
+            bp_rp, _ = draw_colour(10 ** star["tau"] * 5777.0, rng)
+            offsets = band_offsets(bp_rp)
         src = Source.from_ecliptic(int(ids[j]), lon[j], lat[j], G=g_mag[j],
-                                   bp_rp=config.band_offset[1] - config.band_offset[2],
+                                   bp_rp=offsets[1] - offsets[2],
                                    L=10 ** star["L_obs"], Teff=10 ** (star["T_obs"]) * 5777.0)
         epochs = library.epochs(int(where[j]), rng) if library is not None else sampler.epochs(src, rng, scan_angle=True)
         components = []
@@ -237,7 +245,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                               error_model=error_model, outliers=row_outliers)
         rows = dict(data.rows)
         band = rows["band"].astype(np.int64)
-        f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(config.band_offset)[band]
+        f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(offsets)[band]
                                - GAIA_DR3.zero_point(band)))
         rows["value"], rows["error"] = to_flux(rows["value"], rows["error"], Unit.relative_flux,
                                                band, f_ref=f_ref)

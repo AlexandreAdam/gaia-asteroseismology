@@ -327,6 +327,26 @@ of the oscillator, not of the observation model.
 its misspecification budget and the misspecification study inside it, with the purity measurement
 (Section~\ref{sec:a16_purity}) giving the rates of what lies outside, and for each later rung the same questions again.
 
+\section{Metallicity: in the scaling law, in the colour, in the encoder}\label{sec:q_metallicity}
+\emph{Raised 2026-11-17, held.} The seismic scaling relations depend on metallicity (a suggestion from outside the
+project: it may matter for the relations T1 fits), and Gaia measures it, noisily: from the low-resolution BP/RP spectra
+for most stars (GSP-Phot, biased for cool giants), from the RVS spectra for the brighter ones (GSP-Spec, much more
+precise, within reach for most of T1's $G\in[8,13]$), and in catalogues trained on the BP/RP spectra (reported near
+0.1\,dex for giants); DR4 should improve on all of them. (From memory; to check before relying on any of it.) A measured
+quantity with a large, star-dependent error, like $L$ and $T_{\rm eff}$, it would enter in three places:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{the population model}, as a covariate of the relations, $\numax(M,L,T_{\rm eff},[{\rm Fe/H}])$, its
+  measurement error carried in the fit. The training prior is independent of the star and every law is the population's,
+  applied by guidance (Chapter~\ref{ch:a30_domain}), so this needs no retraining;
+\item \textbf{the colour relation}, through its own term (about 25\,K per dex, Section~\ref{sec:a30_colour}), where a
+  noisy value suffices;
+\item \textbf{the encoder's context}, with its error and a flag when missing: a retraining, worth it only if the posterior
+  depends on it, which under a star-independent prior it barely does (the same argument as the skip's,
+  Chapter~\ref{ch:a29_inputs}).
+\end{enumerate}
+\paragraph{What would settle it.} The size of the metallicity term in the relations at T1's luminosities (the
+literature, and E6 with a metallicity covariate), and the precision of Gaia's metallicities for T1's stars.
+
 \section{How pure is a preselected sample of red giants?}\label{sec:a16_purity}
 \emph{Raised 2026-11-16.} The design reads every star through the nested template, a family for solar-like
 oscillations. Selecting luminous red giants by colour, magnitude and luminosity does not give a sample of solar-like
