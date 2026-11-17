@@ -150,7 +150,11 @@ as the debiasing needs anyway.
 (\code{star\_inference}, Chapter~\ref{ch:b4_likelihood}); the closed-form generalized Lomb--Scargle periodogram
 (\code{star\_inference/\allowbreak{}sinusoid\_likelihood}); the efficiency of importance weights and Pareto-smoothed
 importance sampling with its $\hat k$ (\code{amortized/\allowbreak{}importance}: \code{efficiency}, \code{psis},
-\code{generalized\_pareto\_fit}; tested on Gaussian ratios, whose $k=1-\sigma_q^2/\sigma_p^2$ it recovers). Not yet written \designed: the triage rule and the pilot, the
+\code{generalized\_pareto\_fit}; tested on Gaussian ratios, whose $k=1-\sigma_q^2/\sigma_p^2$ it recovers); the exact
+likelihood at the head's draws, batched over stars and draws, with the star's own band ratios and every nuisance of the
+calibrated preset, the training prior's density in $(\theta,r)$ and the importance weights, $\varepsilon$ and $\hat k$
+per star (\code{amortized/\allowbreak{}exact}: \code{log\_likelihood}, \code{log\_prior}, \code{check}; equal to the
+pipeline's single-star likelihood to $10^{-6}$\,nat). Not yet written \designed: the triage rule and the pilot, the
 exact tier's proposal (zoom, Newton, Student-$t$ mixture), the Metropolis-adjusted
 correctors and annealing on the energy, the population term and the debiasing subsample.
 
