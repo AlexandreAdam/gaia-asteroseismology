@@ -31,3 +31,16 @@ def test_each_cut_removes_what_it_should(stars):
     assert not np.any(keep & ((log_l < T1.log_l[0]) | (log_l > T1.log_l[1])))
     assert np.all(in_domain(obs, Domain(log_l=(0, 9), teff=(0, 1e5), g=(0, 30), min_rows=0, max_scale=1e9)))
     assert len(select(stars)) == int(keep.sum())
+
+
+def test_the_training_stream_can_be_filtered_to_the_domain():
+    """The loader keeps only the stars of the domain (``domain=T1``), in its workers or in-process."""
+    from gaia_asteroseismology.amortized.loader import TrainingLoader
+    with TrainingLoader(None, seed=1, batch_size=8, n_workers=0, pool_batches=2, domain=T1) as loader:
+        batch = next(iter(loader))
+    from gaia_asteroseismology.amortized.stream import CONTEXT
+    assert 1 <= batch["values"].shape[0] <= 8
+    log_l = np.log10(batch["context"][:, CONTEXT.index("L")])
+    teff = batch["context"][:, CONTEXT.index("Teff")]
+    assert np.all((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]))           # every star is inside the domain
+    assert np.all((teff >= T1.teff[0]) & (teff <= T1.teff[1]))

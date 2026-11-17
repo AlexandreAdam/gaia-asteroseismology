@@ -18,9 +18,9 @@ are removed and the drift subtracted before reading; the residual drift (rms 10�
 misspecification against noise of 10⁻³. Many stars are evaluated in one compiled call, padded to common shapes
 (``batched_evidence.pack``), each at its own N draws: ``vmap`` over stars, ``lax.map`` over draws in chunks.
 
-**The prior** is the training prior: log-uniform A on its range, ν_c log-uniform (P = 1/ν_c log-uniform), Γ = ν_c / Q with
-Q log-uniform (so log-uniform in Γ given ν_c), and for the whole template s uniform and the orders between modes
-n = ν_c/Δν super-Gaussian in log₁₀(n − 1) (A30); the band ratios'
+**The prior** is the training prior: e^{−|φ|⁴} in the head's coordinates of A (truncated at its cap), ν_c, Q and the
+orders between modes n (``TemplatePrior.coordinates``; A28, A30), times their Jacobian to (A, ν_c, Γ, c), and for the
+whole template s uniform (``edges="box"``: log-uniform A, P and Q on their ranges); the band ratios'
 prior is each star's own, ln r_b ~ N(ln r_b^law(T_eff), s_r²). Its density is in the physical parameters (θ, r), as
 ``PosteriorModel.log_prob`` returns q, so the weights need no Jacobian. Outside the prior's support it is −∞.
 
@@ -45,15 +45,15 @@ import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import gammaln
 from jax.scipy.stats import norm
+from scipy.special import gammainc
 
-from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior, orders_coordinate
+from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior
 from ..star_inference.batched_evidence import batch_shapes, pack, stack
 from ..star_inference.multiband import MultibandSolver
 from ..star_inference.signal_models import NestedTemplate
 from ..star_inference.star_likelihood import fit_arrays
 from ..stars.band_ratios import DEFAULT_SCATTER
-from ..stars.solar_like import large_separation
-from .parameters import RATIOS, ln_ratio_law
+from .parameters import RATIOS, ParameterSpace, ln_ratio_law
 from .stream import PARAMS
 
 MODEL = NestedTemplate()
@@ -91,6 +91,18 @@ def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16):
     return np.asarray(jax.jit(jax.vmap(one_star))(arrays, jnp.asarray(theta)))
 
 
+SOFT = ("amplitude", "frequency", "linewidth", "dnu_factor")
+
+
+def _log_z(upper: float) -> float:
+    """log ∫_{−∞}^{upper} e^{−|φ|⁴} dφ."""
+    half = gammaln(1.25)
+    if not np.isfinite(upper):
+        return float(np.log(2.0) + half)
+    frac = gammainc(0.25, abs(upper) ** 4)          # ∫_0^{|u|} e^{−t⁴} dt / Γ(5/4)
+    return float(half + np.log(1.0 + np.sign(upper) * frac))
+
+
 def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scatter: float = DEFAULT_SCATTER):
     """log π(θ) π(r | T_eff) of the inferred parameters ``names`` at θ (…, 7), each star's T_eff broadcast against θ's
     leading axes (module docstring); −∞ outside the support."""
@@ -99,31 +111,42 @@ def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scat
     th = {n: theta[..., i] for i, n in enumerate(PARAMS)}
     out = jnp.zeros(theta.shape[:-1])
     inside = jnp.ones(theta.shape[:-1], bool)
-    a_lo, a_hi = prior.amplitude_range
-    p_lo, p_hi = prior.period_range
-    q_lo, q_hi = prior.q_range
-    if "amplitude" in names:
-        out = out - jnp.log(th["amplitude"]) - np.log(np.log(a_hi / a_lo))
-        inside &= (th["amplitude"] >= a_lo) & (th["amplitude"] <= a_hi)
-    if "frequency" in names:
-        out = out - jnp.log(th["frequency"]) - np.log(np.log(p_hi / p_lo))
-        inside &= (th["frequency"] >= 1 / p_hi) & (th["frequency"] <= 1 / p_lo)
-    if "linewidth" in names:
-        q = th["frequency"] / th["linewidth"]
-        out = out - jnp.log(th["linewidth"]) - np.log(np.log(q_hi / q_lo))
-        inside &= (q >= q_lo) & (q <= q_hi)
+    soft = tuple(n for n in SOFT if n in names)
+    if prior.edges == "soft" and soft:
+        # e^{−|φ|⁴} in the head's coordinates (TemplatePrior.coordinates), times their Jacobian; the amplitude's
+        # super-Gaussian truncated at its cap and renormalized (A28, A30)
+        co = prior.coordinates()
+        space = ParameterSpace(soft, tuple(co[n][0] for n in soft), tuple(co[n][1] for n in soft))
+        phi = space.forward(theta)
+        log_z = np.array([_log_z(prior.amplitude_upper()) if n == "amplitude" else _log_z(np.inf) for n in soft])
+        out = out + jnp.sum(-jnp.abs(phi) ** ORDERS_EXPONENT - log_z, -1) + space.log_jacobian(theta)
+        inside &= jnp.all(jnp.isfinite(phi), -1)
+        if "amplitude" in soft:
+            inside &= th["amplitude"] <= prior.amplitude_cap
+    elif soft:                                     # the box: log-uniform A, P, Q on their ranges; n as above
+        a_lo, a_hi = prior.amplitude_range
+        p_lo, p_hi = prior.period_range
+        q_lo, q_hi = prior.q_range
+        if "amplitude" in names:
+            out = out - jnp.log(th["amplitude"]) - np.log(np.log(a_hi / a_lo))
+            inside &= (th["amplitude"] >= a_lo) & (th["amplitude"] <= a_hi)
+        if "frequency" in names:
+            out = out - jnp.log(th["frequency"]) - np.log(np.log(p_hi / p_lo))
+            inside &= (th["frequency"] >= 1 / p_hi) & (th["frequency"] <= 1 / p_lo)
+        if "linewidth" in names:
+            q = th["frequency"] / th["linewidth"]
+            out = out - jnp.log(th["linewidth"]) - np.log(np.log(q_hi / q_lo))
+            inside &= (q >= q_lo) & (q <= q_hi)
+        if "dnu_factor" in names:
+            co = prior.coordinates()
+            space = ParameterSpace(("dnu_factor",), (co["dnu_factor"][0],), (co["dnu_factor"][1],))
+            phi = space.forward(theta)[..., 0]
+            out = out - jnp.abs(phi) ** ORDERS_EXPONENT - _log_z(np.inf) + space.log_jacobian(theta)
+            inside &= jnp.isfinite(phi)
     if "shape" in names:
         s_lo, s_hi = prior.shape_range
         out = out - np.log(s_hi - s_lo)
         inside &= (th["shape"] >= s_lo) & (th["shape"] <= s_hi)
-    if "dnu_factor" in names:                      # n = ν_c/Δν: e^{−|φ_n|⁴} in φ_n, its Jacobian to c (A30)
-        m, h = orders_coordinate(prior.orders_range)
-        c = th["dnu_factor"]
-        orders = th["frequency"] / (c * large_separation(th["frequency"]))
-        phi = (jnp.log10(jnp.maximum(orders - 1.0, 1e-300)) - m) / h
-        out = out - jnp.abs(phi) ** ORDERS_EXPONENT - (np.log(2.0) + gammaln(1.0 + 1.0 / ORDERS_EXPONENT)) \
-            + jnp.log(orders / (c * (orders - 1.0) * np.log(10.0) * h))
-        inside &= orders > 1.0
     if any(n in names for n in RATIOS):
         law = ln_ratio_law(jnp.asarray(teff, float))
         for n in RATIOS:

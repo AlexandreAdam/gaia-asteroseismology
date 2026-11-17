@@ -22,6 +22,7 @@ code                math        meaning
 ``min_rows``        n_min       fewest G rows
 ``max_scale``       s_max       largest ŝ_G [relative flux]
 ``scale``           ŝ_G         the star's robust scale in G
+``DOMAINS``         —           the domains by name, for tasks' options
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A30, "T1's domain"; the model and the code (notes/model),
@@ -51,6 +52,7 @@ class Domain:
 
 
 T1 = Domain()
+DOMAINS = {"t1": T1}
 
 
 @jax.jit

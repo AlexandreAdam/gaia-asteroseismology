@@ -61,7 +61,8 @@ def test_the_truth_is_likelier_than_a_far_draw(stars):
 
 
 def test_the_prior_is_normalized():
-    prior = TemplatePrior(shape_range=(0.0, 0.0))
+    """The box prior (``edges="box"``) on its ranges; the soft prior's normalization is tested in test_parameters."""
+    prior = TemplatePrior(shape_range=(0.0, 0.0), edges="box")
     base = np.array([1e-3, 0.05, 0.005, 0.0, 1.0, 1.2, 0.8])
 
     def integral(name, grid):
@@ -78,6 +79,11 @@ def test_the_prior_is_normalized():
     th[0] = 0.5                                                                       # A beyond the prior's range
     assert np.isneginf(exact.log_prior(th, 4000.0, ONE_MODE, prior))
     assert np.isfinite(exact.log_prior(base, 4000.0, TEMPLATE))
+    soft = TemplatePrior(shape_range=(0.0, 0.0))
+    th[0] = 0.45                                                                      # in the soft shoulder
+    assert np.isfinite(exact.log_prior(th, 4000.0, ONE_MODE, soft))
+    th[0] = 0.6                                                                       # past the amplitude's cap
+    assert np.isneginf(exact.log_prior(th, 4000.0, ONE_MODE, soft))
 
 
 def test_weights_and_assembly():

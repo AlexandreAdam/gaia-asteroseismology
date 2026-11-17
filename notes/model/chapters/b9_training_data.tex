@@ -24,13 +24,14 @@ head is already right about the ratios, and the network learns only what the dat
 The prior the networks are trained under must contain every population fitted later, not resemble one
 (\code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior}):
 \[
-\log A\sim\mathcal U,\qquad \log P\sim\mathcal U\ (\nu_c=1/P),\qquad \log Q\sim\mathcal U\ (\Gamma=\nu_c/Q),\qquad
-s\sim\mathcal U(0,1),\qquad \frac{\log_{10}(n-1)-m_n}{h_n}\sim e^{-|\phi|^4}\ \ (n=\nu_c/\Delta\nu),
+\phi_A,\ \phi_\nu,\ \phi_Q,\ \phi_n\sim e^{-|\phi|^4}\ \text{(each, }\phi_A\le\phi_A(A_{\rm cap})\text{)},\qquad s\sim\mathcal U(0,1),
 \]
-with $A$ from $10^{-5}$ (far below Gaia's noise, so that many training stars carry no detectable signal and the network
-learns to report the prior) to 0.3, $P$ from 2 to 1000\,d, $Q$ from $\tfrac12$ (red noise) to $10^4$ (near-coherent), and
-the orders between modes $n$ broad over a core $[1.2,15]$ with smooth shoulders, $n>1$ (the side modes at positive
-frequency) at $-\infty$; the template's factor is then $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)=\nu_c/(n\,\Delta\nu_{\rm
+each $\phi$ the head's coordinate of $A$, $\nu_c$, $Q=\nu_c/\Gamma$ and $n=\nu_c/\Delta\nu$ (the table below): a flat core
+over each range ($\phi\in[-1,1]$) with smooth shoulders past it (lab notebook, Chapter~\ref{A-ch:a28_prior_shape}). The
+cores: $A$ from $10^{-5}$ (far below Gaia's noise, so that many training stars carry no detectable signal and the
+network learns to report the prior) to 0.3, its shoulder cut at $A_{\rm cap}=0.5$, where no star of T1's domain reaches;
+$P=1/\nu_c$ from 2 to 1000\,d; $Q$ from 1 to $10^4$, $Q=\tfrac12$ (red noise) at $-\infty$; and the orders between
+modes $n$ over $[1.2,15]$, $n>1$ (the side modes at positive frequency) at $-\infty$; the template's factor is then $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)=\nu_c/(n\,\Delta\nu_{\rm
 SR}(\nu_c))$. No scaling relation is in the prior: every $\Delta\nu$ law, \emph{Kepler}'s included, is the population's
 (lab notebook, Chapter~\ref{A-ch:a30_domain}). There is no point mass at $A=0$ or at
 $s\in\{0,1\}$. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
@@ -43,9 +44,9 @@ the training prior so that the prior is of order one in each (\code{amortized.\a
 \toprule
 parameter & coordinate $\phi$ & under the training prior \\
 \midrule
-amplitude $A$ & $(\log_{10}A-m_A)/h_A$ & uniform on $[-1,1]$ \\
-frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & uniform on $[-1,1]$ \\
-linewidth $\Gamma$ & $(\log_{10}(Q-\tfrac12)-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & $\propto1-\tfrac1{2Q}$ up to 1 \\
+amplitude $A$ & $(\log_{10}A-m_A)/h_A$ & $e^{-|\phi|^4}$, cut at $A_{\rm cap}$ \\
+frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & $e^{-|\phi|^4}$ \\
+linewidth $\Gamma$ & $(\log_{10}(Q-\tfrac12)-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & $e^{-|\phi|^4}$ \\
 shape $s$ & $\mathrm{logit}(s)/1.8$ & close to a unit logistic \\
 $\Delta\nu$ factor $c$ & $(\log_{10}(n-1)-m_n)/h_n$, $n=\nu_c/(c\Delta\nu_{\rm SR})$ & $e^{-|\phi|^4}$ \\
 \bottomrule

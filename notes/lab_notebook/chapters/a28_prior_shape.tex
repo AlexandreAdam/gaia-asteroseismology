@@ -168,9 +168,11 @@ The box is not kept: for narrow posteriors at its walls the head's efficiency fa
 \pshBoxKHatMax. The training prior of $(A,\nu_c,Q)$ becomes a super-Gaussian $e^{-|\phi|^4}$ in the head's coordinates
 ($p=4$: the lowest $\hat k$, below 0.5 everywhere). The coordinates stay affine in the logarithm except near a physical
 limit, which the map puts at infinity (Section~\ref{sec:a28_map}): $Q\ge\tfrac12$ by $\log_{10}(Q-\tfrac12)$, the core
-starting at $Q=1$ (built 2026-11-17, \code{amortized.parameters}). The amplitude's upper edge is not decided: it is the
-flux model's limit of validity, not a physical one, and waits on the question of misspecification and scope
-(Section~\ref{sec:a30_scope}). \texttt{m10-heldout-v1} is drawn from the new prior once it is.
+starting at $Q=1$ (built 2026-11-17, \code{amortized.parameters}). The amplitude's upper edge was the flux model's
+limit of validity, not a physical one, and waited on the scope (Section~\ref{sec:a30_scope}); T1's domain settled it
+(Chapter~\ref{ch:a30_domain}): the core ends at 0.3, the shoulder is cut at 0.5. The prior was built on 2026-11-17
+(\code{TemplatePrior}, soft edges by default; the head's coordinates are the prior's, \code{TemplatePrior.coordinates}),
+and \texttt{m10-heldout-v1} is drawn from it.
 \emph{Why:} the box's walls are the head's one failure in study 29, and a smooth prior is ours to choose, while a change of
 variables at every wall would bend the populations and the guidance term; the walls that are physical get the change of
 variables, each in one coordinate, and nothing else does. The amplitude showed that a wall can also be where the model

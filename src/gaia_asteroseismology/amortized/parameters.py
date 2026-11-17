@@ -16,7 +16,8 @@ reference distribution: a fresh head is already exact in the ratios, and the net
 the prior (for most stars, nothing). The centre depends on the star's T_eff (the context; 4000 K when it is missing);
 the scale does not, so the Jacobian is unchanged by it.
 
-with m, h the centre and half-width of each log-uniform range. Q ≥ ½ is a physical limit (the critically damped
+with m, h the centre and half-width of each range's core (``TemplatePrior.coordinates``: the prior is e^{−|φ|⁴} in these
+coordinates, lab notebook A28). Q ≥ ½ is a physical limit (the critically damped
 oscillator), not a range we chose: its coordinate puts it at −∞, so that no φ, and no smooth training prior's shoulder,
 reaches past it (lab notebook A28). For Q ≫ ½ the coordinate is log₁₀ Q; Q's range in φ is [Q_lo, Q_hi] with
 Q_lo − ½ at least ½ (Q = 1 at φ = −1, so that a smooth prior's lower shoulder spreads over ½ < Q < 1 rather than piling
@@ -53,7 +54,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from ..simulation.template_prior import TemplatePrior, orders_coordinate
+from ..simulation.template_prior import Q_CORE_OFFSET, Q_LIMIT, TemplatePrior  # noqa: F401  (Q_CORE_OFFSET re-exported)
 from ..stars.band_ratios import DEFAULT_SCATTER, HC_OVER_K, PIVOTS, ratio_law
 from ..stars.solar_like import large_separation
 from .stream import PARAMS
@@ -64,8 +65,6 @@ RATIOS = ("ratio_bp", "ratio_rp")
 ONE_MODE = ONE_MODE_SIGNAL + RATIOS
 RATIO_REFERENCE_TEFF = 4000.0           # the ratios' centre when a star's T_eff is missing
 TEMPLATE = PARAMS
-Q_LIMIT = 0.5                           # the quality factor's physical limit, at φ = −∞
-Q_CORE_OFFSET = 0.5                     # Q − ½ at φ = −1 (Q = 1) when the prior's range starts at the limit
 
 
 def ln_ratio_law(teff):
@@ -75,11 +74,6 @@ def ln_ratio_law(teff):
     x = HC_OVER_K / (jnp.asarray(PIVOTS) * t[..., None])
     g = x / -jnp.expm1(-x)
     return jnp.log(g[..., 1:] / g[..., :1])
-
-
-def _log_range(lo, hi):
-    a, b = np.log10(lo), np.log10(hi)
-    return float((a + b) / 2), float((b - a) / 2)
 
 
 @dataclass(frozen=True)
@@ -93,11 +87,7 @@ class ParameterSpace:
     @classmethod
     def from_prior(cls, names=ONE_MODE, prior: TemplatePrior | None = None):
         prior = prior or TemplatePrior()
-        p_lo, p_hi = prior.period_range
-        table = {"amplitude": _log_range(*prior.amplitude_range), "frequency": _log_range(1 / p_hi, 1 / p_lo),
-                 "linewidth": _log_range(max(prior.q_range[0] - Q_LIMIT, Q_CORE_OFFSET), prior.q_range[1] - Q_LIMIT),
-                 "shape": (0.0, LOGIT_SCALE),
-                 "dnu_factor": orders_coordinate(prior.orders_range)}
+        table = {**prior.coordinates(), "shape": (0.0, LOGIT_SCALE)}
         law = np.log(ratio_law(RATIO_REFERENCE_TEFF))
         table.update({"ratio_bp": (float(law[1]), DEFAULT_SCATTER), "ratio_rp": (float(law[2]), DEFAULT_SCATTER)})
         unknown = set(names) - set(table)

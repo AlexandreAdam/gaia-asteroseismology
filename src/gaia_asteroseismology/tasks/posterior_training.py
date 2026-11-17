@@ -30,6 +30,7 @@ code                math        meaning
                                 to the input, lab notebook A27)
 ``encoder_inputs``  —           how the rows enter the encoder: "raw" or "mixture" (lab notebook A29)
 ``skip``            K           size of the context's skip into the head (0: none; lab notebook A29)
+``domain``          S           train on the stars of a domain only ("t1": ``amortized.domain.T1``; "": all)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
@@ -85,7 +86,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
-                    warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0):
+                    warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
+                    domain: str = ""):
     """Train posterior model i on the stream (module docstring)."""
     import jax
 
@@ -134,9 +136,13 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
 
     script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
                      "template": template, "sigma_zero": sigma_zero, "preset": preset,
-                     "encoder_inputs": encoder_inputs, "skip": skip}
+                     "encoder_inputs": encoder_inputs, "skip": skip, "domain": domain}
+    selection = None
+    if domain:
+        from ..amortized.domain import DOMAINS
+        selection = DOMAINS[domain]
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
-                        n_workers=n_workers, prior=prior, preset=preset) as loader:
+                        n_workers=n_workers, prior=prior, preset=preset, domain=selection) as loader:
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)

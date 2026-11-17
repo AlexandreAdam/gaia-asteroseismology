@@ -6,7 +6,10 @@ v0 (``m10_heldout_v0.py``) drew its stars with the default preset: the full drif
 kept, every star with the same band ratios. The training stream now draws with the ``calibrated`` preset, the instrument
 applied to the input as on real data (A27): the drift subtracted with a residual of rms 10⁻⁴ left, the rows of the shared
 bad epochs removed, each star's band ratios about the law in T_eff with a 15 % scatter; blends, outliers and unusable
-rows kept. Validation must be drawn the same way. v1 redraws the one-mode sets (E4's), and keeps each draw's instrument:
+rows kept. Validation must be drawn the same way. v1 redraws the one-mode sets (E4's), and keeps each draw's instrument.
+The stars come from the training prior as it stands since 2026-11-17 (A28, A30: super-Gaussian shoulders, the amplitude's
+cut at 0.5, Δν in orders); every star is stored, those outside T1's domain too: the domain is a selection on the data,
+applied when a set is evaluated (``amortized.domain.select``), so the same sets serve the later goals.
 
   library               the DR4 epochs at 10⁵ sky positions (``simulation.epoch_library``), the same split as v0
                         (seed 2026): validation and test each one lune of ecliptic longitude, 36° wide

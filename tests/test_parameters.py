@@ -10,11 +10,11 @@ from gaia_asteroseismology.amortized.stream import PARAMS
 from gaia_asteroseismology.simulation.template_prior import TemplatePrior
 
 
-def prior_theta(n, seed=0):
+def prior_theta(n, seed=0, edges="soft"):
     """θ from the template prior, with band ratios about the law at 4000 K (15 % scatter)."""
     from gaia_asteroseismology.stars.band_ratios import draw_ratio
     rng = np.random.default_rng(seed)
-    d = TemplatePrior().sample(n, rng)
+    d = TemplatePrior(edges=edges).sample(n, rng)
     ratios = np.array([draw_ratio(4000.0, rng)[1:] for _ in range(n)])
     d["ratio_bp"], d["ratio_rp"] = ratios[:, 0], ratios[:, 1]
     return np.stack([d[k] for k in PARAMS], axis=1)
@@ -31,8 +31,9 @@ def test_the_parameter_space_round_trips(names):
 
 
 def test_log_uniform_parameters_map_onto_minus_one_to_one():
-    space = ParameterSpace.from_prior(TEMPLATE)
-    phi = np.asarray(space.forward(prior_theta(5000)))
+    """With the box prior (``edges="box"``), the log-uniform parameters fill [−1, 1] in the head's coordinates."""
+    space = ParameterSpace.from_prior(TEMPLATE, TemplatePrior(edges="box"))
+    phi = np.asarray(space.forward(prior_theta(5000, edges="box")))
     for i, n in enumerate(space.names):
         if n not in ("shape", "ratio_bp", "ratio_rp", "linewidth", "dnu_factor"):
             assert -1 - 1e-9 <= phi[:, i].min() and phi[:, i].max() <= 1 + 1e-9, n
@@ -124,3 +125,40 @@ def test_the_exact_prior_of_the_dnu_factor_is_normalized():
         theta[:, PARAMS.index("frequency")], theta[:, PARAMS.index("dnu_factor")] = nu, c
         density = np.exp(np.asarray(log_prior(theta, np.full(c.size, 4000.0), ("dnu_factor",))))
         np.testing.assert_allclose(np.trapezoid(density, c), 1.0, atol=2e-3)
+
+
+def test_the_soft_prior_is_a_super_gaussian_in_the_heads_coordinates():
+    """With soft edges (A28, A30) every bounded coordinate is drawn from e^{−|φ|⁴}, the amplitude truncated at its cap;
+    Q > ½ and n > 1 always."""
+    from math import gamma
+    prior = TemplatePrior()
+    space = ParameterSpace.from_prior(TEMPLATE, prior)
+    theta = prior_theta(20000, seed=5)
+    phi = np.asarray(space.forward(theta))
+    sd = np.sqrt(gamma(0.75) / gamma(0.25))
+    for n in ("frequency", "linewidth", "dnu_factor"):
+        x = phi[:, space.names.index(n)]
+        assert abs(x.std() - sd) < 0.02 and abs(x.mean()) < 0.02, n
+    a = theta[:, PARAMS.index("amplitude")]
+    assert a.max() <= prior.amplitude_cap and np.all(phi[:, space.names.index("amplitude")] <= prior.amplitude_upper())
+    q = theta[:, PARAMS.index("frequency")] / theta[:, PARAMS.index("linewidth")]
+    assert q.min() > 0.5 and np.mean(phi[:, space.names.index("amplitude")] > 1) > 0.01   # the shoulder past 0.3
+
+
+@pytest.mark.parametrize("name", ["amplitude", "frequency", "linewidth"])
+def test_the_exact_soft_prior_is_normalized(name):
+    """The exact likelihood's prior density integrates to one along each soft coordinate (A, ν_c, and Γ at fixed ν_c)."""
+    from gaia_asteroseismology.amortized.exact import log_prior
+    nu = 1 / 30.0
+    grids = {"amplitude": np.geomspace(1e-9, 0.5 * (1 - 1e-12), 400_001),
+             "frequency": np.geomspace(1e-5, 30.0, 400_001),
+             "linewidth": nu / (0.5 + np.geomspace(1e-9, 1e8, 400_001))}
+    x = np.sort(grids[name])
+    theta = np.zeros((x.size, len(PARAMS)))
+    theta[:, PARAMS.index("frequency")] = nu
+    theta[:, PARAMS.index(name)] = x
+    names = ("frequency", "linewidth") if name == "linewidth" else (name,)
+    lp = np.asarray(log_prior(theta, np.full(x.size, 4000.0), names))
+    if name == "linewidth":                       # remove ν_c's own density, fixed here
+        lp = lp - np.asarray(log_prior(theta, np.full(x.size, 4000.0), ("frequency",)))
+    np.testing.assert_allclose(np.trapezoid(np.exp(lp), x), 1.0, atol=3e-3)

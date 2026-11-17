@@ -44,19 +44,22 @@ from .stream import PAD_LADDER, buckets, cut_by_length, draw_stars, pack, stream
 WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its workers are alive
 
 
-def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset):
+def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain=None):
     rng = stream_rng(seed, "train", worker, k)
     stars, _, _ = draw_stars(batch_size * pool_batches, rng, library=library, split="train", prior=prior,
                              preset=preset)
+    if domain is not None:                   # T1's domain: only the stars the selection keeps (lab notebook A30)
+        from .domain import select
+        stars = select(stars, domain)
     return [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
 
 
-def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, out, stop):
+def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, domain, out, stop):
     from ..simulation.epoch_library import read_epoch_library
     library = read_epoch_library(library_path) if library_path else None
     k = 0
     while not stop.is_set():
-        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset):
+        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain):
             while not stop.is_set():
                 try:
                     out.put(batch, timeout=0.5)
@@ -70,11 +73,11 @@ class TrainingLoader:
     """The infinite training stream (module docstring). Use as a context manager, then iterate."""
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
-                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated"):
+                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated", domain=None):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
         self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder
-        self.prior, self.preset = prior, preset
+        self.prior, self.preset, self.domain = prior, preset, domain
         self._procs, self._queue, self._stop = [], None, None
 
     def __enter__(self):
@@ -83,7 +86,8 @@ class TrainingLoader:
             self._queue, self._stop = ctx.Queue(self.prefetch), ctx.Event()
             self._procs = [ctx.Process(target=_worker, daemon=True,
                                        args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
-                                             self.ladder, self.prior, self.preset, self._queue, self._stop))
+                                             self.ladder, self.prior, self.preset, self.domain, self._queue,
+                                             self._stop))
                            for w in range(self.n_workers)]
             for p in self._procs:
                 p.start()
@@ -113,7 +117,7 @@ class TrainingLoader:
         k = 0
         while True:
             yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.ladder,
-                                  self.prior, self.preset)
+                                  self.prior, self.preset, self.domain)
             k += 1
 
 
