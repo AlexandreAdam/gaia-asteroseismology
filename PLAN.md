@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** submit `prior-shape-v0` (study 29, the training prior's edges), then `m10-heldout-v1` drawn with the prior it chooses; fetch `drift-information-v0` (study 28); M10.4h (1/3 done: the likelihood, the prior and the weights; next the outlier EM's accuracy and the drift's M-step); then E4 on the one-mode slice (score network, cosine SDE, first order, band ratios inferred; 12 loader workers). Done today: M10.4a–f, M10.4i, studies 24 (v1), 26 and 27; built: studies 28, 29.
+- **Next task:** build the super-Gaussian training prior (A28: p = 4; Q's coordinate log₁₀(Q − ½) done, core from Q = 1; A's coordinate log₁₀(A/(1 − A/A_max)), A_max to choose), then `m10-heldout-v1` drawn with it; fetch `drift-information-v0` (study 28); M10.4h (1/3 done: the likelihood, the prior and the weights; next the outlier EM's accuracy and the drift's M-step); then E4 on the one-mode slice (score network, cosine SDE, first order, band ratios inferred; 12 loader workers). Done today: M10.4a–f, M10.4i, studies 24 (v1), 26 and 27; built: studies 28, 29.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -564,18 +564,19 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     alone, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
     counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
     M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
-  - [ ] **Study 29, the training prior's edges** (lab notebook A27, built 2026-11-16, run `prior-shape-v0` to submit):
+  - [x] **Study 29, the training prior's edges** (lab notebook A28, built 2026-11-16, run `prior-shape-v0` 2026-11-17; the box fails for narrow posteriors at its walls, both shoulders hold; decided: p = 4, Q's coordinate log₁₀(Q − ½)):
     a box against super-Gaussian shoulders exp(−|φ|^p), p = 8 and 4, on a family whose bounded coordinate is a Gaussian
     likelihood times the prior (`amortized.prior_shapes`, exact targets); 6 A100 tasks ≤ 1 h; density error,
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
-  - [ ] **The sample and the signal model on real variability** (lab notebook A28, raised 2026-11-16; before DR4):
+  - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper limit put at φ = +∞ by log₁₀(A/(1 − A/A_max)) (A_max = 1 or 0.5, to choose); `exact.log_prior` and the model book's B9 follow; then `m10-heldout-v1` is drawn from it.
+  - [ ] **The sample and the signal model on real variability** (lab notebook A29, raised 2026-11-16; before DR4):
     (a) the purity of a preselected luminous-giant sample from Gaia DR3's long-period variables and epoch photometry
     (needs M8.0's reader): the share of long secondary periods, binaries, Miras and semiregulars by luminosity and colour;
     (b) the template's flexibility by a study-07-style misspecification study: long-secondary-period component, dipole
     modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
     statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
     wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
-  - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A28, "Why not amortize everything?"): on the
+  - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A29, "Why not amortize everything?"): on the
     benchmark's Λ-free targets (study 24's harness, RK4 densities), the score network on the cosine SDE against flow
     matching on the straight path and a normalizing flow (neural spline; to build), at equal parameters and steps:
     density error, efficiency, k̂, cost. Picks the best architecture for each design, so that E6's comparison is of designs,
@@ -588,7 +589,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     drift learned from the data beside Λ (A27): from the robust start, the EM over the instrument on a subsample of
     giants and the exact solve on simulated quiet stars (with A27's selection, its bias measured), d̂ against the truth
     and its effect on Λ; and the network's posteriors with the drift left uncorrected.
-    **The ablation, "why not amortize everything"** (A28): on the same surveys, a second arm with the population
+    **The ablation, "why not amortize everything"** (A29): on the same surveys, a second arm with the population
     amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
     a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
     and cost under the right and a misspecified population family, and under selection.
@@ -822,6 +823,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | Planned: the ablation "why not amortize everything" (A28): study 30 (the heads' families on Λ-free benchmarks: score network, flow matching on the straight path, a normalizing flow) and a second arm of E6 (A18's Λ-conditioned design against ours, same encoder, simulations and budget). A27 records why the head infers the band ratios (no Woodbury, no conjugate prior; quadrature 10–25× the cost; prior draws wasteful on bright stars). A28's duplicated block (one section repeated, two multiply-defined labels since 2026-11-14) removed | (this commit) |
 | 2026-11-16 | M10.4h (1/3): `amortized.exact`: the exact likelihood at the head's draws (θ, r), batched over stars (`vmap`) and draws (`lax.map` in chunks) on `batched_evidence`'s packing, the nested template's kernel with the star's own band ratios, every object nuisance integrated, the outlier mixture by EM (equal to `StarData.loglike` to 1e-6 nat, tested); the training prior's density in (θ, r) with each star's ratio prior (normalized, tested); `importance_log_weights`, `assemble`, and `check` (draws and density from the same flow, RK4 at 128 by default: weights, ε, k̂ per star). The residual drift (10⁻⁴) is not modelled. Next: the outlier EM's accuracy, the drift's M-step | (this commit) |
 | 2026-11-16 | Recorded (A28, three open questions; plan item before DR4): how pure a preselected red-giant sample is (long secondary periods the largest contaminant; binaries, Miras, semiregulars; fractions to measure on Gaia DR3's long-period variables); how flexible the template must be (a long-secondary-period term, dipole modes, free granulation, a coherent component; by a misspecification study); how uncertain the band ratios are (extinction leaves relative amplitudes unchanged; TiO below ~3800 K; scatter by T_eff; the reference likelihood stays exact at each draw) | (this commit) |
+| 2026-11-17 | Study 29 run (`prior-shape-v0`) and written up as its own chapter, A28 (open questions renumbered A29): in the median the box, p = 8 and p = 4 are alike (efficiency ≥ 0.99), but for narrow posteriors at the box's walls its efficiency falls to 0.34, k̂ to 0.88 and up to 14 % of samples land outside; both super-Gaussians stay ≥ 0.96 everywhere. Worst-case numbers added (`psh…Min/Max`). Decided: p = 4 (worst k̂ 0.35, below 0.5 everywhere); physical limits never crossed, the coordinates affine in the logarithm except near one (A28, "The reparametrization": the constraints, the maps, figures a03–a04 of the prior's regions): Q's coordinate becomes log₁₀(Q − ½), core from Q = 1 (`amortized.parameters`, test); A's becomes log₁₀(A/(1 − A/A_max)), A_max open (a cap in log A would be a wall at φ ≈ 1.2); model book B9 updated | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

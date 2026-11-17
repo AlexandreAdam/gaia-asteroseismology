@@ -1,0 +1,173 @@
+\chapter{Study 29: the training prior's edges}\label{ch:a28_prior_shape}
+
+\section{Purpose}\label{sec:a28_purpose}
+\emph{2026-11-16.} The amplitude, frequency and coherence have box priors in the head's coordinates: $\theta$ log-uniform,
+$\phi\in[-1,1]$. A diffusion on $\mathbb R^d$ can only approximate the walls (its density leaks past them, its score blows
+up at them), and faint stars press against the lower amplitude wall: their posterior is the box. Pushing the walls to
+infinity by a change of variables (the probit, or a mirror map, which for independent boxes is the same kind of
+coordinatewise transform) would bend populations that are Gaussian in $\log\theta$, and with them the guidance term
+$\nabla\log r_\Lambda$, whose quality sets the cost of the catalogue under the fitted population: near-linear in affine
+coordinates, nonlinear after the map. The alternative keeps the coordinates affine and removes the walls from the prior
+itself, which is ours to choose (it must only contain every population): a super-Gaussian $\pi_p(\phi)\propto
+e^{-|\phi|^p}$, a flat core with smooth shoulders. Study 29 (\texttt{prior-shape-v0}, \code{amortized.\allowbreak{}prior\_shapes})
+trains the chosen head on a family whose bounded coordinate is a Gaussian likelihood times the prior (widths from
+$10^{-2}$ to 3, the widest being a faint star; centres up to three widths past the wall), for the box and for $p=8$ and
+4, two seeds each, and measures the density error, the importance efficiency and $\hat k$ with RK4 at 128 steps, and the
+box's mass past its walls. If the shoulders help, the training prior's box becomes a super-Gaussian (the simulator then
+draws a little beyond today's ranges; $Q\ge\tfrac12$ stays a hard limit far in the shoulder).
+
+\section{What we did}\label{sec:a28_method}
+\emph{2026-11-17.} On the cluster's A100s, one array of six runs: the box, $p=8$ and $p=4$, two seeds each, the chosen
+head (score network, cosine SDE, $\sigma(\epsilon)=10^{-5}$, width 512, first order), $2\times10^5$ steps with fresh
+conditions and exact draws every step. Each run is evaluated at 30 conditions: six likelihood widths $s_0$ from
+$10^{-2}$ to 3, against five centres (at the wall $m_0=-1$, inside at $-0.9$, $-0.5$, $0$, and $2s_0$ past the wall, at
+most $0.3$). The script is \code{studies/29\_prior\_shape.py}; the numbers below are RK4 at 128 steps after $2\times10^5$
+steps (Heun at 32 gives the same picture).
+
+\section{Results}\label{sec:a28_results}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{a01_prior_shape_efficiency.pdf}
+\caption{At the wall ($m_0=-1$), against the likelihood's width: the importance efficiency (left) and the density
+error, the spread of $\log q-\log p$ at exact points (right), for each prior; dashed, the second seed.}
+\label{fig:a28_prior_efficiency}
+\end{figure}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{a02_prior_shape_box.pdf}
+\caption{At the wall: the box's share of samples past its wall (left), and Pareto $\hat k$ for each prior (right; dotted,
+0.7).}
+\label{fig:a28_prior_box}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & box & $e^{-|\phi|^8}$ & $e^{-|\phi|^4}$ \\
+\midrule
+efficiency, median over conditions & \pshBoxEff & \pshSoftEightEff & \pshSoftFourEff \\
+efficiency, worst condition & \pshBoxEffMin & \pshSoftEightEffMin & \pshSoftFourEffMin \\
+$\hat k$, median & \pshBoxKHat & \pshSoftEightKHat & \pshSoftFourKHat \\
+$\hat k$, worst & \pshBoxKHatMax & \pshSoftEightKHatMax & \pshSoftFourKHatMax \\
+density error [nat], median & \pshBoxDensity & \pshSoftEightDensity & \pshSoftFourDensity \\
+density error [nat], worst & \pshBoxDensityMax & \pshSoftEightDensityMax & \pshSoftFourDensityMax \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+In the median the three priors are alike (efficiency $\ge\pshSoftFourEff$). The box fails where the median does not
+look: narrow posteriors at or past its wall (Figure~\ref{fig:a28_prior_efficiency}). At $s_0=10^{-2}$ its efficiency
+falls to about $0.66$ at the wall and to \pshBoxEffMin\ two widths past it, its density error reaches
+\pshBoxDensityMax\ nat, and up to \pshBoxOutsideMax\,\% of its samples land outside the box
+(Figure~\ref{fig:a28_prior_box}); $\hat k$ reaches \pshBoxKHatMax, past the 0.7 at which importance sampling is no longer
+trusted. Wide posteriors are fine for every prior, the faint star whose posterior is the prior itself included
+(efficiency \pshBoxEffFaint\ for the box): the box's walls hurt only where the likelihood is sharp against them. Both
+super-Gaussians stay at efficiency $\ge\pshSoftEightEffMin$ in every condition and for both seeds, with a density error
+about three times smaller at $s_0=10^{-2}$; between $p=8$ and $p=4$ the differences are within the seeds' spread.
+(For the super-Gaussians, ``past the wall'' is not a failure: their prior has mass there.)
+
+\section{Discussion}\label{sec:a28_discussion}
+The failing case is a bright star whose parameter lies near the end of its range: a well-measured amplitude, frequency or
+coherence at the edge of the population, where a box makes the head learn a cliff. A smooth shoulder removes the cliff
+at no cost elsewhere, and keeps the coordinates affine, so the guidance term is untouched. Between the two exponents,
+$p=8$ keeps the core flatter (the prior within $|\phi|\le0.8$ varies by less than $0.17$ nat, against $0.41$ for $p=4$),
+nearer the log-uniform prior the ranges were chosen for; $p=4$ is the smoother, and it is the one whose worst $\hat k$
+(\pshSoftFourKHatMax, against \pshSoftEightKHatMax\ for $p=8$) stays below 0.5, where the weights keep a finite variance,
+in every condition and for both seeds. Its shoulder carries about 3.5\,\% of the prior past each wall, reaching about
+half a range beyond it.
+
+A shoulder puts training draws past the walls, which is harmless only where the values past them are physical: the
+next section is the reparametrization that makes sure of it.
+
+\section{The reparametrization: affine where possible, physical everywhere}\label{sec:a28_map}
+\emph{2026-11-17.}
+
+\paragraph{The constraints.} The map $\phi=T(\theta)$ and the training prior $\pi(\phi)$ are chosen together, under four
+constraints:
+\begin{enumerate}[leftmargin=*, itemsep=1pt, label=(C\arabic*)]
+\item \textbf{Affine wherever it can be.} $\phi=(\log_{10}x-m)/h$ for the amplitude, the frequency and the coherence: a
+  population log-normal in $x$ is Gaussian in $\phi$, and the population term the catalogue adds,
+  $\log r_\Lambda(\phi)=\log p_\Lambda(\phi)-\log\pi(\phi)$, has a quadratic first part; the second is the training prior's,
+  known in closed form ($|\phi|^4$ plus a constant for a super-Gaussian), so a smooth prior adds an exact polynomial to
+  the guidance, not an approximation. A probit or mirror map at every wall would make $\log p_\Lambda$ itself
+  non-quadratic everywhere near the walls.
+\item \textbf{Physical everywhere.} Every $\phi\in\mathbb R^d$ maps to a physical $\theta$: the simulator never draws an
+  unphysical star, and no draw of the head is one. A limit that is physical is put at $\phi=\pm\infty$ by the map; a
+  limit that is only our range's edge is not a limit.
+\item \textbf{No wall in $\phi$} where a narrow posterior can press against it: the result of this study.
+\item \textbf{No pile-up.} The prior's mass past the core is spread at a density per dex comparable to the core's, not
+  crowded against a limit where no posterior can tell the values apart.
+\end{enumerate}
+(C1) and (C2) conflict only near a physical limit, and the map departs from affine only there.
+
+\paragraph{The maps.} For a parameter $x$ with a physical lower limit $x_{\min}$ (the quality factor, $Q\ge\tfrac12$, the
+critically damped oscillator), and for one with a physical upper limit $x_{\max}$ (the amplitude, below),
+\begin{align}
+u&=\log_{10}(x-x_{\min}), & x&=x_{\min}+10^{u}, & \frac{\partial u}{\partial x}&=\frac{1}{(x-x_{\min})\ln10},
+\label{eq:a28_lower}\\
+u&=\log_{10}\frac{x}{1-x/x_{\max}}, & x&=\frac{10^{u}}{1+10^{u}/x_{\max}}, &
+\frac{\partial u}{\partial x}&=\frac{1}{x\,(1-x/x_{\max})\ln10},\label{eq:a28_upper}
+\end{align}
+and $\phi=(u-m)/h$, with $m$, $h$ the centre and half-width of the core's range in $u$. Both send the limit to infinity
+and are $\log_{10}x$ far from it; their departure from the affine map, in dex and then in $\phi$,
+\begin{equation}
+\delta(x)=u-\log_{10}x=\log_{10}\Bigl(1-\frac{x_{\min}}{x}\Bigr)\approx-\frac{x_{\min}}{x\ln10},\qquad
+\delta(x)=-\log_{10}\Bigl(1-\frac{x}{x_{\max}}\Bigr)\approx\frac{x}{x_{\max}\ln10},
+\end{equation}
+falls off as the distance to the limit: for $Q$ it is $0.30$ dex ($0.14$ in $\phi$) at $Q=1$, $0.046$ dex ($0.021$) at
+$Q=5$, $0.004$ dex at $Q=50$. The coherence is inferred through $\Gamma=\nu_c/Q$ given $\nu_c$, so its Jacobian is
+$\partial\phi_Q/\partial\Gamma=-Q/\bigl((Q-\tfrac12)\,\Gamma\,h_Q\ln10\bigr)$, still triangular. The training prior is
+$\pi(\phi)=\prod_i e^{-|\phi_i|^4}/2\Gamma(\tfrac54)$ over $(A,\nu_c,Q)$, and its density in the physical parameters,
+which the exact likelihood's importance weights use, is $\pi(\phi(\theta))\,|\partial\phi/\partial\theta|$.
+
+\paragraph{Where the core starts.} The core's range in $u$ is set by (C4). For $Q$, with $\phi=-1$ at $Q-\tfrac12=0.05$
+the 3.4\,\% of the prior below the core is crowded into $\tfrac12<Q<0.55$, a peak 4.5 times the core's density per dex;
+with $\phi=-1$ at $Q=1$ ($Q-\tfrac12=\tfrac12$) it spreads over $\tfrac12<Q<1$ at no more than the core's density, and
+$h_Q=2.15$ dex, as before. Under today's log-uniform $Q$ the same coordinate has no wall at all: the density in $u$ is
+$\propto1-\tfrac1{2Q}$, a smooth tail toward $-\infty$, about 7\,\% of the prior below $\phi=-1$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{a03_prior_ranges.pdf}
+\caption{The training prior per dex of $A$, $P$ and $Q$: today's box, and $e^{-|\phi|^4}$ (green) in the coordinates of
+this section; dotted, the shoulder in the plain logarithm, which crosses the physical limits (grey). Past DR4's baseline
+(light grey), periods are physical but unidentifiable.}
+\label{fig:a28_ranges}
+\end{figure}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{a04_prior_ranges_2d.pdf}
+\caption{The new prior in the $(P,Q)$ and $(P,A)$ planes: its log density relative to the core at $-1$, $-3$, $-10$
+(green), today's box (dashed), the physical limits (grey).}
+\label{fig:a28_ranges_2d}
+\end{figure}
+
+\paragraph{The six walls} (Figures~\ref{fig:a28_ranges} and~\ref{fig:a28_ranges_2d}):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item $Q$'s lower wall is the physical limit itself: a shoulder in $\log_{10}Q$ would draw $Q$ down to about $0.04$. The
+  map~\eqref{eq:a28_lower} with $x_{\min}=\tfrac12$ (built, \code{amortized.parameters}).
+\item $A$'s upper wall (rms 0.3 in relative flux): a shoulder in $\log_{10}A$ reaches rms 1.4 at $\phi=1.3$ and 4 at
+  $\phi=1.5$. Cutting it at a physical cap is not ``far in the tail'', as first written here: a cap at rms 1 lies at
+  $\phi\approx1.2$, where the prior is still a tenth of the core's, a wall. The map~\eqref{eq:a28_upper} instead, with
+  $x_{\max}=A_{\max}$; its departure from affine at the core's edge, $A=0.3$, is $0.07$ in $\phi$ for $A_{\max}=1$ and
+  $0.18$ for $A_{\max}=0.5$, and below $0.02$ for $A\le0.1$. The cap is to choose: a Gaussian signal of rms $A$ in
+  relative flux makes a share $\Phi(-1/A)$ of the fluxes negative, $4\times10^{-4}$ at $A=0.3$, $0.02$ at $0.5$, $0.16$
+  at 1.
+\item The other four (the lower amplitude, the two periods, $Q$'s upper wall) are ranges we chose; values past them are
+  physical (periods past DR4's baseline are only unidentifiable), and the plain shoulder stays.
+\end{itemize}
+The simulator, the exact likelihood's prior (\code{amortized.exact.log\_prior}) and the model book's training prior
+(Chapter~\ref{M-ch:b9_training}) follow.
+
+\section{Decision}\label{sec:a28_decision}
+\begin{decision}{the training prior's edges (2026-11-17, accepted; $A_{\max}$ open)}
+The box is not kept: for narrow posteriors at its walls the head's efficiency falls to \pshBoxEffMin\ and $\hat k$ to
+\pshBoxKHatMax. The training prior of $(A,\nu_c,Q)$ becomes a super-Gaussian $e^{-|\phi|^4}$ in the head's coordinates
+($p=4$: the lowest $\hat k$, below 0.5 everywhere). The coordinates stay affine in the logarithm except near a physical
+limit, which the map puts at infinity (Section~\ref{sec:a28_map}): $Q\ge\tfrac12$ by $\log_{10}(Q-\tfrac12)$, the core
+starting at $Q=1$ (built 2026-11-17, \code{amortized.parameters}); $A\le A_{\max}$ by $\log_{10}(A/(1-A/A_{\max}))$, the
+cap to choose (1 or 0.5). \texttt{m10-heldout-v1} is drawn from the new prior.
+\emph{Why:} the box's walls are the head's one failure in study 29, and a smooth prior is ours to choose, while a change of
+variables at every wall would bend the populations and the guidance term; the walls that are physical get the change of
+variables, each in one coordinate, and nothing else does.
+\end{decision}

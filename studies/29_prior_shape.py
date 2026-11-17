@@ -1,5 +1,5 @@
 """
-Study 29: does a smooth training prior serve the score head better than a box at the edges? (M10.4; lab notebook A27,
+Study 29: does a smooth training prior serve the score head better than a box at the edges? (M10.4; lab notebook A28,
 "Study 29".)
 
 The amplitude, frequency and coherence have box priors in the head's coordinates (log-uniform θ, φ ∈ [−1, 1]); faint
@@ -111,6 +111,11 @@ def summarize(rows) -> dict:
                       for name in ("efficiency", "density_error", "k_hat", "outside")}
         out[shape]["efficiency_wall"] = float(np.median([np.median(at(r, f"efficiency_{tag}", 0)[0]) for r in group]))
         out[shape]["efficiency_faint"] = float(np.median([at(r, f"efficiency_{tag}", 3)[0][-1] for r in group]))
+        # the worst condition over seeds: the medians hide a failure confined to narrow posteriors at the wall
+        out[shape]["efficiency_min"] = float(min(np.min(r[f"efficiency_{tag}"]) for r in group))
+        out[shape]["k_hat_max"] = float(max(np.max(r[f"k_hat_{tag}"]) for r in group))
+        out[shape]["density_error_max"] = float(max(np.max(r[f"density_error_{tag}"]) for r in group))
+        out[shape]["outside_max"] = float(max(np.max(r[f"outside_{tag}"]) for r in group))
     return out
 
 
@@ -165,9 +170,11 @@ def numbers(summary) -> dict:
         t = tag[shape]
         num.update({f"psh{t}Eff": f"{e['efficiency']:.2f}", f"psh{t}EffWall": f"{e['efficiency_wall']:.2f}",
                     f"psh{t}EffFaint": f"{e['efficiency_faint']:.2f}", f"psh{t}Density": f"{e['density_error']:.2f}",
-                    f"psh{t}KHat": f"{e['k_hat']:.2f}"})
+                    f"psh{t}KHat": f"{e['k_hat']:.2f}", f"psh{t}EffMin": f"{e['efficiency_min']:.2f}",
+                    f"psh{t}KHatMax": f"{e['k_hat_max']:.2f}", f"psh{t}DensityMax": f"{e['density_error_max']:.2f}"})
     if "box" in summary:
         num["pshBoxOutside"] = f"{100 * summary['box']['outside']:.1f}"
+        num["pshBoxOutsideMax"] = f"{100 * summary['box']['outside_max']:.0f}"
     return num
 
 
@@ -177,12 +184,145 @@ def figures(summary_dir, write_numbers: bool = True):
     for shape, e in summary.items():
         print(f"{shape:6s} efficiency {e['efficiency']:.2f} (at the wall {e['efficiency_wall']:.2f}, faint "
               f"{e['efficiency_faint']:.2f})  density error {e['density_error']:.2f}  k̂ {e['k_hat']:.2f}  past the "
-              f"wall {100 * e['outside']:.1f} %")
+              f"wall {100 * e['outside']:.1f} %;  worst: efficiency {e['efficiency_min']:.2f}, k̂ {e['k_hat_max']:.2f}, density "
+              f"error {e['density_error_max']:.2f}, past the wall {100 * e['outside_max']:.0f} %")
     support = study_support()
     if support is not None:
         support.apply_style()
         figure_efficiency(rows, support)
         figure_box(rows, support)
+        figure_prior_ranges(support)
         if write_numbers:
             support.replace_numbers("psh", numbers(summary))
     return rows
+
+
+# --- The prior's regions in physical units (A28, "The reparametrization"): analytic, no run needed --------------------
+P_SOFT = 4.0                 # the chosen exponent
+A_MAX = 1.0                  # the amplitude's candidate physical cap (rms of the relative flux = the mean flux)
+BASELINE_DAYS = 2000.0       # DR4's baseline, about 5.5 years: longer periods are unidentifiable, not unphysical
+
+
+def _soft(phi):
+    """e^{−|φ|⁴}, normalized over φ."""
+    from math import gamma
+    return np.exp(-np.abs(phi) ** P_SOFT) / (2 * gamma(1 + 1 / P_SOFT))
+
+
+def _range(lo, hi):
+    return (lo + hi) / 2, (hi - lo) / 2
+
+
+def prior_maps():
+    """For A, P and Q: per dex of the physical parameter (on a grid of log₁₀ x), the box's density and the
+    super-Gaussian's under each coordinate; the physical limits; and the 2-D log densities. Returns a dict."""
+    from gaia_asteroseismology.amortized.parameters import Q_CORE_OFFSET, Q_LIMIT
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    prior = TemplatePrior()
+    a_lo, a_hi = np.log10(prior.amplitude_range)
+    p_lo, p_hi = np.log10(prior.period_range)
+    q_lo, q_hi = np.log10(prior.q_range)
+    out = {}
+    # amplitude: log₁₀ A (the plain shoulder) and log₁₀(A / (1 − A/A_max)) (the cap at +∞)
+    la = np.linspace(-7.0, 0.0 - 1e-6, 4000)
+    a = 10 ** la
+    m, h = _range(a_lo, a_hi)
+    plain = _soft((la - m) / h) / h
+    ua = np.log10(a / (1 - a / A_MAX))
+    m2, h2 = _range(np.log10(10 ** a_lo / (1 - 10 ** a_lo / A_MAX)), np.log10(10 ** a_hi / (1 - 10 ** a_hi / A_MAX)))
+    capped = _soft((ua - m2) / h2) / h2 / (1 - a / A_MAX)
+    box = np.where((la >= a_lo) & (la <= a_hi), 1 / (a_hi - a_lo), 0.0)
+    out["amplitude"] = {"x": la, "box": box, "plain": plain, "mapped": capped, "range": (a_lo, a_hi)}
+    # period: log₁₀ P (the frequency's coordinate, mirrored)
+    lp = np.linspace(-1.5, 4.5, 4000)
+    m, h = _range(p_lo, p_hi)
+    out["period"] = {"x": lp, "box": np.where((lp >= p_lo) & (lp <= p_hi), 1 / (p_hi - p_lo), 0.0),
+                     "plain": _soft((lp - m) / h) / h, "mapped": None, "range": (p_lo, p_hi)}
+    # Q: log₁₀ Q (the plain shoulder, which crosses ½) and log₁₀(Q − ½) (½ at −∞)
+    lq = np.linspace(np.log10(Q_LIMIT) + 1e-9, 6.5, 6000)
+    qv = 10 ** lq
+    plain_full = np.linspace(-2.5, 6.5, 6000)
+    m, h = _range(q_lo, q_hi)
+    m2, h2 = _range(np.log10(max(10 ** q_lo - Q_LIMIT, Q_CORE_OFFSET)), np.log10(10 ** q_hi - Q_LIMIT))
+    mapped = _soft((np.log10(qv - Q_LIMIT) - m2) / h2) / h2 * qv / (qv - Q_LIMIT)
+    out["quality"] = {"x": lq, "box": np.where(lq <= q_hi, 1 / (q_hi - q_lo), 0.0), "mapped": mapped,
+                      "plain_x": plain_full, "plain": _soft((plain_full - m) / h) / h, "range": (q_lo, q_hi)}
+    out["limits"] = {"q": np.log10(Q_LIMIT), "a": np.log10(A_MAX), "p": np.log10(BASELINE_DAYS)}
+    return out
+
+
+def figure_prior_ranges(support):
+    """a03: the three 1-D priors per dex, box against e^{−|φ|⁴}, with the physical limits; a04: the 2-D (P, Q) and
+    (P, A) planes, the box's rectangle and the new prior's contours."""
+    import matplotlib.pyplot as plt
+    maps = prior_maps()
+    lim = maps["limits"]
+    box_c, new_c, plain_c = support.COLORS[5], support.COLORS[1], support.COLORS[3]
+    bad = dict(color="0.6", alpha=0.35, lw=0)
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 3, figsize=(18, 5.5))
+        panels = (("amplitude", r"$\log_{10}A$ (relative flux rms)"), ("period", r"$\log_{10}P$ [d]"),
+                  ("quality", r"$\log_{10}Q$"))
+        for ax, (key, label) in zip(axes, panels, strict=True):
+            d = maps[key]
+            ax.plot(d["x"], d["box"], color=box_c, lw=3, label="box (today)")
+            if key == "quality":
+                ax.plot(d["plain_x"], d["plain"], color=plain_c, lw=2.5, ls=":", label=r"shoulder in $\log Q$")
+                ax.plot(d["x"], d["mapped"], color=new_c, lw=3, label=r"shoulder in $\log(Q-\frac12)$")
+                ax.axvspan(-2.5, lim["q"], **bad)
+                ax.text(lim["q"] - 0.1, 0.02, r"$Q<\frac12$", ha="right", fontsize=16)
+                ax.set_xlim(-2.5, 6.5)
+            elif key == "amplitude":
+                ax.plot(d["x"], d["plain"], color=plain_c, lw=2.5, ls=":", label=r"shoulder in $\log A$")
+                ax.plot(d["x"], d["mapped"], color=new_c, lw=3, label=r"cap at $A=1$")
+                ax.axvspan(lim["a"], 1.5, **bad)
+                plain_x = np.linspace(0.0, 1.5, 200)
+                m, h = _range(*d["range"])
+                ax.plot(plain_x, _soft((plain_x - m) / h) / h, color=plain_c, lw=2.5, ls=":")
+                ax.text(lim["a"] + 0.1, 0.02, r"$A>1$", fontsize=16)
+                ax.set_xlim(-7.0, 1.5)
+            else:
+                ax.plot(d["x"], d["plain"], color=new_c, lw=3, label=r"$e^{-|\phi|^4}$")
+                ax.axvspan(lim["p"], 4.5, color="0.85", alpha=0.5, lw=0)
+                ax.text(lim["p"] + 0.05, 0.02, "past the\nbaseline", fontsize=14)
+                ax.set_xlim(-1.5, 4.5)
+            ax.set(xlabel=label, ylim=(0, None))
+            ax.legend(frameon=False, loc="upper left", fontsize=13)
+        axes[0].set_ylabel("prior density per dex")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "a03_prior_ranges.pdf")
+        plt.close(fig)
+
+        # 2-D: the new prior's log density relative to its core, in (P, Q) and (P, A)
+        fig, axes = plt.subplots(1, 2, figsize=(15, 6.5))
+        mp, mq, ma = maps["period"], maps["quality"], maps["amplitude"]
+        levels = [-10, -3, -1]
+        for ax, (y, dens, rng, ylabel) in zip(axes, (
+                (mq["x"], mq["mapped"], mq["range"], r"$\log_{10}Q$"),
+                (ma["x"], ma["mapped"], ma["range"], r"$\log_{10}A$")), strict=True):
+            sub = slice(None, None, 10)
+            ly = np.log(np.maximum(dens[sub], 1e-300)) - np.log(dens.max())
+            lx = np.log(np.maximum(mp["plain"][::10], 1e-300)) - np.log(mp["plain"].max())
+            z = lx[None, :] + ly[:, None]
+            cs = ax.contourf(mp["x"][::10], y[sub], z, levels=[-10, -3, -1, 0.01],
+                             colors=[new_c], alpha=None)
+            for coll, alpha in zip(cs.collections if hasattr(cs, "collections") else [cs], [0.15], strict=False):
+                coll.set_alpha(alpha)
+            ax.contour(mp["x"][::10], y[sub], z, levels=levels, colors=[new_c], linewidths=2, linestyles="solid")
+            p_lo, p_hi = mp["range"]
+            ax.add_patch(plt.Rectangle((p_lo, rng[0]), p_hi - p_lo, rng[1] - rng[0], fill=False, ec=box_c, lw=3,
+                                       ls="--"))
+            ax.axvspan(lim["p"], 4.5, color="0.85", alpha=0.5, lw=0)
+            ax.set(xlabel=r"$\log_{10}P$ [d]", ylabel=ylabel, xlim=(-1.5, 4.5))
+        axes[0].axhspan(-2.5, lim["q"], **bad)
+        axes[0].set_ylim(-1.0, 6.5)
+        axes[0].text(-1.3, lim["q"] - 0.35, r"$Q<\frac12$", fontsize=16)
+        axes[1].axhspan(lim["a"], 1.5, **bad)
+        axes[1].set_ylim(-7.5, 0.6)
+        axes[1].text(-1.3, lim["a"] + 0.15, r"$A>1$", fontsize=16)
+        axes[0].plot([], [], color=box_c, lw=3, ls="--", label="box (today)")
+        axes[0].plot([], [], color=new_c, lw=2, label=r"$e^{-|\phi|^4}$: $\Delta\log\pi=-1,-3,-10$")
+        axes[0].legend(frameon=False, loc="upper right", fontsize=13)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "a04_prior_ranges_2d.pdf")
+        plt.close(fig)

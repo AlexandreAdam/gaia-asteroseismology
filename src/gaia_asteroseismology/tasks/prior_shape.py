@@ -1,4 +1,4 @@
-"""The training prior's shape at its edges, as tasks: a box against super-Gaussian shoulders (study 29; lab notebook A27).
+"""The training prior's shape at its edges, as tasks: a box against super-Gaussian shoulders (study 29; lab notebook A28).
 
 * ``prior-shape-run --steps N --checkpoints a,b,…``: index i trains configuration i of ``prior_shape_grid`` (the prior
   of the bounded coordinate, "box", "soft8" or "soft4", × seeds 0 and 1; the chosen head: score network, cosine SDE,
@@ -19,7 +19,7 @@ code                math        meaning
 ``steps``           —           training steps
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A27, "Study 29".
+Reference: the lab notebook (notes/lab_notebook), Chapter A28, "Study 29".
 """
 from __future__ import annotations
 

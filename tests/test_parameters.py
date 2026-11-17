@@ -34,8 +34,10 @@ def test_log_uniform_parameters_map_onto_minus_one_to_one():
     space = ParameterSpace.from_prior(TEMPLATE)
     phi = np.asarray(space.forward(prior_theta(5000)))
     for i, n in enumerate(space.names):
-        if n not in ("shape", "ratio_bp", "ratio_rp"):
+        if n not in ("shape", "ratio_bp", "ratio_rp", "linewidth"):
             assert -1 - 1e-9 <= phi[:, i].min() and phi[:, i].max() <= 1 + 1e-9, n
+    q = phi[:, space.names.index("linewidth")]               # Q's upper wall at 1; below −1 only Q < 1 (~7 %)
+    assert q.max() <= 1 + 1e-9 and 0.05 < np.mean(q < -1) < 0.09
     assert 0.5 < phi[:, space.names.index("shape")].std() < 1.5
     for n in ("ratio_bp", "ratio_rp"):                       # the prior at 4000 K is N(0, 1) in φ
         r = phi[:, space.names.index(n)]
@@ -78,3 +80,18 @@ def test_bad_parameter_choices_are_refused():
         HeadConfig(parameters=("amplitude", "linewidth"))
     with pytest.raises(ValueError):
         ParameterSpace.from_prior(("amplitude", "numax"))
+
+
+def test_no_coordinate_reaches_past_the_quality_factors_physical_limit():
+    """Q = ½ is at φ = −∞ (A28): every φ, however far into a smooth prior's shoulder, maps to Q ≥ ½, and Q ≫ ½ keeps
+    the log-uniform coordinate's scale."""
+    from gaia_asteroseismology.amortized.parameters import Q_LIMIT
+    space = ParameterSpace.from_prior(ONE_MODE)
+    i = space.names.index("linewidth")
+    phi = np.zeros((7, space.dim))
+    phi[:, i] = [-30.0, -5.0, -2.0, -1.0, 0.0, 1.0, 3.0]
+    out = space.inverse(jnp.asarray(phi))
+    q = np.asarray(out["frequency"] / out["linewidth"])
+    assert np.all(q >= Q_LIMIT) and np.all(np.diff(q) >= 0) and np.all(np.diff(q[2:]) > 0)   # ½ itself: rounding
+    np.testing.assert_allclose(q[3], 1.0, rtol=1e-9)                        # the core's lower end
+    np.testing.assert_allclose(q[5], TemplatePrior().q_range[1], rtol=1e-9)  # the upper wall unchanged

@@ -5,7 +5,7 @@ training prior so that the prior is of order one in every coordinate:
 
     amplitude   φ = (log₁₀ A − m_A) / h_A                     (log-uniform A: φ uniform on [−1, 1])
     frequency   φ = (log₁₀ ν_c − m_ν) / h_ν
-    linewidth   φ = (log₁₀ Q − m_Q) / h_Q,  Q = ν_c / Γ       (the coherence, not Γ itself)
+    linewidth   φ = (log₁₀(Q − ½) − m_Q) / h_Q,  Q = ν_c / Γ  (the coherence, not Γ itself; Q = ½ at φ = −∞)
     shape       φ = logit(s) / κ,  κ = 1.8                    (uniform s: φ ≈ unit logistic)
     dnu_factor  φ = (log₁₀ c − μ_c) / (3 s_c)
     ratio_bp    φ = (ln r_BP − ln r_BP^law(T_eff)) / s_r                (the band ratios, lab notebook A27: standardized
@@ -16,7 +16,11 @@ reference distribution: a fresh head is already exact in the ratios, and the net
 the prior (for most stars, nothing). The centre depends on the star's T_eff (the context; 4000 K when it is missing);
 the scale does not, so the Jacobian is unchanged by it.
 
-with m, h the centre and half-width of each log-uniform range. The map is triangular (Q uses ν_c), so
+with m, h the centre and half-width of each log-uniform range. Q ≥ ½ is a physical limit (the critically damped
+oscillator), not a range we chose: its coordinate puts it at −∞, so that no φ, and no smooth training prior's shoulder,
+reaches past it (lab notebook A28). For Q ≫ ½ the coordinate is log₁₀ Q; Q's range in φ is [Q_lo, Q_hi] with
+Q_lo − ½ at least ½ (Q = 1 at φ = −1, so that a smooth prior's lower shoulder spreads over ½ < Q < 1 rather than piling
+up at ½). A log-uniform Q has in it the density ∝ 1 − ½/Q: a smooth tail toward −∞, no wall. The map is triangular (Q uses ν_c), so
 
     log |∂φ/∂θ| = Σ_i log |∂φ_i/∂θ_i|,
 
@@ -34,10 +38,12 @@ code                math        meaning
 ``centres``         m           centre of each coordinate before scaling
 ``scales``          h           half-width (scale) of each coordinate
 ``teff``            T_eff       the star's temperature, which centres its band ratios' coordinates [K]
+``Q_LIMIT``         ½           the quality factor's physical lower limit
+``Q_CORE_OFFSET``   —           Q − ½ at φ = −1 when the prior's range reaches ½
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
-Chapter A19.
+Chapters A19 and A28.
 """
 from __future__ import annotations
 
@@ -57,6 +63,8 @@ RATIOS = ("ratio_bp", "ratio_rp")
 ONE_MODE = ONE_MODE_SIGNAL + RATIOS
 RATIO_REFERENCE_TEFF = 4000.0           # the ratios' centre when a star's T_eff is missing
 TEMPLATE = PARAMS
+Q_LIMIT = 0.5                           # the quality factor's physical limit, at φ = −∞
+Q_CORE_OFFSET = 0.5                     # Q − ½ at φ = −1 (Q = 1) when the prior's range starts at the limit
 
 
 def ln_ratio_law(teff):
@@ -86,7 +94,8 @@ class ParameterSpace:
         prior = prior or TemplatePrior()
         p_lo, p_hi = prior.period_range
         table = {"amplitude": _log_range(*prior.amplitude_range), "frequency": _log_range(1 / p_hi, 1 / p_lo),
-                 "linewidth": _log_range(*prior.q_range), "shape": (0.0, LOGIT_SCALE),
+                 "linewidth": _log_range(max(prior.q_range[0] - Q_LIMIT, Q_CORE_OFFSET), prior.q_range[1] - Q_LIMIT),
+                 "shape": (0.0, LOGIT_SCALE),
                  "dnu_factor": (prior.log10_dnu_factor[0], 3 * prior.log10_dnu_factor[1])}
         law = np.log(ratio_law(RATIO_REFERENCE_TEFF))
         table.update({"ratio_bp": (float(law[1]), DEFAULT_SCATTER), "ratio_rp": (float(law[2]), DEFAULT_SCATTER)})
@@ -107,8 +116,9 @@ class ParameterSpace:
         out, der = [], []
         for n in self.names:
             if n == "linewidth":
-                out.append(jnp.log10(th["frequency"] / th["linewidth"]))
-                der.append(-1.0 / (th["linewidth"] * ln10))
+                q = th["frequency"] / th["linewidth"]
+                out.append(jnp.log10(q - Q_LIMIT))
+                der.append(-q / ((q - Q_LIMIT) * th["linewidth"] * ln10))
             elif n == "shape":
                 s = jnp.clip(th["shape"], 1e-6, 1 - 1e-6)
                 out.append(jnp.log(s / (1 - s)))
@@ -149,7 +159,7 @@ class ParameterSpace:
         out = {}
         for n in self.names:
             if n == "linewidth":
-                out[n] = 10 ** r["frequency"] / 10 ** r[n]
+                out[n] = 10 ** r["frequency"] / (Q_LIMIT + 10 ** r[n])
             elif n == "shape":
                 out[n] = jax.nn.sigmoid(r[n])
             elif n in RATIOS:

@@ -131,7 +131,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   absolute time is left in the input). On DR4 the drift is learned by EM over the instrument on a random subsample: a
   robust common-mode start, then the stars' posteriors from the network weighted by the exact likelihood, and the drift as
   one Gaussian linear solve given them, jointly with Λ. Blends, outliers and unusable rows stay in the stream (default
-  preset) and in the exact likelihood. Open (A28): the outlier rate and width, which the input cannot carry; a drift
+  preset) and in the exact likelihood. Open (A29): the outlier rate and width, which the input cannot carry; a drift
   depending on G, colour or scan position.
 - 2026-11-16 (A27, "How many stars, and which"): against the giants' own slow variability the loop needs 10⁵–10⁶
   stars (~1 A100-h an iteration with the network and importance sampling at 10⁵, ~200 with the exact pipeline, which
@@ -146,9 +146,14 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   (ln r_BP, ln r_RP) beside θ, so importance sampling stays exact with no integral over r in the likelihood; the exact
   likelihood takes them as arguments; the law's offset and scatter are population-level, calibrated later from the
   pooled ratio posteriors. The M5 grid pipeline keeps the constant for now (quadrature over ln r to follow).
-- 2026-11-16 (planned; A28): the ablation "why not amortize everything": study 30 compares the heads' families on
+- 2026-11-16 (planned; A29): the ablation "why not amortize everything": study 30 compares the heads' families on
   Λ-free benchmarks (score network, straight-path flow matching, a normalizing flow); E6 runs A18's Λ-conditioned design
   (conditioned posterior head + population head) against ours on the same simulated surveys, same encoder and budget.
-- 2026-11-16 (open; A28): the sample's purity (long secondary periods, binaries, Miras in a luminous-giant selection),
+- 2026-11-16 (open; A29): the sample's purity (long secondary periods, binaries, Miras in a luminous-giant selection),
   the template's flexibility (long-secondary-period term, dipole modes, free granulation, coherent component), and a
   ratio scatter depending on T_eff, to settle on Gaia DR3's long-period variables and a misspecification study.
+- 2026-11-17 (accepted; lab notebook A28, study 29; model book B9): the training prior of (A, ν_c, Q) becomes a
+  super-Gaussian e^{−|φ|⁴} in the head's coordinates instead of a box: the box's walls are the head's one failure
+  (efficiency 0.34, k̂ 0.88 for narrow posteriors at a wall); p = 4 keeps k̂ below 0.5 everywhere. Physical limits are
+  never crossed, and the coordinates stay affine in the logarithm except near one: Q's becomes log₁₀(Q − ½) (Q = ½ at
+  φ = −∞, core from Q = 1; built), A's log₁₀(A/(1 − A/A_max)) (A_max open). m10-heldout-v1 is drawn from the new prior.

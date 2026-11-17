@@ -1,4 +1,4 @@
-"""The training prior's shape at its edges: a box against smooth shoulders, for the score head (study 29; lab notebook A27).
+"""The training prior's shape at its edges: a box against smooth shoulders, for the score head (study 29; lab notebook A28).
 
 The amplitude, frequency and coherence have log-uniform training priors: a box φ ∈ [−1, 1] in the head's coordinates,
 with walls a diffusion on ℝᵈ can only approximate (its density leaks past them, its score blows up at them). Faint stars
@@ -30,7 +30,7 @@ code                math        meaning
 ``GRID``            —           the grid of the inverse-CDF draws and the quadrature
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A27, "Study 29"; the model and the code (notes/model),
+Reference: the lab notebook (notes/lab_notebook), Chapter A28, "Study 29"; the model and the code (notes/model),
 Chapter B9, "The training prior".
 """
 from __future__ import annotations
