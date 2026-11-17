@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** submit `m10-heldout-v1` (M10.4i's held-out sets); `drift-information-v0` (study 28) running; then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
+- **Next task:** `m10-heldout-v1` submitted; submit `prior-shape-v0` (study 29, the prior's edges, before E4); `drift-information-v0` (study 28) running; then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -564,6 +564,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     alone, and rejected; the ratio by ν_c, amplitude and colour; then, with DR4's source
     counts, the drift's attainable error by period and colour from quiet stars, giants and both. Prototypes M10.4h's
     M-step. `studies/28_drift_information.py`, figures i01–i02, numbers `dcal…`.
+  - [ ] **Study 29, the training prior's edges** (lab notebook A27, built 2026-11-16, run `prior-shape-v0` to submit):
+    a box against super-Gaussian shoulders exp(−|φ|^p), p = 8 and 4, on a family whose bounded coordinate is a Gaussian
+    likelihood times the prior (`amortized.prior_shapes`, exact targets); 6 A100 tasks ≤ 1 h; density error,
+    efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
   - [ ] M10.6 **The population fit and its debiasing**, as **E6, population inference on simulated surveys**: on a
     toy population first (the debiasing does not depend on the family; M10.1b still open), many simulated surveys of
     10⁵–10⁶ stars with known Λ: the cheap term (reweighting, the reverse estimator) plus the exact likelihood on a random
@@ -798,6 +802,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | M10.4i (3/4): the band ratios join θ (`stream.PARAMS`: A, ν_c, Γ, s, c, r_BP, r_RP, read from each star's truth) and the head's space (`ONE_MODE` = (A, ν_c, Γ) + the ratios, `TEMPLATE` all seven; log₁₀ r centred on the law at 4000 K, scaled by three scatters); `ONE_MODE_SIGNAL` keeps the benchmarks' 3-D heads; held-out sets without ratio columns (v0) read as the old constant (1.4, 0.8); model book B4, B9 | (this commit) |
 | 2026-11-16 | M10.4i (4/4): each held-out shard also writes `instrument.h5` (the drift left in the data on its grid, the shared bad epochs, the preset's instrument settings: `stream.write_instrument`/`read_instrument`); `training-set` defaults to the calibrated preset; study `m10_heldout_v1.py` (the library and the one-mode validation and test sets, 10 shards of 10⁴ each, calibrated; 61 files, ~1 GB on ceph; CPU, ≤ 5.5 CPU-h). M10.4i done | (this commit) |
 | 2026-11-16 | M10.4i, the ratios standardized by each star's own prior: φ_r = (ln r − ln r_law(T_eff)) / s_r, exactly the head's reference N(0, 1), so a fresh head is exact in the ratios and the network learns only what the data add (`ParameterSpace.forward/inverse(…, teff)`, `parameters.ln_ratio_law`, T_eff from the context in `PosteriorModel`; 4000 K when missing); model book B9 | (this commit) |
+| 2026-11-16 | Study 29 built (not run): the training prior's edges, a box against super-Gaussian shoulders, rather than a probit or mirror map, which would bend log-Gaussian populations and the guidance term (A27); `amortized.prior_shapes` (exact targets: truncated normal, inverse CDF on a grid, normalization checked against quadrature), task `prior-shape-run` (summary by `scaling-summary`), `studies/29_prior_shape.py` (6 GPU tasks ≤ 1 h, figures a01–a02, numbers `psh…`) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

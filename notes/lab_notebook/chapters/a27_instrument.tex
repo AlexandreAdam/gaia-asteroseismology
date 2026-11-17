@@ -242,6 +242,22 @@ little, the law being flat. The law's offset and $s_r$ are population-level quan
   them at the law while stars scatter about it is what study 28's ``law'' reading measures.
 \end{itemize}
 
+\section{Study 29, planned: the training prior's edges}\label{sec:a27_study29}
+\emph{2026-11-16.} The amplitude, frequency and coherence have box priors in the head's coordinates: $\theta$ log-uniform,
+$\phi\in[-1,1]$. A diffusion on $\mathbb R^d$ can only approximate the walls (its density leaks past them, its score blows
+up at them), and faint stars press against the lower amplitude wall: their posterior is the box. Pushing the walls to
+infinity by a change of variables (the probit, or a mirror map, which for independent boxes is the same kind of
+coordinatewise transform) would bend populations that are Gaussian in $\log\theta$, and with them the guidance term
+$\nabla\log r_\Lambda$, whose quality sets the cost of the catalogue under the fitted population: near-linear in affine
+coordinates, nonlinear after the map. The alternative keeps the coordinates affine and removes the walls from the prior
+itself, which is ours to choose (it must only contain every population): a super-Gaussian $\pi_p(\phi)\propto
+e^{-|\phi|^p}$, a flat core with smooth shoulders. Study 29 (\texttt{prior-shape-v0}, \code{amortized.\allowbreak{}prior\_shapes})
+trains the chosen head on a family whose bounded coordinate is a Gaussian likelihood times the prior (widths from
+$10^{-2}$ to 3, the widest being a faint star; centres up to three widths past the wall), for the box and for $p=8$ and
+4, two seeds each, and measures the density error, the importance efficiency and $\hat k$ with RK4 at 128 steps, and the
+box's mass past its walls. If the shoulders help, the training prior's box becomes a super-Gaussian (the simulator then
+draws a little beyond today's ranges; $Q\ge\tfrac12$ stays a hard limit far in the shoulder).
+
 \section{What it changes}\label{sec:a27_changes}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The stream:} the drawn drift subtracted, a residual drift of rms $\sigma_{\rm res}$ added back
