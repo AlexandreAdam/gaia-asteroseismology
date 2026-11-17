@@ -23,7 +23,7 @@ code                math        meaning
 ``K``               K           components kept per star
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B6, "The stellar relations"; the lab notebook (notes/lab_notebook), Chapter A4.
+Reference: the model and the code (notes/model), Chapter B5, "The stellar relations"; the lab notebook (notes/lab_notebook), Chapter A4.
 """
 from __future__ import annotations
 

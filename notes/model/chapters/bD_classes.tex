@@ -1,0 +1,136 @@
+\chapter{Classes: the decomposition of the exact pipeline}\label{ch:bD_classes}
+
+The exact pipeline (Appendices~\ref{ch:b5_evidence} and~\ref{ch:b7_pipeline}) reads each star through a few classes and
+compares them by their evidences; the population over them is a class mixture. The first paper (T1, the seismic scaling
+relations of small-amplitude giants) reads every star through one family, the nested template
+(Section~\ref{sec:nested}), and needs no classes. They are kept here for the later goals, from T2$'$ (variability along
+the branch, its regimes' fractions with calibrated false alarms) on (lab notebook, Section~\ref{A-sec:a29_ladder}).
+
+\section{No signal}\label{sec:constant}
+
+No signal, $K=0$, no parameters:
+\begin{equation}
+\Z_{\rm const}=\N\big(y;\,0,\,D+X\Lambda X\T\big),
+\end{equation}
+one evaluation. Every other class contains it as its zero-amplitude limit, and evidence ratios are quoted
+relative to it, $\log B_k=\log\Z_k-\log\Z_{\rm const}$.
+
+\section{The classes the model compares}\label{sec:classes}
+The model has three classes: \emph{constant}, \emph{one mode} (Eq.~\ref{eq:mode}, $\theta=(\nu,\Gamma)$ and $\sigma$)
+and \emph{solar-like} ($\theta=(\numax,c,\Gamma)$ and $\sigma$). The one-mode class covers
+every single-periodicity signal the simulator makes: a coherent sinusoid on the $\Gamma=0$ edge, a
+stochastic mode of any lifetime inside, red noise on the $\nu=0$ edge.
+
+
+For scale, in the default population (from $2\times10^5$ draws), luminous giants have $\numax$ between 0.04 and
+3.6\uHz\ (5--95\%) and amplitudes between $4\times10^{-4}$ and $1.4\times10^{-2}$ in relative flux, over a baseline
+of $\approx$\misMedianBaseline\,d.
+
+\subsection{Left out of the generative model}\label{sec:leftout}
+Two kinds of signal the simulator can make are not classes of the model:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Several coherent sinusoids} (the simulator's \code{sinusoid}, 1--3 components). One component
+  is the $\Gamma=0$ edge of the one-mode model. Each further one would be a new frequency axis with an Occam
+  factor of $\approx10$ nats (frequency $\approx6.5$, phase $\approx2.7$, amplitude $\approx1$, for 73
+  transits and $A=\sigma$), so it would only count for $A\gtrsim0.7\sigma$; weaker ones stay in the
+  residuals as extra variance.
+\item \textbf{Red noise with a long secondary period} (half of the simulator's \code{long\_period}). The
+  red noise alone is the one-mode model near the $\nu=0$ edge; the coherent term has periods of
+  250--10\,000\,d, mostly longer than the baseline, where it is a trend that the band offsets and the red
+  noise partly absorb.
+\end{itemize}
+Both stay in the simulator to measure what the model does with them (M5.6, the ``other classes'' sets of
+study 07).
+
+\subsection{Where models still overlap}\label{sec:overlap}
+Evidences separate models only where their likelihoods differ.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Solar-like and one mode.} At low $Q$ the three modes blend into one line (when
+  $\Gamma>\Delta\nu/2$, i.e.\ $Q\lesssim2\numax/\Delta\nu\approx4$--10 in our range), and with 73 transits the
+  $\Delta\nu$ comb is weak even when resolved. What separates the two models is mostly their priors: the
+  predicted $\numax$, amplitude and granulation. This overlap is intended: it is the science question.
+\item \textbf{Solar-like modes at the lowest $\numax$} ($\approx0.04\uHz$, periods $\approx300$\,d) reach
+  the coherent strip for $Q\gtrsim\pi\numax T\approx20$.
+\item \textbf{Anything at low signal-to-noise and the constant.}
+\end{itemize}
+Within the one-mode model there is no overlap between classes left: coherent, stochastic and red noise
+are posterior labels. Where the likelihoods of two classes agree, $P(k\mid y)$ is set by the priors and the
+$\pi_k$, and the decision is flagged as prior-dominated (DP12).
+
+\section{The class mixture}\label{sec:mixture}
+
+\subsection{The population likelihood}
+With class fractions $f_c$ and within-class population distributions $p(\theta\mid c,\bm\Lambda)$ (of frequency,
+linewidth, amplitude, and the stellar relations above), the stars' data are a mixture,
+\begin{equation}
+p(\{y_i\}\mid f,\bm\Lambda)=\prod_i\sum_c f_c\,\Z_{ic}(\bm\Lambda),\qquad
+\Z_{ic}(\bm\Lambda)=\int p(y_i\mid\theta,c)\,p(\theta\mid c,\bm\Lambda)\,\dd\theta,
+\label{eq:popmix}
+\end{equation}
+and its EM step is $\gamma_{ic}\propto f_c\Z_{ic}$, $f_c\leftarrow\langle\gamma_{ic}\rangle_i$, with $\bm\Lambda$ updated from
+the stored per-star outputs weighted by $\gamma_{ic}$. The evidences are not fixed numbers here: they change as
+$\bm\Lambda$ is learned. Per-star class probabilities computed with interim priors (Chapter~\ref{ch:b5_evidence}) are
+therefore provisional, and they do not determine the population fractions by themselves.
+
+\paragraph{Reweighting is exact on the grids.} \code{LikelihoodGrid} keeps each cell's likelihood $L_c$ and its
+interim mass apart (design D7), so for any $\bm\Lambda$
+\begin{equation}
+\Z_{ic}(\bm\Lambda)=\sum_{\rm cells}p(\theta_c\mid c,\bm\Lambda)\,{\rm vol}_c\,L_c ,
+\end{equation}
+the grid version of $\Z(\bm\Lambda)=\Z^{(0)}\,\E_{\pi_0}[p(\theta\mid\bm\Lambda)/p_0(\theta)]$, without sampling noise and with
+every alias in the grid, as long as the grid covers the support of the populations considered. The per-star
+interim prior then cancels out of the population fit; it matters only for the provisional per-star outputs, which
+is why it is the generator, the same for every star, and not Jeffreys' (Chapter~\ref{ch:b5_evidence}).
+
+\paragraph{The amplitude needs one more step.} The amplitude's prior is inside $L_c$ (integrated by Laplace).
+The grid stores each cell's Laplace centre $\hat u_c$ and width $H_c^{-1/2}$, so a Gaussian amplitude
+population in $\ln\sigma$ can replace the interim one analytically: the integrand is Gaussian in $u$, and the
+ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
+the integrand on a grid in $u$.
+
+\subsection{The volume effect moves to the ambiguous stars}
+Prior volume enters every evidence through the prior's normalisation. In the simplest case,
+$y\mid a\sim\N(a,s^2)$ with a uniform prior of width $W$ on $a$ and $y$ well inside it, $\Z\approx1/W$: ten
+times the width, a tenth of the evidence, with the posterior barely changed. Multiplying every $\Z_{ic}$ of class
+$c$ by $k$ is the same as multiplying $f_c$ by $k$ in the responsibilities: a star with $|\log B|\gg|\log k|$
+between its classes keeps $\gamma_{ic}\approx0$ or 1; a star whose evidences are comparable moves. The fitted
+fractions are therefore biased by the volume term through the prior-dominated stars (DP12), not through the
+confidently classified ones. Hence the within-class distributions are learned with the fractions (DP7, DP8): the
+volume being averaged over is then an explicit, inferable population assumption, and sensitivity runs (domain
+bounds, the amplitude prior's width; DP9) measure what is left.
+
+\section{What each star must store}\label{sec:compression}
+
+\subsection{The question}
+The per-star step is run once per star, and its output is read by every population fit that follows. The
+population fit needs, for each star, its evidence as a function of the hyperparameters $\bm\Lambda$,
+\begin{equation}
+\Z_i(\bm\Lambda)=\int L_i(\theta)\,p(\theta\mid\bm\Lambda)\,\dd\theta ,\qquad
+\log\mathcal{L}(\bm\Lambda)=\sum_{i=1}^{N}\log\Z_i(\bm\Lambda),
+\label{eq:pop}
+\end{equation}
+so what is stored per star must let $\Z_i(\bm\Lambda)$ be recomputed for any $\bm\Lambda$. We cannot store each star's
+whole likelihood; we store a \emph{compression} of it: a grid, a set of points, or a smooth summary. Every
+compression makes an error in $\log\Z_i(\bm\Lambda)$.
+
+\paragraph{Why a small error per star can matter.} An error that is \emph{random} from star to star
+averages out in the sum of Eq.~\eqref{eq:pop}, like the stars' own noise: it widens the error bars a
+little. An error that is \emph{systematic}, the same sign for many stars, and that \emph{changes with
+$\bm\Lambda$}, adds a smooth wrong term to $\log\mathcal{L}(\bm\Lambda)$ and moves its maximum. That shift $b$ does not
+shrink as stars are added, while the statistical error does, $\sigma(N)\propto N^{-1/2}$. So
+\begin{equation}
+\frac{b}{\sigma(N)}\propto\sqrt N :
+\label{eq:sqrtn}
+\end{equation}
+a bias of a hundredth of $\sigma$ with $10^4$ stars is a full $\sigma$ with $10^8$. An error that is the same for
+every $\bm\Lambda$ (a constant factor in $\Z_i$) moves nothing: the hyperparameters see only how the error
+\emph{changes} with $\bm\Lambda$. The $N$ that matters is the largest set of stars that share one hyperparameter: most
+of the $10^8$ for instrument terms and the scaling-relation offsets, $10^4$--$10^6$ for the science (per mass and
+metallicity bin, per sequence). A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
+in quadrature.
+
+\paragraph{What is stored now.} Every class's \code{LikelihoodGrid} per star, in the likelihood file
+(Chapter~\ref{ch:b7_pipeline}). Grids have no Monte Carlo noise and reweight exactly, but only if their cells are
+a few times narrower than the population's width along every parameter it acts on (a step $\lesssim1/14$ of that
+width for a bias below $1\sigma$ at $10^8$ stars, study 15); the solar-like grid meets that for $\ln\numax$. The
+amplitude escapes it, through each cell's stored Laplace centre and width.

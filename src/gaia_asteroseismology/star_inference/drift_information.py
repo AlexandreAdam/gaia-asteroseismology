@@ -7,7 +7,7 @@ star's information on w is
     F = Bᵀ S⁻¹ B,      S⁻¹ = C⁻¹ − C⁻¹ X M⁻¹ Xᵀ C⁻¹,      M = Λ⁻¹ + Xᵀ C⁻¹ X     (Woodbury),
 
 and the drift's posterior given many stars has precision Σ_w⁻¹ + Σ_i F_i: the M-step of the drift (the model and the
-code, Chapter B12, "The instrument, learned from the data"). For a Gaussian likelihood the information on mean
+code, Chapter B10, "The instrument, learned from the data"). For a Gaussian likelihood the information on mean
 parameters (w) and on covariance parameters (θ, in C) is block diagonal, so F at the star's true θ is what the star gives
 once its signal is modelled; not knowing θ costs the drift nothing to first order.
 
@@ -28,7 +28,7 @@ code                math        meaning
 ``F``               F           Fisher information on the drift's coefficients, Bᵀ S⁻¹ B
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B12, "The instrument, learned from the data"; the lab notebook
+Reference: the model and the code (notes/model), Chapter B10, "The instrument, learned from the data"; the lab notebook
 (notes/lab_notebook), Chapter A27, "Study 28".
 """
 from __future__ import annotations

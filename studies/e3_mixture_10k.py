@@ -2,7 +2,7 @@
 E3: the classical pipeline on 10⁴ simulated DR4 stars: how well do we classify, measure νmax and Δν, and state our
 uncertainties, and how does that vary over the sky?
 
-The per-star pipeline of the model book (Chapter B7) on a self-challenge set of 10⁴ stars with Gaia DR4's sampling
+The per-star pipeline of the model book (Appendix BC) on a self-challenge set of 10⁴ stars with Gaia DR4's sampling
 (the scanning law at each star's position), drawn from the inference's own model: the class mixture (constant, one
 mode, solar-like) of the population model, Gaussian noise and FoV offsets (``matching_inference``). Not the full model
 (no blends, drift or outliers here, no nested template, no population fit yet), but the first test of the whole

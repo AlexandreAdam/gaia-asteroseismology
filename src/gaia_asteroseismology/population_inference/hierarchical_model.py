@@ -41,7 +41,7 @@ code                   math        meaning
 ``theta``              θ           unconstrained (μ_M, log σ_M, f, log s, logit η)
 =====================  ==========  ============================================================
 
-Reference: the model and the code (notes/model), Chapter B6, "The stellar relations".
+Reference: the model and the code (notes/model), Chapter B5, "The stellar relations".
 """
 from __future__ import annotations
 

@@ -31,7 +31,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A28, "Study 29"; the model and the code (notes/model),
-Chapter B9, "The training prior".
+Chapter B7, "The training prior".
 """
 from __future__ import annotations
 

@@ -17,17 +17,15 @@
 \maketitle
 \tableofcontents
 \renewcommand{\thechapter}{B\arabic{chapter}}
-\setcounter{chapter}{-1}   % chapters numbered as in the plan: B0–B12, A0–A24
+\setcounter{chapter}{-1}   % chapters B0–B10, appendices BA–BE (scoped around T1, 2026-11-17)
 
 \include{chapters/b0_overview}
-\part{The model and the exact pipeline}
+\part{The model}
 \include{chapters/b1_data}
 \include{chapters/b2_signals}
 \include{chapters/b3_noise}
 \include{chapters/b4_likelihood}
-\include{chapters/b5_evidence}
 \include{chapters/b6_population}
-\include{chapters/b7_pipeline}
 \part{Amortized inference}
 \include{chapters/b8_amortized}
 \include{chapters/b9_training_data}
@@ -36,5 +34,10 @@
 \include{chapters/b12_catalogue_population}
 \appendix
 \renewcommand{\thechapter}{B\Alph{chapter}}
+% Kept for the later goals (T2'--T5), not needed by the first paper (T1): lab notebook A29
 \include{chapters/bA_transformer}
+\include{chapters/b5_evidence}
+\include{chapters/b7_pipeline}
+\include{chapters/bD_classes}
+\include{chapters/bE_energy}
 \end{document}

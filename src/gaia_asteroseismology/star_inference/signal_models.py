@@ -50,7 +50,7 @@ code                math        meaning
 ``shape``           s           the nested template's shape, 0 (one mode) … 1 (solar-like)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B2, "One mode" and "The classes the model compares"; Chapter B4, "JAX".
+Reference: the model and the code (notes/model), Chapter B2, "One mode"; Appendix BD, "The classes the model compares"; Chapter B4, "JAX".
 """
 from __future__ import annotations
 

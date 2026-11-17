@@ -27,7 +27,7 @@ code                math        meaning
 ``tau``             τ           seconds to draw one star
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B7, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
 Chapters A18, A19.
 """
 from __future__ import annotations

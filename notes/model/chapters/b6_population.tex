@@ -13,7 +13,8 @@ The population has two layers, at two stages of completion:
   solar-like stars alone (studies 05--06); it also builds each star's solar-like prior
   (Chapter~\ref{ch:b5_evidence});
 \item \textbf{the class mixture}: class fractions and the within-class distributions, fitted to every star's class
-  evidences (Sec.~\ref{sec:mixture}). Designed; its first version is M5b.0.
+  evidences (Sec.~\ref{sec:mixture}, in the appendix of classes: the first paper, T1, needs only the relations;
+  the mixture comes back with T2$'$).
 \end{itemize}
 
 \section{The population as the simulator draws it}\label{sec:popdraw}
@@ -144,84 +145,6 @@ Hessian of the same objective is the scalable alternative. Per-star results are 
 $\psi$ or averaged over posterior draws of $\psi$. For data that do not fit in one pass, online EM (Capp\'e \&
 Moulines 2009) keeps a running average of the sufficient statistics, $S_t=(1-\rho_t)S_{t-1}+\rho_t\,\bar
 s(\text{minibatch}_t)$ with $\rho_t=(t+2)^{-0.6}$, and applies the M-step after every minibatch.
-
-\section{The class mixture}\label{sec:mixture}
-
-\subsection{The population likelihood}
-With class fractions $f_c$ and within-class population distributions $p(\theta\mid c,\bm\Lambda)$ (of frequency,
-linewidth, amplitude, and the stellar relations above), the stars' data are a mixture,
-\begin{equation}
-p(\{y_i\}\mid f,\bm\Lambda)=\prod_i\sum_c f_c\,\Z_{ic}(\bm\Lambda),\qquad
-\Z_{ic}(\bm\Lambda)=\int p(y_i\mid\theta,c)\,p(\theta\mid c,\bm\Lambda)\,\dd\theta,
-\label{eq:popmix}
-\end{equation}
-and its EM step is $\gamma_{ic}\propto f_c\Z_{ic}$, $f_c\leftarrow\langle\gamma_{ic}\rangle_i$, with $\bm\Lambda$ updated from
-the stored per-star outputs weighted by $\gamma_{ic}$. The evidences are not fixed numbers here: they change as
-$\bm\Lambda$ is learned. Per-star class probabilities computed with interim priors (Chapter~\ref{ch:b5_evidence}) are
-therefore provisional, and they do not determine the population fractions by themselves.
-
-\paragraph{Reweighting is exact on the grids.} \code{LikelihoodGrid} keeps each cell's likelihood $L_c$ and its
-interim mass apart (design D7), so for any $\bm\Lambda$
-\begin{equation}
-\Z_{ic}(\bm\Lambda)=\sum_{\rm cells}p(\theta_c\mid c,\bm\Lambda)\,{\rm vol}_c\,L_c ,
-\end{equation}
-the grid version of $\Z(\bm\Lambda)=\Z^{(0)}\,\E_{\pi_0}[p(\theta\mid\bm\Lambda)/p_0(\theta)]$, without sampling noise and with
-every alias in the grid, as long as the grid covers the support of the populations considered. The per-star
-interim prior then cancels out of the population fit; it matters only for the provisional per-star outputs, which
-is why it is the generator, the same for every star, and not Jeffreys' (Chapter~\ref{ch:b5_evidence}).
-
-\paragraph{The amplitude needs one more step.} The amplitude's prior is inside $L_c$ (integrated by Laplace).
-The grid stores each cell's Laplace centre $\hat u_c$ and width $H_c^{-1/2}$, so a Gaussian amplitude
-population in $\ln\sigma$ can replace the interim one analytically: the integrand is Gaussian in $u$, and the
-ratio of two Gaussian priors integrates in closed form. A non-Gaussian amplitude population would need
-the integrand on a grid in $u$.
-
-\subsection{The volume effect moves to the ambiguous stars}
-Prior volume enters every evidence through the prior's normalisation. In the simplest case,
-$y\mid a\sim\N(a,s^2)$ with a uniform prior of width $W$ on $a$ and $y$ well inside it, $\Z\approx1/W$: ten
-times the width, a tenth of the evidence, with the posterior barely changed. Multiplying every $\Z_{ic}$ of class
-$c$ by $k$ is the same as multiplying $f_c$ by $k$ in the responsibilities: a star with $|\log B|\gg|\log k|$
-between its classes keeps $\gamma_{ic}\approx0$ or 1; a star whose evidences are comparable moves. The fitted
-fractions are therefore biased by the volume term through the prior-dominated stars (DP12), not through the
-confidently classified ones. Hence the within-class distributions are learned with the fractions (DP7, DP8): the
-volume being averaged over is then an explicit, inferable population assumption, and sensitivity runs (domain
-bounds, the amplitude prior's width; DP9) measure what is left.
-
-\section{What each star must store}\label{sec:compression}
-
-\subsection{The question}
-The per-star step is run once per star, and its output is read by every population fit that follows. The
-population fit needs, for each star, its evidence as a function of the hyperparameters $\bm\Lambda$,
-\begin{equation}
-\Z_i(\bm\Lambda)=\int L_i(\theta)\,p(\theta\mid\bm\Lambda)\,\dd\theta ,\qquad
-\log\mathcal{L}(\bm\Lambda)=\sum_{i=1}^{N}\log\Z_i(\bm\Lambda),
-\label{eq:pop}
-\end{equation}
-so what is stored per star must let $\Z_i(\bm\Lambda)$ be recomputed for any $\bm\Lambda$. We cannot store each star's
-whole likelihood; we store a \emph{compression} of it: a grid, a set of points, or a smooth summary. Every
-compression makes an error in $\log\Z_i(\bm\Lambda)$.
-
-\paragraph{Why a small error per star can matter.} An error that is \emph{random} from star to star
-averages out in the sum of Eq.~\eqref{eq:pop}, like the stars' own noise: it widens the error bars a
-little. An error that is \emph{systematic}, the same sign for many stars, and that \emph{changes with
-$\bm\Lambda$}, adds a smooth wrong term to $\log\mathcal{L}(\bm\Lambda)$ and moves its maximum. That shift $b$ does not
-shrink as stars are added, while the statistical error does, $\sigma(N)\propto N^{-1/2}$. So
-\begin{equation}
-\frac{b}{\sigma(N)}\propto\sqrt N :
-\label{eq:sqrtn}
-\end{equation}
-a bias of a hundredth of $\sigma$ with $10^4$ stars is a full $\sigma$ with $10^8$. An error that is the same for
-every $\bm\Lambda$ (a constant factor in $\Z_i$) moves nothing: the hyperparameters see only how the error
-\emph{changes} with $\bm\Lambda$. The $N$ that matters is the largest set of stars that share one hyperparameter: most
-of the $10^8$ for instrument terms and the scaling-relation offsets, $10^4$--$10^6$ for the science (per mass and
-metallicity bin, per sequence). A sensible target is a bias $\le0.3\,\sigma$ at that $N$: it adds 5\% to the error bar
-in quadrature.
-
-\paragraph{What is stored now.} Every class's \code{LikelihoodGrid} per star, in the likelihood file
-(Chapter~\ref{ch:b7_pipeline}). Grids have no Monte Carlo noise and reweight exactly, but only if their cells are
-a few times narrower than the population's width along every parameter it acts on (a step $\lesssim1/14$ of that
-width for a bias below $1\sigma$ at $10^8$ stars, study 15); the solar-like grid meets that for $\ln\numax$. The
-amplitude escapes it, through each cell's stored Laplace centre and width.
 
 \begin{codebox}
 \textbf{Modules.} \code{population\_inference/\allowbreak{}}, in two generations:

@@ -46,7 +46,7 @@ code                math        meaning
 ``extra_score``                 a score added to s when sampling (prior change, likelihood)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook
+Reference: the model and the code (notes/model), Chapter B9, "The score head"; how it was chosen: the lab notebook
 (notes/lab_notebook), Chapters A21 and A23.
 """
 from __future__ import annotations

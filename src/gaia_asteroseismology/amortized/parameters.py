@@ -42,7 +42,7 @@ code                math        meaning
 ``Q_CORE_OFFSET``   —           Q − ½ at φ = −1 when the prior's range reaches ½
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B9, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B7, "The training data"; how it was chosen: the lab notebook (notes/lab_notebook),
 Chapters A19 and A28.
 """
 from __future__ import annotations

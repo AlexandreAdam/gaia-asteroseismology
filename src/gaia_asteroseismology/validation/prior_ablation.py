@@ -33,7 +33,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A20, "The classical pipeline on 10⁴ stars", section "The
-model or the prior"; the model book (notes/model), Chapter B5, the class priors.
+model or the prior"; the model book (notes/model), Appendix BB, the class priors.
 """
 from __future__ import annotations
 

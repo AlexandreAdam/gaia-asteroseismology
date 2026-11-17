@@ -50,7 +50,7 @@ code                math        meaning
 ``sigma_zero``      σ₀          every SDE's smallest noise level
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The score head"; the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B9, "The score head"; the lab notebook (notes/lab_notebook),
 Chapters A21 and A23 (studies 20 and 23).
 """
 from __future__ import annotations

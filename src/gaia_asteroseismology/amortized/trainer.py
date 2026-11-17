@@ -28,7 +28,7 @@ each multiplied by min(1, i / warmup).
     classical  β_i = min(β, (1 + i) / (10 + i)): a fixed decay β reached through a warm-up. Without one, a decay of
                0.9999 keeps e⁻¹ = 37% of the starting network at 10⁴ steps.
 
-**The defaults** are the project's training configuration (2026-11-16; the model book, Chapter B11), EDM's
+**The defaults** are the project's training configuration (2026-11-16; the model book, Chapter B9), EDM's
 (Karras et al. 2022) with a standard architecture: Adam with η₀ = 10⁻³, a warm-up of 10⁴ steps then a constant rate
 (the moving average does what a decay would, and a run can stop at any point), gradients clipped to a global norm of 1
 (a guard; the norm is logged), the power-law average with σ_rel = 0.05, post-hoc averages tracked at 0.05 and

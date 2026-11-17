@@ -25,7 +25,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A27, "Study 28"; the model and the code (notes/model),
-Chapter B12, "The instrument, learned from the data".
+Chapter B10, "The instrument, learned from the data".
 """
 from __future__ import annotations
 

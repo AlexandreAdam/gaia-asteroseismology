@@ -37,14 +37,14 @@ from draws:
   box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm, text width=27mm},
   data/.style={box, fill=gray!10}, net/.style={box, fill=blue!8}, exact/.style={box, fill=green!8},
   design/.style={box, fill=orange!10}, arr/.style={-{Stealth[length=2mm]}}]
-\node[data] (sim) {simulator, training prior\\ \footnotesize B1--B3, B9};
-\node[net, right=of sim] (enc) {star encoder\\ $z=E(x)$\\ \footnotesize B10};
-\node[net, right=of enc] (head) {energy head\\ $q(\phi\mid z)$, samples, $\log q$\\ \footnotesize B11};
+\node[data] (sim) {simulator, training prior\\ \footnotesize B1--B3, B7};
+\node[net, right=of sim] (enc) {star encoder\\ $z=E(x)$\\ \footnotesize B8};
+\node[net, right=of enc] (head) {energy head\\ $q(\phi\mid z)$, samples, $\log q$\\ \footnotesize B9};
 \node[data, above=of enc] (x) {light curve $x$\\ \footnotesize B1};
-\node[design, below=12mm of head, text width=36mm] (route) {route per star: head,\\ importance sampling,\\ or exact tier \footnotesize B12};
+\node[design, below=12mm of head, text width=36mm] (route) {route per star: head,\\ importance sampling,\\ or exact tier \footnotesize B10};
 \node[exact, left=of route] (lik) {exact likelihood\\ \footnotesize B4};
-\node[design, right=of route, text width=34mm] (cat) {catalogue: posteriors,\\ region probabilities \footnotesize B12};
-\node[design, below=of route, text width=40mm] (pop) {population: $\int q\,r_\Lambda$, debiased\\ on a random subsample\\ \footnotesize B12, B6};
+\node[design, right=of route, text width=34mm] (cat) {catalogue: posteriors,\\ region probabilities \footnotesize B10};
+\node[design, below=of route, text width=40mm] (pop) {population: $\int q\,r_\Lambda$, debiased\\ on a random subsample\\ \footnotesize B10, B5};
 \draw[arr] (sim) -- node[above, font=\scriptsize]{training} (enc);
 \draw[arr] (x) -- (enc);
 \draw[arr] (enc) -- (head);
@@ -67,22 +67,22 @@ random subsample.}
 \toprule
 component & chapter & status & argued in \\
 \midrule
-nested template, training prior $\pi_{\rm train}$ & B2, B9 & \built & A18 \\
-epoch library, training stream, held-out sets & B9 & \built & A19 \\
-loader (worker processes drawing while training) & B9 & \built & A19 \\
-star encoder & B10 & \built & A19 \\
-energy head and score network, the five SDEs, conditioning on $\lambda$ & B11 & \built & A19, A21, A22, A25 \\
-energy or score network (which one) & B11 & \designed: study 24 decides & A24, A25 \\
-samplers: fixed log-SNR grid, stiffness grid, reverse SDE; density & B11 & \built & A21, A23 \\
-training draws $\lambda$ uniformly; the SDE (cosine or VP) & B11 & \designed\ (code default: $t$, VP) & A21 \\
-training loop (Adam with a moving average) & B11 & \notbuilt & A22 \\
-target width $w_{\min}$, $\sigma_{\min}=w_{\min}/10$ & B11 & \designed & A22 \\
-second-order Tweedie loss and bound & B11 & \built\ (off by default) & A22 \\
-Pareto-smoothed importance sampling, $\hat k$ & B12 & \built & A22 \\
-benchmark of the head on synthetic posteriors (study 24) & B11 & \built, not run & A24 \\
-route per star ($\varepsilon$, Pareto $\hat k$, pilot), exact tier & B12 & \designed & A22 \\
-energy-based corrections (Metropolis-adjusted, annealing) & B12 & \designed & A22 \\
-population term $\int q\,r_\Lambda$, debiasing subsample & B12 & \designed & A18, A22 \\
+nested template, training prior $\pi_{\rm train}$ & B2, B7 & \built & A18 \\
+epoch library, training stream, held-out sets & B7 & \built & A19 \\
+loader (worker processes drawing while training) & B7 & \built & A19 \\
+star encoder & B8 & \built & A19 \\
+energy head and score network, the five SDEs, conditioning on $\lambda$ & B9 & \built & A19, A21, A22, A25 \\
+energy or score network (which one) & B9 & \designed: study 24 decides & A24, A25 \\
+samplers: fixed log-SNR grid, stiffness grid, reverse SDE; density & B9 & \built & A21, A23 \\
+training draws $\lambda$ uniformly; the SDE (cosine or VP) & B9 & \designed\ (code default: $t$, VP) & A21 \\
+training loop (Adam with a moving average) & B9 & \notbuilt & A22 \\
+target width $w_{\min}$, $\sigma_{\min}=w_{\min}/10$ & B9 & \designed & A22 \\
+second-order Tweedie loss and bound & B9 & \built\ (off by default) & A22 \\
+Pareto-smoothed importance sampling, $\hat k$ & B10 & \built & A22 \\
+benchmark of the head on synthetic posteriors (study 24) & B9 & \built, not run & A24 \\
+route per star ($\varepsilon$, Pareto $\hat k$, pilot), exact tier & B10 & \designed & A22 \\
+energy-based corrections (Metropolis-adjusted, annealing) & B10 & \designed & A22 \\
+population term $\int q\,r_\Lambda$, debiasing subsample & B10 & \designed & A18, A22 \\
 population-synthesis prior and hyperprior (M10.1b) & --- & \notbuilt & A18 \\
 comparison with E3's grids (M10.5) & --- & \notbuilt & A18 \\
 \bottomrule

@@ -47,7 +47,7 @@ def build():
 
 def prior_table():
     """Three short columns: what is drawn, how, and over what range. The network's coordinates are in the model book
-    (Chapter B9)."""
+    (Chapter B7)."""
     p, cfg = TemplatePrior(), ChallengeConfig()
     nu_lo, nu_hi = 1 / p.period_range[1], 1 / p.period_range[0]
     mu, sd = p.log10_dnu_factor

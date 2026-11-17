@@ -34,7 +34,7 @@ code                math        meaning
 ``log_w``           log w       the importance log weights
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B12, "Two routes to exact samples"; the lab notebook
+Reference: the model and the code (notes/model), Chapter B10, "Two routes to exact samples"; the lab notebook
 (notes/lab_notebook), Chapters A22 and A27.
 """
 from __future__ import annotations

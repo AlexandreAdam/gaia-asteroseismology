@@ -27,7 +27,7 @@ code                math        meaning
 ``chunk``           —           cells evaluated together (``lax.map`` batch size)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B5, "The integrals, on grids"; Chapter B7, "What it
+Reference: the model and the code (notes/model), Appendix BB, "The integrals, on grids"; Appendix BC, "What it
 costs"; design/M5d_compute.md, D5.
 """
 from __future__ import annotations

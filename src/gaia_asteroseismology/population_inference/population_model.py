@@ -53,7 +53,7 @@ code                   math        meaning
 ``amplitude_scatter``  s_σ         its amplitude scatter about the relation [dex]
 =====================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B6, "The population as the simulator draws it".
+Reference: the model and the code (notes/model), Chapter B5, "The population as the simulator draws it".
 """
 from __future__ import annotations
 

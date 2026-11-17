@@ -552,7 +552,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] M10.4c (done 2026-11-16) **Solvers** by name: Euler, Heun, RK4 for the probability-flow ODE, Euler–Maruyama for the reverse
       SDE; the λ grid and the stiffness grid as step choices; the density alongside.
     - [x] M10.4d (done 2026-11-16; scope revised: no log-normal draw, no learned uncertainty weighting) **EDM's
-      preconditioning and loss**, and the default training configuration (model book Table B11): c_out = σ_d made exact
+      preconditioning and loss**, and the default training configuration (model book Table B9): c_out = σ_d made exact
       in both heads, EDM's loss weighting w = 1 + σ̃²/σ_d², λ drawn uniformly by default, Adam 10⁻³ constant after 10⁴
       warm-up steps, clip 1 with the gradient norm logged, power-law average σ_rel = 0.05, 2 × 10⁵ steps; only the
       second-order weight is tuned.
@@ -582,7 +582,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     sets the amplitude's upper edge (A28). The scoping it comes from:
     - [ ] **Scope against misspecification** (lab notebook A29, raised 2026-11-17; before E4's training data is final; target decided 2026-11-17: T1 first, then the ladder T2′ → T3 → T4 → T2 → T5 of A29's dependency graph): T1's domain (C1: a selection on the measured rms and DR3's variability classes, simulated), its luminosities (C2), and the misspecification study inside it (C3: dipole modes, long secondary periods); originally: settle the target science and the population quantities it needs; the domain where the model must be valid, as a selection that can be simulated, or a mixture of models each valid in its regime (flux against log flux at large amplitude; long secondary periods; binaries); the misspecification budget (a per-star bias matters past s/√N, 10⁻³ s at 10⁶ stars); then the misspecification study of the template's missing terms inside the domain.
   - [ ] **T1.2 The training data for the domain**:
-    - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B9 follow; then `m10-heldout-v1` is drawn from it.
+    - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
   - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
     - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
       likelihood at arbitrary θ = (A, ν_c, Γ) and band ratios (r_BP, r_RP) on the corrected rows, with every nuisance of the default preset (band,
@@ -593,7 +593,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] **T1.4 E4**, the one-mode slice:
     - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
       SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
-      and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11), with 12
+      and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B9), with 12
       loader workers on 13 CPUs, 24 GB, a 6 h limit (A26, the smoke run's sizing);
       on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
       (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
@@ -887,6 +887,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Study 29 run (`prior-shape-v0`) and written up as its own chapter, A28 (open questions renumbered A29): in the median the box, p = 8 and p = 4 are alike (efficiency ≥ 0.99), but for narrow posteriors at the box's walls its efficiency falls to 0.34, k̂ to 0.88 and up to 14 % of samples land outside; both super-Gaussians stay ≥ 0.96 everywhere. Worst-case numbers added (`psh…Min/Max`). Decided: p = 4 (worst k̂ 0.35, below 0.5 everywhere); physical limits never crossed, the coordinates affine in the logarithm except near one (A28, "The reparametrization": the constraints, the maps, figures a03–a04 of the prior's regions): Q's coordinate becomes log₁₀(Q − ½), core from Q = 1 (`amortized.parameters`, test); A's becomes log₁₀(A/(1 − A/A_max)), A_max open (a cap in log A would be a wall at φ ≈ 1.2); model book B9 updated | (this commit) |
 | 2026-11-17 | Recorded (A29, "Misspecification and scope"): the flux Gaussian process fails at large amplitude, a log-flux model breaks the likelihood's structure; selection or mixture, chosen by the science; the template still a toy; a per-star bias matters past s/√N; amortization hides misspecification. Five candidate targets (T1–T5) drafted from the science case, their dependency graph (figure A29.1) and ranking by new capabilities; decided T1 first. A28: the amplitude's cap is the flux model's validity, set by T1's domain | (this commit) |
 | 2026-11-17 | PLAN revised on the science goal: a "Science goal" section (T1: the seismic scaling relations at high luminosity, its domain, population quantities, anchors, what it is not); M10 rewritten as the linear path T1.1–T1.11, every open item placed on it or under "After T1" (nothing removed); M5's open items, M3.7, M5b, M7 and the real-data systematics marked after T1; Status updated | (this commit) |
+| 2026-11-17 | The model book scoped around T1: Part I the model (B1 data, B2 signals, B3 noise, B4 likelihood, B5 the population: the stellar relations), Part II amortized inference (B6–B10); the appendices keep what later goals need (BB the evidence per class, BC the exact pipeline, BD the classes and their mixture, moved from B2 and the population chapter, BE the energy's samplers, moved from the catalogue chapter); labels and files unchanged, every live textual chapter number renumbered (109, in code, notes, design and the plan's items; dated logs kept) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

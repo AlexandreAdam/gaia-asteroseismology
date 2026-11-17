@@ -8,6 +8,14 @@ how often each kind of variability occurs, and the instrument's own systematics.
 model and the code work \emph{now}; how we got here, study by study and decision by decision, is the lab
 notebook (\code{notes/\allowbreak{}lab\_notebook/\allowbreak{}}).
 
+\paragraph{Scoped around the first paper.} The first paper (T1, decided 2026-11-17) measures the seismic scaling
+relations of luminous red giants above \emph{Kepler}'s reach: $\numax$, and $\Delta\nu$ where resolved, against
+luminosity and temperature, on small-amplitude giants selected on observables (lab notebook,
+Section~\ref{A-sec:a29_ladder}). The main chapters are what T1 needs: the data, the signals of one family, the noise,
+the likelihood, the stellar relations as the population, and the amortized pipeline. What the later goals need and T1
+does not (the evidences per class, the exact grid pipeline, the classes and their mixture, the energy's samplers) is in
+the appendices, kept as it is.
+
 \section{The model at a glance}\label{sec:glance}
 
 Figure~\ref{fig:conceptual} is the whole model in words: what each node \emph{is}, not its symbols. It
@@ -94,13 +102,15 @@ parameters. At the population level, a misspecified star mostly shifts the class
 (Chapter~\ref{ch:b6_population}). What study 07 measured, and the remedies it led to, are in the lab notebook.
 
 \section{Two ways to run the model}\label{sec:tworoutes}
-The joint distribution \eqref{eq:joint} is run in two ways. \textbf{The exact pipeline} (Part~I, Chapters~\ref{ch:b1_data}--\ref{ch:b7_pipeline}) computes each star's evidence per class on grids of the
-likelihood, then fits the population from what each star stores: exact, and run on self-challenge sets of $10^4$ stars,
-but about $10^7$ core-hours for $10^8$ stars. \textbf{The amortized pipeline} (Part~II, Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}) trains networks once on draws from the same model: a star encoder and an energy-based
-diffusion model give each star's posterior under a broad training prior in a fraction of a second; the exact likelihood
-corrects or replaces them where they are not accurate enough, and corrects the population fit on a random subsample so
-that the network's error cannot bias it. The second is how the catalogue will be made; the first is its reference.
-Part~II is partly built: what exists and what is designed is mapped in Chapter~\ref{ch:b8_amortized}.
+The joint distribution \eqref{eq:joint} is run in two ways. \textbf{The amortized pipeline} (Part~II,
+Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}), T1's, trains networks once on draws from the model: a star
+encoder and an energy-based diffusion model give each star's posterior under a broad training prior in a fraction of a
+second; the exact likelihood (Chapter~\ref{ch:b4_likelihood}) checks it by importance sampling and corrects or replaces it
+where it is not accurate enough, and corrects the population fit on a random subsample so that the network's error
+cannot bias it. \textbf{The exact pipeline} (Appendices~\ref{ch:b5_evidence} and~\ref{ch:b7_pipeline}) computes each
+star's evidence per class on grids of the likelihood: exact, run on self-challenge sets of $10^4$ stars (E3, the
+reference), but about $10^7$ core-hours for $10^8$ stars. Part~II is partly built: what exists and what is designed is
+mapped in Chapter~\ref{ch:b8_amortized}.
 
 \section{Conventions: units, time, spectra}\label{sec:conventions}
 % moved from the docstring of src/gaia_asteroseismology/conventions.py (M6.2, verbatim in substance)
@@ -154,11 +164,11 @@ part & what it holds & chapter \\
 \code{observations/\allowbreak{}} & sources, epochs, light curves and sets; photometric systems; the file contract & B1 \\
 \code{stars/\allowbreak{}} & what a star's signal is: damped oscillators, the solar-like template, scaling relations & B2 \\
 \code{simulation/\allowbreak{}} & the forward model: scanning laws, noise, systematics, outliers, waveforms & B1--B3 \\
-\code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, B5, B7 \\
-\code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B6 \\
-\code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & B7 \\
-\code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B9--B11 \\
-\code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & B7 \\
+\code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, BB, BC \\
+\code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B5 \\
+\code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & BC \\
+\code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B7--B11 \\
+\code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & BC \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -166,15 +176,17 @@ Studies (\code{studies/\allowbreak{}NN\_*.py}) use the package and write figures
 notes (\code{notes/\allowbreak{}numbers.tex}); the lab notebook follows them in order.
 
 \section{This book}\label{sec:thisbook}
-Chapter~\ref{ch:b1_data} describes the data and Gaia's sampling; Chapter~\ref{ch:b2_signals} the signals;
-Chapter~\ref{ch:b3_noise} the noise and systematics, at the instrument and object levels;
-Chapter~\ref{ch:b4_likelihood} one star's likelihood; Chapter~\ref{ch:b5_evidence} its evidence per class;
-Chapter~\ref{ch:b6_population} the population; Chapter~\ref{ch:b7_pipeline} the exact pipeline and its cost. Part~II:
-Chapter~\ref{ch:b8_amortized} maps the amortized pipeline (what is built, what is designed, what it costs);
-Chapter~\ref{ch:b9_training} its training data; Chapter~\ref{ch:b10_encoder} the star encoder;
+Part~I, the model: Chapter~\ref{ch:b1_data} describes the data and Gaia's sampling; Chapter~\ref{ch:b2_signals} the
+signals and the nested template; Chapter~\ref{ch:b3_noise} the noise and systematics, at the instrument and object
+levels; Chapter~\ref{ch:b4_likelihood} one star's likelihood; Chapter~\ref{ch:b6_population} the population, the stellar
+relations T1 measures. Part~II, the amortized pipeline: Chapter~\ref{ch:b8_amortized} maps it (what is built, what is
+designed, what it costs); Chapter~\ref{ch:b9_training} its training data; Chapter~\ref{ch:b10_encoder} the star encoder;
 Chapter~\ref{ch:b11_head} the score head; Chapter~\ref{ch:b12_catalogue} the route of each star and the population.
-Elements of Part~II designed but not yet in the code are tagged \designed. Each chapter ends with the modules that
-implement it and a short review of their structure.
+Appendices, for the later goals: the transformer (Appendix~\ref{ch:bA_transformer}), the evidence per class
+(Appendix~\ref{ch:b5_evidence}), the exact pipeline and its cost (Appendix~\ref{ch:b7_pipeline}), the classes and their
+mixture (Appendix~\ref{ch:bD_classes}), the energy's samplers (Appendix~\ref{ch:bE_energy}). Elements of Part~II designed
+but not yet in the code are tagged \designed. Each chapter ends with the modules that implement it and a short review of
+their structure.
 
 
 \begin{codebox}

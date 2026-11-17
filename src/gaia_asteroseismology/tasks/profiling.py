@@ -46,7 +46,7 @@ code                math        meaning
 ``wall_seconds``    T           wall time of the S stars on the node
 ==================  ==========  ===============================================================
 
-Reference: design/M5d_compute.md, D6 and experiment E2; the model and the code (notes/model), Chapter B7,
+Reference: design/M5d_compute.md, D6 and experiment E2; the model and the code (notes/model), Appendix BC,
 "The per-star step".
 """
 from __future__ import annotations

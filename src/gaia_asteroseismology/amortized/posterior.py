@@ -22,7 +22,7 @@ code                math        meaning
 ``z``               z           summary of a star
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B9, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
 Chapters A18, A19.
 """
 from __future__ import annotations

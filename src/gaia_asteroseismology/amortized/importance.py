@@ -1,4 +1,4 @@
-"""Importance weights: their efficiency, and Pareto smoothing with its tail diagnostic k̂ (M10.4; the model book B12).
+"""Importance weights: their efficiency, and Pareto smoothing with its tail diagnostic k̂ (M10.4; the model book B10).
 
 For samples θ_j from a proposal q and log weights ℓ_j = log p(θ_j) − log q(θ_j) (p known up to a constant), the
 normalized weights are w̃_j = e^{ℓ_j} / Σ_i e^{ℓ_i} and the efficiency, the effective sample size per sample, is
@@ -27,7 +27,7 @@ code                math        meaning
 ``tail``            M           the number of weights fitted
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B12, "From the head to the catalogue and the population"; the
+Reference: the model and the code (notes/model), Chapter B10, "From the head to the catalogue and the population"; the
 lab notebook (notes/lab_notebook), Chapter A22, "Importance sampling or the exact tier".
 """
 from __future__ import annotations

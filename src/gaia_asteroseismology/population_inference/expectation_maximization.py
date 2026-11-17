@@ -30,7 +30,7 @@ code                math        meaning
 ``kappa``, ``t0``   κ, t₀       online-EM step size ρ_t = (t + t₀)^−κ
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B6, "The stellar relations".
+Reference: the model and the code (notes/model), Chapter B5, "The stellar relations".
 """
 from __future__ import annotations
 

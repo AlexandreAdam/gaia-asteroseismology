@@ -78,22 +78,6 @@ validation stars, and checked per star by a pilot of \nwPilot\ exact evaluations
 stars for the likelihood). The triage is a fixed rule of the star's data and the head's output, applied identically to
 every star, which the debiasing of Sec.~\ref{sec:b12_population} requires.
 
-\section{What the energy makes possible}\label{sec:b12_energy}
-$-E(x,t,z)=\log q_t(x\mid z)+C(t,z)$ gives density values up to a constant in one pass, where a score model needs a whole
-ODE per value. That makes affordable the samplers that need values:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{Metropolis-adjusted correctors:} MALA or HMC steps at fixed $t$ with $\exp(-E_t)$ as the target, interleaved
-  with the ODE; bad steps are rejected, and the acceptance rate is a per-star diagnostic.
-\item \textbf{An exact final correction} to a composed target, $-E(\phi,\epsilon,z)+\log r(\phi)$ for a change of prior $r$,
-  by MCMC started from the ODE's samples ($C$ cancels).
-\item \textbf{Annealing along a change of prior,} $\pi_\beta\propto\exp(-E_\epsilon)\,r^\beta$ from $\beta=0$ to 1:
-  annealed importance sampling, unbiased for $\int q\,r$ with a variance that falls with the steps; and \textbf{annealing
-  to the exact likelihood}, which gives the exact evidence seeded by the head's geometry.
-\item \textbf{A free alarm:} $-E$ and the ODE's $\log q$ should differ by a constant across a star's samples.
-\end{itemize}
-At the narrowest widths $E$ is large and the differences Metropolis--Hastings needs are small; those stars are the exact
-tier's, or the steps run in float64.
-
 \section{The population}\label{sec:b12_population}
 \paragraph{The population term.} With $r_\Lambda=\pi(\theta\mid\Lambda)/\pi_{\rm train}(\theta)$, each star's term in the
 population likelihood (Chapter~\ref{ch:b6_population}) is, exactly,

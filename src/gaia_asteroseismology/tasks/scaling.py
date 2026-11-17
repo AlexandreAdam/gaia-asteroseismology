@@ -34,7 +34,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A24, "The scaling run"; the model and the code (notes/model),
-Chapter B11, "The score head".
+Chapter B9, "The score head".
 """
 from __future__ import annotations
 

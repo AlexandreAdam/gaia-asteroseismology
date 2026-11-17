@@ -1,9 +1,9 @@
-"""Training the amortized posterior on the stream (M10.4f; lab notebook A26; the model book, Chapters B9–B11).
+"""Training the amortized posterior on the stream (M10.4f; lab notebook A26; the model book, Chapters B7–B9).
 
 * ``train-posterior``: index i of the stage trains one posterior model (``amortized.posterior``: encoder, head and
   parameter space) on the training stream (``amortized.loader.TrainingLoader``: worker processes draw stars from the
   epoch library's train split and cut them into batches of similar length, padded to ``stream.PAD_LADDER``) by
-  ``amortized.trainer.fit`` in the default training configuration (the model book, Table B11). The library and the
+  ``amortized.trainer.fit`` in the default training configuration (the model book, Table B9). The library and the
   validation set come from a stored run (``--source-run``, e.g. ``m10-heldout-v0``; ``<output root>/../<run>``) or
   from stages of this run. Checkpoints go to ``model_<i>/`` (``amortized.checkpoints``' layout); training already there
   is resumed, so with ``--max-minutes`` below the Slurm limit a long training continues over resubmissions: when the
@@ -31,7 +31,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
-(notes/model), Chapter B11, "The training configuration".
+(notes/model), Chapter B9, "The training configuration".
 """
 from __future__ import annotations
 

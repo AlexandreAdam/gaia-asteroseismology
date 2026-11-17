@@ -49,7 +49,7 @@ code                math        meaning
 ``w_c``             w_c         posterior mass of cell c of the solar-like grid
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B7, "The per-star step" and "The outputs";
+Reference: the model and the code (notes/model), Appendix BC, "The per-star step" and "The outputs";
 design/M5d_compute.md, D1 and D2.
 """
 from __future__ import annotations

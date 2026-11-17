@@ -151,7 +151,7 @@ relative and resolved by autoslurm; the code version is a commit the job checks.
   device memory (the outlier EM's n×n diagonal is the expected peak, B4 review).
 - The CPU path is the same code with a batch of one star and its own bucket, so the evidences of studies
   13 and 17 reproduce exactly (regression test).
-This also does two refactors the model book's reviews proposed (B4, B5): the likelihood's entry point and
+This also does two refactors the model book's reviews proposed (B4, BB): the likelihood's entry point and
 `StarData` move to their own module, out of `noise_models` and `class_evidence` (move first, then rewrite).
 
 **D6. Profiling is a study** (it reports in the lab notebook): time, compile time and memory peak per star and
@@ -237,7 +237,7 @@ stay on the cluster and only small summaries come back, plots on the laptop unle
   pulled to the latest commit (D3, revised); autoslurm's MVP7.2 later.
 - **Q2. Dependencies**: when `pyproject.toml`'s dependencies change, should the jobs layer only stop and tell you,
   or also offer to update the prepared environment (an install job on a CPU node)?
-- **Q3. Order with M6.5**: D5 includes two refactors of the B4/B5 reviews; the other M6.5 refactors are
+- **Q3. Order with M6.5**: D5 includes two refactors of the B4/BB reviews; the other M6.5 refactors are
   independent: before M5d, after, or not now?
 
 ## Forward constraints

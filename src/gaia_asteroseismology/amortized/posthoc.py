@@ -36,7 +36,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A24, "The benchmark of the head", section "What is built";
-the model book (notes/model), Chapter B11, "The score head", Table "The default training configuration".
+the model book (notes/model), Chapter B9, "The score head", Table "The default training configuration".
 """
 from __future__ import annotations
 

@@ -48,7 +48,7 @@ posteriors are resolved at the low-noise end (study 20, lab notebook A21).
 
 with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Two optional terms
 come from Tweedie's second-order identity, Cov[ε | x_t] = I + σ_t² ∇ₓs = I − σ_t² ∇²ₓE (lab notebook A22; the model
-book B11): the second-order term (Meng et al. 2021, Lu et al. 2022), with weight α (``second_order_weight``),
+book B9): the second-order term (Meng et al. 2021, Lu et al. 2022), with weight α (``second_order_weight``),
 
     α ‖I − σ_t² ∇²ₓE − (ε − ε̂)(ε − ε̂)ᵀ‖²_F,      ε̂ = −σ_t sg[s],
 
@@ -93,7 +93,7 @@ code                math        meaning
 ``data_scale``      σ_d         the data scale of the preconditioning (``sde.SDE.data_scale``)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B9, "The score head"; how it was chosen: the lab notebook (notes/lab_notebook),
 Chapters A19, A21, A22, A23.
 """
 from __future__ import annotations

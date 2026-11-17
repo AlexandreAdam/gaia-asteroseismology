@@ -43,7 +43,7 @@ code                math        meaning
 ``transit_loss``    ℓ           probability that a transit is lost, applied at each draw
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B9, "The training data"; the lab notebook (notes/lab_notebook),
+Reference: the model and the code (notes/model), Chapter B7, "The training data"; the lab notebook (notes/lab_notebook),
 Chapter A19 (the held-out convention) and Chapter A1 (Gaia's sampling).
 """
 from __future__ import annotations

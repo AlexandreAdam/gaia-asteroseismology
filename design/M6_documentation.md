@@ -42,9 +42,9 @@ history (a sentence and a pointer to Track A where a choice needs its reason). E
 | B2 | Signals | stars as sums of damped oscillators; the space of models (ν, Γ, σ) with its edges; the solar-like template and scaling relations; the classes and what is left out | `stars/`, `simulation/waveforms`, `star_inference/signal_models` |
 | B3 | Noise and systematics | the instrument level (error scale, jitter, outliers, drift, bad epochs) and the object level (band and FoV offsets, blends); how the simulator draws them | `simulation/photometric_noise`, `systematics`, `outliers`, `star_inference/instrument_model`, `noise_models`, `object_nuisance` |
 | B4 | The likelihood | the Gaussian process likelihood; nuisance columns by Woodbury; three bands reduced to one; the outlier EM; JAX on CPU and GPU | `star_inference/marginal_likelihood`, `multiband`, `noise_models`, `signal_models` |
-| B5 | The evidence | what an evidence is and why per class; priors (the generator, Jeffreys, physical); integrals (grids, Laplace, importance sampling, the control variate); `LikelihoodGrid` | `star_inference/class_priors`, `class_evidence`, `likelihood_grid`, `population_inference/evidence_priors` |
-| B6 | The population | the hierarchical model and its EM; class fractions and the volume effect; compressing each star's likelihood for the population; selection (later) | `population_inference/` |
-| B7 | The pipeline and its cost | the per-star step, the output files, the run; what each piece costs; CPU and GPU | `star_inference/evidence_pipeline`, `pipeline_files` |
+| BB | The evidence | what an evidence is and why per class; priors (the generator, Jeffreys, physical); integrals (grids, Laplace, importance sampling, the control variate); `LikelihoodGrid` | `star_inference/class_priors`, `class_evidence`, `likelihood_grid`, `population_inference/evidence_priors` |
+| B5 | The population | the hierarchical model and its EM; class fractions and the volume effect; compressing each star's likelihood for the population; selection (later) | `population_inference/` |
+| BC | The pipeline and its cost | the per-star step, the output files, the run; what each piece costs; CPU and GPU | `star_inference/evidence_pipeline`, `pipeline_files` |
 
 The science case (`science_case.tex`) stays a separate, standalone document: it argues for a goal rather
 than explaining code or history.
@@ -72,11 +72,11 @@ Nothing is paraphrased away on the way.
 | `seismology` §1 asteroseismology primer, §2 what DR4 brings | — | B2 (primer) |
 | `seismology` §3 the window seen by a seismologist | A3 studies 03–04 | B1 (aliases vs Δν) |
 | `seismology` §4–9 algorithms, recovery experiments, systematics, cost | A3 studies 03–04 | B4 (algorithms, briefly) |
-| `hierarchical` §2–4 model, likelihood, EM, online EM | A4 studies 05–06 (why) | B6 (the model and EM) |
+| `hierarchical` §2–4 model, likelihood, EM, online EM | A4 studies 05–06 (why) | B5 (the model and EM) |
 | `hierarchical` §5–8 experiment, results, scaling, conclusions | A4 studies 05–06 | — |
 | `misspecification` §2 one generative model, one inference model | A5 study 07 (why) | B0 (generative vs inference model) |
 | `misspecification` §3–10 experiments and results | A5 study 07 | — |
-| `misspecification` §11 remedies proposed | A5 consequences (DP1–DP15) | B3, B4, B5 (as built) |
+| `misspecification` §11 remedies proposed | A5 consequences (DP1–DP15) | B3, B4, BB (as built) |
 | `likelihood` §1–2 model at a glance, target likelihood | — | B0, B4 |
 | `likelihood` §3 two levels, §8 object columns (explanation) | A8–A9 (why) | B3 |
 | `likelihood` §4–5 Woodbury, three bands | — | B4 |
@@ -84,18 +84,18 @@ Nothing is paraphrased away on the way.
 | `likelihood` §7 blends, study 10 | A8 study 10 | B3 (the columns as built) |
 | `likelihood` §8 drift, study 11 | A9 study 11 | B3 |
 | `likelihood` §9 signal models | — | B2 |
-| `likelihood` §10 JAX, §12 cost (incl. study 08) | A6 study 08 | B4 (JAX), B7 (cost) |
-| `likelihood` §11 the pipeline, study 17 | A16 study 17 | B7 |
-| `evidence` §1 what an evidence is | — | B5 |
-| `evidence` §2 space of models (incl. Jeffreys, study 12) | A10 study 12, D10's revisions | B2 (space of models), B5 (priors) |
-| `evidence` §3 integrals, §4 classes, §5 overlaps | — | B5 (integrals), B2 (classes) |
-| `evidence` §6 per-star evidences to the population | A10 (why the generator prior) | B6 |
-| `evidence` §7 checks, νmax tail (study 13) | A11 study 13 | B5 (the tail, as built) |
-| `evidence` §8 bias sources and options (D12) | A11 consequences | B5 (integration methods) |
-| `evidence` §9 cost, §10 decisions | A-appendix (decisions) | B7 |
-| `compression` §1–8 the question, toy, Pareto, extrapolation (study 15) | A12 study 15 | B6 (compression, the √N argument) |
-| `compression` §9 control variate | A13 (why) | B5 (the method) |
-| `compression` §10–11 realistic stars (study 16), compromise | A13 study 16 | B6 (what is stored) |
+| `likelihood` §10 JAX, §12 cost (incl. study 08) | A6 study 08 | B4 (JAX), BC (cost) |
+| `likelihood` §11 the pipeline, study 17 | A16 study 17 | BC |
+| `evidence` §1 what an evidence is | — | BB |
+| `evidence` §2 space of models (incl. Jeffreys, study 12) | A10 study 12, D10's revisions | B2 (space of models), BB (priors) |
+| `evidence` §3 integrals, §4 classes, §5 overlaps | — | BB (integrals), BD (classes) |
+| `evidence` §6 per-star evidences to the population | A10 (why the generator prior) | B5 |
+| `evidence` §7 checks, νmax tail (study 13) | A11 study 13 | BB (the tail, as built) |
+| `evidence` §8 bias sources and options (D12) | A11 consequences | BB (integration methods) |
+| `evidence` §9 cost, §10 decisions | A-appendix (decisions) | BC |
+| `compression` §1–8 the question, toy, Pareto, extrapolation (study 15) | A12 study 15 | B5 (compression, the √N argument) |
+| `compression` §9 control variate | A13 (why) | BB (the method) |
+| `compression` §10–11 realistic stars (study 16), compromise | A13 study 16 | B5 (what is stored) |
 | `conceptual_model`, `hier_graph`, `misspec_graph` (TikZ) | — | B0 (one graphical model, three views) |
 | `science_case` | — | stays separate |
 | design docs `M1`–`M5`, PLAN decisions log | A, appendix of decisions | — (pointers only) |
@@ -130,12 +130,12 @@ section records what is unclear, and the fixes become tasks (separate commits, m
 - [x] M6.1 Skeletons: `notes/common/preamble.tex` (packages, macros, boxes), `notes/model/` and
   `notes/lab_notebook/` with every chapter (a "To fill" box: its purpose, the sections that move in, its code or
   studies); both build.
-- [x] M6.2 Track B, chapter by chapter (B0 → B7), each: move, edit, its **In the code** review. The model book records
+- [x] M6.2 Track B, chapter by chapter (B0 → BC), each: move, edit, its **In the code** review. The model book records
   the model as used; open questions and planned methods moved to a lab-notebook chapter A16 (2026-11-11).
 - [x] M6.3 Track A, chapter by chapter (A0 → A16), each: move, write the "why at the time" from the
   design docs, PLAN and the studies' docstrings, link the decisions; appendix of every decision (2026-11-11).
 - [x] M6.4 The old notes moved to `notes/archive/` once fully mapped; module docstrings' `Reference:` lines,
-  README and CLAUDE.md point to the two books (2026-11-11). Chapters are numbered B0–B7 and A0–A16 so
+  README and CLAUDE.md point to the two books (2026-11-11). Chapters are numbered B0–BC and A0–A16 so
   cross-references say which book.
 - [ ] M6.5 Code refactors found in M6.2, as their own tasks.
 
@@ -150,6 +150,6 @@ come first.
   compression, end to end)? (Proposed: per study, with part headings grouping them.)
 - **Q3.** Do the milestone design docs stay as working documents for future milestones? (Proposed: yes,
   as now; Track A tells the story after the fact, the design doc is where a decision is made.)
-- 2026-11-15: the model book gains Part II, "Amortized inference" (B8–B12), Part I being the model and the exact pipeline
-  (B1–B7). Part II describes what is in the code and, tagged [designed] or [not started], what is designed but not yet
+- 2026-11-15: the model book gains Part II, "Amortized inference" (B6–B10), Part I being the model and the exact pipeline
+  (B1–BC). Part II describes what is in the code and, tagged [designed] or [not started], what is designed but not yet
   built, so that the whole architecture is visible in one place; the arguments and open questions stay in the notebook.

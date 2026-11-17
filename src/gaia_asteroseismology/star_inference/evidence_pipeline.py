@@ -39,7 +39,7 @@ code                math        meaning
 ``workers``         —           worker processes for ``analyse_set``
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B7, "The per-star step".
+Reference: the model and the code (notes/model), Appendix BC, "The per-star step".
 """
 from __future__ import annotations
 
