@@ -204,3 +204,11 @@ about \tsAttentionFactorFlat\ times more in attention, and concentrate the sky, 
 per-star check secures anyway. Revisit with a mild flattening (the sky's density raised to a power between 0 and 1) only
 if E4 shows a flagged share in the tail large enough to be costly.
 \end{decision}
+
+\begin{decision}{E4's CPUs (2026-11-16, accepted)}
+A training on the stream runs 12 loader workers on 13 CPUs with 24\,GB, a Slurm limit of 6 hours for $2\times10^5$ steps.
+\emph{Why:} the smoke run's GPU asks for about \lsmDemand\ stars a second and a worker gives about \lsmWorkerRate, less
+under contention at 8 workers, where the step still waited \lsmWaitEight\,\% of the time; 12 leaves a margin of about a
+quarter over the 9 that contention implies. About 60 CPU-hours a training (78 at the limit), against about 5 GPU-hours;
+the waiting share each training records confirms it.
+\end{decision}

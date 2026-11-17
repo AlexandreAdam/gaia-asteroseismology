@@ -22,7 +22,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``steps``           —           training steps (default 2 × 10⁵)
 ``batch``           B           stars per batch (the head draws K = 4 noise levels per star)
-``n_workers``       W           loader worker processes (one CPU each)
+``n_workers``       W           loader worker processes (one CPU each; 12 by default, the smoke run's sizing, A26)
 ``sigma_zero``      σ₀          the SDE's smallest noise level (``benchmarks.matched``)
 ``max_minutes``     —           training time after which a checkpoint is taken and the task ends
 ``wait_share``      —           share of the training time spent waiting for a batch
@@ -76,7 +76,7 @@ def _validation_batches(shard_dirs, batch_size, n_batches):
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 200_000,
-                    batch: int = 256, n_workers: int = 4, seed: int = 0, sde: str = "cosine",
+                    batch: int = 256, n_workers: int = 12, seed: int = 0, sde: str = "cosine",
                     parameterization: str = "score", second_order_weight: float = 0.0, sigma_zero: float = 1e-5,
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,

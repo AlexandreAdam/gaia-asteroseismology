@@ -7,7 +7,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 ## Status
 
 - **Current milestone:** M5, single-star pipeline (M4 done, tag `m4`; M3.7 hand-off open)
-- **Next task:** `drift-information-v0` (study 28) running; E4's CPUs from the smoke run (A26); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
+- **Next task:** `drift-information-v0` (study 28) running; E4's CPUs set (12 workers, A26); M10.4i (the instrument at the input, A27), then M10.4h (the exact likelihood batched for importance sampling), then E4 on the one-mode slice with the score network on the cosine SDE, first order (studies 24 and 27, 2026-11-16). Done today: M10.4a–f, studies 24 (v1), 26 and 27.
 - **Last updated:** 2026-11-16
 
 ## Goals
@@ -549,7 +549,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
   - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
     SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
-    and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11);
+    and unusable rows, the drift subtracted with a residual, no t₀: A27) in the default configuration (B11), with 12
+    loader workers on 13 CPUs, 24 GB, a 6 h limit (A26, the smoke run's sizing);
     on the validation lune, calibration of every star and, on ~10³ stars, the exact posterior by importance sampling
     (ε, k̂, density error) against S/N, posterior width and number of transits; the share of stars the pilot flags by
     regime (the exact side's cost); a lab notebook chapter.
@@ -791,6 +792,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | Study 28 built (not run): `star_inference.drift_information` (a star's Fisher information on the drift, Woodbury over its own columns; tested against dense), `validation.drift_calibration` (four readings against a quiet twin: model, law ratios while the star scatters (the sandwich), white, G only), `stars.band_ratios` (the law and draws), `Challenge.signals` (each star's simulated signal kept), tasks `drift-information` and `drift-information-summary`; `studies/28_drift_information.py` (run `drift-information-v0`: 10 + 20 CPU tasks of 200 stars, ≤ 30 CPU-h, figures i01–i02, numbers `dcal…`). First finding while testing: with three bands the other two predict the signal in G, so a G drift stands out even under a loud signal; a loud star sparsely sampled loses drift information at every period, not only near its own | (this commit) |
 | 2026-11-16 | M10.4f, `e4-loader-smoke` failed: out of GPU memory (44.7 GiB asked) in all three tasks. Every pool's longest stars filled one batch of 256 padded to 1024 rows, and attention keeps B·H·L² weights a layer for the gradient (~175 MB a star at 1024). Fix: batches under a memory budget, B(L) = B₀ min(1, (512/L)²) (`stream.cut_by_length`, used by `buckets` and `heldout_batches`): 256 stars up to 512 rows, 64 at 1024; tested; model book Appendix BA. Resubmit the smoke run | (this commit) |
 | 2026-11-16 | M10.4f, `e4-loader-smoke` results (resubmitted after the batching fix; lab notebook A26): all three trainings ran 3000 steps, none skipped, validation loss 2.66 → 2.62; the step waited 64 % (2 workers), 44 % (4), 12 % (8) of the time; the step's own time 0.074 s, so the GPU asks ~3100 stars/s, a worker gives ~450 (less at 8, contention): ~7 workers just keep up; 2 × 10⁵ steps take 4.1 GPU-hours. Numbers `lsm…` | (this commit) |
+| 2026-11-16 | M10.4f, decision (A26): a stream training runs 12 loader workers on 13 CPUs, 24 GB, 6 h for 2 × 10⁵ steps (~60 CPU-h, ≤ 78, against ~5 GPU-h); `train-posterior`'s default `n_workers` 4 → 12 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
