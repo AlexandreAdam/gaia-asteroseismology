@@ -156,4 +156,16 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   super-Gaussian e^{−|φ|⁴} in the head's coordinates instead of a box: the box's walls are the head's one failure
   (efficiency 0.34, k̂ 0.88 for narrow posteriors at a wall); p = 4 keeps k̂ below 0.5 everywhere. Physical limits are
   never crossed, and the coordinates stay affine in the logarithm except near one: Q's becomes log₁₀(Q − ½) (Q = ½ at
-  φ = −∞, core from Q = 1; built), A's log₁₀(A/(1 − A/A_max)) (A_max open). m10-heldout-v1 is drawn from the new prior.
+  φ = −∞, core from Q = 1; built). The amplitude's upper edge is the flux model's limit of validity, not a physical
+  one, and waits on the scoping below.
+- 2026-11-17 (open; A29 "Misspecification and scope"): a Gaussian process in relative flux fails at large amplitude
+  (negative fluxes, no skew), while one in log flux breaks the likelihood's structure (non-Gaussian noise for faint
+  stars, blends no longer linear); the template is still a toy (no non-radial, mixed or gravity modes, no long secondary
+  period). Either a selection where the model is valid (a modelled selection function) or a mixture of models each valid
+  in its regime; chosen by the target science, to settle first, with a misspecification budget (a bias matters past
+  s/√N). Amortization hides misspecification: the importance weights check the head against the model, not the model
+  against the data.
+- 2026-11-17 (accepted; A29, dependency graph): the first paper is T1, the seismic scaling relations at high
+  luminosity, on small-amplitude giants selected on observables (measured rms, DR3's classes): the domain where the flux
+  Gaussian process is valid, its selection simulated. M10's training prior and the amplitude's upper edge follow T1's
+  domain. The later goals (T2′, T3, T4, T2, T5) are climbed in the graph's order, each reusing the pipeline below it.

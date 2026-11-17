@@ -147,12 +147,15 @@ this section; dotted, the shoulder in the plain logarithm, which crosses the phy
 \item $Q$'s lower wall is the physical limit itself: a shoulder in $\log_{10}Q$ would draw $Q$ down to about $0.04$. The
   map~\eqref{eq:a28_lower} with $x_{\min}=\tfrac12$ (built, \code{amortized.parameters}).
 \item $A$'s upper wall (rms 0.3 in relative flux): a shoulder in $\log_{10}A$ reaches rms 1.4 at $\phi=1.3$ and 4 at
-  $\phi=1.5$. Cutting it at a physical cap is not ``far in the tail'', as first written here: a cap at rms 1 lies at
-  $\phi\approx1.2$, where the prior is still a tenth of the core's, a wall. The map~\eqref{eq:a28_upper} instead, with
-  $x_{\max}=A_{\max}$; its departure from affine at the core's edge, $A=0.3$, is $0.07$ in $\phi$ for $A_{\max}=1$ and
-  $0.18$ for $A_{\max}=0.5$, and below $0.02$ for $A\le0.1$. The cap is to choose: a Gaussian signal of rms $A$ in
-  relative flux makes a share $\Phi(-1/A)$ of the fluxes negative, $4\times10^{-4}$ at $A=0.3$, $0.02$ at $0.5$, $0.16$
-  at 1.
+  $\phi=1.5$. Cutting it at a cap is not ``far in the tail'', as first written here: a cap at rms 1 lies at
+  $\phi\approx1.2$, where the prior is still a tenth of the core's, a wall. The map~\eqref{eq:a28_upper} with
+  $x_{\max}=A_{\max}$ would put the cap at infinity; its departure from affine at the core's edge, $A=0.3$, is $0.07$ in
+  $\phi$ for $A_{\max}=1$ and $0.18$ for $A_{\max}=0.5$, and below $0.02$ for $A\le0.1$. But the cap is not physical, as
+  we first said: a large-amplitude star (a Mira) has a rms of order its mean flux. It is the edge of the flux model's
+  validity: a Gaussian process in relative flux makes a share $\Phi(-1/A)$ of the fluxes negative ($4\times10^{-4}$ at
+  $A=0.3$, $0.02$ at $0.5$, $0.16$ at 1) and cannot be skewed as such stars are. Where that edge lies, and whether
+  the large-amplitude stars are cut or modelled, is the open question of misspecification and scope
+  (Section~\ref{sec:a29_scope}); the amplitude's upper edge waits on it.
 \item The other four (the lower amplitude, the two periods, $Q$'s upper wall) are ranges we chose; values past them are
   physical (periods past DR4's baseline are only unidentifiable), and the plain shoulder stays.
 \end{itemize}
@@ -160,14 +163,16 @@ The simulator, the exact likelihood's prior (\code{amortized.exact.log\_prior}) 
 (Chapter~\ref{M-ch:b9_training}) follow.
 
 \section{Decision}\label{sec:a28_decision}
-\begin{decision}{the training prior's edges (2026-11-17, accepted; $A_{\max}$ open)}
+\begin{decision}{the training prior's edges (2026-11-17, accepted; the amplitude's upper edge open)}
 The box is not kept: for narrow posteriors at its walls the head's efficiency falls to \pshBoxEffMin\ and $\hat k$ to
 \pshBoxKHatMax. The training prior of $(A,\nu_c,Q)$ becomes a super-Gaussian $e^{-|\phi|^4}$ in the head's coordinates
 ($p=4$: the lowest $\hat k$, below 0.5 everywhere). The coordinates stay affine in the logarithm except near a physical
 limit, which the map puts at infinity (Section~\ref{sec:a28_map}): $Q\ge\tfrac12$ by $\log_{10}(Q-\tfrac12)$, the core
-starting at $Q=1$ (built 2026-11-17, \code{amortized.parameters}); $A\le A_{\max}$ by $\log_{10}(A/(1-A/A_{\max}))$, the
-cap to choose (1 or 0.5). \texttt{m10-heldout-v1} is drawn from the new prior.
+starting at $Q=1$ (built 2026-11-17, \code{amortized.parameters}). The amplitude's upper edge is not decided: it is the
+flux model's limit of validity, not a physical one, and waits on the question of misspecification and scope
+(Section~\ref{sec:a29_scope}). \texttt{m10-heldout-v1} is drawn from the new prior once it is.
 \emph{Why:} the box's walls are the head's one failure in study 29, and a smooth prior is ours to choose, while a change of
 variables at every wall would bend the populations and the guidance term; the walls that are physical get the change of
-variables, each in one coordinate, and nothing else does.
+variables, each in one coordinate, and nothing else does. The amplitude showed that a wall can also be where the model
+stops being valid, which is a question of scope, not of coordinates.
 \end{decision}

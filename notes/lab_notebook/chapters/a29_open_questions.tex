@@ -78,6 +78,254 @@ directly; the $t$ describes a noise whose tails are heavy everywhere.
 fluxes, scaled values and $t_\nu$ noise: false alarms, missed oscillators, $\numax$ bias, and the fitted $\nu$ or
 $\epsilon$ against the truth. The leave-one-out EM stays either way.
 
+\section{Misspecification and scope: where is the model valid, and for what science?}\label{sec:a29_scope}
+\emph{Raised 2026-11-17, from the amplitude's cap (Chapter~\ref{ch:a28_prior_shape}).} This section records a
+discussion, not a result: the most serious open problem of the design, and why it has to be settled by scoping before
+more is built.
+
+\paragraph{How it came up.} Choosing the training prior's upper limit on the amplitude, we first called a rms of 1 in
+relative flux unphysical. It is not: a Mira varying by a factor of ten spends most of its cycle faint, with a brief
+bright maximum, and its rms is of order its mean. The damped oscillator describes Miras and semiregulars well, their
+spectra and their coherence: a Mira is the large-$Q$ end of the same family. What fails at large amplitude is the
+\emph{observation model}: the relative flux is a Gaussian process. Two consequences, both growing with $A$:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the envelope of a Gaussian oscillator is Rayleigh distributed, with no ceiling: the flux goes negative in a share
+  $\Phi(-1/A)$ of the rows ($4\times10^{-4}$ at $A=0.3$, $0.02$ at $0.5$, $0.16$ at 1), while a real star's amplitude
+  varies by tens of per cent from cycle to cycle and its flux never does;
+\item large-amplitude light curves are closer to sinusoidal in magnitude, so in flux they are skewed (sharp maxima, long
+  minima), which a Gaussian process cannot be; harmonics absorb some of the shape, not the asymmetry.
+\end{itemize}
+So $A_{\max}$ is not a physical limit but the edge of the flux model's validity, and that edge is gradual.
+
+\paragraph{Flux or log flux.} A Gaussian process in $\ln F$ (magnitudes) is positive by construction and skewed in flux
+as the stars are, and for small amplitudes it is the flux model, since $\ln(1+x)=x-x^2/2+\dots$ (the difference is of
+order $A^2/2$: $5\times10^{-3}$ at $A=0.1$). What it costs is the likelihood's structure, which is built in flux:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Gaia's errors are Gaussian in flux; in $\ln F$ they are $\sigma/F$ and Gaussian only at high signal-to-noise, so
+  faint stars' noise becomes non-Gaussian, the regime where most of the population lives;
+\item multiplicative terms become additive (band and field-of-view offsets are natural in $\ln F$), but additive ones,
+  the blends above all, become nonlinear: their exact marginalization by Woodbury is lost;
+\item the outlier mixture, the drift's correction and the exact likelihood that checks the head would all be rebuilt.
+\end{itemize}
+Neither space is right everywhere: flux for faint stars and small amplitudes, log flux for large ones.
+
+\paragraph{Two paths.} Either we \textbf{select} the data where the model is valid and set everything else aside, or we
+build a \textbf{mixture} whose components are each correct in their regime of application.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \emph{Selection} keeps one model and one head, and the exact likelihood stays exact where it is used. But a cut on
+  amplitude or variability type is correlated with the science parameters ($\nu_{\max}$ with luminosity, amplitude with
+  $\nu_{\max}$), so it truncates the population and must enter $\Lambda$'s likelihood as a selection function
+  (Section~\ref{sec:a16_selection}); and deciding which stars are inside needs either the model itself (circular near the
+  edge) or an external classification (Gaia DR3's long-period variables).
+\item \emph{A mixture} keeps every star, each component correct in its regime (a flux Gaussian process at small
+  amplitude, a log-flux or Mira model at large, a long-secondary-period term, binaries), with the weights fitted over
+  the population. But each component needs its simulator, its head and its exact likelihood; components that overlap
+  confuse the classes (Section~\ref{sec:a16_classes}); and each component is itself misspecified.
+\end{itemize}
+Both have costs, and which is right depends on the target science, which is not settled.
+
+\paragraph{The science decides.} Which stars carry the science decides which regime must be modelled well and which can
+be cut. If the target is the seismic scaling relations along the giant branch ($\nu_{\max}$ and $\Delta\nu$ against
+luminosity), the solar-like, small-amplitude regime matters and Miras can be cut with a modelled selection; if it is the
+transition from solar-like oscillation to Mira pulsation, the large-amplitude regime is the science and cannot be
+cut; if it is mode lifetimes ($Q$) over the population, the low-$Q$ and high-$Q$ ends both matter. These are examples,
+not a choice; settling the target is the first step.
+
+\paragraph{The signal model is still a toy.} The nested template (a central mode, its radial neighbours at
+$\pm\Delta\nu$, granulation at a fixed ratio) is more than the one-mode model, but it does not represent the p modes a
+star can show beyond its neighbours, the non-radial modes, gravity and mixed modes, a long secondary period, or a free
+granulation (Section~\ref{sec:a16_flexibility}). It is likely misspecified for many stars. Whether the data could
+resolve a richer model is a question in itself, with 70--250 sparse epochs per star; and how to build one so that it
+stays identifiable is another. The ideal is a hierarchy: fainter effects fitted only where the data still carry signal
+once the stronger ones are modelled (nested models, each step justified per star by its evidence or a posterior
+predictive check of the residual). Amortized, each level of the hierarchy is a head to train and validate.
+
+\paragraph{Why misspecification is the hard problem at this scale.} A per-star error that is random averages over the
+population; a bias from misspecification has the same sign across similar stars and does not. With $N$ stars of
+posterior width $s$, the population's statistical error is about $s/\sqrt N$, so a per-star bias $b$ matters once
+$b\gtrsim s/\sqrt N$: $10^{-3}\,s$ at $N=10^6$. Few models are that right. Amortization adds two things. The head is
+trained on the model, so a star outside it gets a confident answer with no warning; and the importance weights with the
+exact likelihood check the head against the model, not the model against the data: they cannot see misspecification.
+Only checks against the data can (posterior predictive checks per star and over the population, held-out real light
+curves, simulations from outside the model as in study 07), and the population's fractions absorb what is not caught
+(Section~\ref{sec:a16_misspec}).
+
+\paragraph{Scoping.} We cannot do everything well, and the design should say what it will not do. A way to scope, to be
+discussed:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item name the target science and the population quantities it needs;
+\item define the domain where the model must be valid for them, as an explicit selection that can be simulated;
+\item set a misspecification budget: the largest per-star bias those quantities tolerate at the sample's size;
+\item measure the bias of the model inside the domain, by injecting the effects it lacks
+  (Section~\ref{sec:a16_flexibility}), and enlarge the model only where it exceeds the budget;
+\item record everything outside the domain as out of scope.
+\end{enumerate}
+
+\subsection{Candidate target sciences (draft, 2026-11-17)}\label{sec:a29_targets}
+A draft to choose from, not a choice. The science case (\code{notes/science\_case.tex}) proposes the long-term goal, the
+lifetime of the thermally pulsing AGB from star counts, by a staged path whose first step is the variability along the
+giant branch in DR4. The candidates below are that path's steps and two narrower questions the method could answer on
+its own. For each: the question, the stars that carry it, the regime the model must get right, what the template lacks
+for it, selection or mixture, and how strict the misspecification budget is.
+
+\begin{enumerate}[leftmargin=*, itemsep=4pt, label=(T\arabic*)]
+\item \textbf{Seismic scaling relations at high luminosity.} How $\nu_{\max}$ (and $\Delta\nu$ where Gaia resolves it)
+  scale with luminosity and $T_{\rm eff}$ above the reach of \emph{Kepler} and TESS, up to and past the RGB tip: the
+  continuation of solar-like oscillations into the OSARGs.
+  \emph{Stars:} small-amplitude giants, $\log L\approx2.5$--3.5. \emph{Regime:} amplitudes of hundredths of a magnitude,
+  where the flux Gaussian process is valid. \emph{Template:} closest to what is built; dipole modes set the apparent
+  $\Delta\nu$, and long secondary periods bias $\nu_{\max}$ at the luminous end (Section~\ref{sec:a16_flexibility}).
+  \emph{Domain:} a selection: an amplitude cut on the measured rms and Gaia DR3's variability classes remove Miras and
+  large semiregulars; both are observables, so the selection can be simulated. \emph{Budget:} the relations' slopes and
+  scatter; a bias in $\nu_{\max}$ that varies with luminosity bends the slope, one that does not shifts the zero point
+  that \emph{Kepler} anchors. \emph{Anchors:} \emph{Kepler}/TESS giants where they overlap.
+\item \textbf{Variability along the giant branch} (the science case's step 1). The population distribution of
+  variability regimes, periods, amplitudes and coherence as functions of luminosity and temperature, with calibrated
+  false alarms, in a sample chosen without regard to variability.
+  \emph{Stars:} all luminous giants, the constant ones included. \emph{Regime:} every one, Miras at the luminous end:
+  either a mixture (a log-flux or Mira component at large amplitude) or a luminosity range cut below where large
+  amplitudes dominate, which then answers a narrower question. \emph{Template:} several simultaneous modes (OSARGs pulsate
+  on several sequences), long secondary periods. \emph{Budget:} the regimes' fractions, which absorb misspecification
+  (Section~\ref{sec:a16_misspec}): strict. \emph{Anchors:} OGLE's classifications, DR3's long-period variables.
+\item \textbf{RGB and AGB below the tip.} The share of AGB stars among giants below the RGB tip, from the slightly
+  offset period--luminosity sequences of the two phases (Kiss \& Bedding 2003): a phase separation that photometry
+  cannot make, and the first piece of a lifetime measurement.
+  \emph{Stars:} small-amplitude pulsators near and below the tip, mostly in the valid regime. \emph{Template:} periods of
+  several modes per star, precise enough to place a star on a sequence: a multi-mode template. \emph{Budget:} very
+  strict: the offset between sequences is small, so a period bias of the same size moves stars between phases.
+  \emph{Needs:} bolometric luminosities (parallaxes and infrared photometry).
+\item \textbf{Mode lifetimes along the branch.} The population of the coherence $Q$ against luminosity: how the damped,
+  stochastic oscillations of the RGB become the nearly coherent pulsation of Miras.
+  \emph{Stars:} the whole range, since the transition is the science: the large-amplitude end cannot be cut, so this
+  needs the mixture or a log-flux model. \emph{Limits:} with DR4's baseline $T\approx2000$\,d, coherence is resolved only
+  up to $Q\approx\pi\nu T$, so at long periods high $Q$ is a lower bound. \emph{Budget:} moderate; $Q$ is broad per star.
+\item \textbf{TP-AGB lifetimes from counts} (the science case's goal). Phase fractions with a population synthesis
+  (isochrones with the TP-AGB, a star-formation history), the selection function including dust, the Magellanic Clouds
+  first. \emph{Regime:} all of them, Miras and carbon stars included. \emph{Template:} everything above. \emph{Budget:}
+  the strictest: phase fractions are the measurement. Out of reach before the earlier steps; their outputs are its
+  inputs.
+\end{enumerate}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X l}
+\toprule
+ & large amplitudes & template needs & domain & budget \\
+\midrule
+T1 scaling relations & cut & dipole modes, LSP & selection & moderate \\
+T2 variability along the branch & modelled (or a narrower range) & several modes, LSP & mixture & strict \\
+T3 RGB/AGB below the tip & mostly cut & several modes, precise periods & selection & very strict \\
+T4 mode lifetimes & modelled & a log-flux model & mixture & moderate \\
+T5 TP-AGB lifetimes & modelled & all of the above & mixture & strictest \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{A suggestion.} T1 is the one the method can do well now: its stars are in the regime where the flux model is
+valid, the domain is a selection on observables, and \emph{Kepler} gives a zero point to test against. It is also the
+smallest step towards the science case: its outputs (the solar-like regime's relations at high luminosity) anchor T2's
+and T3's population models, and the misspecification study it needs (dipole modes, long secondary periods) is the one
+T2 and T3 need first. T2 is the science case's own first step and the most useful catalogue, but it puts every regime in
+scope at once; restricted to the luminosity range of T1 it becomes T1 with the constant and coherent stars kept. T3 is
+the most original but has the strictest budget for a first paper. T4 and T5 come after a large-amplitude model exists.
+The science case's open decisions (the first sample; whether to extend the likelihood now or first measure how far the
+current classes go) are the same choice seen from the other side.
+
+\subsection{The goals as a dependency graph, and the order (decided 2026-11-17)}\label{sec:a29_ladder}
+T5, the lifetime of the TP-AGB, is the ultimate goal; the others are rungs towards it. Each goal needs capabilities,
+some built and some not, and the earlier goals' pipelines: the graph (Figure~\ref{fig:a29_ladder}) makes that explicit,
+and the order follows from it, starting with the goal that needs least that is new.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  every node/.style={font=\small, align=center},
+  goal/.style={draw=blue!50!black, fill=blue!10, thick, rounded corners=3pt, text width=3.3cm, minimum height=1.0cm},
+  capability/.style={draw=orange!70!black, fill=orange!12, rounded corners=3pt, text width=3.2cm, minimum height=0.8cm},
+  built/.style={draw=black!50, fill=black!8, rounded corners=3pt, text width=5.6cm, minimum height=0.8cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, black!65},
+  need/.style={-{Stealth[length=2mm]}, orange!70!black, dashed}]
+\node[built] (B) at (0,-1.9) {built (M10): flux Gaussian process, nested template, amortized head, exact likelihood, instrument};
+\node[goal] (T1) at (0,0) {\textbf{T1} scaling relations\\at high luminosity};
+\node[goal] (T2r) at (0,1.9) {\textbf{T2}$'$ variability along\\the branch, T1's range};
+\node[goal] (T3) at (-2.7,3.8) {\textbf{T3} RGB and AGB\\below the tip};
+\node[goal] (T4) at (2.7,3.8) {\textbf{T4} mode lifetimes\\along the branch};
+\node[goal] (T2) at (0,5.7) {\textbf{T2} variability along\\the whole branch};
+\node[goal] (T5) at (0,7.6) {\textbf{T5} TP-AGB lifetimes\\from counts};
+\node[capability] (C1) at (-5.6,0.75) {C1 selection on observables (rms, DR3 classes), simulated};
+\node[capability] (C2) at (-5.6,-0.85) {C2 luminosities (parallaxes, infrared)};
+\node[capability] (C3) at (5.6,0) {C3 misspecification in the domain: dipole modes, LSP};
+\node[capability] (C4) at (5.6,1.9) {C4 classes amortized, false alarms calibrated};
+\node[capability] (C5) at (-7.0,2.8) {C5 multi-mode template (several sequences)};
+\node[capability] (C6) at (-7.0,4.8) {C6 phase layer: RGB/AGB, offset sequences, masses};
+\node[capability] (C7) at (7.0,3.8) {C7 large-amplitude likelihood (log flux or a Mira component)};
+\node[capability] (C8) at (-5.6,8.2) {C8 population synthesis (isochrones, SFH, IMF)};
+\node[capability] (C9) at (5.6,7.6) {C9 dust-aware selection; Magellanic Clouds};
+\draw[arr] (B) -- (T1);
+\draw[arr] (T1) -- (T2r);
+\draw[arr] (T2r) -- (T3);
+\draw[arr] (T2r) -- (T4);
+\draw[arr] (T3) -- (T2);
+\draw[arr] (T4) -- (T2);
+\draw[arr] (T2) -- (T5);
+\draw[need] (C1) -- (T1);
+\draw[need] (C2) -- (T1);
+\draw[need] (C3) -- (T1);
+\draw[need] (C4) -- (T2r);
+\draw[need] (C5) -- (T3);
+\draw[need] (C6) -- (T3);
+\draw[need] (C7) -- (T4);
+\draw[need] (C8) -- (T5);
+\draw[need] (C9) -- (T5);
+\end{tikzpicture}}
+\caption{The goals (blue) and what each needs: the previous goals' pipelines (solid) and new capabilities (orange,
+dashed). Built at the bottom. T2$'$ is T2 restricted to T1's luminosity range and domain; T2 over the whole branch
+needs both the multi-mode template of T3 and the large-amplitude likelihood of T4. Read upwards, it is the order of
+work.}
+\label{fig:a29_ladder}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{c >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X}
+\toprule
+rank & goal & new capabilities (size) & reuses \\
+\midrule
+1 & T1 scaling relations & C1 selection (M), C2 luminosities (S), C3 misspecification study and the terms it keeps (M) & everything built \\
+2 & T2$'$ variability, T1's range & C4 classes and false alarms (M) & T1's head, selection, population fit \\
+3 & T3 RGB and AGB below the tip & C5 multi-mode template (M--L), C6 phase layer in the population model (L) & T2$'$; the flux model stays valid \\
+4 & T4 mode lifetimes & C7 large-amplitude likelihood (L: a second likelihood, simulator, head) & T2$'$ \\
+5 & T2 the whole branch & none beyond C5 and C7 & T3 and T4 together \\
+6 & T5 TP-AGB lifetimes & C8 population synthesis (L), C9 dust-aware selection, the Magellanic Clouds (L) & all of the above \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Sizes are rough: S days, M a study or two, L a milestone. T3 comes before T4 although both need one large capability:
+T3's stays inside the regime where the flux model is valid and changes the population model, not the per-star head;
+T4's is a second likelihood, with its own simulator, head and exact likelihood. That is also the climb towards Miras:
+the large-amplitude regime enters only once everything below it works.
+
+\begin{decision}{the scope and the order of the goals (2026-11-17, accepted)}
+The first paper is T1: the seismic scaling relations ($\nu_{\max}$, and $\Delta\nu$ where resolved) against luminosity
+and temperature above \emph{Kepler}'s reach, on a domain of small-amplitude giants selected on observables (the
+measured rms, Gaia DR3's variability classes), so that Miras and large semiregulars are cut by a selection that is
+simulated rather than modelled by the likelihood. The goals are then climbed in the order of the graph: T2$'$, T3, T4,
+the whole of T2, and T5, the lifetime of the TP-AGB, which is the ultimate goal. Each rung is begun only when the one
+below it works, and each reuses its pipeline.
+\emph{Why:} every goal needs the ones below it; T1 needs least that is new, keeps the model where it is valid (the flux
+Gaussian process at small amplitude), and has an external zero point (\emph{Kepler} and TESS); misspecification, the
+hard problem at this scale, is then measured inside one domain instead of everywhere at once.
+\end{decision}
+
+\paragraph{What it changes now.} The amplitude's upper edge in the training prior (A28) follows from T1's domain: the
+training prior must cover the selected stars with a margin, and its cap stays where the flux model is valid. T1's domain
+(the cut on the measured rms and on DR3's classes) is therefore the next thing to define; the misspecification study
+inside it (C3) and the luminosities (C2) follow. The rest of A28 stands, since $Q\ge\tfrac12$ is a property
+of the oscillator, not of the observation model.
+
+\paragraph{What would settle it.} The target is decided for the first paper (T1); what remains open is T1's domain,
+its misspecification budget and the misspecification study inside it, with the purity measurement
+(Section~\ref{sec:a16_purity}) giving the rates of what lies outside, and for each later rung the same questions again.
+
 \section{How pure is a preselected sample of red giants?}\label{sec:a16_purity}
 \emph{Raised 2026-11-16.} The design reads every star through the nested template, a family for solar-like
 oscillations. Selecting luminous red giants by colour, magnitude and luminosity does not give a sample of solar-like
