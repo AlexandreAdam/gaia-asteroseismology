@@ -264,7 +264,7 @@ the configuration E4 will use, so the trainer now skips any step whose loss or g
 the skips (\code{Result.skipped}; tested with NaN batches, the post-hoc averages and resuming included). One divergence
 in nine first-order seeds trained this far does not say how often it happens or whether the term prevents it.
 
-\section{Study 33, planned: the straight path at that scale}\label{sec:a24_straight}
+\section{Study 33: the straight path at that scale}\label{sec:a24_straight}
 \emph{2026-11-17.} A21 first chose the straight path, from heads trained with $t$ drawn uniformly; drawn uniformly in
 $\lambda$, as every head since, VP and cosine came out ahead at the narrow end, with one seed each, and this study ran
 only cosine and VE. With training drawn in $\lambda$ the SDEs are one transport in different bookkeeping (A21: every
@@ -278,6 +278,30 @@ $\lambda(T)$ ($T=0.9923$, so that only the path differs), two seeds each (4 A100
 by RK4 at 128 steps as in study 27, and compares it with cosine (study 27, the same settings, two seeds, RK4) and VE (this
 study, one seed, Heun). If the straight path matches cosine, it can be the default for its plainer reading (the
 rectified-flow path); and study 30's flow-matching arm then tests only a parameterization.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ab01_straight_path.pdf}
+\caption{Study 33: the importance efficiency and the density error by RK4 at 128 steps, and the population error,
+against the posterior's width, for the straight path at its own range and at cosine's, cosine and VE (dashed: seed 1;
+cosine's seed 1 diverged in study 27 and is left out; VE was run with Heun only).}
+\label{fig:a24_straight}
+\end{figure}
+
+\paragraph{Results} (\emph{2026-11-17}, Figure~\ref{fig:a24_straight}). At width $10^{-3}$, by RK4: the straight path
+matched to cosine's range keeps \spStraightMatchedEffAccurateMilli\ of its samples, with a density error of
+\spStraightMatchedDensityAccurateMilli\,nat; cosine \spCosineEffAccurateMilli\ and \spCosineDensityAccurateMilli;
+the straight path at its own range \spStraightEffAccurateMilli\ and \spStraightDensityAccurateMilli. Over all widths
+the four heads' curves lie within their seeds' spread, but for the straight path at its own range, a little below at
+$10^{-3}$, and the population error is the same for all (\spStraightMatchedPopMilli\ at $10^{-3}$, VE
+\spVePopMilli). A step costs the same, \spStraightMatchedMs\,ms.
+
+\paragraph{Discussion.} The path does not matter; the range of $\lambda$ that training covers does. Matched to cosine's
+end, the straight path is as good as cosine (better at $10^{-3}$ by a margin within one seed's spread); at its own end,
+which spends more training at noise levels with nothing to learn, it is behind where posteriors are narrow. This
+confirms A21's reading: once training is drawn uniformly in $\lambda$, the SDEs are one transport in different
+bookkeeping, and only the range they cover distinguishes them. The straight path's reading is the plainer one (the
+rectified-flow path, $x_t=(1-t)x_0+t\,\epsilon$), at no cost.
 
 \section{Decisions}\label{sec:a24_decisions}
 \begin{decision}{the head (2026-11-16, accepted)}
@@ -296,6 +320,13 @@ $3\times10^{-3}$--$10^{-2}$, gives the same error averaged over widths, raises t
 densities are measured with RK4 at 128 steps (\code{evaluate\_head(accurate=...)}). Heun at 32 steps is biased by about
 0.1\,nat at $10^{-3}$ for a first-order head, so the head comparisons above, all made with Heun, are approximate at that
 level.
+\end{decision}
+
+\begin{decision}{the straight path, matched to cosine's range (2026-11-17, study 33, proposed)}
+The head's SDE may be the straight path with its end at cosine's $\lambda(T)$ ($T=0.9923$,
+\code{tasks.scaling.straight\_matched}) instead of cosine: equal efficiency, density error and population error at
+equal cost, and the plainer path. The training range of $\lambda$, not the SDE, is what matters; any SDE's end is set
+from it. Pending Alexandre's choice before E4.
 \end{decision}
 
 \section{What it does not test}\label{sec:a24_limits}

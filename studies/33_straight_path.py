@@ -92,6 +92,9 @@ def load(summary_dir, keep=lambda g: True, label=None) -> list[dict]:
         if not keep(g):
             continue
         i = g["index"]
+        if not np.all(np.isfinite(data[f"{i}/losses"])):       # a diverged run (second-order-v0's cosine seed 1)
+            print(f"  ({summary_dir.parent.name} run {i}, seed {g.get('seed')}: diverged, left out)")
+            continue
         widths = data[f"{i}/eval_widths"]
         last = int(data[f"{i}/checkpoints"][-1])
         row = {**g, "label": label(g) if label else g["sde"], "widths": widths,

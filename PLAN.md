@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** submit `m10-heldout-v1` (Alexandre; drawn from the new prior); T1.2's remainder: colour from T_eff, the band ratios' law checked; then T1.3. Running: studies 32 (`input-ablation-v0`) and 33 (`straight-path-v0`) (the selection on observables, simulated in the stream; it sets the amplitude's upper
+- **Next task:** T1.3d, why the detected stars' weights collapse (study 32's finding), and the choice of SDE (study 33); submit `m10-heldout-v1` (Alexandre); T1.2's remainder: colour from T_eff, the band ratios' law checked (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
   for T1.8). Done 2026-11-17: study 29 (A28), the scoping (Appendix Q).
@@ -593,17 +593,23 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       and samples on a GPU (`batched_evidence`'s packing; σ = A, no Laplace step); the prior's density in the head's
       coordinates; the reference for importance sampling on the validation set and the per-star pilot (A22: ε, k̂); a
       control of the outlier EM's accuracy; and the drift's M-step (A27) as a function of it.
-  - [ ] **T1.3b The encoder's inputs and the head's skip** (lab notebook A29, designed and built 2026-11-17, the options `inputs` and `skip`; study 32 to submit, run `input-ablation-v0`; before E4): rows as their
+  - [x] **T1.3b The encoder's inputs and the head's skip** (lab notebook A29, designed and built 2026-11-17, the options `inputs` and `skip`; study 32 run 2026-11-17: no gain at 5 × 10⁴ steps, the skip neutral, the Z score slower; E4 keeps the defaults; but every arm's detected stars keep almost none of their samples, see T1.3d): rows as their
     Z score through a per-star, per-band marginal outlier mixture (centre μ_b, scale s_b by a few EM iterations from a
     robust start; ε = 0.01, o = max(10σ, 0.1)) and their outlier responsibility γ, the band's log s_b and μ_b into the
     star's context; the head conditioned on [E(x), g(context)], g a small MLP. Built as options, then **study 32, the
     ablation**: the present inputs or the Z score × with or without the skip × 2 seeds, 5 × 10⁴ steps on the stream (8 A100
     tasks); validation loss, calibration, ε and k̂ against the exact likelihood for stars with and without outliers.
     E4 uses what it decides.
-  - [ ] **T1.3c Study 33, the straight path at scale** (lab notebook A24, built 2026-11-17; run `straight-path-v0` to
-    submit; before E4): the score network on the straight path in study 24's harness, at its own range and with its end
+  - [x] **T1.3c Study 33, the straight path at scale** (lab notebook A24, run 2026-11-17: matched to cosine's range the
+    straight path equals cosine, efficiency 0.83 against 0.80 at 10⁻³; at its own range it is behind; the range, not the
+    path, matters; adopting it is your call before E4): the score network on the straight path in study 24's harness, at its own range and with its end
     matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
     (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
+  - [ ] **T1.3d Why detected stars' importance weights collapse** (study 32's finding, A29; before E4): on the laptop,
+    for ~20 detected stars of the validation split, the exact posterior by MCMC on the exact likelihood against one of
+    study 32's heads (a model_<i>.eqx fetched from ceph) and against the truth: if the exact posterior covers the truth
+    and the head's draws miss it, the head (narrow posteriors, short training); if the exact posterior misses the truth,
+    the exact likelihood is misspecified relative to the simulator (the residual drift, the outliers' form).
   - [ ] **T1.4 E4**, the one-mode slice:
     - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
       SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
@@ -910,6 +916,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | T1.1 done (study 34, lab notebook A30): `amortized.domain` (the cuts, `observables` with the encoder's robust G scale, `in_domain`, `select`); 2 × 10⁴ stream stars: 57 % pass, ŝ_G/A = 0.92 ± 0.25, p(S | A) crosses ½ at A ≈ 0.11 at every magnitude and period; the Δν prior today holds 2 % of the worst corner population at the lowest frequency, the proposed width w(ν) all of it (efficiency ≥ 0.05). The open questions moved to Appendix Q. Model book B7: the domain and the coverage rule | (this commit) |
 | 2026-11-17 | Δν in orders (A30): `TemplatePrior.orders_range` (1.2, 15) replaces the clipped log-normal factor; `simulation.template_prior.super_gaussian`, `orders_coordinate`; the head's coordinate log₁₀(n − 1) (`amortized.parameters`, triangular in ν_c) and the exact prior's density (`amortized.exact.log_prior`), tested (e^{−|φ|⁴} variance, n > 1, independence of ν_c, normalization in c); study 34's coverage redone against a broad hyperprior (0.15 dex): every population above n = 1.1 covered, efficiency ≥ 0.22 broad, ≥ 0.016 narrow; A30's section on guidance against conditioning; model book B2, B7 | (this commit) |
 | 2026-11-17 | T1.2 (most): the training prior's soft edges built (A28, A30): `TemplatePrior(edges="soft")` draws the head's coordinates of A (cut at 0.5), ν_c, Q (log₁₀(Q − ½)) and n from e^{−|φ|⁴} (`super_gaussian`, `super_gaussian_upto`); `TemplatePrior.coordinates` is the one definition the head reads; `exact.log_prior` is e^{−|φ|⁴} × the Jacobian, the amplitude's truncation normalized (tested: each coordinate's variance, the cap, the density integrating to one in A, ν_c, Γ); `edges="box"` keeps the earlier prior; the loader's `domain` filter and `train-posterior --domain`; m10-heldout-v1 stores every star, the domain applied at evaluation | (this commit) |
+| 2026-11-17 | Studies 32 and 33 read (A29, A24). 33: the straight path matched to cosine's λ range equals cosine (efficiency 0.83 against 0.80 at width 10⁻³, density error 0.40 against 0.43 nat), at its own range it is behind (0.68); the range, not the path, matters. 32: no gain from the Z-score inputs or the skip at 5 × 10⁴ steps (the skip neutral, the Z score slower); in every arm faint stars keep ~0.7 of their samples and detected stars ~0.01–0.02 (k̂ > 0.7 for ~90 %), though calibrated against the truth: T1.3d added to find out why. Study 33's loader leaves diverged runs out | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

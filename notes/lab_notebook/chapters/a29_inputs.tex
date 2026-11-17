@@ -65,7 +65,7 @@ and the exact likelihood, which models the correlation, are left to it. The exac
 mixture with the signal on the raw rows (model book, Section~\ref{M-sec:em}), so the importance weights still check the
 head against the model.
 
-\section{Study 32, planned: the ablation}\label{sec:a29_study32}
+\section{Study 32: the ablation}\label{sec:a29_study32}
 \emph{Built 2026-11-17} (\code{studies/32\_input\_ablation.py}, run \texttt{input-ablation-v0}; the encoder's options
 \code{inputs} and \code{skip}, \code{amortized.\allowbreak{}input\_mixture}, tasks \code{posterior-check} and
 \code{check-summary}). The head on the one-mode slice, trained on the stream as for E4 (the calibrated preset, its
@@ -76,8 +76,63 @@ calibration; and, against the exact likelihood (\code{amortized.exact.check}, RK
 and $\hat k$, apart for stars with and without outliers and against signal-to-noise. The Z score is kept if it helps
 the stars with outliers without hurting the others; the skip if it helps at equal cost.
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{aa01_input_ablation_efficiency.pdf}
+\caption{Study 32: each star's importance efficiency against the exact likelihood, against its signal-to-noise
+$A/\tilde\sigma$, for the four arms (two seeds each, pooled; red, stars with outlier rows).}
+\label{fig:a29_efficiency}
+\end{figure}
+
+\paragraph{Results} (\emph{2026-11-17}, Figure~\ref{fig:a29_efficiency}). \iabStars\ checks a model pooled over seeds,
+\iabWithOutliers\ of the stars with at least one outlier row (at the simulator's rate, most stars of a few hundred rows
+have one). The arms do not differ by more than the seeds do:
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+ & raw & raw + skip & Z score & Z score + skip \\
+\midrule
+validation loss (seeds' half-range) & \iabRawValLoss\ (\iabRawValSpread) & \iabRawSkipValLoss\ (\iabRawSkipValSpread)
+  & \iabMixValLoss\ (\iabMixValSpread) & \iabMixSkipValLoss\ (\iabMixSkipValSpread) \\
+efficiency, faint stars ($A/\tilde\sigma<0.3$) & \iabRawEffFaint & \iabRawSkipEffFaint & \iabMixEffFaint & \iabMixSkipEffFaint \\
+efficiency, detected stars ($A/\tilde\sigma>1$) & \iabRawEffDetected & \iabRawSkipEffDetected & \iabMixEffDetected & \iabMixSkipEffDetected \\
+$\hat k>0.7$, detected [\%] & \iabRawBadDetected & \iabRawSkipBadDetected & \iabMixBadDetected & \iabMixSkipBadDetected \\
+truth outside the central 95\,\%, detected [\%] & \iabRawOutDetected & \iabRawSkipOutDetected & \iabMixOutDetected & \iabMixSkipOutDetected \\
+\bottomrule
+\end{tabular}
+\end{center}
+The skip changes nothing. The Z score trains more slowly: its validation loss is higher at every checkpoint and still
+falling at $5\times10^4$ steps, within the seeds' spread at the end. But the result that matters is common to all four:
+the \iabFaint\ faint stars, whose posterior is the prior, keep \iabRawEffFaint\ of their samples, and the \iabDetected\
+detected stars almost none (\iabRawEffDetected\ in the median, $\hat k>0.7$ for \iabRawBadDetected\,\%), although for
+them the head is calibrated against the truth: \iabRawOutDetected\,\% of the true values fall outside the central 95\,\%
+of its draws, and \iabRawCoverDetectedA, \iabRawCoverDetectedNu\ and \iabRawCoverDetectedGamma\,\% within the central
+68\,\% for $A$, $\nu_c$ and $\Gamma$ (the frequency a little too broad).
+
+\paragraph{Discussion.} The ablation cannot decide the inputs, because something common to every arm dominates where it
+counts. A head calibrated against the truth whose importance weights collapse has a density wrong by several nats across
+a star's draws, or is checked against a likelihood that is not the simulator's. Widths alone cannot do it: posteriors too
+broad by half in each of five dimensions would still keep about 0.4 of the samples. Three causes remain, and the data in
+hand cannot separate them:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{narrow posteriors}: a detected star's frequency is resolved far below $10^{-3}$ in the head's coordinates,
+  where study 24 already found the head's efficiency falling (Figure~\ref{fig:a24_straight});
+\item \textbf{short training}: $5\times10^4$ steps against E4's $2\times10^5$;
+\item \textbf{the check's likelihood is not the simulator's}: the residual drift is not in it, and the simulator's
+  outliers (scaled and foreign transits) are not its Gaussian mixture; then even a perfect head gets poor weights.
+\end{enumerate}
+The third would be a misspecification of the exact likelihood relative to the simulator, the reference for every check
+the design relies on; the first is the head's known limit, and the second is a matter of budget. A diagnostic separates
+them on the laptop: for some twenty detected stars, the exact posterior by MCMC on the exact likelihood, compared with
+the head's draws (centres, widths, the density error $\log q-\log p$ along a star's draws) and with the truth. If the exact
+posterior covers the truth and the head's draws do not match it, the head is at fault; if the exact posterior itself
+misses the truth, the likelihood is.
+
 \section{Decision}\label{sec:a29_decision}
-\begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, proposed)}
+\begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted for now)}
+Study 32 found no gain from either at $5\times10^4$ steps: the skip changes nothing, the Z score trains more slowly.
+E4 keeps the raw inputs and no skip (the defaults); both stay options. The inputs are revisited once the cause of the
+detected stars' low efficiency, common to every arm, is known (the diagnostic above). What was proposed:
 Rows enter as their Z score through a per-star, per-band marginal outlier mixture (Eq.~\ref{eq:a29_z}) and their
 outlier responsibility, the mixture's centre and scale per band entering the star's context; the head is conditioned on
 the encoder's summary and, by a skip, on the star's context through a small MLP. Both are built as options and decided

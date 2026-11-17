@@ -133,8 +133,19 @@ def summarize(arms) -> dict:
         row["coverage"] = float(np.mean(np.abs(a["ranks"] - 0.5) < 0.34))
         last = [h[-1]["validation_loss"] for h in a["histories"] if h and h[-1]["validation_loss"] is not None]
         row["val_loss"] = float(np.mean(last)) if last else float("nan")
-        row["n_outliers"] = int(has.sum())
+        row["n_outliers"] = int(has.size and has.sum())
         row["n"] = int(has.size)
+        det, faint = a["snr"] > 1, a["snr"] < 0.3              # detected stars, and those whose posterior is the prior
+        row["eff_detected"] = float(np.median(a["efficiency"][det])) if det.any() else float("nan")
+        row["eff_faint"] = float(np.median(a["efficiency"][faint])) if faint.any() else float("nan")
+        row["bad_detected"] = float(np.mean(a["k_hat"][det] > 0.7)) if det.any() else float("nan")
+        row["cover_detected"] = (np.mean(np.abs(a["ranks"][det] - 0.5) < 0.34, 0) if det.any()
+                                 else np.full(3, np.nan))
+        row["out95_detected"] = float(np.mean((a["ranks"][det] < 0.025) | (a["ranks"][det] > 0.975))) \
+            if det.any() else float("nan")
+        row["n_detected"], row["n_faint"] = int(det.sum()), int(faint.sum())
+        finals = [h[-1]["validation_loss"] for h in a["histories"] if h and h[-1]["validation_loss"] is not None]
+        row["val_spread"] = float((max(finals) - min(finals)) / 2) if len(finals) > 1 else float("nan")
         out[arm] = row
     return out
 
@@ -145,10 +156,18 @@ def numbers(summary) -> dict:
         w = WORDS[arm]
         num.update({f"iab{w}EffClean": f"{r['eff_clean']:.2f}", f"iab{w}EffOutliers": f"{r['eff_outliers']:.2f}",
                     f"iab{w}BadClean": f"{100 * r['bad_clean']:.0f}", f"iab{w}BadOutliers": f"{100 * r['bad_outliers']:.0f}",
-                    f"iab{w}Coverage": f"{100 * r['coverage']:.0f}", f"iab{w}ValLoss": f"{r['val_loss']:.3f}"})
+                    f"iab{w}Coverage": f"{100 * r['coverage']:.0f}", f"iab{w}ValLoss": f"{r['val_loss']:.3f}",
+                    f"iab{w}EffDetected": f"{r['eff_detected']:.3f}", f"iab{w}EffFaint": f"{r['eff_faint']:.2f}",
+                    f"iab{w}BadDetected": f"{100 * r['bad_detected']:.0f}",
+                    f"iab{w}CoverDetectedA": f"{100 * r['cover_detected'][0]:.0f}",
+                    f"iab{w}CoverDetectedNu": f"{100 * r['cover_detected'][1]:.0f}",
+                    f"iab{w}CoverDetectedGamma": f"{100 * r['cover_detected'][2]:.0f}",
+                    f"iab{w}OutDetected": f"{100 * r['out95_detected']:.0f}",
+                    f"iab{w}ValSpread": f"{r['val_spread']:.3f}"})
     if summary:
         r = next(iter(summary.values()))
-        num.update({"iabStars": str(r["n"]), "iabWithOutliers": str(r["n_outliers"])})
+        num.update({"iabStars": str(r["n"]), "iabWithOutliers": str(r["n_outliers"]),
+                    "iabDetected": str(r["n_detected"]), "iabFaint": str(r["n_faint"])})
     return num
 
 
