@@ -1,0 +1,291 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper, margin=2.2cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks, linkcolor={red!50!black}, citecolor={blue!50!black}, urlcolor={blue!80!black}}
+\usepackage{amsmath, amssymb, mathtools, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\captionsetup{font=small, labelfont=bf}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{Alexandre Adam}
+\lhead{gaia-asteroseismology: the forecast for T1}
+
+\graphicspath{{../figures/}}
+\input{numbers.tex}
+
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\numax}{\ensuremath{\nu_{\max}}}
+\newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Lsun}{\ensuremath{L_\odot}}
+\newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Take-away}
+\newtcolorbox{caveat}{colback=red!3, colframe=red!45!black, boxrule=0.5pt, arc=2pt,
+  left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Provisional}
+
+\title{The forecast for T1: what Gaia DR4 will give, and what it will cost}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
+The first paper (T1) calibrates the seismic scaling relations of luminous red giants, now with their dependence on
+metallicity. Before choosing how to analyse DR4, this note forecasts what DR4 will give: how many luminous giants Gaia
+sees between $G=8$ and 13, how many of them its sparse epochs detect, measure $\numax$ for and resolve $\Delta\nu$ for,
+how far those stars lie from where \emph{Kepler} calibrated the laws, and what analysing them costs, by the exact
+pipeline and by the amortized one. A forward model from a Galaxy to T1's stars gives
+\fcTOne\ giants in T1's domain, \fcNumax\ of them with a measured $\numax$ and \fcDnu\ with a resolved $\Delta\nu$; every
+measured $\numax$ lies below 1\uHz, beyond the range assumed calibrated here; and \fcMetalPoor\ of them are more metal-poor
+than $[{\rm Fe/H}]=-1$. Analysing T1's stars costs about \fcExactGpuTOne\ A100-hours by the exact pipeline and
+\fcMlTOneLow--\fcMlTOneHigh\ by the amortized one: at T1's size the exact pipeline is within reach, and the amortized one
+pays only towards $10^8$ stars. The model's least certain inputs (the local density of luminous giants, the bulge, the
+extinction) are what Gaia DR3's counts will calibrate next.
+\end{tcolorbox}
+
+\tableofcontents
+
+%======================================================================
+\section{Why a forecast now}\label{sec:why}
+T1's design so far assumed the amortized pipeline because the full catalogue, some $10^8$ stars, would cost millions of
+GPU-hours by the exact one. T1 does not need the full catalogue: it needs the stars that carry the scaling relations.
+Two questions decide the analysis, and both depend on how many such stars DR4 will hold:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Can the exact pipeline analyse T1's stars,} or is the amortized one required for T1 already?
+\item \textbf{Where in the space of the laws do T1's stars lie}: how far past \emph{Kepler}'s calibration, and with what
+  leverage on a metallicity term, now a chief requirement (relations suspected from radial-velocity work could be
+  confirmed and their coefficients fixed)?
+\end{itemize}
+The forecast is deliberately simple: each step is a short model with named inputs (Table~\ref{tab:inputs}); its value is
+in the orders of magnitude and in showing which inputs matter. The script is \code{studies/36\_forecast.py}; every number
+here comes from it.
+
+%======================================================================
+\section{The model}\label{sec:model}
+
+\subsection{The Galaxy}
+Three components, each with its own luminous giants ($\log L/\Lsun\ge2.5$): a thin and a thick disc,
+\begin{equation}
+\rho(R,z)=\rho_\odot\,e^{-(R-R_0)/h_R}\,e^{-|z|/h_z},\qquad N=2\pi h_R^2\cdot2h_z\,\rho_\odot\,e^{R_0/h_R},
+\end{equation}
+and a halo, $\rho(r)=\rho_\odot(r/R_0)^{-2.5}$ for $r\in[1,100]$\,kpc, $N=4\pi\rho_\odot R_0^{2.5}\cdot2(\sqrt{r_{\max}}-\sqrt{r_{\min}})$.
+Each $\rho_\odot$ is a share of the local density of luminous giants, $\rho_\odot^{\rm tot}=\fcRho\,{\rm pc}^{-3}$ (thin
+88\,\%, thick 11.5\,\%, halo 0.5\,\%). The Sun is at $R_0=8.2$\,kpc, 20\,pc above the plane. The bulge is left out: its
+giants lie 8\,kpc away behind several magnitudes of extinction, mostly fainter than $G=13$; DR3 will say whether that holds.
+In all, the model holds \fcGalaxy\ luminous giants in the Galaxy.
+
+\subsection{The giants}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Luminosity:} $\dd n/\dd\log L\propto10^{-\beta(\log L-2.5)}$, $\beta=1$ (a giant's time per decade of
+  luminosity falls as it climbs), for $\log L\in[2.5,4.3]$, reduced to 30\,\% above the RGB tip ($\log L=3.4$), where only
+  AGB stars remain.
+\item \textbf{Mass:} log-normal, about $1.3\,M_\odot$ in the thin disc, $1.0$ in the thick disc, $0.85$ in the halo.
+\item \textbf{Metallicity:} $[{\rm Fe/H}]\sim\N(-0.1,0.2^2)$, $\N(-0.6,0.3^2)$, $\N(-1.5,0.5^2)$.
+\item \textbf{Temperature:} along the giant branch, hotter when poorer in metals,
+  $\log T_{\rm eff}=\log4000\,{\rm K}-0.058(\log L-3)-0.03\,[{\rm Fe/H}]+0.02\,\N(0,1)$.
+\end{itemize}
+
+\subsection{Magnitudes}
+\begin{equation}
+M_{\rm bol}=4.74-2.5\log L,\qquad M_G=M_{\rm bol}-{\rm BC}_G(T_{\rm eff}),\qquad
+G=M_G+5\log_{10}\frac{d}{10\,{\rm pc}}+A_G,
+\end{equation}
+with ${\rm BC}_G(T_{\rm eff})=\sum_{i=0}^4a_i(T_{\rm eff}-5772\,{\rm K})^i$ (Andrae et al.\ 2018, Eq.~7 and Table~4; two
+fits, 4000--8000\,K and 3300--4000\,K, the cooler uncertain by up to 0.3\,mag), and a dust layer of scale height
+$h_d=100$\,pc,
+\begin{equation}
+A_V=a_V\,\frac{h_d}{|\sin b|}\Bigl(1-e^{-d|\sin b|/h_d}\Bigr),\qquad a_V=0.7\,{\rm mag\,kpc^{-1}},\qquad A_G=0.8\,A_V.
+\end{equation}
+
+\subsection{What Gaia records}
+Each transit's error is the simulator's, $\sigma_G(G)$ (\code{simulation.photometric\_noise}), as a relative flux
+$\sigma=(\ln10/2.5)\,\sigma_G$; the number of transits $N$ is the median of the DR4 scanning law's epoch library at the
+star's ecliptic latitude.
+
+\subsection{The signal, and how far past \emph{Kepler}}
+\begin{equation}
+\numax=\nu_{\max,\odot}\,\frac{M}{M_\odot}\Bigl(\frac{L}{\Lsun}\Bigr)^{-1}\Bigl(\frac{T_{\rm eff}}{T_{\rm eff,\odot}}\Bigr)^{3.5}
+\,10^{\gamma[{\rm Fe/H}]},\qquad
+\Delta\nu=0.263\,\numax^{0.772},\qquad
+A=860\,{\rm ppm}\Bigl(\frac{\numax}{1\uHz}\Bigr)^{-0.71}\Bigl(\frac{T_{\rm eff}}{5934\,{\rm K}}\Bigr)^{-0.8},
+\end{equation}
+($\nu_{\max,\odot}=3090\uHz$, $\gamma=0$ here; $\Delta\nu$ from Stello et al.\ 2009, the rms $A$ in $G$ from Mosser et al.\
+2012, as the simulator uses them). All three were calibrated with \emph{Kepler}; the forecast takes $\numax=1\uHz$ as the
+low end of that calibration (to be checked against the luminous \emph{Kepler} giants) and reports how much of T1 lies
+below it.
+
+\subsection{Detection, and T1's domain}
+A star's signal-to-noise is $S=(A/\sigma)\sqrt{N/70}$. It is \emph{detected} if $S\ge0.5$, has $\numax$ \emph{measured} if
+$S\ge1$, and $\Delta\nu$ \emph{resolved} if $S\ge3$, $\numax$ being within the sampling's reach (periods from 2 days to a
+third of the 2000-day baseline). These thresholds are placeholders read from studies 17 and E3, to be replaced by the
+curves E4 and E5 measure. T1's domain is \code{amortized.domain.T1}: $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K,
+$G\in[8,13]$, at least 30 transits, $A\le0.1$.
+
+\begin{table}[ht]
+\centering\small
+\caption{The inputs, their sources, and how far to trust them.}
+\label{tab:inputs}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+input & value & source, and certainty \\
+\midrule
+local density of luminous giants & \fcRho\,pc$^{-3}$ & a placeholder: DR3's counts will calibrate it; the counts scale with it \\
+disc scale lengths and heights & 2.6, 0.3\,kpc; 3.0, 0.9\,kpc & standard values, from memory \\
+halo, bulge & $r^{-2.5}$, 0.5\,\% locally; no bulge & from memory; the bulge's absence to check on DR3 \\
+luminosity function & $\beta=1$, 30\,\% above the tip & a rough slope; DR3 will measure it \\
+${\rm BC}_G$ & Andrae et al.\ 2018 & read from the paper; $\pm0.3$\,mag below 4000\,K \\
+extinction & 0.7\,mag/kpc, $h_d=100$\,pc & a smooth layer; real dust is patchy \\
+scaling relations & $\numax$, Stello's $\Delta\nu$, Mosser's $A$ & \emph{Kepler}-calibrated; extrapolated below 1\uHz \\
+detection thresholds & $S=0.5$, 1, 3 & placeholders from studies 17 and E3 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{caveat}
+The counts are proportional to the local density of luminous giants, a placeholder. Everything in
+Sections~\ref{sec:counts}--\ref{sec:metals} is a forecast of shapes and orders of magnitude until DR3 calibrates it.
+\end{caveat}
+
+%======================================================================
+\section{Results}\label{sec:results}
+
+\subsection{How many stars}\label{sec:counts}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{ae01_forecast_counts.pdf}
+\caption{Left: luminous giants per half magnitude in $G$, by component, and those in T1's domain (black; grey band,
+$G\in[8,13]$). Right: the distances of T1's stars.}
+\label{fig:counts}
+\end{figure}
+Between $G=8$ and 13 the model holds \fcWindow\ luminous giants, \fcTOne\ of them in T1's domain
+(Figure~\ref{fig:counts}). Their counts rise steeply with $G$, so the faint limit sets the number; their median distance
+is \fcDistMedian\,kpc.
+
+\subsection{How many with a seismic measurement}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.62\textwidth]{ae03_forecast_detection.pdf}
+\caption{The fraction of T1's giants that Gaia detects, measures $\numax$ for, and resolves $\Delta\nu$ for, against $G$.}
+\label{fig:detection}
+\end{figure}
+Of T1's stars, \fcDetected\ are detected, \fcNumax\ have $\numax$ measured and \fcDnu\ have $\Delta\nu$ resolved
+(Figure~\ref{fig:detection}). The fractions are nearly flat to $G\approx12$, where the per-transit error starts to rise
+above its bright-star floor, and fall past it. $\Delta\nu$ is out of reach for nearly all: with 70 sparse epochs the comb
+needs signal-to-noise near 3, which only the brightest, largest-amplitude stars reach.
+
+\subsection{How far past \emph{Kepler}}\label{sec:kepler}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{ae02_forecast_laws.pdf}
+\caption{Left: T1's stars in $(\numax,\log L)$, those with $\numax$ measured in blue; green, the range taken as
+\emph{Kepler}-calibrated; dashed, the RGB tip. Right: the metallicities of the stars with $\numax$ measured, by component.}
+\label{fig:laws}
+\end{figure}
+Every star with a measured $\numax$ has $\numax<1\uHz$ (\fcBeyondKepler\,\% of them; Figure~\ref{fig:laws}), down to
+\fcNumaxMin\uHz: Gaia's sparse epochs reach the large amplitudes of the most luminous giants only, a decade below where
+the relations are taken as calibrated here. T1 is therefore a measurement of the scaling relations where they have been
+extrapolated, not a re-measurement where they are known; the anchor to \emph{Kepler} is the overlap near 1\uHz, whose
+extent (the luminous \emph{Kepler} giants' $\numax$) must be pinned down. Above the RGB tip, a share of the measured stars
+are AGB stars, whose relations may differ.
+
+\subsection{Leverage on metallicity}\label{sec:metals}
+The stars with a measured $\numax$ span $[{\rm Fe/H}]$ with a standard deviation of \fcFehSpread\,dex, from the thin disc
+(\fcNumaxThin) through the thick disc (\fcNumaxThick) to the halo (\fcNumaxHalo); \fcMetalPoor\ of them lie below
+$[{\rm Fe/H}]=-1$. A metallicity term in the relations, $10^{\gamma[{\rm Fe/H}]}$, is therefore constrained over two
+dex, provided each star's metallicity is measured: Gaia's own (noisy for most, better from the RVS spectra for the brighter
+stars, and from catalogues trained on the BP/RP spectra) enters the population fit with its error.
+
+%======================================================================
+\section{Compute}\label{sec:compute}
+
+\subsection{What each part costs}
+The costs measured so far are in Table~\ref{tab:costs}, per star unless stated.
+\begin{table}[ht]
+\centering\small
+\caption{The measured costs the forecast uses, and where they come from.}
+\label{tab:costs}
+\begin{tabularx}{\textwidth}{l r X}
+\toprule
+part & cost & measured in \\
+\midrule
+\multicolumn{3}{l}{\emph{The exact pipeline} (grids of evidences per star)} \\
+one star, A100 & \fcInExactAOneHundredS\,s & E2's profiling, the median star (lab notebook A17) \\
+one star, A100, in a run & \fcInExactEThreeS\,s & E3, $10^4$ stars on the cluster (A20) \\
+one star, a genoa core & \fcInExactGenoaCoreS\,s & E2's profiling on the CPU nodes (A17) \\
+\midrule
+\multicolumn{3}{l}{\emph{The amortized pipeline} (study 22's model, $w_{\min}=10^{-3}$, lab notebook A22)} \\
+the head's samples & \fcInHeadAOneHundredS\,A100-s & 1000 draws a star, 25 steps \\
+the pilot & \fcInPilotAOneHundredS\,A100-s & 64 draws a star against the exact likelihood \\
+the safety band & \fcInBandAOneHundredS\,A100-s & importance sampling of the stars just above $w_{\min}$ \\
+one star of the exact tier & \fcInExactTierAOneHundredS\,A100-s & the stars narrower than $w_{\min}$, \fcInExactTierShare\ of them \\
+debiasing & \fcInDebiasAOneHundredH\,A100-h & the exact likelihood on a random subsample \\
+one training & \fcInTrainingAOneHundredH\,A100-h & $2\times10^5$ steps, 13 CPUs (the smoke run, A26) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+The totals, for $n$ stars and a share $f$ of them in the exact tier, with six trainings for T1 (the one-mode slice, the
+template, and retrainings):
+\begin{align}
+\text{exact:}\quad&n\,t_{\rm exact},\\
+\text{amortized:}\quad&6\,t_{\rm train}+t_{\rm debias}+n\,\bigl(t_{\rm head}+t_{\rm pilot}+t_{\rm band}+f\,t_{\rm tier}\bigr).
+\end{align}
+The amortized costs are study 22's model, not yet measured end to end, and study 32 found the head serving detected stars
+poorly at short training: the exact tier's share $f$ may be well above study 22's \fcInExactTierShare, so it is varied
+to 0.5.
+
+\subsection{What it adds up to}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.66\textwidth]{ae04_forecast_compute.pdf}
+\caption{A100-hours against the number of stars analysed, by the exact pipeline and by the amortized one with three shares
+of the exact tier; the vertical line, T1's stars.}
+\label{fig:compute}
+\end{figure}
+\begin{center}\small
+\begin{tabular}{l r r r r r}
+\toprule
+stars & exact (A100-h) & exact (genoa core-h) & amortized, $f=$\fcInExactTierShare & $f=0.2$ & $f=0.5$ \\
+\midrule
+T1's domain (\fcTOne) & \fcExactGpuTOne & \fcExactCpuTOne & \fcMlTOneLow & \fcMlTOneMid & \fcMlTOneHigh \\
+$G\in[8,13]$ (\fcWindow) & \fcExactGpuWindow & \fcExactCpuWindow & \fcMlWindowLow & \fcMlWindowMid & \fcMlWindowHigh \\
+$10^8$ & \fcExactGpuBillion & \fcExactCpuBillion & \fcMlBillionLow & \fcMlBillionMid & \fcMlBillionHigh \\
+\bottomrule
+\end{tabular}
+\end{center}
+The amortized pipeline's training (\fcTrainGpu\ A100-hours, \fcTrainCpu\ CPU-hours for the loaders) is a fixed cost that
+dominates below about $10^6$ stars (Figure~\ref{fig:compute}).
+
+\begin{takeaway}
+At T1's size, a few times $10^5$ stars, the exact pipeline costs about \fcExactGpuTOne\ A100-hours: a few days on the
+cluster's GPUs, or \fcExactCpuTOne\ core-hours on its CPU nodes. It is within reach, and it is exact. The amortized
+pipeline is forty to seventy times cheaper there, but its advantage is decisive only towards $10^8$ stars
+(\fcExactGpuBillion\ against \fcMlBillionLow--\fcMlBillionHigh\ A100-hours). For T1 the choice can therefore rest on
+accuracy and on the time to a result, not on compute.
+\end{takeaway}
+
+%======================================================================
+\section{What is assumed, and what DR3 will check}\label{sec:dr3}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The counts} scale with the local density of luminous giants, a placeholder; their slope with $G$ with the
+  luminosity function and the extinction. DR3's giants (selected by parallax and colour, counted by $G$ and luminosity)
+  calibrate all three, and say whether the bulge matters at $G\le13$.
+\item \textbf{The laws below 1\uHz} are extrapolations: the overlap with the luminous \emph{Kepler} giants fixes where
+  the anchor is; DR3's long-period variables show what Gaia's epochs actually measure there.
+\item \textbf{The detection thresholds} are placeholders: E4 and E5 replace them with measured curves.
+\item \textbf{Metallicity}: the precision of Gaia's metallicities for T1's stars, from DR3's catalogues.
+\end{itemize}
+The next step is the DR3 query.
+
+\end{document}
