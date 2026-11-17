@@ -68,6 +68,7 @@ def gather(ctx, from_stage: str = "", from_count: int = 0):
 
 from . import (  # noqa: E402,F401  (registers their tasks)
     calibration,
+    detected_weights,
     diagnostics,
     pipeline,
     posterior_check,

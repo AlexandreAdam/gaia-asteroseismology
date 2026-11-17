@@ -83,12 +83,27 @@ def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16):
     n_pad, m_pad, p_pad = batch_shapes(stars, quantum)
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
-    noise = stars[0].noise
+    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]))
+    return np.asarray(compiled(arrays, jnp.asarray(theta)))
 
-    def one_star(a, th):
-        return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers), th, batch_size=min(chunk, th.shape[0]))
 
-    return np.asarray(jax.jit(jax.vmap(one_star))(arrays, jnp.asarray(theta)))
+_COMPILED: dict = {}
+
+
+def _compiled(noise, outliers: bool, batch: int):
+    """The batched likelihood, compiled once per noise model, outlier switch and batch (then per input shape by JAX):
+    a sampler calling ``log_likelihood`` thousands of times must not recompile it each time. The noise model holds
+    arrays, so the cache is keyed by its identity, and keeps it alive so that the identity is not reused."""
+    key = (id(noise), outliers, batch)
+    if key not in _COMPILED:
+        if len(_COMPILED) > 32:
+            _COMPILED.clear()
+
+        def one_star(a, th):
+            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers), th, batch_size=batch)
+
+        _COMPILED[key] = (noise, jax.jit(jax.vmap(one_star)))
+    return _COMPILED[key][1]
 
 
 SOFT = ("amplitude", "frequency", "linewidth", "dnu_factor")

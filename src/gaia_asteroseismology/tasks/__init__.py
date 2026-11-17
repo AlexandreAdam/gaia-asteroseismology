@@ -13,6 +13,7 @@ pipeline      the pipeline as tasks: set, shards, merge, summary
 prior_shape   the training prior's shape at its edges, box against soft (study 29)
 calibration   how much each simulated star tells about the drift (study 28)
 posterior_check  a trained posterior against the exact likelihood on fresh validation stars (study 32)
+detected_weights why detected stars' importance weights collapse: the exact posterior by MCMC (study 35)
 diagnostics   what JAX sees on the machine, and device–CPU agreement
 __main__      ``gaia-seismo-task`` / ``python -m gaia_asteroseismology.tasks``: one Typer command per task
 """
