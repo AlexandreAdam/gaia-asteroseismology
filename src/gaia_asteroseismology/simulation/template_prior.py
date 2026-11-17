@@ -9,10 +9,16 @@ of one star, the nested template of ``stars.solar_like`` (``simulation.waveforms
     log Q ~ U(log Q_lo, log Q_hi),          Γ = ν_c / Q, from Q = ½ (red noise) to near-coherent;
     s ~ U(s_lo, s_hi),                      the shape, one mode (0) to solar-like (1); [0, 1] by default,
                                             [0, 0] for the one-mode slice;
-    log₁₀ c ~ N(μ_c, s_c²),                 Δν = c Δν_SR(ν_c), broader than the solar-like prior's scatter.
+    n = ν_c/Δν, the number of orders between modes, with u = log₁₀(n − 1) and φ_n = (u − m_n)/h_n drawn from
+    e^{−|φ_n|⁴} (lab notebook A28, A30): a flat core over n ∈ [n_lo, n_hi], smooth shoulders, and n > 1 (the side
+    modes at positive frequency) at φ_n = −∞. The template keeps c = Δν/Δν_SR(ν_c) = ν_c/(n Δν_SR(ν_c)).
 
-The ranges keep every draw valid: with P ≤ 1000 d and c within ±3 s_c of μ_c (c ≤ 1.28, Δν ≤ 0.93 ν_c), every side mode sits at a positive
-frequency (ν_c − c Δν_SR(ν_c) > 0), so no draw is rejected. Draws do not depend on the star yet: the
+No scaling relation is in this prior: n does not follow Δν_SR or any law, so every Δν law the population may fit, the
+one measured with *Kepler* included, lies inside it (A30, "the training prior covers every population").
+
+Every draw is valid: n > 1 puts every side mode at a positive frequency (ν_c − Δν > 0), so no draw is rejected. The
+super-Gaussian is drawn by rejection from the uniform on |φ| ≤ ``PHI_MAX`` (beyond it e^{−|φ|⁴} < 10⁻¹⁰), accepted with
+probability e^{−|φ|⁴}. Draws do not depend on the star yet: the
 population-synthesis prior (M10.1b) will tie them to L, T_eff and the Galaxy. There is no point mass at A = 0 or at
 s ∈ {0, 1}: the classes are regions of θ (A18, "Classes as regions").
 
@@ -29,12 +35,14 @@ code                math        meaning
 ``amplitude_range``  A_lo, A_hi  range of A
 ``period_range``    P_lo, P_hi  range of 1/ν_c [d]
 ``q_range``         Q_lo, Q_hi  range of the central mode's quality factor
-``log10_dnu_factor``  μ_c, s_c  centre and scatter of log₁₀ c
+``orders_range``    n_lo, n_hi  the core of n = ν_c/Δν (φ_n = ∓1)
+``n``               n           orders between modes, ν_c/Δν
 ``shape_range``     s_lo, s_hi  range of s
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B7, "The training data", and Chapter B2, "One family: the
-nested template"; the lab notebook (notes/lab_notebook), Chapter A18, "What is inferred: one model, classes as regions".
+nested template"; the lab notebook (notes/lab_notebook), Chapter A18, "What is inferred: one model, classes as regions",
+and Chapter A30, "The Δν prior in orders".
 """
 from __future__ import annotations
 
@@ -46,6 +54,23 @@ from ..stars.solar_like import large_separation
 from .waveforms import NestedTemplateSignal
 
 PARAMETERS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
+ORDERS_EXPONENT = 4.0           # the super-Gaussian's p (A28)
+PHI_MAX = 2.2
+
+
+def super_gaussian(rng, n: int, p: float = ORDERS_EXPONENT) -> np.ndarray:
+    """n draws of φ ~ e^{−|φ|^p} (module docstring)."""
+    out = np.empty(0)
+    while out.size < n:
+        phi = rng.uniform(-PHI_MAX, PHI_MAX, 2 * (n - out.size) + 16)
+        out = np.concatenate([out, phi[rng.random(phi.size) < np.exp(-np.abs(phi) ** p)]])
+    return out[:n]
+
+
+def orders_coordinate(orders_range) -> tuple:
+    """(m_n, h_n): the centre and half-width of u = log₁₀(n − 1) over the core of n."""
+    a, b = np.log10(orders_range[0] - 1.0), np.log10(orders_range[1] - 1.0)
+    return float((a + b) / 2), float((b - a) / 2)
 
 
 @dataclass(frozen=True)
@@ -55,30 +80,28 @@ class TemplatePrior:
     amplitude_range: tuple = (1e-5, 0.3)
     period_range: tuple = (2.0, 1000.0)
     q_range: tuple = (0.5, 1e4)
-    log10_dnu_factor: tuple = (-0.043, 0.05)
+    orders_range: tuple = (1.2, 15.0)
     shape_range: tuple = (0.0, 1.0)
 
     def __post_init__(self):
         a, p, q = self.amplitude_range, self.period_range, self.q_range
-        if not (0 < a[0] < a[1] and 0 < p[0] < p[1] and 0.5 <= q[0] < q[1] and self.log10_dnu_factor[1] > 0
+        n = self.orders_range
+        if not (0 < a[0] < a[1] and 0 < p[0] < p[1] and 0.5 <= q[0] < q[1] and 1 < n[0] < n[1]
                 and 0 <= self.shape_range[0] <= self.shape_range[1] <= 1):
-            raise ValueError("need 0 < A_lo < A_hi, 0 < P_lo < P_hi, ½ ≤ Q_lo < Q_hi, s_c > 0, 0 ≤ s_lo ≤ s_hi ≤ 1")
-        mu, sd = self.log10_dnu_factor
-        nu_lo, c_hi = 1.0 / p[1], 10 ** (mu + 3 * sd)
-        if not nu_lo - c_hi * large_separation(nu_lo) > 0:
-            raise ValueError("the longest period and the largest Δν factor would put a side mode at ν ≤ 0")
+            raise ValueError("need 0 < A_lo < A_hi, 0 < P_lo < P_hi, ½ ≤ Q_lo < Q_hi, 1 < n_lo < n_hi, 0 ≤ s_lo ≤ s_hi ≤ 1")
 
     def sample(self, n: int, rng) -> dict:
         """n draws, as arrays named by ``PARAMETERS``."""
         def log_uniform(lo, hi):
             return np.exp(rng.uniform(np.log(lo), np.log(hi), n))
 
-        mu, sd = self.log10_dnu_factor
         amplitude = log_uniform(*self.amplitude_range)
         frequency = 1.0 / log_uniform(*self.period_range)
         q = log_uniform(*self.q_range)
         shape = rng.uniform(*self.shape_range, n)
-        dnu_factor = 10 ** np.clip(mu + sd * rng.standard_normal(n), mu - 3 * sd, mu + 3 * sd)
+        m, h = orders_coordinate(self.orders_range)
+        orders = 1.0 + 10 ** (m + h * super_gaussian(rng, n))
+        dnu_factor = frequency / (orders * large_separation(frequency))
         return dict(amplitude=amplitude, frequency=frequency, linewidth=frequency / q, shape=shape,
                     dnu_factor=dnu_factor)
 

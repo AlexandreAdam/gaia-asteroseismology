@@ -254,8 +254,8 @@ only when $s>0$.
 \paragraph{The training prior} (\code{simulation/\allowbreak{}template\_prior.py}) is broad by design, to contain
 every population fitted later: $A$ log-uniform on $[10^{-5},0.3]$ (far below Gaia's noise), $1/\nu_c$ log-uniform
 on $[2,1000]$\,d, $Q$ log-uniform on $[\tfrac12,10^4]$ (red noise to nearly coherent), $s$ uniform on $[0,1]$,
-$\log_{10}c\sim\N(-0.043,\,0.05^2)$ clipped at three standard deviations, so that every side mode sits at a
-positive frequency. It does not yet depend on the star; the population-synthesis prior will tie it to $L$,
+and the orders between modes $n=\nu_c/\Delta\nu$ broad over $[1.2,15]$ with smooth shoulders, $n>1$ keeping every
+side mode at a positive frequency (Chapter~\ref{ch:b9_training}); no scaling relation ties $\Delta\nu$ to $\nu_c$. It does not yet depend on the star; the population-synthesis prior will tie it to $L$,
 $T_{\rm eff}$ and the Galaxy.
 
 

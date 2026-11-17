@@ -19,7 +19,8 @@ misspecification against noise of 10⁻³. Many stars are evaluated in one compi
 (``batched_evidence.pack``), each at its own N draws: ``vmap`` over stars, ``lax.map`` over draws in chunks.
 
 **The prior** is the training prior: log-uniform A on its range, ν_c log-uniform (P = 1/ν_c log-uniform), Γ = ν_c / Q with
-Q log-uniform (so log-uniform in Γ given ν_c), and for the whole template s uniform and log₁₀ c normal; the band ratios'
+Q log-uniform (so log-uniform in Γ given ν_c), and for the whole template s uniform and the orders between modes
+n = ν_c/Δν super-Gaussian in log₁₀(n − 1) (A30); the band ratios'
 prior is each star's own, ln r_b ~ N(ln r_b^law(T_eff), s_r²). Its density is in the physical parameters (θ, r), as
 ``PosteriorModel.log_prob`` returns q, so the weights need no Jacobian. Outside the prior's support it is −∞.
 
@@ -42,14 +43,16 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.special import gammaln
 from jax.scipy.stats import norm
 
-from ..simulation.template_prior import TemplatePrior
+from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior, orders_coordinate
 from ..star_inference.batched_evidence import batch_shapes, pack, stack
 from ..star_inference.multiband import MultibandSolver
 from ..star_inference.signal_models import NestedTemplate
 from ..star_inference.star_likelihood import fit_arrays
 from ..stars.band_ratios import DEFAULT_SCATTER
+from ..stars.solar_like import large_separation
 from .parameters import RATIOS, ln_ratio_law
 from .stream import PARAMS
 
@@ -113,9 +116,14 @@ def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scat
         s_lo, s_hi = prior.shape_range
         out = out - np.log(s_hi - s_lo)
         inside &= (th["shape"] >= s_lo) & (th["shape"] <= s_hi)
-    if "dnu_factor" in names:
-        mu, sd = prior.log10_dnu_factor
-        out = out + norm.logpdf(jnp.log10(th["dnu_factor"]), mu, sd) - jnp.log(th["dnu_factor"] * np.log(10.0))
+    if "dnu_factor" in names:                      # n = ν_c/Δν: e^{−|φ_n|⁴} in φ_n, its Jacobian to c (A30)
+        m, h = orders_coordinate(prior.orders_range)
+        c = th["dnu_factor"]
+        orders = th["frequency"] / (c * large_separation(th["frequency"]))
+        phi = (jnp.log10(jnp.maximum(orders - 1.0, 1e-300)) - m) / h
+        out = out - jnp.abs(phi) ** ORDERS_EXPONENT - (np.log(2.0) + gammaln(1.0 + 1.0 / ORDERS_EXPONENT)) \
+            + jnp.log(orders / (c * (orders - 1.0) * np.log(10.0) * h))
+        inside &= orders > 1.0
     if any(n in names for n in RATIOS):
         law = ln_ratio_law(jnp.asarray(teff, float))
         for n in RATIOS:

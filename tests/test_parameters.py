@@ -34,7 +34,7 @@ def test_log_uniform_parameters_map_onto_minus_one_to_one():
     space = ParameterSpace.from_prior(TEMPLATE)
     phi = np.asarray(space.forward(prior_theta(5000)))
     for i, n in enumerate(space.names):
-        if n not in ("shape", "ratio_bp", "ratio_rp", "linewidth"):
+        if n not in ("shape", "ratio_bp", "ratio_rp", "linewidth", "dnu_factor"):
             assert -1 - 1e-9 <= phi[:, i].min() and phi[:, i].max() <= 1 + 1e-9, n
     q = phi[:, space.names.index("linewidth")]               # Q's upper wall at 1; below −1 only Q < 1 (~7 %)
     assert q.max() <= 1 + 1e-9 and 0.05 < np.mean(q < -1) < 0.09
@@ -95,3 +95,32 @@ def test_no_coordinate_reaches_past_the_quality_factors_physical_limit():
     assert np.all(q >= Q_LIMIT) and np.all(np.diff(q) >= 0) and np.all(np.diff(q[2:]) > 0)   # ½ itself: rounding
     np.testing.assert_allclose(q[3], 1.0, rtol=1e-9)                        # the core's lower end
     np.testing.assert_allclose(q[5], TemplatePrior().q_range[1], rtol=1e-9)  # the upper wall unchanged
+
+
+def test_the_orders_between_modes_follow_a_broad_super_gaussian():
+    """n = ν_c/Δν (A30): its coordinate is drawn from e^{−|φ|⁴} (variance Γ(¾)/Γ(¼)), every draw has n > 1, and the
+    prior follows no scaling relation (n is independent of ν_c)."""
+    from math import gamma
+
+    from gaia_asteroseismology.stars.solar_like import large_separation
+    space = ParameterSpace.from_prior(TEMPLATE)
+    theta = prior_theta(20000, seed=4)
+    phi = np.asarray(space.forward(theta))[:, space.names.index("dnu_factor")]
+    assert abs(phi.std() - np.sqrt(gamma(0.75) / gamma(0.25))) < 0.02 and abs(phi.mean()) < 0.02
+    nu, c = theta[:, PARAMS.index("frequency")], theta[:, PARAMS.index("dnu_factor")]
+    orders = nu / (c * large_separation(nu))
+    assert orders.min() > 1.0
+    assert abs(np.corrcoef(np.log(nu), np.log(orders - 1))[0, 1]) < 0.03
+
+
+def test_the_exact_prior_of_the_dnu_factor_is_normalized():
+    """At fixed ν_c, the training prior's density in c (``exact.log_prior``) integrates to one."""
+    from gaia_asteroseismology.amortized.exact import log_prior
+    from gaia_asteroseismology.stars.solar_like import large_separation
+    for nu in (1 / 900.0, 1 / 30.0, 1 / 3.0):
+        c_max = nu / large_separation(nu)
+        c = np.geomspace(c_max * 1e-4, c_max * (1 - 1e-12), 400_001)
+        theta = np.zeros((c.size, len(PARAMS)))
+        theta[:, PARAMS.index("frequency")], theta[:, PARAMS.index("dnu_factor")] = nu, c
+        density = np.exp(np.asarray(log_prior(theta, np.full(c.size, 4000.0), ("dnu_factor",))))
+        np.testing.assert_allclose(np.trapezoid(density, c), 1.0, atol=2e-3)

@@ -19,12 +19,11 @@ calibrated at ν_max of tens of µHz, with log₁₀ c ~ N(μ₀, 0.05²) clippe
 
     log₁₀ c ~ N(μ₀ + b + a (log₁₀ ν_c − log₁₀ ν_K), s²),   |b| ≤ Δb, |a| ≤ Δa, s ≤ s_max,
 
-(the hyperprior, placeholders Δb = Δa = s_max = 0.05) reaches deviations that grow with the distance from the anchor.
-The proposed prior has a width that grows with it, without a clip,
-
-    log₁₀ c ~ N(μ₀, w(ν_c)²),   w(ν) = √(s_max² + (Δb + Δa |log₁₀ ν − log₁₀ ν_K|)²),
-
-and the side modes' positive frequency, ν_c − c Δν_SR(ν_c) > 0, is a physical limit c < c_max(ν_c). For the corner
+(the hyperprior, deliberately broad: Δb = Δa = s_max = 0.15 dex) reaches deviations that grow with the distance from
+the anchor. A first proposal widened the prior with that distance, log₁₀ c ~ N(μ₀, w(ν_c)²), w(ν) = √(s_max² + (Δb +
+Δa |log₁₀ ν − log₁₀ ν_K|)²), kept for the record; the prior adopted drops the reference law and draws the orders between
+modes, n = ν_c/Δν, broadly (``TemplatePrior``: log₁₀(n − 1) super-Gaussian over the core n ∈ [1.2, 15]). The side
+modes' positive frequency, n > 1, is a physical limit c < c_max(ν_c), for the populations too. For the corner
 populations of the hyperprior, on a grid of ν_c: the mass each puts outside the training prior's support, and the
 importance efficiency 1/∫ p²/π of reweighting a star whose data say nothing (its posterior is the prior) to it.
 
@@ -53,7 +52,8 @@ G_BINS = ((8.0, 10.0), (10.0, 11.5), (11.5, 13.0))
 P_BINS = ((2.0, 50.0), (50.0, 500.0), (500.0, 1000.0))
 A_EDGES = np.logspace(-3, np.log10(0.3), 19)
 NU_K = 3.0 * PER_DAY_PER_MICROHERTZ          # the anchor of the population law [d⁻¹]
-HYPER = {"db": 0.05, "da": 0.05, "s_max": 0.05}
+HYPER = {"db": 0.15, "da": 0.15, "s_max": 0.15}     # deliberately broad (A30)
+N_EDGE = 1.1      # laws reaching n < 1.1 (the fundamental mode's regime, Miras: outside T1) are not asked of the prior
 BIG = {"font.size": 18, "axes.labelsize": 20, "axes.titlesize": 20, "xtick.labelsize": 16, "ytick.labelsize": 16,
        "legend.fontsize": 14}
 
@@ -105,13 +105,24 @@ def half_point(a, p):
 
 # --- the coverage of the Δν law --------------------------------------------------------------------------------------
 NU = np.logspace(np.log10(1 / 1000.0), np.log10(1 / 2.0), 200)          # ν_c [d⁻¹], the training prior's range
-LOGC = np.linspace(-1.0, 0.8, 7201)
-MU0, SD0 = TemplatePrior().log10_dnu_factor
+LOGC = np.linspace(-2.0, 1.0, 12001)
+MU0, SD0 = -0.043, 0.05            # the prior on log₁₀ c until 2026-11-17: around Δν_SR, clipped at ±3σ
 
 
 def width(nu, h=HYPER):
     d = np.abs(np.log10(nu) - np.log10(NU_K))
     return np.sqrt(h["s_max"] ** 2 + (h["db"] + h["da"] * d) ** 2)
+
+
+def quantiles(p, q=(0.0015, 0.9985)):
+    """The quantiles of a density on ``LOGC``."""
+    cdf = np.concatenate([[0.0], np.cumsum(0.5 * (p[1:] + p[:-1]) * np.diff(LOGC))])
+    return np.interp(q, cdf / cdf[-1], LOGC)
+
+
+def widened_prior(nu):
+    """The first proposal, kept for the record: log₁₀ c ~ N(μ₀, w(ν)²), cut at the physical limit."""
+    return norm.pdf(LOGC, MU0, width(nu))
 
 
 def log_c_max(nu):
@@ -126,7 +137,22 @@ def current_prior(nu):
 
 
 def proposed_prior(nu):
-    p = np.where(LOGC < log_c_max(nu), norm.pdf(LOGC, MU0, width(nu)), 0.0)
+    """The training prior in orders (``TemplatePrior``): φ_n = (log₁₀(n − 1) − m)/h ~ e^{−|φ|⁴}, as a density in
+    log₁₀ c at ν, with n = ν/(c Δν_SR(ν))."""
+    from math import gamma
+
+    from gaia_asteroseismology.simulation.template_prior import orders_coordinate
+    m, h = orders_coordinate(TemplatePrior().orders_range)
+    log_n = np.log10(nu / large_separation(nu)) - LOGC
+    n = 10.0**log_n
+    ok = n > 1.0
+    u = np.log10(np.where(ok, n - 1.0, 1.0))
+    p = np.where(ok, np.exp(-np.abs((u - m) / h) ** 4) / (2 * gamma(1.25) * h) * n / (n - 1.0 + ~ok), 0.0)
+    return p / np.trapezoid(p, LOGC)
+
+
+def _cut(p, nu):
+    p = np.where(LOGC < log_c_max(nu), p, 0.0)
     return p / np.trapezoid(p, LOGC)
 
 
@@ -141,23 +167,34 @@ def population(nu, b, a, s):
     return p / np.trapezoid(p, LOGC)
 
 
-def coverage(prior_fn) -> dict:
-    """Per corner population and ν: its mass outside the prior's support, and the efficiency 1/∫ p²/π over the part
-    inside it (0 when no mass is inside)."""
+def coverage(prior_fn, tail: float = 1e-4) -> dict:
+    """Per corner population and ν: whether T1 asks it of the prior (its core stays above n = ``N_EDGE``; otherwise
+    excluded, NaN), its mass where the prior is zero, and the efficiency 1/∫ q²/π over the central
+    1 − 2·``tail`` of it. The far tails are left out: a Gaussian population's tails are heavier than a super-Gaussian
+    prior's, so ∫ p²/π over all of it diverges from regions holding a negligible share of the population."""
     outside, eff = [], []
     for b, a, s in corners():
         o, e = [], []
         for nu in NU:
+            centre = MU0 + b + a * (np.log10(nu) - np.log10(NU_K))
+            if norm.sf(log_c_max(nu) - np.log10(N_EDGE), centre, s) > tail:   # the law's core reaches n < N_EDGE
+                o.append(np.nan)
+                e.append(np.nan)
+                continue
             pi, p = prior_fn(nu), population(nu, b, a, s)
-            inside = pi > 0
-            m_in = np.trapezoid(np.where(inside, p, 0.0), LOGC)
-            o.append(1.0 - m_in)
-            q = np.where(inside, p, 0.0) / max(m_in, 1e-300)
-            e.append(1.0 / np.trapezoid(np.where(inside, q**2 / np.where(inside, pi, 1.0), 0.0), LOGC)
-                     if m_in > 1e-6 else 0.0)
+            lo, hi = norm.ppf(tail, centre, s), norm.ppf(1 - tail, centre, s)
+            core = (LOGC >= lo) & (LOGC <= hi)
+            o.append(float(np.trapezoid(np.where(pi > 0, 0.0, p), LOGC)))
+            q = np.where(core & (pi > 0), p, 0.0)
+            q = q / np.trapezoid(q, LOGC)
+            e.append(1.0 / np.trapezoid(np.where(core & (pi > 0), q**2 / np.where(pi > 0, pi, 1.0), 0.0), LOGC))
         outside.append(o)
         eff.append(e)
     return {"outside": np.array(outside), "efficiency": np.array(eff)}
+
+
+def excluded_share(cov) -> float:
+    return float(np.mean(np.isnan(cov["efficiency"])))
 
 
 # --- figures and numbers ---------------------------------------------------------------------------------------------
@@ -194,8 +231,9 @@ def figure_coverage(cov_now, cov_new):
         fig, axes = plt.subplots(1, 2, figsize=(16, 6.5))
         ax = axes[0]
         ax.fill_between(mu, MU0 - 3 * SD0, MU0 + 3 * SD0, color=support.COLORS[6], alpha=0.35, label=r"prior today ($\pm3\sigma$, clipped)")
-        ax.plot(mu, MU0 + 3 * width(NU), color=support.COLORS[1], lw=3, label=r"proposed $\pm3\,w(\nu)$")
-        ax.plot(mu, MU0 - 3 * width(NU), color=support.COLORS[1], lw=3)
+        band = np.array([quantiles(proposed_prior(nu)) for nu in NU])
+        ax.plot(mu, band[:, 1], color=support.COLORS[1], lw=3, label=r"in orders $n$: central 99.7\,\%")
+        ax.plot(mu, band[:, 0], color=support.COLORS[1], lw=3)
         for b, a, s in corners():
             if s < HYPER["s_max"]:
                 continue
@@ -205,15 +243,19 @@ def figure_coverage(cov_now, cov_new):
         ax.plot([], [], color=support.COLORS[0], lw=1.5, ls="--", label=r"corner populations, $\pm3s$")
         ax.plot(mu, log_c_max(NU), color=support.COLORS[3], lw=3, label=r"side modes at $\nu>0$")
         ax.axvline(NU_K / PER_DAY_PER_MICROHERTZ, color="0.5", lw=1.5, ls=":")
-        ax.set(xscale="log", ylim=(-0.6, 0.5), xlabel=r"$\nu_c$ [$\mu$Hz]", ylabel=r"$\log_{10} c$")
+        ax.set(xscale="log", ylim=(-1.5, 0.9), xlabel=r"$\nu_c$ [$\mu$Hz]", ylabel=r"$\log_{10} c$")
         ax.legend(frameon=False, loc="lower left", fontsize=12)
         ax = axes[1]
-        ax.plot(mu, cov_now["efficiency"].min(0), color=support.COLORS[6], lw=3, label="today, worst corner")
-        ax.plot(mu, cov_new["efficiency"].min(0), color=support.COLORS[1], lw=3, label="proposed, worst corner")
-        ax.plot(mu, 1 - cov_now["outside"].max(0), color=support.COLORS[6], lw=2, ls="--",
-                label="today, worst corner's mass inside")
+        broad = [k for k, c in enumerate(corners()) if c[2] > 0.05]
+        narrow = [k for k, c in enumerate(corners()) if c[2] < 0.05]
+        ax.plot(mu, np.nanmin(cov_new["efficiency"][broad], 0), color=support.COLORS[1], lw=3,
+                label=rf"in orders, worst broad population ($s={HYPER['s_max']:g}$)")
+        ax.plot(mu, np.nanmin(cov_new["efficiency"][narrow], 0), color=support.COLORS[1], lw=3, ls="--",
+                label=r"in orders, worst narrow population ($s=0.01$)")
+        ax.plot(mu, 1 - np.nanmax(cov_now["outside"], 0), color=support.COLORS[6], lw=3,
+                label="today: worst population's mass inside the prior")
         ax.set(xscale="log", yscale="log", ylim=(1e-3, 1.1), xlabel=r"$\nu_c$ [$\mu$Hz]",
-               ylabel=r"efficiency (prior $\to$ population)")
+               ylabel="efficiency, or mass inside")
         ax.legend(frameon=False, loc="lower left", fontsize=12)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ac02_t1_coverage.pdf")
@@ -242,14 +284,21 @@ def numbers(sel, cov_now, cov_new) -> dict:
     a, p = p_select(sel, long)
     num["domHalfLong"] = f"{half_point(a, p):.3f}"
     lowest = 0                                              # ν index at the lowest frequency
-    num.update({"domOutsideNowLowest": f"{100 * cov_now['outside'][:, lowest].max():.0f}",
-                "domInsideNowLowest": f"{100 * (1 - cov_now['outside'][:, lowest].max()):.0f}",
-                "domEffNowLowest": f"{cov_now['efficiency'][:, lowest].min():.3f}",
-                "domEffNewLowest": f"{cov_new['efficiency'][:, lowest].min():.2f}",
-                "domEffNewWorst": f"{cov_new['efficiency'].min():.2f}",
-                "domOutsideNewWorst": f"{100 * cov_new['outside'].max():.2f}",
-                "domWidthLowest": f"{width(NU[0]):.2f}", "domWidthAnchor": f"{width(NU_K):.2f}",
-                "domCmaxLowest": f"{10 ** log_c_max(NU[0]):.2f}"})
+    num.update({"domOutsideNowLowest": f"{100 * np.nanmax(cov_now['outside'][:, lowest]):.0f}",
+                "domInsideNowLowest": f"{100 * (1 - np.nanmax(cov_now['outside'][:, lowest])):.0f}",
+                "domOutsideNowWorst": f"{100 * np.nanmax(cov_now['outside']):.0f}",
+                "domEffNowWorst": f"{np.nanmin(cov_now['efficiency']):.3f}",
+                "domEffNewWorst": f"{np.nanmin(cov_new['efficiency']):.3f}",
+                "domEffNewBroad": f"{np.nanmin(cov_new['efficiency'][[k for k, c in enumerate(corners()) if c[2] > 0.05]]):.2f}",
+                "domEffNewNarrow": f"{np.nanmin(cov_new['efficiency'][[k for k, c in enumerate(corners()) if c[2] < 0.05]]):.3f}",
+                "domOutsideNewWorst": f"{100 * np.nanmax(cov_new['outside']):.2f}",
+                "domExcluded": f"{100 * excluded_share(cov_new):.0f}",
+                "domWideWidthLowest": f"{width(NU[0]):.2f}", "domWideWidthAnchor": f"{width(NU_K):.2f}",
+                "domWideBeyond": f"{100 * norm.sf(log_c_max(NU[0]), MU0, width(NU[0])):.0f}",
+                "domNLo": f"{TemplatePrior().orders_range[0]:g}", "domNHi": f"{TemplatePrior().orders_range[1]:g}",
+                "domNLawLowest": f"{NU[0] / large_separation(NU[0]):.2f}",
+                "domCmaxLowest": f"{10 ** log_c_max(NU[0]):.2f}", "domHyper": f"{HYPER['db']:g}",
+                "domNEdge": f"{N_EDGE:g}"})
     return num
 
 

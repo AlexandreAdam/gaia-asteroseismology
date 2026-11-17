@@ -40,24 +40,38 @@ a cut: they cannot be simulated; they measure what passes the cuts (T1.9).
 epoch library of 2000 positions) through the cuts: how many pass each, how well $\hat s_G$ tracks $A$, and $p(S\mid A)$
 by magnitude and by period.
 
-\paragraph{The coverage of the $\Delta\nu$ law.} The template sets $\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$, with
-$\Delta\nu_{\rm SR}$ Stello et al.'s (2009) relation, calibrated at $\numax$ of tens of \uHz, and
-$\log_{10}c\sim\N(\mu_0,0.05^2)$ clipped at $\pm3\sigma$. A population law anchored at $\nu_K=3\uHz$,
+\paragraph{The coverage of the $\Delta\nu$ law.} Until now the template set $\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$,
+with $\Delta\nu_{\rm SR}$ Stello et al.'s (2009) relation, calibrated at $\numax$ of tens of \uHz, and a prior
+$\log_{10}c\sim\N(\mu_0,0.05^2)$ clipped at $\pm3\sigma$: a law, in the training prior, with a fixed scatter. A
+population law anchored at $\nu_K=3\uHz$,
 \begin{equation}
 \log_{10}c\sim\N\bigl(\mu_0+b+a\,(\log_{10}\nu_c-\log_{10}\nu_K),\;s^2\bigr),\qquad|b|\le\Delta b,\ |a|\le\Delta a,\
 s\le s_{\max},
 \end{equation}
-with the placeholders $\Delta b=\Delta a=s_{\max}=0.05$ (to be set from the literature on the most luminous
-\emph{Kepler} giants), deviates from the anchor by more the further $\nu_c$ is from it, and we extrapolate two to three
-decades below it. The proposed prior widens with that distance and has no clip,
-\begin{equation}
-\log_{10}c\sim\N\bigl(\mu_0,\,w(\nu_c)^2\bigr),\qquad w(\nu)=\sqrt{s_{\max}^2+\bigl(\Delta b+\Delta a\,|\log_{10}\nu-\log_{10}\nu_K|\bigr)^2},
-\label{eq:a30_width}
-\end{equation}
-the only hard limit being physical: the side modes at positive frequency, $c<c_{\max}(\nu_c)=\nu_c/\Delta\nu_{\rm SR}(\nu_c)$.
-For the hyperprior's corner populations (both signs of $b$ and $a$, the largest and a narrow scatter, $s=0.01$), each
-truncated at the physical limit like any population, on a grid of $\nu_c$: the mass outside the prior's support and the
-efficiency $1/\int p^2/\pi$ of reweighting a star whose data say nothing to that population.
+deviates from the anchor by more the further $\nu_c$ is from it, and we extrapolate two to three decades below it. The
+hyperprior is deliberately broad, $\Delta b=\Delta a=s_{\max}=\domHyper$\,dex: the training prior must be broader than
+reality, so that the data, not the prior, set the law. Three priors are compared against its corner populations (both
+signs of $b$ and $a$, the largest and a narrow scatter, $s=0.01$):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item today's, clipped at $\pm3\sigma$;
+\item a first proposal, kept for the record: the same law, its width growing with the extrapolation,
+  $\log_{10}c\sim\N(\mu_0,w(\nu_c)^2)$, $w(\nu)=\sqrt{s_{\max}^2+(\Delta b+\Delta a\,|\log_{10}\nu-\log_{10}\nu_K|)^2}$;
+\item the prior adopted, in the orders between modes, $n=\nu_c/\Delta\nu$, with no law at all:
+  \begin{equation}
+  u=\log_{10}(n-1),\qquad\phi_n=\frac{u-m_n}{h_n}\sim e^{-|\phi_n|^4},
+  \label{eq:a30_orders}
+  \end{equation}
+  $m_n$, $h_n$ placing the flat core at $n\in[\domNLo,\domNHi]$, its shoulders smooth (A28's exponent), and $n>1$, the
+  side modes at positive frequency, at $\phi_n=-\infty$ (the map A28 used for $Q\ge\tfrac12$). The template keeps $c$,
+  now $c=\nu_c/(n\,\Delta\nu_{\rm SR}(\nu_c))$; the head's coordinate for it is $\phi_n$ (\code{amortized.parameters}),
+  the exact likelihood's prior its density (\code{amortized.exact.log\_prior}).
+\end{itemize}
+For each, on a grid of $\nu_c$: the corner population's mass outside the prior, and the efficiency $1/\int q^2/\pi$ of
+reweighting a star whose data say nothing to it, over the central $1-2\times10^{-4}$ of the population. The far tails are
+left out of that integral: a Gaussian population's tails are heavier than a super-Gaussian prior's, so over all of it
+$\int p^2/\pi$ diverges from regions holding a negligible share of the population. Populations whose core reaches
+$n<\domNEdge$ at some $\nu_c$ are not asked of the prior there: $n\to1$ is the fundamental mode's regime (a Mira's
+first overtone sits at about twice its fundamental frequency), outside T1's domain.
 The script is \code{studies/34\_t1\_domain.py}.
 
 \section{Results}\label{sec:a30_results}
@@ -88,14 +102,16 @@ cut is sharp and does not depend on anything else: $p(S\mid A)$ crosses $\tfrac1
 500 days, whose variance a baseline of 2000 days samples less. Below $A=0.03$ it loses \domLossSmall\,\% of the stars,
 those whose rows inflate $\hat s_G$ (a blend, a cluster of outliers), flat in $A$.
 
-\paragraph{The coverage} (Figure~\ref{fig:a30_coverage}). Today's prior, constant in width and clipped, covers the
-corner populations near the anchor and loses them below it: at the lowest frequency it holds only
-\domInsideNowLowest\,\% of the worst one's mass, and the efficiency falls to \domEffNowLowest. The proposed width
-grows from \domWidthAnchor\ dex at the anchor to \domWidthLowest\ at the lowest frequency, and holds every corner
-population entirely (at most \domOutsideNewWorst\,\% outside). Its efficiency is at worst \domEffNewWorst, for the
-narrowest population ($s=0.01$) at the lowest frequency: a broader prior costs reweighting efficiency for the stars whose
-data say nothing about $c$. The physical limit cuts into the proposed band below about $0.1\uHz$
-($c_{\max}=$\domCmaxLowest\ at the lowest frequency), and there into the corner populations themselves.
+\paragraph{The coverage} (Figure~\ref{fig:a30_coverage}). Today's prior holds the broad hyperprior's populations
+only near the anchor: away from it the worst one is \domOutsideNowWorst\,\% outside, \domInsideNowLowest\,\% inside at
+the lowest frequency. The first proposal covers them only by growing to \domWideWidthLowest\ dex at the lowest frequency
+(\domWideWidthAnchor\ at the anchor), with \domWideBeyond\,\% of its mass there beyond the physical limit, crowding
+against it: the slope's freedom, multiplied by an extrapolation of 2.4 decades, makes the reference law itself the
+problem. Extrapolated to $P=1000$\,d, Stello's law gives $n=\domNLawLowest$, its side mode almost at zero frequency.
+The prior in orders holds every population that stays above $n=\domNEdge$ entirely (at most \domOutsideNewWorst\,\%
+outside); the reweighting efficiency is at least \domEffNewBroad\ for the broad populations ($s=\domHyper$) and
+\domEffNewWorst\ for the narrowest ($s=0.01$), nearly flat across $\nu_c$. \domExcluded\,\% of the (population,
+frequency) pairs reach $n<\domNEdge$: the broad hyperprior, extrapolated, puts laws into the fundamental mode's regime.
 
 \section{Discussion}\label{sec:a30_discussion}
 \paragraph{The domain works as a selection.} Every cut is on an observable the simulator reproduces, and the amplitude
@@ -108,18 +124,66 @@ star's posterior reaches $A=0.3$: the training prior's amplitude core can end at
 no selected star presses against (study 29), and the logarithmic map for $A$ (Chapter~\ref{ch:a28_prior_shape}) is not
 needed for T1.
 
-\paragraph{The law in the prior must widen with the extrapolation.} A constant width is right only near the anchor. The
-proposed width does what is required (the training prior contains every population the hyperprior allows) at a cost
-that is the price of not knowing the law: where the data say nothing about $\Delta\nu$, most stars at Gaia's sampling,
-reweighting to a narrow population keeps a few per cent of the samples. That is what guidance is for (A21): the
-population's score added along the flow, where reweighting alone would be poor. The clip goes; the physical limit stays,
-by a coordinate that puts it at infinity (Chapter~\ref{ch:a28_prior_shape}).
+\paragraph{No law in the prior.} Widening the law in the prior treats the symptom: the further we extrapolate it, the
+wider it must be, and its mass ends up against a physical limit. The prior in orders asks nothing of any law: it is broad
+over what is physically plausible, $n$ from a little above 1 (low-order modes, at the luminous end) to \domNHi\ (beyond
+\emph{Kepler}'s giants), and every $\Delta\nu$ law, \emph{Kepler}'s included, lives in the population model, anchored
+there and free in offset, slope and scatter. The coordinate is nearly affine in $\log\Delta\nu$ wherever $n\gg1$, so the
+guidance term stays near-linear (A28's constraint C1). What it costs is the next section's subject.
 
 \paragraph{The same rule elsewhere.} The band ratios' law against $T_{\rm eff}$ is in the prior with a constant 15\,\%
 scatter; its hyperprior must be checked the same way. The template's own ratios (the side modes' amplitude, the
 granulation's) are fixed constants, laws with no freedom: either they become parameters with broad priors, or T1.6
 measures the bias they cause. And the simulator gives every star the same colour, $G_{\rm BP}-G_{\rm RP}=1.3$: colour
 must follow $T_{\rm eff}$ before it can be a cut or carry information to the encoder.
+
+\section{Why a broad prior asks for guidance, not a network conditioned on the population}\label{sec:a30_guidance}
+The population fit needs, for every star $i$, quantities under the population rather than under the training prior:
+the term of its likelihood and its gradient,
+\begin{equation}
+\frac{I_i(\Lambda)}{Z_i}=\int p(\theta\mid x_i)\,r_\Lambda(\theta)\,\dd\theta,\qquad
+\partial_\Lambda\log I_i=\mathbb E_{p(\theta\mid x_i,\Lambda)}\bigl[\partial_\Lambda\log p(\theta\mid\Lambda)\bigr],\qquad
+r_\Lambda=\frac{p(\theta\mid\Lambda)}{\pi_{\rm train}(\theta)},
+\end{equation}
+that is, samples of the posterior under the population, $p(\theta\mid x_i,\Lambda)\propto p(\theta\mid x_i)\,r_\Lambda$.
+There are three ways to get them.
+
+\paragraph{1. Reweighting.} Draw from the head, $q(\theta\mid x_i)\approx p(\theta\mid x_i)$, and weight each draw by
+$r_\Lambda$. Its efficiency is $(\int q\,r_\Lambda)^2/\int q\,r_\Lambda^2$. For a star whose data say nothing about a
+parameter, the posterior is the prior along it, and the efficiency is exactly what this study computed: at least
+\domEffNewBroad\ for a broad population, \domEffNewWorst\ for a narrow one. \emph{The broader the prior, the lower it}:
+breadth, which lets the data set the law, and reweighting pull in opposite directions. Most stars at Gaia's sampling
+leave $\Delta\nu$ unresolved, so this is the common case, not an edge.
+
+\paragraph{2. Conditioning the network on $\Lambda$} (A18's first design). Train $q(\theta\mid x,\Lambda)$ with $\Lambda$
+drawn from a hyperprior; it then samples the population-informed posterior directly, and nothing is reweighted. But
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{the breadth moves, it does not go away.} The network knows only the populations it was trained on: the
+  family of the law (here its form in $\Delta\nu$, its anchor, which of offset, slope and scatter are free) and the range
+  of each parameter must be fixed before training. ``Let the data set the law'' then means ``within a hyperprior chosen
+  in advance'', the same question as the training prior's breadth, one level up;
+\item \textbf{the family is frozen.} A law revised on the data (another functional form, a new population component, a
+  selection modelled differently) needs a new training;
+\item \textbf{it is harder to learn.} T1's $\Lambda$ holds the relations, their scatters, an amplitude relation as a
+  nuisance and the selection: the network must learn its dependence on all of them, with more simulations, and its
+  errors in that dependence enter the population fit directly, where only the exact likelihood can find them.
+\end{itemize}
+
+\paragraph{3. Guidance} (A21). Sample $p(\theta\mid x_i,\Lambda)$ by adding the population's score
+$\nabla\log r_\Lambda$ to the learned score along the probability flow, and correct the final samples by importance
+weights with the head's density (exact as $t\to0$). The samples are drawn where the population puts its mass, so the
+efficiency no longer falls with the prior's breadth: the weights only correct the guidance's approximation at
+intermediate noise levels. The network is trained once, under the broad prior, and knows nothing of $\Lambda$: the law's
+family, its anchor and its parameters are chosen when the population is fitted, and can be revised on the data without
+retraining. That is what a deliberately broad prior is for.
+
+\paragraph{In short.} A broad prior with reweighting loses the efficiency; a broad prior with a conditioned network keeps
+the efficiency but moves the breadth into a hyperprior fixed at training time; a broad prior with guidance keeps both the
+breadth and the efficiency, and leaves the family open. Two qualifications. A law over a parameter the star's data do
+not constrain, which the population treats as a separate factor, needs neither: its factor integrates out exactly,
+$\int\pi_{\rm train}\,r_\Lambda=1$, so $c$ costs nothing when the $\numax$ relation is fitted. And guidance's own
+approximation (the population's score evaluated at intermediate noise levels, A21) is a risk where the posterior has
+aliases; E6's second arm (conditioning on $\Lambda$, Appendix~\ref{ch:a16_open}) measures it against the alternative.
 
 \section{Decisions}\label{sec:a30_decisions}
 \begin{decision}{T1's domain (2026-11-17, accepted)}
@@ -131,14 +195,17 @@ amplitude core ends at 0.3, its shoulder cut at 0.5.
 keeps the model where it is valid, at the cost of a selection the fit must carry.
 \end{decision}
 
-\begin{decision}{the training prior covers every population the fit may reach (2026-11-17, accepted as a rule; the
-$\Delta\nu$ prior proposed)}
-Every law in the training prior is anchored where it is measured and covers, with a soft shoulder and no clip, every
-deviation its hyperprior allows, widening with the distance from the anchor; only physical limits are hard, put at
-infinity by the coordinate. For $\Delta\nu$: $\log_{10}c\sim\N(\mu_0,w(\nu_c)^2)$ with $w$ of Eq.~\eqref{eq:a30_width},
-the side modes' positive frequency as the physical limit; to be built with the super-Gaussian prior (T1.2), the
-hyperprior's ranges set from the literature first. The same check for the band ratios' law; the template's fixed ratios
-tested by T1.6; colour drawn from $T_{\rm eff}$.
-\emph{Why:} the population fit can only move a law within the prior's support; outside it the posterior model breaks
-where the data ask for something new.
+\begin{decision}{the training prior covers every population the fit may reach; $\Delta\nu$ in orders
+(2026-11-17, accepted)}
+Every law in the training prior is either absent from it or covered, with a soft shoulder and no clip, across every
+deviation its hyperprior allows, the hyperprior deliberately broader than reality; only physical limits are hard, put at
+infinity by the coordinate. For $\Delta\nu$ the law leaves the prior: the orders between modes $n=\nu_c/\Delta\nu$ are
+drawn broadly (Eq.~\ref{eq:a30_orders}, core $n\in[\domNLo,\domNHi]$, $n>1$ at $-\infty$; built 2026-11-17,
+\code{simulation.template\_prior}, \code{amortized.parameters}, \code{amortized.exact}), and every $\Delta\nu$ law is the
+population's, anchored on \emph{Kepler}. The population is applied by guidance, not by a network conditioned on it
+(Section~\ref{sec:a30_guidance}). The band ratios' law is checked the same way; the template's fixed ratios are tested
+by T1.6; colour is drawn from $T_{\rm eff}$.
+\emph{Why:} the population fit can only move a law within the prior's support; a law kept in the prior must widen with
+its extrapolation and ends against a physical limit, while a broad prior in orders asks nothing of any law; guidance keeps
+the breadth affordable without fixing the population's family before training.
 \end{decision}

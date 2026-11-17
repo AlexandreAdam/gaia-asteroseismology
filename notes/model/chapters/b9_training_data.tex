@@ -25,11 +25,14 @@ The prior the networks are trained under must contain every population fitted la
 (\code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior}):
 \[
 \log A\sim\mathcal U,\qquad \log P\sim\mathcal U\ (\nu_c=1/P),\qquad \log Q\sim\mathcal U\ (\Gamma=\nu_c/Q),\qquad
-s\sim\mathcal U(0,1),\qquad \log_{10}c\sim\mathcal N(\mu_c,s_c^2),
+s\sim\mathcal U(0,1),\qquad \frac{\log_{10}(n-1)-m_n}{h_n}\sim e^{-|\phi|^4}\ \ (n=\nu_c/\Delta\nu),
 \]
 with $A$ from $10^{-5}$ (far below Gaia's noise, so that many training stars carry no detectable signal and the network
 learns to report the prior) to 0.3, $P$ from 2 to 1000\,d, $Q$ from $\tfrac12$ (red noise) to $10^4$ (near-coherent), and
-$c$ clipped at $3s_c$ so that every side mode sits at a positive frequency. There is no point mass at $A=0$ or at
+the orders between modes $n$ broad over a core $[1.2,15]$ with smooth shoulders, $n>1$ (the side modes at positive
+frequency) at $-\infty$; the template's factor is then $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)=\nu_c/(n\,\Delta\nu_{\rm
+SR}(\nu_c))$. No scaling relation is in the prior: every $\Delta\nu$ law, \emph{Kepler}'s included, is the population's
+(lab notebook, Chapter~\ref{A-ch:a30_domain}). There is no point mass at $A=0$ or at
 $s\in\{0,1\}$. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
 $T_{\rm eff}$ and the Galaxy is \notbuilt.
 
@@ -44,7 +47,7 @@ amplitude $A$ & $(\log_{10}A-m_A)/h_A$ & uniform on $[-1,1]$ \\
 frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & uniform on $[-1,1]$ \\
 linewidth $\Gamma$ & $(\log_{10}(Q-\tfrac12)-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & $\propto1-\tfrac1{2Q}$ up to 1 \\
 shape $s$ & $\mathrm{logit}(s)/1.8$ & close to a unit logistic \\
-$\Delta\nu$ factor $c$ & $(\log_{10}c-\mu_c)/3s_c$ & normal, within $[-1,1]$ \\
+$\Delta\nu$ factor $c$ & $(\log_{10}(n-1)-m_n)/h_n$, $n=\nu_c/(c\Delta\nu_{\rm SR})$ & $e^{-|\phi|^4}$ \\
 \bottomrule
 \end{tabular}
 \end{center}

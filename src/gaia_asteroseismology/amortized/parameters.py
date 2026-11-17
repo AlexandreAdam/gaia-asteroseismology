@@ -7,7 +7,7 @@ training prior so that the prior is of order one in every coordinate:
     frequency   φ = (log₁₀ ν_c − m_ν) / h_ν
     linewidth   φ = (log₁₀(Q − ½) − m_Q) / h_Q,  Q = ν_c / Γ  (the coherence, not Γ itself; Q = ½ at φ = −∞)
     shape       φ = logit(s) / κ,  κ = 1.8                    (uniform s: φ ≈ unit logistic)
-    dnu_factor  φ = (log₁₀ c − μ_c) / (3 s_c)
+    dnu_factor  φ = (log₁₀(n − 1) − m_n) / h_n,  n = ν_c / (c Δν_SR(ν_c))  (orders between modes; n = 1 at φ = −∞)
     ratio_bp    φ = (ln r_BP − ln r_BP^law(T_eff)) / s_r                (the band ratios, lab notebook A27: standardized
     ratio_rp    φ = (ln r_RP − ln r_RP^law(T_eff)) / s_r                 by each star's own prior)
 
@@ -53,8 +53,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from ..simulation.template_prior import TemplatePrior
+from ..simulation.template_prior import TemplatePrior, orders_coordinate
 from ..stars.band_ratios import DEFAULT_SCATTER, HC_OVER_K, PIVOTS, ratio_law
+from ..stars.solar_like import large_separation
 from .stream import PARAMS
 
 LOGIT_SCALE = 1.8
@@ -96,7 +97,7 @@ class ParameterSpace:
         table = {"amplitude": _log_range(*prior.amplitude_range), "frequency": _log_range(1 / p_hi, 1 / p_lo),
                  "linewidth": _log_range(max(prior.q_range[0] - Q_LIMIT, Q_CORE_OFFSET), prior.q_range[1] - Q_LIMIT),
                  "shape": (0.0, LOGIT_SCALE),
-                 "dnu_factor": (prior.log10_dnu_factor[0], 3 * prior.log10_dnu_factor[1])}
+                 "dnu_factor": orders_coordinate(prior.orders_range)}
         law = np.log(ratio_law(RATIO_REFERENCE_TEFF))
         table.update({"ratio_bp": (float(law[1]), DEFAULT_SCATTER), "ratio_rp": (float(law[2]), DEFAULT_SCATTER)})
         unknown = set(names) - set(table)
@@ -126,6 +127,10 @@ class ParameterSpace:
             elif n in RATIOS:
                 out.append(jnp.log(th[n]))
                 der.append(1.0 / th[n])
+            elif n == "dnu_factor":
+                orders = th["frequency"] / (th[n] * large_separation(th["frequency"]))
+                out.append(jnp.log10(orders - 1.0))
+                der.append(-orders / (th[n] * (orders - 1.0) * ln10))
             else:
                 out.append(jnp.log10(th[n]))
                 der.append(1.0 / (th[n] * ln10))
@@ -153,7 +158,8 @@ class ParameterSpace:
         return jnp.sum(jnp.log(jnp.abs(der)) - jnp.log(jnp.asarray(self.scales)), -1)
 
     def inverse(self, phi, teff=None) -> dict:
-        """The inferred parameters, by name, from φ (…, d) (the linewidth needs the frequency: inferred, always with it)."""
+        """The inferred parameters, by name, from φ (…, d) (the linewidth and the Δν factor need the frequency: inferred,
+        always with them)."""
         raw = jnp.asarray(phi) * jnp.asarray(self.scales) + self.centres_at(teff)
         r = {n: raw[..., i] for i, n in enumerate(self.names)}
         out = {}
@@ -164,6 +170,9 @@ class ParameterSpace:
                 out[n] = jax.nn.sigmoid(r[n])
             elif n in RATIOS:
                 out[n] = jnp.exp(r[n])
+            elif n == "dnu_factor":
+                nu = 10 ** r["frequency"]
+                out[n] = nu / ((1.0 + 10 ** r[n]) * large_separation(nu))
             else:
                 out[n] = 10 ** r[n]
         return out

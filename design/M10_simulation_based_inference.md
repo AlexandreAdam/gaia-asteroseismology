@@ -177,3 +177,7 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   marginal outlier mixture (Φ⁻¹ of its CDF) with their outlier responsibility, the mixture's centre and scale entering
   the star's context (invertible: nothing lost); the head is conditioned on [E(x), g(context)]. Options, decided by
   study 32 (the ablation) before E4.
+- 2026-11-17 (accepted; lab notebook A30): T1's domain (log L 2.5–3.7, T_eff 3300–5200 K, G 8–13, ≥ 30 G rows,
+  robust G scale ≤ 0.1), applied to simulated stars as to real ones. Δν leaves the training prior: the orders between
+  modes n = ν_c/Δν are drawn broadly (log₁₀(n − 1) super-Gaussian, core [1.2, 15], n > 1 at −∞); every Δν law is the
+  population's, applied by guidance (a conditioned network would move the breadth into a hyperprior fixed at training).

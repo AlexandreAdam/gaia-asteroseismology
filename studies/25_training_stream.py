@@ -50,7 +50,7 @@ def prior_table():
     (Chapter B7)."""
     p, cfg = TemplatePrior(), ChallengeConfig()
     nu_lo, nu_hi = 1 / p.period_range[1], 1 / p.period_range[0]
-    mu, sd = p.log10_dnu_factor
+    n_lo, n_hi = p.orders_range
     rows = [
         (r"amplitude $A$", r"log-uniform", rf"$10^{{{np.log10(p.amplitude_range[0]):.0f}}}$ to {p.amplitude_range[1]:g}"),
         (r"period $P=1/\nu_c$", r"log-uniform",
@@ -58,7 +58,7 @@ def prior_table():
          rf"{per_day_to_microhertz(nu_hi):.1f}\,$\mu$Hz)"),
         (r"quality $Q=\nu_c/\Gamma$", r"log-uniform", rf"{p.q_range[0]:g} to $10^{{{np.log10(p.q_range[1]):.0f}}}$"),
         (r"shape $s$", r"uniform", rf"{p.shape_range[0]:g} to {p.shape_range[1]:g}"),
-        (r"$\Delta\nu$ factor $c$", r"log-normal", rf"$\log_{{10}}c = {mu:g} \pm {sd:g}$, clipped at $3\sigma$"),
+        (r"orders $n=\nu_c/\Delta\nu$", r"super-Gaussian in $\log(n-1)$", rf"core {n_lo:g} to {n_hi:g}, $n>1$"),
         (r"magnitude $G$", r"uniform", rf"{cfg.g_range[0]:g} to {cfg.g_range[1]:g}"),
         (r"sky position", r"uniform on the sky", r"the train split (80\%)"),
         (r"transit loss", r"per transit", rf"{100 * DEFAULT_TRANSIT_LOSS:g}\% lost"),
