@@ -139,6 +139,8 @@ def heldout_stars(shard_dir) -> list:
     lcf = read_lightcurves(shard_dir / "lightcurves.h5")
     columns = read_params(shard_dir / "params.h5")["columns"]
     row = {int(s): j for j, s in enumerate(columns["source_id"])}
+    for k, nominal in (("ratio_bp", 1.4), ("ratio_rp", 0.8)):      # sets drawn before the ratios were (v0): the
+        columns.setdefault(k, np.full(columns["source_id"].size, nominal))   # simulator's constant then
     return [tokens(lc, src, [columns[k][row[int(src.source_id)]] for k in STORED])
             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
 

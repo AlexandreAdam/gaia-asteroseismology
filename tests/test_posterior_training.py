@@ -45,7 +45,7 @@ def test_the_stream_trains_the_posterior(heldout):
     assert [h["step"] for h in history] == [6, 12] and all(np.isfinite(h["validation_loss"]) for h in history)
     model, header = ck.load_portable(out / "model_00.eqx")
     assert header["hyperparameters"]["model_architecture"] == "posterior_model"
-    assert model.space.names == ("amplitude", "frequency", "linewidth")
+    assert model.space.names == ("amplitude", "frequency", "linewidth", "ratio_bp", "ratio_rp")
 
 
 def test_a_time_budget_stops_and_a_rerun_resumes(heldout, tmp_path):

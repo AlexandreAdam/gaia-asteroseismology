@@ -79,7 +79,7 @@ class PosteriorModel(eqx.Module):
 
     def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C,
                  method: str = "heun"):
-        """log q(θ | x) at θ (B, n, 5) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
+        """log q(θ | x) at θ (B, n, len(PARAMS)) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
         z = self.encoder.encode(batch)
         phi = self.space.forward(theta)
         lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid, c, method))(phi, z)

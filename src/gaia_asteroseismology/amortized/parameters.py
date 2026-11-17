@@ -8,13 +8,16 @@ training prior so that the prior is of order one in every coordinate:
     linewidth   φ = (log₁₀ Q − m_Q) / h_Q,  Q = ν_c / Γ       (the coherence, not Γ itself)
     shape       φ = logit(s) / κ,  κ = 1.8                    (uniform s: φ ≈ unit logistic)
     dnu_factor  φ = (log₁₀ c − μ_c) / (3 s_c)
+    ratio_bp    φ = (log₁₀ r_BP − log₁₀ r_BP^law) / (3 s_r / ln 10)     (the band ratios, lab notebook A27: centred on
+    ratio_rp    φ = (log₁₀ r_RP − log₁₀ r_RP^law) / (3 s_r / ln 10)      the law at 4000 K, three times their scatter)
 
 with m, h the centre and half-width of each log-uniform range. The map is triangular (Q uses ν_c), so
 
     log |∂φ/∂θ| = Σ_i log |∂φ_i/∂θ_i|,
 
 and a density in φ becomes one in θ by adding it (``ParameterSpace.log_jacobian``). Which parameters are inferred is a
-choice: the one-mode slice ``ONE_MODE`` infers (A, ν_c, Γ), ``TEMPLATE`` all five.
+choice: the one-mode slice ``ONE_MODE`` infers (A, ν_c, Γ) and the two band ratios, ``TEMPLATE`` all seven: the ratios are
+each star's parameters (A27), inferred so that importance sampling needs no integral over them in the likelihood.
 
 Symbols
 -------
@@ -39,10 +42,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..simulation.template_prior import TemplatePrior
+from ..stars.band_ratios import DEFAULT_SCATTER, ratio_law
 from .stream import PARAMS
 
 LOGIT_SCALE = 1.8
-ONE_MODE = ("amplitude", "frequency", "linewidth")
+ONE_MODE_SIGNAL = ("amplitude", "frequency", "linewidth")          # the signal's own (the benchmarks' 3-D heads)
+RATIOS = ("ratio_bp", "ratio_rp")
+ONE_MODE = ONE_MODE_SIGNAL + RATIOS
+RATIO_REFERENCE_TEFF = 4000.0
 TEMPLATE = PARAMS
 
 
@@ -66,6 +73,9 @@ class ParameterSpace:
         table = {"amplitude": _log_range(*prior.amplitude_range), "frequency": _log_range(1 / p_hi, 1 / p_lo),
                  "linewidth": _log_range(*prior.q_range), "shape": (0.0, LOGIT_SCALE),
                  "dnu_factor": (prior.log10_dnu_factor[0], 3 * prior.log10_dnu_factor[1])}
+        law = np.log10(ratio_law(RATIO_REFERENCE_TEFF))
+        width = 3 * DEFAULT_SCATTER / np.log(10.0)
+        table.update({"ratio_bp": (float(law[1]), width), "ratio_rp": (float(law[2]), width)})
         unknown = set(names) - set(table)
         if unknown:
             raise ValueError(f"unknown parameters {sorted(unknown)}; choose from {PARAMS}")
@@ -77,7 +87,7 @@ class ParameterSpace:
         return len(self.names)
 
     def _raw(self, theta):
-        """The unscaled coordinate of each inferred parameter, and its derivative, from θ (…, 5)."""
+        """The unscaled coordinate of each inferred parameter, and its derivative, from θ (…, len(PARAMS))."""
         th = {n: theta[..., i] for i, n in enumerate(PARAMS)}
         ln10 = jnp.log(10.0)
         out, der = [], []
@@ -95,7 +105,7 @@ class ParameterSpace:
         return jnp.stack(out, -1), jnp.stack(der, -1)
 
     def forward(self, theta):
-        """φ (…, d) from θ (…, 5) in ``stream.PARAMS`` order."""
+        """φ (…, d) from θ (…, len(PARAMS)) in ``stream.PARAMS`` order."""
         raw, _ = self._raw(jnp.asarray(theta))
         return (raw - jnp.asarray(self.centres)) / jnp.asarray(self.scales)
 

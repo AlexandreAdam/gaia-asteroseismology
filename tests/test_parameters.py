@@ -11,7 +11,12 @@ from gaia_asteroseismology.simulation.template_prior import TemplatePrior
 
 
 def prior_theta(n, seed=0):
-    d = TemplatePrior().sample(n, np.random.default_rng(seed))
+    """θ from the template prior, with band ratios about the law at 4000 K (15 % scatter)."""
+    from gaia_asteroseismology.stars.band_ratios import draw_ratio
+    rng = np.random.default_rng(seed)
+    d = TemplatePrior().sample(n, rng)
+    ratios = np.array([draw_ratio(4000.0, rng)[1:] for _ in range(n)])
+    d["ratio_bp"], d["ratio_rp"] = ratios[:, 0], ratios[:, 1]
     return np.stack([d[k] for k in PARAMS], axis=1)
 
 
@@ -29,9 +34,12 @@ def test_log_uniform_parameters_map_onto_minus_one_to_one():
     space = ParameterSpace.from_prior(TEMPLATE)
     phi = np.asarray(space.forward(prior_theta(5000)))
     for i, n in enumerate(space.names):
-        if n != "shape":
+        if n not in ("shape", "ratio_bp", "ratio_rp"):
             assert -1 - 1e-9 <= phi[:, i].min() and phi[:, i].max() <= 1 + 1e-9, n
     assert 0.5 < phi[:, space.names.index("shape")].std() < 1.5
+    for n in ("ratio_bp", "ratio_rp"):                       # centred on the law, three scatters wide
+        r = phi[:, space.names.index(n)]
+        assert abs(np.median(r)) < 0.1 and 0.25 < r.std() < 0.4
 
 
 @pytest.mark.parametrize("names", [ONE_MODE, TEMPLATE])

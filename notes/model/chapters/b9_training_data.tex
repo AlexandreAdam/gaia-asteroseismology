@@ -12,8 +12,12 @@ The per-star parameters are those of the nested template (Chapter~\ref{ch:b2_sig
 the total rms $A$, the central mode's frequency $\nu_c$ and linewidth $\Gamma$, the shape $s\in[0,1]$ from one mode ($s=0$)
 to the solar-like template ($s=1$), and the $\Delta\nu$ factor $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)$. The classes of
 Part~I are regions of $\theta$, not separate models: ``constant'' is an amplitude the data cannot detect, one mode is
-$s\approx0$, solar-like $s\approx1$, and boundaries are drawn afterwards. Which parameters a network infers is a
-choice: the one-mode slice $(A,\nu_c,\Gamma)$, or all five.
+$s\approx0$, solar-like $s\approx1$, and boundaries are drawn afterwards. Each star's band ratios $(r_{\rm BP},r_{\rm RP})$
+are parameters too (Chapter~\ref{ch:b4_likelihood}, Sec.~\ref{sec:bands}), drawn in training about the law in $T_{\rm eff}$
+with a 15\,\% scatter and inferred beside $\theta$, so that importance sampling needs no integral over them (lab notebook,
+Section~\ref{A-sec:a27_ratios}). Which parameters a network infers is a choice: the one-mode slice $(A,\nu_c,\Gamma)$ with
+the ratios, or all seven; in the head's coordinates each ratio is $\log_{10}r$ centred on the law at 4000\,K, scaled by three
+times its scatter.
 
 \section{The training prior}\label{sec:b9_prior}
 The prior the networks are trained under must contain every population fitted later, not resemble one

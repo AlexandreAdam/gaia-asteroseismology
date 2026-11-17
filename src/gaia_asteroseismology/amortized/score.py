@@ -104,7 +104,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
-from .parameters import ONE_MODE
+from .parameters import ONE_MODE_SIGNAL
 from .sde import SDE, Cosine
 
 F32 = jnp.float32
@@ -120,7 +120,7 @@ PARAMETERIZATIONS = ("energy", "score")
 class HeadConfig:
     """What the head infers, its diffusion and its size (module docstring)."""
 
-    parameters: tuple = ONE_MODE
+    parameters: tuple = ONE_MODE_SIGNAL
     sde: SDE = field(default_factory=lambda: Cosine(epsilon=COSINE_EPSILON))
     width: int = 256
     blocks: int = 4

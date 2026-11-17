@@ -41,7 +41,7 @@ code                math        meaning
 ``dt``              Δt_k        time of row k since the star's first epoch [d]
 ``values``          v_k         the row's other features (``VALUE_FEATURES``)
 ``t0``              t₀          the star's first epoch [TCB d since 2010.0]
-``theta``           θ           (A, ν_c, Γ, s, c): the nested template's parameters
+``theta``           θ           (A, ν_c, Γ, s, c, r_BP, r_RP): the nested template's parameters and band ratios
 ``mask``            —           true on real rows, false on padding
 ``ladder``          —           the padded lengths a batch may take (``PAD_LADDER``)
 ``reference``       L_ref       the length up to which a batch holds B₀ stars (``ATTENTION_REFERENCE``)
@@ -65,7 +65,7 @@ from ..simulation.template_prior import TemplatePrior
 from ..star_inference.evidence_pipeline import centred_rows
 from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchange_attrs
 
-PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
+PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor", "ratio_bp", "ratio_rp")
 VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
 CONTEXT = ("G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
 PAD_LADDER = (64, 128, 256, 512, 1024)
@@ -105,10 +105,12 @@ def tokens(lc, source, theta) -> StarTokens:
 
 
 def theta_by_source(truth: dict) -> dict:
-    """θ of every star of a self-challenge truth table drawn with the nested template, by source_id (d⁻¹)."""
+    """θ of every star of a self-challenge truth table drawn with the nested template, by source_id (d⁻¹); the band
+    ratios are the star's own (``PARAMS``: A, ν_c, Γ, s, c, r_BP, r_RP)."""
     nu_c = np.asarray(truth["numax"], float)                  # d⁻¹ in memory (files hold µHz)
     columns = (np.asarray(truth["nested_template_total_rms"], float), nu_c, nu_c / np.asarray(truth["Q"], float),
-               np.asarray(truth["nested_template_shape"], float), np.asarray(truth["nested_template_dnu_factor"], float))
+               np.asarray(truth["nested_template_shape"], float), np.asarray(truth["nested_template_dnu_factor"], float),
+               np.asarray(truth["ratio_BP"], float), np.asarray(truth["ratio_RP"], float))
     return {int(s): np.array([c[j] for c in columns]) for j, s in enumerate(truth["source_id"])}
 
 
