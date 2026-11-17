@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** submit study 32 (`input-ablation-v0`, Alexandre; T1.3b), and meanwhile T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
+- **Next task:** submit studies 32 (`input-ablation-v0`, T1.3b) and 33 (`straight-path-v0`, T1.3c) (Alexandre), and meanwhile T1.1, T1's domain (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
   for T1.8). Done 2026-11-17: study 29 (A28), the scoping (A30).
@@ -597,6 +597,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     ablation**: the present inputs or the Z score × with or without the skip × 2 seeds, 5 × 10⁴ steps on the stream (8 A100
     tasks); validation loss, calibration, ε and k̂ against the exact likelihood for stars with and without outliers.
     E4 uses what it decides.
+  - [ ] **T1.3c Study 33, the straight path at scale** (lab notebook A24, built 2026-11-17; run `straight-path-v0` to
+    submit; before E4): the score network on the straight path in study 24's harness, at its own range and with its end
+    matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
+    (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
   - [ ] **T1.4 E4**, the one-mode slice:
     - [ ] **E4, the amortized posterior on the one-mode slice** (after M10.4f, M10.4h and study 24's choice of head and
       SDE): encoder and head trained end to end on the stream (the sky's mix, A26; the default preset's blends, outliers
@@ -897,6 +901,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | The model book scoped around T1: Part I the model (B1 data, B2 signals, B3 noise, B4 likelihood, B5 the population: the stellar relations), Part II amortized inference (B6–B10); the appendices keep what later goals need (BB the evidence per class, BC the exact pipeline, BD the classes and their mixture, moved from B2 and the population chapter, BE the energy's samplers, moved from the catalogue chapter); labels and files unchanged, every live textual chapter number renumbered (109, in code, notes, design and the plan's items; dated logs kept) | (this commit) |
 | 2026-11-17 | Designed (lab notebook A29, a new chapter; open questions renumbered A30): the encoder's rows as a Z score through a per-star marginal outlier mixture with their responsibility, the scale kept in the context; a skip of the star's context into the head; study 32 (the ablation) planned; T1.3b added to the path | (this commit) |
 | 2026-11-17 | T1.3b built: `amortized.input_mixture` (each band's marginal outlier mixture by EM from a robust start; rows as Φ⁻¹ of its CDF and their responsibility; strictly increasing, padding ignored), the encoder's options `inputs` ("raw", "mixture": the bands' presence, log s, s/σ̃ and μ/σ̃ in the context) and `skip` (the output [z, g(context)], the head sized by `output_size`; checkpoints round-trip), `train-posterior` options, tasks `posterior-check` (ε, k̂ and the truth's rank against the exact likelihood on fixed validation stars) and `check-summary`; study 32 (`studies/32_input_ablation.py`, 4 arms × 2 seeds, 8 training + 8 check A100 tasks, figures aa01–aa02, numbers `iab…`) | (this commit) |
+| 2026-11-17 | Study 33 built (A24): the straight path at study 24's scale, its own λ range and cosine's (`--grid straight`, `tasks.scaling.straight_matched`), two seeds, RK4 densities; read against cosine (second-order-v0) and VE (scaling-v1); figure ab01, numbers `sp…`; T1.3c added | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

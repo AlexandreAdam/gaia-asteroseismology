@@ -13,6 +13,9 @@
 The grid: SDE ∈ {cosine, VE} × head ∈ {score network, energy} × loss ∈ {first order, second-order Tweedie term and hinge
 (α = η = 1)}, width 512, seed 0: 8 configurations (``--grid head``). ``--grid second_order`` (study 27): the
 score network on cosine under (α, η) ∈ {(0, 0), (0, 1), (0.1, 0), (1, 0), (1, 1)}, seeds 0 and 1: 10 configurations.
+``--grid straight`` (study 33): the score network on the straight path, first order, at its own range (λ down to
+λ(T) = ln((1 − T)/T) = −6.9) and with its end matched to cosine's λ(T) (T = 1/(1 + e^{λ_cos(T)}), so that training,
+drawn uniform in λ, covers the same range as cosine's and only the path differs), seeds 0 and 1: 4 configurations.
 ``--accurate-steps N`` adds the density, its efficiency and k̂ computed with RK4 at N steps (samples and density from
 the same nearly converged flow) beside Heun at ``steps``. What it answers (A24, A25): which head gives the most accurate
 normalized density, and the smallest error on the population term, after the same training, and at what cost per step. ``--quick`` replaces the sizes by toy ones (a laptop check of every
@@ -55,6 +58,7 @@ PARAMETERS = ("amplitude", "frequency", "linewidth")
 
 SECOND_ORDER = ((0.0, 0.0), (0.0, 1.0), (0.1, 0.0), (1.0, 0.0), (1.0, 1.0))
 SEEDS = (0, 1)
+STRAIGHT_RANGES = ("own", "cosine")
 
 
 def scaling_grid(name: str = "head") -> list[dict]:
@@ -66,7 +70,20 @@ def scaling_grid(name: str = "head") -> list[dict]:
     if name == "second_order":
         return [{"sde": "cosine", "parameterization": "score", "width": WIDTH, "alpha": a, "eta": e, "seed": seed}
                 for a, e in SECOND_ORDER for seed in SEEDS]
-    raise ValueError(f"grid {name!r}: head or second_order")
+    if name == "straight":
+        return [{"sde": "straight", "parameterization": "score", "width": WIDTH, "alpha": 0.0, "eta": 0.0, "seed": seed,
+                 "range": r} for r in STRAIGHT_RANGES for seed in SEEDS]
+    raise ValueError(f"grid {name!r}: head, second_order or straight")
+
+
+def straight_matched(sigma_zero: float):
+    """The straight path whose end has cosine's λ(T) (``--grid straight``, range "cosine")."""
+    import jax.numpy as jnp
+
+    from ..amortized.benchmarks import matched
+    cos = matched("cosine", sigma_zero)
+    lam = float(jnp.log(cos.mu(jnp.float64(cos.T)) / cos.sigma(jnp.float64(cos.T))))
+    return dataclasses.replace(matched("straight", sigma_zero), T=float(1.0 / (1.0 + np.exp(lam))))
 
 
 @task("scaling-run")
@@ -101,7 +118,8 @@ def scaling_run(ctx, steps: int = 200_000, checkpoints: str = "10000,30000,10000
     if accurate_steps:
         eval_sizes["accurate"] = ("rk4", accurate_steps)
     log_width = (log_width_min, -0.5)
-    config = HeadConfig(parameters=PARAMETERS, sde=matched(cfg["sde"], sigma_zero), width=width, blocks=4,
+    sde = straight_matched(sigma_zero) if cfg.get("range") == "cosine" else matched(cfg["sde"], sigma_zero)
+    config = HeadConfig(parameters=PARAMETERS, sde=sde, width=width, blocks=4,
                         time_sampling="log_snr", second_order_weight=cfg["alpha"], tweedie_weight=cfg["eta"],
                         parameterization=cfg["parameterization"])
     conditions = test_conditions(widths)

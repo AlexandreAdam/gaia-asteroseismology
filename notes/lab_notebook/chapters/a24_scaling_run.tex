@@ -264,6 +264,21 @@ the configuration E4 will use, so the trainer now skips any step whose loss or g
 the skips (\code{Result.skipped}; tested with NaN batches, the post-hoc averages and resuming included). One divergence
 in nine first-order seeds trained this far does not say how often it happens or whether the term prevents it.
 
+\section{Study 33, planned: the straight path at that scale}\label{sec:a24_straight}
+\emph{2026-11-17.} A21 first chose the straight path, from heads trained with $t$ drawn uniformly; drawn uniformly in
+$\lambda$, as every head since, VP and cosine came out ahead at the narrow end, with one seed each, and this study ran
+only cosine and VE. With training drawn in $\lambda$ the SDEs are one transport in different bookkeeping (A21: every
+guided ODE is VE in $\tilde x=x/\mu_t$), and on one path a velocity network and a score network are affine rewrites of
+each other, so ``flow against diffusion'' is settled; what is not is whether the straight path's two differences matter:
+the range of $\lambda$ its training covers (its end, $T=0.999$, is at $\lambda=-6.9$, cosine's at $-4.9$: about a fifth
+more of training at noise levels with nothing to learn) and what the network outputs at each level. Study 33
+(\code{studies/33\_straight\_path.py}, run \texttt{straight-path-v0}) trains the score network on the straight path,
+first order, in this study's harness and default configuration, at its own range and with its end matched to cosine's
+$\lambda(T)$ ($T=0.9923$, so that only the path differs), two seeds each (4 A100 tasks of under 2 h), with the density
+by RK4 at 128 steps as in study 27, and compares it with cosine (study 27, the same settings, two seeds, RK4) and VE (this
+study, one seed, Heun). If the straight path matches cosine, it can be the default for its plainer reading (the
+rectified-flow path); and study 30's flow-matching arm then tests only a parameterization.
+
 \section{Decisions}\label{sec:a24_decisions}
 \begin{decision}{the head (2026-11-16, accepted)}
 The head is a score network (\code{ScoreHead}) on the cosine SDE, its smallest noise at $\sigma(\epsilon)=10^{-5}$, trained
