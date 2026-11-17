@@ -15,6 +15,7 @@ multiband                     rank-1 multiband GP reduced exactly to one band
 drift_information             a star's Fisher information on the instrument's drift (study 28)
 instrument_model              instrument level: error scale, outlier process, drift, shared bad epochs (inputs)
 object_nuisance               object level: band offsets, residual FoV offsets, blend harmonics (columns)
+mixture_check                 the outlier mixture's likelihood exactly (enumeration, importance sampling over indicators)
 noise_models                  the star's jitter and the outlier mixture (EM with leave-one-out residuals)
 signal_models                 each class's kernel: constant, one mode (ν, Γ, σ), solar-like template
 class_priors                  the classes' priors (inputs) and the grid cells of their evidences
