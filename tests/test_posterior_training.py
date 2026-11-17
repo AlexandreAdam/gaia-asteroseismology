@@ -72,6 +72,6 @@ def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     run = study.run(local=True)
     for stage in run.stages:
         run_index(run, stage.name, 0, heldout / "e4-loader-smoke")
-    rows = study.figures(heldout / "e4-loader-smoke" / "summary")
+    rows = study.figures(heldout / "e4-loader-smoke" / "summary", write_numbers=False)
     assert len(rows) == 3 and all(r["result"]["step"] == 12 for r in rows)
     assert "smallest worker count" in capsys.readouterr().out

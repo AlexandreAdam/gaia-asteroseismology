@@ -27,7 +27,10 @@ Usage (Alexandre submits; needs m10-heldout-v0's library on ceph):
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+
+import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
@@ -59,7 +62,7 @@ def run(local: bool = False) -> Run:
     return Run(NAME, tuple(stages), description="E4 smoke run: the training stream's loader workers against one A100")
 
 
-def figures(summary_dir):
+def figures(summary_dir, write_numbers: bool = True):
     """The table: workers, steps, seconds a step, the waiting share, stars a second; and the recommendation."""
     rows = json.loads((Path(summary_dir) / "summary.json").read_text())
     print(f"{'stage':6s} {'steps':>6s} {'s/step':>8s} {'waiting':>8s} {'stars/s':>8s}  validation loss")
@@ -76,4 +79,47 @@ def figures(summary_dir):
         ok.append((int(r["stage"][1:]), res["wait_share"]))
     good = sorted(w for w, share in ok if share < 0.05)
     print(f"smallest worker count waiting under 5%: {good[0] if good else 'none of these'}")
+    num = sizing(rows)
+    for k, v in num.items():
+        print(f"{k:22s} {v}")
+    support = study_support()
+    if write_numbers and support is not None:
+        support.replace_numbers("lsm", num)
     return rows
+
+
+def sizing(rows) -> dict:
+    """What the GPU asks and a worker gives. The step's own time is the measured time less the waiting; a worker's rate
+    is read where the loader limits (the GPU waits most), stars a second over workers; the GPU's demand is stars a step
+    over the step's own time. Workers needed for no waiting: demand over a worker's rate."""
+    done = {int(r["stage"][1:]): r["result"] for r in rows if r["result"]}
+    num = {}
+    words = {1: "One", 2: "Two", 4: "Four", 8: "Eight", 12: "Twelve", 16: "Sixteen"}    # macro names: no digits
+    for w, res in sorted(done.items()):
+        per_step = res["seconds"] / res["step"]
+        name = words.get(w, f"W{chr(ord('A') + w)}")
+        num[f"lsmStep{name}"] = f"{per_step:.3f}"
+        num[f"lsmWait{name}"] = f"{100 * res['wait_share']:.0f}"
+        num[f"lsmStars{name}"] = f"{res['stars_per_second']:.0f}"
+        num[f"lsmVal{name}"] = f"{res['validation_loss']:.3f}"
+    w_max = max(done)
+    best = done[w_max]
+    gpu_step = best["seconds"] / best["step"] * (1 - best["wait_share"])
+    demand = best["stars_per_second"] * best["seconds"] / best["step"] / gpu_step
+    loader_bound = [w for w in done if done[w]["wait_share"] > 0.3]
+    rate = np.mean([done[w]["stars_per_second"] / w for w in loader_bound]) if loader_bound else np.nan
+    num.update({"lsmGpuStep": f"{gpu_step:.3f}", "lsmDemand": f"{demand:.0f}", "lsmWorkerRate": f"{rate:.0f}",
+                "lsmWorkersNeeded": f"{demand / rate:.1f}",
+                "lsmTrainingHours": f"{2e5 * gpu_step / 3600:.1f}"})
+    return num
+
+
+def study_support():
+    sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        import study_support as support
+    except ImportError:
+        return None
+    finally:
+        sys.path.remove(str(Path(__file__).parent))
+    return support

@@ -1956,5 +1956,22 @@
  "sordBothDensitySpread": "0.01",
  "sordBothDensityRkSpread": "0.01",
  "sordBothDensityRkAll": "0.36",
- "sordBothPopulation": "0.0018"
+ "sordBothPopulation": "0.0018",
+ "lsmStepTwo": "0.247",
+ "lsmWaitTwo": "64",
+ "lsmStarsTwo": "938",
+ "lsmValTwo": "2.621",
+ "lsmStepFour": "0.137",
+ "lsmWaitFour": "44",
+ "lsmStarsFour": "1692",
+ "lsmValFour": "2.624",
+ "lsmStepEight": "0.085",
+ "lsmWaitEight": "12",
+ "lsmStarsEight": "2733",
+ "lsmValEight": "2.621",
+ "lsmGpuStep": "0.074",
+ "lsmDemand": "3117",
+ "lsmWorkerRate": "446",
+ "lsmWorkersNeeded": "7.0",
+ "lsmTrainingHours": "4.1"
 }

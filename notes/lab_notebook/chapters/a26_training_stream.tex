@@ -180,6 +180,17 @@ every update keeps each leaf's dtype), and a dead loader worker would have left 
 trains the real model 3000 steps with 2, 4 and 8 workers, to size the CPUs from the waiting share: the one job of the
 project that needs several CPUs per GPU.
 
+\paragraph{The smoke run's results} (\texttt{e4-loader-smoke}, 2026-11-16). The first submission ran out of GPU memory: every
+pool's longest stars filled a batch of 256 padded to 1024 rows, about 45\,GB of attention weights kept for the gradient;
+batches are now cut under a memory budget, 256 stars up to 512 rows and 64 at 1024 (the model and the code,
+Appendix~\ref{M-ch:bA_transformer}). Resubmitted, all three trainings ran their 3000 steps, none skipped, the validation
+loss falling from 2.66 to \lsmValEight. The step waited for its batch \lsmWaitTwo\,\% of the time with 2 workers,
+\lsmWaitFour\,\% with 4 and \lsmWaitEight\,\% with 8, consuming \lsmStarsTwo, \lsmStarsFour\ and \lsmStarsEight\ stars a
+second. The step's own time, the measured one less the waiting, is \lsmGpuStep\,s, so the GPU asks for about
+\lsmDemand\ stars a second; a worker gives about \lsmWorkerRate\ where the loader limits, so about \lsmWorkersNeeded\
+workers would just keep up, and 8 already give less each (CPU contention). Training $2\times10^5$ steps then takes
+\lsmTrainingHours\ hours of GPU time.
+
 \section{Decisions}\label{sec:a26_decisions}
 \begin{decision}{the training stream's sky (2026-11-16, accepted)}
 Train on the sky's mix of light curves, as the scanning law gives it; do not flatten the library. Send the stars the
