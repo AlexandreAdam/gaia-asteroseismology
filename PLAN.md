@@ -568,6 +568,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     a box against super-Gaussian shoulders exp(−|φ|^p), p = 8 and 4, on a family whose bounded coordinate is a Gaussian
     likelihood times the prior (`amortized.prior_shapes`, exact targets); 6 A100 tasks ≤ 1 h; density error,
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
+  - [ ] **The sample and the signal model on real variability** (lab notebook A28, raised 2026-11-16; before DR4):
+    (a) the purity of a preselected luminous-giant sample from Gaia DR3's long-period variables and epoch photometry
+    (needs M8.0's reader): the share of long secondary periods, binaries, Miras and semiregulars by luminosity and colour;
+    (b) the template's flexibility by a study-07-style misspecification study: long-secondary-period component, dipole
+    modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
+    statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
+    wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
   - [ ] **Study 30, the heads' families** (planned 2026-11-16; lab notebook A28, "Why not amortize everything?"): on the
     benchmark's Λ-free targets (study 24's harness, RK4 densities), the score network on the cosine SDE against flow
     matching on the straight path and a normalizing flow (neural spline; to build), at equal parameters and steps:
@@ -814,6 +821,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-16 | Study 29 built (not run): the training prior's edges, a box against super-Gaussian shoulders, rather than a probit or mirror map, which would bend log-Gaussian populations and the guidance term (A27); `amortized.prior_shapes` (exact targets: truncated normal, inverse CDF on a grid, normalization checked against quadrature), task `prior-shape-run` (summary by `scaling-summary`), `studies/29_prior_shape.py` (6 GPU tasks ≤ 1 h, figures a01–a02, numbers `psh…`) | (this commit) |
 | 2026-11-16 | Planned: the ablation "why not amortize everything" (A28): study 30 (the heads' families on Λ-free benchmarks: score network, flow matching on the straight path, a normalizing flow) and a second arm of E6 (A18's Λ-conditioned design against ours, same encoder, simulations and budget). A27 records why the head infers the band ratios (no Woodbury, no conjugate prior; quadrature 10–25× the cost; prior draws wasteful on bright stars). A28's duplicated block (one section repeated, two multiply-defined labels since 2026-11-14) removed | (this commit) |
 | 2026-11-16 | M10.4h (1/3): `amortized.exact`: the exact likelihood at the head's draws (θ, r), batched over stars (`vmap`) and draws (`lax.map` in chunks) on `batched_evidence`'s packing, the nested template's kernel with the star's own band ratios, every object nuisance integrated, the outlier mixture by EM (equal to `StarData.loglike` to 1e-6 nat, tested); the training prior's density in (θ, r) with each star's ratio prior (normalized, tested); `importance_log_weights`, `assemble`, and `check` (draws and density from the same flow, RK4 at 128 by default: weights, ε, k̂ per star). The residual drift (10⁻⁴) is not modelled. Next: the outlier EM's accuracy, the drift's M-step | (this commit) |
+| 2026-11-16 | Recorded (A28, three open questions; plan item before DR4): how pure a preselected red-giant sample is (long secondary periods the largest contaminant; binaries, Miras, semiregulars; fractions to measure on Gaia DR3's long-period variables); how flexible the template must be (a long-secondary-period term, dipole modes, free granulation, a coherent component; by a misspecification study); how uncertain the band ratios are (extinction leaves relative amplitudes unchanged; TiO below ~3800 K; scatter by T_eff; the reference likelihood stays exact at each draw) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

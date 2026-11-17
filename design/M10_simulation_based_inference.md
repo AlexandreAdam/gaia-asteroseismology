@@ -149,3 +149,6 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
 - 2026-11-16 (planned; A28): the ablation "why not amortize everything": study 30 compares the heads' families on
   Λ-free benchmarks (score network, straight-path flow matching, a normalizing flow); E6 runs A18's Λ-conditioned design
   (conditioned posterior head + population head) against ours on the same simulated surveys, same encoder and budget.
+- 2026-11-16 (open; A28): the sample's purity (long secondary periods, binaries, Miras in a luminous-giant selection),
+  the template's flexibility (long-secondary-period term, dipole modes, free granulation, coherent component), and a
+  ratio scatter depending on T_eff, to settle on Gaia DR3's long-period variables and a misspecification study.

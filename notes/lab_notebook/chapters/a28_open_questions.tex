@@ -78,6 +78,63 @@ directly; the $t$ describes a noise whose tails are heavy everywhere.
 fluxes, scaled values and $t_\nu$ noise: false alarms, missed oscillators, $\numax$ bias, and the fitted $\nu$ or
 $\epsilon$ against the truth. The leave-one-out EM stays either way.
 
+\section{How pure is a preselected sample of red giants?}\label{sec:a16_purity}
+\emph{Raised 2026-11-16.} The design reads every star through the nested template, a family for solar-like
+oscillations. Selecting luminous red giants by colour, magnitude and luminosity does not give a sample of solar-like
+oscillators only. At Gaia's reach ($\nu_{\max}\approx0.01$--1\,d$^{-1}$) the oscillations of luminous giants shade
+continuously into semiregular pulsation (the OSARGs, then the SRVs), and other signals are common:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{long secondary periods} (400--1500\,d), often larger than the pulsation itself, in a sizeable fraction of
+  luminous giants (of order a quarter or more in the OGLE and \emph{Kepler} literature; mechanism debated, a companion
+  with dust the leading idea): the largest contaminant, at periods where the template's central mode can also sit;
+\item \textbf{ellipsoidal and eclipsing binaries} (sequence E of the period--luminosity diagram), coherent, at half the
+  orbital period: a few per cent;
+\item \textbf{Miras and coherent semiregulars} at the luminous end, large and nearly coherent;
+\item \textbf{spotted rotating giants}, TP-AGB and carbon stars, depending on how high the selection reaches.
+\end{itemize}
+The fractions above are from memory of the literature and must be measured on Gaia itself.
+
+\paragraph{What would settle it.} Gaia DR3's catalogue of long-period variables and its epoch photometry (a real-data
+check before DR4, with the epoch reader of M8.0): the share of each variability type within our selection, by
+luminosity and colour; and where the classes sit in the period--luminosity plane (study 14's sequences).
+
+\section{How flexible must the signal model be?}\label{sec:a16_flexibility}
+\emph{Raised 2026-11-16.} The nested template is a central mode, its two radial neighbours at $\pm\Delta\nu$
+(\code{n\_side} = 1) and granulation at a fixed amplitude ratio, blended by the shape $s$. For luminous giants that is
+closer than it sounds: $\nu_{\max}/\Delta\nu$ is only about 4--8, so few radial orders are visible, mixed modes are
+suppressed at high luminosity, and Gaia's sparse sampling resolves little of the comb. What it lacks, in the order it
+would bias $\nu_{\max}$ and $\Delta\nu$:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item a \textbf{long-secondary-period component}, an independent low-frequency term in every star's model; without it the
+  long-period power goes to the central mode or the granulation, biasing $\nu_{\max}$ at the luminous end;
+\item \textbf{dipole modes} ($\ell=1$, roughly midway between the radial ones), which set the apparent spacing and can
+  pass for a radial neighbour (the side lines of study 26's periodogram, Chapter~\ref{ch:a20_e3});
+\item a \textbf{free granulation amplitude} instead of a fixed ratio to the modes;
+\item a \textbf{coherent component} for binaries, or a class or a cut: rare enough not to burden every star's model.
+\end{enumerate}
+Each addition costs parameters in the training prior and in the head, and power to tell the classes apart.
+
+\paragraph{What would settle it.} A misspecification study in the manner of study 07 (Chapter~\ref{ch:a06_misspecification}):
+E3-like sets with these signals injected at the rates the purity question measures, the bias on $\nu_{\max}$, $\Delta\nu$
+and $\Lambda$ with and without each addition to the template; an addition is kept if it removes a bias larger than the
+statistical error of the population.
+
+\section{How uncertain are the band ratios?}\label{sec:a16_ratio_scatter}
+\emph{Raised 2026-11-16.} The ratios' prior has a uniform 15\,\% scatter about the black-body law
+(Section~\ref{sec:a27_ratios}), conservative on purpose. Two refinements could narrow it. Extinction does not move it: we
+work in relative flux, $\delta F/F$ per band, and a constant extinction multiplies the flux, leaving relative amplitudes
+unchanged; reddening only shifts each band's effective wavelength, which a law evaluated at the star's colour can follow.
+What does move the ratio is the star: molecular (TiO) opacity raises the blue amplitudes of giants cooler than about
+3800\,K, pulsations are not purely thermal, and dust varying with the pulsation matters for dusty Miras and AGB stars.
+So the scatter could depend on $T_{\rm eff}$ (perhaps 5\,\% for warmer giants, 15--20\,\% below 3800\,K), with the law's
+effective wavelengths shifted by colour. The reference likelihood is unaffected either way: at given $(\theta,r)$ it is a
+Gaussian, evaluated exactly at each of the head's draws; only an integral over $r$ would lack a closed form, as for every
+other parameter, and importance sampling never takes it (the grid pipeline would, by Laplace).
+
+\paragraph{What would settle it.} The ratios' posteriors pooled over stars, in the population loop (Section~\ref{sec:a27_ratios}),
+and Gaia's amplitude ratios of known pulsators (DR3's long-period variables): the law's offset and its scatter against
+$T_{\rm eff}$ and colour.
+
 \section{The signal model where classes are confused}\label{sec:a16_classes}
 \emph{Raised 2026-11-11, after study 17.} On a set drawn from the inference's own model, 7 of the 19 one-mode stars
 were assigned to the constant class and one to the solar-like class; all constant and solar-like stars were right.
