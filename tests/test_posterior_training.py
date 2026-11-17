@@ -77,10 +77,18 @@ def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     assert "smallest worker count" in capsys.readouterr().out
 
 
-def test_the_input_ablation_study_runs_end_to_end(heldout, capsys):
+def test_the_input_ablation_study_runs_end_to_end(heldout, capsys, tmp_path, monkeypatch):
     """Study 32 on the laptop: four tiny arms (raw or mixture inputs, with or without a skip), each checked against the
-    exact likelihood on four validation stars, gathered and summarized (lab notebook A29)."""
+    exact likelihood on four validation stars, gathered and summarized (lab notebook A29). Figures go to a temporary
+    root, never the working tree."""
+    import sys
+
     from gaia_asteroseismology.jobs.bundles import bundle
+
+    for sub in ("notes/tables", "figures", "data"):
+        (tmp_path / "root" / sub).mkdir(parents=True)
+    monkeypatch.setenv("GAIA_SEISMO_ROOT", str(tmp_path / "root"))
+    monkeypatch.delitem(sys.modules, "study_support", raising=False)
 
     study = load_study(STUDIES / "32_input_ablation.py")
     b = bundle(study.run(), "abc")
@@ -94,3 +102,4 @@ def test_the_input_ablation_study_runs_end_to_end(heldout, capsys):
     assert set(summary) == {"raw", "raw-skip", "mix", "mix-skip"}
     assert all(0 <= r["coverage"] <= 1 and r["n"] >= 1 for r in summary.values())
     assert "eff clean" in capsys.readouterr().out
+    assert (tmp_path / "root" / "figures" / "aa01_input_ablation_efficiency.pdf").exists()
