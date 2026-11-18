@@ -8,11 +8,11 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** submit study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed
-  along the way), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
+- **Next task:** submit `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
+  study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed along the way, and an
+  encoder twice as wide), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
   31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
-  (Alexandre): fetch `drift-information-v0` (study 28) and `m10-heldout-v1` (check it ran on code with the soft prior,
-  64fd1eb or later: its plan predates it). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
+  (Alexandre): fetch `drift-information-v0` (study 28). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
 - **Last updated:** 2026-11-18
 
 ## Science goal
@@ -968,7 +968,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-18 | T1.3e: the exact likelihood's outlier component heavy-tailed (Student-t, a Cauchy in the reference likelihood), after study 35's failing star (a foreign BP transit at 58 × the flux; Δ 5 × 10⁴ → 1.9); study 35's `--outlier-star`, numbers `heavy…`; A29, model book B3 and B4 (B3's claim that a broad Gaussian bounds a row's pull logarithmically corrected) | (this commit) |
 | 2026-11-18 | T1.3f built: study 39 (A32), the head along its training run, every checkpoint under three solvers against a fine reference, with PQMass and MIRA (`validation.distribution_tests`, tested on known cases; task `checkpoint-weights`, `detected_weights.diagnose` split into reusable pieces, study 35 unchanged); run `training-curve-v0` to submit. T1.2's super-Gaussian prior ticked (built 2026-11-17). Study 40 (capacity sweep) planned | 7fa1db4 |
 | 2026-11-18 | T1.3f, study 39 v1 (decided: heads train to 5 × 10⁵ steps however flat the loss): E4's configuration trained to 5 × 10⁵ steps and diagnosed at six log-spaced checkpoints (the diagnostic's stars drawn as the head is trained: soft prior, colour from T_eff; checkpoints chosen by step); the validation loss also at six fixed noise levels (`score_matching_loss(..., log_snr)`, `validation.json`'s `validation_by_noise`, figure ah02); `train-posterior`'s default 5 × 10⁵ steps; model book Table B11. v0 (study 32's checkpoints) run on the laptop | 056a74f |
-| 2026-11-18 | T1.3f: study 39 v1 gains the encoder's capacity arm (width 256, 3.3 M parameters against 0.84 M, the head unchanged; stages `*-wide`, 24 h training; figure ah03, numbers `tcWide…`, paired star by star) | (this commit) |
+| 2026-11-18 | T1.3f: study 39 v1 gains the encoder's capacity arm (width 256, 3.3 M parameters against 0.84 M, the head unchanged; stages `*-wide`, 24 h training; figure ah03, numbers `tcWide…`, paired star by star) | ad00155 |
+| 2026-11-18 | `m10-heldout-v2`: v1's held-out sets drawn again from the current code (v1 was planned on 2026-11-16, before the soft prior, 64fd1eb); study 39 trains and validates on v2 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

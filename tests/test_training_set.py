@@ -218,6 +218,16 @@ def test_the_v1_study_plans_the_library_then_the_one_mode_sets():
     assert b["test-one-mode"]["slurm"]["array"] == "0-9" and b["test-one-mode"]["slurm"]["cpus_per_task"] == 1
 
 
+def test_the_v2_study_is_v1_under_a_new_name():
+    from gaia_asteroseismology.jobs.bundles import bundle
+    from gaia_asteroseismology.jobs.commands import load_study
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    root = Path(__file__).resolve().parents[1] / "studies"
+    v1, v2 = (load_study(root / f"m10_heldout_v{k}.py").run() for k in (1, 2))
+    assert v2.name == "m10-heldout-v2" and bundle(v1, "abc").keys() == bundle(v2, "abc").keys()
+    assert TemplatePrior(shape_range=(0.0, 0.0)).edges == "soft"          # what the training-set task draws from
+
+
 def test_the_v0_study_plans_the_library_then_four_held_out_sets():
     from gaia_asteroseismology.jobs.bundles import bundle
     from gaia_asteroseismology.jobs.commands import load_study

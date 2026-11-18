@@ -34,7 +34,7 @@ On the cluster, for each arm (the wide encoder's stages suffixed "-wide"):
 
   train     one task (``train-posterior``): E4's configuration, 5 × 10⁵ steps (about 0.055 s a step with the
             loader keeping up: ~8 h), checkpoints every 2.5 × 10⁴ steps with the validation loss overall and at six
-            noise levels, the post-hoc snapshots; library and validation set from m10-heldout-v1. 1 A100, 12 loader
+            noise levels, the post-hoc snapshots; library and validation set from m10-heldout-v2. 1 A100, 12 loader
             workers on 13 CPUs, 24 GB, 12 h (the training stops at 11 h 20 min and is resumed by ``resubmit`` if it
             must). Writes model_00/ (~20 checkpoints and ~80 snapshots of ~23 MB: ~2.5 GB) and model_00.eqx.
             The wide encoder's step is about three times longer (the encoder dominates a step's FLOPs: ~0.15 s,
@@ -47,7 +47,7 @@ On the cluster, for each arm (the wide encoder's stages suffixed "-wide"):
 Figures ah01 (the default arm under the three solvers), ah02 (its loss per noise level), ah03 (the two
 encoders at the reference solver) and the numbers ``tc…`` (``tcWide…`` for the wide encoder).
 
-Usage (Alexandre submits; needs m10-heldout-v1 on ceph, drawn from the soft prior):
+Usage (Alexandre submits; needs m10-heldout-v2 on ceph, drawn from the soft prior):
 
     gaia-seismo-jobs plan studies/39_training_curve.py --machine <profile>
     gaia-seismo-jobs submit training-curve-v1 --context --resources
@@ -70,7 +70,7 @@ N_STARS = 24
 STEPS, CHECKPOINT_EVERY = 500_000, 25_000
 AT_STEPS = "25000,50000,100000,200000,350000,500000"
 SOLVERS = "rk4:512,rk4:128,heun:32"         # the first is the reference
-TRAIN = {"source_run": "m10-heldout-v1", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1",
+TRAIN = {"source_run": "m10-heldout-v2", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1",
          "max_minutes": 680.0}
 TINY_TRAIN = {"source_run": "", "library_stage": "", "validation_stage": "", "steps": 8, "checkpoint_every": 4,
               "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1, "encoder_width": 16, "encoder_depth": 1,
