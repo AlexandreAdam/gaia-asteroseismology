@@ -88,13 +88,13 @@ def _laplace(star: StarData, model, theta, amplitude: AmplitudePrior, mean_at, n
     """(log L_c, û, 1/√H) for one cell (module docstring)."""
     mu_u = amplitude.mean_log10(mean_at(theta)) * LN10
     s_u = amplitude.scatter * LN10
-    gamma = None
+    gamma = kappa = None
     if star.has_outliers:
-        gamma = jax.lax.stop_gradient(
-            fit_noise(solver_factory(model, theta, jnp.exp(mu_u), star.t, star.band, star.ratio),
-                      star.y, star.sigma, star.band, star.noise, star.instrument, t=star.t,
-                      X=star.X, prior_var=star.prior_var).gamma)
-    return laplace_in_u(lambda u: star.loglike(model, theta, jnp.exp(u), gamma), mu_u, s_u, newton_steps)
+        fit = fit_noise(solver_factory(model, theta, jnp.exp(mu_u), star.t, star.band, star.ratio),
+                        star.y, star.sigma, star.band, star.noise, star.instrument, t=star.t,
+                        X=star.X, prior_var=star.prior_var)
+        gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
+    return laplace_in_u(lambda u: star.loglike(model, theta, jnp.exp(u), gamma, kappa), mu_u, s_u, newton_steps)
 
 
 def class_grid(star: StarData, class_name: str, cells: Cells, amplitude: AmplitudePrior,

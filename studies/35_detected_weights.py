@@ -40,6 +40,10 @@ Usage (Alexandre submits; needs input-ablation-v0's raw/model_00.eqx on ceph):
     gaia-seismo-jobs figures studies/35_detected_weights.py
 
 ``run(local=True)``: two stars, tiny sizes, a local model (tests).
+
+``python studies/35_detected_weights.py --outlier-star [stars.npz]``: the failing star redrawn on the laptop, its
+foreign transit, its likelihood with a Gaussian and a Cauchy outlier component, and how often the simulator's outliers
+are extreme (``outlier_star``; numbers ``heavy…``, A29).
 """
 from __future__ import annotations
 
@@ -210,6 +214,78 @@ def figure_samples(rows, support):
             plt.close(fig)
 
 
+OUTLIER_STAR = 23          # the star whose exact likelihood failed (A29): its slot among the detected stars
+
+
+def outlier_star(chain_file=None) -> dict:
+    """Study 35's failing star, redrawn on the laptop (its candidates are deterministic from the seeds): the foreign
+    transit in its light curve; its exact likelihood at the truth and at the fit's false solution, with the Gaussian
+    outlier component it was diagnosed with and with the Cauchy one (``amortized.exact.OUTLIER_DOF``); the best of
+    the Cauchy likelihood near the truth (Nelder-Mead from it), Δ; and how often the simulator's outliers are extreme,
+    over the same candidates. Numbers ``heavy…`` (A29)."""
+    import dataclasses
+
+    from scipy.optimize import minimize
+
+    from gaia_asteroseismology.amortized import exact
+    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.stream import PARAMS, draw_stars, stream_rng
+    from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.tasks.detected_weights import detected_stars
+    o = OPTIONS
+    tokens, data, _, _ = detected_stars(o["n_stars"], o["n_candidates"], 35, 2000)
+    tok, sd = tokens[OUTLIER_STAR], data[OUTLIER_STAR]
+    gauss = dataclasses.replace(sd, instrument=dataclasses.replace(sd.instrument, outlier_dof=float("inf")))
+    truth = np.asarray(tok.theta, float)[None]
+    idx = [PARAMS.index(n) for n in NAMES]
+
+    def ll(star, theta):
+        return float(np.asarray(exact.log_likelihood([star], theta[None]))[0, 0])
+
+    out = {}
+    if chain_file is not None:                                          # the false solution the Gaussian fit found
+        with np.load(chain_file) as z:
+            chain = z[f"{OUTLIER_STAR}/chain_theta"]
+        cand = np.repeat(truth, len(chain), 0)
+        cand[:, idx] = chain
+        false = cand[np.argmax(np.asarray(exact.log_likelihood([gauss], cand[None]))[0])][None]
+        out.update({"heavyGaussFalse": f"{ll(gauss, false):.0f}", "heavyCauchyFalse": f"{ll(sd, false):.0f}",
+                    "heavyFalseRatioBp": f"{false[0, PARAMS.index('ratio_bp')]:.1f}"})
+
+    def nll(x):
+        th = truth.copy()
+        th[0, idx] = np.exp(x)
+        return -ll(sd, th)
+
+    x0 = np.log(truth[0, idx])
+    best = min((minimize(nll, x0 + d, method="Nelder-Mead", options={"maxiter": 600, "xatol": 1e-6, "fatol": 1e-3})
+                for d in (0.0, 0.05, -0.05)), key=lambda r: r.fun)
+    # the simulator's outliers over the same candidates
+    library = build_epoch_library(2000, np.random.default_rng(35), split_seed=2026)
+    toks, _, ch = draw_stars(o["n_candidates"], stream_rng(35, "validation", 0), library=library, split="validation",
+                             prior=TemplatePrior(shape_range=(0.0, 0.0), edges="box"), overrides={"colour": "fixed"})
+    rows, orow, otype = ch.rows, ch.outlier_rows["row"], ch.outlier_rows["outlier_type"]
+    med = {}
+    for key in set(zip(rows["source_id"][orow], rows["band"][orow])):
+        med[key] = np.median(rows["value"][(rows["source_id"] == key[0]) & (rows["band"] == key[1])])
+    dev = np.array([rows["value"][r] / med[(rows["source_id"][r], rows["band"][r])] - 1 for r in orow])
+    foreign = np.abs(dev[otype == "foreign"])
+    snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in toks])
+    det = np.flatnonzero((snr > 1) & in_domain(observables(toks), T1))
+    pick = det[np.argsort(snr[det])][np.linspace(0, det.size - 1, min(o["n_stars"], det.size)).astype(int)]
+    me = rows["source_id"] == ch.truth["source_id"][pick[OUTLIER_STAR]]
+    mine = np.isin(orow, np.flatnonzero(me))
+    out.update({
+        "heavyForeign": f"{np.max(np.abs(dev[mine])):.0f}",
+        "heavyGaussTruth": f"{ll(gauss, truth):.0f}", "heavyCauchyTruth": f"{ll(sd, truth):.0f}",
+        "heavyCauchyDelta": f"{-best.fun - ll(sd, truth):.1f}",
+        "heavyForeignOverOne": f"{100 * np.mean(foreign > 1):.0f}", "heavyForeignOverTen": f"{100 * np.mean(foreign > 10):.0f}",
+        "heavyStarsOverOne": str(len({rows["source_id"][r] for r, d in zip(orow, dev) if abs(d) > 1})),
+        "heavyCandidates": str(o["n_candidates"])})
+    return out
+
+
 def figures(summary_dir, write_numbers: bool = True):
     rows = load(summary_dir)
     for r in rows:
@@ -227,3 +303,15 @@ def figures(summary_dir, write_numbers: bool = True):
         if write_numbers:
             support.replace_numbers("dw", num)
     return rows
+
+
+if __name__ == "__main__":
+    # python studies/35_detected_weights.py --outlier-star [stars.npz of detected-weights-v1, for the false solution]
+    if "--outlier-star" in sys.argv:
+        rest = [a for a in sys.argv[1:] if a != "--outlier-star"]
+        nums = outlier_star(rest[0] if rest else None)
+        for key, value in nums.items():
+            print(f"{key:22s} {value}")
+        support = study_support()
+        if support is not None:
+            support.replace_numbers("heavy", nums)

@@ -82,15 +82,19 @@ signal. A plug-in amplitude would hand any unmodelled white noise to the modes.
 \subsection{Outliers}
 Each row is good or an outlier,
 \begin{equation}
-e_j\sim(1-\epsilon_j)\,\N(0,v_j)+\epsilon_j\,\N(0,v_j+o_j^2),\qquad o_j=\max(k\sigma_j,\,o_{\min}),
+e_j\sim(1-\epsilon_j)\,\N(0,v_j)+\epsilon_j\,t_\nu(0,v_j+o_j^2),\qquad o_j=\max(k\sigma_j,\,o_{\min}),
 \label{eq:outliers}
 \end{equation}
-with $\epsilon_j$ the outlier rate and $k$ the outlier width in units of the reported error ($k=10$). The rate
-is a population node: $0$ by default until the population fit estimates it. The outlier component is a broad
-Gaussian rather than a uniform: it is smooth, its width is a physical parameter, and it bounds the pull of a
-spike to a logarithmic growth. What matters is that it is much broader than the noise, not its exact width.
-The sum over the $2^n$ good/outlier configurations is replaced by an EM over Gaussian problems
-(Chapter~\ref{ch:b4_likelihood}).
+with $\epsilon_j$ the outlier rate, $k$ the outlier width in units of the reported error ($k=10$), and the outlier
+component a Student-$t$ of $\nu$ degrees of freedom and scale $\sqrt{v_j+o_j^2}$. The rate is a population node: $0$ by
+default until the population fit estimates it. For $\nu=\infty$ the outlier component is a broad Gaussian, the default:
+smooth, its width a physical parameter, and bounding the pull of a row only up to a few widths: beyond them a row's cost
+grows as the square of its distance, and a row far out (a transit that caught a neighbour tens of times brighter) is
+cheaper to explain by bending the signal model than as an outlier. The reference likelihood of the amortized pipeline
+therefore uses a Cauchy, $\nu=1$ (\code{amortized.exact.OUTLIER\_DOF}; lab notebook A29, study 35): a row's cost grows as the
+logarithm of its distance, and the signal is left alone. The sum over the $2^n$ good/outlier configurations is replaced
+by an EM over Gaussian problems (Chapter~\ref{ch:b4_likelihood}); the Student-$t$, a Gaussian whose variance is itself
+uncertain, fits that EM with one more weight per row.
 
 \paragraph{Shared bad epochs.} A calibration problem can hit every star observed in a time window
 $[t_0,t_1]$. Inside such a window a row's outlier rate is raised from $\epsilon$ to $\epsilon_{\rm bad}$ ($0.5$
@@ -115,10 +119,10 @@ faster ones (study 11 in the lab notebook). It is kept in the code as an optiona
 \end{physics}
 
 \begin{codebox}
-\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, drift,
-bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
+\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, outlier\_dof,
+drift, bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
 callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift;
-\code{error\_variance} gives $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_rates(n, t)}
+\code{error\_variance} gives $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_dofs(n)} gives $\nu$ ($\infty$ by default); \code{outlier\_rates(n, t)}
 gives $\epsilon_j$, raised inside shared bad epochs. Defaults are neutral (no drift, $s_b=1$, $j=0$, no outliers).
 \code{tests/\allowbreak{}test\_instrument\_model.py}.
 \end{codebox}
@@ -248,7 +252,8 @@ flagged.
 every row inside by $\delta_c\sim\N(0,0.05^2)$, for all stars.
 
 \paragraph{Where the simulator and the inference differ, on purpose.} Heavy tails ($t_\nu$) and the three outlier
-mechanisms are drawn but modelled only by the broad Gaussian of Eq.~\eqref{eq:outliers}; a bad epoch shifts rows
+mechanisms are drawn but modelled only by the outlier component of Eq.~\eqref{eq:outliers} (a Cauchy in the reference
+likelihood); a bad epoch shifts rows
 by a common $\delta_c$, which the inference sees as raised outlier rates. These are the misspecifications the
 model is tested against.
 

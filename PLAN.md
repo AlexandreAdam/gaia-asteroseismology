@@ -587,6 +587,12 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     to the domain (the loader's workers apply `domain.select`):
     - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
   - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
+    - [x] **T1.3e A heavy-tailed outlier component** (done 2026-11-18, A29, study 35's failing star: a BP transit 58
+      times the star's flux, which a Gaussian outlier component made the likelihood bend the signal over; 12 % of the
+      simulator's foreign outliers are beyond 10 in relative flux): the outlier component a Student-t
+      (`InstrumentModel.outlier_dof`, the EM's extra weight κ per row, the fixed-γ path holding κ too), a Cauchy in the
+      reference likelihood (`amortized.exact.OUTLIER_DOF`; the tasks `detected-weights` and `posterior-check`), the
+      Gaussian the default elsewhere (golden numbers unchanged). That star: Δ from 5 × 10⁴ to 1.9.
     - [ ] M10.4h **The exact likelihood for importance sampling** (after M10.4i, before E4): the one-mode slice's exact
       likelihood at arbitrary θ = (A, ν_c, Γ) and band ratios (r_BP, r_RP) on the corrected rows, with every nuisance of the default preset (band,
       FoV and blend columns; the outlier mixture; the residual drift), the nested template at s = 0, batched over stars
@@ -641,6 +647,25 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     for the training stars and the surveys, their errors entering the population fit.
   - [ ] **T1.8 E6**, the population fit on simulated surveys, Λ = the relations ν_max(L, T_eff) (and Δν) with their
     scatter, the selection of T1.1, the drift learned beside Λ (study 28 first), the debiasing by the exact subsample.
+    **Designed 2026-11-18 (lab notebook A31, proposed):** the relations in their premises' variables with free exponents
+    and a metallicity term, log ν_max = c + a_g log g + b τ + γ [Fe/H] and log Δν = c + a_ρ log ρ̄ + b τ + γ [Fe/H]
+    (+ curvature above the tip), g and ρ̄ from M, L and T_eff, priors broad about the textbook values (decided
+    2026-11-18: mass and luminosity tied through g and ρ̄, not a free mass exponent, which only the few anchors could
+    measure, nor a fixed one, which would assume the scaling with g under test);
+    [Fe/H] a latent with its measurement; the mass from MIST isochrones, p(m | ℓ, τ, [Fe/H]) with nuisances for their
+    errors (in the forecast's population log M moves 0.36 dex per dex of [Fe/H] at fixed L and T_eff: a mass model that
+    ignores it fakes a metallicity term of that size); the anchors for the zero points and to test the tie; the amplitude relation in
+    Λ (the selection depends on it); each star's term from its samples, the selection by injections, Λ by NUTS. E6's
+    surveys from the forecast's Galaxy with non-textbook truths (and the tie broken), anchors and isochrone sets varied.
+    Kepler's giants in the same fit through their catalogue ν_max and Δν (no light curves refitted; decided 2026-11-18),
+    with a catalogue offset measured on the stars both missions observed. The relation is broken at the edge of
+    Kepler's regime (ν_max ≈ 1–2 µHz) and continuous there: Kepler fixes its value at the break and its slope above;
+    Gaia alone its slope, curvature, temperature and metallicity terms below (the result), so Kepler calibrates without
+    setting the slope; Kepler's own giants below the break measure the offset and check Gaia's slope, not the law. Open: the law's form above the tip; the metallicity
+    catalogue; the mass model's nuisances; the Kepler catalogue.
+    - [ ] **T1.8a The Kepler overlap** (before E6): the Kepler giant catalogues (ν_max, Δν, errors; the luminous ones
+      down to and below 1 µHz), cross-matched with Gaia: how many have ν_max ≲ 2 µHz, G ∈ [8, 13] and fall in the
+      domain, and Gaia's L, T_eff and [Fe/H] for the whole Kepler sample.
     The ablation inside M10.6 ("why not amortize everything") is after T1:
     - [ ] **Study 28, how well the stars calibrate the drift** (lab notebook A27, planned 2026-11-16; built: run
       `drift-information-v0`, 30 CPU tasks of 200 stars, `tasks.calibration`, `validation.drift_calibration`; no network): each star's Fisher information on the drift, B_iᵀ(C_i + X_iΛ_iX_iᵀ)⁻¹B_i (mean and covariance
@@ -924,6 +949,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Studies 32 and 33 read (A29, A24). 33: the straight path matched to cosine's λ range equals cosine (efficiency 0.83 against 0.80 at width 10⁻³, density error 0.40 against 0.43 nat), at its own range it is behind (0.68); the range, not the path, matters. 32: no gain from the Z-score inputs or the skip at 5 × 10⁴ steps (the skip neutral, the Z score slower); in every arm faint stars keep ~0.7 of their samples and detected stars ~0.01–0.02 (k̂ > 0.7 for ~90 %), though calibrated against the truth: T1.3d added to find out why. Study 33's loader leaves diverged runs out | (this commit) |
 | 2026-11-17 | Colour from T_eff (A30, provisional): `stars.colours`, Mucciarelli, Bellazzini & Massari (2021) for giants (b₀…b₅ from their Table 1, 83 K over (BP − RP)₀ ∈ [0.33, 1.81]), inverted on its rising branch, extrapolated below 3900 K with a 150 K scatter, a reddening Exp(0.1 mag), the bands' mean magnitudes following the colour; `ChallengeConfig.colour` ("teff" in the calibrated preset, "fixed" by default); `stream.draw_stars(overrides=)`. Metallicity recorded in Appendix Q (held). The fast suite marked down to ~15 s in parallel (68 tests ≥ 2.5 s moved to the slow set) | (this commit) |
 | 2026-11-17 | Study 35 read (A29, T1.3d): the exact likelihood is the simulator's for 23 of 24 detected stars (Δ median 2.3, as χ²₅/2), one bright star fails badly; 25 % of detected stars have ν_c narrower than the head resolves (offsets of hundreds of widths; to the exact tier); the rest centred but ×1.6 too broad, density off by ~30 nats, efficiency 0.04 (E4 re-measures). The drift study's numbers, deleted by study 37's first version (its prefix `dr` caught `drift`), restored. The forecast on MIST isochrones (d30124c) | (this commit) |
+| 2026-11-18 | T1.3e: the exact likelihood's outlier component heavy-tailed (Student-t, a Cauchy in the reference likelihood), after study 35's failing star (a foreign BP transit at 58 × the flux; Δ 5 × 10⁴ → 1.9); study 35's `--outlier-star`, numbers `heavy…`; A29, model book B3 and B4 (B3's claim that a broad Gaussian bounds a row's pull logarithmically corrected) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

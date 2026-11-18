@@ -58,6 +58,7 @@ class StarArrays(NamedTuple):
     sigma: np.ndarray
     out_var: np.ndarray
     rate: np.ndarray
+    out_dof: np.ndarray         # the outlier component's degrees of freedom per row (∞: Gaussian)
     band: np.ndarray
     transit: np.ndarray
     row_mask: np.ndarray
@@ -105,6 +106,7 @@ def pack(star: StarData, n_pad: int, m_pad: int, p_pad: int) -> StarArrays:
         sigma=pad(sigma, n_pad, 1.0),
         out_var=pad(np.asarray(inst.outlier_variance(sigma), float) * np.ones(n), n_pad, 1.0),
         rate=pad(np.asarray(inst.outlier_rates(n, t), float), n_pad, 0.0),
+        out_dof=pad(np.asarray(inst.outlier_dofs(n), float), n_pad, np.inf),
         band=pad(band, n_pad, 0),
         transit=pad(transit.astype(np.int64), n_pad, 0),
         row_mask=pad(np.ones(n, bool), n_pad, False),
@@ -125,17 +127,18 @@ def _solver_factory(a: StarArrays, model, theta, sigma):
                                        times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
 
 
-def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers):
+def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers, kappa=None):
     return fit_arrays(_solver_factory(a, model, theta, sigma), a.y, a.base, a.sigma, a.out_var, a.rate, a.X,
-                      a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask)
+                      a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, kappa=kappa)
 
 
 def _cell(a: StarArrays, model, theta_vec, mu_u, s_u, noise, outliers, newton_steps):
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
-    gamma = None
+    gamma = kappa = None
     if outliers:
-        gamma = jax.lax.stop_gradient(_loglike(a, model, theta, jnp.exp(mu_u), None, noise, True).gamma)
-    return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), gamma, noise, outliers).log_likelihood,
+        fit = _loglike(a, model, theta, jnp.exp(mu_u), None, noise, True)
+        gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
+    return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), gamma, noise, outliers, kappa).log_likelihood,
                         mu_u, s_u, newton_steps)
 
 

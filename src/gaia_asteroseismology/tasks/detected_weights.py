@@ -75,6 +75,7 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     """The ``n_stars`` detected stars (A/σ̃ > 1) inside T1's domain, spread over signal-to-noise (module docstring):
     their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from."""
     from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library
     from ..simulation.template_prior import TemplatePrior
@@ -87,7 +88,8 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     det = np.flatnonzero((snr > 1) & in_domain(observables(tokens), T1))
     pick = det[np.argsort(snr[det])][np.linspace(0, det.size - 1, min(n_stars, det.size)).astype(int)]
-    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=floor)
+    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=floor,
+                           outlier_dof=OUTLIER_DOF)
     data = [star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst) for k in pick]
     return [tokens[k] for k in pick], data, snr[pick], prior
 

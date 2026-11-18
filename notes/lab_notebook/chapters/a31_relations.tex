@@ -1,0 +1,414 @@
+\chapter{Inferring the relations: the population fit's design (T1.8)}\label{ch:a31_relations}
+
+\emph{Proposed 2026-11-18.} The first paper measures how $\numax$ and $\Delta\nu$ scale with luminosity, temperature and
+metallicity, at luminosities where the scaling relations have only been extrapolated (PLAN, "Science goal"). Everything
+upstream (the domain, the broad training prior, the network and the exact likelihood) serves that measurement; this chapter
+designs the measurement itself, the population fit, and the experiment that tests it (E6). It replaces, for T1, the
+stellar-relations layer of the model book (Chapter~\ref{M-ch:b6_population}), which was built for solar-like giants with
+\emph{Kepler}'s laws taken as known.
+
+\section{Why}\label{sec:a31_why}
+The training prior is purposefully broader than reality so that the data, not the prior, set the laws
+(Chapter~\ref{ch:a30_domain}). The population layer as built undoes that in three ways:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{its exponents are fixed}: $\log\numax=\log M-\log L+3.5\log T_{\rm eff}+f$ (and $\tfrac12,-\tfrac34,3$ for
+  $\Delta\nu$), only the offsets $f$ and the scatters free. A law that is allowed to change must have free exponents;
+\item \textbf{it has no metallicity term}, now a chief requirement (Appendix~\ref{sec:q_metallicity});
+\item \textbf{its masses are independent of luminosity, temperature and metallicity}, one Gaussian for the whole
+  population. That is not a harmless simplification, as the next paragraph shows.
+\end{enumerate}
+
+\paragraph{The confounding, measured.} A giant's mass is not observed: only its luminosity, temperature and metallicity
+are. On the giant branch these three nearly determine the mass, because a given luminosity and temperature are reached by
+a light metal-poor star or a heavier metal-rich one. In the forecast's population, built on MIST isochrones
+(notes/forecast.tex, study 36), the giants with $\numax$ measured follow
+\begin{equation}
+\log M\approx{\rm const}+\fcMassOnL\,(\log L-3)+\fcMassOnT\,\log\frac{T_{\rm eff}}{T_{\rm eff,\odot}}+\fcMassOnFeh\,[{\rm Fe/H}],
+\label{eq:a31_mass}
+\end{equation}
+with a residual scatter of only \fcMassResidual\,dex. A fit whose masses ignore this attributes the mass's dependence to
+the relation: with $\numax\propto M$, it would report a metallicity term of about \fcMassOnFeh\ dex per dex where there is
+none, a temperature exponent off by about \fcMassOnT, and a luminosity exponent off by about \fcMassOnL. These are not
+small corrections: they are as large as the effects the paper looks for. The data constrain $\numax$ as a function of
+$(L,T_{\rm eff},[{\rm Fe/H}])$ with the mass integrated out; turning that into the scaling relations' exponents needs a
+model of the mass, and its errors pass into the exponents.
+
+\section{What is measured: the relations}\label{sec:a31_relations}
+Per star, in $\log_{10}$ units relative to the Sun: the mass $m=\log M$, the luminosity $\ell=\log L$, the temperature
+$\tau=\log T_{\rm eff}/T_{\rm eff,\odot}$, the metallicity $\varphi=[{\rm Fe/H}]$, and the seismic quantities
+$y=(\log\numax,\log\Delta\nu)$. The question is how $y$ depends on the others, and how far that dependence departs, at our
+luminosities, from the relations calibrated at lower ones.
+
+\subsection{The premise behind each relation}\label{sec:a31_premise}
+The two scaling relations are not fits; each rests on one physical idea about the oscillations, and each idea fixes which
+combination of mass, luminosity and temperature can matter.
+\begin{itemize}[leftmargin=*, itemsep=3pt]
+\item \textbf{$\numax$ follows the acoustic cut-off frequency.} An atmosphere traps sound waves only up to a maximum
+  frequency, the acoustic cut-off $\nu_{\rm ac}$: above it the atmosphere no longer reflects them inward, and they leak
+  out. The cut-off is set by how fast the pressure falls with height, measured by the pressure scale height
+  $H_p=kT/(\mu m_u g)$ (stronger gravity compresses the atmosphere, a hotter one is puffier), against the sound speed
+  $c_s=\sqrt{\Gamma_1kT/(\mu m_u)}$:
+  \begin{equation}
+  \nu_{\rm ac}\propto\frac{c_s}{H_p}=g\,\sqrt{\frac{\Gamma_1\,\mu\,m_u}{k\,T}}\;\propto\;\frac{g}{\sqrt{T_{\rm eff}}}\,
+  \sqrt{\mu\,\Gamma_1},
+  \label{eq:a31_cutoff}
+  \end{equation}
+  with $\mu$ the gas's mean molecular weight and $\Gamma_1$ its adiabatic exponent near the surface (Brown et al.\ 1991;
+  Kjeldsen \& Bedding 1995; a physical argument by Belkacem et al.\ 2011). The premise is that the oscillations' power
+  peaks at a fixed fraction of the cut-off, so $\numax\propto g\,T_{\rm eff}^{-1/2}$. The star's mass and radius enter only
+  through its surface gravity $g\propto M/R^2$; the temperature enters through the scale height here, and again below
+  through the radius.
+\item \textbf{$\Delta\nu$ follows the mean density.} The spacing of consecutive radial orders is the inverse of the
+  sound's crossing time through the star, $\Delta\nu=\bigl(2\int_0^R\dd r/c_s\bigr)^{-1}$, which for stars of similar
+  structure (homology) scales as the square root of the mean density, $\Delta\nu\propto\sqrt{\bar\rho}\propto
+  M^{1/2}R^{-3/2}$. Mass and radius enter only through the density.
+\end{itemize}
+The radius is not measured either, but the luminosity and temperature give it: $L=4\pi R^2\sigma T_{\rm eff}^4$, so
+$\log R=\tfrac12\ell-2\tau$, and
+\begin{equation}
+\log g=m-\ell+4\tau,\qquad \log\bar\rho=m-\tfrac32\ell+6\tau
+\label{eq:a31_g}
+\end{equation}
+(each relative to the Sun's). Substituting gives the textbook relations, $\numax\propto M L^{-1}T_{\rm eff}^{3.5}$ and
+$\Delta\nu\propto M^{1/2}L^{-3/4}T_{\rm eff}^{3}$.
+
+\subsection{Why metallicity, and what its term can be read as}\label{sec:a31_why_metals}
+\paragraph{Directly, hardly.} In Eq.~\eqref{eq:a31_cutoff} composition appears only through $\mu$ and $\Gamma_1$, which
+near the surface are set by hydrogen, helium and their ionization. Metals are about 1.4\,\% of the mass: a dex in
+$[{\rm Fe/H}]$ moves $\mu$ by much less than a per cent, and the cut-off with it. The premises themselves leave no room
+for a metallicity term of any size.
+
+\paragraph{Where it can enter.} Four routes, two of them physics and two that only look like a metallicity term in a fit.
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+\item \textbf{The fraction of the cut-off at which the power peaks} (physics). The premise holds $\numax/\nu_{\rm ac}$
+  fixed. In reality it depends on how the oscillations are driven and damped by the convection just below the surface:
+  on how fast its flows move (their Mach number) and on the structure of the thin superadiabatic layer. Both are set by
+  the opacity there, and in cool atmospheres the opacity is the metals': in K giants they supply the free electrons of
+  the $\rm H^-$ opacity, in M giants the molecules (TiO, $\rm H_2O$) dominate. More metals, different opacity, different
+  convection, a different $\numax/\nu_{\rm ac}$. Model atmospheres and convection simulations suggest a few per cent per
+  dex at \emph{Kepler}'s luminosities (Viani et al.\ 2017; from memory, to check). At ours it may be larger: the stars are
+  cooler, molecules dominate the opacity, and the oscillations are far from adiabatic. It is essentially unmeasured there,
+  which is part of why it is a question for the paper.
+\item \textbf{The structure, for $\Delta\nu$} (physics). $\Delta\nu\propto\sqrt{\bar\rho}$ holds exactly only for stars of
+  similar internal structure; different metallicities give different structures, so the correction to the $\Delta\nu$
+  relation depends on $[{\rm Fe/H}]$ (and on the evolutionary state), more than $\numax$'s does (model grids: Sharma et
+  al.\ 2016, Guggenberger et al.\ 2016; from memory, to check).
+\item \textbf{The temperature scale} (a systematic). $T_{\rm eff}$ is not measured but inferred, from colours or spectra,
+  through relations that themselves depend on metallicity. A temperature error correlated with $[{\rm Fe/H}]$ enters the
+  relation through its temperature terms and is read as a metallicity term.
+\item \textbf{The mass} (a confounder). At fixed $L$ and $T_{\rm eff}$ the metal-rich giants are the more massive
+  (\fcMassOnFeh\ dex per dex in the forecast's population, Eq.~\ref{eq:a31_mass}). A mass model slightly wrong in that
+  slope passes the error into $\gamma$, multiplied by the relation's slope (Section~\ref{sec:a31_why_tie}).
+\end{enumerate}
+
+\paragraph{What the fitted $\gamma$ means.} The fitted $\gamma$ is the sum of a physical term (route 1, and route 2 for
+$\Delta\nu$) and of the systematics of the temperature scale and the mass model. Reading it as physics requires bounding
+the other two: the mass model's nuisances and their priors (Section~\ref{sec:a31_mass}), and the temperatures' and
+metallicities' errors modelled as they are, star by star, with their correlations. With those bounded, a $\gamma\ne0$ at
+our luminosities would be a result about how convection and opacity set where luminous giants oscillate; and a $\gamma$
+on \emph{Kepler}'s side ($\gamma^K$, Eq.~\ref{eq:a31_relation}) that differs from Gaia's ($\gamma^G$) would say the effect
+grows as the giants cool and the molecules take over.
+
+\subsection{The relations as fitted}\label{sec:a31_form}
+We keep each premise's \emph{variable} and free how $y$ depends on it. The relation must also say what \emph{Kepler}
+is allowed to fix and what Gaia measures (Section~\ref{sec:a31_kepler}): a single power law across both regimes would
+let \emph{Kepler}'s thousands of precise giants set the slope, and Gaia's would only add points along a line already
+drawn. So the relation is broken at the boundary between the regimes. With
+$x=\log g-\log g_b$, the gravity relative to a break $g_b$ placed at the low-gravity edge of \emph{Kepler}'s well-sampled
+giants ($\numax\approx1$--2\uHz), and likewise $x_\rho=\log\bar\rho-\log\bar\rho_b$,
+\begin{equation}
+\begin{aligned}
+\log\numax&=c_\nu+F_\nu(x)+b_\nu\,\tau+\gamma_\nu\,\varphi+e_\nu,\\
+\log\Delta\nu&=c_\Delta+F_\Delta(x_\rho)+b_\Delta\,\tau+\gamma_\Delta\,\varphi+e_\Delta,
+\end{aligned}
+\qquad
+F(x)=\begin{cases}a^{K}x, & x\ge0\ \text{(\emph{Kepler}'s side)},\\ a^{G}x+\kappa\,x^2, & x<0\ \text{(Gaia's side)},\end{cases}
+\label{eq:a31_relation}
+\end{equation}
+with $e\sim\N\bigl(0,{\rm diag}(s_\nu^2,s_\Delta^2)\bigr)$, and $b$, $\gamma$ and $s$ each taking one value on each side
+($b^K$, $b^G$, and so on). $F$ is continuous at the break by construction, $F(0)=0$, so $c$ is each relation's value at
+the break. The textbook values are, on both sides, a slope of 1 in $\log g$ and $b_\nu=-\tfrac12$ for $\numax$, a slope
+of $\tfrac12$ in $\log\bar\rho$ and $b_\Delta=0$ for $\Delta\nu$, with $\gamma=0$ and $\kappa=0$; all are free, with priors
+broad and centred on them.
+
+\paragraph{What each part learns.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{$c$, the value at the break}: \emph{Kepler}'s many giants near the break, through its seismic masses and its
+  anchors. This is the calibration, and the only thing \emph{Kepler} passes to Gaia's side.
+\item \textbf{$a^K$, $b^K$, $\gamma^K$}: \emph{Kepler}'s side alone. They should reproduce the literature's relations; a
+  check of the fit, not a result.
+\item \textbf{$a^G$, $\kappa$, $b^G$, $\gamma^G$}: Gaia's side alone, the paper's result. Whether the relation bends below
+  the break ($a^G\ne a^K$, $\kappa\ne0$), whether its temperature and metallicity dependence changes, measured by the
+  1.2\,dex of gravity Gaia's giants span below it.
+\end{itemize}
+\textbf{The link is continuity alone}: the assumption that the physics does not jump at an arbitrary gravity. It
+carries the calibration down; it does not carry the slope. Two things follow. A catalogue offset between \emph{Kepler}'s
+$\numax$ and ours would look exactly like a jump at the break, which continuity would then misread as a slope on Gaia's
+side: the offset must be measured (the stars both missions observed, Section~\ref{sec:a31_kepler}). And the break's
+position is a choice about where the information changes hands, not a physical claim: E6 checks that the result does not
+depend on it (the break moved by a few tenths of a dex), and a smoothing spline in $x$ with knots every half dex is the
+alternative form, kept for that check.
+
+\paragraph{In mass, luminosity and temperature.} On each side, with that side's slope $a$,
+\begin{equation}
+\log\numax=c_\nu'+a\,m-a\,\ell+(4a+b_\nu)\,\tau+\gamma_\nu\varphi,\qquad
+\log\Delta\nu=c_\Delta'+a_\rho\,m-\tfrac32a_\rho\,\ell+(6a_\rho+b_\Delta)\,\tau+\gamma_\Delta\varphi:
+\label{eq:a31_tie}
+\end{equation}
+the exponents of mass and luminosity are tied, $a_M=-a_L$ for $\numax$ and $a_M=-\tfrac23a_L$ for $\Delta\nu$, while their
+size and the temperature's are free.
+
+\subsection{Three ways to treat the mass, and why the tie}\label{sec:a31_why_tie}
+Written in the quantities themselves, a relation is $\log\numax=c+a_M\,m+a_L\,\ell+a_T\,\tau+\gamma\,\varphi$, with an
+exponent for each (the textbook's $a_M=1$, $a_L=-1$, $a_T=3.5$). The mass is never measured for our stars, so how its
+exponent $a_M$ is handled decides what the fit can claim. There are three choices.
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+\item \textbf{Free}: $a_M$, $a_L$ and $a_T$ all independent. Then only stars of known mass can measure $a_M$, and in our
+  regime ($\log L$ from 2.5 to 3.7, $\numax$ below 1\uHz) there are few. \emph{Kepler}'s and TESS's masses do not count:
+  they come from the scaling relations themselves, so fitting the relations' mass exponent to them is circular. Cluster
+  giants count (their mass is about the turn-off mass, known from isochrones to a few per cent), but a cluster gives a
+  handful of luminous giants at one mass, and the old clusters cluster near $0.8\,M_\odot$; eclipsing binaries with a
+  luminous giant are rarer still. A rough count (to be made properly): some 25 anchors spanning 0.1\,dex in mass, against
+  a scatter near 0.05\,dex, would measure $a_M$ to about $0.05/(0.1\sqrt{25})\approx0.1$. That error would not stay in
+  $a_M$: the mass carries the population's structure (Eq.~\ref{eq:a31_mass}), so an uncertain $a_M$ spreads into $\gamma$ and
+  the temperature exponent, the quantities the paper is about.
+\item \textbf{Fixed at theory}: $a_M=1$ (and $\tfrac12$ for $\Delta\nu$), the textbook relation's own value. Then the
+  exponent of $g$ is no longer free either, and whether $\numax$ still scales as $g$ at our luminosities is one of the
+  things we set out to measure: near the tip the oscillations are strongly non-adiabatic, the cut-off itself is uncertain,
+  and the fraction of $\nu_{\rm ac}$ at which the power peaks may drift. Fixing it would put that drift into the other
+  coefficients, or into the scatter, unannounced.
+\item \textbf{Tied through the premise} (Eq.~\ref{eq:a31_relation}): $\numax$ depends on mass and radius only through $g$,
+  and $\Delta\nu$ only through $\bar\rho$, with the exponents free. This assumes the premise, which is what makes a
+  scaling relation a scaling relation (an envelope's oscillations are set by its gravity, temperature and composition,
+  not separately by the star's total mass and size), and nothing else.
+\end{enumerate}
+The tie is chosen (decided 2026-11-18). It assumes less than fixing and needs no anchors to measure the exponent, because
+the luminosity measures it: over our sample $\ell$ spans 1.2\,dex while $m$ spans a few tenths, so $\log g$ (Eq.~\ref{eq:a31_g})
+is set mostly by the luminosity, and $a^G$ is the slope of $\log\numax$ against it on Gaia's side, the strongest lever the
+data have. Every departure the paper looks for stays free: $a^G\ne1$ (the cut-off scaling bends), $\kappa\ne0$,
+$b^G\ne-\tfrac12$ (an extra temperature dependence, through the cut-off or the driving), $\gamma^G\ne0$ (composition).
+
+\paragraph{What the tie does not remove.} The mass still enters, through $g$ and $\bar\rho$, so the mass model still
+matters. Its errors (Eq.~\ref{eq:a31_massmodel}) pass into the relations multiplied by the exponent: an offset $\delta_0$ of
+all masses moves the values at the break by its slope times $\delta_0$ (exactly degenerate with them: the anchors fix it),
+and a slope $\delta_\varphi$ of the mass with metallicity moves each $\gamma$ by the slope on that side times
+$\delta_\varphi$. The tie removes a parameter that only anchors could measure; it does not remove the need to know how
+the population's mass depends on what Gaia measures. That is why the mass model's nuisances, and their priors, carry the
+paper's systematic error.
+
+\paragraph{What the anchors do.} With the tie, the anchors carry the zero points (degenerate with the mass model's
+offset), and they test the tie itself: a cluster giant's measured $\numax$ against the value its known mass, luminosity
+and temperature predict. \emph{Kepler}'s luminous giants, where their $\numax$ reaches ours, anchor the zero point
+through their own scaling-relation masses, which is consistent at the overlap if not beyond it.
+
+\paragraph{Testing the tie.} E6 draws surveys in which the tie is broken (the mass entering $\numax$ with an exponent
+other than the luminosity's), fits them with the tie, and measures what it does to $a^G$, $b^G$ and $\gamma^G$; and fits
+the same surveys with $a_M$ free and the anchors available, to see whether the anchors would reveal the break.
+
+\subsection{Beyond the tip, and the amplitude}\label{sec:a31_extensions}
+Above the RGB tip, inside Gaia's side, the relations may change again (AGB stars, the onset of the OSARGs). The curvature
+$\kappa$ of Eq.~\eqref{eq:a31_relation} absorbs a smooth change; a second break at the tip, or separate coefficients for
+the stars brighter than it, is the extension, kept if E6 and the data ask for it. The relations' parameters are
+$\Lambda_{\rm rel}=(c,a^K,a^G,\kappa,b^K,b^G,\gamma^K,\gamma^G,s^K,s^G)$ for each of $\numax$ and $\Delta\nu$, and the
+catalogue offset $\epsilon_{\rm cat}$.
+
+\paragraph{The amplitude relation is part of $\Lambda$.} Which stars are detected depends on their amplitude, and the
+amplitude on $\numax$ ($A\propto\numax^{-0.71}$ at \emph{Kepler}'s luminosities). The selection therefore depends on the
+amplitude relation, which is extrapolated as much as the others; its coefficients are fitted with the rest.
+
+\section{The latent star and what is measured of it}\label{sec:a31_latent}
+Each star has latent $(m,\ell,\tau,\varphi,y)$ and four kinds of measurement:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{the light curve} $D$, which constrains $y$ (and the amplitude, the linewidth and the rest of the template)
+  through the per-star posterior $p(y\mid D)$ under the training prior $\pi_{\rm train}$: the network's samples, or the exact
+  pipeline's;
+\item \textbf{the luminosity} $\ell^{\rm obs}=\ell+\N(0,\sigma_\ell^2)$, from the parallax, an infrared bolometric correction
+  and the extinction (T1.7), with an outlier component for bad parallaxes and binaries;
+\item \textbf{the temperature} $\tau^{\rm obs}=\tau+\N(0,\sigma_\tau^2)$, from Gaia's astrophysical parameters or the colour;
+\item \textbf{the metallicity} $\varphi^{\rm obs}=\varphi+\N(0,\sigma_\varphi^2)$, from the RVS spectra where they exist and
+  from catalogues trained on the BP/RP spectra for all (of order 0.1--0.2\,dex for giants; to check), its error
+  star by star. A latent $\varphi$ with a measured $\varphi^{\rm obs}$, not $\varphi^{\rm obs}$ used as if exact: otherwise the
+  noise dilutes $\gamma$ towards zero.
+\end{itemize}
+\textbf{Anchors}, a subset with an independent mass ($m^{\rm obs}$: cluster giants and binaries; \emph{Kepler} and TESS
+giants, whose masses come from the scaling relations, only for the zero point where their $\numax$ reaches ours), fix the
+zero points and test the tie (Section~\ref{sec:a31_why_tie}).
+
+\section{The mass, from isochrones}\label{sec:a31_mass}
+The mass model is $p(m\mid\ell,\tau,\varphi)$, the distribution of the mass of a giant seen at that luminosity, temperature
+and metallicity. Isochrones give it: tabulated from the forecast's Galaxy (each component's star formation history and
+initial mass function, MIST's giants, Section~\ref{sec:a31_why}), as a small Gaussian mixture in $m$ on a grid of
+$(\ell,\tau,\varphi)$; a mixture, because at the same $(\ell,\tau,\varphi)$ an RGB star and an AGB star can differ in mass. The
+isochrones are a model with errors of their own (the mixing length, mass loss on the RGB, the solar mix), so the mass
+model carries nuisance terms with priors set by those errors:
+\begin{equation}
+m=\mu_{\rm iso}(\ell,\tau,\varphi)+\delta_0+\delta_\varphi\,\varphi+\N\bigl(0,\sigma_{\rm iso}^2(\ell,\tau,\varphi)+\sigma_\delta^2\bigr),
+\label{eq:a31_massmodel}
+\end{equation}
+per mixture component. The nuisances are what the paper's systematic error on the exponents is made of, so their priors
+are a statement to be argued (from the spread between isochrone sets, MIST against PARSEC, and from the anchors), not a
+detail.
+
+\section{Anchoring through \emph{Kepler}'s regime}\label{sec:a31_kepler}
+\paragraph{Why it is needed.} Gaia cannot re-measure the giants on which \emph{Kepler} calibrated the relations. Those
+have $\numax$ from about 3 to 200\uHz, periods of hours to days and amplitudes of a few hundred ppm; Gaia's 70 irregular
+epochs alias any period shorter than about two days, and its per-transit error of about a millimagnitude leaves their
+signal-to-noise far below one. In the forecast every star with a measured $\numax$ lies below 1\uHz, down to
+\fcNumaxMin\uHz (notes/forecast.tex). Our measurement sits a decade or more below the calibration, with no common sample
+in which both measure the law.
+
+\paragraph{The joint fit.} \emph{Kepler}'s giants enter the same population fit as data, for the relation's value at
+the break and its slope above it (Eq.~\ref{eq:a31_relation}); Gaia's giants measure it below. We do not fit
+\emph{Kepler}'s light curves: the published catalogues give each giant's $\numax$ and $\Delta\nu$ with their errors, which
+enter as Gaussian measurements of $y$ in place of our posterior samples (each star's term of Eq.~\eqref{eq:a31_star} with
+$p(y\mid D_i)$ a Gaussian and the catalogue pipeline's prior taken as flat over it). The \emph{Kepler} stars' $\ell$,
+$\tau$ and $\varphi$ come from Gaia and the spectroscopic surveys (APOGEE for APOKASC), treated exactly as ours, and their
+latent masses from the same isochrone model. Because they measure both $\numax$ and $\Delta\nu$, the two relations together
+pin their masses (the seismic mass), and \emph{Kepler}'s own anchors (eclipsing binaries; the clusters NGC 6791 and
+NGC 6819 in its field) fix the zero points.
+
+\paragraph{\emph{Kepler}'s luminous giants stay out of the law.} \emph{Kepler} also measured some of its most luminous
+giants below the break, down to about 0.1\uHz. In the law's fit they would measure the slope on Gaia's side, the very
+result Gaia is meant to provide. They are used instead for the catalogue offset (below) and as an independent check:
+the slope they imply below the break, against Gaia's $a^G$.
+
+\paragraph{Two cautions.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{What $\numax$ means.} The catalogues' $\numax$ is the centre of a Gaussian fitted to the power excess; ours
+  is the template's central mode frequency $\nu_c$. Different estimators of the same physical frequency can differ
+  systematically by a few per cent, and an unmodelled offset would pass for a change of the law between the regimes. The
+  joint fit therefore carries one offset per catalogue, $\log\numax^{\rm cat}=\log\numax+\epsilon_{\rm cat}$ (and likewise
+  for $\Delta\nu$), and something must measure it: the stars below.
+\item \textbf{Which catalogue, and its conventions.} Each pipeline has its own definitions, error estimates and known
+  offsets from the others; one catalogue is used per fit, with the others as a check. Candidates (from memory; to check
+  before relying on any): Yu et al.\ (2018) for some 16\,000 \emph{Kepler} giants; APOKASC-3 for the giants with APOGEE
+  spectra; Yu et al.\ (2020) and Stello et al.\ (2014) for the most luminous, down to and below 1\uHz.
+\end{enumerate}
+
+\paragraph{The stars both missions observed.} \emph{Kepler}'s most luminous giants, with $\numax$ from about 0.1 to
+1\uHz measured over four years, are also in Gaia's photometry. For them our pipeline's $\numax$ can be compared with
+\emph{Kepler}'s star by star. That does not test the law; it tests our measurement, on exactly our kind of star, and it
+measures the offset $\epsilon_{\rm cat}$. TESS's continuous viewing zones, with years of coverage, can add more. How
+many there are in our range ($G\in[8,13]$, the domain, $\numax$ below about 2\uHz from \emph{Kepler}) decides how well the
+offset is known: hundreds would make it a strong calibration set; tens would leave the joint fit to carry the anchoring
+almost alone, and the paper's claim would be the relation's continuation conditioned on \emph{Kepler}'s calibration. The
+count is a task before E6 (the catalogues, cross-matched with Gaia).
+
+\paragraph{In E6.} The surveys add a \emph{Kepler}-like sample (higher gravity, both $\numax$ and $\Delta\nu$ measured,
+catalogue-like errors, an offset $\epsilon_{\rm cat}$ in the truth) and an overlap sample of the size the count finds,
+so that E6 measures how well the joint fit recovers the bend and the zero point with the offset free.
+
+\section{What constrains each coefficient}\label{sec:a31_identify}
+\begin{center}\small
+\begin{tabular}{p{2.6cm} p{12.2cm}}
+\toprule
+coefficient & what constrains it, and what it trades off with \\
+\midrule
+$a^G$, $\kappa$ (Gaia's side) & the 1.2\,dex range of gravity Gaia's giants span below the break, through $\log g$
+  and $\log\bar\rho$ (Eq.~\ref{eq:a31_g}): the strongest lever, and the result. Along the giant branch $\tau$ falls with
+  $\ell$, so each slope trades off with its temperature coefficient $b$ along the branch \\
+$a^K$, $b^K$, $\gamma^K$ & \emph{Kepler}'s giants above the break: a check against the literature, not a result \\
+$b_\nu$, $b_\Delta$ & the spread of temperature at fixed gravity, which is small (a few hundredths of a dex) and largely
+  set by metallicity and mass: weakly constrained, and tied to $\gamma$ and to the mass model \\
+$\gamma_\nu$, $\gamma_\Delta$ & the spread of $\numax$ and $\Delta\nu$ at fixed $(\ell,\tau)$ across $\varphi$; only as good
+  as the mass model's $\partial m/\partial\varphi$ (Eq.~\ref{eq:a31_mass}), which they inherit multiplied by the slopes, and the metallicities' errors \\
+$c_\nu$, $c_\Delta$ & the values at the break, exactly degenerate with the mass model's offset $\delta_0$ (all masses up
+  by $\delta$, each $c$ down by its slope times $\delta$: every star's likelihood unchanged); fixed by \emph{Kepler}'s giants
+  near the break (their seismic masses, their anchors) and by the cluster giants, and carried to Gaia's side by
+  continuity \\
+$\epsilon_{\rm cat}$ & the offset between a catalogue's $\numax$ and ours: the stars both missions observed \\
+$s_\nu$, $s_\Delta$ & the excess of the spread over the measurement errors and the mass model's spread $\sigma_{\rm iso}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Gaia's range of gravity carries the slopes below the break, \emph{Kepler}'s the slopes above it and the value at
+the break; the metallicities and the mass model carry $\gamma$ and the temperature coefficients; \emph{Kepler}'s anchors and
+the cluster giants carry the zero points and check the tie; the overlap stars carry the catalogue offset. How precise the metallicities must
+be, how many anchors there are, and how much the mass model's errors move the coefficients are what E6 measures.
+
+\section{The likelihood, and how it is computed}\label{sec:a31_likelihood}
+\paragraph{Per star.} With $\Lambda=(\Lambda_{\rm rel},\Lambda_{\rm mass},\Lambda_{\rm amp})$, and the light curve entering
+through its posterior under the training prior, $p(D\mid y)\propto p(y\mid D)/\pi_{\rm train}(y)$,
+\begin{equation}
+p(D_i,{\rm obs}_i\mid\Lambda)\propto\int\frac{p(y\mid D_i)}{\pi_{\rm train}(y)}\,p(y\mid{\rm obs}_i,\Lambda)\,\dd y
+\approx\frac1K\sum_{k=1}^K\frac{p(y_{ik}\mid{\rm obs}_i,\Lambda)}{\pi_{\rm train}(y_{ik})},\qquad y_{ik}\sim p(y\mid D_i),
+\label{eq:a31_star}
+\end{equation}
+where $p(y\mid{\rm obs}_i,\Lambda)$ integrates the latent $(m,\ell,\tau,\varphi)$ against their measurements, the mass model and
+the relation. Below the light curve everything is linear and Gaussian (per mixture component of the mass model, and of
+the luminosity's outlier term), so that integral is a Gaussian mixture in $y$ in closed form (as in
+Chapter~\ref{M-ch:b6_population}'s Eq.~\ref{M-eq:marg}, with the exponents free and $\varphi$ added). The sum is well
+behaved: a detected star's posterior in $y$ is narrow (a few hundredths of a dex in $\numax$) and the population term
+smooth on that scale (the scatter and the mass model's spread, near a tenth of a dex), so the ratio varies little across
+the samples; it is the population term's prior ratio $r_\Lambda$ of Chapter~\ref{M-ch:b12_catalogue} written
+for $y$. The training prior's density is the one the head was trained under, with its Jacobian to $y$
+(Chapter~\ref{ch:a28_prior_shape}).
+
+\paragraph{Selection.} The domain is a selection on observables (Chapter~\ref{ch:a30_domain}), but one of them, the light
+curve's robust scale, depends on the amplitude and so on $y$ and $\Lambda$. Each star's term is therefore divided by its
+probability of selection given its covariates, $P(S\mid\ell,\tau,\varphi,G,\Lambda)=\int P(S\mid y,\ldots)\,p(y\mid\ell,\tau,
+\varphi,\Lambda)\,\dd y$, with $P(S\mid y,\ldots)$ measured by injecting simulated stars (the simulator's light curves through
+the domain's cuts), tabulated once.
+
+\paragraph{The fit.} $\Lambda$ has some twenty components; the log-likelihood is a sum over $10^5$--$10^6$ stars of
+Eq.~\eqref{eq:a31_star} with $K$ of order 100 samples each, about $10^8$ Gaussian evaluations, a fraction of a second on a
+GPU with its gradient. $\Lambda$'s posterior is sampled directly (NUTS in JAX), the exponents' errors and correlations read
+off it. The network's error is removed by the exact likelihood on a random subsample (the debiasing of
+Chapter~\ref{M-ch:b12_catalogue}); the catalogue under the fitted $\Lambda$ comes by guidance.
+
+\section{E6: the test}\label{sec:a31_e6}
+E6 fits simulated surveys whose truth is known and \emph{not} the textbook's:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{the surveys}: the forecast's Galaxy (MIST giants, each component's ages and metallicities, the dust, Gaia's
+  epochs and noise), each giant's $y$ from Eq.~\eqref{eq:a31_relation} at a chosen truth, its $\ell^{\rm obs}$,
+  $\tau^{\rm obs}$, $\varphi^{\rm obs}$ with DR4-like errors, and the domain's selection. Truths: the textbook relations; the
+  relation bent below the break ($a^G$ and $b^G$ moved by a tenth to a half from $a^K$, $b^K$, and a curvature
+  $\kappa$); a metallicity term $\gamma^G$ of 0.1 and 0.3; the break placed elsewhere than the fit assumes; and the tie broken (the mass entering with its own exponent), fitted both with the tie and with $a_M$ free
+  and the anchors (Section~\ref{sec:a31_why_tie});
+\item \textbf{per-star posteriors}: first Gaussian, with the widths the forecast's signal-to-noise implies (fast, to
+  test the population layer alone); then the network's and the exact pipeline's;
+\item \textbf{what is measured}: each coefficient's bias against its error, and its coverage, over tens of surveys; how
+  these change with the number of anchors (none, \emph{Kepler}'s luminous giants, more), with the metallicities' error,
+  and with the mass model misspecified (surveys drawn with one isochrone set or star formation history, fitted with
+  another): the systematic error the paper will quote.
+\end{enumerate}
+E6's answer is what the paper can claim: which coefficients DR4 measures, and to what precision, given its anchors and
+its metallicities.
+
+\section{Decisions}\label{sec:a31_decisions}
+\begin{decision}{the mass in the relations (2026-11-18)}
+The relations are fitted in their premises' variables, $\log\numax$ against $\log g$ and $\log\Delta\nu$ against
+$\log\bar\rho$, with free exponents, free temperature coefficients and a metallicity term
+(Eq.~\ref{eq:a31_relation}): mass and luminosity enter through the gravity and the density, tied, not separately free and
+not fixed at theory. Why: a free mass exponent could be measured only by the anchors, which are few and narrow in mass at
+our luminosities (\emph{Kepler}'s masses being circular), and its error would spread into $\gamma$ and the temperature
+coefficients; a fixed one would assume the very scaling with $g$ the paper tests. The tie assumes only the premise, and
+the luminosity range measures the exponent. The anchors fix the zero points and test the tie; E6 measures the bias a
+broken tie would leave.
+\end{decision}
+Still open:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{the law's form on Gaia's side}: is one curvature term enough, or do the stars brighter than the RGB tip
+  (AGB, the onset of the OSARGs) need their own coefficients, a second break?
+\item \textbf{the metallicities}: which catalogue for all stars (BP/RP-based), and how the RVS values combine with it;
+  their errors star by star, measured against APOGEE or GALAH where they overlap;
+\item \textbf{the mass model's systematics}: which isochrone sets and which nuisances, with what priors;
+\item \textbf{the \emph{Kepler} catalogue}: which one for the joint fit, and how many of its luminous giants Gaia observes in
+  our range (the count, Section~\ref{sec:a31_kepler}).
+\end{enumerate}
+\begin{decision}{\emph{Kepler} in the fit (2026-11-18)}
+\emph{Kepler}'s giants enter the population fit through their catalogue values of $\numax$ and $\Delta\nu$, as Gaussian
+measurements; their light curves are not refitted. The relation is broken at the edge of \emph{Kepler}'s regime
+(Eq.~\ref{eq:a31_relation}), continuous there: \emph{Kepler} fixes its value at the break and its slope above, Gaia its
+slope and curvature below, so that \emph{Kepler} calibrates without setting the result. \emph{Kepler}'s giants below the
+break stay out of the law, measuring the catalogue offset $\epsilon_{\rm cat}$ (which would otherwise pass for a jump at
+the break) and checking Gaia's slope.
+\end{decision}
+
+\begin{codebox}
+\textbf{In the code}, nothing yet beyond what Chapter~\ref{M-ch:b6_population} lists (the fixed-exponent relations and their
+EM) and the forecast's MIST population (\code{studies/36\_forecast.py}: \code{mist}, \code{draw}, and the mass's dependence
+on $(\ell,\tau,\varphi)$, \code{mass\_structure}). To build for E6: the relations in gravity and density with free exponents and a metallicity term;
+the mass model tabulated from the isochrones; the per-star term of Eq.~\eqref{eq:a31_star} from samples; the selection by
+injections; the fit by NUTS; the survey generator on the forecast's Galaxy.
+\end{codebox}

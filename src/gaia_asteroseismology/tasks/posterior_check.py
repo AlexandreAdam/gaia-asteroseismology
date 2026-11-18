@@ -43,6 +43,7 @@ CHECKED = ("amplitude", "frequency", "linewidth")
 def validation_stars(n_stars: int, seed: int, library=None, preset: str = "calibrated", floor: float = 0.1):
     """n one-mode validation stars: their tokens, their ``StarData`` (the exact likelihood's), and per star the number
     of outlier rows, rows and A/σ̃."""
+    from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import read_epoch_library
     from ..simulation.template_prior import TemplatePrior
@@ -53,7 +54,7 @@ def validation_stars(n_stars: int, seed: int, library=None, preset: str = "calib
     tokens, lcf, challenge = draw_stars(n_stars, stream_rng(seed, "validation", 0), library=lib, split="validation",
                                         prior=prior, preset=preset)
     rate = challenge_config(1, preset=preset).outlier_rate
-    inst = InstrumentModel(outlier_rate=rate, outlier_floor=floor)
+    inst = InstrumentModel(outlier_rate=rate, outlier_floor=floor, outlier_dof=OUTLIER_DOF)
     data = [star_data(lc, src, instrument=inst) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
     n_out = dict(zip(challenge.truth["source_id"], challenge.truth["n_outliers"], strict=True))
     info = {"outliers": np.array([int(n_out[t.source_id]) for t in tokens]),

@@ -531,12 +531,27 @@ def numbers(s, det, m) -> dict:
     luminous = g_window & (s["log_l"] >= T1.log_l[0]) & (s["log_l"] <= T1.log_l[1])
     num["fcCoolShare"] = f"{100 * w[luminous & (s['teff'] < T1.teff[0])].sum() / w[luminous].sum():.0f}"
     num.update(metallicity_bins(s, det))
+    num.update(mass_structure(s, det["t1"] & det["numax_ok"]))
     reach = (s["numax"] < 1e6 / (2 * 86400.0)) & (s["numax"] > 3e6 / (BASELINE * 86400.0))
     for word, thr in (("Lower", 0.7), ("Higher", 1.5)):                 # how much the ν_max count rests on its threshold
         num[f"fcNumaxThreshold{word}"] = sci(float(w[t1 & reach & (det["snr"] >= thr)].sum()))
     num["fcTrainGpu"] = sci(costs(1, 0, m)["train_gpu"])
     num["fcTrainCpu"] = sci(costs(1, 0, m)["train_gpu"] * m["training_cpus"])
     return num
+
+
+def mass_structure(s, sel) -> dict:
+    """How the giants' mass depends on luminosity, temperature and metallicity in the model (MIST): the weighted least
+    squares log M = c + a_L (log L − 3) + a_T log(T_eff/T_eff,☉) + a_Fe [Fe/H], and its residual scatter. A population
+    fit that leaves mass independent of these would put these slopes into the relations' exponents (A31)."""
+    w = s["weight"][sel]
+    x = np.column_stack([np.ones(sel.sum()), s["log_l"][sel] - 3, np.log10(s["teff"][sel] / 5772.0), s["feh"][sel]])
+    y = np.log10(s["mass"][sel])
+    root = np.sqrt(w / w.sum())
+    coef, *_ = np.linalg.lstsq(x * root[:, None], y * root, rcond=None)
+    resid = np.sqrt(np.sum(w * (y - x @ coef) ** 2) / w.sum())
+    return {"fcMassOnL": f"{coef[1]:.2f}", "fcMassOnT": f"{coef[2]:.1f}", "fcMassOnFeh": f"{coef[3]:.2f}",
+            "fcMassResidual": f"{resid:.3f}"}
 
 
 FEH_BINS = ((-np.inf, -1.5, "BelowOneHalf"), (-1.5, -1.0, "OneHalfToOne"), (-1.0, -0.5, "OneToHalf"),

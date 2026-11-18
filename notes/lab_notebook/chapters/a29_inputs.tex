@@ -184,6 +184,24 @@ and a density off by tens of nats are what a head trained for a quarter of E4's 
 that short head only, cannot tell undertraining from a capacity limit. E4 will: its longer training must shrink both the
 width ratio and the density error on the resolvable stars, or a change to the head is needed.
 
+\paragraph{The failing star} (\emph{2026-11-18}; \code{studies/35\_detected\_weights.py --outlier-star}, the star redrawn
+on the laptop from the run's seeds; per-star samples from the run \texttt{detected-weights-v1}). Its signal is
+ordinary for the simulator: a long-lived mode with a 14-day period, clean in G, BP and RP when folded at it. What breaks
+it is one row. A BP transit caught another source, \heavyForeign\ times the star's own flux: one of the simulator's
+``foreign'' outliers, of the kind real data hold when a bright neighbour falls in the window. The exact likelihood's
+outlier component was a Gaussian of width $\max(10\sigma_j,0.1)$ (Eq.~\ref{M-eq:outliers}), and that row sits hundreds of
+widths out; under it the cost of a row grows as the square of its distance, so the likelihood prefers to bend the signal
+model over the point: its best fit has a BP band ratio of \heavyFalseRatioBp\ (against 1.58) and a slow, broad mode, at a
+log-likelihood of \heavyGaussFalse\ against \heavyGaussTruth\ at the truth. The star is not rare in kind: among the
+simulator's foreign outliers \heavyForeignOverOne\,\% are off by more than 1 in relative flux and \heavyForeignOverTen\,\%
+by more than 10, and \heavyStarsOverOne\ of the \heavyCandidates\ candidate stars carry a row beyond 1.
+
+\textbf{The fix} is a heavy-tailed outlier component: a Student-$t$ (Eq.~\ref{M-eq:outliers}), a Cauchy ($\nu=1$) in the
+reference likelihood, whose cost grows as the logarithm of a row's distance. It fits the same EM, with one more weight per
+row (Eq.~\ref{M-eq:kappa}). For this star the log-likelihood at the truth becomes \heavyCauchyTruth, the false solution
+falls to \heavyCauchyFalse, and the best fit sits $\Delta=\heavyCauchyDelta$ above the truth, as $\chi^2_5/2$ expects of a
+correct likelihood.
+
 \section{Decision}\label{sec:a29_decision}
 \begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted, for lack of
 measured benefit)}
@@ -209,7 +227,7 @@ through its summary; the map is invertible given the scales, so nothing is lost,
 \end{decision}
 
 \begin{decision}{why detected stars' weights collapse (2026-11-17, study 35)}
-The exact likelihood is the simulator's (one star in \dwStars\ excepted, to be examined): the check stands, and the
+The exact likelihood is the simulator's (one star in \dwStars\ excepted, its outlier, below): the check stands, and the
 collapse is the head's. Two parts, two answers:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{lines narrower than the head resolves} (\dwNarrowShare\,\% of detected stars): to the exact likelihood, as
@@ -218,5 +236,13 @@ collapse is the head's. Two parts, two answers:
 \item \textbf{the rest, right but loose}: E4 trains for the full $2\times10^5$ steps and repeats this diagnostic on its
   head; if the width ratio and the density error do not fall, the head itself changes.
 \end{itemize}
-Next: reproduce the outlying star on the laptop and find what in its light curve the exact likelihood does not model.
+\end{decision}
+
+\begin{decision}{a heavy-tailed outlier component in the reference likelihood (2026-11-18, study 35's failing star)}
+The exact likelihood's outlier component becomes a Student-$t$, a Cauchy in the reference likelihood
+(\code{InstrumentModel.outlier\_dof}, \code{amortized.exact.OUTLIER\_DOF}); the Gaussian stays the default elsewhere, so the
+frozen golden numbers are unchanged. Why: a Gaussian outlier component bounds a row's pull only up to a few widths, and
+the transits that catch a much brighter neighbour, a few per cent of stars in the simulator and in real data alike, lie
+far beyond; under it the likelihood bends the signal model to such a row. Part of T1.3 (the exact likelihood finished),
+with study 31's robust start and floor still to do.
 \end{decision}

@@ -15,7 +15,13 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
 
 * **outlier process**: a fraction ε of transits are wrong, with a width o_j = max(k σ_j, o_min);
   ε is raised to ε_bad for rows inside **shared bad epochs** [t₀, t₁] (a calibration problem that
-  hits every star observed then);
+  hits every star observed then). An outlier row is drawn about the signal from a Gaussian of variance
+  v_j + o_j² (ν = ∞, the default) or from a Student-t of ν degrees of freedom and that scale,
+
+      p_out(r) = t_ν(r; 0, v_j + o_j²),
+
+  heavy-tailed for small ν: a row far out (a transit that caught a much brighter neighbour, tens of times the
+  star's flux) costs log-likelihood growing as log r, not r², and does not drag the signal model;
 * **calibration drift** d_b(t): one curve per band, subtracted from the rows,
 
       y_bj ← y_bj − d_b(t_j).
@@ -36,6 +42,7 @@ code                       math        meaning
 ``outlier_rate``           ε           fraction of outlier transits
 ``outlier_scale``          k           outlier width in units of the reported error
 ``outlier_floor``          o_min       smallest outlier width [relative flux]
+``outlier_dof``            ν           the outlier component's degrees of freedom (∞: Gaussian)
 ``bad_epochs``             [t₀, t₁]    windows of shared bad epochs [d], shape (n, 2)
 ``bad_epoch_outlier_rate`` ε_bad       outlier prior of a row inside a bad epoch
 ``drift``                  d_b(t)      calibration drift per band [relative flux]
@@ -60,6 +67,7 @@ class InstrumentModel:
     outlier_rate: float = 0.0
     outlier_scale: float = 10.0
     outlier_floor: float = 0.0
+    outlier_dof: float = float("inf")
     drift: object = None
     bad_epochs: object = None
     bad_epoch_outlier_rate: float = 0.5
@@ -69,6 +77,8 @@ class InstrumentModel:
             raise ValueError("need error_scale > 0, 0 ≤ outlier_rate < 1, outlier_scale > 0")
         if self.jitter < 0:
             raise ValueError("need jitter ≥ 0")
+        if not self.outlier_dof > 0:
+            raise ValueError("need outlier_dof > 0 (inf for a Gaussian outlier component)")
         if not 0 <= self.bad_epoch_outlier_rate < 1:
             raise ValueError("need 0 ≤ bad_epoch_outlier_rate < 1")
         if self.bad_epochs is not None:
@@ -118,6 +128,10 @@ class InstrumentModel:
     def outlier_variance(self, sigma) -> np.ndarray:
         """o_j² = max(k σ_j, o_min)²."""
         return np.maximum(self.outlier_scale * np.asarray(sigma, float), self.outlier_floor) ** 2
+
+    def outlier_dofs(self, n: int) -> np.ndarray:
+        """ν per row (the same for every row)."""
+        return np.full(n, float(self.outlier_dof))
 
     def outlier_rates(self, n: int, t=None) -> np.ndarray:
         """ε per row: ε, or ε_bad inside a shared bad epoch."""

@@ -192,11 +192,18 @@ sequence of Gaussian problems.
 \paragraph{M-step: effective variances.} Given the probabilities $\gamma_j=P(z_j=1\mid y)$, the
 expected complete-data log-likelihood is, row by row, a Gaussian with precision
 \begin{equation}
-\frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j}{v_j+o_j^2},
+\frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j\,\kappa_j}{v_j+o_j^2},
 \label{eq:effective}
 \end{equation}
 so the model with signal and nuisance terms is fitted with noise ${\rm diag}(u)$: a row believed to be an
-outlier gets a large variance and stops pulling the fit.
+outlier gets a large variance and stops pulling the fit. $\kappa_j$ is the Student-$t$ outlier component's own weight
+(Eq.~\ref{eq:outliers}): a $t_\nu$ is a Gaussian whose variance is scaled by a latent factor, and its E-step weight
+\begin{equation}
+\kappa_j=\frac{\nu+1}{\nu+r_j^2/(w_j+v_j+o_j^2)}
+\label{eq:kappa}
+\end{equation}
+falls as the row's residual grows, so that a row far out gets an effective variance far above even the outlier width.
+For the Gaussian component ($\nu=\infty$) $\kappa_j=1$.
 
 \paragraph{E-step: leave-one-out residuals.} The probability that row $j$ is an outlier compares how
 well the \emph{other} rows predict it under each hypothesis. For the Gaussian model
@@ -208,10 +215,12 @@ r_j=y_j-\E[y_j\mid y_{-j}]=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad
 \end{equation}
 where $w_j$ is the variance of the prediction of the signal. Then
 \begin{equation}
-\gamma_j=\frac{\epsilon_j\,\N(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon_j)\,\N(r_j;0,w_j+v_j)+\epsilon_j\,\N(r_j;0,w_j+v_j+o_j^2)}.
+\gamma_j=\frac{\epsilon_j\,t_\nu(r_j;0,w_j+v_j+o_j^2)}{(1-\epsilon_j)\,\N(r_j;0,w_j+v_j)+\epsilon_j\,t_\nu(r_j;0,w_j+v_j+o_j^2)},
 \label{eq:estep}
 \end{equation}
-Both steps are iterated from $\gamma=0$ until $\gamma$ changes by less than $10^{-3}$ (at most 20 iterations).
+with $\kappa_j$ from Eq.~\eqref{eq:kappa}. Both steps are iterated from $\gamma=0$, $\kappa=1$ until $\gamma$ and the
+outlier precision $\gamma\kappa$ change by less than $10^{-3}$ (at most 20 iterations); where $\gamma$ is held fixed (the
+amplitude's Laplace steps), $\kappa$ is held with it.
 
 \begin{physics}
 Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value

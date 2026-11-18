@@ -56,6 +56,7 @@ from ..stars.band_ratios import DEFAULT_SCATTER
 from .parameters import RATIOS, ParameterSpace, ln_ratio_law
 from .stream import PARAMS
 
+OUTLIER_DOF = 1.0          # the reference likelihood's outlier component: a Cauchy (lab notebook A29, study 35)
 MODEL = NestedTemplate()
 _I = {n: i for i, n in enumerate(PARAMS)}
 
@@ -71,7 +72,7 @@ def _loglike_one(a, theta, noise, outliers):
                                row_mask=a.row_mask, transit_mask=a.transit_mask)
 
     return fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None, noise,
-                      outliers=outliers, mask=a.row_mask).log_likelihood
+                      outliers=outliers, mask=a.row_mask, out_dof=a.out_dof).log_likelihood
 
 
 def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16):

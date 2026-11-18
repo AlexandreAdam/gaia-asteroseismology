@@ -13,14 +13,18 @@ all the others (leave-one-out, LOO) with
 
     r_j = y_j − E[y_j | y₋ⱼ] = [S⁻¹y]_j / [S⁻¹]_jj,   Var = 1/[S⁻¹]_jj = w_j + u_j,
 
-    γ_j = ε N(r_j; 0, w_j + v_j + o_j²) / [(1 − ε) N(r_j; 0, w_j + v_j) + ε N(r_j; 0, w_j + v_j + o_j²)],
-    1/u_j = (1 − γ_j)/v_j + γ_j/(v_j + o_j²),
+    γ_j = ε p_out(r_j) / [(1 − ε) N(r_j; 0, w_j + v_j) + ε p_out(r_j)],   p_out = t_ν(·; 0, w_j + v_j + o_j²),
+    κ_j = (ν + 1) / (ν + r_j² / (w_j + v_j + o_j²)),
+    1/u_j = (1 − γ_j)/v_j + γ_j κ_j/(v_j + o_j²),
 
 iterated to convergence, and the log likelihood swaps each row's Gaussian LOO factor for its mixture factor,
 
     log p(y) ≈ log N(y; 0, S(u)) + Σ_j [ log mix_j(r_j) − log N(r_j; 0, w_j + u_j) ].
 
-With γ held fixed, the posterior-mean residual ê_j = u_j [S⁻¹y]_j replaces r_j (no diagonal needed).
+The outlier component is a Gaussian for ν = ∞ (κ_j = 1) and a Student-t otherwise: a Gaussian whose variance is
+scaled by a latent factor, whose E-step weight κ_j falls as the row's residual grows, so that a row far out gets an
+effective variance far above its own and stops pulling the signal (the instrument model's ``outlier_dof``). With γ
+(and κ) held fixed, the posterior-mean residual ê_j = u_j [S⁻¹y]_j replaces r_j (no diagonal needed).
 
 Symbols
 -------
@@ -32,6 +36,8 @@ code                math        meaning
 ``ratio``           r_b         band ratios
 ``effective``       u_j         EM effective variance of row j
 ``gamma``           γ_j         posterior probability that row j is an outlier
+``kappa``           κ_j         the Student-t outlier component's E-step weight (1 for a Gaussian)
+``out_dof``         ν           the outlier component's degrees of freedom
 ``loo``             r_j         leave-one-out residual of row j
 ``w``               w_j         variance of the LOO prediction of the signal
 ==================  ==========  ===============================================================
@@ -63,6 +69,22 @@ def _log_normal(x, var):
     return -0.5 * (x * x / var + jnp.log(var) + LOG_2PI)
 
 
+def _log_outlier(x, var, nu):
+    """log t_ν(x; 0, var), a Gaussian where ν = ∞."""
+    finite = jnp.isfinite(nu)
+    n = jnp.where(finite, nu, 1.0)
+    student = (jax.scipy.special.gammaln(0.5 * (n + 1)) - jax.scipy.special.gammaln(0.5 * n)
+               - 0.5 * jnp.log(n * jnp.pi * var) - 0.5 * (n + 1) * jnp.log1p(x * x / (n * var)))
+    return jnp.where(finite, student, _log_normal(x, var))
+
+
+def _outlier_weight(x, var, nu):
+    """κ = (ν + 1)/(ν + x²/var), 1 where ν = ∞."""
+    finite = jnp.isfinite(nu)
+    n = jnp.where(finite, nu, 1.0)
+    return jnp.where(finite, (n + 1) / (n + x * x / var), 1.0)
+
+
 
 
 class NoiseFit(NamedTuple):
@@ -74,6 +96,7 @@ class NoiseFit(NamedTuple):
     jitter_log_posterior: jnp.ndarray
     marginal: Marginal                   # Gaussian step at the most probable jitter
     iterations: jnp.ndarray
+    kappa: jnp.ndarray = None            # the outlier component's E-step weight per row (1: Gaussian)
 
 
 class _Fit(NamedTuple):
@@ -82,6 +105,7 @@ class _Fit(NamedTuple):
     effective_variance: jnp.ndarray
     marginal: Marginal
     iterations: jnp.ndarray
+    kappa: jnp.ndarray
 
 
 def _msum(x, mask):
@@ -89,14 +113,14 @@ def _msum(x, mask):
     return jnp.sum(x if mask is None else jnp.where(mask, x, 0.0))
 
 
-def _mixture_terms(r, w, v, out_var, rate, mask=None):
+def _mixture_terms(r, w, v, out_var, rate, out_dof, mask=None):
     if mask is not None:                     # padded rows: harmless finite values, masked out by the caller
         r, w = jnp.where(mask, r, 0.0), jnp.where(mask, w, 0.0)
         v, out_var, rate = jnp.where(mask, v, 1.0), jnp.where(mask, out_var, 1.0), jnp.where(mask, rate, 0.0)
-    bad = jnp.log(rate) + _log_normal(r, w + v + out_var)   # rows with ε_j = 0: log ε_j = −∞
+    bad = jnp.log(rate) + _log_outlier(r, w + v + out_var, out_dof)   # rows with ε_j = 0: log ε_j = −∞
     good = jnp.log1p(-rate) + _log_normal(r, w + v)
     log_mix = jnp.logaddexp(good, bad)
-    return log_mix, jnp.exp(bad - log_mix)
+    return log_mix, jnp.exp(bad - log_mix), _outlier_weight(r, w + v + out_var, out_dof)
 
 
 def _loo(res, u, mask=None):
@@ -107,57 +131,63 @@ def _loo(res, u, mask=None):
 
 
 def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol, *, outliers=None,
-             mask=None) -> _Fit:
+             mask=None, out_dof=None, kappa=None) -> _Fit:
     """Gaussian (no outliers), EM, or a fixed-γ evaluation at one jitter value.
 
     Which of the three is decided by per-star constants (``outliers``: whether any rate is positive;
     ``gamma`` given or not), so it is a Python branch; inside, everything is JAX. ``mask`` marks the real
     rows when the arrays are padded (padded rows have infinite variance and count for nothing)."""
     outliers = bool(np.any(rate)) if outliers is None else outliers
+    out_dof = jnp.full_like(v, jnp.inf) if out_dof is None else jnp.asarray(out_dof, float)
     if not outliers:
         res = marginal_loglike(make_solver(v), y, X, prior_var)
-        return _Fit(res.log_likelihood, jnp.zeros_like(v), v, res, jnp.asarray(0))
-    if gamma is not None:                    # fixed γ (the Laplace steps, D5): posterior-mean residual
+        return _Fit(res.log_likelihood, jnp.zeros_like(v), v, res, jnp.asarray(0), jnp.ones_like(v))
+    if gamma is not None:                    # fixed γ and κ (the Laplace steps, D5): posterior-mean residual
         g = jnp.asarray(gamma, float)
-        u = 1.0 / ((1 - g) / v + g / (v + out_var))
+        k = jnp.ones_like(g) if kappa is None else jnp.asarray(kappa, float)
+        u = 1.0 / ((1 - g) / v + g * k / (v + out_var))
         res = marginal_loglike(make_solver(u), y, X, prior_var)
         e_hat = u * res.inverse_y
         if mask is not None:
             e_hat, u_n = jnp.where(mask, e_hat, 0.0), jnp.where(mask, u, 1.0)
         else:
             u_n = u
-        log_mix, _ = _mixture_terms(e_hat, 0.0, v, out_var, rate, mask)
+        log_mix, _, _ = _mixture_terms(e_hat, 0.0, v, out_var, rate, out_dof, mask)
         return _Fit(res.log_likelihood + _msum(log_mix - _log_normal(e_hat, u_n), mask), g, u, res,
-                    jnp.asarray(0))
+                    jnp.asarray(0), k)
 
-    def step(g):
-        u = 1.0 / ((1 - g) / v + g / (v + out_var))
+    def step(gk):
+        g, k = gk
+        u = 1.0 / ((1 - g) / v + g * k / (v + out_var))
         res = marginal_loglike(make_solver(u), y, X, prior_var, diagonal=True)
         r, w = _loo(res, u, mask)
-        log_mix, g_new = _mixture_terms(r, w, v, out_var, rate, mask)
+        log_mix, g_new, k_new = _mixture_terms(r, w, v, out_var, rate, out_dof, mask)
         if mask is not None:
-            g_new = jnp.where(mask, g_new, 0.0)
-        return g_new, (u, res, r, w, log_mix)
+            g_new, k_new = jnp.where(mask, g_new, 0.0), jnp.where(mask, k_new, 1.0)
+        return (g_new, k_new), (u, res, r, w, log_mix)
+
+    def change(a, b):                        # γ, and the outlier precision γκ that sets u
+        return jnp.maximum(jnp.max(jnp.abs(b[0] - a[0])), jnp.max(jnp.abs(b[0] * b[1] - a[0] * a[1])))
 
     def keep_going(state):
-        g, g_new, it = state
-        return (it < max_iter) & (jnp.max(jnp.abs(g_new - g)) >= tol)
+        gk, gk_new, it = state
+        return (it < max_iter) & (change(gk, gk_new) >= tol)
 
     def iterate(state):
-        _, g_new, it = state
-        return g_new, step(g_new)[0], it + 1
+        _, gk_new, it = state
+        return gk_new, step(gk_new)[0], it + 1
 
-    g0 = jnp.zeros_like(v)
-    g, g_new, it = lax.while_loop(keep_going, iterate, (g0, step(g0)[0], jnp.asarray(1)))
-    _, (u, res, r, w, log_mix) = step(g)          # the last Gaussian step, at the γ it started from
+    gk0 = (jnp.zeros_like(v), jnp.ones_like(v))
+    gk, gk_new, it = lax.while_loop(keep_going, iterate, (gk0, step(gk0)[0], jnp.asarray(1)))
+    _, (u, res, r, w, log_mix) = step(gk)         # the last Gaussian step, at the (γ, κ) it started from
     u_n = u if mask is None else jnp.where(mask, u, 1.0)
     ll = res.log_likelihood + _msum(log_mix - _log_normal(r, w + u_n), mask)
-    return _Fit(ll, g_new, u, res, it)
+    return _Fit(ll, gk_new[0], u, res, it, gk_new[1])
 
 
 def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=None, gamma=None,
                star: StarNoise | None = None, *, outliers=None, mask=None, max_iter: int = 20,
-               tol: float = 1e-3) -> NoiseFit:
+               tol: float = 1e-3, out_dof=None, kappa=None) -> NoiseFit:
     """The JAX core of ``fit_noise``, on arrays prepared once per star: the drift-corrected rows ``y``, the
     instrument's variance ``base``, the outlier widths and rates; the excess marginalised over its grid.
     ``outliers`` (static) and ``mask`` (padded rows) as in ``_fit_one``."""
@@ -166,7 +196,7 @@ def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=Non
     def one(jitter):
         v = star.variance(base, sigma, jitter)
         return _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol,
-                        outliers=outliers, mask=mask)
+                        outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa)
 
     fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
     post = jnp.asarray(star.jitter.log_weights) + fits.log_likelihood
@@ -174,21 +204,21 @@ def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=Non
     pick = jax.tree_util.tree_map(lambda a: a[best], fits)
     norm = logsumexp(post)
     return NoiseFit(norm, pick.gamma, pick.effective_variance, post - norm, pick.marginal,
-                    jnp.max(fits.iterations))
+                    jnp.max(fits.iterations), pick.kappa)
 
 
 def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
               star: StarNoise | None = None, instrument: InstrumentModel | None = None, t=None,
               X=None, prior_var=None, gamma=None, max_iter: int = 20, tol: float = 1e-3,
-              position=None, G=None) -> NoiseFit:
+              position=None, G=None, kappa=None) -> NoiseFit:
     """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
 
     ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
     per-row variance (e.g. ``GPSolver`` or ``MultibandSolver``; ``signal_models.solver_factory``). The
     instrument's drift is subtracted and its bad epochs raise the outlier prior; both need the rows' times
     ``t``. A jitter map needs the star's direction ``position`` (û) and magnitude ``G``. Outliers are fitted
-    by EM; passing ``gamma`` skips the EM and evaluates the mixture with those outlier probabilities (held
-    fixed through the amplitude's Laplace steps, design D5).
+    by EM; passing ``gamma`` (and, for a Student-t outlier component, ``kappa``) skips the EM and evaluates the
+    mixture with those outlier probabilities (held fixed through the amplitude's Laplace steps, design D5).
     """
     instrument = InstrumentModel() if instrument is None else instrument
     sigma = np.asarray(sigma, float)
@@ -199,7 +229,7 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     out_var = instrument.outlier_variance(sigma)
     rate = instrument.outlier_rates(sigma.size, t)
     return fit_arrays(make_solver, y, base, sigma, out_var, rate, X, prior_var, gamma, star,
-                      max_iter=max_iter, tol=tol)
+                      max_iter=max_iter, tol=tol, out_dof=instrument.outlier_dofs(sigma.size), kappa=kappa)
 
 
 @dataclass(frozen=True)
@@ -224,11 +254,11 @@ class StarData:
     def has_outliers(self) -> bool:
         return bool(np.any(self.instrument.outlier_rates(self.sigma.size, self.t)))
 
-    def loglike(self, model, theta, sigma, gamma=None):
+    def loglike(self, model, theta, sigma, gamma=None, kappa=None):
         """log p(y | θ, σ) of a class (JAX)."""
         make = solver_factory(model, theta, sigma, self.t, self.band, self.ratio)
         return fit_noise(make, self.y, self.sigma, self.band, self.noise, self.instrument,
-                         t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma).log_likelihood
+                         t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma, kappa=kappa).log_likelihood
 
     def constant_loglike(self) -> float:
         return float(fit_noise(DiagonalSolver, self.y, self.sigma, self.band, self.noise,

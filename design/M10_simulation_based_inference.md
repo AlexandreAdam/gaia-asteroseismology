@@ -181,3 +181,18 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   robust G scale ≤ 0.1), applied to simulated stars as to real ones. Δν leaves the training prior: the orders between
   modes n = ν_c/Δν are drawn broadly (log₁₀(n − 1) super-Gaussian, core [1.2, 15], n > 1 at −∞); every Δν law is the
   population's, applied by guidance (a conditioned network would move the breadth into a hyperprior fixed at training).
+- 2026-11-18 (proposed; lab notebook A31): T1.8's population fit designed for free laws: the relations' exponents and a
+  metallicity term free (the model book's B6 fixes the exponents), [Fe/H] latent with its error, the mass from MIST
+  isochrones conditioned on (L, T_eff, [Fe/H]) with nuisances (at fixed L and T_eff the giants' mass moves 0.36 dex per
+  dex of [Fe/H]: an independent mass would turn that into a fake metallicity term), anchors for the zero point; E6's
+  surveys with non-textbook truths. Four decisions left open (A31's last section).
+- 2026-11-18 (accepted; A31): the relations are fitted in their premises' variables, log ν_max against log g and
+  log Δν against log ρ̄, with free exponents: mass and luminosity tied through gravity and density, rather than a free
+  mass exponent (measurable only by the few anchors, Kepler's masses being circular) or a fixed one (assuming the
+  scaling with g under test). The luminosity range measures the exponents; the anchors fix the zero points and test the
+  tie; E6 measures what a broken tie would bias.
+- 2026-11-18 (A31): Kepler's giants join the fit through their catalogue ν_max and Δν; the relation is broken at the edge
+  of Kepler's regime and continuous there, so Kepler fixes the value at the break (the calibration) and its own slope,
+  and Gaia alone the slope, curvature and temperature and metallicity terms below (your point: one power law across
+  both would let Kepler set the slope). A catalogue offset, measured on the stars both missions observed, keeps a
+  difference of ν_max estimators from passing for a jump at the break.

@@ -184,3 +184,47 @@ def test_instrument_jitter_enters_the_likelihood():
     right = fit_noise(DiagonalSolver, y, s, band, instrument=InstrumentModel(jitter=0.004))
     none = fit_noise(DiagonalSolver, y, s, band)
     assert right.log_likelihood > none.log_likelihood + 100
+
+
+def test_student_outlier_mixture_is_exact_for_independent_rows():
+    """A Student-t outlier component (``outlier_dof``): with independent rows the EM's likelihood is the sum of the
+    rows' mixture densities, t_ν for the outliers."""
+    from scipy.stats import t as student
+    rng = np.random.default_rng(5)
+    s = np.full(40, 0.01)
+    y = rng.standard_normal(40) * 0.01
+    y[[3, 17]] = [58.0, -0.5]                     # a foreign transit 58 times the flux, and a milder one
+    for nu in (1.0, 4.0):
+        inst = InstrumentModel(outlier_rate=0.05, outlier_scale=10.0, outlier_dof=nu)
+        fit = fit_noise(DiagonalSolver, y, s, np.zeros(40, int), instrument=inst)
+        v, o2 = s**2, (10 * s) ** 2
+        exact = np.sum(np.logaddexp(np.log(0.95) + multivariate_normal(0, 1).logpdf(y / s) - np.log(s),
+                                    np.log(0.05) + student(nu, scale=np.sqrt(v + o2)).logpdf(y)))
+        assert fit.log_likelihood == pytest.approx(exact, rel=1e-9)
+        assert fit.gamma[3] > 0.99 and fit.kappa[3] < 1e-3          # the far row: an outlier, weight near 0
+
+
+@pytest.mark.slow
+def test_a_cauchy_outlier_stops_costing_as_it_grows():
+    """In a GP light curve, a row tens of times the flux: under a Gaussian outlier component its cost grows as its
+    square, under a Cauchy one as its logarithm (study 35's star 23, lab notebook A29)."""
+    t, y, s, band, _ = gp_data(n=25, seed=6)
+
+    def cost(dof, size):
+        spiked = y.copy()
+        spiked[12] += size
+        inst = InstrumentModel(outlier_rate=0.01, outlier_floor=0.1, outlier_dof=dof)
+        return (fit_noise(gp_solver(t), y, s, band, instrument=inst).log_likelihood
+                - fit_noise(gp_solver(t), spiked, s, band, instrument=inst).log_likelihood)
+
+    assert cost(np.inf, 50.0) > 1e4                                  # the Gaussian: ~ (50 / 0.1)² / 2
+    assert cost(1.0, 50.0) < 25 and cost(1.0, 50.0) - cost(1.0, 5.0) < 6   # the Cauchy: ~ 2 log(50 / 5)
+
+
+def test_fixed_gamma_and_kappa_reproduce_the_em_with_a_cauchy():
+    t, y, s, band, _ = gp_data(n=25, seed=7)
+    y[10] += 30.0
+    inst = InstrumentModel(outlier_rate=0.02, outlier_floor=0.1, outlier_dof=1.0)
+    em = fit_noise(gp_solver(t), y, s, band, instrument=inst)
+    fixed = fit_noise(gp_solver(t), y, s, band, instrument=inst, gamma=em.gamma, kappa=em.kappa)
+    assert fixed.log_likelihood == pytest.approx(em.log_likelihood, abs=1.0)
