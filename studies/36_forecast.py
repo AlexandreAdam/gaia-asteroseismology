@@ -67,8 +67,14 @@ LIFETIME_10, LIFETIME_SLOPE = 10.0, -2.5
 CORE_L0, CORE_POWER, X_H = 2.3e5, 6.0, 0.7
 LOG_L_MIN, LOG_L_AGB_END = 2.5, 4.0
 AGB_WEIGHT, MASS_NO_RGB_TIP = 0.5, 2.0   # the AGB's time per dex, relative to the RGB's; heavier stars skip the RGB's top
+LF_BREAK, LF_STEEPEN = 3.0, 0.0          # above log L = LF_BREAK the time per dex falls by a further 10^{−κ (log L − break)}
 DUST_A_V, DUST_H = 0.7, 100.0            # A_V per kpc in the plane [mag/kpc]; the dust layer's scale height [pc]
 A_G_OVER_A_V = 0.8
+# The textbook values. Study 37 (--calibrate) fits these pieces to Gaia DR3; until that fit is settled the forecast
+# uses them (UNCALIBRATED keeps them for the fit's reference curve)
+UNCALIBRATED = {"AGB_WEIGHT": 0.5, "LF_BREAK": 3.0, "LF_STEEPEN": 0.0, "DUST_A_V": 0.7, "TEFF_AT_L3": 4000.0,
+                "TEFF_SLOPE": 0.058}
+TEFF_AT_L3, TEFF_SLOPE = 4000.0, 0.058   # the giant branch: T_eff at log L = 3 (solar metallicity) and −dlog T/dlog L
 BC_HOT = (6.000e-02, 6.731e-05, -6.647e-08, 2.859e-11, -7.197e-15)     # Andrae et al. 2018, Table 4, 4000–8000 K
 BC_COOL = (1.749e+00, 1.977e-03, 3.737e-07, -8.966e-11, -4.183e-14)    # 3300–4000 K
 NUMAX_SUN, TEFF_SUN = 3090.0, 5777.0     # µHz, K
@@ -127,11 +133,19 @@ LOG_L_TIP = float(np.log10(CORE_L0 * 0.47**CORE_POWER))                    # hel
 
 def phase_weight(log_l, mass):
     """How many giant phases a star of this mass spends at this luminosity, per dex, relative to the RGB: the RGB up to
-    its tip (only below ``MASS_NO_RGB_TIP``), and the AGB, with weight ``AGB_WEIGHT``, up to ``LOG_L_AGB_END``."""
+    its tip (only below ``MASS_NO_RGB_TIP``), and the AGB, with weight ``AGB_WEIGHT``, up to ``LOG_L_AGB_END``; both
+    times the luminosity function's steepening above its break (``steepening``)."""
     log_l, mass = np.asarray(log_l, float), np.asarray(mass, float)
     rgb = (log_l <= LOG_L_TIP) & (mass <= MASS_NO_RGB_TIP)
-    agb = log_l <= LOG_L_AGB_END
-    return rgb.astype(float) + AGB_WEIGHT * agb
+    agb = log_l <= LOG_L_AGB_END + 0.01
+    return (rgb.astype(float) + AGB_WEIGHT * agb) * steepening(log_l)
+
+
+def steepening(log_l, brk=None, kappa=None):
+    """The luminosity function's extra fall above its break, 10^{−κ max(0, log L − break)} (calibrated on DR3)."""
+    brk = LF_BREAK if brk is None else brk
+    kappa = LF_STEEPEN if kappa is None else kappa
+    return 10 ** (-kappa * np.maximum(np.asarray(log_l, float) - brk, 0.0))
 
 
 def mass_grid(c):
@@ -225,9 +239,17 @@ def heliocentric(xyz):
 
 
 # --- 2. the giants, 3. magnitudes ------------------------------------------------------------------------------------
+def giant_teff(log_l, feh, eps, at_l3=None, slope=None):
+    """The giant branch: log T_eff = log T₃ − s (log L − 3) − 0.03 [Fe/H] + 0.02 ε."""
+    at_l3 = TEFF_AT_L3 if at_l3 is None else at_l3
+    slope = TEFF_SLOPE if slope is None else slope
+    return 10 ** (np.log10(at_l3) - slope * (log_l - 3.0) - 0.03 * feh + 0.02 * eps)
+
+
 def bolometric_correction(teff):
-    """BC_G(T_eff) = M_bol − M_G, Andrae et al. 2018, Eq. 7."""
-    x = np.asarray(teff, float) - TEFF_SUN
+    """BC_G(T_eff) = M_bol − M_G, Andrae et al. 2018, Eq. 7 (held at its 3300 K value below its range)."""
+    teff = np.maximum(np.asarray(teff, float), 3300.0)
+    x = teff - 5772.0                                                    # Andrae et al.'s solar T_eff
     hot = sum(a * x**i for i, a in enumerate(BC_HOT))
     cool = sum(a * x**i for i, a in enumerate(BC_COOL))
     return np.where(teff >= 4000.0, hot, cool)
@@ -270,7 +292,8 @@ def draw(rng):
         radius = np.hypot(xyz[:, 0], xyz[:, 1])
         feh = metallicities(name, age, radius, rng)
         log_m = np.log10(mass)
-        teff = 10 ** (np.log10(4000.0) - 0.058 * (log_l - 3.0) - 0.03 * feh + 0.02 * rng.standard_normal(N_MC))
+        teff_eps = rng.standard_normal(N_MC)
+        teff = giant_teff(log_l, feh, teff_eps)
         m_g = 4.74 - 2.5 * log_l - bolometric_correction(teff)
         g = m_g + 5 * np.log10(dist / 10.0) + extinction_g(dist, b)
         numax = NUMAX_SUN * 10**log_m * 10 ** (-log_l) * (teff / TEFF_SUN) ** 3.5        # µHz
@@ -278,7 +301,7 @@ def draw(rng):
         amp = AMP0 * numax**AMP_SLOPE * (teff / 5934.0) ** AMP_TEFF
         transits = np.interp(np.degrees(np.abs(ecliptic_latitude(l, b))), beta_c, n_med)
         out.append({"component": np.full(N_MC, name), "dist": dist, "l": l, "b": b, "log_l": log_l, "feh": feh, "age": age,
-                    "teff": teff, "mass": 10**log_m, "G": g, "numax": numax, "dnu": dnu, "amp": amp,
+                    "teff": teff, "teff_eps": teff_eps, "mass": 10**log_m, "G": g, "m_g": m_g, "numax": numax, "dnu": dnu, "amp": amp,
                     "transits": transits, "weight": np.full(N_MC, component_total(c) / N_MC)})
     return {k: np.concatenate([o[k] for o in out]) for k in out[0]}
 
@@ -467,6 +490,13 @@ def numbers(s, det, m) -> dict:
     hybrid = n_numax * m["exact_a100_s"] / 3600 + costs(n_t1, m["exact_tier_share"], m)["ml_gpu"]
     num["fcHybridTOne"] = sci(hybrid)
     num["fcHybridShare"] = f"{100 * hybrid / costs(n_t1, m['exact_tier_share'], m)['exact_gpu']:.0f}"
+    exact = costs(n_t1, m["exact_tier_share"], m)["exact_gpu"]
+    num["fcSpeedupLow"] = f"{exact / costs(n_t1, 0.5, m)['ml_gpu']:.0f}"
+    num["fcSpeedupHigh"] = f"{exact / costs(n_t1, m['exact_tier_share'], m)['ml_gpu']:.0f}"
+    num["fcExactDaysForty"] = f"{exact / 40 / 24:.0f}"
+    for word, log_l in (("Low", 2.5), ("Tip", LOG_L_TIP)):              # where the selection sits in M_G (solar [Fe/H])
+        teff = giant_teff(np.array([log_l]), 0.0, 0.0)
+        num[f"fcMg{word}"] = f"{float(4.74 - 2.5 * log_l - bolometric_correction(teff)[0]):.1f}"
     num["fcTrainGpu"] = sci(costs(1, 0, m)["train_gpu"])
     num["fcTrainCpu"] = sci(costs(1, 0, m)["train_gpu"] * m["training_cpus"])
     return num

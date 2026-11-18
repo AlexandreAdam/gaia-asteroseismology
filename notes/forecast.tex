@@ -29,6 +29,7 @@
 \newcommand{\uHz}{\ensuremath{\,\mu\mathrm{Hz}}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\Lsun}{\ensuremath{L_\odot}}
+\newcommand{\MGp}{\ensuremath{M_G'}}
 \newtcolorbox{terms}{colback=gray!3, colframe=gray!45!black, boxrule=0.5pt, arc=2pt,
   left=6pt, right=6pt, top=4pt, bottom=4pt, fonttitle=\bfseries, title=Terms used throughout}
 \newtcolorbox{takeaway}{colback=blue!4, colframe=blue!40!black, boxrule=0.5pt, arc=2pt,
@@ -46,29 +47,32 @@
 \begin{tcolorbox}[colback=gray!5, colframe=gray!50!black, boxrule=0.5pt, title=\textbf{Summary}]
 Our first Gaia DR4 paper will measure how the oscillations of luminous red giants scale with their luminosity,
 temperature and metallicity: the seismic scaling relations, in a regime where they have so far only been extrapolated.
-Before choosing how to analyse DR4, this note forecasts what DR4 will give: how many luminous giants Gaia sees between
-$G=8$ and 13, how many of them its sparse observations detect, how many have a measurable frequency of maximum power
-(\numax) and a resolvable spacing between modes ($\Delta\nu$), how far those stars lie from where \emph{Kepler} calibrated
-the relations, and what analysing them costs. A forward model, from a model of the Galaxy to Gaia's measurements, gives
-\fcTOne\ giants in our selection, \fcNumax\ of them with a measured \numax\ and \fcDnu\ with a resolved $\Delta\nu$. Every
-measured \numax\ lies below 1\uHz, where the relations are extrapolated, and \fcMetalPoor\ of the stars are more
-metal-poor than a tenth of the Sun's iron abundance. Analysing the selection costs about \fcExactGpuTOne\ GPU-hours with
-the classical pipeline and \fcMlTOneLow--\fcMlTOneHigh\ with the neural-network pipeline. The classical pipeline is within
-reach, though costly; the neural network is fifty to a hundred and forty times cheaper. The model's least certain inputs
-(the Galaxy's normalization, the share of the brightest giants, the bulge, the dust) are what Gaia DR3's counts will
-calibrate next.
+Before choosing how to analyse DR4, this note forecasts what DR4 will give and what analysing it costs.
+
+A forward model, from a model of the Galaxy built on textbook stellar evolution to Gaia's measurements, puts \fcTOne\
+giants in our selection, \fcNumax\ of them with a measurable frequency of maximum power (\numax) and \fcDnu\ with a
+resolvable spacing between modes ($\Delta\nu$). Every measured \numax\ lies below 1\uHz, where the relations are
+extrapolated. Analysing the selection would cost about \fcExactGpuTOne\ GPU-hours with the classical pipeline and
+\fcMlTOneLow--\fcMlTOneHigh\ with the neural-network pipeline, \fcSpeedupLow\ to \fcSpeedupHigh\ times less.
+
+Gaia DR3 says these numbers are too high. Its giants with good parallaxes are far fewer than the model's at the top of the
+giant branch: in our magnitude range DR3 holds \drCmpRatioLuminous\ of the model's giants brighter than $\MGp=-1.5$. We are
+fitting the model to DR3 to find out why (Section~\ref{sec:dr3says}); until that fit is settled, the counts and costs
+here are upper bounds, and the counts of measured \numax\ the least certain of them.
 \end{tcolorbox}
 
 \begin{terms}
 \begin{description}[leftmargin=0pt, itemsep=1pt, font=\normalfont\bfseries]
 \item[$G$, magnitude.] Gaia's broad-band brightness; larger is fainter, 5 magnitudes a factor 100 in flux.
+\item[$G_{BP}-G_{RP}$, colour.] The difference between Gaia's blue and red magnitudes: larger is redder, and for giants
+  cooler.
+\item[\MGp.] The absolute magnitude from the parallax, $\MGp=G+5\log_{10}\varpi-10$ ($\varpi$ in mas): how bright the star
+  would look from 10\,pc, without correcting for dust (hence the prime).
 \item[dex.] A factor of ten: one unit of a base-10 logarithm. ``0.3 dex'' is a factor of 2.
 \item[Transit.] One pass of Gaia's field of view over a star, giving one measurement; DR4 has about 70 per star.
 \item[\numax, $\Delta\nu$.] A red giant oscillates in many modes at once; their power peaks at the frequency \numax,
   and consecutive modes are spaced by $\Delta\nu$. Both scale with the star's mass, radius and temperature: the
   \emph{seismic scaling relations}. In \uHz; 1\uHz\ is a period of about 12 days.
-\item[Likelihood, posterior.] The likelihood is the probability of a star's data given its parameters ($A$, \numax,
-  \dots); the posterior, what the data say about the parameters: their probability given the data.
 \item[The classical pipeline.] Computes each star's exact likelihood on a grid of its parameters: exact, but about
   \fcInExactAOneHundredS\ GPU-seconds a star.
 \item[The neural-network pipeline.] A network, trained once on simulated stars, gives each star's posterior in a fraction
@@ -87,26 +91,27 @@ scaling relations. Two questions decide how to analyse them, and both depend on 
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{Can the classical pipeline analyse them all,} or is the neural network needed already?
 \item \textbf{Where do these stars lie relative to what is known}: how far beyond \emph{Kepler}'s calibration of the
-  relations, and how wide a range of metallicity they span, now a chief requirement (a dependence on metallicity,
-  suspected from radial-velocity work, could be confirmed and its coefficients measured)?
+  relations, and over how wide a range of metallicity? A dependence on metallicity is now a chief requirement of the
+  paper: suspected from other work, it could be confirmed and its coefficient measured.
 \end{itemize}
-The forecast is deliberately simple: each step is a short model with named inputs (Table~\ref{tab:inputs}); its value is
-in the orders of magnitude and in showing which inputs matter. Every number here comes from the script
-\code{studies/\allowbreak36\_forecast.py}.
+The forecast is deliberately simple. Each step is a short model with named inputs (Table~\ref{tab:inputs}), and its value
+lies in the orders of magnitude and in showing which inputs matter. Every number comes from the script
+\code{studies/\allowbreak36\_forecast.py}; the comparison with DR3 from \code{studies/\allowbreak37\_dr3\_counts.py} and
+\code{38\_dr3\_context.py}.
 
 %======================================================================
 \section{The model}\label{sec:model}
-The forecast follows a star from its birth to Gaia's detector, in six steps: where the stars are (the Galaxy's
+The forecast follows a star from its birth to Gaia's detector in six steps: where the stars are (the Galaxy's
 structure), which of them are luminous giants today and with what mass (their history and evolution), how bright they
 look (magnitudes and dust), what Gaia records of them (its sampling and noise), what signal they carry (the seismic laws),
-and which of them we can use (detection and the selection). Each step is a short model; this section explains each from the
-beginning, and Table~\ref{tab:inputs} lists every number it uses.
+and which of them we can use (detection and the selection). This section explains each step from the beginning;
+Table~\ref{tab:inputs} lists every number it uses.
 
 \subsection{Where the stars are: the Galaxy's structure}
-The Milky Way's stars belong to a few populations that differ in shape, age and composition. The forecast uses three;
-coordinates are galactocentric, $R$ the distance from the Galaxy's axis in its plane and $z$ the height above the plane.
+The Milky Way's stars belong to a few populations that differ in shape, age and composition. The forecast uses three.
+Coordinates are galactocentric: $R$ is the distance from the Galaxy's axis in its plane, $z$ the height above the plane.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{The thin disc} holds most of the stars near the Sun: young and old, rich in metals, in a flattened layer.
+\item \textbf{The thin disc} holds most of the stars near the Sun, young and old and rich in metals, in a flattened layer.
   Its density falls exponentially both outward and away from the plane,
   \begin{equation}
   \rho(R,z)=\rho_\odot\,e^{-(R-R_0)/h_R}\,e^{-|z|/h_z},
@@ -119,7 +124,7 @@ coordinates are galactocentric, $R$ the distance from the Galaxy's axis in its p
 \item \textbf{The halo} is the oldest and poorest in metals: a roughly spherical cloud whose density falls as a power of
   the distance $r$ from the centre, $\rho\propto r^{-2.5}$, from 1 to 100\,kpc; near the Sun 0.5\,\% of the thin disc's.
 \item \textbf{The bulge}, the dense central bar, is left out: it lies 8\,kpc away behind several magnitudes of dust, so
-  its giants are mostly fainter than $G=13$. DR3 will tell whether that holds.
+  most of its giants are fainter than $G=13$.
 \end{itemize}
 \emph{How positions are drawn.} An exponential disc has a surface density $\Sigma(R)\propto e^{-R/h_R}$, and the number
 of stars in a ring of radius $R$ grows as $R\,\Sigma(R)$, so $R$ is drawn from the distribution $\propto R\,e^{-R/h_R}$
@@ -134,8 +139,8 @@ with its mass,
 t(M)\approx10\,{\rm Gyr}\,\Bigl(\frac{M}{M_\odot}\Bigr)^{-2.5}:
 \label{eq:lifetime}
 \end{equation}
-10\,Gyr for the Sun, 1.8\,Gyr for a star twice as massive. It then becomes a red giant, and the giant phases are short,
-about a tenth of the main sequence and much less at the high luminosities we look at. So the giants seen today are the
+10\,Gyr for the Sun, 1.8\,Gyr for a star twice as massive. It then becomes a red giant. The giant phases are short,
+about a tenth of the main sequence and much less at the high luminosities we look at, so the giants seen today are the
 stars whose lifetime is about equal to their age: a population of age $\tau$ shows giants of essentially one mass, its
 \emph{turn-off mass} $M_{\rm TO}(\tau)$, the inverse of Eq.~\eqref{eq:lifetime}. Old populations have light giants, young
 ones heavy giants.
@@ -146,8 +151,8 @@ $\xi\propto M^{-2.3}$ above, many light stars and few heavy ones. It is normaliz
 $\int M\,\xi(M)\,\dd M=1\,M_\odot$.
 
 \paragraph{When they were born.} Each component has a \emph{star formation history}, the rate $\psi(\tau)$ at which it
-formed stars at each lookback time $\tau$; here a constant rate over a window of ages: the thin disc from now to 10\,Gyr
-ago, the thick disc from 10 to 12\,Gyr, the halo from 12 to 13\,Gyr, normalized to one solar mass formed in all
+formed stars at each lookback time $\tau$. Here the rate is constant over a window of ages: the thin disc from now to
+10\,Gyr ago, the thick disc from 10 to 12\,Gyr, the halo from 12 to 13\,Gyr, normalized to one solar mass formed in all
 ($\psi=1/\Delta\tau$ within the window).
 
 \paragraph{How long a giant spends at each luminosity.} Below the tip of the red giant branch (RGB), a giant's
@@ -167,11 +172,11 @@ Together they give the time a giant spends per decade of luminosity,
 \end{equation}
 \fcYearsDexLow\ years at $\log L=2.5$ and \fcYearsDexMid\ at $\log L=3$: the brighter a giant, the faster it climbs, and
 the rarer giants of that luminosity are. The climb ends when helium ignites in the core, at $M_c\approx0.47\,M_\odot$,
-$\log L=\fcTip$: the \emph{tip of the RGB}. After a quieter phase burning helium in the core, the star climbs again as an
-\emph{asymptotic giant branch} (AGB) star, past the tip, to about $\log L=4$. Stars heavier than about $2\,M_\odot$ ignite
-helium before reaching the RGB's top, so for them only the AGB contributes at the luminosities we select. The AGB is counted with
-half the RGB's time per decade (it is climbed faster and ends in strong mass loss): a rough weight that DR3's counts above
-and below the tip will calibrate.
+$\log L=\fcTip$: the \emph{tip of the RGB}. After a quieter phase burning helium in its core (the \emph{red clump}, at
+$\log L\approx1.7$, below our range), the star climbs again as an \emph{asymptotic giant branch} (AGB) star, past the
+tip, to about $\log L=4$. Stars heavier than about $2\,M_\odot$ ignite helium before reaching the RGB's top, so for them
+only the AGB contributes at the luminosities we select. The AGB is counted with half the RGB's time per decade (it is
+climbed faster and ends in strong mass loss), a rough weight.
 
 \paragraph{Putting it together.} A star of mass $M$ is a luminous giant today if it was born about $t(M)$ ago, so the
 number of luminous giants per unit mass and per decade of luminosity, for each solar mass the component ever formed, is
@@ -179,15 +184,15 @@ number of luminous giants per unit mass and per decade of luminosity, for each s
 \frac{\dd N}{\dd M\;\dd\log_{10}L}=\psi\bigl(t(M)\bigr)\;\xi(M)\;w(L,M)\;\frac{\dd t}{\dd\log_{10}L},
 \label{eq:giants}
 \end{equation}
-with $w$ counting the phases a star of mass $M$ spends at $L$ (the RGB below the tip if $M\le2\,M_\odot$, and the AGB with
-weight $\tfrac12$). Each giant's mass and luminosity are drawn from Eq.~\eqref{eq:giants}, and its age is $t(M)$. The
+with $w$ counting the phases a star of mass $M$ spends at $L$: the RGB below the tip if $M\le2\,M_\odot$, and the AGB with
+weight $\tfrac12$. Each giant's mass and luminosity are drawn from Eq.~\eqref{eq:giants}, and its age is $t(M)$. The
 giants' masses come out as the history dictates: in the thin disc \fcMassThin\,$M_\odot$ in the median (\fcMassLoThin\ to
 \fcMassHiThin\ for the central 68\,\%), in the thick disc \fcMassThick\,$M_\odot$ (\fcMassLoThick--\fcMassHiThick), in the
 halo \fcMassHalo\,$M_\odot$ (\fcMassLoHalo--\fcMassHiHalo).
 
 \paragraph{How many in all.} The Sun's neighbourhood holds about $0.04\,M_\odot$ of thin-disc stars per cubic parsec,
 $0.0048$ of the thick disc's and $0.0002$ of the halo's. Those are the stars alive today; the mass ever formed is larger,
-because the heavier stars have died: dividing by the share still alive (\fcAliveThin, \fcAliveThick\ and \fcAliveHalo,
+because the heavier stars have died. Dividing by the share still alive (\fcAliveThin, \fcAliveThick\ and \fcAliveHalo,
 from the initial mass function and the ages) and multiplying by the integral of Eq.~\eqref{eq:giants} gives the local
 density of luminous giants ($\log L\ge2.5$): \fcRhoThin, \fcRhoThick\ and \fcRhoHalo\ per cubic parsec. Over the whole
 Galaxy, integrating the densities of the first subsection,
@@ -202,9 +207,11 @@ to the Sun's) follows its component: in the thin disc it falls with age, by 0.04
 by 0.06\,dex per kpc, with a scatter of 0.15\,dex; in the thick disc $-0.5\pm0.25$; in the halo $-1.5\pm0.5$. Its effective
 temperature follows the giant branch, cooler as it brightens and hotter when poorer in metals:
 \begin{equation}
-\log_{10}T_{\rm eff}=\log_{10}(4000\,{\rm K})-0.058\,(\log_{10}L-3)-0.03\,[{\rm Fe/H}]+0.02\,\epsilon,\qquad
-\epsilon\sim\N(0,1).
+\log_{10}T_{\rm eff}=\log_{10}T_3-s\,(\log_{10}L-3)-0.03\,[{\rm Fe/H}]+0.02\,\epsilon,\qquad
+\epsilon\sim\N(0,1),
+\label{eq:teff}
 \end{equation}
+with $T_3=4000$\,K, the temperature at $\log L=3$, and the slope $s=0.058$: 3800\,K at the tip.
 
 \subsection{How bright they look: magnitudes and dust}
 A star's \emph{bolometric} absolute magnitude measures its total luminosity, $M_{\rm bol}=4.74-2.5\log_{10}L$. Gaia's $G$
@@ -213,8 +220,10 @@ and depends on the temperature: by Andrae et al.\ (2018, Eq.~7 and Table~4),
 \begin{equation}
 {\rm BC}_G(T_{\rm eff})=\sum_{i=0}^{4}a_i\,(T_{\rm eff}-5772\,{\rm K})^i,
 \end{equation}
-with two sets of $a_i$, for 4000--8000\,K and for 3300--4000\,K (the cooler uncertain by up to 0.3\,mag). The apparent
-magnitude adds the distance $d$ and the dust's absorption $A_G$:
+with two sets of $a_i$, for 4000--8000\,K and for 3300--4000\,K (the cooler uncertain by up to 0.3\,mag; below 3300\,K it
+is held at its 3300\,K value). Cool giants put much of their light into the infrared, so ${\rm BC}_G$ is negative and
+grows as they cool: a giant at $\log L=2.5$ has $M_G\approx\fcMgLow$, one at the RGB tip $M_G\approx\fcMgTip$. The
+apparent magnitude adds the distance $d$ and the dust's absorption $A_G$:
 \begin{equation}
 G=M_{\rm bol}-{\rm BC}_G+5\log_{10}\frac{d}{10\,{\rm pc}}+A_G.
 \end{equation}
@@ -228,7 +237,7 @@ A_V=a_V\,\frac{h_d}{|\sin b|}\Bigl(1-e^{-d\,|\sin b|/h_d}\Bigr),\qquad A_G=0.8\,
 Gaia measures each star at a set of \emph{transits}, the passes of its field of view over the star. Their number $N$
 depends on where the star lies relative to Gaia's scanning law; the forecast takes the median of the DR4 epoch library at
 the star's ecliptic latitude. Each transit's error is the simulator's, $\sigma_G(G)$ in magnitudes, a floor of 2\,mmag
-for bright stars rising towards faint ones (\code{simulation.photometric\_noise}), as a relative flux
+for bright stars rising towards faint ones (\code{simulation.photometric\_noise}), used as a relative flux error
 $\sigma=(\ln10/2.5)\,\sigma_G$.
 
 \subsection{The signal, and how far past \emph{Kepler}}
@@ -236,7 +245,7 @@ Three laws calibrated with \emph{Kepler} give a giant's seismic signal. The freq
 surface gravity and temperature,
 \begin{equation}
 \numax=\nu_{\max,\odot}\;\frac{M}{M_\odot}\;\Bigl(\frac{L}{L_\odot}\Bigr)^{-1}\Bigl(\frac{T_{\rm eff}}{T_{\rm eff,\odot}}\Bigr)^{3.5},
-\qquad\nu_{\max,\odot}=3090\uHz ,
+\qquad\nu_{\max,\odot}=3090\uHz
 \end{equation}
 (a metallicity factor $10^{\gamma[{\rm Fe/H}]}$ can multiply it; $\gamma=0$ here). The spacing of the modes follows
 \numax\ (Stello et al.\ 2009), and the amplitude falls as \numax\ rises (Mosser et al.\ 2012), the rms in $G$ being
@@ -254,11 +263,11 @@ square root of the number of transits:
 S=\frac{A}{\sigma}\sqrt{\frac{N}{70}} .
 \end{equation}
 The star is \emph{detected} (its variability is seen) if $S\ge0.5$, has \numax\ \emph{measured} if $S\ge1$, and has
-$\Delta\nu$ \emph{resolved} if $S\ge3$, provided its oscillations are slow and fast enough for Gaia's sampling (periods from
-2 days to a third of the 2000-day span of DR4). These thresholds are provisional, read from our earlier tests on simulated
-stars; the network's validation will replace them with measured ones. The selection keeps the stars where our model of the
-light curves is valid (\code{amortized.domain}): luminosity $\log L\in[2.5,3.7]$, temperature $T_{\rm eff}\in[3300,5200]$\,K,
-$G\in[8,13]$, at least 30 transits, and an oscillation amplitude below 10\,\% of the flux.
+$\Delta\nu$ \emph{resolved} if $S\ge3$, provided its oscillations are neither too slow nor too fast for Gaia's sampling
+(periods from 2 days to a third of the 2000-day span of DR4). These thresholds are provisional, read from our earlier
+tests on simulated stars; the network's validation will replace them with measured ones. The selection keeps the stars
+where our model of the light curves is valid (\code{amortized.domain}): luminosity $\log L\in[2.5,3.7]$, temperature
+$T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 transits, and an oscillation amplitude below 10\,\% of the flux.
 
 \begin{table}[ht]
 \centering\small
@@ -268,16 +277,17 @@ $G\in[8,13]$, at least 30 transits, and an oscillation amplitude below 10\,\% of
 \toprule
 input & value & source, and certainty \\
 \midrule
-local stellar mass density & 0.040, 0.0048, 0.0002\,$M_\odot\,{\rm pc}^{-3}$ & thin and thick disc, halo; standard values from memory, to check; DR3 calibrates the counts \\
+local stellar mass density & 0.040, 0.0048, 0.0002\,$M_\odot\,{\rm pc}^{-3}$ & thin and thick disc, halo; standard values from memory, to check \\
 scale lengths and heights & 2.6, 0.3\,kpc; 3.0, 0.9\,kpc & standard values, from memory \\
 star formation histories & flat over 0--10, 10--12, 12--13\,Gyr & a simplification of each component's history \\
 initial mass function & Kroupa (2001) & standard \\
 main-sequence lifetime & $10\,{\rm Gyr}\,(M/M_\odot)^{-2.5}$ & a textbook approximation; metallicity ignored \\
 core mass and luminosity & $L=2.3\times10^5L_\odot M_c^6$ & a textbook relation for low-mass giants \\
-AGB weight; heavy stars & $\tfrac12$; no RGB top above $2\,M_\odot$ & rough; DR3's counts across the tip calibrate it \\
+AGB weight; heavy stars & $\tfrac12$; no RGB top above $2\,M_\odot$ & rough; DR3 tests it (Section~\ref{sec:dr3says}) \\
+giant branch temperatures & $T_3=4000$\,K, $s=0.058$ & rough; DR3's colours test it \\
 metallicities & per component (text) & typical values, from memory \\
-${\rm BC}_G$ & Andrae et al.\ (2018) & read from the paper; $\pm0.3$\,mag below 4000\,K \\
-dust & 0.7\,mag/kpc, $h_d=100$\,pc & a smooth layer; real dust is patchy \\
+${\rm BC}_G$ & Andrae et al.\ (2018) & read from the paper; $\pm0.3$\,mag below 4000\,K, none below 3300\,K \\
+dust & 0.7\,mag/kpc, $h_d=100$\,pc & a smooth layer; real dust is patchy; DR3 tests it \\
 seismic laws & \numax, Stello's $\Delta\nu$, Mosser's $A$ & \emph{Kepler}-calibrated; extrapolated below 1\uHz \\
 detection thresholds & $S=0.5$, 1, 3 & placeholders from studies 17 and E3 \\
 \bottomrule
@@ -285,9 +295,10 @@ detection thresholds & $S=0.5$, 1, 3 & placeholders from studies 17 and E3 \\
 \end{table}
 
 \begin{caveat}
-The counts follow from standard values for the Galaxy and simple laws of stellar evolution, several of them from
-memory; each is uncertain by tens of per cent, the AGB's weight and the dust more. Everything in
-Sections~\ref{sec:counts}--\ref{sec:metals} is a forecast of shapes and orders of magnitude until DR3 calibrates it.
+The counts follow from standard values for the Galaxy and simple laws of stellar evolution, several of them from memory.
+Gaia DR3 shows they overpredict the luminous giants by about an order of magnitude (Section~\ref{sec:dr3says}), and the
+reason is not yet established. Read the counts of Sections~\ref{sec:counts}--\ref{sec:metals}, and the costs that follow
+from them, as upper bounds and as shapes, not as predictions.
 \end{caveat}
 
 %======================================================================
@@ -316,7 +327,7 @@ against $G$.}
 Of the selected stars, \fcDetected\ are detected, \fcNumax\ have $\numax$ measured and \fcDnu\ have $\Delta\nu$ resolved
 (Figure~\ref{fig:detection}). The fractions are nearly flat to $G\approx12$, where the per-transit error starts to rise
 above its bright-star floor, and fall past it. $\Delta\nu$ is out of reach for nearly all: with 70 sparse epochs the comb
-needs signal-to-noise near 3, which only the brightest, largest-amplitude stars reach.
+of modes needs a signal-to-noise near 3, which only the brightest, largest-amplitude stars reach.
 
 \subsection{How far past \emph{Kepler}}\label{sec:kepler}
 \begin{figure}[ht]
@@ -327,18 +338,18 @@ needs signal-to-noise near 3, which only the brightest, largest-amplitude stars 
 \label{fig:laws}
 \end{figure}
 Every star with a measured $\numax$ has $\numax<1\uHz$ (\fcBeyondKepler\,\% of them; Figure~\ref{fig:laws}), down to
-\fcNumaxMin\uHz: Gaia's sparse epochs reach the large amplitudes of the most luminous giants only, a decade below where
-the relations are taken as calibrated here. The paper is therefore a measurement of the scaling relations where they
-have been extrapolated, not a re-measurement where they are known; the anchor to \emph{Kepler} is the overlap near 1\uHz, whose
-extent (the luminous \emph{Kepler} giants' $\numax$) must be pinned down. Above the RGB tip, a share of the measured stars
-are AGB stars, whose relations may differ.
+\fcNumaxMin\uHz. Gaia's sparse epochs reach only the large amplitudes of the most luminous giants, a decade below where
+the relations are taken as calibrated. The paper is therefore a measurement of the scaling relations where they have
+been extrapolated, not a re-measurement where they are known; the anchor to \emph{Kepler} is the overlap near 1\uHz,
+whose extent (the luminous \emph{Kepler} giants' \numax) must be pinned down. Above the RGB tip, a share of the measured
+stars are AGB stars, whose relations may differ.
 
 \subsection{Leverage on metallicity}\label{sec:metals}
 The stars with a measured $\numax$ span $[{\rm Fe/H}]$ with a standard deviation of \fcFehSpread\,dex, from the thin disc
 (\fcNumaxThin) through the thick disc (\fcNumaxThick) to the halo (\fcNumaxHalo); \fcMetalPoor\ of them lie below
 $[{\rm Fe/H}]=-1$. A metallicity term in the relations, $10^{\gamma[{\rm Fe/H}]}$, is therefore constrained over two
-dex, provided each star's metallicity is measured: Gaia's own (noisy for most, better from the RVS spectra for the brighter
-stars, and from catalogues trained on the BP/RP spectra) enters the population fit with its error.
+dex, provided each star's metallicity is measured. Gaia measures it, noisily for most stars and better from its RVS
+spectra for the brighter ones (Section~\ref{sec:dr3metals}); each measurement enters the population fit with its error.
 
 %======================================================================
 \section{Compute}\label{sec:compute}
@@ -413,32 +424,187 @@ $10^8$ & \fcExactGpuBillion & \fcExactCpuBillion & \fcMlBillionLow & \fcMlBillio
 \end{tabular}
 \end{center}
 The network's training (\fcTrainGpu\ GPU-hours, and \fcTrainCpu\ CPU core-hours for simulating its training stars) is a
-fixed cost that
-dominates below about $10^6$ stars (Figure~\ref{fig:compute}).
+fixed cost that dominates below about $10^6$ stars (Figure~\ref{fig:compute}).
 
 \begin{takeaway}
-For our selection, a few million stars, the classical pipeline costs about \fcExactGpuTOne\ GPU-hours, some two weeks on
-forty of the cluster's GPUs, or \fcExactCpuTOne\ core-hours on its CPU nodes: within reach, and exact, but a large share
-of the cluster. The neural network is fifty to a hundred and forty times cheaper there, and its advantage grows towards
-$10^8$ stars (\fcExactGpuBillion\ against \fcMlBillionLow--\fcMlBillionHigh\ GPU-hours). The choice can therefore rest on
-accuracy and on the time to a result as much as on compute. A hybrid, the classical pipeline on the \fcNumax\ stars with
-a measured \numax\ and the network for all, would cost \fcHybridTOne\ GPU-hours, \fcHybridShare\,\% of the classical
-pipeline's total.
+For our selection, a few million stars by this model, the classical pipeline costs about \fcExactGpuTOne\ GPU-hours,
+some \fcExactDaysForty\ days on forty of the cluster's GPUs, or \fcExactCpuTOne\ core-hours on its CPU nodes: within
+reach, and exact, but a large share of the cluster. The neural network is \fcSpeedupLow\ to \fcSpeedupHigh\ times
+cheaper, and its advantage grows towards $10^8$ stars (\fcExactGpuBillion\ against \fcMlBillionLow--\fcMlBillionHigh\
+GPU-hours). A hybrid, the classical pipeline on the \fcNumax\ stars with a measured \numax\ and the network for all,
+would cost \fcHybridTOne\ GPU-hours, \fcHybridShare\,\% of the classical pipeline's total. If DR3 is right that the
+luminous giants are several times fewer, every classical cost shrinks in proportion, and the case for the classical
+pipeline, or the hybrid, strengthens.
 \end{takeaway}
 
 %======================================================================
-\section{What is assumed, and what DR3 will check}\label{sec:dr3}
+\section{What DR3 says}\label{sec:dr3says}
+The model rests on standard values and textbook evolution. Gaia DR3 measured the same stars, with parallaxes, so it can
+test the model directly: this section shows which stars DR3 sees, how the model compares, and the fit we are using to
+find out what in the model must change.
+
+\subsection{Which stars we are looking at}\label{sec:hr}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{ag01_dr3_hr.pdf}
+\caption{DR3's red stars with a good parallax in the Hertzsprung--Russell diagram: a random tenth (\ctxSample\ stars)
+of those with $G\in[6,14]$, $G_{BP}-G_{RP}>1$, parallax at least five times its error, RUWE $<1.4$ and $\MGp<1$. Each
+dot is a star, coloured by the density of stars around it (the densest drawn last). Left: the whole sky; right: away
+from the Galactic plane, $|b|\ge20^\circ$, where dust is slight.}
+\label{fig:hr}
+\end{figure}
+Figure~\ref{fig:hr} places DR3's red stars with good parallaxes in the Hertzsprung--Russell diagram: colour across,
+absolute magnitude up. The cuts (a colour redder than 1 and $\MGp<1$) leave out the main sequence entirely, whose red
+stars are dwarfs fainter than $M_G\approx5$; everything here is a giant. Reading from the bottom:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The red clump}, the dense knot at $\MGp\approx0.5$ and colour 1.1--1.4: giants burning helium in their
+  cores, which all sit at nearly the same luminosity. It is the most populated phase, and below our range.
+\item \textbf{The red giant branch} climbs out of it towards brighter magnitudes and redder colours: giants burning
+  hydrogen in a shell around an inert helium core, cooling and brightening as the core grows (Eq.~\ref{eq:dtdlogl}).
+  It thins out quickly as it climbs.
+\item \textbf{The RGB tip}, where the branch ends: here helium ignites in the core. In DR3 the counts drop most steeply
+  near $\MGp\approx-3$ to $-3.8$ (the band; the drop moves with colour, and with a tenth of the stars it is only
+  roughly located). The model puts it at $M_G\approx\fcMgTip$.
+\item \textbf{Above the tip}, only AGB stars: giants burning both hydrogen and helium in shells, climbing a second time.
+  They are few.
+\item \textbf{The M giants}, the spray of very red stars ($G_{BP}-G_{RP}$ from 2.5 to 5) away from the plane: the coolest
+  giants, below about 3600\,K, on the upper RGB and the AGB, many of them semi-regular or Mira variables. Their light
+  peaks in the infrared, so although luminous they sit at modest $\MGp$.
+\item \textbf{Dust}, in the whole-sky panel: in the plane, dust makes every star redder and fainter, along the arrow, and
+  smears the branch into a broad band toward the lower right.
+\end{itemize}
+\textbf{Our selection} is the upper part of this diagram: luminosities $\log L\ge2.5$, which the model maps to
+$\MGp\lesssim\fcMgLow$ (Section~\ref{sec:model}), up past the tip. These are the upper RGB and the AGB, well above the red
+clump, together with the warmer of the M giants (the domain stops at 3300\,K).
+
+\subsection{The textbook model against DR3}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{af01_dr3_counts.pdf}
+\caption{DR3 (red) against the textbook model (blue). Left: giants brighter than $\MGp=-1.5$ by apparent magnitude (the
+model is drawn only to $G=13$). Right: all of DR3's giants between $G=8$ and 13 by absolute magnitude; the model holds
+only $\log L\ge2.5$, so its counts fall away fainter than $\MGp\approx-1$.}
+\label{fig:dr3counts}
+\end{figure}
+The model is put through DR3's cuts: each drawn giant gets its observed colour, its \MGp, and DR3's parallax error, and
+is kept if DR3 would have kept it. Figure~\ref{fig:dr3counts} compares the two. Between $G=8$ and 13 DR3 holds
+\drCmpWindow\ giants with good parallaxes, \drCmpLuminous\ of them brighter than $\MGp=-1.5$: \drCmpRatioLuminous\ of
+the model's number. The shortfall grows with luminosity, and it is there even within 2\,kpc and away from the plane,
+where distances are excellent and dust is slight (Figure~\ref{fig:calibration}, dashed): the cause is not dust alone, and
+the astrometric cut removes too few stars to explain it.
+
+Three of the model's pieces could produce it, and the counts by magnitude alone cannot tell them apart:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{The counts} follow from the local stellar densities, the star formation histories and the AGB's weight;
-  their slope with $G$ from the luminosity function (Eq.~\ref{eq:dtdlogl}) and the dust. DR3's giants, selected by
-  parallax and colour and counted by $G$, by luminosity and on either side of the RGB tip, calibrate them, and say
-  whether the bulge matters at $G\le13$.
+\item \textbf{the temperatures} (Eq.~\ref{eq:teff}): if real giants are cooler at a given luminosity, their bolometric
+  corrections are larger and they look fainter in $G$, so fewer reach bright \MGp. DR3's luminous giants are indeed much
+  redder than the model's: away from the plane, where dust hardly reddens, the model's sit at colours 1.5--2.2 while DR3's
+  spread to 3 and beyond;
+\item \textbf{the AGB above the tip}: in DR3 the counts fall by more than an order of magnitude across the tip, in the
+  model by a factor of a few, because the model's AGB carries half the RGB's time per decade;
+\item \textbf{the luminosity function} (Eq.~\ref{eq:dtdlogl}): the time spent per decade of luminosity, if giants climb
+  faster or leave the branch earlier than the core-mass relation says.
+\end{itemize}
+
+\subsection{The fit, step by step}\label{sec:fit}
+To find out which of these pieces must change, and by how much, we fit the model to DR3's counts in colour and absolute
+magnitude together. Colour is what separates the explanations: cooler temperatures move stars redder \emph{and} fainter,
+a thinner AGB or a steeper luminosity function only removes stars.
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+\item \textbf{The data.} DR3's counts in cells of colour (0.25\,mag wide, from 1.0 to 2.5) and \MGp\ (0.5\,mag, from
+  $-4.5$ to $-1.5$), in two samples chosen for what each constrains:
+  \begin{itemize}[leftmargin=*, itemsep=1pt]
+  \item \emph{within 2\,kpc and $|b|\ge20^\circ$}: excellent parallaxes and little dust, so the stars' intrinsic
+    colours and luminosities, that is the temperatures, the AGB and the luminosity function;
+  \item \emph{at $|b|<10^\circ$ with $G\in[8,13]$}: the stars our selection will hold, seen through the plane's dust,
+    so the dust.
+  \end{itemize}
+\item \textbf{The model, observed as DR3 observes.} For each drawn giant, the temperature from Eq.~\eqref{eq:teff} with
+  trial values of $T_3$ and $s$; its $M_G$ from the bolometric correction; its $G$ from the distance and the dust,
+  with a trial $a_V$; its intrinsic colour from its temperature, surface gravity and metallicity by the relation of
+  Casagrande et al.\ (2021) for giants, plus the dust's reddening $E(G_{BP}-G_{RP})=0.42\,A_V$; and its \MGp\ from its
+  $G$ and parallax. It is kept if it passes DR3's cuts, and counted in its cell with its weight (the number of real stars
+  it stands for), so the model's count in cell $i$ is $m_i=\sum_{k\in i}w_k$.
+\item \textbf{The comparison.} Counts are Poisson, so the mismatch is measured by the Poisson deviance,
+  \begin{equation}
+  D=2\sum_i\Bigl[m_i-d_i+d_i\ln\frac{d_i}{m_i}\Bigr],
+  \end{equation}
+  over the cells of both samples, $d_i$ being DR3's count: zero for a perfect match, and growing as $(d_i-m_i)^2/m_i$
+  for small mismatches, like a $\chi^2$.
+\item \textbf{The parameters.} Five, on a grid: the temperature at $\log L=3$, $T_3$, and the slope $s$ (they move stars
+  in colour and in \MGp); the dust $a_V$ (it moves stars redder and fainter); the AGB's weight $a_{\rm AGB}$ and a
+  steepening of the luminosity function, a factor $10^{-\kappa\,\max(0,\,\log L-3)}$ on Eq.~\eqref{eq:dtdlogl} (they only
+  change how many stars there are). The model is drawn once; the first three re-observe its stars, the last two reweight
+  them, so each trial costs a fraction of a second.
+\item \textbf{What is left out.} No published colour relation or bolometric correction covers giants cooler than about
+  3600\,K (colours redder than 2.55; Casagrande et al.\ 2021, Andrae et al.\ 2018). Rather than extrapolate, the fit
+  leaves out the cells redder than 2.5, in DR3 and in the model alike. The M giants are therefore not part of the fit.
+\end{enumerate}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{af02_dr3_calibration.pdf}
+\caption{The fit so far: DR3 (red), the textbook model (dashed) and the best fit on the grid (green), summed over
+colour (top, against \MGp) and over \MGp\ (bottom, against colour). Left: within 2\,kpc, away from the plane; right: in
+the plane, in our magnitude range.}
+\label{fig:calibration}
+\end{figure}
+\paragraph{Where it stands.} The model's parallaxes now carry DR3's errors and zero-point offset, so that the cuts and
+\MGp\ treat model and data alike. The deviance falls from \drFitDevStart\ for the textbook model to \drFitDev\ at the best
+point of the grid (Figure~\ref{fig:calibration}): a giant branch much cooler than the textbook's, $T_3=\drFitTeff$\,K with
+slope $s=\drFitSlope$; an AGB weight of \drFitAgb, far below the textbook's $\tfrac12$; dust $a_V=\drFitDust$\,mag/kpc;
+and a steepening $\kappa=\drFitKappa$, though any $\kappa$ from about 0.75 to 2.5 does nearly as well, and none at all
+gives \drFitDevFlat. What the fit says firmly:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the textbook model is far off, with a deviance more than ten times the best;
+\item the AGB above the tip is much thinner than the textbook weight;
+\item the giant branch is cooler than assumed, by several hundred kelvin.
+\end{itemize}
+What it cannot say is whether the luminosity function is steeper than the textbook's: the data barely constrain
+$\kappa$. And the best fit fails at the bright end: within 2\,kpc and still more in the plane, DR3 holds several to many
+times more giants brighter than $\MGp=-3$ than the fit gives. The fit cools the giant branch to match DR3's colours, and
+cooling pushes luminous giants faint.
+
+The tension points at the model's giant branch, a single temperature track per luminosity with 0.02\,dex of scatter and a
+weak dependence on metallicity (Eq.~\ref{eq:teff}). DR3's giants at a given \MGp\ span a wide range of colour, which a
+single track cannot reproduce while also putting enough stars at the top. The next step is therefore to replace the
+textbook laws, the temperatures and the luminosity function together, by stellar-evolution isochrones, which give each
+giant's temperature from its mass, age and metallicity, and the time it spends at each luminosity; and to extend the
+colour relation and the bolometric correction to the M giants, so that the fit can use them.
+
+\subsection{Metallicities and components}\label{sec:dr3metals}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{ag03_dr3_components.pdf}
+\caption{DR3's luminous giants ($\MGp<0$) within 2\,kpc. Left: how they move, the speed along the Galaxy's rotation
+against the rest (a Toomre diagram), labelled thin disc, thick disc and halo by the dashed circles. Middle: their
+composition, $[\alpha/{\rm Fe}]$ against $[{\rm M/H}]$ from the RVS spectra. Right: the metallicity of each component.}
+\label{fig:components}
+\end{figure}
+Position alone cannot say which component a star belongs to: near the Sun the thin disc, the thick disc and the halo
+overlap. What separates them is how stars move and what they are made of. A star's velocity relative to the circular
+rotation at its position labels it thin disc (within 70\,km/s), thick disc (70 to 180) or halo (faster). Within 2\,kpc,
+where parallaxes give velocities good enough for this, DR3's luminous giants are \ctxShareThin\,\% thin disc,
+\ctxShareThick\,\% thick disc and \ctxShareHalo\,\% halo (Figure~\ref{fig:components}). Their composition agrees: the
+thick disc is poorer in metals ($[{\rm M/H}]=\ctxMedianMhThick$ in the median, against \ctxMedianMhThin\ for the thin
+disc) and richer in $\alpha$-elements. Gaia measures metallicities from its RVS spectra for the brighter giants, \ctxGiantsSpec\
+of DR3's \ctxGiants\ luminous giants in our sample after quality cuts, which drop the coolest giants; and from its BP/RP
+spectra for more of them, but with large errors and biases for cool giants. For the paper's metallicity term this means
+the RVS metallicities can anchor it over the disc's range, while the metal-poor end rests on few stars.
+
+%======================================================================
+\section{What is assumed, and what remains to check}\label{sec:dr3}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The counts.} DR3 shows the textbook model overpredicts the luminous giants. The fit in colour and
+  magnitude (Section~\ref{sec:fit}) finds a cooler giant branch and a thinner AGB, but its single temperature track
+  cannot match DR3's colours and its brightest giants at once: the model's giant branch and luminosity function are to
+  be replaced by stellar-evolution isochrones, and the fit's result then replaces the textbook values here.
+\item \textbf{The coolest giants.} No colour relation or bolometric correction covers giants below about 3600\,K; they are
+  numerous in DR3 and partly inside our selection.
 \item \textbf{The laws below 1\uHz} are extrapolations: the overlap with the luminous \emph{Kepler} giants fixes where
   the anchor is; DR3's long-period variables show what Gaia's epochs actually measure there.
 \item \textbf{The detection thresholds} are provisional: the network's validation on simulated stars replaces them with
   measured ones.
-\item \textbf{Metallicity}: the precision of Gaia's metallicities for the selected stars, from DR3's catalogues.
+\item \textbf{Metallicity}: the model's metallicities per component against those DR3 measures for the same giants.
 \end{itemize}
-The next step is the DR3 query.
 
 \end{document}
