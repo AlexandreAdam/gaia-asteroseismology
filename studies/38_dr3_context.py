@@ -17,10 +17,13 @@ use its luminous part, M_G' < 0.
 
 **Which component a star belongs to.** Position alone does not tell: the thin disc, the thick disc and the halo overlap
 everywhere near the Sun, and the forecast's model only gives each a density. What separates them is how stars move and
-what they are made of. Kinematics: a star's velocity relative to circular rotation at its position, with U toward the
-Galactic centre, V along rotation, W toward the north pole; the thin disc moves within ~70 km/s of circular rotation,
-the thick disc lags by 70–180 km/s, halo stars move faster (Toomre diagram; Bensby et al. 2003, 2014, as simple cuts on
-the peculiar speed |(U, V, W)|). Chemistry: at a given [M/H] the thick disc is richer in α-elements ([α/Fe] ≈ 0.2–0.3
+what they are made of. Kinematics: a star's velocity in Galactocentric cylindrical components at its own position,
+v_R (radial, outward), v_φ (along rotation), v_z (toward the north pole), relative to circular rotation
+(v_φ − V_c); the thin disc moves within ~70 km/s of circular rotation, the thick disc lags by 70–180 km/s, halo stars
+move faster (Toomre diagram; Bensby et al. 2003, 2014, as simple cuts on the peculiar speed
+|(v_R, v_φ − V_c, v_z)|). Cylindrical, not the heliocentric Cartesian (U, V, W): for giants kpc away the directions
+of rotation and of the Galactic centre turn, and fixed Cartesian axes would mix rotation into the radial component
+and read the turn as a lag. Chemistry: at a given [M/H] the thick disc is richer in α-elements ([α/Fe] ≈ 0.2–0.3
 against ≈ 0 for the thin disc). Both are shown; the kinematic cut labels the stars,
 within 2 kpc only: at ϖ/σ_ϖ = 5 a distance error of 20 % turns a distant star's reflex of the Sun's motion into tens of
 km/s of spurious velocity (the halo's share grows from 0 within 1 kpc to 17 % at 4–8 kpc, which no real halo does).
@@ -146,11 +149,11 @@ def fetch():
 
 
 def velocities(d):
-    """(U, V, W) relative to circular rotation at each star's own position [km/s]: U toward the Galactic centre, V
-    along rotation, W toward the north pole. Galactocentric frame: astropy's defaults (R₀ = 8.122 kpc, the Sun's
+    """Galactocentric cylindrical velocity (v_R, v_φ − V_c, v_z) at each star's own position [km/s]: v_R radial
+    (outward), v_φ along rotation, v_z toward the north pole. Galactocentric frame: astropy's defaults (R₀ = 8.122 kpc, the Sun's
     velocity from GRAVITY and the proper motion of Sgr A*); flat rotation curve V_c = 229 km/s (Eilers et al. 2019).
-    For a star at the Sun this is the usual heliocentric (U, V, W) relative to the LSR; for giants kpc away the local
-    direction of rotation turns, and the heliocentric version would mistake that turn for a lag."""
+    For a star at the Sun this is the usual (−U, V, W) relative to the LSR; for giants kpc away the local direction
+    of rotation turns, and fixed Cartesian axes would mistake that turn for a lag."""
     import astropy.units as u
     from astropy.coordinates import ICRS, Galactocentric, SkyCoord
     c = SkyCoord(ra=d["ra"] * u.deg, dec=d["dec"] * u.deg, distance=(1.0 / d["parallax"]) * u.kpc,
@@ -160,12 +163,12 @@ def velocities(d):
     vx, vy, vz = (c.velocity.d_x.to(u.km / u.s).value, c.velocity.d_y.to(u.km / u.s).value,
                   c.velocity.d_z.to(u.km / u.s).value)
     r = np.hypot(x, y)
-    return np.array([-(x * vx + y * vy) / r, (y * vx - x * vy) / r - V_CIRCULAR, vz])
+    return np.array([(x * vx + y * vy) / r, (y * vx - x * vy) / r - V_CIRCULAR, vz])
 
 
-def classify(uvw):
+def classify(v):
     """Each star's component from its peculiar speed (module docstring)."""
-    speed = np.sqrt(np.sum(uvw**2, axis=0))
+    speed = np.sqrt(np.sum(v**2, axis=0))
     return np.select([speed < THIN_MAX, speed < THICK_MAX], [0, 1], 2)
 
 
@@ -273,24 +276,24 @@ def figure_metallicity(g, comp, spec):
         plt.close(fig)
 
         fig, axes = plt.subplots(1, 3, figsize=(21, 6.5))
-        uvw = velocities(g)
+        v = velocities(g)
         has_rv = np.isfinite(g["radial_velocity"])
         colors = [support.COLORS[0], support.COLORS[1], support.COLORS[3]]
         for k, name in enumerate(COMPONENTS):
             sel = has_rv & (comp == k)
-            axes[0].scatter(uvw[1][sel], np.hypot(uvw[0][sel], uvw[2][sel]), s=1, alpha=0.2, color=colors[k],
+            axes[0].scatter(v[1][sel], np.hypot(v[0][sel], v[2][sel]), s=6, alpha=0.3, color=colors[k],
                             rasterized=True)
             axes[0].scatter([], [], s=60, color=colors[k], label=name)
         t = np.linspace(0, np.pi, 200)
         for r in (THIN_MAX, THICK_MAX):
             axes[0].plot(r * np.cos(t), r * np.sin(t), color="k", lw=1.5, ls="--")
-        axes[0].set(xlim=(-400, 150), ylim=(0, 400), aspect="equal", xlabel=r"$V$ [km/s]",
-                    ylabel=r"$\sqrt{U^2 + W^2}$ [km/s]", title="how they move")
+        axes[0].set(xlim=(-400, 150), ylim=(0, 400), aspect="equal", xlabel=r"$v_\phi - V_c$ [km/s]",
+                    ylabel=r"$\sqrt{v_R^2 + v_z^2}$ [km/s]", title="Toomre diagram")
         axes[0].legend(frameon=False, loc="upper left", markerscale=1)
         ok = spec & has_rv & np.isfinite(g["alphafe_gspspec"])
         for k in range(3):
             sel = ok & (comp == k)
-            axes[1].scatter(g["mh_gspspec"][sel], g["alphafe_gspspec"][sel], s=1, alpha=0.2, color=colors[k],
+            axes[1].scatter(g["mh_gspspec"][sel], g["alphafe_gspspec"][sel], s=6, alpha=0.3, color=colors[k],
                             rasterized=True)
         axes[1].set(xlim=(-2.5, 0.7), ylim=(-0.3, 0.7), xlabel="[M/H]", ylabel=r"[$\alpha$/Fe]",
                     title="what they are made of")
