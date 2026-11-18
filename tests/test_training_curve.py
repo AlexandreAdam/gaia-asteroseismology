@@ -61,6 +61,8 @@ def test_bundle():
     assert b["stars"]["slurm"]["array"] == "0-23" and b["stars"]["slurm"]["cpus_per_task"] == 1
     assert b["stars"]["script_args"]["solvers"].startswith("rk4:512")
     assert b["stars"]["script_args"]["edges"] == "soft" and b["stars"]["script_args"]["colour_from_teff"] is True
+    assert b["train-wide"]["script_args"]["encoder_width"] == 256 and b["train-wide"]["slurm"]["time"] == "24:00:00"
+    assert b["stars-wide"]["script_args"]["model_stage"] == "train-wide" and len(b) == 6
 
 
 @pytest.mark.slow
@@ -75,12 +77,14 @@ def test_local_run_end_to_end(tmp_path, capsys, monkeypatch):
     for stage in run.stages:
         for i in range(stage.count):
             run_index(run, stage.name, i, out)
-    rows, cur = study.figures(out / "summary", write_numbers=False)
+    rows, cur, cur_w = study.figures(out / "summary", write_numbers=False)
     assert 1 <= len(rows) <= 2 and list(cur["steps"]) == [4, 8]
     assert cur["efficiency"].shape == (2, 2) and np.all(cur["path_error"][:, 0] == 0)     # the reference vs itself
     assert rows[0]["head_phi"].shape == (2, 2, 64, 5)
-    assert "tcStars" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "tcStars" in printed and "tcWideDensityPaired" in printed and cur_w["efficiency"].shape == (2, 2)
     assert (tmp_path / "root" / "figures" / "ah01_training_curve.pdf").exists()
+    assert (tmp_path / "root" / "figures" / "ah03_encoder_width.pdf").exists()
 
 
 def test_the_loss_at_one_noise_level_draws_every_point_there():

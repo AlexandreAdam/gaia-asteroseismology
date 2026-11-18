@@ -11,8 +11,12 @@ the head's measures fall over a long one, and where they end.
 v0 (run on the laptop, A32) took study 32's five checkpoints (1–5 × 10⁴ steps). v1 trains E4's configuration (the
 default training configuration, the soft prior and the colour from T_eff, the straight path, T1's domain, the
 one-mode slice) to 5 × 10⁵ steps, and diagnoses it at six checkpoints, 0.25, 0.5, 1, 2, 3.5 and 5 × 10⁵ steps (the
-weights' power-law average: each checkpoint a model in its own right). It doubles as E4's first training. For 24
-detected stars of the validation split, drawn as the head is trained:
+weights' power-law average: each checkpoint a model in its own right). It doubles as E4's first training. Beside it,
+one arm ablates the **encoder's capacity**: the same model and training with the encoder twice as wide (256 against
+128, 3.3 M parameters against 0.84 M; the head, 4.9 M, unchanged). A summary that loses information makes the head too
+broad but centred and calibrated, as study 35 saw, and longer training cannot tell that from a head still learning;
+only a larger encoder under the same training can. For 24 detected stars of the validation split, drawn as the head
+is trained (the same stars for both arms):
 
 * **the exact posterior**, once per star, by the ensemble on the exact likelihood with the heavy-tailed (Cauchy)
   outlier component (``amortized.exact.OUTLIER_DOF``), 32 walkers × 1000 steps (200 discarded), thinned to its
@@ -26,19 +30,22 @@ detected stars of the validation split, drawn as the head is trained:
   stars from the truths alone (2/3 for a calibrated head; ``validation.distribution_tests``); each solver's error
   against the reference; and, from the training, the validation loss at six fixed noise levels.
 
-On the cluster:
+On the cluster, for each arm (the wide encoder's stages suffixed "-wide"):
 
   train     one task (``train-posterior``): E4's configuration, 5 × 10⁵ steps (about 0.055 s a step with the
             loader keeping up: ~8 h), checkpoints every 2.5 × 10⁴ steps with the validation loss overall and at six
             noise levels, the post-hoc snapshots; library and validation set from m10-heldout-v1. 1 A100, 12 loader
             workers on 13 CPUs, 24 GB, 12 h (the training stops at 11 h 20 min and is resumed by ``resubmit`` if it
             must). Writes model_00/ (~20 checkpoints and ~80 snapshots of ~23 MB: ~2.5 GB) and model_00.eqx.
+            The wide encoder's step is about three times longer (the encoder dominates a step's FLOPs: ~0.15 s,
+            ~21 h): 24 h asked, stopping itself at 23 h 20 min.
   stars     one array of 24 tasks (``checkpoint-weights``), after train: index k takes detected star k, its exact
             chain and the six checkpoints under the three solvers. 1 A100, 1 CPU, 16 GB, 2 h (~40 min). Writes
             star_<k>.npz (~0.5 MB).
   summary   the 24 files into stars.npz (``detected-weights-summary``): what is fetched, with model_00/validation.json.
 
-Figure ah01 and the numbers ``tc…``.
+Figures ah01 (the default arm under the three solvers), ah02 (its loss per noise level), ah03 (the two
+encoders at the reference solver) and the numbers ``tc…`` (``tcWide…`` for the wide encoder).
 
 Usage (Alexandre submits; needs m10-heldout-v1 on ceph, drawn from the soft prior):
 
@@ -71,12 +78,16 @@ TINY_TRAIN = {"source_run": "", "library_stage": "", "validation_stage": "", "st
 STARS = {"source_run": NAME, "model_stage": "train", "model_index": 0, "at_steps": AT_STEPS, "solvers": SOLVERS,
          "n_stars": N_STARS, "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 1000, "n_burn": 200,
          "n_refs": 32, "edges": "soft", "colour_from_teff": True}
+WIDE = {"encoder_width": 256}                # the encoder's capacity arm (heads 4: 64 per head)
+TINY_WIDE = {"encoder_width": 32}
+ARMS = ("", "-wide")
 TINY_STARS = {**STARS, "at_steps": "4,8", "solvers": "rk4:8,heun:4", "n_stars": 2, "n_candidates": 120,
               "n_positions": 200, "n_head": 64, "n_walkers": 8, "n_steps": 40, "n_burn": 10, "n_refs": 8}
 # Training: 0.054–0.061 s a step in study 32 (the loader keeping up with 12 workers): 5 × 10⁵ steps in ~8 h, the
 # checkpoints' validation passes a few minutes more; 12 h asked, the training stopping itself at 680 min.
 TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 13, "mem": "24G",
              "time": "12:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+TRAIN_WIDE_GPU = {**TRAIN_GPU, "time": "24:00:00"}
 # A star: the exact chain (32 walkers × 1000 steps, ~25 min) and six checkpoints × three solvers of 256 draws and
 # densities (RK4 at 512 steps the costliest, ~1 min a checkpoint): ~40 min; 2 h is the cap. One CPU.
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",
@@ -88,14 +99,22 @@ DELTA_PASS = 7.5           # the likelihood's own test: χ²₅'s 99th percentil
 
 def run(local: bool = False) -> Run:
     train, stars = (TINY_TRAIN, TINY_STARS) if local else (TRAIN, STARS)
-    return Run(NAME, (
-        Stage("train", "train-posterior", train, resources={} if local else TRAIN_GPU),
-        Stage("stars", "checkpoint-weights", stars, count=stars["n_stars"], resources={} if local else GPU,
-              depends_on=("train",)),
-        Stage("summary", "detected-weights-summary", {"stars_stage": "stars", "n_stars": stars["n_stars"],
-                                                      "copy": "train/model_00/validation.json"},
-              resources={} if local else SUMMARY, depends_on=("stars",)),
-    ), description="Study 39: E4's head trained to 5e5 steps, detected stars against six checkpoints, three solvers")
+    stages = []
+    for arm in ARMS:
+        opts = {**train, **(TINY_WIDE if local else WIDE)} if arm else train
+        if arm and not local:
+            opts["max_minutes"] = 1400.0
+        res = {} if local else (TRAIN_WIDE_GPU if arm else TRAIN_GPU)
+        stages += [
+            Stage(f"train{arm}", "train-posterior", opts, resources=res),
+            Stage(f"stars{arm}", "checkpoint-weights", {**stars, "model_stage": f"train{arm}"}, count=stars["n_stars"],
+                  resources={} if local else GPU, depends_on=(f"train{arm}",)),
+            Stage(f"summary{arm}", "detected-weights-summary",
+                  {"stars_stage": f"stars{arm}", "n_stars": stars["n_stars"],
+                   "copy": f"train{arm}/model_00/validation.json"},
+                  resources={} if local else SUMMARY, depends_on=(f"stars{arm}",))]
+    return Run(NAME, tuple(stages), description="Study 39: E4's head trained to 5e5 steps, and with an encoder twice "
+               "as wide; detected stars against six checkpoints, three solvers")
 
 
 def load(summary_dir) -> list[dict]:
@@ -171,6 +190,43 @@ def numbers(rows, cur) -> dict:
             "tcLogqErrorCheap": f"{cur['logq_error'][last, -1]:.1f}"}
 
 
+def numbers_wide(rows, cur, rows_w, cur_w) -> dict:
+    """The wide encoder at the reference solver, and paired with the default arm star by star at the last checkpoint."""
+    keep = resolvable(rows) & resolvable(rows_w)
+    dens = np.array([r["density_error"][-1, 0] for r in rows])[keep]
+    dens_w = np.array([r["density_error"][-1, 0] for r in rows_w])[keep]
+    return {"tcWideRatioLast": f"{cur_w['width_ratio'][-1, 0]:.2f}",
+            "tcWideDensityLast": f"{cur_w['density_error'][-1, 0]:.0f}",
+            "tcWideEffLast": f"{cur_w['efficiency'][-1, 0]:.3f}", "tcWideChiLast": f"{cur_w['pqm_chi2'][-1, 0]:.0f}",
+            "tcWideMiraLast": f"{cur_w['mira'][-1, 0]:.3f}",
+            "tcWideDensityPaired": f"{np.median(dens_w / dens):.2f}" if keep.any() else "nan",
+            "tcWideBetter": f"{100 * np.mean(dens_w < dens):.0f}" if keep.any() else "nan"}
+
+
+PANELS = (("width_ratio", "head width / exact", 1.0), ("density_error", "density error [nats]", 0.0),
+          ("efficiency", "importance efficiency", 1.0), ("pqm_chi2", r"PQMass $\chi^2$", 31.0), ("mira", "MIRA score", None))
+BIG_STYLE = {"font.size": 18, "axes.labelsize": 20, "xtick.labelsize": 16, "ytick.labelsize": 16, "legend.fontsize": 15}
+
+
+def figure_arms(cur, cur_w, support):
+    """The two encoders at the reference solver, the measures against the training step."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.validation.distribution_tests import mira_expected
+    with plt.rc_context(BIG_STYLE):
+        fig, axes = plt.subplots(1, len(PANELS), figsize=(5.2 * len(PANELS), 5))
+        for ax, (key, label, target) in zip(axes, PANELS):
+            for c, (k, name) in enumerate(((cur, "encoder 128"), (cur_w, "encoder 256"))):
+                ax.plot(k["steps"] / 1e4, k[key][:, 0], marker="o", lw=3, color=support.COLORS[c], label=name)
+            ax.axhline(mira_expected(256) if target is None else target, color="k", lw=1.5, ls=":")
+            ax.set(xlabel=r"training steps [$10^4$]", ylabel=label, xscale="log")
+        axes[2].set_yscale("log")
+        axes[0].legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "ah03_encoder_width.pdf")
+        plt.close(fig)
+
+
 def figure(cur, support):
     import matplotlib.pyplot as plt
 
@@ -222,6 +278,9 @@ def figure_noise(history, support):
 def figures(summary_dir, write_numbers: bool = True):
     import json
     rows = load(summary_dir)
+    wide_dir = Path(summary_dir).parent / "summary-wide"
+    rows_w = load(wide_dir) if (wide_dir / "stars.npz").exists() else None
+    cur_w = curves(rows_w) if rows_w else None
     record = Path(summary_dir) / "validation.json"
     history = json.loads(record.read_text()) if record.exists() else []
     cur = curves(rows)
@@ -231,6 +290,8 @@ def figures(summary_dir, write_numbers: bool = True):
             f"eff {cur['efficiency'][c, s]:.3f} χ² {cur['pqm_chi2'][c, s]:.0f} mira {cur['mira'][c, s]:.3f}"
             for s, name in enumerate(cur["solvers"])))
     num = numbers(rows, cur)
+    if cur_w is not None:
+        num.update(numbers_wide(rows, cur, rows_w, cur_w))
     for k, v in num.items():
         print(f"{k:20s} {v}")
     support = study_support()
@@ -238,9 +299,11 @@ def figures(summary_dir, write_numbers: bool = True):
         support.apply_style()
         figure(cur, support)
         figure_noise(history, support)
+        if cur_w is not None:
+            figure_arms(cur, cur_w, support)
         if write_numbers:
             support.replace_numbers("tc", num)
-    return rows, cur
+    return rows, cur, cur_w
 
 
 if __name__ == "__main__":

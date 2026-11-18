@@ -621,7 +621,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     3.5 and 5 × 10⁵ steps, 24 detected stars drawn as it is trained against their exact posteriors (Cauchy outliers,
     1000 steps, thinned to the autocorrelation time) under three solvers (RK4 512 the reference, RK4 128, Heun 32; same
     noise): study 35's measures plus PQMass and MIRA (`validation.distribution_tests`; task `checkpoint-weights`). v0, study
-    32's five checkpoints (1–5 × 10⁴), run on the laptop. Then **study 40, the capacity sweep**, sized by v1's curve (three
+    32's five checkpoints (1–5 × 10⁴), run on the laptop. Beside it, the **encoder's capacity**: the same with the encoder twice as
+    wide (256: 3.3 M parameters against 0.84 M; the head 4.9 M), since a lossy summary makes the head broad but centred,
+    which training cannot fix (~21 h of training). Then **study 40, the capacity sweep**, sized by v1's curve (three
     sizes around it, each to 5 × 10⁵ steps; the head dominates inference: 15 GFLOP a draw at RK4 128 for the default
     against 0.5 GFLOP a star for the encoder), efficiency, PQMass and MIRA against capacity, GFLOP and training step,
     always against the reference solver.
@@ -965,7 +967,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Study 35 read (A29, T1.3d): the exact likelihood is the simulator's for 23 of 24 detected stars (Δ median 2.3, as χ²₅/2), one bright star fails badly; 25 % of detected stars have ν_c narrower than the head resolves (offsets of hundreds of widths; to the exact tier); the rest centred but ×1.6 too broad, density off by ~30 nats, efficiency 0.04 (E4 re-measures). The drift study's numbers, deleted by study 37's first version (its prefix `dr` caught `drift`), restored. The forecast on MIST isochrones (d30124c) | (this commit) |
 | 2026-11-18 | T1.3e: the exact likelihood's outlier component heavy-tailed (Student-t, a Cauchy in the reference likelihood), after study 35's failing star (a foreign BP transit at 58 × the flux; Δ 5 × 10⁴ → 1.9); study 35's `--outlier-star`, numbers `heavy…`; A29, model book B3 and B4 (B3's claim that a broad Gaussian bounds a row's pull logarithmically corrected) | (this commit) |
 | 2026-11-18 | T1.3f built: study 39 (A32), the head along its training run, every checkpoint under three solvers against a fine reference, with PQMass and MIRA (`validation.distribution_tests`, tested on known cases; task `checkpoint-weights`, `detected_weights.diagnose` split into reusable pieces, study 35 unchanged); run `training-curve-v0` to submit. T1.2's super-Gaussian prior ticked (built 2026-11-17). Study 40 (capacity sweep) planned | 7fa1db4 |
-| 2026-11-18 | T1.3f, study 39 v1 (decided: heads train to 5 × 10⁵ steps however flat the loss): E4's configuration trained to 5 × 10⁵ steps and diagnosed at six log-spaced checkpoints (the diagnostic's stars drawn as the head is trained: soft prior, colour from T_eff; checkpoints chosen by step); the validation loss also at six fixed noise levels (`score_matching_loss(..., log_snr)`, `validation.json`'s `validation_by_noise`, figure ah02); `train-posterior`'s default 5 × 10⁵ steps; model book Table B11. v0 (study 32's checkpoints) run on the laptop | (this commit) |
+| 2026-11-18 | T1.3f, study 39 v1 (decided: heads train to 5 × 10⁵ steps however flat the loss): E4's configuration trained to 5 × 10⁵ steps and diagnosed at six log-spaced checkpoints (the diagnostic's stars drawn as the head is trained: soft prior, colour from T_eff; checkpoints chosen by step); the validation loss also at six fixed noise levels (`score_matching_loss(..., log_snr)`, `validation.json`'s `validation_by_noise`, figure ah02); `train-posterior`'s default 5 × 10⁵ steps; model book Table B11. v0 (study 32's checkpoints) run on the laptop | 056a74f |
+| 2026-11-18 | T1.3f: study 39 v1 gains the encoder's capacity arm (width 256, 3.3 M parameters against 0.84 M, the head unchanged; stages `*-wide`, 24 h training; figure ah03, numbers `tcWide…`, paired star by star) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

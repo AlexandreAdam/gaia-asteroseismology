@@ -49,6 +49,17 @@ it at 0.25, 0.5, 1, 2, 3.5 and $5\times10^5$ steps, its 24 stars drawn as it is 
 training. The training also records its validation loss at six fixed noise levels, evenly spaced in $\lambda$
 (Figure ah02), so that the low noise levels' progress is seen where the averaged loss hides it.
 
+\paragraph{The encoder's capacity.} v1 has a second arm, the same model and training with the encoder twice as wide.
+The encoder is the smaller part (width 128, depth 4: 0.84\,M parameters, against the head's 4.9\,M), yet it does the
+harder job, condensing some two hundred irregular epochs in three bands into 128 numbers, and the head can be no sharper
+than that summary. A summary that loses information makes the head too broad but centred and calibrated: what study 35
+saw, and what longer training cannot tell apart from a head still learning. The arm with an encoder of width 256 (3.3\,M
+parameters; the head unchanged) can: if its widths and density error are clearly better at equal steps, star by star
+on the same stars, the encoder is the bottleneck and grows before E4; if not, E4 keeps the cheaper one. Its step is
+about three times longer (the encoder holds most of a step's operations), about 21 hours for $5\times10^5$ steps, while
+at inference it costs little (1.65 against 0.47\,GFLOP a star, once, against 15\,GFLOP for each draw of the head).
+Deeper encoders and a wider summary are held back, a second step if this one helps (Figure ah03).
+
 \paragraph{The reading.} Not ``flat loss, hence capacity''. The averaged loss is dominated by high noise and by faint
 stars, whose posterior is the prior; the low noise levels, which the detected stars' narrow posteriors need, are
 learned last and barely move it. Study 32's validation loss was flat from $3\times10^4$ steps (4.35 at 3 and at
@@ -67,5 +78,6 @@ reaching far into low noise (our narrowest posteriors reach $\tilde\sigma\sim10^
 the loss flattens; v0's first star shows it. At $\approx0.055$\,s a step that is about 8 GPU-hours a head.
 \end{decision}
 
-\paragraph{Runs.} v0 on the laptop (24 stars, about 3 minutes each). v1: one training (1 A100, 13 CPUs, 12 hours), then
-24 A100 tasks of one CPU (about 40 minutes each), and a summary. Results to come.
+\paragraph{Runs.} v0 on the laptop (24 stars, about 3 minutes each). v1, for each of the two arms: one training (1 A100,
+13 CPUs; 12 hours, the wide encoder 24), then 24 A100 tasks of one CPU (about 40 minutes each), and a summary. Results
+to come.
