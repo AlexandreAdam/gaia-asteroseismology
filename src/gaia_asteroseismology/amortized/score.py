@@ -268,12 +268,15 @@ def score_jacobian(head: EnergyHead, x, t, z):
     return jax.jacfwd(head.score)(jnp.asarray(x, F32), t, z)
 
 
-def score_matching_loss(head: EnergyHead, phi, z, key):
-    """L of the module docstring for a batch: φ (B, d), z (B, S), K draws of (t, ε) per star."""
+def score_matching_loss(head: EnergyHead, phi, z, key, log_snr=None):
+    """L of the module docstring for a batch: φ (B, d), z (B, S), K draws of (t, ε) per star; with ``log_snr``, every
+    draw at that one noise level λ (the loss per noise level, a validation measure)."""
     b, d = phi.shape
     sde, k = head.sde, head.config.samples_per_star
     kt, ke = jax.random.split(key)
-    if head.config.time_sampling == "time":
+    if log_snr is not None:
+        t = sde.time_at_log_snr(jnp.full((b, k), log_snr, F32))
+    elif head.config.time_sampling == "time":
         t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
     else:
         lam_lo, lam_hi = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))

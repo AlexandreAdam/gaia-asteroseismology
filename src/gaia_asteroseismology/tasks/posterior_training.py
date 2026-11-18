@@ -10,7 +10,10 @@
   budget runs out the task saves a checkpoint and fails (``TrainingIncomplete``), so the runner does not mark it done
   and ``resubmit`` runs it again. At each
   checkpoint the loss on a fixed slice of the validation set (``validation_batches`` batches, a fixed key) is
-  recorded with the training loss in ``model_<i>/validation.json``. The time the step waits for the loader is
+  recorded with the training loss in ``model_<i>/validation.json``, and the same loss at ``N_NOISE_LEVELS`` fixed noise
+  levels, evenly spaced in λ = log(μ/σ) over the SDE's range (``validation_by_noise``): the averaged loss is dominated
+  by high noise and can sit flat while the low noise levels, which the detected stars' narrow posteriors need, are
+  still being learned (lab notebook A32). The time the step waits for the loader is
   measured: its share of the training time says whether the workers keep up (the smoke run sizes the CPUs from it).
   The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``; post-hoc
   averages tracked unless ``--no-posthoc``. When the run reaches its steps, the averaged model is exported as ``model_<i>.eqx`` (``checkpoints.export_model``).
@@ -20,7 +23,7 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``steps``           —           training steps (default 2 × 10⁵)
+``steps``           —           training steps (default 5 × 10⁵; lab notebook A32)
 ``batch``           B           stars per batch (the head draws K = 4 noise levels per star)
 ``n_workers``       W           loader worker processes (one CPU each; 12 by default, the smoke run's sizing, A26)
 ``sigma_zero``      σ₀          the SDE's smallest noise level (``benchmarks.matched``)
@@ -45,6 +48,7 @@ import time
 from .registry import task
 
 LIBRARY = "library.h5"
+N_NOISE_LEVELS = 6
 
 
 class TrainingIncomplete(RuntimeError):
@@ -80,7 +84,7 @@ def _validation_batches(shard_dirs, batch_size, n_batches):
 
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
-                    validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 200_000,
+                    validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 500_000,
                     batch: int = 256, n_workers: int = 12, seed: int = 0, sde: str = "straight-matched",
                     parameterization: str = "score", second_order_weight: float = 0.0, sigma_zero: float = 1e-5,
                     head_width: int = 512, head_blocks: int = 4, encoder_width: int = 128, encoder_depth: int = 4,
@@ -123,13 +127,20 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     record = path / "validation.json"
     history = json.loads(record.read_text()) if record.exists() else []
 
-    def validation_loss(m):
+    sde_ = model.head.sde
+    lam_lo = float(sde_.log_snr(jax.numpy.asarray(sde_.T, jax.numpy.float32)))
+    lam_hi = float(sde_.log_snr(jax.numpy.asarray(sde_.epsilon, jax.numpy.float32)))
+    levels = [lam_lo + (lam_hi - lam_lo) * (j + 0.5) / N_NOISE_LEVELS for j in range(N_NOISE_LEVELS)]
+
+    def validation_loss(m, log_snr=None):
         if not validation:
             return None
-        return float(sum(float(m.loss(b, k_val)) for b in validation) / len(validation))
+        return float(sum(float(m.loss(b, k_val, log_snr)) for b in validation) / len(validation))
 
     def on_checkpoint(step, m, seconds, loss):
-        history.append({"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds})
+        by_noise = {"log_snr": levels, "loss": [validation_loss(m, lam) for lam in levels]} if validation else None
+        history.append({"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds,
+                        "validation_by_noise": by_noise})
         tmp = record.with_suffix(".tmp")
         tmp.write_text(json.dumps(history, indent=1))
         tmp.replace(record)

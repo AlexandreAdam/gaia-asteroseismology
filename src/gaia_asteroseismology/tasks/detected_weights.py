@@ -24,7 +24,8 @@
   and p-value, and the solver's own error against the reference's paired draws. Keeps the head's draws, the thinned
   chain and the truth in φ, for MIRA over stars.
 
-* ``detected-weights-summary``: every ``star_<k>.npz`` into ``stars.npz``: what is fetched.
+* ``detected-weights-summary``: every ``star_<k>.npz`` into ``stars.npz``: what is fetched (with ``copy``, one more
+  file of the run beside it, e.g. a training's validation history).
 
 The ensemble sampler (Goodman & Weare 2010; the stretch move): the walkers are split in two halves; each walker of one
 half moves along the line to a random walker Y of the other, X' = Y + z (X − Y), z with density ∝ 1/√z on [1/a, a], and
@@ -49,6 +50,7 @@ Chapter B10, "Two routes to exact samples".
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -81,9 +83,11 @@ def ensemble(log_prob, start, n_steps: int, rng, a: float = 2.0):
 
 
 def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int, split_seed: int = 2026,
-                   floor: float = 0.1):
+                   floor: float = 0.1, edges: str = "box", fixed_colour: bool = True):
     """The ``n_stars`` detected stars (A/σ̃ > 1) inside T1's domain, spread over signal-to-noise (module docstring):
-    their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from."""
+    their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from. ``edges`` and
+    ``fixed_colour`` must be those the head was trained with: study 32's "box" and the fixed colour (the default), or
+    the stream's since 2026-11-17, "soft" and the colour from T_eff."""
     from ..amortized.domain import T1, in_domain, observables
     from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
@@ -92,9 +96,9 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import InstrumentModel
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=split_seed)
-    prior = TemplatePrior(shape_range=(0.0, 0.0), edges="box")
+    prior = TemplatePrior(shape_range=(0.0, 0.0), edges=edges)
     tokens, lcf, _ = draw_stars(n_candidates, stream_rng(seed, "validation", 0), library=library, split="validation",
-                                prior=prior, overrides={"colour": "fixed"})
+                                prior=prior, overrides={"colour": "fixed"} if fixed_colour else None)
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     det = np.flatnonzero((snr > 1) & in_domain(observables(tokens), T1))
     pick = det[np.argsort(snr[det])][np.linspace(0, det.size - 1, min(n_stars, det.size)).astype(int)]
@@ -296,16 +300,24 @@ def checkpoint_weights(ctx, source_run: str = "input-ablation-v0", model_stage: 
                        checkpoints: str = "1,2,3,4,5", solvers: str = "rk4:512,rk4:128,heun:32", n_stars: int = 24,
                        n_candidates: int = 1500, n_positions: int = 2000, seed: int = 35, n_head: int = 256,
                        n_walkers: int = 32, n_steps: int = 1000, n_burn: int = 200, n_refs: int = 32,
-                       model_dir: str = ""):
+                       model_dir: str = "", at_steps: str = "", edges: str = "box", colour_from_teff: bool = False):
     """Detected star ``index`` against every checkpoint of one training run, under every solver (study 39; module
-    docstring). The stars are study 35's (same seeds); the first solver is the reference."""
+    docstring). The stars are study 35's (same seeds), drawn as the head was trained (``edges``, ``colour_from_teff``);
+    the first solver is the reference. ``at_steps`` picks the checkpoints by training step instead of by number (a
+    checkpoint taken when a job's time ran out shifts the numbers)."""
     import jax
 
-    from ..amortized.checkpoints import load_model
+    from ..amortized import checkpoints as ck
     path = model_dir or str(ctx.output_root.parent / source_run / model_stage / f"model_{model_index:02d}")
-    loaded = [load_model(path, int(n)) for n in checkpoints.split(",")]
+    if at_steps:
+        by_step = {step: n for n, step, _ in ck.checkpoints(path)}
+        numbers = [by_step[int(step)] for step in at_steps.split(",")]
+    else:
+        numbers = [int(n) for n in checkpoints.split(",")]
+    loaded = [ck.load_model(path, n) for n in numbers]
     models, steps = [m for m, _, _ in loaded], np.array([s for _, _, s in loaded])
-    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions)
+    tokens, data, snr, prior = detected_stars(n_stars, n_candidates, seed, n_positions, edges=edges,
+                                              fixed_colour=not colour_from_teff)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
     if ctx.index >= len(tokens):
@@ -322,8 +334,10 @@ def checkpoint_weights(ctx, source_run: str = "input-ablation-v0", model_stage: 
 
 
 @task("detected-weights-summary")
-def detected_weights_summary(ctx, stars_stage: str = "stars", n_stars: int = 24):
-    """Every ``star_<k>.npz`` into ``stars.npz`` (module docstring)."""
+def detected_weights_summary(ctx, stars_stage: str = "stars", n_stars: int = 24, copy: str = ""):
+    """Every ``star_<k>.npz`` into ``stars.npz`` (module docstring); ``copy``, a file of this run (a path from its
+    root, e.g. a training's ``train/model_00/validation.json``), copied beside it, so that it is fetched too."""
+    import shutil
     arrays, missing = {}, []
     for k in range(n_stars):
         f = ctx.stage_dir(stars_stage) / f"star_{k:02d}.npz"
@@ -336,5 +350,7 @@ def detected_weights_summary(ctx, stars_stage: str = "stars", n_stars: int = 24)
             arrays.update({f"{k}/{name}": z[name] for name in z.files})
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "stars.npz", **arrays)
+    if copy:
+        shutil.copy(ctx.output_root / copy, ctx.output_dir / Path(copy).name)
     (ctx.output_dir / "grid.json").write_text(json.dumps({"n_stars": n_stars, "missing": missing}))
     return {"stars": len({k.split("/")[0] for k in arrays}), "missing": missing}

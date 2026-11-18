@@ -56,10 +56,10 @@ class PosteriorModel(eqx.Module):
     head: EnergyHead
     space: ParameterSpace = eqx.field(static=True)
 
-    def loss(self, batch: dict, key):
+    def loss(self, batch: dict, key, log_snr=None):
         z = self.encoder.encode(batch)
         phi = self.space.forward(batch["theta"], teff_of(batch))
-        return score_matching_loss(self.head, phi.astype(jnp.float32), z, key)
+        return score_matching_loss(self.head, phi.astype(jnp.float32), z, key, log_snr)
 
     def sample(self, batch: dict, key, n: int, steps: int | None = None, method: str = "heun", extra_score=None,
                grid: str = "log_snr", c: float = STIFFNESS_C) -> dict:

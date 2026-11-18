@@ -42,10 +42,30 @@ For study 35's 24 detected stars (same seeds):
   pair, a broad and a narrow model).
 \end{itemize}
 
-\paragraph{The reading.} If the measures still fall steeply between 3 and $5\times10^4$ steps, the head is undertrained and
-E4's length is the fix. If they have flattened, the head's capacity limits it, and the head changes before E4 (wider, or a
-finer coordinate for $\nu_c$); study 40 then sweeps encoder and head sizes, with a table of their parameters and GFLOPs,
-efficiency against both, the same reference solver and the same distribution tests.
+\paragraph{v0 and v1.} v0 takes study 32's five checkpoints, on the laptop (reduced settings: RK4 at 256 steps the
+reference, 128 draws, 600 chain steps). v1 (\texttt{training-curve-v1}) trains E4's configuration (the soft prior and
+the colour from $T_{\rm eff}$, the straight path, T1's domain, the one-mode slice) to $5\times10^5$ steps and diagnoses
+it at 0.25, 0.5, 1, 2, 3.5 and $5\times10^5$ steps, its 24 stars drawn as it is trained; it doubles as E4's first
+training. The training also records its validation loss at six fixed noise levels, evenly spaced in $\lambda$
+(Figure ah02), so that the low noise levels' progress is seen where the averaged loss hides it.
 
-\paragraph{Run.} \texttt{training-curve-v0}: 24 A100 tasks of one CPU (about 35 minutes each, 2 hours the cap), and a
-summary. Results to come.
+\paragraph{The reading.} Not ``flat loss, hence capacity''. The averaged loss is dominated by high noise and by faint
+stars, whose posterior is the prior; the low noise levels, which the detected stars' narrow posteriors need, are
+learned last and barely move it. Study 32's validation loss was flat from $3\times10^4$ steps (4.35 at 3 and at
+$5\times10^4$ steps) while v0's first star's density error fell from 56 to 17 nats over the same run. What decides is how
+the per-star measures fall over a long training and where they end: if they reach the exact posterior's level
+(efficiency of tens of per cent, $\chi^2_{\rm PQM}$ near 31, MIRA near 2/3), E4's head is this one; if they flatten
+far from it at $5\times10^5$ steps, the head's capacity limits it, and study 40 sweeps encoder and head sizes (three,
+around this one, each to $5\times10^5$ steps), with a table of their parameters and GFLOPs, efficiency against both,
+the same reference solver and the same distribution tests.
+
+\begin{decision}{heads train to $5\times10^5$ steps, however flat the loss (2026-11-18)}
+E4's training and every training run that judges a head go to $5\times10^5$ steps (\code{train-posterior}'s default;
+the model book's Section~\ref{M-sec:b11_training}), with log-spaced checkpoints, and are judged by per-star
+measures and the loss per noise level, never by a flat averaged loss. \emph{Why}: experience with diffusion models
+reaching far into low noise (our narrowest posteriors reach $\tilde\sigma\sim10^{-5}$): they keep improving long after
+the loss flattens; v0's first star shows it. At $\approx0.055$\,s a step that is about 8 GPU-hours a head.
+\end{decision}
+
+\paragraph{Runs.} v0 on the laptop (24 stars, about 3 minutes each). v1: one training (1 A100, 13 CPUs, 12 hours), then
+24 A100 tasks of one CPU (about 40 minutes each), and a summary. Results to come.

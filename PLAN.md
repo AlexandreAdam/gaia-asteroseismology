@@ -8,8 +8,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** submit study 39 (`training-curve-v0`, Alexandre; T1.3f: undertrained or too small), then study 40
-  (the capacity sweep) as its answer requires; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
+- **Next task:** submit study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed
+  along the way), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
   31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
   (Alexandre): fetch `drift-information-v0` (study 28) and `m10-heldout-v1` (check it ran on code with the soft prior,
   64fd1eb or later: its plan predates it). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
@@ -612,15 +612,19 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     path, matters; adopted 2026-11-17: the head's default SDE, `sde.straight_matched`): the score network on the straight path in study 24's harness, at its own range and with its end
     matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
     (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
-  - [ ] **T1.3f Study 39, how the head trains** (lab notebook A32, planned and built 2026-11-18; run
-    `training-curve-v0` to submit): study 35's 24 detected stars against each of study 32's five checkpoints (1–5 × 10⁴
-    steps), the exact chain once per star (Cauchy outliers, 1000 steps, thinned to its autocorrelation time), every
-    checkpoint under three solvers (RK4 512 the reference, RK4 128, Heun 32; same noise); study 35's measures plus PQMass
-    and MIRA (`validation.distribution_tests`; task `checkpoint-weights`). Still falling at 5 × 10⁴ steps: undertrained,
-    E4's length is the fix; flat: capacity, the head changes before E4. Then **study 40, the capacity sweep**: a ladder
-    of encoder and head sizes with their parameters and GFLOPs (the head dominates inference: 15 GFLOP a draw at RK4
-    128 for the default against 0.5 GFLOP a star for the encoder), trained to E4's length, efficiency, PQMass and MIRA
-    against capacity, GFLOP and training step, always against the reference solver.
+  - [ ] **T1.3f Study 39, how the head improves along a long training** (lab notebook A32, built 2026-11-18; run
+    `training-curve-v1` to submit; it doubles as E4's first training). Heads train to 5 × 10⁵ steps however flat the loss
+    (decided 2026-11-18: the low noise levels, which detected stars need, are learned last and barely move the averaged
+    loss; study 32's validation loss was flat from 3 × 10⁴ steps while a star's density error kept falling; E4's length
+    2 → 5 × 10⁵, `train-posterior`'s default, model book Table B11). E4's configuration (soft prior, colour from T_eff,
+    straight path, T1's domain) to 5 × 10⁵ steps, the validation loss also at six fixed noise levels; at 0.25, 0.5, 1, 2,
+    3.5 and 5 × 10⁵ steps, 24 detected stars drawn as it is trained against their exact posteriors (Cauchy outliers,
+    1000 steps, thinned to the autocorrelation time) under three solvers (RK4 512 the reference, RK4 128, Heun 32; same
+    noise): study 35's measures plus PQMass and MIRA (`validation.distribution_tests`; task `checkpoint-weights`). v0, study
+    32's five checkpoints (1–5 × 10⁴), run on the laptop. Then **study 40, the capacity sweep**, sized by v1's curve (three
+    sizes around it, each to 5 × 10⁵ steps; the head dominates inference: 15 GFLOP a draw at RK4 128 for the default
+    against 0.5 GFLOP a star for the encoder), efficiency, PQMass and MIRA against capacity, GFLOP and training step,
+    always against the reference solver.
   - [x] **T1.3d Why detected stars' importance weights collapse** (study 35, run 2026-11-17 on the cluster, A29: the
     head, not the likelihood. The exact likelihood passes its own test for 23 of 24 detected stars (one, A/σ̃ ≈ 60,
     fails badly: to examine); a quarter of detected stars have a ν_c posterior narrower than the head resolves (to the
@@ -960,7 +964,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Colour from T_eff (A30, provisional): `stars.colours`, Mucciarelli, Bellazzini & Massari (2021) for giants (b₀…b₅ from their Table 1, 83 K over (BP − RP)₀ ∈ [0.33, 1.81]), inverted on its rising branch, extrapolated below 3900 K with a 150 K scatter, a reddening Exp(0.1 mag), the bands' mean magnitudes following the colour; `ChallengeConfig.colour` ("teff" in the calibrated preset, "fixed" by default); `stream.draw_stars(overrides=)`. Metallicity recorded in Appendix Q (held). The fast suite marked down to ~15 s in parallel (68 tests ≥ 2.5 s moved to the slow set) | (this commit) |
 | 2026-11-17 | Study 35 read (A29, T1.3d): the exact likelihood is the simulator's for 23 of 24 detected stars (Δ median 2.3, as χ²₅/2), one bright star fails badly; 25 % of detected stars have ν_c narrower than the head resolves (offsets of hundreds of widths; to the exact tier); the rest centred but ×1.6 too broad, density off by ~30 nats, efficiency 0.04 (E4 re-measures). The drift study's numbers, deleted by study 37's first version (its prefix `dr` caught `drift`), restored. The forecast on MIST isochrones (d30124c) | (this commit) |
 | 2026-11-18 | T1.3e: the exact likelihood's outlier component heavy-tailed (Student-t, a Cauchy in the reference likelihood), after study 35's failing star (a foreign BP transit at 58 × the flux; Δ 5 × 10⁴ → 1.9); study 35's `--outlier-star`, numbers `heavy…`; A29, model book B3 and B4 (B3's claim that a broad Gaussian bounds a row's pull logarithmically corrected) | (this commit) |
-| 2026-11-18 | T1.3f built: study 39 (A32), the head along its training run, every checkpoint under three solvers against a fine reference, with PQMass and MIRA (`validation.distribution_tests`, tested on known cases; task `checkpoint-weights`, `detected_weights.diagnose` split into reusable pieces, study 35 unchanged); run `training-curve-v0` to submit. T1.2's super-Gaussian prior ticked (built 2026-11-17). Study 40 (capacity sweep) planned | (this commit) |
+| 2026-11-18 | T1.3f built: study 39 (A32), the head along its training run, every checkpoint under three solvers against a fine reference, with PQMass and MIRA (`validation.distribution_tests`, tested on known cases; task `checkpoint-weights`, `detected_weights.diagnose` split into reusable pieces, study 35 unchanged); run `training-curve-v0` to submit. T1.2's super-Gaussian prior ticked (built 2026-11-17). Study 40 (capacity sweep) planned | 7fa1db4 |
+| 2026-11-18 | T1.3f, study 39 v1 (decided: heads train to 5 × 10⁵ steps however flat the loss): E4's configuration trained to 5 × 10⁵ steps and diagnosed at six log-spaced checkpoints (the diagnostic's stars drawn as the head is trained: soft prior, colour from T_eff; checkpoints chosen by step); the validation loss also at six fixed noise levels (`score_matching_loss(..., log_snr)`, `validation.json`'s `validation_by_noise`, figure ah02); `train-posterior`'s default 5 × 10⁵ steps; model book Table B11. v0 (study 32's checkpoints) run on the laptop | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

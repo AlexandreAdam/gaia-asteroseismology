@@ -155,8 +155,8 @@ learning rate & linear warm-up over $10^4$ steps, then constant & EDM's; no sche
 gradient clipping & global norm 1 & a guard; the norm is logged to see how often it acts \built \\
 non-finite steps & skipped (weights, moments and averages kept), counted & one first-order run of study 27 turned NaN \built \\
 moving average & power law, $\sigma_{\rm rel}=0.05$ & Karras et~al.\ 2024; never remembers the start for long \built \\
-post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 5000 steps (2.5\% of $2\times10^5$) & any width chosen after training, by constrained least squares on the snapshots' profiles \built \\
-steps & at least $2\times10^5$ & the low-noise end is learned last \built \\
+post-hoc average & $\sigma_{\rm rel}=0.05$ and 0.10 tracked, a snapshot every 2.5\% of the steps (12\,500 at $5\times10^5$) & any width chosen after training, by constrained least squares on the snapshots' profiles \built \\
+steps & $5\times10^5$, however flat the loss & the low-noise end is learned last and barely moves the averaged loss; the validation loss is also recorded at six fixed noise levels \built \\
 dropout, precision & none, float32 & the training data never repeats \built \\
 second-order term & off ($\alpha=0$) & study 27: no gain over all widths, 1.8 times the cost a step \built \\
 head and SDE & score network, straight path at cosine's range, $\sigma(\epsilon)=10^{-5}$ & studies 24, 33 \built \\

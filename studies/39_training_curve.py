@@ -1,46 +1,53 @@
 """
-Study 39: is the head undertrained or too small? Study 35's diagnostic along a training run (T1.3; lab notebook A32).
+Study 39: how the head improves along a long training (T1.3f; lab notebook A32).
 
 Study 35 found study 32's head (5 × 10⁴ steps) centred on the exact posterior but too broad by about 1.6 and with a
-density off by tens of nats on the detected stars whose line it can resolve, and could not tell short training from
-too little capacity. The same 24 detected stars (study 35's seeds), against each of the run's five checkpoints
-(1, 2, 3, 4 and 5 × 10⁴ steps; constant learning rate, the weights' power-law average saved, so every checkpoint is a
-model in its own right):
+density off by tens of nats on the detected stars whose line it can resolve. A diffusion head must be trained long, to
+about 5 × 10⁵ steps, even when its loss is flat: the low noise levels, which the detected stars' narrow posteriors
+need, are learned last and barely move the averaged loss (study 32's validation loss was flat from 3 × 10⁴ steps while
+a star's density error kept falling, A32). So the question is not "undertrained or too small" from a short run, but how
+the head's measures fall over a long one, and where they end.
+
+v0 (run on the laptop, A32) took study 32's five checkpoints (1–5 × 10⁴ steps). v1 trains E4's configuration (the
+default training configuration, the soft prior and the colour from T_eff, the straight path, T1's domain, the
+one-mode slice) to 5 × 10⁵ steps, and diagnoses it at six checkpoints, 0.25, 0.5, 1, 2, 3.5 and 5 × 10⁵ steps (the
+weights' power-law average: each checkpoint a model in its own right). It doubles as E4's first training. For 24
+detected stars of the validation split, drawn as the head is trained:
 
 * **the exact posterior**, once per star, by the ensemble on the exact likelihood with the heavy-tailed (Cauchy)
   outlier component (``amortized.exact.OUTLIER_DOF``), 32 walkers × 1000 steps (200 discarded), thinned to its
   autocorrelation time for the distribution tests;
 * **the head at each checkpoint**, 256 draws and their density under three solvers of the probability-flow ODE: RK4 at
-  512 steps (the reference), RK4 at 128 (study 35's) and Heun at 32; the draws of every solver from the same noise, so
-  that their difference is the integration's error alone. A model is judged at the reference, so that none is ruled
-  out by too coarse an integration;
+  512 steps (the reference), RK4 at 128 and Heun at 32; the draws of every solver from the same noise, so that their
+  difference is the integration's error alone. A model is judged at the reference, so that none is ruled out by too
+  coarse an integration;
 * **measured**: the width ratio, the offset, the density error and the importance efficiency (study 35); PQMass's χ²
   between the head's draws and the thinned exact chain (32 cells; χ² ≈ 31 for a head that matches); MIRA's score over
-  stars from the truths alone (2/3 for a calibrated head; ``validation.distribution_tests``); and each solver's error
-  against the reference.
+  stars from the truths alone (2/3 for a calibrated head; ``validation.distribution_tests``); each solver's error
+  against the reference; and, from the training, the validation loss at six fixed noise levels.
 
-**The reading.** Over the resolvable stars (exact ν_c width ≥ 2 × 10⁻³ in φ, the likelihood's test passed): if the width
-ratio, the density error and PQMass's χ² still fall steeply between 3 and 5 × 10⁴ steps, the head is undertrained and E4's
-2 × 10⁵ steps are the fix; if they have flattened, the limit is the head's capacity, to change before E4 (a wider head,
-or a finer coordinate for ν_c); study 40 then sweeps the capacity.
+On the cluster:
 
-On the cluster's GPUs, reading study 32's raw model (seed 0) training directory from its run folder:
-
-  stars     one array of 24 tasks (``checkpoint-weights``): index k takes study 35's detected star k, its exact chain
-            and the five checkpoints under the three solvers. Writes star_<k>.npz (~0.4 MB: the measures, the heads'
-            draws for MIRA, the thinned chain).
-  summary   the 24 files into stars.npz (``detected-weights-summary``): what is fetched.
+  train     one task (``train-posterior``): E4's configuration, 5 × 10⁵ steps (about 0.055 s a step with the
+            loader keeping up: ~8 h), checkpoints every 2.5 × 10⁴ steps with the validation loss overall and at six
+            noise levels, the post-hoc snapshots; library and validation set from m10-heldout-v1. 1 A100, 12 loader
+            workers on 13 CPUs, 24 GB, 12 h (the training stops at 11 h 20 min and is resumed by ``resubmit`` if it
+            must). Writes model_00/ (~20 checkpoints and ~80 snapshots of ~23 MB: ~2.5 GB) and model_00.eqx.
+  stars     one array of 24 tasks (``checkpoint-weights``), after train: index k takes detected star k, its exact
+            chain and the six checkpoints under the three solvers. 1 A100, 1 CPU, 16 GB, 2 h (~40 min). Writes
+            star_<k>.npz (~0.5 MB).
+  summary   the 24 files into stars.npz (``detected-weights-summary``): what is fetched, with model_00/validation.json.
 
 Figure ah01 and the numbers ``tc…``.
 
-Usage (Alexandre submits; needs input-ablation-v0's raw/model_00/ checkpoints on ceph):
+Usage (Alexandre submits; needs m10-heldout-v1 on ceph, drawn from the soft prior):
 
     gaia-seismo-jobs plan studies/39_training_curve.py --machine <profile>
-    gaia-seismo-jobs submit training-curve-v0 --context --resources
-    gaia-seismo-jobs fetch training-curve-v0
+    gaia-seismo-jobs submit training-curve-v1 --context --resources
+    gaia-seismo-jobs fetch training-curve-v1
     gaia-seismo-jobs figures studies/39_training_curve.py
 
-``run(local=True)``: two stars, tiny sizes, a local model with two checkpoints (tests).
+``run(local=True)``: a tiny model trained for a few steps on the laptop, two stars (tests).
 """
 from __future__ import annotations
 
@@ -51,17 +58,27 @@ import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "training-curve-v0"
+NAME = "training-curve-v1"
 N_STARS = 24
+STEPS, CHECKPOINT_EVERY = 500_000, 25_000
+AT_STEPS = "25000,50000,100000,200000,350000,500000"
 SOLVERS = "rk4:512,rk4:128,heun:32"         # the first is the reference
-OPTIONS = {"source_run": "input-ablation-v0", "model_stage": "raw", "model_index": 0, "checkpoints": "1,2,3,4,5",
-           "solvers": SOLVERS, "n_stars": N_STARS, "n_candidates": 1500, "n_head": 256, "n_walkers": 32,
-           "n_steps": 1000, "n_burn": 200, "n_refs": 32}
-TINY = {**OPTIONS, "checkpoints": "1,2", "solvers": "rk4:8,heun:4", "n_stars": 2, "n_candidates": 120,
-        "n_positions": 200, "n_head": 64, "n_walkers": 8, "n_steps": 40, "n_burn": 10, "n_refs": 8}
-# A star: the exact chain (32 walkers × 1000 steps, about 25 min at study 35's 10 min for 400) and five checkpoints ×
-# three solvers of 256 draws and densities (RK4 at 512 steps, the costliest, ~1 min a checkpoint): ~35 min; 2 h is
-# the cap. One CPU.
+TRAIN = {"source_run": "m10-heldout-v1", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1",
+         "max_minutes": 680.0}
+TINY_TRAIN = {"source_run": "", "library_stage": "", "validation_stage": "", "steps": 8, "checkpoint_every": 4,
+              "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1, "encoder_width": 16, "encoder_depth": 1,
+              "encoder_heads": 2, "summary": 8, "warmup": 2, "no_posthoc": True, "domain": "t1"}
+STARS = {"source_run": NAME, "model_stage": "train", "model_index": 0, "at_steps": AT_STEPS, "solvers": SOLVERS,
+         "n_stars": N_STARS, "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 1000, "n_burn": 200,
+         "n_refs": 32, "edges": "soft", "colour_from_teff": True}
+TINY_STARS = {**STARS, "at_steps": "4,8", "solvers": "rk4:8,heun:4", "n_stars": 2, "n_candidates": 120,
+              "n_positions": 200, "n_head": 64, "n_walkers": 8, "n_steps": 40, "n_burn": 10, "n_refs": 8}
+# Training: 0.054–0.061 s a step in study 32 (the loader keeping up with 12 workers): 5 × 10⁵ steps in ~8 h, the
+# checkpoints' validation passes a few minutes more; 12 h asked, the training stopping itself at 680 min.
+TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 13, "mem": "24G",
+             "time": "12:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+# A star: the exact chain (32 walkers × 1000 steps, ~25 min) and six checkpoints × three solvers of 256 draws and
+# densities (RK4 at 512 steps the costliest, ~1 min a checkpoint): ~40 min; 2 h is the cap. One CPU.
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",
        "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}
@@ -70,12 +87,15 @@ DELTA_PASS = 7.5           # the likelihood's own test: χ²₅'s 99th percentil
 
 
 def run(local: bool = False) -> Run:
-    opts = TINY if local else OPTIONS
+    train, stars = (TINY_TRAIN, TINY_STARS) if local else (TRAIN, STARS)
     return Run(NAME, (
-        Stage("stars", "checkpoint-weights", opts, count=opts["n_stars"], resources={} if local else GPU),
-        Stage("summary", "detected-weights-summary", {"stars_stage": "stars", "n_stars": opts["n_stars"]},
+        Stage("train", "train-posterior", train, resources={} if local else TRAIN_GPU),
+        Stage("stars", "checkpoint-weights", stars, count=stars["n_stars"], resources={} if local else GPU,
+              depends_on=("train",)),
+        Stage("summary", "detected-weights-summary", {"stars_stage": "stars", "n_stars": stars["n_stars"],
+                                                      "copy": "train/model_00/validation.json"},
               resources={} if local else SUMMARY, depends_on=("stars",)),
-    ), description="Study 39: study 35's detected stars against every checkpoint of study 32's head, three solvers")
+    ), description="Study 39: E4's head trained to 5e5 steps, detected stars against six checkpoints, three solvers")
 
 
 def load(summary_dir) -> list[dict]:
@@ -155,7 +175,7 @@ def figure(cur, support):
     import matplotlib.pyplot as plt
 
     from gaia_asteroseismology.validation.distribution_tests import mira_expected
-    steps = cur["steps"] / 1e4
+    steps = cur["steps"] / 1e4                                          # log-spaced: a log axis
     panels = (("width_ratio", "head width / exact", 1.0), ("density_error", "density error [nats]", 0.0),
               ("efficiency", "importance efficiency", 1.0), ("pqm_chi2", r"PQMass $\chi^2$", 31.0),
               ("mira", "MIRA score", mira_expected(256)))
@@ -169,7 +189,7 @@ def figure(cur, support):
                 ax.plot(steps, cur[key][:, s], styles[s % 3], marker="o", lw=3, color=support.COLORS[s],
                         label=f"{method.upper() if method == 'rk4' else method.capitalize()} {n}")
             ax.axhline(target, color="k", lw=1.5, ls=":")
-            ax.set(xlabel=r"training steps [$10^4$]", ylabel=label)
+            ax.set(xlabel=r"training steps [$10^4$]", ylabel=label, xscale="log")
         axes[2].set_yscale("log")
         axes[0].legend(frameon=False)
         fig.tight_layout()
@@ -177,8 +197,33 @@ def figure(cur, support):
         plt.close(fig)
 
 
+def figure_noise(history, support):
+    """The validation loss at each fixed noise level against the training step, relative to its first checkpoint."""
+    import matplotlib.pyplot as plt
+    rec = [h for h in history if h.get("validation_by_noise")]
+    if not rec:
+        return
+    steps = np.array([h["step"] for h in rec]) / 1e4
+    lam = rec[0]["validation_by_noise"]["log_snr"]
+    loss = np.array([h["validation_by_noise"]["loss"] for h in rec])
+    with plt.rc_context({"font.size": 18, "axes.labelsize": 20, "xtick.labelsize": 16, "ytick.labelsize": 16,
+                         "legend.fontsize": 14}):
+        fig, ax = plt.subplots(figsize=(8, 5.5))
+        colors = plt.get_cmap("magma")(np.linspace(0.1, 0.85, len(lam)))
+        for j, (l, c) in enumerate(zip(lam, colors)):
+            ax.plot(steps, loss[:, j] / loss[0, j], lw=3, color=c, label=rf"$\lambda={l:.1f}$")
+        ax.set(xlabel=r"training steps [$10^4$]", ylabel="validation loss / first", xscale="log")
+        ax.legend(frameon=False, ncol=2, title="noise level (high λ: low noise)")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "ah02_noise_levels.pdf")
+        plt.close(fig)
+
+
 def figures(summary_dir, write_numbers: bool = True):
+    import json
     rows = load(summary_dir)
+    record = Path(summary_dir) / "validation.json"
+    history = json.loads(record.read_text()) if record.exists() else []
     cur = curves(rows)
     for c, step in enumerate(cur["steps"]):
         print(f"step {step:7d}  " + "  ".join(
@@ -192,6 +237,7 @@ def figures(summary_dir, write_numbers: bool = True):
     if support is not None:
         support.apply_style()
         figure(cur, support)
+        figure_noise(history, support)
         if write_numbers:
             support.replace_numbers("tc", num)
     return rows, cur
