@@ -4,22 +4,27 @@ Study 36: what Gaia DR4 will give the first paper, and what it will cost. (T1; n
 A forward model, from a Galaxy to the stars T1 can use: how many luminous giants Gaia sees, at what magnitude and
 distance; their seismic signal from the laws calibrated with *Kepler*, and how far T1 extrapolates them; which of them
 Gaia's sparse epochs detect, measure ν_max for, and resolve Δν for; how many pass T1's domain; and what analysing them
-costs, by the exact pipeline and by the amortized one. Every assumption is a named constant below; the document
-(notes/forecast.tex) states each with its source. Gaia DR3's counts will calibrate the least certain ones (the local
-density of luminous giants, the bulge, the extinction).
+costs, by the exact pipeline and by the amortized one, with the counts by component and by bin of metallicity. Every
+assumption is a named constant below; the document (notes/forecast.tex) states each with its source; study 37 checks
+the model against Gaia DR3's giants.
 
 The model, in order:
 
 1. **The Galaxy**: a thin disc, a thick disc and a halo; the disc densities ρ ∝ e^{−R/h_R − |z|/h_z}, the halo
-   ρ ∝ r^{−2.5}; each component's luminous giants (log L/L☉ ≥ 2.5) normalized by their local density at the Sun;
-   N = 2π h_R² · 2 h_z · ρ_⊙ e^{R₀/h_R} for a disc, 4π ρ_⊙ R₀^{2.5} · 2(√r_max − √r_min) for the halo.
-2. **The giants**: log L from a luminosity function dn/dlog L ∝ 10^{−β (log L − 2.5)}, reduced above the RGB tip
-   (log L = 3.4, AGB stars only); the mass log-normal and [Fe/H] normal, per component; T_eff along the giant branch,
-   log T_eff = log 4000 K − 0.058 (log L − 3) − 0.03 [Fe/H] + 0.02 N(0, 1) (the toy population's, hotter when poorer
-   in metals).
-3. **Magnitudes**: M_bol = 4.74 − 2.5 log L, M_G = M_bol − BC_G(T_eff) (Andrae et al. 2018, Eq. 7, Table 4), a dust
-   layer of scale height h_d giving A_V = a_V h_d / |sin b| (1 − e^{−d |sin b| / h_d}), A_G = 0.8 A_V, and
-   G = M_G + 5 log₁₀(d / 10 pc) + A_G.
+   ρ ∝ r^{−2.5}; each component's mass normalized by its local density at the Sun, integrated over the Galaxy as
+   2π h_R² · 2 h_z · ρ_⊙ e^{R₀/h_R} for a disc, 4π ρ_⊙ R₀^{2.5} · 2(√r_max − √r_min) for the halo.
+2. **The giants**: from MIST v1.2 isochrones (Choi et al. 2016; Dotter 2016; v/v_crit = 0.4, Gaia EDR3 magnitudes; in
+   data/isochrones/). Each draw is a star born in its component at a random time of the component's star formation
+   history, with the [Fe/H] the component's law gives it (thin disc: falling with age and radius; thick disc and halo: a
+   spread about their means); its luminous red giant (log L ≥ 2.5, T_eff ≤ 5500 K, the RGB, core helium burning, early
+   and thermally pulsing AGB, M_init ≤ 8 M☉) comes from the nearest isochrone, drawn ∝ ξ(M_init) ΔM_init along it, so
+   that the time spent at each luminosity, the AGB's share and the temperatures are the isochrone's. Its weight is the
+   number of such giants per draw: the component's mass formed per draw times the isochrone's luminous red giants per
+   M☉ formed. The component's mass formed is its local mass alive today over the share still alive (Kroupa's IMF and
+   lifetimes t(M) = 10 Gyr M^{−2.5}) times its geometry's integral.
+3. **Magnitudes**: M_G and G_BP − G_RP from the isochrone; a dust layer of scale height h_d giving
+   A_V = a_V h_d / |sin b| (1 − e^{−d |sin b| / h_d}), A_G = 0.8 A_V, E(G_BP − G_RP) = 0.42 A_V, and
+   G = M_G + 5 log₁₀(d / 10 pc) + A_G; a_V = 1.4 mag/kpc, set roughly by DR3's giants in the plane (study 37).
 4. **Gaia**: the per-transit error σ_G(G) of the simulator (``simulation.photometric_noise``), as a relative flux; the
    number of transits from the ecliptic latitude, the median of the DR4 scanning law's epoch library in bins of |β|.
 5. **The signal**: ν_max = ν_max,☉ M L^{−1} (T_eff/T_eff,☉)^{3.5} (with an optional metallicity factor 10^{γ [Fe/H]},
@@ -60,23 +65,20 @@ COMPONENTS = {
     "halo": {"rho_alive": 0.0002, "r_range": (1000.0, 100_000.0), "ages": (12.0, 13.0)},
 }
 # Stars: the initial mass function (Kroupa 2001: dN/dM ∝ M^{−α}, α = 1.3 below 0.5 M☉, 2.3 above), lifetimes
-# t(M) = 10 Gyr (M/M☉)^{−2.5}, and the giants' climb, set by the growth of their helium core: L = 2.3 × 10⁵ L☉ (M_c/M☉)⁶,
-# Ṁ_c = L / (X Q_H), X = 0.7 the envelope's hydrogen, Q_H = 0.007 c² the energy hydrogen burning releases per gram.
+# t(M) = 10 Gyr (M/M☉)^{−2.5} (for the share of the mass formed still alive), and the giants themselves from MIST v1.2
+# isochrones (Choi et al. 2016; Dotter 2016; v/v_crit = 0.4, [α/Fe] = 0, Gaia EDR3 magnitudes): each giant's mass,
+# luminosity, temperature, gravity, M_G and G_BP − G_RP from its age and metallicity.
 IMF = ((0.08, 0.5, 1.3), (0.5, 100.0, 2.3))
 LIFETIME_10, LIFETIME_SLOPE = 10.0, -2.5
-CORE_L0, CORE_POWER, X_H = 2.3e5, 6.0, 0.7
-LOG_L_MIN, LOG_L_AGB_END = 2.5, 4.0
-AGB_WEIGHT, MASS_NO_RGB_TIP = 0.5, 2.0   # the AGB's time per dex, relative to the RGB's; heavier stars skip the RGB's top
-LF_BREAK, LF_STEEPEN = 3.0, 0.0          # above log L = LF_BREAK the time per dex falls by a further 10^{−κ (log L − break)}
-DUST_A_V, DUST_H = 0.7, 100.0            # A_V per kpc in the plane [mag/kpc]; the dust layer's scale height [pc]
+MIST_RAW = support.ROOT / "data" / "isochrones" / "raw" / "MIST_v1.2_vvcrit0.4_UBVRIplus"
+MIST_CACHE = support.ROOT / "data" / "isochrones" / "mist_giants.npz"
+MIST_COLUMNS = {"log_age": 1, "m_init": 2, "mass": 3, "log_teff": 4, "logg": 5, "log_l": 6, "m_g": 30, "bp": 31,
+                "rp": 32, "phase": 33}                                       # columns of the .iso.cmd files
+GIANT_PHASES = (2.0, 3.0, 4.0, 5.0)      # MIST's RGB, core helium burning, early AGB, thermally pulsing AGB
+LOG_L_MIN, TEFF_RED_MAX, MASS_MAX = 2.5, 5500.0, 8.0   # luminous red giants; heavier stars (supergiants) left out
+DUST_A_V, DUST_H = 1.4, 100.0            # A_V per kpc in the plane [mag/kpc] (set by DR3's plane, study 37); h_d [pc]
 A_G_OVER_A_V = 0.8
-# The textbook values. Study 37 (--calibrate) fits these pieces to Gaia DR3; until that fit is settled the forecast
-# uses them (UNCALIBRATED keeps them for the fit's reference curve)
-UNCALIBRATED = {"AGB_WEIGHT": 0.5, "LF_BREAK": 3.0, "LF_STEEPEN": 0.0, "DUST_A_V": 0.7, "TEFF_AT_L3": 4000.0,
-                "TEFF_SLOPE": 0.058}
-TEFF_AT_L3, TEFF_SLOPE = 4000.0, 0.058   # the giant branch: T_eff at log L = 3 (solar metallicity) and −dlog T/dlog L
-BC_HOT = (6.000e-02, 6.731e-05, -6.647e-08, 2.859e-11, -7.197e-15)     # Andrae et al. 2018, Table 4, 4000–8000 K
-BC_COOL = (1.749e+00, 1.977e-03, 3.737e-07, -8.966e-11, -4.183e-14)    # 3300–4000 K
+E_BPRP_OVER_A_V = 0.42                   # the dust's reddening of G_BP − G_RP per magnitude of A_V
 NUMAX_SUN, TEFF_SUN = 3090.0, 5777.0     # µHz, K
 AMP0, AMP_SLOPE, AMP_TEFF = 860e-6, -0.71, -0.8                       # Mosser et al. 2012 (the simulator's)
 KEPLER_NUMAX = 1.0                       # µHz: below it the laws are extrapolated (Kepler's luminous giants; to check)
@@ -115,59 +117,6 @@ def turnoff_mass(age):
     return (np.asarray(age, float) / LIFETIME_10) ** (1.0 / LIFETIME_SLOPE)
 
 
-def core_mass(log_l):
-    return (10 ** np.asarray(log_l, float) / CORE_L0) ** (1.0 / CORE_POWER)
-
-
-def years_per_dex(log_l):
-    """The time a giant spends per dex of luminosity [yr]: L = L₀ M_c⁶ and Ṁ_c = L/(X Q_H) give
-    dt/dlog L = ln 10 · M_c / (6 L / (X Q_H))."""
-    q_h = 0.007 * 2.998e10**2                                             # erg g⁻¹
-    lsun_per_year, msun = 3.828e33 * 3.156e7, 1.989e33                     # erg yr⁻¹, g
-    growth = lsun_per_year / (X_H * q_h) / msun                            # Ṁ_c per L☉ [M☉ yr⁻¹]
-    return np.log(10.0) * core_mass(log_l) / (CORE_POWER * growth * 10 ** np.asarray(log_l, float))
-
-
-LOG_L_TIP = float(np.log10(CORE_L0 * 0.47**CORE_POWER))                    # helium ignites at M_c ≈ 0.47 M☉
-
-
-def phase_weight(log_l, mass):
-    """How many giant phases a star of this mass spends at this luminosity, per dex, relative to the RGB: the RGB up to
-    its tip (only below ``MASS_NO_RGB_TIP``), and the AGB, with weight ``AGB_WEIGHT``, up to ``LOG_L_AGB_END``; both
-    times the luminosity function's steepening above its break (``steepening``)."""
-    log_l, mass = np.asarray(log_l, float), np.asarray(mass, float)
-    rgb = (log_l <= LOG_L_TIP) & (mass <= MASS_NO_RGB_TIP)
-    agb = log_l <= LOG_L_AGB_END + 0.01
-    return (rgb.astype(float) + AGB_WEIGHT * agb) * steepening(log_l)
-
-
-def steepening(log_l, brk=None, kappa=None):
-    """The luminosity function's extra fall above its break, 10^{−κ max(0, log L − break)} (calibrated on DR3)."""
-    brk = LF_BREAK if brk is None else brk
-    kappa = LF_STEEPEN if kappa is None else kappa
-    return 10 ** (-kappa * np.maximum(np.asarray(log_l, float) - brk, 0.0))
-
-
-def mass_grid(c):
-    lo, hi = c["ages"]
-    m_lo, m_hi = turnoff_mass(max(hi, 1e-3)), turnoff_mass(max(lo, 0.3))   # the youngest ages cap the mass at ~6 M☉
-    return np.geomspace(m_lo, min(m_hi, 8.0), 400)
-
-
-LOG_L_GRID = np.linspace(LOG_L_MIN, LOG_L_AGB_END, 301)
-
-
-def giants_per_formed_mass(c) -> np.ndarray:
-    """dN/(dM dlog L) of luminous giants per M☉ ever formed in the component (grid ``mass_grid`` × ``LOG_L_GRID``):
-    stars of mass M are giants now if born a lifetime ago, at the formation rate per unit time ψ = 1/(age window), so
-    dN/(dM dlog L) = ψ ξ(M) w(L, M) dt/dlog L."""
-    lo, hi = c["ages"]
-    rate = 1.0 / ((hi - lo) * 1e9)                                           # M☉ formed per yr, per M☉ formed
-    m = mass_grid(c)
-    w = phase_weight(LOG_L_GRID[None, :], m[:, None]) * years_per_dex(LOG_L_GRID)[None, :]
-    return rate * imf(m)[:, None] * w
-
-
 def alive_fraction(c) -> float:
     """The share of the mass formed still in living stars, averaged over the component's ages."""
     lo, hi = c["ages"]
@@ -179,31 +128,70 @@ def alive_fraction(c) -> float:
     return float(np.mean(out))
 
 
-def local_giants(c) -> float:
-    """The local density of luminous giants [pc⁻³]: the mass formed, ρ_alive / f_alive, times giants per mass formed."""
-    dens = giants_per_formed_mass(c)
-    per_mass = np.trapezoid(np.trapezoid(dens, LOG_L_GRID, axis=1), mass_grid(c))
-    return c["rho_alive"] / alive_fraction(c) * per_mass
-
-
-def component_total(c: dict) -> float:
-    """The component's luminous giants in the whole Galaxy, from its local density (module docstring)."""
-    rho = local_giants(c)
+def component_mass_formed(c: dict) -> float:
+    """The mass the component ever formed in stars [M☉]: its local mass alive today over the share still alive, times
+    its geometry's integral (module docstring)."""
+    rho = c["rho_alive"] / alive_fraction(c)
     if "r_range" in c:
         lo, hi = c["r_range"]
         return 4 * np.pi * rho * R0**2.5 * 2 * (np.sqrt(hi) - np.sqrt(lo))
     return 2 * np.pi * c["h_R"] ** 2 * 2 * c["h_z"] * rho * np.exp(R0 / c["h_R"])
 
 
-def masses_and_luminosities(c, n, rng):
-    """n giants' (M, log L) drawn from dN/(dM dlog L) (``giants_per_formed_mass``) on its grid, jittered in each cell."""
-    dens = giants_per_formed_mass(c)
-    m = mass_grid(c)
-    cell = dens * np.gradient(m)[:, None] * np.gradient(LOG_L_GRID)[None, :]
-    k = rng.choice(cell.size, n, p=(cell / cell.sum()).ravel())
-    i, j = np.unravel_index(k, cell.shape)
-    dm = np.gradient(np.log(m))[i]
-    return m[i] * np.exp(dm * (rng.random(n) - 0.5)), LOG_L_GRID[j] + np.gradient(LOG_L_GRID)[j] * (rng.random(n) - 0.5)
+def build_mist_cache():
+    """The luminous red giants of every MIST isochrone, as plain arrays (cached): each EEP row with its number of stars
+    per M☉ formed, dn = ξ(M_init) ΔM_init (ΔM_init the half-gaps to its neighbours along the isochrone)."""
+    out = {k: [] for k in (*MIST_COLUMNS, "feh", "dn")}
+    for path in sorted(MIST_RAW.glob("*.iso.cmd")):
+        tag = path.name.split("_feh_")[1].split("_")[0]                      # e.g. m0.75, p0.25
+        feh = float(tag[1:]) * (-1 if tag[0] == "m" else 1)
+        d = np.loadtxt(path, comments="#")
+        for age in np.unique(d[:, 1]):
+            iso = d[d[:, 1] == age]
+            m = iso[:, MIST_COLUMNS["m_init"]]
+            dn = imf(m) * np.gradient(m)
+            keep = (np.isin(iso[:, MIST_COLUMNS["phase"]], GIANT_PHASES) & (iso[:, MIST_COLUMNS["log_l"]] >= LOG_L_MIN)
+                    & (10 ** iso[:, MIST_COLUMNS["log_teff"]] <= TEFF_RED_MAX) & (m <= MASS_MAX))
+            for k, col in MIST_COLUMNS.items():
+                out[k].append(iso[keep, col])
+            out["feh"].append(np.full(keep.sum(), feh))
+            out["dn"].append(dn[keep])
+    arrays = {k: np.concatenate(v) for k, v in out.items()}
+    MIST_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(MIST_CACHE, **arrays)
+    return arrays
+
+
+def mist():
+    """The giants' table (``build_mist_cache``), indexed by isochrone: the grid of [Fe/H] and log age, each row's
+    isochrone, and per isochrone the luminous red giants per M☉ formed, n_lum = Σ dn."""
+    t = dict(np.load(MIST_CACHE)) if MIST_CACHE.exists() else build_mist_cache()
+    fehs, ages = np.unique(t["feh"]), np.round(np.arange(5.0, 10.301, 0.05), 2)
+    iso = np.searchsorted(fehs, t["feh"]) * ages.size + np.rint((t["log_age"] - 5.0) / 0.05).astype(int)
+    order = np.argsort(iso, kind="stable")
+    t = {k: v[order] for k, v in t.items()}
+    iso = iso[order]
+    n_iso = fehs.size * ages.size
+    t.update({"iso": iso, "fehs": fehs, "ages": ages, "cum": np.cumsum(t["dn"]),
+              "n_lum": np.bincount(iso, weights=t["dn"], minlength=n_iso),
+              "first": np.searchsorted(iso, np.arange(n_iso)), "last": np.searchsorted(iso, np.arange(n_iso), "right")})
+    return t
+
+
+def nearest_isochrone(t, age, feh):
+    """The isochrone nearest each star's age [Gyr] and [Fe/H] on MIST's grid."""
+    ai = np.clip(np.rint((np.log10(np.maximum(age, 1e-4) * 1e9) - 5.0) / 0.05).astype(int), 0, t["ages"].size - 1)
+    fi = np.searchsorted(0.5 * (t["fehs"][1:] + t["fehs"][:-1]), feh)
+    return fi * t["ages"].size + ai
+
+
+def giants_on_isochrones(t, iso, rng):
+    """One luminous red giant per star from its isochrone, drawn with probability ∝ dn: the row index into ``t``. An
+    isochrone without luminous red giants (n_lum = 0) gives row 0; such a star carries no weight."""
+    start = np.where(t["first"][iso] > 0, t["cum"][np.maximum(t["first"][iso] - 1, 0)], 0.0)
+    row = np.searchsorted(t["cum"], start + rng.random(iso.size) * t["n_lum"][iso], side="right")
+    row = np.clip(row, t["first"][iso], np.maximum(t["last"][iso] - 1, t["first"][iso]))
+    return np.where(t["n_lum"][iso] > 0, row, 0)
 
 
 def metallicities(name, age, radius, rng):
@@ -239,22 +227,6 @@ def heliocentric(xyz):
 
 
 # --- 2. the giants, 3. magnitudes ------------------------------------------------------------------------------------
-def giant_teff(log_l, feh, eps, at_l3=None, slope=None):
-    """The giant branch: log T_eff = log T₃ − s (log L − 3) − 0.03 [Fe/H] + 0.02 ε."""
-    at_l3 = TEFF_AT_L3 if at_l3 is None else at_l3
-    slope = TEFF_SLOPE if slope is None else slope
-    return 10 ** (np.log10(at_l3) - slope * (log_l - 3.0) - 0.03 * feh + 0.02 * eps)
-
-
-def bolometric_correction(teff):
-    """BC_G(T_eff) = M_bol − M_G, Andrae et al. 2018, Eq. 7 (held at its 3300 K value below its range)."""
-    teff = np.maximum(np.asarray(teff, float), 3300.0)
-    x = teff - 5772.0                                                    # Andrae et al.'s solar T_eff
-    hot = sum(a * x**i for i, a in enumerate(BC_HOT))
-    cool = sum(a * x**i for i, a in enumerate(BC_COOL))
-    return np.where(teff >= 4000.0, hot, cool)
-
-
 def extinction_g(dist, b):
     s = np.maximum(np.abs(np.sin(b)), 1e-6)
     a_v = DUST_A_V * (DUST_H / 1000.0) / s * (1 - np.exp(-dist * s / DUST_H))
@@ -281,29 +253,43 @@ def transits_by_latitude():
 
 
 def draw(rng):
-    """Every component's Monte Carlo stars with their properties, signal and weights (stars represented per draw)."""
+    """Every component's Monte Carlo stars with their properties, signal and weights (stars represented per draw). Each
+    draw is a star born in the component at a random time of its history, with the metallicity its law gives it; its
+    luminous red giant comes from the nearest MIST isochrone (``giants_on_isochrones``), and its weight is the number of
+    such giants that much of the component holds: the mass formed per draw times the isochrone's n_lum."""
+    t = mist()
     beta_c, n_med = transits_by_latitude()
     out = []
     for name, c in COMPONENTS.items():
         xyz = positions(c, N_MC, rng)
         dist, l, b = heliocentric(xyz)
-        mass, log_l = masses_and_luminosities(c, N_MC, rng)
-        age = lifetime(mass)
+        age = rng.uniform(*c["ages"], N_MC)
         radius = np.hypot(xyz[:, 0], xyz[:, 1])
         feh = metallicities(name, age, radius, rng)
-        log_m = np.log10(mass)
-        teff_eps = rng.standard_normal(N_MC)
-        teff = giant_teff(log_l, feh, teff_eps)
-        m_g = 4.74 - 2.5 * log_l - bolometric_correction(teff)
-        g = m_g + 5 * np.log10(dist / 10.0) + extinction_g(dist, b)
-        numax = NUMAX_SUN * 10**log_m * 10 ** (-log_l) * (teff / TEFF_SUN) ** 3.5        # µHz
+        iso = nearest_isochrone(t, age, feh)
+        row = giants_on_isochrones(t, iso, rng)
+        weight = component_mass_formed(c) / N_MC * t["n_lum"][iso]
+        log_l, mass, teff = t["log_l"][row], t["mass"][row], 10 ** t["log_teff"][row]
+        m_g, colour = t["m_g"][row], t["bp"][row] - t["rp"][row]
+        a_g = extinction_g(dist, b)
+        g = m_g + 5 * np.log10(dist / 10.0) + a_g
+        numax = NUMAX_SUN * mass * 10 ** (-log_l) * (teff / TEFF_SUN) ** 3.5                 # µHz
         dnu = large_separation(numax * PER_DAY_PER_MICROHERTZ) / PER_DAY_PER_MICROHERTZ      # the law in d⁻¹
         amp = AMP0 * numax**AMP_SLOPE * (teff / 5934.0) ** AMP_TEFF
         transits = np.interp(np.degrees(np.abs(ecliptic_latitude(l, b))), beta_c, n_med)
-        out.append({"component": np.full(N_MC, name), "dist": dist, "l": l, "b": b, "log_l": log_l, "feh": feh, "age": age,
-                    "teff": teff, "teff_eps": teff_eps, "mass": 10**log_m, "G": g, "m_g": m_g, "numax": numax, "dnu": dnu, "amp": amp,
-                    "transits": transits, "weight": np.full(N_MC, component_total(c) / N_MC)})
+        out.append({"component": np.full(N_MC, name), "dist": dist, "l": l, "b": b, "log_l": log_l, "feh": feh,
+                    "age": age, "teff": teff, "mass": mass, "logg": t["logg"][row], "phase": t["phase"][row],
+                    "G": g, "m_g": m_g, "colour": colour, "colour_obs": colour + E_BPRP_OVER_A_V * a_g / A_G_OVER_A_V,
+                    "a_g": a_g, "numax": numax, "dnu": dnu, "amp": amp, "transits": transits, "weight": weight,
+                    "local": np.full(N_MC, c["rho_alive"] / alive_fraction(c) * t["n_lum"][iso].mean())})
     return {k: np.concatenate([o[k] for o in out]) for k in out[0]}
+
+
+def wquantile(x, w, q):
+    """Weighted quantiles of x (the draws carry unequal weights)."""
+    order = np.argsort(x)
+    c = np.cumsum(w[order])
+    return np.interp(np.asarray(q) * c[-1], c, x[order])
 
 
 # --- 6. detection, 7. T1's domain -------------------------------------------------------------------------------------
@@ -387,7 +373,6 @@ def figure_laws(s, det, rng):
         axes[0].scatter(s["numax"][pick][ok], s["log_l"][pick][ok], s=4, color=support.COLORS[0],
                         label=r"$\nu_{\max}$ measured")
         axes[0].axvspan(KEPLER_NUMAX, 10, color=support.COLORS[1], alpha=0.15, label="Kepler's calibration")
-        axes[0].axhline(LOG_L_TIP, color="0.4", lw=1.5, ls="--")
         axes[0].set(xscale="log", xlim=(0.005, 10), xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel=r"$\log L/L_\odot$")
         axes[0].legend(frameon=False, loc="lower left", markerscale=4)
         bins = np.linspace(-3, 0.8, 39)
@@ -441,6 +426,50 @@ def figure_compute(m, n_t1):
         plt.close(fig)
 
 
+PHASE_NAMES = {2.0: "red giant branch", 3.0: "core helium burning", 4.0: "early AGB", 5.0: "thermally pulsing AGB"}
+
+
+def figure_isochrones():
+    """What the model takes from MIST: isochrones in the HR diagram by phase, and along one of them, the number of stars
+    per unit luminosity, which is the time spent there."""
+    import matplotlib.pyplot as plt
+    rows = {}
+    for tag in ("p0.00", "m1.50"):
+        d = np.loadtxt(next(MIST_RAW.glob(f"*_feh_{tag}_*.iso.cmd")), comments="#")
+        rows[tag] = d
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 2, figsize=(17, 7.5))
+        ax = axes[0]
+        for tag, ls, label in (("p0.00", "-", "[Fe/H] = 0"), ("m1.50", "--", "[Fe/H] = −1.5")):
+            d = rows[tag]
+            for k, log_age in enumerate((9.0, 9.5, 10.0)):
+                iso = d[np.isclose(d[:, 1], log_age) & (d[:, 33] >= 0) & (d[:, 33] <= 5)]
+                colour, m_g = iso[:, 31] - iso[:, 32], iso[:, 30]
+                ax.plot(colour, m_g, ls=ls, lw=2, color=support.COLORS[k],
+                        label=f"{10 ** (log_age - 9):.0f} Gyr" if tag == "p0.00" else None)
+            ax.plot([], [], ls=ls, color="0.3", lw=2, label=label)
+        ax.set(xlim=(0.3, 5.0), ylim=(6.0, -6.0), xlabel=r"$G_{BP}-G_{RP}$", ylabel=r"$M_G$",
+               title="MIST isochrones")
+        ax.legend(frameon=False, loc="lower right", fontsize=13)
+        ax = axes[1]
+        d = rows["p0.00"]
+        iso = d[np.isclose(d[:, 1], 10.0)]
+        m, log_l, ph = iso[:, 2], iso[:, 6], iso[:, 33]
+        dn = imf(m) * np.gradient(m)                                   # stars per M☉ formed at each point
+        edges = np.arange(1.0, 4.01, 0.1)
+        for p_, name in PHASE_NAMES.items():
+            sel = ph == p_
+            h, _ = np.histogram(log_l[sel], edges, weights=dn[sel])
+            ax.step(0.5 * (edges[1:] + edges[:-1]), h / 0.1, where="mid", lw=3, label=name)
+        ax.axvline(LOG_L_MIN, color="0.4", ls="--", lw=1.5)
+        ax.set(yscale="log", xlabel=r"$\log L/L_\odot$", ylabel=r"giants per dex, per $M_\odot$ formed",
+               title="10 Gyr, [Fe/H] = 0", ylim=(1e-8, 1e-2))
+        ax.legend(frameon=False, loc="upper right", fontsize=13)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "ae05_isochrones.pdf")
+        plt.close(fig)
+
+
 def sci(x):
     return support.sci(x, 1) if x >= 1e4 else f"{x:,.0f}".replace(",", "\\,")
 
@@ -450,18 +479,18 @@ def numbers(s, det, m) -> dict:
     g_window = (s["G"] >= T1.g[0]) & (s["G"] <= T1.g[1])
     t1 = det["t1"]
     n_t1 = float(w[t1].sum())
-    num = {"fcGalaxy": sci(float(w.sum())),
-           "fcYearsDexLow": support.sci(float(years_per_dex(2.5)), 1),
-           "fcYearsDexMid": support.sci(float(years_per_dex(3.0)), 1),
-           "fcTip": f"{LOG_L_TIP:.2f}", "fcCoreTip": "0.47",
-           "fcCoreLow": f"{float(core_mass(2.5)):.2f}"}
+    num = {"fcGalaxy": sci(float(w.sum()))}
+    for name, word in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
+        formed = component_mass_formed(COMPONENTS[name])
+        num[f"fcFormed{word}"] = support.sci(formed, 1)
+        num[f"fcPerMass{word}"] = support.sci(float(w[s["component"] == name].sum()) / formed, 1)
     for name, word in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
         c = COMPONENTS[name]
-        num[f"fcRho{word}"] = support.sci(local_giants(c), 1)
+        num[f"fcRho{word}"] = support.sci(float(s["local"][s["component"] == name][0]), 1)
         num[f"fcAlive{word}"] = f"{alive_fraction(c):.2f}"
         sel = t1 & det["numax_ok"] & (s["component"] == name)
         if sel.any():
-            q = np.percentile(s["mass"][sel], [16, 50, 84])
+            q = wquantile(s["mass"][sel], w[sel], [0.16, 0.5, 0.84])
             num[f"fcMass{word}"] = f"{q[1]:.2f}"
             num[f"fcMassLo{word}"], num[f"fcMassHi{word}"] = f"{q[0]:.2f}", f"{q[2]:.2f}"
     num.update({"fcWindow": sci(float(w[g_window].sum())), "fcTOne": sci(n_t1),
@@ -469,8 +498,8 @@ def numbers(s, det, m) -> dict:
            "fcNumax": sci(float(w[t1 & det["numax_ok"]].sum())), "fcDnu": sci(float(w[t1 & det["dnu_ok"]].sum())),
            "fcBeyondKepler": f"{100 * w[t1 & det['numax_ok'] & (s['numax'] < KEPLER_NUMAX)].sum() / max(w[t1 & det['numax_ok']].sum(), 1e-300):.0f}",
            "fcBeyondKeplerTenth": f"{100 * w[t1 & det['numax_ok'] & (s['numax'] < 0.1 * KEPLER_NUMAX)].sum() / max(w[t1 & det['numax_ok']].sum(), 1e-300):.0f}",
-           "fcNumaxMin": f"{np.percentile(s['numax'][t1 & det['numax_ok']], 1):.2f}",
-           "fcDistMedian": f"{np.median(s['dist'][t1]) / 1000:.1f}",
+           "fcNumaxMin": f"{wquantile(s['numax'][t1 & det['numax_ok']], w[t1 & det['numax_ok']], 0.01):.2f}",
+           "fcDistMedian": f"{wquantile(s['dist'][t1], w[t1], 0.5) / 1000:.1f}",
            "fcMetalPoor": sci(float(w[t1 & det["numax_ok"] & (s["feh"] < -1)].sum())),
            "fcFehSpread": f"{np.sqrt(np.cov(s['feh'][t1 & det['numax_ok']], aweights=w[t1 & det['numax_ok']])):.2f}"})
     for name, word in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
@@ -494,12 +523,37 @@ def numbers(s, det, m) -> dict:
     num["fcSpeedupLow"] = f"{exact / costs(n_t1, 0.5, m)['ml_gpu']:.0f}"
     num["fcSpeedupHigh"] = f"{exact / costs(n_t1, m['exact_tier_share'], m)['ml_gpu']:.0f}"
     num["fcExactDaysForty"] = f"{exact / 40 / 24:.0f}"
-    for word, log_l in (("Low", 2.5), ("Tip", LOG_L_TIP)):              # where the selection sits in M_G (solar [Fe/H])
-        teff = giant_teff(np.array([log_l]), 0.0, 0.0)
-        num[f"fcMg{word}"] = f"{float(4.74 - 2.5 * log_l - bolometric_correction(teff)[0]):.1f}"
+    near_solar = np.abs(s["feh"]) < 0.15                                 # where the giants sit in M_G (MIST, near solar)
+    for word, sel in (("Low", near_solar & (np.abs(s["log_l"] - 2.5) < 0.05)),
+                      ("Tip", near_solar & (s["phase"] == 2) & (s["log_l"] > 3.3))):
+        num[f"fcMg{word}"] = f"{wquantile(s['m_g'][sel], w[sel], 0.5):.1f}"
+        num[f"fcTeff{word}"] = f"{wquantile(s['teff'][sel], w[sel], 0.5):.0f}"
+    luminous = g_window & (s["log_l"] >= T1.log_l[0]) & (s["log_l"] <= T1.log_l[1])
+    num["fcCoolShare"] = f"{100 * w[luminous & (s['teff'] < T1.teff[0])].sum() / w[luminous].sum():.0f}"
+    num.update(metallicity_bins(s, det))
+    reach = (s["numax"] < 1e6 / (2 * 86400.0)) & (s["numax"] > 3e6 / (BASELINE * 86400.0))
+    for word, thr in (("Lower", 0.7), ("Higher", 1.5)):                 # how much the ν_max count rests on its threshold
+        num[f"fcNumaxThreshold{word}"] = sci(float(w[t1 & reach & (det["snr"] >= thr)].sum()))
     num["fcTrainGpu"] = sci(costs(1, 0, m)["train_gpu"])
     num["fcTrainCpu"] = sci(costs(1, 0, m)["train_gpu"] * m["training_cpus"])
     return num
+
+
+FEH_BINS = ((-np.inf, -1.5, "BelowOneHalf"), (-1.5, -1.0, "OneHalfToOne"), (-1.0, -0.5, "OneToHalf"),
+            (-0.5, 0.0, "HalfToZero"), (0.0, np.inf, "AboveZero"))
+
+
+def metallicity_bins(s, det) -> dict:
+    """The selection's stars, and those with ν_max measured, per bin of [Fe/H], by component and in all."""
+    w, out = s["weight"], {}
+    for lo, hi, word in FEH_BINS:
+        inbin = (s["feh"] >= lo) & (s["feh"] < hi)
+        out[f"fcFehSel{word}"] = sci(float(w[det["t1"] & inbin].sum()))
+        out[f"fcFehNumax{word}"] = sci(float(w[det["t1"] & det["numax_ok"] & inbin].sum()))
+        for name, cw in (("thin", "Thin"), ("thick", "Thick"), ("halo", "Halo")):
+            sel = det["t1"] & det["numax_ok"] & inbin & (s["component"] == name)
+            out[f"fcFehNumax{word}{cw}"] = sci(float(w[sel].sum()))
+    return out
 
 
 def main():
@@ -512,6 +566,7 @@ def main():
     figure_laws(s, det, rng)
     figure_detection(s, det)
     figure_compute(m, float(s["weight"][det["t1"]].sum()))
+    figure_isochrones()
     num = numbers(s, det, m)
     support.replace_numbers("fc", num)
     for k, v in num.items():
