@@ -66,7 +66,7 @@ mixture with the signal on the raw rows (model book, Section~\ref{M-sec:em}), so
 head against the model.
 
 \section{Study 32: the ablation}\label{sec:a29_study32}
-\emph{Built 2026-11-17} (\code{studies/32\_input\_ablation.py}, run \texttt{input-ablation-v0}; the encoder's options
+\emph{Built 2026-11-17} (\code{studies/\allowbreak{}32\_input\_ablation.py}, run \texttt{input-ablation-v0}; the encoder's options
 \code{inputs} and \code{skip}, \code{amortized.\allowbreak{}input\_mixture}, tasks \code{posterior-check} and
 \code{check-summary}). The head on the one-mode slice, trained on the stream as for E4 (the calibrated preset, its
 outliers at the simulator's rate), shorter ($5\times10^4$ steps, no post-hoc averages), in four arms: the present inputs
@@ -128,6 +128,62 @@ the head's draws (centres, widths, the density error $\log q-\log p$ along a sta
 posterior covers the truth and the head's draws do not match it, the head is at fault; if the exact posterior itself
 misses the truth, the likelihood is.
 
+\section{Study 35: head or likelihood}\label{sec:a29_study35}
+\emph{Built 2026-11-17, run 2026-11-17} (\code{studies/\allowbreak{}35\_detected\_weights.py}, run \texttt{detected-\allowbreak{}weights-\allowbreak{}v0}; tasks
+\code{detected-\allowbreak{}weights} and \code{detected-weights-\allowbreak{}summary}). For \dwStars\ detected stars ($A/\tilde\sigma>1$, inside
+T1's domain, spread over signal-to-noise, drawn as study 32 drew them), the exact posterior by MCMC on the exact
+likelihood (an affine-invariant ensemble of 32 walkers in the head's coordinates $\phi$, started near its mode), against
+the truth and against study 32's head (raw inputs, seed 0, $5\times10^4$ steps); 24 A100 tasks on the cluster. Three
+questions, in order:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Is the likelihood the simulator's?} Its own test: $\Delta=\max\log p(x\mid\theta)-\log p(x\mid\theta_{\rm
+  true})$ over the chain; with the right model and five parameters $2\Delta\sim\chi^2_5$ (median 2.2, 99th percentile
+  7.5 in $\Delta$). And the truth's rank in the exact posterior, uniform if the likelihood is right.
+\item \textbf{Where does the exact posterior lie?} Its width in each of the head's coordinates, against the head's known
+  limit near $10^{-3}$.
+\item \textbf{How does the head compare?} The offset of its mean in units of the exact width, the ratio of the widths,
+  and along its draws the spread of $\log q-\log\tilde p$ (the density error) and the importance efficiency.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ad01_detected_weights.pdf}
+\caption{Study 35, per detected star against its signal-to-noise. From left: the likelihood's own test $\Delta$ (dotted,
+the median of $\chi^2_5/2$; dashed, its 99th percentile); the head's offset from the exact posterior's centre, in exact
+widths; the ratio of the head's width to the exact one; the exact width in the head's coordinates (dashed, the head's
+limit near $10^{-3}$). Blue $A$, green $\nu_c$, orange $\Gamma$.}
+\label{fig:a29_study35}
+\end{figure}
+
+\paragraph{Results} (\emph{2026-11-17}, Figure~\ref{fig:a29_study35}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The likelihood is the simulator's.} $\Delta$ has median \dwDeltaMedian, as $\chi^2_5/2$ predicts, and only
+  \dwDeltaLarge\ star of \dwStars\ exceeds the 99th percentile; \dwRanksOutside\,\% of the truth's ranks fall outside the
+  central 95\,\% of the exact posterior, as expected for a correct likelihood. The one exception, the brightest star
+  ($A/\tilde\sigma\approx60$), has $\Delta\approx10^5$ and the truth at the edge of its posterior in every coordinate:
+  for that star the exact likelihood and the simulator disagree badly. One star in \dwStars\ is too few to say how
+  common this is; it must be looked at.
+\item \textbf{A quarter of the detected stars have a frequency the head cannot resolve.} For \dwNarrow\ of the \dwStars\
+  (\dwNarrowShare\,\%) the exact posterior of $\nu_c$ is narrower than $2\times10^{-3}$ in the head's coordinate, down to
+  $10^{-4}$, at any signal-to-noise. There the head is off by hundreds of exact widths (median \dwNarrowOffsetMedian)
+  and correspondingly too wide: it places $\nu_c$ in the right region but cannot narrow to the line.
+\item \textbf{Elsewhere the head is right but loose.} On the other \dwRest\ stars (the likelihood's test passed, $\nu_c$
+  resolvable) the head's centres agree with the exact posterior (median offset \dwRestOffsetMedian\ exact widths), its
+  widths are too broad by a factor \dwRestRatioMedian\ in the median (\dwRestRatioNuMedian\ for $\nu_c$), and its
+  density is wrong by tens of nats across its own draws (a spread of \dwRestDensityMedian\ in the median); the
+  efficiency is \dwRestEffMedian.
+\end{itemize}
+
+\paragraph{Discussion.} Of study 32's three causes the third, a likelihood that is not the simulator's, is ruled out for
+all but one star in \dwStars: the check is sound. The weights collapse because of the head, in two ways. A quarter of
+the detected stars have a line narrower than the head can represent: that is its known limit of resolution
+(Figure~\ref{fig:a24_straight}), and the design already sends such stars to the exact likelihood; this study measures
+their share, about a quarter of the detected stars, five times study 22's \fcInExactTierShare\ and inside the range
+the forecast allows (notes/forecast.tex). On the rest the head is roughly right but not sharp: posteriors broad by half
+and a density off by tens of nats are what a head trained for a quarter of E4's steps would give, but this study, run on
+that short head only, cannot tell undertraining from a capacity limit. E4 will: its longer training must shrink both the
+width ratio and the density error on the resolvable stars, or a change to the head is needed.
+
 \section{Decision}\label{sec:a29_decision}
 \begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted, for lack of
 measured benefit)}
@@ -150,4 +206,17 @@ What was proposed: rows enter as their Z score through a per-star, per-band marg
 context; the head is conditioned on the encoder's summary and, by a skip, on the star's context through a small MLP.
 \emph{Why it was proposed:} the network should not have to learn what an outlier is, nor to carry measured quantities
 through its summary; the map is invertible given the scales, so nothing is lost, and the exact likelihood is unchanged.
+\end{decision}
+
+\begin{decision}{why detected stars' weights collapse (2026-11-17, study 35)}
+The exact likelihood is the simulator's (one star in \dwStars\ excepted, to be examined): the check stands, and the
+collapse is the head's. Two parts, two answers:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{lines narrower than the head resolves} (\dwNarrowShare\,\% of detected stars): to the exact likelihood, as
+  designed; the exact tier's share for detected stars is planned at about a quarter, not study 22's
+  \fcInExactTierShare;
+\item \textbf{the rest, right but loose}: E4 trains for the full $2\times10^5$ steps and repeats this diagnostic on its
+  head; if the width ratio and the density error do not fall, the head itself changes.
+\end{itemize}
+Next: reproduce the outlying star on the laptop and find what in its light curve the exact likelihood does not model.
 \end{decision}

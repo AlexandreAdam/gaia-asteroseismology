@@ -108,7 +108,27 @@ def numbers(rows) -> dict:
             "dwRatioMedian": f"{np.median(ratio):.2f}",
             "dwWidthNuMedian": f"{np.median(width[:, 1]):.1e}", "dwWidthAMedian": f"{np.median(width[:, 0]):.1e}",
             "dwDensityMedian": f"{np.median([r['density_error'] for r in rows]):.1f}",
-            "dwEffMedian": f"{np.median([r['efficiency'] for r in rows]):.3f}"}
+            "dwEffMedian": f"{np.median([r['efficiency'] for r in rows]):.3f}",
+            **resolved_split(rows)}
+
+
+HEAD_LIMIT = 2e-3          # in φ: twice the head's known limit of resolution, 10⁻³ (A22)
+
+
+def resolved_split(rows) -> dict:
+    """The stars whose exact ν_c posterior is narrower than the head resolves, and the head on the rest."""
+    narrow = np.array([r["width"][1] < HEAD_LIMIT for r in rows])
+    good = np.array([r["delta"] < 7.5 for r in rows])                     # the likelihood's own test passed
+    rest = ~narrow & good
+    ratio = np.array([r["width_ratio"] for r in rows])
+    off = np.abs(np.array([r["offset"] for r in rows]))
+    eff = np.array([r["efficiency"] for r in rows])
+    dens = np.array([r["density_error"] for r in rows])
+    return {"dwNarrow": str(int(narrow.sum())), "dwNarrowShare": f"{100 * narrow.mean():.0f}",
+            "dwNarrowOffsetMedian": f"{np.median(off[narrow, 1]):.0f}",
+            "dwRestRatioMedian": f"{np.median(ratio[rest]):.2f}", "dwRestRatioNuMedian": f"{np.median(ratio[rest, 1]):.1f}",
+            "dwRestOffsetMedian": f"{np.median(off[rest]):.1f}", "dwRestEffMedian": f"{np.median(eff[rest]):.3f}",
+            "dwRestDensityMedian": f"{np.median(dens[rest]):.0f}", "dwRest": str(int(rest.sum()))}
 
 
 def figure(rows, support):
@@ -129,7 +149,7 @@ def figure(rows, support):
             axes[2].scatter(snr, [r["width_ratio"][k] for r in rows], s=50, color=color, label=name)
             axes[3].scatter(snr, [r["width"][k] for r in rows], s=50, color=color, label=name)
         axes[1].axhline(0, color="0.5", lw=1)
-        axes[1].set(xscale="log", xlabel=r"$A/\tilde\sigma$", ylabel="head's offset [exact widths]")
+        axes[1].set(xscale="log", yscale="symlog", xlabel=r"$A/\tilde\sigma$", ylabel="head's offset [exact widths]")
         axes[2].axhline(1, color="0.5", lw=1)
         axes[2].set(xscale="log", yscale="log", xlabel=r"$A/\tilde\sigma$", ylabel="head's width / exact width")
         axes[3].axhline(1e-3, color="0.5", lw=1.5, ls="--")

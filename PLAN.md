@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** T1.2's remainder (colour from T_eff; the band ratios' law checked), then `m10-heldout-v1` (Alexandre); T1.3d (study 35, running on the laptop); T1.3, the outlier EM's robust start and floor. SDE decided: the straight path at cosine's range (the selection on observables, simulated in the stream; it sets the amplitude's upper
+- **Next task:** T1.2's remainder (colour from T_eff; the band ratios' law checked), then `m10-heldout-v1` (Alexandre); T1.3d done (study 35: the head, not the likelihood; one star's likelihood to examine); T1.3, the outlier EM's robust start and floor. SDE decided: the straight path at cosine's range (the selection on observables, simulated in the stream; it sets the amplitude's upper
   edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
   outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
   for T1.8). Done 2026-11-17: study 29 (A28), the scoping (Appendix Q).
@@ -605,7 +605,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     path, matters; adopted 2026-11-17: the head's default SDE, `sde.straight_matched`): the score network on the straight path in study 24's harness, at its own range and with its end
     matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
     (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
-  - [ ] **T1.3d Why detected stars' importance weights collapse** (study 32's finding, A29; before E4): on the laptop,
+  - [x] **T1.3d Why detected stars' importance weights collapse** (study 35, run 2026-11-17 on the cluster, A29: the
+    head, not the likelihood. The exact likelihood passes its own test for 23 of 24 detected stars (one, A/σ̃ ≈ 60,
+    fails badly: to examine); a quarter of detected stars have a ν_c posterior narrower than the head resolves (to the
+    exact tier: its planned share for detected stars about a quarter); on the rest the head is centred but too broad
+    (×1.6) with a density off by tens of nats, to be re-measured on E4's fully trained head) (study 32's finding, A29; before E4): on the laptop,
     for ~20 detected stars of the validation split, the exact posterior by MCMC on the exact likelihood against one of
     study 32's heads (a model_<i>.eqx fetched from ceph) and against the truth: if the exact posterior covers the truth
     and the head's draws miss it, the head (narrow posteriors, short training); if the exact posterior misses the truth,
@@ -919,6 +923,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | T1.2 (most): the training prior's soft edges built (A28, A30): `TemplatePrior(edges="soft")` draws the head's coordinates of A (cut at 0.5), ν_c, Q (log₁₀(Q − ½)) and n from e^{−|φ|⁴} (`super_gaussian`, `super_gaussian_upto`); `TemplatePrior.coordinates` is the one definition the head reads; `exact.log_prior` is e^{−|φ|⁴} × the Jacobian, the amplitude's truncation normalized (tested: each coordinate's variance, the cap, the density integrating to one in A, ν_c, Γ); `edges="box"` keeps the earlier prior; the loader's `domain` filter and `train-posterior --domain`; m10-heldout-v1 stores every star, the domain applied at evaluation | (this commit) |
 | 2026-11-17 | Studies 32 and 33 read (A29, A24). 33: the straight path matched to cosine's λ range equals cosine (efficiency 0.83 against 0.80 at width 10⁻³, density error 0.40 against 0.43 nat), at its own range it is behind (0.68); the range, not the path, matters. 32: no gain from the Z-score inputs or the skip at 5 × 10⁴ steps (the skip neutral, the Z score slower); in every arm faint stars keep ~0.7 of their samples and detected stars ~0.01–0.02 (k̂ > 0.7 for ~90 %), though calibrated against the truth: T1.3d added to find out why. Study 33's loader leaves diverged runs out | (this commit) |
 | 2026-11-17 | Colour from T_eff (A30, provisional): `stars.colours`, Mucciarelli, Bellazzini & Massari (2021) for giants (b₀…b₅ from their Table 1, 83 K over (BP − RP)₀ ∈ [0.33, 1.81]), inverted on its rising branch, extrapolated below 3900 K with a 150 K scatter, a reddening Exp(0.1 mag), the bands' mean magnitudes following the colour; `ChallengeConfig.colour` ("teff" in the calibrated preset, "fixed" by default); `stream.draw_stars(overrides=)`. Metallicity recorded in Appendix Q (held). The fast suite marked down to ~15 s in parallel (68 tests ≥ 2.5 s moved to the slow set) | (this commit) |
+| 2026-11-17 | Study 35 read (A29, T1.3d): the exact likelihood is the simulator's for 23 of 24 detected stars (Δ median 2.3, as χ²₅/2), one bright star fails badly; 25 % of detected stars have ν_c narrower than the head resolves (offsets of hundreds of widths; to the exact tier); the rest centred but ×1.6 too broad, density off by ~30 nats, efficiency 0.04 (E4 re-measures). The drift study's numbers, deleted by study 37's first version (its prefix `dr` caught `drift`), restored. The forecast on MIST isochrones (d30124c) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
