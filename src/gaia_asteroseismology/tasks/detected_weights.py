@@ -93,8 +93,10 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
 
 
 def diagnose(model, tok, sd, prior, key, rng, n_head: int = 256, n_walkers: int = 32, n_steps: int = 400,
-             n_burn: int = 150, steps: int = 128) -> dict:
-    """One detected star's diagnosis (module docstring)."""
+             n_burn: int = 150, steps: int = 128, keep_samples: int = 0) -> dict:
+    """One detected star's diagnosis (module docstring); with ``keep_samples`` > 0, also the head's draws, that many
+    of the exact chain's draws (thinned), and the truth, in the head's coordinates φ and in θ (the space's names, in
+    order), and each head draw's log weight log p̃ − log q."""
     import jax.numpy as jnp
     from scipy.optimize import minimize
 
@@ -140,7 +142,14 @@ def diagnose(model, tok, sd, prior, key, rng, n_head: int = 256, n_walkers: int 
     phi_true = np.asarray(space.forward(truth, jnp.full(1, teff)))[0]
     idx = [space.names.index(n) for n in CHECKED]
     sd_e = sample.std(0)
-    return {"rank": np.mean(sample[:, idx] < phi_true[idx], 0),
+    kept = {}
+    if keep_samples > 0:
+        thin = sample[np.linspace(0, len(sample) - 1, min(keep_samples, len(sample))).astype(int)]
+        cols = [PARAMS.index(n) for n in space.names]
+        kept = {"head_phi": phi_h, "chain_phi": thin, "true_phi": phi_true, "head_theta": theta_h[:, cols],
+                "chain_theta": theta_of(thin)[:, cols], "true_theta": truth[0, cols],
+                "log_weight": np.where(ok, log_p - log_q, -np.inf)}
+    return {**kept, "rank": np.mean(sample[:, idx] < phi_true[idx], 0),
             "delta": float(max(np.max(ll_chain), np.max(ll_h[ok]) if ok.any() else -np.inf) - ll_true),
             "offset": (phi_h[ok].mean(0)[idx] - sample.mean(0)[idx]) / sd_e[idx],
             "width_ratio": phi_h[ok].std(0)[idx] / sd_e[idx], "width": sd_e[idx],
@@ -154,7 +163,7 @@ def diagnose(model, tok, sd, prior, key, rng, n_head: int = 256, n_walkers: int 
 def detected_weights(ctx, source_run: str = "input-ablation-v0", model_stage: str = "raw", model_index: int = 0,
                      n_stars: int = 24, n_candidates: int = 1500, n_positions: int = 2000, seed: int = 35,
                      n_head: int = 256, n_walkers: int = 32, n_steps: int = 400, n_burn: int = 150, steps: int = 128,
-                     model_file: str = ""):
+                     model_file: str = "", keep_samples: int = 0):
     """Diagnose detected star ``index`` (module docstring)."""
     import jax
 
@@ -168,7 +177,7 @@ def detected_weights(ctx, source_run: str = "input-ablation-v0", model_stage: st
         np.savez(out / f"star_{ctx.index:02d}.npz", missing=True)
         return {"star": ctx.index, "missing": True, "detected": len(tokens)}
     r = diagnose(model, tokens[ctx.index], data[ctx.index], prior, jax.random.PRNGKey(seed + ctx.index),
-                 np.random.default_rng(seed + ctx.index), n_head, n_walkers, n_steps, n_burn, steps)
+                 np.random.default_rng(seed + ctx.index), n_head, n_walkers, n_steps, n_burn, steps, keep_samples)
     r.update(snr=float(snr[ctx.index]), rows=int(tokens[ctx.index].values.shape[0]))
     np.savez(out / f"star_{ctx.index:02d}.npz", **{k: np.asarray(v) for k, v in r.items()})
     return {"star": ctx.index, "snr": r["snr"], "delta": r["delta"], "efficiency": r["efficiency"],

@@ -25,16 +25,18 @@ study 32's raw model (seed 0) from its run folder:
 
   stars     one array of 24 tasks (``detected-weights``): index k diagnoses detected star k of 1500 validation
             candidates (T1's domain, A/σ̃ > 1, spread over signal-to-noise; the fixed colour study 32's models were
-            trained with), 256 head draws, 32 walkers × 400 steps (150 discarded). Writes star_<k>.npz (~5 kB).
+            trained with), 256 head draws, 32 walkers × 400 steps (150 discarded). Writes star_<k>.npz: the
+            diagnosis, and (v1) the head's 256 draws, 2000 of the exact chain's and the truth, in φ and θ (~150 kB).
   summary   the 24 files into stars.npz (``detected-weights-summary``): what is fetched.
 
-Figure ad01 and the numbers ``dw…``.
+Figure ad01 and the numbers ``dw…``; figure ad02 (v1), per star the head's draws against the exact posterior: ν_c
+against Γ, and the five marginals. v0 kept only the summaries; v1 is the same stars (same seeds) with the samples.
 
 Usage (Alexandre submits; needs input-ablation-v0's raw/model_00.eqx on ceph):
 
     gaia-seismo-jobs plan studies/35_detected_weights.py --machine <profile>
-    gaia-seismo-jobs submit detected-weights-v0 --context --resources
-    gaia-seismo-jobs fetch detected-weights-v0
+    gaia-seismo-jobs submit detected-weights-v1 --context --resources
+    gaia-seismo-jobs fetch detected-weights-v1
     gaia-seismo-jobs figures studies/35_detected_weights.py
 
 ``run(local=True)``: two stars, tiny sizes, a local model (tests).
@@ -48,12 +50,13 @@ import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "detected-weights-v0"
+NAME = "detected-weights-v1"             # v0: the summaries only; v1: the same stars, keeping the samples
 N_STARS = 24
 OPTIONS = {"source_run": "input-ablation-v0", "model_stage": "raw", "model_index": 0, "n_stars": N_STARS,
-           "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 400, "n_burn": 150, "steps": 128}
+           "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 400, "n_burn": 150, "steps": 128,
+           "keep_samples": 2000}
 TINY = {**OPTIONS, "n_stars": 2, "n_candidates": 120, "n_positions": 200, "n_head": 64, "n_walkers": 8, "n_steps": 6,
-        "n_burn": 2, "steps": 4}
+        "n_burn": 2, "steps": 4, "keep_samples": 20}
 # A star: the head's draws and density by RK4, Nelder-Mead and 400 ensemble steps of 32 exact likelihoods (EM, Woodbury)
 # on the GPU, about 10 min; 1 h is the cap. One CPU.
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",
@@ -159,6 +162,54 @@ def figure(rows, support):
         fig.savefig(support.FIGURES / "ad01_detected_weights.pdf")
         plt.close(fig)
 
+NAMES = ("amplitude", "frequency", "linewidth", "ratio_bp", "ratio_rp")       # the head's coordinates, in order
+LABELS = {"amplitude": r"$A$", "frequency": r"$\nu_c$ [$\mu$Hz]", "linewidth": r"$\Gamma$ [$\mu$Hz]",
+          "ratio_bp": r"$r_{BP}$", "ratio_rp": r"$r_{RP}$"}
+
+
+def figure_samples(rows, support):
+    """Per star (one page each, by signal-to-noise): the head's draws against the exact posterior's, ν_c against Γ in
+    µHz, and the five marginals; the truth marked."""
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    rows = [r for r in rows if "head_theta" in r]
+    if not rows:
+        return
+    head_c, exact_c = support.COLORS[0], support.COLORS[3]
+
+    def physical(theta, k):
+        return per_day_to_microhertz(theta[..., k]) if NAMES[k] in ("frequency", "linewidth") else theta[..., k]
+
+    with plt.rc_context(BIG), PdfPages(support.FIGURES / "ad02_detected_samples.pdf") as pdf:
+        for r in sorted(rows, key=lambda r: r["snr"]):
+            fig = plt.figure(figsize=(24, 9))
+            grid = fig.add_gridspec(2, 5, width_ratios=(1.6, 1, 1, 1, 0.01), hspace=0.45, wspace=0.35)
+            ax = fig.add_subplot(grid[:, 0])
+            h, c, t = r["head_theta"], r["chain_theta"], r["true_theta"]
+            ax.scatter(physical(c, 1), physical(c, 2), s=4, color=exact_c, alpha=0.3, label="exact posterior",
+                       rasterized=True)
+            ax.scatter(physical(h, 1), physical(h, 2), s=12, color=head_c, alpha=0.6, label="the head's draws",
+                       rasterized=True)
+            ax.scatter(physical(t, 1), physical(t, 2), s=400, marker="*", color="k", label="truth", zorder=5)
+            ax.set(xlabel=LABELS["frequency"], ylabel=LABELS["linewidth"], yscale="log",
+                   title=rf"$A/\tilde\sigma={r['snr']:.1f}$, $\Delta={r['delta']:.1f}$, efficiency {r['efficiency']:.3f}")
+            ax.legend(frameon=False, loc="best", markerscale=2)
+            for k, name in enumerate(NAMES):
+                ax = fig.add_subplot(grid[k // 3, 1 + k % 3])
+                hv, cv, tv = physical(h, k), physical(c, k), physical(t, k)
+                lo, hi = np.percentile(np.concatenate([hv, cv]), [0.5, 99.5])
+                lo, hi = min(lo, tv), max(hi, tv)
+                bins = np.linspace(lo - 0.05 * (hi - lo), hi + 0.05 * (hi - lo), 40)
+                ax.hist(cv, bins, density=True, histtype="stepfilled", color=exact_c, alpha=0.4, label="exact")
+                ax.hist(hv, bins, density=True, histtype="step", lw=2.5, color=head_c, label="head")
+                ax.axvline(tv, color="k", lw=2)
+                ax.set(xlabel=LABELS[name], yticks=[])
+            pdf.savefig(fig)
+            plt.close(fig)
+
+
 def figures(summary_dir, write_numbers: bool = True):
     rows = load(summary_dir)
     for r in rows:
@@ -172,6 +223,7 @@ def figures(summary_dir, write_numbers: bool = True):
     if support is not None:
         support.apply_style()
         figure(rows, support)
+        figure_samples(rows, support)
         if write_numbers:
             support.replace_numbers("dw", num)
     return rows

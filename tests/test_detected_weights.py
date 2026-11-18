@@ -60,10 +60,12 @@ def test_local_run_end_to_end(tmp_path, capsys, monkeypatch):
     ck.export_model(model_dir / "model_00", model_dir / "model_00.eqx")
     study = load_study(STUDY)
     run = study.run(local=True)
-    out = tmp_path / "runs" / "detected-weights-v0"
+    out = tmp_path / "runs" / "detected-weights-v1"
     for stage in run.stages:
         for i in range(stage.count):
             run_index(run, stage.name, i, out)
     rows = study.figures(out / "summary", write_numbers=False)
     assert 1 <= len(rows) <= 2 and all(np.isfinite(r["delta"]) for r in rows)
     assert "dwStars" in capsys.readouterr().out
+    assert all(r["head_theta"].shape[1] == 5 and r["chain_theta"].shape[1] == 5 for r in rows)     # samples kept
+    assert (tmp_path / "root" / "figures" / "ad02_detected_samples.pdf").exists()
