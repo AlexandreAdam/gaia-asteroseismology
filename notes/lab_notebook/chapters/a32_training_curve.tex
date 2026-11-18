@@ -1,0 +1,51 @@
+\chapter{How the network trains (study 39)}\label{ch:a32_training}
+
+\emph{Planned and built 2026-11-18.} Study 35 (Section~\ref{sec:a29_study35}) cleared the exact likelihood and found the
+head at fault for the collapse of detected stars' importance weights, in two parts: a quarter of them have a line
+narrower than the head resolves (sent to the exact tier), and on the rest the head is centred but too broad by about
+\dwRestRatioMedian\ and its density is off by about \dwRestDensityMedian\ nats. It used one head, trained for a quarter of
+E4's $2\times10^5$ steps, so it could not say whether the head is \emph{undertrained} or \emph{too small}. The answer
+decides what E4 trains: the same head for longer, or a different head. This chapter asks it with the training run
+already done, before E4.
+
+\section{Purpose}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Question}: on the resolvable detected stars, do the head's width ratio, density error and distance to the
+  exact posterior still fall at $5\times10^4$ steps, or have they flattened?
+\item \textbf{What we believed}: undertraining (study 32's validation loss was still falling), but nothing ruled out a
+  capacity limit on the density.
+\item \textbf{What waits on it}: E4's head (T1.4), and study 40, the capacity sweep.
+\end{itemize}
+
+\section{What we do}
+Study 32's training run keeps five checkpoints (1 to $5\times10^4$ steps). Its learning rate is constant and the weights'
+power-law average is what each checkpoint saves, so each is a model in its own right: one run gives the learning curve.
+For study 35's 24 detected stars (same seeds):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{the exact posterior} once per star, by the ensemble on the exact likelihood with the Cauchy outlier
+  component (T1.3e), 32 walkers $\times$ 1000 steps, thinned to its autocorrelation time for the distribution tests;
+\item \textbf{each checkpoint under three solvers} of the probability-flow ODE: RK4 at 512 steps (the reference), RK4 at
+  128 (study 35's) and Heun at 32, the draws of every solver from the same noise. A head is judged at the reference, so
+  that no model is ruled out by too coarse an integration; the coarser solvers' distance to it is the integration's
+  error alone, which also says which solver production can afford;
+\item \textbf{measured}: study 35's width ratio, offset, density error and importance efficiency, and two tests at the
+  level of the whole distribution:
+  \begin{itemize}[itemsep=0pt]
+  \item \emph{PQMass} (Lemos et al.\ 2025): per star, the head's draws against the exact posterior's, counted in 32
+    Voronoi cells and compared by a $\chi^2$ test; $\chi^2\approx31$ and uniform $p$-values for a head that matches;
+  \item \emph{MIRA} (Sharief et al.\ 2026): over stars, from the truths alone, how often the truth falls in random balls
+    drawn from the head's own draws; $2/3$ for a calibrated head, lower if overconfident, higher if too broad. The exact
+    posterior's draws must give $2/3$ too (a control). With 24 stars its error is a few hundredths: a coarse check here,
+    a sharp one in study 40.
+  \end{itemize}
+  Both are implemented in \code{validation.\allowbreak{}distribution\_tests} and tested on known cases (a matching
+  pair, a broad and a narrow model).
+\end{itemize}
+
+\paragraph{The reading.} If the measures still fall steeply between 3 and $5\times10^4$ steps, the head is undertrained and
+E4's length is the fix. If they have flattened, the head's capacity limits it, and the head changes before E4 (wider, or a
+finer coordinate for $\nu_c$); study 40 then sweeps encoder and head sizes, with a table of their parameters and GFLOPs,
+efficiency against both, the same reference solver and the same distribution tests.
+
+\paragraph{Run.} \texttt{training-curve-v0}: 24 A100 tasks of one CPU (about 35 minutes each, 2 hours the cap), and a
+summary. Results to come.

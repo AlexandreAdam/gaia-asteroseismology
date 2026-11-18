@@ -8,11 +8,12 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** T1.2's remainder (colour from T_eff; the band ratios' law checked), then `m10-heldout-v1` (Alexandre); T1.3d done (study 35: the head, not the likelihood; one star's likelihood to examine); T1.3, the outlier EM's robust start and floor. SDE decided: the straight path at cosine's range (the selection on observables, simulated in the stream; it sets the amplitude's upper
-  edge); then T1.2, the super-Gaussian training prior and `m10-heldout-v1`; T1.3, the exact likelihood finished (study 31's
-  outlier EM fix, the drift's M-step); T1.4, E4. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28,
-  for T1.8). Done 2026-11-17: study 29 (A28), the scoping (Appendix Q).
-- **Last updated:** 2026-11-17
+- **Next task:** submit study 39 (`training-curve-v0`, Alexandre; T1.3f: undertrained or too small), then study 40
+  (the capacity sweep) as its answer requires; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
+  31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
+  (Alexandre): fetch `drift-information-v0` (study 28) and `m10-heldout-v1` (check it ran on code with the soft prior,
+  64fd1eb or later: its plan predates it). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
+- **Last updated:** 2026-11-18
 
 ## Science goal
 
@@ -585,7 +586,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     its shoulder cut at 0.5; Δν already in orders (done 2026-11-17, A30: n = ν_c/Δν broad, no law in the prior, n > 1
     at −∞; every Δν law the population's, applied by guidance); the band ratios' law checked the same way; colour drawn from T_eff; the training stream filtered
     to the domain (the loader's workers apply `domain.select`):
-    - [ ] **The super-Gaussian training prior** (A28, decided 2026-11-17): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
+    - [x] **The super-Gaussian training prior** (A28, decided 2026-11-17; built 2026-11-17, 64fd1eb, `TemplatePrior(edges="soft")` the default): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
   - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
     - [x] **T1.3e A heavy-tailed outlier component** (done 2026-11-18, A29, study 35's failing star: a BP transit 58
       times the star's flux, which a Gaussian outlier component made the likelihood bend the signal over; 12 % of the
@@ -611,6 +612,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     path, matters; adopted 2026-11-17: the head's default SDE, `sde.straight_matched`): the score network on the straight path in study 24's harness, at its own range and with its end
     matched to cosine's λ(T), × 2 seeds, density by RK4 at 128 steps (4 A100 tasks ≤ 2 h, 1 CPU); against cosine
     (second-order-v0) and VE (scaling-v1). If it matches cosine it may become the default; E4 uses what it decides.
+  - [ ] **T1.3f Study 39, how the head trains** (lab notebook A32, planned and built 2026-11-18; run
+    `training-curve-v0` to submit): study 35's 24 detected stars against each of study 32's five checkpoints (1–5 × 10⁴
+    steps), the exact chain once per star (Cauchy outliers, 1000 steps, thinned to its autocorrelation time), every
+    checkpoint under three solvers (RK4 512 the reference, RK4 128, Heun 32; same noise); study 35's measures plus PQMass
+    and MIRA (`validation.distribution_tests`; task `checkpoint-weights`). Still falling at 5 × 10⁴ steps: undertrained,
+    E4's length is the fix; flat: capacity, the head changes before E4. Then **study 40, the capacity sweep**: a ladder
+    of encoder and head sizes with their parameters and GFLOPs (the head dominates inference: 15 GFLOP a draw at RK4
+    128 for the default against 0.5 GFLOP a star for the encoder), trained to E4's length, efficiency, PQMass and MIRA
+    against capacity, GFLOP and training step, always against the reference solver.
   - [x] **T1.3d Why detected stars' importance weights collapse** (study 35, run 2026-11-17 on the cluster, A29: the
     head, not the likelihood. The exact likelihood passes its own test for 23 of 24 detected stars (one, A/σ̃ ≈ 60,
     fails badly: to examine); a quarter of detected stars have a ν_c posterior narrower than the head resolves (to the
@@ -950,6 +960,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Colour from T_eff (A30, provisional): `stars.colours`, Mucciarelli, Bellazzini & Massari (2021) for giants (b₀…b₅ from their Table 1, 83 K over (BP − RP)₀ ∈ [0.33, 1.81]), inverted on its rising branch, extrapolated below 3900 K with a 150 K scatter, a reddening Exp(0.1 mag), the bands' mean magnitudes following the colour; `ChallengeConfig.colour` ("teff" in the calibrated preset, "fixed" by default); `stream.draw_stars(overrides=)`. Metallicity recorded in Appendix Q (held). The fast suite marked down to ~15 s in parallel (68 tests ≥ 2.5 s moved to the slow set) | (this commit) |
 | 2026-11-17 | Study 35 read (A29, T1.3d): the exact likelihood is the simulator's for 23 of 24 detected stars (Δ median 2.3, as χ²₅/2), one bright star fails badly; 25 % of detected stars have ν_c narrower than the head resolves (offsets of hundreds of widths; to the exact tier); the rest centred but ×1.6 too broad, density off by ~30 nats, efficiency 0.04 (E4 re-measures). The drift study's numbers, deleted by study 37's first version (its prefix `dr` caught `drift`), restored. The forecast on MIST isochrones (d30124c) | (this commit) |
 | 2026-11-18 | T1.3e: the exact likelihood's outlier component heavy-tailed (Student-t, a Cauchy in the reference likelihood), after study 35's failing star (a foreign BP transit at 58 × the flux; Δ 5 × 10⁴ → 1.9); study 35's `--outlier-star`, numbers `heavy…`; A29, model book B3 and B4 (B3's claim that a broad Gaussian bounds a row's pull logarithmically corrected) | (this commit) |
+| 2026-11-18 | T1.3f built: study 39 (A32), the head along its training run, every checkpoint under three solvers against a fine reference, with PQMass and MIRA (`validation.distribution_tests`, tested on known cases; task `checkpoint-weights`, `detected_weights.diagnose` split into reusable pieces, study 35 unchanged); run `training-curve-v0` to submit. T1.2's super-Gaussian prior ticked (built 2026-11-17). Study 40 (capacity sweep) planned | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
