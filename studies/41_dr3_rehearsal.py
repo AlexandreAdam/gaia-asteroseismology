@@ -38,6 +38,7 @@ Usage (run by Alexandre: network, the archive anonymously; each step resumes whe
     python studies/41_dr3_rehearsal.py --sample      # the sample, in slices  -> data/dr3_rehearsal/sample.npz
     python studies/41_dr3_rehearsal.py --epochs      # its epoch photometry   -> data/dr3_rehearsal/epochs/
     python studies/41_dr3_rehearsal.py --kepler      # the Kepler field       -> data/dr3_rehearsal/kepler.npz
+    python studies/41_dr3_rehearsal.py --numbers     # what was fetched, and the reader's checks -> numbers rh… (A33)
     python studies/41_dr3_rehearsal.py --kepler-match  # the Kepler giant catalogues (VizieR) and Gaia DR3 for each
                                                      #   of their stars, by position, no cuts -> kepler_match.npz
 
@@ -199,6 +200,86 @@ def fetch_kepler_match() -> dict:
     return out
 
 
+def reader_numbers() -> dict:
+    """The DR4 reader on the real DR3 fixture, and a simulated round trip through a fake DR4 VOTable (lab notebook A33)."""
+    import tempfile
+
+    from astropy.table import Table
+
+    from gaia_asteroseismology.amortized.stream import challenge_config, stream_rng
+    from gaia_asteroseismology.observations import gaia_epochs as ge
+    from gaia_asteroseismology.observations.file_schema import FLAG_UNUSABLE
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    from gaia_asteroseismology.simulation.dr4_files import dr4_epoch_columns, write_votable
+    from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.validation.self_challenge import draw_challenge
+    fixture = support.ROOT / "tests" / "data" / "dr3_epoch_photometry_gaia.ecsv"
+    flat = archive.flatten_per_source(Table.read(fixture, format="ascii.ecsv"))
+    rows = ge.epoch_rows(flat, "DR3")
+    bad = (rows["flag"] & FLAG_UNUSABLE).astype(bool)
+    reasons = (rows["flag"] >> 1).astype(bool) & ~bad
+    out = {"rhFixStars": str(len(np.unique(flat["source_id"]))), "rhFixTransits": str(len(flat["transit_id"])),
+           "rhFixRows": str(len(rows["time"])), "rhFixUnusable": str(int(bad.sum())), "rhFixKept": str(int((~bad).sum())),
+           "rhFixFlaggedKept": str(int(reasons.sum())),
+           "rhFixNoisy": str(int((((rows["flag"] >> ge.FLAG_MAP["satellite_or_noisy"]) & 1).astype(bool) & ~bad).sum())),
+           "rhFixVariability": str(int((((rows["flag"] >> ge.FLAG_MAP["variability"]) & 1).astype(bool) & ~bad).sum()))}
+    lib = build_epoch_library(200, np.random.default_rng(0), split_seed=2026)
+    ch = draw_challenge(challenge_config(20, library=lib, split="validation",
+                                         prior=TemplatePrior(shape_range=(0.0, 0.0))), stream_rng(1, "validation", 0))
+    sim = {k: np.asarray(v) for k, v in ch.rows.items()}
+    with tempfile.TemporaryDirectory() as d:
+        back = ge.read_epoch_file(write_votable(Path(d) / "ep.xml", dr4_epoch_columns(sim, np.random.default_rng(1))))
+        src = {"source_id": np.unique(sim["source_id"]), "ra": np.zeros(len(np.unique(sim["source_id"]))),
+               "dec": np.zeros(len(np.unique(sim["source_id"])))}
+        kept = sum(len(lc) for lc in read_lightcurves(ge.write_exchange_file(Path(d) / "x.h5", src, back)).lightcurves)
+
+    def keyed(r):
+        k = np.lexsort((r["time"], r["band"], r["source_id"]))
+        return {name: np.asarray(v)[k] for name, v in r.items()}
+
+    a, b = keyed(sim), keyed(back)
+    usable = ~(a["flag"] & FLAG_UNUSABLE).astype(bool) & (a["value"] > 0) & (a["error"] > 0)
+    rel = np.abs(b["value"][usable] / a["value"][usable] - 1)
+    out.update({"rhTripStars": str(len(src["source_id"])), "rhTripRows": str(len(a["time"])),
+                "rhTripTransits": str(len(np.unique(np.stack([sim["source_id"], sim["transit_id"]], 1), axis=0))),
+                "rhTripKept": str(kept), "rhTripTimeMismatch": str(int(np.sum(a["time"] != b["time"]))),
+                "rhTripFovMismatch": str(int(np.sum(a["fov"] != b["fov"]))),
+                "rhTripFluxRel": f"{rel.max():.0e}".replace("e-0", "e-")})
+    return out
+
+
+def numbers() -> dict:
+    """What study 41 fetched, and the reader's checks (lab notebook A33)."""
+    out = {}
+    if (OUT / "sample.npz").exists():
+        z = dict(np.load(OUT / "sample.npz"))
+        n = len(z["source_id"])
+        cls = z["best_class_name"]
+        out.update({"rhSample": support.sci(n, 2) if n >= 1e5 else str(n), "rhSampleExact": f"{n:,}".replace(",", "\\,"),
+                    "rhSampleLpvShare": f"{100 * np.mean(cls == 'LPV'):.0f}",
+                    "rhSampleUnclassified": f"{100 * np.mean(cls == ''):.0f}",
+                    "rhSampleLpvTable": f"{100 * np.mean(np.isfinite(z['lpv_frequency'])):.0f}",
+                    "rhSampleTeffShare": f"{100 * np.mean(np.isfinite(z['teff_gspphot'])):.0f}",
+                    "rhSampleLumShare": f"{100 * np.mean(np.isfinite(z['lum_flame'])):.0f}",
+                    "rhSampleRuweShare": f"{100 * np.mean(z['ruwe'] > 1.4):.1f}",
+                    "rhSampleMgMedian": f"{np.median(z['phot_g_mean_mag'] + 5 * np.log10(z['parallax']) - 10):.1f}"})
+    for tag, name in (("Yu", "yu18"), ("Lum", "yu20")):
+        f = OUT / f"kepler_{name}.npz"
+        if f.exists():
+            c = dict(np.load(f))
+            out.update({f"rhCat{tag}": f"{len(c['KIC']):,}".replace(",", "\\,"),
+                        f"rhCat{tag}NumaxMin": f"{np.nanmin(c['numax']):.2f}",
+                        f"rhCat{tag}NumaxMax": f"{np.nanmax(c['numax']):.0f}"})
+    if (OUT / "kepler_slices" / "counts.npz").exists():
+        with np.load(OUT / "kepler_slices" / "counts.npz") as f:
+            out["rhKeplerField"] = f"{int(f['n'].sum()):,}".replace(",", "\\,")
+            out["rhKeplerPixels"] = str(len(f["k"]))
+            out["rhKeplerPixelMax"] = f"{int(f['n'].max()):,}".replace(",", "\\,")
+    out.update(reader_numbers())
+    return out
+
+
 def check():
     """Five rows of each query (the joins' columns exist), and one DataLink call of three of them."""
     for name, cuts in (("sample", SAMPLE_CUTS), ("kepler", KEPLER_CUTS)):
@@ -233,6 +314,11 @@ def main():
         fetch_kepler()
     if "--kepler-match" in args:
         fetch_kepler_match()
+    if "--numbers" in args:
+        num = numbers()
+        for k, v in num.items():
+            print(f"{k:22s} {v}")
+        support.replace_numbers("rh", num)
     if not args:
         print(__doc__)
 
