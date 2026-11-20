@@ -1,0 +1,184 @@
+\chapter{The population fit by NUTS: design and compute (T1.8)}\label{ch:a35_nuts}
+
+\emph{Proposed 2026-11-20.} Chapter~\ref{ch:a31_relations} designed the population fit: the relations, the latent star,
+the mass from isochrones, the \emph{Kepler} anchor, the per-star term from the network's samples (its
+Eq.~\ref{eq:a31_star}) and, in one line, ``$\Lambda$ by NUTS''. This chapter designs that last step: what the sampler
+samples and what is integrated out before it, what one gradient costs, how many gradients NUTS needs, how convergence
+is judged, and what it all costs on the cluster, for the real data and for E6's simulated surveys. Fancier samplers
+(annealed, sequential Monte Carlo, diffusion-based) are kept as fallbacks for failures NUTS cannot handle; the design
+does not need them as long as its diagnostics pass.
+
+\section{What NUTS samples, and what it does not}\label{sec:a35_what}
+\paragraph{Only the hyperparameters.} Each star's latents $(m,\ell,\tau,\varphi)$ and its true $y=(\log\numax,\log\Delta\nu)$
+are integrated out star by star before the sampler sees anything: $y$ by the average over the star's posterior samples
+(A31's Eq.~\ref{eq:a31_star}), the rest in closed form or by a short quadrature (Section~\ref{sec:a35_star}). NUTS then
+samples $\Lambda$ alone, some forty numbers:
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+block & parameters \\
+\midrule
+$\numax$ relation: $c$, $a^K$, $a^G$, $\kappa$, $b^K$, $b^G$, $\gamma^K$, $\gamma^G$, $s^K$, $s^G$ & 10 \\
+$\Delta\nu$ relation: the same & 10 \\
+the two scatters' correlation, on each side & 2 \\
+mass model's nuisances: $\delta_0$, $\delta_\varphi$, $\sigma_\delta$ (A31, Eq.~\ref{eq:a31_massmodel}) & 3 \\
+luminosity's outlier component: its weight and width & 2 \\
+\emph{Kepler}'s catalogue offsets in $\numax$ and $\Delta\nu$ & 2 \\
+the amplitude relation (it enters the selection): normalisation, slope in $\numax$, temperature term, scatter & 4 \\
+the population of $(\ell,\tau,\varphi)$ the latents are drawn from: a small flexible density & $\sim$6--10 \\
+\midrule
+total & $\sim$40 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Sampling the per-star latents too would give $10^5$--$10^6$ dimensions and, with the scatters free, the funnels between
+a scatter and the latents it scales that make NUTS crawl; integrating them out is both cheaper and better conditioned.
+Scales are sampled as logarithms and the correlations through their Fisher transform; priors are broad and centred on
+the textbook values (A31).
+
+\paragraph{The population of the latents.} The latent $(\ell,\tau,\varphi)$ need a prior, the population they are drawn
+from; with the measurement errors of T1.7 (Chapter~\ref{ch:a34_luminosities}: up to 0.17\,dex in $\ell$), using a fixed one
+would bias the slopes by the familiar errors-in-variables effect if it were wrong. It is a small density with free
+parameters (a mixture of two or three Gaussians in $(\ell,\tau,\varphi)$, or a low-order expansion), fitted with the rest,
+and the forecast's Galaxy (study 36) serves as its prior and its test.
+
+\section{One star's term}\label{sec:a35_star}
+For star $i$ with samples $y_{ik}$ ($k=1\dots K$) from its posterior under the training prior,
+\begin{equation}
+L_i(\Lambda)=\frac1K\sum_{k=1}^K\frac{p(y_{ik}\mid{\rm obs}_i,\Lambda)}{\pi_{\rm train}(y_{ik})}\Big/P(S\mid{\rm obs}_i,\Lambda),
+\label{eq:a35_star}
+\end{equation}
+the selection probability given the star's covariates in the denominator (A31). $\pi_{\rm train}(y_{ik})$ does not depend
+on $\Lambda$: it is computed once and stored with the samples.
+
+\paragraph{The integral over the latents.} $p(y\mid{\rm obs},\Lambda)$ integrates $(m,\ell,\tau,\varphi)$ against their
+measurements, the mass model and the relation. Per mixture component (two for the mass model's RGB and AGB branches, two for
+the luminosity's outlier term: four in all), every piece is linear and Gaussian except one: the relation's dependence on
+the gravity $x=m-\ell+4\tau-x_b$ through the broken law $F(x)$ and its curvature $\kappa x^2$ (A31,
+Eq.~\ref{eq:a31_relation}). A31 called this integral Gaussian in closed form; with the break and the curvature it is not.
+It is reduced to one dimension: everything is Gaussian given $x$, and $x$ has, given the measurements, a Gaussian
+distribution of width $\sigma_x\approx$ 0.05--0.2\,dex (set by $\sigma_\ell$ and the mass model). A Gauss--Hermite
+quadrature in $x$ with $Q=7$ nodes is exact to well below the scatters for a smooth $F$; near the break, where $F$ has a
+kink, the nodes are split at $x=0$ (two half-line rules), so the kink costs nothing in accuracy. Each node's term is a
+bivariate Gaussian in $y$ in closed form. So
+\begin{equation}
+p(y\mid{\rm obs},\Lambda)=\sum_{c=1}^{4}w_c\sum_{q=1}^{Q}u_q\,\mathcal N\bigl(y;\,\mu_{cq}(\Lambda),\Sigma_{cq}(\Lambda)\bigr):
+\end{equation}
+$4Q=28$ bivariate Gaussians per sample.
+
+\paragraph{The selection probability} $P(S\mid{\rm obs},\Lambda)=\int P(S\mid y,A,\dots)\,p(y,A\mid{\rm obs},\Lambda)$ needs
+the amplitude's distribution (the relation's selection is through the light curve's robust scale, A30). $P(S\mid\dots)$ is
+tabulated once from injections (the simulator's light curves through the domain's cuts, on a grid of $\log A$, $\log\numax$,
+$G$ and the number of rows), and the integral is a second short quadrature (in $\log A$ and $\log\numax$, $\sim$50 nodes):
+per star, not per sample, so it is cheap.
+
+\paragraph{The \emph{Kepler} giants} enter with their catalogue $\numax,\Delta\nu$ as Gaussian measurements of $y$ in place
+of samples ($K=1$, the Gaussian convolved in closed form): \rhCatYu\ and \rhCatLum\ stars, negligible in cost.
+
+\paragraph{Monte Carlo noise.} The average over $K$ samples is fixed once the samples are drawn, so the target NUTS sees is
+deterministic and smooth in $\Lambda$; but it is an estimate, biased in $\log L_i$ when the effective number of samples
+contributing is small. Each star's effective sample size of the weights $p(y_{ik}\mid\dots)/\pi_{\rm train}(y_{ik})$ is
+computed at the fitted $\Lambda$; a star below a threshold (a few tens) is sent to the exact pipeline, whose samples replace
+the network's (the same rule as the exact tier, A29, A32), and the fit is repeated if many are.
+
+\paragraph{With the grid instead of the network} (the main track, decided 2026-11-20: Section~\ref{sec:a35_mvp}). The
+exact pipeline gives each star's likelihood over the grid's cells directly, $\mathcal L_i(y_g)=p(D_i\mid y_g)$ with the
+nuisances marginalised (amplitude, linewidth, band ratios, instrument), so no training prior is divided out:
+\begin{equation}
+L_i(\Lambda)=\sum_g\Delta y_g\,\mathcal L_i(y_g)\,p(y_g\mid{\rm obs}_i,\Lambda)\Big/P(S\mid{\rm obs}_i,\Lambda),
+\label{eq:a35_grid}
+\end{equation}
+over the cells within $e^{-10}$ of the star's peak likelihood, a few hundred for a detected star; for an undetected one the
+likelihood is nearly flat over the prior's range and the sum is coarse (a few dozen cells suffice). The cost per gradient is
+that of $K$ samples with $K$ the number of cells kept: the same order as the table below.
+
+\section{What one gradient costs}\label{sec:a35_cost}
+With $N$ stars, $K$ samples each, four components and $Q$ nodes, one evaluation of $\log p(\Lambda\mid{\rm data})$ is about
+$N K\cdot4Q$ bivariate Gaussian densities and a log-sum-exp per star; its gradient (reverse mode, JAX) costs about three
+evaluations. At DR4's scale, $N\approx$ \fcNumaxThresholdHigher--\fcNumaxThresholdLower\ stars with $\numax$ measured
+(the forecast), $K=256$:
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+item & size & per gradient (one A100) \\
+\midrule
+samples read & $N K\times2$ floats: 0.15--0.7\,GB & 0.1--0.5\,ms (memory bandwidth) \\
+densities & $N K\cdot4Q\approx$ 0.5--2.4$\times10^9$, $\sim$30 FLOP each, $\times3$ & 5--25\,ms at 10\,TFLOP/s \\
+selection quadrature & $N\times50\times4$ & $<$1\,ms \\
+\emph{Kepler} & $2\times10^4$ & negligible \\
+\midrule
+total & & 10--30\,ms; 3--8\,ms with $Q=1$ (linearised) \\
+\bottomrule
+\end{tabular}
+\end{center}
+The sums over stars run in float64 (the A100's float64 rate is a quarter of its float32 rate, and a sum of $10^5$--$10^6$
+log-terms in float32 loses the digits NUTS's energy needs); the densities themselves can stay float32. Memory: the samples
+and their stored $\pi_{\rm train}$, about a gigabyte at most, fit on one GPU, with room for four chains run side by side
+(vectorised).
+
+\section{How many gradients NUTS needs}\label{sec:a35_nuts}
+With a dense mass matrix adapted in warm-up, a well-conditioned posterior of $\sim$40 dimensions takes NUTS trees of depth
+4--6: 15--63 leapfrog steps an iteration, about 30 typically. The plan: 4 chains $\times$ (1000 warm-up + 1000 draws)
+$=8000$ iterations, $\approx2.5\times10^5$ gradients, from initial points dispersed over the prior's bulk.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Convergence}: $\hat R<1.01$ for every parameter, bulk and tail effective sample sizes above 400, no divergent
+  transitions after warm-up, the energy diagnostic (E-BFMI) above 0.3, and agreement between the chains' modes (the break
+  and the curvature can trade off: dispersed starts guard against a chain stuck in one corner).
+\item \textbf{If they fail}: a reparameterisation first (the curvature centred on the break's data, the slopes
+  decorrelated from the zero point); if the posterior is multimodal, sequential Monte Carlo with tempering, or the
+  diffusion- and annealing-based samplers, as the fallback.
+\end{itemize}
+
+\section{The compute}\label{sec:a35_compute}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+run & what & A100-hours \\
+\midrule
+one fit, real data & $2.5\times10^5$ gradients at 10--30\,ms & 0.7--2 \\
+its variants & break moved, the spline form, isochrone sets, metallicity catalogues: $\sim$15 fits & 10--30 \\
+E6 & 100 simulated surveys at DR4's scale, one fit each (2 chains, 1000 + 1000) & 35--100 \\
+\midrule
+total & & $\approx$50--130 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Small next to the network's training and inference, and none of it on DR4's critical path: the fit runs after the
+per-star samples exist, and E6 can run on simulated surveys before December. One fit is a single one-GPU job of an
+hour or two, so iterating on the model is cheap. The per-star samples themselves (the network's, and the exact tier's)
+are the upstream cost, counted in the forecast's compute (notes/forecast.tex).
+
+\section{The MVP: the grid first, the network in parallel}\label{sec:a35_mvp}
+\begin{decision}{T1's main track without the network (2026-11-20)}
+The first measurement does not wait for the network. Each star's posterior comes from the exact likelihood on a grid
+(the evidence pipeline, built and tested), its likelihood over $(\log\numax,\log\Delta\nu)$ entering the population fit
+by Eq.~\eqref{eq:a35_grid}, and $\Lambda$ is sampled by NUTS as above. The cost: the forecast's \fcExactGpuTOne\
+A100-hours on T1's selection, about \fcExactDaysForty\ days on forty GPUs, or \fcExactCpuTOne\ core-hours on CPU nodes
+(notes/forecast.tex), run on both together. The network is built in parallel (E4, E5) and swapped in once it passes,
+its samples replacing a star's grid posterior through Eq.~\eqref{eq:a35_star}, with nothing above the per-star term
+changing.
+\end{decision}
+\paragraph{What it changes for E6.} Running the grid on a hundred simulated surveys of $10^6$ stars would cost a hundred
+times the real analysis. E6 therefore tests the population layer on per-star likelihoods drawn from a model of the grid's
+output, calibrated on real grids: for each simulated star a likelihood in $(\log\numax,\log\Delta\nu)$ whose width,
+shape and failure modes (aliases, the undetected's flat likelihood) follow the grid's on simulated light curves of the
+same signal-to-noise. A smaller E6 with the grid itself on surveys of $10^4$ stars (about 50 GPU-hours each) checks that
+model.
+
+\section{Decisions to take}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item NUTS on $\Lambda$ alone, every per-star latent integrated out first. \emph{Proposed}: yes.
+\item The broken law's non-Gaussian integral by a Gauss--Hermite quadrature in the gravity, split at the break; A31's
+  ``closed form'' corrected. \emph{Proposed}: yes, $Q=7$, with $Q=1$ (linearised) as a fast first pass.
+\item A free population density for the latents, the forecast's Galaxy as its prior. \emph{Proposed}: yes.
+\item The convergence criteria above, and SMC with tempering as the fallback. \emph{Proposed}: yes.
+\item E6 at 100 surveys. \emph{Proposed}: yes; fewer if the per-fit cost comes out at the high end.
+\end{enumerate}
+
+\section{Open}
+The population density's form (mixture or expansion, and how many terms the data support); the threshold on each star's
+effective sample size; whether the luminosity's outlier term needs a covariate (RUWE); the injection grid for the
+selection; whether the amplitude relation can be tied to the literature's at \emph{Kepler}'s side, as $\numax$'s zero point is.

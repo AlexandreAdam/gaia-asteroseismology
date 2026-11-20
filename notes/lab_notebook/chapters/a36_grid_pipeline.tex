@@ -1,0 +1,128 @@
+\chapter{The grid pipeline at DR4's scale: the design (T1.12)}\label{ch:a36_grid}
+
+\emph{Proposed 2026-11-20.} T1's main track is an MVP without the network (Chapter~\ref{ch:a35_nuts},
+Section~\ref{sec:a35_mvp}): each star's posterior comes from the exact likelihood on a grid, and the population fit (NUTS on
+$\Lambda$) reads each star's likelihood over $y=(\log\numax,\log\Delta\nu)$. This chapter designs that per-star step for
+DR4: what each star's grid must resolve and why, an adaptive grid that does it at a bearable cost, what is stored, and the
+checks the rehearsal (E7) must pass for the design to count as working.
+
+\section{What exists, and why it is not enough}\label{sec:a36_now}
+The evidence pipeline (\code{star\_inference.\allowbreak{}evidence\_pipeline}, \code{class\_evidence}; model book Appendix
+BC) computes, for each star and class, the likelihood on a fixed grid of cells, the amplitude integrated by Laplace in
+each cell, the linear nuisances (band offsets, field-of-view offsets, blend harmonics) integrated exactly, the outliers by
+the EM (with the Cauchy component, A29). Its solar-like grid is a product of axes: about $10^3$ values of $\numax$ (steps of
+0.005 in $\ln\numax$, about 0.002\,dex, over $\pm4$ prior widths, coarser in the tails), \textbf{5 values of $\Delta\nu$ within
+$\pm2.5$ widths of the scaling law}, and 6 linewidths: some $10^4$ cells. It costs about 18 A100-seconds or 530 core-seconds
+a star, \fcExactGpuTOne\ A100-hours on T1's selection (the forecast). Three things must change for T1:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{$\Delta\nu$ is narrow around the law.} Five values within $\pm2.5$ widths of the scaling law build the law
+  into every star's posterior, the opposite of what the paper measures (A30: the data, not the prior, set the laws).
+  The $\Delta\nu$ axis must be broad, free in the number of orders between modes as the training prior is.
+\item \textbf{Narrow peaks fall between cells.} Study 35 found exact posterior widths down to $10^{-4}$ in the head's
+  coordinates for a quarter of the detected stars, the narrow lines: up to twenty times narrower than a cell. A cell
+  that holds the likelihood's value at its centre then mis-measures the peak's mass, the resolution failure of
+  DP16, which biases the hyperparameters through the population's reweighting.
+\item \textbf{The uniform grid spends its cells where nothing happens}: most of a star's $10^3$ $\numax$ values lie where the
+  likelihood is flat or negligible.
+\end{enumerate}
+
+\section{What the grid must resolve, and how finely}\label{sec:a36_requirements}
+What matters is not the per-star likelihood's own width but the width of the population density it is multiplied by in the
+population fit (A35, Eq.~\ref{eq:a35_grid}). In one dimension, a grid's bias on the hyperparameters vanishes once its step is
+below about $1/14$ of that density's width, even where per-star errors are large (A13). Here, at a star's $\ell,\tau,\varphi$,
+the population density in $\log\numax$ is at least 0.05--0.1\,dex wide (the mass model's spread alone is
+\fcMassResidual\,dex; the luminosity's error adds up to 0.17\,dex, A34): \textbf{a step of $\sim$0.004\,dex suffices for the
+product}, provided each cell holds the \textbf{likelihood's integral over the cell}, not its value at the centre: a narrow
+peak then contributes its exact mass, and treating it as a spike against the population density errs by (peak
+width / population width)$^2$, about $10^{-4}$. The tolerance: a systematic error per star does not average away, and
+relative to the statistical error it grows as $\sqrt N$; at $10^6$ stars a shift of $\Lambda$ below a tenth of its
+statistical error needs per-star errors of order a part in $10^3$ (A18).
+
+\section{The adaptive grid}\label{sec:a36_adaptive}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Coarse pass.} $\log\numax$ in steps of 0.02\,dex over the prior's range (about 100 values); $\Delta\nu$
+  broad, in about 10 values of the number of orders; the linewidth integrated within each cell (by Laplace, as the
+  amplitude, or a few nodes). About $10^3$ cells a star, each the exact likelihood with its nuisances integrated.
+\item \textbf{Seeds from the periodogram.} A peak narrower than a coarse cell can be invisible at the coarse nodes, and
+  refinement would never start. Each star's multiband periodogram (FINUFFT, cheap) resolves frequency to about the inverse
+  baseline and shows where the power is, aliases included: its strongest peaks seed refinement whether or not the coarse
+  nodes see them.
+\item \textbf{Refinement.} A cell is split (in two along $\numax$; in four, a quadtree, in $(\numax,\Delta\nu)$ where
+  $\Delta\nu$ is resolved) where $\log\mathcal L$ changes by more than half a nat across it or where it holds a maximum or a
+  seed, until each cell is narrower than a quarter of the local peak's width or a floor (10$^{-4}$\,dex) is reached, with
+  a cap on cells per star.
+\item \textbf{Cell masses.} Each final cell stores the likelihood integrated over it: by the cell's sub-grid where refined,
+  by a Laplace (Gaussian) fit where a single peak dominates; and with it the amplitude's estimate and error (for the
+  selection, A35).
+\item \textbf{The representation}, chosen per star by a flatness test of $\mathcal L$ along $\Delta\nu$: \emph{1-D} (only
+  $\numax$) where $\Delta\nu$ is unconstrained, which is exact, since the population's density in $\Delta\nu$ then integrates
+  to one; \emph{coarse 2-D} where $\Delta\nu$ is weakly constrained; \emph{fine 2-D} around each peak where it is resolved;
+  a handful of numbers for an undetected star. Most stars are 1-D (the forecast: resolving $\Delta\nu$ takes about three times
+  the signal measuring $\numax$ takes).
+\end{enumerate}
+
+\section{Why a grid, and not importance sampling}\label{sec:a36_why}
+Importance sampling (exact likelihoods at draws from a proposal, weighted) scales better with the number of dimensions and
+has the network's interface (a learned proposal). But its per-star error is random and biases the population through the
+logarithm of a noisy average: A13 found it significant at 100 draws and gone only from $\sim$300 effective draws with a
+first-order correction, so $\gtrsim10^3$ exact evaluations a star; it needs the same periodogram seeds for narrow lines; and
+its error can be estimated (ESS, $\hat k$) but not checked by refinement. In the two dimensions the population acts on,
+an adaptive grid is cheaper ($\sim$10$^3$ evaluations, fewer for 1-D stars) and its error is deterministic. Importance
+sampling stays for nuisance dimensions that need it inside a cell, and is the form through which the network's samples
+enter later (A35, Eq.~\ref{eq:a35_star}), the grid remaining the exact reference.
+
+\section{What is stored, and what it costs}\label{sec:a36_cost}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Per star}: the final cells (bounds, log mass, amplitude estimate and error) as flat lists, in HDF5 shards
+  of $10^3$--$10^4$ stars (a few hundred files for DR4, never one file a star): 1--10\,kB a star, a few GB in all.
+\item \textbf{Compute}: of order $10^3$ exact evaluations a star (the coarse pass, plus a few dozen per refined peak)
+  against today's $\sim10^4$: plausibly a few A100-seconds a star, $\sim$1500--3000 A100-hours on T1's selection, but
+  \emph{to be measured} (V4 below): the broad $\Delta\nu$ axis and the linewidth's treatment move it.
+\item \textbf{Hardware}: GPUs (the batched likelihood) and CPU nodes together, every core and GPU busy (the mixed
+  wall-time plan), the stars sharded so that a failure costs a shard.
+\end{itemize}
+
+\section{What the rehearsal must show}\label{sec:a36_checks}
+The design works if E7 (the whole chain on simulated stars in DR4's format, \code{simulation.\allowbreak{}dr4\_files}) passes
+these checks. Each is a number with a threshold, so that ``it works'' is a measurement:
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.06\textwidth}p{0.42\textwidth}p{0.42\textwidth}@{}}
+\toprule
+& check & passes if \\
+\midrule
+V1 & each star's adaptive grid against a dense uniform reference grid (0.0005\,dex, broad $\Delta\nu$), on $\sim$10$^3$
+     simulated stars across signal-to-noise, narrow lines and aliases included
+   & log evidence within 0.05\,nat and cell masses within a part in $10^3$ of the reference for 99\,\% of stars; no peak of
+     the reference missing \\
+V2 & calibration: the truth's rank in each star's grid posterior, for $\numax$ and (resolved stars) $\Delta\nu$
+   & ranks uniform (Kolmogorov--Smirnov $p>0.01$); truth outside the central 95\,\% for 5\,$\pm$\,1\,\% \\
+V3 & the population bias: $\Lambda$ fitted (A35) on simulated surveys from adaptive grids, against the same from the
+     reference grids, and against the truth
+   & every exponent's shift between the two below 0.1 of its statistical error, extrapolated to DR4's $N$ as $\sqrt N$;
+     the truth inside the 95\,\% interval at the nominal rate over the surveys \\
+V4 & throughput at scale: stars an hour on a GPU and on a CPU node, memory, storage, on $\ge$10$^5$ simulated stars
+   & T1's selection fits in about a week of the cluster with GPUs and CPUs together; storage a few GB \\
+V5 & failures: stars with no peak found, refinement cap reached, the flatness test misclassifying a star
+   & each counted and below 1\,\% of stars, with a fallback (the dense grid) for those flagged \\
+\bottomrule
+\end{tabular}
+\end{center}
+V1 and V2 test each star; V3 tests what the paper needs, the hyperparameters; V4 decides whether it fits the time; V5 that its
+failures are seen, not silent.
+
+\section{Decisions to take}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item The $\Delta\nu$ axis broad (the number of orders free), not narrow about the law. \emph{Proposed}: yes.
+\item Cells store the likelihood's integral over the cell. \emph{Proposed}: yes.
+\item The adaptive grid with periodogram seeds, a quadtree in $(\numax,\Delta\nu)$ where $\Delta\nu$ is resolved.
+  \emph{Proposed}: yes.
+\item A grid in $y$, importance sampling only inside cells where needed, the network entering later as a proposal.
+  \emph{Proposed}: yes.
+\item V1--V5 as E7's acceptance checks for the per-star step. \emph{Proposed}: yes.
+\end{enumerate}
+
+\section{Open}
+The refinement thresholds (half a nat, a quarter of a peak's width) and the floor, set by V1; the linewidth's treatment
+inside a cell (Laplace, nodes, or importance sampling); how many periodogram seeds, and whether the periodogram misses peaks
+the likelihood has (V1 tells); the shard size; the mixed CPU+GPU wall-time plan.

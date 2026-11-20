@@ -8,12 +8,12 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** before 2026-11-25 12:00 CET (the archive closes): study 41's DR3 fetches (Alexandre). Submit study 39 v2 (`training-curve-v2`: E4's head to 2 × 10⁶ steps, the probe, the EMA sweep). Earlier: `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
+- **Next task:** the main track is now the MVP without the network (decided 2026-11-20): T1.3 (the exact likelihood finished), then T1.12 (the grid pipeline at DR4's scale); the network (study 39 v2 running) in parallel. Study 42's AllWISE stream running on rusty (T1.7). Submit study 39 v2 (`training-curve-v2`: E4's head to 2 × 10⁶ steps, the probe, the EMA sweep). Earlier: `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
   study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed along the way, and an
   encoder twice as wide), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
   31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
   (Alexandre): fetch `drift-information-v0` (study 28). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
-- **Last updated:** 2026-11-18
+- **Last updated:** 2026-11-20
 
 ## Science goal
 
@@ -577,6 +577,20 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     efficiency, k̂ (RK4 128) and the box's mass past its walls. Decides the training prior's shape before E4.
 
   **The path to T1** (linear):
+
+  **Two tracks (decided 2026-11-20).** The **main track is an MVP without the network**: per-star posteriors from the
+  exact likelihood on a grid (the evidence pipeline: more costly, exact, and already built), then NUTS at the population
+  level (A35). The forecast costs the grid on T1's selection (~10⁶ stars) at ~5 100 A100-hours, about 5 days on 40 GPUs,
+  or ~1.5 × 10⁵ core-hours on the CPU nodes: within reach after December 2 with GPUs and CPUs together. Main track, in
+  order: T1.3 (the exact likelihood finished) → **T1.12 the grid pipeline at DR4's scale** → T1.6, T1.7 → T1.8 (NUTS on
+  the grids' likelihoods) → T1.9 (the reader) → T1.10–11 (E7 and DR4, with the grid). The **network is the parallel
+  track** (T1.2, T1.3b–f, T1.4 E4, T1.5 E5, study 40): built alongside, and swapped in once E4 and E5 pass, its samples
+  replacing a star's grid posterior with nothing above the per-star term changing.
+  - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7): every star of T1's selection through the
+    exact likelihood on its grid (the nested template's ν_max and Δν, and the one-mode class), batched on GPUs
+    (`batched_evidence`) and run on CPU nodes at the same time (the mixed CPU+GPU wall-time plan, all hardware busy);
+    each star's likelihood over (log ν_max, log Δν) stored compactly (the cells within e^{−10} of its peak); throughput
+    measured on simulated DR4 files (`simulation.dr4_files`), so that E7 times the whole chain.
   - [x] **T1.1 T1's domain** (done 2026-11-17, study 34, lab notebook A30: `amortized.domain.T1`, log L 2.5–3.7, T_eff 3300–5200 K, G 8–13, ≥ 30 G rows, ŝ_G ≤ 0.1; p(S | A) crosses ½ at A ≈ 0.11 at every magnitude; the Δν prior must widen with the extrapolation): the selection on observables (C1, lab notebook Appendix Q): the measured rms, Gaia DR3's
     variability classes, the ranges of luminosity (log L ≈ 2.5–3.5 to start), colour and magnitude; defined so that it
     can be simulated in the stream (M10.1c's cuts belong here); the training prior must cover it with a margin, which
@@ -696,6 +710,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     ignores it fakes a metallicity term of that size); the anchors for the zero points and to test the tie; the amplitude relation in
     Λ (the selection depends on it); each star's term from its samples, the selection by injections, Λ by NUTS. E6's
     surveys from the forecast's Galaxy with non-textbook truths (and the tie broken), anchors and isochrone sets varied.
+    **The fit by NUTS designed 2026-11-20 (lab notebook A35, proposed)**: NUTS on Λ alone (~40 parameters), every
+    per-star latent integrated out first (closed form, and a 7-node Gauss–Hermite quadrature in the gravity, split at the
+    break, for the broken law); a free population density for the latents; each star's selection probability by a
+    quadrature over a table from injections; 4 chains × (1000 + 1000), ~2.5 × 10⁵ gradients at 10–30 ms each on one
+    A100: ~1–2 GPU-hours a fit; E6's 100 surveys and the variants ~50–130 GPU-hours in all.
     Kepler's giants in the same fit through their catalogue ν_max and Δν (no light curves refitted; decided 2026-11-18),
     with a catalogue offset measured on the stars both missions observed. The relation is broken at the edge of
     Kepler's regime (ν_max ≈ 1–2 µHz) and continuous there: Kepler fixes its value at the break and its slope above;
@@ -744,7 +763,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       bits, the FoV from `transit_id`, into exchange files; tested on DR3 (fixtures in both serialisations, the
       standard one carrying no source_id) and on fake DR4 files written by the simulator in DR4's layout.
 
-  - [ ] **T1.10 E7 and T1.11 DR4**: the rehearsal at DR4's scale, then the run on December 2; then the relations
+  - [ ] **T1.10 E7 and T1.11 DR4**: the rehearsal at DR4's scale (with the grid pipeline: it must pass A36's checks V1–V5, per star, for the population's Λ, throughput and failures), then the run on December 2; then the relations
     measured (T1.6–T1.8 on the real data), compared with *Kepler* and TESS giants where they overlap, and the paper:
     - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
       DR4's format (the reader M8.0, encoder throughput, sampling, the pilot and the exact subsample's cost), so that it
@@ -1015,6 +1034,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-20 | T1.9: lab notebook A33 (reading DR4): what DR4 serves (the draft data model), the reader and the fake DR4 files with their checks, what DR3 gave (the 120 593-star sample: 90 % classified LPV; GSP-Phot T_eff for 37 %, FLAME L for 26 %: T1.7's parallax route needed) and did not (no epochs: 50 sources a call, 50 000 rows a query, HTTP 503s, no anonymous uploads), the access risk on 2 December; study 41 `--numbers` (`rh…`) | (this commit) |
 | 2026-11-20 | T1.7 designed (lab notebook A34, proposed): L from K_s with BC_K and the parallax, T_eff from (G − K_s)₀, extinction from RJCE checked by 3D maps, the per-star error budget (the parallax dominates), what changes in the simulator, the population fit and the data; five decisions proposed | (this commit) |
 | 2026-11-20 | T1.7: study 42 built (the infrared catalogue staged on ceph: AllWISE with 2MASS, bright stars, by HEALPix block; the local cross-match with proper-motion propagation; offline tests with a fake catalogue); A34 points to it | (this commit) |
+| 2026-11-20 | T1.8: the population fit by NUTS designed (lab notebook A35, proposed): what is sampled (Λ, ~40) and integrated out, the broken law's quadrature (A31's closed form corrected), the per-gradient cost (10–30 ms on an A100 at DR4's scale), NUTS's budget and diagnostics, the compute (~1–2 GPU-h a fit; ~50–130 in all with E6) | (this commit) |
+| 2026-11-20 | Decided: T1's main track is an MVP without the network (per-star posteriors from the exact likelihood on a grid, then NUTS on Λ); the network becomes the parallel track, swapped in when E4 and E5 pass. T1.12 (the grid pipeline at DR4's scale) added; A35 adapted (the grid's per-star term, E6 on per-star likelihoods calibrated on real grids) | (this commit) |
+| 2026-11-20 | T1.12 designed (lab notebook A36, proposed): what the grid must resolve (A13's step rule against the population's width, cells holding the integrated likelihood, DP16), the adaptive grid with periodogram seeds, the per-star representation, grid against importance sampling, cost and storage, and E7's acceptance checks V1–V5 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

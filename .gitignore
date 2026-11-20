@@ -40,3 +40,17 @@ data/pipeline_run/
 # runs of the cluster workflow (run files, records, context, fetched summaries): regenerable from the studies
 data/runs/
 data/solver_heads/
+
+# fetched or downloaded data (studies 36-42): external or regenerable, never committed
+data/dr3_counts*.npz
+data/dr3_giants.npz
+data/dr3_giants_slices/
+data/dr3_rehearsal/
+data/dr4/
+data/isochrones/
+
+# astroquery's temporary download folders
+temp_*/
+
+# the forecast's build
+notes/forecast.pdf

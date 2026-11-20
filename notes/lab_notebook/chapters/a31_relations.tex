@@ -337,7 +337,9 @@ p(D_i,{\rm obs}_i\mid\Lambda)\propto\int\frac{p(y\mid D_i)}{\pi_{\rm train}(y)}\
 where $p(y\mid{\rm obs}_i,\Lambda)$ integrates the latent $(m,\ell,\tau,\varphi)$ against their measurements, the mass model and
 the relation. Below the light curve everything is linear and Gaussian (per mixture component of the mass model, and of
 the luminosity's outlier term), so that integral is a Gaussian mixture in $y$ in closed form (as in
-Chapter~\ref{M-ch:b6_population}'s Eq.~\ref{M-eq:marg}, with the exponents free and $\varphi$ added). The sum is well
+Chapter~\ref{M-ch:b6_population}'s Eq.~\ref{M-eq:marg}, with the exponents free and $\varphi$ added), except for the broken
+law and its curvature, which make it non-Gaussian in the gravity: a short quadrature there (corrected 2026-11-20,
+Chapter~\ref{ch:a35_nuts}). The sum is well
 behaved: a detected star's posterior in $y$ is narrow (a few hundredths of a dex in $\numax$) and the population term
 smooth on that scale (the scatter and the mass model's spread, near a tenth of a dex), so the ratio varies little across
 the samples; it is the population term's prior ratio $r_\Lambda$ of Chapter~\ref{M-ch:b12_catalogue} written
