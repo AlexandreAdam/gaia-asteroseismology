@@ -306,6 +306,21 @@ The \code{flag} column is a 16-bit mask: bit 0, unusable (dropped); bits 1--7, t
 and the estimates file (Chapter~\ref{ch:b7_pipeline}), with frequencies stored in $\mu$Hz and read back in
 d$^{-1}$.
 
+\paragraph{Gaia's epoch photometry.} The archive serves the epoch photometry as the DataLink product
+EPOCH\_PHOTOMETRY; in DPAC's own serialisation, DR4 (draft data model, June 2026) gives one row per field-of-view
+transit with the three bands side by side (\code{g\_obs\_time}, \code{g\_flux}, \code{g\_flux\_error}, \code{g\_n\_obs},
+\code{bp\_obs\_time}, \code{bp\_flux}, \dots), times in barycentric JD (TCB) $-\,2\,455\,197.5$ (our origin exactly) and
+fluxes in e$^-$\,s$^{-1}$, NaN where a band is rejected or missing. The reader (\code{gaia\_epochs}) turns each transit
+into up to three exchange rows, decodes the field of view from \code{transit\_id},
+$\mathrm{fov}=1+((\mathrm{transit\_id}\gg15)\,\&\,3)$, and maps Gaia's flags onto ours: bit 0 for a band that is
+unusable (no G CCD kept, no BP or RP window, a failed calibration, a NaN or non-positive flux), bits 1--7 for Gaia's
+reasons that leave the row usable (variability rejection, truncated window, several sources in the window, cosmetic or
+attitude problems, saturation, a satellite event or noisy data, a colour problem). Only bit 0 drops a row. DR3 differs in
+names and flags only (its per-source arrays flattened to rows), so the reader runs on DR3 too. Fluxes stay in
+e$^-$\,s$^{-1}$; DR4's zero points are not yet published. The same layout is written for simulated stars
+(\code{simulation/\allowbreak{}dr4\_files}): DR4-format files of known content for the reader's tests and the rehearsal at
+DR4's scale.
+
 
 \begin{codebox}
 \textbf{Modules.}
@@ -316,7 +331,9 @@ d$^{-1}$.
 \item \code{star\_inference/\allowbreak{}window\_function}, \code{periodograms} (FINUFFT), \code{frequency\_grid};
 \item \code{observations/\allowbreak{}}: \code{source}, \code{epochs} (the \code{Sampler} protocol), \code{lightcurve},
   \code{lightcurve\_set}, \code{photometric\_systems}, \code{unit\_conversions}, \code{file\_schema},
-  \code{file\_validation} (and the CLI), \code{cleaning}, \code{hdf5\_files}.
+  \code{file\_validation} (and the CLI), \code{cleaning}, \code{hdf5\_files}, \code{gaia\_epochs} (Gaia's epoch
+  photometry, DR4 and DR3);
+\item \code{simulation/\allowbreak{}dr4\_files} (simulated stars in DR4's epoch-photometry layout).
 \end{itemize}
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]

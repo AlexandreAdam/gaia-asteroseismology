@@ -1,0 +1,216 @@
+"""Gaia's epoch photometry into our light-curve files: the DR4 reader (M8.0, T1.9), tested on DR3.
+
+**What Gaia serves.** The archive's DataLink product EPOCH_PHOTOMETRY, serialisation ``DATAMODEL_GAIA``, holds per
+field-of-view transit the three bands side by side: one row per transit (DR4, draft data model of June 2026, §11.1;
+and DR3's per-source arrays once flattened, ``flatten_per_source`` of the studies' ``gaia_archive``). Times are
+barycentric JD in TCB minus 2 455 197.5, which is our convention exactly (TCB days since 2010.0); fluxes are in e⁻/s,
+NaN where a band was rejected or not acquired. The releases differ in names and flags only (``RELEASES``):
+
+    =====================  ==========================  ==========================
+    quantity               DR3                         DR4 (draft)
+    =====================  ==========================  ==========================
+    G time, flux, error    g_transit_time, _flux, …    g_obs_time, g_flux, …
+    G CCD count            g_transit_n_obs             g_n_obs
+    BP, RP                 bp_obs_time, bp_flux, …     the same
+    flags                  photometry_flag_* (25),     transit_acq_flags,
+                           variability_flag_*_reject   transit_proc_flags,
+                                                       phot_ccd_proc_flags[12],
+                                                       xp_ccd_info_flags[2]
+    =====================  ==========================  ==========================
+
+**Into exchange rows.** Each transit gives up to three rows (G, BP, RP), each with its own time, ``value`` the flux
+(unit ``gaia_flux``), ``error``, ``band``, ``transit_id``, the field of view decoded from it,
+
+    fov = 1 + ((transit_id >> 15) & 3),
+
+and ``flag``, whose bit 0 marks a row unusable (the clean-up drops it) and bits 1–7 carry Gaia's own reasons
+(``FLAG_MAP``). A band missing from a transit (NaN time) gives no row. Unusable (bit 0): a flux or error that is NaN
+or not positive; G with no CCD observation kept (``g_n_obs = 0``); DR4: BP (RP) not acquired (``transit_acq_flags``
+bits 3, 2), or its CCD with no calibration, a failed calibration or an unrecoverable truncation
+(``phot_ccd_proc_flags`` bits 3, 5, 13); DR3: the band unavailable or rejected by photometry. The other bits:
+
+    ===  ======================================  ==========================================================
+    bit  meaning                                 from
+    ===  ======================================  ==========================================================
+    1    rejected by Gaia's variability          DR3 variability_flag_<band>_reject (DR4: none)
+         processing
+    2    window truncated or trimmed             DR4 acq bits 1, 0 (BP, RP), CCD bit 14 (treated)
+    3    several sources in the window           DR4 transit_proc_flags bits 0–3 ∈ {1, 2, 3}
+    4    cosmetic or attitude problem            DR4 proc bits 11, 12, 13, 15
+    5    saturation                              DR4 CCD bit 0 (any CCD of the band), XP info bit 0
+    6    satellite event / noisy data            DR4 CCD bit 8; DR3 photometry_flag_noisy_data
+    7    colour problem in the image processing  DR4 proc bit 10
+    ===  ======================================  ==========================================================
+
+These bits are kept, not acted on: the clean-up drops bit 0 only, and the likelihood's outlier component absorbs the
+rest. Which of them to cut is a choice for the purity study (T1.6), on real data.
+
+**Sources.** ``sources_from_gaia`` takes gaia_source's (and the astrophysical parameters') columns to the /sources
+table: position, mean G, BP − RP, parallax, and, where given, L and T_eff with their errors.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``release``         —           "DR3" or "DR4": which names and flags (``RELEASES``)
+``transit_id``      —           Gaia's transit identifier: OBMT, field of view, CCD row, AF1 pixel
+``FLAG_MAP``        —           Gaia's reasons onto our flag bits 1–7 (table above)
+``CCD``             —           the 12 entries of phot_ccd_proc_flags: SM, AF1–AF9, BP, RP
+==================  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; the DR4 draft data
+model (June 2026), §11.1 ``epoch_photometry``; the DR3 documentation, §20.7.1.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+
+import numpy as np
+
+from . import file_schema as fs
+
+BANDS = ("G", "BP", "RP")
+CCD = {"SM": 0, **{f"AF{i}": i for i in range(1, 10)}, "BP": 10, "RP": 11}
+CCD_OF_BAND = {"G": list(range(0, 10)), "BP": [10], "RP": [11]}
+RELEASES = {
+    "DR3": {"G": ("g_transit_time", "g_transit_flux", "g_transit_flux_error"), "g_n_obs": "g_transit_n_obs",
+            "BP": ("bp_obs_time", "bp_flux", "bp_flux_error"), "RP": ("rp_obs_time", "rp_flux", "rp_flux_error")},
+    "DR4": {"G": ("g_obs_time", "g_flux", "g_flux_error"), "g_n_obs": "g_n_obs",
+            "BP": ("bp_obs_time", "bp_flux", "bp_flux_error"), "RP": ("rp_obs_time", "rp_flux", "rp_flux_error")},
+}
+FLAG_MAP = {"variability": 1, "truncated": 2, "multiple_source": 3, "cosmetic_or_attitude": 4, "saturated": 5,
+            "satellite_or_noisy": 6, "colour": 7}
+PHOTOMETRIC_SYSTEM = "Gaia DR3"     # until DR4's zero points are published: fluxes are kept, magnitudes not used
+PRODUCER = "gaia_asteroseismology.observations.gaia_epochs"
+
+
+def fov_of(transit_id) -> np.ndarray:
+    """The field of view (1 preceding, 2 following) encoded in Gaia's transit_id."""
+    return (1 + ((np.asarray(transit_id, np.int64) >> 15) & 3)).astype(np.int8)
+
+
+def _bit(x, k) -> np.ndarray:
+    return ((np.asarray(x, np.int64) >> k) & 1).astype(bool)
+
+
+def _ccd_any(ccd, band: str, k: int) -> np.ndarray:
+    """phot_ccd_proc_flags (n, 12): bit k set on any CCD of the band."""
+    ccd = np.asarray(ccd, np.int64)
+    return np.any((ccd[:, CCD_OF_BAND[band]] >> k) & 1, axis=1).astype(bool)
+
+
+def _flags_dr4(cols: Mapping, band: str, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(unusable, reasons) of one band's rows, DR4 (module docstring)."""
+    zero = np.zeros(n, bool)
+    acq = np.asarray(cols.get("transit_acq_flags", np.zeros(n)), np.int64)
+    proc = np.asarray(cols.get("transit_proc_flags", np.zeros(n)), np.int64)
+    ccd = np.asarray(cols.get("phot_ccd_proc_flags", np.zeros((n, 12))), np.int64).reshape(n, 12)
+    xp = np.asarray(cols.get("xp_ccd_info_flags", np.zeros((n, 2))), np.int64).reshape(n, 2)
+    unusable = zero.copy()
+    if band == "G":
+        unusable |= np.asarray(cols[RELEASES["DR4"]["g_n_obs"]], float) == 0
+    else:
+        unusable |= _bit(acq, 3 if band == "BP" else 2)
+        unusable |= _ccd_any(ccd, band, 3) | _ccd_any(ccd, band, 5) | _ccd_any(ccd, band, 13)
+    reasons = np.zeros(n, np.uint16)
+    ipd = proc & 0xF
+    truncated = (_bit(acq, 1 if band == "BP" else 0) if band != "G" else zero) | _ccd_any(ccd, band, 14)
+    saturated = _ccd_any(ccd, band, 0) | (((xp[:, 0 if band == "BP" else 1] & 1).astype(bool)) if band != "G" else zero)
+    for key, hit in (("truncated", truncated), ("multiple_source", np.isin(ipd, (1, 2, 3))),
+                     ("cosmetic_or_attitude", _bit(proc, 11) | _bit(proc, 12) | _bit(proc, 13) | _bit(proc, 15)),
+                     ("saturated", saturated), ("satellite_or_noisy", _ccd_any(ccd, band, 8)),
+                     ("colour", _bit(proc, 10))):
+        reasons |= (hit.astype(np.uint16) << FLAG_MAP[key])
+    return unusable, reasons
+
+
+def _flags_dr3(cols: Mapping, band: str, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """(unusable, reasons) of one band's rows, DR3 (module docstring)."""
+    def flag(name):
+        return np.asarray(cols.get(name, np.zeros(n)), bool)
+    b = band.lower()
+    unusable = np.zeros(n, bool)
+    if band == "G":
+        if RELEASES["DR3"]["g_n_obs"] in cols:
+            unusable |= np.asarray(cols[RELEASES["DR3"]["g_n_obs"]], float) == 0
+    else:
+        unusable |= flag(f"photometry_flag_{b}_unavailable") | flag(f"photometry_flag_{b}_reject")
+    reasons = (flag(f"variability_flag_{b}_reject").astype(np.uint16) << FLAG_MAP["variability"])
+    reasons |= (flag("photometry_flag_noisy_data").astype(np.uint16) << FLAG_MAP["satellite_or_noisy"])
+    return unusable, reasons
+
+
+def epoch_rows(cols: Mapping, release: str = "DR4", source_id=None) -> dict:
+    """Exchange rows (``file_schema``'s /lightcurves columns) from one-row-per-transit epoch photometry ``cols``
+    (name → array; a 2-D array for the CCD flags). ``source_id``: a scalar for a table without the column (DR3's
+    standard serialisation)."""
+    if release not in RELEASES:
+        raise ValueError(f"release must be one of {sorted(RELEASES)}")
+    names = RELEASES[release]
+    n = len(np.asarray(cols[names["G"][0]]))
+    if "source_id" not in cols and source_id is None:
+        raise ValueError("no source_id column: pass source_id")
+    sid = np.asarray(cols["source_id"], np.int64) if "source_id" in cols else np.full(n, source_id, np.int64)
+    tid = np.asarray(cols["transit_id"], np.int64)
+    out = {k: [] for k in ("source_id", "time", "value", "error", "band", "transit_id", "fov", "flag")}
+    flags = _flags_dr4 if release == "DR4" else _flags_dr3
+    for band in BANDS:
+        t, f, e = (np.asarray(cols[c], float) for c in names[band])
+        present = np.isfinite(t)
+        unusable, reasons = flags(cols, band, n)
+        unusable = unusable | ~np.isfinite(f) | ~np.isfinite(e) | (f <= 0) | (e <= 0)
+        flag = reasons | unusable.astype(np.uint16) * fs.FLAG_UNUSABLE
+        for key, v in (("source_id", sid), ("time", t), ("value", np.where(np.isfinite(f), f, 0.0)),
+                       ("error", np.where(np.isfinite(e), e, 0.0)), ("band", np.full(n, fs.BAND_CODES[band], np.int8)),
+                       ("transit_id", tid), ("fov", fov_of(tid)), ("flag", flag.astype(np.uint16))):
+            out[key].append(np.asarray(v)[present])
+    return {k: np.concatenate(v) for k, v in out.items()}
+
+
+def sources_from_gaia(cols: Mapping) -> dict:
+    """The /sources table from gaia_source's columns (and, if given, FLAME's L and GSP-Phot's T_eff): one row per
+    star, in the order given."""
+    out = {"source_id": np.asarray(cols["source_id"], np.int64), "ra": np.asarray(cols["ra"], float),
+           "dec": np.asarray(cols["dec"], float)}
+    for ours, theirs in (("G", "phot_g_mean_mag"), ("bp_rp", "bp_rp"), ("parallax", "parallax"),
+                         ("parallax_error", "parallax_error"), ("L", "lum_flame"), ("Teff", "teff_gspphot")):
+        if theirs in cols:
+            out[ours] = np.asarray(cols[theirs], float)
+    for ours, lo, hi in (("L_error", "lum_flame_lower", "lum_flame_upper"),
+                         ("Teff_error", "teff_gspphot_lower", "teff_gspphot_upper")):
+        if lo in cols and hi in cols:
+            out[ours] = 0.5 * (np.asarray(cols[hi], float) - np.asarray(cols[lo], float))
+    return out
+
+
+def as_columns(table) -> dict:
+    """An astropy table (read from VOTable, ECSV or FITS) as name → plain array, masked values to NaN (or 0 for
+    integers and flags)."""
+    out = {}
+    for name in table.colnames:
+        col = np.ma.asarray(table[name])
+        fill = np.nan if col.dtype.kind == "f" else (False if col.dtype.kind == "b" else 0)
+        out[name] = np.asarray(np.ma.filled(col, fill))
+    return out
+
+
+def read_epoch_file(path, release: str = "DR4", source_id=None) -> dict:
+    """One epoch-photometry file as DataLink serves it (VOTable, FITS or ECSV, by suffix) to exchange rows."""
+    from astropy.table import Table
+    path = Path(path)
+    fmt = {".xml": "votable", ".vot": "votable", ".fits": "fits", ".ecsv": "ascii.ecsv"}.get(path.suffix.lower())
+    table = Table.read(path, format=fmt) if fmt else Table.read(path)
+    return epoch_rows(as_columns(table), release, source_id)
+
+
+def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "DR4") -> Path:
+    """An exchange light-curve file (schema v1) of these sources and rows: time already TCB days since 2010.0, value
+    and error in gaia_flux; stars without rows are kept in /sources (the clean-up reports them)."""
+    from .hdf5_files import write_tables
+    attrs = {"file_kind": "lightcurves", "schema_version": fs.SCHEMA_VERSION, "unit": "gaia_flux",
+             "photometric_system": PHOTOMETRIC_SYSTEM, "time_scale": "TCB",
+             "time_reference_jd": fs.TIME_REFERENCE_JD, "producer": f"{PRODUCER} (Gaia {release})",
+             "layout": "exchange"}
+    return write_tables(path, attrs, {"/sources": dict(sources), "/lightcurves": dict(rows)})

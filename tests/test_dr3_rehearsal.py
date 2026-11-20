@@ -115,3 +115,24 @@ def test_counts_leave_the_joins_out():
                 "WHERE g.source_id >= {lo} AND g.source_id < {hi}")
     body = archive.SlicedQuery(template, ".")._count_body()
     assert "JOIN" not in body and body.startswith("FROM t AS g") and "{lo}" in body
+
+
+
+def test_a_pixel_over_the_row_cap_is_split_below_level_three(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive, "ROW_CAP", 30)
+    rng = np.random.default_rng(2)
+    ids = np.sort(230 * archive.LEVEL3 + rng.integers(0, archive.LEVEL3, 100, dtype=np.int64))   # 100 rows, one pixel
+
+    class Capped(FakeArchive):
+        def __call__(self, query):
+            from astropy.table import Table
+            lo = int(query.split("g.source_id >= ")[1].split()[0])
+            hi = int(query.split("g.source_id < ")[1].split()[0])
+            sel = self.ids[(self.ids >= lo) & (self.ids < hi)]
+            if "COUNT(*)" in query:
+                return Table({"n": [len(sel)]})
+            return Table({"source_id": sel[:30]})                   # the archive truncates at its cap
+
+    template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
+    out = archive.SlicedQuery(template, tmp_path, run=Capped(ids), wait=0, pixels=[230]).fetch()
+    assert np.array_equal(np.sort(out["source_id"]), ids)

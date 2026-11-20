@@ -12,6 +12,7 @@ file_schema           schema v1 of the light-curve, truth and estimates files (s
 cleaning              clean-up of raw rows: drop unusable rows, group by star, report
 file_validation       structural checks of the files; the `gaia-seismo validate` CLI
 hdf5_files            read (validate → clean → convert) and write light-curve, truth, estimates files
+gaia_epochs           Gaia's epoch photometry (DR4, and DR3) into exchange light-curve files: the DR4 reader
 
 The file contract (M3: the last four modules) imports nothing from the star models, simulation
 or inference code; ``file_schema`` imports only the standard library.

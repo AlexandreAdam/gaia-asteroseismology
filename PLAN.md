@@ -721,7 +721,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       field's giants (9° cone, M_G < 3.5) for T1.8a. `studies/41_dr3_rehearsal.py --count/--check/--sample/--epochs/
       --kepler` (Alexandre runs: network); helpers `studies/gaia_archive.py`. Feeds the reader's tests, the dress
       rehearsal and T1.6 (a)'s purity.
-    - [ ] **The reader** (designed 2026-11-18 from the DR4 draft data model, June 2026, §11.1, `data/dr4/draft/`, not
+    - [x] **The reader** (built 2026-11-20: `observations.gaia_epochs`, `simulation.dr4_files`; real DR3 fixture through it, DR4 flags bit by bit, simulated stars written as DR4 VOTables and read back exactly; model book B1; designed 2026-11-18 from the DR4 draft data model, June 2026, §11.1, `data/dr4/draft/`, not
       committed): DR4's `epoch_photometry` is one row per FoV transit (G, BP, RP side by side: `g_obs_time`, `g_flux`,
       `g_flux_error`, `g_n_obs`, `bp_obs_time`, `bp_flux`, …; time BJD(TCB) − 2455197.5, our convention), with new
       flags (`transit_acq_flags`, `transit_proc_flags`, `phot_ccd_proc_flags[12]`, `xp_ccd_info_flags[2]`) in place of
@@ -997,6 +997,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-18 | `m10-heldout-v2`: v1's held-out sets drawn again from the current code (v1 was planned on 2026-11-16, before the soft prior, 64fd1eb); study 39 trains and validates on v2 | (this commit) |
 | 2026-11-18 | T1.9: the DR3 epoch fixtures fetched again (the flat INDIVIDUAL layout retired: DATAMODEL_STANDARD and DATAMODEL_GAIA, both kept); the flux→magnitude test runs on them (< 10⁻⁴ mag in G, BP, RP). Study 41 built (DR3 before the archive closes on 2026-11-25: T1's giants with epoch photometry, the Kepler field; `studies/gaia_archive.py`, offline tests). The reader's design from the DR4 draft data model | (this commit) |
 | 2026-11-19 | T1.3f: study 39 v1 read (A32: training, not capacity; the loss blind at low noise; MIRA lopsided, calibrated on inflated exact draws; the encoder stays 128); figures' step axes readable; v2 built (`tasks.head_probe`: probe stars, `exact-chains` on CPU, the probe inside `train-posterior`, `probe-head` for the 200 stars and post-hoc averages, `probe-summary`; `39_training_curve_v2.py`) | (this commit) |
+| 2026-11-20 | T1.9: the DR4 reader (`observations.gaia_epochs`: DR4's one-row-per-transit epoch photometry, and DR3's, to exchange files; field of view from transit_id; Gaia's flags onto bits 0–7) and fake DR4 files (`simulation.dr4_files`: simulated stars as DR4 VOTables and gaia_source); tests on the real DR3 fixture, DR4's flags, and an exact round trip. Study 41: DR3 DataLink capped at 50 sources a call and answering 503 (no epochs fetched); the Kepler catalogues (Yu 2018, 2020) fetched; sliced queries split below level 3 and retry a busy archive | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

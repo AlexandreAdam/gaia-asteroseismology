@@ -13,6 +13,7 @@ waveforms                Signal protocol; solar_like, sho, sinusoid, long_period
 systematics              S1 FoV offsets, S2 scan-angle signal of blends, S3 shared drift, S4 errors
 outliers                 row outliers (spike, scaled, foreign) and bad epochs shared by all stars
 star_data                the star half: signal + systematics + noise → one star's rows, truth
+dr4_files                simulated stars written as Gaia DR4 serves them (epoch photometry, gaia_source)
 
 Imports observations and star models, never inference code (design M2b D6), so it can serve as
 the simulator for simulation-based inference (M10).

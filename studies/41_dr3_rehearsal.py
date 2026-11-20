@@ -24,6 +24,12 @@ G ≤ 15, BP − RP > 0.9, ϖ/σ_ϖ > 5, M_G < 3.5 (down the red-giant branch: K
 whose overlap with the luminous ones measures the catalogues' offset), with the sample's columns. Cross-matched later,
 on the laptop, by position against the Kepler giant catalogues (VizieR, which stays open).
 
+**The Kepler catalogues' stars**, for the anchors (T1.8a): Yu et al. 2018 (16 094 giants, ν_max 4–273 µHz) and
+Yu et al. 2020 (the luminous giants, the low ν_max that matters most) from VizieR, and Gaia DR3 for each of their
+stars by position (within 1.5″; every neighbour kept), with no cuts at all: the field query above keeps ϖ/σ_ϖ > 5,
+which would drop the most distant, most luminous Kepler giants. The catalogues' ν_max and Δν are the anchors'
+measurements (no light curve refitted, A31); Gaia gives each star's L, T_eff and [M/H].
+
 Usage (run by Alexandre: network, the archive anonymously; each step resumes where it stopped):
 
     python studies/41_dr3_rehearsal.py --login ...   # first, to use a Gaia account (prompts in the terminal)
@@ -32,6 +38,8 @@ Usage (run by Alexandre: network, the archive anonymously; each step resumes whe
     python studies/41_dr3_rehearsal.py --sample      # the sample, in slices  -> data/dr3_rehearsal/sample.npz
     python studies/41_dr3_rehearsal.py --epochs      # its epoch photometry   -> data/dr3_rehearsal/epochs/
     python studies/41_dr3_rehearsal.py --kepler      # the Kepler field       -> data/dr3_rehearsal/kepler.npz
+    python studies/41_dr3_rehearsal.py --kepler-match  # the Kepler giant catalogues (VizieR) and Gaia DR3 for each
+                                                     #   of their stars, by position, no cuts -> kepler_match.npz
 
 Nothing is committed from data/dr3_rehearsal/ (data). Numbers and figures come with the analyses that read it.
 """
@@ -128,6 +136,69 @@ def fetch_epochs() -> list:
     return archive.fetch_epochs(ids, OUT / "epochs", per_file=PER_FILE)
 
 
+KEPLER_CATALOGUES = {"yu18": "J/ApJS/236/42/giants",          # Yu et al. 2018: 16 094 giants, ν_max 4–273 µHz
+                     "yu20": "J/MNRAS/493/1388/table1"}       # Yu et al. 2020: the luminous giants, ν_max below ~4 µHz
+VIZIER_SERVER = "vizier.cfa.harvard.edu"                      # the CDS server's astroquery endpoint answered 404 (2026-11-20)
+MATCH_RADIUS = 1.5                                            # arcsec: KIC positions (J2000) against Gaia's (J2016)
+QUERY_MATCH = """SELECT k.cat, k.kic, k.ra AS kic_ra, k.dec AS kic_dec,
+       DISTANCE(POINT('ICRS', k.ra, k.dec), POINT('ICRS', g.ra, g.dec)) * 3600 AS sep_arcsec,
+       {columns}
+FROM tap_upload.kepler AS k
+JOIN gaiadr3.gaia_source AS g ON 1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', k.ra, k.dec, {radius}))
+LEFT OUTER JOIN gaiadr3.astrophysical_parameters AS ap ON ap.source_id = g.source_id
+LEFT OUTER JOIN gaiadr3.vari_classifier_result AS vc ON vc.source_id = g.source_id
+LEFT OUTER JOIN gaiadr3.vari_long_period_variable AS lpv ON lpv.source_id = g.source_id"""
+
+
+def fetch_kepler_catalogues() -> dict:
+    """The Kepler giant catalogues (``KEPLER_CATALOGUES``), every column, from VizieR (it stays open): one file each."""
+    from astroquery.vizier import Vizier
+    out = {}
+    for name, cat in KEPLER_CATALOGUES.items():
+        path = OUT / f"kepler_{name}.npz"
+        if not path.exists():
+            table = Vizier(row_limit=-1, vizier_server=VIZIER_SERVER, columns=["**"]).get_catalogs(cat)[0]
+            OUT.mkdir(parents=True, exist_ok=True)
+            np.savez(path, **archive.as_arrays(table))
+        out[name] = dict(np.load(path))
+        print(f"{name}: {len(out[name]['KIC'])} stars, ν_max {np.nanmin(out[name]['numax']):.2f}–"
+              f"{np.nanmax(out[name]['numax']):.1f} µHz")
+    return out
+
+
+def fetch_kepler_match() -> dict:
+    """Gaia DR3 for every star of the catalogues: their positions uploaded, ``gaia_source`` within ``MATCH_RADIUS``,
+    with the sample's columns; no cuts (the most luminous Kepler giants are distant: a parallax cut would drop the
+    stars the anchor needs most), every neighbour kept (the right one chosen later by separation and magnitude)."""
+    from astropy.table import Table
+    path = OUT / "kepler_match.npz"
+    if path.exists():
+        return dict(np.load(path))
+    cats = fetch_kepler_catalogues()
+    upload = Table({"cat": np.concatenate([[n] * len(c["KIC"]) for n, c in cats.items()]),
+                    "kic": np.concatenate([c["KIC"] for c in cats.values()]).astype(np.int64),
+                    "ra": np.concatenate([c["_RA"] for c in cats.values()]),
+                    "dec": np.concatenate([c["_DE"] for c in cats.values()])})
+    upload = upload[np.isfinite(upload["ra"]) & np.isfinite(upload["dec"])]
+    vot = OUT / "kepler_upload.xml"
+    upload.write(vot, format="votable", overwrite=True)
+    query = QUERY_MATCH.format(columns=COLUMNS, radius=MATCH_RADIUS / 3600)
+
+    def run(q):
+        from astroquery.gaia import Gaia
+        Gaia.ROW_LIMIT = -1
+        return Gaia.launch_job_async(q, upload_resource=str(vot), upload_table_name="kepler").get_results()
+
+    table = archive.fetch_table(query, 4, run=run)
+    if table is None:
+        raise RuntimeError("the Kepler cross-match keeps failing")
+    out = archive.as_arrays(table)
+    np.savez(path, **out)
+    n_kic = len(np.unique(out["kic"]))
+    print(f"cross-match: {len(out['kic'])} Gaia neighbours for {n_kic} of {len(upload)} catalogue stars")
+    return out
+
+
 def check():
     """Five rows of each query (the joins' columns exist), and one DataLink call of three of them."""
     for name, cuts in (("sample", SAMPLE_CUTS), ("kepler", KEPLER_CUTS)):
@@ -160,6 +231,8 @@ def main():
         fetch_epochs()
     if "--kepler" in args:
         fetch_kepler()
+    if "--kepler-match" in args:
+        fetch_kepler_match()
     if not args:
         print(__doc__)
 

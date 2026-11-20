@@ -24,6 +24,8 @@ import numpy as np
 LEVEL3 = 2**53                    # source_id span of one level-3 HEALPix pixel
 N_LEVEL3 = 768
 DATALINK_MAX = 50                 # sources a DataLink call, anonymous (the archive's limit, November 2026)
+ROW_CAP = 50_000                  # rows a job returns to an anonymous user (the archive's limit, November 2026)
+MAX_WAIT = 600.0                  # s: a retry waits at most this (a network drop pauses a long fetch, not ends it)
 DR3_RANDOM_INDEX_MAX = 1_811_709_771   # gaia_source rows in DR3: random_index runs over 0 … N − 1
 
 
@@ -122,10 +124,44 @@ class SlicedQuery:
                     return [arrays]
                 print(f"  pixels {lo}–{hi - 1}: {'failed' if table is None else f'{len(table)} of {want}'}",
                       flush=True)
-            if not children:
-                raise RuntimeError(f"level-3 pixel {lo} keeps failing")
+            if not children:                       # one level-3 pixel: split its source_id range further
+                print(f"  splitting pixel {lo} below level 3", flush=True)
+                return self._ids(lo * LEVEL3, hi * LEVEL3, want)
             print(f"  splitting pixels {lo}–{hi - 1}", flush=True)
         return [part for a, b in children for part in self._range(a, b, expected)]
+
+    def _ids(self, lo: int, hi: int, want: int, depth: int = 0) -> list[dict]:
+        """The rows with lo ≤ source_id < hi (finer than a level-3 pixel: a quarter of the range is a pixel one level
+        down), from the cache or one job if they fit under the archive's row cap and come back complete, else in
+        four quarters, each counted first."""
+        path = self.cache / f"id_{lo}_{hi}.npz"
+        if path.exists():
+            return [dict(np.load(path))]
+        if want == 0:
+            return []
+        if want <= ROW_CAP:                       # fits: retry a failure (a busy archive), split only a short answer
+            query = self.template.format(lo=lo, hi=hi)
+            for _ in range(2):
+                table = fetch_table(query, 6, self.run, self.wait)
+                if table is not None and len(table) == want:
+                    arrays = as_arrays(table)
+                    np.savez(path, **arrays)
+                    print(f"  source_id range at depth {depth}: {want} rows", flush=True)
+                    return [arrays]
+            if table is None:                     # it fits but the archive keeps failing: no reason to split
+                raise RuntimeError(f"source_id range {lo}–{hi} keeps failing (the archive, not the size)")
+        if depth >= 8 or hi - lo < 4:
+            raise RuntimeError(f"source_id range {lo}–{hi} keeps failing")
+        step = (hi - lo) // 4
+        out = []
+        for a in range(4):
+            a_lo, a_hi = lo + a * step, (hi if a == 3 else lo + (a + 1) * step)
+            body = self._count_body().format(lo=a_lo, hi=a_hi)
+            table = fetch_table(f"SELECT COUNT(*) AS n {body}", 4, self.run, self.wait)
+            if table is None:
+                raise RuntimeError(f"the count of source_id range {a_lo}–{a_hi} keeps failing")
+            out += self._ids(a_lo, a_hi, int(table["n"][0]), depth + 1)
+        return out
 
     def fetch(self) -> dict:
         """Every slice (from the cache or the archive), concatenated; checked against the counts."""
@@ -181,18 +217,19 @@ def load_epochs(ids, structure: str = "DATAMODEL_GAIA", release: str = "Gaia DR3
 
 
 def _call(load, ids, tries: int, wait: float):
-    """One DataLink call, retried with a growing wait (the data server answers 503 when busy)."""
+    """One DataLink call, retried with a growing wait, at most ``MAX_WAIT`` (the data server answers 503 when busy;
+    the laptop's network may drop)."""
     for attempt in range(tries):
         try:
             return load(ids)
         except Exception as error:                     # noqa: BLE001
-            pause = wait * 2**attempt
+            pause = min(wait * 2**attempt, MAX_WAIT)
             print(f"  attempt {attempt + 1}: {error!r:.80}; waiting {pause:.0f} s", flush=True)
             time.sleep(pause)
     raise RuntimeError(f"a DataLink call of {len(ids)} sources keeps failing")
 
 
-def fetch_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=load_epochs, tries: int = 6,
+def fetch_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=load_epochs, tries: int = 20,
                  wait: float = 30.0) -> list[Path]:
     """Every source's epoch photometry, ``per_call`` sources a DataLink call, ``per_file`` sources a file in ``cache``
     (a file already there is skipped; an interrupted one is fetched again), one row per transit
