@@ -48,7 +48,8 @@ REGION = "us-west-2"
 
 BUCKET_URL = "https://nasa-irsa-wise.s3.us-west-2.amazonaws.com"
 PREFIX = "wise/allwise/catalogs/p3as_psd/healpix_k5/wise-allwise.parquet/"
-CHUNK = 4 << 20                       # bytes a range request fetches at least (the reader asks in small pieces)
+READAHEAD = 256 << 10                 # bytes a range request fetches at least (a footer: two small requests)
+WORKERS = 8                           # files read at once (latency-bound; well under scicomp's 1–2 Gbit/s)
 
 
 def _fetch(url: str, start: int, end: int) -> bytes:
@@ -72,14 +73,16 @@ FETCH = _fetch
 
 
 class HttpRangeFile:
-    """A read-only, seekable file over HTTPS by range requests (what a Parquet reader needs: the footer, then the
-    column chunks it asks for), with a small cache of ``CHUNK``-sized blocks."""
+    """A read-only, seekable file over HTTPS by range requests: each read fetches what is asked, at least
+    ``READAHEAD`` bytes, and keeps the last range fetched (a Parquet reader asks for the file's last bytes, then the
+    footer, then the column chunks it needs)."""
 
     def __init__(self, url: str, size: int, fetch=None):
         self.url, self.size, self.pos = url, int(size), 0
         self.fetch = fetch or FETCH
-        self.cache: dict[int, bytes] = {}
+        self.buf_start, self.buf = 0, b""
         self.closed = False
+        self.requests = 0
 
     def seekable(self):
         return True
@@ -97,22 +100,20 @@ class HttpRangeFile:
         self.pos = {0: offset, 1: self.pos + offset, 2: self.size + offset}[whence]
         return self.pos
 
-    def _block(self, k: int) -> bytes:
-        if k not in self.cache:
-            if len(self.cache) > 8:
-                self.cache.pop(next(iter(self.cache)))
-            self.cache[k] = self.fetch(self.url, k * CHUNK, min((k + 1) * CHUNK, self.size) - 1)
-        return self.cache[k]
-
     def read(self, n=-1):
         end = self.size if n is None or n < 0 else min(self.pos + n, self.size)
-        out = bytearray()
-        while self.pos < end:
-            k, off = divmod(self.pos, CHUNK)
-            piece = self._block(k)[off:off + end - self.pos]
-            out += piece
-            self.pos += len(piece)
-        return bytes(out)
+        if end <= self.pos:
+            return b""
+        if not (self.buf_start <= self.pos and end <= self.buf_start + len(self.buf)):
+            start = self.pos
+            stop = min(max(end, start + READAHEAD), self.size)
+            if stop - start < READAHEAD:                   # near the end (a footer): reach back for a full read-ahead
+                start = max(0, stop - READAHEAD)
+            self.buf_start, self.buf = start, self.fetch(self.url, start, stop - 1)
+            self.requests += 1
+        out = self.buf[self.pos - self.buf_start:end - self.buf_start]
+        self.pos = end
+        return out
 
     def close(self):
         self.closed = True
@@ -145,9 +146,14 @@ def list_files(get=None) -> list[tuple[str, int, int]]:
 
 
 def _parquet(url: str, size: int):
+    """A remote Parquet file, its reads of nearby column chunks merged into fewer requests (``pre_buffer``)."""
     import pyarrow as pa
     import pyarrow.parquet as pq
-    return pq.ParquetFile(pa.PythonFile(HttpRangeFile(url, size), mode="r"))
+    handle = pa.PythonFile(HttpRangeFile(url, size), mode="r")
+    try:
+        return pq.ParquetFile(handle, pre_buffer=True)
+    except TypeError:                                      # an older pyarrow without the option
+        return pq.ParquetFile(handle)
 
 
 def _dataset(source: str = ""):
@@ -214,12 +220,16 @@ def transfer_estimate(columns, n_sample: int = 200, seed: int = 0, source: str =
     return out
 
 
-def read_block_https(lo: int, hi: int, columns, mag_max: float) -> dict:
+def read_block_https(lo: int, hi: int, columns, mag_max: float, workers: int = WORKERS) -> dict:
     """Rows of order-5 pixels [lo, hi) brighter than ``mag_max`` in W1 or K_s, ``columns`` only, from the remote files
-    over HTTPS (only the footers and those columns' chunks are fetched; no S3 support needed in pyarrow)."""
+    over HTTPS, ``workers`` files at a time (only the footers and those columns' chunks are fetched; no S3 support
+    needed in pyarrow)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from ..observations.infrared import bright
-    parts = []
-    for url, size, k5 in (f for f in list_files() if lo <= f[2] < hi):
+
+    def one(f):
+        url, size, k5 = f
         pf = _parquet(url, size)
         names = [c for c in columns if c != "healpix_k5" and c in pf.schema_arrow.names]
         table = pf.read(columns=names)
@@ -230,7 +240,11 @@ def read_block_https(lo: int, hi: int, columns, mag_max: float) -> dict:
         keep = bright(cols, mag_max)
         part = {k: v[keep] for k, v in cols.items()}
         part["healpix_k5"] = np.full(int(keep.sum()), k5, np.int64)
-        parts.append(part)
+        return part
+
+    files = [f for f in list_files() if lo <= f[2] < hi]
+    with ThreadPoolExecutor(workers) as pool:
+        parts = list(pool.map(one, files))
     if not parts:
         return {c: np.zeros(0) for c in columns}
     return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}

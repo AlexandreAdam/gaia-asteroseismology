@@ -159,7 +159,7 @@ def test_transfer_estimate_reads_the_footers_of_a_local_dataset(tmp_path, monkey
     assert e["files"] == 4 and e["rows"] == 4000 and 0 < e["our_columns_gb"] < e["all_columns_gb"]
 
 
-def test_http_range_file_reads_like_a_file():
+def test_http_range_file_reads_like_a_file_with_few_small_requests():
     import gaia_asteroseismology.tasks.infrared as task
     data = bytes(np.random.default_rng(4).integers(0, 256, 10_000_000, dtype=np.uint8))
     calls = []
@@ -170,13 +170,16 @@ def test_http_range_file_reads_like_a_file():
 
     f = task.HttpRangeFile("https://x/y.parquet", len(data), fetch=fetch)
     f.seek(-8, 2)
-    assert f.read(8) == data[-8:]                                    # a Parquet reader's first move: the footer
+    assert f.read(8) == data[-8:]                                    # a Parquet reader's first move
+    f.seek(-60_000, 2)
+    assert f.read(59_992) == data[-60_000:-8]                        # then the footer: inside the same read-ahead
+    assert len(calls) == 1 and calls[0][1] - calls[0][0] + 1 == task.READAHEAD
     f.seek(5_000_000)
     assert f.read(6_000_000) == data[5_000_000:10_000_000]          # past the end: truncated, as a file
     assert f.read(10) == b"" and f.tell() == len(data)
     f.seek(100)
-    assert f.read(50) == data[100:150] and f.read() == data[150:]
-    assert all(e - s + 1 <= task.CHUNK for s, e in calls)           # ranges of at most one block
+    assert f.read(50) == data[100:150] and f.read(1000) == data[150:1150]   # served from the read-ahead
+    assert len(calls) == 3
 
 
 def test_listing_pages_and_partitions():
