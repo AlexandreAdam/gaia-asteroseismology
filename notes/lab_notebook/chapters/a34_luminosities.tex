@@ -1,0 +1,205 @@
+\chapter{Luminosities and temperatures: the design (T1.7)}\label{ch:a34_luminosities}
+
+\emph{Proposed 2026-11-20.} The first paper's relations are written in luminosity and temperature
+(Chapter~\ref{ch:a31_relations}): $\log\nu_{\max}$ and $\log\Delta\nu$ against $\ell=\log_{10}L/L_\odot$ and
+$\tau=\log_{10}T_{\rm eff}/T_{\rm eff,\odot}$, with mass and metallicity. Every star's $\ell$ and $\tau$ must therefore be
+measured, with an honest error, for some $10^5$ cool giants up to several kiloparsecs away. Until now this step (T1.7,
+``C2'' in the goals' graph, Section~\ref{sec:a30_ladder}) was a line in the plan: ``L from Gaia parallaxes with infrared bolometric
+corrections, $T_{\rm eff}$ from DR3's astrophysical parameters or XP''. This chapter designs it.
+
+\section{Why it needs a design}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Gaia's own parameters do not cover these stars.} In study 41's DR3 sample (Chapter~\ref{ch:a33_dr4}),
+  GSP-Phot gives $T_{\rm eff}$ for \rhSampleTeffShare\,\% of the stars and FLAME $L$ for \rhSampleLumShare\,\%: cool,
+  variable giants are where Gaia's pipelines fail or abstain. The plan's fallback is the main road.
+\item \textbf{The errors enter everything.} $L$ and $T_{\rm eff}$ are in the encoder's context (\code{encoder.\allowbreak{}
+  context\_features}), in T1's domain selection (\code{domain.T1}: $\log L$ 2.5--3.7, $T_{\rm eff}$ 3300--5200\,K), in the
+  band ratios' coordinate (centred on the ratio law at the star's $T_{\rm eff}$), and in the population fit as
+  measurements of latent $\ell,\tau$ (Section~\ref{sec:a31_latent}). The simulator perturbs them today with one error
+  for every star (0.08\,dex in $\ell$, 0.0085\,dex in $\tau$, \code{population\_inference.\allowbreak{}hierarchical\_model});
+  real errors depend on the parallax, the extinction and the temperature, star by star.
+\item \textbf{Errors not modelled bias the slopes.} A measurement error in $\ell$ used as if exact dilutes the slope
+  of $\nu_{\max}$ against $\ell$ (regression dilution) and, through the domain's cut on $L$, shapes the selection.
+  The fit treats $\ell^{\rm obs},\tau^{\rm obs}$ as noisy measurements; it needs each star's $\sigma_\ell,\sigma_\tau$,
+  and the simulated surveys must draw them as the data will have them.
+\end{itemize}
+
+\section{The route}\label{sec:a34_route}
+\paragraph{Luminosity from the K band.} With the parallax $\varpi$ (mas), the 2MASS $K_s$ magnitude, the extinction
+$A_K$ and a bolometric correction ${\rm BC}_K$,
+\begin{equation}
+\ell = -0.4\,\bigl(K_s - A_K + 5\log_{10}\varpi - 10 + {\rm BC}_K(T_{\rm eff},\log g,[{\rm M/H}]) - M_{{\rm bol},\odot}\bigr),
+\qquad M_{{\rm bol},\odot}=4.74 .
+\label{eq:a34_l}
+\end{equation}
+Why $K$ and not $G$: a cool giant emits most of its light in the near infrared, so ${\rm BC}_K$ is large but varies
+slowly with $T_{\rm eff}$ and hardly with metallicity, and is insensitive to the TiO bands that dominate $G$ and BP below
+$\sim$3800\,K; and the extinction in $K$ is about a tenth of that in $V$, so the dust that dominates a $G$-band luminosity
+at several kiloparsecs becomes a minor term. The pulsation is smaller in $K$ as well.
+
+\paragraph{Temperature from a dereddened colour.} $T_{\rm eff}$ from an empirical colour--temperature relation for giants,
+$(G-K_s)_0$ first, with a metallicity term, from the infrared-flux-method and interferometric calibrations (e.g.\
+González Hernández \& Bonifacio 2009; Mucciarelli \& Bellazzini 2020 for Gaia's colours; for the M giants below
+$\sim$3900\,K, where those calibrations thin out, an interferometric scale). A colour has a value for every star with
+2MASS photometry; XP-based catalogues (Andrae et al.\ 2023, trained on APOGEE; Zhang, Green \& Rix 2023) cover most
+but not all and are least tested exactly here, among the coolest giants; they serve as cross-checks, not as the source.
+$\log g$ and $[{\rm M/H}]$, needed only weakly by ${\rm BC}_K$, come from the star's own $\ell,\tau$ and a mass guess
+(iterated once) and from the RVS or XP metallicities (A31).
+
+\paragraph{Extinction, star by star.} For giants the near-to-mid-infrared colour $H-W2$ is nearly constant, so its
+excess measures the reddening star by star (the RJCE method, Majewski et al.\ 2011): $A_K\simeq0.92\,(H-W2-0.08)$. It
+needs no distance and no map. Its weak point is the coolest M giants, whose CO absorption in $W2$ shifts the intrinsic
+colour; there, and as a check everywhere, 3D dust maps along the line of sight to the star's distance: Bayestar19
+(Green et al.\ 2019; north of $\delta=-30^\circ$, several kpc in the plane), Edenhofer et al.\ (2024; to 1.25\,kpc, all
+sky, with posterior samples), and a combined map elsewhere. The map's value and RJCE's are compared; a large
+disagreement flags the star.
+
+\paragraph{The bolometric correction} ${\rm BC}_K(T_{\rm eff},\log g,[{\rm M/H}])$ from MARCS synthetic photometry in
+the 2MASS system (Casagrande \& VandenBerg 2014; their 2018 tables give Gaia's bands, for the colour check), and for M
+giants from COMARCS models (Aringer et al.\ 2016), whose authors note that mass, C/O and nitrogen shift the colours of
+these stars: a systematic of a few hundredths of a magnitude, carried as an error.
+
+\paragraph{The parallax} with Gaia's zero-point correction (Lindegren et al.\ 2021 for DR3; DR4's own when published),
+inflated by the known underestimate of $\sigma_\varpi$ at bright magnitudes. T1's stars have $\varpi/\sigma_\varpi>5$
+(study 41's selection), where the bias of $1/\varpi$ as a distance is a few per cent at most and a per-star Gaussian
+error in $\ell$ is adequate; the alternative, the parallax itself in the population likelihood (predicted from the
+latent $\ell$, $K_s$, ${\rm BC}_K$ and $A_K$), is kept as an option if the fit shows a bias at the faint end.
+
+\paragraph{Variability of the infrared photometry.} 2MASS observed each star once. For T1's small-amplitude giants
+(the domain's robust scale $\hat s_G\le0.1$) the $K$ amplitude is a fraction of $G$'s, a few hundredths of a magnitude:
+an error term per star, scaled from its measured $G$ amplitude. WISE's multi-epoch means in $W1,W2$ are an alternative
+check for the brightest.
+
+\section{The error budget}\label{sec:a34_budget}
+Per star, $\sigma_\ell$ adds in quadrature (in magnitudes, times 0.4 for dex):
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+term & typical size & note \\
+\midrule
+parallax, $5\log_{10}e\;\sigma_\varpi/\varpi$ & 0.1--0.4\,mag & dominant; 0.04--0.17\,dex in $\ell$ at $\varpi/\sigma_\varpi$ 25--5 \\
+$K_s$ photometry & 0.02\,mag & 2MASS, bright stars \\
+$K$ variability & 0.01--0.05\,mag & from the $G$ amplitude \\
+$A_K$ & 0.02--0.05\,mag & RJCE or map; larger in the plane \\
+${\rm BC}_K$ (through $T_{\rm eff}$, and the models) & 0.02--0.04\,mag & COMARCS spread for M giants \\
+\bottomrule
+\end{tabular}
+\end{center}
+So $\sigma_\ell\approx$ 0.04--0.17\,dex, set by the parallax: the distant, luminous stars that matter most have the
+largest errors. DR4's longer baseline should shrink $\sigma_\varpi$ by a factor of order two to three. For the
+temperature, $\sigma_{T}\approx$ 2--3\,\% from the colour relation's scatter and the reddening ($\sigma_\tau\approx$
+0.01\,dex), plus a scale uncertainty common to all stars of $\sim$1\,\%, which shifts every $\tau$ together and is
+absorbed by the relations' zero points (the anchors calibrate them).
+
+\section{Is 2MASS too old?}\label{sec:a34_epochs}
+2MASS observed in 1997--2001, AllWISE around 2010, while Gaia's positions refer to 2016.0 and its mean photometry to
+2014--2020 (DR4). Whether that age biases $\ell$ or $\tau$, item by item (noted 2026-11-20):
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Positions.} Our giants move by a few to tens of mas a year: up to about a quarter of an arcsecond since
+  2MASS. The cross-match carries Gaia's positions back to AllWISE's epoch with the proper motions, and AllWISE made its own
+  2MASS association by position. No effect on $\ell$ or $\tau$.
+\item \textbf{Variability: scatter, not bias.} 2MASS caught each star once, at a random phase, while Gaia's $G$ is a mean
+  over years. $K_s$ is off the star's mean by wherever the star was that night; the phase being random, this averages out
+  over stars. T1's stars are small-amplitude giants (robust $G$ scale $\hat s_G\le0.1$), and amplitudes in $K$ are a
+  fraction of $G$'s: a few hundredths of a magnitude, about 0.01--0.02\,dex in $\ell$ and about 1\,\% in $T_{\rm eff}$
+  through $(G-K_s)_0$, against 0.04--0.17\,dex in $\ell$ from the parallax. It is the ``$K$ variability'' line of the
+  error budget (Section~\ref{sec:a34_budget}), scaled from each star's measured $G$ amplitude. A true bias exists in
+  principle (the mean of a varying magnitude is not the magnitude of the mean flux) but grows as the amplitude squared:
+  below $10^{-3}$\,mag at our amplitudes.
+\item \textbf{Long secondary periods} (400--1500\,d) can add slower and larger excursions than the pulsation: the same
+  category, random in phase, extra scatter that the per-star error must include; and the stars that the purity study
+  (T1.6) is meant to find and flag.
+\item \textbf{The stars changing in twenty years.} Not for these giants, whose evolution takes millions of years; only
+  Miras and stars in a thermal pulse change measurably over decades (period and mean-magnitude drifts), and they are
+  outside T1's domain.
+\item \textbf{Calibration.} 2MASS's photometric scale is stable and tied to Vega at the 0.01\,mag level; an offset is
+  common to every star, shifts all $\ell$ and $\tau$ together, and is absorbed by the relations' zero points (which the
+  anchors calibrate). Our giants ($K_s\approx$ 5--10) are fainter than 2MASS's saturation ($K_s\lesssim4$); AllWISE's
+  brightest may approach its own ($W1\lesssim8$), checked star by star through its saturation flags.
+\end{enumerate}
+\textbf{To check on real data}: the $K$-variability term is an estimate. AllWISE's $W1$ was observed a decade after 2MASS's
+$K_s$: on study 41's DR3 sample, the scatter of $K_s-W1$ (about its trend with colour) should grow with each star's Gaia
+amplitude as the term predicts; if it grows faster, the term is enlarged.
+
+\section{What changes elsewhere}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The simulator} draws each star's $\ell^{\rm obs},\tau^{\rm obs}$ from this route's error model, star by
+  star (its parallax error from $G$ and the distance, its extinction from the map along its line of sight, its
+  variability from its amplitude), not one $\sigma$ for all. The encoder's context, the domain's selection and the band
+  ratios' coordinate then see what they will see in DR4.
+\item \textbf{The population fit} (A31) takes $\sigma_\ell,\sigma_\tau$ per star, keeps the outlier component for
+  binaries and bad parallaxes (RUWE as a covariate), and selects on the observed $\ell,\tau$, as the data are selected.
+\item \textbf{The data} need, beyond Gaia, 2MASS $JHK_s$ and AllWISE $W1, W2$ for every star: the Gaia archive's
+  best-neighbour cross-matches (DR3: \code{tmass\_psc\_xsc\_best\_neighbour}, \code{allwise\_best\_neighbour}; DR4 will
+  publish its own), and a 3D dust map. Rather than those tables, fetched from Gaia's archive in the middle of DR4's
+  traffic, the infrared catalogue is staged on ceph now and the cross-match done locally (study 42,
+  \code{observations.\allowbreak{}infrared}): AllWISE's source catalogue, which carries each source's 2MASS association,
+  streamed from IRSA's public cloud copy (Parquet partitioned by HEALPix, which stores each column apart): only the
+  17 columns needed travel, only sources brighter than 12 in $W1$ or $K_s$ are kept, and nothing of the full catalogue
+  is copied (run on a login node, which scicomp approved on 2026-11-20 at 1--2\,Gbit/s); Gaia's positions carried back to AllWISE's epoch with the proper motions and matched within
+  1.5$''$, the separation and the number of neighbours kept.
+\end{itemize}
+
+\section{How it will be tested}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{On DR3's sample}: our $T_{\rm eff}$ against GSP-Phot and the XP catalogues where they exist, and against
+  APOGEE where it overlaps; our $L$ against FLAME's; RJCE's $A_K$ against the maps. Differences by colour and
+  temperature, to find where each fails.
+\item \textbf{On the \emph{Kepler} giants}: their luminosities from seismology and our route (Yu et al.\ 2020 list
+  luminosities for the luminous ones), a check of the scale independent of Gaia's pipelines.
+\item \textbf{In simulation}: the error model drawn and recovered, and the population fit's slopes unbiased with the
+  per-star errors where a single $\sigma$ would bias them.
+\end{itemize}
+
+\section{Decisions to take}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item $L$ from $K_s$ with ${\rm BC}_K$, not from $G$ or from FLAME. \emph{Proposed}: yes (the reasons above).
+\item $T_{\rm eff}$ from $(G-K_s)_0$ with a metallicity term, cross-checked by XP. \emph{Proposed}: yes; which calibration,
+  and what below 3900\,K, to settle on the DR3 sample.
+\item Extinction from RJCE, checked by the 3D maps. \emph{Proposed}: yes, with the maps taking over for the coolest
+  M giants.
+\item A per-star Gaussian $\ell^{\rm obs}$ (not the parallax in the likelihood). \emph{Proposed}: yes at
+  $\varpi/\sigma_\varpi>5$; revisit if the fit is biased at the faint end.
+\item Stage AllWISE (with 2MASS) on ceph and cross-match ourselves, not through Gaia's archive. \emph{Proposed}: yes
+  (study 42, built 2026-11-20; where it runs depends on the cluster's network, asked of scicomp).
+\end{enumerate}
+
+\section{Open}
+The colour--temperature calibration for M giants; the map for the southern sky beyond 1.25\,kpc; how large the
+COMARCS systematic in ${\rm BC}_K$ is for our stars; DR4's own parallax zero point and cross-matches; whether XP
+metallicities are good enough at $T_{\rm eff}<4000$\,K for the metallicity term (A31).
+
+\section{Sources}\label{sec:a34_sources}
+Checked 2026-11-20 against arXiv, Crossref and ADS.
+\begin{itemize}[leftmargin=*, itemsep=1pt]\small
+\item Andrae, R., Rix, H.-W. \& Chandra, V. 2023, ApJS, 267, 8, ``Robust data-driven metallicities for 175 million stars
+  from Gaia XP spectra'' (also $T_{\rm eff}$, $\log g$); arXiv:2302.02611; 2023ApJS..267....8A.
+\item Aringer, B., et al.\ 2016, MNRAS, 457, 3611, ``Synthetic photometry for M and K giants and stellar evolution''
+  (COMARCS); arXiv:1601.07025; 2016MNRAS.457.3611A.
+\item Casagrande, L. \& VandenBerg, D.~A. 2014, MNRAS, 444, 392, ``Synthetic stellar photometry I'' (MARCS, broad-band
+  systems); arXiv:1407.6095; 2014MNRAS.444..392C.
+\item Casagrande, L. \& VandenBerg, D.~A. 2018, MNRAS, 479, L102, ``On the use of Gaia magnitudes and new tables of
+  bolometric corrections''; arXiv:1806.01953; 2018MNRAS.479L.102C.
+\item Cutri, R.~M., et al.\ 2013, Explanatory Supplement to the AllWISE Data Release Products (IPAC/Caltech);
+  2013wise.rept....1C. The AllWISE Source Catalog itself: DOI 10.26131/IRSA1.
+\item Edenhofer, G., et al.\ 2024, A\&A, 685, A82, ``A parsec-scale Galactic 3D dust map out to 1.25 kpc from the Sun'';
+  arXiv:2308.01295; 2024A\&A...685A..82E.
+\item González Hernández, J.~I. \& Bonifacio, P. 2009, A\&A, 497, 497, ``A new implementation of the infrared flux method
+  using the 2MASS catalogue''; arXiv:0901.3034; 2009A\&A...497..497G.
+\item Green, G.~M., et al.\ 2019, ApJ, 887, 93, ``A 3D dust map based on Gaia, Pan-STARRS 1 and 2MASS'' (Bayestar19);
+  arXiv:1905.02734; 2019ApJ...887...93G.
+\item Lindegren, L., et al.\ 2021, A\&A, 649, A4, ``Gaia EDR3: parallax bias versus magnitude, colour, and position'';
+  arXiv:2012.01742; 2021A\&A...649A...4L.
+\item Majewski, S.~R., Zasowski, G. \& Nidever, D.~L. 2011, ApJ, 739, 25, ``Lifting the dusty veil with near- and
+  mid-infrared photometry I'' (RJCE); arXiv:1106.2542; 2011ApJ...739...25M.
+\item Mucciarelli, A. \& Bellazzini, M. 2020, RNAAS, 4, 52, ``Gaia DR2 color--temperature relations based on infrared
+  flux method results'' ($BP-RP$, $G-K$, \dots; built on González Hernández \& Bonifacio 2009; the EDR3 follow-up is
+  Mucciarelli, Bellazzini \& Massari 2021, A\&A); arXiv:2004.06140; 2020RNAAS...4...52M.
+\item Skrutskie, M.~F., et al.\ 2006, AJ, 131, 1163, ``The Two Micron All Sky Survey (2MASS)''; 2006AJ....131.1163S.
+\item Yu, J., et al.\ 2018, ApJS, 236, 42 (16\,000 \emph{Kepler} red giants); arXiv:1802.04455; 2018ApJS..236...42Y.
+\item Yu, J., et al.\ 2020, MNRAS, 493, 1388, ``Asteroseismology of luminous red giants with \emph{Kepler} I'';
+  arXiv:2001.10878; 2020MNRAS.493.1388Y.
+\item Zhang, X., Green, G.~M. \& Rix, H.-W. 2023, MNRAS, 524, 1855, ``Parameters of 220 million stars from Gaia BP/RP
+  spectra''; arXiv:2303.03420; 2023MNRAS.524.1855Z.
+\end{itemize}

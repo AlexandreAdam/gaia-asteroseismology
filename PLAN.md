@@ -667,9 +667,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
       statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
       wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
-  - [ ] **T1.7 Luminosities and temperatures** (C2): L from Gaia parallaxes with infrared bolometric corrections
-    (2MASS, WISE), T_eff from DR3's astrophysical parameters or XP, each with its error; the same quantities simulated
-    for the training stars and the surveys, their errors entering the population fit.
+  - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, lab notebook A34, proposed**): L from the
+    2MASS K_s band, the parallax (zero point corrected) and a MARCS/COMARCS bolometric correction BC_K; T_eff from the
+    dereddened (G − K_s)₀ colour with a metallicity term (XP catalogues as cross-checks; an interferometric scale below
+    ~3900 K); extinction star by star from RJCE (H − W2), checked by 3D maps (Bayestar19, Edenhofer 2024); the K
+    variability as an error term; σ_ℓ ≈ 0.04–0.17 dex, set by the parallax. DR3's GSP-Phot (37 % of the sample) and
+    FLAME (26 %) are cross-checks only. The simulator draws ℓ_obs, τ_obs from this per-star error model (replacing one
+    σ for all), as the encoder's context, the domain's selection, the band ratios' coordinate and the population fit
+    see them. **Study 42 built 2026-11-20** (`42_infrared_catalogue.py`, `observations.infrared`, tasks `allwise-block`,
+    `infrared-match`): AllWISE (with its 2MASS associations) from IRSA's public S3 Parquet, 96 blocks of order-5 HEALPix
+    pixels, columns and W1 or K_s < 12 only, staged on ceph; the cross-match local (proper motions to AllWISE's epoch,
+    1.5″, nearest, neighbours counted), not through Gaia's archive. Route (2026-11-20; scicomp: plain downloads from rusty are
+    fine at 1–2 Gbit/s): stream only the 17 needed columns from IRSA's S3 Parquet on a login node, keep the bright
+    rows (a few GB on ceph); no copy of the full catalogue (hundreds of GB to ~1.5 TB); `--estimate` gives the exact
+    transfer from the files' footers first; IRSA's TAP route (180 equal-area
+    bands, server-side cut) kept as the laptop fallback. Column names confirmed on IRSA (26 of 26, 2MASS included). Then the calibrations settled on
+    study 41's DR3 sample.
   - [ ] **T1.8 E6**, the population fit on simulated surveys, Λ = the relations ν_max(L, T_eff) (and Δν) with their
     scatter, the selection of T1.1, the drift learned beside Λ (study 28 first), the debiasing by the exact subsample.
     **Designed 2026-11-18 (lab notebook A31, proposed):** the relations in their premises' variables with free exponents
@@ -999,6 +1012,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-19 | T1.3f: study 39 v1 read (A32: training, not capacity; the loss blind at low noise; MIRA lopsided, calibrated on inflated exact draws; the encoder stays 128); figures' step axes readable; v2 built (`tasks.head_probe`: probe stars, `exact-chains` on CPU, the probe inside `train-posterior`, `probe-head` for the 200 stars and post-hoc averages, `probe-summary`; `39_training_curve_v2.py`) | (this commit) |
 | 2026-11-20 | T1.9: the DR4 reader (`observations.gaia_epochs`: DR4's one-row-per-transit epoch photometry, and DR3's, to exchange files; field of view from transit_id; Gaia's flags onto bits 0–7) and fake DR4 files (`simulation.dr4_files`: simulated stars as DR4 VOTables and gaia_source); tests on the real DR3 fixture, DR4's flags, and an exact round trip. Study 41: DR3 DataLink capped at 50 sources a call and answering 503 (no epochs fetched); the Kepler catalogues (Yu 2018, 2020) fetched; sliced queries split below level 3 and retry a busy archive | (this commit) |
 | 2026-11-20 | T1.9: lab notebook A33 (reading DR4): what DR4 serves (the draft data model), the reader and the fake DR4 files with their checks, what DR3 gave (the 120 593-star sample: 90 % classified LPV; GSP-Phot T_eff for 37 %, FLAME L for 26 %: T1.7's parallax route needed) and did not (no epochs: 50 sources a call, 50 000 rows a query, HTTP 503s, no anonymous uploads), the access risk on 2 December; study 41 `--numbers` (`rh…`) | (this commit) |
+| 2026-11-20 | T1.7 designed (lab notebook A34, proposed): L from K_s with BC_K and the parallax, T_eff from (G − K_s)₀, extinction from RJCE checked by 3D maps, the per-star error budget (the parallax dominates), what changes in the simulator, the population fit and the data; five decisions proposed | (this commit) |
+| 2026-11-20 | T1.7: study 42 built (the infrared catalogue staged on ceph: AllWISE with 2MASS, bright stars, by HEALPix block; the local cross-match with proper-motion propagation; offline tests with a fake catalogue); A34 points to it | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

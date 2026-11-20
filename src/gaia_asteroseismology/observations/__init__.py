@@ -13,6 +13,7 @@ cleaning              clean-up of raw rows: drop unusable rows, group by star, r
 file_validation       structural checks of the files; the `gaia-seismo validate` CLI
 hdf5_files            read (validate → clean → convert) and write light-curve, truth, estimates files
 gaia_epochs           Gaia's epoch photometry (DR4, and DR3) into exchange light-curve files: the DR4 reader
+infrared              AllWISE (with 2MASS) cut to bright stars, and the cross-match with Gaia's stars (T1.7)
 
 The file contract (M3: the last four modules) imports nothing from the star models, simulation
 or inference code; ``file_schema`` imports only the standard library.

@@ -71,6 +71,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     detected_weights,
     diagnostics,
     head_probe,
+    infrared,
     pipeline,
     posterior_check,
     posterior_training,
