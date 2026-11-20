@@ -111,6 +111,20 @@ V5 & failures: stars with no peak found, refinement cap reached, the flatness te
 V1 and V2 test each star; V3 tests what the paper needs, the hyperparameters; V4 decides whether it fits the time; V5 that its
 failures are seen, not silent.
 
+\section{One band first}\label{sec:a36_single_band}
+\begin{decision}{T1's first run on G alone; the three bands later, as a separate run (2026-11-20)}
+The first analysis of DR4 uses the G band only: \code{evidence\_pipeline.star\_data(..., bands=("G",))}, the likelihood
+then the single-band case of the multiband one (one band, ratio 1: exact by construction, model book
+Chapter~\ref{M-ch:b4_likelihood}). The three-band run (BP and RP joined through their amplitude ratios) is a separate run
+afterwards, possibly a second paper. \emph{Why}: a first analysis of new data should carry the fewest moving parts. G alone
+removes the band ratios' model (the law in $T_{\rm eff}$, its 15\,\% scatter, the TiO bands of the coolest giants) and the
+misspecification it can bring, and costs about a tenth of the three-band grid (a third of the rows, and the covariance's
+factorisation growing as their cube; no ratios to integrate per cell), a few hundred A100-hours on T1's selection against
+the forecast's \fcExactGpuTOne, which assumed three bands. The price is signal: BP and RP add information on the same
+oscillation, so fewer stars cross the detection threshold with G alone; the forecast's counts are to be redone for G. The
+reader still reads all three bands, so that the second run needs no new data.
+\end{decision}
+
 \section{Decisions to take}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The $\Delta\nu$ axis broad (the number of orders free), not narrow about the law. \emph{Proposed}: yes.

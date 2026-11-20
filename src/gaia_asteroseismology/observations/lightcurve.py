@@ -168,6 +168,11 @@ class LightCurve:
         """The rows measured in one band (a new ``LightCurve``)."""
         return self._rows(self.band == Band.parse(band))
 
+    def in_bands(self, bands) -> LightCurve:
+        """The rows measured in any of ``bands`` (names or codes; a new ``LightCurve``)."""
+        codes = [int(Band.parse(b)) for b in bands]
+        return self._rows(np.isin(self.band, codes))
+
     def without_flags(self, bits: int = 0xFFFF) -> LightCurve:
         """The rows where none of ``bits`` is set in ``flag`` (default: any flag)."""
         return self._rows((self.flag & np.uint16(bits)) == 0)

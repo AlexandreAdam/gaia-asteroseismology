@@ -37,6 +37,7 @@ code                math        meaning
 ``mode_mass``       w           the one-mode masses: the generator's or Jeffreys'
 ``status``          —           ``ok``, ``no_luminosity``, or the error that stopped the star
 ``workers``         —           worker processes for ``analyse_set``
+``bands``           —           the bands kept (``("G",)``: single-band; None: all; decided 2026-11-20: G first)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Appendix BC, "The per-star step".
@@ -89,8 +90,11 @@ def centred_rows(lc: LightCurve) -> tuple[np.ndarray, ...]:
 
 
 def star_data(lc: LightCurve, source: Source | None = None, instrument: InstrumentModel | None = None,
-              noise: StarNoise | None = None) -> StarData:
-    """The likelihood's per-star constants (module docstring): rows, nuisance columns, noise models."""
+              noise: StarNoise | None = None, bands: tuple | None = None) -> StarData:
+    """The likelihood's per-star constants (module docstring): rows, nuisance columns, noise models; with ``bands``,
+    only the rows of those bands (``("G",)``: the single-band likelihood, T1's first run)."""
+    if bands is not None:
+        lc = lc.in_bands(bands)
     t, band, y, sigma, fov, psi = centred_rows(lc)
     if fov is not None and psi is not None:
         ipd = None if source is None else source.extra.get("ipd_gof_harmonic_amplitude")
@@ -116,10 +120,10 @@ class StarJob:
 
 
 def prepare(lc: LightCurve, source: Source, priors: Callable, instrument: InstrumentModel | None = None,
-            grid: dict | None = None, mode_mass: str = "generator") -> StarJob:
+            grid: dict | None = None, mode_mass: str = "generator", bands: tuple | None = None) -> StarJob:
     """The star's likelihood constants and its class priors (cheap; done before any worker starts)."""
     has_gaia = bool(np.isfinite(source.L) and np.isfinite(source.Teff))
-    return StarJob(source.source_id, star_data(lc, source, instrument), priors(source) if has_gaia else None,
+    return StarJob(source.source_id, star_data(lc, source, instrument, bands=bands), priors(source) if has_gaia else None,
                    grid or {}, mode_mass)
 
 
