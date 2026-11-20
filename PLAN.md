@@ -678,8 +678,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     `infrared-match`): AllWISE (with its 2MASS associations) from IRSA's public S3 Parquet, 96 blocks of order-5 HEALPix
     pixels, columns and W1 or K_s < 12 only, staged on ceph; the cross-match local (proper motions to AllWISE's epoch,
     1.5″, nearest, neighbours counted), not through Gaia's archive. Route (2026-11-20; scicomp: plain downloads from rusty are
-    fine at 1–2 Gbit/s): stream only the 17 needed columns from IRSA's S3 Parquet on a login node, keep the bright
-    rows (a few GB on ceph); no copy of the full catalogue (hundreds of GB to ~1.5 TB); `--estimate` gives the exact
+    fine at 1–2 Gbit/s): stream only the 17 needed columns from IRSA's S3 Parquet over plain HTTPS (range requests;
+    rusty's pyarrow lacks S3) on a login node, keep the bright rows (a few GB on ceph); no copy of the full catalogue
+    (12 288 files, 365 GB); `--estimate` gives the exact
     transfer from the files' footers first; IRSA's TAP route (180 equal-area
     bands, server-side cut) kept as the laptop fallback. Column names confirmed on IRSA (26 of 26, 2MASS included). Then the calibrations settled on
     study 41's DR3 sample.

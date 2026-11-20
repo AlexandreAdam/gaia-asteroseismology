@@ -157,3 +157,46 @@ def test_transfer_estimate_reads_the_footers_of_a_local_dataset(tmp_path, monkey
         pq.write_table(t, d / "part.parquet")
     e = task.transfer_estimate(("ra", "dec", "w1mpro"), n_sample=4, source=str(tmp_path))
     assert e["files"] == 4 and e["rows"] == 4000 and 0 < e["our_columns_gb"] < e["all_columns_gb"]
+
+
+def test_http_range_file_reads_like_a_file():
+    import gaia_asteroseismology.tasks.infrared as task
+    data = bytes(np.random.default_rng(4).integers(0, 256, 10_000_000, dtype=np.uint8))
+    calls = []
+
+    def fetch(url, start, end):
+        calls.append((start, end))
+        return data[start:end + 1]
+
+    f = task.HttpRangeFile("https://x/y.parquet", len(data), fetch=fetch)
+    f.seek(-8, 2)
+    assert f.read(8) == data[-8:]                                    # a Parquet reader's first move: the footer
+    f.seek(5_000_000)
+    assert f.read(6_000_000) == data[5_000_000:10_000_000]          # past the end: truncated, as a file
+    assert f.read(10) == b"" and f.tell() == len(data)
+    f.seek(100)
+    assert f.read(50) == data[100:150] and f.read() == data[150:]
+    assert all(e - s + 1 <= task.CHUNK for s, e in calls)           # ranges of at most one block
+
+
+def test_listing_pages_and_partitions():
+    import gaia_asteroseismology.tasks.infrared as task
+
+    def page(keys, token):
+        body = "".join(f"<Contents><Key>{k}</Key><Size>{n}</Size></Contents>" for k, n in keys)
+        tail = f"<IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken>" if token \
+            else "<IsTruncated>false</IsTruncated>"
+        return f"<ListBucketResult>{body}{tail}</ListBucketResult>"
+
+    pre = task.PREFIX
+    pages = [page([(pre + "_metadata", 9), (pre + "healpix_k0=0/healpix_k5=0/part0.snappy.parquet", 100)], "abc"),
+             page([(pre + "healpix_k0=0/healpix_k5=17/part0.snappy.parquet", 200)], "")]
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        return pages[len(asked) - 1]
+
+    files = task.list_files(get=get)
+    assert [(s, k) for _, s, k in files] == [(100, 0), (200, 17)]           # _metadata left out
+    assert "continuation-token=abc" in asked[1] and files[0][0].startswith(task.BUCKET_URL)

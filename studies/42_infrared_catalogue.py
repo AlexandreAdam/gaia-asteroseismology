@@ -15,11 +15,12 @@ red: K_s ≲ 11).
             to ``GAIA_FILE``) matched within 1.5″ at AllWISE's epoch. Writes match.npz. Optional: the laptop can do it
             on fetched blocks instead.
 
-**The route** (2026-11-20): stream from IRSA's public S3 bucket only the 17 columns T1.7 needs, keep only sources
-brighter than 12 in W1 or K_s, and write that cut to ceph (a few GB); nothing of the full catalogue (some hundreds of GB
-to ~1.5 TB) is copied. Parquet stores each column apart, so only those columns' bytes travel; ``--estimate`` reads a
+**The route** (2026-11-20): stream from IRSA's public S3 bucket, over plain HTTPS (rusty's pyarrow has no S3
+module), only the 17 columns T1.7 needs, keep only sources brighter than 12 in W1 or K_s, and write that cut to ceph (a
+few GB); nothing of the full catalogue (12 288 files, 365 GB, listed 2026-11-20) is copied. Parquet stores each column apart, so only those columns' bytes travel; ``--estimate`` reads a
 sample of the files' footers first and gives the transfer exactly. It runs by hand on a rusty login node (scicomp,
-2026-11-20: plain downloads are fine at 1–2 Gbit/s), inside tmux (``--here``), or as Slurm tasks; it needs pyarrow.
+2026-11-20: plain downloads are fine at 1–2 Gbit/s), inside tmux (``--here``), or as Slurm tasks; it needs pyarrow
+(any build: the files are read through Python file objects that fetch byte ranges).
 Fallback: IRSA's query service, the cut applied on their server, for a laptop (``--irsa``).
 
 Usage:
@@ -32,7 +33,7 @@ Usage:
     gaia-seismo-jobs plan studies/42_infrared_catalogue.py --machine <profile>   # or as Slurm tasks
     gaia-seismo-jobs submit infrared-catalogue-v0 --context --resources
 
-The laptop route needs astroquery only; the Parquet route needs pyarrow (with S3 support) where it runs.
+The laptop route needs astroquery only; the streaming route needs pyarrow (no S3 support required) where it runs.
 """
 from __future__ import annotations
 

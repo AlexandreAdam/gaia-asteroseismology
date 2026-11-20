@@ -4,9 +4,10 @@ Gaia stars (study 42; lab notebook A34).
 * ``allwise-block``: index i reads block i of ``n_blocks`` (contiguous order-5 HEALPix pixels,
   ``observations.infrared.block_pixels``) of the AllWISE Parquet catalogue, only ``COLUMNS`` and only rows brighter than
   ``mag_max`` in W1 or K_s, and writes ``block_<i>.npz``; a block already written is skipped (the download resumes).
-  The reader is pyarrow's dataset over a local copy of the catalogue (``source``: the mirror rclone made on ceph, the
-  route chosen 2026-11-20) or over IRSA's public S3 bucket (anonymous, ``ALLWISE``), filters pushed down; ``READER``
-  can be replaced (tests). It needs network and pyarrow only: it
+  The reader fetches the remote Parquet files over plain HTTPS (``read_block_https``: S3's public listing for the file
+  list, then range requests through a seekable ``HttpRangeFile``, so that only each file's footer and our columns'
+  chunks travel; rusty's pyarrow has no S3 module, 2026-11-20), or reads a local copy (``source``); ``READER`` can be
+  replaced (tests). It needs network and pyarrow only: it
   runs as a Slurm task or, the same code through ``tasks.run_index``, by hand on a login or transfer node.
 * ``allwise-slice``: the same catalogue by IRSA's query service (TAP, table ``allwise_p3as_psd``), the cut and the
   columns applied on IRSA's server so that only the bright rows travel (a few GB in all, against tens of GB of columns
@@ -45,6 +46,110 @@ ALLWISE = "nasa-irsa-wise/wise/allwise/catalogs/p3as_psd/healpix_k5/wise-allwise
 REGION = "us-west-2"
 
 
+BUCKET_URL = "https://nasa-irsa-wise.s3.us-west-2.amazonaws.com"
+PREFIX = "wise/allwise/catalogs/p3as_psd/healpix_k5/wise-allwise.parquet/"
+CHUNK = 4 << 20                       # bytes a range request fetches at least (the reader asks in small pieces)
+
+
+def _fetch(url: str, start: int, end: int) -> bytes:
+    """Bytes [start, end] of ``url`` by an HTTP range request (retried: a dropped connection)."""
+    import time
+    import urllib.request
+    for attempt in range(6):
+        try:
+            req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end}"})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except OSError as error:
+            if attempt == 5:
+                raise
+            print(f"  range {start}-{end}, attempt {attempt + 1}: {error!r:.80}", flush=True)
+            time.sleep(min(10 * 2**attempt, 300))
+    raise RuntimeError("unreachable")
+
+
+FETCH = _fetch
+
+
+class HttpRangeFile:
+    """A read-only, seekable file over HTTPS by range requests (what a Parquet reader needs: the footer, then the
+    column chunks it asks for), with a small cache of ``CHUNK``-sized blocks."""
+
+    def __init__(self, url: str, size: int, fetch=None):
+        self.url, self.size, self.pos = url, int(size), 0
+        self.fetch = fetch or FETCH
+        self.cache: dict[int, bytes] = {}
+        self.closed = False
+
+    def seekable(self):
+        return True
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return False
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=0):
+        self.pos = {0: offset, 1: self.pos + offset, 2: self.size + offset}[whence]
+        return self.pos
+
+    def _block(self, k: int) -> bytes:
+        if k not in self.cache:
+            if len(self.cache) > 8:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[k] = self.fetch(self.url, k * CHUNK, min((k + 1) * CHUNK, self.size) - 1)
+        return self.cache[k]
+
+    def read(self, n=-1):
+        end = self.size if n is None or n < 0 else min(self.pos + n, self.size)
+        out = bytearray()
+        while self.pos < end:
+            k, off = divmod(self.pos, CHUNK)
+            piece = self._block(k)[off:off + end - self.pos]
+            out += piece
+            self.pos += len(piece)
+        return bytes(out)
+
+    def close(self):
+        self.closed = True
+
+
+def parse_listing(xml: str) -> tuple[list[tuple[str, int]], str]:
+    """(key, size) pairs of one S3 ListObjectsV2 page, and its continuation token ("" if the last)."""
+    import re
+    keys = re.findall(r"<Contents>.*?<Key>([^<]+)</Key>.*?<Size>(\d+)</Size>.*?</Contents>", xml, re.S)
+    token = re.findall(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", xml)
+    return [(k, int(n)) for k, n in keys], (token[0] if "<IsTruncated>true" in xml and token else "")
+
+
+def list_files(get=None) -> list[tuple[str, int, int]]:
+    """The catalogue's Parquet files as (url, size, healpix_k5), by S3's public listing over HTTPS (13 pages)."""
+    import re
+    import urllib.parse
+    import urllib.request
+    get = get or (lambda url: urllib.request.urlopen(url, timeout=60).read().decode())
+    out, token = [], ""
+    while True:
+        query = {"list-type": "2", "prefix": PREFIX, **({"continuation-token": token} if token else {})}
+        page, token = parse_listing(get(f"{BUCKET_URL}/?{urllib.parse.urlencode(query)}"))
+        for key, size in page:
+            m = re.search(r"healpix_k5=(\d+)/", key)
+            if m and key.endswith(".parquet"):
+                out.append((f"{BUCKET_URL}/{key}", size, int(m.group(1))))
+        if not token:
+            return out
+
+
+def _parquet(url: str, size: int):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    return pq.ParquetFile(pa.PythonFile(HttpRangeFile(url, size), mode="r"))
+
+
 def _dataset(source: str = ""):
     """The AllWISE Parquet dataset: a local copy (``source``, e.g. the rclone mirror on ceph) or IRSA's S3 bucket."""
     import pyarrow.dataset as ds
@@ -55,23 +160,44 @@ def _dataset(source: str = ""):
 
 
 def schema(source: str = ""):
-    """The AllWISE dataset's schema (no data read)."""
-    return _dataset(source).schema
+    """The AllWISE dataset's schema (no data read): a local copy's, or the remote ``_common_metadata``'s over HTTPS."""
+    if source:
+        return _dataset(source).schema
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    url = f"{BUCKET_URL}/{PREFIX}_common_metadata"
+    size = int(_head_size(url))
+    return pq.read_schema(pa.PythonFile(HttpRangeFile(url, size), mode="r"))
+
+
+def _head_size(url: str) -> int:
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as r:
+        return int(r.headers["Content-Length"])
 
 
 def transfer_estimate(columns, n_sample: int = 200, seed: int = 0, source: str = "") -> dict:
-    """What streaming ``columns`` would transfer, from the Parquet footers of ``n_sample`` random files of the dataset
-    (a few MB read): the sampled files' compressed size of those columns and of all columns, scaled to every file."""
+    """What streaming ``columns`` would transfer, from the Parquet footers of ``n_sample`` random files (a few MB
+    read): those columns' compressed size and all columns', scaled to every file. Remote over HTTPS, or a local copy."""
     import pyarrow.parquet as pq
-    dataset = _dataset(source)
-    files = dataset.files
+    if source:
+        dataset = _dataset(source)
+        files = [(f, None, None) for f in dataset.files]
+
+        def meta_of(f):
+            with dataset.filesystem.open_input_file(f[0]) as h:
+                return pq.ParquetFile(h).metadata
+    else:
+        files = list_files()
+
+        def meta_of(f):
+            return _parquet(f[0], f[1]).metadata
     rng = np.random.default_rng(seed)
     pick = rng.choice(len(files), min(n_sample, len(files)), replace=False)
     want = set(columns)
     ours = total = rows = 0
     for i in pick:
-        with dataset.filesystem.open_input_file(files[i]) as f:
-            meta = pq.ParquetFile(f).metadata
+        meta = meta_of(files[i])
         rows += meta.num_rows
         for g in range(meta.num_row_groups):
             rg = meta.row_group(g)
@@ -81,8 +207,33 @@ def transfer_estimate(columns, n_sample: int = 200, seed: int = 0, source: str =
                 if col.path_in_schema in want:
                     ours += col.total_compressed_size
     scale = len(files) / len(pick)
-    return {"files": len(files), "sampled": len(pick), "rows": int(rows * scale),
-            "all_columns_gb": total * scale / 1e9, "our_columns_gb": ours * scale / 1e9}
+    out = {"files": len(files), "sampled": len(pick), "rows": int(rows * scale),
+           "all_columns_gb": total * scale / 1e9, "our_columns_gb": ours * scale / 1e9}
+    if files[0][1] is not None:
+        out["file_bytes_gb"] = sum(f[1] for f in files) / 1e9
+    return out
+
+
+def read_block_https(lo: int, hi: int, columns, mag_max: float) -> dict:
+    """Rows of order-5 pixels [lo, hi) brighter than ``mag_max`` in W1 or K_s, ``columns`` only, from the remote files
+    over HTTPS (only the footers and those columns' chunks are fetched; no S3 support needed in pyarrow)."""
+    from ..observations.infrared import bright
+    parts = []
+    for url, size, k5 in (f for f in list_files() if lo <= f[2] < hi):
+        pf = _parquet(url, size)
+        names = [c for c in columns if c != "healpix_k5" and c in pf.schema_arrow.names]
+        table = pf.read(columns=names)
+        cols = {}
+        for name in table.column_names:
+            arr = table[name].to_numpy(zero_copy_only=False)
+            cols[name] = arr.astype(str) if arr.dtype == object else arr
+        keep = bright(cols, mag_max)
+        part = {k: v[keep] for k, v in cols.items()}
+        part["healpix_k5"] = np.full(int(keep.sum()), k5, np.int64)
+        parts.append(part)
+    if not parts:
+        return {c: np.zeros(0) for c in columns}
+    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
 
 
 def read_block(lo: int, hi: int, columns, mag_max: float, source: str = "") -> dict:
@@ -99,7 +250,12 @@ def read_block(lo: int, hi: int, columns, mag_max: float, source: str = "") -> d
     return out
 
 
-READER = read_block
+def read_any(lo: int, hi: int, columns, mag_max: float, source: str = "") -> dict:
+    """A local copy through pyarrow's dataset (``source``), else the remote files over HTTPS."""
+    return read_block(lo, hi, columns, mag_max, source) if source else read_block_https(lo, hi, columns, mag_max)
+
+
+READER = read_any
 IRSA_TABLE = "allwise_p3as_psd"
 
 
