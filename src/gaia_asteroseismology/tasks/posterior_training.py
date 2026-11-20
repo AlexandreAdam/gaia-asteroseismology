@@ -13,7 +13,9 @@
   recorded with the training loss in ``model_<i>/validation.json``, and the same loss at ``N_NOISE_LEVELS`` fixed noise
   levels, evenly spaced in λ = log(μ/σ) over the SDE's range (``validation_by_noise``): the averaged loss is dominated
   by high noise and can sit flat while the low noise levels, which the detected stars' narrow posteriors need, are
-  still being learned (lab notebook A32). The time the step waits for the loader is
+  still being learned (lab notebook A32). With ``--probe-run R``, the model is also measured at each checkpoint on
+  the probe stars that have exact chains in run R (``head_probe``: efficiency, density error, width ratio, PQMass),
+  the progress that the loss cannot show (``probe``). The time the step waits for the loader is
   measured: its share of the training time says whether the workers keep up (the smoke run sizes the CPUs from it).
   The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``; post-hoc
   averages tracked unless ``--no-posthoc``. When the run reaches its steps, the averaged model is exported as ``model_<i>.eqx`` (``checkpoints.export_model``).
@@ -34,6 +36,7 @@ code                math        meaning
 ``encoder_inputs``  —           how the rows enter the encoder: "raw" or "mixture" (lab notebook A29)
 ``skip``            K           size of the context's skip into the head (0: none; lab notebook A29)
 ``domain``          S           train on the stars of a domain only ("t1": ``amortized.domain.T1``; "": all)
+``probe_run``       —           a run whose ``probe_stage`` holds the probe stars' chains (``head_probe``)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
@@ -91,7 +94,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
-                    domain: str = ""):
+                    domain: str = "", probe_run: str = "", probe_stage: str = "chains"):
     """Train posterior model i on the stream (module docstring)."""
     import jax
 
@@ -137,10 +140,15 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
             return None
         return float(sum(float(m.loss(b, k_val, log_snr)) for b in validation) / len(validation))
 
+    probe = None
+    if probe_run:
+        from .head_probe import probe_during_training
+        probe = probe_during_training(ctx.output_root.parent / probe_run / probe_stage)
+
     def on_checkpoint(step, m, seconds, loss):
         by_noise = {"log_snr": levels, "loss": [validation_loss(m, lam) for lam in levels]} if validation else None
         history.append({"step": step, "loss": loss, "validation_loss": validation_loss(m), "seconds": seconds,
-                        "validation_by_noise": by_noise})
+                        "validation_by_noise": by_noise, "probe": probe(m) if probe else None})
         tmp = record.with_suffix(".tmp")
         tmp.write_text(json.dumps(history, indent=1))
         tmp.replace(record)

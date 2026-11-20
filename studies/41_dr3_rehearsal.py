@@ -1,0 +1,168 @@
+"""
+Study 41: what DR3 must give before the archive closes (2026-11-25 12:00 CET, until DR4 on 2026-12-02): a real sample
+for the DR4 reader and a dress rehearsal (T1.9), the domain's purity on real variability (T1.6 (a)), and the Kepler
+field's giants for the anchors (T1.8a).
+
+**The giant sample**, selected as DR4's will be, so that the rehearsal and the purity are those of T1: DR3 sources
+with epoch photometry (``has_epoch_photometry``: in DR3 only the ~11.7 M variable candidates; in DR4 every source),
+8 ≤ G ≤ 13, BP − RP > 1, a parallax measured to better than 20 % (ϖ/σ_ϖ > 5) and luminous, M_G = G + 5 log₁₀(ϖ/mas)
+− 10 < 1 (study 38's cut, no extinction: generous on purpose; T1's own cuts, log L ≥ 2.5 and T_eff ≤ 5200 K, are
+applied after, from the stored quantities). No RUWE cut: large-amplitude variables often have a high RUWE and the
+purity must see them; RUWE is stored. Per star: astrometry, the mean photometry, the radial velocity, GSP-Phot's
+T_eff, log g, [M/H] and extinction, FLAME's L, radius and mass, GSP-Spec's [M/H], [α/Fe], log g, T_eff and flags, the
+variability classifier's best class and score, and the long-period-variable table's frequency, amplitude, mean
+spectral feature (``median_delta_wl_rp``) and carbon flag. If more than ``SAMPLE_MAX`` stars pass, a random subset of
+that size by ``random_index`` (uniform over the sky's rows).
+
+**Their epoch photometry**, by DataLink in ``DATAMODEL_GAIA`` (DPAC's model, the one DR4 keeps), 50 sources a call
+(the archive's anonymous limit), 1000 a file (``PER_FILE``), flattened to one row per transit (DR4's layout; every column kept
+under its archive name: times, fluxes and errors per band, ``transit_id``, the 25 photometry flags and the 3
+variability rejections). ~20 transits a star in DR3 (34 months), ~3 kB a star compressed.
+
+**The Kepler field**, every DR3 giant within ``KEPLER_RADIUS`` of the field's centre (RA, Dec) = (290.67°, 44.50°):
+G ≤ 15, BP − RP > 0.9, ϖ/σ_ϖ > 5, M_G < 3.5 (down the red-giant branch: Kepler's giants with ν_max up to ~250 µHz,
+whose overlap with the luminous ones measures the catalogues' offset), with the sample's columns. Cross-matched later,
+on the laptop, by position against the Kepler giant catalogues (VizieR, which stays open).
+
+Usage (run by Alexandre: network, the archive anonymously; each step resumes where it stopped):
+
+    python studies/41_dr3_rehearsal.py --login ...   # first, to use a Gaia account (prompts in the terminal)
+    python studies/41_dr3_rehearsal.py --count       # the sample's size (one query), and the Kepler field's
+    python studies/41_dr3_rehearsal.py --check       # five rows of each query: the joins' columns exist
+    python studies/41_dr3_rehearsal.py --sample      # the sample, in slices  -> data/dr3_rehearsal/sample.npz
+    python studies/41_dr3_rehearsal.py --epochs      # its epoch photometry   -> data/dr3_rehearsal/epochs/
+    python studies/41_dr3_rehearsal.py --kepler      # the Kepler field       -> data/dr3_rehearsal/kepler.npz
+
+Nothing is committed from data/dr3_rehearsal/ (data). Numbers and figures come with the analyses that read it.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gaia_archive as archive  # noqa: E402
+import study_support as support  # noqa: E402
+
+OUT = support.ROOT / "data" / "dr3_rehearsal"
+SAMPLE_MAX = 150_000                 # DR3 has 120 593 (2026-11-18): all of them
+PER_FILE = 1000                      # sources a file of epochs (20 DataLink calls of 50)
+KEPLER_CENTRE, KEPLER_RADIUS = (290.6667, 44.5), 9.0        # degrees; the field's corners reach ~8°
+
+COLUMNS = """g.source_id, g.ra, g.dec, g.l, g.b, g.parallax, g.parallax_error, g.pmra, g.pmdec, g.ruwe,
+       g.radial_velocity, g.phot_g_mean_mag, g.phot_bp_mean_mag, g.phot_rp_mean_mag, g.bp_rp, g.phot_g_n_obs,
+       g.phot_variable_flag, g.has_epoch_photometry, g.random_index,
+       ap.teff_gspphot, ap.logg_gspphot, ap.mh_gspphot, ap.ag_gspphot, ap.ebpminrp_gspphot,
+       ap.lum_flame, ap.radius_flame, ap.mass_flame,
+       ap.mh_gspspec, ap.alphafe_gspspec, ap.logg_gspspec, ap.teff_gspspec, ap.flags_gspspec,
+       vc.best_class_name, vc.best_class_score,
+       lpv.frequency AS lpv_frequency, lpv.amplitude AS lpv_amplitude, lpv.median_delta_wl_rp, lpv.is_cstar"""
+JOINS = """FROM gaiadr3.gaia_source AS g
+LEFT OUTER JOIN gaiadr3.astrophysical_parameters AS ap ON ap.source_id = g.source_id
+LEFT OUTER JOIN gaiadr3.vari_classifier_result AS vc ON vc.source_id = g.source_id
+LEFT OUTER JOIN gaiadr3.vari_long_period_variable AS lpv ON lpv.source_id = g.source_id"""
+SAMPLE_CUTS = """g.has_epoch_photometry = 'True' AND g.phot_g_mean_mag BETWEEN 8 AND 13 AND g.bp_rp > 1.0
+  AND g.parallax > 0 AND g.parallax_over_error > 5 AND g.parallax < POWER(10, (11 - g.phot_g_mean_mag) / 5)"""
+KEPLER_CUTS = f"""1 = CONTAINS(POINT('ICRS', g.ra, g.dec), CIRCLE('ICRS', {KEPLER_CENTRE[0]}, {KEPLER_CENTRE[1]},
+  {KEPLER_RADIUS})) AND g.phot_g_mean_mag < 15 AND g.bp_rp > 0.9
+  AND g.parallax > 0 AND g.parallax_over_error > 5 AND g.parallax < POWER(10, (13.5 - g.phot_g_mean_mag) / 5)"""
+SLICE = "g.source_id >= {lo} AND g.source_id < {hi}"
+
+
+def query(cuts: str, extra: str = "", top: int = 0) -> str:
+    """The full query of a selection, sliceable (``archive.SlicedQuery``)."""
+    head = f"SELECT TOP {top} " if top else "SELECT "
+    where = f"WHERE {SLICE} AND {cuts}" + (f" AND {extra}" if extra else "")
+    return f"{head}{COLUMNS}\n{JOINS}\n{where}"
+
+
+def count(cuts: str) -> int:
+    table = archive.fetch_table(f"SELECT COUNT(*) AS n FROM gaiadr3.gaia_source AS g WHERE {cuts}", 4)
+    if table is None:
+        raise RuntimeError("the count query keeps failing")
+    return int(table["n"][0])
+
+
+def subset(n: int) -> str:
+    """The random subset's cut on random_index, if more than SAMPLE_MAX stars pass (module docstring)."""
+    if n <= SAMPLE_MAX:
+        return ""
+    return f"g.random_index < {int(archive.DR3_RANDOM_INDEX_MAX * SAMPLE_MAX / n)}"
+
+
+def sample_count() -> int:
+    """The sample's size before any subset (one sky-wide count, cached)."""
+    path = OUT / "count_sample.npz"
+    if not path.exists():
+        OUT.mkdir(parents=True, exist_ok=True)
+        np.savez(path, n=count(SAMPLE_CUTS))
+    return int(np.load(path)["n"])
+
+
+def kepler_query() -> archive.SlicedQuery:
+    """The Kepler field, sliced over the level-3 pixels its cone touches (no sky-wide scan)."""
+    return archive.SlicedQuery(query(KEPLER_CUTS), OUT / "kepler_slices",
+                               pixels=archive.cone_pixels(*KEPLER_CENTRE, KEPLER_RADIUS))
+
+
+def fetch_sample() -> dict:
+    n = sample_count()
+    cut = subset(n)
+    print(f"{n} stars pass; {'all' if not cut else f'a random {SAMPLE_MAX}'} fetched", flush=True)
+    out = archive.SlicedQuery(query(SAMPLE_CUTS, cut), OUT / "sample_slices").fetch()
+    np.savez(OUT / "sample.npz", **out)
+    return out
+
+
+def fetch_kepler() -> dict:
+    out = kepler_query().fetch()
+    np.savez(OUT / "kepler.npz", **out)
+    return out
+
+
+def fetch_epochs() -> list:
+    with np.load(OUT / "sample.npz") as f:
+        ids = f["source_id"]
+    return archive.fetch_epochs(ids, OUT / "epochs", per_file=PER_FILE)
+
+
+def check():
+    """Five rows of each query (the joins' columns exist), and one DataLink call of three of them."""
+    for name, cuts in (("sample", SAMPLE_CUTS), ("kepler", KEPLER_CUTS)):
+        k = archive.cone_pixels(*KEPLER_CENTRE, KEPLER_RADIUS)[0]          # one pixel: no sky-wide scan
+        q = query(cuts, top=5).format(lo=k * archive.LEVEL3, hi=(k + 1) * archive.LEVEL3)
+        table = archive.fetch_table(q, 2)
+        if table is None:
+            raise RuntimeError(f"the {name} query fails")
+        print(f"{name}: {len(table)} rows, {len(table.colnames)} columns")
+        if name == "sample":
+            tables = archive.load_epochs(np.asarray(table["source_id"][:3]))
+            flat = archive.flatten_per_source(tables[0]) if tables else {}
+            print(f"  epochs: {len(tables)} tables, {len(flat.get('source_id', []))} transits in the first")
+
+
+def main():
+    args = set(sys.argv[1:])
+    if "--login" in args:                    # prompts for the Gaia account in the terminal: nothing stored here
+        from astroquery.gaia import Gaia
+        Gaia.login()
+        args.discard("--login")
+    if "--count" in args:
+        print(f"sample   {sample_count()}")
+        print(f"kepler   {sum(kepler_query().counts().values())}")
+    if "--check" in args:
+        check()
+    if "--sample" in args:
+        fetch_sample()
+    if "--epochs" in args:
+        fetch_epochs()
+    if "--kepler" in args:
+        fetch_kepler()
+    if not args:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()

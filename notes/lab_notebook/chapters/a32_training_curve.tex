@@ -78,6 +78,57 @@ reaching far into low noise (our narrowest posteriors reach $\tilde\sigma\sim10^
 the loss flattens; v0's first star shows it. At $\approx0.055$\,s a step that is about 8 GPU-hours a head.
 \end{decision}
 
+\section{v1: to $5\times10^5$ steps}\label{sec:a32_v1}
+\emph{Run 2026-11-18/19} (\texttt{training-curve-v1}; Figures ah01--ah03). On the \tcResolvable\ of \tcStars\ detected
+stars whose $\nu_c$ the head can resolve, at the reference solver: the density error falls from \tcDensityFirst\ nats at
+$2.5\times10^4$ steps to \tcDensityMid\ at $2\times10^5$ and \tcDensityLast\ at $5\times10^5$, the importance
+efficiency rises from \tcEffFirst\ to \tcEffLast, the width ratio from \tcRatioFirst\ to \tcRatioLast, PQMass's $\chi^2$
+from \tcChiFirst\ to \tcChiLast\ (31 for a match). Every measure is still moving at the end. The loss cannot show it:
+at the two lowest noise levels ($\lambda=7.4$ and 10.1) the validation loss stays at 4.995 throughout, the floor set by
+the dimension (at low noise the denoising target is the noise itself, and what the network can still learn is a tiny
+fraction of it), while the level just above ($\lambda=4.7$) falls faster at the end than before.
+
+\paragraph{What MIRA can see.} MIRA stays at 2/3 (\tcMiraLast\ $\pm$ \tcMiraErr; the exact posterior's own draws give
+\tcMiraExact) while the other measures move. Inflating each star's exact draws by known factors calibrates it on these
+stars: $\times0.8$ lowers it by 0.035, while $\times1.2$ raises it by only 0.01 and $\times2$ by 0.03, saturating
+above. MIRA is lopsided: sharp against overconfidence, nearly blind to a posterior too broad. The head's $\times1.2$
+should read 0.670; it reads \tcMiraLast. So the head is not overconfident (the failure that would bias the population
+fit), and what remains is width and shape, which PQMass sees ($\chi^2$ of \tcChiLast\ against 141 for the exact
+posterior inflated $\times2$: more than width) and the density error measures.
+
+\paragraph{The encoder's capacity.} The encoder of width 256 ends at a density error of \tcWideDensityLast\ nats against
+\tcDensityLast, but star by star its error over the default's has a median of \tcWideDensityPaired\ and it is better on
+\tcWideBetter\,\% of the stars: no gain detectable with these stars. Its step costs 0.082 against 0.065\,s (the loader
+sets the pace), not the three times the operation count suggested.
+
+\paragraph{The solver.} RK4 at 128 steps gives the reference's numbers; Heun at 32 steps costs about a nat of density
+error and draws \tcPathErrorCheap\ exact widths from the reference's: a cheap solver is affordable in production.
+
+\paragraph{What importance sampling needs.} Drawing four stars' head draws against their exact posteriors
+(Figure ah04) shows what the medians hide: at $A/\tilde\sigma\approx3$ the head puts some 40\,\% of its draws in a second
+$\nu_c$ mode, a real alias whose best exact density is 6 nats below the main peak (a fraction of a per cent of the
+mass, which the chain, started in the main mode, does not visit); at $A/\tilde\sigma\approx24$ none of its draws comes
+within 33 nats of a line far narrower than it resolves. Importance sampling corrects the first, at the price of the
+draws spent in the alias, but not the second: it needs the proposal to cover the posterior's main mode, not to match
+its shape. PQMass and the width ratio penalize both alike. v2's probe therefore records, per star, PSIS's $\hat k$ and
+the \emph{coverage} of the main mode (the share of the head's draws within 10 nats of the exact peak), and sorts the
+stars into three outcomes: good; covered but costly ($\hat k>0.7$ or efficiency below 5\,\%: importance sampling
+corrects it at a price); not covered (coverage below 1\,\%: the exact tier).
+
+\paragraph{How many stars.} On \tcResolvable\ stars a median's 68\,\% bootstrap range is about a factor of two (the
+efficiency at $5\times10^5$ steps 0.06--0.18): the tenfold trend stands, steps between neighbouring checkpoints and the
+encoder's comparison do not. What sets the pipeline's cost is the tail, the share of stars whose weights collapse (a
+quarter below 5\,\% at $5\times10^5$ steps), and a binomial share of 25\,\% is known to $\pm3\,\%$ from 200 stars.
+
+\begin{decision}{the encoder stays at width 128; the next run trains longer (2026-11-19)}
+No gain from the wider encoder is detectable at $5\times10^5$ steps, while every per-star measure is still improving:
+study 39 v2 trains E4's configuration to $2\times10^6$ steps. Its progress is measured during training on 50 stars of high
+signal-to-noise with exact chains (computed once, on CPU nodes, for every later run) and at four checkpoints on 200
+(the tail's share to $\pm3\,\%$), and the averaging width is swept after training (post-hoc averages from the two
+tracked widths' snapshots), for v1's head at once and for v2's at the end.
+\end{decision}
+
 \paragraph{Runs.} v0 on the laptop (24 stars, about 3 minutes each). v1, for each of the two arms: one training (1 A100,
-13 CPUs; 12 hours, the wide encoder 24), then 24 A100 tasks of one CPU (about 40 minutes each), and a summary. Results
-to come.
+13 CPUs; 12 hours, the wide encoder 24), then 24 A100 tasks of one CPU (about 40 minutes each), and a summary (results above). v2: 50 CPU tasks for the chains,
+one training of $2\times10^6$ steps (1 A100, 13 CPUs, 48 hours), and 20 GPU tasks for the 200 stars and the averaging
+widths. Results to come.

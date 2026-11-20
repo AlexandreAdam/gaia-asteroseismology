@@ -1,0 +1,323 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - name: solution_id
+#   datatype: int64
+#   description: Solution Identifier
+#   meta: !!omap
+#   - {ucd: meta.version}
+# - name: source_id
+#   datatype: int64
+#   description: Unique source identifier (unique within a particular Data Release)
+#   meta: !!omap
+#   - {ucd: meta.id;meta.main}
+# - name: n_transits
+#   datatype: int16
+#   description: Number of Gaia transits
+#   meta: !!omap
+#   - {ucd: meta.number}
+# - name: transit_id
+#   datatype: string
+#   description: Transit unique identifier
+#   meta: !!omap
+#   - {ucd: meta.id}
+#   subtype: int64[null]
+# - name: g_transit_time
+#   unit: d
+#   datatype: string
+#   description: Transit averaged G band observing time
+#   meta: !!omap
+#   - {ucd: time.epoch}
+#   - {utype: 'spec:Spectrum.Data.TimeAxis.Value'}
+#   subtype: float64[null]
+# - name: g_transit_flux
+#   unit: electron / s
+#   datatype: string
+#   description: Transit averaged G band flux
+#   meta: !!omap
+#   - {ucd: phot.flux;stat.mean}
+#   - {utype: 'spec:Spectrum.Data.SpectralAxis.Value'}
+#   subtype: float64[null]
+# - name: g_transit_flux_error
+#   unit: electron / s
+#   datatype: string
+#   description: Transit averaged G band flux error
+#   meta: !!omap
+#   - {ucd: stat.error;phot.flux;em.opt}
+#   subtype: float64[null]
+# - name: g_transit_flux_over_error
+#   datatype: string
+#   description: Transit averaged G band flux divided by its error
+#   meta: !!omap
+#   - {ucd: stat.snr;phot.flux;em.opt}
+#   subtype: float64[null]
+# - name: g_transit_mag
+#   unit: mag
+#   datatype: string
+#   description: Transit averaged G band Vega magnitude
+#   meta: !!omap
+#   - {ucd: phot.mag;em.opt}
+#   subtype: float64[null]
+# - name: g_transit_n_obs
+#   datatype: string
+#   description: Number of CCD observations contributing to transit averaged G band flux
+#   meta: !!omap
+#   - {ucd: meta.number}
+#   subtype: int64[null]
+# - name: bp_obs_time
+#   unit: d
+#   datatype: string
+#   description: BP CCD transit observing time
+#   meta: !!omap
+#   - {ucd: time.epoch}
+#   - {utype: 'spec:Spectrum.Data.TimeAxis.Value'}
+#   subtype: float64[null]
+# - name: bp_flux
+#   unit: electron / s
+#   datatype: string
+#   description: BP band flux
+#   meta: !!omap
+#   - {ucd: phot.flux;stat.mean}
+#   - {utype: 'spec:Spectrum.Data.SpectralAxis.Value'}
+#   subtype: float64[null]
+# - name: bp_flux_error
+#   unit: electron / s
+#   datatype: string
+#   description: BP band flux error
+#   meta: !!omap
+#   - {ucd: stat.error;phot.flux;em.opt.B}
+#   subtype: float64[null]
+# - name: bp_flux_over_error
+#   datatype: string
+#   description: BP band flux divided by its error
+#   meta: !!omap
+#   - {ucd: stat.snr;phot.flux;em.opt.B}
+#   subtype: float64[null]
+# - name: bp_mag
+#   unit: mag
+#   datatype: string
+#   description: BP band Vega magnitude
+#   meta: !!omap
+#   - {ucd: phot.mag;em.opt.B}
+#   subtype: float64[null]
+# - name: rp_obs_time
+#   unit: d
+#   datatype: string
+#   description: RP CCD transit observing time
+#   meta: !!omap
+#   - {ucd: time.epoch}
+#   - {utype: 'spec:Spectrum.Data.TimeAxis.Value'}
+#   subtype: float64[null]
+# - name: rp_flux
+#   unit: electron / s
+#   datatype: string
+#   description: RP band flux
+#   meta: !!omap
+#   - {ucd: phot.flux;stat.mean}
+#   - {utype: 'spec:Spectrum.Data.SpectralAxis.Value'}
+#   subtype: float64[null]
+# - name: rp_flux_error
+#   unit: electron / s
+#   datatype: string
+#   description: RP band flux error
+#   meta: !!omap
+#   - {ucd: stat.error;phot.flux;em.opt.R}
+#   subtype: float64[null]
+# - name: rp_flux_over_error
+#   datatype: string
+#   description: RP band flux divided by its error
+#   meta: !!omap
+#   - {ucd: stat.snr;phot.flux;em.opt.R}
+#   subtype: float64[null]
+# - name: rp_mag
+#   unit: mag
+#   datatype: string
+#   description: RP band Vega magnitude
+#   meta: !!omap
+#   - {ucd: phot.mag;em.opt.R}
+#   subtype: float64[null]
+# - name: photometry_flag_noisy_data
+#   datatype: string
+#   description: G band flux scatter larger than expected by photometry processing (all CCDs considered)
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_sm_unavailable
+#   datatype: string
+#   description: SM transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af1_unavailable
+#   datatype: string
+#   description: AF1 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af2_unavailable
+#   datatype: string
+#   description: AF2 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af3_unavailable
+#   datatype: string
+#   description: AF3 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af4_unavailable
+#   datatype: string
+#   description: AF4 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af5_unavailable
+#   datatype: string
+#   description: AF5 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af6_unavailable
+#   datatype: string
+#   description: AF6 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af7_unavailable
+#   datatype: string
+#   description: AF7 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af8_unavailable
+#   datatype: string
+#   description: AF8 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af9_unavailable
+#   datatype: string
+#   description: AF9 transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_bp_unavailable
+#   datatype: string
+#   description: BP transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_rp_unavailable
+#   datatype: string
+#   description: RP transit unavailable by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_sm_reject
+#   datatype: string
+#   description: SM transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af1_reject
+#   datatype: string
+#   description: AF1 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af2_reject
+#   datatype: string
+#   description: AF2 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af3_reject
+#   datatype: string
+#   description: AF3 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af4_reject
+#   datatype: string
+#   description: AF4 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af5_reject
+#   datatype: string
+#   description: AF5 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af6_reject
+#   datatype: string
+#   description: AF6 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af7_reject
+#   datatype: string
+#   description: AF7 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af8_reject
+#   datatype: string
+#   description: AF8 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_af9_reject
+#   datatype: string
+#   description: AF9 transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_bp_reject
+#   datatype: string
+#   description: BP transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: photometry_flag_rp_reject
+#   datatype: string
+#   description: RP transit rejected by photometry processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: variability_flag_g_reject
+#   datatype: string
+#   description: Average G transit photometry rejected by variability processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: variability_flag_bp_reject
+#   datatype: string
+#   description: BP transit photometry rejected by variability processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# - name: variability_flag_rp_reject
+#   datatype: string
+#   description: RP transit photometry rejected by variability processing
+#   meta: !!omap
+#   - {ucd: meta.code.status}
+#   subtype: bool[null]
+# meta: !!omap
+# - {description: 'Gaia DR3 EPOCH_PHOTOMETRY sample, DATAMODEL_GAIA'}
+# - {query: 'SELECT TOP 3 v.source_id
+# 
+#     FROM gaiadr3.vari_long_period_variable AS v
+# 
+#     JOIN gaiadr3.gaia_source AS g USING (source_id)
+# 
+#     WHERE g.phot_g_mean_mag BETWEEN 10 AND 14 AND g.has_epoch_photometry = ''True''
+# 
+#     ORDER BY v.source_id'}
+# - {source: ESA Gaia archive via astroquery}
+# schema: astropy-2.0
+solution_id source_id n_transits transit_id g_transit_time g_transit_flux g_transit_flux_error g_transit_flux_over_error g_transit_mag g_transit_n_obs bp_obs_time bp_flux bp_flux_error bp_flux_over_error bp_mag rp_obs_time rp_flux rp_flux_error rp_flux_over_error rp_mag photometry_flag_noisy_data photometry_flag_sm_unavailable photometry_flag_af1_unavailable photometry_flag_af2_unavailable photometry_flag_af3_unavailable photometry_flag_af4_unavailable photometry_flag_af5_unavailable photometry_flag_af6_unavailable photometry_flag_af7_unavailable photometry_flag_af8_unavailable photometry_flag_af9_unavailable photometry_flag_bp_unavailable photometry_flag_rp_unavailable photometry_flag_sm_reject photometry_flag_af1_reject photometry_flag_af2_reject photometry_flag_af3_reject photometry_flag_af4_reject photometry_flag_af5_reject photometry_flag_af6_reject photometry_flag_af7_reject photometry_flag_af8_reject photometry_flag_af9_reject photometry_flag_bp_reject photometry_flag_rp_reject variability_flag_g_reject variability_flag_bp_reject variability_flag_rp_reject
+375316653866487564 1381093979301248 24 [17257740960580234,23483592150497146,23487684415890851,24593682372408893,26233809848652057,26237902143014763,34093020176749070,34102761002263289,35443517805831284,37036831881991600,37046572684305927,44194567635879655,45590440176656943,45594532467766836,46986254495388152,54859276738664199,54869017568633610,56472019984732371,56476112278963511,57799059967185240,57803152243873027,64937322251351045,67700319206400037,67704411471139275] [1708.9441054000922,1821.5359785397436,1821.6100003654503,1841.6096614446649,1871.2676375134433,1871.3416093290518,2013.3960196061796,2013.5721923208637,2037.8213095448111,2066.6382904157526,2066.8144634560854,2196.082664005795,2221.323948515562,2221.397948214472,2246.564102004549,2388.9441112720174,2389.1202852519245,2418.112516731284,2418.1865026893806,2442.113497317772,2442.187531149522,2571.20396432329,2621.1666033783986,2621.240603721191] [93812.13549742053,92602.23580374969,93145.3204406121,94515.40081631887,90084.30438753736,89764.41552825038,90040.97630928268,90173.66605595106,92093.22672473617,94883.50436430932,94836.02386519674,93619.92199336528,90257.9319751095,90426.92528088865,89173.36904745844,84193.4348534124,84158.59420203195,92060.5458778669,91774.71053113132,87509.18347980494,87597.28167770666,85426.62639560197,91081.39925596662,91465.21778375967] [68.15787037130964,129.39855901638813,123.11119765325344,48.733381714716884,91.62648794929747,130.93949581998814,67.540223717041,77.08707842492284,70.57205933965895,95.98616985004807,41.6048880634087,131.5745450920098,103.58520846309946,55.77920995089518,68.59949928561443,60.72855697097877,71.31174183730586,81.42171704247752,83.42661677082351,42.46503458527962,40.246683646611025,98.32851128372407,108.09441258171384,64.85614335018035] [1376.394775390625,715.6357421875,756.5950317382812,1939.4385986328125,983.1688232421875,685.5411987304688,1333.14599609375,1169.763671875,1304.953125,988.5122680664062,2279.4443359375,711.5352172851562,871.3399658203125,1621.158203125,1299.912841796875,1386.3895263671875,1180.150634765625,1130.663330078125,1100.0650634765625,2060.735107421875,2176.50927734375,868.7879638671875,842.6096801757812,1410.2784423828125] [13.256719311655278,13.270813185839163,13.264464264274714,13.248610416031465,13.300744043650035,13.304606348396453,13.301266378593457,13.299667550816748,13.276797642384393,13.244390076404967,13.244933523866214,13.25894617974123,13.298653420621065,13.296622456801138,13.311778929617674,13.374171297394858,13.374620686182784,13.277183002711464,13.280559308657354,13.332232788062012,13.331140293721266,13.35838372738322,13.288792632233031,13.284226935069938] [8,8,9,9,9,8,9,9,9,9,9,8,9,9,9,9,9,9,8,9,9,9,9,9] [1708.9444481697049,1821.5363144364344,1821.6103152938856,1841.6099762378478,1871.267951961794,1871.34195213232,2013.3963346546552,2013.5725067330245,2037.821624493034,2066.6386055741323,2066.8147778715247,2196.083006745214,2221.324263308496,2221.3982625242425,2246.5644169354505,2388.944426459054,2389.1205996200583,2418.112831194876,2418.186845560216,2442.113812293591,2442.187824648819,2571.204278601962,2621.1669176577634,2621.240918217175] [27879.785778718422,27806.12073741863,27953.250791940744,28298.148319987726,26585.968304267226,26712.10123277246,26826.534685988354,26689.539429652825,27669.235924745644,28366.18073796833,28335.312447724715,28630.316771529666,26627.295016075026,26680.90377810946,26379.753793897384,24363.93960207603,24287.26837474533,27932.0605972177,125212.07422465453,25894.509024414077,25738.368615909545,24921.959685617432,26954.075237954206,27272.838123431466] [94.85339122479829,83.15923166925315,83.38194190441256,84.93419579716901,81.50595388398547,87.39573131548568,82.248270472739,77.78400490685415,81.15641260055122,85.32036282879683,79.96689934867412,83.58933259052192,84.02883485278427,77.6310189543978,86.71760267295176,83.23938852493117,77.23885818942347,80.14482839145055,171.69332952413274,81.93028650257229,77.35774919720592,77.00554918189637,77.54988844831682,80.41941511513672] [293.9250183105469,334.3720397949219,335.24346923828125,333.1773376464844,326.1843566894531,305.6453857421875,326.16534423828125,343.1237487792969,340.9371337890625,332.4667053222656,354.3380126953125,342.5115966796875,316.8828430175781,343.6886901855469,304.2029724121094,292.6972351074219,314.4436340332031,348.5198059082031,729.2774658203125,316.0553894042969,332.71868896484375,323.63848876953125,347.5707702636719,339.13250732421875] [14.225318634725157,14.228191205327771,14.222461413425009,14.20914716945328,14.276911009170846,14.27177208598123,14.26713077488829,14.272689517267807,14.233549299716696,14.206540051500278,14.207722201095445,14.196476832875277,14.27522459065581,14.273040874275566,14.28536537105918,14.371673430248123,14.375095536286304,14.223284776921691,12.594426690809826,14.305523013434016,14.31208967479625,14.347086742901489,14.26198112505591,14.249216378899982] [1708.944535896919,1821.5364009712341,1821.6104012011056,1841.6100629094997,1871.2680403610411,1871.342039392026,2013.3964201484418,2013.5725955849966,2037.8217105525096,2066.6386906612224,2066.814866521232,2196.083094055698,2221.3243496209184,2221.3983516834596,2246.5645024115174,2388.9445113960805,2389.1206884700428,2418.112919632269,2418.1869330315394,2442.1138978866657,2442.187912810494,2571.2043678701702,2621.167006653853,2621.2410065850745] [94708.14948727094,94711.08704805643,94675.72638051058,95854.06245199312,92258.3330910085,92420.9315261686,91915.98472594646,91928.13313042826,93006.85592913377,96382.02069573678,96426.8017220755,94382.23366106676,92284.7156703346,91970.38946520402,89285.68853878156,87426.45502848046,87215.08333665106,104152.72515054,185848.88125655497,89900.08706785124,89628.06467033285,88087.94949158037,93279.91095729894,93565.37136456365] [154.7742873298392,149.93969499131586,151.80379649559995,151.49529960521895,146.34980175278912,151.86522106640896,148.5228804587497,143.39005986282078,150.1234278425877,152.05098643012442,147.37741180210534,148.98840000656344,153.03459560098918,141.51686079460615,461.08330698222403,147.57512648164115,140.17876256924453,152.87072825841847,206.56893582315138,149.03882880093852,141.26559807228264,138.6587161716267,144.51925083718157,144.76709868152992] [611.911376953125,631.6611938476562,623.6716918945312,632.7197265625,630.39599609375,608.5720825195312,618.8674926757812,641.1053466796875,619.5359497070312,633.879638671875,654.2847900390625,633.4871215820312,603.03173828125,649.8899536132812,193.64329528808594,592.4199829101562,622.1704711914062,681.3124389648438,899.6942138671875,603.1990966796875,634.4649047851562,635.2860717773438,645.44970703125,646.3165283203125] [12.306927123734281,12.30689344799831,12.307298886547382,12.293869191867579,12.335381492207073,12.333469647324302,12.339417890409589,12.339274399687678,12.326608092607255,12.287905433017743,12.287401095282085,12.310669873172255,12.33507105491955,12.338775437186989,12.37094087091916,12.393788328767727,12.39641650088174,12.203718906843248,11.574995623297191,12.363495220290169,12.366785454035174,12.38560424962696,12.323425194033783,12.320107636999587] [false,true,true,false,true,true,false,false,false,true,false,true,true,false,false,false,false,false,false,false,false,true,true,false] [false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,false,false,false,false,true,false,false,false,false,false,true,false,false,false,false,false,false,true,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,true,true,false,false,false,false,false]
+375316653866487564 1384456938080128 23 [17257735279526840,23483592315257738,23487684605161908,24593687977964535,26233809898992905,26237902186402681,34093014772520420,34102755609306849,37036826184685172,37046566984902329,44194567246467837,44198659542009135,45590445865836841,45594538157077808,46986255140140540,46990347446948537,54869011977495926,56472020103611587,56476112387744071,57799054301860563,57803146576713332,66570868642191150,67704413026055727] [1708.9440135625985,1821.5360045494733,1821.6100367630786,1841.6097968848537,1871.2676702489994,1871.3416700625878,2013.3959304992786,2013.572103093097,2066.638197353186,2066.814374257903,2196.0827119567894,2196.156688704995,2221.324082485623,2221.398082189861,2246.56414629645,2246.638143779747,2389.120192067257,2418.112499456694,2418.186542134075,2442.1134029550362,2442.1874399881676,2600.7429617850657,2621.240661838747] [998063.4292763526,1134659.964193652,1155683.5060919558,1079416.4752332736,1234687.705704474,1250283.4660864766,1052117.7665605387,1050326.6861301148,1098004.3476018596,1105889.8841764012,994053.4858308077,987372.4590317915,1090855.864130778,1097599.3151019686,1130713.8174299498,1143813.6381933042,1188163.547202173,1032448.9632349414,1034386.595787622,1095091.0918559337,1088555.6989199554,1115384.604183147,992158.9981905783] [1659.611324210153,1810.1365780817016,1809.193528883339,5058.341749231333,1864.2934066360008,4613.833263578564,2162.6286981109893,2315.02497509794,2394.127391081958,3208.7288487529395,2724.4338539796,2539.427934080071,1413.4739294314559,1621.683364876553,1235.1419083017256,1784.061025619366,2962.3041207619276,3112.7943761444803,3703.3399249869176,1407.5998490383834,3623.7380297838317,4051.553821107303,2907.256680797871] [601.3838500976562,626.836669921875,638.7838134765625,213.39334106445312,662.2818603515625,270.98583984375,486.4994812011719,453.699951171875,458.6240234375,344.65045166015625,364.8660888671875,388.81689453125,771.7551879882812,676.8271484375,915.4525756835938,641.1292114257812,401.0943908691406,331.67913818359375,279.31182861328125,777.9846801757812,300.39581298828125,275.2979736328125,341.26983642578125] [10.68947151055721,10.55020253878321,10.530269579372963,10.604394260914239,10.458474057763228,10.444845646934397,10.632205981140409,10.63405586719746,10.585856717736341,10.578087153330504,10.693842485598891,10.701164344071362,10.592948440511389,10.586257298644174,10.553985118752085,10.54147869074126,10.50017630677506,10.652695385806563,10.650659656915508,10.588741251660984,10.595240227538598,10.568805253138956,10.695913678344667] [8,8,9,9,9,9,9,9,9,9,9,8,9,9,9,9,9,8,9,9,9,9,9] [1708.9443366149796,1821.5363275488066,1821.61035148851,1841.6101116392733,1871.2679770779434,1871.3419771064466,2013.3962255549907,2013.572397827131,2066.6384927879967,2066.8146877138984,2196.0830105448335,2196.1570114161586,2221.324377528403,2221.398376750362,2246.5644605478233,2246.63845269424,2389.120486735055,2418.112822489031,2418.1868506129695,2442.113701455536,2442.1877137733254,2600.743256852227,2621.240968383628] [140260.5601133252,182869.18812456875,183960.7542992453,162694.24318614387,214413.94733853714,215524.66042200426,153420.66544078372,154456.6279720156,165710.22825929982,171088.18863849418,138048.9922741272,138193.09912106846,162361.877398406,163943.8193019949,179240.4830255025,180488.77896474875,195469.540378779,152398.29283352126,152036.31495065457,167142.24554966897,323492.4141404532,170511.8768014709,142542.8548968995] [221.64065532957832,226.68132736948306,687.6192443820877,675.0532524542501,387.63593479483717,367.76469882048036,200.96908495510954,190.59126773510854,210.55070415882952,641.3312376348379,184.48415815413435,185.3728957283358,223.3203968999749,200.78614801489874,691.7308423617662,334.9148486159967,222.90815043351722,203.66088952714418,299.36238652070693,204.41670533265344,278.21410373565766,215.9452707076885,277.7444114243228] [632.8286743164062,806.7236328125,267.5328674316406,241.00949096679688,553.1322631835938,586.03955078125,763.404296875,810.40771484375,787.0324096679688,266.7703857421875,748.2973022460938,745.487060546875,727.0355834960938,816.5095825195312,259.11883544921875,538.9094848632812,876.9061889648438,748.2943725585938,507.86712646484375,817.654541015625,1162.746337890625,789.60693359375,513.2159423828125] [12.471203293627655,12.183190873849718,12.176729261659858,12.310111750737466,12.010409635270435,12.004799792056037,12.373832560532607,12.366525842589798,12.290168926953696,12.25549214498659,12.488459113954736,12.487326324708315,12.31233205469039,12.301804594873424,12.2049519517991,12.19741669860285,12.110844486353212,12.381091960643055,12.38367387917603,12.280826634297233,11.563881963375053,12.259155629181446,12.45367858393244] [1708.9444381509256,1821.5364151509366,1821.610429821797,1841.6101897918315,1871.2680662374771,1871.3420653349879,2013.3963106198833,2013.5724864162912,2066.6385777873934,2066.8147675672076,2196.0830988097523,2196.157112782102,2221.324463942289,2221.398479865688,2246.5645384849417,2246.638538068998,2389.1205754238194,2418.112909998446,2418.186936980902,2442.1137868885503,2442.1878157277783,2600.743341756955,2621.2410575070116] [1351855.6180574205,1507092.2275236682,1506954.4452962542,1436884.0054052945,1605892.2767836535,1614241.4057400436,1409377.8756800566,1408768.5767003137,1473024.3678675753,1468040.1138248013,1341081.7989756614,1345445.9939713024,1459670.444346322,1456448.4603568923,1507083.0575236543,1501376.788048258,1543572.5637248165,1397634.3991096087,1405078.5568302781,1412678.1129666131,1444894.0785006245,1469165.2455644046,1347593.5410922016] [1032.3715546977223,1006.2427587801153,1061.5169571783997,1843.989904349245,1446.5143894980245,1115.91592250386,727.3133361265587,747.3889313088874,760.4403787409742,1141.2828179852652,841.0383037709407,954.460772584741,908.4032164261913,1044.5592119532012,1078.9207969411416,1130.1220378340583,974.6958914021169,877.1794865042252,1048.6991008640382,594.0835883491213,1033.9293744273307,775.0087372010851,946.9986524311198] [1309.4661865234375,1497.7421875,1419.62353515625,779.2255249023438,1110.1806640625,1446.5618896484375,1937.786376953125,1884.9202880859375,1937.0675048828125,1286.3070068359375,1594.554931640625,1409.639892578125,1606.85302734375,1394.3187255859375,1396.8431396484375,1328.508544921875,1583.645263671875,1593.3277587890625,1339.830078125,2377.911376953125,1397.478515625,1895.6756591796875,1423.0152587890625] [9.420569725597188,9.302545925976847,9.302645191296214,9.354341224948662,9.233604477514543,9.227974293930147,9.375326876932306,9.375796361384811,9.327370672841528,9.33105069433199,9.42925733027598,9.425729826341803,9.337258465045462,9.339657699237423,9.302552532229022,9.306671258162746,9.276577874684309,9.384411548336015,9.378643986202842,9.37278745974556,9.348305473057763,9.330218885741793,9.42399819921604] [true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,true,true,true,true,true,true,true,true] [false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,true,true,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,true,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,true,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]
+375316653866487564 7084570030355328 20 [17239690808542277,23538988815111144,23543081121268216,24607643363095486,26275366782128967,26279459075830196,34092888683499888,37018783613851336,37022875886212809,44249951693444660,45604397010261731,45608489297040153,47027823169644390,54855056086684765,56430466727687011,56434559009460315,57785101085458550,66594558918275271,67741904421810376,67745996675932753] [1708.6175805201626,1822.5379097075297,1822.6118830142252,1841.8622852251092,1872.0192397446574,1872.0932395750892,2013.3935072011407,2066.3117825063587,2066.3858166739496,2197.0843693429865,2221.5764815519806,2221.65048552092,2247.3159021952315,2388.867638998626,2417.3608555622736,2417.434867540756,2441.8609464573838,2601.1714605864386,2621.9186885552635,2621.992688903094] [1068766.6586500662,975935.237611264,982746.7975779537,1207294.039401062,1277701.419586523,1311477.8683032917,880260.7794045566,1288527.9180803637,1302883.2141773573,1017709.9716155087,806045.9688690122,803082.1250577535,1032402.8354946431,909463.2780697973,695156.6815983099,689218.72382368,966999.3330536461,836242.8712703619,1056325.2697806153,1053491.537740172] [2989.9542186597378,4480.689623720765,2680.4791119315605,7237.709847643741,6789.776257334895,6386.660710803882,1472.7370621531288,5302.571669218625,6177.418706578446,3471.6330326119573,2548.2659997716805,4009.193652644238,7902.893922239474,2626.602409902442,3118.574885039757,3534.503114272097,2637.454102770675,3660.868494896103,2360.1104793341906,5074.738284812042] [357.4525146484375,217.8091583251953,366.6310119628906,166.80609130859375,188.18019104003906,205.34642028808594,597.7039794921875,243.0005645751953,210.91061401367188,293.15020751953125,316.3115539550781,200.3101348876953,130.63604736328125,346.2508239746094,222.908447265625,194.99734497070312,366.6412048339844,228.42745971679688,447.5744934082031,207.59524536132812] [10.615159624432167,10.713814369203536,10.70626277384737,10.482834225910604,10.421293423767267,10.392964451803808,10.825838487024786,10.412132285319656,10.400103144948767,10.668306792567186,10.921467341150596,10.925466968255897,10.652743895397155,10.790403947076953,11.082160113549595,11.09147419880522,10.723801430687846,10.881535795664885,10.627872693911057,10.6307892384281] [8,9,8,9,9,9,9,9,9,9,9,9,9,9,9,9,8,9,9,9] [1708.6179035853022,1822.5382044733255,1822.6122059948511,1841.8625802389192,1872.0195344933322,1872.0935484742906,2013.3938204023743,2066.3120914230008,2066.3860904753287,2197.084677873991,2221.576781242366,2221.650780302817,2247.3161973507413,2388.8679337730614,2417.3611607095454,2417.435175023006,2441.861269423154,2601.1717750744447,2621.918982997208,2621.992983219828] [69465.13560798012,61504.49189627309,61121.79531247173,80389.39256210107,85263.68534024029,86591.81001304499,53177.99080845019,95645.27676038074,96123.71948192643,52282.88312395589,40515.37427981438,40748.81185986787,61402.447401018515,50999.10832792047,33674.16734830057,33255.29747399855,61986.1205189717,49286.93190148047,66139.31473946612,67997.24039066497] [177.45393209464999,144.29340806682347,134.18172430775607,166.91436649525966,175.7770592010918,278.77179700075783,413.90639943759237,269.76309430600725,164.2699812188912,205.3924880208986,110.3141028559142,107.06545213287768,157.87049312615045,127.25704382732158,94.95790753201193,92.46992633732141,135.95296610745112,437.843688026729,144.5155611151525,136.47686388487563] [391.4544677734375,426.24603271484375,455.5150451660156,481.6205749511719,485.06719970703125,310.6189880371094,128.47830200195312,354.5528564453125,585.1569213867188,254.5511016845703,367.2728576660156,380.5971984863281,388.94189453125,400.75665283203125,354.6220397949219,359.6336669921875,455.93798828125,112.56741333007812,457.6622314453125,498.23272705078125] [13.234124996126255,13.366275128207452,13.37305196040058,13.075545348144768,13.011631965382664,12.994850171503014,13.524212404241588,12.886883395350516,12.881465797379386,13.542643394276944,13.819492577644738,13.813254840176523,13.368078011414621,13.569635758476581,14.020300051172853,14.03389012324315,13.357806074988119,13.606712755099654,13.287392988461576,13.257313996804863] [1708.6180050734492,1822.5383065743922,1822.6123076365236,1841.8626810577248,1872.019622732537,1872.0936355359922,2013.3939000886326,2066.3121625067906,2066.38619240716,2197.0847628944657,2221.576866215205,2221.65088250072,2247.316283088923,2388.8680219759462,2417.3612476409776,2417.435260663123,2441.861357314572,2601.1718535241025,2621.919072416236,2621.993072103005] [1657427.8381073393,1548071.1814499588,1549985.9990818729,1811839.1719542027,1977487.9120443463,1981847.4639655056,1442274.1992404985,2032979.6786333884,1998220.6891591325,1586090.098419875,1272709.2388078235,1296842.2642326395,1632045.5276987015,1483572.496402256,1120325.8996073816,1105102.9439550326,1582049.2068482998,1440768.562903108,1666820.6091412327,1664037.452477474] [4815.372571442899,5733.027599480737,3657.869062078776,3863.8055139357084,4184.8889103972915,4549.823362083113,2058.543397347899,3937.7487240900223,3571.5894754161036,4456.811886485147,610.4822043542888,2629.4061244130016,2969.5468654674482,3561.0918997495355,563.7152950215925,545.4338711263316,3191.2054295516787,3074.2905523688205,4887.83090746162,3417.6199302391524] [344.19512939453125,270.0268249511719,423.7401428222656,468.92608642578125,472.5305480957031,435.5877685546875,700.6285400390625,516.2796630859375,559.4765625,355.8799743652344,2084.760498046875,493.207275390625,549.5941162109375,416.6060791015625,1987.396728515625,2026.098876953125,495.75286865234375,468.6507568359375,341.0143737792969,486.8995056152344] [9.199308928740157,9.273418186191517,9.272076063065919,9.102596388984646,9.00761090758052,9.005219937975435,9.350275914869194,8.977562907365115,8.996286873022338,9.247075866312302,9.48607250931159,9.465677611714048,9.216064826886178,9.319623567531965,9.624534560968298,9.639388661510855,9.249845532816956,9.351409941774921,9.193173347194026,9.1949877593369] [false,true,true,true,true,true,false,true,true,true,true,true,true,true,true,true,true,true,true,true] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,true,false,false,false,true,true,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false] [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]

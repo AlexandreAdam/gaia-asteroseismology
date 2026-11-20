@@ -205,7 +205,32 @@ def numbers_wide(rows, cur, rows_w, cur_w) -> dict:
 
 PANELS = (("width_ratio", "head width / exact", 1.0), ("density_error", "density error [nats]", 0.0),
           ("efficiency", "importance efficiency", 1.0), ("pqm_chi2", r"PQMass $\chi^2$", 31.0), ("mira", "MIRA score", None))
-BIG_STYLE = {"font.size": 18, "axes.labelsize": 20, "xtick.labelsize": 16, "ytick.labelsize": 16, "legend.fontsize": 15}
+BIG_STYLE = {"font.size": 19, "axes.labelsize": 22, "xtick.labelsize": 18, "ytick.labelsize": 18, "legend.fontsize": 18}
+
+
+def step_axis(ax, steps):
+    """A log axis of training steps (``steps`` in 10⁴): a tick per checkpoint, labelled "25k", "500k", …, a label
+    left out where it would crowd the previous one (closer than 0.25 dex), no minor ticks."""
+    from matplotlib.ticker import NullFormatter, NullLocator
+    ax.set_xscale("log")
+    ax.set_xticks(steps)
+    labels, last = [], None
+    for s in steps:
+        show = last is None or np.log10(s / last) >= 0.25
+        labels.append(f"{s * 10:g}k" if show else "")
+        last = s if show else last
+    ax.set_xticklabels(labels)
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_xlabel("training steps")
+
+
+def finish_panel(ax, key, steps):
+    step_axis(ax, steps)
+    if key == "mira":                                  # 2/3 if calibrated, ½ at worst: wide enough to show it flat
+        ax.set_ylim(0.55, 0.75)
+    if key == "efficiency":
+        ax.set_yscale("log")
 
 
 def figure_arms(cur, cur_w, support):
@@ -214,14 +239,17 @@ def figure_arms(cur, cur_w, support):
 
     from gaia_asteroseismology.validation.distribution_tests import mira_expected
     with plt.rc_context(BIG_STYLE):
-        fig, axes = plt.subplots(1, len(PANELS), figsize=(5.2 * len(PANELS), 5))
+        fig, grid = plt.subplots(2, 3, figsize=(17, 10.5))
+        axes = grid.ravel()
         for ax, (key, label, target) in zip(axes, PANELS):
             for c, (k, name) in enumerate(((cur, "encoder 128"), (cur_w, "encoder 256"))):
                 ax.plot(k["steps"] / 1e4, k[key][:, 0], marker="o", lw=3, color=support.COLORS[c], label=name)
             ax.axhline(mira_expected(256) if target is None else target, color="k", lw=1.5, ls=":")
-            ax.set(xlabel=r"training steps [$10^4$]", ylabel=label, xscale="log")
-        axes[2].set_yscale("log")
-        axes[0].legend(frameon=False)
+            ax.set_ylabel(label)
+            finish_panel(ax, key, cur["steps"] / 1e4)
+        handles, names = axes[0].get_legend_handles_labels()
+        axes[5].axis("off")
+        axes[5].legend(handles, names, frameon=False, loc="center", fontsize=22)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ah03_encoder_width.pdf")
         plt.close(fig)
@@ -236,18 +264,20 @@ def figure(cur, support):
               ("efficiency", "importance efficiency", 1.0), ("pqm_chi2", r"PQMass $\chi^2$", 31.0),
               ("mira", "MIRA score", mira_expected(256)))
     styles = ("-", "--", ":")
-    with plt.rc_context({"font.size": 18, "axes.labelsize": 20, "xtick.labelsize": 16, "ytick.labelsize": 16,
-                         "legend.fontsize": 15}):
-        fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 5))
+    with plt.rc_context(BIG_STYLE):
+        fig, grid = plt.subplots(2, 3, figsize=(17, 10.5))
+        axes = grid.ravel()
         for ax, (key, label, target) in zip(axes, panels):
             for s, name in enumerate(cur["solvers"]):
                 method, n = name.split(":")
                 ax.plot(steps, cur[key][:, s], styles[s % 3], marker="o", lw=3, color=support.COLORS[s],
                         label=f"{method.upper() if method == 'rk4' else method.capitalize()} {n}")
             ax.axhline(target, color="k", lw=1.5, ls=":")
-            ax.set(xlabel=r"training steps [$10^4$]", ylabel=label, xscale="log")
-        axes[2].set_yscale("log")
-        axes[0].legend(frameon=False)
+            ax.set_ylabel(label)
+            finish_panel(ax, key, steps)
+        handles, names = axes[0].get_legend_handles_labels()
+        axes[5].axis("off")
+        axes[5].legend(handles, names, frameon=False, loc="center", fontsize=22)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ah01_training_curve.pdf")
         plt.close(fig)
@@ -268,11 +298,30 @@ def figure_noise(history, support):
         colors = plt.get_cmap("magma")(np.linspace(0.1, 0.85, len(lam)))
         for j, (l, c) in enumerate(zip(lam, colors)):
             ax.plot(steps, loss[:, j] / loss[0, j], lw=3, color=c, label=rf"$\lambda={l:.1f}$")
-        ax.set(xlabel=r"training steps [$10^4$]", ylabel="validation loss / first", xscale="log")
-        ax.legend(frameon=False, ncol=2, title="noise level (high λ: low noise)")
+        ax.set_ylabel("validation loss / first")
+        step_axis(ax, steps[np.isin(steps, [2.5, 5, 10, 20, 35, 50])] if len(steps) > 6 else steps)
+        ax.legend(frameon=False, ncol=2, title=r"noise level (high $\lambda$: low noise)")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ah02_noise_levels.pdf")
         plt.close(fig)
+
+
+def figure_stars(rows, support, k: int = 4):
+    """Figure ah04: k resolvable stars at the last checkpoint (the reference solver), the head's draws against the
+    exact posterior (drawn by the v2 study's ``draw_stars``)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tc2", Path(__file__).parent / "39_training_curve_v2.py")
+    tc2 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tc2)
+    keep = np.flatnonzero(resolvable(rows))
+    snr = np.array([rows[i]["snr"] for i in keep])
+    cases = []
+    for j in tc2.pick_by_snr(snr, k):
+        r = rows[keep[j]]
+        cases.append({"head": r["head_phi"][-1, 0], "chain": r["chain_phi"], "truth": r["true_phi"],
+                      "title": rf"$A/\tilde\sigma={r['snr']:.0f}$, efficiency {r['efficiency'][-1, 0]:.2f}, "
+                               rf"{int(r['steps'][-1]) / 1e3:g}k steps"})
+    tc2.draw_stars(cases, support.FIGURES / "ah04_posterior_stars.pdf", support.COLORS)
 
 
 def figures(summary_dir, write_numbers: bool = True):
@@ -299,6 +348,7 @@ def figures(summary_dir, write_numbers: bool = True):
         support.apply_style()
         figure(cur, support)
         figure_noise(history, support)
+        figure_stars(rows, support)
         if cur_w is not None:
             figure_arms(cur, cur_w, support)
         if write_numbers:

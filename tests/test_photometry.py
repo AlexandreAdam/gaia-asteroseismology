@@ -177,13 +177,16 @@ DR3_SAMPLE = __import__("pathlib").Path(__file__).parent / "data" / "dr3_epoch_p
 def test_reproduces_dr3_archive_magnitudes():
     """Our flux → Vega magnitude must match the magnitudes the Gaia archive publishes."""
     from astropy.table import Table
-    tab = Table.read(DR3_SAMPLE, format="ascii.ecsv")
-    flux, mag = np.asarray(tab["flux"], float), np.asarray(tab["mag"], float)
-    ok = np.isfinite(flux) & (flux > 0) & np.isfinite(mag)
-    assert ok.sum() > 100
-    band = np.array([int(Band.parse(b)) for b in tab["band"]])[ok]
-    ours, _ = convert(flux[ok], None, Unit.gaia_flux, Unit.vega_mag, band)
-    assert np.max(np.abs(ours - mag[ok])) < 1e-4
+    tab = Table.read(DR3_SAMPLE, format="ascii.ecsv")        # DATAMODEL_STANDARD: one row per transit, three bands
+    n_checked = 0
+    for band, flux_col, mag_col in ((Band.G, "g_transit_flux", "g_transit_mag"), (Band.BP, "bp_flux", "bp_mag"),
+                                    (Band.RP, "rp_flux", "rp_mag")):
+        flux, mag = np.asarray(tab[flux_col], float), np.asarray(tab[mag_col], float)
+        ok = np.isfinite(flux) & (flux > 0) & np.isfinite(mag)
+        ours, _ = convert(flux[ok], None, Unit.gaia_flux, Unit.vega_mag, np.full(ok.sum(), int(band)))
+        assert np.max(np.abs(ours - mag[ok])) < 1e-4
+        n_checked += int(ok.sum())
+    assert n_checked > 100
 
 
 DR3_MEAN = __import__("pathlib").Path(__file__).parent / "data" / "dr3_mean_photometry_sample.ecsv"

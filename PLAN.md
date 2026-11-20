@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** submit `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
+- **Next task:** before 2026-11-25 12:00 CET (the archive closes): study 41's DR3 fetches (Alexandre). Submit study 39 v2 (`training-curve-v2`: E4's head to 2 × 10⁶ steps, the probe, the EMA sweep). Earlier: `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
   study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed along the way, and an
   encoder twice as wide), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
   31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
@@ -627,6 +627,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     sizes around it, each to 5 × 10⁵ steps; the head dominates inference: 15 GFLOP a draw at RK4 128 for the default
     against 0.5 GFLOP a star for the encoder), efficiency, PQMass and MIRA against capacity, GFLOP and training step,
     always against the reference solver.
+    v1 read 2026-11-19 (A32): from 2.5 × 10⁴ to 5 × 10⁵ steps the density error 148 → 14 nats, efficiency 0.016 →
+    0.14, still improving at the end; the loss blind at low noise (its floor); MIRA at 2/3 throughout, lopsided (sharp
+    against overconfidence, blind to ×1.2 breadth); the wide encoder no detectable gain (encoder stays 128); RK4 128 =
+    the reference, Heun 32 within ~1 nat; 16 stars a factor-two median. **v2 built 2026-11-19**
+    (`39_training_curve_v2.py`, run `training-curve-v2`; `tasks.head_probe`): 2 × 10⁶ steps; 200 probe stars with A/σ̃ ≥ 3
+    drawn as trained, log-uniform in A/σ̃, the first 50 with exact chains once on CPU nodes; the 50 measured at every
+    checkpoint inside the training (`train-posterior --probe-run`); the 200 at 0.25, 0.5, 1, 2 × 10⁶ steps under RK4 512 and
+    Heun 32 (the tail's share to ±3 %); the post-hoc averaging width swept σ_rel 0.01–0.2 on the 200 at 2 × 10⁶ steps, and
+    at once on v1's snapshots. The probe also records PSIS's k̂ and the coverage of the main mode (draws within 10 nats of the exact peak), and sorts stars into good, covered but costly, and not covered (the exact tier): what importance sampling needs, not how closely the head matches (figure ah04: an over-weighted alias IS absorbs, a missed narrow line it cannot). Figures ai04 (efficiency and density error against step and averaging width) and ai05 (four stars' head draws against the exact posterior).
   - [x] **T1.3d Why detected stars' importance weights collapse** (study 35, run 2026-11-17 on the cluster, A29: the
     head, not the likelihood. The exact likelihood passes its own test for 23 of 24 detected stars (one, A/σ̃ ≈ 60,
     fails badly: to examine); a quarter of detected stars have a ν_c posterior narrower than the head resolves (to the
@@ -705,6 +714,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] **T1.9 The DR4 reader** (M8.0, under Later milestones; tested on DR3's epoch photometry) and the domain's
     purity on DR3 (part (a) of T1.6's item: the share of long secondary periods, binaries and large-amplitude variables
     left inside the selection).
+    - [ ] **Study 41, DR3 before the archive closes** (built 2026-11-18; the archive is down from 2026-11-25 12:00 CET
+      until DR4): T1's giants with DR3 epoch photometry as DR4's selection will see them (8 ≤ G ≤ 13, BP − RP > 1,
+      ϖ/σ_ϖ > 5, M_G < 1, no RUWE cut; L, T_eff, [M/H], FLAME, variability class and LPV parameters; a random 10⁵ if
+      more), their epoch photometry by DataLink in DATAMODEL_GAIA flattened to one row per transit, and the Kepler
+      field's giants (9° cone, M_G < 3.5) for T1.8a. `studies/41_dr3_rehearsal.py --count/--check/--sample/--epochs/
+      --kepler` (Alexandre runs: network); helpers `studies/gaia_archive.py`. Feeds the reader's tests, the dress
+      rehearsal and T1.6 (a)'s purity.
+    - [ ] **The reader** (designed 2026-11-18 from the DR4 draft data model, June 2026, §11.1, `data/dr4/draft/`, not
+      committed): DR4's `epoch_photometry` is one row per FoV transit (G, BP, RP side by side: `g_obs_time`, `g_flux`,
+      `g_flux_error`, `g_n_obs`, `bp_obs_time`, `bp_flux`, …; time BJD(TCB) − 2455197.5, our convention), with new
+      flags (`transit_acq_flags`, `transit_proc_flags`, `phot_ccd_proc_flags[12]`, `xp_ccd_info_flags[2]`) in place of
+      DR3's rejections; DR4 zero points not yet published (fluxes kept in e⁻/s). One reader with a column-name table
+      per release (DR3's names differ: `g_transit_time`, `g_transit_flux`), a flag map per release onto schema v1's
+      bits, the FoV from `transit_id`, into exchange files; tested on DR3 (fixtures in both serialisations, the
+      standard one carrying no source_id) and on fake DR4 files written by the simulator in DR4's layout.
+
   - [ ] **T1.10 E7 and T1.11 DR4**: the rehearsal at DR4's scale, then the run on December 2; then the relations
     measured (T1.6–T1.8 on the real data), compared with *Kepler* and TESS giants where they overlap, and the paper:
     - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
@@ -970,6 +995,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-18 | T1.3f, study 39 v1 (decided: heads train to 5 × 10⁵ steps however flat the loss): E4's configuration trained to 5 × 10⁵ steps and diagnosed at six log-spaced checkpoints (the diagnostic's stars drawn as the head is trained: soft prior, colour from T_eff; checkpoints chosen by step); the validation loss also at six fixed noise levels (`score_matching_loss(..., log_snr)`, `validation.json`'s `validation_by_noise`, figure ah02); `train-posterior`'s default 5 × 10⁵ steps; model book Table B11. v0 (study 32's checkpoints) run on the laptop | 056a74f |
 | 2026-11-18 | T1.3f: study 39 v1 gains the encoder's capacity arm (width 256, 3.3 M parameters against 0.84 M, the head unchanged; stages `*-wide`, 24 h training; figure ah03, numbers `tcWide…`, paired star by star) | ad00155 |
 | 2026-11-18 | `m10-heldout-v2`: v1's held-out sets drawn again from the current code (v1 was planned on 2026-11-16, before the soft prior, 64fd1eb); study 39 trains and validates on v2 | (this commit) |
+| 2026-11-18 | T1.9: the DR3 epoch fixtures fetched again (the flat INDIVIDUAL layout retired: DATAMODEL_STANDARD and DATAMODEL_GAIA, both kept); the flux→magnitude test runs on them (< 10⁻⁴ mag in G, BP, RP). Study 41 built (DR3 before the archive closes on 2026-11-25: T1's giants with epoch photometry, the Kepler field; `studies/gaia_archive.py`, offline tests). The reader's design from the DR4 draft data model | (this commit) |
+| 2026-11-19 | T1.3f: study 39 v1 read (A32: training, not capacity; the loss blind at low noise; MIRA lopsided, calibrated on inflated exact draws; the encoder stays 128); figures' step axes readable; v2 built (`tasks.head_probe`: probe stars, `exact-chains` on CPU, the probe inside `train-posterior`, `probe-head` for the 200 stars and post-hoc averages, `probe-summary`; `39_training_curve_v2.py`) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
