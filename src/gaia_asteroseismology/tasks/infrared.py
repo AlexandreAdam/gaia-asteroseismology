@@ -367,9 +367,13 @@ def blocks_needed(ra, dec, n_blocks: int) -> list[int]:
 @task("infrared-match")
 def infrared_match(ctx, gaia_file: str = "", catalogue_run: str = "", catalogue_stage: str = "allwise",
                    n_blocks: int = 96, radius: float = 1.5):
-    """The stars of ``gaia_file`` matched to the bright AllWISE catalogue (module docstring)."""
+    """The stars of ``gaia_file`` matched to the bright AllWISE catalogue (module docstring). A relative ``gaia_file``
+    is under the project's folder of the results root, beside the runs (``dr3-rehearsal/sample.npz``)."""
     from ..observations.infrared import crossmatch
-    with np.load(gaia_file) as f:
+    gaia_path = Path(gaia_file)
+    if not gaia_path.is_absolute():
+        gaia_path = ctx.output_root.parent / gaia_path
+    with np.load(gaia_path) as f:
         gaia = {k: f[k] for k in f.files if k in ("source_id", "ra", "dec", "pmra", "pmdec")}
     cat_dir = Path(ctx.output_root.parent / (catalogue_run or ctx.output_root.name) / catalogue_stage)
     if any(cat_dir.glob("slice_*.npz")):                       # the TAP route: every band (they hold only bright rows)

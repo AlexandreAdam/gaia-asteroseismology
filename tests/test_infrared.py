@@ -206,3 +206,32 @@ def test_listing_pages_and_partitions():
     files = task.list_files(get=get)
     assert [(s, k) for _, s, k in files] == [(100, 0), (200, 17)]           # _metadata left out
     assert "continuation-token=abc" in asked[1] and files[0][0].startswith(task.BUCKET_URL)
+
+
+def test_the_match_study_reads_the_catalogue_run_and_a_sample_beside_the_runs(tmp_path, monkeypatch):
+    from gaia_asteroseismology.tasks.infrared import infrared_match  # noqa: F401  (the task is registered)
+    study = load_study(STUDY.with_name("42_infrared_match_dr3.py"))
+    b = bundle(study.run(), "abc")
+    assert set(b) == {"summary"} and "array" not in b["summary"]["slurm"] and "gres" not in b["summary"]["slurm"]
+    assert b["summary"]["slurm"]["cpus_per_task"] == 1
+    rng = np.random.default_rng(5)
+    n = 2000
+    ra, dec = rng.uniform(0, 360, n), np.degrees(np.arcsin(rng.uniform(-1, 1, n)))
+    root = tmp_path / "gaia-seismo"
+    blocks = root / "infrared-catalogue-v0" / "allwise"
+    blocks.mkdir(parents=True)
+    import astropy.units as u
+    from astropy.coordinates import ICRS
+    from astropy_healpix import HEALPix
+    pix = np.asarray(HEALPix(nside=32, order="nested", frame=ICRS()).lonlat_to_healpix(ra * u.deg, dec * u.deg))
+    for i in range(3):
+        lo, hi = ir.block_pixels(i, 3)
+        sel = (pix >= lo) & (pix < hi)
+        np.savez(blocks / f"block_{i:03d}.npz", ra=ra[sel], dec=dec[sel], healpix_k5=pix[sel])
+    (root / "dr3-rehearsal").mkdir()
+    np.savez(root / "dr3-rehearsal" / "sample.npz", source_id=np.arange(300), ra=ra[:300], dec=dec[:300])
+    run = study.run(local=True)
+    run_index(run, "summary", 0, root / "infrared-match-dr3-v0")
+    m = np.load(root / "infrared-match-dr3-v0" / "summary" / "match.npz")
+    np.testing.assert_allclose(m["wise_ra"], ra[:300])
+    assert np.all(m["separation"] < 1e-3)
