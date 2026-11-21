@@ -85,6 +85,43 @@ def _outlier_weight(x, var, nu):
     return jnp.where(finite, (n + 1) / (n + x * x / var), 1.0)
 
 
+ROBUST_ITERATIONS = 3
+
+
+def robust_start(y, v, band, out_var, rate, out_dof, iterations: int = ROBUST_ITERATIONS):
+    """The EM's starting (γ, κ) from each band's marginal mixture, the rows' correlation in time ignored: centre μ_b the
+    median, the star's own scale s_b² = max(0, (1.4826 MAD)² − median v), then ``iterations`` marginal EM steps,
+
+        γ_j = P(outlier | y_j) under (1 − ε_j) N(μ_b, s_b² + v_j) + ε_j t_ν(μ_b, s_b² + v_j + o_j²),
+        μ_b = Σ w_j y_j / Σ w_j,   w_j = (1 − γ_j)/(s_b² + v_j) + γ_j κ_j/(s_b² + v_j + o_j²),
+        s_b² = max(0, Σ (1 − γ_j)((y_j − μ_b)² − v_j) / Σ (1 − γ_j)),
+
+    and κ_j the outlier's weight at the final centre (lab notebook A29's input mixture, with the likelihood's own outlier
+    component). A row far from its band's bulk starts as an outlier, so the signal is not bent towards it in the first
+    Gaussian step (numpy; run once per star)."""
+    y, v, band = np.asarray(y, float), np.asarray(v, float), np.asarray(band)
+    out_var, rate = np.broadcast_to(np.asarray(out_var, float), v.shape), np.broadcast_to(np.asarray(rate, float), v.shape)
+    nu = np.broadcast_to(np.asarray(out_dof, float), v.shape)
+    g, k = np.zeros_like(v), np.ones_like(v)
+    for b in np.unique(band):
+        sel = band == b
+        yb, vb, ob, eb, nb = y[sel], v[sel], out_var[sel], rate[sel], nu[sel]
+        mu = np.median(yb)
+        s2 = max(0.0, (1.4826 * np.median(np.abs(yb - mu))) ** 2 - np.median(vb))
+        for _ in range(iterations + 1):
+            r = yb - mu
+            bad = np.log(np.maximum(eb, 1e-300)) + np.asarray(_log_outlier(r, s2 + vb + ob, nb))
+            good = np.log1p(-eb) + np.asarray(_log_normal(r, s2 + vb))
+            gb = np.exp(bad - np.logaddexp(good, bad))
+            kb = np.asarray(_outlier_weight(r, s2 + vb + ob, nb))
+            w = (1 - gb) / (s2 + vb) + gb * kb / (s2 + vb + ob)
+            mu = float(np.sum(w * yb) / np.sum(w))
+            keep = 1 - gb
+            s2 = max(0.0, float(np.sum(keep * ((yb - mu) ** 2 - vb)) / max(np.sum(keep), 1e-12)))
+        g[sel], k[sel] = gb, kb
+    return g, k
+
+
 
 
 class NoiseFit(NamedTuple):
@@ -131,7 +168,7 @@ def _loo(res, u, mask=None):
 
 
 def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol, *, outliers=None,
-             mask=None, out_dof=None, kappa=None) -> _Fit:
+             mask=None, out_dof=None, kappa=None, start=None) -> _Fit:
     """Gaussian (no outliers), EM, or a fixed-γ evaluation at one jitter value.
 
     Which of the three is decided by per-star constants (``outliers``: whether any rate is positive;
@@ -177,7 +214,8 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
         _, gk_new, it = state
         return gk_new, step(gk_new)[0], it + 1
 
-    gk0 = (jnp.zeros_like(v), jnp.ones_like(v))
+    gk0 = (jnp.zeros_like(v), jnp.ones_like(v)) if start is None else \
+        (jnp.asarray(start[0], float), jnp.asarray(start[1], float))
     gk, gk_new, it = lax.while_loop(keep_going, iterate, (gk0, step(gk0)[0], jnp.asarray(1)))
     _, (u, res, r, w, log_mix) = step(gk)         # the last Gaussian step, at the (γ, κ) it started from
     u_n = u if mask is None else jnp.where(mask, u, 1.0)
@@ -187,7 +225,7 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
 
 def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=None, gamma=None,
                star: StarNoise | None = None, *, outliers=None, mask=None, max_iter: int = 20,
-               tol: float = 1e-3, out_dof=None, kappa=None) -> NoiseFit:
+               tol: float = 1e-3, out_dof=None, kappa=None, start=None) -> NoiseFit:
     """The JAX core of ``fit_noise``, on arrays prepared once per star: the drift-corrected rows ``y``, the
     instrument's variance ``base``, the outlier widths and rates; the excess marginalised over its grid.
     ``outliers`` (static) and ``mask`` (padded rows) as in ``_fit_one``."""
@@ -196,7 +234,7 @@ def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=Non
     def one(jitter):
         v = star.variance(base, sigma, jitter)
         return _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol,
-                        outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa)
+                        outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa, start=start)
 
     fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
     post = jnp.asarray(star.jitter.log_weights) + fits.log_likelihood
@@ -210,7 +248,7 @@ def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=Non
 def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
               star: StarNoise | None = None, instrument: InstrumentModel | None = None, t=None,
               X=None, prior_var=None, gamma=None, max_iter: int = 20, tol: float = 1e-3,
-              position=None, G=None, kappa=None) -> NoiseFit:
+              position=None, G=None, kappa=None, start: str = "zero") -> NoiseFit:
     """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
 
     ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
@@ -219,6 +257,8 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     ``t``. A jitter map needs the star's direction ``position`` (û) and magnitude ``G``. Outliers are fitted
     by EM; passing ``gamma`` (and, for a Student-t outlier component, ``kappa``) skips the EM and evaluates the
     mixture with those outlier probabilities (held fixed through the amplitude's Laplace steps, design D5).
+    ``start``: where the EM begins, "zero" (every row an inlier) or "robust" (``robust_start``: each band's marginal
+    mixture; study 31, T1.3).
     """
     instrument = InstrumentModel() if instrument is None else instrument
     sigma = np.asarray(sigma, float)
@@ -228,8 +268,14 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     base = instrument.noise_variance(sigma, band, position, G)
     out_var = instrument.outlier_variance(sigma)
     rate = instrument.outlier_rates(sigma.size, t)
+    dofs = instrument.outlier_dofs(sigma.size)
+    gk0 = None
+    if start == "robust" and gamma is None and np.any(np.asarray(rate) > 0):
+        gk0 = robust_start(y, np.asarray(base), band, out_var, rate, dofs)
+    elif start not in ("zero", "robust"):
+        raise ValueError("start must be 'zero' or 'robust'")
     return fit_arrays(make_solver, y, base, sigma, out_var, rate, X, prior_var, gamma, star,
-                      max_iter=max_iter, tol=tol, out_dof=instrument.outlier_dofs(sigma.size), kappa=kappa)
+                      max_iter=max_iter, tol=tol, out_dof=dofs, kappa=kappa, start=gk0)
 
 
 @dataclass(frozen=True)

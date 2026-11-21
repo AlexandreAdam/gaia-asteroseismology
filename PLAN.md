@@ -601,7 +601,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     at −∞; every Δν law the population's, applied by guidance); the band ratios' law checked the same way; colour drawn from T_eff; the training stream filtered
     to the domain (the loader's workers apply `domain.select`):
     - [x] **The super-Gaussian training prior** (A28, decided 2026-11-17; built 2026-11-17, 64fd1eb, `TemplatePrior(edges="soft")` the default): the simulator draws φ of (A, ν_c, Q) from e^{−|φ|⁴} (Q's coordinate log₁₀(Q − ½) built, core from Q = 1), A's upper edge set by the scoping below (the flux model's validity, not a physical limit); `exact.log_prior` and the model book's B7 follow; then `m10-heldout-v1` is drawn from it.
-  - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor; the drift's M-step):
+  - [ ] **T1.3 The exact likelihood finished** (study 31's outlier EM, robust start and the outlier-width floor: **done 2026-11-20**, study 31 v2, A29: with the Cauchy component the EM is within hundredths of a nat of the exact mixture (now computed for the Student-t too); the robust start changes nothing (kept as an option), the floor 0.1 kept; the drift's M-step, or the MVP's choice of DR4's photometry as calibrated, to decide):
     - [x] **T1.3e A heavy-tailed outlier component** (done 2026-11-18, A29, study 35's failing star: a BP transit 58
       times the star's flux, which a Gaussian outlier component made the likelihood bend the signal over; 12 % of the
       simulator's foreign outliers are beyond 10 in relative flux): the outlier component a Student-t
@@ -1038,6 +1038,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-20 | Decided: T1's main track is an MVP without the network (per-star posteriors from the exact likelihood on a grid, then NUTS on Λ); the network becomes the parallel track, swapped in when E4 and E5 pass. T1.12 (the grid pipeline at DR4's scale) added; A35 adapted (the grid's per-star term, E6 on per-star likelihoods calibrated on real grids) | (this commit) |
 | 2026-11-20 | T1.12 designed (lab notebook A36, proposed): what the grid must resolve (A13's step rule against the population's width, cells holding the integrated likelihood, DP16), the adaptive grid with periodogram seeds, the per-star representation, grid against importance sampling, cost and storage, and E7's acceptance checks V1–V5 | (this commit) |
 | 2026-11-20 | Decided: T1's first run uses the G band alone (fewer moving parts: no band-ratio model; about a tenth of the three-band grid's cost); the three-band run separate and later. `star_data`/`prepare` take `bands=("G",)`, `LightCurve.in_bands`; tests; A36's decision box. The forecast's counts and the network (trained on three bands) to be redone for G | (this commit) |
+| 2026-11-20 | T1.3: study 31 v2 (A29): the exact mixture for a Student-t outlier (`mixture_check`, `out_dof`, `kappa`; checked against the closed form); the EM's robust start (`fit_noise(..., start="robust")`, `robust_start`); with the Cauchy, offset ≤ 0.033 nat at the truth, spread ≤ 0.054 across draws, 35 of 40 checks converged; start and floor change nothing: zero start and floor 0.1 kept. Study 31 committed with its numbers | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

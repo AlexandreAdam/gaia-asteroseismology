@@ -49,3 +49,28 @@ def test_a_realistic_light_curve_is_measured():
                                 key=jax.random.PRNGKey(1), n_draws=1024)
     assert out["method"] == "importance" and out["ess"] > 100 and np.isfinite(out["log_likelihood"])
     assert abs(float(fit.log_likelihood) - out["log_likelihood"]) < 1.0
+
+
+def test_student_outlier_reference_matches_the_closed_form_for_independent_rows():
+    """With independent rows (no signal) a Student-t outlier mixture's likelihood is the sum of each row's mixture of a
+    Gaussian and a t: the importance-sampled reference must reproduce it."""
+    from scipy.stats import norm
+    from scipy.stats import t as student
+
+    from gaia_asteroseismology.star_inference.marginal_likelihood import DiagonalSolver
+    rng = np.random.default_rng(7)
+    n = 40
+    s = np.full(n, 0.01)
+    y = rng.standard_normal(n) * 0.01
+    y[[3, 17, 30]] = [58.0, -0.5, 0.2]                       # a foreign transit, a milder outlier, a borderline row
+    for nu in (1.0, 4.0):
+        inst = InstrumentModel(outlier_rate=0.05, outlier_scale=10.0, outlier_dof=nu)
+        fit = fit_noise(DiagonalSolver, y, s, np.zeros(n, int), instrument=inst)
+        v, o2 = s**2, (10 * s) ** 2
+        closed = np.sum(np.logaddexp(np.log(0.95) + norm(0, s).logpdf(y),
+                                     np.log(0.05) + student(nu, scale=np.sqrt(v + o2)).logpdf(y)))
+        ref = exact_mixture_loglike(DiagonalSolver, y, v, o2, np.full(n, 0.05), gamma=np.asarray(fit.gamma),
+                                    kappa=np.asarray(fit.kappa), out_dof=nu, key=jax.random.PRNGKey(int(nu)),
+                                    n_draws=4096)
+        assert ref["method"] == "importance" and ref["ess"] > 300
+        assert ref["log_likelihood"] == pytest.approx(closed, abs=0.05)

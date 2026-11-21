@@ -228,3 +228,22 @@ def test_fixed_gamma_and_kappa_reproduce_the_em_with_a_cauchy():
     em = fit_noise(gp_solver(t), y, s, band, instrument=inst)
     fixed = fit_noise(gp_solver(t), y, s, band, instrument=inst, gamma=em.gamma, kappa=em.kappa)
     assert fixed.log_likelihood == pytest.approx(em.log_likelihood, abs=1.0)
+
+
+@pytest.mark.slow
+def test_robust_start_flags_the_far_rows_and_the_em_agrees_from_either_start():
+    """The robust start (each band's marginal mixture) marks rows far from their band's bulk as outliers before the first
+    Gaussian step; on a star with a GP signal and two outliers, the EM from either start reaches the same likelihood."""
+    from gaia_asteroseismology.star_inference.star_likelihood import robust_start
+    t, y, s, _, _ = gp_data(80, seed=3)
+    y = np.asarray(y).copy()
+    y[[10, 50]] += [0.5, -0.3]                       # far outside the signal's ±0.01
+    band = np.zeros(80, int)
+    inst = InstrumentModel(outlier_rate=0.02, outlier_scale=10.0, outlier_dof=1.0)
+    g0, k0 = robust_start(y, s**2, band, np.asarray(inst.outlier_variance(s)), np.full(80, 0.02), np.ones(80))
+    assert g0[10] > 0.99 and g0[50] > 0.99 and np.median(g0) < 0.05 and k0[10] < 0.1
+    make = gp_solver(t)
+    zero = fit_noise(make, y, s, band, instrument=inst)
+    robust = fit_noise(make, y, s, band, instrument=inst, start="robust")
+    assert float(robust.log_likelihood) == pytest.approx(float(zero.log_likelihood), abs=1e-3)
+    assert robust.gamma[10] > 0.99 and robust.gamma[50] > 0.99

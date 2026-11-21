@@ -202,6 +202,171 @@ row (Eq.~\ref{M-eq:kappa}). For this star the log-likelihood at the truth become
 falls to \heavyCauchyFalse, and the best fit sits $\Delta=\heavyCauchyDelta$ above the truth, as $\chi^2_5/2$ expects of a
 correct likelihood.
 
+\section{The outlier model: what the EM does, and where it lives}\label{sec:a29_em}
+\emph{Written 2026-11-20, as a reference.} Gaia's light curves contain rows that do not belong to the star's signal: a
+transit that caught a neighbour, a cosmic ray, a calibration glitch. The likelihood does not cut them; it models them,
+row by row, as a mixture, and integrates over which rows are outliers. This section explains the model, the algorithm that
+evaluates it (an EM), the Cauchy component, and where each piece is in the code.
+
+\subsection{The model}
+Star $i$'s rows $y=(y_1,\dots,y_n)$ (relative flux, after the drift's correction) are the signal plus noise, the signal a
+Gaussian process with covariance $K$ (the template's), plus the linear nuisances $X\beta$ (band and field-of-view offsets,
+blend harmonics) with $\beta\sim\mathcal N(0,\Lambda)$. Each row $j$ is, independently, an \emph{inlier} with probability
+$1-\varepsilon_j$ or an \emph{outlier} with probability $\varepsilon_j$:
+\begin{equation}
+y_j=s_j+(X\beta)_j+e_j,\qquad
+e_j\sim\begin{cases}\mathcal N(0,\,v_j) & \text{inlier},\\ t_\nu(0,\,v_j+o_j^2) & \text{outlier},\end{cases}
+\label{eq:a29_mixture}
+\end{equation}
+with $v_j$ the row's noise variance (its reported error, scaled by the instrument model), $o_j=\max(k\sigma_j,o_{\min})$ the
+outlier width ($k=10$, $o_{\min}$ the floor: 0.1 in the reference likelihood), $\varepsilon_j$ the outlier prior (the
+instrument model's rate, larger inside shared bad epochs) and $t_\nu(0,s^2)$ a Student-t of $\nu$ degrees of freedom and scale
+$s$. The rows are coupled through the signal, so the likelihood is a sum over all $2^n$ assignments of rows to the two
+components: no closed form.
+
+\subsection{The Cauchy component}
+The Student-t density of scale $s$ is
+\begin{equation}
+t_\nu(x;0,s^2)=\frac{\Gamma\!\left(\frac{\nu+1}{2}\right)}{\Gamma\!\left(\frac{\nu}{2}\right)\sqrt{\nu\pi s^2}}
+\left(1+\frac{x^2}{\nu s^2}\right)^{-\frac{\nu+1}{2}},\qquad
+t_1(x;0,s^2)=\frac{1}{\pi s\,(1+x^2/s^2)}\quad\text{(the Cauchy, }\nu=1\text{)},
+\end{equation}
+a Gaussian for $\nu\to\infty$. Two properties make it the right outlier component. Its tails fall as a power, so the cost of
+a row, $-\log t_\nu$, grows only as the logarithm of its distance: $\frac{d}{dx}(-\log t_\nu)=(\nu+1)\,x/(\nu s^2+x^2)$, which
+rises to a maximum at $|x|=\sqrt\nu\,s$ and then \emph{falls back to zero}. A Gaussian's, $x/s^2$, grows without bound, so a
+row far enough out always wins, and the fit bends the signal towards it: what broke study 35's failing star, a foreign
+transit at 58 times the star's flux (T1.3e). And the $t_\nu$ is a Gaussian whose variance is itself random,
+\begin{equation}
+x\mid\lambda\sim\mathcal N(0,\,s^2/\lambda),\qquad \lambda\sim{\rm Gamma}\!\left(\tfrac\nu2,\tfrac\nu2\right),
+\label{eq:a29_scalemix}
+\end{equation}
+which is what lets it enter an algorithm made of Gaussian steps: given a row's residual $x$, the expected precision factor is
+\begin{equation}
+\kappa=\mathbb E[\lambda\mid x]=\frac{\nu+1}{\nu+x^2/s^2},
+\end{equation}
+near one for a residual of the scale's order and $\to0$ for a residual far out: the far row is down-weighted, gently and
+continuously. $\nu=1$, the heaviest tail, is used in the reference likelihood; the default elsewhere stays Gaussian ($\nu=\infty$,
+$\kappa=1$), so that nothing older changed.
+
+\subsection{What the EM does}
+The EM (expectation--maximisation) replaces the sum over $2^n$ assignments by a sequence of Gaussian computations. It keeps,
+for each row, an \emph{effective variance} $u_j$ (at the start $u_j=v_j$: every row an inlier), and repeats:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A Gaussian step.} With $S(u)=K+{\rm diag}(u)+X\Lambda X^{\sf T}$, each row's \emph{leave-one-out} prediction from all
+  the others, its residual and the signal part of its variance,
+  \begin{equation}
+  r_j=\frac{[S^{-1}y]_j}{[S^{-1}]_{jj}},\qquad w_j=\frac{1}{[S^{-1}]_{jj}}-u_j,
+  \end{equation}
+  all from one factorisation of $S$ (the diagonal of $S^{-1}$ is computed alongside). Leave-one-out, because a row judged
+  against a fit that already includes it would partly explain itself.
+\item \textbf{The E-step.} Each row's posterior outlier probability and, if it is an outlier, its expected precision factor,
+  \begin{equation}
+  \gamma_j=\frac{\varepsilon_j\,t_\nu(r_j;0,w_j+v_j+o_j^2)}{(1-\varepsilon_j)\,\mathcal N(r_j;0,w_j+v_j)+\varepsilon_j\,t_\nu(r_j;0,w_j+v_j+o_j^2)},
+  \qquad \kappa_j=\frac{\nu+1}{\nu+r_j^2/(w_j+v_j+o_j^2)}.
+  \end{equation}
+\item \textbf{The M-step.} Each row's noise precision replaced by its expected value under the E-step,
+  \begin{equation}
+  \frac{1}{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j\,\kappa_j}{v_j+o_j^2}:
+  \end{equation}
+  a clear inlier keeps $u_j=v_j$; a clear outlier gets $u_j=(v_j+o_j^2)/\kappa_j$, enormous when it is far out, so that it
+  stops pulling the signal in the next Gaussian step.
+\end{enumerate}
+It stops when $\max_j|\Delta\gamma_j|$ and $\max_j|\Delta(\gamma_j\kappa_j)|$ fall below $10^{-3}$ (at most 20 iterations;
+in practice 2--5, study 31). The log likelihood is then the Gaussian one at the final $u$, with each row's Gaussian
+leave-one-out factor swapped for its mixture factor:
+\begin{equation}
+\log p(y)\approx\log\mathcal N\bigl(y;0,S(u)\bigr)+\sum_j\Bigl[\log\bigl((1-\varepsilon_j)\,\mathcal N(r_j;0,w_j+v_j)+\varepsilon_j\,t_\nu(r_j;0,w_j+v_j+o_j^2)\bigr)
+-\log\mathcal N(r_j;0,w_j+u_j)\Bigr].
+\label{eq:a29_emll}
+\end{equation}
+This is exact for independent rows and an approximation when the signal couples them, whose error study 31 measures against
+the exact sum (within hundredths of a nat with the Cauchy). Two variants: \textbf{with $\gamma$ and $\kappa$ held fixed} (the
+amplitude's Laplace steps, design D5: the EM runs once per cell at the prior's amplitude, and its $\gamma,\kappa$ are kept
+through the Newton steps, so that the derivatives are smooth), the posterior-mean residual $\hat e_j=u_j[S^{-1}y]_j$ replaces
+$r_j$; and \textbf{the robust start} (an option, study 31 v2: it changed nothing measured), which begins from each band's
+marginal mixture instead of $u_j=v_j$.
+
+\subsection{Where it lives}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.36\textwidth}p{0.56\textwidth}@{}}
+\toprule
+code & what it does \\
+\midrule
+\code{star\_inference/\allowbreak{}instrument\_model.py}: \code{InstrumentModel} & the outlier settings: \code{outlier\_rate} ($\varepsilon$),
+  \code{outlier\_scale} ($k$), \code{outlier\_floor} ($o_{\min}$), \code{outlier\_dof} ($\nu$; $\infty$ by default),
+  \code{bad\_epochs}; \code{outlier\_variance} ($o_j^2$), \code{outlier\_rates} ($\varepsilon_j$), \code{outlier\_dofs} \\
+\code{star\_inference/\allowbreak{}star\_likelihood.py}: \code{\_log\_outlier} & $\log t_\nu(x;0,s^2)$, a Gaussian where $\nu=\infty$: the
+  Cauchy is here \\
+\quad \code{\_outlier\_weight} & $\kappa=(\nu+1)/(\nu+x^2/s^2)$, 1 where $\nu=\infty$ \\
+\quad \code{\_mixture\_terms} & each row's log mixture factor, $\gamma_j$ and $\kappa_j$ (the E-step) \\
+\quad \code{\_loo} & the leave-one-out residual $r_j$ and $w_j$ from the Gaussian step \\
+\quad \code{\_fit\_one} & the EM loop (a JAX \code{while\_loop}), the fixed-$\gamma$ path, Eq.~\eqref{eq:a29_emll} \\
+\quad \code{fit\_arrays} & the EM at each value of the star's excess-noise (jitter) grid, the jitter then marginalised \\
+\quad \code{fit\_noise} & the entry: the instrument applied (drift corrected, variances, widths, rates, $\nu$), the start chosen \\
+\quad \code{robust\_start} & the robust start's per-band marginal mixture \\
+\quad \code{StarData.loglike} & one class's likelihood at $(\theta,\sigma)$, through \code{fit\_noise} \\
+\code{star\_inference/\allowbreak{}marginal\_likelihood.py} & the Gaussian step: $\log\mathcal N(y;0,S(u))$, $S^{-1}y$ and the diagonal of $S^{-1}$ \\
+\code{star\_inference/\allowbreak{}mixture\_check.py} & the exact sum over the assignments (and, for the Student-t, over each outlier's
+  $\lambda$), the reference study 31 measures the EM against \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{How it reaches the likelihoods we use.} Every likelihood in the project goes through \code{\_fit\_one}:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{the exact (grid) pipeline}: \code{evidence\_pipeline.star\_data} builds a star's \code{StarData} with its
+  \code{InstrumentModel}; \code{class\_evidence.class\_grid} evaluates each cell by Laplace in the amplitude, the EM run
+  once per cell and its $\gamma,\kappa$ then held fixed (\code{class\_evidence}'s Laplace step);
+\item \textbf{the same on GPUs}: \code{batched\_evidence} packs stars into padded arrays (\code{StarArrays}, with
+  \code{out\_dof} per row, padded rows masked) and calls \code{fit\_arrays};
+\item \textbf{the reference for the network}: \code{amortized/\allowbreak{}exact.py} sets \code{OUTLIER\_DOF = 1.0} (the Cauchy) and
+  calls \code{fit\_arrays} with it; the tasks \code{detected-weights}, \code{checkpoint-weights}, \code{posterior-check} and
+  the probe build their \code{InstrumentModel} with it and the floor 0.1.
+\end{itemize}
+The Cauchy is therefore switched on by one setting, \code{InstrumentModel(outlier\_dof=1.0)}, wherever a likelihood is built;
+for T1's grid (A36) it is set the same way as in the reference.
+
+\section{Study 31: the outlier EM against the exact mixture}\label{sec:a29_study31}
+\emph{Run 2026-11-16 (v1) and 2026-11-20 (v2), on the laptop} (\code{studies/\allowbreak{}31\_outlier\_em.py}). The
+likelihood (the exact pipeline's and the reference's) handles the outliers by a leave-one-out EM over each row's outlier
+indicator; it is exact but for that step. \code{star\_inference.\allowbreak{}mixture\_check} computes the mixture exactly
+(importance sampling over the indicators, from the EM's own outlier probabilities mixed with the prior; since v2 also over
+each outlier's variance scale, for the Student-t component, checked against the closed form for independent rows). On
+\oemCauchyStars\ one-mode stars of the calibrated preset (\oemCauchyWithOutliers\ with injected outliers), at the truth and at
+5 draws scattered around it, the EM's log likelihood against the exact one: its offset at the truth, its spread across
+the draws (what costs importance sampling efficiency, $\sim e^{-{\rm spread}^2}$), how often the exact check converges
+(effective sample size $\ge$100 at every draw), and how often the EM flags a number of outliers other than the simulator's.
+
+\paragraph{v1, the Gaussian outlier component} (floors 0, 0.1, 0.3): the offset \oemZeroOffsetMedian--\oemThirdOffsetMedian\
+nat in the median, the spread up to \oemZeroSpreadMax; the check converged on \oemZeroConverged--\oemThirdConverged\ of
+\oemStars\ stars; the floor changed little.
+
+\paragraph{v2, the Cauchy component} (T1.3e; floors 0 and 0.1; two starts of the EM: every row an inlier, ``zero'', and each
+band's marginal mixture, ``robust'', \code{star\_likelihood.\allowbreak{}robust\_start}):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The start makes no difference}: every number is identical from either start, at both floors.
+\item \textbf{The EM is close to exact}: offset at the truth \oemCauchyZeroZeroOffsetMedian\ nat in the median (at most
+  \oemCauchyTenthZeroOffsetMax), spread \oemCauchyZeroZeroSpreadMedian\ in the median and at most \oemCauchyTenthZeroSpreadMax\
+  (against \oemZeroSpreadMax\ with the Gaussian component); the check converged on \oemCauchyZeroZeroConverged\ stars.
+\item \textbf{The floor} changes neither: 0 and 0.1 within a few thousandths of a nat, and the EM as fast at either (a median
+  of 2--3 iterations, at most 5; the slower floor-0.1 run was the exact check's, needing more configurations).
+\item \textbf{The ``wrong'' outlier counts} (\oemCauchyZeroZeroWrongCount\ stars) are not the EM's errors: mostly a mild
+  injected outlier, indistinguishable from noise, that the EM rightly keeps as a row, with the exact likelihood agreeing
+  to about 0.01\,nat and the check converged.
+\item \textbf{The \oemCauchyZeroZeroUnconverged\ unconverged checks}: at the truth the EM is within 0.025\,nat; the check
+  fails only at some of the scattered draws (effective sample size 1--85), far out for a narrow line, where many rows look
+  like misfits and the ``exact'' value itself is unreliable. Left open: those draws with many more configurations.
+\end{itemize}
+
+\begin{decision}{the outlier EM's start and floor (2026-11-20, study 31 v2)}
+The EM keeps its start from ``every row an inlier'' (the robust start, which changes nothing measured, stays as the option
+\code{fit\_noise(..., start="robust")}); the reference likelihood keeps the floor $o=\max(10\sigma,0.1)$, which the model
+book's noise model calls for and which costs nothing in accuracy or time. With the Cauchy component the EM is within
+hundredths of a nat of the exact mixture across a star's draws: accurate enough for the grid (A36's V1 asks 0.05\,nat on the
+evidence) and for importance sampling.
+\end{decision}
+
 \section{Decision}\label{sec:a29_decision}
 \begin{decision}{the encoder's inputs and the head's conditioning (2026-11-17, study 32: not adopted, for lack of
 measured benefit)}
