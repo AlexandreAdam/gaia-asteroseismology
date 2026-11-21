@@ -74,18 +74,30 @@ class PosteriorModel(eqx.Module):
             raise ValueError(f"method must be one of {METHODS}")
         if method == "euler_maruyama" and grid == "stiffness":
             raise ValueError("the stiffness grid is for the probability-flow ODE")
-        z = self.encoder.encode(batch)
-        keys = jax.random.split(key, z.shape[0])
-        phi = jax.vmap(lambda zi, ki: sample(self.head, zi, ki, n, method, steps, extra_score, grid, c))(z, keys)
-        return self.space.inverse(phi, teff_of(batch)[:, None])
+        return _sample(self, batch, key, n, steps, method, extra_score, grid, c)
 
     def log_prob(self, batch: dict, theta, steps: int = 32, grid: str = "log_snr", c: float = STIFFNESS_C,
                  method: str = "heun"):
         """log q(θ | x) at θ (B, n, len(PARAMS)) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
-        z = self.encoder.encode(batch)
-        phi = self.space.forward(theta, teff_of(batch)[:, None])
-        lq = jax.vmap(lambda p, zi: log_prob(self.head, p, zi, steps, grid, c, method))(phi, z)
-        return lq + self.space.log_jacobian(theta)
+        return _log_prob(self, batch, theta, steps, grid, c, method)
+
+
+# Compiled once per batch shape and solver setting, and reused: run eagerly, every call traced the solver's scans
+# afresh and the memory grew with each call (training-curve-v2's probe, OOM-killed, 2026-11-20).
+@eqx.filter_jit
+def _sample(model: PosteriorModel, batch, key, n, steps, method, extra_score, grid, c):
+    z = model.encoder.encode(batch)
+    keys = jax.random.split(key, z.shape[0])
+    phi = jax.vmap(lambda zi, ki: sample(model.head, zi, ki, n, method, steps, extra_score, grid, c))(z, keys)
+    return model.space.inverse(phi, teff_of(batch)[:, None])
+
+
+@eqx.filter_jit
+def _log_prob(model: PosteriorModel, batch, theta, steps, grid, c, method):
+    z = model.encoder.encode(batch)
+    phi = model.space.forward(theta, teff_of(batch)[:, None])
+    lq = jax.vmap(lambda p, zi: log_prob(model.head, p, zi, steps, grid, c, method))(phi, z)
+    return lq + model.space.log_jacobian(theta)
 
 
 def teff_of(batch: dict):
