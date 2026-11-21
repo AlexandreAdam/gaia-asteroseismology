@@ -1,6 +1,6 @@
 """
-Study 31: how far is the outlier EM from the exact mixture likelihood, on realistic stars? (M10.4h; lab notebook A27,
-"Study 31".)
+Study 31: how far is the outlier EM from the exact mixture likelihood, on realistic stars? (M10.4h, T1.3; lab notebook
+A37, "Study 31".)
 
 The exact likelihood that checks the head (``amortized.exact``) is exact but for one step: the outlier mixture, by
 leave-one-out EM. Its error was measured on 9 rows (within 0.05 nat, ``tests/test_noise_models.py``). Here, on stars of

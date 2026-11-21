@@ -45,7 +45,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B4, "Outliers: the mixture by EM"; the lab notebook
-(notes/lab_notebook), Chapter A27, "Study 31".
+(notes/lab_notebook), Chapter A37, "Study 31".
 """
 from __future__ import annotations
 
