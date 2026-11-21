@@ -93,6 +93,9 @@ def test_download_and_match_end_to_end_with_a_fake_catalogue(tmp_path, monkeypat
     np.testing.assert_array_equal(m["wise_designation"], fake["designation"][keep][:200])
     run_index(run, "allwise", 0, out)                                              # resumes: skipped, not refetched
     assert len(calls) == 3
+    monkeypatch.setattr(study, "N_BLOCKS", 3)
+    study.match(str(out), str(gaia))                                               # by hand: reads allwise/'s blocks
+    np.testing.assert_array_equal(np.load(out / "match.npz")["wise_designation"], m["wise_designation"])
 
 
 def test_slices_are_equal_area_and_cover_the_sky():

@@ -28,7 +28,7 @@ Usage:
     python studies/42_infrared_catalogue.py --estimate             # what streaming our columns transfers (footers only)
     python studies/42_infrared_catalogue.py --schema               # the catalogue's columns (check before the first run)
     python studies/42_infrared_catalogue.py --irsa OUT [--workers 4]   # the laptop route, into OUT/allwise_tap/ (resumes)
-    python studies/42_infrared_catalogue.py --match OUT GAIA.npz   # the cross-match of GAIA.npz on the fetched bands
+    python studies/42_infrared_catalogue.py --match OUT GAIA.npz   # the cross-match of GAIA.npz on what was fetched
     python studies/42_infrared_catalogue.py --here OUT [--first N] # the Parquet route by hand, into OUT/allwise/
     gaia-seismo-jobs plan studies/42_infrared_catalogue.py --machine <profile>   # or as Slurm tasks
     gaia-seismo-jobs submit infrared-catalogue-v0 --context --resources
@@ -86,12 +86,14 @@ def irsa(out: str, workers: int = 4):
 
 
 def match(out: str, gaia_file: str):
-    """The cross-match of ``gaia_file`` on the bands in OUT/allwise_tap/, into OUT/match.npz."""
+    """The cross-match of ``gaia_file`` on the fetched catalogue, into OUT/match.npz: the blocks in OUT/allwise/ (the
+    Parquet route, ``--here``) if there, the bands in OUT/allwise_tap/ (``--irsa``) otherwise."""
     from types import SimpleNamespace
 
     from gaia_asteroseismology.tasks.infrared import infrared_match
+    stage = "allwise" if (Path(out) / "allwise").is_dir() else "allwise_tap"
     ctx = SimpleNamespace(output_root=Path(out) / "x", output_dir=Path(out), index=0)
-    print(infrared_match(ctx, gaia_file=gaia_file, catalogue_run=".", catalogue_stage="allwise_tap"))
+    print(infrared_match(ctx, gaia_file=gaia_file, catalogue_run=".", catalogue_stage=stage, n_blocks=N_BLOCKS))
 
 
 def here(out: str, first: int | None = None):
