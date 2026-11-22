@@ -54,3 +54,5 @@ temp_*/
 
 # the forecast's build
 notes/forecast.pdf
+data/background/
+data/infrared-match-dr3-v0/

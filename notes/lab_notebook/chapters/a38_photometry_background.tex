@@ -1,0 +1,312 @@
+\chapter[A red giant through filters (study 43)]{Seeing a red giant through filters: the background to T1.7 (study 43)}\label{ch:a38_photometry}
+
+\emph{Written 2026-11-21, as a reference.} T1.7 (Chapter~\ref{ch:a34_luminosities}) turns photometry into each star's luminosity
+and temperature, and its decisions are phrased in the language of photometry: bands, colours, bolometric corrections,
+TiO, extinction, saturation. This chapter builds that language from first principles, with pictures: what the bands are
+and where they sit in wavelength (Section~\ref{sec:a38_bands}); what a red giant's spectrum looks like across the giants
+that matter to us, and where its molecules absorb (Section~\ref{sec:a38_spectra}); how temperature and dust change the
+colours (Sections~\ref{sec:a38_colours}--\ref{sec:a38_both}); why bright stars saturate (Section~\ref{sec:a38_saturation});
+and, at the end, each of A34's decisions read in these terms (Section~\ref{sec:a38_decisions}), with a glossary. Nothing is
+fitted here. Study 43 (\code{studies/43\_photometry\_background.py}) draws the real filter curves over real model
+spectra and computes colours, bolometric corrections and extinctions the way synthetic photometry does; every number
+below comes from it.
+
+\section{Light, temperature, and why a star is not a blackbody}\label{sec:a38_light}
+A blackbody of temperature $T$ emits a spectrum $\pi B_\lambda(T)$ per unit area (Planck's law) whose total is $\sigma
+T^4$ and whose peak sits at $\lambda_{\rm peak}\approx2898\,\mu{\rm m\,K}/T$: 0.60\,$\mu$m at 4800\,K, 0.91\,$\mu$m at
+3200\,K. A hotter body is brighter at every wavelength, but relatively more so in the blue; so the \emph{ratio} of the
+light at two wavelengths measures the temperature, whatever the body's size or distance. That ratio is what a colour is.
+
+A star's \emph{effective temperature} is defined by its total output alone: $L=4\pi R^2\sigma T_{\rm eff}^4$. Its
+spectrum is not a blackbody. The light escapes from an atmosphere whose atoms and molecules absorb at particular
+wavelengths; the energy blocked there is not lost but comes out at other wavelengths, so the area under the spectrum
+stays $\sigma T_{\rm eff}^4$. In a cool giant the absorbers are molecules (TiO, CO, H$_2$O), and they move a great deal of
+light around: this is why a giant's colours differ from a blackbody's, and why some colours are good thermometers and
+others are not.
+
+\section{Bands, magnitudes, colours}\label{sec:a38_bands}
+\paragraph{A band} is a response function $R(\lambda)$: the fraction of photons of wavelength $\lambda$ that the
+telescope, filter and detector together record. The measurement is the flux averaged over the band,
+\[
+\langle f_\lambda\rangle=\frac{\int f_\lambda\,R\,\lambda\,{\rm d}\lambda}{\int R\,\lambda\,{\rm d}\lambda}
+\quad\text{(a photon counter, as Gaia, \emph{Kepler} and 2MASS)},
+\]
+(without the factor $\lambda$ for an energy-weighted response, as WISE's are defined), and its \textbf{magnitude} is
+$m=-2.5\log_{10}(\langle f\rangle/{\rm ZP})$, where the zero point ZP is the flux of a reference: in the \emph{Vega system}
+used here, the star Vega (an A0 star of about 9600\,K) has magnitude 0 in every band. Larger magnitudes are fainter; 5
+magnitudes are a factor 100 in flux.
+
+\paragraph{A colour} is a difference of two magnitudes, $m_1-m_2=-2.5\log_{10}$ of a flux ratio (plus a constant): it
+does not depend on the star's distance or size, only on the shape of its spectrum. Vega has colour 0; a star redder than
+Vega has a positive colour, larger the cooler it is.
+
+\paragraph{The bolometric correction} converts one band's magnitude into the total: $M_{\rm bol}=M_x+{\rm BC}_x$, where
+$M$ is the absolute magnitude (at 10\,pc) and $M_{\rm bol}=4.74-2.5\log_{10}(L/L_\odot)$. A band that catches a large and
+stable share of the star's light has a ${\rm BC}$ that changes little with temperature: such a band is the one to get $L$
+from.
+
+\paragraph{The bands of T1} (Figure~\ref{fig:a38_bands}, Table~\ref{tab:a38_bands}) come from three surveys:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Gaia} (space, 2014--2025, the whole sky, tens of epochs per star): G, a very broad band over the whole optical;
+  BP and RP, its blue and red halves (BP and RP are also dispersed into low-resolution spectra, the \emph{XP spectra}).
+  G is our oscillation band. \emph{Kepler}'s band, in which the \emph{Kepler} giants were measured, is close to G.
+\item \textbf{2MASS} (ground, 1997--2001, the whole sky, one epoch per star): J, H and $K_s$ in the near infrared. The
+  gaps between them are where Earth's water vapour makes the atmosphere opaque; the bands sit in the windows.
+\item \textbf{WISE} (space, 2010, the whole sky, a dozen visits over half a year; AllWISE combines them): W1 and W2 in the
+  mid infrared (and W3, W4, which we do not use). Built to find faint objects, it saturates on bright ones
+  (Section~\ref{sec:a38_saturation}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ak01_bands.pdf}
+\caption{The response of each band against wavelength (peak normalised to 1; SVO Filter Profile Service). Dashed:
+\emph{Kepler}'s band. The axis is logarithmic: the near- and mid-infrared bands are broad in wavelength but sit far to
+the red of the optical.}
+\label{fig:a38_bands}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}llllp{0.42\textwidth}@{}}
+\toprule
+band & survey & range [$\mu$m] & pivot [$\mu$m] & what it does for T1 \\
+\midrule
+G & Gaia & \bgRangeG & \bgPivotG & the oscillations; with $K_s$, the temperature \\
+BP & Gaia & \bgRangeBP & \bgPivotBP & colour BP$-$RP; the XP spectra \\
+RP & Gaia & \bgRangeRP & \bgPivotRP & colour BP$-$RP; the XP spectra \\
+\emph{Kepler} & \emph{Kepler} & \bgRangeKp & \bgPivotKp & the anchors' band (close to G) \\
+J & 2MASS & \bgRangeJ & \bgPivotJ & colour $J-K_s$ (temperature, little dust) \\
+H & 2MASS & \bgRangeH & \bgPivotH & with W2, the dust (RJCE) \\
+$K_s$ & 2MASS & \bgRangeK & \bgPivotK & the luminosity; with G, the temperature \\
+W1 & WISE & \bgRangeWOne & \bgPivotWOne & (saturated for most of our giants) \\
+W2 & WISE & \bgRangeWTwo & \bgPivotWTwo & with H, the dust, where unsaturated \\
+\bottomrule
+\end{tabular}
+\caption{The bands: the range where the response exceeds a tenth of its peak, and the pivot wavelength (the band's
+effective centre for converting between $f_\lambda$ and $f_\nu$).}
+\label{tab:a38_bands}
+\end{table}
+
+\section{What a red giant's light looks like}\label{sec:a38_spectra}
+Figure~\ref{fig:a38_spectra} shows five model spectra (PHOENIX, Husser et al.\ 2013, solar metallicity), one for each
+kind of giant this project meets, with the bands behind them and, dotted, the blackbody of the same $T_{\rm eff}$ (the same
+total area):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{4800\,K, $\log g$ 2.5}: a typical \emph{Kepler} red giant, $\numax\approx\bgNumaxHot\,\mu$Hz (spectral type
+  about K0\,III).
+\item \textbf{4300\,K, $\log g$ 1.5} and \textbf{3900\,K, $\log g$ 1.0}: T1's luminous giants, $\numax\approx\bgNumaxWarm$
+  and $\bgNumaxMid\,\mu$Hz (K3--K5\,III).
+\item \textbf{3500\,K, $\log g$ 0.5} and \textbf{3200\,K, $\log g$ 0.0}: the M giants near the tip of the red-giant branch and
+  on the asymptotic giant branch, $\numax\approx\bgNumaxCool$ and $\bgNumaxCold\,\mu$Hz (M3--M5\,III): the coolest of T1
+  and the long-period variables.
+\end{itemize}
+The light moves to the red as the giant cools: the 4800\,K spectrum peaks at \bgPeakHot\,$\mu$m with \bgOpticalHot\,\% of its
+light below 1\,$\mu$m, the 3200\,K one at \bgPeakCold\,$\mu$m with only \bgOpticalCold\,\%. Much faster than a blackbody
+would, because of the molecules:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{TiO} (titanium oxide), Figure~\ref{fig:a38_optical}. The molecule survives only in atmospheres cooler than
+  about 4000\,K; below that its bands, each a sharp ``head'' followed by a slope, cover the whole optical from 0.45 to
+  0.9\,$\mu$m, deepening fast as the star cools (their appearance is what makes a star of spectral class M). At 3500\,K
+  they cut the optical spectrum into teeth; at 3200\,K little of BP's light is left. They sit in G and BP, partly in RP:
+  these are the ``giants affected by TiO'' of A34, where optical magnitudes and colours depend on the details of the
+  molecule's bands, which models reproduce least well.
+\item \textbf{Atomic lines} crowd the blue below 0.45\,$\mu$m and dim it in every giant (more so at higher metallicity).
+\item \textbf{The H$^-$ minimum} at 1.6\,$\mu$m. In a cool atmosphere the main source of continuous opacity is the negative
+  hydrogen ion (a hydrogen atom holding an extra electron). It is least opaque near 1.6\,$\mu$m, so there one sees the
+  deepest, hottest layers: the bump in the H band, which grows as TiO pushes light out of the optical.
+\item \textbf{H$_2$O} at 1.4, 1.9 and 2.7\,$\mu$m: water in the coolest giants' atmospheres, carving the edges of J, H
+  and $K_s$ (the same molecule, in Earth's air, makes the gaps between those bands).
+\item \textbf{CO} (carbon monoxide) at 2.29\,$\mu$m (inside $K_s$) and at 4.6\,$\mu$m (inside W2): present in every cool
+  giant and deeper in the more luminous; the one in W2 is why RJCE's assumption of a constant $H-W2$ weakens for the
+  coolest giants.
+\item \textbf{SiO} at 4.0\,$\mu$m, between W1 and W2, in M giants.
+\end{itemize}
+In the near infrared the spectra stay close to the blackbody: few strong molecules, and the light TiO removed from the
+optical comes out there. That is the root of most of T1.7's choices.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{ak02_giant_spectra.pdf}
+\caption{Five giants' spectra (PHOENIX; smoothed to a resolving power of 400), each normalised to its peak, with the bands
+behind (colours as in Figure~\ref{fig:a38_bands}) and, dotted, the blackbody of the same $T_{\rm eff}$ on the same scale (the
+same total flux). Below, where the main features sit.}
+\label{fig:a38_spectra}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ak03_optical_tio.pdf}
+\caption{The optical, where Gaia's bands sit: each spectrum normalised to its peak in this range, the TiO band heads
+dashed. Above 4000\,K the spectrum is smooth apart from atomic lines; below, TiO takes over.}
+\label{fig:a38_optical}
+\end{figure}
+
+\section{Colours and bolometric corrections against temperature}\label{sec:a38_colours}
+Figure~\ref{fig:a38_colours} gives, from the five models, the colours T1.7 uses and the two bolometric corrections that
+matter, against $T_{\rm eff}$, with the blackbody's dotted.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{$G-K_s$} grows from \bgGKHot\ at 4800\,K to \bgGKCold\ at 3200\,K (a blackbody: \bgGKbbHot\ to \bgGKbbCold):
+  steadily, and steeper than a blackbody because TiO dims G. A long lever arm (0.6 to 2.2\,$\mu$m) makes it the most
+  sensitive thermometer: about \bgSlopeGK\,K per magnitude between 4300 and 3900\,K. Its weakness is the coolest giants,
+  where it inherits TiO's model dependence.
+\item \textbf{BP$-$RP}, Gaia's own colour, barely moves above 4000\,K (\bgBRHot\ to \bgBRMid) and then explodes
+  (\bgBRCold\ at 3200\,K) as TiO empties BP: insensitive where most of T1 lies, model-dependent below.
+\item \textbf{$J-K_s$} grows slowly (\bgJKHot\ to \bgJKCold; about \bgSlopeJK\,K per magnitude between 4300 and 3900\,K):
+  a weaker thermometer, but one little touched by TiO and, as the next section shows, by dust.
+\item \textbf{$H-W2$} hardly changes (from about 0.1 to 0.3): nearly the same for every giant. That is RJCE's premise: a
+  colour that does not depend on temperature can only be changed by dust.
+\item \textbf{${\rm BC}_K$} goes from \bgBCKHot\ to \bgBCKCold: it changes slowly and like a blackbody's, because $K_s$
+  sits where the spectrum is closest to one. \textbf{${\rm BC}_G$} goes from \bgBCGHot\ to \bgBCGCold: it collapses under
+  TiO. A luminosity from G would need ${\rm BC}_G$ to the detail of TiO's bands; one from $K_s$ does not. (Together with
+  dust, below, this is why A34 takes $L$ from $K_s$.)
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ak04_colours_bc.pdf}
+\caption{Left: colours against $T_{\rm eff}$ from the five models (solid) and for blackbodies (dotted). Right: the
+bolometric corrections of G and $K_s$.}
+\label{fig:a38_colours}
+\end{figure}
+
+\section{Dust}\label{sec:a38_dust}
+Interstellar dust grains, about a tenth of a micron across, absorb and scatter light most efficiently at wavelengths
+comparable to their size: blue light is dimmed far more than infrared (Figure~\ref{fig:a38_extinction}; the law of Cardelli,
+Clayton \& Mathis 1989, with Indebetouw et al.\ 2005 beyond 3\,$\mu$m). Two words: the \textbf{extinction} $A_x$ is the
+dimming in band $x$, in magnitudes; the \textbf{reddening} (colour excess) $E(x-y)=A_x-A_y$ is how much redder dust makes a
+colour. Both are usually quoted per $A_V$, the extinction in the visual. For $A_V=1$ in front of the 4800\,K giant:
+\[
+A_{\rm BP}=\bgABPHot,\quad A_G=\bgAGHot,\quad A_{\rm RP}=\bgARPHot,\quad A_J=\bgAJHot,\quad A_H=\bgAHHot,\quad
+A_{K_s}=\bgAKHot,\quad A_{W2}=\bgAWHot .
+\]
+Three consequences:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{$K_s$ is dimmed about \bgAGoverAK\ times less than G.} At several kiloparsecs in the Galactic plane, $A_V$ of a
+  few magnitudes is common: a large and uncertain term in a luminosity from G, a minor one from $K_s$.
+\item \textbf{A broad band's extinction depends on the star.} A cool star's G light is mostly red, where dust bites less:
+  for the 3200\,K giant $A_G=\bgAGCold$, against \bgAGHot\ for the 4800\,K one. So the coefficients are computed for each
+  star's spectrum, not taken as constants (A34's ``extinction per band'').
+\item \textbf{A dust error becomes a colour error several times larger.} $E(G-K_s)/A_{K_s}$ is \bgEGKHot\ for the 4800\,K
+  giant and \bgEGKCold\ for the 3200\,K one: an error of 0.1\,mag in $A_K$ moves $(G-K_s)_0$ by about half a magnitude,
+  several hundred kelvin at \bgSlopeGK\,K per magnitude. This is why the extinction matters more for the temperature than
+  for the luminosity.
+\end{itemize}
+\paragraph{RJCE from these numbers.} If $H-W2$ is the same for every giant, its excess is $E(H-W2)=A_H-A_{W2}$, and
+$A_K=E(H-W2)\times A_K/(A_H-A_{W2})$: the factor is \bgRjce\ from the extinctions above, the 0.918 of Majewski et al.\
+(2011). It needs no distance and no map; it fails where $W2$ fails (saturation, A34) and where $H-W2$ is not constant (CO
+in W2 for the coolest giants).
+\paragraph{3D dust maps} (Bayestar19, Edenhofer et al.\ 2024) measure the dust towards millions of stars of known distance
+and build the extinction as a function of position and distance: given a star's direction and parallax, they give its
+$A_V$ with an uncertainty, independently of the star's own colours.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ak05_extinction.pdf}
+\caption{The extinction law $A_\lambda/A_V$ (Cardelli et al.\ 1989, $R_V=3.1$; squares, Indebetouw et al.\ 2005), with the
+bands behind. Logarithmic in both axes.}
+\label{fig:a38_extinction}
+\end{figure}
+
+\section{Temperature and dust together}\label{sec:a38_both}
+Both a cooler temperature and more dust make a star redder. Whether they can be told apart depends on whether they move
+the colours in different directions. Figure~\ref{fig:a38_colour_colour} plots $J-K_s$ against $G-K_s$: the five models
+draw the temperature sequence, the arrow shows what $A_V=2$ of dust does, and grey are DR3's giants (study 42's match).
+Per magnitude of $G-K_s$, cooling raises $J-K_s$ by \bgTrackWarm\ between 4800 and 4300\,K and \bgTrackMid\ between 4300
+and 3900\,K; dust raises it by \bgDustSlope. For the K giants, \textbf{the two directions are nearly parallel}: from these
+two colours alone, a cooler star and a reddened one look almost alike. For the M giants the sequence bends over
+(\bgTrackCool, then \bgTrackCold) and the directions separate. BP$-$RP adds little for the K giants, for the same reason.
+
+So in A34's joint fit of $T_{\rm eff}$ and $A_0$, the photometry separates the two well for the M giants but only weakly
+for the K giants; there \textbf{the dust map's prior does much of the work}, and what the photometry cannot separate
+appears as a strong correlation between $T_{\rm eff}$ and $A_0$ in each star's posterior. This is why A34 carries each
+star's covariance of $(\ell,\tau)$ into the population fit rather than two independent errors, and why the map's own
+uncertainty must be honest.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.65\textwidth]{ak06_colour_colour.pdf}
+\caption{$J-K_s$ against $G-K_s$: the temperature sequence of the five models (dots), the direction of dust (arrow,
+$A_V=2$, computed for the 3900\,K giant), and DR3's matched giants (grey; darker, $|b|>30^\circ$, where there is little
+dust).}
+\label{fig:a38_colour_colour}
+\end{figure}
+
+\section{Why bright stars saturate}\label{sec:a38_saturation}
+A detector's pixel holds a limited number of electrons. In an exposure long enough to reach faint objects, a bright star's
+central pixels fill up: the star is \emph{saturated}, and its brightness has to be reconstructed from the unsaturated
+wings of its image, less precisely, and, as A34 found for W2, with a bias. Saturation depends on apparent magnitude, not on
+the star's nature: our giants are bright in the infrared because they are luminous and red, so the more luminous they
+are, the more often they saturate. WISE, built for faint galaxies and brown dwarfs, saturates at about 8.1 in W1 and 6.7
+in W2 (Cutri et al.\ 2013); our giants' median W2 is near 6.6. 2MASS took a very short exposure alongside each long one,
+so its photometry holds to much brighter stars; the brightest few per cent of our giants approach its limit too, to be
+checked with its quality flags. Gaia's own photometry handles stars far brighter than ours.
+
+\section{A34's decisions in these terms}\label{sec:a38_decisions}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.4\textwidth}p{0.55\textwidth}@{}}
+\toprule
+decision (A34) & why, from this chapter \\
+\midrule
+$L$ from $K_s$ with ${\rm BC}_K$, not from G & ${\rm BC}_K$ changes slowly and like a blackbody's; ${\rm BC}_G$ collapses under
+  TiO; $K_s$ is dimmed \bgAGoverAK\ times less by dust (Sections~\ref{sec:a38_colours}, \ref{sec:a38_dust}). \\
+$T_{\rm eff}$ from colours, $G-K_s$ first & the longest lever arm, the most sensitive thermometer; BP$-$RP is flat above
+  4000\,K and TiO-dominated below (Section~\ref{sec:a38_colours}). \\
+calibrations from the infrared-flux method; models below 3900\,K & empirical relations are tied to measured temperatures
+  where they exist; below, only models reach, and TiO makes them least certain (Section~\ref{sec:a38_spectra}). \\
+extinction per band from the star's spectrum & a broad band's extinction moves with the star's colour
+  (Section~\ref{sec:a38_dust}). \\
+$T_{\rm eff}$ and extinction fitted together, with a map prior & dust and temperature both redden; their directions are
+  nearly parallel for K giants, so the map carries the dust there (Section~\ref{sec:a38_both}). \\
+$H-W2$ only where $W2$ is unsaturated & $H-W2$ is nearly constant for giants (RJCE), but saturated $W2$ is biased (A34;
+  Section~\ref{sec:a38_saturation}). \\
+$(\ell,\tau)$ with a covariance & an extinction error moves both, and the K giants' temperature and dust are correlated
+  (Section~\ref{sec:a38_both}). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Glossary}\label{sec:a38_glossary}
+\begin{description}[leftmargin=1.2em, itemsep=1pt, font=\normalfont\bfseries]\small
+\item[$A_x$, $A_V$, $A_0$] extinction (dimming by dust) in band $x$, in the visual, at 550\,nm, in magnitudes.
+\item[$E(x-y)$] reddening (colour excess), $A_x-A_y$.
+\item[$R_V$] the extinction law's shape parameter, $A_V/E(B-V)$; 3.1 on average in the Galaxy.
+\item[AGB] asymptotic giant branch: the second ascent of the giant branch, after core helium burning; luminous, cool,
+  often long-period variables.
+\item[BC$_x$] bolometric correction of band $x$: $M_{\rm bol}=M_x+{\rm BC}_x$.
+\item[Bayestar19, Edenhofer et al.\ 2024] 3D maps of the Galaxy's dust.
+\item[COMARCS, MARCS, PHOENIX] model atmospheres of cool stars; they predict spectra, hence colours and BCs.
+\item[cc\_flags] WISE's contamination flags (spikes, halos, ghosts of brighter neighbours).
+\item[FLAME, GSP-Phot] Gaia's own pipelines for luminosities, radii, masses (FLAME) and temperatures, gravities and
+  extinctions from the XP spectra (GSP-Phot).
+\item[IRFM] infrared-flux method: a temperature from the ratio of a star's total flux to its infrared flux, nearly
+  independent of models; it calibrates colour--temperature relations.
+\item[K, M (spectral classes)] K: about 3900--5300\,K, no TiO; M: cooler, defined by TiO bands.
+\item[pivot wavelength] a band's effective centre for converting $f_\lambda$ into $f_\nu$.
+\item[RJCE] Rayleigh--Jeans colour excess: the extinction from the excess of $H-W2$, nearly constant for giants.
+\item[saturation] a detector pixel full; the brightness reconstructed from the image's wings.
+\item[TiO, CO, H$_2$O, SiO, H$^-$] the molecules (and ion) that shape cool giants' spectra (Section~\ref{sec:a38_spectra}).
+\item[tip] the tip of the red-giant branch, where helium ignites: the most luminous red giants.
+\item[Vega system] magnitudes with Vega at 0 in every band.
+\item[XP spectra] Gaia's low-resolution spectra from BP and RP, 0.33--1.05\,$\mu$m.
+\end{description}
+
+\section{Sources}\label{sec:a38_sources}
+\begin{itemize}[leftmargin=*, itemsep=1pt]\small
+\item Cardelli, J.~A., Clayton, G.~C. \& Mathis, J.~S. 1989, ApJ, 345, 245, ``The relationship between infrared, optical,
+  and ultraviolet extinction''.
+\item Cutri, R.~M., et al.\ 2013, Explanatory Supplement to the AllWISE Data Release Products (saturation limits).
+\item Husser, T.-O., et al.\ 2013, A\&A, 553, A6, ``A new extensive library of PHOENIX stellar atmospheres and synthetic
+  spectra''; arXiv:1303.5632.
+\item Indebetouw, R., et al.\ 2005, ApJ, 619, 931, ``The wavelength dependence of interstellar extinction from 1.25 to
+  8.0\,$\mu$m using GLIMPSE data''.
+\item Majewski, S.~R., Zasowski, G. \& Nidever, D.~L. 2011, ApJ, 739, 25 (RJCE).
+\item Riello, M., et al.\ 2021, A\&A, 649, A3, ``Gaia Early Data Release 3: photometric content and validation'' (the
+  passbands).
+\item Rodrigo, C. \& Solano, E. 2020, ``The SVO Filter Profile Service'', XIV.0 Scientific Meeting of the Spanish
+  Astronomical Society, 182.
+\item Skrutskie, M.~F., et al.\ 2006, AJ, 131, 1163 (2MASS).
+\item Wright, E.~L., et al.\ 2010, AJ, 140, 1868, ``The Wide-field Infrared Survey Explorer (WISE)''.
+\end{itemize}

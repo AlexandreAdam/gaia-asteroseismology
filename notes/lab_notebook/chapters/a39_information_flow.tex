@@ -1,0 +1,115 @@
+\chapter[Where the information comes from: an overview of T1]{Where the information comes from: an overview of T1's inference}\label{ch:a39_overview}
+
+\emph{Written 2026-11-21, after two weeks of designing T1.} The chapters from A30 on design T1's pieces one by one: the
+domain (A30), the relations and the population fit (A31, A35), luminosities and temperatures (A34, with its background in
+A38), the per-star grid (A36), the outliers (A37). This chapter is the map that connects them: not how each piece works,
+but where the information that measures the scaling relations comes from, and how it travels through the model. It is
+the picture the paper's method section should open with.
+
+\section{The picture in one line}
+\emph{The signal model measures the clean stars; their luminosities and temperatures turn them into a law; and the law
+lets the noisy majority speak.} Two things could make it lie: the selection function and the temperature scale.
+
+\begin{figure}[!h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, align=center, minimum height=1.2cm, text width=3.1cm, font=\small},
+  law/.style={box, fill=black!8, text width=3.3cm},
+  arr/.style={-{Latex[length=2.5mm]}, thick},
+  back/.style={-{Latex[length=2.5mm]}, thick, dashed}]
+\node[box] (clean) at (0, 1.3) {\textbf{low-$\numax$ stars}\\ the light curve alone gives a narrow $p(y\mid D)$};
+\node[box] (lt) at (0, -1.3) {\textbf{$L$ and $T_{\rm eff}$}\\ parallax, $K_s$, colours, dust map (A34)};
+\node[law] (law) at (5.2, 0) {\textbf{the relations $\Lambda$}\\ $y$ against $\ell$, $\tau$, mass, $[{\rm M/H}]$ (A31)};
+\node[box] (weak) at (10.4, 0) {\textbf{high-$\numax$ stars}\\ broad, aliased $p(y\mid D)$, sharpened by the law};
+\node[box, text width=3.3cm] (sel) at (5.2, -2.6) {\textbf{selection}\\ which stars were detected (A35)};
+\draw[arr] (clean.east) -- node[above, font=\footnotesize, pos=0.45] {measure} (law.north west);
+\draw[arr] (lt.east) -- node[below, font=\footnotesize, pos=0.45] {place on it} (law.south west);
+\draw[arr] ([yshift=5pt]law.east) -- node[above, font=\footnotesize] {prior} ([yshift=5pt]weak.west);
+\draw[back] ([yshift=-5pt]weak.west) -- node[below, font=\footnotesize] {own data} ([yshift=-5pt]law.east);
+\draw[arr] (sel) -- node[right, font=\footnotesize] {corrects} (law);
+\end{tikzpicture}
+\caption{Where the information comes from. Solid: what constrains what. Dashed: the weak stars' own data feeding back into
+the law. In the joint posterior all of it happens at once; the arrows are a way to read it, not an iteration.}
+\label{fig:a39_flow}
+\end{figure}
+
+\section{The clean stars: the signal model does the work}
+Gaia's baseline is long compared with the periods of the luminous giants' oscillations, so for the low-$\numax$ stars the
+light curve alone resolves $\numax$, and often $\Delta\nu$: each star's likelihood $p(D\mid y)$ is narrow, and any
+reasonable prior on $y$ hardly matters. For these stars the whole job is a faithful signal model: the oscillation's
+template, the granulation, the instrument's noise and the outliers (A37), evaluated exactly on an adaptive grid (A36).
+This is why the first analysis needs no network (A35, Section~\ref{sec:a35_mvp}).
+
+\section{Luminosity and temperature: turning stars into a law}
+A star's $(\numax,\Delta\nu)$ alone is an isolated point. With its luminosity and temperature (A34), it becomes a point in
+$(\ell,\tau,m,\varphi)$, and the stars line up along the relations of A31: $\numax\propto g\,T_{\rm eff}^{-1/2}$ and
+$\Delta\nu\propto\bar\rho^{1/2}$, with whatever departures our luminosities show. The relations' parameters $\Lambda$ are
+measured mostly by the clean stars.
+
+The mass enters with them. It is a latent quantity with a prior from isochrones (A31, Section~\ref{sec:a31_mass}); but
+where both $\numax$ and $\Delta\nu$ are measured, together with $L$ and $T_{\rm eff}$ they pin each star's mass and radius.
+Separating mass from metallicity is what the metallicity term needs, so these stars carry the metallicity term far more
+than sheer numbers do.
+
+\section{The law as the prior of the noisy majority}
+At higher $\numax$, Gaia's sparse sampling leaves each star's likelihood broad or split among aliases. The relations,
+evaluated at the star's own $L$ and $T_{\rm eff}$, say where its $\numax$ should lie; multiplied in, they collapse the
+aliases and sharpen the estimate. This is \emph{borrowing strength}: in a hierarchical model each star's prior is the
+population model, and the population model is the result.
+
+Two limits keep this honest:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The prior helps the weak stars; it does not create information about the law.} Where a star's posterior is
+  mostly the relation, the star is conditioned \emph{by} $\Lambda$ and adds little \emph{to} it. The volume still pays:
+  each weak star contributes what its own likelihood says, and many small contributions add up, as $\sqrt N$.
+\item \textbf{It all happens at once.} In the joint posterior, sampled by NUTS on $\Lambda$ with each star's latent
+  quantities integrated (A35), information flows both ways together: clean stars constrain $\Lambda$, $\Lambda$ constrains
+  the weak stars, and the weak stars' data feed back. Figure~\ref{fig:a39_flow} reads it as a sequence; the algorithm
+  does not iterate.
+\end{itemize}
+
+\section{What could make it lie}
+\paragraph{Selection.} The high-$\numax$ stars we detect are those whose signal happened to come out strong: a biased
+subset. Treated as a random sample, they would bend the relation towards what is easy to detect. The selection
+probability in the population likelihood (A35; through the amplitude relation and the detection's threshold, A30)
+corrects for it; it is what makes the volume honest.
+
+\paragraph{The relation's form.} The weak stars are pulled onto the fitted relation. If the relation is too rigid, they
+are pulled onto the wrong curve, and the error looks like precision. Hence a relation flexible enough to show a departure,
+the outlier component (binaries, bad parallaxes), and checks on held-out stars.
+
+\paragraph{The temperature scale.} Errors in $L$ and $T_{\rm eff}$ travel the same path as the signal. The relations are
+written in $\tau$, and through $\numax\propto M\,T_{\rm eff}^{3.5}/L$ the temperature enters with a power of 3.5: a systematic
+error of 3\,\% in the temperature scale (about 100\,K at the cool end, where the calibrations thin out and lean on models
+of TiO, A38) moves the predicted $\numax$ by about 10\,\%, the size of departure T1 looks for. The error would bend the
+law, and the bent law would become the prior of every weak star at that temperature. The guards:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{A relation without temperature}: $\Delta\nu$ against $\numax$, purely seismic, needs no photometry. If the
+  cool giants follow the \emph{Kepler} giants there, a break in $\tau$ is at least partly the thermometer's.
+\item \textbf{Luminosity first}: $L$ from $K_s$, where the bolometric correction changes gently (A38); relations in $\ell$
+  and mass are far less exposed than those in $\tau$.
+\item \textbf{The scale as a nuisance}: below $\sim$3800\,K, an offset of the temperature scale with a prior from
+  interferometric temperatures of M giants, marginalised, so that a departure must survive the scale's uncertainty.
+\item \textbf{The overlap}: \emph{Kepler} giants measured in both data sets anchor the warm end, where TiO is weak (A31,
+  Section~\ref{sec:a31_kepler}).
+\end{itemize}
+TiO does not touch the frequencies: $\numax$ and $\Delta\nu$ are timings, the same in any band. It even helps detect them:
+in G an oscillation's brightness change is 1.5 to 4 times its bolometric one, more so the cooler the star, because the TiO
+bands deepen as the gas cools (A38's models). What TiO makes band-specific is the amplitude, and what it makes fragile is
+the temperature.
+
+\section{Where each piece lives}
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.34\textwidth}p{0.6\textwidth}@{}}
+\toprule
+piece & chapters \\
+\midrule
+which stars, and what the light curve must show & A30 (domain, selection's robust scale) \\
+the relations and the population model & A31 (relations, latent star, mass, anchors), A35 (NUTS, selection, compute) \\
+the per-star likelihood & A36 (adaptive grid, single band), A37 (outliers); the likelihood itself in the model book, Chapter~\ref{M-ch:b4_likelihood} \\
+luminosity and temperature & A34 (route, cross-match, the bright end's extinction), A38 (background) \\
+DR4's data & A33 (reader, rehearsal) \\
+\bottomrule
+\end{tabular}
+\end{center}

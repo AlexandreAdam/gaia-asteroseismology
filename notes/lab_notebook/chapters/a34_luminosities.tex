@@ -5,7 +5,9 @@
 $\tau=\log_{10}T_{\rm eff}/T_{\rm eff,\odot}$, with mass and metallicity. Every star's $\ell$ and $\tau$ must therefore be
 measured, with an honest error, for some $10^5$ cool giants up to several kiloparsecs away. Until now this step (T1.7,
 ``C2'' in the goals' graph, Section~\ref{sec:a30_ladder}) was a line in the plan: ``L from Gaia parallaxes with infrared bolometric
-corrections, $T_{\rm eff}$ from DR3's astrophysical parameters or XP''. This chapter designs it.
+corrections, $T_{\rm eff}$ from DR3's astrophysical parameters or XP''. This chapter designs it. The background it relies on
+(what the bands are, where a red giant's light and its molecular bands fall, how temperature and dust change the
+colours) is built from first principles, with figures, in Chapter~\ref{ch:a38_photometry}.
 
 \section{Why it needs a design}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
@@ -141,6 +143,118 @@ amplitude as the term predicts; if it grows faster, the term is enlarged.
   1.5$''$, the separation and the number of neighbours kept.
 \end{itemize}
 
+\section{The cross-match on DR3's sample (study 42)}\label{sec:a34_match}
+\emph{2026-11-21.} The bright AllWISE catalogue (with each source's 2MASS association) was streamed to ceph on
+2026-11-20--21, all 96 blocks, by hand on a login node (\code{studies/42\_infrared\_catalogue.py --here}). Study~41's DR3
+giant sample (\irmStars\ stars, the whole sky; Chapter~\ref{ch:a33_dr4}) was then matched to it: each star's position
+carried back to AllWISE's epoch with its proper motion, the nearest source within 1.5$''$ taken. The whole sky's
+catalogue in memory at once was too much for a login node (killed), so the match ran as a job of its own
+(\code{studies/42\_infrared\_match\_dr3.py}, run \code{infrared-match-dr3-v0}: one CPU, a minute, 14\,GB at peak).
+
+\paragraph{The matches are sound.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \irmMatched\ of the \irmStars\ giants matched (\irmMatchedShare\,\%): \irmHighMatched\,\% away from the plane
+  ($|b|\ge5^\circ$), \irmPlaneMatched\,\% within it. Of the \irmUnmatchedShare\,\% unmatched, \irmUnmatchedPlane\,\% lie
+  at $|b|<5^\circ$, and their proper motions and RUWE are those of the matched: sources WISE missed or merged in crowded
+  fields, not a failure of the epoch propagation.
+\item The separations: median \irmSepMedian$''$, 90\,\% within \irmSepNinety$''$, 99\,\% within \irmSepNinetyNine$''$,
+  well inside the radius.
+\item \irmBlue\ matches have $G-K_s<1.5$, too blue for a giant (the sample's 1--99th percentiles are
+  \irmColourLow--\irmColourHigh, median \irmColourMedian): the likely wrong matches, a few in $10^4$.
+\item No star has two catalogue sources within the radius (\irmCrowded). This does not mean the stars are isolated:
+  WISE's beam is about 6$''$, so two of its sources never lie within 1.5$''$; crowding shows in WISE instead as
+  blending and the contamination flags below.
+\end{itemize}
+
+\paragraph{2MASS is complete; WISE needs care.} $K_s$ has a value and an error for all but \irmKsMissing\,\% of the
+matched stars, from \irmKsLow\ to \irmKsHigh\ (1--99th percentiles, median \irmKsMedian): the luminosity
+(Eq.~\ref{eq:a34_l}) and the colour $(G-K_s)_0$ have what they need. WISE does not fare as well. Our giants are
+bright in the mid-infrared: \irmSatOne\,\% are brighter than $W1$'s saturation (about \irmSatOneLimit) and
+\irmSatTwo\,\% than $W2$'s (about \irmSatTwoLimit; Cutri et al.\ 2013), where AllWISE measures from the unsaturated
+wings of the image, less precisely and possibly with a bias. And \irmContamOne\,\% ($W1$) and \irmContamTwo\,\% ($W2$)
+are flagged as real but contaminated (by the spikes, halos or ghosts of brighter neighbours), \irmSpuriousOne\,\% and
+\irmSpuriousTwo\,\% as likely spurious.
+
+Saturation follows luminosity, so it falls where T1 is most sensitive, the luminous giants of lowest $\numax$. With
+a rough $\log L$ from $K_s$ (one ${\rm BC}_K=2.6$, no extinction), $W2$ is saturated for \irmSatTwoLowL\,\% of the
+giants at $2.5\le\log L<3$ (\irmStarsLowL\ stars), \irmSatTwoMidL\,\% at $3\le\log L<3.5$ (\irmStarsMidL) and
+\irmSatTwoHighL\,\% above (\irmStarsHighL). DR3's sample overstates the share overall (only variable candidates have
+epoch photometry in DR3, and they lean luminous), but not within a bin of $\log L$.
+
+\paragraph{What it means for the route.} $L$ from $K_s$ stands, and so does $T_{\rm eff}$ from colours. RJCE's
+extinction does not: $H-W2$ uses $W2$, saturated for half the stars, and the next section measures how biased it is
+there and designs the extinction without it.
+
+\section{Extinction and temperature without saturated $W2$: the design}\label{sec:a34_bright}
+\emph{Proposed 2026-11-21.}
+
+\paragraph{The bias, measured on our own stars.} To isolate $W2$'s saturation from dust and temperature, take the
+matched giants at $|b|>30^\circ$ (little dust), with $W2$ unflagged and $1.05<J-K_s<1.25$ (nearly one temperature):
+\irmTestStars\ stars. Their $H-W2$ should then be the same at every brightness. It is not
+(Figure~\ref{fig:a34_saturation}): from \irmTestRef\ where $W2$ is unsaturated, it rises by \irmBiasMild\ at
+$W2=5.5$--6.7, \irmBiasMid\ at 4.5--5.5 and \irmBiasDeep\ at 3--4.5, its spread growing from \irmSpreadRef\ to
+\irmSpreadDeep. The trend is in apparent magnitude, not in luminosity: within one bin of $\log L$ (3.1--3.4) it is still
+\irmBiasFixedL, while at fixed $W2$ (4.5--5.5) the most luminous bin differs from the least by \irmLumTerm\ (a little dust
+around the most luminous, or their intrinsic colour). Saturated $W2$ is measured too bright, increasingly so. RJCE
+would turn this into $A_K$ too large by \irmBiasAkMild, \irmBiasAkMid\ and \irmBiasAkDeep\,mag in those bins; and since the
+reddening of $G-K_s$ is several times $A_K$ (\bgEGKCold--\bgEGKHot\ times, from the coolest giants to the warmest;
+Section~\ref{sec:a38_dust}), into $(G-K_s)_0$ over-corrected, too blue by up to two magnitudes, and $T_{\rm eff}$ too hot by hundreds of kelvin, at the luminous end, where T1's laws are least known.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{aj01_w2_saturation.pdf}
+\caption{$H-W2$ against $W2$ for giants at high latitude with $1.05<J-K_s<1.25$, median per bin, one line per bin of
+rough $\log L$. Sound photometry would give flat lines; grey, where $W2$ saturates.}
+\label{fig:a34_saturation}
+\end{figure}
+
+\paragraph{The rule.} $W2$ enters only where it is unsaturated ($W2>\irmSatTwoLimit$) and unflagged. It is not corrected
+where saturated: the curve above could be inverted, but its spread there (\irmSpreadDeep) would leave $\sigma(A_K)$ near
+0.2\,mag, too large for the temperature.
+
+\paragraph{The fit: temperature and extinction together.} Per star, two parameters, $T_{\rm eff}$ and the extinction
+$A_0$ (at 550\,nm, the law's shape fixed), fitted to the photometry that is sound for every star: $G$, BP, RP, $J$, $H$,
+$K_s$, and $H-W2$ where $W2$ passes the rule.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The colours' model}: each colour against $T_{\rm eff}$ from the empirical infrared-flux-method relations
+  where they are calibrated (González Hernández \& Bonifacio 2009; Mucciarelli \& Bellazzini 2020: $G-K_s$, BP$-$RP,
+  $J-K_s$, \dots), from MARCS/COMARCS synthetic photometry below $\sim$3900\,K where they thin out, with a weak
+  $[{\rm M/H}]$ term; the same models give ${\rm BC}_K$, so that $\ell$ and $T_{\rm eff}$ share one scale.
+\item \textbf{The extinction per band}, $A_x(A_0,T_{\rm eff})$: the extinction curve integrated over the star's
+  synthetic spectrum in each band, so that the broad Gaia bands' coefficients follow the star's colour, as they must for
+  cool giants.
+\item \textbf{How well the two separate}: only as well as temperature and dust move the colours in different directions.
+  For the M giants they do; for the K giants they nearly do not: in $J-K_s$ against $G-K_s$, cooling and dust move a star
+  along almost the same line (Section~\ref{sec:a38_both}, corrected 2026-11-21: an earlier draft said $J-K_s$ answers
+  little to dust). There the map's prior carries the extinction, and the posterior's correlation of $T_{\rm eff}$ and
+  $A_0$ carries what the photometry cannot separate.
+\item \textbf{The prior on $A_0$}: the 3D map at the parallax's distance, with the map's uncertainty (Bayestar19 north of
+  $\delta=-30^\circ$, Edenhofer et al.\ 2024 within 1.25\,kpc, a combined map elsewhere): it carries the extinction where
+  the colours alone cannot, for the coolest giants.
+\item \textbf{The errors}: each band's own, plus a floor per band for the calibrations' systematics (larger for $G$ and
+  BP, where TiO dominates below $\sim$3800\,K), plus the variability (2MASS saw each star once: the $G$ amplitude
+  scaled to each band, as in Section~\ref{sec:a34_route}).
+\item \textbf{The output}: per star, $T_{\rm eff}$, $A_0$ and, with $K_s$, ${\rm BC}_K$ and the parallax, $\ell$; and their
+  posterior covariance. An extinction error moves $\ell$ and $\tau$ together, so the population fit (A31) takes each
+  star's $2\times2$ covariance of $(\ell,\tau)$, not two independent errors.
+\end{itemize}
+The XP-based extinctions (Zhang, Green \& Rix 2023 for DR3; DR4's from its own XP spectra) are a cross-check, not the
+source, for the reason given for $T_{\rm eff}$: least tested among the coolest giants. The cost is negligible: two
+parameters per star on a grid, minutes of CPU for $10^6$ stars.
+
+\paragraph{The checks, on DR3's sample before DR4.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{High latitude}, where the maps give little dust: the fitted $A_0$ agrees with the map, with no trend in
+  $W2$ or $G$ (the test RJCE fails above).
+\item \textbf{Unsaturated stars in the plane}: the fit without $W2$ against RJCE's $A_K$; where $W2$ is sound, it checks the
+  fit.
+\item \textbf{The temperature} against APOGEE where the samples overlap and against GSP-Phot, by $T_{\rm eff}$ and by
+  $A_0$, to find where the calibrations fail.
+\item \textbf{In simulation}: $(T_{\rm eff},A_0)$ drawn over 3500--5200\,K and $A_0$ from 0 to 5, synthetic photometry with
+  the error model, the recovered values' bias and spread per star.
+\end{itemize}
+
+
 \section{How it will be tested}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{On DR3's sample}: our $T_{\rm eff}$ against GSP-Phot and the XP catalogues where they exist, and against
@@ -155,14 +269,16 @@ amplitude as the term predicts; if it grows faster, the term is enlarged.
 \section{Decisions to take}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item $L$ from $K_s$ with ${\rm BC}_K$, not from $G$ or from FLAME. \emph{Proposed}: yes (the reasons above).
-\item $T_{\rm eff}$ from $(G-K_s)_0$ with a metallicity term, cross-checked by XP. \emph{Proposed}: yes; which calibration,
-  and what below 3900\,K, to settle on the DR3 sample.
-\item Extinction from RJCE, checked by the 3D maps. \emph{Proposed}: yes, with the maps taking over for the coolest
-  M giants.
+\item $T_{\rm eff}$ from colours with a metallicity term, cross-checked by XP. \emph{Proposed}: yes, fitted jointly with the
+  extinction (Section~\ref{sec:a34_bright}); which calibration, and what below 3900\,K, to settle on the DR3 sample.
+\item Extinction fitted with $T_{\rm eff}$ from $G$, BP, RP, $J$, $H$, $K_s$ with the 3D map as prior; $H-W2$ (RJCE) one
+  more colour only where $W2$ is unsaturated and unflagged, never corrected where saturated. \emph{Proposed}: yes
+  (Section~\ref{sec:a34_bright}; it replaces RJCE as the source, 2026-11-21).
+\item Each star's $(\ell,\tau)$ with its $2\times2$ covariance into the population fit. \emph{Proposed}: yes.
 \item A per-star Gaussian $\ell^{\rm obs}$ (not the parallax in the likelihood). \emph{Proposed}: yes at
   $\varpi/\sigma_\varpi>5$; revisit if the fit is biased at the faint end.
 \item Stage AllWISE (with 2MASS) on ceph and cross-match ourselves, not through Gaia's archive. \emph{Proposed}: yes
-  (study 42, built 2026-11-20; where it runs depends on the cluster's network, asked of scicomp).
+  (study 42; staged 2026-11-21, and the DR3 sample matched, Section~\ref{sec:a34_match}).
 \end{enumerate}
 
 \section{Open}
