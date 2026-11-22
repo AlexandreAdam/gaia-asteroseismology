@@ -8,12 +8,15 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** the main track is now the MVP without the network (decided 2026-11-20): T1.3 (the exact likelihood finished), then T1.12 (the grid pipeline at DR4's scale); the network (study 39 v2 running) in parallel. Study 42's AllWISE stream running on rusty (T1.7). Submit study 39 v2 (`training-curve-v2`: E4's head to 2 × 10⁶ steps, the probe, the EMA sweep). Earlier: `m10-heldout-v2` (the held-out sets from the soft prior; v1 was planned before it), then
-  study 39 v1 (`training-curve-v1`, Alexandre; T1.3f: E4's head to 5 × 10⁵ steps, diagnosed along the way, and an
-  encoder twice as wide), then study 40 (the capacity sweep) sized by its curve; the DR4 reader (T1.9) meanwhile on the laptop. Still open in T1.3: study
-  31's robust start and floor, the drift's M-step, M10.4h. T1.2: the band ratios' law checked. Waiting on the cluster
-  (Alexandre): fetch `drift-information-v0` (study 28). Done 2026-11-18: T1.3e (heavy-tailed outliers), A31 (the population fit's design).
-- **Last updated:** 2026-11-20
+- **Next task:** the main track is the MVP without the network (decided 2026-11-20). The critical path to E7 (the DR4
+  rehearsal) and December 2: **T1.12, the grid pipeline** (not built: the largest piece; V1–V2 on simulated stars), with
+  **T1.7's thermometer** in a minimal version alongside (inputs staged, the joint fit, a rough selection with margins for
+  the December 2 star list); then E7 with the grid (throughput, failures); T1.7's full checks and the simulator's error
+  model before the population fit; T1.8 (NUTS on the grids' likelihoods) may follow December 2. Parallel track: study 39 v2
+  (`training-curve-v2`) OOM-killed by the in-training probe, fixed 2026-11-21 (the head's sampling compiled), to
+  resubmit (training resumes from its checkpoint). Still open in T1.3: the drift's decision (learned from the data or a
+  residual nuisance), M10.4h. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28).
+- **Last updated:** 2026-11-21
 
 ## Science goal
 
@@ -681,23 +684,29 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
       statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
       wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
-  - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, lab notebook A34, proposed**): L from the
-    2MASS K_s band, the parallax (zero point corrected) and a MARCS/COMARCS bolometric correction BC_K; T_eff from the
-    dereddened (G − K_s)₀ colour with a metallicity term (XP catalogues as cross-checks; an interferometric scale below
-    ~3900 K); extinction star by star from RJCE (H − W2), checked by 3D maps (Bayestar19, Edenhofer 2024); the K
-    variability as an error term; σ_ℓ ≈ 0.04–0.17 dex, set by the parallax. DR3's GSP-Phot (37 % of the sample) and
-    FLAME (26 %) are cross-checks only. The simulator draws ℓ_obs, τ_obs from this per-star error model (replacing one
-    σ for all), as the encoder's context, the domain's selection, the band ratios' coordinate and the population fit
-    see them. **Study 42 built 2026-11-20** (`42_infrared_catalogue.py`, `observations.infrared`, tasks `allwise-block`,
-    `infrared-match`): AllWISE (with its 2MASS associations) from IRSA's public S3 Parquet, 96 blocks of order-5 HEALPix
-    pixels, columns and W1 or K_s < 12 only, staged on ceph; the cross-match local (proper motions to AllWISE's epoch,
-    1.5″, nearest, neighbours counted), not through Gaia's archive. Route (2026-11-20; scicomp: plain downloads from rusty are
-    fine at 1–2 Gbit/s): stream only the 17 needed columns from IRSA's S3 Parquet over plain HTTPS (range requests;
-    rusty's pyarrow lacks S3) on a login node, keep the bright rows (a few GB on ceph); no copy of the full catalogue
-    (12 288 files, 365 GB); `--estimate` gives the exact
-    transfer from the files' footers first; IRSA's TAP route (180 equal-area
-    bands, server-side cut) kept as the laptop fallback. Column names confirmed on IRSA (26 of 26, 2MASS included). Then the calibrations settled on
-    study 41's DR3 sample.
+  - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
+    from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
+    correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
+    relations from the infrared-flux method, synthetic photometry below ~3900 K; per-band extinction from each star's
+    spectrum) with a **3D dust map as the prior on A₀** (Bayestar19, Edenhofer 2024); each star's (ℓ, τ) with its 2 × 2
+    covariance into the population fit. **RJCE is no longer the source** (2026-11-21): saturated W2 is biased (H − W2 up
+    by 0.40 mag at W2 3–4.5, at fixed colour and luminosity; W2 saturated for 14 % of T1-like giants at log L 2.5–3,
+    50 % at 3–3.5, 88 % above). **Decided 2026-11-21: the first version uses the map and the six bands only; W2 (usable
+    for ~31 % of T1-like giants, mostly distant ones) validates the map** (fit's A_K against RJCE's by distance, latitude,
+    map) and joins the fit only if the check shows the map biased. For K giants dust and cooling are nearly degenerate in
+    the colours (A38), so the map carries the dust there. DR3's GSP-Phot and FLAME are cross-checks only. The simulator
+    draws ℓ_obs, τ_obs from this per-star error model. **Study 42 done 2026-11-21**: the bright AllWISE catalogue (with
+    2MASS) staged on ceph, 96 blocks (`infrared-catalogue-v0`, streamed by hand on a login node); the DR3 sample matched
+    by a job (`42_infrared_match_dr3.py`, `infrared-match-dr3-v0`: 98.7 % matched, median 0.07″; 2MASS complete).
+    Next, towards E7:
+    - [ ] Stage the inputs (downloads, each with Alexandre's go): a 3D dust map; colour–T_eff relations and BC_K (a small
+      PHOENIX grid through study 43's synthetic photometry, and the IRFM relations' published coefficients); Gaia's
+      parallax zero point (Lindegren et al. 2021); APOGEE for the temperature check.
+    - [ ] Build the thermometer (per-star joint fit of T_eff, A₀ on a grid with the map prior → ℓ, τ, covariance).
+    - [ ] A rough version with margins for T1's selection on December 2 (the star list for the grid run).
+    - [ ] A34.7's checks on DR3's sample (high latitude; the map against RJCE where W2 is usable; T_eff against APOGEE and
+      GSP-Phot; injection and recovery), as a study with a notebook chapter.
+    - [ ] The simulator's per-star error model from the same code, for E7.
   - [ ] **T1.8 E6**, the population fit on simulated surveys, Λ = the relations ν_max(L, T_eff) (and Δν) with their
     scatter, the selection of T1.1, the drift learned beside Λ (study 28 first), the debiasing by the exact subsample.
     **Designed 2026-11-18 (lab notebook A31, proposed):** the relations in their premises' variables with free exponents
@@ -1040,6 +1049,11 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-20 | Decided: T1's first run uses the G band alone (fewer moving parts: no band-ratio model; about a tenth of the three-band grid's cost); the three-band run separate and later. `star_data`/`prepare` take `bands=("G",)`, `LightCurve.in_bands`; tests; A36's decision box. The forecast's counts and the network (trained on three bands) to be redone for G | (this commit) |
 | 2026-11-20 | T1.3: study 31 v2 (now lab notebook A37): the exact mixture for a Student-t outlier (`mixture_check`, `out_dof`, `kappa`; checked against the closed form); the EM's robust start (`fit_noise(..., start="robust")`, `robust_start`); with the Cauchy, offset ≤ 0.033 nat at the truth, spread ≤ 0.054 across draws, 35 of 40 checks converged; start and floor change nothing: zero start and floor 0.1 kept. Study 31 committed with its numbers | 206f544 |
 | 2026-11-20 | Lab notebook: the outlier model, the EM, the Cauchy and study 31 moved out of A29 into their own chapter, A37 ("Outliers: the model, the EM, and study 31"), labels renamed (a duplicate equation label removed) | (this commit) |
+| 2026-11-21 | Study 39 v2's training OOM-killed by the in-training probe: `PosteriorModel.sample`/`log_prob` ran their solver scans eagerly and re-traced every call (+0.26 GB a pass); now `eqx.filter_jit` wrappers (flat memory, ~8× faster). Resubmit `training-curve-v2` | ebe82fe |
+| 2026-11-21 | T1.7: study 42's AllWISE stream complete (96 blocks on ceph); the DR3 sample's cross-match as a Slurm job (`42_infrared_match_dr3.py`, `infrared-match-dr3-v0`; the login node killed it for memory); `--match` reads the Parquet route's blocks | 9cae7db, 9115a6a |
+| 2026-11-21 | T1.7: the match's results in A34 (98.7 % matched, median 0.07″; 2MASS complete; W2 saturated for half the giants, more the more luminous) and W2's saturation bias measured (H − W2 at fixed colour and luminosity up by 0.40 mag at W2 3–4.5; figure aj01); A34.7 designs the extinction fitted with T_eff from six bands with a 3D-map prior, (ℓ, τ) with a covariance. Lab notebook A38 (study 43): bands, giant spectra and their molecules, colours and BCs against T_eff, dust, temperature and dust together (nearly degenerate for K giants: A34.7 corrected), saturation. A39: where T1's information comes from | b981123 |
+| 2026-11-21 | Lab notebook A38: why the luminous giants are the cool ones (up the red-giant branch) | 8b76569 |
+| 2026-11-21 | Decided: T1.7's first version uses the 3D map and the six bands G, BP, RP, J, H, K_s; W2 (usable for ~31 % of T1-like giants, mostly distant) validates the map and joins the fit only if the check shows the map biased (A34). PLAN's Status and T1.7 updated with the path to E7 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

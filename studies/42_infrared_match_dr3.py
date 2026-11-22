@@ -137,6 +137,19 @@ def numbers(match: dict, sample: dict) -> dict:
     for band, f in flag.items():
         out[f"irmContam{band}"] = pct(np.char.islower(f), 0)
         out[f"irmSpurious{band}"] = pct(np.char.isupper(f), 0)
+    # where W2 is usable (unsaturated, unflagged) among T1-like giants, by distance and in the far plane
+    clean2 = np.array([len(c) > 1 and c[1] == "0" for c in match["wise_cc_flags"]])
+    usable = hit & (match["wise_w2mpro"] > SAT_W2) & clean2
+    dist = 1.0 / sample["parallax"]                                            # kpc
+    t1 = hit & (log_l >= 2.5) & (log_l < 3.7)
+    out["irmUsableTOne"] = pct(usable[t1], 0)
+    out["irmStarsTOne"] = f"{int(t1.sum()):,}".replace(",", "\\,")
+    for tag, lo, hi in (("Near", 0, 1.25), ("Mid", 1.25, 2.5), ("Far", 2.5, 4), ("Farther", 4, 8), ("Farthest", 8, 1e3)):
+        sel = t1 & (dist >= lo) & (dist < hi)
+        out[f"irmUsable{tag}"] = pct(usable[sel], 0)
+        out[f"irmPlaneShare{tag}"] = pct(plane[sel], 0)
+    out["irmUsableFarPlane"] = pct(usable[t1 & plane & (dist > 3)], 0)
+    out["irmUsableSouthPlane"] = pct(usable[t1 & plane & (sample["dec"] < -30)], 0)
     test = saturation_test(match, sample)
     ref = test["all"][0][0]
     out["irmTestStars"] = f"{test['n']:,}".replace(",", "\\,")

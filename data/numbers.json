@@ -2521,5 +2521,19 @@
  "bgPivotWOne": "3.37",
  "bgRangeWOne": "2.80--3.82",
  "bgPivotWTwo": "4.62",
- "bgRangeWTwo": "4.04--5.26"
+ "bgRangeWTwo": "4.04--5.26",
+ "irmUsableTOne": "31",
+ "irmStarsTOne": "95\\,478",
+ "irmUsableNear": "0",
+ "irmPlaneShareNear": "22",
+ "irmUsableMid": "2",
+ "irmPlaneShareMid": "37",
+ "irmUsableFar": "19",
+ "irmPlaneShareFar": "37",
+ "irmUsableFarther": "57",
+ "irmPlaneShareFarther": "19",
+ "irmUsableFarthest": "69",
+ "irmPlaneShareFarthest": "6",
+ "irmUsableFarPlane": "27",
+ "irmUsableSouthPlane": "14"
 }

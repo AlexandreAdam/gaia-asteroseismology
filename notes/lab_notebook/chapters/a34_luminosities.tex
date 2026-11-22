@@ -208,13 +208,14 @@ rough $\log L$. Sound photometry would give flat lines; grey, where $W2$ saturat
 \label{fig:a34_saturation}
 \end{figure}
 
-\paragraph{The rule.} $W2$ enters only where it is unsaturated ($W2>\irmSatTwoLimit$) and unflagged. It is not corrected
+\paragraph{The rule.} $W2$ is used (as the map's check, or later in the fit) only where it is unsaturated
+($W2>\irmSatTwoLimit$) and unflagged. It is not corrected
 where saturated: the curve above could be inverted, but its spread there (\irmSpreadDeep) would leave $\sigma(A_K)$ near
 0.2\,mag, too large for the temperature.
 
 \paragraph{The fit: temperature and extinction together.} Per star, two parameters, $T_{\rm eff}$ and the extinction
 $A_0$ (at 550\,nm, the law's shape fixed), fitted to the photometry that is sound for every star: $G$, BP, RP, $J$, $H$,
-$K_s$, and $H-W2$ where $W2$ passes the rule.
+$K_s$. In the first version $W2$ does not enter the fit; it validates the map (below).
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{The colours' model}: each colour against $T_{\rm eff}$ from the empirical infrared-flux-method relations
   where they are calibrated (González Hernández \& Bonifacio 2009; Mucciarelli \& Bellazzini 2020: $G-K_s$, BP$-$RP,
@@ -242,12 +243,34 @@ The XP-based extinctions (Zhang, Green \& Rix 2023 for DR3; DR4's from its own X
 source, for the reason given for $T_{\rm eff}$: least tested among the coolest giants. The cost is negligible: two
 parameters per star on a grid, minutes of CPU for $10^6$ stars.
 
+\paragraph{$W2$ in the first version: the map's check, not a term of the fit.} \emph{Decided 2026-11-21.} Among DR3's
+giants in T1's range (rough $\log L$ 2.5--3.7, \irmStarsTOne\ stars), $W2$ passes the rule for \irmUsableTOne\,\%, and the
+share follows distance: \irmUsableNear\,\% within 1.25\,kpc, \irmUsableMid\,\% at 1.25--2.5\,kpc, \irmUsableFar\,\% at
+2.5--4\,kpc, \irmUsableFarther\,\% at 4--8\,kpc and \irmUsableFarthest\,\% beyond (bright nearby giants saturate, distant ones
+do not). It complements the maps, which are precise nearby (Edenhofer et al.\ to 1.25\,kpc) and degrade with distance,
+but mostly for stars off the plane, where there is little dust: of the distant stars in the plane ($|b|<5^\circ$, beyond
+3\,kpc), the hardest for the dust, $W2$ reaches \irmUsableFarPlane\,\%, and of those in the southern plane
+\irmUsableSouthPlane\,\%. What it does offer is unique: $H-W2$ is the one colour that answers to dust and hardly to
+temperature, exactly what the K giants lack (A38, Section~\ref{sec:a38_both}), and the only measure of a star's dust
+independent of the map. Against that, it brings moving parts: the saturation boundary, the contamination flags, CO in
+$W2$ for the coolest giants, 2MASS and WISE seen at different epochs for variable stars. As for the single band (A36), the
+first analysis carries the fewest:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The first version}: the map's prior and the six bands $G$, BP, RP, $J$, $H$, $K_s$; one source of dust, the
+  same for every star.
+\item \textbf{$W2$ as the check}: on the stars where it passes the rule, the fit's $A_K$ against RJCE's, as a function of
+  distance, latitude and which map serves the star: how wrong the map is, and whether its stated uncertainty is honest.
+\item \textbf{Then}: if the two agree within the map's errors, $W2$ stays a validation. If they disagree systematically,
+  either the map's errors are inflated where the check says so (which helps every star), or $H-W2$ joins the fit as a
+  seventh colour for the stars that have it.
+\end{itemize}
+
 \paragraph{The checks, on DR3's sample before DR4.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{High latitude}, where the maps give little dust: the fitted $A_0$ agrees with the map, with no trend in
   $W2$ or $G$ (the test RJCE fails above).
-\item \textbf{Unsaturated stars in the plane}: the fit without $W2$ against RJCE's $A_K$; where $W2$ is sound, it checks the
-  fit.
+\item \textbf{The map against RJCE}: on the stars where $W2$ passes the rule, the fit's $A_K$ against RJCE's, by distance,
+  latitude and map (the paragraph above): it decides whether $W2$ stays a check or joins the fit.
 \item \textbf{The temperature} against APOGEE where the samples overlap and against GSP-Phot, by $T_{\rm eff}$ and by
   $A_0$, to find where the calibrations fail.
 \item \textbf{In simulation}: $(T_{\rm eff},A_0)$ drawn over 3500--5200\,K and $A_0$ from 0 to 5, synthetic photometry with
@@ -271,9 +294,10 @@ parameters per star on a grid, minutes of CPU for $10^6$ stars.
 \item $L$ from $K_s$ with ${\rm BC}_K$, not from $G$ or from FLAME. \emph{Proposed}: yes (the reasons above).
 \item $T_{\rm eff}$ from colours with a metallicity term, cross-checked by XP. \emph{Proposed}: yes, fitted jointly with the
   extinction (Section~\ref{sec:a34_bright}); which calibration, and what below 3900\,K, to settle on the DR3 sample.
-\item Extinction fitted with $T_{\rm eff}$ from $G$, BP, RP, $J$, $H$, $K_s$ with the 3D map as prior; $H-W2$ (RJCE) one
-  more colour only where $W2$ is unsaturated and unflagged, never corrected where saturated. \emph{Proposed}: yes
-  (Section~\ref{sec:a34_bright}; it replaces RJCE as the source, 2026-11-21).
+\item Extinction fitted with $T_{\rm eff}$ from $G$, BP, RP, $J$, $H$, $K_s$ with the 3D map as prior, replacing RJCE as
+  the source (Section~\ref{sec:a34_bright}, 2026-11-21). \emph{Decided 2026-11-21} for the first version: $W2$ does not
+  enter the fit; where it is unsaturated and unflagged it validates the map, and joins the fit later only if the check
+  shows the map biased; never corrected where saturated.
 \item Each star's $(\ell,\tau)$ with its $2\times2$ covariance into the population fit. \emph{Proposed}: yes.
 \item A per-star Gaussian $\ell^{\rm obs}$ (not the parallax in the likelihood). \emph{Proposed}: yes at
   $\varpi/\sigma_\varpi>5$; revisit if the fit is biased at the faint end.
