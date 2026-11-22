@@ -21,6 +21,14 @@ iterated to convergence, and the log likelihood swaps each row's Gaussian LOO fa
 
     log p(y) ≈ log N(y; 0, S(u)) + Σ_j [ log mix_j(r_j) − log N(r_j; 0, w_j + u_j) ].
 
+**Cycles.** The swap holds where each row's u agrees with its γ: at the fixed point. Far from the signal (an amplitude
+thirty times too small, most rows flagged), the iteration can fall into a two-state cycle, rows flipping between
+inlier and outlier; in the inlier state a row 30σ out is Gaussian in S(u), and the swap's correction overshoots by
+hundreds of nats (lab notebook A40, "The outlier EM's cycles"). So once the change stops shrinking (by less than a
+tenth in a step, ``STALL_RATIO``, after ``DAMP_AFTER`` iterations), each update moves halfway, (γ, γκ) ← ½(old + new),
+which breaks a cycle and keeps the fixed point, and leaves a converging iteration as it was; and if ``max_iter`` is
+still reached, the swap is evaluated at the last two states and the lower value returned (an overshoot is upward).
+
 The outlier component is a Gaussian for ν = ∞ (κ_j = 1) and a Student-t otherwise: a Gaussian whose variance is
 scaled by a latent factor, whose E-step weight κ_j falls as the row's residual grows, so that a row far out gets an
 effective variance far above its own and stops pulling the signal (the instrument model's ``outlier_dof``). With γ
@@ -86,6 +94,8 @@ def _outlier_weight(x, var, nu):
 
 
 ROBUST_ITERATIONS = 3
+DAMP_AFTER = 8
+STALL_RATIO = 0.9                    # stalled: the change shrank by less than a tenth in one step
 
 
 def robust_start(y, v, band, out_var, rate, out_dof, iterations: int = ROBUST_ITERATIONS):
@@ -207,19 +217,32 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
         return jnp.maximum(jnp.max(jnp.abs(b[0] - a[0])), jnp.max(jnp.abs(b[0] * b[1] - a[0] * a[1])))
 
     def keep_going(state):
-        gk, gk_new, it = state
+        gk, gk_new, it, _ = state
         return (it < max_iter) & (change(gk, gk_new) >= tol)
 
+    def damped(gk, gk_next, half):           # halfway in γ and in γκ (module docstring)
+        g = jnp.where(half, 0.5 * (gk[0] + gk_next[0]), gk_next[0])
+        gkap = jnp.where(half, 0.5 * (gk[0] * gk[1] + gk_next[0] * gk_next[1]), gk_next[0] * gk_next[1])
+        return g, jnp.where(g > 0, gkap / jnp.where(g > 0, g, 1.0), gk_next[1])
+
     def iterate(state):
-        _, gk_new, it = state
-        return gk_new, step(gk_new)[0], it + 1
+        gk, gk_new, it, last = state
+        now = change(gk, gk_new)
+        nxt = step(gk_new)[0]
+        stalled = (it >= DAMP_AFTER) & (change(gk_new, nxt) >= STALL_RATIO * now)
+        return gk_new, damped(gk_new, nxt, stalled), it + 1, now
+
+    def swap(gk):                            # the last Gaussian step at (γ, κ), and the swapped log likelihood
+        _, (u, res, r, w, log_mix) = step(gk)
+        u_n = u if mask is None else jnp.where(mask, u, 1.0)
+        return res.log_likelihood + _msum(log_mix - _log_normal(r, w + u_n), mask), u, res
 
     gk0 = (jnp.zeros_like(v), jnp.ones_like(v)) if start is None else \
         (jnp.asarray(start[0], float), jnp.asarray(start[1], float))
-    gk, gk_new, it = lax.while_loop(keep_going, iterate, (gk0, step(gk0)[0], jnp.asarray(1)))
-    _, (u, res, r, w, log_mix) = step(gk)         # the last Gaussian step, at the (γ, κ) it started from
-    u_n = u if mask is None else jnp.where(mask, u, 1.0)
-    ll = res.log_likelihood + _msum(log_mix - _log_normal(r, w + u_n), mask)
+    gk, gk_new, it, _ = lax.while_loop(keep_going, iterate, (gk0, step(gk0)[0], jnp.asarray(1), jnp.asarray(jnp.inf)))
+    ll, u, res = swap(gk)                    # at the (γ, κ) the last step started from
+    capped = change(gk, gk_new) >= tol
+    ll = lax.cond(capped, lambda: jnp.minimum(ll, swap(gk_new)[0]), lambda: ll)
     return _Fit(ll, gk_new[0], u, res, it, gk_new[1])
 
 

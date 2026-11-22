@@ -220,7 +220,12 @@ where $w_j$ is the variance of the prediction of the signal. Then
 \end{equation}
 with $\kappa_j$ from Eq.~\eqref{eq:kappa}. Both steps are iterated from $\gamma=0$, $\kappa=1$ until $\gamma$ and the
 outlier precision $\gamma\kappa$ change by less than $10^{-3}$ (at most 20 iterations); where $\gamma$ is held fixed (the
-amplitude's Laplace steps), $\kappa$ is held with it.
+amplitude's Laplace steps), $\kappa$ is held with it. Far below a strong signal's amplitude, where most rows are flagged,
+the iteration can cycle between two states, a few rows flipping between inlier and outlier. So once the change stops
+shrinking (by less than a tenth per step, after eight iterations), each update moves halfway, $(\gamma,\gamma\kappa)\leftarrow
+\tfrac12(\text{old}+\text{new})$, which keeps the fixed point; and if the cap is reached, Eq.~\eqref{eq:mixll} is evaluated
+at the last two states and the lower value reported, since away from the fixed point it overshoots upward
+(lab notebook, Section~\ref{A-sec:a40_em_cycles}).
 
 \begin{physics}
 Why leave-one-out? A Gaussian process is flexible: at an isolated epoch it bends towards whatever value

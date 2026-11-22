@@ -121,3 +121,26 @@ def test_a_fresh_model_is_checked_end_to_end(stars):
     assert out["log_w"].shape == (2, 8) and out["theta"].shape == (2, 8, 7)
     inside = np.isfinite(np.asarray(exact.log_prior(out["theta"], np.array([[s.Teff] for _, s in pairs]), ONE_MODE)))
     assert np.all(np.isfinite(out["log_w"][inside])) and np.all((out["efficiency"] >= 0) & (out["efficiency"] <= 1))
+
+
+def a_bright_star_with_outliers(seed=3):
+    """A strong mode (rms ≈ 0.1) at S/N ≈ 50 per epoch, with the outlier mixture on: far below its amplitude the
+    outlier EM flags most epochs, the regime where it cycled."""
+    from gaia_asteroseismology.star_inference.star_likelihood import StarData
+    rng = np.random.default_rng(seed)
+    t = np.sort(rng.uniform(0, 2000, 75))
+    y = 0.15 * np.sin(2 * np.pi * 0.0163 * t) * (1 + 0.3 * rng.normal(size=75)) + 0.002 * rng.normal(size=75)
+    inst = InstrumentModel(outlier_rate=0.02, outlier_floor=0.1, outlier_dof=exact.OUTLIER_DOF)
+    return StarData(t=t, band=np.zeros(75, int), y=y, sigma=np.full(75, 0.002), instrument=inst)
+
+
+def test_the_outlier_em_does_not_spike_where_it_used_to_cycle():
+    """Lab notebook A40, "The outlier EM's cycles": a two-state cycle stopped at the iteration cap returned a swap
+    value tens to hundreds of nats too high at isolated amplitudes. A scan in amplitude must be free of such spikes
+    (a point above both neighbours by more than a few nats)."""
+    lnA = np.linspace(-8, -4, 400)[340:]
+    th = np.zeros((lnA.size, 7))
+    th[:, 0], th[:, 1], th[:, 2], th[:, 3], th[:, 4], th[:, 5:] = np.exp(lnA), 0.0163, 0.0163 / 600, 0.9, 1.0, (1.4, 0.8)
+    v = exact.log_likelihood([a_bright_star_with_outliers()], th[None])[0]
+    spike = v[1:-1] - np.maximum(v[:-2], v[2:]) - 0.5 * np.abs(v[:-2] - v[2:])
+    assert spike.max() < 10

@@ -9,14 +9,16 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
 - **Next task:** the main track is the MVP without the network (decided 2026-11-20). The critical path to E7 (the DR4
-  rehearsal) and December 2: **T1.12, the grid pipeline** (not built: the largest piece; V1–V2 on simulated stars), with
+  rehearsal) and December 2: **T1.12, the grid pipeline** (the adaptive grid and the cell evaluator built; option 1 of A40
+  decided 2026-11-22, three of its four fixes in; next the refinement's reach by share of the evidence, then the eight
+  stars again; V1–V2 on simulated stars), with
   **T1.7's thermometer** in a minimal version alongside (inputs staged, the joint fit, a rough selection with margins for
   the December 2 star list); then E7 with the grid (throughput, failures); T1.7's full checks and the simulator's error
   model before the population fit; T1.8 (NUTS on the grids' likelihoods) may follow December 2. Parallel track: study 39 v2
   (`training-curve-v2`) OOM-killed by the in-training probe, fixed 2026-11-21 (the head's sampling compiled), to
   resubmit (training resumes from its checkpoint). Still open in T1.3: the drift's decision (learned from the data or a
   residual nuisance), M10.4h. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28).
-- **Last updated:** 2026-11-21
+- **Last updated:** 2026-11-22
 
 ## Science goal
 
@@ -589,7 +591,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   the grids' likelihoods) → T1.9 (the reader) → T1.10–11 (E7 and DR4, with the grid). The **network is the parallel
   track** (T1.2, T1.3b–f, T1.4 E4, T1.5 E5, study 40): built alongside, and swapped in once E4 and E5 pass, its samples
   replacing a star's grid posterior with nothing above the per-star term changing.
-  - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **G band only for the first run, decided 2026-11-20** (`star_data(..., bands=("G",))`; the three-band run separate, later, possibly a second paper; A36); **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7; **the nested template's shape s a nuisance in each cell, its nodes stored apart, not two classes: decided 2026-11-21**, A36): every star of T1's selection through the
+  - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **G band only for the first run, decided 2026-11-20** (`star_data(..., bands=("G",))`; the three-band run separate, later, possibly a second paper; A36); **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7; **the nested template's shape s a nuisance in each cell, its nodes stored apart, not two classes: decided 2026-11-21**, A36; **after the first run on eight stars (A40: the outlier EM at the prior's amplitude, Gauss–Legendre missing s = 0, three Q nodes, over-refinement), option 1 decided 2026-11-22, fix the grid**: 7 Gauss–Lobatto nodes in s, the outlier EM re-run at Â, 9 nodes in log Q (done 2026-11-22, A40 "Option 1: the fixes"; a cell about 7× dearer), then the refinement's reach and tolerance by each cell's share of the evidence, then the eight stars again and V1): every star of T1's selection through the
     exact likelihood on its grid (the nested template's ν_max and Δν, s, Γ and A integrated in each cell), batched on GPUs
     (`batched_evidence`) and run on CPU nodes at the same time (the mixed CPU+GPU wall-time plan, all hardware busy);
     each star's likelihood over (log ν_max, log Δν) stored compactly (the cells within e^{−10} of its peak); throughput
@@ -1059,6 +1061,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-21 | T1.7: the match's results in A34 (98.7 % matched, median 0.07″; 2MASS complete; W2 saturated for half the giants, more the more luminous) and W2's saturation bias measured (H − W2 at fixed colour and luminosity up by 0.40 mag at W2 3–4.5; figure aj01); A34.7 designs the extinction fitted with T_eff from six bands with a 3D-map prior, (ℓ, τ) with a covariance. Lab notebook A38 (study 43): bands, giant spectra and their molecules, colours and BCs against T_eff, dust, temperature and dust together (nearly degenerate for K giants: A34.7 corrected), saturation. A39: where T1's information comes from | b981123 |
 | 2026-11-21 | Lab notebook A38: why the luminous giants are the cool ones (up the red-giant branch) | 8b76569 |
 | 2026-11-21 | Decided: T1.7's first version uses the 3D map and the six bands G, BP, RP, J, H, K_s; W2 (usable for ~31 % of T1-like giants, mostly distant) validates the map and joins the fit only if the check shows the map biased (A34). PLAN's Status and T1.7 updated with the path to E7 | (this commit) |
+| 2026-11-22 | T1.12 step 2: the cell evaluator (`star_inference.grid_evaluator`). Study 44 and lab notebook A40, the grid from first principles: the integral, nats and the bias, the adaptive grid on a toy, Gauss–Legendre and Laplace, real likelihoods of a weak and a bright star, the first run's failures, what a trained proposal refined by EM would bring, three options | 01f4098 |
+| 2026-11-22 | Decided: T1.12 takes A40's option 1 (fix the grid; the reference for every other option). A prior-fitted network from the catalogue straight to Λ recorded as an option (Open questions). Fixes in the evaluator: 7 Gauss–Lobatto nodes in s (≤ 0.02 nat), the outlier EM re-run at Â (the spikes gone; within 0.04 nat of the exact likelihood), 9 nodes in log Q; a cell about 7× dearer. Found and fixed: the outlier EM's two-state cycles, stopped at the cap, gave the exact likelihood spikes of hundreds of nats (`star_likelihood`: damped when stalled, the lower of the last two states when capped; A40 "The outlier EM's cycles: the fault and the fix", a self-contained section with study 44 `--em-cycle`: the cycle's anatomy, four damping rules compared, the guard; model book B4) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
@@ -1068,6 +1072,9 @@ Ideas not yet scheduled:
 - BP/RP amplitude-ratio consistency as a systematics discriminant.
 - The on-mode criterion (estimate within half a linewidth of a true mode) is written twice, in
   scripts 04 and 06; move it to `validation/recovery_metrics.py` with one signature (M5 or M7).
+- A prior-fitted network (a set transformer) from the catalogue straight to Λ, skipping the per-star integral (raised
+  2026-11-22; lab notebook, Open questions, "A prior-fitted network straight to the population"): validated against
+  the grid and NUTS (T1.12, T1.8) on catalogues of 10³–10⁴ stars, hence the grid first.
 - Composition of scores (after M10.4e): more general than `score_models`' `JointScoreModel` — sums of energies or
   scores, each term with its own noise conditioning, likelihood terms under A21's approximations, guidance.
 

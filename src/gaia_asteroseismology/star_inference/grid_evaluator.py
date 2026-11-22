@@ -10,10 +10,19 @@ parameters are integrated:
   through ``batched_evidence``): the cell stores the estimate Â and its error, so that the population fit can replace
   this interim prior by the amplitude relation (A35);
 * the **linewidth** Γ = ν_c / Q on ``n_q`` Gauss–Legendre nodes Q_k in log₁₀ Q over ``q_range`` (weights v_k, a uniform
-  prior in log Q);
-* the **shape** s on ``n_s`` Gauss–Legendre nodes s_j in [0, 1] (weights w_j, uniform): the nested template's side modes
-  and granulation at 0.7 s and 0.5 s of the central mode. Each node's likelihood (summed over Γ) is kept apart,
+  prior in log Q); nine nodes integrate L(log Q) to 0.02 nat on weak and bright stars, where three erred by 0.5–0.65
+  (A40);
+* the **shape** s on ``n_s`` Gauss–Lobatto nodes s_j in [0, 1] (weights w_j, uniform): the nested template's side modes
+  and granulation at 0.7 s and 0.5 s of the central mode. Lobatto's nodes include the ends, so s = 0 (a single mode)
+  is a node and a star with no side modes is not pushed to two dimensions by the template; seven nodes integrate
+  L(s) to 0.02 nat on stars up to S/N 32, where three erred by up to 0.4 (lab notebook A40). Each node's likelihood (summed over Γ) is kept apart,
   ``log_like_s``, so that a later fit can learn the distribution of s from the same grid (A36, "The template's shape").
+
+**Outliers.** The outlier EM (each epoch's probability of being an outlier, A37) depends on the amplitude: run at the
+prior's centre (1 %), a bright star's mode is partly taken for outliers, and the likelihood spikes from cell to cell
+(32.6 nats of spread where the exact likelihood varies by 1.1, A40). So the EM is re-run at the Laplace estimate Â and
+the Laplace step repeated from there, ``refits`` times (one by default): the outlier probabilities are then those of
+the amplitude the data favour, as in the exact likelihood near its peak.
 
 The star's arrays are packed once; the likelihood of a flat batch of (ν_c, Γ, s, c) is compiled once per noise model,
 outlier switch, padded star shape and padded batch size (a module-level cache, as ``amortized.exact``), so that many
@@ -42,7 +51,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from ..stars.solar_like import large_separation
-from .batched_evidence import _cell, pack, round_up, shape_of
+from .batched_evidence import _loglike, pack, round_up, shape_of
+from .class_evidence import laplace_in_u
 from .signal_models import NestedTemplate
 from .star_likelihood import StarData
 
@@ -57,9 +67,10 @@ class GridPriors:
     mu_u: float = float(np.log(0.01))           # A ≈ 1 % of the flux
     s_u: float = float(np.log(10.0))            # a decade either way
     q_range: tuple = (0.5, 1e4)
-    n_q: int = 5
-    n_s: int = 3
+    n_q: int = 9
+    n_s: int = 7
     newton_steps: int = 6
+    refits: int = 1
 
 
 def gauss_legendre(n: int, lo: float, hi: float):
@@ -68,17 +79,42 @@ def gauss_legendre(n: int, lo: float, hi: float):
     return lo + (hi - lo) * (t + 1) / 2, np.log(w / 2)
 
 
+def gauss_lobatto(n: int, lo: float, hi: float):
+    """Nodes on [lo, hi], both ends included, and log weights summing to one; exact for polynomials of degree 2n − 3."""
+    c = np.zeros(n)
+    c[-1] = 1.0
+    t = np.concatenate([[-1.0], np.sort(np.polynomial.legendre.legroots(np.polynomial.legendre.legder(c)).real), [1.0]])
+    w = 2.0 / (n * (n - 1) * np.polynomial.legendre.legval(t, c) ** 2)
+    return lo + (hi - lo) * (t + 1) / 2, np.log(w / 2)
+
+
 _COMPILED: dict = {}
 
 
-def _compiled(noise, outliers: bool, newton_steps: int, chunk: int):
-    key = (id(noise), outliers, newton_steps, chunk)
+def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int):
+    """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring)."""
+    theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
+    if not outliers:
+        return laplace_in_u(lambda u: _loglike(a, MODEL, theta, jnp.exp(u), None, noise, False).log_likelihood,
+                            mu_u, s_u, newton_steps)
+    u_at, out = mu_u, None
+    for _ in range(refits + 1):
+        fit = _loglike(a, MODEL, theta, jnp.exp(u_at), None, noise, True)
+        gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
+        out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, MODEL, theta, jnp.exp(u), g, noise, True, k)
+                           .log_likelihood, mu_u, s_u, newton_steps, u0=u_at)
+        u_at = jax.lax.stop_gradient(jnp.log(out[1]))
+    return out
+
+
+def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int):
+    key = (id(noise), outliers, newton_steps, refits, chunk)
     if key not in _COMPILED:
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
         def run(a, theta, mu_u, s_u):
-            return jax.lax.map(lambda th: _cell(a, MODEL, th, mu_u, s_u, noise, outliers, newton_steps), theta,
+            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits), theta,
                                batch_size=chunk)
 
         _COMPILED[key] = (noise, jax.jit(run))
@@ -95,7 +131,7 @@ class CellEvaluator:
         self.outliers = star.has_outliers
         lq, self.log_wq = gauss_legendre(priors.n_q, *np.log10(priors.q_range))
         self.q = 10 ** lq
-        self.s, self.log_ws = gauss_legendre(priors.n_s, 0.0, 1.0)
+        self.s, self.log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)
         self.n_evaluations = 0
 
     def likelihoods(self, theta: np.ndarray):
@@ -103,7 +139,7 @@ class CellEvaluator:
         m = theta.shape[0]
         size = next((b for b in BATCH_LADDER if b >= m), round_up(m, BATCH_LADDER[-1]))
         padded = np.concatenate([theta, np.repeat(theta[-1:], size - m, axis=0)]) if size > m else theta
-        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.chunk)
+        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk)
         ll, a_hat, a_sd = run(self.arrays, jnp.asarray(padded), self.priors.mu_u, self.priors.s_u)
         self.n_evaluations += m
         return np.asarray(ll)[:m], np.asarray(a_hat)[:m], np.asarray(a_sd)[:m]

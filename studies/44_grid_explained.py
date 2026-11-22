@@ -17,11 +17,22 @@ the real single-band likelihood of simulated T1 stars, and the first run's failu
              coarse grid's nodes, the truth, and the first run's best cell.
   first run  ``--first-run``: the adaptive grid with the evaluator on eight stars from S/N 0.3 to 30 (hours on a laptop;
              writes data/grid_explained/first_run.json, read by the default run).
+  fixes      ``--fixes``, after option 1 was chosen (2026-11-22): Gauss–Lobatto nodes in s on the eight stars; the
+             evaluator's outlier EM re-run at the amplitude's estimate against the exact likelihood marginalised over
+             ln A; the cost of a cell; the outlier EM's two-state cycle (the exact likelihood's spikes), the iteration
+             before and after damping, and how often the iteration cap is still reached, and with what error.
 
-Figures al01–al07, numbers ``gx``. Usage:
+  em cycle   ``--em-cycle``: the outlier EM's cycle in detail, at one point of the bright star: the Gaussian term and the
+             swap's correction after each iteration, the rows flagged, the change the stopping rule reads; the exact
+             likelihood along ln A before and after the fix; and the iterations to convergence on the eight stars with
+             damping never, always, or once the change shrinks by less than a half or a tenth (the fix).
+
+Figures al01–al08, numbers ``gx``, ``gf`` (the fixes) and ``gc`` (the EM's cycle). Usage:
 
     python studies/44_grid_explained.py              # figures and numbers (minutes)
     python studies/44_grid_explained.py --first-run  # the first run itself (hours)
+    python studies/44_grid_explained.py --fixes      # option 1's checks (tens of minutes)
+    python studies/44_grid_explained.py --em-cycle   # the EM's cycle and the damping rule (tens of minutes)
 """
 from __future__ import annotations
 
@@ -416,6 +427,451 @@ def first_run():
         json.dump(rows, open(OUT / "first_run.json", "w"), indent=1)
 
 
+# ------------------------------------------------------------------ option 1: the fixes
+def gauss_lobatto(n):
+    from gaia_asteroseismology.star_inference.grid_evaluator import gauss_lobatto as gl
+    return gl(n, 0.0, 1.0)
+
+
+def lobatto_errors(stars, ns=(3, 5, 7, 9)):
+    """Error of n-point Lobatto in s (the other parameters true) against dense quadrature, star by star."""
+    s = np.linspace(0, 1, 801)
+    out = np.zeros((len(stars), len(ns)))
+    for i, (_, th, star) in enumerate(stars):
+        ls = exact_at(star, th, shape=s)
+        dense = np.log(np.trapezoid(np.exp(ls - ls.max()), s)) + ls.max()
+        for j, n in enumerate(ns):
+            x, lw = gauss_lobatto(n)
+            out[i, j] = np.logaddexp.reduce(exact_at(star, th, shape=x) + lw) - dense
+    return out
+
+
+def exact_marginal(star, th, nc, cc, lqs, shape):
+    """The exact likelihood (EM at each point) marginalised over ln A under the evaluator's interim prior, at
+    (ν_c, Γ = ν_c/Q, s, c) for each log Q."""
+    from gaia_asteroseismology.amortized.exact import log_likelihood
+    from gaia_asteroseismology.star_inference.grid_evaluator import GridPriors
+    pri = GridPriors()
+    lnA = np.linspace(pri.mu_u - 6 * pri.s_u, pri.mu_u + 6 * pri.s_u, 1500)
+    out = []
+    for lq in lqs:
+        T = np.zeros((lnA.size, 7))
+        T[:, 5:] = th[5:]
+        T[:, 0], T[:, 1], T[:, 2], T[:, 3], T[:, 4] = np.exp(lnA), nc, nc / 10 ** lq, shape, cc
+        g = log_likelihood([star], T[None])[0] - 0.5 * ((lnA - pri.mu_u) / pri.s_u) ** 2 \
+            - np.log(pri.s_u * SQ2PI)
+        out.append(np.log(np.trapezoid(np.exp(g - g.max()), lnA)) + g.max())
+    return np.array(out)
+
+
+def refit_check(stars):
+    """Along log Q at the truth (S/N 8 and 32) and at the first run's best cell (S/N 32): the evaluator without and
+    with the EM re-run at Â, against the exact marginal."""
+    from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
+    from gaia_asteroseismology.stars.solar_like import large_separation
+    rows = {}
+    for name, idx, x in (("mid", 5, None), ("bright", 7, None), ("bright_cell", 7, -1.177)):
+        snr, th, star = stars[idx]
+        nc = th[1] if x is None else 10 ** x
+        cc = (nc / true_orders(th)) / large_separation(nc)
+        q0 = np.log10(th[1] / th[2])
+        lqs = q0 + np.linspace(-0.3, 0.3, 13) if x is None else np.linspace(1.2, 1.6, 13)
+        th4 = np.stack([np.full(lqs.size, nc), nc / 10 ** lqs, np.full(lqs.size, th[3]), np.full(lqs.size, cc)], 1)
+        ex = exact_marginal(star, th, nc, cc, lqs, th[3])
+        ev = {r: CellEvaluator(star, GridPriors(refits=r)).likelihoods(th4)[0] for r in (0, 1)}
+        rows[name] = {"snr": snr, "lq": lqs, "exact": ex, "before": ev[0], "after": ev[1]}
+    return rows
+
+
+def cell_cost(star, th):
+    import time
+
+    from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
+    x = np.log10(th[1]) + np.linspace(-0.05, 0.05, 64)
+    u = np.full(64, np.log10(true_orders(th)))
+    out = {}
+    for name, pr in (("first", GridPriors(n_s=3, n_q=5, refits=0)), ("now", GridPriors())):
+        ev = CellEvaluator(star, pr)
+        ev(x, u)
+        t0 = time.time()
+        ev(x + 1e-4, u)
+        out[name] = (time.time() - t0) / 64
+    return out
+
+
+def em_step(star, th, lq):
+    """One undamped EM iteration at (ln A, γ, κ), the other parameters at the truth but log Q: the Gaussian step's log
+    likelihood, the swap's correction (Eq. a37_emll's sum), the next (γ, κ); and the rows' variances and mask."""
+    import jax
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized.exact import MODEL
+    from gaia_asteroseismology.star_inference import star_likelihood as SL
+    from gaia_asteroseismology.star_inference.batched_evidence import pack, round_up, shape_of
+    from gaia_asteroseismology.star_inference.marginal_likelihood import marginal_loglike
+    from gaia_asteroseismology.star_inference.multiband import MultibandSolver
+    from gaia_asteroseismology.stars.solar_like import large_separation
+    n_, m_, p_ = shape_of(star)
+    a = pack(star, round_up(n_, 16), round_up(m_, 16), max(p_, 1))
+    nc = th[1]
+    v = star.noise.variance(a.base, a.sigma, star.noise.jitter.values[0])
+    dof = jnp.asarray(a.out_dof, float)
+    c = (nc / true_orders(th)) / large_separation(nc)
+
+    @jax.jit
+    def step(ln_amplitude, g, k):
+        kernel = MODEL.kernel((nc, nc / 10 ** lq, th[3], c), jnp.exp(ln_amplitude))
+        u = 1.0 / ((1 - g) / v + g * k / (v + a.out_var))
+        solver = MultibandSolver(kernel, None, a.band, jnp.sqrt(u), jnp.stack([1.0, th[5], th[6]]), transit=a.transit,
+                                 times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
+        res = marginal_loglike(solver, a.y, a.X, a.prior_var, diagonal=True)
+        r, w = SL._loo(res, u, a.row_mask)
+        lm, gn, kn = SL._mixture_terms(r, w, v, a.out_var, a.rate, dof, a.row_mask)
+        corr = SL._msum(lm - SL._log_normal(r, w + jnp.where(a.row_mask, u, 1.0)), a.row_mask)
+        return res.log_likelihood, corr, jnp.where(a.row_mask, gn, 0.0), jnp.where(a.row_mask, kn, 1.0)
+
+    return step, v, np.asarray(a.row_mask)
+
+
+def em_paths(star, th, ln_amplitude, lq, n_iter=40, step=None):
+    """At one point, after each EM iteration, undamped (as before the fix) and with the fix's damping: the log
+    likelihood returned (the Gaussian term plus the swap's correction), the two terms, the rows flagged (γ > ½), each
+    row's γ, and the change max |Δγ|, |Δ(γκ)| that the stopping rule reads."""
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.star_inference import star_likelihood as SL
+    step, v, mask = em_step(star, th, lq) if step is None else step
+
+    def change(g0, k0, g1, k1):
+        return float(jnp.maximum(jnp.max(jnp.abs(g1 - g0)), jnp.max(jnp.abs(g1 * k1 - g0 * k0))))
+
+    paths = {}
+    for damp in (False, True):
+        g, k = jnp.zeros_like(v), jnp.ones_like(v)
+        gp, corr, gn, kn = step(ln_amplitude, g, k)
+        rec = {key: [] for key in ("ll", "gp", "corr", "flagged", "gamma", "change", "damped")}
+        for it in range(1, n_iter + 1):
+            now = change(g, k, gn, kn)
+            rec["ll"].append(float(gp + corr))
+            rec["gp"].append(float(gp))
+            rec["corr"].append(float(corr))
+            rec["gamma"].append(np.asarray(g)[mask])
+            rec["flagged"].append(int((np.asarray(g)[mask] > 0.5).sum()))
+            rec["change"].append(now)
+            gp_next, corr_next, g2, k2 = step(ln_amplitude, gn, kn)
+            half = damp and it >= SL.DAMP_AFTER and change(gn, kn, g2, k2) >= SL.STALL_RATIO * now
+            rec["damped"].append(half)
+            if half:
+                gm = 0.5 * (gn + g2)
+                gk = 0.5 * (gn * kn + g2 * k2)
+                k2 = jnp.where(gm > 0, gk / jnp.where(gm > 0, gm, 1.0), k2)
+                g2 = gm
+            g, k, gn, kn, gp, corr = gn, kn, g2, k2, gp_next, corr_next
+        paths["damped" if damp else "undamped"] = {key: np.array(val) for key, val in rec.items()}
+    return paths
+
+
+def em_scan(star, th, lq, lnas, step):
+    """The exact likelihood along ln A, as before the fix (undamped, stopped at the cap of twenty: the value of the
+    twentieth iteration) and now (``fit_arrays``)."""
+    import jax
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import exact as E
+    from gaia_asteroseismology.star_inference.batched_evidence import pack, round_up, shape_of
+    from gaia_asteroseismology.star_inference.multiband import MultibandSolver
+    from gaia_asteroseismology.star_inference.star_likelihood import fit_arrays
+    from gaia_asteroseismology.stars.solar_like import large_separation
+    step, v, _ = step
+    before = []
+    for lna in lnas:
+        g, k = jnp.zeros_like(v), jnp.ones_like(v)
+        for _ in range(20):
+            gp, corr, g2, k2 = step(lna, g, k)
+            if float(jnp.maximum(jnp.max(jnp.abs(g2 - g)), jnp.max(jnp.abs(g2 * k2 - g * k)))) < 1e-3:
+                break
+            g, k = g2, k2
+        before.append(float(gp + corr))
+    n_, m_, p_ = shape_of(star)
+    a = pack(star, round_up(n_, 16), round_up(m_, 16), max(p_, 1))
+    nc = th[1]
+    c = (nc / true_orders(th)) / large_separation(nc)
+
+    @jax.jit
+    @jax.vmap
+    def now(lna):
+        kernel = E.MODEL.kernel((nc, nc / 10 ** lq, th[3], c), jnp.exp(lna))
+
+        def make(var):
+            return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), jnp.stack([1.0, th[5], th[6]]),
+                                   transit=a.transit, times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
+        return fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None, star.noise,
+                          outliers=True, mask=a.row_mask, out_dof=a.out_dof).log_likelihood
+    return np.array(before), np.asarray(now(jnp.asarray(lnas)))
+
+
+def cap_rate(stars, n=400, seed=1):
+    """Draws near each star's truth and over a broad box: how often the EM still reaches its cap (20), and the
+    capped values' error against 300 iterations."""
+    import jax
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import exact as E
+    from gaia_asteroseismology.star_inference.batched_evidence import pack, round_up, shape_of
+    from gaia_asteroseismology.star_inference.multiband import MultibandSolver
+    from gaia_asteroseismology.star_inference.star_likelihood import fit_arrays
+    rng = np.random.default_rng(seed)
+    out = {k: {"capped": 0, "n": 0, "err": [], "below": []} for k in ("near", "broad")}
+    for _, th, star in stars:
+        n_, m_, p_ = shape_of(star)
+        a = pack(star, round_up(n_, 16), round_up(m_, 16), max(p_, 1))
+
+        def one(t, cap, a=a, star=star):
+            kernel = E.MODEL.kernel((t[1], t[2], t[3], t[4]), t[0])
+            ratio = jnp.stack([jnp.ones_like(t[0]), t[5], t[6]])
+
+            def make(var):
+                return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), ratio, transit=a.transit, times=a.times,
+                                       row_mask=a.row_mask, transit_mask=a.transit_mask)
+            f = fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None, star.noise,
+                           outliers=True, mask=a.row_mask, out_dof=a.out_dof, max_iter=cap)
+            return f.log_likelihood, f.iterations
+
+        short, long = (jax.jit(jax.vmap(lambda t, c=c: one(t, c))) for c in (20, 300))
+        for kind, o in out.items():
+            T = np.tile(th, (n, 1))
+            if kind == "near":
+                T[:, 0] *= np.exp(rng.normal(0, 1, n))
+                T[:, 1] *= np.exp(rng.normal(0, 0.02, n))
+            else:
+                T[:, 0] = np.exp(rng.uniform(np.log(1e-4), np.log(0.3), n))
+                T[:, 1] = np.exp(rng.uniform(np.log(0.005), np.log(0.3), n))
+            T[:, 2] = T[:, 1] / 10 ** rng.uniform(np.log10(0.5), 4, n)
+            T[:, 3] = rng.uniform(0, 1, n)
+            ll, it = (np.asarray(v) for v in short(jnp.asarray(T)))
+            ll2, _ = (np.asarray(v) for v in long(jnp.asarray(T)))
+            c = it >= 20
+            o["capped"] += int(c.sum())
+            o["n"] += n
+            o["err"].extend(ll[c] - ll2[c])
+            o["below"].extend(ll2[c] - ll2.max())
+    return out
+
+
+VARIANTS = {"never": np.inf, "always": 0.0, "half": 0.5, "fix": 0.9}     # STALL_RATIO: damp once the change shrinks less
+
+
+def em_variants(stars, n=200, seed=1):
+    """Iterations to convergence (cap 300) of the exact likelihood's EM at draws near each star's truth and over a broad
+    box (as ``cap_rate``), for damping never (before the fix), always after eight iterations, once the change shrinks by
+    less than half, and by less than a tenth (the fix)."""
+    import jax
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import exact as E
+    from gaia_asteroseismology.star_inference import star_likelihood as SL
+    from gaia_asteroseismology.star_inference.batched_evidence import pack, round_up, shape_of
+    from gaia_asteroseismology.star_inference.multiband import MultibandSolver
+    from gaia_asteroseismology.star_inference.star_likelihood import fit_arrays
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _, th, _ in stars:
+        both = {}
+        for kind in ("near", "broad"):
+            T = np.tile(th, (n, 1))
+            if kind == "near":
+                T[:, 0] *= np.exp(rng.normal(0, 1, n))
+                T[:, 1] *= np.exp(rng.normal(0, 0.02, n))
+            else:
+                T[:, 0] = np.exp(rng.uniform(np.log(1e-4), np.log(0.3), n))
+                T[:, 1] = np.exp(rng.uniform(np.log(0.005), np.log(0.3), n))
+            T[:, 2] = T[:, 1] / 10 ** rng.uniform(np.log10(0.5), 4, n)
+            T[:, 3] = rng.uniform(0, 1, n)
+            both[kind] = T
+        draws.append(both)
+    out, saved = {}, SL.STALL_RATIO
+    try:
+        for name, ratio in VARIANTS.items():
+            SL.STALL_RATIO = ratio                               # read when the EM is traced
+            res = {"near": [], "broad": []}
+            for (_, _, star), both in zip(stars, draws, strict=True):
+                n_, m_, p_ = shape_of(star)
+                a = pack(star, round_up(n_, 16), round_up(m_, 16), max(p_, 1))
+
+                def one(t, a=a, star=star):
+                    kernel = E.MODEL.kernel((t[1], t[2], t[3], t[4]), t[0])
+                    ratio_b = jnp.stack([jnp.ones_like(t[0]), t[5], t[6]])
+
+                    def make(var):
+                        return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), ratio_b, transit=a.transit,
+                                               times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
+                    return fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None,
+                                      star.noise, outliers=True, mask=a.row_mask, out_dof=a.out_dof,
+                                      max_iter=300).iterations
+                run = jax.jit(jax.vmap(one))
+                for kind, T in both.items():
+                    res[kind].extend(np.asarray(run(jnp.asarray(T))).tolist())
+            out[name] = {k: np.array(v) for k, v in res.items()}
+            print(name, {k: (np.median(v), np.mean(v > 20), np.mean(v >= 300)) for k, v in out[name].items()})
+    finally:
+        SL.STALL_RATIO = saved
+    return out
+
+
+def fig_em_cycle(paths, scan, path):
+    import matplotlib.pyplot as plt
+    und, dmp = paths["undamped"], paths["damped"]
+    it = np.arange(1, und["ll"].size + 1)
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+        ax = axes[0, 0]
+        x = scan["lna"] / np.log(10)
+        ax.plot(x, scan["before"], color="#D62728", lw=1.5, label="before")
+        ax.plot(x, scan["now"], color="k", lw=2.5, label="after")
+        ax.axvline(scan["true"] / np.log(10), color="0.5", ls="--", lw=2)
+        ax.axvline(scan["at"] / np.log(10), color="#1F77B4", ls=":", lw=2)
+        ax.set(xlabel=r"$\log_{10}A$", ylabel=r"$\log L$ [nat]", ylim=(-300, 550))
+        ax.set_title("the exact likelihood along the amplitude")
+        ax.legend(frameon=False, loc="upper left")
+        ax = axes[0, 1]
+        ax.plot(it, und["gp"], "o-", color="#1F77B4", lw=1.5, ms=4, label="Gaussian term")
+        ax.plot(it, und["corr"], "s-", color="#FF7F0E", lw=1.5, ms=4, label="swap's correction")
+        ax.plot(it, und["ll"], "-", color="#D62728", lw=2.5, label="sum (returned)")
+        ax.axvline(20, color="0.5", ls=":", lw=2)
+        ax.set(xlabel="EM iteration", ylabel="[nat]", ylim=(-1500, 2000))
+        ax.set_title(r"undamped, at the dotted $A$: the two terms")
+        ax.legend(frameon=False, loc="upper left", fontsize=12)
+        ax = axes[1, 0]
+        ax.plot(it, und["flagged"], "o-", color="#D62728", lw=1.5, ms=4, label="undamped")
+        ax.plot(it, dmp["flagged"], "s-", color="k", lw=2, ms=4, label="damped when stalled")
+        ax.set(xlabel="EM iteration", ylabel=r"rows with $\gamma_j>\frac12$")
+        ax.set_title(f"of {und['gamma'].shape[1]} rows")
+        ax.legend(frameon=False, loc="lower right")
+        ax = axes[1, 1]
+        ax.semilogy(it, und["change"], "o-", color="#D62728", lw=1.5, ms=4, label="undamped")
+        ax.semilogy(it, np.maximum(dmp["change"], 1e-12), "s-", color="k", lw=2, ms=4, label="damped when stalled")
+        ax.axhline(1e-3, color="0.5", ls=":", lw=2)
+        ax.text(1, 1.4e-3, "tolerance", color="0.4")
+        ax.set(xlabel="EM iteration", ylabel="change per iteration", ylim=(1e-6, 3))
+        ax.set_title(r"max $|\Delta\gamma|$, $|\Delta(\gamma\kappa)|$")
+        ax.legend(frameon=False, loc="lower left")
+        fig.tight_layout()
+        fig.savefig(path)
+        plt.close(fig)
+
+
+def em_cycle():
+    """The cycle at one point of the bright star (its anatomy), the likelihood along ln A before and after, and the
+    damping rule's variants on the eight stars."""
+    support.apply_style()
+    stars = stars8()
+    snr, th, star = stars[7]
+    lq = np.log10(th[1] / th[2]) + 0.3
+    at = -5.75723077
+    step = em_step(star, th, lq)
+    paths = em_paths(star, th, at, lq, n_iter=40, step=step)
+    lnas = np.sort(np.append(np.linspace(np.log(th[0]) - 6.0, np.log(th[0]) + 1.0, 350), at))
+    before, now = em_scan(star, th, lq, lnas, step)
+    scan = {"lna": lnas, "before": before, "now": now, "true": np.log(th[0]), "at": at}
+    fig_em_cycle(paths, scan, support.FIGURES / "al08_em_cycle.pdf")
+    cache = OUT / "em_variants.json"                                        # minutes: kept between runs
+    if cache.exists():
+        var = {k: {kk: np.array(vv) for kk, vv in d.items()} for k, d in json.loads(cache.read_text()).items()}
+    else:
+        var = em_variants(stars)
+        cache.write_text(json.dumps({k: {kk: vv.tolist() for kk, vv in d.items()} for k, d in var.items()}))
+    und, dmp = paths["undamped"], paths["damped"]
+    g = und["gamma"]
+    flips = np.abs(np.diff(g[19:22], axis=0)).min(axis=0) > 0.5            # rows that flip at both steps 20→21→22
+    hi, lo = (19, 20) if und["ll"][19] > und["ll"][20] else (20, 19)
+    conv = int(np.argmax(dmp["change"] < 1e-3)) + 1
+    f = lambda v, d=0: f"{v:.{d}f}"                                       # noqa: E731
+    spikes = before - now
+    numbers = {
+        "gcAmpRatio": f(th[0] / np.exp(at)), "gcRows": str(g.shape[1]),
+        "gcFlaggedMin": str(int(und["flagged"][10:].min())), "gcFlaggedMax": str(int(und["flagged"][10:].max())),
+        "gcFlips": str(int(flips.sum())),
+        "gcGaussHigh": f(und["gp"][hi]), "gcCorrHigh": f(und["corr"][hi]), "gcSumHigh": f(und["ll"][hi]),
+        "gcGaussLow": f(und["gp"][lo]), "gcCorrLow": f(und["corr"][lo]), "gcSumLow": f(und["ll"][lo]),
+        "gcConverged": f(dmp["ll"][-1]), "gcDampedIters": str(conv),
+        "gcFirstDamped": str(int(np.argmax(dmp["damped"])) + 1),
+        "gcScanSpikes": str(int((spikes > 20).sum())), "gcScanSpikeMax": f(spikes.max()),
+        "gcScanPoints": str(lnas.size),
+    }
+    for name in VARIANTS:
+        for kind in ("near", "broad"):
+            v = var[name][kind]
+            tag = name.capitalize() + kind.capitalize()
+            numbers[f"gcMedian{tag}"] = f(np.median(v))
+            numbers[f"gcCapped{tag}"] = f(100 * np.mean(v > 20), 1)
+            numbers[f"gcNever{tag}"] = f(100 * np.mean(v >= 300), 1)
+    numbers["gcDraws"] = str(var["fix"]["near"].size)
+    support.replace_numbers("gc", numbers)
+    print("\n".join(f"{k} = {v}" for k, v in numbers.items()))
+
+
+def fig_fixes(paths, refit, path):
+    import matplotlib.pyplot as plt
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 3, figsize=(19, 5.2))
+        ax = axes[0]
+        it = np.arange(1, paths["undamped"]["ll"].size + 1)
+        ax.plot(it, paths["undamped"]["ll"], "o-", color="#D62728", lw=1.5, ms=4, label="before: undamped")
+        ax.plot(it, paths["damped"]["ll"], "s-", color="k", lw=2, ms=4, label="after: damped when stalled")
+        ax.axvline(20, color="0.5", ls=":", lw=2)
+        ax.text(20.5, 0.95, "cap", transform=ax.get_xaxis_transform(), color="0.4")
+        ax.set(xlabel="EM iteration", ylabel=r"$\log L$ returned [nat]", ylim=(-300, 550))
+        ax.set_title(r"outlier EM, $A$ thirty times too small")
+        ax.legend(frameon=False, loc="upper left")
+        for ax, key, title in ((axes[1], "mid", "S/N 8 star, at the truth"),
+                               (axes[2], "bright_cell", "S/N 32 star, first run's best cell")):
+            r = refit[key]
+            ax.plot(r["lq"], r["exact"], color="k", lw=2.5, label="exact (EM at each point)")
+            ax.plot(r["lq"], r["before"], "o--", color="#D62728", lw=1.5, ms=5, label="EM at the prior's $A$")
+            ax.plot(r["lq"], r["after"], "s", color="#2CA02C", ms=6, label=r"EM re-run at $\hat A$")
+            ax.set(xlabel=r"$\log_{10}Q$", ylabel=r"$\log L$ [nat]")
+            ax.set_title(title)
+            ax.legend(frameon=False, loc="lower left", fontsize=12)
+        fig.tight_layout()
+        fig.savefig(path)
+        plt.close(fig)
+
+
+def fixes():
+    support.apply_style()
+    stars = stars8()
+    lob = lobatto_errors(stars)
+    refit = refit_check(stars)
+    cost = cell_cost(stars[7][2], stars[7][1])
+    snr, th, star = stars[7]
+    paths = em_paths(star, th, -5.75723077, np.log10(th[1] / th[2]) + 0.3)
+    caps = cap_rate(stars)
+    fig_fixes(paths, refit, support.FIGURES / "al07_fixes.pdf")
+    f = lambda v, d=2: f"{v:.{d}f}"                                       # noqa: E731
+    err = {k: np.abs(r["after"] - r["exact"]).max() for k, r in refit.items()}
+    near, broad = caps["near"], caps["broad"]
+    allerr = np.array(near["err"] + broad["err"])
+    allbelow = np.array(near["below"] + broad["below"])
+    numbers = {
+        "gfLobattoThreeMax": f(np.abs(lob[:, 0]).max()), "gfLobattoFiveMax": f(np.abs(lob[:, 1]).max()),
+        "gfLobattoSevenMax": f(np.abs(lob[:, 2]).max()), "gfLobattoNineMax": f(np.abs(lob[:, 3]).max(), 3),
+        "gfMidSpreadBefore": f(np.ptp(refit["mid"]["before"]), 0), "gfMidSpreadAfter": f(np.ptp(refit["mid"]["after"])),
+        "gfMidSpreadExact": f(np.ptp(refit["mid"]["exact"])), "gfMidErrAfter": f(err["mid"]),
+        "gfBrightErrAfter": f(err["bright"]), "gfBrightCellErrAfter": f(err["bright_cell"]),
+        "gfBrightCellSpreadBefore": f(np.ptp(refit["bright_cell"]["before"]), 0),
+        "gfBrightCellSpreadExact": f(np.ptp(refit["bright_cell"]["exact"]), 1),
+        "gfCostFirst": f(cost["first"] * 1e3, 0), "gfCostNow": f(cost["now"] * 1e3, 0),
+        "gfCostRatio": f(cost["now"] / cost["first"], 1),
+        "gfCycleSpikeMax": f(paths["undamped"]["ll"][5:].max(), 0),
+        "gfCycleConverged": f(paths["damped"]["ll"][-1], 0),
+        "gfCapNear": f(100 * near["capped"] / near["n"], 1), "gfCapBroad": f(100 * broad["capped"] / broad["n"], 1),
+        "gfCapTooHighMax": f(allerr.max(), 1), "gfCapErrMax": f(np.abs(allerr).max(), 0),
+        "gfCapWithinTwenty": str(int((allbelow > -20).sum())),
+    }
+    support.replace_numbers("gf", numbers)
+    print("\n".join(f"{k} = {v}" for k, v in numbers.items()))
+
+
 # ------------------------------------------------------------------ main
 def main():
     support.apply_style()
@@ -463,5 +919,9 @@ def main():
 if __name__ == "__main__":
     if "--first-run" in sys.argv[1:]:
         first_run()
+    elif "--fixes" in sys.argv[1:]:
+        fixes()
+    elif "--em-cycle" in sys.argv[1:]:
+        em_cycle()
     else:
         main()

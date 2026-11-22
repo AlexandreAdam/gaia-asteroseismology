@@ -61,9 +61,9 @@ from .star_likelihood import StarData, fit_noise
 LOG_2PI = float(np.log(2 * np.pi))
 
 
-def laplace_in_u(loglike, mu_u, s_u, newton_steps: int):
+def laplace_in_u(loglike, mu_u, s_u, newton_steps: int, u0=None):
     """(log L, û, 1/√H) of g(u) = loglike(u) + log N(u; μ_u, s_u²) by Laplace (module docstring): Newton steps from
-    the prior's centre, each clipped to ±1, with g' and g'' by forward-mode derivatives."""
+    ``u0`` (the prior's centre by default), each clipped to ±1, with g' and g'' by forward-mode derivatives."""
     def g(u):
         return loglike(u) - 0.5 * ((u - mu_u) / s_u) ** 2 - jnp.log(s_u) - 0.5 * LOG_2PI
 
@@ -79,7 +79,7 @@ def laplace_in_u(loglike, mu_u, s_u, newton_steps: int):
         grad, curv = d1d2(u)
         return u + jnp.clip(grad / jnp.maximum(-curv, h_min), -1.0, 1.0)
 
-    u = jax.lax.fori_loop(0, newton_steps, newton, jnp.asarray(mu_u, float))
+    u = jax.lax.fori_loop(0, newton_steps, newton, jnp.asarray(mu_u if u0 is None else u0, float))
     H = jnp.maximum(-d1d2(u)[1], h_min)
     return g(u) + 0.5 * (LOG_2PI - jnp.log(H)), jnp.exp(u), 1.0 / jnp.sqrt(H)
 

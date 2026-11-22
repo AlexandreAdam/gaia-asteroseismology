@@ -258,3 +258,255 @@ Three ways forward, to be decided:
 \item \textbf{Importance sampling everywhere}: the network's proposal refined by EM as the per-star engine, the fixed grid as
   its reference on a subsample.
 \end{enumerate}
+
+\paragraph{Decided 2026-11-22: option 1.} The grid comes first because it validates every other option, including one
+raised the same day: a prior-fitted network that reads the whole catalogue and returns the population's posterior,
+skipping the per-star integral (Chapter~\ref{ch:a16_open}, Section~\ref{sec:a16_pfn}). Section~\ref{sec:a40_fixes} records
+the fixes.
+
+\section{Option 1: the fixes}\label{sec:a40_fixes}
+\emph{2026-11-22} (study 44, \code{--fixes}). Three of the four fixes are in the evaluator, each checked against the exact
+likelihood on the first run's stars; the fourth, the refinement's reach, is next. Checking the second turned up a fault
+in the exact likelihood itself.
+
+\paragraph{Nodes in $s$: Gauss--Lobatto, seven.} Over the eight stars, with the other parameters true, $n$-point Lobatto
+rules err at most by \gfLobattoThreeMax\ ($n=3$), \gfLobattoFiveMax\ (5), \gfLobattoSevenMax\ (7) and \gfLobattoNineMax\,nat
+(9). Seven nodes, $s=0$ among them: the single-mode template is evaluated, so a star without side modes is no longer
+pushed to two dimensions by the template.
+
+\paragraph{The outlier EM, re-run at $\hat A$.} After the Laplace step, the EM is run again at the amplitude it found and the
+Laplace step repeated from there; a second re-run changes nothing. Figure~\ref{fig:a40_fixes} (middle, right) compares the
+evaluator with the exact likelihood marginalised over $\ln A$ under the same interim prior. For the S/N\,8 star at its
+true parameters, the evaluator's spread along $\log Q$ falls from \gfMidSpreadBefore\ to \gfMidSpreadAfter\,nats, the exact
+likelihood's being \gfMidSpreadExact, and its largest error is \gfMidErrAfter\,nat. For the bright star at the first run's
+best cell, the spread falls from \gfBrightCellSpreadBefore\ to the exact \gfBrightCellSpreadExact, the largest error
+\gfBrightCellErrAfter; at its true parameters, \gfBrightErrAfter. The spikes that misled the first run are gone.
+
+\paragraph{Nodes in $\log Q$: nine.} From Section~\ref{sec:a40_nuisances}: nine nodes err by \gxQNineWeak\ and
+\gxQNineBright\,nat.
+
+\paragraph{The cost.} Seven nodes in $s$ times nine in $Q$, each with two EM fits, against three times five with one: a cell
+now takes \gfCostNow\,ms on the laptop, against \gfCostFirst\,ms in the first run (\gfCostRatio\ times more). At the first
+run's cell counts that is hours per star, so the fourth fix, fewer cells, is now the main lever; Laplace in $\log Q$
+instead of nine nodes is the next.
+
+\paragraph{The outlier EM's cycles.} The reference above first showed isolated spikes, hundreds of nats high, in the exact
+likelihood itself: the outlier EM, caught in a two-state cycle, stopped at its cap in the wrong state
+(Figure~\ref{fig:a40_fixes}, left). Section~\ref{sec:a40_em_cycles} explains the fault and the fix in full.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al07_fixes.pdf}
+\caption{Left: the log likelihood the outlier EM returns after each iteration, at an amplitude thirty times below the bright
+star's, undamped (before) and damped once stalled (after); dotted, the cap. Middle and right: along $\log_{10}Q$, the
+evaluator with the EM at the prior's amplitude and re-run at $\hat A$, against the exact likelihood marginalised over
+$\ln A$.}
+\label{fig:a40_fixes}
+\end{figure}
+
+
+\section{The outlier EM's cycles: the fault and the fix}\label{sec:a40_em_cycles}
+\emph{2026-11-22} (study 44, \code{--em-cycle}). Checking the evaluator's re-run at $\hat A$ against the exact likelihood
+(Section~\ref{sec:a40_fixes}) turned up a fault in the exact likelihood itself, the one every likelihood in the project
+goes through. This section explains it from the start: what was seen, the algorithm involved, why it failed, the fix,
+and what it leaves.
+
+\subsection{What was seen}
+The exact likelihood of the bright star (S/N\,\gxBrightSnr), along its amplitude $A$ with the other parameters at the
+truth but $\log_{10}Q$ raised by 0.3, should be smooth: a peak near the true amplitude and, far below it, a slow decline.
+It is not (Figure~\ref{fig:a40_em_cycle}, top left, red). At single amplitudes, thirty to two hundred times below the
+star's, it jumps by hundreds of nats above its neighbours, higher even than the star's peak, and falls back at the next
+point. Over the \gcScanPoints\ amplitudes of the scan, \gcScanSpikes\ points stand more than twenty nats above the
+corrected curve, the highest by \gcScanSpikeMax. A value above the peak, at an amplitude the data plainly exclude, cannot
+be right. Any sampler or grid that meets such a point is drawn to it; the first run's references had been carrying them.
+
+\subsection{The outlier EM, in brief}
+Chapter~\ref{ch:a37_outlier_em} (Section~\ref{sec:a37_em}) explains the outlier model; what follows is what this section
+needs. Each of the star's $n$ rows $y_j$ (here $n=\gcRows$) is the signal plus noise. With probability $1-\varepsilon_j$
+the noise is Gaussian, of variance $v_j$ (an \emph{inlier}); with probability $\varepsilon_j$ it is a broad Cauchy of scale
+$\sqrt{v_j+o_j^2}$ (an \emph{outlier}). The signal is a Gaussian process with covariance $K$, which couples the rows, so the
+exact likelihood is a sum over all $2^n$ ways of labelling the rows. The EM replaces that sum by Gaussian computations.
+Each row carries an \emph{effective variance} $u_j$, the variance of a Gaussian standing in for its mixture. Starting from
+$u_j=v_j$ (every row an inlier), it repeats three steps.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Gaussian step.} With $S(u)=K+{\rm diag}(u)+X\Lambda X^{\sf T}$, it predicts each row from all the others. This
+  gives the leave-one-out residual $r_j=[S^{-1}y]_j/[S^{-1}]_{jj}$, of variance $1/[S^{-1}]_{jj}=w_j+u_j$, where $w_j$ is the
+  uncertainty of the prediction.
+\item \textbf{E-step.} It computes each row's probability of being an outlier, $\gamma_j$: the outlier's density at $r_j$
+  against the inlier's, weighted by $\varepsilon_j$. It also computes the Cauchy's precision weight $\kappa_j$, near one
+  for a modest residual and near zero for a far one.
+\item \textbf{M-step.} It sets each row's precision to its expected value,
+  \begin{equation}
+  \frac1{u_j}=\frac{1-\gamma_j}{v_j}+\frac{\gamma_j\kappa_j}{v_j+o_j^2}.
+  \label{eq:a40_mstep}
+  \end{equation}
+  A clear inlier keeps $u_j\approx v_j$; a clear outlier gets a huge $u_j$, so that it stops pulling the signal.
+\end{enumerate}
+The iteration stops when no $\gamma_j$ and no $\gamma_j\kappa_j$ moves by more than $10^{-3}$ in a step, or after twenty
+iterations (the cap). It then returns
+\begin{equation}
+\log p(y)\approx\underbrace{\log\mathcal N\bigl(y;0,S(u)\bigr)}_{\text{Gaussian term}}
++\underbrace{\sum_j\Bigl[\log{\rm mix}_j(r_j)-\log\mathcal N(r_j;0,w_j+u_j)\Bigr]}_{\text{swap's correction}},
+\label{eq:a40_swap}
+\end{equation}
+where ${\rm mix}_j$ is the row's mixture density, $(1-\varepsilon_j)\mathcal N(r_j;0,w_j+v_j)+\varepsilon_j\,t_1(r_j;0,w_j+v_j+o_j^2)$.
+
+\subsection{Why the swap holds only at the fixed point}
+For one row the swap is exact. Any Gaussian density splits into the density of the other rows times row $j$'s
+conditional density given them:
+\[
+\log\mathcal N\bigl(y;0,S\bigr)=\log\mathcal N\bigl(y_{-j};0,S_{-j}\bigr)+\log\mathcal N\bigl(r_j;0,w_j+u_j\bigr).
+\]
+So taking away row $j$'s Gaussian factor and putting in its mixture factor gives the likelihood of a model in which row
+$j$ alone is a mixture and the others are Gaussians of variance $u$. Eq.~\eqref{eq:a40_swap} does this for every row at
+once. Each row's factor is then conditioned on the others' Gaussian stand-ins, not on their mixtures, and the leave-one-out
+factors do not add up to the joint density. The approximation is good when two conditions hold.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Each row's stand-in matches its residual: an inlier's $u_j$ near $v_j$, an outlier's huge, so that its Gaussian
+  factor is flat and it barely constrains the others.
+\item No row is predicted mainly from rows whose stand-ins are wrong.
+\end{itemize}
+The EM's fixed point is where the first condition holds: there, every $u_j$ was computed from the $\gamma_j$ that its own
+$r_j$ implies. Study 31 measured the error at the fixed point near the signal against the exact sum over labellings: within
+hundredths of a nat. Away from the fixed point nothing protects Eq.~\eqref{eq:a40_swap}. Suppose a row lies thirty
+standard deviations from its prediction but has the stand-in of an inlier ($u_j\approx v_j$). Its Gaussian factor charges
+it $\sim30^2/2=450$ nats, and the correction refunds that charge in full; but the Gaussian term, in which the row also bent
+the others' predictions, did not lose the same amount. Each such row's refund need not match what it cost, and the errors
+add up.
+
+\subsection{Anatomy of the cycle}
+Figure~\ref{fig:a40_em_cycle} follows the iteration at one point: the bright star with its amplitude \gcAmpRatio\ times
+too small (dotted line, top left).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Most rows are outliers.} With so little signal variance, the Gaussian process predicts almost nothing, and
+  every row that varies with the star is far from its prediction. After the first step about two thirds of the
+  \gcRows\ rows have $\gamma_j>\frac12$ (bottom left).
+\item \textbf{A few rows never settle.} From the tenth to the thirtieth iteration, the number flagged alternates between
+  \gcFlaggedMin\ and \gcFlaggedMax, and \gcFlips\ rows flip at every step, between $\gamma_j\approx0$ and $\gamma_j\approx1$.
+  The change the stopping rule reads stays near its largest possible value (bottom right, red). The iteration is not slowly
+  converging but cycling, and after forty iterations it still has not stopped.
+\item \textbf{The two states differ by hundreds of nats.} In the state with those rows marked as outliers, the Gaussian
+  term is \gcGaussLow\ and the correction \gcCorrLow: the sum, \gcSumLow, is close to where the iteration settles once
+  fixed (\gcConverged). In the other state the rows are inliers; the Gaussian term collapses to \gcGaussHigh, because
+  rows far from the signal are now charged as Gaussians, and the correction refunds \gcCorrHigh. The sum is \gcSumHigh:
+  the overshoot of the previous subsection, for a handful of rows at once (top right).
+\end{itemize}
+The returned value is the sum at the state the iteration stopped in. Stopped by the cap at twenty, it was the low state
+or the high state depending only on the parity of the cycle at that amplitude, hence isolated spikes along $A$.
+
+Why does a cycle form? All rows are updated at once, each from the others' previous state. Two rows that predict each
+other (close in time, the signal coupling them) can respond in opposition: if row $a$ is an outlier, row $b$'s prediction
+ignores it and $b$ looks like an inlier; if $b$ is an inlier, it drags $a$'s prediction, and so on (a plausible picture, not traced row by row). The general picture is
+that of any fixed-point iteration $z\leftarrow F(z)$, here with $z=(\gamma_j,\gamma_j\kappa_j)_j$. Near a fixed point $z^*$
+the error is multiplied at each step by the Jacobian of $F$. If an eigenvalue $\lambda$ is near $-1$ the error flips sign
+at every step and does not shrink; if $\lambda<-1$ it grows until the nonlinearity (each $\gamma_j$ stuck at 0 or 1) holds
+it, on a two-state cycle. Near the signal, few rows are flagged, the residuals are decisive, the map contracts and the
+EM converges in a few steps (Chapter~\ref{ch:a37_outlier_em}). Far below it, many rows sit close to the boundary between
+the two labels, and the map can overshoot.
+
+\subsection{The fix: damping once stalled}
+Replace the update by a half step,
+\begin{equation}
+z\leftarrow\tfrac12\bigl(z+F(z)\bigr).
+\label{eq:a40_damp}
+\end{equation}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{It keeps the answer.} $z=\frac12(z+F(z))$ exactly when $z=F(z)$: the damped map has the same fixed points,
+  so where the EM converged before it converges to the same value.
+\item \textbf{It kills the oscillation.} Near a fixed point the damped map's eigenvalues are $(1+\lambda)/2$. The
+  troublesome $\lambda=-1$ becomes $0$, and every $\lambda$ in $(-3,1)$ is brought inside $(-1,1)$: an oscillation is
+  replaced by convergence. A flip from $\gamma_j=0$ to $1$ becomes a move to $\frac12$, from which the next E-step decides.
+\item \textbf{But it slows a monotone convergence.} A positive $\lambda=0.5$ becomes $0.75$, so the error shrinks more
+  slowly; and an iteration that converges in a few undamped steps needs no help. So the half step is taken only when the
+  iteration has \emph{stalled}: after the first eight iterations (\code{DAMP\_AFTER}; the first steps from $\gamma=0$
+  move many rows at once, which is not a cycle), and only when the change has shrunk by less than a tenth in one step
+  (\code{STALL\_RATIO}~=~0.9, a ratio of successive changes that only a cycle or a very slow convergence reaches).
+\item \textbf{In which variables.} The half step averages $\gamma_j$ and $\gamma_j\kappa_j$, the two quantities on which
+  Eq.~\eqref{eq:a40_mstep} depends linearly: the damped state's precision $1/u_j$ is exactly the average of the two
+  states' precisions, and $\kappa_j$ is recovered as the ratio.
+\end{itemize}
+At the point of Figure~\ref{fig:a40_em_cycle} the first half step is taken at iteration \gcFirstDamped; the number of
+flagged rows then settles (bottom left, black), the change falls geometrically (bottom right) and the tolerance is met
+at iteration \gcDampedIters, at \gcConverged\ nats.
+
+How the rule was chosen. Table~\ref{tab:a40_damping} runs the exact likelihood on \gcDraws\ draws near the eight stars'
+truth (amplitude within a factor $e$, $\nu_c$ within 2\,\%) and \gcDraws\ over a broad box (amplitude from $10^{-4}$ to 0.3,
+$\nu_c$ over the T1 range), $Q$ and $s$ drawn from their priors, with a cap of 300 to see where each iteration would stop.
+Without damping, \gcNeverNeverNear\,\% of the draws near the truth and \gcNeverNeverBroad\,\% over the box never
+converge: what reaches the cap is mostly cycles, not slow convergence. Every damping rule makes all of them converge
+within 300 iterations. They differ in what they cost the iterations that were converging anyway, since a half step
+slows those down. Damping at every step after the eighth sends the most past twenty (\gcCappedAlwaysNear\,\% near the
+truth and \gcCappedAlwaysBroad\,\% over the box, against \gcCappedNeverNear\,\% and \gcCappedNeverBroad\,\% undamped).
+Damping once the change shrinks by less than a half is almost as bad. Damping only once it shrinks by less than a tenth,
+the rule adopted, slows the fewest (\gcCappedFixNear\,\% and \gcCappedFixBroad\,\%). The median is the same under all
+four rules, \gcMedianFixNear\ iterations near the truth and \gcMedianFixBroad\ over the box: most fits stop long before
+the eighth iteration, the first at which damping can start. The few points per hundred still past twenty are what the
+guard is for.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{near the truth} & \multicolumn{3}{c}{broad box} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+half step & median & $>20$ & never & median & $>20$ & never \\
+\midrule
+never (before) & \gcMedianNeverNear & \gcCappedNeverNear\,\% & \gcNeverNeverNear\,\% & \gcMedianNeverBroad & \gcCappedNeverBroad\,\% & \gcNeverNeverBroad\,\% \\
+always, after 8 & \gcMedianAlwaysNear & \gcCappedAlwaysNear\,\% & \gcNeverAlwaysNear\,\% & \gcMedianAlwaysBroad & \gcCappedAlwaysBroad\,\% & \gcNeverAlwaysBroad\,\% \\
+shrink $<\frac12$ & \gcMedianHalfNear & \gcCappedHalfNear\,\% & \gcNeverHalfNear\,\% & \gcMedianHalfBroad & \gcCappedHalfBroad\,\% & \gcNeverHalfBroad\,\% \\
+shrink $<\frac1{10}$ (the fix) & \gcMedianFixNear & \gcCappedFixNear\,\% & \gcNeverFixNear\,\% & \gcMedianFixBroad & \gcCappedFixBroad\,\% & \gcNeverFixBroad\,\% \\
+\bottomrule
+\end{tabular}
+\caption{The outlier EM's iterations to convergence (tolerance $10^{-3}$) under four damping rules, on \gcDraws\ draws
+near the eight stars' truth and \gcDraws\ over a broad box: the median, the share that would pass the cap of twenty, and
+the share still unconverged after 300.}
+\label{tab:a40_damping}
+\end{table}
+
+\subsection{The guard at the cap}
+Damping does not make every iteration converge within twenty steps. When the cap is still reached, the iteration is in
+one of two neighbouring states, and the swap is evaluated at both and the lower value returned. The reason is the
+asymmetry of the previous subsections: in the cycle the error is an overshoot, a refund larger than the charge, never an
+undershoot of the same size, so the lower state is the closer one. Over the draws of Section~\ref{sec:a40_fixes} (cap
+twenty against three hundred), the capped values are never more than \gfCapTooHighMax\,nats too high, and up to
+\gfCapErrMax\ too low. None of the capped draws lies within twenty nats of its star's best value
+(\gfCapWithinTwenty\ of them), so a value that is too low there takes away no posterior mass. The guard costs one
+extra Gaussian step per fit. Under JAX's batching the condition becomes a select, so this step is paid at every point,
+not only at capped ones. Near the truth, where a fit takes a median of \gcMedianFixNear\ iterations (three Gaussian
+steps with the final swap), that is a third more. The step is avoidable: the loop already computes the Gaussian step at
+both final states, so their swapped values could be carried through the loop instead of recomputed (and the final
+swap's own step with them). This is left for when the cost matters.
+
+\subsection{What it leaves}
+After the fix the scan has no spikes above its neighbours (Figure~\ref{fig:a40_em_cycle}, top left, black). Far below the
+truth the curve still has jumps of some tens of nats. There, many rows sit near the boundary between labels, and the EM
+has more than one fixed point; as $A$ changes it moves from one to another, and Eq.~\eqref{eq:a40_swap}'s approximation
+differs between them. This is the approximation of Chapter~\ref{ch:a37_outlier_em} far from the signal, some three hundred nats
+below the peak, where there is no posterior mass. Near the signal, where the posterior is, the EM still
+converges in a few steps and the damping is never triggered.
+
+\subsection{Where it lives}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{star\_inference/\allowbreak{}star\_likelihood.py}, \code{\_fit\_one}: \code{DAMP\_AFTER} (eight) and
+  \code{STALL\_RATIO} (0.9) at the top of the module; \code{iterate} takes the half step when stalled, \code{damped}
+  averages $(\gamma,\gamma\kappa)$, and the guard after the loop evaluates \code{swap} at the last two states when the cap
+  was reached. Every likelihood in the project passes through it (Chapter~\ref{ch:a37_outlier_em}, ``Where it lives'').
+\item \code{tests/\allowbreak{}test\_exact\_likelihood.py},
+  \code{test\_the\_outlier\_em\_does\_not\_spike\_where\_it\_used\_to\_cycle}: a synthetic bright star with outliers,
+  scanned in amplitude over sixty points six to eleven times below its own; no point may stand more than ten nats
+  above its neighbours (beyond their own difference). The old iteration failed it by sixty nats.
+\item \code{studies/\allowbreak{}44\_grid\_explained.py --em-cycle}: Figure~\ref{fig:a40_em_cycle} and
+  Table~\ref{tab:a40_damping}; \code{--fixes}: the cap's rate and errors.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al08_em_cycle.pdf}
+\caption{The outlier EM's cycle, on the bright star with $\log_{10}Q$ 0.3 above the truth. Top left: the exact
+likelihood along the amplitude, before the fix (undamped, stopped at the cap) and after; dashed, the true amplitude;
+dotted, the amplitude of the other panels. Top right: the two terms of Eq.~\eqref{eq:a40_swap} and their sum after each
+undamped iteration; dotted, the cap. Bottom left: rows flagged as outliers ($\gamma_j>\frac12$) after each iteration,
+undamped and damped once stalled. Bottom right: the change per iteration that the stopping rule reads, against the
+tolerance.}
+\label{fig:a40_em_cycle}
+\end{figure}

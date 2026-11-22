@@ -347,6 +347,40 @@ quantity with a large, star-dependent error, like $L$ and $T_{\rm eff}$, it woul
 \paragraph{What would settle it.} The size of the metallicity term in the relations at T1's luminosities (the
 literature, and E6 with a metallicity covariate), and the precision of Gaia's metallicities for T1's stars.
 
+\section{A prior-fitted network straight to the population}\label{sec:a16_pfn}
+\emph{Raised 2026-11-22,} after Chapter~\ref{ch:a40_grid}. The far end of Section~\ref{sec:a16_amortize_all}: skip the
+per-star integral $I_i(\Lambda)$ altogether. A permutation-invariant network (a set transformer, or a per-star encoder
+with pooled attention) reads every star's light curve and returns $p(\Lambda\mid\text{catalogue})$ directly, trained on
+simulated catalogues with $\Lambda$ drawn from a hyperprior: a prior-fitted network. Its appeal: no nuisance quadrature,
+no cells, no aliases to find, and the network learns whatever summary of each star the population needs, trained
+end to end on the quantity we report. The grid (T1.12) is what makes it testable: an exact reference on the same
+simulated and real stars.
+
+\paragraph{What it must answer.}
+\begin{itemize}
+\item \emph{Scale.} Attention over $N\sim10^5$--$10^6$ stars is out of reach; in practice a per-star encoder, a pooled
+  summary (with inducing points or a mean, and $\log N$), and a head. A pooled mean is a learned sum of per-star
+  summaries, so the argument of Chapter~\ref{ch:a40_grid} returns: a per-star error that is systematic (from the
+  simulator's mismatch with the data, not from the network's noise) adds coherently, and must stay below about
+  $10^{-3}$ of the statistical error per star.
+\item \emph{Training at the right $N$.} The posterior's width falls as $1/\sqrt N$; catalogues of $10^6$ stars per
+  training example are costly, and a network trained at smaller $N$ must extrapolate. Compositional schemes (per-star
+  scores summed, as in Geffner et al.~2023) avoid that, at the price of returning to a per-star term.
+\item \emph{What ``minimizes bias and variance'' means.} Trained this way, the network approximates the posterior under
+  the hyperprior; its mean minimizes the squared error averaged over that hyperprior, not the bias at each $\Lambda$.
+  Calibration is checkable by simulation-based calibration, on simulations only.
+\item \emph{Changing the prior.} A new prior on $\Lambda$ is a reweighting of the network's draws by the prior ratio
+  (if the hyperprior was broad enough), or the network conditioned on the prior's parameters. A new population family,
+  mass model, selection or noise model means retraining; with the grid, it means a new NUTS run.
+\item \emph{Misspecification.} With no likelihood, nothing checks the answer on the real catalogue except posterior
+  predictive checks through the simulator.
+\end{itemize}
+
+\paragraph{What would settle it.} On simulated catalogues, at $N$ where the grid and NUTS run ($10^3$--$10^4$ stars):
+the network's $\hat\Lambda$ against the grid's, bias against error, coverage over catalogues, and the same under a
+misspecified population and a misspecified signal model; then, on DR4's subsample, whether the two agree. Its cost
+(simulation, training, inference) against the grid's.
+
 \section{How pure is a preselected sample of red giants?}\label{sec:a16_purity}
 \emph{Raised 2026-11-16.} The design reads every star through the nested template, a family for solar-like
 oscillations. Selecting luminous red giants by colour, magnitude and luminosity does not give a sample of solar-like

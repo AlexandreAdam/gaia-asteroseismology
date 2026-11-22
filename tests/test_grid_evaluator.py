@@ -18,6 +18,14 @@ def a_star(seed=0, n=60, amplitude=0.02, nu=0.05):
     return StarData(t=t, band=np.zeros(n, int), y=y, sigma=np.full(n, 0.003))
 
 
+def test_lobatto_nodes_include_the_ends_and_are_exact_to_degree_2n_minus_3():
+    for n in (3, 5, 7):
+        x, lw = ge.gauss_lobatto(n, 0.0, 1.0)
+        assert x[0] == 0.0 and x[-1] == 1.0 and np.isclose(np.exp(lw).sum(), 1.0)
+        for k in range(2 * n - 2):
+            assert np.isclose(np.sum(np.exp(lw) * x**k), 1 / (k + 1))
+
+
 @pytest.mark.slow
 def test_a_cell_matches_quadrature_over_the_amplitude():
     star = a_star()
