@@ -54,6 +54,7 @@ MODELS = ((4800, 2.5, "Kepler giant"), (4300, 1.5, "luminous giant"), (3900, 1.0
 C_ANGSTROM = 2.998e18                       # c [Å s⁻¹]
 SIGMA, L_SUN, PC = 5.6704e-5, 3.828e33, 3.0857e18      # cgs
 M_BOL_SUN, LOGG_SUN, T_SUN, NUMAX_SUN = 4.74, 4.438, 5777.0, 3090.0
+MASS = 1.2                                   # a typical giant's mass [M_⊙], for each model's log L
 R_V = 3.1
 INDEBETOUW = {3.6: 0.56, 4.5: 0.43}          # A_λ / A_K (Indebetouw et al. 2005)
 # Where the features sit [µm] (approximate band heads and centres)
@@ -154,6 +155,11 @@ def smooth(w, f, resolution: float = 400.0):
 def numax(teff, logg):
     """ν_max [µHz] from the scaling relation."""
     return NUMAX_SUN * 10 ** (logg - LOGG_SUN) * (teff / T_SUN) ** -0.5
+
+
+def log_luminosity(teff, logg, mass=MASS):
+    """log₁₀ L/L_⊙ of a star of this T_eff, log g and mass: L ∝ M T_eff⁴ / g."""
+    return np.log10(mass) + 4 * np.log10(teff / T_SUN) - (logg - LOGG_SUN)
 
 
 BIG = {"font.size": 16, "axes.labelsize": 18, "xtick.labelsize": 15, "ytick.labelsize": 15, "legend.fontsize": 14}
@@ -352,6 +358,7 @@ def numbers(bands, spectra, rows, coeff_hot, coeff_cool, coeff_mid) -> dict:
         out[f"bgGK{tag}"], out[f"bgJK{tag}"], out[f"bgBR{tag}"] = fmt(m["G-Ks"]), fmt(m["J-Ks"]), fmt(m["BP-RP"])
         out[f"bgBCG{tag}"], out[f"bgBCK{tag}"] = fmt(m["BC_G"]), fmt(m["BC_K"])
         out[f"bgNumax{tag}"] = f"{numax(r['teff'], r['logg']):.2g}"
+        out[f"bgLogL{tag}"] = f"{log_luminosity(r['teff'], r['logg']):.1f}"
         bb = r["blackbody"]
         out[f"bgGKbb{tag}"], out[f"bgBRbb{tag}"] = fmt(bb["G-Ks"]), fmt(bb["BP-RP"])
     for tag, c in (("Hot", coeff_hot), ("Cold", coeff_cool)):

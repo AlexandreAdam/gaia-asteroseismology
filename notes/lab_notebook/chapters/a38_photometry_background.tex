@@ -3,8 +3,9 @@
 \emph{Written 2026-11-21, as a reference.} T1.7 (Chapter~\ref{ch:a34_luminosities}) turns photometry into each star's luminosity
 and temperature, and its decisions are phrased in the language of photometry: bands, colours, bolometric corrections,
 TiO, extinction, saturation. This chapter builds that language from first principles, with pictures: what the bands are
-and where they sit in wavelength (Section~\ref{sec:a38_bands}); what a red giant's spectrum looks like across the giants
-that matter to us, and where its molecules absorb (Section~\ref{sec:a38_spectra}); how temperature and dust change the
+and where they sit in wavelength (Section~\ref{sec:a38_bands}); why the luminous giants are the cool ones
+(Section~\ref{sec:a38_rgb}); what a red giant's spectrum looks like across the giants that matter to us, and where its
+molecules absorb (Section~\ref{sec:a38_spectra}); how temperature and dust change the
 colours (Sections~\ref{sec:a38_colours}--\ref{sec:a38_both}); why bright stars saturate (Section~\ref{sec:a38_saturation});
 and, at the end, each of A34's decisions read in these terms (Section~\ref{sec:a38_decisions}), with a glossary. Nothing is
 fitted here. Study 43 (\code{studies/43\_photometry\_background.py}) draws the real filter curves over real model
@@ -88,6 +89,48 @@ W2 & WISE & \bgRangeWTwo & \bgPivotWTwo & with H, the dust, where unsaturated \\
 effective centre for converting between $f_\lambda$ and $f_\nu$).}
 \label{tab:a38_bands}
 \end{table}
+
+\section{Up the red-giant branch: brighter, cooler, slower}\label{sec:a38_rgb}
+T1 is about the \emph{luminous} red giants, yet this chapter keeps speaking of \emph{cool} ones. On the red-giant branch
+they are the same stars: going up the branch is going up in luminosity and down in temperature at once.
+
+\paragraph{Why.} A red giant burns hydrogen in a shell around an inert helium core. As the shell adds helium to the core,
+the core grows and the shell burns faster, so the luminosity rises; and the envelope swells in response. The radius grows
+faster than the luminosity can keep the surface hot ($L=4\pi R^2\sigma T_{\rm eff}^4$), so the star becomes brighter and
+cooler together. Its deep convective envelope holds it near a nearly vertical track in the Hertzsprung--Russell diagram
+(the Hayashi line), along which the luminosity changes by a factor of a few hundred while the temperature falls from
+about 5000\,K at the bottom of the branch to 3500--4000\,K at its tip, where helium ignites in the core.
+
+\paragraph{And slower.} The surface gravity falls as the star swells, and $\numax\propto g\,T_{\rm eff}^{-1/2}$
+(A31): the more luminous the giant, the lower its $\numax$ and the longer its oscillations' periods. Those are the stars
+Gaia's ten-year baseline reaches and \emph{Kepler}'s four years could not. The five model giants of this chapter, with
+$\log L$ for a mass of 1.2\,$M_\odot$ ($L\propto M\,T_{\rm eff}^4/g$):
+\begin{center}
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+$T_{\rm eff}$ & $\log g$ & $\log L/L_\odot$ & $\numax$ [$\mu$Hz] & \\
+\midrule
+4800\,K & 2.5 & \bgLogLHot & \bgNumaxHot & a typical \emph{Kepler} giant \\
+4300\,K & 1.5 & \bgLogLWarm & \bgNumaxWarm & the start of T1's domain ($\log L\ge2.5$) \\
+3900\,K & 1.0 & \bgLogLMid & \bgNumaxMid & luminous red giants \\
+3500\,K & 0.5 & \bgLogLCool & \bgNumaxCool & near the tip \\
+3200\,K & 0.0 & \bgLogLCold & \bgNumaxCold & the tip and above: mostly AGB stars \\
+\bottomrule
+\end{tabular}
+\end{center}
+So measuring the laws for luminous red giants and pushing towards cooler stars are one goal, described two ways.
+
+\paragraph{Two refinements.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{At a given luminosity the temperature still varies}, by a few hundred kelvin, mainly with metallicity
+  (metal-rich giants are cooler) and somewhat with mass. That spread at fixed $\ell$ is what lets T1 separate the
+  relations' temperature and metallicity terms, and part of why the metallicity term needs many stars.
+\item \textbf{The coolest, TiO-dominated stars are the top end}: metal-rich giants near the tip, and stars of the asymptotic
+  giant branch (AGB), which climb a second time after helium burning and sit at the same luminosities and temperatures in
+  a later phase. The worries of the next sections about TiO and the temperature scale therefore concern the most luminous
+  end of T1, the part furthest beyond \emph{Kepler}.
+\end{itemize}
 
 \section{What a red giant's light looks like}\label{sec:a38_spectra}
 Figure~\ref{fig:a38_spectra} shows five model spectra (PHOENIX, Husser et al.\ 2013, solar metallicity), one for each
