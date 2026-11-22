@@ -1,0 +1,108 @@
+"""``star_inference.adaptive_grid`` on analytic likelihoods whose integrals are known: a narrow peak between the coarse
+nodes, one hidden behind a broader peak (found only with its seed), a 2-D peak, the 1-D/2-D choice, the carried outputs,
+one evaluator call per round, the cap, and the periodogram's seeds."""
+import numpy as np
+
+from gaia_asteroseismology.star_inference import adaptive_grid as ag
+
+X_RANGE, U_RANGE = (-2.0, 0.0), (np.log10(1.2), np.log10(20.0))
+DU = U_RANGE[1] - U_RANGE[0]
+SQ2PI = np.sqrt(2 * np.pi)
+
+
+def gauss(x, mu, s, height=0.0):
+    return height - 0.5 * ((x - mu) / s) ** 2
+
+
+def test_a_narrow_peak_between_the_nodes_is_integrated_exactly():
+    mu, s = -1.0137, 3e-4                                     # far narrower than the 0.02 dex coarse step
+    g = ag.refine(lambda x, u: gauss(x, mu, s), X_RANGE, U_RANGE)
+    assert g.representation == "1d" and not g.hit_cap
+    assert abs(g.log_evidence - np.log(s * SQ2PI * DU)) < 2e-3
+    assert g.n_cells < 400
+
+
+def test_a_hidden_peak_needs_its_seed():
+    mu_n, s_n = -0.3013, 2e-4
+
+    def f(x, u):
+        return np.logaddexp(gauss(x, -1.5, 0.05), gauss(x, mu_n, s_n, 5.0))   # 24 broad widths away
+
+    truth = np.log((0.05 * SQ2PI + np.exp(5.0) * s_n * SQ2PI) * DU)
+    blind = ag.refine(f, X_RANGE, U_RANGE)
+    seeded = ag.refine(f, X_RANGE, U_RANGE, seeds=[np.log10(10 ** mu_n * 1.0001)])
+    assert blind.log_evidence < truth - 0.3                  # beyond the refinement's reach, invisible at the nodes
+    assert abs(seeded.log_evidence - truth) < 2e-3
+
+
+def test_a_two_dimensional_peak():
+    mx, sx, mu_u, su = -0.7031, 1e-3, 0.613, 0.01
+
+    def f(x, u):
+        return gauss(x, mx, sx) + gauss(u, mu_u, su)
+
+    g = ag.refine(f, X_RANGE, U_RANGE)
+    assert g.representation == "2d"
+    assert abs(g.log_evidence - np.log(2 * np.pi * sx * su)) < 2e-3
+
+
+def test_a_weak_dependence_on_u_stays_one_dimensional():
+    g = ag.refine(lambda x, u: gauss(x, -1.0, 0.01) + 0.1 * u, X_RANGE, U_RANGE)
+    assert g.representation == "1d" and np.all(g.u_lo == U_RANGE[0]) and np.all(g.u_hi == U_RANGE[1])
+    strong = ag.refine(lambda x, u: gauss(x, -1.0, 0.01) + gauss(u, 0.6, 0.05), X_RANGE, U_RANGE)
+    assert strong.representation == "2d"
+
+
+def test_outputs_are_carried_and_each_round_is_one_call():
+    calls = []
+
+    def f(x, u):
+        calls.append(x.size)
+        return {"log_like": gauss(x, -1.2345, 1e-3), "amplitude": 2 * x}
+
+    g = ag.refine(f, X_RANGE, U_RANGE)
+    np.testing.assert_allclose(g.extra["amplitude"], g.x_lo + g.x_hi)    # 2 × the centre, cell by cell
+    assert len(calls) == g.n_rounds + 1 and sum(calls) == g.n_evaluations
+
+
+def test_the_cap_is_reported():
+    g = ag.refine(lambda x, u: gauss(x, -1.0, 1e-4) + gauss(u, 0.6, 1e-3), X_RANGE, U_RANGE, max_cells=1500)
+    assert g.hit_cap and g.n_cells <= 1500
+
+
+def test_periodogram_seeds_find_an_injected_sinusoid():
+    rng = np.random.default_rng(0)
+    t = np.sort(rng.uniform(0, 3000, 150))
+    f0 = 0.0123
+    y = np.sin(2 * np.pi * f0 * t) + 0.3 * rng.normal(size=t.size)
+    seeds = ag.periodogram_seeds(t, y, (-3.0, -1.0), n_seeds=3)
+    assert np.min(np.abs(10 ** seeds - f0)) < 1 / 3000
+
+
+def test_an_undetected_star_costs_little():
+    g = ag.refine(lambda x, u: np.zeros_like(x), X_RANGE, U_RANGE)
+    assert g.representation == "1d" and g.n_cells <= 200 and g.n_rounds <= 1
+    assert abs(g.log_evidence - np.log(2.0 * DU)) < 1e-9
+
+
+def test_a_weak_star_is_right_where_the_population_weighs_it():
+    """A weak, noisy likelihood (a 2-nat bump and 1-nat ripples on Gaia's frequency-resolution scales): what the
+    population fit uses, the likelihood times a population density 0.05 dex wide, within 0.05 nat wherever it sits,
+    at a bearable number of cells."""
+    rng = np.random.default_rng(3)
+    k = 10 ** rng.uniform(np.log10(2 * np.pi / 0.05), np.log10(2 * np.pi / 0.002), 40)
+    phase = rng.uniform(0, 2 * np.pi, 40)
+
+    def ell(x):
+        return 2 * np.exp(-0.5 * ((x + 1.0) / 0.1) ** 2) + np.sum(np.sin(np.outer(x, k) + phase), axis=1) / np.sqrt(20)
+
+    g = ag.refine(lambda x, u: ell(x), X_RANGE, U_RANGE)
+    assert g.representation == "1d" and not g.hit_cap and g.n_cells < 4000
+    xs = np.linspace(*X_RANGE, 200_001)
+    lx = ell(xs)
+    centre = (g.x_lo + g.x_hi) / 2
+    for c in (-1.0, -0.6, -1.4):
+        def pop(x, c=c):
+            return gauss(x, c, 0.05) - np.log(0.05 * SQ2PI)
+        dense = np.log(np.trapezoid(np.exp(lx + pop(xs)), xs)) + np.log(DU)
+        assert abs(np.logaddexp.reduce(g.log_mass + pop(centre)) - dense) < 0.05

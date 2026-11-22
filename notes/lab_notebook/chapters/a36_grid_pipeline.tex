@@ -125,6 +125,22 @@ oscillation, so fewer stars cross the detection threshold with G alone; the fore
 reader still reads all three bands, so that the second run needs no new data.
 \end{decision}
 
+\section{The template's shape: a nuisance, not two classes}\label{sec:a36_shape}
+\begin{decision}{The nested template kept, its shape $s$ integrated in each cell as a nuisance (2026-11-21)}
+The per-star likelihood is the nested template's (lab notebook A18; \code{signal\_models.NestedTemplate}): a central mode at
+$\nu_c$, two side modes at $\nu_c\pm\Delta\nu$ at $0.7\,s$ of its amplitude and granulation at $0.5\,s$, the total rms $A$
+fixed. $s=0$ is a single mode, $s=1$ the three-mode template. The alternative, two grids (a one-mode class at $s=0$ and a
+solar-like class at $s=1$), is the same model with a two-point prior on $s$, and would add to the population model what
+A31 and A35 do not have: class weights (plausibly varying with luminosity), a relation for the one-mode stars, a
+selection per class. Keeping $s$ continuous keeps one population model; lets stars whose side modes are weaker than the
+template's ratio be fitted without the misfit leaking into $\Gamma$, $A$ or a spurious $\Delta\nu$; discounts a star's
+$\Delta\nu$ by its own evidence for side modes (near $s=0$ the likelihood is flat along $\Delta\nu$, the flatness test's 1-D
+case); and keeps the grid the exact reference for the network, which infers $s$ too. \emph{How}: each cell stores its
+likelihood at each node of $s$ separately (amplitude by Laplace, linewidth on nodes), summed with a fixed uniform prior
+for T1; the number of $s$ nodes, or a Laplace step in logit $s$, set by V1. Stored apart, the nodes let a later fit learn
+the distribution of $s$ (the mixture, or the transition towards the OSARGs) from the same grids.
+\end{decision}
+
 \section{Decisions to take}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The $\Delta\nu$ axis broad (the number of orders free), not narrow about the law. \emph{Proposed}: yes.
@@ -134,6 +150,8 @@ reader still reads all three bands, so that the second run needs no new data.
 \item A grid in $y$, importance sampling only inside cells where needed, the network entering later as a proposal.
   \emph{Proposed}: yes.
 \item V1--V5 as E7's acceptance checks for the per-star step. \emph{Proposed}: yes.
+\item The nested template's shape $s$ a nuisance integrated in each cell, its nodes stored apart; not two classes.
+  \emph{Decided 2026-11-21} (Section~\ref{sec:a36_shape}).
 \end{enumerate}
 
 \section{Open}

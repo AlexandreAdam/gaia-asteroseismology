@@ -589,8 +589,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   the grids' likelihoods) → T1.9 (the reader) → T1.10–11 (E7 and DR4, with the grid). The **network is the parallel
   track** (T1.2, T1.3b–f, T1.4 E4, T1.5 E5, study 40): built alongside, and swapped in once E4 and E5 pass, its samples
   replacing a star's grid posterior with nothing above the per-star term changing.
-  - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **G band only for the first run, decided 2026-11-20** (`star_data(..., bands=("G",))`; the three-band run separate, later, possibly a second paper; A36); **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7): every star of T1's selection through the
-    exact likelihood on its grid (the nested template's ν_max and Δν, and the one-mode class), batched on GPUs
+  - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **G band only for the first run, decided 2026-11-20** (`star_data(..., bands=("G",))`; the three-band run separate, later, possibly a second paper; A36); **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7; **the nested template's shape s a nuisance in each cell, its nodes stored apart, not two classes: decided 2026-11-21**, A36): every star of T1's selection through the
+    exact likelihood on its grid (the nested template's ν_max and Δν, s, Γ and A integrated in each cell), batched on GPUs
     (`batched_evidence`) and run on CPU nodes at the same time (the mixed CPU+GPU wall-time plan, all hardware busy);
     each star's likelihood over (log ν_max, log Δν) stored compactly (the cells within e^{−10} of its peak); throughput
     measured on simulated DR4 files (`simulation.dr4_files`), so that E7 times the whole chain.
@@ -753,6 +753,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       amortized, A18's design (a posterior head conditioned on Λ, flow or normalizing flow by study 30, trained with Λ from
       a hyperprior, and a population head g(z, Λ) ≈ log I(Λ)), same encoder, simulations and budget; Λ's bias, coverage
       and cost under the right and a misspecified population family, and under selection.
+    - [ ] **Revisit the mass model's assumption** (noted 2026-11-21): the mass is never measured (except where ν_max and
+      Δν are both resolved), so p(m | ℓ, τ, [Fe/H]) from MIST isochrones with nuisances is the population model's
+      strongest assumption. Before E6's results are read: how its nuisances' priors are argued (MIST against PARSEC,
+      mass loss on the RGB, the anchors), how much freedom the data can take from it (the stars with both ν_max and Δν),
+      and what a wrong mass model does to the exponents and γ (E6's surveys with isochrone sets varied).
   - [ ] **T1.9 The DR4 reader** (M8.0, under Later milestones; tested on DR3's epoch photometry) and the domain's
     purity on DR3 (part (a) of T1.6's item: the share of long secondary periods, binaries and large-amplitude variables
     left inside the selection).
