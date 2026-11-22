@@ -1,0 +1,260 @@
+\chapter[What the grid computes, and where it fails (study 44)]{What the grid computes, and where it fails: from first principles (study 44)}\label{ch:a40_grid}
+
+\emph{Written 2026-11-22, after the first run of the adaptive grid on real likelihoods failed.} The grid of T1.12
+(Chapter~\ref{ch:a36_grid}) was built in two steps (the driver on toy likelihoods, then the evaluator of the real one),
+and its first run on eight simulated stars went wrong on every count. Before choosing a fix, or deciding whether the
+network should enter the per-star step, this chapter rebuilds the problem from first principles: the integral we need
+(Section~\ref{sec:a40_integral}), what ``nats'' measure (Section~\ref{sec:a40_nats}), which errors matter
+(Section~\ref{sec:a40_bias}); what the grid does, on a toy whose answer is known (Sections~\ref{sec:a40_toy}
+and~\ref{sec:a40_adaptive}); how the nuisances are integrated, by Gauss--Legendre nodes and Laplace's method, and how the
+outliers enter (Section~\ref{sec:a40_nuisances}); what real likelihoods look like, for a weak and a bright star, and
+why the first run failed (Section~\ref{sec:a40_real}); and what a trained proposal, refined by EM, would bring that the
+grid cannot (Section~\ref{sec:a40_proposal}). Every number comes from study 44 (\code{studies/44\_grid\_explained.py}).
+
+\section{The integral}\label{sec:a40_integral}
+The population fit (A31, A35) asks, for each star $i$ and each value of the hyperparameters $\Lambda$, how probable the
+star's light curve $D_i$ is:
+\begin{equation}
+I_i(\Lambda)=\int L_i(y)\,p(y\mid\Lambda,\ell_i,\tau_i,\dots)\,{\rm d}y,\qquad
+L_i(y)=\int p(D_i\mid y,\eta)\,\pi(\eta)\,{\rm d}\eta .
+\label{eq:a40_integral}
+\end{equation}
+Here $y=(\log_{10}\nu_c,\log_{10}\Delta\nu)$, the two numbers the scaling relations are about; $p(y\mid\Lambda,\dots)$ is the
+population density, what the relations predict for this star given its luminosity and temperature, with their scatter;
+and $\eta=(A,\Gamma,s)$ are the template's other parameters (amplitude, linewidth, shape), the \emph{nuisances}, integrated
+under a fixed interim prior $\pi$ (the amplitude's later replaced by the amplitude relation through the stored estimate
+$\hat A$ and its error). $L_i(y)$ is the star's likelihood of $y$ alone. The population fit evaluates $\prod_i I_i(\Lambda)$
+(with the selection) tens of thousands of times, so $L_i$ must be computed once and stored.
+
+The grid stores it as cells $c$ of $y$, each with its \emph{mass} $m_c=\int_c L_i(y)\,{\rm d}y$, and approximates
+\begin{equation}
+I_i(\Lambda)\approx\sum_c m_c\,p(y_c\mid\Lambda,\dots).
+\label{eq:a40_cells}
+\end{equation}
+Two things can go wrong, and they are different: the masses $m_c$ can be wrong (the likelihood side: a narrow peak missed,
+a nuisance integral badly approximated), and the population density can vary within a cell (the population side: a cell
+too wide compared with the density's width, about 0.05\,dex, A36).
+
+\section{Nats}\label{sec:a40_nats}
+A nat is the unit of a natural logarithm: a log likelihood that changes by 1 means the likelihood changes by a factor
+$e\approx2.7$. So 0.5\,nat is a factor 1.65, 5\,nats a factor 150, 10\,nats $2\times10^4$, 25\,nats $7\times10^{10}$. Two
+uses throughout. \emph{Shape}: ``the log likelihood changes by more than half a nat across a cell'' means its value at the
+cell's centre misrepresents parts of the cell by more than 65\,\%. \emph{Error}: an error $\delta$ in $\log I_i$ multiplies the
+star's term by $e^\delta$, a fractional error $\delta$ when small; 0.01\,nat is a 1\,\% error in that star's term. The
+\emph{evidence} $Z_i=\int L_i(y)\,\pi(y)\,{\rm d}y$ (Eq.~\ref{eq:a40_integral} with a flat $p$) is a convenient summary, and
+``within $k$ nats of the peak'' is how far down the likelihood a region lies.
+
+\section{Which errors matter}\label{sec:a40_bias}
+Each star's computed term carries an error, $\log I_i^{\rm computed}=\log I_i+\delta_i(\Lambda)$. What it does to $\Lambda$
+depends on whether the $\delta_i$ are random or systematic.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Random} errors, independent from star to star with zero mean, add up like noise: their pull on $\Lambda$ grows
+  as $\sqrt N$, as does the information, so they inflate the error bars by a fixed fraction, whatever $N$. Monte Carlo
+  errors are of this kind, and so is the midpoint rule's error on a noise bump whose phase is random relative to the cells.
+\item \textbf{Systematic} errors, of the same sign for many stars and varying smoothly with $\Lambda$, add up linearly: their
+  pull grows as $N$, the statistical error shrinks as $1/\sqrt N$, so relative to it they grow as $\sqrt N$. At $10^6$ stars a
+  shift below a tenth of the statistical error needs per-star systematic errors of order a part in $10^3$ (A18). Examples:
+  a narrow peak whose mass the grid misses (the resolution failure of DP16); the population density's curvature inside
+  wide cells (A13's rule); a quadrature or Laplace error that depends on $y$ (a linewidth integral that fails for the
+  narrow-line stars, which sit at particular frequencies).
+\end{itemize}
+The grid's tolerances are about the second kind; the first only has to be kept moderate.
+
+\section{The toy: what a grid gets wrong}\label{sec:a40_toy}
+Take a likelihood with a narrow peak, $3\times10^{-4}$\,dex wide (the width study 35 found for narrow lines), beside a
+broad one 3\,nats lower, and a population density 0.05\,dex wide (Figure~\ref{fig:a40_toy}, left). Cells of a uniform
+step $h$ evaluated at their centres (middle) miss the narrow peak's mass whenever $h$ is comparable with its width: the
+peak falls between centres, or one centre sits on it and is credited with the whole cell. The right panel separates the
+two errors. With the likelihood at cell centres (orange) the error stays near \gxErrMidCoarse\,nat until $h$ is well
+below the narrow peak's width; at A13's step, $w/14=\gxStepAthirteen$\,dex, it is still \gxErrMidAtAthirteen\,nat. With
+exact cell masses but the population density at the centres (blue), what remains is the population side alone:
+\gxErrMassAtAthirteen\,nat at A13's step, falling as $h^2$. So the grid has two jobs: get each cell's mass right, which
+needs the likelihood resolved where it is narrow, and keep the cells narrower than about $w/14$ where the population density
+varies. The first is the hard one, and the one an adaptive grid exists for.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al01_toy_integral.pdf}
+\caption{Left: a toy likelihood (a narrow and a broad peak) and a population density 0.05\,dex wide. Middle: midpoint cells
+over the narrow peak. Right: the error in $\log\int L\,p$ against the step, with the likelihood at cell centres
+(orange) and with exact cell masses (blue); dotted, A13's step; grey, $10^{-3}$\,nat.}
+\label{fig:a40_toy}
+\end{figure}
+
+\section{The adaptive grid}\label{sec:a40_adaptive}
+Rather than one step everywhere, the adaptive grid (\code{star\_inference.\allowbreak{}adaptive\_grid}, A36) starts coarse
+and splits only where needed. The coordinates are $x=\log_{10}\nu_c$ and $u=\log_{10}n$, $n=\nu_c/\Delta\nu$ the number of
+radial orders between modes, so that $\log\Delta\nu=x-u$ and a cell's area is the same in both systems. Then:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{Coarse pass}: cells of 0.02\,dex in $x$ by a tenth of the range in $u$, each evaluated at its centre.
+\item \textbf{1-D or 2-D}: if the log likelihood changes by less than half a nat along $u$ wherever it matters, $\Delta\nu$ is
+  unconstrained; each column becomes one cell spanning all of $u$, and only $x$ is refined. This is exact for the
+  population fit, since the population density over $\Delta\nu$ then integrates to one.
+\item \textbf{Seeds}: a cell containing a periodogram peak is split down to the floor ($10^{-4}$\,dex), so that a peak too
+  narrow for the coarse centres to see is still found.
+\item \textbf{Refinement}: each round, every cell that matters (within 25\,nats of the largest) and is not yet converged is
+  split in two (1-D) or four (2-D), all the new centres evaluated in one batch. A cell is converged when its children
+  agree with it: no point more than half a nat away, and the mass to a part in $10^3$; for a diffuse star (a weak
+  signal), cells holding a small share of the evidence stop at the population's resolution instead.
+\end{enumerate}
+On the toy (Figure~\ref{fig:a40_adaptive}), the rounds concentrate cells on the narrow peak; the grid reaches an error of
+\gxAdaptiveErr\,nat with \gxAdaptiveEvals\ evaluations (\gxAdaptiveCells\ cells), where a uniform grid needs
+\gxUniformEvals\ for the same error. A uniform grid's error falls very fast once its step is below the narrowest width
+(the midpoint rule is extremely accurate for smooth peaks it resolves); the adaptive grid wins because the narrowest width
+is far below the typical one, and it does not know in advance where.
+
+In two dimensions (Figure~\ref{fig:a40_cells}) the same rule is costly: two clean peaks take \gxTwoDCells\ cells in
+\gxTwoDRounds\ rounds. The figure shows why: everything within 25\,nats of the largest cell is refined to a part in $10^3$
+of its own mass, so the tails twenty nats down are cut as finely as the peaks, although they hold a negligible share of the
+evidence. This is the over-refinement that sank the first run (Section~\ref{sec:a40_real}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al02_adaptive_rounds.pdf}
+\caption{Left: the toy's cells after each round (the likelihood in grey). Right: the error in $\log Z$ against the number of
+evaluations, uniform grids against the adaptive grid's rounds.}
+\label{fig:a40_adaptive}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{al03_cells_2d.pdf}
+\caption{A 2-D toy (a narrow and a broader peak): the final cells coloured by log mass relative to the largest.}
+\label{fig:a40_cells}
+\end{figure}
+
+\section{The nuisances: nodes, Laplace, and the outliers}\label{sec:a40_nuisances}
+In each cell, $L_i(y)$ needs the integral over $(A,\Gamma,s)$ (Eq.~\ref{eq:a40_integral}). The evaluator
+(\code{star\_inference.\allowbreak{}grid\_evaluator}) does it in three ways at once.
+
+\paragraph{Gauss--Legendre nodes, for $\Gamma$ and $s$.} An integral over an interval is approximated by a weighted sum,
+$\int_a^bf(t)\,{\rm d}t\approx\sum_k w_kf(t_k)$. Gauss--Legendre chooses the $n$ nodes $t_k$ (the roots of the $n$-th Legendre
+polynomial, all strictly inside the interval) and weights $w_k$ so that the sum is exact for every polynomial of degree up
+to $2n-1$: the most accurate $n$-point rule for smooth functions. Gauss--Lobatto keeps both endpoints as nodes and is
+exact to degree $2n-3$. Our integrands are $e^{\log L}$, not polynomials: the rule is accurate only if $L$ is smooth on the
+scale of the node spacing, and fails when $L$ is peaked between nodes. Figure~\ref{fig:a40_quadrature} shows both cases.
+In $s$ (left), a bright star's log likelihood rises by thirty nats from $s=0$ to $s=1$; three Gauss--Legendre nodes
+($s\approx0.11$, 0.5, 0.89) err by \gxSLegendreBright\,nat and Lobatto's ($0$, 0.5, 1) by \gxSLobattoBright; for the weak
+star \gxSLegendreWeak\ and \gxSLobattoWeak. Neither three-point rule is good enough at the bright end. But Lobatto's
+$s=0$ matters for another reason: Gauss--Legendre never evaluates the single-mode template, flat along $\Delta\nu$, so every
+star's likelihood carries side-mode structure along $\Delta\nu$ and comes out 2-D, the first run's first failure. In
+$\log Q$ (middle, right), the likelihood is broad: three nodes err by \gxQThreeWeak\ (weak) and \gxQThreeBright\,nat
+(bright), nine by \gxQNineWeak\ and \gxQNineBright, seventeen by \gxQSeventeenWeak\ and \gxQSeventeenBright.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al04_quadrature.pdf}
+\caption{Left: $\log L$ against the shape $s$ for a weak and a bright star (other parameters true), with the nodes of
+three-point Gauss--Legendre (dashed) and Gauss--Lobatto (dotted) rules. Middle and right: $\log L$ against $\log_{10}Q$, with
+the nodes of 3, 9 and 17-point rules; red, the true $Q$.}
+\label{fig:a40_quadrature}
+\end{figure}
+
+\paragraph{Laplace's method, for the amplitude.} Write $g(u)=\log L(u)+\log\pi(u)$ in $u=\ln A$. Near its maximum $\hat u$,
+$g(u)\approx g(\hat u)-\tfrac12H(u-\hat u)^2$ with $H=-g''(\hat u)$, so
+\[
+\int e^{g(u)}\,{\rm d}u\approx e^{g(\hat u)}\sqrt{2\pi/H},
+\]
+exact if $L$ is Gaussian in $u$. The evaluator finds $\hat u$ by six Newton steps from the prior's centre, with $g'$ and
+$g''$ by automatic differentiation, and stores $\hat A=e^{\hat u}$ and $1/\sqrt H$ for the population fit. For the bright star
+at its true parameters (Figure~\ref{fig:a40_laplace}, left) the likelihood in $\ln A$ is close to Gaussian and Laplace errs by
+\gxLaplaceErr\,nat: the amplitude is not the problem.
+
+\paragraph{The outliers, and the first run's spikes.} The likelihood models each light-curve row as signal or outlier and
+integrates over which (A37); the leave-one-out EM computes each row's outlier probability given the model's predicted
+variance, and is the likelihood's one approximation. The evaluator inherited from the earlier evidence pipeline a shortcut
+(its design D5): the EM is run once per cell at the amplitude prior's centre ($A=1\,\%$) and held fixed through the Newton
+steps. For a star whose amplitude is 5--12\,\%, the EM then sees rows far larger than the model's predicted variance and
+calls them outliers; the function Laplace integrates is inconsistent with the likelihood. Figure~\ref{fig:a40_laplace} (right)
+compares it with the exact likelihood (the EM at each point) along $\log Q$, near the cell where the first run put the
+bright star: the evaluator jumps by \gxSpreadEvaluator\,nats where the exact likelihood varies by \gxSpreadExact. These
+spikes are artefacts, and the refinement chased them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{al05_laplace_outliers.pdf}
+\caption{Left: the bright star's $\log L$ against $\log_{10}A$, exact and Laplace's Gaussian. Right: along $\log_{10}Q$ near the
+first run's best cell, the evaluator (outlier EM at the prior's amplitude) against the exact likelihood (EM at each point,
+best amplitude).}
+\label{fig:a40_laplace}
+\end{figure}
+
+\section{Real likelihoods, and the first run}\label{sec:a40_real}
+Figure~\ref{fig:a40_real} shows the exact log likelihood of two simulated stars over $(\log\nu_c,\log n)$, at their true
+nuisances. \textbf{The weak star} (S/N \gxWeakSnr, $Q=\gxWeakQ$) has no dominant peak: along $\nu_c$ at its true $n$ there
+are \gxWeakWithinFive\ local maxima within 5\,nats of the highest, which is not at the truth, and the coarse nodes catch the
+maximum to within \gxWeakPeakGap\,nat. Its information lies in the broad envelope, and its errors are of the random kind
+(Section~\ref{sec:a40_bias}). \textbf{The bright star} (S/N \gxBrightSnr, $Q=\gxBrightQ$) has a sharp peak at the truth, missed
+by the coarse nodes by \gxBrightPeakGap\,nats, and curved ridges where the template's side modes line up with features of
+the data at other $(\nu_c,n)$: a competing mode \gxAliasGap\,nats below the truth sits where the first run put its best
+cell. Real likelihoods are rich: aliases, ridges, a structure along $\Delta\nu$ that the toy did not have.
+
+The first run (\code{--first-run}) put eight stars from S/N 0.3 to 30 through the grid with the evaluator (3 nodes in $Q$
+and in $s$). \gxFirstTwoD\ of \gxFirstStars\ came out 2-D and \gxFirstCap\ reached the cap, up to \gxFirstCellsMax\ cells and
+\gxFirstHoursMax\,hours a star on the laptop; for the brightest the best cell sat at the alias. Three causes, all now
+identified: Gauss--Legendre's missing $s=0$ made every star 2-D; the refinement's reach (25\,nats, each cell to a part in
+$10^3$ of its own mass) exhausted the cap on structure holding a negligible share of the evidence; and the outlier EM at the
+prior's amplitude made a bright star's likelihood spiky, so the grid chased artefacts. A fourth star (S/N 15) was not a
+failure: its mode is broad ($Q\approx2$) and its frequency genuinely uncertain.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{al06_real_likelihoods.pdf}
+\caption{Top: the exact $\log L$ over $(\log_{10}\nu_c,\log_{10}n)$ at the true $A$, $Q$, $s$ for a weak (left) and a bright
+(right) star; star, the truth; dashed, the first run's best cell. Bottom: along $\nu_c$ at the true $n$, with the coarse
+grid's nodes (0.02\,dex).}
+\label{fig:a40_real}
+\end{figure}
+
+\section{What a trained proposal, refined by EM, would bring}\label{sec:a40_proposal}
+The grid is a deterministic quadrature: in $y$ by cells, in $\eta$ by fixed nodes and Laplace. Its errors are systematic,
+controlled only by refining, and its cost multiplies: every cell pays for every node (fifteen per cell here). And it
+fails in a telling place: the bright stars, those with the most information, have the narrowest likelihoods in every
+dimension, where fixed nodes are least accurate and refinement most expensive.
+
+\paragraph{Importance sampling with a trained proposal.} The network (the parallel track) gives, for each star, a proposal
+$q(\theta\mid D_i)$ over all of $\theta=(y,\eta)$. Drawing $\theta_k\sim q$ and weighting by the exact likelihood,
+\[
+w_k=\frac{p(D_i\mid\theta_k)\,\pi(\theta_k)}{q(\theta_k\mid D_i)},\qquad
+I_i(\Lambda)\approx\frac1K\sum_kw_k\,\frac{p(y_k\mid\Lambda,\dots)}{\pi(y_k)},
+\]
+gives the per-star term directly (A35, Eq.~\ref{eq:a35_star}). What it brings beyond speed:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Its error is random, and measured.} The estimate is unbiased for $I_i$; its error falls as $1/\sqrt{K_{\rm eff}}$,
+  and each star reports its effective sample size and Pareto $\hat k$ (A32), so a failing star is seen, not silent. A
+  quadrature's error is a bias, known only by comparing with a finer quadrature. (One caution, from A13: the population fit
+  uses $\log I_i$, and the logarithm of a noisy average is biased by about $-\tfrac12{\rm Var}/I^2$; it needs
+  $K_{\rm eff}\gtrsim300$ with a first-order correction.)
+\item \textbf{It integrates the nuisances jointly and where they are.} The draws fall where the posterior puts its mass in
+  all five dimensions together, with their correlations (amplitude, linewidth and shape trade off), however narrow, instead
+  of at nodes fixed in advance. The bright stars become the easy ones.
+\item \textbf{It knows where the peaks are.} A narrow peak between the grid's nodes, or an alias the periodogram ranks low,
+  is found if the network puts mass there; the diffusion head's proposals are multimodal, and the exact weights decide
+  between the modes.
+\end{itemize}
+
+\paragraph{Refining the proposal by EM (adaptive importance sampling).} The network's proposal is imperfect (E4's head
+reached an efficiency of 0.14 at $5\times10^5$ steps, A32), too narrow in places, missing a mode in others. Adaptive
+importance sampling corrects it with the exact likelihood: fit a mixture (of Gaussians or Student-$t$s) to the weighted
+draws by EM, in which each draw's weight is its importance weight, so that the mixture moves towards the posterior;
+draw again from the fitted mixture together with a broad defensive component; repeat two or three times. Each round
+raises the effective sample size; the final weights are again exact and unbiased. The grid's coarse pass, which finds the
+modes cheaply, and the network's draws are natural starting points for the mixture. This is the ``population Monte Carlo''
+of the importance-sampling literature, and it is what the grid cannot do: adapt the placement of its evaluations to the
+posterior's shape in every dimension at once.
+
+\paragraph{What it costs, and what it cannot do.} Of order $10^3$--$10^4$ exact evaluations a star (the same order as the grid's
+target); a trained network (the parallel track); and a proposal that covers every mode that matters, which $\hat k$ and the
+defensive component guard. It does not remove the need for an exact reference: the grid, fixed and dense, on a subsample
+(V1), is what tells whether the sampler's estimates are right.
+
+\section{Options for T1.12}\label{sec:a40_options}
+Three ways forward, to be decided:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Fix the grid}: Lobatto nodes in $s$ (or more nodes), the EM re-run at the Laplace estimate, nine or more nodes
+  in $Q$ (or Laplace in $\log Q$), and a refinement whose reach and tolerance follow each cell's share of the evidence
+  (about 12\,nats, as the stored cells are those within $e^{-10}$ of the peak). Needed in any case, as the exact reference.
+\item \textbf{A hybrid}: the grid's cells in $y$, importance sampling of the nuisances inside each cell.
+\item \textbf{Importance sampling everywhere}: the network's proposal refined by EM as the per-star engine, the fixed grid as
+  its reference on a subsample.
+\end{enumerate}

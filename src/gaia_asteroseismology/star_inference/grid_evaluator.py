@@ -1,0 +1,126 @@
+"""The adaptive grid's evaluator: one star's likelihood in a cell of (log ν_c, log n), its nuisances integrated (T1.12;
+lab notebook A36).
+
+At a cell's centre y = (ν_c, Δν), with x = log₁₀ ν_c, u = log₁₀ n and Δν = ν_c / n, the nested template's other
+parameters are integrated:
+
+    L(y) = Σ_j w_j Σ_k v_k ∫ p(D | A, ν_c, Γ_k, s_j, c) N(ln A; μ_u, s_u²) d ln A,      c = Δν / Δν_SR(ν_c),
+
+* the **amplitude** A (the total rms) by Laplace in u = ln A under a broad Gaussian prior (``class_evidence.laplace_in_u``,
+  through ``batched_evidence``): the cell stores the estimate Â and its error, so that the population fit can replace
+  this interim prior by the amplitude relation (A35);
+* the **linewidth** Γ = ν_c / Q on ``n_q`` Gauss–Legendre nodes Q_k in log₁₀ Q over ``q_range`` (weights v_k, a uniform
+  prior in log Q);
+* the **shape** s on ``n_s`` Gauss–Legendre nodes s_j in [0, 1] (weights w_j, uniform): the nested template's side modes
+  and granulation at 0.7 s and 0.5 s of the central mode. Each node's likelihood (summed over Γ) is kept apart,
+  ``log_like_s``, so that a later fit can learn the distribution of s from the same grid (A36, "The template's shape").
+
+The star's arrays are packed once; the likelihood of a flat batch of (ν_c, Γ, s, c) is compiled once per noise model,
+outlier switch, padded star shape and padded batch size (a module-level cache, as ``amortized.exact``), so that many
+stars and many refinement rounds reuse it.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``mu_u``, ``s_u``   μ_u, s_u    the amplitude's interim prior: centre and width of ln A
+``q_range``         —           the range of the quality factor Q = ν_c/Γ
+``n_q``, ``n_s``    —           nodes in log Q and in s
+``A_hat``, ``A_sd`` Â, σ_Â      the amplitude's Laplace estimate and error at the cell's best node
+``log_like_s``      —           the cell's log likelihood at each node of s (summed over Γ)
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A36, "The grid pipeline at DR4's scale: the design".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from ..stars.solar_like import large_separation
+from .batched_evidence import _cell, pack, round_up, shape_of
+from .signal_models import NestedTemplate
+from .star_likelihood import StarData
+
+MODEL = NestedTemplate()
+BATCH_LADDER = (256, 1024, 4096, 16384, 65536)
+
+
+@dataclass(frozen=True)
+class GridPriors:
+    """The nuisances' interim priors and nodes (module docstring)."""
+
+    mu_u: float = float(np.log(0.01))           # A ≈ 1 % of the flux
+    s_u: float = float(np.log(10.0))            # a decade either way
+    q_range: tuple = (0.5, 1e4)
+    n_q: int = 5
+    n_s: int = 3
+    newton_steps: int = 6
+
+
+def gauss_legendre(n: int, lo: float, hi: float):
+    """Nodes on [lo, hi] and log weights summing to one (a uniform prior over the interval)."""
+    t, w = np.polynomial.legendre.leggauss(n)
+    return lo + (hi - lo) * (t + 1) / 2, np.log(w / 2)
+
+
+_COMPILED: dict = {}
+
+
+def _compiled(noise, outliers: bool, newton_steps: int, chunk: int):
+    key = (id(noise), outliers, newton_steps, chunk)
+    if key not in _COMPILED:
+        if len(_COMPILED) > 16:
+            _COMPILED.clear()
+
+        def run(a, theta, mu_u, s_u):
+            return jax.lax.map(lambda th: _cell(a, MODEL, th, mu_u, s_u, noise, outliers, newton_steps), theta,
+                               batch_size=chunk)
+
+        _COMPILED[key] = (noise, jax.jit(run))
+    return _COMPILED[key][1]
+
+
+class CellEvaluator:
+    """``f(x, u)`` for ``adaptive_grid.refine``: one star's cells, nuisances integrated (module docstring)."""
+
+    def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = 256, quantum: int = 16):
+        self.star, self.priors, self.chunk = star, priors, chunk
+        n, m, p = shape_of(star)
+        self.arrays = pack(star, round_up(n, quantum), round_up(m, quantum), max(p, 1))
+        self.outliers = star.has_outliers
+        lq, self.log_wq = gauss_legendre(priors.n_q, *np.log10(priors.q_range))
+        self.q = 10 ** lq
+        self.s, self.log_ws = gauss_legendre(priors.n_s, 0.0, 1.0)
+        self.n_evaluations = 0
+
+    def likelihoods(self, theta: np.ndarray):
+        """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c), (M, 4); the batch padded to the ladder."""
+        m = theta.shape[0]
+        size = next((b for b in BATCH_LADDER if b >= m), round_up(m, BATCH_LADDER[-1]))
+        padded = np.concatenate([theta, np.repeat(theta[-1:], size - m, axis=0)]) if size > m else theta
+        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.chunk)
+        ll, a_hat, a_sd = run(self.arrays, jnp.asarray(padded), self.priors.mu_u, self.priors.s_u)
+        self.n_evaluations += m
+        return np.asarray(ll)[:m], np.asarray(a_hat)[:m], np.asarray(a_sd)[:m]
+
+    def __call__(self, x, u) -> dict:
+        x, u = np.asarray(x, float), np.asarray(u, float)
+        nu_c = 10 ** x
+        c = nu_c / 10 ** u / large_separation(nu_c)
+        n, ns, nq = x.size, self.s.size, self.q.size
+        NU = np.broadcast_to(nu_c[:, None, None], (n, ns, nq))
+        S = np.broadcast_to(self.s[None, :, None], (n, ns, nq))
+        G = NU / self.q[None, None, :]
+        C = np.broadcast_to(c[:, None, None], (n, ns, nq))
+        theta = np.stack([NU, G, S, C], axis=-1).reshape(-1, 4)
+        ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in self.likelihoods(theta))
+        per_s = np.logaddexp.reduce(ll + self.log_wq[None, None, :], axis=2)            # (n, n_s)
+        log_like = np.logaddexp.reduce(per_s + self.log_ws[None, :], axis=1)
+        best = np.argmax((ll + self.log_wq[None, None, :] + self.log_ws[None, :, None]).reshape(n, -1), axis=1)
+        return {"log_like": log_like, "log_like_s": per_s,
+                "A_hat": a_hat.reshape(n, -1)[np.arange(n), best], "A_sd": a_sd.reshape(n, -1)[np.arange(n), best]}
