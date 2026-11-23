@@ -101,28 +101,75 @@ def node_spread(arms, reference: str = "7x9"):
     return out
 
 
+# From study 45's profiling run (2026-11-23, star 3's log): evaluations to the cap, and to the round where log Z settled.
+PROFILE_EVALUATIONS, PROFILE_SETTLED = 29_782, 5_294
+# What a stored cell holds (grid_refinement's arrays): bounds (4), log L, log mass, log L per s node (7), Â, σ_Â, the
+# 10-point profile along u: 25 numbers. The cap and the cells where star 3's log Z settled (its log), and T1's stars.
+CELL_NUMBERS, CAP_CELLS, SETTLED_CELLS, T1_STARS = 25, 20_000, 3_241, 1_000_000
+
+
+def allocated_cores(stage: str) -> int:
+    """The cores the stage asked Slurm for (the first run recorded the node's 96 from the affinity mask)."""
+    return int(ARMS[stage][1].get("cpus_per_task", 1)) if stage in ARMS else 1
+
+
 def figures(summary_dir, write_numbers: bool = False):
     import matplotlib.pyplot as plt
     support = study_support()
     rows = json.loads((Path(summary_dir) / "summary.json").read_text())
+    for stage, r in rows.items():
+        cores = allocated_cores(stage) if r["platform"] == "cpu" else 1
+        for a in r["arms"]:
+            a["per_unit"] = a["ms_per_cell"] * cores            # per GPU, or per allocated core
+    labels = {"gpu": "one A100", "cpu1": "one genoa core", "cpu8": "eight genoa cores, per core"}
     with plt.rc_context(BIG):
-        fig, ax = plt.subplots(figsize=(8, 6))
+        fig, ax = plt.subplots(figsize=(9, 6.5))
         for stage, r in rows.items():
             for node, style in (("7x9", "o-"), ("5x5", "s--")):
                 arms = sorted((a for a in r["arms"] if a["nodes"] == node), key=lambda a: a["chunk"])
                 if arms:
-                    ax.loglog([a["chunk"] for a in arms], [a["ms_per_cell_core"] for a in arms], style,
-                              label=f"{stage}, {node.replace('x', ' × ')}")
-        ax.set(xlabel="batch [rows]", ylabel="ms per cell (per core on CPU)", title="a cell's cost")
-        ax.legend()
+                    ax.loglog([a["chunk"] for a in arms], [a["per_unit"] for a in arms], style, ms=8, lw=2,
+                              label=f"{labels.get(stage, stage)}, {node.replace('x', ' × ')} nodes")
+        ax.set(xlabel="batch [rows of θ]", ylabel="ms per cell", title="a cell's cost (star 3)", ylim=(8, 3e4))
+        ax.legend(fontsize=12, loc="lower left")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "at01_cell_cost.pdf")
         plt.close(fig)
-    report = {stage: {"best": min(r["arms"], key=lambda a: a["ms_per_cell_core"], default=None),
-                      "nodes": node_spread(r["arms"])} for stage, r in rows.items()}
-    for stage, rep in report.items():
-        b = rep["best"]
-        if b:
-            print(f"{stage}: best {b['nodes']} chunk {b['chunk']}: {b['ms_per_cell']:.2f} ms per cell, "
-                  f"{b['ms_per_cell_core']:.2f} per core; nodes {rep['nodes']}")
+    gpu, cpu1, cpu8 = rows["gpu"], rows["cpu1"], rows["cpu8"]
+
+    def arm(r, node, chunk=None):
+        cand = [a for a in r["arms"] if a["nodes"] == node and (chunk is None or a["chunk"] == chunk)]
+        return min(cand, key=lambda a: a["per_unit"])
+    g7, g7s, g5 = arm(gpu, "7x9"), arm(gpu, "7x9", 256), arm(gpu, "5x5")
+    c1, c8 = arm(cpu1, "7x9"), arm(cpu8, "7x9")
+    spread = node_spread(gpu["arms"])["5x5"]
+    report = {"gpu_best": g7, "nodes": spread}
+    print(f"GPU 7x9 best {g7['ms_per_cell']:.1f} ms (chunk {g7['chunk']}), at 256 {g7s['ms_per_cell']:.1f}; 5x5 "
+          f"{g5['ms_per_cell']:.1f}; CPU 1 core {c1['per_unit']:.0f} ms, 8 cores {c8['ms_per_cell']:.0f} ms "
+          f"({c8['per_unit']:.0f} per core); nodes {spread}")
+    if write_numbers:
+        f0 = lambda v: f"{v:,.0f}".replace(",", "\\,")                        # noqa: E731
+        f1 = lambda v: f"{v:.1f}"                                              # noqa: E731
+        star = lambda ms, n: ms * n / 3.6e6                                    # noqa: E731  hours
+        numbers = {"btGpuBest": f1(g7["ms_per_cell"]), "btGpuBestChunk": f0(g7["chunk"]),
+                   "btGpuSmall": f0(g7s["ms_per_cell"]), "btGpuGain": f1(g7s["ms_per_cell"] / g7["ms_per_cell"]),
+                   "btGpuFive": f1(g5["ms_per_cell"]), "btGpuCompile": f0(g7["seconds_first"] - g7["seconds"]),
+                   "btGpuPeak": f1(g7["peak_bytes"] / 1e9), "btGpuRowMs": f"{1e3 * g7['seconds'] / (g7['cells'] * 63):.2f}",
+                   "btCpuOne": f0(c1["per_unit"]), "btCpuEight": f0(c8["ms_per_cell"]),
+                   "btCpuEightCore": f0(c8["per_unit"]), "btGpuCores": f0(c1["per_unit"] / g7["ms_per_cell"]),
+                   "btNodeOffset": f1(spread["offset"]), "btNodeSpread": f1(spread["spread"]),
+                   "btNodeMax": f1(spread["max_dev"]), "btNodeCells": str(spread["cells"]),
+                   "btProfileEvals": f0(PROFILE_EVALUATIONS), "btProfileSettled": f0(PROFILE_SETTLED),
+                   "btStarGpuCap": f0(60 * star(g7["ms_per_cell"], PROFILE_EVALUATIONS)),
+                   "btStarGpuSettled": f1(60 * star(g7["ms_per_cell"], PROFILE_SETTLED)),
+                   "btStarCpuSettled": f1(star(c1["per_unit"], PROFILE_SETTLED)),
+                   "btCpuRss": f1(max(a["max_rss_kb"] for r in (cpu1, cpu8) for a in r["arms"]) / 1e6),
+                   "btCellNumbers": str(CELL_NUMBERS), "btCellBytes": str(8 * CELL_NUMBERS),
+                   "btStarCapMb": f1(8 * CELL_NUMBERS * CAP_CELLS / 1e6),
+                   "btStarSettledMb": f1(8 * CELL_NUMBERS * SETTLED_CELLS / 1e6),
+                   "btAllCapTb": f1(8 * CELL_NUMBERS * CAP_CELLS * T1_STARS / 1e12),
+                   "btAllSettledTb": f1(4 * CELL_NUMBERS * SETTLED_CELLS * T1_STARS / 1e12),
+                   "btNodeRss": f0(96 * max(a["max_rss_kb"] for r in (cpu1, cpu8) for a in r["arms"]) / 1e6)}
+        support.replace_numbers("bt", numbers)
+        print("\n".join(f"{k} = {v}" for k, v in numbers.items()))
     return report

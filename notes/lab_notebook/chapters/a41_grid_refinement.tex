@@ -171,6 +171,92 @@ full run. What the report will show, star by star: the coarse map and the column
 column cells' profiles along $u$, accuracy against cost round by round; and over all stars: cells and minutes against
 S/N, the $\Lambda$-dependent error and the constant offset against S/N, and $\log I$ against the population's centre.
 
+\section{What a cell costs: the profiling run and study 47}\label{sec:a41_cost}
+\emph{2026-11-23.} \textbf{The profiling run} (two stars, one A100 each) first hit its time limit with nothing saved; with
+the rounds logged, a budget kept by prediction and a file written after each half, its second attempt measured the
+evaluator as built: 160--250\,ms a cell, and star 3 (S/N 2.1) spent \btProfileEvals\ evaluations to reach the cap of
+$2\times10^4$ cells, although its $\log Z$ stopped changing after \btProfileSettled. At that cost $10^6$ stars would take
+some $10^6$ GPU-hours. Two suspects: the batch, \code{lax.map} over 256 rows of $\theta$ at a time (four cells), each
+running the Newton steps and the outlier EM until its slowest member converges; and the nodes, $7\times9=63$ rows a cell.
+
+\textbf{Study 47} (\code{studies/47\_evaluator\_benchmark.py}, run \code{evaluator-benchmark-v0}) timed the same cells of
+star 3 by batch size and node count, on one A100 and on one and eight genoa cores (Figure~\ref{fig:a41_cost}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The GPU's batch.} From 256 rows to \btGpuBestChunk, a cell falls from \btGpuSmall\ to \btGpuBest\,ms
+  (\btGpuGain\ times less), flat beyond 4096; \btGpuBestChunk\ rows use \btGpuPeak\,GB of the 80. That is
+  \btGpuRowMs\,ms a Laplace fit, still far above the arithmetic of a 71-point fit: the iterations (Newton, the EM), not the
+  sums, set the time. The first call adds about \btGpuCompile\,s of compilation, once per batch shape.
+\item \textbf{The CPU.} One genoa core: \btCpuOne\,ms a cell at best; eight: \btCpuEight\,ms, hardly faster, so
+  \btCpuEightCore\,ms per core: XLA does not spread one star's batch over cores (and the process saw the node's 96 cores,
+  not its eight: threads beyond the allocation compete). The CPU's unit is one single-threaded process per core. A
+  genoa core does a cell in about \btGpuCores\ times an A100's time; with some 180\,000 cores against 270 large GPUs
+  over rusty and popeye, the cores are the larger pool in aggregate.
+\item \textbf{The nodes.} $5\times5$ costs \btGpuFive\,ms on the GPU, 2.5 times less (the cost follows the rows), but on
+  the \btNodeCells\ cells within 16 nats of the best its $\log L$ departs from $7\times9$'s by \btNodeOffset\,nat in its
+  constant part and by \btNodeSpread\,nat (half-width, largest \btNodeMax) in the part that varies, more than the
+  refinement's own 0.5-nat tolerance. Not acceptable as it stands.
+\end{itemize}
+\textbf{Per star}, at the GPU's best batch: \btStarGpuCap\,minutes for star 3's \btProfileEvals\ evaluations, or
+\btStarGpuSettled\,minutes if refinement stopped where its $\log Z$ settled; on one genoa core, \btStarCpuSettled\,hours for
+the latter. The levers left: the stopping rule (the reference comparison, the 64-star run), the cost of one fit (the EM
+and the second refit), and the node placement.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{at01_cell_cost.pdf}
+\caption{A cell's cost against the batch (rows of $\theta$ per \code{lax.map} step), star 3, the same cells in every arm:
+one A100 (per GPU), one genoa core, and eight genoa cores (per core); $7\times9$ and $5\times5$ nuisance nodes.}
+\label{fig:a41_cost}
+\end{figure}
+
+\section{Where this leaves the grid: cost, memory and what it controls}\label{sec:a41_standing}
+\emph{2026-11-23, to think through before the next decision.} Three questions, and what is measured and not for each.
+
+\paragraph{Cost.} As built, a star costs \btStarGpuCap\,minutes of an A100 at the best batch if it refines to the cap
+(star 3), \btStarGpuSettled\ if it stopped where its $\log Z$ settled, and \btStarCpuSettled\ hours of a genoa core for the
+latter (Section~\ref{sec:a41_cost}). For T1's $\sim10^6$ stars even the second is some $10^5$ GPU-hours or $10^6$
+core-hours: too slow for December as it stands. The levers, largest first:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{The stopping rule.} Star 3 spent four fifths of its evaluations after $\log Z$ stopped moving, on the
+  per-cell rules (each cell's mass to $10^{-3}$, smoothness within half a nat, a reach of 16 nats, balance). Whether that
+  refinement changes the $\Lambda$-dependent part of the star's term is what the comparison with the strict reference
+  measures; it has not run on the real evaluator.
+\item \textbf{The cost of one fit.} \btGpuRowMs\,ms a Laplace fit on the GPU, far above the arithmetic of 71 points: the
+  Newton steps and the outlier EM iterate to convergence, the EM twice a cell (\code{refits} = 1). Where the time goes
+  inside a fit is not yet profiled.
+\item \textbf{The nodes.} $5\times5$ is 2.5 times cheaper but off by about a nat; better-placed nodes, or fewer in $Q$ where
+  the likelihood is flat in it, are untested.
+\item \textbf{A hybrid with the network} (Open questions): its posterior to tell the grid where to look, the grid
+  refining only there.
+\end{enumerate}
+
+\paragraph{Memory.} On the GPU, \btGpuPeak\,GB at the best batch, of 80: not a limit. On the CPU, \btCpuRss\,GB a
+process even on one core (mostly JAX's compiled programs and runtime, not the star): with one single-threaded process per
+core, a 96-core genoa node needs about \btNodeRss\,GB of its 1.5\,TB, so memory, not cores, sets how many run on a node;
+not yet trimmed. Stored per star, a cell is \btCellNumbers\ numbers (\btCellBytes\ bytes in double precision): \btStarCapMb\,MB a
+star at the cap, \btStarSettledMb\,MB at the settled point; for $10^6$ stars \btAllCapTb\,TB at the cap, \btAllSettledTb\,TB
+at the settled point in single precision, less if only the cells within $e^{-10}$ of the peak are kept (A36's design, not
+built). \textbf{Not measured: the population fit's memory}, which integrates every star's cells against the population
+density at each step ($10^6$ stars $\times$ thousands of cells $\times$ 16 Gauss--Legendre points); it has to be designed
+with T1.8 before the grid's output format is fixed.
+
+\paragraph{What the grid controls, and what it does not.} The grid controls one error: \emph{each star's likelihood
+integrated over the nuisances and the cells}, refined until it agrees with itself, judged on the part of the star's term
+that varies with $\Lambda$ (a constant cancels). It bounds that error at $1.5\times10^{-3}$\,nat on toy peaks; on the real
+evaluator it is unverified. It can still fail by a narrow peak no seed points to, by cells more than 16 nats below the best
+(left out), by $\log L$ taken constant over a cell, by a column cell's approximate profile along $u$, and by the cap
+(refinement stopped with no check of convergence, as for star 3). It controls nothing else. A wrong likelihood is
+integrated as accurately as a right one: the nested template's structure (T1.6's Fisher study), a missing long secondary
+period (T1.13), the noise model (on real data the pipeline takes DR4's errors as exact, with no outliers: the register's
+F1, \code{design/dr4\_assumptions.md}), the DR3-era constants (the register). At $10^6$ stars these are the likelier
+sources of a population-level bias. A per-star error biases the population only where it correlates with $\Lambda$, which
+is why the $\Lambda$-dependent part is the measure; the run that would show it on real likelihoods is the 64-star
+comparison.
+
+\paragraph{What would settle it.} The reference comparison on a handful of stars (the stopping rule's cost in accuracy);
+a profile of one fit (where the \btGpuRowMs\,ms go); the population fit's memory design (T1.8); then the choice among the
+levers, or the hybrid.
+
 \section{Decisions}\label{sec:a41_decisions}
 \emph{2026-11-22.} The refinement rules above replace A40's fourth fix (reach 16 nats; the share of the evidence decides
 only where a cell may stop at the resolution); the population fit integrates its density over each cell

@@ -42,6 +42,10 @@ from .registry import task
 
 
 def _cores() -> int:
+    """The CPU cores allocated: Slurm's count where set (the affinity mask can show the whole node, 2026-11-23), else
+    the affinity mask, else the machine's count."""
+    if os.environ.get("SLURM_CPUS_PER_TASK"):
+        return int(os.environ["SLURM_CPUS_PER_TASK"])
     try:
         return len(os.sched_getaffinity(0))
     except AttributeError:                                   # macOS
