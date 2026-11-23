@@ -779,8 +779,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [ ] (a) **The budget**: F̄ and σ_Λ for each component of Λ (exponents, zero points, scatter, the LSP fraction) on a
       simulated T1 population.
     - [ ] (b) **The test population and its reference**: simulated T1 stars on DR4's sampling through the real reader,
-      across S/N, L, T_eff and both LSP branches; each reference star's I_i(Λ) integrated to convergence (study 45's strict
-      grid, cross-checked by nested sampling on a few) on a Λ grid around the truth.
+      across L, T_eff and both LSP branches, and **with T1's realistic S/N distribution** (your point, 2026-11-23: S/N
+      sets both each star's information F_i and its error δ_i, so the population's errors depend on the mix; the median
+      S/N in T1's domain is about 0.3, most stars carrying little information and a few most of it): the reference set
+      stratified in S/N, so that every stratum is measured, and each stratum weighted by its share of T1's population
+      when the errors are propagated (the sums over i in ΔΛ and H run over the realistic mix, not the test set's); each
+      reference star's I_i(Λ) integrated to convergence (study 45's strict grid, cross-checked by nested sampling on a
+      few) on a Λ grid around the truth.
     - [ ] (c) **The arms**: the adaptive grid at several stopping rules (T1.12's work continues here); the network with
       importance weights against the exact likelihood (unbiased in expectation, its error measured star by star); a
       hybrid (the network telling the grid where to refine); each with its cost on GPUs and cores.
@@ -792,8 +797,14 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the outlier rate), p-values uniform over the population or not, the extremes as outliers; their power calibrated
       by injecting T1.6's and T1.13's misspecifications; part of the per-star stage's output (T1.14b) and the paper's
       evidence that the model fits.
-    - [ ] (g) **The decision**: the cheapest arm within ε σ_Λ for every component at N = 10⁶ with honest coverage, on both
-      clusters' hardware; T1.14b built around it.
+    - [ ] (g) **The decision, on a Pareto plot** (your request, 2026-11-23): error against compute for every method, each
+      a curve traced by its own knob (the grid's stopping tolerance, the number of importance samples, the hybrid's
+      reach), error the propagated |ΔΛ|/σ_Λ at N = 10⁶ (worst component; the budget ε a horizontal line), compute the cost
+      of 10⁶ stars in **node-hours on our fleet**, which folds memory in: a node runs min(cores, RAM / memory per process)
+      processes on CPU, or min(GPUs, GPU memory / memory per star batch) on GPU, so a memory-hungry method pays in
+      throughput; memory also shown as the markers' size. The chosen point: the cheapest within the budget with honest
+      coverage. Beside it: the per-star error against S/N for each method (where each fails), the coverage of Λ, and the
+      posterior predictive p-values' histogram. T1.14b built around the choice.
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
@@ -1194,6 +1205,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.12: study 47's results (`evaluator-benchmark-v0`, A41 "What a cell costs"): on an A100 a batch of 16 384 rows cuts a cell from 184 to 44 ms (flat past 4096, 4.8 GB); a genoa core 1.2 s, eight cores no faster (XLA does not spread one star; the CPU's unit is one single-threaded process per core); 5 × 5 nodes 2.5× cheaper but off by ~1 nat, rejected as is; per star 22 min at the cap, ~4 min if refinement stopped where log Z settles | (this commit) |
 | 2026-11-23 | T1.9: the first DR4 guards (`design/dr4_assumptions.md`): the reader requires DR4's four flag columns at their widths and refuses masked flags (A1, A2); exchange files record `gaia_release`, DR4 files name "Gaia DR4", whose unknown zero points make magnitude and jansky conversions raise (B1, B2); schema's optional `gaia_release`, docs regenerated, model book B1. A41 "Where this leaves the grid": cost, memory, what the grid controls and not | (this commit) |
 | 2026-11-23 | T1.9: the rest of the DR4 guards buildable before DR4: the thermometer refuses non-DR3 passbands and an unstated zero point; `dust-prior` needs `--zero-point`; the crossmatch reads `ref_epoch`; `pipeline-shard` refuses real Gaia epochs with the neutral instrument; `observations.source_identity` maps DR3 → DR4 through `dr3_neighbourhood` without guessing; `design/dr4_checklist.md` for December 2 (only the real-DR4 fixture waits for the data) | (this commit) |
+| 2026-11-23 | T1.7: study 49's first run (`dust-prior-dr3-v0`): priors for 120 593 rehearsal giants, but the 19 668 southern stars off the plane NaN (dustmaps' Edenhofer reader returns NaN past its last bin's centre, just short of 1.25 kpc); fixed (reads clamped to the map's range; a NaN prior now raises), rerun as `dust-prior-dr3-v1`. Bayestar's median prior 0.70 ± 0.09 mag, Marshall's 1.15 ± 0.29, Edenhofer's 0.27 ± 0.13. Study 51 built: DR3's per-epoch excess scatter by sky pixel, G and colour, aggregated in the archive, for the jitter's form (to run before the archive closes) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

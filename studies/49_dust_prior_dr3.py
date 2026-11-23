@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "dust-prior-dr3-v0"
+NAME = "dust-prior-dr3-v1"            # v0 (2026-11-23): southern stars off the plane NaN (Edenhofer read past its last bin)
 STAR_FILE = "dr3-rehearsal/sample.npz"
 MAP_DIR = "dust_maps"
 ZERO_POINT = "-0.017"                    # mas, Lindegren et al. 2021's mean for DR3 (always stated: a string)

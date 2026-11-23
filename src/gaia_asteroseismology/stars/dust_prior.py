@@ -95,6 +95,13 @@ def regions(l, b, dec, distance):
     return out
 
 
+def clamp_distance(d, d_min: float, d_max: float):
+    """Distances [kpc] kept within a 3D map's radial range [d_min, d_max] (its bins' first and last centres): the
+    extinction at the edges is the map's value there (inside the first centre the dust is negligible; beyond the last,
+    the line of sight's value at the map's reach is what region 3 asks for)."""
+    return np.clip(np.asarray(d, float), d_min, d_max)
+
+
 @dataclass
 class DustMaps:
     """The four maps from ``map_dir`` (``dustmaps``' layout: bayestar/, edenhofer_2023/, marshall/, sfd/), loaded on
@@ -139,9 +146,13 @@ class DustMaps:
         path = str(Path(self.map_dir) / "edenhofer_2023" / "mean_and_std_healpix.fits")
         integrated = Edenhofer2023Query(map_fname=path, integrated=True)
         density = Edenhofer2023Query(map_fname=path, integrated=False)
+        # dustmaps interpolates between the radial bins' centres and returns NaN outside them: the last centre lies
+        # just short of 1.25 kpc, so a read "at 1.25 kpc" must be at that centre (2026-11-23: every southern star off
+        # the plane came out NaN before this)
+        radii = np.asarray(getattr(integrated._rec, "radii", [70.0, 0.999 * 1e3 * EDENHOFER_REACH]), float) / 1e3
 
         def read(l, b, d):
-            d = np.minimum(np.asarray(d, float), EDENHOFER_REACH)
+            d = clamp_distance(np.minimum(np.asarray(d, float), EDENHOFER_REACH), radii[0], radii[-1])
             mean = EDENHOFER_A0 * np.asarray(integrated(self._coords(l, b, d), mode="mean"), float)
             steps = np.linspace(0.0, 1.0, N_STEPS + 1)[1:]                          # fractions of d
             dd = d[..., None] * steps
@@ -195,6 +206,7 @@ class DustMaps:
         missing = ~np.isfinite(mu).all(axis=1) | (region == 5)
         if missing.any():                                                           # region 5: between two bounds
             low, _ = self.reader("edenhofer")(lk[missing], bk[missing], np.full(d[missing].shape, EDENHOFER_REACH))
+            low = np.where(np.isfinite(low), low, 0.0)                          # no map value: zero is a lower bound
             high = np.repeat(a0_sfd[missing][:, None], n_dist, axis=1)
             high = np.maximum(high, low)
             mu[missing] = (low + high) / 2
@@ -202,6 +214,8 @@ class DustMaps:
             region[missing] = 5
             frac[missing] = FALLBACK_FRACTION
         mean = mu.mean(axis=1)
+        if np.isnan(mean).any():                                                # no NaN prior leaves this function
+            raise ValueError(f"{int(np.isnan(mean).sum())} stars got no prior (a map returned NaN)")
         var = (sig ** 2).mean(axis=1) + mu.var(axis=1) + (frac * mean) ** 2 + FLOOR ** 2
         return {"mean": mean, "sd": np.sqrt(var), "region": region, "a0_sfd": a0_sfd,
                 "distance": np.median(d, axis=1)}

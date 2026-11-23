@@ -46,8 +46,14 @@ or by being unbiased by construction (below), not by averaging a few hundred sta
 
 \section{Measuring a method's error}\label{sec:a44_measure}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-\item \textbf{A test population}: simulated T1 stars on DR4's sampling, through the real reader, spanning S/N, $L$,
-  $T_{\rm eff}$ and the LSP mixture's two branches, with the population's own $\Lambda$ known.
+\item \textbf{A test population}: simulated T1 stars on DR4's sampling, through the real reader, spanning $L$,
+  $T_{\rm eff}$ and the LSP mixture's two branches, with the population's own $\Lambda$ known, and \textbf{with T1's
+  realistic S/N distribution}. S/N sets both what a star tells about $\Lambda$ ($F_i$) and how large its error is
+  ($\delta_i$): the faint majority (the median S/N in T1's domain is about 0.3) carry little information each, while
+  a few bright stars carry most of it, and the methods' errors differ between the two. The budget's sums run over the
+  population, so they must be taken over T1's mix: the reference set is stratified in S/N (every stratum measured, the
+  rare bright ones included), and each stratum weighted by its share of T1's population when $\Delta\Lambda$ and $H$ are
+  formed, $\bar F$ and $m$ being S/N-weighted averages.
 \item \textbf{A reference} for each of $M$ stars: $I_i(\Lambda)$ integrated to convergence by a method independent of the
   arms (the strict grid of study 45, cross-checked by nested sampling on a few), on a grid of $\Lambda$ around the truth.
 \item \textbf{Per star and per arm}: $\delta_i(\Lambda)=\log\hat I_i-\log I_i$, its $\Lambda$-gradient, and its cost (seconds
@@ -69,9 +75,16 @@ or by being unbiased by construction (below), not by averaging a few hundred sta
 \item \textbf{A hybrid}: the network's posterior telling the grid where to refine (its seeds and reach), the grid's cells
   the stored likelihood.
 \end{itemize}
-The decision: the cheapest arm whose propagated bias stays within $\varepsilon\,\sigma_\Lambda$ for every component of
-$\Lambda$ at $N=10^6$, with honest coverage, on the hardware of both clusters (Chapter~\ref{ch:a41_refinement},
-Section~\ref{sec:a41_cost}: the CPUs the larger pool).
+\paragraph{The decision, on a Pareto plot.} Three quantities matter for DR4: the error, the compute and the memory. The
+plot puts error against compute for every method, each a curve traced by its own knob (the grid's stopping tolerance, the
+number of importance samples, the hybrid's reach): the error is the propagated $|\Delta\Lambda|/\sigma_\Lambda$ at $N=10^6$
+(the worst component of $\Lambda$; the budget $\varepsilon$ a horizontal line), the compute the cost of $10^6$ stars in
+node-hours on our fleet. Memory enters through that unit rather than a third axis: a node runs as many processes as its
+cores or its memory allow, whichever is fewer (and a GPU as many star batches as its memory holds), so a method that needs
+more memory than a core's share pays for it in throughput; the markers' size shows it as well. The chosen point is the
+cheapest within the budget with honest coverage, on the hardware of both clusters (Chapter~\ref{ch:a41_refinement},
+Section~\ref{sec:a41_cost}: the CPUs the larger pool). Beside it: each method's per-star error against S/N (where each
+fails), the coverage of $\Lambda$, and the histogram of the posterior predictive $p$-values.
 
 \section{Checking the model against the data}\label{sec:a44_ppc}
 The budget above controls the computation, given the model. Whether the model explains the data is a separate question,

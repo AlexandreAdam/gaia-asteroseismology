@@ -7,7 +7,8 @@ distances (how a 3D map fills up with distance, and its southern hole); the exti
 sightlines, every map that reaches each; and where DR3's luminous giants fall among the prior's regions
 (stars.dust_prior). Edenhofer et al. (2024) is drawn only if its file is complete.
 
-Usage: ``python studies/48_dust_maps.py`` (laptop; minutes, the maps' loading). Figures au01–au04; numbers ``dmp…``.
+Usage: ``python studies/48_dust_maps.py`` (laptop; minutes, the maps' loading). Figures au01–au04, and au05 (Edenhofer's
+slices) once its file is complete; numbers ``dmp…``.
 """
 from __future__ import annotations
 
@@ -20,18 +21,26 @@ from gaia_asteroseismology.stars import dust_prior as dp
 
 MAPS = support.ROOT / "data" / "dust_maps"
 EDENHOFER = MAPS / "edenhofer_2023" / "mean_and_std_healpix.fits"
-EDENHOFER_BYTES = 3_300_000_000            # Zenodo's 3.3 GB: a smaller file is a partial download
+EDENHOFER_MD5 = "10c823a5fcf81b47b6e15530bcdf54dc"   # dustmaps' (and Zenodo's) checksum: a partial download fails it
 BIG = {"font.size": 16, "axes.labelsize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14, "legend.fontsize": 13,
        "axes.titlesize": 17}
 STEP = 0.5                                 # deg, the sky maps' grid
 SLICES = (1.0, 3.0, 8.0)                   # kpc
+EDENHOFER_SLICES = (0.3, 0.7, 1.25)        # kpc
 SIGHTLINES = (("inner plane, north", 30.0, 0.0), ("high latitude", 60.0, 40.0),
               ("anticentre", 180.0, 2.0), ("inner plane, south", 330.0, 0.0))
 REGION_COLOURS = {1: "tab:green", 2: "tab:blue", 3: "tab:purple", 4: "tab:orange", 5: "tab:red"}
 
 
 def have_edenhofer() -> bool:
-    return EDENHOFER.exists() and os.path.getsize(EDENHOFER) > 0.95 * EDENHOFER_BYTES
+    import hashlib
+    if not EDENHOFER.exists() or os.path.getsize(EDENHOFER) < 1e9:
+        return False
+    h = hashlib.md5()
+    with open(EDENHOFER, "rb") as f:
+        for block in iter(lambda: f.read(1 << 24), b""):
+            h.update(block)
+    return h.hexdigest() == EDENHOFER_MD5
 
 
 def coords(l, b, d=None):
@@ -112,6 +121,25 @@ def fig_slices(bayestar_median, path):
             m = ax.pcolormesh(-np.radians(le), np.radians(be), np.where(a0 > 0, a0, np.nan),
                               norm=LogNorm(0.02, 20), cmap="magma_r", shading="flat", rasterized=True)
             ax.set_title(f"Bayestar19: $A_0$ out to {d:g} kpc", pad=14)
+        fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, label="$A_0$ [mag]")
+        fig.savefig(path, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+
+
+def fig_edenhofer(edenhofer, path):
+    """Edenhofer's A₀ out to three distances within its reach, the same scale as Bayestar's slices."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+    le, be, L, B = sky_grid(1.0)
+    with plt.rc_context(BIG):
+        fig = plt.figure(figsize=(11, 15))
+        for k, d in enumerate(EDENHOFER_SLICES):
+            a0, _ = edenhofer(L.ravel(), B.ravel(), np.full(L.size, d))
+            a0 = a0.reshape(L.shape)
+            ax = mollweide_axes(fig, 311 + k)
+            m = ax.pcolormesh(-np.radians(le), np.radians(be), np.where(a0 > 0, a0, np.nan),
+                              norm=LogNorm(0.02, 20), cmap="magma_r", shading="flat", rasterized=True)
+            ax.set_title(f"Edenhofer et al. (2024): $A_0$ out to {d:g} kpc", pad=14)
         fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, label="$A_0$ [mag]")
         fig.savefig(path, dpi=150, bbox_inches="tight")
         plt.close(fig)
@@ -206,6 +234,8 @@ def main():
     fig_slices(lambda l, b, d: scale * np.asarray(q(coords(l, b, d), mode="median"), float),
                support.FIGURES / "au02_bayestar_slices.pdf")
     rows = fig_sightlines(readers, sfd, edenhofer, support.FIGURES / "au03_sightlines.pdf")
+    if edenhofer is not None:
+        fig_edenhofer(edenhofer, support.FIGURES / "au05_edenhofer_slices.pdf")
     reg = fig_regions(support.FIGURES / "au04_regions.pdf")
     z = np.load(support.DATA / "dr3_giants.npz")
     s = (z["phot_g_mean_mag"] + 5 * np.log10(z["parallax"]) - 10) < 0

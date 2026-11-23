@@ -132,3 +132,15 @@ def test_the_task_refuses_an_unstated_zero_point(tmp_path):
     from gaia_asteroseismology.tasks import dust_prior as task
     with pytest.raises(ValueError, match="zero-point"):
         task.dust_prior(SimpleNamespace(index=0, count=1, output_dir=tmp_path), star_file="s.npz", map_dir="m")
+
+
+def test_distances_are_kept_within_a_map_s_radial_range():
+    assert dp.clamp_distance([0.01, 0.5, 1.25, 3.0], 0.07, 1.24).tolist() == [0.07, 0.5, 1.24, 1.24]
+
+
+def test_a_nan_from_a_map_never_leaves_the_prior():
+    maps, _ = fake_maps()
+    maps.readers["bayestar"] = lambda l, b, d: (np.full(d.shape, np.nan), np.zeros(d.shape), np.ones(d.shape, bool))
+    maps.readers["marshall"] = lambda l, b, d: (np.full(d.shape, np.nan), np.zeros(d.shape))
+    out = maps.prior([120.0], [30.0], [40.0], [0.3], [0.01])       # north, Bayestar NaN: falls to region 5
+    assert out["region"].tolist() == [5] and np.isfinite(out["mean"]).all()
