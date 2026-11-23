@@ -713,7 +713,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
   - [ ] **T1.6 Misspecification inside the domain and Gaia's sensitivity** (C3; **revised 2026-11-23**, the paper's
     validation of the method; its Fisher part before December 2, since it decides the template's structure):
-    - [ ] **T1.6a The Fisher study** (laptop; first): the light curve is Gaussian, y ~ N(0, K(θ)), so misspecification
+    - [ ] **T1.6a The Fisher study** (laptop; first; its engine built 2026-11-23, `validation.misspecification`): the light curve is Gaussian, y ~ N(0, K(θ)), so misspecification
       has an exact answer without the grid. A **flexible model** K_true: the full comb near ν_max (ℓ = 0, 1, 2, perhaps 3,
       over several radial orders n, with ε, δν₀₂, δν₀₁ and the envelope), **rotational splitting** in m with
       inclination-dependent visibilities, **magnetic effects** (suppressed dipole modes, shifted frequencies), the
@@ -736,10 +736,14 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] **T1.13 The long secondary period as a mixture** (**added 2026-11-23; on the critical path**, your call: the
     per-star step must carry it before the DR4 run): LSPs (periods ~400–1500 d, often larger than the pulsation,
     observed in a large share of luminous giants) leave the "simulator only" class of the 2026-11-09 decision and enter
-    the generative model, the exact likelihood, the simulator and the per-star step as a **mixture**: each star with or
-    without an LSP component in K(θ) (its own nuisances: amplitude, a timescale DR4's ~2000-day baseline barely
-    resolves), the LSP fraction (and its dependence on L, T_eff) a population parameter, so that each star's term
-    carries both branches; their prior from DR3's long-period variables (T1.6's purity part). Steps: the design (lab
+    the generative model, the exact likelihood, the simulator and the per-star step as a **mixture of two branches:
+    the nested template alone, and the nested template plus an LSP component** (never an LSP alone: LSP stars pulsate
+    too, so the oscillation must be measured in both branches; your point, 2026-11-23), the LSP's own nuisances an
+    amplitude and a timescale DR4's ~2000-day baseline barely resolves, the LSP fraction (and its dependence on L,
+    T_eff) a population parameter, so that each star's term carries both branches; quantified first with the
+    misspecification engine (`validation.misspecification`): the bias on ν_max and Δν when an LSP is present but not
+    modelled, and the information lost on them when it is (Gaia's window can leak the LSP's low-frequency power into
+    the oscillation's band); their prior from DR3's long-period variables (T1.6's purity part). Steps: the design (lab
     notebook: the component's form, the mixture's place in the per-star term and the population fit, what it costs the
     evaluator); the model book in the same commit as the code; T1.6a's bias with and without it.
     **The LSP science** (after the nuisance; in the first paper if the signal is clear): whether the population's LSP
@@ -1206,6 +1210,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.9: the first DR4 guards (`design/dr4_assumptions.md`): the reader requires DR4's four flag columns at their widths and refuses masked flags (A1, A2); exchange files record `gaia_release`, DR4 files name "Gaia DR4", whose unknown zero points make magnitude and jansky conversions raise (B1, B2); schema's optional `gaia_release`, docs regenerated, model book B1. A41 "Where this leaves the grid": cost, memory, what the grid controls and not | (this commit) |
 | 2026-11-23 | T1.9: the rest of the DR4 guards buildable before DR4: the thermometer refuses non-DR3 passbands and an unstated zero point; `dust-prior` needs `--zero-point`; the crossmatch reads `ref_epoch`; `pipeline-shard` refuses real Gaia epochs with the neutral instrument; `observations.source_identity` maps DR3 → DR4 through `dr3_neighbourhood` without guessing; `design/dr4_checklist.md` for December 2 (only the real-DR4 fixture waits for the data) | (this commit) |
 | 2026-11-23 | T1.7: study 49's first run (`dust-prior-dr3-v0`): priors for 120 593 rehearsal giants, but the 19 668 southern stars off the plane NaN (dustmaps' Edenhofer reader returns NaN past its last bin's centre, just short of 1.25 kpc); fixed (reads clamped to the map's range; a NaN prior now raises), rerun as `dust-prior-dr3-v1`. Bayestar's median prior 0.70 ± 0.09 mag, Marshall's 1.15 ± 0.29, Edenhofer's 0.27 ± 0.13. Study 51 built: DR3's per-epoch excess scatter by sky pixel, G and colour, aggregated in the archive, for the jitter's form (to run before the archive closes) | (this commit) |
+| 2026-11-23 | T1.6a / jitter: the shared misspecification engine (`validation.misspecification`): for a Gaussian light curve, the pseudo-true parameters of a wrong model (minimum KL to the truth's covariance) and the Fisher matrix, dense on a star's epochs, from the package's own kernels (the nested template; any sum of SHO terms as the truth: the comb, splitting, an LSP), with the error scale and jitter fittable; tested (zero KL and the truth recovered for a correct model, the KL Hessian equal to the Fisher matrix, a missing jitter absorbed when fitted) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

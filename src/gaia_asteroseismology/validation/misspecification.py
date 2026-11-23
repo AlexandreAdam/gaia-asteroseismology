@@ -1,0 +1,153 @@
+"""Exact misspecification for a Gaussian light curve: where a wrong model's fit lands, and how much a model can tell
+(T1.6a, the Fisher study; the jitter study; lab notebook A44).
+
+A star's light curve is Gaussian, y ~ N(0, K) with K the signal's covariance plus the noise's. If the data come from
+K_true and are fitted with a model K(θ), the fit converges (as the data grow, and in expectation for any data set) to
+the **pseudo-true** θ* that minimises the Kullback–Leibler divergence
+
+    KL(θ) = ½ [ tr(K(θ)⁻¹ K_true) − n + log det K(θ) − log det K_true ],
+
+so θ* − θ_true is the misspecification's bias, exactly, without simulating light curves or running the grid; and the
+model's **Fisher matrix** at θ,
+
+    F_ij = ½ tr( K⁻¹ ∂_i K K⁻¹ ∂_j K ),
+
+gives the statistical error, F⁻¹, against which a bias is judged, and, for a flexible model, which of its extra
+features the sampling can detect at all (Gaia's sensitivity). At θ_true with a correct model, ∇²KL = F.
+
+The covariances are dense on the star's own epochs (a few tens to a few hundred rows), built from the package's own
+kernels (``signal_models.NestedTemplate``, tinygp's SHO terms, the same the likelihood uses), so the engine tests the
+model as coded. The fitted model is the nested template θ = (ν_c, Γ, s, c, A) in the coordinates
+
+    x = (log₁₀ ν_c, log₁₀ Γ, s, log₁₀ c, log₁₀ A),
+
+with optional noise parameters (an error scale e and a jitter j: the noise is diag(e² σ_i² + j²)); any subset of x and
+the noise parameters may be fitted, the rest held. The truth is any covariance: the template itself, a sum of SHO terms
+(``sho_covariance``: the full comb, rotational splitting, an LSP), plus its own noise.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``K_true``          K_true      the data's covariance (signal and noise) [relative flux²]
+``x``               x           the template's parameters in the coordinates above
+``theta``           θ           (ν_c [d⁻¹], Γ [d⁻¹], s, c, A [relative flux])
+``error_scale``     e           factor on the reported errors
+``jitter``          j           white noise added to every epoch [relative flux]
+``kl``              KL          the divergence above [nat]
+``fisher``          F           the Fisher matrix in x (or in the fitted parameters)
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A44, "Choosing the per-star computation"; PLAN T1.6a.
+"""
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from ..star_inference.signal_models import NestedTemplate, sho_term
+
+PARAMETERS = ("log_nu_c", "log_linewidth", "shape", "log_dnu_factor", "log_amplitude")
+NOISE = ("error_scale", "jitter")
+TEMPLATE = NestedTemplate()
+
+
+def theta_of(x) -> tuple:
+    """(ν_c, Γ, s, c, A) from x (module docstring)."""
+    return (10 ** x[0], 10 ** x[1], x[2], 10 ** x[3], 10 ** x[4])
+
+
+def x_of(theta) -> np.ndarray:
+    nu_c, gamma, s, c, a = theta
+    return np.array([np.log10(nu_c), np.log10(gamma), s, np.log10(c), np.log10(a)])
+
+
+def template_covariance(t, x, template: NestedTemplate = TEMPLATE):
+    """The nested template's signal covariance at x on the epochs t (dense, JAX)."""
+    t = jnp.asarray(t, float)
+    nu_c, gamma, s, c, a = theta_of(x)
+    return template.kernel((nu_c, gamma, s, c), a)(t, t)
+
+
+def sho_covariance(t, terms: Sequence[tuple]):
+    """A sum of SHO terms, each (σ, ν₀, Q) (rms, natural frequency [d⁻¹], quality factor), on the epochs t: the
+    truth's flexible signal (the full comb's modes, split components, an LSP)."""
+    t = jnp.asarray(t, float)
+    k = None
+    for sigma, nu0, q in terms:
+        term = sho_term(jnp.asarray(sigma, float), jnp.asarray(nu0, float), jnp.asarray(q, float))
+        k = term if k is None else k + term
+    return k(t, t)
+
+
+def noise_covariance(sigma_obs, error_scale=1.0, jitter=0.0):
+    """diag(e² σ_i² + j²)."""
+    s = jnp.asarray(sigma_obs, float)
+    return jnp.diag(error_scale**2 * s**2 + jitter**2)
+
+
+def kl(K_fit, K_true) -> float:
+    """KL(N(0, K_true) ‖ N(0, K_fit)) [nat] (module docstring)."""
+    L = jnp.linalg.cholesky(K_fit)
+    Lt = jnp.linalg.cholesky(K_true)
+    W = jax.scipy.linalg.solve_triangular(L, Lt, lower=True)
+    n = K_fit.shape[0]
+    return 0.5 * (jnp.sum(W**2) - n + 2 * jnp.sum(jnp.log(jnp.diag(L))) - 2 * jnp.sum(jnp.log(jnp.diag(Lt))))
+
+
+@dataclass
+class TemplateFit:
+    """The nested template (and noise) fitted to a truth on the epochs ``t`` with reported errors ``sigma_obs``.
+    ``free``: the names (of ``PARAMETERS`` and ``NOISE``) that are fitted; the others held at ``x_hold`` and
+    ``noise_hold``."""
+
+    t: np.ndarray
+    sigma_obs: np.ndarray
+    free: tuple = PARAMETERS
+    x_hold: np.ndarray | None = None
+    noise_hold: dict = field(default_factory=lambda: {"error_scale": 1.0, "jitter": 0.0})
+    template: NestedTemplate = field(default_factory=NestedTemplate)
+
+    def full(self, p):
+        """(x, error scale, jitter) from the fitted vector p."""
+        x = jnp.asarray(self.x_hold if self.x_hold is not None else np.zeros(5), float)
+        noise = dict(self.noise_hold)
+        for k, name in enumerate(self.free):
+            if name in PARAMETERS:
+                x = x.at[PARAMETERS.index(name)].set(p[k])
+            else:
+                noise[name] = p[k]
+        return x, noise["error_scale"], noise["jitter"]
+
+    def covariance(self, p):
+        x, e, j = self.full(p)
+        return template_covariance(self.t, x, self.template) + noise_covariance(self.sigma_obs, e, j)
+
+    def start(self) -> np.ndarray:
+        x = self.x_hold if self.x_hold is not None else np.zeros(5)
+        return np.array([x[PARAMETERS.index(n)] if n in PARAMETERS else self.noise_hold[n] for n in self.free])
+
+    def pseudo_true(self, K_true, p0=None, bounds=None, tol=1e-12) -> tuple[np.ndarray, float]:
+        """The fitted parameters minimising KL to ``K_true``, and the KL there [nat] (L-BFGS-B, gradients by JAX)."""
+        from scipy.optimize import minimize
+        K_true = jnp.asarray(K_true)
+        f = jax.jit(lambda p: kl(self.covariance(p), K_true))
+        g = jax.jit(jax.grad(lambda p: kl(self.covariance(p), K_true)))
+        p0 = self.start() if p0 is None else np.asarray(p0, float)
+        res = minimize(lambda p: float(f(jnp.asarray(p))), p0, jac=lambda p: np.asarray(g(jnp.asarray(p))),
+                       method="L-BFGS-B", bounds=bounds, options={"ftol": tol, "gtol": 1e-10, "maxiter": 2000})
+        return np.asarray(res.x), float(res.fun)
+
+    def fisher(self, p) -> np.ndarray:
+        """F_ij = ½ tr(K⁻¹ ∂_i K K⁻¹ ∂_j K) in the fitted parameters at p."""
+        p = jnp.asarray(p, float)
+        K = self.covariance(p)
+        dK = jax.jacfwd(self.covariance)(p)                       # (n, n, k)
+        Kinv = jnp.linalg.inv(K)
+        A = jnp.einsum("ab,bck->ack", Kinv, dK)                   # K⁻¹ ∂_k K
+        return np.asarray(0.5 * jnp.einsum("abi,baj->ij", A, A))
