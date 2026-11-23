@@ -175,12 +175,94 @@ where both reach (within 1.25\,kpc in the north: to compare on rusty, where both
 it leans on the Besançon model; and whether the widths are honest. All are for the checks on DR3's sample (A34): the
 thermometer's temperatures against APOGEE's, and the extinctions against RJCE's where $W2$ is unsaturated.
 
+\section{The priors on DR3's rehearsal sample (study 49)}\label{sec:a43_rehearsal}
+\emph{2026-11-23.} The prior was computed on rusty, where the four maps are staged, for every giant of the DR3 rehearsal
+sample (study 41: \dprStars\ stars, $8\le G\le13$, $G_{\rm BP}-G_{\rm RP}>1$, $\varpi/\sigma_\varpi>5$, luminous, with DR3
+epoch photometry), with Lindegren et al.'s mean DR3 parallax zero point ($-0.017$\,mas) until the per-star correction is
+wired (run \code{dust-prior-dr3-v1}: four tasks of one core and 32\,GB, under two hours).
+
+\paragraph{A fault found and fixed.} The first run (\code{-v0}) gave no prior to the southern stars more than $10^\circ$
+from the plane: \code{dustmaps} interpolates Edenhofer's map between the centres of its radial bins and returns NaN beyond
+the last centre, which lies just short of 1.25\,kpc, exactly where those stars read it. Reads are now kept within the
+map's range, a map without a value falls to the bounded prior with zero as its lower bound, and a prior that would be NaN
+raises. In the rerun every star has a prior (\dprNan\ without).
+
+\paragraph{What the priors look like.} Table~\ref{tab:a43_priors} and Figures~\ref{fig:a43_prior_sky}
+and~\ref{fig:a43_prior_widths}:
+\begin{table}[h]
+\centering\small
+% the figures' colours (matplotlib's tab:green, tab:blue, tab:purple, tab:orange, tab:red), lightened
+\definecolor{regionone}{HTML}{2CA02C}\definecolor{regiontwo}{HTML}{1F77B4}\definecolor{regionthree}{HTML}{9467BD}
+\definecolor{regionfour}{HTML}{FF7F0E}\definecolor{regionfive}{HTML}{D62728}
+\begin{tabular}{lrccc}
+\toprule
+region & stars & median $\mu$ [mag] & 16--84\,\% of $\mu$ [mag] & median $\sigma$ [mag] \\
+\midrule
+\rowcolor{regionone!25}1: Edenhofer (within 1.25\,kpc) & \dprRegionOneStars & \dprRegionOneMean & \dprRegionOneLo--\dprRegionOneHi & \dprRegionOneSd \\
+\rowcolor{regiontwo!25}2: Bayestar19 & \dprRegionTwoStars & \dprRegionTwoMean & \dprRegionTwoLo--\dprRegionTwoHi & \dprRegionTwoSd \\
+\rowcolor{regionthree!25}3: Edenhofer at 1.25\,kpc & \dprRegionThreeStars & \dprRegionThreeMean & \dprRegionThreeLo--\dprRegionThreeHi & \dprRegionThreeSd \\
+\rowcolor{regionfour!25}4: Marshall et al. & \dprRegionFourStars & \dprRegionFourMean & \dprRegionFourLo--\dprRegionFourHi & \dprRegionFourSd \\
+\rowcolor{regionfive!25}5: between Edenhofer and SFD & \dprRegionFiveStars & \dprRegionFiveMean & \dprRegionFiveLo--\dprRegionFiveHi & \dprRegionFiveSd \\
+\bottomrule
+\end{tabular}
+\caption{The prior on $A_0$ (a Gaussian of mean $\mu$ and width $\sigma$, cut at zero) of DR3's rehearsal giants, by the map
+that sets it (Section~\ref{sec:a43_use}). Region 4 includes the northern stars past Bayestar19's reliable distance in the
+inner plane.}
+\label{tab:a43_priors}
+\end{table}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The sky} (Figure~\ref{fig:a43_prior_sky}) shows what the maps were chosen for: the plane dark, from about a
+  magnitude to several, the high latitudes light, a few hundredths to a few tenths, and no seam at Bayestar19's edge or at
+  Marshall et al.'s box. The dense patch at $\ell\approx121^\circ$, $b\approx-22^\circ$ is the Andromeda field, where DR3
+  published epoch photometry for every source (the Gaia Andromeda Photometric Survey) while elsewhere only for variables:
+  the rehearsal sample, which asked for epoch photometry, over-represents it. DR4's sample, with epoch photometry for every
+  source, will not.
+\item \textbf{The widths} (Figure~\ref{fig:a43_prior_widths}, left) grow with the extinction, as they should: a 10\,\% floor
+  and the distance's spread. Each region has its own track. Bayestar19's is the narrowest (its samples agree among
+  themselves; its known offset from SFD at low dust, Section~\ref{sec:a43_sightlines}, is not in its width). Marshall et
+  al.'s error, about 0.03\,mag in $A_{K_s}$, sets a floor near 0.25\,mag in $A_0$ even where the extinction is small.
+  Edenhofer's widths are about \dprEdenRelSd\ of its means (region 3): its error summed along the line of sight as if
+  fully correlated, an upper bound by construction; for a K giant 0.12\,mag of $A_0$ is some 80\,K of $T_{\rm eff}$
+  (Chapter~\ref{ch:a42_thermometer}), conservative but usable. The exact integrated error needs the 19.5\,GB of samples.
+\item \textbf{Against SFD's whole column} (Figure~\ref{fig:a43_prior_widths}, right), which no star's extinction can
+  exceed but by the maps' and SFD's own errors: Edenhofer at 1.25\,kpc sits a median $\dprSfdThree$\,mag from it, as the
+  dust beyond 1.25\,kpc and SFD's calibration allow, and above it for \dprSfdAboveThree\,\% of its stars, by a few
+  hundredths; Bayestar19 a median $\dprSfdTwo$\,mag, with a long tail to more negative values (stars in the plane,
+  in front of much of the column), and above it for \dprSfdAboveTwo\,\%, at low dust: the offset noted above.
+\end{itemize}
+
+\paragraph{For the paper.} The prior on each star's extinction is a truncated Gaussian from 3D dust maps chosen by region:
+Edenhofer et al.\ (2024) within 1.25\,kpc; Bayestar19 (Green et al.\ 2019) north of $\delta=-30^\circ$, with Marshall et
+al.\ (2006) beyond Bayestar19's reliable distance in the inner plane; Edenhofer et al.\ at 1.25\,kpc for the southern sky
+more than $10^\circ$ from the plane, where the line of sight has left the dust layer; Marshall et al.\ in the southern
+plane; and a uniform prior between Edenhofer et al.\ at 1.25\,kpc and SFD's column elsewhere. Each map is converted to
+$A_0$ through $K_s$ ($A_{K_s}/A_0=0.118$ from MARCS) or at 540\,nm, read at seven distances spanning the parallax's
+error, and its width combines the map's error, the distance's spread, a 10\,\% floor and 0.03\,mag.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{aw01_prior_sky.pdf}
+\caption{The prior's mean $A_0$ for each of DR3's rehearsal giants, Galactic coordinates ($\ell$ growing to the left).
+Lines as in Figure~\ref{fig:a43_sky}. The dense patch near $\ell=121^\circ$, $b=-22^\circ$ is the Andromeda field, where DR3
+published epoch photometry for every source.}
+\label{fig:a43_prior_sky}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{aw02_prior_widths.pdf}
+\caption{Left: each rehearsal giant's prior width against its mean, coloured by the map that sets it. Right: the prior's
+mean less SFD's whole column (recalibrated) for the stars of Bayestar19 and of Edenhofer at 1.25\,kpc.}
+\label{fig:a43_prior_widths}
+\end{figure}
+
 \section{Decisions}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item 2026-11-23 (your call): four maps by region, rather than one combined map (mwdust's Combined19), so that each
   region has an honest error.
 \item 2026-11-23: the per-star priors computed on rusty, where the maps are staged (Bayestar19, Edenhofer, Marshall, SFD
-  on ceph), by the task \code{dust-prior}; \code{dustmaps} to be installed there without its dependencies.
+  on ceph), by the task \code{dust-prior}, with \code{dustmaps} installed there without its dependencies; first on DR3's
+  rehearsal sample (study 49, Section~\ref{sec:a43_rehearsal}).
 \end{itemize}
 
 \section{Sources}

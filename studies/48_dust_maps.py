@@ -12,6 +12,7 @@ slices) once its file is complete; numbers ``dmp…``.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 
 import numpy as np
@@ -22,8 +23,17 @@ from gaia_asteroseismology.stars import dust_prior as dp
 MAPS = support.ROOT / "data" / "dust_maps"
 EDENHOFER = MAPS / "edenhofer_2023" / "mean_and_std_healpix.fits"
 EDENHOFER_MD5 = "10c823a5fcf81b47b6e15530bcdf54dc"   # dustmaps' (and Zenodo's) checksum: a partial download fails it
-BIG = {"font.size": 16, "axes.labelsize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14, "legend.fontsize": 13,
-       "axes.titlesize": 17}
+# SciencePlots' "science" style (LaTeX text), sized for a two-column paper's full width (7 in): fonts at their printed size
+FONTS = {"font.size": 11, "axes.labelsize": 12, "axes.titlesize": 12, "xtick.labelsize": 10, "ytick.labelsize": 10,
+         "legend.fontsize": 9, "lines.linewidth": 1.4, "savefig.dpi": 300}
+WIDTH = 7.0                                # in
+
+
+@contextlib.contextmanager
+def style():
+    import matplotlib.pyplot as plt
+    with plt.style.context("science"), plt.rc_context(FONTS):
+        yield
 STEP = 0.5                                 # deg, the sky maps' grid
 SLICES = (1.0, 3.0, 8.0)                   # kpc
 EDENHOFER_SLICES = (0.3, 0.7, 1.25)        # kpc
@@ -60,9 +70,10 @@ def sky_grid(step=STEP):
 def mollweide_axes(fig, pos):
     ax = fig.add_subplot(pos, projection="mollweide")
     ax.set_xticks(np.radians([-120, -60, 0, 60, 120]))
-    ax.set_xticklabels(["120°", "60°", "0°", "300°", "240°"])           # l grows to the left
+    ax.set_xticklabels([rf"${v}^\circ$" for v in (120, 60, 0, 300, 240)], fontsize=9)   # l grows to the left
     ax.set_yticks(np.radians([-60, -30, 0, 30, 60]))
-    ax.grid(alpha=0.3)
+    ax.set_yticklabels([rf"${v}^\circ$" for v in (-60, -30, 0, 30, 60)], fontsize=9)
+    ax.grid(alpha=0.3, lw=0.5)
     return ax
 
 
@@ -82,10 +93,10 @@ def dec_line(dec=-30.0):
 
 def draw_footprints(ax):
     for xs, ys in zip(*dec_line(), strict=True):
-        ax.plot(xs, ys, color="k", lw=2.5)
+        ax.plot(xs, ys, color="k", lw=1.5)
     box_l = np.concatenate([np.linspace(-100, 100, 50), np.full(10, 100), np.linspace(100, -100, 50), np.full(10, -100)])
     box_b = np.concatenate([np.full(50, -10), np.linspace(-10, 10, 10), np.full(50, 10), np.linspace(10, -10, 10)])
-    ax.plot(-np.radians(box_l), np.radians(box_b), color="k", lw=2.5, ls="--")
+    ax.plot(-np.radians(box_l), np.radians(box_b), color="k", lw=1.5, ls="--")
 
 
 def fig_sky(sfd, path):
@@ -93,18 +104,16 @@ def fig_sky(sfd, path):
     from matplotlib.colors import LogNorm
     le, be, L, B = sky_grid()
     a0 = sfd(L.ravel(), B.ravel())[0].reshape(L.shape)
-    with plt.rc_context(BIG):
-        fig = plt.figure(figsize=(12, 6.8))
+    with style():
+        fig = plt.figure(figsize=(WIDTH, 4.3))
         ax = mollweide_axes(fig, 111)
         m = ax.pcolormesh(-np.radians(le), np.radians(be), a0, norm=LogNorm(0.02, 20), cmap="magma_r",
                           shading="flat", rasterized=True)
         draw_footprints(ax)
-        ax.set_title("the whole column of dust (SFD): $A_0$ to infinity", pad=18)
-        fig.colorbar(m, ax=ax, orientation="horizontal", fraction=0.05, pad=0.06, label="$A_0$ [mag]")
-        fig.text(0.5, 0.01, "solid line: δ = −30°, Bayestar's southern edge;  dashed box: Marshall's map", ha="center",
-                 fontsize=14)
-        fig.tight_layout()
-        fig.savefig(path, dpi=150)
+        ax.set_title(r"Whole dust column (SFD, recalibrated): $A_0$ to infinity", pad=12)
+        fig.colorbar(m, ax=ax, orientation="horizontal", fraction=0.05, pad=0.08, aspect=40,
+                     label=r"$A_0$ [mag]")
+        fig.savefig(path, bbox_inches="tight")
         plt.close(fig)
     return a0
 
@@ -113,16 +122,16 @@ def fig_slices(bayestar_median, path):
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
     le, be, L, B = sky_grid(1.0)
-    with plt.rc_context(BIG):
-        fig = plt.figure(figsize=(11, 15))
+    with style():
+        fig = plt.figure(figsize=(WIDTH, 10.5))
         for k, d in enumerate(SLICES):
             a0 = bayestar_median(L.ravel(), B.ravel(), np.full(L.size, d)).reshape(L.shape)
             ax = mollweide_axes(fig, 311 + k)
             m = ax.pcolormesh(-np.radians(le), np.radians(be), np.where(a0 > 0, a0, np.nan),
                               norm=LogNorm(0.02, 20), cmap="magma_r", shading="flat", rasterized=True)
-            ax.set_title(f"Bayestar19: $A_0$ out to {d:g} kpc", pad=14)
-        fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, label="$A_0$ [mag]")
-        fig.savefig(path, dpi=150, bbox_inches="tight")
+            ax.set_title(f"Bayestar19: $A_0$ out to {d:g} kpc", pad=8)
+        fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, aspect=40, label=r"$A_0$ [mag]")
+        fig.savefig(path, bbox_inches="tight")
         plt.close(fig)
 
 
@@ -131,17 +140,17 @@ def fig_edenhofer(edenhofer, path):
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
     le, be, L, B = sky_grid(1.0)
-    with plt.rc_context(BIG):
-        fig = plt.figure(figsize=(11, 15))
+    with style():
+        fig = plt.figure(figsize=(WIDTH, 10.5))
         for k, d in enumerate(EDENHOFER_SLICES):
             a0, _ = edenhofer(L.ravel(), B.ravel(), np.full(L.size, d))
             a0 = a0.reshape(L.shape)
             ax = mollweide_axes(fig, 311 + k)
             m = ax.pcolormesh(-np.radians(le), np.radians(be), np.where(a0 > 0, a0, np.nan),
                               norm=LogNorm(0.02, 20), cmap="magma_r", shading="flat", rasterized=True)
-            ax.set_title(f"Edenhofer et al. (2024): $A_0$ out to {d:g} kpc", pad=14)
-        fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, label="$A_0$ [mag]")
-        fig.savefig(path, dpi=150, bbox_inches="tight")
+            ax.set_title(f"Edenhofer et al. (2024): $A_0$ out to {d:g} kpc", pad=8)
+        fig.colorbar(m, ax=fig.axes, orientation="horizontal", fraction=0.03, pad=0.04, aspect=40, label=r"$A_0$ [mag]")
+        fig.savefig(path, bbox_inches="tight")
         plt.close(fig)
 
 
@@ -149,38 +158,46 @@ def fig_sightlines(readers, sfd, edenhofer, path):
     import matplotlib.pyplot as plt
     d = np.geomspace(0.1, 15.0, 80)
     rows = {}
-    with plt.rc_context(BIG):
-        fig, axes = plt.subplots(2, 2, figsize=(13, 10), sharex=True)
+    with style():
+        fig, axes = plt.subplots(2, 2, figsize=(WIDTH, 5.8), sharex=True)
         for ax, (name, l, b) in zip(axes.ravel(), SIGHTLINES, strict=True):
             ll, bb = np.full(d.size, l), np.full(d.size, b)
             total = sfd([l], [b])[0][0]
-            ax.axhline(total, color="0.5", ls=":", lw=2.5, label="SFD, whole column")
+            ax.axhline(total, color="0.4", ls=":", lw=1.5, label="SFD, whole column")
             dec = coords([l], [b]).icrs.dec.deg[0]
             if dec > dp.BAYESTAR_DEC:
                 q, ok = readers["bayestar_pct"](ll, bb, d)
                 ax.fill_between(d, q[0], q[2], where=ok, color="tab:blue", alpha=0.3)
-                ax.plot(np.where(ok, d, np.nan), q[1], color="tab:blue", lw=2.5, label="Bayestar19")
-                ax.plot(np.where(ok, np.nan, d), q[1], color="tab:blue", lw=1.5, ls="--",
-                        label="Bayestar19, beyond its reliable range")
+                ax.plot(np.where(ok, d, np.nan), q[1], color="tab:blue", lw=1.5, label="Bayestar19")
+                ax.plot(np.where(ok, np.nan, d), q[1], color="tab:blue", lw=1.0, ls="--",
+                        label="Bayestar19, past its reliable range")
                 rows[name] = {"bayestar_far": float(q[1][-1])}
             if abs(b) <= dp.PLANE_B and abs((l + 180) % 360 - 180) < dp.MARSHALL_L:
                 a, s = readers["marshall"](ll, bb, d)
                 ok = np.isfinite(a)
-                ax.errorbar(d[ok][::4], a[ok][::4], s[ok][::4], fmt="o", color="tab:orange", ms=6, label="Marshall")
+                ax.errorbar(d[ok][::4], a[ok][::4], s[ok][::4], fmt="o", color="tab:orange", ms=3, lw=0.8,
+                            label="Marshall et al.")
             if edenhofer is not None:
                 a, s = edenhofer(ll, bb, d)
                 near = d <= dp.EDENHOFER_REACH
-                ax.plot(d[near], a[near], color="tab:green", lw=2.5, label="Edenhofer")
-            ax.axvline(dp.EDENHOFER_REACH, color="tab:green", ls="--", lw=1.5, alpha=0.6)
-            ax.set(xscale="log", yscale="log", ylim=(0.01, max(40.0, 2 * total)), title=f"{name} ($l={l:g}°$, $b={b:g}°$)")
-            ax.legend(loc="upper left")
+                ax.plot(d[near], a[near], color="tab:green", lw=1.5, label="Edenhofer et al.")
+            ax.axvline(dp.EDENHOFER_REACH, color="tab:green", ls="--", lw=0.8, alpha=0.6)
+            title = name[0].upper() + name[1:] + rf" ($\ell={l:g}^\circ$, $b={b:g}^\circ$)"
+            ax.set(xscale="log", yscale="log", ylim=(0.01, max(40.0, 2 * total)), title=title)
+
             rows.setdefault(name, {})["sfd"] = float(total)
+        handles = {}
+        for ax in axes.ravel():                                   # one legend for all panels, below them
+            for h, lab in zip(*ax.get_legend_handles_labels(), strict=True):
+                handles.setdefault(lab, h)
+        fig.legend(list(handles.values()), list(handles.keys()), loc="lower center", ncol=3, frameon=False,
+                   fontsize=9, bbox_to_anchor=(0.5, -0.06))
         for ax in axes[1]:
-            ax.set_xlabel("distance [kpc]")
+            ax.set_xlabel("Distance [kpc]")
         for ax in axes[:, 0]:
-            ax.set_ylabel("$A_0$ [mag]")
+            ax.set_ylabel(r"$A_0$ [mag]")
         fig.tight_layout()
-        fig.savefig(path)
+        fig.savefig(path, bbox_inches="tight")
         plt.close(fig)
     return rows
 
@@ -192,23 +209,23 @@ def fig_regions(path):
     s = mg < 0
     l, b, dec, d = z["l"][s], z["b"][s], z["dec"][s], 1 / z["parallax"][s]
     reg = dp.regions(l, b, dec, d)
-    with plt.rc_context(BIG):
-        fig = plt.figure(figsize=(12, 11))
+    with style():
+        fig = plt.figure(figsize=(WIDTH, 7.2))
         ax = mollweide_axes(fig, 211)
         order = np.random.default_rng(0).permutation(l.size)
-        ax.scatter(x_of(l[order]), np.radians(b[order]), s=0.3, c=[REGION_COLOURS[r] for r in reg[order]],
-                   rasterized=True)
+        ax.scatter(x_of(l[order]), np.radians(b[order]), s=0.1, c=[REGION_COLOURS[r] for r in reg[order]],
+                   rasterized=True, lw=0)
         draw_footprints(ax)
-        ax.set_title("DR3's luminous giants by the map that gives their prior", pad=16)
+        ax.set_title("DR3's luminous giants, coloured by the map that sets their prior", pad=10)
         ax2 = fig.add_subplot(212)
         bins = np.geomspace(0.2, 20, 50)
         ax2.hist([d[reg == r] for r in REGION_COLOURS], bins=bins, stacked=True,
-                 color=list(REGION_COLOURS.values()), label=[f"{r}: {dp.REGIONS[r]}" for r in REGION_COLOURS])
-        ax2.axvline(dp.EDENHOFER_REACH, color="k", ls="--", lw=1.5)
-        ax2.set(xscale="log", xlabel="distance 1/ϖ [kpc]", ylabel="giants")
-        ax2.legend(loc="upper left", fontsize=12)
+                 color=list(REGION_COLOURS.values()), label=[f"{r}: {dp.REGIONS[r][0].upper() + dp.REGIONS[r][1:]}" for r in REGION_COLOURS])
+        ax2.axvline(dp.EDENHOFER_REACH, color="k", ls="--", lw=1.0)
+        ax2.set(xscale="log", xlabel=r"Distance $1/\varpi$ [kpc]", ylabel="Giants per bin")
+        ax2.legend(loc="upper left", fontsize=8, frameon=False)
         fig.tight_layout()
-        fig.savefig(path, dpi=150)
+        fig.savefig(path)
         plt.close(fig)
     share = {r: float(np.mean(reg == r)) for r in REGION_COLOURS}
     neither = (dec <= dp.BAYESTAR_DEC) & (d >= dp.EDENHOFER_REACH)

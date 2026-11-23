@@ -46,8 +46,73 @@ def run(local: bool = False) -> Run:
 
 
 def figures(summary_dir, write_numbers: bool = False):
+    """From the fetched summary (and the laptop's rehearsal sample for positions): aw01, the priors on the sky; aw02,
+    their widths against their means by region, and the priors against SFD's whole column; numbers ``dpr…``."""
     import json
     from pathlib import Path
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import study_support as support
+    from matplotlib.colors import LogNorm
+
+    from gaia_asteroseismology.stars.dust_prior import REGIONS
+    spec = __import__("importlib.util").util.spec_from_file_location("s48", Path(__file__).with_name("48_dust_maps.py"))
+    s48 = __import__("importlib.util").util.module_from_spec(spec)
+    spec.loader.exec_module(s48)
     summary = json.loads((Path(summary_dir) / "summary.json").read_text())
+    z = dict(np.load(Path(summary_dir) / "dust_prior.npz"))
+    sample = dict(np.load(support.ROOT / "data" / "dr3_rehearsal" / "sample.npz"))
+    order = np.argsort(sample["source_id"])
+    at = order[np.searchsorted(sample["source_id"][order], z["source_id"])]
+    l, b = sample["l"][at], sample["b"][at]
+    mean, sd, region, sfd = z["mean"], z["sd"], z["region"], z["a0_sfd"]
+    name = {r: n[0].upper() + n[1:] for r, n in REGIONS.items()}
+    with s48.style():
+        fig = plt.figure(figsize=(s48.WIDTH, 4.3))
+        ax = s48.mollweide_axes(fig, 111)
+        k = np.argsort(mean)
+        m = ax.scatter(s48.x_of(l[k]), np.radians(b[k]), c=np.maximum(mean[k], 0.02), s=0.4, lw=0,
+                       cmap="magma_r", norm=LogNorm(0.02, 20), rasterized=True)
+        s48.draw_footprints(ax)
+        ax.set_title(r"Prior on $A_0$ of DR3's 120\,593 rehearsal giants (mean)", pad=12)
+        fig.colorbar(m, ax=ax, orientation="horizontal", fraction=0.05, pad=0.08, aspect=40, label=r"$A_0$ [mag]")
+        fig.savefig(support.FIGURES / "aw01_prior_sky.pdf", bbox_inches="tight")
+        plt.close(fig)
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(s48.WIDTH, 3.2))
+        for r, colour in s48.REGION_COLOURS.items():
+            q = region == r
+            if q.any():
+                a1.scatter(np.maximum(mean[q], 1e-3), sd[q], s=0.5, lw=0, color=colour, rasterized=True,
+                           label=f"{r}: {name[r]}")
+        a1.set(xscale="log", yscale="log", xlabel=r"Prior mean $\mu$ [mag]", ylabel=r"Prior width $\sigma$ [mag]",
+               xlim=(0.01, 20), ylim=(0.02, 5))
+        a1.legend(loc="upper left", fontsize=7, frameon=False, markerscale=8)
+        bins = np.linspace(-1.5, 0.5, 60)
+        for r in (2, 3):
+            q = region == r
+            a2.hist(mean[q] - sfd[q], bins=bins, histtype="step", lw=1.3, color=s48.REGION_COLOURS[r], label=name[r])
+        a2.axvline(0, color="k", lw=0.8)
+        a2.set(xlabel=r"Prior mean $-$ SFD's column [mag]", ylabel="Giants per bin")
+        a2.legend(loc="upper left", fontsize=7, frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "aw02_prior_widths.pdf", bbox_inches="tight")
+        plt.close(fig)
+    numbers = {"dprStars": f"{mean.size:,}".replace(",", "\\,"), "dprNan": str(int(np.isnan(mean).sum()))}
+    for r, word in zip(range(1, 6), ("One", "Two", "Three", "Four", "Five"), strict=True):
+        q = region == r
+        numbers[f"dprRegion{word}Stars"] = f"{int(q.sum()):,}".replace(",", "\\,")
+        numbers[f"dprRegion{word}Mean"] = f"{np.median(mean[q]):.2f}"
+        numbers[f"dprRegion{word}Sd"] = f"{np.median(sd[q]):.2f}"
+        numbers[f"dprRegion{word}Lo"] = f"{np.percentile(mean[q], 16):.2f}"
+        numbers[f"dprRegion{word}Hi"] = f"{np.percentile(mean[q], 84):.2f}"
+    for r, word in ((2, "Two"), (3, "Three")):
+        q = region == r
+        numbers[f"dprSfd{word}"] = f"{np.median(mean[q] - sfd[q]):.2f}"
+        numbers[f"dprSfdAbove{word}"] = f"{100 * np.mean(mean[q] > sfd[q]):.0f}"
+    numbers["dprEdenRelSd"] = f"{np.median(sd[region == 3] / mean[region == 3]):.2f}"
+    if write_numbers:
+        support.replace_numbers("dpr", numbers)
     print(json.dumps(summary, indent=1))
-    return summary
+    print(numbers)
+    return numbers
