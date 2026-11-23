@@ -125,6 +125,7 @@ class StarGrid:
     x_edges: np.ndarray | None = None
     u_edges: np.ndarray | None = None
     history: list = field(default_factory=list)  # per round: cells, cells split, evaluations, log Z, seconds
+    settled: bool = False                        # stopped by the settled rule (settle_tol)
 
     @property
     def log_evidence(self) -> float:
@@ -192,7 +193,7 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
            flat_tol: float = FLAT_TOL, tol: float = TOL, mass_tol: float = MASS_TOL, keep: float = KEEP,
            floor: float = FLOOR, max_cells: int = MAX_CELLS, resolution=RESOLUTION, share: float = SHARE,
            seed_resolution: float | None = None, max_rounds: int = 40, max_seconds: float | None = None,
-           progress: Callable | None = None) -> StarGrid:
+           progress: Callable | None = None, settle_tol: float | None = None, settle_rounds: int = 2) -> StarGrid:
     """One star's adaptive grid (module docstring). ``f(x, u)`` takes arrays of cell centres and returns the log
     likelihood (or a dict with ``log_like`` and other per-cell arrays); ``seeds`` are values of x to resolve.
     ``resolution=None`` never stops a cell for its width (a reference run). ``seed_resolution``: the light curve's
@@ -200,7 +201,9 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
     ``max_seconds``: a budget, kept by prediction (``hit_time``): each batch's cost is predicted from the last batch's
     seconds per evaluation (the coarse pass's for the first, compilation included); a re-examination that would not
     fit stops the refinement, and a round that would not fit splits only the heaviest cells that do, then stops.
-    ``progress``: called with each round's history entry (after the coarse pass, then after every round)."""
+    ``progress``: called with each round's history entry (after the coarse pass, then after every round).
+    ``settle_tol``: stop once log Z has changed by less than this [nat] over ``settle_rounds`` consecutive rounds (the
+    "settled" rule of T1.15's arms; None: refine until the cells converge, the cap or the budget)."""
     t_start = time.monotonic()
     x0, x1 = map(float, x_range)
     u0, u1 = map(float, u_range)
@@ -240,7 +243,7 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
 
     seeds = np.asarray(list(seeds), float)
     converged = np.zeros(ll.size, bool)
-    hit_cap = hit_floor = hit_time = False
+    hit_cap = hit_floor = hit_time = settled = False
     rounds = 0
     history = [{"cells": int(ll.size), "split": 0, "evaluations": int(n_eval),
                 "log_z": float(np.logaddexp.reduce(ll + np.log((xh - xl) * (uh - ul)))),
@@ -415,11 +418,18 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
                                / max(history[-1]["evaluations"] - history[-2]["evaluations"], 1))
         if progress is not None:
             progress(history[-1])
+        if settle_tol is not None and len(history) > settle_rounds:
+            recent = [h["log_z"] for h in history[-(settle_rounds + 1):]]
+            if max(recent) - min(recent) < settle_tol:
+                var_x = np.concatenate([var_x[stay], *vx_parts])
+                var_u = np.concatenate([var_u[stay], *vu_parts])
+                settled = True
+                break
         var_x = np.concatenate([var_x[stay], *vx_parts])
         var_u = np.concatenate([var_u[stay], *vu_parts])
     log_mass = ll + np.log((xh - xl) * (uh - ul))
     return StarGrid(representation, xl, xh, ul, uh, ll, log_mass, extra, n_eval, rounds, hit_cap, hit_floor,
-                    int(resolved.sum()), hit_time, coarse, xe, ue, history)
+                    int(resolved.sum()), hit_time, coarse, xe, ue, history, settled)
 
 
 def integrate(grid: StarGrid, log_density: Callable, nodes: int = 4) -> float:

@@ -89,6 +89,7 @@ def gauss_lobatto(n: int, lo: float, hi: float):
 
 
 _COMPILED: dict = {}
+CHUNK = 16384     # rows of θ a lax.map step: 4.2× faster than 256 on an A100, flat past 4096 (study 47)
 
 
 def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int):
@@ -124,7 +125,7 @@ def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int)
 class CellEvaluator:
     """``f(x, u)`` for ``adaptive_grid.refine``: one star's cells, nuisances integrated (module docstring)."""
 
-    def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = 256, quantum: int = 16):
+    def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = CHUNK, quantum: int = 16):
         self.star, self.priors, self.chunk = star, priors, chunk
         n, m, p = shape_of(star)
         self.arrays = pack(star, round_up(n, quantum), round_up(m, quantum), max(p, 1))

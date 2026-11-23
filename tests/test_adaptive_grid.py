@@ -201,3 +201,16 @@ def test_the_time_budget_is_kept_by_prediction(monkeypatch):
     assert clock[0] <= budget                                # no batch started that would overrun it
     assert clock[0] > 0.5 * budget and g.n_cells < free.n_cells
     assert seen == g.history and all(abs(h["rate"] - 1e-3) < 1e-9 for h in seen)
+
+
+def test_the_settled_rule_stops_once_log_z_stops_moving():
+    def f(x, u):
+        return gauss(x, -1.0137, 3e-4) + gauss(u, 0.5, 0.05)
+
+    full = ag.refine(f, X_RANGE, U_RANGE)
+    settled = ag.refine(f, X_RANGE, U_RANGE, settle_tol=1e-3, settle_rounds=2)
+    assert settled.settled and not full.settled
+    assert settled.n_evaluations < full.n_evaluations
+    assert abs(settled.log_evidence - full.log_evidence) < 1e-2
+    z = [h["log_z"] for h in settled.history[-3:]]
+    assert max(z) - min(z) < 1e-3

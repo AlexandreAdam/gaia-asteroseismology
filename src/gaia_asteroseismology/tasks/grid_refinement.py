@@ -86,6 +86,36 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     return float(snr[k]), np.asarray(tokens[k].theta, float), star
 
 
+ARMS = {"grid": {}, "cap5k": {"max_cells": 5000}, "settled": {"settle_tol": 0.01, "settle_rounds": 2}}
+
+
+def select_stratified(i: int, edges, per_stratum: int, n_draw: int = 6000, seed: int = 55):
+    """Star i of an S/N-stratified selection (T1.15 (b)): stratum k = i // per_stratum of the S/N ``edges``, its
+    (i mod per_stratum)-th star among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a
+    stratum's stars are T1's own mix of ν_max, Q and sampling). G band only, the outlier mixture of the reference
+    likelihood. Returns (S/N, θ (7,), StarData, stratum)."""
+    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.exact import OUTLIER_DOF
+    from ..amortized.stream import challenge_config, draw_stars, stream_rng
+    from ..simulation.template_prior import TemplatePrior
+    from ..star_inference.evidence_pipeline import star_data
+    from ..star_inference.instrument_model import InstrumentModel
+    tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
+                                prior=TemplatePrior())
+    snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
+    ok = in_domain(observables(tokens), T1)
+    k, j = divmod(i, per_stratum)
+    if k >= len(edges) - 1:
+        raise ValueError(f"star {i}: only {len(edges) - 1} strata of {per_stratum}")
+    pool = np.flatnonzero(ok & (snr >= edges[k]) & (snr < edges[k + 1]))
+    if j >= pool.size:
+        raise ValueError(f"stratum {k} has {pool.size} stars in {n_draw} draws, fewer than {j + 1}")
+    q = pool[j]
+    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
+    star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
+    return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k)
+
+
 def population_densities(theta, offsets_x, offsets_d):
     """The grid of population densities around the truth (module docstring): a list of (o_x, o_d, log p(x, u))."""
     from ..stars.solar_like import large_separation
@@ -112,7 +142,7 @@ def _grid_arrays(prefix, g, full=True):
 
 def _grid_row(g, seconds):
     return {"representation": g.representation, "cells": g.n_cells, "evaluations": g.n_evaluations,
-            "rounds": g.n_rounds, "cap": g.hit_cap, "floor": g.hit_floor, "time": g.hit_time,
+            "rounds": g.n_rounds, "cap": g.hit_cap, "floor": g.hit_floor, "time": g.hit_time, "settled": g.settled,
             "columns_2d": g.columns_2d, "log_z": g.log_evidence, "seconds": seconds, "history": g.history}
 
 
@@ -133,31 +163,43 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 n_draw: int = 3000, n_q: int = 9, n_s: int = 7, refits: int = 1, max_cells: int = 20_000,
                 grid_minutes: float = 0.0, no_reference: bool = False, reference_cells: int = 200_000,
                 reference_minutes: float = 90.0,
-                offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04"):
+                offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04",
+                chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
-    defaults and the reference (module docstring). ``grid_minutes`` > 0 gives the grid a time budget too. Each round
-    is printed (cells, evaluations, seconds, ms per evaluation), and ``star_<i>.npz`` is written after each run, the
-    grid's first, so that a job stopped by its time limit still shows what it did."""
+    arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
+    ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
+    comma-separated), star i is the S/N-stratified selection's (``select_stratified``, ``per_stratum`` a stratum, draws
+    of ``seed``). ``chunk``: the evaluator's batch. Each round is printed, and ``star_<i>.npz`` is written after each
+    run, so that a job stopped by its time limit still shows what it did."""
     import jax
 
     from ..star_inference import adaptive_grid as ag
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     numbers = [int(s) for s in stars.split(",") if s.strip()]
     number = numbers[ctx.index] if numbers else ctx.index
-    snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
+    stratum = None
+    if strata.strip():
+        snr, theta, star, stratum = select_stratified(number, [float(v) for v in strata.split(",")], per_stratum,
+                                                      n_draw, seed)
+    else:
+        snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
     seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
     baseline = float(np.ptp(star.t))
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
                                 [float(v) for v in offsets_d.split(",")])
     out, rows = {}, {}
-    runs = [("grid", {"max_cells": max_cells, "max_seconds": 60 * grid_minutes if grid_minutes > 0 else None})]
+    budget = {"max_cells": max_cells, "max_seconds": 60 * grid_minutes if grid_minutes > 0 else None}
+    unknown = [a for a in arms.split(",") if a.strip() and a.strip() not in ARMS]
+    if unknown:
+        raise ValueError(f"unknown arms {unknown}; known: {sorted(ARMS)}")
+    runs = [(a.strip(), {**budget, **ARMS[a.strip()]}) for a in arms.split(",") if a.strip()]
     if not no_reference:
         runs.append(("reference", {"flat_tol": 0.0, "keep": 25.0, "tol": 0.25, "mass_tol": 1e-4, "resolution": None,
                                    "max_cells": reference_cells, "max_seconds": 60 * reference_minutes}))
     print(f"star {number}: S/N {snr:.2f}, {len(star.y)} rows, device {jax.devices()[0]}", flush=True)
     for name, kw in runs:
-        ev = CellEvaluator(star, priors)
+        ev = CellEvaluator(star, priors, chunk=chunk)
         t0 = time.time()
         g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline,
                       progress=lambda h, name=name: print(_progress_line(name, h), flush=True), **kw)
@@ -168,15 +210,17 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
               flush=True)
         meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
                 "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
-                "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), **rows}
+                "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), "stratum": stratum,
+                **rows}
         _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
     return {"star": number, "snr": snr, **{f"{k}_{q}": v[q] for k, v in rows.items()
                                            for q in ("cells", "seconds", "cap", "representation")}}
 
 
 @task("grid-summary")
-def grid_summary(ctx, from_stage: str = "grid", from_count: int = 0):
-    """Every ``star_<i>.npz`` of ``from_stage`` into ``grids.npz`` and ``summary.json`` (module docstring)."""
+def grid_summary(ctx, from_stage: str = "grid", from_count: int = 0, terms_only: bool = False):
+    """Every ``star_<i>.npz`` of ``from_stage`` into ``grids.npz`` and ``summary.json`` (module docstring);
+    ``terms_only``: only each run's terms (log I on the population densities) and coarse map, not its cells."""
     if from_count < 1:
         raise ValueError("grid-summary needs --from-count")
     files = [ctx.stage_dir(from_stage) / f"star_{i:03d}.npz" for i in range(from_count)]
@@ -192,6 +236,8 @@ def grid_summary(ctx, from_stage: str = "grid", from_count: int = 0):
                 if k == "meta":
                     continue
                 v = z[k]
+                if terms_only and k.split("/")[-1] not in ("terms", "coarse"):
+                    continue
                 if k.startswith("reference/") and k.split("/")[1] not in ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass",
                                                                          "terms", "coarse", "x_edges", "u_edges"):
                     continue

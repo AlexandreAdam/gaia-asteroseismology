@@ -784,7 +784,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       (your call), N = 10⁶ until study 50's refined count, a stand-in population model; σ(b_L) ≈ 7.6 × 10⁻⁴ and σ(c_T) ≈
       1.1 × 10⁻² at N = 10⁶; per-star tolerances on a shared gradient 1.3 × 10⁻⁴ and 8.7 × 10⁻⁶ nat per unit; stars of
       S/N ≥ 1 (43 %) carry 63 % of the luminosity exponent's information.
-    - [ ] (b) **The test population and its reference**: simulated T1 stars on DR4's sampling through the real reader,
+    - [ ] (b) **The test population and its reference** (study 55, `method-reference-v0`, built 2026-11-23: 60 stars, 12 in
+      each of five S/N strata, three grid arms and the reference per star; T1's shares of the strata 37, 12, 14, 14, 23 %; no
+      LSP branch until the evaluator has its term): simulated T1 stars on DR4's sampling through the real reader,
       across L, T_eff and both LSP branches, and **with T1's realistic S/N distribution** (your point, 2026-11-23: S/N
       sets both each star's information F_i and its error δ_i, so the population's errors depend on the mix; the median
       S/N in T1's domain is about 0.3, most stars carrying little information and a few most of it): the reference set
@@ -1235,6 +1237,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.7: study 49 rerun (`dust-prior-dr3-v1`): every one of the 120 593 rehearsal giants has a prior, none NaN; Edenhofer 5 694 stars (median A₀ 0.31, σ 0.15), Bayestar19 60 184 (0.70, 0.09), Edenhofer at 1.25 kpc 16 484 (0.26, 0.12; 0.05 below SFD's column at the median, as a nearer bound should be), Marshall 36 301 (1.15, 0.29), the bounded fallback 1 930 (1.02, 0.43). Edenhofer's widths are about half its means: its error summed along the line of sight as if fully correlated, an upper bound | (this commit) |
 | 2026-11-23 | T1.13, T1.15: studies 52 (an LSP unmodelled or modelled) and 53 (a jitter wrong by a factor ρ) as cluster runs, exact with the misspecification engine (task `misspecification-grid`, 24 DR4-like samplings, one core each, about a minute a task); the engine's Fisher matrix compiled and its KL's value and gradient in one call (a fit 0.06 s instead of seconds). First look on one sampling: an unmodelled LSP biases ν_max by 1.8 σ at the median (up to ~100 σ), a modelled one costs 1.2× in σ(ν_max) (up to 3.5×); a wrong jitter barely moves ν_max at the median but the amplitude more | (this commit) |
 | 2026-11-23 | T1.13: lab notebook A45, long secondary periods from first principles: sequence D, how common (a quarter to a half of luminous red giants, most of them OSARGs), how long (400–1500 d, ~10× the pulsation), how large (up to a magnitude in V), irregular; the explanations (oscillatory convective modes; a companion with a dusty cloud, now leading); the SHO spectrum, Gaia's window leaking the LSP's power into T1's band (figure av00); the mixture; study 52's design. Sources checked. T1.15 (h) annealing, the exit route (A44). A43: Edenhofer drawn (au05); at high latitude it sides with SFD (0.08 against 0.06 mag) against Bayestar19 (0.15) | (this commit) |
+| 2026-11-23 | T1.15 (b): study 55 built (`method-reference-v0`): 60 simulated T1 stars stratified in S/N, each refined by three grid arms (defaults, a 5000-cell cap, the new settled rule: stop once log Z moved < 0.01 nat over two rounds) and the strict reference, terms on 27 population densities; `grid-refine` gains arms, the stratified selection, a batch option and a terms-only summary; the evaluator's default batch is 16 384 rows (study 47) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
