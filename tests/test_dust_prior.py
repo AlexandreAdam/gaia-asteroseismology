@@ -109,3 +109,17 @@ def test_the_task_shards_and_the_summary_merges(tmp_path, monkeypatch):
     task.dust_prior_summary(ctx, from_stage="prior", from_count=3)
     z = np.load(out / "summary" / "dust_prior.npz")
     assert z["source_id"].tolist() == list(range(n)) and np.all(z["sd"] > 0)
+
+
+def test_study_49_validates():
+    import importlib.util
+
+    from gaia_asteroseismology.tasks import validate_run
+    spec = importlib.util.spec_from_file_location(
+        "study49", Path(__file__).resolve().parents[1] / "studies" / "49_dust_prior_dr3.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for local in (False, True):
+        validate_run(module.run(local=local))
+    stage = module.run().stages[0]
+    assert stage.count == 4 and stage.config["zero_point"] < 0 and "gres" not in stage.resources

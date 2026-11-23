@@ -1,9 +1,11 @@
 """Each star's prior on A₀ from the dust maps, over a star list in shards (T1.7; lab notebook A34).
 
 * ``dust-prior --star-file F --map-dir M``: index i of N takes the stars i, i + N, i + 2N, … of ``F`` (an ``.npz``
-  with ``source_id``, ``l``, ``b``, ``dec`` [deg], ``parallax``, ``parallax_error`` [mas, zero point corrected]) and
-  writes ``prior_<i>.npz``: their source_id and ``stars.dust_prior.DustMaps(M).prior`` (mean, sd, region, a0_sfd,
-  distance), stars of ``chunk`` at a time.
+  with ``source_id``, ``l``, ``b``, ``dec`` [deg], ``parallax``, ``parallax_error`` [mas]) and writes
+  ``prior_<i>.npz``: their source_id and ``stars.dust_prior.DustMaps(M).prior`` (mean, sd, region, a0_sfd, distance),
+  stars of ``chunk`` at a time. The parallax used is ϖ − ``zero_point`` (0 if the file is already corrected; Lindegren
+  et al. 2021's mean for DR3, −0.017 mas, until the per-star correction is wired). Relative paths are under the
+  project's folder of the results root, beside the runs.
 * ``dust-prior-summary --from-stage S --from-count N``: every shard into one ``dust_prior.npz`` (sorted by
   source_id) and ``summary.json``: stars per region, the prior's median mean and sd per region (what is fetched; the
   thermometer reads the npz by source_id).
@@ -32,17 +34,22 @@ FIELDS = ("mean", "sd", "region", "a0_sfd", "distance")
 
 
 @task("dust-prior")
-def dust_prior(ctx, star_file: str = "", map_dir: str = "", chunk: int = 20000):
+def dust_prior(ctx, star_file: str = "", map_dir: str = "", zero_point: float = 0.0, chunk: int = 20000):
     """The prior on A₀ for this index's share of the star list (module docstring)."""
+    from pathlib import Path
+
     from ..stars.dust_prior import DustMaps
     if not star_file or not map_dir:
         raise ValueError("dust-prior needs --star-file and --map-dir")
+    base = Path(ctx.output_root).parent if hasattr(ctx, "output_root") else Path(".")
+    star_file, map_dir = (str(p if Path(p).is_absolute() else base / p) for p in (star_file, map_dir))
     with np.load(star_file) as z:
         missing = [c for c in COLUMNS if c not in z.files]
         if missing:
             raise ValueError(f"{star_file} lacks {missing}")
         rows = slice(ctx.index, None, ctx.count)
         stars = {c: np.asarray(z[c])[rows] for c in COLUMNS}
+    stars["parallax"] = stars["parallax"] - zero_point
     maps = DustMaps(map_dir)
     n = stars["l"].size
     out = {f: [] for f in FIELDS}
