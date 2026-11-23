@@ -196,3 +196,11 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   and Gaia alone the slope, curvature and temperature and metallicity terms below (your point: one power law across
   both would let Kepler set the slope). A catalogue offset, measured on the stars both missions observed, keeps a
   difference of ν_max estimators from passing for a jump at the break.
+- 2026-11-23 (accepted, your call): December 2 stays "pipeline ready to run on DR4". T1.6 is revised: first a Fisher
+  misspecification study (T1.6a) of the nested template against a flexible model (the full comb near ν_max, rotational
+  splitting, magnetic effects, LSPs) on Gaia's sampling, the bias on ν_max and Δν per star and on the relations'
+  coefficients against the budget, and Gaia's sensitivity to each feature, before the DR4 run; then simulations (T1.6b),
+  the paper's validation. New T1.13: long secondary periods as a nuisance in the generative model, the likelihood, the
+  simulator and the grid (amending the 2026-11-09 decision that kept them in the simulator only); their science in the
+  first paper only if clear. Study 45's profiling run (about 1 A100-hour a star as built) puts the grid's cost back on
+  the critical path (study 47).

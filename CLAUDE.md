@@ -23,10 +23,21 @@ first paper.
 - Check a data file: `gaia-seismo validate FILE`. Hand-off kit for an outside producer: `python examples/build_handoff_kit.py OUT`. After changing `file_schema`, regenerate the docs tables: `python docs/update_data_format.py`
 - Notes: `cd notes/model && latexmk -pdf model.tex` (the model and the code), `cd notes/lab_notebook && latexmk -pdf lab_notebook.tex` (lab notebook); shared preamble and drawings in `notes/common/`; the books cross-reference each other (prefix `M-` for model labels in the notebook, `A-` the other way), so build both; `notes/science_case.tex` stands alone; the old notes build from `notes/archive/`
 
-## The cluster (rusty): autoslurm only, and Alexandre submits
+## The clusters (rusty, popeye): autoslurm only, and Alexandre submits
 Alexandre decides what runs on the cluster and sees every resource it asks for. Flatiron's (SCC) rules for
 LLM agents apply on top: agents must not submit jobs autonomously (they can flood Slurm, loop on failing
 jobs, or hammer ceph). So:
+- **Two clusters, two places of work.** Flatiron's `rusty` (our GPUs and most CPUs) and `popeye` (CPUs mostly; not
+  yet used, profile and environment to set up): capacities in `design/cluster_resources.md`. At the office Alexandre
+  reaches both directly; from home through Flatiron's SSH gateway first. Using both at once (one run per machine,
+  grouped in a campaign) and keeping the office/home difference in his SSH config (same aliases everywhere) is
+  autoslurm's proposed design MULTI.1 (`../autoslurm/REFACTORING_DOCS/design/MULTI_1_two_clusters_and_remote_access.md`).
+  Until it is built: one cluster per run; a study's resources name the cluster as well as the constraint (`a100`,
+  `icelake` exist on both, with different hardware). Commands for Alexandre work in both places only through his
+  aliases (`rusty`, `popeye`): never write a gateway hop into a command.
+- **Plan where you submit.** `resubmit` rebuilds a bundle from the run file on the machine it runs on: after a
+  study's options change, plan again on the submitting machine, or submit under a new name (2026-11-23: a resubmit
+  on rusty ran the previous day's options).
 - **Never touch the cluster directly**: no `ssh`, `rsync`, `scp`, `srun`, `sbatch`, `salloc`, `scancel` or
   module commands, not even read-only ones (`squeue`, `module show`, `ls`). No environments built, packages
   installed or files copied there. If something on the cluster needs checking, ask Alexandre, saying what and why.
