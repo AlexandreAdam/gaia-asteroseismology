@@ -4,7 +4,7 @@ The archive (anonymous use) returns at most 3 × 10⁶ rows a job and cuts long 
 large selection is fetched in slices of source_id, which is indexed and orders the sky by HEALPix (2^35 · 4^(12−k)
 per level-k pixel; level 3: 768 pixels, ``LEVEL3``). One aggregate query first counts the selection per level-3
 pixel; a slice is then fetched as one job, kept only if its rows match the count, and split in four (down to one
-level-3 pixel) if it keeps failing. Each slice is saved as it arrives, so a rerun resumes. Study 38 (which has its own
+level-3 pixel) if it keeps failing; a slice whose count exceeds the row cap is split without being queried. Each slice is saved as it arrives, so a rerun resumes. Study 38 (which has its own
 copy of this logic, written first) and study 41 use it.
 
 DataLink products (epoch photometry) are not in TAP: ``Gaia.load_data`` serves them for at most 5000 sources a call
@@ -113,6 +113,10 @@ class SlicedQuery:
             return []
         quarter = (hi - lo) // 4
         children = [(lo + i * quarter, lo + (i + 1) * quarter) for i in range(4)] if quarter else []
+        if want > ROW_CAP:                         # over the archive's cap: split without a doomed query
+            if not children:
+                return self._ids(lo * LEVEL3, hi * LEVEL3, want)
+            return [part for a, b in children for part in self._range(a, b, expected)]
         if not any((self.cache / f"{a:03d}_{b:03d}.npz").exists() for a, b in children):
             query = self.template.format(lo=lo * LEVEL3, hi=hi * LEVEL3)
             for _ in range(2):

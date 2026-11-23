@@ -136,3 +136,32 @@ def test_a_pixel_over_the_row_cap_is_split_below_level_three(tmp_path, monkeypat
     template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
     out = archive.SlicedQuery(template, tmp_path, run=Capped(ids), wait=0, pixels=[230]).fetch()
     assert np.array_equal(np.sort(out["source_id"]), ids)
+
+
+def test_no_slice_over_the_row_cap_is_queried(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive, "ROW_CAP", 40)
+    rng = np.random.default_rng(3)
+    ids = np.sort(rng.integers(0, archive.N_LEVEL3 * archive.LEVEL3, 400, dtype=np.int64))   # 400 rows, cap 40
+
+    class Strict(FakeArchive):
+        asked = []
+
+        def __call__(self, query):
+            from astropy.table import Table
+            if "COUNT(*)" in query and "GROUP BY" in query.upper():
+                k = self.ids // archive.LEVEL3
+                ks, ns = np.unique(k, return_counts=True)
+                return Table({"k": ks, "n": ns})
+            lo = int(query.split("g.source_id >= ")[1].split()[0])
+            hi = int(query.split("g.source_id < ")[1].split()[0])
+            sel = self.ids[(self.ids >= lo) & (self.ids < hi)]
+            if "COUNT(*)" in query:
+                return Table({"n": [len(sel)]})
+            self.asked.append(len(sel))
+            return Table({"source_id": sel})
+
+    template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
+    fake = Strict(ids)
+    out = archive.SlicedQuery(template, tmp_path, run=fake, wait=0).fetch()
+    assert np.array_equal(np.sort(out["source_id"]), ids)
+    assert max(fake.asked) <= 40                                  # every query fits under the cap

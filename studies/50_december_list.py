@@ -14,8 +14,10 @@ it. The archive closes on 2026-11-25 at 12:00 CET until DR4: the query must run 
 * 7.5 ≤ G ≤ 13.5: T1's 8–13 with 0.5 mag either side (DR4's recalibration, the stars' variability).
 * G_BP − G_RP > ``BP_RP_MIN`` = 0.85: T1's hot edge, 5200 K, is (BP − RP)₀ ≈ 0.96–0.99 for giants (Mucciarelli et
   al. 2021's relation, [Fe/H] −1 to +0.3), 0.85 is about 5400 K; reddening only moves hotter stars in (a superset).
-* ϖ/σ_ϖ > 2: DR4's parallaxes, from 66 months against DR3's 34, are about (66/34)^1.5 ≈ 2.7 times more precise, so
-  DR3's 2 is DR4's ~5.
+* ϖ/σ_ϖ > 2: a parallax's random error shrinks as T^−½ (T^−1.5 is the proper motions'), so DR4's 66 months against
+  DR3's 34 give about √(66/34) ≈ 1.4 times more precise parallaxes, and DR3's 2 is DR4's ~2.8: generous against T1's
+  luminosity errors, which need DR4's ϖ/σ_ϖ of about 5 (DR3's ~3.6). (Corrected 2026-11-23: an earlier version used
+  T^−1.5.)
 * Luminous enough at the bright end of its parallax: G + 5 log₁₀(ϖ − 2σ_ϖ) − 10 < ``M_QUERY`` = 2.7 (ϖ in mas, no
   extinction). T1's faintest star (log L = 2.5 at 3300 K: M_bol = −1.51, BC_G = −1.72 from MARCS) has M_G ≈ +0.2;
   with 0.5 mag of margin, ``M_DOMAIN`` = +0.7; and up to 2 mag of A_G allowed here (``A_G_MAX``), refined per star

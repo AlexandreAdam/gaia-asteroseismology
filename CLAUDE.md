@@ -106,6 +106,10 @@ jobs, or hammer ceph). So:
     stay a streamlined presentation of the model's elements. No history and no open questions there (those
     belong in the notebook).
 - The old notes are kept in `notes/archive/`; `design/M6_documentation.md` has the books' structure.
+- **Release-specific assumptions are registered** in `design/dr4_assumptions.md`: any constant, calibration or format
+  taken from Gaia DR3/EDR3 or from the pre-DR4 simulation gets a row (where, value, what DR4 changes, loud or silent
+  if left), and is replaced or guarded before DR4 data run through it; prefer a guard that raises over a silent
+  default.
 - Caches in `data/` hold only plain types (arrays, dicts, lists), never package classes.
 - Never commit `data/*.pkl` caches or LaTeX build products. Runs of the cluster workflow (`data/runs/`)
   are data, regenerated from their study: never committed. Heavy work goes through `gaia-seismo-jobs` (design
