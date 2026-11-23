@@ -125,9 +125,40 @@ a star's own epochs. Two questions, on 24 DR4-like samplings, $\nu_{\max}$ over 
   statistical error on $\nu_{\max}$ and $\Delta\nu$ against the same star without an LSP: the information the LSP costs
   even when modelled, through the window's leakage and the trade-offs with the LSP's parameters.
 \end{itemize}
-A first look on one sampling (2026-11-23) found the unmodelled bias of order the statistical error at the median and many
-times it for large LSPs, and the modelled cost a factor of order one in $\sigma(\nu_{\max})$: the mixture is needed, and an
-LSP star stays useful. The full run's figures and numbers follow here when it is fetched.
+\paragraph{Results} (Figures~\ref{fig:a45_unmodelled} and~\ref{fig:a45_modelled}; medians over the 24 samplings,
+in units of each star's statistical error $\sigma$).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{An unmodelled LSP is harmless when small and catastrophic when not.} With an LSP of half the oscillation's
+  rms, $\nu_{\max}$ moves by \lspBiasSmall\,$\sigma$ at S/N 3; with an LSP of twice or eight times the oscillation's rms, by
+  \lspBiasMid\ and \lspBiasBig\,$\sigma$ (the median over T1's $\nu_{\max}$), and still by \lspBiasFaintBig\,$\sigma$ at
+  S/N 0.3. The bias is largest at the lowest $\nu_{\max}$, whose oscillation lies nearest the LSP in frequency and is
+  fed most by the window's leakage (Figure~\ref{fig:a45_background}); it depends little on the LSP's period. Since LSPs
+  are common among T1's giants and often larger than their pulsation (Section~\ref{sec:a45_what}), a model without them
+  would bias the relations far beyond any budget.
+\item \textbf{A modelled LSP costs little.} With the LSP's three parameters fitted, $\sigma(\nu_{\max})$ grows by a factor
+  \lspLossSmall, \lspLossMid\ and \lspLossBig\ for LSPs of 0.5, 2 and 8 times the oscillation's rms (median), at most about
+  2 for the largest, shortest (400\,d) LSPs, the nearest the oscillation in frequency. An LSP star keeps most of its
+  information.
+\end{itemize}
+\textbf{What it decides} (T1.13): the mixture's second branch is necessary, and it is cheap in information; the cell
+evaluator must carry the LSP term before the reference of T1.15 (b) and the DR4 per-star stage can include LSP stars.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av01_lsp_unmodelled.pdf}
+\caption{The bias of $\nu_{\max}$ when an LSP is present but not modelled, in units of the right analysis's statistical
+error, against the LSP's rms relative to the oscillation's; one panel per $\nu_{\max}$ across T1, lines for the LSP's
+period and the star's S/N; medians over 24 DR4-like samplings. The black line is $1\,\sigma$.}
+\label{fig:a45_unmodelled}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av02_lsp_modelled.pdf}
+\caption{The statistical error of $\nu_{\max}$ with the LSP modelled (its amplitude, period and quality fitted), relative to
+the same star without an LSP; as Figure~\ref{fig:a45_unmodelled}.}
+\label{fig:a45_modelled}
+\end{figure}
 
 \section{Sources}\label{sec:a45_sources}
 Checked 2026-11-23 against arXiv, the publishers' pages and the papers' text; ADS bibcodes to confirm by clicking.

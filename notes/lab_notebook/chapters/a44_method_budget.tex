@@ -153,6 +153,32 @@ stratum.}
 \label{fig:a44_budget}
 \end{figure}
 
+\section{A wrong jitter (study 53)}\label{sec:a44_jitter}
+How wrong may the instrument's jitter be (T1.16 fits it on DR4's quiet stars) before $\nu_{\max}$ notices? Exactly, with
+the misspecification engine: the truth the template plus white noise of rms $\sqrt{\sigma^2+j^2}$, $j=0.5$, 1, 2 times the
+epoch error; the fit holding the jitter at $\rho j$, $\rho=0.5$, 0.8, 1.25, 2, and fitting the template; 24 DR4-like
+samplings (run \code{jitter-misspecification-v0}; Figure~\ref{fig:a44_jitter}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{At S/N 3 the jitter barely matters for $\nu_{\max}$}: a factor of two either way moves it by
+  \jitNuTwo\ and \jitNuHalf\,$\sigma$ (median), the amplitude by \jitAmpTwo\ and \jitAmpHalf\,$\sigma$; the template absorbs
+  a white floor in its amplitude, not in its frequency.
+\item \textbf{At S/N 0.3 the answer is erratic}: of order a few $\sigma$ for some $(\rho, j)$ and a hundredth for their
+  neighbours, not monotonic in $\rho$. There the light curve carries little information about $\nu_{\max}$, the
+  likelihood is broad with several peaks, and a change of the noise level moves the best fit from one peak to another:
+  a point estimate's bias, in units of a Gaussian $\sigma$, is not the right measure for these stars. What matters to the
+  population is their integrated term, so the jitter's effect on the faint stars is to be measured as the methods' errors
+  are, through $\delta_i(\Lambda)$ against a reference (T1.15 (b)), with the jitter wrong.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ax01_jitter_numax.pdf}
+\caption{The bias of $\nu_{\max}$ when the jitter is held at $\rho$ times its true value, in units of the right analysis's
+statistical error; one panel per $\nu_{\max}$ across T1, lines for the true jitter and the S/N; medians over 24 DR4-like
+samplings.}
+\label{fig:a44_jitter}
+\end{figure}
+
 \section{The exit route: annealing}\label{sec:a44_annealing}
 If no configuration reaches the budget at a compute DR4 can bear, the likelihood can be deliberately broadened: the
 information diluted until the errors we cannot remove no longer matter against it. We call it \emph{annealing}, to keep it

@@ -49,6 +49,11 @@ matplotlib, SciencePlots and gaiadr3_zeropoint in the environment; each step res
     python studies/50_december_list.py --check       # five rows: the columns exist
     python studies/50_december_list.py --fetch       # the query, in slices -> data/december_list/query.npz
     python studies/50_december_list.py --refine      # the zero point and SFD's bound -> list.npz, numbers dl…
+
+or the refinement on the cluster, where the query is (a job of one core, 32 GB, under an hour; list.npz fetched):
+
+    gaia-seismo-jobs plan studies/50_december_list.py --machine <profile>
+    gaia-seismo-jobs submit december-list-refine-v0 --context --resources
 """
 from __future__ import annotations
 
@@ -62,16 +67,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 import gaia_archive as archive  # noqa: E402
 import study_support as support  # noqa: E402
 
+from gaia_asteroseismology.stars.star_list import A_G_MAX, M_DOMAIN, refine_mask, zero_points_dr3  # noqa: E402,F401
+from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
+
 OUT = support.ROOT / "data" / "december_list"
 MAPS = Path(os.getenv("GAIA_SEISMO_DUST_MAPS", support.ROOT / "data" / "dust_maps"))   # SFD, for the refinement
 G_RANGE = (7.5, 13.5)
 BP_RP_MIN = 0.85
 PLX_SNR_MIN = 2.0
-M_DOMAIN = 0.7          # T1's faintest M_G (+0.2) plus 0.5 mag
-A_G_MAX = 2.0           # extinction allowed in the query, and the cap on SFD's bound in the refinement
-M_QUERY = M_DOMAIN + A_G_MAX
-A_G_PER_A0 = 0.8        # the largest A_G/A₀ of T1's giants (MARCS: 0.62 at 3300 K, 0.82 at 5200 K)
-ZP_MEAN = -0.017        # mas, Lindegren et al. 2021's mean, where the per-star correction is undefined
+M_QUERY = M_DOMAIN + A_G_MAX     # the refinement's constants live in stars.star_list (T1.14a)
 
 COLUMNS = """g.source_id, g.ra, g.dec, g.l, g.b, g.parallax, g.parallax_error, g.pmra, g.pmdec, g.ruwe,
        g.phot_g_mean_mag, g.phot_bp_mean_mag, g.phot_rp_mean_mag, g.bp_rp, g.phot_g_n_obs,
@@ -107,48 +111,45 @@ def fetch() -> dict:
     return out
 
 
-def zero_points(z: dict) -> np.ndarray:
-    """Each star's parallax zero point [mas] (Lindegren et al. 2021), the mean where it is undefined."""
-    from zero_point import zpt
-    zpt.load_tables()
-    ok = np.isin(z["astrometric_params_solved"], (31, 95))
-    zp = np.full(len(z["source_id"]), ZP_MEAN)
-    if ok.any():
-        val = zpt.get_zpt(z["phot_g_mean_mag"][ok], z["nu_eff_used_in_astrometry"][ok], z["pseudocolour"][ok],
-                          z["ecl_lat"][ok], z["astrometric_params_solved"][ok], _warnings=False)
-        zp[ok] = np.where(np.isfinite(val), val, ZP_MEAN)
-    return zp
-
-
-def refine_mask(z: dict, a0_sfd: np.ndarray, zp: np.ndarray):
-    """Kept stars (module docstring): (mask, the bright-end M_G less SFD's bound, ϖ_c)."""
-    plx_c = z["parallax"] - zp
-    bright = plx_c - 2 * z["parallax_error"]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        m_bright = z["phot_g_mean_mag"] + 5 * np.log10(np.where(bright > 0, bright, np.nan)) - 10
-    a_g = np.minimum(A_G_PER_A0 * a0_sfd, A_G_MAX)
-    m = m_bright - a_g
-    keep = ~(m >= M_DOMAIN)                       # a non-positive bright end (NaN) could be anything: kept
-    return keep, m, plx_c
-
-
 def refine() -> dict:
+    """The refinement on the laptop (``stars.star_list.refine``): list.npz and the numbers."""
+    import json
+
     from gaia_asteroseismology.stars.dust_prior import DustMaps
+    from gaia_asteroseismology.stars.star_list import refine as refine_list
     z = dict(np.load(OUT / "query.npz"))
-    a0_sfd, _ = DustMaps(MAPS).reader("sfd")(z["l"], z["b"])
-    zp = zero_points(z)
-    keep, m, plx_c = refine_mask(z, a0_sfd, zp)
-    out = {k: v[keep] for k, v in z.items()}
-    out.update({"parallax_corrected": plx_c[keep], "zero_point": zp[keep], "a0_sfd": a0_sfd[keep],
-                "m_g_bright": m[keep]})
+    out, summary = refine_list(z, DustMaps(MAPS).reader("sfd"))
     np.savez(OUT / "list.npz", **out)
-    n, k = len(z["source_id"]), int(keep.sum())
-    numbers = {"dlQuery": f"{n:,}".replace(",", "\\,"), "dlKept": f"{k:,}".replace(",", "\\,"),
-               "dlKeptPct": f"{100 * k / n:.0f}", "dlZpMedian": f"{np.median(zp):.3f}",
-               "dlEpochShare": f"{100 * np.mean(out['has_epoch_photometry'].astype(str) == 'True'):.0f}"}
-    support.replace_numbers("dl", numbers)
+    (OUT / "summary.json").write_text(json.dumps(summary, indent=1))
+    return numbers_from(summary, write=True)
+
+
+def numbers_from(summary: dict, write: bool = False) -> dict:
+    numbers = {"dlQuery": f"{summary['query']:,}".replace(",", "\\,"),
+               "dlKept": f"{summary['kept']:,}".replace(",", "\\,"),
+               "dlKeptPct": f"{100 * summary['kept'] / summary['query']:.0f}",
+               "dlZpMedian": f"{summary['zero_point_median']:.3f}",
+               "dlEpochShare": f"{100 * summary['epoch_photometry_share']:.0f}"}
+    if write:
+        support.replace_numbers("dl", numbers)
     print("\n".join(f"{a} = {b}" for a, b in numbers.items()))
-    return out
+    return numbers
+
+
+# On the cluster (2026-11-23: the query is on rusty's ceph, 2 GB): ``star-list-refine`` beside the runs.
+NAME = "december-list-refine-v0"
+REFINE = {"cpus_per_task": 1, "mem": "32G", "time": "01:00:00"}
+
+
+def run(local: bool = False) -> Run:
+    opts = {"query_file": "data/december_list/query.npz", "map_dir": "dust_maps"}
+    return Run(NAME, (Stage("summary", "star-list-refine", opts, resources={} if local else REFINE),),
+               description="Study 50: the December 2 list refined (zero point, SFD's bound) on the cluster")
+
+
+def figures(summary_dir, write_numbers: bool = False):
+    import json
+    return numbers_from(json.loads((Path(summary_dir) / "summary.json").read_text()), write=write_numbers)
 
 
 if __name__ == "__main__":

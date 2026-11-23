@@ -14,6 +14,7 @@
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
+* ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
 * ``evaluator-benchmark``, ``benchmark-summary`` (``evaluator_benchmark``): a cell's cost on GPU and CPU by batch size
   and node count (study 47).
 * ``epoch-library``, ``training-set`` (``training``): the epoch library and the stored held-out sets of the amortized
@@ -89,5 +90,6 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     prior_shape,
     profiling,
     scaling,
+    star_list,
     training,
 )

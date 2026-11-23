@@ -33,12 +33,18 @@ def panels(z, key, y_label, path, x, x_label, lines, line_label, log=False, unit
                         m = np.isclose(z["nu_c"], nu) & np.isclose(z[x], xv) & np.isclose(z[lines], lv) & \
                             np.isclose(z["snr"], snr)
                         y.append(np.median(np.abs(z[key][m])) if log else np.median(z[key][m]))
+                    y = np.maximum(y, 1.2e-3) if log else y                  # a median below the floor sits on it
                     ax.plot(xs, y, ls_, color=colour, marker="o", ms=2.5,
                             label=line_label.format(lv) + f", S/N {snr:g}")
             if unit is not None:
                 ax.axhline(unit, color="k", lw=0.7)
             ax.set(xscale="log", yscale="log" if log else "linear",
                    title=rf"$\nu_{{\max}} = {per_day_to_microhertz(nu):.2g}\,\mu$Hz")
+            ax.set_xticks(xs)
+            ax.set_xticklabels([f"{v:g}" for v in xs])
+            ax.xaxis.set_minor_locator(plt.NullLocator())
+            if log:
+                ax.set_ylim(1e-3, None)
         np.atleast_1d(axes)[0].set_ylabel(y_label)
         fig.supxlabel(x_label, fontsize=12)
         handles, labels = np.atleast_1d(axes)[0].get_legend_handles_labels()
