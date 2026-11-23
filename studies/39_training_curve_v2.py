@@ -180,7 +180,16 @@ def numbers(probes, history) -> dict:
                     "tclProbeTailLast": f"{100 * rec[-1]['tail_below_005']:.0f}",
                     "tclProbeDensityLast": f"{rec[-1]['density_error_median']:.0f}",
                     "tclProbeChiLast": f"{rec[-1]['pqm_chi2_median']:.0f}",
-                    "tclProbeRatioLast": f"{rec[-1]['width_ratio_median']:.2f}"})
+                    "tclProbeRatioLast": f"{rec[-1]['width_ratio_median']:.2f}",
+                    "tclProbeEffFirst": f"{rec[0]['efficiency_median']:.3f}",
+                    "tclProbeDensityFirst": f"{rec[0]['density_error_median']:.0f}",
+                    "tclProbeTailFirst": f"{100 * rec[0]['tail_below_005']:.0f}",
+                    "tclProbeUncoveredFirst": f"{100 * rec[0]['share_uncovered']:.0f}",
+                    "tclProbeGoodFirst": f"{100 * rec[0]['share_good']:.0f}",
+                    "tclProbeRatioFirst": f"{rec[0]['width_ratio_median']:.2f}",
+                    "tclProbeChiFirst": f"{rec[0]['pqm_chi2_median']:.0f}",
+                    "tclProbeDensityMid": f"{next(r['probe']['density_error_median'] for r in history if r.get('probe') and r['step'] >= 1_000_000):.0f}",
+                    "tclProbeStars": str(int(rec[-1].get('n_stars', 50)))})
     for r in probes.get("reference", []):
         tag = {250_000: "Quarter", 500_000: "Half", 1_000_000: "One", 2_000_000: "Two"}.get(int(r["step"]), "Other")
         out[f"tclRef{tag}Eff"] = f"{np.nanmedian(r['0/efficiency']):.3f}"
@@ -218,7 +227,7 @@ def figure_probe(history, support):
         return
     steps = np.array([h["step"] for h in rec], float)
     p = [h["probe"] for h in rec]
-    panels = (("efficiency_median", "median efficiency", True), ("tail_below_005", "share below 5 %", False),
+    panels = (("efficiency_median", "median efficiency", True), ("tail_below_005", r"share with efficiency $<5\,\%$", False),
               ("density_error_median", "density error [nats]", True), ("width_ratio_median", "head width / exact",
                                                                         False), ("pqm_chi2_median", r"PQMass $\chi^2$",
                                                                                  False))
@@ -246,7 +255,7 @@ def figure_probe(history, support):
 
 def figure_sweep(probes, support):
     import matplotlib.pyplot as plt
-    arms = [(s, n) for s, n in (("ema-v1", "v1, 500k steps"), ("ema", "v2, 2M steps")) if s in probes]
+    arms = [(s, n) for s, n in (("ema", "v2, 2M steps"), ("ema-v1", "v1, 500k steps")) if s in probes]
     if not arms:
         return
     with plt.rc_context(BIG_STYLE):
@@ -278,8 +287,9 @@ def figure_reference(probes, support):
             e0, e1 = np.asarray(r["0/efficiency"]), np.asarray(r["1/efficiency"])
             ax.loglog(e0, e1, "o", ms=6, color=support.COLORS[0], alpha=0.7)
             ax.plot([1e-3, 1], [1e-3, 1], color="k", lw=1.5, ls=":")
-            ax.set(xlabel="efficiency, RK4 512", ylabel="efficiency, Heun 32",
-                   title=f"{int(r['step']) / 1e3:g}k steps")
+            step = int(r["step"])
+            ax.set(xlabel="efficiency, RK4 512", ylabel="efficiency, Heun 32")
+            ax.set_title(f"{step / 1e3:g}k steps" if step < 1_000_000 else f"{step / 1e6:g}M steps", fontsize=20)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ai03_reference_solver.pdf")
         plt.close(fig)

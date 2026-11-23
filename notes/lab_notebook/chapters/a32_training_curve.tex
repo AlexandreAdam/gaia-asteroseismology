@@ -131,4 +131,60 @@ tracked widths' snapshots), for v1's head at once and for v2's at the end.
 \paragraph{Runs.} v0 on the laptop (24 stars, about 3 minutes each). v1, for each of the two arms: one training (1 A100,
 13 CPUs; 12 hours, the wide encoder 24), then 24 A100 tasks of one CPU (about 40 minutes each), and a summary (results above). v2: 50 CPU tasks for the chains,
 one training of $2\times10^6$ steps (1 A100, 13 CPUs, 48 hours), and 20 GPU tasks for the 200 stars and the averaging
-widths. Results to come.
+widths. Results in Section~\ref{sec:a32_v2}.
+
+\section{v2: to $2\times10^6$ steps}\label{sec:a32_v2}
+\emph{Run 2026-11-19/22} (\texttt{training-curve-v2}; Figures ai01--ai05). Complete: the 50 chains, the training to
+$2\times10^6$ steps with the probe at each of its checkpoints, the four reference checkpoints on 200 stars, and the
+averaging width for both heads.
+
+\paragraph{Along the training (the 50 chained stars, Heun at 32 steps; Figure ai01).} From $5\times10^4$ to
+$2\times10^6$ steps the median efficiency rises from \tclProbeEffFirst\ to \tclProbeEffLast, the density error falls from
+\tclProbeDensityFirst\ to \tclProbeDensityLast\ nats (\tclProbeDensityMid\ at $10^6$), the width ratio from
+\tclProbeRatioFirst\ to \tclProbeRatioLast, PQMass's $\chi^2$ from \tclProbeChiFirst\ to \tclProbeChiLast\ (31 for a
+match). The outcomes move most: good from \tclProbeGoodFirst\ to \tclProbeGoodLast\,\%, not covered from
+\tclProbeUncoveredFirst\ to \tclProbeUncoveredLast\,\%, covered but costly at \tclProbeCostlyLast\,\% at the end. The
+density error is still falling at the end, as fast as at any point since $5\times10^5$ steps, on a learning rate that is
+constant (no schedule ends the training): the head is still learning. The efficiency and the share below 5\,\% move
+little after $10^6$ steps and scatter from checkpoint to checkpoint by more than their trend.
+
+\paragraph{The 200 stars at four checkpoints (RK4 at 512 steps; Figure ai04, above).} The median efficiency is
+\tclRefQuarterEff, \tclRefHalfEff, \tclRefOneEff\ and \tclRefTwoEff\ at $0.25$, $0.5$, $1$ and $2\times10^6$ steps; the share
+below 5\,\% (the exact tier's share) \tclRefQuarterTail, \tclRefHalfTail, \tclRefOneTail\ and \tclRefTwoTail\,\%; not
+covered \tclRefQuarterUncovered, \tclRefHalfUncovered, \tclRefOneUncovered\ and \tclRefTwoUncovered\,\%; covered but costly
+\tclRefQuarterCostly, \tclRefHalfCostly, \tclRefOneCostly\ and \tclRefTwoCostly\,\%. The second million steps bought
+little in efficiency (\tclRefOneEff\ to \tclRefTwoEff) and two points of the tail. The probe's stars, all of high
+signal-to-noise, are the hard cases: on the 200, spread from $A/\tilde\sigma=3$, few stars are left uncovered, and about
+half are costly.
+
+\paragraph{The solver (Figure ai03).} Heun at 32 steps gives the reference's efficiencies at every checkpoint
+(\tclRefTwoEffCheap\ against \tclRefTwoEff\ at $2\times10^6$), star by star on the diagonal, a few faint stars off it in
+both directions: the cheap solver stays affordable.
+
+\paragraph{The averaging width (Figures ai02 and ai04, below).} For v2's head at $2\times10^6$ steps the best width is
+$\sigma_{\rm rel}=$~\tclEmaBest, with a median efficiency of \tclEmaBestEff\ against \tclEmaDefaultEff\ for the tracked
+default (0.05); for v1's at $5\times10^5$, \tclEmaOneBest\ and \tclEmaOneBestEff\ against \tclEmaOneDefaultEff. Widths from
+0.02 to 0.07 are equivalent within the stars' scatter; wider averages are worse (the late weights are better than the
+early ones), and 0.01 cannot be synthesized from the snapshots (its profile error is flagged). The default stays.
+
+\paragraph{Four stars (Figure ai05).} At $A/\tilde\sigma\approx4$ the head reproduces the posterior's main mode and its
+tail in $\nu_c$, with more draws than the posterior near 1\,µHz; at $A/\tilde\sigma\approx12$ it puts a large share of
+its draws in an alias at 0.55\,µHz that the exact posterior does not have (efficiency 0.01: costly but covered); at
+$A/\tilde\sigma\approx31$ it matches; at $A/\tilde\sigma\approx50$ its $\nu_c$ is biased low by about a posterior width and
+broader than the posterior (efficiency 0.03).
+
+\paragraph{What it means.} The head is still learning at $2\times10^6$ steps by the measure that sees it (the density
+error, halving between $10^6$ and $2\times10^6$), while the measures that set the pipeline's cost (efficiency, the tail)
+have nearly levelled: what the extra steps now improve is the shape of posteriors that are already covered, not
+coverage. With the grid now the main track (the MVP without the network), the network's role is the parallel track:
+a proposal good enough to replace the grid's per-star cost later. Two ways on: train longer (the training resumes from
+its checkpoint at a constant learning rate; another $3\times10^6$ steps is about 55 GPU-hours), or stop here and measure
+the network against the grid's per-star likelihoods once study 45 has them, which will say whether a proposal of this
+quality cuts the grid's cost.
+
+\begin{decision}{the head stays at $2\times10^6$ steps until the grid's likelihoods can judge it (2026-11-22)}
+No further training for now. Low as the efficiency is, it sets only the number of draws: on the 200 stars almost every
+posterior is covered, and importance sampling at an efficiency of 0.05 costs some $10^3$ exact evaluations a star, against
+millions for the grid. The head will be scored against study 45's per-star likelihoods, across signal-to-noise, to choose
+among hybrid strategies (Chapter~\ref{ch:a16_open}, Section~\ref{sec:a16_hybrid}).
+\end{decision}

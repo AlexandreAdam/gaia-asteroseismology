@@ -347,6 +347,23 @@ quantity with a large, star-dependent error, like $L$ and $T_{\rm eff}$, it woul
 \paragraph{What would settle it.} The size of the metallicity term in the relations at T1's luminosities (the
 literature, and E6 with a metallicity covariate), and the precision of Gaia's metallicities for T1's stars.
 
+\section{The network and the grid together}\label{sec:a16_hybrid}
+\emph{Raised 2026-11-22}, after study 39 v2 (A32): the head covers almost every posterior but at a median importance
+efficiency near 0.05, while the grid is exact and costs millions of evaluations a star. The proposal's cost is in draws,
+not in coverage, so it may serve the grid rather than replace it. Three ways, from the least to the most trust in the
+network:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The network says where to look}: the grid refines only the region the head's draws cover (with a margin, and
+  the periodogram's seeds as a check for modes it missed), instead of a coarse pass over 2.7\,dex in $\nu_c$ and all of $n$;
+  the grid stays exact inside.
+\item \textbf{The grid in $(\nu_c,\Delta\nu)$, the network inside a cell}: the amplitude, $Q$ and $s$ integrated by importance
+  sampling from the head's conditional proposal instead of nodes, Laplace and the outlier EM's refits (A40's option 2).
+\item \textbf{The network first, the grid as the fallback}: importance sampling for every star, and the grid (or the
+  proposal refined by EM, A40) for the stars whose diagnostics fail ($\hat k>0.7$, coverage).
+\end{itemize}
+\textbf{What would settle it}: the head's draws scored against study 45's stored cells (each star's exact likelihood surface),
+star by star across signal-to-noise: the share each way would leave to the grid, and the cost of each.
+
 \section{A prior-fitted network straight to the population}\label{sec:a16_pfn}
 \emph{Raised 2026-11-22,} after Chapter~\ref{ch:a40_grid}. The far end of Section~\ref{sec:a16_amortize_all}: skip the
 per-star integral $I_i(\Lambda)$ altogether. A permutation-invariant network (a set transformer, or a per-star encoder

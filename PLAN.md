@@ -16,8 +16,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   **T1.7's thermometer** in a minimal version alongside (inputs staged, the joint fit, a rough selection with margins for
   the December 2 star list); then E7 with the grid (throughput, failures); T1.7's full checks and the simulator's error
   model before the population fit; T1.8 (NUTS on the grids' likelihoods) may follow December 2. Parallel track: study 39 v2
-  (`training-curve-v2`) OOM-killed by the in-training probe, fixed 2026-11-21 (the head's sampling compiled), to
-  resubmit (training resumes from its checkpoint). Still open in T1.3: the drift's decision (learned from the data or a
+  (`training-curve-v2`) done 2026-11-22 (A32: efficiency 0.057 and 4 % of stars uncovered at 2 × 10⁶ steps, the density
+  error still falling); the head waits for study 45's likelihoods, to choose a hybrid with the grid (Open questions). Still open in T1.3: the drift's decision (learned from the data or a
   residual nuisance), M10.4h. Waiting on the cluster (Alexandre): fetch `drift-information-v0` (study 28).
 - **Last updated:** 2026-11-22
 
@@ -1065,6 +1065,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-22 | T1.12 step 2: the cell evaluator (`star_inference.grid_evaluator`). Study 44 and lab notebook A40, the grid from first principles: the integral, nats and the bias, the adaptive grid on a toy, Gauss–Legendre and Laplace, real likelihoods of a weak and a bright star, the first run's failures, what a trained proposal refined by EM would bring, three options | 01f4098 |
 | 2026-11-22 | Decided: T1.12 takes A40's option 1 (fix the grid; the reference for every other option). A prior-fitted network from the catalogue straight to Λ recorded as an option (Open questions). Fixes in the evaluator: 7 Gauss–Lobatto nodes in s (≤ 0.02 nat), the outlier EM re-run at Â (the spikes gone; within 0.04 nat of the exact likelihood), 9 nodes in log Q; a cell about 7× dearer. Found and fixed: the outlier EM's two-state cycles, stopped at the cap, gave the exact likelihood spikes of hundreds of nats (`star_likelihood`: damped when stalled, the lower of the last two states when capped; A40 "The outlier EM's cycles: the fault and the fix", a self-contained section with study 44 `--em-cycle`: the cycle's anatomy, four damping rules compared, the guard; model book B4) | (this commit) |
 | 2026-11-22 | T1.12: the refinement rebuilt (`adaptive_grid`): columns one by one with their profiles along u, re-examined when they come to matter; convergence cell by cell (a peak's own mass, a tail's share of Z, the population's resolution for small cells); balance; anisotropic cells; seeds stopped at 1/T; the cap spent on the heaviest cells; `integrate`, the population fit's contract. Study 45 and lab notebook A41: the planned fourth fix and why it failed, the proxy against the real evaluator on the coarse pass, the accuracy the fit needs (the Λ-dependent part), the rules one by one, the toys (three faults found and fixed); the cluster tasks `grid-refine`, `grid-summary` and the profiling run planned | (this commit) |
+| 2026-11-22 | Study 39 v2 results (`training-curve-v2`, A32 "v2"): the probe along 2 × 10⁶ steps, the 200 stars at four checkpoints (efficiency 0.020 → 0.057, the tail 66 → 48 %, uncovered 4 %), Heun 32 equal to the reference, the averaging width (default kept). Decided: no further training until the grid's likelihoods can judge the head; hybrids with the grid recorded (Open questions) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
