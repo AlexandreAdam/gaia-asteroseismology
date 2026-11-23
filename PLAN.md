@@ -754,7 +754,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] Build the thermometer (per-star joint fit of T_eff, A₀ on a grid with the map prior → ℓ, τ, covariance): done
       2026-11-22 (`stars.thermometer`, `stars.synthetic_photometry`, `stars.colour_temperature`; A34 "The thermometer,
       built"; injection and recovery calibrated); floors, variability ratios and taper provisional.
-    - [ ] A rough version with margins for T1's selection on December 2 (the star list for the grid run).
+    - [ ] A rough version with margins for T1's selection on December 2 (the star list for the grid run): study 50
+      built 2026-11-23 (`50_december_list.py`); the fetch before the archive closes (2026-11-25 12:00 CET), then
+      the refinement and the dust prior on it.
     - [ ] A34.7's checks on DR3's sample (high latitude; the map against RJCE where W2 is usable; T_eff against APOGEE and
       GSP-Phot; injection and recovery), as a study with a notebook chapter.
     - [ ] The simulator's per-star error model from the same code, for E7.
@@ -1122,6 +1124,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.7: the prior on A₀ from the dust maps (`stars.dust_prior`, task `dust-prior`): Edenhofer within 1.25 kpc, Bayestar19 north of δ = −30° (Marshall beyond its reliable distance in the plane), Edenhofer at 1.25 kpc for the south off the plane, Marshall in the southern plane, between Edenhofer and SFD elsewhere; units through K_s (A_Ks/A₀ = 0.118 from MARCS) or 540 nm; distance by parallax quantiles; maps staged on rusty's ceph. A34 "The prior on A₀ from the dust maps, built": Bayestar19 sits ~0.09 mag in A₀ above SFD at low dust, for the DR3 checks | (this commit) |
 | 2026-11-23 | T1.7: study 48 and lab notebook A43, the dust maps from first principles: what dust does along a line of sight, 2D (emission) and 3D (stars) maps, SFD, Bayestar19, Edenhofer and Marshall one by one, four sightlines (Bayestar flat past its reliable range in the inner plane, where Marshall takes over; Bayestar above SFD at low dust), and how the prior picks a map per star (figures au01–au04; Edenhofer not drawn, the laptop copy incomplete) | (this commit) |
 | 2026-11-23 | T1.7: study 49 (`dust-prior-dr3-v0`) planned: the prior on A₀ for the 120 593 DR3 rehearsal giants on rusty (4 CPU tasks of 32 GB, 2 h; Lindegren's mean zero point until the per-star one is wired); `dust-prior` reads relative paths beside the runs and takes a `zero_point` | (this commit) |
+| 2026-11-23 | T1.7: study 50, the December 2 star list (built; to fetch before the archive closes on 2026-11-25 12:00 CET): DR3 gaia_source with margins, G 7.5–13.5, BP − RP > 0.85 (~5400 K), ϖ/σ_ϖ > 2 (DR4's ~5), bright-end M_G < 2.7 without extinction; then per-star zero point and SFD's bound on A_G to M_G < 0.7 (T1's faintest +0.2 plus 0.5) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

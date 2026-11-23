@@ -1,0 +1,158 @@
+"""
+Study 50: the December 2 star list, a rough selection of T1's domain with margins, from Gaia DR3 (T1.7; lab notebook
+A34).
+
+On December 2 the grid pipeline runs on DR4's epoch photometry for T1's stars. DR4's own quantities (its parallaxes,
+photometry, the robust G scale ŝ_G, the number of G rows) decide the final selection (``amortized.domain.T1``: log L
+2.5–3.7, T_eff 3300–5200 K, G 8–13, ≥ 30 G rows, ŝ_G ≤ 0.1), but the list of candidates, their dust priors and their
+2MASS photometry must be ready before: a **superset** of T1's domain, selected on DR3 with margins wide enough that
+DR4's changes (photometry recalibrated, parallaxes some three times more precise, variability) move no T1 star out of
+it. The archive closes on 2026-11-25 at 12:00 CET until DR4: the query must run before.
+
+**The query** (DR3 ``gaia_source``, every source: in DR3 only variables have epoch photometry, in DR4 every source):
+
+* 7.5 ≤ G ≤ 13.5: T1's 8–13 with 0.5 mag either side (DR4's recalibration, the stars' variability).
+* G_BP − G_RP > ``BP_RP_MIN`` = 0.85: T1's hot edge, 5200 K, is (BP − RP)₀ ≈ 0.96–0.99 for giants (Mucciarelli et
+  al. 2021's relation, [Fe/H] −1 to +0.3), 0.85 is about 5400 K; reddening only moves hotter stars in (a superset).
+* ϖ/σ_ϖ > 2: DR4's parallaxes, from 66 months against DR3's 34, are about (66/34)^1.5 ≈ 2.7 times more precise, so
+  DR3's 2 is DR4's ~5.
+* Luminous enough at the bright end of its parallax: G + 5 log₁₀(ϖ − 2σ_ϖ) − 10 < ``M_QUERY`` = 2.7 (ϖ in mas, no
+  extinction). T1's faintest star (log L = 2.5 at 3300 K: M_bol = −1.51, BC_G = −1.72 from MARCS) has M_G ≈ +0.2;
+  with 0.5 mag of margin, ``M_DOMAIN`` = +0.7; and up to 2 mag of A_G allowed here (``A_G_MAX``), refined per star
+  below. No upper luminosity cut (few stars; the variables beyond log L 3.7 are cut on DR4's ŝ_G). No RUWE cut, no
+  variability cut (DR4's).
+
+Columns: position, astrometry, mean photometry, ``phot_g_n_obs``, ``phot_variable_flag``, ``has_epoch_photometry``,
+RUWE, and the five the parallax zero point needs (Lindegren et al. 2021: ``nu_eff_used_in_astrometry``,
+``pseudocolour``, ``ecl_lat``, ``astrometric_params_solved``, G).
+
+**The refinement** (laptop, after the fetch): each star's parallax corrected by its own zero point
+(``gaiadr3_zeropoint``; Lindegren's mean −0.017 mas where the correction is undefined, outside its colour and
+magnitude ranges), and kept if, at the bright end of its parallax and with the most extinction SFD allows along its line
+of sight (A_G ≤ 0.8 A₀ from SFD, recalibrated, capped at ``A_G_MAX``; A_G/A₀ is 0.62–0.82 for giants of 3300–5200 K in
+MARCS),
+
+    G + 5 log₁₀(ϖ_c − 2σ_ϖ) − 10 − min(0.8 A₀^SFD, A_G_MAX) < M_DOMAIN,
+
+the star could be as luminous as T1's faintest. Writes ``data/december_list/list.npz`` (the kept stars, every
+column, ϖ_c and the zero point used) for the dust prior (study 49's task) and the DR4 epoch photometry on December 2.
+The DR3 → DR4 source_id changes (DR4's neighbourhood table) are matched on December 2.
+
+Usage (Alexandre, on a rusty login node in tmux, decided 2026-11-23: network-bound, ~1 GB of memory, a few hundred
+slice files; outputs on ceph through ``GAIA_SEISMO_ROOT``, SFD from ``GAIA_SEISMO_DUST_MAPS``; needs astroquery,
+matplotlib, SciencePlots and gaiadr3_zeropoint in the environment; each step resumes where it stopped):
+
+    export GAIA_SEISMO_ROOT=~/ceph/gaia-seismo GAIA_SEISMO_DUST_MAPS=~/ceph/gaia-seismo/dust_maps
+    python studies/50_december_list.py --count       # the query's size (one count), before fetching
+    python studies/50_december_list.py --check       # five rows: the columns exist
+    python studies/50_december_list.py --fetch       # the query, in slices -> data/december_list/query.npz
+    python studies/50_december_list.py --refine      # the zero point and SFD's bound -> list.npz, numbers dl…
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gaia_archive as archive  # noqa: E402
+import study_support as support  # noqa: E402
+
+OUT = support.ROOT / "data" / "december_list"
+MAPS = Path(os.getenv("GAIA_SEISMO_DUST_MAPS", support.ROOT / "data" / "dust_maps"))   # SFD, for the refinement
+G_RANGE = (7.5, 13.5)
+BP_RP_MIN = 0.85
+PLX_SNR_MIN = 2.0
+M_DOMAIN = 0.7          # T1's faintest M_G (+0.2) plus 0.5 mag
+A_G_MAX = 2.0           # extinction allowed in the query, and the cap on SFD's bound in the refinement
+M_QUERY = M_DOMAIN + A_G_MAX
+A_G_PER_A0 = 0.8        # the largest A_G/A₀ of T1's giants (MARCS: 0.62 at 3300 K, 0.82 at 5200 K)
+ZP_MEAN = -0.017        # mas, Lindegren et al. 2021's mean, where the per-star correction is undefined
+
+COLUMNS = """g.source_id, g.ra, g.dec, g.l, g.b, g.parallax, g.parallax_error, g.pmra, g.pmdec, g.ruwe,
+       g.phot_g_mean_mag, g.phot_bp_mean_mag, g.phot_rp_mean_mag, g.bp_rp, g.phot_g_n_obs,
+       g.phot_variable_flag, g.has_epoch_photometry, g.random_index,
+       g.nu_eff_used_in_astrometry, g.pseudocolour, g.ecl_lat, g.astrometric_params_solved"""
+CUTS = f"""g.phot_g_mean_mag BETWEEN {G_RANGE[0]} AND {G_RANGE[1]} AND g.bp_rp > {BP_RP_MIN}
+  AND g.parallax_over_error > {PLX_SNR_MIN}
+  AND g.parallax - 2 * g.parallax_error < POWER(10, ({M_QUERY + 10:.2f} - g.phot_g_mean_mag) / 5)"""
+SLICE = "g.source_id >= {lo} AND g.source_id < {hi}"
+
+
+def query(top: int = 0) -> str:
+    head = f"SELECT TOP {top} " if top else "SELECT "
+    return f"{head}{COLUMNS}\nFROM gaiadr3.gaia_source AS g\nWHERE {SLICE} AND {CUTS}"
+
+
+def count() -> int:
+    table = archive.fetch_table(f"SELECT COUNT(*) AS n FROM gaiadr3.gaia_source AS g WHERE {CUTS}", 4)
+    if table is None:
+        raise RuntimeError("the count query keeps failing")
+    return int(table["n"][0])
+
+
+def check():
+    table = archive.fetch_table(query(top=5).replace(SLICE, "1 = 1"), 4)
+    print(table)
+
+
+def fetch() -> dict:
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = archive.SlicedQuery(query(), OUT / "query_slices").fetch()
+    np.savez(OUT / "query.npz", **out)
+    return out
+
+
+def zero_points(z: dict) -> np.ndarray:
+    """Each star's parallax zero point [mas] (Lindegren et al. 2021), the mean where it is undefined."""
+    from zero_point import zpt
+    zpt.load_tables()
+    ok = np.isin(z["astrometric_params_solved"], (31, 95))
+    zp = np.full(len(z["source_id"]), ZP_MEAN)
+    if ok.any():
+        val = zpt.get_zpt(z["phot_g_mean_mag"][ok], z["nu_eff_used_in_astrometry"][ok], z["pseudocolour"][ok],
+                          z["ecl_lat"][ok], z["astrometric_params_solved"][ok], _warnings=False)
+        zp[ok] = np.where(np.isfinite(val), val, ZP_MEAN)
+    return zp
+
+
+def refine_mask(z: dict, a0_sfd: np.ndarray, zp: np.ndarray):
+    """Kept stars (module docstring): (mask, the bright-end M_G less SFD's bound, ϖ_c)."""
+    plx_c = z["parallax"] - zp
+    bright = plx_c - 2 * z["parallax_error"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        m_bright = z["phot_g_mean_mag"] + 5 * np.log10(np.where(bright > 0, bright, np.nan)) - 10
+    a_g = np.minimum(A_G_PER_A0 * a0_sfd, A_G_MAX)
+    m = m_bright - a_g
+    keep = ~(m >= M_DOMAIN)                       # a non-positive bright end (NaN) could be anything: kept
+    return keep, m, plx_c
+
+
+def refine() -> dict:
+    from gaia_asteroseismology.stars.dust_prior import DustMaps
+    z = dict(np.load(OUT / "query.npz"))
+    a0_sfd, _ = DustMaps(MAPS).reader("sfd")(z["l"], z["b"])
+    zp = zero_points(z)
+    keep, m, plx_c = refine_mask(z, a0_sfd, zp)
+    out = {k: v[keep] for k, v in z.items()}
+    out.update({"parallax_corrected": plx_c[keep], "zero_point": zp[keep], "a0_sfd": a0_sfd[keep],
+                "m_g_bright": m[keep]})
+    np.savez(OUT / "list.npz", **out)
+    n, k = len(z["source_id"]), int(keep.sum())
+    numbers = {"dlQuery": f"{n:,}".replace(",", "\\,"), "dlKept": f"{k:,}".replace(",", "\\,"),
+               "dlKeptPct": f"{100 * k / n:.0f}", "dlZpMedian": f"{np.median(zp):.3f}",
+               "dlEpochShare": f"{100 * np.mean(out['has_epoch_photometry'].astype(str) == 'True'):.0f}"}
+    support.replace_numbers("dl", numbers)
+    print("\n".join(f"{a} = {b}" for a, b in numbers.items()))
+    return out
+
+
+if __name__ == "__main__":
+    steps = {"--count": lambda: print(count()), "--check": check, "--fetch": fetch, "--refine": refine}
+    args = [a for a in sys.argv[1:] if a in steps]
+    if not args:
+        print(__doc__)
+    for a in args:
+        steps[a]()
