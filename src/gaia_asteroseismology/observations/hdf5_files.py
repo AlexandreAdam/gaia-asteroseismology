@@ -59,10 +59,10 @@ from . import file_schema as fs
 from .cleaning import clean
 from .file_validation import Report, validate
 from .lightcurve_set import LightCurveSet
-from .photometric_systems import GAIA_DR3, Band, PhotometricSystem
+from .photometric_systems import GAIA_DR3, GAIA_DR4, Band, PhotometricSystem
 from .source import Source
 
-SYSTEMS = {GAIA_DR3.name: GAIA_DR3}
+SYSTEMS = {GAIA_DR3.name: GAIA_DR3, GAIA_DR4.name: GAIA_DR4}
 """Photometric systems a file may name, by ``PhotometricSystem.name``."""
 
 _COMPRESSION = dict(compression="gzip", shuffle=True)

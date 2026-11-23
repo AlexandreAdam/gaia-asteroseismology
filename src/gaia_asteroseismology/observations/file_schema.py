@@ -213,6 +213,7 @@ _LIGHTCURVE_ATTRIBUTES = (
     Attribute("time_reference_jd", "float", True,
               "Julian date of t = 0 in `time_scale` (ours: 2455197.5; BJD: 0.0)"),
     Attribute("producer", "string", True, "who or what wrote the file (name, code, version)"),
+    Attribute("gaia_release", "string", False, "the Gaia data release the epochs come from", ("DR3", "DR4")),
     Attribute("layout", "string", False, "exchange (default) or clean", LAYOUTS),
     Attribute("created", "string", False, "ISO 8601 date and time of writing"),
 )

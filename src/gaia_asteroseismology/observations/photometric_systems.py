@@ -82,10 +82,14 @@ class PhotometricSystem:
             object.__setattr__(self, attr, MappingProxyType(table))
 
     def zero_point(self, band, magnitude_system: str = "vega"):
-        """ZP for one band or an array of band codes; ``magnitude_system`` is 'vega' or 'ab'."""
+        """ZP for one band or an array of band codes; ``magnitude_system`` is 'vega' or 'ab'. A system whose zero
+        points are not yet known (NaN, ``GAIA_DR4`` until published) raises rather than return a wrong number."""
         table = {"vega": self.zero_point_vega, "ab": self.zero_point_ab}.get(magnitude_system)
         if table is None:
             raise ValueError(f"magnitude_system must be 'vega' or 'ab', got {magnitude_system!r}")
+        if any(np.isnan(v) for v in table.values()):
+            raise ValueError(f"{self.name}'s {magnitude_system} zero points are not filled in yet "
+                             f"(design/dr4_assumptions.md B2): fill them from the release's documentation")
         if np.ndim(band) == 0:
             return table[Band.parse(band.item() if isinstance(band, np.ndarray) else band)]
         lookup = np.array([table[b] for b in Band])
@@ -103,3 +107,14 @@ GAIA_DR3 = PhotometricSystem(
               "verified 2026-11-07",
 )
 """The Gaia (E)DR3 photometric system. Also used for DR3 epoch photometry."""
+
+_UNKNOWN = {Band.G: float("nan"), Band.BP: float("nan"), Band.RP: float("nan")}
+GAIA_DR4 = PhotometricSystem(
+    name="Gaia DR4",
+    zero_point_vega=_UNKNOWN, zero_point_vega_error=_UNKNOWN, zero_point_ab=_UNKNOWN, zero_point_ab_error=_UNKNOWN,
+    pivot_wavelength=_UNKNOWN,
+    reference="not yet published (DR4, 2026-12-02): to fill in from DR4's documentation; until then every "
+              "conversion through it raises (design/dr4_assumptions.md B2)",
+)
+"""The Gaia DR4 photometric system: its zero points unknown until the release, so that fluxes pass and any conversion
+to magnitudes or janskys raises."""

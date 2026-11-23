@@ -100,20 +100,36 @@ def self_challenge_set(ctx, preset: str = "default", n_stars: int = 0, seed: int
     return {"n_stars": n_stars_in(ctx.output_dir / LIGHTCURVES)}
 
 
+def refuse_neutral_on_real_data(path, allow: bool = False):
+    """Raise if ``path`` holds real Gaia epochs (its ``gaia_release`` attribute) and the pipeline would run them with
+    the neutral instrument model, unless ``allow`` (design/dr4_assumptions.md F1)."""
+    import h5py
+    with h5py.File(path, "r") as f:
+        release = f.attrs.get("gaia_release")
+    if release is not None and not allow:
+        release = release.decode() if isinstance(release, bytes) else str(release)
+        raise ValueError(f"{path} holds real Gaia {release} epochs and the pipeline's instrument model is neutral "
+                         f"(error scale 1, no jitter, no outliers): fit the instrument first, or pass "
+                         f"--allow-neutral-instrument (design/dr4_assumptions.md F1)")
+
+
 @task("pipeline-shard")
 def pipeline_shard(ctx, lightcurves_stage: str = "", lightcurves: str = "", batch: int = 0,
                    solar_width: float | None = None, solar_ln_step: float | None = None,
                    solar_n_linewidth: int | None = None, solar_n_dnu_factor: int | None = None,
                    solar_tail_width: float | None = None, solar_tail_step: float | None = None,
                    mode_frequency_max: float | None = None, mode_ln_step: float | None = None,
-                   mode_oversample: float | None = None):
-    """Run the pipeline on this index's slice of stars, into shard_<index>/."""
+                   mode_oversample: float | None = None, allow_neutral_instrument: bool = False):
+    """Run the pipeline on this index's slice of stars, into shard_<index>/. On real Gaia epochs (a file that records
+    its ``gaia_release``) it refuses to run with the neutral instrument model (DR4's errors taken as exact, no outliers:
+    design/dr4_assumptions.md F1) unless ``allow_neutral_instrument`` says so."""
     from ..population_inference.evidence_priors import PopulationPriors
     from ..star_inference.pipeline_files import run_pipeline
     from .diagnostics import compile_clock, device_memory
     if bool(lightcurves_stage) == bool(lightcurves):
         raise ValueError("pipeline-shard needs exactly one of --lightcurves-stage and --lightcurves")
     path = ctx.stage_dir(lightcurves_stage) / LIGHTCURVES if lightcurves_stage else Path(lightcurves)
+    refuse_neutral_on_real_data(path, allow_neutral_instrument)
     opts = ctx.options
     grid = {cls: {k[len(cls) + 1:]: v for k, v in opts.items() if k.startswith(cls + "_") and v is not None}
             for cls in ("solar", "mode")}

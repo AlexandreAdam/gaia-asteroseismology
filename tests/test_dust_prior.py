@@ -104,7 +104,7 @@ def test_the_task_shards_and_the_summary_merges(tmp_path, monkeypatch):
     out = tmp_path / "run"
     for i in range(3):
         ctx = SimpleNamespace(index=i, count=3, output_dir=out / "prior")
-        task.dust_prior(ctx, star_file=str(star_file), map_dir="x")
+        task.dust_prior(ctx, star_file=str(star_file), map_dir="x", zero_point="corrected")
     ctx = SimpleNamespace(output_dir=out / "summary", stage_dir=lambda s: out / s)
     task.dust_prior_summary(ctx, from_stage="prior", from_count=3)
     z = np.load(out / "summary" / "dust_prior.npz")
@@ -122,4 +122,13 @@ def test_study_49_validates():
     for local in (False, True):
         validate_run(module.run(local=local))
     stage = module.run().stages[0]
-    assert stage.count == 4 and stage.config["zero_point"] < 0 and "gres" not in stage.resources
+    assert stage.count == 4 and float(stage.config["zero_point"]) < 0 and "gres" not in stage.resources
+
+
+
+def test_the_task_refuses_an_unstated_zero_point(tmp_path):
+    from types import SimpleNamespace
+
+    from gaia_asteroseismology.tasks import dust_prior as task
+    with pytest.raises(ValueError, match="zero-point"):
+        task.dust_prior(SimpleNamespace(index=0, count=1, output_dir=tmp_path), star_file="s.npz", map_dir="m")

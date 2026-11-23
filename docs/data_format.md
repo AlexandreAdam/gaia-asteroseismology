@@ -110,6 +110,7 @@ Header (root attributes):
 | `time_scale` | string | yes | time scale of `time`; one of TCB, TDB |
 | `time_reference_jd` | float | yes | Julian date of t = 0 in `time_scale` (ours: 2455197.5; BJD: 0.0) |
 | `producer` | string | yes | who or what wrote the file (name, code, version) |
+| `gaia_release` | string | no | the Gaia data release the epochs come from; one of DR3, DR4 |
 | `layout` | string | no | exchange (default) or clean; one of exchange, clean |
 | `created` | string | no | ISO 8601 date and time of writing |
 
@@ -241,6 +242,7 @@ Header (root attributes):
 | `time_scale` | string | yes | time scale of `time`; one of TCB, TDB |
 | `time_reference_jd` | float | yes | Julian date of t = 0 in `time_scale` (ours: 2455197.5; BJD: 0.0) |
 | `producer` | string | yes | who or what wrote the file (name, code, version) |
+| `gaia_release` | string | no | the Gaia data release the epochs come from; one of DR3, DR4 |
 | `layout` | string | no | exchange (default) or clean; one of exchange, clean |
 | `created` | string | no | ISO 8601 date and time of writing |
 | `source_file` | string | yes | name of the exchange file cleaned |

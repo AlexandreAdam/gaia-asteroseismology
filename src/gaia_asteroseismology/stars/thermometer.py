@@ -46,7 +46,7 @@ code                math        meaning
 ``floors``          f_x         per-band systematic floors [mag]
 ``rms_g``           r           the star's variability rms in G [mag]
 ``ell``, ``tau``    ℓ, τ        log₁₀ L/L_⊙, log₁₀ T_eff
-``parallax``        ϖ           parallax, zero point subtracted [mas]
+``parallax``        ϖ           parallax, zero point subtracted [mas] (``zero_point_applied`` says so)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
@@ -63,6 +63,7 @@ from .synthetic_photometry import BANDS, RV, SyntheticPhotometry
 TEFF_GRID = np.arange(3000.0, 5600.0 + 1e-9, 10.0)
 A0_GRID = np.arange(0.0, 6.0 + 1e-9, 0.01)
 TAPER = 300.0                                    # K below the empirical relation's red end
+SUPPORTED_SYSTEMS = ("Gaia DR3",)    # the passbands of MBM21's relations and MARCS's G3/BP3/RP3 columns
 COOL = 3800.0                                    # K: below, G and BP get the larger floors
 FLOORS = {"G": 0.02, "BP": 0.03, "RP": 0.02, "J": 0.03, "H": 0.03, "Ks": 0.03}
 FLOORS_COOL = {"G": 0.05, "BP": 0.08, "RP": 0.03, "J": 0.03, "H": 0.03, "Ks": 0.03}
@@ -169,8 +170,10 @@ def _posterior(model, tables, mags, errs, floors_by_t, var2, prior):
 
 
 def posterior_grid(model: PhotometricModel, mags: dict, errs: dict, logg: float,
-                   prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0) -> np.ndarray:
+                   prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0, *,
+                   photometric_system: str) -> np.ndarray:
     """The normalised posterior on the (T_eff, A₀) grid at a given log g (module docstring), for figures and checks."""
+    check_inputs(photometric_system)
     floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
     logp, _, _ = _posterior(model, model.tables(logg, feh), mags, errs, floors_by_t, var2, prior)
@@ -178,11 +181,25 @@ def posterior_grid(model: PhotometricModel, mags: dict, errs: dict, logg: float,
     return p / p.sum()
 
 
+def check_inputs(photometric_system: str, zero_point_applied: bool | None = True):
+    """The thermometer's relations hold for Gaia DR3's passbands only (Mucciarelli et al.'s on EDR3 magnitudes, MARCS's
+    EDR3 columns): any other system raises until its own are in (design/dr4_assumptions.md B6, B7). The parallax must
+    be said to be zero-point corrected, never assumed (C2)."""
+    if photometric_system not in SUPPORTED_SYSTEMS:
+        raise ValueError(f"the thermometer's relations are for {SUPPORTED_SYSTEMS}, not {photometric_system!r}: "
+                         f"DR4's passbands need their own (design/dr4_assumptions.md B6, B7)")
+    if zero_point_applied is not True:
+        raise ValueError("the parallax's zero point must be subtracted first, and said so (zero_point_applied=True; "
+                         "design/dr4_assumptions.md C2)")
+
+
 def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, parallax_err: float,
              prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0, ell_guess: float = 3.0,
-             iterations: int = 2) -> Fit:
+             iterations: int = 2, *, photometric_system: str, zero_point_applied: bool) -> Fit:
     """T_eff, A₀ and (ℓ, τ) with their covariance for one star (module docstring). ``mags``/``errs``: {band: value}
-    over ``BANDS`` (missing bands left out or NaN); ``parallax`` in mas, its zero point subtracted."""
+    over ``BANDS`` (missing bands left out or NaN); ``parallax`` in mas, its zero point subtracted and said so
+    (``zero_point_applied``); ``photometric_system`` the magnitudes' (``check_inputs``)."""
+    check_inputs(photometric_system, zero_point_applied)
     floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
     ell = ell_guess

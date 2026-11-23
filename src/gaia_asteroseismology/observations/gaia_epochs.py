@@ -42,6 +42,11 @@ bits 3, 2), or its CCD with no calibration, a failed calibration or an unrecover
     7    colour problem in the image processing  DR4 proc bit 10
     ===  ======================================  ==========================================================
 
+DR4's four flag columns are required, of their documented widths, with no masked value (``dr4_flag_columns``): a
+renamed or masked flag column raises rather than reading as "no problem". The file records its release
+(``gaia_release``) and photometric system ("Gaia DR4" for DR4, whose zero points are not yet filled in, so that any
+conversion to magnitudes or janskys raises until they are; ``photometric_systems.GAIA_DR4``).
+
 These bits are kept, not acted on: the clean-up drops bit 0 only, and the likelihood's outlier component absorbs the
 rest. Which of them to cut is a choice for the purity study (T1.6), on real data.
 
@@ -80,9 +85,11 @@ RELEASES = {
     "DR4": {"G": ("g_obs_time", "g_flux", "g_flux_error"), "g_n_obs": "g_n_obs",
             "BP": ("bp_obs_time", "bp_flux", "bp_flux_error"), "RP": ("rp_obs_time", "rp_flux", "rp_flux_error")},
 }
+DR4_FLAG_COLUMNS = {"transit_acq_flags": 1, "transit_proc_flags": 1, "phot_ccd_proc_flags": 12, "xp_ccd_info_flags": 2}
+MASKED = -1                          # ``as_columns``' fill for a masked integer: a flag of unknown state
 FLAG_MAP = {"variability": 1, "truncated": 2, "multiple_source": 3, "cosmetic_or_attitude": 4, "saturated": 5,
             "satellite_or_noisy": 6, "colour": 7}
-PHOTOMETRIC_SYSTEM = "Gaia DR3"     # until DR4's zero points are published: fluxes are kept, magnitudes not used
+PHOTOMETRIC_SYSTEMS = {"DR3": "Gaia DR3", "DR4": "Gaia DR4"}    # DR4's zero points not yet filled in: conversions raise
 PRODUCER = "gaia_asteroseismology.observations.gaia_epochs"
 
 
@@ -101,13 +108,31 @@ def _ccd_any(ccd, band: str, k: int) -> np.ndarray:
     return np.any((ccd[:, CCD_OF_BAND[band]] >> k) & 1, axis=1).astype(bool)
 
 
+def dr4_flag_columns(cols: Mapping, n: int) -> dict:
+    """The four DR4 flag columns, each required, of its expected width and with no masked value: a missing, misshapen
+    or masked flag column raises (a flag read as zero would pass bad rows as good; register row A1)."""
+    out = {}
+    for name, width in DR4_FLAG_COLUMNS.items():
+        if name not in cols:
+            raise KeyError(f"DR4 epoch photometry without {name!r}: the data model changed? (the reader needs every "
+                           f"flag column; design/dr4_assumptions.md A1)")
+        a = np.asarray(cols[name], np.int64)
+        if a.size != n * width:
+            raise ValueError(f"{name} has {a.size} values for {n} transits, expected {width} each")
+        a = a.reshape(n, width) if width > 1 else a.reshape(n)
+        if np.any(a == MASKED):
+            raise ValueError(f"{name}: {int(np.sum(np.any(a.reshape(n, -1) == MASKED, axis=1)))} transits with a "
+                             f"masked flag (state unknown; design/dr4_assumptions.md A2)")
+        out[name] = a
+    return out
+
+
 def _flags_dr4(cols: Mapping, band: str, n: int) -> tuple[np.ndarray, np.ndarray]:
     """(unusable, reasons) of one band's rows, DR4 (module docstring)."""
     zero = np.zeros(n, bool)
-    acq = np.asarray(cols.get("transit_acq_flags", np.zeros(n)), np.int64)
-    proc = np.asarray(cols.get("transit_proc_flags", np.zeros(n)), np.int64)
-    ccd = np.asarray(cols.get("phot_ccd_proc_flags", np.zeros((n, 12))), np.int64).reshape(n, 12)
-    xp = np.asarray(cols.get("xp_ccd_info_flags", np.zeros((n, 2))), np.int64).reshape(n, 2)
+    f = dr4_flag_columns(cols, n)
+    acq, proc, ccd, xp = (f[k] for k in ("transit_acq_flags", "transit_proc_flags", "phot_ccd_proc_flags",
+                                         "xp_ccd_info_flags"))
     unusable = zero.copy()
     if band == "G":
         unusable |= np.asarray(cols[RELEASES["DR4"]["g_n_obs"]], float) == 0
@@ -134,7 +159,7 @@ def _flags_dr3(cols: Mapping, band: str, n: int) -> tuple[np.ndarray, np.ndarray
     unusable = np.zeros(n, bool)
     if band == "G":
         if RELEASES["DR3"]["g_n_obs"] in cols:
-            unusable |= np.asarray(cols[RELEASES["DR3"]["g_n_obs"]], float) == 0
+            unusable |= np.asarray(cols[RELEASES["DR3"]["g_n_obs"]], float) <= 0      # masked (MASKED, −1) as before: unusable
     else:
         unusable |= flag(f"photometry_flag_{b}_unavailable") | flag(f"photometry_flag_{b}_reject")
     reasons = (flag(f"variability_flag_{b}_reject").astype(np.uint16) << FLAG_MAP["variability"])
@@ -186,12 +211,17 @@ def sources_from_gaia(cols: Mapping) -> dict:
 
 
 def as_columns(table) -> dict:
-    """An astropy table (read from VOTable, ECSV or FITS) as name → plain array, masked values to NaN (or 0 for
-    integers and flags)."""
+    """An astropy table (read from VOTable, ECSV or FITS) as name → plain array, masked values to NaN (floats),
+    ``MASKED`` (integers: a flag of unknown state, which the DR4 reader refuses) or False (booleans)."""
     out = {}
     for name in table.colnames:
         col = np.ma.asarray(table[name])
-        fill = np.nan if col.dtype.kind == "f" else (False if col.dtype.kind == "b" else 0)
+        if col.dtype.kind in "ui":
+            if not np.ma.is_masked(col):
+                out[name] = np.asarray(col.data)
+                continue
+            col = col.astype(np.int64)                    # room for MASKED in an unsigned flag column
+        fill = np.nan if col.dtype.kind == "f" else (False if col.dtype.kind == "b" else MASKED)
         out[name] = np.asarray(np.ma.filled(col, fill))
     return out
 
@@ -209,8 +239,10 @@ def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "D
     """An exchange light-curve file (schema v1) of these sources and rows: time already TCB days since 2010.0, value
     and error in gaia_flux; stars without rows are kept in /sources (the clean-up reports them)."""
     from .hdf5_files import write_tables
+    if release not in PHOTOMETRIC_SYSTEMS:
+        raise ValueError(f"release must be one of {sorted(PHOTOMETRIC_SYSTEMS)}")
     attrs = {"file_kind": "lightcurves", "schema_version": fs.SCHEMA_VERSION, "unit": "gaia_flux",
-             "photometric_system": PHOTOMETRIC_SYSTEM, "time_scale": "TCB",
+             "photometric_system": PHOTOMETRIC_SYSTEMS[release], "gaia_release": release, "time_scale": "TCB",
              "time_reference_jd": fs.TIME_REFERENCE_JD, "producer": f"{PRODUCER} (Gaia {release})",
              "layout": "exchange"}
     return write_tables(path, attrs, {"/sources": dict(sources), "/lightcurves": dict(rows)})

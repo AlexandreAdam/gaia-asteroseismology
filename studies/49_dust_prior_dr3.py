@@ -31,7 +31,7 @@ from gaia_asteroseismology.tasks import Run, Stage
 NAME = "dust-prior-dr3-v0"
 STAR_FILE = "dr3-rehearsal/sample.npz"
 MAP_DIR = "dust_maps"
-ZERO_POINT = -0.017                      # mas, Lindegren et al. 2021's mean for DR3
+ZERO_POINT = "-0.017"                    # mas, Lindegren et al. 2021's mean for DR3 (always stated: a string)
 SHARDS = 4
 CPU = {"cpus_per_task": 1, "mem": "32G", "time": "02:00:00"}
 SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}

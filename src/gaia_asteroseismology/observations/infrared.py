@@ -23,7 +23,7 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``MAG_MAX``         —           the faintest W1 or K_s kept [mag]
 ``RADIUS``          r           the match radius [arcsec]
-``EPOCH_GAIA``      t₀          Gaia's reference epoch (DR3 and DR4: 2016.0)
+``EPOCH_GAIA``      t₀          Gaia DR3's reference epoch, 2016.0 (a table's ``ref_epoch`` wins)
 ``EPOCH_ALLWISE``   t           AllWISE's mean epoch
 ``n_blocks``        —           blocks of contiguous order-5 HEALPix pixels (the download's tasks)
 ==================  ==========  ===============================================================
@@ -75,14 +75,16 @@ def _unit(ra, dec) -> np.ndarray:
 
 
 def crossmatch(gaia: Mapping, catalogue: Mapping, radius: float = RADIUS, epoch: float = EPOCH_ALLWISE) -> dict:
-    """For each Gaia star (``ra``, ``dec``, and ``pmra``, ``pmdec`` if given, at ``EPOCH_GAIA``), the index of the
+    """For each Gaia star (``ra``, ``dec``, and ``pmra``, ``pmdec`` if given, at its ``ref_epoch`` if the table has
+    one, as DR4's will; else ``EPOCH_GAIA``, DR3's 2016.0: design/dr4_assumptions.md C4), the index of the
     nearest catalogue source within ``radius`` arcsec at the catalogue's epoch (−1 if none), the separation [arcsec]
     and the number of sources within the radius (module docstring)."""
     from scipy.spatial import cKDTree
     n = len(np.asarray(gaia["ra"]))
     pmra = gaia.get("pmra", np.zeros(n))
     pmdec = gaia.get("pmdec", np.zeros(n))
-    ra, dec = propagate(gaia["ra"], gaia["dec"], pmra, pmdec, epoch - EPOCH_GAIA)
+    t0 = np.asarray(gaia["ref_epoch"], float) if "ref_epoch" in gaia else EPOCH_GAIA
+    ra, dec = propagate(gaia["ra"], gaia["dec"], pmra, pmdec, epoch - t0)
     tree = cKDTree(_unit(np.asarray(catalogue["ra"], float), np.asarray(catalogue["dec"], float)))
     chord = 2 * np.sin(np.radians(radius / 3600.0) / 2)
     q = _unit(ra, dec)

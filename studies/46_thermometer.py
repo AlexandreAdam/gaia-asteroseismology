@@ -32,6 +32,7 @@ from gaia_asteroseismology.stars import colour_temperature as ct
 from gaia_asteroseismology.stars import thermometer as th
 from gaia_asteroseismology.stars.synthetic_photometry import SyntheticPhotometry
 
+DR3 = {"photometric_system": "Gaia DR3", "zero_point_applied": True}   # synthetic stars: no zero point
 BIG = {"font.size": 16, "axes.labelsize": 18, "xtick.labelsize": 14, "ytick.labelsize": 14, "legend.fontsize": 13,
        "axes.titlesize": 16}
 ERRS = {"G": 0.003, "BP": 0.005, "RP": 0.004, "J": 0.025, "H": 0.03, "Ks": 0.025}
@@ -114,7 +115,7 @@ def fig_posterior(model, path):
             logg = round(logg * 4) / 4
             for prior, color, name in ((th.ExtinctionPrior(), "#D62728", "flat prior on $A_0$"),
                                        (th.ExtinctionPrior(a0, MAP_SD), "k", f"map, {MAP_SD} mag")):
-                p = th.posterior_grid(model, mags, ERRS, logg, prior)
+                p = th.posterior_grid(model, mags, ERRS, logg, prior, photometric_system="Gaia DR3")
                 top = np.sort(p.ravel())[::-1]
                 level = top[np.searchsorted(np.cumsum(top), 0.68)]
                 ax.contour(model.a0, model.teff, p, levels=[level], colors=color, linewidths=2.5)
@@ -147,7 +148,7 @@ def calibration(model, n=300, seed=3):
             mags = th.synthetic_star(model, T, A, ell, PLX, errs={b: np.hypot(ERRS[b], floors[b]) for b in ERRS},
                                      rng=rng)
             prior = th.ExtinctionPrior() if sd is None else th.ExtinctionPrior(max(0.0, A + sd * rng.normal()), sd)
-            f = th.fit_star(model, mags, ERRS, PLX + PLX_ERR * rng.normal(), PLX_ERR, prior=prior)
+            f = th.fit_star(model, mags, ERRS, PLX + PLX_ERR * rng.normal(), PLX_ERR, prior=prior, **DR3)
             z = np.array([f.ell - ell, f.tau - np.log10(T)])
             rows.append({"T": T, "A": A, "ell": ell, "fit": f, "maha": float(z @ np.linalg.solve(f.cov, z)),
                          "pT": (f.teff - T) / f.teff_sd, "pA": (f.a0 - A) / f.a0_sd,
