@@ -1,0 +1,226 @@
+"""The thermometer: a giant's temperature and extinction fitted together from six bands, and its luminosity (T1.7; lab
+notebook A34).
+
+Per star, two parameters on a grid, T_eff and the extinction A₀ (at 550 nm; E(B − V) = A₀ / 3.1, the law of the MARCS
+tables), fitted to G, BP, RP (Gaia) and J, H, K_s (2MASS). Each band's magnitude is
+
+    m_x = c − BC_x(T_eff, log g, [Fe/H], E(B − V)) + δ_x(T_eff),
+
+with c = M_bol + μ the star's bolometric magnitude and distance modulus (one offset for all bands, integrated out with a
+flat prior, so that only the colours constrain T_eff and A₀), BC_x the MARCS bolometric correction reddened through the
+star's spectrum (``synthetic_photometry``), and δ_x the empirical scale: for x = G, BP, RP,
+
+    δ_x(T) = (x − K_s)₀^{MBM21}(T) − (x − K_s)₀^{MARCS}(T)
+
+where Mucciarelli, Bellazzini & Massari's relation is calibrated (``colour_temperature``; above its red end, about
+3950 K at solar metallicity), tapered linearly to zero over ``TAPER`` K below it (MARCS alone for the coolest giants,
+with larger floors), and δ = 0 for J, H, K_s (MARCS agrees with the IRFM's J − K_s to 0.03 mag). Each band's variance is
+
+    σ_x² = σ_phot,x² + f_x² + (v_x r)²,
+
+its photometric error, a floor f_x for the calibrations' systematics (``FLOORS``; G and BP larger below ``COOL``, where
+TiO dominates), and, for the single-epoch 2MASS bands, the star's variability: r its rms in G and v_x the ratio of the
+band's amplitude to G's (``VARIABILITY``; provisional). With weights w_x = 1/σ_x² and residuals ρ_x = m_x + BC_x − δ_x,
+
+    −2 log L(T, A₀) = Σ_x w_x (ρ_x − ĉ)² + log Σ_x w_x + const,     ĉ = Σ w_x ρ_x / Σ w_x,
+
+times the prior on A₀ (``ExtinctionPrior``: flat, or a 3D dust map's mean and error at the star's distance, a Gaussian
+truncated at zero) and a flat prior on T_eff over the grid. log g enters weakly through BC: it is set from the star's
+luminosity and a mass (``MASS``), log g = log g_⊙ + log M + 4 log(T/T_⊙) − ℓ, iterated twice from a first guess.
+
+**The luminosity**, from K_s and the parallax ϖ (zero point already subtracted, in mas): at each grid point
+M_bol = K_s − A_K(T, A₀) − μ(ϖ) + BC_K(T) with μ = 5 log₁₀(100/ϖ), and ℓ = log₁₀ L/L_⊙ = −0.4 (M_bol − M_bol,⊙),
+M_bol,⊙ = 4.75 (Casagrande & VandenBerg's). The output is the posterior mean of (ℓ, τ = log₁₀ T_eff) over the grid and
+their covariance, to which the parallax's and K_s's own errors are added (independent of the photometric fit to first
+order: (2/ln 10 · σ_ϖ/ϖ)² and (0.4 σ_K)² in ℓ). An extinction error moves ℓ and τ together; the population fit takes
+the 2 × 2 covariance (A34, decision 4).
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``mags``, ``errs``  m_x, σ_x    the star's magnitudes and errors in ``BANDS`` (NaN: missing)
+``a0``              A₀          extinction at 550 nm [mag]
+``delta``           δ_x         the empirical scale's correction to MARCS [mag]
+``floors``          f_x         per-band systematic floors [mag]
+``rms_g``           r           the star's variability rms in G [mag]
+``ell``, ``tau``    ℓ, τ        log₁₀ L/L_⊙, log₁₀ T_eff
+``parallax``        ϖ           parallax, zero point subtracted [mas]
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .colour_temperature import GIANTS
+from .synthetic_photometry import BANDS, RV, SyntheticPhotometry
+
+TEFF_GRID = np.arange(3000.0, 5600.0 + 1e-9, 10.0)
+A0_GRID = np.arange(0.0, 6.0 + 1e-9, 0.01)
+TAPER = 300.0                                    # K below the empirical relation's red end
+COOL = 3800.0                                    # K: below, G and BP get the larger floors
+FLOORS = {"G": 0.02, "BP": 0.03, "RP": 0.02, "J": 0.03, "H": 0.03, "Ks": 0.03}
+FLOORS_COOL = {"G": 0.05, "BP": 0.08, "RP": 0.03, "J": 0.03, "H": 0.03, "Ks": 0.03}
+VARIABILITY = {"G": 0.0, "BP": 0.0, "RP": 0.0, "J": 0.5, "H": 0.45, "Ks": 0.4}     # provisional
+MASS = 1.2                                       # M_⊙, for log g only
+LOGG_SUN, TEFF_SUN, MBOL_SUN = 4.438, 5772.0, 4.75
+EMPIRICAL = {"G": "G-Ks", "BP": "BP-Ks", "RP": "RP-Ks"}
+
+
+@dataclass(frozen=True)
+class ExtinctionPrior:
+    """log p(A₀): flat when ``mean`` is None; else a Gaussian of ``mean``, ``sd`` truncated at zero (a dust map's
+    value and error at the star's distance)."""
+
+    mean: float | None = None
+    sd: float = 1.0
+
+    def log_density(self, a0):
+        if self.mean is None:
+            return np.zeros_like(a0)
+        return -0.5 * ((a0 - self.mean) / self.sd) ** 2
+
+
+@dataclass
+class PhotometricModel:
+    """BC_x(T, A₀) − δ_x(T) on the grid, for one (log g, [Fe/H]): cached tables (module docstring)."""
+
+    photometry: SyntheticPhotometry
+    teff: np.ndarray = field(default_factory=lambda: TEFF_GRID.copy())
+    a0: np.ndarray = field(default_factory=lambda: A0_GRID.copy())
+    _cache: dict = field(default_factory=dict)
+
+    def delta(self, band: str, logg: float, feh: float) -> np.ndarray:
+        """δ_x(T) on the grid (module docstring)."""
+        if band not in EMPIRICAL:
+            return np.zeros_like(self.teff)
+        rel = GIANTS[EMPIRICAL[band]]
+        emp = rel.teff(rel.colour_range[1], feh, extrapolate=True)          # T at the relation's red end
+        t_eval = np.maximum(self.teff, emp)
+        d_emp = (self.empirical_colour(rel, t_eval, feh)
+                 - self.photometry.colour(band, "Ks", t_eval, logg, feh, 0.0))
+        weight = np.clip(1.0 - (emp - self.teff) / TAPER, 0.0, 1.0)            # 1 above, → 0 over TAPER below
+        return np.nan_to_num(d_emp) * weight
+
+    @staticmethod
+    def empirical_colour(rel, teff, feh):
+        from .colour_temperature import colour_of_teff
+        return colour_of_teff(rel, teff, feh)
+
+    def tables(self, logg: float, feh: float) -> dict:
+        """{band: BC_x − δ_x on (T, A₀)}, and A_K and BC_K(A₀ = 0); cached by (log g, [Fe/H])."""
+        key = (round(float(logg), 2), round(float(feh), 2))
+        if key not in self._cache:
+            if len(self._cache) > 64:
+                self._cache.clear()
+            T, A = np.meshgrid(self.teff, self.a0, indexing="ij")
+            ebv = A / RV
+            out = {}
+            for b in BANDS:
+                bc0 = self.photometry.bc(b, self.teff, logg, feh, 0.0)
+                ext = self.photometry.extinction(b, T, logg, feh, ebv, extrapolate=True)
+                out[b] = bc0[:, None] - ext - self.delta(b, logg, feh)[:, None]
+            out["A_Ks"] = self.photometry.extinction("Ks", T, logg, feh, ebv, extrapolate=True)
+            out["BC_Ks0"] = self.photometry.bc("Ks", self.teff, logg, feh, 0.0)
+            self._cache[key] = out
+        return self._cache[key]
+
+
+@dataclass
+class Fit:
+    """One star's result (module docstring): posterior means and covariance of (ℓ, τ), T_eff and A₀ summaries, the
+    best χ², the bands used and flags."""
+
+    ell: float
+    tau: float
+    cov: np.ndarray
+    teff: float
+    teff_sd: float
+    a0: float
+    a0_sd: float
+    chi2: float
+    n_bands: int
+    logg: float
+    flags: tuple = ()
+
+
+def _posterior(model, tables, mags, errs, floors_by_t, var2, prior):
+    """log posterior on (T, A₀) and the fitted offset ĉ (module docstring)."""
+    use = [b for b in BANDS if np.isfinite(mags.get(b, np.nan)) and np.isfinite(errs.get(b, np.nan))]
+    wsum = np.zeros(tables[BANDS[0]].shape)
+    wr = np.zeros_like(wsum)
+    wr2 = np.zeros_like(wsum)
+    for b in use:
+        sig2 = errs[b] ** 2 + floors_by_t[b][:, None] ** 2 + var2[b]
+        w = np.broadcast_to(1.0 / sig2, wsum.shape)
+        r = mags[b] + tables[b]
+        wsum = wsum + w
+        wr = wr + w * r
+        wr2 = wr2 + w * r * r
+    c_hat = wr / wsum
+    chi2 = wr2 - wsum * c_hat**2
+    logp = -0.5 * chi2 - 0.5 * np.log(wsum) + prior.log_density(model.a0)[None, :]
+    return np.where(np.isfinite(logp), logp, -np.inf), chi2, use
+
+
+def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, parallax_err: float,
+             prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0, ell_guess: float = 3.0,
+             iterations: int = 2) -> Fit:
+    """T_eff, A₀ and (ℓ, τ) with their covariance for one star (module docstring). ``mags``/``errs``: {band: value}
+    over ``BANDS`` (missing bands left out or NaN); ``parallax`` in mas, its zero point subtracted."""
+    floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
+    var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
+    ell = ell_guess
+    teff_guess = 4200.0
+    for _ in range(iterations + 1):
+        logg = float(np.clip(LOGG_SUN + np.log10(MASS) + 4 * np.log10(teff_guess / TEFF_SUN) - ell, -0.5, 3.0))
+        logg = round(logg * 4) / 4                                            # reuse cached tables
+        tables = model.tables(logg, feh)
+        logp, chi2, use = _posterior(model, tables, mags, errs, floors_by_t, var2, prior)
+        p = np.exp(logp - logp.max())
+        p /= p.sum()
+        T, A = np.meshgrid(model.teff, model.a0, indexing="ij")
+        mu = 5 * np.log10(100.0 / parallax)
+        mbol = mags["Ks"] - tables["A_Ks"] - mu + tables["BC_Ks0"][:, None]
+        ell_grid = np.where(p > 0, -0.4 * (mbol - MBOL_SUN), 0.0)        # MARCS's holes carry no weight
+        tau_grid = np.log10(T)
+        ell = float(np.sum(p * ell_grid))
+        teff_guess = float(np.sum(p * T))
+    tau = float(np.sum(p * tau_grid))
+    d_ell, d_tau = ell_grid - ell, tau_grid - tau
+    cov = np.array([[np.sum(p * d_ell**2), np.sum(p * d_ell * d_tau)],
+                    [np.sum(p * d_ell * d_tau), np.sum(p * d_tau**2)]])
+    cov[0, 0] += (2 / np.log(10) * parallax_err / parallax) ** 2 + (0.4 * errs.get("Ks", 0.0)) ** 2
+    a0_mean = float(np.sum(p * A))
+    flags = []
+    pt = p.sum(axis=1)
+    if pt[:3].sum() > 0.01 or pt[-3:].sum() > 0.01:
+        flags.append("teff_at_grid_edge")
+    if np.sum(p[:, model.a0 > 3.1 * 0.72]) > 0.05:
+        flags.append("extinction_extrapolated")
+    if "Ks" not in use:
+        flags.append("no_Ks")
+    i = np.unravel_index(np.argmax(logp), logp.shape)
+    return Fit(ell, tau, cov, float(np.sum(p * T)), float(np.sqrt(np.sum(p * (T - np.sum(p * T)) ** 2))), a0_mean,
+               float(np.sqrt(np.sum(p * (A - a0_mean) ** 2))), float(chi2[i]), len(use), logg, tuple(flags))
+
+
+def synthetic_star(model: PhotometricModel, teff: float, a0: float, ell: float, parallax: float, feh: float = 0.0,
+                   errs: dict | None = None, rng=None) -> dict:
+    """Magnitudes of a star from the same model (for injection–recovery): the grid point nearest (T_eff, A₀), its
+    luminosity ℓ and distance; Gaussian errors ``errs`` drawn if ``rng`` is given."""
+    logg = float(np.clip(LOGG_SUN + np.log10(MASS) + 4 * np.log10(teff / TEFF_SUN) - ell, -0.5, 3.0))
+    logg = round(logg * 4) / 4
+    tables = model.tables(logg, feh)
+    i, j = int(np.argmin(np.abs(model.teff - teff))), int(np.argmin(np.abs(model.a0 - a0)))
+    mu = 5 * np.log10(100.0 / parallax)
+    mbol = MBOL_SUN - 2.5 * ell
+    mags = {b: mbol + mu - tables[b][i, j] for b in BANDS}
+    if rng is not None and errs:
+        mags = {b: v + errs[b] * rng.standard_normal() for b, v in mags.items()}
+    return mags

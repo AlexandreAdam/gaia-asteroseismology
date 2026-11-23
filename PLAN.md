@@ -13,8 +13,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   decided 2026-11-22, its fixes in; the refinement rebuilt (A41, study 45: columns one by one with profiles, convergence
   cell by cell, balance, anisotropic cells; checked on toys); next the cluster run of study 45, profiling first, then the
   64 stars against a strict reference; V1–V2 on simulated stars), with
-  **T1.7's thermometer** in a minimal version alongside (inputs staged, the joint fit, a rough selection with margins for
-  the December 2 star list); then E7 with the grid (throughput, failures); T1.7's full checks and the simulator's error
+  **T1.7's thermometer** in a minimal version alongside (the joint fit built 2026-11-22; next the dust maps, a rough
+  selection with margins for the December 2 star list); then E7 with the grid (throughput, failures); T1.7's full checks and the simulator's error
   model before the population fit; T1.8 (NUTS on the grids' likelihoods) may follow December 2. Parallel track: study 39 v2
   (`training-curve-v2`) done 2026-11-22 (A32: efficiency 0.057 and 4 % of stars uncovered at 2 × 10⁶ steps, the density
   error still falling); the head waits for study 45's likelihoods, to choose a hybrid with the grid (Open questions). Still open in T1.3: the drift's decision (learned from the data or a
@@ -702,10 +702,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     2MASS) staged on ceph, 96 blocks (`infrared-catalogue-v0`, streamed by hand on a login node); the DR3 sample matched
     by a job (`42_infrared_match_dr3.py`, `infrared-match-dr3-v0`: 98.7 % matched, median 0.07″; 2MASS complete).
     Next, towards E7:
-    - [ ] Stage the inputs (downloads, each with Alexandre's go): a 3D dust map; colour–T_eff relations and BC_K (a small
-      PHOENIX grid through study 43's synthetic photometry, and the IRFM relations' published coefficients); Gaia's
-      parallax zero point (Lindegren et al. 2021); APOGEE for the temperature check.
-    - [ ] Build the thermometer (per-star joint fit of T_eff, A₀ on a grid with the map prior → ℓ, τ, covariance).
+    - [ ] Stage the inputs (downloads, each with Alexandre's go): done 2026-11-22 for the colour–T_eff relations
+      (Mucciarelli et al. 2021; GHB09's J − K_s), MARCS synthetic photometry and BCs (Casagrande & VandenBerg's grid,
+      `data/bc_marcs`) and the parallax zero point (`gaiadr3_zeropoint`); still to come: the 3D dust maps (the southern
+      sky beyond 1.25 kpc to choose) and APOGEE for the temperature check.
+    - [x] Build the thermometer (per-star joint fit of T_eff, A₀ on a grid with the map prior → ℓ, τ, covariance): done
+      2026-11-22 (`stars.thermometer`, `stars.synthetic_photometry`, `stars.colour_temperature`; A34 "The thermometer,
+      built"; injection and recovery calibrated); floors, variability ratios and taper provisional.
     - [ ] A rough version with margins for T1's selection on December 2 (the star list for the grid run).
     - [ ] A34.7's checks on DR3's sample (high latitude; the map against RJCE where W2 is usable; T_eff against APOGEE and
       GSP-Phot; injection and recovery), as a study with a notebook chapter.
@@ -1066,6 +1069,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-22 | Decided: T1.12 takes A40's option 1 (fix the grid; the reference for every other option). A prior-fitted network from the catalogue straight to Λ recorded as an option (Open questions). Fixes in the evaluator: 7 Gauss–Lobatto nodes in s (≤ 0.02 nat), the outlier EM re-run at Â (the spikes gone; within 0.04 nat of the exact likelihood), 9 nodes in log Q; a cell about 7× dearer. Found and fixed: the outlier EM's two-state cycles, stopped at the cap, gave the exact likelihood spikes of hundreds of nats (`star_likelihood`: damped when stalled, the lower of the last two states when capped; A40 "The outlier EM's cycles: the fault and the fix", a self-contained section with study 44 `--em-cycle`: the cycle's anatomy, four damping rules compared, the guard; model book B4) | (this commit) |
 | 2026-11-22 | T1.12: the refinement rebuilt (`adaptive_grid`): columns one by one with their profiles along u, re-examined when they come to matter; convergence cell by cell (a peak's own mass, a tail's share of Z, the population's resolution for small cells); balance; anisotropic cells; seeds stopped at 1/T; the cap spent on the heaviest cells; `integrate`, the population fit's contract. Study 45 and lab notebook A41: the planned fourth fix and why it failed, the proxy against the real evaluator on the coarse pass, the accuracy the fit needs (the Λ-dependent part), the rules one by one, the toys (three faults found and fixed); the cluster tasks `grid-refine`, `grid-summary` and the profiling run planned | (this commit) |
 | 2026-11-22 | Study 39 v2 results (`training-curve-v2`, A32 "v2"): the probe along 2 × 10⁶ steps, the 200 stars at four checkpoints (efficiency 0.020 → 0.057, the tail 66 → 48 %, uncovered 4 %), Heun 32 equal to the reference, the averaging width (default kept). Decided: no further training until the grid's likelihoods can judge the head; hybrids with the grid recorded (Open questions) | (this commit) |
+| 2026-11-22 | T1.7: the thermometer built: the IRFM relations for giants (`stars.colour_temperature`; the simulator's BP − RP reads them), MARCS synthetic photometry from Casagrande & VandenBerg's grid (`stars.synthetic_photometry`), the joint fit of T_eff and A₀ with the map's prior and (ℓ, τ) with its covariance (`stars.thermometer`); injection and recovery calibrated; A34 "The thermometer, built" | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

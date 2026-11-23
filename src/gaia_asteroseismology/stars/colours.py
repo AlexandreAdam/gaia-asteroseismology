@@ -21,7 +21,7 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``MBM21``           b₀…b₅       the relation's coefficients (giants, (G_BP − G_RP)₀)
+``MBM21``           b₀…b₅       the relation's coefficients (giants, (G_BP − G_RP)₀; ``colour_temperature``)
 ``colour``          C           G_BP − G_RP [mag]; C₀ dereddened
 ``feh``             [Fe/H]      metallicity [dex]
 ``BP_SHARE``        s           the share of the colour between G_BP and G
@@ -34,9 +34,12 @@ from __future__ import annotations
 
 import numpy as np
 
-MBM21 = (0.5323, 0.4775, -0.0344, -0.0110, -0.0020, -0.0009)
-CALIBRATED_COLOUR = (0.33, 1.81)
-SCATTER = 83.0                  # K, the calibration's
+from .colour_temperature import GIANTS
+
+RELATION = GIANTS["BP-RP"]      # the coefficients, range and scatter live in colour_temperature
+MBM21 = RELATION.b
+CALIBRATED_COLOUR = RELATION.colour_range
+SCATTER = RELATION.scatter      # K, the calibration's
 COOL_SCATTER = 150.0            # K, below the coolest calibrated temperature (extrapolated)
 REDDENING_MEAN = 0.1            # mag, the mean E(BP − RP)
 BP_SHARE = 0.6 / 1.3

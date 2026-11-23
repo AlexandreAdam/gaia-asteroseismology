@@ -278,6 +278,41 @@ first analysis carries the fewest:
 \end{itemize}
 
 
+\section{The thermometer, built}\label{sec:a34_built}
+\emph{2026-11-22.} The fit of Section~\ref{sec:a34_bright} is in the package, with its inputs staged.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The empirical relations} (\code{stars.\allowbreak{}colour\_temperature}): Mucciarelli, Bellazzini \& Massari
+  (2021)'s six for giants on Gaia EDR3 and 2MASS (their Eq.~1; the 2020 relations on DR2 magnitudes are not used), and
+  González Hernández \& Bonifacio (2009)'s $J-K_s$ (their Eq.~10, the metallicity terms ordered differently), each with
+  its colour range and scatter. Their calibration giants span $[{\rm Fe/H}]\approx-4$ to 0: near-solar and metal-rich
+  giants sit at the edge. The simulator's $BP-RP$ (A30) now reads the same row.
+\item \textbf{MARCS synthetic photometry} (\code{stars.\allowbreak{}synthetic\_photometry}): Casagrande \& VandenBerg's
+  tables (2500--8000\,K, $\log g$ from $-0.5$, $[{\rm Fe/H}]$ from $-5$ to $+1$, $E(B-V)$ to 0.72, $R_V=3.1$), staged in
+  \code{data/bc\_marcs} (on the cluster, through \code{GAIA\_SEISMO\_BC\_GRID}), read into a cube and interpolated
+  linearly: bolometric corrections, colours, and each band's extinction through the star's own spectrum. They agree with
+  Casagrande's own interpolation to a few millimagnitudes; they agree with the empirical $G-K_s$ and $J-K_s$ to a few
+  hundredths of a magnitude at 4000--5000\,K, but MARCS's $BP-RP$ is bluer than the empirical one by about a tenth at
+  4000--4500\,K (the cool giants' BP).
+\item \textbf{The fit} (\code{stars.\allowbreak{}thermometer}): six magnitudes against
+  $c-{\rm BC}_x(T_{\rm eff},A_0)+\delta_x(T_{\rm eff})$, the offset $c$ integrated out (so that only the colours constrain
+  $T_{\rm eff}$ and $A_0$), on a grid of 10\,K by 0.01\,mag; $\delta_x$ ties MARCS's $(x-K_s)_0$ to Mucciarelli et al.'s for
+  $G$, BP and RP where they are calibrated, tapered to zero over 300\,K below their red end; each band's variance its
+  error, a floor for the calibrations (larger for $G$ and BP below 3800\,K), and the variability for the single-epoch
+  2MASS bands; the prior on $A_0$ flat or a map's value and error (a Gaussian cut at zero); $\log g$ from the luminosity
+  and a mass of $1.2\,M_\odot$, iterated. The luminosity from $K_s$, $A_K$, ${\rm BC}_K$ and the parallax (its zero point
+  subtracted by the caller), and the posterior mean and covariance of $(\ell,\tau)$, with the parallax's and $K_s$'s errors
+  added. About ten milliseconds a star.
+\item \textbf{Injection and recovery} (\code{tests/\allowbreak{}test\_thermometer.py}), with the model's own noise
+  (errors, floors, the parallax): the pulls of $T_{\rm eff}$, $A_0$ and $\ell$ have unit width, and the $(\ell,\tau)$
+  covariance is honest (its Mahalanobis distance has the expected mean). With a flat prior on $A_0$ the K giants'
+  temperatures are uncertain by a few hundred kelvin, the degeneracy of Section~\ref{sec:a38_both}; a map's prior of
+  0.15\,mag brings them to about a hundred, while the coolest giants are held by their colours alone.
+\end{itemize}
+Provisional, to be set by the checks below on DR3's sample: the floors, the variability's band ratios, the taper, the
+mass. Still to stage: the dust maps (and the choice for the southern sky beyond 1.25\,kpc), and APOGEE for the checks;
+the parallax zero point (Lindegren et al.\ 2021) is installed (\code{gaiadr3\_zeropoint}) but not yet called by the
+package.
+
 \section{How it will be tested}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{On DR3's sample}: our $T_{\rm eff}$ against GSP-Phot and the XP catalogues where they exist, and against
