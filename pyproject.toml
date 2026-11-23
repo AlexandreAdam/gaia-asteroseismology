@@ -37,6 +37,8 @@ jax = ["jax", "tinygp>=0.3", "equinox>=0.11"]
 dev = ["pytest>=8", "ruff>=0.6"]
 # The brute-force evidence checks of study 13 (DP13): nested sampling.
 checks = ["dynesty>=2.1"]
+# The dust maps' reader (stars.dust_prior); on the cluster install it with --no-deps over the modules' astropy, h5py, healpy.
+dust = ["dustmaps>=1.0.14"]
 # The studies: figures (matplotlib, SciencePlots) and the hierarchical MCMC (emcee, corner).
 studies = ["matplotlib>=3.8", "SciencePlots>=2.1", "emcee>=3.1", "corner>=2.2"]
 

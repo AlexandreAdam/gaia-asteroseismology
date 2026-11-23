@@ -310,9 +310,44 @@ first analysis carries the fewest:
 \end{itemize}
 Chapter~\ref{ch:a42_thermometer} explains the relations, what these tests verify and what the errors mean for the
 population fit. Provisional, to be set by the checks below on DR3's sample: the floors, the variability's band ratios, the taper, the
-mass. Still to stage: the dust maps (and the choice for the southern sky beyond 1.25\,kpc), and APOGEE for the checks;
+mass. Still to stage: APOGEE for the checks (the dust maps: Section~\ref{sec:a34_dust});
 the parallax zero point (Lindegren et al.\ 2021) is installed (\code{gaiadr3\_zeropoint}) but not yet called by the
 package.
+
+\section{The prior on $A_0$ from the dust maps, built}\label{sec:a34_dust}
+\emph{2026-11-23.} Where each star's prior comes from, by region (\code{stars.\allowbreak{}dust\_prior}; the choice of
+2026-11-23, after counting where T1-like giants sit: of DR3's luminous giants, \dmpNorth\,\% lie north of
+$\delta=-30^\circ$, \dmpNear\,\% within 1.25\,kpc, and \dmpNeither\,\% in neither, mostly beyond 2.8\,kpc
+(\dmpNeitherFar\,\%), \dmpNeitherPlane\,\% of those within $10^\circ$ of the plane; the maps drawn and explained in
+Chapter~\ref{ch:a43_dust}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Within 1.25\,kpc}: Edenhofer et al.\ (2024), at parsec resolution.
+\item \textbf{North of $\delta=-30^\circ$ beyond}: Bayestar19 (Green et al.\ 2019), the mean and spread of its samples; a star
+  beyond Bayestar's reliable distance moves to Marshall where Marshall covers it, else keeps Bayestar with a wider floor.
+\item \textbf{South, more than $10^\circ$ from the plane}: Edenhofer at 1.25\,kpc. The dust's scale height being about
+  100\,pc, such a sightline has left the layer within about a kiloparsec, and the map's value there is the whole
+  column.
+\item \textbf{The southern plane within $100^\circ$ of the centre}: Marshall et al.\ (2006), from 2MASS giants, with its
+  error.
+\item \textbf{Elsewhere}, or where a map has no value: between Edenhofer at 1.25\,kpc (a lower bound) and SFD's whole
+  column (an upper one), uniform, with a wide floor.
+\end{itemize}
+Each map is turned into $A_0$ through $K_s$ where it is a reddening on a near-infrared scale: Bayestar19's
+$A_{K_s}=0.3026\,E$ (Green et al.\ 2019, Table~1; their vector has $R_V=3.3$) and Marshall's $A_{K_s}$, divided by
+$A_{K_s}/A_0=0.118$ from our MARCS extinction (constant to 0.3\,\% over 3500--4500\,K), so that the law's difference
+enters only through $K_s$, where it is small; Edenhofer's unit gives $A$ at 540\,nm directly ($2.8\,E$, their
+Section~7), which is $A_0$ (541.4\,nm); SFD as $3.1\times0.86\,E(B-V)$ (Schlafly \& Finkbeiner 2011). The distance enters
+through seven parallaxes at the Gaussian quantiles of $\varpi\pm\sigma_\varpi$; the prior's width adds the maps' errors,
+the spread over distance, a 10\,\% fractional floor (30\,\% where a map is out of its range) and 0.03\,mag for what no map
+states. Edenhofer's error at a distance is its density's error summed along the sightline as if fully correlated, an
+upper bound, since its integrated error needs the 19.5\,GB of samples. A task (\code{dust-prior}) applies it to a star
+list in shards on rusty, where the maps are staged.
+
+\textbf{A first disagreement.} At low dust, Bayestar19 sits above SFD (at $l=60^\circ$, $b=40^\circ$: \dmpHighBayestar\
+in its unit against \dmpHighSfd, constant from 0.5 to 6\,kpc), \dmpHighDiffAzero\,mag in $A_0$, two to three of the
+prior's widths there, since Bayestar's samples agree among themselves. For a K giant that is about 60\,K in
+$T_{\rm eff}$ (Chapter~\ref{ch:a42_thermometer}). Which is right at high latitude is for the checks on DR3's sample
+(APOGEE's temperatures, RJCE where $W2$ is clean); until then it is a known systematic of the north's prior.
 
 \section{How it will be tested}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
@@ -342,7 +377,7 @@ package.
 \end{enumerate}
 
 \section{Open}
-The colour--temperature calibration for M giants; the map for the southern sky beyond 1.25\,kpc; how large the
+The colour--temperature calibration for M giants; Bayestar19 against SFD at low dust (Section~\ref{sec:a34_dust}); how large the
 COMARCS systematic in ${\rm BC}_K$ is for our stars; DR4's own parallax zero point and cross-matches; whether XP
 metallicities are good enough at $T_{\rm eff}<4000$\,K for the metallicity term (A31).
 
@@ -369,9 +404,16 @@ Checked 2026-11-20 against arXiv, Crossref and ADS.
   arXiv:2012.01742; 2021A\&A...649A...4L.
 \item Majewski, S.~R., Zasowski, G. \& Nidever, D.~L. 2011, ApJ, 739, 25, ``Lifting the dusty veil with near- and
   mid-infrared photometry I'' (RJCE); arXiv:1106.2542; 2011ApJ...739...25M.
+\item Marshall, D.~J., Robin, A.~C., Reylé, C., Schultheis, M. \& Picaud, S. 2006, A\&A, 453, 635, ``Modelling the
+  Galactic interstellar extinction distribution in three dimensions''; arXiv:astro-ph/0604427; 2006A\&A...453..635M.
 \item Mucciarelli, A. \& Bellazzini, M. 2020, RNAAS, 4, 52, ``Gaia DR2 color--temperature relations based on infrared
   flux method results'' ($BP-RP$, $G-K$, \dots; built on González Hernández \& Bonifacio 2009; the EDR3 follow-up is
   Mucciarelli, Bellazzini \& Massari 2021, A\&A); arXiv:2004.06140; 2020RNAAS...4...52M.
+\item Schlafly, E.~F. \& Finkbeiner, D.~P. 2011, ApJ, 737, 103, ``Measuring reddening with Sloan Digital Sky Survey
+  stellar spectra and recalibrating SFD''; arXiv:1012.4804; 2011ApJ...737..103S.
+\item Schlegel, D.~J., Finkbeiner, D.~P. \& Davis, M. 1998, ApJ, 500, 525, ``Maps of dust infrared emission for use in
+  estimation of reddening and cosmic microwave background radiation foregrounds'' (SFD); arXiv:astro-ph/9710327;
+  1998ApJ...500..525S.
 \item Skrutskie, M.~F., et al.\ 2006, AJ, 131, 1163, ``The Two Micron All Sky Survey (2MASS)''; 2006AJ....131.1163S.
 \item Yu, J., et al.\ 2018, ApJS, 236, 42 (16\,000 \emph{Kepler} red giants); arXiv:1802.04455; 2018ApJS..236...42Y.
 \item Yu, J., et al.\ 2020, MNRAS, 493, 1388, ``Asteroseismology of luminous red giants with \emph{Kepler} I'';

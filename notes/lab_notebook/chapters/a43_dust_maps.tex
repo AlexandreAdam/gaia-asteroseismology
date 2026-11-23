@@ -1,0 +1,188 @@
+\chapter[The dust maps (study 48)]{The dust maps: what they are, where they reach, and how the prior on $A_0$ uses them (study 48)}\label{ch:a43_dust}
+
+\emph{Written 2026-11-23}, after the prior on $A_0$ was built (A34, Section~\ref{sec:a34_dust}). A self-contained account
+of the four maps behind each star's prior on its extinction: what dust does along a line of sight
+(Section~\ref{sec:a43_dust}), the two ways of mapping it, from its glow and from the stars it reddens
+(Section~\ref{sec:a43_kinds}), the four maps one by one (Section~\ref{sec:a43_maps}), what they say along a few
+sightlines (Section~\ref{sec:a43_sightlines}), and how the prior chooses among them for each star
+(Section~\ref{sec:a43_use}). Every number comes from study 48 (\code{studies/48\_dust\_maps.py}), on the maps staged in
+\code{data/dust\_maps}.
+
+\paragraph{Why it matters.} The thermometer fits $T_{\rm eff}$ and $A_0$ together from six magnitudes
+(Chapter~\ref{ch:a42_thermometer}). For K giants, cooling and dust redden the colours in nearly the same direction: along
+the degenerate direction $T_{\rm eff}$ slides by \thmSlopeK\,K per magnitude of $A_0$ (Section~\ref{sec:a42_degeneracy}).
+The colours alone leave such a star's temperature uncertain by \thmPostKFlat\,K; a prior on $A_0$ of 0.15\,mag brings it
+to \thmPostKMap\,K. The dust map, not the photometry, sets the K giants' temperatures, so its errors become theirs: a
+tenth of a magnitude of $A_0$ is some seventy kelvin. For M giants the colours separate the two (\thmSlopeM\,K per
+magnitude), and the prior matters less.
+
+\section{What dust does along a line of sight}\label{sec:a43_dust}
+Interstellar dust grains absorb and scatter starlight, more in the blue than in the red. A star behind dust is dimmer
+by its \emph{extinction} $A_\lambda$ (in magnitudes) and redder by its \emph{reddening}, a difference of extinctions such
+as $E(B-V)=A_B-A_V$. The ratio of extinctions in two bands is the \emph{extinction law}, nearly the same through most
+of the Galaxy (one parameter, $R_V=A_V/E(B-V)\approx3.1$), so one number per star fixes them all; the thermometer's is
+$A_0$, the extinction at 541.4\,nm, and each band's follows through the star's own spectrum (A38).
+
+The extinction to a star is the dust integrated along the line of sight out to it,
+\[
+A_0(d)=\int_0^d \kappa(s)\,ds,
+\]
+with $\kappa$ the dust's extinction per unit length: it can only grow with distance, and stops growing once the line of
+sight leaves the dust. The dust lies in a thin layer along the Galactic plane, of scale height about 100\,pc. A line of
+sight $40^\circ$ from the plane leaves it within a few hundred parsecs, so every star beyond has the same extinction, the
+whole column; a line of sight in the plane meets dust all the way, and the extinction keeps growing over kiloparsecs,
+to tens of magnitudes towards the Galactic centre. Most of T1's giants are distant (median \dmpMedianDist\,kpc), so both
+regimes matter.
+
+\section{Two ways of mapping dust}\label{sec:a43_kinds}
+\paragraph{From its glow: 2D maps.} Dust warmed by starlight glows in the far infrared. Its emission, corrected for its
+temperature, is proportional to the column of dust: a map of the whole sky's emission is a map of the extinction to
+infinity, $A_0(\infty)$, in every direction, at the resolution of the infrared survey. It says nothing about distance:
+for a star in front of part of the dust it is an upper bound.
+
+\paragraph{From the stars it reddens: 3D maps.} Each star's reddening can be measured from its colours (against what
+its type predicts) and its distance from its parallax or its brightness. Stars at many distances along one line of sight
+trace $A_0(d)$ directly, and a 3D map is the reconstruction of $A_0(d)$, or of $\kappa$, over the sky. Its reach has two
+limits: near the Sun, a small volume holds few stars; far away, stars are too faint or too reddened to be measured, more
+so in the plane, where the dust is. Between them lies the map's \emph{reliable range}, which varies from one line of
+sight to the next. Its angular resolution is set by how many stars there are to measure.
+
+\section{The four maps}\label{sec:a43_maps}
+\paragraph{SFD (Schlegel, Finkbeiner \& Davis 1998), the 2D map.} The far-infrared emission measured by IRAS at
+100\,$\mu$m, corrected for the dust's temperature from COBE/DIRBE, turned into $E(B-V)$ at a few arcminutes' resolution
+(Figure~\ref{fig:a43_sky}). Schlafly \& Finkbeiner (2011) found it about 14\,\% too high, hence the factor 0.86;
+$A_0=3.1\times0.86\,E(B-V)$. Away from the plane it is excellent: \dmpSkyBelowPointOne\,\% of the sky has $A_0<0.1$\,mag.
+Within a few degrees of the plane it is not to be trusted (several dust temperatures along the line of sight, point
+sources, a column so large that small errors in the emission's calibration become magnitudes). The prior uses it only
+as an upper bound and a check.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{au01_sky_column.pdf}
+\caption{The whole column of dust in $A_0$ from SFD (recalibrated), in Galactic coordinates ($l$ growing to the left,
+the Galactic centre in the middle). Solid line: declination $-30^\circ$, Bayestar19's southern edge (inside the loop, no
+Bayestar). Dashed box: Marshall et al.'s map, $|l|<100^\circ$, $|b|<10^\circ$. The colour scale is logarithmic: the plane
+reaches tens to a hundred magnitudes in SFD (not to be trusted there), the high latitudes a few hundredths.}
+\label{fig:a43_sky}
+\end{figure}
+
+\paragraph{Bayestar19 (Green et al.\ 2019), the northern three quarters.} Some 800 million stars with Pan-STARRS~1
+(optical) and 2MASS (infrared) photometry and Gaia DR2 parallaxes, north of declination $-30^\circ$, Pan-STARRS's sky.
+Each star's distance and reddening are inferred together; in each pixel (a few to ten-odd arcminutes, finer where
+stars are dense) a profile $E(d)$ in distance-modulus bins is fitted to its stars, and the map stores samples of it,
+so that its uncertainty can be read from their spread, with a flag for the reliable range. Its unit $E$ is set so that
+$E(g-r)=0.901\,E$, close to SFD's $E(B-V)$; its Table~1 gives the extinction in each band per unit of $E$, among them
+$A_{K_s}=0.3026\,E$. Figure~\ref{fig:a43_slices} shows it filling up with distance: at 1\,kpc the nearby clouds, at 3 and
+8\,kpc the plane darkening as the line of sight crosses more of the disc, and the hole of the southern sky.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{au02_bayestar_slices.pdf}
+\caption{Bayestar19's $A_0$ out to 1, 3 and 8\,kpc (its median, through $K_s$), same scale as
+Figure~\ref{fig:a43_sky}. A 3D map grows with distance; beyond its reliable range in a pixel it stays flat (Figure~\ref{fig:a43_sightlines}).
+The white region is the southern sky, south of $\delta=-30^\circ$.}
+\label{fig:a43_slices}
+\end{figure}
+
+\paragraph{Edenhofer et al.\ (2024), the nearby kiloparsec.} The extinction density $\kappa$ itself, reconstructed in 3D
+as a Gaussian process from the extinctions of tens of millions of stars measured from their Gaia XP spectra (Zhang,
+Green \& Rix 2023) and their parallaxes: parsec-scale structure, every direction, out to 1.25\,kpc. Its unit is Zhang
+et al.'s $E$, and $A$ at 540\,nm is $2.8\,E$ (their Section~7), the thermometer's $A_0$. The staged file holds the
+density's mean and error; the prior integrates the mean along the line of sight and sums the error as if fully
+correlated, an upper bound (the exact integrated error needs the 19.5\,GB of samples). The laptop's copy of this map is
+incomplete, so it is not drawn here (the full map is on rusty's ceph).
+
+\paragraph{Marshall et al.\ (2006), the inner plane.} 2MASS's giants compared with the Besançon model of the Galaxy:
+along each line of sight within $100^\circ$ of the Galactic centre and $10^\circ$ of the plane, at a quarter of a degree,
+the extinction at each distance is the one that makes the model's giants as red as the observed ones in $J-K_s$. It
+works in the near infrared, where dust dims light about eight times less than in the optical ($A_{K_s}/A_0=0.118$), so it reaches kiloparsecs
+into the plane where optical maps stop; it gives $A_{K_s}$ with an error, and leans on the model's giants for its
+intrinsic colours.
+
+\section{Along a line of sight}\label{sec:a43_sightlines}
+Figure~\ref{fig:a43_sightlines} draws $A_0(d)$ along four lines of sight, with every map that reaches each.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{High latitude} ($l=60^\circ$, $b=40^\circ$): the textbook shape. Bayestar rises within a few hundred parsecs,
+  where the line of sight crosses the layer, and is flat beyond. Its plateau should equal SFD's column, but sits above
+  it: \dmpHighBayestar\ in its unit against SFD's \dmpHighSfd, \dmpHighDiffAzero\,mag in $A_0$, with no spread among
+  Bayestar's samples. At such low dust, either map can be off by a few hundredths in $E$; which is right is for the
+  checks on DR3's sample.
+\item \textbf{Anticentre} ($l=180^\circ$, $b=2^\circ$): a line of sight in the plane but away from the inner Galaxy, where the
+  disc thins. Bayestar grows over kiloparsecs and reaches SFD's column: the two agree where both are good.
+\item \textbf{Inner plane, north} ($l=30^\circ$, $b=0^\circ$): Bayestar climbs to a few magnitudes within a kiloparsec and
+  then stays flat. That is not empty space: it is the end of its reliable range (dashed), beyond which it has no stars
+  to measure and repeats its last value. Marshall keeps rising, to about twenty magnitudes at 10\,kpc; SFD's column is a
+  hundred and more, not to be believed. Here the prior must leave Bayestar for Marshall.
+\item \textbf{Inner plane, south} ($l=330^\circ$, $b=0^\circ$): no Bayestar; Marshall alone, its errors large within a
+  kiloparsec (few giants nearby, where Edenhofer takes over) and small beyond.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{au03_sightlines.pdf}
+\caption{$A_0$ against distance along four lines of sight. Blue: Bayestar19's median and 16--84\,\% band, dashed beyond its
+reliable range; orange: Marshall with its error; dotted: SFD's whole column (an upper bound, unreliable in the plane);
+green dashed: Edenhofer's reach, 1.25\,kpc.}
+\label{fig:a43_sightlines}
+\end{figure}
+
+\section{How the prior uses them}\label{sec:a43_use}
+For each star, the prior (\code{stars.\allowbreak{}dust\_prior}) picks one map by where the star is
+(Figure~\ref{fig:a43_regions}), reads it at the star's distance and turns the reading into $A_0$ with an error:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Within 1.25\,kpc}: Edenhofer (\dmpRegionOne\,\% of DR3's \dmpGiants\ luminous giants).
+\item \textbf{North of $\delta=-30^\circ$ beyond}: Bayestar19 (\dmpRegionTwo\,\%). Of these, \dmpNorthBeyond\,\% lie beyond
+  Bayestar's reliable distance: in the inner plane (\dmpNorthToMarshall\,\% of the north's) they move to Marshall, the case
+  of $l=30^\circ$ above; elsewhere (\dmpNorthWide\,\%, mostly lines of sight that have left the dust, where a flat map is
+  right) they keep Bayestar with a 30\,\% floor.
+\item \textbf{South, more than $10^\circ$ from the plane}: Edenhofer at 1.25\,kpc (\dmpRegionThree\,\%), the whole column of
+  a line of sight that has left the layer, as at high latitude above.
+\item \textbf{The southern plane within $100^\circ$ of the centre}: Marshall (\dmpRegionFour\,\%).
+\item \textbf{The rest} (\dmpRegionFive\,\%, the southern plane beyond Marshall's box), or where a map has no value: a
+  uniform prior between Edenhofer at 1.25\,kpc and SFD's column.
+\end{enumerate}
+In the regions' terms, \dmpNorth\,\% of the giants are in Bayestar's sky, \dmpNear\,\% within Edenhofer's reach and
+\dmpNeither\,\% in neither, mostly far (\dmpNeitherFar\,\% beyond 2.8\,kpc) and often in the plane (\dmpNeitherPlane\,\%):
+the southern sky beyond a kiloparsec is two fifths of the sample, which is why it needed its own rule.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{au04_regions.pdf}
+\caption{Top: DR3's luminous giants ($M_G'<0$, study 38's sample) coloured by the map that gives their prior, at
+their distance $1/\varpi$; the lines as in Figure~\ref{fig:a43_sky}. Bottom: their distances, stacked by region.
+Drawn before the reliability check: in the northern inner plane, the distant Bayestar stars move to Marshall.}
+\label{fig:a43_regions}
+\end{figure}
+
+\paragraph{Units.} Bayestar's reading and Marshall's are turned into $A_0$ through $K_s$: $A_{K_s}=0.3026\,E$ for
+Bayestar, $A_{K_s}$ directly for Marshall, then $A_0=A_{K_s}/0.118$, the ratio our MARCS extinction gives for giants
+of 3500--4500\,K. Going through $K_s$ keeps the extinction laws' difference small (Bayestar's vector has $R_V=3.3$, ours
+3.1), since the near infrared is where the laws agree best. Edenhofer's 540\,nm is $A_0$ already; SFD's $E(B-V)$ is
+scaled by $3.1\times0.86$.
+
+\paragraph{Distance.} The parallax's error matters as much as the map's: a star at $\varpi/\sigma_\varpi=5$ is uncertain
+by 20\,\% in distance, and in the plane the extinction changes with it. The map is read at seven distances, at the
+Gaussian quantiles of $\varpi\pm\sigma_\varpi$, and the prior is their mixture: its mean the average of the seven
+readings, its variance the average of the maps' variances plus the readings' spread.
+
+\paragraph{Width.} To the maps' errors and the distance's spread are added a 10\,\% fractional floor (30\,\% where a map
+is past its reliable range or the uniform fallback applies) and 0.03\,mag for what no map states: its zero point, the law,
+the difference between maps. The result is the mean and width of a Gaussian cut at zero, which is the thermometer's prior
+on $A_0$ (\code{ExtinctionPrior}).
+
+\paragraph{What is not yet known.} Whether Bayestar or SFD is right at low dust (above); how Edenhofer and Bayestar agree
+where both reach (within 1.25\,kpc in the north: to compare on rusty, where both are staged); how good Marshall is where
+it leans on the Besançon model; and whether the widths are honest. All are for the checks on DR3's sample (A34): the
+thermometer's temperatures against APOGEE's, and the extinctions against RJCE's where $W2$ is unsaturated.
+
+\section{Decisions}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item 2026-11-23 (your call): four maps by region, rather than one combined map (mwdust's Combined19), so that each
+  region has an honest error.
+\item 2026-11-23: the per-star priors computed on rusty, where the maps are staged (Bayestar19, Edenhofer, Marshall, SFD
+  on ceph), by the task \code{dust-prior}; \code{dustmaps} to be installed there without its dependencies.
+\end{itemize}
+
+\section{Sources}
+Edenhofer et al.\ 2024, Green et al.\ 2019, Marshall et al.\ 2006, Schlafly \& Finkbeiner 2011, Schlegel et al.\ 1998 and
+Zhang et al.\ 2023: Chapter~\ref{ch:a34_luminosities}, Section~\ref{sec:a34_sources}.

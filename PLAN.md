@@ -20,8 +20,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      cell on an A100 and 25–30 thousand evaluations a star (about 1 GPU-hour a star; log Z settled after a fifth of
      them), far above the forecast below; the levers are the batch (study 47), the stopping rule (study 45's reference
      comparison) and the node counts; then the LSP term added to the evaluator and V1–V2 on simulated stars;
-  3. **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the dust maps being staged on rusty's ceph, then
-     the per-star A₀ prior by region and a rough selection with margins for the December 2 star list);
+  3. **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the per-star A₀ prior by region built 2026-11-23,
+     the maps on rusty's ceph; next a rough selection with margins for the December 2 star list, then the prior run on it);
   4. **E7** with the grid (throughput, failures).
 
   After December 2: T1.6's simulations (study-07 style, for what the Fisher study flags), the paper's validation;
@@ -1118,6 +1118,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-22 | T1.7: the thermometer built: the IRFM relations for giants (`stars.colour_temperature`; the simulator's BP − RP reads them), MARCS synthetic photometry from Casagrande & VandenBerg's grid (`stars.synthetic_photometry`), the joint fit of T_eff and A₀ with the map's prior and (ℓ, τ) with its covariance (`stars.thermometer`); injection and recovery calibrated; A34 "The thermometer, built" | (this commit) |
 | 2026-11-22 | T1.7: study 46 and lab notebook A42, the thermometer from first principles: temperature and colour, the IRFM relations and MARCS, the fit, the temperature–dust degeneracy (the map fixes K giants' T_eff), the luminosity, what injection and recovery verifies and not, and what the correlated (ℓ, τ) errors do to the population fit (the temperature exponent flattened by a fifth without the map if the errors were ignored); `thermometer.posterior_grid` | (this commit) |
 | 2026-11-23 | T1.12: the first `grid-refinement-profile` hit its 1:30 limit and left nothing (no budget on the grid, nothing written before the end, no log). `adaptive_grid.refine` now keeps `max_seconds` by predicting each batch's cost (the heaviest cells that fit, then stop) and reports each round (`progress`); `grid-refine` logs every round (ms per evaluation), gives the grid a budget (`grid_minutes`: 40 in the profile, 60 in the full run) and writes each star's file after each run; profile re-planned | (this commit) |
+| 2026-11-23 | T1.7: the prior on A₀ from the dust maps (`stars.dust_prior`, task `dust-prior`): Edenhofer within 1.25 kpc, Bayestar19 north of δ = −30° (Marshall beyond its reliable distance in the plane), Edenhofer at 1.25 kpc for the south off the plane, Marshall in the southern plane, between Edenhofer and SFD elsewhere; units through K_s (A_Ks/A₀ = 0.118 from MARCS) or 540 nm; distance by parallax quantiles; maps staged on rusty's ceph. A34 "The prior on A₀ from the dust maps, built": Bayestar19 sits ~0.09 mag in A₀ above SFD at low dust, for the DR3 checks | (this commit) |
+| 2026-11-23 | T1.7: study 48 and lab notebook A43, the dust maps from first principles: what dust does along a line of sight, 2D (emission) and 3D (stars) maps, SFD, Bayestar19, Edenhofer and Marshall one by one, four sightlines (Bayestar flat past its reliable range in the inner plane, where Marshall takes over; Bayestar above SFD at low dust), and how the prior picks a map per star (figures au01–au04; Edenhofer not drawn, the laptop copy incomplete) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
