@@ -780,8 +780,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     the choice becomes a measurement. The budget: the computation may move each population parameter by at most ε of its
     statistical error (ε ~ 0.1); with N stars this asks each star's Λ-dependent error to lean the same way by less than
     ε √(F̄/N), a thousand times stricter at N = 10⁶ than its random part may be. Steps:
-    - [ ] (a) **The budget**: F̄ and σ_Λ for each component of Λ (exponents, zero points, scatter, the LSP fraction) on a
-      simulated T1 population.
+    - [x] (a) **The budget** (done 2026-11-23, study 54, A44 "The budget, measured"): 0.1 σ on the four exponents only
+      (your call), N = 10⁶ until study 50's refined count, a stand-in population model; σ(b_L) ≈ 7.6 × 10⁻⁴ and σ(c_T) ≈
+      1.1 × 10⁻² at N = 10⁶; per-star tolerances on a shared gradient 1.3 × 10⁻⁴ and 8.7 × 10⁻⁶ nat per unit; stars of
+      S/N ≥ 1 (43 %) carry 63 % of the luminosity exponent's information.
     - [ ] (b) **The test population and its reference**: simulated T1 stars on DR4's sampling through the real reader,
       across L, T_eff and both LSP branches, and **with T1's realistic S/N distribution** (your point, 2026-11-23: S/N
       sets both each star's information F_i and its error δ_i, so the population's errors depend on the mix; the median
@@ -809,6 +811,25 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       throughput; memory also shown as the markers' size. The chosen point: the cheapest within the budget with honest
       coverage. Beside it: the per-star error against S/N for each method (where each fails), the coverage of Λ, and the
       posterior predictive p-values' histogram. T1.14b built around the choice.
+    - [ ] (h) **The exit route: annealing** (your idea, 2026-11-23). If no configuration reaches the budget at a
+      reasonable compute, the likelihood is deliberately broadened by an **annealing** variance (called so to keep it
+      apart from the instrument's jitter, which is calibrated, T1.16): a white variance a² added to every epoch (or, as
+      a variant, the likelihood tempered, L^β), which washes out the structure the model or the computation cannot
+      follow, at the price of precision. It is a third knob on the Pareto plot: for each method and compute, the
+      smallest annealing that brings the exponents' bias under ε of their (annealed, so larger) statistical error, and
+      the precision that costs; the chosen point is a (method, compute, annealing) triple, its σ inflation reported.
+      Annealing helps against errors of small amplitude spread over many stars; a coherent structured error (an
+      unmodelled LSP) is reduced, not removed: measured with the engine (bias against a²) before it is relied on.
+  - [ ] **T1.16 The instrument's noise fitted on DR4's quiet stars** (**added 2026-11-23**, your call; **not to build
+    until T1.15 has chosen the per-star computation**). The error scale s and the jitter j (per epoch: y_i ~
+    N(signal, s² σ_i² + j²)) are instrument terms shared by all stars (decisions of 2026-11-09, DP15), today a fixed
+    input (`InstrumentModel`, neutral by default, refused on real data by the F1 guard). The planned route, population
+    nodes fitted with the population (M5b), would add dimensions to every star's grid; instead, calibrate them on stars
+    whose variability is negligible at Gaia's precision: DR4's dwarfs and subgiants at G 8–13 (main-sequence colours
+    and absolute magnitudes, not flagged variable, low RUWE), binned in G (colour, and sky region if study 51 shows the
+    sky matters), s and j fitted per bin by maximum likelihood over all the bin's stars with the outlier mixture, then
+    fixed for the giants as j(G) or j(Ω, G). Checks: the giants' posterior predictive χ² flat (T1.15f); the precision
+    needed set by study 53 (how wrong j may be before ν_max and Δν notice). A December 2 checklist step (§5).
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
@@ -1213,6 +1234,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.6a / jitter: the shared misspecification engine (`validation.misspecification`): for a Gaussian light curve, the pseudo-true parameters of a wrong model (minimum KL to the truth's covariance) and the Fisher matrix, dense on a star's epochs, from the package's own kernels (the nested template; any sum of SHO terms as the truth: the comb, splitting, an LSP), with the error scale and jitter fittable; tested (zero KL and the truth recovered for a correct model, the KL Hessian equal to the Fisher matrix, a missing jitter absorbed when fitted) | (this commit) |
 | 2026-11-23 | T1.7: study 49 rerun (`dust-prior-dr3-v1`): every one of the 120 593 rehearsal giants has a prior, none NaN; Edenhofer 5 694 stars (median A₀ 0.31, σ 0.15), Bayestar19 60 184 (0.70, 0.09), Edenhofer at 1.25 kpc 16 484 (0.26, 0.12; 0.05 below SFD's column at the median, as a nearer bound should be), Marshall 36 301 (1.15, 0.29), the bounded fallback 1 930 (1.02, 0.43). Edenhofer's widths are about half its means: its error summed along the line of sight as if fully correlated, an upper bound | (this commit) |
 | 2026-11-23 | T1.13, T1.15: studies 52 (an LSP unmodelled or modelled) and 53 (a jitter wrong by a factor ρ) as cluster runs, exact with the misspecification engine (task `misspecification-grid`, 24 DR4-like samplings, one core each, about a minute a task); the engine's Fisher matrix compiled and its KL's value and gradient in one call (a fit 0.06 s instead of seconds). First look on one sampling: an unmodelled LSP biases ν_max by 1.8 σ at the median (up to ~100 σ), a modelled one costs 1.2× in σ(ν_max) (up to 3.5×); a wrong jitter barely moves ν_max at the median but the amplitude more | (this commit) |
+| 2026-11-23 | T1.13: lab notebook A45, long secondary periods from first principles: sequence D, how common (a quarter to a half of luminous red giants, most of them OSARGs), how long (400–1500 d, ~10× the pulsation), how large (up to a magnitude in V), irregular; the explanations (oscillatory convective modes; a companion with a dusty cloud, now leading); the SHO spectrum, Gaia's window leaking the LSP's power into T1's band (figure av00); the mixture; study 52's design. Sources checked. T1.15 (h) annealing, the exit route (A44). A43: Edenhofer drawn (au05); at high latitude it sides with SFD (0.08 against 0.06 mag) against Bayestar19 (0.15) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

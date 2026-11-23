@@ -276,6 +276,10 @@ def main():
                "dmpNorthWide": pct((far & ~to_marshall).mean())}
     for r, word in zip(range(1, 6), ("One", "Two", "Three", "Four", "Five"), strict=True):
         numbers[f"dmpRegion{word}"] = pct(reg["share"][r])
+    if edenhofer is not None:                          # the third map at high latitude: does it side with SFD?
+        numbers["dmpHighEden"] = f"{float(edenhofer(np.array([60.0]), np.array([40.0]), np.array([1.25]))[0][0]):.2f}"
+        numbers["dmpHighBayestarAzero"] = f"{scale * raw:.2f}"
+        numbers["dmpHighSfdAzero"] = f"{dp.SFD_A0 * raw_sfd:.2f}"
     support.replace_numbers("dmp", numbers)
     print("\n".join(f"{k} = {v}" for k, v in numbers.items()))
     print(rows)

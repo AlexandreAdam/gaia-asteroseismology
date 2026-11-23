@@ -89,8 +89,17 @@ as a Gaussian process from the extinctions of tens of millions of stars measured
 Green \& Rix 2023) and their parallaxes: parsec-scale structure, every direction, out to 1.25\,kpc. Its unit is Zhang
 et al.'s $E$, and $A$ at 540\,nm is $2.8\,E$ (their Section~7), the thermometer's $A_0$. The staged file holds the
 density's mean and error; the prior integrates the mean along the line of sight and sums the error as if fully
-correlated, an upper bound (the exact integrated error needs the 19.5\,GB of samples). The laptop's copy of this map is
-incomplete, so it is not drawn here (the full map is on rusty's ceph).
+correlated, an upper bound (the exact integrated error needs the 19.5\,GB of samples). Figure~\ref{fig:a43_edenhofer}
+shows it out to 0.3, 0.7 and 1.25\,kpc: the nearby clouds already dark at 0.3\,kpc (towards the Galactic centre and the
+Gould Belt), the plane filling in by 1.25\,kpc, and every direction covered, the south included.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\textwidth]{au05_edenhofer_slices.pdf}
+\caption{Edenhofer et al.'s $A_0$ out to 0.3, 0.7 and 1.25\,kpc (the integrated mean density, at 540\,nm), same scale as
+Figures~\ref{fig:a43_sky} and~\ref{fig:a43_slices}: the whole sky, within its 1.25\,kpc reach.}
+\label{fig:a43_edenhofer}
+\end{figure}
 
 \paragraph{Marshall et al.\ (2006), the inner plane.} 2MASS's giants compared with the Besançon model of the Galaxy:
 along each line of sight within $100^\circ$ of the Galactic centre and $10^\circ$ of the plane, at a quarter of a degree,
@@ -105,24 +114,29 @@ Figure~\ref{fig:a43_sightlines} draws $A_0(d)$ along four lines of sight, with e
 \item \textbf{High latitude} ($l=60^\circ$, $b=40^\circ$): the textbook shape. Bayestar rises within a few hundred parsecs,
   where the line of sight crosses the layer, and is flat beyond. Its plateau should equal SFD's column, but sits above
   it: \dmpHighBayestar\ in its unit against SFD's \dmpHighSfd, \dmpHighDiffAzero\,mag in $A_0$, with no spread among
-  Bayestar's samples. At such low dust, either map can be off by a few hundredths in $E$; which is right is for the
-  checks on DR3's sample.
+  Bayestar's samples. Edenhofer's map, built independently from Gaia's XP spectra, reaches \dmpHighEden\,mag at
+  1.25\,kpc, close to SFD's \dmpHighSfdAzero\ and well below Bayestar's \dmpHighBayestarAzero: two maps against one,
+  which points at Bayestar19's low-dust plateau as the outlier (a known difficulty of a reddening map where the
+  reddening is a few hundredths). The checks on DR3's sample are to confirm it over the high-latitude sky.
 \item \textbf{Anticentre} ($l=180^\circ$, $b=2^\circ$): a line of sight in the plane but away from the inner Galaxy, where the
-  disc thins. Bayestar grows over kiloparsecs and reaches SFD's column: the two agree where both are good.
+  disc thins. Bayestar grows over kiloparsecs and reaches SFD's column, and Edenhofer follows Bayestar within its reach:
+  the maps agree where all are good.
 \item \textbf{Inner plane, north} ($l=30^\circ$, $b=0^\circ$): Bayestar climbs to a few magnitudes within a kiloparsec and
   then stays flat. That is not empty space: it is the end of its reliable range (dashed), beyond which it has no stars
   to measure and repeats its last value. Marshall keeps rising, to about twenty magnitudes at 10\,kpc; SFD's column is a
-  hundred and more, not to be believed. Here the prior must leave Bayestar for Marshall.
-\item \textbf{Inner plane, south} ($l=330^\circ$, $b=0^\circ$): no Bayestar; Marshall alone, its errors large within a
-  kiloparsec (few giants nearby, where Edenhofer takes over) and small beyond.
+  hundred and more, not to be believed. Edenhofer, within its reach, follows Bayestar's steps a little lower. Here, past
+  1\,kpc, the prior must leave Bayestar for Marshall.
+\item \textbf{Inner plane, south} ($l=330^\circ$, $b=0^\circ$): no Bayestar; within 1.25\,kpc Edenhofer, beyond it Marshall,
+  whose errors are large within a kiloparsec (few giants nearby) and small beyond; where both reach, Edenhofer lies within
+  Marshall's errors.
 \end{itemize}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{au03_sightlines.pdf}
 \caption{$A_0$ against distance along four lines of sight. Blue: Bayestar19's median and 16--84\,\% band, dashed beyond its
-reliable range; orange: Marshall with its error; dotted: SFD's whole column (an upper bound, unreliable in the plane);
-green dashed: Edenhofer's reach, 1.25\,kpc.}
+reliable range; green: Edenhofer et al.\ within its reach (dashed line, 1.25\,kpc); orange: Marshall et al.\ with its error;
+dotted: SFD's whole column (an upper bound, unreliable in the plane).}
 \label{fig:a43_sightlines}
 \end{figure}
 

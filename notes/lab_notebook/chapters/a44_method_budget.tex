@@ -104,8 +104,79 @@ outliers' rate. Each gives a posterior predictive $p$-value.
 These checks are part of the per-star stage's output (T1.14b), not an afterthought, and they are the paper's evidence that
 the model fits.
 
+\section{The budget, measured (study 54, T1.15 (a))}\label{sec:a44_measured}
+\emph{2026-11-23.} \textbf{Choices} (your call): the budget is $\varepsilon=0.1$ of the statistical error on the four
+exponents only (how $\nu_{\max}$ and $\Delta\nu$ scale with $L$ and $T_{\rm eff}$, the paper's measurement); the zero points
+(tied to \emph{Kepler}'s anchors), the scatter and the LSP fraction are followed, not budgeted. $N=\budN$ stars, the
+forecast's T1 count (study 50's refined list will replace it; $\sigma$ and the tolerances scale as $1/\sqrt N$). The
+population model is a stand-in until T1.8's (A31): each relation linear in $(\log L,\log T_{\rm eff})$ with free slopes and
+zero points, an intrinsic scatter of 0.1 and 0.07\,dex that also carries what it leaves out (mass, metallicity), and the
+thermometer's correlated errors (\code{validation.population\_budget}).
+
+\textbf{The population.} \budStars\ simulated T1 stars on DR4-like sampling, the amortized stream's validation draws kept
+in T1's domain, median S/N \budSnrMedian; for each, the information its own $G$ light curve carries about
+$(\log\nu_{\max},\log\Delta\nu)$ from the template's Fisher matrix, marginalised over its other parameters
+(Figure~\ref{fig:a44_budget}, left): about $10^{-3}$--$10^{-2}$\,dex in $\nu_{\max}$ above S/N 1, but spread over two decades
+at a given S/N (the mode's frequency and coherence matter as much), and nothing below S/N 0.1.
+
+\textbf{The result} at $N=\budN$:
+\begin{center}\small
+\begin{tabular}{lcc}
+\toprule
+exponent & statistical error $\sigma$ & tolerance on a shared per-star gradient [nat per unit] \\
+\midrule
+$\nu_{\max}$ with $L$ ($b_1$) & \budBOneSigma & \budBOneTol \\
+$\nu_{\max}$ with $T_{\rm eff}$ ($c_1$) & \budCOneSigma & \budCOneTol \\
+$\Delta\nu$ with $L$ ($b_2$) & \budBTwoSigma & \budBTwoTol \\
+$\Delta\nu$ with $T_{\rm eff}$ ($c_2$) & \budCTwoSigma & \budCTwoTol \\
+\bottomrule
+\end{tabular}
+\end{center}
+The luminosity exponents are measured to below $10^{-3}$, the temperature exponents to about $10^{-2}$ (T1's narrow range
+in $\log T_{\rm eff}$, and the thermometer's errors). A per-star error leaning the same way for every star must have a
+gradient below these tolerances: for the temperature exponents, under $10^{-5}$\,nat per unit change of the exponent.
+Equivalently, a systematic per-star shift of $\log\nu_{\max}$ that changes with $\log L$ is tolerated up to $0.1\,\sigma(b_1)$
+dex per dex. \textbf{Where the information lives} (Figure~\ref{fig:a44_budget}, right): the stars of S/N $\ge1$, \budBrightFraction\,\%
+of the population, carry \budBrightShare\,\% of the information on the luminosity exponent of $\nu_{\max}$; the faint
+majority carries the rest, a third or more, so that a method may not trade the faint stars' accuracy for the bright ones'.
+The intrinsic scatter caps what a bright star adds: once its own error is below 0.1\,dex, more S/N buys little.
+
+\textbf{What this leaves open.} The Fisher approximation at low S/N (checked against exact integrals in step (b)); the
+stand-in population model and its assumed scatter (the information per star scales roughly as $1/s^2$); $N$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{az01_budget_information.pdf}
+\caption{Left: each simulated T1 star's error on $\log_{10}\nu_{\max}$ from its own light curve (the template's Fisher
+matrix), against its S/N. Right: the share of the population's information on each exponent carried by each S/N
+stratum.}
+\label{fig:a44_budget}
+\end{figure}
+
+\section{The exit route: annealing}\label{sec:a44_annealing}
+If no configuration reaches the budget at a compute DR4 can bear, the likelihood can be deliberately broadened: the
+information diluted until the errors we cannot remove no longer matter against it. We call it \emph{annealing}, to keep it
+apart from the instrument's jitter (a property of the data, calibrated on quiet stars, T1.16): a white variance $a^2$ added
+to every epoch,
+\[
+y_i\sim\mathcal N\!\big(\text{signal},\;s^2\sigma_i^2+j^2+a^2\big),
+\]
+or, as a variant, the likelihood tempered, $L^\beta$ with $\beta<1$ (every star's information scaled by $\beta$). Annealing
+lowers each star's information $F_i$, so it raises the statistical error $\sigma_\Lambda$; it also shrinks each star's
+$\Lambda$-dependent error $\delta_i$, where that error comes from structure in the light curve below the annealing level
+(fine features of the likelihood the grid under-resolves, low-amplitude signals the model leaves out). The budget asks
+$|\Delta\Lambda|<\varepsilon\,\sigma_\Lambda$ with both sides annealed: if the error falls faster than $\sigma_\Lambda$ grows,
+annealing buys accuracy with precision.
+
+\textbf{On the Pareto plot} it is a third knob. For each method and compute, the smallest annealing that brings the
+exponents' bias under $\varepsilon\,\sigma_\Lambda$, and the precision that costs ($\sigma_\Lambda$ annealed over unannealed);
+the chosen configuration is a (method, compute, annealing) triple, its precision loss reported in the paper. Annealing
+treats errors of small amplitude spread over many stars; a coherent structured error (an unmodelled long secondary
+period, Chapter~\ref{ch:a45_lsp}) is reduced, not removed, so how a given error falls with $a$ is measured with the
+misspecification engine before annealing is relied on.
+
 \section{The steps (T1.15)}
 (a) the budget: $\bar F$ and $\sigma_\Lambda$ for each component of $\Lambda$ on a simulated T1 population; (b) the test
 population and its reference; (c) the arms run on it, with their cost; (d) the propagated bias; (e) the end-to-end check
 on simulated surveys; (f) the posterior predictive checks, built and calibrated; (g) the decision, and the per-star stage
-(T1.14b) built around it.
+(T1.14b) built around it; (h) annealing, the exit route, if no configuration reaches the budget.

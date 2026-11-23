@@ -1,0 +1,153 @@
+\chapter[Long secondary periods (study 52)]{Long secondary periods: what they are, why Gaia will see them, and what they do to $\nu_{\max}$ and $\Delta\nu$ (study 52)}\label{ch:a45_lsp}
+
+\emph{Written 2026-11-23}, as T1.13 puts long secondary periods (LSPs) into the model as a mixture (the nested template
+alone, or the template plus an LSP) and before that mixture is built. A self-contained account: what an LSP is and how
+common it is among the giants T1 studies (Section~\ref{sec:a45_what}), what may cause it (Section~\ref{sec:a45_why}), what
+it looks like in a light curve and in a power spectrum (Section~\ref{sec:a45_shape}), how we model it
+(Section~\ref{sec:a45_model}), and what it does to $\nu_{\max}$ and $\Delta\nu$ on Gaia's sampling, modelled or not
+(Section~\ref{sec:a45_effect}).
+
+\section{What is observed}\label{sec:a45_what}
+\paragraph{Sequence D.} When the red giants of a galaxy at one distance (the Large Magellanic Cloud, LMC) are placed on a
+diagram of period against brightness, their variability falls on a few parallel period--luminosity sequences: the
+pulsators of different radial orders, and two more. Wood et al.\ (1999), from MACHO's photometry of the LMC's red giants,
+found five sequences; Wood (2000) labelled them A--E with the infrared ($K$) magnitudes. The pulsations sit on A--C; the
+periods on \emph{sequence D}, longer than the pulsation's at the same luminosity, are the long secondary periods: a slow
+variation of the same star that also pulsates on a shorter period. Gaia sees the same sequences in the solar
+neighbourhood (Lebzelter et al.\ 2023, their Fig.~32: B, C$'$, C and D in 2MASS $K$ against period for stars with parallaxes
+better than 5\,\%), and its DR3 catalogue of long-period variables already notes stars with a short and a long secondary
+period and assigns light curves to sequence D (their Sections 2--3).
+\paragraph{How common, how long, how large.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Common.} About 25--30\,\% of pulsating AGB stars (Wood et al.\ 2004), 25--50\,\% of low-mass red giants
+  (Nicholls et al.\ 2009), about 30\,\% of luminous red giants (Wood \& Nicholls 2009), a third of pulsating red giants
+  (Soszy\'nski et al.\ 2021). The share rises as the detection threshold falls: about 30\,\% above 10\,mmag, about 50\,\%
+  above 5\,mmag (Soszy\'nski et al.\ 2007, Section 6), and most LSP stars are OSARGs, the small-amplitude giants that are
+  T1's stars at their luminous end.
+\item \textbf{Long.} About 400--1500\,d (Wood et al.\ 2004), 250--1400\,d in the LMC (Nicholls et al.\ 2009); about ten times
+  the primary pulsation period (Wood et al.\ 2004; 8--10 in Nicholls et al.\ 2009; $8.1\pm1.3$ for Galactic stars in Percy
+  \& Deibert 2016).
+\item \textbf{Large.} Up to about a magnitude in $V$ (Soszy\'nski et al.\ 2021, after Hinkle et al.\ 2002, Wood et al.\
+  2004 and Nicholls et al.\ 2009), up to 0.8\,mag in MACHO's $R$ (Nicholls et al.\ 2009), typically 0.1\,mag in the visual
+  for Galactic stars (Percy \& Deibert 2016): often more than the pulsation of an OSARG.
+\item \textbf{Irregular.} Not a clean sine: minima of varying depth from cycle to cycle, at times the modulation vanishing for
+  a while, a triangular second half (Nicholls et al.\ 2009; Soszy\'nski et al.\ 2021); in Galactic stars mostly sinusoidal
+  phase curves, some sawtooth, the period stable but the amplitude changing by a factor of two or more over 20--30 cycles
+  (Percy \& Deibert 2016). The pulsation stays visible throughout (Nicholls et al.\ 2009).
+\end{itemize}
+For T1 this means that a third or more of the luminous giants may carry an LSP, often larger than their oscillation, on a
+time scale of one to five cycles of DR4's baseline: a component the model must carry (T1.13).
+
+\section{What may cause it}\label{sec:a45_why}
+The origin was debated for two decades, and it matters to us only through the signal's shape; the explanations proposed:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Pulsation or a stellar mode.} Radial pulsation is unlikely: the radius change an LSP's light amplitude implies
+  would change $T_{\rm eff}$ more than observed (Nicholls et al.\ 2009). Wood et al.\ (2004), who found every model
+  wanting, favoured a low-degree g mode with starspots. Saio et al.\ (2015) proposed \emph{oscillatory convective modes},
+  strongly non-adiabatic dipole modes of giants above $\log L/L_\odot\approx3$ that reproduce sequence D for a small
+  mixing length, though with periods about twice too short for the mixing length that matches the observed $T_{\rm eff}$.
+\item \textbf{A companion and dust.} LSP stars change their radial velocity with the LSP, a full amplitude of 2--7\,km/s
+  clustered near 3.5\,km/s, with non-sinusoidal velocity curves (Nicholls et al.\ 2009; Soszy\'nski et al.\ 2021). About
+  5\,\% show ellipsoidal or eclipse-like variations at the LSP's period (Soszy\'nski 2007); LSP stars have a mid-infrared
+  excess, mass ejected into a clumpy or disk-like geometry (Wood \& Nicholls 2009); and their light curves match those of
+  spotted variables, which a binary model explains (Soszy\'nski \& Udalski 2014). Soszy\'nski et al.\ (2021) found, in about
+  half of 700 LSP stars with well-sampled mid-infrared light curves (NEOWISE), secondary eclipses visible only in the
+  infrared: a low-mass companion (a former planet grown into a brown dwarf or a very low-mass star) orbiting with a dusty
+  cloud of 1000--1500\,K that obscures the giant once an orbit. This is now the leading explanation.
+\end{itemize}
+Whatever the cause, the signal on Gaia's sampling is a slow, quasi-periodic, sometimes non-sinusoidal variation whose
+amplitude and shape wander from cycle to cycle, coexisting with the pulsation. That is what the model must absorb; and if the
+population fit can tell LSP stars from others, how their share varies with luminosity and temperature bears on the
+explanations (T1.13's LSP science).
+
+
+\section{How an LSP looks: a light curve and a power spectrum}\label{sec:a45_shape}
+\paragraph{In time.} A luminous giant's light curve is the sum of its pulsation, solar-like oscillations driven by
+convection near the surface, with periods of days to a hundred days for T1's stars (Chapter~\ref{ch:a31_relations}), and,
+in many stars, a slow, larger excursion repeating every several hundred to about fifteen hundred days: the LSP
+(Figure~\ref{fig:a45_background}, top). The LSP is roughly ten times slower than the pulsation it accompanies. Its
+cycles are not identical: their amplitude and length wander, and their shape is often not a sine (Section~\ref{sec:a45_what}).
+
+\paragraph{In frequency.} A quasi-periodic signal, a cycle of period $P$ whose phase and amplitude drift over a coherence
+time $\tau_{\rm c}$, has a power spectrum peaked at $\nu_{\rm LSP}=1/P$ with a width of order $1/(\pi\tau_{\rm c})$: the
+narrower the peak, the more coherent the cycle. The simplest stationary model with that shape is a damped, driven
+oscillator, the same simple harmonic oscillator (SHO) whose sum is our template, with natural frequency
+$\nu_0\simeq\nu_{\rm LSP}$ and quality factor $Q=\pi\nu_0\tau_{\rm c}$:
+\[
+S(\nu)\propto\frac{\nu_0^4}{(\nu^2-\nu_0^2)^2+\nu_0^2\nu^2/Q^2},
+\]
+flat below $\nu_0$, peaked at $\nu_0$ (height growing with $Q$), and falling as $\nu^{-4}$ above. An LSP's peak lies at
+0.008--0.03\,$\mu$Hz, a decade or more below T1's $\nu_{\max}$ (0.14--2.2\,$\mu$Hz; Figure~\ref{fig:a45_background},
+middle), and an LSP often carries more variance than the pulsation: its peak towers over the oscillation's, and its
+$\nu^{-4}$ wing still reaches the lowest $\nu_{\max}$. A non-sinusoidal shape adds harmonics at $2\nu_{\rm LSP}$,
+$3\nu_{\rm LSP}$, still well below $\nu_{\max}$.
+
+\paragraph{Through Gaia's window.} Gaia does not sample the light curve evenly: a few dozen epochs over about five and a
+half years, in clumps set by the scanning law. A sampled light curve's periodogram is the true spectrum convolved with the
+\emph{spectral window} $|W(\nu)|^2=|\frac1n\sum_k e^{2\pi i\nu t_k}|^2$, which for Gaia has side lobes of 1--30\,\% of its
+peak at frequencies across T1's whole $\nu_{\max}$ range (Figure~\ref{fig:a45_background}, bottom). An LSP's large power at
+low frequency is therefore copied, attenuated, into the band where the oscillation lives. Two further facts make the LSP
+hard on Gaia's sampling: its period is a sizeable fraction of the baseline (one to five cycles in DR4's 66 months), so its
+frequency is barely resolved, and slow instrumental drifts and the template's own low-frequency granulation term live
+near it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av00_lsp_background.pdf}
+\caption{Top: a simulated giant ($\nu_{\max}=0.58\,\mu$Hz, a 20-day oscillation, $Q=20$) with an LSP of 800 days and twice
+its rms, on a fine grid (grey), the LSP's share of it (red), and what Gaia samples (blue, one DR4-like sampling).
+Middle: power spectra of the nested template at three $\nu_{\max}$ spanning T1 and of LSPs of 400, 800 and 1500 days
+(SHO terms of quality 5, twice the oscillation's rms). Bottom: Gaia's spectral window for that sampling, T1's $\nu_{\max}$
+range (blue) and the LSPs' (red) shaded.}
+\label{fig:a45_background}
+\end{figure}
+
+\section{How we model it}\label{sec:a45_model}
+In the likelihood a light curve is Gaussian, $y\sim\mathcal N(0,K)$, its covariance the sum of the signal's terms and the
+noise's (Chapter~\ref{ch:a44_budget}). An LSP is one more SHO term, $(\sigma_{\rm LSP},\nu_{\rm LSP},Q_{\rm LSP})$, its three
+parameters nuisances of the star, and the model is a mixture of two branches, the template alone and the template plus the
+LSP term (T1.13), never the LSP alone: stars with LSPs pulsate too (Section~\ref{sec:a45_what}). The fraction of stars with
+an LSP, and how it varies with $L$ and $T_{\rm eff}$, is a population parameter. A stationary SHO cannot follow every LSP
+(eclipse-like, strongly asymmetric shapes, Section~\ref{sec:a45_why}); the posterior predictive checks (A44) are where such
+stars will show.
+
+\section{What an LSP does to $\nu_{\max}$ and $\Delta\nu$ (study 52)}\label{sec:a45_effect}
+Exact, with the misspecification engine (\code{validation.misspecification}, A44): for a Gaussian light curve, where a wrong
+model's fit lands (the minimum of the Kullback--Leibler divergence to the truth's covariance) and the Fisher matrix, dense on
+a star's own epochs. Two questions, on 24 DR4-like samplings, $\nu_{\max}$ over T1's range, S/N 0.3 and 3, LSP periods of
+400, 800 and 1500 days (quality 5) and rms 0.5, 2 and 8 times the oscillation's (run \code{lsp-misspecification-v0},
+\code{studies/52\_lsp\_misspecification.py}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Unmodelled}: the truth the template plus an LSP, the fit the template alone. How far its $\nu_{\max}$ and
+  $\Delta\nu$ land from the truth, in units of the right analysis's statistical error: the bias an LSP leaves if the
+  model ignores it, which is what the mixture's second branch is for.
+\item \textbf{Modelled}: the truth and the fit both the template plus the LSP (its three parameters fitted). The
+  statistical error on $\nu_{\max}$ and $\Delta\nu$ against the same star without an LSP: the information the LSP costs
+  even when modelled, through the window's leakage and the trade-offs with the LSP's parameters.
+\end{itemize}
+A first look on one sampling (2026-11-23) found the unmodelled bias of order the statistical error at the median and many
+times it for large LSPs, and the modelled cost a factor of order one in $\sigma(\nu_{\max})$: the mixture is needed, and an
+LSP star stays useful. The full run's figures and numbers follow here when it is fetched.
+
+\section{Sources}\label{sec:a45_sources}
+Checked 2026-11-23 against arXiv, the publishers' pages and the papers' text; ADS bibcodes to confirm by clicking.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Hinkle, K.~H., et al.\ 2002 (velocities of LSP stars): cited through Soszy\'nski et al.\ (2021); its details not checked.
+\item Lebzelter, T., et al.\ 2023, A\&A, 674, A15, ``Gaia DR3: The second Gaia catalogue of long-period variable
+  candidates''; arXiv:2206.05745; 2023A\&A...674A..15L.
+\item Nicholls, C.~P., Wood, P.~R., Cioni, M.-R.~L., \& Soszy\'nski, I.\ 2009, MNRAS, 399, 2063, ``Long secondary periods in
+  variable red giants''; arXiv:0907.2975; 2009MNRAS.399.2063N.
+\item Percy, J.~R., \& Deibert, E.\ 2016, JAAVSO, 44, 94; arXiv:1607.06482; 2016JAVSO..44...94P.
+\item Saio, H., Wood, P.~R., Takayama, M., \& Ita, Y.\ 2015, MNRAS, 452, 3863, ``Oscillatory convective modes in red giants:
+  a possible explanation of the long secondary periods''; arXiv:1507.03430; 2015MNRAS.452.3863S.
+\item Soszy\'nski, I.\ 2007, ApJ, 660, 1486; arXiv:astro-ph/0701463; 2007ApJ...660.1486S.
+\item Soszy\'nski, I., et al.\ 2007, AcA, 57, 201; arXiv:0710.2780; 2007AcA....57..201S.
+\item Soszy\'nski, I., \& Udalski, A.\ 2014, ApJ, 788, 13; arXiv:1404.4390; 2014ApJ...788...13S.
+\item Soszy\'nski, I., et al.\ 2021, ApJL, 911, L22, ``Binarity as the origin of long secondary periods in red giant
+  stars''; arXiv:2103.12748; 2021ApJ...911L..22S.
+\item Wood, P.~R., et al.\ 1999, in IAU Symp.\ 191, Asymptotic Giant Branch Stars, 151; 1999IAUS..191..151W.
+\item Wood, P.~R.\ 2000, PASA, 17, 18; 2000PASA...17...18W.
+\item Wood, P.~R., Olivier, E.~A., \& Kawaler, S.~D.\ 2004, ApJ, 604, 800, ``Long secondary periods in pulsating asymptotic
+  giant branch stars: an investigation of their origin''; 2004ApJ...604..800W.
+\item Wood, P.~R., \& Nicholls, C.~P.\ 2009, ApJ, 707, 573; arXiv:0910.4418; 2009ApJ...707..573W.
+\end{itemize}
