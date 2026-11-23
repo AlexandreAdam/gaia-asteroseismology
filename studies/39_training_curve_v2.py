@@ -188,7 +188,8 @@ def numbers(probes, history) -> dict:
                     "tclProbeGoodFirst": f"{100 * rec[0]['share_good']:.0f}",
                     "tclProbeRatioFirst": f"{rec[0]['width_ratio_median']:.2f}",
                     "tclProbeChiFirst": f"{rec[0]['pqm_chi2_median']:.0f}",
-                    "tclProbeDensityMid": f"{next(r['probe']['density_error_median'] for r in history if r.get('probe') and r['step'] >= 1_000_000):.0f}",
+                    "tclProbeDensityMid": next((f"{r['probe']['density_error_median']:.0f}" for r in history
+                                                 if r.get('probe') and r['step'] >= 1_000_000), "--"),   # a short run has none
                     "tclProbeStars": str(int(rec[-1].get('n_stars', 50)))})
     for r in probes.get("reference", []):
         tag = {250_000: "Quarter", 500_000: "Half", 1_000_000: "One", 2_000_000: "Two"}.get(int(r["step"]), "Other")

@@ -1,0 +1,98 @@
+\chapter[Choosing the per-star computation (the plan)]{Choosing the per-star computation by the systematic error it leaves in the population: the plan (T1.15)}\label{ch:a44_budget}
+
+\emph{Written 2026-11-23, a plan, before its studies.} No per-star method yet is both affordable at T1's scale and shown
+to keep its error below what the population fit can tolerate: the adaptive grid costs minutes of an A100 a star as built
+(Chapter~\ref{ch:a41_refinement}, Section~\ref{sec:a41_standing}), and the network is not yet accurate enough alone
+(A32). This chapter turns the choice into a measurement: what error the population can tolerate
+(Section~\ref{sec:a44_budget}), how to measure each method's error against it (Section~\ref{sec:a44_measure}), which
+methods to compare (Section~\ref{sec:a44_arms}), and how, once the posteriors exist, to check how well the model
+explains the data (Section~\ref{sec:a44_ppc}). Misspecification is a separate error, modelled as well as we can (T1.6,
+T1.13) and diagnosed by those checks; the budget below is for the computation only.
+
+\section{The budget: from the population's error to each star's}\label{sec:a44_budget}
+The population fit maximises (or samples) the sum of the stars' terms,
+\[
+\mathcal L(\Lambda)=\sum_{i=1}^N\log I_i(\Lambda),\qquad I_i(\Lambda)=\int L_i(y)\,p_\Lambda(y)\,dy ,
+\]
+with $y$ a star's (log $\nu_{\max}$, log $\Delta\nu$) and $p_\Lambda$ the population density (Chapter~\ref{ch:a41_refinement},
+Section~\ref{sec:a41_target}). A method computes $\hat I_i=I_i\,e^{\delta_i(\Lambda)}$: its error $\delta_i$ is a function of
+$\Lambda$, and only its $\Lambda$-dependent part matters (a constant cancels). To first order the fitted $\Lambda$ moves by
+\[
+\Delta\Lambda\simeq H^{-1}\sum_i\nabla_\Lambda\delta_i ,\qquad H=-\nabla^2_\Lambda\mathcal L\simeq N\bar F ,
+\]
+with $\bar F$ the mean Fisher information a star carries about $\Lambda$; the statistical error is $\sigma_\Lambda=(N\bar
+F)^{-1/2}$. Split each star's gradient into a part common to all stars and the rest, $\nabla\delta_i=m+r_i$. Then
+\[
+\frac{\Delta\Lambda}{\sigma_\Lambda}\simeq\underbrace{\sqrt N\,\frac{m}{\sqrt{\bar F}}}_{\text{systematic}}
++\underbrace{O\!\Big(\frac{{\rm sd}(r)}{\sqrt{\bar F}}\Big)}_{\text{random}} .
+\]
+The random part does not grow with $N$; the systematic part grows as $\sqrt N$. A budget $\varepsilon$ (a fraction of the
+statistical error, say 0.1) therefore asks of each star
+\[
+|m|<\varepsilon\sqrt{\bar F/N},\qquad {\rm sd}(r)<\varepsilon\sqrt{\bar F}.
+\]
+\textbf{At $N=10^6$ the first is a thousand times stricter than the second}: a per-star error that leans the same way for
+every star (the stopping rule always under-resolving a peak's flank, the cap always cutting the same tail) must be a
+thousandth of what a random one may be. This is the quantitative form of the requirement: it sets each star's tolerance
+on the $\Lambda$-dependent error from the population's, and explains why the toy target (Chapter~\ref{ch:a41_refinement})
+had to be about $10^{-3}$\,nat. $\bar F$ and $\sigma_\Lambda$ are measured on a simulated T1 population (step a below), for
+each component of $\Lambda$: the relations' exponents and zero points, their scatter, the LSP fraction (T1.13).
+
+\paragraph{How many reference stars.} $m$ is estimated from $M$ stars to ${\rm sd}(r)/\sqrt M$; bounding it at
+$\varepsilon\sqrt{\bar F/N}$ takes $M\gtrsim N\,{\rm sd}(r)^2/(\varepsilon^2\bar F)$, which is of order $N$ unless the per-star
+errors are far below their own tolerance. In practice a method passes by showing that \emph{every} reference star's
+$|\nabla\delta_i|$ is well below $\varepsilon\sqrt{\bar F/N}$ (a worst-case bound across S/N, luminosity and the LSP branch),
+or by being unbiased by construction (below), not by averaging a few hundred stars.
+
+\section{Measuring a method's error}\label{sec:a44_measure}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A test population}: simulated T1 stars on DR4's sampling, through the real reader, spanning S/N, $L$,
+  $T_{\rm eff}$ and the LSP mixture's two branches, with the population's own $\Lambda$ known.
+\item \textbf{A reference} for each of $M$ stars: $I_i(\Lambda)$ integrated to convergence by a method independent of the
+  arms (the strict grid of study 45, cross-checked by nested sampling on a few), on a grid of $\Lambda$ around the truth.
+\item \textbf{Per star and per arm}: $\delta_i(\Lambda)=\log\hat I_i-\log I_i$, its $\Lambda$-gradient, and its cost (seconds
+  of a GPU or a core); against S/N and the other properties, to find where each method fails.
+\item \textbf{Propagated}: $\Delta\Lambda/\sigma_\Lambda$ at $N=10^6$ from the formula above, its systematic and random parts.
+\item \textbf{End to end}: the population fit (T1.8) on whole simulated surveys, per arm: the bias and coverage of
+  $\Lambda$ directly, the check that the linear propagation holds.
+\end{enumerate}
+
+\section{The methods to compare}\label{sec:a44_arms}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The adaptive grid} at several stopping rules: to convergence (the reference's limit); stopping where
+  $\log Z$ settles; stopping at the $\Lambda$-dependent tolerance the budget sets. Its error is deterministic, so it can
+  lean the same way for every star: the systematic part is the one to watch.
+\item \textbf{The network with importance weights}: the amortized posterior as the proposal, each sample reweighted by the
+  exact likelihood. $\hat I_i$ is then unbiased in expectation, and $\log\hat I_i$ biased only by about half its relative
+  variance, which the weights measure star by star (effective sample size, $\hat k$): the error is known, not assumed, and
+  stars whose weights degenerate are sent to the grid.
+\item \textbf{A hybrid}: the network's posterior telling the grid where to refine (its seeds and reach), the grid's cells
+  the stored likelihood.
+\end{itemize}
+The decision: the cheapest arm whose propagated bias stays within $\varepsilon\,\sigma_\Lambda$ for every component of
+$\Lambda$ at $N=10^6$, with honest coverage, on the hardware of both clusters (Chapter~\ref{ch:a41_refinement},
+Section~\ref{sec:a41_cost}: the CPUs the larger pool).
+
+\section{Checking the model against the data}\label{sec:a44_ppc}
+The budget above controls the computation, given the model. Whether the model explains the data is a separate question,
+and the posteriors answer it. For each star, data replicated from its posterior predictive distribution,
+$\tilde y\sim\int p(\tilde y\mid\theta)\,p(\theta\mid y)\,d\theta$, are compared with the observed light curve through a few
+statistics chosen to see what the model might miss: the residuals' $\chi^2$ against the predicted covariance, the
+periodogram's power at and away from the model's frequencies, the autocorrelation at long lags (an unmodelled LSP), the
+outliers' rate. Each gives a posterior predictive $p$-value.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Over the population} the $p$-values should be uniform; their departures, and how they vary with $L$,
+  $T_{\rm eff}$, S/N and position, say where and how the model fails.
+\item \textbf{Star by star}, the extreme ones are the outliers: stars the model does not describe (binaries,
+  contaminants, a Mira in the sample, a missing component), to inspect and, if a class emerges, to model.
+\item \textbf{Their power} is calibrated in simulation: the misspecifications of T1.6 (the full comb, rotation, magnetic
+  effects) and T1.13 (LSPs) injected, the checks run, so that a clean result on DR4 means something.
+\end{itemize}
+These checks are part of the per-star stage's output (T1.14b), not an afterthought, and they are the paper's evidence that
+the model fits.
+
+\section{The steps (T1.15)}
+(a) the budget: $\bar F$ and $\sigma_\Lambda$ for each component of $\Lambda$ on a simulated T1 population; (b) the test
+population and its reference; (c) the arms run on it, with their cost; (d) the propagated bias; (e) the end-to-end check
+on simulated surveys; (f) the posterior predictive checks, built and calibrated; (g) the decision, and the per-star stage
+(T1.14b) built around it.

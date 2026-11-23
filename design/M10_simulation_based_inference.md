@@ -204,3 +204,12 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   simulator and the grid (amending the 2026-11-09 decision that kept them in the simulator only); their science in the
   first paper only if clear. Study 45's profiling run (about 1 A100-hour a star as built) puts the grid's cost back on
   the critical path (study 47).
+- 2026-11-23 (accepted, your call): T1.14, the T1 pipeline as one source of truth. The audit found the package's pipeline
+  entry to be M5.5's class-evidence pipeline while T1.12's grid runs only in study tasks, the archive client and the list's
+  selection in studies, T1.8 unbuilt and no end-to-end test. Plan: those pieces into the package (T1.14a), a `star-grid`
+  task replacing the old pipeline as the main path with B7 rewritten (b), a `thermometer` task (c), one run chaining them on
+  simulated DR4 files with its own end-to-end test and golden numbers, E7's rehearsal (d), T1.8 on its output (e).
+- 2026-11-23 (your call): the per-star method is still open: the nested template on T1.12's adaptive grid is the
+  candidate, to be settled by T1.6's Fisher study and the grid's cost (perhaps a hybrid with the network); T1.14b defines
+  the per-star stage's interface first. T1.13 becomes the LSP mixture (each star with or without an LSP component, the
+  fraction a population parameter) and joins the critical path.
