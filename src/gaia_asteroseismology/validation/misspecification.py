@@ -123,8 +123,8 @@ class TemplateFit:
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
         self._free_index = jnp.array([self.names.index(n) for n in self.free], int)
-        self._kl = jax.jit(lambda p, h, K_true: kl(self.covariance(p, h), K_true))
-        self._grad = jax.jit(jax.grad(lambda p, h, K_true: kl(self.covariance(p, h), K_true)))
+        self._value_and_grad = jax.jit(jax.value_and_grad(lambda p, h, K_true: kl(self.covariance(p, h), K_true)))
+        self._fisher = jax.jit(self._fisher_at)
 
     def vector(self, hold: dict) -> jnp.ndarray:
         """Every parameter's value from ``hold`` (missing noise: e = 1, j = 0; a missing LSP: an error)."""
@@ -149,15 +149,19 @@ class TemplateFit:
         from scipy.optimize import minimize
         K_true, h = jnp.asarray(K_true), self.vector(hold)
         p0 = self.start(hold) if p0 is None else np.asarray(p0, float)
-        res = minimize(lambda p: float(self._kl(jnp.asarray(p), h, K_true)), p0,
-                       jac=lambda p: np.asarray(self._grad(jnp.asarray(p), h, K_true)),
-                       method="L-BFGS-B", bounds=bounds, options={"ftol": tol, "gtol": 1e-10, "maxiter": 2000})
+        def fun(p):
+            v, g = self._value_and_grad(jnp.asarray(p), h, K_true)
+            return float(v), np.asarray(g)
+        res = minimize(fun, p0, jac=True, method="L-BFGS-B", bounds=bounds,
+                       options={"ftol": tol, "gtol": 1e-10, "maxiter": 2000})
         return np.asarray(res.x), float(res.fun)
 
-    def fisher(self, p, hold: dict) -> np.ndarray:
-        """F_ij = ½ tr(K⁻¹ ∂_i K K⁻¹ ∂_j K) in the fitted parameters at p."""
-        p, h = jnp.asarray(p, float), self.vector(hold)
+    def _fisher_at(self, p, h):
         K = self.covariance(p, h)
         dK = jax.jacfwd(lambda q: self.covariance(q, h))(p)       # (n, n, k)
-        A = jnp.einsum("ab,bck->ack", jnp.linalg.inv(K), dK)      # K⁻¹ ∂_k K
-        return np.asarray(0.5 * jnp.einsum("abi,baj->ij", A, A))
+        A = jnp.einsum("ab,bck->ack", jnp.linalg.solve(K, jnp.eye(K.shape[0])), dK)   # K⁻¹ ∂_k K
+        return 0.5 * jnp.einsum("abi,baj->ij", A, A)
+
+    def fisher(self, p, hold: dict) -> np.ndarray:
+        """F_ij = ½ tr(K⁻¹ ∂_i K K⁻¹ ∂_j K) in the fitted parameters at p (compiled once per instance)."""
+        return np.asarray(self._fisher(jnp.asarray(p, float), self.vector(hold)))

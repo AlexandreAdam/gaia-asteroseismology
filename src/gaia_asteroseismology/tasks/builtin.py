@@ -12,6 +12,8 @@
 * ``grid-refine``, ``grid-summary`` (``grid_refinement``): the adaptive grid against a reference on simulated T1
   stars (study 45).
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
+* ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
+  Gaia's sampling, exactly (studies 52, 53).
 * ``evaluator-benchmark``, ``benchmark-summary`` (``evaluator_benchmark``): a cell's cost on GPU and CPU by batch size
   and node count (study 47).
 * ``epoch-library``, ``training-set`` (``training``): the epoch library and the stored held-out sets of the amortized
@@ -80,6 +82,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     grid_refinement,
     head_probe,
     infrared,
+    misspecification,
     pipeline,
     posterior_check,
     posterior_training,
