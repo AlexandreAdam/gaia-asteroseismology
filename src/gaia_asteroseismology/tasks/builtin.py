@@ -9,6 +9,8 @@
 * the pipeline's tasks (``pipeline``): ``self-challenge-set``, ``pipeline-shard``, ``pipeline-merge``,
   ``pipeline-summary``.
 * ``profile-evidences``, ``profile-summary`` (``profiling``): seconds, compile and memory of the batched step (E2).
+* ``grid-refine``, ``grid-summary`` (``grid_refinement``): the adaptive grid against a reference on simulated T1
+  stars (study 45).
 * ``epoch-library``, ``training-set`` (``training``): the epoch library and the stored held-out sets of the amortized
   pipeline (M10.3).
 
@@ -70,6 +72,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     calibration,
     detected_weights,
     diagnostics,
+    grid_refinement,
     head_probe,
     infrared,
     pipeline,

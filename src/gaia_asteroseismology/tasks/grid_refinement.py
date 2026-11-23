@@ -1,0 +1,187 @@
+"""The adaptive grid on simulated T1 stars with the real evaluator, against a far stricter reference run (study 45;
+lab notebook A41).
+
+* ``grid-refine``: index i refines star i of the study's selection (``select_star``) twice with the cell evaluator
+  (``grid_evaluator.CellEvaluator``: the amplitude by Laplace with the outlier EM re-run at Â, ``n_q`` nodes in log Q,
+  ``n_s`` Lobatto nodes in s), seeds from the periodogram and ``seed_resolution`` = 1/T:
+
+  - the **grid**: ``adaptive_grid.refine`` with its defaults (what the pipeline will run);
+  - the **reference**: every column that matters refined in u (``flat_tol`` = 0), reach 25 nats, ``tol`` 0.25 nat,
+    ``mass_tol`` 10⁻⁴, no stop at the population's resolution, up to ``reference_cells`` cells or
+    ``reference_minutes``.
+
+  Each star's term in the population fit, log I(Λ) = log Σ_cells ∫_cell L p_Λ dy (``adaptive_grid.integrate``), is
+  computed for both on a grid of population densities around the star's truth,
+
+      p_Λ(x, u) = N(x; x* + o_x, w_x²) N(x − u; d* + o_d, w_d²),      x = log₁₀ ν_c,  x − u = log₁₀ Δν,
+
+  o_x over ``offsets_x`` (dex), o_d over ``offsets_d``, w_x = 0.05 and w_d = 0.02 dex (the scaling relation's
+  scatter). Writes ``star_<i>.npz``: both grids' cells, coarse maps, histories and terms, and the star's truth.
+* ``grid-summary --from-stage S --from-count N``: every ``star_<i>.npz`` into ``grids.npz`` (the grids' cells in single
+  precision; the references' bounds and masses only) and ``summary.json`` (one row per star): what is fetched.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``x``, ``u``        x, u        log₁₀ ν_c and log₁₀ n, n = ν_c/Δν
+``offsets_x``       o_x         the population density's shifts in log ν_c from the truth [dex]
+``offsets_d``       o_d         its shifts in log Δν from the truth [dex]
+``terms``           log I(Λ)    the star's term for each population density
+``snr``             —           the signal-to-noise A/median σ
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A41, "The grid's refinement".
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import numpy as np
+
+from .registry import task
+
+X_RANGE = (-3.0, float(np.log10(0.5)))
+U_RANGE = (float(np.log10(1.2)), float(np.log10(15.0)))
+WIDTH_X, WIDTH_D = 0.05, 0.02
+A40_STARS = 8
+
+
+def _library():
+    from ..simulation.epoch_library import build_epoch_library
+    return build_epoch_library(300, np.random.default_rng(5), split_seed=2026)
+
+
+def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0, n_draw: int = 3000):
+    """Star i of the selection: the first eight are lab notebook A40's (400 validation draws of seed 5, in T1's
+    domain, nearest to S/N 0.3 … 30 log-spaced); the others are ``n_stars`` − 8 more (``n_draw`` draws of seed 6, in
+    T1's domain, nearest to S/N ``snr_lo`` … ``snr_hi`` log-spaced, each star once). G band only, the outlier
+    mixture of the reference likelihood. Returns (S/N, θ (7,), StarData)."""
+    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.exact import OUTLIER_DOF
+    from ..amortized.stream import challenge_config, draw_stars, stream_rng
+    from ..simulation.template_prior import TemplatePrior
+    from ..star_inference.evidence_pipeline import star_data
+    from ..star_inference.instrument_model import InstrumentModel
+    a40 = i < A40_STARS
+    n, seed = (400, 5) if a40 else (n_draw, 6)
+    tokens, lcf, _ = draw_stars(n, stream_rng(seed, "validation", 0), library=_library(), split="validation",
+                                prior=TemplatePrior())
+    snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
+    ok = np.flatnonzero(in_domain(observables(tokens), T1))
+    targets = np.geomspace(0.3, 30, A40_STARS) if a40 else np.geomspace(snr_lo, snr_hi, n_stars - A40_STARS)
+    j = i if a40 else i - A40_STARS
+    if a40:
+        k = ok[np.argmin(np.abs(np.log(snr[ok]) - np.log(targets[j])))]
+    else:                                                    # nearest unused, in order of the targets
+        used, k = set(), None
+        for t in targets[:j + 1]:
+            free = np.array([q for q in ok if q not in used and snr[q] > 0])
+            k = free[np.argmin(np.abs(np.log(snr[free]) - np.log(t)))]
+            used.add(int(k))
+    inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
+    star = star_data(lcf.lightcurves[k], lcf.sources[k], instrument=inst, bands=("G",))
+    return float(snr[k]), np.asarray(tokens[k].theta, float), star
+
+
+def population_densities(theta, offsets_x, offsets_d):
+    """The grid of population densities around the truth (module docstring): a list of (o_x, o_d, log p(x, u))."""
+    from ..stars.solar_like import large_separation
+    x_true = float(np.log10(theta[1]))
+    d_true = float(np.log10(theta[4] * large_separation(theta[1])))
+    norm = np.log(2 * np.pi * WIDTH_X * WIDTH_D)
+
+    def make(ox, od):
+        return lambda x, u: (-0.5 * ((x - x_true - ox) / WIDTH_X) ** 2 - 0.5 * ((x - u - d_true - od) / WIDTH_D) ** 2
+                             - norm)
+    return [(ox, od, make(ox, od)) for ox in offsets_x for od in offsets_d]
+
+
+def _grid_arrays(prefix, g, full=True):
+    out = {f"{prefix}/{k}": getattr(g, k) for k in ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass")}
+    out[f"{prefix}/log_like"] = g.log_like
+    out[f"{prefix}/coarse"] = g.coarse
+    out[f"{prefix}/x_edges"], out[f"{prefix}/u_edges"] = g.x_edges, g.u_edges
+    if full:
+        for k, v in g.extra.items():
+            out[f"{prefix}/extra/{k}"] = v
+    return out
+
+
+def _grid_row(g, seconds):
+    return {"representation": g.representation, "cells": g.n_cells, "evaluations": g.n_evaluations,
+            "rounds": g.n_rounds, "cap": g.hit_cap, "floor": g.hit_floor, "time": g.hit_time,
+            "columns_2d": g.columns_2d, "log_z": g.log_evidence, "seconds": seconds, "history": g.history}
+
+
+@task("grid-refine")
+def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, snr_hi: float = 30.0,
+                n_draw: int = 3000, n_q: int = 9, n_s: int = 7, refits: int = 1, max_cells: int = 20_000,
+                no_reference: bool = False, reference_cells: int = 200_000, reference_minutes: float = 90.0,
+                offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04"):
+    """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
+    defaults and the reference (module docstring)."""
+    import jax
+
+    from ..star_inference import adaptive_grid as ag
+    from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
+    numbers = [int(s) for s in stars.split(",") if s.strip()]
+    number = numbers[ctx.index] if numbers else ctx.index
+    snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
+    seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
+    baseline = float(np.ptp(star.t))
+    priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
+    dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
+                                [float(v) for v in offsets_d.split(",")])
+    out, rows = {}, {}
+    runs = [("grid", {"max_cells": max_cells})]
+    if not no_reference:
+        runs.append(("reference", {"flat_tol": 0.0, "keep": 25.0, "tol": 0.25, "mass_tol": 1e-4, "resolution": None,
+                                   "max_cells": reference_cells, "max_seconds": 60 * reference_minutes}))
+    for name, kw in runs:
+        ev = CellEvaluator(star, priors)
+        t0 = time.time()
+        g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline, **kw)
+        rows[name] = _grid_row(g, time.time() - t0)
+        out.update(_grid_arrays(name, g, full=(name == "grid")))
+        out[f"{name}/terms"] = np.array([ag.integrate(g, lp) for _, _, lp in dens])
+    meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
+            "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
+            "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), **rows}
+    out["meta"] = np.array(json.dumps(meta))
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    tmp = ctx.output_dir / f"star_{ctx.index:03d}.tmp.npz"
+    np.savez(tmp, **out)
+    tmp.replace(ctx.output_dir / f"star_{ctx.index:03d}.npz")
+    return {"star": number, "snr": snr, **{f"{k}_{q}": v[q] for k, v in rows.items()
+                                           for q in ("cells", "seconds", "cap", "representation")}}
+
+
+@task("grid-summary")
+def grid_summary(ctx, from_stage: str = "grid", from_count: int = 0):
+    """Every ``star_<i>.npz`` of ``from_stage`` into ``grids.npz`` and ``summary.json`` (module docstring)."""
+    if from_count < 1:
+        raise ValueError("grid-summary needs --from-count")
+    files = [ctx.stage_dir(from_stage) / f"star_{i:03d}.npz" for i in range(from_count)]
+    missing = [i for i, f in enumerate(files) if not f.exists()]
+    if missing:
+        raise RuntimeError(f"stage {from_stage}: stars {missing} are missing")
+    arrays, rows = {}, []
+    for i, f in enumerate(files):
+        with np.load(f) as z:
+            meta = json.loads(str(z["meta"]))
+            rows.append(meta)
+            for k in z.files:
+                if k == "meta":
+                    continue
+                v = z[k]
+                if k.startswith("reference/") and k.split("/")[1] not in ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass",
+                                                                         "terms", "coarse", "x_edges", "u_edges"):
+                    continue
+                arrays[f"{i}/{k}"] = v.astype(np.float32) if v.dtype == np.float64 and v.size > 64 else v
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(ctx.output_dir / "grids.npz", **arrays)
+    (ctx.output_dir / "summary.json").write_text(json.dumps(rows, indent=1))
+    return {"stars": len(rows)}

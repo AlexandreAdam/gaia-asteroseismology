@@ -1,6 +1,8 @@
 """``star_inference.adaptive_grid`` on analytic likelihoods whose integrals are known: a narrow peak between the coarse
-nodes, one hidden behind a broader peak (found only with its seed), a 2-D peak, the 1-D/2-D choice, the carried outputs,
-one evaluator call per round, the cap, and the periodogram's seeds."""
+nodes, one hidden behind a broader peak (found only with its seed), a 2-D peak, the 1-D/2-D choice column by column and
+the columns' profiles, a peak just inside a column's edge (found by the balance), anisotropic cells, seeds stopped at the
+frequency resolution, the carried outputs, one evaluator call per round, the cap (heaviest cells first), and the
+periodogram's seeds."""
 import numpy as np
 
 from gaia_asteroseismology.star_inference import adaptive_grid as ag
@@ -65,9 +67,65 @@ def test_outputs_are_carried_and_each_round_is_one_call():
     assert len(calls) == g.n_rounds + 1 and sum(calls) == g.n_evaluations
 
 
-def test_the_cap_is_reported():
-    g = ag.refine(lambda x, u: gauss(x, -1.0, 1e-4) + gauss(u, 0.6, 1e-3), X_RANGE, U_RANGE, max_cells=1500)
-    assert g.hit_cap and g.n_cells <= 1500
+def test_the_cap_is_reported_and_spent_on_the_heaviest_cells():
+    mx, sx, mu_u, su = -0.7031, 1e-3, 0.613, 0.01
+
+    def f(x, u):
+        return gauss(x, mx, sx) + gauss(u, mu_u, su)
+
+    g = ag.refine(f, X_RANGE, U_RANGE, max_cells=800)
+    assert g.hit_cap and g.n_cells <= 800
+    assert abs(g.log_evidence - np.log(2 * np.pi * sx * su)) < 0.05
+
+
+def test_columns_are_decided_one_by_one_and_carry_their_profile():
+    """u-structure only near x = −1 (a side-mode ridge), flat elsewhere: only those columns are refined in u; a column
+    cell's profile has unit mean in e^g and travels to its children."""
+    def f(x, u):
+        return gauss(x, -1.0, 0.2) + 3.0 * np.exp(-0.5 * ((x + 1.0) / 0.02) ** 2) * np.sin(6 * u)
+
+    g = ag.refine(f, X_RANGE, U_RANGE)
+    assert g.representation == "2d" and 0 < g.columns_2d < 20
+    col = g.spans_u
+    assert col.any() and (~col).any()
+    assert np.all(np.abs((g.x_lo[~col] + g.x_hi[~col]) / 2 + 1.0) < 0.2)       # u resolved only near the ridge
+    np.testing.assert_allclose(np.mean(np.exp(g.extra["u_profile"][col]), axis=1), 1.0, rtol=1e-9)
+    assert np.all(np.isnan(g.extra["u_profile"][~col]))
+
+
+def test_a_peak_just_inside_a_column_edge_is_found():
+    """The peak 1.6 σ inside a coarse column, its neighbour's centre 14 σ away: found through the balance."""
+    mx, sx, mu_u, su = -1.4213699628343601, 8.14e-4, 0.726, 0.05
+
+    def f(x, u):
+        return gauss(x, mx, sx) + gauss(u, mu_u, su)
+
+    g = ag.refine(f, X_RANGE, U_RANGE, seeds=[mx], seed_resolution=1 / 2000)
+    assert abs(g.log_evidence - np.log(2 * np.pi * sx * su)) < 2e-3
+
+
+def test_cells_follow_the_likelihood_s_anisotropy():
+    """A peak 30 times narrower in x than in u (in units of the coarse cells): far finer cells in x, at a bearable
+    count."""
+    mx, sx, mu_u, su = -1.0137, 1e-3, 0.65, 0.03
+
+    def f(x, u):
+        return gauss(x, mx, sx) + gauss(u, mu_u, su)
+
+    g = ag.refine(f, X_RANGE, U_RANGE, seeds=[mx], seed_resolution=1 / 2000)
+    assert abs(g.log_evidence - np.log(2 * np.pi * sx * su)) < 2e-3 and g.n_cells < 6000
+    top = g.log_mass > g.log_mass.max() - 5
+    assert np.median(g.u_hi[top] - g.u_lo[top]) > 3 * np.median(g.x_hi[top] - g.x_lo[top])
+
+
+def test_seeds_stop_at_the_frequency_resolution():
+    """A seed in a flat likelihood: split until a quarter of 1/T wide in frequency, not to the floor."""
+    seed = np.log10(0.05)
+    g = ag.refine(lambda x, u: np.zeros_like(x), X_RANGE, U_RANGE, seeds=[seed], seed_resolution=1 / 2000)
+    inside = (g.x_lo <= seed) & (g.x_hi > seed)
+    width_in_frequency = (10 ** g.x_hi[inside] - 10 ** g.x_lo[inside])
+    assert np.all(width_in_frequency <= 1 / 2000 / 4 * 1.01) and np.all(width_in_frequency > 1 / 2000 / 16)
+    assert not g.hit_floor
 
 
 def test_periodogram_seeds_find_an_injected_sinusoid():
@@ -106,3 +164,22 @@ def test_a_weak_star_is_right_where_the_population_weighs_it():
             return gauss(x, c, 0.05) - np.log(0.05 * SQ2PI)
         dense = np.log(np.trapezoid(np.exp(lx + pop(xs)), xs)) + np.log(DU)
         assert abs(np.logaddexp.reduce(g.log_mass + pop(centre)) - dense) < 0.05
+
+
+def test_integrate_against_a_population_density():
+    """The star's term for a population density p: a constant density gives log Z + log p; a Gaussian density over a
+    likelihood whose column cells carry a gentle profile in u, against dense quadrature."""
+    def ell(x, u):
+        return gauss(x, -1.0, 0.01) + 0.2 * u                     # flat enough in u: column cells with a profile
+
+    g = ag.refine(ell, X_RANGE, U_RANGE)
+    assert g.representation == "1d"
+    assert abs(ag.integrate(g, lambda x, u: np.full_like(x, -1.0)) - (g.log_evidence - 1.0)) < 1e-9
+
+    def logp(x, u):
+        return gauss(x, -1.02, 0.03) + gauss(u, 0.5, 0.1) - np.log(2 * np.pi * 0.03 * 0.1)
+
+    xs, us = np.linspace(-1.1, -0.9, 801), np.linspace(*U_RANGE, 801)
+    X, U = np.meshgrid(xs, us, indexing="ij")
+    dense = np.log(np.trapezoid(np.trapezoid(np.exp(ell(X, U) + logp(X, U)), us, axis=1), xs))
+    assert abs(ag.integrate(g, logp) - dense) < 0.01      # the profile is resolved to the coarse bins of u

@@ -266,7 +266,7 @@ the fixes.
 
 \section{Option 1: the fixes}\label{sec:a40_fixes}
 \emph{2026-11-22} (study 44, \code{--fixes}). Three of the four fixes are in the evaluator, each checked against the exact
-likelihood on the first run's stars; the fourth, the refinement's reach, is next. Checking the second turned up a fault
+likelihood on the first run's stars; the fourth, the refinement's reach, became a rebuilt refinement (Chapter~\ref{ch:a41_refinement}). Checking the second turned up a fault
 in the exact likelihood itself.
 
 \paragraph{Nodes in $s$: Gauss--Lobatto, seven.} Over the eight stars, with the other parameters true, $n$-point Lobatto
@@ -287,8 +287,10 @@ best cell, the spread falls from \gfBrightCellSpreadBefore\ to the exact \gfBrig
 
 \paragraph{The cost.} Seven nodes in $s$ times nine in $Q$, each with two EM fits, against three times five with one: a cell
 now takes \gfCostNow\,ms on the laptop, against \gfCostFirst\,ms in the first run (\gfCostRatio\ times more). At the first
-run's cell counts that is hours per star, so the fourth fix, fewer cells, is now the main lever; Laplace in $\log Q$
-instead of nine nodes is the next.
+run's cell counts that is hours per star, so the fourth fix, fewer cells, is now the main lever
+(Chapter~\ref{ch:a41_refinement}). Laplace in $\log Q$ instead of nine nodes is not: the likelihood in $\log Q$ is skewed,
+nearly flat towards high $Q$ (a mode whose lifetime exceeds the baseline looks coherent either way) and cut by the prior's
+range (Figure~\ref{fig:a40_quadrature}), far from the Gaussian that Laplace assumes.
 
 \paragraph{The outlier EM's cycles.} The reference above first showed isolated spikes, hundreds of nats high, in the exact
 likelihood itself: the outlier EM, caught in a two-state cycle, stopped at its cap in the wrong state

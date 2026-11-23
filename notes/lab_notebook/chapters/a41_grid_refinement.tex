@@ -1,0 +1,178 @@
+\chapter[The grid's refinement, rebuilt (study 45)]{The grid's refinement, rebuilt: case by case (study 45)}\label{ch:a41_refinement}
+
+\emph{Written 2026-11-22.} Chapter~\ref{ch:a40_grid} fixed what the grid computes in a cell (the nuisances' nodes, the
+outlier EM) and left one fix: the refinement's reach and tolerance, which had sent the first run to its cap. That fix,
+made as planned (a reach of 16 nats instead of 25, and a tolerance set by each cell's share of the evidence), changed
+little. This chapter says why, rebuilds the refinement from what each kind of error does to the population fit, checks
+every rule where the answer is known, and sets up the run that measures it on simulated T1 stars with the real
+evaluator. Every number comes from study 45 (\code{studies/45\_grid\_refinement.py}).
+
+\section{Purpose}\label{sec:a41_purpose}
+\textbf{The question.} Where should each star's likelihood be evaluated over $y=(\log\nu_c,\log n)$, so that the
+population fit is right, at a cost DR4 can bear? \textbf{What we believed.} That the first run's cost came from the
+refinement's reach: cells twenty nats down cut as finely as the peak (A40, Section~\ref{sec:a40_adaptive}).
+\textbf{What waited on it.} The grid's rules for T1.12, the cost of a star on a GPU, and with them the run over T1's
+selection.
+
+\section{What went wrong with the planned fix}\label{sec:a41_fix4}
+Run on proxies of the eight stars of A40 (the likelihood at the true amplitude and $Q$, summed over $s=0,\frac12,1$; a
+twentieth of a cell's cost), the planned fix still sent most stars to the cap. Two things showed why. First, the cells
+went not to the tails but to the top: one star had thousands of cells within five nats of its best, none holding a
+thousandth of the evidence, all cut to $10^{-4}$\,dex, over a plateau spanning a decade in $\nu_c$ and the whole range of
+$n$. Second, the proxy itself was misleading. The coarse pass of four of those stars with the real evaluator
+(Figure~\ref{fig:a41_coarse}) varies along $n$ five to ten times less than the proxy's.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ar03_coarse.pdf}
+\caption{The coarse pass ($0.02$\,dex in $\log\nu_c$ by a tenth of the range of $\log n$) of four of A40's stars:
+above, the proxy (true amplitude and $Q$); below, the real evaluator (amplitude, $Q$ and $s$ integrated). $\log L$ less its
+maximum, clipped at $-20$; dashed, the true $\nu_c$; red ticks, the columns whose variation along $u$ exceeds half a nat
+within 16 nats of the best (refined in $u$).}
+\label{fig:a41_coarse}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+S/N & \grtCoarseASnr & \grtCoarseBSnr & \grtCoarseCSnr & \grtCoarseDSnr \\
+\midrule
+proxy: median / largest [nat] & \grtCoarseAProxyMedian\,/\,\grtCoarseAProxyMax & \grtCoarseBProxyMedian\,/\,\grtCoarseBProxyMax
+      & \grtCoarseCProxyMedian\,/\,\grtCoarseCProxyMax & \grtCoarseDProxyMedian\,/\,\grtCoarseDProxyMax \\
+real evaluator: median / largest [nat] & \grtCoarseARealMedian\,/\,\grtCoarseARealMax & \grtCoarseBRealMedian\,/\,\grtCoarseBRealMax
+      & \grtCoarseCRealMedian\,/\,\grtCoarseCRealMax & \grtCoarseDRealMedian\,/\,\grtCoarseDRealMax \\
+real evaluator: columns refined in $u$ & \grtCoarseARealResolved\,/\,\grtCoarseARealColumns & \grtCoarseBRealResolved\,/\,\grtCoarseBRealColumns
+      & \grtCoarseCRealResolved\,/\,\grtCoarseCRealColumns & \grtCoarseDRealResolved\,/\,\grtCoarseDRealColumns \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+The variation of $\log L$ along $u$ in the columns within 16 nats of the best, and how many of those columns vary by
+half a nat or more (refined in $u$ by the rule of Section~\ref{sec:a41_rules}).
+\end{center}
+
+Fixing the amplitude and $Q$ at their true values sharpens the side modes' pattern; integrating them, as the evaluator
+does, smooths it. With the real evaluator the weakest star is flat along $n$ (1-D); two have gentle structure, of a nat
+or so in a typical column and a few nats at most, but in most of their columns (\grtCoarseBRealResolved\ and
+\grtCoarseDRealResolved\ of \grtCoarseBRealColumns) above half a nat; and one has structure of tens of nats over a few
+columns. The old rule cut every cell of a 2-D star in four, round after round, so that gentle structure along $n$ was
+resolved as finely as the sharpest feature in $\nu_c$.
+
+\section{What accuracy the population fit needs}\label{sec:a41_target}
+Star $i$ enters the population posterior through $I_i(\Lambda)=\int L_i(y)\,p(y\mid\Lambda)\,{\rm d}y$, and the posterior is
+$\propto\pi(\Lambda)\prod_iI_i(\Lambda)$. An error that multiplies $I_i$ by the same factor for every $\Lambda$,
+$\log I_i\to\log I_i+c_i$, multiplies the posterior by $\prod_ie^{c_i}$, a constant: \emph{it cancels}. Only the part of
+the error that changes with $\Lambda$ moves the fit. So the grid's error has two parts, measured separately below:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item the \textbf{constant offset}, the error of the star's whole likelihood mass where the population density is smooth
+  across it: harmless, however large, as long as it does not depend on $\Lambda$;
+\item the \textbf{$\Lambda$-dependent error}, measured as the spread of $\log I_i^{\rm grid}(\Lambda)-\log I_i(\Lambda)$ over
+  population densities around the star: what biases $\Lambda$. A40 (Section~\ref{sec:a40_bias}) asks that its systematic
+  part stay near $10^{-3}$\,nat a star; its random part need only be moderate.
+\end{itemize}
+Where the population density is smooth over a region of the likelihood, the grid needs that region's \emph{mass}, not
+its shape. Where the population density changes within a cell, the cell's position matters, and the population fit must
+integrate its density over each cell rather than read it at the centre (A13's rule, moved from the grid to the fit;
+Section~\ref{sec:a41_integrate}).
+
+\section{The rules, one by one}\label{sec:a41_rules}
+The grid (\code{star\_inference.\allowbreak{}adaptive\_grid}) keeps its coarse pass (cells of $0.02$\,dex in $x=\log_{10}\nu_c$
+by a tenth of the range in $u=\log_{10}n$) and its rounds (every cell that matters and has not converged is split, all
+new centres evaluated in one batch). What changed:
+
+\paragraph{Columns, one by one.} A column of the coarse pass whose log likelihood varies along $u$ by less than half a nat,
+or that lies more than the reach below the best cell, becomes one cell spanning all of $u$ (a \emph{column cell}); the
+others keep their ten cells and are refined in both directions. A column cell is not assumed flat: it carries its
+coarse \emph{profile} $g_j=\ell_j-\ell_{\rm col}$ along $u$ ($\ell_{\rm col}$ the log of the mean of $e^{\ell_j}$), its
+children are evaluated at one $u$ and shifted by the column's offset, and the population fit weighs each coarse bin of $u$
+by $e^{g_j}$. A star is 1-D when every column is a column cell. A column collapsed only because it lay beyond the
+reach is looked at again once it comes to matter (a peak found nearby, or the balance below): evaluated at the ten
+centres of $u$ at its own $\nu_c$, then kept with that profile or opened into cells refined in $u$. For gentle structure the
+saving is not in the columns (most stay refined in $u$, the table above) but in the anisotropic cells below.
+
+\paragraph{Convergence, cell by cell.} A parent split into children has converged when they agree with it in one of
+three ways. (i) Smooth (no child more than half a nat from the parent) and its own mass right to a part in $10^3$: what a
+peak needs. (ii) Smooth and its mass's change below $10^{-3}/N$ of the star's evidence ($N$ cells): a tail whose errors,
+even all of one sign, cannot add up to more than $10^{-3}$. (iii) No wider than the population's resolution
+($0.004$\,dex in $x$, $0.03$ in $u$) and holding less than a thousandth of the evidence, smooth or not: the noise bumps of a
+weak star, whose midpoint errors have random phase from star to star. The old rule decided between strict and lenient
+for the whole star (``diffuse'' or ``concentrated''), and a star changed class from round to round as its cells split.
+
+\paragraph{Balance.} A cell beside one that matters and is more than twice as fine across their shared edge is split
+across it too. Without this a peak 1.6 widths inside a coarse column, whose neighbour's centre lies fourteen widths away,
+lost the neighbour's share of its mass for good: that neighbour never looked as though it mattered. Resolution now falls
+off gradually around whatever matters.
+
+\paragraph{Anisotropic cells.} A peak usually needs far finer cells in $\nu_c$ than in $n$. Each cell carries the
+likelihood's variation across it along each axis, measured from its children when it was made (their differences, plus
+their curvature, so that a peak's flat top is not taken for flat); where one axis varies by less than a quarter of the
+other, the cell is split along the other only. (A first version kept the decision for ever, and the other axis was never
+refined again; a second looked both ways after every split, and halved $u$ every second round regardless.)
+
+\paragraph{Seeds stop at the frequency resolution.} A periodogram peak's cell was split down to the floor
+($10^{-4}$\,dex), whatever the likelihood. No likelihood peak is narrower than the light curve's frequency resolution
+$1/T$; seeds now stop at a quarter of it.
+
+\paragraph{The cap.} If a round would pass the cap, the cells of largest mass are split first, as many as fit, instead of
+the round being abandoned.
+
+\paragraph{The population fit integrates over each cell.}\label{sec:a41_integrate} \code{adaptive\_grid.integrate} is the
+contract with the population fit: $\log\sum_{\rm cells}\int_{\rm cell}L\,p\,{\rm d}y$, the likelihood constant over a cell
+(its centre value) and the density integrated by $4\times4$ Gauss--Legendre points, over each coarse bin of $u$ for a column
+cell, weighted by its profile.
+
+\section{Where the answer is known: toy peaks}\label{sec:a41_toys}
+Over \grtToys\ random two-dimensional Gaussian peaks (widths from $3\times10^{-4}$ to $10^{-2}$\,dex in $\log\nu_c$ and
+$0.01$ to $0.1$ in $\log n$, at random positions, a periodogram seed near each), the grid's term $\log I(\Lambda)$ is compared
+with the exact one for five population densities around the peak (0.05\,dex wide in $\log\nu_c$, 0.02 in $\log\Delta\nu$,
+centres shifted by up to 0.1\,dex). Figure~\ref{fig:a41_toys}: the constant offset averages \grtGridOffsetMean\,nat; the
+$\Lambda$-dependent error has a median of \grtGridSpreadMedian\ and a largest value of \grtGridSpreadMax, at a median of
+\grtGridCellsMedian\ cells (\grtGridCapped\ capped). Without the stop at the population's resolution, the
+$\Lambda$-dependent error has a median of \grtNostopSpreadMedian\ (largest \grtNostopSpreadMax), at
+\grtNostopCellsMedian\ cells (\grtNostopCapped\ capped): the stop costs almost nothing in accuracy and halves the
+cells. Figure~\ref{fig:a41_strategy} shows one such star's cells.
+
+The toys found three faults on the way, each fixed in the rules above. (i) The stop at the resolution, at first allowed
+for any cell holding little of the evidence, stopped the flanks of narrow peaks, whose midpoint errors share a sign: a
+bias of a hundredth of a nat; it is now allowed only for cells below a thousandth of the evidence, and the population
+density is integrated over each cell. (ii) A peak just inside a coarse column lost its neighbour's share for good: the
+balance. (iii) A column collapsed because it lay beyond the reach kept the coarse profile of its centre, ten widths of a
+narrow peak away in $n$, when balance later made it matter: an error of a hundredth of the star's mass, which moved
+with $\Lambda$ by up to six hundredths of a nat; such a column is now looked at again. The anisotropic split needed two
+attempts (Section~\ref{sec:a41_rules}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ar01_toys.pdf}
+\caption{Random 2-D Gaussian peaks, against the width of the peak in $\log\nu_c$: the grid's constant offset (left), its
+$\Lambda$-dependent error (middle; dotted, $10^{-3}$\,nat) and its cells (right), with (filled) and without (open) the stop
+at the population's resolution.}
+\label{fig:a41_toys}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ar02_strategy.pdf}
+\caption{One toy star's final cells (\grtStrategyCells), coloured by $\log L$: a peak $8\times10^{-4}$\,dex wide in
+$\log\nu_c$, 1.6 widths inside a coarse column, $0.05$ in $\log n$. Left: the column cells around it, the columns refined in
+$u$, and the graded cells across the column's edge (balance). Right: the peak, cut far finer in $\nu_c$ than in $n$.}
+\label{fig:a41_strategy}
+\end{figure}
+
+\section{The run on simulated stars}\label{sec:a41_run}
+The rules are checked on simulated T1 stars with the real evaluator on the cluster (\code{grid-refine}, one A100 a star):
+A40's eight stars and 56 more from S/N 0.05 to 30 (the median S/N in T1's domain is about 0.3). Each star is refined
+twice: by the grid's defaults, and by a far stricter reference (every column that matters refined in $u$, reach 25 nats,
+$0.25$\,nat and $10^{-4}$ for the tolerances, no stop at the resolution, up to $2\times10^5$ cells or 90 minutes). Both give
+the star's term on 27 population densities (centres shifted by $-0.3\dots0.3$\,dex in $\log\nu_c$ and $-0.04,0,0.04$ in
+$\log\Delta\nu$). A profiling run of two stars (S/N 2.1 and 32) comes first, to measure a cell's cost on the GPU and size the
+full run. What the report will show, star by star: the coarse map and the columns refined in $u$, the final cells, the
+column cells' profiles along $u$, accuracy against cost round by round; and over all stars: cells and minutes against
+S/N, the $\Lambda$-dependent error and the constant offset against S/N, and $\log I$ against the population's centre.
+
+\section{Decisions}\label{sec:a41_decisions}
+\emph{2026-11-22.} The refinement rules above replace A40's fourth fix (reach 16 nats; the share of the evidence decides
+only where a cell may stop at the resolution); the population fit integrates its density over each cell
+(\code{adaptive\_grid.integrate}); accuracy is judged on the $\Lambda$-dependent part of each star's term. The run on
+simulated stars decides whether these rules are kept for T1's selection, and at what cost.

@@ -923,5 +923,6 @@ if __name__ == "__main__":
         fixes()
     elif "--em-cycle" in sys.argv[1:]:
         em_cycle()
+
     else:
         main()
