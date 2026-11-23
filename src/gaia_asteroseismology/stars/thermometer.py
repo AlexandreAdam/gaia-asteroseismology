@@ -168,6 +168,16 @@ def _posterior(model, tables, mags, errs, floors_by_t, var2, prior):
     return np.where(np.isfinite(logp), logp, -np.inf), chi2, use
 
 
+def posterior_grid(model: PhotometricModel, mags: dict, errs: dict, logg: float,
+                   prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0) -> np.ndarray:
+    """The normalised posterior on the (T_eff, A₀) grid at a given log g (module docstring), for figures and checks."""
+    floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
+    var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
+    logp, _, _ = _posterior(model, model.tables(logg, feh), mags, errs, floors_by_t, var2, prior)
+    p = np.exp(logp - logp.max())
+    return p / p.sum()
+
+
 def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, parallax_err: float,
              prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0, ell_guess: float = 3.0,
              iterations: int = 2) -> Fit:

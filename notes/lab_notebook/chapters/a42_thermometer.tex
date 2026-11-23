@@ -1,0 +1,222 @@
+\chapter[The thermometer (study 46)]{The thermometer: the relations, what its tests verify, and what it means for the population fit (study 46)}\label{ch:a42_thermometer}
+
+\emph{Written 2026-11-22}, after the thermometer was built (A34, Section~\ref{sec:a34_built}). A self-contained account:
+what a star's temperature is and how colours measure it (Section~\ref{sec:a42_colours}), the two kinds of relation the
+thermometer rests on, empirical and synthetic (Sections~\ref{sec:a42_irfm} and~\ref{sec:a42_marcs}), how the fit
+combines them with the dust (Section~\ref{sec:a42_fit}), why temperature and dust are hard to separate for K giants
+(Section~\ref{sec:a42_degeneracy}), the luminosity (Section~\ref{sec:a42_luminosity}), what the tests verified and what
+they did not (Section~\ref{sec:a42_tests}), and what the per-star errors do to the population fit
+(Section~\ref{sec:a42_population}). Chapter~\ref{ch:a38_photometry} has the background on bands, spectra and dust. Every
+number comes from study 46 (\code{studies/46\_thermometer.py}).
+
+\section{Temperature and colour}\label{sec:a42_colours}
+A star's \emph{effective temperature} is defined by its luminosity and radius, $L=4\pi R^2\sigma T_{\rm eff}^4$: the
+temperature of a black body of the same size and output. It sets where the spectrum peaks, so it sets the star's colour,
+the difference of its magnitudes in two bands: a cooler star is redder. For a black body the colour would be a fixed
+function of $T_{\rm eff}$. Real giants are not black bodies: below about 4000\,K molecules (TiO in the optical, CO and
+water in the infrared) carve deep bands out of the spectrum, so that the colour depends on the atmosphere's structure,
+its gravity and its metallicity too. A colour therefore measures temperature only through a \emph{calibration}, and
+there are two ways to make one: measure stars whose temperature is known by other means (empirical), or compute model
+atmospheres' spectra and integrate them over the bands (synthetic).
+
+\section{The empirical relations: the infrared flux method}\label{sec:a42_irfm}
+\paragraph{The method.} The infrared flux method (Blackwell and collaborators) measures $T_{\rm eff}$ almost without
+models. Measure the star's bolometric flux at Earth, $F_{\rm bol}$ (its whole spectrum, integrated), and its flux in an
+infrared band, $F_{\rm IR}$. Both scale with the star's angular size, $(R/d)^2$, so their ratio does not depend on it:
+\[
+\frac{F_{\rm bol}}{F_{\rm IR}}=\frac{\sigma T_{\rm eff}^4}{\mathcal F_{\rm IR}(T_{\rm eff},\log g,[{\rm Fe/H}])},
+\]
+with $\mathcal F_{\rm IR}$ the infrared flux at the star's surface. In the infrared, on the Rayleigh--Jeans side of the
+spectrum, $\mathcal F_{\rm IR}$ grows only about linearly with $T_{\rm eff}$ and depends little on the model, so the ratio
+grows as about $T_{\rm eff}^3$, and $T_{\rm eff}$ follows from it with model errors suppressed. González Hernández \&
+Bonifacio (2009) applied it to some 450 dwarfs and 200 giants with 2MASS photometry. Fitting each colour $X$ against those
+temperatures gives a relation in $\theta=5040\,{\rm K}/T_{\rm eff}$ (the variable of Saha's equation, in which colour is
+close to linear),
+\[
+\theta=b_0+b_1X+b_2X^2+b_3X[{\rm Fe/H}]+b_4[{\rm Fe/H}]+b_5[{\rm Fe/H}]^2\qquad\text{(their Eq.~10)}.
+\]
+Mucciarelli, Bellazzini \& Massari (2021) refitted the same stars' temperatures against Gaia EDR3 and 2MASS colours,
+$\theta=b_0+b_1C+b_2C^2+b_3[{\rm Fe/H}]+b_4[{\rm Fe/H}]^2+b_5[{\rm Fe/H}]C$ (their Eq.~1, the metallicity terms in another
+order), for $BP-RP$, $BP-G$, $G-RP$, $G-K_s$, $BP-K_s$ and $RP-K_s$.
+
+\paragraph{What they are good for, and where they stop.} The colours against $K_s$ are the best thermometers (scatter
+46--61\,K for giants), because they span the most wavelength. Each relation holds only over its calibrators' range: its
+red end is about 3950\,K at solar metallicity, and the giants span $[{\rm Fe/H}]\approx-4$ to 0, so that T1's near-solar
+and metal-rich giants sit at the calibration's edge. Their colours were dereddened with fixed coefficients (Gaia
+Collaboration 2018; McCall 2004) for nearby stars of small $E(B-V)$. And they are on DR3's passbands; the relations of
+2020 on DR2 magnitudes are not used.
+
+\section{The synthetic relations: MARCS}\label{sec:a42_marcs}
+\paragraph{Bolometric corrections.} A model atmosphere (MARCS: spherical, in hydrostatic and radiative-convective
+equilibrium, with molecular opacities) gives the emergent spectrum for $(T_{\rm eff},\log g,[{\rm Fe/H}])$. Integrating it
+over a band's transmission gives the star's magnitude in that band relative to its bolometric magnitude, the
+\emph{bolometric correction} ${\rm BC}_x=M_{\rm bol}-M_x$. Colours are differences of BCs, $(x-y)_0={\rm BC}_y-{\rm BC}_x$.
+Casagrande \& VandenBerg (2014, 2018) tabulate them for Gaia's and 2MASS's bands down to 2500\,K and $\log g=-0.5$
+(\code{stars.synthetic\_photometry}).
+
+\paragraph{Dust through the spectrum.} Dust dims blue light more than red: $A_\lambda=A_0\,k(\lambda)$, with $A_0$ the
+extinction at 550\,nm and $k$ the extinction law. A band's extinction is the law averaged over the band \emph{weighted by
+the star's own spectrum}, so for a broad band it depends on the star: a cool star puts its light at the red end of $G$,
+where the law is weaker. The tables are computed with the reddened spectrum, so they give $A_x(T_{\rm eff},A_0)$ directly.
+Figure~\ref{fig:a42_degeneracy} (right): $A_G/A_0$ changes by a quarter between 3300 and 5200\,K, $A_{BP}/A_0$ and the
+infrared bands hardly at all; this is why fixed coefficients bias cool giants.
+
+\paragraph{How MARCS compares with the empirical scale.} Figure~\ref{fig:a42_relations}: in $G-K_s$ and $J-K_s$ the two
+agree to a few hundredths of a magnitude where the empirical relations hold; in $BP-RP$ MARCS is about a tenth bluer at
+4000--4500\,K (BP, where the cool giants' molecules sit, is the hardest band to model). Below the relations' red ends their
+extrapolations and MARCS part by up to half a magnitude: there only the models can be used.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as01_relations.pdf}
+\caption{$T_{\rm eff}$ against three colours: the empirical relations (black; dotted, extrapolated beyond their calibrators)
+and MARCS synthetic colours at $\log g=0.5$ and 1.5 (red), at solar metallicity.}
+\label{fig:a42_relations}
+\end{figure}
+
+\section{The fit}\label{sec:a42_fit}
+The thermometer (\code{stars.thermometer}) fits two parameters per star, $T_{\rm eff}$ and $A_0$, to six magnitudes, $G$,
+BP, RP, $J$, $H$, $K_s$:
+\[
+m_x=c-{\rm BC}_x(T_{\rm eff},\log g,[{\rm Fe/H}],A_0)+\delta_x(T_{\rm eff}).
+\]
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The offset} $c=M_{\rm bol}+\mu$ (bolometric magnitude plus distance modulus) is the same in every band and is
+  integrated out with a flat prior. What is left constrains $T_{\rm eff}$ and $A_0$ through the colours only: the star's
+  size and distance never enter the temperature.
+\item \textbf{The empirical scale}: for $G$, BP and RP, $\delta_x$ moves MARCS's $(x-K_s)_0$ onto Mucciarelli et al.'s
+  where they are calibrated, and fades to zero over 300\,K below their red end (MARCS alone for the coolest giants). For
+  $J$, $H$, $K_s$, $\delta=0$ (MARCS agrees with the IRFM's $J-K_s$).
+\item \textbf{The errors}: each band's own, a floor for the calibrations' systematics (larger for $G$ and BP below
+  3800\,K), and, for the 2MASS bands, seen once, the star's variability scaled from its rms in $G$.
+\item \textbf{The priors}: flat in $T_{\rm eff}$ over 3000--5600\,K; on $A_0$, flat, or a 3D dust map's value and error at
+  the star's distance (a Gaussian cut at zero). $\log g$, which the BCs depend on weakly, comes from the star's luminosity
+  and a mass of $1.2\,M_\odot$, iterated.
+\end{itemize}
+The posterior is computed on a grid of 10\,K by 0.01\,mag: about ten milliseconds a star.
+
+\section{Temperature and dust: the degeneracy}\label{sec:a42_degeneracy}
+Cooling a giant and putting dust in front of it both redden it. What separates them is that they redden different colours
+by different amounts, i.e.\ they move the star in different directions in the space of colours. For giants the directions
+are close (Figure~\ref{fig:a42_degeneracy}, left: a few degrees apart in $G-K_s$ against $J-K_s$), so the colours alone
+leave a ridge in $(T_{\rm eff},A_0)$ along which the star can slide (Figure~\ref{fig:a42_posterior}). What matters is how far
+$T_{\rm eff}$ slides per magnitude of dust along it: \thmSlopeK\,K per magnitude for a K giant (4500\,K), but only
+\thmSlopeM\ for an M giant (3650\,K), whose colours change so fast with temperature that dust cannot imitate much of it.
+With a flat prior on $A_0$ the K giant's temperature is uncertain by \thmPostKFlat\,K, the M giant's by \thmPostMFlat; with
+a map's prior of \thmMapSd\,mag, \thmPostKMap\ and \thmPostMMap. \emph{For K giants the dust map, not the photometry,
+fixes the temperature}; for M giants the photometry does.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as02_degeneracy.pdf}
+\caption{Left: giants without dust in $G-K_s$ against $J-K_s$ (grey), and how a K and an M giant move when cooled by
+300\,K (blue) and behind $A_0=1$\,mag (red). Right: each band's extinction per unit $A_0$ against $T_{\rm eff}$ (MARCS).}
+\label{fig:a42_degeneracy}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as03_posterior.pdf}
+\caption{The 68\,\% region of the posterior on $(A_0,T_{\rm eff})$ for a K giant and an M giant (star: the truth), with a flat
+prior on $A_0$ (red) and with a map's of \thmMapSd\,mag (black).}
+\label{fig:a42_posterior}
+\end{figure}
+
+\section{The luminosity}\label{sec:a42_luminosity}
+From $K_s$, where dust and the star's variability are smallest and ${\rm BC}_K$ changes least with temperature:
+\[
+M_{\rm bol}=K_s-A_K(T_{\rm eff},A_0)-\mu(\varpi)+{\rm BC}_K(T_{\rm eff}),\qquad
+\ell=\log_{10}L/L_\odot=-0.4\,(M_{\rm bol}-4.75),
+\]
+with $\mu=5\log_{10}(100/\varpi)$ from the parallax (in mas, its zero point subtracted). $\ell$ is computed at every point of
+the $(T_{\rm eff},A_0)$ grid and averaged over the posterior, so that its error carries the temperature's and the dust's;
+the parallax's and $K_s$'s own errors are added. At a 5\,\% parallax the parallax dominates: $\sigma_\ell=\thmSigL$\,dex
+in the median.
+
+\section{What the tests verified, and what they did not}\label{sec:a42_tests}
+\paragraph{The test.} \thmStars\ stars drawn over 3500--5000\,K, $A_0$ from 0 to 2.5 and $\ell$ from 2.5 to 3.6 at a
+\thmPlxPct\,\% parallax, their magnitudes computed by the model itself, then perturbed by the noise the fit assumes (each
+band's error and floor, and the parallax's error), then fitted (Figure~\ref{fig:a42_calibration}). A \emph{pull} is a
+fitted value's error divided by its stated uncertainty: if the fit is unbiased and its uncertainties honest, the pulls
+have mean 0 and width 1.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+prior on $A_0$ & pull of $T_{\rm eff}$ & pull of $A_0$ & pull of $\ell$ & $(\ell,\tau)$ distance$^2$ & share above 5.99 \\
+\midrule
+flat & $\thmFlatPullTMean\pm\thmFlatPullTSd$ & $\thmFlatPullAMean\pm\thmFlatPullASd$ & $\thmFlatPullLMean\pm\thmFlatPullLSd$
+     & \thmFlatMaha & \thmFlatMahaTail\,\% \\
+map, \thmMapSd\,mag & $\thmMapPullTMean\pm\thmMapPullTSd$ & $\thmMapPullAMean\pm\thmMapPullASd$
+     & $\thmMapPullLMean\pm\thmMapPullLSd$ & \thmMapMaha & \thmMapMahaTail\,\% \\
+\midrule
+expected & $0\pm1$ & $0\pm1$ & $0\pm1$ & 2 & 5\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+The $(\ell,\tau)$ distance is $\mathbf z^{\sf T}\Sigma^{-1}\mathbf z$, with $\mathbf z$ the error of $(\ell,\tau)$ and $\Sigma$
+the stated covariance: a $\chi^2$ of two degrees of freedom if the covariance is right, including its off-diagonal term.
+$T_{\rm eff}$'s uncertainty, in the median: \thmFlatSdCool\,K below 4000\,K and \thmFlatSdWarm\ above with a flat prior;
+\thmMapSdCool\ and \thmMapSdWarm\ with the map's.
+
+\paragraph{What this verifies.} That the code does what the model says: no bias of its own (the pulls are centred, up to
+the small shift of a posterior cut at $A_0=0$ with a flat prior), uncertainties that are neither too large nor too small,
+and a covariance of $(\ell,\tau)$ whose correlation is right. Its tail is a little heavier than $\chi^2_2$'s (the share
+beyond the 95\,\% contour above 5\,\%): the posteriors are not quite Gaussian, most of all along the ridge of a flat
+prior, so a Gaussian summary of $(\ell,\tau)$ slightly understates the outliers.
+
+\paragraph{What it does not.} The stars were made by the same model that fits them, so the test is blind to the model's
+own errors: the empirical relations' zero point (the IRFM's temperatures carry a few tens of kelvin of systematic error),
+MARCS's colours below 3900\,K, the extinction law ($R_V$ is fixed at 3.1), the metallicity of metal-rich giants beyond the
+calibrators, the variability's band ratios, and the map's accuracy. Those need the checks of A34 on DR3's sample: the
+temperatures against APOGEE's and GSP-Phot's, the extinctions against the maps at high latitude and against RJCE where
+$W2$ is sound, the luminosities against \emph{Kepler}'s seismic ones.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as04_calibration.pdf}
+\caption{Injection and recovery, with a flat prior on $A_0$ (red) and a map's (black). Left: the pulls of $T_{\rm eff}$,
+$A_0$ and $\ell$ together, against a unit Gaussian. Middle: the $(\ell,\tau)$ distance against $\chi^2_2$. Right:
+$T_{\rm eff}$'s stated uncertainty against the true $T_{\rm eff}$.}
+\label{fig:a42_calibration}
+\end{figure}
+
+\section{What it means for the population fit}\label{sec:a42_population}
+The population fit (A31) relates $\numax$ to luminosity and temperature: in the textbook form
+$\log\numax=m-\ell+3.5\,\tau+c$, and in T1's with free exponents. Each star enters with its measured $(\ell,\tau)$ and
+their covariance. Three consequences (Figure~\ref{fig:a42_population}, the map's prior):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The errors are correlated.} Dust moves $\ell$ and $\tau$ together: more dust makes the star hotter (bluer once
+  dereddened) and brighter (more light restored). The median correlation is \thmRho; $\sigma_\ell=\thmSigL$ and
+  $\sigma_\tau=\thmSigT$\,dex. In the textbook prediction the two enter with opposite signs, so the correlation cancels
+  part of the error: \thmNuWith\,dex with the covariance, \thmNuWithout\ if it were ignored. A fit that took the errors as
+  independent would overestimate each star's error of prediction and misread the relation's scatter; A34's decision 4
+  (each star's $2\times2$ covariance into the fit) is what keeps it right.
+\item \textbf{Errors in the variables bias slopes unless they are modelled.} A regression on a measured variable whose
+  error it ignores flattens the slope by the factor $s^2/(s^2+\sigma^2)$, $s$ the variable's spread in the sample. T1's
+  giants spread over $\tau$ by about \thmTauSpread\,dex. With the map's prior ($\sigma_\tau=\thmSigT$) the temperature
+  exponent would be flattened by a factor \thmAtten; with a flat prior on $A_0$ ($\sigma_\tau=\thmSigTFlat$), by
+  \thmAttenFlat: a fifth of the exponent, the effect T1 measures. So the population fit treats $(\ell,\tau)$ as latent
+  variables with the measured values as data (A31), and the dust map is needed for the K giants not only for their
+  temperatures but for the exponent.
+\item \textbf{The systematic errors that matter are the ones that vary with temperature.} A constant offset of the
+  temperature scale shifts only the relation's zero point. An error that changes with $T_{\rm eff}$ (where the empirical
+  scale hands over to MARCS, 3650--3950\,K; for metal-rich giants beyond the calibrators; through a wrong extinction law for
+  the most reddened, hence most distant and luminous, stars) changes the apparent exponent, or adds curvature, at the cool,
+  luminous end, exactly where T1 looks for departures from the scaling relations. The checks on DR3's sample must bound
+  them there, as functions of $T_{\rm eff}$ and $A_0$, not only on average.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as05_population.pdf}
+\caption{Left: the fitted stars' $1\sigma$ ellipses in $(\tau,\ell)$ with the map's prior (red: the truth). Right: the error
+of the textbook prediction $-\ell+3.5\,\tau$ per star, with the covariance and with the correlation ignored.}
+\label{fig:a42_population}
+\end{figure}
+
+\section{What is next}\label{sec:a42_next}
+The dust maps (Bayestar19 north of $\delta=-30^\circ$, and a choice for the southern sky beyond 1.25\,kpc), then A34's checks
+on DR3's sample, which set the provisional floors, the variability's band ratios and the taper, and bound the
+temperature-dependent systematics of Section~\ref{sec:a42_population}.
