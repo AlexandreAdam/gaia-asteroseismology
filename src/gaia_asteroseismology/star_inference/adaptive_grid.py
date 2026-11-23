@@ -191,12 +191,16 @@ def _neighbours(xl, xh, ul, uh):
 def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_STEP, n_u: int = N_U,
            flat_tol: float = FLAT_TOL, tol: float = TOL, mass_tol: float = MASS_TOL, keep: float = KEEP,
            floor: float = FLOOR, max_cells: int = MAX_CELLS, resolution=RESOLUTION, share: float = SHARE,
-           seed_resolution: float | None = None, max_rounds: int = 40, max_seconds: float | None = None) -> StarGrid:
+           seed_resolution: float | None = None, max_rounds: int = 40, max_seconds: float | None = None,
+           progress: Callable | None = None) -> StarGrid:
     """One star's adaptive grid (module docstring). ``f(x, u)`` takes arrays of cell centres and returns the log
     likelihood (or a dict with ``log_like`` and other per-cell arrays); ``seeds`` are values of x to resolve.
     ``resolution=None`` never stops a cell for its width (a reference run). ``seed_resolution``: the light curve's
     frequency resolution 1/T [d⁻¹]; a seed's cell is split until a quarter of it (None: to the floor).
-    ``max_seconds``: no new round starts after this long (``hit_time``)."""
+    ``max_seconds``: a budget, kept by prediction (``hit_time``): each batch's cost is predicted from the last batch's
+    seconds per evaluation (the coarse pass's for the first, compilation included); a re-examination that would not
+    fit stops the refinement, and a round that would not fit splits only the heaviest cells that do, then stops.
+    ``progress``: called with each round's history entry (after the coarse pass, then after every round)."""
     t_start = time.monotonic()
     x0, x1 = map(float, x_range)
     u0, u1 = map(float, u_range)
@@ -241,8 +245,17 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
     history = [{"cells": int(ll.size), "split": 0, "evaluations": int(n_eval),
                 "log_z": float(np.logaddexp.reduce(ll + np.log((xh - xl) * (uh - ul)))),
                 "seconds": time.monotonic() - t_start}]
-    while rounds < max_rounds and not hit_cap:
-        if max_seconds is not None and time.monotonic() - t_start > max_seconds:
+    history[0]["rate"] = history[0]["seconds"] / max(n_eval, 1)
+    if progress is not None:
+        progress(history[0])
+
+    def room():                                                  # evaluations that fit in the budget left
+        if max_seconds is None:
+            return np.inf
+        return (max_seconds - (time.monotonic() - t_start)) / history[-1]["rate"]
+
+    while rounds < max_rounds and not hit_cap and not hit_time:
+        if room() <= 0:
             hit_time = True
             break
         area = (xh - xl) * (uh - ul)
@@ -252,6 +265,9 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
         # a column cell collapsed because it did not matter, now mattering: its profile looked again at its own x,
         # then kept (flat) or opened into cells refined in u
         look = np.flatnonzero(is_col & ~checked & (log_mass > best - keep))
+        if look.size and look.size * n_u > room():
+            hit_time = True
+            break
         if look.size:
             uc = (ue[:-1] + ue[1:]) / 2
             lx = np.repeat((xl[look] + xh[look]) / 2, n_u)
@@ -322,14 +338,17 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
         along_u = split & ~along_x & (~can_x | only_u)
         both = split & ~along_x & ~along_u
         n_new = 2 * along_x.sum() + 2 * along_u.sum() + 4 * both.sum() - split.sum()
-        if ll.size + n_new > max_cells:                          # the heaviest cells first, as many as fit
-            hit_cap = True
-            gain = np.where(along_x | along_u, 1, 3)
+        n_children = 2 * along_x.sum() + 2 * along_u.sum() + 4 * both.sum()
+        over_cap, over_time = bool(ll.size + n_new > max_cells), bool(n_children > room())
+        if over_cap or over_time:                                # the heaviest cells first, as many as fit
+            hit_cap, hit_time = over_cap, over_time
+            two = along_x | along_u
             order = np.argsort(np.where(has_seed, np.inf, log_mass))[::-1]
             order = order[split[order]]
-            fits = order[np.cumsum(gain[order]) <= max_cells - ll.size]
+            fits = ((np.cumsum(np.where(two, 1, 3)[order]) <= max_cells - ll.size)
+                    & (np.cumsum(np.where(two, 2, 4)[order]) <= room()))
             chosen = np.zeros(ll.size, bool)
-            chosen[fits] = True
+            chosen[order[fits]] = True
             split, along_x, along_u, both = split & chosen, along_x & chosen, along_u & chosen, both & chosen
             if not split.any():
                 break
@@ -392,6 +411,10 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
         history.append({"cells": int(ll.size), "split": int(split.sum()), "evaluations": int(n_eval),
                         "log_z": float(np.logaddexp.reduce(ll + np.log((xh - xl) * (uh - ul)))),
                         "seconds": time.monotonic() - t_start})
+        history[-1]["rate"] = ((history[-1]["seconds"] - history[-2]["seconds"])        # seconds per evaluation
+                               / max(history[-1]["evaluations"] - history[-2]["evaluations"], 1))
+        if progress is not None:
+            progress(history[-1])
         var_x = np.concatenate([var_x[stay], *vx_parts])
         var_u = np.concatenate([var_u[stay], *vu_parts])
     log_mass = ll + np.log((xh - xl) * (uh - ul))

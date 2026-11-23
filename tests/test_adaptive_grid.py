@@ -1,7 +1,7 @@
 """``star_inference.adaptive_grid`` on analytic likelihoods whose integrals are known: a narrow peak between the coarse
 nodes, one hidden behind a broader peak (found only with its seed), a 2-D peak, the 1-D/2-D choice column by column and
 the columns' profiles, a peak just inside a column's edge (found by the balance), anisotropic cells, seeds stopped at the
-frequency resolution, the carried outputs, one evaluator call per round, the cap (heaviest cells first), and the
+frequency resolution, the carried outputs, one evaluator call per round, the cap (heaviest cells first), the time budget, and the
 periodogram's seeds."""
 import numpy as np
 
@@ -183,3 +183,21 @@ def test_integrate_against_a_population_density():
     X, U = np.meshgrid(xs, us, indexing="ij")
     dense = np.log(np.trapezoid(np.trapezoid(np.exp(ell(X, U) + logp(X, U)), us, axis=1), xs))
     assert abs(ag.integrate(g, logp) - dense) < 0.01      # the profile is resolved to the coarse bins of u
+
+
+def test_the_time_budget_is_kept_by_prediction(monkeypatch):
+    clock = [0.0]                                            # a fake clock: each evaluation costs a millisecond
+    monkeypatch.setattr(ag.time, "monotonic", lambda: clock[0])
+
+    def f(x, u):
+        clock[0] += 1e-3 * np.size(x)
+        return gauss(x, -1.0137, 3e-4) + gauss(u, 0.5, 0.05)
+
+    free = ag.refine(f, X_RANGE, U_RANGE)
+    clock[0], seen = 0.0, []
+    budget = 0.5 * free.history[-1]["seconds"]
+    g = ag.refine(f, X_RANGE, U_RANGE, max_seconds=budget, progress=seen.append)
+    assert not free.hit_time and g.hit_time
+    assert clock[0] <= budget                                # no batch started that would overrun it
+    assert clock[0] > 0.5 * budget and g.n_cells < free.n_cells
+    assert seen == g.history and all(abs(h["rate"] - 1e-3) < 1e-9 for h in seen)

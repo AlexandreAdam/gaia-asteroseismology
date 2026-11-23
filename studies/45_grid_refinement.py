@@ -51,10 +51,12 @@ from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "grid-refinement-v0"
 N_STARS = 64
-GRID = {"n_stars": N_STARS, "max_cells": 20_000, "reference_cells": 200_000, "reference_minutes": 90.0}
+GRID = {"n_stars": N_STARS, "max_cells": 20_000, "grid_minutes": 60.0, "reference_cells": 200_000,
+        "reference_minutes": 90.0}
 LOCAL = {"stars": "6", "n_stars": N_STARS, "n_q": 1, "n_s": 2, "refits": 0, "max_cells": 3000, "reference_cells": 6000,
          "reference_minutes": 3.0}
-# One star: the grid (≤ 2 × 10⁴ cells) and the reference (≤ 90 min); the cell evaluator on one A100, one CPU.
+# One star: the grid (≤ 2 × 10⁴ cells or 60 min) and the reference (≤ 90 min), budgets kept by prediction; the cell
+# evaluator on one A100, one CPU.
 GRID_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
             "time": "03:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "16G", "time": "00:30:00"}

@@ -116,13 +116,28 @@ def _grid_row(g, seconds):
             "columns_2d": g.columns_2d, "log_z": g.log_evidence, "seconds": seconds, "history": g.history}
 
 
+def _progress_line(name, h):
+    return (f"{name}: {h['cells']} cells, {h['split']} split, {h['evaluations']} evaluations, {h['seconds']:.0f} s, "
+            f"{1e3 * h['rate']:.1f} ms per evaluation, log Z {h['log_z']:.2f}")
+
+
+def _save(ctx, arrays):
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    tmp = ctx.output_dir / f"star_{ctx.index:03d}.tmp.npz"
+    np.savez(tmp, **arrays)
+    tmp.replace(ctx.output_dir / f"star_{ctx.index:03d}.npz")
+
+
 @task("grid-refine")
 def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, snr_hi: float = 30.0,
                 n_draw: int = 3000, n_q: int = 9, n_s: int = 7, refits: int = 1, max_cells: int = 20_000,
-                no_reference: bool = False, reference_cells: int = 200_000, reference_minutes: float = 90.0,
+                grid_minutes: float = 0.0, no_reference: bool = False, reference_cells: int = 200_000,
+                reference_minutes: float = 90.0,
                 offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04"):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
-    defaults and the reference (module docstring)."""
+    defaults and the reference (module docstring). ``grid_minutes`` > 0 gives the grid a time budget too. Each round
+    is printed (cells, evaluations, seconds, ms per evaluation), and ``star_<i>.npz`` is written after each run, the
+    grid's first, so that a job stopped by its time limit still shows what it did."""
     import jax
 
     from ..star_inference import adaptive_grid as ag
@@ -136,25 +151,25 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
                                 [float(v) for v in offsets_d.split(",")])
     out, rows = {}, {}
-    runs = [("grid", {"max_cells": max_cells})]
+    runs = [("grid", {"max_cells": max_cells, "max_seconds": 60 * grid_minutes if grid_minutes > 0 else None})]
     if not no_reference:
         runs.append(("reference", {"flat_tol": 0.0, "keep": 25.0, "tol": 0.25, "mass_tol": 1e-4, "resolution": None,
                                    "max_cells": reference_cells, "max_seconds": 60 * reference_minutes}))
+    print(f"star {number}: S/N {snr:.2f}, {len(star.y)} rows, device {jax.devices()[0]}", flush=True)
     for name, kw in runs:
         ev = CellEvaluator(star, priors)
         t0 = time.time()
-        g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline, **kw)
+        g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline,
+                      progress=lambda h, name=name: print(_progress_line(name, h), flush=True), **kw)
         rows[name] = _grid_row(g, time.time() - t0)
         out.update(_grid_arrays(name, g, full=(name == "grid")))
         out[f"{name}/terms"] = np.array([ag.integrate(g, lp) for _, _, lp in dens])
-    meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
-            "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
-            "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), **rows}
-    out["meta"] = np.array(json.dumps(meta))
-    ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    tmp = ctx.output_dir / f"star_{ctx.index:03d}.tmp.npz"
-    np.savez(tmp, **out)
-    tmp.replace(ctx.output_dir / f"star_{ctx.index:03d}.npz")
+        print(f"{name}: done, {g.n_cells} cells, {rows[name]['seconds']:.0f} s, cap {g.hit_cap}, time {g.hit_time}",
+              flush=True)
+        meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
+                "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
+                "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), **rows}
+        _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
     return {"star": number, "snr": snr, **{f"{k}_{q}": v[q] for k, v in rows.items()
                                            for q in ("cells", "seconds", "cap", "representation")}}
 

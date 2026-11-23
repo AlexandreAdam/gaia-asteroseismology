@@ -1,5 +1,5 @@
 """Study 45's runs (``grid-refine``, ``grid-summary``): both studies' runs validate against the tasks' options, offline;
-and (slow) one tiny star end to end, the summary holding both grids and their terms."""
+and (slow) one tiny star end to end, its rounds logged, the summary holding both grids and their terms."""
 import importlib.util
 import json
 from pathlib import Path
@@ -30,7 +30,7 @@ def test_the_runs_validate():
 
 
 @pytest.mark.slow
-def test_one_tiny_star_end_to_end(tmp_path):
+def test_one_tiny_star_end_to_end(tmp_path, capsys):
     study = load("45_grid_refinement.py")
     run = study.run(local=True)
     stage = run.stages[0]
@@ -38,6 +38,8 @@ def test_one_tiny_star_end_to_end(tmp_path):
                                                 "offsets_x": "0", "offsets_d": "0"}, count=1)
     run = type(run)(run.name, (tiny, run.stages[1]))
     run_index(run, "grid", 0, tmp_path, force=True)
+    log = capsys.readouterr().out                             # every round in the job's log, both runs finished
+    assert "ms per evaluation" in log and "grid: done" in log and "reference: done" in log
     run_index(run, "summary", 0, tmp_path, force=True)
     rows = json.loads((tmp_path / "summary" / "summary.json").read_text())
     z = np.load(tmp_path / "summary" / "grids.npz")
