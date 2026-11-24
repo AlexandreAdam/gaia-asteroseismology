@@ -31,8 +31,8 @@ the template alone's are not; what the model costs in precision against the temp
 predicted 1.08–1.47 × with one); the LSP's evidence over none, a diagnostic only (the fraction is fitted in the
 population); whether the shortcut holds (separability error ≪ 1
 nat, the quadrature's effective sample size); and the recovered LSP amplitude and period against the injected. Figures
-av03 (bias with and without the LSP modelled, by condition and S/N), av04 (evidence ratio, separability, recovered
-LSP); numbers
+av03 (each star's bias with the LSP modelled against the template alone), av04 (the recovered LSP against the injected;
+the shortcut's error); numbers
 ``lsb…``.
 
 Usage (Alexandre submits; plan on the machine that submits):
@@ -132,32 +132,33 @@ def figures(summary_dir, write_numbers: bool = False):
               "strong": r"8$\times$, 1500 d"}
     colours = dict(zip(names, ("0.4", "tab:blue", "tab:orange", "tab:red"), strict=True))
     with style():
-        fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0), sharey=True)
-        for a, b, title in ((axes[0], "A", "template alone"), (axes[1], "B", "template + LSP (the model)")):
-            for c in names:
-                a.scatter(col("snr", c), np.abs(col(f"bias_x_{b}", c)), s=14, color=colours[c], label=labels[c])
-            a.axhline(1.0, color="k", lw=0.8)
-            a.set(xscale="log", yscale="log", xlabel="S/N", title=title)
-        axes[0].set_ylabel(r"$|\nu_{\max}$ bias$|/\sigma$")
-        axes[0].legend(fontsize=7, frameon=False)
+        # the same star with and without the LSP modelled: below the diagonal, the model removed the bias
+        fig, ax = plt.subplots(figsize=(4.2, 4.0))
+        for c in names:
+            ax.scatter(np.abs(col("bias_x_A", c)), np.abs(col("bias_x_B", c)), s=30, color=colours[c], label=labels[c])
+        lim = [0.05, 150]
+        ax.plot(lim, lim, color="k", lw=0.8)
+        ax.axhline(1.0, color="k", lw=0.8, ls=":")
+        ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"template alone: $|$bias$|/\sigma$",
+               ylabel=r"with the LSP: $|$bias$|/\sigma$")
+        ax.legend(frameon=False, loc="upper left")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "av03_lsp_branch_bias.pdf", bbox_inches="tight")
         plt.close(fig)
 
-        fig, axes = plt.subplots(1, 3, figsize=(9.0, 3.0))
+        # was the LSP found, and does the once-per-star shortcut hold
+        fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.6))
+        for c in names[1:]:
+            axes[0].scatter(col("sigma_inj", c), col("sigma_l", c), s=30, color=colours[c], label=labels[c])
         for c in names:
-            axes[0].scatter(col("snr", c), col("log_ratio", c), s=14, color=colours[c], label=labels[c])
-            axes[1].scatter(col("snr", c), np.maximum(col("separability", c), 1e-4), s=14, color=colours[c])
-            if c != "none":
-                axes[2].scatter(col("sigma_inj", c), col("sigma_l", c), s=14, color=colours[c])
-        axes[0].axhline(0.0, color="k", lw=0.8)
-        axes[0].set(xscale="log", xlabel="S/N", ylabel=r"$\ln Z_B/Z_A$")
-        axes[0].legend(fontsize=7, frameon=False)
+            axes[1].scatter(col("snr", c), np.maximum(col("separability", c), 1e-3), s=30, color=colours[c])
+        lim = [1e-4, 2]
+        axes[0].plot(lim, lim, color="k", lw=0.8)
+        axes[0].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"injected $\sigma_L$",
+                    ylabel=r"recovered $\sigma_L$")
+        axes[0].legend(frameon=False, loc="upper left")
         axes[1].axhline(0.1, color="k", lw=0.8)
-        axes[1].set(xscale="log", yscale="log", xlabel="S/N", ylabel="separability error [nat]")
-        lim = [1e-4, 0.5]
-        axes[2].plot(lim, lim, color="k", lw=0.8)
-        axes[2].set(xscale="log", yscale="log", xlabel=r"injected $\sigma_L$", ylabel=r"recovered $\bar\sigma_L$")
+        axes[1].set(xscale="log", yscale="log", xlabel="S/N", ylabel="shortcut error [nat]")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "av04_lsp_branch_checks.pdf", bbox_inches="tight")
         plt.close(fig)
@@ -170,8 +171,17 @@ def figures(summary_dir, write_numbers: bool = False):
                "lsbStrongBiasB": f"{med(col('bias_x_B', 'strong')):.2f}",
                "lsbNoneBiasB": f"{med(col('bias_x_B', 'none')):.2f}",
                "lsbSdRatioNone": f"{np.median(col('sd_x_B', 'none') / col('sd_x_A', 'none')):.2f}",
-               "lsbSepMax": f"{np.max(col('separability')):.2g}", "lsbEssMin": f"{np.min(col('ess')):.0f}",
-               "lsbMinutes": f"{np.median(col('seconds')) / 60:.0f}"}
+               "lsbSepMax": f"{np.nanmax(col('separability')):.1f}", "lsbEssMin": f"{np.min(col('ess')):.0f}",
+               "lsbSepOver": str(int(np.sum(col("separability") > 0.1))),
+               "lsbSepNan": str(int(np.sum(~np.isfinite(col("separability"))))), "lsbRuns": str(len(t)),
+               "lsbStrongFixed": str(int(np.sum((np.abs(col("bias_x_A", "strong")) > 3)
+                                                & (np.abs(col("bias_x_B", "strong")) < 2)))),
+               "lsbStrongBiased": str(int(np.sum(np.abs(col("bias_x_A", "strong")) > 3))),
+               "lsbStrongMissed": str(int(np.sum((col("sigma_l", "strong") < 0.2 * col("sigma_inj", "strong"))
+                                                 & (np.abs(col("bias_x_A", "strong")) > 3)))),
+               "lsbMinutes": f"{np.median(col('seconds')) / 60:.0f}",
+               "lsbMarginalSeconds": f"{np.median([r['lsp']['marginal_seconds'] for r in rows]):.0f}",
+               "lsbTimeCapped": str(sum(bool(r["grid"]["time"]) for r in rows))}
     for c in ("weak", "medium", "strong"):
         numbers[f"lsb{c.capitalize()}Right"] = str(int(np.sum(col("log_ratio", c) > 0)))
     if write_numbers:

@@ -196,6 +196,69 @@ the same star without an LSP; as Figure~\ref{fig:a45_unmodelled}.}
 \label{fig:a45_modelled}
 \end{figure}
 
+\section{The model on simulated stars (study 56)}\label{sec:a45_study56}
+\emph{2026-11-24.} \textbf{Purpose.} Section~\ref{sec:a45_model}'s model, the template plus an LSP in every star with the
+LSP's parameters integrated once per star, had been checked on one local star. Three questions waited on simulated T1
+stars: does it remove the bias an LSP leaves (study 52), what does it cost a star without one, and does the once-per-star
+shortcut hold. T1.13's one-model decision and the per-star stage of the DR4 run rest on the answers.
+
+\textbf{What we did.} \lsbStars\ of study 55's stars, three per S/N stratum, each under four conditions: no LSP, and an
+LSP of 0.5, 2 and 8 times the oscillation's rms with periods of 800, 400 and 1500 days (quality 5;
+\code{studies/56\_lsp\_branch.py}, run \code{lsp-branch-v0}, \lsbRuns\ grids on an A100). Each star fitted twice on the
+adaptive grid: the template alone, and the model, its LSP integrated by \lsbMarginalSeconds\,s of quadrature (256 points)
+at the template's best cell, then the grid with the LSP held at its posterior mean. The bias is the posterior mean of
+$\log\nu_{\max}$ less the truth, in posterior $\sigma$.
+
+\textbf{Results} (Figures~\ref{fig:a45_study56_bias} and~\ref{fig:a45_study56_checks}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Without an LSP, the model costs nothing}: $\sigma(\nu_{\max})$ the template's to a median ratio of
+  \lsbSdRatioNone, the bias the same (median \lsbNoneBiasB\,$\sigma$, the grid's own), and the LSP's evidence below none in
+  every star (median $\ln Z_B/Z_A=\lsbNoneMedianRatio$; \lsbNoneWrong\ of \lsbStars\ favour an LSP).
+\item \textbf{A strong LSP is fixed in half the stars and missed in the other half.} Of the \lsbStrongBiased\ stars whose
+  8\,$\times$ LSP biases the template alone by more than 3\,$\sigma$ (median \lsbStrongBiasA\,$\sigma$), the model brings
+  \lsbStrongFixed\ below 2\,$\sigma$. In the other \lsbStrongMissed\ it finds no LSP (its $\sigma_L$ under a fifth of the
+  injected) and keeps the template's bias, up to 30\,$\sigma$; the missed stars are mostly the brighter ones, S/N $\gtrsim1$.
+\item \textbf{The recovered amplitude is low} even where the LSP is found: below the diagonal of
+  Figure~\ref{fig:a45_study56_checks} for most weak and medium LSPs.
+\item \textbf{The shortcut's own check fails often}: its error over the next cells exceeds 0.1\,nat in \lsbSepOver\ of
+  \lsbRuns\ runs (up to \lsbSepMax\,nat, \lsbSepNan\ undefined), stars without an LSP included; the quadrature's effective
+  sample size falls to \lsbEssMin.
+\item \textbf{The grids did not settle}: \lsbTimeCapped\ of \lsbRuns\ template grids stopped at their 10-minute limit; each
+  star and condition took \lsbMinutes\ minutes of an A100.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{av03_lsp_branch_bias.pdf}
+\caption{Each star's $\nu_{\max}$ bias with the LSP modelled against the template alone, in posterior $\sigma$, by
+the injected LSP (colour). On the diagonal: the model changed nothing; below it: the model removed the bias. Dotted:
+$1\,\sigma$.}
+\label{fig:a45_study56_bias}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av04_lsp_branch_checks.pdf}
+\caption{Left: the LSP's recovered amplitude (posterior mean) against the injected. Right: the once-per-star shortcut's
+error over the cells next to the reference cell, against S/N; the line is the 0.1\,nat tolerance.}
+\label{fig:a45_study56_checks}
+\end{figure}
+
+\textbf{Discussion.} \textbf{The misses are the shortcut's reference cell, not the model.} The LSP is integrated at the
+template's best cell. Where the LSP is strong, the template alone has already absorbed its power there, by moving its
+$\nu_{\max}$ down to where its own low-frequency terms can carry it (the 10--30\,$\sigma$ biases). At that cell an LSP
+explains nothing more, its posterior piles at small amplitudes, and the grid run with it is the template's again: a
+self-consistent wrong answer, the two evidences equal. Where the template's absorption was poorer (the fainter stars),
+the LSP was found and the bias removed. The low amplitudes recovered elsewhere are the same mechanism, partial. The
+shortcut's check failing widely, without an LSP too, is a second question: the separation measured exactly (under
+0.6\,\% of $\sigma$, Section~\ref{sec:a45_model}) may not survive a 256-point quadrature whose effective sample size is a
+few tens, or the check's cells may sit where the likelihood is not yet settled; it needs its own look. And the
+quadrature took minutes, not the ten seconds measured locally (compilation within a task, to separate).
+
+\textbf{Decisions} (2026-11-24): the one-model design stands (no cost without an LSP, the bias removed where the LSP is
+found); the once-per-star shortcut as built does not, and is not used on DR4 until the LSP is found from a reference that
+the template cannot have bent: open, Chapter~\ref{ch:a16_open}, Section~\ref{sec:a16_lsp_reference}.
+
 \section{Sources}\label{sec:a45_sources}
 Checked 2026-11-23 against arXiv, the publishers' pages and the papers' text; ADS bibcodes to confirm by clicking.
 \begin{itemize}[leftmargin=*, itemsep=1pt]
