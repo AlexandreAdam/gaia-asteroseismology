@@ -68,3 +68,43 @@ def test_seeds_from_a_two_mode_head():
     seeds = it.head_seeds(z, n_seeds=2, separation=0.1)
     assert np.allclose(sorted(seeds), [-1.5, -1.2], atol=0.03)
 
+
+
+def test_tilted_kernels_are_the_kernels_times_the_gaussian():
+    rng = np.random.default_rng(4)
+    k = it.Kernels.on(rng.multivariate_normal(MU, COV * 4, 50))
+    mean, cov = np.array([-1.45, -2.1]), np.diag([0.01, 0.005]) ** 2
+    t = k.tilted(it.XD, mean, cov)
+    z = rng.multivariate_normal(MU, COV * 4, 200)
+    target = k.log_density(z) + multivariate_normal(mean, cov).logpdf(z @ it.XD.T)
+    diff = t.log_density(z) - target
+    assert np.ptp(diff) < 1e-8                                     # equal up to the normalisation
+    draws = t.sample(20000, rng) @ it.XD.T                         # and its draws sit near the population
+    assert np.all(np.abs(np.median(draws, 0) - mean) < 3 * np.sqrt(np.diag(cov)))
+
+
+def test_the_population_informed_proposal_is_exact_and_more_efficient_where_the_population_is_narrow():
+    """A broad interim posterior (the head) and a narrow population density: both proposals estimate the same terms,
+    the tilted one with a smaller standard error (Essick & Farr 2022's point)."""
+    rng = np.random.default_rng(5)
+    wide = np.diag([0.2, 0.2, 0.1, 0.05]) ** 2
+    mu, sx, su = MU.copy(), 0.01, 0.01
+
+    class Broad(FakeEvaluator):
+        def likelihoods(self, theta):
+            z = it.z_of_theta(*theta.T)
+            return multivariate_normal(mu, wide).logpdf(z), np.zeros(len(z)), np.zeros(len(z))
+
+    def narrow(x, u):
+        return multivariate_normal(mu[0], sx**2).logpdf(x) + multivariate_normal(mu[1], su**2).logpdf(u)
+
+    head = rng.multivariate_normal(mu, wide, 512)
+    d_mean = np.array([mu[0], mu[0] - mu[1]])
+    d_cov = np.array([[sx**2, sx**2], [sx**2, sx**2 + su**2]])      # (x, x − u) of independent x and u
+    plain = it.estimate(Broad(), it.head_proposal(head, BOX), BOX, 4096, [narrow], rng)
+    pop = it.estimate(Broad(), it.population_proposal(head, BOX, d_mean, d_cov), BOX, 4096, [narrow], rng)
+    log_pi = -np.log((BOX.hi[2] - BOX.lo[2]) * (BOX.hi[3] - BOX.lo[3]))
+    exact = (log_pi + multivariate_normal(mu[0], 0.2**2 + sx**2).logpdf(mu[0])
+             + multivariate_normal(mu[1], 0.2**2 + su**2).logpdf(mu[1]))
+    assert abs(pop.terms[0] - exact) < 4 * pop.se[0] + 1e-3
+    assert pop.se[0] < plain.se[0] / 3

@@ -54,7 +54,8 @@ def test_the_analysis_recovers_an_injected_bias(tmp_path, monkeypatch):
         arrays[f"{i}/reference/terms"] = ref
         arrays[f"{i}/grid/terms"] = ref + 1e-3 * o[:, 0]                  # g_x = 1e-3 nat/dex for every star
         rows.append({"star": i, "stratum": stratum, "snr": 10.0 ** (stratum - 2), "offsets": offsets,
-                     "grid": {"seconds": 100.0, "cells": 5000}, "reference": {"seconds": 1000.0, "cells": 50000}})
+                     "grid": {"seconds": 100.0, "cells": 5000, "time": False, "log_z": 0.0},
+                     "reference": {"seconds": 1000.0, "cells": 50000, "time": False, "log_z": 0.0}})
         t = np.sort(rng.uniform(0, 2000, 40))
         props.append({"ell": 3.5, "tau": np.log10(4000.0), "t": t, "sigma": np.full(40, 0.003),
                       "theta": (0.05, 0.004, 1.0, 1.0, 0.01)})

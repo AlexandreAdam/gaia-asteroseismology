@@ -25,7 +25,16 @@ target has weight in is missed by the proposal and the weights stay bounded by 1
 * ``hybrid_proposal``: a small adaptive grid placed by the head (its seeds) gives the shape in (x, u), each cell drawn
   in proportion to its mass and uniformly within it, times the head's kernels in (q, s) mixed half and half with the
   box of (q, s) (a head wrong in Q or s cannot starve the draws): the grid sees the likelihood the head may misplace,
-  and the weights remove the grid's own bias.
+  and the weights remove the grid's own bias;
+* ``population_proposal``: the head's kernels tilted by a pilot population density p_Λ̂, Gaussian in
+  (x, x − u) = (log₁₀ ν_c, log₁₀ Δν) with mean m and covariance S: each kernel N(z; c_k, Σ) times p_Λ̂ is again a
+  Gaussian, of covariance Σ' = (Σ⁻¹ + Aᵀ S⁻¹ A)⁻¹ and mean Σ'(Σ⁻¹ c_k + Aᵀ S⁻¹ m), weighted by
+  N(A c_k; m, A Σ Aᵀ + S) (A maps z to (x, x − u)), so that the draws fall where the posterior *under the population*
+  is rather than under the interim prior. The interim posterior reweighted to a narrow population leaves few effective
+  draws (Essick & Farr 2022, arXiv:2204.00461: the precision needed of these sums grows with how far the population is
+  from the interim prior); drawing near the population keeps them. Mixed with the untilted kernels (``head_share``: a
+  pilot Λ̂ off from Λ still covered) and the box (``alpha``). The terms stay exact for every Λ: the weights use the
+  proposal's own density.
 
 Symbols
 -------
@@ -39,6 +48,7 @@ code                math        meaning
 ``ess``             —           the weights' effective sample size
 ``k_hat``           k̂           Pareto-smoothed importance sampling's tail shape (``importance.psis``)
 ``alpha``           α           the uniform component's weight in the proposal
+``pop_mean``, ``pop_cov``  m, S  the pilot population density's mean and covariance in (x, x − u)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A44, "The methods to compare"; PLAN T1.15 (c).
@@ -104,10 +114,12 @@ class Uniform:
 
 
 class Kernels:
-    """An equal-weight Gaussian mixture, one kernel of covariance ``cov`` at each centre."""
+    """A Gaussian mixture, one kernel of covariance ``cov`` at each centre, equally weighted or by ``log_weights``."""
 
-    def __init__(self, centres, cov):
+    def __init__(self, centres, cov, log_weights=None):
         self.centres = np.atleast_2d(np.asarray(centres, float))
+        lw = np.zeros(len(self.centres)) if log_weights is None else np.asarray(log_weights, float)
+        self.log_weights = lw - np.logaddexp.reduce(lw)
         self.cov = np.atleast_2d(np.asarray(cov, float))
         self.chol = np.linalg.cholesky(self.cov)
         d = self.centres.shape[1]
@@ -124,7 +136,7 @@ class Kernels:
         return cls(draws, cov * (inflate * m ** (-1.0 / (d + 4))) ** 2)
 
     def sample(self, n, rng):
-        pick = rng.integers(0, len(self.centres), n)
+        pick = rng.choice(len(self.centres), n, p=np.exp(self.log_weights))
         return self.centres[pick] + rng.standard_normal((n, self.centres.shape[1])) @ self.chol.T
 
     def log_density(self, z, chunk: int = 4096):
@@ -134,8 +146,21 @@ class Kernels:
         for a in range(0, len(z), chunk):
             d = (z[a:a + chunk, None, :] - self.centres[None, :, :]) @ inv.T
             q = -0.5 * np.sum(d**2, axis=-1)
-            out[a:a + chunk] = np.logaddexp.reduce(q, axis=1) - np.log(len(self.centres))
+            out[a:a + chunk] = np.logaddexp.reduce(q + self.log_weights[None, :], axis=1)
         return out + self.log_norm
+
+    def tilted(self, A, mean, cov) -> Kernels:
+        """These kernels times a Gaussian N(A z; mean, cov), renormalised: again a Gaussian mixture (module
+        docstring, ``population_proposal``)."""
+        A, mean, cov = np.atleast_2d(A), np.asarray(mean, float), np.atleast_2d(cov)
+        s_inv, c_inv = np.linalg.inv(self.cov), np.linalg.inv(cov)
+        new_cov = np.linalg.inv(s_inv + A.T @ c_inv @ A)
+        new_cov = 0.5 * (new_cov + new_cov.T)
+        centres = (self.centres @ s_inv.T + (A.T @ c_inv @ mean)[None, :]) @ new_cov.T
+        marg = A @ self.cov @ A.T + cov
+        d = self.centres @ A.T - mean[None, :]
+        lw = self.log_weights - 0.5 * np.einsum("ki,ij,kj->k", d, np.linalg.inv(marg), d)
+        return Kernels(centres, new_cov, lw)
 
 
 class Cells:
@@ -199,6 +224,18 @@ class Mixture:
 def head_proposal(z_head, box: Box, alpha: float = 0.1, inflate: float = 1.5) -> Mixture:
     """The defensive mixture on the network's draws in z (module docstring)."""
     return Mixture([Uniform(box), Kernels.on(z_head, inflate)], [alpha, 1 - alpha])
+
+
+XD = np.array([[1.0, 0.0, 0.0, 0.0], [1.0, -1.0, 0.0, 0.0]])       # z ↦ (x, x − u) = (log₁₀ ν_c, log₁₀ Δν)
+
+
+def population_proposal(z_head, box: Box, pop_mean, pop_cov, alpha: float = 0.1, head_share: float = 0.3,
+                        inflate: float = 1.5) -> Mixture:
+    """The head's kernels tilted by the pilot population density N((x, x − u); m, S), with the untilted kernels and the
+    box as defensive parts (module docstring)."""
+    head = Kernels.on(z_head, inflate)
+    return Mixture([Uniform(box), head, head.tilted(XD, pop_mean, pop_cov)],
+                   [alpha, head_share, 1 - alpha - head_share])
 
 
 def hybrid_proposal(grid, z_head, box: Box, alpha: float = 0.1, inflate: float = 1.5) -> Mixture:

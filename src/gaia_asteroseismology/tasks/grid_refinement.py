@@ -119,6 +119,15 @@ def select_stratified(i: int, edges, per_stratum: int, n_draw: int = 6000, seed:
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]
 
 
+def population_gaussian(theta, ox: float = 0.0, oy: float = 0.0):
+    """The population density at offsets (o_x, o_d) as a Gaussian in (x, x − u) = (log₁₀ ν_c, log₁₀ Δν): its mean and
+    covariance (``population_densities``' densities, for the population-informed proposal)."""
+    from ..stars.solar_like import large_separation
+    x_true = float(np.log10(theta[1]))
+    d_true = float(np.log10(theta[4] * large_separation(theta[1])))
+    return np.array([x_true + ox, d_true + oy]), np.diag([WIDTH_X**2, WIDTH_D**2])
+
+
 def population_densities(theta, offsets_x, offsets_d):
     """The grid of population densities around the truth (module docstring): a list of (o_x, o_d, log p(x, u))."""
     from ..stars.solar_like import large_separation
@@ -204,7 +213,8 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
 
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
-                 baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096):
+                 baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096, pop_draws="",
+                 pop_pilot="0,0", theta=None):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
 
@@ -249,6 +259,13 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
         t0 = time.time()
         r = it.estimate(ev, it.head_proposal(z_head, box), box, k, densities, rng)
         record(f"is{k}", r, time.time() - t0 + head_seconds)
+    if pop_draws:
+        mean, cov = population_gaussian(theta, *(float(v) for v in pop_pilot.split(",")))
+        proposal = it.population_proposal(z_head, box, mean, cov)
+        for k in (int(v) for v in pop_draws.split(",") if v.strip()):
+            t0 = time.time()
+            r = it.estimate(ev, proposal, box, k, densities, rng)
+            record(f"pop{k}", r, time.time() - t0 + head_seconds)
     for sigma in (v.strip() for v in head_widths.split(",") if v.strip()):
         t0 = time.time()
         z_w = head_draws_of(path.parent / f"model_{float(sigma):g}.eqx")
@@ -273,7 +290,8 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55,
                 lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256, head: str = "",
                 head_draws: int = 512, head_steps: int = 32, is_draws: str = "", hybrid_cells: str = "",
-                hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096):
+                hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096, pop_draws: str = "",
+                pop_pilot: str = "0,0"):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
@@ -292,7 +310,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     ``hybrid_cells`` an arm ``hybrid<C>`` (a grid of at most C cells seeded by the head, its cells the proposal,
     ``hybrid_draws`` draws); each with its terms, their standard errors, ESS and k̂. ``head_widths``: the averaging
     width swept (σ_rel values; the heads ``model_<σ_rel>.eqx`` beside ``head``, ``export-head --sigma-rels``), an arm
-    ``w<σ_rel>`` each, importance sampling with that head's own draws and ``width_draws`` draws. Each round is printed, and
+    ``w<σ_rel>`` each, importance sampling with that head's own draws and ``width_draws`` draws. ``pop_draws``: for each
+    K an arm ``pop<K>``, importance sampling with the head's kernels tilted by the pilot population density at offsets
+    ``pop_pilot`` ("o_x,o_d", dex, from the truth; ``importance_terms.population_proposal``). Each round is printed, and
     ``star_<i>.npz`` is written after each run, so that a job stopped by its time limit still shows what it did."""
     import jax
 
@@ -364,7 +384,8 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         save()
     if head.strip():
         _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells,
-                     hybrid_draws, baseline, budget, seed + number, dens, out, rows, head_widths, width_draws)
+                     hybrid_draws, baseline, budget, seed + number, dens, out, rows, head_widths, width_draws,
+                     pop_draws, pop_pilot, theta)
         save()
     for name, kw in runs:
         if name == "reference":

@@ -75,6 +75,22 @@ or by being unbiased by construction (below), not by averaging a few hundred sta
 \item \textbf{A hybrid}: the network's posterior telling the grid where to refine (its seeds and reach), the grid's cells
   the stored likelihood.
 \end{itemize}
+\paragraph{Sampling near the population, not the interim prior} (added 2026-11-24, your request, after Essick \& Farr 2022,
+arXiv:2204.00461). The network's posterior is each star's under the interim prior; the population fit needs
+$\hat I_i(\Lambda)$ where the population density is narrow (the scaling relation's scatter, some 0.05\,dex, against a faint
+star's posterior spanning much of the prior). Draws from the interim posterior then fall mostly where $p_\Lambda$ is small,
+and the weights' effective number drops roughly as the population's width over the posterior's, in each direction it
+constrains: the precision these Monte Carlo sums need grows with the distance between the interim prior and the
+population, the paper's point. Conditioning the network on $\Lambda$ adds no information (the posterior's dependence on
+$\Lambda$ is the exact ratio $r_\Lambda=p_\Lambda/\pi$), but sampling where $r_\Lambda$ is large removes the variance. The
+cheapest form, now an arm of study 59 (\code{pop<K>}): the head's Gaussian kernels \emph{tilted} by a pilot population
+density $p_{\hat\Lambda}$, Gaussian in $(\log\nu_c,\log\Delta\nu)$, each kernel times it again a Gaussian, exactly
+(\code{importance\_terms.population\_proposal}), with the untilted kernels and the box as defence; the terms stay exact for
+every $\Lambda$, the weights using the proposal's own density. Its pilot is the simulated population's centre, a pilot
+fit's best case; the densities 0.05--0.3\,dex away, from the same draws, show what a wrong pilot costs. The fuller forms,
+if it helps: guidance by $\nabla\log r_{\hat\Lambda}$ in the head's sampling, and rounds of a pilot fit and redraws.
+On a toy (a broad posterior, a population a twentieth of its width) the tilted proposal's standard error is under a third
+of the plain head's at the same number of draws.
 \paragraph{The decision, on a Pareto plot.} Three quantities matter for DR4: the error, the compute and the memory. The
 plot puts error against compute for every method, each a curve traced by its own knob (the grid's stopping tolerance, the
 number of importance samples, the hybrid's reach): the error is the propagated $|\Delta\Lambda|/\sigma_\Lambda$ at $N=10^6$

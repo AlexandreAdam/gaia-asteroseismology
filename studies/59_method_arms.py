@@ -14,6 +14,12 @@ The stars: study 55's 60 (12 in each S/N stratum, the same light curves and seed
 
   head       512 draws from the template head (Heun, 32 steps), shared by every arm of the star;
   is<K>      the head's kernels in (ν_c, Δν, Q, s) as proposal, K = 256, 1024, 4096, 16 384 draws;
+  pop<K>     the same kernels tilted by a pilot population density (your request, 2026-11-24, after Essick & Farr 2022,
+             arXiv:2204.00461: the precision these sums need grows with how far the population is from the interim
+             prior): each Gaussian kernel times the population's Gaussian in (log ν_c, log Δν), with the untilted
+             kernels (30 %) and the box (10 %) as defence, the same K; the pilot is the simulated population's centre
+             (o_x = o_d = 0: a pilot fit's best case; the other densities, up to 0.3 dex off, show what a wrong pilot
+             costs, from the same draws);
   hybrid<C>  a grid of at most C = 300, 1000, 3000 cells seeded by the head, its cells the proposal in (ν_c, Δν),
              4096 draws;
   w<σ>       the averaging width swept (your request, 2026-11-24; study 39 swept it for the one-mode head, A32: 0.02–0.07
@@ -49,20 +55,22 @@ HEAD_RUN, HEAD_STEP = "template-head-v0/train/model_00", 1_000_000
 HEAD = f"{NAME}/head/model.eqx"
 WIDTHS = "0.02,0.03,0.05,0.07,0.1,0.15"
 IS_DRAWS, HYBRID_CELLS, HYBRID_DRAWS = "256,1024,4096,16384", "300,1000,3000", 4096
+POP_DRAWS = IS_DRAWS
 N_STARS = 60
 OPTIONS = {"strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 12, "n_draw": 6000, "seed": 55, "arms": "",
            "no_reference": True, "max_cells": 20_000, "grid_minutes": 10.0, "chunk": 16384, "head": HEAD,
-           "head_draws": 512, "head_steps": 32, "is_draws": IS_DRAWS,
+           "head_draws": 512, "head_steps": 32, "is_draws": IS_DRAWS, "pop_draws": POP_DRAWS, "pop_pilot": "0,0",
            "hybrid_cells": HYBRID_CELLS, "hybrid_draws": HYBRID_DRAWS, "head_widths": WIDTHS, "width_draws": 4096}
 LOCAL = {"strata": "0,0.1,0.3,1,3,1e9", "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "",
          "no_reference": True, "n_q": 3, "n_s": 3, "refits": 0, "max_cells": 600, "offsets_x": "0", "offsets_d": "0",
-         "chunk": 1024, "head": "", "head_draws": 64, "head_steps": 8, "is_draws": "256",
+         "chunk": 1024, "head": "", "head_draws": 64, "head_steps": 8, "is_draws": "256", "pop_draws": "256",
          "hybrid_cells": "100", "hybrid_draws": 256}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
        "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00"}
 EXPORT = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
-ARM_GROUPS = (("is", "importance sampling", "tab:purple"), ("hybrid", "hybrid", "tab:brown"))
+ARM_GROUPS = (("is", "importance sampling", "tab:purple"), ("pop", "population-informed", "tab:green"),
+              ("hybrid", "hybrid", "tab:brown"))
 
 
 def run(local: bool = False, head: str = "") -> Run:
@@ -83,7 +91,7 @@ def run(local: bool = False, head: str = "") -> Run:
 def arm_names(row) -> list[str]:
     """The random arms a summary row holds, in knob order within each group."""
     import re
-    names = [k for k in row if re.fullmatch(r"(is|hybrid)\d+|w[\d.]+", k)]
+    names = [k for k in row if re.fullmatch(r"(is|pop|hybrid)\d+|w[\d.]+", k)]
     return sorted(names, key=lambda k: (re.match(r"[a-z]+", k).group(), float(re.search(r"[\d.]+", k).group())))
 
 
@@ -212,7 +220,8 @@ def figures(summary_dir, write_numbers: bool = False, reference_dir=None, props=
             plt.close(fig)
     numbers = {"marStars": str(len(rows))}
     for arm, r in res.items():
-        word = arm.replace("is", "Is").replace("hybrid", "Hybrid").replace("w", "Width").replace(".", "")
+        word = (arm.replace("is", "Is").replace("pop", "Pop").replace("hybrid", "Hybrid").replace("w", "Width")
+                .replace(".", ""))
         word = "".join(ch if not ch.isdigit() else "ABCDEFGHIJ"[int(ch)] for ch in word)
         numbers[f"mar{word}Hours"] = support.sci(r["gpu_hours"], 1)
         numbers[f"mar{word}Random"] = f"{r['worst_random_over_sigma']:.2g}"
