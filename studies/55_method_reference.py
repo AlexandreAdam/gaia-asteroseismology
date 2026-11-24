@@ -57,11 +57,139 @@ def run(local: bool = False) -> Run:
     return Run(NAME, stages, description="Study 55: T1.15 (b), an S/N-stratified reference and the grid's stopping rules")
 
 
-def figures(summary_dir, write_numbers: bool = False):
-    import json
-    from pathlib import Path
-    rows = json.loads((Path(summary_dir) / "summary.json").read_text())
+def star_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRATA, per_stratum: int = PER_STRATUM):
+    """Each star's (ℓ, τ, G epochs, G errors, θ) and the strata's shares of T1, by redoing the task's draws (the summary
+    keeps the selection's index, not the star's L and T_eff)."""
+    import numpy as np
+
+    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.tasks.grid_refinement import _library
+    edges = [float(v) for v in strata.split(",")]
+    toks, _, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
+                            prior=TemplatePrior())
+    obs = observables(toks)
+    snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in toks])
+    ok = in_domain(obs, T1)
+    counts = [int(np.sum(ok & (snr >= a) & (snr < b))) for a, b in zip(edges[:-1], edges[1:], strict=True)]
+    shares = np.array(counts) / sum(counts)
+    props = []
     for r in rows:
-        arms = {k: (v["cells"], round(v["seconds"])) for k, v in r.items() if isinstance(v, dict) and "cells" in v}
-        print(r["star"], r["stratum"], f"S/N {r['snr']:.2f}", arms)
-    return rows
+        k, j = divmod(int(r["star"]), per_stratum)
+        q = np.flatnonzero(ok & (snr >= edges[k]) & (snr < edges[k + 1]))[j]
+        g = toks[q].values[:, 2] > 0.5
+        a, nu, gamma, sh, c = toks[q].theta[:5]
+        props.append({"ell": float(np.log10(obs["L"][q])), "tau": float(np.log10(obs["Teff"][q])),
+                      "t": np.asarray(toks[q].dt)[g], "sigma": np.asarray(toks[q].values[:, 1])[g],
+                      "theta": (nu, gamma, sh, c, a)})
+    return props, shares
+
+
+def analyse(z, rows, props, shares, f_bar, n_stars: float = 1e6, epsilon: float = 0.1):
+    """Per arm: the shared gradients and their ratio to the budget's tolerance, the worst star per stratum, the cost."""
+    import numpy as np
+
+    from gaia_asteroseismology.validation import method_error as me
+    from gaia_asteroseismology.validation.population_budget import EXPONENTS, budget
+    tol = budget(f_bar, n_stars, epsilon)
+    offsets = np.asarray(rows[0]["offsets"], float)
+    strata = np.array([r["stratum"] for r in rows])
+    ell = np.array([p["ell"] for p in props])
+    tau = np.array([p["tau"] for p in props])
+    arms = [a for a in ("grid", "cap5k", "settled") if f"0/{a}/terms" in z]
+    out = {}
+    for arm in arms:
+        gx, gd = np.zeros(len(rows)), np.zeros(len(rows))
+        for i in range(len(rows)):
+            d = np.asarray(z[f"{i}/{arm}/terms"], float) - np.asarray(z[f"{i}/reference/terms"], float)
+            gx[i], gd[i] = me.centre_gradient(offsets, d - d.mean())
+        grads = me.exponent_gradients(gx, gd, ell, tau)
+        res = {"seconds": me.stratum_mean([r[arm]["seconds"] for r in rows], strata, shares)[0],
+               "cells": me.stratum_mean([r[arm]["cells"] for r in rows], strata, shares)[0]}
+        for k in EXPONENTS:
+            m, se = me.stratum_mean(grads[k], strata, shares)
+            worst = [float(np.max(np.abs(grads[k][strata == s]))) if np.any(strata == s) else np.nan
+                     for s in range(len(shares))]
+            res[k] = {"shared": m, "se": se, "bias_over_sigma": epsilon * abs(m) / tol[k]["tolerance"],
+                      "se_over_sigma": epsilon * se / tol[k]["tolerance"], "worst": worst,
+                      "tolerance": tol[k]["tolerance"]}
+        res["gpu_hours"] = res["seconds"] * n_stars / 3600.0
+        res["worst_bias_over_sigma"] = max(res[k]["bias_over_sigma"] for k in EXPONENTS)
+        out[arm] = res
+    ref_seconds = me.stratum_mean([r["reference"]["seconds"] for r in rows], strata, shares)[0]
+    out["reference"] = {"seconds": ref_seconds, "gpu_hours": ref_seconds * n_stars / 3600.0}
+    return out
+
+
+def fisher_check(z, rows, props):
+    """Each star's exact information about its centre in log ν_max (the reference's curvature) and the Fisher
+    approximation of study 54, 1/(C_y,xx + w_x²)."""
+    import numpy as np
+
+    from gaia_asteroseismology.tasks.grid_refinement import WIDTH_X
+    from gaia_asteroseismology.validation import method_error as me
+    from gaia_asteroseismology.validation.population_budget import star_c_y
+    offsets = np.asarray(rows[0]["offsets"], float)
+    exact = np.array([me.centre_curvature(offsets, z[f"{i}/reference/terms"]) for i in range(len(rows))])
+    fisher = np.array([1.0 / (star_c_y(p["t"], p["sigma"], p["theta"])[0, 0] + WIDTH_X**2) for p in props])
+    return exact, fisher
+
+
+def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f_bar=None):
+    import json
+    import sys
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    from misspecification_figures import style
+
+    from gaia_asteroseismology.validation.population_budget import EXPONENTS
+    rows = json.loads((Path(summary_dir) / "summary.json").read_text())
+    z = dict(np.load(Path(summary_dir) / "grids.npz"))
+    if props is None:
+        props, shares = star_properties(rows)
+    if f_bar is None:
+        f_bar = np.load(support.DATA / "population_budget" / "stars.npz")["F"].mean(axis=0)
+    res = analyse(z, rows, props, shares, f_bar)
+    exact, fisher = fisher_check(z, rows, props)
+    snr = np.array([r["snr"] for r in rows])
+    labels = {"grid": "defaults (≤ 2×10⁴ cells)", "cap5k": "5000-cell cap", "settled": "settled rule"}
+    labels = {k: v.replace("≤", r"$\le$").replace("×10⁴", r"$\times10^4$") for k, v in labels.items()}
+    with style():
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 3.0))
+        for arm, colour in zip(("grid", "cap5k", "settled"), ("tab:blue", "tab:orange", "tab:green"), strict=True):
+            if arm not in res:
+                continue
+            r = res[arm]
+            if not np.isfinite(r["worst_bias_over_sigma"]):
+                continue
+            k = max(EXPONENTS, key=lambda e: r[e]["bias_over_sigma"])
+            a1.errorbar(r["gpu_hours"], max(r["worst_bias_over_sigma"], 1e-4), yerr=r[k]["se_over_sigma"], fmt="o",
+                        color=colour, label=labels[arm])
+        a1.axhline(0.1, color="k", lw=0.8)
+        a1.set(xscale="log", yscale="log", xlabel=r"A100-hours for $10^6$ stars", ylabel=r"$|\Delta\Lambda|/\sigma$ (worst exponent)")
+        a1.legend(fontsize=7, frameon=False)
+        a2.scatter(fisher, exact, c=np.log10(np.maximum(snr, 1e-3)), s=10, cmap="viridis")
+        lim = [min(fisher.min(), exact.min()) * 0.8, max(fisher.max(), exact.max()) * 1.2]
+        a2.plot(lim, lim, color="k", lw=0.8)
+        a2.set(xscale="log", yscale="log", xlabel=r"Fisher: $1/(C_{y,xx}+w_x^2)$", ylabel="exact curvature",
+               title=r"information on the centre [dex$^{-2}$]")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "ba01_method_pareto.pdf", bbox_inches="tight")
+        plt.close(fig)
+    numbers = {"mreStars": str(len(rows)), "mreFisherRatio": f"{np.median(exact / fisher):.2f}",
+               "mreRefHours": support.sci(res["reference"]["gpu_hours"], 1)}
+    for arm, word in (("grid", "Grid"), ("cap5k", "Cap"), ("settled", "Settled")):
+        if arm in res:
+            numbers[f"mre{word}Hours"] = support.sci(res[arm]["gpu_hours"], 1)
+            numbers[f"mre{word}Bias"] = f"{res[arm]['worst_bias_over_sigma']:.2g}"
+    if write_numbers:
+        support.replace_numbers("mre", numbers)
+    print(json.dumps({a: {k: v for k, v in r.items() if k in ("gpu_hours", "worst_bias_over_sigma")} for a, r in res.items()},
+                     indent=1))
+    print(numbers)
+    return res

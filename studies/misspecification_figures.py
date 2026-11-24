@@ -14,6 +14,7 @@ COLOURS = ("tab:blue", "tab:orange", "tab:green", "tab:red")
 @contextlib.contextmanager
 def style():
     import matplotlib.pyplot as plt
+    import scienceplots  # noqa: F401  (registers the "science" style)
     with plt.style.context("science"), plt.rc_context(FONTS):
         yield
 
