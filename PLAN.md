@@ -27,8 +27,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      comparison) and the node counts; then the LSP mixture in the evaluator and V1–V2 on simulated stars;
   3. **T1.17, metallicity** (added 2026-11-23, critical: source, errors, propagation into the thermometer and the
      population fit), and **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the per-star A₀ prior by region built 2026-11-23,
-     the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; next a rough selection with margins for the
-     December 2 star list, then the prior run on it);
+     the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; the December 2 star list refined
+     on rusty 2026-11-23, 3.91 M of DR3's 4.82 M candidates kept (A34, study 50); the prior's run on it built as study 57, `dust-prior-list-v0`, to submit);
   4. **E7** with the grid (throughput, failures).
   The frame for all of it, added 2026-11-23: **T1.14, the T1 pipeline as one source of truth** (every stage a package
   module with a task, one run chaining them, tested end to end; today the package's pipeline entry is still M5.5's

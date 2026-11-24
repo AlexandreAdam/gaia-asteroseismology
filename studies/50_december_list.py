@@ -147,9 +147,28 @@ def run(local: bool = False) -> Run:
                description="Study 50: the December 2 list refined (zero point, SFD's bound) on the cluster")
 
 
+def list_numbers(path) -> dict:
+    """What the refined list holds: its magnitudes, how much lies in the plane and south of δ = −30° (where the dust
+    prior leans on Marshall and SFD), the share DR3 flags variable, and SFD's column."""
+    with np.load(path) as z:
+        g, b, dec = z["phot_g_mean_mag"], z["b"], z["dec"]
+        var, a0, mg = z["phot_variable_flag"], z["a0_sfd"], z["m_g_bright"]
+        pct = lambda v: f"{100 * np.mean(v):.0f}"  # noqa: E731
+        numbers = {"dlGMedian": f"{np.median(g):.1f}", "dlPlane": pct(np.abs(b) < 10), "dlSouth": pct(dec <= -30),
+                   "dlVariable": pct(var == "VARIABLE"), "dlAzeroMedian": f"{np.nanmedian(a0):.1f}",
+                   "dlAzeroHigh": pct(a0 > 3), "dlMgMedian": f"{np.nanmedian(mg):.1f}"}
+    print("\n".join(f"{a} = {b}" for a, b in numbers.items()))
+    return numbers
+
+
 def figures(summary_dir, write_numbers: bool = False):
     import json
-    return numbers_from(json.loads((Path(summary_dir) / "summary.json").read_text()), write=write_numbers)
+    numbers = numbers_from(json.loads((Path(summary_dir) / "summary.json").read_text()))
+    if (Path(summary_dir) / "list.npz").exists():
+        numbers.update(list_numbers(Path(summary_dir) / "list.npz"))
+    if write_numbers:
+        support.replace_numbers("dl", numbers)
+    return numbers
 
 
 if __name__ == "__main__":

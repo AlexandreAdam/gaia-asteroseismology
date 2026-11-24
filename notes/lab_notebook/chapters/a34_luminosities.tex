@@ -349,6 +349,48 @@ prior's widths there, since Bayestar's samples agree among themselves. For a K g
 $T_{\rm eff}$ (Chapter~\ref{ch:a42_thermometer}). Which is right at high latitude is for the checks on DR3's sample
 (APOGEE's temperatures, RJCE where $W2$ is clean); until then it is a known systematic of the north's prior.
 
+\section{The December 2 star list (study 50)}\label{sec:a34_list}
+\emph{2026-11-23.} \textbf{Purpose.} DR4's own parallaxes and photometry decide T1's final selection, but the candidates,
+their dust priors and their 2MASS photometry must exist before 2 December, and DR3's archive closes on 25 November. So
+the list is a \emph{superset} of T1's domain, chosen on DR3 with margins wide enough that DR4's changes move no T1 star
+out of it.
+
+\textbf{What we did.} A query of DR3's \code{gaia\_source} (study 50): $7.5\le G\le13.5$, $G_{\rm BP}-G_{\rm RP}>0.85$,
+$\varpi/\sigma_\varpi>2$, and luminous enough at the bright end of the parallax without extinction. It returned
+\dlQuery\ stars. The refinement ran on rusty, where the query and SFD are (task \code{star-list-refine}): each star's
+parallax corrected by its own zero point (Lindegren et al.\ 2021), and the star kept if, at $\varpi_c-2\sigma_\varpi$ and
+with the most extinction SFD allows ($A_G\le0.8\,A_0^{\rm SFD}$, capped at 2\,mag), it could be as bright as
+$M_G=+0.7$, T1's faintest giant with half a magnitude to spare.
+
+\textbf{Results.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{\dlKept\ stars kept}, \dlKeptPct\,\% of the query. Their median $G$ is \dlGMedian, and the median of the
+  bright-end $M_G$ (less SFD's bound) is \dlMgMedian.
+\item \textbf{The zero point}: median \dlZpMedian\,mas, against Lindegren et al.'s mean of $-0.017$; a star's corrected
+  parallax is larger by that much.
+\item \textbf{Where they are}: \dlPlane\,\% within $10^\circ$ of the plane, and \dlSouth\,\% south of $\delta=-30^\circ$,
+  outside Bayestar19, where the prior rests on Edenhofer, Marshall and the fallback
+  (Section~\ref{sec:a34_dust}). SFD's median column is $A_0=\dlAzeroMedian$, and \dlAzeroHigh\,\% of the stars have
+  $A_0^{\rm SFD}>3$. SFD's column is an upper bound here, so the cut keeps rather than loses them.
+\item \textbf{Variability and epochs}: \dlVariable\,\% are flagged variable in DR3 and \dlEpochShare\,\% have DR3 epoch
+  photometry. In DR4 every source has it.
+\end{itemize}
+
+\textbf{Discussion.} The list is an upper bound on T1, not its count. T1's own cuts on DR4 ($\log L$ 2.5--3.7,
+$T_{\rm eff}$ 3300--5200\,K, $G$ 8--13, at least 30 $G$ rows, $\hat s_G\le0.1$) and the dust prior's real extinctions
+will remove many. Two consequences:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The budget.} Chapter~\ref{ch:a44_budget}'s $N=10^6$ was a placeholder. If T1 keeps most of the list, its
+  statistical errors and the per-star tolerances, which scale as $1/\sqrt N$, become up to $\sqrt{3.9}\approx2$ times
+  stricter.
+\item \textbf{The dust.} Most of the list lies in the plane, and a large share lies in the south. The prior's quality
+  there (Marshall, and the fallback between Edenhofer and SFD) sets much of T1's $T_{\rm eff}$ error.
+\end{itemize}
+
+\textbf{Decisions.} The list is the input of the dust prior's run on rusty (task \code{dust-prior}, as for study 49)
+and of the DR4 epoch photometry on 2 December. Its zero points are DR3's (\code{design/dr4\_assumptions.md}, C1):
+DR4's final cut uses DR4's own.
+
 \section{How it will be tested}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{On DR3's sample}: our $T_{\rm eff}$ against GSP-Phot and the XP catalogues where they exist, and against

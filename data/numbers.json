@@ -2874,5 +2874,17 @@
  "jitNuTwo": "0.02",
  "jitNuHalf": "0.01",
  "jitAmpTwo": "0.8",
- "jitAmpHalf": "0.2"
+ "jitAmpHalf": "0.2",
+ "dlQuery": "4\\,818\\,609",
+ "dlKept": "3\\,909\\,990",
+ "dlKeptPct": "81",
+ "dlZpMedian": "-0.026",
+ "dlEpochShare": "6",
+ "dlGMedian": "12.6",
+ "dlPlane": "62",
+ "dlSouth": "40",
+ "dlVariable": "6",
+ "dlAzeroMedian": "1.0",
+ "dlAzeroHigh": "17",
+ "dlMgMedian": "-0.5"
 }
