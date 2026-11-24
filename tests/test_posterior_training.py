@@ -64,6 +64,24 @@ def test_a_time_budget_stops_and_a_rerun_resumes(heldout, tmp_path):
 
 
 @pytest.mark.slow
+def test_a_training_continues_in_a_second_stage(heldout, tmp_path):
+    """``partial_ok`` ends the first stage successfully at its time budget; the next stage (``model_stage``) resumes the
+    same model and exports it in the first stage's directory."""
+    from gaia_asteroseismology.amortized import checkpoints as ck
+
+    shutil.copytree(heldout / "m10-heldout-v0", tmp_path / "m10-heldout-v0")
+    run = Run("train", (Stage("model", "train-posterior", {**TINY, "max_minutes": 1e-6, "partial_ok": True}),
+                        Stage("more", "train-posterior", {**TINY, "model_stage": "model"}, depends_on=("model",))))
+    first = run_index(run, "model", 0, tmp_path / "train")["result"]
+    path = tmp_path / "train" / "model" / "model_00"
+    assert first["stopped"] == "time" and first["continues"] and ck.load_global_step(path) < 12
+    second = run_index(run, "more", 0, tmp_path / "train")["result"]
+    assert second["stopped"] == "steps" and ck.load_global_step(path) == 12
+    assert (tmp_path / "train" / "model" / "model_00.eqx").exists()
+    assert not (tmp_path / "train" / "more" / "model_00").exists()
+
+
+@pytest.mark.slow
 def test_the_smoke_study_bundle_and_local_graph(heldout, capsys):
     from gaia_asteroseismology.jobs.bundles import bundle
 

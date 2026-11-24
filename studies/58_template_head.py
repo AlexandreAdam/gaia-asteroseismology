@@ -18,11 +18,14 @@ ratios, s = 0): it proposes neither Δν nor the template's shape. This run trai
   train       one task (``train-posterior --template``): 4 × 10⁶ steps (your call, 2026-11-24: study 39's head still
               improved at 2 × 10⁶; 0.065 s a step for the one-mode head there: ~72 h, the template's seven parameters
               cost the head little, the encoder dominates), checkpoints every 10⁵ steps, post-hoc averages tracked;
-              1 A100, 13 CPUs (12 loader workers), 24 GB, 48 h a job: it stops itself at 47 h with a checkpoint, and
-              one ``resubmit`` continues it to the end (~2 jobs, ~76 A100-hours). Post-hoc snapshots of the two tracked
+              1 A100, 13 CPUs (12 loader workers), 24 GB, 48 h: it stops itself at 47 h with a checkpoint and ends
+              successfully (``--partial-ok``). Post-hoc snapshots of the two tracked
               widths (0.05, 0.10) every 2.5 × 10⁴ steps, 2.5 % of 10⁶, so that the averaging width can be swept at the
               10⁶-step export as study 39 swept it at its end (A32). Writes train/model_00/ (40 checkpoints and 320
-              snapshots of ~23 MB: ~8 GB, 360 files) and, at the end, train/model_00.eqx.
+              snapshots of ~23 MB: ~8 GB, 360 files).
+  train-more  one task, after train: the same training resumed from train's checkpoint in train/model_00/ (``--model-stage
+              train``) to 4 × 10⁶ steps, the same resources; writes train/model_00.eqx at the end. Two 47 h jobs give
+              94 h for the ~72 needed; were it still short, this stage fails as before and a ``resubmit`` continues it.
 
 The arms need not wait for the end: the learning rate is constant after the warm-up and every checkpoint is the
 running average, so study 59 exports the checkpoint at 10⁶ steps (``export-head``) and runs on it while the training
@@ -34,7 +37,7 @@ used, by the importance weights' efficiency and k̂ on study 55's stars (the arm
 Usage (Alexandre submits; plan on the machine that submits):
 
     gaia-seismo-jobs plan studies/58_template_head.py --machine rusty
-    gaia-seismo-jobs submit template-head-v0 --context --resources
+    gaia-seismo-jobs submit template-head-v0 --context --resources      (both training jobs, chained)
 """
 from __future__ import annotations
 
@@ -65,8 +68,10 @@ def run(local: bool = False) -> Run:
               {"n_stars": n_stars, "seed": SEED + 101, "split": "validation", "library_stage": "library",
                "preset": "calibrated", "one_mode": False},
               count=count, resources=res(SET), depends_on=("library",)),
-        Stage("train", "train-posterior", TINY_TRAIN if local else TRAIN, resources=res(TRAIN_GPU),
-              depends_on=("library", "validation-template")),
+        Stage("train", "train-posterior", {**(TINY_TRAIN if local else TRAIN), "partial_ok": True},
+              resources=res(TRAIN_GPU), depends_on=("library", "validation-template")),
+        Stage("train-more", "train-posterior", {**(TINY_TRAIN if local else TRAIN), "model_stage": "train"},
+              resources=res(TRAIN_GPU), depends_on=("train",)),
     )
     return Run(NAME, stages, description="Study 58: the posterior head over the whole template, the arms' proposal")
 

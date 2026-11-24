@@ -33,6 +33,9 @@ def test_the_runs_validate():
     assert head_cfg["model_dir"] == "template-head-v0/train/model_00" and head_cfg["step"] == 1_000_000
     assert head_cfg["sigma_rels"] == grid.config["head_widths"]
     assert head.run().stage("train").config["snapshot_every"] == 25_000
+    assert head.run().stage("train").config["partial_ok"] is True
+    more = head.run().stage("train-more")
+    assert more.config["model_stage"] == "train" and more.depends_on == ("train",)
     assert grid.config["no_reference"] is True and grid.resources["cpus_per_task"] == 1
 
 

@@ -96,9 +96,13 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
-                    domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0):
+                    domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0,
+                    model_stage: str = "", partial_ok: bool = False):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
-    averages' snapshots (0: a fortieth of the training)."""
+    averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
+    ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
+    ``partial_ok`` ends a stage whose time budget ran out successfully, its checkpoint saved, so that the next stage
+    (``model_stage`` set to this one) starts after it and continues."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -127,7 +131,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     training = Training(steps=steps, batch=batch, warmup=min(warmup, max(steps // 10, 1)),
                         checkpoint_every=checkpoint_every, posthoc=() if no_posthoc else (0.05, 0.10),
                         snapshot_every=snapshot_every if snapshot_every > 0 else max(steps // 40, 1), log_every=max(min(100, steps // 10), 1))
-    path = ctx.output_dir / f"model_{ctx.index:02d}"
+    home = ctx.stage_dir(model_stage) if model_stage else ctx.output_dir
+    path = home / f"model_{ctx.index:02d}"
     path.mkdir(parents=True, exist_ok=True)
     validation = _validation_batches(shards, batch, validation_batches)
     record = path / "validation.json"
@@ -168,10 +173,13 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)
+    if result.stopped == "time" and partial_ok:
+        return {"stopped": "time", "step": result.step, "seconds": result.seconds, "skipped": result.skipped,
+                "wait_share": data.seconds / max(result.seconds, 1e-9), "continues": True}
     if result.stopped == "time":
         raise TrainingIncomplete(f"time budget reached at step {result.step} of {steps}; checkpoint saved in {path}: "
                                  "resubmit this task to continue")
-    ck.export_model(path, ctx.output_dir / f"model_{ctx.index:02d}.eqx")
+    ck.export_model(path, home / f"model_{ctx.index:02d}.eqx")
     return {"stopped": result.stopped, "step": result.step, "seconds": result.seconds, "skipped": result.skipped,
             "wait_share": data.seconds / max(result.seconds, 1e-9),
             "stars_per_second": data.stars / max(result.seconds, 1e-9),
