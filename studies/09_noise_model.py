@@ -138,7 +138,7 @@ def analyse(star, variants=("V0", "V2", "V3")):
             continue
         fine = refined(noise, sigma_g)
         const = fit_noise(DiagonalSolver, y, sigma, band, fine.star, fine.instrument)
-        gaussian = Noise(noise.star, InstrumentModel(error_scale=noise.instrument.error_scale))
+        gaussian = Noise(noise.star, InstrumentModel())
         screen = np.array([amplitude_marginal(t, band, y, sigma, f, amps, gaussian) for f in fr])
         if noise.instrument.outlier_rate:
             # outlier probabilities from an EM at the screen's best frequency, then a second

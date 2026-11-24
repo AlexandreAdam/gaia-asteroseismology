@@ -67,7 +67,7 @@ Not to be built before T1.15 has chosen the per-star computation; the design:
 \item \textbf{The likelihood of one bin}: for each star $k$ of the bin, its epochs
   $y_{ki}\sim(1-\epsilon)\,\mathcal N(\mu_k,s^2\sigma_{ki}^2+j^2)+\epsilon\,\text{outlier}$, with $\mu_k$ the star's mean flux
   (one nuisance per star, integrated out in closed form) and the outlier mixture of Chapter~\ref{ch:a37_outlier_em}; the
-  bin's log likelihood the sum over its stars, maximised over $(s,j)$. Thousands of stars with 70 epochs each fix both to
+  bin's log likelihood the sum over its stars, maximised over $(s,j)$ ($s$ since dropped from the likelihood, kept as a check: below). Thousands of stars with 70 epochs each fix both to
   well under a percent.
 \item \textbf{The bins}: $G$ (1\,mag, finer at the bright end where the detector's gating changes), colour (the
   line-spread function's chromaticity), and \textbf{the sky}, at HEALPix level 4 (decided below), with the scanning law's
@@ -78,6 +78,43 @@ Not to be built before T1.15 has chosen the per-star computation; the design:
 \item \textbf{Checks}: the giants' posterior predictive $\chi^2$ flat across $G$, colour and sky (T1.15 (f)); $s$ and $j$
   stable across the colour bins; the per-epoch floor from DR4's epochs against the per-CCD scatter of DR3 below.
 \end{enumerate}
+
+\subsection*{No error scale (later the same day)}\label{sec:a46_no_scale}
+The design above fits an error scale $s$ beside the jitter. It is dropped: the likelihood takes the reported errors as
+they are, $v_i=\sigma_i^2+j(\Omega,G)^2$, and $j$ absorbs what $s$ would have carried. Four reasons.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Where T1 lives, the floor dominates}: $s^2\sigma_i^2$ is a small part of the variance at $G$ 8--13.
+\item \textbf{The two are nearly degenerate in the fit}: with $j$ free in each $G$ bin, $s$ is told apart only by how
+  $\sigma_i$ varies \emph{within} a bin, from epoch to epoch (transits with fewer good CCDs, gating). A wrong scale
+  averaged over a bin is a jitter.
+\item \textbf{The reported errors may be noisy themselves}: if DR4's epoch errors are the scatter of a transit's nine CCDs,
+  each is known to some 25\,\%, and scaling them puts that noise into the weights; a smooth $j(G)$ does not.
+\item \textbf{Nothing downstream needs it}: the network reads the variance only (Chapter~\ref{ch:a27_instrument}).
+\end{itemize}
+A Student-t on the variance was the alternative. Per epoch, it is the heavy-tail problem the outlier mixture already
+covers (its component can be a Student-t, Chapter~\ref{ch:a37_outlier_em}), and it breaks the Gaussian algebra the GP and
+the network rest on. Per star (one unknown scale for all of a star's epochs), it is a one-dimensional integral over the
+scale, which the provisional relative excess $\eta$ already is (\code{noise\_models.StarNoise}); 70 epochs fix a star's
+scale to some 17\,\%, so the choice of degrees of freedom hardly matters.
+
+\textbf{The check kept} (T1.16): on the quiet sample, which spans a wide range of $G$, $s$ is fitted as a diagnostic beside
+$j$, not used by the likelihood. If it comes out at 1 or degenerate with $j$, it stays out; if not, we learn which stars and
+epochs need it. \emph{Decision (2026-11-24):} \code{InstrumentModel} loses its error scale; the model book's noise chapter
+(Chapter~\ref{M-ch:b3_noise}) follows. The simulator keeps its mis-scaled errors, to test that the jitter absorbs them.
+
+\subsection*{The drift (later the same day)}\label{sec:a46_drift}
+The fit above assumed the drift subtracted, but nothing estimated it: the likelihood carries $d_b(t)$ as an input
+(Chapter~\ref{ch:a27_instrument}) and the decision between learning it from DR4 and taking DR4's photometry as calibrated
+was open (M10.4h). It is now fitted on the same quiet stars, a step of the same alternation: each star's residuals from its
+own mean, $y_{ki}-\mu_k$, averaged over all stars in bins of time with the outlier mixture's weights, give $d(t)$ in G
+directly, its error $(\sum w)^{-1/2}$ per bin, a few ppm for $10^5$ quiet stars in 30-day bins. The quiet stars are the
+natural calibrators: their own variability is far below the floor, while a giant's red noise is degenerate with a slow
+drift (study 11; study 28 measures how much a giant is worth against a quiet twin). Without this step the jitter absorbs
+the drift's variance, inflated where the drift is large; the simulation test shows both. \textbf{Limits}: one curve in
+time, the same everywhere on the sky and at every magnitude; Gaia's calibration may drift differently by field of view,
+CCD row or magnitude, which DR4's quiet stars can test (the residuals binned by those too). BP and RP have none yet.
+\emph{Decision (2026-11-24):} the drift is fitted on DR4's quiet stars (\code{fit\_instrument}, \code{drift\_bin} 30\,d), not
+assumed zero.
 
 \section{Does the jitter depend on the sky? (study 51)}\label{sec:a46_sky}
 \textbf{Purpose.} Before the fit's bins are chosen, whether the floor depends only on $G$, $j(G)$, which the detector's

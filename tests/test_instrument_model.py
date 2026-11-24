@@ -17,9 +17,8 @@ def test_subtracts_the_shared_drift():
     assert InstrumentModel(drift=drift).needs_time and not InstrumentModel().needs_time
 
 
-def test_error_scale_and_outlier_width():
-    inst = InstrumentModel(error_scale=(1.0, 2.0, 3.0), outlier_scale=10.0, outlier_floor=0.3)
-    np.testing.assert_allclose(inst.error_variance([1.0, 1.0, 1.0], [0, 1, 2]), [1.0, 4.0, 9.0])
+def test_outlier_width():
+    inst = InstrumentModel(outlier_scale=10.0, outlier_floor=0.3)
     np.testing.assert_allclose(inst.outlier_variance([0.002, 0.05]), [0.09, 0.25])
 
 
@@ -32,7 +31,7 @@ def test_bad_epochs_raise_the_outlier_prior_of_rows_inside():
         inst.outlier_rates(5)
 
 
-@pytest.mark.parametrize("kw", [dict(error_scale=(0.0, 1.0, 1.0)), dict(outlier_rate=1.0),
+@pytest.mark.parametrize("kw", [dict(outlier_scale=0.0), dict(outlier_rate=1.0),
                                 dict(bad_epochs=[[2.0, 1.0]])])
 def test_invalid(kw):
     with pytest.raises(ValueError):
@@ -41,8 +40,8 @@ def test_invalid(kw):
 
 def test_instrument_jitter_constant_and_map():
     from gaia_asteroseismology.simulation.systematics import SkyJitter
-    const = InstrumentModel(error_scale=(2.0, 1.0, 1.0), jitter=0.5)
-    np.testing.assert_allclose(const.noise_variance([1.0, 1.0], [0, 1]), [4.25, 1.25])
+    const = InstrumentModel(jitter=0.5)
+    np.testing.assert_allclose(const.noise_variance([2.0, 1.0], [0, 1]), [4.25, 1.25])
     sky = SkyJitter.draw(np.random.default_rng(0), mean=0.003)
     mapped = InstrumentModel(jitter_map=sky)
     u = np.array([0.0, 0.6, 0.8])

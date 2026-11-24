@@ -51,7 +51,7 @@ Every item below becomes a prepared run of the DR4 campaign (PLAN T1.18), chaine
 
 ## 5. The noise model and the pipeline
 
-- [ ] **Fit the instrument on DR4** (error scale, jitter, outliers, drift) before the pipeline runs, s and j on DR4's
+- [ ] **Fit the instrument on DR4** (jitter, outliers, drift; no error scale since 2026-11-24) before the pipeline runs, j and d(t) on DR4's
   quiet dwarfs and subgiants by G (and sky) bins (PLAN T1.16); it refuses real Gaia epochs with the neutral model
   (**guarded**, F1).
 - [ ] **Measure the outlier rate and widths** on DR4 and set them where the simulator's are used: F2.

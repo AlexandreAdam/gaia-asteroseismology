@@ -38,10 +38,10 @@ def test_gaussian_limit_is_the_marginal_likelihood():
     assert not fit.gamma.any()
 
 
-def test_error_scale_per_band():
-    base = InstrumentModel(error_scale=(1.0, 2.0, 3.0)).error_variance([1.0, 1.0, 1.0], [0, 1, 2])
-    np.testing.assert_allclose(StarNoise().variance(base, [1.0, 1.0, 1.0], jitter=0.5),
-                               [1.25, 4.25, 9.25])
+def test_excess_adds_to_the_instrument_variance():
+    base = InstrumentModel(jitter=0.5).noise_variance([1.0, 2.0, 3.0], [0, 1, 2])
+    np.testing.assert_allclose(StarNoise().variance(base, [1.0, 2.0, 3.0], jitter=0.5),
+                               [1.5, 4.5, 9.5])
 
 
 def test_mixture_is_exact_for_independent_rows():

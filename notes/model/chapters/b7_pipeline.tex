@@ -17,7 +17,7 @@ For each star, from its light curve and its Gaia \code{Source}:
 \item \textbf{Columns.} The object-level columns (Chapter~\ref{ch:b3_noise}): band and FoV offsets and the blend
   harmonics, 42 columns, when the data carry the field of view and the scan angle; without the scan angle, the
   offsets only.
-\item \textbf{Noise.} The instrument's model (error scale, jitter, outliers, drift), an input shared by every star.
+\item \textbf{Noise.} The instrument's model (jitter, outliers, drift), an input shared by every star.
 \item \textbf{Priors.} The class priors from the star's $L$ and $T_{\rm eff}$, an input as well (design D6):
   \code{PopulationPriors} builds them from the population model. A star without $L$ or $T_{\rm eff}$ keeps its
   constant class only, with status \code{no\_luminosity}.

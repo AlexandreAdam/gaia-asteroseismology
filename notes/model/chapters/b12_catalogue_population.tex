@@ -150,7 +150,7 @@ against the head's width, and the population term against E3's grids at the true
 \section{The instrument, learned from the data}\label{sec:b12_instrument}
 The instrument's terms (Chapter~\ref{ch:b3_noise}) reach the network as corrections of its input, so it is never retrained
 when they are re-estimated \designed: the drift is subtracted from the fluxes, $y_k\leftarrow y_k-\hat d_{b_k}(t_k)$; the
-error scale and the jitter are folded into each row's error, $\sigma_k\leftarrow(s_{b_k}^2\sigma_k^2+j^2)^{1/2}$, exact for
+jitter is folded into each row's error, $\sigma_k\leftarrow(\sigma_k^2+j^2)^{1/2}$, exact for
 Gaussian noise; the rows of known bad epochs are removed. The network is trained with a residual drift of rms
 $\sigma_{\rm res}$, the calibration it can tolerate, and reads time only as intervals: no start time in its context.
 

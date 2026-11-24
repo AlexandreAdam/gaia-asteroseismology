@@ -17,7 +17,7 @@ s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
 \end{equation}
 \begin{equation}
 e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ v_{bj}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),\qquad
-v_{bj}=\underbrace{s_b^2\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}},
+v_{bj}=\underbrace{\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}},
 \label{eq:noise}
 \end{equation}
 with
@@ -28,7 +28,7 @@ with
 \item $x_{bj}\T\beta$ the star's own columns: band offsets, a residual field-of-view offset, the scan-angle
   harmonics of a blend (Chapter~\ref{ch:b3_noise});
 \item $d_b(t)$ the instrument's calibration drift, an input, subtracted first;
-\item $e_{bj}$ the noise: the reported error scaled by $s_b$, the jitter $j(\Omega,G)$, a provisional per-star
+\item $e_{bj}$ the noise: the reported error, the jitter $j(\Omega,G)$, a provisional per-star
   excess $x$, and outliers at the instrument's rate $\epsilon_j$ and width $o_{bj}$ (Chapter~\ref{ch:b3_noise}).
 \end{itemize}
 What this chapter integrates, and how:
@@ -259,7 +259,7 @@ it is smooth and its width is a physical parameter.
 \section{One evaluation, in order}\label{sec:order}
 One call of the likelihood for a class $z$ at $(\theta,\sigma)$, as the code runs it:
 \begin{enumerate}[leftmargin=*, itemsep=1pt]
-\item subtract the instrument's drift; form the instrument's variance $s_b^2\sigma_j^2+j^2$, the outlier
+\item subtract the instrument's drift; form the instrument's variance $\sigma_j^2+j^2$, the outlier
   widths and rates (inputs, per star);
 \item for each value of the excess $x$ on its grid (one value, $0$, by default), in parallel:
   \begin{enumerate}[itemsep=0pt]

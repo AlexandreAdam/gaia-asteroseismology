@@ -15,6 +15,7 @@
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
+* ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16).
 * ``metallicity-validation`` (``metallicity``): a metallicity catalogue against APOGEE and GALAH on the list (study 61).
 * ``evaluator-benchmark``, ``benchmark-summary`` (``evaluator_benchmark``): a cell's cost on GPU and CPU by batch size
   and node count (study 47).
@@ -84,6 +85,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     grid_refinement,
     head_probe,
     infrared,
+    instrument,
     metallicity,
     misspecification,
     pipeline,

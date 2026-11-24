@@ -3,8 +3,7 @@ outlier mixture fitted by EM (design M5, D5; DP1, DP2).
 
 The noise has two levels, like every nuisance term (``instrument_model``, ``object_nuisance``):
 
-* the **instrument** (shared by all stars, an input here: ``InstrumentModel``): the error scale s_b,
-  the jitter j(Ω, G) (a constant or a sky and magnitude map), the outlier rate ε (raised inside
+* the **instrument** (shared by all stars, an input here: ``InstrumentModel``): the jitter j(Ω, G) (a constant or a sky and magnitude map), the outlier rate ε (raised inside
   shared bad epochs) and the outlier width o_j;
 * the **object** (this star, marginalised here: ``StarNoise``): an *excess* white noise beyond the
   instrument's, for what is specific to one star (a neighbour the blend columns miss, flicker that
@@ -14,8 +13,8 @@ The noise has two levels, like every nuisance term (``instrument_model``, ``obje
 
 The variance of row j (band b_j) is
 
-    v_j = s_b² σ_j² + j(Ω, G)² + x²           (additive excess x), or
-    v_j = s_b² σ_j² + j(Ω, G)² + η² σ_j²      (relative excess η, a per-star error scale),
+    v_j = σ_j² + j(Ω, G)² + x²           (additive excess x), or
+    v_j = σ_j² + j(Ω, G)² + η² σ_j²      (relative excess η, a per-star error scale),
 
 and a fraction ε_j of rows are outliers drawn from a broader distribution,
 
@@ -26,8 +25,8 @@ of percent of the flux (a wrong calibration, another source's flux).
 
 **Excess.** x (or η) is marginalised on a small grid with a discrete prior (``JitterPrior``), a
 half-normal of scale τ. In studies 09–11, with the instrument terms at their neutral defaults, the
-relative excess stood in for a misestimated error scale, an instrument term (the same stopgap as a
-per-star drift basis).
+relative excess stood in for a misestimated error scale (the same stopgap as a per-star drift basis); the
+instrument has no error scale since A46's decision, the jitter absorbing it.
 
 **Outliers by EM.** The mixture couples every row to the GP, so its likelihood has no closed form.
 The latent indicator of row j is handled by EM with Gaussian steps. Given effective variances u
@@ -62,12 +61,11 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``error_scale``     s_b         scale of the reported errors, per band (instrument)
 ``jitter_map``      j(Ω, G)     the instrument's jitter, a constant or a map (instrument)
 ``jitter``          x, η        the star's excess noise (provisional), additive or relative
 ``outlier_rate``    ε_j         prior probability that row j is an outlier (instrument)
 ``relative_jitter`` —           excess as a fraction η of σ_j (a per-star error scale)
-``variance``        v_j         s_b² σ_j² + j(Ω, G)² + excess
+``variance``        v_j         σ_j² + j(Ω, G)² + excess
 ``effective``       u_j         EM effective variance of row j
 ``gamma``           γ_j         posterior probability that row j is an outlier
 ``loo``             r_j         leave-one-out residual of row j
@@ -122,7 +120,7 @@ class StarNoise:
     relative_jitter: bool = False
 
     def variance(self, base_variance, sigma, jitter=0.0):
-        """v_j = base_j + x² (additive) or base_j + η² σ_j² (relative); base = s_b² σ_j² + j(Ω, G)²."""
+        """v_j = base_j + x² (additive) or base_j + η² σ_j² (relative); base = σ_j² + j(Ω, G)²."""
         if self.relative_jitter:
             return base_variance + jitter**2 * jnp.asarray(sigma, float) ** 2
         return base_variance + jitter**2

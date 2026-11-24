@@ -18,7 +18,7 @@ star's likelihood.
 & \textbf{instrument level} & \textbf{object level} \\
 \midrule
 what it is & a property of Gaia at a given time, shared by every star observed then & a property of this star alone \\
-terms & calibration drift $d_b(t)$; shared bad epochs; error scale $s_b$; jitter $j(\Omega,G)$ (a constant or a sky and magnitude map); outlier rate $\epsilon$ and width $o$ & reference flux per band; residual FoV offset; blend scan-angle harmonics; excess noise $x$ (\emph{provisional}) \\
+terms & calibration drift $d_b(t)$; shared bad epochs; jitter $j(\Omega,G)$ (a constant or a sky and magnitude map); outlier rate $\epsilon$ and width $o$ & reference flux per band; residual FoV offset; blend scan-angle harmonics; excess noise $x$ (\emph{provisional}) \\
 constrained by & all stars together ($10^8$ in DR4) & this star's data only \\
 in the graph & population nodes ($\Phi$) & per-star nodes ($\theta_n$) \\
 in one star's likelihood & fixed \textbf{inputs} (current population estimate) & \textbf{marginalised} (columns, jitter grid) \\
@@ -45,22 +45,29 @@ that star) constrain them.
 
 \section{The instrument level}\label{sec:instrument}
 
-\subsection{Error scale and jitter}
+\subsection{Jitter}
 The reported error $\sigma_j$ of row $j$ is replaced by a variance with an instrument part and, possibly, an
 object part:
 \begin{equation}
-v_j=\underbrace{s_b^2\sigma_j^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2\ \text{or}\ \eta^2\sigma_j^2}_{\text{object, provisional}}.
+v_j=\underbrace{\sigma_j^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2\ \text{or}\ \eta^2\sigma_j^2}_{\text{object, provisional}}.
 \label{eq:jitter}
 \end{equation}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-\item $s_b$, the \textbf{error scale} per band: the reported errors are right in shape (brighter is better, BP
-  and RP worse than G) but wrong in scale. Shared by all stars.
 \item $j(\Omega,G)$, the \textbf{jitter}: a white-noise floor that does not shrink with the photon count
   (calibration residuals, flat-field and attitude errors), which matters most for bright stars and depends on
   where a star is (scanning-law coverage, crowding) and how bright it is. Shared by all stars at the same
   position and magnitude: a constant, or a smooth map over the sky, in effect a map of data quality.
 \end{itemize}
-Until the population fit estimates them, $s_b=1$ and $j=0$.
+The reported errors are taken as they are, with no scale on them: where the floor dominates (T1's $G$ 8--13) a factor on
+$\sigma_j$ is nearly degenerate with a $j$ free in $G$, which absorbs it. Until the instrument's fit estimates it, $j=0$.
+
+\textbf{How $j$ is fitted.} On quiet stars (dwarfs and subgiants of $G$ 7.5--13.5, whose own variability is far below the
+floor), with the same outlier mixture as the giants: epoch $i$ of star $k$ is
+$(1-\epsilon_b)\,\N(\mu_k,v_{ki})+\epsilon_b\,\N(\mu_k,v_{ki}+o_{ki}^2)$, $v_{ki}=\sigma_{ki}^2+j_k^2$, with
+$j_k=j_0(b)\,e^{\eta_p}$ and the drift $d(t_{ki})$ added to the mean: a level $j_0$ and an outlier rate $\epsilon_b$ per bin $b$ of $G$ and colour, and a sky factor
+per HEALPix level-4 pixel $p$ shared across $G$ and colour. Each star's mean $\mu_k$ is integrated out by Laplace; the drift, the bins'
+$(j_0,\epsilon)$ and the pixels' $\eta$ are fitted in turn, $\eta$ with a weak prior $\N(0,0.5^2)$ and centred over the
+stars. A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor.
 
 \begin{physics}
 Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise
@@ -105,7 +112,10 @@ One curve per band, $d_b(t)$, the same for every star, subtracted from the rows 
 \begin{equation}
 y_{bj}\leftarrow y_{bj}-d_b(t_j).
 \end{equation}
-It is an input, not a per-star column. How it is learned from the stars with the amortized network in the loop is in
+It is an input, not a per-star column. It is fitted on the quiet stars beside the jitter (below): in G, piecewise
+constant in time bins of 30\,d, each bin's value the mean-weighted residual of every quiet star's epochs in it,
+$d_m=\sum_{ki\in m}w_{ki}(y_{ki}-\mu_k)/\sum_{ki\in m}w_{ki}$ with the outlier mixture's weights, centred (a constant drift is
+the stars' means). BP and RP have none yet; a drift asked for them raises. How the network meets it is in
 Section~\ref{sec:b12_instrument}.
 
 \begin{physics}
@@ -119,11 +129,11 @@ faster ones (study 11 in the lab notebook). It is kept in the code as an optiona
 \end{physics}
 
 \begin{codebox}
-\code{InstrumentModel(error\_scale, jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, outlier\_dof,
-drift, bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $s_b^2\sigma^2+j(\Omega,G)^2$ (the map is a
+\code{InstrumentModel(jitter, jitter\_map, outlier\_rate, outlier\_scale, outlier\_floor, outlier\_dof,
+drift, bad\_epochs, bad\_epoch\_outlier\_rate)}: \code{noise\_variance} gives $\sigma^2+j(\Omega,G)^2$ (the map is a
 callable of the star's direction and magnitude); \code{correct(t, band, y)} subtracts the drift;
-\code{error\_variance} gives $s_b^2\sigma^2$; \code{outlier\_variance} gives $o^2$; \code{outlier\_dofs(n)} gives $\nu$ ($\infty$ by default); \code{outlier\_rates(n, t)}
-gives $\epsilon_j$, raised inside shared bad epochs. Defaults are neutral (no drift, $s_b=1$, $j=0$, no outliers).
+\code{outlier\_variance} gives $o^2$; \code{outlier\_dofs(n)} gives $\nu$ ($\infty$ by default); \code{outlier\_rates(n, t)}
+gives $\epsilon_j$, raised inside shared bad epochs. Defaults are neutral (no drift, $j=0$, no outliers).
 \code{tests/\allowbreak{}test\_instrument\_model.py}.
 \end{codebox}
 
@@ -269,7 +279,8 @@ module & what it holds & level \\
 \code{simulation/\allowbreak{}systematics} & S1 \code{FieldOfViewOffset}, S2 \code{ScanAngleSignal} (\code{window\_fraction}), S3
 \code{SharedDrift}, S4 \code{ErrorModel}, \code{SkyJitter} & both \\
 \code{simulation/\allowbreak{}outliers} & \code{RowOutliers}, \code{EpochClusters}, the record \code{Outliers} & both \\
-\code{star\_inference/\allowbreak{}instrument\_model} & \code{InstrumentModel}: the inputs $s_b$, $j$, $\epsilon$, $o$, $d_b$, bad epochs & instrument \\
+\code{star\_inference/\allowbreak{}instrument\_model} & \code{InstrumentModel}: the inputs $j$, $\epsilon$, $o$, $d_b$, bad epochs & instrument \\
+\code{star\_inference/\allowbreak{}instrument\_fit} & \code{fit\_instrument}, \code{InstrumentFit}, \code{TimeDrift}: $j_0$, $\eta_p$, $\epsilon_b$, $d(t)$ on the quiet stars; one star's \code{InstrumentModel} & instrument \\
 \code{star\_inference/\allowbreak{}object\_nuisance} & the 42 columns and their priors; the drift diagnostic & object \\
 \code{star\_inference/\allowbreak{}noise\_models} & \code{StarNoise}, the provisional excess (the outlier EM is in \code{star\_likelihood}, Chapter~\ref{ch:b4_likelihood}) & object, algorithm \\
 \bottomrule

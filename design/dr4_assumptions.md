@@ -69,7 +69,7 @@ re-check against the **final** data model on release (row A3).
 
 | # | Where | Now | DR4 | If unchanged |
 |---|---|---|---|---|
-| F1 | (**guarded 2026-11-23**: `pipeline-shard` refuses real Gaia epochs with it unless `--allow-neutral-instrument`) `tasks/pipeline.py` l. 120–122 → `pipeline_files.py` l. 266, `evidence_pipeline.py` l. 108 | a neutral `InstrumentModel()`: error scale 1, no jitter, no outliers, no drift | fitted on DR4 (the population's instrument nodes) | **silent**: DR4's errors taken as exact |
+| F1 | (**guarded 2026-11-23**: `pipeline-shard` refuses real Gaia epochs with it unless `--allow-neutral-instrument`) `tasks/pipeline.py` l. 120–122 → `pipeline_files.py` l. 266, `evidence_pipeline.py` l. 108 | a neutral `InstrumentModel()`: no jitter, no outliers, no drift (the reported errors as they are: no error scale, 2026-11-24) | fitted on DR4's quiet stars (task `instrument-fit`, T1.16) | **silent**: DR4's errors taken as exact |
 | F2 | `grid_refinement.py` l. 84, `head_probe.py` l. 121, `posterior_check.py` l. 56–57, `detected_weights.py` l. 105; `amortized/exact.py` l. 59; `amortized/input_mixture.py` l. 45–46 | outlier rate 0.005 (the simulator's), floor 0.1, dof 1; the encoder's 0.01 | measured on DR4 | **silent** |
 | F3 | `simulation/photometric_noise.py` l. 27–31; `simulation/star_data.py` l. 49; `self_challenge.py` l. 110–132 | an illustrative σ_G(G), band errors (1, 2, 2), FoV offset 5 × 10⁻⁴, drift 5 × 10⁻⁴, blends 5 % | DR4's epoch errors and systematics | silent training/data mismatch |
 | F4 | `star_inference/object_nuisance.py` l. 116–129; `evidence_pipeline.py` l. 100 | blend prior on DR3's `ipd_gof_harmonic_amplitude` scale, but the column is never carried (`sources_from_gaia` l. 172–185) | DR4's distribution | silent: always the fallback τ₀ |
@@ -85,7 +85,7 @@ re-check against the **final** data model on release (row A3).
 
 | # | Where | Now | DR4 | If unchanged |
 |---|---|---|---|---|
-| G1 | `amortized/domain.py` l. 47–51 (T1) | G 8–13, ≥ 30 rows and ŝ_G ≤ 0.1 set on the simulated sampling and noise | re-derive on DR4; ŝ_G depends on F1's error scale | **silent** |
+| G1 | `amortized/domain.py` l. 47–51 (T1) | G 8–13, ≥ 30 rows and ŝ_G ≤ 0.1 set on the simulated sampling and noise | re-derive on DR4; ŝ_G depends on F1's jitter | **silent** |
 | G2 | `50_december_list.py` l. 65–71 | DR3 quantities with margins | the final cut on DR4 values | fine as a superset, if the final cut is redone on DR4 |
 
 ## Guards (proposed, none built)

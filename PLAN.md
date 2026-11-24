@@ -43,7 +43,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   T1.7's full checks and the simulator's error model; T1.8 (NUTS on the grids' likelihoods). Two clusters from now
   on (rusty and popeye, design/cluster_resources.md; autoslurm's MULTI.1 proposed for using both, and for working
   from home). Parallel track: study 39 v2 done 2026-11-22 (A32); the head waits for study 45's likelihoods, to choose
-  a hybrid with the grid (Open questions). Still open in T1.3: the drift's decision (M10.4h). Waiting on the cluster
+  a hybrid with the grid (Open questions). The drift's decision taken 2026-11-24: fitted on DR4's quiet stars (T1.16 (j)). Waiting on the cluster
   (Alexandre): fetch `drift-information-v0` (study 28); submit study 47.
 - **Last updated:** 2026-11-23
 
@@ -867,6 +867,25 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     the sky term kept unless DR4's quiet stars show it negligible), s and j fitted per bin by maximum likelihood over all the bin's stars with the outlier mixture, then
     fixed for the giants as j(G) or j(Ω, G). Checks: the giants' posterior predictive χ² flat (T1.15f); the precision
     needed set by study 53 (how wrong j may be before ν_max and Δν notice). A December 2 checklist step (§5).
+    **No error scale (2026-11-24, your call; A46, "No error scale"):** the likelihood takes the reported errors as they
+    are, v = σ² + j(Ω, G)²; `InstrumentModel` lost `error_scale`, the model book's B3/B4/B12 follow. s is fitted only as a
+    check on the quiet stars. **Built 2026-11-24** (`star_inference.instrument_fit`, task `instrument-fit`):
+    - [x] (a) the quiet sample (`quiet_sample`: M_G > 2, G 7.5–13.5, not variable, RUWE < 1.4, ϖ/σ > 10, ≥ 30 epochs);
+    - [x] (b) the per-star mixture likelihood, μ by EM and integrated by Laplace (the (n − 1)/n bias removed);
+    - [x] (c) j₀ and ε per (G, colour) bin by maximum likelihood with curvature errors; the sky factor e^{η_p} per
+      level-4 pixel shared across G and colour, by alternation, with a weak prior (τ = 0.5) so an empty pixel is 0;
+    - [x] (d) `InstrumentFit` (file `instrument.npz`; `instrument_for` gives one star's `InstrumentModel`, its jitter a
+      constant, its drift the fitted curve);
+    - [x] (e) the s check (σ(log s) per bin: degenerate where the floor dominates, as the simulation shows);
+    - [x] (f) a simulation test recovering a planted j₀(G), sky factors and outlier rate (`tests/test_instrument_fit.py`);
+    - [ ] (g) the giants' stage reads the map (`instrument_for` per star in the per-star task: T1.14b);
+    - [ ] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5: needs DR4's bulk epoch files);
+    - [ ] (i) on DR4: the shared-sky-factor assumption checked (η per G bin in two halves), and the colour extrapolation
+      to the giants (A46, open);
+    - [x] (j) the drift d(t) in G, fitted on the same quiet stars as a step of the alternation (30-day bins; `TimeDrift`;
+      A46, "The drift"); the test recovers a planted drift within its errors and shows the jitter inflated without it;
+    - [ ] (k) on DR4: whether one curve in time suffices (the residuals binned by field of view, CCD row, magnitude); BP
+      and RP's drifts if their bands are used.
   - [ ] **T1.17 Metallicity: its source, its errors, and their propagation** (**added 2026-11-23, critical**, your call).
     [Fe/H] enters T1 twice (A31): through the mass (0.36 dex of mass per dex of [Fe/H] at fixed L, T_eff: ignored, it
     becomes a fake metallicity term or biases the exponents) and as a possible term of the relations; the population
@@ -907,7 +926,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     3. DR4's parameters for the list: parallaxes, photometry, ŝ_G, the row counts, and its metallicities (GSP-Spec,
        GSP-Phot; T1.17);
     4. the final selection on DR4's own values (T1's domain), DR4's parallax zero point;
-    5. the instrument fitted on DR4's quiet stars: error scale, jitter j(Ω, G), outliers, drift (T1.16);
+    5. the instrument fitted on DR4's quiet stars: jitter j(Ω, G, colour), outliers, the drift d(t) (T1.16; task `instrument-fit`,
+       one job; **risk**: 10⁵–10⁶ quiet stars' epochs are out of DataLink's reach at 50 sources a call, so this needs
+       DR4's bulk epoch files and a reader writing the task's `.npz`);
     6. the dust priors on DR4's parallaxes (study 57's task on the DR4 list);
     7. the metallicities validated against APOGEE and GALAH (T1.17; task `metallicity-validation`, rehearsed by study
        61 on DR3's: ready once DR4's fetch writes the same columns);
@@ -1015,6 +1036,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       bits, the FoV from `transit_id`, into exchange files; tested on DR3 (fixtures in both serialisations, the
       standard one carrying no source_id) and on fake DR4 files written by the simulator in DR4's layout.
 
+  - [ ] **The writing plan** (started 2026-11-24, your call): `design/T1_paper_plan.md`, the paper's outline with, per
+    section, what it must say and where the material lives; points added as the work produces them (the metallicity's
+    in Methods and Discussion first).
   - [ ] **T1.10 E7 and T1.11 DR4**: the rehearsal at DR4's scale (with the grid pipeline: it must pass A36's checks V1–V5, per star, for the population's Λ, throughput and failures), then the run on December 2; then the relations
     measured (T1.6–T1.8 on the real data), compared with *Kepler* and TESS giants where they overlap, and the paper:
     - [ ] M10.7 **DR4**, after **E7, a DR4 rehearsal**: the whole chain at DR4's scale on simulated light curves in
@@ -1115,6 +1139,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | The per-star computation stays open (the adaptive grid is one candidate; none is yet shown both affordable and within a systematic budget): T1.15 chooses it quantitatively; T1.14b defines the per-star stage's interface and the method plugs in. The LSP becomes a mixture (each star with or without an LSP component, the fraction a population parameter) and joins the critical path | Your call: neither the template nor the grid is settled, and the LSPs, common among luminous giants, must be in the per-star step before the DR4 run |
 | 2026-11-23 | T1.15: the per-star computation is chosen by measurement: a budget on the population parameters (ε of their statistical error) turned into each star's tolerance (the part of its error common to all stars below ε √(F̄/N)); arms (the adaptive grid's stopping rules, the network with importance weights, a hybrid) measured against a converged reference on a simulated T1 population, propagated, and confirmed end to end; posterior predictive checks built into the per-star stage, calibrated on injected misspecification (lab notebook A44) | Your call: the method must drive the systematic error below a stated budget at an affordable cost, with misspecification modelled and diagnosed separately from the data |
 | 2026-11-23 | T1.17: metallicity gets its own critical task: its source (GSP-Spec, GSP-Phot, XP, DR4's), validated against APOGEE below 4000 K; an error model with a catalogue offset; its error carried into the thermometer as a 3 × 3 covariance of (ℓ, τ, [Fe/H]) and into the population fit as a latent with the offset | Your call: [Fe/H] sets the mass at fixed L and T_eff and may enter the relations; taking it as exact, or from an unvalidated catalogue, would bias the exponents |
+| 2026-11-24 | The error scale s leaves the likelihood: v = σ² + j(Ω, G)², the jitter absorbing what s carried; s is fitted on the quiet stars only as a check (T1.16) | Your call: at T1's G the floor dominates and a scale is nearly degenerate with a jitter free in G; DR4's epoch errors may be noisy themselves; a Student-t is either the outlier mixture's job (per epoch) or the relative excess's (per star) |
+| 2026-11-24 | The calibration drift is fitted on DR4's quiet stars (G, 30-day bins), a step of T1.16's fit, not assumed zero (M10.4h's open choice) | Your call: nothing estimated it; the quiet stars' residuals give it directly, where a giant's red noise is degenerate with a slow drift; without it the jitter absorbs the drift |
 
 ## Done log
 
@@ -1330,6 +1356,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.7, T1.14a: study 50's refinement moved into the package (`stars.star_list`: the DR3 zero point, SFD's bound, the cut) with a cluster task (`star-list-refine`) and a run (`december-list-refine-v0`), so the 2 GB query is refined on rusty, where it is | (this commit) |
 | 2026-11-23 | T1.15 (c)–(d): study 55's analysis ready (`validation.method_error`: each arm's error gradient in the density's centre, the exponents' shared gradient weighted by T1's S/N strata against study 54's tolerance, the worst star per stratum, the cost; the exact information against the Fisher estimate; figure ba01, the first Pareto points), tested on synthetic terms; the shared figure helper now imports SciencePlots itself | (this commit) |
 | 2026-11-23 | T1.13: the LSP branch built: `NestedTemplateLSP` (the template plus an LSP's SHO term), the cell evaluator with an LSP held fixed and `at_lsp` (a cell at many LSPs), `lsp_marginal` (the LSP's parameters integrated once per star by a defensive mixture, ~256 points: log K, the posterior mean, the stored posterior; the separability checked at the top cells, weighted by likelihood), `grid-refine --lsp-branch` and `--inject-lsp`; model book B2 and A45. Holding the LSP's parameters fixed changes σ(ν_max) by < 0.6 % | (this commit) |
+| 2026-11-24 | T1.16 (a)–(f): the error scale removed from `InstrumentModel` and the books (A46, "No error scale"); `star_inference.instrument_fit` (the quiet sample, the per-star mixture likelihood, j₀ and ε per (G, colour) bin, the sky factor per level-4 pixel by alternation, `InstrumentFit`, the s check) and the task `instrument-fit`; a simulation test recovers j₀ to 3 %, η to 0.04 and ε. T1.16 (j): the drift d(t) fitted in the same alternation (`TimeDrift`), recovered within its errors | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

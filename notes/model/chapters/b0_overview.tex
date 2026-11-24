@@ -26,7 +26,7 @@ from it top to bottom, and the inference runs it bottom to top. Read it in four 
   \emph{population of stars} holds the physics: how masses are distributed, the scaling relations that
   give $\numax$ and $\Delta\nu$ from mass, luminosity and temperature, the amplitude relation, the class
   weights, and the agnostic prior of non-solar variability. The \emph{instrument} holds what Gaia does to
-  every star observed at the same time: an error scale, a jitter over the sky and with magnitude, the
+  every star observed at the same time: a jitter over the sky and with magnitude, the
   outlier process, a calibration drift and shared bad epochs (Chapter~\ref{ch:b3_noise}). Both are learned
   from all stars at once (M5b); in one star's likelihood they are fixed inputs.
 \item \textbf{The star} (the outer plate): its physical properties, seen by Gaia as a luminosity and a
@@ -65,7 +65,7 @@ p(\Psi,\Phi,\Theta,D)=p(\Psi)\,p(\Phi)\prod_{n=1}^{N}p(\theta_n\mid\Psi)\,p(D_n\
 \end{equation}
 $\Psi$ holds the population's physics (the mass distribution, the scaling relations, the amplitude relation,
 the class weights, the one-mode generator; Chapters~\ref{ch:b2_signals}, \ref{ch:b6_population}); $\Phi$ holds
-what Gaia does to every star at the same time (error scale, jitter, outlier process, calibration drift,
+what Gaia does to every star at the same time (jitter, outlier process, calibration drift,
 shared bad epochs; Chapter~\ref{ch:b3_noise}); $\theta_n$ is everything about star $n$: its class, its signal's
 parameters, its object-level systematics. The simulator (\code{simulation/\allowbreak{}}) draws Eq.~\eqref{eq:joint} from the
 top; the inference reads it from the data up, in two steps:
