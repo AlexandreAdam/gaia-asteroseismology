@@ -1,0 +1,99 @@
+\chapter{Metallicity: its source, its errors, and their propagation (T1.17, the design)}\label{ch:a47_metallicity}
+\emph{2026-11-24, a design for review.} Each T1 giant's metallicity enters the measurement twice
+(Chapter~\ref{ch:a31_relations}, Section~\ref{sec:a31_why_metals}): through its mass, \fcMassOnFeh\ dex of mass per dex of
+$[{\rm Fe/H}]$ at fixed $L$ and $T_{\rm eff}$, so that a metallicity left out becomes a fake metallicity term or biases the
+exponents; and as a possible term of the relations, which the paper wants to measure. The population fit treats each
+star's metallicity as latent, with its measured value and error. Today nothing is decided or built: the thermometer takes
+$[{\rm Fe/H}]$ as an input (solar by default), no task assigns metallicities, and no metallicity error is propagated. This
+chapter sets out the choices; study 60 fetches what could not wait.
+
+\section{The candidates}\label{sec:a47_candidates}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{GSP-Spec} (DR3; Recio-Blanco et al.\ 2023): from the RVS spectra (around the calcium triplet), for stars
+  bright enough in RVS, which T1's $G$ 8--13 are. Calibrated against reference surveys, with a recommended correction of
+  $[{\rm M/H}]$ as a function of $\log g$ (to apply). Its quality flags (a string of digits per star) remove many cool,
+  luminous giants: how many of T1's survive, and at which $T_{\rm eff}$, study 60 measures.
+\item \textbf{GSP-Phot} (DR3; Andrae et al.\ 2023a): from the XP spectra and the parallax, for nearly every star. Its
+  metallicities are known to be biased, for cool giants above all; kept for comparison, not as a source.
+\item \textbf{XP-based catalogues}, trained on spectroscopic surveys and applied to every XP spectrum: Andrae, Rix \&
+  Chandra (2023; $[{\rm M/H}]$ for about $1.75\times10^8$ stars, trained on APOGEE, about 0.1\,dex for giants) and Zhang,
+  Green \& Rix (2023; $T_{\rm eff}$, $\log g$, $[{\rm Fe/H}]$ for about $2.2\times10^8$). Nearly complete for T1; their quality
+  below 4000\,K is A34's open question. External (VizieR, Zenodo): fetched any time, but large (to size before asking).
+\item \textbf{Spectroscopic surveys} on the overlap: APOGEE DR17 (H band, reliable for cool giants), GALAH and LAMOST.
+  Too few stars to be the source, essential to validate the others.
+\item \textbf{DR4's own} GSP-Spec and GSP-Phot on 2 December, from 66 months of spectra: the release's source in the end,
+  validated the same way.
+\end{itemize}
+
+\section{How the source is chosen}\label{sec:a47_validation}
+On the overlap of the December list with each spectroscopic survey, each candidate's $[{\rm M/H}]$ against the survey's,
+in bins of $T_{\rm eff}$ (3300--4000, 4000--4500, 4500--5200\,K), $\log g$ and $[{\rm M/H}]$: the offset, the scatter, the share
+of outliers, and the normalised differences $(m_{\rm cand}-m_{\rm survey})/\sqrt{\sigma_{\rm cand}^2+\sigma_{\rm survey}^2}$,
+whose spread says whether the stated errors are honest. Two cautions:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{In-sample validation}: the XP catalogues were trained on APOGEE, so on APOGEE's stars they look better than
+  they are. Their validation is on a survey they were not trained on (GALAH, LAMOST), or on their own held-out stars.
+\item \textbf{The coolest giants} ($T_{\rm eff}<4000$\,K) matter most and are where every source is weakest and the
+  surveys thinnest: the bin is reported on its own, never averaged away.
+\end{itemize}
+The choice may be a ladder rather than one catalogue: GSP-Spec where its flags are clean, an XP catalogue elsewhere,
+and the population's prior (Section~\ref{sec:a47_missing}) where neither is usable, each with its own error model.
+
+\paragraph{Decided 2026-11-24 (your call): DR4's own first.} None of DR3's sources is reliable enough for the coolest
+giants, so T1's metallicities are DR4's own (GSP-Spec, then GSP-Phot, from 66 months of spectra), with DR3's GSP-Spec,
+the XP catalogues and the population's prior as the fallback ladder. How reliable DR4's will be is unknown until
+2 December, so the validation above is built and rehearsed now on DR3's GSP-Spec (study 60's data) and run on DR4's
+on the release day: offset, scatter, outliers and honest errors per $T_{\rm eff}$ bin, the answer to ``how much'' in hours
+rather than weeks. The reference surveys must therefore be on hand before then.
+
+\section{The error model}\label{sec:a47_errors}
+For each source and $T_{\rm eff}$ bin, from the validation: an inflation $f$ of the stated errors (the normalised
+differences' spread), an offset $\delta$ against the reference scale, and an outlier fraction. In the population fit,
+\[
+m^{\rm obs}_i\sim(1-\epsilon)\,\mathcal N\!\big(\varphi_i+\delta,\;f^2\sigma_i^2\big)+\epsilon\,\mathcal N\!\big(\varphi_i,\;\sigma_{\rm out}^2\big),
+\]
+with $\varphi_i$ the star's true metallicity (latent) and $\delta$ a nuisance with the validation's prior: an offset shared
+by all stars of a source cannot average down, and through the mass model it would move the relations' metallicity term
+directly.
+
+\section{Where it propagates}\label{sec:a47_propagation}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The thermometer} (Chapter~\ref{ch:a42_thermometer}): the colour--$T_{\rm eff}$ relations have metallicity terms
+  and MARCS's corrections depend on it, tens of K per dex. The joint fit takes $m^{\rm obs}$ and its error as one more
+  datum, and its output becomes a $3\times3$ covariance of $(\ell,\tau,\varphi)$ instead of $(\ell,\tau)$ with $\varphi$ taken
+  as exact.
+\item \textbf{The population fit} (T1.8): $\varphi$ latent with the error model above; the mass from isochrones
+  conditioned on it (A31); the metallicity term of the relations measured against it.
+\end{itemize}
+
+\section{Stars without a usable metallicity}\label{sec:a47_missing}
+Where no source is usable, the star's $\varphi$ is drawn from the population's metallicity distribution at its position and
+luminosity (the forecast's Galaxy, A31), with that distribution's width as the error: the star still informs the
+relations, and the fit knows how little its metallicity is known. How many stars this concerns sets how much the
+metallicity term can be measured.
+
+\section{What study 60 fetches, and the next steps}\label{sec:a47_next}
+Study 60 fetches DR3's GSP-Spec, GSP-Phot and FLAME for study 50's selection before the archive closes (2026-11-25
+12:00 CET). Then:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item the coverage of the refined list by each source, by $T_{\rm eff}$ (study 60's numbers);
+\item the spectroscopic surveys fetched (sizes stated, your go first), an XP catalogue as the fallback, matched by Gaia
+  \code{source\_id};
+\item the validation built as a task and rehearsed on DR3's GSP-Spec, ready to run on DR4's on 2 December;
+\item DR4's validation, the ladder, the error model per source and bin;
+\item the thermometer's joint fit with $\varphi$ (T1.17 (c)), and the register's row for DR4 (T1.17 (e)).
+\end{enumerate}
+
+\section{Sources}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Recio-Blanco, A., et al.\ 2023, A\&A, 674, A29, ``Gaia DR3: Analysis of RVS spectra using the General Stellar
+  Parametriser from spectroscopy'' (to verify: the $\log g$ calibration of $[{\rm M/H}]$, the flags' meaning).
+\item Andrae, R., et al.\ 2023a, A\&A, 674, A27, ``Gaia DR3: Analysis of the Gaia BP/RP spectra using the General Stellar
+  Parameterizer from Photometry''.
+\item Andrae, R., Rix, H.-W., \& Chandra, V.\ 2023, ApJS, 267, 8, ``Robust data-driven metallicities for 175 million
+  stars from Gaia XP spectra''.
+\item Zhang, X., Green, G.~M., \& Rix, H.-W.\ 2023, MNRAS, 524, 1855, ``Parameters of 220 million stars from Gaia BP/RP
+  spectra''.
+\item Abdurro'uf, et al.\ 2022, ApJS, 259, 35, ``The Seventeenth Data Release of the Sloan Digital Sky Surveys'' (APOGEE
+  DR17).
+\end{itemize}

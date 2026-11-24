@@ -30,6 +30,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; the December 2 star list refined
      on rusty 2026-11-23, 3.91 M of DR3's 4.82 M candidates kept (A34, study 50); the prior's run on it built as study 57, `dust-prior-list-v0`, to submit);
   4. **E7** with the grid (throughput, failures).
+  **T1.18, the DR4 campaign** (added 2026-11-24): every DR4 step a prepared run, chained into one campaign submitted on
+  December 2; the list is in T1.18, built before the release.
   The frame for all of it, added 2026-11-23: **T1.14, the T1 pipeline as one source of truth** (every stage a package
   module with a task, one run chaining them, tested end to end; today the package's pipeline entry is still M5.5's
   class-evidence pipeline, the archive client and the list's selection live in studies, and T1.8 is unbuilt). Its
@@ -871,7 +873,14 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     fit treats it as latent with each star's measured value and error. Today nothing is decided or built: the
     thermometer takes [Fe/H] as an input (default solar), no task assigns metallicities, the December list fetched none,
     and no metallicity error is propagated. Steps:
-    - [ ] (a) **The source.** DR3's candidates: GSP-Spec (RVS; calibrated, G 8–13 in range, but its quality flags drop
+    - [ ] (a) **The source** (design for review 2026-11-24, lab notebook A47; **study 60**, `60_dr3_metallicities.py`,
+      fetching DR3's GSP-Spec, GSP-Phot and FLAME for the list before the archive closes). **Decided 2026-11-24 (your
+      call): DR4's own metallicities first**, DR3's GSP-Spec, an XP catalogue and the population's prior as the
+      fallback ladder; the validation built and rehearsed on DR3's GSP-Spec now, run on DR4's on 2 December, the
+      reference surveys (APOGEE, GALAH) on hand before. **Built 2026-11-24**: `stars.metallicity` (the comparison
+      per T_eff bin: offset, robust scatter, outliers, pull; the surveys' readers and cuts), task
+      `metallicity-validation`, **study 61** (`metallicity-validation-v0`, after study 60 and the surveys' download on
+      rusty; one CPU task), the same task to run on DR4's on 2 December (T1.18 item 7). DR3's candidates: GSP-Spec (RVS; calibrated, G 8–13 in range, but its quality flags drop
       many cool giants), GSP-Phot (biased for cool giants), XP-based catalogues (e.g. Andrae et al. 2023, ~0.1 dex for
       giants; their quality below 4000 K is A34's open question); DR4's own on December 2. Validated against APOGEE on
       the overlap, by T_eff (below 4000 K above all) and [Fe/H].
@@ -884,6 +893,26 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       isochrones conditioned on it (A31).
     - [ ] (e) **DR4**: a row of the register (`design/dr4_assumptions.md`) and a checklist step: DR4's metallicities and
       their own validation.
+  - [ ] **T1.18 The DR4 campaign** (**added 2026-11-24**, your call: to build before December 2). Everything that waits
+    for DR4 becomes a prepared run (a study with `run()`, its resources and its context), tested end to end on simulated
+    DR4 files, and the runs are chained into one campaign Alexandre submits on the release day (autoslurm's campaigns,
+    MULTI.1, or one run of chained stages until they exist). `design/dr4_checklist.md` is the list of what must happen;
+    this task tracks, item by item, the run that does it and whether it is ready. The list so far, in order:
+    1. the DR3 → DR4 source_ids of the December list (`dr3_neighbourhood`, `observations.source_identity`);
+    2. DR4's epoch photometry for the list (DataLink, the sliced and resumable fetch; archive limits re-measured);
+    3. DR4's parameters for the list: parallaxes, photometry, ŝ_G, the row counts, and its metallicities (GSP-Spec,
+       GSP-Phot; T1.17);
+    4. the final selection on DR4's own values (T1's domain), DR4's parallax zero point;
+    5. the instrument fitted on DR4's quiet stars: error scale, jitter j(Ω, G), outliers, drift (T1.16);
+    6. the dust priors on DR4's parallaxes (study 57's task on the DR4 list);
+    7. the metallicities validated against APOGEE and GALAH (T1.17; task `metallicity-validation`, rehearsed by study
+       61 on DR3's: ready once DR4's fetch writes the same columns);
+    8. the thermometer on DR4's photometry with the metallicities: (ℓ, τ, [M/H]) and their covariance (T1.7, T1.17);
+    9. the per-star stage on every star, the method T1.15 chooses, the LSP in (T1.13, T1.14b), with the posterior
+       predictive checks (T1.15f);
+    10. the population fit (T1.8) and the paper's first figures.
+    Each item ready when its run plans offline, its bundle's resources are known, and a test runs it on simulated DR4
+    files.
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
@@ -1076,6 +1105,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | The head's SDE is the straight path with its end at cosine's λ(T) (σ(ε) = 10⁻⁵), not cosine | Study 33: equal to cosine at equal cost (0.83 against 0.80 at width 10⁻³), the plainer path; the λ range, not the SDE, matters (lab notebook A24) |
 | 2026-11-23 | December 2 stays "pipeline ready to run on DR4". Two structural questions join its critical path: T1.6a, a Fisher misspecification study of the nested template against a flexible model (full comb, rotation, magnetic effects, LSPs), which also measures Gaia's sensitivity for the paper; and T1.13, the long secondary period as a nuisance in the model. T1.6's simulations, the LSP science, T1.7's full checks and T1.8 follow December 2 | Your call: the paper must establish Gaia's sensitivity and that the model's structure leaves no population-level bias before the analysis; a structure changed after the DR4 run would mean running it again. The Fisher study is exact for a Gaussian likelihood and costs no grid |
 | 2026-11-24 | T1.13 is one model, not a mixture: the template plus an LSP in every star, its interim prior on σ_L reaching far below the noise; the LSP fraction is a shape of the population's LSP model, fitted by reweighting each star's stored LSP posterior | Your call: the LSP branch contains the template alone as its corner σ_L → 0, so a mixture duplicates it; one grid per star instead of two and no per-star evidence ratio, sensitive to the interim prior's Occam factor; the precision cost on stars without an LSP is measured by study 56 |
+| 2026-11-24 | T1.17: DR4's own metallicities are T1's source, DR3's GSP-Spec, an XP catalogue and the population's prior the fallback; the validation against APOGEE and GALAH is built and rehearsed on DR3's GSP-Spec before 2 December | Your call: no DR3 source is reliable enough for the coolest giants; DR4's reliability is unknown, so it is measured on the release day by a validation ready beforehand |
 | 2026-11-23 | Long secondary periods enter the generative model as a nuisance (amending 2026-11-09, which kept them in the simulator only); their science (separating the hypotheses at the population level) goes in the first paper only if the signal is clear | Your call: LSPs are observed in many luminous giants and must be accounted for whatever the science yield; at the population level Gaia may separate their explanations although single periods stay unresolved |
 | 2026-11-23 | T1.14: the T1 pipeline becomes one source of truth in the package: the archive client and the star list's selection move out of studies; a `star-grid` task (T1.12's adaptive grid on DR4 files) replaces M5.5's class-evidence pipeline as the main path (kept as a reference; B7 rewritten); a `thermometer` task; one run chaining the stages on simulated DR4 files, tested end to end (E7's rehearsal); T1.8 on its output | Your call, after the audit of 2026-11-23: the pieces are mostly in the package but the chain is not, and the runnable pipeline is an earlier design; results must come from one tested, trusted pipeline, not from experiments scattered in studies |
 | 2026-11-23 | The per-star computation stays open (the adaptive grid is one candidate; none is yet shown both affordable and within a systematic budget): T1.15 chooses it quantitatively; T1.14b defines the per-star stage's interface and the method plugs in. The LSP becomes a mixture (each star with or without an LSP component, the fraction a population parameter) and joins the critical path | Your call: neither the template nor the grid is settled, and the LSPs, common among luminous giants, must be in the per-star step before the DR4 run |

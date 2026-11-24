@@ -4,6 +4,8 @@ What to do, in order, when DR4 is released, so that nothing built on DR3 or on t
 data unchanged. Each step names the rows of the register (`design/dr4_assumptions.md`) it closes. Steps marked
 **guarded** raise until done; the others rely on this list. Tick each with the date and the commit.
 
+Every item below becomes a prepared run of the DR4 campaign (PLAN T1.18), chained and submitted on the release day.
+
 ## 1. Before reading any DR4 data
 
 - [ ] **The final data model.** Compare DR4's published `epoch_photometry` columns, flag bits and time origin with the
@@ -42,8 +44,10 @@ data unchanged. Each step names the rows of the register (`design/dr4_assumption
 
 ## 4b. Metallicity
 
-- [ ] **DR4's metallicities** (its XP and RVS parameters) validated against APOGEE, below 4000 K above all, their errors
-  and offset modelled (PLAN T1.17), before the thermometer and the population fit use them: H1, H2.
+- [ ] **DR4's metallicities** (its RVS and XP parameters: T1's source, decided 2026-11-24) fetched for the list and
+  validated against APOGEE and GALAH with the validation rehearsed on DR3's GSP-Spec (A47), below 4000 K above all, their
+  errors and offset modelled (PLAN T1.17), before the thermometer and the population fit use them; where DR4's fail, the
+  fallback ladder (DR3's GSP-Spec from study 60, an XP catalogue, the population's prior): H1, H2.
 
 ## 5. The noise model and the pipeline
 
