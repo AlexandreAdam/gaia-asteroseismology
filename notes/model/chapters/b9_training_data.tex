@@ -20,6 +20,14 @@ the ratios, or all seven. In the head's coordinates each ratio is standardized b
 $\phi_r=(\ln r-\ln r^{\rm law}(T_{\rm eff}))/s_r$, so its prior is exactly the head's reference $\mathcal N(0,1)$: a fresh
 head is already right about the ratios, and the network learns only what the data add.
 
+\paragraph{The long secondary period, and the G band alone.} T1's model is the template plus an LSP in every star
+(Chapter~\ref{ch:b2_signals}), so T1's head infers the LSP's $(\sigma_L,\nu_L,Q_L)$ too: its training stars carry an LSP
+drawn from its prior (below), seen at the template's band ratios, and stars drawn without one carry $\sigma_L=0$, a value
+no head without the LSP reads. It is trained on the $G$ band alone, as the likelihood it proposes for (a head that read BP
+and RP would be narrower than that likelihood's posterior, a poor proposal), and so infers no band ratios: eight
+parameters, \code{parameters.\allowbreak{}TEMPLATE\_G\_LSP} (\code{train-posterior --template --lsp --g-only}). The heads
+before T1.13 are the template's seven on three bands.
+
 \section{The training prior}\label{sec:b9_prior}
 The prior the networks are trained under must contain every population fitted later, not resemble one
 (\code{simulation.\allowbreak{}template\_prior.\allowbreak{}TemplatePrior}):
@@ -36,7 +44,10 @@ SR}(\nu_c))$. No scaling relation is in the prior: every $\Delta\nu$ law, \emph{
 (lab notebook, Chapter~\ref{A-ch:a30_domain}). There is no point mass at $A=0$ or at
 $s\in\{0,1\}$. Each star's colour follows its temperature (\code{stars.colours}: Mucciarelli, Bellazzini \&
 Massari 2021 for giants, extrapolated below 3900\,K with a widened scatter, plus a reddening; lab notebook,
-Section~\ref{A-sec:a30_colour}). The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
+Section~\ref{A-sec:a30_colour}). With the LSP (\code{TemplatePrior(lsp=True)}), $\phi_{\sigma}$, $\phi_L$ and $\phi_{Q_L}\sim
+e^{-|\phi|^4}$ in the coordinates of $\log_{10}\sigma_L$, $\log_{10}\nu_L$ and $\log_{10}(Q_L-\tfrac12)$, their cores the
+interim prior's box (Chapter~\ref{ch:b2_signals}: $\sigma_L$ from $10^{-4}$, far below the noise, to 0.5; $P_L$ from 300 to
+2000\,d; $Q_L$ from 1 to 30), $\sigma_L$'s shoulder cut at 1, drawn after the template's so that its draws are unchanged. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
 $T_{\rm eff}$ and the Galaxy is \notbuilt.
 
 \paragraph{The network's coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$, fixed from
@@ -51,6 +62,9 @@ frequency $\nu_c$ & $(\log_{10}\nu_c-m_\nu)/h_\nu$ & $e^{-|\phi|^4}$ \\
 linewidth $\Gamma$ & $(\log_{10}(Q-\tfrac12)-m_Q)/h_Q$, $Q=\nu_c/\Gamma$ & $e^{-|\phi|^4}$ \\
 shape $s$ & $\mathrm{logit}(s)/1.8$ & close to a unit logistic \\
 $\Delta\nu$ factor $c$ & $(\log_{10}(n-1)-m_n)/h_n$, $n=\nu_c/(c\Delta\nu_{\rm SR})$ & $e^{-|\phi|^4}$ \\
+LSP rms $\sigma_L$ & $(\log_{10}\sigma_L-m_\sigma)/h_\sigma$ & $e^{-|\phi|^4}$, cut at 1 \\
+LSP frequency $\nu_L$ & $(\log_{10}\nu_L-m_L)/h_L$ & $e^{-|\phi|^4}$ \\
+LSP quality $Q_L$ & $(\log_{10}(Q_L-\tfrac12)-m_{Q_L})/h_{Q_L}$ & $e^{-|\phi|^4}$ \\
 \bottomrule
 \end{tabular}
 \end{center}

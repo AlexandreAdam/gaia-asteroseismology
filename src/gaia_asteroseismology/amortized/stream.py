@@ -18,7 +18,9 @@ The network reads time only as these intervals: t₀ itself is not in the contex
 signal is stationary, and every instrument effect tied to absolute time (the drift, the bad epochs) is corrected at the
 input, so t₀ carries no information about θ, and on real data it would only invite extrapolation.
 
-The star's context is ``CONTEXT``; its parameters θ (``PARAMS``, d⁻¹) are what the network learns. ``pack`` pads a
+The star's context is ``CONTEXT``; its parameters θ (``PARAMS``, d⁻¹) are what the network learns: the template's
+seven, then a long secondary period's three (σ_L, ν_L, Q_L; T1.13), which a star drawn without an LSP carries at
+``LSP_ABSENT`` (σ_L = 0) and a head without them never reads. ``pack`` pads a
 list of stars to the longest of them, rounded up to the next length of a ladder (``PAD_LADDER``: 64, 128, 256, 512,
 1024 rows), with a mask: a compiled step sees at most five shapes, and a batch costs about its own length (attention
 quadratically), not the encoder's limit (the model book, Appendix BA).
@@ -41,7 +43,8 @@ code                math        meaning
 ``dt``              Δt_k        time of row k since the star's first epoch [d]
 ``values``          v_k         the row's other features (``VALUE_FEATURES``)
 ``t0``              t₀          the star's first epoch [TCB d since 2010.0]
-``theta``           θ           (A, ν_c, Γ, s, c, r_BP, r_RP): the nested template's parameters and band ratios
+``theta``           θ           (A, ν_c, Γ, s, c, r_BP, r_RP, σ_L, ν_L, Q_L): the nested template's parameters, band
+                                ratios and the LSP's
 ``mask``            —           true on real rows, false on padding
 ``ladder``          —           the padded lengths a batch may take (``PAD_LADDER``)
 ``reference``       L_ref       the length up to which a batch holds B₀ stars (``ATTENTION_REFERENCE``)
@@ -65,7 +68,9 @@ from ..simulation.template_prior import TemplatePrior
 from ..star_inference.evidence_pipeline import centred_rows
 from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchange_attrs
 
-PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor", "ratio_bp", "ratio_rp")
+PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor", "ratio_bp", "ratio_rp",
+          "lsp_sigma", "lsp_frequency", "lsp_quality")
+LSP_ABSENT = {"lsp_sigma": 0.0, "lsp_frequency": 1e-3, "lsp_quality": 5.0}     # θ's LSP where a star has none
 VALUE_FEATURES = ("y", "sigma", "band_G", "band_BP", "band_RP", "fov_2", "sin_psi", "cos_psi")
 CONTEXT = ("G", "bp_rp", "L", "Teff", "ra", "dec", "n_rows")
 PAD_LADDER = (64, 128, 256, 512, 1024)
@@ -106,13 +111,24 @@ def tokens(lc, source, theta) -> StarTokens:
 
 def theta_by_source(truth: dict) -> dict:
     """θ of every star of a self-challenge truth table drawn with the nested template, by source_id (d⁻¹); the band
-    ratios are the star's own (``PARAMS``: A, ν_c, Γ, s, c, r_BP, r_RP)."""
+    ratios are the star's own; the LSP's from its period (``lsp_period``, d), ``LSP_ABSENT`` for a star without one
+    (``PARAMS``)."""
     nu_c = np.asarray(truth["numax"], float)                  # d⁻¹ in memory (files hold µHz)
+    n = nu_c.size
+    sig = np.asarray(truth.get("lsp_sigma", np.full(n, np.nan)), float)
+    has = np.isfinite(sig) & (sig > 0)
+    period = np.asarray(truth.get("lsp_period", np.full(n, np.nan)), float)
+    quality = np.asarray(truth.get("lsp_quality", np.full(n, np.nan)), float)
     columns = (np.asarray(truth["nested_template_total_rms"], float), nu_c, nu_c / np.asarray(truth["Q"], float),
                np.asarray(truth["nested_template_shape"], float), np.asarray(truth["nested_template_dnu_factor"], float),
-               np.asarray(truth["ratio_BP"], float), np.asarray(truth["ratio_RP"], float))
+               np.asarray(truth["ratio_BP"], float), np.asarray(truth["ratio_RP"], float),
+               np.where(has, sig, LSP_ABSENT["lsp_sigma"]),
+               np.where(has, 1.0 / np.where(has, period, 1.0), LSP_ABSENT["lsp_frequency"]),
+               np.where(has, quality, LSP_ABSENT["lsp_quality"]))
     return {int(s): np.array([c[j] for c in columns]) for j, s in enumerate(truth["source_id"])}
 
+
+G_ONLY = {"bands": (0,)}            # the simulator's override for G-band-only stars (no BP, no RP rows)
 
 PRESETS = {"calibrated": ChallengeConfig.calibrated, "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}

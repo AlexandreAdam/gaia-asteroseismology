@@ -10,6 +10,9 @@ training prior so that the prior is of order one in every coordinate:
     dnu_factor  φ = (log₁₀(n − 1) − m_n) / h_n,  n = ν_c / (c Δν_SR(ν_c))  (orders between modes; n = 1 at φ = −∞)
     ratio_bp    φ = (ln r_BP − ln r_BP^law(T_eff)) / s_r                (the band ratios, lab notebook A27: standardized
     ratio_rp    φ = (ln r_RP − ln r_RP^law(T_eff)) / s_r                 by each star's own prior)
+    lsp_sigma   φ = (log₁₀ σ_L − m_σ) / h_σ                   (the LSP's rms, T1.13)
+    lsp_frequency φ = (log₁₀ ν_L − m_L) / h_L                 (its natural frequency 1/P_L)
+    lsp_quality φ = (log₁₀(Q_L − ½) − m_QL) / h_QL             (its quality, the limit ½ at −∞ as Q's)
 
 The band ratios' prior is the star's own, ln r_b ~ N(ln r_b^law(T_eff), s_r²), so in φ it is exactly N(0, 1), the head's
 reference distribution: a fresh head is already exact in the ratios, and the network learns only what the data add to
@@ -27,7 +30,10 @@ up at ½). A log-uniform Q has in it the density ∝ 1 − ½/Q: a smooth tail t
 
 and a density in φ becomes one in θ by adding it (``ParameterSpace.log_jacobian``). Which parameters are inferred is a
 choice: the one-mode slice ``ONE_MODE`` infers (A, ν_c, Γ) and the two band ratios, ``TEMPLATE`` all seven: the ratios are
-each star's parameters (A27), inferred so that importance sampling needs no integral over them in the likelihood.
+each star's parameters (A27), inferred so that importance sampling needs no integral over them in the likelihood;
+``TEMPLATE_LSP`` the seven and the LSP's three (T1.13's one model; its coordinates from a ``TemplatePrior(lsp=True)``);
+``TEMPLATE_G_LSP`` the same without the band ratios, for a head trained on the G band alone, as the likelihood it
+proposes for (2026-11-24: G only until the whole chain moves to three bands).
 
 Symbols
 -------
@@ -64,7 +70,10 @@ ONE_MODE_SIGNAL = ("amplitude", "frequency", "linewidth")          # the signal'
 RATIOS = ("ratio_bp", "ratio_rp")
 ONE_MODE = ONE_MODE_SIGNAL + RATIOS
 RATIO_REFERENCE_TEFF = 4000.0           # the ratios' centre when a star's T_eff is missing
-TEMPLATE = PARAMS
+LSP = ("lsp_sigma", "lsp_frequency", "lsp_quality")
+TEMPLATE = tuple(n for n in PARAMS if n not in LSP)
+TEMPLATE_LSP = TEMPLATE + LSP
+TEMPLATE_G_LSP = tuple(n for n in TEMPLATE_LSP if n not in RATIOS)
 
 
 def ln_ratio_law(teff):
@@ -101,8 +110,9 @@ class ParameterSpace:
         return len(self.names)
 
     def _raw(self, theta):
-        """The unscaled coordinate of each inferred parameter, and its derivative, from θ (…, len(PARAMS))."""
-        th = {n: theta[..., i] for i, n in enumerate(PARAMS)}
+        """The unscaled coordinate of each inferred parameter, and its derivative, from θ (…, len(PARAMS)); a θ of the
+        template's seven columns (before the LSP's) serves a space without the LSP."""
+        th = {n: theta[..., i] for i, n in enumerate(PARAMS[: theta.shape[-1]])}
         ln10 = jnp.log(10.0)
         out, der = [], []
         for n in self.names:
@@ -110,6 +120,9 @@ class ParameterSpace:
                 q = th["frequency"] / th["linewidth"]
                 out.append(jnp.log10(q - Q_LIMIT))
                 der.append(-q / ((q - Q_LIMIT) * th["linewidth"] * ln10))
+            elif n == "lsp_quality":
+                out.append(jnp.log10(th[n] - Q_LIMIT))
+                der.append(1.0 / ((th[n] - Q_LIMIT) * ln10))
             elif n == "shape":
                 s = jnp.clip(th["shape"], 1e-6, 1 - 1e-6)
                 out.append(jnp.log(s / (1 - s)))
@@ -156,6 +169,8 @@ class ParameterSpace:
         for n in self.names:
             if n == "linewidth":
                 out[n] = 10 ** r["frequency"] / (Q_LIMIT + 10 ** r[n])
+            elif n == "lsp_quality":
+                out[n] = Q_LIMIT + 10 ** r[n]
             elif n == "shape":
                 out[n] = jax.nn.sigmoid(r[n])
             elif n in RATIOS:

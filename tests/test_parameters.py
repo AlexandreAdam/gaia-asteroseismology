@@ -17,7 +17,7 @@ def prior_theta(n, seed=0, edges="soft"):
     d = TemplatePrior(edges=edges).sample(n, rng)
     ratios = np.array([draw_ratio(4000.0, rng)[1:] for _ in range(n)])
     d["ratio_bp"], d["ratio_rp"] = ratios[:, 0], ratios[:, 1]
-    return np.stack([d[k] for k in PARAMS], axis=1)
+    return np.stack([d[k] for k in TEMPLATE], axis=1)          # the template's seven columns, no LSP
 
 
 @pytest.mark.parametrize("names", [ONE_MODE, TEMPLATE])

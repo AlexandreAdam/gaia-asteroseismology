@@ -44,22 +44,25 @@ from .stream import PAD_LADDER, buckets, cut_by_length, draw_stars, pack, stream
 WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its workers are alive
 
 
-def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain=None):
+def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain=None,
+               overrides=None):
     rng = stream_rng(seed, "train", worker, k)
     stars, _, _ = draw_stars(batch_size * pool_batches, rng, library=library, split="train", prior=prior,
-                             preset=preset)
+                             preset=preset, overrides=overrides)
     if domain is not None:                   # T1's domain: only the stars the selection keeps (lab notebook A30)
         from .domain import select
         stars = select(stars, domain)
     return [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
 
 
-def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, domain, out, stop):
+def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, domain, out, stop,
+            overrides=None):
     from ..simulation.epoch_library import read_epoch_library
     library = read_epoch_library(library_path) if library_path else None
     k = 0
     while not stop.is_set():
-        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain):
+        for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain,
+                                overrides):
             while not stop.is_set():
                 try:
                     out.put(batch, timeout=0.5)
@@ -73,11 +76,13 @@ class TrainingLoader:
     """The infinite training stream (module docstring). Use as a context manager, then iterate."""
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
-                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated", domain=None):
+                 pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated", domain=None,
+                 overrides: dict | None = None):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
         self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder
         self.prior, self.preset, self.domain = prior, preset, domain
+        self.overrides = overrides          # the simulator's settings changed (e.g. ``G_ONLY``: the G band alone)
         self._procs, self._queue, self._stop = [], None, None
 
     def __enter__(self):
@@ -87,7 +92,7 @@ class TrainingLoader:
             self._procs = [ctx.Process(target=_worker, daemon=True,
                                        args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
                                              self.ladder, self.prior, self.preset, self.domain, self._queue,
-                                             self._stop))
+                                             self._stop, self.overrides))
                            for w in range(self.n_workers)]
             for p in self._procs:
                 p.start()
@@ -117,7 +122,7 @@ class TrainingLoader:
         k = 0
         while True:
             yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.ladder,
-                                  self.prior, self.preset, self.domain)
+                                  self.prior, self.preset, self.domain, self.overrides)
             k += 1
 
 
@@ -137,14 +142,16 @@ def benchmark(loader: TrainingLoader, n_batches: int = 20) -> dict:
 def heldout_stars(shard_dir) -> list:
     """The stars of one stored held-out shard (``lightcurves.h5`` and ``params.h5``), as ``StarTokens``."""
     from ..observations.hdf5_files import read_lightcurves
+    from .stream import LSP_ABSENT, read_params
     from .stream import PARAMS as STORED
-    from .stream import read_params
     shard_dir = Path(shard_dir)
     lcf = read_lightcurves(shard_dir / "lightcurves.h5")
     columns = read_params(shard_dir / "params.h5")["columns"]
     row = {int(s): j for j, s in enumerate(columns["source_id"])}
     for k, nominal in (("ratio_bp", 1.4), ("ratio_rp", 0.8)):      # sets drawn before the ratios were (v0): the
         columns.setdefault(k, np.full(columns["source_id"].size, nominal))   # simulator's constant then
+    for k, absent in LSP_ABSENT.items():                         # sets drawn before the LSP (T1.13): none
+        columns.setdefault(k, np.full(columns["source_id"].size, absent))
     return [tokens(lc, src, [columns[k][row[int(src.source_id)]] for k in STORED])
             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
 

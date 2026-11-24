@@ -40,7 +40,7 @@ def stars():
 @pytest.mark.slow
 def test_the_batched_likelihood_is_the_pipelines(stars):
     rng = np.random.default_rng(1)
-    theta = np.array([[t * np.r_[np.exp(0.3 * rng.normal(size=3)), 1, 1, np.exp(0.1 * rng.normal(size=2))]
+    theta = np.array([[t * np.r_[np.exp(0.3 * rng.normal(size=3)), 1, 1, np.exp(0.1 * rng.normal(size=2)), 1, 1, 1]
                        for _ in range(3)] for _, t, _ in stars])          # each star's truth, perturbed: 3 draws
     ll = exact.log_likelihood([s for s, _, _ in stars], theta, chunk=2)
     assert ll.shape == (len(stars), 3) and np.all(np.isfinite(ll))
@@ -92,7 +92,8 @@ def test_weights_and_assembly():
     draws = {"amplitude": np.full((2, 3), 1e-3), "frequency": np.full((2, 3), 0.05),
              "linewidth": np.full((2, 3), 0.005), "ratio_bp": np.full((2, 3), 1.2), "ratio_rp": np.full((2, 3), 0.8)}
     theta = exact.assemble(draws)
-    assert theta.shape == (2, 3, 7) and np.all(theta[..., PARAMS.index("shape")] == 0)
+    assert theta.shape == (2, 3, len(PARAMS)) and np.all(theta[..., PARAMS.index("shape")] == 0)
+    assert np.all(theta[..., PARAMS.index("lsp_sigma")] == 0)                    # no LSP where the head has none
     lw = exact.importance_log_weights(np.zeros((2, 3)), np.array([[0.0, -np.inf, 1.0]] * 2), np.ones((2, 3)))
     assert np.isneginf(lw[0, 1]) and lw[0, 2] == 0.0
 
@@ -118,7 +119,7 @@ def test_a_fresh_model_is_checked_end_to_end(stars):
     inst = InstrumentModel(outlier_rate=cfg.outlier_rate)
     data = [star_data(lc, src, instrument=inst) for lc, src in pairs]
     out = exact.check(model, toks, data, jax.random.PRNGKey(1), n_draws=8, steps=4, method="heun", chunk=4)
-    assert out["log_w"].shape == (2, 8) and out["theta"].shape == (2, 8, 7)
+    assert out["log_w"].shape == (2, 8) and out["theta"].shape == (2, 8, len(PARAMS))
     inside = np.isfinite(np.asarray(exact.log_prior(out["theta"], np.array([[s.Teff] for _, s in pairs]), ONE_MODE)))
     assert np.all(np.isfinite(out["log_w"][inside])) and np.all((out["efficiency"] >= 0) & (out["efficiency"] <= 1))
 
@@ -139,8 +140,9 @@ def test_the_outlier_em_does_not_spike_where_it_used_to_cycle():
     value tens to hundreds of nats too high at isolated amplitudes. A scan in amplitude must be free of such spikes
     (a point above both neighbours by more than a few nats)."""
     lnA = np.linspace(-8, -4, 400)[340:]
-    th = np.zeros((lnA.size, 7))
-    th[:, 0], th[:, 1], th[:, 2], th[:, 3], th[:, 4], th[:, 5:] = np.exp(lnA), 0.0163, 0.0163 / 600, 0.9, 1.0, (1.4, 0.8)
+    th = np.zeros((lnA.size, len(PARAMS)))
+    th[:, 0], th[:, 1], th[:, 2], th[:, 3], th[:, 4], th[:, 5:7] = np.exp(lnA), 0.0163, 0.0163 / 600, 0.9, 1.0, (1.4, 0.8)
+    th[:, 7:] = (0.0, 1e-3, 5.0)                                                 # no LSP
     v = exact.log_likelihood([a_bright_star_with_outliers()], th[None])[0]
     spike = v[1:-1] - np.maximum(v[:-2], v[2:]) - 0.5 * np.abs(v[:-2] - v[2:])
     assert spike.max() < 10

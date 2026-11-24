@@ -63,7 +63,7 @@ def epoch_library(ctx, n_positions: int = 0, seed: int = 0, guard: float = 0.0):
 
 @task("training-set")
 def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation", library_stage: str = "",
-                 preset: str = "calibrated", one_mode: bool = False):
+                 preset: str = "calibrated", one_mode: bool = False, lsp: bool = False, g_only: bool = False):
     """Draw one shard of a stored set of one split: light curves and their parameters (module docstring)."""
     from ..amortized.stream import (
         CONTEXT,
@@ -83,8 +83,12 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
     if split not in SPLITS:
         raise ValueError(f"--split {split!r}: one of {sorted(SPLITS)}")
     library = read_epoch_library(ctx.stage_dir(library_stage) / LIBRARY) if library_stage else None
-    prior = TemplatePrior(shape_range=(0.0, 0.0)) if one_mode else TemplatePrior()
-    config = challenge_config(n_stars, library=library, split=split, prior=prior, preset=preset)
+    if one_mode and lsp:
+        raise ValueError("--lsp draws the whole template with its LSP, not the one-mode slice")
+    prior = TemplatePrior(shape_range=(0.0, 0.0)) if one_mode else TemplatePrior(lsp=lsp)
+    from ..amortized.stream import G_ONLY
+    config = challenge_config(n_stars, library=library, split=split, prior=prior, preset=preset,
+                              overrides=G_ONLY if g_only else None)
     challenge = draw_challenge(config, stream_rng(seed, split, ctx.index))
 
     new_id = {int(s): ID_BASE + ctx.index * n_stars + j for j, s in enumerate(challenge.sources["source_id"])}

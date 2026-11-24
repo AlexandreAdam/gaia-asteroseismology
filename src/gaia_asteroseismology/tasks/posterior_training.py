@@ -19,7 +19,8 @@
   measured: its share of the training time says whether the workers keep up (the smoke run sizes the CPUs from it).
   ``export-head --model-dir D --step N``: the checkpoint at step N of the training in D as a portable head file, while
   the training goes on, and with ``--sigma-rels`` the post-hoc averages of those widths at step N.
-  The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``; post-hoc
+  The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``, and its long
+  secondary period too with ``--lsp`` (T1.13), on the G band alone with ``--g-only``; post-hoc
   averages tracked unless ``--no-posthoc``. When the run reaches its steps, the averaged model is exported as ``model_<i>.eqx`` (``checkpoints.export_model``).
 
 Symbols
@@ -97,30 +98,37 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
                     domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0,
-                    model_stage: str = "", partial_ok: bool = False):
+                    model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
     ``partial_ok`` ends a stage whose time budget ran out successfully, its checkpoint saved, so that the next stage
-    (``model_stage`` set to this one) starts after it and continues."""
+    (``model_stage`` set to this one) starts after it and continues. ``lsp`` (with ``template``): every training star
+    carries a long secondary period drawn from its prior, and the head infers its three parameters too (T1.13's one
+    model; ``TemplatePrior(lsp=True)``, ``parameters.TEMPLATE_LSP``). ``g_only`` (with ``lsp``): the stars have G rows only
+    and the head infers no band ratios (``TEMPLATE_G_LSP``), as the G-only likelihood it proposes for."""
     import jax
 
     from ..amortized import checkpoints as ck
     from ..amortized.benchmarks import matched
     from ..amortized.encoder import EncoderConfig
     from ..amortized.loader import TrainingLoader
-    from ..amortized.parameters import ONE_MODE
+    from ..amortized.parameters import ONE_MODE, TEMPLATE, TEMPLATE_G_LSP, TEMPLATE_LSP
     from ..amortized.posterior import build_posterior
     from ..amortized.score import HeadConfig
-    from ..amortized.stream import PARAMS
+    from ..amortized.stream import G_ONLY
     from ..amortized.trainer import Training, fit
     from ..simulation.template_prior import TemplatePrior
 
     root = ctx.output_root.parent / source_run if source_run else ctx.output_root
     library = root / library_stage / LIBRARY
     shards = sorted((root / validation_stage).glob("shard_*")) if validation_stage else []
-    prior = TemplatePrior() if template else TemplatePrior(shape_range=(0.0, 0.0))
-    names = PARAMS if template else ONE_MODE
+    if lsp and not template:
+        raise ValueError("--lsp needs --template: the LSP is trained with the whole template")
+    prior = TemplatePrior(lsp=lsp) if template else TemplatePrior(shape_range=(0.0, 0.0))
+    if g_only and not lsp:
+        raise ValueError("--g-only is built for the LSP head (--template --lsp)")
+    names = ((TEMPLATE_G_LSP if g_only else TEMPLATE_LSP) if lsp else TEMPLATE) if template else ONE_MODE
     encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
                             inputs=encoder_inputs, skip=skip)
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
@@ -162,14 +170,15 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         tmp.replace(record)
 
     script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
-                     "template": template, "sigma_zero": sigma_zero, "preset": preset,
+                     "template": template, "lsp": lsp, "g_only": g_only, "sigma_zero": sigma_zero, "preset": preset,
                      "encoder_inputs": encoder_inputs, "skip": skip, "domain": domain}
     selection = None
     if domain:
         from ..amortized.domain import DOMAINS
         selection = DOMAINS[domain]
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
-                        n_workers=n_workers, prior=prior, preset=preset, domain=selection) as loader:
+                        n_workers=n_workers, prior=prior, preset=preset, domain=selection,
+                        overrides=G_ONLY if g_only else None) as loader:
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)

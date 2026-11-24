@@ -348,7 +348,9 @@ class ConstantSignal:
 
 @dataclass(frozen=True)
 class NestedTemplateSignal(_GaussianProcess):
-    """The nested template (module docstring): total rms A, central mode (ν_c, Γ), shape s, Δν factor c."""
+    """The nested template (module docstring): total rms A, central mode (ν_c, Γ), shape s, Δν factor c; with
+    ``lsp_sigma`` > 0, plus a long secondary period, one SHO term of rms σ_L, natural period P_L and quality Q_L, not
+    scaled by A and seen in every band at the template's band ratios (T1.13; the model's ``NestedTemplateLSP``)."""
 
     amplitude: float
     frequency: float
@@ -356,12 +358,18 @@ class NestedTemplateSignal(_GaussianProcess):
     shape: float
     dnu_factor: float = 1.0
     band_ratio: tuple = PULSATION_BAND_RATIO
+    lsp_sigma: float = 0.0
+    lsp_period: float = 1000.0
+    lsp_quality: float = 5.0
     variability_class: str = field(default="nested_template", init=False)
 
     def __post_init__(self):
         object.__setattr__(self, "band_ratio", _check_ratio(self.band_ratio))
-        for name in ("amplitude", "frequency", "linewidth", "shape", "dnu_factor"):
+        for name in ("amplitude", "frequency", "linewidth", "shape", "dnu_factor", "lsp_sigma", "lsp_period",
+                     "lsp_quality"):
             object.__setattr__(self, name, float(getattr(self, name)))
+        if not (self.lsp_sigma >= 0 and self.lsp_period > 0 and self.lsp_quality > 0):
+            raise ValueError(f"need σ_L ≥ 0, P_L > 0, Q_L > 0; got {self}")
         if not (self.amplitude >= 0 and self.linewidth > 0 and self.frequency >= self.linewidth / 2
                 and 0 <= self.shape <= 1 and self.dnu_factor > 0):
             raise ValueError(f"need A ≥ 0, Γ > 0, ν_c ≥ Γ/2, 0 ≤ s ≤ 1, c > 0; got {self}")
@@ -373,6 +381,8 @@ class NestedTemplateSignal(_GaussianProcess):
         sig, nu0, q = nested_template_modes(self.frequency, self.linewidth, self.amplitude, self.shape,
                                             self.dnu_factor)
         kept = tuple(SHOMode(s, 1.0 / f, qq) for s, f, qq in zip(sig, nu0, q, strict=True) if s > 0)
+        if self.lsp_sigma > 0:
+            kept = kept + (SHOMode(self.lsp_sigma, self.lsp_period, self.lsp_quality),)
         return kept or (SHOMode(0.0, 1.0 / self.frequency, self.frequency / self.linewidth),)
 
     @property
@@ -381,11 +391,14 @@ class NestedTemplateSignal(_GaussianProcess):
 
     @property
     def params(self):
-        return dict(amplitude=self.amplitude, frequency=self.frequency, linewidth=self.linewidth,
-                    shape=self.shape, dnu_factor=self.dnu_factor)
+        out = dict(amplitude=self.amplitude, frequency=self.frequency, linewidth=self.linewidth,
+                   shape=self.shape, dnu_factor=self.dnu_factor)
+        if self.lsp_sigma > 0:
+            out.update(lsp_sigma=self.lsp_sigma, lsp_period=self.lsp_period, lsp_quality=self.lsp_quality)
+        return out
 
     def draw(self, t, band, rng) -> np.ndarray:
-        if self.amplitude == 0:
+        if self.amplitude == 0 and self.lsp_sigma == 0:
             return np.zeros(np.shape(t), float)
         return _scale(_draw_gp(self, t, rng), band, self.band_ratio)
 
@@ -396,4 +409,6 @@ class NestedTemplateSignal(_GaussianProcess):
                           dnu=self.dnu_factor * large_separation(self.frequency), amplitude=central.sigma,
                           mode=central),
                 "nested_template_total_rms": self.amplitude, "nested_template_shape": self.shape,
-                "nested_template_dnu_factor": self.dnu_factor}
+                "nested_template_dnu_factor": self.dnu_factor,
+                **({"lsp_sigma": self.lsp_sigma, "lsp_period": self.lsp_period, "lsp_quality": self.lsp_quality}
+                   if self.lsp_sigma > 0 else {})}

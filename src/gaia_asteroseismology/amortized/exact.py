@@ -10,7 +10,8 @@ per-star pilot of the triage, A22). ``check`` does it for a batch of stars: N dr
 exact likelihood and the prior, and per star the weights, ε and k̂.
 
 **The likelihood** p(x | θ, r) is the pipeline's own (``star_inference``, the model book Chapter B4): the nested template's
-kernel at (ν_c, Γ, s, c) with total rms A (``signal_models.NestedTemplate``), seen in G, BP and RP at the star's own band
+kernel at (ν_c, Γ, s, c) with total rms A (``signal_models.NestedTemplate``), plus the LSP's SHO term at (σ_L, ν_L, Q_L)
+when the head infers it (``NestedTemplateLSP``, T1.13), seen in G, BP and RP at the star's own band
 ratios (1, r_BP, r_RP); every object-level nuisance integrated out exactly (band and field-of-view offsets, blend
 harmonics: the star's columns X, Woodbury); the instrument as inputs (error scale, jitter, the outlier mixture, by
 leave-one-out EM, the one approximation of the likelihood). Under the ``calibrated`` preset the rows of the bad epochs
@@ -21,7 +22,8 @@ misspecification against noise of 10⁻³. Many stars are evaluated in one compi
 **The prior** is the training prior: e^{−|φ|⁴} in the head's coordinates of A (truncated at its cap), ν_c, Q and the
 orders between modes n (``TemplatePrior.coordinates``; A28, A30), times their Jacobian to (A, ν_c, Γ, c), and for the
 whole template s uniform (``edges="box"``: log-uniform A, P and Q on their ranges); the band ratios'
-prior is each star's own, ln r_b ~ N(ln r_b^law(T_eff), s_r²). Its density is in the physical parameters (θ, r), as
+prior is each star's own, ln r_b ~ N(ln r_b^law(T_eff), s_r²); the LSP's, e^{−|φ|⁴} in its coordinates (σ_L truncated
+at its cap; ``TemplatePrior(lsp=True)``). Its density is in the physical parameters (θ, r), as
 ``PosteriorModel.log_prob`` returns q, so the weights need no Jacobian. Outside the prior's support it is −∞.
 
 Symbols
@@ -29,8 +31,8 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``theta``           θ           (A, ν_c, Γ, s, c, r_BP, r_RP) per draw (``stream.PARAMS`` order), (K, N, 7)
-``names``           —           the inferred parameters (``parameters.ONE_MODE`` or ``TEMPLATE``)
+``theta``           θ           (A, ν_c, Γ, s, c, r_BP, r_RP, σ_L, ν_L, Q_L) per draw (``stream.PARAMS``), (K, N, 10)
+``names``           —           the inferred parameters (``parameters.ONE_MODE``, ``TEMPLATE`` or ``TEMPLATE_LSP``)
 ``chunk``           —           draws evaluated together per star (``lax.map``)
 ``log_w``           log w       the importance log weights
 ==================  ==========  ===============================================================
@@ -50,21 +52,23 @@ from scipy.special import gammainc
 from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior
 from ..star_inference.batched_evidence import batch_shapes, pack, stack
 from ..star_inference.multiband import MultibandSolver
-from ..star_inference.signal_models import NestedTemplate
+from ..star_inference.signal_models import NestedTemplate, sho_term
 from ..star_inference.star_likelihood import fit_arrays
 from ..stars.band_ratios import DEFAULT_SCATTER
-from .parameters import RATIOS, ParameterSpace, ln_ratio_law
-from .stream import PARAMS
+from .parameters import LSP, RATIOS, ParameterSpace, ln_ratio_law
+from .stream import LSP_ABSENT, PARAMS
 
 OUTLIER_DOF = 1.0          # the reference likelihood's outlier component: a Cauchy (lab notebook A29, study 35)
 MODEL = NestedTemplate()
 _I = {n: i for i, n in enumerate(PARAMS)}
 
 
-def _loglike_one(a, theta, noise, outliers):
-    """log p(y | θ, r) of one packed star at one draw θ (7,)."""
+def _loglike_one(a, theta, noise, outliers, lsp: bool = False):
+    """log p(y | θ, r) of one packed star at one draw θ (len(PARAMS),); with ``lsp``, the LSP's term in the kernel."""
     kernel = MODEL.kernel((theta[_I["frequency"]], theta[_I["linewidth"]], theta[_I["shape"]],
                            theta[_I["dnu_factor"]]), theta[_I["amplitude"]])
+    if lsp:
+        kernel = kernel + sho_term(theta[_I["lsp_sigma"]], theta[_I["lsp_frequency"]], theta[_I["lsp_quality"]])
     ratio = jnp.stack([jnp.ones_like(theta[0]), theta[_I["ratio_bp"]], theta[_I["ratio_rp"]]])
 
     def make(var):
@@ -75,33 +79,33 @@ def _loglike_one(a, theta, noise, outliers):
                       outliers=outliers, mask=a.row_mask, out_dof=a.out_dof).log_likelihood
 
 
-def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16):
-    """log p(x_k | θ_kn, r_kn) for every star k (``StarData``) and each of its draws θ (K, N, 7) (module docstring);
-    the stars share a noise model. Returns (K, N)."""
+def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16, lsp: bool = False):
+    """log p(x_k | θ_kn, r_kn) for every star k (``StarData``) and each of its draws θ (K, N, len(PARAMS)) (module
+    docstring), with the LSP's term if ``lsp``; the stars share a noise model. Returns (K, N)."""
     theta = np.asarray(theta, float)
     if theta.shape[0] != len(stars) or theta.shape[-1] != len(PARAMS):
         raise ValueError(f"theta must be (stars, draws, {len(PARAMS)}), got {theta.shape}")
     n_pad, m_pad, p_pad = batch_shapes(stars, quantum)
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
-    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]))
+    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]), lsp)
     return np.asarray(compiled(arrays, jnp.asarray(theta)))
 
 
 _COMPILED: dict = {}
 
 
-def _compiled(noise, outliers: bool, batch: int):
+def _compiled(noise, outliers: bool, batch: int, lsp: bool = False):
     """The batched likelihood, compiled once per noise model, outlier switch and batch (then per input shape by JAX):
     a sampler calling ``log_likelihood`` thousands of times must not recompile it each time. The noise model holds
     arrays, so the cache is keyed by its identity, and keeps it alive so that the identity is not reused."""
-    key = (id(noise), outliers, batch)
+    key = (id(noise), outliers, batch, lsp)
     if key not in _COMPILED:
         if len(_COMPILED) > 32:
             _COMPILED.clear()
 
         def one_star(a, th):
-            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers), th, batch_size=batch)
+            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers, lsp), th, batch_size=batch)
 
         _COMPILED[key] = (noise, jax.jit(jax.vmap(one_star)))
     return _COMPILED[key][1]
@@ -120,11 +124,11 @@ def _log_z(upper: float) -> float:
 
 
 def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scatter: float = DEFAULT_SCATTER):
-    """log π(θ) π(r | T_eff) of the inferred parameters ``names`` at θ (…, 7), each star's T_eff broadcast against θ's
-    leading axes (module docstring); −∞ outside the support."""
+    """log π(θ) π(r | T_eff) of the inferred parameters ``names`` at θ (…, len(PARAMS)), each star's T_eff broadcast
+    against θ's leading axes (module docstring); −∞ outside the support."""
     prior = prior or TemplatePrior()
     theta = jnp.asarray(theta, float)
-    th = {n: theta[..., i] for i, n in enumerate(PARAMS)}
+    th = {n: theta[..., i] for i, n in enumerate(PARAMS[: theta.shape[-1]])}
     out = jnp.zeros(theta.shape[:-1])
     inside = jnp.ones(theta.shape[:-1], bool)
     soft = tuple(n for n in SOFT if n in names)
@@ -163,6 +167,19 @@ def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scat
         s_lo, s_hi = prior.shape_range
         out = out - np.log(s_hi - s_lo)
         inside &= (th["shape"] >= s_lo) & (th["shape"] <= s_hi)
+    lsp = tuple(n for n in LSP if n in names)
+    if lsp:
+        # the LSP's e^{−|φ|⁴} in its coordinates, σ_L truncated at its cap (TemplatePrior(lsp=True))
+        if not prior.lsp:
+            raise ValueError("the LSP's prior needs a TemplatePrior(lsp=True)")
+        co = prior.coordinates()
+        space = ParameterSpace(lsp, tuple(co[n][0] for n in lsp), tuple(co[n][1] for n in lsp))
+        phi = space.forward(theta)
+        log_z = np.array([_log_z(prior.lsp_sigma_upper()) if n == "lsp_sigma" else _log_z(np.inf) for n in lsp])
+        out = out + jnp.sum(-jnp.abs(phi) ** ORDERS_EXPONENT - log_z, -1) + space.log_jacobian(theta)
+        inside &= jnp.all(jnp.isfinite(phi), -1)
+        if "lsp_sigma" in lsp:
+            inside &= th["lsp_sigma"] <= prior.lsp_sigma_cap
     if any(n in names for n in RATIOS):
         law = ln_ratio_law(jnp.asarray(teff, float))
         for n in RATIOS:
@@ -173,9 +190,10 @@ def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scat
 
 
 def assemble(draws: dict, fixed: dict | None = None):
-    """θ (…, 7) from the head's draws by name (``PosteriorModel.sample``), the parameters it does not infer set from
-    ``fixed`` (the one-mode slice: s = 0, c = 1, which its kernel ignores)."""
-    fixed = {"shape": 0.0, "dnu_factor": 1.0, **(fixed or {})}
+    """θ (…, len(PARAMS)) from the head's draws by name (``PosteriorModel.sample``), the parameters it does not infer
+    set from ``fixed`` (the one-mode slice: s = 0, c = 1, which its kernel ignores; no LSP: ``LSP_ABSENT``; a G-only
+    head's ratios at 1, which G rows never read)."""
+    fixed = {"shape": 0.0, "dnu_factor": 1.0, "ratio_bp": 1.0, "ratio_rp": 1.0, **LSP_ABSENT, **(fixed or {})}
     shape = np.shape(next(iter(draws.values())))
     return np.stack([np.asarray(draws[n], float) if n in draws else np.broadcast_to(np.asarray(fixed[n], float), shape)
                      for n in PARAMS], -1)
@@ -202,7 +220,7 @@ def check(model, tokens, stars, key, n_draws: int = 256, steps: int = 128, metho
     log_q = np.asarray(model.log_prob(batch, theta, steps=steps, method=method))
     teff = np.asarray(teff_of(batch))[:, None]
     lp = np.asarray(log_prior(theta, teff, model.space.names, prior))
-    ll = log_likelihood(stars, theta, chunk=chunk)
+    ll = log_likelihood(stars, theta, chunk=chunk, lsp=any(n in LSP for n in model.space.names))
     lw = importance_log_weights(ll, lp, log_q)
     return {"log_w": lw, "efficiency": np.array([efficiency(row) for row in lw]),
             "k_hat": np.array([psis(row)[1] for row in lw]), "theta": theta}

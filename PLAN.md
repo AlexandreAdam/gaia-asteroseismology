@@ -760,6 +760,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     the evidence ratio on stars without an LSP, the separability error and the quadrature's ESS, the recovered LSP;
     60 A100 tasks of ≤ 1 h. A tiny local run: strong LSP, A off by 63 σ, B by 0.3 σ, ln Z_B/Z_A = 108; no LSP, B as A and
     losing by 0.8.
+    **Study 56's result (2026-11-24, A45 "The model on simulated stars"):** without an LSP the model costs nothing
+    (σ ratio 1.00, every star's evidence against an LSP); of 12 stars biased > 3 σ by a strong LSP, 6 fixed (< 2 σ) and 6
+    missed: the LSP is integrated at the template's best cell, where the template has already bent to the LSP (low ν_max),
+    so it finds none. The one model stands; the shortcut's reference cell does not (open: A16 "Finding the LSP before the
+    template bends to it"; the several-cells reference proposed). Also: its separability check over 0.1 nat in 33 of 60
+    runs, the quadrature 4.5 minutes not 10 s, 56 of 60 grids time-capped.
+    - [ ] (f) the LSP found from a reference the template cannot have bent (A16), rerun on study 56's stars.
     **The LSP science** (after the nuisance; in the first paper if the signal is clear): whether the population's LSP
     amplitudes and timescales against L, T_eff and ν_max separate the hypotheses (binarity with a dusty companion,
     spots, oscillatory convective or non-radial modes), though single stars' periods stay unresolved.
@@ -831,6 +838,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       averaging width swept (σ_rel 0.02–0.15, your request), and a later version on the final head; the arms on study 55's stars and references,
       each along its knob (K = 256–16 384; C = 300–3000), are **study 59** (`method-arms-v0`, after study 58; 60 A100
       tasks ≤ 1 h): calibration of δ/se, the random part at 10⁶ stars, the −½ se² bias, the cost, the Pareto curves.
+      **The v1 head, study 62 (`template-head-lsp-gband-v0`, built 2026-11-24, to submit):** study 58's head has no LSP (its
+      training stars carry none; designed before the one-model decision) and reads G, BP and RP while the likelihood is G
+      only (your calls 2026-11-24: build v1; G only). v1 trains on the template plus an LSP in every star, G rows only,
+      inferring (A, ν_c, Γ, s, c, σ_L, ν_L, Q_L) (`TemplatePrior(lsp=True)`, `train-posterior --template --lsp
+      --g-only`, `parameters.TEMPLATE_G_LSP`; the exact likelihood and prior with the LSP); θ now has 10 columns, stored
+      sets without them read as no LSP, and v0's path is unchanged. 4 × 10⁶ steps in two chained 48 h A100 jobs (96
+      GPU-hours worst case). v0 runs on until its 10⁶ export for study 59 (whose stars have no LSP).
     - [ ] (d) **The propagated bias**: δ_i(Λ) and its gradient per star and arm, ΔΛ/σ_Λ at N = 10⁶ (systematic and random
       parts); a worst-case bound across the reference stars rather than an average.
     - [ ] (e) **End to end**: T1.8's fit on whole simulated surveys per arm: the bias and coverage of Λ directly.
@@ -1141,6 +1155,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.17: metallicity gets its own critical task: its source (GSP-Spec, GSP-Phot, XP, DR4's), validated against APOGEE below 4000 K; an error model with a catalogue offset; its error carried into the thermometer as a 3 × 3 covariance of (ℓ, τ, [Fe/H]) and into the population fit as a latent with the offset | Your call: [Fe/H] sets the mass at fixed L and T_eff and may enter the relations; taking it as exact, or from an unvalidated catalogue, would bias the exponents |
 | 2026-11-24 | The error scale s leaves the likelihood: v = σ² + j(Ω, G)², the jitter absorbing what s carried; s is fitted on the quiet stars only as a check (T1.16) | Your call: at T1's G the floor dominates and a scale is nearly degenerate with a jitter free in G; DR4's epoch errors may be noisy themselves; a Student-t is either the outlier mixture's job (per epoch) or the relative excess's (per star) |
 | 2026-11-24 | The calibration drift is fitted on DR4's quiet stars (G, 30-day bins), a step of T1.16's fit, not assumed zero (M10.4h's open choice) | Your call: nothing estimated it; the quiet stars' residuals give it directly, where a giant's red noise is degenerate with a slow drift; without it the jitter absorbs the drift |
+| 2026-11-24 | T1's head is trained on the template plus an LSP in every star, on the G band alone (study 62); BP and RP join only when the whole chain (likelihood, jitter, drift, references) moves to three bands, if a Fisher measurement shows the gain | Your call: v0 had no LSP, and a head reading three bands is narrower than the G-only likelihood it proposes for, a poor importance-sampling proposal |
 
 ## Done log
 
@@ -1357,6 +1372,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.15 (c)–(d): study 55's analysis ready (`validation.method_error`: each arm's error gradient in the density's centre, the exponents' shared gradient weighted by T1's S/N strata against study 54's tolerance, the worst star per stratum, the cost; the exact information against the Fisher estimate; figure ba01, the first Pareto points), tested on synthetic terms; the shared figure helper now imports SciencePlots itself | (this commit) |
 | 2026-11-23 | T1.13: the LSP branch built: `NestedTemplateLSP` (the template plus an LSP's SHO term), the cell evaluator with an LSP held fixed and `at_lsp` (a cell at many LSPs), `lsp_marginal` (the LSP's parameters integrated once per star by a defensive mixture, ~256 points: log K, the posterior mean, the stored posterior; the separability checked at the top cells, weighted by likelihood), `grid-refine --lsp-branch` and `--inject-lsp`; model book B2 and A45. Holding the LSP's parameters fixed changes σ(ν_max) by < 0.6 % | (this commit) |
 | 2026-11-24 | T1.16 (a)–(f): the error scale removed from `InstrumentModel` and the books (A46, "No error scale"); `star_inference.instrument_fit` (the quiet sample, the per-star mixture likelihood, j₀ and ε per (G, colour) bin, the sky factor per level-4 pixel by alternation, `InstrumentFit`, the s check) and the task `instrument-fit`; a simulation test recovers j₀ to 3 %, η to 0.04 and ε. T1.16 (j): the drift d(t) fitted in the same alternation (`TimeDrift`), recovered within its errors | (this commit) |
+| 2026-11-24 | T1.13: study 56's results (`lsp-branch-v0`; A45): the one model costs nothing without an LSP; a strong LSP fixed in 6 of 12 stars, missed in 6 at the template-bent reference cell; open question A16; figures av03, av04, numbers lsb… | (this commit) |
+| 2026-11-24 | T1.13, T1.15 (c): the v1 head built (study 62, `template-head-lsp-gband-v0`): the LSP in the simulator's template, its soft prior, θ's three LSP columns through the stream and stored sets, the head's coordinates, the exact likelihood and prior; a G-only stream; v0's path unchanged; tested end to end on a tiny run | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

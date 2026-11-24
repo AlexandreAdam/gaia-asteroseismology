@@ -1,4 +1,5 @@
-"""The training prior of the nested template: broad draws of θ = (A, ν_c, Γ, s, c) (lab notebook A18; M10.1a).
+"""The training prior of the nested template: broad draws of θ = (A, ν_c, Γ, s, c), and with ``lsp`` of a long
+secondary period's (σ_L, ν_L, Q_L) (lab notebook A18, A45; M10.1a, T1.13).
 
 The amortized design trains its networks on simulations drawn from a prior that must *contain* every population
 fitted later, not resemble one (A18, "The prior: three distributions"). This module is that prior for the signal
@@ -18,6 +19,16 @@ shoulder is cut at A_cap (``amplitude_cap``), where no star of T1's domain reach
 physical one. m and h are the centre and half-width of each core in its coordinate (``coordinates``): the head's
 coordinates are these (``amortized.parameters``), so the prior is e^{−|φ|⁴} in them. ``edges="box"`` keeps the earlier
 prior, log-uniform A, P and Q on their ranges, for the studies that used it.
+
+**The LSP** (``lsp=True``; T1.13's one model, the template plus an LSP in every star): an SHO term of rms σ_L, natural
+frequency ν_L = 1/P_L and quality Q_L, drawn in the same way, e^{−|φ|⁴} in
+
+    φ_σ = (log₁₀ σ_L − m_σ)/h_σ,   φ_L = (log₁₀ ν_L − m_L)/h_L,   φ_QL = (log₁₀(Q_L − ½) − m_QL)/h_QL,
+
+their cores the interim prior's box (``star_inference.lsp_marginal.LSPPrior``: σ_L 10⁻⁴–0.5, reaching far below the
+noise so that a star without an LSP is the corner of small σ_L; P_L 300–2000 d; Q_L 1–30), with soft shoulders rather
+than walls (A28); σ_L's shoulder cut at ``lsp_sigma_cap`` as A's is, and Q_L in the template's coordinate of Q, its
+limit ½ at −∞. Off by default: the template alone, as every head before T1.13's was trained.
 
 No scaling relation is in this prior: n does not follow Δν_SR or any law, so every Δν law the population may fit, the
 one measured with *Kepler* included, lies inside it (A30, "the training prior covers every population").
@@ -48,6 +59,11 @@ code                math        meaning
 ``Q_CORE_OFFSET``   —           Q − ½ at φ_Q = −1 when the range starts at the limit
 ``n``               n           orders between modes, ν_c/Δν
 ``shape_range``     s_lo, s_hi  range of s
+``lsp``             —           draw a long secondary period too
+``lsp_sigma_range``  —          the core of σ_L [relative flux]
+``lsp_period_range``  —         the core of P_L = 1/ν_L [d]
+``lsp_q_range``     —           the core of Q_L
+``lsp_sigma_cap``   —           σ_L's shoulder cut [relative flux]
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B7, "The training data", and Chapter B2, "One family: the
@@ -64,6 +80,7 @@ from ..stars.solar_like import large_separation
 from .waveforms import NestedTemplateSignal
 
 PARAMETERS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor")
+LSP_PARAMETERS = ("lsp_sigma", "lsp_period", "lsp_quality")
 ORDERS_EXPONENT = 4.0           # the super-Gaussian's p (A28)
 PHI_MAX = 2.2
 Q_LIMIT = 0.5                   # the quality factor's physical limit, at φ_Q = −∞
@@ -112,6 +129,11 @@ class TemplatePrior:
     shape_range: tuple = (0.0, 1.0)
     amplitude_cap: float = 0.5
     edges: str = "soft"
+    lsp: bool = False
+    lsp_sigma_range: tuple = (1e-4, 0.5)
+    lsp_period_range: tuple = (300.0, 2000.0)
+    lsp_q_range: tuple = (1.0, 30.0)
+    lsp_sigma_cap: float = 1.0
 
     def __post_init__(self):
         a, p, q = self.amplitude_range, self.period_range, self.q_range
@@ -119,23 +141,38 @@ class TemplatePrior:
         if not (0 < a[0] < a[1] and 0 < p[0] < p[1] and 0.5 <= q[0] < q[1] and 1 < n[0] < n[1]
                 and 0 <= self.shape_range[0] <= self.shape_range[1] <= 1):
             raise ValueError("need 0 < A_lo < A_hi, 0 < P_lo < P_hi, ½ ≤ Q_lo < Q_hi, 1 < n_lo < n_hi, 0 ≤ s_lo ≤ s_hi ≤ 1")
+        for lo, hi in (self.lsp_sigma_range, self.lsp_period_range, self.lsp_q_range):
+            if not 0 < lo < hi:
+                raise ValueError("the LSP's ranges need 0 < lo < hi")
+        if not (self.lsp_q_range[0] > Q_LIMIT and self.lsp_sigma_cap >= self.lsp_sigma_range[1]):
+            raise ValueError("the LSP's Q above ½; its σ cap at or above its range")
         if self.edges not in EDGES or not self.amplitude_cap >= a[1]:
             raise ValueError(f"edges one of {EDGES}; the amplitude's cap at or above its range")
 
     def coordinates(self) -> dict:
         """(m, h) of each bounded parameter's coordinate (module docstring): the head's (``amortized.parameters``)."""
         p_lo, p_hi = self.period_range
-        return {"amplitude": log_range(*self.amplitude_range), "frequency": log_range(1.0 / p_hi, 1.0 / p_lo),
-                "linewidth": log_range(max(self.q_range[0] - Q_LIMIT, Q_CORE_OFFSET), self.q_range[1] - Q_LIMIT),
-                "dnu_factor": orders_coordinate(self.orders_range)}
+        out = {"amplitude": log_range(*self.amplitude_range), "frequency": log_range(1.0 / p_hi, 1.0 / p_lo),
+               "linewidth": log_range(max(self.q_range[0] - Q_LIMIT, Q_CORE_OFFSET), self.q_range[1] - Q_LIMIT),
+               "dnu_factor": orders_coordinate(self.orders_range)}
+        if self.lsp:                         # the head's names: lsp_frequency is ν_L = 1/P_L
+            l_lo, l_hi = self.lsp_period_range
+            out.update(lsp_sigma=log_range(*self.lsp_sigma_range), lsp_frequency=log_range(1.0 / l_hi, 1.0 / l_lo),
+                       lsp_quality=log_range(self.lsp_q_range[0] - Q_LIMIT, self.lsp_q_range[1] - Q_LIMIT))
+        return out
 
     def amplitude_upper(self) -> float:
         """φ_A at the amplitude's cap."""
         m, h = self.coordinates()["amplitude"]
         return float((np.log10(self.amplitude_cap) - m) / h)
 
+    def lsp_sigma_upper(self) -> float:
+        """φ_σ at σ_L's cap."""
+        m, h = self.coordinates()["lsp_sigma"]
+        return float((np.log10(self.lsp_sigma_cap) - m) / h)
+
     def sample(self, n: int, rng) -> dict:
-        """n draws, as arrays named by ``PARAMETERS``."""
+        """n draws, as arrays named by ``PARAMETERS`` (and ``LSP_PARAMETERS`` with ``lsp``)."""
         def log_uniform(lo, hi):
             return np.exp(rng.uniform(np.log(lo), np.log(hi), n))
 
@@ -153,8 +190,19 @@ class TemplatePrior:
         m, h = co["dnu_factor"]
         orders = 1.0 + 10 ** (m + h * super_gaussian(rng, n))
         dnu_factor = frequency / (orders * large_separation(frequency))
-        return dict(amplitude=amplitude, frequency=frequency, linewidth=frequency / q, shape=shape,
-                    dnu_factor=dnu_factor)
+        out = dict(amplitude=amplitude, frequency=frequency, linewidth=frequency / q, shape=shape,
+                   dnu_factor=dnu_factor)
+        if self.lsp:                         # drawn after the template's, so that its draws are unchanged
+            if self.edges == "box":
+                sig, nu, ql = (log_uniform(*self.lsp_sigma_range), 1.0 / log_uniform(*self.lsp_period_range),
+                               log_uniform(*self.lsp_q_range))
+            else:
+                (ms, hs), (ml, hl), (mq, hq) = (co[k] for k in ("lsp_sigma", "lsp_frequency", "lsp_quality"))
+                sig = 10 ** (ms + hs * super_gaussian_upto(rng, n, self.lsp_sigma_upper()))
+                nu = 10 ** (ml + hl * super_gaussian(rng, n))
+                ql = Q_LIMIT + 10 ** (mq + hq * super_gaussian(rng, n))
+            out.update(lsp_sigma=sig, lsp_period=1.0 / nu, lsp_quality=ql)
+        return out
 
     def draw(self, rng) -> NestedTemplateSignal:
         """One signal from the prior."""

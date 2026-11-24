@@ -94,8 +94,8 @@ def test_drawn_stars_are_tokens_of_valid_parameters(library_path):
     for s in stars:
         assert s.values.shape == (s.n_rows, len(VALUE_FEATURES)) and s.dt[0] >= 0 and s.dt.min() == 0
         assert s.context.shape == (len(CONTEXT),) and s.context[-1] == s.n_rows
-        a, nu, gamma, shape, c, r_bp, r_rp = s.theta
-        assert model.valid((nu, gamma, shape, c)) and 0.5 < r_bp < 3 and 0.3 < r_rp < 2   # the star's own ratios
+        a, nu, gamma, shape, c, r_bp, r_rp, sig_l, _, _ = s.theta
+        assert model.valid((nu, gamma, shape, c)) and 0.5 < r_bp < 3 and 0.3 < r_rp < 2 and sig_l == 0   # its own ratios; no LSP
         assert np.allclose(s.values[:, 2:5].sum(axis=1), 1)  # one band per row
     batch = pack(stars)
     assert batch["dt"].shape[1] % 16 == 0 and batch["mask"].sum() == sum(s.n_rows for s in stars)
