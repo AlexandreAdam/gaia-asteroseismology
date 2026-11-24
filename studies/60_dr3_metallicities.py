@@ -27,6 +27,7 @@ files; outputs on ceph through ``GAIA_SEISMO_ROOT``):
     export GAIA_SEISMO_ROOT=~/ceph/gaia-seismo
     python studies/60_dr3_metallicities.py --check      # five rows: the columns exist
     python studies/60_dr3_metallicities.py --fetch      # the slices -> data/dr3_metallicities/query.npz
+    python studies/60_dr3_metallicities.py --merge      # offline: the cached slices -> query.npz, the missing pixels named
     python studies/60_dr3_metallicities.py --numbers    # (laptop or rusty) coverage on the refined list -> numbers mh…
 """
 from __future__ import annotations
@@ -79,6 +80,33 @@ def fetch() -> dict:
     return out
 
 
+def merge(cache=None, out=None, partial: bool = False) -> dict:
+    """The cached slices into ``query.npz`` without the archive: every slice file (pixel ranges and source_id ranges),
+    duplicates dropped by source_id, checked per level-3 pixel against the cached counts. Refuses while pixels are
+    short (naming them: rerun ``--fetch``, which resumes) unless ``partial`` (``--partial``), which writes
+    ``query_partial.npz`` instead."""
+    cache = OUT / "query_slices" if cache is None else Path(cache)
+    out = OUT if out is None else Path(out)
+    with np.load(cache / "counts.npz") as f:
+        counts = {int(k): int(n) for k, n in zip(f["k"], f["n"])}
+    parts = [dict(np.load(f, allow_pickle=False)) for f in sorted(cache.glob("*.npz")) if f.name != "counts.npz"]
+    if not parts:
+        raise RuntimeError(f"no slice files in {cache}")
+    z = {col: np.concatenate([p[col] for p in parts]) for col in parts[0]}
+    _, first = np.unique(z["source_id"], return_index=True)
+    z = {k: v[first] for k, v in z.items()}
+    got = np.bincount(z["source_id"] // archive.LEVEL3, minlength=archive.N_LEVEL3)
+    short = {k: (int(got[k]), n) for k, n in counts.items() if got[k] != n}
+    print(f"{z['source_id'].size} rows from {len(parts)} slice files; {sum(counts.values())} counted; "
+          f"{len(short)} of {len(counts)} level-3 pixels short", flush=True)
+    for k, (g, n) in list(short.items())[:20]:
+        print(f"  pixel {k}: {g} of {n}", flush=True)
+    if short and not partial:
+        raise RuntimeError("slices missing: rerun --fetch (it resumes from the cache), or --merge --partial")
+    np.savez(out / ("query_partial.npz" if short else "query.npz"), **z)
+    return z
+
+
 def coverage(z: dict, keep: np.ndarray) -> dict:
     """Shares of the refined list with each source's metallicity, and GSP-Spec's with its first flags clean."""
     def share(mask):
@@ -105,7 +133,8 @@ def numbers():
 
 
 if __name__ == "__main__":
-    steps = {"--check": check, "--fetch": fetch, "--numbers": numbers}
+    steps = {"--check": check, "--fetch": fetch, "--merge": lambda: merge(partial="--partial" in sys.argv),
+             "--numbers": numbers}
     args = [a for a in sys.argv[1:] if a in steps]
     if not args:
         print(__doc__)
