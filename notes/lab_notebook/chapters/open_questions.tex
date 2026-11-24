@@ -207,12 +207,43 @@ for it, selection or mixture, and how strict the misspecification budget is.
   inputs.
 \end{enumerate}
 
+\paragraph{(T1b) Long secondary periods and companions (added 2026-11-23).} A quarter to a half of luminous red giants
+show a long secondary period (LSP, 400--1500\,d, about ten times the pulsation period; Wood et al.\ 1999, Soszy\'nski
+2007, to verify), now thought to come from a low-mass companion close to the surface in a dusty cloud (Soszy\'nski et
+al.\ 2021, to verify). T1's template must include an LSP component anyway, or the long-period power biases
+$\nu_{\max}$; stored as a mixture per grid cell (the likelihood without, $L_{\rm off}$, and integrated over the
+LSP's amplitude and timescale, $L_{\rm on}$), it gives each star $P({\rm LSP}\mid\bm d)$ at the population's
+fraction $f$, and the population $f(\ell,\tau,\zeta)$. Questions it opens, from what T1 builds:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Does the LSP period follow the star's density?} A companion near the surface has
+  $P_{\rm orb}\propto\bar\rho^{-1/2}$, and $\Delta\nu\propto\bar\rho^{1/2}$: the companion picture predicts
+  $P_{\rm LSP}\,\Delta\nu\approx$ const (up to the orbit's size in stellar radii), testable star by star with seismic
+  $\Delta\nu$ (or $\nu_{\max}$, through $g$) from the same light curve. Alternatives do not obviously predict it. The
+  most original question.
+\item \textbf{Occurrence against metallicity:} giant planets are much more common around metal-rich stars, brown dwarfs
+  much less so; the slope of $f$ with [M/H] says what the companions are.
+\item \textbf{Occurrence against mass and phase:} with seismic masses, and up the branch and above the tip; if the LSP
+  phase ends (engulfment, the dust dissipating), its fraction measures its duration, T5's counting logic on a phase
+  identified more cleanly.
+\item \textbf{Gaia DR4's epoch radial velocities:} LSP stars vary by a few km\,s$^{-1}$ on the LSP period (Wood et al.\
+  2004, Nicholls et al.\ 2009, to verify); a joint photometric and velocity likelihood with the same latent companion
+  gives its mass function.
+\item \textbf{Dust:} the cloud predicts a mid-infrared excess growing with the LSP's amplitude (Wood \& Nicholls 2009);
+  a WISE cross-match against $P({\rm LSP}\mid\bm d)$.
+\end{itemize}
+\emph{Stars:} T1's domain, extended above the tip as far as the flux model holds. \emph{Regime:} T1's. \emph{Limit:}
+DR4's 5.5\,yr cover one to five LSP cycles: occurrence and amplitude are robust, periods weak per star (best at the
+faint end, or with OGLE/ASAS-SN periods for stars in common). \emph{Domain:} T1's selection, whose injections must
+draw LSPs at the population's $f$ (an LSP raises the rms). \emph{Budget:} moderate for occurrence, strict for the
+period--density test.
+
 \begin{center}\small
 \begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X l}
 \toprule
  & large amplitudes & template needs & domain & budget \\
 \midrule
 T1 scaling relations & cut & dipole modes, LSP & selection & moderate \\
+T1b LSPs and companions & cut & the LSP component as a mixture & selection & moderate--strict \\
 T2 variability along the branch & modelled (or a narrower range) & several modes, LSP & mixture & strict \\
 T3 RGB/AGB below the tip & mostly cut & several modes, precise periods & selection & very strict \\
 T4 mode lifetimes & modelled & a log-flux model & mixture & moderate \\
@@ -248,6 +279,7 @@ and the order follows from it, starting with the goal that needs least that is n
   need/.style={-{Stealth[length=2mm]}, orange!70!black, dashed}]
 \node[built] (B) at (0,-1.9) {built (M10): flux Gaussian process, nested template, amortized head, exact likelihood, instrument};
 \node[goal] (T1) at (0,0) {\textbf{T1} scaling relations\\at high luminosity};
+\node[goal, text width=2.4cm] (T1b) at (3.4,1.2) {\textbf{T1b} LSPs and\\companions};
 \node[goal] (T2r) at (0,1.9) {\textbf{T2}$'$ variability along\\the branch, T1's range};
 \node[goal] (T3) at (-2.7,3.8) {\textbf{T3} RGB and AGB\\below the tip};
 \node[goal] (T4) at (2.7,3.8) {\textbf{T4} mode lifetimes\\along the branch};
@@ -255,15 +287,17 @@ and the order follows from it, starting with the goal that needs least that is n
 \node[goal] (T5) at (0,7.6) {\textbf{T5} TP-AGB lifetimes\\from counts};
 \node[capability] (C1) at (-5.6,0.75) {C1 selection on observables (rms, DR3 classes), simulated};
 \node[capability] (C2) at (-5.6,-0.85) {C2 luminosities (parallaxes, infrared)};
-\node[capability] (C3) at (5.6,0) {C3 misspecification in the domain: dipole modes, LSP};
-\node[capability] (C4) at (5.6,1.9) {C4 classes amortized, false alarms calibrated};
+\node[capability] (C3) at (6.0,-0.3) {C3 misspecification in the domain: dipole modes, LSP};
+\node[capability] (C4) at (6.2,2.4) {C4 classes amortized, false alarms calibrated};
 \node[capability] (C5) at (-7.0,2.8) {C5 multi-mode template (several sequences)};
 \node[capability] (C6) at (-7.0,4.8) {C6 phase layer: RGB/AGB, offset sequences, masses};
 \node[capability] (C7) at (7.0,3.8) {C7 large-amplitude likelihood (log flux or a Mira component)};
 \node[capability] (C8) at (-5.6,8.2) {C8 population synthesis (isochrones, SFH, IMF)};
 \node[capability] (C9) at (5.6,7.6) {C9 dust-aware selection; Magellanic Clouds};
+\node[capability] (C10) at (6.6,1.15) {C10 the LSP mixture stored per star; epoch RVs, WISE};
 \draw[arr] (B) -- (T1);
 \draw[arr] (T1) -- (T2r);
+\draw[arr] (T1) -- (T1b);
 \draw[arr] (T2r) -- (T3);
 \draw[arr] (T2r) -- (T4);
 \draw[arr] (T3) -- (T2);
@@ -278,9 +312,10 @@ and the order follows from it, starting with the goal that needs least that is n
 \draw[need] (C7) -- (T4);
 \draw[need] (C8) -- (T5);
 \draw[need] (C9) -- (T5);
+\draw[need] (C10) -- (T1b);
 \end{tikzpicture}}
 \caption{The goals (blue) and what each needs: the previous goals' pipelines (solid) and new capabilities (orange,
-dashed). Built at the bottom. T2$'$ is T2 restricted to T1's luminosity range and domain; T2 over the whole branch
+dashed). Built at the bottom. T1b, long secondary periods and companions, branches from T1 and reuses its whole pipeline. T2$'$ is T2 restricted to T1's luminosity range and domain; T2 over the whole branch
 needs both the multi-mode template of T3 and the large-amplitude likelihood of T4. Read upwards, it is the order of
 work.}
 \label{fig:a30_ladder}
@@ -292,6 +327,7 @@ work.}
 rank & goal & new capabilities (size) & reuses \\
 \midrule
 1 & T1 scaling relations & C1 selection (M), C2 luminosities (S), C3 misspecification study and the terms it keeps (M) & everything built \\
+1b & T1b LSPs and companions & C10 the LSP mixture per star (S; part of T1's template); optional: a likelihood for Gaia DR4's epoch radial velocities (M), a WISE cross-match (S) & T1's grid, selection and population fit \\
 2 & T2$'$ variability, T1's range & C4 classes and false alarms (M) & T1's head, selection, population fit \\
 3 & T3 RGB and AGB below the tip & C5 multi-mode template (M--L), C6 phase layer in the population model (L) & T2$'$; the flux model stays valid \\
 4 & T4 mode lifetimes & C7 large-amplitude likelihood (L: a second likelihood, simulator, head) & T2$'$ \\
@@ -315,6 +351,17 @@ below it works, and each reuses its pipeline.
 \emph{Why:} every goal needs the ones below it; T1 needs least that is new, keeps the model where it is valid (the flux
 Gaussian process at small amplitude), and has an external zero point (\emph{Kepler} and TESS); misspecification, the
 hard problem at this scale, is then measured inside one domain instead of everywhere at once.
+\end{decision}
+
+\begin{decision}{long secondary periods and companions as an early goal, T1b (2026-11-23, accepted)}
+T1's template includes a long-secondary-period component, stored as a mixture per grid cell ($L_{\rm off}$,
+$L_{\rm on}$), because not modelling it biases the relations. The same storage makes the LSPs a science target of their
+own, accessible from what T1 builds: T1b, ranked right after T1 and before or alongside T2$'$. Its questions: the LSP
+period against the star's density ($P_{\rm LSP}\,\Delta\nu$), the occurrence against metallicity, mass and phase,
+and, with optional additions, Gaia DR4's epoch radial velocities and WISE.
+\emph{Why:} it needs almost nothing new (C10 is small and largely part of T1's template), its occurrence questions are
+robust to DR4's baseline, and the period--density test is one that needs seismic $\Delta\nu$ and an LSP from the
+same star.
 \end{decision}
 
 \paragraph{What it changes now.} The amplitude's upper edge in the training prior (A28) follows from T1's domain: the

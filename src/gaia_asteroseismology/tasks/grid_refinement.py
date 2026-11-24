@@ -87,6 +87,8 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
 
 
 ARMS = {"grid": {}, "cap5k": {"max_cells": 5000}, "settled": {"settle_tol": 0.01, "settle_rounds": 2}}
+# the LSP branch's keys kept by the terms-only summary besides the terms
+LSP_KEEP = ("z", "log_weights", "phi_bar")
 
 
 def select_stratified(i: int, edges, per_stratum: int, n_draw: int = 6000, seed: int = 55):
@@ -158,19 +160,59 @@ def _save(ctx, arrays):
     tmp.replace(ctx.output_dir / f"star_{ctx.index:03d}.npz")
 
 
+def _inject_lsp(star, theta, spec, seed):
+    """The star with an LSP added: an SHO draw of rms ratio × θ's amplitude, period and quality from ``spec``."""
+    import dataclasses
+
+    from ..validation.misspecification import sho_covariance
+    ratio, period, quality = spec
+    sigma = ratio * float(theta[0])
+    K = np.asarray(sho_covariance(star.t, [(sigma, 1.0 / period, quality)]))
+    draw = np.random.default_rng(seed).multivariate_normal(np.zeros(star.t.size), K + 1e-14 * np.eye(star.t.size))
+    return dataclasses.replace(star, y=star.y + draw), {"sigma": sigma, "period": period, "quality": quality}
+
+
+def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one):
+    """T1.13's second branch after the first arm (``grid_refine``'s docstring)."""
+    from ..star_inference import lsp_marginal as lm
+    from ..star_inference.grid_evaluator import CellEvaluator
+    t0 = time.time()
+    order = np.argsort(g_a.log_mass)[::-1]
+    centre = lambda i: ((g_a.x_lo[i] + g_a.x_hi[i]) / 2, (g_a.u_lo[i] + g_a.u_hi[i]) / 2)   # noqa: E731
+    ev_l = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
+    m = lm.marginal(ev_l, centre(order[0]), n_prior=n_points // 2, n_mode=n_points // 2)
+    top = [centre(i) for i in order[1:6]]
+    shifts, below = lm.separability(ev_l, m, top) if top else (np.zeros(0), np.zeros(0))
+    seconds = time.time() - t0
+    g_b = one("lsp", CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), kw)
+    out["lsp/terms"] = out["lsp/terms"] + m.log_k
+    out["lsp/z"], out["lsp/log_weights"], out["lsp/phi_bar"] = m.z, m.log_weights, m.phi_bar
+    log_ratio = float(np.logaddexp.reduce(g_b.log_mass) + m.log_k - np.logaddexp.reduce(g_a.log_mass))
+    rows["lsp"].update({"log_k": m.log_k, "ess": m.ess, "marginal_seconds": seconds,
+                        "separability_error": lm.separability_error(shifts, below),
+                        "log_evidence_ratio": log_ratio, "phi_bar": m.phi_bar.tolist()})
+    print(f"lsp: log Z_B/Z_A {log_ratio:.2f}, period {1 / m.phi_bar[1]:.0f} d, ESS {m.ess:.0f}, separability "
+          f"{rows['lsp']['separability_error']:.3f} nat", flush=True)
+
+
 @task("grid-refine")
 def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, snr_hi: float = 30.0,
                 n_draw: int = 3000, n_q: int = 9, n_s: int = 7, refits: int = 1, max_cells: int = 20_000,
                 grid_minutes: float = 0.0, no_reference: bool = False, reference_cells: int = 200_000,
                 reference_minutes: float = 90.0,
                 offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04",
-                chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55):
+                chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55,
+                lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
     comma-separated), star i is the S/N-stratified selection's (``select_stratified``, ``per_stratum`` a stratum, draws
-    of ``seed``). ``chunk``: the evaluator's batch. Each round is printed, and ``star_<i>.npz`` is written after each
-    run, so that a job stopped by its time limit still shows what it did."""
+    of ``seed``). ``chunk``: the evaluator's batch. ``inject_lsp`` ("ratio,period,quality"): an LSP added to the star's
+    light curve, an SHO draw of rms ratio × the star's amplitude. ``lsp_branch``: T1.13's second branch after the arms
+    (``lsp_marginal``: the LSP's parameters integrated at the first arm's best cell with ``lsp_points`` points, the
+    separability checked at its top cells, the branch's grid refined with the LSP at its posterior mean; its terms carry
+    log K; the evidence ratio Z_B/Z_A and the LSP's posterior points stored). Each round is printed, and
+    ``star_<i>.npz`` is written after each run, so that a job stopped by its time limit still shows what it did."""
     import jax
 
     from ..star_inference import adaptive_grid as ag
@@ -183,6 +225,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                                                       n_draw, seed)
     else:
         snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
+    injected = None
+    if inject_lsp.strip():
+        star, injected = _inject_lsp(star, theta, [float(v) for v in inject_lsp.split(",")], seed + 1000 + number)
     seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
     baseline = float(np.ptp(star.t))
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
@@ -198,8 +243,16 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         runs.append(("reference", {"flat_tol": 0.0, "keep": 25.0, "tol": 0.25, "mass_tol": 1e-4, "resolution": None,
                                    "max_cells": reference_cells, "max_seconds": 60 * reference_minutes}))
     print(f"star {number}: S/N {snr:.2f}, {len(star.y)} rows, device {jax.devices()[0]}", flush=True)
-    for name, kw in runs:
-        ev = CellEvaluator(star, priors, chunk=chunk)
+    grids = {}
+
+    def save():
+        meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
+                "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
+                "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), "stratum": stratum,
+                "injected_lsp": injected, **rows}
+        _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
+
+    def one(name, ev, kw):
         t0 = time.time()
         g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline,
                       progress=lambda h, name=name: print(_progress_line(name, h), flush=True), **kw)
@@ -208,11 +261,19 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         out[f"{name}/terms"] = np.array([ag.integrate(g, lp) for _, _, lp in dens])
         print(f"{name}: done, {g.n_cells} cells, {rows[name]['seconds']:.0f} s, cap {g.hit_cap}, time {g.hit_time}",
               flush=True)
-        meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
-                "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
-                "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), "stratum": stratum,
-                **rows}
-        _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
+        grids[name] = g
+        save()
+        return g
+
+    arm_runs = [(n, kw) for n, kw in runs if n != "reference"]
+    for name, kw in arm_runs:
+        one(name, CellEvaluator(star, priors, chunk=chunk), kw)
+    if lsp_branch and arm_runs:
+        _lsp_branch(star, priors, chunk, grids[arm_runs[0][0]], arm_runs[0][1], lsp_points, dens, out, rows, one)
+        save()
+    for name, kw in runs:
+        if name == "reference":
+            one(name, CellEvaluator(star, priors, chunk=chunk), kw)
     return {"star": number, "snr": snr, **{f"{k}_{q}": v[q] for k, v in rows.items()
                                            for q in ("cells", "seconds", "cap", "representation")}}
 
@@ -236,7 +297,7 @@ def grid_summary(ctx, from_stage: str = "grid", from_count: int = 0, terms_only:
                 if k == "meta":
                     continue
                 v = z[k]
-                if terms_only and k.split("/")[-1] not in ("terms", "coarse"):
+                if terms_only and k.split("/")[-1] not in ("terms", "coarse", *LSP_KEEP):
                     continue
                 if k.startswith("reference/") and k.split("/")[1] not in ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass",
                                                                          "terms", "coarse", "x_edges", "u_edges"):

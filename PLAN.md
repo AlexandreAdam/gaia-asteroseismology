@@ -25,7 +25,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      cell on an A100 and 25–30 thousand evaluations a star (about 1 GPU-hour a star; log Z settled after a fifth of
      them), far above the forecast below; the levers are the batch (study 47), the stopping rule (study 45's reference
      comparison) and the node counts; then the LSP mixture in the evaluator and V1–V2 on simulated stars;
-  3. **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the per-star A₀ prior by region built 2026-11-23,
+  3. **T1.17, metallicity** (added 2026-11-23, critical: source, errors, propagation into the thermometer and the
+     population fit), and **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the per-star A₀ prior by region built 2026-11-23,
      the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; next a rough selection with margins for the
      December 2 star list, then the prior run on it);
   4. **E7** with the grid (throughput, failures).
@@ -832,6 +833,25 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     sky matters), s and j fitted per bin by maximum likelihood over all the bin's stars with the outlier mixture, then
     fixed for the giants as j(G) or j(Ω, G). Checks: the giants' posterior predictive χ² flat (T1.15f); the precision
     needed set by study 53 (how wrong j may be before ν_max and Δν notice). A December 2 checklist step (§5).
+  - [ ] **T1.17 Metallicity: its source, its errors, and their propagation** (**added 2026-11-23, critical**, your call).
+    [Fe/H] enters T1 twice (A31): through the mass (0.36 dex of mass per dex of [Fe/H] at fixed L, T_eff: ignored, it
+    becomes a fake metallicity term or biases the exponents) and as a possible term of the relations; the population
+    fit treats it as latent with each star's measured value and error. Today nothing is decided or built: the
+    thermometer takes [Fe/H] as an input (default solar), no task assigns metallicities, the December list fetched none,
+    and no metallicity error is propagated. Steps:
+    - [ ] (a) **The source.** DR3's candidates: GSP-Spec (RVS; calibrated, G 8–13 in range, but its quality flags drop
+      many cool giants), GSP-Phot (biased for cool giants), XP-based catalogues (e.g. Andrae et al. 2023, ~0.1 dex for
+      giants; their quality below 4000 K is A34's open question); DR4's own on December 2. Validated against APOGEE on
+      the overlap, by T_eff (below 4000 K above all) and [Fe/H].
+    - [ ] (b) **The error model**: each star's error, inflated where the catalogue's are underestimated, and a
+      catalogue-wide offset (from APOGEE) as a nuisance.
+    - [ ] (c) **Into the thermometer**: [Fe/H] and its error into the joint fit (it moves the colour–T_eff relations and
+      MARCS's corrections: tens of K per dex), the output a 3 × 3 covariance of (ℓ, τ, [Fe/H]) instead of (ℓ, τ) with
+      [Fe/H] taken as exact.
+    - [ ] (d) **Into the population fit** (T1.8): [Fe/H] latent with that error and the offset nuisance; the mass from
+      isochrones conditioned on it (A31).
+    - [ ] (e) **DR4**: a row of the register (`design/dr4_assumptions.md`) and a checklist step: DR4's metallicities and
+      their own validation.
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
@@ -1027,6 +1047,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | T1.14: the T1 pipeline becomes one source of truth in the package: the archive client and the star list's selection move out of studies; a `star-grid` task (T1.12's adaptive grid on DR4 files) replaces M5.5's class-evidence pipeline as the main path (kept as a reference; B7 rewritten); a `thermometer` task; one run chaining the stages on simulated DR4 files, tested end to end (E7's rehearsal); T1.8 on its output | Your call, after the audit of 2026-11-23: the pieces are mostly in the package but the chain is not, and the runnable pipeline is an earlier design; results must come from one tested, trusted pipeline, not from experiments scattered in studies |
 | 2026-11-23 | The per-star computation stays open (the adaptive grid is one candidate; none is yet shown both affordable and within a systematic budget): T1.15 chooses it quantitatively; T1.14b defines the per-star stage's interface and the method plugs in. The LSP becomes a mixture (each star with or without an LSP component, the fraction a population parameter) and joins the critical path | Your call: neither the template nor the grid is settled, and the LSPs, common among luminous giants, must be in the per-star step before the DR4 run |
 | 2026-11-23 | T1.15: the per-star computation is chosen by measurement: a budget on the population parameters (ε of their statistical error) turned into each star's tolerance (the part of its error common to all stars below ε √(F̄/N)); arms (the adaptive grid's stopping rules, the network with importance weights, a hybrid) measured against a converged reference on a simulated T1 population, propagated, and confirmed end to end; posterior predictive checks built into the per-star stage, calibrated on injected misspecification (lab notebook A44) | Your call: the method must drive the systematic error below a stated budget at an affordable cost, with misspecification modelled and diagnosed separately from the data |
+| 2026-11-23 | T1.17: metallicity gets its own critical task: its source (GSP-Spec, GSP-Phot, XP, DR4's), validated against APOGEE below 4000 K; an error model with a catalogue offset; its error carried into the thermometer as a 3 × 3 covariance of (ℓ, τ, [Fe/H]) and into the population fit as a latent with the offset | Your call: [Fe/H] sets the mass at fixed L and T_eff and may enter the relations; taking it as exact, or from an unvalidated catalogue, would bias the exponents |
 
 ## Done log
 
@@ -1241,6 +1262,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-23 | Studies 52 and 53's results (A45, A44): an unmodelled LSP biases ν_max by ~0.1 σ when half the oscillation's rms but ~45 σ (median over T1's ν_max, S/N 3) when twice or eight times it, most at low ν_max; modelled, it costs ×1.08–1.47 in σ(ν_max) (at most ~2 for 400 d LSPs): the mixture is needed and cheap. A jitter wrong by a factor of two moves ν_max by ~0.02 σ at S/N 3 (the amplitude more); at S/N 0.3 the point estimate jumps between peaks, so the faint stars' jitter sensitivity is to be measured on integrated terms (T1.15 (b)) | (this commit) |
 | 2026-11-23 | T1.7, T1.14a: study 50's refinement moved into the package (`stars.star_list`: the DR3 zero point, SFD's bound, the cut) with a cluster task (`star-list-refine`) and a run (`december-list-refine-v0`), so the 2 GB query is refined on rusty, where it is | (this commit) |
 | 2026-11-23 | T1.15 (c)–(d): study 55's analysis ready (`validation.method_error`: each arm's error gradient in the density's centre, the exponents' shared gradient weighted by T1's S/N strata against study 54's tolerance, the worst star per stratum, the cost; the exact information against the Fisher estimate; figure ba01, the first Pareto points), tested on synthetic terms; the shared figure helper now imports SciencePlots itself | (this commit) |
+| 2026-11-23 | T1.13: the LSP branch built: `NestedTemplateLSP` (the template plus an LSP's SHO term), the cell evaluator with an LSP held fixed and `at_lsp` (a cell at many LSPs), `lsp_marginal` (the LSP's parameters integrated once per star by a defensive mixture, ~256 points: log K, the posterior mean, the stored posterior; the separability checked at the top cells, weighted by likelihood), `grid-refine --lsp-branch` and `--inject-lsp`; model book B2 and A45. Holding the LSP's parameters fixed changes σ(ν_max) by < 0.6 % | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

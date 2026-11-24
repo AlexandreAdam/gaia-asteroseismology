@@ -40,10 +40,16 @@ data unchanged. Each step names the rows of the register (`design/dr4_assumption
   relations (or a published transformation) before the thermometer runs on DR4 magnitudes; it refuses any system but
   Gaia DR3 (**guarded**, B6, B7). Then the floors: B8.
 
+## 4b. Metallicity
+
+- [ ] **DR4's metallicities** (its XP and RVS parameters) validated against APOGEE, below 4000 K above all, their errors
+  and offset modelled (PLAN T1.17), before the thermometer and the population fit use them: H1, H2.
+
 ## 5. The noise model and the pipeline
 
-- [ ] **Fit the instrument on DR4** (error scale, jitter, outliers, drift: the population's instrument nodes) before the
-  pipeline runs; it refuses real Gaia epochs with the neutral model (**guarded**, F1).
+- [ ] **Fit the instrument on DR4** (error scale, jitter, outliers, drift) before the pipeline runs, s and j on DR4's
+  quiet dwarfs and subgiants by G (and sky) bins (PLAN T1.16); it refuses real Gaia epochs with the neutral model
+  (**guarded**, F1).
 - [ ] **Measure the outlier rate and widths** on DR4 and set them where the simulator's are used: F2.
 - [ ] **The per-transit errors and systematics** for the simulator from DR4: F3; the blend prior's column carried and
   re-checked: F4.

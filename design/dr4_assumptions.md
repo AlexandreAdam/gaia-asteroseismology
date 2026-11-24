@@ -74,6 +74,13 @@ re-check against the **final** data model on release (row A3).
 | F3 | `simulation/photometric_noise.py` l. 27–31; `simulation/star_data.py` l. 49; `self_challenge.py` l. 110–132 | an illustrative σ_G(G), band errors (1, 2, 2), FoV offset 5 × 10⁻⁴, drift 5 × 10⁻⁴, blends 5 % | DR4's epoch errors and systematics | silent training/data mismatch |
 | F4 | `star_inference/object_nuisance.py` l. 116–129; `evidence_pipeline.py` l. 100 | blend prior on DR3's `ipd_gof_harmonic_amplitude` scale, but the column is never carried (`sources_from_gaia` l. 172–185) | DR4's distribution | silent: always the fallback τ₀ |
 
+## H. Metallicity (added 2026-11-23, T1.17)
+
+| # | Where | Now | DR4 | If unchanged |
+|---|---|---|---|---|
+| H1 | `stars/thermometer.py` (`fit_star(feh=0.0)`), no task assigning [Fe/H] | solar by default; no source chosen | DR4's own metallicities, validated (T1.17) | **silent**: T_eff and the mass biased by any metallicity spread |
+| H2 | the (ℓ, τ) covariance | [Fe/H] taken as exact | its error propagated (3 × 3 with [Fe/H]) | **silent**: errors understated, correlations missing |
+
 ## G. Selection and domain
 
 | # | Where | Now | DR4 | If unchanged |

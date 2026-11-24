@@ -12,6 +12,9 @@ parameters are integrated:
 * the **linewidth** Γ = ν_c / Q on ``n_q`` Gauss–Legendre nodes Q_k in log₁₀ Q over ``q_range`` (weights v_k, a uniform
   prior in log Q); nine nodes integrate L(log Q) to 0.02 nat on weak and bright stars, where three erred by 0.5–0.65
   (A40);
+* (T1.13's second branch) an **LSP** held fixed in every cell, ``lsp`` = (σ_L, ν_L, Q_L) at the star's posterior mean
+  (``lsp_marginal``), its marginal over the LSP's parameters a constant per star; ``at_lsp`` gives one cell's
+  likelihood at many LSPs, for that marginal;
 * the **shape** s on ``n_s`` Gauss–Lobatto nodes s_j in [0, 1] (weights w_j, uniform): the nested template's side modes
   and granulation at 0.7 s and 0.5 s of the central mode. Lobatto's nodes include the ends, so s = 0 (a single mode)
   is a node and a star with no side modes is not pushed to two dimensions by the template; seven nodes integrate
@@ -53,10 +56,11 @@ import numpy as np
 from ..stars.solar_like import large_separation
 from .batched_evidence import _loglike, pack, round_up, shape_of
 from .class_evidence import laplace_in_u
-from .signal_models import NestedTemplate
+from .signal_models import NestedTemplate, NestedTemplateLSP
 from .star_likelihood import StarData
 
 MODEL = NestedTemplate()
+MODEL_LSP = NestedTemplateLSP()
 BATCH_LADDER = (256, 1024, 4096, 16384, 65536)
 
 
@@ -92,31 +96,31 @@ _COMPILED: dict = {}
 CHUNK = 16384     # rows of θ a lax.map step: 4.2× faster than 256 on an A100, flat past 4096 (study 47)
 
 
-def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int):
+def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL):
     """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring)."""
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
     if not outliers:
-        return laplace_in_u(lambda u: _loglike(a, MODEL, theta, jnp.exp(u), None, noise, False).log_likelihood,
+        return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False).log_likelihood,
                             mu_u, s_u, newton_steps)
     u_at, out = mu_u, None
     for _ in range(refits + 1):
-        fit = _loglike(a, MODEL, theta, jnp.exp(u_at), None, noise, True)
+        fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True)
         gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
-        out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, MODEL, theta, jnp.exp(u), g, noise, True, k)
+        out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k)
                            .log_likelihood, mu_u, s_u, newton_steps, u0=u_at)
         u_at = jax.lax.stop_gradient(jnp.log(out[1]))
     return out
 
 
-def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int):
-    key = (id(noise), outliers, newton_steps, refits, chunk)
+def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL):
+    key = (id(noise), outliers, newton_steps, refits, chunk, model.name)
     if key not in _COMPILED:
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
         def run(a, theta, mu_u, s_u):
-            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits), theta,
-                               batch_size=chunk)
+            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits, model),
+                               theta, batch_size=chunk)
 
         _COMPILED[key] = (noise, jax.jit(run))
     return _COMPILED[key][1]
@@ -125,8 +129,13 @@ def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int)
 class CellEvaluator:
     """``f(x, u)`` for ``adaptive_grid.refine``: one star's cells, nuisances integrated (module docstring)."""
 
-    def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = CHUNK, quantum: int = 16):
+    def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = CHUNK, quantum: int = 16,
+                 lsp=None, lsp_model: bool = False):
+        """``lsp``: an LSP (σ_L, ν_L, Q_L) held fixed in every cell (T1.13's second branch, at the star's posterior
+        mean, ``lsp_marginal``); ``lsp_model``: the LSP-enabled model without a fixed LSP (for ``at_lsp``)."""
         self.star, self.priors, self.chunk = star, priors, chunk
+        self.lsp = None if lsp is None else np.asarray(lsp, float)
+        self.model = MODEL_LSP if (lsp is not None or lsp_model) else MODEL
         n, m, p = shape_of(star)
         self.arrays = pack(star, round_up(n, quantum), round_up(m, quantum), max(p, 1))
         self.outliers = star.has_outliers
@@ -136,11 +145,13 @@ class CellEvaluator:
         self.n_evaluations = 0
 
     def likelihoods(self, theta: np.ndarray):
-        """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c), (M, 4); the batch padded to the ladder."""
+        """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the
+        ladder."""
         m = theta.shape[0]
         size = next((b for b in BATCH_LADDER if b >= m), round_up(m, BATCH_LADDER[-1]))
         padded = np.concatenate([theta, np.repeat(theta[-1:], size - m, axis=0)]) if size > m else theta
-        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk)
+        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
+                        self.model)
         ll, a_hat, a_sd = run(self.arrays, jnp.asarray(padded), self.priors.mu_u, self.priors.s_u)
         self.n_evaluations += m
         return np.asarray(ll)[:m], np.asarray(a_hat)[:m], np.asarray(a_sd)[:m]
@@ -155,9 +166,29 @@ class CellEvaluator:
         G = NU / self.q[None, None, :]
         C = np.broadcast_to(c[:, None, None], (n, ns, nq))
         theta = np.stack([NU, G, S, C], axis=-1).reshape(-1, 4)
+        if self.model is MODEL_LSP:
+            if self.lsp is None:
+                raise ValueError("an LSP-enabled evaluator needs a fixed lsp for cells (or use at_lsp)")
+            theta = np.concatenate([theta, np.broadcast_to(self.lsp, (theta.shape[0], 3))], axis=1)
         ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in self.likelihoods(theta))
         per_s = np.logaddexp.reduce(ll + self.log_wq[None, None, :], axis=2)            # (n, n_s)
         log_like = np.logaddexp.reduce(per_s + self.log_ws[None, :], axis=1)
         best = np.argmax((ll + self.log_wq[None, None, :] + self.log_ws[None, :, None]).reshape(n, -1), axis=1)
         return {"log_like": log_like, "log_like_s": per_s,
                 "A_hat": a_hat.reshape(n, -1)[np.arange(n), best], "A_sd": a_sd.reshape(n, -1)[np.arange(n), best]}
+
+    def at_lsp(self, x: float, u: float, lsp) -> np.ndarray:
+        """log L of the cell at (x, u) for each LSP of ``lsp`` ((J, 3): σ_L, ν_L, Q_L), the template's nuisances
+        integrated as in a cell (T1.13's marginal, ``lsp_marginal``). Needs ``lsp_model``."""
+        if self.model is not MODEL_LSP:
+            raise ValueError("at_lsp needs an LSP-enabled evaluator (lsp_model=True)")
+        lsp = np.atleast_2d(np.asarray(lsp, float))
+        nu_c = 10 ** float(x)
+        c = nu_c / 10 ** float(u) / large_separation(nu_c)
+        ns, nq, J = self.s.size, self.q.size, lsp.shape[0]
+        base = np.stack(np.broadcast_arrays(nu_c, (nu_c / self.q)[None, :], self.s[:, None], c), axis=-1)  # (ns, nq, 4)
+        theta = np.concatenate([np.broadcast_to(base[None], (J, ns, nq, 4)),
+                                np.broadcast_to(lsp[:, None, None, :], (J, ns, nq, 3))], axis=-1).reshape(-1, 7)
+        ll = self.likelihoods(theta)[0].reshape(J, ns, nq)
+        per_s = np.logaddexp.reduce(ll + self.log_wq[None, None, :], axis=2)
+        return np.logaddexp.reduce(per_s + self.log_ws[None, :], axis=1)

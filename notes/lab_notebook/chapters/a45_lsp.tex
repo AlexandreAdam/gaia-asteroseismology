@@ -104,12 +104,38 @@ range (blue) and the LSPs' (red) shaded.}
 
 \section{How we model it}\label{sec:a45_model}
 In the likelihood a light curve is Gaussian, $y\sim\mathcal N(0,K)$, its covariance the sum of the signal's terms and the
-noise's (Chapter~\ref{ch:a44_budget}). An LSP is one more SHO term, $(\sigma_{\rm LSP},\nu_{\rm LSP},Q_{\rm LSP})$, its three
-parameters nuisances of the star, and the model is a mixture of two branches, the template alone and the template plus the
-LSP term (T1.13), never the LSP alone: stars with LSPs pulsate too (Section~\ref{sec:a45_what}). The fraction of stars with
-an LSP, and how it varies with $L$ and $T_{\rm eff}$, is a population parameter. A stationary SHO cannot follow every LSP
-(eclipse-like, strongly asymmetric shapes, Section~\ref{sec:a45_why}); the posterior predictive checks (A44) are where such
-stars will show.
+noise's (Chapter~\ref{ch:a44_budget}). An LSP is one more SHO term, $\varphi=(\sigma_L,\nu_L,Q_L)$, and the model is a
+mixture of two branches, the template alone (A) and the template plus the LSP term (B), never the LSP alone: stars with
+LSPs pulsate too (Section~\ref{sec:a45_what}). The fraction of stars with an LSP, and how it varies with $L$ and
+$T_{\rm eff}$, is a population parameter.
+
+\paragraph{Integrating the LSP's parameters out, affordably} (built 2026-11-23, \code{star\_inference.lsp\_marginal}).
+Three options were weighed. Integrating $\varphi$ in every cell multiplies a star's cost by the number of points (some
+200): unaffordable. Fitting $\varphi$ once and holding it fixed (a profile) is cheap but ignores $\varphi$'s uncertainty,
+can lean the same way for many stars (a weak LSP's amplitude fitted high), and a Laplace factor for its Occam penalty
+would be wrong for most stars, whose likelihood in $\varphi$ is piled at zero amplitude or flat in period over one to five
+cycles. The adopted route rests on a measurement: with the misspecification engine, holding $\varphi$ fixed changes
+$\sigma(\nu_{\max})$ by under 0.6\,\% against marginalising it, across $\nu_{\max}$, S/N, the LSP's size and period: the
+LSP's parameters are nearly orthogonal to the oscillation's. So branch B's likelihood separates,
+$L_B({\rm cell})\approx L({\rm cell},\bar\varphi)\,K$, with $K$ the integral over $\varphi$ at one reference cell
+relative to its value at $\bar\varphi$, the posterior mean. That integral is done once per star, properly: about 256
+deterministic points from a defensive mixture of the prior (the weak and absent LSPs) and a Gaussian at the mode (the
+strong LSPs, whose narrow peak a prior-wide grid would miss), some ten seconds of an A100. Branch B's grid then runs
+with the LSP held at $\bar\varphi$, at no extra cost a cell, and carries $\log K$, the honest Occam factor.
+
+\paragraph{Checks.} On a simulated star with an LSP of three times its oscillation's rms (800\,d), branch B's evidence
+wins by more than five nats and the LSP's period comes back within 25\,\%; on the same star without an LSP, the
+evidence does not favour one. The separation holds where the likelihood has its weight: $\log K$ changes by 0.01\,nat at
+cells within two nats of the peak, 0.03 at eight, and by a nat only 49 nats below, where the cells weigh nothing; the
+check, run per star at the first branch's top cells, is weighted that way. The definitive test is T1.15 (b)'s reference
+extended with LSP stars, $\varphi$ integrated in every cell, against which this approximation is measured like the grid's
+arms.
+
+\paragraph{The LSP's science is kept.} Marginalising $\varphi$ out of $\nu_{\max}$ discards nothing: the same points are
+each star's posterior over the LSP's period, amplitude and quality (some 4\,kB a star), stored with its evidence ratio
+$Z_B/Z_A$. A population model for the LSPs (their fraction, their period and amplitude against $L$ and $T_{\rm eff}$)
+reads them by reweighting from our prior to its own. A stationary SHO cannot follow every LSP (eclipse-like, strongly
+asymmetric shapes, Section~\ref{sec:a45_why}); the posterior predictive checks (A44) are where such stars will show.
 
 \section{What an LSP does to $\nu_{\max}$ and $\Delta\nu$ (study 52)}\label{sec:a45_effect}
 Exact, with the misspecification engine (\code{validation.misspecification}, A44): for a Gaussian light curve, where a wrong
