@@ -143,17 +143,18 @@ class SlicedQuery:
             return [dict(np.load(path))]
         if want == 0:
             return []
-        if want <= ROW_CAP:                       # fits: retry a failure (a busy archive), split only a short answer
+        if want <= ROW_CAP:                       # fits: retry a failure (a busy archive), then split
             query = self.template.format(lo=lo, hi=hi)
-            for _ in range(2):
-                table = fetch_table(query, 6, self.run, self.wait)
-                if table is not None and len(table) == want:
-                    arrays = as_arrays(table)
-                    np.savez(path, **arrays)
-                    print(f"  source_id range at depth {depth}: {want} rows", flush=True)
-                    return [arrays]
-            if table is None:                     # it fits but the archive keeps failing: no reason to split
-                raise RuntimeError(f"source_id range {lo}–{hi} keeps failing (the archive, not the size)")
+            table = fetch_table(query, 3, self.run, self.wait)
+            if table is not None and len(table) == want:
+                arrays = as_arrays(table)
+                np.savez(path, **arrays)
+                print(f"  source_id range at depth {depth}: {want} rows", flush=True)
+                return [arrays]
+            # a range that fits can still fail every time: a dense pixel's join runs past the archive's time limit
+            # (pixel 465 for study 60, 2026-11-24); quarters are smaller and faster, so split it as a short answer is
+            print(f"  source_id range at depth {depth}: {'failed' if table is None else f'{len(table)} of {want}'}"
+                  ", splitting", flush=True)
         if depth >= 8 or hi - lo < 4:
             raise RuntimeError(f"source_id range {lo}–{hi} keeps failing")
         step = (hi - lo) // 4

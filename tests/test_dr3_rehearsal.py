@@ -165,3 +165,26 @@ def test_no_slice_over_the_row_cap_is_queried(tmp_path, monkeypatch):
     out = archive.SlicedQuery(template, tmp_path, run=fake, wait=0).fetch()
     assert np.array_equal(np.sort(out["source_id"]), ids)
     assert max(fake.asked) <= 40                                  # every query fits under the cap
+
+
+def test_a_range_that_always_fails_is_fetched_in_quarters(tmp_path):
+    """Study 60, 2026-11-24: pixel 465's whole range fit under the row cap but its join failed every time; the fetch
+    stopped. A range that keeps failing is now split, its quarters fetched."""
+    rng = np.random.default_rng(4)
+    ids = np.sort(465 * archive.LEVEL3 + rng.integers(0, archive.LEVEL3, 80, dtype=np.int64))
+
+    class Slow(FakeArchive):
+        def __call__(self, query):
+            from astropy.table import Table
+            lo = int(query.split("g.source_id >= ")[1].split()[0])
+            hi = int(query.split("g.source_id < ")[1].split()[0])
+            sel = self.ids[(self.ids >= lo) & (self.ids < hi)]
+            if "COUNT(*)" in query:
+                return Table({"n": [len(sel)]})
+            if hi - lo > archive.LEVEL3 // 8:                     # too large a range: always times out
+                raise RuntimeError("HTTP 500")
+            return Table({"source_id": sel})
+
+    template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
+    out = archive.SlicedQuery(template, tmp_path, run=Slow(ids), wait=0, pixels=[465]).fetch()
+    assert np.array_equal(np.sort(out["source_id"]), ids)
