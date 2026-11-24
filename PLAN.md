@@ -747,6 +747,12 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     the oscillation's band); their prior from DR3's long-period variables (T1.6's purity part). Steps: the design (lab
     notebook: the component's form, the mixture's place in the per-star term and the population fit, what it costs the
     evaluator); the model book in the same commit as the code; T1.6a's bias with and without it.
+    Built 2026-11-23: the branch in the code (`lsp_marginal`, `grid-refine --lsp-branch`). Next, **study 56**
+    (`lsp-branch-v0`, built 2026-11-23, to submit): study 55's first 15 stars (3 per S/N stratum) under four injected
+    conditions (none; 0.5 ×, 800 d; 2 ×, 400 d; 8 ×, 1500 d), both branches per star: B's ν_max and Δν bias against A's,
+    the evidence ratio on stars without an LSP, the separability error and the quadrature's ESS, the recovered LSP;
+    60 A100 tasks of ≤ 1 h. A tiny local run: strong LSP, A off by 63 σ, B by 0.3 σ, ln Z_B/Z_A = 108; no LSP, B as A and
+    losing by 0.8.
     **The LSP science** (after the nuisance; in the first paper if the signal is clear): whether the population's LSP
     amplitudes and timescales against L, T_eff and ν_max separate the hypotheses (binarity with a dusty companion,
     spots, oscillatory convective or non-radial modes), though single stars' periods stay unresolved.

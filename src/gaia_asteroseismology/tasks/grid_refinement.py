@@ -208,7 +208,8 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
     comma-separated), star i is the S/N-stratified selection's (``select_stratified``, ``per_stratum`` a stratum, draws
     of ``seed``). ``chunk``: the evaluator's batch. ``inject_lsp`` ("ratio,period,quality"): an LSP added to the star's
-    light curve, an SHO draw of rms ratio × the star's amplitude. ``lsp_branch``: T1.13's second branch after the arms
+    light curve, an SHO draw of rms ratio × the star's amplitude; several conditions separated by "/" ("none" for no
+    LSP) run each of ``stars`` under each, index i = condition × len(stars) + slot. ``lsp_branch``: T1.13's second branch after the arms
     (``lsp_marginal``: the LSP's parameters integrated at the first arm's best cell with ``lsp_points`` points, the
     separability checked at its top cells, the branch's grid refined with the LSP at its posterior mean; its terms carry
     log K; the evidence ratio Z_B/Z_A and the LSP's posterior points stored). Each round is printed, and
@@ -218,7 +219,14 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     from ..star_inference import adaptive_grid as ag
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     numbers = [int(s) for s in stars.split(",") if s.strip()]
-    number = numbers[ctx.index] if numbers else ctx.index
+    specs = [c.strip() for c in inject_lsp.split("/")]
+    if len(specs) > 1 and not numbers:
+        raise ValueError("several --inject-lsp conditions need --stars")
+    condition, slot = divmod(ctx.index, len(numbers)) if len(specs) > 1 else (0, ctx.index)
+    if condition >= len(specs):
+        raise ValueError(f"index {ctx.index}: only {len(specs)} conditions of {len(numbers)} stars")
+    spec = "" if specs[condition].lower() in ("", "none") else specs[condition]
+    number = numbers[slot] if numbers else ctx.index
     stratum = None
     if strata.strip():
         snr, theta, star, stratum = select_stratified(number, [float(v) for v in strata.split(",")], per_stratum,
@@ -226,8 +234,8 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     else:
         snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
     injected = None
-    if inject_lsp.strip():
-        star, injected = _inject_lsp(star, theta, [float(v) for v in inject_lsp.split(",")], seed + 1000 + number)
+    if spec:
+        star, injected = _inject_lsp(star, theta, [float(v) for v in spec.split(",")], seed + 1000 + number)
     seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
     baseline = float(np.ptp(star.t))
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
@@ -249,7 +257,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
                 "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
                 "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), "stratum": stratum,
-                "injected_lsp": injected, **rows}
+                "condition": condition, "injected_lsp": injected, **rows}
         _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
 
     def one(name, ev, kw):
