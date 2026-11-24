@@ -13,8 +13,8 @@ is the star's per-CCD relative scatter (for a constant star, the noise; Gaia's m
 over √n). Over non-variable stars (``phot_variable_flag`` not VARIABLE, RUWE < 1.4), the spread of a at fixed G across
 the sky, against its change with G, says whether the jitter needs the sky. Aggregated in the archive, never star by
 star: per level-4 HEALPix pixel (3072, from source_id), per 1-mag G bin (7.5–13.5) and per colour (BP − RP above or
-below 0.85, our giants or not): the count and the sums of log₁₀ a and its square. One query per level-1 pixel
-(48 slices of source_id), each saved as it arrives, so a rerun resumes; ~40 000 rows in all.
+below 0.85, our giants or not): the count and the sums of log₁₀ a and its square. Two queries (one per colour) per
+level-1 pixel (48 slices of source_id), each slice saved as it arrives, so a rerun resumes; ~40 000 rows in all.
 
 Usage (Alexandre, on a rusty login node or the laptop: network, the archive, anonymous):
 
@@ -40,38 +40,48 @@ LEVEL4_DIV = 2**35 * 4**8                 # source_id // this = the level-4 pixe
 G_RANGE = (7.5, 13.5)
 RED = 0.85
 AMP = "LOG10(g.phot_g_mean_flux_error * SQRT(g.phot_g_n_obs) / g.phot_g_mean_flux)"
-QUERY = f"""SELECT FLOOR(g.source_id / {LEVEL4_DIV}) AS hpx4, FLOOR(g.phot_g_mean_mag) AS gbin,
-       CASE WHEN g.bp_rp > {RED} THEN 1 ELSE 0 END AS red,
+# No CASE in GROUP BY (the archive failed on it, 2026-11-23: "results is null"): one query per colour, grouped by
+# Gaia's own HEALPix function and the aliases.
+COLOURS = {1: f"g.bp_rp > {RED}", 0: f"g.bp_rp <= {RED}"}
+QUERY = f"""SELECT GAIA_HEALPIX_INDEX(4, g.source_id) AS hpx4, FLOOR(g.phot_g_mean_mag) AS gbin, {{red}} AS red,
        COUNT(*) AS n, SUM({AMP}) AS s1, SUM(POWER({AMP}, 2)) AS s2
 FROM gaiadr3.gaia_source AS g
-WHERE g.source_id >= {{lo}} AND g.source_id < {{hi}}
+WHERE g.source_id >= {{lo}} AND g.source_id < {{hi}} AND {{colour}}
   AND g.phot_g_mean_mag BETWEEN {G_RANGE[0]} AND {G_RANGE[1]}
-  AND g.phot_variable_flag <> 'VARIABLE' AND g.ruwe < 1.4 AND g.bp_rp IS NOT NULL
+  AND g.phot_variable_flag <> 'VARIABLE' AND g.ruwe < 1.4
   AND g.phot_g_mean_flux_error > 0 AND g.phot_g_n_obs > 0
-GROUP BY FLOOR(g.source_id / {LEVEL4_DIV}), FLOOR(g.phot_g_mean_mag), CASE WHEN g.bp_rp > {RED} THEN 1 ELSE 0 END"""
+GROUP BY hpx4, gbin"""
 
 
-def slice_query(k: int) -> str:
-    return QUERY.format(lo=k * LEVEL1, hi=(k + 1) * LEVEL1)
+def slice_query(k: int, red: int = 1, lo: int | None = None, hi: int | None = None) -> str:
+    lo = k * LEVEL1 if lo is None else lo
+    hi = (k + 1) * LEVEL1 if hi is None else hi
+    return QUERY.format(lo=lo, hi=hi, red=red, colour=COLOURS[red])
 
 
 def fetch_slice(k: int):
     path = OUT / "slices" / f"{k:02d}.npz"
     if path.exists():
         return dict(np.load(path))
-    table = archive.fetch_table(slice_query(k), 6)
-    if table is None:
-        raise RuntimeError(f"slice {k} keeps failing")
-    arrays = archive.as_arrays(table)
+    parts = []
+    for red in (1, 0):
+        table = archive.fetch_table(slice_query(k, red), 6)
+        if table is None:
+            raise RuntimeError(f"slice {k}, colour {red} keeps failing")
+        parts.append(archive.as_arrays(table))
+    arrays = {c: np.concatenate([np.asarray(p[c]) for p in parts]) for c in parts[0]}
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, **arrays)
-    print(f"slice {k}: {len(table)} rows", flush=True)
+    print(f"slice {k}: {arrays['n'].size} rows", flush=True)
     return arrays
 
 
 def check():
-    print(slice_query(0))
-    print(archive.fetch_table(slice_query(0), 2))
+    """One small piece first (a level-4 pixel's source_id range, one colour), then the first slice's red half."""
+    small = slice_query(0, 1, lo=0, hi=LEVEL4_DIV)
+    print(small)
+    print(archive.fetch_table(small, 2))
+    print(archive.fetch_table(slice_query(0, 1), 2))
 
 
 def fetch() -> dict:

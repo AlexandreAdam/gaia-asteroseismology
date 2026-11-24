@@ -19,9 +19,10 @@ def test_the_slices_tile_source_id():
     s = load()
     assert s.LEVEL1 * 48 == 2**35 * 12 * 4**12                 # 48 level-1 pixels span every source_id
     assert s.LEVEL4_DIV * 3072 == 2**35 * 12 * 4**12
-    q0, q47 = s.slice_query(0), s.slice_query(47)
+    q0, q47 = s.slice_query(0), s.slice_query(47, 0)
     assert "g.source_id >= 0 AND" in q0 and f"g.source_id < {48 * s.LEVEL1}" in q47
-    assert "GROUP BY" in q0 and "{" not in q0
+    assert "GROUP BY hpx4, gbin" in q0 and "CASE" not in q0 and "{" not in q0
+    assert "g.bp_rp > 0.85" in q0 and "g.bp_rp <= 0.85" in q47 and "0 AS red" in q47
 
 
 def test_the_sky_spread_and_the_g_trend_are_recovered():
