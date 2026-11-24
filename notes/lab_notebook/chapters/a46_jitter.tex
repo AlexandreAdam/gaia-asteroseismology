@@ -183,6 +183,111 @@ coordinates.}
 \label{fig:a46_sky}
 \end{figure}
 
+\section{The fit rehearsed on simulated quiet stars (study 63)}\label{sec:a46_rehearsal}
+\emph{2026-11-24.} \textbf{Purpose.} The instrument's fit (\code{star\_inference.instrument\_fit}, task
+\code{instrument-fit}) had only met stars drawn from its own model. Before DR4 we want to know: does it recover a planted
+instrument through the file and task the DR4 campaign will use, on Gaia's real sampling; how well does it give the jitter
+\emph{at the giants}, whose colours the quiet stars may not reach; and do its checks catch the two ways its model may be
+wrong, a sky pattern that changes with magnitude and a jitter that keeps rising past the quiet stars' colours.
+
+\textbf{What we did.} For each of three scenarios, \irhStars\ quiet stars (\code{simulation.quiet\_stars}; run
+\code{studies/63\_instrument\_rehearsal.py --local}) at the positions and DR4 transits of an epoch library over the whole sky
+(median \irhEpochs\ epochs), $G$ 7.5--13.5, BP\,$-$\,RP 0.5--1.6, each with a source\_id built as Gaia's (so its sky pixel is
+read from it as on DR4). Their reported errors are the simulator's (about \irhSigma\,$\times10^{-3}$ at these magnitudes); on
+top of them a planted jitter (about \irhJitterTrue\,$\times10^{-3}$) with a slope in $G$, a gentle slope in colour and a smooth
+sky pattern of 0.3 in log, a drift of \irhDriftRms\,ppm rms with calibration steps, and 1\,\% outliers from a Student-t
+(heavier than the fit's Gaussian outlier component). The scenarios: \emph{nominal} (the fit's own model), \emph{sky changes
+with $G$} (the faint stars' sky pattern mostly different from the bright ones'), \emph{redder stars noisier} (the jitter
+growing by half per magnitude of colour past 1.6), and \emph{contaminated} (your question: the selection does not see
+everything; a tenth of the quiet stars, more of the red ones and of those in the plane, carry a white variability of their
+own, log-uniform from $2\times10^{-4}$ to $3\times10^{-3}$: \irhVariableTrue\,\% of them in all). The nominal and contaminated
+stars were also fitted with a star-level mixture (\code{fit\_instrument(star\_excess=True)}: each star quiet or carrying an
+excess of its own, integrated out, by EM; the variable stars weighted down in the jitter's and the sky's fits). The stars were written as DR4's reader must write them and fitted by the
+\code{instrument-fit} task itself; the fit was then scored against the truth at 5000 simulated giants (G 8--13,
+BP\,$-$\,RP 1.3--3.0, the same sky).
+
+\textbf{Results} (Figures~\ref{fig:a46_rehearsal_giants}--\ref{fig:a46_rehearsal_halves}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The drift is recovered}: within \irhDriftError\,ppm per 30-day bin of a drift of \irhDriftRms\,ppm rms, its stated
+  errors honest (pulls of rms \irhDriftPull), every calibration step followed (Figure~\ref{fig:a46_rehearsal_drift}).
+\item \textbf{The outlier rate is recovered}: \irhEps\,\% against 1\,\% planted, the planted tails heavier than the fit's.
+\item \textbf{The jitter is recovered where the quiet stars are}: at their own colours, the giants' positions and
+  magnitudes, the fitted jitter is off by \irhQuietBias\,\% in the median, \irhQuietRms\,\% from star to star (each pixel's sky
+  factor from some ten stars here; it shrinks with DR4's $10^5$--$10^6$).
+\item \textbf{Colour is the largest error at the giants.} Past BP\,$-$\,RP 1.6 the fit holds its reddest bin's value, so a
+  jitter that keeps rising with colour is underestimated: by \irhGiantBias\,\% in the median even under the nominal
+  scenario's gentle slope (Figure~\ref{fig:a46_rehearsal_giants}, left), by \irhRedBias\,\% (and \irhRedLow\,\% for the reddest
+  twentieth) where redder stars are noisier (right). This is larger than any sky effect.
+\item \textbf{The sky-halves check works, weakly at this size}: the bright and faint stars' sky maps agree where the factor
+  is shared (correlation \irhSkyCorrNominal, $\chi^2$/dof \irhSkyChiNominal\ over \irhSkyPixels\ pixels) and decorrelate where
+  it is not (\irhSkyCorrChange, $\chi^2$/dof \irhSkyChiChange; Figure~\ref{fig:a46_rehearsal_halves}). The correlation is the
+  clearer signal at ten stars a pixel; the $\chi^2$ will separate the cases at DR4's numbers.
+\item \textbf{Quiet stars that are not quiet bias the jitter up, and the mixture removes most of it}
+  (Figure~\ref{fig:a46_rehearsal_contamination}; the jitter at the giants' positions and magnitudes, at a quiet star's colour,
+  so that colour is out of it): contaminated, the fitted jitter is \irhContBias\,\% high in the median with a scatter of
+  \irhContRms\,\%; with the mixture, \irhContMixBias\,\% and \irhContMixRms\,\%; on clean stars the mixture costs nothing
+  (\irhCleanMixBias\,\% and \irhCleanMixRms\,\%, against \irhQuietBias\,\% and \irhQuietRms\,\% without it) and no time. It
+  recognises \irhVariableFitted\,\% of the stars as variable of the \irhVariableTrue\,\% planted: the rest have excesses too
+  small to tell from 74 epochs, and too small to matter. With sparser pixels (8000 stars, a trial) the contamination did far
+  worse without the mixture, one variable star throwing its pixel's sky factor off.
+\item \textbf{Cost}: the fit with its error-scale check took \irhFitMinutes\ minutes for \irhStars\ stars on one core: some
+  hours for $10^6$, one CPU job of the campaign.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bc01_jitter_at_giants.pdf}
+\caption{The fitted jitter's error at 5000 simulated giants, in percent, against their colour, for the three planted
+instruments. Shaded: the quiet stars' colours. Past them the fit holds its reddest bin's value.}
+\label{fig:a46_rehearsal_giants}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{bc02_drift.pdf}
+\caption{The drift in $G$: planted (grey, averaged over each 30-day bin's epochs) and fitted (blue, with its errors), nominal
+scenario.}
+\label{fig:a46_rehearsal_drift}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{bc03_sky_halves.pdf}
+\caption{The sky factor of each pixel fitted on the stars brighter than $G=10.5$ against the one fitted on the fainter
+stars. Left: one pattern for every magnitude (the fit's model); right: a pattern that changes with $G$.}
+\label{fig:a46_rehearsal_halves}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{bc04_contamination.pdf}
+\caption{The fitted jitter's error at the giants' positions and magnitudes (at a quiet star's colour), when a share of the
+quiet stars vary on their own: without the star-level mixture (red), with it (blue), and the mixture on clean stars (grey).}
+\label{fig:a46_rehearsal_contamination}
+\end{figure}
+
+\textbf{Discussion.} The fit does what it was built for: the drift, the outlier rate and the jitter come back where the
+quiet stars are, through the DR4 file and task. What matters most for T1 is the giants' colour, not the sky: our giants are
+BP\,$-$\,RP 1.3--3, and a quiet sample that stops at 1.6 leaves their jitter to an extrapolation that a modest colour trend
+already turns into a 10--30\,\% underestimate (study 53: a jitter wrong by the sky's spread, some 30\,\%, begins to move
+$\nu_{\max}$ for the faintest stars). Red quiet stars exist at $G$ 8--13 (nearby K and M dwarfs reach BP\,$-$\,RP 3), so the
+fix is a selection one: build DR4's quiet sample to span the giants' colours, and fit the colour as a smooth trend rather
+than bins held flat past the last. But the red quiet stars are M dwarfs: nearby, so few (a handful a pixel at $G<13$, and a
+few hundred on the whole sky at $G<10$, where our brightest giants are), and magnetically active, their spots and flares a
+variability of their own, which is why the mixture matters most at the red end. The fit's structure helps: the sky factor
+is shared across colours and comes from the plentiful bluer stars; the red stars only set a global colour trend. The
+bright and red corner stays an extrapolation, for which the giants themselves may serve: across the 106 minutes between
+Gaia's two fields of view a T1 giant's signal (days) barely changes, so half the difference of two such epochs is the
+white noise alone, at the giant's own colour, magnitude and place (proposed, to rehearse next). Two scoring mistakes were found and fixed on the way: the drift compared with a uniform
+average over each bin rather than over its epochs, and giants placed in sky the quiet stars did not cover (the epoch
+library's separate lunes).
+
+\textbf{Decisions} (2026-11-24): (1) DR4's quiet sample spans the giants' colours, BP\,$-$\,RP up to 3 (T1.16 a, revised); (2)
+the colour dependence of the jitter is fitted as a smooth trend within the sample's range, never extrapolated flat, and
+the giants redder than the sample are flagged; (3) the sky-halves check reports the maps' correlation beside its $\chi^2$;
+(4) the instrument fit is one CPU job of the DR4 campaign, hours at $10^6$ stars, run with the star-level mixture
+(\code{--star-excess}), which costs nothing on clean stars and removes most of a contamination.
+
 \section{Sources}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item Riello, M., et al.\ 2021, A\&A, 649, A3, ``Gaia Early Data Release 3: photometric content and validation'' (the mean

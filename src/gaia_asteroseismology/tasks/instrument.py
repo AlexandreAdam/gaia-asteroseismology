@@ -5,9 +5,15 @@ A46; T1.18's campaign).
   ``bp_rp`` (K,) and ``y``, ``sigma``, ``mask``, ``t`` (K, n): relative fluxes, their errors and times, the bad epochs
   removed; a relative path is under the project's folder of the results root), fitted by
   ``star_inference.instrument_fit.fit_instrument``: j₀ per (G, colour) bin, the sky factor e^{η_p} per level-4 pixel, ε
-  per bin, and the drift d(t) in bins of D days (0: none). Writes ``instrument.npz`` (the likelihood's input,
+  per bin, and the drift d(t) in bins of D days (0: none); with ``--star-excess``, the quiet stars' own variability as a
+  mixture (``fit_instrument``'s docstring), each bin's share of variable stars in the summary. Writes ``instrument.npz`` (the likelihood's input,
   ``InstrumentFit.from_npz``) and ``summary.json``; ``--no-sky`` fits j₀ alone. Unless ``--no-scale-check``, a second fit with the error
   scale s free per bin, the check A46 keeps; its s and σ(log s) go to the summary only.
+
+* ``instrument-rehearsal --scenarios S``: index i rehearses the fit on quiet stars simulated with scenario i's planted
+  instrument (``simulation.quiet_stars``; study 63): the stars written in the format above, fitted by
+  ``instrument-fit`` itself, scored against the truth (the jitter at simulated giants, the drift, ε), and checked for a
+  sky factor shared across G (``instrument_fit.sky_halves``).
 
 One job: 10⁶ stars of 70 epochs are some 0.6 GB per array, held in memory; the fit's cost is the pixel step's grid,
 ``len(eta_grid)`` passes over all epochs per iteration.
@@ -38,7 +44,8 @@ from .registry import task
 
 @task("instrument-fit")
 def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5, no_sky: bool = False,
-                   no_scale_check: bool = False, min_stars: int = 20, drift_bin: float = 30.0):
+                   no_scale_check: bool = False, min_stars: int = 20, drift_bin: float = 30.0,
+                   star_excess: bool = False):
     """The fit of the module docstring."""
     from ..star_inference import instrument_fit as fit
     if not epochs:
@@ -49,7 +56,7 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
                                f["t"] if "t" in f.files else None)
     log = lambda m: print(m, flush=True)   # noqa: E731
     m = fit.fit_instrument(stars, iterations=iterations, tau=tau, sky=not no_sky, min_stars=min_stars,
-                           drift_bin=drift_bin, log=log)
+                           drift_bin=drift_bin, star_excess=star_excess, log=log)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     m.to_npz(ctx.output_dir / "instrument.npz")
     lists = lambda a: np.where(np.isfinite(a), a, None).tolist()   # noqa: E731
@@ -58,12 +65,105 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
            "pixels_with_stars": int((m.n_pixel > 0).sum()),
            "eta_rms": float(np.sqrt(np.average(m.eta**2, weights=np.maximum(m.n_pixel, 1e-12)))),
            "eta_error_median": float(np.median(m.eta_error[m.n_pixel > 0])) if (m.n_pixel > 0).any() else None,
+           "variable": None if m.variable is None else lists(m.variable),
            "drift_bins": None if m.drift is None else int(m.drift.size),
            "drift_rms": None if m.drift is None else float(np.std(m.drift)),
            "drift_error_median": None if m.drift is None else float(np.median(m.drift_error))}
     if not no_scale_check:
         c = fit.fit_instrument(stars, iterations=max(2, iterations // 2), tau=tau, sky=not no_sky, min_stars=min_stars,
-                               drift_bin=drift_bin, fit_scale=True, log=log)
+                               drift_bin=drift_bin, star_excess=star_excess, fit_scale=True, log=log)
         out["scale_check"] = {"scale": lists(c.scale), "scale_error_log": lists(c.scale_error), "j0": lists(c.j0)}
     (ctx.output_dir / "summary.json").write_text(json.dumps(out, indent=1))
     return {"stars": out["stars"], "eta_rms": out["eta_rms"]}
+
+
+def _score(fit_dir, instrument, library, rng, t=None, mask=None, n_giants: int = 5000) -> dict:
+    """The fitted instrument against the planted one: the jitter at giants' positions, G and colours; the drift, each
+    bin's truth the planted drift averaged over the quiet stars' epochs in it (``t``, ``mask``), as the fit averages."""
+    from ..simulation.quiet_stars import SOURCE_ID_PER_LEVEL12, ecliptic_to_icrs_unit, level12_pixel
+    from ..star_inference.instrument_fit import InstrumentFit
+    m = InstrumentFit.from_npz(fit_dir / "instrument.npz")
+    where = rng.integers(0, len(library), n_giants)          # the whole sky, as the quiet stars (DR4's cover it)
+    u = ecliptic_to_icrs_unit(library.lon[where], library.lat[where])
+    sid = level12_pixel(u) * SOURCE_ID_PER_LEVEL12 + 1
+    G = rng.uniform(8.0, 13.0, n_giants)
+    out = {}
+    for name, colour in (("giants", rng.uniform(1.3, 3.0, n_giants)), ("quiet_colours", np.full(n_giants, 1.0))):
+        ratio = np.log(m.jitter(sid, G, colour) / instrument.jitter(u, G, colour))
+        out[name] = {"median_log_ratio": float(np.median(ratio)), "rms_log_ratio": float(np.sqrt(np.mean(ratio**2))),
+                     "p05": float(np.percentile(ratio, 5)), "p95": float(np.percentile(ratio, 95))}
+        out[name + "_arrays"] = {"G": G, "colour": colour, "log_ratio": ratio}
+    if m.drift is not None:
+        edges = m.drift_edges
+        times = np.asarray(t)[np.asarray(mask, bool)]
+        k = np.clip(np.searchsorted(edges, times, side="right") - 1, 0, m.drift.size - 1)
+        count = np.bincount(k, minlength=m.drift.size)
+        truth = np.bincount(k, weights=instrument.drift_at(times), minlength=m.drift.size) / np.maximum(count, 1)
+        ok = np.isfinite(m.drift_error)
+        truth = truth - np.average(truth[ok], weights=1 / m.drift_error[ok] ** 2)
+        fitted = m.drift - np.average(m.drift[ok], weights=1 / m.drift_error[ok] ** 2)
+        pull = (fitted[ok] - truth[ok]) / m.drift_error[ok]
+        out["drift"] = {"rms_truth": float(np.std(truth[ok])), "rms_error": float(np.sqrt(np.mean((fitted - truth)[ok] ** 2))),
+                        "pull_rms": float(np.sqrt(np.mean(pull**2))), "median_error_bar": float(np.median(m.drift_error[ok]))}
+        out["drift_arrays"] = {"edges": edges, "fitted": fitted, "truth": truth, "error": m.drift_error}
+    out["eps"] = {"fitted_median": float(np.nanmedian(m.eps)), "planted": instrument.outlier_rate}
+    if m.variable is not None:
+        out["variable_fitted_median"] = float(np.nanmedian(m.variable))
+    return out
+
+
+@task("instrument-rehearsal")
+def instrument_rehearsal(ctx, scenarios: str = "nominal,sky_by_g,red_excess", n_stars: int = 100_000,
+                         n_positions: int = 20_000, seed: int = 0, drift_bin: float = 30.0, iterations: int = 4,
+                         split_g: float = 10.5, star_excess: bool = False):
+    """The instrument's fit rehearsed on simulated quiet stars (study 63): index i runs scenario i of ``scenarios``
+    (``simulation.quiet_stars.SCENARIOS``): the stars drawn with the planted instrument, written as DR4's reader must
+    write them, fitted by the ``instrument-fit`` task itself, scored against the truth (the jitter at simulated giants'
+    positions, magnitudes and colours; the drift; ε) and checked for a sky factor shared across G (``sky_halves``).
+    ``star_excess``: the fit with the stars' own variability as a mixture. Writes <scenario>/instrument.npz, <scenario>/summary.json (the fit's), score_<i>.json and arrays_<i>.npz."""
+    import os
+    import tempfile
+    import time
+
+    from ..simulation.epoch_library import build_epoch_library
+    from ..simulation.quiet_stars import SCENARIOS, draw_quiet_stars
+    from ..star_inference.instrument_fit import QuietStars, sky_halves
+    from .registry import TaskContext
+    names = [s.strip() for s in scenarios.split(",") if s.strip()]
+    name = names[ctx.index]
+    planted = SCENARIOS[name]
+    rng = np.random.default_rng([seed, ctx.index])
+    t0 = time.time()
+    library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=2026)
+    arrays, truth = draw_quiet_stars(n_stars, library, planted, rng)
+    t_sim = time.time() - t0
+    sub = TaskContext(ctx.run, f"{ctx.stage}/{name}", ctx.index, ctx.count, ctx.output_root)
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:      # node-local, not ceph
+        path = os.path.join(tmp, "epochs.npz")
+        np.savez(path, **arrays)
+        t1 = time.time()
+        instrument_fit(sub, epochs=path, iterations=iterations, drift_bin=drift_bin, star_excess=star_excess)
+        t_fit = time.time() - t1
+    stars = QuietStars(arrays["source_id"], arrays["G"], arrays["bp_rp"], arrays["y"], arrays["sigma"],
+                       arrays["mask"], arrays["t"])
+    t2 = time.time()
+    halves = sky_halves(stars, split_g=split_g, iterations=max(2, iterations // 2), drift_bin=drift_bin,
+                        star_excess=star_excess)
+    t_halves = time.time() - t2
+    score = _score(sub.output_dir, planted, library, np.random.default_rng([seed, 99]), arrays["t"], arrays["mask"])
+    flat = {k: v for k, v in score.items() if not k.endswith("_arrays")}
+    flat.update({"scenario": name, "star_excess": star_excess, "stars": int(arrays["source_id"].size),
+                 "variable_true": float(np.mean(truth["excess"] > 0)),
+                 "epochs_median": float(np.median(arrays["mask"].sum(1))),
+                 "sky_halves": {k: v for k, v in halves.items() if not isinstance(v, np.ndarray)},
+                 "seconds": {"simulate": t_sim, "fit_with_scale_check": t_fit, "sky_halves": t_halves},
+                 "jitter_true_median": float(np.median(truth["jitter"])),
+                 "sigma_median": float(np.median(arrays["sigma"][:, 0]))})
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    (ctx.output_dir / f"score_{ctx.index}.json").write_text(json.dumps(flat, indent=1))
+    np.savez(ctx.output_dir / f"arrays_{ctx.index}.npz",
+             **{f"{k}/{a}": v for k, d in score.items() if k.endswith("_arrays") for a, v in d.items()},
+             **{f"halves/{k}": v for k, v in halves.items() if isinstance(v, np.ndarray)})
+    print(json.dumps(flat, indent=1, default=float)[:1500], flush=True)
+    return {"scenario": name, "giants_rms_log_ratio": flat["giants"]["rms_log_ratio"],
+            "sky_chi2": halves["chi2_per_dof"]}

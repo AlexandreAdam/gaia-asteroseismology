@@ -67,7 +67,10 @@ $(1-\epsilon_b)\,\N(\mu_k,v_{ki})+\epsilon_b\,\N(\mu_k,v_{ki}+o_{ki}^2)$, $v_{ki
 $j_k=j_0(b)\,e^{\eta_p}$ and the drift $d(t_{ki})$ added to the mean: a level $j_0$ and an outlier rate $\epsilon_b$ per bin $b$ of $G$ and colour, and a sky factor
 per HEALPix level-4 pixel $p$ shared across $G$ and colour. Each star's mean $\mu_k$ is integrated out by Laplace; the drift, the bins'
 $(j_0,\epsilon)$ and the pixels' $\eta$ are fitted in turn, $\eta$ with a weak prior $\N(0,0.5^2)$ and centred over the
-stars. A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor.
+stars. Stars the selection lets through with a variability of their own (active dwarfs, low-amplitude pulsators, binaries)
+would read as jitter: each quiet star is quiet or carries a white excess of its own, integrated over a log-uniform prior,
+a bin's share of such stars fitted by EM and each star weighted by its probability of being quiet in the jitter's and the
+sky's fits (\code{star\_excess}). A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor.
 
 \begin{physics}
 Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise

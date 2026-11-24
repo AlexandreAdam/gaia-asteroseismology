@@ -838,6 +838,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       averaging width swept (σ_rel 0.02–0.15, your request), and a later version on the final head; the arms on study 55's stars and references,
       each along its knob (K = 256–16 384; C = 300–3000), are **study 59** (`method-arms-v0`, after study 58; 60 A100
       tasks ≤ 1 h): calibration of δ/se, the random part at 10⁶ stars, the −½ se² bias, the cost, the Pareto curves.
+      **The population-informed arm (`pop<K>`, added 2026-11-24, your request after Essick & Farr 2022):** the head's
+      kernels tilted by a pilot population density (exact Gaussian products; `importance_terms.population_proposal`),
+      the same K as `is<K>`: what sampling near the population, rather than the interim prior, buys in the random part
+      (A44, "Sampling near the population").
       **The v1 head, study 62 (`template-head-lsp-gband-v0`, built 2026-11-24, to submit):** study 58's head has no LSP (its
       training stars carry none; designed before the one-model decision) and reads G, BP and RP while the likelihood is G
       only (your calls 2026-11-24: build v1; G only). v1 trains on the template plus an LSP in every star, G rows only,
@@ -898,6 +902,20 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       to the giants (A46, open);
     - [x] (j) the drift d(t) in G, fitted on the same quiet stars as a step of the alternation (30-day bins; `TimeDrift`;
       A46, "The drift"); the test recovers a planted drift within its errors and shows the jitter inflated without it;
+    - [x] (l) **rehearsed** (study 63, 2026-11-24, A46 "The fit rehearsed"): on 3 × 30 000 simulated quiet stars through the
+      DR4 file and task, the drift (15 ppm of 800, honest errors), ε and the jitter where the quiet stars are (4 %) come
+      back; the giants' colour is the largest error (−11 % to −29 % past the quiet stars' BP − RP 1.6); the sky-halves
+      check sees a pattern changing with G by its correlation (0.55 → 0.14). Decided: DR4's quiet sample spans BP − RP up
+      to 3, and the jitter's colour dependence is a smooth trend, never held flat past the sample (to build: (m)).
+    - [x] (n) **contaminated quiet stars** (your question, 2026-11-24; study 63's fourth scenario): a share varying on
+      their own biases the jitter up (+7 %, scatter 14 % at 30 000 stars, far worse with sparse pixels); the star-level
+      mixture (`fit_instrument(star_excess=True)`, `--star-excess`: each star quiet or with an excess of its own, by EM)
+      brings it to +4 % and 11 %, at no cost on clean stars; the DR4 fit runs with it.
+    - [ ] (o) the giants as their own calibrators: half the difference of epochs 106 minutes apart (Gaia's two fields of
+      view) is white noise alone for a T1 giant; the jitter at the bright, red corner no quiet star reaches (A46; to
+      rehearse). And the quiet stars' colour distribution measured on DR3 (if the query is run before 2026-11-25 12:00 CET).
+    - [ ] (m) the jitter's colour as a smooth trend in `fit_instrument` (in place of colour bins held flat), and the quiet
+      sample's colour range to 3 in `quiet_sample`; the giants redder than the sample flagged.
     - [ ] (k) on DR4: whether one curve in time suffices (the residuals binned by field of view, CCD row, magnitude); BP
       and RP's drifts if their bands are used.
   - [ ] **T1.17 Metallicity: its source, its errors, and their propagation** (**added 2026-11-23, critical**, your call).
@@ -1374,6 +1392,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.16 (a)–(f): the error scale removed from `InstrumentModel` and the books (A46, "No error scale"); `star_inference.instrument_fit` (the quiet sample, the per-star mixture likelihood, j₀ and ε per (G, colour) bin, the sky factor per level-4 pixel by alternation, `InstrumentFit`, the s check) and the task `instrument-fit`; a simulation test recovers j₀ to 3 %, η to 0.04 and ε. T1.16 (j): the drift d(t) fitted in the same alternation (`TimeDrift`), recovered within its errors | (this commit) |
 | 2026-11-24 | T1.13: study 56's results (`lsp-branch-v0`; A45): the one model costs nothing without an LSP; a strong LSP fixed in 6 of 12 stars, missed in 6 at the template-bent reference cell; open question A16; figures av03, av04, numbers lsb… | (this commit) |
 | 2026-11-24 | T1.13, T1.15 (c): the v1 head built (study 62, `template-head-lsp-gband-v0`): the LSP in the simulator's template, its soft prior, θ's three LSP columns through the stream and stored sets, the head's coordinates, the exact likelihood and prior; a G-only stream; v0's path unchanged; tested end to end on a tiny run | (this commit) |
+| 2026-11-24 | T1.15 (c): the population-informed arm in study 59 (`pop<K>`: the head's kernels tilted by the pilot population density, exact; A44); study 63, the instrument rehearsal (`simulation.quiet_stars`, `instrument-rehearsal`, `sky_halves`, the star-level excess mixture) run locally and written up in A46 (figures bc01–bc04, numbers irh…); study 55's analysis test given the rows' time and evidence | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
