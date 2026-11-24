@@ -1,6 +1,8 @@
 """
-Study 56: T1.13's two-branch mixture on simulated stars: does the LSP branch recover ν_max and Δν when an LSP is there,
-stay out of the way when it is not, and does its once-per-star shortcut hold (lab notebook A45; PLAN T1.13, T1.15 (b)).
+Study 56: T1.13's model with its LSP on simulated stars: does it recover ν_max and Δν when an LSP is there, cost little
+when there is none, and does its once-per-star shortcut hold (lab notebook A45; PLAN T1.13, T1.15 (b)). Built for a
+two-branch mixture; since 2026-11-24 the model is one, the template plus an LSP, and the template-only fit is kept here
+as the comparison.
 
 The stars: study 55's population (the amortized stream's validation draws of seed 55 on DR4-like sampling, kept in T1's
 domain), the first 3 of each of its five S/N strata (0–0.1, 0.1–0.3, 0.3–1, 1–3, > 3): 15 stars, the same light
@@ -8,14 +10,15 @@ curves as study 55's first stars, so that the no-LSP condition can be set agains
 under four conditions, an LSP injected into its light curve (an SHO draw, quality 5, rms a multiple of the star's
 oscillation rms; the same draw's shape for a star across conditions):
 
-  none       no LSP: the second branch must lose (Z_B/Z_A ≲ 1) and leave ν_max where branch A has it;
+  none       no LSP: the model with its LSP must leave ν_max where the template alone has it, at little cost in
+             precision (the price of the one-model design);
   weak       0.5 ×, 800 d: study 52's case where ignoring it costs 0.1 σ; the two amplitudes trade off;
   medium     2 ×, 400 d: the shortest period, nearest the oscillation's band;
   strong     8 ×, 1500 d: about one cycle in DR4's baseline, ignoring it biases ν_max by tens of σ (study 52).
 
 Per star and condition (``grid-refine``, the evaluator at a 16 384-row batch, no reference run):
-  branch A   the template alone, the grid's defaults (≤ 2 × 10⁴ cells, ≤ 10 minutes);
-  branch B   the LSP's parameters integrated at A's best cell (``lsp_marginal``, 256 points: 128 from the prior, 128
+  template   the template alone (the comparison), the grid's defaults (≤ 2 × 10⁴ cells, ≤ 10 minutes);
+  with LSP   the model: the LSP's parameters integrated at the template's best cell (``lsp_marginal``, 256 points: 128 from the prior, 128
              from a Gaussian at the mode), the separability checked at A's next five cells, then B's grid with the LSP
              at its posterior mean (same budget), its terms carrying log K.
 
@@ -23,12 +26,13 @@ Per star and condition (``grid-refine``, the evaluator at a 16 384-row batch, no
            (≈ 25 minutes expected); star_<i>.npz (a few MB each).
   summary  one task (``grid-summary``, cells kept): grids.npz (tens of MB) and summary.json (fetched).
 
-What it decides: whether branch B's ν_max and Δν are unbiased (posterior mean against the truth, in posterior σ) where
-branch A's are not; what B costs in precision against A without an LSP (study 52 predicted 1.08–1.47 ×); whether the
-evidence ratio puts each star in the right branch (the none condition above all: an LSP branch that wins on stars
-without one would bias the LSP fraction and inflate the errors); whether the shortcut holds (separability error ≪ 1
+What it decides: whether the model's ν_max and Δν are unbiased (posterior mean against the truth, in posterior σ) where
+the template alone's are not; what the model costs in precision against the template alone without an LSP (study 52
+predicted 1.08–1.47 × with one); the LSP's evidence over none, a diagnostic only (the fraction is fitted in the
+population); whether the shortcut holds (separability error ≪ 1
 nat, the quadrature's effective sample size); and the recovered LSP amplitude and period against the injected. Figures
-av03 (bias in both branches, by condition and S/N), av04 (evidence ratio, separability, recovered LSP); numbers
+av03 (bias with and without the LSP modelled, by condition and S/N), av04 (evidence ratio, separability, recovered
+LSP); numbers
 ``lsb…``.
 
 Usage (Alexandre submits; plan on the machine that submits):
@@ -129,7 +133,7 @@ def figures(summary_dir, write_numbers: bool = False):
     colours = dict(zip(names, ("0.4", "tab:blue", "tab:orange", "tab:red"), strict=True))
     with style():
         fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0), sharey=True)
-        for a, b, title in ((axes[0], "A", "template alone"), (axes[1], "B", "template + LSP")):
+        for a, b, title in ((axes[0], "A", "template alone"), (axes[1], "B", "template + LSP (the model)")):
             for c in names:
                 a.scatter(col("snr", c), np.abs(col(f"bias_x_{b}", c)), s=14, color=colours[c], label=labels[c])
             a.axhline(1.0, color="k", lw=0.8)

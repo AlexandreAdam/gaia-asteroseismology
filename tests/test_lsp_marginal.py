@@ -84,3 +84,47 @@ def test_the_lsp_branch_end_to_end_on_a_star_with_an_injected_lsp(tmp_path):
     row = json.loads((tmp_path / "summary" / "summary.json").read_text())[0]
     assert np.isfinite(z["0/lsp/terms"]).all() and z["0/lsp/z"].shape[1] == 3
     assert row["injected_lsp"]["period"] == 800 and row["lsp"]["log_evidence_ratio"] > 0
+
+
+@pytest.mark.slow
+def test_the_lsp_model_alone_without_a_template_only_arm(tmp_path):
+    """T1.13's one model as the pipeline runs it: no template-only arm, the reference cell from the coarse pass."""
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    from gaia_asteroseismology.tasks import run_index
+    spec = importlib.util.spec_from_file_location("s55", Path(__file__).resolve().parents[1] / "studies" /
+                                                  "55_method_reference.py")
+    study = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(study)
+    run = study.run(local=True)
+    grid, summary = run.stages
+    cfg = {**grid.config, "arms": "", "no_reference": True, "lsp_branch": True, "inject_lsp": "3,800,5",
+           "lsp_points": 64, "per_stratum": 1, "stars": "4"}
+    run = type(run)(run.name, (type(grid)(grid.name, grid.task, cfg, count=1), summary))
+    for stage in run.stages:
+        run_index(run, stage.name, 0, tmp_path, force=True)
+    z = np.load(tmp_path / "summary" / "grids.npz")
+    row = json.loads((tmp_path / "summary" / "summary.json").read_text())[0]
+    assert np.isfinite(z["0/lsp/terms"]).all() and "grid" not in row
+    assert "log_evidence_ratio" not in row["lsp"] and 400 < 1 / row["lsp"]["phi_bar"][1] < 2000
+
+
+def test_population_factor_reweights_the_stored_points():
+    """Under the interim prior itself the factor is 1; under a density twice as high on half the box, twice the weight
+    there."""
+    prior = lm.LSPPrior()
+    box = prior.box()
+    rng = np.random.default_rng(0)
+    z = box[:, 0] + (box[:, 1] - box[:, 0]) * rng.random((400, 3))
+    lw = rng.normal(0, 1, 400)
+    lw -= np.logaddexp.reduce(lw)
+    m = lm.LSPMarginal(0.0, 0.0, np.ones(3), z, lw, 100.0, z[0], (0.0, 0.0))
+    assert abs(lm.population_factor(m, prior.log_density)) < 1e-12
+    low = z[:, 0] < box[0].mean()
+
+    def half(zz):
+        inside = zz[:, 0] < box[0].mean()
+        return np.where(inside, prior.log_density(zz) + np.log(2.0), -np.inf)
+    assert np.isclose(lm.population_factor(m, half), np.log(2 * np.exp(np.logaddexp.reduce(lw[low]))))

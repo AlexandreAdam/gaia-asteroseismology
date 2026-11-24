@@ -1,0 +1,68 @@
+"""
+Study 58: a posterior head over the whole nested template, the proposal of T1.15's importance-sampling and hybrid arms
+(T1.15 (c); lab notebook A44, A32).
+
+Study 55 showed that the grid's deterministic error cannot be bounded by averaging (A44, "The grid's arms against the
+budget"): the arms to compare next are random by construction, importance sampling of each star's term with the
+network's posterior as proposal, and a hybrid whose proposal is a small grid placed where the network points. They
+integrate the grid's own likelihood over (ν_c, Δν, Q, s) (``CellEvaluator.likelihoods``, the amplitude by Laplace), so
+the proposal must cover all four. The one head trained so far (study 39) is the one-mode slice (A, ν_c, Γ and the band
+ratios, s = 0): it proposes neither Δν nor the template's shape. This run trains the head over the whole template
+(``train-posterior --template``: A, ν_c, Γ, s, c and the two band ratios), E4's configuration otherwise, on T1's domain
+(decided 2026-11-23: train the template head first, rather than a broad proposal in Δν and s).
+
+  library     one task (``epoch-library``): m10-heldout-v2's library regenerated (same seed and size: the same train,
+              validation and test lunes). 1 CPU, 8 GB, 30 min. Writes library/ (~100 MB).
+  validation  10 tasks (``training-set``): 10⁴ stars each from the validation lune over the whole template, the calibrated
+              preset (the held-out loss). 1 CPU, 8 GB, 15 min. Writes validation-template/shard_<i> (~100 MB each).
+  train       one task (``train-posterior --template``): 10⁶ steps (0.065 s a step for the one-mode head in study 39: ~18 h;
+              the template's seven parameters cost the head little, the encoder dominates), checkpoints every 5 × 10⁴,
+              post-hoc averages tracked; 1 A100, 13 CPUs (12 loader workers), 24 GB, 48 h (stops itself at 47 h;
+              ``resubmit`` continues). Writes train/model_00/ (20 checkpoints and 40 snapshots of ~23 MB: ~1.4 GB) and,
+              at the end, train/model_00.eqx, the head the arms read.
+
+No probe during training: study 39's probe stars and chains are the one-mode slice's. The head is judged where it is
+used, by the importance weights' efficiency and k̂ on study 55's stars (the arms' study).
+
+Usage (Alexandre submits; plan on the machine that submits):
+
+    gaia-seismo-jobs plan studies/58_template_head.py --machine rusty
+    gaia-seismo-jobs submit template-head-v0 --context --resources
+"""
+from __future__ import annotations
+
+from gaia_asteroseismology.tasks import Run, Stage
+
+NAME = "template-head-v0"
+STEPS, CHECKPOINT_EVERY = 1_000_000, 50_000
+N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # as m10-heldout-v2
+TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": STEPS,
+         "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1", "max_minutes": 2820.0}
+TINY_TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": 8,
+              "checkpoint_every": 4, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
+              "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1",
+              "validation_batches": 1}
+LIBRARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
+SET = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}
+TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 13, "mem": "24G",
+             "time": "48:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+
+
+def run(local: bool = False) -> Run:
+    res = (lambda r: {}) if local else (lambda r: r)
+    n_positions, count, n_stars = (200, 1, 8) if local else (N_POSITIONS, N_SHARDS, N_PER_SHARD)
+    stages = (
+        Stage("library", "epoch-library", {"n_positions": n_positions, "seed": SEED}, resources=res(LIBRARY)),
+        Stage("validation-template", "training-set",
+              {"n_stars": n_stars, "seed": SEED + 101, "split": "validation", "library_stage": "library",
+               "preset": "calibrated", "one_mode": False},
+              count=count, resources=res(SET), depends_on=("library",)),
+        Stage("train", "train-posterior", TINY_TRAIN if local else TRAIN, resources=res(TRAIN_GPU),
+              depends_on=("library", "validation-template")),
+    )
+    return Run(NAME, stages, description="Study 58: the posterior head over the whole template, the arms' proposal")
+
+
+def figures(summary_dir, write_numbers: bool = False):
+    """Nothing is fetched: the arms' study reads the head on the cluster and judges it there."""
+    print("template-head-v0 trains the head on the cluster; the arms' study measures it.")

@@ -14,7 +14,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   it: **T1.6's Fisher misspecification study** (is the nested template's structure right, given what Gaia can see of
   the full comb, rotation and magnetic effects?) and **T1.13, the long secondary period as a nuisance** in the
   generative model, the likelihood, the simulator and the grid. The critical path, in order:
-  1. in parallel: **T1.6 (Fisher)** on the laptop; **T1.13, the LSP mixture** (design, then in the likelihood, the
+  1. in parallel: **T1.6 (Fisher)** on the laptop; **T1.13, the LSP in the model** (one model since 2026-11-24; design, then in the likelihood, the
      simulator and the per-star step: on the critical path, 2026-11-23); the evaluator benchmark (study 47, done
      2026-11-23: 44 ms a cell on an A100 at a 16 384-row batch, 1.2 s on a genoa core; 5 × 5 nodes rejected as is);
   2. **The per-star computation, still open** (2026-11-23): no method yet is both affordable and shown to drive the
@@ -24,7 +24,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      work continues inside T1.15 as one arm: **T1.12, the grid pipeline**, its cost brought within reach: the profiling run of study 45 measured 160–250 ms a
      cell on an A100 and 25–30 thousand evaluations a star (about 1 GPU-hour a star; log Z settled after a fifth of
      them), far above the forecast below; the levers are the batch (study 47), the stopping rule (study 45's reference
-     comparison) and the node counts; then the LSP mixture in the evaluator and V1–V2 on simulated stars;
+     comparison) and the node counts; then the LSP in the evaluator and V1–V2 on simulated stars;
   3. **T1.17, metallicity** (added 2026-11-23, critical: source, errors, propagation into the thermometer and the
      population fit), and **T1.7's thermometer**, minimal (the joint fit built 2026-11-22; the per-star A₀ prior by region built 2026-11-23,
      the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; the December 2 star list refined
@@ -33,7 +33,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   The frame for all of it, added 2026-11-23: **T1.14, the T1 pipeline as one source of truth** (every stage a package
   module with a task, one run chaining them, tested end to end; today the package's pipeline entry is still M5.5's
   class-evidence pipeline, the archive client and the list's selection live in studies, and T1.8 is unbuilt). Its
-  per-star stage takes whichever method T1.15 chooses, with the LSP mixture in, and the posterior predictive checks
+  per-star stage takes whichever method T1.15 chooses, with the LSP in, and the posterior predictive checks
   (T1.15f) as part of its output.
 
   After December 2: T1.6's simulations (study-07 style, for what the Fisher study flags), the paper's validation;
@@ -62,8 +62,9 @@ oscillations into the OSARGs, from Gaia DR4's epoch photometry.
   a giant's oscillations (the full comb of radial orders and degrees, rotational splitting, magnetic effects) and that
   the nested template's structure leaves no bias at the population's precision, by a Fisher analysis against a more
   flexible model, then simulations (T1.6): the method's validation, before the measurement is trusted.
-- **Long secondary periods (2026-11-23):** observed in many luminous giants; modelled as a mixture in every star's
-  likelihood (with or without an LSP, the fraction a population parameter; T1.13, on the critical path), whatever the
+- **Long secondary periods (2026-11-23):** observed in many luminous giants; modelled in every star's
+  likelihood (the template plus an LSP whose amplitude may be negligible, the fraction a shape of the population's LSP
+  model; one model since 2026-11-24; T1.13, on the critical path), whatever the
   science yield. The population may separate the LSPs' explanations; that result is
   in the first paper if it is clear, later otherwise.
 - **What it is not:** variability along the whole branch (T2), the RGB/AGB separation (T3), mode lifetimes and Miras
@@ -734,7 +735,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       modes, free granulation amplitude, a coherent component, each kept if it removes a bias larger than the population's
       statistical error; (c) the band ratios' scatter against T_eff and colour (TiO below ~3800 K; the law's effective
       wavelengths shifted by colour), from DR3's pulsators and the pooled ratio posteriors.
-  - [ ] **T1.13 The long secondary period as a mixture** (**added 2026-11-23; on the critical path**, your call: the
+  - [ ] **T1.13 The long secondary period in the model** (**added 2026-11-23; on the critical path**, your call; **one
+    model since 2026-11-24**, your call: the template plus an LSP in every star, its prior on σ_L reaching far below the
+    noise so that no LSP is its corner σ_L → 0; the LSP fraction a shape of the population's LSP model, which reweights
+    each star's stored LSP posterior, `lsp_marginal.population_factor`; one grid per star, no per-star evidence ratio;
+    the two-branch design below is kept for the record) (the
     per-star step must carry it before the DR4 run): LSPs (periods ~400–1500 d, often larger than the pulsation,
     observed in a large share of luminous giants) leave the "simulator only" class of the 2026-11-09 decision and enter
     the generative model, the exact likelihood, the simulator and the per-star step as a **mixture of two branches:
@@ -791,7 +796,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       (your call), N = 10⁶ until study 50's refined count, a stand-in population model; σ(b_L) ≈ 7.6 × 10⁻⁴ and σ(c_T) ≈
       1.1 × 10⁻² at N = 10⁶; per-star tolerances on a shared gradient 1.3 × 10⁻⁴ and 8.7 × 10⁻⁶ nat per unit; stars of
       S/N ≥ 1 (43 %) carry 63 % of the luminosity exponent's information.
-    - [ ] (b) **The test population and its reference** (study 55, `method-reference-v0`, built 2026-11-23: 60 stars, 12 in
+    - [x] (b) **The test population and its reference** (done 2026-11-23, A44 "The grid's arms against the budget"; the
+      reference time-limited on 59 of 60 stars) (study 55, `method-reference-v0`, built 2026-11-23: 60 stars, 12 in
       each of five S/N strata, three grid arms and the reference per star; T1's shares of the strata 37, 12, 14, 14, 23 %; no
       LSP branch until the evaluator has its term): simulated T1 stars on DR4's sampling through the real reader,
       across L, T_eff and both LSP branches, and **with T1's realistic S/N distribution** (your point, 2026-11-23: S/N
@@ -804,6 +810,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [ ] (c) **The arms**: the adaptive grid at several stopping rules (T1.12's work continues here); the network with
       importance weights against the exact likelihood (unbiased in expectation, its error measured star by star); a
       hybrid (the network telling the grid where to refine); each with its cost on GPUs and cores.
+      **The grid's three arms measured 2026-11-23 (study 55, A44):** none chosen. 6–9 A100-minutes a star (~10⁵
+      A100-hours for 10⁶ stars), mostly time-limited; their random part at 10⁶ stars ~0.1 σ on ν_max's exponents, up to
+      0.5 σ on Δν's; the shared part consistent with zero but bounded only to 100–1600 × the budget, each star's gradient
+      spreading over 10³–10⁴ × the tolerance on it: a deterministic error cannot be bounded by averaging. Next: the
+      network with importance weights on the same 60 stars (random by construction, judged by its random part), and a
+      grid randomised star by star as the alternative.
+      **The random arms built 2026-11-24** (`amortized.importance_terms`, `grid-refine --head`): each star's term by
+      importance sampling of the grid's own pointwise likelihood (the amplitude by Laplace, as you asked: the network
+      proposes only ν_c, Δν, Q and s), one set of draws for all 27 densities, its standard error, ESS and k̂ per star;
+      arms `is<K>` (the head's kernels in a defensive mixture with the prior box) and `hybrid<C>` (a C-cell grid seeded
+      by the head, its cells the proposal in (ν_c, Δν), the head's kernels half-and-half with the box in (Q, s)). A
+      third arm, the head in (ν_c, Δν) only with Q and s on nodes, was built and dropped (your call: compute for little
+      chance). The head over the whole template is **study 58** (`template-head-v0`, 10⁶ steps, ≤ 48 A100-hours: the
+      one-mode head proposes neither Δν nor s; your call, train it first); the arms on study 55's stars and references,
+      each along its knob (K = 256–16 384; C = 300–3000), are **study 59** (`method-arms-v0`, after study 58; 60 A100
+      tasks ≤ 1 h): calibration of δ/se, the random part at 10⁶ stars, the −½ se² bias, the cost, the Pareto curves.
     - [ ] (d) **The propagated bias**: δ_i(Λ) and its gradient per star and arm, ΔΛ/σ_Λ at N = 10⁶ (systematic and random
       parts); a worst-case bound across the reference stars rather than an average.
     - [ ] (e) **End to end**: T1.8's fit on whole simulated surveys per arm: the bias and coverage of Λ directly.
@@ -1049,6 +1071,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-17 | Δν leaves the training prior: the template's orders between modes n = ν_c/Δν are drawn broadly (log₁₀(n − 1) super-Gaussian over the core n ∈ [1.2, 15], n > 1 at −∞), no scaling relation in the prior; every Δν law, Kepler's included, is the population's, applied by guidance rather than by a network conditioned on Λ | A law kept in the prior must widen with its extrapolation and ends against a physical limit; guidance keeps a deliberately broad prior affordable without fixing the population's family before training (lab notebook A30) |
 | 2026-11-17 | The head's SDE is the straight path with its end at cosine's λ(T) (σ(ε) = 10⁻⁵), not cosine | Study 33: equal to cosine at equal cost (0.83 against 0.80 at width 10⁻³), the plainer path; the λ range, not the SDE, matters (lab notebook A24) |
 | 2026-11-23 | December 2 stays "pipeline ready to run on DR4". Two structural questions join its critical path: T1.6a, a Fisher misspecification study of the nested template against a flexible model (full comb, rotation, magnetic effects, LSPs), which also measures Gaia's sensitivity for the paper; and T1.13, the long secondary period as a nuisance in the model. T1.6's simulations, the LSP science, T1.7's full checks and T1.8 follow December 2 | Your call: the paper must establish Gaia's sensitivity and that the model's structure leaves no population-level bias before the analysis; a structure changed after the DR4 run would mean running it again. The Fisher study is exact for a Gaussian likelihood and costs no grid |
+| 2026-11-24 | T1.13 is one model, not a mixture: the template plus an LSP in every star, its interim prior on σ_L reaching far below the noise; the LSP fraction is a shape of the population's LSP model, fitted by reweighting each star's stored LSP posterior | Your call: the LSP branch contains the template alone as its corner σ_L → 0, so a mixture duplicates it; one grid per star instead of two and no per-star evidence ratio, sensitive to the interim prior's Occam factor; the precision cost on stars without an LSP is measured by study 56 |
 | 2026-11-23 | Long secondary periods enter the generative model as a nuisance (amending 2026-11-09, which kept them in the simulator only); their science (separating the hypotheses at the population level) goes in the first paper only if the signal is clear | Your call: LSPs are observed in many luminous giants and must be accounted for whatever the science yield; at the population level Gaia may separate their explanations although single periods stay unresolved |
 | 2026-11-23 | T1.14: the T1 pipeline becomes one source of truth in the package: the archive client and the star list's selection move out of studies; a `star-grid` task (T1.12's adaptive grid on DR4 files) replaces M5.5's class-evidence pipeline as the main path (kept as a reference; B7 rewritten); a `thermometer` task; one run chaining the stages on simulated DR4 files, tested end to end (E7's rehearsal); T1.8 on its output | Your call, after the audit of 2026-11-23: the pieces are mostly in the package but the chain is not, and the runnable pipeline is an earlier design; results must come from one tested, trusted pipeline, not from experiments scattered in studies |
 | 2026-11-23 | The per-star computation stays open (the adaptive grid is one candidate; none is yet shown both affordable and within a systematic budget): T1.15 chooses it quantitatively; T1.14b defines the per-star stage's interface and the method plugs in. The LSP becomes a mixture (each star with or without an LSP component, the fraction a population parameter) and joins the critical path | Your call: neither the template nor the grid is settled, and the LSPs, common among luminous giants, must be in the per-star step before the DR4 run |

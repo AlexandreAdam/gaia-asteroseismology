@@ -153,6 +153,106 @@ stratum.}
 \label{fig:a44_budget}
 \end{figure}
 
+\section{The grid's arms against the budget (study 55, T1.15 (b)--(d))}\label{sec:a44_grid_arms}
+\emph{2026-11-23.} \textbf{Purpose.} The first measurement of a method's error against the budget: can the adaptive grid,
+at any of three stopping rules, keep the four exponents' bias under $0.1\,\sigma$ at $N=10^6$, and at what cost? The
+decision on the per-star computation (T1.15 (g)) waited on it. We expected the grid's error to be small and the question
+to be its cost.
+
+\textbf{What we did.} \mreStars\ simulated T1 stars on DR4-like sampling, 12 in each of the five S/N strata of study 54
+(0--0.1, 0.1--0.3, 0.3--1, 1--3, $>3$), each stratum later weighted by its share of T1. Each star was refined on an A100
+four times: the grid's defaults (at most $2\times10^4$ cells), a 5000-cell cap and the settled rule (stop once $\log Z$
+moves by less than 0.01\,nat over two rounds), each given 10 minutes, and a reference far stricter than all three, given
+60 minutes. For each run, the star's term $\log I(\Lambda)$ on 27 population densities whose centres are shifted around
+the truth.
+
+\textbf{What is measured.} Three quantities, from the star to the population:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A star's error}, $\delta=\log\hat I-\log I$: how far an arm's term lies from the reference's [nat]. A constant
+  error cancels in the population fit; what matters is how it changes with the population's parameters.
+\item \textbf{Its gradient}, $\partial\delta/\partial b$ [nat per unit of $b$]: how much the star's error changes when an
+  exponent $b$ changes ($b_1$, $c_1$ for how $\nu_{\max}$ scales with $L$ and $T_{\rm eff}$; $b_2$, $c_2$ for $\Delta\nu$). It is
+  what pulls the fit: a star whose error grows as $b_1$ grows pushes the fitted $b_1$ down. We get it from how $\delta$
+  changes as the density's centre moves, since changing $b_1$ moves each star's centre by $\Delta b_1(\ell-\ell_0)$
+  (Section~\ref{sec:a44_measure}).
+\item \textbf{The exponent's bias}, $\Delta b/\sigma_b$: how far the fitted exponent moves because of these errors, summed
+  over $N=10^6$ stars, in units of its statistical error $\sigma_b$ from study 54 (Section~\ref{sec:a44_budget}). The budget
+  is $|\Delta b|/\sigma_b<0.1$ for each of the four exponents; we quote the worst. It has two parts. The \textbf{random part}
+  comes from the gradients' spread from star to star, and does not grow with $N$. The \textbf{shared part} comes from
+  their mean $m$ over the population, and grows as $\sqrt N$. With 60 stars, $m$ is known only to its standard error, so
+  we give its $2\sigma$ upper bound, $|m|+2\,{\rm se}(m)$, propagated the same way.
+\end{itemize}
+
+\textbf{Results} (Figure~\ref{fig:a44_arms}):
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+ & defaults & 5000-cell cap & settled rule & reference \\
+\midrule
+minutes per star (A100) & \mreGridMinutes & \mreCapMinutes & \mreSettledMinutes & \mreRefMinutes \\
+stopped by the time limit (of 60) & \mreGridCapped & \mreCapCapped & \mreSettledCapped & \mreRefCapped \\
+A100-hours for $10^6$ stars & \mreGridHours & \mreCapHours & \mreSettledHours & \mreRefHours \\
+random part at $10^6$ stars, $b_1$ [$\sigma$] & \mreGridRandomBOne & \mreCapRandomBOne & \mreSettledRandomBOne & \\
+random part at $10^6$ stars, $\Delta\nu$'s exponents [$\sigma$] & \mreGridRandomBTwo & \mreCapRandomBTwo & \mreSettledRandomBTwo & \\
+shared part, $2\sigma$ bound from 60 stars [$\sigma$] & \mreGridBound & \mreCapBound & \mreSettledBound & \\
+per-star spread / tolerance on $m$ & \mreGridSpreadLo--\mreGridSpreadHi & \mreCapSpreadLo--\mreCapSpreadHi
+  & \mreSettledSpreadLo--\mreSettledSpreadHi & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Cost.} Every arm takes \mreCapMinutes--\mreGridMinutes\ A100-minutes a star, about $10^5$ A100-hours for $10^6$ stars, and most runs
+  stopped on their time limit rather than on their own criterion; so did the reference, on \mreRefCapped\ of 60 stars.
+\item \textbf{The random part} at $N=10^6$, from the spread of the stars' gradients, is about $0.1\,\sigma$ on the
+  luminosity and temperature exponents of $\nu_{\max}$ for the cap and the settled rule, and up to
+  \mreSettledRandomBTwo\,$\sigma$ on $\Delta\nu$'s. The defaults' \mreGridRandomBOne\,$\sigma$ comes from one star: the run stopped at \mreWorstLossCells\
+  cells with $\log Z$ \mreWorstLoss\,nat below the reference, a failure the other two arms did not have.
+\item \textbf{The shared part} is consistent with zero for every arm, but the 60 stars bound it only to \mreCapBound--\mreGridBound\ times
+  the budget. Each star's gradient spreads over \mreSettledSpreadLo--\mreGridSpreadHi\ times the tolerance on $m$
+  (Figure~\ref{fig:a44_arms}, right), so a bound at the tolerance would take $(2\,{\rm sd}/{\rm tol})^2$, some
+  \mreSettledStarsNeeded\ reference stars for the settled rule.
+\item \textbf{Arm against arm}: the three arms differ from each other by about as much as from the reference, so the spread is the arms' own, not only the
+  time-limited reference's.
+\item \textbf{The Fisher approximation} of study 54 against the reference's exact information on the centre
+  (Figure~\ref{fig:a44_fisher}): it overstates it by more than a factor two for \mreFisherOver\ of the 60 stars, only
+  \mreFisherOverBright\ of them among the \mreFisherBrightCount\ of S/N $\ge1$, and understates it for \mreFisherUnder, the
+  least informative. Most bright stars agree; the faint ones scatter both ways.
+\end{itemize}
+
+\textbf{Discussion.} The section on how many reference stars (Section~\ref{sec:a44_budget}) foresaw it: a deterministic
+error has to be bounded star by star or be zero on average by construction, because averaging cannot reach
+$\varepsilon\sqrt{\bar F/N}$. Study 55 puts numbers on it. No arm is close: each star's error would have to fall by
+\mreSettledSpreadLo--\mreGridSpreadHi, and the arms are already time-limited at $10^5$ A100-hours. But the random part, which does not grow with
+$N$, is already near the budget. A method whose error is \emph{random by construction}, its shared part zero, would be
+judged by that part alone, which 60 stars measure well. Two candidates: importance sampling with the network's posterior
+as proposal (unbiased in expectation, Section~\ref{sec:a44_arms}; not yet run), and a grid randomised star by star
+(random offsets of its cells), which turns the grid's deterministic error into a random one. Caveats: the reference is
+itself time-limited, so part of each $\delta$ is its error; and study 54's information for the faint stars is uncertain by
+a factor of a few, which moves $\bar F$ little since the bright stars dominate it.
+
+\textbf{Decisions} (2026-11-23): the grid as built, at any of these stopping rules, is not chosen. Next, the network with
+importance weights as an arm on the same 60 stars and references (T1.15 (c)), its weights' efficiency and cost measured,
+and its random part against the budget.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ba01_method_pareto.pdf}
+\caption{Left: for each of the grid's three arms, the bias it would cause in an exponent at $10^6$ stars,
+$|\Delta b|/\sigma_b$ (the worst of the four exponents), against the A100-hours it would take. Filled: the random part;
+open: the shared part's $2\sigma$ upper bound from the 60 stars. The line is the budget, $0.1\,\sigma_b$. Right: each
+star's error gradient $|\partial\delta/\partial b_1|$ (how much its error changes per unit change of $\nu_{\max}$'s
+luminosity exponent) for the settled rule against its S/N, with the tolerance the budget sets on its population mean.}
+\label{fig:a44_arms}
+\end{figure}
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.6\textwidth]{ba02_fisher_check.pdf}
+\caption{Each star's information on the centre of $\log\nu_{\max}$, the reference's exact curvature over study 54's
+Fisher approximation, against S/N. Solid: agreement; dashed: a factor two. Triangles: stars above 100, where Fisher
+gives almost nothing.}
+\label{fig:a44_fisher}
+\end{figure}
+
 \section{A wrong jitter (study 53)}\label{sec:a44_jitter}
 How wrong may the instrument's jitter be (T1.16 fits it on DR4's quiet stars) before $\nu_{\max}$ notices? Exactly, with
 the misspecification engine: the truth the template plus white noise of rms $\sqrt{\sigma^2+j^2}$, $j=0.5$, 1, 2 times the

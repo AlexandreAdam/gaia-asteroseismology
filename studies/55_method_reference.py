@@ -107,18 +107,31 @@ def analyse(z, rows, props, shares, f_bar, n_stars: float = 1e6, epsilon: float 
         grads = me.exponent_gradients(gx, gd, ell, tau)
         res = {"seconds": me.stratum_mean([r[arm]["seconds"] for r in rows], strata, shares)[0],
                "cells": me.stratum_mean([r[arm]["cells"] for r in rows], strata, shares)[0]}
+        w = np.asarray(shares, float) / np.sum(shares)
         for k in EXPONENTS:
             m, se = me.stratum_mean(grads[k], strata, shares)
             worst = [float(np.max(np.abs(grads[k][strata == s]))) if np.any(strata == s) else np.nan
                      for s in range(len(shares))]
-            res[k] = {"shared": m, "se": se, "bias_over_sigma": epsilon * abs(m) / tol[k]["tolerance"],
-                      "se_over_sigma": epsilon * se / tol[k]["tolerance"], "worst": worst,
-                      "tolerance": tol[k]["tolerance"]}
+            sd = float(np.sqrt(sum(w[s] * np.var(grads[k][strata == s], ddof=1) for s in range(len(shares))
+                                   if np.sum(strata == s) > 1)))
+            t = tol[k]["tolerance"]
+            res[k] = {"shared": m, "se": se, "bias_over_sigma": epsilon * abs(m) / t,
+                      "se_over_sigma": epsilon * se / t, "worst": worst, "tolerance": t,
+                      # A44: the shared part's 2σ upper bound from these stars, the random part at n_stars, the
+                      # per-star spread against the tolerance, and the stars a 2σ bound at the tolerance would take
+                      "shared_bound_over_sigma": epsilon * (abs(m) + 2 * se) / t,
+                      "random_over_sigma": epsilon * sd / (t * np.sqrt(n_stars)), "spread_over_tol": sd / t,
+                      "stars_needed": (2 * sd / t) ** 2}
         res["gpu_hours"] = res["seconds"] * n_stars / 3600.0
         res["worst_bias_over_sigma"] = max(res[k]["bias_over_sigma"] for k in EXPONENTS)
+        res["worst_bound_over_sigma"] = max(res[k]["shared_bound_over_sigma"] for k in EXPONENTS)
+        res["worst_random_over_sigma"] = max(res[k]["random_over_sigma"] for k in EXPONENTS)
+        res["per_star_b1"] = np.abs(grads["b1"])
+        res["time_capped"] = int(sum(bool(r[arm]["time"]) for r in rows))
         out[arm] = res
     ref_seconds = me.stratum_mean([r["reference"]["seconds"] for r in rows], strata, shares)[0]
-    out["reference"] = {"seconds": ref_seconds, "gpu_hours": ref_seconds * n_stars / 3600.0}
+    out["reference"] = {"seconds": ref_seconds, "gpu_hours": ref_seconds * n_stars / 3600.0,
+                        "time_capped": int(sum(bool(r["reference"]["time"]) for r in rows))}
     return out
 
 
@@ -137,6 +150,9 @@ def fisher_check(z, rows, props):
 
 
 def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f_bar=None):
+    """ba01: per arm, the random part at N = 10⁶ and the shared part's 2σ bound from the 60 stars, against the cost; and
+    each star's |∂δ/∂b₁| against S/N with the tolerance. ba02: the exact information on the centre against Fisher's.
+    Numbers ``mre…``."""
     import json
     import sys
     from pathlib import Path
@@ -146,8 +162,6 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
     sys.path.insert(0, str(Path(__file__).parent))
     import study_support as support
     from misspecification_figures import style
-
-    from gaia_asteroseismology.validation.population_budget import EXPONENTS
     rows = json.loads((Path(summary_dir) / "summary.json").read_text())
     z = dict(np.load(Path(summary_dir) / "grids.npz"))
     if props is None:
@@ -157,39 +171,90 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
     res = analyse(z, rows, props, shares, f_bar)
     exact, fisher = fisher_check(z, rows, props)
     snr = np.array([r["snr"] for r in rows])
-    labels = {"grid": "defaults (≤ 2×10⁴ cells)", "cap5k": "5000-cell cap", "settled": "settled rule"}
-    labels = {k: v.replace("≤", r"$\le$").replace("×10⁴", r"$\times10^4$") for k, v in labels.items()}
-    with style():
-        fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 3.0))
-        for arm, colour in zip(("grid", "cap5k", "settled"), ("tab:blue", "tab:orange", "tab:green"), strict=True):
-            if arm not in res:
-                continue
+    arms = [a for a in ("grid", "cap5k", "settled") if a in res]
+    labels = {"grid": "defaults", "cap5k": "5000-cell cap", "settled": "settled rule"}
+    colours = {"grid": "tab:blue", "cap5k": "tab:orange", "settled": "tab:green"}
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+    plain = FuncFormatter(lambda v, _: f"{v:g}")
+    big = {"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 12,
+           "axes.titlesize": 14}
+
+    def plain_log(ax, axis="both"):
+        for a in ([ax.xaxis, ax.yaxis] if axis == "both" else [getattr(ax, f"{axis}axis")]):
+            a.set_major_formatter(plain)
+            a.set_minor_formatter(NullFormatter())
+
+    with style(), plt.rc_context(big):
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(11.0, 4.4))
+        for arm in arms:
             r = res[arm]
-            if not np.isfinite(r["worst_bias_over_sigma"]):
-                continue
-            k = max(EXPONENTS, key=lambda e: r[e]["bias_over_sigma"])
-            a1.errorbar(r["gpu_hours"], max(r["worst_bias_over_sigma"], 1e-4), yerr=r[k]["se_over_sigma"], fmt="o",
-                        color=colour, label=labels[arm])
-        a1.axhline(0.1, color="k", lw=0.8)
-        a1.set(xscale="log", yscale="log", xlabel=r"A100-hours for $10^6$ stars", ylabel=r"$|\Delta\Lambda|/\sigma$ (worst exponent)")
-        a1.legend(fontsize=7, frameon=False)
-        a2.scatter(fisher, exact, c=np.log10(np.maximum(snr, 1e-3)), s=10, cmap="viridis")
-        lim = [min(fisher.min(), exact.min()) * 0.8, max(fisher.max(), exact.max()) * 1.2]
-        a2.plot(lim, lim, color="k", lw=0.8)
-        a2.set(xscale="log", yscale="log", xlabel=r"Fisher: $1/(C_{y,xx}+w_x^2)$", ylabel="exact curvature",
-               title=r"information on the centre [dex$^{-2}$]")
+            x = r["gpu_hours"] / 1e5
+            a1.plot([x, x], [r["worst_random_over_sigma"], r["worst_bound_over_sigma"]], color=colours[arm], lw=1.2,
+                    ls=":")
+            a1.scatter(x, r["worst_random_over_sigma"], s=90, color=colours[arm], label=labels[arm], zorder=3)
+            a1.scatter(x, r["worst_bound_over_sigma"], s=90, facecolors="white", edgecolors=colours[arm], lw=2,
+                       zorder=3)
+        a1.axhline(0.1, color="k", lw=1.2)
+        a1.text(0.05, 0.1, "budget", va="bottom", fontsize=13)
+        a1.text(0.05, 300, r"open: shared part ($2\sigma$ bound)", fontsize=12)
+        a1.text(0.05, 0.5, "filled: random part", fontsize=12)
+        a1.set_xticks([0, 0.5, 1, 1.5, 2])
+        a1.set(yscale="log", xlim=(0, 2), ylim=(0.05, 5000), xlabel=r"A100-hours for $10^6$ stars [$10^5$]",
+               ylabel=r"Bias in an exponent, $|\Delta b|/\sigma_b$")
+        plain_log(a1, "y")
+        a1.legend(frameon=False, loc="center right")
+        arm = "settled" if "settled" in res else arms[0]
+        a2.scatter(snr, np.maximum(res[arm]["per_star_b1"], 1e-7), s=28, color=colours[arm])
+        a2.axhline(res[arm]["b1"]["tolerance"], color="k", lw=1.2)
+        a2.text(0.0012, res[arm]["b1"]["tolerance"] * 1.4, "tolerance on the shared part", fontsize=12)
+        a2.set(xscale="log", yscale="log", ylim=(5e-5, 5), xlabel="S/N",
+               ylabel=r"Error gradient $|\partial\delta/\partial b_1|$ [nat]", title=f"Each star, {labels[arm]}")
+        plain_log(a2)
         fig.tight_layout()
         fig.savefig(support.FIGURES / "ba01_method_pareto.pdf", bbox_inches="tight")
         plt.close(fig)
-    numbers = {"mreStars": str(len(rows)), "mreFisherRatio": f"{np.median(exact / fisher):.2f}",
-               "mreRefHours": support.sci(res["reference"]["gpu_hours"], 1)}
+        fig, a = plt.subplots(figsize=(6.0, 4.4))
+        rr = exact / fisher
+        top = rr > 100
+        a.scatter(snr[~top], rr[~top], s=32, color="tab:purple")
+        a.scatter(snr[top], np.full(top.sum(), 80.0), s=60, marker="^", color="tab:purple")
+        if top.any():
+            a.text(snr[top].min() * 1.4, 80, "above 100", va="center", fontsize=12)
+        a.axhline(1.0, color="k", lw=1.2)
+        for v in (0.5, 2.0):
+            a.axhline(v, color="k", lw=0.8, ls="--")
+        a.set(xscale="log", yscale="log", ylim=(0.03, 120), xlabel="S/N", ylabel="Exact / Fisher information",
+              title=r"Information on the centre of $\log\nu_{\max}$")
+        plain_log(a)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "ba02_fisher_check.pdf", bbox_inches="tight")
+        plt.close(fig)
+    ratio = exact / fisher
+    numbers = {"mreStars": str(len(rows)), "mreFisherRatio": f"{np.median(ratio):.2f}",
+               "mreFisherOver": str(int(np.sum(ratio < 0.5))), "mreFisherUnder": str(int(np.sum(ratio > 2))),
+               "mreFisherOverBright": str(int(np.sum((ratio < 0.5) & (snr >= 1)))),
+               "mreFisherBrightCount": str(int(np.sum(snr >= 1))),
+               "mreRefHours": support.sci(res["reference"]["gpu_hours"], 1),
+               "mreRefMinutes": f"{res['reference']['seconds'] / 60:.0f}",
+               "mreRefCapped": str(res["reference"]["time_capped"])}
     for arm, word in (("grid", "Grid"), ("cap5k", "Cap"), ("settled", "Settled")):
-        if arm in res:
-            numbers[f"mre{word}Hours"] = support.sci(res[arm]["gpu_hours"], 1)
-            numbers[f"mre{word}Bias"] = f"{res[arm]['worst_bias_over_sigma']:.2g}"
+        if arm not in res:
+            continue
+        r = res[arm]
+        numbers[f"mre{word}Hours"] = support.sci(r["gpu_hours"], 1)
+        numbers[f"mre{word}Minutes"] = f"{r['seconds'] / 60:.0f}"
+        numbers[f"mre{word}Capped"] = str(r["time_capped"])
+        numbers[f"mre{word}Bound"] = f"{r['worst_bound_over_sigma']:.0f}"
+        numbers[f"mre{word}RandomBOne"] = f"{r['b1']['random_over_sigma']:.2f}"
+        numbers[f"mre{word}RandomBTwo"] = f"{max(r['b2']['random_over_sigma'], r['c2']['random_over_sigma']):.2f}"
+        spread = [r[k]["spread_over_tol"] for k in ("b1", "c1", "b2", "c2")]
+        numbers[f"mre{word}SpreadLo"] = support.sci(min(spread), 0)
+        numbers[f"mre{word}SpreadHi"] = support.sci(max(spread), 0)
+        numbers[f"mre{word}StarsNeeded"] = support.sci(min(r[k]["stars_needed"] for k in ("b1", "c1", "b2", "c2")), 0)
+    lost = [r["reference"]["log_z"] - r["grid"]["log_z"] for r in rows]
+    numbers["mreWorstLoss"] = f"{max(lost):.0f}"
+    numbers["mreWorstLossCells"] = str(rows[int(np.argmax(lost))]["grid"]["cells"])
     if write_numbers:
         support.replace_numbers("mre", numbers)
-    print(json.dumps({a: {k: v for k, v in r.items() if k in ("gpu_hours", "worst_bias_over_sigma")} for a, r in res.items()},
-                     indent=1))
-    print(numbers)
+    print(json.dumps(numbers, indent=1))
     return res

@@ -260,28 +260,39 @@ $T_{\rm eff}$ and the Galaxy.
 
 
 
-\section{A long secondary period: the second branch}\label{sec:lsp}
+\section{A long secondary period}\label{sec:lsp}
 A third or more of luminous giants carry a long secondary period (LSP), a slow quasi-periodic variation of 400--1500\,d,
 often larger than their pulsation (lab notebook, Chapter~\ref{A-ch:a45_lsp}). Left out, it biases $\nu_{\max}$ by tens of
-statistical errors once it exceeds the oscillation; modelled, it costs little. The model is therefore a mixture of two
-branches, the nested template alone (A) and the template plus an LSP (B), an SHO term of rms $\sigma_L$, natural frequency
-$\nu_L$ and quality $Q_L$, not scaled by the template's amplitude (\code{signal\_models.NestedTemplateLSP}):
+statistical errors once it exceeds the oscillation; modelled, it costs little. Every star's model is therefore the nested
+template plus an LSP, an SHO term of rms $\sigma_L$, natural frequency $\nu_L$ and quality $Q_L$, not scaled by the
+template's amplitude (\code{signal\_models.NestedTemplateLSP}):
 \[
-K_B=K_{\rm template}(\nu_c,\Gamma,s,c;A)+K_{\rm SHO}(\sigma_L,\nu_L,Q_L).
+K=K_{\rm template}(\nu_c,\Gamma,s,c;A)+K_{\rm SHO}(\sigma_L,\nu_L,Q_L).
 \]
-The LSP's parameters $\varphi$ are nearly orthogonal to the oscillation's (holding them fixed changes $\sigma(\nu_{\max})$
-by under 0.6\,\%), so branch B's likelihood in a cell separates,
+The LSP's interim prior is uniform in $\log\sigma_L$, $\log\nu_L$, $\log Q_L$ over 0.0001--0.5, 300--2000\,d and 1--30.
+It reaches amplitudes far below the noise, so a star without an LSP is the corner $\sigma_L\to0$ of the same model, where
+its likelihood is flat in $\sigma_L$.
+
+\paragraph{Integrating the LSP once per star.} The LSP's parameters $\varphi$ are nearly orthogonal to the oscillation's
+(holding them fixed changes $\sigma(\nu_{\max})$ by under 0.6\,\%), so the likelihood in a cell separates,
 \[
-L_B({\rm cell})=\int L({\rm cell},\varphi)\,p(\varphi)\,d\varphi\;\approx\;L({\rm cell},\bar\varphi)\,K,\qquad
+L({\rm cell})=\int L({\rm cell},\varphi)\,p(\varphi)\,d\varphi\;\approx\;L({\rm cell},\bar\varphi)\,K,\qquad
 K=\frac{\int L(\hat c,\varphi)\,p(\varphi)\,d\varphi}{L(\hat c,\bar\varphi)},
 \]
 with $\hat c$ a reference cell near the oscillation's peak and $\bar\varphi$ the LSP's posterior mean there
-(\code{lsp\_marginal}). The integral over $\varphi$, once per star, uses about 256 deterministic points from a defensive
-mixture of the prior (uniform in $\log\sigma_L$, $\log\nu_L$, $\log Q_L$ over 0.0001--0.5, 300--2000\,d, 1--30) and a
-Gaussian at the mode; branch B's grid is refined with the LSP held at $\bar\varphi$ (no extra cost a cell) and carries
-$\log K$. The separation is checked per star at the first branch's top cells, weighted by their likelihood. Each star
-keeps its evidence ratio $Z_B/Z_A$ and the LSP's posterior points; the population fit learns the LSP fraction, and the
-LSP's own population (its period and amplitude against $L$, $T_{\rm eff}$) reads the stored points by reweighting.
+(\code{lsp\_marginal}). The integral over $\varphi$ uses about 256 deterministic points from a defensive mixture of the
+prior and a Gaussian at the mode. The star's grid is refined with the LSP held at $\bar\varphi$ (no extra cost a cell)
+and carries $\log K$. The separation is checked per star at the cells next to $\hat c$, weighted by their likelihood.
+
+\paragraph{The LSPs of the population.} Each star keeps the LSP's posterior points $z_j$ and weights $w_j$ under the
+interim prior. Under a population model of the LSPs, $p_{\rm pop}(\varphi\mid\Lambda_L)$ (their amplitudes and periods
+against $L$ and $T_{\rm eff}$, with a component at negligible $\sigma_L$ for the stars that have none), the star's term is
+its stored term times
+\[
+\frac{K_{\rm pop}}{K}=\sum_j w_j\,\frac{p_{\rm pop}(z_j)}{p(z_j)}
+\]
+(\code{lsp\_marginal.population\_factor}). The fraction of stars with an LSP is a shape of $p_{\rm pop}$, fitted with the
+relations' parameters.
 
 \section{What the simulator draws}\label{sec:simdraws}
 The simulator's classes are the model's (\code{CLASSES}: \code{solar\_like}, \code{mode}, \code{constant}), drawn from

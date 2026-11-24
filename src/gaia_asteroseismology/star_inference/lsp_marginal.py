@@ -1,17 +1,29 @@
-"""The long secondary period's parameters integrated out, once per star: the second branch's evidence factor, the
-LSP's posterior mean for the branch's grid, and the LSP's posterior kept for its science (T1.13; lab notebook A45).
+"""The long secondary period's parameters integrated out, once per star: the LSP's factor in each star's term, the
+LSP's posterior mean for the star's grid, and the LSP's posterior kept for the population's LSP science (T1.13; lab
+notebook A45).
 
-**The branch.** T1.13's mixture has two branches: the nested template alone (A) and the template plus an LSP (B), an
-SHO term of parameters φ = (σ_L, ν_L, Q_L). Branch B's likelihood in a cell is L_B(cell) = ∫ L(cell, φ) p(φ) dφ. The
-LSP lives a decade or more below ν_max, and its parameters are nearly orthogonal to the oscillation's (the Fisher check
-of 2026-11-23: holding φ fixed changes σ(ν_max) by under 0.6 %), so the integrand nearly separates,
+**One model, the template plus an LSP** (decided 2026-11-24, replacing a two-branch mixture): an SHO term of parameters
+φ = (σ_L, ν_L, Q_L) is in every star's model, its interim prior reaching amplitudes far below the noise, so that a
+star without an LSP is the corner σ_L → 0 of the same model (its likelihood flat over the undetectable amplitudes).
+The star's likelihood in a cell is L(cell) = ∫ L(cell, φ) p(φ) dφ. The LSP lives a decade or more below ν_max, and
+its parameters are nearly orthogonal to the oscillation's (the Fisher check of 2026-11-23: holding φ fixed changes
+σ(ν_max) by under 0.6 %), so the integrand nearly separates,
 
-    L(cell, φ) ≈ L(cell, φ̄) · L(ĉ, φ) / L(ĉ, φ̄),      L_B(cell) ≈ L(cell, φ̄) · K,      K = ∫ L(ĉ, φ) p(φ) dφ / L(ĉ, φ̄),
+    L(cell, φ) ≈ L(cell, φ̄) · L(ĉ, φ) / L(ĉ, φ̄),      L(cell) ≈ L(cell, φ̄) · K,      K = ∫ L(ĉ, φ) p(φ) dφ / L(ĉ, φ̄),
 
-with ĉ a reference cell (near the oscillation's peak) and φ̄ the LSP's posterior mean there. Branch B's grid is then
-refined with the LSP held at φ̄ (``CellEvaluator(lsp=φ̄)``, no extra cost a cell), and its terms carry log K, the honest
-Occam factor of the LSP's parameters (no Laplace approximation: their likelihood is often far from Gaussian, piled at
-zero amplitude, flat in period over one to five cycles).
+with ĉ a reference cell (near the oscillation's peak) and φ̄ the LSP's posterior mean there. The star's grid is then
+refined with the LSP held at φ̄ (``CellEvaluator(lsp=φ̄)``, no extra cost a cell), and its terms carry log K, the
+honest Occam factor of the LSP's parameters (no Laplace approximation: their likelihood is often far from Gaussian,
+piled at zero amplitude, flat in period over one to five cycles).
+
+**The population's LSPs** (``population_factor``): with the separation, a star's term under a population model of the
+LSPs p_pop(φ | Λ_L) (their fraction, amplitudes and periods against L and T_eff, a component at negligible σ_L for the
+stars without one) is the stored term times
+
+    K_pop / K = Σ_j w_j p_pop(z_j) / p(z_j),
+
+the stored posterior points reweighted from the interim prior to the population's: the LSP fraction is a shape of
+p_pop, fitted with everything else, and no star needs a second grid.
 
 **The integral** over φ at ĉ, in z = (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L), with the prior uniform in z over a box
 (``LSPPrior``): a defensive mixture (the design of M5c's evidences, D12),
@@ -20,7 +32,7 @@ zero amplitude, flat in period over one to five cycles).
 
 its points deterministic (scrambled Sobol): ``n_prior`` from the prior (the weak and absent LSPs) and ``n_mode`` from a
 Gaussian at the mode ẑ with the curvature H of a quadratic fitted around it (the strong LSPs, whose peak a prior-wide grid
-would miss); weights w_j = p(z_j) L(ĉ, z_j) / q(z_j). Then Z_B(ĉ) = mean(w), the posterior's points and normalised
+would miss); weights w_j = p(z_j) L(ĉ, z_j) / q(z_j). Then L(ĉ) = mean(w), the posterior's points and normalised
 weights (stored: the LSP science reads them by reweighting from p to a population prior), φ̄ the posterior mean of z,
 and the effective sample size. The mode: the best prior point, then a quadratic fitted to a 3³ stencil around it,
 shrunk twice.
@@ -36,8 +48,8 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``z``               z           (log₁₀ σ_L, log₁₀ ν_L [d⁻¹], log₁₀ Q_L)
 ``phi``             φ           (σ_L [relative flux], ν_L [d⁻¹], Q_L)
-``log_k``           log K       branch B's per-star factor (above) [nat]
-``log_z_ref``       log Z_B(ĉ)  branch B's likelihood at the reference cell [nat]
+``log_k``           log K       the LSP's per-star factor (above) [nat]
+``log_z_ref``       log L(ĉ)    the likelihood at the reference cell, φ integrated [nat]
 ``ess``             —           the importance weights' effective sample size
 ==================  ==========  ===============================================================
 
@@ -187,3 +199,11 @@ def separability_error(shifts, below, keep: float = 10.0) -> float:
     """The largest |change of log K| over the cells within ``keep`` nats of the peak (the error that matters)."""
     near = np.asarray(below) <= keep
     return float(np.max(np.abs(np.asarray(shifts)[near]))) if near.any() else 0.0
+
+
+def population_factor(m: LSPMarginal, log_p_pop, prior: LSPPrior = LSPPrior()) -> float:
+    """log (K_pop / K): the star's LSP factor under a population density ``log_p_pop`` (a callable of z, (N, 3), giving
+    log p_pop per unit volume in z) relative to the interim prior's, from the stored points and weights (module
+    docstring)."""
+    log_ratio = np.asarray(log_p_pop(m.z), float) - prior.log_density(m.z)
+    return float(np.logaddexp.reduce(m.log_weights + log_ratio))
