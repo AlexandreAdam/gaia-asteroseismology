@@ -188,3 +188,28 @@ def test_a_range_that_always_fails_is_fetched_in_quarters(tmp_path):
     template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
     out = archive.SlicedQuery(template, tmp_path, run=Slow(ids), wait=0, pixels=[465]).fetch()
     assert np.array_equal(np.sort(out["source_id"]), ids)
+
+
+def test_a_row_the_archive_never_returns_is_skipped_and_recorded(tmp_path):
+    """Study 60, 2026-11-24: a range in pixel 472 failed down to the smallest quarters while its count answered. The
+    fetch narrows to the source and skips it, recorded, rather than stopping."""
+    rng = np.random.default_rng(5)
+    ids = np.sort(472 * archive.LEVEL3 + rng.integers(0, archive.LEVEL3, 60, dtype=np.int64))
+    poison = int(ids[17])
+
+    class Poisoned(FakeArchive):
+        def __call__(self, query):
+            from astropy.table import Table
+            lo = int(query.split("g.source_id >= ")[1].split()[0])
+            hi = int(query.split("g.source_id < ")[1].split()[0])
+            sel = self.ids[(self.ids >= lo) & (self.ids < hi)]
+            if "COUNT(*)" in query:
+                return Table({"n": [len(sel)]})
+            if lo <= poison < hi:
+                raise RuntimeError("HTTP 500")
+            return Table({"source_id": sel})
+
+    template = "SELECT g.source_id FROM t AS g WHERE g.source_id >= {lo} AND g.source_id < {hi}"
+    out = archive.SlicedQuery(template, tmp_path, run=Poisoned(ids), wait=0, pixels=[472]).fetch()
+    assert np.array_equal(np.sort(out["source_id"]), np.delete(ids, 17))
+    assert archive.skipped_rows(tmp_path) == 1

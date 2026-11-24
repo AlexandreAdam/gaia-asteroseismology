@@ -24,6 +24,7 @@ import numpy as np
 LEVEL3 = 2**53                    # source_id span of one level-3 HEALPix pixel
 N_LEVEL3 = 768
 DATALINK_MAX = 50                 # sources a DataLink call, anonymous (the archive's limit, November 2026)
+MAX_DEPTH = 18                     # quarters below a level-3 pixel: 4¹⁸ of them reach single sources
 ROW_CAP = 50_000                  # rows a job returns to an anonymous user (the archive's limit, November 2026)
 MAX_WAIT = 600.0                  # s: a retry waits at most this (a network drop pauses a long fetch, not ends it)
 DR3_RANDOM_INDEX_MAX = 1_811_709_771   # gaia_source rows in DR3: random_index runs over 0 … N − 1
@@ -155,8 +156,13 @@ class SlicedQuery:
             # (pixel 465 for study 60, 2026-11-24); quarters are smaller and faster, so split it as a short answer is
             print(f"  source_id range at depth {depth}: {'failed' if table is None else f'{len(table)} of {want}'}"
                   ", splitting", flush=True)
-        if depth >= 8 or hi - lo < 4:
-            raise RuntimeError(f"source_id range {lo}–{hi} keeps failing")
+        if want <= 1 or depth >= MAX_DEPTH or hi - lo < 4:
+            # a range down to one source that still fails is not the size: a row the archive cannot return (pixel 472
+            # for study 60, 2026-11-24: its count answered, its rows never). Skipped and recorded, not fatal.
+            import json
+            (self.cache / f"failed_{lo}_{hi}.json").write_text(json.dumps({"lo": lo, "hi": hi, "rows": want}))
+            print(f"  source_id range {lo}–{hi} ({want} rows) keeps failing: skipped, recorded", flush=True)
+            return []
         step = (hi - lo) // 4
         out = []
         for a in range(4):
@@ -181,9 +187,18 @@ class SlicedQuery:
             return {}
         out = {col: np.concatenate([p[col] for p in parts]) for col in parts[0]}
         n = len(next(iter(out.values())))
-        if n != sum(expected.values()):
-            raise RuntimeError(f"{n} rows fetched, {sum(expected.values())} counted")
+        skipped = skipped_rows(self.cache)
+        if n + skipped != sum(expected.values()):
+            raise RuntimeError(f"{n} rows fetched and {skipped} skipped, {sum(expected.values())} counted")
+        if skipped:
+            print(f"{skipped} rows skipped (the archive would not return them; failed_*.json in the cache)", flush=True)
         return out
+
+
+def skipped_rows(cache) -> int:
+    """The rows of the ranges a fetch skipped (``failed_*.json``)."""
+    import json
+    return sum(json.loads(f.read_text())["rows"] for f in Path(cache).glob("failed_*.json"))
 
 
 def cone_pixels(ra: float, dec: float, radius: float) -> list[int]:

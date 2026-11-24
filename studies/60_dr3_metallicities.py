@@ -96,6 +96,10 @@ def merge(cache=None, out=None, partial: bool = False) -> dict:
     _, first = np.unique(z["source_id"], return_index=True)
     z = {k: v[first] for k, v in z.items()}
     got = np.bincount(z["source_id"] // archive.LEVEL3, minlength=archive.N_LEVEL3)
+    import json
+    for f in cache.glob("failed_*.json"):                 # ranges the archive would not return: skipped, recorded
+        r = json.loads(f.read_text())
+        got[r["lo"] // archive.LEVEL3] += r["rows"]
     short = {k: (int(got[k]), n) for k, n in counts.items() if got[k] != n}
     print(f"{z['source_id'].size} rows from {len(parts)} slice files; {sum(counts.values())} counted; "
           f"{len(short)} of {len(counts)} level-3 pixels short", flush=True)
@@ -103,6 +107,9 @@ def merge(cache=None, out=None, partial: bool = False) -> dict:
         print(f"  pixel {k}: {g} of {n}", flush=True)
     if short and not partial:
         raise RuntimeError("slices missing: rerun --fetch (it resumes from the cache), or --merge --partial")
+    skipped = archive.skipped_rows(cache)
+    if skipped:
+        print(f"{skipped} rows skipped by the fetch (the archive would not return them)", flush=True)
     np.savez(out / ("query_partial.npz" if short else "query.npz"), **z)
     return z
 
