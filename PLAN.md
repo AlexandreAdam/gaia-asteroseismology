@@ -911,7 +911,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       their own biases the jitter up (+7 %, scatter 14 % at 30 000 stars, far worse with sparse pixels); the star-level
       mixture (`fit_instrument(star_excess=True)`, `--star-excess`: each star quiet or with an excess of its own, by EM)
       brings it to +4 % and 11 %, at no cost on clean stars; the DR4 fit runs with it.
-    - [ ] (o) the giants as their own calibrators: half the difference of epochs 106 minutes apart (Gaia's two fields of
+    - [ ] (o) **built 2026-11-24**: the short-lag estimator (`instrument_fit.short_lag_pairs`, `short_lag_jitter`, the
+      likelihood's outlier mixture with its Cauchy component; `zero_lag` from the 106.5 min and 4.2 h lags), a planted
+      jitter recovered within 1–7 % on simulated giants; study 64 (`studies/64_dr3_short_lag.py`) on 2000 DR3 giants,
+      fetch running. Then: the pairs as a third calibrator in the joint fit, and rehearsed. Originally:
+      the giants as their own calibrators: half the difference of epochs 106 minutes apart (Gaia's two fields of
       view) is white noise alone for a T1 giant; the jitter at the bright, red corner no quiet star reaches (A46; to
       rehearse). And the quiet stars' colour distribution measured on DR3 (if the query is run before 2026-11-25 12:00 CET).
     - [ ] (m) the jitter's colour as a smooth trend in `fit_instrument` (in place of colour bins held flat), and the quiet
@@ -1393,6 +1397,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.13: study 56's results (`lsp-branch-v0`; A45): the one model costs nothing without an LSP; a strong LSP fixed in 6 of 12 stars, missed in 6 at the template-bent reference cell; open question A16; figures av03, av04, numbers lsb… | (this commit) |
 | 2026-11-24 | T1.13, T1.15 (c): the v1 head built (study 62, `template-head-lsp-gband-v0`): the LSP in the simulator's template, its soft prior, θ's three LSP columns through the stream and stored sets, the head's coordinates, the exact likelihood and prior; a G-only stream; v0's path unchanged; tested end to end on a tiny run | (this commit) |
 | 2026-11-24 | T1.15 (c): the population-informed arm in study 59 (`pop<K>`: the head's kernels tilted by the pilot population density, exact; A44); study 63, the instrument rehearsal (`simulation.quiet_stars`, `instrument-rehearsal`, `sky_halves`, the star-level excess mixture) run locally and written up in A46 (figures bc01–bc04, numbers irh…); study 55's analysis test given the rows' time and evidence | (this commit) |
+| 2026-11-24 | T1.16 (o): the giants' short-lag pairs as a jitter calibrator (`short_lag_pairs`, `short_lag_jitter`, `zero_lag`), tested on simulated giants; study 64, 2000 DR3 giants selected, their epochs fetched before the archive closes | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

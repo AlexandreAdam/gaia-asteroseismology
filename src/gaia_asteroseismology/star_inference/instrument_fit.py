@@ -54,6 +54,10 @@ dominates).
 **The checks.** ``sky_halves``: the fit on the stars brighter and fainter than a magnitude apart, their pixels' η compared
 (χ² per pixel about 1 if one sky factor serves every G; T1.16 (i)).
 
+**The giants as their own calibrators** (``short_lag_pairs``, ``short_lag_jitter``): epochs 106.5 minutes apart in
+Gaia's two fields of view; for a giant whose signal changes over days, half their difference's variance is the white
+noise, σ² + j², at the giant's own G, colour and place: the jitter where no quiet star reaches.
+
 **The output** (``InstrumentFit``): j₀ per (G, colour) bin, η per pixel, ε per bin, the drift per time bin, with their
 errors. A giant's jitter
 is j₀ interpolated in G (log-linear between the bins' centres, held beyond them) at its colour bin, times e^{η_p}
@@ -486,3 +490,82 @@ def sky_halves(stars: QuietStars, split_g: float = 10.5, **kwargs) -> dict:
     corr = float(np.corrcoef(a.eta[both], b.eta[both])[0, 1]) if both.sum() > 2 else float("nan")
     return {"pixels": int(both.sum()), "chi2_per_dof": chi2, "correlation": corr, "offset": offset,
             "eta_bright": a.eta, "eta_faint": b.eta, "error_bright": a.eta_error, "error_faint": b.eta_error}
+
+
+LAGS = (0.074, 0.176)            # Gaia's 106.5 min between its fields of view, and the next rotation's 4.2 h [d]
+
+
+def short_lag_pairs(t, y, sigma, fov, lag: float, tol: float = 0.01) -> tuple[np.ndarray, np.ndarray]:
+    """One star's pairs of consecutive epochs ``lag`` ± ``tol`` days apart in different fields of view: the
+    differences d = y(FoV 1) − y(FoV 2) (oriented by field, so that the fields' offset is one constant) and their
+    reported variance σ₁² + σ₂² (``short_lag_jitter``)."""
+    t, y, sigma, fov = (np.asarray(v) for v in (t, y, sigma, fov))
+    o = np.argsort(t)
+    t, y, sigma, fov = t[o], y[o], sigma[o], fov[o]
+    dt = np.diff(t)
+    k = np.flatnonzero((np.abs(dt - lag) < tol) & (fov[1:] != fov[:-1]))
+    sign = np.where(fov[k] == 1, 1.0, -1.0)                     # y(FoV 1) − y(FoV 2), whichever came first
+    return sign * (y[k] - y[k + 1]), sigma[k] ** 2 + sigma[k + 1] ** 2
+
+
+def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 0.1) -> dict:
+    """The jitter of a set of stars from their short-lag pairs (lab notebook A46, "The giants as their own
+    calibrators"). Across a lag of hours a T1 giant's signal (days) barely changes, so each pair's difference is the
+    two epochs' white noise and the fields' offset o_k of star k, with the instrument fit's outlier mixture (an outlier
+    epoch makes an outlier pair; clipping or a Student-t would bias j, the outliers' widths being broad):
+
+        d_i ~ (1 − ε) N(o_k, v_i) + ε Cauchy(o_k, v_i + w_i²),   v_i = s_i² + 2 j²,   s_i² = σ₁² + σ₂²,
+
+    w_i = max(k_o s_i, o_min) the outlier width (o_min = 0.1 as the likelihood's, A37: real outliers reach tens of percent
+    of the flux), o_k the star's median difference (the residuals' variance shrunk by
+    (n − 1)/n for its mean), the outlier component a Cauchy as the likelihood's (A37: outliers of any size cost
+    log |d|, not d²), (j, ε) by maximum likelihood, j's 1σ interval from the profile. A large ε (above a few percent)
+    says the pairs are not white: a signal changing over the lag has been pushed into the outliers. A signal that does change
+    over the lag adds to j; compared at two lags (``LAGS``), it shows as a j growing with the lag. ``pairs``: a list of
+    (d, s²) per star. Returns j, its interval, ε, the number of stars and pairs."""
+    from scipy.optimize import minimize
+    ds, ss, ws = [], [], []
+    for d, s2 in pairs:
+        d, s2 = np.asarray(d, float), np.asarray(s2, float)
+        if d.size < 2:
+            continue
+        ds.append(d - np.median(d))
+        ss.append(s2)
+        ws.append(np.full(d.size, (d.size - 1.0) / d.size))
+    if not ds:
+        return {"j": float("nan"), "lo": float("nan"), "hi": float("nan"), "eps": float("nan"), "stars": 0, "pairs": 0}
+    d, s2, w = np.concatenate(ds), np.concatenate(ss), np.concatenate(ws)
+    o2 = np.maximum(outlier_scale * np.sqrt(s2), outlier_floor) ** 2
+
+    def nll(x, lj=None):
+        j2 = 10 ** (2 * (x[0] if lj is None else lj))
+        eps = _expit(x[-1])
+        v = (s2 + 2 * j2) * w
+        good = np.log1p(-eps) - 0.5 * (np.log(v) + d * d / v)
+        vb = v + o2                                   # the Cauchy's scale², in the Gaussian's units (2π folded in)
+        bad = np.log(eps) + 0.5 * np.log(2 / np.pi) - 0.5 * np.log(vb) - np.log1p(d * d / vb)
+        return -float(np.sum(np.logaddexp(good, bad)))
+
+    bounds = [(-6.0, -1.0), (_logit(1e-4), _logit(0.5))]
+    best = None
+    for lj0 in (-4.0, -3.0, -2.5):                          # a few starts: the likelihood is flat in j where j ≪ σ
+        r = minimize(nll, [lj0, _logit(0.01)], method="L-BFGS-B", bounds=bounds)
+        if best is None or r.fun < best.fun:
+            best = r
+    lj, le = best.x
+    grid = np.clip(lj + np.linspace(-0.15, 0.15, 121), -6.0, -1.0)
+    prof = np.array([minimize(lambda e, g=g: nll([g, e[0]]), [le], method="L-BFGS-B", bounds=bounds[1:]).fun
+                     for g in grid])
+    inside = grid[prof <= best.fun + 0.5]
+    lo, hi = (inside.min(), inside.max()) if inside.size else (lj, lj)
+    return {"j": float(10**lj), "lo": float(10**lo), "hi": float(10**hi), "eps": float(_expit(le)),
+            "stars": len(ds), "pairs": int(d.size), "at_edge": bool(lj <= -5.99)}
+
+
+def zero_lag(short: dict, long: dict, lags=LAGS) -> dict:
+    """The jitter extrapolated to zero lag from two lags' estimates (``short_lag_jitter``): a signal that changes
+    smoothly over the lag adds c L² to j², so j²(0) = j²(L₁) − c L₁², c from the two lags; a c < 0 (noise) is taken as 0.
+    Returns j(0) and c."""
+    j1, j2 = short["j"] ** 2, long["j"] ** 2
+    c = max((j2 - j1) / (lags[1] ** 2 - lags[0] ** 2), 0.0)
+    return {"j": float(np.sqrt(max(j1 - c * lags[0] ** 2, 0.0))), "c": float(c)}
