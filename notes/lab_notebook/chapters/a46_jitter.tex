@@ -1,0 +1,155 @@
+\chapter{The instrument's noise floor: the jitter (study 51, T1.16)}\label{ch:a46_jitter}
+\emph{2026-11-24.} Every epoch of every star carries some noise that Gaia's reported errors leave out. For T1's stars it is
+most of the noise, so how we describe it, and how we measure it, matters for the measurement. This chapter starts from
+what the jitter is and why it matters for $\nu_{\max}$, says how we will fit it on DR4's data (T1.16), and reports the
+test DR3 allowed before its archive closed: does the jitter depend on where a star is on the sky (study 51)?
+
+\section{What the jitter is}\label{sec:a46_what}
+Each epoch of a light curve is a flux $y_i$, one field-of-view transit of the star across Gaia's focal plane, with an
+error $\sigma_i$ reported by Gaia's pipeline. The reported error propagates what the pipeline knows: the photons, the sky
+background, the readout. It is incomplete in two ways, and the model replaces it by a variance
+\[
+v_i=s^2\sigma_i^2+j^2
+\]
+(the model book, Chapter~\ref{M-ch:b3_noise}, Section~\ref{M-sec:instrument}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item the \textbf{error scale} $s$: the reported errors are right in shape (brighter is better) but not in size;
+\item the \textbf{jitter} $j$: a floor that does not shrink with the number of photons. It comes from what the
+  calibrations leave behind, different from one transit to the next: the CCDs' responses and flat fields, the model of the
+  star's image on the CCD (its line-spread function, which depends on colour), the satellite's attitude, the background
+  model, the crossing's geometry.
+\end{itemize}
+\textbf{Where T1 lives} (Figure~\ref{fig:a46_budget}). The photon noise of one epoch, relative to the flux, grows as
+$10^{0.2G}$; the floor does not. The simulator's illustrative model has the two equal near $G\approx14$. T1's stars, at
+$G$ 8--13, sit where the floor dominates: for them the jitter is not a correction to the noise, it is most of it.
+
+\textbf{What it is not.} The jitter is white: independent from epoch to epoch, with no structure in time. Three other
+things are kept apart from it. The calibration \emph{drift} is slow and shared by all stars at a time
+(Chapter~\ref{ch:a27_instrument}). The \emph{outliers} are rare epochs far off, handled by a mixture
+(Chapter~\ref{ch:a37_outlier_em}). And \emph{annealing} is a variance we might add on purpose to make the computation
+easier (Chapter~\ref{ch:a44_budget}, Section~\ref{sec:a44_annealing}); the jitter is a property of the data.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{aq00_noise_budget.pdf}
+\caption{The noise of one epoch against $G$. Lines: the simulator's illustrative model, a calibration floor (the jitter's
+kind of noise), photons and background, and a faint-end term, added in quadrature. Points: DR3's per-CCD scatter of bluer
+stars not flagged variable (study 51, below), divided by $\sqrt9$, what one transit's nine CCDs would give if they were
+independent. Shaded: T1's range.}
+\label{fig:a46_budget}
+\end{figure}
+
+\section{Why it matters for $\nu_{\max}$}\label{sec:a46_why}
+The likelihood is Gaussian, $y\sim\mathcal N(0,K_{\rm signal}+{\rm diag}(v))$. White noise has a flat power spectrum; the
+oscillation has a peak at $\nu_{\max}$ and a broad part around it. If the jitter is set too small, the excess white
+variance has to go somewhere, and the only place is the signal, mostly its amplitude and broad part; set too large, the
+signal is under-weighted. The template absorbs most of the mistake in its amplitude rather than its frequency. Study 53
+measured it exactly (Chapter~\ref{ch:a44_budget}, Section~\ref{sec:a44_jitter}): at S/N 3, a jitter wrong by a factor two
+either way moves $\nu_{\max}$ by \jitNuTwo\ and \jitNuHalf\,$\sigma$ and the amplitude by \jitAmpTwo\ and \jitAmpHalf\,$\sigma$;
+at S/N 0.3 the effect is erratic and has to be measured on the stars' integrated terms. So the jitter matters little for
+$\nu_{\max}$ of the bright stars, more for the amplitude relation (A35), and for the faint majority it must be checked
+through the population's terms.
+
+\section{Why it is fitted on other stars}\label{sec:a46_shared}
+One star's 70 or so epochs pin down its white-noise variance only to about $\sqrt{2/70}\approx17\,\%$, and that variance is
+partly degenerate with the whitest part of its own signal. A floor shared by all stars observed the same way is measured
+by thousands of stars at once, essentially exactly, and costs each of them nothing (the same argument as the drift's). So
+$s$ and $j$ are inputs to every giant's likelihood, fixed from a calibration, not parameters of each star; on real data
+the pipeline refuses to run without them (the guard F1, \code{design/dr4\_assumptions.md}).
+
+\section{How we will fit it on DR4 (T1.16)}\label{sec:a46_fit}
+Not to be built before T1.15 has chosen the per-star computation; the design:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A calibration sample} of stars whose own variability is negligible at Gaia's precision: dwarfs and subgiants
+  of $G$ 8--13 (main-sequence colours and absolute magnitudes from their parallaxes), not flagged variable, RUWE $<1.4$.
+  Their granulation and oscillations are tens of ppm, far below a floor of a tenth of a percent.
+\item \textbf{The drift subtracted and the bad epochs removed} first, as for the giants (Chapter~\ref{ch:a27_instrument}).
+\item \textbf{The likelihood of one bin}: for each star $k$ of the bin, its epochs
+  $y_{ki}\sim(1-\epsilon)\,\mathcal N(\mu_k,s^2\sigma_{ki}^2+j^2)+\epsilon\,\text{outlier}$, with $\mu_k$ the star's mean flux
+  (one nuisance per star, integrated out in closed form) and the outlier mixture of Chapter~\ref{ch:a37_outlier_em}; the
+  bin's log likelihood the sum over its stars, maximised over $(s,j)$. Thousands of stars with 70 epochs each fix both to
+  well under a percent.
+\item \textbf{The bins}: $G$ (1\,mag, finer at the bright end where the detector's gating changes), colour (the
+  line-spread function's chromaticity), and \textbf{the sky}, at HEALPix level 4 (decided below), with the scanning law's
+  quantities (number of transits, scan angles) as an alternative to a free map.
+\item \textbf{Applied to the giants}: $j(\Omega,G)$ at each giant's position and magnitude. The colour is an extrapolation:
+  red stars quiet at Gaia's precision are rare at $G$ 8--13, so the red bins rest on the calibration sample's red end and on
+  Gaia's own chromatic calibration. An open point.
+\item \textbf{Checks}: the giants' posterior predictive $\chi^2$ flat across $G$, colour and sky (T1.15 (f)); $s$ and $j$
+  stable across the colour bins; the per-epoch floor from DR4's epochs against the per-CCD scatter of DR3 below.
+\end{enumerate}
+
+\section{Does the jitter depend on the sky? (study 51)}\label{sec:a46_sky}
+\textbf{Purpose.} Before the fit's bins are chosen, whether the floor depends only on $G$, $j(G)$, which the detector's
+window and gating regimes would predict, or also on the position, $j(\Omega,G)$, through crowding or the scanning pattern.
+DR3 publishes epochs only for its variables, but its mean photometry carries the information for every source; the
+archive closed on 25 November, so the query ran before (2026-11-23).
+
+\textbf{What we did} (\code{studies/51\_dr3\_excess\_scatter.py}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The quantity.} For each star, $a=\sigma_F\sqrt n/F$: the error of its mean $G$ flux $\sigma_F$ times the square
+  root of its number of CCD observations $n$, over its mean flux $F$. DR3's error of the mean is the scatter of the
+  single-CCD fluxes over $\sqrt n$ (Riello et al.\ 2021, to verify), so $a$ is that scatter relative to the flux: the noise
+  of one CCD observation, plus anything the star itself does.
+\item \textbf{The stars}: $7.5\le G\le13.5$, not flagged variable (\code{phot\_variable\_flag}), RUWE $<1.4$, positive
+  errors and counts.
+\item \textbf{Aggregated in the archive}, never star by star: per level-4 HEALPix pixel (3072 over the sky, about 3.7\,deg
+  on a side), per 1-mag bin of $G$, and per colour ($G_{\rm BP}-G_{\rm RP}$ above 0.85, our giants' side, or below), the
+  count and the sums of $\log_{10}a$ and of its square. One query per colour and level-1 pixel (96 in all), each slice
+  saved as it arrived: \esStars\ million stars.
+\item \textbf{The statistics}, per bin of $G$ and colour: the stars' mean $\log_{10}a$; the spread of the pixels' means
+  across the sky (count-weighted, pixels with at least 30 stars); the stars' own spread within pixels.
+\end{itemize}
+
+\textbf{Results} (Figure~\ref{fig:a46_sky}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The level}: about \esLevel\,\% per CCD. If one transit's nine CCDs were independent, an epoch would carry
+  about \esTransit\,\%, against the simulator's \esSimTransit\,\% at $G=12$ (Figure~\ref{fig:a46_budget}).
+\item \textbf{Against $G$}, from 9 to 14, the mean changes by \esGSpanBlue\,dex for the bluer stars and \esGSpan\,dex for the
+  red ones. Only the brightest bin (8--9, the gated regime) stands out, for the bluer stars.
+\item \textbf{Across the sky}, at fixed $G$ and colour, the pixels' means spread by \esSkyBlue\,dex for the bluer stars and
+  \esSkyMedian\,dex for the red ones (medians over the bins): as much as the whole change with $G$.
+\item \textbf{The pattern is the scanning law's, not crowding's}: higher along long arcs, lower in two large patches; the
+  Galactic plane and the bulge do not stand out (Figure~\ref{fig:a46_sky}, right).
+\item \textbf{From star to star} the scatter spreads far more, by \esStarBlue\,dex for the bluer stars and \esStarRed\ for
+  the red ones. The red ones' larger spread is their own variability: a red giant not flagged variable still oscillates,
+  and that is our signal.
+\end{itemize}
+
+\textbf{Discussion.} The floor is not a function of $G$ alone. Across the sky it varies by as much as with $G$, in a
+pattern that follows how Gaia scanned each region, not how crowded it is; for the bluer stars at $G$ 12--13 the stars'
+own variability cannot draw the scanning law's arcs. What DR3's means cannot say is how the per-CCD scatter becomes the
+noise of one epoch, which is what the likelihood uses. An epoch's variance is the independent per-CCD part divided by
+nine, plus whatever the nine CCDs of a transit share (an attitude or calibration error for that transit), which does not
+average down; the sky's pattern may sit in either part. The comparison of the level with the simulator's floor says only
+that the two are of the same order. DR4's epochs of the calibration sample measure the per-epoch floor directly, and its
+dependence on the sky with it.
+
+\textbf{Decisions} (2026-11-24):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item T1.16 fits the jitter as $j(\Omega,G)$: a sky term at HEALPix level 4, or a function of the scanning law's
+  quantities, beside the $G$ term. The sky term is dropped only if DR4's quiet stars show it negligible against the
+  epoch errors.
+\item Study 53's result keeps its weight: a jitter wrong by the sky's spread barely moves $\nu_{\max}$ at S/N 3; the faint
+  stars' integrated terms are where it must be checked, with the jitter wrong by this amount.
+\item The simulator's error model (\code{photometric\_noise}) stays illustrative until DR4's per-epoch errors replace it
+  (\code{design/dr4\_assumptions.md}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{aq01_excess_scatter.pdf}
+\caption{DR3's per-CCD relative scatter of stars not flagged variable. Left: its mean against $G$, red
+($G_{\rm BP}-G_{\rm RP}>0.85$) and bluer stars; bars: the spread of the pixels' means across the sky; bands: the spread
+from star to star. Right: each level-4 pixel's mean less the all-sky mean at $12<G<13$, bluer stars, in Galactic
+coordinates.}
+\label{fig:a46_sky}
+\end{figure}
+
+\section{Sources}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item Riello, M., et al.\ 2021, A\&A, 649, A3, ``Gaia Early Data Release 3: photometric content and validation'' (the mean
+  photometry and its errors; to verify: the error of the mean as the CCD scatter over $\sqrt n$).
+\item Gaia Collaboration, Vallenari, A., et al.\ 2023, A\&A, 674, A1, ``Gaia Data Release 3: summary of the content and
+  survey properties''.
+\end{itemize}

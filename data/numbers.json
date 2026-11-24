@@ -2924,5 +2924,15 @@
  "mreSettledSpreadHi": "\\ensuremath{5\\times10^{3}}",
  "mreSettledStarsNeeded": "\\ensuremath{4\\times10^{6}}",
  "mreWorstLoss": "26",
- "mreWorstLossCells": "543"
+ "mreWorstLossCells": "543",
+ "esGSpan": "0.10",
+ "esSkyMedian": "0.065",
+ "esSkyBlue": "0.045",
+ "esGSpanBlue": "0.05",
+ "esStarRed": "0.22",
+ "esStarBlue": "0.14",
+ "esLevel": "0.4",
+ "esStars": "8.5",
+ "esTransit": "0.14",
+ "esSimTransit": "0.20"
 }

@@ -109,15 +109,121 @@ def sky_versus_g(z: dict) -> dict:
     return rows
 
 
+def pixel_map(z, gbin: int, red: int, min_stars: int = 30):
+    """Each level-4 pixel's mean log₁₀ a less the bin's count-weighted mean, at one G bin and colour, with the pixels'
+    Galactic (l, b) [deg]."""
+    import healpy as hp
+    from astropy.coordinates import SkyCoord
+    s = (z["gbin"] == gbin) & (z["red"] == red) & (z["n"] >= min_stars)
+    m = z["s1"][s] / z["n"][s]
+    ra, dec = hp.pix2ang(16, z["hpx4"][s].astype(int), nest=True, lonlat=True)
+    g = SkyCoord(ra=ra, dec=dec, unit="deg").galactic
+    return g.l.deg, g.b.deg, m - np.average(m, weights=z["n"][s])
+
+
+def figure(z, rows):
+    """aq01 (left) the per-CCD scatter's mean against G, red and blue, with its spread across the sky and from star to
+    star; (right) the sky's pattern at G 12–13 for the blue stars (the instrument's, least touched by the giants' own
+    variability)."""
+    import importlib.util
+
+    import matplotlib.pyplot as plt
+    spec = importlib.util.spec_from_file_location("s48", Path(__file__).with_name("48_dust_maps.py"))
+    s48 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s48)
+    with s48.style():
+        fig = plt.figure(figsize=(11.0, 4.2))
+        a = fig.add_subplot(121)
+        for red, colour, label in ((1, "tab:red", r"$G_{\rm BP}-G_{\rm RP}>0.85$"), (0, "tab:blue", "bluer")):
+            keys = sorted(k for k in rows if k[1] == red)
+            g = np.array([k[0] + 0.5 for k in keys]) + (0.08 if red else -0.08)
+            mean = np.array([rows[k]["mean"] for k in keys])
+            a.fill_between(g, mean - np.array([rows[k]["star_sd"] for k in keys]),
+                           mean + np.array([rows[k]["star_sd"] for k in keys]), color=colour, alpha=0.12, lw=0)
+            a.errorbar(g, mean, yerr=[rows[k]["sky_sd"] for k in keys], fmt="o-", color=colour, ms=6, capsize=3,
+                       label=label)
+        a.set(xlabel=r"$G$ [mag]", ylabel=r"$\log_{10}$ per-CCD scatter $a$")
+        a.legend(frameon=False, fontsize=11, loc="lower left")
+        a.text(0.97, 0.95, "bars: across the sky\nband: star to star", transform=a.transAxes, ha="right", va="top",
+               fontsize=11)
+        ax = s48.mollweide_axes(fig, 122)
+        l, b, d = pixel_map(z, 12, 0)
+        m = ax.scatter(s48.x_of(l), np.radians(b), c=d, s=6, cmap="RdBu_r", vmin=-0.15, vmax=0.15, lw=0,
+                       rasterized=True)
+        ax.set_title(r"Across the sky, $12<G<13$, bluer stars", pad=10)
+        fig.colorbar(m, ax=ax, orientation="horizontal", fraction=0.05, pad=0.08, aspect=40,
+                     label=r"pixel mean $-$ all-sky mean [dex]")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "aq01_excess_scatter.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+
+CCDS_PER_TRANSIT = 9            # the astrometric field's CCDs a star crosses in one field-of-view transit (AF1–AF9)
+
+
+def background(rows):
+    """aq00: the noise of one epoch against G, as the simulator draws it (``photometric_noise``: a calibration floor, the
+    photons and background, the faint end) and as DR3's per-CCD scatter implies if a transit's nine CCDs were
+    independent (a/3), with T1's range shaded."""
+    import importlib.util
+
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
+    spec = importlib.util.spec_from_file_location("s48", Path(__file__).with_name("48_dust_maps.py"))
+    s48 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s48)
+    g = np.linspace(6, 20, 300)
+    to_pct = 100 * np.log(10) / 2.5                         # mag to % of the flux
+    floor = np.full_like(g, 0.002)
+    photon = 0.003 * 10 ** (0.2 * (g - 15))
+    faint = 0.0015 * 10 ** (0.4 * (g - 17))
+    with s48.style():
+        fig, a = plt.subplots(figsize=(7.0, 4.4))
+        a.axvspan(8, 13, color="0.9", lw=0)
+        a.text(10.5, 0.065, "T1's range", ha="center", fontsize=12)
+        a.plot(g, to_pct * per_transit_error(g), color="k", lw=2, label="simulator: total")
+        a.plot(g, to_pct * floor, color="tab:green", ls="--", label="calibration floor (the jitter's kind)")
+        a.plot(g, to_pct * photon, color="tab:orange", ls="--", label="photons and background")
+        a.plot(g, to_pct * faint, color="tab:purple", ls="--", label="faint end")
+        keys = sorted(k for k in rows if k[1] == 0)
+        a.plot([k[0] + 0.5 for k in keys], [100 * 10 ** rows[k]["mean"] / np.sqrt(CCDS_PER_TRANSIT) for k in keys],
+               "o", color="tab:blue", ms=7, label=r"DR3: per-CCD scatter $/\sqrt{9}$ (bluer stars)")
+        a.set(yscale="log", xlim=(6, 20), ylim=(0.05, 10), xlabel=r"$G$ [mag]",
+              ylabel=r"Noise of one epoch [\% of the flux]")
+        from matplotlib.ticker import FuncFormatter, NullFormatter
+        a.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        a.yaxis.set_minor_formatter(NullFormatter())
+        a.legend(frameon=False, fontsize=10, loc="upper left", bbox_to_anchor=(0.0, 1.0))
+        a.set_ylim(0.05, 30)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "aq00_noise_budget.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+
 def numbers():
     z = dict(np.load(OUT / "table.npz"))
     rows = sky_versus_g(z)
+    figure(z, rows)
+    background(rows)
     for (g, red), r in sorted(rows.items()):
         print(f"G {g}–{g + 1} {'red ' if red else 'blue'}: mean log a {r['mean']:.3f}, across sky {r['sky_sd']:.3f} dex, "
               f"star to star {r['star_sd']:.3f} dex, {r['pixels']} pixels, {r['stars']} stars")
     means = np.array([r["mean"] for (g, red), r in sorted(rows.items()) if red == 1])
     sky = np.array([r["sky_sd"] for (g, red), r in sorted(rows.items()) if red == 1])
-    numbers = {"esGSpan": f"{means.max() - means.min():.2f}", "esSkyMedian": f"{np.median(sky):.3f}"}
+    from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
+    blue = [r for (g, red), r in sorted(rows.items()) if red == 0 and g >= 9]
+    red_rows = [r for (g, red), r in sorted(rows.items()) if red == 1]
+    blue_means = np.array([r["mean"] for r in blue])
+    numbers = {"esGSpan": f"{means.max() - means.min():.2f}", "esSkyMedian": f"{np.median(sky):.3f}",
+               "esSkyBlue": f"{np.median([r['sky_sd'] for r in blue]):.3f}",
+               "esGSpanBlue": f"{blue_means.max() - blue_means.min():.2f}",
+               "esStarRed": f"{np.median([r['star_sd'] for r in red_rows]):.2f}",
+               "esStarBlue": f"{np.median([r['star_sd'] for r in blue]):.2f}",
+               "esLevel": f"{100 * 10 ** np.median(means):.1f}",
+               "esStars": f"{sum(r['stars'] for r in rows.values()) / 1e6:.1f}",
+               "esTransit": f"{100 * 10 ** np.median(blue_means) / np.sqrt(CCDS_PER_TRANSIT):.2f}",
+               "esSimTransit": f"{100 * np.log(10) / 2.5 * float(per_transit_error(12.0)):.2f}"}
     support.replace_numbers("es", numbers)
     print(numbers)
     return rows

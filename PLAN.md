@@ -860,8 +860,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     input (`InstrumentModel`, neutral by default, refused on real data by the F1 guard). The planned route, population
     nodes fitted with the population (M5b), would add dimensions to every star's grid; instead, calibrate them on stars
     whose variability is negligible at Gaia's precision: DR4's dwarfs and subgiants at G 8–13 (main-sequence colours
-    and absolute magnitudes, not flagged variable, low RUWE), binned in G (colour, and sky region if study 51 shows the
-    sky matters), s and j fitted per bin by maximum likelihood over all the bin's stars with the outlier mixture, then
+    and absolute magnitudes, not flagged variable, low RUWE), binned in G, colour and sky region (study 51, 2026-11-24,
+    A46: DR3's per-CCD scatter varies across the sky by as much as with G, along the scanning pattern, not crowding;
+    the sky term kept unless DR4's quiet stars show it negligible), s and j fitted per bin by maximum likelihood over all the bin's stars with the outlier mixture, then
     fixed for the giants as j(G) or j(Ω, G). Checks: the giants' posterior predictive χ² flat (T1.15f); the precision
     needed set by study 53 (how wrong j may be before ν_max and Δν notice). A December 2 checklist step (§5).
   - [ ] **T1.17 Metallicity: its source, its errors, and their propagation** (**added 2026-11-23, critical**, your call).
