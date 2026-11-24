@@ -1,0 +1,83 @@
+\chapter{Metallicity in the thermometer: how much a wrong one costs, and what protects us (study 46)}\label{ch:a48_feh_thermometer}
+\emph{2026-11-24.} \textbf{Purpose.} The thermometer (Chapter~\ref{ch:a42_thermometer}) fits each giant's temperature and
+extinction together from six bands, at an assumed metallicity, solar until now. T1.17 brings each star's measured
+metallicity and its error into that fit (Chapter~\ref{ch:a47_metallicity}). Two questions waited on it: how far does a
+wrong metallicity move $T_{\rm eff}$, and how much does the metallicity's error add to $T_{\rm eff}$'s? The answer decides how
+much care the metallicity's error model needs, and for which stars.
+
+\section{Background: three things that colour a giant}\label{sec:a48_background}
+A giant's colours, the differences between its magnitudes in two bands, are what the thermometer reads. Three things set
+them:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Temperature}: a cooler star emits relatively more in the red and infrared, so all its colours redden.
+\item \textbf{Dust} along the line of sight absorbs blue light more than red, so it reddens the colours too, by an amount
+  that falls steeply with wavelength (each band's $A_x/A_0$, Chapter~\ref{ch:a42_thermometer}).
+\item \textbf{Metallicity}: the metals' absorption lines crowd the blue and visual part of a giant's spectrum (line
+  blanketing) and, below about 4000\,K, its molecular bands (TiO above all); a metal-poor giant at a given temperature has
+  less of both. The infrared bands ($J$, $H$, $K_s$) are nearly blind to it.
+\end{itemize}
+Temperature and dust redden the colours in slightly different proportions across the six bands, which is why the
+thermometer can separate them (Chapter~\ref{ch:a42_thermometer}, Figure as02); but the separation is weak, and the
+posterior on $(T_{\rm eff},A_0)$ is a long valley in which a cooler, less reddened star and a warmer, more reddened one look
+alike. A metallicity error changes the colours a little, in yet another proportion. The question is whether the fit
+absorbs that change where it is, or slides along the valley to absorb it.
+
+\section{What we did}\label{sec:a48_method}
+Giants of known $T_{\rm eff}$ from 3500 to 5000\,K, $A_0=1$, $\ell=3$, a 5\,\% parallax, metallicity $-1$, $-0.5$ or $+0.3$, their
+six magnitudes from the thermometer's own model without noise (\code{studies/46\_thermometer.py --metallicity}). Each star
+fitted twice, with its true metallicity and assuming solar, under three priors on $A_0$: flat (the thermometer's default
+without a map); a dust map's, a Gaussian of 0.15\,mag centred on the truth (the width of study 57's typical priors); and
+known ($\pm0.01$\,mag). The difference of the two fits' $T_{\rm eff}$ is the cost of assuming solar. And with the map's prior,
+the slope $\partial T_{\rm eff}/\partial[{\rm Fe/H}]$ that \code{fit\_star\_metallicity} propagates into each star's covariance.
+
+\section{Results}\label{sec:a48_results}
+(Figure~\ref{fig:a48_feh}.)
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{With $A_0$ known, metallicity hardly matters}: assuming solar moves $T_{\rm eff}$ by \thfHalfKnownWarm\,K for
+  $[{\rm Fe/H}]=-0.5$ and \thfOneKnownWarm\,K for $-1$ at 4500\,K, and by tens of K only at the cool end
+  (\thfHalfKnownCool\,K at 3750\,K for $-0.5$), where the molecular bands respond to metallicity and MARCS alone sets the
+  colours. The colour that sets $T_{\rm eff}$, an optical band against $K_s$, is barely metallicity-sensitive at the warm end.
+\item \textbf{With a flat prior on $A_0$, it matters a great deal}: \thfHalfWarm\,K for $-0.5$ and \thfOneWarm\,K for $-1$ at
+  4500\,K, \thfRichWarm\,K for $+0.3$; the extinction moves with it (\thfHalfA\ and \thfOneA\,mag). The wrong metallicity's
+  small change of the colours is absorbed by sliding along the $(T_{\rm eff},A_0)$ valley, cooler and less reddened for a
+  metal-poor star read as solar.
+\item \textbf{With a dust map's prior, it is small}: \thfHalfMapWarm\,K for $-0.5$ and \thfOneMapWarm\,K for $-1$ at 4500\,K,
+  \thfRichMapWarm\,K for $+0.3$, the extinction moving by \thfOneMapA\,mag; \thfMapMax\,K at most, at the cool end.
+\item \textbf{The slope} under the map's prior is \thfSlopeMapMedian\,K per dex in the median, up to \thfSlopeMapMax; under a
+  flat prior, \thfSlopeMedian\ and up to \thfSlopeMax.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{as06_metallicity.pdf}
+\caption{A giant's $T_{\rm eff}$ fitted assuming solar metallicity, less the fit with its true metallicity, against its
+temperature ($A_0=1$, $\ell=3$, the thermometer's own model, no noise), for three metallicities. Left: $A_0$ fitted with a flat
+prior; middle: with a dust map's prior of $\pm0.15$\,mag; right: $A_0$ known.}
+\label{fig:a48_feh}
+\end{figure}
+
+\section{Discussion}\label{sec:a48_discussion}
+\textbf{It is the dust that carries the metallicity's error into $T_{\rm eff}$, and the dust map that stops it.} The direct
+effect, colours at fixed extinction, is small for most of T1; what was large is the fit's freedom along the
+$(T_{\rm eff},A_0)$ valley, which a flat prior leaves open and a map's prior of 0.15\,mag closes. So the stars at risk are those
+whose dust prior is wide: study 57's fallback region (between Edenhofer and SFD), the far and heavily reddened stars of the
+plane, and the coolest giants, where the direct effect itself appears.
+
+\textbf{What it means for the error budget.} Under a map's prior, a metallicity error of 0.1--0.2\,dex adds a few K to
+$T_{\rm eff}$'s error for most stars, small against the thermometer's own (tens of K); a catalogue's shared offset of 0.1\,dex
+is a coherent shift of a few K, larger at the cool end. Both are carried by the 3 × 3 covariance and the offset nuisance
+(A47) rather than ignored, but neither dominates where the dust prior is good.
+
+\textbf{A correction to A47's first account}, written the same day before this test: the large shifts quoted there were
+under a flat extinction prior, and the cooling of metal-poor stars was the valley's, not the colours'. A47 now points here.
+
+\section{Decisions}\label{sec:a48_decisions}
+(2026-11-24.)
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item Every star's thermometer fit takes its measured metallicity (\code{fit\_star\_metallicity}) \emph{with its own dust
+  prior}: the slope, and so the metallicity's share of the covariance, is computed per star under that prior.
+\item The thermometer never runs on real stars with a flat extinction prior where a map's exists; a star without a usable
+  map's prior is flagged, its metallicity error and offset then matter at the level of the flat-prior panel.
+\item The coolest giants ($T_{\rm eff}\lesssim3750$\,K), where the direct effect appears and the metallicities are least reliable
+  (A47), are reported apart in the checks.
+\end{itemize}

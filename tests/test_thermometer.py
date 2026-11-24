@@ -80,3 +80,33 @@ def test_the_thermometer_refuses_other_passbands_and_an_unstated_zero_point():
     with pytest.raises(ValueError, match="zero point"):
         th.check_inputs("Gaia DR3", False)
     th.check_inputs("Gaia DR3", True)
+
+
+def test_the_metallicity_is_propagated_to_first_order(model):
+    """(ℓ, τ, [Fe/H]) with the measured metallicity: unbiased at the true [Fe/H]; the 3 × 3 covariance agrees with the
+    slow route (fits on Gauss–Hermite nodes of the measurement, their moments) to 10 %; a wrong solar assumption cools
+    a metal-poor giant, by J times the offset to within a third over 0.6 dex."""
+    from gaia_asteroseismology.stars import thermometer as th
+    T, A, ell, plx, feh = 4100.0, 0.8, 3.0, 0.4, -0.6
+    mags = th.synthetic_star(model, T, A, ell, plx, feh=feh)
+    f = th.fit_star_metallicity(model, mags, ERRS, plx, 0.02, feh=feh, feh_err=0.15, **DR3)
+    assert np.allclose(f.cov, f.cov.T) and np.all(np.linalg.eigvalsh(f.cov) > 0)
+    assert np.isclose(f.cov[2, 2], 0.15**2) and abs(f.mean[1] - np.log10(T)) < 3 * np.sqrt(f.cov[1, 1])
+    x, w = np.polynomial.hermite_e.hermegauss(7)
+    w = w / w.sum()
+    pts = []
+    for xi in x:
+        g = th.fit_star(model, mags, ERRS, plx, 0.02, feh=feh + 0.15 * xi, **DR3)
+        pts.append((g.ell, g.tau, feh + 0.15 * xi, g.cov))
+    mu = np.sum([wi * np.array(p[:3]) for wi, p in zip(w, pts, strict=True)], axis=0)
+    slow = np.sum([wi * (np.outer(np.array(p[:3]) - mu, np.array(p[:3]) - mu)) for wi, p in zip(w, pts, strict=True)],
+                  axis=0)
+    slow[:2, :2] += np.sum([wi * p[3] for wi, p in zip(w, pts, strict=True)], axis=0)
+    assert np.allclose(f.mean, mu, atol=2e-3)
+    assert np.allclose(np.sqrt(np.diag(f.cov)), np.sqrt(np.diag(slow)), rtol=0.1)
+    solar = th.fit_star(model, mags, ERRS, plx, 0.02, feh=0.0, **DR3)
+    shift = solar.tau - f.fit.tau                      # the linear estimate holds within an error, not across 0.6 dex
+    assert shift < 0 and abs(shift - f.jacobian[1] * (0.0 - feh)) < 0.35 * abs(shift)
+    with pytest.raises(ValueError):
+        th.fit_star_metallicity(model, mags, ERRS, plx, 0.02, feh=np.nan, feh_err=0.1, **DR3)
+    print("J (ell, tau) per dex:", f.jacobian, "dT/d[Fe/H] [K/dex]:", T * np.log(10) * f.jacobian[1])

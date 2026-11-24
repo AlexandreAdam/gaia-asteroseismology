@@ -886,7 +886,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the overlap, by T_eff (below 4000 K above all) and [Fe/H].
     - [ ] (b) **The error model**: each star's error, inflated where the catalogue's are underestimated, and a
       catalogue-wide offset (from APOGEE) as a nuisance.
-    - [ ] (c) **Into the thermometer**: [Fe/H] and its error into the joint fit (it moves the colour–T_eff relations and
+    - [x] (c) **Into the thermometer** (built 2026-11-24, `fit_star_metallicity`, A47: first-order propagation, three
+      fits a star, checked against Gauss–Hermite integration; study 46 `--metallicity`, A48: the colours at fixed A₀
+      hardly care, but through the (T_eff, A₀) degeneracy assuming solar costs ~200 K at 4500 K for [Fe/H] −1 under a
+      flat extinction prior and ~20 K under a dust map's: the dust prior protects T_eff; the fit always uses the star's
+      own prior): [Fe/H] and its error into the joint fit (it moves the colour–T_eff relations and
       MARCS's corrections: tens of K per dex), the output a 3 × 3 covariance of (ℓ, τ, [Fe/H]) instead of (ℓ, τ) with
       [Fe/H] taken as exact.
     - [ ] (d) **Into the population fit** (T1.8): [Fe/H] latent with that error and the offset nuisance; the mass from

@@ -19,9 +19,15 @@ Laptop, about a minute; needs the MARCS grid in data/bc_marcs (``stars.synthetic
 
 Numbers ``thm…``.
 
+  metallicity  (T1.17 (c), 2026-11-24; ``--metallicity``, numbers ``thf…``) what assuming solar metallicity does to a
+               giant of [Fe/H] −1, −0.5 and +0.3 over 3500–5000 K (A₀ 1, ℓ 3): the shift of the fitted T_eff and A₀ with
+               A₀ fitted under a flat prior, under a dust map's (0.15 mag, centred on the truth), and known; and the
+               local slope ∂T_eff/∂[Fe/H] that ``fit_star_metallicity`` propagates (flat prior). Figure as06.
+
 Usage:
 
     python studies/46_thermometer.py
+    python studies/46_thermometer.py --metallicity
 """
 from __future__ import annotations
 
@@ -233,6 +239,84 @@ def fig_population(cal, pop, path):
         plt.close(fig)
 
 
+FEH_CASES = (-1.0, -0.5, 0.3)
+TEFF_STEPS = np.arange(3500.0, 5000.0 + 1, 250.0)
+
+
+def metallicity_effect(model):
+    """Per (T_eff, [Fe/H]): the fit's T_eff and A₀ shifts when solar is assumed, and ∂T_eff/∂[Fe/H] at the truth."""
+    out = []
+    for feh in FEH_CASES:
+        for T in TEFF_STEPS:
+            mags = th.synthetic_star(model, T, 1.0, 3.0, PLX, feh=feh)
+            solar = th.fit_star(model, mags, ERRS, PLX, PLX_ERR, feh=0.0, **DR3)
+            right = th.fit_star_metallicity(model, mags, ERRS, PLX, PLX_ERR, feh=feh, feh_err=0.1, **DR3)
+            known = th.ExtinctionPrior(1.0, 0.01)                         # A₀ held at the truth: the colours alone
+            solar_k = th.fit_star(model, mags, ERRS, PLX, PLX_ERR, prior=known, feh=0.0, **DR3)
+            right_k = th.fit_star(model, mags, ERRS, PLX, PLX_ERR, prior=known, feh=feh, **DR3)
+            dust = th.ExtinctionPrior(1.0, MAP_SD)                         # a dust map's prior, centred on the truth
+            solar_m = th.fit_star(model, mags, ERRS, PLX, PLX_ERR, prior=dust, feh=0.0, **DR3)
+            right_mm = th.fit_star_metallicity(model, mags, ERRS, PLX, PLX_ERR, feh=feh, feh_err=0.1, prior=dust, **DR3)
+            right_m = right_mm.fit
+            out.append({"feh": feh, "T": T, "dT": solar.teff - right.fit.teff, "dA": solar.a0 - right.fit.a0,
+                        "dT_known": solar_k.teff - right_k.teff, "dT_map": solar_m.teff - right_m.teff,
+                        "dA_map": solar_m.a0 - right_m.a0, "chi2": solar.chi2, "chi2_known": solar_k.chi2,
+                        "slope": float(right.fit.teff * np.log(10) * right.jacobian[1]),
+                        "slope_map": float(right_m.teff * np.log(10) * right_mm.jacobian[1])})
+    return out
+
+
+def fig_metallicity(rows, path):
+    """as06: ΔT_eff (solar assumed less right) against T_eff, with A₀ fitted under a flat prior, under a dust map's
+    prior (0.15 mag), and known."""
+    import matplotlib.pyplot as plt
+    with plt.rc_context(BIG):
+        fig, axes = plt.subplots(1, 3, figsize=(17, 4.8), sharex=True, sharey=True)
+        for feh, colour in zip(FEH_CASES, ("tab:blue", "tab:green", "tab:red"), strict=True):
+            r = [x for x in rows if x["feh"] == feh]
+            for a, key in zip(axes, ("dT", "dT_map", "dT_known"), strict=True):
+                a.plot([x["T"] for x in r], [x[key] for x in r], "o-", color=colour, ms=7,
+                       label=rf"[Fe/H] $= {feh:+.1f}$")
+        titles = (r"$A_0$ fitted, flat prior", rf"$A_0$ fitted, a map's prior ($\pm{MAP_SD}$)", r"$A_0$ known")
+        for a, title in zip(axes, titles, strict=True):
+            a.axhline(0, color="k", lw=0.8)
+            a.set(xlabel=r"True $T_{\rm eff}$ [K]", title=title)
+        axes[0].set_ylabel(r"$T_{\rm eff}$ with solar assumed $-$ right [K]")
+        axes[0].legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(path, bbox_inches="tight")
+        plt.close(fig)
+
+
+def metallicity_main():
+    support.apply_style()
+    model = th.PhotometricModel(SyntheticPhotometry())
+    rows = metallicity_effect(model)
+    fig_metallicity(rows, support.FIGURES / "as06_metallicity.pdf")
+    pick = lambda feh, T, k: next(x[k] for x in rows if x["feh"] == feh and x["T"] == T)   # noqa: E731
+    slopes = np.array([x["slope"] for x in rows])
+    slopes_map = np.array([x["slope_map"] for x in rows])
+    numbers = {"thfSlopeMedian": f"{np.median(np.abs(slopes)):.0f}",
+               "thfSlopeMax": f"{np.max(np.abs(slopes)):.0f}",
+               "thfSlopeMapMedian": f"{np.median(np.abs(slopes_map)):.0f}",
+               "thfSlopeMapMax": f"{np.max(np.abs(slopes_map)):.0f}",
+               "thfHalfCool": f"{pick(-0.5, 3750.0, 'dT'):+.0f}", "thfHalfWarm": f"{pick(-0.5, 4500.0, 'dT'):+.0f}",
+               "thfOneCool": f"{pick(-1.0, 3750.0, 'dT'):+.0f}", "thfOneWarm": f"{pick(-1.0, 4500.0, 'dT'):+.0f}",
+               "thfRichWarm": f"{pick(0.3, 4500.0, 'dT'):+.0f}",
+               "thfHalfA": f"{pick(-0.5, 4500.0, 'dA'):+.2f}", "thfOneA": f"{pick(-1.0, 4500.0, 'dA'):+.2f}",
+               "thfHalfKnownWarm": f"{pick(-0.5, 4500.0, 'dT_known'):+.0f}",
+               "thfOneKnownWarm": f"{pick(-1.0, 4500.0, 'dT_known'):+.0f}",
+               "thfHalfKnownCool": f"{pick(-0.5, 3750.0, 'dT_known'):+.0f}",
+               "thfHalfMapWarm": f"{pick(-0.5, 4500.0, 'dT_map'):+.0f}",
+               "thfOneMapWarm": f"{pick(-1.0, 4500.0, 'dT_map'):+.0f}",
+               "thfRichMapWarm": f"{pick(0.3, 4500.0, 'dT_map'):+.0f}",
+               "thfOneMapA": f"{pick(-1.0, 4500.0, 'dA_map'):+.2f}",
+               "thfMapMax": f"{max(abs(x['dT_map']) for x in rows):.0f}",
+               "thfOneChi": f"{pick(-1.0, 4500.0, 'chi2'):.1f}", "thfOneChiKnown": f"{pick(-1.0, 4500.0, 'chi2_known'):.1f}"}
+    support.replace_numbers("thf", numbers)
+    print("\n".join(f"{k} = {v}" for k, v in numbers.items()))
+
+
 def main():
     support.apply_style()
     sp = SyntheticPhotometry()
@@ -272,4 +356,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    metallicity_main() if "--metallicity" in sys.argv else main()

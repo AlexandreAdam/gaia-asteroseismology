@@ -59,12 +59,23 @@ directly.
 \section{Where it propagates}\label{sec:a47_propagation}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{The thermometer} (Chapter~\ref{ch:a42_thermometer}): the colour--$T_{\rm eff}$ relations have metallicity terms
-  and MARCS's corrections depend on it, tens of K per dex. The joint fit takes $m^{\rm obs}$ and its error as one more
-  datum, and its output becomes a $3\times3$ covariance of $(\ell,\tau,\varphi)$ instead of $(\ell,\tau)$ with $\varphi$ taken
-  as exact.
+  and MARCS's corrections depend on it (Section~\ref{sec:a47_thermometer}, Chapter~\ref{ch:a48_feh_thermometer}). Its output becomes a
+  $3\times3$ covariance of $(\ell,\tau,\varphi)$ instead of $(\ell,\tau)$ with $\varphi$ taken as exact.
 \item \textbf{The population fit} (T1.8): $\varphi$ latent with the error model above; the mass from isochrones
   conditioned on it (A31); the metallicity term of the relations measured against it.
 \end{itemize}
+
+\section{The metallicity in the thermometer (built 2026-11-24)}\label{sec:a47_thermometer}
+\code{stars.thermometer.fit\_star\_metallicity} propagates the measured $\varphi_{\rm obs}\pm\sigma_\varphi$ (the error model
+applied) to first order: the joint fit at $\varphi_0$ ($\varphi_{\rm obs}$ rounded to 0.05\,dex, so that stars share the cached
+tables) and at $\varphi_0\pm0.1$ give $J=\partial(\ell,\tau)/\partial\varphi$, and
+\[
+C_3=\begin{pmatrix}C_2+J\sigma_\varphi^2J^{\rm T} & J\sigma_\varphi^2\\ \sigma_\varphi^2J^{\rm T} & \sigma_\varphi^2\end{pmatrix},
+\]
+with the means shifted by $J(\varphi_{\rm obs}-\varphi_0)$: three fits a star, checked against fits on seven Gauss--Hermite
+nodes of the measurement (means to 0.002, errors to 10\,\%). How much the metallicity matters, and why the dust prior
+decides it, is Chapter~\ref{ch:a48_feh_thermometer}: with a map's prior, assuming solar costs some \thfHalfMapWarm\ to
+\thfOneMapWarm\,K at 4500\,K; with a flat one, ten times more, through the $(T_{\rm eff},A_0)$ degeneracy.
 
 \section{Stars without a usable metallicity}\label{sec:a47_missing}
 Where no source is usable, the star's $\varphi$ is drawn from the population's metallicity distribution at its position and
@@ -81,7 +92,7 @@ Study 60 fetches DR3's GSP-Spec, GSP-Phot and FLAME for study 50's selection bef
   \code{source\_id};
 \item the validation built as a task and rehearsed on DR3's GSP-Spec, ready to run on DR4's on 2 December;
 \item DR4's validation, the ladder, the error model per source and bin;
-\item the thermometer's joint fit with $\varphi$ (T1.17 (c)), and the register's row for DR4 (T1.17 (e)).
+\item the register's row for DR4 (T1.17 (e)); the thermometer's fit with $\varphi$ is built (above).
 \end{enumerate}
 
 \section{Sources}

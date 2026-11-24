@@ -35,6 +35,19 @@ their covariance, to which the parallax's and K_s's own errors are added (indepe
 order: (2/ln 10 · σ_ϖ/ϖ)² and (0.4 σ_K)² in ℓ). An extinction error moves ℓ and τ together; the population fit takes
 the 2 × 2 covariance (A34, decision 4).
 
+**The metallicity** (T1.17 (c); A47), measured as φ_obs ± σ_φ (the error model's inflation and offset already applied):
+[Fe/H] moves the colour relations and MARCS's corrections, so the fit's (ℓ, τ) depend on it: little at fixed A₀, but
+through the (T_eff, A₀) degeneracy a few tens of K per dex under a dust map's prior and over a hundred under a flat one
+(A48). J is computed under the star's own prior.
+``fit_star_metallicity`` propagates it to first order: the fit at φ₀ (φ_obs rounded to ``FEH_STEP``, so that stars share
+the cached tables) and at φ₀ ± ``FEH_STEP_JACOBIAN`` give J = ∂(ℓ, τ)/∂φ by central differences, and
+
+    (ℓ, τ, φ) = (ℓ₀ + J (φ_obs − φ₀), τ₀ + …, φ_obs),      C₃ = [[C₂ + J σ_φ² Jᵀ, J σ_φ²], [σ_φ² Jᵀ, σ_φ²]],
+
+the photometry hardly constraining φ itself at these precisions (the measurement is the posterior). The linearisation
+holds within a measurement error (the moments of fits on Gauss–Hermite nodes agree to 10 %), not across large offsets.
+The population fit takes the 3 × 3 covariance, φ latent with it (A47).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -47,6 +60,8 @@ code                math        meaning
 ``rms_g``           r           the star's variability rms in G [mag]
 ``ell``, ``tau``    ℓ, τ        log₁₀ L/L_⊙, log₁₀ T_eff
 ``parallax``        ϖ           parallax, zero point subtracted [mas] (``zero_point_applied`` says so)
+``feh``, ``feh_err``  φ, σ_φ    the measured [Fe/H] and its error [dex]
+``jacobian``        J           ∂(ℓ, τ)/∂φ [1/dex]
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
@@ -71,6 +86,7 @@ VARIABILITY = {"G": 0.0, "BP": 0.0, "RP": 0.0, "J": 0.5, "H": 0.45, "Ks": 0.4}  
 MASS = 1.2                                       # M_⊙, for log g only
 LOGG_SUN, TEFF_SUN, MBOL_SUN = 4.438, 5772.0, 4.75
 EMPIRICAL = {"G": "G-Ks", "BP": "BP-Ks", "RP": "RP-Ks"}
+FEH_STEP, FEH_STEP_JACOBIAN = 0.05, 0.1          # dex: the metallicity's nodes, and the central difference's step
 
 
 @dataclass(frozen=True)
@@ -235,6 +251,41 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
     i = np.unravel_index(np.argmax(logp), logp.shape)
     return Fit(ell, tau, cov, float(np.sum(p * T)), float(np.sqrt(np.sum(p * (T - np.sum(p * T)) ** 2))), a0_mean,
                float(np.sqrt(np.sum(p * (A - a0_mean) ** 2))), float(chi2[i]), len(use), logg, tuple(flags))
+
+
+@dataclass
+class MetallicityFit:
+    """One star's (ℓ, τ, φ) and their 3 × 3 covariance (``fit_star_metallicity``), with the fit at the central node and
+    the Jacobian ∂(ℓ, τ)/∂φ."""
+
+    mean: np.ndarray
+    cov: np.ndarray
+    jacobian: np.ndarray
+    fit: Fit
+
+
+def fit_star_metallicity(model: PhotometricModel, mags: dict, errs: dict, parallax: float, parallax_err: float,
+                         feh: float, feh_err: float, prior: ExtinctionPrior = ExtinctionPrior(), rms_g: float = 0.0,
+                         *, photometric_system: str, zero_point_applied: bool, **kwargs) -> MetallicityFit:
+    """(ℓ, τ, [Fe/H]) and their covariance with the measured metallicity propagated (module docstring). ``feh``,
+    ``feh_err``: the measurement and its error [dex], both finite (a star without one takes the population's
+    distribution's mean and width, A47)."""
+    if not (np.isfinite(feh) and np.isfinite(feh_err) and feh_err > 0):
+        raise ValueError("fit_star_metallicity needs a finite [Fe/H] and a positive error (A47: the population's "
+                         "distribution where no catalogue has one)")
+    common = dict(prior=prior, rms_g=rms_g, photometric_system=photometric_system,
+                  zero_point_applied=zero_point_applied, **kwargs)
+    node = round(feh / FEH_STEP) * FEH_STEP
+    fits = [fit_star(model, mags, errs, parallax, parallax_err, feh=node + k * FEH_STEP_JACOBIAN, **common)
+            for k in (-1, 0, 1)]
+    jac = np.array([fits[2].ell - fits[0].ell, fits[2].tau - fits[0].tau]) / (2 * FEH_STEP_JACOBIAN)
+    centre = fits[1]
+    mean = np.array([centre.ell + jac[0] * (feh - node), centre.tau + jac[1] * (feh - node), feh])
+    cov = np.zeros((3, 3))
+    cov[:2, :2] = centre.cov + np.outer(jac, jac) * feh_err**2
+    cov[:2, 2] = cov[2, :2] = jac * feh_err**2
+    cov[2, 2] = feh_err**2
+    return MetallicityFit(mean, cov, jac, centre)
 
 
 def synthetic_star(model: PhotometricModel, teff: float, a0: float, ell: float, parallax: float, feh: float = 0.0,
