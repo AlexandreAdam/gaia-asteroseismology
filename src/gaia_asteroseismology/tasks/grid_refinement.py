@@ -204,7 +204,7 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
 
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
-                 baseline, budget, seed, dens, out, rows):
+                 baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
 
@@ -218,13 +218,17 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
     if token is None:
         raise ValueError("the random arms need a stratified star (--strata): the head reads its tokens")
     path = Path(head) if Path(head).is_absolute() else Path(ctx.output_root).parent / head
+
+    def head_draws_of(file):
+        model, _ = load_portable(file)
+        if "dnu_factor" not in model.space.names or "shape" not in model.space.names:
+            raise ValueError(f"{file} is not a template head (it infers {model.space.names}): train with --template")
+        draws = model.sample(pack([token]), jax.random.PRNGKey(seed), head_draws, steps=head_steps, method="heun")
+        zh = it.z_of_theta(*(np.asarray(draws[n])[0] for n in ("frequency", "linewidth", "shape", "dnu_factor")))
+        return zh[np.all(np.isfinite(zh), axis=1)]
+
     t0 = time.time()
-    model, _ = load_portable(path)
-    if "dnu_factor" not in model.space.names or "shape" not in model.space.names:
-        raise ValueError(f"{path} is not a template head (it infers {model.space.names}): train with --template")
-    draws = model.sample(pack([token]), jax.random.PRNGKey(seed), head_draws, steps=head_steps, method="heun")
-    z_head = it.z_of_theta(*(np.asarray(draws[n])[0] for n in ("frequency", "linewidth", "shape", "dnu_factor")))
-    z_head = z_head[np.all(np.isfinite(z_head), axis=1)]
+    z_head = head_draws_of(path)
     head_seconds = time.time() - t0
     box = it.Box.of(X_RANGE, U_RANGE, priors.q_range)
     densities = [lp for _, _, lp in dens]
@@ -245,6 +249,13 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
         t0 = time.time()
         r = it.estimate(ev, it.head_proposal(z_head, box), box, k, densities, rng)
         record(f"is{k}", r, time.time() - t0 + head_seconds)
+    for sigma in (v.strip() for v in head_widths.split(",") if v.strip()):
+        t0 = time.time()
+        z_w = head_draws_of(path.parent / f"model_{float(sigma):g}.eqx")
+        seconds = time.time() - t0
+        r = it.estimate(ev, it.head_proposal(z_w, box), box, width_draws, densities, rng)
+        record(f"w{float(sigma):g}", r, time.time() - t0)
+        rows[f"w{float(sigma):g}"]["head_seconds"] = seconds
     for c in (int(v) for v in hybrid_cells.split(",") if v.strip()):
         t0 = time.time()
         g = ag.refine(ev, X_RANGE, U_RANGE, seeds=it.head_seeds(z_head), seed_resolution=1 / baseline,
@@ -262,7 +273,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55,
                 lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256, head: str = "",
                 head_draws: int = 512, head_steps: int = 32, is_draws: str = "", hybrid_cells: str = "",
-                hybrid_draws: int = 4096):
+                hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
@@ -279,7 +290,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     (``amortized.importance_terms``): ``head_draws`` draws from the head (Heun, ``head_steps``), then for each K of
     ``is_draws`` an arm ``is<K>`` (importance sampling with the head's kernels as proposal), and for each C of
     ``hybrid_cells`` an arm ``hybrid<C>`` (a grid of at most C cells seeded by the head, its cells the proposal,
-    ``hybrid_draws`` draws); each with its terms, their standard errors, ESS and k̂. Each round is printed, and
+    ``hybrid_draws`` draws); each with its terms, their standard errors, ESS and k̂. ``head_widths``: the averaging
+    width swept (σ_rel values; the heads ``model_<σ_rel>.eqx`` beside ``head``, ``export-head --sigma-rels``), an arm
+    ``w<σ_rel>`` each, importance sampling with that head's own draws and ``width_draws`` draws. Each round is printed, and
     ``star_<i>.npz`` is written after each run, so that a job stopped by its time limit still shows what it did."""
     import jax
 
@@ -351,7 +364,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
         save()
     if head.strip():
         _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells,
-                     hybrid_draws, baseline, budget, seed + number, dens, out, rows)
+                     hybrid_draws, baseline, budget, seed + number, dens, out, rows, head_widths, width_draws)
         save()
     for name, kw in runs:
         if name == "reference":

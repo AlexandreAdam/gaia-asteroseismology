@@ -822,8 +822,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       arms `is<K>` (the head's kernels in a defensive mixture with the prior box) and `hybrid<C>` (a C-cell grid seeded
       by the head, its cells the proposal in (ν_c, Δν), the head's kernels half-and-half with the box in (Q, s)). A
       third arm, the head in (ν_c, Δν) only with Q and s on nodes, was built and dropped (your call: compute for little
-      chance). The head over the whole template is **study 58** (`template-head-v0`, 10⁶ steps, ≤ 48 A100-hours: the
-      one-mode head proposes neither Δν nor s; your call, train it first); the arms on study 55's stars and references,
+      chance). The head over the whole template is **study 58** (`template-head-v0`, 4 × 10⁶ steps, your call 2026-11-24, ~76
+      A100-hours in two 48 h jobs; snapshots every 2.5 × 10⁴ steps so the averaging width can be swept at 10⁶: the
+      one-mode head proposes neither Δν nor s; your call, train it first); study 59 runs on its 10⁶-step checkpoint
+      (`export-head`: the learning rate is constant, so a checkpoint is what a run stopped there would export) with the
+      averaging width swept (σ_rel 0.02–0.15, your request), and a later version on the final head; the arms on study 55's stars and references,
       each along its knob (K = 256–16 384; C = 300–3000), are **study 59** (`method-arms-v0`, after study 58; 60 A100
       tasks ≤ 1 h): calibration of δ/se, the random part at 10⁶ stars, the −½ se² bias, the cost, the Pareto curves.
     - [ ] (d) **The propagated bias**: δ_i(Λ) and its gradient per star and arm, ΔΛ/σ_Λ at N = 10⁶ (systematic and random

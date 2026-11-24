@@ -17,6 +17,8 @@
   the probe stars that have exact chains in run R (``head_probe``: efficiency, density error, width ratio, PQMass),
   the progress that the loss cannot show (``probe``). The time the step waits for the loader is
   measured: its share of the training time says whether the workers keep up (the smoke run sizes the CPUs from it).
+  ``export-head --model-dir D --step N``: the checkpoint at step N of the training in D as a portable head file, while
+  the training goes on, and with ``--sigma-rels`` the post-hoc averages of those widths at step N.
   The one-mode slice (s = 0; A, ν_c, Γ inferred) by default, the whole template with ``--template``; post-hoc
   averages tracked unless ``--no-posthoc``. When the run reaches its steps, the averaged model is exported as ``model_<i>.eqx`` (``checkpoints.export_model``).
 
@@ -94,8 +96,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     encoder_heads: int = 4, summary: int = 128, checkpoint_every: int = 10_000,
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
-                    domain: str = "", probe_run: str = "", probe_stage: str = "chains"):
-    """Train posterior model i on the stream (module docstring)."""
+                    domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0):
+    """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
+    averages' snapshots (0: a fortieth of the training)."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -123,7 +126,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     model = build_posterior(encoder, head, k_init, prior)
     training = Training(steps=steps, batch=batch, warmup=min(warmup, max(steps // 10, 1)),
                         checkpoint_every=checkpoint_every, posthoc=() if no_posthoc else (0.05, 0.10),
-                        snapshot_every=max(steps // 40, 1), log_every=max(min(100, steps // 10), 1))
+                        snapshot_every=snapshot_every if snapshot_every > 0 else max(steps // 40, 1), log_every=max(min(100, steps // 10), 1))
     path = ctx.output_dir / f"model_{ctx.index:02d}"
     path.mkdir(parents=True, exist_ok=True)
     validation = _validation_batches(shards, batch, validation_batches)
@@ -173,6 +176,39 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
             "wait_share": data.seconds / max(result.seconds, 1e-9),
             "stars_per_second": data.stars / max(result.seconds, 1e-9),
             "validation_loss": history[-1]["validation_loss"] if history else None}
+
+
+@task("export-head")
+def export_head(ctx, model_dir: str = "", step: int = 0, sigma_rels: str = ""):
+    """One checkpoint of a training as a portable head file, ``model.eqx`` in this stage's directory, so that a head can
+    be used while its training goes on (the learning rate is constant after the warm-up and the saved weights are the
+    running average: a checkpoint is the model a run stopped there would have exported). ``model_dir``: the training's
+    ``model_<i>/`` directory (relative paths under the project's folder of the results root); ``step``: the checkpoint's
+    training step, which must exist. ``sigma_rels``: also the post-hoc averages of these relative widths at that step
+    (``amortized.posthoc.synthesize``, from the tracked widths' snapshots), as ``model_<σ_rel>.eqx``, each with its
+    profile error (above 5 % it is not representable: written, and flagged in the result)."""
+    from pathlib import Path
+
+    from ..amortized import checkpoints as ck
+    if not model_dir or step < 1:
+        raise ValueError("export-head needs --model-dir and --step")
+    path = Path(model_dir) if Path(model_dir).is_absolute() else ctx.output_root.parent / model_dir
+    found = {s: n for n, s, _ in ck.checkpoints(path)}
+    if step not in found:
+        raise FileNotFoundError(f"no checkpoint at step {step} in {path} (have steps {sorted(found)})")
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    ck.export_model(path, ctx.output_dir / "model.eqx", found[step])
+    widths = {}
+    for sigma in (float(v) for v in sigma_rels.split(",") if v.strip()):
+        from ..amortized.posthoc import MAX_PROFILE_ERROR, synthesize
+        model, info = synthesize(path, sigma, step, check=False)
+        ck.write_portable(ctx.output_dir / f"model_{sigma:g}.eqx", model,
+                          {"hyperparameters": ck.load_hyperparameters(path),
+                           "source": {"directory": path.name, "step": step, "sigma_rel": sigma,
+                                      "profile_error": info["profile_error"]}})
+        widths[f"{sigma:g}"] = {"profile_error": info["profile_error"],
+                                "representable": info["profile_error"] <= MAX_PROFILE_ERROR}
+    return {"step": step, "checkpoint": found[step], "widths": widths}
 
 
 @task("train-summary")

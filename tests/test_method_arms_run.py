@@ -28,7 +28,11 @@ def test_the_runs_validate():
     train = head.run().stage("train")
     assert train.config["template"] is True and train.resources["gres"] == "gpu:1"
     grid = arms.run().stage("grid")
-    assert grid.count == 60 and grid.config["head"].startswith("template-head-v0/")
+    assert grid.count == 60 and grid.config["head"] == "method-arms-v0/head/model.eqx" and grid.depends_on == ("head",)
+    head_cfg = arms.run().stage("head").config
+    assert head_cfg["model_dir"] == "template-head-v0/train/model_00" and head_cfg["step"] == 1_000_000
+    assert head_cfg["sigma_rels"] == grid.config["head_widths"]
+    assert head.run().stage("train").config["snapshot_every"] == 25_000
     assert grid.config["no_reference"] is True and grid.resources["cpus_per_task"] == 1
 
 
@@ -40,13 +44,27 @@ def test_tiny_head_then_the_arms(tmp_path):
             run_index(head, stage.name, i, tmp_path / "head", force=True)
     model = tmp_path / "head" / "train" / "model_00.eqx"
     assert model.exists()
+    from gaia_asteroseismology.tasks import Run, Stage
+    export = Run("export", (Stage("head", "export-head", {"model_dir": str(tmp_path / "head" / "train" / "model_00"),
+                                                         "step": 8, "sigma_rels": "0.05,0.1"}),))
+    run_index(export, "head", 0, tmp_path / "export", force=True)           # step 8 and two averages as head files
+    for name in ("model.eqx", "model_0.05.eqx", "model_0.1.eqx"):
+        assert (tmp_path / "export" / "head" / name).exists()
+    model = tmp_path / "export" / "head" / "model.eqx"
+    with pytest.raises(FileNotFoundError):
+        run_index(type(export)("export2", (type(export.stages[0])("head", "export-head", {
+            "model_dir": str(tmp_path / "head" / "train" / "model_00"), "step": 5}),)), "head", 0, tmp_path / "x",
+            force=True)
     study = load("59_method_arms.py")
     run = study.run(local=True, head=str(model))
+    grid = run.stage("grid")
+    run = type(run)(run.name, (type(grid)(grid.name, grid.task, {**grid.config, "head_widths": "0.05,0.1",
+                                                                 "width_draws": 128}, count=1), run.stages[-1]))
     for stage in run.stages:
         run_index(run, stage.name, 0, tmp_path / "arms", force=True)
     row = json.loads((tmp_path / "arms" / "summary" / "summary.json").read_text())[0]
     z = np.load(tmp_path / "arms" / "summary" / "grids.npz")
-    assert study.arm_names(row) == ["hybrid100", "is256"]
+    assert study.arm_names(row) == ["hybrid100", "is256", "w0.05", "w0.1"]
     for arm in study.arm_names(row):
         assert np.isfinite(z[f"0/{arm}/terms"]).all() and np.isfinite(z[f"0/{arm}/se"]).all()
         assert row[arm]["ess"] >= 1 and row[arm]["evaluations"] > 0

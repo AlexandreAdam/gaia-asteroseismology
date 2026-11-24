@@ -15,11 +15,18 @@ ratios, s = 0): it proposes neither Δν nor the template's shape. This run trai
               validation and test lunes). 1 CPU, 8 GB, 30 min. Writes library/ (~100 MB).
   validation  10 tasks (``training-set``): 10⁴ stars each from the validation lune over the whole template, the calibrated
               preset (the held-out loss). 1 CPU, 8 GB, 15 min. Writes validation-template/shard_<i> (~100 MB each).
-  train       one task (``train-posterior --template``): 10⁶ steps (0.065 s a step for the one-mode head in study 39: ~18 h;
-              the template's seven parameters cost the head little, the encoder dominates), checkpoints every 5 × 10⁴,
-              post-hoc averages tracked; 1 A100, 13 CPUs (12 loader workers), 24 GB, 48 h (stops itself at 47 h;
-              ``resubmit`` continues). Writes train/model_00/ (20 checkpoints and 40 snapshots of ~23 MB: ~1.4 GB) and,
-              at the end, train/model_00.eqx, the head the arms read.
+  train       one task (``train-posterior --template``): 4 × 10⁶ steps (your call, 2026-11-24: study 39's head still
+              improved at 2 × 10⁶; 0.065 s a step for the one-mode head there: ~72 h, the template's seven parameters
+              cost the head little, the encoder dominates), checkpoints every 10⁵ steps, post-hoc averages tracked;
+              1 A100, 13 CPUs (12 loader workers), 24 GB, 48 h a job: it stops itself at 47 h with a checkpoint, and
+              one ``resubmit`` continues it to the end (~2 jobs, ~76 A100-hours). Post-hoc snapshots of the two tracked
+              widths (0.05, 0.10) every 2.5 × 10⁴ steps, 2.5 % of 10⁶, so that the averaging width can be swept at the
+              10⁶-step export as study 39 swept it at its end (A32). Writes train/model_00/ (40 checkpoints and 320
+              snapshots of ~23 MB: ~8 GB, 360 files) and, at the end, train/model_00.eqx.
+
+The arms need not wait for the end: the learning rate is constant after the warm-up and every checkpoint is the
+running average, so study 59 exports the checkpoint at 10⁶ steps (``export-head``) and runs on it while the training
+goes on; a later version reruns the arms on the final head, to show what the longer training buys.
 
 No probe during training: study 39's probe stars and chains are the one-mode slice's. The head is judged where it is
 used, by the importance weights' efficiency and k̂ on study 55's stars (the arms' study).
@@ -34,10 +41,11 @@ from __future__ import annotations
 from gaia_asteroseismology.tasks import Run, Stage
 
 NAME = "template-head-v0"
-STEPS, CHECKPOINT_EVERY = 1_000_000, 50_000
+STEPS, CHECKPOINT_EVERY = 4_000_000, 100_000
 N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # as m10-heldout-v2
+SNAPSHOT_EVERY = 25_000         # 2.5 % of 10⁶: the averaging width can be swept at study 59's export (as study 39's)
 TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": STEPS,
-         "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1", "max_minutes": 2820.0}
+         "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1", "max_minutes": 2820.0}
 TINY_TRAIN = {"template": True, "library_stage": "library", "validation_stage": "validation-template", "steps": 8,
               "checkpoint_every": 4, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
               "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1",
