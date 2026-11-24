@@ -31,8 +31,8 @@ the template alone's are not; what the model costs in precision against the temp
 predicted 1.08–1.47 × with one); the LSP's evidence over none, a diagnostic only (the fraction is fitted in the
 population); whether the shortcut holds (separability error ≪ 1
 nat, the quadrature's effective sample size); and the recovered LSP amplitude and period against the injected. Figures
-av03 (each star's bias with the LSP modelled against the template alone), av04 (the recovered LSP against the injected;
-the shortcut's error); numbers
+av03 (how far each star's ν_max lands from the truth with the LSP ignored and modelled, by injected LSP), av04 (the
+error bar's change for stars without an LSP; the recovered LSP amplitude against the injected); numbers
 ``lsb…``.
 
 Usage (Alexandre submits; plan on the machine that submits):
@@ -128,37 +128,38 @@ def figures(summary_dir, write_numbers: bool = False):
     t = table(z, rows)
     col = lambda k, c=None: np.array([r[k] for r in t if c is None or r["condition"] == c], float)  # noqa: E731
     names = list(CONDITIONS)
-    labels = {"none": "no LSP", "weak": r"0.5$\times$, 800 d", "medium": r"2$\times$, 400 d",
-              "strong": r"8$\times$, 1500 d"}
     colours = dict(zip(names, ("0.4", "tab:blue", "tab:orange", "tab:red"), strict=True))
+    titles = {"none": "no LSP", "weak": "small LSP", "medium": "medium LSP", "strong": "large LSP"}
     with style():
-        # the same star with and without the LSP modelled: below the diagonal, the model removed the bias
-        fig, ax = plt.subplots(figsize=(4.2, 4.0))
-        for c in names:
-            ax.scatter(np.abs(col("bias_x_A", c)), np.abs(col("bias_x_B", c)), s=30, color=colours[c], label=labels[c])
-        lim = [0.05, 150]
-        ax.plot(lim, lim, color="k", lw=0.8)
-        ax.axhline(1.0, color="k", lw=0.8, ls=":")
-        ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"template alone: $|$bias$|/\sigma$",
-               ylabel=r"with the LSP: $|$bias$|/\sigma$")
-        ax.legend(frameon=False, loc="upper left")
+        # the injection test: each star fitted with the LSP ignored and modelled; how far ν_max lands from the truth
+        fig, axes = plt.subplots(1, 4, figsize=(9.0, 3.6), sharey=True)
+        for ax, c in zip(axes, names, strict=True):
+            a, b = np.abs(col("bias_x_A", c)), np.abs(col("bias_x_B", c))
+            for ya, yb in zip(a, b, strict=True):
+                fixed = ya > 3 and yb < 2
+                ax.plot([0, 1], [ya, yb], color="tab:blue" if fixed else "0.6", lw=1.2, marker="o", ms=5,
+                        zorder=3 if fixed else 2)
+            ax.axhline(1.0, color="k", lw=0.8, ls=":")
+            ax.set(xlim=(-0.4, 1.4), xticks=[0, 1], xticklabels=["ignored", "modelled"], title=titles[c],
+                   yscale="log", ylim=(0.05, 200))
+        axes[0].set_ylabel(r"$\nu_{\max}$ off by (error bars)")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "av03_lsp_branch_bias.pdf", bbox_inches="tight")
         plt.close(fig)
 
-        # was the LSP found, and does the once-per-star shortcut hold
-        fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.6))
+        # left: what modelling the LSP costs a star without one; right: is the LSP found
+        fig, axes = plt.subplots(1, 2, figsize=(8.0, 3.6))
+        axes[0].scatter(col("snr", "none"), col("sd_x_B", "none") / col("sd_x_A", "none"), s=40, color="0.3")
+        axes[0].axhline(1.0, color="k", lw=0.8)
+        axes[0].set(xscale="log", ylim=(0.5, 1.5), xlabel="S/N", ylabel="error bar: modelled / ignored",
+                    title="stars without an LSP")
         for c in names[1:]:
-            axes[0].scatter(col("sigma_inj", c), col("sigma_l", c), s=30, color=colours[c], label=labels[c])
-        for c in names:
-            axes[1].scatter(col("snr", c), np.maximum(col("separability", c), 1e-3), s=30, color=colours[c])
+            axes[1].scatter(col("sigma_inj", c), col("sigma_l", c), s=40, color=colours[c], label=titles[c])
         lim = [1e-4, 2]
-        axes[0].plot(lim, lim, color="k", lw=0.8)
-        axes[0].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel=r"injected $\sigma_L$",
-                    ylabel=r"recovered $\sigma_L$")
-        axes[0].legend(frameon=False, loc="upper left")
-        axes[1].axhline(0.1, color="k", lw=0.8)
-        axes[1].set(xscale="log", yscale="log", xlabel="S/N", ylabel="shortcut error [nat]")
+        axes[1].plot(lim, lim, color="k", lw=0.8)
+        axes[1].set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel="injected LSP amplitude",
+                    ylabel="recovered LSP amplitude", title="stars with an LSP")
+        axes[1].legend(frameon=False, loc="upper left")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "av04_lsp_branch_checks.pdf", bbox_inches="tight")
         plt.close(fig)
