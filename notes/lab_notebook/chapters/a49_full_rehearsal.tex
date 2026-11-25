@@ -1,0 +1,231 @@
+\chapter{The full rehearsal: from simulated DR4 light curves to the population's exponents (study 66)}\label{ch:a49_rehearsal}
+\emph{2026-11-24.} \textbf{Purpose.} Every piece of T1's pipeline has been tested on its own: the instrument's fit
+(Chapter~\ref{ch:a46_jitter}, study 63), each star's stored likelihood (the adaptive grid, Chapters~\ref{ch:a41_refinement}
+and~\ref{ch:a44_budget}; the LSP, Chapter~\ref{ch:a45_lsp}), the population fit (M5's study 06, on toy grids). The
+chain has not: a survey of simulated giants drawn from a population whose scaling relations we know, through the
+instrument, every star's computation and the population fit, to the relations' exponents, compared with the truth in
+units of their errors. That is the question T1 asks of DR4, and the rehearsal asks it first of a simulation, where the
+answer is known. It decides whether the per-star stage, the costly part, is right before DR4's run: once every star's
+likelihood is stored, the population fit can be redone at will. The first round recovers the \emph{textbook} law, the
+exponents free in the fit (your call, the simpler start); a law of other exponents comes next.
+
+This chapter describes the rehearsal in full, what each step computes and how, including the steps that run but are not
+yet tested in the chain and the elements left out on purpose.
+
+\section{The chain}\label{sec:a49_chain}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A simulated survey}: giants drawn from the population model, their light curves on DR4's sampling, their
+  Gaia luminosity and temperature, a few masses (Section~\ref{sec:a49_survey}).
+\item \textbf{The instrument}: each star's jitter, outlier rate and drift (Section~\ref{sec:a49_instrument}).
+\item \textbf{The per-star stage}: each star's likelihood over $(\nu_{\max},\Delta\nu)$, its other parameters integrated,
+  stored as cells (Section~\ref{sec:a49_grid}); importance sampling, the alternative being measured, would store points
+  instead (Section~\ref{sec:a49_is}).
+\item \textbf{The population fit}: the relations' exponents, offsets and scatter, the mass and the latents' populations,
+  from all stars' stored likelihoods and their Gaia measurements (Section~\ref{sec:a49_fit}).
+\item \textbf{The test}: each fitted parameter against its truth, and the same fit on the stars' true $(\nu_{\max},\Delta\nu)$
+  beside it, to tell the per-star stage's error from the population fit's (Section~\ref{sec:a49_test}).
+\end{enumerate}
+
+\section{The simulated survey}\label{sec:a49_survey}
+\textbf{The population} (\code{population\_model.default\_population(template=True)}), in $\log_{10}$ relative to the Sun,
+$\bm x=(m,l,\tau)=(\log M,\log L,\log T_{\rm eff})$: the mass $m\sim\mathcal N(\mu_M,\sigma_M^2)$; the luminosity uniform over
+$\log L$ 2.5--3.7 (T1's range: $\nu_{\max}$ from about 0.15 to 5\,$\mu$Hz); the temperature along the giant branch,
+$\tau=\tau_3+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$; the seismic quantities $\bm y=(\log\nu_{\max},\log\Delta\nu)$ from the
+relations (Section~\ref{sec:a49_fit}) at the textbook exponents, with offsets $\bm f$ from the solar values and intrinsic
+scatter $\bm s$. \textbf{Each star's light curve}: the nested template (Chapter~\ref{M-ch:b2_signals}) at its own $\nu_{\max}$
+and $\Delta\nu$, its amplitude from the amplitude relation (Kepler's, extrapolated), its quality $Q$ log-uniform over 5--100
+and its shape $s$ uniform over $[0,1]$, on the transits of a position of the epoch library (DR4's scanning law), $G$ only,
+with the calibrated preset's systematics (field-of-view offsets, blends, a residual drift, outliers, the bad epochs
+removed) and a known jitter. \textbf{Gaia's measurements}: $\hat l=l+\mathcal N(0,\sigma_L^2)$, a share $\eta$ of luminosity
+outliers with an extra $\sigma_{\rm out}$; $\hat\tau=\tau+\mathcal N(0,\sigma_T^2)$; and 5\,\% of the stars with a measured mass,
+$\hat m=m+\mathcal N(0,\sigma_A^2)$ (the anchors, standing in for Kepler's and the isochrones). Some 400 stars in the first round.
+
+\section{The instrument}\label{sec:a49_instrument}
+In the first round the instrument is the planted one, known: each star's likelihood takes its jitter and outlier rate
+from an instrument file (\code{InstrumentFit.instrument\_for}), as on DR4, but the file holds the truth. The instrument's own
+fit was rehearsed apart (study 63, Chapter~\ref{ch:a46_jitter}): the drift, the outlier rate and the jitter come back where
+the quiet stars are, the giants' colour being the largest error. Its place in the chain is the next round's.
+
+\section{The per-star stage: the adaptive grid}\label{sec:a49_grid}
+(\code{star\_inference.star\_stage}, task \code{star-stage}; the model book, Chapter~\ref{M-ch:b7_pipeline}, ``The per-star
+stage''.) Each star's light curve becomes its likelihood over $(x,u)$, $x=\log_{10}\nu_c$ ($\nu_c$, the template's central
+mode, is $\nu_{\max}$) and $u=\log_{10}n$, $n=\nu_c/\Delta\nu$ the orders between modes, so that $\log\Delta\nu=x-u$ (a shear of unit
+Jacobian). It is computed in two layers: inside each cell, every other parameter is integrated; across cells, an adaptive
+grid decides where to look.
+
+\paragraph{Inside a cell} (\code{grid\_evaluator.CellEvaluator}). At a cell's centre, the template's other parameters are
+integrated:
+\[
+L(x,u)=\sum_j w_j\sum_k v_k\int p(D\mid A,\nu_c,\Gamma_k,s_j,c)\,\mathcal N(\ln A;\mu_u,s_u^2)\,d\ln A,
+\]
+with
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the \textbf{amplitude} $A$ (the total rms) by Laplace in $\ln A$ under a broad Gaussian prior (centred on 1\,\% of the flux,
+  a decade either way), six Newton steps; its estimate and error are stored, so that the population fit can replace this
+  interim prior by the amplitude relation;
+\item the \textbf{quality} $Q=\nu_c/\Gamma$ on 9 Gauss--Legendre nodes in $\log_{10}Q$ over 0.5--$10^4$ (a uniform prior in $\log Q$);
+\item the \textbf{shape} $s$, from one mode to the solar-like template, on 7 Gauss--Lobatto nodes over $[0,1]$, the ends included
+  (a single mode is a node);
+\item the star's own \textbf{nuisance columns} (band and field-of-view offsets, a blend's scan-angle harmonics), Gaussian, integrated
+  exactly (Woodbury);
+\item the \textbf{outliers} as a mixture, each epoch's probability of being one by EM, rerun at the amplitude's estimate; the
+  outlier component a Cauchy with a width floor of 0.1 (Chapter~\ref{ch:a37_outlier_em});
+\item the \textbf{instrument}: its drift subtracted from the fluxes, its jitter added to each epoch's variance, its outlier rate the
+  mixture's;
+\item the \textbf{LSP} held at its posterior mean $\bar\varphi$ in every cell (below).
+\end{itemize}
+The nodes' accuracy was measured on real likelihoods (Chapter~\ref{ch:a40_grid}): nine nodes in $Q$ and seven in $s$
+integrate to a few hundredths of a nat where three erred by tenths.
+
+\paragraph{Across cells} (\code{adaptive\_grid.refine}; Chapter~\ref{ch:a41_refinement}). Each round evaluates a batch of
+cells on the GPU:
+\begin{enumerate}[leftmargin=*, itemsep=1pt]
+\item \textbf{the coarse pass}: cells 0.02\,dex wide in $x$ by 10 bins in $u$, over the stage's range of $x$ (the training prior's
+  core and shoulders: $\nu_c$ from $2.5\times10^{-4}$ to 2\,d$^{-1}$, widened after study 56 found a star beyond the former edge);
+\item \textbf{column cells}: a column flat in $u$ (within 0.5\,nat) or more than 16\,nats below the best becomes one cell spanning all of
+  $u$, keeping its profile over the 10 bins;
+\item \textbf{seeds}: cells holding a periodogram peak are split in $x$ down to a quarter of the frequency resolution $1/T$;
+\item \textbf{balance}: a cell beside one that matters is at most twice as coarse across their shared edge;
+\item \textbf{refinement}: every cell within 16\,nats of the best is split (along $x$, along $u$, or both, by which way the
+  likelihood varies more) until it converges: its children agree with it to 0.5\,nat and its mass is stable to $10^{-3}$, or its
+  share of the evidence is negligible, or it holds under $10^{-3}$ of the evidence and is finer than the population can see
+  (0.004\,dex in $x$, 0.03 in $u$);
+\item \textbf{the stop}: the settled rule (the evidence changing by under 0.01\,nat over two rounds; study 55's choice), the cap
+  (20\,000 cells), the floor ($10^{-4}$\,dex) or the star's time budget.
+\end{enumerate}
+Each cell's mass is its centre's value times its area (the midpoint rule); the star's evidence is their sum.
+
+\paragraph{The LSP} (\code{star\_stage.lsp\_grid}; Chapter~\ref{ch:a45_lsp}). An SHO term of parameters
+$\varphi=(\sigma_L,\nu_L,Q_L)$ is in every star's model, its interim prior reaching far below the noise. Its parameters are
+nearly orthogonal to the oscillation's, so the likelihood nearly separates, $L(x,u)\approx L(x,u,\bar\varphi)\,K$, with $K$ the
+integral over $\varphi$ at a reference cell relative to its value at $\bar\varphi$, done once per star by importance sampling: 256
+points (scrambled Sobol over the prior, and a Gaussian at the mode found by a quadratic fit). After study 56 (a strong LSP bends
+a template-only fit, at whose best cell the LSP then explains nothing), the references are chosen, not assumed: a coarse
+template-only pass (2000 cells) supplies the best cell in each of 8 bands of $x$; each is screened by a 96-point LSP integral;
+the best, and any within 5\,nats of it (at most 3: a slow oscillation and an LSP the data cannot tell apart keep both), take the
+full integral and a grid of their own; each cell goes to the nearest reference in $x$ and carries its $\log K$. In the first
+round's survey there is no LSP and the stage runs without it.
+
+\paragraph{What is stored} for each star, one file per shard: a row (status, evidence, $\log K$, the cells' number, rounds and
+time, the LSP check, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and $\Delta\nu$, columns reserved for the
+posterior predictive checks); its cells (their bounds, log masses with $\log K$ inside, and a column cell's profile along $u$);
+the LSP's points and weights. Its term in the population fit for a density $p_\Lambda(x,u)$ is
+$\log\sum_{\rm cells}\int_{\rm cell}L\,p_\Lambda$, the likelihood constant over each cell and $p_\Lambda$ integrated within it on
+$4\times4$ Gauss--Legendre points (a column cell weighs each bin of $u$ by its profile).
+
+\section{The importance-sampling step, and where it would enter}\label{sec:a49_is}
+The first round's per-star stage is the grid. Its error is deterministic: it can lean the same way for every star and does
+not average down (study 55, Chapter~\ref{ch:a44_budget}). The alternative, measured now by study 59, is random by
+construction: draws $z_k$ from a proposal $q$, weighted by the same pointwise likelihood $L$ and the interim prior $\pi$,
+\[
+\hat I(\Lambda)=\frac1K\sum_k \frac{L(z_k)\,\pi(z_k)}{q(z_k)}\,p_\Lambda(x_k,u_k),
+\]
+unbiased for every population density at once, $\log\hat I$ biased only by about half its relative variance, which the draws
+measure star by star (with the effective sample size and $\hat k$). The proposals: the template head's draws as Gaussian
+kernels (\code{is}); the same kernels tilted by a pilot population density, each kernel times the population's Gaussian
+exactly (\code{pop}; Chapter~\ref{ch:a44_budget}, ``Sampling near the population''); a small grid seeded by the head
+(\code{hybrid}); and, planned (PLAN T1.15 (c$'$), your call: important), the population's drift in the head's sampler itself,
+$\nabla\log r_{\hat\Lambda}$ with $r=p_{\hat\Lambda}/\pi$, so that the draws follow the population wherever it goes. The interim
+posterior reweighted to a narrow population leaves few effective draws (Essick \& Farr 2022); drawing near the population
+keeps them. If T1.15 chooses importance sampling, it enters the per-star stage as one more method, storing each star's
+points and weights instead of cells, and the population fit reads them in place of the mixture of cells.
+
+\section{The population fit}\label{sec:a49_fit}
+(\code{population\_inference.exponent\_fit}; T1.8's first form, Chapters~\ref{ch:a31_relations} and~\ref{ch:a35_nuts}.)
+
+\paragraph{The relations}, in T1.8's variables, with the exponents free:
+\[
+\log\nu_{\max}=c_\nu+a_g\log g+b_\nu\tau,\quad \log g=m-l+4\tau;\qquad
+\log\Delta\nu=c_\Delta+a_\rho\log\bar\rho+b_\Delta\tau,\quad \log\bar\rho=m-1.5l+6\tau,
+\]
+so that $\bm y=A\bm x+\bm c$, $A=\begin{pmatrix}a_g&-a_g&4a_g+b_\nu\\ a_\rho&-1.5a_\rho&6a_\rho+b_\Delta\end{pmatrix}$, $\bm c$ the solar
+values plus the offsets $\bm f$, each relation with an intrinsic scatter $s$. The textbook law is $a_g=1$, $b_\nu=-\frac12$, $a_\rho=\frac12$,
+$b_\Delta=0$.
+
+\paragraph{The latents' population} (A35: a population density for the latents, fitted with everything else): $m\sim\mathcal
+N(\mu_M,\sigma_M^2)$; $l\sim\mathcal N(\mu_l,\sigma_l^2)$; $\tau=\tau_0+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$. \textbf{The
+measurements} $\bm o=(\hat m,\hat l,\hat\tau)$ (an absent anchor with an infinite variance), the outlier state $z$ setting
+$\hat l$'s variance. Everything is Gaussian given $z$: $\bm o$ gives $\bm x\mid\bm o\sim\mathcal N(\bm\mu_{x|o},\Sigma_{x|o})$ and its own
+evidence $\mathcal N(\bm o;\bm\mu_x,\Sigma_x+R_z)$, and then $\bm y\mid\bm o\sim\mathcal N(A\bm\mu_{x|o}+\bm c,\,A\Sigma_{x|o}A^{\sf T}+{\rm
+diag}\,\bm s^2)$.
+
+\paragraph{Each star's likelihood} enters as a Gaussian mixture in $\bm y$, $L(\bm y)=\sum_pe^{\lambda_p}\mathcal N(\bm y;\bm\mu_p,S_p)$,
+from its stored cells (\code{components\_from\_cells}): a cell refined in $u$ is one component, at its centre, with the covariance
+of a uniform cell sheared to $(x,x-u)$; a column cell is one component per bin of $u$, weighted by its profile; the cells within
+20\,nats of the best, at most 400. The star's marginal is then closed form,
+\[
+\log Z_n(\theta)=\log\sum_z w_z\,\mathcal N(\bm o;\bm\mu_x,\Sigma_x+R_z)\sum_pe^{\lambda_p}\,\mathcal N\big(\bm\mu_p;A\bm\mu_{x|o,z}+\bm c,\;
+A\Sigma_{x|o,z}A^{\sf T}+{\rm diag}\,\bm s^2+S_p\big),
+\]
+and $\theta$, the 16 parameters (the four exponents, the offsets, the scatters, the mass and latents' populations, the outlier
+share), maximises $\sum_n\log Z_n$ plus weak priors (the exponents and offsets about the textbook's, the scatters a factor of
+4 either way about 1\,\%), by L-BFGS on JAX's exact gradient, its errors from the Hessian. Any parameter can be held fixed.
+
+\section{What is tested so far: the population fit on synthetic surveys}\label{sec:a49_checks}
+Before the chain, the fit alone (\code{studies/66\_full\_rehearsal.py --check}): stars drawn from the same population, each
+star's $(\log\nu_{\max},\log\Delta\nu)$ measured to \frhMeasure\,dex (one narrow component in place of its cells), the exponents free.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{400 stars}: $a_g=\frhSmallAg\pm\frhSmallAgErr$, $a_\rho=\frhSmallArho\pm\frhSmallArhoErr$, every exponent within
+  \frhSmallMaxPull\,$\sigma$ of the truth; $b_\nu$ is barely measured ($\pm\frhSmallBnuErr$): T1's giants span little $T_{\rm eff}$ at
+  a given $L$, so the temperature exponents rest on the branch's narrow spread.
+\item \textbf{\frhSurveys\ surveys of 4000 stars} (Figure~\ref{fig:a49_pulls}): the exponents unbiased (mean pulls at most
+  \frhManyMeanPullMax), $a_g$ to $\pm\frhManyAgErr$, $a_\rho$ to $\pm\frhManyArhoErr$, $b_\nu$ to $\pm\frhManyBnuErr$. But the pulls
+  scatter by only \frhManyPullSdLo--\frhManyPullSdHi\ where honest errors would give 1: the curvature's errors are too large,
+  conservative. A likely cause: the fit's latent luminosity is Gaussian, the survey's uniform; the fit is then slightly
+  misspecified and its curvature not the estimate's spread. Open: a flexible latent density, or errors from the spread of
+  replicated fits.
+\item \textbf{Without the latents' population} (the M5 model: flat priors on $l$ and $\tau$): $a_g=\frhFlatAg$ and $a_\rho=\frhFlatArho$
+  for 4000 stars, \frhFlatAgPull\,$\sigma$ off. Gaia's luminosities are uncertain by 0.08\,dex; with a flat prior on the true
+  luminosity, the slope against it is diluted, as in any regression on a noisy variable, and the bias grows with the stars'
+  number. The latents' population is not optional.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{bf01_exponent_pulls.pdf}
+\caption{The four exponents fitted on \frhSurveys\ synthetic surveys of 4000 stars each, as (fit $-$ truth)/error (dots), with
+the latents' population fitted; crosses: one survey fitted with flat priors on the latents (M5's model). Shaded: one error bar.
+The vertical axis is linear within $\pm2$ and logarithmic beyond.}
+\label{fig:a49_pulls}
+\end{figure}
+
+\section{The test of the chain (to run)}\label{sec:a49_test}
+Study 66's run (\code{studies/66\_full\_rehearsal.py}; to build): the survey of 400 stars written as light curves, its truth
+and its instrument file; the per-star stage on the cluster (100 tasks of four stars, about 70 A100-hours without the LSP);
+the merge; the population fit on the stored cells, and the same fit on the stars' true $(\nu_{\max},\Delta\nu)$ beside it.
+\textbf{Pass}: every exponent within 2 of its errors of the truth, and the two fits agreeing within their errors; a difference
+between them is the per-star stage's error, propagated (Chapter~\ref{ch:a44_budget} predicts it at $10^6$ stars; here it is
+measured, coarsely, at 400). A failure says where: the stage's cells (against the truth's fit), or the fit itself (the truth's
+fit against the truth).
+
+\section{What the rehearsal leaves out}\label{sec:a49_left_out}
+On purpose, for the first round; each returns in a later round or is tested apart:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A law other than the textbook's}: the next round, so that the fit cannot pass by sitting on the prior's centre.
+\item \textbf{The LSP}: absent from the survey, off in the stage; its fix is measured by study 65, then a share of the survey
+  carries one.
+\item \textbf{The instrument's own fit}: the planted instrument is given; its fit rehearsed apart (study 63), its colour
+  extrapolation to the giants open (T1.16 (m), (o)).
+\item \textbf{Metallicity}: neither in the population (the mass does not depend on it) nor as a term of the relations; T1.8's
+  design has both (Chapter~\ref{ch:a31_relations}), with each star's measured [Fe/H] as a latent (Chapter~\ref{ch:a47_metallicity}).
+\item \textbf{Masses from isochrones}: a log-normal mass population and 5\,\% anchors stand in for MIST's $p(m\mid\ell,\tau,[{\rm
+  Fe/H}])$ and Kepler's giants.
+\item \textbf{The selection function}: every simulated star is kept; T1's selection on observables enters the fit through
+  $p(S\mid\Lambda)$ from injections.
+\item \textbf{The thermometer}: Gaia's $L$ and $T_{\rm eff}$ are the truth plus Gaussian errors, not the thermometer's fit from six
+  bands with dust priors (T1.14c).
+\item \textbf{Kepler's anchors}: their catalogue $\nu_{\max}$ and $\Delta\nu$, the break at Kepler's edge.
+\item \textbf{The amplitude relation} in the fit: the amplitude's interim prior is kept, its Laplace estimate stored but unused.
+\item \textbf{BP and RP}: $G$ only, as the whole chain (decided 2026-11-24).
+\item \textbf{The drift and contaminated calibrators}: the calibrated preset's residual drift is in the light curves, but not
+  fitted; contamination lives in the instrument's rehearsal.
+\item \textbf{The posterior predictive checks}: reserved columns in the stored rows, not yet computed (T1.15 (f)).
+\item \textbf{Scale}: 400 stars test for bias against errors at that size, not the budget at $10^6$ (Chapter~\ref{ch:a44_budget}).
+\end{itemize}
+
+\section{Decisions}\label{sec:a49_decisions}
+(2026-11-24.) The population fit carries the latents' population (luminosity and temperature along the branch, fitted), never
+flat priors; its curvature errors are conservative until the latent density is made flexible or the errors are taken from
+replicated fits. The rehearsal's first round recovers the textbook law with the exponents free; the next, a law of other
+exponents, the LSP and the instrument's own fit. The population's drift in the head's sampler is to be tried (PLAN T1.15
+(c$'$)).

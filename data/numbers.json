@@ -3005,5 +3005,22 @@
  "irhCleanMixBias": "1",
  "irhVariableTrue": "13",
  "irhVariableFitted": "5",
- "irhMixMinutes": "5"
+ "irhMixMinutes": "5",
+ "frhSmallAg": "0.971",
+ "frhSmallAgErr": "0.055",
+ "frhSmallArho": "0.494",
+ "frhSmallArhoErr": "0.028",
+ "frhSmallBnuErr": "1.15",
+ "frhSmallMaxPull": "0.7",
+ "frhManyAgErr": "0.028",
+ "frhManyArhoErr": "0.013",
+ "frhManyBnuErr": "0.59",
+ "frhManyMeanPullMax": "0.10",
+ "frhManyPullSdLo": "0.13",
+ "frhManyPullSdHi": "0.29",
+ "frhFlatAg": "0.86",
+ "frhFlatAgPull": "14",
+ "frhFlatArho": "0.44",
+ "frhSurveys": "8",
+ "frhMeasure": "0.01"
 }

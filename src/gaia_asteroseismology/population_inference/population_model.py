@@ -157,6 +157,7 @@ class PopulationModel:
     class_weights: dict = field(default_factory=lambda: dict(REALISTIC_CLASS_WEIGHTS))
     amplitude: AmplitudeRelation = field(default_factory=AmplitudeRelation)
     mode: ModePopulation = field(default_factory=ModePopulation)
+    template: bool = False          # every star's signal the nested template at its own νmax and Δν (T1's model)
 
     def __post_init__(self):
         unknown = set(self.class_weights) - set(SIMULATED_CLASSES)
@@ -195,7 +196,8 @@ class PopulationModel:
 
     def signal(self, star: dict, rng):
         """The ``waveforms`` signal of one star (a row of :meth:`sample`), drawing its class
-        parameters: Q ~ logU(5, 100) for solar-like modes; the ``ModePopulation`` for ``mode``;
+        parameters: with ``template``, every star the nested template at its own νmax and Δν, Q ~ logU(5, 100) and
+        the shape s ~ U(0, 1) (T1's model); otherwise Q ~ logU(5, 100) for solar-like modes; the ``ModePopulation`` for ``mode``;
         for the misspecified classes, frequencies logU over periods 5–500 d for ``sinusoid``,
         periods logU(50, 1000) d and 3× the amplitude for ``long_period``, with a coherent
         component half of the time."""
@@ -204,6 +206,13 @@ class PopulationModel:
 
         def log_uniform(lo, hi):
             return float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
+
+        if self.template:               # T1's one family: the nested template at the star's own νmax and Δν
+            from ..simulation.waveforms import NestedTemplateSignal
+            numax = float(star["numax"])
+            return NestedTemplateSignal(amplitude=amp, frequency=numax, linewidth=numax / log_uniform(5.0, 100.0),
+                                        shape=float(rng.uniform(0.0, 1.0)),
+                                        dnu_factor=float(star["dnu"]) / large_separation(numax))
 
         if cls == "solar_like":
             numax = float(star["numax"])

@@ -810,7 +810,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [ ] **T1.14d One run, tested end to end**: a study chaining T1.14a–c (later T1.8) on simulated DR4 files
       (`simulation/dr4_files`, through the real reader), with an end-to-end test and golden numbers of its own; it is E7's
       rehearsal (throughput, failures), and on December 2 the same run on DR4 (`design/dr4_checklist.md`).
-    - [ ] **T1.14e T1.8's population fit on the grids' output**, its memory designed with T1.14b's format.
+    - [ ] **T1.14e T1.8's population fit on the grids' output**, its memory designed with T1.14b's format. **First form built
+      2026-11-24** (`population_inference.exponent_fit`; lab notebook A49, "The full rehearsal"): the relations in T1.8's
+      variables with the four exponents free, the latents' population fitted (luminosity, and temperature along the branch:
+      without it Gaia's luminosity errors dilute the slopes, a_g 0.86 for a true 1), each star's stored cells as a
+      Gaussian mixture, the marginal closed form, L-BFGS on JAX's gradient. On synthetic surveys the textbook exponents come
+      back unbiased (8 surveys of 4000 stars); the curvature errors are conservative (open: a flexible latent density).
+    - [ ] **T1.14f The full rehearsal** (study 66; A49): a survey of 400 giants of the textbook law through the per-star
+      stage (the cluster, ~70 A100-hours) to the population fit, against the truth and against the fit on the true
+      (ν_max, Δν). To build: the survey and fit tasks. Then a law of other exponents, the LSP, the instrument's own fit.
   - [ ] **T1.15 Choosing the per-star computation by the systematic error it leaves** (**added 2026-11-23**, your call;
     the plan and its maths: lab notebook A44). No method is yet both affordable at T1's scale and shown within a budget;
     the choice becomes a measurement. The budget: the computation may move each population parameter by at most ε of its
@@ -857,6 +865,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       kernels tilted by a pilot population density (exact Gaussian products; `importance_terms.population_proposal`),
       the same K as `is<K>`: what sampling near the population, rather than the interim prior, buys in the random part
       (A44, "Sampling near the population").
+    - [ ] **(c′) The population's drift in the head's sampler** (**added 2026-11-24, your call: important, to try**). The
+      head samples each star's posterior under the wide interim prior, so most of its draws fall where a population model
+      puts little mass and the importance weights waste them. Add ∇ log r_Λ̂(θ), r = p_Λ̂/π, to the sampler's drift: the
+      draws then follow the population wherever it goes (a narrow relation, a multimodal or curved posterior), which
+      neither the grid nor the tilted kernels of `pop<K>` can; the flow's density stays computable, so the weights stay
+      exact and a wrong pilot Λ̂ costs efficiency, not bias; at intermediate noise the term taken at the denoised estimate
+      (the approximation the weights correct); iterated with the population fit (fit Λ̂, redraw, refit). Study 59 first
+      measures what the tilted kernels alone buy; then a guided arm on the same stars, efficiency and random part against
+      `is` and `pop`.
       **The v1 head, study 62 (`template-head-lsp-gband-v0`, built 2026-11-24, to submit):** study 58's head has no LSP (its
       training stars carry none; designed before the one-model decision) and reads G, BP and RP while the likelihood is G
       only (your calls 2026-11-24: build v1; G only). v1 trains on the template plus an LSP in every star, G rows only,
@@ -1415,6 +1432,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.16 (o): the giants' short-lag pairs as a jitter calibrator (`short_lag_pairs`, `short_lag_jitter`, `zero_lag`), tested on simulated giants; study 64, 2000 DR3 giants selected, their epochs fetched before the archive closes | (this commit) |
 | 2026-11-24 | T1.14b: the per-star stage (`star_inference.star_stage`, `star-stage`, `star-merge`): each star's instrument applied, its stored likelihood appended star by star, the method a plug-in (the grid with the LSP integral today); B7 "The per-star stage" | (this commit) |
 | 2026-11-24 | T1.13 (f): the LSP's references among 8 bands of ν_c, near-equal ones kept as a mixture, the stage's wider range; the stored cells with the column cells' profiles (`star_stage.term`); study 65 to measure it on study 56's stars | (this commit) |
+| 2026-11-24 | T1.14e, T1.14f: the population fit with free exponents and the latents' population (`exponent_fit`), checked on synthetic surveys; study 66 (`--check`), lab notebook A49 (the full rehearsal: the grid, the importance-sampling alternative, the fit, what is left out); PLAN T1.15 (c′), the population's drift in the head's sampler | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
