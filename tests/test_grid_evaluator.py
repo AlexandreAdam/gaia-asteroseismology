@@ -49,3 +49,38 @@ def test_a_cell_matches_quadrature_over_the_amplitude():
         assert abs(out["log_like"][i] - np.logaddexp.reduce(total)) < 0.05      # Laplace in ln A
     ev(x + 1e-3, u)                                                              # same shapes: no new compile
     assert len([k for k in ge._COMPILED if k[0] == id(star.noise)]) == 1
+
+
+def test_the_node_sums_match_numpy_and_keep_an_empty_cell_at_minus_infinity():
+    rng = np.random.default_rng(3)
+    ll = rng.normal(-50, 5, (3, 4, 5))
+    ll[1] = -np.inf                                                              # every node of cell 1 impossible
+    ll[2, 0, :] = -np.inf                                                        # one node of s impossible in cell 2
+    a_hat, a_sd = rng.uniform(0.01, 0.1, ll.shape), rng.uniform(0.001, 0.01, ll.shape)
+    _, lwq = ge.gauss_legendre(5, 0.0, 1.0)
+    _, lws = ge.gauss_lobatto(4, 0.0, 1.0)
+    log_like, per_s, a_best, sd_best = (np.asarray(v) for v in ge.node_sums(*map(jnp.asarray, (ll, a_hat, a_sd, lwq,
+                                                                                                   lws))))
+    ref_s = np.logaddexp.reduce(ll + lwq[None, None, :], axis=2)
+    ref = np.logaddexp.reduce(ref_s + lws[None, :], axis=1)
+    assert np.allclose(log_like[[0, 2]], ref[[0, 2]]) and np.allclose(per_s[[0, 2]], ref_s[[0, 2]])
+    assert log_like[1] == -np.inf and np.all(per_s[1] == -np.inf) and per_s[2, 0] == -np.inf
+    best = np.argmax((ll + lwq[None, None, :] + lws[None, :, None]).reshape(3, -1), axis=1)
+    assert np.allclose(a_best[[0, 2]], a_hat.reshape(3, -1)[[0, 2], best[[0, 2]]])
+    assert np.allclose(sd_best[[0, 2]], a_sd.reshape(3, -1)[[0, 2], best[[0, 2]]])
+
+
+@pytest.mark.slow
+def test_the_cells_on_the_device_match_the_rows_summed_on_the_host():
+    star = a_star(seed=1)
+    ev = ge.CellEvaluator(star, ge.GridPriors(n_q=3, n_s=3))
+    x, u = np.log10([0.03, 0.05, 0.08]), np.array([0.5, 0.7, 0.9])
+    out = ev(x, u)
+    nu_c = 10 ** x
+    c = nu_c / 10 ** u / large_separation(nu_c)
+    th = np.stack(np.broadcast_arrays(nu_c[:, None, None], nu_c[:, None, None] / ev.q[None, None, :],
+                                      ev.s[None, :, None], c[:, None, None]), axis=-1).reshape(-1, 4)
+    ll = ev.likelihoods(th)[0].reshape(3, 3, 3)
+    ref_s = np.logaddexp.reduce(ll + ev.log_wq[None, None, :], axis=2)
+    assert np.allclose(out["log_like_s"], ref_s, atol=1e-6)
+    assert np.allclose(out["log_like"], np.logaddexp.reduce(ref_s + ev.log_ws[None, :], axis=1), atol=1e-6)

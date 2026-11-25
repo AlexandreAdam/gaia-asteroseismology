@@ -818,7 +818,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       back unbiased (8 surveys of 4000 stars); the curvature errors are conservative (open: a flexible latent density).
     - [ ] **T1.14f The full rehearsal** (study 66; A49): a survey of 400 giants of the textbook law through the per-star
       stage (the cluster, ~70 A100-hours) to the population fit, against the truth and against the fit on the true
-      (ν_max, Δν). To build: the survey and fit tasks. **Metallicity and LSPs in from the first round** (your calls,
+      (ν_max, Δν). The survey and fit tasks built (2026-11-25: `rehearsal-survey`, `population-fit`; the chain run on four stars on the laptop; the bundle: 100 A100 shards of 2 h, 200 GPU-hours worst case). **Metallicity and LSPs in from the first round** (your calls,
       2026-11-25): [Fe/H] a latent with γ terms and the mass's slope k (recovered on synthetic surveys; a catalogue offset
       harmless; ignoring it bends the exponents); an LSP in 40 % of the survey's stars, the stage with the LSP in every
       star (~170 A100-hours for 400 stars). Then a law of other exponents and the instrument's own fit. Open: the LSP prior's
@@ -1020,7 +1020,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     what dropping 2MASS costs; (3) DR3's giants in T1's domain against APOGEE's T_eff (the file on rusty, study 61), split by
     amplitude: does the 2MASS-based T_eff degrade for the more variable stars, is the XP catalogue biased for cool giants.
     On DR4: the simultaneous BP and RP epochs and XP spectra, averaged over the seismic epochs, as further configurations.
-    Downloads (the XP catalogue, WISE) need your go.
+    Downloads (the XP catalogue, WISE) need your go: study 67 fetches both by CDS XMatch (`--check` first: the VizieR
+    table names unverified, CDS unreachable from the laptop on 2026-11-25); the analysis still to build.
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff
@@ -1448,6 +1449,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.14b: the per-star stage (`star_inference.star_stage`, `star-stage`, `star-merge`): each star's instrument applied, its stored likelihood appended star by star, the method a plug-in (the grid with the LSP integral today); B7 "The per-star stage" | (this commit) |
 | 2026-11-24 | T1.13 (f): the LSP's references among 8 bands of ν_c, near-equal ones kept as a mixture, the stage's wider range; the stored cells with the column cells' profiles (`star_stage.term`); study 65 to measure it on study 56's stars | (this commit) |
 | 2026-11-24 | T1.14e, T1.14f: the population fit with free exponents and the latents' population (`exponent_fit`), checked on synthetic surveys; study 66 (`--check`), lab notebook A49 (the full rehearsal: the grid, the importance-sampling alternative, the fit, what is left out); PLAN T1.15 (c′), the population's drift in the head's sampler | (this commit) |
+| 2026-11-25 | T1.14f, T1.7g: the full rehearsal's tasks (`rehearsal-survey`, `population-fit`), study 66's run (100 A100 shards), its chain tested on four stars; study 67, the thermometer's downloads by CDS XMatch | (this commit) |
+| 2026-11-25 | T1.14b: the grid evaluator sums its Γ and s nodes on the device (`node_sums`); the LSP marginal evaluates no point outside its prior box (the mode's Gaussian reached Q_L of 10⁻²⁹–10⁴⁷, NaN likelihoods, a NaN separability check) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

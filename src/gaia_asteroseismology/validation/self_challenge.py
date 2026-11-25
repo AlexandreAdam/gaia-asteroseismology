@@ -255,7 +255,9 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         truths.append({**data.truth, "G": g_mag[j], "log_mass": star["m"],
                        "log_luminosity": star["l"], "log_teff": star["tau"],
                        "luminosity_outlier": bool(star["outlier"]),
-                       "mass_anchor": float(10 ** star["M_obs"]) if star["anchor"] else np.nan})
+                       "mass_anchor": float(10 ** star["M_obs"]) if star["anchor"] else np.nan,
+                       **({"feh": float(star["feh"]), "feh_obs": float(star["feh_obs"])}
+                          if "feh" in star and np.isfinite(star["feh_obs"]) else {})})
         offset = sum(r["time"].size for r in all_rows[:-1])
         outliers.append((data.outliers.rows + offset, data.outliers.types))
 

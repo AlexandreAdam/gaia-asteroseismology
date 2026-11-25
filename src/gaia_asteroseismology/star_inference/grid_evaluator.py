@@ -27,9 +27,12 @@ prior's centre (1 %), a bright star's mode is partly taken for outliers, and the
 the Laplace step repeated from there, ``refits`` times (one by default): the outlier probabilities are then those of
 the amplitude the data favour, as in the exact likelihood near its peak.
 
-The star's arrays are packed once; the likelihood of a flat batch of (ν_c, Γ, s, c) is compiled once per noise model,
+The star's arrays are packed once; the likelihood of a batch of (ν_c, Γ, s, c) is compiled once per noise model,
 outlier switch, padded star shape and padded batch size (a module-level cache, as ``amortized.exact``), so that many
-stars and many refinement rounds reuse it.
+stars and many refinement rounds reuse it. The sums over the nodes of Γ and s (log-sum-exp) and the choice of the best
+node run in the same compiled function, on the device: per cell only L, its n_s values per node of s and (Â, σ_Â) come
+back to the host, not the n_s n_q values per cell. Building θ for a round's cells (their number changes every round)
+stays on the host.
 
 Symbols
 -------
@@ -112,18 +115,47 @@ def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, ref
     return out
 
 
+def node_sums(ll, a_hat, a_sd, log_wq, log_ws):
+    """Per cell, from (cells, n_s, n_q) arrays: log L = log Σ_j w_j Σ_k v_k L_jk, its value per node of s, and (Â, σ_Â)
+    at the node of largest w_j v_k L_jk (module docstring). A cell whose nodes are all −∞ gets log L = −∞."""
+    n = ll.shape[0]
+    per_s = jax.nn.logsumexp(ll + log_wq[None, None, :], axis=2)                               # (n, n_s)
+    log_like = jax.nn.logsumexp(per_s + log_ws[None, :], axis=1)
+    best = jnp.argmax((ll + log_wq[None, None, :] + log_ws[None, :, None]).reshape(n, -1), axis=1)
+
+    def at_best(v):
+        return jnp.take_along_axis(v.reshape(n, -1), best[:, None], axis=1)[:, 0]
+    return log_like, per_s, at_best(a_hat), at_best(a_sd)
+
+
 def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL):
+    """Two compiled functions, cached together: ``rows`` gives (log L, Â, σ_Â) at each row of a flat θ; ``cells`` takes
+    θ shaped (cells, n_s, n_q, P) and sums over the nodes on the device (module docstring), returning per cell
+    (log L, log L per s node, Â, σ_Â at the best node), so that only these come back to the host."""
     key = (id(noise), outliers, newton_steps, refits, chunk, model.name)
     if key not in _COMPILED:
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
-        def run(a, theta, mu_u, s_u):
+        def rows(a, theta, mu_u, s_u):
             return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits, model),
                                theta, batch_size=chunk)
 
-        _COMPILED[key] = (noise, jax.jit(run))
-    return _COMPILED[key][1]
+        def cells(a, theta, log_wq, log_ws, mu_u, s_u):
+            n, ns, nq, p = theta.shape
+            ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in rows(a, theta.reshape(-1, p), mu_u, s_u))
+            return node_sums(ll, a_hat, a_sd, log_wq, log_ws)
+
+        _COMPILED[key] = (noise, jax.jit(rows), jax.jit(cells))
+    return _COMPILED[key][1:]
+
+
+def _pad(values: np.ndarray, ladder) -> np.ndarray:
+    """``values`` padded along its first axis with copies of its last entry to the next size of ``ladder`` (or a
+    multiple of its last), so that the compiled functions see few shapes."""
+    m = values.shape[0]
+    size = next((b for b in ladder if b >= m), round_up(m, ladder[-1]))
+    return np.concatenate([values, np.repeat(values[-1:], size - m, axis=0)]) if size > m else values
 
 
 class CellEvaluator:
@@ -144,17 +176,28 @@ class CellEvaluator:
         self.s, self.log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)
         self.n_evaluations = 0
 
+    def _functions(self):
+        return _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
+                         self.model)
+
     def likelihoods(self, theta: np.ndarray):
         """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the
         ladder."""
         m = theta.shape[0]
-        size = next((b for b in BATCH_LADDER if b >= m), round_up(m, BATCH_LADDER[-1]))
-        padded = np.concatenate([theta, np.repeat(theta[-1:], size - m, axis=0)]) if size > m else theta
-        run = _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
-                        self.model)
-        ll, a_hat, a_sd = run(self.arrays, jnp.asarray(padded), self.priors.mu_u, self.priors.s_u)
+        ll, a_hat, a_sd = self._functions()[0](self.arrays, jnp.asarray(_pad(theta, BATCH_LADDER)), self.priors.mu_u,
+                                               self.priors.s_u)
         self.n_evaluations += m
         return np.asarray(ll)[:m], np.asarray(a_hat)[:m], np.asarray(a_sd)[:m]
+
+    def _cells(self, theta: np.ndarray):
+        """θ (cells, n_s, n_q, P) -> per cell (log L, log L per s node, Â, σ_Â), the node sums on the device; the cells
+        padded so that the rows follow ``BATCH_LADDER``."""
+        n, per = theta.shape[0], self.s.size * self.q.size
+        ladder = tuple(max(1, b // per) for b in BATCH_LADDER)
+        out = self._functions()[1](self.arrays, jnp.asarray(_pad(theta, ladder)), jnp.asarray(self.log_wq),
+                                   jnp.asarray(self.log_ws), self.priors.mu_u, self.priors.s_u)
+        self.n_evaluations += n * per
+        return tuple(np.asarray(v)[:n] for v in out)
 
     def __call__(self, x, u) -> dict:
         x, u = np.asarray(x, float), np.asarray(u, float)
@@ -165,17 +208,13 @@ class CellEvaluator:
         S = np.broadcast_to(self.s[None, :, None], (n, ns, nq))
         G = NU / self.q[None, None, :]
         C = np.broadcast_to(c[:, None, None], (n, ns, nq))
-        theta = np.stack([NU, G, S, C], axis=-1).reshape(-1, 4)
+        theta = np.stack([NU, G, S, C], axis=-1)                                           # (n, n_s, n_q, 4)
         if self.model is MODEL_LSP:
             if self.lsp is None:
                 raise ValueError("an LSP-enabled evaluator needs a fixed lsp for cells (or use at_lsp)")
-            theta = np.concatenate([theta, np.broadcast_to(self.lsp, (theta.shape[0], 3))], axis=1)
-        ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in self.likelihoods(theta))
-        per_s = np.logaddexp.reduce(ll + self.log_wq[None, None, :], axis=2)            # (n, n_s)
-        log_like = np.logaddexp.reduce(per_s + self.log_ws[None, :], axis=1)
-        best = np.argmax((ll + self.log_wq[None, None, :] + self.log_ws[None, :, None]).reshape(n, -1), axis=1)
-        return {"log_like": log_like, "log_like_s": per_s,
-                "A_hat": a_hat.reshape(n, -1)[np.arange(n), best], "A_sd": a_sd.reshape(n, -1)[np.arange(n), best]}
+            theta = np.concatenate([theta, np.broadcast_to(self.lsp, (n, ns, nq, 3))], axis=-1)
+        log_like, per_s, a_hat, a_sd = self._cells(theta)
+        return {"log_like": log_like, "log_like_s": per_s, "A_hat": a_hat, "A_sd": a_sd}
 
     def at_lsp(self, x: float, u: float, lsp) -> np.ndarray:
         """log L of the cell at (x, u) for each LSP of ``lsp`` ((J, 3): σ_L, ν_L, Q_L), the template's nuisances
@@ -188,7 +227,5 @@ class CellEvaluator:
         ns, nq, J = self.s.size, self.q.size, lsp.shape[0]
         base = np.stack(np.broadcast_arrays(nu_c, (nu_c / self.q)[None, :], self.s[:, None], c), axis=-1)  # (ns, nq, 4)
         theta = np.concatenate([np.broadcast_to(base[None], (J, ns, nq, 4)),
-                                np.broadcast_to(lsp[:, None, None, :], (J, ns, nq, 3))], axis=-1).reshape(-1, 7)
-        ll = self.likelihoods(theta)[0].reshape(J, ns, nq)
-        per_s = np.logaddexp.reduce(ll + self.log_wq[None, None, :], axis=2)
-        return np.logaddexp.reduce(per_s + self.log_ws[None, :], axis=1)
+                                np.broadcast_to(lsp[:, None, None, :], (J, ns, nq, 3))], axis=-1)
+        return self._cells(theta)[0]

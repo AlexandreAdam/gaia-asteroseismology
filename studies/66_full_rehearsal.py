@@ -22,7 +22,7 @@ dex (one narrow Gaussian component, the per-star method left out), and the fit
 
 Numbers ``frh…``, figure bf01 (the exponents' pulls over the eight surveys, and the flat-latents fit beside them).
 
-**To build (the cluster): the chain.**
+**The chain (the cluster; ``run()``):**
 
   survey   one task: 400 giants from the same population, their nested-template light curves on DR4's sampling (G only,
            the calibrated systematics, a known planted jitter, an LSP in 40 % of them over the model's own prior), the light-curve file, the truth (each star's m, l, τ,
@@ -41,6 +41,8 @@ and RP, the drift, contaminated calibrators, the posterior predictive checks.
 Usage:
 
     python studies/66_full_rehearsal.py --check        # the population fit on synthetic surveys -> numbers frh…, bf01
+    gaia-seismo-jobs plan studies/66_full_rehearsal.py --machine rusty-local
+    gaia-seismo-jobs submit full-rehearsal-v0 --context --resources
 """
 from __future__ import annotations
 
@@ -49,7 +51,43 @@ from pathlib import Path
 
 import numpy as np
 
+from gaia_asteroseismology.tasks import Run, Stage
+
 sys.path.insert(0, str(Path(__file__).parent))
+
+NAME = "full-rehearsal-v0"
+N_STARS, N_SHARDS = 400, 100
+SURVEY = {"n_stars": N_STARS, "seed": 66, "jitter": 1e-3, "lsp_fraction": 0.4}
+STAGE = {"lightcurves": f"{NAME}/survey/lightcurves.h5", "instrument": f"{NAME}/survey/instrument.npz",
+         "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 110.0}
+FIT = {"stars": f"{NAME}/merge/stars.h5", "truth": f"{NAME}/survey/truth.npz", "survey": f"{NAME}/survey/survey.json"}
+CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
+GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
+       "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+FIT_CPU = {"cpus_per_task": 1, "mem": "16G", "time": "00:30:00"}
+
+
+def run(local: bool = False, root: str = "") -> Run:
+    """The chain (module docstring). ``local``: 4 stars in one shard, tiny budgets (the tests; ``root``: the local
+    results' project folder, so that the stages find each other's files by absolute paths)."""
+    if local:
+        base = f"{root}/{NAME}" if root else NAME
+        survey = {**SURVEY, "n_stars": 4, "n_positions": 100}
+        stage = {**STAGE, "lightcurves": f"{base}/survey/lightcurves.h5", "instrument": f"{base}/survey/instrument.npz",
+                 "max_cells": 150, "max_minutes": 0.2, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2,
+                 "chunk": 512, "task_minutes": 0.0}
+        fit = {"stars": f"{base}/merge/stars.h5", "truth": f"{base}/survey/truth.npz",
+               "survey": f"{base}/survey/survey.json", "maxiter": 200}
+        shards, res = 1, (lambda r: {})
+    else:
+        survey, stage, fit, shards, res = SURVEY, STAGE, FIT, N_SHARDS, (lambda r: r)
+    return Run(NAME, (
+        Stage("survey", "rehearsal-survey", survey, resources=res(CPU)),
+        Stage("stars", "star-stage", stage, count=shards, resources=res(GPU), depends_on=("survey",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": shards}, resources=res(CPU),
+              depends_on=("stars",)),
+        Stage("fit", "population-fit", fit, resources=res(FIT_CPU), depends_on=("merge", "survey"))),
+        description="Study 66: the full rehearsal, simulated DR4 light curves to the population's exponents")
 
 EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu")
 SHOWN = EXPONENTS + ("f_nu", "f_dnu", "log_s_nu", "log_s_dnu", "mu_M", "log_sig_M", "logit_eta")

@@ -134,6 +134,18 @@ def _quadratic_mode(f, z0, h, box):
     return mode, H
 
 
+def _inside(evaluator, cell: tuple, z, prior: LSPPrior) -> np.ndarray:
+    """log L(cell, φ(z)) at the points of ``z`` inside the prior's box, −∞ outside (zero prior: never evaluated). The
+    Gaussian of the mode proposal reaches far outside the box when the curvature is weak (Q_L of 10⁻²⁹ to 10⁴⁷ on the
+    rehearsal's stars, where the likelihood is NaN)."""
+    z = np.atleast_2d(z)
+    ll = np.full(len(z), -np.inf)
+    inside = np.isfinite(prior.log_density(z))
+    if inside.any():
+        ll[inside] = evaluator.at_lsp(cell[0], cell[1], phi_of(z[inside]))
+    return ll
+
+
 def marginal(evaluator, cell: tuple, prior: LSPPrior = LSPPrior(), n_prior: int = 128, n_mode: int = 128,
              kappa: float = 1.5, seed: int = 13) -> LSPMarginal:
     """The LSP integral at ``cell`` = (x, u) with an LSP-enabled ``evaluator`` (``CellEvaluator(lsp_model=True)``)."""
@@ -141,7 +153,7 @@ def marginal(evaluator, cell: tuple, prior: LSPPrior = LSPPrior(), n_prior: int 
     width = box[:, 1] - box[:, 0]
 
     def f(z):
-        return evaluator.at_lsp(cell[0], cell[1], phi_of(z))
+        return _inside(evaluator, cell, z, prior)
 
     z_prior = box[:, 0] + width * _sobol(n_prior, 3, seed)
     ll_prior = f(z_prior)
@@ -184,11 +196,12 @@ def separability(evaluator, m: LSPMarginal, cells, prior: LSPPrior = LSPPrior())
     how far the cell's likelihood (at φ̄) lies below the reference cell's [nat]. Only cells near the peak carry
     weight: the error that matters is the change where the second is small (on a test star, ≤ 0.01 nat within 2 nats of
     the peak, 0.03 at 8, 1 nat only 49 nats below)."""
-    ll_ref = evaluator.at_lsp(m.cell[0], m.cell[1], phi_of(m.z))
+    use = np.isfinite(m.log_weights)                                  # the points of zero weight are not evaluated
+    ll_ref = evaluator.at_lsp(m.cell[0], m.cell[1], phi_of(m.z[use]))
     shifts, below = [], []
     for x, u in cells:
-        ll = evaluator.at_lsp(x, u, phi_of(m.z))
-        log_z = np.logaddexp.reduce(m.log_weights + ll - ll_ref)    # ∫ L(cell, φ) p dφ relative to ∫ L(ĉ, φ) p dφ
+        ll = evaluator.at_lsp(x, u, phi_of(m.z[use]))
+        log_z = np.logaddexp.reduce(m.log_weights[use] + ll - ll_ref)  # ∫ L(cell, φ) p dφ relative to ∫ L(ĉ, φ) p dφ
         bar = float(evaluator.at_lsp(x, u, m.phi_bar[None, :])[0])
         shifts.append(float(m.log_z_ref + log_z - bar) - m.log_k)
         below.append(m.log_like_bar - bar)

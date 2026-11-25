@@ -128,3 +128,26 @@ def test_population_factor_reweights_the_stored_points():
         inside = zz[:, 0] < box[0].mean()
         return np.where(inside, prior.log_density(zz) + np.log(2.0), -np.inf)
     assert np.isclose(lm.population_factor(m, half), np.log(2 * np.exp(np.logaddexp.reduce(lw[low]))))
+
+
+def test_points_outside_the_prior_box_are_never_evaluated():
+    """A weakly curved likelihood: the mode's Gaussian reaches far outside the box, where the real likelihood is NaN
+    (Q_L of 10⁻²⁹ on the rehearsal's stars); the marginal and the separability check stay finite."""
+    prior = lm.LSPPrior()
+    box = prior.box()
+    centre = box.mean(axis=1)
+
+    class Weak:
+        seen_outside = 0
+
+        def at_lsp(self, x, u, phi):
+            z = np.log10(np.atleast_2d(phi))
+            outside = ~np.isfinite(prior.log_density(z))
+            self.seen_outside += int(outside.sum())
+            return np.where(outside, np.nan, -1e-3 * np.sum((z - centre) ** 2, axis=1) - 0.1 * (x - 1) ** 2)
+
+    ev = Weak()
+    m = lm.marginal(ev, (1.0, 0.5), prior)
+    assert np.isfinite(m.log_z_ref) and np.any(~np.isfinite(m.log_weights))      # some draws fell outside
+    shifts, below = lm.separability(ev, m, [(1.01, 0.5), (0.99, 0.5)], prior)
+    assert np.all(np.isfinite(shifts)) and np.all(np.isfinite(below)) and ev.seen_outside == 0
