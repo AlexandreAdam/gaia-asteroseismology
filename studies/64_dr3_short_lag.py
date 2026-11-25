@@ -19,7 +19,8 @@ fetch fits before the archive closes:
   select   (laptop, from study 41's sample.npz) G 8–13 in five 1-mag bins × BP − RP 1.3–3.5 in four bins, ``PER_CELL``
            stars a cell by DR3's random_index, the large-amplitude variables left out (DR3's LPV amplitude above
            ``AMPLITUDE_MAX`` mag: their signal changes over hours) -> data/dr3_short_lag/selection.npz;
-  fetch    their epoch photometry by DataLink (50 sources a call, 500 a file, resumable; study 41's fetch)
+  fetch    their epoch photometry by DataLink (10 sources a call: the server's ~13 s a source on 2026-11-24 ran 50
+           past any timeout; 50 a file, resumable; study 41's fetch)
            -> data/dr3_short_lag/epochs/ (a few MB in all);
   numbers  (laptop) per cell: j at 106.5 min and at 4.2 h, j extrapolated to zero lag, the outlier share, the reported
            error; against G and colour -> figure bd01, numbers ``slg…``.
@@ -51,7 +52,9 @@ G_EDGES = (8.0, 9.0, 10.0, 11.0, 12.0, 13.0)
 COLOUR_EDGES = (1.3, 1.8, 2.3, 2.8, 3.5)
 PER_CELL = 100
 AMPLITUDE_MAX = 0.2
-PER_FILE = 500
+PER_FILE = 50             # sources a file: progress saved every few calls (the server is slow and failing)
+PER_CALL = 10            # sources a DataLink call: 2026-11-24 the server took ~13 s a source, so 50 ran past any timeout
+CALL_TIMEOUT = 600.0
 
 
 def select(sample: dict, per_cell: int = PER_CELL) -> np.ndarray:
@@ -159,7 +162,8 @@ def main():
     if "--fetch" in args:
         with np.load(OUT / "selection.npz") as z:
             ids = z["source_id"]
-        archive.fetch_epochs(ids, OUT / "epochs", per_file=PER_FILE)
+        archive.CALL_TIMEOUT = CALL_TIMEOUT
+        archive.fetch_epochs(ids, OUT / "epochs", per_file=PER_FILE, per_call=PER_CALL)
     if "--numbers" in args:
         with np.load(SAMPLE, allow_pickle=False) as z:
             sample = {k: z[k] for k in ("source_id", "phot_g_mean_mag", "bp_rp")}

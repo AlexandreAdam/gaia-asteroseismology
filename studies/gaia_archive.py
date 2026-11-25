@@ -25,7 +25,8 @@ LEVEL3 = 2**53                    # source_id span of one level-3 HEALPix pixel
 N_LEVEL3 = 768
 DATALINK_MAX = 50                 # sources a DataLink call, anonymous (the archive's limit, November 2026)
 MAX_DEPTH = 18                     # quarters below a level-3 pixel: 4¹⁸ of them reach single sources
-ROW_CAP = 50_000                  # rows a job returns to an anonymous user (the archive's limit, November 2026)
+ROW_CAP = 50_000
+CALL_TIMEOUT = 300.0               # seconds a DataLink call may take before it is abandoned and retried                  # rows a job returns to an anonymous user (the archive's limit, November 2026)
 MAX_WAIT = 600.0                  # s: a retry waits at most this (a network drop pauses a long fetch, not ends it)
 DR3_RANDOM_INDEX_MAX = 1_811_709_771   # gaia_source rows in DR3: random_index runs over 0 … N − 1
 
@@ -236,12 +237,34 @@ def load_epochs(ids, structure: str = "DATAMODEL_GAIA", release: str = "Gaia DR3
             for chunk in data.values() for t in (chunk if isinstance(chunk, list) else [chunk])]
 
 
-def _call(load, ids, tries: int, wait: float):
+class CallTimeout(RuntimeError):
+    """A DataLink call that did not answer within ``CALL_TIMEOUT``."""
+
+
+def _with_timeout(fn, seconds: float):
+    """fn() abandoned after ``seconds`` (a hung connection: 2026-11-24, a call that never returned for 30 minutes),
+    by SIGALRM; only from the main thread, as the studies call it."""
+    import signal
+
+    def raise_timeout(signum, frame):
+        raise CallTimeout(f"no answer in {seconds:.0f} s")
+
+    old = signal.signal(signal.SIGALRM, raise_timeout)
+    signal.alarm(int(seconds))
+    try:
+        return fn()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def _call(load, ids, tries: int, wait: float, timeout: float = 0.0):
     """One DataLink call, retried with a growing wait, at most ``MAX_WAIT`` (the data server answers 503 when busy;
-    the laptop's network may drop)."""
+    the laptop's network may drop), each attempt abandoned after ``timeout`` seconds (0: ``CALL_TIMEOUT``)."""
+    timeout = timeout or CALL_TIMEOUT
     for attempt in range(tries):
         try:
-            return load(ids)
+            return _with_timeout(lambda: load(ids), timeout)
         except Exception as error:                     # noqa: BLE001
             pause = min(wait * 2**attempt, MAX_WAIT)
             print(f"  attempt {attempt + 1}: {error!r:.80}; waiting {pause:.0f} s", flush=True)
