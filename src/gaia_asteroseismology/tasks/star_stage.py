@@ -1,0 +1,114 @@
+"""The per-star stage as tasks: a shard of stars from an exchange file to their stored likelihoods (T1.14b; PLAN T1.14).
+
+* ``star-stage --lightcurves F --instrument I``: index i of a stage of N takes its slice of the light-curve file F (a
+  clean or exchange file, simulated DR4 or real, read by ``observations.hdf5_files``; a relative path is under the
+  project's folder of the results root), applies each star's instrument from I (``instrument-fit``'s
+  ``instrument.npz``: ``InstrumentFit.instrument_for``, by its source_id, G and BP − RP), and writes each star's stored
+  likelihood (``star_inference.star_stage.analyse``, the method ``--method``) to ``shard_<i>.h5``, star by star: a
+  resubmitted task skips the stars its shard already holds. On real Gaia epochs (a file recording its
+  ``gaia_release``) it refuses to run without an instrument file (design/dr4_assumptions.md F1) unless
+  ``--allow-neutral-instrument``. ``--max-minutes`` bounds each star's grid; ``--task-minutes`` the task (it stops
+  between stars and fails, so that ``resubmit`` continues the shard).
+* ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``lightcurves``     —           the light-curve file of the stars
+``instrument``      —           the fitted instrument (``instrument.npz``)
+``max_minutes``     —           a star's grid's time budget
+``task_minutes``    —           the task's time budget (0: none)
+``n_q``, ``n_s``    —           the grid's nodes in log Q and in s (``GridPriors``)
+==================  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B7, "The per-star stage"; PLAN T1.14b.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import numpy as np
+
+from .pipeline import refuse_neutral_on_real_data, star_slice
+from .registry import task
+
+
+class ShardIncomplete(RuntimeError):
+    """The task's time ran out between stars: the shard so far is saved; the task fails so that it is resubmitted."""
+
+
+def _path(ctx, p: str) -> Path:
+    return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
+
+
+@task("star-stage")
+def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "grid", no_lsp: bool = False,
+               lsp_points: int = 256, lsp_bands: int = 8, max_cells: int = 20_000, max_minutes: float = 10.0, task_minutes: float = 0.0,
+               chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7):
+    """The stage of the module docstring for this index's slice of stars."""
+    from ..observations.hdf5_files import read_lightcurves
+    from ..star_inference import star_stage as ss
+    from ..star_inference.evidence_pipeline import star_data
+    from ..star_inference.grid_evaluator import GridPriors
+    from ..star_inference.instrument_fit import InstrumentFit
+    from .pipeline import n_stars_in
+    if not lightcurves:
+        raise ValueError("star-stage needs --lightcurves")
+    path = _path(ctx, lightcurves)
+    if instrument:
+        fitted = InstrumentFit.from_npz(_path(ctx, instrument))
+    else:
+        refuse_neutral_on_real_data(path, allow_neutral_instrument)
+        fitted = None
+    stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
+    lcf = read_lightcurves(path, stars=stars)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    out = ctx.output_dir / f"shard_{ctx.index:04d}.h5"
+    have = ss.done(out)
+    attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
+             "first_star": stars.start}
+    t0, n_new, statuses = time.time(), 0, {}
+    base = ss.base_instrument()
+    priors = GridPriors(n_q=n_q, n_s=n_s)
+    for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
+        sid = int(src.source_id)
+        if sid in have:
+            continue
+        if task_minutes > 0 and time.time() - t0 > 60 * task_minutes:
+            raise ShardIncomplete(f"time budget reached after {n_new} new stars; shard saved in {out}: resubmit")
+        inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
+        try:
+            star = star_data(lc, src, instrument=inst, bands=("G",))
+            result = ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
+                                lsp_bands=lsp_bands, max_cells=max_cells,
+                                max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
+                                log=lambda m: print(m, flush=True))
+        except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
+            print(f"star {sid}: failed, {error!r:.200}", flush=True)
+            result = ss.StarResult(sid, "failed", {"jitter": float(inst.jitter), "eps": float(inst.outlier_rate)})
+        ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
+        statuses[result.status] = statuses.get(result.status, 0) + 1
+        n_new += 1
+    return {"stars": len(lcf.lightcurves), "new": n_new, "skipped_done": len(have), **statuses,
+            "seconds": time.time() - t0}
+
+
+@task("star-merge")
+def star_merge(ctx, from_stage: str = "stars", from_count: int = 0):
+    """The shards of ``from_stage`` into ``stars.h5`` (module docstring)."""
+    from ..star_inference import star_stage as ss
+    from .runner import missing_indices
+    if from_count < 1:
+        raise ValueError("star-merge needs --from-count ≥ 1")
+    missing = missing_indices(ctx.output_root, from_stage, from_count)
+    if missing:
+        raise RuntimeError(f"stage {from_stage}: shards {missing} are not done")
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    n = ss.merge([ctx.stage_dir(from_stage) / f"shard_{i:04d}.h5" for i in range(from_count)],
+                 ctx.output_dir / "stars.h5")
+    stage = ss.read(ctx.output_dir / "stars.h5")
+    status = np.char.decode(stage["stars"]["status"].astype("S8"))
+    return {"stars": n, **{s: int(np.sum(status == s)) for s in np.unique(status)}}

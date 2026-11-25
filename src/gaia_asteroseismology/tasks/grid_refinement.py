@@ -41,10 +41,11 @@ import time
 
 import numpy as np
 
+from ..star_inference.star_stage import COARSE_CELLS, U_RANGE
 from .registry import task
 
-X_RANGE = (-3.0, float(np.log10(0.5)))
-U_RANGE = (float(np.log10(1.2)), float(np.log10(15.0)))
+X_RANGE = (-3.0, float(np.log10(0.5)))       # studies 45, 55, 56, 59's range of x (the per-star stage's is wider)
+
 WIDTH_X, WIDTH_D = 0.05, 0.02
 A40_STARS = 8
 
@@ -86,7 +87,6 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     return float(snr[k]), np.asarray(tokens[k].theta, float), star
 
 
-COARSE_CELLS = 2000           # the coarse template-only pass that places the LSP's reference cell when no arm runs
 ARMS = {"grid": {}, "cap5k": {"max_cells": 5000}, "settled": {"settle_tol": 0.01, "settle_rounds": 2}}
 # the LSP branch's keys kept by the terms-only summary besides the terms
 LSP_KEEP = ("z", "log_weights", "phi_bar", "se")
@@ -182,39 +182,48 @@ def _inject_lsp(star, theta, spec, seed):
     return dataclasses.replace(star, y=star.y + draw), {"sigma": sigma, "period": period, "quality": quality}
 
 
-def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline):
-    """The star's model with its LSP (T1.13; ``grid_refine``'s docstring). The reference cell from ``g_a`` (a template-
-    only arm's grid, also kept for comparison) or, without one, from a coarse template-only pass (its cells not kept)."""
+def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=X_RANGE,
+                tie=5.0):
+    """The star's model with its LSP (T1.13; ``grid_refine``'s docstring): ``star_stage.lsp_grid`` (the references among
+    ``bands`` bands of x, those within ``tie`` nats kept, one grid each), its reference pass ``g_a`` (a template-only
+    arm's grid, also kept for comparison) or, without one, a coarse template-only pass (its cells not kept)."""
     from ..star_inference import adaptive_grid as ag
     from ..star_inference import lsp_marginal as lm
     from ..star_inference.grid_evaluator import CellEvaluator
+    from ..star_inference.star_stage import lsp_grid, star_grid
     t0 = time.time()
     compare = g_a is not None
     if not compare:
-        g_a = ag.refine(CellEvaluator(star, priors, chunk=chunk), X_RANGE, U_RANGE, seeds=seeds,
+        g_a = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, U_RANGE, seeds=seeds,
                         seed_resolution=1 / baseline, max_cells=COARSE_CELLS)
-    order = np.argsort(g_a.log_mass)[::-1]
-    centre = lambda i: ((g_a.x_lo[i] + g_a.x_hi[i]) / 2, (g_a.u_lo[i] + g_a.u_hi[i]) / 2)   # noqa: E731
-    ev_l = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
-    m = lm.marginal(ev_l, centre(order[0]), n_prior=n_points // 2, n_mode=n_points // 2)
-    top = [centre(i) for i in order[1:6]]
+    refine_kw = {**kw, "seeds": seeds, "seed_resolution": 1 / baseline}
+    res = lsp_grid(star, priors, g_a, refine_kw, x_range, U_RANGE, bands, tie, n_points, chunk)
+    m, ev_l = res["refs"][0], res["evaluator"]
+    dist = np.hypot((g_a.x_lo + g_a.x_hi) / 2 - m.cell[0], (g_a.u_lo + g_a.u_hi) / 2 - m.cell[1])
+    top = [((g_a.x_lo[i] + g_a.x_hi[i]) / 2, (g_a.u_lo[i] + g_a.u_hi[i]) / 2) for i in np.argsort(dist)[1:6]]
     shifts, below = lm.separability(ev_l, m, top) if top else (np.zeros(0), np.zeros(0))
     seconds = time.time() - t0
-    g_b = one("lsp", CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), kw)
-    out["lsp/terms"] = out["lsp/terms"] + m.log_k
-    out["lsp/z"], out["lsp/log_weights"], out["lsp/phi_bar"] = m.z, m.log_weights, m.phi_bar
-    rows["lsp"].update({"log_k": m.log_k, "ess": m.ess, "marginal_seconds": seconds,
-                        "separability_error": lm.separability_error(shifts, below), "phi_bar": m.phi_bar.tolist()})
+    g = star_grid(res["cells"], res["u_edges"])
+    rows["lsp"] = {**_grid_row(res["grids"][0], seconds), "cells": int(res["cells"]["log_mass"].size),
+                   "log_z": float(np.logaddexp.reduce(res["cells"]["log_mass"])),
+                   "time": any(gr.hit_time for gr in res["grids"]),
+                   "log_k": m.log_k, "ess": m.ess, "marginal_seconds": seconds,
+                   "separability_error": lm.separability_error(shifts, below), "phi_bar": m.phi_bar.tolist(),
+                   "references": [[float(r.cell[0]), float(r.log_k), float(r.log_z_ref)] for r in res["refs"]],
+                   "candidates": res["candidates"]}
+    out.update({f"lsp/{k}": res["cells"][k] for k in ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass", "u_profile")})
+    out["lsp/u_edges"] = res["u_edges"]
+    out["lsp/terms"] = np.array([ag.integrate(g, lp) for _, _, lp in dens])     # log K inside each cell's mass
+    out["lsp/z"], out["lsp/log_weights"], out["lsp/phi_bar"] = res["z"], res["log_weights"], m.phi_bar
     if compare:                     # a diagnostic only (one model since 2026-11-24): the LSP's evidence over none
-        rows["lsp"]["log_evidence_ratio"] = float(np.logaddexp.reduce(g_b.log_mass) + m.log_k
-                                                  - np.logaddexp.reduce(g_a.log_mass))
-    print(f"lsp: period {1 / m.phi_bar[1]:.0f} d, σ_L {m.phi_bar[0]:.2g}, ESS {m.ess:.0f}, separability "
-          f"{rows['lsp']['separability_error']:.3f} nat", flush=True)
+        rows["lsp"]["log_evidence_ratio"] = float(rows["lsp"]["log_z"] - np.logaddexp.reduce(g_a.log_mass))
+    print(f"lsp: {len(res['refs'])} reference(s) at x {[round(float(r.cell[0]), 2) for r in res['refs']]}, "
+          f"σ_L {m.phi_bar[0]:.2g}, period {1 / m.phi_bar[1]:.0f} d, ESS {m.ess:.0f}", flush=True)
 
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
                  baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096, pop_draws="",
-                 pop_pilot="0,0", theta=None):
+                 pop_pilot="0,0", theta=None, x_range=X_RANGE):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
 
@@ -240,7 +249,7 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
     t0 = time.time()
     z_head = head_draws_of(path)
     head_seconds = time.time() - t0
-    box = it.Box.of(X_RANGE, U_RANGE, priors.q_range)
+    box = it.Box.of(x_range, U_RANGE, priors.q_range)
     densities = [lp for _, _, lp in dens]
     rng = np.random.default_rng(seed)
     out["head/z"] = z_head
@@ -275,7 +284,7 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
         rows[f"w{float(sigma):g}"]["head_seconds"] = seconds
     for c in (int(v) for v in hybrid_cells.split(",") if v.strip()):
         t0 = time.time()
-        g = ag.refine(ev, X_RANGE, U_RANGE, seeds=it.head_seeds(z_head), seed_resolution=1 / baseline,
+        g = ag.refine(ev, x_range, U_RANGE, seeds=it.head_seeds(z_head), seed_resolution=1 / baseline,
                       **{**budget, "max_cells": c})
         r = it.estimate(ev, it.hybrid_proposal(g, z_head, box), box, hybrid_draws, densities, rng)
         record(f"hybrid{c}", r, time.time() - t0 + head_seconds, cells=g.n_cells, capped=bool(g.hit_time))
@@ -291,7 +300,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256, head: str = "",
                 head_draws: int = 512, head_steps: int = 32, is_draws: str = "", hybrid_cells: str = "",
                 hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096, pop_draws: str = "",
-                pop_pilot: str = "0,0"):
+                pop_pilot: str = "0,0", lsp_bands: int = 1, lsp_tie: float = 5.0, x_range: str = ""):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
@@ -303,7 +312,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     at a reference cell, the first arm's best or, without arms, a coarse pass's, with ``lsp_points`` points, the
     separability checked at the next cells, the grid refined with the LSP at its posterior mean; its terms carry log K;
     the LSP's posterior points stored for the population's reweighting; with an arm, the LSP's evidence over none as a
-    diagnostic). With ``head`` (a template head's
+    diagnostic; ``lsp_bands`` > 1: the reference chosen among the best cells of that many bands of x, the one the LSP
+    explains best, and those within ``lsp_tie`` nats of it kept as a mixture, ``star_stage.lsp_grid``, T1.13 (f)).
+    ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (``star_stage.X_RANGE``), "" for the studies' own. With ``head`` (a template head's
     portable file, ``train-posterior --template``'s ``model_00.eqx``; stratified stars only), T1.15 (c)'s random arms
     (``amortized.importance_terms``): ``head_draws`` draws from the head (Heun, ``head_steps``), then for each K of
     ``is_draws`` an arm ``is<K>`` (importance sampling with the head's kernels as proposal), and for each C of
@@ -337,7 +348,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     injected = None
     if spec:
         star, injected = _inject_lsp(star, theta, [float(v) for v in spec.split(",")], seed + 1000 + number)
-    seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
+    from ..star_inference import star_stage as ss
+    xr = ss.X_RANGE if x_range == "stage" else tuple(float(v) for v in x_range.split(",")) if x_range else X_RANGE
+    seeds = ag.periodogram_seeds(star.t, star.y, xr, n_seeds=5)
     baseline = float(np.ptp(star.t))
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
@@ -356,14 +369,14 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
 
     def save():
         meta = {"index": ctx.index, "star": number, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
-                "baseline": baseline, "seeds": seeds.tolist(), "x_range": X_RANGE, "u_range": U_RANGE,
+                "baseline": baseline, "seeds": seeds.tolist(), "x_range": xr, "u_range": U_RANGE,
                 "offsets": [[ox, od] for ox, od, _ in dens], "device": str(jax.devices()[0]), "stratum": stratum,
                 "condition": condition, "injected_lsp": injected, **rows}
         _save(ctx, {**out, "meta": np.array(json.dumps(meta))})
 
     def one(name, ev, kw):
         t0 = time.time()
-        g = ag.refine(ev, X_RANGE, U_RANGE, seeds=seeds, seed_resolution=1 / baseline,
+        g = ag.refine(ev, xr, U_RANGE, seeds=seeds, seed_resolution=1 / baseline,
                       progress=lambda h, name=name: print(_progress_line(name, h), flush=True), **kw)
         rows[name] = _grid_row(g, time.time() - t0)
         out.update(_grid_arrays(name, g, full=(name == "grid")))
@@ -380,12 +393,12 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     if lsp_branch:
         first = arm_runs[0] if arm_runs else (None, {**budget})
         _lsp_branch(star, priors, chunk, grids.get(first[0]), first[1], lsp_points, dens, out, rows, one, seeds,
-                    baseline)
+                    baseline, lsp_bands, xr, lsp_tie)
         save()
     if head.strip():
         _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells,
                      hybrid_draws, baseline, budget, seed + number, dens, out, rows, head_widths, width_draws,
-                     pop_draws, pop_pilot, theta)
+                     pop_draws, pop_pilot, theta, xr)
         save()
     for name, kw in runs:
         if name == "reference":

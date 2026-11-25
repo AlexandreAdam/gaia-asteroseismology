@@ -4,6 +4,25 @@ The pieces of Chapters~\ref{ch:b1_data}--\ref{ch:b5_evidence} assemble into the 
 light curves to two files, the estimates (one row per star) and the likelihoods (what the population fit of
 Chapter~\ref{ch:b6_population} reads). This chapter says what the step does, what it writes, and what it costs.
 
+\section{The per-star stage}\label{sec:b7_star_stage}
+T1's per-star stage (\code{star\_inference.\allowbreak{}star\_stage}, tasks \code{star-stage} and \code{star-merge}) takes a
+shard of stars from a light-curve file (simulated DR4 or real, through the reader) to each star's stored likelihood, as
+the population fit reads it. Each star is fitted on its $G$ rows with its own instrument: the jitter, the outlier rate
+and the drift of the instrument's fit at its position, magnitude and colour (Chapter~\ref{ch:b3_noise}), the outlier
+component a Cauchy of width floor 0.1; on real epochs the stage refuses to run without a fitted instrument. The method is
+a plug-in, chosen by the systematic error it leaves (T1.15); today's is the adaptive grid over
+$(x,u)=(\log_{10}\nu_c,\log_{10}n)$ with the amplitude by Laplace and $Q$, $s$ on nodes, stopped by the settled rule or
+the star's time budget, and the LSP integrated once per star (Chapter~\ref{ch:b2_signals}), so that the star's term for
+a population density $p_\Lambda$ over $(x,u)$ is
+\begin{equation}
+\log I(\Lambda)=\log\sum_{\rm cells}\int_{\rm cell}L\,p_\Lambda+\log K .
+\end{equation}
+Stored per star, in one file per shard: a row (status, $\log Z$, $\log K$, the grid's cells, rounds and time, the LSP
+check's error and effective sample size, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and
+$\Delta\nu$, and columns reserved for the posterior predictive checks), the cells (their bounds in $x$ and $u$ and log
+masses) and the LSP's posterior points, both as ragged tables. Stars are appended one by one, so a resubmitted shard
+continues where it stopped. The class-evidence pipeline below (M5.5) is kept as a reference.
+
 \section{The per-star step}\label{sec:pipeline}
 For each star, from its light curve and its Gaia \code{Source}:
 \begin{enumerate}[leftmargin=*, itemsep=1pt]

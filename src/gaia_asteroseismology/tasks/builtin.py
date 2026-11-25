@@ -16,6 +16,8 @@
   Gaia's sampling, exactly (studies 52, 53).
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16).
+* ``star-stage``, ``star-merge`` (``star_stage``): T1's per-star stage, a shard of stars to their stored likelihoods
+  (T1.14b).
 * ``metallicity-validation`` (``metallicity``): a metallicity catalogue against APOGEE and GALAH on the list (study 61).
 * ``evaluator-benchmark``, ``benchmark-summary`` (``evaluator_benchmark``): a cell's cost on GPU and CPU by batch size
   and node count (study 47).
@@ -95,5 +97,6 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     profiling,
     scaling,
     star_list,
+    star_stage,
     training,
 )

@@ -56,8 +56,8 @@ def benchmark_cells(theta, n_cells: int, half_width: float, seed: int):
     """Two disjoint sets of (x, u), ``n_cells`` each, uniform within ±``half_width`` of the truth (module docstring),
     u kept inside the grid's range. Each set has its own stream, drawn cell by cell, so that sets of different sizes
     share their first cells: the node counts are compared on the same cells."""
+    from ..star_inference.star_stage import U_RANGE
     from ..stars.solar_like import large_separation
-    from .grid_refinement import U_RANGE
     x_true = float(np.log10(theta[1]))
     u_true = x_true - float(np.log10(theta[4] * large_separation(theta[1])))
 

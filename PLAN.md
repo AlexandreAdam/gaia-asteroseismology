@@ -766,7 +766,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     so it finds none. The one model stands; the shortcut's reference cell does not (open: A16 "Finding the LSP before the
     template bends to it"; the several-cells reference proposed). Also: its separability check over 0.1 nat in 33 of 60
     runs, the quadrature 4.5 minutes not 10 s, 56 of 60 grids time-capped.
-    - [ ] (f) the LSP found from a reference the template cannot have bent (A16), rerun on study 56's stars.
+    - [ ] (f) the LSP found from a reference the template cannot have bent (A16), rerun on study 56's stars. **Built
+      2026-11-24** (`star_stage.lsp_references`, `lsp_grid`; `grid-refine --lsp-bands --lsp-tie --x-range stage`): the
+      likelihood at the truth of study 56's missed stars showed three failures, each with its remedy: a truth beyond the
+      grid's edge (star 25; the stage's range widened to the prior's shoulders, 2.5 × 10⁻⁴–2 d⁻¹), a truth better by a
+      few nats but not searched (star 36; candidate references in 8 bands of ν_c, screened by a 96-point LSP integral),
+      and a degeneracy, slow oscillation and LSP equally likely (star 37; every candidate within 5 nats kept, a grid per
+      reference, each cell with its nearest reference's log K). Locally, reduced budgets: star 25 −17σ → −1.3σ; stars 36,
+      37 from confident and wrong to broad posteriors holding the truth (±1 dex). The stored cells now keep the column
+      cells' profiles. Study 65 (`lsp-reference-v0`, 45 A100 tasks ≤ 1 h) measures it at full settings.
     **The LSP science** (after the nuisance; in the first paper if the signal is clear): whether the population's LSP
     amplitudes and timescales against L, T_eff and ν_max separate the hypotheses (binarity with a dusty companion,
     spots, oscillatory convective or non-radial modes), though single stars' periods stay unresolved.
@@ -790,6 +798,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       defined first and the method plugs in. It carries the LSP
       mixture (T1.13). It replaces `evidence_pipeline` as the main path once the method is decided (kept as a reference),
       the model book's B7 rewritten to it in the same commit.
+      **Built 2026-11-24** (`star_inference.star_stage`, tasks `star-stage`, `star-merge`; B7 "The per-star stage"): a
+      shard of a light-curve file through each star's fitted instrument (`instrument_for`, T1.16 (g); refuses real epochs
+      without one, F1) to each star's stored likelihood: a row (status, log Z, log K, cells, rounds, time, the LSP check,
+      jitter and ε, ν_max and Δν quantiles, reserved PPC columns), its cells and LSP points as ragged tables, appended
+      star by star so a resubmit continues; the method a plug-in (`"grid"`: the settled rule and the LSP integral, whose
+      reference cell T1.13 (f) replaces). The grid's ranges moved here from `tasks.grid_refinement`. Tested on a small
+      simulated shard through the real files (resume, time-out and continue, merge, the F1 guard).
     - [ ] **T1.14c `thermometer`**: a task from the star list, its photometry (Gaia's mean magnitudes, the 2MASS match),
       its dust priors and a stated zero point to (ℓ, τ) and their covariance per star (`stars.thermometer`).
     - [ ] **T1.14d One run, tested end to end**: a study chaining T1.14a–c (later T1.8) on simulated DR4 files
@@ -1398,6 +1413,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.13, T1.15 (c): the v1 head built (study 62, `template-head-lsp-gband-v0`): the LSP in the simulator's template, its soft prior, θ's three LSP columns through the stream and stored sets, the head's coordinates, the exact likelihood and prior; a G-only stream; v0's path unchanged; tested end to end on a tiny run | (this commit) |
 | 2026-11-24 | T1.15 (c): the population-informed arm in study 59 (`pop<K>`: the head's kernels tilted by the pilot population density, exact; A44); study 63, the instrument rehearsal (`simulation.quiet_stars`, `instrument-rehearsal`, `sky_halves`, the star-level excess mixture) run locally and written up in A46 (figures bc01–bc04, numbers irh…); study 55's analysis test given the rows' time and evidence | (this commit) |
 | 2026-11-24 | T1.16 (o): the giants' short-lag pairs as a jitter calibrator (`short_lag_pairs`, `short_lag_jitter`, `zero_lag`), tested on simulated giants; study 64, 2000 DR3 giants selected, their epochs fetched before the archive closes | (this commit) |
+| 2026-11-24 | T1.14b: the per-star stage (`star_inference.star_stage`, `star-stage`, `star-merge`): each star's instrument applied, its stored likelihood appended star by star, the method a plug-in (the grid with the LSP integral today); B7 "The per-star stage" | (this commit) |
+| 2026-11-24 | T1.13 (f): the LSP's references among 8 bands of ν_c, near-equal ones kept as a mixture, the stage's wider range; the stored cells with the column cells' profiles (`star_stage.term`); study 65 to measure it on study 56's stars | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
