@@ -818,7 +818,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       back unbiased (8 surveys of 4000 stars); the curvature errors are conservative (open: a flexible latent density).
     - [ ] **T1.14f The full rehearsal** (study 66; A49): a survey of 400 giants of the textbook law through the per-star
       stage (the cluster, ~70 A100-hours) to the population fit, against the truth and against the fit on the true
-      (ν_max, Δν). To build: the survey and fit tasks. Then a law of other exponents, the LSP, the instrument's own fit.
+      (ν_max, Δν). To build: the survey and fit tasks. **Metallicity and LSPs in from the first round** (your calls,
+      2026-11-25): [Fe/H] a latent with γ terms and the mass's slope k (recovered on synthetic surveys; a catalogue offset
+      harmless; ignoring it bends the exponents); an LSP in 40 % of the survey's stars, the stage with the LSP in every
+      star (~170 A100-hours for 400 stars). Then a law of other exponents and the instrument's own fit. Open: the LSP prior's
+      periods (300–2000 d) against LSPs at ~10× the pulsation period for T1's fainter giants (A49).
   - [ ] **T1.15 Choosing the per-star computation by the systematic error it leaves** (**added 2026-11-23**, your call;
     the plan and its maths: lab notebook A44). No method is yet both affordable at T1's scale and shown within a budget;
     the choice becomes a measurement. The budget: the computation may move each population parameter by at most ε of its
@@ -1006,6 +1010,17 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     10. the population fit (T1.8) and the paper's first figures.
     Each item ready when its run plans offline, its bundle's resources are known, and a test runs it on simulated DR4
     files.
+  - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
+    observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
+    snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
+    checked. XP-based temperatures were set aside as untested among the coolest giants (GSP-Phot abstains on most of them;
+    A34), not as shown wrong. A study: (1) configurations: six bands with 2MASS (today), Gaia alone (G, BP, RP, the dust
+    prior), Gaia with saturation-corrected WISE (contemporaneous with Gaia), an XP catalogue's T_eff (Zhang, Green & Rix
+    2023); (2) synthetic variable giants with a known T_eff and a planted single-epoch K_s, to test the variability term and
+    what dropping 2MASS costs; (3) DR3's giants in T1's domain against APOGEE's T_eff (the file on rusty, study 61), split by
+    amplitude: does the 2MASS-based T_eff degrade for the more variable stars, is the XP catalogue biased for cool giants.
+    On DR4: the simultaneous BP and RP epochs and XP spectra, averaged over the seismic epochs, as further configurations.
+    Downloads (the XP catalogue, WISE) need your go.
   - [ ] **T1.7 Luminosities and temperatures** (C2; **designed 2026-11-20, revised 2026-11-21, lab notebook A34; background
     from first principles in A38**): L from the 2MASS K_s band, the parallax (zero point corrected) and a bolometric
     correction BC_K; T_eff and the extinction A₀ **fitted together** per star from G, BP, RP, J, H, K_s (colour–T_eff

@@ -40,3 +40,15 @@ def test_cells_become_a_mixture_with_column_cells_split_by_u_bin():
     assert abs(np.sum(w * mu[:, 0]) / w.sum() + 1.5) < 0.01                       # the peak in x
     assert np.all(np.linalg.eigvalsh(S) > 0)
     assert len(lw) >= np.sum(g.log_mass >= g.log_mass.max() - ef.KEEP)
+
+
+@pytest.mark.slow
+def test_the_metallicity_terms_and_the_mass_slope_are_recovered():
+    pop = default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=True)
+    s = pop.sample(2000, np.random.default_rng(5))
+    rng = np.random.default_rng(6)
+    comps = [ef.components_from_truth(y + rng.normal(0, 0.01, 2), 0.01) for y in s["logy"]]
+    r = ef.fit(ef.Survey.build(comps, s["L_obs"], s["T_obs"], s["M_obs"], s["feh_obs"], pop.feh_error), maxiter=1500)
+    truth = ef.truth_theta(pop.hyper, population=pop)
+    for k in ("a_g", "a_rho", "gamma_nu", "gamma_dnu", "k_feh"):
+        assert abs(r["theta"][k] - truth[k]) < 3.5 * r["error"][k], k

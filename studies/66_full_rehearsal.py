@@ -9,12 +9,14 @@ simpler start), with the exponents **free** in the fit.
 
 **Done (``--check``, the laptop): the population fit alone, on synthetic surveys.** Stars drawn from the population model
 (``population_model.default_population(template=True)``: masses log-normal, luminosities uniform over log L 2.5–3.7,
-T_eff along the giant branch, the textbook relations with offsets f and scatter s, Gaia's L and T_eff with their errors
+T_eff along the giant branch, [Fe/H] falling with luminosity and the mass shifted by it (0.36 dex per dex at fixed
+L and T_eff), the textbook relations (no metallicity term) with offsets f and scatter s, the catalogue's [Fe/H] to 0.1 dex, Gaia's L and T_eff with their errors
 and a share of luminosity outliers, 5 % of stars with a measured mass), each star's (log νmax, log Δν) measured to 0.01
 dex (one narrow Gaussian component, the per-star method left out), and the fit
 (``population_inference.exponent_fit``) with the four exponents free:
 
   * one survey of 400 stars and eight of 4000: each parameter's pull (fit − truth over its error);
+  * the metallicity terms and the mass's slope recovered; a catalogue offset of 0.1 dex; the metallicity ignored;
   * the same 4000-star survey with the latents' population flat (the M5 model's broad priors on l and τ,
     ``FLAT_LATENTS``): the dilution the latents' population removes.
 
@@ -23,16 +25,17 @@ Numbers ``frh…``, figure bf01 (the exponents' pulls over the eight surveys, an
 **To build (the cluster): the chain.**
 
   survey   one task: 400 giants from the same population, their nested-template light curves on DR4's sampling (G only,
-           the calibrated systematics, a known planted jitter), the light-curve file, the truth (each star's m, l, τ,
+           the calibrated systematics, a known planted jitter, an LSP in 40 % of them over the model's own prior), the light-curve file, the truth (each star's m, l, τ,
            y; Gaia's measurements) and the instrument file. 1 CPU, 8 GB, 30 min.
-  stars    ``star-stage`` (T1.14b), 100 tasks of 4 stars, the LSP off (none in this survey), the known instrument;
-           one A100, 1 CPU, 32 GB, 2 h. Its stored cells.
+  stars    ``star-stage`` (T1.14b), 100 tasks of 4 stars, the LSP in every star's model (references in 8 bands), the
+           known instrument; one A100, 1 CPU, 32 GB, 2 h (~25 A100-minutes a star). Its stored cells.
   merge    ``star-merge``.
   fit      the population fit on the cells (``components_from_cells``) and, beside it, on the truth's y (the fit's own
            check): each parameter's pull. 1 CPU, 16 GB, 30 min.
 
-Left out of this round, on purpose (A49, "What the rehearsal leaves out"): the LSP, the instrument's own fit, a law other
-than the textbook's, metallicity, masses from isochrones, the selection function, the thermometer, Kepler's anchors, BP
+Left out of this round, on purpose (A49, "What the rehearsal leaves out"): the LSP's physics (its periods follow the
+model's prior), the instrument's own fit, a law other
+than the textbook's, the metallicity catalogue's full error model, masses from isochrones, the selection function, the thermometer, Kepler's anchors, BP
 and RP, the drift, contaminated calibrators, the posterior predictive checks.
 
 Usage:
@@ -54,17 +57,22 @@ MEASURE = 0.01                       # dex: each star's (log νmax, log Δν) in
 SEEDS = tuple(range(10, 18))
 
 
-def population():
+METAL = ("gamma_nu", "gamma_dnu", "k_feh")
+
+
+def population(metallicity: bool = True, offset: float = 0.0):
     from gaia_asteroseismology.population_inference.population_model import default_population
-    return default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05)
+    return default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=metallicity,
+                              feh_offset=offset)
 
 
-def synthetic(pop, n: int, seed: int):
+def synthetic(pop, n: int, seed: int, ignore_metallicity: bool = False):
     from gaia_asteroseismology.population_inference import exponent_fit as ef
     s = pop.sample(n, np.random.default_rng(seed))
     rng = np.random.default_rng(seed + 100)
     comps = [ef.components_from_truth(y + rng.normal(0, MEASURE, 2), MEASURE) for y in s["logy"]]
-    return ef.Survey.build(comps, s["L_obs"], s["T_obs"], s["M_obs"])
+    feh = None if ignore_metallicity or not pop.metallicity else s["feh_obs"]
+    return ef.Survey.build(comps, s["L_obs"], s["T_obs"], s["M_obs"], feh, pop.feh_error)
 
 
 def check(write: bool = False) -> dict:
@@ -80,9 +88,12 @@ def check(write: bool = False) -> dict:
     truth = ef.truth_theta(pop.hyper, population=pop)
     pull = lambda r, k: (r["theta"][k] - truth[k]) / r["error"][k] if r["error"][k] > 0 else np.nan   # noqa: E731
     small = ef.fit(synthetic(pop, 400, 3))
-    many = [ef.fit(synthetic(pop, 4000, s), maxiter=800) for s in SEEDS]
+    many = [ef.fit(synthetic(pop, 4000, s), maxiter=1500) for s in SEEDS]
     flat = ef.fit(synthetic(pop, 4000, SEEDS[0]), fixed=ef.FLAT_LATENTS)
-    pulls = np.array([[pull(r, k) for k in SHOWN] for r in many])
+    offset = ef.fit(synthetic(population(offset=0.1), 4000, SEEDS[0]), maxiter=1500)
+    ignored = [ef.fit(synthetic(pop, 4000, s, ignore_metallicity=True), maxiter=1500) for s in SEEDS]
+    pulls = np.array([[pull(r, k) for k in SHOWN + METAL] for r in many])
+    ign = np.array([[pull(r, k) for k in EXPONENTS] for r in ignored])
     with style():
         fig, ax = plt.subplots(figsize=(6.4, 3.6))
         for j, k in enumerate(EXPONENTS):
@@ -112,7 +123,17 @@ def check(write: bool = False) -> dict:
                "frhManyPullSdHi": f"{np.nanmax(np.nanstd(pulls[:, :4], 0)):.2f}",
                "frhFlatAg": f"{flat['theta']['a_g']:.2f}", "frhFlatAgPull": f"{abs(pull(flat, 'a_g')):.0f}",
                "frhFlatArho": f"{flat['theta']['a_rho']:.2f}", "frhSurveys": str(len(SEEDS)),
-               "frhMeasure": f"{MEASURE:g}"}
+               "frhMeasure": f"{MEASURE:g}",
+               "frhGammaNuErr": f"{np.median([r['error']['gamma_nu'] for r in many]):.3f}",
+               "frhGammaDnuErr": f"{np.median([r['error']['gamma_dnu'] for r in many]):.3f}",
+               "frhKErr": f"{np.median([r['error']['k_feh'] for r in many]):.3f}",
+               "frhMetalMeanPullMax": f"{np.nanmax(np.abs(np.nanmean(pulls[:, -3:], 0))):.1f}",
+               "frhMetalPullSd": f"{np.nanmean(np.nanstd(pulls[:, -3:], 0)):.1f}",
+               "frhOffsetShift": f"{max(abs(offset['theta'][k] - many[0]['theta'][k]) / many[0]['error'][k] for k in EXPONENTS):.2f}",
+               "frhIgnoredMeanPullMax": f"{np.nanmax(np.abs(np.nanmean(ign, 0))):.1f}",
+               "frhIgnoredWorst": {0: "a_g", 1: "b_nu", 2: "a_rho", 3: "b_dnu"}[int(np.nanargmax(np.abs(np.nanmean(ign, 0))))]}
+    numbers["frhIgnoredWorst"] = {"a_g": r"$a_g$", "b_nu": r"$b_\nu$", "a_rho": r"$a_\rho$",
+                                  "b_dnu": r"$b_{\Delta\nu}$"}[numbers["frhIgnoredWorst"]]
     if write:
         support.replace_numbers("frh", numbers)
     print(json.dumps(numbers, indent=1))

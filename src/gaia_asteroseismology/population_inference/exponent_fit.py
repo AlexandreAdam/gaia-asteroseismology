@@ -3,19 +3,22 @@ T1.14e; the full rehearsal, study 66).
 
 **The relations** in T1.8's variables (lab notebook A31), in log₁₀ relative to the Sun, x = (m, l, τ):
 
-    log νmax = c_ν + a_g log g + b_ν τ,      log g = m − l + 4 τ,
-    log Δν   = c_Δ + a_ρ log ρ̄ + b_Δ τ,      log ρ̄ = m − 1.5 l + 6 τ,
+    log νmax = c_ν + a_g log g + b_ν τ + γ_ν φ,      log g = m − l + 4 τ,
+    log Δν   = c_Δ + a_ρ log ρ̄ + b_Δ τ + γ_Δ φ,      log ρ̄ = m − 1.5 l + 6 τ,
 
-so that y = A x + c with A = [[a_g, −a_g, 4a_g + b_ν], [a_ρ, −1.5a_ρ, 6a_ρ + b_Δ]] and c = b₀ + f (b₀ the solar values,
-``scaling_relations``). The textbook law is a_g = 1, b_ν = −½, a_ρ = ½, b_Δ = 0, f = 0: A is then
+φ = [Fe/H], so that y = A x + c with x = (m, l, τ, φ), A = [[a_g, −a_g, 4a_g + b_ν, γ_ν], [a_ρ, −1.5a_ρ, 6a_ρ + b_Δ, γ_Δ]]
+and c = b₀ + f (b₀ the solar values, ``scaling_relations``). The textbook law is a_g = 1, b_ν = −½, a_ρ = ½, b_Δ = 0, f = 0: A is then
 ``scaling_relations.A``. Each relation has an intrinsic scatter s.
 
 **The latents' population** (A35: a population density for the latents, fitted with everything else): the mass
-m ~ N(μ_M, σ_M²); the luminosity l ~ N(μ_l, σ_l²); the temperature along the giant branch, τ = τ₀ + β (l − 3) +
-N(0, σ_τ²). Without it (flat priors on l and τ, the hierarchical model's), Gaia's 0.08 dex luminosities dilute the
+m = μ_M + k (φ − E φ) + N(0, σ_M²), its dependence on the metallicity at fixed L and T_eff (A31: the isochrones' 0.36 dex
+per dex; ignored, it fakes a metallicity term or bends the exponents wherever [Fe/H] correlates with L); the luminosity
+l ~ N(μ_l, σ_l²); the temperature along the giant branch, τ = τ₀ + β (l − 3) + N(0, σ_τ²); the metallicity
+φ = μ_φ + ρ (l − 3) + N(0, σ_φ²). Without it (flat priors on l and τ, the hierarchical model's), Gaia's 0.08 dex luminosities dilute the
 slopes: a_g came out at 0.86 for a true 1, the bias growing with the stars' number (2026-11-24). **The measurements**,
 the hierarchical model's: l̂ = l + N(0, σ_L²), a share η of outliers with σ_L² + σ_out²; τ̂ = τ + N(0, σ_T²); a few anchors
-m̂ = m + N(0, σ_A²). Everything is Gaussian given the outlier state z: the measurements o give x | o ~ N(μ_x|o, Σ_x|o)
+m̂ = m + N(0, σ_A²); the catalogue's φ̂ = φ + N(0, σ_φ̂²), each star's error (A47's error model; its shared offset cannot be
+fitted here, absorbed by f and μ_M, and is the spectroscopic validation's to bound). Everything is Gaussian given the outlier state z: the measurements o give x | o ~ N(μ_x|o, Σ_x|o)
 and their own evidence N(o; H μ_x, H Σ_x Hᵀ + R_z), and then
 
     y | o ~ N(A μ_x|o + c,  A Σ_x|o Aᵀ + diag s²),
@@ -25,7 +28,8 @@ and with the star's light-curve likelihood a Gaussian mixture L(y) = Σ_p e^{λ_
 
     log Z_n(θ) = log Σ_z w_z N(o; H μ_x, H Σ_x Hᵀ + R_z) Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p).
 
-θ = (a_g, b_ν, a_ρ, b_Δ, f_ν, f_Δ, log s_ν, log s_Δ, μ_M, log σ_M, logit η, μ_l, log σ_l, τ₀, β, log σ_τ) is fitted by maximising Σ_n log Z_n plus weak
+θ = (a_g, b_ν, a_ρ, b_Δ, f_ν, f_Δ, log s_ν, log s_Δ, μ_M, log σ_M, logit η, μ_l, log σ_l, τ₀, β, log σ_τ, γ_ν, γ_Δ, k,
+μ_φ, log σ_φ, ρ) is fitted (a survey without metallicities holds the last six fixed: ``NO_METALLICITY``) by maximising Σ_n log Z_n plus weak
 priors (``PRIOR_WIDTHS``), with L-BFGS on JAX's exact gradient; its errors from the Hessian.
 
 Symbols
@@ -54,23 +58,27 @@ from .hierarchical_model import SIG_A, SIG_L, SIG_OUT, SIG_T
 from .scaling_relations import B0
 
 NAMES = ("a_g", "b_nu", "a_rho", "b_dnu", "f_nu", "f_dnu", "log_s_nu", "log_s_dnu", "mu_M", "log_sig_M", "logit_eta",
-         "mu_l", "log_sig_l", "tau0", "beta", "log_sig_tau")
+         "mu_l", "log_sig_l", "tau0", "beta", "log_sig_tau", "gamma_nu", "gamma_dnu", "k_feh", "mu_feh", "log_sig_feh",
+         "rho_feh")
+NO_METALLICITY = {"gamma_nu": 0.0, "gamma_dnu": 0.0, "k_feh": 0.0, "mu_feh": 0.0, "log_sig_feh": float(np.log(0.3)),
+                  "rho_feh": 0.0}
 MISSING = 1e6              # an absent anchor's variance: it informs nothing
 FLAT_LATENTS = {"log_sig_l": float(np.log(10.0)), "beta": 0.0, "log_sig_tau": float(np.log(10.0))}   # the M5 model's
 TEXTBOOK = {"a_g": 1.0, "b_nu": -0.5, "a_rho": 0.5, "b_dnu": 0.0, "f_nu": 0.0, "f_dnu": 0.0,
-            "log_s_nu": float(np.log(0.01)), "log_s_dnu": float(np.log(0.01))}
+            "log_s_nu": float(np.log(0.01)), "log_s_dnu": float(np.log(0.01)), "gamma_nu": 0.0, "gamma_dnu": 0.0,
+            "k_feh": 0.0}
 # weak priors about TEXTBOOK; the scatters' (a factor of e^1.5 ≈ 4 either way) keeps the optimum finite where the data
 # hardly constrain a scatter (a few hundred stars), without steering it where they do
 PRIOR_WIDTHS = {"a_g": 0.5, "b_nu": 2.0, "a_rho": 0.5, "b_dnu": 2.0, "f_nu": 0.3, "f_dnu": 0.3, "log_s_nu": 1.5,
-                "log_s_dnu": 1.5}
+                "log_s_dnu": 1.5, "gamma_nu": 1.0, "gamma_dnu": 1.0, "k_feh": 1.0}
 KEEP = 20.0                # cells kept within this many nats of a star's best
 MAX_COMPONENTS = 400
 
 
-def exponent_matrix(a_g, b_nu, a_rho, b_dnu):
-    """A of the module docstring (numpy or JAX scalars)."""
+def exponent_matrix(a_g, b_nu, a_rho, b_dnu, gamma_nu=0.0, gamma_dnu=0.0):
+    """A of the module docstring (numpy or JAX scalars), (2, 4)."""
     import jax.numpy as jnp
-    return jnp.array([[a_g, -a_g, 4 * a_g + b_nu], [a_rho, -1.5 * a_rho, 6 * a_rho + b_dnu]])
+    return jnp.array([[a_g, -a_g, 4 * a_g + b_nu, gamma_nu], [a_rho, -1.5 * a_rho, 6 * a_rho + b_dnu, gamma_dnu]])
 
 
 def components_from_cells(cells: dict, u_edges, keep: float = KEEP, max_components: int = MAX_COMPONENTS):
@@ -111,7 +119,8 @@ def components_from_truth(logy, width: float = 1e-3):
 
 @dataclass
 class Survey:
-    """The stars' mixtures padded to (N, K), and their Gaia measurements (log₁₀ relative to the Sun; NaN: no anchor)."""
+    """The stars' mixtures padded to (N, K), and their measurements (log₁₀ relative to the Sun; NaN: no anchor, no
+    metallicity): Gaia's L and T_eff, the anchors' masses, the catalogue's [Fe/H] and its error."""
 
     lw: np.ndarray
     mu: np.ndarray
@@ -119,9 +128,22 @@ class Survey:
     L_obs: np.ndarray
     T_obs: np.ndarray
     M_obs: np.ndarray
+    F_obs: np.ndarray | None = None
+    F_err: np.ndarray | None = None
+
+    def __post_init__(self):
+        n = len(self.L_obs)
+        if self.F_obs is None:
+            self.F_obs = np.full(n, np.nan)
+        if self.F_err is None:
+            self.F_err = np.full(n, 0.1)
+
+    @property
+    def has_metallicity(self) -> bool:
+        return bool(np.any(np.isfinite(np.asarray(self.F_obs))))
 
     @classmethod
-    def build(cls, comps, L_obs, T_obs, M_obs) -> Survey:
+    def build(cls, comps, L_obs, T_obs, M_obs, F_obs=None, F_err=None) -> Survey:
         k = max(len(c[0]) for c in comps)
         n = len(comps)
         lw = np.full((n, k), -np.inf)
@@ -129,13 +151,15 @@ class Survey:
         S = np.tile(np.eye(2), (n, k, 1, 1))
         for i, (a, b, c) in enumerate(comps):
             lw[i, : len(a)], mu[i, : len(a)], S[i, : len(a)] = a - np.max(a), b, c
-        return cls(lw, mu, S, np.asarray(L_obs, float), np.asarray(T_obs, float), np.asarray(M_obs, float))
+        return cls(lw, mu, S, np.asarray(L_obs, float), np.asarray(T_obs, float), np.asarray(M_obs, float),
+                   None if F_obs is None else np.asarray(F_obs, float),
+                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy())
 
 
 def _unpack(th):
     import jax.numpy as jnp
     p = dict(zip(NAMES, [th[i] for i in range(len(NAMES))], strict=True))
-    A = exponent_matrix(p["a_g"], p["b_nu"], p["a_rho"], p["b_dnu"])
+    A = exponent_matrix(p["a_g"], p["b_nu"], p["a_rho"], p["b_dnu"], p["gamma_nu"], p["gamma_dnu"])
     c = jnp.asarray(B0) + jnp.array([p["f_nu"], p["f_dnu"]])
     s2 = jnp.exp(2 * jnp.array([p["log_s_nu"], p["log_s_dnu"]]))
     eta = 1 / (1 + jnp.exp(-p["logit_eta"]))
@@ -147,23 +171,27 @@ def log_likelihood(th, data: Survey):
     import jax.numpy as jnp
     from jax.scipy.special import logsumexp
     p, A, c, s2, eta = _unpack(th)
-    var_M, var_l, var_t = (jnp.exp(2 * p[k]) for k in ("log_sig_M", "log_sig_l", "log_sig_tau"))
-    beta = p["beta"]
-    mu_x = jnp.array([p["mu_M"], p["mu_l"], p["tau0"] + beta * (p["mu_l"] - 3.0)])
-    cov_x = jnp.array([[var_M, 0.0, 0.0], [0.0, var_l, beta * var_l], [0.0, beta * var_l, beta**2 * var_l + var_t]])
-    anchored = jnp.isfinite(data.M_obs)
-    o = jnp.stack([jnp.where(anchored, data.M_obs, 0.0), data.L_obs, data.T_obs], -1)          # (N, 3); H = I
+    var_M, var_l, var_t, var_f = (jnp.exp(2 * p[k]) for k in ("log_sig_M", "log_sig_l", "log_sig_tau", "log_sig_feh"))
+    beta, k, rho = p["beta"], p["k_feh"], p["rho_feh"]
+    # x = (m, l, τ, φ) = μ_x + B z, z independent with variances D (module docstring)
+    mu_x = jnp.array([p["mu_M"], p["mu_l"], p["tau0"] + beta * (p["mu_l"] - 3.0), p["mu_feh"] + rho * (p["mu_l"] - 3.0)])
+    B = jnp.array([[1.0, k * rho, 0.0, k], [0.0, 1.0, 0.0, 0.0], [0.0, beta, 1.0, 0.0], [0.0, rho, 0.0, 1.0]])
+    cov_x = B @ jnp.diag(jnp.array([var_M, var_l, var_t, var_f])) @ B.T
+    anchored, measured = jnp.isfinite(data.M_obs), jnp.isfinite(data.F_obs)
+    o = jnp.stack([jnp.where(anchored, data.M_obs, 0.0), data.L_obs, data.T_obs,
+                   jnp.where(measured, data.F_obs, 0.0)], -1)                                     # (N, 4); H = I
     var_anchor = jnp.where(anchored, SIG_A**2, MISSING)
+    var_feh = jnp.where(measured, data.F_err**2, MISSING)
+    absent = 0.5 * jnp.log(2 * jnp.pi * MISSING) * ((~anchored).astype(float) + (~measured).astype(float))
     out = []
     for log_w, var_lo in ((jnp.log1p(-eta), SIG_L**2), (jnp.log(eta), SIG_L**2 + SIG_OUT**2)):
-        R = jnp.stack([var_anchor, jnp.full_like(var_anchor, var_lo), jnp.full_like(var_anchor, SIG_T**2)], -1)
-        Sig_o = cov_x[None] + jnp.einsum("nk,kj->nkj", R, jnp.eye(3))                            # (N, 3, 3)
+        R = jnp.stack([var_anchor, jnp.full_like(var_anchor, var_lo), jnp.full_like(var_anchor, SIG_T**2), var_feh], -1)
+        Sig_o = cov_x[None] + jnp.einsum("nk,kj->nkj", R, jnp.eye(4))                            # (N, 4, 4)
         Sig_o_inv = jnp.linalg.inv(Sig_o)
         r = o - mu_x
         _, logdet_o = jnp.linalg.slogdet(Sig_o)
-        log_po = -0.5 * (3 * jnp.log(2 * jnp.pi) + logdet_o + jnp.einsum("ni,nij,nj->n", r, Sig_o_inv, r))
-        log_po = log_po + jnp.where(anchored, 0.0, 0.5 * jnp.log(2 * jnp.pi * MISSING))         # absent: no term
-        gain = jnp.einsum("ij,njk->nik", cov_x, Sig_o_inv)                                         # (N, 3, 3)
+        log_po = -0.5 * (4 * jnp.log(2 * jnp.pi) + logdet_o + jnp.einsum("ni,nij,nj->n", r, Sig_o_inv, r)) + absent
+        gain = jnp.einsum("ij,njk->nik", cov_x, Sig_o_inv)                                         # (N, 4, 4)
         mean_post = mu_x + jnp.einsum("nij,nj->ni", gain, r)
         cov_post = cov_x[None] - jnp.einsum("nij,jk->nik", gain, cov_x)
         my = mean_post @ A.T + c                                                                   # (N, 2)
@@ -192,9 +220,17 @@ def start(data: Survey) -> np.ndarray:
     good = np.isfinite(data.L_obs) & np.isfinite(data.T_obs)
     l, t = data.L_obs[good], data.T_obs[good]
     beta = float(np.polyfit(l - 3.0, t, 1)[0])
+    feh = []
+    if data.has_metallicity:
+        ok = good & np.isfinite(data.F_obs)
+        rho = float(np.polyfit(data.L_obs[ok] - 3.0, data.F_obs[ok], 1)[0])
+        resid = data.F_obs[ok] - rho * (data.L_obs[ok] - 3.0)
+        feh = [0.0, 0.0, 0.0, float(np.median(resid)), np.log(max(np.std(resid), 0.05)), rho]
+    else:
+        feh = [NO_METALLICITY[k] for k in ("gamma_nu", "gamma_dnu", "k_feh", "mu_feh", "log_sig_feh", "rho_feh")]
     return np.array([1.0, -0.5, 0.5, 0.0, 0.0, 0.0, np.log(0.02), np.log(0.01), np.log10(1.2), np.log(0.1),
                      np.log(0.05 / 0.95), float(np.median(l)), np.log(max(np.std(l), 0.05)),
-                     float(np.median(t - beta * (l - 3.0))), beta, np.log(0.01)])
+                     float(np.median(t - beta * (l - 3.0))), beta, np.log(0.01), *feh])
 
 
 def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = None) -> dict:
@@ -204,9 +240,10 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
     import jax.numpy as jnp
     from scipy.optimize import minimize
     jax.config.update("jax_enable_x64", True)
-    arrays = Survey(*(jnp.asarray(v) for v in (data.lw, data.mu, data.S, data.L_obs, data.T_obs, data.M_obs)))
+    arrays = Survey(*(jnp.asarray(v) for v in (data.lw, data.mu, data.S, data.L_obs, data.T_obs, data.M_obs,
+                                               data.F_obs, data.F_err)))
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
-    fixed = fixed or {}
+    fixed = {**({} if data.has_metallicity else NO_METALLICITY), **(fixed or {})}
     for k, v in fixed.items():
         th0[NAMES.index(k)] = v
     free = np.array([n not in fixed for n in NAMES])
@@ -242,4 +279,8 @@ def truth_theta(hyper, textbook: dict | None = None, population=None) -> dict:
                 "mu_l": float(np.mean(population.log_l_range)),
                 "log_sig_l": float(np.log((population.log_l_range[1] - population.log_l_range[0]) / np.sqrt(12))),
                 "tau0": float(population.tau3), "beta": float(population.beta),
-                "log_sig_tau": float(np.log(population.sig_tau))})}
+                "log_sig_tau": float(np.log(population.sig_tau)),
+                **({"gamma_nu": float(population.feh_terms[0]), "gamma_dnu": float(population.feh_terms[1]),
+                    "k_feh": float(population.mass_feh_slope), "mu_feh": float(population.feh_mean + population.feh_offset),
+                    "log_sig_feh": float(np.log(population.feh_sd)), "rho_feh": float(population.feh_l_slope)}
+                   if population.metallicity else NO_METALLICITY)})}

@@ -30,15 +30,21 @@ yet tested in the chain and the elements left out on purpose.
 \textbf{The population} (\code{population\_model.default\_population(template=True)}), in $\log_{10}$ relative to the Sun,
 $\bm x=(m,l,\tau)=(\log M,\log L,\log T_{\rm eff})$: the mass $m\sim\mathcal N(\mu_M,\sigma_M^2)$; the luminosity uniform over
 $\log L$ 2.5--3.7 (T1's range: $\nu_{\max}$ from about 0.15 to 5\,$\mu$Hz); the temperature along the giant branch,
-$\tau=\tau_3+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$; the seismic quantities $\bm y=(\log\nu_{\max},\log\Delta\nu)$ from the
-relations (Section~\ref{sec:a49_fit}) at the textbook exponents, with offsets $\bm f$ from the solar values and intrinsic
-scatter $\bm s$. \textbf{Each star's light curve}: the nested template (Chapter~\ref{M-ch:b2_signals}) at its own $\nu_{\max}$
+$\tau=\tau_3+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$; the metallicity $\phi=[{\rm Fe/H}]$, poorer for the more luminous giants
+(Galactic structure and selection; $-0.1$\,dex per dex of $L$ about $-0.2$, a spread of 0.3\,dex), the mass shifted by it,
+$0.36\,\phi$ at fixed $L$ and $T_{\rm eff}$ (Chapter~\ref{ch:a31_relations}: the isochrones' slope, here linear); the seismic
+quantities $\bm y=(\log\nu_{\max},\log\Delta\nu)$ from the relations (Section~\ref{sec:a49_fit}) at the textbook exponents and
+with no metallicity term, offsets $\bm f$ from the solar values and intrinsic scatter $\bm s$. \textbf{Each star's light curve}: the nested template (Chapter~\ref{M-ch:b2_signals}) at its own $\nu_{\max}$
 and $\Delta\nu$, its amplitude from the amplitude relation (Kepler's, extrapolated), its quality $Q$ log-uniform over 5--100
 and its shape $s$ uniform over $[0,1]$, on the transits of a position of the epoch library (DR4's scanning law), $G$ only,
 with the calibrated preset's systematics (field-of-view offsets, blends, a residual drift, outliers, the bad epochs
-removed) and a known jitter. \textbf{Gaia's measurements}: $\hat l=l+\mathcal N(0,\sigma_L^2)$, a share $\eta$ of luminosity
+removed) and a known jitter; \textbf{an LSP in 40\,\% of the stars} (your call: the LSP is in every star's model on DR4,
+so the rehearsal must carry it), its rms 0.5--10 times the oscillation's and its period and quality log-uniform over the
+model's own LSP prior (300--2000\,d, 1--30). \textbf{Gaia's measurements}: $\hat l=l+\mathcal N(0,\sigma_L^2)$, a share $\eta$ of luminosity
 outliers with an extra $\sigma_{\rm out}$; $\hat\tau=\tau+\mathcal N(0,\sigma_T^2)$; and 5\,\% of the stars with a measured mass,
-$\hat m=m+\mathcal N(0,\sigma_A^2)$ (the anchors, standing in for Kepler's and the isochrones). Some 400 stars in the first round.
+$\hat m=m+\mathcal N(0,\sigma_A^2)$ (the anchors, standing in for Kepler's and the isochrones). \textbf{The metallicity catalogue}:
+$\hat\phi=\phi+\mathcal N(0,0.1^2)$ (A47's expectation for DR4's), with, in one test, a shared offset of 0.1\,dex. Some 400 stars in the
+first round.
 
 \section{The instrument}\label{sec:a49_instrument}
 In the first round the instrument is the planted one, known: each star's likelihood takes its jitter and outlier rate
@@ -103,8 +109,8 @@ points (scrambled Sobol over the prior, and a Gaussian at the mode found by a qu
 a template-only fit, at whose best cell the LSP then explains nothing), the references are chosen, not assumed: a coarse
 template-only pass (2000 cells) supplies the best cell in each of 8 bands of $x$; each is screened by a 96-point LSP integral;
 the best, and any within 5\,nats of it (at most 3: a slow oscillation and an LSP the data cannot tell apart keep both), take the
-full integral and a grid of their own; each cell goes to the nearest reference in $x$ and carries its $\log K$. In the first
-round's survey there is no LSP and the stage runs without it.
+full integral and a grid of their own; each cell goes to the nearest reference in $x$ and carries its $\log K$. The rehearsal
+runs the stage with its LSP in every star, as DR4's will, whether the star has one or not.
 
 \paragraph{What is stored} for each star, one file per shard: a row (status, evidence, $\log K$, the cells' number, rounds and
 time, the LSP check, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and $\Delta\nu$, columns reserved for the
@@ -135,17 +141,21 @@ points and weights instead of cells, and the population fit reads them in place 
 
 \paragraph{The relations}, in T1.8's variables, with the exponents free:
 \[
-\log\nu_{\max}=c_\nu+a_g\log g+b_\nu\tau,\quad \log g=m-l+4\tau;\qquad
-\log\Delta\nu=c_\Delta+a_\rho\log\bar\rho+b_\Delta\tau,\quad \log\bar\rho=m-1.5l+6\tau,
+\log\nu_{\max}=c_\nu+a_g\log g+b_\nu\tau+\gamma_\nu\phi,\quad \log g=m-l+4\tau;\qquad
+\log\Delta\nu=c_\Delta+a_\rho\log\bar\rho+b_\Delta\tau+\gamma_\Delta\phi,\quad \log\bar\rho=m-1.5l+6\tau,
 \]
-so that $\bm y=A\bm x+\bm c$, $A=\begin{pmatrix}a_g&-a_g&4a_g+b_\nu\\ a_\rho&-1.5a_\rho&6a_\rho+b_\Delta\end{pmatrix}$, $\bm c$ the solar
+so that $\bm y=A\bm x+\bm c$ with $\bm x=(m,l,\tau,\phi)$, $A=\begin{pmatrix}a_g&-a_g&4a_g+b_\nu&\gamma_\nu\\
+a_\rho&-1.5a_\rho&6a_\rho+b_\Delta&\gamma_\Delta\end{pmatrix}$, $\bm c$ the solar
 values plus the offsets $\bm f$, each relation with an intrinsic scatter $s$. The textbook law is $a_g=1$, $b_\nu=-\frac12$, $a_\rho=\frac12$,
-$b_\Delta=0$.
+$b_\Delta=0$, $\gamma=0$; the metallicity terms $\gamma$ are one of T1's results.
 
-\paragraph{The latents' population} (A35: a population density for the latents, fitted with everything else): $m\sim\mathcal
-N(\mu_M,\sigma_M^2)$; $l\sim\mathcal N(\mu_l,\sigma_l^2)$; $\tau=\tau_0+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$. \textbf{The
-measurements} $\bm o=(\hat m,\hat l,\hat\tau)$ (an absent anchor with an infinite variance), the outlier state $z$ setting
-$\hat l$'s variance. Everything is Gaussian given $z$: $\bm o$ gives $\bm x\mid\bm o\sim\mathcal N(\bm\mu_{x|o},\Sigma_{x|o})$ and its own
+\paragraph{The latents' population} (A35: a population density for the latents, fitted with everything else):
+$l\sim\mathcal N(\mu_l,\sigma_l^2)$; $\tau=\tau_0+\beta(l-3)+\mathcal N(0,\sigma_\tau^2)$; $\phi=\mu_\phi+\rho(l-3)+\mathcal
+N(0,\sigma_\phi^2)$; $m=\mu_M+k(\phi-{\rm E}\,\phi)+\mathcal N(0,\sigma_M^2)$, the mass's dependence $k$ on the metallicity at fixed
+$L$ and $T_{\rm eff}$ (ignored, it fakes a metallicity term or bends the exponents wherever $\phi$ correlates with $L$).
+\textbf{The measurements} $\bm o=(\hat m,\hat l,\hat\tau,\hat\phi)$ (an absent anchor or metallicity with an infinite variance), the
+outlier state $z$ setting $\hat l$'s variance. A catalogue's shared offset in $\hat\phi$ cannot be fitted here (it is absorbed by
+$\bm f$ and $\mu_M$): the spectroscopic validation bounds it (Chapter~\ref{ch:a47_metallicity}). Everything is Gaussian given $z$: $\bm o$ gives $\bm x\mid\bm o\sim\mathcal N(\bm\mu_{x|o},\Sigma_{x|o})$ and its own
 evidence $\mathcal N(\bm o;\bm\mu_x,\Sigma_x+R_z)$, and then $\bm y\mid\bm o\sim\mathcal N(A\bm\mu_{x|o}+\bm c,\,A\Sigma_{x|o}A^{\sf T}+{\rm
 diag}\,\bm s^2)$.
 
@@ -157,13 +167,14 @@ of a uniform cell sheared to $(x,x-u)$; a column cell is one component per bin o
 \log Z_n(\theta)=\log\sum_z w_z\,\mathcal N(\bm o;\bm\mu_x,\Sigma_x+R_z)\sum_pe^{\lambda_p}\,\mathcal N\big(\bm\mu_p;A\bm\mu_{x|o,z}+\bm c,\;
 A\Sigma_{x|o,z}A^{\sf T}+{\rm diag}\,\bm s^2+S_p\big),
 \]
-and $\theta$, the 16 parameters (the four exponents, the offsets, the scatters, the mass and latents' populations, the outlier
-share), maximises $\sum_n\log Z_n$ plus weak priors (the exponents and offsets about the textbook's, the scatters a factor of
-4 either way about 1\,\%), by L-BFGS on JAX's exact gradient, its errors from the Hessian. Any parameter can be held fixed.
+and $\theta$, the 22 parameters (the four exponents, the two metallicity terms, the offsets, the scatters, the mass's
+population and its slope $k$, the latents' populations, the outlier share), maximises $\sum_n\log Z_n$ plus weak priors (the exponents and offsets about the textbook's, the scatters a factor of
+4 either way about 1\,\%, $\gamma$ and $k$ within $\pm1$ about 0), by L-BFGS on JAX's exact gradient, its errors from the Hessian. Any parameter can be held fixed.
 
 \section{What is tested so far: the population fit on synthetic surveys}\label{sec:a49_checks}
-Before the chain, the fit alone (\code{studies/66\_full\_rehearsal.py --check}): stars drawn from the same population, each
-star's $(\log\nu_{\max},\log\Delta\nu)$ measured to \frhMeasure\,dex (one narrow component in place of its cells), the exponents free.
+Before the chain, the fit alone (\code{studies/66\_full\_rehearsal.py --check}): stars drawn from the same population, metallicity
+included, each star's $(\log\nu_{\max},\log\Delta\nu)$ measured to \frhMeasure\,dex (one narrow component in place of its cells), the
+exponents and metallicity terms free.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{400 stars}: $a_g=\frhSmallAg\pm\frhSmallAgErr$, $a_\rho=\frhSmallArho\pm\frhSmallArhoErr$, every exponent within
   \frhSmallMaxPull\,$\sigma$ of the truth; $b_\nu$ is barely measured ($\pm\frhSmallBnuErr$): T1's giants span little $T_{\rm eff}$ at
@@ -174,6 +185,21 @@ star's $(\log\nu_{\max},\log\Delta\nu)$ measured to \frhMeasure\,dex (one narrow
   conservative. A likely cause: the fit's latent luminosity is Gaussian, the survey's uniform; the fit is then slightly
   misspecified and its curvature not the estimate's spread. Open: a flexible latent density, or errors from the spread of
   replicated fits.
+\item \textbf{The metallicity terms come back at their true zero}, $\gamma_\nu$ to $\pm\frhGammaNuErr$ and $\gamma_\Delta$ to
+  $\pm\frhGammaDnuErr$, and the mass's dependence $k$ to $\pm\frhKErr$; their mean pulls over the surveys at most
+  \frhMetalMeanPullMax, their pulls' spread \frhMetalPullSd\ (their errors, unlike the exponents', about honest). A hint of a shift in
+  $\gamma$, tied to the luminosity distribution's shape (a Gaussian in the fit, uniform in the survey), belongs with the
+  open item above.
+\item \textbf{A catalogue offset of 0.1\,dex} in every star's [Fe/H] moves the exponents by at most \frhOffsetShift\ of their errors:
+  with no metallicity term in the truth, it is absorbed by the offsets and the mean mass, as expected.
+\item \textbf{Ignoring the metallicity} (the same surveys fitted without [Fe/H] or $k$): the exponents move by up to
+  \frhIgnoredMeanPullMax\ of their errors in the mean (\frhIgnoredWorst\ the most), through the mass's dependence on a metallicity
+  that falls with luminosity. Small at 4000 stars, it would grow with $\sqrt N$; and with a real metallicity term in the
+  relations it would be a bias of the term itself.
+\item \textbf{A check of the check}: the survey's generator first shifted each mass by its metallicity's deviation from the
+  mean \emph{at its luminosity}, the fit by the metallicity itself (the physics: at fixed $L$ and $T_{\rm eff}$); the exponents
+  came out low by most of an error bar until the generator was corrected. The test caught a mismatch between simulation and model, as
+  it should.
 \item \textbf{Without the latents' population} (the M5 model: flat priors on $l$ and $\tau$): $a_g=\frhFlatAg$ and $a_\rho=\frhFlatArho$
   for 4000 stars, \frhFlatAgPull\,$\sigma$ off. Gaia's luminosities are uncertain by 0.08\,dex; with a flat prior on the true
   luminosity, the slope against it is diluted, as in any regression on a noisy variable, and the bias grows with the stars'
@@ -192,7 +218,10 @@ The vertical axis is linear within $\pm2$ and logarithmic beyond.}
 \section{The test of the chain (to run)}\label{sec:a49_test}
 Study 66's run (\code{studies/66\_full\_rehearsal.py}; to build): the survey of 400 stars written as light curves, its truth
 and its instrument file; the per-star stage on the cluster (100 tasks of four stars, about 70 A100-hours without the LSP);
-the merge; the population fit on the stored cells, and the same fit on the stars' true $(\nu_{\max},\Delta\nu)$ beside it.
+(the LSP in every star's model: about 25 A100-minutes a star, some 170 A100-hours for 400 stars, fewer stars if the queue
+asks); the merge; the population fit on the stored cells, and the same fit on the stars' true $(\nu_{\max},\Delta\nu)$ beside it.
+The stars with and without an LSP are also compared apart: their $\nu_{\max}$ errors in posterior $\sigma$ (study 56's measure)
+and their weight in the fit.
 \textbf{Pass}: every exponent within 2 of its errors of the truth, and the two fits agreeing within their errors; a difference
 between them is the per-star stage's error, propagated (Chapter~\ref{ch:a44_budget} predicts it at $10^6$ stars; here it is
 measured, coarsely, at 400). A failure says where: the stage's cells (against the truth's fit), or the fit itself (the truth's
@@ -202,12 +231,16 @@ fit against the truth).
 On purpose, for the first round; each returns in a later round or is tested apart:
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{A law other than the textbook's}: the next round, so that the fit cannot pass by sitting on the prior's centre.
-\item \textbf{The LSP}: absent from the survey, off in the stage; its fix is measured by study 65, then a share of the survey
-  carries one.
+\item \textbf{The LSP's physics}: the survey's LSPs follow the model's own prior (periods 300--2000\,d), the machinery's test, not
+  nature's. Observed LSPs run at about ten times the pulsation period (Chapter~\ref{ch:a45_lsp}); for T1's fainter giants,
+  pulsating over days, that is tens of days, below the prior's range. Whether the prior must reach shorter periods, or
+  depend on $\nu_{\max}$, is open (to settle on DR3's long-period variables and study 65).
 \item \textbf{The instrument's own fit}: the planted instrument is given; its fit rehearsed apart (study 63), its colour
   extrapolation to the giants open (T1.16 (m), (o)).
-\item \textbf{Metallicity}: neither in the population (the mass does not depend on it) nor as a term of the relations; T1.8's
-  design has both (Chapter~\ref{ch:a31_relations}), with each star's measured [Fe/H] as a latent (Chapter~\ref{ch:a47_metallicity}).
+\item \textbf{The metallicity's full treatment}: it is in (the terms $\gamma$, the mass's slope $k$, each star's measured [Fe/H] as a
+  latent), but with the mass's dependence linear and its catalogue errors Gaussian and known; the catalogue's error model
+  (inflation, outliers, offset) and the isochrones' non-linear dependence are T1.8's (Chapters~\ref{ch:a31_relations},
+  \ref{ch:a47_metallicity}).
 \item \textbf{Masses from isochrones}: a log-normal mass population and 5\,\% anchors stand in for MIST's $p(m\mid\ell,\tau,[{\rm
   Fe/H}])$ and Kepler's giants.
 \item \textbf{The selection function}: every simulated star is kept; T1's selection on observables enters the fit through
@@ -224,8 +257,9 @@ On purpose, for the first round; each returns in a later round or is tested apar
 \end{itemize}
 
 \section{Decisions}\label{sec:a49_decisions}
-(2026-11-24.) The population fit carries the latents' population (luminosity and temperature along the branch, fitted), never
-flat priors; its curvature errors are conservative until the latent density is made flexible or the errors are taken from
-replicated fits. The rehearsal's first round recovers the textbook law with the exponents free; the next, a law of other
-exponents, the LSP and the instrument's own fit. The population's drift in the head's sampler is to be tried (PLAN T1.15
+(2026-11-24.) The population fit carries the latents' population (luminosity, temperature along the branch, metallicity
+along the luminosity, the mass's dependence on the metallicity; fitted), never flat priors; the metallicity is in from the
+first round (your call), its terms free; its curvature errors are conservative until the latent density is made flexible or the errors are taken from
+replicated fits. The rehearsal's first round recovers the textbook law with the exponents free, metallicity and LSPs in
+(your calls); the next, a law of other exponents and the instrument's own fit. The population's drift in the head's sampler is to be tried (PLAN T1.15
 (c$'$)).

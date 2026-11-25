@@ -158,6 +158,18 @@ class PopulationModel:
     amplitude: AmplitudeRelation = field(default_factory=AmplitudeRelation)
     mode: ModePopulation = field(default_factory=ModePopulation)
     template: bool = False          # every star's signal the nested template at its own νmax and Δν (T1's model)
+    metallicity: bool = False       # each star's [Fe/H], its mass's dependence on it, and its measurement (below)
+    feh_mean: float = -0.2          # [Fe/H] at log L = 3
+    feh_l_slope: float = -0.1       # its change per dex of L (Galactic structure and selection: luminous giants poorer)
+    feh_sd: float = 0.3
+    mass_feh_slope: float = 0.36    # d log M / d[Fe/H] at fixed L and T_eff (lab notebook A31, the forecast's isochrones)
+    feh_error: float = 0.1          # the catalogue's error on [Fe/H] (A47's expectation for DR4)
+    feh_offset: float = 0.0         # the catalogue's shared offset
+    feh_terms: tuple = (0.0, 0.0)   # γ: the relations' terms in [Fe/H] (0: the textbook law)
+    lsp_fraction: float = 0.0       # with ``template``, the share of stars with a long secondary period (T1.13)
+    lsp_ratio: tuple = (0.5, 10.0)  # its rms over the oscillation's, log-uniform (A45: often larger than the pulsation)
+    lsp_period: tuple = (300.0, 2000.0)   # d, log-uniform: the model's LSP prior (lsp_marginal.LSPPrior)
+    lsp_quality: tuple = (1.0, 30.0)
 
     def __post_init__(self):
         unknown = set(self.class_weights) - set(SIMULATED_CLASSES)
@@ -178,9 +190,14 @@ class PopulationModel:
         l = rng.uniform(*self.log_l_range, n)
         tau = self.tau3 + self.beta * (l - 3.0) + rng.normal(0.0, self.sig_tau, n)
         m = rng.normal(h.mu_M, h.sig_M, n)
+        feh = np.zeros(n)
+        if self.metallicity:            # [Fe/H] along l; the mass shifted by it at fixed L and T_eff
+            mean_feh = self.feh_mean + self.feh_l_slope * (l - 3.0)
+            feh = mean_feh + rng.normal(0.0, self.feh_sd, n)
+            m = m + self.mass_feh_slope * (feh - self.feh_mean)     # the star's [Fe/H] itself, at fixed L and T_eff
         x = np.stack([m, l, tau], 1)
         e = rng.normal(0.0, 1.0, (n, 2)) * np.asarray(h.s)
-        y = x @ A.T + B0 + np.asarray(h.f) + e
+        y = x @ A.T + B0 + np.asarray(h.f) + e + np.outer(feh, self.feh_terms)
         outlier = rng.random(n) < h.eta
         L_obs = l + rng.normal(0.0, SIG_L, n) + outlier * rng.normal(0.0, SIG_OUT, n)
         T_obs = tau + rng.normal(0.0, SIG_T, n)
@@ -190,14 +207,17 @@ class PopulationModel:
         teff = 10 ** (tau + LOG_TEFF_SUN)
         cls = np.array(SIMULATED_CLASSES, object)[rng.choice(len(SIMULATED_CLASSES), n,
                                                               p=self.class_probabilities)]
-        return dict(m=m, l=l, tau=tau, eps=e, numax=numax, dnu=dnu, teff=teff, outlier=outlier,
+        feh_obs = (feh + self.feh_offset + rng.normal(0.0, self.feh_error, n)) if self.metallicity else \
+            np.full(n, np.nan)
+        return dict(m=m, l=l, tau=tau, feh=feh, feh_obs=feh_obs, eps=e, numax=numax, dnu=dnu, teff=teff, outlier=outlier,
                     L_obs=L_obs, T_obs=T_obs, anchor=anchor, M_obs=M_obs, variability_class=cls,
                     amplitude=self.amplitude.sample(numax, teff, rng), logy=y)
 
     def signal(self, star: dict, rng):
         """The ``waveforms`` signal of one star (a row of :meth:`sample`), drawing its class
         parameters: with ``template``, every star the nested template at its own νmax and Δν, Q ~ logU(5, 100) and
-        the shape s ~ U(0, 1) (T1's model); otherwise Q ~ logU(5, 100) for solar-like modes; the ``ModePopulation`` for ``mode``;
+        the shape s ~ U(0, 1) (T1's model), a share ``lsp_fraction`` with an LSP (its rms a log-uniform multiple of the
+        oscillation's, its period and quality log-uniform over the model's prior); otherwise Q ~ logU(5, 100) for solar-like modes; the ``ModePopulation`` for ``mode``;
         for the misspecified classes, frequencies logU over periods 5–500 d for ``sinusoid``,
         periods logU(50, 1000) d and 3× the amplitude for ``long_period``, with a coherent
         component half of the time."""
@@ -210,9 +230,13 @@ class PopulationModel:
         if self.template:               # T1's one family: the nested template at the star's own νmax and Δν
             from ..simulation.waveforms import NestedTemplateSignal
             numax = float(star["numax"])
+            lsp = {}
+            if self.lsp_fraction > 0 and rng.random() < self.lsp_fraction:
+                lsp = {"lsp_sigma": amp * log_uniform(*self.lsp_ratio), "lsp_period": log_uniform(*self.lsp_period),
+                       "lsp_quality": log_uniform(*self.lsp_quality)}
             return NestedTemplateSignal(amplitude=amp, frequency=numax, linewidth=numax / log_uniform(5.0, 100.0),
                                         shape=float(rng.uniform(0.0, 1.0)),
-                                        dnu_factor=float(star["dnu"]) / large_separation(numax))
+                                        dnu_factor=float(star["dnu"]) / large_separation(numax), **lsp)
 
         if cls == "solar_like":
             numax = float(star["numax"])
