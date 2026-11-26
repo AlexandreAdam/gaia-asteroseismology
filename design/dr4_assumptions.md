@@ -4,7 +4,8 @@ Everything the code takes from Gaia DR3/EDR3, from DR3-era calibrations or from 
 (2026-12-02: 66 months, epoch photometry for every source, one row per transit) will supersede. Each row says how the
 code behaves if it is left unchanged on DR4 data: **loud** (raises) or **silent** (runs, gives wrong or biased numbers).
 The aim: no silent row left when the DR4 run starts. Audit of 2026-11-23 (read-only sweep of src/, studies/, tests/);
-line numbers as of commit 34b5d6c. Guards at the end: 1–5 and 7 built 2026-11-23 (6 needs DR4 data); the checklist for December 2 is `design/dr4_checklist.md`.
+line numbers as of commit 34b5d6c (rows added later name their date). Guards at the end: 1–5 and 7 built 2026-11-23, 8 on
+2026-11-26 (6 needs DR4 data); the checklist for December 2 is `design/dr4_checklist.md`.
 
 Already right (checked against the June 2026 draft data model, `data/dr4/draft/`, §11.1): the epoch columns' names, the
 time origin BJD(TCB) − 2455197.5, `transit_id`'s bit layout and the flag bits the reader uses. They still need a
@@ -90,7 +91,7 @@ re-check against the **final** data model on release (row A3).
 | G1 | `amortized/domain.py` l. 47–51 (T1) | G 8–13, ≥ 30 rows and ŝ_G ≤ 0.1 set on the simulated sampling and noise | re-derive on DR4; ŝ_G depends on F1's jitter | **silent** |
 | G2 | `50_december_list.py` l. 65–71 | DR3 quantities with margins | the final cut on DR4 values | fine as a superset, if the final cut is redone on DR4 |
 
-## Guards (proposed, none built)
+## Guards (1–5, 7 and 8 built; 6 waits for DR4 data)
 
 Highest leverage first; each turns silent rows into loud ones:
 
@@ -99,14 +100,17 @@ Highest leverage first; each turns silent rows into loud ones:
 2. **Built 2026-11-23 where data flow** (files record `gaia_release`; the DR4 photometric system raises; the thermometer
    refuses non-DR3 passbands; the crossmatch reads `ref_epoch`): B1, B2, B6, B7, C4. Simulation-side constants (E1–E3) and
    the DR3 studies' table names (D2, D3) have no runtime guard: the checklist covers them.
-   **Inputs carry their release and are checked.** The exchange file records the Gaia release, `solution_id` and the
-   data model version; every step that uses a release-specific constant (zero point, photometric system, passbands,
+   **Inputs carry their release and are checked.** The exchange file records the Gaia release (`gaia_release`, kept in
+   clean files since 2026-11-26, audit D1); `solution_id` and the data model version are **not yet recorded** (to do); every step that uses a release-specific constant (zero point, photometric system, passbands,
    gaps, table names, `EPOCH_GAIA`) asserts it matches, and refuses "DR4" until its DR4 constant is filled in: A4, B1–B2,
    B6–B7, C1, C4, D2, E1–E2.
 3. **Built 2026-11-23** (C2: stated, never assumed). **The zero-point step refuses non-DR3 input**, and parallax-consuming code takes an explicit `zero_point_applied`
    (or the release) instead of assuming: C1–C2.
-4. **Built 2026-11-23.** `pipeline-shard` refuses real data with a neutral `InstrumentModel`: F1.
+4. **Built 2026-11-23.** `pipeline-shard` refuses real data with a neutral `InstrumentModel`: F1; and `star-stage`,
+   since the release survives the clean step (2026-11-26, audit D1).
 5. **Built 2026-11-23** (`observations.source_identity`; wired into the DR4 joins when they are written). **DR4 IDs through `dr3_neighbourhood`** before the dust-prior, infrared and thermometer joins, with a count of
    unmatched stars in the summary: D1, C3.
 6. **A real-DR4 fixture** (a few hundred stars' rows on release) replaces the circular tests: A3, A8.
 7. **Written 2026-11-23** (`design/dr4_checklist.md`). **A DR4 checklist run on December 2**: recompute C3 on DR4 parallaxes, refit F1–F3 and G1 on DR4, re-derive E1–E2.
+8. **Built 2026-11-26.** A DR4 exchange file without the scan angle is refused (`write_exchange_file`; ψ joined from
+   `commanded_scan_law`, whose convention is checked on loading): A9.

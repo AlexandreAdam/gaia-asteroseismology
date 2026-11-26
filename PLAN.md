@@ -8,7 +8,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
 
 - **Current milestone:** M10 as the path to T1, the first paper (Science goal below; M10's "The path to T1", steps
   T1.1–T1.11): the pipeline ready to run on DR4 on December 2, the measurement after. M5's open items and M3.7 are after T1.
-- **Next task:** the main track is the MVP without the network (decided 2026-11-20). **December 2 is still
+- **Next task:** the main track is the MVP without the network (decided 2026-11-20; **revised 2026-11-26: the NPE is critical**, items 5–7 below). **December 2 is still
   "pipeline ready to run on DR4"** (confirmed 2026-11-23), the measurement after. **Revised 2026-11-23:** two
   structural questions join the critical path, because the DR4 run would have to be repeated if either changed after
   it: **T1.6's Fisher misspecification study** (is the nested template's structure right, given what Gaia can see of
@@ -49,8 +49,11 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   **T1.18, the DR4 campaign** (added 2026-11-24): every DR4 step a prepared run, chained into one campaign submitted on
   December 2; the list is in T1.18, built before the release.
   The frame for all of it, added 2026-11-23: **T1.14, the T1 pipeline as one source of truth** (every stage a package
-  module with a task, one run chaining them, tested end to end; today the package's pipeline entry is still M5.5's
-  class-evidence pipeline, the archive client and the list's selection live in studies, and T1.8 is unbuilt). Its
+  module with a task, one run chaining them, tested end to end; built: the per-star stage (`star-stage`, `star-merge`,
+  2026-11-24) and the population fit's first form (`population-fit`, `exponent_fit`, 2026-11-24), chained on simulated
+  surveys (study 66); missing (audit D2, B2): the DR4 path into the stage (the archive client and the list's selection
+  still in studies, no task from DR4's epoch files to clean shards), the thermometer's task, the population fit's DR4
+  input with per-star covariances). Its
   per-star stage takes whichever method T1.15 chooses, with the LSP in, and the posterior predictive checks
   (T1.15f) as part of its output.
 
@@ -58,12 +61,12 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   the LSP science (separating the hypotheses at the population level; in the first paper if the signal is clear);
   T1.7's full checks and the simulator's error model; T1.8 (NUTS on the grids' likelihoods). Two clusters from now
   on (rusty and popeye, design/cluster_resources.md; autoslurm's MULTI.1 proposed for using both, and for working
-  from home). Parallel track: study 39 v2 done 2026-11-22 (A32); the head waits for study 45's likelihoods, to choose
-  a hybrid with the grid (Open questions). The drift's decision taken 2026-11-24: fitted on DR4's quiet stars (T1.16 (j)). Waiting on the cluster
-  (Alexandre): fetch `drift-information-v0` (study 28); submit study 47; submit study 65 v1 (`lsp-reference-v1`), study 66
-  (`full-rehearsal-v0`, replanned after the LSP merge) and study 70 (`gold-v0`, the gold sample: blackjax 1.7.1 to install
+  from home). Study 39 v2 done 2026-11-22 (A32); the head's role decided 2026-11-26: critical (T1.19–T1.21), study 62
+  (`template-head-lsp-gband-v0`) training. The drift's decision taken 2026-11-24: fitted on DR4's quiet stars (T1.16 (j)). Waiting on the cluster
+  (Alexandre): fetch `drift-information-v0` (study 28); submit study 47; submit study 65 v1 (`lsp-reference-v1`); study 66
+  (`full-rehearsal-v0`) submitted, its stars tasks resized to 4 h (2026-11-26, c4d936c); study 70 (`gold-v0`, the gold sample: blackjax 1.7.1 to install
   in the cluster environment first).
-- **Last updated:** 2026-11-26 (the critical path only; the rest of Status still reads as of 2026-11-23, audit E2)
+- **Last updated:** 2026-11-26
 
 ## Science goal
 
@@ -856,7 +859,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       back unbiased (8 surveys of 4000 stars); the curvature errors are conservative (open: a flexible latent density).
     - [ ] **T1.14f The full rehearsal** (study 66; A49): a survey of 400 giants of the textbook law through the per-star
       stage (the cluster, ~70 A100-hours) to the population fit, against the truth and against the fit on the true
-      (ν_max, Δν). The survey and fit tasks built (2026-11-25: `rehearsal-survey`, `population-fit`; the chain run on four stars on the laptop; the bundle: 100 A100 shards of 2 h, 200 GPU-hours worst case). **Metallicity and LSPs in from the first round** (your calls,
+      (ν_max, Δν). The survey and fit tasks built (2026-11-25: `rehearsal-survey`, `population-fit`; the chain run on four stars on the laptop; the bundle: 100 A100 shards of 2 h, 200 GPU-hours worst case; 4 h tasks since 2026-11-26, 400 GPU-hours worst case, ~250 expected: stars of 23–45 A100-minutes). **Metallicity and LSPs in from the first round** (your calls,
       2026-11-25): [Fe/H] a latent with γ terms and the mass's slope k (recovered on synthetic surveys; a catalogue offset
       harmless; ignoring it bends the exponents); an LSP in 40 % of the survey's stars, the stage with the LSP in every
       star (~170 A100-hours for 400 stars). Then a law of other exponents and the instrument's own fit. Open: the LSP prior's
@@ -1038,7 +1041,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       constant, its drift the fitted curve);
     - [x] (e) the s check (σ(log s) per bin: degenerate where the floor dominates, as the simulation shows);
     - [x] (f) a simulation test recovering a planted j₀(G), sky factors and outlier rate (`tests/test_instrument_fit.py`);
-    - [ ] (g) the giants' stage reads the map (`instrument_for` per star in the per-star task: T1.14b);
+    - [x] (g) the giants' stage reads the map (`instrument_for` per star in the per-star task: T1.14b; built 2026-11-24, `star-stage --instrument`; a star the map cannot serve fails alone since 2026-11-26, audit D3);
     - [ ] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5: needs DR4's bulk epoch files);
     - [ ] (i) on DR4: the shared-sky-factor assumption checked (η per G bin in two halves), and the colour extrapolation
       to the giants (A46, open);
