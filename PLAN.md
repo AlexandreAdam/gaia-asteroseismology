@@ -14,6 +14,9 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   it: **T1.6's Fisher misspecification study** (is the nested template's structure right, given what Gaia can see of
   the full comb, rotation and magnetic effects?) and **T1.13, the long secondary period as a nuisance** in the
   generative model, the likelihood, the simulator and the grid. The critical path, in order:
+  0. **T1.6L (raised 2026-11-26, critical): is the template right for T1's large-amplitude giants?** At least 37 % of
+     T1 are DR3 long-period variables at S/N ~10; a template change would mean retraining the network, so this is
+     settled first (PLAN T1.6L; notebook Q).
   1. in parallel: **T1.6 (Fisher)** on the laptop; **T1.13, the LSP in the model** (one model since 2026-11-24; design, then in the likelihood, the
      simulator and the per-star step: on the critical path, 2026-11-23); the evaluator benchmark (study 47, done
      2026-11-23: 44 ms a cell on an A100 at a 16 384-row batch, 1.2 s on a genoa core; 5 × 5 nodes rejected as is);
@@ -732,6 +735,17 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       sampling with the exact likelihood on flagged stars (efficiency, fraction flagged).
   - [ ] **T1.6 Misspecification inside the domain and Gaia's sensitivity** (C3; **revised 2026-11-23**, the paper's
     validation of the method; its Fisher part before December 2, since it decides the template's structure):
+    - [ ] **T1.6L The large-amplitude giants: is the template right for them?** (**raised 2026-11-26, critical**, your
+      call; lab notebook Q "The large-amplitude giants"): DR3 says at least 37 % of T1's stars are catalogued long-period
+      variables (semi-regulars and OGLE small-amplitude red giants, G amplitudes ~0.08 mag, S/N ~10), not the
+      amplitude relation's 0.002 % above S/N 3; they carry most of T1's information on the exponents. The literature
+      reads their variability as the luminous end of the same convection-driven oscillations (low radial orders),
+      which is T1's question; but if the nested template misfits low-order, partly coherent, multi-periodic modes, or
+      part of the group pulsates differently, the exponents are biased, and a template change means retraining the
+      network. To settle before the network is retrained: posterior predictive checks of the template on real light
+      curves of such stars, the evidence of the template against a coherent alternative, and a split fit (the
+      exponents from the low- and the large-amplitude stars apart). Data: study 41's DR3 epochs if fetched before the
+      archive closed; else Kepler's luminous giants (Yu et al. 2020) at Gaia's sampling; DR4 on 2 December.
     - [ ] **T1.6a The Fisher study** (laptop; first; its engine built 2026-11-23, `validation.misspecification`): the light curve is Gaussian, y ~ N(0, K(θ)), so misspecification
       has an exact answer without the grid. A **flexible model** K_true: the full comb near ν_max (ℓ = 0, 1, 2, perhaps 3,
       over several radial orders n, with ε, δν₀₂, δν₀₁ and the envelope), **rotational splitting** in m with
@@ -1612,6 +1626,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-26 | T1.15 (c′.3): `template-head-v0` stopped at its first job (your call: the older architecture, kept to test the arms); its train-more had failed on `script_params.json` (`lsp` and `g_only` added after it began), so they are now recorded only when set (`posterior_training.script_parameters`, test) | (this commit) |
 | 2026-11-26 | T1.14f: the rehearsal's stars took 23–45 A100-minutes each (most hit their grids' 15-minute caps; two LSP references ~45), not ~25, so four did not fit a 2 h task and tasks were killed mid-star; `star-stage` now starts a star only if the longest one done so far fits in the budget left (`stop_before`, test), and the rehearsal continues by resubmission (~250 A100-hours for 400 stars, not 170) | (this commit) |
 | 2026-11-26 | T1.19 (e): ψ on DR4 from the `commanded_scan_law` table (draft §5.2): `observations.scan_law` rebuilds the spin axis ẑ = f̂ × d̂ from each field's centre and scan angle, kept every 10 min, and gives each transit ψ east of ecliptic north (the simulator's convention, so the blend columns and study 62's ψ input hold on DR4); `gaia_epochs.attach_scan_angles` joins it, and a DR4 exchange file without ψ is refused; guards: the two fields' axes agree, the axis 45° from the Sun, each star on the scan circle at its transits; `dr4_files.commanded_scan_law_columns` writes the table from the simulator's law; the round trip recovers the simulator's ψ to 10⁻⁶ rad and a G-only star's 12 blend columns (register row A9, model book B1) | this commit |
+| 2026-11-26 | T1.15 (c′.2): T1's S/N mix rebuilt on DR3's measured amplitudes (study 71, figure be02; A52 "Rebuilt"): 37 % of T1-like DR3 giants are catalogued long-period variables with amplitudes ~30× the amplitude relation's, so at least 37 % of T1 has S/N > 3 (the amplitude relation's mix had 0.002 %); study 70 now weights by this lower bound; implications for the arms (the bright stratum carries the result, T on a third of the stars) and the NPE's training set (weight high amplitudes; the template on LPVs; the relation to recalibrate, the rehearsal's stars too faint) | (this commit) |
+| 2026-11-26 | T1.6L raised (critical): the large-amplitude giants, at least 37 % of T1 by DR3; whether the template describes them, how to test it (PLAN, notebook Q "The large-amplitude giants") | (this commit) |
+| 2026-11-26 | T1.6L: study 72, Kepler's luminous giants (Yu et al. 2020, 199 in T1's luminosities, KEPSEISMIC 80-day light curves) as the template's test: at Kepler's resolution the template lacks a background (a granulation-like term gains 20–320 in ln L; alone it stretches its mode to Q ≈ 0.5–2); at DR4's epochs (47 points) the per-star stage's ν_max holds Kepler's in 5 of 7 stars on the laptop, two 3× high; the exchange file and the cluster run (50 A100 tasks) built; figures bg01–bg04 | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

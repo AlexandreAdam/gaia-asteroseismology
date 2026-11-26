@@ -129,6 +129,73 @@ the strata's shares.}
 \label{fig:a52_snr}
 \end{figure}
 
+\paragraph{Rebuilt on DR3's measured amplitudes (study 71, 2026-11-26).} The amplitude relation is the weak link, so
+the mix was rebuilt from amplitudes Gaia measured. Study 41's DR3 rehearsal sample holds T1-like giants (FLAME's
+luminosity in T1's range, GSP-Phot's temperature, $G$ 8--13; \snmMeasStars{} after T1's cut on the rms, weighted to
+the December list's luminosities); \snmMeasLpv\,\% of them are in DR3's catalogue of long-period variables (Lebzelter et
+al.\ 2023), whose \code{amplitude} is the half peak-to-peak of the fundamental Fourier term in $G$: such a star's rms is
+at least $0.921A/\sqrt2$ in relative flux, typically a few per cent, some thirty times the amplitude relation's. A star
+outside the catalogue has a 5--95\,\% range in $G$ under 0.1\,mag (its selection), so an rms under about
+\snmNonLpvMax{}$\times10^{-3}$; its amplitude is otherwise unmeasured here, so it is bracketed, between the amplitude
+relation at its $\nu_{\max}$ (from $L$, $T_{\rm eff}$ and $1.2\,M_\odot$) and that threshold. The shares, faintest to
+brightest (Figure~\ref{fig:a52_snr_measured}):
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+ & $<0.1$ & 0.1--0.3 & 0.3--1 & 1--3 & $>3$\\
+\midrule
+the amplitude relation (above) & \snmShareA & \snmShareB & \snmShareC & \snmShareD & \snmShareE\\
+DR3, the others at the relation & \snmMeasLowA & \snmMeasLowB & \snmMeasLowC & \snmMeasLowD & \snmMeasLowE\\
+DR3, the others at the threshold & \snmMeasHighA & \snmMeasHighB & \snmMeasHighC & \snmMeasHighD & \snmMeasHighE\\
+\bottomrule
+\end{tabular}
+\end{center}
+(per cent). \textbf{At least \snmMeasLowE\,\% of T1's stars have S/N above 3}: the LPVs, measured; the rest lie between the
+two bounds, and only their epoch photometry can place them. The amplitude relation's mix is not T1's: its conclusion that
+the bright stars hardly matter is reversed. Study 70's analysis now weights its strata by the lower bound
+(\code{data/snr\_mix/shares.json}), the conservative case for the faint strata. Every star inside the luminosity cut is
+modelled, whatever its variability type, so these stars are T1's.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{be02_snr_measured}
+\caption{T1's S/N from DR3's measured amplitudes. Left: the long-period variables' S/N (measured, red) and the other
+stars' between the amplitude relation (solid) and the LPV catalogue's threshold (dashed), the strata's edges dotted.
+Right: the strata's shares, from the amplitude relation alone and from DR3 with the other stars at either bound.}
+\label{fig:a52_snr_measured}
+\end{figure}
+
+\paragraph{What it implies for the method arms.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The bright stratum carries the result.} With at least a third of T1 above S/N 3, the accuracy and cost at
+  $10^6$ stars are set there, and there every importance-sampling arm failed in study 59 (the population-weighted ESS of
+  NPE-IS 16 of 16\,384 in the top stratum, $\hat k>0.7$ for 10 of 12 stars, the NPE's $\nu_c$ off by up to 19 of its widths).
+  Study 59's routes that leaned on the faint strata (tilted NPE-IS below S/N 3) solve the smaller problem.
+\item \textbf{The guided sampler's routing is a bulk path, not a tail.} If S1 fails on the bright stars as the toys
+  predict for a network that misses, T runs on at least a third of the stars: at its 50--140 A100-seconds a star,
+  $(1.4$--$3.9)\times10^3$ A100-hours per $10^5$ bright stars, against $(3.8$--$7.5)\times10^4$ for the grid at its 23--45
+  A100-minutes a star (the rehearsal). T's accuracy and cost on the gold sample's 64 brightest stars (32 in each of the top two strata, which the
+  bright-weighted selection now justifies) decide the method.
+\item \textbf{The top stratum needs splitting.} ``Above 3'' now spans S/N 3 to 30 and holds most of the weight: the
+  analysis should report 3--10 and above 10 apart, which the gold sample's 32 top-stratum stars allow.
+\end{itemize}
+
+\paragraph{What it implies for the NPE's training set.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Where the network is worst is where T1's stars are.} The training prior's amplitudes are log-uniform over
+  five decades (\snmPriorE\,\% of its T1 stars above S/N 3), and the network's posterior is least accurate at high S/N
+  (the bright stars' miss). Training should weight the high amplitudes more (an amplitude prior closer to DR3's
+  distribution, or the bright stars oversampled), and its accuracy be checked by S/N against T1's mix, not the prior's.
+\item \textbf{Is the template right for these stars?} The large-amplitude variables of T1's luminosities are
+  semi-regular and small-amplitude red giants, partly coherent and multi-periodic. The nested template (with the LSP)
+  must describe them, or the bright stratum carries a model error that no sampler removes; posterior predictive checks
+  on DR3's LPVs are the test (T1.15 (f)).
+\item \textbf{The population model's amplitudes feed the simulations.} The rehearsal's survey (study 66) and the
+  population model's draws use the amplitude relation, so they test the faint regime T1 mostly is not in; the
+  relation must be recalibrated (DR3's LPVs and, below their threshold, the epoch photometry of study 41's sample; Kepler's
+  luminous giants, Yu et al.\ 2020, as a check), and the next rehearsal drawn from it.
+\end{itemize}
+
 \section{How the arms will be judged}\label{sec:a52_judge}
 \paragraph{Per stratum, self-reported and measured.} For each arm, knob and stratum: the population-weighted effective
 sample size and $\hat k$, from the draws; the random part's share and its bound on the systematic bias, against the

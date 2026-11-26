@@ -20,7 +20,12 @@ magnitudes real giants have:
      (the strata are defined on exactly that: S/N = A / median σ_G, ``grid_refinement.select_stratified``);
   4. T1's other cuts: G in 8–13, the signal's rms below 0.1 (the domain's ŝ_G cut).
 
-Then the strata's shares (0–0.1, 0.1–0.3, 0.3–1, 1–3, > 3), against the training prior's. Caveats: the amplitude
+Then the strata's shares (0–0.1, 0.1–0.3, 0.3–1, 1–3, > 3), against the training prior's.
+
+**Rebuilt on DR3's measured amplitudes** (``dr3_measured``, figure be02; what study 70 reads): study 41's DR3 rehearsal
+sample's T1-like giants (FLAME's L, GSP-Phot's T_eff, G 8–13), weighted to the list's luminosities; each long-period
+variable's rms from its catalogued G semi-amplitude (Lebzelter et al. 2023), at least 0.921 A/√2; every other star
+between the amplitude relation (low) and the catalogue's threshold, a 5–95 % range under 0.1 mag (high). Caveats: the amplitude
 relation is an extrapolation below ν_max ≈ 3 µHz; the list's temperatures rest on one colour and the dust prior's
 mean, its parallaxes reach ϖ/σ_ϖ = 2, and the query is a superset of T1 (before its refinement on rusty). And the amplitude relation is the radial
 mode's (Mosser et al.'s A_max) taken as the signal's total rms, which the modes' visibilities would raise by a factor of
@@ -198,6 +203,44 @@ def figure(snr_t1, snr_prior, shares_t1, shares_prior, w_t1=None):
         plt.close(fig)
 
 
+LPV_RMS_PER_AMPLITUDE = 0.921 / np.sqrt(2.0)   # a G semi-amplitude [mag] to the fundamental's rms in relative flux
+NON_LPV_RMS_MAX = 0.921 * 0.1 / 3.29            # outside the LPV catalogue: 5–95 % range < 0.1 mag, σ < 0.1/3.29 mag
+
+
+def dr3_measured(g_centre, sigma_med, weights, seed: int = SEED):
+    """T1's S/N from DR3's measured amplitudes (module docstring, "Rebuilt"): the rehearsal sample's T1-like giants
+    (FLAME's L, GSP-Phot's T_eff, G 8–13), weighted to the December list's luminosities (0.1 dex bins); each LPV's rms
+    its fundamental's, 0.921 A/√2 (``lpv_amplitude``, the half peak-to-peak of the fundamental Fourier term in G,
+    Lebzelter et al. 2023), at least; every other star's between the amplitude relation at its ν_max (from L, T_eff and
+    1.2 M☉; 0.1 dex scatter: ``low``) and the catalogue's threshold (its 5–95 % range under 0.1 mag: ``high``). Returns
+    the S/N of both bounds, the weights, the LPV flags and the stars' log L."""
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.population_inference.population_model import AmplitudeRelation
+    from gaia_asteroseismology.population_inference.scaling_relations import NUMAX_SUN, TEFF_SUN
+    z = np.load(support.DATA / "dr3_rehearsal" / "sample.npz", allow_pickle=True)
+    log_l = np.log10(np.asarray(z["lum_flame"], float))
+    teff = np.asarray(z["teff_gspphot"], float)
+    g = np.asarray(z["phot_g_mean_mag"], float)
+    amp = np.asarray(z["lpv_amplitude"], float)
+    keep = ((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]) & (teff >= T1.teff[0]) & (teff <= T1.teff[1])
+            & (g >= T1.g[0]) & (g <= T1.g[1]))
+    log_l, teff, g, amp = log_l[keep], teff[keep], g[keep], amp[keep]
+    lpv = np.isfinite(amp)
+    numax = NUMAX_SUN * MASS * (teff / TEFF_SUN) ** 3.5 / 10**log_l          # g ∝ M/R², R² ∝ L/T⁴, ν_max ∝ g T^−½
+    rng = np.random.default_rng(seed)
+    relation = AmplitudeRelation().sample(numax, teff, rng)
+    low = np.where(lpv, LPV_RMS_PER_AMPLITUDE * amp, relation)
+    high = np.where(lpv, LPV_RMS_PER_AMPLITUDE * amp, np.maximum(relation, NON_LPV_RMS_MAX))
+    sigma = np.interp(g, g_centre, sigma_med)
+    in_domain = low <= MAX_RMS                                              # T1's cut on the signal's rms
+    centres, dens = weights
+    edges = np.append(centres - L_BIN / 2, centres[-1] + L_BIN / 2)
+    have = np.histogram(log_l, edges)[0].astype(float)
+    w = np.interp(log_l, centres, dens / np.maximum(have / have.sum(), 1e-12))
+    m = in_domain
+    return low[m] / sigma[m], high[m] / sigma[m], w[m], lpv[m], log_l[m]
+
+
 def list_weights(log_l, teff, g):
     """The December list's stars in T1's domain (luminosity, temperature, G): their luminosity density in 0.1 dex bins
     (the population's luminosities reweighted to it) and their (log L, G) for the magnitudes."""
@@ -207,6 +250,42 @@ def list_weights(log_l, teff, g):
     edges = np.arange(T1.log_l[0], T1.log_l[1] + L_BIN / 2, L_BIN)
     hist, _ = np.histogram(log_l[keep], edges)
     return (0.5 * (edges[:-1] + edges[1:]), hist / hist.sum()), log_l[keep], g[keep], int(keep.sum())
+
+
+def figure_measured(snr_lo, snr_hi, w, lpv, s_model, s_lo, s_hi):
+    """be02: T1's S/N from DR3's measured amplitudes. Left: the LPVs' S/N (measured) and the other stars' between the
+    amplitude relation (low) and the LPV catalogue's threshold (high). Right: the strata's shares, the amplitude
+    relation alone (be01) against DR3's, its two bounds."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+    from misspecification_figures import style
+    with style(), plt.rc_context({"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+                                  "legend.fontsize": 12}):
+        fig, (a1, a2) = plt.subplots(1, 2, figsize=(12.5, 4.6))
+        bins = np.logspace(-2, 3, 61)
+        tot = w.sum()
+        a1.hist(snr_lo[lpv], bins, weights=100 * w[lpv] / tot, histtype="stepfilled", color="tab:red", alpha=0.5,
+                label="LPVs (measured)")
+        a1.hist(snr_lo[~lpv], bins, weights=100 * w[~lpv] / tot, histtype="step", lw=2, color="tab:blue",
+                label="others, relation")
+        a1.hist(snr_hi[~lpv], bins, weights=100 * w[~lpv] / tot, histtype="step", lw=2, ls="--", color="tab:blue",
+                label="others, threshold")
+        for e in EDGES[1:-1]:
+            a1.axvline(e, color="k", lw=0.8, ls=":")
+        a1.set(xscale="log", xlabel="S/N", ylabel=r"stars per bin [\%]")
+        a1.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        a1.legend(frameon=False, loc="upper left")
+        x = np.arange(5)
+        for off, sh, colour, label in ((-0.27, s_model, "tab:gray", "amplitude relation"),
+                                       (0.0, s_lo, "tab:blue", "DR3, others low"),
+                                       (0.27, s_hi, "tab:red", "DR3, others high")):
+            a2.bar(x + off, 100 * np.asarray(sh), 0.26, color=colour, label=label)
+        a2.set_xticks(x, ["$<0.1$", "0.1–0.3", "0.3–1", "1–3", "$>3$"])
+        a2.set(xlabel="S/N stratum", ylabel=r"share of T1's stars [\%]")
+        a2.legend(frameon=False, loc="upper right")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "be02_snr_measured.pdf", bbox_inches="tight")
+        plt.close(fig)
 
 
 def main():
@@ -227,6 +306,15 @@ def main():
         "source": "study 71: population model weighted to the December list's luminosities, at its magnitudes"},
         indent=1))
     figure(snr, snr_prior, s_t1, s_prior, w)
+    snr_lo, snr_hi, w_m, lpv, _ = dr3_measured(g_centre, sigma_med, weights)
+    s_lo, s_hi = shares_of(snr_lo, w_m), shares_of(snr_hi, w_m)
+    figure_measured(snr_lo, snr_hi, w_m, lpv, s_t1, s_lo, s_hi)
+    (out_dir / "shares.json").write_text(json.dumps({
+        "edges": [float(e) for e in EDGES[:-1]] + ["inf"], "shares": s_lo.tolist(), "shares_high": s_hi.tolist(),
+        "model_shares": s_t1.tolist(), "prior_shares": s_prior.tolist(), "dr3_giants_shares": s_dr3.tolist(),
+        "stars": int(snr_lo.size),
+        "source": "study 71: DR3's measured amplitudes (LPVs; the others at the amplitude relation, a lower bound), "
+                  "weighted to the December list's luminosities"}, indent=1))
     wq = w / w.sum()
     order = np.argsort(snr)
     median_snr = float(snr[order][np.searchsorted(np.cumsum(wq[order]), 0.5)])
@@ -242,6 +330,15 @@ def main():
         numbers[f"snmShare{'ABCDE'[k]}"] = percent(a)
         numbers[f"snmPrior{'ABCDE'[k]}"] = percent(b)
         numbers[f"snmDrThreeShare{'ABCDE'[k]}"] = percent(c)
+    wl = w_m / w_m.sum()
+    numbers["snmMeasStars"] = f"{snr_lo.size:,}".replace(",", "\\,")
+    numbers["snmMeasLpv"] = f"{100 * np.sum(wl[lpv]):.0f}"
+    numbers["snmNonLpvMax"] = f"{1e3 * NON_LPV_RMS_MAX:.0f}"
+    for k, (a, b) in enumerate(zip(s_lo, s_hi, strict=True)):
+        numbers[f"snmMeasLow{'ABCDE'[k]}"] = percent(a)
+        numbers[f"snmMeasHigh{'ABCDE'[k]}"] = percent(b)
+    print("measured, non-LPVs at the relation:", np.round(s_lo, 4).tolist())
+    print("measured, non-LPVs at the threshold:", np.round(s_hi, 4).tolist(), "LPV share", round(float(np.sum(wl[lpv])), 3))
     for f in AMP_FACTORS:
         snr_f, *_, w_f = mix(l_list, g_list, g_centre, sigma_med, amp_factor=f, weights_l=weights)
         s_f = shares_of(snr_f, w_f)

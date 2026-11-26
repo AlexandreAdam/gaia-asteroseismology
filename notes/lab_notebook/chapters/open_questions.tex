@@ -860,4 +860,36 @@ with amplitudes four times larger, \snmShareEAmpFour\,\%. Which is right decides
 bright stars matter. Options: calibrate the relation's normalization and slope on DR3's long-period variables or on
 OGLE's small-amplitude red giants in T1's luminosities (their G amplitudes against $\nu_{\max}$ or the period); include
 the modes' visibilities in the rms the template's amplitude means; or let T1's own population fit carry the relation
-and report the methods' accuracy over the range of mixes it allows.
+and report the methods' accuracy over the range of mixes it allows. \emph{Partly answered the same day}
+(Chapter~\ref{ch:a52_guided}, ``Rebuilt on DR3's measured amplitudes''): \snmMeasLpv\,\% of T1-like DR3 giants are
+catalogued long-period variables with amplitudes some thirty times the relation's, so at least \snmMeasLowE\,\% of T1 has
+S/N above 3; the rest need their epoch photometry.
+
+
+\section{The large-amplitude giants: is the template right for them? (critical)}\label{sec:q_lpv_template}
+\emph{Raised 2026-11-26} (Chapter~\ref{ch:a52_guided}, ``Rebuilt on DR3's measured amplitudes''). \textbf{Why it matters.}
+At least \snmMeasLowE\,\% of T1's stars are DR3 long-period variables: G amplitudes of a few per cent in flux, S/N
+around 10. Every star inside the luminosity cut is modelled, so they are T1's, and at that S/N they carry most of the
+information on the relations' exponents. The template and the network were built and trained with the amplitude
+relation in mind, which put almost none of T1 there; it was not flagged earlier because the S/N mix had never been
+taken from data.
+
+\textbf{Do they belong to the science goal?} Most likely yes. In T1's luminosities they are semi-regulars and OGLE's
+small-amplitude red giants (the domain's cut on the rms removes the Miras), and their variability is read as the
+luminous end of the same convection-driven oscillations: their period--luminosity sequences as low-order radial and
+dipole modes following $\nu_{\max}$'s scaling (Dziembowski \& Soszyński 2010; Mosser et al.\ 2013; Stello et al.\ 2014; the
+Kepler luminous giants of Yu et al.\ 2020 continuing smoothly into the regime). They are then where T1's question is
+newest. (References from memory, to check before the paper.)
+
+\textbf{What could go wrong.} (i) \emph{The template}: at low radial orders the comb has collapsed to a few peaks,
+sometimes nearly coherent, sometimes multi-periodic; if the nested template (Lorentzian modes, $Q$ 5--100, the LSP)
+misfits them, they bring a model error no sampler removes, and it dominates the result. (ii) \emph{A mixed population}:
+if part of the group pulsates otherwise (closer to the Miras), one set of relations fitted across both is biased without
+the fit flagging it. A change of the template means retraining the network, so this is settled first.
+
+\textbf{The tests.} (a) Posterior predictive checks of the template on real light curves of such stars (the power
+spectrum's shape, the coherence, the amplitudes), T1.15 (f)'s checks where they matter most; (b) the evidence of the
+template against a coherent alternative (the class-evidence machinery of M5.5); (c) a split fit: the exponents from the
+low- and the large-amplitude stars apart, which must agree (a cut on amplitude is a cut on the data: it enters through
+$p(S\mid\Lambda)$ only). If they fail: a tighter amplitude cut in the domain (simple, but it gives up the most
+informative stars), or a template extended for low-order, more coherent modes, and the network retrained.
