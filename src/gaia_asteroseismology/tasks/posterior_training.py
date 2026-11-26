@@ -40,6 +40,9 @@ code                math        meaning
 ``skip``            K           size of the context's skip into the head (0: none; lab notebook A29)
 ``domain``          S           train on the stars of a domain only ("t1": ``amortized.domain.T1``; "": all)
 ``probe_run``       —           a run whose ``probe_stage`` holds the probe stars' chains (``head_probe``)
+``init_from``       —           a model directory (``<run>/<stage>/model_<i>``, under the runs' root) whose weights
+                                start this training, at ``init_checkpoint`` (0: its last), with a fresh optimizer
+                                (the v2 stream's fine-tune from v1, PLAN T1.19 (b)); the architecture must match
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A26, "The stream into the trainer"; the model and the code
@@ -100,6 +103,19 @@ def script_parameters(training, *, lsp: bool = False, g_only: bool = False, **op
     return out
 
 
+def initial_weights(model, source, checkpoint: int | None = None):
+    """``model`` with the weights of the training in ``source`` (a model directory) at ``checkpoint`` (None: its last);
+    raises unless the two architectures and parameter spaces are the same."""
+    from ..amortized import checkpoints as ck
+    mine = json.loads(json.dumps(ck.model_hyperparameters(model)))         # as stored: tuples become lists
+    theirs = ck.load_hyperparameters(source)
+    if mine != theirs:
+        differ = sorted(k for k in set(mine) | set(theirs) if mine.get(k) != theirs.get(k))
+        raise ValueError(f"--init-from {source}: its architecture differs from this training's in {differ}")
+    loaded, _, _ = ck.load_model(source, checkpoint)
+    return loaded
+
+
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 500_000,
@@ -110,7 +126,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     max_minutes: float = 0.0, validation_batches: int = 8, no_posthoc: bool = False,
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
                     domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0,
-                    model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False):
+                    model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False,
+                    init_from: str = "", init_checkpoint: int = 0):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
@@ -154,6 +171,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     home = ctx.stage_dir(model_stage) if model_stage else ctx.output_dir
     path = home / f"model_{ctx.index:02d}"
     path.mkdir(parents=True, exist_ok=True)
+    if init_from and ck.last_checkpoint(path) == 0:     # a fresh start from another training's weights
+        model = initial_weights(model, ctx.output_root.parent / init_from, init_checkpoint or None)
     validation = _validation_batches(shards, batch, validation_batches)
     record = path / "validation.json"
     history = json.loads(record.read_text()) if record.exists() else []
@@ -183,7 +202,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
 
     script_params = script_parameters(training, n_workers=n_workers, seed=seed, source_run=source_run,
                                       template=template, lsp=lsp, g_only=g_only, sigma_zero=sigma_zero, preset=preset,
-                                      encoder_inputs=encoder_inputs, skip=skip, domain=domain)
+                                      encoder_inputs=encoder_inputs, skip=skip, domain=domain,
+                                      **({"init_from": init_from, "init_checkpoint": init_checkpoint} if init_from else {}))
     selection = None
     if domain:
         from ..amortized.domain import DOMAINS

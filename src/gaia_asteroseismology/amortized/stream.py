@@ -97,9 +97,13 @@ class StarTokens:
         return int(self.dt.size)
 
 
-def tokens(lc, source, theta) -> StarTokens:
-    """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring)."""
+def tokens(lc, source, theta, jitter: float = 0.0) -> StarTokens:
+    """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring); ``jitter``,
+    the instrument's fitted jitter for the star, folded into each row's error, σ_k = (σ_rep,k² + j²)^½ (lab notebook
+    A27: the network reads the corrected errors; the stage does the same on DR4)."""
     t, band, y, sigma, fov, psi = centred_rows(lc)
+    if jitter:
+        sigma = np.sqrt(np.asarray(sigma, float) ** 2 + float(jitter) ** 2)
     t0 = float(np.min(t))
     psi = np.zeros_like(t) if psi is None else np.asarray(psi, float)
     fov = np.ones_like(band) if fov is None else np.asarray(fov)
@@ -107,6 +111,13 @@ def tokens(lc, source, theta) -> StarTokens:
                       axis=1).astype(np.float32)
     context = np.array([source.G, source.bp_rp, source.L, source.Teff, source.ra, source.dec, t.size], float)
     return StarTokens(int(source.source_id), t - t0, values, context, np.asarray(theta, float))
+
+
+def jitter_by_source(truth: dict) -> dict:
+    """Each star's fitted jitter (``jitter_fit``, the v2 stream), by source_id; empty when the truth has none."""
+    if "jitter_fit" not in truth:
+        return {}
+    return {int(s): float(j) for s, j in zip(truth["source_id"], truth["jitter_fit"], strict=True) if np.isfinite(j)}
 
 
 def theta_by_source(truth: dict) -> dict:
@@ -130,7 +141,8 @@ def theta_by_source(truth: dict) -> dict:
 
 G_ONLY = {"bands": (0,)}            # the simulator's override for G-band-only stars (no BP, no RP rows)
 
-PRESETS = {"calibrated": ChallengeConfig.calibrated, "default": ChallengeConfig,
+PRESETS = {"calibrated": ChallengeConfig.calibrated, "calibrated_v2": ChallengeConfig.calibrated_v2,
+           "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}
 
 
@@ -151,10 +163,19 @@ def draw_stars(n: int, rng, *, library=None, split: str = "train", prior=None, p
     file they came from."""
     challenge = draw_challenge(challenge_config(n, library=library, split=split, prior=prior, preset=preset,
                                                 overrides=overrides), rng)
+    stars, lcf = draw_tokens(challenge, with_file=True)
+    return stars, lcf, challenge
+
+
+def draw_tokens(challenge, with_file: bool = False):
+    """A drawn challenge's stars as ``StarTokens`` (cleaned first; the fitted jitter folded in, the v2 stream), and,
+    with ``with_file``, the cleaned light-curve file."""
     lcf = lightcurves_from_exchange(challenge.sources, challenge.rows, exchange_attrs())
     theta = theta_by_source(challenge.truth)
-    stars = [tokens(lc, src, theta[int(src.source_id)]) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
-    return stars, lcf, challenge
+    jitter = jitter_by_source(challenge.truth)
+    stars = [tokens(lc, src, theta[int(src.source_id)], jitter.get(int(src.source_id), 0.0))
+             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
+    return (stars, lcf) if with_file else stars
 
 
 def padded_length(n: int, ladder=PAD_LADDER) -> int:
@@ -224,7 +245,8 @@ def write_params(path, columns: dict, **attrs):
 
 INSTRUMENT_FIELDS = ("drift_rms", "drift_timescale", "drift_step_rms", "drift_residual", "drop_bad_epoch_rows",
                      "outlier_rate", "n_bad_epochs", "error_scale", "error_jitter", "noise_dof", "fov_offset_rms",
-                     "blend_fraction", "blend_harmonics", "band_ratio_scatter")
+                     "blend_fraction", "blend_harmonics", "band_ratio_scatter", "jitter_range", "jitter_fit_scatter",
+                     "error_row_scatter", "error_factor_range", "outlier_rate_range")
 
 
 def write_instrument(path, challenge, config):
@@ -240,6 +262,8 @@ def write_instrument(path, challenge, config):
             for k, v in table.items():
                 group.create_dataset(k, data=np.asarray(v))
         h5.attrs.update({k: (np.nan if getattr(config, k) is None else getattr(config, k)) for k in INSTRUMENT_FIELDS})
+        if getattr(config, "blend_prior", None) is not None:          # the v2 stream's blends: their prior's settings
+            h5.attrs["blend_prior"] = repr(config.blend_prior)
     tmp.replace(path)
     return path
 

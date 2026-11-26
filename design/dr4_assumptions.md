@@ -74,6 +74,7 @@ re-check against the **final** data model on release (row A3).
 | F2 | `grid_refinement.py` l. 84, `head_probe.py` l. 121, `posterior_check.py` l. 56–57, `detected_weights.py` l. 105; `amortized/exact.py` l. 59; `amortized/input_mixture.py` l. 45–46 | outlier rate 0.005 (the simulator's), floor 0.1, dof 1; the encoder's 0.01 | measured on DR4 | **silent** |
 | F3 | `simulation/photometric_noise.py` l. 27–31; `simulation/star_data.py` l. 49; `self_challenge.py` l. 110–132 | an illustrative σ_G(G), band errors (1, 2, 2), FoV offset 5 × 10⁻⁴, drift 5 × 10⁻⁴, blends 5 % | DR4's epoch errors and systematics | silent training/data mismatch |
 | F4 | `star_inference/object_nuisance.py` l. 116–129; `evidence_pipeline.py` l. 100 | blend prior on DR3's `ipd_gof_harmonic_amplitude` scale, but the column is never carried (`sources_from_gaia` l. 172–185) | DR4's distribution | silent: always the fallback τ₀ |
+| F5 | `simulation/blend_prior.py` `BlendPrior` (added 2026-11-26, T1.19 (f)) | a provisional star-count model (sky mean at G < 21 from DR3's 1.8 × 10⁹ sources; no bulge or arms), Andrae+2018's BC_G (DR2's G passband), Raghavan+2010's binaries; distances without extinction | calibrate the counts on DR4's own source densities around T1's stars; DR4's BC_G if the passband changed | **silent**: the v2 stream's blends, hence the head's training and (once wired) the likelihood's blend prior |
 
 ## H. Metallicity (added 2026-11-23, T1.17)
 

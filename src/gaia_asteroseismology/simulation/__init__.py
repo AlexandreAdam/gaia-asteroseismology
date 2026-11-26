@@ -11,6 +11,7 @@ star_populations         OscillatorPopulation, draw_solar_like_star: random star
 light_curves             draw_light_curve: exact GP draws at given epochs
 waveforms                Signal protocol; solar_like, sho, sinusoid, long_period, constant
 systematics              S1 FoV offsets, S2 scan-angle signal of blends, S3 shared drift, S4 errors
+blend_prior              each star's blend prior: bound companions by L, chance alignments by G and latitude
 outliers                 row outliers (spike, scaled, foreign) and bad epochs shared by all stars
 star_data                the star half: signal + systematics + noise → one star's rows, truth
 dr4_files                simulated stars written as Gaia DR4 serves them (epoch photometry, gaia_source)

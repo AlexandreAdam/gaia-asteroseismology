@@ -196,6 +196,24 @@ clean stars: they have power at the scanning-law frequencies, absorb part of any
 an Occam factor everywhere.
 \end{physics}
 
+\paragraph{A physical prior for the blend.} How bright a companion can be is not the same for every star.
+\code{simulation/\allowbreak{}blend\_prior} gives each star the probability of a blend inside the window and the
+distribution of its flux ratio $q$ in $G$, from two populations. \emph{Bound companions}: a fraction $f_b=0.45$ of giants,
+at semi-major axes log-normal about 50\,AU (Raghavan et al.\ 2010), seen at $\rho=a/d$; a mass ratio uniform on
+$[0.1,1]$; the companion still on the main sequence unless its mass is within 4\,\% of the giant's
+($L_c=M_c^4$, $T_c=5772\,M_c^{0.6}$\,K), so that
+\[
+q=\frac{L_c}{L}\,10^{0.4\,[{\rm BC}_G(T_c)-{\rm BC}_G(T_{\rm eff})]},
+\]
+with Andrae et al.\ (2018)'s ${\rm BC}_G$ and $d$ from $L$, $T_{\rm eff}$ and $G$: a companion carrying 1\,\% of the light is
+rare, rarer the more luminous the giant, and only near-twins reach 10\,\%. \emph{Chance alignments}: sources brighter than
+$G-2.5\log_{10}q$ at the density of a provisional star-count model in galactic latitude, within the separations that
+modulate the flux ($0.25$--$1.2''$, where the window's harmonics are non-zero; closer companions only dilute). Across T1 a
+blend with harmonics above $10^{-3}$ occurs in 0.1--1.4\,\% of stars and above $10^{-2}$ in 0.02--0.15\,\%, depending
+on $L$, $G$ and crowding. The v2 training stream draws each star's blend from it. Over the prior the columns'
+coefficients are a scale mixture, $\tau^2=q^2\langle a_k^2\rangle/2$ given $(q,\rho)$ (\code{BlendPrior.scale\_mixture}: no
+blend, and one node per decade of $\tau$ from $10^{-4}$, at its rms); the likelihood still uses $\tau_n$ above.
+
 \begin{codebox}
 \code{star\_inference/\allowbreak{}object\_nuisance.py}: \code{Columns} (the matrix, prior variances, names; added with
 \code{+}), \code{band\_offsets}, \code{fov\_offsets}, \code{scan\_harmonics}, \code{blend\_prior\_scale} and

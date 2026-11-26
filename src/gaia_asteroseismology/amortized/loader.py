@@ -152,7 +152,9 @@ def heldout_stars(shard_dir) -> list:
         columns.setdefault(k, np.full(columns["source_id"].size, nominal))   # simulator's constant then
     for k, absent in LSP_ABSENT.items():                         # sets drawn before the LSP (T1.13): none
         columns.setdefault(k, np.full(columns["source_id"].size, absent))
-    return [tokens(lc, src, [columns[k][row[int(src.source_id)]] for k in STORED])
+    jitter = columns.get("jitter_fit")                          # the v2 stream's sets: folded into σ, as in training
+    return [tokens(lc, src, [columns[k][row[int(src.source_id)]] for k in STORED],
+                   0.0 if jitter is None else float(jitter[row[int(src.source_id)]]))
             for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True)]
 
 

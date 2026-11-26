@@ -102,9 +102,18 @@ so the network sees simulated and real stars through one code path (\code{amorti
 library, a star costs \tdMsStar\,ms on one core (\tdStarsPerSecond\ stars a second): cheap enough to draw while the network
 trains.
 
+\paragraph{The instrument as DR4 gives it (the v2 stream).} The preset \code{calibrated\_v2} draws each star's instrument
+instead of one for all: a true jitter $j$ log-uniform on $10^{-4}$--$3\times10^{-3}$ and the instrument fit's estimate
+$\hat\jmath=j\,e^{0.2z}$; each row's error scattered by $e^{0.25z_k}$ about the star's and the star's error curve
+$\sigma_G(G)$ scaled by a factor log-uniform on 0.5--2 (DR4's curve is unknown); an outlier rate $\epsilon$ log-uniform on
+$10^{-3}$--$3\times10^{-2}$; the shared bad epochs' rows kept, since nothing finds them on DR4. The scan angle and the
+blends are as in \code{calibrated}.
+
 \paragraph{Tokens.} For a star with rows $(t_k,b_k,y_k,\sigma_k,f_k,\psi_k)$ (time, band, flux, error, field of view, scan
 angle) and first epoch $t_0=\min_kt_k$, each row becomes a token: its time since the first epoch,
-$\Delta t_k=t_k-t_0$ (kept in float64), and its other values $v_k$; $t_0$ itself is not given to the network. The star's
+$\Delta t_k=t_k-t_0$ (kept in float64), and its other values $v_k$; $t_0$ itself is not given to the network. The error
+token carries the fitted jitter folded in, $\sigma_k\to(\sigma_k^2+\hat\jmath^2)^{1/2}$, as the stage does on DR4 with the
+instrument fit's $j$ (zero for the \code{calibrated} preset). The star's
 context is $G$,
 colour, $L$, $T_{\rm eff}$, sky position and number of rows. \code{pack} pads a list of stars to a common length with a
 mask; \code{buckets} groups stars of similar length so that padding stays small.

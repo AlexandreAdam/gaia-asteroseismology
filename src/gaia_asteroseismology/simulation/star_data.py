@@ -77,8 +77,10 @@ class StarData:
 def draw_star_data(source_id: int, epochs: Epochs, signal: Signal, *, sigma_g: float, rng,
                    bands: Sequence[int] = (0, 1, 2), band_error=DEFAULT_BAND_ERROR,
                    systematics: Sequence = (), error_model: ErrorModel = EXACT_ERRORS,
-                   outliers: Sequence = ()) -> StarData:
-    """Draw one star's rows: signal + systematics + noise (module docstring)."""
+                   outliers: Sequence = (), error_row_scatter: float = 0.0) -> StarData:
+    """Draw one star's rows: signal + systematics + noise (module docstring). ``error_row_scatter`` > 0 scatters each
+    row's error lognormally about the star's (σ_j = σ e^{s z_j}, the noise drawn at σ_j: DR4's errors vary transit to
+    transit, lab notebook A46); 0 keeps one error a band (and the random stream unchanged)."""
     bands = np.asarray(bands, dtype=np.int64)
     n = epochs.n
     t = np.repeat(epochs.t, bands.size)
@@ -91,6 +93,8 @@ def draw_star_data(source_id: int, epochs: Epochs, signal: Signal, *, sigma_g: f
     for component in systematics:
         parts[_name(component)] = component.evaluate(t, band, fov, psi)
     error = sigma_g * np.asarray(band_error, float)[band]
+    if error_row_scatter > 0:
+        error = error * np.exp(error_row_scatter * rng.standard_normal(t.size))
     parts["noise"] = error_model.draw_noise(error, rng)
     value = np.sum(list(parts.values()), axis=0)
     hit = Outliers.none(t.size)

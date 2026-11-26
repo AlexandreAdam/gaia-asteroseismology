@@ -16,7 +16,11 @@ Training draws its stars while it runs (``amortized.loader``) and stores nothing
   the seed and the code id in its header; and ``instrument.h5``: the draw's drift left in the data, its shared bad epochs
   and the preset's instrument settings, which the exact likelihood needs (``stream.write_instrument``). The exchange file
   goes to node-local storage (``$TMPDIR``), not ceph. These are the held-out sets of A18's convention: validation
-  serves training, the test set only the final evaluation.
+  serves training, the test set only the final evaluation. ``--domain t1`` keeps only the stars in T1's domain
+  (``amortized.domain``), judged on the same tokens as the training loader's, so the held-out loss is T1's; under the
+  v2 stream (``--preset calibrated_v2``) ``params.h5`` also holds each star's instrument draw (``jitter``,
+  ``jitter_fit``, ``outlier_rate``, ``error_factor``), which the held-out tokens (``jitter_fit``, folded into σ) and
+  the exact likelihood need.
 
 Symbols
 -------
@@ -29,6 +33,8 @@ code                math        meaning
 ``split``           —           train, validation or test (the library's split, and the stream's)
 ``t0``              t₀          the star's first epoch [TCB d since 2010.0]
 ``n_rows``          n           the star's rows after cleaning
+``domain``          S           keep only the stars of this domain ("t1"; "": all)
+``jitter_fit``      ĵ           the v2 stream's fitted jitter of a star (folded into its tokens' σ)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A18, "The star encoder: epochs as tokens" and "The first
@@ -63,7 +69,8 @@ def epoch_library(ctx, n_positions: int = 0, seed: int = 0, guard: float = 0.0):
 
 @task("training-set")
 def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation", library_stage: str = "",
-                 preset: str = "calibrated", one_mode: bool = False, lsp: bool = False, g_only: bool = False):
+                 preset: str = "calibrated", one_mode: bool = False, lsp: bool = False, g_only: bool = False,
+                 domain: str = ""):
     """Draw one shard of a stored set of one split: light curves and their parameters (module docstring)."""
     from ..amortized.stream import (
         CONTEXT,
@@ -90,6 +97,14 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
     config = challenge_config(n_stars, library=library, split=split, prior=prior, preset=preset,
                               overrides=G_ONLY if g_only else None)
     challenge = draw_challenge(config, stream_rng(seed, split, ctx.index))
+    if domain:                                   # the stars the training loader would keep (amortized.domain)
+        from ..amortized.domain import DOMAINS, select
+        from ..amortized.stream import draw_tokens
+        keep = {int(t.source_id) for t in select(draw_tokens(challenge), DOMAINS[domain])}
+        challenge = dataclasses.replace(challenge, **{
+            name: {k: np.asarray(v)[np.isin(np.asarray(table["source_id"], np.int64), list(keep))]
+                   for k, v in table.items()}
+            for name, table in (("sources", challenge.sources), ("rows", challenge.rows), ("truth", challenge.truth))})
 
     new_id = {int(s): ID_BASE + ctx.index * n_stars + j for j, s in enumerate(challenge.sources["source_id"])}
     for table in (challenge.sources, challenge.rows, challenge.truth):
@@ -108,6 +123,13 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
                "t0": np.array([float(np.min(lc.t)) if lc.t.size else np.nan for lc in lcf.lightcurves])}
     for k in ("ra", "dec", "G", "bp_rp", "L", "Teff"):
         columns[k] = np.array([getattr(src, k) for src in lcf.sources], float)
+    truth_row = {int(s): j for j, s in enumerate(challenge.truth["source_id"])}
+    drawn = {"jitter_fit": "jitter_fit", "outlier_rate": "outlier_rate", "error_factor": "error_factor"}
+    if "jitter_fit" in challenge.truth:            # a jitter drawn per star: its true value too
+        drawn["jitter"] = "error_jitter"
+    for k, name in drawn.items():
+        if name in challenge.truth:
+            columns[k] = np.array([float(challenge.truth[name][truth_row[i]]) for i in ids])
     write_params(out / "params.h5", columns, file_kind="training_params", parameters=list(PARAMS),
                  context=list(CONTEXT), prior=dataclasses.asdict(prior), split=split, preset=preset, seed=seed,
                  index=ctx.index, library=library_stage, code_id=provenance.code_id())

@@ -51,6 +51,17 @@ code                   math        meaning
 ``epoch_library``      —           if set, positions and DR4 epochs come from this library
                                    (``simulation.epoch_library``), from its split ``library_split``,
                                    instead of uniform positions and the scanning law
+``jitter_range``       j           if set, each star's true jitter drawn log-uniform on this range (replaces
+                                   ``error_jitter``; the v2 stream, PLAN T1.19 (b))
+``jitter_fit_scatter`` —           the log-normal scatter of the fitted jitter about the true one: what the
+                                   instrument fit would give (``jitter_fit`` in the truth; the tokens fold it)
+``error_row_scatter``  s_σ         log-normal scatter of each row's error about the star's (A46)
+``error_factor_range`` —           if set, each star's σ_G(G) scaled by a factor log-uniform on this range (DR4's
+                                   error curve unknown: register row F3)
+``outlier_rate_range`` —           if set, each star's ε drawn log-uniform on this range (replaces ``outlier_rate``)
+``blend_prior``        p(q, ρ)     if set, each star's blend drawn from its physical prior (``simulation.blend_prior``:
+                                   bound companions by the giant's L, chance alignments by G and latitude), replacing
+                                   ``blend_fraction``, ``blend_separation`` and ``blend_flux_ratio``
 ``signal_prior``       —           if set, every star's signal is drawn from it instead of the
                                    population's classes (e.g. ``simulation.template_prior.TemplatePrior``,
                                    the training sets of M10); the star's context, epochs, noise and
@@ -131,6 +142,12 @@ class ChallengeConfig:
     drop_bad_epoch_rows: bool = False     # cut the rows inside the shared bad epochs
     band_ratio_scatter: float | None = None   # each star's band ratios about the law in T_eff (A27)
     colour: str = "fixed"                 # "fixed" (band_offset) or "teff" (stars.colours; A30)
+    jitter_range: tuple | None = None     # each star's true jitter, log-uniform (v2; replaces error_jitter)
+    jitter_fit_scatter: float = 0.0       # log-normal scatter of the fitted jitter about the true one
+    error_row_scatter: float = 0.0        # log-normal scatter of each row's error (A46)
+    error_factor_range: tuple | None = None   # each star's σ_G(G) scaled, log-uniform
+    outlier_rate_range: tuple | None = None   # each star's ε, log-uniform (v2; replaces outlier_rate)
+    blend_prior: object = None            # a simulation.blend_prior.BlendPrior: each star's own blend (v2)
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -151,6 +168,20 @@ class ChallengeConfig:
         the known bad epochs removed; each star's band ratios about the law with a 15 % scatter. Blends, outliers and
         unusable rows stay."""
         base = dict(drift_residual=1e-4, drop_bad_epoch_rows=True, band_ratio_scatter=0.15, colour="teff")
+        return cls(**{**base, **kw})
+
+    @classmethod
+    def calibrated_v2(cls, **kw) -> ChallengeConfig:
+        """The v2 stream (PLAN T1.19 (b), audit F1, F3): ``calibrated`` with the inputs DR4 will give. Each star's
+        jitter drawn log-uniform on 10⁻⁴–3 × 10⁻³ (study 63's range) and fitted to 20 % (the tokens fold the fitted
+        one into σ, as the stage will); each row's error scattered by 25 % (A46) and each star's error curve scaled by
+        0.5–2 (DR4's is unknown); ε drawn per star on 10⁻³–3 × 10⁻²; the bad epochs' rows kept (nothing finds them on
+        DR4); each star's blend from its physical prior (``BlendPrior``, T1.19 (f)) instead of 5 % of stars with a
+        5–50 % companion. ψ as ``calibrated``."""
+        from ..simulation.blend_prior import BlendPrior
+        base = dict(drift_residual=1e-4, drop_bad_epoch_rows=False, band_ratio_scatter=0.15, colour="teff",
+                    jitter_range=(1e-4, 3e-3), jitter_fit_scatter=0.2, error_row_scatter=0.25,
+                    error_factor_range=(0.5, 2.0), outlier_rate_range=(1e-3, 3e-2), blend_prior=BlendPrior())
         return cls(**{**base, **kw})
 
 
@@ -225,7 +256,15 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         components = []
         if config.fov_offset_rms:
             components.append(FieldOfViewOffset.draw(rng, config.fov_offset_rms))
-        if rng.random() < config.blend_fraction:
+        if config.blend_prior is not None:                  # v2: the star's own blend, from its physical prior
+            from ..simulation.blend_prior import galactic_latitude
+            pair = config.blend_prior.draw(star["l"], 10 ** star["tau"] * 5777.0, 10 ** star["m"], g_mag[j],
+                                           float(galactic_latitude(src.ra, src.dec)), rng)
+            if pair is not None:
+                components.append(ScanAngleSignal.from_pair(
+                    pair[1], pair[0], rng.uniform(0.0, np.pi), n_harmonics=config.blend_harmonics,
+                    fov_multiplier=(1.0, rng.uniform(0.7, 1.3))))
+        elif rng.random() < config.blend_fraction:
             components.append(ScanAngleSignal.from_pair(
                 rng.uniform(*config.blend_separation), rng.uniform(*config.blend_flux_ratio),
                 rng.uniform(0.0, np.pi),
@@ -233,8 +272,19 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         if drift is not None:
             components.append(drift)
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter
+        extra = {}
+        if config.jitter_range is not None:                 # v2: each star's own jitter, and what a fit gives of it
+            jitter = float(np.exp(rng.uniform(*np.log(config.jitter_range))))
+            extra["jitter_fit"] = float(jitter * np.exp(config.jitter_fit_scatter * rng.standard_normal()))
         error_model = ErrorModel(config.error_scale, jitter, config.noise_dof)
         sigma_g = float(relative_error(per_transit_error(g_mag[j])))
+        if config.error_factor_range is not None:
+            extra["error_factor"] = float(np.exp(rng.uniform(*np.log(config.error_factor_range))))
+            sigma_g *= extra["error_factor"]
+        star_outliers = row_outliers
+        if config.outlier_rate_range is not None:
+            extra["outlier_rate"] = float(np.exp(rng.uniform(*np.log(config.outlier_rate_range))))
+            star_outliers = [RowOutliers(extra["outlier_rate"])] + ([clusters] if clusters is not None else [])
         signal = config.signal_prior.draw(rng) if config.signal_prior is not None else pop.signal(star, rng)
         if config.mode_prior == "jeffreys" and signal.variability_class == "mode":
             signal = jeffreys_mode(signal, src, epochs, sigma_g, pop, config.bands, rng)
@@ -242,7 +292,8 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
             signal = dataclasses.replace(signal, band_ratio=draw_ratio(src.Teff, rng, config.band_ratio_scatter))
         data = draw_star_data(src.source_id, epochs, signal, sigma_g=sigma_g,
                               rng=rng, bands=config.bands, systematics=components,
-                              error_model=error_model, outliers=row_outliers)
+                              error_model=error_model, outliers=star_outliers,
+                              error_row_scatter=config.error_row_scatter)
         rows = dict(data.rows)
         band = rows["band"].astype(np.int64)
         f_ref = 10 ** (-0.4 * (g_mag[j] + np.asarray(offsets)[band]
@@ -252,7 +303,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         sources.append(src)
         signals.append(signal)
         all_rows.append(rows)
-        truths.append({**data.truth, "G": g_mag[j], "log_mass": star["m"],
+        truths.append({**data.truth, **extra, "G": g_mag[j], "log_mass": star["m"],
                        "log_luminosity": star["l"], "log_teff": star["tau"],
                        "luminosity_outlier": bool(star["outlier"]),
                        "mass_anchor": float(10 ** star["M_obs"]) if star["anchor"] else np.nan,
