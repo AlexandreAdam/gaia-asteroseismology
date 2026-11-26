@@ -125,3 +125,21 @@ def test_the_input_ablation_study_runs_end_to_end(heldout, capsys, tmp_path, mon
     assert all(0 <= r["coverage"] <= 1 and r["n"] >= 1 for r in summary.values())
     assert "eff clean" in capsys.readouterr().out
     assert (tmp_path / "root" / "figures" / "aa01_input_ablation_efficiency.pdf").exists()
+
+
+def test_a_training_begun_before_the_lsp_flags_resumes(tmp_path):
+    """template-head-v0's training recorded no ``lsp`` or ``g_only`` (they came later); its resumption with both off
+    must write the same settings, so that ``save_hyperparameters`` accepts it, while an LSP training records them."""
+    from gaia_asteroseismology.amortized.checkpoints import SCRIPT_PARAMS, save_hyperparameters
+    from gaia_asteroseismology.amortized.trainer import Training
+    from gaia_asteroseismology.tasks.posterior_training import script_parameters
+    training = Training(steps=100, batch=4, warmup=10, checkpoint_every=10, posthoc=(0.05, 0.10), snapshot_every=10,
+                        log_every=10)
+    options = {"n_workers": 12, "seed": 0, "source_run": "", "template": True, "sigma_zero": 1e-5,
+               "preset": "calibrated", "encoder_inputs": "raw", "skip": 0, "domain": "t1"}
+    old = script_parameters(training, **options)                     # what the code wrote before the flags
+    assert "lsp" not in old and "g_only" not in old
+    save_hyperparameters(tmp_path, old, SCRIPT_PARAMS)
+    save_hyperparameters(tmp_path, script_parameters(training, lsp=False, g_only=False, **options), SCRIPT_PARAMS)
+    lsp = script_parameters(training, lsp=True, g_only=True, **options)
+    assert lsp["lsp"] is True and lsp["g_only"] is True

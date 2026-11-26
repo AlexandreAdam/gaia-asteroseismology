@@ -88,6 +88,18 @@ def _validation_batches(shard_dirs, batch_size, n_batches):
     return out
 
 
+def script_parameters(training, *, lsp: bool = False, g_only: bool = False, **options) -> dict:
+    """The training's recorded settings (``script_params.json``, which a resumed training must match). ``lsp`` and
+    ``g_only`` are recorded only when set: they were added after template-head-v0's training began, and a model trained
+    before them is one with both off, so its resumption must not see a difference (2026-11-26: its train-more failed)."""
+    out = {**dataclasses.asdict(training), **options}
+    if lsp:
+        out["lsp"] = True
+    if g_only:
+        out["g_only"] = True
+    return out
+
+
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 500_000,
@@ -169,9 +181,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         tmp.write_text(json.dumps(history, indent=1))
         tmp.replace(record)
 
-    script_params = {**dataclasses.asdict(training), "n_workers": n_workers, "seed": seed, "source_run": source_run,
-                     "template": template, "lsp": lsp, "g_only": g_only, "sigma_zero": sigma_zero, "preset": preset,
-                     "encoder_inputs": encoder_inputs, "skip": skip, "domain": domain}
+    script_params = script_parameters(training, n_workers=n_workers, seed=seed, source_run=source_run,
+                                      template=template, lsp=lsp, g_only=g_only, sigma_zero=sigma_zero, preset=preset,
+                                      encoder_inputs=encoder_inputs, skip=skip, domain=domain)
     selection = None
     if domain:
         from ..amortized.domain import DOMAINS

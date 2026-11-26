@@ -937,7 +937,9 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         magnitudes (study 41), epoch errors from the error model (a laptop calculation). Caveats kept: within a stratum
         the 12 stars are the training prior's mix of ν_max and amplitude; and 12 is thin in the bright stratum, where 12
         more stars would cost 12 A100-hours if its numbers decide.
-      - [ ] (c′.3) **NPE's accuracy against training steps**: `template-head-v0`'s snapshots, 2.5 × 10⁵ to 4 × 10⁶ steps:
+      - [ ] (c′.3) **NPE's accuracy against training steps** (**2026-11-26, your call:** `template-head-v0` is not
+        continued, its train-more not resubmitted: the older architecture, kept only to test the method arms, its
+        snapshots ending where `train` stopped; the sweep moves to the current head, the G-only LSP head of study 62): `template-head-v0`'s snapshots, 2.5 × 10⁵ to 4 × 10⁶ steps:
         SBC ranks of the truth by S/N stratum on thousands of simulated stars (NPE only, cheap); on the reference stars
         the NPE's ν_c offset from the reference posterior in its own widths; ESS_Λ of tilted and guided NPE-IS at one K.
         Decides the snapshot for (c′.4), and whether the bright stars' miss shrinks with training.
@@ -1547,6 +1549,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-26 | T1.15 (b′): study 70's analysis written and tested on fake files (the gold reference's checks, study 55's grid references against it, studies 55 and 59 rescored, every arm on 128 stars, S1's k̂ as a flag, the routed estimator; figures bd01–bd03, numbers gld…; A54 "The analysis, fixed before the data") | (this commit) |
 | 2026-11-26 | T1.15 (c′.2): T1's S/N mix (study 71, figure be01, numbers snm…; A52): the population model at DR3's magnitudes and the simulator's errors puts T1 in the middle strata, the brightest almost empty; strongly sensitive to the amplitude relation's normalization (open, A16) | (this commit) |
 | 2026-11-26 | T1.15 (c′.2): T1's S/N mix redone on the December list (study 71): each star's A₀ from the dust prior, T_eff from its dereddened colour, L from the parallax; T1's luminosities fall steeply, so its stars sit at S/N 0.1–0.3 (57 %), the brightest stratum empty | (this commit) |
+| 2026-11-26 | T1.15 (c′.3): `template-head-v0` stopped at its first job (your call: the older architecture, kept to test the arms); its train-more had failed on `script_params.json` (`lsp` and `g_only` added after it began), so they are now recorded only when set (`posterior_training.script_parameters`, test) | (this commit) |
+| 2026-11-26 | T1.14f: the rehearsal's stars took 23–45 A100-minutes each (most hit their grids' 15-minute caps; two LSP references ~45), not ~25, so four did not fit a 2 h task and tasks were killed mid-star; `star-stage` now starts a star only if the longest one done so far fits in the budget left (`stop_before`, test), and the rehearsal continues by resubmission (~250 A100-hours for 400 stars, not 170) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -7,8 +7,10 @@
   likelihood (``star_inference.star_stage.analyse``, the method ``--method``) to ``shard_<i>.h5``, star by star: a
   resubmitted task skips the stars its shard already holds. On real Gaia epochs (a file recording its
   ``gaia_release``) it refuses to run without an instrument file (design/dr4_assumptions.md F1) unless
-  ``--allow-neutral-instrument``. ``--max-minutes`` bounds each star's grid; ``--task-minutes`` the task (it stops
-  between stars and fails, so that ``resubmit`` continues the shard).
+  ``--allow-neutral-instrument``. ``--max-minutes`` bounds each star's grid; ``--task-minutes`` the task: it starts a
+  star only if the budget left covers the longest star it has done (``stop_before``), and otherwise stops between
+  stars and fails, so that ``resubmit`` continues the shard; a star cut by Slurm's limit would be lost and redone
+  (2026-11-26: the rehearsal's stars took 23–45 minutes, not the 25 planned, and tasks were killed mid-star).
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads.
 
 Symbols
@@ -34,6 +36,14 @@ import numpy as np
 
 from .pipeline import refuse_neutral_on_real_data, star_slice
 from .registry import task
+
+
+def stop_before(elapsed: float, durations, budget: float) -> bool:
+    """Whether a task with ``budget`` seconds (0: none), ``elapsed`` already spent and its stars' ``durations`` so far
+    should stop before its next star: when the longest star it has done would no longer fit."""
+    if budget <= 0:
+        return False
+    return elapsed + (max(durations) if len(durations) else 0.0) > budget
 
 
 class ShardIncomplete(RuntimeError):
@@ -70,15 +80,18 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start}
-    t0, n_new, statuses = time.time(), 0, {}
+    t0, n_new, statuses, durations = time.time(), 0, {}, []
     base = ss.base_instrument()
     priors = GridPriors(n_q=n_q, n_s=n_s)
     for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
         sid = int(src.source_id)
         if sid in have:
             continue
-        if task_minutes > 0 and time.time() - t0 > 60 * task_minutes:
-            raise ShardIncomplete(f"time budget reached after {n_new} new stars; shard saved in {out}: resubmit")
+        if stop_before(time.time() - t0, durations, 60 * task_minutes):
+            raise ShardIncomplete(f"time budget reached after {n_new} new stars (the longest "
+                                  f"{max(durations, default=0) / 60:.0f} min would not fit); shard saved in {out}: "
+                                  "resubmit")
+        t_star = time.time()
         inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
         try:
             star = star_data(lc, src, instrument=inst, bands=("G",))
@@ -91,6 +104,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
             result = ss.StarResult(sid, "failed", {"jitter": float(inst.jitter), "eps": float(inst.outlier_rate)})
         ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
         statuses[result.status] = statuses.get(result.status, 0) + 1
+        durations.append(time.time() - t_star)
         n_new += 1
     return {"stars": len(lcf.lightcurves), "new": n_new, "skipped_done": len(have), **statuses,
             "seconds": time.time() - t0}

@@ -124,3 +124,15 @@ def test_stored_cells_give_the_grids_own_terms(tmp_path):
     def dens(x, u):
         return -0.5 * ((x + 1.52) / 0.05) ** 2 - 0.5 * ((x - u - (-2.1)) / 0.1) ** 2
     assert ss.term(stage, 0, dens) == pytest.approx(ag.integrate(g, dens), abs=1e-9)
+
+
+def test_a_task_starts_a_star_only_if_its_longest_so_far_fits():
+    """The rehearsal's tasks (2 h, a 110-minute budget, stars of 23–45 minutes) were killed mid-star: a star is started
+    only if the longest one done so far fits in what is left."""
+    from gaia_asteroseismology.tasks.star_stage import stop_before
+    budget = 110 * 60
+    assert not stop_before(0.0, [], budget)                                  # the first star always starts
+    assert not stop_before(60 * 70, [60 * 30, 60 * 40], budget)              # 70 + 40 ≤ 110
+    assert stop_before(60 * 75, [60 * 30, 60 * 45], budget)                  # 75 + 45 > 110: stop between stars
+    assert stop_before(60 * 111, [], budget)
+    assert not stop_before(1e9, [1e9], 0)                                    # no budget: never stop
