@@ -925,7 +925,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
         draws (then, if it pays, the discretized flow's own density, a Jacobian a step); a toy with a known answer (ESS_Λ
         against tilted NPE-IS at equal draws), then a few of study 55's stars. Expected (your intuition): the best arm by
         far under ESS_Λ.
-      - [ ] (c′.2) **T1's S/N mix**: the strata stay equal in size (12 reference stars each, study 55's 60, reused: no
+      - [x] (c′.2) **T1's S/N mix** (computed 2026-11-26, study 71, A52 "Computed"; `data/snr_mix/shares.json`, read
+        by study 70's analysis): 5, 33, 49, 13 and 0.02 % from the faintest stratum to the brightest, against the
+        training prior's 37, 12, 14, 14 and 23 %; but the brightest share moves to 2.7 % and 25 % with amplitudes ×2 and
+        ×4: the amplitude relation at low ν_max decides it (open question, A16 "The amplitude relation at low ν_max").
+        Formerly: the strata stay equal in size (12 reference stars each, study 55's 60, reused: no
         new references); the mix only weights them after the fact, when accuracy and cost are scaled to Gaia. Today's
         shares come from the training prior (amplitudes log-uniform, independent of ν_max and magnitude), not T1's sky:
         replace them with the population model's stars (relations, amplitude relation, metallicity, LSPs) at DR3's T1
@@ -1539,6 +1543,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-25 | T1.15 (c′.1): seven dimensions, an alias pair (study 68 `seven`, figures ca06–ca07): T's reference fitted to tempered weights (degenerate weights fitted a point), independence moves between modes, prior and alias defensive shares: within two standard errors in every case at 90–270 likelihood calls a particle, the cost growing gently with the dimension; S1 and S4 fail as soon as the network misses | (this commit) |
 | 2026-11-26 | T1.15 (c′): T on the stars (`importance_terms.tempered_terms` in z, `grid-refine --temper-particles`); Tweedie guidance's fallback covariance the prior's own instead of zero (it diverged on an untrained head); the arms smoke-tested on the real head | (this commit) |
 | 2026-11-26 | T1.15 (b′): the gold sample (study 70, `gold-v0`; A54): 128 stars bright-weighted (`grid-refine --stratum-counts`, the old 60 inside), references by blackjax's nested slice sampling (`amortized.nested_reference`, `gold-reference`, `gold-summary`, the `gold` extra; checked against a closed form), then every arm of studies 55 and 59 and the guided sampler on them; the planned study 69 folded into it | (this commit) |
+| 2026-11-26 | T1.15 (b′): study 70's analysis written and tested on fake files (the gold reference's checks, study 55's grid references against it, studies 55 and 59 rescored, every arm on 128 stars, S1's k̂ as a flag, the routed estimator; figures bd01–bd03, numbers gld…; A54 "The analysis, fixed before the data") | (this commit) |
+| 2026-11-26 | T1.15 (c′.2): T1's S/N mix (study 71, figure be01, numbers snm…; A52): the population model at DR3's magnitudes and the simulator's errors puts T1 in the middle strata, the brightest almost empty; strongly sensitive to the amplitude relation's normalization (open, A16) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

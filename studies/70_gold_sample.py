@@ -38,6 +38,10 @@ cost per stratum, the Pareto plot), first on their 60 stars (do the conclusions 
 k̂ > 0.7) on the same footing. Figures and numbers
 with the analysis (prefix ``gld``).
 
+The analysis, once both summaries are fetched (``data/runs/gold-v0/{gold,summary}``; studies 55 and 59's summaries
+for the 60 shared stars): ``python studies/70_gold_sample.py --analyse`` -> figures bd01–bd03, numbers ``gld…``,
+data/gold_analysis.json.
+
 Usage (Alexandre submits; blackjax 1.7.1 must be installed in the cluster environment, which needs JAX ≥ 0.9; plan on the
 machine that submits; the code committed and pushed first):
 
@@ -45,6 +49,8 @@ machine that submits; the code committed and pushed first):
     gaia-seismo-jobs submit gold-v0 --context --resources
 """
 from __future__ import annotations
+
+import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
@@ -85,3 +91,434 @@ def run(local: bool = False, head: str = "", stars: int = 1) -> Run:
         Stage("summary", "grid-summary", {"from_stage": "arms", "from_count": n, "terms_only": True},
               resources={} if local else SUMMARY, depends_on=("arms",))),
         description="Study 70: the gold sample (nested-sampling references) and every method's arms on it")
+
+
+# ---- the analysis (python studies/70_gold_sample.py --analyse) ------------------------------------------------------
+OLD_REFERENCE_RUN, OLD_ARMS_RUN = "method-reference-v0", "method-arms-v0"
+OLD_PER_STRATUM = 12
+GRID_ARMS = ("grid", "cap5k", "settled")
+RANDOM_FAMILIES = ("is", "pop", "hybrid", "flow", "tmpd", "temper")
+FAMILY = {"is": ("NPE-IS", "tab:purple"), "pop": ("tilted NPE-IS", "tab:green"),
+          "hybrid": ("NPE-seeded grid IS", "tab:brown"), "flow": ("NPE flow, unguided", "tab:gray"),
+          "tmpd": ("S1: guided NPE-IS (Tweedie)", "tab:orange"), "temper": ("T: tempered", "tab:red"),
+          "route": (r"S1, T where $\hat k > 0.7$", "black"), "grid": ("adaptive grid", "tab:blue")}
+ROUTE_S1, ROUTE_T, ROUTE_KHAT = "tmpd16384", "temper1024", 0.7
+FAIL_PULL = 4.0                 # a star "fails" an arm when its error spreads beyond 4 stated errors over the 27
+#                                 densities (3 would call noise a failure in ~7 % of good stars)
+
+
+def gold_start(counts=COUNTS) -> list[int]:
+    """The gold index of each stratum's first star."""
+    c = [int(v) for v in counts.split(",")]
+    return [int(sum(c[:k])) for k in range(len(c))]
+
+
+def old_to_gold(star: int, counts=COUNTS) -> int:
+    """Studies 55 and 59's star number (12 a stratum) to its gold index (the first 12 of each gold stratum)."""
+    k, j = divmod(int(star), OLD_PER_STRATUM)
+    return gold_start(counts)[k] + j
+
+
+def arm_family(arm: str) -> str:
+    return "grid" if arm in GRID_ARMS else arm.rstrip("0123456789")
+
+
+def arms_of(row) -> list[str]:
+    """The arms a summary row holds: the grid's, then the random families in order, each along its knob."""
+    import re
+    keys = [k for k in row if isinstance(row[k], dict)
+            and (k in GRID_ARMS or re.fullmatch(rf"({'|'.join(RANDOM_FAMILIES)})\d+", k))]
+    order = {f: i for i, f in enumerate(("grid", *RANDOM_FAMILIES))}
+    return sorted(keys, key=lambda k: (order[arm_family(k)], GRID_ARMS.index(k) if k in GRID_ARMS
+                                       else int(k[len(arm_family(k)):])))
+
+
+def load_gold(gold_dir):
+    """The gold sample: (terms (stars, M), their standard errors (stars, M), rows). A star's error combines its runs'
+    spread and each run's volume-shrinkage spread, over the number of runs."""
+    import json
+    from pathlib import Path
+    gold_dir = Path(gold_dir)
+    rows = json.loads((gold_dir / "gold.json").read_text())
+    z = np.load(gold_dir / "gold.npz")
+    terms, se = [], []
+    for i, r in enumerate(rows):
+        runs = np.asarray(z[f"{i}/terms_runs"], float)
+        sd = np.array([np.asarray(z[f"{i}/run{k}/terms_sd"], float) for k in range(len(runs))])
+        between = np.var(runs, axis=0, ddof=1) if len(runs) > 1 else np.zeros(runs.shape[1])
+        se.append(np.sqrt((between + np.mean(sd**2, axis=0)) / len(runs)))
+        terms.append(np.asarray(z[f"{i}/terms"], float))
+    return np.array(terms), np.array(se), rows
+
+
+def gold_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRATA):
+    """Each gold star's (ℓ, τ) and the strata's shares under the training prior, by redoing the selection's draws
+    (``grid_refinement.select_stratified``: stratum and position from the gold rows)."""
+    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.tasks.grid_refinement import _library
+    edges = [float(v) for v in strata.split(",")]
+    toks, _, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
+                            prior=TemplatePrior())
+    obs = observables(toks)
+    snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in toks])
+    ok = in_domain(obs, T1)
+    counts = [int(np.sum(ok & (snr >= a) & (snr < b))) for a, b in zip(edges[:-1], edges[1:], strict=True)]
+    props = []
+    for r in rows:
+        k, j = int(r["stratum"]), int(r["position"])
+        q = np.flatnonzero(ok & (snr >= edges[k]) & (snr < edges[k + 1]))[j]
+        props.append({"ell": float(np.log10(obs["L"][q])), "tau": float(np.log10(obs["Teff"][q]))})
+    return props, np.array(counts) / sum(counts)
+
+
+def t1_shares():
+    """T1's S/N mix (study 71, from DR3's giants) if it has been computed, else None."""
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    f = support.DATA / "snr_mix" / "shares.json"
+    return np.asarray(json.loads(f.read_text())["shares"], float) if f.exists() else None
+
+
+def score(deltas, se_arm, se_gold, offsets, strata, props, shares, f_bar, random: bool, n_stars: float = 1e6,
+          epsilon: float = 0.1) -> dict:
+    """One arm against the gold references, as studies 55 and 59 score it, in units of the budget's per-exponent
+    tolerance at ``n_stars``: the random part (the stars' gradients' spread, each stratum weighted by its share); the
+    systematic bias measured (the gradients' population mean, its 2-standard-error bound from the stars); for a random
+    arm also the −½ se² bias's gradient (study 59's bound); and the honesty of the stated errors, the pulls
+    (δ − ⟨δ⟩) / √(se² + se_gold²) over stars and densities. ``deltas``: per star, the arm's term less the gold one (a
+    random arm's corrected by +½ se²)."""
+    from gaia_asteroseismology.validation import method_error as me
+    from gaia_asteroseismology.validation.population_budget import EXPONENTS, budget
+    tol = budget(f_bar, n_stars, epsilon)
+    ell, tau = np.array([p["ell"] for p in props]), np.array([p["tau"] for p in props])
+    w = np.asarray(shares, float) / np.sum(shares)
+    g = np.array([me.centre_gradient(offsets, d - d.mean()) for d in deltas])
+    grads = me.exponent_gradients(g[:, 0], g[:, 1], ell, tau)
+    if random:
+        b = np.array([me.centre_gradient(offsets, 0.5 * s**2) for s in se_arm])
+        bias = me.exponent_gradients(b[:, 0], b[:, 1], ell, tau)
+    pulls = np.concatenate([(d - d.mean()) / np.sqrt(sa**2 + sg**2 + 1e-12)
+                            for d, sa, sg in zip(deltas, se_arm, se_gold, strict=True)])
+    res = {"pull_sd": float(np.std(pulls)), "pull_within_3": float(np.mean(np.abs(pulls) < 3))}
+    for k in EXPONENTS:
+        t = tol[k]["tolerance"]
+        sd = float(np.sqrt(sum(w[s] * np.var(grads[k][strata == s], ddof=1) for s in range(len(w))
+                               if np.sum(strata == s) > 1)))
+        m, e = me.stratum_mean(grads[k], strata, shares)
+        res[k] = {"random": epsilon * sd / (t * np.sqrt(n_stars)), "measured": epsilon * m / t,
+                  "bound": epsilon * (abs(m) + 2 * e) / t}
+        if random:
+            res[k]["se_bias"] = epsilon * abs(me.stratum_mean(bias[k], strata, shares)[0]) / t
+    res["worst_random"] = max(res[k]["random"] for k in EXPONENTS)
+    res["worst_bound"] = max(res[k]["bound"] for k in EXPONENTS)
+    res["worst_measured"] = max(abs(res[k]["measured"]) for k in EXPONENTS)
+    return res
+
+
+def arm_deltas(z, rows, arm, gold_terms, gold_index):
+    """Per star of ``rows``: (δ, the arm's stated se) against the gold terms; ``gold_index`` maps a row to its gold
+    star. A random arm's term is corrected by +½ se² (the log's bias); the grid's have no se."""
+    deltas, ses = [], []
+    for i, r in enumerate(rows):
+        t = np.asarray(z[f"{i}/{arm}/terms"], float)
+        se = np.asarray(z[f"{i}/{arm}/se"], float) if f"{i}/{arm}/se" in z else np.zeros_like(t)
+        deltas.append(t + 0.5 * se**2 - gold_terms[gold_index(r)])
+        ses.append(se)
+    return deltas, ses
+
+
+def add_route(z, rows, s1: str = ROUTE_S1, t: str = ROUTE_T, khat: float = ROUTE_KHAT) -> str:
+    """The routed estimator as one more arm, ``route``: S1's terms where its k̂ ≤ ``khat``, T's elsewhere; its cost S1's
+    on every star plus T's on the flagged ones. Returns its name ("" if either arm is missing)."""
+    if not rows or s1 not in rows[0] or t not in rows[0]:
+        return ""
+    for i, r in enumerate(rows):
+        flagged = not (r[s1]["k_hat"] <= khat)                                  # a NaN k̂ is flagged
+        src = t if flagged else s1
+        z[f"{i}/route/terms"], z[f"{i}/route/se"] = z[f"{i}/{src}/terms"], z[f"{i}/{src}/se"]
+        r["route"] = {"seconds": r[s1]["seconds"] + (r[t]["seconds"] if flagged else 0.0), "flagged": flagged,
+                      "k_hat": r[s1]["k_hat"], "head_seconds": 0.0}
+    return "route"
+
+
+def arm_seconds(rows, arm) -> np.ndarray:
+    """Each star's compiled A100-seconds for an arm: its own time (the arms job warms every shape up first), plus the
+    head's sampling for the kernel arms, which share it."""
+    return np.array([r[arm]["seconds"] for r in rows], float)
+
+
+def flag_table(deltas, ses, se_gold, khats, strata, n_strata: int) -> dict:
+    """Does S1's k̂ flag its own failures? A failure: the star's error over the densities spreads beyond ``FAIL_PULL``
+    of its stated errors. Per stratum and in all: failures, flags, failures flagged, flags that were failures."""
+    fail = np.array([np.max(np.abs(d - d.mean()) / np.sqrt(s**2 + g**2 + 1e-12)) > FAIL_PULL
+                     for d, s, g in zip(deltas, ses, se_gold, strict=True)])
+    flag = ~(np.asarray(khats, float) <= ROUTE_KHAT)
+    out = {"all": {"failures": int(fail.sum()), "flags": int(flag.sum()), "caught": int((fail & flag).sum()),
+                   "stars": int(len(fail))}}
+    for s in range(n_strata):
+        m = np.asarray(strata) == s
+        out[s] = {"failures": int(fail[m].sum()), "flags": int(flag[m].sum()), "caught": int((fail & flag)[m].sum()),
+                  "stars": int(m.sum())}
+    return out
+
+
+def analysis(arms_dir, gold_dir, old_arms_dir=None, old_ref_dir=None, f_bar=None, props=None, shares=None,
+             n_stars: float = 1e6) -> dict:
+    """Everything the run decides (module docstring), as one dict:
+
+    * ``gold``: the reference's own checks (runs' agreement, convergence, ESS);
+    * ``old_reference``: study 55's grid references against the gold ones on the 60 shared stars, scored as an arm
+      (how much of studies 55 and 59's measured errors was the reference's);
+    * ``rescored``: studies 55 and 59's arms on their 60 stars, against the grid references and against the gold ones;
+    * ``arms``: every arm of this run on all 128 stars against the gold references, with the routed estimator;
+    * ``flags``: S1's k̂ against its failures."""
+    import json
+    from pathlib import Path
+    gold_terms, gold_se, gold_rows = load_gold(gold_dir)
+    if props is None:
+        props, prior_shares = gold_properties(gold_rows)
+        shares = t1_shares() if shares is None else shares
+        shares = prior_shares if shares is None else shares
+    strata_gold = np.array([r["stratum"] for r in gold_rows])
+    offsets = np.asarray(gold_rows[0]["offsets"], float)
+    out = {"shares": np.asarray(shares, float).tolist()}
+    spread = np.array([r["spread_max"] for r in gold_rows], float)
+    out["gold"] = {"stars": len(gold_rows), "converged": int(sum(all(p["converged"] for p in r["runs"])
+                                                                for r in gold_rows)),
+                   "spread_median": float(np.nanmedian(spread)), "spread_max": float(np.nanmax(spread)),
+                   "se_median": float(np.median(gold_se)),
+                   "ess_median": float(np.median([p["ess"] for r in gold_rows for p in r["runs"]])),
+                   "evaluations_median": float(np.median([p["evaluations"] for r in gold_rows for p in r["runs"]])),
+                   "seconds_median": float(np.median([r["seconds"] for r in gold_rows]))}
+    # this run's arms on all the gold stars
+    rows = json.loads((Path(arms_dir) / "summary.json").read_text())
+    z = dict(np.load(Path(arms_dir) / "grids.npz"))
+    route = add_route(z, rows)
+    strata = np.array([r["stratum"] for r in rows])
+    arm_props = [props[int(r["star"])] for r in rows]
+    se_gold_rows = [gold_se[int(r["star"])] for r in rows]
+    out["arms"] = {}
+    for arm in arms_of(rows[0]) + ([route] if route else []):
+        d, se = arm_deltas(z, rows, arm, gold_terms, lambda r: int(r["star"]))
+        res = score(d, se, se_gold_rows, offsets, strata, arm_props, shares, f_bar, arm not in GRID_ARMS, n_stars)
+        from gaia_asteroseismology.validation import method_error as me
+        res["seconds"] = me.stratum_mean(arm_seconds(rows, arm), strata, shares)[0]
+        res["gpu_hours"] = res["seconds"] * n_stars / 3600.0
+        if arm not in GRID_ARMS:
+            res["evaluations"] = float(np.median([r[arm].get("evaluations", np.nan) for r in rows]))
+            res["k_hat_bad"] = int(sum(not (r[arm].get("k_hat", np.nan) <= 0.7) for r in rows)) \
+                if arm != "route" else int(sum(r["route"]["flagged"] for r in rows))
+        out["arms"][arm] = res
+    if ROUTE_S1 in rows[0]:
+        d, se = arm_deltas(z, rows, ROUTE_S1, gold_terms, lambda r: int(r["star"]))
+        out["flags"] = flag_table(d, se, se_gold_rows, [r[ROUTE_S1]["k_hat"] for r in rows], strata, len(shares))
+    # the 60 shared stars: the old references and the old arms
+    if old_ref_dir is not None and Path(old_ref_dir).exists():
+        rows_ref = json.loads((Path(old_ref_dir) / "summary.json").read_text())
+        z_ref = dict(np.load(Path(old_ref_dir) / "grids.npz"))
+        gi = [old_to_gold(r["star"]) for r in rows_ref]
+        strata_old = strata_gold[gi]
+        props_old = [props[g] for g in gi]
+        se0 = [gold_se[g] for g in gi]
+        ref_terms = {r_i: np.asarray(z_ref[f"{r_i}/reference/terms"], float) for r_i in range(len(rows_ref))}
+        d = [ref_terms[r_i] - gold_terms[g] for r_i, g in enumerate(gi)]
+        out["old_reference"] = score(d, [np.zeros_like(x) for x in d], se0, offsets, strata_old, props_old, shares,
+                                     f_bar, False, n_stars)
+        out["old_reference"]["offset_by_stratum"] = [float(np.median([np.median(d[i]) for i in np.flatnonzero(
+            strata_old == s)])) for s in range(len(shares))]
+        from gaia_asteroseismology.validation import method_error as me
+        out["old_reference"]["per_star"] = [
+            {"stratum": int(strata_old[i]), "offset": float(np.median(d[i])),
+             "g_x": me.centre_gradient(offsets, d[i] - d[i].mean())[0]} for i in range(len(d))]
+        old = {}
+        for arm in GRID_ARMS:
+            if f"0/{arm}/terms" not in z_ref:
+                continue
+            dg = [np.asarray(z_ref[f"{r_i}/{arm}/terms"], float) - gold_terms[g] for r_i, g in enumerate(gi)]
+            dr = [np.asarray(z_ref[f"{r_i}/{arm}/terms"], float) - ref_terms[r_i] for r_i in range(len(rows_ref))]
+            zeros = [np.zeros_like(x) for x in dg]
+            old[arm] = {"gold": score(dg, zeros, se0, offsets, strata_old, props_old, shares, f_bar, False, n_stars),
+                        "grid_reference": score(dr, zeros, [np.zeros_like(x) for x in dr], offsets, strata_old,
+                                                props_old, shares, f_bar, False, n_stars)}
+        if old_arms_dir is not None and Path(old_arms_dir).exists():
+            rows_a = json.loads((Path(old_arms_dir) / "summary.json").read_text())
+            z_a = dict(np.load(Path(old_arms_dir) / "grids.npz"))
+            by_star = {int(r["star"]): r_i for r_i, r in enumerate(rows_ref)}
+            ga = [old_to_gold(r["star"]) for r in rows_a]
+            st_a, pr_a, se_a0 = strata_gold[ga], [props[g] for g in ga], [gold_se[g] for g in ga]
+            for arm in arms_of(rows_a[0]):
+                dg, se = arm_deltas(z_a, rows_a, arm, gold_terms, lambda r: old_to_gold(r["star"]))
+                dr, _ = arm_deltas(z_a, rows_a, arm, {g: ref_terms[by_star[int(r["star"])]]
+                                                      for r, g in zip(rows_a, ga, strict=True)},
+                                   lambda r: old_to_gold(r["star"]))
+                old[arm] = {"gold": score(dg, se, se_a0, offsets, st_a, pr_a, shares, f_bar, True, n_stars),
+                            "grid_reference": score(dr, se, [np.zeros_like(x) for x in dr], offsets, st_a, pr_a,
+                                                    shares, f_bar, True, n_stars)}
+        out["rescored"] = old
+    return out
+
+
+def macro(arm: str) -> str:
+    """An arm's name in a LaTeX macro (no digits): tmpd16384 → TmpdD, hybrid300 → HybridSmall, temper1024 → Temper."""
+    fam = arm_family(arm)
+    if arm in GRID_ARMS:
+        return {"grid": "GridDefault", "cap5k": "GridCap", "settled": "GridSettled"}[arm]
+    if fam in ("route", "temper"):
+        return fam.capitalize()
+    n = int(arm[len(fam):])
+    knob = {300: "Small", 1000: "Mid", 3000: "Large"} if fam == "hybrid" else {256: "A", 1024: "B", 4096: "C",
+                                                                              16384: "D"}
+    return fam.capitalize() + knob.get(n, str(n).translate(str.maketrans("0123456789", "abcdefghij")))
+
+
+def numbers_of(res) -> dict:
+    from gaia_asteroseismology.validation.population_budget import EXPONENTS  # noqa: F401  (the scores' keys)
+    g = res["gold"]
+    out = {"gldStars": str(g["stars"]), "gldConverged": str(g["converged"]),
+           "gldSpreadMedian": f"{g['spread_median']:.3f}", "gldSpreadMax": f"{g['spread_max']:.2f}",
+           "gldSeMedian": f"{g['se_median']:.3f}", "gldEss": f"{g['ess_median']:.0f}",
+           "gldEvaluations": support_sci(g["evaluations_median"]), "gldMinutes": f"{g['seconds_median'] / 60:.0f}"}
+    for arm, r in res.get("arms", {}).items():
+        w = f"gld{macro(arm)}"
+        out[f"{w}Random"] = f"{r['worst_random']:.2g}"
+        out[f"{w}Bound"] = f"{r['worst_bound']:.2g}"
+        out[f"{w}Measured"] = f"{r['worst_measured']:.2g}"
+        out[f"{w}PullSd"] = f"{r['pull_sd']:.2g}"
+        out[f"{w}Hours"] = support_sci(r["gpu_hours"])
+        if "k_hat_bad" in r:
+            out[f"{w}Flagged"] = str(r["k_hat_bad"])
+    if "old_reference" in res:
+        o = res["old_reference"]
+        out["gldOldRefRandom"] = f"{o['worst_random']:.2g}"
+        out["gldOldRefBound"] = f"{o['worst_bound']:.2g}"
+        for s, v in enumerate(o["offset_by_stratum"]):
+            out[f"gldOldRefOffset{'ABCDE'[s]}"] = f"{v:+.2f}"
+    for arm, r in res.get("rescored", {}).items():
+        w = f"gldOld{macro(arm)}"
+        for ref, tag in (("gold", "Gold"), ("grid_reference", "Grid")):
+            out[f"{w}Random{tag}"] = f"{r[ref]['worst_random']:.2g}"
+            out[f"{w}Bound{tag}"] = f"{r[ref]['worst_bound']:.2g}"
+    for key, f in res.get("flags", {}).items():
+        tag = "All" if key == "all" else "ABCDE"[int(key)]
+        out[f"gldFlags{tag}"] = f"{f['caught']}/{f['failures']}"
+        out[f"gldFlagCount{tag}"] = str(f["flags"])
+    return out
+
+
+def support_sci(x: float) -> str:
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    return support.sci(x, 1) if np.isfinite(x) and x > 0 else "--"
+
+
+def figures(res, figures_dir=None):
+    """bd01: study 55's grid references against the gold ones on the 60 shared stars (each star's offset and the
+    gradient of the difference in x, by S/N stratum); bd02: the Pareto plot rebuilt on the gold sample (each method's
+    random part and the bound on its systematic bias at 10⁶ stars against A100-hours for 10⁶ stars, its knob labelled;
+    the routed estimator a star); bd03: studies 55 and 59's arms scored against the grid references and against the
+    gold ones (the conclusions' robustness)."""
+    import sys
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    from misspecification_figures import style
+    out_dir = Path(figures_dir or support.FIGURES)
+    plain = FuncFormatter(lambda v, _: f"{v:g}")
+    big = {"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 12,
+           "axes.titlesize": 15}
+    names = ["$<0.1$", "0.1–0.3", "0.3–1", "1–3", "$>3$"]
+    with style(), plt.rc_context(big):
+        if "old_reference" in res:
+            per = res["old_reference"]["per_star"]
+            fig, (a1, a2) = plt.subplots(1, 2, figsize=(12.0, 4.6))
+            rng = np.random.default_rng(0)
+            for p in per:
+                x = p["stratum"] + rng.uniform(-0.15, 0.15)
+                a1.plot(x, p["offset"], "o", color="tab:blue", ms=7)
+                a2.plot(x, p["g_x"], "o", color="tab:blue", ms=7)
+            for a, lab in ((a1, "grid reference − gold [nat]"), (a2, r"its gradient in $\log\nu_c$ [nat/dex]")):
+                a.axhline(0, color="k", lw=1)
+                a.set_xticks(range(len(names)), names)
+                a.set(xlabel="S/N stratum", ylabel=lab)
+            fig.tight_layout()
+            fig.savefig(out_dir / "bd01_gold_vs_grid.pdf", bbox_inches="tight")
+            plt.close(fig)
+        if res.get("arms"):
+            arms = res["arms"]
+            fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.4), sharex=True, sharey=True)
+            for a, key, title in zip(axes, ("worst_random", "worst_bound"),
+                                     ("Random part", "Systematic bias (bound)"), strict=True):
+                a.axhspan(1e-4, 0.1, color="tab:green", alpha=0.12, lw=0)
+                a.axhline(0.1, color="tab:green", lw=1.5)
+                for fam, (label, colour) in FAMILY.items():
+                    ks = [k for k in arms if arm_family(k) == fam]
+                    if not ks:
+                        continue
+                    xs = [max(arms[k]["gpu_hours"], 1e-3) for k in ks]
+                    ys = [max(arms[k][key], 1e-4) for k in ks]
+                    marker = "*" if fam == "route" else ("s" if fam == "grid" else "o")
+                    a.plot(xs, ys, marker + ("" if fam in ("route", "grid") else "-"), color=colour,
+                           ms=14 if fam == "route" else 9, lw=2, label=label if a is axes[0] else None)
+                    for k, x, y in zip(ks, xs, ys, strict=True):
+                        knob = k if fam == "grid" else k[len(fam):]
+                        if knob:
+                            a.annotate(knob, (x, y), xytext=(4, 5), textcoords="offset points", color=colour,
+                                       fontsize=11, rotation=40, rotation_mode="anchor")
+                a.set(xscale="log", yscale="log", title=title, xlabel="A100-hours for $10^6$ stars")
+                a.xaxis.set_major_formatter(plain)
+                a.yaxis.set_major_formatter(plain)
+            axes[0].set_ylabel(r"error at $10^6$ stars [$\sigma$]")
+            axes[0].legend(frameon=False, loc="lower left")
+            fig.tight_layout()
+            fig.savefig(out_dir / "bd02_gold_pareto.pdf", bbox_inches="tight")
+            plt.close(fig)
+        if res.get("rescored"):
+            old = res["rescored"]
+            fig, axes = plt.subplots(1, 2, figsize=(12.0, 5.2))
+            for a, key, title in zip(axes, ("worst_random", "worst_bound"), ("Random part", "Systematic bias (bound)"),
+                                     strict=True):
+                vals = []
+                for k, r in old.items():
+                    fam = arm_family(k)
+                    x, y = max(r["grid_reference"][key], 1e-4), max(r["gold"][key], 1e-4)
+                    vals += [x, y]
+                    a.plot(x, y, "s" if fam == "grid" else "o", color=FAMILY.get(fam, ("", "k"))[1], ms=8)
+                lo, hi = min(vals) / 2, max(vals) * 2
+                a.plot([lo, hi], [lo, hi], color="k", lw=1)
+                a.set(xscale="log", yscale="log", xlim=(lo, hi), ylim=(lo, hi), title=title,
+                      xlabel="against the grid reference [$\\sigma$]", ylabel="against the gold [$\\sigma$]")
+                a.xaxis.set_major_formatter(plain)
+                a.yaxis.set_major_formatter(plain)
+            fig.tight_layout()
+            fig.savefig(out_dir / "bd03_rescored.pdf", bbox_inches="tight")
+            plt.close(fig)
+
+
+def main():
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    runs = support.DATA / "runs"
+    f_bar = np.load(support.DATA / "population_budget" / "stars.npz")["F"].mean(axis=0)
+    res = analysis(runs / NAME / "summary", runs / NAME / "gold", runs / OLD_ARMS_RUN / "summary",
+                   runs / OLD_REFERENCE_RUN / "summary", f_bar)
+    (support.DATA / "gold_analysis.json").write_text(json.dumps(res, indent=1, default=float))
+    figures(res)
+    support.replace_numbers("gld", numbers_of(res))
+    print(json.dumps({k: res[k] for k in ("gold", "shares")}, indent=1))
+
+
+if __name__ == "__main__" and "--analyse" in __import__("sys").argv:
+    main()

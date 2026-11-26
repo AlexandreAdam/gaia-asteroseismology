@@ -48,3 +48,23 @@ the references): study 55's grid arms, study 59's random arms (NPE-IS, tilted NP
 sampler's (Chapter~\ref{ch:a53_tilted}: the network's flow unguided and Tweedie-guided, S1, and the corrector T), with study 59's head; and their summary. Then every
 number of studies 55 and 59 is computed again against the gold references, first on their 60 stars (do the conclusions
 survive?), then on all 128, with the guided sampler's questions (S1, its $\hat k$ as a flag, T, the routed estimator) on the same footing.
+
+\section{The analysis, fixed before the data}\label{sec:a54_analysis}
+Written and tested on fake files shaped like the run's (\code{studies/70\_gold\_sample.py --analyse}; figures bd01--bd03,
+numbers \code{gld}): every quantity as studies 55 and 59 defined it, the strata weighted by T1's S/N mix
+(Chapter~\ref{ch:a52_guided}, Section~\ref{sec:a52_snr}).
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{The reference's own checks}: its two runs' agreement on each star's terms, its convergence, its posterior
+  ESS; each star's error from the runs' spread and the volume shrinkages.
+\item \textbf{The old reference against the new} on the 60 shared stars: study 55's grid references scored as if they
+  were an arm against the gold ones (their random part and the bound on their systematic bias at $10^6$ stars), and their
+  offsets and gradients by stratum (bd01): how much of studies 55 and 59's measured errors was the reference's.
+\item \textbf{The old conclusions against the new standard}: every arm of studies 55 and 59 on its 60 stars, scored
+  against the grid references and against the gold ones, side by side (bd03).
+\item \textbf{Every arm on all 128 stars} against the gold references: the random part and the systematic bias measured
+  directly (its population mean, a 2-standard-error bound from the stars; a random arm's $-\frac12 se^2$ bias beside it),
+  the honesty of the stated errors (the pulls, the gold's own error included), the cost; the Pareto plot rebuilt (bd02).
+\item \textbf{The guided sampler}: S1's failures (a star whose error spreads beyond four of its stated errors over the 27
+  densities) against its $\hat k > 0.7$, by stratum; and the routed estimator, S1 where $\hat k\le0.7$ and T elsewhere, its
+  cost S1's on every star plus T's on the flagged ones, a point on the Pareto plot.
+\end{enumerate}
