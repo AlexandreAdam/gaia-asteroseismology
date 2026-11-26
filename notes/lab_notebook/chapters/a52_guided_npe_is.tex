@@ -90,16 +90,21 @@ prior's mix of $\nu_{\max}$ and amplitude, not T1's; and 12 is thin in the brigh
 (12 more stars there would cost 12 A100-hours of reference).
 
 \paragraph{Computed (study 71, 2026-11-26).} T1's stars as the population model draws them (the textbook relations,
-metallicity, the amplitude relation), kept in T1's luminosity and temperature; each given the $G$ of a DR3 giant of the
-same luminosity (study 41's random subsample, \snmDrThree{} giants with a GSP-Phot temperature, \snmDrThreeInT{} of
-them in T1's luminosities; their luminosity from the parallax, MARCS's bolometric corrections and an extinction from
-the colour excess); each star's epoch error the simulator's own median at its $G$ (\snmSigmaBright{} to
-\snmSigmaFaint{} $\times10^{-3}$ in relative flux from $G=10$ to 13); T1's cuts on $G$ and on the signal's rms.
-\snmStars{} stars; their median $G$ \snmMedianG, median rms \snmMedianAmp{} $\times10^{-3}$, median S/N
-\snmMedianSnr{} (Figure~\ref{fig:a52_snr}). The strata's shares, faintest to brightest: \snmShareA, \snmShareB,
-\snmShareC, \snmShareD{} and \snmShareE\,\%, against the training prior's \snmPriorA, \snmPriorB, \snmPriorC,
-\snmPriorD{} and \snmPriorE\,\%. T1's stars sit in the middle strata; the brightest, where every method failed, is
-almost empty, and the faintest small.
+metallicity, the amplitude relation), their luminosities reweighted to T1's real ones and their magnitudes T1's own,
+both from the December 2 list (Chapter~\ref{ch:a34_luminosities}, Section~\ref{sec:a34_list}): a random
+\snmList{} of its DR3 query, each star's $A_0$ the dust prior's mean (the four maps at its parallax's distances),
+its $T_{\rm eff}$ the one whose MARCS $G_{\rm BP}-G_{\rm RP}$, reddened by that $A_0$, matches its colour, its luminosity
+from $G$, the parallax (Lindegren's mean zero point), $A_G$ and ${\rm BC}_G$. \snmListInT{} of them (\snmListInTPct\,\%)
+fall in T1's domain, and their numbers fall steeply with luminosity, \snmListLumRatio{} times more at $\log L=2.5$ than
+at 3.7, where the population model draws $\log L$ uniformly. Each population star then takes the $G$ of a list star of
+the same luminosity (0.1\,dex bins), its epoch error the simulator's own median at that $G$ (\snmSigmaBright{} to
+\snmSigmaFaint{} $\times10^{-3}$ in relative flux from $G=10$ to 13, nearly flat: the mix is set by the amplitudes),
+and T1's cuts on $G$ and on the signal's rms. The median S/N is \snmMedianSnr{} (Figure~\ref{fig:a52_snr}). The strata's
+shares, faintest to brightest: \snmShareA, \snmShareB, \snmShareC, \snmShareD{} and \snmShareE\,\%, against the training
+prior's \snmPriorA, \snmPriorB, \snmPriorC, \snmPriorD{} and \snmPriorE\,\%; with study 41's DR3 giants for the
+magnitudes and the population's own luminosities (the first version of this calculation), \snmDrThreeShareA,
+\snmDrThreeShareB, \snmDrThreeShareC, \snmDrThreeShareD{} and \snmDrThreeShareE\,\%. T1's stars sit at S/N 0.1--1, most
+below 0.3; the brightest stratum, where every method failed, is empty, and the faintest holds a tenth.
 
 \textbf{But the mix rests on the amplitude relation.} It is Mosser et al.'s radial-mode amplitude extrapolated below
 $\nu_{\max}\approx3$\,\textmu Hz and taken as the signal's total rms; the modes' visibilities would raise the rms by a
@@ -108,8 +113,9 @@ every amplitude doubled the shares become \snmShareAAmpTwo, \snmShareBAmpTwo, \s
 and \snmShareEAmpTwo\,\%; quadrupled, \snmShareAAmpFour, \snmShareBAmpFour, \snmShareCAmpFour, \snmShareDAmpFour{}
 and \snmShareEAmpFour\,\%. The brightest stratum's share moves by three orders of magnitude over a factor of four in
 amplitude, so the bright stars' weight in T1, and with it how much their failures matter, is set by the amplitude
-relation's normalization at low $\nu_{\max}$, which T1 itself measures. Two further caveats: the DR3 subsample's
-parallax cut loses distant luminous giants at faint $G$ (the mix slightly too bright); and one colour's extinction.
+relation's normalization at low $\nu_{\max}$, which T1 itself measures. Two further caveats: the list's luminosities rest on one colour
+and the dust prior's mean (DR4's thermometer will replace them), and its parallaxes reach $\varpi/\sigma_\varpi=2$, where a
+luminosity's error is large; and the list is DR3's query before its refinement on rusty, a superset of T1.
 Study 70's analysis weights its strata by this mix (\code{data/snr\_mix/shares.json}), the training prior's beside it.
 Open: the amplitude relation calibrated on DR3's long-period variables or OGLE's giants before the mix decides a
 method (Chapter~\ref{ch:a16_open}).
@@ -117,7 +123,7 @@ method (Chapter~\ref{ch:a16_open}).
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{be01_snr_mix}
-\caption{T1's S/N mix (the population model at DR3's magnitudes, the simulator's epoch errors) against the training
+\caption{T1's S/N mix (the population model at the December list's luminosities and magnitudes, the simulator's epoch errors) against the training
 prior's, which the strata's shares came from until now. Left: the S/N distributions, the strata's edges dashed. Right:
 the strata's shares.}
 \label{fig:a52_snr}
