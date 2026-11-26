@@ -67,6 +67,16 @@ blend columns of Chapter~\ref{ch:b3_noise} need. The ESA \emph{commanded} law (t
 gives the mission's real transit times instead, at the price of a dependency and a slower call; it is the
 alternative sampler for studies that need the exact epochs of a given star.
 
+\paragraph{The scan angle on DR4.} DR4's epoch photometry carries no $\psi$; DR4 publishes the commanded attitude
+instead (table \code{commanded\_scan\_law}, every 10\,s): each field's centre $\hat{\bm f}$ and its scan angle $\theta_f$,
+east of equatorial north. Both fields move along one great circle, whose pole is the spin axis,
+$\hat{\bm z}=\hat{\bm f}\times\hat{\bm d}_f$ with $\hat{\bm d}_f$ the field's direction of motion; a star crossed at time $t$
+is scanned along $\hat{\bm d}=\hat{\bm z}(t)\times\hat{\bm u}$, and its $\psi$ is the position angle of $\hat{\bm d}$ east of
+\emph{ecliptic} north, the convention of \code{scan\_angle} above, hence of every training set. The reader joins each
+transit to the table (\code{observations/\allowbreak{}scan\_law}, \code{gaia\_epochs.attach\_scan\_angles}) and refuses a DR4
+file without $\psi$; the table's convention is checked on loading (the two fields give one axis, $45^\circ$ from the Sun),
+and each star must lie on the scan circle at its transits ($|\hat{\bm u}\cdot\hat{\bm z}|\le\sin0.5^\circ$).
+
 \section{Where and how often is a star observed?}\label{sec:coverage}
 
 We use six reference positions, given in ecliptic coordinates $(\lambda,\beta)$:

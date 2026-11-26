@@ -50,6 +50,11 @@ conversion to magnitudes or janskys raises until they are; ``photometric_systems
 These bits are kept, not acted on: the clean-up drops bit 0 only, and the likelihood's outlier component absorbs the
 rest. Which of them to cut is a choice for the purity study (T1.6), on real data.
 
+**The scan angle.** DR4's epoch photometry has no ψ; ``attach_scan_angles`` joins each transit (time, field of view)
+to DR4's ``commanded_scan_law`` (``observations.scan_law``) and adds ``psi``, east of ecliptic north as the simulator
+draws it. A DR4 exchange file is refused without it (``write_exchange_file``), since the blend columns and the
+encoder's inputs need it.
+
 **Sources.** ``sources_from_gaia`` takes gaia_source's (and the astrophysical parameters') columns to the /sources
 table: position, mean G, BP − RP, parallax, and, where given, L and T_eff with their errors.
 
@@ -235,12 +240,35 @@ def read_epoch_file(path, release: str = "DR4", source_id=None) -> dict:
     return epoch_rows(as_columns(table), release, source_id)
 
 
-def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "DR4") -> Path:
+def attach_scan_angles(rows: Mapping, sources: Mapping, scan_law) -> dict:
+    """The rows with ``psi``, each transit's scan angle from DR4's ``commanded_scan_law`` (``scan_law``, an
+    ``observations.scan_law.ScanLaw``), at its star's position in ``sources`` (ra, dec): the simulator's convention, east
+    of ecliptic north. Raises for a row whose star is missing from ``sources`` or off the scan circle."""
+    from ..coordinates import radec_to_ecliptic_unit_vector
+    sid = np.asarray(sources["source_id"], np.int64)
+    order = np.argsort(sid)
+    rsid = np.asarray(rows["source_id"], np.int64)
+    pos = np.searchsorted(sid[order], rsid)
+    found = (pos < sid.size) & (sid[order][np.minimum(pos, sid.size - 1)] == rsid)
+    if not np.all(found):
+        raise KeyError(f"{int(np.sum(~found))} rows of stars missing from the sources table")
+    idx = order[pos]
+    u = radec_to_ecliptic_unit_vector(np.asarray(sources["ra"], float)[idx], np.asarray(sources["dec"], float)[idx])
+    return {**rows, "psi": scan_law.scan_angles(rows["time"], rows["fov"], u)}
+
+
+def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "DR4",
+                        allow_no_scan_angle: bool = False) -> Path:
     """An exchange light-curve file (schema v1) of these sources and rows: time already TCB days since 2010.0, value
-    and error in gaia_flux; stars without rows are kept in /sources (the clean-up reports them)."""
+    and error in gaia_flux; stars without rows are kept in /sources (the clean-up reports them). DR4 rows need ``psi``
+    (``attach_scan_angles``): without it the likelihood drops its blend columns and the encoder reads ψ = 0, so a DR4
+    file without it raises unless ``allow_no_scan_angle`` (design/dr4_assumptions.md A9)."""
     from .hdf5_files import write_tables
     if release not in PHOTOMETRIC_SYSTEMS:
         raise ValueError(f"release must be one of {sorted(PHOTOMETRIC_SYSTEMS)}")
+    if release == "DR4" and "psi" not in rows and not allow_no_scan_angle:
+        raise ValueError("DR4 rows without psi: join DR4's commanded_scan_law first (attach_scan_angles), or pass "
+                         "allow_no_scan_angle=True (no blend columns; design/dr4_assumptions.md A9)")
     attrs = {"file_kind": "lightcurves", "schema_version": fs.SCHEMA_VERSION, "unit": "gaia_flux",
              "photometric_system": PHOTOMETRIC_SYSTEMS[release], "gaia_release": release, "time_scale": "TCB",
              "time_reference_jd": fs.TIME_REFERENCE_JD, "producer": f"{PRODUCER} (Gaia {release})",

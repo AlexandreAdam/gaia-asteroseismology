@@ -30,6 +30,19 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      the maps on rusty's ceph; the prior's first run on the DR3 rehearsal sample (study 49) planned; the December 2 star list refined
      on rusty 2026-11-23, 3.91 M of DR3's 4.82 M candidates kept (A34, study 50); the prior's run on it built as study 57, `dust-prior-list-v0`, to submit);
   4. **E7** with the grid (throughput, failures).
+
+  **Revised 2026-11-26 (the audit, `notes/audit/audit.pdf`; your calls):** the NPE becomes critical (the grid's 23–45
+  A100-minutes a star put T1's list out of its reach), and one more head is all the time allows, so its training must
+  match the pipeline now. Three tasks join the critical path, in order:
+  5. **T1.19, study 62's head checked against DR4's inputs** at its 10⁶-step export (errors with jitter, bad epochs
+     kept, ε per star; ψ joined from DR4's `commanded_scan_law` by the reader), with the v2 stream built and tested on the laptop meanwhile, so that a fine-tune or a
+     retrain goes in as soon as the check says so;
+  6. **T1.20, the gold sample v1** (study 70 v1): the per-star methods scored on the stage as it runs (the LSP in, the
+     stage's range, T1's S/N mix, the population fit's own densities), NPE-IS, tilted and guided NPE-IS among the arms;
+  7. **T1.21, the rehearsal v1** (study 66 v1): end to end through simulated DR4 files, DR4's conditions (ψ through the
+     reader's join, bad epochs kept, the instrument fitted), T1's population (luminosity function, S/N mix, the cut on observables,
+     per-star errors), with the NPE route as an arm beside the grid.
+  The audit's storage and chain fixes (A1–A4, B1, D1–D3) come before T1.20 and T1.21, which measure the code they fix.
   **T1.18, the DR4 campaign** (added 2026-11-24): every DR4 step a prepared run, chained into one campaign submitted on
   December 2; the list is in T1.18, built before the release.
   The frame for all of it, added 2026-11-23: **T1.14, the T1 pipeline as one source of truth** (every stage a package
@@ -47,7 +60,7 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   (Alexandre): fetch `drift-information-v0` (study 28); submit study 47; submit study 65 v1 (`lsp-reference-v1`), study 66
   (`full-rehearsal-v0`, replanned after the LSP merge) and study 70 (`gold-v0`, the gold sample: blackjax 1.7.1 to install
   in the cluster environment first).
-- **Last updated:** 2026-11-23
+- **Last updated:** 2026-11-26 (the critical path only; the rest of Status still reads as of 2026-11-23, audit E2)
 
 ## Science goal
 
@@ -630,7 +643,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   T1.8 (NUTS on the grids' likelihoods) → T1.9 (the reader) → T1.10–11 (E7 and DR4, with the grid). The forecast
   below predates study 45's profiling run (2026-11-23: about 1 A100-hour a star as built), which study 47 and the
   stopping rule are to bring down. The **network is the parallel
-  track** (T1.2, T1.3b–f, T1.4 E4, T1.5 E5, study 40): built alongside, and swapped in once E4 and E5 pass, its samples
+  track** (**revised 2026-11-26: critical**, T1.19–T1.21; the grid's measured cost puts T1's list out of its reach) (T1.2, T1.3b–f, T1.4 E4, T1.5 E5, study 40): built alongside, and swapped in once E4 and E5 pass, its samples
   replacing a star's grid posterior with nothing above the per-star term changing.
   - [ ] **T1.12 The grid pipeline at DR4's scale** (main track; **G band only for the first run, decided 2026-11-20** (`star_data(..., bands=("G",))`; the three-band run separate, later, possibly a second paper; A36); **designed 2026-11-20, lab notebook A36, proposed**: Δν broad, cells storing the likelihood's integral, an adaptive grid seeded by the periodogram (coarse 0.02 dex, refined where log L changes > ½ nat, a quadtree where Δν is resolved), 1-D / coarse 2-D / fine 2-D per star by a flatness test, ~10³ evaluations a star; acceptance checks V1–V5 for E7; **the nested template's shape s a nuisance in each cell, its nodes stored apart, not two classes: decided 2026-11-21**, A36; **after the first run on eight stars (A40: the outlier EM at the prior's amplitude, Gauss–Legendre missing s = 0, three Q nodes, over-refinement), option 1 decided 2026-11-22, fix the grid**: 7 Gauss–Lobatto nodes in s, the outlier EM re-run at Â, 9 nodes in log Q (done 2026-11-22, A40 "Option 1: the fixes"; a cell about 7× dearer); the refinement's reach and tolerance by share of the evidence changed little, so **the refinement was rebuilt 2026-11-22 (A41, study 45)**: columns decided one by one carrying their profile along u, convergence cell by cell by the kind of error, balance across edges, anisotropic cells, seeds stopped at 1/T, the cap spent on the heaviest cells, the population density integrated over each cell (`adaptive_grid.integrate`), accuracy judged on the Λ-dependent part of each star's term; toys pass (Λ-dependent error ≤ 1.5 × 10⁻³); then the cluster run (`grid-refinement-profile`, then `grid-refinement-v0`, 64 stars against a strict reference) and V1): every star of T1's selection through the
     exact likelihood on its grid (the nested template's ν_max and Δν, s, Γ and A integrated in each cell), batched on GPUs
@@ -1089,6 +1102,52 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     10. the population fit (T1.8) and the paper's first figures.
     Each item ready when its run plans offline, its bundle's resources are known, and a test runs it on simulated DR4
     files.
+  - [ ] **T1.19 Study 62's head against DR4's inputs, and the v2 stream** (**added 2026-11-26**, your call: the NPE is
+    critical and takes days to train; audit, chapter "The NPE's training"). Study 62 (`template-head-lsp-gband-v0`) is
+    training; its prior, parameters, G-only band, LSP and budget match the plan, its inputs do not all match DR4's:
+    - [ ] (a) **The check at the 10⁶-step export**: on the validation shards filtered to T1's domain (`domain.select`), SBC
+      ranks and NPE-IS's ESS and k̂ (`exact.check`) by S/N stratum, then the same stars perturbed one way at a time:
+      white noise j = 0.5, 1, 2 × 10⁻³ folded into σ with 25 % scatter row to row (training's σ is one value a star,
+      1.7–2.1 × 10⁻³, no jitter: A27's "errors that span the corrected ones" not met); the bad epochs' rows kept (training
+      removes them from the truth; nothing finds them on DR4); ε = 0.02 (training fixes 0.005). No v2 if ν_c and Δν move by
+      much less than their own widths and the ESS holds. Laptop or one GPU.
+    - [ ] (b) **The v2 stream, built and tested meanwhile**: per-star jitter drawn log-uniform (10⁻⁴–3 × 10⁻³, study 63's
+      range) added to the noise and folded into the σ token, σ scattered row to row (~25 %, A46) and mis-scaled per star;
+      ψ kept as in v1 (DR4 gives it, (e)); the token shape kept, so a fine-tune can start from v1; `drop_bad_epoch_rows=False` unless a DR4 detector is built; ε drawn per star (0.001–0.03); a T1-domain
+      held-out set (`training-set --domain`) and `probe_run` on the gold chains; optionally T1's middle S/N strata
+      oversampled, the wide support kept (A18); `--init-from` to start from a checkpoint with a fresh optimizer.
+    - [ ] (c) **The arms can read the head**: `importance_terms` on the seven-dimensional z (the LSP's three columns, the
+      `LSPPrior` box; `CellEvaluator.likelihoods` takes them), and `select_stratified` drawing the head's tokens G-only with
+      the LSP (today three bands, no LSP: out of distribution for this head). Needed before (c′.3), (c′.4) and T1.20.
+    - [ ] (d) **NPE as a method of the stage** (T1.14b; `star_stage.METHODS` is `("grid",)`): tokens from the instrument-
+      applied G rows, the jitter folded into σ, the head loaded once a task, the proposal in seven dimensions, a stored form
+      of the weighted draws (or their mixture in y = (log ν_max, log Δν)) and `exponent_fit`'s reader for it; for tilted and
+      guided NPE-IS, the loop with the population fit (a pilot Λ̂). Needed by T1.21.
+    - [x] (e) **ψ from DR4's `commanded_scan_law`** (**built 2026-11-26**: `observations.scan_law`, `gaia_epochs.attach_scan_angles`, `dr4_files.commanded_scan_law_columns`, register row A9; corrected 2026-11-26: DR4 gives the scan angle; draft data model §5.2,
+      p. 504, the commanded attitude every 10 s, `theta` per field of view, `bjd_fov1`, `bjd_fov2`; the epoch table has no ψ
+      column, and our reader joins nothing, so the stage drops the blend columns on DR4, audit A3): the reader joins each
+      transit's time and field of view to `theta` and writes `psi`; a register row in `design/dr4_assumptions.md`; the same
+      table simulated for `simulation/dr4_files`. Then the blend columns and the head's ψ input hold on DR4 as in training.
+  - [ ] **T1.20 The gold sample v1: the methods scored on the stage as it runs** (**added 2026-11-26**, your call; study
+    70 v1; audit C1). Study 70 scores the arms on study 55's stars without the LSP, on ν_c in 0.012–5.8 µHz, with its
+    budget's F̄ from the training prior's S/N mix and scoring densities of 0.05 dex; the stage runs the LSP in every star,
+    ν_c in 0.003–23 µHz, up to three references. v1: the gold references and every arm with the stage's own settings
+    (`star_stage` defaults, the LSP and its references, `X_RANGE`), F̄ and the shared gradient both from T1's S/N mix
+    (study 71), the budget's model `exponent_fit`'s parameters (not the stand-in b₁, c₁), the scoring densities
+    `exponent_fit`'s y | o at the rehearsal's Λ; the arms: the grid at the settled rule fixed to wait for its seeds (audit
+    A2), NPE-IS, tilted and guided NPE-IS on study 62's head (T1.19 (c)); the error of the pointwise likelihood itself
+    (Laplace in A, the outlier EM) bounded on a few stars against an exact integral. Decides T1.15 (g)'s method.
+  - [ ] **T1.21 The rehearsal v1: the T1 chain under DR4's conditions** (**added 2026-11-26**, your call; study 66 v1;
+    audit B2, B3, A3, D2, D4). Study 66 is a self-consistency check (homoscedastic errors shared by simulator and fit,
+    stars uniform in true ℓ, no cut on observables, ψ and the bad epochs as the simulator knows them, the instrument
+    planted). v1: simulated DR4 files through the real reader and the clean step; ψ through the reader's join (a simulated
+    `commanded_scan_law` table); bad epochs kept; the instrument
+    fitted on simulated quiet stars (`instrument-fit`); the population drawn with T1's luminosity function and S/N mix
+    (study 71), cut on the measured ℓ, τ, G and ŝ_G (`domain.T1`); per-star (ℓ, τ, ζ) errors and covariances from the
+    thermometer's error model; the population fit with them, and with a selection term; the per-star stage in two arms,
+    the grid and the NPE route (T1.19 (d)), on the same stars; arms of the check: selection term on and off, a metallicity
+    offset by T_eff bin, blends unmodelled. Measures Λ's bias and coverage per route, the number the paper needs; the
+    first DR4-shaped run of T1.18's items 4–10.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1305,6 +1364,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | The error scale s leaves the likelihood: v = σ² + j(Ω, G)², the jitter absorbing what s carried; s is fitted on the quiet stars only as a check (T1.16) | Your call: at T1's G the floor dominates and a scale is nearly degenerate with a jitter free in G; DR4's epoch errors may be noisy themselves; a Student-t is either the outlier mixture's job (per epoch) or the relative excess's (per star) |
 | 2026-11-24 | The calibration drift is fitted on DR4's quiet stars (G, 30-day bins), a step of T1.16's fit, not assumed zero (M10.4h's open choice) | Your call: nothing estimated it; the quiet stars' residuals give it directly, where a giant's red noise is degenerate with a slow drift; without it the jitter absorbs the drift |
 | 2026-11-24 | T1's head is trained on the template plus an LSP in every star, on the G band alone (study 62); BP and RP join only when the whole chain (likelihood, jitter, drift, references) moves to three bands, if a Fisher measurement shows the gain | Your call: v0 had no LSP, and a head reading three bands is narrower than the G-only likelihood it proposes for, a poor importance-sampling proposal |
+| 2026-11-26 | The NPE becomes critical to T1, no longer the parallel track; its training is checked against DR4's inputs now (T1.19), and the gold sample v1 (T1.20) and the rehearsal v1 with the NPE as an arm (T1.21) join the critical path | Your call, after the audit (`notes/audit/`): the grid's 23–45 A100-minutes a star put T1's list out of reach, a head takes days to train and there is time for one more, and study 66 and study 70 measure a configuration other than DR4's |
 
 ## Done log
 
@@ -1551,6 +1611,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-26 | T1.15 (c′.2): T1's S/N mix redone on the December list (study 71): each star's A₀ from the dust prior, T_eff from its dereddened colour, L from the parallax; T1's luminosities fall steeply, so its stars sit at S/N 0.1–0.3 (57 %), the brightest stratum empty | (this commit) |
 | 2026-11-26 | T1.15 (c′.3): `template-head-v0` stopped at its first job (your call: the older architecture, kept to test the arms); its train-more had failed on `script_params.json` (`lsp` and `g_only` added after it began), so they are now recorded only when set (`posterior_training.script_parameters`, test) | (this commit) |
 | 2026-11-26 | T1.14f: the rehearsal's stars took 23–45 A100-minutes each (most hit their grids' 15-minute caps; two LSP references ~45), not ~25, so four did not fit a 2 h task and tasks were killed mid-star; `star-stage` now starts a star only if the longest one done so far fits in the budget left (`stop_before`, test), and the rehearsal continues by resubmission (~250 A100-hours for 400 stars, not 170) | (this commit) |
+| 2026-11-26 | T1.19 (e): ψ on DR4 from the `commanded_scan_law` table (draft §5.2): `observations.scan_law` rebuilds the spin axis ẑ = f̂ × d̂ from each field's centre and scan angle, kept every 10 min, and gives each transit ψ east of ecliptic north (the simulator's convention, so the blend columns and study 62's ψ input hold on DR4); `gaia_epochs.attach_scan_angles` joins it, and a DR4 exchange file without ψ is refused; guards: the two fields' axes agree, the axis 45° from the Sun, each star on the scan circle at its transits; `dr4_files.commanded_scan_law_columns` writes the table from the simulator's law; the round trip recovers the simulator's ψ to 10⁻⁶ rad and a G-only star's 12 blend columns (register row A9, model book B1) | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:

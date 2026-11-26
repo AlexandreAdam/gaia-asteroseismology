@@ -61,7 +61,7 @@ def test_a_dr4_file_records_its_release_and_reads_in_flux(tmp_path):
     cols = dr4_cols()
     rows = ge.epoch_rows(cols, "DR4")
     src = {"source_id": np.arange(4), "ra": np.zeros(4), "dec": np.zeros(4)}
-    path = ge.write_exchange_file(tmp_path / "x.h5", src, rows, release="DR4")
+    path = ge.write_exchange_file(tmp_path / "x.h5", src, rows, release="DR4", allow_no_scan_angle=True)
     with h5py.File(path) as f:
         assert f.attrs["gaia_release"] == "DR4" and f.attrs["photometric_system"] == "Gaia DR4"
     lcs = read_lightcurves(path)                                           # fluxes need no zero point

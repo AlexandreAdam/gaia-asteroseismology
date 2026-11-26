@@ -99,5 +99,17 @@ def test_simulated_stars_written_as_dr4_read_back_unchanged(tmp_path):
     np.testing.assert_allclose(b["value"][usable], a["value"][usable], rtol=1e-6)        # float32 in DR4
     np.testing.assert_allclose(b["error"][usable], a["error"][usable], rtol=1e-6)
     src = ge.sources_from_gaia(gaia_source_columns(ch.sources))
+    with pytest.raises(ValueError, match="commanded_scan_law"):                     # DR4 rows need ψ
+        ge.write_exchange_file(tmp_path / "dr4.h5", src, back)
+    # ψ joined from DR4's commanded_scan_law, written from the simulator's own law: the simulator's ψ comes back
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    nsl = NominalScanningLaw()
+    back = ge.attach_scan_angles(back, src, ScanLaw.from_table(commanded_scan_law_columns(nsl, nsl.t), every=1))
+    np.testing.assert_allclose(np.angle(np.exp(1j * (keyed(back)["psi"] - a["psi"]))), 0.0, atol=1e-6)
     lcf = read_lightcurves(ge.write_exchange_file(tmp_path / "dr4.h5", src, back))
     assert sum(len(lc) for lc in lcf.lightcurves) == int(usable.sum())
+    assert lcf.lightcurves.has_scan_angle                                           # so the blend columns are built:
+    from gaia_asteroseismology.star_inference.evidence_pipeline import star_data
+    assert star_data(lcf.lightcurves[0], bands=("G",)).X.shape[1] == 2 + 2 * 3 * 2  # offsets + cos, sin 2kψ per FoV

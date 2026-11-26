@@ -23,6 +23,10 @@ a NaN flux; BP or RP with a NaN flux and "no window acquired" (``transit_acq_fla
 outliers are values, not flags: real data flag only some of theirs). ``phot_ccd_proc_flags`` (12 per row) and
 ``xp_ccd_info_flags`` (2 per row) are present, as arrays.
 
+**The scan law.** ``commanded_scan_law_columns`` writes DR4's ``commanded_scan_law`` table (draft §5.2) from the
+simulator's scanning law, so that the reader's join (``observations.gaia_epochs.attach_scan_angles``) gives simulated
+DR4 files the ψ the simulator drew.
+
 **The sources.** ``gaia_source_columns`` gives the gaia_source names: source_id, ra, dec, phot_g_mean_mag, bp_rp, and
 FLAME's lum_flame and GSP-Phot's teff_gspphot for L and T_eff.
 
@@ -127,6 +131,42 @@ def gaia_source_columns(sources: Mapping) -> dict:
                          ("parallax", "parallax"), ("parallax_error", "parallax_error")):
         if ours in sources:
             out[theirs] = np.asarray(sources[ours], float)
+    return out
+
+
+def commanded_scan_law_columns(scanning_law, times) -> dict:
+    """DR4's ``commanded_scan_law`` columns (draft §5.2) at ``times`` from the simulator's scanning law (a
+    ``nominal_scanning_law.NominalScanningLaw``), so that simulated DR4 files carry ψ the way DR4 will
+    (``observations.scan_law``). Field f's centre at spin phase Ω ± Γ/2 in the scan plane (f = 1: +, as the law's
+    transits), moving along ẑ × f̂; its scan angle east of equatorial north; light time ignored, as the law does
+    (``bjd_fov1 = bjd_fov2 = jd_time``)."""
+    from ..coordinates import OBLIQUITY_DEG
+    from ..observations.scan_law import EQUATORIAL_POLE, _north_east
+    t = np.asarray(times, float)
+    sl = scanning_law
+
+    def at(v):
+        return np.stack([np.interp(t, sl.t, v[:, k]) for k in range(3)], -1)
+    z = at(sl.z)
+    z /= np.linalg.norm(z, axis=-1, keepdims=True)
+    a = at(sl.a)
+    a -= np.sum(a * z, -1, keepdims=True) * z
+    a /= np.linalg.norm(a, axis=-1, keepdims=True)
+    b = np.cross(z, a)
+    omega = np.interp(t, sl.t, sl.Omega)
+    half = np.deg2rad(sl.basic_angle_deg) / 2
+    eps = np.deg2rad(OBLIQUITY_DEG)
+    out = {"solution_id": np.full(t.size, SOLUTION_ID, np.int64), "jd_time": t}
+    for f, phase in ((1, omega + half), (2, omega - half)):
+        fhat = np.cos(phase)[:, None] * a + np.sin(phase)[:, None] * b
+        d = np.cross(z, fhat)
+        north, east = _north_east(fhat, EQUATORIAL_POLE)
+        x, y, w = fhat[:, 0], np.cos(eps) * fhat[:, 1] - np.sin(eps) * fhat[:, 2], \
+            np.sin(eps) * fhat[:, 1] + np.cos(eps) * fhat[:, 2]
+        out[f"bjd_fov{f}"] = t
+        out[f"ra_fov{f}"] = np.rad2deg(np.arctan2(y, x)) % 360.0
+        out[f"dec_fov{f}"] = np.rad2deg(np.arcsin(np.clip(w, -1, 1)))
+        out[f"scan_angle_fov{f}"] = np.rad2deg(np.arctan2(np.sum(d * east, -1), np.sum(d * north, -1))) % 360.0
     return out
 
 

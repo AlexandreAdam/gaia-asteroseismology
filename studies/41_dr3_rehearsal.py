@@ -232,7 +232,8 @@ def reader_numbers() -> dict:
         back = ge.read_epoch_file(write_votable(Path(d) / "ep.xml", dr4_epoch_columns(sim, np.random.default_rng(1))))
         src = {"source_id": np.unique(sim["source_id"]), "ra": np.zeros(len(np.unique(sim["source_id"]))),
                "dec": np.zeros(len(np.unique(sim["source_id"])))}
-        kept = sum(len(lc) for lc in read_lightcurves(ge.write_exchange_file(Path(d) / "x.h5", src, back)).lightcurves)
+        kept = sum(len(lc) for lc in read_lightcurves(ge.write_exchange_file(Path(d) / "x.h5", src, back,
+                                                                             allow_no_scan_angle=True)).lightcurves)
 
     def keyed(r):
         k = np.lexsort((r["time"], r["band"], r["source_id"]))
