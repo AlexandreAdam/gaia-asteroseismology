@@ -28,7 +28,8 @@ Numbers ``frh…``, figure bf01 (the exponents' pulls over the eight surveys, an
            the calibrated systematics, a known planted jitter, an LSP in 40 % of them over the model's own prior), the light-curve file, the truth (each star's m, l, τ,
            y; Gaia's measurements) and the instrument file. 1 CPU, 8 GB, 30 min.
   stars    ``star-stage`` (T1.14b), 100 tasks of 4 stars, the LSP in every star's model (references in 8 bands), the
-           known instrument; one A100, 1 CPU, 32 GB, 2 h (~25 A100-minutes a star). Its stored cells.
+           known instrument; one A100, 1 CPU, 32 GB, 4 h (23–45 A100-minutes a star measured on its first submission,
+           2026-11-26: four fit in 4 h; a task starts a star only if its longest so far fits). Its stored cells.
   merge    ``star-merge``.
   fit      the population fit on the cells (``components_from_cells``) and, beside it, on the truth's y (the fit's own
            check): each parameter's pull. 1 CPU, 16 GB, 30 min.
@@ -59,11 +60,11 @@ NAME = "full-rehearsal-v0"
 N_STARS, N_SHARDS = 400, 100
 SURVEY = {"n_stars": N_STARS, "seed": 66, "jitter": 1e-3, "lsp_fraction": 0.4}
 STAGE = {"lightcurves": f"{NAME}/survey/lightcurves.h5", "instrument": f"{NAME}/survey/instrument.npz",
-         "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 110.0}
+         "lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 230.0}
 FIT = {"stars": f"{NAME}/merge/stars.h5", "truth": f"{NAME}/survey/truth.npz", "survey": f"{NAME}/survey/survey.json"}
 CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
-       "time": "02:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
+       "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 FIT_CPU = {"cpus_per_task": 1, "mem": "16G", "time": "00:30:00"}
 
 
