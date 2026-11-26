@@ -1,0 +1,830 @@
+\chapter[Tilted sampling (the study)]{Sampling a diffusion model's posterior tilted by a known population factor: a study of estimators (T1.15 (c$'$), with Ganchao Wei)}\label{ch:a53_tilted}
+\emph{2026-11-25.} \textbf{Purpose.} Chapter~\ref{ch:a52_guided} planned one arm, guided NPE-IS. Before choosing it we
+compare the estimators the literature offers for the same task: guidance terms of several kinds, twisted sequential
+Monte Carlo, Feynman--Kac correctors, and the final importance-sampling step that ties any of them to the exact
+likelihood. These samplers are benchmarked in the literature on generic tasks; what is not known is how they behave on
+ours (a narrow tilt over two of seven coordinates, a network that is wrong on the brightest objects, the normalizing
+constant needed over a range of the tilt's parameters, each likelihood call the cost), so they are compared directly on
+T1's reference stars, against the exact answer we already have for each (your call, 2026-11-25: no benchmark of toy
+problems; the Gaussian toy of Chapter~\ref{ch:a52_guided} stays as a unit test of the code). The chapter is written to
+stand on its own for a reader who knows sequential Monte Carlo and diffusion models but not asteroseismology, so that a
+collaborator can contribute a sampler and have it scored with the others. Sections~\ref{sec:a53_problem}--\ref{sec:a53_interface}
+are that self-contained statement; Section~\ref{sec:a53_stars} gives the stars and the cost.
+
+\section{The problem, without the astrophysics}\label{sec:a53_problem}
+For each of $N$ objects (stars; $N$ up to $10^6$) we have data $D$ and:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A pretrained conditional diffusion model} for the posterior $p(\phi\mid D)\propto L(\phi)\,\pi(\phi)$ under a
+  broad reference prior $\pi$, in standardized coordinates $\phi\in\mathbb R^d$ ($d=7$: an amplitude, a frequency, a
+  quality, a shape, the large separation's coordinate, two colour ratios). The forward process is linear,
+  $x_t=\mu_t\phi+\sigma_t\varepsilon$, $t\in[\varepsilon,T]$ (the straight path, $\mu_t=1-t$, $\sigma_t=t$ rescaled); the
+  network is a \emph{score} network, $s_\theta(x,t\mid D)\approx\nabla_x\log p_t(x\mid D)$ (chosen over an energy in
+  study 24: more accurate and cheaper; Chapter~\ref{ch:a24_scaling}): it has no energy, so no normalized density in
+  closed form; its Jacobian $\nabla_xs_\theta$ comes by forward-mode differentiation (seven passes), and is not exactly
+  symmetric, being learned. Draws come from the probability-flow ODE or the reverse SDE. The network is
+  approximate: on the brightest objects its posterior is off by many of its own widths (Chapter~\ref{ch:a51_method_arms}).
+\item \textbf{An exact likelihood oracle} $L(\phi)$, expensive: about half a millisecond of an A100 an evaluation, batched.
+  Its cost is the unit of cost.
+\item \textbf{A known tilt} $r_\Lambda(\phi)=p_\Lambda(B(\phi))/\pi_B(B(\phi))$: a narrow Gaussian population density
+  $p_\Lambda$ over two derived coordinates $B(\phi)=(\log\nu_c,\log\Delta\nu)$, divided by the reference prior's marginal
+  there. Its width is 0.05 and 0.02 in those coordinates, against the posterior's width of up to the whole prior's range
+  for a faint object: the tilt is far narrower than the posterior for most objects.
+\end{itemize}
+\textbf{Wanted}, for every object and every $\Lambda$ in a neighbourhood of a pilot $\hat\Lambda$ (the population fit moves
+$\Lambda$; we evaluate 27 values around the pilot):
+\[
+Z(\Lambda)=\int L(\phi)\,\pi(\phi)\,r_\Lambda(\phi)\,d\phi ,
+\]
+the object's term in the population likelihood, with an error estimate, at the fewest oracle calls; equivalently samples
+of the tilted posterior $p^*_\Lambda\propto L\,\pi\,r_\Lambda$ with weights. What the error must satisfy is Section~\ref{sec:a53_metrics}.
+
+\section{The estimators}\label{sec:a53_estimators}
+\paragraph{The exact guidance term.} The tilted target's noised marginal is $p^*_t(x)\propto p_t(x\mid D)\,
+\mathbb E[r(\phi_0)\mid x_t=x,D]$, so the score to follow is the network's plus
+\[
+h_t(x)=\nabla_x\log\mathbb E_{p(\phi_0\mid x_t=x,D)}\big[r(\phi_0)\big],
+\]
+an expectation under the denoising posterior, intractable. The estimators differ in how they approximate it, and in
+whether weights correct the approximation.
+
+\paragraph{A. Guidance approximations} (one pass of the ODE or SDE with $s_\theta+h_t$, then the final IS step, C):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item[A0] \textbf{None}: NPE's own draws (NPE-IS; Chapter~\ref{ch:a51_method_arms}).
+\item[A1] \textbf{The tilt convolved with the perturbation kernel}: the tilt, Gaussian in $\phi$ after linearization,
+  $\mathcal N(\phi;m,S)$, replaced at noise $t$ by its convolution with the forward kernel,
+  $\mathcal N(x;\mu_tm,\mu_t^2S+\sigma_t^2I)$; applied to the \emph{ratio} $r$, so with the reference prior's Gaussian
+  convolved the same way and divided out (without that division the two pulls add at high noise and the draws
+  collapse). The approach of your work on linear inverse problems, where it was found to work well without DPS; for us
+  its reference is the prior, while the network gives the posterior.
+\item[A2] \textbf{Matched}: A1 with the posterior as the reference: the posterior's mean and covariance from the network's
+  unguided draws, the target's Gaussian their product with the tilt, $h_t$ the noised target's score less the noised
+  posterior's. Exact for a Gaussian posterior (built, Chapter~\ref{ch:a52_guided}; on a Gaussian toy, 88\,\% of draws
+  effective under the tilt against 0.8\,\% unguided), but \textbf{wrong for our problem}: our posteriors are multimodal
+  (aliases of $\nu_c$ set by Gaia's sampling, of $\Delta\nu$ at multiples; Chapters~\ref{ch:a40_grid} and~\ref{ch:a22_hybrid}),
+  and one Gaussian of their global moments sits between the modes, so it pulls every trajectory toward a target that
+  lies on none of them and cannot weigh the modes by the population's mass in each (your call, 2026-11-25). Kept only as
+  a control: what locality is worth.
+\item[A3] \textbf{DPS} (Chung et al.\ 2023, ICLR, arXiv:2209.14687): $h_t\approx\nabla_x\log r(\hat\phi_0(x))$ with Tweedie's
+  mean $\hat\phi_0=(x+\sigma_t^2s_\theta)/\mu_t$; local, but $r$ at the mean in place of its mean (a Jensen gap), usually
+  with a tuned step size.
+\item[A4] \textbf{Tweedie moment projection} (TMPD, Boys et al.\ 2023, arXiv:2310.06721; $\Pi$GDM, Song et al., ICLR 2023):
+  $p(\phi_0\mid x_t)$ approximated by the Gaussian of Tweedie's mean and covariance $C_t=(\sigma_t^2/\mu_t)\nabla_x\hat\phi_0$,
+  so that $\mathbb E[r]$ is a Gaussian integral, $\mathcal N(B\hat\phi_0;m,S+BC_tB^\top)$ (the tilt's
+  linearization; the prior divided likewise), $C_t$ held fixed in the gradient. Local, damped at high noise by $C_t$
+  itself; needs the score's Jacobian, cheap at $d=7$.
+\end{itemize}
+
+\paragraph{B. Samplers made exact by weights along the path} (particles, resampling; the final step C ties them to $L$):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item[B1] \textbf{Twisted SMC} (TDS: Wu, Trippe, Naesseth, Blei, Cunningham, NeurIPS 2023, arXiv:2306.17775): the reverse SDE
+  with a twist $\tilde p_t$ (DPS's, or any of A1--A4) as the proposal's guidance, incremental weights
+  $w_t=p_\theta(x_t\mid x_{t+1})\,\tilde p_t(x_t)/[\tilde q(x_t\mid x_{t+1})\,\tilde p_{t+1}(x_{t+1})]$, resampling;
+  asymptotically exact in the number of particles for the network's tilted model. The sampler is stochastic, the reverse
+  chain's Gaussian steps (Euler--Maruyama or ancestral); every weight is a ratio of those steps' Gaussian densities and of
+  twists, so no marginal density is ever evaluated (no ODE). Its product of mean weights is an unbiased estimate of the
+  normalizing constant of the network's \emph{chain} tilted by $r$, $\int p_\theta(x_0)\,r(x_0)\,dx_0$, $p_\theta$ the
+  chain's marginal.
+\item[B2] \textbf{SMCDiff} (Trippe et al., ICLR 2023, arXiv:2206.04119): a particle filter for conditioning on part of the
+  state; the first asymptotically exact conditional sampler of an unconditional diffusion model.
+\item[B3] \textbf{Feynman--Kac correctors} (Skreta et al., ICML 2025, arXiv:2503.02819) and \textbf{Feynman--Kac steering}
+  (Singhal et al.\ 2025, arXiv:2501.06848): weighted simulation with resampling for annealed, product and guided
+  targets; a product $p\cdot r$ is exactly our target's form.
+\item[B4] \textbf{MCGdiff} (Cardoso, Janati, Le Corff, Moulines 2023, arXiv:2308.07983): SMC through a sequence of
+  intermediate linear inverse problems.
+\end{itemize}
+
+\paragraph{C. The final step: exact in $L$.} Every sampler above targets the \emph{network's} tilted posterior,
+$p_\theta(\phi\mid D)\,r$, whose error on bright objects is large. Exactness in $L$ comes from one importance-sampling
+step with the oracle: draws $\phi_k$ from a proposal $q$ whose density is known, weights $w_k=L\pi/q$, and
+$\hat Z(\Lambda)=\frac1K\sum_kw_k\,r_\Lambda(\phi_k)$ (up to a $\Lambda$-free constant), for all $\Lambda$ at once. Four ways
+to reach the exact likelihood (the first three by knowing $q$, the fourth on paths):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item[C1] \textbf{Kernels} on the sampler's output (a Gaussian mixture with a defensive uniform share): built, the
+  estimator of every arm so far; the kernels widen the draws.
+\item[C2] \textbf{The flow's own density}: the discretized probability-flow ODE is an invertible map, its density the
+  starting Gaussian's times the inverse Jacobian determinant of each step, exact whatever $h_t$ is; the draws themselves
+  are the proposal.
+\item[C3] \textbf{B's estimate, corrected at the end}: B's normalizing constant for the network's tilted chain, times an
+  importance-sampling correction $L\pi/p_\theta$ at the final particles. It needs the chain's marginal density
+  $p_\theta(x_0)$, an integral over paths that is not available (the probability-flow ODE's density, C2, is another
+  model's: the ODE and the stochastic chain share their marginals only in continuous time). Not usable as such; C4 is the
+  way round.
+\item[C4] \textbf{The path-space target}: the stochastic route's way to the exact likelihood, with no marginal density.
+  The target is put on whole paths, the true tilted posterior at $x_0$ times the exact forward noising process,
+  \[
+  \pi^*_\Lambda(x_{0:T})=L(x_0)\,\pi(x_0)\,r_\Lambda(x_0)\;q(x_{1:T}\mid x_0),
+  \]
+  $q$ the forward process's Gaussian transitions; its normalizing constant is $Z(\Lambda)$ exactly, since $q$ integrates
+  to one over $x_{1:T}$. The proposal is the guided reverse chain, whose path density is the product of its Gaussian
+  steps. The weights $\pi^*/\text{proposal}$ are computable along the path, as Feynman--Kac potentials, the likelihood
+  entering once, at $x_0$; with resampling between steps, B's samplers become SMC samplers of $\pi^*$, and the product of
+  their mean weights an unbiased estimate of $Z(\Lambda)$ itself. The cost to watch is variance: the reverse chain's paths
+  must resemble the forward process's, which is what good twists and resampling are for; the likelihood, the costly
+  call, is spent only on the particles alive at $x_0$.
+\end{itemize}
+So the study compares two exact routes: \textbf{deterministic} (the guided probability-flow ODE, each draw's density from
+the discretized steps' Jacobians, C2, one importance-sampling step) and \textbf{stochastic} (the guided reverse chain,
+Gaussian transition weights along the path, resampling, the likelihood through the path-space target, C4). Both are
+exact for their discretized processes; which has the smaller variance per likelihood call is the measurement.
+And across $\Lambda$: draws for the pilot $\hat\Lambda$ serve nearby $\Lambda$ by the ratio $r_\Lambda/r_{\hat\Lambda}$, with an
+efficiency that falls with the distance, measured on the 27 values.
+
+\section{The guided sampler we build first}\label{sec:a53_guided}
+The first sampler to build combines the most promising guidance approximation of A with the exact final step C; the
+others of A are its comparisons, and B's samplers come with Ganchao's work. Everything below is for one star, its data
+$D$ fixed.
+
+\paragraph{The coordinates and the tilt.} The network works in $\phi\in\mathbb R^7$; the tilt acts on two of them,
+$\phi_s=(\phi_\nu,\phi_n)$, through $B(\phi_s)=(x,y)$ with $x=m_\nu+h_\nu\phi_\nu$ ($\log_{10}\nu_c$) and
+$y=x-\log_{10}n$, $n=1+10^{m_n+h_n\phi_n}$ ($\log_{10}\Delta\nu$). In $\phi$ the tilt is
+\[
+r_\Lambda(\phi)=\frac{\mathcal N\big(B(\phi_s);m_\Lambda,S_\Lambda\big)\,|\det\partial B/\partial\phi_s|}{\pi(\phi_s)},\qquad
+\pi(\phi_s)\propto e^{-\phi_\nu^4-\phi_n^4},
+\]
+exact (\code{population\_guidance.log\_ratio}). For the guidance only, it is replaced by a ratio of Gaussians in
+$\phi_s$: the population linearized at the pilot's centre, $\mathcal N(\phi_s;m,S)$, over the prior's Gaussian of the same
+variance, $\mathcal N(\phi_s;0,v_\pi I)$, $v_\pi=\Gamma(\frac34)/\Gamma(\frac14)\approx0.338$.
+
+\paragraph{The guidance term: Tweedie moment projection (A4).} At $x_t$, the network's denoiser gives the mean and
+covariance of $p(\phi_0\mid x_t,D)$ (Tweedie, to second order),
+\[
+\hat\phi_0(x)=\frac{x+\sigma_t^2\,s_\theta(x,t)}{\mu_t},\qquad
+C_t(x)=\frac{\sigma_t^2}{\mu_t^2}\big(I+\sigma_t^2\,\nabla_xs_\theta(x,t)\big),
+\]
+with $\nabla_xs_\theta$ the score network's Jacobian by forward-mode differentiation, symmetrized (a learned score's
+Jacobian is not exactly symmetric) and its eigenvalues floored at $-1/\sigma_t^2$ so that $C_t$ stays a covariance. With
+$p(\phi_0\mid x_t)$ taken as that Gaussian, the
+expectation of each Gaussian factor of the tilt is a Gaussian, and
+\[
+h_t(x)=\nabla_x\Big[\log\mathcal N\big(\hat\phi_{0,s}(x);\,m,\,S+C_{t,ss}\big)-\log\mathcal N\big(\hat\phi_{0,s}(x);\,0,\,v_\pi I+C_{t,ss}\big)\Big],
+\]
+$C_{t,ss}$ the $2\times2$ block of the tilted coordinates, held fixed in the gradient (as TMPD does), the gradient taken
+through $\hat\phi_0$, whose Jacobian is $(I+\sigma_t^2\nabla_xs_\theta)/\mu_t$. Three properties decide the choice: it is
+\emph{local}, each trajectory pulled by its own denoiser (so two modes are weighed separately); it is \emph{damped at high
+noise} by $C_t$ itself, which is then large and flattens both terms (the failure of the term taken at the noisy point,
+Chapter~\ref{ch:a52_guided}, cannot happen); and as $t\to0$, $C_t\to0$ and $\hat\phi_0\to x$, so $h_t\to\nabla\log r$ in
+its Gaussian form. The prior's division is two separate convolutions, not the exact Gaussian ratio (whose precision can
+turn negative); the final weights correct the difference.
+
+\paragraph{The flow.} Draws start from $x_T\sim\mathcal N(0,s_T^2I)$ and follow the probability-flow ODE with the guided
+score,
+\[
+\frac{dx}{dt}=f(t)\,x-\tfrac12g(t)^2\big[s_\theta(x,t)+h_t(x)\big],
+\]
+by Heun's method on NPE's grid (32 steps uniform in $\log$-SNR, from $T$ to $\varepsilon$), as NPE's own draws. Each draw's
+pilot is the same; draws are independent (no resampling: that is B's).
+
+\paragraph{The density of each draw (C2).} The discretized flow is a map $x_T\mapsto\phi$ composed of 32 Heun steps
+$F_j$; along each draw's own trajectory,
+\[
+\log q(\phi)=\log\mathcal N(x_T;0,s_T^2I)-\sum_{j=1}^{32}\log\big|\det J_j(x_j)\big|,\qquad J_j=\partial F_j/\partial x ,
+\]
+$7\times7$ Jacobians by forward-mode differentiation of each step. This is the exact density of what was drawn,
+discretization included, whatever $h_t$ is; no inverse map is needed, since the density is wanted only at the draws
+themselves. Its cost: each Jacobian differentiates the guided drift, which holds the score's Jacobian, so second
+derivatives of the score network (seven forward passes nested in the Jacobian's seven); at 512 draws and 32 steps,
+seconds of an A100, to measure. The kernels of C1 are the fallback if it is not.
+
+\paragraph{The estimator.} With the draws $\phi_k$ ($k=1\dots K$) and their densities, in the coordinates of the star's
+term ($z$, the map's Jacobian included, \code{ParameterSpace.log\_jacobian}),
+\[
+w_k=\frac{L(\phi_k)\,\pi(\phi_k)}{q(\phi_k)},\qquad
+\hat Z(\Lambda)=\frac1K\sum_kw_k\,r_\Lambda(\phi_k)\quad\text{for each of the 27 }\Lambda ,
+\]
+with $\log\hat Z$'s bias $-\frac12{\rm se}^2$ added back, ${\rm ESS}_\Lambda$ and $\hat k$ recorded. $K$ is the knob, and the
+number of likelihood calls: $256$ to $16\,384$, against NPE-IS and tilted NPE-IS at the same $K$. Without a defensive
+component the weights can have a heavy tail where the flow misses part of the target; $\hat k$ flags it, and the kernel
+variant (C1, with the uniform share) is run beside it to tell.
+
+\paragraph{The comparisons, on the same draws' budget.} The guidance term replaced by: none (NPE-IS); the tilt convolved
+with the perturbation kernel as a ratio, without the network's moments (A1); DPS (A3); and the global matched Gaussian
+(A2) as a control, expected to fail on the multimodal stars.
+Each with the flow's density and with kernels: eight samplers, one IS step each.
+
+\paragraph{What it costs a star.} Per draw: 32 steps $\times$ 2 evaluations of the score, its Jacobian and the step's
+Jacobian, then one likelihood call (0.5\,ms). The network's evaluations are small (a 7-dimensional head on a star's
+encoding, computed once); the likelihood calls are expected to dominate, as for the other arms; measured, warmed up.
+
+\section{Built, and what the toys showed (2026-11-25)}\label{sec:a53_built}
+The sampler of Section~\ref{sec:a53_guided} is built (\code{amortized.guided\_flow}: the guidances \code{none},
+\code{tmpd}, \code{dps}, \code{noised}, \code{matched}; the flow with each draw's density from its steps' Jacobians; the
+carry to the term's coordinates with the auxiliary conditional; \code{importance\_terms.estimate\_from\_draws}), and runs as
+arms of \code{grid-refine --flow-draws} (\code{flow<K>}, \code{tmpd<K>}, \code{noised<K>}, \code{dps<K>}, \code{matched<K>}),
+every compiled shape warmed up before timing; the stochastic route of C4 as \code{sample\_sde\_with\_weights}. On
+stand-in networks whose posteriors are Gaussian mixtures, their noised scores exact (in full: Section~\ref{sec:a53_toys}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The density is exact.} For an affine flow it equals the analytic Gaussian to float32's rounding; under every
+  guidance a narrower normalized density integrates to one against it, within its error.
+\item \textbf{On two modes with the population on one,} Tweedie moment projection puts its draws on the population's
+  mode with the target's spread, keeps most of them effective under the population, and estimates $\log Z$ within its
+  error; the unguided flow keeps few; DPS sends the draws away from the mode (its pull at the mean, undamped at high
+  noise); the convolved ratio lands on the mode but too narrow; matched lands on it by the population's narrowness.
+\item \textbf{Two lessons.} The density needs the Jacobian of the map as applied: holding $C_t$ fixed by a stop-gradient,
+  as TMPD's guidance does, gives another map's density and wrong weights, though the draws are the same. And a proposal
+  that puts every draw on one mode never sees the target's mass on another: $\hat k$ cannot flag mass it never samples
+  (matched's estimate, its weights well behaved, missed by several standard errors), so on the stars the comparison
+  with the reference, not $\hat k$, is the check.
+\end{itemize}
+Its cost on the real network is to measure on an A100: the step's Jacobian differentiates the score's Jacobian.
+
+\section{The toys (study 68)}\label{sec:a53_toys}
+\paragraph{Why toys, and only these.} The comparison of estimators is made on T1's stars (no benchmark suite; the
+literature has those). These two toys serve another purpose: to check the code against exact answers, and to see each
+guidance's behaviour where it can be seen, on a problem we can draw. \code{studies/68\_tilt\_toys.py} runs them on the
+laptop in under a minute.
+
+\paragraph{The setup.} Two coordinates, the network's for $\nu_c$ and for the large separation, $(\phi_\nu,\phi_n)$
+(Section~\ref{sec:a53_guided}). The population is T1's at one star: Gaussian in $(\log_{10}\nu_c,\log_{10}\Delta\nu)$,
+centred at $\nu_c=10^{-1.3}$\,d$^{-1}$ ($0.58\,\mu$Hz) with five orders between modes ($\Delta\nu=\nu_c/5$), widths 0.05 and
+0.02\,dex; the tilt is that density over the training prior's, $r=p_\Lambda/\pi$, exactly (\code{population\_guidance.log\_ratio},
+the map's Jacobian and the super-Gaussian prior included). The stand-in network's posterior is a Gaussian mixture in
+$\phi$, whose noised density stays a mixture, so its score is exact at every $t$ (\code{guided\_flow.MixtureScore}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Toy A, a faint star}: one Gaussian of width 0.4 in each coordinate, its centre off the population's by
+  $(0.25,-0.15)$ in $\phi$; the population is a tenth of its width.
+\item \textbf{Toy B, an alias}: two modes holding 0.7 and 0.3 of the mass, of widths 0.05 and 0.08, the lighter one under
+  the population (offset $(0.02,-0.02)$), the heavier off it by $(-0.6,0.4)$; the population is about as narrow as the
+  modes.
+\end{itemize}
+The target $p(\phi\mid D)\,r(\phi)$ and its normalizing constant are computed on a grid of $1201^2$ points over
+$[-3,3]^2$: $\log Z=\tmtALogZ$ (A) and $\tmtBLogZ$ (B); the target's mean $(\tmtAMeanNu,\tmtAMeanN)$ and $(\tmtBMeanNu,\tmtBMeanN)$, nearly the
+population's in both, its widths $(\tmtASdNu,\tmtASdN)$ and $(\tmtBSdNu,\tmtBSdN)$.
+
+\paragraph{The routes.} Each guidance draws $\tmtDraws$ points. Deterministic: the probability-flow ODE, Heun, $\tmtSteps$ steps
+uniform in $\log$-SNR, each draw's density from its steps' Jacobians (C2). Stochastic: the reverse SDE by Euler--Maruyama,
+$\tmtSdeSteps$ steps, alone or with $\tmtCorrector$ Langevin steps a level (predictor--corrector, step $0.1\,\sigma_t^2$),
+each path weighted on the path-space target (C4). For each: the population-weighted effective sample size (ESS, as a
+percentage of the draws), the share of draws on B's population mode (within 0.3 of it), the draws' width over the
+target's in each coordinate (1: right), and $\log\hat Z$'s pull, (estimate $-$ exact)/(its standard error).
+
+\paragraph{Checks of the densities.} On an affine flow (one Gaussian, no guidance) the density from the Jacobians
+equals the analytic Gaussian to $\tmtAffine$\,nat, float32's rounding. Under every guidance, a normalized Gaussian narrower
+than the draws integrates to one against the flow's density (toy B, Tweedie: $\tmtBTweedieNorm\pm\tmtBTweedieNormSe$). The
+stochastic route's path weights are unbiased: on one Gaussian, the estimate of a known $\log Z$ falls within its error,
+with or without the corrector (\code{tests/test\_guided\_flow.py}).
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{toy A} & \multicolumn{4}{c}{toy B} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+guidance & ESS [\%] & width & pull & ESS [\%] & on mode [\%] & width & pull \\
+\midrule
+unguided & \tmtANoneEss & \tmtANoneWidthNu, \tmtANoneWidthN & $\tmtANonePull$ & \tmtBNoneEss & \tmtBNoneOnMode & \tmtBNoneWidthNu, \tmtBNoneWidthN & $\tmtBNonePull$ \\
+convolved ratio (A1) & \tmtAConvEss & \tmtAConvWidthNu, \tmtAConvWidthN & $\tmtAConvPull$ & \tmtBConvEss & \tmtBConvOnMode & \tmtBConvWidthNu, \tmtBConvWidthN & $\tmtBConvPull$ \\
+matched (A2, control) & \tmtAMatchEss & \tmtAMatchWidthNu, \tmtAMatchWidthN & $\tmtAMatchPull$ & \tmtBMatchEss & \tmtBMatchOnMode & \tmtBMatchWidthNu, \tmtBMatchWidthN & $\tmtBMatchPull$ \\
+Tweedie (A4) & \tmtATweedieEss & \tmtATweedieWidthNu, \tmtATweedieWidthN & $\tmtATweediePull$ & \tmtBTweedieEss & \tmtBTweedieOnMode & \tmtBTweedieWidthNu, \tmtBTweedieWidthN & $\tmtBTweediePull$ \\
+DPS (A3) & \multicolumn{3}{c}{diverged} & \tmtBDpsEss & \tmtBDpsOnMode & \tmtBDpsWidthNu, \tmtBDpsWidthN & $\tmtBDpsPull$ \\
+Tweedie, $C_t$ held in the Jacobian & \tmtAHeldEss & \tmtAHeldWidthNu, \tmtAHeldWidthN & $\tmtAHeldPull$ & \tmtBHeldEss & \tmtBHeldOnMode & \tmtBHeldWidthNu, \tmtBHeldWidthN & $\tmtBHeldPull$ \\
+\bottomrule
+\end{tabular}
+\caption{The deterministic route ($\tmtDraws$ draws, the flow's own density). Width: the draws' spread over the target's in $\phi_\nu$ and $\phi_n$; pull: $\log\hat Z$'s error over its standard error.}
+\label{tab:a53_ode}
+\end{table}
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{toy A} & \multicolumn{4}{c}{toy B} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+guidance & ESS [\%] & width & pull & ESS [\%] & on mode [\%] & width & pull \\
+\midrule
+Euler--Maruyama, unguided & \tmtAEmNoneEss & \tmtAEmNoneWidthNu, \tmtAEmNoneWidthN & $\tmtAEmNonePull$ & \tmtBEmNoneEss & \tmtBEmNoneOnMode & \tmtBEmNoneWidthNu, \tmtBEmNoneWidthN & $\tmtBEmNonePull$ \\
+Euler--Maruyama, convolved ratio & \tmtAEmConvEss & \tmtAEmConvWidthNu, \tmtAEmConvWidthN & $\tmtAEmConvPull$ & \tmtBEmConvEss & \tmtBEmConvOnMode & \tmtBEmConvWidthNu, \tmtBEmConvWidthN & $\tmtBEmConvPull$ \\
+Euler--Maruyama, Tweedie & \tmtAEmTweedieEss & \tmtAEmTweedieWidthNu, \tmtAEmTweedieWidthN & $\tmtAEmTweediePull$ & \tmtBEmTweedieEss & \tmtBEmTweedieOnMode & \tmtBEmTweedieWidthNu, \tmtBEmTweedieWidthN & $\tmtBEmTweediePull$ \\
+predictor--corrector, unguided & \tmtAPcNoneEss & \tmtAPcNoneWidthNu, \tmtAPcNoneWidthN & $\tmtAPcNonePull$ & \tmtBPcNoneEss & \tmtBPcNoneOnMode & \tmtBPcNoneWidthNu, \tmtBPcNoneWidthN & $\tmtBPcNonePull$ \\
+predictor--corrector, convolved ratio & \tmtAPcConvEss & \tmtAPcConvWidthNu, \tmtAPcConvWidthN & $\tmtAPcConvPull$ & \tmtBPcConvEss & \tmtBPcConvOnMode & \tmtBPcConvWidthNu, \tmtBPcConvWidthN & $\tmtBPcConvPull$ \\
+predictor--corrector, Tweedie & \tmtAPcTweedieEss & \tmtAPcTweedieWidthNu, \tmtAPcTweedieWidthN & $\tmtAPcTweediePull$ & \tmtBPcTweedieEss & \tmtBPcTweedieOnMode & \tmtBPcTweedieWidthNu, \tmtBPcTweedieWidthN & $\tmtBPcTweediePull$ \\
+\bottomrule
+\end{tabular}
+\caption{The stochastic route ($\tmtSdeSteps$ steps, path-space weights), as Table~\ref{tab:a53_ode}.}
+\label{tab:a53_sde}
+\end{table}
+
+\paragraph{What the toys show.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Tweedie moment projection is right on both}: on B every draw on the population's mode (\tmtBTweedieOnMode\,\%),
+  the target's width (\tmtBTweedieWidthNu, \tmtBTweedieWidthN), \tmtBTweedieEss\,\% of draws effective and $\log\hat Z$ within
+  its error ($\tmtBTweediePull$); on A, \tmtATweedieEss\,\%, slightly wide, which suits a proposal.
+\item \textbf{DPS fails}: on B every draw leaves the mode (ESS \tmtBDpsEss\,\%); on A the flow diverges. Its pull, $r$ at the
+  denoised mean, is undamped at high noise.
+\item \textbf{The convolved ratio, deterministic, is too narrow} (widths \tmtBConvWidthNu, \tmtBConvWidthN\ on B;
+  \tmtAConvWidthNu\ on A): the term's extra contraction at high noise, which a deterministic flow cannot undo. On the
+  stochastic route it is nearly right (Euler--Maruyama \tmtBEmConvWidthNu; predictor--corrector \tmtBPcConvWidthNu\ on B, and
+  \tmtAEmConvWidthNu, \tmtAPcConvWidthNu\ on A): the injected noise forgets the early contraction. This is the experience of
+  the perturbation-kernel convolution on linear inverse problems, where an Euler--Maruyama sampler was used and a
+  predictor--corrector fitted the data better; there the posteriors seemed too narrow with the corrector. Here, with a
+  gentle corrector, it is closer to right, not narrower; a stronger corrector (an SNR-tuned step) is the test of that.
+\item \textbf{Matched, the control,} is exact on A (a Gaussian posterior: \tmtAMatchEss\,\%) and lands on B's mode only
+  because the population is narrow; on B its $\log\hat Z$ misses by $\tmtBMatchPull$ standard errors with well-behaved
+  weights ($\hat k=\tmtBMatchKhat$): a proposal on one mode never sees the target's mass elsewhere, and $\hat k$ cannot flag
+  mass it never samples.
+\item \textbf{The stochastic route's marginals are right, its weights noisy}: with Tweedie guidance its draws have the
+  target's width on both toys, but only \tmtBEmTweedieEss\,\% (Euler--Maruyama) and \tmtBPcTweedieEss\,\% (predictor--corrector) of them are effective on B (against
+  \tmtBTweedieEss\,\% deterministic): the path-space weights carry the discretization variance of the whole path. Resampling
+  along the path (sequential Monte Carlo) is what reduces it.
+\item \textbf{The density needs the map's own Jacobian}: Tweedie with $C_t$ held fixed in the steps' Jacobians (a
+  stop-gradient, as in TMPD's guidance) draws the same points but gives another map's density; on B its $\log\hat Z$ is off
+  by $\tmtBHeldPull$ standard errors and its ESS falls to \tmtBHeldEss\,\%. On A, where $C_t$ does not vary, the two agree.
+\item \textbf{The noisy form} (the tilt's score at the noisy point) diverges on both (\tmtANoisyFinite\,\% of draws finite).
+\end{itemize}
+
+\paragraph{Twisted SMC, without the likelihood.} The sampler of B1 (\code{guided\_flow.smc}): $\tmtSmcParticles$
+particles from noise, moved by the guided Euler--Maruyama step ($\tmtSmcSteps$ steps), each weighted by the unguided
+network step over the guided one times the ratio of the twists at the two levels, the twist being the function whose
+gradient is the guidance (for the convolved ratio, $\log\mathcal N(x;\mu_tm,\mu_t^2S+\sigma_t^2I)-\log\mathcal N(x;0,
+\mu_t^2v_\pi I+\sigma_t^2I)$; for Tweedie, the same Gaussians at the denoised point with $C_t$ added; none: plain SMC);
+resampled (systematic) when the effective sample size falls below half; at the end, the exact tilt over the twist. It
+targets the network's own chain tilted by $r$; on the toys the network is exact, so its normalizing constant is $Z$ up to
+the chain's discretization. $\tmtSmcRuns$ independent runs per twist give the spread of $\log\hat Z$.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{toy A} & \multicolumn{4}{c}{toy B} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+twist & bias & var.$\times M$ & width & res. & bias & var.$\times M$ & width & res. \\
+\midrule
+none & $\tmtASmcNoneBias\pm\tmtASmcNoneBiasSe$ & \tmtASmcNoneEff & \tmtASmcNoneWidthNu, \tmtASmcNoneWidthN & \tmtASmcNoneResample & $\tmtBSmcNoneBias\pm\tmtBSmcNoneBiasSe$ & \tmtBSmcNoneEff & \tmtBSmcNoneWidthNu, \tmtBSmcNoneWidthN & \tmtBSmcNoneResample \\
+convolved ratio & $\tmtASmcConvBias\pm\tmtASmcConvBiasSe$ & \tmtASmcConvEff & \tmtASmcConvWidthNu, \tmtASmcConvWidthN & \tmtASmcConvResample & $\tmtBSmcConvBias\pm\tmtBSmcConvBiasSe$ & \tmtBSmcConvEff & \tmtBSmcConvWidthNu, \tmtBSmcConvWidthN & \tmtBSmcConvResample \\
+Tweedie & $\tmtASmcTweedieBias\pm\tmtASmcTweedieBiasSe$ & \tmtASmcTweedieEff & \tmtASmcTweedieWidthNu, \tmtASmcTweedieWidthN & \tmtASmcTweedieResample & $\tmtBSmcTweedieBias\pm\tmtBSmcTweedieBiasSe$ & \tmtBSmcTweedieEff & \tmtBSmcTweedieWidthNu, \tmtBSmcTweedieWidthN & \tmtBSmcTweedieResample \\
+\bottomrule
+\end{tabular}
+\caption{Twisted SMC on the toys' chains, without the likelihood ($\tmtSmcRuns$ runs of $\tmtSmcParticles$ particles, $\tmtSmcSteps$ steps): $\log\hat Z$'s bias against the exact value with its standard error over the runs, its variance times the particles (comparable with importance sampling's variance times its draws, Figure~\ref{fig:a53_variance}), the weighted particles' width over the target's, and the mean number of resamplings (res.).}
+\label{tab:a53_smc}
+\end{table}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{SMC is unbiased and its weighted particles have the target's width}, every twist, both toys
+  (Table~\ref{tab:a53_smc}).
+\item \textbf{With the Tweedie twist it never resamples}: the twist follows the target closely enough that the weights
+  never degenerate. Its variance per particle (\tmtASmcTweedieEff, \tmtBSmcTweedieEff) matches Tweedie guidance on the
+  deterministic route with the flow's own density (\tmtATweedieEff, \tmtBTweedieEff, per draw): where the twist is
+  right, resampling has nothing to add.
+\item \textbf{With the convolved twist it resamples} (\tmtASmcConvResample\ and \tmtBSmcConvResample\ times) \textbf{and its
+  estimate is noisier}: on B, \tmtBSmcConvEff\ per particle, worse than no twist (\tmtBSmcNoneEff). The convolved twist's
+  intermediate targets differ from the chain's true intermediate marginals; each resampling gives up diversity to
+  follow them, and the final correction pays. The particles' width is right nonetheless: good samples, a poorer
+  normalizing constant, which is what the population fit needs.
+\item \textbf{SMC on the network's chain is far more precise than importance sampling on the same stochastic route with
+  the path-space weights} (Tweedie: \tmtBSmcTweedieEff\ against \tmtBEmTweedieEff\ on B). The two are exact for different
+  things: the path-space weights for the true target, so they pay the whole discretization mismatch between the forward
+  noising and the reverse chain as variance; SMC for the chain itself, so that mismatch becomes a bias of the chain's
+  marginal, here within its error ($\tmtBSmcTweedieBias\pm\tmtBSmcTweedieBiasSe$). On the stars this is the key
+  distinction: SMC's normalizing constant is the \emph{network's}, and reaching the exact likelihood is a separate step
+  (the next question, Section~\ref{sec:a53_estimators}, C3--C4).
+\item \textbf{Cost on the laptop}: a run takes $\tmtBSmcTweedieSeconds$\,s with the Tweedie twist (the score's Jacobian
+  each step), $\tmtBSmcConvSeconds$\,s with the convolved one.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ca03_tilt_variance.pdf}
+\caption{Every route that estimates $\log Z$, on one scale: the variance of $\log\hat Z$ times the draws or particles (the
+variance per unit of work; lower is better). Importance sampling's from its standard error over $\tmtDraws$ draws, SMC's from
+its spread over $\tmtSmcRuns$ runs. The convolved ratio on the deterministic route is also biased (Table~\ref{tab:a53_ode}).}
+\label{fig:a53_variance}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ca01_tilt_toys.pdf}
+\caption{The deterministic route on the two toys (rows): the target's contours ($\log$-density 0.5, 2 and 4.5 below its
+peak) and 400 of each guidance's draws (columns), with the share of draws effective under the population.}
+\label{fig:a53_toys}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ca02_tilt_routes.pdf}
+\caption{Every route on both toys: the draws' width over the target's (top; 1 is right; both coordinates averaged) and
+the share of draws effective under the population (bottom).}
+\label{fig:a53_routes}
+\end{figure}
+
+\section{Next: a wrong network, and the likelihood along the path (the design)}\label{sec:a53_next}
+In the toys so far the network is exact, so every method's normalizing constant was the right one. On T1's stars it is
+not: on the brightest the network's $\nu_c$ is off by many of its own widths (Chapter~\ref{ch:a51_method_arms}), and every
+method that calls the likelihood only at the end can then only report the miss as variance. The toy is extended so that
+the network is wrong in known ways, and the samplers are extended so that the exact likelihood can steer the particles
+along the path.
+
+\paragraph{The toy with a wrong network.} Three objects, kept apart:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The truth}: the star's posterior $p^\star(\phi)$, a Gaussian mixture (toy A's or toy B's), and the likelihood
+  oracle $L=p^\star/\pi$ (its calls counted, the unit of cost); the target is $L\pi r$ and its $Z$ is exact on the grid.
+\item \textbf{The network}: another Gaussian mixture $p_\theta$, whose noised score is exact and drives every sampler. It
+  differs from $p^\star$ in the ways study 59 measured or fears, one at a time:
+  \begin{enumerate}[leftmargin=*, itemsep=1pt]
+  \item \emph{shifted}: every component moved toward the prior's middle by $k$ of its own widths, $k=1,3,10$ (the bright
+    stars' miss: up to 19 widths);
+  \item \emph{too narrow or too wide}: widths scaled by 0.5 and 2;
+  \item \emph{wrong mode weights}: toy B's 0.7/0.3 reversed;
+  \item \emph{a missing mode}: toy B with the population's mode absent from the network.
+  \end{enumerate}
+\item \textbf{The tilt} $r$, unchanged.
+\end{itemize}
+Each sampler sees only the network's score, the oracle and the tilt, never $p^\star$.
+
+\paragraph{The samplers to compare.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item[S1] \textbf{The likelihood at the end, deterministic}: Tweedie guidance on the ODE, the flow's own density, one
+  importance-sampling step with $L$ (built).
+\item[S2] \textbf{The likelihood at the end, SMC}: twisted SMC on the network's chain (built), resampled on its twists, each
+  particle carrying the remainder that turns the network's weight into the path-space weight,
+  \[
+  R=L\pi(x_0)\;\tilde r_{t_N}(x_N)\;\frac{\prod_jq(x_{j+1}\mid x_j)}{\mathcal N(x_N;0,s_T^2I)\prod_jp_\theta(x_j\mid x_{j+1})}
+  \approx\frac{L\pi(x_0)}{p_\theta(x_0)},
+  \]
+  Gaussian factors along the path and $L$ once at the end; unbiased for the exact $Z$ (resampling on guide weights, the
+  remainder carried).
+\item[S3$'$] \textbf{The network's error in the twist}: S2, its twist extended at a few checkpoint levels $c$ by the
+  network's error at the denoised point,
+  \[
+  \tilde r'_j(x_j)=\tilde r_j(x_j)\left[\frac{L\pi\big(\hat\phi_0(x_c)\big)}{p_\theta\big(\hat\phi_0(x_c)\big)}\right]^{\beta_c},
+  \]
+  $\hat\phi_0$ Tweedie's mean from the network, $c$ the latest checkpoint at or above level $j$, $\beta_c$ rising to 1 at
+  $t=\varepsilon$ (the denoised point means little at high noise); resampling on these twisted weights, the remainder $R$
+  carried as in S2. Resampling then favours the particles the network under-weighs relative to the truth, the
+  correction a wrong network needs; any positive twist telescopes, so the estimate stays exact. It needs the network's
+  density at $\hat\phi_0$: exact in the toy, the probability-flow ODE's \code{log\_prob} on the stars (one per particle
+  per checkpoint, cheap in seven dimensions).
+\item[S4] \textbf{S3$'$ with rejuvenation}: at each checkpoint, after resampling, Metropolis--Hastings moves that leave
+  \[
+  \psi_c(x)=p_{\theta,t_c}(x)\;\tilde r'_c(x)
+  \]
+  invariant, $p_{\theta,t}$ the network's noised marginal (exact in the toy; the ODE's density from $t_c$ on the stars), a
+  random-walk proposal with the particles' covariance, each move one call of $L$. Why it stays exact: in the path-space
+  frame, with the forward noising as backward kernel, the intermediate target is $\psi_c(x_c)\prod_{j\ge c}q(x_{j+1}\mid
+  x_j)$, whose marginal at level $c$ is $\psi_c$; a $\psi_c$-invariant move leaves each particle's full weight unchanged
+  (Del Moral, Doucet \& Jasra 2006). That full weight is the twisted weight times $R$ times $p_{\theta,t_c}(x_c)$, so the
+  move only changes $R$, by $\log p_{\theta,t_c}(x_{\rm old})-\log p_{\theta,t_c}(x_{\rm new})$. SMC cannot create mass
+  where no particle goes; rejuvenation is what lets particles reach a mode the network missed. Your predictor--corrector
+  is the gradient-based version of this step; we have no gradient of $L$ (the amplitude is integrated inside it by
+  Laplace), hence Metropolis--Hastings.
+\end{enumerate}
+
+\paragraph{What to measure,} for each sampler and each kind of network error: the bias and spread of $\log\hat Z$ against
+the exact value over repeated runs; the variance per likelihood call, the unit of cost (and per network evaluation, the
+second); the particles' share on the population's mode and their width; $\hat k$ or the final effective sample size, and
+whether they flag the failures. \textbf{What we expect}: S1 and S2 unbiased but their variance exploding as the network's
+shift grows past a few widths (their particles never near the truth), $\hat k$ flagging it; S3$'$ holding up while some
+particles still reach the truth's region; only S4 recovering a missing mode, at the price of its MH calls. The toy says
+where each fails; the reference stars say which failure happens on T1.
+
+\paragraph{The cost on the stars,} where one call of $L$ is half a millisecond of an A100 and the network's evaluations are
+cheaper: S1 and S2, $M$ calls; S3$'$, $M$ calls per checkpoint level ($\approx10^4$ for 1024 particles and 10 levels,
+the budget of NPE-IS at 16\,384 draws), and as many evaluations of the network's density; S4 adds its MH moves, each a
+call of $L$ and of the network's density.
+
+\paragraph{The first design of S3, and why it failed (2026-11-25).} S3 was first specified as SMC whose potentials were
+the training prior's Gaussian noised times the twist times $L(\hat\phi_0)^{\beta}$, the path weights carrying the forward
+noising over the guided step, resampling on the full weight. Exact in principle (positive potentials telescope), and
+built; on toy B with the exact network its $\hat Z$ did not converge as the steps grew, while S2's did: its spread stayed
+flat and its mean drifted low, the sign of heavy-tailed weights. The potentials hold nothing of the star's posterior
+until $\beta$ rises, while the weights' forward-over-guided ratio carries how the posterior's noised density changes from
+one level to the next; every resampling selects on that noise. S2 avoids it by resampling on the network's own
+transitions, which carry the posterior's shape; so the likelihood enters on S2's backbone (S3$'$), and the prior-based
+version was removed. S2--S4 share one function, \code{guided\_flow.smc} (S3$'$ with \code{log\_net} and checkpoint
+\code{levels}, S4 with \code{mh\_moves}). Checked on toy B, with the exact network and with one whose modes are shifted
+by 0.3 and widened by 1.5 (\code{test\_smc\_with\_the\_likelihood\_corrects\_a\_wrong\_network}): with the exact network
+S3$'$ is S2 (the error term is a constant) and S4 unbiased; with the wrong one all three unbiased, the spread of
+$\log\hat Z$ falling from S2 to S3$'$ to S4. Study 68's wrong-network runs measure it (Section~\ref{sec:a53_wrong}).
+
+\section{A wrong network (study 68, 2026-11-25)}\label{sec:a53_wrong}
+\paragraph{What we did.} Toy B is the truth: its density is $L\pi$ (the likelihood oracle), its tilted $Z$ exact on the
+grid. The network is another mixture, wrong in one way at a time (Section~\ref{sec:a53_next}): both modes moved toward the
+prior's middle by 1, 3 or 10 of their own widths; widths halved (too narrow) or doubled (too wide); the mode weights
+reversed; the population's mode missing. Each sampler sees only the network's score (S3$'$ and S4 also its density), the
+oracle and the tilt; all use Tweedie guidance. S1 draws \tmwParticles{} points by the guided ODE with their exact density
+and takes one IS step; S2--S4 run \tmwParticles{} particles over \tmwSteps{} Euler--Maruyama steps, S3$'$ and S4 with
+\tmwCheckpoints{} checkpoints below $\sigma_t=\tmwSigma$, S4 with \tmwMoves{} MH moves at each. Likelihood calls a run: S1
+and S2 \tmwCallsOne, S3$'$ \tmwCallsThree, S4 \tmwCallsFour. Each (network, sampler) is run \tmwRuns{} times; the mean of
+$\hat Z/Z$ over the runs and its standard error say whether the estimate is unbiased, the spread of $\log\hat Z$ is the
+error of one run, and $\hat k$ of one run's final weights is what a single star would report
+(Figure~\ref{fig:a53_wrong}, Table~\ref{tab:a53_wrong}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{ca04_wrong_network}
+\caption{Each sampler against each wrong network (toy B the truth). Top: $\hat Z/Z$, the mean over \tmwRuns{} runs and
+its standard error (one is exact). Middle: the spread of $\log\hat Z$ over the runs, the error of one run. Bottom: the
+median $\hat k$ of one run's final weights, what a star would report; above the dashed line (0.7) the estimate is
+flagged. S1 and S2 flag their own failures; S3$'$ and S4 report $\hat k\approx0.3$ whatever happens.}
+\label{fig:a53_wrong}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{l cc cc cc cc}
+\toprule
+ & \multicolumn{2}{c}{S1: ODE + IS} & \multicolumn{2}{c}{S2: SMC} & \multicolumn{2}{c}{S3$'$: error in twist}
+ & \multicolumn{2}{c}{S4: S3$'$ + MH}\\
+network & $\hat Z/Z$ & spread & $\hat Z/Z$ & spread & $\hat Z/Z$ & spread & $\hat Z/Z$ & spread\\
+\midrule
+exact & \tmwExactOneRatio$\pm$\tmwExactOneRatioSe & \tmwExactOneSpread & \tmwExactTwoRatio$\pm$\tmwExactTwoRatioSe & \tmwExactTwoSpread & \tmwExactThreeRatio$\pm$\tmwExactThreeRatioSe & \tmwExactThreeSpread & \tmwExactFourRatio$\pm$\tmwExactFourRatioSe & \tmwExactFourSpread\\
+shifted $1\sigma$ & \tmwShiftOneOneRatio$\pm$\tmwShiftOneOneRatioSe & \tmwShiftOneOneSpread & \tmwShiftOneTwoRatio$\pm$\tmwShiftOneTwoRatioSe & \tmwShiftOneTwoSpread & \tmwShiftOneThreeRatio$\pm$\tmwShiftOneThreeRatioSe & \tmwShiftOneThreeSpread & \tmwShiftOneFourRatio$\pm$\tmwShiftOneFourRatioSe & \tmwShiftOneFourSpread\\
+shifted $3\sigma$ & \tmwShiftThreeOneRatio$\pm$\tmwShiftThreeOneRatioSe & \tmwShiftThreeOneSpread & \tmwShiftThreeTwoRatio$\pm$\tmwShiftThreeTwoRatioSe & \tmwShiftThreeTwoSpread & \tmwShiftThreeThreeRatio$\pm$\tmwShiftThreeThreeRatioSe & \tmwShiftThreeThreeSpread & \tmwShiftThreeFourRatio$\pm$\tmwShiftThreeFourRatioSe & \tmwShiftThreeFourSpread\\
+shifted $10\sigma$ & \tmwShiftTenOneRatio$\pm$\tmwShiftTenOneRatioSe & \tmwShiftTenOneSpread & \tmwShiftTenTwoRatio$\pm$\tmwShiftTenTwoRatioSe & \tmwShiftTenTwoSpread & \tmwShiftTenThreeRatio$\pm$\tmwShiftTenThreeRatioSe & \tmwShiftTenThreeSpread & \tmwShiftTenFourRatio$\pm$\tmwShiftTenFourRatioSe & \tmwShiftTenFourSpread\\
+too narrow & \tmwNarrowOneRatio$\pm$\tmwNarrowOneRatioSe & \tmwNarrowOneSpread & \tmwNarrowTwoRatio$\pm$\tmwNarrowTwoRatioSe & \tmwNarrowTwoSpread & \tmwNarrowThreeRatio$\pm$\tmwNarrowThreeRatioSe & \tmwNarrowThreeSpread & \tmwNarrowFourRatio$\pm$\tmwNarrowFourRatioSe & \tmwNarrowFourSpread\\
+too wide & \tmwWideOneRatio$\pm$\tmwWideOneRatioSe & \tmwWideOneSpread & \tmwWideTwoRatio$\pm$\tmwWideTwoRatioSe & \tmwWideTwoSpread & \tmwWideThreeRatio$\pm$\tmwWideThreeRatioSe & \tmwWideThreeSpread & \tmwWideFourRatio$\pm$\tmwWideFourRatioSe & \tmwWideFourSpread\\
+weights reversed & \tmwReversedOneRatio$\pm$\tmwReversedOneRatioSe & \tmwReversedOneSpread & \tmwReversedTwoRatio$\pm$\tmwReversedTwoRatioSe & \tmwReversedTwoSpread & \tmwReversedThreeRatio$\pm$\tmwReversedThreeRatioSe & \tmwReversedThreeSpread & \tmwReversedFourRatio$\pm$\tmwReversedFourRatioSe & \tmwReversedFourSpread\\
+mode missing & \tmwMissingOneRatio$\pm$\tmwMissingOneRatioSe & \tmwMissingOneSpread & \tmwMissingTwoRatio$\pm$\tmwMissingTwoRatioSe & \tmwMissingTwoSpread & \tmwMissingThreeRatio$\pm$\tmwMissingThreeRatioSe & \tmwMissingThreeSpread & \tmwMissingFourRatio$\pm$\tmwMissingFourRatioSe & \tmwMissingFourSpread\\
+\bottomrule
+\end{tabular}
+\caption{The samplers against a wrong network: $\hat Z/Z$ (mean over \tmwRuns{} runs $\pm$ its standard error) and the
+spread of $\log\hat Z$ (one run's error). Likelihood calls a run: \tmwCallsOne{} (S1, S2), \tmwCallsThree{} (S3$'$),
+\tmwCallsFour{} (S4).}
+\label{tab:a53_wrong}
+\end{table}
+
+\paragraph{Results.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{When the network has the mode in the right place, S1 wins outright.} Exact, shifted by one width, too wide,
+  too narrow or with reversed weights: S1's spread is \tmwReversedOneSpread--\tmwNarrowOneSpread, three to ten times below
+  every SMC variant's, at a twenty-fifth of S4's calls, its $\hat k$ low. The SMC chain's discretization costs it: its
+  remainder $R$ carries the mismatch between \tmwSteps{} Euler--Maruyama steps and the exact forward noising, a noise the
+  ODE's exact density does not have. A wrong mode weight costs nothing here, since the tilt keeps one mode.
+\item \textbf{When the network misses the mode, S1 and S2 fail, and say so.} Shifted by three or ten widths, or with the
+  population's mode missing: their mean $\hat Z/Z$ falls (S1 \tmwShiftTenOneRatio$\pm$\tmwShiftTenOneRatioSe{} at ten
+  widths, \tmwMissingOneRatio$\pm$\tmwMissingOneRatioSe{} with the mode missing), their spreads approach one in $\log\hat Z$,
+  their weights have infinite variance; but their $\hat k$ is above one in every such case, so a star would be flagged.
+\item \textbf{S4 holds where S1 and S2 fail}: \tmwShiftThreeFourRatio$\pm$\tmwShiftThreeFourRatioSe,
+  \tmwShiftTenFourRatio$\pm$\tmwShiftTenFourRatioSe{} and \tmwMissingFourRatio$\pm$\tmwMissingFourRatioSe, spreads
+  \tmwShiftThreeFourSpread--\tmwMissingFourSpread, the MH moves accepted \tmwShiftTenFourAcc\,\% of the time. The moves are
+  what carry the particles from where the network put them to where the likelihood is: SMC alone cannot create mass where
+  no particle goes, as Section~\ref{sec:a53_next} expected.
+\item \textbf{S3$'$ alone helps little and can hurt.} It trims S2's spread on a shifted network but stays biased at ten
+  widths (\tmwShiftTenThreeRatio$\pm$\tmwShiftTenThreeRatioSe), and on a too-narrow network it doubles S2's spread
+  (\tmwNarrowThreeSpread{} against \tmwNarrowTwoSpread): the error ratio $L\pi/p_\theta$ is large wherever the narrow
+  network's tails are thin, so the twist itself becomes heavy-tailed. S4 inherits that (\tmwNarrowFourSpread).
+\item \textbf{S3$'$ and S4 do not report their own failures.} Their final weights look healthy in every case ($\hat k\approx
+  0.3$, a quarter of the particles effective), including S3$'$ off by \tmwShiftTenThreeBias{} in $\log\hat Z$ at ten
+  widths: resampling equalizes the weights whatever the particles missed. A star run with them cannot be checked by
+  $\hat k$; the error must be estimated from the particles' genealogy (the variance estimators of Lee \& Whiteley 2018 for
+  particle filters) or from independent runs.
+\end{enumerate}
+
+\paragraph{What it means for T1.} The two regimes are T1's two kinds of star. On the faint stars the network is right to
+within its widths (study 59) and S1, the guided ODE with its exact density, is both the cheapest and the most precise;
+on the brightest, where the network's $\nu_c$ misses by up to 19 of its widths, only S4 holds. S1 flags its own failures by
+$\hat k$, so the routing is: S1 for every star, S4 for the stars whose S1 $\hat k$ exceeds 0.7, at about 25 times the
+calls. Not yet measured: S1 at S4's budget (its variance is infinite when the mode is missed, so more draws should not
+rescue it, but that is to be shown); S4 with fewer steps, since its cost is in the steps' network calls as much as in the
+likelihood's; an error estimate for S4 from one run; and the narrow network's heavy twists (clip the error ratio, or
+temper it with $\beta<1$ at the end). Then the reference stars (Section~\ref{sec:a53_stars}). (Superseded in part by
+Section~\ref{sec:a53_correct}: tempering from S1's draws corrects the flagged stars better than S4, and more cheaply.)
+
+\section{Cheaper correctors (study 68, 2026-11-25)}\label{sec:a53_correct}
+\paragraph{Purpose.} S4 holds where S1 fails, but as built it costs about 25 likelihood calls per particle, and on the
+stars its network work would be dominated by the network's own density, an ODE integration at every checkpoint and MH
+proposal. Before S4 goes near the method arms: can it be made cheaper, can S1's own draws be corrected instead of
+restarting from noise, and what happens when even the corrector cannot see the error?
+
+\paragraph{What we built} (\code{guided\_flow}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Any explicit density in S4.} The network's density enters S3$'$'s twist and S4's MH target only through
+  telescoping twists and the explicit $\psi_c$ of the path-space frame, so any explicit positive function keeps the
+  estimate exact; only its closeness to the network's noised marginal sets the variance. \code{fit\_mixture} fits a
+  Gaussian mixture to \tmcFitDraws{} unguided draws of the network (no density needed, so cheap), its covariances
+  widened by 1.2 (it sits in a denominator), and noises it exactly.
+\item \textbf{No score Jacobian at high noise}: \code{smc(guide\_high=, sigma\_switch=)} uses the convolved ratio (no
+  Jacobian) above $\sigma_t=0.3$ and Tweedie's moments below; at the switch the twist changes at a fixed state, the
+  weights multiplied by the new twist over the old.
+\item \textbf{T: tempering from S1's draws} (\code{tempered\_smc}), an SMC sampler at $t=\varepsilon$ (Del Moral, Doucet
+  \& Jasra 2006): a wide Gaussian $\rho$ fitted to S1's weighted draws (covariance widened by 2), fresh draws from it,
+  then $\gamma_\beta=\rho^{1-\beta}(L\pi r)^\beta$ from $\beta=0$ to 1, each $\beta$ set so that the incremental weights keep
+  half their effective size (adaptive tempering, Jasra et al.\ 2011), resampling and five random-walk MH moves invariant
+  to $\gamma_\beta$ at each stage. It needs no network at all beyond S1's draws, already paid. Two lessons of the build:
+  $\rho$ must not be fitted to the draws it then weighs (we did: $\hat Z/Z\approx2.5$ at ten widths, $\rho$ being largest
+  exactly at those draws); and too tight a $\rho$ (widened by 1.2) read 5\,\% low at ten widths, a coverage bias that
+  widening it by 2 removed. S1's draws cannot be tempered directly: their ODE density is known only at the draws, not at
+  MH proposals.
+\item \textbf{Td}: T with \tmcDefensive\,\% of $\rho$ the training prior's Gaussian, a defensive share.
+\end{itemize}
+
+\paragraph{What we did.} Every variant against the wrong networks of Section~\ref{sec:a53_wrong} (the tilt on), and
+against a sixth case, ``blind'': the network missing the truth's lighter mode \emph{with no tilt}, so the target is the
+whole truth ($Z=1$) and no draw guided by the network goes near the missing 30\,\% (Figure~\ref{fig:a53_correct},
+Table~\ref{tab:a53_correct}). \tmcRuns{} runs each; costs per particle in likelihood calls and in network work at the
+stars' dimension ($d=\tmcD$; S1's \tmcExactOneNetwork{} score evaluations, its exact density the dominant part).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{ca05_correctors}
+\caption{The correctors against each case: $\hat Z/Z$ (mean over \tmcRuns{} runs $\pm$ its standard error, one exact)
+above, the spread of $\log\hat Z$ below. The legend gives likelihood calls and network work (score evaluations at $d=7$)
+per particle. ``Mode missing, no tilt'': the network lacks the truth's lighter mode and nothing pulls the draws there.}
+\label{fig:a53_correct}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{l rr cccccc}
+\toprule
+ & calls & scores & exact & shifted $3\sigma$ & shifted $10\sigma$ & too narrow & mode missing & blind\\
+\midrule
+S1: guided ODE + IS & \tmcExactOneCalls & \tmcExactOneNetwork & \tmcExactOneRatio$\pm$\tmcExactOneRatioSe\,(\tmcExactOneSpread) & \tmcShiftThreeOneRatio$\pm$\tmcShiftThreeOneRatioSe\,(\tmcShiftThreeOneSpread) & \tmcShiftTenOneRatio$\pm$\tmcShiftTenOneRatioSe\,(\tmcShiftTenOneSpread) & \tmcNarrowOneRatio$\pm$\tmcNarrowOneRatioSe\,(\tmcNarrowOneSpread) & \tmcMissingOneRatio$\pm$\tmcMissingOneRatioSe\,(\tmcMissingOneSpread) & \tmcBlindOneRatio$\pm$\tmcBlindOneRatioSe\,(\tmcBlindOneSpread)\\
+S4, network's density & \tmcExactFourCalls & \tmcExactFourNetwork & \tmcExactFourRatio$\pm$\tmcExactFourRatioSe\,(\tmcExactFourSpread) & \tmcShiftThreeFourRatio$\pm$\tmcShiftThreeFourRatioSe\,(\tmcShiftThreeFourSpread) & \tmcShiftTenFourRatio$\pm$\tmcShiftTenFourRatioSe\,(\tmcShiftTenFourSpread) & \tmcNarrowFourRatio$\pm$\tmcNarrowFourRatioSe\,(\tmcNarrowFourSpread) & \tmcMissingFourRatio$\pm$\tmcMissingFourRatioSe\,(\tmcMissingFourSpread) & \tmcBlindFourRatio$\pm$\tmcBlindFourRatioSe\,(\tmcBlindFourSpread)\\
+S4, fitted density & \tmcExactFitCalls & \tmcExactFitNetwork & \tmcExactFitRatio$\pm$\tmcExactFitRatioSe\,(\tmcExactFitSpread) & \tmcShiftThreeFitRatio$\pm$\tmcShiftThreeFitRatioSe\,(\tmcShiftThreeFitSpread) & \tmcShiftTenFitRatio$\pm$\tmcShiftTenFitRatioSe\,(\tmcShiftTenFitSpread) & \tmcNarrowFitRatio$\pm$\tmcNarrowFitRatioSe\,(\tmcNarrowFitSpread) & \tmcMissingFitRatio$\pm$\tmcMissingFitRatioSe\,(\tmcMissingFitSpread) & \tmcBlindFitRatio$\pm$\tmcBlindFitRatioSe\,(\tmcBlindFitSpread)\\
+S4 fitted, 128 steps & \tmcExactFitHalfCalls & \tmcExactFitHalfNetwork & \tmcExactFitHalfRatio$\pm$\tmcExactFitHalfRatioSe\,(\tmcExactFitHalfSpread) & \tmcShiftThreeFitHalfRatio$\pm$\tmcShiftThreeFitHalfRatioSe\,(\tmcShiftThreeFitHalfSpread) & \tmcShiftTenFitHalfRatio$\pm$\tmcShiftTenFitHalfRatioSe\,(\tmcShiftTenFitHalfSpread) & \tmcNarrowFitHalfRatio$\pm$\tmcNarrowFitHalfRatioSe\,(\tmcNarrowFitHalfSpread) & \tmcMissingFitHalfRatio$\pm$\tmcMissingFitHalfRatioSe\,(\tmcMissingFitHalfSpread) & \tmcBlindFitHalfRatio$\pm$\tmcBlindFitHalfRatioSe\,(\tmcBlindFitHalfSpread)\\
+S4 fitted, 64 steps & \tmcExactFitQuarterCalls & \tmcExactFitQuarterNetwork & \tmcExactFitQuarterRatio$\pm$\tmcExactFitQuarterRatioSe\,(\tmcExactFitQuarterSpread) & \tmcShiftThreeFitQuarterRatio$\pm$\tmcShiftThreeFitQuarterRatioSe\,(\tmcShiftThreeFitQuarterSpread) & \tmcShiftTenFitQuarterRatio$\pm$\tmcShiftTenFitQuarterRatioSe\,(\tmcShiftTenFitQuarterSpread) & \tmcNarrowFitQuarterRatio$\pm$\tmcNarrowFitQuarterRatioSe\,(\tmcNarrowFitQuarterSpread) & \tmcMissingFitQuarterRatio$\pm$\tmcMissingFitQuarterRatioSe\,(\tmcMissingFitQuarterSpread) & \tmcBlindFitQuarterRatio$\pm$\tmcBlindFitQuarterRatioSe\,(\tmcBlindFitQuarterSpread)\\
+S4 fitted, no Jacobian above $\sigma=0.3$ & \tmcExactFitSwitchCalls & \tmcExactFitSwitchNetwork & \tmcExactFitSwitchRatio$\pm$\tmcExactFitSwitchRatioSe\,(\tmcExactFitSwitchSpread) & \tmcShiftThreeFitSwitchRatio$\pm$\tmcShiftThreeFitSwitchRatioSe\,(\tmcShiftThreeFitSwitchSpread) & \tmcShiftTenFitSwitchRatio$\pm$\tmcShiftTenFitSwitchRatioSe\,(\tmcShiftTenFitSwitchSpread) & \tmcNarrowFitSwitchRatio$\pm$\tmcNarrowFitSwitchRatioSe\,(\tmcNarrowFitSwitchSpread) & \tmcMissingFitSwitchRatio$\pm$\tmcMissingFitSwitchRatioSe\,(\tmcMissingFitSwitchSpread) & --\\
+T: tempered from S1 & \tmcExactTemperCalls & \tmcExactTemperNetwork & \tmcExactTemperRatio$\pm$\tmcExactTemperRatioSe\,(\tmcExactTemperSpread) & \tmcShiftThreeTemperRatio$\pm$\tmcShiftThreeTemperRatioSe\,(\tmcShiftThreeTemperSpread) & \tmcShiftTenTemperRatio$\pm$\tmcShiftTenTemperRatioSe\,(\tmcShiftTenTemperSpread) & \tmcNarrowTemperRatio$\pm$\tmcNarrowTemperRatioSe\,(\tmcNarrowTemperSpread) & \tmcMissingTemperRatio$\pm$\tmcMissingTemperRatioSe\,(\tmcMissingTemperSpread) & \tmcBlindTemperRatio$\pm$\tmcBlindTemperRatioSe\,(\tmcBlindTemperSpread)\\
+T, \tmcDefensive\,\% prior in $\rho$ & \tmcExactTemperDefCalls & \tmcExactTemperDefNetwork & \tmcExactTemperDefRatio$\pm$\tmcExactTemperDefRatioSe\,(\tmcExactTemperDefSpread) & \tmcShiftThreeTemperDefRatio$\pm$\tmcShiftThreeTemperDefRatioSe\,(\tmcShiftThreeTemperDefSpread) & \tmcShiftTenTemperDefRatio$\pm$\tmcShiftTenTemperDefRatioSe\,(\tmcShiftTenTemperDefSpread) & \tmcNarrowTemperDefRatio$\pm$\tmcNarrowTemperDefRatioSe\,(\tmcNarrowTemperDefSpread) & \tmcMissingTemperDefRatio$\pm$\tmcMissingTemperDefRatioSe\,(\tmcMissingTemperDefSpread) & \tmcBlindTemperDefRatio$\pm$\tmcBlindTemperDefRatioSe\,(\tmcBlindTemperDefSpread)\\
+\bottomrule
+\end{tabular}}
+\caption{The correctors against each case: $\hat Z/Z$ (mean over \tmcRuns{} runs $\pm$ its standard error) and, in
+brackets, the spread of $\log\hat Z$; ``blind'': the network missing the truth's lighter mode, no tilt. Likelihood
+calls per particle (the exact network's run; T's vary with its
+stages) and the network's work per particle in score evaluations at the stars' dimension $d=\tmcD$ (a score Jacobian
+$\approx d$ scores); T's network work is S1's draws, already paid when S1 flags a star.}
+\label{tab:a53_correct}
+\end{table}
+\paragraph{Results.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{T is the best corrector in every tilted case, and the cheapest.} $\hat Z/Z$ within a percent of one,
+  spreads \tmcShiftThreeTemperSpread--\tmcMissingTemperSpread{} where S4's are \tmcShiftThreeFourSpread--\tmcMissingFourSpread,
+  at about half S4's likelihood calls (\tmcShiftTenTemperCalls{} against \tmcExactFourCalls{} per particle) and no network
+  work. It works because S1's weighted draws, however heavy their weights, locate the target well enough for a wide
+  Gaussian to cover it; the tempering does the rest at full resolution.
+\item \textbf{The fitted density makes S4 cheap without breaking it}: S4's network work falls from
+  \tmcExactFourNetwork{} to \tmcExactFitNetwork{} scores per particle, its estimates stay unbiased; and on the too-narrow
+  network the widened fit \emph{removes} the heavy twists of the network's own density (spread \tmcNarrowFitSpread{}
+  against \tmcNarrowFourSpread). Fewer steps cost precision fast (spread \tmcExactFitSpread, \tmcExactFitHalfSpread,
+  \tmcExactFitQuarterSpread{} at 256, 128, 64 steps, exact network); the Jacobian-free high noise saves a quarter of
+  the network work for half again the spread.
+\item \textbf{S4 is not robust where the mode is missing under the tilt}: this time \tmcMissingFourRatio$\pm$\tmcMissingFourRatioSe{}
+  and \tmcMissingFitRatio$\pm$\tmcMissingFitRatioSe{} (fitted), heavy-tailed, where the first sweep read 1.03; T and Td
+  read \tmcMissingTemperRatio{} and \tmcMissingTemperDefRatio.
+\item \textbf{The blind case fools every method but Td.} S1 reports \tmcBlindOneRatio{} with a spread of
+  \tmcBlindOneSpread{} and $\hat k=\tmcBlindOneKhat$: a perfect-looking answer, 30\,\% short. S4 (even with MH at high
+  noise, tried separately: 0.76) and T read the same 0.7, none puts weight on the missing mode. Only Td, whose prior share
+  puts some particles everywhere for the tempering to keep, finds it: \tmcBlindTemperDefRatio$\pm$\tmcBlindTemperDefRatioSe,
+  \tmcBlindTemperDefOnMode{} of the weight on the missing mode (the truth's 0.3). No diagnostic computed from draws that
+  never visit a region can flag it; only a proposal that visits it can.
+\end{enumerate}
+
+\paragraph{What it means, and the caveats.} In this toy the route is S1 for every star and, for the stars it flags, T
+from its own draws, with a defensive share: cheaper than S4 and better. Td's cost (about 15 calls per particle, no
+network) makes it affordable as an audit on a random sample of unflagged stars, the only check against the blind case.
+Four caveats before it reaches the stars, all from the toy being two-dimensional:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Dimension.} Random-walk MH mixes in about $d$ times more moves at $d=7$, and the number of tempering stages
+  grows with the distance from $\rho$ to the target; both raise T's calls. And a prior share in seven dimensions puts far
+  fewer particles near any one mode than in two.
+\item \textbf{Multimodal posteriors.} A single wide Gaussian cannot cover T1's aliases; $\rho$ must be a mixture fitted
+  to S1's draws, and random-walk MH will not move particles between modes, so the modes' weights rest on $\rho$ having
+  found them.
+\item \textbf{No self-reported error.} After the last resampling T's weights are uniform ($\hat k$ undefined), as S4's
+  were uninformative: its error needs repeated runs or a genealogy-based estimate.
+\item \textbf{Adaptive tempering} biases $\hat Z$ by $O(1/n)$; at 1024 particles we saw none beyond the errors.
+\end{itemize}
+Next, on a seven-dimensional toy with two modes (the network's coordinates of the stars, an alias pair): T with a mixture
+$\rho$, its calls against $d$, and Td's audit (Section~\ref{sec:a53_seven}).
+
+\section{Seven dimensions, an alias pair (study 68, 2026-11-25)}\label{sec:a53_seven}
+\paragraph{Purpose.} The correctors of Section~\ref{sec:a53_correct} were tried in two dimensions, where a wide Gaussian
+covers anything, a random walk mixes in a few moves and a prior share puts particles near every mode. The stars'
+network has seven coordinates and its posteriors have aliases. Does T survive?
+
+\paragraph{The toy.} The truth lives in the network's seven coordinates (amplitude, $\nu_c$, linewidth, shape, $\Delta\nu$
+factor, two band ratios): two Gaussians, an alias pair, the population's on the lighter (0.3), the heavier (0.7) at
+other orders ($\phi_n$ higher by 0.5, ten of its widths) with the other coordinates a little off; widths 0.05--0.2 and
+moderate correlations. Its tilted $Z$ is exact (the tilt depends on $\phi_\nu,\phi_n$ alone, so each component's 2-D
+marginal is integrated on a grid), and its marginals give the same problem in two and four dimensions. The networks:
+exact; \emph{$\nu_c$ off by ten widths}, alone, the miss study 59 saw on the bright stars; \emph{all seven coordinates off
+by ten widths}, harsher than anything measured; the population's mode missing; and blind (that mode missing, no tilt).
+Every method has \tmsRuns{} runs of 1024 particles (Figure~\ref{fig:a53_seven}, Table~\ref{tab:a53_seven}).
+
+\paragraph{What the first tries taught, and what T became.} With the settings of two dimensions T failed at seven, in
+two ways, each fixed by a change kept in the code:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A reference fitted to degenerate weights is a point.} Where the network misses, S1's weights are carried
+  by one draw ($\hat k$ \tmsNuOneKhat{} with $\nu_c$ off), and the weighted fit collapses onto it: T then reads
+  \tmsNuTemperRawRatio{} with $\nu_c$ off and \tmsAllTemperRawRatio{} with everything off (``$\rho$ on raw weights'').
+  \code{fit\_mixture(min\_ess=)} tempers the weights, $w^\alpha$ with the largest $\alpha\le1$ that keeps
+  \tmsMinEss\,\% of the draws effective: the reference then sits between where the draws are and where the weights point,
+  wide enough for the tempering to finish the way.
+\item \textbf{A random walk does not cross between aliases}, nor mix in a few moves at $d=7$: each stage now makes
+  \tmsRw{} random-walk moves and \tmsIndep{} independence moves proposing from $\rho$ itself
+  (\code{tempered\_smc(sample\_ref=, independent\_moves=)}), which jump between any modes $\rho$ covers. With five moves
+  of each, biases of 10--15\,\% remained.
+\item \textbf{Defensive shares} of \tmsShare\,\% each: the training prior's Gaussian (``prior''), and $\rho$'s main
+  component made broad along $\phi_n$ alone (``alias''), the direction in which aliases differ; ``both'' has the two.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{ca06_seven_dimensions}
+\caption{Seven dimensions: each method against each network, $\hat Z/Z$ (mean over \tmsRuns{} runs $\pm$ its standard
+error; one exact) above and the spread of $\log\hat Z$ below; likelihood calls per particle with the exact network in
+the legend (T's grow where the network is wrong, Table~\ref{tab:a53_seven}).}
+\label{fig:a53_seven}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{\begin{tabular}{l ccccc l}
+\toprule
+ & exact & $\nu_c$ off $10\sigma$ & all off $10\sigma$ & mode missing & blind & calls per particle\\
+\midrule
+S1: guided ODE + IS & \tmsExactOneRatio$\pm$\tmsExactOneRatioSe\,(\tmsExactOneSpread) & \tmsNuOneRatio$\pm$\tmsNuOneRatioSe\,(\tmsNuOneSpread) & \tmsAllOneRatio$\pm$\tmsAllOneRatioSe\,(\tmsAllOneSpread) & \tmsMissingOneRatio$\pm$\tmsMissingOneRatioSe\,(\tmsMissingOneSpread) & \tmsBlindOneRatio$\pm$\tmsBlindOneRatioSe\,(\tmsBlindOneSpread) & \tmsExactOneCalls/\tmsNuOneCalls/\tmsAllOneCalls/\tmsMissingOneCalls/\tmsBlindOneCalls\\
+S4, fitted density & \tmsExactFitRatio$\pm$\tmsExactFitRatioSe\,(\tmsExactFitSpread) & \tmsNuFitRatio$\pm$\tmsNuFitRatioSe\,(\tmsNuFitSpread) & \tmsAllFitRatio$\pm$\tmsAllFitRatioSe\,(\tmsAllFitSpread) & \tmsMissingFitRatio$\pm$\tmsMissingFitRatioSe\,(\tmsMissingFitSpread) & \tmsBlindFitRatio$\pm$\tmsBlindFitRatioSe\,(\tmsBlindFitSpread) & \tmsExactFitCalls/\tmsNuFitCalls/\tmsAllFitCalls/\tmsMissingFitCalls/\tmsBlindFitCalls\\
+T, $\rho$ on raw weights & \tmsExactTemperRawRatio$\pm$\tmsExactTemperRawRatioSe\,(\tmsExactTemperRawSpread) & \tmsNuTemperRawRatio$\pm$\tmsNuTemperRawRatioSe\,(\tmsNuTemperRawSpread) & \tmsAllTemperRawRatio$\pm$\tmsAllTemperRawRatioSe\,(\tmsAllTemperRawSpread) & \tmsMissingTemperRawRatio$\pm$\tmsMissingTemperRawRatioSe\,(\tmsMissingTemperRawSpread) & \tmsBlindTemperRawRatio$\pm$\tmsBlindTemperRawRatioSe\,(\tmsBlindTemperRawSpread) & \tmsExactTemperRawCalls/\tmsNuTemperRawCalls/\tmsAllTemperRawCalls/\tmsMissingTemperRawCalls/\tmsBlindTemperRawCalls\\
+T & \tmsExactTemperRatio$\pm$\tmsExactTemperRatioSe\,(\tmsExactTemperSpread) & \tmsNuTemperRatio$\pm$\tmsNuTemperRatioSe\,(\tmsNuTemperSpread) & \tmsAllTemperRatio$\pm$\tmsAllTemperRatioSe\,(\tmsAllTemperSpread) & \tmsMissingTemperRatio$\pm$\tmsMissingTemperRatioSe\,(\tmsMissingTemperSpread) & \tmsBlindTemperRatio$\pm$\tmsBlindTemperRatioSe\,(\tmsBlindTemperSpread) & \tmsExactTemperCalls/\tmsNuTemperCalls/\tmsAllTemperCalls/\tmsMissingTemperCalls/\tmsBlindTemperCalls\\
+T + prior share & \tmsExactTemperPriorRatio$\pm$\tmsExactTemperPriorRatioSe\,(\tmsExactTemperPriorSpread) & \tmsNuTemperPriorRatio$\pm$\tmsNuTemperPriorRatioSe\,(\tmsNuTemperPriorSpread) & \tmsAllTemperPriorRatio$\pm$\tmsAllTemperPriorRatioSe\,(\tmsAllTemperPriorSpread) & \tmsMissingTemperPriorRatio$\pm$\tmsMissingTemperPriorRatioSe\,(\tmsMissingTemperPriorSpread) & \tmsBlindTemperPriorRatio$\pm$\tmsBlindTemperPriorRatioSe\,(\tmsBlindTemperPriorSpread) & \tmsExactTemperPriorCalls/\tmsNuTemperPriorCalls/\tmsAllTemperPriorCalls/\tmsMissingTemperPriorCalls/\tmsBlindTemperPriorCalls\\
+T + alias share & \tmsExactTemperAliasRatio$\pm$\tmsExactTemperAliasRatioSe\,(\tmsExactTemperAliasSpread) & \tmsNuTemperAliasRatio$\pm$\tmsNuTemperAliasRatioSe\,(\tmsNuTemperAliasSpread) & \tmsAllTemperAliasRatio$\pm$\tmsAllTemperAliasRatioSe\,(\tmsAllTemperAliasSpread) & \tmsMissingTemperAliasRatio$\pm$\tmsMissingTemperAliasRatioSe\,(\tmsMissingTemperAliasSpread) & \tmsBlindTemperAliasRatio$\pm$\tmsBlindTemperAliasRatioSe\,(\tmsBlindTemperAliasSpread) & \tmsExactTemperAliasCalls/\tmsNuTemperAliasCalls/\tmsAllTemperAliasCalls/\tmsMissingTemperAliasCalls/\tmsBlindTemperAliasCalls\\
+T + both shares & \tmsExactTemperBothRatio$\pm$\tmsExactTemperBothRatioSe\,(\tmsExactTemperBothSpread) & \tmsNuTemperBothRatio$\pm$\tmsNuTemperBothRatioSe\,(\tmsNuTemperBothSpread) & \tmsAllTemperBothRatio$\pm$\tmsAllTemperBothRatioSe\,(\tmsAllTemperBothSpread) & \tmsMissingTemperBothRatio$\pm$\tmsMissingTemperBothRatioSe\,(\tmsMissingTemperBothSpread) & \tmsBlindTemperBothRatio$\pm$\tmsBlindTemperBothRatioSe\,(\tmsBlindTemperBothSpread) & \tmsExactTemperBothCalls/\tmsNuTemperBothCalls/\tmsAllTemperBothCalls/\tmsMissingTemperBothCalls/\tmsBlindTemperBothCalls\\
+\bottomrule
+\end{tabular}}
+\caption{Seven dimensions, an alias pair: $\hat Z/Z$ (mean over \tmsRuns{} runs $\pm$ its standard error) and, in
+brackets, the spread of $\log\hat Z$; likelihood calls per particle in each case, in the columns' order. ``Blind'': the
+network missing the population's alias, no tilt.}
+\label{tab:a53_seven}
+\end{table}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{ca07_seven_scaling}
+\caption{T with both defensive shares against the dimension (the same truth's marginals in two and four dimensions):
+likelihood calls per particle (left) and the spread of $\log\hat Z$ (right), one line per network.}
+\label{fig:a53_seven_scaling}
+\end{figure}
+
+\paragraph{Results.}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{S1 and S4 fail as soon as the network misses}: with $\nu_c$ off, \tmsNuOneRatio{} and \tmsNuFitRatio; with
+  the mode missing, \tmsMissingOneRatio{} and \tmsMissingFitRatio. S1 still flags it ($\hat k$ \tmsNuOneKhat,
+  \tmsMissingOneKhat); and in the blind case it reports \tmsBlindOneRatio{} with $\hat k=\tmsBlindOneKhat$, as in two
+  dimensions. S4 does no better than in two dimensions and costs more; it is set aside.
+\item \textbf{T with both shares is within about two standard errors of one in every case}: \tmsExactTemperBothRatio$\pm$\tmsExactTemperBothRatioSe,
+  \tmsNuTemperBothRatio$\pm$\tmsNuTemperBothRatioSe, \tmsAllTemperBothRatio$\pm$\tmsAllTemperBothRatioSe,
+  \tmsMissingTemperBothRatio$\pm$\tmsMissingTemperBothRatioSe, \tmsBlindTemperBothRatio$\pm$\tmsBlindTemperBothRatioSe,
+  spreads \tmsExactTemperBothSpread--\tmsAllTemperBothSpread, and in the blind case \tmsBlindTemperBothOnMode{} of the
+  weight on the missing alias (the truth's 0.3). Each share covers one failure: the prior share the network off in every
+  coordinate (T alone and the alias share read \tmsAllTemperRatio{} and \tmsAllTemperAliasRatio{} there), the alias share
+  the blind alias (the prior share alone reads \tmsBlindTemperPriorRatio$\pm$\tmsBlindTemperPriorRatioSe, the alias
+share \tmsBlindTemperAliasRatio$\pm$\tmsBlindTemperAliasRatioSe).
+\item \textbf{The cost grows gently with the dimension} (Figure~\ref{fig:a53_seven_scaling}): calls per particle
+  \tmsTwoExactTemperBothCalls, \tmsFourExactTemperBothCalls, \tmsSevenExactTemperBothCalls{} with the exact network at
+  $d=2,4,7$, \tmsTwoNuTemperBothCalls, \tmsFourNuTemperBothCalls, \tmsSevenNuTemperBothCalls{} with $\nu_c$ off; the
+  spread from about 0.04 to 0.06--0.10. The cost is set by the number of stages (three to nine) times the
+  \tmsRw{}+\tmsIndep{} moves of each, not by the dimension directly.
+\end{enumerate}
+
+\paragraph{What it means.} The corrector for the stars S1 flags is T with both defensive shares, its reference fitted to
+S1's tempered weights; the same T, run on a random sample of unflagged stars, is the audit against the blind case. Its
+price: about 90 likelihood calls per particle where the network is right, 190 with $\nu_c$ off and 270 when everything
+is off, so with 1024 particles 50 to 140 A100-seconds a star at half a millisecond a call, against S1's half second of likelihood.
+Not measured yet, and next: fewer particles and moves (the spreads leave room: 256 particles would still give about 0.2);
+the error T reports of itself (its final weights are uniform, so repeated small runs or a genealogy estimate);
+and the reference stars, where the posteriors are the network's real ones and the likelihood the real oracle.
+
+\section{The metrics}\label{sec:a53_metrics}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The population-weighted effective sample size} per oracle call, ${\rm ESS}_\Lambda/K$, at the pilot and across
+  the 27 values (Chapter~\ref{ch:a51_method_arms}, Section~\ref{sec:a51_tracking}).
+\item \textbf{The error of $\log\hat Z(\Lambda)$} against the reference (an adaptive grid refined to convergence, an hour
+  of an A100 a star): its bias and spread, by S/N stratum, and of its
+  gradient across $\Lambda$, the quantity that moves a population fit ($\langle\Delta\ln\mathcal L\rangle=2R^2$, after Essick
+  \& Farr 2022 and Talbot \& Golomb 2023).
+\item \textbf{The honesty of the self-reported error}: the spread of (error)/(stated error), 1 if honest.
+\item \textbf{Cost}: oracle calls (the unit), network evaluations (score, and its Jacobian where used), and wall time on one
+  A100.
+\end{itemize}
+The threshold the error must meet is open (Chapter~\ref{ch:a16_open}, Section~\ref{sec:a16_threshold}); the study ranks
+the estimators by error at a given cost, so that whichever threshold is chosen, the cheapest method that meets it can be
+read off.
+
+\section{The code interface}\label{sec:a53_interface}
+Each reference star is offered to a sampler as one object: \code{sde} ($\mu_t,\sigma_t$), the real network's
+\code{score(x, t)} and \code{score\_jacobian(x, t)} for that star, \code{log\_tilt(phi, Lambda)}, \code{log\_oracle(phi)} (the exact
+likelihood, its calls counted) and \code{log\_prior(phi)}; a sampler is any function
+\code{sampler(star, budget, key) -> (phi, log\_q or log\_weights, log\_Z\_hat or None)}. Study 59's analysis scores its
+output against the reference star by star and stratum by stratum and places it on the Pareto plot with the other arms.
+A sampler written elsewhere (Ganchao's SMC) plugs in through that signature, in JAX or NumPy, and runs as one more arm of
+\code{grid-refine}.
+
+\section{Back to the stars}\label{sec:a53_stars}
+The estimators run on study 55's reference stars, 12 in each of
+the five S/N strata (equal strata, the accuracy measured per stratum; T1's S/N mix, from DR3's magnitudes and the
+population model's amplitudes, weights them only when scaling to Gaia, Chapter~\ref{ch:a52_guided},
+Section~\ref{sec:a52_snr}), with the real network at several training checkpoints ($5\times10^5$, $10^6$,
+$1.5\times10^6$, \dots, $4\times10^6$ steps; your decision, 2026-11-25), unguided and guided, each checkpoint a curve
+on the Pareto plot. Cost, from study 59's compiled timings: per star and checkpoint about 41 A100-seconds for three IS
+families along $K=1024$--16\,384; eight checkpoints and the warm-up about 10 minutes a star; so 10, 19 and 39 A100-hours
+for 60, 120 and 240 stars. The 60 references exist; more stars in a stratum (the brightest, where the failures are, if its
+numbers decide) cost an hour of an A100 each for their references.
+
+\section{Open}\label{sec:a53_open}
+The citation for the perturbation-kernel convolution (A1) from your work; $\Pi$GDM's and Dou \& Song's filtering method's
+references (OpenReview, not arXiv); which SMC variant Ganchao's work brings.

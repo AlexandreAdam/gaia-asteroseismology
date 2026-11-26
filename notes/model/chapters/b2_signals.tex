@@ -284,6 +284,17 @@ with $\hat c$ a reference cell near the oscillation's peak and $\bar\varphi$ the
 prior and a Gaussian at the mode. The star's grid is refined with the LSP held at $\bar\varphi$ (no extra cost a cell)
 and carries $\log K$. The separation is checked per star at the cells next to $\hat c$, weighted by their likelihood.
 
+\paragraph{Where the reference is} (\code{star\_stage.lsp\_references}). A strong LSP bends a template-only fit to a
+low $\nu_c$, where an LSP then explains nothing more; so the reference is not that fit's best cell. A coarse
+template-only pass (2000 cells) over the stage's range, $x$ from $-3.6$ to $0.3$, is cut into eight equal bands of $x$;
+each band's best cell is a candidate, scored by the LSP's integral there on 96 points, $\log\int L(c,\varphi)\,p(\varphi)
+\,d\varphi$. The best candidate is a reference; another within 5\,nats of it is one too (at most three), so that a star
+whose data cannot tell a slow oscillation from a faster one plus an LSP keeps both, \emph{unless} its LSP is the kept
+one's: if each candidate's $\bar\varphi$, evaluated at the other's cell, changes the likelihood there by less than
+1\,nat, both ways, the two would give the same grid and the candidate is merged (where no LSP is detected, every band's
+$\bar\varphi$ is negligible). Each reference takes the full integral (256 points) and its own grid; each cell is kept
+by the nearest reference in $x$ and carries that reference's $\log K$.
+
 \paragraph{The LSPs of the population.} Each star keeps the LSP's posterior points $z_j$ and weights $w_j$ under the
 interim prior. Under a population model of the LSPs, $p_{\rm pop}(\varphi\mid\Lambda_L)$ (their amplitudes and periods
 against $L$ and $T_{\rm eff}$, with a component at negligible $\sigma_L$ for the stars that have none), the star's term is

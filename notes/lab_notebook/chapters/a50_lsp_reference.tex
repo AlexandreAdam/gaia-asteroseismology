@@ -1,0 +1,149 @@
+\chapter[Finding the LSP among eight bands (study 65)]{Finding the long secondary period before the template bends to it: the reference among eight bands (study 65)}\label{ch:a50_lsp_reference}
+\emph{2026-11-25.} \textbf{Purpose.} Study 56 showed that our way of including a long secondary period (LSP) in each star's
+likelihood missed a large LSP in half the stars it biased (Chapter~\ref{ch:a45_lsp}, Section~\ref{sec:a45_study56}). The
+cause was where the LSP's parameters were integrated, not the model. This chapter recalls the model and how it is
+evaluated on the grid, describes what was changed (T1.13 (f): a wider range, eight bands, a mixture of references), and
+measures the change on study 56's stars. Whether the change finds the large LSPs without disturbing the stars that have
+none decides whether it becomes the per-star stage's default for the full rehearsal (Chapter~\ref{ch:a49_rehearsal}) and
+DR4.
+
+\section{The background: what an LSP is and what it does}\label{sec:a50_background}
+About a third of luminous red giants vary, besides their pulsations, on a period some ten times longer than their
+fundamental mode's, 300 to 2000 days, with amplitudes up to several times the oscillation's (the long secondary periods;
+Chapter~\ref{ch:a45_lsp}, Section~\ref{sec:a45_what}; their cause is still debated). In a light curve sampled over DR4's
+five and a half years an LSP is one to several slow cycles. A model without it (the nested template alone) must explain
+that slow power with the only low-frequency terms it has: it moves its central frequency down, and $\nu_{\max}$ lands
+far from the truth, by tens of error bars for an LSP eight times the oscillation's rms (study 52,
+Section~\ref{sec:a45_effect}).
+
+\section{How the LSP is modelled}\label{sec:a50_model}
+The light curve is Gaussian, $y\sim\mathcal N(0,K)$, its covariance the sum of the signal's terms and the noise. The
+signal is the nested template (a central mode at $\nu_c$ of quality $Q=\nu_c/\Gamma$, side modes and granulation set by
+a shape $s$, the large separation through $n=\nu_c/\Delta\nu$, an overall amplitude $A$) \textbf{plus an LSP in every
+star}: one more damped-oscillator (SHO) term, of rms $\sigma_L$, frequency $\nu_L=1/P_L$ and quality $Q_L$,
+$\varphi=(\sigma_L,\nu_L,Q_L)$ (Section~\ref{sec:a45_model}). Its interim prior is uniform in $\log_{10}$ of each over a
+box: $\sigma_L$ from $10^{-4}$ (far below the noise) to 0.5 in relative flux, $P_L$ from 300 to 2000\,d (frequencies of
+0.006 to 0.04\,$\mu$Hz), $Q_L$ from 1 to 30. A star without an LSP is the corner $\sigma_L\to0$ of the same model: its
+likelihood is flat over the undetectable amplitudes and its posterior piles there. So there is one model, not a mixture
+of two; which stars have an LSP is a question for the population, which reweights each star's stored LSP posterior.
+
+\section{How it is evaluated on the grid}\label{sec:a50_grid}
+\paragraph{The grid.} A star's stored likelihood is a function of $(x,u)=(\log_{10}\nu_c,\log_{10}n)$, kept as the cells
+of an adaptive grid (Chapter~\ref{ch:a41_refinement}). In each cell the other parameters are integrated: the amplitude
+by Laplace's method, $Q$ on nine nodes in $\log Q$, $s$ on seven (Chapter~\ref{ch:a40_grid}). The grid refines where the
+likelihood has its mass.
+
+\paragraph{The LSP, once per star.} Integrating $\varphi$ in every cell would multiply a star's cost by the number of
+points needed (some 200). Instead we use a measured property: the LSP's parameters are nearly independent of the
+oscillation's (fixing $\varphi$ changes $\sigma(\nu_{\max})$ by under 0.6\,\%). The likelihood then separates,
+\[
+L({\rm cell})=\int L({\rm cell},\varphi)\,p(\varphi)\,d\varphi\;\approx\;L({\rm cell},\bar\varphi)\,K,\qquad
+K=\frac{\int L(\hat c,\varphi)\,p(\varphi)\,d\varphi}{L(\hat c,\bar\varphi)},
+\]
+with $\hat c$ a \textbf{reference cell} and $\bar\varphi$ the LSP's posterior mean there. The integral is computed once,
+at $\hat c$, on 256 points: half from the prior (the weak and absent LSPs), half from a Gaussian at the mode, found by
+fitting a quadratic to the likelihood around the best prior point (the strong LSPs, whose narrow peak a prior-wide set
+would miss); an importance-weighted sum. The grid is then refined with the LSP held at $\bar\varphi$, at no extra cost per
+cell, and every cell carries $\log K$, the LSP's Occam factor. A check, per star, recomputes $\log K$ at the cells next to
+$\hat c$ with the same points: if it changes there by more than 0.1\,nat, the separation is in doubt.
+
+\section{What went wrong in study 56}\label{sec:a50_problem}
+The reference cell was the best cell of a template-only grid. Where the LSP is strong, that grid has already bent: its
+best cell is at a wrong, low $\nu_{\max}$ where the template's own slow terms absorb the LSP's power. At that cell an
+LSP explains nothing more, its posterior piles at small amplitudes, and the grid run with it is the template's again: a
+self-consistent wrong answer. A look at each missed star's likelihood at its true parameters separated three cases:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Out of range}: the bent template's best $\nu_c$ lay below the grid's range of $x$ (studies 45--59 used
+  $10^{-3}$ to 0.5\,d$^{-1}$, 0.012 to 5.8\,$\mu$Hz), so the search could not even reach it.
+\item \textbf{The wrong cell}: the true $\nu_c$, with the LSP, is better by tens of nats, but the search never integrated
+  the LSP there.
+\item \textbf{Two explanations equally good}: a slow oscillation, or a faster one plus an LSP, within a few nats; one
+  reference keeps only one of them.
+\end{itemize}
+
+\section{What was changed (T1.13 (f))}\label{sec:a50_change}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{A wider range} for the per-star stage: $x$ from $-3.6$ to $0.3$ ($\nu_c$ from 0.003 to 23\,$\mu$Hz), so a
+  template bent low still lies inside.
+\item \textbf{Eight bands.} A coarse template-only pass (2000 cells) over the whole range. The range of $x$ is cut into
+  eight equal bands (about half a dex each, a factor of three in $\nu_c$); in each band, the pass's best cell is a
+  candidate. At each candidate, the LSP's integral on 96 points (48 from the prior, 48 at the mode) gives its score,
+  $\log\int L(\hat c,\varphi)\,p(\varphi)\,d\varphi$: how well that $\nu_c$ explains the light curve \emph{with} an LSP. A
+  strong LSP wins at the true $\nu_c$, which the template-only pass had ranked low.
+\item \textbf{A mixture of references.} The best band is a reference, and so is any other band within 5\,nats of it (at
+  most three): a star whose data cannot tell the two explanations apart keeps both. Each reference gets the full
+  integral (256 points) and its own grid, refined with its own $\bar\varphi$. Each cell of each grid is then kept only if
+  that reference is the nearest in $x$, and carries that reference's $\log K$: the star's stored likelihood is a
+  patchwork, each piece separable near its own reference.
+\end{enumerate}
+Setting \code{--lsp-bands 1} gives back study 56's single reference.
+
+\section{What we did}\label{sec:a50_did}
+Study 56's injection test again, on its stars and light curves (\code{studies/65\_lsp\_reference.py}, run
+\code{lsp-reference-v0}): 15 simulated stars of known $\nu_{\max}$, three in each S/N stratum; three copies of each, without
+an LSP, with a medium one (twice the oscillation's rms, 400\,d) and a large one (eight times, 1500\,d), \lsrRuns\ fits in
+all, each on an A100 with 10 minutes per grid. For each fit, how far $\nu_{\max}$ lands from the truth in units of its own
+error bar, compared star by star with study 56's single reference.
+
+\section{Results}\label{sec:a50_results}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The large LSPs are found.} Of the \lsrStrongBiased\ stars a large LSP puts more than 3 error bars off when it
+  is ignored, \lsrStrongFixedNew\ come back within 2 with eight bands, against \lsrStrongFixedOld\ with the single
+  reference (Figure~\ref{fig:a50_bias}, right).
+\item \textbf{The one left is outside the prior.} Its injected LSP has an rms of \lsrWorstInjected\ in relative flux, three
+  times the prior's ceiling of 0.5: no point of the box can fit it, the model settles on a negligible one
+  (\lsrWorstFound), and $\nu_{\max}$ stays \lsrStrongWorstNew\ error bars off.
+\item \textbf{Medium LSPs}: all \lsrMediumFixedNew\ of \lsrMediumN\ within 2 error bars, including the two study 56 left
+  more than 3 off (middle).
+\item \textbf{No LSP, no change}: $\nu_{\max}$ moves by \lsrNoneShift\ error bars in the median against study 56 (left), and
+  all \lsrNoneAgainst\ stars without an LSP have $\log K<0$, evidence against one.
+\item \textbf{The cost rose sevenfold}, to \lsrMinutes\ A100-minutes per star in the median (study 56: under five). In
+  \lsrThreeRefs\ of the \lsrRuns\ fits three references were kept, each with its own grid stopped by its 10-minute limit
+  (\lsrTimeCapped\ of \lsrRuns\ fits capped). Where the LSP is weak or absent, the eight bands' scores lie within a nat or
+  two of each other (an undetectable LSP explains nothing anywhere), so the 5-nat tie keeps three references whose
+  $\bar\varphi$ are all negligible: three nearly identical grids.
+\item \textbf{The separation's check} still exceeds 0.1\,nat in \lsrSepOver\ of \lsrRuns\ fits, with a median effective
+  sample size of \lsrEssMedian\ among the LSP's points, as in study 56: the check concerns the 256-point integral, which
+  this change did not touch.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av05_lsp_reference.pdf}
+\caption{Each line is one star, with the LSP modelled: how far its $\nu_{\max}$ lands from the truth, in error bars, with
+study 56's single reference (left end) and the eight bands (right end), for each injected LSP (panels). Blue: more than 3
+error bars off with one reference, within 2 with eight. Dotted: one error bar.}
+\label{fig:a50_bias}
+\end{figure}
+
+\section{Discussion}\label{sec:a50_discussion}
+The bands do what the single reference could not: each $\nu_c$ is scored with the LSP included, where the template has
+not bent to it, and the strong LSP wins there. The remaining miss is an LSP the prior excludes; whether real giants in
+T1's domain reach such amplitudes is for the LSP prior (T1.13, from DR3's long-period variables). The new cost comes from
+the tie rule, not the search: three references are kept exactly where they make no difference, for stars whose LSP is
+negligible at every band. Two remedies: merge references whose LSPs are indistinguishable (their $\bar\varphi$ give the
+same likelihood, within a fraction of a nat, at one cell), or count a reference toward the tie only when its LSP is
+detected ($\log K>0$). Either brings the cost back near one grid per star.
+
+\section{The merge (built 2026-11-25)}\label{sec:a50_merge}
+The tie rule is kept, with one exception: a near-tied candidate whose LSP is the kept reference's own is merged into
+it. Each candidate's screened posterior mean $\bar\varphi_j$ is evaluated at the kept reference's cell $c_k$, and the
+kept one's $\bar\varphi_k$ at the candidate's cell $c_j$; if both
+\[
+|\log L(c_k,\bar\varphi_j)-\log L(c_k,\bar\varphi_k)|\quad\text{and}\quad|\log L(c_j,\bar\varphi_k)-\log L(c_j,\bar\varphi_j)|
+\]
+are under 1\,nat, the two grids would be the same grid, and the candidate is dropped (\code{star-stage --lsp-merge 1},
+the default). Where no LSP is detected, all bands' $\bar\varphi$ are negligible and merge into one reference; a star
+whose two explanations differ (a slow oscillation alone, or a faster one with a strong LSP) keeps both, their LSPs
+differing by many nats. On faint simulated stars (an oscillation a third of the noise, four bands within 1.5\,nats) the
+references fall from three to one without an LSP, and from two to one with an LSP, which is still found
+(\code{tests/test\_lsp\_marginal.py}). Study 65 again with the merge (\code{lsp-reference-v1}, 45 A100 tasks) is to confirm
+it on the same stars: the cost near one grid per star, the large LSPs still found, a degenerate star keeping both
+references.
+
+\section{Decisions}\label{sec:a50_decisions}
+2026-11-25: the eight-band reference is the per-star stage's default (\code{star-stage --lsp-bands 8}, already in study
+66). The once-per-star integral stays, its check still open. The tie rule's cost is fixed by the merge
+(Section~\ref{sec:a50_merge}, the stage's default since 2026-11-25), to be confirmed by \code{lsp-reference-v1} before
+the full rehearsal runs: at \lsrMinutes\ minutes per star, study 66's two-hour shards of four stars would stop before
+finishing.

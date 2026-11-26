@@ -14,7 +14,7 @@ quantity and their difference is the method's error. With K draws z_k from a pro
 
 is unbiased for every Λ at once (one set of draws serves all the population densities), and log Î is biased by about
 −½ of its relative variance, which the draws themselves estimate (``se``: the delta method). Its error is random from
-star to star: no shared part to bound (A44).
+star to star: no systematic bias to bound (A44).
 
 **The proposals**, each a defensive mixture with the box's uniform density (weight ``alpha``), so that no region the
 target has weight in is missed by the proposal and the weights stay bounded by 1/alpha times the target over the box:
@@ -26,6 +26,8 @@ target has weight in is missed by the proposal and the weights stay bounded by 1
   in proportion to its mass and uniformly within it, times the head's kernels in (q, s) mixed half and half with the
   box of (q, s) (a head wrong in Q or s cannot starve the draws): the grid sees the likelihood the head may misplace,
   and the weights remove the grid's own bias;
+* ``guided_proposal``: kernels on draws the network made with the population in its sampler (guided NPE-IS,
+  ``population_guidance``), the unguided kernels and the box as defence;
 * ``population_proposal``: the head's kernels tilted by a pilot population density p_Λ̂, Gaussian in
   (x, x − u) = (log₁₀ ν_c, log₁₀ Δν) with mean m and covariance S: each kernel N(z; c_k, Σ) times p_Λ̂ is again a
   Gaussian, of covariance Σ' = (Σ⁻¹ + Aᵀ S⁻¹ A)⁻¹ and mean Σ'(Σ⁻¹ c_k + Aᵀ S⁻¹ m), weighted by
@@ -45,7 +47,9 @@ code                math        meaning
 ``log_w``           log w       the importance weights, L π / q (log), (K,)
 ``terms``           log Î(Λ)    the star's term for each population density
 ``se``              —           its standard error [nat], from the draws (delta method)
-``ess``             —           the weights' effective sample size
+``ess``             —           the weights' effective sample size (under the interim prior)
+``ess_population``  ESS_Λ       the effective sample size of the weights times p_Λ, per density: the one that
+                                matters for the population fit (Talbot & Golomb 2023; A51), 1/(se² + 1/K)
 ``k_hat``           k̂           Pareto-smoothed importance sampling's tail shape (``importance.psis``)
 ``alpha``           α           the uniform component's weight in the proposal
 ``pop_mean``, ``pop_cov``  m, S  the pilot population density's mean and covariance in (x, x − u)
@@ -238,6 +242,15 @@ def population_proposal(z_head, box: Box, pop_mean, pop_cov, alpha: float = 0.1,
                    [alpha, head_share, 1 - alpha - head_share])
 
 
+def guided_proposal(z_guided, z_head, box: Box, alpha: float = 0.1, head_share: float = 0.3,
+                    inflate: float = 1.5) -> Mixture:
+    """Guided NPE-IS's proposal (``population_guidance``; lab notebook A52): kernels on the draws the network made with
+    the population in its sampler, with the unguided draws' kernels (a pilot off from Λ still covered) and the box as
+    defensive parts, as ``population_proposal``'s."""
+    return Mixture([Uniform(box), Kernels.on(z_head, inflate), Kernels.on(z_guided, inflate)],
+                   [alpha, head_share, 1 - alpha - head_share])
+
+
 def hybrid_proposal(grid, z_head, box: Box, alpha: float = 0.1, inflate: float = 1.5) -> Mixture:
     """The grid's cells in (x, u) times the head's kernels in (q, s), in a defensive mixture (module docstring). A
     column cell (refined in x only) is drawn uniformly over its whole span of u."""
@@ -268,20 +281,31 @@ class ImportanceTerms:
     k_hat: float
     log_z: float                  # log Î with p_Λ = 1 over (x, u): the star's evidence under the interim priors
     n_evaluations: int
+    ess_population: np.ndarray = None   # the effective sample size of the weights times each density (A51)
 
 
 def estimate(evaluator, proposal, box: Box, k: int, densities, rng) -> ImportanceTerms:
     """The star's terms on ``densities`` (callables of x, u returning log p_Λ per unit area) from k draws of
     ``proposal`` with ``evaluator``'s likelihood (module docstring)."""
-    from .importance import psis
     z = proposal.sample(k, rng)
+    return estimate_from_draws(evaluator, z, proposal.log_density(z), box, densities)
+
+
+def estimate_from_draws(evaluator, z, log_q, box: Box, densities) -> ImportanceTerms:
+    """The star's terms from given draws ``z`` (K, 4) and their proposal's log density ``log_q`` in z (a sampler whose
+    density is known draw by draw, ``guided_flow``: no proposal object to sample); draws with a non-finite density or
+    outside the box carry no weight."""
+    from .importance import psis
+    z = np.asarray(z, float)
+    log_q = np.asarray(log_q, float)
+    k = len(z)
     log_pi = box.log_prior(z)
-    ok = np.isfinite(log_pi)
+    ok = np.isfinite(log_pi) & np.isfinite(log_q) & np.all(np.isfinite(z), axis=1)
     ll = np.full(k, -np.inf)
     if ok.any():
         ll[ok] = evaluator.likelihoods(theta_of_z(z[ok]))[0]
-    log_w = np.where(ok, ll + log_pi - proposal.log_density(z), -np.inf)
-    terms, se = [], []
+    log_w = np.where(ok, ll + log_pi - log_q, -np.inf)
+    terms, se, ess_pop = [], [], []
     for dens in densities:
         v = log_w + np.where(ok, dens(z[:, 0], z[:, 1]), -np.inf)
         top = np.max(v)
@@ -289,8 +313,190 @@ def estimate(evaluator, proposal, box: Box, k: int, densities, rng) -> Importanc
         mean = e.mean()
         terms.append(float(top + np.log(mean)))
         se.append(float(np.std(e, ddof=1) / np.sqrt(k) / mean) if mean > 0 else np.inf)
+        ess_pop.append(float(e.sum() ** 2 / np.sum(e**2)) if mean > 0 else 0.0)
     w = np.exp(log_w - np.max(log_w))
     ess = float(w.sum() ** 2 / np.sum(w**2))
     k_hat = float(psis(log_w[np.isfinite(log_w)])[1]) if np.isfinite(log_w).sum() > 10 else np.nan
     log_z = float(np.max(log_w) + np.log(w.mean()))
-    return ImportanceTerms(np.array(terms), np.array(se), ess, k_hat, log_z, int(ok.sum()))
+    return ImportanceTerms(np.array(terms), np.array(se), ess, k_hat, log_z, int(ok.sum()), np.array(ess_pop))
+
+
+class GaussianMixture:
+    """Σ_k w_k N(m_k, S_k) in z: draws and log density."""
+
+    def __init__(self, weights, means, covs):
+        self.w = np.asarray(weights, float) / np.sum(weights)
+        self.m, self.s = np.asarray(means, float), np.asarray(covs, float)
+        self._chol = np.linalg.cholesky(self.s)
+        self._inv = np.linalg.inv(self.s)
+        self._logdet = np.linalg.slogdet(2 * np.pi * self.s)[1]
+
+    def sample(self, n, rng):
+        comp = rng.choice(len(self.w), n, p=self.w)
+        return self.m[comp] + np.einsum("nij,nj->ni", self._chol[comp], rng.standard_normal((n, self.m.shape[1])))
+
+    def log_density(self, z):
+        z = np.atleast_2d(z)
+        d = z[:, None, :] - self.m[None]
+        lp = -0.5 * np.einsum("nki,kij,nkj->nk", d, self._inv, d) - 0.5 * self._logdet
+        return np.logaddexp.reduce(np.log(self.w) + lp, axis=1)
+
+
+def fit_gaussian_mixture(z, log_w=None, n_components: int = 2, inflate: float = 1.0, min_ess: float = 0.0,
+                         iters: int = 100, seed: int = 0) -> GaussianMixture:
+    """A Gaussian mixture fitted to weighted draws (EM, k-means++ start), covariances scaled by ``inflate``². With
+    ``min_ess``, the weights are first tempered, w^α with the largest α ≤ 1 keeping their effective size at least
+    ``min_ess`` of the draws: weights carried by one draw would fit a point (A53, "Seven dimensions")."""
+    x = np.asarray(z, float)
+    lw = np.zeros(len(x)) if log_w is None else np.asarray(log_w, float)
+    ok = np.all(np.isfinite(x), axis=1) & np.isfinite(lw)
+    x, lw = x[ok], lw[ok]
+
+    def weights(alpha):
+        v = np.exp(alpha * (lw - lw.max()))
+        return v / v.sum()
+    alpha = 1.0
+    if min_ess and 1.0 / np.sum(weights(1.0) ** 2) < min_ess * len(x):
+        lo, hi = 0.0, 1.0
+        for _ in range(40):
+            mid = 0.5 * (lo + hi)
+            lo, hi = (mid, hi) if 1.0 / np.sum(weights(mid) ** 2) >= min_ess * len(x) else (lo, mid)
+        alpha = lo
+    w = weights(alpha)
+    n, d = x.shape
+    rng = np.random.default_rng(seed)
+    means = [x[rng.choice(n, p=w)]]
+    for _ in range(n_components - 1):
+        d2 = np.min([np.sum((x - m) ** 2, axis=1) for m in means], axis=0) * w
+        means.append(x[rng.choice(n, p=d2 / d2.sum())] if d2.sum() > 0 else x[rng.choice(n, p=w)])
+    m = np.array(means)
+    cov = np.array([np.cov(x, rowvar=False, aweights=w).reshape(d, d) + 1e-6 * np.eye(d)] * n_components)
+    pk = np.full(n_components, 1.0 / n_components)
+    for _ in range(iters):
+        lp = np.stack([np.log(pk[k]) - 0.5 * np.einsum("ij,jk,ik->i", x - m[k], np.linalg.inv(cov[k]), x - m[k])
+                       - 0.5 * np.linalg.slogdet(2 * np.pi * cov[k])[1] for k in range(n_components)], 1)
+        resp = np.exp(lp - lp.max(1, keepdims=True))
+        resp = resp / resp.sum(1, keepdims=True) * w[:, None]
+        nk = resp.sum(0) + 1e-12
+        pk = nk / nk.sum()
+        m = (resp.T @ x) / nk[:, None]
+        cov = np.array([((x - m[k]).T * resp[:, k]) @ (x - m[k]) / nk[k] + 1e-6 * np.eye(d)
+                        for k in range(n_components)])
+    return GaussianMixture(pk, m, cov * inflate**2)
+
+
+@dataclass(frozen=True)
+class TemperedTerms:
+    terms: np.ndarray
+    se: np.ndarray
+    ess_population: np.ndarray
+    log_z: float
+    n_evaluations: int
+    stages: int
+    acceptance: float
+
+
+def tempered_terms(evaluator, z_seed, log_q_seed, box: Box, densities, pilot, rng, n: int = 1024, rw_moves: int = 20,
+                   independent_moves: int = 10, share: float = 0.15, min_ess: float = 0.1, inflate: float = 2.0,
+                   target_ess: float = 0.5, max_stages: int = 60) -> TemperedTerms:
+    """T, the corrector (A53, "Cheaper correctors", "Seven dimensions"): the star's terms by tempering from a reference
+    built on guided draws, for the stars whose draws are flagged.
+
+    From the seed draws ``z_seed`` with their exact log density ``log_q_seed`` (the guided flow's, in z): their weights
+    on the pilot target γ = L π p_pilot (``pilot``: one population density, log p(x, u)) are tempered to keep
+    ``min_ess`` of them effective and a two-Gaussian mixture is fitted, its covariances widened by ``inflate``; the
+    reference ρ (fitted to the in-box seed draws unweighted when fewer than 2d + 2 weights are finite, a box-wide
+    Gaussian when none is in the box) adds two defensive shares (``share`` each): the box's uniform, and the main Gaussian made broad along
+    u = log₁₀ n (the direction aliases differ in). n fresh draws of ρ are tempered through ρ^{1−β} γ^β (adaptive β,
+    the incremental weights' ESS ``target_ess`` n), each stage resampled (systematic) and moved by ``rw_moves``
+    random-walk and ``independent_moves`` independence (from ρ) Metropolis–Hastings moves invariant to it; log Ẑ is the
+    sum of the stages' log mean incremental weights. Then for each density p_Λ,
+
+        log I(Λ) = log Ẑ + log mean_i p_Λ(x_i, u_i) / p_pilot(x_i, u_i),
+
+    the particles at β = 1 reweighted (unbiased in Ẑ for a fixed schedule; ``se`` from that last mean only, which
+    ignores the run's own variance: T's error is not self-reported, A53)."""
+    def log_target(z):
+        z = np.atleast_2d(z)
+        lp = box.log_prior(z)
+        ok = np.isfinite(lp) & np.all(np.isfinite(z), axis=1)
+        out = np.full(len(z), -np.inf)
+        if ok.any():
+            out[ok] = evaluator.likelihoods(theta_of_z(z[ok]))[0] + lp[ok] + pilot(z[ok, 0], z[ok, 1])
+        return out
+
+    d = box.lo.size
+    z_seed = np.asarray(z_seed, float)
+    calls = len(z_seed)
+    lw_seed = log_target(z_seed) - np.asarray(log_q_seed, float)
+    finite, inside = np.isfinite(lw_seed), box.inside(z_seed) & np.all(np.isfinite(z_seed), axis=1)
+    if finite.sum() > 2 * d + 2:                        # the seed's weights locate the target
+        main = fit_gaussian_mixture(z_seed, lw_seed, n_components=2, inflate=inflate, min_ess=min_ess)
+    elif inside.sum() > 2 * d + 2:                      # too few weights: where the seed draws are
+        main = fit_gaussian_mixture(z_seed[inside], None, n_components=2, inflate=inflate)
+    else:                                               # no seed in the box: the box itself
+        main = GaussianMixture([1.0], [0.5 * (box.lo + box.hi)], [np.diag((box.hi - box.lo) ** 2 / 12)])
+    k = int(np.argmax(main.w))
+    am, ac = main.m[k].copy(), main.s[k].copy()
+    am[1] = 0.5 * (box.lo[1] + box.hi[1])
+    ac[1, :] = ac[:, 1] = 0.0
+    ac[1, 1] = (box.hi[1] - box.lo[1]) ** 2 / 12
+    ref = Mixture([main, Uniform(box), GaussianMixture([1.0], [am], [ac])], [1 - 2 * share, share, share])
+    x = ref.sample(n, rng)
+    lr, lt = ref.log_density(x), log_target(x)
+    calls += n
+    lw = np.full(n, -np.log(n))
+    beta, log_z, stages, acc = 0.0, 0.0, 0, []
+
+    def ess(v):
+        v = v - np.logaddexp.reduce(v)
+        return 1.0 / np.sum(np.exp(2 * v))
+
+    while True:
+        if beta > 0:
+            u = (rng.random() + np.arange(n)) / n
+            idx = np.clip(np.searchsorted(np.cumsum(np.exp(lw)), u), 0, n - 1)
+            x, lr, lt = x[idx], lr[idx], lt[idx]
+            lw = np.full(n, -np.log(n))
+            for move in range(rw_moves + independent_moves):
+                if move < rw_moves:
+                    cov = np.cov(x, rowvar=False) + 1e-10 * np.eye(d)
+                    xp = x + rng.standard_normal((n, d)) @ np.linalg.cholesky(cov * 2.38**2 / d).T
+                    lrp, ltp = ref.log_density(xp), log_target(xp)
+                    log_a = beta * (ltp - lt) + (1 - beta) * (lrp - lr)
+                else:
+                    xp = ref.sample(n, rng)
+                    lrp, ltp = ref.log_density(xp), log_target(xp)
+                    log_a = beta * (ltp - lt) - beta * (lrp - lr)
+                calls += n
+                ok = np.isfinite(ltp) & (np.log(rng.random(n)) < np.where(np.isfinite(log_a), log_a, -np.inf))
+                x, lr, lt = np.where(ok[:, None], xp, x), np.where(ok, lrp, lr), np.where(ok, ltp, lt)
+                acc.append(float(ok.mean()))
+        if beta >= 1.0 or stages >= max_stages:
+            break
+        delta = np.where(np.isfinite(lt), lt - lr, -np.inf)
+        if ess(lw + (1 - beta) * delta) >= target_ess * n:
+            step = 1.0 - beta
+        else:
+            lo, hi = 0.0, 1.0 - beta
+            for _ in range(50):
+                mid = 0.5 * (lo + hi)
+                lo, hi = (mid, hi) if ess(lw + mid * delta) >= target_ess * n else (lo, mid)
+            step = max(lo, 1e-8)
+        inc = step * delta
+        log_z += float(np.logaddexp.reduce(lw + inc))
+        lw = lw + inc
+        lw = lw - np.logaddexp.reduce(lw)
+        beta, stages = min(beta + step, 1.0), stages + 1
+    lp_pilot = pilot(x[:, 0], x[:, 1])
+    terms, se, ess_pop = [], [], []
+    for dens in densities:
+        v = dens(x[:, 0], x[:, 1]) - lp_pilot
+        top = np.max(v)
+        e = np.exp(v - top)
+        mean = e.mean()
+        terms.append(float(log_z + top + np.log(mean)))
+        se.append(float(np.std(e, ddof=1) / np.sqrt(n) / mean))
+        ess_pop.append(float(e.sum() ** 2 / np.sum(e**2)))
+    return TemperedTerms(np.array(terms), np.array(se), np.array(ess_pop), log_z, calls, stages,
+                         float(np.mean(acc)) if acc else 0.0)

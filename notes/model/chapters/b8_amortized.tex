@@ -8,6 +8,19 @@ is designed, and what the whole costs. The chapters that follow describe each pi
 lab notebook (Chapters~\ref{A-ch:a18_amortized}--\ref{A-ch:a23_solvers}). Elements that are designed but not yet in the
 code are tagged \designed, and those not started \notbuilt.
 
+\paragraph{Names.} We use the terms of simulation-based inference and Monte Carlo sampling.
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{NPE}, neural posterior estimation: the network (a star encoder and a diffusion model, ``the head'' in the
+  code) that draws a star's posterior given its light curve, under the training prior.
+\item \textbf{NPE-IS}: NPE's draws, as Gaussian kernels, the proposal of importance sampling (IS) of the exact
+  likelihood; each star's term unbiased, its error measured by the weights.
+\item \textbf{Tilted NPE-IS}: the same proposal tilted by a pilot population density, so that the draws fall where the
+  population, not the training prior, puts the mass.
+\item \textbf{Guided NPE-IS} \notbuilt: the population as guidance in NPE's own sampler, then IS.
+\item \textbf{NPE-seeded grid IS}: a small adaptive grid placed by NPE's draws, its cells the IS proposal.
+\end{itemize}
+How they compare with the adaptive grid is measured in the lab notebook (Chapter~\ref{A-ch:a51_method_arms}).
+
 \section{Why amortize}\label{sec:b8_why}
 The exact per-star step evaluates each class's evidence on a grid, about $3\times10^5$ likelihood evaluations a star
 (Chapter~\ref{ch:b7_pipeline}). For $10^9$ stars that is \eTwoBillionGpuA\ million A100-hours (lab notebook,

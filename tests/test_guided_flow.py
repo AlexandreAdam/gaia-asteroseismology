@@ -1,0 +1,275 @@
+"""The guided sampler (``amortized.guided_flow``) on toys with exact answers: a stand-in network whose posterior is a
+Gaussian mixture (its noised score exact at every t). The flow's density from the steps' Jacobians is the exact
+density of an affine flow; it integrates a narrower normalized density to one under guidance; on two modes with the
+population on one, Tweedie moment projection puts its draws there, keeps most effective, and estimates log Z without
+bias, where the unguided flow keeps few."""
+from types import SimpleNamespace
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.amortized import guided_flow as gf
+from gaia_asteroseismology.amortized import population_guidance as pg
+from gaia_asteroseismology.amortized.parameters import ParameterSpace
+from gaia_asteroseismology.amortized.score import STRAIGHT_EPSILON
+from gaia_asteroseismology.amortized.sde import straight_matched
+
+SPACE = ParameterSpace.from_prior(("frequency", "dnu_factor"))
+SDE = straight_matched(STRAIGHT_EPSILON)
+CFG = SimpleNamespace(parameters=("frequency", "dnu_factor"))
+
+
+def Mixture(w, m, s, sde, cfg):
+    return gf.mixture_score(w, m, s, sde, cfg.parameters)
+
+
+def test_the_density_of_an_affine_flow_is_exact():
+    head = Mixture(jnp.array([1.0]), jnp.array([[0.3, -0.2]]), jnp.array([[[0.16, 0.05], [0.05, 0.09]]]), SDE, CFG)
+    phi, lq = gf.sample_with_density(head, None, gf.NoGuidance(), jax.random.PRNGKey(0), 64, 16)
+    ts = gf.time_grid(SDE, 16)
+
+    def total(x):
+        def step(y, pair):
+            t0, t1 = pair
+            h = t1 - t0
+            k1 = gf._velocity(head, None, gf.NoGuidance(), y, t0)
+            k2 = gf._velocity(head, None, gf.NoGuidance(), y + h * k1, t1)
+            return y + 0.5 * h * (k1 + k2), None
+        return jax.lax.scan(step, x, (ts[:-1], ts[1:]))[0]
+    b, a = total(jnp.zeros(2)), jax.jacfwd(total)(jnp.zeros(2))
+    cov = np.asarray(SDE.scale(SDE.T) ** 2 * a @ a.T)
+    d = np.asarray(phi) - np.asarray(b)
+    exact = -0.5 * np.einsum("ij,jk,ik->i", d, np.linalg.inv(cov), d) - 0.5 * np.linalg.slogdet(2 * np.pi * cov)[1]
+    assert np.max(np.abs(np.asarray(lq) - exact)) < 1e-4
+
+
+@pytest.fixture(scope="module")
+def bimodal():
+    coords = pg._coordinates(SPACE)[2]
+    x0 = -1.3
+    pop_mean, pop_cov = np.array([x0, x0 - np.log10(5.0)]), np.diag([0.05**2, 0.02**2])
+    m_phi, _ = pg.phi_gaussian(coords, pop_mean, pop_cov)
+    modes = jnp.array([m_phi + np.array([-0.6, 0.4]), m_phi + np.array([0.02, -0.02])])
+    head = Mixture(jnp.array([0.7, 0.3]), modes, jnp.stack([jnp.diag(jnp.array([0.05**2, 0.08**2]))] * 2), SDE, CFG)
+
+    def log_target(p):
+        lp = jax.vmap(lambda y: head.log_pt(y, SDE.epsilon))(jnp.asarray(p))
+        lr = jax.vmap(lambda y: pg.log_ratio(y[0], y[1], coords, pop_mean, pop_cov))(jnp.asarray(p))
+        return np.asarray(lp + lr)
+    g1 = np.linspace(-3.0, 3.0, 1201)
+    grid = np.stack(np.meshgrid(g1, g1, indexing="ij"), -1).reshape(-1, 2)
+    lt = log_target(grid)
+    log_z = lt.max() + np.log(np.sum(np.exp(lt - lt.max())) * (g1[1] - g1[0]) ** 2)
+    return SimpleNamespace(head=head, modes=np.asarray(modes), pop_mean=pop_mean, pop_cov=pop_cov,
+                           log_target=log_target, log_z=log_z)
+
+
+def draws(b, form, n, seed):
+    g = gf.guidance(form, SPACE, SDE, b.pop_mean, b.pop_cov)
+    phi, lq = gf.sample_with_density(b.head, None, g, jax.random.PRNGKey(seed), n, 32)
+    return np.asarray(phi), np.asarray(lq)
+
+
+def test_tweedie_guidance_finds_the_population_s_mode_and_estimates_log_z(bimodal):
+    for form, seed in (("tmpd", 5), ("none", 6)):
+        phi, lq = draws(bimodal, form, 2048, seed)
+        lw = bimodal.log_target(phi) - lq
+        w = np.exp(lw - lw.max())
+        ess = w.sum() ** 2 / np.sum(w**2) / len(w)
+        if form == "tmpd":
+            on_mode = np.mean(np.linalg.norm(phi - bimodal.modes[1], axis=1) < 0.3)
+            est = lw.max() + np.log(w.mean())
+            se = w.std(ddof=1) / np.sqrt(len(w)) / w.mean()
+            assert on_mode > 0.95 and ess > 0.5 and abs(est - bimodal.log_z) < 4 * se + 0.01
+            ess_tmpd = ess
+        else:
+            assert ess < ess_tmpd / 4
+
+
+def test_the_guided_density_integrates_a_narrower_density_to_one(bimodal):
+    phi, lq = draws(bimodal, "tmpd", 4096, 7)
+    m, c = np.median(phi, 0), np.cov(phi, rowvar=False) * 0.25
+    d = phi - m
+    lf = -0.5 * np.einsum("ij,jk,ik->i", d, np.linalg.inv(c), d) - 0.5 * np.linalg.slogdet(2 * np.pi * c)[1]
+    r = np.exp(lf - lq)
+    assert abs(r.mean() - 1.0) < 4 * r.std(ddof=1) / np.sqrt(len(r)) + 0.01
+
+
+def test_to_z_carries_the_density_and_divides_the_auxiliary_coordinates():
+    """φ from a known Gaussian in all seven coordinates, carried to z = (log ν_c, log n, log Q, s), the amplitude and
+    the band ratios divided out: a normalized density in z, narrower than the draws, integrates to one; and z agrees
+    with the parameter space's own map."""
+    from gaia_asteroseismology.amortized.importance_terms import z_of_theta
+    from gaia_asteroseismology.amortized.parameters import TEMPLATE
+    space = ParameterSpace.from_prior(TEMPLATE)
+    rng = np.random.default_rng(0)
+    d = space.dim
+    mean = rng.normal(0, 0.2, d)
+    a = rng.normal(0, 0.1, (d, d))
+    cov = 0.05 * np.eye(d) + a @ a.T
+    phi = rng.multivariate_normal(mean, cov, 200_000)
+    diff = phi - mean
+    log_q = -0.5 * np.einsum("ij,jk,ik->i", diff, np.linalg.inv(cov), diff) - 0.5 * np.linalg.slogdet(2 * np.pi * cov)[1]
+    z, log_qz = gf.to_z(space, phi, log_q)
+    th = space.inverse(jnp.asarray(phi[:5]))
+    z_ref = z_of_theta(*(np.asarray(th[n]) for n in ("frequency", "linewidth", "shape", "dnu_factor")))
+    assert np.allclose(z[:5], z_ref, atol=1e-6)
+    m_z, c_z = np.median(z, axis=0), np.cov(z, rowvar=False) * 0.25
+    dz = z - m_z
+    lf = -0.5 * np.einsum("ij,jk,ik->i", dz, np.linalg.inv(c_z), dz) - 0.5 * np.linalg.slogdet(2 * np.pi * c_z)[1]
+    r = np.exp(lf - log_qz)
+    assert abs(r.mean() - 1.0) < 4 * r.std(ddof=1) / np.sqrt(len(r)) + 0.01
+
+
+def test_the_stochastic_route_s_path_weights_are_unbiased():
+    """A53's C4: the reverse SDE's paths weighted on the path-space target estimate a known log Z (the network's own
+    normalized Gaussian: log Z = 0) within their error, with and without Langevin corrector steps."""
+    head = gf.mixture_score([1.0], [[0.3, -0.2]], [[[0.16, 0.05], [0.05, 0.09]]], SDE, CFG.parameters)
+    for corrector in (0, 2):
+        x, lq = gf.sample_sde_with_weights(head, None, gf.NoGuidance(), jax.random.PRNGKey(0), 4096, 256, corrector)
+        lt = np.asarray(jax.vmap(lambda y: head.log_pt(y, SDE.epsilon))(x))
+        lw = lt - np.asarray(lq)
+        w = np.exp(lw - lw.max())
+        est = lw.max() + np.log(w.mean())
+        se = w.std(ddof=1) / np.sqrt(len(w)) / w.mean()
+        assert abs(est) < 4 * se + 0.02
+
+
+def test_twisted_smc_estimates_the_tilted_normalizing_constant(bimodal):
+    """A53's B1 without the likelihood: twisted SMC on the stand-in network's chain (exact score), the Tweedie twist,
+    estimates log Z of the tilted mixture within its spread over repeated runs, its weighted particles of the target's
+    width; and with no twist (plain SMC) too, more noisily."""
+    def log_tilt(x):
+        return pg.log_ratio(x[0], x[1], pg._coordinates(SPACE)[2], bimodal.pop_mean, bimodal.pop_cov)
+    for form in ("tmpd", "none"):
+        g = gf.guidance(form, SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov)
+        zs = [float(gf.smc(bimodal.head, None, g, log_tilt, jax.random.PRNGKey(10 + r), 512, 128)[2]) for r in range(6)]
+        assert abs(np.mean(zs) - bimodal.log_z) < 4 * np.std(zs, ddof=1) / np.sqrt(len(zs)) + 0.03
+    x, lw, _, _, _ = gf.smc(bimodal.head, None, gf.guidance("tmpd", SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov),
+                         log_tilt, jax.random.PRNGKey(0), 1024, 128)
+    w = np.exp(np.asarray(lw))
+    assert np.all(np.linalg.norm(np.asarray(x)[w > 1e-6] - bimodal.modes[1], axis=1) < 0.3)
+
+
+@pytest.mark.slow
+def test_smc_with_the_likelihood_corrects_a_wrong_network(bimodal):
+    """A53's S2–S4: the network's modes shifted and widened, the exact L π (the true mixture) as the oracle. With the
+    path-space remainder (S2), the network's error in the twist at checkpoints (S3′) and Metropolis–Hastings moves there
+    (S4), the mean of Ẑ/Z over repeated runs is one within its error; S3′ and S4 are more precise than S2."""
+    truth = bimodal.head
+    wrong = Mixture(truth.w, truth.m + 0.3, truth.s * 1.5**2, SDE, CFG)
+    coords = pg._coordinates(SPACE)[2]
+
+    def log_tilt(x):
+        return pg.log_ratio(x[0], x[1], coords, bimodal.pop_mean, bimodal.pop_cov)
+
+    def log_lpi(x):
+        return truth.log_pt(x, SDE.epsilon)
+    g = gf.guidance("tmpd", SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov)
+    lv, bt = gf.checkpoints(128, 8, 0.3, SDE)
+    spread = {}
+    for name, kw in (("S2", {}), ("S3", dict(log_net=wrong.log_pt, levels=lv, betas=bt)),
+                     ("S4", dict(log_net=wrong.log_pt, levels=lv, betas=bt, mh_moves=2))):
+        d = np.array([float(gf.smc(wrong, None, g, log_tilt, jax.random.PRNGKey(700 + r), 1024, 128, log_lpi=log_lpi,
+                                   **kw)[2]) for r in range(40)]) - bimodal.log_z
+        ratio = np.exp(d)
+        spread[name] = d.std(ddof=1)
+        if name != "S2":                     # S2's Ẑ is too heavy-tailed for a mean over 40 runs
+            assert abs(ratio.mean() - 1) < 3 * ratio.std(ddof=1) / np.sqrt(len(d)) + 0.02
+    assert spread["S3"] < spread["S2"] and spread["S4"] < spread["S3"]
+
+
+def test_a_fitted_mixture_and_its_draws():
+    """``fit_mixture`` recovers two well-separated Gaussians from their draws; ``mixture_sample``'s log densities are
+    the mixture's own."""
+    truth = Mixture(jnp.array([0.6, 0.4]), jnp.array([[-1.0, 0.0], [1.0, 0.5]]),
+                    jnp.stack([jnp.diag(jnp.array([0.04, 0.09]))] * 2), SDE, CFG)
+    x, lq = gf.mixture_sample(truth, jax.random.PRNGKey(0), 4000)
+    assert np.allclose(np.asarray(lq), np.asarray(jax.vmap(lambda y: truth.log_pt(y, SDE.epsilon))(x)), atol=1e-4)
+    fit = gf.fit_mixture(x, SDE, CFG.parameters, n_components=2)
+    order = np.argsort(np.asarray(fit.m)[:, 0])
+    assert np.allclose(np.asarray(fit.m)[order], np.asarray(truth.m), atol=0.05)
+    assert np.allclose(np.asarray(fit.w)[order], [0.6, 0.4], atol=0.03)
+
+
+def test_tempering_from_a_reference_estimates_log_z():
+    """``tempered_smc`` from a broad Gaussian reference to a two-mode target (Z = 2 exactly): log Ẑ within its spread,
+    and the weighted particles share the modes as the target does."""
+    target = Mixture(jnp.array([0.7, 0.3]), jnp.array([[-0.6, 0.4], [0.3, -0.2]]),
+                     jnp.stack([jnp.diag(jnp.array([0.05**2, 0.08**2]))] * 2), SDE, CFG)
+    ref = Mixture(jnp.array([1.0]), jnp.array([[0.0, 0.0]]), jnp.array([0.5 * jnp.eye(2)]), SDE, CFG)
+
+    def log_target(x):
+        return target.log_pt(x, SDE.epsilon) + jnp.log(2.0)
+
+    def log_ref(x):
+        return ref.log_pt(x, SDE.epsilon)
+    zs, share = [], []
+    for r in range(6):
+        x0, lq0 = gf.mixture_sample(ref, jax.random.PRNGKey(r), 1024)
+        x, lw, lz, _, _ = gf.tempered_smc(x0, lq0, log_target, log_ref, jax.random.PRNGKey(10 + r))
+        zs.append(lz)
+        share.append(float(np.exp(np.asarray(lw)) @ (np.asarray(x)[:, 0] > -0.15)))
+    assert abs(np.mean(zs) - np.log(2.0)) < 4 * np.std(zs, ddof=1) / np.sqrt(len(zs)) + 0.03
+    assert abs(np.mean(share) - 0.3) < 0.06
+
+
+@pytest.mark.slow
+def test_smc_stays_exact_with_a_fitted_density_and_jacobian_free_high_noise_guidance(bimodal):
+    """S4 with ``log_net`` a mixture fitted to the network's draws instead of its density, and with the convolved
+    guidance (no score Jacobian) above σ = 0.3: Ẑ/Z one within its error on a wrong network."""
+    truth = bimodal.head
+    wrong = Mixture(truth.w, truth.m + 0.3, truth.s * 1.5**2, SDE, CFG)
+    coords = pg._coordinates(SPACE)[2]
+
+    def log_tilt(x):
+        return pg.log_ratio(x[0], x[1], coords, bimodal.pop_mean, bimodal.pop_cov)
+
+    def log_lpi(x):
+        return truth.log_pt(x, SDE.epsilon)
+    un, _ = gf.sample_with_density(wrong, None, gf.NoGuidance(), jax.random.PRNGKey(3), 2048, 32)
+    fit = gf.fit_mixture(un, SDE, CFG.parameters, n_components=3, inflate=1.2)
+    g = gf.guidance("tmpd", SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov)
+    gh = gf.guidance("noised", SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov)
+    lv, bt = gf.checkpoints(128, 8, 0.3, SDE)
+    for kw in ({}, dict(guide_high=gh, sigma_switch=0.3)):
+        d = np.array([float(gf.smc(wrong, None, g, log_tilt, jax.random.PRNGKey(700 + r), 1024, 128, log_lpi=log_lpi,
+                                   log_net=fit.log_pt, levels=lv, betas=bt, mh_moves=2, **kw)[2])
+                      for r in range(40)]) - bimodal.log_z
+        ratio = np.exp(d)
+        assert abs(ratio.mean() - 1) < 3 * ratio.std(ddof=1) / np.sqrt(len(d)) + 0.02
+
+
+def test_tempered_weights_keep_a_fitted_reference_from_collapsing():
+    """Weights dominated by one draw fit a point; with ``min_ess`` the weights are tempered until a tenth of the draws
+    count, and the fit keeps a width of the draws' order."""
+    x = np.asarray(jax.random.normal(jax.random.PRNGKey(0), (2000, 2)))
+    lw = 30.0 * x[:, 0]                                      # one draw carries almost all the weight
+    raw = gf.fit_mixture(x, SDE, CFG.parameters, log_w=lw, n_components=1)
+    safe = gf.fit_mixture(x, SDE, CFG.parameters, log_w=lw, n_components=1, min_ess=0.1)
+    assert np.sqrt(np.asarray(raw.s)[0, 0, 0]) < 0.01
+    assert np.sqrt(np.asarray(safe.s)[0, 0, 0]) > 0.1
+
+
+def test_independence_moves_balance_two_modes_the_random_walk_cannot():
+    """Tempering a two-mode target from a reference covering both: with independence moves from the reference the
+    particles' share of the light mode matches the target's (0.3) and log Ẑ is right."""
+    target = Mixture(jnp.array([0.7, 0.3]), jnp.array([[-1.0, 0.0], [1.0, 0.0]]),
+                     jnp.stack([0.01 * jnp.eye(2)] * 2), SDE, CFG)
+    ref = Mixture(jnp.array([0.5, 0.5]), jnp.array([[-1.0, 0.0], [1.0, 0.0]]), jnp.stack([0.04 * jnp.eye(2)] * 2),
+                  SDE, CFG)
+
+    def log_ref(x):
+        return ref.log_pt(x, SDE.epsilon)
+    zs, share = [], []
+    for r in range(4):
+        x0, lq0 = gf.mixture_sample(ref, jax.random.PRNGKey(r), 1024)
+        x, lw, lz, _, _ = gf.tempered_smc(x0, lq0, lambda y: target.log_pt(y, SDE.epsilon), log_ref,
+                                          jax.random.PRNGKey(10 + r), mh_moves=2, independent_moves=5,
+                                          sample_ref=lambda k, m: gf.mixture_sample(ref, k, m)[0])
+        zs.append(lz)
+        share.append(float(np.exp(np.asarray(lw)) @ (np.asarray(x)[:, 0] > 0)))
+    assert abs(np.mean(zs)) < 0.05
+    assert abs(np.mean(share) - 0.3) < 0.05

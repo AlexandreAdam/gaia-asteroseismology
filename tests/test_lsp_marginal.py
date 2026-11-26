@@ -151,3 +151,32 @@ def test_points_outside_the_prior_box_are_never_evaluated():
     assert np.isfinite(m.log_z_ref) and np.any(~np.isfinite(m.log_weights))      # some draws fell outside
     shifts, below = lm.separability(ev, m, [(1.01, 0.5), (0.99, 0.5)], prior)
     assert np.all(np.isfinite(shifts)) and np.all(np.isfinite(below)) and ev.seen_outside == 0
+
+
+def a_faint_star(lsp_amplitude=0.0, seed=3, n=90):
+    """An oscillation a third of the noise: the bands' scores lie within a few nats, as for study 65's faint stars."""
+    rng = np.random.default_rng(seed)
+    t = np.sort(rng.uniform(0, 2000, n))
+    y = 0.001 * np.sin(2 * np.pi * 0.05 * t + 1.0) + lsp_amplitude * np.sin(2 * np.pi * t / 800 + 0.4)
+    return StarData(t=t, band=np.zeros(n, int), y=y + 0.003 * rng.normal(size=n), sigma=np.full(n, 0.003))
+
+
+@pytest.mark.slow
+def test_near_tied_bands_with_the_same_lsp_merge_into_one_reference():
+    """T1.13 (f)'s merge (study 65: three references, three identical grids, where no LSP is detected): a faint star's
+    near-tied bands merge into one reference, without an LSP and with one (the LSP still found); without the merge
+    several are kept."""
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    x_range = (-2.5, -0.5)
+    found = {}
+    for name, amplitude in (("none", 0.0), ("lsp", 0.02)):
+        star = a_faint_star(lsp_amplitude=amplitude)
+        g0 = ag.refine(ge.CellEvaluator(star, PRIORS, chunk=512), x_range, ss.U_RANGE, max_cells=150)
+        for merge in (0.0, ss.LSP_MERGE):
+            refs, _, _ = ss.lsp_references(star, PRIORS, g0, x_range, bands=4, tie=5.0, screen_points=32, n_points=32,
+                                           chunk=512, merge=merge)
+            found[name, merge] = (len(refs), float(refs[0].phi_bar[0]))
+    assert found["none", ss.LSP_MERGE][0] == 1 < found["none", 0.0][0]
+    assert found["lsp", ss.LSP_MERGE][0] == 1 < found["lsp", 0.0][0]
+    assert found["lsp", ss.LSP_MERGE][1] > 10 * found["none", ss.LSP_MERGE][1]     # the LSP found, ~30× the absent one

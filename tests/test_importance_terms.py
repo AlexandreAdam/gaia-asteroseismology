@@ -108,3 +108,57 @@ def test_the_population_informed_proposal_is_exact_and_more_efficient_where_the_
              + multivariate_normal(mu[1], 0.2**2 + su**2).logpdf(mu[1]))
     assert abs(pop.terms[0] - exact) < 4 * pop.se[0] + 1e-3
     assert pop.se[0] < plain.se[0] / 3
+
+
+def test_the_population_weighted_ess_is_one_over_se_squared_plus_one_over_k():
+    """ESS_Λ, the weights times p_Λ (Talbot & Golomb 2023; A51), equals 1/(se² + 1/K), and a narrow population leaves
+    far fewer effective draws than the interim ESS counts."""
+    from gaia_asteroseismology.amortized import importance_terms as it
+
+    class Flat:
+        def likelihoods(self, theta):
+            return np.zeros(len(theta)), None, None
+    box = it.Box.of((-2.0, -1.0), (0.2, 1.2), (1.0, 100.0))
+    dens = [lambda x, u, c=c: -0.5 * ((x - c) / 0.05) ** 2 for c in (-1.5, -1.3)]
+    r = it.estimate(Flat(), it.Uniform(box), box, 4000, dens, np.random.default_rng(0))
+    assert np.allclose(r.ess_population, 1 / (r.se**2 + 1 / 4000), rtol=1e-3)     # se: the variance over K − 1
+    assert np.all(r.ess_population < r.ess / 4)
+
+
+def test_tempering_from_seed_draws_recovers_the_terms():
+    """``tempered_terms`` with a stand-in evaluator whose likelihood is a Gaussian in z (well inside the box): the
+    pilot's term and a shifted density's are exact in closed form, N(m_xu; μ, C_xu + S) / (box width in q and s); the
+    seed draws (a Gaussian off by several widths in x, as a missed network) are corrected."""
+    from gaia_asteroseismology.star_inference.star_stage import U_RANGE
+    box = it.Box.of((-3.0, np.log10(0.5)), U_RANGE, (2.0, 200.0))
+    m = np.array([-1.3, 0.75, 1.3, 0.5])
+    c = np.diag([0.03, 0.05, 0.1, 0.1]) ** 2
+
+    class Stand:
+        def likelihoods(self, theta):
+            z = it.z_of_theta(theta[:, 0], theta[:, 1], theta[:, 2], theta[:, 3])
+            d = z - m
+            return (-0.5 * np.einsum("ij,jk,ik->i", d, np.linalg.inv(c), d)
+                    - 0.5 * np.linalg.slogdet(2 * np.pi * c)[1],)
+
+    def gauss2(mu, s):
+        return lambda x, u: (-0.5 * (((x - mu[0]) / s[0]) ** 2 + ((u - mu[1]) / s[1]) ** 2)
+                             - np.log(2 * np.pi * s[0] * s[1]))
+    pilot_mu, s = np.array([-1.28, 0.74]), np.array([0.05, 0.05])
+    shifted = np.array([-1.33, 0.78])
+    log_w = -np.log((box.hi[2] - box.lo[2]) * (box.hi[3] - box.lo[3]))
+
+    def exact(mu):
+        v = c[:2, :2] + np.diag(s**2)
+        d = m[:2] - mu
+        return log_w - 0.5 * d @ np.linalg.inv(v) @ d - 0.5 * np.linalg.slogdet(2 * np.pi * v)[1]
+    rng = np.random.default_rng(0)
+    seed_mean = m + np.array([0.3, 0.0, 0.0, 0.0])                       # ten widths off in x
+    zs = rng.multivariate_normal(seed_mean, 4 * c, 1024)
+    lq = -0.5 * np.einsum("ij,jk,ik->i", zs - seed_mean, np.linalg.inv(4 * c), zs - seed_mean) \
+        - 0.5 * np.linalg.slogdet(2 * np.pi * 4 * c)[1]
+    out = [it.tempered_terms(Stand(), zs, lq, box, [gauss2(pilot_mu, s), gauss2(shifted, s)], gauss2(pilot_mu, s),
+                             np.random.default_rng(r), n=512, rw_moves=10, independent_moves=5) for r in range(4)]
+    terms = np.array([o.terms for o in out])
+    for j, mu in enumerate((pilot_mu, shifted)):
+        assert abs(terms[:, j].mean() - exact(mu)) < 4 * terms[:, j].std(ddof=1) / 2 + 0.05

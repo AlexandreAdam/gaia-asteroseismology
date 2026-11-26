@@ -1,0 +1,177 @@
+"""The gold sample's reference: a star's terms in the population fit by nested sampling, independent of the grid and of
+the network (study 70; lab notebook A54, "The gold sample").
+
+The term is the integral every arm estimates (``importance_terms``: the grid's pointwise likelihood, the amplitude by
+Laplace, uniform in q and s over the box),
+
+    I(Λ) = ∫ L(z) π(q, s) p_Λ(x, u) dz,      z = (x, u, q, s) = (log₁₀ ν_c, log₁₀ n, log₁₀ Q, s).
+
+**One run for every density.** Nested sampling integrates L against a prior; here the prior is
+
+    P(z) = π(q, s) p_env(x, u) / C,      p_env = (1 − α) (1/M) Σ_Λ p_Λ + α U_box(x, u),      C = ∫_box p_env,
+
+the M population densities' mixture with a share α of the box's uniform (so that the run also covers what the
+densities miss, and later studies can reweight to other densities). Nested slice sampling (Yallup, Kroupa & Handley
+2026, arXiv:2601.23252; ``blackjax.nss``) gives Z_env = ∫ L P dz and the dead points z_i with posterior weights W_i;
+then for each density
+
+    I(Λ) = C Z_env Σ_i W_i p_Λ(x_i, u_i) / p_env(x_i, u_i),
+
+the ratio bounded by M/(1 − α), so every density is estimated as well as the posterior is sampled. Z_env's own error
+is common to all M densities and cancels in their differences, the gradients the population fit uses.
+
+**Its error.** Within a run, the simulated shrinkage of the prior volume (``shapes`` realizations,
+``blackjax.ns.utils.log_weights``) gives each term's spread; independent runs (``gold-reference --runs``) add the
+inner sampler's own noise, which the shrinkage does not see. The settings were checked on a four-dimensional Gaussian
+with a known evidence: 1000 live points, half deleted per step, 20 inner slice steps, unbiased within ≈ 0.1 nat.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``z``               z           (log₁₀ ν_c, log₁₀ n, log₁₀ Q, s), (K, 4)
+``alpha``           α           the box's share of the prior's (x, u) density
+``log_c``           log C       the prior's mass inside the box, (x, u)
+``log_z_env``       log Z_env   the evidence under the envelope prior
+``terms``           log I(Λ)    the star's term for each population density
+``terms_sd``        —           their spread over the simulated volume shrinkages [nat]
+``n_live``          —           live points
+``inner_steps``     —           slice steps per replaced point
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A54, "The gold sample".
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from ..stars.solar_like import large_separation
+from .importance_terms import Box
+
+
+@dataclass(frozen=True)
+class NestedTerms:
+    terms: np.ndarray
+    terms_sd: np.ndarray
+    log_z_env: float
+    log_z_env_sd: float
+    log_c: float
+    z: np.ndarray
+    log_l: np.ndarray
+    log_w: np.ndarray
+    n_evaluations: int
+    iterations: int
+    converged: bool
+    ess: float
+    seconds: float
+
+
+def theta_of_z_jax(z):
+    """(ν_c, Γ, s, c) from one z, traceable (``importance_terms.theta_of_z``'s map)."""
+    nu_c = 10.0 ** z[0]
+    c = nu_c / 10.0 ** z[1] / large_separation(nu_c)
+    return jnp.stack([nu_c, nu_c / 10.0 ** z[2], z[3], c])
+
+
+def envelope(box: Box, centres, widths, alpha: float, densities, rng, n_mass: int = 200_000):
+    """The envelope prior's pieces: log p_env(x, u) (traceable), a sampler of P restricted to the box, and log C.
+    ``centres`` (M, 2): each density's mean in (x, d), d = x − u = log₁₀ Δν; ``widths`` (2,): its widths; ``densities``:
+    the M log p_Λ(x, u), as ``grid_refinement.population_densities`` makes them."""
+    centres, widths = np.asarray(centres, float), np.asarray(widths, float)
+    m = len(centres)
+    area = (box.hi[0] - box.lo[0]) * (box.hi[1] - box.lo[1])
+
+    def inside_xu(x, u):
+        return (x >= box.lo[0]) & (x <= box.hi[0]) & (u >= box.lo[1]) & (u <= box.hi[1])
+    mass = []
+    for c in centres:
+        x = c[0] + widths[0] * rng.standard_normal(n_mass)
+        u = x - (c[1] + widths[1] * rng.standard_normal(n_mass))
+        mass.append(np.mean(inside_xu(x, u)))
+    log_c = float(np.log((1 - alpha) * np.mean(mass) + alpha))
+
+    def log_env(x, u):
+        parts = jnp.stack([dens(x, u) for dens in densities])
+        mix = jax.scipy.special.logsumexp(parts) + jnp.log((1 - alpha) / m)
+        return jnp.logaddexp(mix, jnp.log(alpha / area))
+
+    def sample(n):
+        out = []
+        while sum(len(o) for o in out) < n:
+            k = 4 * n
+            comp = rng.integers(0, m, k)
+            x = centres[comp, 0] + widths[0] * rng.standard_normal(k)
+            u = x - (centres[comp, 1] + widths[1] * rng.standard_normal(k))
+            flat = rng.random(k) < alpha
+            x = np.where(flat, box.lo[0] + (box.hi[0] - box.lo[0]) * rng.random(k), x)
+            u = np.where(flat, box.lo[1] + (box.hi[1] - box.lo[1]) * rng.random(k), u)
+            q = box.lo[2] + (box.hi[2] - box.lo[2]) * rng.random(k)
+            s = box.lo[3] + (box.hi[3] - box.lo[3]) * rng.random(k)
+            z = np.stack([x, u, q, s], axis=1)
+            out.append(z[box.inside(z)])
+        return np.concatenate(out)[:n]
+    return log_env, sample, log_c
+
+
+def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_live: int = 1000, delete: float = 0.5,
+                 inner_steps: int = 20, alpha: float = 0.1, dlogz: float = float(np.log(1e-3)),
+                 max_iterations: int = 5000, shapes: int = 100) -> NestedTerms:
+    """One nested-sampling run of a star (module docstring): ``evaluator`` a ``CellEvaluator`` (its pointwise
+    likelihood), ``densities`` the M population densities log p_Λ(x, u) (traceable), ``centres`` and ``widths`` their
+    Gaussians' parameters in (x, d); stops when the live points could add less than e^``dlogz`` of Z (``converged``)
+    or after ``max_iterations``."""
+    import blackjax
+    from blackjax.ns.utils import finalise, log_weights
+    t0 = time.time()
+    log_env, sample, log_c = envelope(box, centres, widths, alpha, densities, rng)
+    lo, hi = jnp.asarray(box.lo), jnp.asarray(box.hi)
+    log_qs = -float(np.log((box.hi[2] - box.lo[2]) * (box.hi[3] - box.lo[3])))
+    point = evaluator.point_function()
+
+    def inside(z):
+        return jnp.all((z >= lo) & (z <= hi))
+
+    def logprior(z):
+        return jnp.where(inside(z), log_qs + log_env(z[0], z[1]) - log_c, -jnp.inf)
+
+    def loglik(z):
+        ll = point(theta_of_z_jax(jnp.where(inside(z), z, 0.5 * (lo + hi))))
+        return jnp.where(inside(z) & jnp.isfinite(ll), ll, -jnp.inf)
+    algo = blackjax.nss(logprior, loglik, num_inner_steps=inner_steps, num_delete=max(1, int(n_live * delete)))
+    state = algo.init(jnp.asarray(sample(n_live)))           # the default float, as lo and hi
+    step = jax.jit(algo.step)
+    dead, calls, iterations, converged = [], n_live, 0, False
+    while iterations < max_iterations:
+        iterations += 1
+        key, k = jax.random.split(key)
+        state, info = step(k, state)
+        dead.append(info)
+        ui = info.update_info
+        calls += int(jnp.sum(ui.num_expansions) + jnp.sum(ui.num_shrink) + ui.num_shrink.size)
+        if float(state.integrator.logZ_live - state.integrator.logZ) < dlogz:
+            converged = True
+            break
+    fin = finalise(state, dead, update_info=False)
+    z = np.asarray(fin.particles.position, float)
+    log_l = np.asarray(fin.particles.loglikelihood, float)
+    key, k = jax.random.split(key)
+    lw = np.asarray(log_weights(k, fin, shape=shapes), float)                 # (N, shapes): log dX + log L
+    log_z = jax.scipy.special.logsumexp(lw, axis=0)
+    log_w_post = lw - np.asarray(log_z)[None]                                 # posterior log weights, per realization
+    env = np.asarray(jax.vmap(log_env)(jnp.asarray(z[:, 0]), jnp.asarray(z[:, 1])), float)
+    terms = []
+    for dens in densities:                                                    # in logs: far densities underflow
+        log_r = np.asarray(dens(z[:, 0], z[:, 1]), float) - env
+        terms.append(log_c + np.asarray(log_z) + np.logaddexp.reduce(log_w_post + log_r[:, None], axis=0))
+    terms = np.array(terms)                                                   # (M, shapes)
+    w_mean = np.exp(log_w_post).mean(axis=1)
+    ess = float(w_mean.sum() ** 2 / np.sum(w_mean**2))
+    return NestedTerms(terms.mean(axis=1), terms.std(axis=1), float(np.mean(log_z)), float(np.std(log_z)), log_c,
+                       z.astype(np.float32), log_l.astype(np.float32), np.log(w_mean + 1e-300).astype(np.float32),
+                       calls, iterations, converged, ess, time.time() - t0)

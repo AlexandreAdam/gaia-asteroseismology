@@ -16,7 +16,12 @@ Cauchy with a width floor of 0.1, A37), are integrated over the nested template 
    best cell). So the coarse template-only pass's best cell in each of ``lsp_bands`` bands of x is a candidate, each
    screened with a small LSP integral, ∫ L(ĉ, φ) p(φ) dφ; the best becomes a reference, and so does every other within
    ``lsp_tie`` nats of it (at most ``MAX_REFERENCES``): a star whose slow oscillation and LSP the data cannot tell apart
-   (the two explanations equally likely, study 56's star 37) keeps both. Each reference takes the full LSP integral and
+   (the two explanations equally likely, study 56's star 37) keeps both. But a near-tied band whose LSP is the best's
+   own adds nothing: where no LSP is detected, every band's LSP is negligible and the eight scores lie within a nat or two,
+   so three identical grids would be run (study 65: 37 of 45 fits, 35 A100-minutes a star). So a candidate is
+   **merged** into a kept reference when their LSPs are indistinguishable: each's screened posterior mean φ̄ evaluated at
+   the other's cell, both ways, |log L(c_k, φ̄_j) − log L(c_k, φ̄_k)| and |log L(c_j, φ̄_k) − log L(c_j, φ̄_j)| both under
+   ``lsp_merge`` nats (``LSP_MERGE``). Each reference takes the full LSP integral and
    its own grid, refined with its φ̄; each cell is then given to the nearest reference in x and carries that
    reference's log K, so that the star's cells are a piecewise separable approximation, each piece valid near its own
    reference. ``lsp_bands`` = 1 is the earlier single reference.
@@ -60,6 +65,7 @@ U_RANGE = (float(np.log10(1.2)), float(np.log10(15.0)))         # n from 1.2 to 
 GRID_DEFAULTS = {"settle_tol": 0.01, "settle_rounds": 2}        # study 55's settled rule
 COARSE_CELLS = 2000                                             # the LSP's reference pass
 MAX_REFERENCES = 3
+LSP_MERGE = 1.0                                                 # nats: references with indistinguishable LSPs merged
 N_U_PROFILE = 10                                                # adaptive_grid.N_U
 OUTLIER_FLOOR, OUTLIER_DOF = 0.1, 1.0                           # the likelihood's outlier component (A37)
 MIN_ROWS = 20
@@ -108,27 +114,45 @@ def summaries(cells: dict) -> dict:
 
 
 def lsp_references(star, priors, g0, x_range=X_RANGE, bands: int = 8, tie: float = 5.0, screen_points: int = 96,
-                   n_points: int = 256, chunk: int = 16384):
+                   n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE):
     """The LSP integrals at the references (module docstring, step 2): the best cell of the template-only pass ``g0`` in
     each of ``bands`` bands of x, screened with ``screen_points`` points; the best and those within ``tie`` nats of it
-    take ``n_points``. Returns the marginals (best first), their evaluator and the screened candidates (x, log ∫ L p)."""
+    take ``n_points``, except a candidate whose LSP is indistinguishable from a kept reference's (within ``merge`` nats
+    both ways; ``merge`` = 0 keeps every candidate in the tie). Returns the marginals (best first), their evaluator and
+    the screened candidates (x, log ∫ L p, kept)."""
     from . import lsp_marginal as lm
     from .grid_evaluator import CellEvaluator
     ev_l = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
     xc, uc = (g0.x_lo + g0.x_hi) / 2, (g0.u_lo + g0.u_hi) / 2
     order = np.argsort(g0.log_mass)[::-1]
     if bands <= 1:
-        picks, scores = [int(order[0])], [0.0]
+        picks, screens = [int(order[0])], [None]
+        scores = [0.0]
     else:
         edges = np.linspace(x_range[0], x_range[1], bands + 1)
         picks = [int(order[(xc[order] >= lo) & (xc[order] < hi)][0]) for lo, hi in zip(edges[:-1], edges[1:], strict=True)
                  if np.any((xc[order] >= lo) & (xc[order] < hi))]
-        scores = [lm.marginal(ev_l, (xc[i], uc[i]), n_prior=screen_points // 2, n_mode=screen_points // 2).log_z_ref
-                  for i in picks]
+        screens = [lm.marginal(ev_l, (xc[i], uc[i]), n_prior=screen_points // 2, n_mode=screen_points // 2) for i in picks]
+        scores = [m.log_z_ref for m in screens]
     best = float(np.max(scores))
-    kept = [i for _, i in sorted(zip(scores, picks, strict=True), reverse=True) if _ >= best - tie][:MAX_REFERENCES]
-    refs = [lm.marginal(ev_l, (xc[i], uc[i]), n_prior=n_points // 2, n_mode=n_points // 2) for i in kept]
-    return refs, ev_l, [(float(xc[i]), float(z)) for i, z in zip(picks, scores, strict=True)]
+    tied = [j for j in np.argsort(scores)[::-1] if scores[j] >= best - tie]
+    kept = [tied[0]]
+    for j in tied[1:]:
+        if len(kept) == MAX_REFERENCES:
+            break
+        if merge <= 0 or all(_distinguishable(ev_l, (xc[picks[j]], uc[picks[j]]), screens[j].phi_bar,
+                                               (xc[picks[k]], uc[picks[k]]), screens[k].phi_bar, merge) for k in kept):
+            kept.append(j)
+    refs = [lm.marginal(ev_l, (xc[picks[j]], uc[picks[j]]), n_prior=n_points // 2, n_mode=n_points // 2) for j in kept]
+    return refs, ev_l, [(float(xc[i]), float(z), j in kept) for j, (i, z) in enumerate(zip(picks, scores, strict=True))]
+
+
+def _distinguishable(ev_l, cell_j, phi_j, cell_k, phi_k, merge: float) -> bool:
+    """Whether two references' LSPs differ (module docstring): each LSP at the other's cell, both ways."""
+    both = np.vstack([phi_j, phi_k])
+    at_k = ev_l.at_lsp(cell_k[0], cell_k[1], both)
+    at_j = ev_l.at_lsp(cell_j[0], cell_j[1], both)
+    return bool(abs(at_k[0] - at_k[1]) >= merge or abs(at_j[0] - at_j[1]) >= merge)
 
 
 def _cells_of(g, idx, log_k: float) -> dict:
@@ -138,14 +162,15 @@ def _cells_of(g, idx, log_k: float) -> dict:
 
 
 def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, bands: int = 8, tie: float = 5.0,
-             n_points: int = 256, chunk: int = 16384) -> dict:
+             n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE) -> dict:
     """The star's grid with its LSP (module docstring, step 2): one grid per reference, each cell kept by the nearest
     reference in x with that reference's log K. Returns the cells, the references' marginals and grids, the
     candidates, and the LSP's points and weights (each reference's posterior, weighted by its share of the evidence)."""
     from . import adaptive_grid as ag
     from .grid_evaluator import CellEvaluator
     u_range = U_RANGE if u_range is None else u_range
-    refs, ev_l, candidates = lsp_references(star, priors, g0, x_range, bands, tie, n_points=n_points, chunk=chunk)
+    refs, ev_l, candidates = lsp_references(star, priors, g0, x_range, bands, tie, n_points=n_points, chunk=chunk,
+                                            merge=merge)
     grids = [ag.refine(CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), x_range, u_range, **refine_kw)
              for m in refs]
     centres = np.array([m.cell[0] for m in refs])
@@ -173,7 +198,7 @@ def star_grid(cells: dict, u_edges):
 
 
 def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: bool = True, lsp_points: int = 256,
-            lsp_bands: int = 8, lsp_tie: float = 5.0,
+            lsp_bands: int = 8, lsp_tie: float = 5.0, lsp_merge: float = LSP_MERGE,
             max_cells: int = 20_000, max_seconds: float | None = None, chunk: int = 16384, log=None) -> StarResult:
     """One star's stored likelihood (module docstring). ``star``: a ``StarData`` with its instrument applied."""
     from . import adaptive_grid as ag
@@ -193,7 +218,8 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
     if lsp:
         g0 = ag.refine(CellEvaluator(star, priors, chunk=chunk), X_RANGE, U_RANGE, max_cells=COARSE_CELLS,
                        max_seconds=max_seconds, **common)
-        res = lsp_grid(star, priors, g0, kw, bands=lsp_bands, tie=lsp_tie, n_points=lsp_points, chunk=chunk)
+        res = lsp_grid(star, priors, g0, kw, bands=lsp_bands, tie=lsp_tie, n_points=lsp_points, chunk=chunk,
+                       merge=lsp_merge)
         m, ev_l, g = res["refs"][0], res["evaluator"], res["grids"][0]
         dist = np.hypot((g0.x_lo + g0.x_hi) / 2 - m.cell[0], (g0.u_lo + g0.u_hi) / 2 - m.cell[1])
         top = [((g0.x_lo[i] + g0.x_hi[i]) / 2, (g0.u_lo[i] + g0.u_hi[i]) / 2) for i in np.argsort(dist)[1:6]]

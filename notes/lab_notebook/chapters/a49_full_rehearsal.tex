@@ -127,10 +127,10 @@ construction: draws $z_k$ from a proposal $q$, weighted by the same pointwise li
 \hat I(\Lambda)=\frac1K\sum_k \frac{L(z_k)\,\pi(z_k)}{q(z_k)}\,p_\Lambda(x_k,u_k),
 \]
 unbiased for every population density at once, $\log\hat I$ biased only by about half its relative variance, which the draws
-measure star by star (with the effective sample size and $\hat k$). The proposals: the template head's draws as Gaussian
-kernels (\code{is}); the same kernels tilted by a pilot population density, each kernel times the population's Gaussian
-exactly (\code{pop}; Chapter~\ref{ch:a44_budget}, ``Sampling near the population''); a small grid seeded by the head
-(\code{hybrid}); and, planned (PLAN T1.15 (c$'$), your call: important), the population's drift in the head's sampler itself,
+measure star by star (with the effective sample size and $\hat k$). The methods: NPE-IS, the NPE's (the template head's) draws as Gaussian
+kernels (\code{is}); tilted NPE-IS, the same kernels tilted by a pilot population density, each kernel times the population's Gaussian
+exactly (\code{pop}; Chapter~\ref{ch:a44_budget}, ``Sampling near the population''); NPE-seeded grid IS, a small grid seeded by the NPE
+(\code{hybrid}); and, planned (PLAN T1.15 (c$'$), your call: important), guided NPE-IS, the population as guidance in the NPE's sampler itself,
 $\nabla\log r_{\hat\Lambda}$ with $r=p_{\hat\Lambda}/\pi$, so that the draws follow the population wherever it goes. The interim
 posterior reweighted to a narrow population leaves few effective draws (Essick \& Farr 2022); drawing near the population
 keeps them. If T1.15 chooses importance sampling, it enters the per-star stage as one more method, storing each star's
@@ -261,5 +261,5 @@ On purpose, for the first round; each returns in a later round or is tested apar
 along the luminosity, the mass's dependence on the metallicity; fitted), never flat priors; the metallicity is in from the
 first round (your call), its terms free; its curvature errors are conservative until the latent density is made flexible or the errors are taken from
 replicated fits. The rehearsal's first round recovers the textbook law with the exponents free, metallicity and LSPs in
-(your calls); the next, a law of other exponents and the instrument's own fit. The population's drift in the head's sampler is to be tried (PLAN T1.15
+(your calls); the next, a law of other exponents and the instrument's own fit. Guided NPE-IS is to be tried (PLAN T1.15
 (c$'$)).

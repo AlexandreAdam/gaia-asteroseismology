@@ -117,7 +117,7 @@ def analyse(z, rows, props, shares, f_bar, n_stars: float = 1e6, epsilon: float 
             t = tol[k]["tolerance"]
             res[k] = {"shared": m, "se": se, "bias_over_sigma": epsilon * abs(m) / t,
                       "se_over_sigma": epsilon * se / t, "worst": worst, "tolerance": t,
-                      # A44: the shared part's 2σ upper bound from these stars, the random part at n_stars, the
+                      # A44: the 2σ upper bound on the systematic bias from these stars, the random part at n_stars, the
                       # per-star spread against the tolerance, and the stars a 2σ bound at the tolerance would take
                       "shared_bound_over_sigma": epsilon * (abs(m) + 2 * se) / t,
                       "random_over_sigma": epsilon * sd / (t * np.sqrt(n_stars)), "spread_over_tol": sd / t,
@@ -150,7 +150,7 @@ def fisher_check(z, rows, props):
 
 
 def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f_bar=None):
-    """ba01: per arm, the random part at N = 10⁶ and the shared part's 2σ bound from the 60 stars, against the cost; and
+    """ba01: per arm, the random part at N = 10⁶ and the 2σ bound on the systematic bias from the 60 stars, against the cost; and
     each star's |∂δ/∂b₁| against S/N with the tolerance. ba02: the exact information on the centre against Fisher's.
     Numbers ``mre…``."""
     import json
@@ -196,7 +196,7 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
                        zorder=3)
         a1.axhline(0.1, color="k", lw=1.2)
         a1.text(0.05, 0.1, "budget", va="bottom", fontsize=13)
-        a1.text(0.05, 300, r"open: shared part ($2\sigma$ bound)", fontsize=12)
+        a1.text(0.05, 300, r"open: systematic bias ($2\sigma$ bound)", fontsize=12)
         a1.text(0.05, 0.5, "filled: random part", fontsize=12)
         a1.set_xticks([0, 0.5, 1, 1.5, 2])
         a1.set(yscale="log", xlim=(0, 2), ylim=(0.05, 5000), xlabel=r"A100-hours for $10^6$ stars [$10^5$]",
@@ -206,7 +206,7 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
         arm = "settled" if "settled" in res else arms[0]
         a2.scatter(snr, np.maximum(res[arm]["per_star_b1"], 1e-7), s=28, color=colours[arm])
         a2.axhline(res[arm]["b1"]["tolerance"], color="k", lw=1.2)
-        a2.text(0.0012, res[arm]["b1"]["tolerance"] * 1.4, "tolerance on the shared part", fontsize=12)
+        a2.text(0.0012, res[arm]["b1"]["tolerance"] * 1.4, "tolerance on the systematic bias", fontsize=12)
         a2.set(xscale="log", yscale="log", ylim=(5e-5, 5), xlabel="S/N",
                ylabel=r"Error gradient $|\partial\delta/\partial b_1|$ [nat]", title=f"Each star, {labels[arm]}")
         plain_log(a2)
@@ -254,6 +254,11 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
     lost = [r["reference"]["log_z"] - r["grid"]["log_z"] for r in rows]
     numbers["mreWorstLoss"] = f"{max(lost):.0f}"
     numbers["mreWorstLossCells"] = str(rows[int(np.argmax(lost))]["grid"]["cells"])
+    # the first round does the same work in every arm; the defaults' arm runs first and pays the compilation (A44)
+    first = {arm: np.median([r[arm]["history"][0]["seconds"] for r in rows]) for arm in ("grid", "cap5k", "settled")}
+    numbers["mreFirstRoundFirst"] = f"{first['grid']:.0f}"
+    numbers["mreFirstRoundOther"] = f"{np.median([first['cap5k'], first['settled']]):.0f}"
+    numbers["mreCompileSeconds"] = f"{first['grid'] - np.median([first['cap5k'], first['settled']]):.0f}"
     if write_numbers:
         support.replace_numbers("mre", numbers)
     print(json.dumps(numbers, indent=1))

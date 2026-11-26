@@ -11,6 +11,8 @@
 * ``profile-evidences``, ``profile-summary`` (``profiling``): seconds, compile and memory of the batched step (E2).
 * ``grid-refine``, ``grid-summary`` (``grid_refinement``): the adaptive grid against a reference on simulated T1
   stars (study 45).
+* ``gold-reference``, ``gold-summary`` (``gold_reference``): the gold sample, reference terms by nested sampling
+  (study 70).
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
@@ -85,6 +87,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     diagnostics,
     dust_prior,
     evaluator_benchmark,
+    gold_reference,
     grid_refinement,
     head_probe,
     infrared,

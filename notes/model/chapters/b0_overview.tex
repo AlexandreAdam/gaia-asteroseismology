@@ -105,7 +105,8 @@ parameters. At the population level, a misspecified star mostly shifts the class
 The joint distribution \eqref{eq:joint} is run in two ways. \textbf{The amortized pipeline} (Part~II,
 Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}), T1's, trains networks once on draws from the model: a star
 encoder and an energy-based diffusion model give each star's posterior under a broad training prior in a fraction of a
-second; the exact likelihood (Chapter~\ref{ch:b4_likelihood}) checks it by importance sampling and corrects or replaces it
+second (neural posterior estimation, NPE); the exact likelihood (Chapter~\ref{ch:b4_likelihood}) checks it by importance
+sampling (NPE-IS) and corrects or replaces it
 where it is not accurate enough, and corrects the population fit on a random subsample so that the network's error
 cannot bias it. \textbf{The exact pipeline} (Appendices~\ref{ch:b5_evidence} and~\ref{ch:b7_pipeline}) computes each
 star's evidence per class on grids of the likelihood: exact, run on self-challenge sets of $10^4$ stars (E3, the

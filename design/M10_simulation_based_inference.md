@@ -213,3 +213,8 @@ GPU-hours plus training for 10⁹ stars, against 2.3 million by grid.
   candidate, to be settled by T1.6's Fisher study and the grid's cost (perhaps a hybrid with the network); T1.14b defines
   the per-star stage's interface first. T1.13 becomes the LSP mixture (each star with or without an LSP component, the
   fraction a population parameter) and joins the critical path.
+- 2026-11-25 (your call): the per-star methods named for a reader of simulation-based inference: NPE (neural posterior
+  estimation: the network, "the head" in the code), NPE-IS (its draws as the importance-sampling proposal), tilted NPE-IS
+  (the proposal tilted by a pilot population density), guided NPE-IS (the population as guidance in NPE's sampler, not
+  built), NPE-seeded grid IS (a small grid placed by NPE, its cells the proposal). Study 59 (lab notebook A51): no
+  NPE-IS method yet within the budget, the 10⁶-step NPE off on the bright stars; the grid stays the stage's method.

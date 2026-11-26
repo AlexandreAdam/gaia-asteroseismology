@@ -806,6 +806,27 @@ the Laplace approximation, and the stages beyond the first might share their wei
 conditioned on the first's centre and scale, against a single head of the same total size, on sample error, density
 error and efficiency against width; then the demodulated encoder on simulated coherent modes.
 
+\section{How accurate must the per-star computation be?}\label{sec:a16_threshold}
+\emph{Raised 2026-11-25} (study 59, Chapter~\ref{ch:a51_method_arms}, Section~\ref{sec:a51_tracking}). The budget asks the
+computation's error to move each exponent by under $0.1\,\sigma_b$ (A44), which for the random part is
+$\langle\Delta\ln\mathcal L\rangle<0.02$; gravitational-wave population studies work at $\langle\Delta\ln\mathcal L\rangle\lesssim1$
+(Talbot \& Golomb 2023), fifty times looser, and the choice moves the cost by as much. Neither is justified for T1: ours
+was a round number, theirs was set by coverage tests on their own catalogues. Not to be imported, and not settled.
+\paragraph{What would inform it.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Coverage at our scale}, as Talbot \& Golomb set theirs: replicated simulated surveys fitted with the
+  method's per-star terms and with exact ones, the hyperposterior's coverage of the true exponents (its p-values) against
+  $\langle\Delta\ln\mathcal L\rangle$ and the systematic bias. $10^6$ stars cannot be replicated, but the error can be injected
+  at the level it would have at $10^6$ into surveys of $10^3$--$10^4$ (the full rehearsal's chain, Chapter~\ref{ch:a49_rehearsal}).
+\item \textbf{The whole error budget}: the computation's share beside the instrument's, the thermometer's, selection's and
+  the model's; the sum, not each share, must leave the quoted errors honest (A44: $0.1\,\sigma$ per source and five
+  sources is $0.5\,\sigma$ in the worst case).
+\item \textbf{What the science asks}: the precision at which a departure of the exponents from the textbook values, or
+  their dependence on metallicity, would change a conclusion; a bias well inside that is enough.
+\end{itemize}
+\paragraph{What would settle it.} The first: the coverage of the exponents in replicated surveys as a function of the
+injected error, which gives the threshold at which T1's errors stop being honest.
+
 \section{Finding the LSP before the template bends to it}\label{sec:a16_lsp_reference}
 \emph{Raised 2026-11-24} (study 56, Chapter~\ref{ch:a45_lsp}, Section~\ref{sec:a45_study56}). The once-per-star
 integral over the LSP's parameters is taken at the template's best cell, where a strong LSP's power has already been
@@ -817,9 +838,15 @@ absorbed by a wrong, low $\nu_{\max}$; it then finds no LSP in half the strongly
 \item \textbf{The LSP first}: fit the LSP on the light curve's long-period power with the template at a neutral point of
   its prior, then the grid; cheap, but the neutral point is a choice.
 \item \textbf{Iterate} the integral and the grid: does not escape, the two agree on the wrong answer.
-\item \textbf{The LSP inside the proposal}: the network arm (T1.15) proposes the LSP's parameters with the template's;
-  needs a head trained with the LSP in its prior.
+\item \textbf{The LSP inside the proposal}: NPE-IS (T1.15) proposes the LSP's parameters with the template's;
+  needs an NPE trained with the LSP in its prior.
 \end{itemize}
 \paragraph{What would settle it.} Study 56's missed stars rerun with the several-cells reference: each strong LSP found
 and its bias below 2\,$\sigma$, the stars without an LSP unchanged; and the shortcut's check understood (quadrature noise or
 unsettled cells) before it is trusted.
+\paragraph{Partly settled (2026-11-25, study 65, Chapter~\ref{ch:a50_lsp_reference}).} Eight bands find the large LSPs
+(\lsrStrongFixedNew\ of \lsrStrongBiased\ biased stars within 2\,$\sigma$; the last one's LSP lies outside the prior) and
+leave the stars without one unchanged. Still open: the tie rule keeps three references, three grids, where no LSP is
+detected (\lsrMinutes\ A100-minutes per star): references whose LSPs are indistinguishable now merge
+(Section~\ref{sec:a50_merge}), to confirm on study 65's stars (\code{lsp-reference-v1}). And the shortcut's check,
+unchanged.

@@ -16,6 +16,13 @@ failures, three remedies.
     grid, each cell given to the nearest reference with its log K, so that the posterior keeps both explanations.
 Everything else is study 56's.
 
+Versions. ``lsp-reference-v0`` (2026-11-24, A50): the large LSPs found, but three references kept in 37 of 45 fits,
+mostly where no LSP is detected (every band's LSP negligible, the scores within a nat or two), three identical grids,
+35 A100-minutes a star. ``lsp-reference-v1`` (2026-11-25): the same with T1.13 (f)'s merge (``--lsp-merge 1``: a
+near-tied band whose LSP gives the kept one's likelihood within a nat, both ways, is merged into it), to confirm the
+cost falls to about one grid a star while the large LSPs are still found and a real degeneracy keeps both references.
+Its numbers are ``lsm…``, v0's stay ``lsr…``.
+
 The stars and conditions: study 56's 15 stars (3 per S/N stratum) under three of its four conditions, those where an
 LSP was missed or must stay absent:
 
@@ -35,13 +42,13 @@ is the per-star stage's default (``star-stage --lsp-bands 8``). Figure av05, num
 Usage (Alexandre submits; plan on the machine that submits):
 
     gaia-seismo-jobs plan studies/65_lsp_reference.py --machine rusty-local
-    gaia-seismo-jobs submit lsp-reference-v0 --context --resources
+    gaia-seismo-jobs submit lsp-reference-v1 --context --resources
 """
 from __future__ import annotations
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "lsp-reference-v0"
+NAME = "lsp-reference-v1"
 STUDY56 = "lsp-branch-v0"
 STRATA = "0,0.1,0.3,1,3,1e9"
 PER_STRATUM = 3
@@ -50,7 +57,7 @@ CONDITIONS = {"none": "none", "medium": "2,400,5", "strong": "8,1500,5"}
 STARS = ",".join(str(k * 12 + j) for k in range(5) for j in range(PER_STRATUM))   # study 55's numbering, as study 56
 OPTIONS = {"strata": STRATA, "per_stratum": 12, "stars": STARS, "n_draw": 6000, "seed": 55, "arms": "grid",
            "max_cells": 20_000, "grid_minutes": 10.0, "no_reference": True, "chunk": 16384, "lsp_branch": True,
-           "inject_lsp": "/".join(CONDITIONS.values()), "lsp_points": 256, "lsp_bands": 8, "lsp_tie": 5.0,
+           "inject_lsp": "/".join(CONDITIONS.values()), "lsp_points": 256, "lsp_bands": 8, "lsp_tie": 5.0, "lsp_merge": 1.0,
            "x_range": "stage"}
 LOCAL = {"strata": STRATA, "per_stratum": 1, "stars": "4", "n_draw": 600, "seed": 55, "arms": "grid", "n_q": 1,
          "n_s": 2, "refits": 0, "max_cells": 300, "no_reference": True, "offsets_x": "0", "offsets_d": "0",
@@ -69,7 +76,7 @@ def run(local: bool = False) -> Run:
     return Run(NAME, stages, description="Study 65: study 56's stars, the LSP's reference chosen among bands")
 
 
-def figures(summary_dir, study56_dir, write_numbers: bool = False):
+def figures(summary_dir, study56_dir, write_numbers: bool = False, prefix: str = "lsr"):
     """av05: each star's ν_max bias with the LSP modelled, study 56's single reference against the eight bands, by
     condition; numbers lsr…."""
     import importlib.util
@@ -114,7 +121,7 @@ def figures(summary_dir, study56_dir, write_numbers: bool = False):
                 ax.plot([0, 1], [ya, yb], color="tab:blue" if fixed else "0.6", lw=1.2, marker="o", ms=5)
             ax.axhline(1.0, color="k", lw=0.8, ls=":")
             ax.set(xlim=(-0.4, 1.4), xticks=[0, 1], xticklabels=["one reference", "eight bands"], title=titles[c],
-                   yscale="log", ylim=(0.05, 200))
+                   yscale="log", ylim=(0.01, 200))
         axes[0].set_ylabel(r"$\nu_{\max}$ off by (error bars)")
         fig.tight_layout()
         fig.savefig(support.FIGURES / "av05_lsp_reference.pdf", bbox_inches="tight")
@@ -127,8 +134,20 @@ def figures(summary_dir, study56_dir, write_numbers: bool = False):
                "lsrStrongWorstNew": f"{max(abs(new[k]['bias']) for k in biased):.1f}" if biased else "nan",
                "lsrNoneShift": f"{np.median([abs(new[k]['bias'] - old[k]['bias']) for k in new if k[0] == 'none' and k in old]):.2f}",
                "lsrNoneAgainst": str(sum(new[k]["log_k"] < 0 for k in new if k[0] == "none")),
-               "lsrMediumFixedNew": str(sum(abs(new[k]["bias"]) < 2 for k in new if k[0] == "medium"))}
+               "lsrMediumFixedNew": str(sum(abs(new[k]["bias"]) < 2 for k in new if k[0] == "medium")),
+               "lsrMediumN": str(sum(k[0] == "medium" for k in new)), "lsrNoneN": str(sum(k[0] == "none" for k in new))}
+    rows = json.loads((Path(summary_dir) / "summary.json").read_text())
+    lsp = [r["lsp"] for r in rows]
+    sep = np.array([x["separability_error"] for x in lsp], float)
+    worst = max(biased, key=lambda k: abs(new[k]["bias"])) if biased else None
+    numbers.update({"lsrWorstInjected": f"{new[worst]['sigma_inj']:.2f}" if worst else "nan",
+                    "lsrWorstFound": f"{new[worst]['sigma_l']:.3f}" if worst else "nan",
+                    "lsrRuns": str(len(rows)), "lsrSepOver": str(int(np.sum(sep > 0.1))),
+                    "lsrEssMedian": f"{np.median([x['ess'] for x in lsp]):.0f}",
+                    "lsrMinutes": f"{np.median([x['marginal_seconds'] for x in lsp]) / 60:.0f}",
+                    "lsrThreeRefs": str(sum(len(x["references"]) == 3 for x in lsp)),
+                    "lsrTimeCapped": str(sum(bool(x["time"]) for x in lsp))})
     if write_numbers:
-        support.replace_numbers("lsr", numbers)
+        support.replace_numbers(prefix, {prefix + k[3:]: v for k, v in numbers.items()})
     print(json.dumps(numbers, indent=1))
     return new, old

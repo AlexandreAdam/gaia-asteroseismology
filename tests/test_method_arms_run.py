@@ -67,8 +67,9 @@ def test_tiny_head_then_the_arms(tmp_path):
         run_index(run, stage.name, 0, tmp_path / "arms", force=True)
     row = json.loads((tmp_path / "arms" / "summary" / "summary.json").read_text())[0]
     z = np.load(tmp_path / "arms" / "summary" / "grids.npz")
-    assert study.arm_names(row) == ["hybrid100", "is256", "pop256", "w0.05", "w0.1"]
+    assert study.arm_names(row) == ["flow64", "guided256", "hybrid100", "is256", "pop256", "tmpd64", "w0.05", "w0.1"]
     for arm in study.arm_names(row):
         assert np.isfinite(z[f"0/{arm}/terms"]).all() and np.isfinite(z[f"0/{arm}/se"]).all()
         assert row[arm]["ess"] >= 1 and row[arm]["evaluations"] > 0
     assert z["0/head/z"].shape[1] == 4
+    assert np.all(np.isfinite(z["0/guided256/ess_population"]))

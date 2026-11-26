@@ -47,6 +47,9 @@ from .registry import task
 X_RANGE = (-3.0, float(np.log10(0.5)))       # studies 45, 55, 56, 59's range of x (the per-star stage's is wider)
 
 WIDTH_X, WIDTH_D = 0.05, 0.02
+FLOW_FORMS = "none,tmpd,noised,dps,matched"     # the guided flow's arms (A53)
+FLOW_ARMS = {"none": "flow", "tmpd": "tmpd", "noised": "noised", "dps": "dps", "matched": "matched"}
+FLOW_BATCH = 1024                               # the guided flow's draws compiled per batch
 A40_STARS = 8
 
 
@@ -89,12 +92,25 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
 
 ARMS = {"grid": {}, "cap5k": {"max_cells": 5000}, "settled": {"settle_tol": 0.01, "settle_rounds": 2}}
 # the LSP branch's keys kept by the terms-only summary besides the terms
-LSP_KEEP = ("z", "log_weights", "phi_bar", "se")
+LSP_KEEP = ("z", "log_weights", "phi_bar", "se", "ess_population")
 
 
-def select_stratified(i: int, edges, per_stratum: int, n_draw: int = 6000, seed: int = 55):
-    """Star i of an S/N-stratified selection (T1.15 (b)): stratum k = i // per_stratum of the S/N ``edges``, its
-    (i mod per_stratum)-th star among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a
+def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
+    """(stratum k, position j in it) of star i: ``per_stratum`` an int (equal strata, k = i // per_stratum) or one count
+    per stratum (the strata in order, each filled before the next): the first stars of each stratum are the same
+    whatever the counts, so a larger selection contains a smaller one."""
+    if isinstance(per_stratum, int):
+        return divmod(i, per_stratum)
+    edges = np.cumsum([0, *per_stratum])
+    if i >= edges[-1]:
+        raise ValueError(f"star {i}: only {edges[-1]} stars in strata of {list(per_stratum)}")
+    k = int(np.searchsorted(edges, i, side="right") - 1)
+    return k, int(i - edges[k])
+
+
+def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55):
+    """Star i of an S/N-stratified selection (T1.15 (b)): stratum k of the S/N ``edges`` and position j in it from
+    ``stratum_slot`` (``per_stratum``: a count for every stratum, or one per stratum), its j-th star among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a
     stratum's stars are T1's own mix of ν_max, Q and sampling). G band only, the outlier mixture of the reference
     likelihood. Returns (S/N, θ (7,), StarData, stratum, the star's tokens for a network head)."""
     from ..amortized.domain import T1, in_domain, observables
@@ -107,7 +123,7 @@ def select_stratified(i: int, edges, per_stratum: int, n_draw: int = 6000, seed:
                                 prior=TemplatePrior())
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = in_domain(observables(tokens), T1)
-    k, j = divmod(i, per_stratum)
+    k, j = stratum_slot(i, per_stratum)
     if k >= len(edges) - 1:
         raise ValueError(f"star {i}: only {len(edges) - 1} strata of {per_stratum}")
     pool = np.flatnonzero(ok & (snr >= edges[k]) & (snr < edges[k + 1]))
@@ -183,9 +199,10 @@ def _inject_lsp(star, theta, spec, seed):
 
 
 def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, seeds, baseline, bands=1, x_range=X_RANGE,
-                tie=5.0):
+                tie=5.0, merge=1.0):
     """The star's model with its LSP (T1.13; ``grid_refine``'s docstring): ``star_stage.lsp_grid`` (the references among
-    ``bands`` bands of x, those within ``tie`` nats kept, one grid each), its reference pass ``g_a`` (a template-only
+    ``bands`` bands of x, those within ``tie`` nats kept unless their LSP is within ``merge`` nats of a kept
+    one's, one grid each), its reference pass ``g_a`` (a template-only
     arm's grid, also kept for comparison) or, without one, a coarse template-only pass (its cells not kept)."""
     from ..star_inference import adaptive_grid as ag
     from ..star_inference import lsp_marginal as lm
@@ -197,7 +214,7 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
         g_a = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, U_RANGE, seeds=seeds,
                         seed_resolution=1 / baseline, max_cells=COARSE_CELLS)
     refine_kw = {**kw, "seeds": seeds, "seed_resolution": 1 / baseline}
-    res = lsp_grid(star, priors, g_a, refine_kw, x_range, U_RANGE, bands, tie, n_points, chunk)
+    res = lsp_grid(star, priors, g_a, refine_kw, x_range, U_RANGE, bands, tie, n_points, chunk, merge)
     m, ev_l = res["refs"][0], res["evaluator"]
     dist = np.hypot((g_a.x_lo + g_a.x_hi) / 2 - m.cell[0], (g_a.u_lo + g_a.u_hi) / 2 - m.cell[1])
     top = [((g_a.x_lo[i] + g_a.x_hi[i]) / 2, (g_a.u_lo[i] + g_a.u_hi[i]) / 2) for i in np.argsort(dist)[1:6]]
@@ -223,33 +240,87 @@ def _lsp_branch(star, priors, chunk, g_a, kw, n_points, dens, out, rows, one, se
 
 def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells, hybrid_draws,
                  baseline, budget, seed, dens, out, rows, head_widths="", width_draws=4096, pop_draws="",
-                 pop_pilot="0,0", theta=None, x_range=X_RANGE):
+                 pop_pilot="0,0", theta=None, x_range=X_RANGE, guided_draws="", guided_form="noised", flow_draws="",
+                 flow_forms=FLOW_FORMS, temper_particles=0, temper_seed=FLOW_BATCH):
     """T1.15 (c)'s importance-sampling and hybrid arms (``grid_refine``'s docstring)."""
     from pathlib import Path
 
     import jax
 
+    from ..amortized import guided_flow as gf
     from ..amortized import importance_terms as it
+    from ..amortized import population_guidance as pg
     from ..amortized.checkpoints import load_portable
     from ..amortized.stream import pack
     from ..star_inference import adaptive_grid as ag
-    from ..star_inference.grid_evaluator import CellEvaluator
+    from ..star_inference.grid_evaluator import BATCH_LADDER, CellEvaluator
     if token is None:
         raise ValueError("the random arms need a stratified star (--strata): the head reads its tokens")
     path = Path(head) if Path(head).is_absolute() else Path(ctx.output_root).parent / head
 
-    def head_draws_of(file):
-        model, _ = load_portable(file)
-        if "dnu_factor" not in model.space.names or "shape" not in model.space.names:
-            raise ValueError(f"{file} is not a template head (it infers {model.space.names}): train with --template")
-        draws = model.sample(pack([token]), jax.random.PRNGKey(seed), head_draws, steps=head_steps, method="heun")
+    models = {}
+
+    def model_of(file):
+        if file not in models:
+            model, _ = load_portable(file)
+            if "dnu_factor" not in model.space.names or "shape" not in model.space.names:
+                raise ValueError(f"{file} is not a template head (it infers {model.space.names}): train with --template")
+            models[file] = model
+        return models[file]
+
+    def head_draws_of(file, extra=None):
+        draws = model_of(file).sample(pack([token]), jax.random.PRNGKey(seed), head_draws, steps=head_steps,
+                                      method="heun", extra_score=extra)
         zh = it.z_of_theta(*(np.asarray(draws[n])[0] for n in ("frequency", "linewidth", "shape", "dnu_factor")))
         return zh[np.all(np.isfinite(zh), axis=1)]
 
+    def guidance(z_unguided):
+        model = model_of(path)
+        mean, cov = population_gaussian(theta, *(float(v) for v in pop_pilot.split(",")))
+        return pg.extra_score(model.space, model.head.sde, mean, cov, guided_form,
+                              post_pairs=pg.phi_pair_of_z(model.space, z_unguided))
+
+    # warm-up: every compiled shape before any arm is timed (study 59's times had to be rebuilt around compilation;
+    # study 55's first arm paid it): the head's sampler, guided too, and the likelihood at each batch size used
+    z_head = head_draws_of(path)
+    if guided_draws:
+        head_draws_of(path, guidance(z_head))
+    ev = CellEvaluator(star, priors, chunk=chunk)
+    box = it.Box.of(x_range, U_RANGE, priors.q_range)
+    sizes = {int(v) for lst in (is_draws, pop_draws, guided_draws) for v in lst.split(",") if v.strip()}
+    sizes |= {width_draws} if head_widths else set()
+    sizes |= {hybrid_draws} if hybrid_cells else set()
+    flow_ks = [int(v) for v in flow_draws.split(",") if v.strip()]
+    sizes |= set(flow_ks)
+    sizes |= {temper_particles, temper_seed, 256} if temper_particles else set()   # T's subsets pad to 256
+    for size in sorted({next((b for b in BATCH_LADDER if b >= k), k) for k in sizes}):
+        ev.likelihoods(it.theta_of_z(it.head_proposal(z_head, box).sample(size, np.random.default_rng(0))))
+    forms = [f.strip() for f in flow_forms.split(",") if f.strip()] if flow_ks else []
+    if forms or temper_particles:
+        model = model_of(path)
+        encoding = model.encoder.encode(pack([token]))[0]
+        mean, cov = population_gaussian(theta, *(float(v) for v in pop_pilot.split(",")))
+        pairs = pg.phi_pair_of_z(model.space, z_head)
+        guides = {f: gf.guidance(f, model.space, model.head.sde, mean, cov, post_pairs=pairs)
+                  for f in set(forms) | ({"tmpd"} if temper_particles else set())}
+
+        def flow_draws_of(guide, k, key):
+            """k draws of the guided flow and their exact densities, in batches of at most FLOW_BATCH (one compiled
+            shape), carried to z."""
+            phis, lqs = [], []
+            for b in range(0, k, FLOW_BATCH):
+                n = min(FLOW_BATCH, k - b)
+                p, lq = gf.sample_with_density(model.head, encoding, guide, jax.random.fold_in(key, b), n, head_steps)
+                phis.append(np.asarray(p))
+                lqs.append(np.asarray(lq))
+            return gf.to_z(model.space, np.concatenate(phis), np.concatenate(lqs))
+        seed_ks = flow_ks + ([temper_seed] if temper_particles else [])
+        for f in guides:                                                  # warm-up: each guidance's compiled shapes
+            for n in sorted({min(FLOW_BATCH, k) for k in seed_ks} | {k % FLOW_BATCH for k in seed_ks if k % FLOW_BATCH}):
+                gf.sample_with_density(model.head, encoding, guides[f], jax.random.PRNGKey(0), n, head_steps)
     t0 = time.time()
     z_head = head_draws_of(path)
     head_seconds = time.time() - t0
-    box = it.Box.of(x_range, U_RANGE, priors.q_range)
     densities = [lp for _, _, lp in dens]
     rng = np.random.default_rng(seed)
     out["head/z"] = z_head
@@ -257,13 +328,13 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
 
     def record(name, r, seconds, cells=0, capped=False):
         out[f"{name}/terms"], out[f"{name}/se"] = r.terms, r.se
+        out[f"{name}/ess_population"] = r.ess_population
         rows[name] = {"seconds": seconds, "cells": cells, "time": capped, "cap": False, "representation": "draws",
                       "evaluations": r.n_evaluations, "ess": r.ess, "k_hat": r.k_hat, "log_z": r.log_z,
                       "se_max": float(np.max(r.se)), "head_seconds": head_seconds}
         print(f"{name}: log Z {r.log_z:.2f}, ESS {r.ess:.0f}, k̂ {r.k_hat:.2f}, se ≤ {np.max(r.se):.3f} nat, "
               f"{seconds:.0f} s", flush=True)
 
-    ev = CellEvaluator(star, priors, chunk=chunk)
     for k in (int(v) for v in is_draws.split(",") if v.strip()):
         t0 = time.time()
         r = it.estimate(ev, it.head_proposal(z_head, box), box, k, densities, rng)
@@ -275,6 +346,38 @@ def _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, 
             t0 = time.time()
             r = it.estimate(ev, proposal, box, k, densities, rng)
             record(f"pop{k}", r, time.time() - t0 + head_seconds)
+    if guided_draws:
+        t0 = time.time()
+        z_guided = head_draws_of(path, guidance(z_head))
+        guided_seconds = time.time() - t0
+        out["guided/z"] = z_guided
+        proposal = it.guided_proposal(z_guided, z_head, box)
+        for k in (int(v) for v in guided_draws.split(",") if v.strip()):
+            t0 = time.time()
+            r = it.estimate(ev, proposal, box, k, densities, rng)
+            record(f"guided{k}", r, time.time() - t0 + head_seconds + guided_seconds)
+    for f in forms:
+        for k in flow_ks:
+            t0 = time.time()
+            zf, lqz = flow_draws_of(guides[f], k, jax.random.PRNGKey(seed + 7))
+            r = it.estimate_from_draws(ev, zf, lqz, box, densities)
+            name = f"{FLOW_ARMS[f]}{k}"
+            record(name, r, time.time() - t0)
+            rows[name]["head_seconds"] = 0.0
+    if temper_particles:
+        t0 = time.time()
+        zf, lqz = flow_draws_of(guides["tmpd"], temper_seed, jax.random.PRNGKey(seed + 11))
+        pilot = population_densities(theta, [float(v) for v in pop_pilot.split(",")][:1],
+                                     [float(v) for v in pop_pilot.split(",")][1:])[0][2]
+        r = it.tempered_terms(ev, zf, lqz, box, densities, pilot, rng, n=temper_particles)
+        name = f"temper{temper_particles}"
+        out[f"{name}/terms"], out[f"{name}/se"], out[f"{name}/ess_population"] = r.terms, r.se, r.ess_population
+        rows[name] = {"seconds": time.time() - t0, "cells": 0, "time": False, "cap": False, "representation": "draws",
+                      "evaluations": r.n_evaluations, "ess": float(temper_particles), "k_hat": float("nan"),
+                      "log_z": r.log_z, "se_max": float(np.max(r.se)), "head_seconds": 0.0, "stages": r.stages,
+                      "acceptance": r.acceptance, "seed_draws": temper_seed}
+        print(f"{name}: log Z {r.log_z:.2f}, {r.stages} stages, {r.n_evaluations} likelihoods, acceptance "
+              f"{r.acceptance:.2f}, {rows[name]['seconds']:.0f} s", flush=True)
     for sigma in (v.strip() for v in head_widths.split(",") if v.strip()):
         t0 = time.time()
         z_w = head_draws_of(path.parent / f"model_{float(sigma):g}.eqx")
@@ -300,12 +403,16 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256, head: str = "",
                 head_draws: int = 512, head_steps: int = 32, is_draws: str = "", hybrid_cells: str = "",
                 hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096, pop_draws: str = "",
-                pop_pilot: str = "0,0", lsp_bands: int = 1, lsp_tie: float = 5.0, x_range: str = ""):
+                pop_pilot: str = "0,0", lsp_bands: int = 1, lsp_tie: float = 5.0, lsp_merge: float = 1.0,
+                x_range: str = "", guided_draws: str = "", guided_form: str = "noised", flow_draws: str = "",
+                flow_forms: str = FLOW_FORMS, temper_particles: int = 0, temper_seed: int = FLOW_BATCH,
+                stratum_counts: str = ""):
     """Refine star i (``stars``: the star numbers by index, comma-separated; default: the index) with the grid's
     arms (``arms``, comma-separated names of ``ARMS``: the defaults, a 5000-cell cap, the settled rule; each with
     ``max_cells`` and ``grid_minutes``) and the reference (module docstring). With ``strata`` (S/N edges,
     comma-separated), star i is the S/N-stratified selection's (``select_stratified``, ``per_stratum`` a stratum, draws
-    of ``seed``). ``chunk``: the evaluator's batch. ``inject_lsp`` ("ratio,period,quality"): an LSP added to the star's
+    of ``seed``; ``stratum_counts``, one count per stratum comma-separated, overrides ``per_stratum``: the gold sample's
+    bright-weighted strata). ``chunk``: the evaluator's batch. ``inject_lsp`` ("ratio,period,quality"): an LSP added to the star's
     light curve, an SHO draw of rms ratio × the star's amplitude; several conditions separated by "/" ("none" for no
     LSP) run each of ``stars`` under each, index i = condition × len(stars) + slot. ``lsp_branch``: the star's model with its LSP,
     T1.13's one model since 2026-11-24, run as ``lsp`` after the arms (``lsp_marginal``: the LSP's parameters integrated
@@ -313,7 +420,8 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     separability checked at the next cells, the grid refined with the LSP at its posterior mean; its terms carry log K;
     the LSP's posterior points stored for the population's reweighting; with an arm, the LSP's evidence over none as a
     diagnostic; ``lsp_bands`` > 1: the reference chosen among the best cells of that many bands of x, the one the LSP
-    explains best, and those within ``lsp_tie`` nats of it kept as a mixture, ``star_stage.lsp_grid``, T1.13 (f)).
+    explains best, and those within ``lsp_tie`` nats of it kept as a mixture, ``star_stage.lsp_grid``, T1.13 (f), except
+    one whose LSP is within ``lsp_merge`` nats of a kept one's, both ways; 0: none merged).
     ``x_range``: "lo,hi" of x, "stage" for the per-star stage's (``star_stage.X_RANGE``), "" for the studies' own. With ``head`` (a template head's
     portable file, ``train-posterior --template``'s ``model_00.eqx``; stratified stars only), T1.15 (c)'s random arms
     (``amortized.importance_terms``): ``head_draws`` draws from the head (Heun, ``head_steps``), then for each K of
@@ -323,7 +431,19 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     width swept (σ_rel values; the heads ``model_<σ_rel>.eqx`` beside ``head``, ``export-head --sigma-rels``), an arm
     ``w<σ_rel>`` each, importance sampling with that head's own draws and ``width_draws`` draws. ``pop_draws``: for each
     K an arm ``pop<K>``, importance sampling with the head's kernels tilted by the pilot population density at offsets
-    ``pop_pilot`` ("o_x,o_d", dex, from the truth; ``importance_terms.population_proposal``). Each round is printed, and
+    ``pop_pilot`` ("o_x,o_d", dex, from the truth; ``importance_terms.population_proposal``). ``guided_draws``: for
+    each K an arm ``guided<K>`` (guided NPE-IS, A52): the head's draws made again with the pilot population in its
+    sampler (``population_guidance``, ``guided_form``: "noised", the ratio convolved with the perturbation kernel;
+    "matched", a control only: one Gaussian of the unguided draws' moments, wrong for multimodal posteriors), kernels
+    on them as the proposal (``importance_terms.guided_proposal``). Every compiled shape is warmed up before any arm is
+    timed. ``flow_draws``: for each K and each guidance of ``flow_forms`` (``guided_flow.GUIDANCES``) an arm, the guided
+    probability-flow ODE's K draws with their exact densities from the steps' Jacobians as the proposal (A53, "The
+    guided sampler we build first"): ``flow<K>`` unguided, ``tmpd<K>`` Tweedie moment projection, ``noised<K>`` the
+    ratio convolved with the perturbation kernel, ``dps<K>``, ``matched<K>`` (a control). ``temper_particles``: an arm
+    ``temper<N>``, T, the corrector (A53): ``temper_seed`` Tweedie-guided draws with their exact densities seed a
+    reference, from which N particles are tempered to the pilot population's posterior and reweighted to every density
+    (``importance_terms.tempered_terms``); run on every star, so that routing (S1 where its k̂ is low, T elsewhere) can
+    be scored afterwards. Each round is printed, and
     ``star_<i>.npz`` is written after each run, so that a job stopped by its time limit still shows what it did."""
     import jax
 
@@ -340,8 +460,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     number = numbers[slot] if numbers else ctx.index
     stratum = None
     if strata.strip():
+        counts = tuple(int(v) for v in stratum_counts.split(",")) if stratum_counts.strip() else per_stratum
         snr, theta, star, stratum, token = select_stratified(number, [float(v) for v in strata.split(",")],
-                                                             per_stratum, n_draw, seed)
+                                                             counts, n_draw, seed)
     else:
         snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
         token = None
@@ -393,12 +514,13 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     if lsp_branch:
         first = arm_runs[0] if arm_runs else (None, {**budget})
         _lsp_branch(star, priors, chunk, grids.get(first[0]), first[1], lsp_points, dens, out, rows, one, seeds,
-                    baseline, lsp_bands, xr, lsp_tie)
+                    baseline, lsp_bands, xr, lsp_tie, lsp_merge)
         save()
     if head.strip():
         _random_arms(ctx, star, token, priors, chunk, head, head_draws, head_steps, is_draws, hybrid_cells,
                      hybrid_draws, baseline, budget, seed + number, dens, out, rows, head_widths, width_draws,
-                     pop_draws, pop_pilot, theta, xr)
+                     pop_draws, pop_pilot, theta, xr, guided_draws, guided_form, flow_draws, flow_forms,
+                     temper_particles, temper_seed)
         save()
     for name, kw in runs:
         if name == "reference":

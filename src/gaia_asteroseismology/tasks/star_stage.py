@@ -46,7 +46,7 @@ def _path(ctx, p: str) -> Path:
 
 @task("star-stage")
 def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "grid", no_lsp: bool = False,
-               lsp_points: int = 256, lsp_bands: int = 8, max_cells: int = 20_000, max_minutes: float = 10.0, task_minutes: float = 0.0,
+               lsp_points: int = 256, lsp_bands: int = 8, lsp_merge: float = 1.0, max_cells: int = 20_000, max_minutes: float = 10.0, task_minutes: float = 0.0,
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7):
     """The stage of the module docstring for this index's slice of stars."""
     from ..observations.hdf5_files import read_lightcurves
@@ -83,7 +83,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         try:
             star = star_data(lc, src, instrument=inst, bands=("G",))
             result = ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
-                                lsp_bands=lsp_bands, max_cells=max_cells,
+                                lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
                                 max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
                                 log=lambda m: print(m, flush=True))
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)

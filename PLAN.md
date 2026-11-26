@@ -44,7 +44,9 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   on (rusty and popeye, design/cluster_resources.md; autoslurm's MULTI.1 proposed for using both, and for working
   from home). Parallel track: study 39 v2 done 2026-11-22 (A32); the head waits for study 45's likelihoods, to choose
   a hybrid with the grid (Open questions). The drift's decision taken 2026-11-24: fitted on DR4's quiet stars (T1.16 (j)). Waiting on the cluster
-  (Alexandre): fetch `drift-information-v0` (study 28); submit study 47.
+  (Alexandre): fetch `drift-information-v0` (study 28); submit study 47; submit study 65 v1 (`lsp-reference-v1`), study 66
+  (`full-rehearsal-v0`, replanned after the LSP merge) and study 70 (`gold-v0`, the gold sample: blackjax 1.7.1 to install
+  in the cluster environment first).
 - **Last updated:** 2026-11-23
 
 ## Science goal
@@ -775,6 +777,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       reference, each cell with its nearest reference's log K). Locally, reduced budgets: star 25 −17σ → −1.3σ; stars 36,
       37 from confident and wrong to broad posteriors holding the truth (±1 dex). The stored cells now keep the column
       cells' profiles. Study 65 (`lsp-reference-v0`, 45 A100 tasks ≤ 1 h) measures it at full settings.
+      **Measured 2026-11-25 (study 65, A50):** the large LSPs found (10 of 11 biased stars within 2σ, against 6 with one
+      reference; the last one's LSP 3× the prior's ceiling), medium ones all within 2σ, stars without an LSP unchanged.
+      The eight bands are the stage's default. **Open, before study 66 runs:** the 5-nat tie keeps three references
+      (three grids) in 37 of 45 fits, mostly where no LSP is detected, so 35 A100-minutes a star instead of ~5; to
+      merge references whose LSPs are indistinguishable, or count only detected ones toward the tie. **Merge built
+      2026-11-25** (`lsp_references(merge=1)`, `--lsp-merge`, the stage's default: a near-tied candidate whose φ̄ moves
+      the likelihood by < 1 nat at the kept reference's cell and vice versa is dropped; faint test stars 3 → 1 and
+      2 → 1 references, the LSP still found). To confirm: study 65 v1 (`lsp-reference-v1`, 45 A100 tasks ≤ 1 h)
+      before study 66 is submitted.
     **The LSP science** (after the nuisance; in the first paper if the signal is clear): whether the population's LSP
     amplitudes and timescales against L, T_eff and ν_max separate the hypotheses (binarity with a dusty companion,
     spots, oscillatory convective or non-radial modes), though single stars' periods stay unresolved.
@@ -848,10 +859,12 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       hybrid (the network telling the grid where to refine); each with its cost on GPUs and cores.
       **The grid's three arms measured 2026-11-23 (study 55, A44):** none chosen. 6–9 A100-minutes a star (~10⁵
       A100-hours for 10⁶ stars), mostly time-limited; their random part at 10⁶ stars ~0.1 σ on ν_max's exponents, up to
-      0.5 σ on Δν's; the shared part consistent with zero but bounded only to 100–1600 × the budget, each star's gradient
+      0.5 σ on Δν's; the systematic bias consistent with zero but bounded only to 100–1600 × the budget, each star's gradient
       spreading over 10³–10⁴ × the tolerance on it: a deterministic error cannot be bounded by averaging. Next: the
       network with importance weights on the same 60 stars (random by construction, judged by its random part), and a
       grid randomised star by star as the alternative.
+      **Names (2026-11-25, your call):** NPE (the head), NPE-IS (`is<K>`), tilted NPE-IS (`pop<K>`), NPE-seeded grid IS
+      (`hybrid<C>`), NPE (EMA σ) (`w<σ>`), guided NPE-IS (c′); the arm keys stay in the code and the runs' files.
       **The random arms built 2026-11-24** (`amortized.importance_terms`, `grid-refine --head`): each star's term by
       importance sampling of the grid's own pointwise likelihood (the amplitude by Laplace, as you asked: the network
       proposes only ν_c, Δν, Q and s), one set of draws for all 27 densities, its standard error, ESS and k̂ per star;
@@ -865,11 +878,17 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       averaging width swept (σ_rel 0.02–0.15, your request), and a later version on the final head; the arms on study 55's stars and references,
       each along its knob (K = 256–16 384; C = 300–3000), are **study 59** (`method-arms-v0`, after study 58; 60 A100
       tasks ≤ 1 h): calibration of δ/se, the random part at 10⁶ stars, the −½ se² bias, the cost, the Pareto curves.
-      **The population-informed arm (`pop<K>`, added 2026-11-24, your request after Essick & Farr 2022):** the head's
+      **Tilted NPE-IS (`pop<K>`, added 2026-11-24, your request after Essick & Farr 2022):** the head's
       kernels tilted by a pilot population density (exact Gaussian products; `importance_terms.population_proposal`),
       the same K as `is<K>`: what sampling near the population, rather than the interim prior, buys in the random part
       (A44, "Sampling near the population").
-    - [ ] **(c′) The population's drift in the head's sampler** (**added 2026-11-24, your call: important, to try**). The
+      **Measured 2026-11-25 (study 59, A51):** no arm meets the budget (best random part 3.8 σ, `pop16384`; every
+      shared bound ≥ 15 σ); stated errors 2.3–7× too small; the failures on the bright stars (ESS 16 of 16 384 in the
+      top stratum, k̂ > 0.7 in 10 of 12), where the 10⁶-step NPE's ν_c is pulled toward the prior's middle by
+      0.1–0.2 dex, up to 19 of its own widths. Tilted NPE-IS and NPE-seeded grid IS help; the averaging width does not.
+      Compiled cost: 16 384 draws ≈ 3 × 10³ A100-hours for 10⁶ stars. Next: the later snapshots and the G-only LSP
+      head; a direct calibration test of the head (the truth's rank among its draws, by S/N).
+    - [ ] **(c′) Guided NPE-IS: the population's drift in the NPE's sampler** (**added 2026-11-24, your call: important, to try**). The
       head samples each star's posterior under the wide interim prior, so most of its draws fall where a population model
       puts little mass and the importance weights waste them. Add ∇ log r_Λ̂(θ), r = p_Λ̂/π, to the sampler's drift: the
       draws then follow the population wherever it goes (a narrow relation, a multimodal or curved posterior), which
@@ -885,6 +904,59 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       --g-only`, `parameters.TEMPLATE_G_LSP`; the exact likelihood and prior with the LSP); θ now has 10 columns, stored
       sets without them read as no LSP, and v0's path is unchanged. 4 × 10⁶ steps in two chained 48 h A100 jobs (96
       GPU-hours worst case). v0 runs on until its 10⁶ export for study 59 (whose stars have no LSP).
+    - [ ] **The path from study 59 (2026-11-25, your calls; lab notebook A52, the plan):** study 59 found the draws'
+      placement, not their number, limiting (population-weighted ESS: 36 of 16 384 for NPE-IS on the faintest stars,
+      5396 for tilted NPE-IS; the bright stratum k̂ > 0.7 for most stars, the NPE off by up to 19 widths); the averaging
+      width changed nothing (not swept again). In order:
+      - [ ] (c′.0) **The estimators study** (your calls 2026-11-25; lab notebook A53, written to stand alone for Ganchao
+        Wei, who works on SMC): sampling the network's posterior tilted by the population, compared directly on study
+        55's 60 reference stars against their exact terms (no toy benchmark: the literature has those; the Gaussian toy
+        stays a unit test). Estimators: guidance approximations (none; the tilt convolved with the perturbation kernel,
+        your linear-inverse-problem approach, applied to the ratio; matched; DPS; Tweedie moment projection), samplers
+        exact by weights along the path (twisted SMC, SMCDiff, Feynman–Kac correctors and steering, MCGdiff), and the
+        final IS step exact in the likelihood (kernels; the discretized flow's own density; the SMC estimate corrected).
+        Metrics by stratum: ESS_Λ per likelihood call, the error of log Z and of its gradient across Λ, the stated
+        error's honesty, cost. Each star offered to a sampler as one object (the network's score and Hessian, the tilt,
+        the counted likelihood), a sampler any function of it, run as an arm of `grid-refine`. Open: the citation of the
+        convolution approach; ΠGDM's and Dou & Song's references (OpenReview).
+      - [ ] (c′.1) **Guided NPE-IS built and checked locally**: the population added to the probability-flow ODE's score
+        (`PosteriorModel.sample(extra_score=)`, per star: its own population centre), three forms at t > 0 (at the noisy
+        point, at the denoised estimate, the Gaussian population noised), the weights exact through kernels on the guided
+        draws (then, if it pays, the discretized flow's own density, a Jacobian a step); a toy with a known answer (ESS_Λ
+        against tilted NPE-IS at equal draws), then a few of study 55's stars. Expected (your intuition): the best arm by
+        far under ESS_Λ.
+      - [ ] (c′.2) **T1's S/N mix**: the strata stay equal in size (12 reference stars each, study 55's 60, reused: no
+        new references); the mix only weights them after the fact, when accuracy and cost are scaled to Gaia. Today's
+        shares come from the training prior (amplitudes log-uniform, independent of ν_max and magnitude), not T1's sky:
+        replace them with the population model's stars (relations, amplitude relation, metallicity, LSPs) at DR3's T1
+        magnitudes (study 41), epoch errors from the error model (a laptop calculation). Caveats kept: within a stratum
+        the 12 stars are the training prior's mix of ν_max and amplitude; and 12 is thin in the bright stratum, where 12
+        more stars would cost 12 A100-hours if its numbers decide.
+      - [ ] (c′.3) **NPE's accuracy against training steps**: `template-head-v0`'s snapshots, 2.5 × 10⁵ to 4 × 10⁶ steps:
+        SBC ranks of the truth by S/N stratum on thousands of simulated stars (NPE only, cheap); on the reference stars
+        the NPE's ν_c offset from the reference posterior in its own widths; ESS_Λ of tilted and guided NPE-IS at one K.
+        Decides the snapshot for (c′.4), and whether the bright stars' miss shrinks with training.
+      - [ ] (c′.4) **The arms again** (study 59 v1) on (c′.2)'s strata, at several checkpoints (your decision 2026-11-25:
+        5 × 10⁵, 10⁶, 1.5 × 10⁶, … 4 × 10⁶ steps, unguided and guided, each a curve on the Pareto plot; cost from study
+        59's compiled timings: ≈ 10 A100-minutes a star for 8 checkpoints × 3 IS families along K = 1024–16 384, so
+        ≈ 10 A100-hours on study 55's 60 reference stars, reused; more stars a stratum at ≈ 1 A100-hour of reference
+        each plus ≈ 10 A100-minutes of arms), with the estimators (c′.0) ranks best: NPE-IS, tilted and guided
+        NPE-IS along K, NPE-seeded grid IS at one size; ESS_Λ recorded (`ess_population`), the random part also predicted
+        from the draws alone (a bootstrap); every compiled shape warmed up before timing; the new Pareto plot
+        (⟨Δln L⟩ = 2R² and the systematic bound at 10⁶ stars against A100-hours, measured and self-reported, both
+        thresholds drawn).
+      - [ ] (c′.5) **The threshold from the science target** (your call 2026-11-25; A16 "How accurate must the per-star
+        computation be?"): the precision on the exponents that a science conclusion needs, then a test: replicated
+        simulated surveys (study 66's chain) with the computation's error injected at the size it would have at 10⁶
+        stars, the hyperposterior's coverage of the true exponents against ⟨Δln L⟩ and the systematic bias.
+    - [ ] (b′) **The gold sample** (**added 2026-11-26, your call**; lab notebook A54, study 70, `gold-v0`): study 55's
+      references were the grid refined further, 59 of 60 time-limited, and integrate (q, s) by nodes where the random
+      arms integrate them exactly; the new standard: 128 stars (20, 20, 24, 32, 32 by S/N, bright-weighted; the first 12
+      of each stratum are the old 60), each star's terms by nested sampling (blackjax's nested slice sampling, the same
+      pointwise likelihood, the 27 population densities' mixture as prior, two runs a star), kept apart and grown by
+      new runs, never recomputed. The reference is its own job; the arms after it: study 55's grid arms, study 59's
+      random arms, the guided sampler (S1) and its corrector (T). Then every number of studies 55 and 59 again against
+      it, on their 60 stars and on all 128, and the Pareto plot rebuilt.
     - [ ] (d) **The propagated bias**: δ_i(Λ) and its gradient per star and arm, ΔΛ/σ_Λ at N = 10⁶ (systematic and random
       parts); a worst-case bound across the reference stars rather than an average.
     - [ ] (e) **End to end**: T1.8's fit on whole simulated surveys per arm: the bias and coverage of Λ directly.
@@ -1451,6 +1523,22 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1.14e, T1.14f: the population fit with free exponents and the latents' population (`exponent_fit`), checked on synthetic surveys; study 66 (`--check`), lab notebook A49 (the full rehearsal: the grid, the importance-sampling alternative, the fit, what is left out); PLAN T1.15 (c′), the population's drift in the head's sampler | (this commit) |
 | 2026-11-25 | T1.14f, T1.7g: the full rehearsal's tasks (`rehearsal-survey`, `population-fit`), study 66's run (100 A100 shards), its chain tested on four stars; study 67, the thermometer's downloads by CDS XMatch | (this commit) |
 | 2026-11-25 | T1.14b: the grid evaluator sums its Γ and s nodes on the device (`node_sums`); the LSP marginal evaluates no point outside its prior box (the mode's Gaussian reached Q_L of 10⁻²⁹–10⁴⁷, NaN likelihoods, a NaN separability check) | (this commit) |
+| 2026-11-25 | T1.13 (f): study 65's results (A50, its own chapter): the eight-band reference finds the large LSPs; the tie rule's cost open | (this commit) |
+| 2026-11-25 | T1.15 (c): study 59's results (A51): no random arm within the budget, the head off on the bright stars; the analysis's reference lookup fixed, costs without compilation, figure bb04 | (this commit) |
+| 2026-11-25 | T1.13 (f): references with indistinguishable LSPs merged (`--lsp-merge`, default 1 nat; A50, B2); study 65 v1 to confirm; "shared part" renamed "systematic bias" (A44, A51, figures) | (this commit) |
+| 2026-11-25 | T1.15 (c): the methods named for an SBI audience (NPE, NPE-IS, tilted NPE-IS, guided NPE-IS, NPE-seeded grid IS; A44, A49, A51, B0, B8, study 59's figures); the Pareto plot's points labelled by their knob; study 55's default grid arm marked as paying the compilation (A44) | (this commit) |
+| 2026-11-25 | T1.15 (c): study 59 by S/N stratum and routes between methods (A51, figures bb05, bb06): NPE-IS best on the faintest stars, the bright stratum dominating; the grid's random part small everywhere, its systematic bound large everywhere; one of 24 S/N routes (tilted NPE-IS below S/N 3, NPE-seeded grid IS above) beats each method alone, none reaches the budget | (this commit) |
+| 2026-11-25 | T1.15 (c): accuracy tracked as the Monte Carlo literature does (A51; Farr 2019, Essick & Farr 2022, Talbot & Golomb 2023): the population-weighted ESS (now recorded per density, `ess_population`), ⟨Δln L⟩ = 2R², the draws each stratum needs and the cost against N with T1's S/N mix (figure bb07): tilted NPE-IS below S/N 3 with the grid above, 3.3 × 10⁴ A100-hours at 10⁶ stars for ⟨Δln L⟩ < 1, 2.4 × 10⁵ for R < 0.1 | (this commit) |
+| 2026-11-25 | T1.15 (c′): the path after study 59 (A52, the plan: guided NPE-IS, T1's S/N mix, NPE against training steps, the arms again with a new Pareto plot); the threshold an open question (A16) | (this commit) |
+| 2026-11-25 | T1.15 (c′): guided NPE-IS's first build (`population_guidance`: matched, noised, noisy forms as pytrees; `guided_proposal`; `grid-refine --guided-draws`, warm-up before timing; toy tests); the estimators study planned for a collaborator (A53); checkpoint arms and the threshold test recorded | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): the guided sampler built (`amortized.guided_flow`: Tweedie moment projection, DPS, the convolved ratio, matched as a control; the flow's exact density from its steps' Jacobians; `to_z` with an auxiliary conditional; `estimate_from_draws`; `grid-refine --flow-draws`); toy tests: the density exact, Tweedie guidance on the population's mode of two and unbiased; A53 "Built" | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): study 68, the toys in full (A53 "The toys", figures ca01–ca02): Tweedie guidance right on both, DPS fails, the convolved ratio too narrow on the ODE but nearly right on Euler–Maruyama and predictor–corrector, the stochastic route's marginals right and its path weights noisy; the stochastic route built (`sample_sde_with_weights`, path-space weights, Langevin correctors); Tweedie's eigenvalue floor replaced by a differentiable guard (NaN on isotropic posteriors) | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): twisted SMC built without the likelihood (`guided_flow.smc`, TDS: each guidance's twist its potential, systematic resampling) and run on study 68's toys (A53 Table "Twisted SMC", figure ca03): unbiased, the right width; the Tweedie twist never resamples and matches the ODE route per draw; the convolved twist resamples and is noisier; SMC on the network's chain 10–40× more precise than the path-space weights. Next: the likelihood along the path, and how to mimic a wrong network in the toy | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): A53's S2–S4 in one `guided_flow.smc`: the path-space remainder (S2), the network's error at the denoised point in the twist (S3′; the first S3, prior-based potentials, was heavy-tailed and removed), Metropolis–Hastings moves at checkpoints (S4); study 68's wrong-network sweep (figure ca04): S1 best where the network has the mode and flagged by k̂ where it has not, S4 holding where S1 fails, S3′ and S4's own k̂ silent | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): cheaper correctors (study 68 `correct`, figure ca05): any explicit density keeps S4 exact (`fit_mixture`), a Jacobian-free guidance at high noise; T, tempering from S1's draws (`tempered_smc`), better than S4 everywhere at half its calls and no network calls; the blind case (a mode no draw visits, k̂ perfect) caught only with a prior share in the reference | (this commit) |
+| 2026-11-25 | T1.15 (c′.1): seven dimensions, an alias pair (study 68 `seven`, figures ca06–ca07): T's reference fitted to tempered weights (degenerate weights fitted a point), independence moves between modes, prior and alias defensive shares: within two standard errors in every case at 90–270 likelihood calls a particle, the cost growing gently with the dimension; S1 and S4 fail as soon as the network misses | (this commit) |
+| 2026-11-26 | T1.15 (c′): T on the stars (`importance_terms.tempered_terms` in z, `grid-refine --temper-particles`); Tweedie guidance's fallback covariance the prior's own instead of zero (it diverged on an untrained head); the arms smoke-tested on the real head | (this commit) |
+| 2026-11-26 | T1.15 (b′): the gold sample (study 70, `gold-v0`; A54): 128 stars bright-weighted (`grid-refine --stratum-counts`, the old 60 inside), references by blackjax's nested slice sampling (`amortized.nested_reference`, `gold-reference`, `gold-summary`, the `gold` extra; checked against a closed form), then every arm of studies 55 and 59 and the guided sampler on them; the planned study 69 folded into it | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

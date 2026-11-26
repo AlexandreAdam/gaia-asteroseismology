@@ -180,6 +180,14 @@ class CellEvaluator:
         return _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
                          self.model)
 
+    def point_function(self):
+        """log L at one row of θ = (ν_c, Γ, s, c) as a traceable JAX function: the same as ``likelihoods`` row by
+        row, for samplers that trace and vectorize the likelihood themselves (nested sampling, the gold sample)."""
+        a, mu_u, s_u = self.arrays, self.priors.mu_u, self.priors.s_u
+        noise, outliers, newton, refits, model = (self.star.noise, self.outliers, self.priors.newton_steps,
+                                                  self.priors.refits, self.model)
+        return lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton, refits, model)[0]
+
     def likelihoods(self, theta: np.ndarray):
         """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the
         ladder."""

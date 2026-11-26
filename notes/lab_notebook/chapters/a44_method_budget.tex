@@ -68,11 +68,11 @@ or by being unbiased by construction (below), not by averaging a few hundred sta
 \item \textbf{The adaptive grid} at several stopping rules: to convergence (the reference's limit); stopping where
   $\log Z$ settles; stopping at the $\Lambda$-dependent tolerance the budget sets. Its error is deterministic, so it can
   lean the same way for every star: the systematic part is the one to watch.
-\item \textbf{The network with importance weights}: the amortized posterior as the proposal, each sample reweighted by the
+\item \textbf{NPE-IS} (neural posterior estimation with importance sampling): the amortized posterior as the proposal, each sample reweighted by the
   exact likelihood. $\hat I_i$ is then unbiased in expectation, and $\log\hat I_i$ biased only by about half its relative
   variance, which the weights measure star by star (effective sample size, $\hat k$): the error is known, not assumed, and
   stars whose weights degenerate are sent to the grid.
-\item \textbf{A hybrid}: the network's posterior telling the grid where to refine (its seeds and reach), the grid's cells
+\item \textbf{NPE-seeded grid IS}: the network's posterior telling the grid where to refine (its seeds and reach), the grid's cells
   the stored likelihood.
 \end{itemize}
 \paragraph{Sampling near the population, not the interim prior} (added 2026-11-24, your request, after Essick \& Farr 2022,
@@ -83,14 +83,14 @@ and the weights' effective number drops roughly as the population's width over t
 constrains: the precision these Monte Carlo sums need grows with the distance between the interim prior and the
 population, the paper's point. Conditioning the network on $\Lambda$ adds no information (the posterior's dependence on
 $\Lambda$ is the exact ratio $r_\Lambda=p_\Lambda/\pi$), but sampling where $r_\Lambda$ is large removes the variance. The
-cheapest form, now an arm of study 59 (\code{pop<K>}): the head's Gaussian kernels \emph{tilted} by a pilot population
+cheapest form, \textbf{tilted NPE-IS}, now an arm of study 59 (\code{pop<K>}): the NPE's Gaussian kernels \emph{tilted} by a pilot population
 density $p_{\hat\Lambda}$, Gaussian in $(\log\nu_c,\log\Delta\nu)$, each kernel times it again a Gaussian, exactly
 (\code{importance\_terms.population\_proposal}), with the untilted kernels and the box as defence; the terms stay exact for
 every $\Lambda$, the weights using the proposal's own density. Its pilot is the simulated population's centre, a pilot
 fit's best case; the densities 0.05--0.3\,dex away, from the same draws, show what a wrong pilot costs. The fuller forms,
-if it helps: guidance by $\nabla\log r_{\hat\Lambda}$ in the head's sampling, and rounds of a pilot fit and redraws.
+if it helps: \textbf{guided NPE-IS}, guidance by $\nabla\log r_{\hat\Lambda}$ in the NPE's sampling, and rounds of a pilot fit and redraws.
 On a toy (a broad posterior, a population a twentieth of its width) the tilted proposal's standard error is under a third
-of the plain head's at the same number of draws.
+of NPE-IS's at the same number of draws.
 \paragraph{The decision, on a Pareto plot.} Three quantities matter for DR4: the error, the compute and the memory. The
 plot puts error against compute for every method, each a curve traced by its own knob (the grid's stopping tolerance, the
 number of importance samples, the hybrid's reach): the error is the propagated $|\Delta\Lambda|/\sigma_\Lambda$ at $N=10^6$
@@ -194,7 +194,7 @@ the truth.
 \item \textbf{The exponent's bias}, $\Delta b/\sigma_b$: how far the fitted exponent moves because of these errors, summed
   over $N=10^6$ stars, in units of its statistical error $\sigma_b$ from study 54 (Section~\ref{sec:a44_budget}). The budget
   is $|\Delta b|/\sigma_b<0.1$ for each of the four exponents; we quote the worst. It has two parts. The \textbf{random part}
-  comes from the gradients' spread from star to star, and does not grow with $N$. The \textbf{shared part} comes from
+  comes from the gradients' spread from star to star, and does not grow with $N$. The \textbf{systematic bias} comes from
   their mean $m$ over the population, and grows as $\sqrt N$. With 60 stars, $m$ is known only to its standard error, so
   we give its $2\sigma$ upper bound, $|m|+2\,{\rm se}(m)$, propagated the same way.
 \end{itemize}
@@ -210,7 +210,7 @@ stopped by the time limit (of 60) & \mreGridCapped & \mreCapCapped & \mreSettled
 A100-hours for $10^6$ stars & \mreGridHours & \mreCapHours & \mreSettledHours & \mreRefHours \\
 random part at $10^6$ stars, $b_1$ [$\sigma$] & \mreGridRandomBOne & \mreCapRandomBOne & \mreSettledRandomBOne & \\
 random part at $10^6$ stars, $\Delta\nu$'s exponents [$\sigma$] & \mreGridRandomBTwo & \mreCapRandomBTwo & \mreSettledRandomBTwo & \\
-shared part, $2\sigma$ bound from 60 stars [$\sigma$] & \mreGridBound & \mreCapBound & \mreSettledBound & \\
+systematic bias, $2\sigma$ bound [$\sigma$] & \mreGridBound & \mreCapBound & \mreSettledBound & \\
 per-star spread / tolerance on $m$ & \mreGridSpreadLo--\mreGridSpreadHi & \mreCapSpreadLo--\mreCapSpreadHi
   & \mreSettledSpreadLo--\mreSettledSpreadHi & \\
 \bottomrule
@@ -223,7 +223,7 @@ per-star spread / tolerance on $m$ & \mreGridSpreadLo--\mreGridSpreadHi & \mreCa
   luminosity and temperature exponents of $\nu_{\max}$ for the cap and the settled rule, and up to
   \mreSettledRandomBTwo\,$\sigma$ on $\Delta\nu$'s. The defaults' \mreGridRandomBOne\,$\sigma$ comes from one star: the run stopped at \mreWorstLossCells\
   cells with $\log Z$ \mreWorstLoss\,nat below the reference, a failure the other two arms did not have.
-\item \textbf{The shared part} is consistent with zero for every arm, but the 60 stars bound it only to \mreCapBound--\mreGridBound\ times
+\item \textbf{The systematic bias} is consistent with zero for every arm, but the 60 stars bound it only to \mreCapBound--\mreGridBound\ times
   the budget. Each star's gradient spreads over \mreSettledSpreadLo--\mreGridSpreadHi\ times the tolerance on $m$
   (Figure~\ref{fig:a44_arms}, right), so a bound at the tolerance would take $(2\,{\rm sd}/{\rm tol})^2$, some
   \mreSettledStarsNeeded\ reference stars for the settled rule.
@@ -239,7 +239,7 @@ per-star spread / tolerance on $m$ & \mreGridSpreadLo--\mreGridSpreadHi & \mreCa
 error has to be bounded star by star or be zero on average by construction, because averaging cannot reach
 $\varepsilon\sqrt{\bar F/N}$. Study 55 puts numbers on it. No arm is close: each star's error would have to fall by
 \mreSettledSpreadLo--\mreGridSpreadHi, and the arms are already time-limited at $10^5$ A100-hours. But the random part, which does not grow with
-$N$, is already near the budget. A method whose error is \emph{random by construction}, its shared part zero, would be
+$N$, is already near the budget. A method whose error is \emph{random by construction}, its systematic bias zero, would be
 judged by that part alone, which 60 stars measure well. Two candidates: importance sampling with the network's posterior
 as proposal (unbiased in expectation, Section~\ref{sec:a44_arms}; not yet run), and a grid randomised star by star
 (random offsets of its cells), which turns the grid's deterministic error into a random one. Caveats: the reference is
@@ -255,7 +255,7 @@ and its random part against the budget.
 \includegraphics[width=\textwidth]{ba01_method_pareto.pdf}
 \caption{Left: for each of the grid's three arms, the bias it would cause in an exponent at $10^6$ stars,
 $|\Delta b|/\sigma_b$ (the worst of the four exponents), against the A100-hours it would take. Filled: the random part;
-open: the shared part's $2\sigma$ upper bound from the 60 stars. The line is the budget, $0.1\,\sigma_b$. Right: each
+open: the $2\sigma$ upper bound on the systematic bias from the 60 stars. The line is the budget, $0.1\,\sigma_b$. Right: each
 star's error gradient $|\partial\delta/\partial b_1|$ (how much its error changes per unit change of $\nu_{\max}$'s
 luminosity exponent) for the settled rule against its S/N, with the tolerance the budget sets on its population mean.}
 \label{fig:a44_arms}
@@ -268,6 +268,13 @@ Fisher approximation, against S/N. Solid: agreement; dashed: a factor two. Trian
 gives almost nothing.}
 \label{fig:a44_fisher}
 \end{figure}
+
+\paragraph{A note on the defaults' arm (2026-11-25).}\label{sec:a44_compile} The three arms ran one after another in each
+star's task, the defaults first. Their first round does the same work in all three (the same cells and evaluations), but
+took \mreFirstRoundFirst\,s in the defaults' arm against \mreFirstRoundOther\,s in the other two: the first arm pays
+JAX's compilation, about \mreCompileSeconds\,s of its 10 minutes. It then hit the clock in \mreGridCapped\ of \mreStars\ stars with fewer cells than the settled rule, its
+refinement cut short. Its cost is overstated and its error is in part the clock's; the 5000-cell cap and the settled rule
+are the grid's fair measurements. Study 59 found the same effect in its own arms (Chapter~\ref{ch:a51_method_arms}).
 
 \section{A wrong jitter (study 53)}\label{sec:a44_jitter}
 How wrong may the instrument's jitter be (T1.16 fits it on DR4's quiet stars) before $\nu_{\max}$ notices? Exactly, with

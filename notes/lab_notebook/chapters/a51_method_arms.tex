@@ -1,0 +1,345 @@
+\chapter[NPE-IS against the budget (study 59)]{Neural posterior estimation with importance sampling (NPE-IS) against the budget (study 59, T1.15 (c))}\label{ch:a51_method_arms}
+\emph{2026-11-25.} \textbf{Purpose.} Each star enters the population fit through one number per population model, its
+\emph{term}, an integral of its likelihood against the population density. How that integral is computed leaves an error
+in every star, and summed over a million stars an error that leans the same way in each becomes a bias in the fitted
+exponents. Study 55 measured the adaptive grid against that budget: its error is deterministic, leans the same way, and
+no affordable setting brought it within the budget (Chapter~\ref{ch:a44_budget},
+Section~\ref{sec:a44_grid_arms}). The alternative is to compute each term by \emph{importance sampling} from a proposal
+built from neural posterior estimation (NPE): random errors, unbiased by construction, each star's error known from its own
+draws. This study measures four ways of doing that on study 55's stars, against the same reference. The decision on the
+per-star computation (T1.15 (g)) waits on it.
+
+\section{The background: the term, the reference and the budget}\label{sec:a51_background}
+\paragraph{A star's term.} With $z=(x,u,q,s)=(\log_{10}\nu_c,\log_{10}n,\log_{10}Q,s)$ the template's parameters
+($n=\nu_c/\Delta\nu$; the amplitude is integrated inside, by Laplace's method), a star's term for a population density
+$p_\Lambda$ over $(x,u)$ is
+\[
+I(\Lambda)=\int L(z)\,\pi(q,s)\,p_\Lambda(x,u)\,dz ,
+\]
+$L$ the star's likelihood and $\pi$ the interim prior of the nuisances (uniform in $q$ and $s$). The population fit
+maximises $\sum_i\log I_i(\Lambda)$ over the stars.
+
+\paragraph{The reference.} Study 55's 60 simulated T1 stars on DR4's sampling, 12 in each of five S/N strata (0--0.1,
+0.1--0.3, 0.3--1, 1--3, above 3), each stratum later weighted by its share of T1. For each star, $I(\Lambda)$ computed to
+convergence by a strict grid (up to $2\times10^5$ cells, an hour of an A100), on 27 population densities: Gaussians in
+$(\log_{10}\nu_c,\log_{10}\Delta\nu)$ of widths 0.05 and 0.02\,dex, centred on the star's truth shifted by up to
+$\pm0.3$\,dex in $\nu_c$ and $\pm0.04$\,dex in $\Delta\nu$. Moving the centre stands for changing the exponents: a change
+$\Delta b$ in how $\nu_{\max}$ scales with $L$ moves each star's centre by $\Delta b\,(\ell-\ell_0)$.
+
+\paragraph{A method's error and the budget} (Section~\ref{sec:a44_budget}). A method's term differs from the reference's
+by $\delta=\log\hat I-\log I$. A constant $\delta$ cancels; what moves the fit is how $\delta$ changes with $\Lambda$, its
+gradient. Over $N$ stars the fitted exponent moves by a \textbf{random part}, from the gradients' spread from star to
+star, which does not grow with $N$, and a \textbf{systematic bias}, from their mean, which grows as $\sqrt N$. The budget is
+$|\Delta b|/\sigma_b<0.1$ for each of the four exponents at $N=10^6$; we quote the worst. A random method has no systematic
+bias by construction except one: $\log\hat I$ is biased low by about half its relative variance, $-\tfrac12{\rm se}^2$,
+which each star's draws estimate and the analysis adds back. What is left of it bounds the systematic bias.
+
+\section{The NPE}\label{sec:a51_head}
+Neural posterior estimation (NPE, M10; the network is called the NPE in the code and in earlier chapters): given a star's light curve, a diffusion model draws samples of the
+template's parameters from an approximation of their posterior, by integrating the probability-flow ODE (Heun's method,
+32 steps). This study uses \code{template-head-v0} (study 58: the nested template on simulated stars, without an LSP)
+after $10^6$ of its $4\times10^6$ training steps, and its post-hoc averages: weights averaged over the training's recent
+snapshots with a relative width $\sigma_{\rm rel}$ (A32). Per star, 512 draws of $z$. The NPE need not be right: it
+only has to put the proposal where the posterior is, and the weights correct the rest.
+
+\section{The arms}\label{sec:a51_arms}
+\paragraph{What every arm does.} Draw $K$ points $z_k$ from a proposal $q$ and weigh each, with the grid's own
+pointwise likelihood (the same amplitude integral, the same outliers, so that the arms and the reference compute the same
+quantity); then, for every population density at once,
+\[
+w_k=\frac{L(z_k)\,\pi(z_k)}{q(z_k)},\qquad \hat I(\Lambda)=\frac1K\sum_kw_k\,p_\Lambda(x_k,u_k),
+\]
+unbiased whatever $q$ is, as long as $q$ covers the target. Every proposal is a \emph{defensive mixture}: a share
+$\alpha=0.1$ of it is uniform over the whole prior box, so that no region with posterior mass is missed entirely and the
+weights stay bounded. From the same draws: the standard error se of $\log\hat I$ (delta method), the effective sample size
+${\rm ESS}=(\sum w)^2/\sum w^2$, and $\hat k$, the tail shape of the largest weights (Pareto-smoothed importance sampling):
+above 0.7 the weights' variance is effectively infinite and se is not to be trusted.
+
+\paragraph{NPE-IS (\code{is<K>}): importance sampling from the NPE} ($K$ = 256, 1024, 4096, 16\,384). The proposal is a kernel
+mixture on the NPE's 512 draws: one Gaussian at each draw, all with the draws' covariance scaled by Scott's factor and
+inflated by 1.5 (its diagonal floored at $10^{-3}$, so an NPE sure of a parameter still gets kernels of some width),
+plus the uniform 10\,\%. The kernels keep the NPE's modes and correlations; their tails cover its errors.
+
+\paragraph{Tilted NPE-IS (\code{pop<K>}): the proposal tilted toward the population} (added 2026-11-24, after Essick \& Farr 2022). The NPE
+proposes from the posterior under the \emph{interim} prior; the term needs it under the \emph{population}, which is much
+narrower (0.05\,dex here). Reweighting the first into the second leaves few effective draws. So each kernel is multiplied (tilted)
+by a pilot population density, Gaussian in $(\log_{10}\nu_c,\log_{10}\Delta\nu)$: the product of two Gaussians is again a
+Gaussian, so the tilted kernels are exact and can be drawn from. The mixture: 60\,\% tilted kernels, 30\,\% untilted
+(in case the pilot is off), 10\,\% uniform. The pilot here is the true population's centre, the best case a pilot fit
+could give; the 27 densities, up to 0.3\,dex off, show what a wrong pilot costs, from the same draws. Same $K$.
+
+\paragraph{NPE-seeded grid IS (\code{hybrid<C>}): a small grid placed by the NPE} ($C$ = 300, 1000, 3000 cells). The NPE's densest draws (five
+of them, at least 0.05\,dex apart in $x$) seed an adaptive grid of at most $C$ cells over $(x,u)$. The proposal draws a
+cell in proportion to its mass and a point uniformly inside it, and draws $(q,s)$ half from the NPE's kernels and half
+uniformly; plus the uniform 10\,\%. The grid sees the likelihood where the NPE may misplace it, and the weights remove
+the grid's own error. 4096 draws.
+
+\paragraph{NPE (EMA $\sigma$) (\code{w<$\sigma$>}): the averaging width} ($\sigma_{\rm rel}$ = 0.02, 0.03, 0.05, 0.07, 0.10, 0.15). The NPE's
+post-hoc average of each width, its own 512 draws, the NPE-IS proposal with 4096 draws: which averaging makes the best
+proposal (study 39 found 0.02--0.07 equivalent for the one-mode NPE).
+
+\section{What we did}\label{sec:a51_did}
+One A100 task per star (\code{studies/59\_method\_arms.py}, run \code{method-arms-v0}, 60 tasks), every arm on the same
+star, the 27 terms of each compared with study 55's reference. Per arm: the calibration of its stated errors (the spread
+of $\delta/{\rm se}$ over stars and densities, 1 if honest), the random part and the bound on the systematic bias at $10^6$ stars,
+and the cost. A task's recorded times include JAX's compilation: the NPE's first sampling (\marHeadCompile\,s, against
+\marHeadSteady\,s compiled) and one compilation per new batch shape, which falls on each NPE-IS arm (about
+\marShapeCompile\,s each). The costs below are the compiled ones: the tilted NPE-IS arm, run later at the same $K$, gives
+the cost of $K$ draws for both.
+
+\section{Results}\label{sec:a51_results}
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+method, knob & A100-h & ESS & $\delta/{\rm se}$ & random & systematic \\
+ & ($10^6$ stars) & (interim) & (spread) & part & (bound) \\
+\midrule
+NPE-IS, 256 & \marIsCFGHours & \marIsCFGEss & \marIsCFGPull & \marIsCFGRandom & \marIsCFGBound \\
+NPE-IS, 1024 & \marIsBACEHours & \marIsBACEEss & \marIsBACEPull & \marIsBACERandom & \marIsBACEBound \\
+NPE-IS, 4096 & \marIsEAJGHours & \marIsEAJGEss & \marIsEAJGPull & \marIsEAJGRandom & \marIsEAJGBound \\
+NPE-IS, 16384 & \marIsBGDIEHours & \marIsBGDIEEss & \marIsBGDIEPull & \marIsBGDIERandom & \marIsBGDIEBound \\
+tilted NPE-IS, 256 & \marPopCFGHours & \marPopCFGEss & \marPopCFGPull & \marPopCFGRandom & \marPopCFGBound \\
+tilted NPE-IS, 1024 & \marPopBACEHours & \marPopBACEEss & \marPopBACEPull & \marPopBACERandom & \marPopBACEBound \\
+tilted NPE-IS, 4096 & \marPopEAJGHours & \marPopEAJGEss & \marPopEAJGPull & \marPopEAJGRandom & \marPopEAJGBound \\
+tilted NPE-IS at 16\,384 draws & \marPopBGDIEHours & \marPopBGDIEEss & \marPopBGDIEPull & \marPopBGDIERandom & \marPopBGDIEBound \\
+NPE-seeded grid IS, 300 cells & \marHybridDAAHours & \marHybridDAAEss & \marHybridDAAPull & \marHybridDAARandom & \marHybridDAABound \\
+NPE-seeded grid IS, 1000 cells & \marHybridBAAAHours & \marHybridBAAAEss & \marHybridBAAAPull & \marHybridBAAARandom & \marHybridBAAABound \\
+NPE-seeded grid IS, 3000 cells & \marHybridDAAAHours & \marHybridDAAAEss & \marHybridDAAAPull & \marHybridDAAARandom & \marHybridDAAABound \\
+NPE (EMA 0.05) & \marWidthAAFHours & \marWidthAAFEss & \marWidthAAFPull & \marWidthAAFRandom & \marWidthAAFBound \\
+\bottomrule
+\end{tabular}
+\caption{Each arm: its compiled cost for $10^6$ stars, the median effective sample size, the calibration of its stated
+errors (1 if honest), and the worst exponent's random part and the bound on its systematic bias, $|\Delta b|/\sigma_b$ at $10^6$ stars
+(the budget: 0.1). The other averaging widths are as NPE (EMA 0.05) (Figure~\ref{fig:a51_width}).}
+\label{tab:a51_arms}
+\end{table}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Against the grid, like for like} (Figure~\ref{fig:a51_pareto}). Sampling is cheaper by one to two
+  orders of magnitude (\marIsBGDIEHours\ A100-hours for $10^6$ stars at 16\,384 draws, against \mreCapHours\ to
+  \mreGridHours\ for the grid), and its systematic bias, the part that grows with the number of stars, is bounded several
+  times lower (\marPopBGDIEBound\ for tilted NPE-IS at 16\,384 draws, against \mreCapBound\ to \mreGridBound\ for the grid). Its
+  random part is larger (\marPopBGDIERandom\ against \mreCapRandomBTwo\ for the grid's 5000-cell cap). Neither is within
+  the budget on either part.
+\item \textbf{No arm meets the budget} (Table~\ref{tab:a51_arms}, Figure~\ref{fig:a51_pareto}): the best random part is
+  \marPopBGDIERandom\ (tilted NPE-IS at 16\,384 draws), and the smallest bound on the systematic bias is \marPopBGDIEBound. The population
+  tilt helps (tilted NPE-IS below NPE-IS at each $K$ from 1024 draws on); NPE-seeded grid IS has the smallest random part, at
+  far greater cost.
+\item \textbf{The stated errors are too small}: the spread of $\delta/{\rm se}$ runs from \marIsBGDIEPull\ to
+  \marHybridDAAAPull\ (Figure~\ref{fig:a51_calibration}). For the
+  typical star they are about right; the spread comes from the stars where the proposal misses the posterior, which
+  se cannot see. $\hat k$ exceeds 0.7 for \marKhatBad\ of \marStars\ stars at 16\,384 draws.
+\item \textbf{It fails on the bright stars.} With 16\,384 draws the median ESS (under the interim prior) is \marEssFaint\ in the faintest stratum and
+  \marEssBright\ in the brightest, where $\hat k>0.7$ for \marKhatBadBright\ of \marPerStratum\ stars. The worst, star
+  \marWorstStar\ (S/N \marWorstSnr), is \marWorstMiss\ nats off in every arm: a catastrophic miss.
+\item \textbf{The NPE is off where the posterior is narrow} (Figure~\ref{fig:a51_head}). For the \marBright\ stars of S/N
+  above 1, the NPE's median $\nu_c$ is more than 3 of its own widths from the reference posterior's in
+  \marHeadOffBright, up to \marHeadPullMax\ widths. The offset is systematic, toward the middle of the prior: for the
+  \marHeadLowN\ bright stars at the lowest $\nu_c$ (below 0.12\,$\mu$Hz) the NPE is off by \marHeadLowMin\ to
+  \marHeadLowMax\,dex, for the \marHeadHighN\ at the highest (above 1.2\,$\mu$Hz) by \marHeadHighMax\ to
+  \marHeadHighMin\,dex. Its draws are narrow and in the wrong place, so its kernels put almost nothing where the
+  posterior is, and the uniform 10\,\% is all that finds it.
+\item \textbf{The averaging width does not matter} (Figure~\ref{fig:a51_width}): the efficiency and the random part vary
+  without trend from 0.02 to 0.15.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{bb01_method_pareto.pdf}
+\caption{Sampling against the grid, like for like. Each panel: the worst exponent's bias at $10^6$ stars against
+the A100-hours for $10^6$ stars (compiled). Left: the random part, which does not grow with the number of stars; right:
+the upper bound on the systematic bias, which grows as its square root. Green: within the budget. Each point is labelled
+by what changes along its curve. NPE-IS (purple) and tilted NPE-IS (green): the number of importance-sampling draws per
+star, $K$ (256 to 16\,384), the label of the higher of each pair above it and of the lower below. NPE-seeded grid IS
+(brown): the cells allowed to the small grid placed by the network, $C$ (300 to 3000), each with 4096 draws. Adaptive
+grid (black, study 55): its three stopping rules (at most $2\times10^4$ cells, at most 5000 cells, and the settled rule,
+each within 10 minutes), each labelled by the mean number of cells a star received. Hollow: the $2\times10^4$-cell
+rule, which ran first in each task and paid JAX's compilation (Section~\ref{sec:a44_compile}): its cost is overstated
+and its refinement cut short by the clock.}
+\label{fig:a51_pareto}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{bb04_head_offset.pdf}
+\caption{Where the NPE puts $\nu_c$: its draws' median minus the reference posterior's, against the reference's $\nu_c$,
+the bar the NPE's own half-width. Red: S/N above 1, where the posterior is narrow. The NPE is pulled toward the middle
+of the prior at both ends.}
+\label{fig:a51_head}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\textwidth]{bb02_method_calibration.pdf}
+\caption{The spread of each arm's error over its stated error, over the stars and densities: 1 if the stated errors are
+honest.}
+\label{fig:a51_calibration}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bb03_head_width.pdf}
+\caption{The averaging width: the median importance efficiency (ESS over draws, left) and the random part (right) against
+$\sigma_{\rm rel}$.}
+\label{fig:a51_width}
+\end{figure}
+
+\section{By S/N, and routes between methods}\label{sec:a51_strata}
+\paragraph{What the split shows.} The figures above give one number per method, summed over all stars. Both parts of
+the error are sums over the stars, so each can be split by S/N stratum: the random part's share of stratum $s$ is
+$\varepsilon\sqrt{w_s\,{\rm var}_s(\partial\delta/\partial b)}/(t\sqrt N)$, the shares adding in quadrature; the systematic
+part's is the stratum's weighted mean, with the grid's standard error beside it, the shares adding linearly. Split this
+way, each method alone gives back exactly the totals above. Figure~\ref{fig:a51_strata} shows each stratum's share
+against the cost per star, the worst exponent in each stratum.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The grid's random part is small in every stratum} (\marGridBrightRandom\ on the brightest stars), its
+  bound on the systematic bias large in every stratum (at least \marGridSysMin): 12 stars a stratum bound it no better.
+\item \textbf{The NPE-IS methods do best on the faintest stars}, where the posterior is broad: tilted NPE-IS at 16\,384
+  draws contributes \marTiltFaintRandom\ to the random part and \marTiltFaintSys\ to the systematic bias there, and
+  more in every brighter stratum; the brightest stratum dominates both parts of every NPE-IS method.
+\item \textbf{No method is within the budget in any stratum} on the systematic bias.
+\end{itemize}
+
+\paragraph{Routes.} A method could be chosen per stratum, the S/N being known before the per-star computation. Choosing
+freely among all the methods and knobs in each stratum would select on the 12 stars' noise (the variants of the same
+method, the averaging widths, trade places from stratum to stratum). So the routes are fixed in advance: one method below
+an S/N edge and another above it, for each pair of three methods at one knob each (tilted NPE-IS at 16\,384 draws,
+NPE-seeded grid IS at 1000 cells, the grid at its 5000-cell cap) and each of the four edges, \marRoutes\ routes, scored
+by the worst exponent's random part plus its bound on the systematic bias (Figure~\ref{fig:a51_routes}). \marRoutesBetter\
+of them improves on every method alone: tilted NPE-IS below S/N \marRouteEdge\ and NPE-seeded grid IS above, a total of
+\marRouteTotal\ against \marTiltTotal\ for tilted NPE-IS alone (random part \marRouteRandom, systematic bias
+\marRouteSystematic), for \marRouteHours\ A100-hours for $10^6$ stars. Every route through the grid is worse: its bound on
+the systematic bias, large in every stratum, outweighs its small random part. Routing does not reach the budget; the
+bright stars need a better proposal.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bb05_method_strata.pdf}
+\caption{Each method's error by S/N stratum (columns; the share of T1's stars under each title): the stratum's share of
+the random part (top) and of the upper bound on the systematic bias (bottom), at $10^6$ stars, against the A100-seconds a
+star (compiled). The worst exponent in each stratum. Along each curve the knob grows with the marker: 256 to 16\,384
+draws for NPE-IS and tilted NPE-IS, 300 to 3000 cells for NPE-seeded grid IS. Black squares: the grid's 5000-cell cap and
+settled rule. The systematic bias's bound is, for the NPE-IS methods, the whole $-\tfrac12{\rm se}^2$ bias before its
+correction (their only systematic error by construction); for the grid, $|m|+2\,{\rm se}(m)$ from the stratum's 12 stars.
+Green: below the budget, 0.1, for the total.}
+\label{fig:a51_strata}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bb06_method_routes.pdf}
+\caption{Routes by S/N: one method below an S/N edge and another above (grey), the three methods they combine alone
+(coloured), and the one route better than each method alone (orange). The worst exponent's random part (left) and upper
+bound on the systematic bias (right) at $10^6$ stars, against A100-hours for $10^6$ stars.}
+\label{fig:a51_routes}
+\end{figure}
+
+\section{Tracking the accuracy, as the Monte Carlo literature does}\label{sec:a51_tracking}
+\paragraph{What we need.} A way to tell, from the method's own output on DR4, whether its accuracy is enough for $N$ stars,
+with T1's mix of S/N, without a reference (which costs an hour of an A100 a star). Population inference in
+gravitational-wave astronomy faced the same question for its Monte Carlo sums over each event's posterior samples
+reweighted to the population, and answered it.
+
+\paragraph{What the literature found.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Farr (2019)} (Res.\ Notes AAS 3, 66): for the selection integral, a Monte Carlo sum with effective sample
+  size $N_{\rm eff}$, the population's posterior stays well defined only if $N_{\rm eff}>4N$ (with $N$ the events), and
+  the sum's uncertainty enters the likelihood at relative order $N/N_{\rm eff}$: the required samples grow linearly
+  with the number of events.
+\item \textbf{Essick \& Farr (2022)} (arXiv:2204.00461): the Monte Carlo variance of the population log-likelihood is a
+  sum over events, ${\rm Var}[\ln\hat{\mathcal L}]\approx\sum_i{\rm Var}[\hat Z_i]/Z_i^2$, plus the selection term. Required
+  pointwise, ${\rm Var}[\Delta\ln\hat{\mathcal L}]\ll1$ would need $O(N)$ samples an event. But what moves the inference is
+  the variance of the \emph{difference} of $\ln\hat{\mathcal L}$ between population parameters the data still allow;
+  averaged over the hyperposterior, which narrows as $N$ grows, it needs only a constant number of samples an event. They
+  argue against approximate marginalizations over the Monte Carlo uncertainty, which bias the result.
+\item \textbf{Talbot \& Golomb (2023)} (arXiv:2304.06138): the same variance, written as an effective sample size per
+  integral, $n_{\rm eff}=M\langle f\rangle^2/\langle f^2\rangle$, with $f$ the samples' weights \emph{times the population
+  density}. Their criterion: $\langle\Delta\ln\mathcal L\rangle$, the variance of the log-likelihood difference between
+  pairs of population parameters drawn from the hyperposterior, below about 1; above it, the inferred populations are
+  biased, which they test with p-value distributions over many simulated catalogues.
+\end{itemize}
+Two lessons carry over. The effective sample size that matters is the one \emph{under the population}: the weights
+times $p_\Lambda$. And the criterion is on the log-likelihood's variance across the population parameters the data allow,
+not at a point.
+
+\paragraph{Our quantities, in their terms.} For star $i$, our draws give the term $\hat I_i(\Lambda)$ and its standard error
+${\rm se}_i(\Lambda)$; the \textbf{population-weighted effective sample size} is exactly
+\[
+{\rm ESS}_{\Lambda,i}=\frac{\big(\sum_kw_kp_\Lambda(z_k)\big)^2}{\sum_k\big(w_kp_\Lambda(z_k)\big)^2}=\frac1{{\rm se}_i^2+1/K},
+\]
+which the ESS reported so far (of the weights $w_k$ alone, under the interim prior) is not. Our random part $R$
+(Section~\ref{sec:a44_budget}) is Talbot \& Golomb's quantity: two population parameters drawn from the hyperposterior lie
+about $\sqrt2\,\sigma_b$ apart, so the variance of the summed error between them is $2\sigma_b^2N\,{\rm var}(\partial\delta/
+\partial b)$, and with $\sigma_b^2=1/(N\bar F)$,
+\[
+\langle\Delta\ln\mathcal L\rangle=2R^2 .
+\]
+Like theirs, it does not grow with $N$: Essick \& Farr's constant number of samples an event. Our budget $R<0.1$ is
+$\langle\Delta\ln\mathcal L\rangle<0.02$, fifty times stricter than their threshold; theirs is $R<1/\sqrt2$. Our
+\textbf{systematic part}, the $-\tfrac12{\rm se}^2$ bias of the logarithm, is what they leave inside the variance; it adds
+up over the stars and grows, relative to $\sigma_b$, as $\sqrt N$ (Farr's $N/N_{\rm eff}$). We correct it; what remains
+should fall as $1/K^2$ where the weights are well behaved, so the uncorrected bias, used here, bounds it from above.
+Every one of these is trustworthy only where $\hat k<0.7$.
+
+\paragraph{By stratum, and scaled to $N$.} The S/N strata behave differently and come in T1's proportions, so the
+accuracy is tracked per stratum and summed with T1's shares (Figure~\ref{fig:a51_tracking}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Under the population, NPE-IS has almost no effective draws}: \marEssIsFaint\ of 16\,384 on the faintest
+  stars, where its interim ESS is \marEssInterimFaint. Tilted NPE-IS keeps \marEssPopFaint\ (\marEffPopFaint\,\% of its
+  draws), and its ESS grows in proportion to $K$ in every stratum, as a Monte Carlo sum's should
+  (left). On the brightest stratum it keeps \marEssPopBright\ (\marEffPopBright\,\%).
+\item \textbf{Where $\hat k<0.7$ for most stars, the stated errors are honest}: the spread of $\delta/{\rm se}$ is
+  \marCalPopLo--\marCalPopHi\ in the four fainter strata (middle). On the brightest, $\hat k>0.7$ for \marKhatPopBright\,\%
+  of the stars and the errors are understated \marCalPopBright-fold: there the draws do not track their own accuracy, and
+  more of them would not help.
+\item \textbf{The draws a star needs}, from the measurement at 16\,384 and se$^2\propto1/K$, allocated across the four
+  fainter strata at least cost (Lagrange: $K_s\propto\sqrt{\alpha_s/(w_sc_s)}$, with $\alpha_s$ a stratum's share of $R^2$
+  at one draw and $c_s$ its cost a draw), the brightest stratum given to the grid (\marBrightStars\ stars at $N=10^6$,
+  \marHoursBrightGrid\ A100-hours): for Talbot \& Golomb's threshold, \marKLooseLo--\marKLooseHi\ draws a star,
+  \marHoursLoose\ A100-hours in all at $10^6$ stars; for our budget $R<0.1$, \marKStrictLo--\marKStrictHi\ draws,
+  \marHoursStrict; the grid on every star, \marHoursGridAll. With the uncorrected bias's bound as a further
+  constraint, the draws grow as $\sqrt N$ beyond about $10^6$ stars (right, dashed); after the correction, this is an
+  upper bound.
+\end{itemize}
+
+\paragraph{What we track from now on.} Per star: ${\rm ESS}_\Lambda$ at the pilot population and $\hat k$; a star with
+$\hat k>0.7$ or ${\rm ESS}_\Lambda$ below its stratum's requirement gets more draws or the grid. Per survey: $R$ by
+stratum, summed with T1's shares, $\langle\Delta\ln\mathcal L\rangle=2R^2$, and the bound on the systematic bias at the
+survey's $N$. Study 59's reference is what checks that these self-reported quantities predict the measured error; it
+does so wherever $\hat k<0.7$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bb07_method_tracking.pdf}
+\caption{Tracking the accuracy. Left: the population-weighted effective sample size, the median in each S/N stratum,
+against the draws a star (solid: tilted NPE-IS; dashed: NPE-IS; dotted: proportional to $K$). Middle: tilted NPE-IS at
+16\,384 draws, the spread of its error over its stated error in each stratum (1: honest), and the share of stars with
+$\hat k>0.7$ above each bar. Right: the A100-hours to meet the budget against the survey's size, tilted NPE-IS on the four
+fainter strata (its draws allocated at least cost) and the grid on the brightest, for Talbot \& Golomb's threshold
+($\langle\Delta\ln\mathcal L\rangle<1$, green) and our $R<0.1$ (purple), with the uncorrected bias's bound as a further
+constraint (dashed); black: the grid on every star.}
+\label{fig:a51_tracking}
+\end{figure}
+
+\section{Discussion}\label{sec:a51_discussion}
+Importance sampling is only as good as its proposal, and this NPE is not good enough where it matters most: the bright
+stars, which carry most of the information about the exponents and have the narrowest posteriors. Its error is a
+systematic pull toward the middle of the prior, which a network still learning, or trained on inputs that differ from
+the stars it is given here, would both produce; at $10^6$ of $4\times10^6$ steps the first is likely, and the second is to
+check (\code{template-head-v0} was trained with three bands, these stars are fitted on G alone). The averaging width
+cannot fix an NPE that is wrong rather than noisy. The defensive 10\,\% keeps the sums finite but is far too diffuse to
+find a posterior 0.01\,dex wide: those stars' errors are large, heavy-tailed and understated.
+
+What the arms show beyond the NPE: the population tilt does what Essick \& Farr predict (more effective draws near the
+population, a smaller random part at the same cost), and NPE-seeded grid IS, whose grid does not depend on the NPE being right,
+has the smallest random part. Neither is near the budget with this NPE. The cost is not the obstacle: once compiled,
+16\,384 draws cost \marIsBGDIEHours\ A100-hours for $10^6$ stars, against \mreGridHours\ for the grid's defaults.
+
+\section{Decisions and next steps}\label{sec:a51_decisions}
+2026-11-25: no NPE-IS method is adopted; the per-star stage keeps the grid (study 66). Proposed next: (1) the same arms with
+the NPE's later snapshots (up to $4\times10^6$ steps) and with \code{template-head-lsp-gband-v0}, trained on G alone, to
+tell an undertrained NPE from a mismatched one; (2) a test of the NPE's calibration on its own (the true $\nu_c$'s rank
+among its draws, by S/N), cheaper than this study; (3) guided NPE-IS (T1.15 (c$'$)): the population as guidance in the NPE's sampler, which
+draws near the population from the start rather than tilting afterwards.

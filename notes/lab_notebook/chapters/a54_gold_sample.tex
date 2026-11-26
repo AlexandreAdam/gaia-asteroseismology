@@ -1,0 +1,50 @@
+\chapter[The gold sample (the plan)]{The gold sample: nested-sampling references for 128 stars, and every method on them (study 70, the plan)}\label{ch:a54_gold}
+\emph{2026-11-26.} \textbf{Purpose.} Every method arm so far (studies 55, 59, the plan of 69) was scored against study
+55's references: the adaptive grid itself, refined further. Two things weaken that standard. The references stopped on
+their time limit, not their own criterion, on 59 of the 60 stars (Chapter~\ref{ch:a44_budget}); and the grid integrates
+the linewidth and the shape by fixed nodes where the random arms integrate them exactly, so an arm's ``error'' held some
+of the reference's own. The decisions of this chapter (yours, 2026-11-26): a new reference by nested sampling,
+independent of the grid and of the network; 128 stars, kept apart as the \emph{gold sample} and grown by new runs,
+never recomputed; the reference computed as its own job, the arms after it; and every number of studies 55 and 59
+recomputed against it, so that the Pareto plot and the conclusions are checked against the new standard.
+
+\section{The reference}\label{sec:a54_reference}
+The term every arm estimates is
+\[
+I(\Lambda)=\int L(z)\,\pi(q,s)\,p_\Lambda(x,u)\,dz,\qquad z=(x,u,q,s)=(\log_{10}\nu_c,\log_{10}n,\log_{10}Q,s),
+\]
+with $L$ the grid's pointwise likelihood (the amplitude by Laplace) and $\pi$ uniform in $q$ and $s$ over the box
+(Chapter~\ref{ch:a44_budget}). The reference integrates exactly this function, by nested sampling: blackjax's nested
+slice sampling (Yallup, Kroupa \& Handley 2026, arXiv:2601.23252; \code{blackjax.nss}, in the release since 1.7), whose
+live points are replaced in batches by hit-and-run slice moves, vectorized on the GPU.
+
+\paragraph{One run for all the population densities.} Nested sampling integrates against a prior. Here the prior in
+$(x,u)$ is the mixture of the 27 population densities around the truth with 10\,\% of the box,
+$P(z)=\pi(q,s)\,p_{\rm env}(x,u)/C$, $p_{\rm env}=0.9\cdot\frac1{27}\sum_\Lambda p_\Lambda+0.1\,U_{\rm box}$, so that one run's
+dead points, of posterior weights $W_i$, give every term:
+\[
+I(\Lambda)=C\,Z_{\rm env}\sum_iW_i\,\frac{p_\Lambda(x_i,u_i)}{p_{\rm env}(x_i,u_i)},
+\]
+the ratio bounded by $27/0.9$. $Z_{\rm env}$'s own error is common to the 27 terms and cancels in their differences, the
+gradients the population fit uses. The box's share keeps the dead points useful for other densities later: they are
+stored with their weights.
+
+\paragraph{Its error.} Each run's simulated volume shrinkages give a spread; two independent runs per star add the
+inner sampler's own noise. Checked first on a four-dimensional Gaussian with a known evidence: 1000 live points, half
+replaced per step, 20 slice moves each ($5d$), unbiased within about 0.1 nat over eight runs, its stated errors about
+right; and in the tests on a likelihood Gaussian in $z$, where the terms are known in closed form
+(\code{test\_nested\_reference}).
+
+\section{The stars}\label{sec:a54_stars}
+The S/N-stratified selection of studies 55 and 59 (seed 55, 6000 validation draws; the strata's pools hold 1340, 443,
+492, 492 and 847 stars), 20, 20, 24, 32 and 32 stars from the faintest stratum to the brightest: bright-weighted, where
+the network misses and the methods fail; T1's S/N mix weights the strata only afterwards. The first 12 of each stratum
+are studies 55 and 59's 60 stars, so their results are rescored on them directly. A later gold set takes the next stars
+of each pool in a new run, and the sets are pooled.
+
+\section{The run and what it decides}\label{sec:a54_run}
+One submission, four jobs: the references (128 tasks, two runs each), the gold summary, then the arms (128 tasks, after
+the references): study 55's grid arms, study 59's random arms (NPE-IS, tilted NPE-IS, NPE-seeded grid IS) and the guided
+sampler's (Chapter~\ref{ch:a53_tilted}: the network's flow unguided and Tweedie-guided, S1, and the corrector T), with study 59's head; and their summary. Then every
+number of studies 55 and 59 is computed again against the gold references, first on their 60 stars (do the conclusions
+survive?), then on all 128, with the guided sampler's questions (S1, its $\hat k$ as a flag, T, the routed estimator) on the same footing.

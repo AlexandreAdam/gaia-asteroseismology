@@ -1,0 +1,130 @@
+\chapter[Guided NPE-IS (the plan)]{Guided NPE-IS: drawing each star's posterior under the population, and how we will judge it (T1.15 (c$'$), the plan)}\label{ch:a52_guided}
+\emph{2026-11-25.} \textbf{Purpose.} Study 59 (Chapter~\ref{ch:a51_method_arms}) showed that what limits importance
+sampling from the network is not the number of draws but where they fall. The network (NPE) draws each star's posterior
+under the wide training prior; the population fit needs it under the population, which is far narrower; reweighted from
+one to the other, NPE-IS keeps a few dozen effective draws of 16\,384 on the faintest stars. Tilting the proposal's
+kernels toward a pilot population kept a hundred times more. The next step is to draw under the population in the first
+place: to add the population to the network's own sampler, so that the draws follow it. This chapter plans that arm,
+guided NPE-IS, the measurements that will judge it against the others, and the runs; we expect it to be the best of
+the arms under the population-weighted effective sample size. It also states how the S/N mix that scales every result is
+computed today, and why it must change.
+
+\section{What the population asks of each star}\label{sec:a52_target}
+A star's term in the population fit, for population parameters $\Lambda$, is
+\[
+I(\Lambda)=\int L(\theta)\,\pi(\theta)\,r_\Lambda(\theta)\,d\theta,\qquad
+r_\Lambda(\theta)=\frac{p_\Lambda(x,y)}{\pi(x,y)},
+\]
+with $\theta$ the template's parameters, $\pi$ the training prior, and $p_\Lambda$ the population density over
+$(x,y)=(\log_{10}\nu_c,\log_{10}\Delta\nu)$, the only coordinates the population constrains. Importance sampling estimates
+it from $K$ draws of a proposal $q$, $\hat I=\frac1K\sum_kL\pi r_\Lambda/q$, and its precision is set by the
+\emph{population-weighted} effective sample size, of the weights times $r_\Lambda$ (Chapter~\ref{ch:a51_method_arms},
+Section~\ref{sec:a51_tracking}). That is largest when $q$ is the integrand itself normalized: the star's posterior under
+the population, $p_\Lambda(\theta\mid D)\propto L\,\pi\,r_\Lambda$. NPE draws $q\approx p(\theta\mid D)\propto L\pi$: right
+for the training prior, as far from the target as the population is from the prior. For a faint star, whose likelihood
+is broad, the two differ by the population's whole narrowness, and almost every draw is wasted.
+
+\section{Guidance: the population in the sampler}\label{sec:a52_guidance}
+\emph{Superseded by the design of Chapter~\ref{ch:a53_tilted}, Section~\ref{sec:a53_guided} (2026-11-25): what follows
+is the first sketch, kept for the record.} NPE draws by integrating the probability-flow ODE of its diffusion model from noise ($t=T$) to the data ($t=\varepsilon$),
+\[
+\frac{d\phi}{dt}=f(t)\,\phi-\tfrac12g(t)^2\,\big[s(\phi,t\mid D)+e(\phi,t)\big],
+\]
+in the network's standardized coordinates $\phi$ (Chapter~\ref{ch:a21_diffusion}), with $s$ the learned score and $e$ an
+extra score (\code{PosteriorModel.sample(extra\_score=)}, built for this). At $t\to0$ the target's score is the
+posterior's plus $\nabla_\phi\log r_\Lambda$: a change of prior is an added score (Chapter~\ref{ch:a22_hybrid},
+``The catalogue under $\hat\Lambda$''). At $t>0$ the exact added score is $\nabla\log\mathbb E[r_\Lambda(\phi_0)\mid\phi_t]$,
+which is not known; three approximations, to compare:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{At the noisy point}: $e=\nabla\log r_\Lambda(\phi_t)$. Simple, but at high noise it pulls draws toward the
+  population before the data have spoken, which can push a star whose likelihood disagrees with the pilot into the
+  wrong place.
+\item \textbf{At the denoised estimate}: $e=\nabla\log r_\Lambda(\hat\phi_0)$, with $\hat\phi_0$ Tweedie's estimate from the
+  score (as in diffusion posterior sampling): the pull applies to where the draw is heading, weakly where that is still
+  uncertain.
+\item \textbf{The population noised}: for a Gaussian population in $(x,y)$, its density convolved with the diffusion's
+  noise at $t$ is again Gaussian, $\mathcal N(\mu_tm,\ \mu_t^2S+\sigma_t^2I)$ in the linear coordinates, exact for the
+  population's part; the prior's part, $-\nabla\log\pi$, taken at $\hat\phi_0$.
+\end{enumerate}
+None needs to be exact: the weights correct the proposal to the target. What matters is that the draws land where the
+target has its mass, and that the proposal's density is known.
+
+\paragraph{The coordinates.} The population is Gaussian in $(x,y)$; $\phi$ is linear in $x$ but not in $y$: NPE's
+coordinate for $\Delta\nu$ is $\phi_n=(\log_{10}(n-1)-m_n)/h_n$, $n=\nu_c/\Delta\nu$ (Chapter~\ref{ch:a28_prior_shape}). So
+$\nabla_\phi\log p_\Lambda$ goes through that map's Jacobian, and the training prior's term is
+$\nabla_\phi\log\pi=-4\phi^3$ in the coordinates where it is $e^{-|\phi|^4}$. Each star has its own population centre (the
+relations at its $L$ and $T_{\rm eff}$), so the extra score is per star.
+
+\section{The proposal's density, so that the weights stay exact}\label{sec:a52_density}
+Two ways, both exact:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Kernels on the guided draws}, as for the other arms: Gaussian kernels on the guided draws and the defensive
+  uniform share, a mixture whose density we evaluate. Cheap, and the same estimator as NPE-IS and tilted NPE-IS, so that
+  the comparison is of where the draws are, not of the estimator.
+\item \textbf{The ODE's own density}: the discretized flow is a deterministic, invertible map from the Gaussian at $T$, so
+  its density is the Gaussian's times the inverse of each step's Jacobian determinant, $\log q=\log\mathcal N(\phi_T)-\sum_j
+  \log|\det J_j|$. In four dimensions a Jacobian per step is cheap. This is the exact density of what was drawn,
+  discretization included (the continuous instantaneous change of variables, \code{log\_prob}, is exact only as the steps
+  go to zero). It removes the kernels' widening and uses the draws themselves as the proposal.
+\end{itemize}
+Built first with the kernels; the ODE density as a second variant if the kernels' widening costs efficiency.
+
+\section{The S/N mix: how it is computed, and why it must change}\label{sec:a52_snr}
+Every result of studies 55 and 59 is summed over S/N strata weighted by their shares of T1, and every cost and error at
+$N$ stars scales with those shares. Today (\code{select\_stratified}, \code{star\_properties}): 6000 simulated stars are
+drawn from the \emph{training prior} on DR4's epoch library (the validation split, seed 55); those whose Gaia luminosity
+and temperature fall in T1's domain are kept; each star's S/N is its oscillation's total rms amplitude over the median of
+its $G$ epochs' errors; the five strata (0--0.1, 0.1--0.3, 0.3--1, 1--3, above 3) take their shares from the kept stars'
+counts (\marShareFaint\,\% in the faintest, \marShareBright\,\% above 3), and each stratum's stars are the first 12 in draw
+order.
+
+This is the training prior's mix, not T1's. The prior draws the amplitude log-uniformly over five decades, independently
+of $\nu_{\max}$ and of the magnitude; real giants have amplitudes set by $\nu_{\max}$ (the amplitude relation,
+Chapter~\ref{ch:a35_nuts}) and magnitudes set by their distances, so the real shares differ, perhaps a lot. What will
+replace it: T1's stars as the population model draws them (the relations, the amplitude relation, metallicity, the LSP
+fraction) at the magnitudes of DR3's giants in T1's domain (study 41's sample, their $G$ distribution), each star's
+epoch errors from the error model at its $G$; the strata's shares from that mix. The strata themselves stay equal in
+size, 12 reference stars each (study 55's, reused): accuracy is measured per stratum, and the mix weights the strata only
+after the fact, when accuracy and cost are scaled to Gaia. Two caveats: within a stratum the 12 stars are the training
+prior's mix of $\nu_{\max}$ and amplitude, not T1's; and 12 is thin in the brightest stratum, where most failures are
+(12 more stars there would cost 12 A100-hours of reference).
+
+\section{How the arms will be judged}\label{sec:a52_judge}
+\paragraph{Per stratum, self-reported and measured.} For each arm, knob and stratum: the population-weighted effective
+sample size and $\hat k$, from the draws; the random part's share and its bound on the systematic bias, against the
+reference (Section~\ref{sec:a51_strata}); and the random part \emph{predicted from the draws alone}, by resampling each
+star's draws (a bootstrap of the terms, whose spread across the population densities gives the gradient's variance
+without a reference). The last is what the DR4 run will have; the reference checks it.
+
+\paragraph{The new Pareto plot.} One figure, two panels, every arm along its knob with its points labelled (draws or
+cells), the grid beside them: left, the random part as the Monte Carlo literature states it,
+$\langle\Delta\ln\mathcal L\rangle=2R^2$ at $10^6$ stars with T1's S/N mix; right, the bound on the systematic bias at
+$10^6$ stars; both against the compiled A100-hours for $10^6$ stars. Two horizontal lines on the left: Talbot \& Golomb's
+$\langle\Delta\ln\mathcal L\rangle=1$ and our $0.02$, the threshold being open (Chapter~\ref{ch:a16_open},
+Section~\ref{sec:a16_threshold}). Filled points measured against the reference, open points as the draws report them.
+
+\paragraph{Fair costs.} Every compiled shape warmed up before any arm is timed (study 59's costs had to be reconstructed
+around compilation, and study 55's first arm paid it).
+
+\section{The plan}\label{sec:a52_plan}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Guided NPE-IS built and checked locally} (\code{importance\_terms}, \code{grid-refine}): the three guidance
+  forms, on a toy with a known posterior and population (the population-weighted effective sample size against tilted
+  NPE-IS at equal draws), then on a few of study 55's stars.
+\item \textbf{The S/N mix of T1} from the population model and DR3's magnitudes (Section~\ref{sec:a52_snr}): the
+  strata's shares, a calculation; the reference stars are study 55's, reused.
+\item \textbf{NPE's accuracy against its training steps}: the snapshots of \code{template-head-v0} from $2.5\times10^5$ to
+  $4\times10^6$ steps, on thousands of simulated stars the calibration of NPE's draws (the truth's rank among them, by S/N
+  stratum), on the reference stars the offset of NPE's $\nu_c$ from the reference posterior's in its own widths, and the
+  population-weighted effective sample size of tilted and guided NPE-IS at one draw count. It tells whether the bright
+  stars' miss (Section~\ref{sec:a51_results}) shrinks with training, and which snapshot the arms use. The averaging width
+  is not swept again: from 0.02 to 0.15 it changed nothing measurable (Figure~\ref{fig:a51_width}).
+\item \textbf{The arms again} on the new strata, at the chosen snapshot: NPE-IS, tilted NPE-IS and guided NPE-IS along
+  their draws, NPE-seeded grid IS at one size, the population-weighted effective sample size recorded, costs warmed up;
+  the new Pareto plot.
+\end{enumerate}
+
+\paragraph{What decides.} Guided NPE-IS is adopted for the strata where its measured random part and its bound on the
+systematic bias meet the threshold (once set) at the lowest cost, and where its self-reported accuracy matches the
+measured one; the strata where no IS arm does (the brightest, today) keep the grid or a more expensive arm, at their
+share of T1's stars.
