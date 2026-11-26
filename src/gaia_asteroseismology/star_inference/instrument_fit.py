@@ -289,15 +289,30 @@ class InstrumentFit:
         """j = j₀(G, colour) e^{η_p} of each star."""
         return self.base(G, colour) * np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
 
-    def instrument_for(self, source_id, G, colour, base=None):
-        """One star's ``InstrumentModel``: ``base``'s with this star's jitter as a constant, its bin's ε and the drift (if
-        fitted)."""
-        from .instrument_model import InstrumentModel
-        base = InstrumentModel() if base is None else base
-        j = float(self.jitter(source_id, G, colour)[0])
+    def outlier_rate(self, G, colour) -> float:
+        """ε at (G, colour): the star's bin; where that bin has no fit (too few quiet stars), the nearest fitted G bin of
+        its colour bin, as the jitter is held beyond its fitted bins; else the median of every fitted bin. Never a
+        default of zero (audit D3); raises if no bin is fitted."""
         gi = int(np.clip(np.searchsorted(self.g_edges, G, side="right") - 1, 0, len(self.g_edges) - 2))
         ci = int(np.clip(np.searchsorted(self.colour_edges, colour, side="right") - 1, 0, len(self.colour_edges) - 2))
-        eps = float(self.eps[gi, ci]) if np.isfinite(self.eps[gi, ci]) else base.outlier_rate
+        column = np.asarray(self.eps[:, ci], float)
+        ok = np.flatnonzero(np.isfinite(column))
+        if ok.size:
+            return float(column[ok[np.argmin(np.abs(ok - gi))]])
+        finite = np.asarray(self.eps, float)[np.isfinite(self.eps)]
+        if finite.size:
+            return float(np.median(finite))
+        raise ValueError("the instrument fit has no fitted outlier rate in any bin")
+
+    def instrument_for(self, source_id, G, colour, base=None):
+        """One star's ``InstrumentModel``: ``base``'s with this star's jitter as a constant, its bin's ε
+        (``outlier_rate``) and the drift (if fitted). Raises for a star without G or BP − RP, whose bin is unknown."""
+        from .instrument_model import InstrumentModel
+        if not (np.isfinite(G) and np.isfinite(colour)):
+            raise ValueError(f"star {source_id}: G = {G}, BP − RP = {colour}: its instrument's bin is unknown")
+        base = InstrumentModel() if base is None else base
+        j = float(self.jitter(source_id, G, colour)[0])
+        eps = self.outlier_rate(G, colour)
         drift = self.drift_curve()
         return replace(base, jitter=j, jitter_map=None, outlier_rate=eps,
                        drift=base.drift if drift is None else drift)

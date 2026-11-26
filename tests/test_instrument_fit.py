@@ -97,6 +97,24 @@ def test_map_lookup_instrument_and_file(tmp_path):
     assert back.scale is None and back.jitter(sid, 9.0, 0.5)[0] == pytest.approx(2e-3)
 
 
+def test_an_empty_bin_never_turns_the_outliers_off():
+    """Audit D3: a bin with too few quiet stars has ε = NaN; the star takes its colour bin's nearest fitted G bin, else
+    the median of the fitted bins, never the base's ε of zero; a star without G or colour is refused."""
+    eps = np.array([[0.01, np.nan], [np.nan, np.nan], [0.03, np.nan]])
+    m = fit.InstrumentFit(np.array(EDGES), np.array([-np.inf, 1.0, np.inf]),
+                          np.full((3, 2), 1e-3), np.zeros((3, 2)), eps, np.ones((3, 2), np.int64))
+    from gaia_asteroseismology.star_inference.star_stage import base_instrument
+    assert m.instrument_for(1, 12.75, 0.5, base_instrument()).outlier_rate == 0.03         # its own bin
+    assert m.outlier_rate(11.0, 0.5) in (0.01, 0.03)                                        # the nearest fitted
+    assert m.instrument_for(1, 11.0, 1.5, base_instrument()).outlier_rate == pytest.approx(0.02)   # the median
+    with pytest.raises(ValueError, match="bin is unknown"):
+        m.instrument_for(1, np.nan, 0.5)
+    none = fit.InstrumentFit(np.array(EDGES), np.array([-np.inf, np.inf]), np.full((3, 1), 1e-3), np.zeros((3, 1)),
+                             np.full((3, 1), np.nan), np.ones((3, 1), np.int64))
+    with pytest.raises(ValueError, match="no fitted outlier rate"):
+        none.outlier_rate(11.0, 0.5)
+
+
 def test_quiet_sample_cuts():
     ok = fit.quiet_sample(G=[10, 10, 10, 10, 14, 10], bp_rp=[0.8] * 6, parallax=[20, 2, 20, 20, 20, 20],
                           parallax_error=[0.1] * 6, ruwe=[1.0, 1.0, 2.0, 1.0, 1.0, 1.0], n_epochs=[70] * 6,

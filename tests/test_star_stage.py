@@ -78,12 +78,26 @@ def test_a_task_out_of_time_stops_between_stars_and_continues(files, tmp_path):
     assert rest["new"] == 2 and rest["skipped_done"] == 1
 
 
+def test_a_star_the_instrument_cannot_serve_fails_alone(files, tmp_path):
+    """Audit D3: a colour bin with no fitted G bin used to raise outside the star's try and fail the whole shard (and
+    every resubmission); now each such star is recorded as failed and the shard completes."""
+    from gaia_asteroseismology.star_inference.instrument_fit import NPIX, InstrumentFit
+    empty = tmp_path / "instrument_empty.npz"
+    InstrumentFit(np.array([7.5, 13.5]), np.array([-np.inf, -10.0, np.inf]), np.array([[1e-3, np.nan]]),
+                  np.zeros((1, 2)), np.array([[0.01, np.nan]]), np.ones((1, 2), np.int64), np.zeros(NPIX),
+                  np.zeros(NPIX), np.zeros(NPIX, np.int64)).to_npz(empty)
+    _, result = run_stage(tmp_path, files, instrument=str(empty), no_lsp=True)
+    assert result["new"] == 3 and result.get("failed") == 3
+    st = ss.read(tmp_path / "stars" / "shard_0000.h5")["stars"]
+    assert np.all(np.isnan(st["jitter"]))                                       # no instrument was built
+
+
 def test_real_epochs_need_a_fitted_instrument(files, tmp_path):
     import shutil
     real = tmp_path / "real.h5"
     shutil.copy(files / "lightcurves.h5", real)
     with h5py.File(real, "a") as h5:
-        h5.attrs["gaia_release"] = "Gaia DR4"
+        h5.attrs["gaia_release"] = "DR4"                              # the schema's value (file_schema)
     run = Run("t", (Stage("stars", "star-stage", {"lightcurves": str(real), **TINY}),))
     with pytest.raises(ValueError, match="F1"):
         run_index(run, "stars", 0, tmp_path, force=True)

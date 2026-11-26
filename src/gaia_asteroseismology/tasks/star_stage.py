@@ -92,8 +92,9 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                                   f"{max(durations, default=0) / 60:.0f} min would not fit); shard saved in {out}: "
                                   "resubmit")
         t_star = time.time()
-        inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
-        try:
+        inst = None
+        try:                                           # the instrument too: a star it cannot serve fails alone (D3)
+            inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
             star = star_data(lc, src, instrument=inst, bands=("G",))
             result = ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                 lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
@@ -101,7 +102,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                                 log=lambda m: print(m, flush=True))
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
             print(f"star {sid}: failed, {error!r:.200}", flush=True)
-            result = ss.StarResult(sid, "failed", {"jitter": float(inst.jitter), "eps": float(inst.outlier_rate)})
+            result = ss.StarResult(sid, "failed", {"jitter": float(inst.jitter) if inst is not None else np.nan,
+                                                   "eps": float(inst.outlier_rate) if inst is not None else np.nan})
         ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
         statuses[result.status] = statuses.get(result.status, 0) + 1
         durations.append(time.time() - t_star)

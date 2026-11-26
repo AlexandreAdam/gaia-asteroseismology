@@ -300,12 +300,16 @@ def write_exchange(path, lightcurves: LightCurveSet, sources: Sequence[Source], 
 
 
 def write_clean(path, lcf: LightCurveFile, *, producer: str) -> Path:
-    """Write a clean-layout file from what :func:`read_lightcurves` returned (all its stars)."""
+    """Write a clean-layout file from what :func:`read_lightcurves` returned (all its stars); the source file's
+    ``gaia_release`` is kept, so that the pipeline's guard against the neutral instrument still sees real epochs."""
     src, rows = _lightcurve_tables(lcf.lightcurves, lcf.sources)
     rows.update(lcf.extra_columns)
     rows["raw_row"] = lcf.cleaning.raw_row
     attrs = _lightcurve_attrs(lcf.lightcurves, producer, "clean")
     attrs.update(source_file=lcf.cleaning.source_file, source_sha256=lcf.cleaning.source_sha256)
+    if "gaia_release" in lcf.attrs:                 # real epochs stay marked as real (design/dr4_assumptions.md F1)
+        release = lcf.attrs["gaia_release"]
+        attrs["gaia_release"] = release.decode() if isinstance(release, bytes) else str(release)
     return write_tables(path, attrs, {
         "sources": src, "lightcurves": rows,
         "cleaning": {"row": lcf.cleaning.dropped_row,

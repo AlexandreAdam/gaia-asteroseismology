@@ -94,6 +94,11 @@ def test_the_pipeline_refuses_real_epochs_with_the_neutral_instrument(tmp_path):
     with pytest.raises(ValueError, match="neutral"):
         refuse_neutral_on_real_data(path)
     refuse_neutral_on_real_data(path, allow=True)
+    # the stage reads clean files: the release must survive the clean step (audit D1)
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, write_clean
+    clean = write_clean(tmp_path / "clean.h5", read_lightcurves(path), producer="test")
+    with pytest.raises(ValueError, match="neutral"):
+        refuse_neutral_on_real_data(clean)
 
 
 def test_the_crossmatch_uses_a_table_s_reference_epoch():
