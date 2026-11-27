@@ -23,10 +23,27 @@ and their own evidence N(o; H μ_x, H Σ_x Hᵀ + R_z), and then
 
     y | o ~ N(A μ_x|o + c,  A Σ_x|o Aᵀ + diag s²),
 
-and with the star's light-curve likelihood a Gaussian mixture L(y) = Σ_p e^{λ_p} N(y; μ_p, S_p) (its stored cells:
-``components_from_cells``), the star's marginal is closed form,
+and the star's marginal is
 
-    log Z_n(θ) = log Σ_z w_z N(o; H μ_x, H Σ_x Hᵀ + R_z) Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p).
+    log Z_n(θ) = log Σ_z w_z N(o; H μ_x, H Σ_x Hᵀ + R_z) ∫ L_n(y) N(y; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s²) dy,
+
+in one of two forms, by what the star's likelihood L_n is:
+
+* **its grid cells** (``star_inference.star_stage``; A41's contract: the population density integrated over each stored
+  cell, ``adaptive_grid.integrate``): the stored likelihood is constant over each cell, L = e^{m}/(w_x w_u) for a cell
+  of mass m and widths (w_x, w_u) in (x, u) = (log₁₀ ν_c, log₁₀ n); a column cell is one piece per bin of u, of mass
+  m + g_j − log n_u (``pieces_from_cells``). In y = (x, x − u) the density is a Gaussian N(μ, C); at fixed x its integral
+  over the piece's u-range is a difference of normal CDFs of y₂ given x (mean μ₂ + C₁₂/C₁₁ (x − μ₁), variance
+  C₂₂ − C₁₂²/C₁₁), exact; over x, ``X_NODES`` = 2 Gauss–Legendre nodes (cells are narrow in x: 2 nodes agree with 8 to
+  10⁻⁶ nat):
+
+      ∫_piece L p dy = (e^{m}/w_u) Σ_a w_a N(x_a; μ₁, C₁₁) [Φ(z_a⁺) − Φ(z_a⁻)],
+
+  every stored cell, with no truncation (audit B1: a cap on the components, and a cut 20 nats below the star's peak,
+  both biased Λ);
+* **a Gaussian mixture** L(y) = Σ_p e^{λ_p} N(y; μ_p, S_p) (``components_from_truth``: a star whose y is measured with a
+  Gaussian error, the fit's own checks), closed form:
+  Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p).
 
 θ = (a_g, b_ν, a_ρ, b_Δ, f_ν, f_Δ, log s_ν, log s_Δ, μ_M, log σ_M, logit η, μ_l, log σ_l, τ₀, β, log σ_τ, γ_ν, γ_Δ, k,
 μ_φ, log σ_φ, ρ) is fitted (a survey without metallicities holds the last six fixed: ``NO_METALLICITY``) by maximising Σ_n log Z_n plus weak
@@ -42,6 +59,7 @@ code                math        meaning
 ``f``               f           the relations' offsets from the solar values [dex]
 ``s``               s           their intrinsic scatter [dex]
 ``lw``, ``mu``, ``S``  λ_p, μ_p, S_p  a star's mixture components (log weight, mean, covariance)
+``pieces``          —           a star's grid cells as pieces (x_lo, x_hi, u_lo, u_hi, log mass)
 ``theta``           θ           the fitted parameters (module docstring)
 ==================  ==========  ===============================================================
 
@@ -71,8 +89,8 @@ TEXTBOOK = {"a_g": 1.0, "b_nu": -0.5, "a_rho": 0.5, "b_dnu": 0.0, "f_nu": 0.0, "
 # hardly constrain a scatter (a few hundred stars), without steering it where they do
 PRIOR_WIDTHS = {"a_g": 0.5, "b_nu": 2.0, "a_rho": 0.5, "b_dnu": 2.0, "f_nu": 0.3, "f_dnu": 0.3, "log_s_nu": 1.5,
                 "log_s_dnu": 1.5, "gamma_nu": 1.0, "gamma_dnu": 1.0, "k_feh": 1.0}
-KEEP = 20.0                # cells kept within this many nats of a star's best
-MAX_COMPONENTS = 400
+X_NODES = 2                # Gauss–Legendre nodes in x per cell piece
+STAR_CHUNK = 8             # stars per chunk of the cells' integral (memory, under the gradient)
 
 
 def exponent_matrix(a_g, b_nu, a_rho, b_dnu, gamma_nu=0.0, gamma_dnu=0.0):
@@ -81,34 +99,58 @@ def exponent_matrix(a_g, b_nu, a_rho, b_dnu, gamma_nu=0.0, gamma_dnu=0.0):
     return jnp.array([[a_g, -a_g, 4 * a_g + b_nu, gamma_nu], [a_rho, -1.5 * a_rho, 6 * a_rho + b_dnu, gamma_dnu]])
 
 
-def components_from_cells(cells: dict, u_edges, keep: float = KEEP, max_components: int = MAX_COMPONENTS):
-    """A star's stored cells (``star_inference.star_stage``) as a Gaussian mixture in y = (log₁₀ νmax, log₁₀ Δν):
-    each cell refined in u one component (its centre, the covariance of a uniform cell in (x, u), sheared to
-    (x, x − u)), each column cell one component per u bin (weighted by its profile); the cells within ``keep`` nats of
-    the best, at most ``max_components``. Returns (λ, μ (K, 2), S (K, 2, 2))."""
+def pieces_from_cells(cells: dict, u_edges) -> np.ndarray:
+    """A star's stored cells (``star_inference.star_stage``) as pieces (P, 5): (x_lo, x_hi, u_lo, u_hi, log mass), a cell
+    refined in u one piece, a column cell one piece per bin of u (mass m + g_j − log n_u, its profile g); every cell,
+    none dropped (module docstring)."""
     x_lo, x_hi, u_lo, u_hi = (np.asarray(cells[k], float) for k in ("x_lo", "x_hi", "u_lo", "u_hi"))
     lm = np.asarray(cells["log_mass"], float)
-    prof = np.asarray(cells["u_profile"], float)
+    prof = np.asarray(cells["u_profile"], float).reshape(len(lm), -1)
     edges = np.asarray(u_edges, float)
-    ok = lm >= lm.max() - keep
-    lw, mu, S = [], [], []
-    for i in np.flatnonzero(ok):
-        xc, vx = (x_lo[i] + x_hi[i]) / 2, (x_hi[i] - x_lo[i]) ** 2 / 12
-        if np.all(np.isfinite(prof[i])):                      # a column cell: one component per u bin
-            n_u = prof.shape[1]
-            for j in range(n_u):
-                uc, vu = (edges[j] + edges[j + 1]) / 2, (edges[j + 1] - edges[j]) ** 2 / 12
-                lw.append(lm[i] + prof[i, j] - np.log(n_u))
-                mu.append((xc, xc - uc))
-                S.append(((vx, vx), (vx, vx + vu)))
-        else:
-            uc, vu = (u_lo[i] + u_hi[i]) / 2, (u_hi[i] - u_lo[i]) ** 2 / 12
-            lw.append(lm[i])
-            mu.append((xc, xc - uc))
-            S.append(((vx, vx), (vx, vx + vu)))
-    lw, mu, S = np.array(lw), np.array(mu, float), np.array(S, float)
-    top = np.argsort(lw)[::-1][:max_components]
-    return lw[top], mu[top], S[top]
+    col = np.all(np.isfinite(prof), axis=1) if prof.size else np.zeros(len(lm), bool)
+    out = [np.stack([x_lo[~col], x_hi[~col], u_lo[~col], u_hi[~col], lm[~col]], -1)]
+    if col.any():
+        n_u = prof.shape[1]
+        for j in range(n_u):
+            n = int(col.sum())
+            out.append(np.stack([x_lo[col], x_hi[col], np.full(n, edges[j]), np.full(n, edges[j + 1]),
+                                 lm[col] + prof[col, j] - np.log(n_u)], -1))
+    pieces = np.concatenate(out)
+    return pieces[np.isfinite(pieces[:, 4])]
+
+
+def _log_diff_ndtr(a, b):
+    """log(Φ(b) − Φ(a)) for a ≤ b, stable in both tails."""
+    import jax.numpy as jnp
+    from jax.scipy.special import log_ndtr
+
+    def lower(a, b):
+        la, lb = log_ndtr(a), log_ndtr(b)
+        return lb + jnp.log1p(-jnp.exp(jnp.minimum(la - lb, -1e-300)))
+    return jnp.where(a + b > 0, lower(-b, -a), lower(a, b))
+
+
+def cells_log_term(pieces, my, cy):
+    """log ∫ L(y) N(y; my, cy) dy for stars given as pieces (N, P, 5), means my (N, 2) and covariances cy (N, 2, 2)
+    (module docstring); padding pieces carry log mass −inf. JAX."""
+    import jax.numpy as jnp
+    from jax.scipy.special import logsumexp
+    t, w = np.polynomial.legendre.leggauss(X_NODES)
+    t, lw = jnp.asarray(t / 2), jnp.asarray(np.log(w / 2))
+    x_lo, x_hi, u_lo, u_hi, lm = (pieces[..., k] for k in range(5))
+    pad = ~jnp.isfinite(lm)
+    wx = jnp.where(pad, 1.0, x_hi - x_lo)
+    wu = jnp.where(pad, 1.0, u_hi - u_lo)
+    xa = ((x_lo + x_hi) / 2)[..., None] + t * wx[..., None]                       # (N, P, nodes)
+    c11, c12, c22 = cy[:, 0, 0], cy[:, 0, 1], cy[:, 1, 1]
+    m1, m2 = my[:, 0][:, None, None], my[:, 1][:, None, None]
+    log_px = -0.5 * ((xa - m1) ** 2 / c11[:, None, None] + jnp.log(2 * jnp.pi * c11)[:, None, None])
+    mean2 = m2 + (c12 / c11)[:, None, None] * (xa - m1)
+    sd2 = jnp.sqrt(c22 - c12**2 / c11)[:, None, None]
+    z_lo = (xa - jnp.where(pad, 1.0, u_hi)[..., None] - mean2) / sd2            # y₂ = x − u over [x − u_hi, x − u_lo]
+    z_hi = (xa - jnp.where(pad, 0.0, u_lo)[..., None] - mean2) / sd2
+    terms = (jnp.where(pad, -jnp.inf, lm - jnp.log(wu))[..., None] + lw + log_px + _log_diff_ndtr(z_lo, z_hi))
+    return logsumexp(terms, axis=(1, 2))
 
 
 def components_from_truth(logy, width: float = 1e-3):
@@ -119,8 +161,9 @@ def components_from_truth(logy, width: float = 1e-3):
 
 @dataclass
 class Survey:
-    """The stars' mixtures padded to (N, K), and their measurements (log₁₀ relative to the Sun; NaN: no anchor, no
-    metallicity): Gaia's L and T_eff, the anchors' masses, the catalogue's [Fe/H] and its error."""
+    """The stars' likelihoods, as Gaussian mixtures padded to (N, K) or, with ``pieces``, as grid cells padded to (N, P, 5)
+    (module docstring), and their measurements (log₁₀ relative to the Sun; NaN: no anchor, no metallicity): Gaia's L and
+    T_eff, the anchors' masses, the catalogue's [Fe/H] and its error."""
 
     lw: np.ndarray
     mu: np.ndarray
@@ -130,6 +173,7 @@ class Survey:
     M_obs: np.ndarray
     F_obs: np.ndarray | None = None
     F_err: np.ndarray | None = None
+    pieces: np.ndarray | None = None
 
     def __post_init__(self):
         n = len(self.L_obs)
@@ -155,6 +199,21 @@ class Survey:
                    None if F_obs is None else np.asarray(F_obs, float),
                    None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy())
 
+    @classmethod
+    def from_cells(cls, pieces, L_obs, T_obs, M_obs, F_obs=None, F_err=None) -> Survey:
+        """Stars given by their grid cells (``pieces_from_cells`` each), padded with pieces of log mass −inf."""
+        n, p = len(pieces), max(len(q) for q in pieces)
+        out = np.tile(np.array([0.0, 1.0, 0.0, 1.0, -np.inf]), (n, p, 1))
+        for i, q in enumerate(pieces):
+            q = np.asarray(q, float)
+            out[i, : len(q)] = q
+            out[i, : len(q), 4] -= np.max(q[:, 4])                 # each star's own scale: a constant in θ
+        empty = np.zeros((n, 0))
+        return cls(empty, np.zeros((n, 0, 2)), np.zeros((n, 0, 2, 2)), np.asarray(L_obs, float),
+                   np.asarray(T_obs, float), np.asarray(M_obs, float),
+                   None if F_obs is None else np.asarray(F_obs, float),
+                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), out)
+
 
 def _unpack(th):
     import jax.numpy as jnp
@@ -164,6 +223,25 @@ def _unpack(th):
     s2 = jnp.exp(2 * jnp.array([p["log_s_nu"], p["log_s_dnu"]]))
     eta = 1 / (1 + jnp.exp(-p["logit_eta"]))
     return p, A, c, s2, eta
+
+
+def _cells_in_chunks(pieces, my, cy, chunk: int = STAR_CHUNK):
+    """``cells_log_term`` over the stars in chunks of ``chunk`` (``lax.map``, each chunk rematerialized under the
+    gradient, so that memory holds one chunk's pieces at a time)."""
+    import jax
+    import jax.numpy as jnp
+    n = pieces.shape[0]
+    extra = (-n) % chunk
+    if extra:
+        pad = jnp.broadcast_to(jnp.array([0.0, 1.0, 0.0, 1.0, -jnp.inf]), (extra,) + pieces.shape[1:])
+        pieces = jnp.concatenate([pieces, pad])
+        my = jnp.concatenate([my, jnp.zeros((extra, 2))])
+        cy = jnp.concatenate([cy, jnp.broadcast_to(jnp.eye(2), (extra, 2, 2))])
+    m = pieces.shape[0] // chunk
+    f = jax.checkpoint(lambda a: cells_log_term(*a))
+    out = jax.lax.map(f, (pieces.reshape((m, chunk) + pieces.shape[1:]), my.reshape(m, chunk, 2),
+                          cy.reshape(m, chunk, 2, 2)))
+    return out.reshape(-1)[:n]
 
 
 def log_likelihood(th, data: Survey):
@@ -196,6 +274,9 @@ def log_likelihood(th, data: Survey):
         cov_post = cov_x[None] - jnp.einsum("nij,jk->nik", gain, cov_x)
         my = mean_post @ A.T + c                                                                   # (N, 2)
         cy = jnp.einsum("ij,njk,lk->nil", A, cov_post, A) + jnp.diag(s2)                          # (N, 2, 2)
+        if data.pieces is not None:                                                                # grid cells
+            out.append(log_w + log_po + _cells_in_chunks(data.pieces, my, cy))
+            continue
         C = cy[:, None] + data.S                                                                   # (N, K, 2, 2)
         d = data.mu - my[:, None]
         det = C[..., 0, 0] * C[..., 1, 1] - C[..., 0, 1] * C[..., 1, 0]
@@ -241,7 +322,8 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
     from scipy.optimize import minimize
     jax.config.update("jax_enable_x64", True)
     arrays = Survey(*(jnp.asarray(v) for v in (data.lw, data.mu, data.S, data.L_obs, data.T_obs, data.M_obs,
-                                               data.F_obs, data.F_err)))
+                                               data.F_obs, data.F_err)),
+                    pieces=None if data.pieces is None else jnp.asarray(data.pieces))
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
     fixed = {**({} if data.has_metallicity else NO_METALLICITY), **(fixed or {})}
     for k, v in fixed.items():

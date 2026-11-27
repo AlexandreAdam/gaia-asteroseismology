@@ -30,16 +30,94 @@ def test_the_textbook_exponents_are_recovered_and_flat_latents_dilute_them():
     assert held["theta"]["a_g"] == 1.0 and held["error"]["a_g"] == 0.0
 
 
-def test_cells_become_a_mixture_with_column_cells_split_by_u_bin():
+def _gauss_logp(m, C):
+    inv, ld = np.linalg.inv(C), np.log((2 * np.pi) ** 2 * np.linalg.det(C))
+
+    def logp(x, u):
+        d = np.stack([x - m[0], (x - u) - m[1]], -1)
+        return -0.5 * (np.einsum("...i,ij,...j->...", d, inv, d) + ld)
+    return logp
+
+
+def _term(g, m, C):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    pieces = ef.pieces_from_cells(ss._cells_of(g, np.arange(g.n_cells), 0.0), g.u_edges)
+    return float(ef.cells_log_term(pieces[None], np.asarray(m)[None], np.asarray(C)[None])[0])
+
+
+STARS = {
+    "one-dimensional": lambda x, u: -0.5 * ((x + 1.0) / 0.05) ** 2,
+    "two-dimensional": lambda x, u: -0.5 * ((x + 1.0) / 0.01) ** 2 - 0.5 * ((u - 0.6) / 0.05) ** 2,
+    "alias pair": lambda x, u: np.logaddexp(-0.5 * ((x + 1.2) / 0.004) ** 2 - 0.5 * ((u - 0.5) / 0.05) ** 2,
+                                            -0.5 * ((x + 0.9) / 0.004) ** 2 - 0.5 * ((u - 0.7) / 0.05) ** 2 - 1.0),
+}
+
+
+@pytest.mark.parametrize("name", list(STARS))
+def test_the_cells_integral_is_adaptive_grids_where_the_density_is_smooth(name):
+    """Audit B1: every stored cell, the population density integrated over it (A41's contract,
+    ``adaptive_grid.integrate``), against which the old 400-component mixture erred by 0.5–8.5 nats near the peak."""
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
     from gaia_asteroseismology.star_inference import star_stage as ss
-    g = ag.refine(lambda x, u: -0.5 * ((x + 1.5) / 0.02) ** 2 - 0.5 * ((u - 0.6) / 0.3) ** 2, ss.X_RANGE, ss.U_RANGE)
+    g = ag.refine(STARS[name], ss.X_RANGE, ss.U_RANGE)
+    C = np.array([[0.1**2, 0.0], [0.0, 0.1**2]])
+    for cx in (-1.15, -1.0, -0.85):
+        m = np.array([cx, cx - 0.6])
+        assert abs(_term(g, m, C) - ag.integrate(g, _gauss_logp(m, C))) < 2e-3
+
+
+def test_the_cells_integral_is_exact_in_u_where_the_bins_are_wide():
+    """A narrow population (0.015 dex) against a one-dimensional star's 0.11-dex bins of u: exact in u (normal CDFs),
+    where four nodes in u are not; checked against a fine quadrature of the stored, piecewise-constant likelihood."""
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    g = ag.refine(STARS["one-dimensional"], ss.X_RANGE, ss.U_RANGE)
+    C = np.array([[0.015**2, 0.0], [0.0, 0.015**2]])
+    m = np.array([-1.0, -1.0 - 0.63])
     cells = ss._cells_of(g, np.arange(g.n_cells), 0.0)
-    lw, mu, S = ef.components_from_cells(cells, g.u_edges, max_components=10_000)
-    w = np.exp(lw - lw.max())
-    assert abs(np.sum(w * mu[:, 0]) / w.sum() + 1.5) < 0.01                       # the peak in x
-    assert np.all(np.linalg.eigvalsh(S) > 0)
-    assert len(lw) >= np.sum(g.log_mass >= g.log_mass.max() - ef.KEEP)
+    pieces = ef.pieces_from_cells(cells, g.u_edges)
+    logp = _gauss_logp(m, C)
+    fine = []
+    for x_lo, x_hi, u_lo, u_hi, lm in pieces:                               # 40 × 400 midpoints per piece
+        xs = x_lo + (np.arange(40) + 0.5) / 40 * (x_hi - x_lo)
+        us = u_lo + (np.arange(400) + 0.5) / 400 * (u_hi - u_lo)
+        X, U = np.meshgrid(xs, us, indexing="ij")
+        with np.errstate(divide="ignore"):
+            fine.append(lm + np.log(np.mean(np.exp(logp(X, U)))))
+    fine = float(np.logaddexp.reduce(fine))
+    assert abs(_term(g, m, C) - fine) < 1e-3
+    assert abs(ag.integrate(g, logp) - fine) > 10 * abs(_term(g, m, C) - fine)  # four nodes in u miss it
+
+
+def test_no_cell_is_dropped():
+    """A ridge 40 nats below the star's peak decides the integral when the population sits on it (the old mixture
+    kept only cells within 20 nats of the peak)."""
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    f = lambda x, u: 40 * np.exp(-0.5 * ((x + 1.0) / 0.01) ** 2) + 30 * np.exp(-0.5 * ((u - 0.6) / 0.03) ** 2) - 10  # noqa: E731
+    g = ag.refine(f, ss.X_RANGE, ss.U_RANGE)
+    C = np.array([[0.121**2, 0.97 * 0.121 * 0.078], [0.97 * 0.121 * 0.078, 0.078**2]])
+    m = np.array([-1.8, -2.4])
+    assert abs(_term(g, m, C) - ag.integrate(g, _gauss_logp(m, C))) < 0.05
+    assert len(ef.pieces_from_cells(ss._cells_of(g, np.arange(g.n_cells), 0.0), g.u_edges)) >= g.n_cells
+
+
+def test_a_survey_of_cells_fits():
+    """The fit runs on cell stars (chunked over stars, a padded chunk included) and its likelihood is finite."""
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    pieces = []
+    for cx in np.linspace(-1.3, -0.7, 11):
+        g = ag.refine(lambda x, u, cx=cx: -0.5 * ((x - cx) / 0.02) ** 2, ss.X_RANGE, ss.U_RANGE, max_cells=600)
+        pieces.append(ef.pieces_from_cells(ss._cells_of(g, np.arange(g.n_cells), 0.0), g.u_edges))
+    n = len(pieces)
+    data = ef.Survey.from_cells(pieces, np.linspace(2.6, 3.4, n), np.full(n, -0.15), np.full(n, np.nan))
+    ll = ef.log_likelihood(jnp.asarray(ef.start(data)), data)
+    assert np.isfinite(float(ll))
 
 
 @pytest.mark.slow

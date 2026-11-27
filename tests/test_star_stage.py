@@ -122,6 +122,73 @@ def test_append_and_merge_keep_the_ragged_tables_straight(tmp_path):
     assert short.status == "short"
 
 
+def _grid_result(sid, f):
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    g = ag.refine(f, ss.X_RANGE, ss.U_RANGE)
+    cells = ss._cells_of(g, np.arange(g.n_cells), 0.0)
+    return ss.StarResult(sid, "ok", {"log_z": g.log_evidence, "cells": g.n_cells, "u_edges": g.u_edges}, cells), cells
+
+
+def _peaked(x, u):                                       # peaked in x, slow in u: column cells with profiles
+    return -0.5 * ((x + 1.5) / 0.02) ** 2 - 0.5 * ((u - 0.6) / 0.3) ** 2
+
+
+def _two_d(x, u):                                        # refined in both: most cells without a profile
+    return -0.5 * ((x + 1.0) / 0.01) ** 2 - 0.5 * ((u - 0.6) / 0.05) ** 2
+
+
+def test_a_new_shard_stores_its_cells_compactly_and_gives_them_back(tmp_path):
+    """Format 2 (audit B1, DR4's scale): float32, compressed, profiles only for column cells; the same cells back."""
+    import h5py
+    for sid, f in ((1, _peaked), (2, _two_d)):
+        r, cells = _grid_result(sid, f)
+        ss.append(tmp_path / "s.h5", r)
+    with h5py.File(tmp_path / "s.h5") as h5:
+        assert h5.attrs["cells_format"] == 2 and "u_profile" not in h5["cells"] and "profiles" in h5["cells"]
+    st = ss.read(tmp_path / "s.h5")
+    for i, f in enumerate((_peaked, _two_d)):
+        _, cells = _grid_result(i + 1, f)
+        back = ss.star_cells(st, i)
+        for k in ss.BOUNDS:
+            np.testing.assert_allclose(back[k], cells[k], rtol=1e-6, atol=1e-6)
+        np.testing.assert_array_equal(np.isnan(back["u_profile"]), np.isnan(cells["u_profile"]))
+        np.testing.assert_allclose(back["u_profile"][~np.isnan(back["u_profile"])],
+                                   cells["u_profile"][~np.isnan(cells["u_profile"])], rtol=1e-6, atol=1e-6)
+
+
+def test_a_shard_begun_in_format_1_keeps_it_and_merges_into_2(tmp_path, monkeypatch):
+    """A resubmitted task appends to its shard in the shard's own format (study 66's shards were begun in 1, with no
+    format mark); merging shards of both formats writes 2, every star's cells intact; 2 is much smaller."""
+    import h5py
+    old = tmp_path / "old.h5"
+    monkeypatch.setattr(ss, "CELLS_FORMAT", 1)
+    r1, c1 = _grid_result(1, _two_d)
+    ss.append(old, r1)
+    with h5py.File(old, "a") as h5:
+        del h5.attrs["cells_format"]                         # as the code before formats wrote it
+    monkeypatch.setattr(ss, "CELLS_FORMAT", 2)
+    r2, c2 = _grid_result(2, _peaked)
+    ss.append(old, r2)                                      # the resubmission, with today's code
+    with h5py.File(old) as h5:
+        assert "u_profile" in h5["cells"] and "profiles" not in h5["cells"]
+    new = tmp_path / "new.h5"
+    r3, c3 = _grid_result(3, _two_d)
+    ss.append(new, r3)
+    assert ss.merge([old, new], tmp_path / "m.h5") == 3
+    m = ss.read(tmp_path / "m.h5")
+    with h5py.File(tmp_path / "m.h5") as h5:
+        assert h5.attrs["cells_format"] == 2
+    for i, cells in enumerate((c1, c2, c3)):
+        np.testing.assert_allclose(ss.star_cells(m, i)["log_mass"], cells["log_mass"], rtol=1e-6, atol=1e-5)
+    one = tmp_path / "one.h5"
+    monkeypatch.setattr(ss, "CELLS_FORMAT", 1)
+    ss.append(one, _grid_result(9, _two_d)[0])
+    monkeypatch.setattr(ss, "CELLS_FORMAT", 2)
+    two = tmp_path / "two.h5"
+    ss.append(two, _grid_result(9, _two_d)[0])
+    assert two.stat().st_size < one.stat().st_size / 4
+
+
 def test_stored_cells_give_the_grids_own_terms(tmp_path):
     """A grid's cells, column cells and their profiles included, stored and read back: the same population terms."""
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
@@ -137,7 +204,7 @@ def test_stored_cells_give_the_grids_own_terms(tmp_path):
 
     def dens(x, u):
         return -0.5 * ((x + 1.52) / 0.05) ** 2 - 0.5 * ((x - u - (-2.1)) / 0.1) ** 2
-    assert ss.term(stage, 0, dens) == pytest.approx(ag.integrate(g, dens), abs=1e-9)
+    assert ss.term(stage, 0, dens) == pytest.approx(ag.integrate(g, dens), abs=1e-6)   # float32 storage (format 2)
 
 
 def test_a_task_starts_a_star_only_if_its_longest_so_far_fits():

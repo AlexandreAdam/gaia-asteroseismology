@@ -12,15 +12,21 @@ and the drift of the instrument's fit at its position, magnitude and colour (Cha
 component a Cauchy of width floor 0.1; on real epochs the stage refuses to run without a fitted instrument. The method is
 a plug-in, chosen by the systematic error it leaves (T1.15); today's is the adaptive grid over
 $(x,u)=(\log_{10}\nu_c,\log_{10}n)$ with the amplitude by Laplace and $Q$, $s$ on nodes, stopped by the settled rule or
-the star's time budget, and the LSP integrated once per star (Chapter~\ref{ch:b2_signals}), so that the star's term for
-a population density $p_\Lambda$ over $(x,u)$ is
+the star's time budget, and the LSP integrated once per star (Chapter~\ref{ch:b2_signals}), each cell's mass holding its
+reference's $\log K$, so that the star's term for a population density $p_\Lambda$ over $(x,u)$ is
 \begin{equation}
-\log I(\Lambda)=\log\sum_{\rm cells}\int_{\rm cell}L\,p_\Lambda+\log K .
+\log I(\Lambda)=\log\sum_{\rm cells}\int_{\rm cell}L\,p_\Lambda .
 \end{equation}
+The population fit evaluates it over every stored cell, none dropped (\code{exponent\_fit.cells\_log\_term}): the stored
+likelihood is constant over a cell, $L=e^{m}/(w_xw_u)$ for a cell of mass $m$ (a column cell is one piece per bin of $u$,
+of mass $m+g_j-\log n_u$), and the population density, Gaussian in $y=(x,x-u)$, is integrated over the piece exactly in
+$u$ (normal CDFs of $y_2$ given $x$) and by two Gauss--Legendre nodes in $x$. The grid is T1's fallback, for the stars
+the network serves badly, and an independent check (decided 2026-11-27).
 Stored per star, in one file per shard: a row (status, $\log Z$, $\log K$, the grid's cells, rounds and time, the LSP
 check's error and effective sample size, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and
 $\Delta\nu$, and columns reserved for the posterior predictive checks), the cells (their bounds in $x$ and $u$ and log
-masses) and the LSP's posterior points, both as ragged tables. Stars are appended one by one, so a resubmitted shard
+masses, in float32 and compressed, and a column cell's profile in a table of its own: \code{cells\_format} 2, about ten
+times smaller than format 1, which a shard begun in it keeps) and the LSP's posterior points, both as ragged tables. Stars are appended one by one, so a resubmitted shard
 continues where it stopped. The class-evidence pipeline below (M5.5) is kept as a reference.
 
 \section{The per-star step}\label{sec:pipeline}

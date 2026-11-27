@@ -31,7 +31,7 @@ Numbers ``frh…``, figure bf01 (the exponents' pulls over the eight surveys, an
            known instrument; one A100, 1 CPU, 32 GB, 4 h (23–45 A100-minutes a star measured on its first submission,
            2026-11-26: four fit in 4 h; a task starts a star only if its longest so far fits). Its stored cells.
   merge    ``star-merge``.
-  fit      the population fit on the cells (``components_from_cells``) and, beside it, on the truth's y (the fit's own
+  fit      the population fit on the cells (every cell's integral: ``pieces_from_cells``) and, beside it, on the truth's y (the fit's own
            check): each parameter's pull. 1 CPU, 16 GB, 30 min.
 
 Left out of this round, on purpose (A49, "What the rehearsal leaves out"): the LSP's physics (its periods follow the

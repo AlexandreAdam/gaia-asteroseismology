@@ -38,6 +38,12 @@ built); the cells (x and u bounds, log mass with log K, and for a column cell, o
 the grid's u bins, ``u_edges`` in the header) and the LSP's points (z, log weights) as ragged tables, ``start`` and
 ``count`` per star. Stars are appended one by one, so a resubmitted shard skips the stars already done (``done``).
 
+**The cells' format** (``cells_format`` in the header; DR4's scale, PLAN T1.19, audit B1): 2 holds the bounds and log
+masses in float32, compressed, and a column cell's profile in a table of its own (``profiles``, with ``profile_index`` per
+cell, −1 for a cell refined in u), about ten times smaller than 1, which held every cell's profile in float64 (NaN for
+most). A shard keeps the format it was begun in (a resubmitted task appends in its file's format), new shards are 2,
+``merge`` writes 2 from any mix, and ``star_cells`` gives the same cells from either.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -77,6 +83,8 @@ ROW_FLOATS = ("log_z", "log_k", "seconds", "separability", "ess", "jitter", "eps
 ROW_INTS = ("cells", "rounds", "references")
 ROW_BOOLS = ("settled", "hit_time")
 CELL_COLUMNS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass", "u_profile")
+CELLS_FORMAT = 2                                                # the shard's cells' format (module docstring)
+BOUNDS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass")
 
 
 def base_instrument(outlier_rate: float = 0.0):
@@ -248,11 +256,12 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
 
 
 # ------------------------------------------------------------------------------------------------- the shard file
-def _append(group, name, values):
+def _append(group, name, values, compress: bool = False):
     values = np.asarray(values)
     if name not in group:
         maxshape = (None,) + values.shape[1:]
-        group.create_dataset(name, data=values, maxshape=maxshape, chunks=True)
+        group.create_dataset(name, data=values, maxshape=maxshape, chunks=True,
+                             **({"compression": "gzip", "shuffle": True} if compress else {}))
         return
     ds = group[name]
     n = ds.shape[0]
@@ -270,9 +279,9 @@ def append(path, result: StarResult, extra: dict | None = None, attrs: dict | No
         cells, lsp, stars = (h5.require_group(g) for g in ("cells", "lsp", "stars"))
         c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0
         n_cells = len(result.cells.get("log_mass", []))
-        for k in CELL_COLUMNS:
-            empty = np.zeros((0, N_U_PROFILE)) if k == "u_profile" else np.zeros(0)
-            _append(cells, k, np.asarray(result.cells.get(k, empty), float))
+        fmt = int(h5.attrs.get("cells_format", 1)) if c0 or "stars" in h5 and "source_id" in stars else CELLS_FORMAT
+        h5.attrs["cells_format"] = fmt
+        _write_cells(cells, result.cells, fmt)
         if "u_edges" in result.row:
             h5.attrs["u_edges"] = np.asarray(result.row["u_edges"], float)
         l0 = lsp["log_weights"].shape[0] if "log_weights" in lsp else 0
@@ -291,6 +300,40 @@ def append(path, result: StarResult, extra: dict | None = None, attrs: dict | No
         for k, s, n in (("cells_start", c0, n_cells), ("lsp_start", l0, len(result.lsp_log_weights))):
             _append(stars, k, np.array([s], np.int64))
             _append(stars, k.replace("start", "count"), np.array([n], np.int64))
+
+
+def _write_cells(group, cells: dict, fmt: int) -> None:
+    """Append one star's (or a file's) cells, in canonical form (``CELL_COLUMNS``), to a shard's cells group in format
+    ``fmt`` (module docstring)."""
+    n = len(cells.get("log_mass", []))
+    prof = np.asarray(cells.get("u_profile", np.zeros((0, N_U_PROFILE))), float).reshape(n, N_U_PROFILE)
+    if fmt == 1:
+        for k in BOUNDS:
+            _append(group, k, np.asarray(cells.get(k, np.zeros(0)), float))
+        _append(group, "u_profile", prof)
+        return
+    col = np.all(np.isfinite(prof), axis=1)
+    p0 = group["profiles"].shape[0] if "profiles" in group else 0
+    index = np.full(n, -1, np.int32)
+    index[col] = p0 + np.arange(int(col.sum()), dtype=np.int32)
+    for k in BOUNDS:
+        _append(group, k, np.asarray(cells.get(k, np.zeros(0)), np.float32), compress=True)
+    _append(group, "profile_index", index, compress=True)
+    _append(group, "profiles", prof[col].astype(np.float32), compress=True)
+
+
+def _canonical(cells: dict, s: int = 0, n: int | None = None) -> dict:
+    """Cells s … s + n of a cells group read into memory (either format) in canonical form, float64."""
+    n = len(cells["log_mass"]) - s if n is None else n
+    out = {k: np.asarray(cells[k][s:s + n], float) for k in BOUNDS}
+    if "u_profile" in cells:                                   # format 1
+        out["u_profile"] = np.asarray(cells["u_profile"][s:s + n], float)
+        return out
+    index = np.asarray(cells["profile_index"][s:s + n], np.int64)
+    prof = np.full((n, N_U_PROFILE), np.nan)
+    prof[index >= 0] = np.asarray(cells["profiles"], float)[index[index >= 0]]
+    out["u_profile"] = prof
+    return out
 
 
 def done(path) -> set:
@@ -315,7 +358,7 @@ def read(path) -> dict:
 def star_cells(stage: dict, i: int) -> dict:
     """Star i's cells (row i of ``stage["stars"]``)."""
     s, n = int(stage["stars"]["cells_start"][i]), int(stage["stars"]["cells_count"][i])
-    return {k: stage["cells"][k][s:s + n] for k in CELL_COLUMNS}
+    return _canonical(stage["cells"], s, n)
 
 
 def term(stage: dict, i: int, log_density) -> float:
@@ -339,8 +382,7 @@ def merge(paths, out) -> int:
                 h5.attrs[k] = v
             c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0
             l0 = lsp["log_weights"].shape[0] if "log_weights" in lsp else 0
-            for k in CELL_COLUMNS:
-                _append(cells, k, part["cells"][k])
+            _write_cells(cells, _canonical(part["cells"]) if part.get("cells") else {}, CELLS_FORMAT)
             _append(lsp, "z", part["lsp"]["z"])
             _append(lsp, "log_weights", part["lsp"]["log_weights"])
             st = part["stars"]
@@ -349,4 +391,5 @@ def merge(paths, out) -> int:
             for k, v in st.items():
                 v = v + (c0 if k == "cells_start" else l0 if k == "lsp_start" else 0) if k.endswith("_start") else v
                 _append(stars, k, v[keep])
+        h5.attrs["cells_format"] = CELLS_FORMAT
     return len(seen)

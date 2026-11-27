@@ -107,10 +107,10 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", maxi
     status = np.char.decode(np.asarray(stage["stars"]["status"]).astype("S8"))
     use = [i for i, s in enumerate(stage["stars"]["source_id"]) if status[i] in ("ok", "time") and int(s) in index]
     rows = np.array([index[int(stage["stars"]["source_id"][i])] for i in use], int)
-    comps = [ef.components_from_cells(ss.star_cells(stage, i), stage["attrs"]["u_edges"]) for i in use]
+    pieces = [ef.pieces_from_cells(ss.star_cells(stage, i), stage["attrs"]["u_edges"]) for i in use]
     meas = {k: tr[k][rows] for k in ("L_obs", "T_obs", "M_obs", "F_obs", "F_err")}
-    fit_cells = ef.fit(ef.Survey.build(comps, meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"]),
-                       maxiter=maxiter)
+    fit_cells = ef.fit(ef.Survey.from_cells(pieces, meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"],
+                                            meas["F_err"]), maxiter=maxiter)
     truth_comps = [ef.components_from_truth(y, 1e-3) for y in tr["logy"][rows]]
     fit_truth = ef.fit(ef.Survey.build(truth_comps, meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"],
                                        meas["F_err"]), maxiter=maxiter)
