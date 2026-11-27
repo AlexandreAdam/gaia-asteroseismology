@@ -150,3 +150,15 @@ def test_a_task_starts_a_star_only_if_its_longest_so_far_fits():
     assert stop_before(60 * 75, [60 * 30, 60 * 45], budget)                  # 75 + 45 > 110: stop between stars
     assert stop_before(60 * 111, [], budget)
     assert not stop_before(1e9, [1e9], 0)                                    # no budget: never stop
+
+
+def test_the_dr4_paths_likelihood_is_the_decided_one():
+    """Audit C2: the stage's outlier component is A37's Cauchy with width floor 0.1, the same as the exact likelihood's
+    (NPE-IS); the cell's nodes are A40's (7 Gauss–Lobatto in s, 9 in log Q, the outlier EM re-run once at Â)."""
+    from gaia_asteroseismology.amortized.exact import OUTLIER_DOF
+    from gaia_asteroseismology.star_inference.grid_evaluator import GridPriors
+    inst = ss.base_instrument()
+    assert inst.outlier_dof == 1.0 == OUTLIER_DOF and inst.outlier_floor == 0.1
+    assert ss.OUTLIER_DOF == OUTLIER_DOF and ss.OUTLIER_FLOOR == 0.1
+    p = GridPriors()
+    assert p.n_s == 7 and p.n_q == 9 and p.refits == 1

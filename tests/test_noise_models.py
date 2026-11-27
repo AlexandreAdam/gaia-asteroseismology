@@ -74,7 +74,7 @@ def test_mixture_with_a_gp_is_close_to_the_brute_force_sum():
         terms_.append(np.sum(np.where(z, np.log(rate), np.log1p(-rate)))
                       + multivariate_normal(np.zeros(9), K + np.diag(var)).logpdf(y))
     exact = logsumexp(terms_)
-    assert abs(fit.log_likelihood - exact) < 0.05, (fit.log_likelihood, exact)
+    assert abs(fit.log_likelihood - exact) < 3e-4, (fit.log_likelihood, exact)   # measured 1.3 × 10⁻⁴ (model book B4)
     assert fit.gamma[4] > 0.9
 
 

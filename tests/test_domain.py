@@ -44,3 +44,10 @@ def test_the_training_stream_can_be_filtered_to_the_domain():
     teff = batch["context"][:, CONTEXT.index("Teff")]
     assert np.all((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]))           # every star is inside the domain
     assert np.all((teff >= T1.teff[0]) & (teff <= T1.teff[1]))
+
+
+def test_t1s_cuts_are_the_decided_ones():
+    """Audit C2: T1's domain as decided (lab notebook A30; PLAN T1.1, 2026-11-17), not only self-consistent."""
+    from gaia_asteroseismology.amortized.domain import DOMAINS, T1
+    assert T1.log_l == (2.5, 3.7) and T1.teff == (3300.0, 5200.0) and T1.g == (8.0, 13.0)
+    assert T1.min_rows == 30 and T1.max_scale == 0.1 and DOMAINS["t1"] is T1
