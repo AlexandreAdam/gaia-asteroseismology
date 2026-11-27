@@ -182,10 +182,11 @@ class TemplateFit:
         r = a - (b @ a) / (b @ b) * b
         return 0.5 * r @ r + jnp.sum(jnp.log(jnp.diag(L))) + 0.5 * y.size * jnp.log(2 * jnp.pi)
 
-    def fit_light_curve(self, y, hold: dict, starts, bounds=None, sigma=None, tol=1e-10) -> dict:
+    def fit_light_curve(self, y, hold: dict, starts, bounds=None, sigma=None, tol=1e-10, keep_all: bool = False) -> dict:
         """The maximum-likelihood fit of the light curve y from each start in ``starts`` (arrays of the free
         parameters), the best kept: {"p", "nll", "cov" (the inverse Hessian, NaN if singular), "mean", "converged",
-        "starts_ok"} (module docstring)."""
+        "starts_ok"} (module docstring); with ``keep_all``, also "all": every start's optimum as (p, −log L), so that a
+        caller can compare the best solutions of different regions (study 78: an LSP-like and an oscillation-like ν_c)."""
         from scipy.optimize import minimize
         y = jnp.asarray(y, float)
         sig = jnp.asarray(self.sigma_obs if sigma is None else sigma, float)
@@ -197,18 +198,19 @@ class TemplateFit:
             if not (np.isfinite(v) and np.all(np.isfinite(g))):    # outside the model: a wall
                 return 1e10, np.zeros_like(g)
             return v, g
-        best, ok = None, 0
+        best, ok, every = None, 0, []
         for p0 in starts:
             res = minimize(fun, np.asarray(p0, float), jac=True, method="L-BFGS-B", bounds=bounds,
                            options={"ftol": tol, "gtol": 1e-8, "maxiter": 2000})
             if res.fun < 1e9:
                 ok += 1
+                every.append((np.asarray(res.x), float(res.fun)))
                 if best is None or res.fun < best.fun:
                     best = res
         if best is None:
             n = len(self.free)
             return {"p": np.full(n, np.nan), "nll": np.inf, "cov": np.full((n, n), np.nan), "mean": np.nan,
-                    "converged": False, "starts_ok": 0}
+                    "converged": False, "starts_ok": 0, **({"all": []} if keep_all else {})}
         p = jnp.asarray(best.x)
         H = np.asarray(self._nll_hessian(p, h, y, sig))
         try:
@@ -218,8 +220,11 @@ class TemplateFit:
         L = np.linalg.cholesky(np.asarray(self.covariance(p, h, sig)))
         a = np.linalg.solve(L, np.asarray(y))
         b = np.linalg.solve(L, np.ones(y.size))
-        return {"p": np.asarray(best.x), "nll": float(best.fun), "cov": cov, "mean": float((b @ a) / (b @ b)),
-                "converged": bool(best.success), "starts_ok": ok}
+        out = {"p": np.asarray(best.x), "nll": float(best.fun), "cov": cov, "mean": float((b @ a) / (b @ b)),
+               "converged": bool(best.success), "starts_ok": ok}
+        if keep_all:
+            out["all"] = every
+        return out
 
     def _fisher_at(self, p, h):
         K = self.covariance(p, h)
