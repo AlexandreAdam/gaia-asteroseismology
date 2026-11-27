@@ -31,8 +31,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-import gaia_archive as archive  # noqa: E402
 import study_support as support  # noqa: E402
+
+from gaia_asteroseismology.observations import gaia_archive as archive  # noqa: E402
 
 OUT = support.ROOT / "data" / "dr3_excess_scatter"
 LEVEL1 = 2**35 * 4**11                    # source_id span of one level-1 HEALPix pixel (48 of them)

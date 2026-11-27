@@ -1,19 +1,16 @@
-"""Study 41 and the studies' archive helpers (``studies/gaia_archive.py``), offline: the sliced query against a fake
+"""Study 41 and the archive client (``observations.gaia_archive``), offline: the sliced query against a fake
 archive, DR3's per-source epoch photometry flattened to one row per transit (checked against the archive's own
 per-transit serialisation of the same stars), the batched fetch, and the queries' text."""
 import importlib.util
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from gaia_asteroseismology.observations import gaia_archive as archive
+
 STUDIES = Path(__file__).resolve().parents[1] / "studies"
 DATA = Path(__file__).parent / "data"
-sys.path.insert(0, str(STUDIES))
-import gaia_archive as archive  # noqa: E402
-
-sys.path.remove(str(STUDIES))
 GAIA, STANDARD = DATA / "dr3_epoch_photometry_gaia.ecsv", DATA / "dr3_epoch_photometry_sample.ecsv"
 
 

@@ -2,7 +2,7 @@
 
 **What Gaia serves.** The archive's DataLink product EPOCH_PHOTOMETRY, serialisation ``DATAMODEL_GAIA``, holds per
 field-of-view transit the three bands side by side: one row per transit (DR4, draft data model of June 2026, §11.1;
-and DR3's per-source arrays once flattened, ``flatten_per_source`` of the studies' ``gaia_archive``). Times are
+and DR3's per-source arrays once flattened, ``gaia_archive.flatten_per_source``). Times are
 barycentric JD in TCB minus 2 455 197.5, which is our convention exactly (TCB days since 2010.0); fluxes are in e⁻/s,
 NaN where a band was rejected or not acquired. The releases differ in names and flags only (``RELEASES``):
 

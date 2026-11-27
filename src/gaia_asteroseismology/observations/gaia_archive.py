@@ -1,4 +1,4 @@
-"""Fetching from the Gaia archive for the studies: sliced, counted, resumable queries and batched DataLink products.
+"""Fetching from the Gaia archive: sliced, counted, resumable queries and batched DataLink products.
 
 The archive (anonymous use) returns at most 3 × 10⁶ rows a job and cuts long scans (a short table or an HTTP 500), so a
 large selection is fetched in slices of source_id, which is indexed and orders the sky by HEALPix (2^35 · 4^(12−k)
@@ -13,6 +13,17 @@ per transit; in DR4 one row per transit) or ``DATAMODEL_STANDARD``. ``flatten_pe
 source into one row per transit, the layout of DR4 and of the reader; every column is kept under its archive name.
 
 The archive is closed from 2026-11-25 12:00 CET until DR4 (2026-12-02).
+
+Symbols
+-------
+k                   HEALPix level; a level-k pixel spans 2^35 · 4^(12−k) values of source_id
+LEVEL3              2^53, the source_id span of one level-3 pixel (N_LEVEL3 = 768 of them)
+ROW_CAP             rows one archive job returns to an anonymous user
+DATALINK_MAX        sources one DataLink call serves (50 anonymous, 5000 logged in)
+n_transits          DR3: the length of a source's per-transit arrays (flattened into rows)
+
+Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files" (Gaia's epoch
+photometry); the lab notebook (notes/lab_notebook), Chapter A33, "Reading DR4".
 """
 from __future__ import annotations
 
@@ -104,7 +115,7 @@ class SlicedQuery:
             self.cache.mkdir(parents=True, exist_ok=True)
             np.savez(path, k=np.asarray(table["k"], int), n=np.asarray(table["n"], int))
         with np.load(path) as f:
-            return {int(k): int(n) for k, n in zip(f["k"], f["n"])}
+            return {int(k): int(n) for k, n in zip(f["k"], f["n"], strict=True)}
 
     def _range(self, lo: int, hi: int, expected: dict) -> list[dict]:
         path = self.cache / f"{lo:03d}_{hi:03d}.npz"

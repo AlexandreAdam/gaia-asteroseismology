@@ -20,8 +20,8 @@ re-check against the **final** data model on release (row A3).
 | A3 | `RELEASES`, `FLAG_MAP`, l. 77–125 | the draft model's columns and bits (some draft bits deliberately unused) | the final model | renamed column **loud**; reassigned bit **silent** |
 | A4 | `write_exchange_file`, l. 212–214 | `time_reference_jd = 2455197.5`, TCB, hard-coded | confirm on release | **silent** (drift and bad-epoch windows, gaps) |
 | A5 | `fov_of`, l. 89–91 | `1 + ((transit_id >> 15) & 3)` | confirm | codes 3–4: the validator **loud**, `systematics._fov_index` silent |
-| A6 | `studies/gaia_archive.py` `load_epochs` l. 208, `fetch_epochs` l. 250 | `release="Gaia DR3"`; DR3's per-source arrays flattened via `n_transits` | per-transit rows | **loud** (KeyError), unless a scalar `n_transits` appears (silent replication) |
-| A7 | `studies/gaia_archive.py` l. 26–27 | `DATALINK_MAX = 50`, `ROW_CAP = 50 000` (anonymous, Nov 2026) | re-check | slow, not wrong |
+| A6 | `observations/gaia_archive.py` `load_epochs` l. 240, `fetch_epochs` l. 286 | `release="Gaia DR3"`; DR3's per-source arrays flattened via `n_transits` | per-transit rows | **loud** (KeyError), unless a scalar `n_transits` appears (silent replication) |
+| A7 | `observations/gaia_archive.py` l. 37, 39 | `DATALINK_MAX = 50`, `ROW_CAP = 50 000` (anonymous, Nov 2026) | re-check | slow, not wrong |
 | A9 | `observations/scan_law.py` `COLUMNS`, `ScanLaw.from_table`; `gaia_epochs.attach_scan_angles` (added 2026-11-26, T1.19 (e)) | ψ per transit from the draft's `commanded_scan_law` (§5.2: `bjd_fov<f>`, `ra_fov<f>`, `dec_fov<f>`, `scan_angle_fov<f>`), converted to the simulator's convention (east of ecliptic north); a DR4 exchange file without ψ **refused** (`write_exchange_file`, unless `allow_no_scan_angle`) | the final table's names; its download (~17 M rows, once) and the compact `.npz` (`ScanLaw.write`, ~10 MB) as a T1.18 step | renamed column **loud** (KeyError); a different angle convention **loud** (the two fields disagree, or the axis is not 45° from the Sun); wrong times or fields **loud** (star off the scan circle) |
 | A8 | tests (`test_gaia_epochs.py` l. 51, 86, 101) | read files written by our own `simulation/dr4_files.py`, same draft names | — | circular: a real schema change is caught by no test. Fix: a fixture from real DR4 rows on release |
 
@@ -54,8 +54,8 @@ re-check against the **final** data model on release (row A3).
 |---|---|---|---|---|
 | D1 | (**mapping built 2026-11-23**: `observations.source_identity`, never guessing) the December list, `tasks/dust_prior.py` l. 66/82, `tasks/infrared.py` l. 377/387, the thermometer's join by source_id | DR3 `source_id` | DR4 IDs; `dr3_neighbourhood` maps them | **silent**: changed IDs drop out or mismatch |
 | D2 | `50_december_list.py` l. 86/90, `41_dr3_rehearsal.py`, `38_dr3_context.py`, `37_dr3_counts.py` | `gaiadr3.*` tables | `gaiadr4.*`; `has_epoch_photometry` moves to `all_source_flags` | keep querying DR3 (silent) |
-| D3 | `gaia_archive.py` l. 29 `DR3_RANDOM_INDEX_MAX`; `38_dr3_context.py` l. 62 | DR3's row count | DR4's | silent: wrong sampled fraction |
-| D4 | `gaia_archive.py` l. 24–25 `LEVEL3`, `N_LEVEL3` | source_id = HEALPix level 12 × 2³⁵ | kept in the draft | verify |
+| D3 | `observations/gaia_archive.py` l. 42 `DR3_RANDOM_INDEX_MAX`; `38_dr3_context.py` l. 62 | DR3's row count | DR4's | silent: wrong sampled fraction |
+| D4 | `observations/gaia_archive.py` l. 35–36 `LEVEL3`, `N_LEVEL3` | source_id = HEALPix level 12 × 2³⁵ | kept in the draft | verify |
 
 ## E. Observing pattern (the simulator, hence every training set)
 

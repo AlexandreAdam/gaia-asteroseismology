@@ -39,8 +39,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-import gaia_archive as archive  # noqa: E402
 import study_support as support  # noqa: E402
+
+from gaia_asteroseismology.observations import gaia_archive as archive  # noqa: E402
 
 OUT = support.ROOT / "data" / "dr3_metallicities"
 LIST = support.ROOT / "data" / "runs" / "december-list-refine-v0" / "summary" / "list.npz"

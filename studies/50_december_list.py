@@ -64,9 +64,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-import gaia_archive as archive  # noqa: E402
 import study_support as support  # noqa: E402
 
+from gaia_asteroseismology.observations import gaia_archive as archive  # noqa: E402
 from gaia_asteroseismology.stars.star_list import A_G_MAX, M_DOMAIN, refine_mask, zero_points_dr3  # noqa: E402,F401
 from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 

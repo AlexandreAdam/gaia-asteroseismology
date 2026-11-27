@@ -1,6 +1,5 @@
 """The DR4 reader (``observations.gaia_epochs``) and the fake DR4 files (``simulation.dr4_files``): real DR3 epoch
 photometry through the reader, DR4's flags onto ours, and simulated stars written as DR4 and read back unchanged."""
-import importlib.util
 from pathlib import Path
 
 import numpy as np
@@ -14,10 +13,8 @@ GAIA = DATA / "dr3_epoch_photometry_gaia.ecsv"
 
 
 def flatten(table):
-    spec = importlib.util.spec_from_file_location("ga", Path(__file__).parents[1] / "studies" / "gaia_archive.py")
-    ga = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ga)
-    return ga.flatten_per_source(table)
+    from gaia_asteroseismology.observations.gaia_archive import flatten_per_source
+    return flatten_per_source(table)
 
 
 @pytest.mark.skipif(not GAIA.exists(), reason="fixture missing: run tests/data/fetch_dr3_epoch_sample.py")
