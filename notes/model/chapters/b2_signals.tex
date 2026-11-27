@@ -240,7 +240,10 @@ power within about an octave of $\nu_{\max}$, below about 1\,µHz). It fits a lu
 (Kepler: a narrow peak at $\nu_{\max}$ it smooths over, a background it ties too tightly), but fitted at DR4's epochs to a
 spectrum that does fit Kepler it recovers that spectrum's central frequency and spacing (lab notebook,
 Chapter~\ref{A-ch:a57_template}). So $\nu_c$ and $c$ are the template's own parameters, not $\nu_{\max}$ and $\Delta\nu$
-themselves; the population model relates them, through a calibration whose bias is measured.
+themselves. At Gaia's resolution the two relations are the identity, $\nu_{\max}=\nu_c$ and $\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$,
+within T1's errors (lab notebook, Chapter~\ref{A-ch:a58_calibration}), so the population model uses them with no extra
+term. Where Gaia's epochs leave several spacings equally likely, the per-star posterior holds them all and the population
+prior chooses.
 \end{physics}
 
 \section{One family: the nested template}\label{sec:nested}

@@ -19,7 +19,8 @@ after the measurement. Started 2026-11-24.
 - **The information flow** from light curve to relation (A39: the picture this section opens with).
 - **The per-star likelihood**: the nested template, Gaussian process, the LSP in every star (B2, A45, T1.13).
 - **The template as a measuring stick** (A57, T1.6V; the story below in "The template's story"): a spherical cow chosen
-  for what Gaia can see, its ν_c and c calibrated to ν_max and Δν.
+  for what Gaia can see, its ν_c and c shown to equal ν_max and Δν at Gaia's resolution (A58: the identity, no
+  calibration term; the scan law's Δν aliases left to the posterior and the prior).
 - **The per-star computation** chosen by the systematic error it leaves in the population (A44, studies 54, 55, 59; the
   Pareto plot, the budget ε = 0.1).
 - **Luminosities and temperatures**: the thermometer fitting T_eff and A₀ together from six bands (A34, A42), the dust
@@ -51,10 +52,12 @@ control. The order of the argument, each step with its figure:
 4. **At Gaia's resolution it recovers what it is meant to measure**: truth against recovered, the template's spectrum
    over a truth that fits Kepler (bi05, N); ν_c and Δν recovered star by star (bi06); where it fails (strong ℓ = 1 modes,
    Δν/2; the mode jumps on OGLE).
-5. **The calibration and its test** (T1.6V): ν_c → ν_max and c → Δν with their scatter, fitted on half the stars and
-   tested on the other; **PP plots** of the calibrated ν_max and Δν, per star and with the population prior, by ν_max and
-   S/N; the bias against ν_max with its error; the alias and jump rates and the predictive checks' flags.
-6. **The bias budget**: the calibrated bias against the population exponents' statistical error (A44's budget); what is
+5. **The identity and its test** (A58, then T1.6V): ν_c → ν_max and c → Δν are the identity at Gaia's resolution, with
+   scatters small against the per-star errors (A58, 199 stars, held out); at scale, **PP plots** of ν_max and Δν from the
+   posteriors, per star and with the population prior, by ν_max and S/N; the bias against ν_max with its error; the
+   scan-law alias and jump rates and the predictive checks' flags (Δν judged on the posterior, its modes counted, never on
+   a Fisher error).
+6. **The bias budget**: the remaining bias against the population exponents' statistical error (A44's budget); what is
    left over is carried as a systematic.
 
 **The validation study (T1.6V), its design** (after December 2; a pilot of ~200 stars first):
@@ -67,12 +70,12 @@ control. The order of the argument, each step with its figure:
   Kepler's real light curves at DR4's epochs (real non-Gaussianity; Kepler's four years), and the truths' Gaussian-process
   draws at DR4's full epochs over several sky positions (the epoch library).
 - *Inference.* The production per-star stage (T1.15's method, the LSP in) and the population prior, as on DR4.
-- *Outputs.* The calibration (PLAN T1.6L c) and its held-out test; PP plots; bias, alias and jump rates; the figures of
+- *Outputs.* The identity's test at scale (A58's, repeated); PP plots; bias, alias and jump rates; the figures of
   the story above.
 - *Cost.* At the grid's present ~25 A100-minutes a star, ~900 A100-hours for Kepler's two mock kinds and ~800 for 2000
   OGLE stars; far less on the NPE route. Each run planned for Alexandre with its resources, as usual.
-- *Success.* The calibrated ν_max and Δν's PP plots within their sampling band in every ν_max bin where Gaia measures;
-  the calibrated bias below the budget's share for the signal model; the alias rates known and absorbed by the prior.
+- *Success.* The ν_max and Δν PP plots within their sampling band in every ν_max bin where Gaia measures;
+  the bias below the budget's share for the signal model; the alias rates known and absorbed by the prior.
 
 ## 4. Results
 - The relations and their exponents; the continuation above the *Kepler* range; the metallicity term (A31).

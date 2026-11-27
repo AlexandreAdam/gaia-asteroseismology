@@ -1,0 +1,183 @@
+\chapter[The template's calibration]{The template's calibration: $\nu_c\to\nu_{\max}$ and $c\,\Delta\nu_{\rm SR}\to\Delta\nu$ at Gaia's
+resolution (study 75, T1.6L (c))}\label{ch:a58_calibration}
+\emph{2026-11-27.} \textbf{Purpose.} The template is a measuring stick, not a model of the star
+(Chapter~\ref{ch:a57_template}): its central frequency $\nu_c$ and its spacing $\Delta\nu^\star=c\,\Delta\nu_{\rm SR}(\nu_c)$ are its own
+parameters, and the population model must relate them to $\nu_{\max}$ and $\Delta\nu$, the quantities of the scaling
+relations. Fitted to four years of Kepler, the template's $\nu_c$ falls 0.05--0.1\,dex below Yu et al.'s $\nu_{\max}$; fitted at
+DR4's epochs to a truth that fits Kepler, it lands on that truth (A57). This chapter measures the relation itself, with its
+scatter, at Gaia's resolution, and tests it on stars it was not fitted to. What we expected: an offset close to zero at
+Gaia's resolution, since Gaia does not see the background that biases the Kepler fit; a scatter small against the
+per-star errors. What waits on it: the population model's link between the template and the relations
+(PLAN T1.6L (c)).
+
+\section{What we did}\label{sec:a58_did}
+\paragraph{The truth.} Each of study 72's \tcalStars{} Kepler luminous giants ($\log L\ge2.5$; Chapter~\ref{ch:a55_kepler})
+has the richer model N fitted to its Kepler spectrum (A57, Section~\ref{sec:a57_did}: a radial comb under a Gaussian
+envelope, two free Harvey terms, a low-frequency term, the white floor), a sum of SHO terms whose covariance on any epochs
+is exact. Its own $\nu_c$ sits \tcalTruthNu\,dex from Yu et al.'s $\nu_{\max}$ (median; \tcalTruthAbsNu\,dex in absolute
+value), its $\Delta\nu$ \tcalTruthDnu\,dex from theirs (\tcalTruthAbsDnu).
+
+\paragraph{The template at Gaia's resolution.} On a star's epochs $t$ with epoch error $\sigma$, the light curve is
+$y\sim\mathcal N(0,K_{\rm true}+\sigma^2I)$; the template $K(x)$ fitted to it converges, in expectation over noise
+realizations, to the pseudo-true $x^\star$ that minimizes
+\[
+{\rm KL}(x)=\tfrac12\Big[{\rm tr}\big((K(x)+\sigma^2I)^{-1}(K_{\rm true}+\sigma^2I)\big)-n+\ln\det(K(x)+\sigma^2I)-\ln\det(K_{\rm true}+\sigma^2I)\Big]
+\]
+(Chapter~\ref{ch:a56_fisher}, Section~\ref{sec:a56_method}); its Fisher matrix there gives the per-star errors on
+$\log_{10}\nu_c$ and $\log_{10}c$. This is done for three of DR4's sky positions (ecliptic latitude $70^\circ$, near Kepler's
+field, 63 epochs; the ecliptic, 50; $45^\circ$, 183) and three epoch errors ($\sigma=1$, 4 and $16\times10^{-3}$: T1's is
+$4\times10^{-3}$, so the three span the signal-to-noise ratio's range).
+
+\paragraph{The calibration.} For the stars whose $\nu_c$ Gaia measures (Fisher error below 0.1\,dex), with
+$x=\log_{10}\nu_c^\star$ and $y=\log_{10}\nu_{\max}^{\rm Yu}$ (µHz),
+\[
+y=x+a+b\,(x-x_0)+\varepsilon,\qquad \varepsilon\sim\mathcal N\big(0,\ \sigma_{\rm Yu}^2+s^2\big),\qquad x_0=\log_{10}0.5,
+\]
+$a$ the offset at 0.5\,µHz, $b$ its trend, $s$ the calibration's intrinsic scatter, by maximum likelihood (errors from the
+curvature); the same for $\Delta\nu$ with $x=\log_{10}\Delta\nu^\star$ and the stars whose $c$ Gaia measures. The Fisher
+error does not enter $\varepsilon$: $x^\star$ is the template's expected value, not a noisy draw, so $s$ is the scatter
+the calibration adds on top of each star's statistical error, to be compared with it.
+
+\paragraph{The test.} The calibration at the nominal setting ($70^\circ$, $4\times10^{-3}$) is fitted on a seeded half of the
+stars and applied to the other half; the held-out pulls $(y-\hat y)/\sqrt{\sigma_{\rm Yu}^2+s^2}$ should be $N(0,1)$: their
+PP plot, mean, spread and a Kolmogorov--Smirnov test, beside the uncalibrated pulls ($\nu_c^\star$ taken as $\nu_{\max}$).
+
+\section{Results: $\nu_c\to\nu_{\max}$}\label{sec:a58_nu}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj01_template_calibration}
+\caption{The calibration at the nominal setting (ecliptic latitude $70^\circ$, epoch error $4\times10^{-3}$): Yu et al.'s
+$\nu_{\max}$ (a) and $\Delta\nu$ (b) against the template's at Gaia's resolution, for the stars where Gaia measures them, with
+Yu's errors; the fitted relation (red) and its scatter band; one to one dotted. Truth N ($\Delta\nu$ free).}
+\label{fig:a58_cal}
+\end{figure}
+
+\paragraph{The template at Gaia's resolution adds nothing measurable to $\nu_c$.} Against the truth it was fitted to, the
+template's $\nu_c^\star$ is off by \tcalTemplateTruth\,dex (median, the stars Gaia measures), against a per-star Fisher error
+of \tcalNuFisher\,dex. So the whole calibration is the truth's own relation to Yu's $\nu_{\max}$: the richer model's envelope
+centre against Yu's, two definitions of $\nu_{\max}$ (\tcalTruthNu\,dex at the median, \tcalTruthAbsNu{} in absolute value).
+
+\paragraph{The calibration is the identity, at every sky position, at T1's precision.} At the nominal setting
+(\tcalNuN{} stars measured), $a=\tcalNuA\pm\tcalNuEA$\,dex at 0.5\,µHz, $b=\tcalNuB\pm\tcalNuEB$, an intrinsic scatter
+$s=\tcalNuS\pm\tcalNuES$\,dex, a fifth of the per-star error (Figure~\ref{fig:a58_cal}a); \tcalNuOutlier\,\% of the stars fall
+in the broad component, where the truth N misses Yu's $\nu_{\max}$ (A57: some of its fits take a second hump for the
+envelope), not the template. At T1's epoch error and above ($4$ and $16\times10^{-3}$) on all three sky positions, $a$ lies
+between \tcalNuAToneLow{} and \tcalNuAToneHigh\,dex and $s$ between \tcalNuSToneLow{} and \tcalNuSToneHigh\,dex
+(Figure~\ref{fig:a58_samp}). Only far above T1's information (183 epochs at a quarter of T1's error) does the template's
+misfit show: $a=\tcalNuABright$, $s=\tcalNuSBright$\,dex, the Kepler-like bias of A57 returning as Gaia sees more of the
+spectrum.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj03_calibration_vs_sampling}
+\caption{Left: the $\nu_{\max}$ calibration's offset $a$ at 0.5\,µHz against the epoch error, one line per sky position.
+Right: the share of the stars with $c$ measured whose template $\Delta\nu^\star$ sits off the truth's spacing
+(Section~\ref{sec:a58_dnu}). Truth N ($\Delta\nu$ free).}
+\label{fig:a58_samp}
+\end{figure}
+
+\paragraph{The held-out test.} Fitted on half the stars and applied to the other (\tcalNuTestAll{} measured), the pulls at
+Gaia's errors (each over $\sqrt{\sigma_{\rm Yu}^2+s^2+\sigma_{\rm Fisher}^2}$) put \tcalNuWithin\,\% of the stars within $1\sigma$
+and \tcalNuWithinTwo\,\% within $2\sigma$; uncalibrated ($\nu_c^\star$ taken as $\nu_{\max}$), \tcalNuWithinRaw\,\% and
+\tcalNuWithinTwoRaw\,\% (Figure~\ref{fig:a58_pp}). The calibration adds nothing because there is nothing to correct; the
+tail beyond $2\sigma$ is the truth's misses, not the template's. (Taken against Yu's errors and the scatter alone, without
+the per-star error, the pulls of the stars the relation claims fail a KS test, $p=\tcalNuKs$: the test sees the tail's
+edge at a precision far below what a Gaia star delivers.)
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj02_calibration_pp}
+\caption{PP plots of the held-out stars at Gaia's errors: calibrated (red) and uncalibrated (dashed), with the
+95\,\% band of a uniform sample of that size. Truth N ($\Delta\nu$ free).}
+\label{fig:a58_pp}
+\end{figure}
+
+\section{Results: $c\,\Delta\nu_{\rm SR}\to\Delta\nu$}\label{sec:a58_dnu}
+\paragraph{A second truth, with Yu's spacing.} The truth N recovers Yu et al.'s $\Delta\nu$ for only about half of the stars
+(A57): its comb often settles on a spacing of its own. Against Yu's $\Delta\nu$, a calibration on N would measure N's
+failures, not the template's. So N is refitted with its comb's spacing pinned to Yu's (within $\pm0.12$\,dex), every other
+parameter free: the truth Npin. Its $\Delta\nu$ sits \tcapTruthAbsDnu\,dex from Yu's in absolute value (median; N:
+\tcalTruthAbsDnu), its $\nu_c$ is unchanged (\tcapTruthAbsNu\,dex from Yu's $\nu_{\max}$). With it, the $\nu$ results of
+Section~\ref{sec:a58_nu} repeat: $a=\tcapNuA\pm\tcapNuEA$\,dex, $s=\tcapNuS$\,dex at the nominal setting.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj01_template_calibration_Npin}
+\caption{As Figure~\ref{fig:a58_cal}, truth Npin (N with its comb's spacing pinned to Yu's): $\nu_{\max}$ (a) and
+$\Delta\nu$ (b) at the nominal setting.}
+\label{fig:a58_cal_pin}
+\end{figure}
+
+\paragraph{Near Kepler's field, the calibration of $\Delta\nu$ is also the identity.} At the nominal setting (\tcapDnuN{} stars
+with $c$ measured), $a=\tcapDnuA\pm\tcapDnuEA$\,dex at 0.5\,µHz, $b=\tcapDnuB\pm\tcapDnuEB$, $s=\tcapDnuS\pm\tcapDnuES$\,dex,
+a third of the per-star error (\tcapDnuFisher\,dex; Figure~\ref{fig:a58_cal_pin}b); \tcapDnuOutlier\,\% of the stars fall in the
+broad component. Held out, \tcapDnuWithin\,\% of the test stars lie within $1\sigma$ at Gaia's errors and \tcapDnuWithinTwo\,\%
+within $2\sigma$ (uncalibrated: \tcapDnuWithinRaw\,\% and \tcapDnuWithinTwoRaw\,\%).
+
+\paragraph{Elsewhere on the sky, the template often takes another spacing.} The broad component hides what goes wrong, and
+it is not the relation: it is the template's $\Delta\nu^\star$ landing more than three Fisher errors from the truth's, at a
+spacing unrelated to it: at T1's epoch error, $\Delta\nu^\star/\Delta\nu$ runs from \tcapMissRatioLow{} to \tcapMissRatioHigh{}
+(\tcapMissAbove\,\% above one), and only \tcapMissNearTwo\,\% of the misses lie within 10\,\% of a factor 2 either way, A57's
+$\Delta\nu/2$. At T1's epoch error this happens for
+\tcapDnuMissNominal\,\% of the measured stars at $70^\circ$, \tcapDnuMissEcliptic\,\% on the ecliptic and \tcapDnuMissFortyFive\,\%
+at $45^\circ$ (Figure~\ref{fig:a58_samp_pin}), mostly at the higher $\nu_{\max}$ (on the ecliptic, median \tcapDnuMissNumaxEcliptic\,µHz
+for the misses against \tcapDnuHitNumaxEcliptic\,µHz for the rest), where Gaia's sampling resolves the comb least. A mixture
+fit then takes them for a shifted relation: the large negative offsets an ``$a$'' would show there are these misses, not a
+bias, which is why Figure~\ref{fig:a58_samp_pin} shows their share instead.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj03_calibration_vs_sampling_Npin}
+\caption{Truth Npin. Left: the $\nu_{\max}$ calibration's offset at 0.5\,µHz against the epoch error, one line per sky
+position. Right: the share of the stars with $c$ measured whose template $\Delta\nu^\star$ sits more than three Fisher errors
+from the truth's, on another spacing.}
+\label{fig:a58_samp_pin}
+\end{figure}
+
+\paragraph{The misses are the sampling's, not the optimizer's.} The pseudo-true fit starts from the template's own spacing
+($c=1$); a miss could be a local minimum the optimizer never left. For each of the \tcapRestartN{} misses at T1's epoch error
+(three sky positions), the fit was restarted with the spacing at the truth's and the KL compared: for \tcapRestartAlias{} the
+other spacing has the lower KL, \tcapRestartTie{} tie within $10^{-3}$\,nats (the KL cannot tell the two spacings apart),
+\tcapRestartLocal{} were local minima (the restart finds a lower KL at the truth's spacing) and \tcapRestartFailed{} restarts
+failed. So at DR4's epochs the template's KL surface in $c$ has several minima, set by the scan law. They are nearly equal:
+the KL is the expected log-likelihood ratio of one light curve, and for the \tcapDklN{} misses where the other spacing wins or
+ties, it separates the two spacings by \tcapDklMedian\,nats at the median and \tcapDklNinety\,nats at the 90th percentile
+(\tcapDklMax{} at most). One light curve cannot tell them apart: the posterior holds both spacings, and only a prior can
+choose. The Fisher error, a curvature at one minimum, is blind to the others, so ``Gaia measures $c$'' by a Fisher error
+below 0.1\,dex, the criterion of this chapter and of A56--A57, does not mean the spacing is identified.
+
+\section{Discussion}\label{sec:a58_discussion}
+\paragraph{$\nu_{\max}$: no calibration is needed.} At Gaia's resolution the template's $\nu_c$ lands on the truth's envelope
+centre, and the relation to Yu's $\nu_{\max}$ is the identity at every sky position, with an intrinsic scatter a fifth of the
+per-star error. The 0.05--0.1\,dex offset of A57 belongs to Kepler's resolution: there the template has to absorb a
+background Gaia does not see. It returns only far beyond T1's information (183 epochs at a quarter of T1's error), a note for
+later releases, not for DR4.
+
+\paragraph{$\Delta\nu$: identity where identified, ambiguity where not.} Where the template's spacing is the truth's, the
+relation to Yu's $\Delta\nu$ is the identity too, with a scatter a third of the per-star error. Where it is not, nothing is
+shifted, so there is nothing to calibrate: Gaia's sampling leaves several spacings that one light curve cannot tell apart.
+That is an ambiguity, not a bias, and the pipeline already handles it: it never takes a point estimate, the per-star
+posterior holds every spacing the light curve allows, and the population prior on $\Delta\nu$ given $\nu_{\max}$ chooses
+among them. This is the project's starting idea (a prior resolves aliases), with the scan law's aliases of $\Delta\nu$
+beside those of the frequency. The pipeline's posteriors on the Gaia mocks were indeed alias-dominated (A57); this chapter
+shows that this is the sampling's doing, not the template's. What does change is how the studies judge $\Delta\nu$: a Fisher
+error says nothing about the other modes.
+
+\paragraph{Limits.} The pseudo-true point is the template's expected value over noise realizations: it measures the
+template's bias, not the posterior's width, and a real posterior with one light curve is wider and may hold several of these
+minima at once. The truth is a model too (N, Npin); the two truths agree on $\nu$ and, near Kepler's field, on $\Delta\nu$
+($a=\tcalDnuA$ with N, \tcapDnuA{} with Npin).
+
+\section{Decisions}\label{sec:a58_decisions}
+\emph{Accepted 2026-11-27 (your call).}
+\begin{enumerate}
+\item \textbf{No calibration step.} The population model takes $\nu_{\max}=\nu_c$ and $\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$
+with no extra term: both relations are the identity at T1's errors, with scatters (at most \tcapNuSToneHigh\,dex for
+$\nu_{\max}$ at T1's errors, \tcapDnuS\,dex for $\Delta\nu$ near Kepler's field) small against the per-star errors. PLAN
+T1.6L (c) closes with nothing to build; the A57 decision to calibrate in the population layer is withdrawn.
+\item \textbf{No special alias term for $\Delta\nu$.} PLAN T1.6L (d) (``$\Delta\nu/2$ as an alias in the prior'') is dropped:
+the scan law's aliases of the spacing are ambiguities that the per-star posterior already holds and the population prior
+resolves, not biases to model.
+\item \textbf{Studies judge $\Delta\nu$ on the posterior}, not on a Fisher error: in T1.6V, the recovery of $\Delta\nu$ is
+the posterior's coverage of the truth, its modes counted.
+\end{enumerate}

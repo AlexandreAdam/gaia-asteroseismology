@@ -17,8 +17,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   0. **T1.6L (raised 2026-11-26, critical): is the template right for T1's large-amplitude giants?** At least 37 % of
      T1 are DR3 long-period variables at S/N ~10; a template change would mean retraining the network, so this is
      settled first (PLAN T1.6L; notebook Q). **Settled for DR4 2026-11-27 (your call; A57):** the template is kept as
-     a measuring stick, not a model of the star; ν_c and c calibrated to ν_max and Δν in the population layer; the
-     paper-scale validation (T1.6V) after December 2.
+     a measuring stick, not a model of the star; ν_c and c equal ν_max and Δν at Gaia's resolution (A58: no calibration term); the
+     paper-scale validation (T1.6V) after December 2. Left: (f), the LSP prior against ν_max.
   1. in parallel: **T1.6 (Fisher)** on the laptop; **T1.13, the LSP in the model** (one model since 2026-11-24; design, then in the likelihood, the
      simulator and the per-star step: on the critical path, 2026-11-23); the evaluator benchmark (study 47, done
      2026-11-23: 44 ms a cell on an A100 at a 16 384-row batch, 1.2 s on a genoa core; 5 × 5 nodes rejected as is);
@@ -757,11 +757,16 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       truth that fits Kepler (N), it lands on that truth's ν_c (≤ 0.01 dex) and Δν wherever Gaia measures them (below
       ~1 µHz); with strong ℓ = 1 modes in the truth it takes Δν/2. OGLE: N+L no better than T+L. The template is kept
       as a **measuring stick** (a spherical cow), its parameters calibrated, its bias measured. Follow-ups:
-      - [ ] **(c) The calibration** in the population layer: ν_max = f(ν_c), Δν = g(c Δν_SR(ν_c)), each with a scatter,
-        fitted on Kepler's luminous giants at Gaia's resolution (where A57 expects the offset to vanish) and tested on
-        held-out stars; the model book with the code.
-      - [ ] **(d) Δν/2 as an alias** in the population prior, beside the frequency aliases; (e) how often luminous
-        giants' ℓ = 1 modes are strong enough to cause it: a fit with the ℓ = 1 visibility free on Kepler.
+      - [x] **(c) The calibration** (done 2026-11-27, study 75, lab notebook A58; your call): at Gaia's resolution both
+        relations are the identity, so the population model takes ν_max = ν_c and Δν = c Δν_SR(ν_c) with **no calibration
+        term**: ν_max's offset ≤ 0.001 dex and scatter 0.004 dex at T1's errors on all three sky positions (a fifth of the
+        per-star error); Δν's +0.01 ± 0.01 dex near Kepler's field. Off it, the template's spacing sits on a scan-law alias
+        for 13–58 % of the stars (ratios 0.02–4.4, rarely 2), the two spacings 0.02 nats apart at the median: an
+        ambiguity the per-star posterior already holds and the population prior resolves, not a bias.
+      - [x] **(d) Δν/2 as an alias in the prior: dropped** (2026-11-27, A58; your call): no special alias term; the scan
+        law's Δν aliases are left to the posterior and the prior. Studies judge Δν on the posterior (its modes counted),
+        never on a Fisher error. (e) how often luminous giants' ℓ = 1 modes are strong (a fit with the ℓ = 1 visibility
+        free on Kepler) moves into T1.6V's truths.
       - [ ] **(f) The LSP prior against ν_max** (T1.13): on OGLE, P_LSP / P_puls by period and amplitude; whether the
         300–2000 d prior should scale with the pulsation period (Kepler's higher-ν_max giants show power at 15–60 d).
     - [ ] **T1.6V The template's validation at the paper's scale** (**added 2026-11-27**, your call; after December 2;
@@ -1410,6 +1415,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-24 | T1's head is trained on the template plus an LSP in every star, on the G band alone (study 62); BP and RP join only when the whole chain (likelihood, jitter, drift, references) moves to three bands, if a Fisher measurement shows the gain | Your call: v0 had no LSP, and a head reading three bands is narrower than the G-only likelihood it proposes for, a poor importance-sampling proposal |
 | 2026-11-26 | The NPE becomes critical to T1, no longer the parallel track; its training is checked against DR4's inputs now (T1.19), and the gold sample v1 (T1.20) and the rehearsal v1 with the NPE as an arm (T1.21) join the critical path | Your call, after the audit (`notes/audit/`): the grid's 23–45 A100-minutes a star put T1's list out of reach, a head takes days to train and there is time for one more, and study 66 and study 70 measure a configuration other than DR4's |
 | 2026-11-27 | T1.6L settled for DR4: the nested template is kept as a measuring stick (a spherical cow), not a model of the star; ν_c and c are calibrated to ν_max and Δν in the population layer, Δν/2 treated as an alias by the prior, the LSP prior's scaling with ν_max tested on OGLE; the paper-scale validation (T1.6V) after December 2 | Your call (A57): the template fits Kepler poorly but recovers, at DR4's epochs, the ν_c and Δν of a truth that fits Kepler, wherever Gaia measures them; a richer background is invisible to Gaia and would add only prior-dominated parameters and a retraining |
+| 2026-11-27 | T1.6L (c), (d): no calibration term (ν_max = ν_c, Δν = c Δν_SR(ν_c)); no special Δν alias term in the prior; Δν judged on the posterior in the studies | Your call (A58): both relations are the identity at Gaia's resolution within T1's errors; the scan law's Δν aliases are near-equal in likelihood (0.02 nats at the median), an ambiguity the posterior holds and the prior resolves, not a bias |
 
 ## Done log
 
@@ -1662,6 +1668,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-26 | T1.6L: study 72, Kepler's luminous giants (Yu et al. 2020, 199 in T1's luminosities, KEPSEISMIC 80-day light curves) as the template's test: at Kepler's resolution the template lacks a background (a granulation-like term gains 20–320 in ln L; alone it stretches its mode to Q ≈ 0.5–2); at DR4's epochs (47 points) the per-star stage's ν_max holds Kepler's in 5 of 7 stars on the laptop, two 3× high; the exchange file and the cluster run (50 A100 tasks) built; figures bg01–bg04 | (this commit) |
 | 2026-11-26 | T1.19 (b), (f): the v2 training stream (preset `calibrated_v2`: each star's jitter drawn and its fitted value folded into the tokens' σ as the stage will on DR4, each row's error scattered by 25 % and each star's error curve scaled, ε per star, the bad epochs' rows kept, ψ kept; `training-set --domain`, `train-posterior --init-from`) and a physical prior for the blends (`simulation.blend_prior`: bound companions fainter the more luminous the giant, chance alignments by G and galactic latitude, 0.25–1.2″; blends above 10⁻² in 0.02–0.15 % of T1's stars against the old 5 %), drawn by the v2 stream, with the likelihood's scale-mixture nodes (`scale_mixture`, not yet wired); v1's draws and study 62's resume settings checked unchanged against the pushed code (register row F5; model book B3, B9) | this commit |
 | 2026-11-27 | T1.6L: lab notebook A57 (studies 72–74): the template's binned χ² on Kepler with its null check, ν_c against Yu's ν_max (pulls), a richer model N (radial comb, two free Harvey terms, a low-frequency term) and the ℓ = 0, 1, 2 comb P on Kepler, N+L on OGLE's 300; the pipeline's posterior on 40 Gaia mocks (Yu's ν_max inside 16–84 % for 36, the range a factor ~21); the template recovered at DR4's epochs against N and P (bi05–bi06): ν_c and Δν recovered for N, Δν/2 for P; decisions accepted, the measuring-stick box in B2, T1.6V planned | (this commit) |
+| 2026-11-27 | T1.6L (c): study 75, the template's calibration at Gaia's resolution against Yu et al. on 199 Kepler giants, two truths (N; Npin, N with Yu's Δν), three sky positions × three epoch errors, held-out PP plots, a KL restart check of the Δν misses; lab notebook A58 (bj01–bj03); (c) closed with no calibration term, (d) dropped | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
