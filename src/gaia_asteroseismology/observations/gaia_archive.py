@@ -11,6 +11,20 @@ DataLink products (epoch photometry) are not in TAP: ``Gaia.load_data`` serves t
 (``DATALINK_MAX``: 50 anonymous, November 2026), in the serialisation ``DATAMODEL_GAIA`` (DPAC's own model: in DR3 one row per source with an array
 per transit; in DR4 one row per transit) or ``DATAMODEL_STANDARD``. ``flatten_per_source`` turns DR3's one row per
 source into one row per transit, the layout of DR4 and of the reader; every column is kept under its archive name.
+``fetch_epochs`` (DR3, the studies) saves the flattened rows.
+
+**DR4: fetched once, kept raw** (decided 2026-11-27). ``fetch_raw_epochs`` saves what the archive serves, untouched:
+every column, the three bands (G, BP, RP), their flags, the rows the photometry rejected (``valid_data=False``), units
+and metadata. Each DataLink call's product is the zip astroquery keeps with ``dump_to_file=True`` (``load_raw_epochs``);
+a batch of ``per_file`` sources is one file, ``batch_<k>.zip`` (members stored, not recompressed):
+
+    call_<j>.zip      the j-th call's DataLink zip, as served
+    manifest.json     release, structure, format; per call the sources asked for; the sources with no rows
+
+Each call's zip is opened and checked before the batch is written (every member a table, one row per transit: no
+variable-length array column, DR3's one row per source; no source that was not asked for), and the batch is written to
+a temporary name and renamed, so an interrupted batch is fetched again, never read half-written. ``read_epoch_batch``
+gives a batch's columns (``gaia_epochs.as_columns``, concatenated), the reader's input (``gaia_epochs.epoch_rows``).
 
 The archive is closed from 2026-11-25 12:00 CET until DR4 (2026-12-02).
 
@@ -21,6 +35,7 @@ LEVEL3              2^53, the source_id span of one level-3 pixel (N_LEVEL3 = 76
 ROW_CAP             rows one archive job returns to an anonymous user
 DATALINK_MAX        sources one DataLink call serves (50 anonymous, 5000 logged in)
 n_transits          DR3: the length of a source's per-transit arrays (flattened into rows)
+j, k                a DataLink call within a batch, a batch (``per_file`` sources) within a fetch
 
 Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files" (Gaia's epoch
 photometry); the lab notebook (notes/lab_notebook), Chapter A33, "Reading DR4".
@@ -36,8 +51,10 @@ LEVEL3 = 2**53                    # source_id span of one level-3 HEALPix pixel
 N_LEVEL3 = 768
 DATALINK_MAX = 50                 # sources a DataLink call, anonymous (the archive's limit, November 2026)
 MAX_DEPTH = 18                     # quarters below a level-3 pixel: 4¹⁸ of them reach single sources
-ROW_CAP = 50_000
-CALL_TIMEOUT = 300.0               # seconds a DataLink call may take before it is abandoned and retried                  # rows a job returns to an anonymous user (the archive's limit, November 2026)
+ROW_CAP = 50_000                   # rows a job returns to an anonymous user (the archive's limit, November 2026)
+CALL_TIMEOUT = 300.0               # seconds a DataLink call may take before it is abandoned and retried
+DR4_RELEASE = "Gaia DR4"           # astroquery's data_release for DR4 (confirm on release: register A6)
+DR4_STRUCTURE = "DATAMODEL_GAIA"   # DPAC's model, one row per transit in DR4 (confirm on release: register A6)
 MAX_WAIT = 600.0                  # s: a retry waits at most this (a network drop pauses a long fetch, not ends it)
 DR3_RANDOM_INDEX_MAX = 1_811_709_771   # gaia_source rows in DR3: random_index runs over 0 … N − 1
 
@@ -287,7 +304,7 @@ def fetch_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000,
                  wait: float = 30.0) -> list[Path]:
     """Every source's epoch photometry, ``per_call`` sources a DataLink call, ``per_file`` sources a file in ``cache``
     (a file already there is skipped; an interrupted one is fetched again), one row per transit
-    (``flatten_per_source``). Returns the files."""
+    (``flatten_per_source``): DR3, the studies. DR4 goes through ``fetch_raw_epochs``. Returns the files."""
     cache = Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     ids = np.sort(np.asarray(ids, np.int64))
@@ -303,8 +320,146 @@ def fetch_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000,
         for j in range(0, len(part), per_call):
             flat += [flatten_per_source(t) for t in _call(load, part[j:j + per_call], tries, wait)]
         out = {name: np.concatenate([f[name] for f in flat]) for name in flat[0]}
-        np.savez_compressed(path, **out)
+        part_path = path.with_name(path.stem + ".part.npz")
+        np.savez_compressed(part_path, **out)
+        part_path.replace(path)                        # never a half-written batch under the final name
         done = min(start + per_file, len(ids))
         print(f"file {k}: {len(np.unique(out['source_id']))} of {len(part)} sources, {len(out['source_id'])} "
               f"transits; {done} of {len(ids)} in {(time.time() - t0) / 60:.0f} min", flush=True)
     return files
+
+
+# ---------------------------------------------------------------- DR4: the archive's products kept raw
+def load_raw_epochs(ids, release: str = DR4_RELEASE, structure: str = DR4_STRUCTURE, fmt: str = "votable") -> bytes:
+    """EPOCH_PHOTOMETRY for at most ``DATALINK_MAX`` sources, as served: the bytes of the call's DataLink zip
+    (astroquery writes it to the working directory with ``dump_to_file=True``, so the call runs in a temporary one)."""
+    import os
+    import tempfile
+
+    from astroquery.gaia import Gaia
+    if len(ids) > DATALINK_MAX:
+        raise ValueError(f"at most {DATALINK_MAX} sources a DataLink call")
+    here = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        try:
+            Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="EPOCH_PHOTOMETRY", data_release=release,
+                           data_structure=structure, format=fmt, valid_data=False, dump_to_file=True)
+            zips = sorted(Path(tmp).glob("datalink_output_*.zip"))
+            if len(zips) != 1:
+                raise RuntimeError(f"expected one DataLink zip, found {len(zips)}")
+            return zips[0].read_bytes()
+        finally:
+            os.chdir(here)
+
+
+def _tables_in(product: bytes) -> list:
+    """The tables of one DataLink zip (members by suffix: VOTable, FITS, ECSV, CSV)."""
+    import io
+    import zipfile
+
+    from astropy.table import Table
+    formats = {".xml": "votable", ".vot": "votable", ".fits": "fits", ".ecsv": "ascii.ecsv", ".csv": "ascii.csv"}
+    tables = []
+    with zipfile.ZipFile(io.BytesIO(product)) as z:
+        for name in sorted(z.namelist()):
+            if name.endswith("/"):
+                continue
+            fmt = formats.get(Path(name).suffix.lower())
+            if fmt is None:
+                raise ValueError(f"DataLink member {name!r}: unknown format")
+            tables.append(Table.read(io.BytesIO(z.read(name)), format=fmt))
+    return tables
+
+
+def _checked_sources(product: bytes, asked) -> np.ndarray:
+    """The sources with rows in one call's product, after the checks of the module docstring (raises)."""
+    tables = _tables_in(product)
+    found = []
+    for t in tables:
+        ragged = [c for c in t.colnames if t[c].dtype.kind == "O"]
+        if ragged:
+            raise ValueError(f"variable-length array columns {ragged[:3]}: one row per source (DR3's layout), not "
+                             f"one row per transit (check DR4_STRUCTURE)")
+        if "source_id" not in t.colnames:
+            raise ValueError("a DataLink table without source_id")
+        found.append(np.asarray(t["source_id"], np.int64))
+    sid = np.unique(np.concatenate(found)) if found else np.zeros(0, np.int64)
+    extra = np.setdiff1d(sid, np.asarray(asked, np.int64))
+    if extra.size:
+        raise ValueError(f"{extra.size} sources returned that were not asked for (e.g. {int(extra[0])})")
+    return sid
+
+
+def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=load_raw_epochs,
+                     tries: int = 20, wait: float = 30.0, release: str = DR4_RELEASE,
+                     structure: str = DR4_STRUCTURE, fmt: str = "votable") -> list[Path]:
+    """Every source's epoch photometry kept as served (module docstring): ``per_call`` sources a DataLink call
+    (``load(ids)`` → the call's zip bytes), ``per_file`` sources a batch ``cache/batch_<k>.zip``; a batch already there
+    is skipped, an interrupted one fetched again. Returns the batches."""
+    import json
+    import zipfile
+    from datetime import datetime, timezone
+    if per_call > per_file:
+        raise ValueError("per_call must not exceed per_file")
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    ids = np.unique(np.asarray(ids, np.int64))
+    files = []
+    t0 = time.time()
+    for k, start in enumerate(range(0, len(ids), per_file)):
+        path = cache / f"batch_{k:04d}.zip"
+        files.append(path)
+        if path.exists():
+            continue
+        part = ids[start:start + per_file]
+        products, asked, found = [], [], []
+        for j in range(0, len(part), per_call):
+            chunk = part[j:j + per_call]
+            product = _call(load, chunk, tries, wait)
+            found.append(_checked_sources(product, chunk))
+            products.append(product)
+            asked.append(chunk)
+        with_rows = np.concatenate(found)
+        manifest = dict(release=release, structure=structure, format=fmt, retrieval_type="EPOCH_PHOTOMETRY",
+                        valid_data=False, batch=k, fetched_utc=datetime.now(timezone.utc).isoformat(),
+                        calls=[[int(i) for i in a] for a in asked],
+                        no_epochs=[int(i) for i in np.setdiff1d(part, with_rows)])
+        tmp = path.with_name(path.name + ".part")
+        with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as z:
+            for j, product in enumerate(products):
+                z.writestr(f"call_{j:04d}.zip", product)
+            z.writestr("manifest.json", json.dumps(manifest, indent=1))
+        tmp.replace(path)
+        done = min(start + per_file, len(ids))
+        print(f"batch {k}: {with_rows.size} of {len(part)} sources with epochs; {done} of {len(ids)} in "
+              f"{(time.time() - t0) / 60:.0f} min", flush=True)
+    return files
+
+
+def batch_manifest(path) -> dict:
+    """A raw batch's manifest (``fetch_raw_epochs``)."""
+    import json
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return json.loads(z.read("manifest.json"))
+
+
+def read_epoch_batch(path) -> dict:
+    """A raw batch's epoch photometry as columns (``gaia_epochs.as_columns`` of every table, concatenated): one row per
+    transit, every column the archive served, the reader's input (``gaia_epochs.epoch_rows``)."""
+    import zipfile
+
+    from .gaia_epochs import as_columns
+    parts = []
+    with zipfile.ZipFile(path) as z:
+        for name in sorted(n for n in z.namelist() if n.startswith("call_")):
+            parts += [as_columns(t) for t in _tables_in(z.read(name))]
+    parts = [p for p in parts if len(p.get("source_id", ())) > 0]
+    if not parts:
+        return {}
+    names = list(parts[0])
+    if any(list(p) != names for p in parts):
+        raise ValueError("the batch's tables have different columns")
+    return {name: np.concatenate([p[name] for p in parts]) for name in names}
+

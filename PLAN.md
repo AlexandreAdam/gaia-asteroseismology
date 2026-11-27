@@ -870,8 +870,10 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       (superset query, zero point, refinement; the final cut on DR4 values with `amortized.domain.T1`) as a module and a
       task; studies 37, 38, 41, 50 call them. A move first, then the rewrite (Naming and moving rules); the slow tests green.
       **The archive client moved 2026-11-27** (audit D2, first piece; studies 41, 50, 51, 60, 64 and the tests call it).
-      Next, its DR4 path: `fetch_epochs` saves each batch raw, every column and all three bands, without flattening
-      (decided 2026-11-27: the epochs are fetched once, and BP and RP are kept for downstream questions).
+      Decided 2026-11-27: DR4's epochs are fetched once, and every band kept (BP and RP for downstream questions).
+      **Its DR4 path built 2026-11-27**: `fetch_raw_epochs` keeps each DataLink call's zip as served (every column, the
+      three bands, the rejected rows) in one file a batch with a manifest; `read_epoch_batch` gives the reader's input.
+      Next (D2): a task from raw batches to clean files, then `star-stage` over a set of them.
     - [ ] **T1.14b The per-star stage** (`star-grid` or its successor): a task from a DR4 exchange file (a shard of stars)
       through the instrument model (fitted, never neutral on real data: the guard of F1) to each star's stored likelihood
       for the population fit, with the per-round log, the time budget and a checkpoint per star. **The computation inside
@@ -1686,6 +1688,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-27 | T1.13, T1.6L (f): study 78, the LSP and ν_max by injection: Kepler light curves and N draws with LSPs from OGLE donors (sequence D's scaling of period and rms), and 300 real OGLE LMC light curves at DR4's LMC epochs (truth: the dense N+L fit), fitted with the template with and without the LSP, every start's optimum kept for the capture flags; task `lsp-injection`; run `lsp-injection-v0` planned (250 CPU tasks, ≤ 500 CPU-hours) | (this commit) |
 | 2026-11-27 | T1.14e (audit B1): the population fit integrates the population density over every stored cell (`exponent_fit.pieces_from_cells`, `cells_log_term`: normal CDFs in u, exact; two Gauss–Legendre nodes in x, which agree with eight to 10⁻⁶ nat), replacing the 400-component mixture and its cut 20 nats below a star's peak (Λ-dependent errors of 0.5–8.5 nats a star near its peak on toys, ≤ 10⁻³ without them); 400 stars of 50 000 pieces cost 1.5 s a likelihood, 4.6 s a gradient on the laptop. The stage's shards in cells format 2 (float32, gzip, profiles only for column cells; a shard keeps its format; `merge` writes 2; `star_cells` reads both). The grid demoted to a fallback (Decisions) | this commit |
 | 2026-11-27 | T1.14a (audit D2, first piece): the archive client moved from `studies/gaia_archive.py` to `observations/gaia_archive.py`, unchanged but for its docstring's Symbols and Reference and one `zip(strict=True)`; studies 41, 50, 51, 60, 64, the tests and register rows A6, A7, D3, D4 updated. Decided: every band kept, in the raw batches and the clean files | this commit |
+| 2026-11-27 | T1.14a (audit D2): the archive client's DR4 path: `fetch_raw_epochs` saves each DataLink call's zip as served (every column, G, BP, RP, the rejected rows: `valid_data=False`) in `batch_<k>.zip` with a manifest (the calls' sources, the stars with no epochs), checked before writing (one row per transit, no unasked source) and written atomically; `read_epoch_batch` gives the reader's input; `load_raw_epochs` the single call; the DR3 fetch writes atomically too; offline tests on simulated DR4 stars (`tests/test_gaia_archive.py`); register A6, A7 | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -325,7 +325,8 @@ d$^{-1}$.
 EPOCH\_PHOTOMETRY; in DPAC's own serialisation, DR4 (draft data model, June 2026) gives one row per field-of-view
 transit with the three bands side by side (\code{g\_obs\_time}, \code{g\_flux}, \code{g\_flux\_error}, \code{g\_n\_obs},
 \code{bp\_obs\_time}, \code{bp\_flux}, \dots), times in barycentric JD (TCB) $-\,2\,455\,197.5$ (our origin exactly) and
-fluxes in e$^-$\,s$^{-1}$, NaN where a band is rejected or missing. The reader (\code{gaia\_epochs}) turns each transit
+fluxes in e$^-$\,s$^{-1}$, NaN where a band is rejected or missing. It is fetched once and kept as served, every
+column and band, the rejected rows included (\code{gaia\_archive.fetch\_raw\_epochs}); T1's model reads G. The reader (\code{gaia\_epochs}) turns each transit
 into up to three exchange rows, decodes the field of view from \code{transit\_id},
 $\mathrm{fov}=1+((\mathrm{transit\_id}\gg15)\,\&\,3)$, and maps Gaia's flags onto ours: bit 0 for a band that is
 unusable (no G CCD kept, no BP or RP window, a failed calibration, a NaN or non-positive flux), bits 1--7 for Gaia's
