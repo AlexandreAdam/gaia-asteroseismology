@@ -105,7 +105,9 @@ def test_no_cell_is_dropped():
 
 
 def test_a_survey_of_cells_fits():
-    """The fit runs on cell stars (chunked over stars, a padded chunk included) and its likelihood is finite."""
+    """The fit runs on cell stars (chunked over stars, a padded chunk included): its likelihood and gradient finite, and
+    L-BFGS takes steps (2026-11-27: a NaN gradient stopped it at iteration 0)."""
+    import jax
     import jax.numpy as jnp
 
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
@@ -116,8 +118,28 @@ def test_a_survey_of_cells_fits():
         pieces.append(ef.pieces_from_cells(ss._cells_of(g, np.arange(g.n_cells), 0.0), g.u_edges))
     n = len(pieces)
     data = ef.Survey.from_cells(pieces, np.linspace(2.6, 3.4, n), np.full(n, -0.15), np.full(n, np.nan))
-    ll = ef.log_likelihood(jnp.asarray(ef.start(data)), data)
-    assert np.isfinite(float(ll))
+    ll, grad = jax.value_and_grad(ef.log_likelihood)(jnp.asarray(ef.start(data)), data)
+    assert np.isfinite(float(ll)) and np.all(np.isfinite(np.asarray(grad)))
+    r = ef.fit(data, maxiter=20)
+    assert r["iterations"] > 0 and np.isfinite(r["neg_log_post"])
+
+
+def test_the_cells_integrals_gradient_is_finite_in_the_far_tails():
+    """Both bounds deep in the same tail (Φ(b) − Φ(a) underflows in one ordering): value and gradient finite, the value
+    the bounds-flipped one (2026-11-27: selecting between two evaluated branches gave NaN gradients, 0 · NaN)."""
+    import jax
+    import jax.numpy as jnp
+    jax.config.update("jax_enable_x64", True)
+    rng = np.random.default_rng(0)
+    a = rng.uniform(-40, 40, 20_000)
+    b = a + 10 ** rng.uniform(-8, np.log10(30), a.size)
+    val = ef._log_diff_ndtr(jnp.asarray(a), jnp.asarray(b))
+    ga, gb = jax.vmap(jax.grad(ef._log_diff_ndtr, argnums=(0, 1)))(jnp.asarray(a), jnp.asarray(b))
+    assert np.all(np.isfinite(np.asarray(val))) and np.all(np.isfinite(np.asarray(ga))) and np.all(np.isfinite(np.asarray(gb)))
+    from scipy.special import log_ndtr
+    mid = (np.abs(a) < 5) & (b - a > 1e-3)                    # where the direct difference is accurate
+    direct = np.log(np.exp(log_ndtr(b[mid])) - np.exp(log_ndtr(a[mid])))
+    assert np.allclose(np.asarray(val)[mid], direct, atol=1e-9)
 
 
 @pytest.mark.slow

@@ -120,14 +120,14 @@ def pieces_from_cells(cells: dict, u_edges) -> np.ndarray:
 
 
 def _log_diff_ndtr(a, b):
-    """log(Φ(b) − Φ(a)) for a ≤ b, stable in both tails."""
+    """log(Φ(b) − Φ(a)) for a ≤ b, stable in both tails: in the upper tail Φ(b) − Φ(a) = Φ(−a) − Φ(−b), so the bounds
+    are flipped before the logs and one branch is evaluated. Selecting between two evaluated branches instead (jnp.where)
+    would keep the value but not the gradient: the discarded branch's −∞ gives NaN under jax.grad (0 · NaN)."""
     import jax.numpy as jnp
     from jax.scipy.special import log_ndtr
-
-    def lower(a, b):
-        la, lb = log_ndtr(a), log_ndtr(b)
-        return lb + jnp.log1p(-jnp.exp(jnp.minimum(la - lb, -1e-300)))
-    return jnp.where(a + b > 0, lower(-b, -a), lower(a, b))
+    flip = a + b > 0
+    la, lb = log_ndtr(jnp.where(flip, -b, a)), log_ndtr(jnp.where(flip, -a, b))
+    return lb + jnp.log(-jnp.expm1(jnp.minimum(la - lb, -1e-300)))
 
 
 def cells_log_term(pieces, my, cy):
