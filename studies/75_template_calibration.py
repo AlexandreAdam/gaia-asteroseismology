@@ -20,10 +20,19 @@ whose bias is measured. This study measures it. For each of study 72's Kepler lu
   other: the held-out pulls (y − ŷ) / √(σ_Yu² + s²) and their PP plot. Separately per sky position and epoch error, so
   that the calibration's dependence on Gaia's sampling and on S/N is measured.
 
+**The fixed-shape test** (``--fixed-shape``; lab notebook A59's question, 2026-11-27): Gaia constrains neither the
+template's spacing c nor its shape s (A59), so can both be fixed without moving ν_c? At T1's epoch error on the three sky
+positions, the pseudo-true fit again with c = 1 and s fixed at 0 (one mode: the nested template's single-mode slice) and
+at 1 (the full solar-like template; Kepler's fits' median), and with c = 1 and s free (c's own effect), each against the
+stored fit with both free; ν_c compared star by star, by ν_max bin, in units of its Fisher error and against the
+truth's. Figure bj04, numbers ``tfs…``.
+
 Laptop only (about 2 s a fit; 199 stars × 9 settings, a few hours). Usage:
 
     python studies/75_template_calibration.py --run        # data/template_calibration.json, resumable
     python studies/75_template_calibration.py --analyse    # figures bj01–bj03, numbers tcal…, data/template_calibration_fit.json
+    python studies/75_template_calibration.py --fixed-shape [--truth Npin]   # data/template_fixed_shape.json, resumable
+    python studies/75_template_calibration.py --fixed-shape-figures          # bj04, numbers tfs…
 """
 from __future__ import annotations
 
@@ -273,6 +282,161 @@ def restart(truth: str = "Npin"):
     return res
 
 
+FIXED_SETTINGS = ("b70/0.004", "ecl0/0.004", "b45/0.004")      # T1's epoch error at the three sky positions
+VARIANTS = {"s0": 0.0, "s1": 1.0, "sfree": None}               # c = 1 in every variant; s fixed, or free
+NUMAX_BINS = (0.05, 0.3, 0.5, 1.0, 2.0, 10.0)                  # µHz, Yu et al.'s ν_max
+FIXED_OUT = support.DATA / "template_fixed_shape.json"
+
+
+def fixed_shape(truth: str = "Npin"):
+    """The pseudo-true fit with c = 1 and s fixed (or free) for each star at ``FIXED_SETTINGS`` (module docstring),
+    started at the free fit's ν_c and at the truth's; saved after each star (resumable)."""
+    from gaia_asteroseismology.stars.star_model import kernel_from_modes
+    from gaia_asteroseismology.validation.misspecification import PARAMETERS, TemplateFit
+    s72, s74 = _load("s72", "72_kepler_luminous.py"), _load("s74", "74_gaia_sensitivity.py")
+    rows = json.loads(out_file(truth).read_text())
+    pinned = json.loads(PINNED.read_text()) if truth == "Npin" else {}
+    by_kic = {} if truth == "Npin" else {r["kic"]: r for r in json.loads((s72.OUT / "compare.json").read_text())}
+    out = json.loads(FIXED_OUT.read_text()) if FIXED_OUT.exists() else {}
+    fits = {}
+    for key in FIXED_SETTINGS:
+        field, sig = key.split("/")
+        t = s74.epochs(field)
+        for v, shape in VARIANTS.items():
+            free = tuple(n for n in PARAMETERS if n != "log_dnu_factor" and (shape is None or n != "shape"))
+            fits[key, v] = (t, float(sig), TemplateFit(t, np.full(t.size, float(sig)), free=free), free)
+    for k, r in enumerate(rows):
+        if str(r["kic"]) in out:
+            continue
+        p_true = np.asarray(pinned[str(r["kic"])]["p"] if truth == "Npin" else by_kic[r["kic"]]["fits"]["N"]["p"])
+        modes = s72.model_modes("N", p_true)
+        nu_true = r["nu_true"] / MICROHERTZ_PER_DAY
+        row = {}
+        for key in FIXED_SETTINGS:
+            f = r["fits"].get(key)
+            if f is None:
+                continue
+            row[key] = {}
+            for v, shape in VARIANTS.items():
+                t, sig, fit, free = fits[key, v]
+                tau = np.abs(t[:, None] - t[None, :])
+                K = kernel_from_modes(modes).get_value(tau) + sig**2 * np.eye(t.size)
+                best = None
+                for nu0 in (f["p"][0], np.log10(nu_true)):
+                    hold = {"log_nu_c": nu0, "log_linewidth": nu0 - 1.0 if nu0 != f["p"][0] else f["p"][1],
+                            "shape": 0.5 if shape is None else shape, "log_dnu_factor": 0.0,
+                            "log_amplitude": f["p"][4], "error_scale": 1.0, "jitter": 0.0}
+                    bounds = {"log_nu_c": (nu0 - 1.0, nu0 + 1.0), "log_linewidth": (nu0 - 5.0, nu0 + 0.2),
+                              "shape": (0.0, 1.0), "log_amplitude": (-5.0, 0.0)}
+                    try:
+                        q, val = fit.pseudo_true(K, hold, bounds=[bounds[n] for n in free])
+                    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+                        continue
+                    if np.isfinite(val) and val < 1e9 and (best is None or val < best[1]):
+                        best = (q, val)
+                if best is not None:
+                    row[key][v] = {"log_nu_c": float(best[0][0]), "kl": best[1]}
+        out[str(r["kic"])] = row
+        FIXED_OUT.write_text(json.dumps(out))
+        nom = row.get(FIXED_SETTINGS[0], {})
+        print(f"{k + 1}/{len(rows)} KIC {r['kic']} ν_max {r['numax_yu']:.2f}: Δlog ν_c vs free "
+              + ", ".join(f"{v} {nom[v]['log_nu_c'] - r['fits'][FIXED_SETTINGS[0]]['p'][0]:+.4f}"
+                          for v in VARIANTS if v in nom), flush=True)
+    return out
+
+
+def fixed_shape_summary(truth: str = "Npin") -> dict:
+    """Per setting, variant and ν_max bin, for the stars whose ν_c Gaia measures (free fit's Fisher σ < 0.1 dex): the
+    shift from the free fit (median, and in Fisher units), the share shifted by more than 1σ, and the error against the
+    truth's ν_c beside the free fit's."""
+    rows = {str(r["kic"]): r for r in json.loads(out_file(truth).read_text())}
+    fx = json.loads(FIXED_OUT.read_text())
+    res = {}
+    for key in FIXED_SETTINGS:
+        res[key] = {}
+        for v in VARIANTS:
+            sh, rel, nu, e_free, e_fix = [], [], [], [], []
+            for kic, row in fx.items():
+                r, f = rows[kic], rows[kic]["fits"].get(key)
+                if not (f and v in row.get(key, {}) and np.isfinite(f["sigma_nu"]) and f["sigma_nu"] < MEASURED):
+                    continue
+                d = row[key][v]["log_nu_c"] - f["p"][0]
+                lt = np.log10(r["nu_true"] / MICROHERTZ_PER_DAY)
+                sh.append(d)
+                rel.append(d / f["sigma_nu"])
+                nu.append(r["numax_yu"])
+                e_free.append(f["p"][0] - lt)
+                e_fix.append(row[key][v]["log_nu_c"] - lt)
+            sh, rel, nu, e_free, e_fix = map(np.array, (sh, rel, nu, e_free, e_fix))
+            bins = []
+            for lo, hi in zip(NUMAX_BINS[:-1], NUMAX_BINS[1:], strict=True):
+                m = (nu >= lo) & (nu < hi)
+                if m.sum() == 0:
+                    bins.append({"lo": lo, "hi": hi, "n": 0})
+                    continue
+                bins.append({"lo": lo, "hi": hi, "n": int(m.sum()), "shift": float(np.median(sh[m])),
+                             "abs_rel": float(np.median(np.abs(rel[m]))), "over1": float(np.mean(np.abs(rel[m]) > 1)),
+                             "err_free": float(np.median(np.abs(e_free[m]))),
+                             "err_fixed": float(np.median(np.abs(e_fix[m])))})
+            res[key][v] = {"n": int(sh.size), "shift": float(np.median(sh)) if sh.size else np.nan,
+                           "abs_rel": float(np.median(np.abs(rel))) if sh.size else np.nan,
+                           "over1": float(np.mean(np.abs(rel) > 1)) if sh.size else np.nan,
+                           "err_free": float(np.median(np.abs(e_free))) if sh.size else np.nan,
+                           "err_fixed": float(np.median(np.abs(e_fix))) if sh.size else np.nan, "bins": bins,
+                           "points": {"numax": nu.tolist(), "rel": rel.tolist()}}
+    return res
+
+
+def fixed_shape_figures(truth: str = "Npin"):
+    """bj04: the shift of ν_c (fixed against free, in Fisher errors) against ν_max, one panel per variant, the three sky
+    positions in colour; numbers ``tfs…``."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+    from misspecification_figures import style
+    res = fixed_shape_summary(truth)
+    names = {"s0": "one mode ($s=0$)", "s1": "full template ($s=1$)", "sfree": "$s$ free"}
+    colours = {"b70/0.004": "k", "ecl0/0.004": "tab:orange", "b45/0.004": "tab:blue"}
+    fields = {"b70/0.004": r"$70^\circ$", "ecl0/0.004": "ecliptic", "b45/0.004": r"$45^\circ$"}
+    plain = FuncFormatter(lambda v, _: f"{v:g}")
+    with style(), plt.rc_context({"axes.labelsize": 16, "xtick.labelsize": 14, "ytick.labelsize": 14,
+                                  "legend.fontsize": 13, "axes.titlesize": 15}):
+        fig, ax = plt.subplots(1, 3, figsize=(17, 5.2), sharey=True)
+        for a, v in zip(ax, VARIANTS, strict=True):
+            for key in FIXED_SETTINGS:
+                pts = res[key][v]["points"]
+                a.plot(pts["numax"], np.clip(pts["rel"], -5, 5), "o", ms=5, color=colours[key], alpha=0.7,
+                       label=fields[key])
+            a.axhspan(-1, 1, color="0.9", zorder=0)
+            a.axhline(0, color="0.5", ls=":")
+            a.set(xscale="log", xlabel=r"Yu et al.'s $\nu_{\max}$ [µHz]", title=f"$c=1$, {names[v]}", ylim=(-5.3, 5.3))
+            a.xaxis.set_major_formatter(plain)
+            a.xaxis.set_minor_formatter(NullFormatter())
+        ax[0].set_ylabel(r"$\nu_c$ shift from free fit [$\sigma$]")
+        ax[0].legend(frameon=False, loc="lower left")
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bj04_fixed_shape.pdf", bbox_inches="tight")
+        plt.close(fig)
+    out = {}
+    tags = {"b70/0.004": "Nominal", "ecl0/0.004": "Ecliptic", "b45/0.004": "FortyFive"}
+    vt = {"s0": "One", "s1": "Full", "sfree": "Free"}
+    for key, tag in tags.items():
+        for v, t in vt.items():
+            r = res[key][v]
+            out.update({f"tfs{t}{tag}N": str(r["n"]), f"tfs{t}{tag}Shift": f"{r['shift']:+.4f}",
+                        f"tfs{t}{tag}Rel": f"{r['abs_rel']:.2f}", f"tfs{t}{tag}Over": f"{100 * r['over1']:.0f}",
+                        f"tfs{t}{tag}ErrFree": f"{r['err_free']:.4f}", f"tfs{t}{tag}ErrFixed": f"{r['err_fixed']:.4f}"})
+    for key, tag in tags.items():         # the bin where the single mode errs most: 0.3–0.5 µHz
+        b = next(b for b in res[key]["s0"]["bins"] if b["lo"] == 0.3)
+        out[f"tfsOne{tag}OverLow"] = f"{100 * b['over1']:.0f}"
+        out[f"tfsOne{tag}ErrLow"] = f"{b['err_fixed']:.3f}"
+        out[f"tfsOne{tag}ErrFreeLow"] = f"{b['err_free']:.4f}"
+    support.replace_numbers("tfs", out)
+    (support.DATA / "template_fixed_shape_summary.json").write_text(json.dumps(
+        {k: {v: {kk: vv for kk, vv in d.items() if kk != "points"} for v, d in r.items()} for k, r in res.items()},
+        indent=1))
+    return res
+
+
 def analyse(truth: str = "N") -> dict:
     """Every setting's calibration (all measured stars), the nominal one's held-out test, and the truth's own offset to
     Yu's (N → Yu: the definition), so that the template → N step and the N → Yu step are reported apart."""
@@ -491,6 +655,10 @@ if __name__ == "__main__":
         fit_pinned()
     if "--run" in sys.argv[1:]:
         run(truth_)
+    if "--fixed-shape" in sys.argv[1:]:
+        fixed_shape("Npin" if "--truth" not in sys.argv[1:] else truth_)
+    if "--fixed-shape-figures" in sys.argv[1:]:
+        fixed_shape_figures("Npin" if "--truth" not in sys.argv[1:] else truth_)
     if "--restart" in sys.argv[1:]:
         restart(truth_)
     if "--analyse" in sys.argv[1:]:

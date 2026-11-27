@@ -16,6 +16,8 @@
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
+* ``template-injection``, ``template-injection-summary`` (``template_injection``): real and richer stars at DR4's
+  epochs fitted with one mode and with the template (study 77).
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16).
 * ``rehearsal-survey``, ``population-fit`` (``rehearsal``): the full rehearsal's survey and population fit (study 66).
@@ -103,5 +105,6 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     scaling,
     star_list,
     star_stage,
+    template_injection,
     training,
 )

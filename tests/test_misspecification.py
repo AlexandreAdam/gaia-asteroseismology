@@ -1,6 +1,7 @@
 """``validation.misspecification``: the KL is zero for the right model and positive otherwise; the pseudo-truth of a
 correctly specified fit is the truth; the KL's Hessian there is the Fisher matrix; fitting a missing jitter lowers the
-KL (these four slow: JAX compiles each); and, fast, a sum of SHO terms reproduces the template's own covariance and
+KL (these four slow: JAX compiles each); a light curve's maximum-likelihood fit recovers the truth, its mean profiled,
+and an epoch with a huge error counts as dropped (slow); and, fast, a sum of SHO terms reproduces the template's own covariance and
 every parameter can be freed."""
 import numpy as np
 import pytest
@@ -74,3 +75,43 @@ def test_a_modelled_lsp_is_recovered_and_one_compilation_serves_two_truths():
         hold = {**HOLD_LSP, "log_lsp_amplitude": np.log10(amp) - 0.1}
         p, value = fit.pseudo_true(truth, hold)
         assert abs(p[2] - np.log10(amp)) < 1e-3 and value < 1e-7
+
+
+T_DENSE = np.sort(np.random.default_rng(5).uniform(0, 2000, 300))   # dense enough that the truth is the global optimum
+SIG_DENSE = np.full(T_DENSE.size, 0.004)                              # (on 60 epochs a draw's alias can beat it)
+
+
+def _draw(seed=7):
+    K = np.asarray(ms.template_covariance(T_DENSE, X) + ms.noise_covariance(SIG_DENSE))
+    return np.linalg.cholesky(K) @ np.random.default_rng(seed).standard_normal(T_DENSE.size)
+
+
+@pytest.mark.slow
+def test_a_light_curve_fit_recovers_the_truth_and_ignores_the_mean():
+    """A draw of the template fitted by maximum likelihood (study 77's fit): ν_c within 4σ of the truth, the best of
+    two starts kept, and a constant added to the data changing neither the fit nor −log L (the mean is profiled)."""
+    fit = ms.TemplateFit(T_DENSE, SIG_DENSE, free=("log_nu_c", "log_amplitude"))
+    y = _draw()
+    starts = [[X[0] - 0.3, X[4]], [X[0] + 0.05, X[4] - 0.1]]
+    bounds = [(X[0] - 1, X[0] + 1), (-5, 0)]
+    a = fit.fit_light_curve(y, HOLD, starts, bounds)
+    b = fit.fit_light_curve(y + 0.37, HOLD, starts, bounds)
+    assert a["starts_ok"] == 2 and abs(a["p"][0] - X[0]) < 4 * np.sqrt(a["cov"][0, 0])
+    assert np.allclose(a["p"], b["p"], atol=1e-5) and abs(a["nll"] - b["nll"]) < 1e-6
+    assert abs(b["mean"] - a["mean"] - 0.37) < 1e-8
+
+
+@pytest.mark.slow
+def test_an_epoch_with_a_huge_error_is_as_if_dropped():
+    """The epoch errors given per call (one compilation for every noise level and mask): an epoch with error 10⁶
+    leaves the fit where dropping it does."""
+    y = _draw()
+    keep = np.arange(T_DENSE.size) != 5
+    starts, bounds = [[X[0], X[4]]], [(X[0] - 1, X[0] + 1), (-5, 0)]
+    masked = ms.TemplateFit(T_DENSE, SIG_DENSE, free=("log_nu_c", "log_amplitude"))
+    sig = SIG_DENSE.copy()
+    sig[5] = 1e6
+    a = masked.fit_light_curve(y, HOLD, starts, bounds, sigma=sig)
+    b = ms.TemplateFit(T_DENSE[keep], SIG_DENSE[keep], free=("log_nu_c", "log_amplitude")).fit_light_curve(
+        y[keep], HOLD, starts, bounds)
+    assert np.allclose(a["p"], b["p"], atol=1e-5)

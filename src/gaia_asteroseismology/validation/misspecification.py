@@ -26,6 +26,15 @@ the noise parameters may be fitted, the rest held; optionally an LSP term (an SH
 10^f, quality 10^q: the LSP of T1.13's one model) joins the fitted model. The truth is any covariance: the template itself, a sum of SHO terms
 (``sho_covariance``: the full comb, rotational splitting, an LSP), plus its own noise.
 
+**A light curve fitted** (``TemplateFit.fit_light_curve``; study 77, the injection tests): for data y on the epochs, the
+maximum-likelihood parameters with the mean profiled out,
+
+    −log L(θ) = ½ rᵀr + Σ_i log L_ii + (n/2) log 2π,   r = L⁻¹(y − μ̂ 1),   μ̂ = (1ᵀK⁻¹y)/(1ᵀK⁻¹1),   K = L Lᵀ,
+
+from several starts (L-BFGS-B, JAX gradients), the best kept, with the inverse Hessian of −log L there as the
+parameters' covariance. The epoch errors may be given per call (``sigma``), so that one compilation serves every noise
+level and every mask (an epoch with a huge error carries no information).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -38,6 +47,7 @@ code                math        meaning
 ``jitter``          j           white noise added to every epoch [relative flux]
 ``LSP``             a, f, q     the LSP term's log₁₀ rms, natural frequency [d⁻¹] and quality
 ``kl``              KL          the divergence above [nat]
+``y``, ``mean``     y, μ̂        a light curve [relative flux], its profiled mean
 ``fisher``          F           the Fisher matrix in x (or in the fitted parameters)
 ==================  ==========  ===============================================================
 
@@ -125,18 +135,22 @@ class TemplateFit:
         self._free_index = jnp.array([self.names.index(n) for n in self.free], int)
         self._value_and_grad = jax.jit(jax.value_and_grad(lambda p, h, K_true: kl(self.covariance(p, h), K_true)))
         self._fisher = jax.jit(self._fisher_at)
+        self._nll_value_and_grad = jax.jit(jax.value_and_grad(self._neg_log_likelihood))
+        self._nll_hessian = jax.jit(jax.hessian(self._neg_log_likelihood))
 
     def vector(self, hold: dict) -> jnp.ndarray:
         """Every parameter's value from ``hold`` (missing noise: e = 1, j = 0; a missing LSP: an error)."""
         defaults = {"error_scale": 1.0, "jitter": 0.0}
         return jnp.array([float(hold.get(n, defaults.get(n, np.nan))) for n in self.names])
 
-    def covariance(self, p, hold):
-        """K at the fitted values p, the others from ``hold`` (a dict, or the vector of ``vector``)."""
+    def covariance(self, p, hold, sigma=None):
+        """K at the fitted values p, the others from ``hold`` (a dict, or the vector of ``vector``); ``sigma`` the epoch
+        errors if not ``sigma_obs``."""
         v = self.vector(hold) if isinstance(hold, dict) else jnp.asarray(hold, float)
         v = v.at[self._free_index].set(jnp.asarray(p, float))
         x = v[:5]
-        K = template_covariance(self.t, x, self.template) + noise_covariance(self.sigma_obs, v[5], v[6])
+        s = self.sigma_obs if sigma is None else sigma
+        K = template_covariance(self.t, x, self.template) + noise_covariance(s, v[5], v[6])
         if self.lsp:
             K = K + sho_covariance(self.t, [(10 ** v[7], 10 ** v[8], 10 ** v[9])])
         return K
@@ -158,6 +172,54 @@ class TemplateFit:
         res = minimize(fun, p0, jac=True, method="L-BFGS-B", bounds=bounds,
                        options={"ftol": tol, "gtol": 1e-10, "maxiter": 2000})
         return np.asarray(res.x), float(res.fun)
+
+    def _neg_log_likelihood(self, p, h, y, sigma):
+        """−log L of the light curve y, the mean profiled out (module docstring)."""
+        K = self.covariance(p, h, sigma)
+        L = jnp.linalg.cholesky(K)
+        a = jax.scipy.linalg.solve_triangular(L, y, lower=True)
+        b = jax.scipy.linalg.solve_triangular(L, jnp.ones_like(y), lower=True)
+        r = a - (b @ a) / (b @ b) * b
+        return 0.5 * r @ r + jnp.sum(jnp.log(jnp.diag(L))) + 0.5 * y.size * jnp.log(2 * jnp.pi)
+
+    def fit_light_curve(self, y, hold: dict, starts, bounds=None, sigma=None, tol=1e-10) -> dict:
+        """The maximum-likelihood fit of the light curve y from each start in ``starts`` (arrays of the free
+        parameters), the best kept: {"p", "nll", "cov" (the inverse Hessian, NaN if singular), "mean", "converged",
+        "starts_ok"} (module docstring)."""
+        from scipy.optimize import minimize
+        y = jnp.asarray(y, float)
+        sig = jnp.asarray(self.sigma_obs if sigma is None else sigma, float)
+        h = self.vector(hold)
+
+        def fun(p):
+            v, g = self._nll_value_and_grad(jnp.asarray(p), h, y, sig)
+            v, g = float(v), np.asarray(g, float)
+            if not (np.isfinite(v) and np.all(np.isfinite(g))):    # outside the model: a wall
+                return 1e10, np.zeros_like(g)
+            return v, g
+        best, ok = None, 0
+        for p0 in starts:
+            res = minimize(fun, np.asarray(p0, float), jac=True, method="L-BFGS-B", bounds=bounds,
+                           options={"ftol": tol, "gtol": 1e-8, "maxiter": 2000})
+            if res.fun < 1e9:
+                ok += 1
+                if best is None or res.fun < best.fun:
+                    best = res
+        if best is None:
+            n = len(self.free)
+            return {"p": np.full(n, np.nan), "nll": np.inf, "cov": np.full((n, n), np.nan), "mean": np.nan,
+                    "converged": False, "starts_ok": 0}
+        p = jnp.asarray(best.x)
+        H = np.asarray(self._nll_hessian(p, h, y, sig))
+        try:
+            cov = np.linalg.inv(H) if np.all(np.isfinite(H)) else np.full(H.shape, np.nan)
+        except np.linalg.LinAlgError:
+            cov = np.full(H.shape, np.nan)
+        L = np.linalg.cholesky(np.asarray(self.covariance(p, h, sig)))
+        a = np.linalg.solve(L, np.asarray(y))
+        b = np.linalg.solve(L, np.ones(y.size))
+        return {"p": np.asarray(best.x), "nll": float(best.fun), "cov": cov, "mean": float((b @ a) / (b @ b)),
+                "converged": bool(best.success), "starts_ok": ok}
 
     def _fisher_at(self, p, h):
         K = self.covariance(p, h)

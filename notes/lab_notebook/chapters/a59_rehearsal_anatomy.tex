@@ -1,0 +1,224 @@
+\chapter[The first rehearsal, star by star]{The first full rehearsal, star by star: observations, template, likelihood and
+the law (study 76)}\label{ch:a59_rehearsal_anatomy}
+\emph{2026-11-27.} \textbf{Purpose.} The first full rehearsal (Chapter~\ref{ch:a49_rehearsal}, study 66's
+\texttt{full-rehearsal-v0}) ran end to end on rusty: \rhaStars{} simulated luminous giants, their light curves on DR4's
+sampling, the grid's per-star stage with the LSP in every star's model, the merge, and the population fit with the four
+exponents free. The fit on the stars' stored likelihoods missed the law by up to \rhaRunMaxPull$\sigma$, while the same
+fit on the stars' true $(\log\nu_{\max},\log\Delta\nu)$ recovered every parameter. Where in the chain is it lost? This
+chapter follows the information from the light curves to the law, star by star. What we expected: that the
+approximation the run used for each star's term in the population fit (a mixture fitted to the stored cells, which the
+audit's B1 replaces by the exact integral over every cell) was the main culprit, and that the stars with an LSP would be
+the weakest link. What waits on it: the rehearsal v1 (PLAN T1.21), which must not repeat a failure we can already see.
+
+How far v0 is from the target pipeline matters for reading it. It shares the star model (the nested template with an LSP),
+the population model and its code, and the chain of tasks; it differs in the per-star method (the grid, now the fallback;
+production is the NPE route), in its inputs (light curves drawn from the template itself, the instrument given) and in its
+population (400 stars, uniform in $\log L$, one noise setting). So it tests the hand-off from the stars to the population
+fit, not the production per-star method.
+
+\section{What we did}\label{sec:a59_did}
+The run's files were brought back by hand (the light curves, the truth, the merged per-star file with every star's cells,
+the fit's summary). Study 76 regenerates the survey from its seed (identical to the run's, checked star by star), so that
+each star's true template, LSP included, is known, and then:
+\begin{itemize}
+\item shows four stars' light curves and periodograms: one whose stored likelihood is sharp and right, one broad, one with
+an LSP recovered and one with an LSP whose likelihood sits at the LSP's frequency (``captured''); against each
+periodogram, the periodogram the true template predicts on the same epochs,
+$\mathrm E\,|\sum_n(y_n-\bar y)e^{-2\pi i f t_n}|^2/N$, computed exactly from the true covariance and the errors;
+\item maps each of the four stars' stored likelihood in $(\log_{10}\nu_c,\log_{10}n)$, $n=\nu_c/\Delta\nu$, the grid's
+coordinates, with the truth marked;
+\item over all \rhaUsed{} stars the run's fit used, measures how the stored likelihoods treat the truth: the probability
+integral transform of the true $\nu_{\max}$ (flat prior in the grid's coordinates, each cell's mass spread over it), and
+the credible level at which the truth sits;
+\item evaluates the exact population likelihood (every stored cell integrated, B1) at the true $\theta$, at the run's
+fitted $\theta$ and at the fit on the true $y$, and fits the population with the exact term on the laptop: all stars, the
+stars not captured by an LSP, and the stars without an LSP.
+\end{itemize}
+
+\section{The observations and the template}\label{sec:a59_obs}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bk01_rehearsal_light_curves}
+\caption{Four of the rehearsal's light curves on DR4's epochs (G, relative flux, with errors). Top: no LSP; the left star's
+stored likelihood is sharp and right, the right star's broad. Bottom: an LSP; the left star's likelihood is right, the
+right star's sits at the LSP (captured).}
+\label{fig:a59_lc}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bk02_rehearsal_template_fits}
+\caption{Top: each star's periodogram (grey) against the one its true model predicts on the same epochs (red; blue
+dashed, the same without the LSP); the true $\nu_{\max}$ dotted. Bottom: the stored likelihood's marginal in $\nu_c$ (flat
+prior in the grid's coordinates).}
+\label{fig:a59_fit}
+\end{figure}
+
+\paragraph{What Gaia sees of a star.} Figure~\ref{fig:a59_fit} shows the four cases. Where $\nu_{\max}$ is low (the first
+star), the oscillation's power stands above the noise over a band of frequencies and the stored likelihood is a
+spike at the truth. Where it is high (the second), Gaia's epochs alias it into a flat spectrum indistinguishable
+from noise, and the likelihood is flat over four decades: the star tells the population nothing about its $\nu_{\max}$
+beyond the prior. With an LSP, the LSP's power leaks through Gaia's window to every frequency (red above blue dashed).
+The third star's oscillation still stands out and is recovered. The fourth's, at a higher $\nu_{\max}$, does not: its
+light curve is the LSP (Figure~\ref{fig:a59_lc}, a swing of hundreds of days), and the template puts its own $\nu_c$
+there, at the LSP's frequency, with a sharp likelihood.
+
+\section{The stored likelihoods}\label{sec:a59_lik}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bk03_rehearsal_likelihoods}
+\caption{The four stars' stored likelihood density over the grid's coordinates ($\nu_c$, and $n=\nu_c/\Delta\nu$), each
+relative to its peak; the truth as a star.}
+\label{fig:a59_maps}
+\end{figure}
+
+\paragraph{Most stars are broad.} The stored likelihood's 16--84\,\% half-width in $\log\nu_{\max}$ is \rhaHalfWidth\,dex at
+the median; only \rhaSharp{} stars (\rhaSharpShare\,\%) are sharper than 0.1\,dex, and they all lie at low $\nu_{\max}$
+(Figure~\ref{fig:a59_law}). The law's information comes from them; the rest add a weak constraint each, which matters only
+through how faithfully the population fit integrates each star's broad likelihood. In the grid's coordinates, $\Delta\nu$
+is unconstrained for almost every star (Figure~\ref{fig:a59_maps}: the likelihood is flat in $n$).
+
+\paragraph{Without an LSP the likelihoods are honest; with one they are not.} For the \rhaNoLsp{} stars without an LSP,
+the truth falls outside the 68\,\% credible region of its stored likelihood for \rhaOutsideNoLsp\,\% of the stars, against
+32\,\% for a calibrated likelihood; for the \rhaLsp{} with an LSP, \rhaOutsideLsp\,\% (Figure~\ref{fig:a59_cal}b). The
+difference is concentrated in a few stars: \rhaCaptured{} are captured (the stored median more than 0.5\,dex below the
+truth, the truth above 99\,\% of the mass), all with an LSP and \rhaCapturedNoLsp{} without, and \rhaCapturedSharp{} of
+them are among the \rhaSharp{} sharp stars that inform the law. Their LSPs are strong (rms
+\rhaCapturedSigma{} against \rhaOtherSigma$\times10^{-3}$ for the other LSP stars, the median). The likelihood map of a
+captured star (Figure~\ref{fig:a59_maps}, right) has a ridge at the LSP's frequency and a plateau several nats lower
+everywhere else, the truth included: the data hardly distinguish ``an oscillation at the LSP's period, no LSP'' from ``an
+LSP and an oscillation Gaia cannot see'', and the first, with fewer parameters to pay for, wins the per-star Occam
+factor (study 56's star 37 was such a case).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bk04_rehearsal_calibration}
+\caption{The stored likelihoods against the truth, all stars of the run's fit. (a) The PIT of the true $\nu_{\max}$
+(flat prior in the grid's coordinates; uniform if honest). (b) The share of stars whose truth sits within each credible
+level (on the diagonal if honest).}
+\label{fig:a59_cal}
+\end{figure}
+
+\section{$\Delta\nu$: what the likelihoods hold, and whether the template needs it}\label{sec:a59_dnu}
+\paragraph{No star measures $\Delta\nu$.} The grid's second coordinate is $u=\log_{10}n$, $n=\nu_c/\Delta\nu$, over a flat
+range of \rhaURange\,dex. Each star's stored likelihood, marginalised over $\nu_c$, narrows $u$ by
+\rhaUInfoSharp\,nats at the median for the \rhaSharp{} sharp stars (at most \rhaUInfoSharpMax) and by \rhaUInfoBroad{} for
+the others, against \rhaUPin\,nat for a likelihood that would pin $\Delta\nu$ to 0.1\,dex; the spread of $u$ is
+\rhaUSdSharp{} and \rhaUSdBroad{} of the flat range's. Even the stars that fix $\nu_{\max}$ to a few thousandths of a dex
+leave $\Delta\nu$ where the grid's box and the population law put it. This is A58's finding seen from the other side:
+at DR4's epochs several spacings fit equally well, so a light curve cannot choose among them. In this rehearsal the
+light curves were drawn from the template itself, so the template's misfit plays no part: the information is not there.
+
+\paragraph{Fixing the spacing leaves $\nu_c$ unchanged.} If no star constrains $c$, does $\nu_c$ need $c$ free? For each
+sharp star, $\nu_c$'s likelihood marginalised over $u$ (flat in $u$, as the grid stores it) is compared with its likelihood
+along the scaling relation's spacing ($c=1$: $u=\log_{10}(\nu_c/\Delta\nu_{\rm SR}(\nu_c))$) and along the truth's own $u$.
+The median moves by \rhaCShift\,dex ($|$shift$|$ over the half-width: \rhaCShiftRel{} at the median, \rhaCShiftRelNinety{}
+at the 90th percentile, \rhaCShiftRelMax{} at most, the largest on stars the LSP captured, wrong either way); the
+half-width is \rhaCHalfMarg\,dex marginalised and \rhaCHalfFixed\,dex at $c=1$. On the \rhaCGood{} sharp stars whose
+likelihood sits at the truth, the median error is \rhaCErrMarg\,dex marginalised, \rhaCErrFixed\,dex at $c=1$ and
+\rhaCErrOracle\,dex at the truth's own $c$: the scaling relation's spacing does as well as the true one. A58 found the
+same at the pseudo-true level: the template's $\nu_c$ is right even on sky positions where its $\Delta\nu$ took another
+spacing.
+
+\paragraph{The test's limits.} The stored likelihood is constant over each cell, and most cells span the whole $u$ range
+in \rhaUBin-dex bins, so the comparison cannot see structure in $u$ finer than that; a direct evaluation of each sharp
+star's likelihood at $c=1$ with the evaluator would. And the rehearsal's true $\log c$ spans only \rhaCTrueLow{} to
+\rhaCTrueHigh\,dex: real luminous giants may depart further from the scaling relation's $\Delta\nu$ (A57--A58 compare the
+template's spacing with Yu et al.'s), which this test does not reach.
+
+\section{The shape: fixed, at the full template, not at one mode}\label{sec:a59_shape}
+\paragraph{Gaia does not measure the shape either.} The template's shape $s$ (the side modes' and granulation's share,
+$s=0$ the single mode, $s=1$ the full solar-like template) has a Fisher error of 0.5--0.9 on its $[0,1]$ range at T1's epoch
+error, against 0.01--0.05\,dex on $\log\nu_c$ (study 75's truths at DR4's epochs; the linewidth is known to a factor of
+2--5). So the family collapses, at Gaia's resolution, to one band of excess power: where it sits, how strong, roughly how
+wide. Can $s$ then be fixed as $c$ can, and at which value?
+
+\paragraph{The test.} Study 75's pseudo-true fits (the template KL-nearest to the truth Npin, N fitted to each star's Kepler
+spectrum with Yu's $\Delta\nu$, on DR4's epochs at T1's epoch error) are redone with $c=1$ and $s$ fixed at 0 or at 1 (the
+Kepler fits' median), and with $c=1$ and $s$ free (the effect of $c$ alone), each against the stored fit with both free;
+$\nu_c$ compared star by star, for the stars whose $\nu_c$ Gaia measures (Figure~\ref{fig:a59_shape}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bj04_fixed_shape}
+\caption{The shift of the template's $\nu_c$ at DR4's epochs, with $c=1$ and the shape fixed or free, from the fit with
+both free, in units of its Fisher error, against Yu et al.'s $\nu_{\max}$; the three sky positions in colour (T1's epoch
+error; truth Npin). Points beyond $\pm5\sigma$ are drawn at the edge.}
+\label{fig:a59_shape}
+\end{figure}
+
+\paragraph{$c=1$ and $s=1$ leave $\nu_c$ where it was.} With $c=1$ and $s$ free the median shift is \tfsFreeNominalShift,
+\tfsFreeEclipticShift{} and \tfsFreeFortyFiveShift\,dex at $70^\circ$, on the ecliptic and at $45^\circ$
+(\tfsFreeNominalOver, \tfsFreeEclipticOver{} and \tfsFreeFortyFiveOver\,\% of the stars beyond $1\sigma$); with $s=1$ as
+well, \tfsFullNominalShift, \tfsFullEclipticShift{} and \tfsFullFortyFiveShift\,dex (\tfsFullNominalOver,
+\tfsFullEclipticOver{} and \tfsFullFortyFiveOver\,\%), and $\nu_c$ stays on the truth's (median error
+\tfsFullNominalErrFixed\,dex at $70^\circ$, against \tfsFullNominalErrFree{} free). The few large shifts are the same with
+$s$ free: stars whose spacing sits on another minimum, moved by fixing $c$, not $s$.
+
+\paragraph{The single mode biases $\nu_c$ high.} With $s=0$ the median shift is \tfsOneNominalShift,
+\tfsOneEclipticShift{} and \tfsOneFortyFiveShift\,dex (\tfsOneNominalOver, \tfsOneEclipticOver{} and
+\tfsOneFortyFiveOver\,\% beyond $1\sigma$), always upward, and worst at low $\nu_{\max}$: between 0.3 and 0.5\,µHz,
+\tfsOneNominalOverLow, \tfsOneEclipticOverLow{} and \tfsOneFortyFiveOverLow\,\% beyond $1\sigma$, the error against the
+truth's $\nu_c$ growing from \tfsOneNominalErrFreeLow{} to \tfsOneNominalErrLow\,dex at $70^\circ$ (on the ecliptic from
+\tfsOneEclipticErrFreeLow{} to \tfsOneEclipticErrLow). A single mode has to absorb the side modes' and the granulation's
+power alone, and does so by moving.
+
+\paragraph{Not measurable, and still not free to choose.} The single mode's shift is below the per-star error at the
+median, which is why no light curve measures $s$; but it has one sign, so it does not average out over a population: over
+hundreds of stars, let alone millions, it would tilt the $\nu_{\max}$ relation. The shape decides the population's
+accuracy, not a star's precision. This is also why study~17 (A15) could tell its one-mode stars from its solar-like ones:
+by where in $(\nu,Q,A)$ each class's prior put them, not by Gaia resolving a comb.
+
+\section{What happened to the law}\label{sec:a59_law}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.8\textwidth]{bk06_rehearsal_law}
+\caption{$\nu_{\max}$ against the true $\log g$: each star's stored median with its 16--84\,\% interval (grey: broad; black:
+sharper than 0.1\,dex; orange: sharp and captured by the LSP), the true law (green) and the run's fitted law (dashed),
+each through the stars' true latents.}
+\label{fig:a59_law}
+\end{figure}
+
+\paragraph{The run's fit.} With the mixture approximation, the population fit tilted the law (Figure~\ref{fig:a59_law}):
+$a_g=\rhaRunAg\pm\rhaRunErrAg$ (true 1, pull \rhaRunPullAg), $a_\rho=\rhaRunArho\pm\rhaRunErrArho$ (true 0.5, pull
+\rhaRunPullArho), the offset $f_\nu$ pulled by \rhaRunPullFnu$\sigma$, the metallicity terms by \rhaRunPullGnu{} and
+\rhaRunPullGdnu$\sigma$, and the mass population's spread inflated from 0.08\,dex to $e^{\rhaRunSigM}$\,dex (pull
+\rhaRunPullSigM), all after \rhaRunIter{} iterations without converging. A broad mass population is how a population fit
+makes room for stars far off the law: every captured or broad star then finds prior mass where its likelihood is.
+
+\paragraph{The exact term rejects the run's answer.} With every stored cell integrated exactly (B1), the run's fitted
+$\theta$ sits \rhaCompareRunAll\,nats \emph{below} the true $\theta$ in log posterior (all stars; \rhaCompareRunUncaptured{}
+without the captured stars, \rhaCompareRunNoLsp{} without the LSP stars), while the fit on the true $y$ sits
+\rhaCompareTruthYAll\,nats from it: the run's optimum was the approximation's, not the likelihood's. On the laptop the
+exact term first failed at its start: its tail function for $\log(\Phi(b)-\Phi(a))$ evaluates two branches and selects one,
+and the discarded branch's $-\infty$ made JAX's gradient NaN for every parameter, so the optimizer stopped at step 0. A
+one-branch form, equal to $5\times10^{-9}$ nat, fixed it (02767fd, with tests of the gradient; study 76's refits ran with
+the same form patched in before the fix landed).
+
+%A59-EXACT
+
+\section{Discussion}\label{sec:a59_discussion}
+%A59-DISCUSSION
+
+\section{Decisions}\label{sec:a59_decisions}
+\emph{Proposed 2026-11-27, awaiting your call.}
+\begin{enumerate}
+\item \textbf{T1 measures the $\nu_{\max}$ relation; the $\Delta\nu$ relation leaves T1's population law.} No star carries
+information on $\Delta\nu$ (Section~\ref{sec:a59_dnu}), so $a_\rho$ and $b_{\Delta\nu}$ would be set by the priors and the
+model's structure, among them the hard edges of the grid's $u$ range, which a flat likelihood turns into a box. $\Delta\nu$
+becomes a nuisance, tied to $\nu_{\max}$ by a fixed relation calibrated on Kepler with its scatter. The density
+relation stays Kepler's to measure; the science case narrows accordingly (T1 paper plan).
+\item \textbf{The template keeps its three modes, with $c=1$ and $s=1$ fixed} (accepted 2026-11-27, your call, pending the
+check of item 3): three free parameters ($\nu_c$, the linewidth, the amplitude). Fixing $c$ and $s$ at the full
+template moves no $\nu_c$ (Section~\ref{sec:a59_shape}); the single mode ($s=0$) biases it high, so it is not the
+measuring stick. The per-star problem has one dimension that matters, for the grid and the NPE alike; the NPE head (study 62),
+trained with both free, is retrained with both fixed, or both are held at their values in its use; the choice weighs
+December 2.
+\item \textbf{The one mode against the template is decided on injected Kepler light curves and on the richer models},
+not on expected-value fits alone: the real Kepler light curves at DR4's epochs, and draws of the richer models N and P at
+DR4's epochs, fitted with the one mode and with the template ($c=1$, $s=1$), $\nu_c$ against Yu et al.'s $\nu_{\max}$ by
+$\nu_{\max}$ bin. Before it is adopted, the sharp stars' likelihoods are also evaluated directly at $c=1$ (the stored cells
+resolve $u$ only to \rhaUBin\,dex).
+\end{enumerate}
+%A59-DECISIONS
+
