@@ -1,0 +1,356 @@
+\chapter[The template on Kepler's luminous giants]{Is the template right for T1's large-amplitude giants? Kepler's luminous giants as the test (study 72)}\label{ch:a55_kepler}
+\emph{2026-11-26.} \textbf{Purpose.} DR3 says at least a third of T1's stars are long-period variables at S/N around 10
+(Chapter~\ref{ch:a52_guided}, ``Rebuilt on DR3's measured amplitudes''), and at that S/N they carry most of the
+information on the relations' exponents. The template and the network were built when the amplitude relation put
+almost none of T1 there. Before the network is retrained, the template is tested on real light curves of such stars
+(PLAN T1.6L; Chapter~\ref{ch:a16_open}, Section~\ref{sec:q_lpv_template}). What we believed: their variability is the
+luminous end of the same convection-driven oscillations, so the template should describe it. What waits on it: whether
+the template, and with it the network, must change before DR4.
+
+\paragraph{Why Kepler.} DR3's epochs of T1-like giants are not on the laptop, and DR3's archive is down until DR4.
+Kepler observed luminous giants continuously for four years in a band close to $G$: Yu et al.\ (2020) list
+\klnCatalogue{} of them with $\nu_{\max}$, an amplitude and a luminosity, \klnInT{} of them in T1's luminosities ($\log
+L\ge2.5$). Its continuous data show the power spectrum directly, which Gaia's sparse epochs cannot; resampled to DR4's
+epochs, the same stars are T1's stars as Gaia will see them.
+
+\section{What we did}\label{sec:a55_did}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The stars}: \klnSelected{} of the \klnInT, 50 at random in each of four bins of $\log L$ (2.5--2.7, 2.7--2.9,
+  2.9--3.1, $\ge3.1$); their KEPSEISMIC light curves and spectra (García et al.\ 2011, 2014; MAST), the 80-day filter,
+  which keeps these stars' long periods (but removes any long secondary period: this test cannot see the LSP);
+  \klnDownloaded{} downloaded, $\nu_{\max}$ \klnNuLow--\klnNuHigh{}\,\textmu Hz (median \klnNuMedian).
+\item \textbf{The template against Kepler's spectrum}: fitted by the Whittle likelihood (a periodogram is its spectrum
+  times $\chi^2_2/2$ at each frequency) over 0.05--30\,\textmu Hz, the template's spectrum plus white noise, bounded by the
+  template's own prior ($Q$ 0.5--$10^4$, $s$ 0--1, 1.2--15 orders) and $\nu_c$ within 0.5\,dex of Kepler's $\nu_{\max}$; and
+  again with a further Harvey-like background, $B/(1+(f/f_b)^4)$ (Section~\ref{sec:a55_models}: the template's own
+  granulation term is tied to its modes and weak).
+\item \textbf{At DR4's epochs}: DR4's epochs at ecliptic latitude $70^\circ$, near Kepler's field (\klnEpochsSet{}
+  epochs over 66 months; the \klnEpochs{} within Kepler's four years kept), each star's flux at the nearest Kepler point
+  plus T1's epoch error ($\klnGaiaSigma\times10^{-3}$ in relative flux).
+\item \textbf{The fit at DR4's epochs}: the per-star stage of T1 (the grid; its interim priors, flat in $\log\nu_c$ over
+  0.003--23\,\textmu Hz and in $\log n$; no population and no scaling relation; Kepler's $\nu_{\max}$ not used), on the laptop
+  with reduced settings ($3\times3$ nodes in $Q$ and $s$, at most 3000 cells, five minutes a grid; about
+  \klnFitSeconds{} seconds a star), with and without the LSP, on eight stars spanning $\nu_{\max}$. For four, the template the
+  fit prefers: its best cell, then the best $Q$ and $s$ there (a profile at one point, not the posterior).
+\end{itemize}
+Each figure draws its stars across $\nu_{\max}$ from those downloaded when it was made; the cluster run
+(\code{kepler-luminous-v0}: the \klnRowsOk{} stars with at least 30 epochs through the stage at full settings, the LSP in)
+takes all of them.
+
+
+\section{The models, in detail}\label{sec:a55_models}
+Every model is a zero-mean Gaussian process in relative flux whose covariance is a sum of stochastically driven damped
+oscillators (SHO terms; \code{stars.star\_model.SHOMode}, celerite2's \code{SHOTerm}), each of rms $\sigma$, natural
+frequency $\nu_0=\omega_0/2\pi$ and quality $Q$, with the spectral density
+\[
+S(\omega)=\sqrt{\frac2\pi}\,\frac{S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega_0^2\omega^2/Q^2},\qquad
+S_0=\frac{\sigma^2}{\omega_0Q},
+\]
+so that $\int S=\sigma^2$; the figures show it one-sided in frequency (\code{conventions.one\_sided\_psd}). A mode of
+$Q\gg1$ is a Lorentzian peak of width $\Gamma\approx\nu_0/Q$; $Q=1/\sqrt2$ is the Harvey profile
+$S\propto1/(1+(\nu/\nu_0)^4)$, a red-noise ``background'' of characteristic frequency $\nu_0$.
+
+\paragraph{T, the nested template (the likelihood's, \code{stars.solar\_like.nested\_template\_modes}).} Parameters: the
+total rms $A$, the central frequency $\nu_c$, the linewidth $\Gamma$ ($Q=\nu_c/\Gamma$), the shape $s\in[0,1]$ and the $\Delta\nu$
+factor $c$ (in the grid, the orders $n=\nu_c/\Delta\nu$). Four terms:
+\[
+\begin{aligned}
+&\text{central mode}: && \sigma_c,\ \nu_c,\ Q;\\
+&\text{side modes}: && 0.7\,s\,\sigma_c,\ \nu_c\pm c\,\Delta\nu_{\rm SR}(\nu_c),\ Q;
+  \qquad \Delta\nu_{\rm SR}(\nu)=0.263\,\nu^{0.772}\ \text{(µHz; Stello et al.\ 2009)};\\
+&\text{granulation}: && 0.5\,s\,\sigma_c,\ b_1(\nu_c)=0.317\,\nu_c^{0.97}\ \text{(µHz; Kallinger et al.\ 2014)},\ Q=1/\sqrt2;
+\end{aligned}
+\qquad \sigma_c=\frac{A}{\sqrt{1+2(0.7s)^2+(0.5s)^2}}.
+\]
+So the template \emph{has} a background, but tied: at most a quarter of the central mode's variance, at a frequency fixed
+at about $0.3\,\nu_c$. With the LSP (T1.13's one model): one more SHO, $\sigma_L$, $P_L=1/\nu_L$, $Q_L$, not scaled by $A$.
+
+\paragraph{The variants compared.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{T-g}: the side modes as in T; the granulation's rms $\sigma_g$ free, its frequency still $b_1(\nu_c)$.
+\item \textbf{T-gf}: $\sigma_g$ free and its frequency $\kappa\,b_1(\nu_c)$, $\kappa$ free in $10^{-1.5}$--$10$.
+\item \textbf{T+b}: T unchanged plus one more Harvey term of free rms and frequency.
+\item \textbf{C}, a richer comb: five modes at $\nu_c+k\Delta\nu$, $k=-2\ldots2$, of rms $\sigma_ce^{-k^2/2w^2}$ ($w$ the envelope's
+  width in orders, $\Delta\nu=\nu_c/n$), one $Q$, and T's tied granulation at $0.5\,\sigma_c$.
+\item \textbf{+L} (OGLE): the model plus the LSP's SHO.
+\end{itemize}
+Every model is bounded by the template's prior ($Q$ 0.5--$10^4$, $s$ 0--1, 1.2--15 orders).
+
+\paragraph{Fitting Kepler: the Whittle likelihood.} A four-year, evenly sampled light curve's periodogram $P(f)$ is, at each
+frequency, its spectrum times an independent $\chi^2_2/2$ variable, so
+\[
+-\ln L=\sum_f\left[\ln S(f)+\frac{P(f)}{S(f)}\right],\qquad S(f)=S_{\rm model}(f)+W,
+\]
+over 0.05--30\,µHz, $W$ a white floor; maximized by L-BFGS-B from several starts. Models are compared by
+${\rm BIC}=2(-\ln L)+k\ln N$, $N$ the frequencies used and $k$ the parameters.
+
+\paragraph{Fitting OGLE: the exact Gaussian-process likelihood.} OGLE's sampling is uneven, with seasonal gaps, so its
+periodogram is not $\chi^2_2$; the light curve $y$ (relative flux) is fitted in time,
+\[
+-\ln L=\tfrac12\,y_\mu^{\sf T}(K+D)^{-1}y_\mu+\tfrac12\ln\det(K+D)+\tfrac N2\ln2\pi,\qquad D={\rm diag}(\sigma_i^2+\sigma_j^2),
+\]
+$K$ the model's covariance at the epochs, $y_\mu$ the light curve less a free mean, $\sigma_i$ OGLE's errors and $\sigma_j$ a
+free jitter; celerite2 computes it in $O(N)$.
+
+\paragraph{Can Gaia tell two models apart?} At DR4's epochs $t$ with T1's epoch error $\sigma$, two fitted models $a$ and $b$
+are Gaussians of covariance $K_a+\sigma^2I$ and $K_b+\sigma^2I$; the expected log-likelihood ratio a star's light curve gives
+for $a$ when $a$ is true is their Kullback--Leibler divergence,
+\[
+{\rm KL}(a\,\|\,b)=\tfrac12\left[{\rm tr}\big((K_b+\sigma^2I)^{-1}(K_a+\sigma^2I)\big)-N+\ln\frac{\det(K_b+\sigma^2I)}{\det(K_a+\sigma^2I)}\right],
+\]
+in nats a star: below about one, Gaia's light curve cannot tell the models apart, and what it infers of $\nu_c$ rests on
+the model's ties, not on the data.
+
+\section{Results}\label{sec:a55_results}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg01_kepler_spectra}
+\caption{Kepler's spectra of eight luminous giants across $\nu_{\max}$ (grey, smoothed in black), with the template's at
+the star's catalogued $\nu_{\max}$ and total rms for two mode qualities (orange $Q=5$, blue $Q=30$; shape $\tfrac12$, $\Delta\nu$
+factor 1). Kepler's $\nu_{\max}$ dashed. Not a fit: a first look at the shape.}
+\label{fig:a55_spectra}
+\end{figure}
+
+\paragraph{The spectra (Figure~\ref{fig:a55_spectra}).} The template puts its hump at $\nu_{\max}$ and falls off above it
+about as the stars do; Kepler shows sharp peaks there, as low-order modes would. Below $\nu_{\max}$ Kepler shows ten to a
+hundred times more power than the template: a raised plateau its tied granulation term (at most a quarter of the
+mode's variance, Section~\ref{sec:a55_models}) cannot reach.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg04_template_fits}
+\caption{The template fitted to Kepler's spectrum (blue; dashed, with a granulation-like background added) and the
+template the fit at DR4's epochs prefers (orange: its best cell, then the best $Q$ and $s$ there), over Kepler's spectrum
+(grey, smoothed in black). Kepler's $\nu_{\max}$ dotted.}
+\label{fig:a55_template_fits}
+\end{figure}
+
+\paragraph{The template fitted to Kepler (Figure~\ref{fig:a55_template_fits}, Table~\ref{tab:a55_fits}).} Alone, the
+template stretches its central mode to the lowest qualities its prior allows ($Q$ \klnTAFitQ--\klnTBFitQ), a broad
+hump that covers the low-frequency plateau, and its $\nu_c$ falls below $\nu_{\max}$ for the two higher-$\nu_{\max}$ stars.
+With the background the fit improves by \klnTBGain{} to \klnTAGain{} in $\ln L$, overwhelming evidence for the missing
+term, and its $\nu_c$ lands on Kepler's $\nu_{\max}$ for all four (\klnTABgNu{} against \klnTANu, \klnTBBgNu/\klnTBNu,
+\klnTCBgNu/\klnTCNu, \klnTDBgNu/\klnTDNu\,\textmu Hz).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{l c cc ccc cc}
+\toprule
+ & Kepler & \multicolumn{2}{c}{template} & \multicolumn{3}{c}{with a background} & \multicolumn{2}{c}{at DR4's epochs}\\
+KIC & $\nu_{\max}$ & $\nu_c$ & $Q$ & $\nu_c$ & $Q$ & $\Delta\ln L$ & $\nu_c$ & $Q$\\
+\midrule
+\klnTAKic & \klnTANu & \klnTAFitNu & \klnTAFitQ & \klnTABgNu & \klnTABgQ & \klnTAGain & \klnTAGaiaNu & \klnTAGaiaQ\\
+\klnTBKic & \klnTBNu & \klnTBFitNu & \klnTBFitQ & \klnTBBgNu & \klnTBBgQ & \klnTBGain & \klnTBGaiaNu & \klnTBGaiaQ\\
+\klnTCKic & \klnTCNu & \klnTCFitNu & \klnTCFitQ & \klnTCBgNu & \klnTCBgQ & \klnTCGain & \klnTCGaiaNu & \klnTCGaiaQ\\
+\klnTDKic & \klnTDNu & \klnTDFitNu & \klnTDFitQ & \klnTDBgNu & \klnTDBgQ & \klnTDGain & \klnTDGaiaNu & \klnTDGaiaQ\\
+\bottomrule
+\end{tabular}
+\caption{The template fitted to Kepler's spectrum, alone and with a background, and the template the fit at DR4's epochs
+prefers (its best cell), for the four stars of Figure~\ref{fig:a55_template_fits}; frequencies in \textmu Hz.}
+\label{tab:a55_fits}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg02_kepler_at_gaia}
+\caption{Four of the stars at DR4's epochs. Top: Kepler's light curve (grey) and the flux at DR4's epochs with T1's
+epoch error (red). Bottom: the periodogram of DR4's epochs (red), scaled to the same variance, against Kepler's spectrum
+(grey); $\nu_{\max}$ dashed.}
+\label{fig:a55_gaia}
+\end{figure}
+
+\paragraph{At DR4's epochs (Figure~\ref{fig:a55_gaia}).} The stars vary by 0.5--5\,\% peak to peak, a few times T1's epoch
+error. Their periodogram is flat: \klnEpochs{} sparse points spread the power over every frequency, so the spectrum's
+shape cannot be seen at Gaia's cadence. The template is judged there only through the likelihood.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg03_kepler_fits}
+\caption{The fit at DR4's epochs against Kepler. Each star's Kepler spectrum with the fit's $\nu_{\max}$ (16--84\,\%)
+shaded and its median marked, without the LSP (blue) and with it (orange), Kepler's $\nu_{\max}$ dashed (one star had
+fewer than 30 epochs and was not fitted). Last panel: the fits' $\nu_{\max}$ against Kepler's.}
+\label{fig:a55_fits}
+\end{figure}
+
+\paragraph{The fit at DR4's epochs (Figure~\ref{fig:a55_fits}; Table~\ref{tab:a55_fits}, last columns).} The posterior of
+$\nu_{\max}$ contains Kepler's value within its 16--84\,\% interval for \klnFitInside{} of \klnFitN{} stars, about what a
+calibrated interval gives; but the intervals often span an order of magnitude, and the two misses both overestimate
+$\nu_{\max}$, by \klnFitOutsideRatioLow{} and \klnFitOutsideRatioHigh{} times, with narrow intervals. The template the fit
+prefers is a few nearly coherent peaks ($Q$ from \klnTAGaiaQ{} to $10^4$), at frequencies up to a factor of four from
+$\nu_{\max}$, and leaves the low-frequency power unexplained (Figure~\ref{fig:a55_template_fits}). The LSP is never
+preferred ($\ln K$ from \klnLogKLow{} to \klnLogKHigh), as it should not be: the 80-day filter removed it.
+
+
+\section{The models compared on Kepler's spectra}\label{sec:a55_compare}
+Every model fitted to every one of the \klcStars{} downloaded stars by the Whittle likelihood, and each fit's divergence
+from the template's at DR4's epochs (Figure~\ref{fig:a55_compare}, Table~\ref{tab:a55_compare}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg05_model_comparison}
+\caption{The models on Kepler's spectra, by bin of Kepler's $\nu_{\max}$. Left: the share of stars each model fits best
+(BIC). Middle: each model's median error on $\nu_c$ against Kepler's $\nu_{\max}$. Right: the share of stars whose best
+model Gaia could tell from the template at DR4's epochs (KL $>1$ nat).}
+\label{fig:a55_compare}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{l cccc}
+\toprule
+Kepler's $\nu_{\max}$ [µHz] & $<0.5$ & 0.5--1 & 1--2 & $>2$\\
+\midrule
+stars & \klcBinAN & \klcBinBN & \klcBinCN & \klcBinDN\\
+best: T / T-g / T-gf / T+b / C [\%] & \klcBinAShareT/\klcBinAShareTg/\klcBinAShareTgf/\klcBinAShareTb/\klcBinAShareC
+ & \klcBinBShareT/\klcBinBShareTg/\klcBinBShareTgf/\klcBinBShareTb/\klcBinBShareC
+ & \klcBinCShareT/\klcBinCShareTg/\klcBinCShareTgf/\klcBinCShareTb/\klcBinCShareC
+ & \klcBinDShareT/\klcBinDShareTg/\klcBinDShareTgf/\klcBinDShareTb/\klcBinDShareC\\
+median BIC of T less the best's & \klcBinADbic & \klcBinBDbic & \klcBinCDbic & \klcBinDDbic\\
+$|\log_{10}\nu_c/\nu_{\max}|$ of T [dex] & \klcBinAErrT & \klcBinBErrT & \klcBinCErrT & \klcBinDErrT\\
+\quad of T+b & \klcBinAErrTb & \klcBinBErrTb & \klcBinCErrTb & \klcBinDErrTb\\
+\quad of T-gf & \klcBinAErrTgf & \klcBinBErrTgf & \klcBinCErrTgf & \klcBinDErrTgf\\
+KL at DR4's epochs, T+b from T [nat] & \klcBinAKlTb & \klcBinBKlTb & \klcBinCKlTb & \klcBinDKlTb\\
+stars whose best model Gaia tells from T [\%] & \klcBinADistinct & \klcBinBDistinct & \klcBinCDistinct & \klcBinDDistinct\\
+\bottomrule
+\end{tabular}
+\caption{The models on Kepler's spectra by bin of $\nu_{\max}$ (medians over the bin's stars).}
+\label{tab:a55_compare}
+\end{table}
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{The template is never the best model}, in any bin, and it loses decisively (median BIC differences of
+  \klcBinCDbic--\klcBinDDbic). Every winner adds low-frequency freedom: a further background (T+b) or the granulation
+  freed (T-gf, T-g); the richer comb wins rarely, mostly at low $\nu_{\max}$. The misfit is the background, not the modes.
+\item \textbf{The template's $\nu_c$ drifts with $\nu_{\max}$}: \klcBinAErrT{} dex below 0.5\,µHz, \klcBinDErrT{} above
+  2\,µHz; with a background, \klcBinAErrTb--\klcBinDErrTb{} dex everywhere. Freeing the granulation's frequency fully (T-gf)
+  can go wrong (\klcBinCErrTgf{} dex at 1--2\,µHz): the free background takes the hump at $\nu_{\max}$ and the modes go
+  elsewhere. A freed background must keep its frequency tied to $\nu_c$ within bounds.
+\item \textbf{Gaia sees the difference where the science is.} At DR4's epochs the better model differs from the template
+  by about one nat a star below 0.5\,µHz, and for \klcBinADistinct\,\% of those stars Gaia could tell them apart; above
+  1\,µHz, \klcBinCDistinct--\klcBinDDistinct\,\%. Gaia's sparse sampling resolves the long periods, the most luminous
+  giants, which carry most of T1's information: there the template's shape matters most. And there Kepler is weakest (its
+  80-day filter, its quarterly rolls), which is why OGLE follows.
+\end{enumerate}
+
+
+\paragraph{Every model fitted to Kepler and to the Gaia mock (Figure~\ref{fig:a55_both}).} The same five models, fitted
+once to Kepler's four-year spectrum (the Whittle fits above) and once to the star's Gaia mock (its \klnEpochs{} points
+at DR4's epochs with T1's epoch error), by the exact Gaussian-process likelihood with a free mean and jitter, from starts
+at 0.3, 1 and 3 times Kepler's $\nu_{\max}$ (each bounded within 0.6\,dex of its start: the fit is not handed the answer).
+Fitted to Kepler, the models' $\nu_c$ spread over \kfbAKepLow--\kfbAKepHigh, \kfbBKepLow--\kfbBKepHigh,
+\kfbCKepLow--\kfbCKepHigh{} and \kfbDKepLow--\kfbDKepHigh\,µHz for $\nu_{\max}$ = \kfbANu, \kfbBNu, \kfbCNu{} and
+\kfbDNu\,µHz; fitted to the mock, \kfbAMockLow--\kfbAMockHigh, \kfbBMockLow--\kfbBMockHigh, \kfbCMockLow--\kfbCMockHigh{}
+and \kfbDMockLow--\kfbDMockHigh\,µHz. At the longest periods the mock's fits resemble Kepler's spectrum and find
+$\nu_{\max}$ whatever the model; above about 1\,µHz they turn into a few nearly coherent peaks, their backgrounds off by
+orders of magnitude, and their $\nu_c$ goes wrong the same way for every model. There, at Gaia's cadence, the model matters
+less than how little the epochs constrain the spectrum. Two caveats: these are maximum-likelihood fits, and a handful of
+sinusoids can always thread a few dozen points (the posterior is wider than the point); and the mock keeps only the epochs
+within Kepler's four years (DR4 has 63 over 66 months at this field).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bg06_fits_kepler_and_mock}
+\caption{Every model fitted to Kepler's spectrum (top) and to the Gaia mock, the same star at DR4's epochs with T1's
+epoch error (bottom), for four stars across $\nu_{\max}$, over Kepler's spectrum (light grey; smoothed, the thick grey
+line); Kepler's $\nu_{\max}$ dotted. The models' fitted spectra in colour, black the template; on top with each Kepler
+fit's white floor, on the bottom the signal alone (T1's epoch noise, white, dominates the tail); green: its granulation's amplitude free; orange: its granulation free; blue: a
+further background; purple: the 5-mode comb.}
+\label{fig:a55_both}
+\end{figure}
+
+
+\section{OGLE's giants: the long periods resolved (study 73)}\label{sec:a55_ogle}
+\paragraph{Why OGLE.} Gaia's sparse sampling sees the long periods best, and there the template's shape matters most for
+T1; but Kepler's asteroseismic light curves are filtered at 80 days and its quarterly rolls spoil longer timescales, and
+DR3's epochs of T1's giants were never fetched before its archive closed. OGLE-III observed the LMC's long-period variables
+for about eight years at a cadence of days (Soszyński et al.\ 2009): \ogcTables{} of them in its tables, many at T1's
+luminosities, with baselines that resolve the long periods and the long secondary periods.
+
+\paragraph{The stars.} \ogcStars{} drawn at random among the catalogue's small-amplitude red giants (OSARGs) and
+semi-regulars, 75 in each of four bins of mean $I$ (13--14, 14--15, 15--16, 16--16.5: roughly T1's luminosities at the LMC's
+distance modulus of 18.48; their luminosities from $V$, $I$ and bolometric corrections are still to compute, the corrections
+for those bands not yet staged): \ogcOsarg{} OSARGs and \ogcSrv{} semi-regulars, a median of \ogcPoints{} $I$-band epochs each,
+primary periods \ogcPeriodLow--\ogcPeriodHigh\,d (median \ogcPeriodMedian), and \ogcLsp{} catalogued secondary periods of
+300\,d or more. Their light curves are fitted in time by each model's exact Gaussian-process likelihood
+(Section~\ref{sec:a55_models}: the template, the template with the LSP, and the three freer backgrounds with the LSP; a
+free mean and a jitter added to OGLE's errors), from starts at each catalogued period; each fit's divergence from the
+template with the LSP at DR4's LMC epochs (\ogcEpochs).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bh01_ogle_spectra}
+\caption{Eight OGLE giants across their primary period $P_1$: the $I$-band Lomb--Scargle spectrum (grey, smoothed in black)
+and the template's at $\nu_c=1/P_1$ and the light curve's rms for $Q=5$ (orange) and 30 (blue), not fitted; the catalogue's
+periods dashed (primary red, others grey). The flat high-frequency floor is OGLE's noise and the 3-day sampling's aliasing.}
+\label{fig:a55_ogle_spectra}
+\end{figure}
+
+\paragraph{The spectra (Figure~\ref{fig:a55_ogle_spectra}).} The primary period is a sharp peak where the template's
+central mode sits; below it there is low-frequency power the template's modes lack, and here it is resolved: in several
+stars it sits at the catalogued secondary periods of hundreds to thousands of days, the LSP. For the longest-period stars
+the catalogue's ``primary'' period is probably the LSP itself (OGLE's sequence D), and the pulsation the secondary: the
+fits let $\nu_c$ and the LSP find their own places.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bh02_ogle_model_comparison}
+\caption{The models on OGLE's \ogcStars{} light curves, by bin of the best model's $\nu_c$. Left: the share of stars each
+fits best (BIC). Middle: the median difference in $\log_{10}\nu_c$ between the template with the LSP and the best model.
+Right: the share of stars whose best model Gaia could tell from the template with the LSP at DR4's LMC epochs (KL $>1$ nat).}
+\label{fig:a55_ogle_compare}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{l cccc}
+\toprule
+$\nu_c$ [µHz] & $<0.25$ & 0.25--0.5 & 0.5--1 & $>1$\\
+\midrule
+stars & \ogcBinAN & \ogcBinBN & \ogcBinCN & \ogcBinDN\\
+best: the template, with or without the LSP [\%] & \ogcBinATemplate & \ogcBinBTemplate & \ogcBinCTemplate & \ogcBinDTemplate\\
+an LSP preferred ($\Delta$BIC $>10$) [\%] & \ogcBinALsp & \ogcBinBLsp & \ogcBinCLsp & \ogcBinDLsp\\
+median BIC of T+L less the best's & \ogcBinADbic & \ogcBinBDbic & \ogcBinCDbic & \ogcBinDDbic\\
+$|\log_{10}\nu_c|$, T+L against the best [dex] & \ogcBinADnu & \ogcBinBDnu & \ogcBinCDnu & \ogcBinDDnu\\
+stars whose best model Gaia tells from T+L [\%] & \ogcBinADistinct & \ogcBinBDistinct & \ogcBinCDistinct & \ogcBinDDistinct\\
+\bottomrule
+\end{tabular}
+\caption{The models on OGLE's light curves by bin of $\nu_c$ (medians over the bin's stars).}
+\label{tab:a55_ogle}
+\end{table}
+
+\paragraph{The models compared (Figure~\ref{fig:a55_ogle_compare}, Table~\ref{tab:a55_ogle}).}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{On OGLE's light curves the template holds up far better than on Kepler's spectra}: it is the best model,
+  with or without the LSP, for \ogcBinCTemplate--\ogcBinATemplate\,\% of the stars by bin (none on Kepler), and where a
+  freer background wins it wins by little (median BIC differences of \ogcBinDDbic--\ogcBinADbic, against
+  \klcBinCDbic--\klcBinDDbic{} on Kepler). OGLE's millimagnitude noise and three-day sampling are less able to reject the
+  template than Kepler's continuous, precise photometry: closer to what Gaia will see.
+\item \textbf{The LSP is needed} for \ogcBinALsp--\ogcBinCLsp\,\% of the stars, most often at $\nu_c$ of 0.25--1\,µHz.
+\item \textbf{The models agree on $\nu_c$}: the template with the LSP and the best model differ by \ogcBinBDnu--\ogcBinDDnu\,dex.
+\item \textbf{Gaia sees the difference but not in $\nu_c$}: for about half the stars (\ogcBinCDistinct--\ogcBinDDistinct\,\%)
+  the best model differs from the template with the LSP by more than a nat at DR4's epochs, yet their $\nu_c$ agree. What
+  a misfit does to $\nu_c$ at Gaia's cadence is Chapter~\ref{ch:a56_fisher}'s question (Section~\ref{sec:a56_ogle}).
+\end{enumerate}
+
+\section{Discussion}\label{sec:a55_discussion}
+At Kepler's resolution the answer is clear: \textbf{the template's background is too weak and too rigid}. It has a
+granulation term, but tied to its modes, at most a quarter of their variance and at a frequency fixed by $\nu_c$
+(Section~\ref{sec:a55_models}); these stars put ten to a hundred times more power below $\nu_{\max}$. Without the freedom the
+template bends its central mode into a broad hump to absorb that power, and its $\nu_c$ drifts; with it, the same template
+finds $\nu_{\max}$ (Section~\ref{sec:a55_compare}). At
+Gaia's \klnEpochs{} epochs the likelihood cannot see the spectrum's shape, and the fit attributes the variance to a few
+coherent peaks wherever they fit the points best: the posterior is wide, mostly honest on seven stars, but two of seven
+are pulled to $\nu_{\max}$ three to four times too high. Whether that is a bias across T1's bright stars, and how large,
+seven stars cannot say: the cluster run, on \klnRowsOk{} stars at full settings, will.
+
+What it means. If the cluster run confirms a bias, the template's background must be freed (its granulation's amplitude
+free, its frequency tied to $\nu_c$ within a bounded factor: fully free, it can take the hump at $\nu_{\max}$ and move
+$\nu_c$ far away, Section~\ref{sec:a55_compare}), in the likelihood, the simulator and the grid; and the network retrained
+on it. Since retraining takes days, the design of that term can start
+now, on these Kepler spectra, where its form is visible. The LSP part, untested on Kepler (the filter), is tested on OGLE (Section~\ref{sec:a55_ogle}):
+there the template with the LSP is often the best model, and the models agree on $\nu_c$.
+
+\section{Decisions}\label{sec:a55_decisions}
+(2026-11-26.) The large-amplitude giants are T1's stars and are modelled (your call). Study 72's cluster run
+(\code{kepler-luminous-v0}) measures the template's $\nu_{\max}$ at DR4's epochs on \klnRowsOk{} of Kepler's luminous giants
+against Kepler's values; a background term is designed meanwhile, to adopt if the run confirms the bias.

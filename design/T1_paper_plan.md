@@ -18,6 +18,8 @@ after the measurement. Started 2026-11-24.
 ## 3. Methods
 - **The information flow** from light curve to relation (A39: the picture this section opens with).
 - **The per-star likelihood**: the nested template, Gaussian process, the LSP in every star (B2, A45, T1.13).
+- **The template as a measuring stick** (A57, T1.6V; the story below in "The template's story"): a spherical cow chosen
+  for what Gaia can see, its ν_c and c calibrated to ν_max and Δν.
 - **The per-star computation** chosen by the systematic error it leaves in the population (A44, studies 54, 55, 59; the
   Pareto plot, the budget ε = 0.1).
 - **Luminosities and temperatures**: the thermometer fitting T_eff and A₀ together from six bands (A34, A42), the dust
@@ -34,6 +36,43 @@ after the measurement. Started 2026-11-24.
 - **The population fit** (A31, A35; T1.8): the relations, their scatter, the mass model conditioned on metallicity,
   *Kepler*'s anchors.
 - **Checks**: posterior predictive checks of every star (A44), the budget's end-to-end test (T1.15 e).
+
+### The template's story (a subsection of Methods, or its own section; T1.6V)
+The message: **the template is a measuring stick, not a model of the star**, and its bias is measured and under
+control. The order of the argument, each step with its figure:
+1. **Solar-like oscillations from first principles** (A57 §background): one mode an SHO; the asymptotic pattern under a
+   Gaussian envelope; for luminous giants two to three low radial orders. Why three radial modes and a tied granulation
+   are the smallest model that carries ν_max and Δν.
+2. **It is a poor model of the star.** Kepler's luminous giants with the template and a richer model (N) over their
+   spectra, and the residuals (bg07); the binned χ² with its null check, by model (bg08a); the template's ν_c against
+   Yu et al.'s ν_max at Kepler's resolution, biased (bg08b).
+3. **What Gaia sees** (A56): the band sensitivity, an octave around ν_max, below ~1 µHz (bi01); the richer model and the
+   template indistinguishable above ~1 µHz, distinguishable for about half the stars below 0.5 µHz.
+4. **At Gaia's resolution it recovers what it is meant to measure**: truth against recovered, the template's spectrum
+   over a truth that fits Kepler (bi05, N); ν_c and Δν recovered star by star (bi06); where it fails (strong ℓ = 1 modes,
+   Δν/2; the mode jumps on OGLE).
+5. **The calibration and its test** (T1.6V): ν_c → ν_max and c → Δν with their scatter, fitted on half the stars and
+   tested on the other; **PP plots** of the calibrated ν_max and Δν, per star and with the population prior, by ν_max and
+   S/N; the bias against ν_max with its error; the alias and jump rates and the predictive checks' flags.
+6. **The bias budget**: the calibrated bias against the population exponents' statistical error (A44's budget); what is
+   left over is carried as a systematic.
+
+**The validation study (T1.6V), its design** (after December 2; a pilot of ~200 stars first):
+- *Stars.* Every Kepler giant of T1's range (1 049 with Yu et al.'s ν_max and Δν; only ~240 of them below 1 µHz, where
+  Gaia's information is), and a large OGLE LMC sample (OGLE-III's LPV catalogue, stratified in period and amplitude;
+  a download to ask for) for the long periods, whose truth is self-consistent (their own fits, no seismic catalogue).
+- *Truths.* The richer models' fits: N on Kepler, N+L on OGLE, and P with its ℓ = 1 visibility free (how strong ℓ = 1 is
+  decides the Δν/2 rate).
+- *Mocks.* Two kinds, at T1's S/N mix (each truth given a G magnitude from T1's distribution at its luminosity):
+  Kepler's real light curves at DR4's epochs (real non-Gaussianity; Kepler's four years), and the truths' Gaussian-process
+  draws at DR4's full epochs over several sky positions (the epoch library).
+- *Inference.* The production per-star stage (T1.15's method, the LSP in) and the population prior, as on DR4.
+- *Outputs.* The calibration (PLAN T1.6L c) and its held-out test; PP plots; bias, alias and jump rates; the figures of
+  the story above.
+- *Cost.* At the grid's present ~25 A100-minutes a star, ~900 A100-hours for Kepler's two mock kinds and ~800 for 2000
+  OGLE stars; far less on the NPE route. Each run planned for Alexandre with its resources, as usual.
+- *Success.* The calibrated ν_max and Δν's PP plots within their sampling band in every ν_max bin where Gaia measures;
+  the calibrated bias below the budget's share for the signal model; the alias rates known and absorbed by the prior.
 
 ## 4. Results
 - The relations and their exponents; the continuation above the *Kepler* range; the metallicity term (A31).

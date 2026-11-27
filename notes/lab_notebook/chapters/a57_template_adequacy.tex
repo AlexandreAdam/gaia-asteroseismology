@@ -1,0 +1,364 @@
+\chapter[Is the template good enough for Gaia?]{Is the template good enough for Gaia? Goodness of fit on Kepler, a
+richer model, and what DR4's epochs recover (studies 72--74)}\label{ch:a57_template}
+\emph{2026-11-26.} \textbf{Purpose.} The project rests on one idea: Gaia's few dozen epochs give each star a likelihood
+full of aliases, and a population prior picks the right one. That works only if the signal model, the nested template,
+does not itself bias $\nu_{\max}$ and $\Delta\nu$ by more than their errors. Chapters~\ref{ch:a55_kepler} and
+\ref{ch:a56_fisher} compared the template with richer models by BIC and asked what Gaia can see; neither reported how
+well any model fits, nor whether the template recovers a star's known $\nu_{\max}$. This chapter does both, on Kepler's
+luminous giants with Yu et al.'s catalogue values as the truth, and then asks the question that decides: does a better
+model on Kepler change what Gaia recovers? What we believed: the template is a poor description of Kepler's spectra
+(by eye), but Gaia sees little of where it fails. The decision waiting on it: whether to change the template, and so
+retrain the network, before December.
+
+\section{Background: solar-like oscillations from first principles}\label{sec:a57_background}
+
+\paragraph{One mode.} Convection near the surface both excites and damps acoustic waves trapped in the star. Each
+standing wave (a mode) is a damped harmonic oscillator kicked at random: in time, a Gaussian process with the SHO kernel;
+in frequency, a Lorentzian of width $\Gamma=1/(\pi\tau_{\rm life})$ at the mode's frequency $\nu_0$, quality $Q=\nu_0/\Gamma$.
+Its spectral density, with rms $\sigma$ and $\omega_0=2\pi\nu_0$,
+\[
+S(\omega)=\sqrt{\frac2\pi}\,\frac{S_0\,\omega_0^4}{(\omega^2-\omega_0^2)^2+\omega_0^2\omega^2/Q^2},\qquad S_0=\frac{\sigma^2}{\omega_0Q},
+\]
+integrates to $\sigma^2$. At $Q=1/\sqrt2$ the same kernel is the Harvey profile $S\propto1/[1+(\nu/\nu_0)^4]$: convective
+granulation, a red-noise ``background'' flat up to a knee $\nu_0$. Every model in this chapter is a sum of such terms, so
+its likelihood is exact and fast (celerite2).
+
+\paragraph{Many modes, one pattern.} Modes come in radial orders $n$ and angular degrees $\ell$. In the asymptotic
+regime their frequencies are
+\[
+\nu_{n\ell}\approx\Delta\nu\left(n+\tfrac{\ell}{2}+\varepsilon\right)-\delta\nu_{0\ell},
+\]
+$\Delta\nu\propto\sqrt{\bar\rho}$ the large separation, $\varepsilon$ a phase, $\delta\nu_{02}\approx0.12\,\Delta\nu$. Their
+amplitudes follow a roughly Gaussian envelope centred on $\nu_{\max}\propto g/\sqrt{T_{\rm eff}}$. Together $\nu_{\max}$ and
+$\Delta\nu$ give mass and radius, the reason to want both. In a broad optical band an $\ell=1$ mode is about 1.5 times as
+visible (in power) as a radial one, $\ell=2$ about 0.6, $\ell=3$ negligible (Mosser et al.\ 2012).
+
+\paragraph{What this means for luminous giants.} The empirical relations (µHz) $\Delta\nu\approx0.26\,\nu_{\max}^{0.77}$
+(Stello et al.\ 2009; Huber et al.\ 2011) and an envelope of full width $\approx0.66\,\nu_{\max}^{0.88}$ (Mosser et al.\ 2012)
+give
+\[
+\frac{\text{envelope width}}{\Delta\nu}\approx2.5\,\nu_{\max}^{0.11},\qquad \frac{\nu_{\max}}{\Delta\nu}\approx3.8\,\nu_{\max}^{0.23}:
+\]
+about two radial orders carry the power at $\nu_{\max}=0.1$\,µHz, two and a half at 1, three at 5, and they are very low
+orders ($n\approx2$--5). The most luminous giants, the semi-regular variables, are dominated by one or two modes of high
+$Q$.
+
+\paragraph{Why the template is three radial modes and a tied granulation.} It is the smallest model that encodes both
+observables: one mode gives a frequency and no spacing; two give a spacing but leave the envelope's centre ambiguous;
+three symmetric modes put $\nu_c$ at the centre and the spacing in $c$ ($\Delta\nu=c\,\Delta\nu_{\rm SR}(\nu_c)$). The side
+modes' amplitude, 0.7 of the central one, is roughly what a Gaussian envelope gives one order away. The granulation term
+(rms $0.5\,s\,\sigma_c$, knee at Kallinger et al.'s $b_1=0.317\,\nu_c^{0.97}$\,µHz) is there because convection's red noise
+dominates near $\nu_{\max}$; it is tied to the mode amplitude so that it adds no parameter. The shape $s\in[0,1]$ lets a
+star fall back to one mode (Section~\ref{M-sec:nested}). It was chosen so that $\Delta\nu$ could be read from Gaia's data,
+not because it resembles a real spectrum. It omits the $\ell=1$ and $\ell=2$ modes, the envelope's freedom, and any
+background not tied to the modes.
+
+\paragraph{What Gaia sees (Chapter~\ref{ch:a56_fisher}).} At DR4's epochs, the power within about an octave of
+$\nu_{\max}$, and only for $\nu_{\max}$ below about 1\,µHz; above, nothing. So a misfit matters only if it is in that window:
+the criterion for a template is not its fit to Kepler but the bias it leaves at Gaia's resolution.
+
+\section{What we did}\label{sec:a57_did}
+
+\paragraph{The stars and the truth.} The \tqStars{} luminous Kepler giants of Chapter~\ref{ch:a55_kepler} ($\log L\ge2.5$,
+four bins of luminosity), their KEPSEISMIC light curves and spectra (the 80-day filter: periods longer than about 80\,d
+removed), and Yu et al.\ (2020)'s $\nu_{\max}$ and $\Delta\nu$ with their errors as the truth. Every model is fitted to the
+spectrum over 0.05--30\,µHz by the Whittle likelihood (Section~\ref{sec:a55_models}). The LSP is not in these fits: the
+filter removes it, and the model's LSP prior (periods 300--2000\,d, 0.006--0.04\,µHz) lies below the band; OGLE's fits
+(Section~\ref{sec:a57_ogle}) test it.
+
+\paragraph{Goodness of fit: a binned $\chi^2$.} At Kepler's natural resolution ($1/T$) the ratio $r=P(f)/S(f)$ of the
+periodogram to the right spectrum is, at each frequency, an independent $\chi^2_2/2$ variable (mean 1, variance 1). The
+mean $\bar r_m$ of $k=\tqBin$ adjacent ratios then has variance $1/k$, and
+\[
+\chi^2_\nu=\frac1M\sum_{m=1}^{M}k\,(\bar r_m-1)^2
+\]
+over the $M$ bins is $1\pm\sqrt{2/M}$ when the model is right (\code{binned\_chi2}). It is computed over the whole band and
+over $\nu_{\max}/2$--$2\nu_{\max}$, the window Gaia sees. \emph{Its null check:} on \tqNullStars{} stars over 100--270\,µHz,
+where the spectrum is smooth, against a quadratic in $\ln P$ (its mean corrected by Euler's $\gamma$), $\chi^2_\nu$ is
+\tqNullMed{} (median) and below \tqNullHigh{} for 95\,\% of them; adjacent ratios are uncorrelated (lag-one correlation
+\tqNullLag). The excess over 1 is the quadratic's, so we call a fit acceptable when its $\chi^2_\nu$ is below \tqNullHigh.
+
+\paragraph{$\nu_c$ against $\nu_{\max}$: errors and pulls.} Each fit's error on $\log_{10}\nu_c$ is the curvature of
+$-\ln L$ at its minimum, $\sigma=[H^{-1}]_{00}^{1/2}$, by central differences over the parameters not on a bound
+(\code{laplace\_sigma}); the pull is
+\[
+z=\frac{\log_{10}\nu_c-\log_{10}\nu_{\max}^{\rm Yu}}{\sqrt{\sigma^2+\sigma_{\rm Yu}^2}},\qquad \sigma_{\rm Yu}=\frac{e_{\nu_{\max}}}{\nu_{\max}\ln10},
+\]
+$N(0,1)$ if $\nu_c$ is an unbiased estimate of $\nu_{\max}$ with the right error.
+
+\paragraph{The models.} T, the nested template (Section~\ref{sec:a55_models}), and the variants of
+Chapter~\ref{ch:a55_kepler} (T-g, T-gf, T+b, C), and two new:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{N, the proposed model}: C's five radial modes, $\nu_c+k\Delta\nu$ ($k=-2\ldots2$, $\Delta\nu=\nu_c/n$), rms
+  $\sigma\,e^{-k^2/2w^2}$, one $Q$, with the background untied: two Harvey terms of free rms, each at a free factor
+  ($10^{\pm1}$) on its Kallinger frequency ($b_1$ and $3b_1\approx b_2$), and a low-frequency Harvey term (rms and frequency
+  free, $\nu_c/10^3$ to $\nu_c/2$) for red noise or a short LSP; and the white floor. 12 parameters.
+\item \textbf{P, the asymptotic comb}: N with $\ell=1$ and $\ell=2$: radial orders at $\nu_c+(k+\phi)\Delta\nu$
+  ($k=-3\ldots3$, $\phi\in[-\tfrac12,\tfrac12]$ the comb's phase against the envelope's centre), each with an $\ell=1$ mode at
+  $+\Delta\nu/2$ and an $\ell=2$ at $-0.12\,\Delta\nu$, of power $(1,1.5,0.6)\times$ a Gaussian envelope of width $w$ orders,
+  one $Q$. 13 parameters.
+\end{itemize}
+Their mode parts alone, the part that would enter Gaia's likelihood with the template's tied background, have
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+model & mode parameters & count \\
+\midrule
+T (template) & $A,\nu_c,Q,s,c$ & 5 \\
+C, N's comb (radial) & $A,\nu_c,Q,\Delta\nu,w$ & 5 \\
+P's comb ($\ell=0,1,2$) & $A,\nu_c,Q,\Delta\nu,w,\phi$ & 6 \\
+\bottomrule
+\end{tabular}
+\end{center}
+so a richer mode pattern costs nothing or one parameter; a free background costs six.
+
+\paragraph{Gaia's side, two ways.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The pipeline's posterior on Gaia mocks} (\code{coverage}): for \tqCovStars{} stars spanning $\nu_{\max}$, the
+  Kepler light curve at DR4's epochs (ecliptic latitude $70^\circ$, near Kepler's field; the epochs shifted to Kepler's start
+  and those past its end dropped, \tqCovRows{} left; the nearest Kepler point, plus T1's epoch error, $4\times10^{-3}$), run
+  through the per-star stage as in production but reduced for the laptop (the grid, $3\times3$ nodes in $Q$ and $s$, at most
+  3000 cells, \tqCovSeconds\,s a star, no LSP since the filter removed it): is Yu's $\nu_{\max}$ inside the posterior's
+  16--84\,\% range? No population prior: this is the per-star likelihood the prior then acts on.
+\item \textbf{The template recovered at DR4's epochs against a known truth} (study 74, \code{run\_truth}): the truth the
+  asymptotic comb P fitted to Kepler with its orders pinned to Yu's $\Delta\nu$ ($\pm30$\,\%; free, P sometimes takes
+  $2\Delta\nu$, its $\ell=1$ modes then filling the radial gaps); the template's pseudo-true parameters, the KL-nearest
+  template on DR4's full epochs, and their Fisher errors (Chapter~\ref{ch:a56_fisher}, Section~\ref{sec:a56_method}): what
+  the template converges to, star by star, if real stars look like P.
+\end{itemize}
+
+\section{Results: the fits on Kepler}\label{sec:a57_kepler}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bg07_template_goodness}
+\caption{The template (black) and the proposed model N (red) fitted to Kepler's spectrum for eight stars across
+$\nu_{\max}$: the spectrum (light grey; dark grey averaged over \tqBin{} frequencies) with the fits (top), and the averaged
+ratio data/fit with its expected $\pm2/\sqrt{k}$ (green; bottom). Yu et al.'s $\nu_{\max}$ dotted red; each fit's $\nu_c$
+dashed. Each title gives $\chi^2_\nu$ near $\nu_{\max}$, template $\to$ N.}
+\label{fig:a57_fits}
+\end{figure}
+
+\paragraph{The template's misfit has the same three parts on every star} (Figure~\ref{fig:a57_fits}): a narrow excess of
+two to four times at $\nu_{\max}$, which its broad central mode cannot follow; a deficit at 2--5\,$\nu_{\max}$ and an excess
+at 10--25\,$\nu_{\max}$, the single tied granulation term falling too fast and in the wrong place; and, for the stars of
+higher $\nu_{\max}$, power at the lowest frequencies it has no term for. Its central mode takes a low $Q$ (about 1) to soak
+up the broad power around $\nu_{\max}$, and at low $Q$ an SHO's spectrum peaks below $\nu_c$.
+
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{median $\chi^2_\nu$} & \multicolumn{2}{c}{acceptable ($<\tqNullHigh$)} \\
+model & band & near $\nu_{\max}$ & band & near $\nu_{\max}$ \\
+\midrule
+T, the template & \tqChiBandT & \tqChiWinT & \tqOkBandT\,\% & \tqOkWinT\,\% \\
+C, five-mode comb, tied background & \tqChiBandC & \tqChiWinC & \tqOkBandC\,\% & \tqOkWinC\,\% \\
+T-gf, granulation free & \tqChiBandTgf & \tqChiWinTgf & \tqOkBandTgf\,\% & \tqOkWinTgf\,\% \\
+T+b, template + a background & \tqChiBandTb & \tqChiWinTb & \tqOkBandTb\,\% & \tqOkWinTb\,\% \\
+N, proposed & \tqChiBandN & \tqChiWinN & \tqOkBandN\,\% & \tqOkWinN\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+A richer mode pattern on the tied background (C) barely helps; freeing the background does; N, the background untied and
+the comb, fits about half the stars as well as the noise allows near $\nu_{\max}$, the template one in eight.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bg08_goodness_summary}
+\caption{(a) Each model's $\chi^2_\nu$ near $\nu_{\max}$, star by star (cumulative; 1 is a fit as good as the noise allows).
+(b) The template's (black) and N's (red) $\nu_c$ fitted to Kepler against Yu et al.'s $\nu_{\max}$, with their
+curvature errors. (c) Their pulls, beside $N(0,1)$.}
+\label{fig:a57_summary}
+\end{figure}
+
+\paragraph{The template's $\nu_c$ is not $\nu_{\max}$} (Figure~\ref{fig:a57_summary}). Fitted to four years of Kepler, it
+sits \tqOffT\,dex from Yu's $\nu_{\max}$ (median), \tqOffHighT\,dex for $\nu_{\max}\ge1$\,µHz, against an error of
+\tqSigT\,dex: \tqInOneT\,\% of the stars within $1\sigma$, \tqInTwoT\,\% within $2\sigma$ (median $|z|$ \tqPullT). N's sits
+\tqOffN\,dex from it (median $|\log_{10}\nu_c/\nu_{\max}|$ \tqAbsOffN): \tqInOneN\,\% within $1\sigma$, \tqInTwoN\,\% within
+$2\sigma$ (median $|z|$ \tqPullN), close to $N(0,1)$ but with a tail (N's errors are the curvature's, and \tqNAtBound{} of
+its fits sit at the $\pm0.5$\,dex bound of $\nu_c$, a second hump taken for the envelope). So the template's $\nu_c$ is a
+biased estimator of $\nu_{\max}$ even with perfect data: a definition, not noise.
+
+\paragraph{$\Delta\nu$ follows the background, not the mode pattern.} N's radial comb recovers Yu's $\Delta\nu$ within 15\,\% for
+\tqNDnuOne\,\% of the stars (\tqNDnuHalf\,\% at $\Delta\nu/2$, \tqNDnuDouble\,\% at $2\Delta\nu$); the same comb on the
+template's tied background (C) for \tqCDnuOne\,\% (\tqCDnuHalf\,\% and \tqCDnuDouble\,\%). With the background wrong, the modes
+are spent on it.
+
+\paragraph{Can Gaia tell N from the template?} By bin of $\nu_{\max}$ (µHz), N's gain in BIC over the template on Kepler, the
+share of stars where N is the best of the six models, and the divergence of N's fit from the template's at DR4's epochs
+(KL, nats a star; above one, Gaia's light curve can tell them apart):
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+$\nu_{\max}$ & $<0.5$ & 0.5--1 & 1--2 & $>2$ \\
+\midrule
+stars & \tqBinAN & \tqBinBN & \tqBinCN & \tqBinDN \\
+median $\Delta$BIC (T $-$ N) & \tqBinADbic & \tqBinBDbic & \tqBinCDbic & \tqBinDDbic \\
+N best of six & \tqBinABest\,\% & \tqBinBBest\,\% & \tqBinCBest\,\% & \tqBinDBest\,\% \\
+median KL(N $\|$ T) at DR4 & \tqBinAKl & \tqBinBKl & \tqBinCKl & \tqBinDKl \\
+KL $>1$ & \tqBinADistinct\,\% & \tqBinBDistinct\,\% & \tqBinCDistinct\,\% & \tqBinDDistinct\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+Kepler prefers N everywhere; Gaia can tell the difference only at the long periods, where it can for about half the stars
+below 0.5\,µHz, and that is where its information on $\nu_{\max}$ and $\Delta\nu$ is.
+
+\section{Results: what Gaia recovers}\label{sec:a57_gaia}
+
+\paragraph{The pipeline's posterior on Gaia mocks.} Yu's $\nu_{\max}$ lies inside the posterior's 16--84\,\% range for
+\tqCovIn{} of \tqCovStars{} stars (\tqCovShare\,\%, against 68\,\% for calibrated errors), because the range is wide: a median
+of \tqCovWidth\,dex, a factor of about \tqCovFactor:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+$\nu_{\max}$ (µHz) & $<0.5$ & 0.5--1 & 1--2 & $>2$ \\
+\midrule
+stars & \tqCovAN & \tqCovBN & \tqCovCN & \tqCovDN \\
+Yu's $\nu_{\max}$ in 16--84\,\% & \tqCovAIn & \tqCovBIn & \tqCovCIn & \tqCovDIn \\
+median width of 16--84\,\% (dex) & \tqCovAWidth & \tqCovBWidth & \tqCovCWidth & \tqCovDWidth \\
+median offset of the median (dex) & \tqCovAOff & \tqCovBOff & \tqCovCOff & \tqCovDOff \\
+\bottomrule
+\end{tabular}
+\end{center}
+The Fisher errors of Chapter~\ref{ch:a56_fisher} (about 0.01\,dex below 0.5\,µHz) are those of one peak; with
+\tqCovRows{} epochs the per-star posterior is a set of aliases, and its 16--84\,\% range spans them. This is the project's
+premise in numbers: the per-star likelihood cannot choose among the aliases, the population prior must, and the template's
+local bias matters once the prior has picked the right one. Above 2\,µHz, where Gaia has no information, the posterior's
+median falls well below $\nu_{\max}$.
+
+\paragraph{The $\ell=0,1,2$ comb on Kepler.} With its orders pinned to Yu's $\Delta\nu$, P fits the \tqCombStars{} stars it was
+fitted to better than the template (median $\Delta$BIC \tqCombDbicT) but not better than N's radial comb: the median
+$\Delta$BIC (N $-$ P) is \tqCombDbicN, and P wins by more than 10 for \tqCombBetterN\,\% of them. So Kepler does not, in general,
+want $\ell=1$ modes at the visibility of less luminous giants (1.5, at $+\Delta\nu/2$) on top of the radial comb. P is a
+stress test, the template's worst case if $\ell=1$ is strong; N is the realistic truth.
+
+\paragraph{The template recovered at DR4's epochs, truth against recovered.} For \gtnStars{} of the comb's \tqCombStars{} stars (in \gtnFailed{} the minimization hit the
+model's wall and is left out), the truth's spectrum and the template it converges to at DR4's epochs:
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bi05_truth_vs_recovered_N}
+\caption{Truth N (black: the radial comb with its free background, fitted to Kepler, white floor apart) and the template
+recovered at DR4's epochs (red: the KL-nearest template), over Kepler's spectrum (grey) and Gaia's noise level (blue,
+$2\sigma^2T/N$ for $N$ epochs over $T$). Dotted: the truth's $\nu_c$ (black), the recovered $\nu_c$ and its side modes
+(red). Each title: $\nu_c$ and $\Delta\nu$, truth $\to$ recovered.}
+\label{fig:a57_truth_n}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bi06_recovered_vs_truth_N}
+\caption{Truth N: the recovered $\nu_c$ (a) and $\Delta\nu$ (b) against the truth's, star by star, with their Fisher errors
+where Gaia measures them ($\sigma<0.1$\,dex; filled) and open where it does not. Red dotted: $\Delta\nu/2$ and $2\Delta\nu$.}
+\label{fig:a57_rec_n}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bi05_truth_vs_recovered}
+\includegraphics[width=\textwidth]{bi06_recovered_vs_truth}
+\caption{The same with the stress-test truth P ($\ell=0,1,2$, $\ell=1$ at 1.5 times the radial power).}
+\label{fig:a57_truth_p}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{llcccc}
+\toprule
+ & truth's $\nu_c$ (µHz) & $<0.5$ & 0.5--1 & 1--2 & $>2$ \\
+\midrule
+ & stars & \gtnAN & \gtnBN & \gtnCN & \gtnDN \\
+\addlinespace
+truth N & $\nu_c$ measured ($\sigma<0.1$\,dex) & \gtnANuMeasured & \gtnBNuMeasured & \gtnCNuMeasured & \gtnDNuMeasured \\
+ & its median $|$bias$|$ (dex) & \gtnABias & \gtnBBias & \gtnCBias & \gtnDBias \\
+ & median bias, every star (dex) & \gtnAAllBias & \gtnBAllBias & \gtnCAllBias & \gtnDAllBias \\
+ & $\Delta\nu$ measured & \gtnADnuMeasured & \gtnBDnuMeasured & \gtnCDnuMeasured & \gtnDDnuMeasured \\
+ & \quad within 15\,\% / at $\Delta\nu/2$ & \gtnADnuOne\,/\,\gtnADnuHalf & \gtnBDnuOne\,/\,\gtnBDnuHalf & \gtnCDnuOne\,/\,\gtnCDnuHalf & \gtnDDnuOne\,/\,\gtnDDnuHalf \\
+ & median KL (nats) & \gtnAKl & \gtnBKl & \gtnCKl & \gtnDKl \\
+\addlinespace
+truth P & stars & \gtpAN & \gtpBN & \gtpCN & \gtpDN \\
+ & $\nu_c$ measured & \gtpANuMeasured & \gtpBNuMeasured & \gtpCNuMeasured & \gtpDNuMeasured \\
+ & its median $|$bias$|$ (dex), in $\sigma$ & \gtpABias, \gtpARatio & \gtpBBias, \gtpBRatio & \gtpCBias, \gtpCRatio & \gtpDBias, \gtpDRatio \\
+ & median bias, every star (dex) & \gtpAAllBias & \gtpBAllBias & \gtpCAllBias & \gtpDAllBias \\
+ & $\Delta\nu$ measured & \gtpADnuMeasured & \gtpBDnuMeasured & \gtpCDnuMeasured & \gtpDDnuMeasured \\
+ & \quad within 15\,\% / at $\Delta\nu/2$ & \gtpADnuOne\,/\,\gtpADnuHalf & \gtpBDnuOne\,/\,\gtpBDnuHalf & \gtpCDnuOne\,/\,\gtpCDnuHalf & \gtpDDnuOne\,/\,\gtpDDnuHalf \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What the template recovers.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{With the realistic truth N, the template recovers both $\nu_c$ and $\Delta\nu$ wherever Gaia measures them}
+  (Figures~\ref{fig:a57_truth_n} and \ref{fig:a57_rec_n}): below 1\,µHz, $\nu_c$ to better than 0.01\,dex and $\Delta\nu$ within
+  15\,\% on every star where $\Delta\nu$ is measured. Its spectrum does not look like the truth's (it lacks the free background:
+  red below black at low frequency, and above at high), but Gaia sees only the part above its noise, around $\nu_{\max}$, and
+  there the template's three modes match the comb. Its $\nu_c$ is the truth's $\nu_c$, the comb's centre: N's own offset to
+  Yu's $\nu_{\max}$ is small on Kepler (Section~\ref{sec:a57_kepler}), so the chain template $\to$ N $\to$ Yu holds at Gaia's
+  resolution even though the template fitted to Kepler alone does not.
+\item \textbf{Above 1\,µHz the signal is below Gaia's noise} (the blue line), the template's $\nu_c$ is unconstrained, and
+  its pseudo-true value drifts low (median \gtnCAllBias{} and \gtnDAllBias\,dex) with nothing behind it: the population prior
+  decides there.
+\item \textbf{With the stress-test truth P, $\nu_c$ survives but $\Delta\nu$ does not} (Figure~\ref{fig:a57_truth_p}): where the
+  signal is clear, the template takes the $\ell=0$--$\ell=1$ spacing, $\Delta\nu/2$, for the large separation. So the template's
+  $\Delta\nu$ is as good as the assumption that the luminous giants' $\ell=1$ modes are weak; Kepler's BIC supports that for
+  most of these stars, not all.
+\end{itemize}
+
+\section{OGLE's giants: the proposed model with the LSP}\label{sec:a57_ogle}
+OGLE's light curves (Chapter~\ref{ch:a55_kepler}, Section~\ref{sec:a55_ogle}) keep the long periods, so there the
+proposed model gets the LSP's SHO term (N+L) and is fitted in time by the exact Gaussian-process likelihood like the
+others. On the \ognStars{} stars fitted, N+L is the best model (BIC) for \ognBest\,\%, beats the template with its LSP
+(T+L) by $\Delta{\rm BIC}>10$ for \ognBeatsTL\,\% and the best earlier model for \ognWins{} of them; the median $\Delta$BIC
+(T+L $-$ N+L) is \ognDbic, about the penalty for its seven extra parameters. Its $\nu_c$ agrees with T+L's to \ognShiftAll\,dex
+(median), but differs by more than 0.1\,dex for \ognShiftAllBig\,\% of the stars, the same likelihood reached at a different
+mode, the jumps of Chapter~\ref{ch:a56_fisher}. With OGLE's errors and the long periods resolved, the template with its LSP
+describes these giants as well as the richer model; the richer background Kepler needs does not show at OGLE's
+precision.
+
+\section{Discussion}\label{sec:a57_discussion}
+\begin{itemize}[leftmargin=*, itemsep=3pt]
+\item \textbf{The template is a poor model of a luminous giant's spectrum, and that is mostly invisible to Gaia.} On
+  Kepler it fails the $\chi^2$ test for most stars (near $\nu_{\max}$, acceptable for \tqOkWinT\,\%); its failures are a narrow
+  peak at $\nu_{\max}$ it smooths over and a background it ties too tightly. Most of the misfit is where Gaia is blind (above
+  about 1\,µHz, and at 2--25\,$\nu_{\max}$); where Gaia sees, the template, fitted at DR4's epochs to a truth that does fit Kepler
+  (N), lands on that truth's $\nu_c$ and $\Delta\nu$.
+\item \textbf{Its $\nu_c$ fitted to Kepler is biased against $\nu_{\max}$; at Gaia's resolution it is not.} Against Kepler's full
+  spectrum the template's $\nu_c$ falls \tqOffT\,dex below Yu's $\nu_{\max}$ (\tqOffHighT{} above 1\,µHz), because it spends its
+  central mode on the background. At DR4's epochs that background is below the noise, and the template recovers the comb's
+  centre. The two are consistent: Gaia does not see what makes the Kepler fit wrong.
+\item \textbf{$\Delta\nu$ is the fragile one.} With a radial comb as the truth the template recovers $\Delta\nu$ wherever Gaia
+  measures it; with strong $\ell=1$ modes it takes $\Delta\nu/2$. Kepler prefers the radial comb for most of the stars, so
+  the risk is real for a minority. The population prior, which ties $\Delta\nu$ to $\nu_{\max}$ through the scaling relation, is
+  what resolves a factor of two; it is the same alias problem the project was built on.
+\item \textbf{What the per-star likelihood can do is limited by aliases, not by the template.} The pipeline's posterior on
+  Gaia mocks spans a factor of about \tqCovFactor{} in $\nu_{\max}$; the template's local biases (0.01\,dex where Gaia
+  measures) are far below that width. The order of what matters is: the prior picking the right alias, then the template's
+  bias at that alias.
+\item \textbf{A richer template is not free.} N adds seven parameters, almost all of them in the background, which Gaia
+  cannot constrain (they would be prior-dominated) and which add degeneracies to a likelihood already hard to sample. Its
+  mode part alone (the radial comb) has the template's parameter count, and Gaia cannot tell it from the template
+  (Chapter~\ref{ch:a55_kepler}: median KL \klcBinAKlC{} below 0.5\,µHz).
+\item \textbf{The limits of these tests.} The truth-against-recovered test is in expectation (the KL-nearest template, no
+  noise realization, no aliases): it measures the template's bias at the right mode, not the chance of the wrong one. The
+  Gaia mocks use \tqCovRows{} epochs (Kepler's four years), fewer than DR4's \gsnEpochs. Kepler's 80-day filter removes the
+  long-period LSPs, tested only on OGLE. Yu's $\nu_{\max}$ is itself a model's (a Gaussian envelope) and carries its own
+  definition.
+\end{itemize}
+
+\section{Decisions}\label{sec:a57_decisions}
+(2026-11-27, accepted.) The template is a measuring stick, a ``spherical cow'', not a representation of the star: its
+$\nu_c$ and $c$ are its own parameters, defined by what Gaia's epochs can see, and are related to $\nu_{\max}$ and $\Delta\nu$
+by a calibration whose bias is measured and kept under control. So:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Keep the template for DR4} (no retraining for the signal model): at Gaia's resolution it recovers $\nu_c$ and
+  $\Delta\nu$ of a truth that fits Kepler, where Gaia measures them; the richer background is invisible to Gaia and would add
+  only prior-dominated parameters.
+\item \textbf{Calibrate $\nu_c$ and $\Delta\nu$ to $\nu_{\max}$ and $\Delta\nu$ in the population layer}, with their scatter, on
+  Kepler (and test that the calibration holds at Gaia's resolution, where the offset should vanish).
+\item \textbf{Treat $\Delta\nu/2$ as an alias for the population prior}, alongside the frequency aliases, and measure how often
+  luminous giants' $\ell=1$ modes are strong enough to cause it (a fit with free $\ell=1$ visibility on Kepler).
+\item \textbf{Test the LSP prior's scaling with $\nu_{\max}$} on OGLE (next study), since the higher-$\nu_{\max}$ stars show
+  power at 15--60\,d periods the 300--2000\,d prior excludes.
+\item \textbf{Repeat this chapter at the paper's scale} after December 2 (PLAN T1.6V; \code{design/T1\_paper\_plan.md}):
+  every Kepler giant of T1's range and a large OGLE sample, mocks at DR4's full epochs and T1's S/N mix, the production
+  per-star stage and the population prior, the calibration fitted on half the stars and tested on the other, and PP
+  plots of the calibrated $\nu_{\max}$ and $\Delta\nu$: the evidence that the measuring stick's bias is under control.
+\end{enumerate}

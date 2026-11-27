@@ -233,6 +233,16 @@ $T_{\rm eff}$ more nearly than a $Q$ (Vrard et al.\ 2018); the side modes carry 
 our signal-to-noise, so this is left for when the simulator and the template change together.
 \end{physics}
 
+\begin{physics}
+\textbf{A measuring stick, not a model of the star.} The template is a spherical cow: three radial modes and a tied
+granulation term, the smallest model that carries a frequency and a spacing, chosen for what Gaia's epochs can see (the
+power within about an octave of $\nu_{\max}$, below about 1\,µHz). It fits a luminous giant's full spectrum poorly
+(Kepler: a narrow peak at $\nu_{\max}$ it smooths over, a background it ties too tightly), but fitted at DR4's epochs to a
+spectrum that does fit Kepler it recovers that spectrum's central frequency and spacing (lab notebook,
+Chapter~\ref{A-ch:a57_template}). So $\nu_c$ and $c$ are the template's own parameters, not $\nu_{\max}$ and $\Delta\nu$
+themselves; the population model relates them, through a calibration whose bias is measured.
+\end{physics}
+
 \section{One family: the nested template}\label{sec:nested}
 The amortized pipeline (lab notebook, Chapter~\ref{A-ch:a18_amortized}) replaces the classes by one family whose
 regions they are. Its central mode has natural frequency $\nu_c$ and linewidth $\Gamma$ ($Q=\nu_c/\Gamma$); the

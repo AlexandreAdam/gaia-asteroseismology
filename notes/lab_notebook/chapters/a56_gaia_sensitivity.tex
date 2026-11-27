@@ -1,0 +1,187 @@
+\chapter[What Gaia can see of a giant's spectrum]{What DR4's epochs can see of a luminous giant's spectrum, and what the template makes of it: the Fisher analysis (study 74, T1.6a)}\label{ch:a56_fisher}
+\emph{2026-11-26.} \textbf{Purpose.} Kepler's luminous giants (Chapter~\ref{ch:a55_kepler}) look little like the nested
+template: its three modes were chosen so that $\Delta\nu$ could be read from the data, and its background is tied and
+weak. Whether that matters for T1 depends on what Gaia's sparse epochs can see. Before the template is changed (and the
+network retrained), three questions, answered exactly on DR4's epochs: which parts of the spectrum do the epochs measure;
+is $\Delta\nu$ measurable at all; and how far does the template's $\nu_c$ land from the truth when the truth is a real
+giant's spectrum. What we believed: Gaia sees the long periods best, and there the template's shape matters most.
+
+\section{The method}\label{sec:a56_method}
+A star's light curve at the epochs $t$ is Gaussian, $y\sim\mathcal N(0,K)$, $K$ the signal's covariance on the epochs plus
+the noise's ($\sigma^2I$, T1's epoch error $\sigma=4\times10^{-3}$ in relative flux). So every question has an exact answer
+on the epochs, without simulating light curves or running the grid (\code{validation.misspecification}).
+
+\paragraph{The truth.} Each of 40 Kepler stars spanning $\nu_{\max}$ (\gsnStars{}; Chapter~\ref{ch:a55_kepler}): its best
+spectrum fitted to four years of Kepler, the template plus a free Harvey background (T+b,
+Section~\ref{sec:a55_models}), a sum of SHO terms whose covariance $K_{\rm true}$ is exact. The epochs: DR4's at ecliptic
+latitude $70^\circ$, near Kepler's field (\gsnEpochs{} over 66 months).
+
+\paragraph{(A) Sensitivity by band.} The true one-sided spectrum $S(f)$ cut into bands $b$ of $f/\nu_{\max}$, 0.5\,dex wide
+from 0.01 to 10 (and one band below, one above, so that they sum to the whole spectrum), each band's power a free factor:
+\[
+K(\theta)=\sum_b e^{\theta_b}K_b+\sigma^2I,\qquad K_b(\tau)=\int_bS(f)\cos(2\pi f\tau)\,df,\qquad
+F_{bb'}=\tfrac12\,{\rm tr}\big(K^{-1}K_bK^{-1}K_{b'}\big)\ \text{at}\ \theta=0.
+\]
+$F$ is the Fisher matrix of the bands' log powers; $1/\sqrt{F_{bb}}$ is the error on band $b$'s $\ln P$ were it alone free
+(conditional), $\sqrt{(F^{-1})_{bb}}$ with every band free (marginal). Below about 0.3 a band's power is measured; above 1,
+not at all. The integrals are done by Gauss--Legendre on subintervals no wider than a quarter of the shortest cosine's
+period over the epochs' lags; the bands' covariances sum to the kernel's to $10^{-4}$.
+
+\paragraph{(B) and (C): the template against the truth.} If the data come from $K_{\rm true}$ and are fitted with the
+template $K(x)$, $x=(\log_{10}\nu_c,\log_{10}\Gamma,s,\log_{10}c,\log_{10}A)$, the fit converges (in expectation for any data
+set) to the pseudo-true $x^\star$ minimizing
+\[
+{\rm KL}(x)=\tfrac12\Big[{\rm tr}\big(K(x)^{-1}K_{\rm true}\big)-n+\ln\det K(x)-\ln\det K_{\rm true}\Big],
+\]
+so $\log_{10}\nu_c^\star-\log_{10}\nu_{\max}$ is the template's bias on that star exactly, and the template's Fisher matrix
+at $x^\star$, $F_{ij}=\tfrac12{\rm tr}(K^{-1}\partial_iKK^{-1}\partial_jK)$, gives its statistical errors (marginal, all five
+parameters free) on $\log_{10}\nu_c$ and on $\log_{10}c$, the $\Delta\nu$ factor. ${\rm KL}(x^\star)$ is what a light curve could
+tell of the misfit: below about one nat, nothing. (The minimization by L-BFGS-B from three starts in $\nu_c$, 0.5, 1 and 2
+times $\nu_{\max}$; it treats a step outside the model, a side mode at $\nu\le0$ or $K$ not positive, as a wall: without
+that, most fits stopped at their start.)
+
+\section{Results}\label{sec:a56_results}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{bi01_band_sensitivity_kepler}
+\caption{What DR4's epochs measure of the spectrum: the error on each 0.5-dex band's log power (conditional: that band
+alone free), the median over each bin's stars, against $f/\nu_{\max}$. Below the dashed line a band's power is measured
+to better than a factor $e$; the shaded region, to 30\,\%.}
+\label{fig:a56_bands}
+\end{figure}
+
+\paragraph{(A) What the epochs measure (Figure~\ref{fig:a56_bands}).} One thing: the power in the octave or two around
+$\nu_{\max}$, and only at the long periods. For $\nu_{\max}<0.5$\,µHz the band below $\nu_{\max}$ ($f/\nu_{\max}\approx0.56$) is
+measured to \gsnBinACondD{} and the one above to \gsnBinACondE{} in $\ln P$; for 0.5--1\,µHz, \gsnBinBCondD{} and
+\gsnBinBCondE; above 1\,µHz no band better than about \gsnBinCCondD{} (1--2\,µHz) and \gsnBinDCondD{} ($>2$\,µHz). The
+background far below $\nu_{\max}$ (errors \gsnBinACondA--\gsnBinACondC) and the spectrum above it (\gsnBinACondF{} and
+more) are not measured at all, and with every band free (marginal) even the best are measured only to \gsnBinAMargD{} and \gsnBinAMargE{} for
+$\nu_{\max}<0.5$\,µHz: the epochs cannot separate neighbouring bands.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bi02_template_bias_kepler}
+\caption{The template against each star's true spectrum at DR4's epochs. Left: its pseudo-true $\log_{10}\nu_c$ less the
+truth's $\log_{10}\nu_{\max}$, with its Fisher error. Right: the Fisher errors on $\log_{10}\nu_c$ (circles) and on
+$\log_{10}c$, the $\Delta\nu$ factor (squares); the dashed line at 0.1\,dex.}
+\label{fig:a56_bias}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{l cccc}
+\toprule
+$\nu_{\max}$ [µHz] & $<0.5$ & 0.5--1 & 1--2 & $>2$\\
+\midrule
+stars & \gsnBinAN & \gsnBinBN & \gsnBinCN & \gsnBinDN\\
+$|\text{bias}|$ of $\log_{10}\nu_c$, median (max) [dex] & \gsnBinABias{} (\gsnBinABiasMax) & \gsnBinBBias{} (\gsnBinBBiasMax)
+ & \gsnBinCBias{} (\gsnBinCBiasMax) & \gsnBinDBias{} (\gsnBinDBiasMax)\\
+$\sigma(\log_{10}\nu_c)$ [dex] & \gsnBinASigmaNu & \gsnBinBSigmaNu & \gsnBinCSigmaNu & \gsnBinDSigmaNu\\
+$|\text{bias}|/\sigma$ & \gsnBinARatio & \gsnBinBRatio & \gsnBinCRatio & \gsnBinDRatio\\
+$\sigma(\log_{10}c)$, the $\Delta\nu$ factor [dex] & \gsnBinASigmaC & \gsnBinBSigmaC & \gsnBinCSigmaC & \gsnBinDSigmaC\\
+stars with $\sigma(\log_{10}c)<0.1$ [\%] & \gsnBinACMeasured & \gsnBinBCMeasured & \gsnBinCCMeasured & \gsnBinDCMeasured\\
+KL of the template from the truth [nat] & \gsnBinAKl & \gsnBinBKl & \gsnBinCKl & \gsnBinDKl\\
+\bottomrule
+\end{tabular}
+\caption{The template against Kepler's true spectra at DR4's epochs, by bin of $\nu_{\max}$ (medians over each bin's stars).}
+\label{tab:a56_bias}
+\end{table}
+
+\paragraph{(B), (C) The template (Figure~\ref{fig:a56_bias}, Table~\ref{tab:a56_bias}).}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{At long periods Gaia measures both $\nu_{\max}$ and $\Delta\nu$.} For $\nu_{\max}<0.5$\,µHz a star's light curve
+  gives $\nu_c$ to \gsnBinASigmaNu\,dex and the $\Delta\nu$ factor to \gsnBinASigmaC\,dex (\gsnBinACMeasured\,\% of these stars
+  below 0.1\,dex). The side modes are not useless where the science is. Above 0.5\,µHz $\Delta\nu$ is unmeasured
+  (\gsnBinBSigmaC--\gsnBinDSigmaC\,dex), and above 2\,µHz so is $\nu_{\max}$ (\gsnBinDSigmaNu\,dex).
+\item \textbf{There, the template's bias is of the order of its error.} For $\nu_{\max}<0.5$\,µHz its $\nu_c$ lands
+  \gsnBinABias\,dex from the truth (median; up to \gsnBinABiasMax), \gsnBinARatio{} of its own statistical error: small for a
+  star, but systematic, so that averaged over many stars, whose statistical error falls as $1/\sqrt N$, it would dominate.
+  At higher $\nu_{\max}$ the bias grows (\gsnBinCBias--\gsnBinDBias\,dex, mostly negative: the template puts $\nu_c$ too low)
+  but stays a quarter of an error that is itself large.
+\item \textbf{The light curve cannot tell.} The template's divergence from the truth at its best is \gsnBinAKl--\gsnBinDKl{}
+  nat a star: no check on a single DR4 light curve would flag the misfit. The bias comes from the template's built-in ties
+  (the side modes' 0.7 ratio and $\Delta\nu_{\rm SR}$, the granulation's 0.5 ratio and Kallinger's frequency), which the data
+  can neither confirm nor reject.
+\end{enumerate}
+
+
+\section{OGLE's giants as the truth: the long periods and the LSP}\label{sec:a56_ogle}
+The same analysis with each OGLE
+giant's best model (by BIC, among the template, the template with the LSP and the three freer variants with the LSP;
+Section~\ref{sec:a55_models}) as the truth, on DR4's LMC epochs (\gsoEpochs), the template fitted with its LSP term, as
+T1's model has it, whenever the truth has one; the reference the truth's own $\nu_c$ (OGLE gives no $\nu_{\max}$). Where
+OGLE's best model is the template itself the template fits it exactly and tests nothing; the \gsoStars{} of the 300
+stars whose truth has a freer background are shown (Figures~\ref{fig:a56_ogle_bands} and~\ref{fig:a56_ogle_bias},
+Table~\ref{tab:a56_ogle}). Their fits moved (their KL fell from their start's) while $\nu_c$ stayed: the data pin it.
+OGLE's amplitudes are in I; G's are somewhat larger, so the S/N in G would be a little better.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{bi03_band_sensitivity_ogle}
+\caption{As Figure~\ref{fig:a56_bands}, OGLE's giants as the truth (DR4's LMC epochs), against $f/\nu_c$.}
+\label{fig:a56_ogle_bands}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bi04_template_bias_ogle}
+\caption{As Figure~\ref{fig:a56_bias}, OGLE's giants as the truth, against the truth's $\nu_c$: the template (with its LSP
+term) against each star's true spectrum at DR4's LMC epochs.}
+\label{fig:a56_ogle_bias}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{l cccc}
+\toprule
+$\nu_c$ [µHz] & $<0.5$ & 0.5--1 & 1--2 & $>2$\\
+\midrule
+stars & \gsoBinAN & \gsoBinBN & \gsoBinCN & \gsoBinDN\\
+$|\text{bias}|$ of $\log_{10}\nu_c$, median (max) [dex] & \gsoBinABias{} (\gsoBinABiasMax) & \gsoBinBBias{} (\gsoBinBBiasMax)
+ & \gsoBinCBias{} (\gsoBinCBiasMax) & \gsoBinDBias{} (\gsoBinDBiasMax)\\
+$\sigma(\log_{10}\nu_c)$ [dex] & \gsoBinASigmaNu & \gsoBinBSigmaNu & \gsoBinCSigmaNu & \gsoBinDSigmaNu\\
+$\sigma(\log_{10}c)$ [dex] & \gsoBinASigmaC & \gsoBinBSigmaC & \gsoBinCSigmaC & \gsoBinDSigmaC\\
+stars with $\sigma(\log_{10}c)<0.1$ [\%] & \gsoBinACMeasured & \gsoBinBCMeasured & \gsoBinCCMeasured & \gsoBinDCMeasured\\
+KL of the template from the truth [nat] & \gsoBinAKl & \gsoBinBKl & \gsoBinCKl & \gsoBinDKl\\
+\bottomrule
+\end{tabular}
+\caption{The template against OGLE's true spectra at DR4's LMC epochs, by bin of $\nu_c$ (medians), the stars whose truth
+is not a template.}
+\label{tab:a56_ogle}
+\end{table}
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{With the LSP in the model, the template's $\nu_c$ lands on the truth's} for all but \gsoJumps{} of the
+  \gsoStars{} stars: \gsoRestBias\,dex (median), \gsoRestRatio{} of its error. At the long periods the LSP term takes the
+  low-frequency power which, against Kepler's truth (no LSP, filtered at 80 days), biased $\nu_c$
+  (Section~\ref{sec:a56_results}).
+\item \textbf{But \gsoJumps{} stars (\gsoJumpShare\,\%) jump}, by \gsoJumpLow--\gsoJumpHigh\,dex, more than three of their
+  errors, all but one at the long periods ($\nu_c\approx0.06$--0.3\,µHz): not a small bias, a mode jump, an outlier in a
+  population fit unless the model or the fit handles it.
+\item \textbf{Gaia could flag most of them}: the template's divergence from the truth is \gsoJumpKl\,nat (median) for the
+  jumps, above one for \gsoJumpFlagged{} of the \gsoJumps, against \gsoRestKl{} for the rest. For OGLE-like stars a check on
+  the DR4 light curve (the posterior predictive checks, T1.15 (f)) can catch most bad fits.
+\item \textbf{Both $\nu_{\max}$ and $\Delta\nu$ are measured} at these long periods: $\sigma(\log_{10}\nu_c)\approx\gsoBinASigmaNu$\,dex,
+  $\sigma(\log_{10}c)\approx\gsoBinASigmaC$--\gsoBinBSigmaC\,dex.
+\end{enumerate}
+
+\section{Discussion}\label{sec:a56_discussion}
+Gaia's sparse epochs see one feature of a luminous giant's spectrum: how much power there is, and where, near $\nu_{\max}$,
+and only at the long periods, where the most luminous giants and most of T1's information are. There, a star's light curve
+measures $\nu_{\max}$ to a few per cent and even $\Delta\nu$; there, too, the template's ties bias $\nu_{\max}$ by about its
+statistical error, invisibly. So the template's three-mode structure is not pointless (it carries $\Delta\nu$ where $\Delta\nu$
+is measurable), but its ties are not innocent: for the stars that matter the bias would become the dominant error of the
+population fit. A better model must remove the bias for those stars while keeping $\Delta\nu$ readable: freedoms that Gaia can
+afford in place of the ties, or ties calibrated on data that resolve the long periods.
+
+Caveats (Kepler as the truth). Five stars in the lowest bin, the one that decides; the truth is each star's fitted model (T+b), not its light
+curve, and Kepler's 80-day filter truncates exactly this regime (Chapter~\ref{ch:a55_kepler}). OGLE's LMC giants, whose
+light curves resolve the long periods and the LSP, are the truth of the next run (study 74 \code{--ogle}).
+
+\section{Decisions}\label{sec:a56_decisions}
+(2026-11-26.) The template is not changed yet. Kepler's truth (no LSP, filtered) gives a bias of about the per-star error
+at the long periods; OGLE's (the long periods and the LSP resolved, closer to Gaia's view) gives no bias with the LSP in the
+model for all but \gsoJumps{} of the \gsoStars{} stars, and mode jumps for those,  two-thirds of which Gaia could flag. The choice is between
+freeing the background's ties (and retraining) and keeping the template with the posterior predictive checks catching the
+jumps; it is yours, against these numbers. Chapter~\ref{ch:a57_template} takes it further: goodness of fit,
+a richer model, and the template recovered at DR4's epochs against it.
