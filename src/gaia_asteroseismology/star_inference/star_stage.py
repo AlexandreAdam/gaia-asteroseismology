@@ -50,7 +50,7 @@ code                math        meaning
 ``status``          —           "ok", "time" (its budget ran out), "short" (too few rows), "failed"
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B7, "The per-star stage"; PLAN T1.14b.
+Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b.
 """
 from __future__ import annotations
 

@@ -16,12 +16,16 @@ s\sim\mathcal{GP}\big(0,k_\theta\big),\quad \beta\sim\N(0,\Lambda),
 \label{eq:target}
 \end{equation}
 \begin{equation}
-e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ v_{bj}\big)+\epsilon_j\,\N\big(0,\ v_{bj}+o_{bj}^2\big),\qquad
+e_{bj}\sim(1-\epsilon_j)\,\N\big(0,\ v_{bj}\big)+\epsilon_j\,t_\nu\big(0,\ v_{bj}+o_{bj}^2\big),\qquad
 v_{bj}=\underbrace{\sigma_{bj}^2+j(\Omega,G)^2}_{\text{instrument}}+\underbrace{x^2}_{\text{object, provisional}},
 \label{eq:noise}
 \end{equation}
 with
 \begin{itemize}[leftmargin=*, itemsep=1pt]
+\item the outlier component a Student-$t$ of $\nu$ degrees of freedom and width $o_{bj}=\max(k\sigma_{bj},o_{\min})$
+  (Chapter~\ref{ch:b3_noise}, Eq.~\eqref{eq:outliers}): on T1's path a Cauchy, $\nu=1$, with $k=10$ and $o_{\min}=0.1$
+  (\code{star\_stage.base\_instrument}, \code{amortized.exact}); $\nu=\infty$, a broad Gaussian, is
+  \code{InstrumentModel}'s default;
 \item $s(t)$ the star's signal, a Gaussian process whose kernel $k_\theta$ depends on the class $z$ (constant,
   one mode, solar-like) and its parameters $\theta$ (Chapter~\ref{ch:b2_signals});
 \item $r_b$ the amplitude of the signal in band $b$ relative to G (Sec.~\ref{sec:bands});
@@ -122,7 +126,8 @@ the law that of a black body's temperature derivative at the bands' pivot wavele
 $r_{\rm RP}\approx0.80$ for giants, \code{stars.\allowbreak{}band\_ratios}), the scatter $s_r=0.15$ broad on purpose,
 so that stars departing from the law are allowed and the colour channel is not over-trusted (lab notebook,
 Section~\ref{A-sec:a27_ratios}). The training stream draws them so \built\ (the \code{calibrated} preset) and the
-amortized head infers them beside $\theta$ \built; the exact likelihood is to take them as arguments \designed.
+amortized head infers them beside $\theta$ \built; the exact likelihood takes them as arguments \built
+(\code{amortized.exact}). T1's first run is G only, where they do not enter.
 
 \begin{physics}
 Why a constant ratio $r_b$? For a radial pulsation the flux change is driven mostly by the change of
@@ -253,8 +258,10 @@ diagonal and is also exact for independent rows.
 
 \paragraph{What the mixture does and does not bound.} When a spike grows from $12\sigma$ to $40\sigma$, it
 costs a Gaussian model more than 100 nats more, the mixture about 7: the logarithmic growth of the broad
-Gaussian component. A uniform outlier component would bound it completely; the broad Gaussian is kept because
-it is smooth and its width is a physical parameter.
+Gaussian component. A uniform outlier component would bound it completely. T1's path uses a Cauchy ($\nu=1$), whose
+cost grows only as the logarithm of the distance, so that a transit that caught a neighbour tens of times brighter is
+cheaper as an outlier than by bending the signal (lab notebook A29, A37); the broad Gaussian ($\nu=\infty$) remains
+\code{InstrumentModel}'s default.
 
 \section{One evaluation, in order}\label{sec:order}
 One call of the likelihood for a class $z$ at $(\theta,\sigma)$, as the code runs it:

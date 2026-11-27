@@ -23,7 +23,7 @@ model as coded. The fitted model is the nested template θ = (ν_c, Γ, s, c, A)
 
 with optional noise parameters (an error scale e and a jitter j: the noise is diag(e² σ_i² + j²)); any subset of x and
 the noise parameters may be fitted, the rest held; optionally an LSP term (an SHO of rms 10^a, natural frequency
-10^f, quality 10^q: the mixture's second branch, T1.13) joins the fitted model. The truth is any covariance: the template itself, a sum of SHO terms
+10^f, quality 10^q: the LSP of T1.13's one model) joins the fitted model. The truth is any covariance: the template itself, a sum of SHO terms
 (``sho_covariance``: the full comb, rotational splitting, an LSP), plus its own noise.
 
 Symbols
@@ -151,7 +151,10 @@ class TemplateFit:
         p0 = self.start(hold) if p0 is None else np.asarray(p0, float)
         def fun(p):
             v, g = self._value_and_grad(jnp.asarray(p), h, K_true)
-            return float(v), np.asarray(g)
+            v, g = float(v), np.asarray(g, float)
+            if not (np.isfinite(v) and np.all(np.isfinite(g))):    # outside the model (a side mode at ν ≤ 0, K not
+                return 1e10, np.zeros_like(g)                       # positive): a wall, so the line search backs off
+            return v, g
         res = minimize(fun, p0, jac=True, method="L-BFGS-B", bounds=bounds,
                        options={"ftol": tol, "gtol": 1e-10, "maxiter": 2000})
         return np.asarray(res.x), float(res.fun)

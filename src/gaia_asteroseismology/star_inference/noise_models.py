@@ -16,9 +16,13 @@ The variance of row j (band b_j) is
     v_j = σ_j² + j(Ω, G)² + x²           (additive excess x), or
     v_j = σ_j² + j(Ω, G)² + η² σ_j²      (relative excess η, a per-star error scale),
 
-and a fraction ε_j of rows are outliers drawn from a broader distribution,
+and a fraction ε_j of rows are outliers drawn from a broader distribution, a Student-t of ν degrees of freedom,
 
-    e_j ~ (1 − ε_j) N(0, v_j) + ε_j N(0, v_j + o_j²).
+    e_j ~ (1 − ε_j) N(0, v_j) + ε_j t_ν(0, v_j + o_j²),
+
+ν = ∞ (a broad Gaussian) by default and ν = 1 (a Cauchy) on T1's path (``InstrumentModel.outlier_dof``; lab notebook A29,
+A37: a Gaussian's cost grows as the square of a row's distance, and a far outlier is then cheaper explained by bending the
+signal).
 
 The width o_j = max(k σ_j, o_min) has a floor because real outliers are not a few σ but up to tens
 of percent of the flux (a wrong calibration, another source's flux).
@@ -39,8 +43,10 @@ where w_j is the variance of the model's prediction of the signal at row j. The 
 an outlier shows: a flexible GP would bend towards a spike, and the posterior-mean residual would hide
 it. The responsibility of the outlier component and the new effective precision are
 
-    γ_j = ε N(r_j; 0, w_j + v_j + o_j²) / [(1 − ε) N(r_j; 0, w_j + v_j) + ε N(r_j; 0, w_j + v_j + o_j²)],
-    1/u_j = (1 − γ_j)/v_j + γ_j/(v_j + o_j²),
+    γ_j = ε T_j / [(1 − ε) N(r_j; 0, w_j + v_j) + ε T_j],      T_j = t_ν(r_j; 0, w_j + v_j + o_j²),
+    1/u_j = (1 − γ_j)/v_j + γ_j κ_j/(v_j + o_j²),
+
+κ_j the Student-t's latent precision weight at r_j (κ = 1 for ν = ∞; model book B4, "Outliers: the mixture by EM"),
 
 iterated to convergence; an outlier gets a large u_j and stops pulling the fit. The log likelihood
 reported swaps each row's Gaussian LOO factor for its mixture LOO factor,
@@ -49,12 +55,13 @@ reported swaps each row's Gaussian LOO factor for its mixture LOO factor,
 
 exact when the rows are independent (no signal, no columns), an approximation otherwise (tested
 against brute-force sums over the 2ⁿ indicator configurations). The diagonal of S⁻¹ costs n solves,
-so the EM runs only where it matters (design D4: the refine). With γ held fixed (the screen), the
-correction uses the posterior-mean residual ê_j = u_j [S⁻¹y]_j instead, which needs no diagonal:
+so where the likelihood is evaluated many times at nearby parameters (the Newton steps of the amplitude's Laplace
+integral) the EM runs once and γ (and κ) is then held fixed; the correction uses the posterior-mean residual
+ê_j = u_j [S⁻¹y]_j instead, which needs no diagonal:
 
     log p(y) ≈ log N(y; 0, S(u)) + Σ_j [ log mix_j(ê_j) − log N(ê_j; 0, u_j) ],
 
-also exact for independent rows; it only ranks frequencies, the refine recomputes with LOO.
+also exact for independent rows.
 
 Symbols
 -------

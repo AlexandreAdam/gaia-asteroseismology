@@ -12,7 +12,7 @@ parameters are integrated:
 * the **linewidth** Γ = ν_c / Q on ``n_q`` Gauss–Legendre nodes Q_k in log₁₀ Q over ``q_range`` (weights v_k, a uniform
   prior in log Q); nine nodes integrate L(log Q) to 0.02 nat on weak and bright stars, where three erred by 0.5–0.65
   (A40);
-* (T1.13's second branch) an **LSP** held fixed in every cell, ``lsp`` = (σ_L, ν_L, Q_L) at the star's posterior mean
+* (T1.13's one model, an LSP in every star) an **LSP** held fixed in every cell, ``lsp`` = (σ_L, ν_L, Q_L) at the star's posterior mean
   (``lsp_marginal``), its marginal over the LSP's parameters a constant per star; ``at_lsp`` gives one cell's
   likelihood at many LSPs, for that marginal;
 * the **shape** s on ``n_s`` Gauss–Lobatto nodes s_j in [0, 1] (weights w_j, uniform): the nested template's side modes
@@ -163,7 +163,7 @@ class CellEvaluator:
 
     def __init__(self, star: StarData, priors: GridPriors = GridPriors(), chunk: int = CHUNK, quantum: int = 16,
                  lsp=None, lsp_model: bool = False):
-        """``lsp``: an LSP (σ_L, ν_L, Q_L) held fixed in every cell (T1.13's second branch, at the star's posterior
+        """``lsp``: an LSP (σ_L, ν_L, Q_L) held fixed in every cell (T1.13's one model, at the star's posterior
         mean, ``lsp_marginal``); ``lsp_model``: the LSP-enabled model without a fixed LSP (for ``at_lsp``)."""
         self.star, self.priors, self.chunk = star, priors, chunk
         self.lsp = None if lsp is None else np.asarray(lsp, float)

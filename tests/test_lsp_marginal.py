@@ -1,4 +1,4 @@
-"""T1.13's second branch: the LSP model with no LSP equals the template; an LSP-enabled evaluator with a vanishing LSP
+"""T1.13's one model: the LSP model with no LSP equals the template; an LSP-enabled evaluator with a vanishing LSP
 gives the template's cells; and (slow) the per-star marginal finds an injected LSP's period and gives no evidence for one
 that is absent."""
 import numpy as np

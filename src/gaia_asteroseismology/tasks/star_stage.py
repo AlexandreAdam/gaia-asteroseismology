@@ -25,7 +25,7 @@ code                math        meaning
 ``n_q``, ``n_s``    —           the grid's nodes in log Q and in s (``GridPriors``)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B7, "The per-star stage"; PLAN T1.14b.
+Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b.
 """
 from __future__ import annotations
 

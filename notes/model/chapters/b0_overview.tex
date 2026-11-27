@@ -83,7 +83,7 @@ y_{nj}=r_{b_j}\,s_n(t_j)\;+\;x_{nj}\T\beta_n\;+\;\epsilon_{nj},
 \end{equation}
 the star's signal $s_n$ seen in band $b$ through a ratio $r_b$ (Chapter~\ref{ch:b2_signals}), its object-level
 systematics as linear columns $x_{nj}$ with Gaussian weights $\beta_n$ (band and field-of-view offsets, blend
-harmonics), and the instrument's noise $\epsilon_{nj}$ (reported errors rescaled, jitter, a chance of being an
+harmonics), and the instrument's noise $\epsilon_{nj}$ (reported errors with the instrument's jitter added, a chance of being an
 outlier; Chapter~\ref{ch:b3_noise}).
 
 \section{When the data are richer than the model}\label{sec:misspec}
@@ -168,7 +168,7 @@ part & what it holds & chapter \\
 \code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, BB, BC \\
 \code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B5 \\
 \code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & BC \\
-\code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B7--B11 \\
+\code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B6--B10 \\
 \code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & BC \\
 \bottomrule
 \end{tabularx}

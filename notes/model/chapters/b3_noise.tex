@@ -96,8 +96,9 @@ e_j\sim(1-\epsilon_j)\,\N(0,v_j)+\epsilon_j\,t_\nu(0,v_j+o_j^2),\qquad o_j=\max(
 \label{eq:outliers}
 \end{equation}
 with $\epsilon_j$ the outlier rate, $k$ the outlier width in units of the reported error ($k=10$), and the outlier
-component a Student-$t$ of $\nu$ degrees of freedom and scale $\sqrt{v_j+o_j^2}$. The rate is a population node: $0$ by
-default until the population fit estimates it. For $\nu=\infty$ the outlier component is a broad Gaussian, the default:
+component a Student-$t$ of $\nu$ degrees of freedom and scale $\sqrt{v_j+o_j^2}$. The rate is an instrument term, fitted per
+bin of $G$ and colour on the quiet stars (above) and set for each giant from its bin (\code{InstrumentFit.instrument\_for});
+it is $0$ only without a fitted instrument, which the pipeline refuses on real data. For $\nu=\infty$ the outlier component is a broad Gaussian, the default:
 smooth, its width a physical parameter, and bounding the pull of a row only up to a few widths: beyond them a row's cost
 grows as the square of its distance, and a row far out (a transit that caught a neighbour tens of times brighter) is
 cheaper to explain by bending the signal model than as an outlier. The reference likelihood of the amortized pipeline

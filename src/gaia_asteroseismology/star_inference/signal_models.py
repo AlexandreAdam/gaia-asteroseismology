@@ -26,7 +26,7 @@ function here is JAX (``jit``, ``vmap``, ``grad``); ``valid`` is for building gr
   (Q = 1/√2, knee b₁(νmax), rms r_gran σ). It is parametrised by the central mode's linewidth
   Γ = νmax / Q, so that its prior reads in the same units as the one-mode class; with a shared Q the
   side modes' linewidths scale with their frequencies, exactly as the simulator draws them.
-* **nested_template_lsp**: the nested template plus an LSP's SHO term (σ_L, ν_L, Q_L), T1.13's second branch.
+* **nested_template_lsp**: the nested template plus an LSP's SHO term (σ_L, ν_L, Q_L), T1.13's one model (an LSP in every star, 2026-11-24).
 * **nested_template** (not one of the classes the evidences compare; the amortized design, lab notebook
   A18): θ = (ν_c, Γ, s, c) with σ the *total* rms A, the terms of ``stars.solar_like.nested_template_modes``:
   a central mode of natural frequency ν_c and linewidth Γ, side modes and granulation grown by the shape
@@ -187,7 +187,7 @@ class NestedTemplate:
 @dataclass(frozen=True)
 class NestedTemplateLSP(NestedTemplate):
     """The nested template plus a long secondary period: θ = (ν_c, Γ, s, c, σ_L, ν_L, Q_L), σ the template's total rms
-    A; the LSP an SHO term of rms σ_L, natural frequency ν_L and quality Q_L, not scaled by A (T1.13's second branch;
+    A; the LSP an SHO term of rms σ_L, natural frequency ν_L and quality Q_L, not scaled by A (T1.13's one model;
     lab notebook A45)."""
 
     name: str = "nested_template_lsp"
