@@ -18,7 +18,10 @@ methods fail; the population's S/N mix weights the strata afterwards). The first
   reference  128 tasks (``gold-reference``): two nested-sampling runs per star, 1000 live points, half replaced per
              step by 20 slice moves, the prior the 27 population densities' mixture with 10 % of the box (one run gives
              every density's term); the terms, each run's terms, evidence and dead points. One A100 80 GB, 1 CPU,
-             32 GB, 2 h (≈ 1–3 × 10⁶ likelihoods a run, ≈ 10–25 minutes; two runs ≲ 1 h).
+             32 GB, 4 h. gold-v0 (2 h) measured 30–80 minutes a run on the faintest stratum (42–102 rows; ≈ 0.7–1.4 ×
+             10⁶ likelihoods), so its 102-row star timed out after one run; brighter stars need more iterations. So
+             gold-v1: 4 h, each run saved as it finishes (a timed-out task, resubmitted, does only the runs it lacks),
+             and gold-v0's finished stars copied, not recomputed (``reuse_run``).
   gold       one task (``gold-summary``): gold.npz and gold.json, the gold sample. 1 CPU, 8 GB, 20 min.
   arms       128 tasks (``grid-refine``), after the reference (your decision: the arms start once the references are
              done): every method of studies 55, 59 and 69 on every star, no grid reference:
@@ -29,7 +32,8 @@ methods fail; the population's S/N mix weights the strata afterwards). The first
                flow<K>, tmpd<K>       the network's flow unguided and guided (S1), K = 256 … 16 384 (A53: S1 the guided one);
                temper1024             T, the corrector (A53), on every star, so that routing can be scored;
              the head: study 59's export of template-head-v0 at 10⁶ steps (method-arms-v0/head/model.eqx, on ceph).
-             One A100 80 GB, 1 CPU, 32 GB, 3 h (≈ 30 minutes of grid arms and ≈ 20 of random arms expected).
+             One A100 80 GB, 1 CPU, 32 GB, 4 h (≈ 30 minutes of grid arms and ≈ 20 of random arms expected; 4 h so that
+             no task's limit blocks the summary, which needs every star).
   summary    one task (``grid-summary --terms-only``): every arm's terms, errors, ESS, k̂, likelihoods, seconds.
 
 What it decides: every number of studies 55 and 59 again against the gold references (honesty, random part, bias bound,
@@ -38,7 +42,7 @@ cost per stratum, the Pareto plot), first on their 60 stars (do the conclusions 
 k̂ > 0.7) on the same footing. Figures and numbers
 with the analysis (prefix ``gld``).
 
-The analysis, once both summaries are fetched (``data/runs/gold-v0/{gold,summary}``; studies 55 and 59's summaries
+The analysis, once both summaries are fetched (``data/runs/gold-v1/{gold,summary}``; studies 55 and 59's summaries
 for the 60 shared stars): ``python studies/70_gold_sample.py --analyse`` -> figures bd01–bd03, numbers ``gld…``,
 data/gold_analysis.json.
 
@@ -46,7 +50,7 @@ Usage (Alexandre submits; blackjax 1.7.1 must be installed in the cluster enviro
 machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/70_gold_sample.py --machine rusty
-    gaia-seismo-jobs submit gold-v0 --context --resources
+    gaia-seismo-jobs submit gold-v1 --context --resources
 """
 from __future__ import annotations
 
@@ -54,13 +58,14 @@ import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "gold-v0"
+NAME = "gold-v1"
+REUSE = "gold-v0"                 # its finished reference stars are copied (2 h tasks: the slower stars timed out)
 HEAD = "method-arms-v0/head/model.eqx"
 STRATA, COUNTS = "0,0.1,0.3,1,3,1e9", "20,20,24,32,32"
 N_STARS = 128
 DRAWS = "256,1024,4096,16384"
 SELECTION = {"strata": STRATA, "stratum_counts": COUNTS, "n_draw": 6000, "seed": 55}
-REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1}
+REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1, "reuse_run": REUSE}
 ARMS = {**SELECTION, "arms": "grid,cap5k,settled", "max_cells": 20_000, "grid_minutes": 10.0, "no_reference": True,
         "chunk": 16384, "head": HEAD, "head_draws": 512, "head_steps": 32, "is_draws": DRAWS, "pop_draws": DRAWS,
         "pop_pilot": "0,0", "hybrid_cells": "300,1000,3000", "hybrid_draws": 4096, "flow_draws": DRAWS,
@@ -84,10 +89,10 @@ def run(local: bool = False, head: str = "", stars: int = 1) -> Run:
     arm_opts = {**LOCAL_ARMS, "head": head} if local else ARMS
     res = (lambda hours: {}) if local else (lambda hours: {**GPU, "time": f"{hours:02d}:00:00"})
     return Run(NAME, (
-        Stage("reference", "gold-reference", ref_opts, count=n, resources=res(2)),
+        Stage("reference", "gold-reference", ref_opts, count=n, resources=res(4)),
         Stage("gold", "gold-summary", {"from_stage": "reference", "from_count": n},
               resources={} if local else SUMMARY, depends_on=("reference",)),
-        Stage("arms", "grid-refine", arm_opts, count=n, resources=res(3), depends_on=("reference",)),
+        Stage("arms", "grid-refine", arm_opts, count=n, resources=res(4), depends_on=("reference",)),
         Stage("summary", "grid-summary", {"from_stage": "arms", "from_count": n, "terms_only": True},
               resources={} if local else SUMMARY, depends_on=("arms",))),
         description="Study 70: the gold sample (nested-sampling references) and every method's arms on it")
