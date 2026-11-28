@@ -304,7 +304,9 @@ conversion of DR4 data to magnitudes or janskys raises rather than use DR3's (th
 other, are kept, and the others counted. The December list's DR4 rows are fetched that way (study~81): the archive
 repeats the list's DR3 selection, joined through \code{dr3\_neighbourhood} to DR4's own rows, and
 \code{source\_identity.dr4\_table\_of} keeps each listed star's unambiguous DR4 row, keyed by its DR4 source\_id, the
-sources file the epochs, the dust priors and the metallicities are read against.
+sources file the epochs, the dust priors and the metallicities are read against. Before the epochs are fetched, a
+pre-cut on DR4's own values keeps the stars that can be in T1 (\code{star\_list.precut\_dr4}): $G$ in T1's range, and
+the list's luminosity bound recomputed with DR4's parallax at a stated zero point.
 
 \paragraph{Files.} The file contract (schema v1, in the module \code{file\_schema} of \code{observations};
 full tables in \code{docs/\allowbreak{}data\_format.md}) has two layouts of one light-curve file. The \emph{exchange} layout is what any

@@ -1098,11 +1098,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] (e) the s check (σ(log s) per bin: degenerate where the floor dominates, as the simulation shows);
     - [x] (f) a simulation test recovering a planted j₀(G), sky factors and outlier rate (`tests/test_instrument_fit.py`);
     - [x] (g) the giants' stage reads the map (`instrument_for` per star in the per-star task: T1.14b; built 2026-11-24, `star-stage --instrument`; a star the map cannot serve fails alone since 2026-11-26, audit D3);
-    - [ ] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5). **The reader built 2026-11-28** (audit D6):
+    - [x] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5). **The reader built 2026-11-28** (audit D6):
       the giants' path, `fetch_raw_epochs` and `epochs-to-clean`, then task `quiet-epochs` (`QuietStars.from_lightcurve_files`,
       the G rows in relative flux as the giants'); end-to-end test on simulated quiet stars (`tests/test_quiet_epochs_run.py`).
       The quiet sample's query: study 81 (2026-11-28), thinned to 3 × 10⁵ stars (some 6000 anonymous DataLink calls, 60
-      logged in). **Left**: the epochs' fetch as a run (T1.18 item 2);
+      logged in). Their fetch (study 82) and the fit (study 83's `quiet`, `instrument`) planned 2026-11-28;
     - [ ] (i) on DR4: the shared-sky-factor assumption checked (η per G bin in two halves), and the colour extrapolation
       to the giants (A46, open);
     - [x] (j) the drift d(t) in G, fitted on the same quiet stars as a step of the alternation (30-day bins; `TimeDrift`;
@@ -1179,19 +1179,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     10. the population fit (T1.8) and the paper's first figures.
     Each item ready when its run plans offline, its bundle's resources are known, and a test runs it on simulated DR4
     files.
-    **Readiness (2026-11-28, audit D6):** none of the ten is ready; no campaign study chains them yet.
+    **Readiness (2026-11-28, audit D6).** Every DR4 step runs on the cluster: the archive downloads on a login node (study 81's
+    tables and scan law, study 82's epochs), everything else as Slurm jobs (study 82's `dr4-list-v0`, study 83's
+    `dr4-campaign-v0`: 10 jobs, 252 array tasks at 10⁶ pre-cut stars, worst case 400 GPU-hours and ~90 CPU-hours
+    besides the GPU tasks' cores; planned offline). Tested end to end on simulated DR4 (`tests/test_dr4_campaign.py`).
 
     | # | the run | built | missing | ready |
     |---|---|---|---|---|
-    | 1 | DR3 → DR4 ids | `source_identity.map_dr3_to_dr4`, `dr4_table_of`; study 81 `--fetch-list`, `--tables` (the list's DR3 query joined through `dr3_neighbourhood` to DR4's rows; tested on a fake archive) | DR4's names confirmed (`--check`); Alexandre runs it on a login node | no |
-    | 2 | epochs | `gaia_archive.fetch_raw_epochs` (raw batches, three bands), task `epochs-to-clean` (T1.14a; `--per-task P` batches a task, so 1000 batches fit rusty's 500 submitted jobs) | the fetch as a run where the archive is reachable (Alexandre: from rusty?); the archive's limits re-measured | no |
-    | 3 | parameters | study 81: DR4's gaia_source and astrophysical_parameters in the same query; `sources.npz`, read by `epochs-to-clean`, `dust-prior` and `metallicity-validation` | as 1 | no |
-    | 4 | final selection | `amortized.domain.T1`, `select` | ŝ_G needs the fitted instrument (5); DR4's parallax zero point (register C2); with the thermometer (audit B2) | no |
-    | 5 | instrument | task `instrument-fit`, rehearsed (study 63); the quiet stars' query (study 81 `--count-quiet`, `--fetch-quiet`, thinned to 3 × 10⁵ by `random_index`) and their clean files into its input, `quiet-epochs` (T1.16 (h)) | the epochs' fetch as a run (with 2) | no |
-    | 6 | dust priors | task `dust-prior` (study 57 on DR3's list) | its star file from 3's sources; keyed by DR4 ids from the start | no |
-    | 7 | metallicities | task `metallicity-validation` (study 61) | DR4's columns from 3 | no |
+    | 1 | DR3 → DR4 ids | study 81 `--fetch-list` (the list's DR3 selection joined through `dr3_neighbourhood`, login node); study 82 `dr4-list` (`dr4_table_of`) | DR4's names confirmed on the day (`--check`) | yes |
+    | 2 | epochs | study 82 `--fetch-epochs list|quiet --part i --parts n` (login node), after the **DR4 pre-cut** (`precut_dr4`, in `dr4-list`); study 83 `clean-list`, `clean-quiet` (`epochs-to-clean --per-task 10`) | the archive's limits re-measured; how many parts the archive tolerates (Alexandre) | yes |
+    | 3 | parameters | study 81: DR4's gaia_source and astrophysical_parameters in the list's query; `precut.npz`, read by every later stage | as 1 | yes |
+    | 4 | final selection | `amortized.domain.T1`; the pre-cut on DR4's G and parallaxes | the cut on L, T_eff and ŝ_G needs the thermometer (audit B2) and the tokens | no |
+    | 5 | instrument | study 81 `--count-quiet`, `--fetch-quiet` (3 × 10⁵ stars); study 83 `quiet`, `instrument` | — | yes |
+    | 6 | dust priors | study 83 `dust`, `dust-summary` on the pre-cut stars, keyed by DR4 id, `--zero-point 0.0` stated | not run in the test (needs the maps) | yes |
+    | 7 | metallicities | study 83 `metallicity` (study 61's catalogues, DR4's columns) | not run in the test (needs the catalogues) | yes |
     | 8 | thermometer | `stars.thermometer` (T1.7) | the per-star (ℓ, τ, ζ) and covariances as a run (audit B2) | no |
-    | 9 | per-star stage | `star-stage` over the set of clean files with the fitted instrument (grid), `star-merge`, `posterior-check` | the NPE method (T1.19 (d)); T1.15's choice | no |
+    | 9 | per-star stage | study 83 `pilot` (`pilot-select`: 400 stars in each of study 55's five S/N strata), `stars`, `merge` | the whole of T1 (~1.6 × 10⁵ stars, ~13 000 GPU-hours on the grid) waits for the NPE method (T1.19 (d)) | pilot only |
     | 10 | population fit | task `population-fit` | its DR4 inputs (8, 9) | no |
   - [ ] **T1.19 Study 62's head against DR4's inputs, and the v2 stream** (**added 2026-11-26**, your call: the NPE is
     critical and takes days to train; audit, chapter "The NPE's training"). Study 62 (`template-head-lsp-gband-v0`) is
@@ -1461,6 +1464,9 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-27 | T1.6L (c), (d): no calibration term (ν_max = ν_c, Δν = c Δν_SR(ν_c)); no special Δν alias term in the prior; Δν judged on the posterior in the studies | Your call (A58): both relations are the identity at Gaia's resolution within T1's errors; the scan law's Δν aliases are near-equal in likelihood (0.02 nats at the median), an ambiguity the posterior holds and the prior resolves, not a bias |
 | 2026-11-27 | The template keeps its three modes, with c = 1 and s = 1 fixed: three free parameters (ν_c, Γ, A), for the grid and the NPE (study 62 retrained or c, s held); the single mode rejected as the measuring stick; the choice confirmed on injected Kepler light curves and richer models (study 77) before adoption. Proposed, not yet decided: the Δν relation out of T1's population law | Your call (A59): no star carries information on Δν or s; fixing c = 1, s = 1 moves no ν_c, while s = 0 shifts it high by 0.005–0.02 dex, one-signed, so it would tilt the law |
 | 2026-11-27 | The grid is demoted to a fallback for the stars the NPE serves badly and an independent check; the NPE route is the production path. The grid's hand-off to the population fit is still built correctly (every cell integrated, a compact versioned format), so that the fallback is sound | Your call: at 23–45 A100-minutes a star the grid cannot cover T1's ~4 × 10⁶ stars even ten times faster, while the NPE amortizes; a fallback still needs a correct hand-off |
+| 2026-11-28 | Every DR4 step runs on the cluster: the archive downloads on a login node (tmux, as study 50), everything else as Slurm jobs; the laptop only tests on simulated DR4 and plans | Your call: the data and the work stay where the runs are; nothing about DR4 passes through the laptop |
+| 2026-11-28 | The list's epochs are fetched only for the stars that pass a DR4 pre-cut: T1's G range and study 50's luminosity bound with DR4's parallaxes (zero point stated, 0) | Your call: the 3.9 × 10⁶ listed stars are some 78 000 anonymous DataLink calls; the pre-cut keeps every star DR4 allows in T1 |
+| 2026-11-28 | The DR4 campaign runs the grid stage on a pilot of 2000 stars (400 in each of study 55's five S/N strata), not on all of T1 | Your call: at ~5 A100-minutes a star T1's ~1.6 × 10⁵ stars are ~13 000 GPU-hours, a month on 16 GPUs; the whole of T1 waits for the NPE method |
 
 ## Done log
 
@@ -1725,6 +1731,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-28 | T1.18 (audit D6): the readiness table, item by item (none ready); T1.16 (h): task `quiet-epochs`, the quiet stars' clean files (`epochs-to-clean`, the giants' path) into `instrument-fit`'s `.npz` (`QuietStars.from_lightcurve_files`: G rows in relative flux as the giants', ≥ 30 of them); `epoch_files.clean_file_of` shared with `star-stage`; end-to-end test from simulated quiet stars written as DR4 to the fit (`tests/test_quiet_epochs_run.py`); model book B3 | this commit |
 | 2026-11-28 | T1.18 items 1, 3, 5 (audit D6): study 81, DR4's tables on the release day: the December list's DR3 selection repeated by the archive and joined through `dr3_neighbourhood` to DR4's gaia_source and astrophysical_parameters (sliced on the DR3 id; the list is too large to upload), then `source_identity.dr4_table_of` keeps each listed star's unambiguous DR4 row (`sources.npz`, keyed by DR4 id, read by `epochs-to-clean`, `dust-prior`, `metallicity-validation`; `identity.npz` and the counts); the quiet stars' query (`quiet_sample`'s cuts, now constants in `instrument_fit`, thinned by DR4's own `random_index` range to 3 × 10⁵); `probable_match` read strictly; `as_arrays` keeps every `*_source_id` as int64; tests on a fake archive (`tests/test_dr4_tables.py`); register D1–D3, model book B1 | this commit |
 | 2026-11-28 | T1.18 item 2 (audit D6): `epochs-to-clean --per-task P --n-batches K`, index i taking batches iP … min((i + 1)P, K) − 1 in turn, each to its own clean file and summary (done per batch; the sources and scan law read once a task), so a stage of ⌈K/P⌉ tasks fits rusty's 500 submitted jobs (array tasks count one by one); the readers unchanged; tested against one batch a task (`tests/test_epoch_files_run.py`) | this commit |
+| 2026-11-28 | T1.18 (audit D6): the DR4 campaign. Study 81 now downloads only (`--tables` became task `dr4-list`), and fetches the commanded scan law (one sample in 10 min, in slices; register A9). Study 82: run `dr4-list-v0` (task `dr4-list`: identities and the DR4 pre-cut, `stars.star_list.precut_dr4`) and the login-node epochs' fetch in parts (`fetch_raw_epochs(part=, parts=)`). Study 83: run `dr4-campaign-v0` (clean files, the quiet stars' input, the instrument, dust priors, metallicities, the stage's pilot by task `pilot-select` and `hdf5_files.gather_stars`, the stage, the merge), its arrays sized from the fetched ids; planned offline (10 jobs, 252 tasks). End to end on simulated DR4 (`tests/test_dr4_campaign.py`); readiness: items 1–3, 5–7 ready, 9 as a pilot | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -1,0 +1,167 @@
+"""The DR4 campaign's own steps: the list's DR4 identities and pre-cut, and the per-star stage's pilot (T1.18; audit D6;
+study 82).
+
+* ``dr4-list --list-file L --rows R --zero-point Z``: the December list L (study 50's ``list.npz``: DR3 source_ids,
+  each star's SFD column ``a0_sfd``) and its DR4 rows R (study 81's ``list_rows.npz``: one row per DR3 star and DR4
+  neighbour, ``dr3_neighbourhood``'s columns beside DR4's ``gaia_source`` and ``astrophysical_parameters``). Each
+  listed star's unambiguous DR4 row (``source_identity.dr4_table_of``), keyed by its DR4 source_id, its ``a0_sfd``
+  carried by its DR3 id; then the DR4 pre-cut (``stars.star_list.precut_dr4``: T1's G range and study 50's
+  luminosity bound with DR4's parallax and the stated zero point Z [mas]). Writes ``sources.npz`` (every identified
+  star), ``precut.npz`` (the kept ones, with ``m_g_bright``: the stars whose epochs are fetched, and the sources of
+  ``epochs-to-clean``, ``dust-prior`` and ``metallicity-validation``), ``identity.npz`` (every listed star, its DR4 id or
+  −1, its status) and ``summary.json`` (the counts at each step).
+
+* ``pilot-select --clean D --batches K --instrument I``: the stage's pilot (decided 2026-11-28: the grid, at ~5
+  A100-minutes a star, cannot cover T1's ~10⁵ stars before the NPE method), stars of the clean files ``D/clean_<k>.h5``
+  (k < K; ``epoch_files.clean_file_of``) stratified in S/N. Each star with G in T1's range and at least ``min_rows`` G
+  rows gets, from its G rows in relative flux, the robust excess scale and S/N,
+
+      ŝ = √max(0, (1.4826 MAD y)² − v),   v = median σ² + j²,   S/N = ŝ / √v,
+
+  j its fitted jitter (I, ``InstrumentFit.jitter``); ŝ stands in for T1's ŝ_G (the encoder's mixture fit), cut at
+  ``max_scale``. Then ``per_stratum`` stars drawn in each S/N stratum (``strata``' edges: study 55's), all of a stratum
+  that has fewer. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
+  (source_id, S/N, ŝ, stratum) and ``summary.json`` (eligible and drawn per stratum). One job; it reads the K files once.
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``zero_point``      ZP          the parallax zero point stated for the pre-cut [mas]
+``scale``           ŝ           a star's robust excess scale in G [relative flux]
+``snr``             S/N         ŝ over the noise per epoch
+``v``               v           the noise variance per epoch, reported and jitter
+``strata``          —           the S/N strata's edges
+==================  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; PLAN T1.18.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .registry import task
+
+STRATA = "0,0.1,0.3,1,3,1e9"            # study 55's S/N strata
+
+
+def _path(ctx, p: str) -> Path:
+    return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
+
+
+def _save(path: Path, arrays: dict) -> None:
+    part = path.with_name(path.stem + ".part.npz")
+    np.savez(part, **arrays)
+    part.replace(path)
+
+
+@task("dr4-list")
+def dr4_list(ctx, list_file: str = "", rows: str = "", zero_point: str = ""):
+    """The list's DR4 identities and pre-cut (module docstring)."""
+    from ..observations.source_identity import dr4_table_of
+    from ..stars.star_list import precut_dr4
+    if not list_file or not rows or zero_point == "":
+        raise ValueError("dr4-list needs --list-file, --rows and --zero-point (stated, never assumed: register C2)")
+    with np.load(_path(ctx, list_file), allow_pickle=False) as f:
+        dr3_ids, a0 = np.asarray(f["source_id"], np.int64), np.asarray(f["a0_sfd"], float)
+    with np.load(_path(ctx, rows), allow_pickle=False) as f:
+        joined = {k: f[k] for k in f.files}
+    table, identity = dr4_table_of(dr3_ids, joined)
+    order = np.argsort(dr3_ids)
+    table["a0_sfd"] = a0[order[np.searchsorted(dr3_ids[order], table["dr3_source_id"])]]
+    keep, reasons, m = precut_dr4(table, table["a0_sfd"], float(zero_point))
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    _save(ctx.output_dir / "sources.npz", table)
+    _save(ctx.output_dir / "precut.npz", {**{k: v[keep] for k, v in table.items()}, "m_g_bright": m[keep]})
+    _save(ctx.output_dir / "identity.npz", {k: v for k, v in identity.items() if k != "counts"})
+    summary = {"listed": int(dr3_ids.size), "rows": int(joined["source_id"].size), "identity": identity["counts"],
+               "identified": int(table["source_id"].size), "precut": reasons, "zero_point": float(zero_point)}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary), flush=True)
+    return {"identified": summary["identified"], "kept": reasons["kept"]}
+
+
+def excess_scale(y, sigma, jitter: float) -> tuple[float, float]:
+    """(ŝ, S/N) of one star's G rows in relative flux (module docstring)."""
+    y, sigma = np.asarray(y, float), np.asarray(sigma, float)
+    v = float(np.median(sigma**2) + jitter**2)
+    r = 1.4826 * float(np.median(np.abs(y - np.median(y))))
+    s = float(np.sqrt(max(r * r - v, 0.0)))
+    return s, s / np.sqrt(v)
+
+
+@task("pilot-select")
+def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
+                 per_stratum: int = 400, max_scale: float = 0.1, min_rows: int = 30, seed: int = 0):
+    """The stage's pilot (module docstring)."""
+    from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
+    from ..star_inference.instrument_fit import InstrumentFit
+    from ..stars.star_list import G_T1
+    from .epoch_files import clean_file_of
+    if not clean or batches <= 0 or not instrument:
+        raise ValueError("pilot-select needs --clean, --batches and --instrument")
+    edges = np.array([float(x) for x in strata.split(",")])
+    fitted = InstrumentFit.from_npz(_path(ctx, instrument))
+    directory = _path(ctx, clean)
+    rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": []}
+    counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0}
+    paths = {}
+    for k in range(batches):
+        path = clean_file_of(directory, k)
+        if path is None:
+            continue
+        paths[k] = path
+        counts["files"] += 1
+        lcf = read_lightcurves(path)
+        for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
+            counts["stars"] += 1
+            if not (G_T1[0] <= src.G <= G_T1[1]):
+                counts["outside_g"] += 1
+                continue
+            g = lc.in_band("G")
+            if len(g) < min_rows:
+                counts["few_rows"] += 1
+                continue
+            try:
+                jit = float(fitted.jitter(src.source_id, src.G, src.bp_rp)[0])
+            except ValueError:
+                counts["no_instrument"] += 1
+                continue
+            g = g.to("relative_flux")
+            s, snr = excess_scale(g.value, g.error, jit)
+            if s > max_scale:
+                counts["over_scale"] += 1
+                continue
+            for name, v in (("file", k), ("star", j), ("source_id", src.source_id), ("snr", snr), ("scale", s)):
+                rec[name].append(v)
+    rec = {k: np.asarray(v) for k, v in rec.items()}
+    stratum = np.searchsorted(edges, rec["snr"], side="right") - 1
+    rng = np.random.default_rng(seed)
+    chosen = []
+    for b in range(edges.size - 1):
+        q = np.flatnonzero(stratum == b)
+        chosen.append(np.sort(rng.choice(q, min(per_stratum, q.size), replace=False)))
+    chosen = np.concatenate(chosen) if chosen else np.zeros(0, int)
+    if not chosen.size:
+        raise ValueError(f"no eligible star for the pilot ({counts})")
+    files = sorted(set(rec["file"][chosen].tolist()))
+    by_file = np.concatenate([chosen[rec["file"][chosen] == k] for k in files])     # pilot.h5's order
+    lcf = gather_stars([(paths[k], rec["star"][chosen[rec["file"][chosen] == k]]) for k in files])
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    part = ctx.output_dir / "pilot.part.h5"
+    write_clean(part, lcf, producer="pilot-select (T1.18's pilot)",
+                provenance={"selection": json.dumps({"strata": strata, "per_stratum": per_stratum, "seed": seed,
+                                                     "max_scale": max_scale, "min_rows": min_rows})})
+    part.replace(ctx.output_dir / "pilot.h5")
+    _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
+                                         "scale": rec["scale"][by_file], "stratum": stratum[by_file]})
+    counts.update({"eligible_per_stratum": np.bincount(stratum, minlength=edges.size - 1).tolist(),
+                   "drawn_per_stratum": np.bincount(stratum[chosen], minlength=edges.size - 1).tolist(),
+                   "pilot": int(chosen.size), "strata": strata})
+    (ctx.output_dir / "summary.json").write_text(json.dumps(counts, indent=1))
+    print(json.dumps(counts), flush=True)
+    return {"pilot": counts["pilot"], "eligible": int(stratum.size)}

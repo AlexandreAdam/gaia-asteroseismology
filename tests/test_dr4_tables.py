@@ -63,8 +63,7 @@ def s81(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("s81", STUDIES / "81_dr4_tables.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod, "OUT", tmp_path / "dr4_tables")
-    monkeypatch.setattr(mod, "LIST", tmp_path / "list.npz")
+    monkeypatch.setattr(mod, "OUT", tmp_path / "data" / "dr4_tables")
     return mod
 
 
@@ -116,7 +115,11 @@ def survey(rng):
     return dr3, rows, quiet
 
 
-def test_study_81_fetches_the_lists_and_quiet_stars_tables(s81):
+def test_study_81_fetches_the_lists_and_quiet_stars_tables(s81, tmp_path):
+    from gaia_asteroseismology.observations.gaia_epochs import sources_from_gaia
+    from gaia_asteroseismology.stars.star_list import precut_dr4
+    from gaia_asteroseismology.tasks import get_task
+    from gaia_asteroseismology.tasks.registry import TaskContext
     s50 = s81._study50()
     q = s81.list_query()
     assert s50.CUTS in q and "JOIN gaiadr4.dr3_neighbourhood AS n ON n.dr3_source_id = g.source_id" in q
@@ -127,27 +130,67 @@ def test_study_81_fetches_the_lists_and_quiet_stars_tables(s81):
 
     dr3, rows, quiet = survey(np.random.default_rng(0))
     fake = FakeDR4(rows, "dr3_source_id", quiet)
-    listed = dr3[::2]                                            # the refined list: a subset of the query's stars
-    np.savez(s81.LIST, source_id=listed)
     s81.fetch_list(run=fake, wait=0)
     s81.QUIET_TARGET = 200
     cut = s81.count_quiet(run=fake)
     assert cut["count"] == 500 and cut["subset"] == "g.random_index < 400000"
     s81.fetch_quiet(run=fake, wait=0)
     assert any("g.random_index < 400000" in x for x in fake.queries)
-    summary = s81.tables()
+    with np.load(s81.OUT / "quiet_sources.npz") as f:
+        assert f["source_id"].size == 500                                     # the fake ignores the cut
 
-    with np.load(s81.OUT / "sources.npz") as f:
+    # the list's identities and the pre-cut, the Slurm job after the download (study 82's dr4-list)
+    listed = dr3[::2]                                            # the refined list: a subset of the query's stars
+    a0 = np.random.default_rng(1).uniform(0, 1, listed.size)
+    np.savez(tmp_path / "list.npz", source_id=listed, a0_sfd=a0)
+    out = get_task("dr4-list").function(TaskContext("r", "list", 0, 1, tmp_path / "run"), list_file=str(tmp_path / "list.npz"),
+                                        rows=str(s81.OUT / "list_rows.npz"), zero_point="0.0")
+    d = tmp_path / "run" / "list"
+    summary = json.loads((d / "summary.json").read_text())
+    with np.load(d / "sources.npz") as f:
         src = {k: f[k] for k in f.files}
-    assert summary["listed"] == listed.size and summary["counts"]["same"] + summary["counts"]["changed"] == listed.size
+    assert summary["listed"] == listed.size and summary["identity"]["same"] + summary["identity"]["changed"] == listed.size
     assert src["dr3_source_id"].tolist() == listed.tolist()
     first = {int(x): int(y) for x, y, p in zip(rows["dr3_source_id"], rows["source_id"], rows["probable_match"],
                                                 strict=True) if p}
     assert src["source_id"].tolist() == [first[int(x)] for x in listed]
     assert src["source_id"].dtype == np.int64 and src["dr3_source_id"].dtype == np.int64
-    from gaia_asteroseismology.observations.gaia_epochs import sources_from_gaia
-    assert sources_from_gaia(src)["G"].size == listed.size                    # epochs-to-clean reads it
-    with np.load(s81.OUT / "identity.npz") as f:
+    np.testing.assert_array_equal(src["a0_sfd"], a0)                          # carried by the DR3 id
+    keep, reasons, _ = precut_dr4(src, a0, 0.0)
+    assert 0 < keep.sum() < keep.size and out["kept"] == reasons["kept"] == summary["precut"]["kept"]
+    with np.load(d / "precut.npz") as f:
+        assert f["source_id"].tolist() == src["source_id"][keep].tolist() and "m_g_bright" in f.files
+        assert sources_from_gaia({k: f[k] for k in f.files})["G"].size == keep.sum()   # epochs-to-clean reads it
+    with np.load(d / "identity.npz") as f:
         assert f["status"].tolist().count("none") == 0 and f["dr3_source_id"].tolist() == listed.tolist()
-    assert summary["quiet_stars"] == 500                                       # the fake ignores the cut
-    assert json.loads((s81.OUT / "summary.json").read_text()) == summary
+    with pytest.raises(ValueError, match="zero-point"):
+        get_task("dr4-list").function(TaskContext("r", "list", 0, 1, tmp_path / "run"), list_file="a", rows="b")
+
+
+def test_study_81_fetches_the_commanded_scan_law_in_slices(s81):
+    """A fake commanded_scan_law from the simulator's scanning law, one row in 10 minutes as the query asks."""
+    from astropy.table import Table
+
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    nsl = NominalScanningLaw()
+    t = np.arange(nsl.t[0], nsl.t[-1], 1 / 144)                 # one sample in 10 min, as the query keeps
+    cols = commanded_scan_law_columns(nsl, t)
+    asked = []
+
+    def fake(query):
+        lo = float(query.split("s.bjd_fov1 >= ")[1].split()[0])
+        hi = float(query.split("s.bjd_fov1 < ")[1].split()[0])
+        asked.append((lo, hi))
+        sel = (cols["bjd_fov1"] >= lo) & (cols["bjd_fov1"] < hi)
+        return Table({k: np.asarray(v)[sel] for k, v in cols.items()})
+
+    law = s81.fetch_scan_law(run=fake, wait=0)
+    assert len(asked) > 5 and all(b - a == s81.SCAN_SLICE_DAYS for a, b in asked)
+    back = ScanLaw.read(s81.OUT / "scan_law.npz")
+    full = ScanLaw.from_table(cols, every=1)
+    inside = (t > asked[0][0]) & (t < min(asked[-1][1], t[-1]))
+    np.testing.assert_allclose(back.axis_at(t[inside][::500], np.ones(inside[::500].sum(), int)),
+                               full.axis_at(t[inside][::500], np.ones(inside[::500].sum(), int)), atol=1e-9)
+    assert law.meta["release"] == "Gaia DR4" and "FLOOR(s.bjd_fov1 * 144)" in s81.scan_query(0, 1)

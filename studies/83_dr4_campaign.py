@@ -1,0 +1,153 @@
+"""
+Study 83: the DR4 campaign, from DR4's tables to the per-star stage's pilot, every step on the cluster (T1.18; audit D6).
+
+Study 81 downloads DR4's tables on a login node; study 82 identifies the list's stars on DR4, pre-cuts them
+(``dr4-list-v0``) and fetches the pre-cut stars' and the quiet stars' epochs. Then:
+
+**Run ``dr4-campaign-v0``** (Slurm; planned after the fetch, on the machine that submits, so that its arrays are
+   sized from the fetched ids):
+
+   ===============  ======================  =========================================================================
+   stage            task                    what it does
+   ===============  ======================  =========================================================================
+   clean-list       epochs-to-clean         each raw batch of the list to a clean file (``PER_TASK`` batches a task)
+   clean-quiet      epochs-to-clean         the same for the quiet stars
+   quiet            quiet-epochs            the quiet stars' G rows into the instrument fit's input
+   instrument       instrument-fit          jitter j(Ω, G, colour), outliers, the drift d(t)
+   dust             dust-prior              each pre-cut star's prior on A₀ (16 shards), at ``ZERO_POINT``
+   dust-summary     dust-prior-summary      the shards into one file
+   metallicity      metallicity-validation  DR4's GSP-Spec and GSP-Phot against APOGEE and GALAH (study 61's)
+   pilot            pilot-select            the stage's pilot: ``PILOT_PER_STRATUM`` stars in each of five S/N strata
+   stars            star-stage              the pilot's stored likelihoods (grid, LSP in; A100s)
+   merge            star-merge              the shards into ``stars.h5``
+   ===============  ======================  =========================================================================
+
+   **The pilot** (decided 2026-11-28): the grid costs ~5 A100-minutes a star, so T1's ~1.6 × 10⁵ stars (DR3's count,
+   study 37) would be ~13 000 GPU-hours, a month on the 16 GPUs a user may hold; the pilot is 2000 stars, ~170
+   GPU-hours. The whole of T1 waits for the NPE method (T1.19 (d)). The thermometer and the population fit join when
+   built (audit B2).
+
+The run holds 10 jobs (≤ 50) and, at 10⁶ pre-cut stars, 252 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
+30, dust 16, stars 100, the rest one each. CPU stages go to ``genx`` (rusty's shared nodes) with one core each, sized
+from the laptop: ~10 s a batch of 1000 stars to clean (three bands), 0.3 s per 1000 quiet stars to gather, study 63's
+fit at 3 × 10⁴ quiet stars (5–10 min) scaled to 3 × 10⁵. Worst case 400 GPU-hours (100 A100 tasks of 4 h; expected
+~170: 2000 stars at ~5 minutes) and ~90 CPU-hours besides the GPU tasks' cores. Wall time: the CPU stages under two
+hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-user cap), a day at worst.
+
+**On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
+quiet, ~14 GB); clean-list ~2000 files (a clean file of ~6 MB and a summary per batch, one directory: under 10⁴),
+clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pilot ~15 MB; 100 stage shards and
+``stars.h5``. Nothing lists a directory: every task opens its own files by name.
+
+Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 81):
+
+    gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 82's fetch: sized from the ids
+    gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
+"""
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+import study_support as support  # noqa: E402
+
+from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
+
+NAME = "dr4-campaign-v0"
+TABLES = "data/dr4_tables"                       # study 81's outputs, under the project folder
+EPOCHS = "data/dr4_epochs"                       # study 82's raw batches
+PRECUT = "dr4-list-v0/list/precut.npz"           # study 82's pre-cut stars
+QUIET = f"{TABLES}/quiet_sources.npz"
+SCAN_LAW = f"{TABLES}/scan_law.npz"
+ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's pre-cut
+PER_FILE = 1000               # stars a raw batch (study 82)
+PER_TASK = 10                 # batches an epochs-to-clean task: ~10 s a batch on the laptop
+PILOT_PER_STRATUM = 400
+PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
+ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
+
+CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+
+
+def genx(mem: str, time: str) -> dict:
+    return {"partition": "genx", "cpus_per_task": 1, "mem": mem, "time": time, "environment": CPU_ENV}
+
+
+RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
+       "instrument": genx("32G", "04:00:00"), "dust": genx("32G", "01:00:00"), "dust-summary": genx("8G", "00:20:00"),
+       "metallicity": genx("16G", "00:30:00"), "pilot": genx("16G", "02:00:00"),
+       "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
+                 "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
+       "merge": genx("16G", "00:30:00")}
+STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
+METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
+               "galah": "data/reference_surveys/galah_dr4_allstar_240705.fits"}
+
+
+def n_ids(path) -> int | None:
+    """How many distinct stars a sources file holds (None if it is not there yet)."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    with np.load(path) as f:
+        return int(np.unique(f["source_id"]).size)
+
+
+def batch_counts(root=None) -> dict:
+    """The raw batches of the list and the quiet stars: from the ids files under ``root`` (the project folder), or the
+    estimates before they exist."""
+    root = Path(root) if root else support.ROOT
+    out = {}
+    for kind, path in (("list", PRECUT), ("quiet", QUIET)):
+        n = n_ids(root / path)
+        out[kind] = math.ceil((n if n is not None else ESTIMATES[kind]) / PER_FILE)
+    return out
+
+
+def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
+    """The campaign (module docstring). ``local``: the tests' run (no dust maps or survey catalogues: those stages
+    left out; tiny grids; ``counts`` the batches)."""
+    k = counts or batch_counts(root or None)
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    tasks = {kind: math.ceil(k[kind] / PER_TASK) for kind in k}
+    stage = {**STAGE_OPTIONS, "lightcurves": f"{NAME}/pilot/pilot.h5", "instrument": f"{NAME}/instrument/instrument.npz"}
+    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
+             "per_stratum": PILOT_PER_STRATUM}
+    n_stars = PILOT_TASKS
+    if local:
+        stage.update({"max_cells": 150, "max_minutes": 0.2, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2,
+                      "chunk": 512, "task_minutes": 0.0})
+        pilot.update({"per_stratum": 1, "strata": "0,1e9"})      # one star: the chain, not the strata
+        n_stars = 1
+    stages = [
+        Stage("clean-list", "epochs-to-clean", {"batches": f"{EPOCHS}/list", "sources": PRECUT, "scan_law": SCAN_LAW,
+                                                "per_task": PER_TASK, "n_batches": k["list"]},
+              count=tasks["list"], resources=res("clean")),
+        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{EPOCHS}/quiet", "sources": QUIET, "scan_law": SCAN_LAW,
+                                                 "per_task": PER_TASK, "n_batches": k["quiet"]},
+              count=tasks["quiet"], resources=res("clean")),
+        Stage("quiet", "quiet-epochs", {"clean": f"{NAME}/clean-quiet", "batches": k["quiet"]}, resources=res("quiet"),
+              depends_on=("clean-quiet",)),
+        Stage("instrument", "instrument-fit", {"epochs": f"{NAME}/quiet/epochs.npz"}, resources=res("instrument"),
+              depends_on=("quiet",)),
+    ]
+    if not local:
+        stages += [
+            Stage("dust", "dust-prior", {"star_file": PRECUT, "map_dir": "dust_maps", "zero_point": ZERO_POINT},
+                  count=16, resources=res("dust")),
+            Stage("dust-summary", "dust-prior-summary", {"from_stage": "dust", "from_count": 16},
+                  resources=res("dust-summary"), depends_on=("dust",)),
+            Stage("metallicity", "metallicity-validation", {"candidates": PRECUT, "list_file": PRECUT, **METALLICITY},
+                  resources=res("metallicity")),
+        ]
+    stages += [
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot"), depends_on=("clean-list", "instrument")),
+        Stage("stars", "star-stage", stage, count=n_stars, resources=res("stars"), depends_on=("pilot",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n_stars}, resources=res("merge"),
+              depends_on=("stars",)),
+    ]
+    return Run(NAME, tuple(stages), description="Study 82: the DR4 campaign, clean files to the stage's pilot")

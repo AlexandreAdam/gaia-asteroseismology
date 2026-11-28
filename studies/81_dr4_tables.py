@@ -8,21 +8,21 @@ to upload to the archive, so the archive repeats its selection: study 50's own c
 each, with its separation, G difference and ``probable_match``) to ``gaiadr4.gaia_source`` and, by a left outer join,
 DR4's ``astrophysical_parameters`` (GSP-Spec, GSP-Phot, FLAME: T1.17's candidates and the thermometer's inputs). One
 row per (DR3 star, DR4 neighbour), sliced on the DR3 source_id (``gaia_archive.SlicedQuery``: counted, resumable).
-Then, on the laptop or a login node, ``source_identity.dr4_table_of`` keeps the list's stars whose DR4 identity is
-unambiguous (``same`` or ``changed``) with their DR4 row, keyed by the DR4 source_id, and writes:
-
-* ``sources.npz``: the list's DR4 rows under DR4's column names (``dr3_source_id`` kept), the input of
-  ``epochs-to-clean`` (``--sources``), ``dust-prior`` (``--star-file``: ``l``, ``b``, ``dec``, ``parallax``,
-  ``parallax_error``; its zero point stated, register C2) and ``metallicity-validation`` (``--candidates``, ``--list-file``);
-  its source_id the ids ``fetch_raw_epochs`` asks for;
-* ``identity.npz``: every listed DR3 star, its DR4 id (−1 if none kept) and its status; the counts in ``summary.json``,
-  so the losses are seen (register D1).
+Writes ``list_rows.npz``. Everything after the download runs on the cluster as a Slurm job, study 82's ``dr4-list``
+stage (``tasks.dr4_campaign``): the identities (``source_identity.dr4_table_of``: only unambiguous ones kept, the
+losses counted) and the DR4 pre-cut, writing the sources every later stage reads.
 
 **The quiet stars (item 5).** ``instrument_fit.quiet_sample``'s cuts on ``gaiadr4.gaia_source`` (7.5 ≤ G ≤ 13.5,
 M_G = G + 5 log₁₀ ϖ − 10 > 2, ϖ/σ_ϖ > 10, RUWE < 1.4, not flagged variable, a colour), thinned to some ``QUIET_TARGET``
 stars by ``random_index`` (its cut set from DR4's own count and largest ``random_index``, measured first:
 ``quiet_cut.json``). Writes ``quiet_sources.npz``, the quiet stars' ``--sources`` for ``epochs-to-clean``; their
 epochs then go through ``quiet-epochs`` to ``instrument-fit``. The ≥ 30 G epochs are counted there, from the epochs.
+
+**The commanded scan law** (register A9: ψ at each transit, ``observations.scan_law``). ``gaiadr4.commanded_scan_law``
+samples the attitude every 10 s, some 1.7 × 10⁷ rows; the reader keeps one sample in 10 minutes, so the query keeps
+those in the first 10 s of each 10-minute interval of ``bjd_fov1`` (about 2.9 × 10⁵ rows), fetched in slices of
+``SCAN_SLICE_DAYS`` (each under the archive's row cap), saved as they arrive. Writes ``scan_law.npz``
+(``ScanLaw.write``), the ``--scan-law`` of ``epochs-to-clean``.
 
 **Names from the draft.** The DR4 table and column names are the draft data model's (register A6, D1, D2); ``--check``
 runs five rows of each query before anything is fetched, so a renamed column fails in seconds, not after hours.
@@ -35,7 +35,9 @@ Usage (Alexandre, on a rusty login node in tmux, as study 50: network-bound, lig
     python studies/81_dr4_tables.py --fetch-list      # the list's DR4 rows, in slices -> data/dr4_tables/list_rows.npz
     python studies/81_dr4_tables.py --count-quiet     # the quiet stars' count and DR4's random_index range
     python studies/81_dr4_tables.py --fetch-quiet     # the quiet stars, thinned -> quiet_sources.npz
-    python studies/81_dr4_tables.py --tables          # sources.npz, identity.npz, summary.json (a few GB of memory)
+    python studies/81_dr4_tables.py --fetch-scan-law  # the commanded attitude, one sample in 10 min -> scan_law.npz
+
+then study 82's runs (the identities, the pre-cut, the epochs' fetch, the campaign).
 
 ``--pixel-counts`` with ``--fetch-list`` counts the rows pixel by pixel (768 small queries) instead of in one
 sky-wide aggregate, if the join makes that one time out.
@@ -56,7 +58,6 @@ from gaia_asteroseismology.observations import gaia_archive as archive  # noqa: 
 from gaia_asteroseismology.star_inference import instrument_fit as quiet  # noqa: E402
 
 OUT = support.ROOT / "data" / "dr4_tables"
-LIST = support.ROOT / "data" / "december_list" / "list.npz"
 QUIET_TARGET = 300_000           # quiet stars: ~100 a level-4 pixel; their epochs are some 6000 anonymous DataLink calls
 
 NEIGHBOURHOOD = "n.dr3_source_id, n.source_id, n.angular_distance, n.magnitude_difference, n.probable_match"
@@ -111,8 +112,9 @@ def quiet_subset(count: int, random_index_max: int, target: int) -> str:
 
 
 def check(run=archive.launch):
-    for q in (list_query(top=5), quiet_query(top=5)):
-        print(archive.fetch_table(q.replace(SLICE, "1 = 1"), 4, run))
+    for q in (list_query(top=5).replace(SLICE, "1 = 1"), quiet_query(top=5).replace(SLICE, "1 = 1"),
+              scan_query(2000.0, 2000.1).replace("SELECT ", "SELECT TOP 5 ", 1)):
+        print(archive.fetch_table(q, 4, run))
 
 
 def fetch_list(run=archive.launch, pixel_counts: bool = False, wait: float = 10.0) -> dict:
@@ -146,29 +148,45 @@ def fetch_quiet(run=archive.launch, wait: float = 10.0) -> dict:
     return out
 
 
-def tables() -> dict:
-    """The list's DR4 rows and identities (module docstring): sources.npz, identity.npz, summary.json."""
-    from gaia_asteroseismology.observations.source_identity import dr4_table_of
-    with np.load(LIST) as f:
-        dr3_ids = f["source_id"]
-    rows = dict(np.load(OUT / "list_rows.npz"))
-    table, identity = dr4_table_of(dr3_ids, rows)
-    np.savez(OUT / "sources.npz", **table)
-    np.savez(OUT / "identity.npz", **{k: v for k, v in identity.items() if k != "counts"})
-    summary = {"listed": int(dr3_ids.size), "rows_fetched": int(rows["source_id"].size), "kept": int(table["source_id"].size),
-               "counts": identity["counts"]}
-    if (OUT / "quiet_sources.npz").exists():
-        with np.load(OUT / "quiet_sources.npz") as f:
-            summary["quiet_stars"] = int(f["source_id"].size)
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=1))
-    print(json.dumps(summary, indent=1))
-    return summary
+SCAN_SLICE_DAYS = 150                # 150 d × 144 samples a day: 21 600 rows, under ROW_CAP
+
+
+def scan_query(lo: float, hi: float) -> str:
+    """The commanded attitude between ``lo`` and ``hi`` [TCB d since 2010.0], one sample in each 10 minutes."""
+    from gaia_asteroseismology.observations.scan_law import COLUMNS
+    return (f"SELECT {', '.join(f's.{c}' for c in COLUMNS)} FROM gaiadr4.commanded_scan_law AS s "
+            f"WHERE s.bjd_fov1 >= {lo:.6f} AND s.bjd_fov1 < {hi:.6f} "
+            f"AND s.bjd_fov1 * 144 - FLOOR(s.bjd_fov1 * 144) < {1 / 60:.8f}")
+
+
+def fetch_scan_law(run=archive.launch, wait: float = 10.0):
+    """The commanded scan law, slice by slice (module docstring), then ``scan_law.npz``."""
+    from gaia_asteroseismology.observations.scan_law import COLUMNS, ScanLaw
+    from gaia_asteroseismology.simulation.data_gaps import T_DR4_END, T_EPSL_START
+    cache = OUT / "scan_slices"
+    cache.mkdir(parents=True, exist_ok=True)
+    parts = []
+    for lo in np.arange(np.floor(T_EPSL_START) - 1, T_DR4_END + 1, SCAN_SLICE_DAYS):
+        path = cache / f"scan_{int(lo):05d}.npz"
+        if not path.exists():
+            table = archive.fetch_table(scan_query(lo, lo + SCAN_SLICE_DAYS), 4, run, wait)
+            if table is None:
+                raise RuntimeError(f"the scan law from {lo} d keeps failing: rerun to resume")
+            if len(table) >= archive.ROW_CAP:
+                raise RuntimeError(f"{len(table)} rows from {lo} d: at the row cap, make SCAN_SLICE_DAYS smaller")
+            np.savez(path, **{c: np.asarray(table[c], float) for c in COLUMNS})
+        parts.append(dict(np.load(path)))
+    cols = {c: np.concatenate([p[c] for p in parts]) for c in COLUMNS}
+    law = ScanLaw.from_table(cols, every=1, release="Gaia DR4", selection="one sample in 10 min (study 81)")
+    law.write(OUT / "scan_law.npz")
+    print(f"scan law: {cols['bjd_fov1'].size} samples", flush=True)
+    return law
 
 
 if __name__ == "__main__":
     pixel = "--pixel-counts" in sys.argv
     steps = {"--check": check, "--fetch-list": lambda: fetch_list(pixel_counts=pixel), "--count-quiet": count_quiet,
-             "--fetch-quiet": fetch_quiet, "--tables": tables}
+             "--fetch-quiet": fetch_quiet, "--fetch-scan-law": fetch_scan_law}
     args = [a for a in sys.argv[1:] if a in steps]
     if not args:
         print(__doc__)

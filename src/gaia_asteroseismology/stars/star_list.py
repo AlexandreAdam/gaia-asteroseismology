@@ -13,6 +13,12 @@ allowance), M_domain = +0.7 (T1's faintest M_G, +0.2 at log L = 2.5 and 3300 K, 
 (the star could be at any distance) is kept. **DR3 only**: the zero point is DR3's (design/dr4_assumptions.md C1); DR4's
 final cut uses DR4's own values (the December 2 checklist).
 
+**The DR4 pre-cut** (``precut_dr4``, decided 2026-11-28: before the list's epochs are fetched, so that DataLink serves
+only stars that can be in T1). Each listed star with a DR4 identity keeps if its DR4 G is in T1's range,
+G_lo ≤ G ≤ G_hi (``G_T1``, the final cut's own quantity), and the bound above holds with DR4's parallax and error and a
+stated zero point ZP (DR4's is unknown before its paper: register C2), A₀^SFD the list's own (SFD at the star's
+position). A ZP of 0 keeps more stars than any negative one (DR3's mean was −0.017 mas): a superset.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -23,6 +29,7 @@ code                math        meaning
 ``a0_sfd``          A₀^SFD      SFD's whole column (recalibrated) in A₀ [mag]
 ``m_bright``        —           the bright-end M_G less SFD's bound [mag]
 ``M_DOMAIN``        M_domain    the cut [mag]
+``G_T1``            G_lo, G_hi  T1's G range (``amortized.domain.T1.g``), the DR4 pre-cut's
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together"; PLAN
@@ -37,6 +44,9 @@ A_G_MAX = 2.0           # the query's extinction allowance, and the cap on SFD's
 A_G_PER_A0 = 0.8        # the largest A_G/A₀ of T1's giants (MARCS: 0.62 at 3300 K, 0.82 at 5200 K)
 ZP_MEAN = -0.017        # mas, Lindegren et al. 2021's mean, where the per-star correction is undefined
 ZP_COLUMNS = ("phot_g_mean_mag", "nu_eff_used_in_astrometry", "pseudocolour", "ecl_lat", "astrometric_params_solved")
+
+
+G_T1 = (8.0, 13.0)      # T1's G range: amortized.domain.T1.g (a test keeps them equal; stars cannot import amortized)
 
 
 def zero_points_dr3(z: dict) -> np.ndarray:
@@ -75,3 +85,15 @@ def refine(z: dict, sfd) -> tuple[dict, dict]:
     summary = {"query": int(len(z["source_id"])), "kept": int(keep.sum()), "zero_point_median": float(np.median(zp)),
                "epoch_photometry_share": float(np.mean(np.char.lower(epoch) == "true"))}
     return out, summary
+
+
+def precut_dr4(sources: dict, a0_sfd, zero_point: float) -> tuple[np.ndarray, dict, np.ndarray]:
+    """The DR4 pre-cut (module docstring) on DR4's ``phot_g_mean_mag``, ``parallax``, ``parallax_error``: (kept mask,
+    counts of each reason, the bright-end M_G less SFD's bound)."""
+    if not np.isfinite(zero_point):
+        raise ValueError("precut_dr4 needs a stated zero point (register C2)")
+    G = np.asarray(sources["phot_g_mean_mag"], float)
+    in_g = (G >= G_T1[0]) & (G <= G_T1[1])
+    bright, m, _ = refine_mask(sources, a0_sfd, float(zero_point))
+    keep = in_g & bright
+    return keep, {"outside_g": int((~in_g).sum()), "too_faint": int((in_g & ~bright).sum()), "kept": int(keep.sum())}, m

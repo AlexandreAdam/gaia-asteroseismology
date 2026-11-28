@@ -16,6 +16,9 @@ Writers produce valid files only: each validates what it wrote and raises if not
 * :func:`write_exchange` writes a ``LightCurveSet`` as an exchange file (our simulator, M4);
   :func:`write_tables` writes arbitrary tables (messy test files, the example kit).
 * :func:`write_clean` writes what :func:`read_lightcurves` returned, with its clean-up record.
+* :func:`gather_stars` collects chosen stars of several clean files into one :class:`LightCurveFile` (a pilot's
+  stars, written with :func:`write_clean`): each row keeps its exchange row (``raw_row``); the files gathered from
+  are named in the header's ``source_file``.
 * :func:`write_truth`, :func:`write_estimates` take νmax and Δν in d⁻¹ and store µHz
   (design M3, D5); :func:`read_truth`, :func:`read_estimates` convert back,
 
@@ -321,6 +324,34 @@ def write_clean(path, lcf: LightCurveFile, *, producer: str, provenance: Mapping
                      "reason": lcf.cleaning.dropped_reason.astype(np.uint8)},
         "cleaning_sources": {"source_id": lcf.cleaning.emptied_source_id.astype(np.int64)},
     })
+
+
+def gather_stars(picks: Sequence[tuple]) -> LightCurveFile:
+    """Stars from several clean-layout files as one ``LightCurveFile``: ``picks`` is a sequence of (path, star indices
+    in that file). The files' release and photometric system must agree; the clean-up record keeps each row's
+    ``raw_row`` and names the files (``source_file``; ``source_sha256`` empty: there is no single source)."""
+    lcs, sources, raw, names, release = [], [], [], [], None
+    for path, indices in picks:
+        indices = [int(j) for j in indices]
+        if not indices:
+            continue
+        lcf = read_lightcurves(path)
+        rel = lcf.attrs.get("gaia_release")
+        rel = rel.decode() if isinstance(rel, bytes) else rel
+        if release is not None and rel != release:
+            raise ValueError(f"{path}: gaia_release {rel!r}, the others {release!r}")
+        release = rel
+        names.append(Path(path).name)
+        for j in indices:
+            lcs.append(lcf.lightcurves[j])
+            sources.append(lcf.sources[j])
+            raw.append(np.asarray(lcf.cleaning.raw_row)[lcf.lightcurves.rows(j)])
+    if not lcs:
+        raise ValueError("no star picked")
+    record = CleaningRecord(",".join(names), "", np.concatenate(raw).astype(np.int64), np.zeros(0, np.int64),
+                            np.zeros(0, np.uint8), np.zeros(0, np.int64))
+    attrs = {} if release is None else {"gaia_release": release}
+    return LightCurveFile(LightCurveSet.from_lightcurves(lcs), tuple(sources), record, attrs, {})
 
 
 # ---------------------------------------------------------------- truth and estimates

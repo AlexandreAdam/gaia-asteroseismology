@@ -394,15 +394,20 @@ def _checked_sources(product: bytes, asked) -> np.ndarray:
 
 def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1000, load=load_raw_epochs,
                      tries: int = 20, wait: float = 30.0, release: str = DR4_RELEASE,
-                     structure: str = DR4_STRUCTURE, fmt: str = "votable") -> list[Path]:
+                     structure: str = DR4_STRUCTURE, fmt: str = "votable", part: int = 0,
+                     parts: int = 1) -> list[Path]:
     """Every source's epoch photometry kept as served (module docstring): ``per_call`` sources a DataLink call
     (``load(ids)`` → the call's zip bytes), ``per_file`` sources a batch ``cache/batch_<k>.zip``; a batch already there
-    is skipped, an interrupted one fetched again. Returns the batches."""
+    is skipped, an interrupted one fetched again. With ``parts`` > 1, only the batches k ≡ ``part`` (mod ``parts``):
+    several processes share one fetch, each batch numbered as in a single one (the ids are sorted first). Returns
+    every batch's path, fetched by this process or not."""
     import json
     import zipfile
     from datetime import datetime, timezone
     if per_call > per_file:
         raise ValueError("per_call must not exceed per_file")
+    if not 0 <= part < parts:
+        raise ValueError(f"part {part} of {parts}: needs 0 ≤ part < parts")
     cache = Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
     ids = np.unique(np.asarray(ids, np.int64))
@@ -411,12 +416,12 @@ def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1
     for k, start in enumerate(range(0, len(ids), per_file)):
         path = cache / f"batch_{k:04d}.zip"
         files.append(path)
-        if path.exists():
+        if path.exists() or k % parts != part:
             continue
-        part = ids[start:start + per_file]
+        batch = ids[start:start + per_file]
         products, asked, found = [], [], []
-        for j in range(0, len(part), per_call):
-            chunk = part[j:j + per_call]
+        for j in range(0, len(batch), per_call):
+            chunk = batch[j:j + per_call]
             product = _call(load, chunk, tries, wait)
             found.append(_checked_sources(product, chunk))
             products.append(product)
@@ -425,7 +430,7 @@ def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1
         manifest = dict(release=release, structure=structure, format=fmt, retrieval_type="EPOCH_PHOTOMETRY",
                         valid_data=False, batch=k, fetched_utc=datetime.now(timezone.utc).isoformat(),
                         calls=[[int(i) for i in a] for a in asked],
-                        no_epochs=[int(i) for i in np.setdiff1d(part, with_rows)])
+                        no_epochs=[int(i) for i in np.setdiff1d(batch, with_rows)])
         tmp = path.with_name(path.name + ".part")
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as z:
             for j, product in enumerate(products):
@@ -433,7 +438,7 @@ def fetch_raw_epochs(ids, cache, per_call: int = DATALINK_MAX, per_file: int = 1
             z.writestr("manifest.json", json.dumps(manifest, indent=1))
         tmp.replace(path)
         done = min(start + per_file, len(ids))
-        print(f"batch {k}: {with_rows.size} of {len(part)} sources with epochs; {done} of {len(ids)} in "
+        print(f"batch {k}: {with_rows.size} of {len(batch)} sources with epochs; {done} of {len(ids)} in "
               f"{(time.time() - t0) / 60:.0f} min", flush=True)
     return files
 

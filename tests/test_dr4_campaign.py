@@ -1,0 +1,155 @@
+"""The DR4 campaign end to end on simulated DR4 (studies 82, 83; ``tasks.dr4_campaign``): the list's DR4 rows and the quiet
+stars as study 81 leaves them, the identities and the pre-cut (``dr4-list``), the epochs fetched in parts from a fake
+DataLink, then the campaign's stages as the cluster runs them (``run_index``), up to the pilot (fast) and through the
+stage and the merge (slow). Also: T1's G range kept equal in ``stars.star_list``; a fetch in parts writes the batches
+one fetch writes."""
+import importlib.util
+import json
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.observations import gaia_archive as archive
+
+STUDIES = Path(__file__).resolve().parents[1] / "studies"
+
+
+def study(name):
+    spec = importlib.util.spec_from_file_location(name.split("_")[0], STUDIES / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_pre_cut_uses_t1s_g_range():
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.stars.star_list import G_T1, precut_dr4
+    assert G_T1 == T1.g
+    src = {"phot_g_mean_mag": np.array([7.9, 8.5, 12.9, 13.1, 10.0]), "parallax": np.array([0.2, 0.2, 0.2, 0.2, 5.0]),
+           "parallax_error": np.full(5, 0.02)}
+    keep, reasons, _ = precut_dr4(src, np.zeros(5), 0.0)
+    assert keep.tolist() == [False, True, True, False, False]                 # the last: a dwarf at 200 pc
+    assert reasons == {"outside_g": 2, "too_faint": 1, "kept": 2}
+    with pytest.raises(ValueError, match="zero point"):
+        precut_dr4(src, np.zeros(5), float("nan"))
+
+
+def test_a_fetch_in_parts_writes_the_batches_one_fetch_writes(tmp_path, monkeypatch):
+    ids = np.arange(1, 11, dtype=np.int64) * archive.LEVEL3
+
+    def load(q):
+        return f"product of {list(map(int, q))}".encode()
+
+    monkeypatch.setattr(archive, "_checked_sources", lambda product, asked: asked)    # no tables in this fake
+    one = archive.fetch_raw_epochs(ids, tmp_path / "one", per_call=2, per_file=3, load=load, wait=0)
+    for part in range(2):
+        archive.fetch_raw_epochs(ids, tmp_path / "two", per_call=2, per_file=3, load=load, wait=0, part=part, parts=2)
+    assert [p.name for p in one] == [f"batch_{k:04d}.zip" for k in range(4)]
+    for p in one:
+        with zipfile.ZipFile(p) as a, zipfile.ZipFile(tmp_path / "two" / p.name) as b:
+            assert a.namelist() == b.namelist()
+            assert [a.read(n) for n in a.namelist() if n != "manifest.json"] == \
+                [b.read(n) for n in b.namelist() if n != "manifest.json"]
+    with pytest.raises(ValueError, match="part"):
+        archive.fetch_raw_epochs(ids, tmp_path / "x", part=2, parts=2)
+
+
+@pytest.fixture(scope="module")
+def project(tmp_path_factory):
+    """A project folder as on ceph after study 81: the list (DR3), its DR4 rows, the quiet stars, the scan law; and the
+    epochs' fake DataLink."""
+    from astropy.table import Table, vstack
+    from test_quiet_epochs_run import simulated_quiet_survey
+
+    from gaia_asteroseismology.amortized.stream import challenge_config, stream_rng
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import (
+        commanded_scan_law_columns,
+        dr4_epoch_columns,
+        gaia_source_columns,
+    )
+    from gaia_asteroseismology.simulation.epoch_library import build_epoch_library
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    from gaia_asteroseismology.validation.self_challenge import draw_challenge
+    root = tmp_path_factory.mktemp("project")
+    lib = build_epoch_library(200, np.random.default_rng(0), split_seed=2026)
+    ch = draw_challenge(challenge_config(12, library=lib, split="validation", prior=TemplatePrior(shape_range=(0.0, 0.0))),
+                        stream_rng(1, "validation", 0))
+    giants = Table({k: np.asarray(v) for k, v in dr4_epoch_columns({k: np.asarray(v) for k, v in ch.rows.items()},
+                                                                   np.random.default_rng(1)).items()})
+    gaia = {k: np.asarray(v) for k, v in gaia_source_columns(ch.sources).items()}
+    n = gaia["source_id"].size
+    gaia.update(parallax=np.full(n, 0.2), parallax_error=np.full(n, 0.02), l=np.zeros(n), b=np.zeros(n))
+    gaia["parallax"][0] = 20.0                                   # a dwarf the pre-cut drops
+    rows = {**gaia, "dr3_source_id": gaia["source_id"].copy(), "probable_match": np.ones(n, bool),
+            "angular_distance": np.ones(n), "magnitude_difference": np.zeros(n)}
+    (root / "december-list-refine-v0" / "summary").mkdir(parents=True)
+    np.savez(root / "december-list-refine-v0" / "summary" / "list.npz", source_id=gaia["source_id"], a0_sfd=np.zeros(n))
+    tables = root / "data" / "dr4_tables"
+    tables.mkdir(parents=True)
+    np.savez(tables / "list_rows.npz", **rows)
+    quiet_arrays, quiet_table, quiet = simulated_quiet_survey(400, np.random.default_rng(3))
+    np.savez(tables / "quiet_sources.npz", **quiet)
+    nsl = NominalScanningLaw()
+    ScanLaw.from_table(commanded_scan_law_columns(nsl, nsl.t), every=1, release="simulated").write(tables / "scan_law.npz")
+    table = vstack([giants, quiet_table])
+    from test_quiet_epochs_run import zipped
+    return {"root": root, "load": lambda q: zipped(table[np.isin(table["source_id"], q)]), "giants": gaia}
+
+
+def run_campaign(project, monkeypatch, through: str):
+    from gaia_asteroseismology.tasks.runner import run_index
+    root = project["root"]
+    s82, s83 = study("82_dr4_list"), study("83_dr4_campaign")
+    monkeypatch.setattr(s82.support, "ROOT", root)
+    run_index(s82.run(local=True), "list", 0, root / s82.NAME)
+    for kind, parts in (("quiet", 2), ("list", 1)):
+        for part in range(parts):
+            s82.fetch_epochs(kind, part, parts, load=project["load"], wait=0)
+    campaign = s83.run(local=True, root=str(root))
+    assert [s.name for s in campaign.stages] == ["clean-list", "clean-quiet", "quiet", "instrument", "pilot", "stars",
+                                                 "merge"]
+    for stage in campaign.stages:
+        if stage.name == "instrument":
+            stage.config.update(min_stars=5, iterations=2, no_scale_check=True)   # 400 quiet stars, not 3 × 10⁵
+        for i in range(stage.count):
+            run_index(campaign, stage.name, i, root / s83.NAME)
+        if stage.name == through:
+            break
+    return root / s83.NAME, s82, s83
+
+
+def test_the_campaign_reaches_the_pilot(project, monkeypatch):
+    out, s82, s83 = run_campaign(project, monkeypatch, through="pilot")
+    root = project["root"]
+    summary = json.loads((root / s82.NAME / "list" / "summary.json").read_text())
+    assert summary["identified"] == 12 and summary["precut"]["too_faint"] == 1
+    assert s83.batch_counts(root) == {"list": 1, "quiet": 1}                  # sized from the ids, not the estimates
+    assert (out / "clean-list" / "clean_0000.h5").exists() and (out / "instrument" / "instrument.npz").exists()
+    pilot = json.loads((out / "pilot" / "summary.json").read_text())
+    assert pilot["pilot"] >= 1 and pilot["stars"] == summary["precut"]["kept"]
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    lcf = read_lightcurves(out / "pilot" / "pilot.h5")
+    with np.load(out / "pilot" / "pilot.npz") as f:
+        assert lcf.lightcurves.source_id.tolist() == f["source_id"].tolist()
+    assert lcf.attrs["gaia_release"] == "DR4" and lcf.lightcurves.has_scan_angle
+
+
+@pytest.mark.slow
+def test_the_campaign_runs_the_pilots_stage(project, monkeypatch):
+    out, _, _ = run_campaign(project, monkeypatch, through="merge")
+    assert (out / "merge" / "stars.h5").exists()
+
+
+def test_the_cluster_runs_plan_within_the_limits():
+    s82, s83 = study("82_dr4_list"), study("83_dr4_campaign")
+    campaign = s83.run(counts={"list": 1000, "quiet": 300})
+    assert len(campaign.stages) <= 50 and sum(s.count for s in campaign.stages) <= 500
+    for s in campaign.stages:
+        if s.name != "stars":
+            assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    assert s83.run().stage("clean-list").config["n_batches"] == s83.ESTIMATES["list"] // s83.PER_FILE
+    assert s82.run().stage("list").config["zero_point"] == s83.ZERO_POINT
