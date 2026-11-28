@@ -58,6 +58,10 @@ encoder's inputs need it.
 **Sources.** ``sources_from_gaia`` takes gaia_source's (and the astrophysical parameters') columns to the /sources
 table: position, mean G, BP − RP, parallax, and, where given, L and T_eff with their errors.
 
+**A raw batch to a clean file.** ``clean_file_from_batch`` chains the above for one batch of
+``gaia_archive.fetch_raw_epochs`` (task ``epochs-to-clean``): the batch's columns, its rows, the listed stars, ψ, an
+exchange file (node-local, validated), the clean-up, a clean file with all three bands and the batch's provenance.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -274,3 +278,44 @@ def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "D
              "time_reference_jd": fs.TIME_REFERENCE_JD, "producer": f"{PRODUCER} (Gaia {release})",
              "layout": "exchange"}
     return write_tables(path, attrs, {"/sources": dict(sources), "/lightcurves": dict(rows)})
+
+
+def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str = "DR4") -> dict:
+    """One raw batch (``gaia_archive.fetch_raw_epochs``) as a clean light-curve file ``out``: the batch's stars that
+    are in ``sources`` (gaia_source's columns, e.g. the star list; a star asked for but not in it is left out), all
+    three bands, ψ joined from ``scan_law`` (``attach_scan_angles``), written as an exchange file in a node-local
+    temporary directory, read back (validated and cleaned: ``hdf5_files.read_lightcurves``) and written in the clean
+    layout under a temporary name, then renamed. The header records the batch (name, sha256) and the scan law's
+    metadata. A batch with no listed star that has epochs writes no file (``clean_file`` None). No cut: T1's domain needs the encoder's ŝ_G, which needs the fitted instrument (``amortized.domain``).
+    Returns the counts."""
+    import tempfile
+
+    from .gaia_archive import batch_manifest, read_epoch_batch
+    from .hdf5_files import read_lightcurves, sha256, write_clean
+    batch, out = Path(batch), Path(out)
+    manifest = batch_manifest(batch)
+    asked = np.asarray([i for call in manifest["calls"] for i in call], np.int64)
+    sid = np.asarray(sources["source_id"], np.int64)
+    keep = np.isin(sid, asked)
+    src = sources_from_gaia({k: np.asarray(v)[keep] for k, v in sources.items()})
+    counts = {"batch": batch.name, "asked": int(asked.size), "listed": int(keep.sum()),
+              "no_epochs": len(manifest["no_epochs"])}
+    cols = read_epoch_batch(batch)
+    rows = epoch_rows(cols, release) if cols else {"source_id": np.zeros(0, np.int64)}
+    listed = np.isin(rows["source_id"], src["source_id"])
+    if not listed.any():                                       # no listed star with epochs: no file (it would be empty)
+        return {**counts, "stars": 0, "clean_file": None}
+    rows = attach_scan_angles({k: v[listed] for k, v in rows.items()}, src, scan_law)
+    with tempfile.TemporaryDirectory() as tmp:                 # node-local: never ceph for the intermediate
+        lcf = read_lightcurves(write_exchange_file(Path(tmp) / "exchange.h5", src, rows, release))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(out.stem + ".part.h5")
+    write_clean(part, lcf, producer=f"{PRODUCER} (Gaia {release}, raw batch)",
+                provenance={"raw_batch": batch.name, "raw_batch_sha256": sha256(batch),
+                            "scan_law": repr(sorted(getattr(scan_law, "meta", {}).items()))})
+    part.replace(out)
+    band = lcf.lightcurves.band
+    return {**counts, "stars": len(lcf.lightcurves), "clean_file": out.name,
+            "emptied": int(lcf.cleaning.emptied_source_id.size), "rows_dropped": int(lcf.cleaning.dropped_row.size),
+            **{f"rows_{b}": int(np.sum(band == fs.BAND_CODES[b])) for b in BANDS}}
+

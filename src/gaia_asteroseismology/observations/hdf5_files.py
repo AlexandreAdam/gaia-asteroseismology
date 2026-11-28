@@ -299,9 +299,10 @@ def write_exchange(path, lightcurves: LightCurveSet, sources: Sequence[Source], 
                                                                       "sources/dec": "deg"})
 
 
-def write_clean(path, lcf: LightCurveFile, *, producer: str) -> Path:
+def write_clean(path, lcf: LightCurveFile, *, producer: str, provenance: Mapping[str, str] | None = None) -> Path:
     """Write a clean-layout file from what :func:`read_lightcurves` returned (all its stars); the source file's
-    ``gaia_release`` is kept, so that the pipeline's guard against the neutral instrument still sees real epochs."""
+    ``gaia_release`` is kept, so that the pipeline's guard against the neutral instrument still sees real epochs.
+    ``provenance``: further header attributes (text), e.g. the raw batch a file came from."""
     src, rows = _lightcurve_tables(lcf.lightcurves, lcf.sources)
     rows.update(lcf.extra_columns)
     rows["raw_row"] = lcf.cleaning.raw_row
@@ -310,6 +311,10 @@ def write_clean(path, lcf: LightCurveFile, *, producer: str) -> Path:
     if "gaia_release" in lcf.attrs:                 # real epochs stay marked as real (design/dr4_assumptions.md F1)
         release = lcf.attrs["gaia_release"]
         attrs["gaia_release"] = release.decode() if isinstance(release, bytes) else str(release)
+    for k, v in (provenance or {}).items():
+        if k in attrs:
+            raise ValueError(f"provenance may not override the header's {k!r}")
+        attrs[k] = str(v)
     return write_tables(path, attrs, {
         "sources": src, "lightcurves": rows,
         "cleaning": {"row": lcf.cleaning.dropped_row,

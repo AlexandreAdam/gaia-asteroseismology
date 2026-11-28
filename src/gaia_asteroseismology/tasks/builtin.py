@@ -21,6 +21,8 @@
 * ``lsp-injection``, ``lsp-injection-summary`` (``lsp_injection``): Kepler, richer and OGLE stars with LSPs at DR4's
   epochs, the template fitted with and without the LSP (study 78).
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
+* ``epochs-to-clean`` (``epoch_files``): DR4's raw epoch batches into the stage's clean files, all three bands
+  (T1.14a).
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16).
 * ``rehearsal-survey``, ``population-fit`` (``rehearsal``): the full rehearsal's survey and population fit (study 66).
 * ``star-stage``, ``star-merge`` (``star_stage``): T1's per-star stage, a shard of stars to their stored likelihoods
@@ -90,6 +92,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     detected_weights,
     diagnostics,
     dust_prior,
+    epoch_files,
     evaluator_benchmark,
     gold_reference,
     grid_refinement,
