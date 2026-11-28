@@ -1,9 +1,8 @@
 """The LSP and ν_max, tested by injection: when does the template take a long secondary period for the star's
 oscillation, and what flags it (study 78; lab notebook A61; PLAN T1.13, T1.6L (f)).
 
-* ``lsp-injection --mocks-file F``: index i of N takes every N-th mock of the list below (one compilation per sky
-  position, arm and model on a task) and fits each by maximum likelihood (``TemplateFit.fit_light_curve``, every
-  start's optimum kept) with two models: ``template``, the adopted template (c = 1, s = 1; ν_c, Γ, A and a jitter free),
+* ``lsp-injection --mocks-file F``: index i of N takes every N-th mock of the list below and fits each by maximum likelihood (``validation.misspecification.LightCurveFit``:
+  numpy, nothing compiled; every start's optimum kept) with two models: ``template``, the adopted template (c = 1, s = 1; ν_c, Γ, A and a jitter free),
   and ``lsp``, the same plus T1.13's LSP term (an SHO of rms σ_L, natural frequency f_L and quality Q_L over the
   model's prior: 300–2000 d, Q 1–30). The starts: the same grid of ν_c for every star (0.05–5 µHz), times three LSP
   periods for ``lsp``. Every start's optimum is stored, so that flags can be built and calibrated after the run.
@@ -105,8 +104,9 @@ def make_mock(inp: dict, kind: int, star: int, set_name: str, sigma: float, r: i
 
 
 def model_fit(t, model: str):
+    """The fit of ``model`` on epochs t (``LightCurveFit``: numpy, nothing compiled; the errors given per call)."""
     from ..validation import misspecification as ms
-    return ms.TemplateFit(t, np.ones(t.size), free=LSP_FREE if model == "lsp" else TEMPLATE_FREE, lsp=model == "lsp")
+    return ms.LightCurveFit(t, free=LSP_FREE if model == "lsp" else TEMPLATE_FREE, lsp=model == "lsp")
 
 
 def model_hold(model: str) -> dict:
@@ -136,7 +136,7 @@ def starts_and_bounds(model: str, y, sig, n_starts: int):
 
 @task("lsp-injection")
 def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge,lmc",
-                  sigmas: str = "0.001,0.004,0.016", realizations: int = 5, n_starts: int = 6, seed: int = 78,
+                  sigmas: str = "0.001,0.004,0.016", realizations: int = 5, n_starts: int = 12, seed: int = 78,
                   limit: int = 0):
     """This index's share of the mocks (module docstring); ``limit`` > 0 fits only the first ``limit`` (tests)."""
     if not mocks_file:
@@ -157,13 +157,19 @@ def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge
         row = {"kind": k, "star": star, "set": set_name, "sigma": sigma, "realization": r,
                "epochs": int(np.sum(sig < MASKED / 10)), "truth_nu": truth[0], "truth_fl": truth[1],
                "truth_sl": truth[2], "truth_ql": truth[3], "truth_ratio": truth[4]}
+        found = {}
         for m in MODELS:
             key = (set_name, k == 0, k == 2, m)
             if key not in fits:
                 fits[key] = model_fit(t, m)
             starts, bounds = starts_and_bounds(m, y, sig, n_starts)
+            q = found.get("template")
+            if m == "lsp" and q is not None and np.all(np.isfinite(q)):     # also from the template's optimum with a
+                starts = starts + [list(q) + [-3.9, np.log10(1 / period), np.log10(5.0)]   # faint LSP: never worse
+                                   for period in LSP_STARTS]
             res = fits[key].fit_light_curve(y, model_hold(m), starts, bounds, sigma=sig, keep_all=True)
             p = res["p"]
+            found[m] = p
             row.update({f"{m}_lognu": float(p[0]), f"{m}_nll": res["nll"], f"{m}_err": float(np.sqrt(res["cov"][0, 0]))
                         if np.isfinite(res["cov"][0, 0]) and res["cov"][0, 0] > 0 else np.nan,
                         f"{m}_starts_ok": res["starts_ok"]})

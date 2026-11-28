@@ -33,7 +33,9 @@ maximum-likelihood parameters with the mean profiled out,
 
 from several starts (L-BFGS-B, JAX gradients), the best kept, with the inverse Hessian of −log L there as the
 parameters' covariance. The epoch errors may be given per call (``sigma``), so that one compilation serves every noise
-level and every mask (an epoch with a huge error carries no information).
+level and every mask (an epoch with a huge error carries no information). ``LightCurveFit`` is the same fit without JAX
+(numpy covariances, finite-difference gradients and Hessian): nothing to compile, for CPUs whose JAX compilation is slow
+(studies 77 and 78 on the cluster).
 
 Symbols
 -------
@@ -235,3 +237,110 @@ class TemplateFit:
     def fisher(self, p, hold: dict) -> np.ndarray:
         """F_ij = ½ tr(K⁻¹ ∂_i K K⁻¹ ∂_j K) in the fitted parameters at p (compiled once per instance)."""
         return np.asarray(self._fisher(jnp.asarray(p, float), self.vector(hold)))
+
+
+@dataclass
+class LightCurveFit:
+    """``TemplateFit.fit_light_curve`` without JAX: the same model, likelihood and result, the covariance in numpy
+    (celerite2's SHO terms of the template's modes, dense on the epochs), the gradient and the Hessian by finite
+    differences. Nothing is compiled, so it costs the same on any CPU (on the cluster's CPU nodes a single JAX compilation
+    of ``TemplateFit``'s likelihood took 6–12 minutes, 2026-11-27: study 77's tasks timed out compiling). For the few
+    hundred epochs of a Gaia star a covariance takes ~0.5 ms. Parameters as ``TemplateFit``'s (``free``, held at
+    ``hold``); the error scale is held at 1."""
+
+    t: np.ndarray
+    free: tuple = PARAMETERS
+    lsp: bool = False
+
+    def __post_init__(self):
+        self.names = PARAMETERS + NOISE + (LSP if self.lsp else ())
+        unknown = [n for n in self.free if n not in self.names]
+        if unknown:
+            raise ValueError(f"unknown parameters {unknown}")
+        self.t = np.asarray(self.t, float)
+        self._tau = np.abs(self.t[:, None] - self.t[None, :])
+        self._idx = np.array([self.names.index(n) for n in self.free], int)
+
+    def vector(self, hold: dict) -> np.ndarray:
+        defaults = {"error_scale": 1.0, "jitter": 0.0}
+        return np.array([float(hold.get(n, defaults.get(n, np.nan))) for n in self.names])
+
+    def covariance(self, p, h: np.ndarray, sigma) -> np.ndarray:
+        """K at the fitted values p, the others from the vector h; raises ValueError outside the model."""
+        from ..stars.solar_like import nested_template_modes
+        from ..stars.star_model import SHOMode, kernel_from_modes
+        v = h.copy()
+        v[self._idx] = p
+        nu_c, gamma, s, c, a = theta_of(v[:5])
+        sig, nu0, q = nested_template_modes(nu_c, gamma, a, s, c)
+        modes = [SHOMode(si, 1.0 / f, qq) for si, f, qq in zip(sig, nu0, q, strict=True) if si > 0]
+        if self.lsp:
+            modes.append(SHOMode(10 ** v[7], 1.0 / 10 ** v[8], 10 ** v[9]))
+        K = kernel_from_modes(modes).get_value(self._tau) if modes else np.zeros_like(self._tau)
+        return K + np.diag(v[5] ** 2 * np.asarray(sigma) ** 2 + v[6] ** 2)
+
+    def neg_log_likelihood(self, p, h, y, sigma) -> float:
+        """−log L of y, the mean profiled out (module docstring); 1e10 outside the model (a wall)."""
+        try:
+            L = np.linalg.cholesky(self.covariance(np.asarray(p, float), h, sigma))
+        except (ValueError, np.linalg.LinAlgError):
+            return 1e10
+        a = np.linalg.solve(L, y)
+        b = np.linalg.solve(L, np.ones_like(y))
+        r = a - (b @ a) / (b @ b) * b
+        v = 0.5 * r @ r + np.sum(np.log(np.diag(L))) + 0.5 * y.size * np.log(2 * np.pi)
+        return float(v) if np.isfinite(v) else 1e10
+
+    def _hessian(self, p, h, y, sigma, step: float = 1e-4) -> np.ndarray:
+        n = p.size
+        H = np.empty((n, n))
+        f0 = self.neg_log_likelihood(p, h, y, sigma)
+        for i in range(n):
+            for j in range(i, n):
+                if i == j:
+                    e = np.zeros(n)
+                    e[i] = step
+                    H[i, i] = (self.neg_log_likelihood(p + e, h, y, sigma) - 2 * f0
+                               + self.neg_log_likelihood(p - e, h, y, sigma)) / step**2
+                else:
+                    ei, ej = np.zeros(n), np.zeros(n)
+                    ei[i], ej[j] = step, step
+                    H[i, j] = H[j, i] = (self.neg_log_likelihood(p + ei + ej, h, y, sigma)
+                                         - self.neg_log_likelihood(p + ei - ej, h, y, sigma)
+                                         - self.neg_log_likelihood(p - ei + ej, h, y, sigma)
+                                         + self.neg_log_likelihood(p - ei - ej, h, y, sigma)) / (4 * step**2)
+        return H
+
+    def fit_light_curve(self, y, hold: dict, starts, bounds=None, sigma=None, tol=1e-10, keep_all: bool = False) -> dict:
+        """As ``TemplateFit.fit_light_curve`` (the same result's keys)."""
+        from scipy.optimize import minimize
+        y = np.asarray(y, float)
+        sig = np.ones(y.size) if sigma is None else np.asarray(sigma, float)
+        h = self.vector(hold)
+        best, ok, every = None, 0, []
+        for p0 in starts:
+            res = minimize(self.neg_log_likelihood, np.asarray(p0, float), args=(h, y, sig), method="L-BFGS-B",
+                           bounds=bounds, options={"ftol": tol, "gtol": 1e-7, "maxiter": 2000, "eps": 1e-7})
+            if res.fun < 1e9:
+                ok += 1
+                every.append((np.asarray(res.x), float(res.fun)))
+                if best is None or res.fun < best.fun:
+                    best = res
+        n = len(self.free)
+        if best is None:
+            return {"p": np.full(n, np.nan), "nll": np.inf, "cov": np.full((n, n), np.nan), "mean": np.nan,
+                    "converged": False, "starts_ok": 0, **({"all": []} if keep_all else {})}
+        p = np.asarray(best.x)
+        H = self._hessian(p, h, y, sig)
+        try:
+            cov = np.linalg.inv(H) if np.all(np.isfinite(H)) else np.full(H.shape, np.nan)
+        except np.linalg.LinAlgError:
+            cov = np.full(H.shape, np.nan)
+        L = np.linalg.cholesky(self.covariance(p, h, sig))
+        a = np.linalg.solve(L, y)
+        b = np.linalg.solve(L, np.ones(y.size))
+        out = {"p": p, "nll": float(best.fun), "cov": cov, "mean": float((b @ a) / (b @ b)),
+               "converged": bool(best.success), "starts_ok": ok}
+        if keep_all:
+            out["all"] = every
+        return out

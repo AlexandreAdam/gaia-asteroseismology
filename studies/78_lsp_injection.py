@@ -27,17 +27,17 @@ to 1–30). So the LSPs' periods follow the oscillation's (some fall below the m
 (f)'s question, measured here) and their amplitudes span OGLE's ratios.
 
 **The fits**: each mock with the adopted template (c = 1, s = 1) without an LSP, and with T1.13's LSP term, by maximum
-likelihood from a grid of six ν_c starts (times three LSP periods), every start's optimum stored; the epoch errors 1, 4
+likelihood from a grid of twelve ν_c starts (times three LSP periods), every start's optimum stored; the epoch errors 1, 4
 and 16 × 10⁻³, five realizations.
 
 **The cluster run** (``run()``; CPU, 1 core each):
 
-  fits     ``lsp-injection``: 250 tasks, every 250th mock each (~160 mocks, 24 starts each); 1 CPU, 4 GB, 2 h (timed
-           on the laptop: ``--time``).
+  fits     ``lsp-injection``: 125 tasks, every 125th mock each (~320 mocks; the template from 12 starts, with the LSP
+           from 36; the numpy fit, nothing compiled); 1 CPU, 4 GB, 4 h (11 s a mock on the laptop, ~1 h a task).
   summary  ``lsp-injection-summary``: the shards into results.npz. 1 CPU, 8 GB, 20 min.
 
 The input file (``--build-input``: data/lsp_injection/mocks.npz, a few MB) is copied by hand to
-``<results>/gaia-seismo/lsp-injection-v0/input/mocks.npz``. On ceph: 250 shard files and one summary, ~100 MB.
+``<results>/gaia-seismo/lsp-injection-v0/input/mocks.npz``. On ceph: 125 shard files and one summary, ~100 MB.
 
 Usage:
 
@@ -67,9 +67,10 @@ MICROHERTZ_PER_DAY = 1e6 / 86400.0
 DONORS = 5                            # = realizations
 I_TO_G = 1.0 / 0.8                    # the simulator's band ratio (waveforms.PULSATION_BAND_RATIO): RP/G = 0.8, I as RP
 OGLE_NEAREST = 2.0                    # d
-N_TASKS = 250
-CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"}
-FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "02:00:00", "environment": CPU_ENV}
+N_TASKS = 125
+CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
+           "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}      # one core: numpy's BLAS too
+FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "04:00:00", "environment": CPU_ENV}
 SUMMARY_CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
 
 

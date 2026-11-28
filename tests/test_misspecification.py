@@ -1,7 +1,7 @@
 """``validation.misspecification``: the KL is zero for the right model and positive otherwise; the pseudo-truth of a
 correctly specified fit is the truth; the KL's Hessian there is the Fisher matrix; fitting a missing jitter lowers the
 KL (these four slow: JAX compiles each); a light curve's maximum-likelihood fit recovers the truth, its mean profiled,
-and an epoch with a huge error counts as dropped (slow); and, fast, a sum of SHO terms reproduces the template's own covariance and
+and an epoch with a huge error counts as dropped, and the numpy fit matches the JAX one (slow); and, fast, a sum of SHO terms reproduces the template's own covariance and
 every parameter can be freed."""
 import numpy as np
 import pytest
@@ -115,3 +115,20 @@ def test_an_epoch_with_a_huge_error_is_as_if_dropped():
     b = ms.TemplateFit(T_DENSE[keep], SIG_DENSE[keep], free=("log_nu_c", "log_amplitude")).fit_light_curve(
         y[keep], HOLD, starts, bounds)
     assert np.allclose(a["p"], b["p"], atol=1e-5)
+
+
+@pytest.mark.slow
+def test_the_numpy_fit_matches_the_jax_fit():
+    """``LightCurveFit`` (numpy, nothing compiled; studies 77 and 78 on the cluster) lands where ``TemplateFit`` does from
+    the same start, with the same −log L and errors, and walls off the model's outside instead of failing."""
+    y = _draw()
+    free = ("log_nu_c", "log_linewidth", "log_amplitude", "jitter")
+    starts = [[X[0] + 0.05, X[1], X[4] - 0.1, 1e-4]]
+    bounds = [(X[0] - 1, X[0] + 1), (X[1] - 3, X[1] + 1), (-5, 0), (0, 0.05)]
+    a = ms.TemplateFit(T_DENSE, SIG_DENSE, free=free).fit_light_curve(y, HOLD, starts, bounds)
+    b = ms.LightCurveFit(T_DENSE, free=free).fit_light_curve(y, HOLD, starts, bounds, sigma=SIG_DENSE)
+    assert np.allclose(a["p"][:3], b["p"][:3], atol=2e-3) and abs(a["nll"] - b["nll"]) < 1e-3
+    assert np.sqrt(b["cov"][0, 0]) == pytest.approx(np.sqrt(a["cov"][0, 0]), rel=0.05)
+    fit = ms.LightCurveFit(T_DENSE, free=("log_nu_c",))
+    h = fit.vector({**HOLD, "log_dnu_factor": 0.9})                     # a side mode below zero frequency
+    assert fit.neg_log_likelihood(np.array([np.log10(0.002)]), h, y, SIG_DENSE) == 1e10

@@ -1,10 +1,11 @@
 """The template as a measuring stick, tested by injection: light curves of real and richer stars at DR4's epochs,
 fitted with one mode and with the template (study 77; lab notebook A60; the paper's section on the template).
 
-* ``template-injection --mocks-file F``: index i of N takes every N-th mock of the list below (one compilation per sky
-  position, arm and model on a task, reused for every star and noise level) and fits each with three models by maximum
-  likelihood (``validation.misspecification.TemplateFit.fit_light_curve``: the mean profiled out, the jitter free,
-  from the same grid of ``n_starts`` starts in ν_c for every model and star, never the catalogue's ν_max). Writes
+* ``template-injection --mocks-file F``: index i of N takes every N-th mock of the list below and fits each with three models by maximum
+  likelihood (``validation.misspecification.LightCurveFit``: the mean profiled out, the jitter free, from the same grid
+  of ``n_starts`` starts in ν_c for every model and star, never the catalogue's ν_max; numpy, nothing compiled: JAX's
+  compilation took 6–12 minutes on the cluster's CPU nodes, so v0's tasks timed out compiling). The likelihood is
+  multimodal in the alias forest (A62), so the starts are dense: 24 by default. Writes
   ``rows_<i>.npz``, one row per mock.
 
   The mocks (``F``, built on the laptop by study 77 and copied to the run's ``input/``), for each star, sky position
@@ -19,7 +20,8 @@ fitted with one mode and with the template (study 77; lab notebook A60; the pape
     template fit's Q.
 
   The models: ``one``, the single mode (s = 0); ``template``, the adopted template (c = 1, s = 1); ``free``, the
-  template with s and c free; each with ν_c, the linewidth Γ, the rms A and a jitter free.
+  template with s and c free, also started from the two others' optima (it contains them, so it is never worse); each
+  with ν_c, the linewidth Γ, the rms A and a jitter free.
 * ``template-injection-summary --from-stage S --from-count N``: the shards into one ``results.npz``.
 
 Symbols
@@ -87,12 +89,12 @@ def terms_of(inp: dict, kind: str, star: int) -> np.ndarray:
 
 
 def model_fit(t, model: str):
-    """The TemplateFit of ``model`` on epochs t (unit errors: the errors are given per call)."""
+    """The fit of ``model`` on epochs t (``LightCurveFit``: numpy, nothing compiled; the errors given per call)."""
     from ..validation import misspecification as ms
     free = ("log_nu_c", "log_linewidth", "log_amplitude", "jitter")
     if model == "free":
         free = ("log_nu_c", "log_linewidth", "shape", "log_dnu_factor", "log_amplitude", "jitter")
-    return ms.TemplateFit(t, np.ones(t.size), free=free)
+    return ms.LightCurveFit(t, free=free)
 
 
 def model_hold(model: str) -> dict:
@@ -138,7 +140,7 @@ def make_mock(inp: dict, kind: str, star: int, set_name: str, sigma: float, seed
 
 @task("template-injection")
 def template_injection(ctx, mocks_file: str = "", sigmas: str = "0.001,0.004,0.016", realizations: int = 5,
-                       n_starts: int = 8, seed: int = 77, limit: int = 0):
+                       n_starts: int = 24, seed: int = 77, limit: int = 0):
     """This index's share of the mocks (module docstring); ``limit`` > 0 fits only the first ``limit`` (tests)."""
     if not mocks_file:
         raise ValueError("template-injection needs --mocks-file")
@@ -157,12 +159,19 @@ def template_injection(ctx, mocks_file: str = "", sigmas: str = "0.001,0.004,0.0
         row = {"kind": k, "star": star, "kic": int(inp["kic"][star]), "set": j, "sigma": sigma, "realization": r,
                "epochs": int(np.sum(sig < MASKED / 10)), "numax_yu": float(inp["numax_yu"][star]),
                "truth_nu": truth_nu}
+        found = {}
         for m in MODELS:
             key = (set_name, kind == "kepler", m)
             if key not in fits:
                 fits[key] = model_fit(t, m)
             starts, bounds = starts_and_bounds(m, y, sig, n_starts)
+            if m == "free":         # also from the nested models' optima (s = 0 and s = 1 at c = 1), so that the model
+                for sub, shape in (("one", 0.0), ("template", 1.0)):    # containing them is never worse than they
+                    q = found.get(sub)
+                    if q is not None and np.all(np.isfinite(q)):
+                        starts = starts + [[q[0], q[1], shape, 0.0, q[2], q[3]]]
             res = fits[key].fit_light_curve(y, model_hold(m), starts, bounds, sigma=sig)
+            found[m] = res["p"]
             p = res["p"]
             row.update({f"{m}_lognu": float(p[0]), f"{m}_err": float(np.sqrt(res["cov"][0, 0]))
                         if np.isfinite(res["cov"][0, 0]) and res["cov"][0, 0] > 0 else np.nan,
