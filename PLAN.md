@@ -882,8 +882,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       three bands, the rejected rows) in one file a batch with a manifest; `read_epoch_batch` gives the reader's input.
       **Raw batches to clean files built 2026-11-27**: task `epochs-to-clean` (one array task per batch;
       `gaia_epochs.clean_file_from_batch`): the listed stars, all three bands, ψ, cleaned, with the batch's provenance;
-      no cut (T1's ŝ_G needs the fitted instrument: the cut is applied where the tokens are built). Next (D2):
-      `star-stage` over a set of clean files.
+      no cut (T1's ŝ_G needs the fitted instrument: the cut is applied where the tokens are built).
+      **`star-stage` over the set of clean files built 2026-11-27** (`--splits S`: task i takes split i mod S of
+      `clean_<⌊i/S⌋>.h5`; a batch without a clean file gives empty tasks; `star-merge` skips their shards). Audit D2's
+      chain is complete from the archive to the stage on simulated DR4; what remains of T1.14a is the star list's
+      selection on DR4 values (D6) and the studies calling the package.
     - [ ] **T1.14b The per-star stage** (`star-grid` or its successor): a task from a DR4 exchange file (a shard of stars)
       through the instrument model (fitted, never neutral on real data: the guard of F1) to each star's stored likelihood
       for the population fit, with the per-round log, the time budget and a checkpoint per star. **The computation inside
@@ -1700,6 +1703,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-27 | T1.14a (audit D2, first piece): the archive client moved from `studies/gaia_archive.py` to `observations/gaia_archive.py`, unchanged but for its docstring's Symbols and Reference and one `zip(strict=True)`; studies 41, 50, 51, 60, 64, the tests and register rows A6, A7, D3, D4 updated. Decided: every band kept, in the raw batches and the clean files | this commit |
 | 2026-11-27 | T1.14a (audit D2): the archive client's DR4 path: `fetch_raw_epochs` saves each DataLink call's zip as served (every column, G, BP, RP, the rejected rows: `valid_data=False`) in `batch_<k>.zip` with a manifest (the calls' sources, the stars with no epochs), checked before writing (one row per transit, no unasked source) and written atomically; `read_epoch_batch` gives the reader's input; `load_raw_epochs` the single call; the DR3 fetch writes atomically too; offline tests on simulated DR4 stars (`tests/test_gaia_archive.py`); register A6, A7 | this commit |
 | 2026-11-27 | T1.14a (audit D2): task `epochs-to-clean`, one raw batch to one clean file (`gaia_epochs.clean_file_from_batch`): the batch's stars in the list, G, BP and RP, ψ from the commanded scan law, an exchange file in the node's temporary directory, validated and cleaned, written atomically with the batch's name and sha256 (`write_clean(provenance=)`); a batch with no listed epochs gives its summary alone; done when its summary exists; no cut (ŝ_G needs the instrument). End-to-end test on simulated DR4 stars (`tests/test_epoch_files_run.py`) | this commit |
+| 2026-11-27 | T1.14a (audit D2, last piece): `star-stage --splits S` reads `epochs-to-clean`'s directory, task i taking split i mod S of `clean_<⌊i/S⌋>.h5`; a batch whose summary records no clean file gives empty tasks, one not yet cleaned is refused; `star-merge` skips the shards of done tasks that had no star; the stage's docstring no longer says it reads exchange files; model book B7 | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:

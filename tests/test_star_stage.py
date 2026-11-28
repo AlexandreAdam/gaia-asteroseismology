@@ -229,3 +229,37 @@ def test_the_dr4_paths_likelihood_is_the_decided_one():
     assert ss.OUTLIER_DOF == OUTLIER_DOF and ss.OUTLIER_FLOOR == 0.1
     p = GridPriors()
     assert p.n_s == 7 and p.n_q == 9 and p.refits == 1
+
+
+def test_the_stage_runs_over_a_set_of_clean_files(files, tmp_path):
+    """Audit D2: ``--splits S`` reads ``epochs-to-clean``'s directory, index i taking split i mod S of clean_<⌊i/S⌋>.h5;
+    a batch whose summary records no clean file gives empty tasks, and the merge skips their missing shards. Every star
+    fails at once here (an instrument with no fitted bin, as in D3's test), which keeps the test fast and still checks
+    which star each task reads."""
+    import json
+
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves, write_clean
+    from gaia_asteroseismology.star_inference.instrument_fit import NPIX, InstrumentFit
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    write_clean(clean / "clean_0000.h5", read_lightcurves(files / "lightcurves.h5", stars=slice(0, 2)), producer="test")
+    write_clean(clean / "clean_0001.h5", read_lightcurves(files / "lightcurves.h5", stars=slice(2, 3)), producer="test")
+    (clean / "summary_0002.json").write_text(json.dumps({"stars": 0, "clean_file": None}))
+    empty = tmp_path / "instrument_empty.npz"
+    InstrumentFit(np.array([7.5, 13.5]), np.array([-np.inf, -10.0, np.inf]), np.array([[1e-3, np.nan]]),
+                  np.zeros((1, 2)), np.array([[0.01, np.nan]]), np.ones((1, 2), np.int64), np.zeros(NPIX),
+                  np.zeros(NPIX), np.zeros(NPIX, np.int64)).to_npz(empty)
+    run = Run("t", (Stage("stars", "star-stage", {"lightcurves": str(clean), "splits": 2, "instrument": str(empty),
+                                                  "no_lsp": True, **TINY}, count=6),
+                    Stage("merge", "star-merge", {"from_stage": "stars", "from_count": 6}, depends_on=("stars",))))
+    results = [run_index(run, "stars", i, tmp_path / "out", force=True)["result"] for i in range(6)]
+    assert [r["stars"] for r in results] == [1, 1, 0, 1, 0, 0]     # file 1 has one star: its first split is empty
+    ids = read_lightcurves(files / "lightcurves.h5").lightcurves.source_id
+    for i, sid in ((0, ids[0]), (1, ids[1]), (3, ids[2])):
+        assert ss.done(tmp_path / "out" / "stars" / f"shard_{i:04d}.h5") == {int(sid)}
+    assert not (tmp_path / "out" / "stars" / "shard_0004.h5").exists()
+    merged = run_index(run, "merge", 0, tmp_path / "out", force=True)["result"]
+    assert merged["stars"] == 3 and merged.get("failed") == 3
+    (clean / "summary_0002.json").unlink()                           # epochs-to-clean not done for batch 2: refused
+    with pytest.raises(FileNotFoundError, match="epochs-to-clean 2"):
+        run_index(run, "stars", 4, tmp_path / "out2", force=True)

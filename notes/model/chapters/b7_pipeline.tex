@@ -6,8 +6,10 @@ Chapter~\ref{ch:b6_population} reads). This chapter says what the step does, wha
 
 \section{The per-star stage}\label{sec:b7_star_stage}
 T1's per-star stage (\code{star\_inference.\allowbreak{}star\_stage}, tasks \code{star-stage} and \code{star-merge}) takes a
-shard of stars from a light-curve file (simulated DR4 or real, through the reader) to each star's stored likelihood, as
-the population fit reads it. Each star is fitted on its $G$ rows with its own instrument: the jitter, the outlier rate
+shard of stars from a clean light-curve file (simulated DR4 or real, through the reader) to each star's stored
+likelihood, as the population fit reads it. On DR4 its input is the set of clean files \code{epochs-to-clean} writes,
+one per raw batch (Chapter~\ref{ch:b1_data}): with $S$ tasks per file, task $i$ takes split $i \bmod S$ of file
+$\lfloor i/S\rfloor$. Each star is fitted on its $G$ rows with its own instrument: the jitter, the outlier rate
 and the drift of the instrument's fit at its position, magnitude and colour (Chapter~\ref{ch:b3_noise}), the outlier
 component a Cauchy of width floor 0.1; on real epochs the stage refuses to run without a fitted instrument. The method is
 a plug-in, chosen by the systematic error it leaves (T1.15); today's is the adaptive grid over
