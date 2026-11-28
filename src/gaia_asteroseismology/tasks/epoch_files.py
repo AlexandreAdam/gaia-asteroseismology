@@ -36,6 +36,20 @@ def _path(ctx, p: str) -> Path:
     return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
 
 
+def clean_file_of(directory: Path, k: int) -> Path | None:
+    """Batch k's clean file in ``directory`` (``clean_<k>.h5``), or None if its summary records none (no listed star had
+    epochs). Raises if neither exists: ``epochs-to-clean`` not done for that batch. Opens at most two files; lists
+    nothing."""
+    path = Path(directory) / f"clean_{k:04d}.h5"
+    if path.exists():
+        return path
+    summary = Path(directory) / f"summary_{k:04d}.json"
+    if summary.exists() and json.loads(summary.read_text()).get("clean_file") is None:
+        return None
+    raise FileNotFoundError(f"{path}: no clean file and no summary saying the batch has none (epochs-to-clean {k} "
+                            f"not done?)")
+
+
 @task("epochs-to-clean")
 def epochs_to_clean(ctx, batches: str = "", sources: str = "", scan_law: str = "", release: str = "DR4"):
     """This index's raw batch as a clean file (module docstring)."""

@@ -71,6 +71,9 @@ stars. Stars the selection lets through with a variability of their own (active 
 would read as jitter: each quiet star is quiet or carries a white excess of its own, integrated over a log-uniform prior,
 a bin's share of such stars fitted by EM and each star weighted by its probability of being quiet in the jitter's and the
 sky's fits (\code{star\_excess}). A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor.
+The quiet stars' epochs take the giants' path (Chapter~\ref{ch:b1_data}): fetched into raw batches, cleaned into clean
+files, and their $G$ rows put in relative flux exactly as a giant's are (\code{quiet-epochs}), so the jitter is fitted on
+the errors and rows the giants' likelihood will see.
 
 \begin{physics}
 Why the jitter is an instrument term. One star's $\approx70$ epochs per band pin down its white-noise

@@ -10,6 +10,12 @@ A46; T1.18's campaign).
   ``InstrumentFit.from_npz``) and ``summary.json``; ``--no-sky`` fits j₀ alone. Unless ``--no-scale-check``, a second fit with the error
   scale s free per bin, the check A46 keeps; its s and σ(log s) go to the summary only.
 
+* ``quiet-epochs --clean D --batches N``: DR4's quiet stars' clean files (``epochs-to-clean`` over the quiet sample's
+  raw batches, k = 0 … N − 1; batches with no clean file are skipped by their summary, none is listed) into the format
+  above (``QuietStars.from_lightcurve_files``: the G rows in relative flux as the giants' are made, at least
+  ``min_epochs`` of them). Writes ``epochs.npz`` (``instrument-fit``'s ``--epochs``) and ``summary.json``, the counts.
+  One job; it opens N files once each (T1.16 (h); T1.18 item 5).
+
 * ``instrument-rehearsal --scenarios S``: index i rehearses the fit on quiet stars simulated with scenario i's planted
   instrument (``simulation.quiet_stars``; study 63): the stars written in the format above, fitted by
   ``instrument-fit`` itself, scored against the truth (the jitter at simulated giants, the drift, ε), and checked for a
@@ -27,6 +33,8 @@ code                math        meaning
 ``iterations``      —           the alternation's passes
 ``tau``             τ           prior width of each pixel's η
 ``drift_bin``       —           the drift's time bin [d]
+``clean``           —           the directory of the quiet stars' clean files
+``batches``         —           how many raw batches (and so clean files) there are
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)" and "No error scale";
@@ -75,6 +83,27 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
         out["scale_check"] = {"scale": lists(c.scale), "scale_error_log": lists(c.scale_error), "j0": lists(c.j0)}
     (ctx.output_dir / "summary.json").write_text(json.dumps(out, indent=1))
     return {"stars": out["stars"], "eta_rms": out["eta_rms"]}
+
+
+@task("quiet-epochs")
+def quiet_epochs(ctx, clean: str = "", batches: int = 0, min_epochs: int = 30):
+    """The quiet stars' clean files into ``instrument-fit``'s input (module docstring)."""
+    from ..star_inference.instrument_fit import QuietStars
+    from .epoch_files import clean_file_of
+    if not clean or batches <= 0:
+        raise ValueError("quiet-epochs needs --clean and --batches")
+    directory = Path(clean) if Path(clean).is_absolute() else Path(ctx.output_root).parent / clean
+    paths = [p for p in (clean_file_of(directory, k) for k in range(batches)) if p is not None]
+    stars, counts = QuietStars.from_lightcurve_files(paths, min_epochs=min_epochs)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    part = ctx.output_dir / "epochs.part.npz"
+    np.savez(part, **stars.arrays())
+    part.replace(ctx.output_dir / "epochs.npz")
+    counts.update({"batches": batches, "batches_without_file": batches - len(paths),
+                   "epochs_median": float(np.median(stars.mask.sum(1)))})
+    (ctx.output_dir / "summary.json").write_text(json.dumps(counts, indent=1))
+    print(counts, flush=True)
+    return counts
 
 
 def _score(fit_dir, instrument, library, rng, t=None, mask=None, n_giants: int = 5000) -> dict:

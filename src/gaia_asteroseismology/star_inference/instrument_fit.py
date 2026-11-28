@@ -146,6 +146,46 @@ class QuietStars:
                 T[k, : len(y)] = ts[k]
         return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T)
 
+    @classmethod
+    def from_lightcurve_files(cls, paths, min_epochs: int = 30) -> tuple[QuietStars, dict]:
+        """From light-curve files (the clean files of ``epochs-to-clean``): each star's G rows in relative flux, F/F_ref − 1
+        (``LightCurve.to``: F_ref the file's reference flux, or the error-weighted median without one, as the giants'
+        rows are made; the offset from the simulator's 1 + … is the star's mean μ_k to the fit), its reported errors and times, the
+        unusable rows already removed by the files' cleaning; its G and BP − RP from the file's sources. Stars with
+        fewer than ``min_epochs`` G rows, or no finite G or BP − RP, are left out. Returns the stars and the counts."""
+        from ..observations.hdf5_files import read_lightcurves
+        ids, G, colour, ys, sigmas, ts = [], [], [], [], [], []
+        counts = {"files": 0, "stars_read": 0, "few_epochs": 0, "no_magnitude_or_colour": 0}
+        for path in paths:
+            lcf = read_lightcurves(path)
+            counts["files"] += 1
+            for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
+                counts["stars_read"] += 1
+                g = lc.in_band("G")
+                if len(g) < min_epochs:
+                    counts["few_epochs"] += 1
+                    continue
+                if not (np.isfinite(src.G) and np.isfinite(src.bp_rp)):
+                    counts["no_magnitude_or_colour"] += 1
+                    continue
+                g = g.to("relative_flux")
+                ids.append(src.source_id)
+                G.append(src.G)
+                colour.append(src.bp_rp)
+                ys.append(np.asarray(g.value, float))
+                sigmas.append(np.asarray(g.error, float))
+                ts.append(np.asarray(g.t, float))
+        if not ids:
+            raise ValueError(f"no quiet star with ≥ {min_epochs} G epochs in the files ({counts})")
+        counts["stars"] = len(ids)
+        return cls.from_lists(ids, G, colour, ys, sigmas, ts), counts
+
+    def arrays(self) -> dict:
+        """The ``instrument-fit`` task's ``.npz`` arrays."""
+        out = {"source_id": self.source_id, "G": self.G, "bp_rp": self.colour, "y": self.y, "sigma": self.sigma,
+               "mask": self.mask}
+        return out if self.t is None else {**out, "t": self.t}
+
     @property
     def pixel(self) -> np.ndarray:
         return pixel_of(self.source_id)

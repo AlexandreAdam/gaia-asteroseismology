@@ -60,17 +60,10 @@ def _path(ctx, p: str) -> Path:
 
 def clean_file_split(directory: Path, index: int, splits: int) -> tuple[Path | None, int]:
     """(``clean_<k>.h5``, its split) for index i: k = ⌊i/S⌋, split i mod S; None for a batch whose summary records no
-    clean file. Raises if neither the file nor such a summary exists (``epochs-to-clean`` not done for that batch)."""
-    import json
+    clean file (``epoch_files.clean_file_of``, which raises if ``epochs-to-clean`` is not done for that batch)."""
+    from .epoch_files import clean_file_of
     k, part = divmod(index, splits)
-    path = directory / f"clean_{k:04d}.h5"
-    if path.exists():
-        return path, part
-    summary = directory / f"summary_{k:04d}.json"
-    if summary.exists() and json.loads(summary.read_text()).get("clean_file") is None:
-        return None, part
-    raise FileNotFoundError(f"{path}: no clean file and no summary saying the batch has none (epochs-to-clean {k} "
-                            f"not done?)")
+    return clean_file_of(directory, k), part
 
 
 @task("star-stage")

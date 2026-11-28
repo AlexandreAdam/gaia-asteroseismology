@@ -1098,7 +1098,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] (e) the s check (σ(log s) per bin: degenerate where the floor dominates, as the simulation shows);
     - [x] (f) a simulation test recovering a planted j₀(G), sky factors and outlier rate (`tests/test_instrument_fit.py`);
     - [x] (g) the giants' stage reads the map (`instrument_for` per star in the per-star task: T1.14b; built 2026-11-24, `star-stage --instrument`; a star the map cannot serve fails alone since 2026-11-26, audit D3);
-    - [ ] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5: needs DR4's bulk epoch files);
+    - [ ] (h) DR4's quiet stars' epochs in the task's file format (T1.18 item 5). **The reader built 2026-11-28** (audit D6):
+      the giants' path, `fetch_raw_epochs` and `epochs-to-clean`, then task `quiet-epochs` (`QuietStars.from_lightcurve_files`,
+      the G rows in relative flux as the giants'); end-to-end test on simulated quiet stars (`tests/test_quiet_epochs_run.py`).
+      **Left**: the quiet sample's query on DR4 (with T1.18 item 3's task); at 50 sources a call 10⁶ stars are some
+      20 000 anonymous DataLink calls (about 200 logged in: your account), or DR4's bulk files if they come in time;
     - [ ] (i) on DR4: the shared-sky-factor assumption checked (η per G bin in two halves), and the colour extrapolation
       to the giants (A46, open);
     - [x] (j) the drift d(t) in G, fitted on the same quiet stars as a step of the alternation (30-day bins; `TimeDrift`;
@@ -1164,8 +1168,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
        GSP-Phot; T1.17);
     4. the final selection on DR4's own values (T1's domain), DR4's parallax zero point;
     5. the instrument fitted on DR4's quiet stars: jitter j(Ω, G, colour), outliers, the drift d(t) (T1.16; task `instrument-fit`,
-       one job; **risk**: 10⁵–10⁶ quiet stars' epochs are out of DataLink's reach at 50 sources a call, so this needs
-       DR4's bulk epoch files and a reader writing the task's `.npz`);
+       one job; **risk**: 10⁵–10⁶ quiet stars' epochs at 50 sources a call are some 20 000 anonymous DataLink calls, about
+       200 logged in, or DR4's bulk epoch files; the reader writing the task's `.npz` is built, `quiet-epochs`);
     6. the dust priors on DR4's parallaxes (study 57's task on the DR4 list);
     7. the metallicities validated against APOGEE and GALAH (T1.17; task `metallicity-validation`, rehearsed by study
        61 on DR3's: ready once DR4's fetch writes the same columns);
@@ -1175,6 +1179,20 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     10. the population fit (T1.8) and the paper's first figures.
     Each item ready when its run plans offline, its bundle's resources are known, and a test runs it on simulated DR4
     files.
+    **Readiness (2026-11-28, audit D6):** none of the ten is ready; no campaign study chains them yet.
+
+    | # | the run | built | missing | ready |
+    |---|---|---|---|---|
+    | 1 | DR3 → DR4 ids | `source_identity.map_dr3_to_dr4`, `rekey` | the fetch of `dr3_neighbourhood` for the list, as a task | no |
+    | 2 | epochs | `gaia_archive.fetch_raw_epochs` (raw batches, three bands), task `epochs-to-clean` (T1.14a) | the fetch as a run where the archive is reachable (Alexandre: from rusty?); the archive's limits re-measured; several batches a task in `epochs-to-clean` (array tasks count one by one against the 500 submitted jobs: 10⁶ quiet stars are 1000 batches) | no |
+    | 3 | parameters | `gaia_epochs.sources_from_gaia` (the columns' names) | a task fetching gaia_source and the parameters for the list into the sources `.npz` that `epochs-to-clean`, `dust-prior` and `metallicity-validation` read | no |
+    | 4 | final selection | `amortized.domain.T1`, `select` | ŝ_G needs the fitted instrument (5); DR4's parallax zero point (register C2); with the thermometer (audit B2) | no |
+    | 5 | instrument | task `instrument-fit`, rehearsed (study 63); the quiet stars' clean files into its input, `quiet-epochs` (T1.16 (h)) | the quiet stars' query (with 3); the fetch's cost (logged-in DataLink or bulk files) | no |
+    | 6 | dust priors | task `dust-prior` (study 57 on DR3's list) | its star file from 3's sources; keyed by DR4 ids from the start | no |
+    | 7 | metallicities | task `metallicity-validation` (study 61) | DR4's columns from 3 | no |
+    | 8 | thermometer | `stars.thermometer` (T1.7) | the per-star (ℓ, τ, ζ) and covariances as a run (audit B2) | no |
+    | 9 | per-star stage | `star-stage` over the set of clean files with the fitted instrument (grid), `star-merge`, `posterior-check` | the NPE method (T1.19 (d)); T1.15's choice | no |
+    | 10 | population fit | task `population-fit` | its DR4 inputs (8, 9) | no |
   - [ ] **T1.19 Study 62's head against DR4's inputs, and the v2 stream** (**added 2026-11-26**, your call: the NPE is
     critical and takes days to train; audit, chapter "The NPE's training"). Study 62 (`template-head-lsp-gband-v0`) is
     training; its prior, parameters, G-only band, LSP and budget match the plan, its inputs do not all match DR4's:
@@ -1704,6 +1722,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-27 | T1.14a (audit D2): the archive client's DR4 path: `fetch_raw_epochs` saves each DataLink call's zip as served (every column, G, BP, RP, the rejected rows: `valid_data=False`) in `batch_<k>.zip` with a manifest (the calls' sources, the stars with no epochs), checked before writing (one row per transit, no unasked source) and written atomically; `read_epoch_batch` gives the reader's input; `load_raw_epochs` the single call; the DR3 fetch writes atomically too; offline tests on simulated DR4 stars (`tests/test_gaia_archive.py`); register A6, A7 | this commit |
 | 2026-11-27 | T1.14a (audit D2): task `epochs-to-clean`, one raw batch to one clean file (`gaia_epochs.clean_file_from_batch`): the batch's stars in the list, G, BP and RP, ψ from the commanded scan law, an exchange file in the node's temporary directory, validated and cleaned, written atomically with the batch's name and sha256 (`write_clean(provenance=)`); a batch with no listed epochs gives its summary alone; done when its summary exists; no cut (ŝ_G needs the instrument). End-to-end test on simulated DR4 stars (`tests/test_epoch_files_run.py`) | this commit |
 | 2026-11-27 | T1.14a (audit D2, last piece): `star-stage --splits S` reads `epochs-to-clean`'s directory, task i taking split i mod S of `clean_<⌊i/S⌋>.h5`; a batch whose summary records no clean file gives empty tasks, one not yet cleaned is refused; `star-merge` skips the shards of done tasks that had no star; the stage's docstring no longer says it reads exchange files; model book B7 | this commit |
+| 2026-11-28 | T1.18 (audit D6): the readiness table, item by item (none ready); T1.16 (h): task `quiet-epochs`, the quiet stars' clean files (`epochs-to-clean`, the giants' path) into `instrument-fit`'s `.npz` (`QuietStars.from_lightcurve_files`: G rows in relative flux as the giants', ≥ 30 of them); `epoch_files.clean_file_of` shared with `star-stage`; end-to-end test from simulated quiet stars written as DR4 to the fit (`tests/test_quiet_epochs_run.py`); model book B3 | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:
