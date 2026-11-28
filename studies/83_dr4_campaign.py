@@ -17,14 +17,16 @@ Study 81 downloads DR4's tables on a login node; study 82 identifies the list's 
    dust             dust-prior              each pre-cut star's prior on A₀ (16 shards), at ``ZERO_POINT``
    dust-summary     dust-prior-summary      the shards into one file
    metallicity      metallicity-validation  DR4's GSP-Spec and GSP-Phot against APOGEE and GALAH (study 61's)
-   pilot            pilot-select            the stage's pilot: ``PILOT_PER_STRATUM`` stars in each of five S/N strata
+   pilot            pilot-select            the stage's pilot: 2000 stars in (G epochs × S/N) cells, rich oversampled
    stars            star-stage              the pilot's stored likelihoods (grid, LSP in; A100s)
    merge            star-merge              the shards into ``stars.h5``
    ===============  ======================  =========================================================================
 
    **The pilot** (decided 2026-11-28): the grid costs ~5 A100-minutes a star, so T1's ~1.6 × 10⁵ stars (DR3's count,
    study 37) would be ~13 000 GPU-hours, a month on the 16 GPUs a user may hold; the pilot is 2000 stars, ~170
-   GPU-hours. The whole of T1 waits for the NPE method (T1.19 (d)). The thermometer and the population fit join when
+   GPU-hours, drawn in cells of G epochs (sparse < 55, typical 55–94, rich ≥ 95: lab notebook A62, WP12) × study 55's
+five S/N strata, 125 a cell, 150 for the rich. The whole of T1 waits for the NPE method (T1.19 (d)); in the staged first
+look at DR4 (``design/T1_production_rehearsal_and_dr4_first_look.md``, proposed) the pilot is step D2. The thermometer and the population fit join when
    built (audit B2).
 
 The run holds 10 jobs (≤ 50) and, at 10⁶ pre-cut stars, 252 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
@@ -66,7 +68,8 @@ SCAN_LAW = f"{TABLES}/scan_law.npz"
 ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's pre-cut
 PER_FILE = 1000               # stars a raw batch (study 82)
 PER_TASK = 10                 # batches an epochs-to-clean task: ~10 s a batch on the laptop
-PILOT_PER_STRATUM = 400
+PILOT_EPOCH_STRATA = "0,55,95,1e9"          # G epochs: sparse, typical, rich (A62, WP12)
+PILOT_CELL_COUNTS = ",".join(["125"] * 10 + ["150"] * 5)   # (epochs, S/N) cells, epoch-major: 2000, rich oversampled
 PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
 ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
 
@@ -116,12 +119,12 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
     tasks = {kind: math.ceil(k[kind] / PER_TASK) for kind in k}
     stage = {**STAGE_OPTIONS, "lightcurves": f"{NAME}/pilot/pilot.h5", "instrument": f"{NAME}/instrument/instrument.npz"}
     pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
-             "per_stratum": PILOT_PER_STRATUM}
+             "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": PILOT_CELL_COUNTS}
     n_stars = PILOT_TASKS
     if local:
         stage.update({"max_cells": 150, "max_minutes": 0.2, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2,
                       "chunk": 512, "task_minutes": 0.0})
-        pilot.update({"per_stratum": 1, "strata": "0,1e9"})      # one star: the chain, not the strata
+        pilot.update({"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "1"})   # one star: the chain
         n_stars = 1
     stages = [
         Stage("clean-list", "epochs-to-clean", {"batches": f"{EPOCHS}/list", "sources": PRECUT, "scan_law": SCAN_LAW,

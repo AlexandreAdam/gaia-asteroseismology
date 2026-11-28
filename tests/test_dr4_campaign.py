@@ -36,6 +36,22 @@ def test_the_pre_cut_uses_t1s_g_range():
         precut_dr4(src, np.zeros(5), float("nan"))
 
 
+def test_the_pilot_cells_are_epochs_by_snr_epoch_major():
+    from gaia_asteroseismology.tasks.dr4_campaign import (
+        CELL_COUNTS,
+        EPOCH_STRATA,
+        STRATA,
+        pilot_cells,
+    )
+    edges = [float(x) for x in STRATA.split(",")]
+    e_edges = [float(x) for x in EPOCH_STRATA.split(",")]
+    snr = np.array([0.05, 0.05, 0.05, 5.0, 0.2, -1.0])
+    n_g = np.array([40, 60, 120, 120, 54, 70])
+    assert pilot_cells(snr, n_g, edges, e_edges).tolist() == [0, 5, 10, 14, 1, -1]
+    counts = [int(x) for x in CELL_COUNTS.split(",")]
+    assert len(counts) == 15 and sum(counts) == 2000 and counts[10] > counts[0]      # the rich oversampled
+
+
 def test_a_fetch_in_parts_writes_the_batches_one_fetch_writes(tmp_path, monkeypatch):
     ids = np.arange(1, 11, dtype=np.int64) * archive.LEVEL3
 

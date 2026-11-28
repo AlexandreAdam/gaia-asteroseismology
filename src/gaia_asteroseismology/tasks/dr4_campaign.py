@@ -13,14 +13,16 @@ study 82).
 
 * ``pilot-select --clean D --batches K --instrument I``: the stage's pilot (decided 2026-11-28: the grid, at ~5
   A100-minutes a star, cannot cover T1's ~10⁵ stars before the NPE method), stars of the clean files ``D/clean_<k>.h5``
-  (k < K; ``epoch_files.clean_file_of``) stratified in S/N. Each star with G in T1's range and at least ``min_rows`` G
+  (k < K; ``epoch_files.clean_file_of``) stratified in G epochs and S/N. Each star with G in T1's range and at least ``min_rows`` G
   rows gets, from its G rows in relative flux, the robust excess scale and S/N,
 
       ŝ = √max(0, (1.4826 MAD y)² − v),   v = median σ² + j²,   S/N = ŝ / √v,
 
   j its fitted jitter (I, ``InstrumentFit.jitter``); ŝ stands in for T1's ŝ_G (the encoder's mixture fit), cut at
-  ``max_scale``. Then ``per_stratum`` stars drawn in each S/N stratum (``strata``' edges: study 55's), all of a stratum
-  that has fewer. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
+  ``max_scale``. The cells are (number of G epochs, S/N) (lab notebook A62: the sampling decides what a star can tell;
+  WP12): ``epoch_strata``' edges (sparse < 55, typical 55–94, rich ≥ 95) by ``strata``' (study 55's five), ordered
+  epoch-major as study 70 v2's; ``cell_counts`` stars drawn in each (125 sparse and typical, 150 rich: the rich
+  oversampled), all of a cell that has fewer. ``epoch_strata`` empty: the S/N strata alone. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
   (source_id, S/N, ŝ, stratum) and ``summary.json`` (eligible and drawn per stratum). One job; it reads the K files once.
 
 Symbols
@@ -33,6 +35,8 @@ code                math        meaning
 ``snr``             S/N         ŝ over the noise per epoch
 ``v``               v           the noise variance per epoch, reported and jitter
 ``strata``          —           the S/N strata's edges
+``epoch_strata``    —           the edges of the number of G epochs
+``cell_counts``     —           stars drawn per (epoch, S/N) cell, epoch-major
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; PLAN T1.18.
@@ -47,6 +51,8 @@ import numpy as np
 from .registry import task
 
 STRATA = "0,0.1,0.3,1,3,1e9"            # study 55's S/N strata
+EPOCH_STRATA = "0,55,95,1e9"             # G epochs: sparse, typical, rich (study 70 v2, A62)
+CELL_COUNTS = ",".join(["125"] * 10 + ["150"] * 5)   # epoch-major: 2000 stars, the rich oversampled
 
 
 def _path(ctx, p: str) -> Path:
@@ -94,9 +100,19 @@ def excess_scale(y, sigma, jitter: float) -> tuple[float, float]:
     return s, s / np.sqrt(v)
 
 
+def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
+    """Each star's cell (module docstring): epoch stratum × number of S/N strata + S/N stratum; −1 outside the edges."""
+    edges, epoch_edges = np.asarray(edges, float), np.asarray(epoch_edges, float)
+    s_bin = np.searchsorted(edges, np.asarray(snr, float), side="right") - 1
+    e_bin = np.searchsorted(epoch_edges, np.asarray(n_g, float), side="right") - 1
+    ok = (s_bin >= 0) & (s_bin < edges.size - 1) & (e_bin >= 0) & (e_bin < epoch_edges.size - 1)
+    return np.where(ok, e_bin * (edges.size - 1) + s_bin, -1)
+
+
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
-                 per_stratum: int = 400, max_scale: float = 0.1, min_rows: int = 30, seed: int = 0):
+                 epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
+                 min_rows: int = 30, seed: int = 0):
     """The stage's pilot (module docstring)."""
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..star_inference.instrument_fit import InstrumentFit
@@ -105,9 +121,14 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     if not clean or batches <= 0 or not instrument:
         raise ValueError("pilot-select needs --clean, --batches and --instrument")
     edges = np.array([float(x) for x in strata.split(",")])
+    e_edges = np.array([float(x) for x in epoch_strata.split(",")]) if epoch_strata else np.array([0.0, np.inf])
+    n_cells = (e_edges.size - 1) * (edges.size - 1)
+    counts_per_cell = [int(x) for x in cell_counts.split(",")]
+    if len(counts_per_cell) != n_cells:
+        raise ValueError(f"cell_counts has {len(counts_per_cell)} values for {n_cells} cells (epoch-major)")
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     directory = _path(ctx, clean)
-    rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": []}
+    rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": []}
     counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0}
     paths = {}
     for k in range(batches):
@@ -136,15 +157,17 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
             if s > max_scale:
                 counts["over_scale"] += 1
                 continue
-            for name, v in (("file", k), ("star", j), ("source_id", src.source_id), ("snr", snr), ("scale", s)):
+            for name, v in (("file", k), ("star", j), ("source_id", src.source_id), ("snr", snr), ("scale", s),
+                            ("n_g", len(g))):
                 rec[name].append(v)
     rec = {k: np.asarray(v) for k, v in rec.items()}
-    stratum = np.searchsorted(edges, rec["snr"], side="right") - 1
+    stratum = pilot_cells(rec["snr"], rec["n_g"], edges, e_edges)
+    ok = stratum >= 0
     rng = np.random.default_rng(seed)
     chosen = []
-    for b in range(edges.size - 1):
-        q = np.flatnonzero(stratum == b)
-        chosen.append(np.sort(rng.choice(q, min(per_stratum, q.size), replace=False)))
+    for c in range(n_cells):
+        q = np.flatnonzero(stratum == c)
+        chosen.append(np.sort(rng.choice(q, min(counts_per_cell[c], q.size), replace=False)))
     chosen = np.concatenate(chosen) if chosen else np.zeros(0, int)
     if not chosen.size:
         raise ValueError(f"no eligible star for the pilot ({counts})")
@@ -154,14 +177,17 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / "pilot.part.h5"
     write_clean(part, lcf, producer="pilot-select (T1.18's pilot)",
-                provenance={"selection": json.dumps({"strata": strata, "per_stratum": per_stratum, "seed": seed,
-                                                     "max_scale": max_scale, "min_rows": min_rows})})
+                provenance={"selection": json.dumps({"strata": strata, "epoch_strata": epoch_strata,
+                                                     "cell_counts": cell_counts, "seed": seed, "max_scale": max_scale,
+                                                     "min_rows": min_rows})})
     part.replace(ctx.output_dir / "pilot.h5")
     _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
-                                         "scale": rec["scale"][by_file], "stratum": stratum[by_file]})
-    counts.update({"eligible_per_stratum": np.bincount(stratum, minlength=edges.size - 1).tolist(),
-                   "drawn_per_stratum": np.bincount(stratum[chosen], minlength=edges.size - 1).tolist(),
-                   "pilot": int(chosen.size), "strata": strata})
+                                         "scale": rec["scale"][by_file], "n_g": rec["n_g"][by_file],
+                                         "cell": stratum[by_file]})
+    counts.update({"eligible_per_cell": np.bincount(stratum[ok], minlength=n_cells).tolist(),
+                   "drawn_per_cell": np.bincount(stratum[chosen], minlength=n_cells).tolist(),
+                   "pilot": int(chosen.size), "strata": strata, "epoch_strata": epoch_strata,
+                   "cell_counts": cell_counts})
     (ctx.output_dir / "summary.json").write_text(json.dumps(counts, indent=1))
     print(json.dumps(counts), flush=True)
-    return {"pilot": counts["pilot"], "eligible": int(stratum.size)}
+    return {"pilot": counts["pilot"], "eligible": int(ok.sum())}
