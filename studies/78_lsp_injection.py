@@ -69,7 +69,8 @@ I_TO_G = 1.0 / 0.8                    # the simulator's band ratio (waveforms.PU
 OGLE_NEAREST = 2.0                    # d
 N_TASKS = 125
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
-           "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}      # one core: numpy's BLAS too
+           "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}     # one core: numpy's BLAS too (OMP_NUM_THREADS is set
+#                                                                 at run time from SLURM_CPUS_PER_TASK, jobs.bundles)
 FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "04:00:00", "environment": CPU_ENV}
 SUMMARY_CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
 

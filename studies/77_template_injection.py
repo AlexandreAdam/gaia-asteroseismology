@@ -23,7 +23,7 @@ realizations, four truths:
           sampling, against which the others are read.
 
 **The fits**: each mock with one mode (s = 0), the adopted template (c = 1, s = 1) and the template with s and c free,
-by maximum likelihood (the mean profiled, the jitter free, eight starts in ν_c over 0.05–5 µHz for every model and star).
+by maximum likelihood (the mean profiled, the jitter free, 24 starts in ν_c over 0.05–5 µHz for every model and star).
 
 **The cluster run** (``run()``; CPU, 1 core each):
 
@@ -65,7 +65,8 @@ KEPLER_SPAN = 1500.0                 # d: DR4's epochs kept for the Kepler arm (
 NEAREST = 1.0                        # d: an epoch takes a Kepler point at most this far away, or none
 N_TASKS = 125
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
-           "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}      # one core: numpy's BLAS too
+           "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}     # one core: numpy's BLAS too (OMP_NUM_THREADS is set
+#                                                                 at run time from SLURM_CPUS_PER_TASK, jobs.bundles)
 FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "04:00:00", "environment": CPU_ENV}
 SUMMARY_CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
 
