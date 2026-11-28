@@ -52,9 +52,9 @@ re-check against the **final** data model on release (row A3).
 
 | # | Where | Now | DR4 | If unchanged |
 |---|---|---|---|---|
-| D1 | (**mapping built 2026-11-23**: `observations.source_identity`, never guessing) the December list, `tasks/dust_prior.py` l. 66/82, `tasks/infrared.py` l. 377/387, the thermometer's join by source_id | DR3 `source_id` | DR4 IDs; `dr3_neighbourhood` maps them | **silent**: changed IDs drop out or mismatch |
-| D2 | `50_december_list.py` l. 86/90, `41_dr3_rehearsal.py`, `38_dr3_context.py`, `37_dr3_counts.py` | `gaiadr3.*` tables | `gaiadr4.*`; `has_epoch_photometry` moves to `all_source_flags` | keep querying DR3 (silent) |
-| D3 | `observations/gaia_archive.py` l. 59 `DR3_RANDOM_INDEX_MAX`; `38_dr3_context.py` l. 62 | DR3's row count | DR4's | silent: wrong sampled fraction |
+| D1 | (**mapping built 2026-11-23**: `observations.source_identity`, never guessing; **the list's DR4 rows fetched through it 2026-11-28**: study 81, `dr4_table_of`, `probable_match` read strictly, the counts in its summary) the December list, `tasks/dust_prior.py` l. 66/82, `tasks/infrared.py` l. 377/387, the thermometer's join by source_id | DR3 `source_id` | DR4 IDs; `dr3_neighbourhood` maps them | **silent**: changed IDs drop out or mismatch |
+| D2 | `50_december_list.py` l. 86/90, `41_dr3_rehearsal.py`, `38_dr3_context.py`, `37_dr3_counts.py`; study 81's `gaiadr4.dr3_neighbourhood`, `gaiadr4.gaia_source`, `gaiadr4.astrophysical_parameters` and their columns, from the draft (2026-11-28; its `--check` runs five rows first) | `gaiadr3.*` tables | `gaiadr4.*`; `has_epoch_photometry` moves to `all_source_flags` | keep querying DR3 (silent) |
+| D3 | `observations/gaia_archive.py` l. 59 `DR3_RANDOM_INDEX_MAX`; `38_dr3_context.py` l. 62 (study 81's quiet stars measure DR4's own largest `random_index` first, 2026-11-28) | DR3's row count | DR4's | silent: wrong sampled fraction |
 | D4 | `observations/gaia_archive.py` l. 50–51 `LEVEL3`, `N_LEVEL3` | source_id = HEALPix level 12 × 2³⁵ | kept in the draft | verify |
 
 ## E. Observing pattern (the simulator, hence every training set)

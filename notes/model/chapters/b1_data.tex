@@ -301,7 +301,10 @@ photometric system: Gaia DR3's zero points are known; Gaia DR4's are left unknow
 conversion of DR4 data to magnitudes or janskys raises rather than use DR3's (the pre-DR4 assumptions register,
 \code{design/\allowbreak{}dr4\_assumptions.md}). A product keyed by DR3 source\_id is carried to DR4's through DR4's
 \code{dr3\_neighbourhood} (\code{source\_identity}): only the stars with exactly one probable match, claimed by no
-other, are kept, and the others counted.
+other, are kept, and the others counted. The December list's DR4 rows are fetched that way (study~81): the archive
+repeats the list's DR3 selection, joined through \code{dr3\_neighbourhood} to DR4's own rows, and
+\code{source\_identity.dr4\_table\_of} keeps each listed star's unambiguous DR4 row, keyed by its DR4 source\_id, the
+sources file the epochs, the dust priors and the metallicities are read against.
 
 \paragraph{Files.} The file contract (schema v1, in the module \code{file\_schema} of \code{observations};
 full tables in \code{docs/\allowbreak{}data\_format.md}) has two layouts of one light-curve file. The \emph{exchange} layout is what any

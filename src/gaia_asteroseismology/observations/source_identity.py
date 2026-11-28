@@ -23,7 +23,10 @@ status          a DR3 star is
 ==============  ==========================================================================================
 
 and ``rekey`` carries a DR3-keyed table onto DR4 source_ids, keeping the ``same`` and ``changed`` stars only, with the
-counts of each status, so that the losses are reported, not silent.
+counts of each status, so that the losses are reported, not silent. ``dr4_table_of`` does the same for rows fetched
+from the archive with DR4's columns beside the neighbourhood's (one row per DR3 star and DR4 neighbour, study 81):
+each kept star's row, keyed by its DR4 id. ``probable_match`` is read as a boolean, or as the strings ``true``/``false``
+(any case); anything else raises, never cast (``"false"`` cast to bool is True).
 
 Symbols
 -------
@@ -50,6 +53,20 @@ STATUSES = ("same", "changed", "ambiguous", "conflict", "none")
 REQUIRED = ("source_id", "dr3_source_id", "probable_match")
 
 
+def probable(flags) -> np.ndarray:
+    """``probable_match`` as booleans: a boolean column as it is, strings ``true``/``false`` in any case; else raises."""
+    flags = np.asarray(flags)
+    if flags.dtype.kind == "b":
+        return flags
+    if flags.dtype.kind in "SU":
+        low = np.char.lower(np.char.strip(flags.astype(str)))
+        bad = ~np.isin(low, ("true", "false"))
+        if bad.any():
+            raise ValueError(f"probable_match holds {sorted(set(low[bad].tolist()))[:3]}: not true/false (register D1)")
+        return low == "true"
+    raise TypeError(f"probable_match of dtype {flags.dtype}: neither boolean nor true/false strings (register D1)")
+
+
 def map_dr3_to_dr4(dr3_ids, neighbourhood: Mapping) -> dict:
     """For each DR3 source_id: its DR4 source_id (−1 unless ``same`` or ``changed``) and its status (module
     docstring), from the rows of ``dr3_neighbourhood`` (at least ``source_id``, ``dr3_source_id``,
@@ -58,9 +75,9 @@ def map_dr3_to_dr4(dr3_ids, neighbourhood: Mapping) -> dict:
     if missing:
         raise KeyError(f"dr3_neighbourhood lacks {missing}: the data model changed? (design/dr4_assumptions.md D1)")
     dr3_ids = np.asarray(dr3_ids, np.int64)
-    probable = np.asarray(neighbourhood["probable_match"]).astype(bool)
-    n_dr3 = np.asarray(neighbourhood["dr3_source_id"], np.int64)[probable]
-    n_dr4 = np.asarray(neighbourhood["source_id"], np.int64)[probable]
+    match = probable(neighbourhood["probable_match"])
+    n_dr3 = np.asarray(neighbourhood["dr3_source_id"], np.int64)[match]
+    n_dr4 = np.asarray(neighbourhood["source_id"], np.int64)[match]
     # how many probable matches each DR3 source has, and each DR4 source
     u3, c3 = np.unique(n_dr3, return_counts=True)
     u4, c4 = np.unique(n_dr4, return_counts=True)
@@ -96,3 +113,25 @@ def rekey(table: Mapping, neighbourhood: Mapping, key: str = "source_id") -> tup
     out["dr3_source_id"] = np.asarray(table[key], np.int64)[keep]
     out[key] = m["dr4_source_id"][keep]
     return out, m["counts"]
+
+
+def dr4_table_of(dr3_ids, joined: Mapping) -> tuple[dict, dict]:
+    """The DR4 rows of a DR3 star list: ``joined`` holds one row per (DR3 star, DR4 neighbour), ``dr3_neighbourhood``'s
+    columns (``source_id`` the DR4 id, ``dr3_source_id``, ``probable_match``) beside the DR4 source's own columns. Each
+    star of ``dr3_ids`` that is ``same`` or ``changed`` (``map_dr3_to_dr4``) gets its probable match's row, keyed by the
+    DR4 ``source_id``, its DR3 id kept as ``dr3_source_id``; ``probable_match`` is dropped (true for every row kept).
+    Returns (table, identity): identity has every listed star's ``dr3_source_id``, ``dr4_source_id`` (−1 unless kept)
+    and ``status``, and the ``counts``."""
+    m = map_dr3_to_dr4(dr3_ids, joined)
+    dr3_ids = np.asarray(dr3_ids, np.int64)
+    keep = m["dr4_source_id"] >= 0
+    rows = np.flatnonzero(probable(joined["probable_match"]))
+    pair = {(int(a), int(b)): int(r) for a, b, r in zip(np.asarray(joined["dr3_source_id"], np.int64)[rows],
+                                                        np.asarray(joined["source_id"], np.int64)[rows], rows,
+                                                        strict=True)}
+    take = np.array([pair[(int(a), int(b))] for a, b in zip(dr3_ids[keep], m["dr4_source_id"][keep], strict=True)],
+                    dtype=np.int64)
+    table = {k: np.asarray(v)[take] for k, v in joined.items() if k != "probable_match"}
+    identity = {"dr3_source_id": dr3_ids, "dr4_source_id": m["dr4_source_id"], "status": m["status"],
+                "counts": m["counts"]}
+    return table, identity

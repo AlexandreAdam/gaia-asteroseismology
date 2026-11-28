@@ -107,14 +107,23 @@ def pixel_of(source_id, level: int = LEVEL) -> np.ndarray:
     return (np.asarray(source_id, np.int64) // SOURCE_ID_PER_LEVEL12) // 4 ** (12 - level)
 
 
+QUIET_G_RANGE = (7.5, 13.5)          # the quiet sample's cuts (module docstring), shared with DR4's query (study 81)
+QUIET_ABSOLUTE_MIN = 2.0             # M_G fainter than this
+QUIET_PARALLAX_SNR_MIN = 10.0
+QUIET_RUWE_MAX = 1.4
+QUIET_EPOCHS_MIN = 30
+
+
 def quiet_sample(G, bp_rp, parallax, parallax_error, ruwe, n_epochs, variable=None,
-                 g_range=(7.5, 13.5), absolute_min: float = 2.0) -> np.ndarray:
+                 g_range=QUIET_G_RANGE, absolute_min: float = QUIET_ABSOLUTE_MIN) -> np.ndarray:
     """The quiet stars (module docstring): a boolean mask. ``variable``: True where the star is flagged variable."""
     G, parallax = np.asarray(G, float), np.asarray(parallax, float)
     with np.errstate(divide="ignore", invalid="ignore"):
         M = G + 5 * np.log10(parallax / 100.0)
-        ok = ((G >= g_range[0]) & (G <= g_range[1]) & (parallax / np.asarray(parallax_error, float) > 10)
-              & (M > absolute_min) & (np.asarray(ruwe, float) < 1.4) & (np.asarray(n_epochs) >= 30)
+        ok = ((G >= g_range[0]) & (G <= g_range[1])
+              & (parallax / np.asarray(parallax_error, float) > QUIET_PARALLAX_SNR_MIN)
+              & (M > absolute_min) & (np.asarray(ruwe, float) < QUIET_RUWE_MAX)
+              & (np.asarray(n_epochs) >= QUIET_EPOCHS_MIN)
               & np.isfinite(np.asarray(bp_rp, float)))
     if variable is not None:
         ok &= ~np.asarray(variable, bool)
@@ -147,7 +156,7 @@ class QuietStars:
         return cls(np.asarray(source_id, np.int64), np.asarray(G, float), np.asarray(colour, float), Y, S, M, T)
 
     @classmethod
-    def from_lightcurve_files(cls, paths, min_epochs: int = 30) -> tuple[QuietStars, dict]:
+    def from_lightcurve_files(cls, paths, min_epochs: int = QUIET_EPOCHS_MIN) -> tuple[QuietStars, dict]:
         """From light-curve files (the clean files of ``epochs-to-clean``): each star's G rows in relative flux, F/F_ref − 1
         (``LightCurve.to``: F_ref the file's reference flux, or the error-weighted median without one, as the giants'
         rows are made; the offset from the simulator's 1 + … is the star's mean μ_k to the fit), its reported errors and times, the

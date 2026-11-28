@@ -79,10 +79,11 @@ def fetch_table(query: str, tries: int, run=launch, wait: float = 10.0):
 
 def as_arrays(table) -> dict:
     """A table's columns as plain arrays: strings as str, numbers as float with NaN for masked (ints become float,
-    but source_id is kept as int64)."""
+    but identifiers, ``source_id`` and any ``*_source_id`` such as DR4's ``dr3_source_id``, are kept as int64: a float
+    holds only 15–16 of their 19 digits)."""
     out = {}
     for col in table.colnames:
-        if col == "source_id":
+        if col == "source_id" or col.endswith("_source_id"):
             out[col] = np.asarray(table[col], np.int64)
         elif table[col].dtype.kind in "SUO":
             out[col] = np.asarray(np.ma.filled(table[col], ""), str)
