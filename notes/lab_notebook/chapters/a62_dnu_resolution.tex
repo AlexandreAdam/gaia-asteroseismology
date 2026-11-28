@@ -1,0 +1,243 @@
+\chapter[Can Gaia resolve $\Delta\nu$?]{Can Gaia resolve $\Delta\nu$? The sampling, the window function, and what a prior
+recovers (studies 79 and 76)}\label{ch:a62_dnu}
+\emph{2026-11-27.} \textbf{Purpose.} A59 found that no star of the first rehearsal carries more than a nat or two of
+information on $\Delta\nu$, and proposed dropping the $\Delta\nu$ relation from T1's law (G1 of
+\texttt{design/T1\_model\_simplification.md}). Before deciding, the question is asked from first principles. First, from
+the sampling and the photometric noise alone: is there enough resolution in a Gaia time series to resolve $\Delta\nu$,
+and where in $\nu_{\max}$? This needs no fit: it is an argument from the window function, of Fisher's kind. Then as
+Bayesians: most red giants' $\nu_{\max}$ lies in the window's alias forest, an ill-posed inverse problem; a Gaussian
+process is a strong prior, and a population is another. How much of what the window loses do they recover, for
+$\nu_{\max}$ and for $\Delta\nu$, and under what conditions? What we believed: that Gaia cannot see $\Delta\nu$ star by
+star (A58--A59), but that the population might, through a few anchor stars or through many weak ones. What waits on it:
+G1, and with it decision~4 (c fixed at 1).
+
+\section{Gaia's sampling across the sky}\label{sec:a62_sampling}
+The nominal DR4 scanning law at \dnrPositions{} positions uniform on the sky (the epoch library, with DR3's gaps and
+the random loss of transits) gives between \dnrEpochsMin{} and \dnrEpochsMax{} G epochs per source over about 5.5
+years: \dnrEpochsMedian{} at the median, \dnrEpochsFive{} at the 5th percentile, \dnrEpochsNinetyFive{} at the 95th and
+\dnrEpochsNinetyNine{} at the 99th (Figure~\ref{fig:a62_epochs}). The number is set mostly by ecliptic latitude:
+lowest near the ecliptic, highest in a narrow ridge near $|\beta|\simeq45^\circ$, where the scanning law's great circles
+crowd. Rich samplings are rare: one position in twenty has more than \dnrEpochsNinetyFive{} epochs. Three positions
+represent the range from here on: a sparse one (\dnrPickSparse{} epochs), a typical one (\dnrPickTypical) and a rich one
+(\dnrPickRich).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bm01_gaia_epochs}
+\caption{DR4's G epochs per source over the sky: (a) against ecliptic latitude, the three positions used below marked;
+(b) their distribution, with its percentiles.}
+\label{fig:a62_epochs}
+\end{figure}
+
+\section{The window function and the scales of the problem}\label{sec:a62_window}
+For epochs $t_n$, the periodogram of a star is its power spectrum convolved with the window
+$W(f)=|\sum_n e^{2\pi i f t_n}|^2/N^2$, plus the noise. Four scales decide whether a comb of spacing $\Delta\nu$ can be
+seen at $\nu_{\max}$:
+\begin{itemize}
+\item \textbf{The resolution}, $1/T\simeq\dnrResolutionUhz$\,µHz, far finer than $\Delta\nu$ everywhere in T1's range
+($\Delta\nu_{\rm SR}=\dnrDnuLow$, \dnrDnuMid{} and \dnrDnuOne\,µHz at $\nu_{\max}=0.1$, 0.3 and 1\,µHz): the baseline is
+not the limit.
+\item \textbf{The modes' widths}, $\nu_{\max}/Q$ with $Q\simeq18$ (the richer model's median on Kepler's giants, A57),
+against $\Delta\nu\simeq\nu_{\max}/4$: the modes are separate peaks.
+\item \textbf{The window's aliases} (Figure~\ref{fig:a62_windows}): beyond $\sim0.1$\,µHz the window never falls to zero.
+A floor of peaks at 0.1--0.3 of the main lobe runs through every frequency, with single aliases up to $\sim0.45$ at sparse
+positions and a clean pair near $1/(63\,{\rm d})=\dnrPrecessionUhz$\,µHz, Gaia's precession, at rich ones. $\Delta\nu$
+equals that alias at $\nu_{\max}\simeq\dnrNumaxAtPrecession$\,µHz, where Gaia measures $\nu_{\max}$ best: the comb's
+spacing and the window's own pattern are confused there by construction. This is A58's scan-law alias from first
+principles.
+\item \textbf{The noise}, per independent frequency, against the modes' power: below.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bm02_windows}
+\caption{The window $W(f)$ of the sparse, typical and rich positions, with $\Delta\nu_{\rm SR}$ at three $\nu_{\max}$ (red)
+and the precession's alias, $1/(63\,{\rm d})$ (grey).}
+\label{fig:a62_windows}
+\end{figure}
+
+\section{The information in the window}\label{sec:a62_information}
+\paragraph{The argument.} The expected periodogram on a star's epochs is exactly
+$\mathrm E P(f)=\frac1N\sum_{nm}K(t_n-t_m)\cos2\pi f(t_n-t_m)$ plus the noise, the window convolved with the spectrum.
+Treating its ordinates at $f_k=k/T$ as independent exponentials (Whittle's approximation), the information on the
+template's parameters $\theta=(\log\nu_c,\log\Gamma,\log c,\log A)$ is $I_{ij}=\sum_k\partial_i\ln\mathrm EP(f_k)\,
+\partial_j\ln\mathrm EP(f_k)$, and $\sigma(\log c)=(I^{-1})_{cc}^{1/2}$, marginal over the others (Figure~\ref{fig:a62_info};
+the template at $c=1$, $s=1$, $Q=18$).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bm03_dnu_information}
+\caption{$\sigma(\log_{10}c)$ from the window argument against $\nu_{\max}$, for the three samplings and three
+signal-to-noise ratios $A/\sigma$; stars: the exact Fisher matrix of the time series at three points ($A/\sigma=3$).
+Dotted: 0.05\,dex.}
+\label{fig:a62_info}
+\end{figure}
+
+\paragraph{Locally, $\Delta\nu$ is measurable.} At $A/\sigma=3$, $\sigma(\log c)$ is \dnrSigCTypicalLowThree\,dex at
+$\nu_{\max}=0.3$\,µHz on the typical sampling (\dnrSigCRichLowThree{} on the rich, \dnrSigCSparseLowThree{} on the sparse),
+\dnrSigCTypicalOneThree{} at 1\,µHz and \dnrSigCTypicalHighThree{} at 3\,µHz. The exact Fisher matrix of the time series agrees
+(typical: \dnrCheckTypicalLowFisher{} against \dnrCheckTypicalLowWhittle{} at 0.3\,µHz, \dnrCheckTypicalOneFisher{} against
+\dnrCheckTypicalOneWhittle{} at 1\,µHz), and is tighter at the lowest $\nu_{\max}$ (\dnrCheckTypicalLowestFisher{} against
+\dnrCheckTypicalLowestWhittle{} at 0.1\,µHz), where the phases the periodogram discards carry information.
+
+\paragraph{Signal-to-noise hardly matters; the samples do.} From $A/\sigma=3$ to 10, $\sigma(\log c)$ barely moves
+(\dnrSigCTypicalLowThree{} to \dnrSigCTypicalLowTen{} at 0.3\,µHz). Stochastic modes give one realization of the comb per
+independent frequency: once the signal dominates the noise, the information is set by how many independent frequencies
+fall in the envelope, $\sim T\,\nu_{\max}$, and by how the window mixes them, not by the noise. More epochs and a
+longer span help; a brighter star does not.
+
+\paragraph{But the information is local.} Fisher's matrix is the curvature at the true value. It says nothing about other
+peaks of the likelihood elsewhere in $c$, and A58 found them: spacings the scan law makes nearly as good. A sharp peak
+among peaks of equal height is a small local error and a flat posterior. Whether the global likelihood narrows
+$\Delta\nu$ is a Bayesian question.
+
+\section{The Bayesian view: $\nu_{\max}$ in the alias forest}\label{sec:a62_numax}
+\paragraph{The test.} Stars are drawn from the template ($c=1$, $s=1$, $Q=18$) on the typical and the rich epochs, at
+$\nu_{\max}$ from 0.1 to 3\,µHz and $A/\sigma=3$ and 10, forty each. For each, the exact likelihood is computed on a grid
+of $\log\nu_c$ (the other parameters at the truth), and the share of stars whose highest peak is the truth's (within
+0.02\,dex) is counted, with a flat prior and with a population-like prior: a Gaussian of \dnrPriorSd\,dex around the
+$\nu_{\max}$ that $L$, $T_{\rm eff}$ and the law would predict, its centre itself scattered by that width
+(Figure~\ref{fig:a62_recovery}a, b; examples in Figure~\ref{fig:a62_examples}, top).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bm04_alias_recovery}
+\caption{Template stars on the typical and rich epochs: (a) the share whose likelihood in $\nu_c$ peaks at the truth;
+(b) the same with a \dnrPriorSd-dex prior; (c) the information the light curve adds on $c$ (the KL of its normalized
+likelihood from a flat prior over $\pm0.4$\,dex), with the other parameters at the truth.}
+\label{fig:a62_recovery}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{bm05_alias_examples}
+\caption{One star each at $\nu_{\max}=0.3$, 1 and 3\,µHz (typical epochs, $A/\sigma=10$): top, the log-likelihood in $\nu_c$
+(grey) and with the prior (red); bottom, the log-likelihood in $c$.}
+\label{fig:a62_examples}
+\end{figure}
+
+\paragraph{Where the Gaussian process recovers $\nu_{\max}$, and where not.} Below the forest the likelihood's peak is
+the truth for nearly every star: \dnrTypicalLowestTenFlat\,\% at 0.1\,µHz on the typical epochs, \dnrRichLowestTenFlat\,\%
+on the rich. In the forest it falls: \dnrTypicalLowTenFlat\,\% at 0.3\,µHz and \dnrTypicalOneTenFlat\,\% at 1\,µHz on the
+typical epochs ($A/\sigma=10$; \dnrTypicalOneThreeFlat\,\% at $A/\sigma=3$), and \dnrRichOneTenFlat\,\% at 1\,µHz on the rich.
+The forest is visible in Figure~\ref{fig:a62_examples}: at 1\,µHz the likelihood is a comb of peaks within
+$\pm0.2$\,dex of the truth, a few nats apart. The time-domain likelihood does far better than the periodogram would (its
+peak is right for half the typical stars at 1\,µHz, inside a forest of aliases), which is what made the early tests
+(study 17, A15) look so good; but it does not make the forest disappear.
+
+\paragraph{Why a 0.1-dex prior helps little in the forest.} The prior moves the share at 1\,µHz from
+\dnrTypicalOneThreeFlat{} to \dnrTypicalOneThreePrior\,\% ($A/\sigma=3$, typical), at 0.3\,µHz from \dnrTypicalLowThreeFlat{}
+to \dnrTypicalLowThreePrior\,\%. The precession's aliases sit at $\log(1\pm f_{63}/\nu_{\max})$ from the truth:
+\dnrAliasOffsetLow\,dex at 0.3\,µHz but \dnrAliasOffsetOne\,dex at 1\,µHz, inside the prior's width. A prior separates aliases
+only when it is narrower than their spacing in $\log\nu$: at 1\,µHz that needs $\sim0.03$\,dex, a star whose mass is known.
+
+\paragraph{But the population does not pick peaks.} Peak-picking is the wrong measure for the population fit. With the
+exact integral over every stored cell (B1), each star enters with its whole likelihood, aliases included, and the
+population's law weighs them together. That is how the first rehearsal's law came back (A59): from 388 stars whose
+likelihoods were mostly broad or multimodal, every parameter within $1\sigma$ once the LSP's captures were removed. The
+forest costs information, not correctness, provided each likelihood is kept whole and exact.
+
+\section{The Bayesian view: $\Delta\nu$, star by star and summed}\label{sec:a62_dnu}
+\paragraph{Star by star.} At the true $\nu_c$ (an oracle: $\nu_c$, $\Gamma$ and $s$ known), the light curve narrows
+$\Delta\nu$ by \dnrTypicalLowestTenGainC\,nats at $\nu_{\max}=0.1$\,µHz on the typical epochs (\dnrRichLowestTenGainC{} on the
+rich), \dnrTypicalLowTenGainC{} (\dnrRichLowTenGainC) at 0.3\,µHz and \dnrTypicalOneTenGainC{} (\dnrRichOneTenGainC) at 1\,µHz
+(Figure~\ref{fig:a62_recovery}c), against about one nat to pin it to 0.1\,dex; the likelihood's peak in $c$ is the truth's
+for \dnrTypicalLowTenFlatC\,\% and \dnrRichLowTenFlatC\,\% of the stars at 0.3\,µHz. The examples
+(Figure~\ref{fig:a62_examples}, bottom) show why it stays modest: a few nats of contrast, several peaks. Without the oracle
+the information is less: the rehearsal's stored likelihoods, marginal over $\nu_c$'s aliases, $\Gamma$, $s$ and the LSP,
+narrow $u=\log(\nu_c/\Delta\nu)$ by \rhaUInfoSharp\,nats at the median for its sharp stars (A59).
+
+\paragraph{Summed over the population.} And yet the rehearsal's exact population fit on its 388 uncaptured stars measures
+the $\Delta\nu$ relation's exponent: $a_\rho=\rhaUncapturedArho\pm\rhaUncapturedErrArho$ (true 0.5), against
+$\pm\rhaTruthErrArho$ with every star's true $\Delta\nu$ and a prior of width 0.5. Information that no star holds, the
+population has: many fractions of a nat, added under one law. This is the hierarchical model doing what it is for.
+
+\paragraph{The box test: the information is the light curves'.} A flat likelihood inside a hard box still constrains
+the parameters at the box's edges, and the grid's $u$ range (1.2 to 15 orders) is such a box. So the fit was repeated
+with each of the \rhaFlatUStars{} stars' stored likelihood made exactly flat in $\Delta\nu$ inside that box (each cell's
+mass spread over the whole $u$ range, its $\nu_c$ marginal unchanged). The $\Delta\nu$ relation then falls back to its
+prior: $a_\rho=\rhaFlatUArho\pm\rhaFlatUErrArho$ (the prior's width 0.5), against $\pm\rhaUncapturedErrArho$ from the stored
+likelihoods; the $\nu_{\max}$ side does not move. The box contributes nothing: the constraint on the $\Delta\nu$ relation is
+the light curves' weak information on $\Delta\nu$, summed over the population.
+
+\section{Anchors}\label{sec:a62_anchors}
+Where the oracle information on $\Delta\nu$ exceeds two nats and the likelihood's peak in $c$ is usually right, a star
+measures $\Delta\nu$ almost alone: low $\nu_{\max}$ ($\lesssim0.3$\,µHz, the most luminous of T1) on rich epochs (the
+$|\beta|\simeq45^\circ$ ridge, one position in twenty with more than \dnrEpochsNinetyFive{} epochs), whatever its brightness
+(Section~\ref{sec:a62_information}). T1's 3.9 million candidates are spread over the sky; if a third of them have
+$\nu_{\max}\lesssim0.3$\,µHz, the ridge holds of order $10^4$--$10^5$ such stars. They would anchor the $\Delta\nu$ relation
+at its low-$\nu_{\max}$ end, as the asteroseismic masses anchor the mass scale, and the weak information of the others
+would carry it across the range.
+
+\section{Discussion}\label{sec:a62_discussion}
+\paragraph{Gaia has the resolution; the window takes it away; the population gives some back.} Neither the baseline nor
+the modes' widths stop Gaia from resolving $\Delta\nu$: locally, a light curve below 1\,µHz measures $\log c$ to a few
+hundredths of a dex. The window does: its alias forest, with the precession's alias right at $\Delta\nu$ where Gaia
+measures $\nu_{\max}$ best, puts other spacings nearly as high as the true one. Star by star, little survives; summed under
+one law, enough does to measure the $\Delta\nu$ relation in a few hundred stars. The rehearsal's exact fit is the
+demonstration, and the box test shows the information is the light curves', not the grid's.
+
+\paragraph{The template's adequacy depends on how rich the data are.} A template that is too simple is a source of bias,
+and the richer the data the more of the bias they expose; on poor data the same simple template may carry the right
+inductive bias, its missing detail invisible and its few parameters a strong, useful prior. The evidence so far follows
+this pattern: the template's $\nu_c$ is unbiased at T1's noise on every sky position, and a bias appears only on the
+richest, brightest sampling (A58: an offset of \tcalNuABright\,dex and a scatter of \tcalNuSBright\,dex at 183 epochs and a
+quarter of T1's error); the single mode is too simple even for typical data (A59); and the template read a truth with
+strong $\ell=1$ modes as $\Delta\nu/2$ (A57). For $\Delta\nu$ this lands where it hurts: the anchors are the richest stars
+by definition, where a three-mode comb is most likely to misread the real comb, and the many weak stars add their small
+biases as surely as their information. A per-star bias $b$ that is harmless for one star matters for the population once
+$N b^2$ is comparable to the per-star variance, since the law's error falls as $1/\sqrt N$ and the bias does not. So the
+question is not whether the template is right, too complicated or too simple in general, but where its bias, against
+its statistical error and summed over the stars, crosses the population's budget, as a function of the sampling and the
+signal-to-noise ratio. Study 77 measures exactly that, for $\nu_c$ and for $c$, on real Kepler light curves and on the
+richer models (N; P with its $\ell=0,1,2$ pattern) at six sky positions and three noise levels; its analysis reports the
+bias over the error by number of epochs and S/N. If the anchors lie beyond the threshold, they need a model matched to
+their data (a richer comb, P with its $\ell=1$ visibility free, which Gaia can tell from the template for some stars below
+0.5\,µHz, A57) or a calibration of the template's $c$ on Kepler injections at their sampling; the stage's posterior
+predictive checks, reserved in its output, would flag individual misfits.
+
+\paragraph{The same lens on the LSP.} An LSP's power sits at 0.006--0.04\,µHz (300--2000\,d); the window copies it,
+attenuated, into the alias forest where the oscillation lives (A45). Unmodelled, this is a bias, largest at the lowest
+$\nu_{\max}$ (A45, study 52). Modelled, the exact likelihood accounts for the leakage completely: in expectation, $\nu_{\max}$
+is unbiased with the LSP in, at a cost of a factor \lspLossSmall--\lspLossBig{} in its error (study 52). So including the LSP
+does remove its bias in principle. Its failures in practice (study 56: half the large LSPs missed; A59: ten stars captured)
+come from elsewhere, and this chapter suggests where: \emph{identifiability}. The template's own range reaches into the
+LSP's band (the training prior's periods up to 1000\,d, the grid's $\nu_c$ down to $2.5\times10^{-4}$\,d$^{-1}$, against the
+LSP's 300--2000\,d), so a slow signal has two explanations inside one model: an LSP plus an oscillation the window hides, or
+the template's own mode at the LSP's frequency with no LSP, which has fewer parameters to pay for. When the oscillation
+sits in the forest and the LSP is strong (A59's captured stars: $\nu_{\max}$ near 2\,µHz, LSPs of twice the others' rms), the
+data barely choose and Occam picks the capture. Forbidding one explanation (a floor on $\nu_c$ above the LSP's band)
+would be wrong: at T1's luminosity limit a 0.7\,M$_\odot$, 3200\,K giant has $\nu_{\max}\simeq0.055$\,µHz (211\,d), and with
+Gaia's luminosity errors stars of true $\log L\simeq3.9$ reach 335\,d, inside the band; a floor drawn from the scaling
+relation would moreover assume the law being measured and truncate the stars it does not fit. The project's own idea is
+the remedy instead: keep both explanations in each star's likelihood and let the population, which knows each star's
+$L$ and $T_{\rm eff}$, choose. A59's captured stars kept both (a ridge at the LSP's frequency, a plateau a few nats lower
+holding the truth); the population chose the ridges only because it could inflate the mass spread to give them support.
+A physical prior on the mass spread (isochrones and Kepler's masses: about 0.1\,dex) and a contamination component in
+the $\nu_{\max}$ relation close that door; both are tested on the rehearsal's stored likelihoods. The other suspects (an LSP outside the prior's 300--2000\,d, a real LSP's non-sinusoidal shape, the stage's
+search) are measured by the same run's arms.
+
+\paragraph{Validation must span the sampling, not only the signal-to-noise ratio.} The gold sample stratifies its stars by
+S/N alone, with the sky positions of T1's mix (about 6 of its 128 stars on the rich 5\,\% of the sky); the rehearsal draws
+positions uniformly (about 20 of its 400). Yet the sampling decides what a star can tell (Sections~\ref{sec:a62_information}
+--\ref{sec:a62_dnu}): the forest, the anchors, the template's bias. Both must be stratified across the number of epochs too:
+sparse, typical and rich (the rich oversampled), with S/N strata within, weighted back to T1's mix afterwards as the S/N
+strata already are.
+
+\section{Decisions}\label{sec:a62_decisions}
+\emph{Proposed 2026-11-27, awaiting your call.}
+\begin{enumerate}
+\item \textbf{G1: keep the $\Delta\nu$ relation in T1's law}, carried by the anchors and the population's weak information
+(the box test confirms that the rehearsal's constraint on $a_\rho$ is the light curves'), pending study 77's measurement of
+the template's bias in $c$ against its error by sampling.
+\item \textbf{Decision 4 revised for $c$}: $c$ free in the per-star model (A59: free or fixed, $\nu_c$ does not move), so that
+the light curves' information on $\Delta\nu$ reaches the population; $s$ fixed at 1 or integrated over (both leave $\nu_c$
+unbiased; the single mode stays rejected); no hard bound on $u$ in the per-star prior (a soft, wide one).
+\item \textbf{The template's adequacy judged by bias against error, summed over the stars, as a function of the sampling and
+the S/N} (study 77's analysis); a richer model or a calibration for the anchors if they cross the budget.
+\item \textbf{The gold sample (v2) and the rehearsal (v1) stratified across the number of epochs}, sparse, typical and rich
+(rich oversampled), with S/N strata within, weighted back to T1's mix.
+\item \textbf{The LSP's captures handled in the population, not by forbidding them star by star}: a physical prior on the
+mass spread and a contamination component in the $\nu_{\max}$ relation, tested on the rehearsal's stored likelihoods with
+the captured stars in; no floor on $\nu_c$ (it would be unphysical at T1's luminosity limit and circular in the law).
+\end{enumerate}

@@ -17,7 +17,11 @@ run wrote (fetched by hand into ``data/runs/full-rehearsal-v0/{survey,merge,summ
   the scaling relation (c = 1) and at the truth's own u: does fixing the template's spacing change ν_c?
 * **the population law**: the population fit again on the laptop, with the exact cells' term (``pieces_from_cells``,
   audit B1; the run used the earlier mixture approximation), on all stars and on subsets (the stars that finished, the
-  stars without an LSP), and run to convergence; each parameter's pull, and the law against the stars.
+  stars without an LSP), and run to convergence; each parameter's pull, and the law against the stars; and the box
+  test (``flat_u``): the same fit with every star's likelihood made flat in Δν inside the grid's u range (each cell's
+  mass spread over it, its ν_c marginal unchanged), to tell genuine Δν information from the box's edges; and test (a)
+  (``mass_prior``): all stars, the captured ones included, with a physical prior on the mass spread (``MASS_SPREAD``),
+  so that the fit cannot inflate it to make room for stars far off the law.
 
 Usage:
 
@@ -40,6 +44,7 @@ FITS = support.DATA / "rehearsal_anatomy_fits.json"
 STARS = support.DATA / "rehearsal_anatomy_stars.json"
 MAXITER = 30000                 # L-BFGS stops on its tolerance well before (the truth fit: ~7000)
 EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu")
+MASS_SPREAD = (float(np.log(0.1)), 0.5)          # ln σ_M [dex]: the prior of test (a), centred on 0.1 dex, a factor 1.65
 MICROHERTZ_PER_DAY = 1e6 / 86400.0
 
 
@@ -98,7 +103,8 @@ def refit():
             out["compare"][sub] = {k: lp(t) - base for k, t in thetas.items()} | {"stars": int(m.sum())}
             print("compare", sub, out["compare"][sub], flush=True)
         FITS.write_text(json.dumps(out, indent=1))
-    jobs = [("truth", "all"), ("cells", "all"), ("cells", "uncaptured"), ("cells", "no_lsp")]
+    jobs = [("truth", "all"), ("cells", "all"), ("cells", "uncaptured"), ("cells", "no_lsp"),
+            ("flat_u", "uncaptured"), ("mass_prior", "all")]
     for kind, sub in jobs:
         key = f"{kind}/{sub}/{MAXITER}"
         if key in out or sub not in subsets:
@@ -110,9 +116,21 @@ def refit():
             data = ef.Survey.build([ef.components_from_truth(y, 1e-3) for y in tr["logy"][rows][m]], *args)
             start = None
         else:                   # started at the fit on the truth's y (the run's own control: data, not θ_true)
-            data = ef.Survey.from_cells([p for p, k in zip(pieces, m, strict=True) if k], *args)
+            chosen = [p for p, k in zip(pieces, m, strict=True) if k]
+            if kind == "flat_u":    # the box test: each cell's mass spread over the whole u range, so that every
+                edges = np.asarray(stage["attrs"]["u_edges"])        # star's likelihood is flat in Δν inside the
+                chosen = [np.column_stack([p[:, :2], np.full(len(p), edges[0]), np.full(len(p), edges[-1]), p[:, 4]])
+                          for p in chosen]                         # grid's box, its ν_c marginal unchanged
+            data = ef.Survey.from_cells(chosen, *args)
             start = np.array([run_fit["fit_truth"]["theta"][n] for n in ef.NAMES])
-        fit = ef.fit(data, theta0=start, maxiter=MAXITER)
+        base_prior = ef.log_prior
+        if kind == "mass_prior":    # test (a): a physical prior on the mass spread (isochrones and Kepler's masses:
+            k_m = ef.NAMES.index("log_sig_M")                      # ~0.1 dex), so the fit cannot inflate it to
+            ef.log_prior = lambda th, base=base_prior, k=k_m: base(th) - 0.5 * ((th[k] - MASS_SPREAD[0]) / MASS_SPREAD[1]) ** 2
+        try:                                                       # make room for stars far off the law (A59)
+            fit = ef.fit(data, theta0=start, maxiter=MAXITER)
+        finally:
+            ef.log_prior = base_prior
         fit.pop("covariance")
         fit["pulls"] = {k: (fit["theta"][k] - theta[k]) / fit["error"][k] if fit["error"][k] > 0 else None
                         for k in ef.NAMES}
@@ -521,7 +539,8 @@ def numbers(stars, fits, run_fit, stage) -> dict:
            "rhaOtherSigma": f"{np.median([s['lsp_sigma'] for s, c in zip(stars, cap, strict=True) if s['lsp'] and not c]) * 1e3:.1f}",
            "rhaRunIter": str(run_fit["fit_cells"]["iterations"])}
     names = {"truth": f"truth/all/{MAXITER}", "Exact": f"cells/all/{MAXITER}",
-             "NoLsp": f"cells/no_lsp/{MAXITER}", "Uncaptured": f"cells/uncaptured/{MAXITER}"}
+             "NoLsp": f"cells/no_lsp/{MAXITER}", "Uncaptured": f"cells/uncaptured/{MAXITER}",
+             "FlatU": f"flat_u/uncaptured/{MAXITER}", "MassPrior": f"mass_prior/all/{MAXITER}"}
     pulls = {"Run": run_fit["pulls_cells"], **{k: fits[v]["pulls"] for k, v in names.items() if v in fits}}
     thetas = {"Run": run_fit["fit_cells"]["theta"], **{k: fits[v]["theta"] for k, v in names.items() if v in fits}}
     errs = {"Run": run_fit["fit_cells"]["error"], **{k: fits[v]["error"] for k, v in names.items() if v in fits}}

@@ -23,6 +23,13 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      high); the single mode against the template decided on injections, study 77 (`template-injection-v0`, planned, to
      submit); the Δν relation out of T1's law proposed (no star carries information on Δν). The LSP's effect on ν_max
      and a flag for the stars it captures: study 78 (`lsp-injection-v0`, planned, to submit).
+     **The model simplified, and how it propagates** (2026-11-27): `design/T1_model_simplification.md`: the accepted
+     decisions (measuring stick; no calibration; one mode rejected; B1; NPE production), the proposed ones (A: the Δν
+     relation out of the law; B: a contamination term; C: the LSP-capture flag), the gates (G1, G2: your calls on A and
+     on the NPE head), and thirteen work packages with proposed owners and order. **Revised by A62 (study 79):** Gaia's
+     light curves carry weak information on Δν that the population sums (the rehearsal's exact fit: a_ρ ± 0.07 from 388
+     stars; the box test: none of it from the grid's bounds), so c stays free and the Δν relation is kept (proposed);
+     validation stratified by number of epochs (WP12); the LSP's captures handled in the population (WP13).
   1. in parallel: **T1.6 (Fisher)** on the laptop; **T1.13, the LSP in the model** (one model since 2026-11-24; design, then in the likelihood, the
      simulator and the per-star step: on the critical path, 2026-11-23); the evaluator benchmark (study 47, done
      2026-11-23: 44 ms a cell on an A100 at a 16 384-row batch, 1.2 s on a genoa core; 5 × 5 nodes rejected as is);
