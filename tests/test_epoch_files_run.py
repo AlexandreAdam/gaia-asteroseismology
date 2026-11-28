@@ -102,3 +102,35 @@ def test_raw_batches_become_the_stages_clean_files(survey):
     before = (out / "clean" / "clean_0000.h5").stat().st_mtime_ns
     again = run(TaskContext("r", "clean", 0, 3, out), batches=str(root / "missing"), sources="x", scan_law="y")
     assert again == summaries[0] and (out / "clean" / "clean_0000.h5").stat().st_mtime_ns == before
+
+
+def test_several_batches_a_task_give_the_same_files(survey, tmp_path):
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    from gaia_asteroseismology.tasks import get_task
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    table, gaia = survey["table"], survey["gaia"]
+    stars = np.unique(np.asarray(table["source_id"], np.int64))
+    archive.fetch_raw_epochs(stars, tmp_path / "raw", per_call=2, per_file=3,
+                             load=lambda q: zipped(table[np.isin(table["source_id"], q)]), wait=0)
+    np.savez(tmp_path / "list.npz", **gaia)
+    survey["scan"].write(tmp_path / "scan_law.npz")
+    paths = {"batches": str(tmp_path / "raw"), "sources": str(tmp_path / "list.npz"),
+             "scan_law": str(tmp_path / "scan_law.npz")}
+    run = get_task("epochs-to-clean").function
+    n = 3                                                       # 8 stars, 3 a batch
+    for i in range(n):
+        run(TaskContext("r", "clean", i, n, tmp_path / "one"), **paths)
+    done = [run(TaskContext("r", "clean", i, 2, tmp_path / "two"), per_task=2, n_batches=n, **paths) for i in range(2)]
+    assert [d["batches"] for d in done] == [["batch_0000.zip", "batch_0001.zip"], ["batch_0002.zip"]]
+    assert sum(d["stars"] for d in done) == stars.size
+    for k in range(n):
+        a, b = (tmp_path / d / "clean" for d in ("one", "two"))
+        assert json.loads((a / f"summary_{k:04d}.json").read_text()) == json.loads((b / f"summary_{k:04d}.json").read_text())
+        la, lb = (read_lightcurves(d / f"clean_{k:04d}.h5").lightcurves for d in (a, b))
+        np.testing.assert_array_equal(la.source_id, lb.source_id)
+        np.testing.assert_array_equal(la.band, lb.band)
+        np.testing.assert_array_equal(np.concatenate([lc.value for lc in la]), np.concatenate([lc.value for lc in lb]))
+    with pytest.raises(ValueError, match="takes no batch"):
+        run(TaskContext("r", "clean", 2, 3, tmp_path / "two"), per_task=2, n_batches=n, **paths)
+    with pytest.raises(ValueError, match="--n-batches"):
+        run(TaskContext("r", "clean", 0, 1, tmp_path / "two"), per_task=2, **paths)
