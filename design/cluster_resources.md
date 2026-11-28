@@ -45,6 +45,26 @@ InfiniBand.
 All on InfiniBand. The CPU path runs one star per process (about 1.7 cores each, JAX's intra-op threads off), so a
 whole node runs half its cores' worth of stars at a time.
 
+## Partitions, per-user limits and what we are charged (2026-11-28)
+
+Slurm charges what a job holds (cores × time, GPUs × time), not what it uses. The partition decides what a job holds:
+
+| partition | nodes | per user (QOS) | for |
+|---|---|---|---|
+| `genx` | **shared**: a task holds the cores it asks for | 256 cores, 4 TB memory, 50 running jobs | CPU tasks smaller than a node (our 1-core fits, summaries) |
+| `gen` (the default) | **whole nodes** | — | tasks that fill a node |
+| `cca`, `ccb`, `ccm`, `ccq`, … (centre) | **whole nodes** | 3840 cores, 45 nodes, 50 running jobs | tasks that fill a node |
+| `gpu` | shared, per GPU | 16 GPUs, 288 cores, 4 TB memory, 16 running jobs | our GPU tasks (`-C a100-80gb`/`h100-80gb`) |
+
+Every QOS also caps submitted jobs at 500 per user, **array tasks counted one by one** (study 77's first submission hit
+it). From `sacctmgr -n show qos format=name,maxtrespu,maxjobspu,maxsubmitpu`.
+
+The lesson (2026-11-28): studies 77 and 78 asked for 1 core per task without naming a partition, so their tasks went to
+`gen` and each held a whole node (`squeue` showed 64 and 128 CPUs for 1-CPU tasks): two running tasks held 192 cores,
+some 550 core-hours were charged for ~5 core-hours of work, and the rest of the arrays waited on
+`QOSMaxCpuPerUserLimit`. In `genx` the same arrays run 50 at a time and are charged 1 core each. `gaia-seismo-jobs`
+now warns at plan time about any CPU task smaller than a node outside `genx` (`jobs.bundles.SHARED_PARTITIONS`).
+
 ## What this means for us
 - **One GPU is the unit.** Our work is many independent stars, so a job is one GPU (or a few on one node)
   and scale comes from Slurm arrays, not from multi-node jobs. InfiniBand does not matter to us.
@@ -79,6 +99,8 @@ or MIG slices on rusty): a study's resources must name the cluster as well as th
 # Both
 
 ## Usage policy while developing
+- **Optimal use first**: request what a task is measured to use (cores, memory, time), small CPU tasks in `genx`,
+  GPU tasks with one GPU and one CPU unless measured otherwise (partitions above).
 - One node, one GPU, short jobs, until the profiles say what a run costs.
 - Every heavy run states its cost (GPU-hours, memory, output size) before it is submitted (M5d cost model).
 - Scale out with arrays; no cap on how many array tasks run at once (your call, 2026-11-13: common practice on

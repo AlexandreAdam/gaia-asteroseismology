@@ -146,9 +146,14 @@ def array_tasks(spec: str | None) -> tuple[int, int | None]:
     return n, int(cap) if cap else None
 
 
+SHARED_PARTITIONS = ("genx",)      # rusty's partition for jobs smaller than a node: nodes shared, a task charged its cores
+SMALLEST_NODE = 64                 # cores: rusty's smallest CPU node (icelake); gen and the centre partitions give whole
+#                                    nodes, so a 1-core task there holds (and is charged) 64–128 cores (2026-11-28)
+
+
 def resource_view(jobs: dict) -> dict:
     """Per job of a bundle (name → autoslurm job), the array and the resources per task; the worst case."""
-    rows, gpu_h, cpu_h, unbounded = [], 0.0, 0.0, []
+    rows, gpu_h, cpu_h, unbounded, whole = [], 0.0, 0.0, [], []
     for name, job in jobs.items():
         r = job.get("slurm", {})
         n, cap = array_tasks(r.get("array"))
@@ -159,13 +164,15 @@ def resource_view(jobs: dict) -> dict:
         else:
             gpu_h += n * g * t
             cpu_h += n * c * t
+        if g == 0 and c < SMALLEST_NODE and r.get("partition") not in SHARED_PARTITIONS:
+            whole.append(name)
         rows.append({"job": name, "array": r.get("array"), "tasks": n, "max_concurrent": cap,
                      "partition": r.get("partition", "default"), "constraint": r.get("constraint"), "gpus": g,
                      "cpus": c, "mem": r.get("mem"), "time": r.get("time"),
                      "depends_on": list(job.get("dependencies", []))})
     return {"jobs": rows, "n_jobs": len(rows), "n_tasks": sum(row["tasks"] for row in rows),
             "worst_case_gpu_hours": round(gpu_h, 2), "worst_case_cpu_hours": round(cpu_h, 2),
-            "jobs_without_time_limit": unbounded}
+            "jobs_without_time_limit": unbounded, "whole_node_jobs": whole}
 
 
 def read_bundle(path) -> dict:
@@ -187,4 +194,7 @@ def format_resource_view(view: dict) -> str:
                f"GPU-hours, {view['worst_case_cpu_hours']} CPU-hours")
     if view["jobs_without_time_limit"]:
         out.append(f"no time limit (the partition's default applies): {', '.join(view['jobs_without_time_limit'])}")
+    if view.get("whole_node_jobs"):
+        out.append(f"WARNING, CPU tasks smaller than a node outside {'/'.join(SHARED_PARTITIONS)}: each holds and is "
+                   f"charged a whole node (64–128 cores): {', '.join(view['whole_node_jobs'])}")
     return "\n".join(out)

@@ -28,12 +28,13 @@ by maximum likelihood (the mean profiled, the jitter free, 24 starts in ν_c ove
 **The cluster run** (``run()``; CPU, 1 core each):
 
   fits     ``template-injection``: 125 tasks, every 125th mock each (~470 mocks, 3 models × 24 starts, the numpy fit:
-           nothing compiled); 1 CPU, 4 GB, 4 h (6.6 s a mock on the laptop, ~1 h a task; the cluster's cores may be
-           slower). v0 (250 tasks, JAX) timed out compiling: 6–12 minutes a compilation on the cluster's CPU nodes.
+           nothing compiled, the draws' covariances numpy too); 1 CPU, 4 GB, 8 h (genx: rusty's shared-node partition; the default `gen` gives each task a whole node; 14 s a mock on the laptop over a
+           spread sample, ~1.8 h a task; the cluster's cores may be twice slower). v0 (JAX fits) and v1 (JAX draws) were
+           cancelled: a JAX compilation took 4–12 minutes on the cluster's CPU nodes.
   summary  ``template-injection-summary``: the shards into results.npz. 1 CPU, 8 GB, 20 min.
 
 The input file (``--build-input``: data/template_injection/mocks.npz, ~5 MB) is copied by hand to
-``<results>/gaia-seismo/template-injection-v0/input/mocks.npz`` before the run (done for v0; v1 reads it there). On ceph: 125 shard files and one summary,
+``<results>/gaia-seismo/template-injection-v0/input/mocks.npz`` before the run (done for v0; later versions read it there). On ceph: 125 shard files and one summary,
 ~50 MB in all (125 shard files).
 
 Usage:
@@ -41,8 +42,8 @@ Usage:
     python studies/77_template_injection.py --build-input      # data/template_injection/mocks.npz
     python studies/77_template_injection.py --time             # a few mocks on the laptop: seconds per mock
     gaia-seismo-jobs plan studies/77_template_injection.py --machine rusty
-    gaia-seismo-jobs submit template-injection-v1 --context --resources
-    python studies/77_template_injection.py --analyse          # data/runs/template-injection-v1/summary -> bl0*, tin…
+    gaia-seismo-jobs submit template-injection-v2 --context --resources
+    python studies/77_template_injection.py --analyse          # data/runs/template-injection-v2/summary -> bl0*, tin…
 """
 from __future__ import annotations
 
@@ -57,7 +58,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import study_support as support  # noqa: E402
 
-NAME = "template-injection-v1"
+NAME = "template-injection-v2"
 INPUT = support.DATA / "template_injection" / "mocks.npz"
 REMOTE_INPUT = "template-injection-v0/input/mocks.npz"      # copied there for v0; v1 reads the same file
 MICROHERTZ_PER_DAY = 1e6 / 86400.0
@@ -67,8 +68,8 @@ N_TASKS = 125
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
            "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}     # one core: numpy's BLAS too (OMP_NUM_THREADS is set
 #                                                                 at run time from SLURM_CPUS_PER_TASK, jobs.bundles)
-FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "04:00:00", "environment": CPU_ENV}
-SUMMARY_CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
+FITS_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "08:00:00", "environment": CPU_ENV}
+SUMMARY_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
 
 
 def _load(name: str, file: str):

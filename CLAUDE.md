@@ -68,6 +68,22 @@ jobs, or hammer ceph). So:
   never millions in all; aggregate small outputs into one file (HDF5, Parquet) instead of one file per number or
   per star; many small temporary files go to node-local `/tmp`. When a task scales from a few inputs to hundreds
   of jobs, check its I/O pattern (files created, opened, listed per job) before planning the run.
+- **Use the cluster's resources optimally: every core and GPU we hold is charged, used or not.** Before planning,
+  measure a task's real cost (seconds per item on a spread sample) and size requests to it: CPUs, memory and time
+  per task from the measurement, with a safety factor, never "to be safe" reservations.
+  - **Small CPU tasks go to `genx`** (`"partition": "genx"`), rusty's partition for jobs smaller than a node, whose
+    nodes are shared. `gen` (the default when a study names none) and the centre partitions (`cca`, `ccm`, …) give
+    each job **whole nodes**: a 1-core task there holds and is charged 64–128 cores, and fills the per-user core cap
+    so the rest of the array waits (2026-11-28: two 1-core injection tasks held 192 cores, ~550 core-hours wasted,
+    every other task pending on `QOSMaxCpuPerUserLimit`). Whole-node partitions only for tasks that use a node.
+    `gaia-seismo-jobs plan`/`show --resources` print a WARNING for any CPU task under a node outside `genx`.
+  - **GPU tasks**: `-p gpu`, one GPU and 1 CPU unless the task is measured to need more cores; no idle CPUs.
+  - **No JAX compilation on CPU nodes** where numpy will do: a compilation took 4–12 minutes per call there
+    (2026-11-27), longer than the work.
+  - **Per-user limits (rusty, `sacctmgr show qos`, 2026-11-28)**: `genx` 256 cores and 50 running jobs; `gpu` 16
+    GPUs, 288 cores, 16 running jobs; centre partitions 3840 cores, 45 nodes, 50 running jobs; 500 submitted jobs in
+    every QOS, **array tasks counted one by one**. Size arrays so a run fits these (a few hundred tasks), and state in
+    the resource view how many tasks run at once and the expected wall time, not only the worst-case hours.
 - **At most 50 jobs per submission** (Slurm submissions; an array is one job, whatever its size): arrays of
   hundreds of tasks are fine and need no cap on how many run at once (`--array=0-N`, no `%K`). `bundle` and `submit`
   refuse a bundle of more than 50 jobs; merge stages into arrays instead of adding jobs.

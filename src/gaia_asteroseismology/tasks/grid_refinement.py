@@ -36,6 +36,7 @@ Reference: the lab notebook (notes/lab_notebook), Chapter A41, "The grid's refin
 """
 from __future__ import annotations
 
+import functools
 import json
 import time
 
@@ -108,28 +109,54 @@ def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
     return k, int(i - edges[k])
 
 
-def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55):
-    """Star i of an S/N-stratified selection (T1.15 (b)): stratum k of the S/N ``edges`` and position j in it from
-    ``stratum_slot`` (``per_stratum``: a count for every stratum, or one per stratum), its j-th star among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a
-    stratum's stars are T1's own mix of ν_max, Q and sampling). G band only, the outlier mixture of the reference
-    likelihood. Returns (S/N, θ (7,), StarData, stratum, the star's tokens for a network head)."""
+@functools.lru_cache(maxsize=2)
+def selection_pool(n_draw: int = 6000, seed: int = 55):
+    """The stratified selections' pool: ``n_draw`` validation draws of ``seed`` (the training prior, the small epoch
+    library's validation positions), each star's S/N (A / median σ over its rows), whether it is in T1's domain, and its
+    number of G epochs. Computed once per process."""
     from ..amortized.domain import T1, in_domain, observables
-    from ..amortized.exact import OUTLIER_DOF
-    from ..amortized.stream import challenge_config, draw_stars, stream_rng
+    from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
-    from ..star_inference.evidence_pipeline import star_data
-    from ..star_inference.instrument_model import InstrumentModel
     tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
                                 prior=TemplatePrior())
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = in_domain(observables(tokens), T1)
+    g_epochs = np.array([int(np.sum(t.values[:, 2] > 0.5)) for t in tokens])
+    return tokens, lcf, snr, ok, g_epochs
+
+
+def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None):
+    """(the pool index q, the cell k, the position j) of star i of a stratified selection: cell k and position j from
+    ``stratum_slot``; without ``epoch_edges`` the cells are the S/N strata of ``edges``; with them (study 70 v2, lab
+    notebook A62: the sampling decides what a star can tell), the cells are (epoch stratum e, S/N stratum), e-major,
+    k = e × (len(edges) − 1) + the S/N stratum, the epochs counted in G. The j-th star of the cell in draw order."""
+    _, _, snr, ok, g = selection_pool(n_draw, seed)
     k, j = stratum_slot(i, per_stratum)
-    if k >= len(edges) - 1:
-        raise ValueError(f"star {i}: only {len(edges) - 1} strata of {per_stratum}")
-    pool = np.flatnonzero(ok & (snr >= edges[k]) & (snr < edges[k + 1]))
+    n_snr = len(edges) - 1
+    e, ks = divmod(k, n_snr) if epoch_edges is not None else (0, k)
+    if ks >= n_snr or (epoch_edges is not None and e >= len(epoch_edges) - 1):
+        raise ValueError(f"star {i}: cell {k} beyond the strata")
+    mask = ok & (snr >= edges[ks]) & (snr < edges[ks + 1])
+    if epoch_edges is not None:
+        mask &= (g >= epoch_edges[e]) & (g < epoch_edges[e + 1])
+    pool = np.flatnonzero(mask)
     if j >= pool.size:
-        raise ValueError(f"stratum {k} has {pool.size} stars in {n_draw} draws, fewer than {j + 1}")
-    q = pool[j]
+        raise ValueError(f"cell {k} has {pool.size} stars in {n_draw} draws, fewer than {j + 1}")
+    return int(pool[j]), int(k), int(j)
+
+
+def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None):
+    """Star i of a stratified selection (T1.15 (b); ``selection_index``): S/N strata of ``edges``, and with
+    ``epoch_edges`` also strata of the number of G epochs; ``per_stratum`` a count for every cell, or one per cell; the
+    j-th star of its cell among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a cell's
+    stars are T1's own mix of ν_max and Q). G band only, the outlier mixture of the reference likelihood. Returns (S/N,
+    θ (7,), StarData, cell, the star's tokens for a network head)."""
+    from ..amortized.exact import OUTLIER_DOF
+    from ..amortized.stream import challenge_config
+    from ..star_inference.evidence_pipeline import star_data
+    from ..star_inference.instrument_model import InstrumentModel
+    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed)
+    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges)
     inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
     star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]
@@ -400,6 +427,7 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
                 reference_minutes: float = 90.0,
                 offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04",
                 chunk: int = 16384, arms: str = "grid", strata: str = "", per_stratum: int = 12, seed: int = 55,
+                epoch_strata: str = "",
                 lsp_branch: bool = False, inject_lsp: str = "", lsp_points: int = 256, head: str = "",
                 head_draws: int = 512, head_steps: int = 32, is_draws: str = "", hybrid_cells: str = "",
                 hybrid_draws: int = 4096, head_widths: str = "", width_draws: int = 4096, pop_draws: str = "",
@@ -461,8 +489,9 @@ def grid_refine(ctx, stars: str = "", n_stars: int = 64, snr_lo: float = 0.05, s
     stratum = None
     if strata.strip():
         counts = tuple(int(v) for v in stratum_counts.split(",")) if stratum_counts.strip() else per_stratum
+        epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
         snr, theta, star, stratum, token = select_stratified(number, [float(v) for v in strata.split(",")],
-                                                             counts, n_draw, seed)
+                                                             counts, n_draw, seed, epochs)
     else:
         snr, theta, star = select_star(number, n_stars, snr_lo, snr_hi, n_draw)
         token = None

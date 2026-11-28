@@ -132,7 +132,7 @@ def make_mock(inp: dict, kind: str, star: int, set_name: str, sigma: float, seed
         y = np.where(ok, flux + sigma * rng.standard_normal(t.size), 0.0)
         return t, y, sig, np.nan
     t = np.asarray(inp[f"t_{set_name}"], float)
-    K = np.asarray(ms.sho_covariance(t, [tuple(r) for r in terms_of(inp, kind, star)]))
+    K = ms.sho_covariance_numpy(t, [tuple(r) for r in terms_of(inp, kind, star)])
     L = np.linalg.cholesky(K + 1e-14 * np.eye(t.size))
     y = L @ rng.standard_normal(t.size) + sigma * rng.standard_normal(t.size)
     return t, y, np.full(t.size, sigma), float(inp[f"nu_{kind}"][star])

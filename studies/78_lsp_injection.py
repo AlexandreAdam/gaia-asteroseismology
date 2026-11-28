@@ -33,7 +33,9 @@ and 16 × 10⁻³, five realizations.
 **The cluster run** (``run()``; CPU, 1 core each):
 
   fits     ``lsp-injection``: 125 tasks, every 125th mock each (~320 mocks; the template from 12 starts, with the LSP
-           from 36; the numpy fit, nothing compiled); 1 CPU, 4 GB, 4 h (11 s a mock on the laptop, ~1 h a task).
+           from 36; the numpy fit and numpy draws, nothing compiled); 1 CPU, 4 GB, 8 h (24 s a mock on the laptop over a
+           spread sample, ~2.1 h a task; the cluster's cores may be twice slower). The first submission was cancelled
+           before it ran: its draws compiled JAX, 4–12 minutes a compilation on the cluster's CPU nodes.
   summary  ``lsp-injection-summary``: the shards into results.npz. 1 CPU, 8 GB, 20 min.
 
 The input file (``--build-input``: data/lsp_injection/mocks.npz, a few MB) is copied by hand to
@@ -44,7 +46,7 @@ Usage:
     python studies/78_lsp_injection.py --build-input     # needs study 77's mocks.npz and study 73's data
     python studies/78_lsp_injection.py --time
     gaia-seismo-jobs plan studies/78_lsp_injection.py --machine rusty
-    gaia-seismo-jobs submit lsp-injection-v0 --context --resources
+    gaia-seismo-jobs submit lsp-injection-v1 --context --resources
 """
 from __future__ import annotations
 
@@ -59,9 +61,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import study_support as support  # noqa: E402
 
-NAME = "lsp-injection-v0"
+NAME = "lsp-injection-v1"
 INPUT = support.DATA / "lsp_injection" / "mocks.npz"
-REMOTE_INPUT = f"{NAME}/input/mocks.npz"
+REMOTE_INPUT = "lsp-injection-v0/input/mocks.npz"            # copied there for v0; v1 reads the same file
 KEPLER_INPUT = support.DATA / "template_injection" / "mocks.npz"            # study 77's
 MICROHERTZ_PER_DAY = 1e6 / 86400.0
 DONORS = 5                            # = realizations
@@ -71,8 +73,8 @@ N_TASKS = 125
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "XLA_FLAGS": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
            "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}     # one core: numpy's BLAS too (OMP_NUM_THREADS is set
 #                                                                 at run time from SLURM_CPUS_PER_TASK, jobs.bundles)
-FITS_CPU = {"cpus_per_task": 1, "mem": "4G", "time": "04:00:00", "environment": CPU_ENV}
-SUMMARY_CPU = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
+FITS_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "08:00:00", "environment": CPU_ENV}
+SUMMARY_CPU = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}
 
 
 def _load(name: str, file: str):

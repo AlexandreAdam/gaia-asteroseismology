@@ -100,6 +100,17 @@ def sho_covariance(t, terms: Sequence[tuple]):
     return k(t, t)
 
 
+def sho_covariance_numpy(t, terms: Sequence[tuple]) -> np.ndarray:
+    """``sho_covariance`` in numpy (celerite2's SHO terms): nothing compiled, for drawing light curves on CPUs whose JAX
+    compilation is slow (studies 77 and 78 on the cluster: minutes per epoch count and set of modes)."""
+    from ..stars.star_model import SHOMode, kernel_from_modes
+    t = np.asarray(t, float)
+    modes = [SHOMode(float(s), 1.0 / float(f), float(q)) for s, f, q in terms if s > 0]
+    if not modes:
+        return np.zeros((t.size, t.size))
+    return kernel_from_modes(modes).get_value(np.abs(t[:, None] - t[None, :]))
+
+
 def noise_covariance(sigma_obs, error_scale=1.0, jitter=0.0):
     """diag(e² σ_i² + j²)."""
     s = jnp.asarray(sigma_obs, float)

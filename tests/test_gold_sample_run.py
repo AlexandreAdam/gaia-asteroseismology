@@ -27,9 +27,11 @@ def test_the_run_validates_and_orders_its_jobs():
     validate_run(study.run(local=True, head="/tmp/model.eqx"))
     run = study.run()
     ref, arms = run.stage("reference"), run.stage("arms")
-    assert ref.count == arms.count == 128 and arms.depends_on == ("reference",)
+    assert ref.count == arms.count == 130 and arms.depends_on == ("reference",)
     assert run.stage("gold").depends_on == ("reference",) and run.stage("summary").depends_on == ("arms",)
-    assert ref.config["stratum_counts"] == arms.config["stratum_counts"] == "20,20,24,32,32"
+    assert ref.config["stratum_counts"] == arms.config["stratum_counts"] == study.CELL_COUNTS     # v2: epoch cells
+    assert ref.config["epoch_strata"] == arms.config["epoch_strata"] == "0,55,95,1e9"
+    assert ref.config["reuse_counts"] == "20,20,24,32,32" and ref.resources["time"] == "08:00:00"   # v1's selection
     assert arms.config["arms"] == "grid,cap5k,settled" and arms.config["no_reference"] is True
     assert ref.resources["cpus_per_task"] == arms.resources["cpus_per_task"] == 1
 
@@ -205,3 +207,56 @@ def test_a_reference_reuses_an_earlier_runs_finished_star(tmp_path, monkeypatch)
     other = TaskContext("gold-v2", "reference", 0, 1, tmp_path / "gold-v2")
     row = gold_reference(other, **{**GOLD_TINY, "n_live": 500}, reuse_run="gold-v0")
     assert "reused" not in row and len(calls) == 2
+
+
+def test_the_epoch_selection_fills_its_cells_and_finds_old_stars_by_identity():
+    """Study 70 v2's selection: cell k = (epoch stratum, S/N stratum), each star in its cell's epoch and S/N range; and
+    a star of the S/N-only selection is found in it by its identity in the shared pool."""
+    from gaia_asteroseismology.tasks.gold_reference import _index_in_selection
+    from gaia_asteroseismology.tasks.grid_refinement import selection_index, selection_pool
+    edges, epochs = [0, 0.1, 0.3, 1, 3, 1e9], [0, 55, 95, 1e9]
+    _, _, snr, ok, g = selection_pool(600, 55)
+    for i in range(15):
+        q, k, j = selection_index(i, edges, 1, 600, 55, epochs)
+        e, s = divmod(k, 5)
+        assert (k, j) == (i, 0) and ok[q] and epochs[e] <= g[q] < epochs[e + 1] and edges[s] <= snr[q] < edges[s + 1]
+    q, _, _ = selection_index(3, edges, 1, 600, 55, epochs)
+    old = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "4,4,4,4,4", "", 600, 55)
+    assert old is None or selection_index(old, edges, (4, 4, 4, 4, 4), 600, 55)[0] == q
+
+
+def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
+    """gold-v2 (epoch strata) copies a gold-v1 star (S/N strata) found by identity, whatever its index, and a v1 star
+    stopped after one run gives v2 that run, so that only the second is computed."""
+    from gaia_asteroseismology.amortized import nested_reference
+    from gaia_asteroseismology.tasks.gold_reference import _index_in_selection, gold_reference
+    from gaia_asteroseismology.tasks.grid_refinement import selection_index
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    edges, epochs = [0, 0.1, 0.3, 1, 3, 1e9], "0,55,95,1e9"
+    v1 = {**GOLD_TINY, "stratum_counts": "6,6,6,6,6"}
+    v2 = {**GOLD_TINY, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": epochs}
+    pairs = []
+    for i in range(15):                                         # v2 stars that v1's selection also holds
+        q, _, _ = selection_index(i, edges, 1, 600, 55, [0, 55, 95, 1e9])
+        o = _index_in_selection(q, "0,0.1,0.3,1,3,1e9", "6,6,6,6,6", "", 600, 55)
+        if o is not None:
+            pairs.append((i, o))
+    assert len(pairs) >= 2
+    (i_full, o_full), (i_part, o_part) = pairs[0], pairs[1]
+    calls = []
+    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    gold_reference(TaskContext("gold-v1", "reference", o_full, 30, tmp_path / "gold-v1"), **v1)
+    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls, fail_on=len(calls) + 2))
+    with pytest.raises(TimeoutError):
+        gold_reference(TaskContext("gold-v1", "reference", o_part, 30, tmp_path / "gold-v1"), **v1)
+    calls.clear()
+    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    reuse = {"reuse_run": "gold-v1", "reuse_strata": "0,0.1,0.3,1,3,1e9", "reuse_counts": "6,6,6,6,6"}
+    new = TaskContext("gold-v2", "reference", i_full, 15, tmp_path / "gold-v2")
+    row = gold_reference(new, **v2, **reuse)
+    assert row["reused"] and not calls and row["star"] == i_full
+    with np.load(new.output_dir / f"star_{i_full:03d}.npz") as z:
+        meta = json.loads(str(z["meta"]))
+        assert meta["index"] == i_full and meta["copied_from"]["index"] == o_full
+    gold_reference(TaskContext("gold-v2", "reference", i_part, 15, tmp_path / "gold-v2"), **v2, **reuse)
+    assert len(calls) == 1                                       # only the run gold-v1 lacked

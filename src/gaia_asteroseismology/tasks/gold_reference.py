@@ -1,4 +1,4 @@
-"""The gold sample: reference terms by nested sampling for an S/N-stratified set of simulated T1 stars, kept apart as the
+"""The gold sample: reference terms by nested sampling for a stratified set of simulated T1 stars, kept apart as the
 standard every method is scored against, and grown by new runs, never recomputed (study 70; lab notebook A54).
 
 * ``gold-reference``: index i takes star i of the stratified selection (``grid_refinement.select_stratified`` with
@@ -13,7 +13,10 @@ standard every method is scored against, and grown by new runs, never recomputed
   Each run is saved as it finishes (``star_<i>_run<r>.npz``), so a task stopped by its time limit and run again does
   only the runs it lacks. ``reuse_run``: an earlier run of the same study whose ``star_<i>.npz`` for this stage, if
   present and made with the same selection and settings, is copied instead of recomputed (gold-v1 keeps gold-v0's
-  finished stars).
+  finished stars). With ``epoch_strata`` the cells are (number of G epochs, S/N) (study 70 v2, lab notebook A62: the
+  sampling decides what a star can tell); a new selection reuses an earlier run's stars by identity (``reuse_strata``,
+  ``reuse_counts``: the star's index in the earlier selection, found through the shared pool), copying a finished star
+  or its finished runs, so that only the work missing is computed (gold-v2 keeps gold-v1's).
 * ``gold-summary --from-stage S --from-count N``: every ``star_<i>.npz`` into ``gold.npz`` (terms and their errors per
   star; each run's dead points) and ``gold.json`` (one row per star): the gold sample, fetched.
 
@@ -37,7 +40,14 @@ import time
 
 import numpy as np
 
-from .grid_refinement import WIDTH_D, WIDTH_X, X_RANGE, population_densities, select_stratified
+from .grid_refinement import (
+    WIDTH_D,
+    WIDTH_X,
+    X_RANGE,
+    population_densities,
+    select_stratified,
+    selection_index,
+)
 from .registry import task
 
 GOLD_STRATA = "0,0.1,0.3,1,3,1e9"
@@ -49,13 +59,17 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    seed: int = 55, offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3",
                    offsets_d: str = "-0.04,0,0.04", n_q: int = 9, n_s: int = 7, refits: int = 1, chunk: int = 16384,
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
-                   max_iterations: int = 5000, x_range: str = "", reuse_run: str = ""):
+                   max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
+                   reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = ""):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
     grid's pointwise one (``CellEvaluator``, ``refits`` outlier refits; ``n_q``, ``n_s`` unused by it, kept so that the
-    evaluator matches the arms'). ``x_range``: "lo,hi" of x ("" for the studies' own). ``reuse_run``: an earlier run's
-    name whose finished star, made with the same selection and settings, is copied (module docstring)."""
+    evaluator matches the arms'). ``x_range``: "lo,hi" of x ("" for the studies' own). ``epoch_strata``: edges of the
+    number of G epochs, the cells then (epoch stratum, S/N stratum) (``selection_index``). ``reuse_run``: an earlier run's
+    name whose finished star, made with the same selection and settings, is copied; with ``reuse_strata`` (and
+    ``reuse_counts``, ``reuse_epoch_strata``: the earlier run's selection), the star is found there by its identity in
+    the pool, whatever its index, and its finished file or its finished runs are copied (module docstring)."""
     import jax
 
     from ..amortized import importance_terms as it
@@ -64,8 +78,9 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     from ..star_inference.star_stage import U_RANGE
     from ..stars.solar_like import large_separation
     counts = tuple(int(v) for v in stratum_counts.split(","))
-    snr, theta, star, stratum, _ = select_stratified(ctx.index, [float(v) for v in strata.split(",")], counts, n_draw,
-                                                     seed)
+    edges = [float(v) for v in strata.split(",")]
+    epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
+    snr, theta, star, stratum, _ = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs)
     j = ctx.index - int(np.sum(counts[:stratum]))
     ox = [float(v) for v in offsets_x.split(",")]
     od = [float(v) for v in offsets_d.split(",")]
@@ -81,9 +96,21 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     settings = {"n_live": n_live, "delete": delete, "inner_steps": inner_steps, "alpha": alpha}
     same = {"seed": seed, "n_draw": n_draw, "strata": strata, "stratum_counts": stratum_counts, "settings": settings,
             "offsets": [[a, b] for a, b, _ in dens], "refits": refits, "x_range": list(xr)}
+    if epochs is not None:
+        same["epoch_strata"] = epoch_strata
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     final = ctx.output_dir / f"star_{ctx.index:03d}.npz"
-    if reuse_run:
+    if reuse_run and reuse_strata:                       # by identity: the star's index in the earlier run's selection
+        old_dir = ctx.output_dir.parent.parent / reuse_run / ctx.output_dir.name
+        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs)
+        old_index = _index_in_selection(q, reuse_strata, reuse_counts, reuse_epoch_strata, n_draw, seed)
+        if old_index is not None:
+            reused = _reuse_identity(old_dir, old_index, ctx.output_dir, ctx.index, same, runs, theta)
+            if reused is not None:
+                print(f"star {ctx.index}: {reuse_run}'s star {old_index} copied (runs differ by at most "
+                      f"{reused['spread_max']:.3f} nat)", flush=True)
+                return {**reused, "star": ctx.index, "stratum": stratum}
+    elif reuse_run:
         old_file = ctx.output_dir.parent.parent / reuse_run / ctx.output_dir.name / final.name
         reused = _reuse(old_file, final, ctx.index, same, runs)
         if reused is not None:
@@ -98,7 +125,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
             with np.load(part) as z:
                 saved = {k: z[k] for k in z.files if k != "meta"}
                 run_meta = json.loads(str(z["meta"]))
-            if run_meta["same"] == json.loads(json.dumps(same)):
+            if _matches(run_meta["same"], same):
                 out.update({f"run{r}/{k}": v for k, v in saved.items()})
                 per_run.append(run_meta["run"])
                 print(f"run {r}: kept from an earlier attempt, log Z_env {run_meta['run']['log_z_env']:.2f}", flush=True)
@@ -135,6 +162,57 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     print(f"star {ctx.index}: runs differ by at most {spread:.3f} nat, {meta['seconds']:.0f} s", flush=True)
     return {"star": ctx.index, "stratum": stratum, "snr": snr, "spread_max": spread,
             "converged": all(p["converged"] for p in per_run)}
+
+
+SELECTION_KEYS = ("strata", "stratum_counts", "epoch_strata")      # how a star was chosen, not how it was computed
+
+
+def _matches(a: dict, b: dict) -> bool:
+    """Two stars' settings (``same``) agree on everything but how they were selected."""
+    norm = lambda d: {k: v for k, v in json.loads(json.dumps(d)).items() if k not in SELECTION_KEYS}  # noqa: E731
+    return norm(a) == norm(b)
+
+
+def _index_in_selection(q: int, strata: str, counts: str, epoch_strata: str, n_draw: int, seed: int) -> int | None:
+    """The index of pool star ``q`` in a selection (its strata and counts), or None if that selection lacks it."""
+    edges = [float(v) for v in strata.split(",")]
+    c = tuple(int(v) for v in counts.split(","))
+    epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
+    for i in range(int(sum(c))):
+        if selection_index(i, edges, c, n_draw, seed, epochs)[0] == q:
+            return i
+    return None
+
+
+def _reuse_identity(old_dir, old_index: int, out_dir, index: int, same: dict, runs: int, theta) -> dict | None:
+    """An earlier run's star found by identity (study 70 v2): its finished file copied to ``star_<index>.npz`` if it was
+    computed with the same settings (``_matches``) and runs and the same θ, and returned as the task's row; otherwise its
+    finished runs (``star_<old_index>_run<r>.npz``) copied to this star's, so that only the missing runs are computed;
+    None if nothing was finished."""
+    import shutil
+    final = out_dir / f"star_{index:03d}.npz"
+    old_file = old_dir / f"star_{old_index:03d}.npz"
+    if old_file.exists():
+        with np.load(old_file) as z:
+            meta = json.loads(str(z["meta"]))
+            arrays = {k: z[k] for k in z.files if k != "meta"}
+        keys = [k for k in same if k not in SELECTION_KEYS]           # seed, draws, settings, offsets, refits, x
+        if (len(meta.get("runs", [])) == runs and np.allclose(meta.get("theta", []), theta)
+                and _matches({k: meta.get(k) for k in keys}, {k: same[k] for k in keys})):
+            meta.update({"index": index, "copied_from": {"run": str(old_dir.parent.name), "index": old_index}})
+            tmp = final.with_suffix(".tmp.npz")
+            np.savez(tmp, **arrays, meta=np.array(json.dumps(meta, default=float)))
+            tmp.replace(final)
+            return {"star": index, "snr": meta["snr"], "spread_max": meta["spread_max"],
+                    "converged": all(p["converged"] for p in meta["runs"]), "reused": True}
+    for r in range(runs):
+        part = old_dir / f"star_{old_index:03d}_run{r}.npz"
+        mine = out_dir / f"star_{index:03d}_run{r}.npz"
+        if part.exists() and not mine.exists():
+            with np.load(part) as z:
+                if _matches(json.loads(str(z["meta"]))["same"], same):
+                    shutil.copyfile(part, mine)
+    return None
 
 
 def _reuse(old_file, final, index: int, same: dict, runs: int) -> dict | None:

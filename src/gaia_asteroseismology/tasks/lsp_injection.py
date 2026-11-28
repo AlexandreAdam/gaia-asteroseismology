@@ -86,7 +86,7 @@ def make_mock(inp: dict, kind: int, star: int, set_name: str, sigma: float, r: i
         t = np.asarray(inp[f"tk_{set_name}"], float)
         flux = np.asarray(inp[f"k_{set_name}"][star], float)
         ok = np.isfinite(flux)
-        K = np.asarray(ms.sho_covariance(t, lsp))
+        K = ms.sho_covariance_numpy(t, lsp)
         draw = np.linalg.cholesky(K + 1e-14 * np.eye(t.size)) @ rng.standard_normal(t.size)
         y = np.where(ok, flux + draw + sigma * rng.standard_normal(t.size), 0.0)
         sig = np.where(ok, sigma, MASKED)
@@ -95,7 +95,7 @@ def make_mock(inp: dict, kind: int, star: int, set_name: str, sigma: float, r: i
         t = np.asarray(inp[f"t_{set_name}"], float)
         a, n = int(inp["start_N"][star]), int(inp["count_N"][star])
         terms = [tuple(x) for x in inp["terms_N"][a:a + n]] + lsp
-        K = np.asarray(ms.sho_covariance(t, terms))
+        K = ms.sho_covariance_numpy(t, terms)
         y = np.linalg.cholesky(K + 1e-14 * np.eye(t.size)) @ rng.standard_normal(t.size)
         y = y + sigma * rng.standard_normal(t.size)
         sig = np.full(t.size, sigma)

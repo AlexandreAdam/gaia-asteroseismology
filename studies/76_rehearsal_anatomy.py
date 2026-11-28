@@ -21,7 +21,8 @@ run wrote (fetched by hand into ``data/runs/full-rehearsal-v0/{survey,merge,summ
   test (``flat_u``): the same fit with every star's likelihood made flat in Δν inside the grid's u range (each cell's
   mass spread over it, its ν_c marginal unchanged), to tell genuine Δν information from the box's edges; and test (a)
   (``mass_prior``): all stars, the captured ones included, with a physical prior on the mass spread (``MASS_SPREAD``),
-  so that the fit cannot inflate it to make room for stars far off the law.
+  so that the fit cannot inflate it to make room for stars far off the law; and test (c) (``contaminated``): the same
+  with each star's term a mixture of the law and a broad component (``CONTAMINATION``).
 
 Usage:
 
@@ -44,6 +45,7 @@ FITS = support.DATA / "rehearsal_anatomy_fits.json"
 STARS = support.DATA / "rehearsal_anatomy_stars.json"
 MAXITER = 30000                 # L-BFGS stops on its tolerance well before (the truth fit: ~7000)
 EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu")
+CONTAMINATION = (0.05, 1.0)                      # test (c): the broad component's share, and its widening [dex]
 MASS_SPREAD = (float(np.log(0.1)), 0.5)          # ln σ_M [dex]: the prior of test (a), centred on 0.1 dex, a factor 1.65
 MICROHERTZ_PER_DAY = 1e6 / 86400.0
 
@@ -104,7 +106,7 @@ def refit():
             print("compare", sub, out["compare"][sub], flush=True)
         FITS.write_text(json.dumps(out, indent=1))
     jobs = [("truth", "all"), ("cells", "all"), ("cells", "uncaptured"), ("cells", "no_lsp"),
-            ("flat_u", "uncaptured"), ("mass_prior", "all")]
+            ("flat_u", "uncaptured"), ("mass_prior", "all"), ("contaminated", "all")]
     for kind, sub in jobs:
         key = f"{kind}/{sub}/{MAXITER}"
         if key in out or sub not in subsets:
@@ -123,14 +125,25 @@ def refit():
                           for p in chosen]                         # grid's box, its ν_c marginal unchanged
             data = ef.Survey.from_cells(chosen, *args)
             start = np.array([run_fit["fit_truth"]["theta"][n] for n in ef.NAMES])
-        base_prior = ef.log_prior
-        if kind == "mass_prior":    # test (a): a physical prior on the mass spread (isochrones and Kepler's masses:
+        base_prior, base_term = ef.log_prior, ef.cells_log_term
+        if kind == "contaminated":
+            # test (c): each star's term a mixture, (1 − ε) the law and ε a broad component (the law's prediction widened
+            # by CONTAMINATION[1] dex), so that a star far off the law needs no wider mass population; test (a)'s prior too
+            import jax.numpy as jnp
+            eps, wide = CONTAMINATION
+            extra = jnp.eye(2) * wide**2
+
+            def mixed(pieces, my, cy, base=base_term, eps=eps, extra=extra):
+                return jnp.logaddexp(jnp.log1p(-eps) + base(pieces, my, cy),
+                                     jnp.log(eps) + base(pieces, my, cy + extra))
+            ef.cells_log_term = mixed
+        if kind in ("mass_prior", "contaminated"):    # test (a): a physical prior on the mass spread (isochrones and Kepler's masses:
             k_m = ef.NAMES.index("log_sig_M")                      # ~0.1 dex), so the fit cannot inflate it to
             ef.log_prior = lambda th, base=base_prior, k=k_m: base(th) - 0.5 * ((th[k] - MASS_SPREAD[0]) / MASS_SPREAD[1]) ** 2
         try:                                                       # make room for stars far off the law (A59)
             fit = ef.fit(data, theta0=start, maxiter=MAXITER)
         finally:
-            ef.log_prior = base_prior
+            ef.log_prior, ef.cells_log_term = base_prior, base_term
         fit.pop("covariance")
         fit["pulls"] = {k: (fit["theta"][k] - theta[k]) / fit["error"][k] if fit["error"][k] > 0 else None
                         for k in ef.NAMES}
@@ -540,7 +553,8 @@ def numbers(stars, fits, run_fit, stage) -> dict:
            "rhaRunIter": str(run_fit["fit_cells"]["iterations"])}
     names = {"truth": f"truth/all/{MAXITER}", "Exact": f"cells/all/{MAXITER}",
              "NoLsp": f"cells/no_lsp/{MAXITER}", "Uncaptured": f"cells/uncaptured/{MAXITER}",
-             "FlatU": f"flat_u/uncaptured/{MAXITER}", "MassPrior": f"mass_prior/all/{MAXITER}"}
+             "FlatU": f"flat_u/uncaptured/{MAXITER}", "MassPrior": f"mass_prior/all/{MAXITER}",
+             "Contaminated": f"contaminated/all/{MAXITER}"}
     pulls = {"Run": run_fit["pulls_cells"], **{k: fits[v]["pulls"] for k, v in names.items() if v in fits}}
     thetas = {"Run": run_fit["fit_cells"]["theta"], **{k: fits[v]["theta"] for k, v in names.items() if v in fits}}
     errs = {"Run": run_fit["fit_cells"]["error"], **{k: fits[v]["error"] for k, v in names.items() if v in fits}}

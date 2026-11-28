@@ -1,6 +1,18 @@
 """
-Study 70: the gold sample, 128 simulated T1 stars with nested-sampling references, and every method's arms on them
-(T1.15 (b), (c), (c′); lab notebook A54, "The gold sample"; PLAN T1.15).
+Study 70: the gold sample, simulated T1 stars with nested-sampling references, and every method's arms on them (T1.15
+(b), (c), (c′); lab notebook A54, "The gold sample"; PLAN T1.15, WP12 of design/T1_model_simplification.md).
+
+**v2 (2026-11-28): stratified by the number of epochs.** A62 showed that the sampling decides what a star can tell
+(the alias forest, the anchors, the template's bias), more than its S/N; v1's selection, by S/N alone with the sky
+positions of T1's mix, put about 6 of its 128 stars on the rich sampling. v2's cells are (number of G epochs, S/N): three
+epoch strata, sparse (< 55 G epochs), typical (55–94) and rich (≥ 95), the pool's 893, 2415 and 306 stars in T1's domain,
+each split into v1's five S/N strata; 8 stars a cell for sparse and typical, 10 for rich (oversampled): 130 stars,
+weighted back to T1's mix afterwards. The pool is v1's (seed 55, 6000 validation draws of the small epoch library's
+validation positions: the rich stars come from few sky positions). gold-v1's finished stars, and the finished runs of
+its timed-out ones, are reused by the star's identity in the pool (``reuse_strata``: v1's selection), so only the stars
+new to v2 are computed (76 copied, 6 with one run left, 48 new: 36 of the 50 rich). The references get 8 h (13 of v1's 128 needed more than 4; a bright star takes up to 3.6 h a run). The template is v1's (c free, s
+integrated: A62's proposal keeps both). The analysis by epoch stratum is written when the results come (v1's analysis
+below maps studies 55 and 59's stars by S/N stratum).
 
 Study 55's references were the grid itself, refined further: 59 of its 60 stopped on their time limit, not their own
 criterion (A44), and the grid integrates (q, s) by nodes where the random arms integrate them exactly, so every arm's
@@ -50,7 +62,7 @@ Usage (Alexandre submits; blackjax 1.7.1 must be installed in the cluster enviro
 machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/70_gold_sample.py --machine rusty
-    gaia-seismo-jobs submit gold-v1 --context --resources
+    gaia-seismo-jobs submit gold-v2 --context --resources
 """
 from __future__ import annotations
 
@@ -58,19 +70,23 @@ import numpy as np
 
 from gaia_asteroseismology.tasks import Run, Stage
 
-NAME = "gold-v1"
-REUSE = "gold-v0"                 # its finished reference stars are copied (2 h tasks: the slower stars timed out)
+NAME = "gold-v2"
+REUSE = "gold-v1"                 # its finished stars and runs, found by identity (v1's selection: STRATA, COUNTS)
 HEAD = "method-arms-v0/head/model.eqx"
-STRATA, COUNTS = "0,0.1,0.3,1,3,1e9", "20,20,24,32,32"
-N_STARS = 128
+STRATA, COUNTS = "0,0.1,0.3,1,3,1e9", "20,20,24,32,32"           # S/N strata; COUNTS: v1's selection
+EPOCHS = "0,55,95,1e9"                                              # G epochs: sparse, typical, rich
+CELL_COUNTS = ",".join(["8"] * 10 + ["10"] * 5)                     # (epoch stratum, S/N stratum), e-major
+N_STARS = sum(int(v) for v in CELL_COUNTS.split(","))
 DRAWS = "256,1024,4096,16384"
-SELECTION = {"strata": STRATA, "stratum_counts": COUNTS, "n_draw": 6000, "seed": 55}
-REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1, "reuse_run": REUSE}
+SELECTION = {"strata": STRATA, "stratum_counts": CELL_COUNTS, "epoch_strata": EPOCHS, "n_draw": 6000, "seed": 55}
+REFERENCE = {**SELECTION, "runs": 2, "n_live": 1000, "delete": 0.5, "inner_steps": 20, "alpha": 0.1, "reuse_run": REUSE,
+             "reuse_strata": STRATA, "reuse_counts": COUNTS}
 ARMS = {**SELECTION, "arms": "grid,cap5k,settled", "max_cells": 20_000, "grid_minutes": 10.0, "no_reference": True,
         "chunk": 16384, "head": HEAD, "head_draws": 512, "head_steps": 32, "is_draws": DRAWS, "pop_draws": DRAWS,
         "pop_pilot": "0,0", "hybrid_cells": "300,1000,3000", "hybrid_draws": 4096, "flow_draws": DRAWS,
         "flow_forms": "none,tmpd", "temper_particles": 1024}
-LOCAL_SELECTION = {"strata": STRATA, "stratum_counts": "1,1,1,1,1", "n_draw": 600, "seed": 55}
+LOCAL_SELECTION = {"strata": STRATA, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": EPOCHS, "n_draw": 600,
+                   "seed": 55}
 LOCAL_REFERENCE = {**LOCAL_SELECTION, "runs": 2, "n_live": 200, "delete": 0.5, "inner_steps": 20, "refits": 0,
                    "offsets_x": "0,0.1", "offsets_d": "0"}
 LOCAL_ARMS = {**LOCAL_SELECTION, "arms": "grid", "max_cells": 600, "no_reference": True, "n_q": 3, "n_s": 3,
@@ -79,7 +95,7 @@ LOCAL_ARMS = {**LOCAL_SELECTION, "arms": "grid", "max_cells": 600, "no_reference
               "temper_particles": 256, "temper_seed": 256}
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
        "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
-SUMMARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:20:00"}
+SUMMARY = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:20:00"}
 
 
 def run(local: bool = False, head: str = "", stars: int = 1) -> Run:
@@ -89,7 +105,7 @@ def run(local: bool = False, head: str = "", stars: int = 1) -> Run:
     arm_opts = {**LOCAL_ARMS, "head": head} if local else ARMS
     res = (lambda hours: {}) if local else (lambda hours: {**GPU, "time": f"{hours:02d}:00:00"})
     return Run(NAME, (
-        Stage("reference", "gold-reference", ref_opts, count=n, resources=res(4)),
+        Stage("reference", "gold-reference", ref_opts, count=n, resources=res(8)),
         Stage("gold", "gold-summary", {"from_stage": "reference", "from_count": n},
               resources={} if local else SUMMARY, depends_on=("reference",)),
         Stage("arms", "grid-refine", arm_opts, count=n, resources=res(4), depends_on=("reference",)),

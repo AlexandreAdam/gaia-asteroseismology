@@ -65,11 +65,15 @@ def test_resource_view_reads_the_bundle(tmp_path):
     assert view["n_jobs"] == 3 and view["n_tasks"] == 6
     assert view["worst_case_gpu_hours"] == 2.0 and view["worst_case_cpu_hours"] == 25.0
     assert view["jobs"][0]["max_concurrent"] == 2 and view["jobs_without_time_limit"] == ["free"]
+    assert view["whole_node_jobs"] == ["cpu", "free"]          # small CPU tasks outside genx take whole nodes
     redo = resource_view(bundle(run, "c", stages=["gpu"], indices={"gpu": [1, 3]}))   # a resubmission
     assert redo["n_tasks"] == 2 and redo["worst_case_gpu_hours"] == 1.0
     assert hours("1-02:00:00") == 26 and hours(None) is None and array_tasks("0-9:3%2") == (4, 2)
     text = format_resource_view(view)
     assert "3 jobs, 6 tasks; worst case: 2.0 GPU-hours, 25.0 CPU-hours" in text and "≤2 at once" in text
+    assert "WARNING" in text and "cpu, free" in text
+    shared = Run("s", (Stage("cpu", "echo", resources={"partition": "genx", "cpus_per_task": 1, "time": "1"}),))
+    assert resource_view(bundle(shared, "c"))["whole_node_jobs"] == []
     (tmp_path / "b.json").write_text(json.dumps(bundle(run, "c")))
     assert resource_view(read_bundle(tmp_path / "b.json")) == view
 
