@@ -88,10 +88,18 @@ with distance, so $\sigma_L$ grows along the branch; on a survey with $\sigma_L$
 $\sigma_L$ takes $a_g$ to 0.79 and $a_\rho$ to 0.37 for 1 and $\frac12$, $R_n$ recovers them
 (\code{test\_per\_star\_covariances\_undo\_the\_bias\_of\_one\_luminosity\_error}).
 
-\paragraph{Light curve.} The likelihood of $y_n$ from the light curve, $p(D_n\mid y_n)$, is stored as a mixture of
-Gaussian components $(w_k,\mu_k,\Sigma_k)$ in $y$-space: each grid cell of the star's likelihood becomes a narrow
-component, weighted by its likelihood times its volume, or the components are compressed to one Gaussian per
-basin of the $\numax$ profile (Sec.~\ref{sec:compression}).
+\paragraph{Light curve.} The likelihood of $y_n$ from the light curve, $L_n(y)=p(D_n\mid y_n)$, enters in the form the
+per-star stage stored it (Sec.~\ref{sec:b7_star_stage}), and a survey may mix the forms star by star
+(\code{Survey.from\_stars}): the grid's cells, over which the population density is integrated exactly
+(\code{cells\_log\_term}); NPE-IS's weighted draws $y_k=(x_k,x_k-u_k)$ with $w_k=L\pi/q$, for which
+\begin{equation}
+\int L_n(y)\,\N(y;m,C)\,dy\;\approx\;\frac1K\sum_{k=1}^{K}w_k\,\N(y_k;m,C),
+\label{eq:draws_term}
+\end{equation}
+unbiased for every $\psi$, over at most 1024 draws a star (beyond them resampled in proportion to $w$,
+\code{draws\_from\_stage}), its error that of importance sampling under the density $\N(y;m,C)$, which grows where the
+density sits away from the star's interim posterior; or Gaussian components $(w_k,\mu_k,\Sigma_k)$, in closed form
+(Eq.~\eqref{eq:marg}; the fit's own checks on the true $y$).
 
 \paragraph{Hyperparameters.} $\psi=(\mu_M,\sigma_M,f_\nu,f_{\Delta\nu},s_\nu,s_{\Delta\nu},\eta)$, with a weak
 $\N(0,0.1^2)$ prior on $f$ and broad priors on the rest.

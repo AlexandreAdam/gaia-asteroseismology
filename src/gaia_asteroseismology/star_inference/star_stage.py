@@ -31,12 +31,23 @@ The star's term in the population fit for a density p_Λ over (x, u) is then
     log I(Λ) = log Σ_cells ∫_cell L p_Λ      (``adaptive_grid.integrate`` on ``star_grid``: each cell's mass holding its
                                               reference's log K),
 
+**NPE-IS** (the method ``npe-is``, run by ``tasks.star_stage``: the head lives in a later layer) stores no cells but
+the star's K weighted draws, z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) with log L, log q and log π each
+(``StarResult.draws``, ``DRAW_COLUMNS``), so that its term for any density is
+
+    log I(Λ) = log (1/K) Σ_k exp(log L_k + log π_k − log q_k + log p_Λ(x_k, u_k))      (``draw_log_weights``),
+
+and the row's ν_max and Δν quantiles come from the weighted draws (``draw_summaries``), with k̂, the weights' ESS and
+the head's share of the seconds; status ``flagged`` where k̂ exceeds the task's threshold.
+
 **What is stored** (``StarResult``; one shard file, ``write``/``append``): per star a row (source_id, status, log Z,
 log K, the grid's cells' count, rounds and seconds, whether it settled or hit its time, the LSP check's error and ESS,
 the jitter and ε applied, the ν_max and Δν quantiles, and reserved posterior-predictive columns for T1.15 (f), NaN until
 built); the cells (x and u bounds, log mass with log K, and for a column cell, one spanning all of u, its profile over
-the grid's u bins, ``u_edges`` in the header) and the LSP's points (z, log weights) as ragged tables, ``start`` and
-``count`` per star. Stars are appended one by one, so a resubmitted shard skips the stars already done (``done``).
+the grid's u bins, ``u_edges`` in the header), the LSP's points (z, log weights) and NPE-IS's draws (float32,
+compressed: 40 bytes a draw) as ragged tables, ``start`` and ``count`` per star. Stars are appended one by one, the
+source_id last, so a resubmitted shard skips the stars already done (``done``) and an interrupted append's partial row
+is dropped; a shard begun before a column existed gets it filled with its default for its earlier stars.
 
 **The cells' format** (``cells_format`` in the header; DR4's scale, PLAN T1.19, audit B1): 2 holds the bounds and log
 masses in float32, compressed, and a column cell's profile in a table of its own (``profiles``, with ``profile_index`` per
@@ -53,7 +64,9 @@ code                math        meaning
 ``log_mass``        log m_c     a cell's log of ∫_cell L (Q, s, the amplitude and the LSP integrated inside)
 ``log_k``           log K       the LSP's per-star factor [nat]
 ``log_z``           log Z       the star's evidence under the interim priors, log K included
-``status``          —           "ok", "time" (its budget ran out), "short" (too few rows), "failed"
+``status``          —           "ok", "time" (its budget ran out), "short" (too few rows), "failed", "flagged" (k̂)
+``z``               z           NPE-IS's draw: (x, u, log₁₀ Q, s, the LSP's three)
+``log_l``, ``log_q``, ``log_pi``  log L, log q, log π  a draw's likelihood, proposal density and interim prior
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b.
@@ -79,9 +92,13 @@ METHODS = ("grid",)
 QUANTILES = (0.16, 0.5, 0.84)
 PPC = ("ppc_chi2", "ppc_p")                                     # reserved for T1.15 (f)
 ROW_FLOATS = ("log_z", "log_k", "seconds", "separability", "ess", "jitter", "eps", "G", "bp_rp",
-              "numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84") + PPC
+              "numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84") + PPC + ("k_hat", "is_ess",
+                                                                                         "head_seconds")
 ROW_INTS = ("cells", "rounds", "references")
 ROW_BOOLS = ("settled", "hit_time")
+DRAW_COLUMNS = ("z", "log_l", "log_q", "log_pi")                # NPE-IS's draws (``StarResult.draws``)
+N_Z = 7                                                         # z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L)
+RAGGED = (("cells", "log_mass"), ("lsp", "log_weights"), ("draws", "log_l"))   # each table and its length column
 CELL_COLUMNS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass", "u_profile")
 CELLS_FORMAT = 2                                                # the shard's cells' format (module docstring)
 BOUNDS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass")
@@ -103,6 +120,7 @@ class StarResult:
     cells: dict = field(default_factory=dict)
     lsp_z: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))
     lsp_log_weights: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    draws: dict = field(default_factory=dict)      # NPE-IS: z (K, 7), log_l, log_q, log_pi (K,) (module docstring)
 
 
 def _quantiles(values, log_w, qs=QUANTILES) -> list:
@@ -118,6 +136,23 @@ def summaries(cells: dict) -> dict:
     u = (cells["u_lo"] + cells["u_hi"]) / 2
     nx = _quantiles(x, cells["log_mass"])
     nd = _quantiles(x - u, cells["log_mass"])
+    return {"numax_16": nx[0], "numax_50": nx[1], "numax_84": nx[2], "dnu_16": nd[0], "dnu_50": nd[1], "dnu_84": nd[2]}
+
+
+def draw_log_weights(draws: dict) -> np.ndarray:
+    """log w = log L + log π − log q per stored draw (−∞ where a draw carries no weight)."""
+    lw = np.asarray(draws["log_l"], float) + np.asarray(draws["log_pi"], float) - np.asarray(draws["log_q"], float)
+    return np.where(np.isfinite(lw), lw, -np.inf)
+
+
+def draw_summaries(draws: dict) -> dict:
+    """ν_max and Δν quantiles (log₁₀ d⁻¹) from NPE-IS's weighted draws: x and x − u under the weights."""
+    z, lw = np.asarray(draws["z"], float), draw_log_weights(draws)
+    ok = np.isfinite(lw)
+    if not ok.any():
+        return {k: np.nan for k in ("numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84")}
+    nx = _quantiles(z[ok, 0], lw[ok])
+    nd = _quantiles(z[ok, 0] - z[ok, 1], lw[ok])
     return {"numax_16": nx[0], "numax_50": nx[1], "numax_84": nx[2], "dnu_16": nd[0], "dnu_50": nd[1], "dnu_84": nd[2]}
 
 
@@ -269,14 +304,35 @@ def _append(group, name, values, compress: bool = False):
     ds[n:] = values
 
 
+def _row_column(stars, name: str, value, default) -> None:
+    """Append one star's value to a row column; a column the shard lacks (begun before the column existed) is first
+    filled with ``default`` for the stars already there."""
+    value = np.asarray([value])
+    if name not in stars and "source_id" in stars and stars["source_id"].shape[0]:
+        _append(stars, name, np.full(stars["source_id"].shape[0], default, value.dtype))
+    _append(stars, name, value)
+
+
+def _write_draws(group, draws: dict) -> None:
+    """Append draws (``DRAW_COLUMNS``) to a draws group, float32, compressed."""
+    k = len(draws.get("log_l", []))
+    _append(group, "z", np.asarray(draws.get("z", np.zeros((0, N_Z))), np.float32).reshape(k, N_Z), compress=True)
+    for c in DRAW_COLUMNS[1:]:
+        _append(group, c, np.asarray(draws.get(c, np.zeros(0)), np.float32), compress=True)
+
+
 def append(path, result: StarResult, extra: dict | None = None, attrs: dict | None = None) -> None:
-    """Add one star to a shard file (module docstring): its cells and LSP points first, its row last, so that a star
-    is done only once its row is written (an interrupted append leaves unreferenced cells, which are ignored)."""
+    """Add one star to a shard file (module docstring): its cells, LSP points and draws first, its row last, so that a
+    star is done only once its row is written (an interrupted append leaves unreferenced rows, which are ignored)."""
     import h5py
     with h5py.File(path, "a") as h5:
         for k, v in (attrs or {}).items():
             h5.attrs[k] = v
-        cells, lsp, stars = (h5.require_group(g) for g in ("cells", "lsp", "stars"))
+        cells, lsp, draws, stars = (h5.require_group(g) for g in ("cells", "lsp", "draws", "stars"))
+        done_rows = stars["source_id"].shape[0] if "source_id" in stars else 0
+        for k in stars:                                # an interrupted append's partial row: dropped
+            if stars[k].shape[0] > done_rows:
+                stars[k].resize(done_rows, axis=0)
         c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0
         n_cells = len(result.cells.get("log_mass", []))
         fmt = int(h5.attrs.get("cells_format", 1)) if c0 or "stars" in h5 and "source_id" in stars else CELLS_FORMAT
@@ -287,19 +343,23 @@ def append(path, result: StarResult, extra: dict | None = None, attrs: dict | No
         l0 = lsp["log_weights"].shape[0] if "log_weights" in lsp else 0
         _append(lsp, "z", np.asarray(result.lsp_z, float).reshape(-1, 3))
         _append(lsp, "log_weights", result.lsp_log_weights)
+        d0 = draws["log_l"].shape[0] if "log_l" in draws else 0
+        n_draws = len(result.draws.get("log_l", []))
+        _write_draws(draws, result.draws)
         row = {**{k: np.nan for k in ROW_FLOATS}, **{k: 0 for k in ROW_INTS}, **{k: False for k in ROW_BOOLS},
                **result.row, **(extra or {})}
-        _append(stars, "source_id", np.array([result.source_id], np.int64))
-        _append(stars, "status", np.array([result.status.encode()], "S8"))
         for k in ROW_FLOATS:
-            _append(stars, k, np.array([row[k]], float))
+            _row_column(stars, k, float(row[k]), np.nan)
         for k in ROW_INTS:
-            _append(stars, k, np.array([row[k]], np.int64))
+            _row_column(stars, k, np.int64(row[k]), 0)
         for k in ROW_BOOLS:
-            _append(stars, k, np.array([row[k]], bool))
-        for k, s, n in (("cells_start", c0, n_cells), ("lsp_start", l0, len(result.lsp_log_weights))):
-            _append(stars, k, np.array([s], np.int64))
-            _append(stars, k.replace("start", "count"), np.array([n], np.int64))
+            _row_column(stars, k, bool(row[k]), False)
+        for k, s, n in (("cells_start", c0, n_cells), ("lsp_start", l0, len(result.lsp_log_weights)),
+                        ("draws_start", d0, n_draws)):
+            _row_column(stars, k, np.int64(s), 0)
+            _row_column(stars, k.replace("start", "count"), np.int64(n), 0)
+        _append(stars, "status", np.array([result.status.encode()], "S8"))
+        _append(stars, "source_id", np.array([result.source_id], np.int64))   # last: the star is done
 
 
 def _write_cells(group, cells: dict, fmt: int) -> None:
@@ -348,17 +408,33 @@ def done(path) -> set:
 
 
 def read(path) -> dict:
-    """A shard (or merged) file: {"stars": columns, "cells": columns, "lsp": columns, "attrs": header}."""
+    """A shard (or merged) file: {"stars": columns, "cells": columns, "lsp": columns, "draws": columns, "attrs":
+    header}; only the rows of stars whose row was completed (``source_id`` written last, ``append``)."""
     import h5py
     with h5py.File(path, "r") as h5:
-        return {g: {k: v[()] for k, v in h5[g].items()} for g in ("stars", "cells", "lsp") if g in h5} | \
-            {"attrs": dict(h5.attrs)}
+        out = {g: {k: v[()] for k, v in h5[g].items()} for g in ("stars", "cells", "lsp", "draws") if g in h5}
+        out["attrs"] = dict(h5.attrs)
+    st = out.get("stars")
+    if st and "source_id" in st:
+        n = len(st["source_id"])
+        out["stars"] = {k: v[:n] for k, v in st.items()}
+    return out
 
 
 def star_cells(stage: dict, i: int) -> dict:
     """Star i's cells (row i of ``stage["stars"]``)."""
     s, n = int(stage["stars"]["cells_start"][i]), int(stage["stars"]["cells_count"][i])
     return _canonical(stage["cells"], s, n)
+
+
+def star_draws(stage: dict, i: int) -> dict:
+    """Star i's NPE-IS draws (row i of ``stage["stars"]``), float64; empty for a star of another method."""
+    st = stage["stars"]
+    n = int(st["draws_count"][i]) if "draws_count" in st else 0
+    if not n:
+        return {"z": np.zeros((0, N_Z)), **{c: np.zeros(0) for c in DRAW_COLUMNS[1:]}}
+    s = int(st["draws_start"][i])
+    return {c: np.asarray(stage["draws"][c][s:s + n], float) for c in DRAW_COLUMNS}
 
 
 def term(stage: dict, i: int, log_density) -> float:
@@ -373,7 +449,7 @@ def merge(paths, out) -> int:
     import h5py
     seen = set()
     with h5py.File(out, "w") as h5:
-        cells, lsp, stars = (h5.create_group(g) for g in ("cells", "lsp", "stars"))
+        cells, lsp, draws, stars = (h5.create_group(g) for g in ("cells", "lsp", "draws", "stars"))
         for p in paths:
             part = read(p)
             if not part.get("stars"):
@@ -382,14 +458,21 @@ def merge(paths, out) -> int:
                 h5.attrs[k] = v
             c0 = cells["log_mass"].shape[0] if "log_mass" in cells else 0
             l0 = lsp["log_weights"].shape[0] if "log_weights" in lsp else 0
+            d0 = draws["log_l"].shape[0] if "log_l" in draws else 0
             _write_cells(cells, _canonical(part["cells"]) if part.get("cells") else {}, CELLS_FORMAT)
             _append(lsp, "z", part["lsp"]["z"])
             _append(lsp, "log_weights", part["lsp"]["log_weights"])
+            _write_draws(draws, part.get("draws") or {})
             st = part["stars"]
+            n = len(st["source_id"])
+            defaults = {**{k: np.full(n, np.nan) for k in ROW_FLOATS}, **{k: np.zeros(n, np.int64) for k in ROW_INTS},
+                        **{k: np.zeros(n, bool) for k in ROW_BOOLS},
+                        **{f"{t}_{c}": np.zeros(n, np.int64) for t, _ in RAGGED for c in ("start", "count")}}
+            st = {**defaults, **st}                    # a shard begun before a column existed: its defaults
             keep = np.array([int(s) not in seen for s in st["source_id"]])
             seen.update(int(s) for s in st["source_id"])
+            base = {"cells_start": c0, "lsp_start": l0, "draws_start": d0}
             for k, v in st.items():
-                v = v + (c0 if k == "cells_start" else l0 if k == "lsp_start" else 0) if k.endswith("_start") else v
-                _append(stars, k, v[keep])
+                _append(stars, k, (v + base[k] if k in base else v)[keep])
         h5.attrs["cells_format"] = CELLS_FORMAT
     return len(seen)

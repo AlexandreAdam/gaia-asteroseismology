@@ -13,8 +13,26 @@
   star only if the budget left covers the longest star it has done (``stop_before``), and otherwise stops between
   stars and fails, so that ``resubmit`` continues the shard; a star cut by Slurm's limit would be lost and redone
   (2026-11-26: the rehearsal's stars took 23–45 minutes, not the 25 planned, and tasks were killed mid-star).
+* ``star-stage --method npe-is --head H`` (audit F5, PLAN T1.19 (d)): NPE-IS, the NPE route, on the same slice and
+  instrument. H is the one model's G-band head (template plus LSP, a portable ``model.eqx``: study 62's), loaded once a
+  task. Stars go in batches of ``--batch``: each star's tokens are its G rows as the likelihood sees them
+  (``stage_tokens``: the drift removed, the fitted jitter folded into σ, σ_k = (σ_rep,k² + j²)^½, ψ from the reader's
+  join, refused without it), the context's L and T_eff from the thermometer (``--thermometer``, its
+  ``thermometer.npz``: L = 10^ℓ, T_eff = 10^τ; required on real Gaia epochs, whose catalogue values are not the ones the
+  head was trained on); the head draws ``--head-draws`` samples a star for the whole batch in one call; each star then
+  takes ``--is-draws`` K draws of the proposal q (``importance_terms.head_proposal``: the head's kernels mixed with the
+  box's uniform density) weighted against the exact likelihood with the LSP (``CellEvaluator(lsp_model=True)``),
+
+      w_k = L(z_k) π(z_k) / q(z_k),    Ẑ = (1/K) Σ_k w_k,    z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L),
+
+  π uniform in Q, s and the LSP's box (the stage's interim prior; none in x, u, where the population density goes). All
+  K draws are stored with log L, log q and log π (``star_stage.StarResult.draws``): any population model's term is a
+  reweighting of them, and a changed nuisance prior or proposal too. A star whose PSIS k̂ exceeds ``--k-hat-max`` is
+  ``flagged``: the population fit leaves it out, for the grid's fallback. k̂ alone misses a proposal that misses a mode
+  (study 87: a faint star 12.5σ off with k̂ 0.12 at K = 1024, right at 16 384), so K is to be set by gold-v3's scoring.
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads;
-  every index must be done, and a done index with no shard file (no star) is skipped.
+  every index must be done, and a done index with no shard file (no star) is skipped. Shards of both methods merge
+  into one file.
 
 Symbols
 -------
@@ -27,9 +45,12 @@ code                math        meaning
 ``max_minutes``     —           a star's grid's time budget
 ``task_minutes``    —           the task's time budget (0: none)
 ``n_q``, ``n_s``    —           the grid's nodes in log Q and in s (``GridPriors``)
+``is_draws``        K           NPE-IS's draws a star
+``w_k``             w_k         a draw's importance weight
+``k_hat``           k̂           PSIS's tail shape of the weights: the flag
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b.
+Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b, T1.19 (d).
 """
 from __future__ import annotations
 
@@ -66,11 +87,108 @@ def clean_file_split(directory: Path, index: int, splits: int) -> tuple[Path | N
     return clean_file_of(directory, k), part
 
 
+TASK_METHODS = ("grid", "npe-is")                  # the grid (``star_stage.analyse``) and NPE-IS (``npe_is_stars``)
+K_HAT_MAX = 0.7                                     # PSIS's threshold: above it the weights are not trusted
+
+
+def stage_tokens(lc, src, inst, thermometer: dict | None = None):
+    """The head's tokens for one star (audit F5): its G rows as the likelihood sees them (``stream.tokens`` with the
+    star's instrument: the drift removed, the jitter folded into σ), ψ from the reader's join (refused without it), the
+    context's L and T_eff from the thermometer's ℓ, τ when given (``thermometer``: source_id → (ℓ, τ))."""
+    import dataclasses
+
+    from ..amortized.stream import PARAMS, tokens
+    from ..star_inference.evidence_pipeline import centred_rows
+    g = lc.in_bands(("G",))
+    if centred_rows(g)[5] is None:
+        raise ValueError(f"star {src.source_id}: no scan angles ψ; the head reads them (audit F2)")
+    if thermometer is not None:
+        if int(src.source_id) not in thermometer:
+            raise ValueError(f"star {src.source_id}: no thermometer row for the head's context")
+        ell, tau = thermometer[int(src.source_id)]
+        src = dataclasses.replace(src, L=float(10**ell), Teff=float(10**tau))
+    return tokens(g, src, np.full(len(PARAMS), np.nan), instrument=inst)
+
+
+def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_draws: int, head_steps: int,
+                 k_hat_max: float, seed: int, chunk: int, thermometer=None) -> list:
+    """A batch of stars through NPE-IS (module docstring): each star's instrument, likelihood and tokens; the head's
+    draws for all of them in one call; for each, ``is_draws`` draws of the proposal (``head_proposal``: the head's
+    kernels mixed with the box's uniform density) weighted against the exact likelihood with the LSP, all kept.
+    Returns a ``StarResult`` per star of ``unit`` (pairs of light curve and source), in order."""
+    from ..amortized import importance_terms as it
+    from ..amortized.stream import pack
+    from ..star_inference import star_stage as ss
+    from ..star_inference.evidence_pipeline import star_data
+    from ..star_inference.grid_evaluator import CellEvaluator
+    from .production_arms import HEAD_NAMES, z_of_draws
+    base = ss.base_instrument()
+    results, ready = [None] * len(unit), []
+    for j, (lc, src) in enumerate(unit):
+        sid, inst = int(src.source_id), None
+        try:
+            inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
+            star = star_data(lc, src, instrument=inst, bands=("G",))
+            if len(star.y) < ss.MIN_ROWS:
+                results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
+                continue
+            ready.append((j, sid, star, stage_tokens(lc, src, inst, thermometer), inst))
+        except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
+            print(f"star {sid}: failed, {error!r:.200}", flush=True)
+            results[j] = _failed(sid, inst)
+    if not ready:
+        return results
+    t0 = time.time()
+    d = model.sample(pack([r[3] for r in ready]), key, head_draws, steps=head_steps, method="heun")
+    d = {n: np.asarray(d[n]) for n in HEAD_NAMES}
+    head_seconds = (time.time() - t0) / len(ready)
+    for b, (j, sid, star, _, inst) in enumerate(ready):
+        t_star = time.time()
+        try:
+            z_head = z_of_draws({n: d[n][b] for n in HEAD_NAMES})
+            if len(z_head) < 2:
+                raise ValueError(f"{len(z_head)} finite head draws")
+            ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
+            r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], np.random.default_rng([seed, sid]),
+                            keep=True)
+            draws = {"z": r.draws["z"], "log_l": r.draws["log_l"], "log_q": r.draws["log_q"],
+                     "log_pi": r.draws["log_pi"]}
+            row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,
+                   "seconds": time.time() - t_star + head_seconds, "jitter": float(inst.jitter),
+                   "eps": float(inst.outlier_rate), **ss.draw_summaries(draws)}
+            status = "ok" if r.k_hat <= k_hat_max else "flagged"          # NaN k̂ is flagged too
+            print(f"star {sid}: log Z {r.log_z:.2f}, ESS {r.ess:.0f}, k̂ {r.k_hat:.2f}, {row['seconds']:.1f} s"
+                  + (" (flagged)" if status == "flagged" else ""), flush=True)
+            results[j] = ss.StarResult(sid, status, row, draws=draws)
+        except Exception as error:                     # noqa: BLE001
+            print(f"star {sid}: failed, {error!r:.200}", flush=True)
+            results[j] = _failed(sid, inst)
+    return results
+
+
+def _failed(sid: int, inst):
+    from ..star_inference import star_stage as ss
+    return ss.StarResult(sid, "failed", {"jitter": float(inst.jitter) if inst is not None else np.nan,
+                                         "eps": float(inst.outlier_rate) if inst is not None else np.nan})
+
+
+def load_head(path: Path):
+    """The one model's G-band head (a portable ``model.eqx``), refused if it does not infer the template plus LSP."""
+    from ..amortized.checkpoints import load_portable
+    from .production_arms import HEAD_NAMES
+    model, _ = load_portable(path)
+    missing = [n for n in HEAD_NAMES if n not in model.space.names]
+    if missing:
+        raise ValueError(f"{path} infers {model.space.names}, not the one model's (missing {missing})")
+    return model
+
+
 @task("star-stage")
 def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "grid", no_lsp: bool = False,
                lsp_points: int = 256, lsp_bands: int = 8, lsp_merge: float = 1.0, max_cells: int = 20_000, max_minutes: float = 10.0, task_minutes: float = 0.0,
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
-               splits: int = 0):
+               splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
+               head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0):
     """The stage of the module docstring for this index's slice of stars."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
@@ -80,6 +198,13 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     from .pipeline import n_stars_in
     if not lightcurves:
         raise ValueError("star-stage needs --lightcurves")
+    if method not in TASK_METHODS:
+        raise ValueError(f"method {method!r}: one of {TASK_METHODS}")
+    npe = method == "npe-is"
+    if npe and not head:
+        raise ValueError("star-stage --method npe-is needs --head: the one model's G-band head")
+    if npe and no_lsp:
+        raise ValueError("NPE-IS runs the one model, the LSP in every star: --no-lsp does not apply")
     path = _path(ctx, lightcurves)
     if splits < 0:
         raise ValueError("--splits must be ≥ 0")
@@ -95,42 +220,75 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     else:
         refuse_neutral_on_real_data(path, allow_neutral_instrument)
         fitted = None
+    thermo = None
+    if thermometer:
+        with np.load(_path(ctx, thermometer)) as f:
+            thermo = {int(s): (float(e), float(t)) for s, e, t in zip(f["source_id"], f["ell"], f["tau"], strict=True)}
+    elif npe:
+        refuse_catalogue_context(path)
     lcf = read_lightcurves(path, stars=stars)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     out = ctx.output_dir / f"shard_{ctx.index:04d}.h5"
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start, "lightcurve_file": path.name}
+    priors = GridPriors(n_q=n_q, n_s=n_s)
+    if npe:
+        import jax
+
+        from ..amortized import importance_terms as it
+        from ..star_inference.lsp_marginal import LSPPrior
+        model = load_head(_path(ctx, head))
+        box = it.Box.of(ss.X_RANGE, ss.U_RANGE, priors.q_range, LSPPrior().box())
+        attrs.update({"head": str(head), "thermometer": str(thermometer), "is_draws": is_draws,
+                      "head_draws": head_draws, "head_steps": head_steps, "k_hat_max": k_hat_max, "seed": seed,
+                      "box_lo": box.lo, "box_hi": box.hi})
+    todo = [(lc, src) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True) if int(src.source_id) not in have]
+    units = [todo[i:i + batch] for i in range(0, len(todo), batch)] if npe else [[x] for x in todo]
     t0, n_new, statuses, durations = time.time(), 0, {}, []
     base = ss.base_instrument()
-    priors = GridPriors(n_q=n_q, n_s=n_s)
-    for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True):
-        sid = int(src.source_id)
-        if sid in have:
-            continue
+    for u, unit in enumerate(units):
         if stop_before(time.time() - t0, durations, 60 * task_minutes):
             raise ShardIncomplete(f"time budget reached after {n_new} new stars (the longest "
-                                  f"{max(durations, default=0) / 60:.0f} min would not fit); shard saved in {out}: "
-                                  "resubmit")
-        t_star = time.time()
-        inst = None
-        try:                                           # the instrument too: a star it cannot serve fails alone (D3)
-            inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
-            star = star_data(lc, src, instrument=inst, bands=("G",))
-            result = ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
-                                lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
-                                max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
-                                log=lambda m: print(m, flush=True))
-        except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
-            print(f"star {sid}: failed, {error!r:.200}", flush=True)
-            result = ss.StarResult(sid, "failed", {"jitter": float(inst.jitter) if inst is not None else np.nan,
-                                                   "eps": float(inst.outlier_rate) if inst is not None else np.nan})
-        ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
-        statuses[result.status] = statuses.get(result.status, 0) + 1
-        durations.append(time.time() - t_star)
-        n_new += 1
+                                  f"{'batch' if npe else 'star'}, {max(durations, default=0) / 60:.0f} min, would "
+                                  f"not fit); shard saved in {out}: resubmit")
+        t_unit = time.time()
+        if npe:
+            key = jax.random.fold_in(jax.random.PRNGKey(seed), stars.start + len(have) + u)
+            results = npe_is_stars(model, unit, fitted=fitted, priors=priors, box=box, key=key, is_draws=is_draws,
+                                   head_draws=head_draws, head_steps=head_steps, k_hat_max=k_hat_max, seed=seed,
+                                   chunk=chunk, thermometer=thermo)
+        else:
+            (lc, src), = unit
+            sid, inst = int(src.source_id), None
+            try:                                       # the instrument too: a star it cannot serve fails alone (D3)
+                inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
+                star = star_data(lc, src, instrument=inst, bands=("G",))
+                results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
+                                      lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
+                                      max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
+                                      log=lambda m: print(m, flush=True))]
+            except Exception as error:                 # noqa: BLE001  (one star's failure must not stop the shard)
+                print(f"star {sid}: failed, {error!r:.200}", flush=True)
+                results = [_failed(sid, inst)]
+        for (_, src), result in zip(unit, results, strict=True):
+            ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
+            statuses[result.status] = statuses.get(result.status, 0) + 1
+            n_new += 1
+        durations.append(time.time() - t_unit)
     return {"stars": len(lcf.lightcurves), "new": n_new, "skipped_done": len(have), **statuses,
             "seconds": time.time() - t0}
+
+
+def refuse_catalogue_context(path):
+    """Raise if ``path`` holds real Gaia epochs and NPE-IS would give the head the catalogue's L and T_eff (FLAME,
+    GSP-Phot: often missing among the coolest giants) rather than the thermometer's, on which T1's luminosities rest
+    and which the head's context was drawn like (audit F5): pass ``--thermometer``."""
+    import h5py
+    with h5py.File(path, "r") as f:
+        release = f.attrs.get("gaia_release")
+    if release is not None:
+        raise ValueError(f"{path} holds real Gaia epochs: NPE-IS needs --thermometer (the head's L and T_eff)")
 
 
 @task("star-merge")

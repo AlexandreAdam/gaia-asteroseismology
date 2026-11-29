@@ -15,12 +15,15 @@ lab notebook A49; PLAN T1.14f).
   ``t1_cut``) are written; ``truth.npz`` adds each star's covariance ``R_obs``, G, parallax S/N, ŝ_G and rows, and
   ``survey.json`` the cut's counts. ``population-fit`` then reads ``R_obs`` and, with ``--domain t1``, the cut.
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
-  stage's merged file S (each star's cells as a mixture) with T's measurements, and the same fit on the true
+  stage's merged file S (each star in the form the stage stored: its grid cells, or NPE-IS's weighted draws, at most
+  ``--max-draws`` a star, ``exponent_fit.draws_from_stage``; a file may mix them; stars the stage flagged, k̂ above
+  its threshold, are left out for the grid's fallback) with T's measurements, and the same fit on the true
   (log νmax, log Δν) beside it; writes ``fit.json``: both fits, the truth, each parameter's pull, and per star the stage's
   νmax against the truth (with and without an LSP). With ``--measurements M`` (``thermometer-summary``'s
   ``thermometer.npz``; audit B2), the measurements are M's instead, each star's (l̂, τ̂, φ̂) with its own covariance
   (``exponent_fit.measurements_from_thermometer``), and T is optional (real data have none). Every star left out is
-  counted in ``fit.json`` by why: the stage's status (failed, empty), no thermometer row, the thermometer's status.
+  counted in ``fit.json`` by why: the stage's status (failed, short, flagged), no thermometer row, the thermometer's
+  status; ``forms`` counts the stars by form.
   With ``--domain D`` (``amortized.domain.DOMAINS``: ``t1``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
   applied (the stars outside counted, ``outside_domain``) and its probability enters the fit (``Survey.box``; audit
   B3): a cut on measured values lets errors carry stars in across its edges, and the fit must know where it was.
@@ -151,9 +154,20 @@ def _path(ctx, p: str) -> Path:
     return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
 
 
+def stage_likelihood(stage: dict, i: int, max_draws: int):
+    """Star i of a stage file in the population fit's form: its NPE-IS draws (``exponent_fit.draws_from_stage``, at
+    most ``max_draws``, resampled with the star's row as seed) when it has them, else its grid cells."""
+    from ..population_inference import exponent_fit as ef
+    from ..star_inference import star_stage as ss
+    st = stage["stars"]
+    if "draws_count" in st and int(st["draws_count"][i]) > 0:
+        return "draws", ef.draws_from_stage(ss.star_draws(stage, i), max_draws, np.random.default_rng(i))
+    return "cells", ef.pieces_from_cells(ss.star_cells(stage, i), stage["attrs"]["u_edges"])
+
+
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
-                   domain: str = "", maxiter: int = 3000):
+                   domain: str = "", maxiter: int = 3000, max_draws: int = 1024):
     """The fits of the module docstring."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
@@ -181,7 +195,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         left_out["thermometer_not_fitted"] = int(np.sum(usable & has_row & ~fitted))
         usable &= fitted
     use = np.flatnonzero(usable)
-    pieces = [ef.pieces_from_cells(ss.star_cells(stage, i), stage["attrs"]["u_edges"]) for i in use]
+    likelihoods = [stage_likelihood(stage, i, max_draws) for i in use]
     if measurements:
         r = np.array([m_index[int(s)] for s in sid[use]], int)
         m = ef.measurements_from_thermometer(th["ell"][r], th["tau"][r], th["cov"][r], th["feh_measured"][r])
@@ -200,10 +214,10 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         inside = (meas["L_obs"] >= box[0]) & (meas["L_obs"] <= box[1]) & (meas["T_obs"] >= box[2]) & \
             (meas["T_obs"] <= box[3])
         left_out["outside_domain"] = int(np.sum(~inside))
-        use, pieces = use[inside], [q for q, k in zip(pieces, inside, strict=True) if k]
+        use, likelihoods = use[inside], [q for q, k in zip(likelihoods, inside, strict=True) if k]
         meas = {k: None if v is None else v[inside] for k, v in meas.items()}
     args = (meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"])
-    fit_cells = ef.fit(ef.Survey.from_cells(pieces, *args, R_obs=meas["R_obs"], box=box), maxiter=maxiter)
+    fit_cells = ef.fit(ef.Survey.from_stars(likelihoods, *args, R_obs=meas["R_obs"], box=box), maxiter=maxiter)
     theta_true = json.loads(_path(ctx, survey).read_text())["truth"] if survey else None
 
     def pulls(fit):
@@ -215,6 +229,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
            "statuses": {s: int(np.sum(status == s)) for s in np.unique(status)}, "left_out": left_out,
            "measurements": "thermometer" if measurements else "truth",
            "selection": None if box is None else {"domain": domain, "box": box.tolist()},
+           "forms": {f: sum(k == f for k, _ in likelihoods) for f in ("cells", "draws")}, "max_draws": max_draws,
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
            "truth": theta_true}
     result = {"stars": int(use.size), "a_g": fit_cells["theta"]["a_g"]}

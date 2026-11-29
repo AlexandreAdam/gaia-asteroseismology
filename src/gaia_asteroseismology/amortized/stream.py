@@ -97,11 +97,16 @@ class StarTokens:
         return int(self.dt.size)
 
 
-def tokens(lc, source, theta, jitter: float = 0.0) -> StarTokens:
+def tokens(lc, source, theta, jitter: float = 0.0, instrument=None) -> StarTokens:
     """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring); ``jitter``,
     the instrument's fitted jitter for the star, folded into each row's error, σ_k = (σ_rep,k² + j²)^½ (lab notebook
-    A27: the network reads the corrected errors; the stage does the same on DR4)."""
+    A27: the network reads the corrected errors; the stage does the same on DR4). ``instrument``: the star's
+    ``InstrumentModel`` (the per-star stage, audit F5): the rows the likelihood sees, its drift removed and its jitter
+    folded in (``jitter`` then ignored)."""
     t, band, y, sigma, fov, psi = centred_rows(lc)
+    if instrument is not None:
+        y = instrument.correct(t, band, y)
+        jitter = instrument.jitter_at()
     if jitter:
         sigma = np.sqrt(np.asarray(sigma, float) ** 2 + float(jitter) ** 2)
     t0 = float(np.min(t))

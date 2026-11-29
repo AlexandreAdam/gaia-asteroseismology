@@ -31,7 +31,7 @@ and the star's marginal is
 
     log Z_n(θ) = log Σ_z w_z N(o; H μ_x, H Σ_x Hᵀ + R_z) ∫ L_n(y) N(y; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s²) dy,
 
-in one of two forms, by what the star's likelihood L_n is:
+in one of three forms, by what the star's likelihood L_n is (a survey may mix them, star by star: ``Survey.from_stars``):
 
 * **its grid cells** (``star_inference.star_stage``; A41's contract: the population density integrated over each stored
   cell, ``adaptive_grid.integrate``): the stored likelihood is constant over each cell, L = e^{m}/(w_x w_u) for a cell
@@ -47,7 +47,17 @@ in one of two forms, by what the star's likelihood L_n is:
   both biased Λ);
 * **a Gaussian mixture** L(y) = Σ_p e^{λ_p} N(y; μ_p, S_p) (``components_from_truth``: a star whose y is measured with a
   Gaussian error, the fit's own checks), closed form:
-  Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p).
+  Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p);
+* **weighted draws** (NPE-IS, the per-star stage's ``npe-is``; audit F5, design T1 §2b): K draws z_k of the proposal q,
+  each with w_k = L(z_k) π(z_k) / q(z_k), π the interim prior of the nuisances (uniform in q, s and the LSP's box; none
+  in x, u), so that (1/K) Σ_k w_k p(y_k) → ∫ L p dy for any density p in y_k = (x_k, x_k − u_k), the same integral as
+  the cells' with their per-star constant aside:
+
+      ∫ L N(y; m, C) dy ≈ log Σ_k w̃_k N(y_k; m, C),    w̃_k = w_k / K,
+
+  over at most ``MAX_DRAWS`` draws a star (``draws_from_stage``: beyond them, resampled in proportion to w, each then
+  carrying Ŵ = Σ w_k / K / M): unbiased for every θ, its error that of importance sampling under the density p, whose
+  effective draws (ESS_Λ) shrink where p sits away from the star's interim posterior (Essick & Farr 2022).
 
 **The selection** (audit B3; A35: T1's cut is on measured values, T1.1). A cut on the measured (l̂, τ̂), a box
 l_lo ≤ l̂ ≤ l_hi, τ_lo ≤ τ̂ ≤ τ_hi (``Survey.box``, per star or for all), lets the errors carry stars in across its
@@ -83,6 +93,8 @@ code                math        meaning
 ``s``               s           their intrinsic scatter [dex]
 ``lw``, ``mu``, ``S``  λ_p, μ_p, S_p  a star's mixture components (log weight, mean, covariance)
 ``pieces``          —           a star's grid cells as pieces (x_lo, x_hi, u_lo, u_hi, log mass)
+``draws``           y_k, w̃_k    a star's weighted draws (y₁, y₂, log w̃), NPE-IS's
+``kind``            —           each star's form in a mixed survey (``KINDS``)
 ``theta``           θ           the fitted parameters (module docstring)
 ``box``             —           the selection's edges on (l̂, τ̂) (l_lo, l_hi, τ_lo, τ_hi)
 ``P``               P_n(S | θ)  the chance that star n's measurements pass the cut
@@ -118,6 +130,8 @@ X_NODES = 2                # Gauss–Legendre nodes in x per cell piece
 SELECTION_NODES = 32       # Gauss–Legendre nodes of the selection's integral in Φ(l̂) (audit B3)
 EDGE_FAR = 1e3             # an open edge of the selection's box, finite (dex): no ∞ under the gradient
 STAR_CHUNK = 8             # stars per chunk of the cells' integral (memory, under the gradient)
+MAX_DRAWS = 1024           # NPE-IS's draws kept a star in the fit (``draws_from_stage``)
+KINDS = ("mixture", "cells", "draws")    # a star's form in a mixed survey (``Survey.kind``)
 
 
 def exponent_matrix(a_g, b_nu, a_rho, b_dnu, gamma_nu=0.0, gamma_dnu=0.0):
@@ -180,6 +194,40 @@ def cells_log_term(pieces, my, cy):
     return logsumexp(terms, axis=(1, 2))
 
 
+def draws_from_stage(draws: dict, max_draws: int = MAX_DRAWS, rng=None) -> np.ndarray:
+    """A star's NPE-IS draws (``star_stage.star_draws``: z, log L, log q, log π) as (M, 3): y = (x, x − u) and log w̃
+    (module docstring); draws without weight dropped; beyond ``max_draws`` (0: all), resampled systematically in
+    proportion to w, each carrying the mean weight."""
+    z = np.asarray(draws["z"], float)
+    lw = np.asarray(draws["log_l"], float) + np.asarray(draws["log_pi"], float) - np.asarray(draws["log_q"], float)
+    ok = np.isfinite(lw) & np.all(np.isfinite(z[:, :2]), axis=1)
+    if not ok.any():
+        raise ValueError("a star's draws carry no weight")
+    k = len(lw)
+    y = np.stack([z[ok, 0], z[ok, 0] - z[ok, 1]], -1)
+    lw = lw[ok] - np.log(k)
+    if max_draws and len(lw) > max_draws:
+        top = np.max(lw)
+        w = np.exp(lw - top)
+        rng = np.random.default_rng(0) if rng is None else rng
+        c = np.cumsum(w) / w.sum()
+        pick = np.minimum(np.searchsorted(c, (rng.uniform() + np.arange(max_draws)) / max_draws), len(lw) - 1)
+        y = y[pick]
+        lw = np.full(max_draws, top + np.log(w.sum()) - np.log(max_draws))
+    return np.concatenate([y, lw[:, None]], -1)
+
+
+def draws_log_term(draws, my, cy):
+    """log Σ_k w̃_k N(y_k; my, cy) for each star (module docstring), JAX; ``draws`` (N, M, 3), padded with log w̃ −∞."""
+    import jax.numpy as jnp
+    from jax.scipy.special import logsumexp
+    d = draws[..., :2] - my[:, None]
+    det = cy[:, 0, 0] * cy[:, 1, 1] - cy[:, 0, 1] * cy[:, 1, 0]
+    quad = (cy[:, None, 1, 1] * d[..., 0] ** 2 - 2 * cy[:, None, 0, 1] * d[..., 0] * d[..., 1]
+            + cy[:, None, 0, 0] * d[..., 1] ** 2) / det[:, None]
+    return logsumexp(draws[..., 2] - 0.5 * quad, axis=1) - 0.5 * jnp.log((2 * jnp.pi) ** 2 * det)
+
+
 def components_from_truth(logy, width: float = 1e-3):
     """A star whose light curve fixed y exactly (to ``width`` dex): one narrow component, the population fit's own
     check, the per-star method left out."""
@@ -203,6 +251,8 @@ class Survey:
     pieces: np.ndarray | None = None
     R_obs: np.ndarray | None = None          # (N, 3, 3): each star's covariance of (l̂, τ̂, φ̂); None: the global σ's
     box: np.ndarray | None = None            # (N, 4): the selection's edges (l_lo, l_hi, τ_lo, τ_hi); None: no selection
+    draws: np.ndarray | None = None          # (N_d, M, 3): the draws' stars' (y₁, y₂, log w̃), padded with −∞
+    kind: np.ndarray | None = None           # (N,): each star's form (``KINDS``); None: all cells if pieces, else mixture
 
     def __post_init__(self):
         n = len(self.L_obs)
@@ -244,6 +294,33 @@ class Survey:
                    None if F_obs is None else np.asarray(F_obs, float),
                    None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), out,
                    R_obs=_checked_covariances(R_obs, n), box=_checked_box(box, L_obs, T_obs))
+
+
+    @classmethod
+    def from_stars(cls, likelihoods, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None, box=None) -> Survey:
+        """Stars each in its own form (a mixed survey: the grid's fallback stars and NPE-IS's in one fit), each item
+        ("cells", ``pieces_from_cells``'s pieces), ("draws", ``draws_from_stage``'s array) or ("mixture", (λ, μ, S));
+        each form's arrays hold its own stars, in order."""
+        kind = np.array([KINDS.index(k) for k, _ in likelihoods], np.int8)
+        n = len(likelihoods)
+        comps = [v for k, v in likelihoods if k == "mixture"]
+        mix = cls.build(comps, *(np.zeros(len(comps)),) * 3) if comps else None
+        cells = [v for k, v in likelihoods if k == "cells"]
+        pieces = cls.from_cells(cells, *(np.zeros(len(cells)),) * 3).pieces if cells else None
+        sets = [np.asarray(v, float) for k, v in likelihoods if k == "draws"]
+        draws = None
+        if sets:
+            m = max(len(d) for d in sets)
+            draws = np.tile(np.array([0.0, 0.0, -np.inf]), (len(sets), m, 1))
+            for i, d in enumerate(sets):
+                draws[i, : len(d)] = d
+                draws[i, : len(d), 2] -= np.max(d[:, 2])               # each star's own scale: a constant in θ
+        return cls(np.zeros((0, 1)) if mix is None else mix.lw, np.zeros((0, 1, 2)) if mix is None else mix.mu,
+                   np.tile(np.eye(2), (0, 1, 1, 1)) if mix is None else mix.S, np.asarray(L_obs, float),
+                   np.asarray(T_obs, float), np.asarray(M_obs, float),
+                   None if F_obs is None else np.asarray(F_obs, float),
+                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), pieces,
+                   R_obs=_checked_covariances(R_obs, n), box=_checked_box(box, L_obs, T_obs), draws=draws, kind=kind)
 
 
 def _checked_covariances(R_obs, n: int):
@@ -327,23 +404,40 @@ def _unpack(th):
     return p, A, c, s2, eta
 
 
-def _cells_in_chunks(pieces, my, cy, chunk: int = STAR_CHUNK):
-    """``cells_log_term`` over the stars in chunks of ``chunk`` (``lax.map``, each chunk rematerialized under the
-    gradient, so that memory holds one chunk's pieces at a time)."""
+def _in_chunks(term, table, pad_row, my, cy, chunk: int = STAR_CHUNK):
+    """``term`` (``cells_log_term``, ``draws_log_term``) over the stars in chunks of ``chunk`` (``lax.map``, each chunk
+    rematerialized under the gradient, so that memory holds one chunk's pieces or draws at a time)."""
     import jax
     import jax.numpy as jnp
-    n = pieces.shape[0]
+    n = table.shape[0]
     extra = (-n) % chunk
     if extra:
-        pad = jnp.broadcast_to(jnp.array([0.0, 1.0, 0.0, 1.0, -jnp.inf]), (extra,) + pieces.shape[1:])
-        pieces = jnp.concatenate([pieces, pad])
+        pad = jnp.broadcast_to(jnp.asarray(pad_row), (extra,) + table.shape[1:])
+        table = jnp.concatenate([table, pad])
         my = jnp.concatenate([my, jnp.zeros((extra, 2))])
         cy = jnp.concatenate([cy, jnp.broadcast_to(jnp.eye(2), (extra, 2, 2))])
-    m = pieces.shape[0] // chunk
-    f = jax.checkpoint(lambda a: cells_log_term(*a))
-    out = jax.lax.map(f, (pieces.reshape((m, chunk) + pieces.shape[1:]), my.reshape(m, chunk, 2),
+    m = table.shape[0] // chunk
+    f = jax.checkpoint(lambda a: term(*a))
+    out = jax.lax.map(f, (table.reshape((m, chunk) + table.shape[1:]), my.reshape(m, chunk, 2),
                           cy.reshape(m, chunk, 2, 2)))
     return out.reshape(-1)[:n]
+
+
+def _cells_in_chunks(pieces, my, cy, chunk: int = STAR_CHUNK):
+    """``cells_log_term`` over the stars in chunks (``_in_chunks``)."""
+    return _in_chunks(cells_log_term, pieces, [0.0, 1.0, 0.0, 1.0, -np.inf], my, cy, chunk)
+
+
+def _mixture_log_term(lw, mu, S, my, cy):
+    """log Σ_p e^{λ_p} N(μ_p; my, cy + S_p) for each star (module docstring)."""
+    import jax.numpy as jnp
+    from jax.scipy.special import logsumexp
+    C = cy[:, None] + S                                                                        # (N, K, 2, 2)
+    d = mu - my[:, None]
+    det = C[..., 0, 0] * C[..., 1, 1] - C[..., 0, 1] * C[..., 1, 0]
+    quad = (C[..., 1, 1] * d[..., 0] ** 2 - 2 * C[..., 0, 1] * d[..., 0] * d[..., 1]
+            + C[..., 0, 0] * d[..., 1] ** 2) / det
+    return logsumexp(lw - 0.5 * (jnp.log((2 * jnp.pi) ** 2 * det) + quad), axis=1)
 
 
 def log_likelihood(th, data: Survey, model=None):
@@ -351,20 +445,29 @@ def log_likelihood(th, data: Survey, model=None):
     baseline), its contamination component mixing each star's term in y with the law widened by W dex; θ then holds
     the model's extra parameters after ``NAMES``."""
     import jax.numpy as jnp
-    from jax.scipy.special import logsumexp
     shares = None if model is None else model.log_shares(th)
     widen = None if shares is None else jnp.eye(2) * model.contamination.width ** 2
 
     def y_term(my, cy):
-        """log ∫ L_n(y) N(y; my, cy) dy for every star: its cells or its Gaussian mixture."""
-        if data.pieces is not None:
-            return _cells_in_chunks(data.pieces, my, cy)
-        C = cy[:, None] + data.S                                                                   # (N, K, 2, 2)
-        d = data.mu - my[:, None]
-        det = C[..., 0, 0] * C[..., 1, 1] - C[..., 0, 1] * C[..., 1, 0]
-        quad = (C[..., 1, 1] * d[..., 0] ** 2 - 2 * C[..., 0, 1] * d[..., 0] * d[..., 1]
-                + C[..., 0, 0] * d[..., 1] ** 2) / det
-        return logsumexp(data.lw - 0.5 * (jnp.log((2 * jnp.pi) ** 2 * det) + quad), axis=1)
+        """log ∫ L_n(y) N(y; my, cy) dy for every star: its cells, its weighted draws or its Gaussian mixture."""
+        if data.kind is None:
+            if data.pieces is not None:
+                return _cells_in_chunks(data.pieces, my, cy)
+            return _mixture_log_term(data.lw, data.mu, data.S, my, cy)
+        out = jnp.zeros(my.shape[0])
+        for k, form in enumerate(KINDS):
+            idx = np.flatnonzero(np.asarray(data.kind) == k)            # static: the survey's own split
+            if not idx.size:
+                continue
+            m, c = my[idx], cy[idx]
+            if form == "mixture":
+                t = _mixture_log_term(data.lw, data.mu, data.S, m, c)
+            elif form == "cells":
+                t = _cells_in_chunks(data.pieces, m, c)
+            else:
+                t = _in_chunks(draws_log_term, data.draws, [0.0, 0.0, 0.0], m, c)
+            out = out.at[idx].set(t)
+        return out
     p, A, c, s2, eta = _unpack(th)
     var_M, var_l, var_t, var_f = (jnp.exp(2 * p[k]) for k in ("log_sig_M", "log_sig_l", "log_sig_tau", "log_sig_feh"))
     beta, k, rho = p["beta"], p["k_feh"], p["rho_feh"]
@@ -455,7 +558,8 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
                                                data.F_obs, data.F_err)),
                     pieces=None if data.pieces is None else jnp.asarray(data.pieces),
                     R_obs=None if data.R_obs is None else jnp.asarray(data.R_obs),
-                    box=None if data.box is None else jnp.asarray(data.box))
+                    box=None if data.box is None else jnp.asarray(data.box),
+                    draws=None if data.draws is None else jnp.asarray(data.draws), kind=data.kind)
     names = NAMES + (() if model is None else model.extra_names)
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
     if len(th0) == len(NAMES) and len(names) > len(NAMES):
