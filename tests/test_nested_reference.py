@@ -83,3 +83,22 @@ def test_nested_sampling_with_the_lsp_integrates_its_three_parameters():
     for j, c in enumerate(centres):
         want = exact(*c) - log_vol
         assert abs(r.terms[j] - want) < 4 * max(r.terms_sd[j], 0.05), (j, r.terms[j], want)
+
+
+def test_under_the_interim_prior_the_dead_points_serve_any_density():
+    """Production's nested sampling (α = 1: the box alone, the interim prior): its terms are right within their errors
+    (≈ 0.2 nat at 300 live points: the evidence's noise, common to every density), and a density's term rebuilt from the
+    stored dead points alone, as a later population model would, is the run's own (design §2b)."""
+    centres = np.array([[-1.3, -2.05], [-1.25, -2.03], [-1.33, -2.06]])
+    dens = [density(*c) for c in centres]
+    r = nr.nested_terms(Stand(), BOX, dens, centres, WIDTHS, jax.random.PRNGKey(2), np.random.default_rng(2),
+                        n_live=300, inner_steps=20, alpha=1.0)
+    assert r.converged
+    for j, c in enumerate(centres):
+        assert abs(r.terms[j] - exact(*c)) < 4 * max(r.terms_sd[j], 0.05), (j, r.terms[j], exact(*c))
+    area = (BOX.hi[0] - BOX.lo[0]) * (BOX.hi[1] - BOX.lo[1])
+    z, lw = np.asarray(r.z, float), np.asarray(r.log_w, float)
+    lw -= np.logaddexp.reduce(lw)
+    rebuilt = r.log_c + r.log_z_env + np.logaddexp.reduce(lw + np.asarray(dens[2](z[:, 0], z[:, 1]), float)
+                                                          + np.log(area))
+    assert abs(rebuilt - r.terms[2]) < 0.01

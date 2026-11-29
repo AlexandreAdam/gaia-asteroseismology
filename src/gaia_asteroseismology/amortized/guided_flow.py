@@ -85,6 +85,7 @@ from .solvers import time_grid
 F32 = jnp.float32
 GUIDANCES = ("none", "tmpd", "dps", "noised", "matched")
 CORE = ("frequency", "dnu_factor", "linewidth", "shape")          # the term's coordinates, in z's order: x, u, q, s
+LSP_CORE = ("lsp_sigma", "lsp_frequency", "lsp_quality")          # with the LSP: log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L
 
 
 class NoGuidance(eqx.Module):
@@ -463,11 +464,16 @@ def checkpoints(steps: int, n_checkpoints: int, sigma_max: float, sde) -> tuple:
     return tuple(int(i) for i in idx), tuple(float(b) for b in betas)
 
 
-def to_z(space, phi, log_q):
+def to_z(space, phi, log_q, lsp: bool = False):
     """The draws in z and their log density there, the auxiliary coordinates divided out by a linear-Gaussian
-    conditional fitted to the draws (module docstring): (z (n, 4), log q_z (n,))."""
+    conditional fitted to the draws (module docstring): (z (n, 4), log q_z (n,)). ``lsp``: the one model's head
+    (``parameters.TEMPLATE_G_LSP``), z then (n, 7) with (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) after (x, u, q, s), as
+    ``importance_terms.Box.of(..., lsp_box)`` orders them: σ_L and ν_L are the head's coordinates scaled (Jacobian
+    h), Q_L's is log₁₀(Q_L − ½) (Jacobian h (Q_L − ½)/Q_L, as the template's Q)."""
     names = list(space.names)
-    core = [names.index(n) for n in CORE]
+    if lsp and not all(n in names for n in LSP_CORE):
+        raise ValueError(f"to_z(lsp=True) needs a head inferring {LSP_CORE}; this one infers {names}")
+    core = [names.index(n) for n in CORE + (LSP_CORE if lsp else ())]
     aux = [i for i in range(len(names)) if i not in core]
     phi, log_q = np.asarray(phi, float), np.asarray(log_q, float)
     ok = np.all(np.isfinite(phi), axis=1) & np.isfinite(log_q)
@@ -479,6 +485,12 @@ def to_z(space, phi, log_q):
     z = np.stack([raw["frequency"], np.log10(n_orders), np.log10(q), s], axis=-1)
     log_jac = (np.log(c["frequency"][1]) + np.log(c["dnu_factor"][1] * (n_orders - 1.0) / n_orders)
                + np.log(c["linewidth"][1] * (q - 0.5) / q) + np.log(c["shape"][1] * s * (1.0 - s)))
+    if lsp:
+        raw.update({n: c[n][0] + c[n][1] * phi[:, names.index(n)] for n in LSP_CORE})
+        q_l = 0.5 + 10.0 ** raw["lsp_quality"]
+        z = np.column_stack([z, raw["lsp_sigma"], raw["lsp_frequency"], np.log10(q_l)])
+        log_jac = (log_jac + np.log(c["lsp_sigma"][1]) + np.log(c["lsp_frequency"][1])
+                   + np.log(c["lsp_quality"][1] * (q_l - 0.5) / q_l))
     log_rho = np.zeros(len(phi))
     if aux:
         a, b = phi[:, aux], phi[:, core]

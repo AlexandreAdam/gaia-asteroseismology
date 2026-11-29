@@ -65,6 +65,45 @@ No method's arms run until the gold sample is complete: v2's no-LSP stars finish
 - **Then** the arms, with production's head (study 62) on both halves: the no-LSP half scores what modelling the LSP does
   to LSP-free stars, the LSP half what production does with real LSPs.
 
+### 1c. The method arms once gold-v3 is complete (Alexandre, 2026-11-28: planned)
+
+The gold sample: ≈ 130 stars without an LSP (gold-v2's 84 + study 85's 46) and 15 × n with one (gold-v3 (b); n from
+study 84's pilot), every star with two nested-sampling runs. Production's head is study 62's
+`template-head-lsp-gband-v0/train/model_00.eqx` (the training completed, a portable file: no export needed).
+
+**Code first** (none of the arms below runs without it):
+1. `production-is` stores each star's draws with log L, log q and log π (§2b: reusable for any population model).
+   **Built 2026-11-28**: the largest arm's draws; a test recomputes the evidence from them to 10⁻⁶.
+2. The corrector T and the guided flow on the one model's head (7 parameters; today they take study 59's 4-parameter
+   head). **Built 2026-11-28**: `guided_flow.to_z(lsp=True)` carries the head's draws and density to the seven z
+   coordinates (tested against the parameter space's map and a normalized density); `production-is --flow-draws`,
+   `--temper-particles`; a tiny study-62 head runs S1, the guided flow and T end to end.
+3. Production's nested sampling: `gold-reference` under the interim prior (the box alone, not the population
+   densities' mixture), at cheaper settings (one run, fewer live points): reusable dead points, its cost measured.
+   **Needs no new code** (2026-11-28): `--alpha 1` is the interim prior; a test checks its terms and rebuilds a
+   density's term from the stored dead points (to 5 × 10⁻⁴). Its terms' error at 300 live points is ≈ 0.2 nat, the
+   evidence's noise, common to every density (it cancels in the centred scoring).
+4. The gold-v3 scoring (a study of its own): references from gold-v2, study 85 and gold-v3 (b); every arm scored by cell
+   (15 cells × with/without an LSP; physical and adversarial apart); T1's corrected S/N mix (study 71) to weight cells.
+   **Built 2026-11-28**: study 88 (`--score RUN/STAGE:ARM`), tested on fake files.
+
+Job 1's pilot is study 87 (`production-is-pilot`: gold-v2's stars 0 and 74, ≤ 1 A100-hour), planned.
+
+**The jobs**, each with a pilot read before its full run; costs are estimates until the pilots measure them:
+
+| # | job | stars | resources | cost |
+|---|---|---|---|---|
+| 1 | **S1**: the head + importance sampling (`production-is`, 1 024 / 4 096 / 16 384 draws) | a 2-star pilot, then every gold star | A100, 1 CPU, 30 min | ≈ 10–20 A100-h |
+| 2 | **Control**: study 59's head without the LSP, importance sampling with the template alone | every gold star | A100, 1 CPU | ≈ 10 A100-h |
+| 3 | **Grid route** with the LSP (`grid-refine --lsp-branch`) | the rich and bright cells, a sample of the others | A100, 1 CPU, 1–2 h | ≈ 60–100 A100-h |
+| 4 | **Production nested sampling** (interim prior, cheap settings) | the rich and bright cells | A100, 1 CPU | to measure (full settings: 38–118 min a run) |
+| 5 | **T / guided flow** | stars where S1's k̂ > 0.7 | A100, 1 CPU | by how many are flagged |
+| 6 | summaries and the scoring | — | genx, 1 CPU | minutes |
+
+**Order.** S1's pilot → S1 on every star and the control, together → read by cell: where S1 matches the references,
+and where it fails → jobs 3–5 sized on the failing cells → the routing thresholds (number of epochs, S/N, k̂) from every
+route's score and cost (§2b). Jobs 1–3 ≈ 100–150 A100-hours over a few days, at most 16 GPUs at once.
+
 ## 2. Calibrating production's head
 
 What production does per star: study 62's head proposes (A, ν_c, Γ, s, c, σ_L, ν_L, Q_L); importance sampling against the

@@ -16,8 +16,9 @@ T1_production_rehearsal_and_dr4_first_look.md, H3, H3a).
   (``CellEvaluator(lsp_model=True)``): the quantity ``gold-reference --lsp`` integrates by nested sampling, so their
   difference is the route's error. A star without an LSP (gold-v2, v3 (a)) has the same model: its negligible LSP's
   integral shifts every term by one constant, which the scoring's centring removes. Each arm ``is<K>`` stores its terms,
-  standard errors, ESS, k̂ and seconds (the head's draws included; every compiled shape warmed up first). Writes
-  ``star_<i>.npz``.
+  standard errors, ESS, k̂ and seconds (the head's draws included; every compiled shape warmed up first); the largest
+  arm also keeps its draws (z, log L, log q, log π: design §2b, so that any population model's term is computed later
+  without the star, log Î = log mean exp(log L + log π − log q + log p_Λ)). Writes ``star_<i>.npz``.
 
 Symbols
 -------
@@ -39,7 +40,16 @@ import time
 
 import numpy as np
 
-from .grid_refinement import WIDTH_D, WIDTH_X, X_RANGE, population_densities, select_stratified
+from .grid_refinement import (
+    FLOW_ARMS,
+    FLOW_BATCH,
+    WIDTH_D,
+    WIDTH_X,
+    X_RANGE,
+    population_densities,
+    population_gaussian,
+    select_stratified,
+)
 from .registry import task
 
 HEAD_NAMES = ("frequency", "linewidth", "shape", "dnu_factor", "lsp_sigma", "lsp_frequency", "lsp_quality")
@@ -71,11 +81,19 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   epoch_strata: str = "", n_draw: int = 6000, seed: int = 55, lsp: bool = False, indices: str = "",
                   offsets_x: str = "-0.3,-0.2,-0.1,-0.05,0,0.05,0.1,0.2,0.3", offsets_d: str = "-0.04,0,0.04",
                   head_draws: int = 512, head_steps: int = 32, is_draws: str = "1024,4096,16384", n_q: int = 9,
-                  n_s: int = 7, refits: int = 1, chunk: int = 16384, x_range: str = "", arm_seed: int = 0):
+                  n_s: int = 7, refits: int = 1, chunk: int = 16384, x_range: str = "", arm_seed: int = 0,
+                  flow_draws: str = "", flow_forms: str = "none,tmpd", temper_particles: int = 0,
+                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0"):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
     ``model.eqx``; relative to the project's results folder). The selection's options and ``offsets_*``, ``refits``,
-    ``x_range`` must be the gold references' so the terms compare."""
+    ``x_range`` must be the gold references' so the terms compare. The population-specific arms (design §2b: rerun for
+    each population model), as ``grid-refine``'s for study 59's head (A53): ``flow_draws``, for each K and each guidance
+    of ``flow_forms`` an arm (``flow<K>`` unguided, ``tmpd<K>`` Tweedie-guided, ...), the guided probability-flow ODE's
+    draws with their exact densities carried to the seven z coordinates (``guided_flow.to_z(lsp=True)``) as the
+    proposal; ``temper_particles``, the corrector T (``temper<N>``): ``temper_seed`` Tweedie-guided draws seed N
+    particles tempered to the pilot population's posterior (``pop_pilot``, offsets from the truth) and reweighted to every
+    density (``importance_terms.tempered_terms``)."""
     import dataclasses
     from pathlib import Path
 
@@ -125,16 +143,59 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     print(f"head: {len(z_head)} finite draws of {head_draws} in {head_seconds:.1f} s", flush=True)
     rng = np.random.default_rng(arm_seed + 7919 * ctx.index)
     out, rows = {"head/z": z_head}, {}
+    flow_ks = [int(v) for v in flow_draws.split(",") if v.strip()]
+    forms = [f.strip() for f in flow_forms.split(",") if f.strip()] if flow_ks else []
+    if forms or temper_particles:                          # the guided flow on the one model's head (seven z coordinates)
+        from ..amortized import guided_flow as gf
+        from ..amortized import population_guidance as pg
+        encoding = model.encoder.encode(batch)[0]
+        pilot = [float(v) for v in pop_pilot.split(",")]
+        mean, cov = population_gaussian(theta, *pilot)
+        pairs = pg.phi_pair_of_z(model.space, z_head)
+        guides = {f: gf.guidance(f, model.space, model.head.sde, mean, cov, post_pairs=pairs)
+                  for f in set(forms) | ({"tmpd"} if temper_particles else set())}
+
+        def flow_draws_of(guide, k, key):
+            phis, lqs = [], []
+            for b in range(0, k, FLOW_BATCH):
+                n = min(FLOW_BATCH, k - b)
+                ph, lq = gf.sample_with_density(model.head, encoding, guide, jax.random.fold_in(key, b), n, head_steps)
+                phis.append(np.asarray(ph))
+                lqs.append(np.asarray(lq))
+            return gf.to_z(model.space, np.concatenate(phis), np.concatenate(lqs), lsp=True)
+        seed_ks = flow_ks + ([temper_seed] if temper_particles else [])
+        for f in guides:                                   # warm-up: each guidance's compiled shapes
+            for n in sorted({min(FLOW_BATCH, k) for k in seed_ks} | {k % FLOW_BATCH for k in seed_ks if k % FLOW_BATCH}):
+                gf.sample_with_density(model.head, encoding, guides[f], jax.random.PRNGKey(0), n, head_steps)
+
+    def record(name, r, seconds, extra=None):
+        out[f"{name}/terms"], out[f"{name}/se"], out[f"{name}/ess_population"] = r.terms, r.se, r.ess_population
+        rows[name] = {"seconds": seconds, "head_seconds": head_seconds if name.startswith("is") else 0.0,
+                      "evaluations": r.n_evaluations, "ess": getattr(r, "ess", float("nan")),
+                      "k_hat": getattr(r, "k_hat", float("nan")), "log_z": r.log_z, "se_max": float(np.max(r.se)),
+                      **(extra or {})}
+        print(f"{name}: log Z {r.log_z:.2f}, ESS {rows[name]['ess']:.0f}, k̂ {rows[name]['k_hat']:.2f}, "
+              f"se ≤ {np.max(r.se):.3f} nat, {seconds:.1f} s", flush=True)
     for k in ks:
         t0 = time.time()
-        r = it.estimate(ev, it.head_proposal(z_head, box), box, k, densities, rng)
+        r = it.estimate(ev, it.head_proposal(z_head, box), box, k, densities, rng, keep=(k == max(ks)))
         name = f"is{k}"
-        out[f"{name}/terms"], out[f"{name}/se"], out[f"{name}/ess_population"] = r.terms, r.se, r.ess_population
-        rows[name] = {"seconds": time.time() - t0 + head_seconds, "head_seconds": head_seconds,
-                      "evaluations": r.n_evaluations, "ess": r.ess, "k_hat": r.k_hat, "log_z": r.log_z,
-                      "se_max": float(np.max(r.se))}
-        print(f"{name}: log Z {r.log_z:.2f}, ESS {r.ess:.0f}, k̂ {r.k_hat:.2f}, se ≤ {np.max(r.se):.3f} nat, "
-              f"{rows[name]['seconds']:.1f} s", flush=True)
+        if r.draws is not None:                                     # the largest arm's draws: any population later
+            out.update({f"{name}/draws/{key}": np.asarray(v, np.float32 if key == "z" else float)
+                        for key, v in r.draws.items()})
+        record(name, r, time.time() - t0 + head_seconds)
+    for f in forms:
+        for k in flow_ks:
+            t0 = time.time()
+            zf, lqz = flow_draws_of(guides[f], k, jax.random.PRNGKey(arm_seed + 7 + ctx.index))
+            record(f"{FLOW_ARMS[f]}{k}", it.estimate_from_draws(ev, zf, lqz, box, densities), time.time() - t0)
+    if temper_particles:
+        t0 = time.time()
+        zf, lqz = flow_draws_of(guides["tmpd"], temper_seed, jax.random.PRNGKey(arm_seed + 11 + ctx.index))
+        pilot_density = population_densities(theta, pilot[:1], pilot[1:])[0][2]
+        r = it.tempered_terms(ev, zf, lqz, box, densities, pilot_density, rng, n=temper_particles)
+        record(f"temper{temper_particles}", r, time.time() - t0,
+               {"stages": r.stages, "acceptance": r.acceptance, "seed_draws": temper_seed})
     meta = {"index": ctx.index, "stratum": stratum, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
             "lsp": bool(lsp), "head": str(head), "head_draws": head_draws, "head_steps": head_steps,
             "offsets": [[a, b] for a, b, _ in dens], "widths": [WIDTH_X, WIDTH_D], "x_range": list(xr),

@@ -273,3 +273,34 @@ def test_independence_moves_balance_two_modes_the_random_walk_cannot():
         share.append(float(np.exp(np.asarray(lw)) @ (np.asarray(x)[:, 0] > 0)))
     assert abs(np.mean(zs)) < 0.05
     assert abs(np.mean(share) - 0.3) < 0.05
+
+
+def test_to_z_with_the_lsp_carries_the_one_model_s_seven_coordinates():
+    """The one model's G-band head (``TEMPLATE_G_LSP``): z gains (log σ_L, log ν_L, log Q_L), agreeing with the
+    parameter space's own map, and the density carried to the seven z coordinates (the amplitude divided out) integrates
+    to one under a narrower normalized density."""
+    from gaia_asteroseismology.amortized.importance_terms import z_of_theta
+    from gaia_asteroseismology.amortized.parameters import TEMPLATE_G_LSP
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    space = ParameterSpace.from_prior(TEMPLATE_G_LSP, TemplatePrior(lsp=True))
+    rng = np.random.default_rng(1)
+    d = space.dim
+    mean = rng.normal(0, 0.2, d)
+    a = rng.normal(0, 0.1, (d, d))
+    cov = 0.05 * np.eye(d) + a @ a.T
+    phi = rng.multivariate_normal(mean, cov, 400_000)
+    diff = phi - mean
+    log_q = -0.5 * np.einsum("ij,jk,ik->i", diff, np.linalg.inv(cov), diff) - 0.5 * np.linalg.slogdet(2 * np.pi * cov)[1]
+    z, log_qz = gf.to_z(space, phi, log_q, lsp=True)
+    assert z.shape[1] == 7
+    th = space.inverse(jnp.asarray(phi[:5]))
+    z_ref = np.column_stack([z_of_theta(*(np.asarray(th[n]) for n in ("frequency", "linewidth", "shape", "dnu_factor"))),
+                             np.log10(np.stack([np.asarray(th[n]) for n in gf.LSP_CORE], axis=-1))])
+    assert np.allclose(z[:5], z_ref, atol=1e-5)
+    m_z, c_z = np.median(z, axis=0), np.cov(z, rowvar=False) * 0.25
+    dz = z - m_z
+    lf = -0.5 * np.einsum("ij,jk,ik->i", dz, np.linalg.inv(c_z), dz) - 0.5 * np.linalg.slogdet(2 * np.pi * c_z)[1]
+    r = np.exp(lf - log_qz)
+    assert abs(r.mean() - 1.0) < 4 * r.std(ddof=1) / np.sqrt(len(r)) + 0.02
+    with pytest.raises(ValueError, match="lsp=True"):
+        gf.to_z(ParameterSpace.from_prior(TEMPLATE_G_LSP[:5]), phi[:, :5], log_q, lsp=True)
