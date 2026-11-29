@@ -15,6 +15,7 @@
   (study 70).
 * ``production-is`` (``production_arms``): production's route on the gold sample, importance sampling with the one
   model's G-band head (studies 62, 85).
+* ``likelihood-profile`` (``likelihood_profile``): where the pointwise likelihood's time goes on a GPU (study 92).
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
@@ -106,6 +107,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     head_probe,
     infrared,
     instrument,
+    likelihood_profile,
     lsp_injection,
     metallicity,
     misspecification,

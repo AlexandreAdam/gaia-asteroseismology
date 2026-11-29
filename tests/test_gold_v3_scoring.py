@@ -11,9 +11,10 @@ s88 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(s88)
 
 
-def _ref(folder, i, terms, lsp=False, role=None):
+def _ref(folder, i, terms, lsp=False, role=None, seconds=(100.0, 200.0)):
     folder.mkdir(parents=True, exist_ok=True)
-    meta = {"index": i, "snr": 1.0, **({"lsp": True, "lsp_role": role} if lsp else {})}
+    meta = {"index": i, "snr": 1.0, "runs": [{"seconds": t} for t in seconds],
+            **({"lsp": True, "lsp_role": role} if lsp else {})}
     runs = np.stack([terms + 0.01, terms - 0.01])
     np.savez(folder / f"star_{i:03d}.npz", terms=terms, terms_runs=runs, meta=np.array(json.dumps(meta)))
 
@@ -48,3 +49,18 @@ def test_the_scoring_centres_each_star_flags_the_wrong_ones_and_keeps_roles_apar
     assert by[(False, 120)]["fail"] and by[(True, 1)]["fail"] and not by[(True, 0)]["fail"]
     assert {t["role"] for t in r["cells"]} == {"none", "physical", "adversarial"}
     assert set(r["weighted"]) == {"none", "physical", "adversarial"}
+
+
+def test_the_reference_cost_is_its_runs_summed_and_weighted_by_cell(tmp_path):
+    runs = tmp_path / "runs"
+    _ref(runs / "gold-v2" / "reference", 0, np.zeros(27), seconds=(100.0, 300.0))          # cell 0: 400 s
+    _ref(runs / "gold-v2" / "reference", 1, np.zeros(27), seconds=(200.0, 400.0))          # cell 0: 600 s
+    _ref(runs / "gold-v3-no-lsp" / "reference", 120, np.zeros(27), seconds=(1000.0, 1000.0))   # cell 14
+    _ref(runs / "gold-v3-lsp" / "reference", 0, np.zeros(27), lsp=True, role="physical", seconds=(5000.0,))
+    refs = s88.load_references(runs, counts_lsp=(1,) + (0,) * 14)
+    w = np.zeros(15)
+    w[0], w[14], w[7] = 0.25, 0.25, 0.5                                        # cell 7 has no reference: left out
+    cost = s88.reference_cost(refs, w)
+    assert cost["cells"][0]["seconds"] == 500.0 and cost["cells"][14]["seconds"] == 2000.0
+    assert abs(cost["seconds"] - 1250.0) < 1e-9
+    assert s88.reference_cost(refs, w, lsp=True)["cells"][0]["seconds"] == 5000.0

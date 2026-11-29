@@ -35,7 +35,8 @@ stars.
         stars, T1-weighted over the cells; every route a curve along its knob (``CURVES``: NPE-IS, unguided, and S1,
         Tweedie-guided (A53), along K, one curve each per checkpoint, paler for earlier ones: guiding against not, and
         the head along its training; the grid along its cell cap; production nested sampling along n_live; the
-        unguided flow, T and the control as points), the reference's own cost a vertical line. One figure per kind of star (no LSP; LSP,
+        unguided flow, T and the control as points), the reference's own cost a vertical line (its runs' measured
+        A100-seconds, ``reference_cost``: T1-weighted here, per cell in bp02). One figure per kind of star (no LSP; LSP,
         physical).
   bp02  by cell (as bb05): each cell's contribution to the systematic bound (filled) and to the random part (hollow),
         rows the epoch strata, columns the S/N strata (each cell's share of T1 in the panel), against the A100-seconds a
@@ -67,8 +68,10 @@ def cell_of(index: int, counts=V2_COUNTS) -> int:
 
 
 def load_references(runs: Path, counts_lsp=None) -> dict:
-    """{(lsp, star index): {"terms", "se", "cell", "role", "snr"}} from every reference folder present; a star without a
-    finished reference (``star_<i>.npz``) is absent. ``counts_lsp``: gold-v3 (b)'s cell counts (its selection)."""
+    """{(lsp, star index): {"terms", "se", "cell", "role", "snr", "seconds"}} from every reference folder present; a star
+    without a finished reference (``star_<i>.npz``) is absent. ``seconds``: the reference's cost, its runs' A100-seconds
+    summed (each run's own, kept when a run is copied from an earlier study). ``counts_lsp``: gold-v3 (b)'s cell counts
+    (its selection)."""
     out = {}
     for run, stage, lsp in REFERENCES:
         folder = runs / run / stage
@@ -81,9 +84,25 @@ def load_references(runs: Path, counts_lsp=None) -> dict:
             i = int(meta["index"])
             se = np.std(runs_, axis=0, ddof=1) / np.sqrt(len(runs_)) if len(runs_) > 1 else np.zeros_like(terms)
             cell = cell_of(i, counts_lsp if lsp and counts_lsp is not None else V2_COUNTS)
+            seconds = sum(float(r.get("seconds", np.nan)) for r in meta.get("runs", []) if isinstance(r, dict))
             out[(lsp, i)] = {"terms": terms, "se": se, "cell": cell, "snr": float(meta["snr"]),
-                             "role": meta.get("lsp_role", "none" if not lsp else "physical")}
+                             "role": meta.get("lsp_role", "none" if not lsp else "physical"),
+                             "seconds": seconds if meta.get("runs") else np.nan}
     return out
+
+
+def reference_cost(refs: dict, weights, lsp: bool = False) -> dict:
+    """The reference's cost (nested sampling, all its runs), as a route's: the mean A100-seconds a star per cell, and
+    their T1-weighted mean over the cells that have references (the weights renormalized over them)."""
+    cells = {}
+    for (is_lsp, _), r in refs.items():
+        if is_lsp == lsp and np.isfinite(r.get("seconds", np.nan)):
+            cells.setdefault(r["cell"], []).append(r["seconds"])
+    per = {c: {"seconds": float(np.mean(v)), "median": float(np.median(v)), "stars": len(v)}
+           for c, v in sorted(cells.items())}
+    w = np.array([weights[c] for c in per])
+    mean = float(np.sum(w * [per[c]["seconds"] for c in per]) / w.sum()) if per else np.nan
+    return {"seconds": mean, "cells": per}
 
 
 def load_arm(folder: Path, arm: str) -> dict:
@@ -267,7 +286,9 @@ def fake_scores(rng=None, n_per_cell: int = 4) -> dict:
                                  for n in (100, 250, 500)]
     points = {"unguided flow": (stars(0.07, 40, 0.04), True), "T": (stars(0.015, 90, 0.02), True),
               "control (no LSP head)": (stars(0.12, 20, 0.05), True)}
-    return {"offsets": offsets, "props": props, "curves": curves, "points": points, "reference_seconds": 2 * 3600.0}
+    reference = {"seconds": 2 * 3600.0, "cells": {c: {"seconds": 3600.0 * (1.2 + 0.25 * (c % 5) + 0.3 * (c // 5))}
+                                                   for c in range(15)}}
+    return {"offsets": offsets, "props": props, "curves": curves, "points": points, "reference": reference}
 
 
 def scores_of(raw: dict, f_bar, weights) -> dict:
@@ -277,7 +298,7 @@ def scores_of(raw: dict, f_bar, weights) -> dict:
               for name, knobs in raw["curves"].items()}
     points = {name: route_points(st, props_of, raw["offsets"], f_bar, weights, rnd)
               for name, (st, rnd) in raw["points"].items()}
-    return {"curves": curves, "points": points, "reference_seconds": raw["reference_seconds"]}
+    return {"curves": curves, "points": points, "reference": raw["reference"]}
 
 
 def figures(res: dict, weights, tag: str = "", draft: bool = False):
@@ -298,7 +319,7 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
     big = {"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 12}
     with style(), plt.rc_context(big):
         fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.4), sharex=True, sharey=True)
-        ref_hours = res["reference_seconds"] * 1e6 / 3600
+        ref_hours = res["reference"]["seconds"] * 1e6 / 3600
         for a, key, title in zip(axes, ("random", "bound"), ("Random part", "Systematic bias (upper bound)"),
                                  strict=True):
             a.axhspan(1e-4, 0.1, color="tab:green", alpha=0.12, lw=0)
@@ -369,7 +390,9 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 if c in p["cells"]:
                     a.plot(p["cells"][c]["seconds"], p["cells"][c]["bound"], "D", color=colour[name], ms=7, mec="k",
                            label=name if c == 0 else None)
-            a.axvline(res["reference_seconds"], color="k", ls="--", lw=1.2)
+            ref_cell = res["reference"]["cells"].get(c, res["reference"]["cells"].get(str(c)))
+            if ref_cell:                                              # the reference's own cost in this cell
+                a.axvline(ref_cell["seconds"], color="k", ls="--", lw=1.2)
             a.set(xscale="log", yscale="log", ylim=(0.01, 300))
             for ax in (a.xaxis, a.yaxis):
                 ax.set_major_formatter(plain)
@@ -390,6 +413,9 @@ def draft():
     f_bar = np.load(support.DATA / "population_budget" / "stars.npz")["F"].mean(axis=0)
     weights = cell_weights()
     res = scores_of(fake_scores(), f_bar, weights)
+    real = reference_cost(load_references(support.DATA / "runs"), weights)
+    if real["cells"]:                                                 # the reference's measured cost, where fetched
+        res["reference"] = real
     figures(res, weights, "_no_lsp", draft=True)
     return res
 
@@ -399,14 +425,18 @@ def main(specs):
     runs = support.DATA / "runs"
     refs = load_references(runs)
     weights = cell_weights()
-    out = {}
+    out = {"reference": reference_cost(refs, weights), "reference_lsp": reference_cost(refs, weights, lsp=True)}
     for spec in specs:
         path, _, arm = spec.partition(":")
         run, stage = path.split("/")
         out[spec] = score(load_arm(runs / run / stage, arm or "is4096"), refs, weights)
     (support.DATA / "gold_v3_scores.json").write_text(json.dumps(out, indent=1, default=float))
     for k, v in out.items():
-        print(k, v["weighted"])
+        if k.startswith("reference"):
+            print(k, f"{v['seconds'] / 3600:.2f} A100-hours a star (T1-weighted);",
+                  {c: round(r["seconds"] / 3600, 2) for c, r in v["cells"].items()})
+        else:
+            print(k, v["weighted"])
 
 
 if __name__ == "__main__" and "--draft" in sys.argv[1:]:
