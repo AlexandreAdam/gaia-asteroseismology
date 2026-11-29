@@ -54,8 +54,16 @@ A50 & 65 v1; rusty & Does the LSP reference's merge keep its results at lower co
   through \code{law\_models}):} that fit also held the mass-spread prior; the component \emph{alone}, without it, gives
   the same law ($a_g=\rhaContAloneAg\pm\rhaContAloneErrAg$, $a_\rho=\rhaContAloneArho\pm\rhaContAloneErrArho$, the
   largest pull \rhaContAloneMaxPull$\sigma$) and the mass spread unwidened, so the prior is not needed. Started from the
-  previous optimum it took an hour, not eight. The share fitted rather than fixed, and the component on the uncaptured
-  stars alone (does it cost anything on a clean sample?), are the next fits (study 76).
+  previous optimum it took an hour, not eight. \emph{The share fitted} (prior $\operatorname{logit}\varepsilon\sim
+  \mathcal{N}(\operatorname{logit}0.05, 1.5^2)$): on all 398 stars it settles at $\varepsilon=\rhaContFitEps\,\%$
+  (\rhaContFitEpsLo--\rhaContFitEpsHi\,\%) with the law unchanged ($a_g=\rhaContFitAg\pm\rhaContFitErrAg$,
+  $a_\rho=\rhaContFitArho\pm\rhaContFitErrArho$), and the same with the mass prior added
+  ($\varepsilon=\rhaContFitMassEps\,\%$, $a_g=\rhaContFitMassAg\pm\rhaContFitMassErrAg$). On the \rhaContFitUncStars{}
+  uncaptured stars, a clean sample, it falls to $\varepsilon=\rhaContFitUncEps\,\%$
+  (\rhaContFitUncEpsLo--\rhaContFitUncEpsHi\,\%) and costs nothing: $a_g=\rhaContFitUncAg\pm\rhaContFitUncErrAg$,
+  $a_\rho=\rhaContFitUncArho\pm\rhaContFitUncErrArho$, errors no larger than the fit without it
+  ($\pm\rhaUncapturedErrAg$, $\pm\rhaUncapturedErrArho$). The share takes up the captured stars and nothing else, so it
+  is fitted, not tuned, for DR4 (\code{law\_models}: \code{contamination\_fitted}).
 \item \textbf{$\Delta\nu$: invisible star by star, measurable in the population.} No star of the rehearsal holds more
   than a nat or two on $\Delta\nu$, but the population fit on 388 stars measures the $\Delta\nu$ relation's exponent to
   $\pm\rhaUncapturedErrArho$ (against $\pm\rhaTruthErrArho$ with perfect data). Made flat in $\Delta\nu$, the same likelihoods

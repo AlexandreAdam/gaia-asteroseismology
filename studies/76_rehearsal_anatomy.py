@@ -569,7 +569,9 @@ def numbers(stars, fits, run_fit, stage) -> dict:
     names = {"truth": f"truth/all/{MAXITER}", "Exact": f"cells/all/{MAXITER}",
              "NoLsp": f"cells/no_lsp/{MAXITER}", "Uncaptured": f"cells/uncaptured/{MAXITER}",
              "FlatU": f"flat_u/uncaptured/{MAXITER}", "MassPrior": f"mass_prior/all/{MAXITER}",
-             "Contaminated": f"contaminated/all/{MAXITER}", "ContAlone": f"contamination_alone/all/{MAXITER}"}
+             "Contaminated": f"contaminated/all/{MAXITER}", "ContAlone": f"contamination_alone/all/{MAXITER}",
+             "ContFit": f"contamination_fitted/all/{MAXITER}", "ContFitUnc": f"contamination_fitted/uncaptured/{MAXITER}",
+             "ContFitMass": f"contamination_fitted_mass/all/{MAXITER}"}
     pulls = {"Run": run_fit["pulls_cells"], **{k: fits[v]["pulls"] for k, v in names.items() if v in fits}}
     thetas = {"Run": run_fit["fit_cells"]["theta"], **{k: fits[v]["theta"] for k, v in names.items() if v in fits}}
     errs = {"Run": run_fit["fit_cells"]["error"], **{k: fits[v]["error"] for k, v in names.items() if v in fits}}
@@ -589,6 +591,11 @@ def numbers(stars, fits, run_fit, stage) -> dict:
         if c:
             out[f"rhaCompareRun{tag}"] = f"{c['run']:.0f}"
             out[f"rhaCompareTruthY{tag}"] = f"{c['truth_y']:+.1f}"
+    for k in ("ContFit", "ContFitUnc", "ContFitMass"):           # the fitted share ε, in % (logit ε ± its error)
+        if names[k] in fits:
+            le, se = fits[names[k]]["theta"]["logit_eps"], fits[names[k]]["error"]["logit_eps"]
+            out[f"rha{k}Eps"], out[f"rha{k}EpsLo"], out[f"rha{k}EpsHi"] = (
+                f"{100 / (1 + np.exp(-x)):.1f}" for x in (le, le - se, le + se))
     for k, v in names.items():
         if v in fits:
             out[f"rha{k[0].upper() + k[1:]}Stars"] = str(fits[v]["stars"])
