@@ -104,6 +104,33 @@ Job 1's pilot is study 87 (`production-is-pilot`: gold-v2's stars 0 and 74, ≤ 
 and where it fails → jobs 3–5 sized on the failing cells → the routing thresholds (number of epochs, S/N, k̂) from every
 route's score and cost (§2b). Jobs 1–3 ≈ 100–150 A100-hours over a few days, at most 16 GPUs at once.
 
+**Accuracy against cost: every route as a curve (Alexandre, 2026-11-28).** The routing is a trade between accuracy and
+compute, so each route is measured along its own cost knob, on the same stars, and the curves are drawn together:
+
+| curve | knob | stars | jobs | cost |
+|---|---|---|---|---|
+| **S1 along training** (PLAN T1.15 (c′.4), decided 2026-11-25 for study 59's head, carried to production's) | the head's checkpoint: 5 × 10⁵, 10⁶, 2 × 10⁶, 3 × 10⁶, 4 × 10⁶ steps; along each, K = 1 024, 4 096, 16 384 draws | a stratified subset: 2 stars a cell, with and without an LSP (≈ 60) | `export-head` (genx, minutes: each checkpoint a portable file; only the final weights are one today), then `production-is` per checkpoint | ≈ 10–20 A100-h |
+| **the grid along its budget** | the cell cap: 1 000, 2 000, 5 000, 20 000 (with the LSP: `--lsp-branch`, whose LSP grid takes the same budget) | 1 star a cell, with and without an LSP (≈ 30) | `grid-refine`, one stage per cap | ≈ 30 A100-h (the full grid took 23–45 A100-min a star) |
+| **production nested sampling along its live points** | n_live = 100, 250, 500, one run each, `--alpha 1` | the same ≈ 30 | `gold-reference`, one stage per n_live | ≈ 25 A100-h (a run at 1 000 live points: 38–118 min) |
+| **the reference itself** | — | every gold star | — (the references' own times, in their files) | — |
+
+**The figures** (study 88): **the v0 method arms' figures** (study 59, A51: bb01 and bb05), redrawn on gold-v3, so the
+two read side by side:
+- **the Pareto plot** (as bb01): y the bias in the worst exponent at 10⁶ stars, |Δb|/σ_b, in two panels, the random
+  part (does not grow with N) and the upper bound on the systematic bias (grows as √N), the budget (0.1 σ_b) as the
+  green band; x the A100-hours for 10⁶ stars (compiled timings). Each route a curve along its knob, each point labelled
+  by it: S1 along K, one curve per checkpoint (does the head still improve at 4 × 10⁶?); the grid along its cell cap;
+  production nested sampling along n_live; the guided flow and T as points; the control (study 59's head without the
+  LSP) as a point; and **the reference's cost** as a vertical line (two runs at 1 000 live points for 10⁶ stars): the
+  price of being right by brute force, against which every route's saving is read. T1-weighted over the cells by the
+  corrected S/N mix; the stars with and without an LSP in separate panels or figures (the adversarial ones apart).
+- **by stratum** (as bb05): the same two quantities per cell (columns: S/N strata, each cell's share of T1 in its title;
+  rows of panels for the epoch strata), against the A100-seconds a star, the knob growing with the marker: where each
+  route is within budget, which is what sets the routing thresholds.
+
+The quantities are study 70's (`score`: each star's centred deltas propagated to the exponents through the population
+budget, studies 55 and 59's definitions), so study 88's scoring is built on it, not on a separate per-star spread.
+
 ## 2. Calibrating production's head
 
 What production does per star: study 62's head proposes (A, ν_c, Γ, s, c, σ_L, ν_L, Q_L); importance sampling against the
@@ -229,6 +256,7 @@ use, 2 000 stars. Each stage writes a notebook chapter before the next is planne
 | Routing thresholds by regime (§2b): every route scored on gold-v3's cells | analysis | the production route | template session |
 | The population fit on weighted draws, and mixed inputs (§2b) | code (`exponent_fit`) | S1 stars in the law | to agree |
 | `production-is` storing draws, log L, log q, π (§2b) | code | reusing S1 for new population models | template session |
+| The accuracy–cost curves (§1c): checkpoint exports, the grid's caps, production NS's live points; study 88's figure | studies + compute (≈ 65 A100-h) | the routing, the paper's method figure | template session |
 | The population models for DR4, each tested on the rehearsal's likelihoods (§2b; contamination: WP6, WP13) | code + laptop fits | D4, the paper | to agree (WP6, WP13: audit builds) |
 | The production route below 1 A100-s a star (batching; draws per star; S1 vs NPE-IS) | design + code | D5 | to agree |
 | D0–D1 scripts: ingest checks, the data's statistics, the instrument on DR4's quiet stars | code (CPU) | the first day | audit session (D2, D6 paths) |
