@@ -162,3 +162,24 @@ def test_tempering_from_seed_draws_recovers_the_terms():
     terms = np.array([o.terms for o in out])
     for j, mu in enumerate((pilot_mu, shifted)):
         assert abs(terms[:, j].mean() - exact(mu)) < 4 * terms[:, j].std(ddof=1) / 2 + 0.05
+
+
+def test_the_lsp_box_integrates_its_prior_to_one_in_seven_dimensions():
+    """With the LSP's box, π is uniform over q, s and the LSP's three coordinates: a likelihood of 1 and a normalised
+    p_Λ inside the box give Î = 1 (log 0), and θ carries (σ_L, ν_L, Q_L) = 10^z[4:7]."""
+    from gaia_asteroseismology.amortized import importance_terms as it
+    from gaia_asteroseismology.star_inference.lsp_marginal import LSPPrior
+
+    class One:
+        def likelihoods(self, theta):
+            assert theta.shape[1] == 7
+            return np.zeros(len(theta)), None
+
+    box = it.Box.of((-2.0, -1.0), (0.5, 1.5), (2.0, 50.0), LSPPrior().box())
+    assert box.lo.size == 7
+    dens = [lambda x, u: -0.5 * ((x + 1.5) / 0.05) ** 2 - 0.5 * ((u - 1.0) / 0.05) ** 2 - np.log(2 * np.pi * 0.05**2)]
+    r = it.estimate(One(), it.Uniform(box), box, 200_000, dens, np.random.default_rng(1))
+    assert abs(r.terms[0]) < 4 * r.se[0] + 0.02
+    z = it.Uniform(box).sample(5, np.random.default_rng(2))
+    assert np.allclose(it.theta_of_z(z)[:, 4:], 10 ** z[:, 4:])
+    assert np.allclose(it.theta_of_z(z[:, :4]), it.theta_of_z(z)[:, :4])

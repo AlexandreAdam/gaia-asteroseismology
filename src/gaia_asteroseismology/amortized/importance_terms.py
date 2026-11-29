@@ -16,6 +16,11 @@ is unbiased for every Λ at once (one set of draws serves all the population den
 −½ of its relative variance, which the draws themselves estimate (``se``: the delta method). Its error is random from
 star to star: no systematic bias to bound (A44).
 
+**With the LSP** (T1.13's one model): z gains (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L), π is uniform over the LSP's box too
+(``Box.of(..., lsp_box)``, the per-star stage's interim prior), and L is the evaluator's with the LSP (``lsp_model``):
+the term the gold sample's LSP references compute by nested sampling (``nested_reference``), here by importance
+sampling with production's head (``tasks.production_arms``).
+
 **The proposals**, each a defensive mixture with the box's uniform density (weight ``alpha``), so that no region the
 target has weight in is missed by the proposal and the weights stay bounded by 1/alpha times the target over the box:
 
@@ -43,7 +48,8 @@ Symbols
 ==================  ==========  ===============================================================
 code                math        meaning
 ==================  ==========  ===============================================================
-``z``               z           (log₁₀ ν_c, log₁₀ n, log₁₀ Q, s), (K, 4)
+``z``               z           (log₁₀ ν_c, log₁₀ n, log₁₀ Q, s), (K, 4); with the LSP also
+                                (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L), (K, 7)
 ``log_w``           log w       the importance weights, L π / q (log), (K,)
 ``terms``           log Î(Λ)    the star's term for each population density
 ``se``              —           its standard error [nat], from the draws (delta method)
@@ -68,15 +74,22 @@ from ..stars.solar_like import large_separation
 
 @dataclass(frozen=True)
 class Box:
-    """The prior's support in z: (4,) bounds of x, u, q, s."""
+    """The prior's support in z: bounds of x, u, q, s, (4,), and with the LSP of (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) too,
+    (7,)."""
 
     lo: np.ndarray
     hi: np.ndarray
 
     @classmethod
-    def of(cls, x_range, u_range, q_range):
-        return cls(np.array([x_range[0], u_range[0], np.log10(q_range[0]), 0.0]),
-                   np.array([x_range[1], u_range[1], np.log10(q_range[1]), 1.0]))
+    def of(cls, x_range, u_range, q_range, lsp_box=None):
+        """``lsp_box`` ((3, 2), ``lsp_marginal.LSPPrior.box``): the one model's box, its LSP uniform in z over it (the
+        per-star stage's interim prior, as the gold reference's ``nested_terms``)."""
+        lo = [x_range[0], u_range[0], np.log10(q_range[0]), 0.0]
+        hi = [x_range[1], u_range[1], np.log10(q_range[1]), 1.0]
+        if lsp_box is not None:
+            lb = np.asarray(lsp_box, float)
+            lo, hi = lo + list(lb[:, 0]), hi + list(lb[:, 1])
+        return cls(np.array(lo, float), np.array(hi, float))
 
     def inside(self, z) -> np.ndarray:
         return np.all((z >= self.lo) & (z <= self.hi), axis=-1)
@@ -85,10 +98,10 @@ class Box:
         return float(np.sum(np.log(self.hi - self.lo)))
 
     def log_prior(self, z) -> np.ndarray:
-        """log π(z) per unit volume in (x, u, q, s) divided by p(x, u)'s own unit: uniform in q and s (the grid's
-        nuisance priors); x and u carry the population density, so π has no factor for them."""
-        width = (self.hi[2] - self.lo[2]) * (self.hi[3] - self.lo[3])
-        return np.where(self.inside(z), -np.log(width), -np.inf)
+        """log π(z) per unit volume in z divided by p(x, u)'s own unit: uniform in q and s (the grid's nuisance
+        priors) and, with the LSP, in its three coordinates; x and u carry the population density, so π has no factor
+        for them."""
+        return np.where(self.inside(z), -float(np.sum(np.log(self.hi[2:] - self.lo[2:]))), -np.inf)
 
 
 def z_of_theta(nu_c, gamma, s, c) -> np.ndarray:
@@ -99,11 +112,13 @@ def z_of_theta(nu_c, gamma, s, c) -> np.ndarray:
 
 
 def theta_of_z(z) -> np.ndarray:
-    """(ν_c, Γ, s, c) for ``CellEvaluator.likelihoods`` from z, (K, 4)."""
+    """(ν_c, Γ, s, c) for ``CellEvaluator.likelihoods`` from z, (K, 4); with the LSP's coordinates, z (K, 7), also
+    (σ_L, ν_L, Q_L), for an evaluator with ``lsp_model``."""
     z = np.atleast_2d(z)
     nu_c = 10 ** z[:, 0]
     c = nu_c / 10 ** z[:, 1] / large_separation(nu_c)
-    return np.stack([nu_c, nu_c / 10 ** z[:, 2], z[:, 3], c], axis=-1)
+    theta = np.stack([nu_c, nu_c / 10 ** z[:, 2], z[:, 3], c], axis=-1)
+    return np.concatenate([theta, 10 ** z[:, 4:7]], axis=-1) if z.shape[1] == 7 else theta
 
 
 class Uniform:

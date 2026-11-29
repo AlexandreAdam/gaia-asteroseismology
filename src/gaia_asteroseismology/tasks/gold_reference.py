@@ -16,7 +16,9 @@ standard every method is scored against, and grown by new runs, never recomputed
   finished stars). With ``epoch_strata`` the cells are (number of G epochs, S/N) (study 70 v2, lab notebook A62: the
   sampling decides what a star can tell); a new selection reuses an earlier run's stars by identity (``reuse_strata``,
   ``reuse_counts``: the star's index in the earlier selection, found through the shared pool), copying a finished star
-  or its finished runs, so that only the work missing is computed (gold-v2 keeps gold-v1's).
+  or its finished runs, so that only the work missing is computed (gold-v2 keeps gold-v1's). Several earlier runs may
+  be named (``reuse_run`` comma-separated, their selections separated by ``/``), searched in order (gold-v3 keeps
+  gold-v2's, then gold-v1's for the stars gold-v2 never reached).
 * ``gold-summary --from-stage S --from-count N``: every ``star_<i>.npz`` into ``gold.npz`` (terms and their errors per
   star; each run's dead points) and ``gold.json`` (one row per star): the gold sample, fetched.
 
@@ -61,7 +63,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    offsets_d: str = "-0.04,0,0.04", n_q: int = 9, n_s: int = 7, refits: int = 1, chunk: int = 16384,
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
                    max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
-                   reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False):
+                   reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False,
+                   indices: str = ""):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
@@ -70,10 +73,17 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     number of G epochs, the cells then (epoch stratum, S/N stratum) (``selection_index``). ``reuse_run``: an earlier run's
     name whose finished star, made with the same selection and settings, is copied; with ``reuse_strata`` (and
     ``reuse_counts``, ``reuse_epoch_strata``: the earlier run's selection), the star is found there by its identity in
-    the pool, whatever its index, and its finished file or its finished runs are copied (module docstring). ``lsp``:
+    the pool, whatever its index, and its finished file or its finished runs are copied (module docstring); several
+    runs comma-separated, their ``reuse_strata``, ``reuse_counts`` and ``reuse_epoch_strata`` separated by "/", searched
+    in order. ``lsp``:
     the one model's stars and reference (study 70 v3): the star from the pool drawn with an LSP
     (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
-    per-star stage's interim prior (``nested_terms(lsp_box=LSPPrior().box())``)."""
+    per-star stage's interim prior (``nested_terms(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
+    star i_k of the selection (its files, seeds and row as star i_k's), so that a run computes only the stars an earlier
+    one left unfinished (gold-v3)."""
+    if indices:                                          # task k computes star indices[k]
+        import dataclasses
+        ctx = dataclasses.replace(ctx, index=int(indices.split(",")[ctx.index]))
     import jax
 
     from ..amortized import importance_terms as it
@@ -112,14 +122,20 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
         same["lsp"] = True
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     final = ctx.output_dir / f"star_{ctx.index:03d}.npz"
-    if reuse_run and reuse_strata:                       # by identity: the star's index in the earlier run's selection
-        old_dir = ctx.output_dir.parent.parent / reuse_run / ctx.output_dir.name
-        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs)
-        old_index = _index_in_selection(q, reuse_strata, reuse_counts, reuse_epoch_strata, n_draw, seed)
-        if old_index is not None:
+    if reuse_run and reuse_strata:                       # by identity: the star's index in each earlier run's selection
+        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+        names = reuse_run.split(",")
+        parts = [v.split("/") if v else [""] * len(names) for v in (reuse_strata, reuse_counts, reuse_epoch_strata)]
+        if any(len(v) != len(names) for v in parts):
+            raise ValueError(f"reuse_run names {len(names)} runs: give each its strata, counts and epoch strata ('/')")
+        for name, r_strata, r_counts, r_epochs in zip(names, *parts, strict=True):
+            old_dir = ctx.output_dir.parent.parent / name / ctx.output_dir.name
+            old_index = _index_in_selection(q, r_strata, r_counts, r_epochs, n_draw, seed)
+            if old_index is None:
+                continue
             reused = _reuse_identity(old_dir, old_index, ctx.output_dir, ctx.index, same, runs, theta)
             if reused is not None:
-                print(f"star {ctx.index}: {reuse_run}'s star {old_index} copied (runs differ by at most "
+                print(f"star {ctx.index}: {name}'s star {old_index} copied (runs differ by at most "
                       f"{reused['spread_max']:.3f} nat)", flush=True)
                 return {**reused, "star": ctx.index, "stratum": stratum}
     elif reuse_run:

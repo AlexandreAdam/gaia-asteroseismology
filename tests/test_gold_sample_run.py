@@ -241,6 +241,7 @@ def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
     from gaia_asteroseismology.tasks.grid_refinement import selection_index
     from gaia_asteroseismology.tasks.registry import TaskContext
     edges, epochs = [0, 0.1, 0.3, 1, 3, 1e9], "0,55,95,1e9"
+    edges_s = "0,0.1,0.3,1,3,1e9"
     v1 = {**GOLD_TINY, "stratum_counts": "6,6,6,6,6"}
     v2 = {**GOLD_TINY, "stratum_counts": ",".join(["1"] * 15), "epoch_strata": epochs}
     pairs = []
@@ -268,6 +269,20 @@ def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
         assert meta["index"] == i_full and meta["copied_from"]["index"] == o_full
     gold_reference(TaskContext("gold-v2", "reference", i_part, 15, tmp_path / "gold-v2"), **v2, **reuse)
     assert len(calls) == 1                                       # only the run gold-v1 lacked
+    # gold-v3: v2's selection, reusing gold-v2 first, then gold-v1 for a star gold-v2 never reached
+    (new.output_dir / f"star_{i_full:03d}.npz").unlink()
+    calls.clear()
+    chain = {"reuse_run": "gold-v2,gold-v1", "reuse_strata": f"{edges_s}/{edges_s}",
+             "reuse_counts": f"{v2['stratum_counts']}/6,6,6,6,6", "reuse_epoch_strata": f"{epochs}/"}
+    for i, source in ((i_full, "gold-v1"), (i_part, "gold-v2")):
+        ctx = TaskContext("gold-v3", "reference", i, 15, tmp_path / "gold-v3")
+        row = gold_reference(ctx, **v2, **chain)
+        with np.load(ctx.output_dir / f"star_{i:03d}.npz") as z:
+            assert row["reused"] and json.loads(str(z["meta"]))["copied_from"]["run"] == source
+    assert not calls
+    with pytest.raises(ValueError, match="each its strata"):
+        gold_reference(TaskContext("gold-v3", "reference", 0, 15, tmp_path / "gold-v3"), **v2,
+                       **{**chain, "reuse_counts": "6,6,6,6,6"})
 
 
 def test_the_lsp_cells_follow_ogle_with_one_adversarial_star_in_six():
@@ -285,3 +300,16 @@ def test_the_lsp_cells_follow_ogle_with_one_adversarial_star_in_six():
     assert abs(log_ratio[picks[0]] - median) < 0.05       # the first star sits at OGLE's median
     with pytest.raises(ValueError, match="above 3"):
         lsp_order(np.full(10, -1.0), 2)
+
+
+def test_a_reference_task_computes_the_star_its_indices_name(tmp_path, monkeypatch):
+    """indices: task k computes star indices[k], under that star's name and seeds (gold-v3 runs only unfinished stars)."""
+    from gaia_asteroseismology.amortized import nested_reference
+    from gaia_asteroseismology.tasks.gold_reference import gold_reference
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    calls = []
+    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    ctx = TaskContext("gold-v3", "reference", 1, 2, tmp_path / "gold-v3")
+    row = gold_reference(ctx, **{**GOLD_TINY, "stratum_counts": "2,2,2,2,2"}, indices="0,3")
+    assert row["star"] == 3 and (ctx.output_dir / "star_003.npz").exists()
+    assert not (ctx.output_dir / "star_001.npz").exists()

@@ -116,8 +116,12 @@ almost empty. No arm runs until both parts below are done; they then run with pr
 
 \textbf{The design.} v2's fifteen cells (sparse, typical, rich epochs $\times$ the five S/N strata), in two parts.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{(a) v2 finished, without an LSP.} The same stars as v2, found by their identity in the pool; the finished
-  references are copied and the single runs kept, so only the missing work runs: mostly the rich cells' stars.
+\item \textbf{(a) v2 finished, without an LSP} (study 85, \code{gold-v3-no-lsp}, planned 2026-11-28). Of v2's 130
+  stars, 84 are finished, 11 have one run and 35 none; 44 of these 46 are rich. The run computes only the 46
+  (\code{gold-reference --indices}), at v2's selection and settings, reusing by identity first v2's runs, then v1's for the
+  13 that v1 also selected and v2 never reached (\code{--reuse-run gold-v2,gold-v1}). 46 tasks of one A100 for 8 hours:
+  368 A100-hours at worst (the limit), about 80--120 expected (at most 81 runs; v2's rich runs took \gdkRichMinutes{}
+  minutes in the median, v1's bright ones up to 3.6 hours), in three waves of 16. It does not depend on the pilot.
 \item \textbf{(b) New stars with an LSP}, in every cell, \emph{physical, with a few adversarial}. The stars come from
   the training prior with an LSP (\code{selection\_pool(lsp=True)}, the same seed and positions), so each cell keeps T1's
   mix of $\nu_{\max}$ and linewidth. The reference integrates the LSP's three parameters ($\log_{10}\sigma_L$,

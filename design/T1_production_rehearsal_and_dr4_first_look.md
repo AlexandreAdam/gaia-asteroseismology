@@ -53,11 +53,15 @@ No method's arms run until the gold sample is complete: v2's no-LSP stars finish
 - **Pilot (study 84, `gold-lsp-pilot`, planned):** four stars, physical in cells 0, 7 and 14 (ratios ≈ 0.4) and the
   adversarial star of cell 14 (5.3×), two runs each at gold-v2's settings; ≤ 32 A100-hours, 4 tasks at once, ≤ 8 h wall
   time. It measures minutes per run in seven dimensions, convergence and the runs' agreement.
-- **gold-v3 (to plan from the pilot):** one run, two reference stages and their summaries, no arms:
-  (a) the no-LSP cells, reusing gold-v2's 84 finished stars and 11 single runs by identity, so only the missing work is
-  computed (mostly the rich cells: 44 stars); (b) the LSP cells, 15 × n stars, n and the time limit from the pilot.
-  At gold-v2's 4-D cost (≈ 1 h a run) (a) is ≈ 90 A100-hours worst; (b) at, say, 6 stars a cell and 3 h a run would be
-  ≈ 540 A100-hours: the pilot decides n.
+- **gold-v3 (a), planned (study 85, `gold-v3-no-lsp`):** only gold-v2's 46 unfinished stars (`--indices`; 44 rich),
+  reusing gold-v2's runs then gold-v1's by identity (13 of the 46 were v1 stars v2 never reached). 46 A100 tasks × 8 h:
+  368 A100-hours worst case, ≈ 80–120 expected, three waves of 16. Independent of the pilot.
+- **gold-v3 (b), to plan from the pilot:** the LSP cells, 15 × n stars, n and the time limit from the pilot; at, say, 6
+  stars a cell and 3 h a run ≈ 540 A100-hours: the pilot decides n.
+- **Production's IS route, built (task `production-is`, `tasks/production_arms.py`):** the gold star's G rows to the one
+  model's G-band head (study 62, `template-lsp-head-v0`), 7-D draws, importance sampling with the LSP in the likelihood
+  over the gold references' densities (`Box.of(..., lsp_box)`); tested with a stand-in head. Needs the exported head;
+  its first use is H3a's 2-star pilot.
 - **Then** the arms, with production's head (study 62) on both halves: the no-LSP half scores what modelling the LSP does
   to LSP-free stars, the LSP half what production does with real LSPs.
 

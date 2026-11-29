@@ -13,6 +13,8 @@
   stars (study 45).
 * ``gold-reference``, ``gold-summary`` (``gold_reference``): the gold sample, reference terms by nested sampling
   (study 70).
+* ``production-is`` (``production_arms``): production's route on the gold sample, importance sampling with the one
+  model's G-band head (studies 62, 85).
 * ``dust-prior``, ``dust-prior-summary`` (``dust_prior``): each star's prior on A₀ from the dust maps (T1.7).
 * ``misspecification-grid``, ``misspecification-summary`` (``misspecification``): an unmodelled LSP or a wrong jitter on
   Gaia's sampling, exactly (studies 52, 53).
@@ -111,6 +113,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     posterior_check,
     posterior_training,
     prior_shape,
+    production_arms,
     profiling,
     rehearsal,
     scaling,
