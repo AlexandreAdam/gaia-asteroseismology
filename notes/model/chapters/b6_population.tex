@@ -118,6 +118,26 @@ This is exact given the components, costs $O(K)$ per star, and has an exact grad
 posterior over components, $r_{nkz}\propto\pi_z w_k\N(\mu_k;m_z,C_z+\Sigma_k)$, is the hierarchical
 posterior: the likelihood multiplied by the population-implied prior.
 
+\paragraph{The selection.} T1 keeps a star when its \emph{measured} luminosity and temperature lie in the domain,
+$2.5\le L^{\rm obs}_n\le3.7$ and $3300\le T_{\rm eff}^{\rm obs}\le5200$\,K (\code{amortized.domain.T1}). Errors carry
+stars in across these edges, so each star's term is the density of its data given that it was kept:
+Eq.~\eqref{eq:marg} divided by
+\begin{equation}
+P_n(S\mid\psi)=\sum_{z}\pi_z\,P\big((L^{\rm obs},T^{\rm obs})\in\text{box}\big),\qquad
+(L^{\rm obs},T^{\rm obs})\sim\N\big(\mu_{(\ell,\tau)},\,\Sigma_{(\ell,\tau)}+R_{n,z}\big),
+\label{eq:selection}
+\end{equation}
+the population's marginal in $(\ell,\tau)$ convolved with the star's own errors $R_{n,z}$ (with $\sigma_{\rm out}^2$ for
+an outlier). The box probability is a one-dimensional integral over $L^{\rm obs}$ of the conditional normal's mass in
+$T^{\rm obs}$, done by 32 Gauss--Legendre nodes in $\Phi(L^{\rm obs})$ (\code{exponent\_fit.selection\_log\_prob}).
+The population is then the kept stars' parent population, wider than the box. On a T1-like survey ($\sigma_L$ from
+0.03 to 0.18\,dex, luminosities falling 14 times across the box) the fit without the term gives $a_g=1.054\pm0.021$ and
+$a_\rho=0.528\pm0.009$ for 1 and $\frac12$; with it, $1.006\pm0.019$ and $0.501\pm0.008$
+(\code{test\_the\_selection\_term\_undoes\_the\_cut\_on\_measured\_luminosity}). The cut on $G$ needs no term: $G$ is
+measured to a millimagnitude, so the cut is on the true value; it shapes the parent population, which is fitted, and does
+not depend on $y$ at given $x$. Neither does the cut on the number of rows, set by the scanning law. The \code{population-fit} task applies the cut and the term
+with \code{--domain t1}.
+
 \subsection{EM}
 \textbf{E-step}: for each star, the responsibilities $r_{nkz}$ and, for each $(k,z)$, the Gaussian
 posterior of $(x_n,y_n)$ (standard Kalman conditioning). They give the expected sufficient statistics

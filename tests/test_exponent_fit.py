@@ -5,6 +5,7 @@ import pytest
 
 from gaia_asteroseismology.population_inference import exponent_fit as ef
 from gaia_asteroseismology.population_inference.population_model import default_population
+from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
 
 pytest.importorskip("jax")
 
@@ -189,3 +190,75 @@ def test_the_thermometers_results_become_the_fits_measurements():
     np.testing.assert_allclose(m["R_obs"][1, :2, :2], cov[1, :2, :2]) and np.testing.assert_allclose(m["F_err"][0], 0.2)
     with pytest.raises(ValueError, match="positive definite"):
         ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [3.0], [0.0], [np.nan], R_obs=np.zeros((1, 3, 3)))
+
+
+T1_BOX = [2.5, 3.7, np.log10(3300.0) - LOG_TEFF_SUN, np.log10(5200.0) - LOG_TEFF_SUN]    # T1's domain, τ relative
+
+
+@pytest.mark.parametrize("m1, m2, s1, s2, r, box", [
+    (3.0, -0.15, 0.35, 0.05, -0.9, T1_BOX),
+    (3.5, -0.20, 0.4, 0.02, -0.99, T1_BOX),                  # the T_eff edge binds sharply along the branch
+    (3.0, -0.15, 0.05, 0.01, 0.3, [2.5, 3.7, -1e3, 1e3]),    # a population narrow in l
+    (1.0, -0.15, 0.2, 0.05, 0.0, [2.5, 3.7, -1e3, 1e3]),     # the box in the lower tail
+    (5.0, -0.15, 0.2, 0.05, 0.5, T1_BOX),                    # and in the upper
+])
+def test_the_selections_probability_is_the_boxs(m1, m2, s1, s2, r, box):
+    """Audit B3: P((l̂, τ̂) ∈ box) against scipy's bivariate normal, in both tails."""
+    import jax
+    import jax.numpy as jnp
+    from scipy.stats import multivariate_normal
+    jax.config.update("jax_enable_x64", True)
+    V = np.array([[s1**2, r * s1 * s2], [r * s1 * s2, s2**2]])
+    got = float(ef.selection_log_prob(jnp.array([[m1, m2]]), jnp.array([V]), jnp.array([box], float))[0])
+    d, (l0, l1, t0, t1) = multivariate_normal([m1, m2], V), box
+    ref = d.cdf([l1, t1]) - d.cdf([l0, t1]) - d.cdf([l1, t0]) + d.cdf([l0, t0])
+    assert abs(got - np.log(ref)) < 1e-4
+
+
+def test_an_open_box_selects_nothing_and_a_star_outside_its_box_is_refused():
+    import jax
+    import jax.numpy as jnp
+    jax.config.update("jax_enable_x64", True)
+    pop, data = survey(50, 3)
+    open_box = ef.Survey.build([(c, m, s) for c, m, s in zip(data.lw, data.mu, data.S, strict=True)], data.L_obs,
+                               data.T_obs, data.M_obs, box=[-np.inf, np.inf, -np.inf, np.inf])
+    th = jnp.asarray(ef.start(data))
+    args = lambda d: ef.Survey(*(jnp.asarray(v) for v in (d.lw, d.mu, d.S, d.L_obs, d.T_obs, d.M_obs, d.F_obs,  # noqa: E731
+                                                          d.F_err)), box=None if d.box is None else jnp.asarray(d.box))
+    assert abs(float(ef.log_likelihood(th, args(open_box)) - ef.log_likelihood(th, args(data)))) < 1e-9
+    with pytest.raises(ValueError, match="outside their own selection"):
+        ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [2.4], [-0.1], [np.nan], box=T1_BOX)
+    with pytest.raises(ValueError, match="ordered"):
+        ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [3.0], [-0.1], [np.nan], box=[3.7, 2.5, -1, 1])
+
+
+@pytest.mark.slow
+def test_the_selection_term_undoes_the_cut_on_measured_luminosity():
+    """Audit B3: T1 cuts on the measured l̂ (2.5–3.7), errors scatter stars in across the edges (σ_l̂ 0.03 → 0.18 dex
+    along the branch, B2's), the luminosities falling 14× across the box (study 71's list). Without the selection term
+    the exponents come out ~6 % high (a_g 1.054 ± 0.021, a_ρ 0.528 ± 0.009 on this survey); with it they are recovered."""
+    from gaia_asteroseismology.population_inference.hierarchical_model import SIG_OUT
+    pop = default_population(template=True, log_l_range=(1.9, 4.3), anchor_fraction=0.05)
+    s = pop.sample(120000, np.random.default_rng(8))
+    rng = np.random.default_rng(9)
+    keep = rng.random(len(s["l"])) < 10 ** (-np.log10(14.0) / 1.2 * (s["l"] - 1.9))
+    s = {k: np.asarray(v)[keep] for k, v in s.items()}
+    n = len(s["l"])
+    sl, st, rho = np.clip(0.03 + 0.15 * (s["l"] - 2.5) / 1.2, 0.02, None), 0.006, 0.6
+    R = np.zeros((n, 3, 3))
+    R[:, 0, 0], R[:, 1, 1], R[:, 2, 2] = sl**2, st**2, 0.01
+    R[:, 0, 1] = R[:, 1, 0] = rho * sl * st
+    e = rng.standard_normal((n, 2)) @ np.array([[1, 0], [rho, np.sqrt(1 - rho**2)]]).T * np.stack([sl, np.full(n, st)], 1)
+    L = s["l"] + e[:, 0] + s["outlier"] * rng.normal(0, SIG_OUT, n)
+    T = s["tau"] + e[:, 1]
+    idx = np.flatnonzero((L >= 2.5) & (L <= 3.7))[:6000]
+    assert np.mean((s["l"][idx] < 2.5) | (s["l"][idx] > 3.7)) > 0.05             # stars scattered in
+    comps = [ef.components_from_truth(s["logy"][i] + rng.normal(0, 0.01, 2), 0.01) for i in idx]
+    truth = ef.truth_theta(pop.hyper, population=pop)
+    args = (comps, L[idx], T[idx], s["M_obs"][idx])
+    cut = ef.fit(ef.Survey.build(*args, R_obs=R[idx], box=[2.5, 3.7, -np.inf, np.inf]), maxiter=1500)
+    for k in ("a_g", "a_rho"):
+        assert abs(cut["theta"][k] - truth[k]) < 2 * cut["error"][k], k
+    none = ef.fit(ef.Survey.build(*args, R_obs=R[idx]), maxiter=1500)
+    assert none["theta"]["a_g"] > truth["a_g"] + 2 * none["error"]["a_g"]
+    assert none["theta"]["a_rho"] > truth["a_rho"] + 2 * none["error"]["a_rho"]

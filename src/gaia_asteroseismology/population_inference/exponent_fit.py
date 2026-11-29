@@ -49,6 +49,20 @@ in one of two forms, by what the star's likelihood L_n is:
   Gaussian error, the fit's own checks), closed form:
   Σ_p e^{λ_p} N(μ_p; A μ_x|o,z + c, A Σ_x|o,z Aᵀ + diag s² + S_p).
 
+**The selection** (audit B3; A35: T1's cut is on measured values, T1.1). A cut on the measured (l̂, τ̂), a box
+l_lo ≤ l̂ ≤ l_hi, τ_lo ≤ τ̂ ≤ τ_hi (``Survey.box``, per star or for all), lets the errors carry stars in across its
+edges; each star's term is then the density of its measurements given that it was kept, log Z_n − log P_n(S | θ), with
+
+    P_n(S | θ) = Σ_z w_z P((l̂, τ̂) ∈ box),   (l̂, τ̂) ~ N(μ_x's (l, τ), (Σ_x + R_z)'s (l, τ) block),
+
+the population's marginal convolved with the star's own errors (``selection_log_prob``: exact up to a 32-node
+quadrature, 10⁻⁸ nat against scipy's bivariate normal). Without it a T1-like survey (σ_l̂ 0.03 → 0.18 dex along the
+branch, the luminosities falling 14× across 2.5–3.7) gave a_g 1.054 ± 0.021 and a_ρ 0.528 ± 0.009 for 1 and ½; with it,
+1.006 ± 0.019 and 0.501 ± 0.008. The population p(x | Λ) is then the kept stars' parent population, wider than the box
+(μ_l may fall outside it). Cuts that need no term: on G (measured to mmag: a cut on the true value, which shapes the
+parent population, fitted, and is independent of y at given x) and on the number of rows (the scanning law's). A cut
+that depends on y (T1's ŝ_G ≤ 0.1, through the amplitude) is not modelled here (audit B3b).
+
 θ = (a_g, b_ν, a_ρ, b_Δ, f_ν, f_Δ, log s_ν, log s_Δ, μ_M, log σ_M, logit η, μ_l, log σ_l, τ₀, β, log σ_τ, γ_ν, γ_Δ, k,
 μ_φ, log σ_φ, ρ) is fitted (a survey without metallicities holds the last six fixed: ``NO_METALLICITY``) by maximising Σ_n log Z_n plus weak
 priors (``PRIOR_WIDTHS``), with L-BFGS on JAX's exact gradient; its errors from the Hessian.
@@ -65,6 +79,8 @@ code                math        meaning
 ``lw``, ``mu``, ``S``  λ_p, μ_p, S_p  a star's mixture components (log weight, mean, covariance)
 ``pieces``          —           a star's grid cells as pieces (x_lo, x_hi, u_lo, u_hi, log mass)
 ``theta``           θ           the fitted parameters (module docstring)
+``box``             —           the selection's edges on (l̂, τ̂) (l_lo, l_hi, τ_lo, τ_hi)
+``P``               P_n(S | θ)  the chance that star n's measurements pass the cut
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A31, "The relations to measure", and Chapter A35, "The
@@ -94,6 +110,8 @@ TEXTBOOK = {"a_g": 1.0, "b_nu": -0.5, "a_rho": 0.5, "b_dnu": 0.0, "f_nu": 0.0, "
 PRIOR_WIDTHS = {"a_g": 0.5, "b_nu": 2.0, "a_rho": 0.5, "b_dnu": 2.0, "f_nu": 0.3, "f_dnu": 0.3, "log_s_nu": 1.5,
                 "log_s_dnu": 1.5, "gamma_nu": 1.0, "gamma_dnu": 1.0, "k_feh": 1.0}
 X_NODES = 2                # Gauss–Legendre nodes in x per cell piece
+SELECTION_NODES = 32       # Gauss–Legendre nodes of the selection's integral in Φ(l̂) (audit B3)
+EDGE_FAR = 1e3             # an open edge of the selection's box, finite (dex): no ∞ under the gradient
 STAR_CHUNK = 8             # stars per chunk of the cells' integral (memory, under the gradient)
 
 
@@ -179,6 +197,7 @@ class Survey:
     F_err: np.ndarray | None = None
     pieces: np.ndarray | None = None
     R_obs: np.ndarray | None = None          # (N, 3, 3): each star's covariance of (l̂, τ̂, φ̂); None: the global σ's
+    box: np.ndarray | None = None            # (N, 4): the selection's edges (l_lo, l_hi, τ_lo, τ_hi); None: no selection
 
     def __post_init__(self):
         n = len(self.L_obs)
@@ -192,7 +211,7 @@ class Survey:
         return bool(np.any(np.isfinite(np.asarray(self.F_obs))))
 
     @classmethod
-    def build(cls, comps, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None) -> Survey:
+    def build(cls, comps, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None, box=None) -> Survey:
         k = max(len(c[0]) for c in comps)
         n = len(comps)
         lw = np.full((n, k), -np.inf)
@@ -203,10 +222,10 @@ class Survey:
         return cls(lw, mu, S, np.asarray(L_obs, float), np.asarray(T_obs, float), np.asarray(M_obs, float),
                    None if F_obs is None else np.asarray(F_obs, float),
                    None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(),
-                   R_obs=_checked_covariances(R_obs, n))
+                   R_obs=_checked_covariances(R_obs, n), box=_checked_box(box, L_obs, T_obs))
 
     @classmethod
-    def from_cells(cls, pieces, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None) -> Survey:
+    def from_cells(cls, pieces, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None, box=None) -> Survey:
         """Stars given by their grid cells (``pieces_from_cells`` each), padded with pieces of log mass −inf."""
         n, p = len(pieces), max(len(q) for q in pieces)
         out = np.tile(np.array([0.0, 1.0, 0.0, 1.0, -np.inf]), (n, p, 1))
@@ -219,7 +238,7 @@ class Survey:
                    np.asarray(T_obs, float), np.asarray(M_obs, float),
                    None if F_obs is None else np.asarray(F_obs, float),
                    None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), out,
-                   R_obs=_checked_covariances(R_obs, n))
+                   R_obs=_checked_covariances(R_obs, n), box=_checked_box(box, L_obs, T_obs))
 
 
 def _checked_covariances(R_obs, n: int):
@@ -234,6 +253,48 @@ def _checked_covariances(R_obs, n: int):
             np.any(lt[:, 0, 0] * lt[:, 1, 1] - lt[:, 0, 1] ** 2 <= 0):
         raise ValueError("R_obs: each star's (l, τ) block must be finite and positive definite")
     return R
+
+
+def _checked_box(box, L_obs, T_obs):
+    """The selection's edges as (n, 4) floats (l_lo, l_hi, τ_lo, τ_hi), one row for all stars or one per star; open
+    edges ±∞ become ±``EDGE_FAR``. Every star must lie inside its own box: a star the cut would have removed cannot be
+    in the sample it defines."""
+    if box is None:
+        return None
+    L, T = np.asarray(L_obs, float), np.asarray(T_obs, float)
+    b = np.clip(np.broadcast_to(np.asarray(box, float), (L.size, 4)), -EDGE_FAR, EDGE_FAR).copy()
+    if np.any(np.isnan(b)) or np.any(b[:, 0] >= b[:, 1]) or np.any(b[:, 2] >= b[:, 3]):
+        raise ValueError("box: each star's edges must be ordered (l_lo < l_hi, τ_lo < τ_hi)")
+    outside = ~((L >= b[:, 0]) & (L <= b[:, 1]) & (T >= b[:, 2]) & (T <= b[:, 3]))
+    if outside.any():
+        raise ValueError(f"box: {int(outside.sum())} stars lie outside their own selection (the cut is applied first)")
+    return b
+
+
+def selection_log_prob(m, V, box):
+    """log P((l̂, τ̂) ∈ box) for (l̂, τ̂) ~ N(m, V), per star (m (N, 2), V (N, 2, 2), box (N, 4); module docstring):
+
+        P = ∫_{l_lo}^{l_hi} N(l; m₁, V₁₁) [Φ((τ_hi − c(l))/s) − Φ((τ_lo − c(l))/s)] dl,
+        c(l) = m₂ + V₁₂/V₁₁ (l − m₁),   s² = V₂₂ − V₁₂²/V₁₁,
+
+    in u = Φ((l − m₁)/√V₁₁), where N(l) dl = du: P = (u_hi − u_lo) Σ_k w_k g(l(u_k)), ``SELECTION_NODES`` Gauss–Legendre
+    nodes over [u_lo, u_hi]. A box above the mean is reflected first (z → −z), so that u stays in Φ's lower half where
+    it is accurate, and z is held above −37 (Φ underflows below): such a box holds nothing, its P ≈ 0 either way."""
+    import jax.numpy as jnp
+    from jax.scipy.special import logsumexp, ndtr, ndtri
+    sd = jnp.sqrt(V[:, 0, 0])
+    a, b = (box[:, 0] - m[:, 0]) / sd, (box[:, 1] - m[:, 0]) / sd
+    flip = a + b > 0
+    sign = jnp.where(flip, -1.0, 1.0)
+    lo, hi = jnp.maximum(jnp.where(flip, -b, a), -37.0), jnp.maximum(jnp.where(flip, -a, b), -36.0)
+    t, w = np.polynomial.legendre.leggauss(SELECTION_NODES)
+    t, w = 0.5 * (t + 1.0), 0.5 * w
+    u_lo, u_hi = ndtr(lo), ndtr(hi)
+    z = sign[:, None] * ndtri(u_lo[:, None] + (u_hi - u_lo)[:, None] * t[None])               # (N, K)
+    c = m[:, 1:2] + (V[:, 0, 1] / sd)[:, None] * z
+    s = jnp.sqrt(V[:, 1, 1] - V[:, 0, 1] ** 2 / V[:, 0, 0])[:, None]
+    log_g = _log_diff_ndtr((box[:, 2:3] - c) / s, (box[:, 3:4] - c) / s)
+    return _log_diff_ndtr(lo, hi) + logsumexp(log_g + jnp.log(w)[None], axis=1)
 
 
 def measurements_from_thermometer(ell, tau, cov, feh_measured) -> dict:
@@ -308,9 +369,11 @@ def log_likelihood(th, data: Survey):
         R3 = R3.at[:, 2, 2].set(jnp.where(measured, data.R_obs[:, 2, 2], MISSING))
     R_base = jnp.zeros((n, 4, 4)).at[:, 0, 0].set(var_anchor).at[:, 1:, 1:].set(R3)
     e_l = jnp.zeros((4, 4)).at[1, 1].set(1.0)
-    out = []
+    out, sel = [], []
     for log_w, var_out in ((jnp.log1p(-eta), 0.0), (jnp.log(eta), SIG_OUT**2)):
         Sig_o = cov_x[None] + R_base + var_out * e_l[None]                                         # (N, 4, 4)
+        if data.box is not None:                                   # the cut on (l̂, τ̂): its probability (audit B3)
+            sel.append(log_w + selection_log_prob(jnp.broadcast_to(mu_x[1:3], (n, 2)), Sig_o[:, 1:3, 1:3], data.box))
         Sig_o_inv = jnp.linalg.inv(Sig_o)
         r = o - mu_x
         _, logdet_o = jnp.linalg.slogdet(Sig_o)
@@ -330,7 +393,8 @@ def log_likelihood(th, data: Survey):
                 + C[..., 0, 0] * d[..., 1] ** 2) / det
         comp = data.lw - 0.5 * (jnp.log((2 * jnp.pi) ** 2 * det) + quad)
         out.append(log_w + log_po + logsumexp(comp, axis=1))
-    return jnp.sum(jnp.logaddexp(out[0], out[1]))
+    total = jnp.sum(jnp.logaddexp(out[0], out[1]))
+    return total - jnp.sum(jnp.logaddexp(sel[0], sel[1])) if sel else total
 
 
 def log_prior(th):
@@ -370,7 +434,8 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
     arrays = Survey(*(jnp.asarray(v) for v in (data.lw, data.mu, data.S, data.L_obs, data.T_obs, data.M_obs,
                                                data.F_obs, data.F_err)),
                     pieces=None if data.pieces is None else jnp.asarray(data.pieces),
-                    R_obs=None if data.R_obs is None else jnp.asarray(data.R_obs))
+                    R_obs=None if data.R_obs is None else jnp.asarray(data.R_obs),
+                    box=None if data.box is None else jnp.asarray(data.box))
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
     fixed = {**({} if data.has_metallicity else NO_METALLICITY), **(fixed or {})}
     for k, v in fixed.items():

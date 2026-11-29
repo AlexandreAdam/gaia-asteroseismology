@@ -91,8 +91,9 @@ def test_the_thermometer_needs_a_stated_zero_point(files):
 
 def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(tmp_path, monkeypatch):
     """``population-fit --measurements``: stage stars as grid cells (the stage's reader stood in), the thermometer's
-    (ℓ, τ, φ) and covariances, no truth; a star the stage failed, one the thermometer has no row for and one it could
-    not fit are each counted, the rest fitted."""
+    (ℓ, τ, φ) and covariances, no truth; a star the stage failed, one the thermometer has no row for, one it could
+    not fit and one outside T1's luminosities (``--domain t1``: the cut, and its probability in the fit; audit B3) are
+    each counted, the rest fitted."""
     from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
     from gaia_asteroseismology.star_inference import adaptive_grid as ag
     from gaia_asteroseismology.star_inference import star_stage as ss
@@ -111,12 +112,15 @@ def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(
     th = {"source_id": sid[keep], "ell": np.linspace(2.6, 3.4, n)[keep], "tau": np.full(n, LOG_TEFF_SUN - 0.15)[keep],
           "cov": cov[keep], "feh_measured": np.full(n, np.nan)[keep], "status": np.zeros(n, int)[keep]}
     th["status"][1] = 4                                               # star 3: the thermometer failed
+    th["ell"][3] = 3.9                                                # star 5: brighter than T1's log L 3.7
     np.savez(tmp_path / "thermometer.npz", **th)
     (tmp_path / "stars.h5").write_text("")
     execute("population-fit", run="r", stage="fit", index=0, count=1, output_root=tmp_path / "run",
             options={"stars": str(tmp_path / "stars.h5"), "measurements": str(tmp_path / "thermometer.npz"),
-                     "maxiter": 20})
+                     "domain": "t1", "maxiter": 20})
     out = json.loads((tmp_path / "run" / "fit" / "fit.json").read_text())
-    assert out["measurements"] == "thermometer" and out["stars_used"] == n - 3
-    assert out["left_out"] == {"stage_failed": 1, "no_thermometer_row": 1, "thermometer_not_fitted": 1}
+    assert out["measurements"] == "thermometer" and out["stars_used"] == n - 4
+    assert out["left_out"] == {"stage_failed": 1, "no_thermometer_row": 1, "thermometer_not_fitted": 1,
+                               "outside_domain": 1}
+    assert out["selection"]["domain"] == "t1" and out["selection"]["box"][:2] == [2.5, 3.7]
     assert "fit_truth" not in out and np.isfinite(out["fit_cells"]["neg_log_post"])

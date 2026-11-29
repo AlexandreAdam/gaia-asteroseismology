@@ -15,6 +15,9 @@ lab notebook A49; PLAN T1.14f).
   ``thermometer.npz``; audit B2), the measurements are M's instead, each star's (l̂, τ̂, φ̂) with its own covariance
   (``exponent_fit.measurements_from_thermometer``), and T is optional (real data have none). Every star left out is
   counted in ``fit.json`` by why: the stage's status (failed, empty), no thermometer row, the thermometer's status.
+  With ``--domain D`` (``amortized.domain.DOMAINS``: ``t1``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
+  applied (the stars outside counted, ``outside_domain``) and its probability enters the fit (``Survey.box``; audit
+  B3): a cut on measured values lets errors carry stars in across its edges, and the fit must know where it was.
 
 Symbols
 -------
@@ -98,7 +101,7 @@ def _path(ctx, p: str) -> Path:
 
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
-                   maxiter: int = 3000):
+                   domain: str = "", maxiter: int = 3000):
     """The fits of the module docstring."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
@@ -136,8 +139,19 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         rows = np.array([t_index[int(s)] for s in sid[use]], int)
         meas = {k: tr[k][rows] for k in ("L_obs", "T_obs", "M_obs", "F_obs", "F_err")}
         meas["R_obs"] = None
+    box = None
+    if domain:                                     # T1's cut on (l̂, τ̂), and its probability in the fit (audit B3)
+        from ..amortized.domain import DOMAINS
+        from ..population_inference.scaling_relations import LOG_TEFF_SUN
+        d = DOMAINS[domain]
+        box = np.array([*d.log_l, *(np.log10(d.teff) - LOG_TEFF_SUN)])
+        inside = (meas["L_obs"] >= box[0]) & (meas["L_obs"] <= box[1]) & (meas["T_obs"] >= box[2]) & \
+            (meas["T_obs"] <= box[3])
+        left_out["outside_domain"] = int(np.sum(~inside))
+        use, pieces = use[inside], [q for q, k in zip(pieces, inside, strict=True) if k]
+        meas = {k: None if v is None else v[inside] for k, v in meas.items()}
     args = (meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"])
-    fit_cells = ef.fit(ef.Survey.from_cells(pieces, *args, R_obs=meas["R_obs"]), maxiter=maxiter)
+    fit_cells = ef.fit(ef.Survey.from_cells(pieces, *args, R_obs=meas["R_obs"], box=box), maxiter=maxiter)
     theta_true = json.loads(_path(ctx, survey).read_text())["truth"] if survey else None
 
     def pulls(fit):
@@ -148,6 +162,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     out = {"stars_used": int(use.size), "stars_in_stage": int(len(status)),
            "statuses": {s: int(np.sum(status == s)) for s in np.unique(status)}, "left_out": left_out,
            "measurements": "thermometer" if measurements else "truth",
+           "selection": None if box is None else {"domain": domain, "box": box.tolist()},
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
            "truth": theta_true}
     result = {"stars": int(use.size), "a_g": fit_cells["theta"]["a_g"]}
@@ -155,7 +170,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     if tr is not None:
         rows = np.array([t_index[int(s)] for s in sid[use]], int)
         truth_comps = [ef.components_from_truth(y, 1e-3) for y in tr["logy"][rows]]
-        fit_truth = ef.fit(ef.Survey.build(truth_comps, *args, R_obs=meas["R_obs"]), maxiter=maxiter)
+        fit_truth = ef.fit(ef.Survey.build(truth_comps, *args, R_obs=meas["R_obs"], box=box), maxiter=maxiter)
         numax_err = (st["numax_50"][use] - tr["logy"][rows, 0]) / np.maximum(
             (st["numax_84"][use] - st["numax_16"][use]) / 2, 1e-9)
         has_lsp = tr["lsp_sigma"][rows] > 0
