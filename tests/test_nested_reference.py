@@ -51,3 +51,35 @@ def test_nested_sampling_gives_every_density_s_term():
     assert r.converged
     for j, c in enumerate(centres):
         assert abs(r.terms[j] - exact(*c)) < 4 * max(r.terms_sd[j], 0.03), (j, r.terms[j], exact(*c))
+
+
+class StandLSP(Stand):
+    """The stand-in with three more dimensions, the LSP's z, Gaussian well inside the LSP's box."""
+    M_L = np.array([-2.0, -2.9, 0.7])
+    S_L = np.array([0.1, 0.05, 0.1])
+
+    def point_function(self):
+        f4 = super().point_function()
+        m, s = jnp.asarray(self.M_L), jnp.asarray(self.S_L)
+        norm = float(np.sum(np.log(np.sqrt(2 * np.pi) * self.S_L)))
+
+        def f(th):
+            d = (jnp.log10(th[4:7]) - m) / s
+            return f4(th[:4]) - 0.5 * jnp.sum(d**2) - norm
+        return f
+
+
+def test_nested_sampling_with_the_lsp_integrates_its_three_parameters():
+    """With ``lsp_box`` the LSP's parameters are integrated over their uniform prior: each term is the template's exact
+    one less the log of the LSP box's volume (the LSP's Gaussian lies inside it)."""
+    from gaia_asteroseismology.star_inference.lsp_marginal import LSPPrior
+    lb = LSPPrior().box()
+    log_vol = float(np.sum(np.log(lb[:, 1] - lb[:, 0])))
+    centres = np.array([[-1.3, -2.05], [-1.25, -2.03]])
+    dens = [density(*c) for c in centres]
+    r = nr.nested_terms(StandLSP(), BOX, dens, centres, WIDTHS, jax.random.PRNGKey(1), np.random.default_rng(1),
+                        n_live=500, inner_steps=20, lsp_box=lb)
+    assert r.converged and r.z.shape[1] == 7
+    for j, c in enumerate(centres):
+        want = exact(*c) - log_vol
+        assert abs(r.terms[j] - want) < 4 * max(r.terms_sd[j], 0.05), (j, r.terms[j], want)

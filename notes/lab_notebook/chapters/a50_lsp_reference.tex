@@ -141,9 +141,35 @@ references fall from three to one without an LSP, and from two to one with an LS
 it on the same stars: the cost near one grid per star, the large LSPs still found, a degenerate star keeping both
 references.
 
+\section{The merge on study 65's stars (\code{lsp-reference-v1}, fetched 2026-11-28)}\label{sec:a50_merge_result}
+The same 45 fits with the merge (Figure~\ref{fig:a50_merge}). It does what it was built for, and nothing else changes:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The cost falls by half}: \lsvMinutes\ A100-minutes per star in the median, against \lsrMinutes; \lsvTotalHours\
+  A100-hours for the 45 fits. One reference is kept in \lsvOneRef\ of \lsvRuns\ fits and three in \lsvThreeRefs, against
+  \lsrThreeRefs\ with three before. Without an LSP, \lsvNoneOneRef\ of \lsvNoneN\ stars keep one reference.
+\item \textbf{The large LSPs are still found}: \lsvStrongFixedNew\ of the \lsvStrongBiased\ biased stars within 2 error bars,
+  as before; the one left is the same star, its LSP outside the prior (\lsvStrongWorstNew\ error bars off).
+\item \textbf{Degenerate stars keep both explanations}: \lsvStrongSeveral\ of the 15 stars with a large LSP keep two or three
+  references, their LSPs differing by more than the merge's nat, where the merge is meant to leave them.
+\item \textbf{Medium LSPs and no LSP unchanged}: \lsvMediumFixedNew\ of \lsvMediumN\ medium-LSP stars within 2 error bars;
+  without an LSP, $\nu_{\max}$ moves by \lsvNoneShift\ error bars in the median against study 56 and all \lsvNoneAgainst\
+  stars have $\log K<0$.
+\item \textbf{The separation's check}, untouched by the merge, still exceeds 0.1\,nat in \lsvSepOver\ of \lsvRuns\ fits
+  (median ESS \lsvEssMedian); every fit's grids still stop on their 10-minute limit (\lsvTimeCapped\ of \lsvRuns).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{av06_lsp_reference_merge.pdf}
+\caption{As Figure~\ref{fig:a50_bias}, with the merge (\code{lsp-reference-v1}): the same stars land where they did
+without it.}
+\label{fig:a50_merge}
+\end{figure}
+
 \section{Decisions}\label{sec:a50_decisions}
 2026-11-25: the eight-band reference is the per-star stage's default (\code{star-stage --lsp-bands 8}, already in study
 66). The once-per-star integral stays, its check still open. The tie rule's cost is fixed by the merge
 (Section~\ref{sec:a50_merge}, the stage's default since 2026-11-25), to be confirmed by \code{lsp-reference-v1} before
 the full rehearsal runs: at \lsrMinutes\ minutes per star, study 66's two-hour shards of four stars would stop before
-finishing.
+finishing. 2026-11-28: confirmed (Section~\ref{sec:a50_merge_result}): the merge halves the cost, keeps the large
+LSPs found and keeps several references only where the LSPs differ. It stays the default.

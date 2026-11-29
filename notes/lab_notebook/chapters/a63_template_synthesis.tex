@@ -1,0 +1,172 @@
+\chapter[Where the template stands, and what the runs will decide]{Where the template investigation stands, three days
+before DR4, and what the runs in flight will decide (study 80)}\label{ch:a63_synthesis}
+\emph{2026-11-28.} \textbf{Purpose.} Since 26 November the pipeline's per-star model has been questioned from the
+light curves up: whether the template is right for T1's large-amplitude giants (Chapters~\ref{ch:a55_kepler},
+\ref{ch:a56_fisher}), what it is if it is not a model of the star (\ref{ch:a57_template}, \ref{ch:a58_calibration}),
+what the first full rehearsal did with it (\ref{ch:a59_rehearsal_anatomy}), and whether Gaia can see $\Delta\nu$ at all
+(\ref{ch:a62_dnu}). Three runs were submitted this morning to settle what the laptop could not. This chapter gathers
+what was learned, what was decided and what is still open, says what each run will decide and when it should
+return, and sets out what can be built now and what must wait, so that the pipeline is ready on 2 December. It reports
+no new measurement: the numbers and the two figures are those of the earlier studies (study 80 draws them).
+
+\section{The investigation, in order}\label{sec:a63_order}
+\begin{center}
+\small
+\begin{tabular}{p{0.07\textwidth}p{0.13\textwidth}p{0.33\textwidth}p{0.38\textwidth}}
+\toprule
+chapter & study, where & question & answer \\
+\midrule
+A55 & 72, 73; laptop & Is the template right for Kepler's and OGLE's luminous giants? & On Kepler's full spectra its
+  background is too weak and too rigid; at DR4's epochs the posterior is wide, mostly honest. \\
+A56 & 74; laptop & What does Gaia see of such a star? & One band of excess power near $\nu_{\max}$, and only at long periods,
+  where most of T1's information is. \\
+A57 & 72, 74; laptop & Should the template change before DR4? & No: it is a measuring stick. Where Gaia sees, it lands on
+  the $\nu_c$ of a truth that does fit Kepler. \\
+A58 & 75; laptop & How does $\nu_c$ relate to $\nu_{\max}$? & The identity, at Gaia's resolution; no calibration term. \\
+A59 & 76; laptop & Why did the first rehearsal miss the law? & The approximate cells term, and ten stars whose LSP the
+  template took for the oscillation. \\
+A62 & 79, 76; laptop & Can Gaia resolve $\Delta\nu$? & Not star by star; the population can, summed over many weak
+  likelihoods. \\
+A50 & 65 v1; rusty & Does the LSP reference's merge keep its results at lower cost? & Yes: \lsvMinutes{} against \lsrMinutes{}
+  A100-minutes a star, the large LSPs still found. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{What we learned}\label{sec:a63_learned}
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+\item \textbf{The template is a measuring stick, not a model of the star, and Gaia cannot tell the difference.} It fails
+  Kepler's $\chi^2$ test for most stars, but its failures sit where Gaia is blind; at DR4's epochs it recovers the
+  $\nu_c$ and $\Delta\nu$ of a richer truth fitted to Kepler (A57), and the relation to $\nu_{\max}$ is the identity with a
+  scatter of at most \tcapNuSToneHigh\,dex at T1's errors (A58). No retraining for the signal model, no calibration
+  code.
+\item \textbf{The rehearsal's failure was the approximation, not the method.} The population fit on the stored
+  likelihoods tilted the law ($a_g=\rhaRunAg\pm\rhaRunErrAg$, true 1). Under the exact cells term the run's answer sits
+  \rhaCompareRunAll{} nats below the truth (A59): its optimum was the approximation's.
+\item \textbf{The LSP is the weak link, and it is handled in the population.} With the exact term but every star kept,
+  the law is still off ($a_g=\rhaExactAg\pm\rhaExactErrAg$): ten stars whose $\nu_c$ the LSP captured pull it, and the mass
+  population inflates to make room for them. A physical prior on the mass spread does not stop it
+  ($a_g=\rhaMassPriorAg\pm\rhaMassPriorErrAg$). A contamination component does: each star's term 95\,\% the law and 5\,\%
+  a broad component, and the law comes back on all 398 stars ($a_g=\rhaContaminatedAg\pm\rhaContaminatedErrAg$,
+  $a_\rho=\rhaContaminatedArho\pm\rhaContaminatedErrArho$; the largest pull \rhaContaminatedMaxPull$\sigma$), as well as by
+  removing the captured stars by hand, without knowing which they are (Figure~\ref{fig:a63_fits}). Its cost: the fit took
+  \tsyContaminatedHours{} hours on the laptop, \tsyContaminatedCost{} times the plain exact fit.
+\item \textbf{$\Delta\nu$: invisible star by star, measurable in the population.} No star of the rehearsal holds more
+  than a nat or two on $\Delta\nu$, but the population fit on 388 stars measures the $\Delta\nu$ relation's exponent to
+  $\pm\rhaUncapturedErrArho$ (against $\pm\rhaTruthErrArho$ with perfect data). Made flat in $\Delta\nu$, the same likelihoods
+  give $\pm\rhaFlatUErrArho$, the prior's width: the information is the light curves', not the grid's bounds (A62). It comes
+  through the window's alias forest, so it depends on the sampling: rich epochs on the $|\beta|\simeq45^\circ$ ridge and low
+  $\nu_{\max}$ make the anchors.
+\item \textbf{The sampling matters more than the S/N.} What a star can tell (its aliases, its $\Delta\nu$, the template's
+  bias against its error) is set by its number of epochs. The gold sample and the rehearsal were stratified by S/N alone;
+  gold-v2 is now stratified by epochs, the rich oversampled (A62, WP12).
+\item \textbf{The cluster's lessons.} JAX compiled for 4--12 minutes a call on rusty's CPU nodes, longer than the work: the
+  injection fits and draws are now numpy. Small CPU tasks sent to the default partition held whole nodes (64--128 cores
+  for a 1-core task): they now go to \code{genx}, where the injection runs have \tsyGenxSlots{} tasks running at once
+  instead of three. Two autoslurm bugs blocked gold-v2 (a lost error message, and a dependency graph compared in list
+  order) and are fixed on the laptop's side.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bo01_population_fits}
+\caption{The law's two exponents from the first rehearsal's stored likelihoods, by population fit: the run's
+approximate term, the exact term on all stars, with a mass-spread prior, with a contamination component, without the
+captured stars, and on the stars' true $(\nu_{\max},\Delta\nu)$. Green: within two error bars of the truth (dotted).}
+\label{fig:a63_fits}
+\end{figure}
+
+\section{The decisions}\label{sec:a63_decisions}
+\textbf{Accepted} (\code{design/T1\_model\_simplification.md}, decisions 1--8): the measuring stick; no calibration term;
+no special $\Delta\nu$ alias term, $\Delta\nu$ judged on the posterior; the single mode rejected (it biases $\nu_c$ high);
+the exact cells integral in the population fit; the NPE as production, the grid as fallback; the template plus an LSP in
+every star.
+
+\textbf{Proposed, and where each stands:}
+\begin{center}
+\small
+\begin{tabular}{p{0.06\textwidth}p{0.38\textwidth}p{0.47\textwidth}}
+\toprule
+gate & question & state \\
+\midrule
+G1 & Keep the $\Delta\nu$ relation in T1's law? & Leaning yes (A62: the population measures it; the box test shows it is
+  the light curves'). Your call, after study 77 says whether the template's bias in $c$ stays below its error. \\
+G2 & The NPE head: retrain with $c$, $s$ fixed, or keep it? & If $c$ stays free (A62's revision of decision 4), the head
+  of study 62, trained with both free, fits the model as it is: no retraining on the critical path. Your call. \\
+G3 & Decision 4: $c$ free, $s$ at 1 or integrated, the single mode rejected? & Study 77, tonight. \\
+G4 & An LSP-capture flag, and its threshold? & Study 78, tomorrow morning. \\
+G5 & A contamination component in the $\nu_{\max}$ relation? & \textbf{Settled by test (c)}: it recovers the law with the
+  captured stars in. Proposed for adoption (WP6, WP13). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{What the runs in flight will decide}\label{sec:a63_runs}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bo02_runs_timeline}
+\caption{The three runs submitted on 28 November against DR4 (red). Dark: the expected finish if rusty's cores are as fast
+as the laptop's and the slots are free; light: up to twice slower, and the slowest stars. Estimates from the laptop's
+timings and the per-user limits, not measurements.}
+\label{fig:a63_timeline}
+\end{figure}
+
+\paragraph{Study 77, \code{template-injection-v2}: the template against the single mode, on real stars.}
+\tsyTemplateMocks{} mocks (\tsyTemplateCpu{} CPU-hours on the laptop's cores): study 72's 199 Kepler giants at DR4's six sky
+positions, three noise levels and five realizations; four truths (the real Kepler light curve, the richer models N and P,
+and the template itself as the control), each fitted with the single mode, the adopted template, and the template with
+$c$ and $s$ free. Expected between \tsyTemplateEarly{} and \tsyTemplateLate. It decides:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{G3}: whether $\nu_c$ is unbiased with $c$ and $s$ free or fixed, on real light curves, by $\nu_{\max}$ and by
+  sampling; and whether the single mode's bias (A59, on expected values) holds on light curves.
+\item \textbf{G1's last piece}: the template's bias in $c$ against its error, summed over the stars, by number of epochs: if
+  it stays under the budget, the $\Delta\nu$ relation is kept.
+\item \textbf{The paper}: the section that motivates the template and characterizes its bias (A60).
+\end{itemize}
+\emph{If} the template and the free variant agree and the single mode is biased: decision 4 is confirmed as revised, WP1
+lands as a docstring and a test, nothing in the trained head changes. \emph{If} $c$ free is biased where $c=1$ is not:
+$c$ is fixed, G2 becomes a retraining question, and the $\Delta\nu$ relation leaves the law.
+
+\paragraph{Study 78, \code{lsp-injection-v1}: how often the LSP captures $\nu_c$, and how to flag it.}
+\tsyLspMocks{} mocks (\tsyLspCpu{} CPU-hours): Kepler's light curves and draws of model N with an LSP drawn from OGLE's
+giants, and OGLE's own light curves at DR4's LMC epochs; each fitted with the template with and without the LSP term.
+Expected between \tsyLspEarly{} and \tsyLspLate. It decides \textbf{G4}: the capture rate by $\nu_{\max}$ and LSP
+amplitude, the bias an uncaptured LSP leaves in $\nu_{\max}$, and whether a flag ($\nu_c$ near the LSP's frequency caught 9 of
+the rehearsal's 10) separates captures with few false alarms; and the LSP prior's lower edge (300 days) against stars
+whose LSP period falls below it at high $\nu_{\max}$ (T1.6L (f)). With the contamination term in the population, the flag
+becomes a diagnostic for the catalogue rather than a filter the law depends on.
+
+\paragraph{gold-v2: every per-star method against nested sampling, by number of epochs.} 130 simulated T1 stars in
+fifteen cells (three epoch strata by five S/N strata, the rich oversampled), each with two independent nested-sampling
+runs as its reference: \tsyGoldCopied{} copied from gold-v1, \tsyGoldNew{} new and \tsyGoldPartial{} with one run left, on
+up to \tsyGpuSlots{} A100s. References expected between \tsyReferenceEarly{} and \tsyReferenceLate, the arms (the grid, NPE
+importance sampling, the hybrid, the guided flow, the tempered corrector) between \tsyArmsEarly{} and \tsyArmsLate. It
+decides how production's per-star route performs where it matters: on the rich and the sparse epochs, not only on the
+typical ones studies 55 and 59 sampled; whether the guided sampler's $\hat k$ flags its own failures there; and the cost per
+star by stratum, which sets the DR4 run's size.
+
+\section{The plan to December 2}\label{sec:a63_plan}
+\paragraph{Can be built now, whatever the runs say.}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{The contamination component in the population fit} (WP6, WP13; G5 settled): in \code{exponent\_fit}, with
+  test (c)'s 5\,\% and 1\,dex as defaults and a test on the rehearsal's stored likelihoods. Its cost (\tsyContaminatedCost$\times$
+  the plain fit) matters for the DR4 run and is worth profiling.
+\item \textbf{The rehearsal v1's selection stratified by epochs} (WP12, the rehearsal side), so it can be planned the
+  moment the model is fixed.
+\item \textbf{The LSP flag's plumbing} (WP7): the column in the per-star row, from the stored LSP points, its threshold left
+  as a parameter for study 78 to set.
+\end{itemize}
+\paragraph{Waits on a run.} Decision 4's code (WP1) and the NPE head (WP3) on study 77 and your calls on G1 and G2; the
+flag's threshold on study 78; the per-star route's settings and the DR4 run's cost on gold-v2.
+\paragraph{Then.} The rehearsal v1 (WP8): the simplified model end to end on DR4-like files, with the contamination term,
+the flag and the NPE route. It is the last check before DR4, and it needs every decision above: if study 77 returns
+tonight and study 78 tomorrow morning, it can be planned on 29 November and run on 30 November, which leaves a day.
+
+\paragraph{The risks.} A slow queue: the windows assume the per-user limits, not a busy cluster; study 78 and the arms are
+the ones that could slip past 30 November. Study 77 overturning the revision of decision 4 (it would bring back G2's
+retraining, which takes days: then the head is held at fixed $c$, $s$ in its use rather than retrained). The contamination
+term's cost at DR4's scale, untested beyond 398 stars.
+
+\section{Decisions}\label{sec:a63_decisions_taken}
+None taken here: this chapter collects the state for your calls on G1 and G2 and proposes adopting the contamination
+component (G5), settled by test (c).

@@ -94,6 +94,15 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
 ARMS = {"grid": {}, "cap5k": {"max_cells": 5000}, "settled": {"settle_tol": 0.01, "settle_rounds": 2}}
 # the LSP branch's keys kept by the terms-only summary besides the terms
 LSP_KEEP = ("z", "log_weights", "phi_bar", "se", "ess_population")
+# The gold sample's LSP stars (study 84, lab notebook A54 "v3"): physical, with a few adversarial. OGLE_LOG_RATIO is the
+# quantiles 0, 5, ..., 100 % of log₁₀(σ_L/σ_osc) over study 73's 300 N+L fits of OGLE-III LMC giants (T1's luminosities;
+# the band cancels in the ratio): median 0.37, 5 % above 1. Position j of a cell is adversarial when j % 6 == 1 (one star
+# in six: the next in draw order with σ_L/A > 3, the training prior's strong LSPs); every other position takes the cell's
+# unused star nearest in log ratio to OGLE's quantile u_m (the m-th physical position, u the base-2 van der Corput
+# sequence 1/2, 1/4, 3/4, 1/8, ...): any count fills OGLE's distribution evenly and contains every smaller count.
+OGLE_LOG_RATIO = (-3.176, -1.921, -1.094, -0.774, -0.700, -0.643, -0.594, -0.545, -0.518, -0.475, -0.437, -0.388,
+                  -0.341, -0.292, -0.253, -0.222, -0.188, -0.137, -0.084, -0.004, 0.551)
+ADVERSARIAL_EVERY, ADVERSARIAL_AT, ADVERSARIAL_RATIO = 6, 1, 3.0
 
 
 def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
@@ -109,28 +118,33 @@ def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
     return k, int(i - edges[k])
 
 
-@functools.lru_cache(maxsize=2)
-def selection_pool(n_draw: int = 6000, seed: int = 55):
+@functools.lru_cache(maxsize=4)
+def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False):
     """The stratified selections' pool: ``n_draw`` validation draws of ``seed`` (the training prior, the small epoch
     library's validation positions), each star's S/N (A / median σ over its rows), whether it is in T1's domain, and its
-    number of G epochs. Computed once per process."""
+    number of G epochs. ``lsp``: every star drawn with a long secondary period from the training prior's
+    (``TemplatePrior(lsp=True)``: σ_L from 10⁻⁴ to 0.5, uniform in log in its core), the one model's stars (gold's LSP
+    cells). Computed once per process."""
     from ..amortized.domain import T1, in_domain, observables
     from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
     tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
-                                prior=TemplatePrior())
+                                prior=TemplatePrior(lsp=lsp))
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = in_domain(observables(tokens), T1)
     g_epochs = np.array([int(np.sum(t.values[:, 2] > 0.5)) for t in tokens])
     return tokens, lcf, snr, ok, g_epochs
 
 
-def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None):
+def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
+                    lsp: bool = False):
     """(the pool index q, the cell k, the position j) of star i of a stratified selection: cell k and position j from
     ``stratum_slot``; without ``epoch_edges`` the cells are the S/N strata of ``edges``; with them (study 70 v2, lab
     notebook A62: the sampling decides what a star can tell), the cells are (epoch stratum e, S/N stratum), e-major,
-    k = e × (len(edges) − 1) + the S/N stratum, the epochs counted in G. The j-th star of the cell in draw order."""
-    _, _, snr, ok, g = selection_pool(n_draw, seed)
+    k = e × (len(edges) − 1) + the S/N stratum, the epochs counted in G. The j-th star of the cell in draw order.
+    ``lsp``: the pool of stars with an LSP (``selection_pool``), the cell's stars picked so that their LSPs follow
+    OGLE's giants, one in six adversarial (``lsp_order``) instead of in draw order."""
+    tokens, _, snr, ok, g = selection_pool(n_draw, seed, lsp)
     k, j = stratum_slot(i, per_stratum)
     n_snr = len(edges) - 1
     e, ks = divmod(k, n_snr) if epoch_edges is not None else (0, k)
@@ -142,10 +156,54 @@ def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 
     pool = np.flatnonzero(mask)
     if j >= pool.size:
         raise ValueError(f"cell {k} has {pool.size} stars in {n_draw} draws, fewer than {j + 1}")
+    if lsp:                                          # physical LSPs, a few adversarial (lsp_order)
+        ratio = np.array([tokens[q].theta[7] / tokens[q].theta[0] for q in pool])
+        return int(pool[lsp_order(np.log10(ratio), j + 1)[j]]), int(k), int(j)
     return int(pool[j]), int(k), int(j)
 
 
-def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None):
+def van_der_corput(m: int) -> float:
+    """The m-th point (m ≥ 0) of the base-2 van der Corput sequence: 1/2, 1/4, 3/4, 1/8, 5/8, ..."""
+    u, f, n = 0.0, 0.5, m + 1
+    while n:
+        n, b = divmod(n, 2)
+        u += f * b
+        f /= 2
+    return u
+
+
+def lsp_role(j: int) -> str:
+    """A cell's position j in the gold sample's LSP cells: ``adversarial`` or ``physical`` (OGLE_LOG_RATIO's note)."""
+    return "adversarial" if j % ADVERSARIAL_EVERY == ADVERSARIAL_AT else "physical"
+
+
+def lsp_order(log_ratio, n: int) -> list[int]:
+    """The first n picks of a cell whose stars (in draw order) have log₁₀(σ_L/A) ``log_ratio``: position j adversarial or
+    physical (``lsp_role``), each pick among the stars not yet picked, ties to the earlier draw."""
+    log_ratio = np.asarray(log_ratio, float)
+    used = np.zeros(log_ratio.size, bool)
+    grid = np.linspace(0.0, 1.0, len(OGLE_LOG_RATIO))
+    out, m = [], 0
+    for j in range(n):
+        if lsp_role(j) == "adversarial":
+            free = np.flatnonzero(~used & (log_ratio > np.log10(ADVERSARIAL_RATIO)))
+            if free.size == 0:
+                raise ValueError(f"position {j}: no star left with an LSP above {ADVERSARIAL_RATIO} times its oscillation")
+            pick = int(free[0])
+        else:
+            free = np.flatnonzero(~used)
+            if free.size == 0:
+                raise ValueError(f"position {j}: no star left")
+            target = np.interp(van_der_corput(m), grid, OGLE_LOG_RATIO)
+            pick = int(free[np.argmin(np.abs(log_ratio[free] - target))])
+            m += 1
+        used[pick] = True
+        out.append(pick)
+    return out
+
+
+def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
+                      lsp: bool = False):
     """Star i of a stratified selection (T1.15 (b); ``selection_index``): S/N strata of ``edges``, and with
     ``epoch_edges`` also strata of the number of G epochs; ``per_stratum`` a count for every cell, or one per cell; the
     j-th star of its cell among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a cell's
@@ -155,8 +213,8 @@ def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int 
     from ..amortized.stream import challenge_config
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import InstrumentModel
-    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed)
-    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges)
+    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp)
+    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp)
     inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
     star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]

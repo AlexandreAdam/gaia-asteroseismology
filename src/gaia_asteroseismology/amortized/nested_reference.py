@@ -121,18 +121,33 @@ def envelope(box: Box, centres, widths, alpha: float, densities, rng, n_mass: in
 
 def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_live: int = 1000, delete: float = 0.5,
                  inner_steps: int = 20, alpha: float = 0.1, dlogz: float = float(np.log(1e-3)),
-                 max_iterations: int = 5000, shapes: int = 100) -> NestedTerms:
+                 max_iterations: int = 5000, shapes: int = 100, lsp_box=None) -> NestedTerms:
     """One nested-sampling run of a star (module docstring): ``evaluator`` a ``CellEvaluator`` (its pointwise
     likelihood), ``densities`` the M population densities log p_Λ(x, u) (traceable), ``centres`` and ``widths`` their
     Gaussians' parameters in (x, d); stops when the live points could add less than e^``dlogz`` of Z (``converged``)
-    or after ``max_iterations``."""
+    or after ``max_iterations``. ``lsp_box`` ((3, 2), ``lsp_marginal.LSPPrior.box``): the one model, z extended by
+    (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) uniform over that box (the per-star stage's interim prior), integrated jointly
+    with the template's parameters: the reference for stars with an LSP."""
     import blackjax
     from blackjax.ns.utils import finalise, log_weights
     t0 = time.time()
-    log_env, sample, log_c = envelope(box, centres, widths, alpha, densities, rng)
-    lo, hi = jnp.asarray(box.lo), jnp.asarray(box.hi)
+    log_env, sample_template, log_c = envelope(box, centres, widths, alpha, densities, rng)
+    lo_np, hi_np = np.asarray(box.lo, float), np.asarray(box.hi, float)
     log_qs = -float(np.log((box.hi[2] - box.lo[2]) * (box.hi[3] - box.lo[3])))
+    sample = sample_template
+    if lsp_box is not None:                                  # the LSP's three dimensions, uniform in z
+        lb = np.asarray(lsp_box, float)
+        lo_np, hi_np = np.concatenate([lo_np, lb[:, 0]]), np.concatenate([hi_np, lb[:, 1]])
+        log_qs -= float(np.sum(np.log(lb[:, 1] - lb[:, 0])))
+
+        def sample(n):
+            return np.concatenate([sample_template(n), lb[:, 0] + (lb[:, 1] - lb[:, 0]) * rng.random((n, 3))], axis=1)
+    lo, hi = jnp.asarray(lo_np), jnp.asarray(hi_np)
     point = evaluator.point_function()
+
+    def theta_of(z):
+        th = theta_of_z_jax(z)
+        return th if lsp_box is None else jnp.concatenate([th, 10.0 ** z[4:7]])
 
     def inside(z):
         return jnp.all((z >= lo) & (z <= hi))
@@ -141,7 +156,7 @@ def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_li
         return jnp.where(inside(z), log_qs + log_env(z[0], z[1]) - log_c, -jnp.inf)
 
     def loglik(z):
-        ll = point(theta_of_z_jax(jnp.where(inside(z), z, 0.5 * (lo + hi))))
+        ll = point(theta_of(jnp.where(inside(z), z, 0.5 * (lo + hi))))
         return jnp.where(inside(z) & jnp.isfinite(ll), ll, -jnp.inf)
     algo = blackjax.nss(logprior, loglik, num_inner_steps=inner_steps, num_delete=max(1, int(n_live * delete)))
     state = algo.init(jnp.asarray(sample(n_live)))           # the default float, as lo and hi

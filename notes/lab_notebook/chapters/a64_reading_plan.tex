@@ -1,0 +1,311 @@
+\chapter[How the runs will be read]{How the runs will be read: the plots, the criteria and the decisions, fixed before the
+data (studies 77, 78, 70)}\label{ch:a64_reading}
+\emph{2026-11-28.} \textbf{Purpose.} Three runs return over the next day and a half (Chapter~\ref{ch:a63_synthesis},
+Figure~\ref{fig:a63_timeline}), each deciding a gate. Read in a hurry, a result can be made to say what one hopes. So
+the plots, the quantities they show, the criteria and the decision each outcome leads to are written down here, before
+the data. The analysis code is in the studies (\code{--analyse} for the cluster's results), and its plots are drafted
+below on a small spread sample run on the laptop with the cluster tasks' own code (\code{--draft}): the same rows, far
+fewer of them. The drafts show what the plots will look like and catch mistakes in the code; their numbers decide
+nothing.
+
+\section{Two warnings that apply to every reading}\label{sec:a64_warnings}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{These are maximum-likelihood fits, not posteriors.} Each mock's $\nu_c$ is the highest peak of a likelihood
+  that lives in the window's alias forest (A62). The pipeline never takes that peak: the per-star stage keeps the whole
+  likelihood, and the population chooses among the peaks. So a fit's offset from the truth is split in two. Within
+  0.1\,dex of the truth it is a \textbf{bias} of the measuring stick (the quantity G3 and G1 need). Beyond 0.1\,dex it is
+  an \textbf{alias}: the wrong peak won this time, which the population may still correct. The two are reported apart,
+  and the aliases are a pessimistic view of what the population sees.
+\item \textbf{Study 77's stars are not T1's lowest $\nu_{\max}$.} Kepler's luminous giants span 0.25--9.4\,µHz (Yu et al.);
+  T1 reaches 0.055\,µHz. The regime where Gaia sees $\Delta\nu$ best and where the anchors live ($\lesssim0.3$\,µHz, A62) is
+  only the edge of study 77's sample. Its reading on $\Delta\nu$ applies where Gaia's information is weakest, and the
+  anchors are judged on study 79's simulations and gold-v2's rich stars, not here.
+\end{itemize}
+
+\section{Study 77: the template against the single mode}\label{sec:a64_s77}
+\paragraph{What is in the results.} One row per mock: the truth (Kepler's light curve, N, P, or the template itself), the
+sky position and its number of epochs, the epoch error, and for each model (the single mode, the template at $c=1$,
+$s=1$, the template with $c$ and $s$ free) the fitted $\log\nu_c$, its error from the Hessian and $-\log L$; the free
+template's $c$ and $s$. The truth's $\nu_c$ is Yu et al.'s $\nu_{\max}$ for the Kepler light curves and the model's own
+$\nu_c$ for N, P and T.
+
+\paragraph{The plots.}
+\begin{description}[leftmargin=1.5em, itemsep=2pt]
+\item[bl01, the bias] (Figure~\ref{fig:a64_bl01}): the median offset of $\log\nu_c$ among the non-aliased fits, by
+  $\nu_{\max}$, one panel per truth, one line per model. Read first on the control (T): it is the fitting method's own
+  bias at Gaia's sampling, and the other panels are read against it.
+\item[bl02, the aliases] (Figure~\ref{fig:a64_bl02}): the share of fits more than 0.1\,dex off, by $\nu_{\max}$ and number of
+  epochs, on Kepler's light curves.
+\item[bl03, the bias against the budget]: $|{\rm bias}|$ over the per-star scatter, by $\nu_{\max}$ and epochs. A bias is
+  harmless for a population of $N$ stars in a bin while it is below $1/\sqrt N$ of the scatter (lines at $N=100$ and
+  $10^4$); above, it would dominate the law there.
+\item[bl04, the spacing]: the share of fits where the free template's $c$ lands within 0.05\,dex of the truth's (Yu's
+  $\Delta\nu$ for Kepler; 1 for the control), by $\nu_{\max}$ and epochs.
+\end{description}
+
+\paragraph{The criteria and the decisions.}
+\begin{center}
+\small
+\begin{tabular}{p{0.38\textwidth}p{0.55\textwidth}}
+\toprule
+if we see & then \\
+\midrule
+The template's bias on Kepler and N within $\pm0.01$\,dex of the control's in every $\nu_{\max}$ bin with 50 or more fits &
+  \textbf{G3: the measuring stick holds} on real stars; decision 2 (no calibration) stands. \\
+The single mode's bias above the template's by more than twice its error in most bins, the same sign &
+  The single mode stays rejected (decision 5), now on light curves. \\
+The free template's $\nu_c$ within 0.01\,dex of the template's for most mocks, and its alias rate no higher &
+  \textbf{Freeing $c$ costs nothing in $\nu_c$}: A62's revision adopted ($c$ free, $s$ at 1); the trained head fits the model
+  (G2: no retraining). \\
+The free template more aliased, or biased, where the template is not &
+  $c$ is fixed at 1; G2 becomes ``hold $c$, $s$ at 1 in the head's use''; the $\Delta\nu$ relation's case (G1) weakens. \\
+bl03 below the $N=10^4$ line in every bin & The template's bias is below the budget at T1's scale: no richer model needed. \\
+bl03 above it in some bins & A calibration term for those bins only (a reversal of decision 2 there), or a richer model
+  for them; sized by how many T1 stars fall in those bins. \\
+bl04: $c$ recovered on the rich epochs at low $\nu_{\max}$ & Supports G1 (anchors). \\
+bl04: $c$ recovered nowhere & Neutral for G1 at these $\nu_{\max}$ (expected: A62's oracle gains here are small); G1 rests on A62. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What the draft taught, before the data} (Figures~\ref{fig:a64_bl01} and \ref{fig:a64_bl02}; 592 mocks on the
+laptop, one in a hundred of the run's).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The highest peak is usually the wrong one.} Even fitting the template to its own draws at the lowest noise,
+  only about four fits in ten land within 0.1\,dex of the truth; at T1's noise, about two in ten. Their errors from the
+  Hessian are a thousandth of a dex: the curvature of whichever peak won, not the uncertainty. So the stated errors are
+  not used; the scatter is measured instead.
+\item \textbf{A fixed 0.1\,dex window mixes neighbouring aliases into the bias.} The precession's alias is 0.184\,µHz away:
+  0.08\,dex at 1\,µHz, 0.02\,dex at 4\,µHz. The window that separates bias from alias is therefore half the distance to the
+  nearest alias at each $\nu_{\max}$ (at most 0.1\,dex), which leaves few fits per bin in the draft and some hundreds in
+  the run.
+\item \textbf{Kepler's light curves test only sparse sampling.} Kepler's four years keep 36 to 59 of DR4's epochs, so the
+  real-light-curve arm says nothing about typical or rich epochs; the epoch panels read model N, which has DR4's full
+  epochs.
+\item \textbf{The alias rate is mostly the window's.} The control (the template fitted to itself) is aliased as often as the
+  others, so a model's alias rate is read against the control's, never alone.
+\end{itemize}
+These change what study 77 can decide (Section~\ref{sec:a64_s77_limit}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl01_injection_bias_draft}
+\caption{Draft of bl01 (592 laptop mocks): the bias of $\log\nu_c$ among fits within the alias-free window, by $\nu_{\max}$,
+for each truth and model. Most bins are empty in the draft; the run has a hundred times more mocks.}
+\label{fig:a64_bl01}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl02_injection_aliases_draft}
+\caption{Draft of bl02: the share of fits outside the alias-free window, by $\nu_{\max}$ and number of epochs (model N).}
+\label{fig:a64_bl02}
+\end{figure}
+
+\paragraph{The limit this sets}\label{sec:a64_s77_limit} The pipeline never takes the highest peak: the population picks
+among them. What G3 needs is where the \emph{right} peak sits (its bias), not how often it wins. Fits started on a grid
+measure that only on the minority of mocks where the right peak won, a selected subsample. The direct measurement is a
+fit started at the truth, which finds the right peak's own optimum in every mock: one start per model instead of 24, a
+twentieth of the cost, small enough for the laptop. The run's grid-started fits then answer the other question, how often
+each model lets the wrong peak win, read against the control.
+
+
+\section{First result: where the right peak sits (truth-started fits, 2026-11-28)}\label{sec:a64_truth}
+\textbf{What we did.} A third of study 77's mocks (\ttsMocks, the run's own, regenerated from their seeds), each fitted by
+the three models from starts at the truth's $\nu_c$, so that the optimizer climbs the true peak whether or not it is the
+tallest; on the laptop. A fit that leaves the alias-free window has slid to a neighbouring peak: at that $\nu_{\max}$ the
+true peak is not a local optimum of that light curve.
+
+\textbf{Results} (Figure~\ref{fig:a64_truth}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{No model is biased at what this can measure.} Where the true peak exists, every model lands on it within
+  \ttsMaxBias\,dex in every $\nu_{\max}$ bin and for every truth, the real Kepler light curves included; the control (the
+  template fitted to itself) shows the same few thousandths. In the lowest bin (0.25--0.5\,µHz) on Kepler: the single mode
+  \ttsOneKeplerBias\,$\pm$\,\ttsOneKeplerBiasErr, the template \ttsTemplateKeplerBias\,$\pm$\,\ttsTemplateKeplerBiasErr, the free
+  template \ttsFreeKeplerBias\,$\pm$\,\ttsFreeKeplerBiasErr\,dex.
+\item \textbf{The single mode's bias of A59 does not reproduce on light curves}: its offsets change sign from bin to bin and
+  are as small as the template's.
+\item \textbf{What separates the models is precision.} In the lowest bin the template's scatter is \ttsTemplateNScatter\,dex on
+  model N against the single mode's \ttsOneNScatter{} (\ttsTemplateKeplerScatter{} against \ttsOneKeplerScatter{} on Kepler),
+  and its true peak is a local optimum more often (\ttsTemplateNStay\,\% of model N's mocks against \ttsOneNStay\,\%). The
+  three modes concentrate the likelihood on the right peak.
+\item \textbf{Freeing $c$ and $s$ moves no $\nu_c$} (free and template agree in every bin); it improves $-2\log L$ by a
+  median of \ttsTwoDnllFree{} for two more parameters, against \ttsTwoDnllOne{} between the template and the single mode.
+\item \textbf{The limit of the measurement.} With some thousand fits per bin the biases are measured to about 0.001\,dex,
+  and the bias-to-scatter ratio (bl03) is bounded only to about 0.05--0.3. Showing a bias below the $N=10^4$ line would need
+  a hundred times more fits; at T1's scale the question becomes the law's budget for a systematic of a few thousandths
+  of a dex in $\nu_{\max}$, not more injections.
+\end{itemize}
+
+\textbf{What it decides (proposed).} G3: the measuring stick holds on real light curves; decision 4 as revised by A62
+($c$ free, $s$ at 1 or free) costs nothing in $\nu_c$. Decision 5 (the single mode rejected) stands on new grounds: not its
+bias, which these fits do not find, but its precision, worse by up to a factor of two at the low $\nu_{\max}$ that carry
+the law. The cluster run then answers the other question, how often each model lets the wrong peak win.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl01_injection_bias_truth}
+\caption{The bias of $\log\nu_c$ on the true peak (truth-started fits, \ttsMocks{} mocks), by $\nu_{\max}$, for each truth and
+model: within a few thousandths of a dex everywhere.}
+\label{fig:a64_truth}
+\end{figure}
+
+\section{Study 78: the LSP, its captures and the flag}\label{sec:a64_s78}
+\paragraph{What is in the results.} One row per mock: the truth (Kepler or N with an injected LSP, or an OGLE light curve),
+the true $\nu_c$, the LSP's frequency, rms and quality, its rms over the oscillation's; for the template and for the
+template with the LSP term, the best $\log\nu_c$ and every start's optimum ($\nu_c$, the fitted LSP, $-\log L$).
+
+\paragraph{Definitions.} A \textbf{capture}: $\nu_c$ within 0.3\,dex of the LSP's frequency and more than 0.3\,dex from the
+truth (mocks whose LSP lies within 0.3\,dex of $\nu_c$ cannot be told apart by frequency and are set aside). The
+\textbf{flag}: computed from the fit alone, $|\log\nu_c-\log f_L^{\rm fit}|<\theta$, the template's $\nu_c$ close to its own
+fitted LSP; $\theta$ scanned.
+
+\paragraph{The plots.}
+\begin{description}[leftmargin=1.5em, itemsep=2pt]
+\item[bn01, the capture rate] (Figure~\ref{fig:a64_bn01}): by the LSP's strength (its rms over the oscillation's), for the
+  template without and with the LSP term, one panel per truth.
+\item[bn02, the bias left]: the offset of $\log\nu_c$ among the non-captured, non-aliased fits, by the LSP's strength.
+\item[bn03, the flag]: the share of captures it catches against the share of good fits it raises, as $\theta$ varies.
+\end{description}
+
+\paragraph{The criteria and the decisions.}
+\begin{center}
+\small
+\begin{tabular}{p{0.38\textwidth}p{0.55\textwidth}}
+\toprule
+if we see & then \\
+\midrule
+The LSP term cuts the capture rate well below the template's, at every strength & The one model (decision 8) works as
+  intended; captures are a minority to be handled, not the norm. \\
+Captures above a few per cent with the LSP term, at strong LSPs &
+  The contamination component (G5) is needed in production, as test (c) showed on the rehearsal: confirmed. \\
+The flag catches 80\,\% of captures with 5\,\% false alarms or fewer at some $\theta$ &
+  \textbf{G4: the flag is adopted} at that $\theta$, as a column of the per-star catalogue (WP7); not a cut the law depends
+  on, since the contamination term handles the law. \\
+No $\theta$ does & The flag is reported as a diagnostic only; the catalogue warns that LSP stars' $\nu_{\max}$ may be
+  captured. \\
+Non-captured bias within $\pm0.01$\,dex & An uncaptured LSP does not bias $\nu_{\max}$: nothing more to model. \\
+Mocks with LSPs below the prior's 300 days captured or biased more than the others &
+  T1.6L (f): the LSP prior's lower edge scaled with $\nu_{\max}$ (a model change: the simulator, the head's training prior);
+  otherwise the 300-day edge stays. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What the draft taught} (Figure~\ref{fig:a64_bn01}; 512 mocks on the laptop).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Captures are rare with OGLE's LSPs}: a few per cent of mocks, with or without the LSP term. The LSPs
+  scaled from OGLE's giants are weak against the oscillation (their rms a median of 0.3 times the oscillation's, at most
+  1.8), while the rehearsal's captured stars had strong ones, drawn from the model's prior. So study 78 measures captures
+  in the regime OGLE says is common, and holds few strong-LSP cases: the flag's calibration rests on the few hundred
+  captures the run will have, many of them weak.
+\item \textbf{LSPs below the 300-day edge are captured more often}, about one in six against one in fifty, from only 18 such
+  mocks. The run has some 1400: that comparison is T1.6L (f)'s answer.
+\item \textbf{The same alias window as study 77} applies: most fits that are not captures are aliases, not biases.
+\end{itemize}
+\textbf{The question this leaves for the reading:} how common strong LSPs are among T1's giants. If OGLE's ratios are
+representative, captures are a small effect and the contamination term covers them; if the model's prior (which allows
+LSPs many times the oscillation) is closer to the truth, study 78 under-samples the dangerous cases and the rehearsal v1's
+captures are the better test.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bn01_lsp_capture_draft}
+\caption{Draft of bn01 (512 laptop mocks): the share of fits whose $\nu_c$ the LSP captured, by the LSP's strength, without
+and with the LSP term.}
+\label{fig:a64_bn01}
+\end{figure}
+
+
+\section{gold-v2: every per-star method against nested sampling}\label{sec:a64_gold}
+\paragraph{What it does not test.} gold-v2 was designed as v1, before the one-model decision (2026-11-24), and kept that
+design when re-stratified by epochs: its stars have no LSP, its references integrate the template without one, and its
+arms use study 59's head (no LSP, trained on three bands). Production is the template with an LSP in every star and study
+62's head, which has never been calibrated. So gold-v2 reads the integration methods on the five-parameter model, not
+production's route; the plan to calibrate production's head, and whether to run gold-v2's arms at all, are in
+\code{design/T1\_production\_rehearsal\_and\_dr4\_first\_look.md}.
+
+\paragraph{What is in the results.} For each of the 130 stars, the reference: its terms for the 27 population densities by
+two independent nested-sampling runs, with their spread; then each arm's terms, stated errors, cost and diagnostics
+($\hat k$ for the importance-sampling arms).
+
+\paragraph{The reading} (study 70's analysis, fixed for v1 in A54 and now by cell). Each arm's error against the
+reference is turned into what it does to the law's exponents, in units of the budget's tolerance at T1's size: the
+random part (the stars' scatter), the systematic bias with its two-standard-error bound, the honesty of the stated
+errors (the pulls' width), and the cost per star. The cells are weighted back to T1's mix (T1's S/N shares from DR3 times
+each S/N stratum's split over epochs). New in v2: every number by epoch stratum as well as overall.
+
+\paragraph{The plots.} bd01 (each arm's bias bound and random part against the budget), bd02 (error against cost: the
+Pareto front), bd03 (studies 55 and 59's arms rescored on the 54 of their 60 stars that v2 kept), and the same split by
+epoch stratum.
+
+\paragraph{The criteria and the decisions.}
+\begin{center}
+\small
+\begin{tabular}{p{0.38\textwidth}p{0.55\textwidth}}
+\toprule
+if we see & then \\
+\midrule
+The two nested-sampling runs agree within their stated errors for nearly every star & The reference is a standard; read
+  on. If not, the disagreeing stars are set aside and their cells read with care. \\
+The production route (the guided NPE-IS S1, the tempered corrector T where $\hat k>0.7$) within budget in every epoch
+  stratum & \textbf{Production's per-star method confirmed}, the DR4 run sized from its cost per star. \\
+Within budget overall but not on the rich (or the sparse) stratum & The route sends that stratum to the corrector or to
+  the grid; the DR4 run's cost recomputed with that share. \\
+$\hat k$ catches S1's failures (most failures flagged) & The routing rule stands; otherwise a different trigger. \\
+Studies 55 and 59's conclusions survive the rescoring & Nothing earlier is undone; otherwise A44--A53's numbers are
+  revised. \\
+\bottomrule
+\end{tabular}
+\end{center}
+The gold-v2 analysis needed two changes before the data: the cells' properties and weights over fifteen cells instead of
+five strata, and studies 55 and 59's stars found in v2 by their identity in the pool (54 of their 60), not by their
+position in v1's selection. Both are in study 70 (2026-11-28).
+
+\section{The tasks ahead}\label{sec:a64_tasks}
+What lies between now and December 2, by kind of work, with what each waits on. ``Design'' is a choice to make or a
+model to write down; ``code'' is building what is decided; ``compute'' is a run on the cluster.
+
+\begin{center}
+\small
+\begin{tabular}{p{0.05\textwidth}p{0.36\textwidth}p{0.09\textwidth}p{0.17\textwidth}p{0.22\textwidth}}
+\toprule
+& task & kind & waits on & when \\
+\midrule
+\multicolumn{5}{l}{\emph{Now, whatever the runs say}} \\
+1 & The contamination component in the population fit (WP6, WP13): test (c)'s form, 5\,\% and 1\,dex as defaults, a test on
+  the rehearsal's likelihoods & code & G5 (settled) & 28--29 Nov. \\
+2 & Its cost at scale: 398 stars took \tsyContaminatedHours{} laptop-hours; T1's population fit has $10^5$ or more stars, so
+  the exact cells term must be vectorized or run on a GPU & design, code & item 1 & before the measurement (after
+  2 Dec.) \\
+3 & The LSP flag's column in the per-star row (WP7), its threshold a parameter & code & --- & 29 Nov. \\
+4 & The rehearsal v1's selection stratified by epochs (WP12) & code & --- & 29 Nov. \\
+5 & The analyses: studies 77, 78 and gold-v2 (this chapter) & code & --- & done \\
+\midrule
+\multicolumn{5}{l}{\emph{When the runs return}} \\
+6 & Read study 77; your calls on G1 and G2 & decision & study 77 & 28 Nov., evening \\
+7 & Decision 4 in code (WP1: a test and a docstring if $c$ stays free; a fixed variant if not); the head held or kept (WP3);
+  the $\Delta\nu$ relation out of the fit if G1 says so (WP5) & code & item 6 & 29 Nov. \\
+8 & Read study 78: the flag's threshold (G4); the LSP prior's lower edge (T1.6L (f)) & decision & study 78 & 29 Nov.,
+  morning \\
+9 & If the edge must move: the simulator's and the head's prior (a retraining: after DR4, the head held meanwhile) &
+  design, compute & item 8 & after 2 Dec. \\
+10 & Read gold-v2: production's route confirmed per epoch stratum; the DR4 run's cost per star & decision & gold-v2's arms &
+  29--30 Nov. \\
+\midrule
+\multicolumn{5}{l}{\emph{Then}} \\
+11 & The rehearsal v1 (WP8): the simplified model end to end on DR4-like files, the contamination term, the flag, the NPE
+  route, stratified by epochs; the v0's 400 stars took about 170 A100-hours with the grid & compute & items 1--8 & plan
+  29 Nov., run 30 Nov. \\
+12 & The DR4 run's plan: 3.9 million candidates, the cost per star from gold-v2, arrays within the cluster's limits (16 GPUs,
+  500 submitted jobs per partition), the outputs aggregated for ceph & design & items 10, 11 & 1 Dec. \\
+13 & A60 (study 77, the paper's template section) and A61 (study 78) written & writing & items 6, 8 & 29--30 Nov. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{The critical path} runs through study 77 (tonight) and the rehearsal v1 (30 November). Everything in the first block
+can be built while the runs compute. The largest open design task is item 2, the population fit's cost at T1's scale: it
+does not block 2 December (the pipeline must be ready to run, the measurement comes after), but it is the next
+computational problem once DR4's per-star stage is running.
+

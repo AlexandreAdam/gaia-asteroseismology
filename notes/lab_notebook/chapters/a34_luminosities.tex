@@ -391,6 +391,50 @@ will remove many. Two consequences:
 and of the DR4 epoch photometry on 2 December. Its zero points are DR3's (\code{design/dr4\_assumptions.md}, C1):
 DR4's final cut uses DR4's own.
 
+\section{The prior on the list (study 57)}\label{sec:a34_list_prior}
+\emph{2026-11-28.} \textbf{What we did.} The dust prior (Section~\ref{sec:a34_dust}) applied to every star of the
+December 2 list on rusty (\code{dust-prior-list-v0}, 16 shards and a summary), fetched 2026-11-28: one prior on $A_0$
+per star, by \code{source\_id}, read by the thermometer with DR4's photometry.
+
+\textbf{Results} (Figure~\ref{fig:a34_list_prior}).
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{Every star has a prior}: \dplStars, none missing (\dplNan\ without a value). The median prior is
+  $A_0=\dplMean$ with a width of \dplSd\,mag; \dplWide\,\% are wider than 0.5\,mag.
+\item \textbf{By region} (share of the list; median mean and width, mag):
+  \begin{center}
+  \begin{tabular}{lrrr}
+  \toprule
+  region & share & $\mu$ & $\sigma$ \\
+  \midrule
+  Edenhofer, within 1.25\,kpc & \dplRegionOnePct\,\% & \dplRegionOneMean & \dplRegionOneSd \\
+  Bayestar19, north & \dplRegionTwoPct\,\% & \dplRegionTwoMean & \dplRegionTwoSd \\
+  Edenhofer at 1.25\,kpc, south off the plane & \dplRegionThreePct\,\% & \dplRegionThreeMean & \dplRegionThreeSd \\
+  Marshall, southern plane & \dplRegionFourPct\,\% & \dplRegionFourMean & \dplRegionFourSd \\
+  between Edenhofer and SFD & \dplRegionFivePct\,\% & \dplRegionFiveMean & \dplRegionFiveSd \\
+  \bottomrule
+  \end{tabular}
+  \end{center}
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{ay01_list_prior.pdf}
+\caption{Top: each star's prior mean on $A_0$ on the sky (a random 200\,000 of the list). Bottom: the prior's width against
+its mean, coloured by the region whose map gives it.}
+\label{fig:a34_list_prior}
+\end{figure}
+
+\textbf{Discussion.} The north, nearly half the list, has the tightest priors (Bayestar19's samples agree among
+themselves), with the known caveat that Bayestar sits above SFD at low dust (Section~\ref{sec:a34_dust}). The southern
+plane under Marshall is a quarter of the list, with the most dust and widths three to four times the north's: as
+foreseen in Section~\ref{sec:a34_list}, this is where the prior sets much of T1's $T_{\rm eff}$ error. The fallback
+between Edenhofer and SFD, the widest, holds only \dplRegionFivePct\,\% of the stars. Nearby stars under Edenhofer reach widths close to their mean where the dust is thick (green, upper
+right): its error is summed along the sightline as if fully correlated, an upper bound (Section~\ref{sec:a34_dust}), so
+these priors are wider than the map warrants.
+
+\textbf{Decisions.} The priors are in place for 2 December: the thermometer reads \code{dust\_prior.npz} by
+\code{source\_id}. The north's offset against SFD and the south's widths stay for the checks on DR3's sample.
+
 \section{How it will be tested}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \textbf{On DR3's sample}: our $T_{\rm eff}$ against GSP-Phot and the XP catalogues where they exist, and against

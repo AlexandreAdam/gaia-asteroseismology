@@ -21,7 +21,7 @@ mostly where no LSP is detected (every band's LSP negligible, the scores within 
 35 A100-minutes a star. ``lsp-reference-v1`` (2026-11-25): the same with T1.13 (f)'s merge (``--lsp-merge 1``: a
 near-tied band whose LSP gives the kept one's likelihood within a nat, both ways, is merged into it), to confirm the
 cost falls to about one grid a star while the large LSPs are still found and a real degeneracy keeps both references.
-Its numbers are ``lsm…``, v0's stay ``lsr…``.
+Its numbers are ``lsv…``, v0's stay ``lsr…``.
 
 The stars and conditions: study 56's 15 stars (3 per S/N stratum) under three of its four conditions, those where an
 LSP was missed or must stay absent:
@@ -43,6 +43,8 @@ Usage (Alexandre submits; plan on the machine that submits):
 
     gaia-seismo-jobs plan studies/65_lsp_reference.py --machine rusty-local
     gaia-seismo-jobs submit lsp-reference-v1 --context --resources
+    rsync -av rusty:<results>/gaia-seismo/lsp-reference-v1/summary/ data/runs/lsp-reference-v1/summary/
+    python studies/65_lsp_reference.py --figures         # v1: figure av06, numbers lsv…
 """
 from __future__ import annotations
 
@@ -76,9 +78,10 @@ def run(local: bool = False) -> Run:
     return Run(NAME, stages, description="Study 65: study 56's stars, the LSP's reference chosen among bands")
 
 
-def figures(summary_dir, study56_dir, write_numbers: bool = False, prefix: str = "lsr"):
-    """av05: each star's ν_max bias with the LSP modelled, study 56's single reference against the eight bands, by
-    condition; numbers lsr…."""
+def figures(summary_dir, study56_dir, write_numbers: bool = False, prefix: str = "lsr",
+            figure: str = "av05_lsp_reference.pdf"):
+    """av05 (v0; v1's ``figure`` av06): each star's ν_max bias with the LSP modelled, study 56's single reference
+    against the eight bands, by condition; numbers lsr… (v1: lsv…)."""
     import importlib.util
     import json
     import sys
@@ -124,7 +127,7 @@ def figures(summary_dir, study56_dir, write_numbers: bool = False, prefix: str =
                    yscale="log", ylim=(0.01, 200))
         axes[0].set_ylabel(r"$\nu_{\max}$ off by (error bars)")
         fig.tight_layout()
-        fig.savefig(support.FIGURES / "av05_lsp_reference.pdf", bbox_inches="tight")
+        fig.savefig(support.FIGURES / figure, bbox_inches="tight")
         plt.close(fig)
     strong = [k for k in new if k[0] == "strong" and k in old]
     biased = [k for k in strong if abs(new[k]["bias_template"]) > 3]
@@ -146,8 +149,24 @@ def figures(summary_dir, study56_dir, write_numbers: bool = False, prefix: str =
                     "lsrEssMedian": f"{np.median([x['ess'] for x in lsp]):.0f}",
                     "lsrMinutes": f"{np.median([x['marginal_seconds'] for x in lsp]) / 60:.0f}",
                     "lsrThreeRefs": str(sum(len(x["references"]) == 3 for x in lsp)),
-                    "lsrTimeCapped": str(sum(bool(x["time"]) for x in lsp))})
+                    "lsrTimeCapped": str(sum(bool(x["time"]) for x in lsp)),
+                    "lsrOneRef": str(sum(len(x["references"]) == 1 for x in lsp)),
+                    "lsrNoneOneRef": str(sum(len(x["references"]) == 1 for x, r in zip(lsp, rows, strict=True)
+                                             if r.get("condition", 0) == 0)),
+                    "lsrStrongSeveral": str(sum(len(x["references"]) > 1 for x, r in zip(lsp, rows, strict=True)
+                                                if r.get("condition", 0) == 2)),
+                    "lsrTotalHours": f"{sum(x['marginal_seconds'] for x in lsp) / 3600:.0f}"})
     if write_numbers:
         support.replace_numbers(prefix, {prefix + k[3:]: v for k, v in numbers.items()})
     print(json.dumps(numbers, indent=1))
     return new, old
+
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    if "--figures" in sys.argv[1:]:
+        figures(support.DATA / "runs" / NAME / "summary", support.DATA / "runs" / STUDY56 / "summary",
+                write_numbers=True, prefix="lsv", figure="av06_lsp_reference_merge.pdf")

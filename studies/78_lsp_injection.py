@@ -190,7 +190,134 @@ def time_fits(n: int = 6):
     return dt
 
 
+CAPTURE = 0.3                 # dex: ν_c within this of the LSP's frequency, and this far from the truth, is a capture
+CORE = 0.1                    # dex: |log ν_c − truth| within this is a measurement (its offset a bias)
+RATIO_EDGES = (0.0, 0.5, 1.0, 2.0, 4.0, 1e9)   # σ_L / σ_osc: the LSP's strength against the oscillation's
+FLAG_DEX = np.linspace(0.05, 1.0, 20)          # thresholds of the flag |log ν_c − log f_L(fitted)| < θ
+
+
+def lsp_reading(z: dict) -> dict:
+    """What the decisions read (lab notebook A64): per model, truth and LSP strength, the capture rate, the other aliases
+    and the core bias; the flag's recall and false alarms over its threshold; the LSPs below the prior's 300-day edge."""
+    from gaia_asteroseismology.tasks.lsp_injection import KINDS, MODELS
+    kind = z["kind"].astype(int)
+    truth = np.log10(z["truth_nu"])
+    fl = np.log10(z["truth_fl"])
+    resolvable = np.abs(fl - truth) > CAPTURE              # an LSP within 0.3 dex of ν_c cannot be told apart by frequency
+    r_bin = np.digitize(z["truth_ratio"], RATIO_EDGES[1:-1])
+    below = 1.0 / z["truth_fl"] < 300.0                    # an LSP faster than the model's prior allows
+    out = {"n": int(kind.size), "resolvable": float(resolvable.mean()), "below_edge": float(below.mean()), "cells": []}
+    caught = {}
+    for m in MODELS:
+        nu = z[f"{m}_lognu"]
+        cap = resolvable & (np.abs(nu - fl) < CAPTURE) & (np.abs(nu - truth) > CAPTURE)
+        core = np.abs(nu - truth) < np.minimum(CORE, 0.5 * np.log10(1 + 0.184 / (z["truth_nu"] * 1e6 / 86400.0)))
+        #      the alias-free window: half the distance to Gaia's 0.184 µHz precession alias, at most CORE (A64)
+        caught[m] = cap
+        for k, kname in enumerate(KINDS):
+            for b in range(-1, len(RATIO_EDGES) - 1):
+                for edge in ("all", "below", "inside"):
+                    sel = (kind == k) & resolvable & ((r_bin == b) if b >= 0 else True)
+                    sel &= below if edge == "below" else (~below if edge == "inside" else True)
+                    if sel.sum() < 5:
+                        continue
+                    d = (nu - truth)[sel & core]
+                    out["cells"].append({"model": m, "kind": kname, "ratio_bin": b, "edge": edge, "n": int(sel.sum()),
+                                         "capture": float(cap[sel].mean()), "core": float(core[sel].mean()),
+                                         "bias": float(np.median(d)) if d.size >= 5 else np.nan})
+    near = np.abs(z["lsp_lognu"] - z["lsp_fl"])            # the flag, from the LSP model's own fit only
+    out["flag"] = []
+    for k, kname in enumerate(KINDS):
+        sel = (kind == k) & resolvable
+        pos, neg = sel & caught["lsp"], sel & ~caught["lsp"]
+        for th in FLAG_DEX:
+            out["flag"].append({"kind": kname, "threshold": float(th), "captured": int(pos.sum()),
+                                "recall": float(np.mean(near[pos] < th)) if pos.any() else np.nan,
+                                "false_alarm": float(np.mean(near[neg] < th)) if neg.any() else np.nan})
+    return out
+
+
+def analyse(results: Path | None = None, write_numbers: bool = True, draft: bool = False) -> dict:
+    """bn01–bn03 and numbers lin… from a summary's results.npz (A61); ``draft``: the laptop's spread sample (A64), its
+    figures named bn0*_draft and no numbers written."""
+    import matplotlib.pyplot as plt
+    results = results or support.DATA / "runs" / NAME / "summary" / "results.npz"
+    z = dict(np.load(results))
+    r = lsp_reading(z)
+    tag = "_draft" if draft else ""
+    centres = [0.25, 0.7, 1.4, 2.8, 6.0]
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 12}
+    colours = {"template": "tab:blue", "lsp": "tab:green"}
+    labels = {"template": "template", "lsp": "template + LSP"}
+
+    def series(model, kind, key, edge="all"):
+        y = np.full(len(centres), np.nan)
+        for c in r["cells"]:
+            if c["model"] == model and c["kind"] == kind and c["edge"] == edge and c["ratio_bin"] >= 0:
+                y[c["ratio_bin"]] = c[key]
+        return y
+
+    titles = {"kepler": "Kepler + injected LSP", "N": "model N + injected LSP", "ogle": "OGLE (real LSPs)"}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 3, figsize=(14, 4.2), sharey=True)       # bn01: how often the LSP captures ν_c
+        for ax, kind in zip(axes, ("kepler", "N", "ogle"), strict=True):
+            for m in ("template", "lsp"):
+                ax.plot(centres, 100 * series(m, kind, "capture"), color=colours[m], marker="o", lw=2, ms=6,
+                        label=labels[m])
+            ax.set(xscale="log", xlim=(0.15, 10), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(0, 100))
+        axes[0].set_ylabel(r"$\nu_c$ captured by the LSP [%]")
+        axes[0].legend(loc="upper left", frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / f"bn01_lsp_capture{tag}.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+        fig, axes = plt.subplots(1, 3, figsize=(14, 4.2), sharey=True)       # bn02: the bias left when not captured
+        for ax, kind in zip(axes, ("kepler", "N", "ogle"), strict=True):
+            for m in ("template", "lsp"):
+                ax.plot(centres, series(m, kind, "bias"), color=colours[m], marker="o", lw=2, ms=6, label=labels[m])
+            ax.axhline(0, color="k", lw=0.8)
+            ax.set(xscale="log", xlim=(0.15, 10), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(-0.08, 0.08))
+        axes[0].set_ylabel(r"bias of $\log\nu_c$ [dex]")
+        axes[0].legend(loc="lower left", frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / f"bn02_lsp_bias{tag}.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+        fig, ax = plt.subplots(figsize=(6, 5))                                # bn03: the flag's trade-off
+        for kind, col in zip(("kepler", "N", "ogle"), ("tab:blue", "tab:orange", "k"), strict=True):
+            rows = [f for f in r["flag"] if f["kind"] == kind]
+            if rows and rows[0]["captured"] >= 3:
+                ax.plot([100 * f["false_alarm"] for f in rows], [100 * f["recall"] for f in rows], marker="o", ms=4,
+                        lw=2, color=col, label=f"{titles[kind]} ({rows[0]['captured']} captured)")
+        ax.plot([0, 100], [0, 100], color="0.6", ls=":")
+        ax.set(xlabel="false alarms [%]", ylabel="captures flagged [%]", xlim=(0, 100), ylim=(0, 100))
+        ax.legend(loc="lower right", frameon=False, fontsize=11)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / f"bn03_lsp_flag{tag}.pdf", bbox_inches="tight")
+        plt.close(fig)
+    (support.DATA / "lsp_injection" / f"reading{tag}.json").write_text(json.dumps(r, indent=1, default=float))
+    if write_numbers and not draft:
+        support.replace_numbers("lin", lin_numbers(r))
+    return r
+
+
+def lin_numbers(r: dict) -> dict:
+    """The numbers A61 quotes (written with the cluster's results)."""
+    out = {"linMocks": f"{r['n']:,}".replace(",", "\\,"), "linBelowEdge": f"{100 * r['below_edge']:.0f}"}
+    for c in r["cells"]:
+        if c["ratio_bin"] == -1 and c["edge"] == "all":
+            key = {"template": "Template", "lsp": "Lsp"}[c["model"]] + {"kepler": "Kepler", "N": "N",
+                                                                         "ogle": "Ogle"}[c["kind"]]
+            out[f"linCapture{key}"] = f"{100 * c['capture']:.0f}"
+    return out
+
+
 if __name__ == "__main__":
+    if "--analyse" in sys.argv[1:]:
+        analyse()
+    if "--draft" in sys.argv[1:]:
+        analyse(support.DATA / "injection_drafts" / "lsp" / "results.npz", draft=True)
     if "--build-input" in sys.argv[1:]:
         print(build_input())
     if "--time" in sys.argv[1:]:

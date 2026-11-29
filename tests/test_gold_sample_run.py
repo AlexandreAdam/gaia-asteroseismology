@@ -9,7 +9,13 @@ import numpy as np
 import pytest
 
 from gaia_asteroseismology.tasks import run_index, validate_run
-from gaia_asteroseismology.tasks.grid_refinement import stratum_slot
+from gaia_asteroseismology.tasks.grid_refinement import (
+    OGLE_LOG_RATIO,
+    lsp_order,
+    lsp_role,
+    stratum_slot,
+    van_der_corput,
+)
 
 STUDIES = Path(__file__).resolve().parents[1] / "studies"
 
@@ -132,7 +138,9 @@ def test_the_analysis_on_fake_files(tmp_path):
     study = load("70_gold_sample.py")
     rng = np.random.default_rng(0)
     gdir, adir, odir, rdir, props = fake_gold(tmp_path, rng)
-    res = study.analysis(adir, gdir, odir, rdir, np.eye(len(LAMBDA)), props=props, shares=np.full(5, 0.2))
+    v1_map = lambda s: [0, 20, 40, 64, 96][s // 12] + s % 12                      # noqa: E731 (v1's layout)
+    res = study.analysis(adir, gdir, odir, rdir, np.eye(len(LAMBDA)), props=props, shares=np.full(5, 0.2),
+                         old_map=v1_map)
     arms = res["arms"]
     assert set(arms) >= {"grid", "cap5k", "settled", "tmpd16384", "temper1024", "is256", "route"}
     assert arms["grid"]["worst_measured"] > 5 * arms["temper1024"]["worst_measured"]
@@ -260,3 +268,20 @@ def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
         assert meta["index"] == i_full and meta["copied_from"]["index"] == o_full
     gold_reference(TaskContext("gold-v2", "reference", i_part, 15, tmp_path / "gold-v2"), **v2, **reuse)
     assert len(calls) == 1                                       # only the run gold-v1 lacked
+
+
+def test_the_lsp_cells_follow_ogle_with_one_adversarial_star_in_six():
+    """lsp_order: physical positions take OGLE's quantiles (1/2, 1/4, 3/4, ...), position 1 of every six a strong LSP,
+    no star twice, and a larger count contains a smaller one."""
+    assert [van_der_corput(m) for m in range(4)] == [0.5, 0.25, 0.75, 0.125]
+    assert [lsp_role(j) for j in range(8)] == ["physical", "adversarial"] + ["physical"] * 5 + ["adversarial"]
+    rng = np.random.default_rng(0)
+    log_ratio = rng.uniform(-3, 3, 400)                    # the training prior's broad spread
+    picks = lsp_order(log_ratio, 12)
+    assert len(set(picks)) == 12 and lsp_order(log_ratio, 5) == picks[:5]
+    adv = [p for j, p in enumerate(picks) if lsp_role(j) == "adversarial"]
+    assert all(log_ratio[p] > np.log10(3) for p in adv)
+    median = np.interp(0.5, np.linspace(0, 1, len(OGLE_LOG_RATIO)), OGLE_LOG_RATIO)
+    assert abs(log_ratio[picks[0]] - median) < 0.05       # the first star sits at OGLE's median
+    with pytest.raises(ValueError, match="above 3"):
+        lsp_order(np.full(10, -1.0), 2)

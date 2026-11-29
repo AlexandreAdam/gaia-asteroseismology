@@ -42,6 +42,137 @@ the network misses and the methods fail; T1's S/N mix weights the strata only af
 are studies 55 and 59's 60 stars, so their results are rescored on them directly. A later gold set takes the next stars
 of each pool in a new run, and the sets are pooled.
 
+\section{v2: stratified by the number of epochs (2026-11-28)}\label{sec:a54_v2}
+\textbf{Why.} A62 found that what a star can tell is set by its sampling more than by its S/N: the window's alias forest,
+whether $\Delta\nu$ can be read, and the template's bias against the star's error all change with the number of epochs,
+and the stars that anchor the $\Delta\nu$ relation are the richly sampled ones. v1 drew its stars by S/N alone, in T1's
+mix of sky positions, so the rich epochs were as rare in it as in the pool: \gdvRichVOne{} of its \gdvVOne{} stars
+(\gdvRichShareVOne\,\%, the pool's \gdvRichShare\,\%). Too few to say how any method does where the anchors are.
+
+\textbf{The design} (Figure~\ref{fig:a54_v2}). The same pool as v1 (seed 55, 6000 validation draws of the small epoch
+library's positions, \gdvPool{} in T1's domain), now cut in two directions: three strata of the number of $G$ epochs,
+sparse ($<55$, the pool's lowest quarter), typical (55--94) and rich ($\ge95$, its top \gdvRichShare\,\%), each split into v1's
+five S/N strata (edges 0.1, 0.3, 1, 3). Fifteen cells, 8 stars each for sparse and typical and 10 for rich, the rich
+oversampled: \gdvVTwo{} stars, \gdvRichVTwo{} of them rich (\gdvRichShareVTwo\,\%). Within a cell the stars are the first in
+draw order, so each cell keeps T1's own mix of $\nu_{\max}$ and linewidth; T1's mix of epochs and S/N weights the cells
+back afterwards. The pool's richest positions reach about 145 epochs (the small library's), short of the sky's 205.
+
+\begin{center}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+epochs & S/N $<0.1$ & 0.1--0.3 & 0.3--1 & 1--3 & $\ge3$ & all \\
+\midrule
+sparse ($<55$) & \gdvSparseFaintPick/\gdvSparseFaintPool & \gdvSparseLowPick/\gdvSparseLowPool & \gdvSparseMidPick/\gdvSparseMidPool & \gdvSparseHighPick/\gdvSparseHighPool & \gdvSparseBrightPick/\gdvSparseBrightPool & \gdvSparseVTwo/\gdvSparsePool \\
+typical (55--94) & \gdvTypicalFaintPick/\gdvTypicalFaintPool & \gdvTypicalLowPick/\gdvTypicalLowPool & \gdvTypicalMidPick/\gdvTypicalMidPool & \gdvTypicalHighPick/\gdvTypicalHighPool & \gdvTypicalBrightPick/\gdvTypicalBrightPool & \gdvTypicalVTwo/\gdvTypicalPool \\
+rich ($\ge95$) & \gdvRichFaintPick/\gdvRichFaintPool & \gdvRichLowPick/\gdvRichLowPool & \gdvRichMidPick/\gdvRichMidPool & \gdvRichHighPick/\gdvRichHighPool & \gdvRichBrightPick/\gdvRichBrightPool & \gdvRichVTwo/\gdvRichPool \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Stars picked / stars in the pool, per cell.
+\end{center}
+
+\textbf{Reuse.} A reference is never recomputed: \gdvShared{} of v2's stars are v1's (found by their identity in the pool,
+not their position in the selection), so their references are copied, or their finished runs kept when v1's task timed
+out after one run; only the others are computed. The references' time limit rose to 8 hours, since 13 of v1's tasks
+needed more than 4 (a bright star takes up to 3.6 hours a run).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bd04_gold_v2_design}
+\caption{Left: the pool's stars in T1's domain (grey) by number of $G$ epochs and S/N, the fifteen cells (lines), v1's stars
+(orange rings, chosen by S/N alone) and v2's (blue). Right: the share of sparse, typical and rich stars in the pool, v1 and
+v2.}
+\label{fig:a54_v2}
+\end{figure}
+
+\section{What was kept when gold-v2 was cancelled (2026-11-28)}\label{sec:a54_kept}
+gold-v2 was cancelled before its arms ran (Chapter~\ref{ch:a64_reading}): designed before the one-model decision, its
+stars and references have no LSP and its arms used a head production does not use. Its finished references are kept
+(study 70 \code{--kept}), and they remain useful: on a star without an LSP, production's model (template plus LSP) finds
+a negligible LSP whose integral shifts all the star's terms by about one constant, which the scoring removes (each star's
+deltas are centred over the 27 densities). So they can score production's route on LSP-free stars, most of T1's if
+OGLE's LSP strengths are representative.
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{\gdkStars{} stars finished} (\gdkCopied{} copied from v1, \gdkNew{} computed in v2): \gdkSparse{} sparse,
+  \gdkTypical{} typical, and only \gdkRich{} rich, all faint. The rich cells, v2's reason, are almost empty: the cancelled
+  tasks were theirs.
+\item \textbf{The two runs agree a little worse than their stated errors say}: the pulls between them, centred per star,
+  have a width of \gdkPullSd{} in the median (\gdkPullSdHigh{} at the 90th percentile), and \gdkOverFour{} stars have a
+  density whose runs differ by more than 4. The reference's own error (study 70's \code{load\_gold}) includes the runs'
+  spread, so it is already widened by this; the analysis must not use the runs' stated errors alone.
+\item \textbf{A run's cost} in v2, four dimensions: \gdkSparseMinutes{} minutes in the median for sparse stars,
+  \gdkRichMinutes{} for rich, \gdkTypicalMinutes{} for the one typical star. With the LSP (seven dimensions) a run may take
+  two to three times longer, so two runs of a bright star could exceed a task's 8 hours: the gold-LSP pilot measures it
+  first (Section~\ref{sec:a54_v3}).
+\end{itemize}
+
+\section{v3: finishing v2, and stars with an LSP in every cell (2026-11-28, planned)}\label{sec:a54_v3}
+\textbf{Why.} The gold sample must be complete before any method's arms are scored, and it must hold the model production
+fits: the template plus an LSP in every star. v2's stars have none, and its rich cells, v2's reason to exist, are
+almost empty. No arm runs until both parts below are done; they then run with production's head on all of v3.
+
+\textbf{The design.} v2's fifteen cells (sparse, typical, rich epochs $\times$ the five S/N strata), in two parts.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{(a) v2 finished, without an LSP.} The same stars as v2, found by their identity in the pool; the finished
+  references are copied and the single runs kept, so only the missing work runs: mostly the rich cells' stars.
+\item \textbf{(b) New stars with an LSP}, in every cell, \emph{physical, with a few adversarial}. The stars come from
+  the training prior with an LSP (\code{selection\_pool(lsp=True)}, the same seed and positions), so each cell keeps T1's
+  mix of $\nu_{\max}$ and linewidth. The reference integrates the LSP's three parameters ($\log_{10}\sigma_L$,
+  $\log_{10}\nu_L$, $\log_{10}Q_L$, uniform over the per-star stage's interim prior: amplitude $10^{-4}$--0.5, period
+  300--2000\,d, $Q$ 1--30) jointly with the template's four, by the same nested sampling in seven dimensions
+  (\code{gold-reference --lsp}). The LSP's Occam factor is one constant per star, so it cancels in the scoring as in
+  Section~\ref{sec:a54_kept}.
+\end{itemize}
+
+\textbf{Which LSPs.} The training prior's LSPs are far stronger than real giants': in T1's domain their rms is in the
+median 3.7 times the oscillation's, and above 3 times for half the stars, against a median of 0.37 and 5\,\% above 1 for
+study 73's 300 OGLE-III giants of the LMC (Chapter~\ref{ch:a64_reading}). A gold sample drawn from it would score every
+method mostly on stars whose LSP swamps the oscillation, a regime the sky rarely shows, and could lead us to wrong
+conclusions about the pipeline. So within each cell the stars are picked, not taken in draw order
+(\code{grid\_refinement.lsp\_order}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{physical}, five stars in six: star $m$ of these takes OGLE's quantile $u_m$ of $\sigma_L/\sigma_{\rm osc}$
+  ($u = 1/2, 1/4, 3/4, 1/8, \dots$, so any count spreads evenly over OGLE's distribution and contains every smaller
+  count), filled by the cell's unused star nearest in log ratio;
+\item \textbf{adversarial}, one star in six (position 1, 7, \dots): the cell's next star in draw order whose LSP is above
+  3 times its oscillation, the strong regime where A61's captures happen.
+\end{itemize}
+At 6 stars a cell the 75 physical stars have a median ratio of 0.37 (OGLE's 0.37), from 0.12 to 0.59 between the 10th
+and 90th percentiles; OGLE's tails (0.08 and 0.82) are reached as the count grows. The 15 adversarial stars range from 3.5
+to 200 times. The two kinds are scored separately: the physical stars, with part (a), say how the pipeline does on the
+sky; the adversarial ones, where and how it fails. Only the ratio is matched: the periods and $Q_L$ are the prior's
+(log-uniform over 300--2000\,d and 1--30), while OGLE's fits put a tenth of the periods above 2000\,d and most $Q_L$ at
+30. Each reference records its star's role, ratio, period and $Q_L$.
+
+\textbf{The pilot first (study 84, \code{gold-lsp-pilot}).} A seven-dimensional run's cost on an A100 is unknown (a tiny
+run on the laptop took 26\,ms a likelihood; one real star with an LSP, at reduced settings, ran in 6 minutes). Four stars
+spanning the range, two runs each at v2's settings (1000 live points, half replaced per step by 20 slice moves), one A100
+for 8 hours each, at most 32 A100-hours:
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+cell & epochs, S/N stratum & star's S/N & role & LSP / oscillation \\
+\midrule
+0 & sparse, $<0.1$ & 0.02 & physical & 0.40 \\
+7 & typical, 0.3--1 & 0.77 & physical & 0.36 \\
+14 & rich, $\ge3$ & 5.3 & physical & 0.40 \\
+14 & rich, $\ge3$ & 3.3 & adversarial & 5.3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+It measures the minutes and likelihoods a run takes, whether it converges, its ESS, and whether the two runs agree
+(the pulls between them, centred per star, as in Section~\ref{sec:a54_kept}); read with \code{studies/84\_gold\_lsp\_pilot.py
+--read}.
+
+\textbf{What it decides.} v3's size and time limit. Part (a) costs at most about 90 A100-hours; part (b) at $n$ stars a
+cell, two runs each, costs about $30\,n\,t$ A100-hours for a run of $t$ hours (540 for $n=6$ and 3 hours). The pilot's
+times set $n$ and the tasks' limit; if a bright star's two runs do not fit 8 hours, its runs become separate tasks. If
+the runs do not converge or disagree beyond v2's (pull width \gdkPullSd{}), the LSP reference is fixed before v3 runs.
+
 \section{The run and what it decides}\label{sec:a54_run}
 One submission, four jobs: the references (128 tasks, two runs each), the gold summary, then the arms (128 tasks, after
 the references): study 55's grid arms, study 59's random arms (NPE-IS, tilted NPE-IS, NPE-seeded grid IS) and the guided

@@ -44,6 +44,7 @@ from .grid_refinement import (
     WIDTH_D,
     WIDTH_X,
     X_RANGE,
+    lsp_role,
     population_densities,
     select_stratified,
     selection_index,
@@ -60,7 +61,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    offsets_d: str = "-0.04,0,0.04", n_q: int = 9, n_s: int = 7, refits: int = 1, chunk: int = 16384,
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
                    max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
-                   reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = ""):
+                   reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
@@ -69,7 +70,10 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     number of G epochs, the cells then (epoch stratum, S/N stratum) (``selection_index``). ``reuse_run``: an earlier run's
     name whose finished star, made with the same selection and settings, is copied; with ``reuse_strata`` (and
     ``reuse_counts``, ``reuse_epoch_strata``: the earlier run's selection), the star is found there by its identity in
-    the pool, whatever its index, and its finished file or its finished runs are copied (module docstring)."""
+    the pool, whatever its index, and its finished file or its finished runs are copied (module docstring). ``lsp``:
+    the one model's stars and reference (study 70 v3): the star from the pool drawn with an LSP
+    (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
+    per-star stage's interim prior (``nested_terms(lsp_box=LSPPrior().box())``)."""
     import jax
 
     from ..amortized import importance_terms as it
@@ -80,8 +84,12 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     counts = tuple(int(v) for v in stratum_counts.split(","))
     edges = [float(v) for v in strata.split(",")]
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
-    snr, theta, star, stratum, _ = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs)
+    from ..star_inference.lsp_marginal import LSPPrior
+    snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+    lsp_box = LSPPrior().box() if lsp else None
     j = ctx.index - int(np.sum(counts[:stratum]))
+    lsp_info = ({"lsp_role": lsp_role(j), "lsp_ratio": float(tok.theta[7] / tok.theta[0]),
+                 "lsp_period": float(1.0 / tok.theta[8]), "lsp_quality": float(tok.theta[9])} if lsp else {})
     ox = [float(v) for v in offsets_x.split(",")]
     od = [float(v) for v in offsets_d.split(",")]
     dens = population_densities(theta, ox, od)
@@ -90,14 +98,18 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     priors = GridPriors(n_q=n_q, n_s=n_s, refits=refits)
     xr = tuple(float(v) for v in x_range.split(",")) if x_range else X_RANGE
     box = it.Box.of(xr, U_RANGE, priors.q_range)
-    ev = CellEvaluator(star, priors, chunk=chunk)
-    print(f"star {ctx.index} (stratum {stratum}, position {j}): S/N {snr:.2f}, {len(star.y)} rows, "
+    ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=lsp)      # with the LSP: θ's seven columns
+    print(f"star {ctx.index} (stratum {stratum}, position {j}){' with its LSP' if lsp else ''}: S/N {snr:.2f}, "
+          f"{lsp_info}, "
+          f"{len(star.y)} rows, "
           f"device {jax.devices()[0]}", flush=True)
     settings = {"n_live": n_live, "delete": delete, "inner_steps": inner_steps, "alpha": alpha}
     same = {"seed": seed, "n_draw": n_draw, "strata": strata, "stratum_counts": stratum_counts, "settings": settings,
             "offsets": [[a, b] for a, b, _ in dens], "refits": refits, "x_range": list(xr)}
     if epochs is not None:
         same["epoch_strata"] = epoch_strata
+    if lsp:
+        same["lsp"] = True
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     final = ctx.output_dir / f"star_{ctx.index:03d}.npz"
     if reuse_run and reuse_strata:                       # by identity: the star's index in the earlier run's selection
@@ -133,7 +145,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
         res = nested_terms(ev, box, [lp for *_, lp in dens], centres, np.array([WIDTH_X, WIDTH_D]),
                            jax.random.PRNGKey(1000 * ctx.index + r), np.random.default_rng(1000 * ctx.index + r),
                            n_live=n_live, delete=delete, inner_steps=inner_steps, alpha=alpha,
-                           max_iterations=max_iterations)
+                           max_iterations=max_iterations, lsp_box=lsp_box)
         out[f"run{r}/terms"], out[f"run{r}/terms_sd"] = res.terms, res.terms_sd
         out[f"run{r}/z"], out[f"run{r}/log_l"], out[f"run{r}/log_w"] = res.z, res.log_l, res.log_w
         per_run.append({"log_z_env": res.log_z_env, "log_z_env_sd": res.log_z_env_sd, "log_c": res.log_c,
@@ -154,7 +166,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
             "seed": seed, "n_draw": n_draw, "strata": strata, "stratum_counts": stratum_counts,
             "rows": int(len(star.y)), "offsets": [[a, b] for a, b, _ in dens], "x_range": xr, "u_range": U_RANGE,
             "q_range": list(priors.q_range), "refits": refits, "runs": per_run, "spread_max": spread,
-            "settings": settings,
+            "settings": settings, "lsp": bool(lsp), **lsp_info,
             "device": str(jax.devices()[0]), "seconds": time.time() - t0}
     tmp = ctx.output_dir / f"star_{ctx.index:03d}.tmp.npz"
     np.savez(tmp, **out, meta=np.array(json.dumps(meta, default=float)))

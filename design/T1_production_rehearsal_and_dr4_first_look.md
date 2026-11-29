@@ -1,0 +1,149 @@
+# T1: a rehearsal close to production, the head's calibration, and a staged first look at DR4
+
+Drafted 2026-11-28 (template session), for Alexandre's review; nothing here is submitted or decided. Companion to
+`design/T1_model_simplification.md` (the decisions and work packages) and lab notebook A63, A64 (what is known, how the
+runs in flight are read).
+
+## 0. Three facts that shape the plan
+
+1. **gold-v2 does not test production's per-star method.** Its stars are drawn without an LSP (`TemplatePrior()`), its
+   nested-sampling references integrate the template without one, and its arms use study 59's export of
+   `template-head-v0` (no LSP, trained on G, BP and RP). Production is the one model (template + LSP in every star, G
+   only) with study 62's head (`template-head-lsp-gband-v0`: c and s free, the LSP's three parameters, G only). gold-v2
+   was designed as v1 before the one-model decision (2026-11-24) and kept its design when re-stratified by epochs.
+2. **Study 62's head has never been calibrated.** Its docstring: "the head is judged where it is used (the arms, the
+   rehearsal)", and it has been used in neither. The full rehearsal v0 used the grid, not the head.
+3. **Per-star cost decides what can be run on DR4.** Study 59 measured, one star at a time on an A100: NPE-IS with
+   16 384 draws ≈ 150 s a star, tilted NPE-IS ≈ 70 s, the hybrid 200–300 s; the likelihood itself ≈ 0.5 ms a call
+   (A53). The per-user limit is 16 GPUs: ≈ 380 GPU-hours a day. At 150 s a star that is ≈ 9 000 stars a day; T1's
+   domain after DR4's cuts is 10⁵–10⁶ stars (3.9 M candidates). **Production needs ≲ 1 A100-second a star** (batched:
+   ≈ 1.4 M stars a day on 16 GPUs) before a full run is even possible, and the first look at DR4 must be a sample.
+
+## 1. gold-v2 as submitted: what to keep
+
+State (2026-11-28 17:40 UTC): references 68/130 done (mostly the 76 copied from v1), 16 running, 46 waiting; the arms
+(130 A100 tasks, ≤ 4 h each) and both summaries not started.
+
+| option | GPU-hours left | what it gives |
+|---|---|---|
+| (a) let it all run | references ≤ ~430 (expected ~100–150); arms ≤ 520 (expected ~110) | the no-LSP model's methods, with an old head, by epoch stratum |
+| (b) **references run; cancel arms and summary before they start** (`scancel 7562569 7562571`) | references only | the nested-sampling machinery on the rich and sparse strata, a no-LSP standard; ~110–520 GPU-hours saved for the head's calibration (§2) |
+| (c) cancel everything left | none | stops ~200–900 GPU-hours on the wrong model; loses the 54 new references |
+
+**Decided (c), 2026-11-28 (Alexandre):** all of gold-v2 cancelled (7562568–7562571): its references have no LSP either,
+and H3's 2-star pilot measures the 7-D cost directly. 84 references are kept on ceph (76 copied from v1, 8 new), with any
+finished run of the cancelled tasks; a resubmission picks up from there if the no-LSP standard is ever needed. **Proposed: (b).** The references cost little more and tell whether nested sampling copes with the rich strata, which
+§2's gold-LSP will need anyway; the arms would score a head production does not use. Your call; the arms can be
+resubmitted later with any head (they wait only on the references).
+
+## 1b. The gold sample completed before any arms (Alexandre, 2026-11-28)
+
+No method's arms run until the gold sample is complete: v2's no-LSP stars finished, and stars with an LSP in every cell.
+
+- **Code (built 2026-11-28, uncommitted):** `gold-reference --lsp` draws the star from the training prior with an LSP
+  (`selection_pool(lsp=True)`; every cell holds ≥ 30 such stars in T1's domain) and integrates the LSP's three
+  parameters jointly with the template's by nested sampling (`nested_terms(lsp_box=LSPPrior().box())`: seven dimensions
+  instead of four). Tested against a stand-in with a known answer and end to end on one real LSP star on the laptop.
+  **The LSPs are physical, with a few adversarial (2026-11-28, decided).** The training prior's LSPs are far stronger
+  than real giants' (σ_L/A median 3.7, half above 3; OGLE's 300 LMC giants: median 0.37, 5 % above 1): a gold sample
+  drawn from it would score the pipeline mostly on stars whose LSP swamps the oscillation and mislead us. So each cell's
+  stars are picked (`grid_refinement.lsp_order`): five in six follow OGLE's distribution of σ_L/σ_osc (its quantiles in
+  a nested order), one in six is adversarial (σ_L/A > 3). The two kinds are scored separately. Only the ratio is matched;
+  periods and Q_L are the prior's. Lab notebook A54, "v3".
+- **Pilot (study 84, `gold-lsp-pilot`, planned):** four stars, physical in cells 0, 7 and 14 (ratios ≈ 0.4) and the
+  adversarial star of cell 14 (5.3×), two runs each at gold-v2's settings; ≤ 32 A100-hours, 4 tasks at once, ≤ 8 h wall
+  time. It measures minutes per run in seven dimensions, convergence and the runs' agreement.
+- **gold-v3 (to plan from the pilot):** one run, two reference stages and their summaries, no arms:
+  (a) the no-LSP cells, reusing gold-v2's 84 finished stars and 11 single runs by identity, so only the missing work is
+  computed (mostly the rich cells: 44 stars); (b) the LSP cells, 15 × n stars, n and the time limit from the pilot.
+  At gold-v2's 4-D cost (≈ 1 h a run) (a) is ≈ 90 A100-hours worst; (b) at, say, 6 stars a cell and 3 h a run would be
+  ≈ 540 A100-hours: the pilot decides n.
+- **Then** the arms, with production's head (study 62) on both halves: the no-LSP half scores what modelling the LSP does
+  to LSP-free stars, the LSP half what production does with real LSPs.
+
+## 2. Calibrating production's head
+
+What production does per star: study 62's head proposes (A, ν_c, Γ, s, c, σ_L, ν_L, Q_L); importance sampling against the
+exact one-model likelihood (G only, LSP included) turns the proposals into the star's terms for the population
+densities; k̂ flags a poor proposal; the corrector T takes those stars. The calibration asks, in order:
+
+| # | question | test | stars | cost |
+|---|---|---|---|---|
+| H1 | Is the head's posterior calibrated on its own world? | SBC / coverage of the 8 parameters, head alone and after IS, on the validation-lsp shards already on ceph (10⁵ stars of the validation lune, the template with its LSP) | 2 000, stratified by epochs × S/N | head alone: minutes; IS at 16 384 draws: ≈ 2 000 × 150 s ≈ 85 A100-h unbatched; **a pilot of 100 stars first (≈ 4 h)** |
+| H2 | Does it stay honest on stars richer than the template? | the same on studies 77 and 78's mocks (Kepler light curves, models N and P, OGLE light curves, injected LSPs), ν_c against the truth | ~1 000 | ≈ 40 A100-h unbatched |
+| H3a | Its star terms on LSP-free stars | production's route on gold-v2's 84 kept references (no LSP: the LSP model's per-star constant cancels in the centred scoring); needs the LSP-head IS arm (as H1) | 84 (39 sparse, 39 typical, 6 rich) | ≈ 84 × 2–3 A100-min ≈ 4 A100-h; a 2-star pilot first |
+| H3 | Are its star terms right? | a **gold-LSP** set: nested-sampling references with the LSP in the likelihood (7 dimensions instead of 4), ~60 stars across the epoch × S/N cells, and production's route scored against them | 60 | references: to measure (a 4-D run took 38–118 min in v2's medians; 7-D perhaps 2–3×, so a bright star's two runs may exceed 8 h); **a 2-star pilot first** |
+| H4 | What does a star cost, batched? | the route on batches of 256–4 096 stars on one A100 | — | an hour; sets every number below |
+
+H4 comes first: it is cheap and every other budget depends on it. H1 and H2 reuse what exists (the validation shards,
+the injection mocks); H3 is the only new reference set. If H1 fails (miscalibrated head), the importance sampling still
+corrects the terms as long as k̂ stays good, so the decisive check is the terms after IS (H1's second half, H3).
+
+## 3. The rehearsal v1: as close to production as we can make it
+
+The v0 rehearsal (study 66, A49, A59) tested the hand-off from stars to the law with the grid, template-drawn light
+curves, the instrument given and 400 stars uniform in log L. v1 changes everything that differs from production:
+
+| aspect | v0 | v1 (proposed) |
+|---|---|---|
+| per-star method | grid | **production's route**: study 62's head, IS, k̂, T where flagged |
+| star truths | the template itself | **richer than the fitted model**: model N's spectra (study 72's fits, re-centred on each star's ν_max from the law), a share with P's ℓ = 0, 1, 2 comb |
+| LSPs | the model's prior | **a mixture**: OGLE's ratios (study 78's donors) for most, the prior's strong tail for some, so the captures are both realistic and present |
+| sampling | DR4's epochs, uniform in log L | **DR4's sky**: the epoch distribution over the sky (study 79), stratified sparse/typical/rich, rich oversampled, weighted back |
+| S/N mix | one setting | **DR3's measured mix** (study 71) |
+| instrument | given | **fitted** from quiet stars (the audit's D6 path), so its errors propagate |
+| files | simulated arrays | **DR4-like files** through the D2 path (the audit's study 81 tables) |
+| population fit | exact cells | exact cells **with the contamination component** (test (c)) |
+| flags | none | the LSP-capture flag in the per-star rows (threshold from study 78) |
+
+What it answers: **does the law come back** (the four exponents within their errors, the mass population not inflated)
+when every simplification of v0 is removed; **which pitfalls** show up (captures, aliases, the head's failures, the
+instrument's errors) and whether the diagnostics catch them.
+
+**Size and cost.** v0 had 400 stars. v1 needs enough rich-epoch stars to see the Δν anchors and enough LSP captures to
+test the contamination term: ~1 000 stars. At study 59's unbatched cost (≈ 150 A100-s a star) that is ≈ 40 A100-hours;
+at a batched ≲ 1 s, minutes. **Staged:** (1) a 50-star pilot through the whole chain (≈ 2 A100-h), checked by hand; (2)
+the 1 000 stars only once the pilot's outputs are read. The population fit: ≈ 8 laptop-hours for 400 stars with the
+contamination term today (A63), so 1 000 stars needs the vectorized fit or an overnight CPU job.
+
+**Order.** H4 (cost) → the pilot of H1 → rehearsal pilot → H1, H2 in full → rehearsal v1 → H3 in parallel. The model
+decisions it needs: G3 (study 77, tonight), G4 (study 78's flag threshold, tomorrow), G5 (settled).
+
+## 4. When DR4 is in: learn from it before running the pipeline at it
+
+Principle: **no run on DR4 bigger than the last one we understood, each stage sized from the previous stage's measured
+cost, and a written go/no-go before the next.** Nothing below needs the full per-star stage.
+
+| stage | what | compute | go / no-go |
+|---|---|---|---|
+| D0. Ingest and validate | the epoch photometry for the 3.9 M candidates: formats, the assumptions register (`design/dr4_assumptions.md`), counts, epochs per star, flags | CPU, no GPU; I/O bound | every register row checked; the epoch distribution against study 79's prediction |
+| D1. The data's own statistics | per star: the variance excess over the stated errors, the number of epochs, a Lomb–Scargle peak; by magnitude and sky: the noise model against the simulator's (`instrument_fit` on DR4's quiet stars) | CPU, ~minutes a 10⁵ stars | the instrument fitted; the S/N mix against DR3's; the share of large-amplitude stars |
+| D2. A stratified pilot of 2 000 stars | the per-star route on 2 000 T1 stars in cells of G epochs (< 55, 55–94, ≥ 95) × study 55's five S/N strata, 125 a cell and 150 for the rich (study 83's `pilot-select`, `--epoch-strata`/`--cell-counts`, `tasks/dr4_campaign.py`; 301921f); posterior predictive checks on each | ≈ 2 000 × the batched cost (H4); ≈ 85 A100-h unbatched, so H4 first | the checks' failure rate against the rehearsal's; k̂ and flag rates against the simulations; a list of surprises |
+| D3. The anchors | the rich-epoch, low-ν_max stars (the 45° ridge): their Δν read star by star | ~10⁴ stars | whether Gaia's Δν anchors exist in the data as A62 predicts |
+| D4. A population pilot | the law from ~10⁴ stars (D2's route), with the contamination term | the population fit at 10⁴ stars: needs the vectorized fit | the law's exponents against Kepler's; the residuals by stratum |
+| D5. Scale | only once D2–D4 are understood, sized from their measured costs | from H4 | a written budget, Alexandre's go |
+
+D0 and D1 can start on day one with no GPU at all and say most of what can go wrong with the data. D2 is the first GPU
+use, 2 000 stars. Each stage writes a notebook chapter before the next is planned.
+
+## 5. The design and computation tasks this adds
+
+| task | kind | blocks | proposed owner |
+|---|---|---|---|
+| gold-v2's arms: cancel or keep (§1) | decision | GPU budget | Alexandre |
+| H4: the route's batched cost per star | compute (≈ 1 A100-h) | every budget | template session builds, Alexandre submits |
+| H1, H2: the head's calibration (pilot, then full) | code + compute | rehearsal v1, D2 | template session |
+| H3: gold-LSP references (pilot of 2, then ~60) | code (the LSP in gold_reference) + compute | trust in production's terms | template session |
+| The rehearsal v1's truths: N/P spectra re-centred on the law, LSP mixture | design + code | rehearsal v1 | template session |
+| The rehearsal v1's chain: head route, fitted instrument, DR4-like files, contamination, flag | code | rehearsal v1 | audit session (WP8) |
+| The population fit vectorized / on GPU | design + code | rehearsal v1 at 1 000 stars, D4 | to agree |
+| The production route below 1 A100-s a star (batching; draws per star; S1 vs NPE-IS) | design + code | D5 | to agree |
+| D0–D1 scripts: ingest checks, the data's statistics, the instrument on DR4's quiet stars | code (CPU) | the first day | audit session (D2, D6 paths) |
+
+## 6. Resource rules for this period
+
+- Every GPU run starts with a pilot (a few stars, ≤ a few A100-hours) whose outputs are read before the full run is
+  planned; the full run is sized from the pilot's measured cost, not from estimates.
+- No run is submitted whose question production does not need (§1).
+- Small CPU stages in `genx`; GPU tasks with 1 CPU (CLAUDE.md).
+- A running total of GPU-hours per day against the 16-GPU limit (≈ 380 a day), kept in PLAN's Status.

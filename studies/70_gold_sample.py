@@ -4,7 +4,7 @@ Study 70: the gold sample, simulated T1 stars with nested-sampling references, a
 
 **v2 (2026-11-28): stratified by the number of epochs.** A62 showed that the sampling decides what a star can tell
 (the alias forest, the anchors, the template's bias), more than its S/N; v1's selection, by S/N alone with the sky
-positions of T1's mix, put about 6 of its 128 stars on the rich sampling. v2's cells are (number of G epochs, S/N): three
+positions of T1's mix, put 14 of its 128 stars on the rich sampling (lab notebook A54, figure bd04). v2's cells are (number of G epochs, S/N): three
 epoch strata, sparse (< 55 G epochs), typical (55–94) and rich (≥ 95), the pool's 893, 2415 and 306 stars in T1's domain,
 each split into v1's five S/N strata; 8 stars a cell for sparse and typical, 10 for rich (oversampled): 130 stars,
 weighted back to T1's mix afterwards. The pool is v1's (seed 55, 6000 validation draws of the small epoch library's
@@ -134,10 +134,32 @@ def gold_start(counts=COUNTS) -> list[int]:
     return [int(sum(c[:k])) for k in range(len(c))]
 
 
-def old_to_gold(star: int, counts=COUNTS) -> int:
-    """Studies 55 and 59's star number (12 a stratum) to its gold index (the first 12 of each gold stratum)."""
+def old_to_gold(star: int, counts=COUNTS) -> int | None:
+    """Studies 55 and 59's star number (12 a stratum) to its gold index: v1's (the first 12 of each S/N stratum), then,
+    for v2, the v2 star with the same pool identity (``selection_index``), or None if v2 did not pick it."""
     k, j = divmod(int(star), OLD_PER_STRATUM)
-    return gold_start(counts)[k] + j
+    v1 = gold_start(counts)[k] + j
+    return v2_index_of(v1, counts)
+
+
+def _cells():
+    snr_edges = [float(x) for x in STRATA.split(",")]
+    return snr_edges, [float(x) for x in EPOCHS.split(",")], [int(x) for x in CELL_COUNTS.split(",")]
+
+
+def v2_pool() -> list[int]:
+    """The pool index of each of v2's stars."""
+    from gaia_asteroseismology.tasks.grid_refinement import selection_index
+    snr_edges, ep_edges, cells = _cells()
+    return [selection_index(i, snr_edges, cells, epoch_edges=ep_edges)[0] for i in range(sum(cells))]
+
+
+def v2_index_of(v1: int, counts=COUNTS) -> int | None:
+    """v1's gold star ``v1`` as a v2 index (same pool star), or None."""
+    from gaia_asteroseismology.tasks.grid_refinement import selection_index
+    q = selection_index(v1, [float(x) for x in STRATA.split(",")], [int(x) for x in counts.split(",")])[0]
+    pool = v2_pool()
+    return pool.index(q) if q in pool else None
 
 
 def arm_family(arm: str) -> str:
@@ -173,6 +195,26 @@ def load_gold(gold_dir):
 
 
 def gold_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRATA):
+    """v2: each gold star's (ℓ, τ) from its pool star, and the cells' shares: T1's S/N mix (study 71) if computed, else
+    the pool's, times each S/N stratum's split over the epoch strata in the pool (A54, "v2")."""
+    from gaia_asteroseismology.amortized.domain import observables
+    from gaia_asteroseismology.tasks.grid_refinement import selection_pool
+    snr_edges, ep_edges, cells = _cells()
+    tokens, _, snr, ok, g = selection_pool(n_draw, seed)
+    obs = observables(tokens)
+    pool = v2_pool()
+    props = [{"ell": float(np.log10(obs["L"][pool[int(r["star"])]])),
+              "tau": float(np.log10(obs["Teff"][pool[int(r["star"])]]))} for r in rows]
+    n_snr, n_ep = len(snr_edges) - 1, len(ep_edges) - 1
+    count = np.array([[np.sum(ok & (g >= ep_edges[e]) & (g < ep_edges[e + 1]) & (snr >= snr_edges[k])
+                              & (snr < snr_edges[k + 1])) for k in range(n_snr)] for e in range(n_ep)], float)
+    snr_share = t1_shares()
+    snr_share = count.sum(axis=0) / count.sum() if snr_share is None else np.asarray(snr_share, float)
+    shares = (count / count.sum(axis=0, keepdims=True)) * snr_share[None, :]
+    return props, shares.ravel() / shares.sum()             # e-major, as the cells
+
+
+def gold_properties_v1(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRATA):
     """Each gold star's (ℓ, τ) and the strata's shares under the training prior, by redoing the selection's draws
     (``grid_refinement.select_stratified``: stratum and position from the gold rows)."""
     from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
@@ -289,7 +331,7 @@ def flag_table(deltas, ses, se_gold, khats, strata, n_strata: int) -> dict:
 
 
 def analysis(arms_dir, gold_dir, old_arms_dir=None, old_ref_dir=None, f_bar=None, props=None, shares=None,
-             n_stars: float = 1e6) -> dict:
+             n_stars: float = 1e6, old_map=None) -> dict:
     """Everything the run decides (module docstring), as one dict:
 
     * ``gold``: the reference's own checks (runs' agreement, convergence, ESS);
@@ -297,14 +339,17 @@ def analysis(arms_dir, gold_dir, old_arms_dir=None, old_ref_dir=None, f_bar=None
       (how much of studies 55 and 59's measured errors was the reference's);
     * ``rescored``: studies 55 and 59's arms on their 60 stars, against the grid references and against the gold ones;
     * ``arms``: every arm of this run on all 128 stars against the gold references, with the routed estimator;
-    * ``flags``: S1's k̂ against its failures."""
+    * ``flags``: S1's k̂ against its failures.
+
+    ``old_map``: studies 55 and 59's star number to its gold index, or None where gold has no such star (default
+    ``old_to_gold``, by identity in the pool)."""
+    old_to_gold_ = old_map or old_to_gold
     import json
     from pathlib import Path
     gold_terms, gold_se, gold_rows = load_gold(gold_dir)
     if props is None:
-        props, prior_shares = gold_properties(gold_rows)
-        shares = t1_shares() if shares is None else shares
-        shares = prior_shares if shares is None else shares
+        props, cell_shares = gold_properties(gold_rows)
+        shares = cell_shares if shares is None else shares
     strata_gold = np.array([r["stratum"] for r in gold_rows])
     offsets = np.asarray(gold_rows[0]["offsets"], float)
     out = {"shares": np.asarray(shares, float).tolist()}
@@ -342,7 +387,11 @@ def analysis(arms_dir, gold_dir, old_arms_dir=None, old_ref_dir=None, f_bar=None
     if old_ref_dir is not None and Path(old_ref_dir).exists():
         rows_ref = json.loads((Path(old_ref_dir) / "summary.json").read_text())
         z_ref = dict(np.load(Path(old_ref_dir) / "grids.npz"))
-        gi = [old_to_gold(r["star"]) for r in rows_ref]
+        z_ref = {f"{n}/{k.split('/', 1)[1]}": v for n, (i, r) in enumerate(
+            (i, r) for i, r in enumerate(rows_ref) if old_to_gold_(r["star"]) is not None)
+            for k, v in z_ref.items() if k.split("/", 1)[0] == str(i)}             # v2 keeps only some of the 60
+        rows_ref = [r for r in rows_ref if old_to_gold_(r["star"]) is not None]
+        gi = [old_to_gold_(r["star"]) for r in rows_ref]
         strata_old = strata_gold[gi]
         props_old = [props[g] for g in gi]
         se0 = [gold_se[g] for g in gi]
@@ -369,14 +418,18 @@ def analysis(arms_dir, gold_dir, old_arms_dir=None, old_ref_dir=None, f_bar=None
         if old_arms_dir is not None and Path(old_arms_dir).exists():
             rows_a = json.loads((Path(old_arms_dir) / "summary.json").read_text())
             z_a = dict(np.load(Path(old_arms_dir) / "grids.npz"))
+            keep = [i for i, r in enumerate(rows_a) if old_to_gold_(r["star"]) is not None]
+            z_a = {f"{keep.index(int(k.split('/', 1)[0]))}/{k.split('/', 1)[1]}": v for k, v in z_a.items()
+                   if k.split("/", 1)[0].isdigit() and int(k.split("/", 1)[0]) in keep}
+            rows_a = [rows_a[i] for i in keep]
             by_star = {int(r["star"]): r_i for r_i, r in enumerate(rows_ref)}
-            ga = [old_to_gold(r["star"]) for r in rows_a]
+            ga = [old_to_gold_(r["star"]) for r in rows_a]
             st_a, pr_a, se_a0 = strata_gold[ga], [props[g] for g in ga], [gold_se[g] for g in ga]
             for arm in arms_of(rows_a[0]):
-                dg, se = arm_deltas(z_a, rows_a, arm, gold_terms, lambda r: old_to_gold(r["star"]))
+                dg, se = arm_deltas(z_a, rows_a, arm, gold_terms, lambda r: old_to_gold_(r["star"]))
                 dr, _ = arm_deltas(z_a, rows_a, arm, {g: ref_terms[by_star[int(r["star"])]]
                                                       for r, g in zip(rows_a, ga, strict=True)},
-                                   lambda r: old_to_gold(r["star"]))
+                                   lambda r: old_to_gold_(r["star"]))
                 old[arm] = {"gold": score(dg, se, se_a0, offsets, st_a, pr_a, shares, f_bar, True, n_stars),
                             "grid_reference": score(dr, se, [np.zeros_like(x) for x in dr], offsets, st_a, pr_a,
                                                     shares, f_bar, True, n_stars)}
@@ -541,5 +594,123 @@ def main():
     print(json.dumps({k: res[k] for k in ("gold", "shares")}, indent=1))
 
 
+def design(write_numbers: bool = True) -> dict:
+    """bd04: gold-v2's selection (lab notebook A54, "v2: stratified by the number of epochs"): the pool's T1 stars in
+    (number of G epochs, S/N), the fifteen cells, v1's and v2's stars; the share of each epoch stratum in the pool, in v1
+    and in v2; numbers gdv…: the pool and the picks per cell."""
+    import sys
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+
+    from gaia_asteroseismology.tasks.grid_refinement import selection_index, selection_pool
+    snr_edges = [float(x) for x in STRATA.split(",")]
+    ep_edges = [float(x) for x in EPOCHS.split(",")]
+    v1_counts = [int(x) for x in COUNTS.split(",")]
+    v2_counts = [int(x) for x in CELL_COUNTS.split(",")]
+    _, _, snr, ok, g = selection_pool(6000, 55)
+    v1 = np.array([selection_index(i, snr_edges, v1_counts)[0] for i in range(sum(v1_counts))])
+    v2 = np.array([selection_index(i, snr_edges, v2_counts, epoch_edges=ep_edges)[0] for i in range(sum(v2_counts))])
+    e_of = np.digitize(g, ep_edges[1:-1])                        # 0 sparse, 1 typical, 2 rich
+    s_of = np.digitize(snr, snr_edges[1:-1])
+    epoch_names, snr_names = ("Sparse", "Typical", "Rich"), ("Faint", "Low", "Mid", "High", "Bright")
+    shares = {"pool": [np.mean(e_of[ok] == e) for e in range(3)], "v1": [np.mean(e_of[v1] == e) for e in range(3)],
+              "v2": [np.mean(e_of[v2] == e) for e in range(3)]}
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 13}
+    with plt.rc_context(big):
+        fig, (a0, a1) = plt.subplots(1, 2, figsize=(12, 5), gridspec_kw={"width_ratios": [2.2, 1]})
+        a0.scatter(g[ok], snr[ok], s=4, color="0.8", lw=0, rasterized=True, label="pool (T1's domain)")
+        a0.scatter(g[v1], snr[v1], s=40, facecolor="none", edgecolor="tab:orange", lw=1.3, label="v1 (by S/N)")
+        a0.scatter(g[v2], snr[v2], s=14, color="tab:blue", label="v2 (by epochs and S/N)")
+        for x in ep_edges[1:-1]:
+            a0.axvline(x, color="k", lw=1.2)
+        for y in snr_edges[1:-1]:
+            a0.axhline(y, color="k", lw=0.8, ls=":")
+        for e, name in enumerate(("sparse", "typical", "rich")):
+            lo, hi = max(ep_edges[e], g[ok].min()), min(ep_edges[e + 1], g[ok].max())
+            a0.text((lo + hi) / 2, 60, name, ha="center", fontsize=15)
+        a0.set(xlabel="number of G epochs", ylabel="S/N", yscale="log", ylim=(0.01, 100))
+        a0.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, frameon=False, markerscale=1.5,
+                  columnspacing=1.0, handletextpad=0.3)
+        x = np.arange(3)
+        for k, (key, col, lab) in enumerate((("pool", "0.6", "pool"), ("v1", "tab:orange", "v1"),
+                                             ("v2", "tab:blue", "v2"))):
+            a1.bar(x + (k - 1) * 0.27, 100 * np.array(shares[key]), width=0.27, color=col, label=lab)
+        a1.set(xticks=x, xticklabels=["sparse", "typical", "rich"], ylabel="share of stars [%]")
+        a1.legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bd04_gold_v2_design.pdf", bbox_inches="tight")
+        plt.close(fig)
+    out = {"gdvPool": str(int(ok.sum())), "gdvVOne": str(v1.size), "gdvVTwo": str(v2.size)}
+    for e, en in enumerate(epoch_names):
+        out[f"gdv{en}Pool"] = str(int(np.sum(ok & (e_of == e))))
+        out[f"gdv{en}VOne"] = str(int(np.sum(e_of[v1] == e)))
+        out[f"gdv{en}VTwo"] = str(int(np.sum(e_of[v2] == e)))
+        out[f"gdv{en}Share"] = f"{100 * shares['pool'][e]:.0f}"
+        out[f"gdv{en}ShareVOne"] = f"{100 * shares['v1'][e]:.0f}"
+        out[f"gdv{en}ShareVTwo"] = f"{100 * shares['v2'][e]:.0f}"
+        for k, sn in enumerate(snr_names):
+            out[f"gdv{en}{sn}Pool"] = str(int(np.sum(ok & (e_of == e) & (s_of == k))))
+            out[f"gdv{en}{sn}Pick"] = str(int(np.sum((e_of[v2] == e) & (s_of[v2] == k))))
+    out["gdvShared"] = str(len(set(v1.tolist()) & set(v2.tolist())))
+    if write_numbers:
+        support.replace_numbers("gdv", out)
+    print(out)
+    return out
+
+
+def kept_references(write_numbers: bool = True) -> dict:
+    """gold-v2's references kept when the run was cancelled (2026-11-28; A54, "What was kept"): the finished stars in
+    ``data/runs/gold-v2/reference``, their v2 cells (from their index: a copied star's meta keeps v1's stratum), the two
+    runs' agreement (pulls centred per star, since a constant per star cancels in the scoring) and the runs' cost."""
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    return _kept(support, json, write_numbers)
+
+
+def _kept(support, json, write_numbers: bool = True) -> dict:
+    counts = [int(x) for x in CELL_COUNTS.split(",")]
+    starts = np.cumsum([0] + counts)
+    folder = support.DATA / "runs" / NAME / "reference"
+    rows = []
+    for f in sorted(folder.glob("star_[0-9][0-9][0-9].npz")):
+        with np.load(f) as z:
+            meta = json.loads(str(z["meta"]))
+            runs = np.asarray(z["terms_runs"], float)
+            sd = np.array([np.asarray(z[f"run{k}/terms_sd"], float) for k in range(len(runs))])
+        i = int(meta["index"])
+        pull = (runs[0] - runs[1]) / np.sqrt(sd[0] ** 2 + sd[1] ** 2)
+        pull -= pull.mean()
+        rows.append({"cell": int(np.searchsorted(starts, i, side="right") - 1), "copied": bool(meta.get("copied_from")),
+                     "pull_sd": float(np.std(pull)), "pull_max": float(np.max(np.abs(pull))),
+                     "minutes": float(np.mean([p.get("seconds", np.nan) for p in meta["runs"]])) / 60})
+    cell = np.array([r["cell"] for r in rows])
+    ep = cell // 5
+    new = np.array([not r["copied"] for r in rows])
+    minutes = np.array([r["minutes"] for r in rows])
+    out = {"gdkStars": str(len(rows)), "gdkCopied": str(int((~new).sum())), "gdkNew": str(int(new.sum())),
+           "gdkPullSd": f"{np.median([r['pull_sd'] for r in rows]):.2f}",
+           "gdkPullSdHigh": f"{np.percentile([r['pull_sd'] for r in rows], 90):.2f}",
+           "gdkOverFour": str(sum(r["pull_max"] > 4 for r in rows))}
+    for e, name in enumerate(("Sparse", "Typical", "Rich")):
+        out[f"gdk{name}"] = str(int(np.sum(ep == e)))
+        m = minutes[new & (ep == e)]
+        out[f"gdk{name}Minutes"] = f"{np.median(m):.0f}" if m.size else "--"
+    if write_numbers:
+        support.replace_numbers("gdk", out)
+    print(out)
+    return out
+
+
+if __name__ == "__main__" and "--kept" in __import__("sys").argv:
+    kept_references()
 if __name__ == "__main__" and "--analyse" in __import__("sys").argv:
     main()
+if __name__ == "__main__" and "--design" in __import__("sys").argv:
+    design()
