@@ -83,6 +83,52 @@ H4 comes first: it is cheap and every other budget depends on it. H1 and H2 reus
 the injection mocks); H3 is the only new reference set. If H1 fails (miscalibrated head), the importance sampling still
 corrects the terms as long as k̂ stays good, so the decisive check is the terms after IS (H1's second half, H3).
 
+## 2b. Routing by regime, and what each route stores (Alexandre, 2026-11-28)
+
+**The principle (accepted).** The per-star stage holds the likelihood (the template, the LSP, the instrument and
+jitter) and must be right once: changing it reruns every star. The population stage (the law, its priors) should stay
+nimble, with several population models ready for DR4 and tried on the same per-star output. Two things decide whether
+that holds: which route each star takes, and whether that route's output can be reused for a population model it was
+not run for.
+
+**The routes, by regime (proposed; thresholds from gold-v3).**
+
+| regime | route | why | cost |
+|---|---|---|---|
+| rich epochs and high S/N | the grid's likelihood (`star_stage`, exact cells) or nested sampling (blackjax, as the gold references) | the posterior is sharp and multimodal (the alias forest); only an exhaustive method is shown to get it right | expensive per star, but a small share of stars (the rich are 8 % of the pool) |
+| the low-information bulk | the flow head (study 62) proposing, importance sampling against the exact likelihood (S1, `production-is`) | brings the bulk's information into the law at a reasonable cost (target ≲ 1 A100-s a star) | cheap |
+| bulk stars where S1 fails (high k̂) | the guided flow or the corrector T (A53) | IS weights too heavy-tailed to trust | moderate, on a subset |
+
+**What each route stores, and whether it serves any population model.**
+
+| route | stored | reusable for a new population model? |
+|---|---|---|
+| grid | cells covering the interim posterior | **yes**: the population fit integrates any density over the cells (`exponent_fit`'s exact cells) |
+| nested sampling | dead points and posterior weights | **yes**, if run under a broad interim prior, not a population-tied one (gold-reference's prior mixes the population densities: fine for the gold sample, not for production) |
+| S1: unguided head + IS | draws, log L, log q, π under the interim prior | **yes**, by reweighting, while the effective draws under the new density suffice (ESS_Λ; Essick & Farr 2022); else rerun IS with a population-tilted proposal, cheap with the amortized head |
+| guided flow, T | draws shaped by one population | **no**: rerun for each population model |
+
+So a new population model costs its fit plus a rerun of the flagged bulk subset only, provided the population-specific
+routes stay confined to the stars that need them.
+
+**Deciding the thresholds.** gold-v3's fifteen cells (G epochs × S/N, with and without an LSP) are scored for every route
+against the nested-sampling references: where S1 matches them, where the guided flow or T is needed, and where only the
+grid or nested sampling is right. The routing thresholds (number of epochs, S/N, k̂) come from that scoring, together
+with each route's measured cost (H4). Until then, the regimes above are the expectation, not a decision.
+
+**What this requires.**
+- **The population fit takes mixed inputs**: cells (grid stars), weighted draws (S1 and nested-sampling stars) and
+  population-specific terms (the flagged subset). `exponent_fit` takes cells and Gaussian mixtures today, not weighted
+  draws: either a Monte Carlo sum over each star's draws, or the draws compressed to a Gaussian mixture
+  (`importance_terms.fit_gaussian_mixture`).
+- **Each route stores its reusable form**: `production-is` stores the draws and their log L, log q and π, not only the
+  terms on fixed densities; production's nested sampling runs under the interim prior.
+- **The population fit fast enough for a menu of models** on 10⁴–10⁵ stars (the contamination fit took 7.8 laptop hours
+  for 398 stars, A63): the vectorized fit (§5).
+- **Several population models ready and tested** on the rehearsal's stored likelihoods: the baseline law; with the
+  contamination component, its share fitted; with and without the mass prior; the Δν relation out of the law (option A);
+  a metallicity variant.
+
 ## 3. The rehearsal v1: as close to production as we can make it
 
 The v0 rehearsal (study 66, A49, A59) tested the hand-off from stars to the law with the grid, template-drawn light
@@ -141,6 +187,10 @@ use, 2 000 stars. Each stage writes a notebook chapter before the next is planne
 | The rehearsal v1's truths: N/P spectra re-centred on the law, LSP mixture | design + code | rehearsal v1 | template session |
 | The rehearsal v1's chain: head route, fitted instrument, DR4-like files, contamination, flag | code | rehearsal v1 | audit session (WP8) |
 | The population fit vectorized / on GPU | design + code | rehearsal v1 at 1 000 stars, D4 | to agree |
+| Routing thresholds by regime (§2b): every route scored on gold-v3's cells | analysis | the production route | template session |
+| The population fit on weighted draws, and mixed inputs (§2b) | code (`exponent_fit`) | S1 stars in the law | to agree |
+| `production-is` storing draws, log L, log q, π (§2b) | code | reusing S1 for new population models | template session |
+| The population models for DR4, each tested on the rehearsal's likelihoods (§2b; contamination: WP6, WP13) | code + laptop fits | D4, the paper | to agree (WP6, WP13: audit builds) |
 | The production route below 1 A100-s a star (batching; draws per star; S1 vs NPE-IS) | design + code | D5 | to agree |
 | D0–D1 scripts: ingest checks, the data's statistics, the instrument on DR4's quiet stars | code (CPU) | the first day | audit session (D2, D6 paths) |
 
