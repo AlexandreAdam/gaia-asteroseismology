@@ -7,7 +7,13 @@ lab notebook A49; PLAN T1.14f).
   jitter ``jitter``) through the simulator (``validation.self_challenge``). Writes ``lightcurves.h5`` (the clean
   light-curve file the per-star stage reads), ``truth.npz`` (per star: source_id, the true m, l, τ, [Fe/H] and
   (log νmax, log Δν), the measured l̂, τ̂, m̂ (NaN: no anchor), [Fe/H]^, and the LSP's rms, 0 for none), ``instrument.npz``
-  (the planted instrument as the per-star stage takes it) and ``survey.json`` (the population's true θ).
+  (the planted instrument as the per-star stage takes it) and ``survey.json`` (the population's true θ). With ``--t1``
+  (audit B3c) the survey is T1's: the population's ``t1_list`` and ``large_amplitudes`` (the December list's luminosity
+  function over 2.2–4.0, each star's G and parallax quality from a list star of its luminosity, its own (ℓ̂, τ̂, φ̂)
+  errors, T1's share of large-amplitude stars, their amplitude ∝ νmax^b, b = ``large_amplitude_slope``), and only the
+  stars passing T1's cut on measured values (``amortized.domain.T1``: log L̂, T̂_eff, G, G rows, and ŝ_G from the rows,
+  ``t1_cut``) are written; ``truth.npz`` adds each star's covariance ``R_obs``, G, parallax S/N, ŝ_G and rows, and
+  ``survey.json`` the cut's counts. ``population-fit`` then reads ``R_obs`` and, with ``--domain t1``, the cut.
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
   stage's merged file S (each star's cells as a mixture) with T's measurements, and the same fit on the true
   (log νmax, log Δν) beside it; writes ``fit.json``: both fits, the truth, each parameter's pull, and per star the stage's
@@ -43,17 +49,44 @@ import numpy as np
 from .registry import task
 
 
-def survey_population(lsp_fraction: float = 0.4):
+def survey_population(lsp_fraction: float = 0.4, t1: bool = False, large_amplitude_slope: float = -0.71):
     from ..population_inference.population_model import default_population
     return default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=True,
-                              lsp_fraction=lsp_fraction)
+                              lsp_fraction=lsp_fraction, t1_list=t1, large_amplitudes=t1,
+                              large_amplitude_slope=large_amplitude_slope)
+
+
+def t1_cut(lcf, jitter: float, domain) -> dict:
+    """Each star's measured quantities and T1's cut on them (module docstring): log L̂, T̂_eff, G, the number of G rows
+    and ŝ_G (``dr4_campaign.excess_scale``, the pilot's, with the planted jitter); ``keep`` and the counts of each reason
+    (a star counted under its first failed cut)."""
+    from .dr4_campaign import excess_scale
+    n = len(lcf.sources)
+    out = {k: np.zeros(n) for k in ("L", "Teff", "G", "n_g", "scale")}
+    for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
+        g = lc.in_band("G")
+        out["L"][j], out["Teff"][j], out["G"][j], out["n_g"][j] = np.log10(src.L), src.Teff, src.G, len(g)
+        if len(g):
+            r = g.to("relative_flux")
+            out["scale"][j] = excess_scale(r.value, r.error, jitter)[0]
+        else:
+            out["scale"][j] = np.nan
+    cuts = (("luminosity", (out["L"] >= domain.log_l[0]) & (out["L"] <= domain.log_l[1])),
+            ("teff", (out["Teff"] >= domain.teff[0]) & (out["Teff"] <= domain.teff[1])),
+            ("g", (out["G"] >= domain.g[0]) & (out["G"] <= domain.g[1])),
+            ("rows", out["n_g"] >= domain.min_rows), ("scale", out["scale"] <= domain.max_scale))
+    keep, reasons = np.ones(n, bool), {}
+    for name, ok in cuts:
+        reasons[name] = int(np.sum(keep & ~ok))
+        keep &= ok
+    return {**out, "keep": keep, "reasons": reasons}
 
 
 @task("rehearsal-survey")
 def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e-3, lsp_fraction: float = 0.4,
-                     n_positions: int = 2000):
+                     n_positions: int = 2000, t1: bool = False, large_amplitude_slope: float = -0.71):
     """The survey of the module docstring."""
-    from ..observations.hdf5_files import read_lightcurves, write_clean
+    from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
     from ..simulation.epoch_library import build_epoch_library
@@ -63,36 +96,55 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
         draw_challenge,
         write_challenge_lightcurves,
     )
-    pop = survey_population(lsp_fraction)
+    pop = survey_population(lsp_fraction, t1, large_amplitude_slope)
     library = build_epoch_library(n_positions, np.random.default_rng(seed), split_seed=2026)
     config = ChallengeConfig.calibrated(n_stars=n_stars, population=pop, epoch_library=library, bands=(0,),
                                         error_jitter=jitter)
     ch = draw_challenge(config, np.random.default_rng(seed + 1))
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
+    selection = None
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:            # node-local, not ceph
         lcf = read_lightcurves(write_challenge_lightcurves(ch, Path(tmp) / "exchange.h5"))
+        if t1:                                      # T1's cut on the measured values (audit B3c)
+            from ..amortized.domain import T1
+            selection = t1_cut(lcf, jitter, T1)
+            write_clean(Path(tmp) / "all.h5", lcf, producer="rehearsal-survey")
+            lcf = gather_stars([(Path(tmp) / "all.h5", np.flatnonzero(selection["keep"]))])
         write_clean(out / "lightcurves.h5", lcf, producer="rehearsal-survey")
     t, src = ch.truth, ch.sources
     by = {int(s): i for i, s in enumerate(src["source_id"])}
     row = np.array([by[int(s)] for s in t["source_id"]])
+    sel = np.ones(len(row), bool) if selection is None else selection["keep"][row]
     anchor = np.asarray(t["mass_anchor"], float)
-    np.savez(out / "truth.npz", source_id=np.asarray(t["source_id"], np.int64),
-             m=np.asarray(t["log_mass"], float), l=np.asarray(t["log_luminosity"], float),
-             tau=np.asarray(t["log_teff"], float), feh=np.asarray(t["feh"], float),
-             logy=np.stack([np.log10(np.asarray(t["numax"], float)), np.log10(np.asarray(t["dnu"], float))], -1),
-             L_obs=np.log10(np.asarray(src["L"], float)[row]),
-             T_obs=np.log10(np.asarray(src["Teff"], float)[row]) - LOG_TEFF_SUN,
-             M_obs=np.where(np.isfinite(anchor), np.log10(anchor), np.nan), F_obs=np.asarray(t["feh_obs"], float),
-             F_err=np.full(len(row), pop.feh_error),
-             lsp_sigma=np.nan_to_num(np.asarray(t.get("lsp_sigma", np.zeros(len(row))), float)))
+    columns = dict(source_id=np.asarray(t["source_id"], np.int64),
+                   m=np.asarray(t["log_mass"], float), l=np.asarray(t["log_luminosity"], float),
+                   tau=np.asarray(t["log_teff"], float), feh=np.asarray(t["feh"], float),
+                   logy=np.stack([np.log10(np.asarray(t["numax"], float)), np.log10(np.asarray(t["dnu"], float))], -1),
+                   L_obs=np.log10(np.asarray(src["L"], float)[row]),
+                   T_obs=np.log10(np.asarray(src["Teff"], float)[row]) - LOG_TEFF_SUN,
+                   M_obs=np.where(np.isfinite(anchor), np.log10(anchor), np.nan), F_obs=np.asarray(t["feh_obs"], float),
+                   F_err=np.full(len(row), pop.feh_error),
+                   lsp_sigma=np.nan_to_num(np.asarray(t.get("lsp_sigma", np.zeros(len(row))), float)))
+    if t1:                                          # each star's own covariance, its G, its measured scale
+        R = np.zeros((len(row), 3, 3))
+        R[:, 0, 0], R[:, 1, 1], R[:, 2, 2] = (np.asarray(t[k], float) for k in ("R_ll", "R_tt", "R_ff"))
+        R[:, 0, 1] = R[:, 1, 0] = np.asarray(t["R_lt"], float)
+        columns.update(R_obs=R, G=np.asarray(src["G"], float)[row], parallax_snr=np.asarray(t["parallax_snr"], float),
+                       large_amplitude=np.asarray(t["large_amplitude"], bool),
+                       scale=selection["scale"][row], n_g=selection["n_g"][row])
+    np.savez(out / "truth.npz", **{k: v[sel] for k, v in columns.items()})
     InstrumentFit(np.array([7.5, 13.5]), np.array([-np.inf, np.inf]), np.array([[jitter]]), np.zeros((1, 1)),
                   np.array([[config.outlier_rate]]), np.array([[n_stars]]), np.zeros(NPIX), np.zeros(NPIX),
                   np.zeros(NPIX, np.int64)).to_npz(out / "instrument.npz")
     truth = ef.truth_theta(pop.hyper, population=pop)
-    (out / "survey.json").write_text(json.dumps({"truth": truth, "n_stars": n_stars, "jitter": jitter,
-                                                 "lsp_fraction": lsp_fraction, "seed": seed}, indent=1))
-    return {"stars": int(len(row)), "with_lsp": int(np.sum(np.nan_to_num(np.asarray(t.get("lsp_sigma", [0]), float)) > 0))}
+    summary = {"truth": truth, "n_stars": n_stars, "jitter": jitter, "lsp_fraction": lsp_fraction, "seed": seed,
+               "t1": t1, "kept": int(sel.sum())}
+    if t1:
+        summary.update(large_amplitude_slope=large_amplitude_slope, cut=selection["reasons"])
+    (out / "survey.json").write_text(json.dumps(summary, indent=1))
+    return {"stars": int(sel.sum()),
+            "with_lsp": int(np.sum(columns["lsp_sigma"][sel] > 0))}
 
 
 def _path(ctx, p: str) -> Path:
@@ -138,7 +190,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     else:
         rows = np.array([t_index[int(s)] for s in sid[use]], int)
         meas = {k: tr[k][rows] for k in ("L_obs", "T_obs", "M_obs", "F_obs", "F_err")}
-        meas["R_obs"] = None
+        meas["R_obs"] = tr["R_obs"][rows] if "R_obs" in tr else None     # T1's survey: each star's own (audit B3c)
     box = None
     if domain:                                     # T1's cut on (l̂, τ̂), and its probability in the fit (audit B3)
         from ..amortized.domain import DOMAINS

@@ -118,6 +118,30 @@ each); grey, T1's statistical error; purple, OGLE's OSARGs.}
 \label{fig:a65}
 \end{figure}
 
+\section{The rehearsal's survey as T1's}\label{sec:a65_survey}
+\emph{2026-11-29} (audit B3c). The rehearsal drew its stars uniform in the true luminosity, $G$ independent of it, one
+small error for all, and kept them all. Now \code{rehearsal-survey -{}-t1} draws them as T1's: the December list's
+luminosity function over 2.2--4.0, each star's $G$ and parallax S/N from a list star of its luminosity, its own errors
+(the thermometer's in kind; median $\sigma_\ell$ \selSurveySigmaL\,dex), T1's share of large-amplitude stars
+(Section~\ref{sec:a65_share}), light curves on DR4's sampling, and T1's cut on the measured values with $\hat s_G$ from the
+rows. Of \selSurveyDrawn{} stars drawn, \selSurveyKept{} pass: \selSurveyCutLum{} fail the luminosity cut,
+\selSurveyCutG{} the cut on $G$, \selSurveyCutScale{} the cut on $\hat s_G$; \selSurveyScattered\,\% of the kept have a
+true luminosity outside the box, and \selSurveyLarge\,\% are large-amplitude. The population fit on them, each star's true
+$(\log\numax,\log\Delta\nu)$ as its measurement (the fit's side alone, no per-star stage):
+\begin{center}\small
+\begin{tabular}{lcc}
+\toprule
+ & $a_g$ (truth 1) & $a_\rho$ (truth $\frac12$)\\
+\midrule
+with the selection term (\code{-{}-domain t1}) & $\selSurveyTermAg\pm\selSurveyTermAgErr$ & $\selSurveyTermArho\pm\selSurveyTermArhoErr$\\
+without & $\selSurveyNoneAg\pm\selSurveyNoneAgErr$ & $\selSurveyNoneArho\pm\selSurveyNoneArhoErr$\\
+\bottomrule
+\end{tabular}
+\end{center}
+With the term the law comes back; the cut on $\hat s_G$, applied and not modelled, is within the errors here, as
+Section~\ref{sec:a65_bias} expects at this size. The rehearsal v1 runs this survey through the per-star route once it
+exists (F5).
+
 \section{Discussion}\label{sec:a65_discussion}
 The cut on the measured luminosity and temperature is now exact in the fit. The cut on $\hat s_G$ is the harder one.
 It protects the likelihood: above it are the large-amplitude pulsators, whose light curves the template (a Gaussian
@@ -140,6 +164,9 @@ model holds to an rms of 0.2, a cut there removes about a fifth as many stars.
 \item \textbf{2026-11-28: the cut on $\hat s_G$ stays} (your call): it keeps the likelihood where the model is trusted. Its
   selection is to be modelled in the form above, $\alpha_1$ from T1's own stars, not dropped. Until then its effect is a
   systematic on $a_g$ of half to most of T1's statistical error.
+\item \textbf{2026-11-29: the rehearsal's survey is T1's} (\code{rehearsal-survey -{}-t1}, \code{population\_model.t1\_list},
+  \code{large\_amplitudes}, \code{t1\_list\_table}; audit B3c), and \code{population-fit} takes each star's covariance from
+  the truth.
 \item \textbf{The amplitude relation's slope}: the population model's $-0.71$ is shallower than OGLE's OSARGs ($-1.3$);
   the rehearsals' amplitudes, and the S/N mix built on them (study 71), rest on it.
 \end{itemize}

@@ -187,7 +187,8 @@ def test_the_thermometers_results_become_the_fits_measurements():
     np.testing.assert_allclose(m["T_obs"], np.array([3.6, 3.62]) - LOG_TEFF_SUN)
     np.testing.assert_allclose(m["R_obs"][0], cov[0])                         # a measured φ keeps its correlations
     assert m["R_obs"][1, 2, 0] == 0 and m["R_obs"][1, 2, 2] == ef.MISSING   # an unmeasured one informs nothing
-    np.testing.assert_allclose(m["R_obs"][1, :2, :2], cov[1, :2, :2]) and np.testing.assert_allclose(m["F_err"][0], 0.2)
+    np.testing.assert_allclose(m["R_obs"][1, :2, :2], cov[1, :2, :2])
+    np.testing.assert_allclose(m["F_err"][0], 0.2)
     with pytest.raises(ValueError, match="positive definite"):
         ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [3.0], [0.0], [np.nan], R_obs=np.zeros((1, 3, 3)))
 

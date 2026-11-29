@@ -25,7 +25,7 @@ Symbols
 code                   math        meaning
 =====================  ==========  ===============================================================
 ``population``         p(θ | ψ)    the population half
-``G``                  G           mean G magnitude of a star, uniform in ``g_range``
+``G``                  G           mean G magnitude of a star, uniform in ``g_range`` (the population's own if it has one)
 ``band_offset``        —           mean BP − G and RP − G [mag]
 ``F_ref``              F_ref,b     reference flux per band [e⁻ s⁻¹]
 ``blend_fraction``     —           fraction of stars with a scan-angle signal (S2)
@@ -234,7 +234,7 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
         row_outliers.append(clusters)
 
     ids = 3_000_000 + np.arange(config.n_stars)
-    g_mag = rng.uniform(*config.g_range, config.n_stars)
+    g_mag = np.asarray(stars["G"], float) if "G" in stars else rng.uniform(*config.g_range, config.n_stars)
     library = config.epoch_library
     if library is not None:
         where = library.sample(config.n_stars, config.library_split, rng)
@@ -308,7 +308,11 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                        "luminosity_outlier": bool(star["outlier"]),
                        "mass_anchor": float(10 ** star["M_obs"]) if star["anchor"] else np.nan,
                        **({"feh": float(star["feh"]), "feh_obs": float(star["feh_obs"])}
-                          if "feh" in star and np.isfinite(star["feh_obs"]) else {})})
+                          if "feh" in star and np.isfinite(star["feh_obs"]) else {}),
+                       **({"R_ll": float(star["R_obs"][0, 0]), "R_tt": float(star["R_obs"][1, 1]),
+                           "R_lt": float(star["R_obs"][0, 1]), "R_ff": float(star["R_obs"][2, 2]),
+                           "parallax_snr": float(star["parallax_snr"])} if "R_obs" in star else {}),
+                       **({"large_amplitude": bool(star["large_amplitude"])} if "large_amplitude" in star else {})})
         offset = sum(r["time"].size for r in all_rows[:-1])
         outliers.append((data.outliers.rows + offset, data.outliers.types))
 

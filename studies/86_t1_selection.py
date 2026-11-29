@@ -30,11 +30,21 @@ The population fit must know how its stars were chosen. Five parts:
      amplitudes removed in part 2's measured shares; the fit (Gaussian y, the stars' own covariances not needed: no
      cut on ℓ̂ here) on all stars and on the kept ones; the shift in a_g and a_ρ, for b = 0, −0.71 (the model's) and
      −1.3 (part 4's OSARGs), two seeds each.
+  6. ``table``: T1's population as the rehearsal draws it (audit B3c), written as a module the package imports
+     (``population_inference.t1_list_table``, so that a cluster job has it with the code): the December list's stars
+     (study 71's subsample and luminosities, G 7.5–13.5, T_eff in T1's range) per 0.1 dex of log L over 2.2–4.0, each
+     bin's share of the stars, its share DR3 flags VARIABLE, and 16 (G, ϖ/σ_ϖ) pairs drawn from its stars; the LPVs'
+     share of the variables and their log rms (median, core width), from parts 2 and 3. The list's luminosities are
+     measured (ϖ/σ_ϖ > 2): their spread is the true function's widened by their errors, accepted for a rehearsal.
+  7. ``survey``: the rehearsal's survey drawn as T1's (``rehearsal-survey --t1``: part 6's table, each star's own
+     errors, T1's S/N mix, light curves on DR4's sampling, T1's cut on the measured values, ŝ_G from the rows) and the
+     population fit on it with each star's true (log νmax, log Δν) as its measurement (no per-star stage: the fit's
+     side alone), with and without the selection term (``--domain t1``). The cut on ŝ_G is applied, not modelled.
 
 Numbers ``sel…``, figure bh01, ``data/t1_selection/results.json``. On the laptop, about 15 minutes (the dust maps, the
 DR3 sample and the December list in ``data/``, OGLE's tables in ``data/ogle_lmc_lpv``):
 
-    python studies/86_t1_selection.py [--part edge|share|tail|ogle|bias]
+    python studies/86_t1_selection.py [--part edge|share|tail|ogle|bias|table|survey]
 """
 from __future__ import annotations
 
@@ -269,6 +279,133 @@ def bias(shares, slopes=SLOPES, seeds=SEEDS, n: int = 15000) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- 6. T1's population as the rehearsal draws it
+TABLE_EDGES = np.round(np.arange(2.2, 4.01, 0.1), 2)
+TABLE_PAIRS = 16
+TABLE_MODULE = Path(__file__).resolve().parents[1] / "src" / "gaia_asteroseismology" / "population_inference" / \
+    "t1_list_table.py"
+
+
+def list_rows_with_parallax(s71):
+    """Study 71's list subsample (log L, T_eff, G, VARIABLE) with each star's DR3 parallax S/N, matched in order."""
+    q = np.load(support.DATA / "december_list" / "query.npz")
+    idx = np.sort(np.random.default_rng(s71.SEED).choice(q["source_id"].size, s71.N_LIST, replace=False))
+    g_sub = np.asarray(q["phot_g_mean_mag"][idx], float)
+    snr_sub = np.asarray(q["parallax"][idx], float) / np.asarray(q["parallax_error"][idx], float)
+    ll, tt, gg, var = s71.december_luminosities()
+    rows, j = [], 0                                     # december_luminosities keeps its rows' order: match on G
+    for i, g in enumerate(g_sub):
+        if j < gg.size and g == gg[j]:
+            rows.append(i)
+            j += 1
+    if j != gg.size:
+        raise RuntimeError("could not match study 71's luminosities to the list's rows")
+    return ll, tt, gg, var, snr_sub[np.array(rows)]
+
+
+def table(res: dict, seed: int = 86) -> dict:
+    s71 = study71()
+    from gaia_asteroseismology.amortized.domain import T1
+    ll, tt, gg, var, snr = list_rows_with_parallax(s71)
+    ok = (tt >= T1.teff[0]) & (tt <= T1.teff[1]) & np.isfinite(ll) & (snr > 0)
+    rng = np.random.default_rng(seed)
+    density, variable, pairs = [], [], []
+    for a, b in zip(TABLE_EDGES[:-1], TABLE_EDGES[1:], strict=True):
+        m = np.flatnonzero(ok & (ll >= a) & (ll < b))
+        density.append(m.size)
+        variable.append(float(var[m].mean()) if m.size else 0.0)
+        pick = rng.choice(m, TABLE_PAIRS, replace=m.size < TABLE_PAIRS)
+        pairs.append([[round(float(gg[k]), 3), round(float(snr[k]), 2)] for k in pick])
+    density = (np.array(density) / np.sum(density)).round(5).tolist()
+    _, _, lpv, rms, _ = dr3_variables()
+    lpv_share = float(lpv.mean())
+    t = res.get("tail") or tail()
+    out = {"edges": TABLE_EDGES.tolist(), "density": density, "variable": [round(v, 4) for v in variable],
+           "pairs": pairs, "lpv_share": round(lpv_share, 4), "lpv_log_rms": [round(t["median_log_rms"], 3),
+                                                                             round(t["core_sd"], 3)],
+           "stars": int(ok.sum())}
+    from pprint import pformat
+    TABLE_MODULE.write_text(TABLE_TEMPLATE.format(edges=out["edges"], density=pformat(out["density"], width=115,
+                                                                                       compact=True),
+                                                  variable=pformat(out["variable"], width=115, compact=True),
+                                                  pairs=pformat(pairs, width=115, compact=True),
+                                                  lpv_share=out["lpv_share"], median=out["lpv_log_rms"][0],
+                                                  sd=out["lpv_log_rms"][1], stars=out["stars"]))
+    print(f"table: {out['stars']} list stars, density {density}, variable {out['variable']}", flush=True)
+    return {k: v for k, v in out.items() if k != "pairs"}
+
+
+TABLE_TEMPLATE = '''"""T1's population as the rehearsal draws it: the December list's luminosity function, magnitudes and parallax
+quality, and the share of large-amplitude stars (audit B3c). Generated by ``studies/86_t1_selection.py --part table``
+from study 71's subsample of the list ({stars} stars with T_eff in T1's range): do not edit.
+
+Per 0.1 dex bin k of log L over 2.2–4.0 (``LOG_L_EDGES``):
+
+    p(ℓ ∈ bin k) = ``DENSITY[k]``,     ℓ uniform within the bin,
+    (G, ϖ/σ_ϖ) drawn from the bin's ``PAIRS[k]`` (16 list stars; DR3's parallax S/N),
+    P(large amplitude | bin k) = ``VARIABLE[k]`` × ``LPV_SHARE``   (DR3 flags VARIABLE × the LPVs' share of the variables),
+    log rms of a large-amplitude star ~ N(``LPV_LOG_RMS_MEDIAN``, ``LPV_LOG_RMS_SD``²)   (DR3's T1-like LPVs).
+
+The list's luminosities are measured, so ``DENSITY`` is the true function widened by their errors.
+
+Symbols
+-------
+==========================  ==========  ===============================================================
+code                        math        meaning
+==========================  ==========  ===============================================================
+``LOG_L_EDGES``             —           the bins' edges in log L/L☉
+``DENSITY``                 p           each bin's share of the list's stars
+``VARIABLE``                —           each bin's share that DR3 flags VARIABLE
+``PAIRS``                   (G, ϖ/σ_ϖ)  16 list stars' G and DR3 parallax S/N per bin
+``LPV_SHARE``               —           the LPVs' share of DR3's T1-like variables
+``LPV_LOG_RMS_MEDIAN``      —           their median log₁₀ rms [relative flux]
+``LPV_LOG_RMS_SD``          —           its spread (the core's) [dex]
+==========================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A65, "T1's selection in the population fit"; the model and
+the code (notes/model), Chapter B5, "The population as the simulator draws it".
+"""
+LOG_L_EDGES = {edges}
+DENSITY = {density}
+VARIABLE = {variable}
+PAIRS = {pairs}
+LPV_SHARE = {lpv_share}
+LPV_LOG_RMS_MEDIAN = {median}
+LPV_LOG_RMS_SD = {sd}
+'''
+
+
+# ---------------------------------------------------------------- 7. the rehearsal's survey as T1's
+def survey(n_stars: int = 15000, seed: int = 86) -> dict:
+    import tempfile
+
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.tasks.runner import execute
+    with tempfile.TemporaryDirectory() as tmp:
+        execute("rehearsal-survey", run="t1", stage="survey", index=0, count=1, output_root=Path(tmp) / "run",
+                options={"n_stars": n_stars, "seed": seed, "t1": True, "n_positions": 2000})
+        info = json.loads((Path(tmp) / "run" / "survey" / "survey.json").read_text())
+        with np.load(Path(tmp) / "run" / "survey" / "truth.npz") as f:
+            t = {k: f[k] for k in f.files}
+    rng = np.random.default_rng(seed)
+    comps = [ef.components_from_truth(y + rng.normal(0, 0.01, 2), 0.01) for y in t["logy"]]
+    args = (comps, t["L_obs"], t["T_obs"], t["M_obs"], t["F_obs"], t["F_err"])
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    box = [*T1.log_l, *(np.log10(T1.teff) - LOG_TEFF_SUN)]
+    out = {"drawn": n_stars, "kept": info["kept"], "cut": info["cut"], "truth": {k: info["truth"][k] for k in
+                                                                              ("a_g", "a_rho")},
+           "scattered_in": float(np.mean((t["l"] < 2.5) | (t["l"] > 3.7))),
+           "sigma_l_median": float(np.median(np.sqrt(t["R_obs"][:, 0, 0]))),
+           "large_amplitude": float(np.mean(t["large_amplitude"]))}
+    for name, b in (("term", box), ("none", None)):
+        r = ef.fit(ef.Survey.build(*args, R_obs=t["R_obs"], box=b), maxiter=1500)
+        out[name] = {k: [r["theta"][k], r["error"][k]] for k in ("a_g", "a_rho")}
+        print(f"survey {name}: a_g {r['theta']['a_g']:.3f} ± {r['error']['a_g']:.3f}, "
+              f"a_rho {r['theta']['a_rho']:.3f} ± {r['error']['a_rho']:.3f}", flush=True)
+    return out
+
+
 # ---------------------------------------------------------------- figure and numbers
 def figure(res: dict) -> None:
     import matplotlib.pyplot as plt
@@ -354,22 +491,34 @@ def numbers(res: dict) -> dict:
         out["selBiasFitErr"] = f"{np.median([r['a_g_error'] for r in rows]):.3f}"
         out["selBiasTOneErr"] = f"{np.median([r['a_g_error'] for r in rows]) * np.sqrt(15000 / 1e5):.3f}"
         out["selBiasOffset"] = f"{np.mean([r['removed_numax_offset'] for r in rows if r['slope'] != 0]):.2f}"
+    if "survey" in res:
+        v = res["survey"]
+        out.update(selSurveyDrawn=f"{v['drawn']:,}".replace(",", "\\,"), selSurveyKept=f"{v['kept']:,}".replace(",", "\\,"),
+                   selSurveyScattered=pct(v["scattered_in"]), selSurveySigmaL=f"{v['sigma_l_median']:.3f}",
+                   selSurveyLarge=pct(v["large_amplitude"]), selSurveyCutScale=str(v["cut"]["scale"]),
+                   selSurveyCutLum=f"{v['cut']['luminosity']:,}".replace(",", "\\,"),
+                   selSurveyCutG=f"{v['cut']['g']:,}".replace(",", "\\,"))
+        for name, key in (("Term", "term"), ("None", "none")):
+            out[f"selSurvey{name}Ag"], out[f"selSurvey{name}AgErr"] = (f"{x:.3f}" for x in v[key]["a_g"])
+            out[f"selSurvey{name}Arho"], out[f"selSurvey{name}ArhoErr"] = (f"{x:.3f}" for x in v[key]["a_rho"])
     return out
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--part", choices=("edge", "share", "tail", "ogle", "bias"), default=None)
+    p.add_argument("--part", choices=("edge", "share", "tail", "ogle", "bias", "table", "survey"), default=None)
     a = p.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "results.json"
     res = json.loads(path.read_text()) if path.exists() else {}
-    parts = [a.part] if a.part else ["edge", "share", "tail", "ogle", "bias"]
+    parts = [a.part] if a.part else ["edge", "share", "tail", "ogle", "bias", "table", "survey"]
     for part in parts:
         if part == "bias":
             if "share" not in res:
                 res["share"] = share()
             res["bias"] = bias([x["t1_removed"] for x in res["share"]["bins"]])
+        elif part == "table":
+            res["table"] = table(res)
         else:
             res[part] = globals()[part]()
         path.write_text(json.dumps(res, indent=1))

@@ -14,6 +14,22 @@ model. Per star n, in log10 units relative to the Sun:
                      the misspecified ones for tests)
     amplitude        log A = log A₀ + b log(νmax / 1 µHz) + c log(Teff / 5934 K) + N(0, σ_A,log²)
 
+**T1's population** (``t1_list``, audit B3c: the rehearsal drawn as T1's, ``t1_list_table``, the December list's): ℓ
+from the list's luminosity function per 0.1 dex bin k over 2.2–4.0 (``log_l_range`` then unused), wider than T1's box so
+that errors carry stars across its edges; G and the parallax S/N ϖ/σ_ϖ of one of the bin's list stars (DR3's S/N
+divided by ``DR4_PARALLAX_ERROR_FACTOR``), so that distance, brightness and error go together; and each star's own
+errors, the thermometer's in kind,
+
+    σ_ℓ² = (0.8686 σ_ϖ/ϖ)² + σ_floor²,   σ_τ = ``T_ERROR``,   corr(ℓ̂, τ̂) = ``LT_CORRELATION``,   σ_φ̂ = feh_error,
+
+(ℓ̂, τ̂) drawn from them (an outlier adds σ_out² to ℓ̂), the 3 × 3 covariance returned as ``R_obs``. **T1's S/N mix**
+(``large_amplitudes``): in bin k a share VARIABLE_k × LPV_SHARE of the stars are large-amplitude, their rms
+
+    log A = LPV_LOG_RMS_MEDIAN + b_L log(νmax / ``NUMAX_REF``) + N(0, LPV_LOG_RMS_SD²)
+
+(DR3's T1-like long-period variables; b_L = ``large_amplitude_slope``, how the amplitude follows νmax at fixed L, open:
+the model relation's −0.71 by default, OGLE's OSARGs −1.3, lab notebook A65); the others keep the amplitude relation.
+
 The amplitude relation is learned like the other hyperparameters (design M4, Q6). Its starting
 point is the Kepler red-giant fit of Mosser et al. (2012, A&A 537, A30, Table 3, all giants):
 bolometric radial-mode amplitude A_bol = 860 ppm · (νmax / µHz)^−0.71, converted to a band close to
@@ -51,6 +67,10 @@ code                   math        meaning
 ``scatter``            σ_A,log     amplitude scatter [dex]
 ``mode``               f, P, Q     the one-mode class's generator (``ModePopulation``)
 ``amplitude_scatter``  s_σ         its amplitude scatter about the relation [dex]
+``t1_list``            —           ℓ, G, ϖ/σ_ϖ and per-star errors from T1's list (``t1_list_table``)
+``large_amplitudes``   —           T1's share of large-amplitude stars and their rms
+``large_amplitude_slope``  b_L     their amplitude's exponent of νmax at fixed L
+``R_obs``              R_n         a star's covariance of (ℓ̂, τ̂, φ̂)
 =====================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B5, "The population as the simulator draws it".
@@ -76,6 +96,14 @@ from .scaling_relations import B0, LOG_TEFF_SUN, A
 
 TEFF_KEPLER_BAND = 5934.0
 """Reference temperature of the bolometric-to-band amplitude factor (Ballot et al. 2011) [K]."""
+
+DR4_PARALLAX_ERROR_FACTOR = float(np.sqrt(66.0 / 34.0))
+"""DR3's parallax error over DR4's: the baseline 66 months against 34, errors as its square root (a rehearsal's
+assumption, not a calibration)."""
+L_ERROR_FLOOR = 0.03        # dex: the bolometric correction's and the extinction's share of ℓ̂'s error
+T_ERROR = 0.006             # dex: τ̂'s error (≈ 55 K at 4000 K)
+LT_CORRELATION = 0.6        # corr(ℓ̂, τ̂): extinction moves both the same way (audit B2's test)
+NUMAX_REF = 0.5 / 11.574074074074074    # 0.5 µHz in d⁻¹: about T1's large-amplitude stars' median νmax
 
 REALISTIC_CLASS_WEIGHTS = {"solar_like": 0.5, "mode": 0.4, "constant": 0.1}
 """A rough starting guess over the model's classes for bright luminous giants; π is learned from
@@ -170,6 +198,9 @@ class PopulationModel:
     lsp_ratio: tuple = (0.5, 10.0)  # its rms over the oscillation's, log-uniform (A45: often larger than the pulsation)
     lsp_period: tuple = (300.0, 2000.0)   # d, log-uniform: the model's LSP prior (lsp_marginal.LSPPrior)
     lsp_quality: tuple = (1.0, 30.0)
+    t1_list: bool = False           # ℓ, G, ϖ/σ_ϖ and each star's errors from T1's list (module docstring; audit B3c)
+    large_amplitudes: bool = False  # T1's share of large-amplitude stars (module docstring)
+    large_amplitude_slope: float = -0.71
 
     def __post_init__(self):
         unknown = set(self.class_weights) - set(SIMULATED_CLASSES)
@@ -187,7 +218,15 @@ class PopulationModel:
     def sample(self, n: int, rng) -> dict:
         """Physics, Gaia measurements, class and amplitude of n stars (arrays of length n)."""
         h = self.hyper
-        l = rng.uniform(*self.log_l_range, n)
+        if self.t1_list or self.large_amplitudes:
+            from . import t1_list_table as table
+            edges = np.asarray(table.LOG_L_EDGES, float)
+        if self.t1_list:
+            density = np.asarray(table.DENSITY, float)
+            k = rng.choice(density.size, n, p=density / density.sum())
+            l = rng.uniform(edges[k], edges[k + 1])
+        else:
+            l = rng.uniform(*self.log_l_range, n)
         tau = self.tau3 + self.beta * (l - 3.0) + rng.normal(0.0, self.sig_tau, n)
         m = rng.normal(h.mu_M, h.sig_M, n)
         feh = np.zeros(n)
@@ -199,8 +238,24 @@ class PopulationModel:
         e = rng.normal(0.0, 1.0, (n, 2)) * np.asarray(h.s)
         y = x @ A.T + B0 + np.asarray(h.f) + e + np.outer(feh, self.feh_terms)
         outlier = rng.random(n) < h.eta
-        L_obs = l + rng.normal(0.0, SIG_L, n) + outlier * rng.normal(0.0, SIG_OUT, n)
-        T_obs = tau + rng.normal(0.0, SIG_T, n)
+        extra = {}
+        if self.t1_list:                # the list's G and parallax quality at the star's luminosity, its own errors
+            pairs = np.asarray(table.PAIRS, float)
+            pick = pairs[k, rng.integers(0, pairs.shape[1], n)]
+            snr = pick[:, 1] * DR4_PARALLAX_ERROR_FACTOR
+            sl = np.sqrt((0.8686 / snr) ** 2 + L_ERROR_FLOOR**2)
+            R = np.zeros((n, 3, 3))
+            R[:, 0, 0], R[:, 1, 1], R[:, 2, 2] = sl**2, T_ERROR**2, self.feh_error**2
+            R[:, 0, 1] = R[:, 1, 0] = LT_CORRELATION * sl * T_ERROR
+            z = rng.standard_normal((n, 2))
+            e_l = sl * z[:, 0]
+            e_t = T_ERROR * (LT_CORRELATION * z[:, 0] + np.sqrt(1 - LT_CORRELATION**2) * z[:, 1])
+            L_obs = l + e_l + outlier * rng.normal(0.0, SIG_OUT, n)
+            T_obs = tau + e_t
+            extra = {"G": pick[:, 0], "parallax_snr": snr, "R_obs": R}
+        else:
+            L_obs = l + rng.normal(0.0, SIG_L, n) + outlier * rng.normal(0.0, SIG_OUT, n)
+            T_obs = tau + rng.normal(0.0, SIG_T, n)
         anchor = rng.random(n) < self.anchor_fraction
         M_obs = np.where(anchor, m + rng.normal(0.0, SIG_A, n), np.nan)
         numax, dnu = 10 ** y[:, 0], 10 ** y[:, 1]
@@ -209,9 +264,17 @@ class PopulationModel:
                                                               p=self.class_probabilities)]
         feh_obs = (feh + self.feh_offset + rng.normal(0.0, self.feh_error, n)) if self.metallicity else \
             np.full(n, np.nan)
+        amplitude = self.amplitude.sample(numax, teff, rng)
+        if self.large_amplitudes:       # T1's S/N mix: a share of large-amplitude stars per luminosity bin
+            b = np.clip(np.searchsorted(edges, l, side="right") - 1, 0, edges.size - 2)
+            big = rng.random(n) < np.asarray(table.VARIABLE, float)[b] * table.LPV_SHARE
+            log_a = (table.LPV_LOG_RMS_MEDIAN + self.large_amplitude_slope * np.log10(numax / NUMAX_REF)
+                     + table.LPV_LOG_RMS_SD * rng.standard_normal(n))
+            amplitude = np.where(big, 10**log_a, amplitude)
+            extra["large_amplitude"] = big
         return dict(m=m, l=l, tau=tau, feh=feh, feh_obs=feh_obs, eps=e, numax=numax, dnu=dnu, teff=teff, outlier=outlier,
                     L_obs=L_obs, T_obs=T_obs, anchor=anchor, M_obs=M_obs, variability_class=cls,
-                    amplitude=self.amplitude.sample(numax, teff, rng), logy=y)
+                    amplitude=amplitude, logy=y, **extra)
 
     def signal(self, star: dict, rng):
         """The ``waveforms`` signal of one star (a row of :meth:`sample`), drawing its class
