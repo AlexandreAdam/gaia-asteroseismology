@@ -569,7 +569,7 @@ def numbers(stars, fits, run_fit, stage) -> dict:
     names = {"truth": f"truth/all/{MAXITER}", "Exact": f"cells/all/{MAXITER}",
              "NoLsp": f"cells/no_lsp/{MAXITER}", "Uncaptured": f"cells/uncaptured/{MAXITER}",
              "FlatU": f"flat_u/uncaptured/{MAXITER}", "MassPrior": f"mass_prior/all/{MAXITER}",
-             "Contaminated": f"contaminated/all/{MAXITER}"}
+             "Contaminated": f"contaminated/all/{MAXITER}", "ContAlone": f"contamination_alone/all/{MAXITER}"}
     pulls = {"Run": run_fit["pulls_cells"], **{k: fits[v]["pulls"] for k, v in names.items() if v in fits}}
     thetas = {"Run": run_fit["fit_cells"]["theta"], **{k: fits[v]["theta"] for k, v in names.items() if v in fits}}
     errs = {"Run": run_fit["fit_cells"]["error"], **{k: fits[v]["error"] for k, v in names.items() if v in fits}}

@@ -86,20 +86,36 @@ def load_references(runs: Path, counts_lsp=None) -> dict:
 
 
 def load_arm(folder: Path, arm: str) -> dict:
-    """{(lsp, star index): {"terms", "se", "k_hat", "seconds"}} from a stage's star files (``lsp`` from each star's
-    meta: the selection it was run on)."""
+    """{(lsp, star index): {"terms", "se", "k_hat", "seconds"}} from a stage's star files, whatever task wrote them
+    (``lsp`` from each star's meta: the selection it was run on):
+
+    * ``production-is``'s: ``<arm>/terms``, ``<arm>/se``, the arm's row in ``meta["arms"]``;
+    * ``grid-refine``'s: the star in ``meta["star"]``, the arm's row at the meta's top level; no se for a grid's terms;
+      the ``lsp`` arm (the one model's branch) costs the first grid's seconds as well as its own;
+    * ``gold-reference``'s (``arm`` "ns": production nested sampling): ``terms``, its error the run's ``run0/terms_sd``,
+      its cost the run's seconds."""
     out = {}
     for f in sorted(folder.glob("star_[0-9][0-9][0-9].npz")):
         with np.load(f) as z:
             meta = json.loads(str(z["meta"]))
-            if f"{arm}/terms" not in z.files:
-                continue
-            rows = meta.get("arms", meta)
-            row = rows.get(arm, {})
-            out[(bool(meta.get("lsp", False)), int(meta["index"]))] = {"terms": np.asarray(z[f"{arm}/terms"], float),
-                                              "se": np.asarray(z[f"{arm}/se"], float),
-                                              "k_hat": float(row.get("k_hat", np.nan)),
-                                              "seconds": float(row.get("seconds", np.nan))}
+            star = int(meta.get("star", meta["index"]))
+            if arm == "ns":
+                if "terms" not in z.files:
+                    continue
+                terms, se = np.asarray(z["terms"], float), np.asarray(z["run0/terms_sd"], float)
+                row = {"k_hat": np.nan, "seconds": float(meta.get("seconds", np.nan))}
+            else:
+                if f"{arm}/terms" not in z.files:
+                    continue
+                terms = np.asarray(z[f"{arm}/terms"], float)
+                se = np.asarray(z[f"{arm}/se"], float) if f"{arm}/se" in z.files else np.zeros_like(terms)
+                rows = meta.get("arms", meta)
+                row = dict(rows.get(arm, {}))
+                if arm == "lsp" and "grid" in rows:                      # the branch starts from the grid's cells
+                    row["seconds"] = float(row.get("seconds", 0.0)) + float(rows["grid"].get("seconds", 0.0))
+        out[(bool(meta.get("lsp", False)), star)] = {"terms": terms, "se": se,
+                                                     "k_hat": float(row.get("k_hat", np.nan)),
+                                                     "seconds": float(row.get("seconds", np.nan))}
     return out
 
 
@@ -159,15 +175,15 @@ def score(arm: dict, refs: dict, weights=None) -> dict:
 # ---- the budget's units: the v0 arms' figures -----------------------------------------------------------------------
 # the curves (route, colour, [(knob label, run/stage, arm)]): run names as planned in design §1c (to fill as they run)
 CHECKPOINTS = (500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000)
-CURVES = (
-    *((f"S1, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"production-is-ckpt{c}/production", f"is{k}")
+CURVES = (                                       # studies 90 (checkpoints), 89 (the final head), 91 (grid, NS)
+    *((f"S1, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"checkpoint-curve-v0/s1-{c}", f"is{k}")
                                                 for k in (1024, 4096, 16384)]) for c in CHECKPOINTS),
-    ("grid", "k", [(f"{n} cells", f"grid-curve-{n}/arms", "grid") for n in (1000, 2000, 5000, 20000)]),
-    ("nested sampling", "tab:orange", [(f"{n} live", f"production-ns-{n}/reference", "ns") for n in (100, 250, 500)]),
+    ("grid", "k", [(f"{n} cells", f"route-curves-v0/grid-{n}", "lsp") for n in (1000, 2000, 5000, 20000)]),
+    ("nested sampling", "tab:orange", [(f"{n} live", f"route-curves-v0/ns-{n}", "ns") for n in (100, 250, 500)]),
 )
-POINTS = (("guided flow", "tab:blue", "production-is-v0/production", "tmpd4096"),
-          ("T", "tab:red", "production-is-v0/production", "temper1024"),
-          ("control (no LSP head)", "tab:gray", "control-v0/arms", "is4096"))
+POINTS = (("guided flow", "tab:blue", "production-arms-v0/production", "tmpd4096"),
+          ("T", "tab:red", "production-arms-v0/production", "temper1024"),
+          ("control (no LSP head)", "tab:gray", "production-arms-v0/control", "is4096"))
 
 
 def _s70():
