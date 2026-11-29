@@ -1,0 +1,145 @@
+\chapter[T1's selection in the population fit]{T1's selection in the population fit: the cut on measured luminosity,
+the cut on the signal's rms, and how the amplitude follows $\nu_{\max}$ (study 86)}\label{ch:a65_selection}
+\emph{2026-11-28.} \textbf{Purpose.} T1 keeps a star on quantities measured from its data (Chapter~\ref{ch:a30_domain}):
+$2.5\le\log L\le3.7$ and $3300\le T_{\rm eff}\le5200$\,K from the thermometer, $G$ 8--13, at least 30 $G$ rows, and the
+robust $G$ scale $\hat s_G\le0.1$ (the signal's rms, in relative flux). A35 planned to divide each star's term by the
+probability of its selection; the audit (finding B3) found that the population fit had no such term, and that the
+rehearsal cut on the \emph{true} luminosity, not the measured one. What we believed: that the cuts on observables leave
+each star's posterior unchanged and enter only the population fit, and that their effect there was small. What waited on
+it: whether the population fit can run on DR4's stars at all, and in what form the cut on $\hat s_G$ can stay.
+
+\textbf{What we did} (\code{studies/86\_t1\_selection.py}). Five parts. (1) A T1-like survey fitted with the cut on the
+true and on the measured luminosity, with and without the selection term. (2) The share of T1 the cut on $\hat s_G$
+removes, from DR3. (3) The shape of the amplitude distribution near the cut. (4) How the amplitude follows $\nu_{\max}$
+at fixed luminosity, from OGLE's giants in the LMC. (5) What the cut on $\hat s_G$ does to the exponents, against that
+dependence.
+
+\section{The cut on measured luminosity}\label{sec:a65_edge}
+The survey: the population model's stars, their luminosities thinned to fall 14 times across 2.5--3.7 (the December
+list's, study 71), luminosity errors growing from 0.03 to 0.18\,dex along the branch and correlated with $\tau$'s (audit
+B2), each star fitted with its own covariance. Errors carry stars in across the box's edges: of the stars kept on the
+measured $\hat\ell$, \selEdgeScattered\,\% have a true $\ell$ outside 2.5--3.7. The fits (truth $a_g=1$, $a_\rho=\frac12$):
+\begin{center}\small
+\begin{tabular}{lcc}
+\toprule
+cut on & $a_g$ & $a_\rho$\\
+\midrule
+the true $\ell$ & $\selEdgeTrueAg\pm\selEdgeTrueAgErr$ & $\selEdgeTrueArho\pm\selEdgeTrueArhoErr$\\
+the measured $\hat\ell$, no selection term & $\selEdgeObsAg\pm\selEdgeObsAgErr$ & $\selEdgeObsArho\pm\selEdgeObsArhoErr$\\
+the measured $\hat\ell$, with the term & $\selEdgeTermAg\pm\selEdgeTermAgErr$ & $\selEdgeTermArho\pm\selEdgeTermArhoErr$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The cut on the truth does not bias, nor does the steeply falling luminosity function, which the Gaussian latent
+population describes well enough. The cut on the measured luminosity biases both exponents by about 6\,\%, a few standard
+deviations here and about ten at T1's size. The selection term removes it: each star's term divided by the probability
+that its measured $(\hat\ell,\hat\tau)$ fall in the box, the population's marginal convolved with the star's own
+covariance, outliers included (the model book, Eq.~\eqref{M-eq:selection}).
+
+\section{The cut on the signal's rms: how many stars it removes}\label{sec:a65_share}
+Study 41's DR3 sample holds \selDrThreeStars{} T1-like giants (FLAME's luminosity, GSP-Phot's temperature, $G$ 8--13),
+selected on \code{has\_epoch\_photometry}: in DR3, the variable candidates only (\selVarFlag\,\% flagged VARIABLE).
+Among them \selVarRemoved\,\% have an rms above 0.1, all of them long-period variables (their rms $0.921A/\sqrt2$ from the
+catalogued $G$ semi-amplitude). Every star with such an rms is one DR3 flags VARIABLE, and \selVarAll\,\% of the
+December list's T1 stars are (study 71's subsample and luminosities). Bin by bin, the share removed from T1 is the variables' share above 0.1 times the variable fraction:
+\begin{center}\small
+\begin{tabular}{lcccccc}
+\toprule
+$\log L$ & 2.5--2.7 & 2.7--2.9 & 2.9--3.1 & 3.1--3.3 & 3.3--3.5 & 3.5--3.7\\
+\midrule
+flagged VARIABLE (\%) & \selVarBinA & \selVarBinB & \selVarBinC & \selVarBinD & \selVarBinE & \selVarBinF\\
+removed by $\hat s_G\le0.1$ (\%) & \selShareBinA & \selShareBinB & \selShareBinC & \selShareBinD & \selShareBinE & \selShareBinF\\
+\bottomrule
+\end{tabular}
+\end{center}
+About \selShareTotal\,\% of T1 in all, but concentrated at the top of the luminosity range (Figure~\ref{fig:a65}, left),
+where the exponents are measured. Catalogued long-period variables are \selShareLpv\,\% of T1.
+
+\section{The amplitude near the cut}\label{sec:a65_tail}
+Among DR3's \selTailLpvs{} T1-like long-period variables the median rms is $10^{\selTailMedian}$; the cut lies at the
+\selTailCutQ{}th percentile. With each luminosity bin's median removed, the distribution of $\log$ rms has a core of width
+\selTailCore\,dex and is close to a normal up to the 90th percentile (\selTailNinetyObs\ against \selTailNinetyNorm\,dex
+above the median), with a heavier tail beyond (\selTailNinetyNineObs\ against \selTailNinetyNineNorm\ at the 99th). The
+probability of passing the cut is set mostly by the stars just above it, so a lognormal is adequate there. But the share
+of long-period variables above the cut changes little with luminosity (\selTailAboveLo\,\% at 2.5--2.7,
+\selTailAboveHi\,\% at 3.5--3.7) while their share of T1 rises steeply: the cut follows luminosity through \emph{which stars
+are long-period variables}, not through a shifting amplitude. T1's amplitudes as a whole are a mixture, not one lognormal.
+
+\section{How the amplitude follows $\nu_{\max}$ at fixed luminosity}\label{sec:a65_ogle}
+A cut that depends only on $\ell$ and $\tau$ thins the population, like the cut on $G$, and leaves the relation
+$p(y\mid x)$ alone. The cut on $\hat s_G$ biases the exponents only through the amplitude's dependence on $\nu_{\max}$ at
+fixed luminosity and temperature. DR3 cannot measure it: the catalogue's LPV frequencies (median period near 190 days)
+hardly change with luminosity, so they are mostly long secondary periods or aliases, not the oscillation.
+
+OGLE-III's long-period variables in the LMC (Soszy\'nski et al.\ 2009; study 73's download) are at one distance and
+list up to three periods with their $I$ amplitudes: \selOgleStars{} OSARGs and SRVs at $I$ 13--16.5 (T1's luminosities
+there), \selOgleSrvs{} of them SRVs. On one period--luminosity ridge (one radial order), a mode's period at fixed
+Wesenheit magnitude $W=I-1.55(V-I)$ and colour scales as $\Delta\nu^{-1}\propto M^{-1/2}$, while $\nu_{\max}\propto M$,
+so $d\log\nu_{\max}=-2\,d\log P$: the slope of $\log A$ against the period's offset from the ridge, at fixed $W$ and
+$V-I$, is $d\log A/d\log\nu_{\max}$. On the OSARGs' strongest ridge (\selOgleRidgeStars{} stars within 0.035\,dex):
+\begin{equation}
+\frac{d\log A}{d\log\nu_{\max}}=\selOglePrimary\pm\selOglePrimaryErr\ \text{(primary period)},\qquad
+\selOgleTotal\pm\selOgleTotalErr\ \text{(all three in quadrature)},
+\end{equation}
+between $\selOgleCheckMin$ and $\selOgleCheckMax$ for bands of 0.02 and 0.05\,dex and on either side of the tip of the
+red giant branch. The next ridge gives $\selOgleSecond\pm\selOgleSecondErr$. The population model's amplitude relation
+(Mosser et al.'s, used in every rehearsal) has $-0.71$. But the OSARGs are the small amplitudes (median primary
+amplitude \selOgleOsargAmp\,mag in $I$); the stars near T1's cut are the SRVs (median \selOgleSrvAmp\,mag), and on their
+\selOgleSrvRidges{} ridges the slope ranges from $\selOgleSrvMin$ to $\selOgleSrvMax$, with no single relation (the ridges
+lie close and overlap within the bands). Two caveats: the period's offset from a ridge carries the period's error and
+the neighbouring ridges as well as the mass, which flattens the slope; and OGLE's amplitudes are in $I$, T1's cut in $G$.
+
+\section{What the cut does to the exponents}\label{sec:a65_bias}
+The population model's stars (luminosities falling as in Section~\ref{sec:a65_edge}), their amplitudes from its relation
+with slope $b$; in each luminosity bin the largest amplitudes removed in the measured shares (\selBiasRemoved\,\% in all
+here); the fit on all stars and on those kept, the shift in the exponents (two seeds; fit errors \selBiasFitErr{} at
+15\,000 stars, \selBiasTOneErr{} at T1's $10^5$):
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+amplitude $\propto\nu_{\max}^{b}$ & $b=0$ & $b=-0.71$ (the model) & $b=-1.3$ (OGLE's OSARGs)\\
+\midrule
+shift in $a_g$ & $\selBiasZeroAg\pm\selBiasZeroAgSpread$ & $\selBiasModelAg\pm\selBiasModelAgSpread$ &
+  $\selBiasOgleAg\pm\selBiasOgleAgSpread$\\
+shift in $a_\rho$ & $\selBiasZeroArho$ & $\selBiasModelArho$ & $\selBiasOgleArho$\\
+\bottomrule
+\end{tabular}
+\end{center}
+(the $\pm$ is half the two seeds' difference). The removed stars sit $\selBiasOffset$\,dex from the relation in $\nu_{\max}$,
+the low masses: the cut thins the low-$\nu_{\max}$ side where it bites, at high luminosity, and flattens the fitted slope
+(Figure~\ref{fig:a65}, right).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bh01_t1_selection}
+\caption{T1's cut on the signal's rms. Left: the share of T1's stars it removes, by luminosity (DR3's variables times the
+December list's variable fraction). Right: its shift of $a_g$ against the amplitude's exponent of $\nu_{\max}$ (two seeds
+each); grey, T1's statistical error; purple, OGLE's OSARGs.}
+\label{fig:a65}
+\end{figure}
+
+\section{Discussion}\label{sec:a65_discussion}
+The cut on the measured luminosity and temperature is now exact in the fit. The cut on $\hat s_G$ is the harder one.
+It protects the likelihood: above it are the large-amplitude pulsators, whose light curves the template (a Gaussian
+process in flux) does not describe, and whose likelihoods are narrow, so that a misspecified one weighs a lot. Dropping
+the cut would trade a measured bias for an unmeasured misspecification. But it selects on $y$: its bias, $\selBiasModelAg$
+to $\selBiasOgleAg$ on $a_g$, is half to most of T1's statistical error (\selBiasTOneErr), and its value is set by how the amplitude follows $\nu_{\max}$ near the cut, which OGLE leaves open
+(the OSARGs' $-1.3$ is robust; the SRVs', which matter, range from about 0 to $-1.7$). The selection's form follows from
+Section~\ref{sec:a65_tail}: a share of large-amplitude stars rising with luminosity, times a lognormal in amplitude whose
+mean follows $\nu_{\max}$, $P(\hat s_G>0.1\mid x,y)=f(\ell,\tau)\,\Phi\bigl((\alpha_0+\alpha_1\log\nu_{\max}+\alpha_2\tau-
+\log0.1)/\sigma\bigr)$. The share $f$ is measured on DR4 directly, since $\hat s_G$ and $\hat\ell$ are known for every
+star, the rejected ones too. $\alpha_1$ is the unknown: T1's own stars give it (the kept stars' $\hat s_G$ against their
+$\nu_{\max}$, a truncated regression), first on the DR4 pilot. The bias also shrinks with the share removed: if the
+model holds to an rms of 0.2, a cut there removes about a fifth as many stars.
+
+\section{Decisions}\label{sec:a65_decisions}
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{2026-11-28: the selection term for the cuts on $(\hat\ell,\hat\tau)$} in the population fit
+  (\code{exponent\_fit.Survey.box}, \code{population-fit -{}-domain t1}; audit B3a). The cuts on $G$ and on the number of
+  rows need none.
+\item \textbf{2026-11-28: the cut on $\hat s_G$ stays} (your call): it keeps the likelihood where the model is trusted. Its
+  selection is to be modelled in the form above, $\alpha_1$ from T1's own stars, not dropped. Until then its effect is a
+  systematic on $a_g$ of half to most of T1's statistical error.
+\item \textbf{The amplitude relation's slope}: the population model's $-0.71$ is shallower than OGLE's OSARGs ($-1.3$);
+  the rehearsals' amplitudes, and the S/N mix built on them (study 71), rest on it.
+\end{itemize}

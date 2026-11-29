@@ -866,6 +866,18 @@ catalogued long-period variables with amplitudes some thirty times the relation'
 S/N above 3; the rest need their epoch photometry (\emph{corrected 2026-11-28}, Chapter~\ref{ch:a52_guided}, ``Corrected'': that share is DR3's variables'; for all of T1, catalogued LPVs are \snmLpvShare\,\% and \snmAllLowE--\snmAllHighE\,\% have S/N above 3).
 
 
+\section{The cut on the signal's rms: how the amplitude follows $\nu_{\max}$ near it}\label{sec:q_rms_cut}
+\emph{Raised 2026-11-28, by study 86 (Chapter~\ref{ch:a65_selection}).} T1's cut $\hat s_G\le0.1$ stays, to keep the
+likelihood where the template is trusted, but it selects on $y$: it removes about \selShareTotal\,\% of T1, up to
+\selShareBinF\,\% at $\log L$ 3.5--3.7, and its bias on $a_g$ ($\selBiasModelAg$ with the population model's amplitude
+slope, $\selBiasOgleAg$ with OGLE's OSARGs') is of T1's statistical size. Its value rests on $\alpha_1$, the amplitude's
+exponent of $\nu_{\max}$ at fixed luminosity among the stars near the cut, which OGLE's SRVs leave between about
+$\selOgleSrvMax$ and $\selOgleSrvMin$. \textbf{Options}: model the selection as $f(\ell,\tau)\,\Phi((\alpha_0+\alpha_1
+\log\nu_{\max}+\alpha_2\tau-\log0.1)/\sigma)$, $f$ measured on DR4's rejected stars, $\alpha_1$ from the kept stars'
+$\hat s_G$ against their $\nu_{\max}$ (the DR4 pilot first); raise the cut where the template is shown to hold (the bias
+shrinks with the share removed); or quote it as a systematic. \textbf{What would settle it}: $\alpha_1$ measured on T1's
+own stars, and the template's misspecification measured above 0.1 (magnitude-space injections).
+
 \section{The large-amplitude giants: is the template right for them? (settled for DR4)}\label{sec:q_lpv_template}
 \emph{Settled for DR4 2026-11-27} (Chapter~\ref{ch:a57_template}): the template is kept as a measuring stick, its
 parameters calibrated to $\nu_{\max}$ and $\Delta\nu$; what stays open is the calibration itself, the $\Delta\nu/2$ alias from
