@@ -152,3 +152,40 @@ def test_the_metallicity_terms_and_the_mass_slope_are_recovered():
     truth = ef.truth_theta(pop.hyper, population=pop)
     for k in ("a_g", "a_rho", "gamma_nu", "gamma_dnu", "k_feh"):
         assert abs(r["theta"][k] - truth[k]) < 3.5 * r["error"][k], k
+
+
+def test_per_star_covariances_undo_the_bias_of_one_luminosity_error():
+    """Audit B2: luminosity errors that grow along the branch (0.03 → 0.18 dex, correlated with τ's as an extinction
+    error makes them): the global σ_L biases the exponents (a_g 0.79, a_ρ 0.37 for 1 and ½ on this survey), each star's
+    covariance recovers them."""
+    from gaia_asteroseismology.population_inference.hierarchical_model import SIG_OUT
+    pop = default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05)
+    s = pop.sample(2000, np.random.default_rng(5))
+    rng = np.random.default_rng(6)
+    comps = [ef.components_from_truth(y + rng.normal(0, 0.01, 2), 0.01) for y in s["logy"]]
+    n = len(s["l"])
+    sl, st, rho = 0.03 + 0.15 * (s["l"] - 2.5) / 1.2, 0.006, 0.6
+    R = np.zeros((n, 3, 3))
+    R[:, 0, 0], R[:, 1, 1], R[:, 2, 2] = sl**2, st**2, 0.01
+    R[:, 0, 1] = R[:, 1, 0] = rho * sl * st
+    e = np.array([rng.multivariate_normal([0.0, 0.0], R[i, :2, :2]) for i in range(n)])
+    L = s["l"] + e[:, 0] + s["outlier"] * rng.normal(0, SIG_OUT, n)
+    T = s["tau"] + e[:, 1]
+    truth = ef.truth_theta(pop.hyper, population=pop)
+    own = ef.fit(ef.Survey.build(comps, L, T, s["M_obs"], R_obs=R), maxiter=1500)
+    for k in ("a_g", "a_rho"):
+        assert abs(own["theta"][k] - truth[k]) < 3 * own["error"][k], k
+    one = ef.fit(ef.Survey.build(comps, L, T, s["M_obs"]), maxiter=1500)
+    assert one["theta"]["a_g"] < truth["a_g"] - 0.1 and one["theta"]["a_rho"] < truth["a_rho"] - 0.05
+
+
+def test_the_thermometers_results_become_the_fits_measurements():
+    from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    cov = np.tile(np.array([[0.01, 0.001, 0.002], [0.001, 0.0004, 0.0001], [0.002, 0.0001, 0.04]]), (2, 1, 1))
+    m = ef.measurements_from_thermometer([3.0, 3.2], [3.6, 3.62], cov, [-0.2, np.nan])
+    np.testing.assert_allclose(m["T_obs"], np.array([3.6, 3.62]) - LOG_TEFF_SUN)
+    np.testing.assert_allclose(m["R_obs"][0], cov[0])                         # a measured φ keeps its correlations
+    assert m["R_obs"][1, 2, 0] == 0 and m["R_obs"][1, 2, 2] == ef.MISSING   # an unmeasured one informs nothing
+    np.testing.assert_allclose(m["R_obs"][1, :2, :2], cov[1, :2, :2]) and np.testing.assert_allclose(m["F_err"][0], 0.2)
+    with pytest.raises(ValueError, match="positive definite"):
+        ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [3.0], [0.0], [np.nan], R_obs=np.zeros((1, 3, 3)))

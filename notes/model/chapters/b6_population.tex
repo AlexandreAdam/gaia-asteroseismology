@@ -67,6 +67,14 @@ L^{\rm obs}_n = \ell_n + \N(0,\sigma_L^2)\ \ \text{or, with probability }\eta,\ 
 with $\sigma_L=0.08$\,dex (parallax), $\sigma_{\rm out}=0.5$\,dex (bad parallaxes, binaries, wrong
 extinction) and $\sigma_T=0.0085$\,dex ($\approx$80\,K). A small set of \emph{anchor} stars (Kepler/APOKASC,
 clusters, eclipsing binaries) has an independent mass: $M^{\rm obs}_n=m_n+\N(0,\sigma_A^2)$, $\sigma_A=0.04$\,dex.
+These constants are the simulator's. On real stars each star's measurements carry their own covariance $R_n$ of
+$(L^{\rm obs}_n,T^{\rm obs}_n,[{\rm Fe/H}]^{\rm obs}_n)$, the thermometer's (\code{thermometer} task; its $\tau$ absolute,
+the fit's relative to the Sun, \code{exponent\_fit.measurements\_from\_thermometer}): $R_n$ replaces $\sigma_L^2$,
+$\sigma_T^2$ and the catalogue's $\sigma_{\rm [Fe/H]}^2$ with their correlations, the outliers add $\sigma_{\rm out}^2$ to
+$L^{\rm obs}$'s variance, and a star without a measured [Fe/H] keeps only $R_n$'s $(L,T)$ block. Parallax errors grow
+with distance, so $\sigma_L$ grows along the branch; on a survey with $\sigma_L$ from 0.03 to 0.18\,dex a single
+$\sigma_L$ takes $a_g$ to 0.79 and $a_\rho$ to 0.37 for 1 and $\frac12$, $R_n$ recovers them
+(\code{test\_per\_star\_covariances\_undo\_the\_bias\_of\_one\_luminosity\_error}).
 
 \paragraph{Light curve.} The likelihood of $y_n$ from the light curve, $p(D_n\mid y_n)$, is stored as a mixture of
 Gaussian components $(w_k,\mu_k,\Sigma_k)$ in $y$-space: each grid cell of the star's likelihood becomes a narrow

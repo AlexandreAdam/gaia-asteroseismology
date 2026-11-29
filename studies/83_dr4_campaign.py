@@ -17,6 +17,9 @@ Study 81 downloads DR4's tables on a login node; study 82 identifies the list's 
    dust             dust-prior              each pre-cut star's prior on A₀ (16 shards), at ``ZERO_POINT``
    dust-summary     dust-prior-summary      the shards into one file
    metallicity      metallicity-validation  DR4's GSP-Spec and GSP-Phot against APOGEE and GALAH (study 61's)
+   infrared         infrared-match          each pre-cut star's 2MASS J, H, K_s (AllWISE, study 42's catalogue)
+   thermometer      thermometer             each star's (ℓ, τ, [Fe/H]) and covariance (``THERMO_TASKS`` shards)
+   thermo-summary   thermometer-summary     the shards into ``thermometer.npz``, the population fit's measurements
    pilot            pilot-select            the stage's pilot: 2000 stars in (G epochs × S/N) cells, rich oversampled
    stars            star-stage              the pilot's stored likelihoods (grid, LSP in; A100s)
    merge            star-merge              the shards into ``stars.h5``
@@ -26,14 +29,16 @@ Study 81 downloads DR4's tables on a login node; study 82 identifies the list's 
    study 37) would be ~13 000 GPU-hours, a month on the 16 GPUs a user may hold; the pilot is 2000 stars, ~170
    GPU-hours, drawn in cells of G epochs (sparse < 55, typical 55–94, rich ≥ 95: lab notebook A62, WP12) × study 55's
 five S/N strata, 125 a cell, 150 for the rich. The whole of T1 waits for the NPE method (T1.19 (d)); in the staged first
-look at DR4 (``design/T1_production_rehearsal_and_dr4_first_look.md``, proposed) the pilot is step D2. The thermometer and the population fit join when
-   built (audit B2).
+look at DR4 (``design/T1_production_rehearsal_and_dr4_first_look.md``, proposed) the pilot is step D2. The population fit waits for a
+   population sample (the staged first look's D4): a stratified pilot is not one.
 
-The run holds 10 jobs (≤ 50) and, at 10⁶ pre-cut stars, 252 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
-30, dust 16, stars 100, the rest one each. CPU stages go to ``genx`` (rusty's shared nodes) with one core each, sized
+The run holds 13 jobs (≤ 50) and, at 10⁶ pre-cut stars, 304 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
+30, dust 16, thermometer 50, stars 100, the rest one each. CPU stages go to ``genx`` (rusty's shared nodes) with one core each, sized
 from the laptop: ~10 s a batch of 1000 stars to clean (three bands), 0.3 s per 1000 quiet stars to gather, study 63's
 fit at 3 × 10⁴ quiet stars (5–10 min) scaled to 3 × 10⁵. Worst case 400 GPU-hours (100 A100 tasks of 4 h; expected
-~170: 2000 stars at ~5 minutes) and ~90 CPU-hours besides the GPU tasks' cores. Wall time: the CPU stages under two
+~170: 2000 stars at ~5 minutes) and ~190 CPU-hours besides the GPU tasks' cores (the thermometer: 0.1 s a star, ~30
+CPU-hours at 10⁶ stars, 100 worst case). **Before submitting**: MARCS's tables copied to ``BC_GRID`` on ceph (24 MB, not
+in git), the AllWISE catalogue run (``infrared-catalogue-v0``) present, study 61's survey files present. Wall time: the CPU stages under two
 hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-user cap), a day at worst.
 
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
@@ -71,6 +76,9 @@ PER_TASK = 10                 # batches an epochs-to-clean task: ~10 s a batch o
 PILOT_EPOCH_STRATA = "0,55,95,1e9"          # G epochs: sparse, typical, rich (A62, WP12)
 PILOT_CELL_COUNTS = ",".join(["125"] * 10 + ["150"] * 5)   # (epochs, S/N) cells, epoch-major: 2000, rich oversampled
 PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
+THERMO_TASKS = 50             # 0.1 s a star: 2 × 10⁴ stars, ~35 min a task at 10⁶ stars
+LIST_FILE = "december-list-refine-v0/summary/list.npz"   # DR3's mean magnitudes (the thermometer's, decided 2026-11-28)
+BC_GRID = "data/bc_marcs"     # MARCS's bolometric corrections on ceph (24 MB, copied there: not in git)
 ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
 
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
@@ -83,6 +91,8 @@ def genx(mem: str, time: str) -> dict:
 RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
        "instrument": genx("32G", "04:00:00"), "dust": genx("32G", "01:00:00"), "dust-summary": genx("8G", "00:20:00"),
        "metallicity": genx("16G", "00:30:00"), "pilot": genx("16G", "02:00:00"),
+       "infrared": genx("32G", "01:00:00"), "thermometer": genx("8G", "02:00:00"),
+       "thermo-summary": genx("8G", "00:20:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
                  "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
@@ -146,6 +156,18 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
                   resources=res("dust-summary"), depends_on=("dust",)),
             Stage("metallicity", "metallicity-validation", {"candidates": PRECUT, "list_file": PRECUT, **METALLICITY},
                   resources=res("metallicity")),
+            Stage("infrared", "infrared-match", {"gaia_file": PRECUT, "catalogue_run": "infrared-catalogue-v0",
+                                                 "catalogue_stage": "allwise", "n_blocks": 96},
+                  resources=res("infrared")),
+            Stage("thermometer", "thermometer", {"sources": PRECUT, "list_file": LIST_FILE,
+                                                 "match": f"{NAME}/infrared/match.npz",
+                                                 "dust": f"{NAME}/dust-summary/dust_prior.npz",
+                                                 "metallicity": f"{NAME}/metallicity/summary.json",
+                                                 "zero_point": ZERO_POINT, "bc_grid": BC_GRID},
+                  count=THERMO_TASKS, resources=res("thermometer"),
+                  depends_on=("infrared", "dust-summary", "metallicity")),
+            Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": THERMO_TASKS},
+                  resources=res("thermo-summary"), depends_on=("thermometer",)),
         ]
     stages += [
         Stage("pilot", "pilot-select", pilot, resources=res("pilot"), depends_on=("clean-list", "instrument")),

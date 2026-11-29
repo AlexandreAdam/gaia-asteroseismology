@@ -14,7 +14,7 @@ Gaia stars (study 42; lab notebook A34).
   for the Parquet route): index i fetches declination band i of ``n_slices`` equal-area bands (``slice_bounds``) into
   ``slice_<i>.npz``, skipped if already there. Needs network and astroquery only: the route for a laptop.
 * ``infrared-match``: the stars of a Gaia table (``gaia_file``: an .npz with ``source_id``, ``ra``, ``dec`` and, if
-  present, ``pmra``, ``pmdec``) matched to the catalogue's parts (the blocks their order-5 pixels and neighbours fall
+  present, ``pmra``, ``pmdec`` and ``ref_epoch``, DR4's own: design/dr4_assumptions.md C4) matched to the catalogue's parts (the blocks their order-5 pixels and neighbours fall
   in, or the declination bands their declinations fall in) (``observations.infrared.crossmatch``),
   writes ``match.npz``: per star the match's index, separation and neighbour count, and its catalogue columns (NaN
   or empty where none).
@@ -374,7 +374,7 @@ def infrared_match(ctx, gaia_file: str = "", catalogue_run: str = "", catalogue_
     if not gaia_path.is_absolute():
         gaia_path = ctx.output_root.parent / gaia_path
     with np.load(gaia_path) as f:
-        gaia = {k: f[k] for k in f.files if k in ("source_id", "ra", "dec", "pmra", "pmdec")}
+        gaia = {k: f[k] for k in f.files if k in ("source_id", "ra", "dec", "pmra", "pmdec", "ref_epoch")}
     cat_dir = Path(ctx.output_root.parent / (catalogue_run or ctx.output_root.name) / catalogue_stage)
     if any(cat_dir.glob("slice_*.npz")):                       # the TAP route: every band (they hold only bright rows)
         parts = [dict(np.load(f)) for f in sorted(cat_dir.glob("slice_*.npz"))]

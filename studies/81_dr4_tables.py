@@ -61,8 +61,9 @@ OUT = support.ROOT / "data" / "dr4_tables"
 QUIET_TARGET = 300_000           # quiet stars: ~100 a level-4 pixel; their epochs are some 6000 anonymous DataLink calls
 
 NEIGHBOURHOOD = "n.dr3_source_id, n.source_id, n.angular_distance, n.magnitude_difference, n.probable_match"
-DR4_COLUMNS = """d.ra, d.dec, d.l, d.b, d.parallax, d.parallax_error, d.pmra, d.pmdec, d.ruwe,
+DR4_COLUMNS = """d.ra, d.dec, d.l, d.b, d.ref_epoch, d.parallax, d.parallax_error, d.pmra, d.pmdec, d.ruwe,
        d.phot_g_mean_mag, d.phot_bp_mean_mag, d.phot_rp_mean_mag, d.bp_rp, d.phot_g_n_obs, d.phot_variable_flag,
+       d.phot_g_mean_flux, d.phot_g_mean_flux_error,
        d.ipd_gof_harmonic_amplitude, d.nu_eff_used_in_astrometry, d.pseudocolour, d.ecl_lat,
        d.astrometric_params_solved"""
 AP_COLUMNS = """ap.mh_gspspec, ap.mh_gspspec_lower, ap.mh_gspspec_upper, ap.alphafe_gspspec, ap.fem_gspspec,

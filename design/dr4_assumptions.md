@@ -34,7 +34,7 @@ re-check against the **final** data model on release (row A3).
 | B3 | `simulation/dr4_files.py` l. 89–91; `validation/self_challenge.py` l. 248–249, 360 | simulated magnitudes and F_ref from DR3 zero points | — | simulated flux and S/N scale slightly off if DR4's zero points differ |
 | B4 | `stars/band_ratios.py` l. 41 `PIVOTS`; `amortized/parameters.py` | DR3 pivots | DR4 passbands | **silent**, small (r_BP, r_RP prior centres) |
 | B5 | `simulation/waveforms.py` l. 101, `amortized/loader.py` l. 146, `self_challenge.py` l. 153 | band ratios (1, 1.4, 0.8) ± 15 %, a guess | calibrate on DR4 amplitudes | silent; multiband only (the first run is G only) |
-| B6 | (**guarded 2026-11-23**: the thermometer refuses any system but Gaia DR3) `stars/synthetic_photometry.py` l. 44, 61 | MARCS columns G3/BP3/RP3 (EDR3 passbands) | DR4 passbands if they differ | **silent**: BCs, colours, A_G/A_BP/A_RP in the wrong passband |
+| B6 | (**guarded 2026-11-23**: the thermometer refuses any system but Gaia DR3) `stars/synthetic_photometry.py` l. 44, 61 (2026-11-28: the campaign's thermometer takes DR3's G, BP, RP from the December list, by DR3 id, so it runs on day one; DR4's photometry once its relations exist) | MARCS columns G3/BP3/RP3 (EDR3 passbands) | DR4 passbands if they differ | **silent**: BCs, colours, A_G/A_BP/A_RP in the wrong passband |
 | B7 | (**guarded** with B6) `stars/colour_temperature.py` l. 82–97 `GIANTS`; `stars/colours.py` l. 39–45; `stars/thermometer.py` l. 72 `EMPIRICAL` | Mucciarelli+2021 on EDR3 magnitudes | DR4 colours | **silent**: T_eff biased by any passband or zero-point shift |
 | B8 | `stars/thermometer.py` l. 67–69 `FLOORS` | set for EDR3-calibrated systematics | re-check | silent |
 
@@ -45,7 +45,7 @@ re-check against the **final** data model on release (row A3).
 | C1 | (**guarded 2026-11-23**: every parallax consumer states its zero point, C2) `studies/50_december_list.py` `zero_points()`, `ZP_MEAN`; `49_dust_prior_dr3.py` l. 34; `37_dr3_counts.py` l. 71; `tasks/dust_prior.py` (`zero_point`) | Lindegren+2021 (`gaiadr3_zeropoint`), −0.017 mas mean | DR4's own recipe | **silent**: the DR3 package returns numbers for DR4 inputs |
 | C2 | `stars/thermometer.py` (`fit_star`), `tasks/dust_prior.py`, `stars/star_list.precut_dr4` and task `dr4-list` (2026-11-28) | **guarded 2026-11-23**: `fit_star` needs `zero_point_applied=True`; `dust-prior` and `dr4-list` need `--zero-point` (a number or `corrected`); studies 82 and 83 state 0.0 mas for DR4 (the pre-cut, the campaign's dust priors): unknown before DR4's paper, and 0 keeps more stars than DR3's −0.017 | DR4's own zero point when published: the dust priors rerun with it | now **loud** if unstated |
 | C3 | the December list (`list.npz`: `parallax_corrected`, `m_g_bright`), study 49's dust priors (study 83 recomputes them on DR4's parallaxes, 2026-11-28) | DR3 parallaxes | DR4 parallaxes | **silent**: distances, A₀ priors, luminosities stay DR3's unless recomputed |
-| C4 | `observations/infrared.py` `EPOCH_GAIA` | 2016.0; **guarded 2026-11-23**: a table's `ref_epoch` wins | DR4's `ref_epoch` (the draft's example query implies J2017.5) | silent only if a DR4 table lacks `ref_epoch` |
+| C4 | `observations/infrared.py` `EPOCH_GAIA` (2026-11-28: study 81 fetches DR4's `ref_epoch`; `infrared-match` passes it to the match) | 2016.0; **guarded 2026-11-23**: a table's `ref_epoch` wins | DR4's `ref_epoch` (the draft's example query implies J2017.5) | silent only if a DR4 table lacks `ref_epoch` |
 | C5 | `50_december_list.py` docstring | (fixed 2026-11-23: the parallax error scales as T^−½, not T^−1.5) | DR3's ϖ/σ = 2 is DR4's ≈ 2.8, so the cut is a generous superset | — |
 
 ## D. Source identity and the archive
@@ -81,8 +81,8 @@ re-check against the **final** data model on release (row A3).
 
 | # | Where | Now | DR4 | If unchanged |
 |---|---|---|---|---|
-| H1 | `stars/thermometer.py` (`fit_star(feh=0.0)`), no task assigning [Fe/H] | solar by default; no source chosen | DR4's own metallicities, validated (T1.17) | **silent**: T_eff and the mass biased by any metallicity spread |
-| H2 | the (ℓ, τ) covariance | [Fe/H] taken as exact | its error propagated (3 × 3 with [Fe/H]) | **silent**: errors understated, correlations missing |
+| H1 | `stars/thermometer.py` (`fit_star(feh=0.0)`), no task assigning [Fe/H] (2026-11-28: task `thermometer` assigns [Fe/H] by T1.17's ladder, DR4's GSP-Spec clean, else GSP-Phot, the error inflated by the validation's pull; else the population's mean and width) | solar by default; no source chosen | DR4's own metallicities, validated (T1.17) | **silent**: T_eff and the mass biased by any metallicity spread |
+| H2 | the (ℓ, τ) covariance (2026-11-28: the 3 × 3 covariance with [Fe/H] carried into the population fit, `Survey.R_obs`) | [Fe/H] taken as exact | its error propagated (3 × 3 with [Fe/H]) | **silent**: errors understated, correlations missing |
 
 ## G. Selection and domain
 

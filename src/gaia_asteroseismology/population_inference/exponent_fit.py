@@ -18,7 +18,11 @@ l ~ N(μ_l, σ_l²); the temperature along the giant branch, τ = τ₀ + β (l 
 slopes: a_g came out at 0.86 for a true 1, the bias growing with the stars' number (2026-11-24). **The measurements**,
 the hierarchical model's: l̂ = l + N(0, σ_L²), a share η of outliers with σ_L² + σ_out²; τ̂ = τ + N(0, σ_T²); a few anchors
 m̂ = m + N(0, σ_A²); the catalogue's φ̂ = φ + N(0, σ_φ̂²), each star's error (A47's error model; its shared offset cannot be
-fitted here, absorbed by f and μ_M, and is the spectroscopic validation's to bound). Everything is Gaussian given the outlier state z: the measurements o give x | o ~ N(μ_x|o, Σ_x|o)
+fitted here, absorbed by f and μ_M, and is the spectroscopic validation's to bound). With each star's measurement
+covariance R_n of (l̂, τ̂, φ̂) (``Survey.R_obs``: the thermometer's, ``stars.thermometer.fit_star_metallicity``, through
+``measurements_from_thermometer``; audit B2), R_n replaces σ_L², σ_T² and σ_φ̂² with their correlations, and the
+outliers add σ_out² to l̂'s variance; a star without a measured φ̂ keeps R_n's (l̂, τ̂) block only. Parallax errors grow
+with distance, so σ_l̂ grows along the branch: a single σ_L corrects the errors in variables wrongly, by l. Everything is Gaussian given the outlier state z: the measurements o give x | o ~ N(μ_x|o, Σ_x|o)
 and their own evidence N(o; H μ_x, H Σ_x Hᵀ + R_z), and then
 
     y | o ~ N(A μ_x|o + c,  A Σ_x|o Aᵀ + diag s²),
@@ -174,6 +178,7 @@ class Survey:
     F_obs: np.ndarray | None = None
     F_err: np.ndarray | None = None
     pieces: np.ndarray | None = None
+    R_obs: np.ndarray | None = None          # (N, 3, 3): each star's covariance of (l̂, τ̂, φ̂); None: the global σ's
 
     def __post_init__(self):
         n = len(self.L_obs)
@@ -187,7 +192,7 @@ class Survey:
         return bool(np.any(np.isfinite(np.asarray(self.F_obs))))
 
     @classmethod
-    def build(cls, comps, L_obs, T_obs, M_obs, F_obs=None, F_err=None) -> Survey:
+    def build(cls, comps, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None) -> Survey:
         k = max(len(c[0]) for c in comps)
         n = len(comps)
         lw = np.full((n, k), -np.inf)
@@ -197,10 +202,11 @@ class Survey:
             lw[i, : len(a)], mu[i, : len(a)], S[i, : len(a)] = a - np.max(a), b, c
         return cls(lw, mu, S, np.asarray(L_obs, float), np.asarray(T_obs, float), np.asarray(M_obs, float),
                    None if F_obs is None else np.asarray(F_obs, float),
-                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy())
+                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(),
+                   R_obs=_checked_covariances(R_obs, n))
 
     @classmethod
-    def from_cells(cls, pieces, L_obs, T_obs, M_obs, F_obs=None, F_err=None) -> Survey:
+    def from_cells(cls, pieces, L_obs, T_obs, M_obs, F_obs=None, F_err=None, R_obs=None) -> Survey:
         """Stars given by their grid cells (``pieces_from_cells`` each), padded with pieces of log mass −inf."""
         n, p = len(pieces), max(len(q) for q in pieces)
         out = np.tile(np.array([0.0, 1.0, 0.0, 1.0, -np.inf]), (n, p, 1))
@@ -212,7 +218,37 @@ class Survey:
         return cls(empty, np.zeros((n, 0, 2)), np.zeros((n, 0, 2, 2)), np.asarray(L_obs, float),
                    np.asarray(T_obs, float), np.asarray(M_obs, float),
                    None if F_obs is None else np.asarray(F_obs, float),
-                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), out)
+                   None if F_err is None else np.broadcast_to(np.asarray(F_err, float), (n,)).copy(), out,
+                   R_obs=_checked_covariances(R_obs, n))
+
+
+def _checked_covariances(R_obs, n: int):
+    """Each star's (l̂, τ̂, φ̂) covariance as (n, 3, 3) floats, finite and positive on the (l̂, τ̂) block."""
+    if R_obs is None:
+        return None
+    R = np.asarray(R_obs, float)
+    if R.shape != (n, 3, 3):
+        raise ValueError(f"R_obs has shape {R.shape}, not ({n}, 3, 3)")
+    lt = R[:, :2, :2]
+    if not np.all(np.isfinite(lt)) or np.any(lt[:, 0, 0] <= 0) or np.any(lt[:, 1, 1] <= 0) or \
+            np.any(lt[:, 0, 0] * lt[:, 1, 1] - lt[:, 0, 1] ** 2 <= 0):
+        raise ValueError("R_obs: each star's (l, τ) block must be finite and positive definite")
+    return R
+
+
+def measurements_from_thermometer(ell, tau, cov, feh_measured) -> dict:
+    """The thermometer's per-star results as the fit's measurements: ``ell`` = log₁₀ L/L☉ (as the fit's l), ``tau`` the
+    absolute log₁₀ T_eff (the fit's τ is relative to the Sun: τ − log₁₀ T☉, ``scaling_relations.LOG_TEFF_SUN``),
+    ``cov`` (N, 3, 3) of (ℓ, τ, φ) (``fit_star_metallicity``), ``feh_measured`` (N,) φ where a catalogue measured it,
+    NaN where not (that star's φ row then carries nothing). Returns L_obs, T_obs, F_obs, F_err, R_obs for ``Survey``."""
+    from .scaling_relations import LOG_TEFF_SUN
+    cov = np.array(cov, float)
+    F = np.asarray(feh_measured, float)
+    missing = ~np.isfinite(F)
+    cov[missing, 2, :] = cov[missing, :, 2] = 0.0
+    cov[missing, 2, 2] = MISSING
+    return {"L_obs": np.asarray(ell, float), "T_obs": np.asarray(tau, float) - LOG_TEFF_SUN, "F_obs": F,
+            "F_err": np.where(missing, 0.1, np.sqrt(cov[:, 2, 2])), "R_obs": cov}
 
 
 def _unpack(th):
@@ -261,10 +297,20 @@ def log_likelihood(th, data: Survey):
     var_anchor = jnp.where(anchored, SIG_A**2, MISSING)
     var_feh = jnp.where(measured, data.F_err**2, MISSING)
     absent = 0.5 * jnp.log(2 * jnp.pi * MISSING) * ((~anchored).astype(float) + (~measured).astype(float))
+    n = o.shape[0]
+    if data.R_obs is None:                                    # the global σ's, uncorrelated
+        R3 = jnp.einsum("nk,kj->nkj", jnp.stack([jnp.full_like(var_anchor, SIG_L**2),
+                                                  jnp.full_like(var_anchor, SIG_T**2), var_feh], -1), jnp.eye(3))
+    else:                                                     # each star's own (audit B2); unmeasured φ: no information
+        keep = jnp.where(measured, 1.0, 0.0)
+        mask = jnp.stack([jnp.ones(n), jnp.ones(n), keep], -1)
+        R3 = data.R_obs * mask[:, :, None] * mask[:, None, :]
+        R3 = R3.at[:, 2, 2].set(jnp.where(measured, data.R_obs[:, 2, 2], MISSING))
+    R_base = jnp.zeros((n, 4, 4)).at[:, 0, 0].set(var_anchor).at[:, 1:, 1:].set(R3)
+    e_l = jnp.zeros((4, 4)).at[1, 1].set(1.0)
     out = []
-    for log_w, var_lo in ((jnp.log1p(-eta), SIG_L**2), (jnp.log(eta), SIG_L**2 + SIG_OUT**2)):
-        R = jnp.stack([var_anchor, jnp.full_like(var_anchor, var_lo), jnp.full_like(var_anchor, SIG_T**2), var_feh], -1)
-        Sig_o = cov_x[None] + jnp.einsum("nk,kj->nkj", R, jnp.eye(4))                            # (N, 4, 4)
+    for log_w, var_out in ((jnp.log1p(-eta), 0.0), (jnp.log(eta), SIG_OUT**2)):
+        Sig_o = cov_x[None] + R_base + var_out * e_l[None]                                         # (N, 4, 4)
         Sig_o_inv = jnp.linalg.inv(Sig_o)
         r = o - mu_x
         _, logdet_o = jnp.linalg.slogdet(Sig_o)
@@ -323,7 +369,8 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
     jax.config.update("jax_enable_x64", True)
     arrays = Survey(*(jnp.asarray(v) for v in (data.lw, data.mu, data.S, data.L_obs, data.T_obs, data.M_obs,
                                                data.F_obs, data.F_err)),
-                    pieces=None if data.pieces is None else jnp.asarray(data.pieces))
+                    pieces=None if data.pieces is None else jnp.asarray(data.pieces),
+                    R_obs=None if data.R_obs is None else jnp.asarray(data.R_obs))
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
     fixed = {**({} if data.has_metallicity else NO_METALLICITY), **(fixed or {})}
     for k, v in fixed.items():

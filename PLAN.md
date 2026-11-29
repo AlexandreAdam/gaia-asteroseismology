@@ -902,8 +902,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       star by star so a resubmit continues; the method a plug-in (`"grid"`: the settled rule and the LSP integral, whose
       reference cell T1.13 (f) replaces). The grid's ranges moved here from `tasks.grid_refinement`. Tested on a small
       simulated shard through the real files (resume, time-out and continue, merge, the F1 guard).
-    - [ ] **T1.14c `thermometer`**: a task from the star list, its photometry (Gaia's mean magnitudes, the 2MASS match),
-      its dust priors and a stated zero point to (ℓ, τ) and their covariance per star (`stars.thermometer`).
+    - [x] **T1.14c `thermometer`**: a task from the star list, its photometry (Gaia's mean magnitudes, the 2MASS match),
+      its dust priors and a stated zero point to (ℓ, τ) and their covariance per star (`stars.thermometer`). **Built
+      2026-11-28** (audit B2): tasks `thermometer`, `thermometer-summary` (DR3's G, BP, RP, decided 2026-11-28; 2MASS
+      through `infrared-match` on the pre-cut stars; DR4's dust priors and parallaxes; [Fe/H] by T1.17's ladder, its error
+      inflated by the validation's pull, else the population's mean and width; (ℓ, τ, φ) and the 3 × 3 covariance); the
+      population fit takes each star's covariance (`Survey.R_obs`, `measurements_from_thermometer`), `population-fit
+      --measurements`; study 83's `infrared`, `thermometer`, `thermo-summary` stages.
     - [ ] **T1.14d One run, tested end to end**: a study chaining T1.14a–c (later T1.8) on simulated DR4 files
       (`simulation/dr4_files`, through the real reader), with an end-to-end test and golden numbers of its own; it is E7's
       rehearsal (throughput, failures), and on December 2 the same run on DR4 (`design/dr4_checklist.md`).
@@ -1189,13 +1194,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     | 1 | DR3 → DR4 ids | study 81 `--fetch-list` (the list's DR3 selection joined through `dr3_neighbourhood`, login node); study 82 `dr4-list` (`dr4_table_of`) | DR4's names confirmed on the day (`--check`) | yes |
     | 2 | epochs | study 82 `--fetch-epochs list|quiet --part i --parts n` (login node), after the **DR4 pre-cut** (`precut_dr4`, in `dr4-list`); study 83 `clean-list`, `clean-quiet` (`epochs-to-clean --per-task 10`) | the archive's limits re-measured; how many parts the archive tolerates (Alexandre) | yes |
     | 3 | parameters | study 81: DR4's gaia_source and astrophysical_parameters in the list's query; `precut.npz`, read by every later stage | as 1 | yes |
-    | 4 | final selection | `amortized.domain.T1`; the pre-cut on DR4's G and parallaxes | the cut on L, T_eff and ŝ_G needs the thermometer (audit B2) and the tokens | no |
+    | 4 | final selection | `amortized.domain.T1`; the pre-cut on DR4's G and parallaxes; L and T_eff from the thermometer (study 83) | the cut as a run: ŝ_G from the tokens, with the NPE route (T1.19 (d)) | no |
     | 5 | instrument | study 81 `--count-quiet`, `--fetch-quiet` (3 × 10⁵ stars); study 83 `quiet`, `instrument` | — | yes |
     | 6 | dust priors | study 83 `dust`, `dust-summary` on the pre-cut stars, keyed by DR4 id, `--zero-point 0.0` stated | not run in the test (needs the maps) | yes |
     | 7 | metallicities | study 83 `metallicity` (study 61's catalogues, DR4's columns) | not run in the test (needs the catalogues) | yes |
-    | 8 | thermometer | `stars.thermometer` (T1.7) | the per-star (ℓ, τ, ζ) and covariances as a run (audit B2) | no |
+    | 8 | thermometer | study 83 `infrared`, `thermometer` (50 shards), `thermo-summary`: (ℓ, τ, [Fe/H]) and covariances | DR4's passbands for the relations (DR3's magnitudes meanwhile: register B6) | yes |
     | 9 | per-star stage | study 83 `pilot` (`pilot-select`: 2000 stars in cells of G epochs (< 55, 55–94, ≥ 95; A62, WP12) × study 55's five S/N strata, 125 a cell, 150 for the rich), `stars`, `merge` | the whole of T1 (~1.6 × 10⁵ stars, ~13 000 GPU-hours on the grid) waits for the NPE method (T1.19 (d)) | pilot only |
-    | 10 | population fit | task `population-fit` | its DR4 inputs (8, 9) | no |
+    | 10 | population fit | task `population-fit --measurements` (each star's covariance, audit B2) | a population sample (the staged first look's D4; a stratified pilot is not one) and the selection term (audit B3) | no |
   - [ ] **T1.19 Study 62's head against DR4's inputs, and the v2 stream** (**added 2026-11-26**, your call: the NPE is
     critical and takes days to train; audit, chapter "The NPE's training"). Study 62 (`template-head-lsp-gband-v0`) is
     training; its prior, parameters, G-only band, LSP and budget match the plan, its inputs do not all match DR4's:
@@ -1467,6 +1472,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-28 | Every DR4 step runs on the cluster: the archive downloads on a login node (tmux, as study 50), everything else as Slurm jobs; the laptop only tests on simulated DR4 and plans | Your call: the data and the work stay where the runs are; nothing about DR4 passes through the laptop |
 | 2026-11-28 | The list's epochs are fetched only for the stars that pass a DR4 pre-cut: T1's G range and study 50's luminosity bound with DR4's parallaxes (zero point stated, 0) | Your call: the 3.9 × 10⁶ listed stars are some 78 000 anonymous DataLink calls; the pre-cut keeps every star DR4 allows in T1 |
 | 2026-11-28 | The DR4 campaign runs the grid stage on a pilot of 2000 stars, not on all of T1; drawn in cells of G epochs (sparse < 55, typical 55–94, rich ≥ 95, the rich oversampled: A62, WP12) × study 55's five S/N strata | Your call: at ~5 A100-minutes a star T1's ~1.6 × 10⁵ stars are ~13 000 GPU-hours, a month on 16 GPUs; the whole of T1 waits for the NPE method |
+| 2026-11-28 | The thermometer takes DR3's mean G, BP, RP (in the December list) with DR4's parallaxes, dust priors and metallicities, until DR4's passbands have their own relations | Your call: the relations (Mucciarelli et al., MARCS's G3/BP3/RP3) are calibrated on DR3's passbands and refuse DR4's (register B6, B7); the thermometer then runs on day one |
+| 2026-11-28 | Each star's (ℓ, τ, [Fe/H]) covariance replaces the population fit's global σ_L, σ_T (audit B2); a star's [Fe/H] error is its catalogue's inflated by the source's pull against APOGEE (else GALAH), at least 1; a star without one is fitted at the population's mean and width, its φ̂ recorded as missing | Your call: on a survey with σ_L from 0.03 to 0.18 dex the global σ took a_g to 0.79 and a_ρ to 0.37 (truth 1, ½); the covariances recover them |
 
 ## Done log
 
@@ -1733,6 +1740,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-28 | T1.18 item 2 (audit D6): `epochs-to-clean --per-task P --n-batches K`, index i taking batches iP … min((i + 1)P, K) − 1 in turn, each to its own clean file and summary (done per batch; the sources and scan law read once a task), so a stage of ⌈K/P⌉ tasks fits rusty's 500 submitted jobs (array tasks count one by one); the readers unchanged; tested against one batch a task (`tests/test_epoch_files_run.py`) | this commit |
 | 2026-11-28 | T1.18 (audit D6): the DR4 campaign. Study 81 now downloads only (`--tables` became task `dr4-list`), and fetches the commanded scan law (one sample in 10 min, in slices; register A9). Study 82: run `dr4-list-v0` (task `dr4-list`: identities and the DR4 pre-cut, `stars.star_list.precut_dr4`) and the login-node epochs' fetch in parts (`fetch_raw_epochs(part=, parts=)`). Study 83: run `dr4-campaign-v0` (clean files, the quiet stars' input, the instrument, dust priors, metallicities, the stage's pilot by task `pilot-select` and `hdf5_files.gather_stars`, the stage, the merge), its arrays sized from the fetched ids; planned offline (10 jobs, 252 tasks). End to end on simulated DR4 (`tests/test_dr4_campaign.py`); readiness: items 1–3, 5–7 ready, 9 as a pilot | this commit |
 | 2026-11-28 | T1.18 (audit D6), WP12: the campaign's pilot drawn in cells of G epochs (< 55, 55–94, ≥ 95) × S/N, epoch-major as study 70 v2, 125 a cell and 150 for the rich (`pilot-select --epoch-strata --cell-counts`, `pilot_cells`); its place in the proposed staged first look at DR4 is D2 | this commit |
+| 2026-11-28 | T1.14c (audit B2): each star's measurement covariance in the population fit (`exponent_fit.Survey.R_obs`, `measurements_from_thermometer`: τ to the fit's solar reference, an unmeasured φ uninformative); tasks `thermometer` and `thermometer-summary` (DR3's magnitudes, 2MASS, DR4's dust priors and parallaxes, [Fe/H] by the ladder with the validation's inflation, every failure counted); `population-fit --measurements` (no truth needed; the stars left out counted by why); `infrared-match` keeps DR4's `ref_epoch`; study 81 fetches `ref_epoch` and G's mean flux and error; study 83's `infrared`, `thermometer`, `thermo-summary` stages (13 jobs, 304 tasks). Tests: the global σ's bias and its removal (`test_exponent_fit`), the task on synthetic giants and the fit on its output (`test_thermometer_task`); model book B6 | this commit |
 
 ## Parking lot
 Ideas not yet scheduled:

@@ -1,0 +1,122 @@
+"""The thermometer as tasks (``tasks.thermometer``): synthetic giants from the thermometer's own model, written as the
+campaign's files (DR4's rows, the list's DR3 magnitudes, the 2MASS match, the dust priors, the metallicities'
+validation), fitted in two shards and gathered: (ℓ, τ) recovered, each star's [Fe/H] from the ladder with its
+inflated error or, without one, the population's, every failure counted, and the result the population fit's input."""
+import json
+
+import numpy as np
+import pytest
+
+from gaia_asteroseismology.tasks import get_task
+from gaia_asteroseismology.tasks.registry import TaskContext
+
+
+@pytest.fixture(scope="module")
+def files(tmp_path_factory):
+    from gaia_asteroseismology.stars import thermometer as th
+    from gaia_asteroseismology.stars.synthetic_photometry import SyntheticPhotometry
+    root = tmp_path_factory.mktemp("thermo")
+    model = th.PhotometricModel(SyntheticPhotometry())
+    rng = np.random.default_rng(0)
+    n = 8
+    teff, a0, ell, plx = rng.uniform(3700, 4800, n), rng.uniform(0.1, 1.0, n), rng.uniform(2.6, 3.5, n), np.full(n, 0.6)
+    mags = [th.synthetic_star(model, t, a, l, p, feh=-0.2) for t, a, l, p in zip(teff, a0, ell, plx, strict=True)]
+    sid = np.arange(100, 100 + n, dtype=np.int64) * 7
+    dr3 = sid + 1
+    flags_clean, flags_bad = "0" * 41, "1" + "0" * 40
+    src = {"source_id": sid, "dr3_source_id": dr3, "parallax": plx.copy(), "parallax_error": np.full(n, 0.01),
+           "mh_gspspec": np.full(n, -0.2), "mh_gspspec_lower": np.full(n, -0.25), "mh_gspspec_upper": np.full(n, -0.15),
+           "flags_gspspec": np.array([flags_clean] * n), "mh_gspphot": np.full(n, -0.1),
+           "mh_gspphot_lower": np.full(n, -0.3), "mh_gspphot_upper": np.full(n, 0.1),
+           "phot_g_mean_flux": np.full(n, 1e6), "phot_g_mean_flux_error": np.full(n, 50.0), "phot_g_n_obs": np.full(n, 400)}
+    src["flags_gspspec"][1] = flags_bad                        # star 1: GSP-Spec flagged, GSP-Phot used
+    src["mh_gspspec"][2] = src["mh_gspphot"][2] = np.nan       # star 2: no measurement, the population's
+    src["parallax"][3] = -0.1                                  # star 3: no usable parallax
+    lst = {"source_id": dr3[np.arange(n) != 4],                # star 4: not in the list (no DR3 magnitudes)
+           **{c: np.array([m[b] for m in mags])[np.arange(n) != 4] for b, c in
+              (("G", "phot_g_mean_mag"), ("BP", "phot_bp_mean_mag"), ("RP", "phot_rp_mean_mag"))}}
+    match = {"source_id": sid}
+    for b, (mc, ec) in {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
+                        "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}.items():
+        match[mc], match[ec] = np.array([m[b] for m in mags]), np.full(n, 0.02)
+    match["wise_k_m_2mass"][5] = np.nan                        # star 5: no K_s
+    dust = {"source_id": sid, "mean": a0.copy(), "sd": np.full(n, 0.2)}
+    summary = {"sources": {"mh_gspspec_clean": {"against": {"apogee": {"all": {"pull": 2.0}}}},
+                           "mh_gspphot": {"against": {"apogee": {"all": {"pull": 0.8}}}}}}
+    for name, d in (("sources", src), ("list", lst), ("match", match), ("dust", dust)):
+        np.savez(root / f"{name}.npz", **d)
+    (root / "metallicity.json").write_text(json.dumps(summary))
+    return {"root": root, "teff": teff, "ell": ell, "sid": sid}
+
+
+def test_the_thermometer_task_fits_the_campaigns_stars(files):
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.tasks.thermometer import FEH_PRIOR, STATUS
+    root = files["root"]
+    opts = {k: str(root / f"{k if k != 'list_file' else 'list'}.npz") for k in ("sources", "list_file", "match", "dust")}
+    opts.update(metallicity=str(root / "metallicity.json"), zero_point="0.0")
+    from gaia_asteroseismology.tasks.runner import execute
+    for i in range(2):
+        execute("thermometer", run="r", stage="thermometer", index=i, count=2, output_root=root / "run", options=opts)
+    execute("thermometer-summary", run="r", stage="summary", index=0, count=1, output_root=root / "run",
+            options={"from_stage": "thermometer", "from_count": 2})
+    with np.load(root / "run" / "summary" / "thermometer.npz") as f:
+        t = {k: f[k] for k in f.files}
+    assert t["source_id"].tolist() == files["sid"].tolist()
+    status = t["status"].tolist()
+    assert status[3] == STATUS["no_parallax"] and status[4] == STATUS["no_gaia"] and status[5] == STATUS["no_Ks"]
+    ok = t["status"] == STATUS["fitted"]
+    assert ok.sum() == 5
+    sd = np.sqrt(t["cov"][ok, 0, 0])
+    assert np.all(np.abs(t["ell"][ok] - files["ell"][ok]) < 3 * sd)
+    assert np.all(np.abs(10 ** t["tau"][ok] - files["teff"][ok]) < 3 * t["teff_sd"][ok] + 30)
+    assert t["feh_source"].tolist()[:3] == [1, 2, 0]
+    np.testing.assert_allclose(t["cov"][0, 2, 2], (0.05 * 2.0) ** 2)            # GSP-Spec's error × its pull
+    np.testing.assert_allclose(t["cov"][1, 2, 2], 0.2**2)                       # GSP-Phot's, pull < 1: not shrunk
+    assert np.isnan(t["feh_measured"][2]) and t["feh"][2] == FEH_PRIOR[0]       # the population's, recorded as such
+    np.testing.assert_allclose(t["cov"][2, 2, 2], FEH_PRIOR[1] ** 2)           # its spread carried into (ℓ, τ)
+    assert np.all(t["cov"][2, :2, 2] != 0)                                      # through the Jacobian
+    summary = json.loads((root / "run" / "summary" / "summary.json").read_text())
+    assert summary["status"]["fitted"] == 5 and summary["feh_source"]["none"] == 1
+    m = ef.measurements_from_thermometer(t["ell"][ok], t["tau"][ok], t["cov"][ok], t["feh_measured"][ok])
+    ef.Survey.build([ef.components_from_truth([1.5, 0.5])] * int(ok.sum()), m["L_obs"], m["T_obs"],
+                    np.full(ok.sum(), np.nan), m["F_obs"], m["F_err"], R_obs=m["R_obs"])   # the fit's input
+
+
+def test_the_thermometer_needs_a_stated_zero_point(files):
+    with pytest.raises(ValueError, match="zero-point"):
+        get_task("thermometer").function(TaskContext("r", "t", 0, 1, files["root"] / "run"), sources="a",
+                                         list_file="b", match="c")
+
+
+def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(tmp_path, monkeypatch):
+    """``population-fit --measurements``: stage stars as grid cells (the stage's reader stood in), the thermometer's
+    (ℓ, τ, φ) and covariances, no truth; a star the stage failed, one the thermometer has no row for and one it could
+    not fit are each counted, the rest fitted."""
+    from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    from gaia_asteroseismology.star_inference import adaptive_grid as ag
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks.runner import execute
+    n = 12
+    grids = [ag.refine(lambda x, u, cx=cx: -0.5 * ((x - cx) / 0.02) ** 2, ss.X_RANGE, ss.U_RANGE, max_cells=600)
+             for cx in np.linspace(-1.3, -0.7, n)]
+    sid = np.arange(1, n + 1, dtype=np.int64)
+    status = np.array([b"ok"] * n, dtype="S8")
+    status[0] = b"failed"
+    stage = {"stars": {"source_id": sid, "status": status}, "attrs": {"u_edges": grids[0].u_edges}}
+    monkeypatch.setattr(ss, "read", lambda path: stage)
+    monkeypatch.setattr(ss, "star_cells", lambda st, i: ss._cells_of(grids[i], np.arange(grids[i].n_cells), 0.0))
+    keep = sid != 2                                                   # star 2: no thermometer row
+    cov = np.tile(np.diag([0.04**2, 0.005**2, 0.1**2]), (n, 1, 1))
+    th = {"source_id": sid[keep], "ell": np.linspace(2.6, 3.4, n)[keep], "tau": np.full(n, LOG_TEFF_SUN - 0.15)[keep],
+          "cov": cov[keep], "feh_measured": np.full(n, np.nan)[keep], "status": np.zeros(n, int)[keep]}
+    th["status"][1] = 4                                               # star 3: the thermometer failed
+    np.savez(tmp_path / "thermometer.npz", **th)
+    (tmp_path / "stars.h5").write_text("")
+    execute("population-fit", run="r", stage="fit", index=0, count=1, output_root=tmp_path / "run",
+            options={"stars": str(tmp_path / "stars.h5"), "measurements": str(tmp_path / "thermometer.npz"),
+                     "maxiter": 20})
+    out = json.loads((tmp_path / "run" / "fit" / "fit.json").read_text())
+    assert out["measurements"] == "thermometer" and out["stars_used"] == n - 3
+    assert out["left_out"] == {"stage_failed": 1, "no_thermometer_row": 1, "thermometer_not_fitted": 1}
+    assert "fit_truth" not in out and np.isfinite(out["fit_cells"]["neg_log_post"])

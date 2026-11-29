@@ -1,0 +1,222 @@
+"""The thermometer as tasks: each listed star's (ℓ, τ, [Fe/H]) and their covariance, the population fit's measurements
+(T1.14c, T1.7, T1.17; audit B2; study 83).
+
+* ``thermometer --sources S --list-file L --match M --dust D --metallicity V --zero-point Z --bc-grid B``: index i of
+  N takes the stars i, i + N, … of S (the campaign's ``precut.npz``: DR4's rows, ``dr3_source_id``) and fits each with
+  ``stars.thermometer.fit_star_metallicity``:
+
+  - **G, BP, RP from DR3** (decided 2026-11-28): L's mean magnitudes (study 50's list), joined by the DR3 id, in the
+    system the relations are calibrated on (``check_inputs``: DR4's passbands refused until their own are in, register
+    B6, B7), each with ``GAIA_MEAN_ERRORS`` (Gaia's mean magnitudes at G < 13 are good to a few mmag; the floors,
+    0.02–0.08 mag, dominate);
+  - **J, H, K_s** from M (``infrared-match``'s ``match.npz`` on S: 2MASS through AllWISE), each with its own error, a
+    band left out where 2MASS has none;
+  - **the prior on A₀** from D (``dust-prior-summary``'s ``dust_prior.npz``, by DR4 id; flat where none);
+  - **the parallax**, DR4's less the stated zero point Z [mas] (register C2);
+  - **the variability** r in G from DR4's mean flux, its error and the number of CCD observations,
+    r = 1.0857 √n σ_F / F [mag] (the 2MASS bands' single epochs: ``VARIABILITY``), 0 where they are missing;
+  - **[Fe/H]** by the ladder decided 2026-11-24 (T1.17 (a)): DR4's GSP-Spec with its first 13 flags zero, else
+    GSP-Phot, each with half its 16th–84th percentile range inflated by the source's pull against APOGEE (else GALAH)
+    in V (``metallicity-validation``'s summary; at least 1); else no measurement, and the fit is made at the
+    population's mean and width (``FEH_PRIOR``, A47) so that (ℓ, τ) carry its spread, φ̂ recorded as missing.
+
+  Writes ``thermometer_<i>.npz``: per star source_id, ℓ, τ (absolute log₁₀ T_eff), φ (the value used), ``feh_measured``
+  (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec, 2 GSP-Phot), the 3 × 3 covariance, T_eff, A₀ and their errors,
+  χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed).
+* ``thermometer-summary --from-stage S --from-count N``: the shards into ``thermometer.npz`` (sorted by source_id) and
+  ``summary.json`` (counts by status and by [Fe/H] source; the median errors). The population fit reads it through
+  ``exponent_fit.measurements_from_thermometer``.
+
+About 0.1 s a star on one core (three fits: φ and φ ± a step for the Jacobian).
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``ell``, ``tau``    ℓ, τ        log₁₀ L/L☉, log₁₀ T_eff
+``feh``             φ           [Fe/H] [dex]
+``cov``             C₃          covariance of (ℓ, τ, φ)
+``rms_g``           r           the star's variability in G [mag]
+``zero_point``      ZP          the parallax zero point stated [mas]
+==================  ==========  ===============================================================
+
+Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together"; PLAN
+T1.14c.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from .registry import task
+
+GAIA_MEAN_ERRORS = {"G": 0.003, "BP": 0.005, "RP": 0.005}     # mag: DR3's mean magnitudes at G < 13, generous
+FEH_PRIOR = (-0.2, 0.3)          # the population's [Fe/H] mean and width (population_model's defaults; A47)
+TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
+           "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
+STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4}
+SOURCES = {"none": 0, "gspspec": 1, "gspphot": 2}
+
+
+def _path(ctx, p: str) -> Path:
+    return Path(p) if Path(p).is_absolute() else Path(ctx.output_root).parent / p
+
+
+def _by_id(ids, table: dict, key: str = "source_id") -> np.ndarray:
+    """For each of ``ids``, its row in ``table`` (−1 if absent)."""
+    ref = np.asarray(table[key], np.int64)
+    order = np.argsort(ref)
+    pos = np.clip(np.searchsorted(ref[order], ids), 0, max(ref.size - 1, 0))
+    found = ref.size > 0
+    hit = found & (ref[order][pos] == ids) if found else np.zeros(len(ids), bool)
+    return np.where(hit, order[pos], -1)
+
+
+def inflation(summary: dict | None) -> dict:
+    """Each [Fe/H] source's error inflation: its overall pull against APOGEE (else GALAH), at least 1; 1 without V."""
+    out = {}
+    for name in ("mh_gspspec_clean", "mh_gspphot"):
+        pull = np.nan
+        against = ((summary or {}).get("sources", {}).get(name, {}) or {}).get("against", {})
+        for survey in ("apogee", "galah"):
+            if survey in against and np.isfinite(against[survey]["all"].get("pull", np.nan)):
+                pull = against[survey]["all"]["pull"]
+                break
+        out[name] = max(1.0, float(pull)) if np.isfinite(pull) else 1.0
+    return out
+
+
+def metallicity_ladder(cols: dict, inflate: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(φ̂, σ_φ̂, source) per star by the ladder (module docstring); NaN and source 0 where none."""
+    from .metallicity import clean_gspspec
+    n = len(cols["source_id"])
+    feh, err, src = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, int)
+    for stem, code, key in (("mh_gspphot", 2, "mh_gspphot"), ("mh_gspspec", 1, "mh_gspspec_clean")):   # GSP-Spec last: wins
+        if stem not in cols:
+            continue
+        m = np.asarray(cols[stem], float)
+        e = 0.5 * (np.asarray(cols[f"{stem}_upper"], float) - np.asarray(cols[f"{stem}_lower"], float))
+        ok = np.isfinite(m) & np.isfinite(e) & (e > 0)
+        if code == 1:
+            ok &= clean_gspspec(cols["flags_gspspec"])
+        feh[ok], err[ok], src[ok] = m[ok], e[ok] * inflate[key], code
+    return feh, err, src
+
+
+def variability_rms(cols: dict) -> np.ndarray:
+    """r = 1.0857 √n σ_F / F [mag] from DR4's mean G flux (module docstring); 0 where the columns are missing."""
+    names = ("phot_g_mean_flux", "phot_g_mean_flux_error", "phot_g_n_obs")
+    if not all(k in cols for k in names):
+        return np.zeros(len(cols["source_id"]))
+    f, e, n = (np.asarray(cols[k], float) for k in names)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        r = 1.0857 * np.sqrt(n) * e / f
+    return np.where(np.isfinite(r) & (r > 0), r, 0.0)
+
+
+@task("thermometer")
+def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
+                zero_point: str = "", bc_grid: str = ""):
+    """This index's stars through the thermometer (module docstring)."""
+    from ..stars import thermometer as th
+    from ..stars.synthetic_photometry import SyntheticPhotometry
+    if not sources or not list_file or not match or zero_point == "":
+        raise ValueError("thermometer needs --sources, --list-file, --match and --zero-point (register C2)")
+    def load(p, keys=None):
+        with np.load(_path(ctx, p), allow_pickle=False) as f:
+            return {k: f[k] for k in (keys or f.files)}
+    cols = load(sources)
+    n_all = len(cols["source_id"])
+    mine = np.arange(ctx.index, n_all, ctx.count)
+    cols = {k: np.asarray(v)[mine] for k, v in cols.items()}
+    sid = np.asarray(cols["source_id"], np.int64)
+    dr3 = load(list_file, ("source_id", "phot_g_mean_mag", "phot_bp_mean_mag", "phot_rp_mean_mag"))
+    i3 = _by_id(np.asarray(cols["dr3_source_id"], np.int64), dr3)
+    mt = load(match)
+    im = _by_id(sid, mt)
+    du = load(dust) if dust else None
+    idu = _by_id(sid, du) if du is not None else np.full(sid.size, -1)
+    summary = json.loads(_path(ctx, metallicity).read_text()) if metallicity else None
+    feh_m, feh_e, feh_src = metallicity_ladder(cols, inflation(summary))
+    rms = variability_rms(cols)
+    zp = float(zero_point)
+    model = th.PhotometricModel(SyntheticPhotometry(_path(ctx, bc_grid) if bc_grid else None))
+    n = sid.size
+    out = {"source_id": sid, "ell": np.full(n, np.nan), "tau": np.full(n, np.nan), "feh": np.full(n, np.nan),
+           "feh_measured": feh_m, "feh_source": feh_src, "cov": np.full((n, 3, 3), np.nan),
+           "teff": np.full(n, np.nan), "teff_sd": np.full(n, np.nan), "a0": np.full(n, np.nan),
+           "a0_sd": np.full(n, np.nan), "chi2": np.full(n, np.nan), "n_bands": np.zeros(n, int),
+           "status": np.zeros(n, int)}
+    for j in range(n):
+        mags, errs = {}, {}
+        if i3[j] >= 0:
+            for band, col in (("G", "phot_g_mean_mag"), ("BP", "phot_bp_mean_mag"), ("RP", "phot_rp_mean_mag")):
+                v = float(dr3[col][i3[j]])
+                if np.isfinite(v):
+                    mags[band], errs[band] = v, GAIA_MEAN_ERRORS[band]
+        if im[j] >= 0:
+            for band, (mc, ec) in TWOMASS.items():
+                v, e = float(mt[mc][im[j]]), float(mt[ec][im[j]])
+                if np.isfinite(v) and np.isfinite(e) and e > 0:
+                    mags[band], errs[band] = v, e
+        plx = float(cols["parallax"][j]) - zp
+        plx_err = float(cols["parallax_error"][j])
+        if not {"G", "BP", "RP"} & set(mags):
+            out["status"][j] = STATUS["no_gaia"]
+            continue
+        if "Ks" not in mags:
+            out["status"][j] = STATUS["no_Ks"]
+            continue
+        if not (np.isfinite(plx) and plx > 0 and np.isfinite(plx_err)):
+            out["status"][j] = STATUS["no_parallax"]
+            continue
+        prior = th.ExtinctionPrior()
+        if idu[j] >= 0 and np.isfinite(du["mean"][idu[j]]) and np.isfinite(du["sd"][idu[j]]):
+            prior = th.ExtinctionPrior(float(du["mean"][idu[j]]), float(du["sd"][idu[j]]))
+        feh, err = (feh_m[j], feh_e[j]) if feh_src[j] else FEH_PRIOR
+        try:
+            r = th.fit_star_metallicity(model, mags, errs, plx, plx_err, float(feh), float(err), prior,
+                                        rms_g=float(rms[j]), photometric_system="Gaia DR3", zero_point_applied=True)
+        except Exception as error:                     # noqa: BLE001 (one star's failure must not stop the shard)
+            print(f"star {sid[j]}: {error!r:.160}", flush=True)
+            out["status"][j] = STATUS["failed"]
+            continue
+        out["ell"][j], out["tau"][j], out["feh"][j] = r.mean
+        out["cov"][j] = r.cov
+        f = r.fit
+        out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = f.teff, f.teff_sd, f.a0, f.a0_sd
+        out["chi2"][j], out["n_bands"][j] = f.chi2, f.n_bands
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    part = ctx.output_dir / f"thermometer_{ctx.index:04d}.part.npz"
+    np.savez(part, **out)
+    part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
+    return {"stars": int(n), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
+
+
+@task("thermometer-summary")
+def thermometer_summary(ctx, from_stage: str = "thermometer", from_count: int = 0):
+    """The shards into one file (module docstring)."""
+    from .runner import missing_indices
+    if from_count < 1:
+        raise ValueError("thermometer-summary needs --from-count")
+    missing = missing_indices(ctx.output_root, from_stage, from_count)
+    if missing:
+        raise RuntimeError(f"stage {from_stage}: indices {missing} are not done")
+    parts = [dict(np.load(ctx.stage_dir(from_stage) / f"thermometer_{i:04d}.npz")) for i in range(from_count)]
+    out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    order = np.argsort(out["source_id"])
+    out = {k: v[order] for k, v in out.items()}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / "thermometer.npz", **out)
+    ok = out["status"] == STATUS["fitted"]
+    summary = {"stars": int(out["source_id"].size),
+               "status": {k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()},
+               "feh_source": {k: int(np.sum(out["feh_source"][ok] == v)) for k, v in SOURCES.items()},
+               "median_sigma_ell": float(np.nanmedian(np.sqrt(out["cov"][ok, 0, 0]))) if ok.any() else None,
+               "median_sigma_tau": float(np.nanmedian(np.sqrt(out["cov"][ok, 1, 1]))) if ok.any() else None}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary), flush=True)
+    return summary["status"]
