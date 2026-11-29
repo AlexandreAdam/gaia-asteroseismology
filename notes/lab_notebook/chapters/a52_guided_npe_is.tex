@@ -156,16 +156,48 @@ the bright stars hardly matter is reversed. Study 70's analysis now weights its 
 (\code{data/snr\_mix/shares.json}), the conservative case for the faint strata. Every star inside the luminosity cut is
 modelled, whatever its variability type, so these stars are T1's.
 
+\paragraph{Corrected: all of T1, not only DR3's variables (2026-11-28).} The sample above was selected on
+\code{has\_epoch\_photometry}, which in DR3 means a variable candidate: 99.4\,\% of its T1 giants are flagged
+\code{VARIABLE} (found by the audit, B3b). In the December list they are \snmVarShare\,\% of T1, \snmVarFaint\,\% at
+$\log L$ 2.5--2.7, \snmVarMid\,\% at 2.9--3.1 and \snmVarBright\,\% at 3.5--3.7; weighting the sample by luminosity does
+not undo that, so the mix above is DR3's variables', not T1's, and the sentence ``every star inside the luminosity cut is
+modelled'' was wrong. Corrected (\code{t1\_measured}): in each 0.1\,dex bin of $\log L$ the list's variable fraction of
+the weight goes to the variable candidates as above, and the rest to stars DR3 found constant, at the list's
+non-variable magnitudes with the amplitude relation (low) or twice it (high, the modes' visibilities), capped at S/N 1
+(above it, their dozens of epochs would have flagged them). Catalogued LPVs are then \snmLpvShare\,\% of T1. The shares:
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+ & $<0.1$ & 0.1--0.3 & 0.3--1 & 1--3 & $>3$\\
+\midrule
+all of T1, low & \snmAllLowA & \snmAllLowB & \snmAllLowC & \snmAllLowD & \snmAllLowE\\
+all of T1, high & \snmAllHighA & \snmAllHighB & \snmAllHighC & \snmAllHighD & \snmAllHighE\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Between \snmAllLowE{} and \snmAllHighE\,\% of T1 has S/N above 3}, not ``at least a third'': the range is the
+variable candidates outside the LPV catalogue, whose amplitudes DR3 did not measure; the constant stars barely move it.
+Most of T1 sits between S/N 0.1 and 1. A caveat on the LPVs' S/N (the audit, B3b): the catalogue's periods
+for T1-like giants (median about 190 days) hardly change with luminosity (a slope of $-0.05$ in log period against
+$\log L$, where $\nu_{\max}$ would give $-1$), so its amplitudes are mostly those of long secondary periods or aliases,
+not of the oscillation; the oscillation's S/N of these stars may be lower, and the bright stratum smaller, than the
+measured rms says. Study 70's analysis weights its strata by the corrected lower bound
+(\code{data/snr\_mix/shares.json}'s \code{shares}; the variables-only mix kept beside it). The implications below are
+revised accordingly: the bright stratum matters, but it does not carry the result alone.
+
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{be02_snr_measured}
 \caption{T1's S/N from DR3's measured amplitudes. Left: the long-period variables' S/N (measured, red) and the other
 stars' between the amplitude relation (solid) and the LPV catalogue's threshold (dashed), the strata's edges dotted.
-Right: the strata's shares, from the amplitude relation alone and from DR3 with the other stars at either bound.}
+Right: the strata's shares, from the amplitude relation alone, from DR3's variables with the other stars at either bound,
+and for all of T1 (corrected, green: the constant stars included).}
 \label{fig:a52_snr_measured}
 \end{figure}
 
-\paragraph{What it implies for the method arms.}
+\paragraph{What it implies for the method arms} (written on the variables-only mix; corrected 2026-11-28: with
+\snmAllLowE--\snmAllHighE\,\% above S/N 3, the bright stratum is a minority that the routing must still get right, and
+the bulk between S/N 0.1 and 1 weighs most).
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{The bright stratum carries the result.} With at least a third of T1 above S/N 3, the accuracy and cost at
   $10^6$ stars are set there, and there every importance-sampling arm failed in study 59 (the population-weighted ESS of
@@ -180,7 +212,8 @@ Right: the strata's shares, from the amplitude relation alone and from DR3 with 
   analysis should report 3--10 and above 10 apart, which the gold sample's 32 top-stratum stars allow.
 \end{itemize}
 
-\paragraph{What it implies for the NPE's training set.}
+\paragraph{What it implies for the NPE's training set} (the first point's premise corrected 2026-11-28: T1 is not
+dominated by high S/N, so no reweighting of the training prior towards high amplitudes follows from the mix).
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{Where the network is worst is where T1's stars are.} The training prior's amplitudes are log-uniform over
   five decades (\snmPriorE\,\% of its T1 stars above S/N 3), and the network's posterior is least accurate at high S/N

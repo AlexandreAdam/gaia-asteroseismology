@@ -22,11 +22,14 @@ run wrote (fetched by hand into ``data/runs/full-rehearsal-v0/{survey,merge,summ
   mass spread over it, its ν_c marginal unchanged), to tell genuine Δν information from the box's edges; and test (a)
   (``mass_prior``): all stars, the captured ones included, with a physical prior on the mass spread (``MASS_SPREAD``),
   so that the fit cannot inflate it to make room for stars far off the law; and test (c) (``contaminated``): the same
-  with each star's term a mixture of the law and a broad component (``CONTAMINATION``).
+  with each star's term a mixture of the law and a broad component (``CONTAMINATION``); then (2026-11-28, the population
+  models of ``law_models``) the component alone without the mass prior, its share fitted with and without it, and on
+  the uncaptured stars.
 
 Usage:
 
     python studies/76_rehearsal_anatomy.py --refit       # the population fits -> data/rehearsal_anatomy_fits.json
+    python studies/76_rehearsal_anatomy.py --refit --only=contamination_alone     # one kind (processes in parallel)
     python studies/76_rehearsal_anatomy.py --stars       # per-star PIT and peaks -> data/rehearsal_anatomy_stars.json
     python studies/76_rehearsal_anatomy.py --dnu         # Δν's information, and ν_c with c fixed -> data/rehearsal_anatomy_dnu.json
     python studies/76_rehearsal_anatomy.py --figures     # bk01–bk06, numbers ``rha…``
@@ -47,6 +50,28 @@ MAXITER = 30000                 # L-BFGS stops on its tolerance well before (the
 EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu")
 CONTAMINATION = (0.05, 1.0)                      # test (c): the broad component's share, and its widening [dex]
 MASS_SPREAD = (float(np.log(0.1)), 0.5)          # ln σ_M [dex]: the prior of test (a), centred on 0.1 dex, a factor 1.65
+
+
+def _law_models():
+    """The population models of tests (a), (c) and their follow-ups (``law_models``): (c) as run, the component alone
+    (no mass prior), its share fitted with and without the prior, and on the uncaptured stars (does it cost anything on
+    a clean sample?)."""
+    from gaia_asteroseismology.population_inference import law_models as lm
+    eps, wide = CONTAMINATION
+    s0, w = float(np.exp(MASS_SPREAD[0])), MASS_SPREAD[1]
+    return {"mass_prior": lm.with_mass_prior(lm.BASELINE, s0, w),
+            "contaminated": lm.with_mass_prior(lm.contaminated(lm.BASELINE, eps, wide), s0, w),
+            "contamination_alone": lm.contaminated(lm.BASELINE, eps, wide),
+            "contamination_fitted": lm.contaminated(lm.BASELINE, None, wide),
+            "contamination_fitted_mass": lm.with_mass_prior(lm.contaminated(lm.BASELINE, None, wide), s0, w)}
+
+
+LAW_MODELS = _law_models()
+# the population models' follow-ups start at the finished fit they change least (its θ; a fitted share at the prior's
+# centre, 5 %): a few hundred iterations instead of thousands from the truth's y (test (c): 3272 at 8.6 s)
+WARM_STARTS = {("contamination_alone", "all"): "contaminated/all", ("contamination_fitted", "all"): "contaminated/all",
+               ("contamination_fitted_mass", "all"): "contaminated/all",
+               ("contamination_fitted", "uncaptured"): "cells/uncaptured"}
 MICROHERTZ_PER_DAY = 1e6 / 86400.0
 
 
@@ -70,8 +95,10 @@ def _rows(stage, tr):
     return use, rows, status[use], tr["lsp_sigma"][rows] > 0
 
 
-def refit():
-    """The population fit on the cells with the exact term, on all stars and on subsets, and on the truth's y."""
+def refit(only=None):
+    """The population fit on the cells with the exact term, on all stars and on subsets, and on the truth's y; the
+    population models' tests (``LAW_MODELS``). ``only``: the job kinds to run (several processes at once: each adds its
+    own key to FITS)."""
     from gaia_asteroseismology.population_inference import exponent_fit as ef
     from gaia_asteroseismology.star_inference import star_stage as ss
     stage, tr, theta = load()
@@ -106,10 +133,12 @@ def refit():
             print("compare", sub, out["compare"][sub], flush=True)
         FITS.write_text(json.dumps(out, indent=1))
     jobs = [("truth", "all"), ("cells", "all"), ("cells", "uncaptured"), ("cells", "no_lsp"),
-            ("flat_u", "uncaptured"), ("mass_prior", "all"), ("contaminated", "all")]
+            ("flat_u", "uncaptured"), ("mass_prior", "all"), ("contaminated", "all"),
+            ("contamination_alone", "all"), ("contamination_fitted", "all"), ("contamination_fitted_mass", "all"),
+            ("contamination_fitted", "uncaptured")]
     for kind, sub in jobs:
         key = f"{kind}/{sub}/{MAXITER}"
-        if key in out or sub not in subsets:
+        if key in out or sub not in subsets or (only and kind not in only):
             continue
         m = subsets[sub]
         args = [meas[k][m] for k in ("L_obs", "T_obs", "M_obs", "F_obs", "F_err")]
@@ -125,30 +154,16 @@ def refit():
                           for p in chosen]                         # grid's box, its ν_c marginal unchanged
             data = ef.Survey.from_cells(chosen, *args)
             start = np.array([run_fit["fit_truth"]["theta"][n] for n in ef.NAMES])
-        base_prior, base_term = ef.log_prior, ef.cells_log_term
-        if kind == "contaminated":
-            # test (c): each star's term a mixture, (1 − ε) the law and ε a broad component (the law's prediction widened
-            # by CONTAMINATION[1] dex), so that a star far off the law needs no wider mass population; test (a)'s prior too
-            import jax.numpy as jnp
-            eps, wide = CONTAMINATION
-            extra = jnp.eye(2) * wide**2
-
-            def mixed(pieces, my, cy, base=base_term, eps=eps, extra=extra):
-                return jnp.logaddexp(jnp.log1p(-eps) + base(pieces, my, cy),
-                                     jnp.log(eps) + base(pieces, my, cy + extra))
-            ef.cells_log_term = mixed
-        if kind in ("mass_prior", "contaminated"):    # test (a): a physical prior on the mass spread (isochrones and Kepler's masses:
-            k_m = ef.NAMES.index("log_sig_M")                      # ~0.1 dex), so the fit cannot inflate it to
-            ef.log_prior = lambda th, base=base_prior, k=k_m: base(th) - 0.5 * ((th[k] - MASS_SPREAD[0]) / MASS_SPREAD[1]) ** 2
-        try:                                                       # make room for stars far off the law (A59)
-            fit = ef.fit(data, theta0=start, maxiter=MAXITER)
-        finally:
-            ef.log_prior, ef.cells_log_term = base_prior, base_term
+            donor = WARM_STARTS.get((kind, sub))
+            if donor and f"{donor}/{MAXITER}" in out:      # a small change from a finished fit: start at its optimum
+                start = np.array([out[f"{donor}/{MAXITER}"]["theta"][n] for n in ef.NAMES])
+        fit = ef.fit(data, theta0=start, maxiter=MAXITER, model=LAW_MODELS.get(kind), progress=100)
+        fit["start"] = WARM_STARTS.get((kind, sub), "fit_truth")
         fit.pop("covariance")
         fit["pulls"] = {k: (fit["theta"][k] - theta[k]) / fit["error"][k] if fit["error"][k] > 0 else None
                         for k in ef.NAMES}
         fit["stars"], fit["seconds"] = int(m.sum()), time.time() - t0
-        out[key] = fit
+        out = {**(json.loads(FITS.read_text()) if FITS.exists() else {}), key: fit}    # other processes' keys kept
         FITS.write_text(json.dumps(out, indent=1))
         print(key, f"{fit['stars']} stars, {fit['iterations']} it, converged {fit['converged']}, "
               f"{fit['seconds']:.0f} s:", {k: None if fit["pulls"][k] is None else round(fit["pulls"][k], 2)
@@ -583,7 +598,7 @@ def numbers(stars, fits, run_fit, stage) -> dict:
 
 if __name__ == "__main__":
     if "--refit" in sys.argv[1:]:
-        refit()
+        refit([a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--only=")] or None)
     if "--stars" in sys.argv[1:]:
         star_summary()
     if "--dnu" in sys.argv[1:]:

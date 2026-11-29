@@ -63,6 +63,11 @@ branch, the luminosities falling 14× across 2.5–3.7) gave a_g 1.054 ± 0.021 
 parent population, fitted, and is independent of y at given x) and on the number of rows (the scanning law's). A cut
 that depends on y (T1's ŝ_G ≤ 0.1, through the amplitude) is not modelled here (audit B3b).
 
+**The population models** (``law_models``; ``model=`` in ``log_likelihood``, ``log_prior`` and ``fit``): a model
+holds parameters fixed, changes each star's term in y (the contamination component: the inner integral becomes
+(1 − ε) ∫ L N(y; m, C) dy + ε ∫ L N(y; m, C + W² I) dy, for cells and mixtures alike) and adds priors (the mass
+spread's), each with its assumptions stated; its extra parameters (logit ε) follow ``NAMES`` in θ. None is the baseline.
+
 θ = (a_g, b_ν, a_ρ, b_Δ, f_ν, f_Δ, log s_ν, log s_Δ, μ_M, log σ_M, logit η, μ_l, log σ_l, τ₀, β, log σ_τ, γ_ν, γ_Δ, k,
 μ_φ, log σ_φ, ρ) is fitted (a survey without metallicities holds the last six fixed: ``NO_METALLICITY``) by maximising Σ_n log Z_n plus weak
 priors (``PRIOR_WIDTHS``), with L-BFGS on JAX's exact gradient; its errors from the Hessian.
@@ -341,10 +346,25 @@ def _cells_in_chunks(pieces, my, cy, chunk: int = STAR_CHUNK):
     return out.reshape(-1)[:n]
 
 
-def log_likelihood(th, data: Survey):
-    """Σ_n log Z_n(θ) (module docstring), JAX."""
+def log_likelihood(th, data: Survey, model=None):
+    """Σ_n log Z_n(θ) (module docstring), JAX. ``model``: a population model (``law_models.LawModel``; None: the
+    baseline), its contamination component mixing each star's term in y with the law widened by W dex; θ then holds
+    the model's extra parameters after ``NAMES``."""
     import jax.numpy as jnp
     from jax.scipy.special import logsumexp
+    shares = None if model is None else model.log_shares(th)
+    widen = None if shares is None else jnp.eye(2) * model.contamination.width ** 2
+
+    def y_term(my, cy):
+        """log ∫ L_n(y) N(y; my, cy) dy for every star: its cells or its Gaussian mixture."""
+        if data.pieces is not None:
+            return _cells_in_chunks(data.pieces, my, cy)
+        C = cy[:, None] + data.S                                                                   # (N, K, 2, 2)
+        d = data.mu - my[:, None]
+        det = C[..., 0, 0] * C[..., 1, 1] - C[..., 0, 1] * C[..., 1, 0]
+        quad = (C[..., 1, 1] * d[..., 0] ** 2 - 2 * C[..., 0, 1] * d[..., 0] * d[..., 1]
+                + C[..., 0, 0] * d[..., 1] ** 2) / det
+        return logsumexp(data.lw - 0.5 * (jnp.log((2 * jnp.pi) ** 2 * det) + quad), axis=1)
     p, A, c, s2, eta = _unpack(th)
     var_M, var_l, var_t, var_f = (jnp.exp(2 * p[k]) for k in ("log_sig_M", "log_sig_l", "log_sig_tau", "log_sig_feh"))
     beta, k, rho = p["beta"], p["k_feh"], p["rho_feh"]
@@ -383,27 +403,23 @@ def log_likelihood(th, data: Survey):
         cov_post = cov_x[None] - jnp.einsum("nij,jk->nik", gain, cov_x)
         my = mean_post @ A.T + c                                                                   # (N, 2)
         cy = jnp.einsum("ij,njk,lk->nil", A, cov_post, A) + jnp.diag(s2)                          # (N, 2, 2)
-        if data.pieces is not None:                                                                # grid cells
-            out.append(log_w + log_po + _cells_in_chunks(data.pieces, my, cy))
-            continue
-        C = cy[:, None] + data.S                                                                   # (N, K, 2, 2)
-        d = data.mu - my[:, None]
-        det = C[..., 0, 0] * C[..., 1, 1] - C[..., 0, 1] * C[..., 1, 0]
-        quad = (C[..., 1, 1] * d[..., 0] ** 2 - 2 * C[..., 0, 1] * d[..., 0] * d[..., 1]
-                + C[..., 0, 0] * d[..., 1] ** 2) / det
-        comp = data.lw - 0.5 * (jnp.log((2 * jnp.pi) ** 2 * det) + quad)
-        out.append(log_w + log_po + logsumexp(comp, axis=1))
+        if shares is None:
+            term = y_term(my, cy)
+        else:                                       # the contamination component (law_models): in y alone
+            term = jnp.logaddexp(shares[0] + y_term(my, cy), shares[1] + y_term(my, cy + widen))
+        out.append(log_w + log_po + term)
     total = jnp.sum(jnp.logaddexp(out[0], out[1]))
     return total - jnp.sum(jnp.logaddexp(sel[0], sel[1])) if sel else total
 
 
-def log_prior(th):
+def log_prior(th, model=None):
+    """The weak priors about the textbook law (``PRIOR_WIDTHS``), plus a population model's own (``law_models``)."""
     import jax.numpy as jnp
     lp = 0.0
     for i, n in enumerate(NAMES):
         if n in PRIOR_WIDTHS:
             lp = lp - 0.5 * ((th[i] - TEXTBOOK[n]) / PRIOR_WIDTHS[n]) ** 2
-    return lp + jnp.asarray(0.0)
+    return lp + jnp.asarray(0.0) + (0.0 if model is None else model.log_prior(th))
 
 
 def start(data: Survey) -> np.ndarray:
@@ -424,9 +440,13 @@ def start(data: Survey) -> np.ndarray:
                      float(np.median(t - beta * (l - 3.0))), beta, np.log(0.01), *feh])
 
 
-def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = None) -> dict:
+def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = None, model=None,
+        progress: int = 0) -> dict:
     """The maximum a posteriori θ and its covariance (module docstring); ``fixed``: parameters held at given values
-    (e.g. the exponents at the textbook's, or a latent population broad and flat: ``FLAT_LATENTS``)."""
+    (e.g. the exponents at the textbook's, or a latent population broad and flat: ``FLAT_LATENTS``). ``model``: a
+    population model (``law_models.LawModel``; None: the baseline): its fixed parameters, its extra parameters (after
+    ``NAMES``, started at the model's own start unless ``theta0`` holds them), its term and priors; the result names
+    the model. ``progress``: print the objective every that many iterations (0: silent)."""
     import jax
     import jax.numpy as jnp
     from scipy.optimize import minimize
@@ -436,28 +456,41 @@ def fit(data: Survey, theta0=None, maxiter: int = 5000, fixed: dict | None = Non
                     pieces=None if data.pieces is None else jnp.asarray(data.pieces),
                     R_obs=None if data.R_obs is None else jnp.asarray(data.R_obs),
                     box=None if data.box is None else jnp.asarray(data.box))
+    names = NAMES + (() if model is None else model.extra_names)
     th0 = start(data) if theta0 is None else np.asarray(theta0, float)
-    fixed = {**({} if data.has_metallicity else NO_METALLICITY), **(fixed or {})}
+    if len(th0) == len(NAMES) and len(names) > len(NAMES):
+        th0 = np.concatenate([th0, model.extra_start()])
+    fixed = {**({} if data.has_metallicity else NO_METALLICITY), **({} if model is None else model.fixed),
+             **(fixed or {})}
     for k, v in fixed.items():
-        th0[NAMES.index(k)] = v
-    free = np.array([n not in fixed for n in NAMES])
+        th0[names.index(k)] = v
+    free = np.array([n not in fixed for n in names])
     base = jnp.asarray(th0)
     idx = np.flatnonzero(free)                                          # static, for jit
     full = lambda t: base.at[idx].set(t)                                # noqa: E731
-    f = jax.jit(lambda t: -(log_likelihood(full(t), arrays) + log_prior(full(t))))
+    f = jax.jit(lambda t: -(log_likelihood(full(t), arrays, model) + log_prior(full(t), model)))
     g = jax.jit(jax.grad(f))
+    import time
+    t_start, count = time.time(), [0]
+
+    def report(t):
+        count[0] += 1
+        if progress and count[0] % progress == 0:
+            print(f"iteration {count[0]}: −log post {float(f(jnp.asarray(t))):.4f}, {time.time() - t_start:.0f} s",
+                  flush=True)
     res = minimize(lambda t: float(f(jnp.asarray(t))), th0[free], jac=lambda t: np.asarray(g(jnp.asarray(t))),
-                   method="L-BFGS-B", options={"maxiter": maxiter, "maxfun": 4 * maxiter, "ftol": 1e-12, "gtol": 1e-7})
+                   callback=report, method="L-BFGS-B", options={"maxiter": maxiter, "maxfun": 4 * maxiter, "ftol": 1e-12, "gtol": 1e-7})
     H = np.asarray(jax.hessian(f)(jnp.asarray(res.x)))
     try:
         cov_free = np.linalg.inv(H)
     except np.linalg.LinAlgError:
         cov_free = np.full(H.shape, np.nan)
     x = np.asarray(full(jnp.asarray(res.x)))
-    cov = np.zeros((len(NAMES), len(NAMES)))
+    cov = np.zeros((len(names), len(names)))
     cov[np.ix_(free, free)] = cov_free
     err = np.sqrt(np.clip(np.diag(cov), 0, None))
-    return {"theta": dict(zip(NAMES, x.tolist(), strict=True)), "error": dict(zip(NAMES, err.tolist(), strict=True)),
+    return {"theta": dict(zip(names, x.tolist(), strict=True)), "error": dict(zip(names, err.tolist(), strict=True)),
+            "model": "baseline" if model is None else model.name,
             "covariance": cov.tolist(), "neg_log_post": float(res.fun), "converged": bool(res.success),
             "message": str(res.message), "iterations": int(res.nit)}
 

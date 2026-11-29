@@ -29,7 +29,11 @@ between the amplitude relation (low) and the catalogue's threshold, a 5–95 % r
 relation is an extrapolation below ν_max ≈ 3 µHz; the list's temperatures rest on one colour and the dust prior's
 mean, its parallaxes reach ϖ/σ_ϖ = 2, and the query is a superset of T1 (before its refinement on rusty). And the amplitude relation is the radial
 mode's (Mosser et al.'s A_max) taken as the signal's total rms, which the modes' visibilities would raise by a factor of
-order 2: the shares with every amplitude scaled by ``AMP_FACTORS`` show how much the mix depends on it. Numbers ``snm…``, figure be01, and
+order 2: the shares with every amplitude scaled by ``AMP_FACTORS`` show how much the mix depends on it. **Corrected 2026-11-28** (``t1_measured``; found by the audit, B3b): study 41's sample was selected on
+``has_epoch_photometry``, DR3's variable candidates (99.4 % of its T1 giants), which are a fifth of T1. Each 0.1 dex bin
+of log L now gives the list's variable fraction to those stars and the rest to stars DR3 found constant (the amplitude
+relation, or twice it capped at S/N 1); ``shares.json``'s ``shares`` are this mix's lower bound, the variables-only mix
+kept as ``variables_only_shares``. Numbers ``snm…``, figure be01, and
 ``data/snr_mix/shares.json`` (study 70's analysis reads it). On the laptop, about a minute (the dust maps in ``data/dust_maps``):
 
     python studies/71_snr_mix.py
@@ -53,6 +57,8 @@ MAX_RMS = 0.1
 N_LIST = 200_000                    # the December list's subsample
 ZERO_POINT_CORRECTION = 0.017       # mas: Lindegren et al. 2021's mean, DR3 (design/dr4_assumptions.md C2)
 AMP_FACTORS = (2.0, 4.0)            # the amplitude relation scaled: the mix's sensitivity to it
+QUIET_SNR_MAX = 1.0                 # a star DR3 found constant: its per-epoch S/N at most ~1, else its dozens of epochs
+                                    # would have flagged it VARIABLE (the high bound's cap; DR3's exact threshold unknown)
 
 
 def stream_errors(n: int = N_STREAM, seed: int = 55):
@@ -106,7 +112,8 @@ def december_luminosities(n: int = N_LIST, seed: int = SEED, path=None):
     """(log L, T_eff, G) of a random subsample of the December 2 list's DR3 query (``data/december_list/query.npz``,
     A34): each star's A₀ the dust prior's mean (``stars.dust_prior``, the four maps at its parallax's distances,
     Lindegren's mean zero point), its T_eff the one whose MARCS BP − RP reddened by that A₀ matches its colour, log g for
-    1.2 M☉ at its luminosity (iterated), its luminosity from G, the parallax, A_G and BC_G."""
+    1.2 M☉ at its luminosity (iterated), its luminosity from G, the parallax, A_G and BC_G; and whether DR3 flags it
+    VARIABLE."""
     from gaia_asteroseismology.stars.dust_prior import DustMaps
     from gaia_asteroseismology.stars.synthetic_photometry import SyntheticPhotometry
     z = np.load(path or support.DATA / "december_list" / "query.npz")
@@ -115,6 +122,7 @@ def december_luminosities(n: int = N_LIST, seed: int = SEED, path=None):
     g, plx, plx_e, bprp = (np.asarray(z[k][idx], float) for k in ("phot_g_mean_mag", "parallax", "parallax_error",
                                                                   "bp_rp"))
     l, b, dec = (np.asarray(z[k][idx], float) for k in ("l", "b", "dec"))
+    variable = np.asarray(z["phot_variable_flag"][idx]) == "VARIABLE"
     plx = plx + ZERO_POINT_CORRECTION
     a0 = np.asarray(DustMaps(support.DATA / "dust_maps").prior(l, b, dec, plx, plx_e)["mean"], float)
     ebv = np.clip(np.nan_to_num(a0) / 3.1, 0.0, None)
@@ -133,7 +141,7 @@ def december_luminosities(n: int = N_LIST, seed: int = SEED, path=None):
         log_l = np.where(plx > 0, (M_BOL_SUN - m_bol) / 2.5, np.nan)
         log_l = np.where(np.isfinite(log_l), log_l, np.nan)
     ok = np.isfinite(log_l) & np.isfinite(teff)
-    return log_l[ok], teff[ok], g[ok]
+    return log_l[ok], teff[ok], g[ok], variable[ok]
 
 
 def mix(log_l_dr3, g_dr3, g_centre, sigma_med, n: int = N_POP, seed: int = SEED, amp_factor: float = 1.0,
@@ -241,18 +249,52 @@ def dr3_measured(g_centre, sigma_med, weights, seed: int = SEED):
     return low[m] / sigma[m], high[m] / sigma[m], w[m], lpv[m], log_l[m]
 
 
-def list_weights(log_l, teff, g):
+def t1_measured(g_centre, sigma_med, weights, f_var, l_list, g_list, var_list, amp_high: float = AMP_FACTORS[0],
+                seed: int = SEED):
+    """T1's S/N with every star in it, not only DR3's variable candidates (corrected 2026-11-28: study 41's sample was
+    selected on ``has_epoch_photometry``, which in DR3 means variable candidates, 99.4 % of its T1 giants, while they are
+    a fifth of T1, 2 % at log L 2.6 to three quarters at 3.6). In each 0.1 dex bin of log L, the list's variable
+    fraction f_var of the weight goes to ``dr3_measured``'s variable candidates (the LPVs measured, the others between
+    the amplitude relation and the threshold), and 1 − f_var to stars DR3 found constant, at the list's non-variable
+    magnitudes with the amplitude relation (``low``) or ``amp_high`` times it (``high``: the modes' visibilities), capped
+    at S/N ``QUIET_SNR_MAX`` (above it DR3 would have flagged the star). Returns
+    the S/N of both bounds, the weights, the LPV flags (the non-variables none), the variable flags."""
+    centres, dens = weights
+    snr_lo_v, snr_hi_v, w_v, lpv_v, l_v = dr3_measured(g_centre, sigma_med, weights, seed)
+    f_of = lambda ll: np.interp(ll, centres, f_var)                                   # noqa: E731
+    w_v = w_v * f_of(l_v)
+    w_v *= np.sum(dens * f_var) / w_v.sum()
+    quiet = ~var_list
+    dens_q = dens * (1 - f_var)
+    snr_lo_q, *_, w_q = mix(l_list[quiet], g_list[quiet], g_centre, sigma_med, weights_l=(centres, dens_q))
+    snr_hi_q, *_, w_qh = mix(l_list[quiet], g_list[quiet], g_centre, sigma_med, amp_factor=amp_high,
+                             weights_l=(centres, dens_q))
+    snr_hi_q = np.minimum(snr_hi_q, QUIET_SNR_MAX)                                   # DR3 would have flagged it
+    w_q *= np.sum(dens_q) / w_q.sum()
+    w_qh *= np.sum(dens_q) / w_qh.sum()
+    lo = (np.concatenate([snr_lo_v, snr_lo_q]), np.concatenate([w_v, w_q]))
+    hi = (np.concatenate([snr_hi_v, snr_hi_q]), np.concatenate([w_v, w_qh]))
+    lpv = np.concatenate([lpv_v, np.zeros(snr_lo_q.size, bool)])
+    return lo, hi, lpv, float(np.sum(w_v[lpv_v]) / (np.sum(w_v) + np.sum(w_q)))
+
+
+def list_weights(log_l, teff, g, variable=None):
     """The December list's stars in T1's domain (luminosity, temperature, G): their luminosity density in 0.1 dex bins
-    (the population's luminosities reweighted to it) and their (log L, G) for the magnitudes."""
+    (the population's luminosities reweighted to it), their (log L, G) for the magnitudes, their number, and with
+    ``variable`` (DR3's VARIABLE flag) the variable candidates' fraction in each bin and the stars' flags."""
     from gaia_asteroseismology.amortized.domain import T1
     keep = ((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]) & (teff >= T1.teff[0]) & (teff <= T1.teff[1])
             & (g >= T1.g[0]) & (g <= T1.g[1]))
     edges = np.arange(T1.log_l[0], T1.log_l[1] + L_BIN / 2, L_BIN)
     hist, _ = np.histogram(log_l[keep], edges)
-    return (0.5 * (edges[:-1] + edges[1:]), hist / hist.sum()), log_l[keep], g[keep], int(keep.sum())
+    out = ((0.5 * (edges[:-1] + edges[1:]), hist / hist.sum()), log_l[keep], g[keep], int(keep.sum()))
+    if variable is None:
+        return out
+    var_hist, _ = np.histogram(log_l[keep & variable], edges)
+    return (*out, var_hist / np.maximum(hist, 1), variable[keep])
 
 
-def figure_measured(snr_lo, snr_hi, w, lpv, s_model, s_lo, s_hi):
+def figure_measured(snr_lo, snr_hi, w, lpv, s_model, s_lo, s_hi, s_all_lo=None, s_all_hi=None):
     """be02: T1's S/N from DR3's measured amplitudes. Left: the LPVs' S/N (measured) and the other stars' between the
     amplitude relation (low) and the LPV catalogue's threshold (high). Right: the strata's shares, the amplitude
     relation alone (be01) against DR3's, its two bounds."""
@@ -276,10 +318,13 @@ def figure_measured(snr_lo, snr_hi, w, lpv, s_model, s_lo, s_hi):
         a1.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
         a1.legend(frameon=False, loc="upper left")
         x = np.arange(5)
-        for off, sh, colour, label in ((-0.27, s_model, "tab:gray", "amplitude relation"),
-                                       (0.0, s_lo, "tab:blue", "DR3, others low"),
-                                       (0.27, s_hi, "tab:red", "DR3, others high")):
-            a2.bar(x + off, 100 * np.asarray(sh), 0.26, color=colour, label=label)
+        bars = [(s_model, "tab:gray", "amplitude relation"), (s_lo, "tab:blue", "DR3 variables, low"),
+                (s_hi, "tab:red", "DR3 variables, high")]
+        if s_all_lo is not None:
+            bars += [(s_all_lo, "tab:green", "all of T1, low"), (s_all_hi, "tab:olive", "all of T1, high")]
+        width = 0.8 / len(bars)
+        for j, (sh, colour, label) in enumerate(bars):
+            a2.bar(x + (j - (len(bars) - 1) / 2) * width, 100 * np.asarray(sh), width, color=colour, label=label)
         a2.set_xticks(x, ["$<0.1$", "0.1–0.3", "0.3–1", "1–3", "$>3$"])
         a2.set(xlabel="S/N stratum", ylabel=r"share of T1's stars [\%]")
         a2.legend(frameon=False, loc="upper right")
@@ -294,8 +339,8 @@ def main():
     log_l_dr3, g_dr3 = dr3_luminosities()
     snr_dr3, *_, w_dr3 = mix(log_l_dr3, g_dr3, g_centre, sigma_med)
     # the December list: its luminosities weight the population's, its magnitudes at each luminosity
-    log_l, teff, g = december_luminosities()
-    weights, l_list, g_list, n_t1 = list_weights(log_l, teff, g)
+    log_l, teff, g, variable = december_luminosities()
+    weights, l_list, g_list, n_t1, f_var, var_list = list_weights(log_l, teff, g, variable)
     snr, g_t1, l_t1, amp, w = mix(l_list, g_list, g_centre, sigma_med, weights_l=weights)
     s_t1, s_prior, s_dr3 = shares_of(snr, w), shares_of(snr_prior), shares_of(snr_dr3, w_dr3)
     out_dir = support.DATA / "snr_mix"
@@ -308,13 +353,19 @@ def main():
     figure(snr, snr_prior, s_t1, s_prior, w)
     snr_lo, snr_hi, w_m, lpv, _ = dr3_measured(g_centre, sigma_med, weights)
     s_lo, s_hi = shares_of(snr_lo, w_m), shares_of(snr_hi, w_m)
-    figure_measured(snr_lo, snr_hi, w_m, lpv, s_t1, s_lo, s_hi)
+    (lo_snr, lo_w), (hi_snr, hi_w), _, lpv_t1 = t1_measured(g_centre, sigma_med, weights, f_var, l_list, g_list,
+                                                            var_list)
+    s_all_lo, s_all_hi = shares_of(lo_snr, lo_w), shares_of(hi_snr, hi_w)
+    figure_measured(snr_lo, snr_hi, w_m, lpv, s_t1, s_lo, s_hi, s_all_lo, s_all_hi)
+    var_t1 = float(np.sum(weights[1] * f_var))
     (out_dir / "shares.json").write_text(json.dumps({
-        "edges": [float(e) for e in EDGES[:-1]] + ["inf"], "shares": s_lo.tolist(), "shares_high": s_hi.tolist(),
+        "edges": [float(e) for e in EDGES[:-1]] + ["inf"], "shares": s_all_lo.tolist(), "shares_high": s_all_hi.tolist(),
+        "variables_only_shares": s_lo.tolist(), "variables_only_shares_high": s_hi.tolist(),
         "model_shares": s_t1.tolist(), "prior_shares": s_prior.tolist(), "dr3_giants_shares": s_dr3.tolist(),
-        "stars": int(snr_lo.size),
-        "source": "study 71: DR3's measured amplitudes (LPVs; the others at the amplitude relation, a lower bound), "
-                  "weighted to the December list's luminosities"}, indent=1))
+        "variable_fraction": var_t1, "lpv_fraction": lpv_t1, "stars": int(lo_snr.size),
+        "source": "study 71 (corrected 2026-11-28): all of T1; in each log L bin the December list's DR3 variable "
+                  "fraction from DR3's measured amplitudes (LPVs; other variables at the amplitude relation), the rest "
+                  "at the amplitude relation (shares) or twice it (shares_high)"}, indent=1))
     wq = w / w.sum()
     order = np.argsort(snr)
     median_snr = float(snr[order][np.searchsorted(np.cumsum(wq[order]), 0.5)])
@@ -337,6 +388,18 @@ def main():
     for k, (a, b) in enumerate(zip(s_lo, s_hi, strict=True)):
         numbers[f"snmMeasLow{'ABCDE'[k]}"] = percent(a)
         numbers[f"snmMeasHigh{'ABCDE'[k]}"] = percent(b)
+    for k, (a, b) in enumerate(zip(s_all_lo, s_all_hi, strict=True)):
+        numbers[f"snmAllLow{'ABCDE'[k]}"] = percent(a)
+        numbers[f"snmAllHigh{'ABCDE'[k]}"] = percent(b)
+    centres = weights[0]
+    numbers["snmVarShare"] = f"{100 * var_t1:.0f}"
+    numbers["snmLpvShare"] = f"{100 * lpv_t1:.0f}"
+    for tag, lo_l, hi_l in (("Faint", 2.5, 2.7), ("Mid", 2.9, 3.1), ("Bright", 3.5, 3.7)):
+        m = (centres > lo_l) & (centres < hi_l)
+        numbers[f"snmVar{tag}"] = percent(float(np.sum(weights[1][m] * f_var[m]) / np.sum(weights[1][m])))
+    print("all of T1, the quiet stars at the relation:", np.round(s_all_lo, 4).tolist())
+    print("all of T1, the quiet stars at twice it:", np.round(s_all_hi, 4).tolist(), "variable", round(var_t1, 3),
+          "LPV", round(lpv_t1, 3))
     print("measured, non-LPVs at the relation:", np.round(s_lo, 4).tolist())
     print("measured, non-LPVs at the threshold:", np.round(s_hi, 4).tolist(), "LPV share", round(float(np.sum(wl[lpv])), 3))
     for f in AMP_FACTORS:

@@ -138,6 +138,32 @@ measured to a millimagnitude, so the cut is on the true value; it shapes the par
 not depend on $y$ at given $x$. Neither does the cut on the number of rows, set by the scanning law. The \code{population-fit} task applies the cut and the term
 with \code{--domain t1}.
 
+\subsection{The population models}\label{sec:popmodels}
+The per-star stage holds the likelihood and is run once; the population model is chosen afterwards, on the same
+stored output (\code{design/T1\_production\_rehearsal\_and\_dr4\_first\_look.md}, \S2b). A population model
+(\code{law\_models.LawModel}, passed to \code{exponent\_fit.fit} as \code{model=}) may change three things and nothing
+else: parameters held fixed, each star's term in $y$, and priors on $\psi$. Each states its assumptions in words; the
+tables below are generated from the code (\code{docs/update\_population\_models.py}), so they are what the fit assumes.
+
+\textbf{The contamination component.} A share $\varepsilon$ of the stars is drawn from the law's prediction widened by
+$W$ dex in both $\log\numax$ and $\log\Delta\nu$:
+\begin{equation}
+\int L_n(y)\Big[(1-\varepsilon)\,\N(y;m_z,C_z)+\varepsilon\,\N(y;m_z,C_z+W^2 I)\Big]\,dy
+\label{eq:contamination}
+\end{equation}
+in place of the inner integral of Eq.~\eqref{eq:marg}, for stored components and for grid cells alike;
+$\varepsilon$ is fitted (logit $\varepsilon\sim\N(\mathrm{logit}\,0.05,1.5^2)$) or held fixed, $W=1$\,dex. A star far
+off the law, such as one whose $\numax$ an LSP captured, is explained by the broad component instead of widening the
+law: on the first rehearsal's stored likelihoods, with 10 captured stars among 398, the baseline's mass spread grew from
+0.08 to 1.4\,dex and $a_g$ fell to 0.67, while the component with a mass-spread prior gave $a_g=1.01\pm0.09$ (lab notebook
+A63, test (c)). The component is in $y$ alone: the selection's term, Eq.~\eqref{eq:selection}, is unchanged. It is
+symmetric about the law, so one-sided contaminants are covered only through its width.
+
+\begin{center}
+\small
+\input{../tables/population_models.tex}
+\end{center}
+
 \subsection{EM}
 \textbf{E-step}: for each star, the responsibilities $r_{nkz}$ and, for each $(k,z)$, the Gaussian
 posterior of $(x_n,y_n)$ (standard Kalman conditioning). They give the expected sufficient statistics

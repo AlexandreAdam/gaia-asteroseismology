@@ -15,7 +15,8 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   the full comb, rotation and magnetic effects?) and **T1.13, the long secondary period as a nuisance** in the
   generative model, the likelihood, the simulator and the grid. The critical path, in order:
   0. **T1.6L (raised 2026-11-26, critical): is the template right for T1's large-amplitude giants?** At least 37 % of
-     T1 are DR3 long-period variables at S/N ~10; a template change would mean retraining the network, so this is
+     T1 are DR3 long-period variables at S/N ~10 (**corrected 2026-11-28**, A52: 37 % is DR3's variables'; of
+     all T1, LPVs are 8 % and 8–21 % have S/N > 3); a template change would mean retraining the network, so this is
      settled first (PLAN T1.6L; notebook Q). **Settled for DR4 2026-11-27 (your call; A57):** the template is kept as
      a measuring stick, not a model of the star; ν_c and c equal ν_max and Δν at Gaia's resolution (A58: no calibration term); the
      paper-scale validation (T1.6V) after December 2. Left: (f), the LSP prior against ν_max. **2026-11-27 (A59):**
@@ -755,7 +756,7 @@ design document. Every remedy counts only if its rows of study 07 return to the 
   - [ ] **T1.6 Misspecification inside the domain and Gaia's sensitivity** (C3; **revised 2026-11-23**, the paper's
     validation of the method; its Fisher part before December 2, since it decides the template's structure):
     - [ ] **T1.6L The large-amplitude giants: is the template right for them?** (**raised 2026-11-26, critical**, your
-      call; lab notebook Q "The large-amplitude giants"): DR3 says at least 37 % of T1's stars are catalogued long-period
+      call; lab notebook Q "The large-amplitude giants"): DR3 says at least 37 % of T1's stars (**corrected 2026-11-28**: of DR3's variables; 8 % of all T1) are catalogued long-period
       variables (semi-regulars and OGLE small-amplitude red giants, G amplitudes ~0.08 mag, S/N ~10), not the
       amplitude relation's 0.002 % above S/N 3; they carry most of T1's information on the exponents. The literature
       reads their variability as the luminous end of the same convection-driven oscillations (low radial orders),
