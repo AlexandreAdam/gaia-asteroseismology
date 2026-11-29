@@ -77,7 +77,7 @@ study 84's pilot), every star with two nested-sampling runs. Production's head i
 2. The corrector T and the guided flow on the one model's head (7 parameters; today they take study 59's 4-parameter
    head). **Built 2026-11-28**: `guided_flow.to_z(lsp=True)` carries the head's draws and density to the seven z
    coordinates (tested against the parameter space's map and a normalized density); `production-is --flow-draws`,
-   `--temper-particles`; a tiny study-62 head runs S1, the guided flow and T end to end.
+   `--temper-particles`; a tiny study-62 head runs NPE-IS, the guided flow (S1) and T end to end.
 3. Production's nested sampling: `gold-reference` under the interim prior (the box alone, not the population
    densities' mixture), at cheaper settings (one run, fewer live points): reusable dead points, its cost measured.
    **Needs no new code** (2026-11-28): `--alpha 1` is the interim prior; a test checks its terms and rebuilds a
@@ -93,15 +93,15 @@ Job 1's pilot is study 87 (`production-is-pilot`: gold-v2's stars 0 and 74, ≤ 
 
 | # | job | stars | resources | cost |
 |---|---|---|---|---|
-| 1 | **S1**: the head + importance sampling (`production-is`, 1 024 / 4 096 / 16 384 draws) | a 2-star pilot, then every gold star | A100, 1 CPU, 30 min | ≈ 10–20 A100-h |
+| 1 | **NPE-IS** (the head's unguided draws as importance-sampling kernels, `is<K>`) and **S1** (A53: the Tweedie-guided flow with its exact density, `tmpd<K>`), along K = 1 024 / 4 096 / 16 384, and **T** (A53's corrector, both defensive shares) on every star (`production-is`) | a 2-star pilot, then every gold star | A100, 1 CPU, 30 min | ≈ 10–20 A100-h |
 | 2 | **Control**: study 59's head without the LSP, importance sampling with the template alone | every gold star | A100, 1 CPU | ≈ 10 A100-h |
 | 3 | **Grid route** with the LSP (`grid-refine --lsp-branch`) | the rich and bright cells, a sample of the others | A100, 1 CPU, 1–2 h | ≈ 60–100 A100-h |
 | 4 | **Production nested sampling** (interim prior, cheap settings) | the rich and bright cells | A100, 1 CPU | to measure (full settings: 38–118 min a run) |
-| 5 | **T / guided flow** | stars where S1's k̂ > 0.7 | A100, 1 CPU | by how many are flagged |
+| 5 | **T** at scale (beyond the gold stars) | stars where S1's k̂ > 0.7, and a random sample of the others (A53: the audit against the blind case) | A100, 1 CPU | by how many are flagged |
 | 6 | summaries and the scoring | — | genx, 1 CPU | minutes |
 
-**Order.** S1's pilot → S1 on every star and the control, together → read by cell: where S1 matches the references,
-and where it fails → jobs 3–5 sized on the failing cells → the routing thresholds (number of epochs, S/N, k̂) from every
+**Order.** The pilot (study 87: NPE-IS only, the head on the cluster) → NPE-IS, S1 and T on every star and the control,
+together (study 89) → read by cell: where NPE-IS and S1 match the references, and where they fail → jobs 3–5 sized on the failing cells → the routing thresholds (number of epochs, S/N, k̂) from every
 route's score and cost (§2b). Jobs 1–3 ≈ 100–150 A100-hours over a few days, at most 16 GPUs at once.
 
 **Accuracy against cost: every route as a curve (Alexandre, 2026-11-28).** The routing is a trade between accuracy and
@@ -109,7 +109,7 @@ compute, so each route is measured along its own cost knob, on the same stars, a
 
 | curve | knob | stars | jobs | cost |
 |---|---|---|---|---|
-| **S1 along training** (PLAN T1.15 (c′.4), decided 2026-11-25 for study 59's head, carried to production's) | the head's checkpoint: 5 × 10⁵, 10⁶, 2 × 10⁶, 3 × 10⁶, 4 × 10⁶ steps; along each, K = 1 024, 4 096, 16 384 draws | a stratified subset: 2 stars a cell, with and without an LSP (≈ 60) | `export-head` (genx, minutes: each checkpoint a portable file; only the final weights are one today), then `production-is` per checkpoint | ≈ 10–20 A100-h |
+| **NPE-IS and S1 along training**, unguided and guided each a curve (PLAN T1.15 (c′.4), decided 2026-11-25 for study 59's head, carried to production's) | the head's checkpoint: 5 × 10⁵, 10⁶, 2 × 10⁶, 3 × 10⁶, 4 × 10⁶ steps; along each, K = 1 024, 4 096, 16 384 draws | a stratified subset: 2 stars a cell, with and without an LSP (≈ 60) | `export-head` (genx, minutes: each checkpoint a portable file; only the final weights are one today), then `production-is` per checkpoint | ≈ 10–20 A100-h |
 | **the grid along its budget** | the cell cap: 1 000, 2 000, 5 000, 20 000 (with the LSP: `--lsp-branch`, whose LSP grid takes the same budget) | 1 star a cell, with and without an LSP (≈ 30) | `grid-refine`, one stage per cap | ≈ 30 A100-h (the full grid took 23–45 A100-min a star) |
 | **production nested sampling along its live points** | n_live = 100, 250, 500, one run each, `--alpha 1` | the same ≈ 30 | `gold-reference`, one stage per n_live | ≈ 25 A100-h (a run at 1 000 live points: 38–118 min) |
 | **the reference itself** | — | every gold star | — (the references' own times, in their files) | — |
@@ -119,7 +119,8 @@ two read side by side:
 - **the Pareto plot** (as bb01): y the bias in the worst exponent at 10⁶ stars, |Δb|/σ_b, in two panels, the random
   part (does not grow with N) and the upper bound on the systematic bias (grows as √N), the budget (0.1 σ_b) as the
   green band; x the A100-hours for 10⁶ stars (compiled timings). Each route a curve along its knob, each point labelled
-  by it: S1 along K, one curve per checkpoint (does the head still improve at 4 × 10⁶?); the grid along its cell cap;
+  by it: NPE-IS and S1 along K, one curve each per checkpoint (guiding against not; does the head still improve at
+  4 × 10⁶?); the grid along its cell cap;
   production nested sampling along n_live; the guided flow and T as points; the control (study 59's head without the
   LSP) as a point; and **the reference's cost** as a vertical line (two runs at 1 000 live points for 10⁶ stars): the
   price of being right by brute force, against which every route's saving is read. T1-weighted over the cells by the
@@ -162,8 +163,8 @@ not run for.
 | regime | route | why | cost |
 |---|---|---|---|
 | rich epochs and high S/N | the grid's likelihood (`star_stage`, exact cells) or nested sampling (blackjax, as the gold references) | the posterior is sharp and multimodal (the alias forest); only an exhaustive method is shown to get it right | expensive per star, but a small share of stars (the rich are 8 % of the pool) |
-| the low-information bulk | the flow head (study 62) proposing, importance sampling against the exact likelihood (S1, `production-is`) | brings the bulk's information into the law at a reasonable cost (target ≲ 1 A100-s a star) | cheap |
-| bulk stars where S1 fails (high k̂) | the guided flow or the corrector T (A53) | IS weights too heavy-tailed to trust | moderate, on a subset |
+| the low-information bulk | the flow head (study 62) proposing, importance sampling against the exact likelihood: NPE-IS (unguided, reusable for any population model) or S1 (A53's choice: guided by the population, more accurate where the head misses, rerun per population model); gold-v3 decides between them (`production-is`) | brings the bulk's information into the law at a reasonable cost (target ≲ 1 A100-s a star) | cheap |
+| bulk stars where it fails (high k̂) | the corrector T (A53), from S1's draws | IS weights too heavy-tailed to trust | moderate, on a subset |
 
 **What each route stores, and whether it serves any population model.**
 
@@ -171,19 +172,19 @@ not run for.
 |---|---|---|
 | grid | cells covering the interim posterior | **yes**: the population fit integrates any density over the cells (`exponent_fit`'s exact cells) |
 | nested sampling | dead points and posterior weights | **yes**, if run under a broad interim prior, not a population-tied one (gold-reference's prior mixes the population densities: fine for the gold sample, not for production) |
-| S1: unguided head + IS | draws, log L, log q, π under the interim prior | **yes**, by reweighting, while the effective draws under the new density suffice (ESS_Λ; Essick & Farr 2022); else rerun IS with a population-tilted proposal, cheap with the amortized head |
+| NPE-IS: unguided head + IS | draws, log L, log q, π under the interim prior | **yes**, by reweighting, while the effective draws under the new density suffice (ESS_Λ; Essick & Farr 2022); else rerun IS with a population-tilted proposal, cheap with the amortized head |
 | guided flow, T | draws shaped by one population | **no**: rerun for each population model |
 
 So a new population model costs its fit plus a rerun of the flagged bulk subset only, provided the population-specific
 routes stay confined to the stars that need them.
 
 **Deciding the thresholds.** gold-v3's fifteen cells (G epochs × S/N, with and without an LSP) are scored for every route
-against the nested-sampling references: where S1 matches them, where the guided flow or T is needed, and where only the
+against the nested-sampling references: where NPE-IS matches them, where S1 (guided) or T is needed, and where only the
 grid or nested sampling is right. The routing thresholds (number of epochs, S/N, k̂) come from that scoring, together
 with each route's measured cost (H4). Until then, the regimes above are the expectation, not a decision.
 
 **What this requires.**
-- **The population fit takes mixed inputs**: cells (grid stars), weighted draws (S1 and nested-sampling stars) and
+- **The population fit takes mixed inputs**: cells (grid stars), weighted draws (NPE-IS and nested-sampling stars) and
   population-specific terms (the flagged subset). `exponent_fit` takes cells and Gaussian mixtures today, not weighted
   draws: either a Monte Carlo sum over each star's draws, or the draws compressed to a Gaussian mixture
   (`importance_terms.fit_gaussian_mixture`).
@@ -254,8 +255,8 @@ use, 2 000 stars. Each stage writes a notebook chapter before the next is planne
 | The rehearsal v1's chain: head route, fitted instrument, DR4-like files, contamination, flag | code | rehearsal v1 | audit session (WP8) |
 | The population fit vectorized / on GPU | design + code | rehearsal v1 at 1 000 stars, D4 | to agree |
 | Routing thresholds by regime (§2b): every route scored on gold-v3's cells | analysis | the production route | template session |
-| The population fit on weighted draws, and mixed inputs (§2b) | code (`exponent_fit`) | S1 stars in the law | to agree |
-| `production-is` storing draws, log L, log q, π (§2b) | code | reusing S1 for new population models | template session |
+| The population fit on weighted draws, and mixed inputs (§2b) | code (`exponent_fit`) | NPE-IS stars in the law | to agree |
+| `production-is` storing draws, log L, log q, π (§2b) | code | reusing NPE-IS for new population models | template session |
 | The accuracy–cost curves (§1c): checkpoint exports, the grid's caps, production NS's live points; study 88's figure | studies + compute (≈ 65 A100-h) | the routing, the paper's method figure | template session |
 | The population models for DR4, each tested on the rehearsal's likelihoods (§2b; contamination: WP6, WP13) | code + laptop fits | D4, the paper | to agree (WP6, WP13: audit builds) |
 | The production route below 1 A100-s a star (batching; draws per star; S1 vs NPE-IS) | design + code | D5 | to agree |

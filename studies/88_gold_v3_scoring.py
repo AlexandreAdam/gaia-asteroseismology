@@ -32,9 +32,10 @@ budget); a random arm's deltas corrected by +½ se². Its cost: the A100-seconds
 stars.
 
   bp01  the Pareto plot (as bb01): the worst exponent's random part and systematic bound against the A100-hours for 10⁶
-        stars, T1-weighted over the cells; every route a curve along its knob (``CURVES``: S1 along K, one curve per
-        checkpoint; the grid along its cell cap; production nested sampling along n_live; the guided flow, T, the
-        control as points), the reference's own cost a vertical line. One figure per kind of star (no LSP; LSP,
+        stars, T1-weighted over the cells; every route a curve along its knob (``CURVES``: NPE-IS, unguided, and S1,
+        Tweedie-guided (A53), along K, one curve each per checkpoint, paler for earlier ones: guiding against not, and
+        the head along its training; the grid along its cell cap; production nested sampling along n_live; the
+        unguided flow, T and the control as points), the reference's own cost a vertical line. One figure per kind of star (no LSP; LSP,
         physical).
   bp02  by cell (as bb05): each cell's contribution to the systematic bound (filled) and to the random part (hollow),
         rows the epoch strata, columns the S/N strata (each cell's share of T1 in the panel), against the A100-seconds a
@@ -175,13 +176,15 @@ def score(arm: dict, refs: dict, weights=None) -> dict:
 # ---- the budget's units: the v0 arms' figures -----------------------------------------------------------------------
 # the curves (route, colour, [(knob label, run/stage, arm)]): run names as planned in design §1c (to fill as they run)
 CHECKPOINTS = (500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000)
-CURVES = (                                       # studies 90 (checkpoints), 89 (the final head), 91 (grid, NS)
-    *((f"S1, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"checkpoint-curve-v0/s1-{c}", f"is{k}")
-                                                for k in (1024, 4096, 16384)]) for c in CHECKPOINTS),
+CURVES = (                                       # studies 90 (checkpoints), 91 (grid, NS); guiding against not
+    *((f"NPE-IS, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"checkpoint-curve-v0/arms-{c}", f"is{k}")
+                                                    for k in (1024, 4096, 16384)]) for c in CHECKPOINTS),
+    *((f"S1, {c / 1e6:g}M steps", "tab:blue", [(f"{k}", f"checkpoint-curve-v0/arms-{c}", f"tmpd{k}")
+                                              for k in (1024, 4096)]) for c in CHECKPOINTS),
     ("grid", "k", [(f"{n} cells", f"route-curves-v0/grid-{n}", "lsp") for n in (1000, 2000, 5000, 20000)]),
     ("nested sampling", "tab:orange", [(f"{n} live", f"route-curves-v0/ns-{n}", "ns") for n in (100, 250, 500)]),
 )
-POINTS = (("guided flow", "tab:blue", "production-arms-v0/production", "tmpd4096"),
+POINTS = (("unguided flow", "tab:cyan", "production-arms-v0/production", "flow16384"),
           ("T", "tab:red", "production-arms-v0/production", "temper1024"),
           ("control (no LSP head)", "tab:gray", "production-arms-v0/control", "is4096"))
 
@@ -231,7 +234,7 @@ def route_points(stars: list, props_of, offsets, f_bar, weights, random: bool) -
 
 def fake_scores(rng=None, n_per_cell: int = 4) -> dict:
     """Fake routes on fake gold stars, for the draft figures: each route's per-star error falls with its knob as a
-    power of its cost, larger in the rich and bright cells; the costs at the measured orders (S1 ~ 10–100 s, the grid
+    power of its cost, larger in the rich and bright cells; the costs at the measured orders (NPE-IS ~ 10–100 s, the grid
     ~ 10³ s, nested sampling ~ 10³–10⁴ s, the reference ~ 10⁴ s a star)."""
     from gaia_asteroseismology.tasks.grid_refinement import population_densities
     rng = rng or np.random.default_rng(88)
@@ -253,13 +256,16 @@ def fake_scores(rng=None, n_per_cell: int = 4) -> dict:
     curves = {}
     for j, ckpt in enumerate(CHECKPOINTS):
         better = 1.0 / (1 + 0.6 * j)                                                     # the head improves with training
-        curves[f"S1, {ckpt / 1e6:g}M steps"] = [(f"{k}", stars(0.08 * better * (1024 / k) ** 0.3, 8 + k / 400,
-                                                                0.05 * (1024 / k) ** 0.5), True)
-                                               for k in (1024, 4096, 16384)]
+        curves[f"NPE-IS, {ckpt / 1e6:g}M steps"] = [(f"{k}", stars(0.08 * better * (1024 / k) ** 0.3, 8 + k / 400,
+                                                                    0.05 * (1024 / k) ** 0.5), True)
+                                                   for k in (1024, 4096, 16384)]
+        curves[f"S1, {ckpt / 1e6:g}M steps"] = [(f"{k}", stars(0.03 * better * (1024 / k) ** 0.4, 15 + k / 150,
+                                                                0.04 * (1024 / k) ** 0.5), True)
+                                               for k in (1024, 4096)]
     curves["grid"] = [(f"{n} cells", stars(0.05 * (1000 / n) ** 0.6, 0.15 * n), False) for n in (1000, 2000, 5000, 20000)]
     curves["nested sampling"] = [(f"{n} live", stars(0.03 * (100 / n) ** 0.5, 8 * n, 0.02), False)
                                  for n in (100, 250, 500)]
-    points = {"guided flow": (stars(0.03, 40, 0.03), True), "T": (stars(0.015, 90, 0.02), True),
+    points = {"unguided flow": (stars(0.07, 40, 0.04), True), "T": (stars(0.015, 90, 0.02), True),
               "control (no LSP head)": (stars(0.12, 20, 0.05), True)}
     return {"offsets": offsets, "props": props, "curves": curves, "points": points, "reference_seconds": 2 * 3600.0}
 
@@ -281,7 +287,12 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
     from matplotlib.ticker import FuncFormatter, NullFormatter
     from misspecification_figures import style
     colour = {name: c for name, c, _ in CURVES} | {name: c for name, c, *_ in POINTS}
-    ckpt_alpha = {f"S1, {c / 1e6:g}M steps": 0.25 + 0.75 * j / (len(CHECKPOINTS) - 1) for j, c in enumerate(CHECKPOINTS)}
+    families = ("NPE-IS", "S1")                                    # one curve per checkpoint, paler for earlier ones
+    family = lambda name: next((f for f in families if name.startswith(f + ", ")), None)    # noqa: E731
+    ckpt_alpha = {f"{fam}, {c / 1e6:g}M steps": 0.25 + 0.75 * j / (len(CHECKPOINTS) - 1)
+                  for fam in families for j, c in enumerate(CHECKPOINTS)}
+    final = {f"{fam}, {CHECKPOINTS[-1] / 1e6:g}M steps" for fam in families}
+    family_label = {"NPE-IS": "NPE-IS (unguided), by checkpoint", "S1": "S1 (guided), by checkpoint"}
     plain = FuncFormatter(lambda v, _: f"{v:g}")
     suffix = tag + ("_draft" if draft else "")
     big = {"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 12}
@@ -304,10 +315,9 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 xs = [k[1]["all"]["hours_1e6"] for k in knobs]
                 ys = [k[1]["all"][key] for k in knobs]
                 alpha = ckpt_alpha.get(name, 1.0)
-                show = name.startswith("S1") and alpha < 1.0
+                show = family(name) is not None and alpha < 1.0
                 a.plot(xs, ys, "o-" if name != "grid" else "s-", color=colour[name], alpha=alpha, ms=8, lw=2,
-                       label=None if (a is not axes[0] or show) else (name if not name.startswith("S1") else
-                                                                       "S1 (head + IS), by checkpoint"))
+                       label=None if (a is not axes[0] or show) else family_label.get(family(name), name))
                 if not show:
                     below = name == "nested sampling"                     # the grid's labels above, these below
                     for (label, _), x, y in zip(knobs, xs, ys, strict=True):
@@ -322,8 +332,8 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 ax.set_major_formatter(plain)
                 ax.set_minor_formatter(NullFormatter())
         axes[0].set_ylabel(r"Bias in an exponent, $|\Delta b|/\sigma_b$")
-        axes[0].text(0.03, 0.97, "S1: paler = earlier checkpoint", transform=axes[0].transAxes, fontsize=12,
-                     color="tab:purple", va="top")
+        axes[0].text(0.03, 0.97, "paler: earlier checkpoints", transform=axes[0].transAxes, fontsize=12,
+                     va="top")
         fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.13))
         fig.tight_layout()
         fig.savefig(support.FIGURES / f"bp01_route_pareto{suffix}.pdf", bbox_inches="tight")
@@ -332,7 +342,6 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
         snr_names = ["S/N $<$0.1", "0.1–0.3", "0.3–1", "1–3", "S/N $>$3"]
         epoch_names = ["sparse", "typical", "rich"]
         fig, grid = plt.subplots(3, 5, figsize=(17.0, 9.5), sharex=True, sharey=True)
-        last = list(res["curves"])[CHECKPOINTS.index(CHECKPOINTS[-1])]          # the final head's S1
         for c in range(15):
             a = grid[c // 5, c % 5]
             a.axhspan(1e-4, 0.1, color="tab:green", alpha=0.12, lw=0)
@@ -344,7 +353,7 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 a.text(0.5, 0.5, "FAKE", transform=a.transAxes, ha="center", va="center", fontsize=22, color="0.85",
                        rotation=20, zorder=0)
             for name, knobs in res["curves"].items():
-                if name.startswith("S1") and name != last:
+                if family(name) is not None and name not in final:            # the final head's only
                     continue
                 pts = [(k[1]["cells"][c]["seconds"], k[1]["cells"][c]["bound"], k[1]["cells"][c]["random"])
                        for k in knobs if c in k[1]["cells"]]
@@ -353,7 +362,7 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 x, yb, yr = map(np.array, zip(*pts, strict=True))
                 a.plot(x, yb, "-", color=colour[name], lw=1.8)
                 a.scatter(x, yb, s=[20 + 25 * i for i in range(len(x))], color=colour[name], zorder=3,
-                          label=(name if not name.startswith("S1") else "S1 (final head)") if c == 0 else None)
+                          label=(f"{family(name)} (final head)" if family(name) else name) if c == 0 else None)
                 a.scatter(x, yr, s=[20 + 25 * i for i in range(len(x))], facecolors="none", edgecolors=colour[name],
                           zorder=3)
             for name, p in res["points"].items():

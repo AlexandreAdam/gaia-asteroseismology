@@ -2,7 +2,8 @@
 Study 87: production's per-star route on the gold sample, a pilot of two stars (design
 T1_production_rehearsal_and_dr4_first_look.md §1c job 1, §2 H3a; lab notebook A54, "v3").
 
-Production's route for the bulk of T1 (S1, §2b) is the one model's G-band head (study 62,
+The unguided route for the bulk of T1 (NPE-IS, §2b; S1, the guided flow, runs in study 89) is the one model's G-band
+head (study 62,
 ``template-head-lsp-gband-v0``, its final ``model_00.eqx``) proposing (ν_c, Γ, s, c, σ_L, ν_L, Q_L), and importance
 sampling against the exact likelihood with the LSP (``production-is``, ``tasks/production_arms.py``). It has never run on
 the cluster. Before it runs on every gold star, two of gold-v2's finished stars, whose nested-sampling references exist:
