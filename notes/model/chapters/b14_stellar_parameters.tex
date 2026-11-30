@@ -1,0 +1,163 @@
+\chapter{The star's luminosity, temperature and metallicity}\label{ch:b14_parameters}
+
+The population fit measures each star's latent $(\ell,\tau,\phi)=(\log L,\log T_{\rm eff},[{\rm Fe/H}])$ through
+$(\ell^{\rm obs},\tau^{\rm obs},\phi^{\rm obs})$ and their covariance $R_n$ (Sec.~\ref{sec:b6_measurements}); T1's cut is
+on the measured $\ell$ and $T_{\rm eff}$ (Sec.~\ref{sec:b6_selection}); and the head reads $L$ and $T_{\rm eff}$ as its
+context (Chapter~\ref{ch:b13_star_stage}). All three come from one chain of tasks:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+task & what it gives \\
+\midrule
+\code{dust-prior}, \code{dust-prior-summary} & each star's prior on its extinction $A_0$, from 3D dust maps
+  (Sec.~\ref{sec:b14_dust}) \\
+\code{infrared-match} & 2MASS's $J$, $H$, $K_s$, through AllWISE \\
+\code{metallicity-validation} & each metallicity source's offset, scatter and error inflation against spectroscopic
+  surveys (Sec.~\ref{sec:b14_validation}) \\
+\code{thermometer}, \code{thermometer-summary} & each star's $(\ell,\tau,\phi)$ and its $3\times3$ covariance
+  (Secs.~\ref{sec:b14_fit}--\ref{sec:b14_feh}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The population fit reads the thermometer's file (\code{population-fit -{}-measurements}); the stage reads it for the head
+(\code{star-stage -{}-thermometer}). In this chapter $\tau$ is the absolute $\log_{10}T_{\rm eff}$; the population fit
+subtracts the Sun's.
+
+\section{Temperature and extinction, fitted together}\label{sec:b14_fit}
+A giant's colours depend on its temperature and on the dust in front of it, nearly along the same direction, so the two
+are fitted together (\code{stars.thermometer}). Per star, $T_{\rm eff}$ and $A_0$ on a grid (3000--5600\,K by 10\,K,
+0--6\,mag by 0.01), $A_0$ the monochromatic extinction near 550\,nm ($E(B-V)=A_0/3.1$, the MARCS tables' law), from six
+bands, $G$, $BP$, $RP$ (Gaia) and $J$, $H$, $K_s$ (2MASS). Each band's magnitude is
+\begin{equation}
+m_x = c - BC_x(T_{\rm eff},\log g,[{\rm Fe/H}],E(B-V)) + \delta_x(T_{\rm eff}),
+\label{eq:b14_band}
+\end{equation}
+with $c=M_{\rm bol}+\mu$ one offset for all bands (integrated out with a flat prior, so only the colours constrain
+$T_{\rm eff}$ and $A_0$), $BC_x$ the MARCS bolometric correction reddened through the star's spectrum
+(\code{synthetic\_photometry}), and $\delta_x$ the empirical scale: for $G$, $BP$, $RP$,
+$\delta_x=(x-K_s)_0^{\rm MBM21}-(x-K_s)_0^{\rm MARCS}$, Mucciarelli, Bellazzini \& Massari's colour--temperature relation
+where it is calibrated (\code{colour\_temperature}; down to about 3950\,K at solar metallicity), tapered to zero over
+300\,K below it, so MARCS alone for the coolest giants; $\delta=0$ for $J$, $H$, $K_s$, where MARCS agrees with the
+infrared flux method to 0.03\,mag.
+
+\paragraph{Each band's variance} is $\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_xr)^2$: its photometric error; a floor
+for the calibrations' systematics, larger for $G$ and $BP$ below 3800\,K, where TiO dominates; and, for the single-epoch
+2MASS bands, the star's variability, $r$ its rms in $G$ and $v_x$ the ratio of the band's amplitude to $G$'s:
+\begin{center}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+ & $G$ & $BP$ & $RP$ & $J$ & $H$ & $K_s$ \\
+\midrule
+floor $f_x$ [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
+floor below 3800\,K & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
+variability $v_x$ & 0 & 0 & 0 & 0.5 & 0.45 & 0.4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+With weights $w_x=1/\sigma_x^2$ and residuals $\rho_x=m_x+BC_x-\delta_x$,
+\begin{equation}
+-2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x+{\rm const},\qquad \hat c=\frac{\sum_x w_x\rho_x}{\sum_x w_x},
+\label{eq:b14_likelihood}
+\end{equation}
+times the prior on $A_0$ (the dust maps', Sec.~\ref{sec:b14_dust}, a Gaussian truncated at zero; flat where there is
+none) and a flat prior on $T_{\rm eff}$ over the grid. $\log g$ enters weakly through $BC$: it is set from the star's
+luminosity and a mass of 1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\ell$, iterated twice
+from a first guess.
+
+\section{The luminosity}\label{sec:b14_luminosity}
+From $K_s$, the least reddened band, and the parallax $\varpi$ (its zero point subtracted, in mas): at each grid point
+\begin{equation}
+M_{\rm bol}=K_s-A_K(T_{\rm eff},A_0)-\mu(\varpi)+BC_K(T_{\rm eff}),\qquad \ell=-0.4\,(M_{\rm bol}-4.75),
+\label{eq:b14_luminosity}
+\end{equation}
+with the distance modulus $\mu=5\log_{10}(100/\varpi)$ and the Sun's $M_{\rm bol,\odot}=4.75$. The output is the posterior mean of $(\ell,\tau)$ over the grid and their covariance, to which the parallax's and
+$K_s$'s own errors are added, $(2/\ln10\cdot\sigma_\varpi/\varpi)^2$ and $(0.4\,\sigma_K)^2$ in $\ell$ (independent of
+the photometric fit to first order). An error in the extinction moves $\ell$ and $\tau$ together, which the $2\times2$
+covariance carries into the population fit.
+
+\section{The metallicity}\label{sec:b14_feh}
+\paragraph{Which value.} The ladder, per star: DR4's GSP-Spec [M/H] with its first 13 flags zero; else GSP-Phot's; each
+with half its 16th--84th percentile range as the error, inflated by the source's pull against APOGEE (else GALAH) from
+the validation (at least 1). A star with neither has no measurement: its fit is made at the population's mean and width,
+$-0.2\pm0.3$\,dex, so that $(\ell,\tau)$ carry that spread, and $\phi^{\rm obs}$ is recorded as missing.
+
+\paragraph{Its effect on $(\ell,\tau)$.} [Fe/H] moves the colour relations and MARCS's corrections: little at fixed
+$A_0$, but through the $(T_{\rm eff},A_0)$ degeneracy a few tens of K per dex under a dust map's prior, over a hundred
+under a flat one. So the fit is made at $\phi_0$ ($\phi^{\rm obs}$ rounded to 0.05\,dex, so stars share the cached tables)
+and at $\phi_0\pm0.1$, giving $J=\partial(\ell,\tau)/\partial\phi$ by central differences, and
+\begin{equation}
+(\ell,\tau)=(\ell_0,\tau_0)+J(\phi^{\rm obs}-\phi_0),\qquad
+C_3=\begin{pmatrix}C_2+J\sigma_\phi^2J^{\sf T} & J\sigma_\phi^2\\ \sigma_\phi^2J^{\sf T} & \sigma_\phi^2\end{pmatrix},
+\label{eq:b14_feh}
+\end{equation}
+the photometry hardly constraining $\phi$ itself. The linearisation holds within a measurement error. $C_3$ is the
+$R_n$ of the population fit, $\phi$ latent with it.
+
+\section{The prior on the extinction}\label{sec:b14_dust}
+\code{stars.dust\_prior} gives each star the extinction a dust map puts along its line of sight to its distance, with
+the map's error and the distance's, from the map that is best where the star is:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+region & where & map \\
+\midrule
+near & $d<1.25$\,kpc & Edenhofer et al.\ (2024), parsec-scale \\
+north & $d\ge1.25$\,kpc, $\delta>-30^\circ$ & Bayestar19 (Green et al.\ 2019), its samples \\
+south & $d\ge1.25$\,kpc, $\delta\le-30^\circ$, $|b|>10^\circ$ & Edenhofer at 1.25\,kpc: the sightline has left the dust
+  layer \\
+plane & $d\ge1.25$\,kpc, $\delta\le-30^\circ$, $|b|\le10^\circ$, $|l|<100^\circ$ & Marshall et al.\ (2006), from 2MASS giants \\
+rest & the southern plane beyond Marshall, or no value & between Edenhofer at 1.25\,kpc and SFD's whole column \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each map is converted to $A_0$, the extinction at 541.4\,nm: Bayestar's and Marshall's through $A_{K_s}$ and
+$k_K=A_{K_s}/A_0=0.118$ (from the MARCS grid for giants of 3500--4500\,K, constant to 0.3\,\% there), Edenhofer's
+$A(540\,{\rm nm})=2.8\,E$ directly, SFD's as $3.1\times0.86\,E(B-V)$. The distance enters through seven parallaxes at the
+Gaussian quantiles of $\varpi\pm\sigma_\varpi$ (zero point corrected), $d_k=1/\varpi_k$; the map read at each gives
+$(\mu_k,\sigma_k)$, and the star's prior has the mixture's moments,
+\begin{equation}
+\mu=\langle\mu_k\rangle,\qquad \sigma^2=\langle\sigma_k^2\rangle+{\rm Var}(\mu_k)+(f\mu)^2+\sigma_{\rm floor}^2,
+\label{eq:b14_dust}
+\end{equation}
+with a fractional floor $f=0.10$ (0.30 in the last region and beyond a map's reliable distance) and
+$\sigma_{\rm floor}=0.03$\,mag for what no map states (its zero point, the law).
+
+\section{Validating the metallicity}\label{sec:b14_validation}
+\code{stars.metallicity} compares a catalogue's values with spectroscopic surveys, the same code for DR3 now and for DR4
+on the release day. For the stars in both, matched by source, the differences $\Delta=m_c-m_r$ are summarised in bins of
+the reference's $T_{\rm eff}$: the offset, the median of $\Delta$; the scatter, $1.4826$ times the median absolute
+deviation; the outliers, the share beyond five scatters; and the pull, the robust spread of $(\Delta-{\rm offset})/
+\sqrt{\sigma_c^2+\sigma_r^2}$, which is 1 when the stated errors are honest. The pull sets the error inflation of the
+ladder above. The references are APOGEE DR17's [M/H] (ASPCAP, duplicates and bad stars removed, S/N $\ge70$) and GALAH
+DR4's [Fe/H] (its flags zero, S/N $\ge30$ per pixel in CCD 3).
+
+\section{The tasks}\label{sec:b14_tasks}
+\code{thermometer} takes the stars of the campaign's pre-cut list in shards (stars $i$, $i+N$, \dots), about 0.1\,s a star
+on one core (three fits: at $\phi_0$ and $\phi_0\pm0.1$). Its inputs:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item $G$, $BP$, $RP$: DR3's mean magnitudes, in the system the colour relations are calibrated on; DR4's passbands are
+  refused until their own relations are in; errors of 3--5\,mmag, below the floors;
+\item $J$, $H$, $K_s$ from \code{infrared-match}, each with its own error, a band left out where 2MASS has none;
+\item the prior on $A_0$ from \code{dust-prior-summary}, by DR4 identifier, flat where there is none;
+\item the parallax, DR4's less a zero point that must be stated;
+\item the variability, $r=1.0857\sqrt n\,\sigma_F/F$ from DR4's mean flux, its error and the number of CCD observations;
+\item [Fe/H] by the ladder of Sec.~\ref{sec:b14_feh}.
+\end{itemize}
+Each shard holds, per star, $\ell$, $\tau$, the $\phi$ used, the measured $\phi$ (missing where none) and its source, the
+$3\times3$ covariance, $T_{\rm eff}$, $A_0$ and their errors, $\chi^2$, the bands used and a status: fitted, no $K_s$,
+no parallax, no Gaia photometry, or the fit failed. \code{thermometer-summary} merges the shards into
+\code{thermometer.npz}, with counts by status and by metallicity source. The population fit counts every star the
+thermometer did not fit, by why.
+
+\begin{codebox}
+\textbf{Modules.} \code{stars/\allowbreak{}thermometer} (\code{fit\_star}, \code{fit\_star\_metallicity},
+\code{ExtinctionPrior}), \code{colour\_temperature}, \code{synthetic\_photometry}, \code{dust\_prior} (\code{DustMaps}),
+\code{metallicity} (\code{compare}, \code{read\_apogee}, \code{read\_galah}); tasks \code{tasks/thermometer}
+(\code{thermometer}, \code{thermometer-summary}), \code{tasks/dust\_prior}, \code{tasks/infrared}, \code{tasks/metallicity}.
+
+\textbf{Tests.} \code{test\_thermometer}, \code{test\_thermometer\_task}, \code{test\_colour\_temperature},
+\code{test\_synthetic\_photometry}, \code{test\_dust\_prior}, \code{test\_infrared}, \code{test\_metallicity}.
+\end{codebox}

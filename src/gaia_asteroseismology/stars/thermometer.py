@@ -64,7 +64,8 @@ code                math        meaning
 ``jacobian``        J           ∂(ℓ, τ)/∂φ [1/dex]
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
+Reference: the model and the code (notes/model), Chapter B12, "Temperature and extinction, fitted together"; the lab
+notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
 """
 from __future__ import annotations
 

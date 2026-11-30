@@ -21,7 +21,8 @@ code                math        meaning
 ``region``          —           which map gave it, 1–5 (``stars.dust_prior.REGIONS``)
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
+Reference: the model and the code (notes/model), Chapter B12, "The prior on the extinction"; the lab notebook
+(notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
 """
 from __future__ import annotations
 

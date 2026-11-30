@@ -51,7 +51,8 @@ code                math        meaning
 ``a0_sfd``          —           SFD's whole column in A₀ [mag] (a bound and a check)
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
+Reference: the model and the code (notes/model), Chapter B12, "The prior on the extinction"; the lab notebook
+(notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together".
 """
 from __future__ import annotations
 

@@ -41,8 +41,8 @@ code                math        meaning
 ``zero_point``      ZP          the parallax zero point stated [mas]
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A34, "The fit: temperature and extinction together"; PLAN
-T1.14c.
+Reference: the model and the code (notes/model), Chapter B12, "The tasks"; the lab notebook (notes/lab_notebook),
+Chapter A34, "The fit: temperature and extinction together"; PLAN T1.14c.
 """
 from __future__ import annotations
 

@@ -17,7 +17,8 @@ code                math        meaning
 ``sources``         —           the candidate columns compared, comma-separated
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A47, "How the source is chosen"; PLAN T1.17.
+Reference: the model and the code (notes/model), Chapter B12, "Validating the metallicity"; the lab notebook
+(notes/lab_notebook), Chapter A47, "How the source is chosen"; PLAN T1.17.
 """
 from __future__ import annotations
 
