@@ -203,6 +203,7 @@ CURVES = (                                       # studies 90 (checkpoints), 91 
                                                     for k in (4096, 16384)]) for c in CHECKPOINTS),
     *((f"S1, {c / 1e6:g}M steps", "tab:blue", [(f"{k}", f"checkpoint-curve-v1/arms-{c}", f"tmpd{k}")
                                               for k in (4096, 16384)]) for c in CHECKPOINTS),
+    ("hybrid", "tab:green", [(f"{c} cells", "gold-hybrid-v0/arms", f"hybrid{c}") for c in (300, 3000)]),   # study 96
     ("grid", "k", [(f"{n} cells", f"route-curves-v0/grid-{n}", "lsp") for n in (1000, 2000, 5000, 20000)]),
     ("nested sampling", "tab:orange", [(f"{n} live", f"route-curves-v0/ns-{n}", "ns") for n in (100, 250, 500)]),
 )
@@ -212,8 +213,10 @@ POINTS = ((FLOW, "tab:cyan", "production-arms-v0/production", "flow16384"),
           ("control (no LSP head)", "tab:gray", "production-arms-v0/control", "is4096"))
 
 
-LABEL_SIDE = {"NPE-IS": "above", "S1": "below", "grid": "below", "nested sampling": "above"}   # one side per method
+LABEL_SIDE = {"NPE-IS": "above", "S1": "below", "hybrid": "above", "grid": "below",
+              "nested sampling": "above"}                                                           # one side per method
 DISPLAY = {"NPE-IS": "Network draws as kernels + IS (by draws)", "S1": "Network guided to the population + IS (by draws)",
+           "hybrid": "Network-placed grid + kernels + IS (by cells)",
            "grid": "Adaptive grid (by cells)", "nested sampling": "Nested sampling, one run (by live points)",
            FLOW: "Network draws with their exact density + IS", TEMPER: "Tempered SMC from the guided draws",
            "control (no LSP head)": "Control: network without the LSP, kernels + IS"}

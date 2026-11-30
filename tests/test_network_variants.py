@@ -69,13 +69,39 @@ def test_the_periodogram_is_astropy_s_and_its_peaks_lead_with_the_signal():
     vals[:, col["y"]], vals[:, col["sigma"]], vals[:, col["band_G"]] = y, 0.003, 1.0
     mask = np.ones(n, bool)
     f = np.linspace(*en.PERIODOGRAM_RANGE, en.PERIODOGRAM_N)
-    p = np.asarray(en.periodogram_power(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask)))
+    p = np.asarray(en.periodogram_power(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask)))      # the NUFFT
     np.testing.assert_allclose(p, LombScargle(t, y, np.full(n, 0.003)).power(f), atol=1e-5)
     peaks = np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask), 4)).reshape(4, 3)
     assert 10 ** (peaks[0, 0] * en.PEAK_SCALE + en.PEAK_CENTRE) == pytest.approx(0.1, rel=2e-3)
     assert peaks[0, 1] == p.max() and np.all(np.diff(peaks[:, 1]) <= 0)               # by power
     mask[:] = False
     assert not np.any(np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask), 4)))
+
+
+def test_the_nufft_periodogram_is_the_direct_one():
+    """The three type-1 NUFFTs give the direct sums' periodogram on stars of every size, a padded one included."""
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import encoder as en
+    from gaia_asteroseismology.amortized.stream import VALUE_FEATURES
+    col = {k: i for i, k in enumerate(VALUE_FEATURES)}
+    rng = np.random.default_rng(5)
+    for n, pad in ((25, 0), (120, 40), (600, 0)):
+        t = np.sort(rng.uniform(0, 2000, n + pad))
+        vals = np.zeros((n + pad, len(VALUE_FEATURES)))
+        vals[:, col["y"]] = 0.01 * np.sin(2 * np.pi * rng.uniform(0.01, 0.5) * t) + 0.003 * rng.standard_normal(n + pad)
+        vals[:, col["sigma"]] = rng.uniform(0.002, 0.005, n + pad)
+        vals[:, col["band_G"]] = 1.0
+        mask = np.arange(n + pad) < n
+        args = (jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask))
+        fast = np.asarray(en.periodogram_power(*args, method="nufft"))
+        slow = np.asarray(en.periodogram_power(*args, method="direct"))
+        np.testing.assert_allclose(fast, slow, atol=2e-5)
+    theta = rng.uniform(0, 6, 50)
+    c = rng.standard_normal(50) + 1j * rng.standard_normal(50)
+    direct = (c[:, None] * np.exp(1j * np.arange(64)[None, :] * theta[:, None])).sum(0)
+    np.testing.assert_allclose(np.asarray(en.nufft_type1(jnp.asarray(theta), jnp.asarray(c), 64)), direct,
+                               rtol=0, atol=1e-6 * np.abs(direct).max())
 
 
 def test_the_focused_schedule_moves_draws_off_the_low_noise_end():

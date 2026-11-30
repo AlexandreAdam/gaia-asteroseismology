@@ -200,7 +200,9 @@ def template_injection_summary(ctx, from_stage: str = "fits", from_count: int = 
         raise RuntimeError(f"stage {from_stage}: shards {missing} are missing")
     parts = [dict(np.load(f)) for f in files]
     parts = [p for p in parts if p.get("kind", np.zeros(0)).size]
-    out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    shared = {"edges"}                              # one per shard, the same in all (injection-coverage's bins)
+    out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0] if k not in shared}
+    out.update({k: parts[0][k] for k in shared if k in parts[0]})
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "results.npz", **out)
     return {"rows": int(out["kind"].size)}

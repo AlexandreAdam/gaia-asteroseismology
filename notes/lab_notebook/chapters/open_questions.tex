@@ -929,7 +929,10 @@ overconfident in aggregate, because they hardly constrain the law. The untested 
 \item \textbf{Coverage on injections} (study 93, planned 2026-11-30): the grid's exact posterior on 300 of study 77's
   mocks (real Kepler light curves and model N at DR4's epochs, T1's noise), the truth's rank in its highest-density
   regions, raw and smoothed over the alias spacing, by S/N. Calibrated: truths inside the $\alpha$ region a fraction
-  $\alpha$ of the time.
+  $\alpha$ of the time. \textbf{Run 2026-11-30} (Chapter~\ref{ch:a54_gold}, ``Can we trust the likelihood? The first
+  coverage test''): every curve under the diagonal, but the test used the interim prior while the truths come from a
+  narrow band of it, which alone produces under-coverage (the faint stars' posteriors centred \cvgFaintOffset\,dex off).
+  Not yet a verdict; v1 stores each mock's likelihood and scores it under the truths' own prior.
 \item \textbf{Stress tests}: the same with the noise model deliberately wrong (jitter twice the truth, outliers missed,
   $\varepsilon$ off): how far the comb's weights and the term's tilt move.
 \item \textbf{A robust variant}: each star's term smoothed over the alias spacing before the population fit, trusting

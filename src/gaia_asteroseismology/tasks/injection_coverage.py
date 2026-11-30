@@ -20,7 +20,9 @@ variant that trusts the comb's envelope, not its teeth.
 * ``injection-coverage --mocks-file F``: index i of N takes every N-th mock of a seeded sample of ``n_mocks`` from study
   77's list (``kinds`` at epoch error ``sigma``, realization ``realization``), each rebuilt exactly as study 77 drew it
   (the same seed), and writes ``rows_<i>.npz``: per mock the truth, the rank r raw and smoothed, the posterior's
-  median and width, the largest bin's share, an S/N, the cells and the seconds. The Kepler truths' x is Yu et al.'s
+  median and width, the largest bin's share, an S/N, the cells and the seconds; with ``--likelihood``, the binned
+  posterior itself (the likelihood in x, u integrated under the uniform interim prior), so that the reading can score
+  each mock under the prior its truth came from (study 93 v1). The Kepler truths' x is Yu et al.'s
   ν_max (ν_c ≈ ν_max at Gaia's resolution, A58), model N's its own ν_c. ``template-injection-summary`` gathers the shards.
 
 Symbols
@@ -97,8 +99,11 @@ def sample(inp: dict, kinds, sigma_index: int, realization: int, n: int, seed: i
 def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigmas: str = "0.001,0.004,0.016",
                        sigma: float = 0.004, realization: int = 0, n_mocks: int = 300, sample_seed: int = 93,
                        seed: int = 77, max_cells: int = 5000, bin_dex: float = 0.002, smooth_dex: float = 0.02,
-                       limit: int = 0):
-    """This index's share of the sample (module docstring); ``limit`` > 0 only the first ``limit`` mocks (tests)."""
+                       limit: int = 0, likelihood: bool = False):
+    """This index's share of the sample (module docstring); ``limit`` > 0 only the first ``limit`` mocks (tests);
+    ``likelihood``: each mock's binned posterior under the interim prior is stored as well (``p``, float32, with the
+    bins' ``edges``): uniform in (x, u), it is the likelihood in x with u integrated, so the reading can score the mock
+    under any prior in x (study 93 v1: the truths' own)."""
     from ..star_inference import adaptive_grid as ag
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.star_likelihood import StarData
@@ -137,11 +142,14 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
                      "rank": hpd_rank(p, b, u), "rank_smooth": hpd_rank(ps, b, u),
                      "post_median": float(centres[np.searchsorted(np.cumsum(p), 0.5)]),
                      "post_sd": float(np.sqrt(p @ (centres - mean) ** 2)), "peak_share": float(p.max()),
-                     "cells": int(grid.n_cells), "seconds": time.time() - t0})
+                     "cells": int(grid.n_cells), "seconds": time.time() - t0,
+                     **({"p": p.astype(np.float32)} if likelihood else {})})
         print(f"{kind} star {star_i} {sets[j]}: rank {rows[-1]['rank']:.3f} (smoothed {rows[-1]['rank_smooth']:.3f}), "
               f"sd {rows[-1]['post_sd']:.3f} dex, {grid.n_cells} cells, {rows[-1]['seconds']:.0f} s", flush=True)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     table = {key: np.array([row[key] for row in rows]) for key in rows[0]} if rows else {"kind": np.zeros(0, int)}
+    if likelihood:
+        table["edges"] = edges
     tmp = ctx.output_dir / f"rows_{ctx.index:03d}.tmp.npz"
     np.savez(tmp, **table)
     tmp.replace(ctx.output_dir / f"rows_{ctx.index:03d}.npz")

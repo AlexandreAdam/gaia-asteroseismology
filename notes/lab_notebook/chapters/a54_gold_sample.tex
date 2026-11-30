@@ -499,11 +499,50 @@ last checkpoint with 32, 64, 128 and 256 steps (Figure~\ref{fig:a54_training}).
   than the likelihood's peak (Figure~\ref{fig:a54_draws}): importance sampling then rests on a dozen draws, whatever the
   network's training.
 \end{itemize}
+\paragraph{What the training itself says: the validation loss per noise level.} Study 62's own record (its validation
+loss on 8 held-out batches, every $10^5$ steps, overall and at six fixed noise levels) shows where the network is still
+learning and where it cannot:
+\begin{center}
+\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+steps & overall & $\lambda=\vloLambdaA$ & $\vloLambdaB$ & $\vloLambdaC$ & $\vloLambdaD$ & $\vloLambdaE$ & $\vloLambdaF$ \\
+\midrule
+$10^5$ & \vloOneHundredKOverall & \vloOneHundredKA & \vloOneHundredKB & \vloOneHundredKC & \vloOneHundredKD & \vloOneHundredKE & \vloOneHundredKF \\
+$5\times10^5$ & \vloFiveHundredKOverall & \vloFiveHundredKA & \vloFiveHundredKB & \vloFiveHundredKC & \vloFiveHundredKD & \vloFiveHundredKE & \vloFiveHundredKF \\
+$10^6$ & \vloOneMOverall & \vloOneMA & \vloOneMB & \vloOneMC & \vloOneMD & \vloOneME & \vloOneMF \\
+$2\times10^6$ & \vloTwoMOverall & \vloTwoMA & \vloTwoMB & \vloTwoMC & \vloTwoMD & \vloTwoME & \vloTwoMF \\
+$\vloLastStep\times10^6$ & \vloLastMOverall & \vloLastMA & \vloLastMB & \vloLastMC & \vloLastMD & \vloLastME & \vloLastMF \\
+\bottomrule
+\end{tabular}
+\end{center}
+$\lambda=\log(\mu/\sigma)$ is the log signal-to-noise of the diffusion: at $\lambda$ the noise added to the parameters
+(scaled to the prior's box) has a standard deviation of about $e^{-\lambda}$ of the box. Two regimes:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{High and middle noise} ($\lambda\le2$): still learning at the end, steadily: from $5\times10^5$ to
+  $4\times10^6$ steps the loss falls by as much as it did from $10^5$ to $5\times10^5$. These levels set the posterior's
+  broad shape: where the star's mass sits, roughly how wide.
+\item \textbf{Low noise} ($\lambda\ge7.4$, a noise of $6\times10^{-4}$ of the box and less): the loss sits at about 8,
+  the number of parameters the head infers, from the first record. This is the denoising loss's floor: when the noise
+  is finer than any structure in the posterior, the noise cannot be predicted from the noisy point, and no network,
+  however good, gets below the dimension. The alias comb's spacing is about 0.02\,dex, about $10^{-2}$ of the box; a
+  bright star's peak is narrower but not $10^{-4}$. These levels hold nothing to learn.
+\item \textbf{The level between} ($\lambda=\vloLambdaD$, a noise near $10^{-2}$ of the box, the comb's own scale):
+  just below the floor and still falling, \vloFiveHundredKD{} at $5\times10^5$ steps to \vloLastMD{} at
+  $4\times10^6$. The network is learning the comb, slowly: far too slowly to bring the effective sample from a dozen to
+  hundreds.
+\end{itemize}
+So ``past $5\times10^5$ steps nothing happens'' is true for the law and false for the network: training keeps improving
+the broad shape, which does not matter to importance weights, and barely moves the fine structure, which does. Two
+consequences, both built into study 95 (below): spend the training's noise draws where there is structure to learn (in
+study 62, 28\,\% of them fall above $\lambda=7$, where the loss cannot move), and hand the network the comb rather than
+make it infer it from about a hundred noisy rows.
+
 \textbf{What it means.} The network as trained has converged as far as these methods can tell: neither more training nor
 a finer integration closes the gap. What limits it is what it is asked to draw (the seven-dimensional posterior under
 the training prior) against what the law needs (the star's term near the population). That is the case for the
 variants below: options 3 and 4, now built and planned as study 95 (production's parameters, a 2-D network, and 2-D and 7-D networks conditioned
-on the population, all four with the periodogram's peaks and a focused noise schedule, $5\times10^5$ steps each); and for the likelihood-driven methods of option 1 (study 94, running).
+on the population, all four with the periodogram's peaks and a focused noise schedule, $5\times10^5$ steps each); and for the likelihood-driven methods of option 1 (study 94, below).
 
 \subsection*{Does the network need a different architecture? (for discussion)}\label{sec:a54_architecture}
 \textbf{What the network is asked to do now}: draw a star's seven parameters from its posterior under the training prior,
@@ -614,10 +653,199 @@ statistical error the goal; for the random part, $R\le1$ (error bars at most $\s
 simulated stars with a known law, has to reach a few $10^4$ stars, about 150 A100-hours at ten A100-seconds a star. That,
 not the gold sample, is the test of the method at the population's scale.
 
-\paragraph{Can we trust the likelihood?} Every method here, the reference included, integrates one likelihood, and the
-draws' figure shows its structure inside the population: a comb whose teeth's heights depend on the model. The
-question and its tests are in the open questions (Section~\ref{sec:q_trust_likelihood}); the first, the posterior's
-coverage of the truth on study 77's injections, is study 93 (planned 2026-11-30: 300 mocks, about 50 A100-hours).
+\subsection*{Moving the draws with the likelihood: the hybrid and twisted SMC (study 94, a pilot, 2026-11-30)}\label{sec:a54_new_arms}
+\textbf{The question.} The draws' figure showed every network proposal missing the comb inside the population, and
+training does not fix it (above). Option 1 keeps the network but lets the exact likelihood move the draws. Two such
+methods were built in \code{production-is} after study 89:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The hybrid} (\code{hybrid<C>}): the network places a small adaptive grid of at most $C$ cells over $(x,u)$
+  (A51's network-seeded grid); each draw picks a cell in proportion to its likelihood mass, a point inside it, and the
+  other five coordinates from the network's kernels; every draw is importance-weighted with the full likelihood. The grid
+  resolves the comb, the network supplies the rest.
+\item \textbf{Twisted SMC} (\code{smc<N>}, A53's S4): $N$ particles run down the network's reverse chain, guided to the
+  population, with Metropolis--Hastings moves under the exact likelihood at 8 levels below noise 0.3, so the likelihood
+  pulls the particles into the comb's teeth.
+\end{itemize}
+Their cost on an A100 was unknown, so a pilot on four gold stars spanning the cells: star 0 (sparse, S/N
+\napSnrZero), 20 (sparse, S/N \napSnrTwenty), 32 (sparse, S/N \napSnrThirtyTwo) and 80 (rich epochs, S/N
+\napSnrEighty), beside the network's kernels and its guided draws at 16\,384 draws (128 integration steps).
+
+\textbf{Results} (\code{studies/94\_new\_arms\_pilot.py --read}). Per star, the centred rms of the method's 27 terms
+against the reference [nat] / the median effective sample under the 27 densities; the cost in A100-seconds a star:
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+method & star 0 & star 20 & star 32 & star 80 & A100-s \\
+\midrule
+kernels + IS, 16\,384 & \napKernelsZeroSpread{} / \napKernelsZeroEss & \napKernelsTwentySpread{} / \napKernelsTwentyEss & \napKernelsThirtyTwoSpread{} / \napKernelsThirtyTwoEss & \napKernelsEightySpread{} / \napKernelsEightyEss & \napKernelsSecMin--\napKernelsSecMax \\
+guided + IS, 16\,384 & \napGuidedZeroSpread{} / \napGuidedZeroEss & \napGuidedTwentySpread{} / \napGuidedTwentyEss & \napGuidedThirtyTwoSpread{} / \napGuidedThirtyTwoEss & \napGuidedEightySpread{} / \napGuidedEightyEss & \napGuidedSecMin--\napGuidedSecMax \\
+hybrid, 300 cells & \napHybridThreeHundredZeroSpread{} / \napHybridThreeHundredZeroEss & \napHybridThreeHundredTwentySpread{} / \napHybridThreeHundredTwentyEss & \napHybridThreeHundredThirtyTwoSpread{} / \napHybridThreeHundredThirtyTwoEss & \napHybridThreeHundredEightySpread{} / \napHybridThreeHundredEightyEss & \napHybridThreeHundredSecMin--\napHybridThreeHundredSecMax \\
+hybrid, 1\,000 cells & \napHybridThousandZeroSpread{} / \napHybridThousandZeroEss & \napHybridThousandTwentySpread{} / \napHybridThousandTwentyEss & \napHybridThousandThirtyTwoSpread{} / \napHybridThousandThirtyTwoEss & \napHybridThousandEightySpread{} / \napHybridThousandEightyEss & \napHybridThousandSecMin--\napHybridThousandSecMax \\
+hybrid, 3\,000 cells & \napHybridThreeThousandZeroSpread{} / \napHybridThreeThousandZeroEss & \napHybridThreeThousandTwentySpread{} / \napHybridThreeThousandTwentyEss & \napHybridThreeThousandThirtyTwoSpread{} / \napHybridThreeThousandThirtyTwoEss & \napHybridThreeThousandEightySpread{} / \napHybridThreeThousandEightyEss & \napHybridThreeThousandSecMin--\napHybridThreeThousandSecMax \\
+twisted SMC, 1\,024 & \napSmcZeroSpread{} / \napSmcZeroEss & \napSmcTwentySpread{} / \napSmcTwentyEss & \napSmcThirtyTwoSpread{} / \napSmcThirtyTwoEss & \napSmcEightySpread{} / \napSmcEightyEss & \napSmcSecMin--\napSmcSecMax \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The hybrid is the first network-based method to beat plain importance sampling clearly.} At 300 cells its
+  error is two to three times smaller on three stars of four (star 0: \napHybridThreeHundredZeroSpread{} against
+  \napKernelsZeroSpread; star 32: \napHybridThreeHundredThirtyTwoSpread{} against \napKernelsThirtyTwoSpread; star 80:
+  \napHybridThreeHundredEightySpread{} against \napKernelsEightySpread), and its effective sample under the population
+  rises from single digits to tens, to \napHybridThreeThousandThirtyTwoEss{} on the bright star at 3\,000 cells. The
+  error is not monotonic in the cells (1\,000 worse than 300 on two stars): on four stars, noise.
+\item \textbf{Star 20} (S/N \napSnrTwenty) resists every method, the hybrid's largest pull
+  \napHybridThreeHundredTwentyPull{}--\napHybridThousandTwentyPull{} standard errors: its stated errors are too small
+  there, the weights' variance underestimated.
+\item \textbf{The hybrid is still far from the grid}: 5\,000-cell grids agree with each other to about 0.05\,nat a star
+  (study 91), the hybrid's errors are 0.2--1. And it costs 10--30 times the kernels.
+\item \textbf{The guided draws} are no better than the kernels here, at seven times their cost.
+\item \textbf{Twisted SMC is broken on star 0 and poor elsewhere.} On star 0 all 27 terms are equal and absurd (log
+  $Z=\napSmcZeroLogZ$): the floor put on the target outside the parameter box ($-10^{30}$, so that particles outside
+  carry no weight) leaks into the incremental weights, a particle moving from outside to inside gaining about
+  $+10^{30}$ instead of being dropped. On the other three stars it is the worst method (errors
+  \napSmcTwentySpread--\napSmcEightySpread, pulls up to \napSmcThirtyTwoPull) and the most expensive
+  (\napSmcSecMin--\napSmcSecMax\,A100-s).
+\end{itemize}
+\textbf{Decisions (2026-11-30).} The hybrid at 300 and 3\,000 cells goes to the full run on the 130 gold stars, study 96
+(\code{gold-hybrid-v0}: about 7 A100-minutes a star with the kernels beside it, about 15 A100-hours, 130 at worst), so
+that its bias is measured on bp01's scale (the curve ``hybrid'') and not on four stars. \textbf{The SMC's overflow,
+traced}: at each checkpoint the twist takes the network's error, $\log L\pi-\log p_\theta$, at the particle's denoised
+point; outside the box $\log L\pi$ is the $-10^{30}$ floor, and when the denoised points leave the box and return, the log
+weights and the running $\log\hat Z$ receive $-\beta\cdot10^{30}$ and then $+\beta\cdot10^{30}$, which float32 cannot cancel:
+what remains is its rounding at $10^{30}$, about $10^{22}$, star 0's value. Fixed by flooring that error at $-10^4$: any
+positive twist telescopes, so the estimate stays exact, and the final weight still takes the true $\log L\pi$, so a
+particle that ends outside keeps no weight (a test checks that). SMC stays out of study 96 all the same: even fixed, its
+cost and its errors here leave it no place for DR4.
+
+\subsection*{What study 95 trains: the periodogram's peaks and a focused noise schedule (2026-11-30)}\label{sec:a54_variants}
+The architecture options above, with two changes the diagnosis calls for, each in every variant.
+
+\textbf{The periodogram's peaks} (a student's suggestion: conditioning the head on the periodogram's top peaks improved
+their results dramatically; the conditioning version of seeding the grid with the periodogram's peaks, as the grid
+already does). The comb is the hard part, and each of its teeth is a peak of the periodogram, so the network is handed
+the peaks instead of inferring them:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The periodogram}: each star's generalized Lomb--Scargle periodogram (Zechmeister \& K\"urster 2009) of its G
+  rows as the likelihood sees them (the instrument's drift removed, its jitter folded into the errors), weights
+  $1/\sigma_k^2$, a floating mean:
+  \[
+  p(f)=\frac{SS\,YC^2+CC\,YS^2-2\,CS\,YC\,YS}{YY\,(CC\,SS-CS^2)}\in[0,1],
+  \]
+  with $YC=\sum w\tilde y\cos2\pi f\Delta t$, $CC=\sum w\cos^2-(\sum w\cos)^2$ and so on ($\tilde y$ the weighted-centred values,
+  $\sum w=1$). It matches astropy's Lomb--Scargle to $2\times10^{-7}$.
+\item \textbf{The grid}: 2\,048 frequencies, linear from $2.5\times10^{-4}$ to 0.6\,d$^{-1}$: periods to 4\,000\,d (past the
+  LSP's 2\,000) up to past T1's highest $\nu_{\max}$, a step of $2.9\times10^{-4}$\,d$^{-1}$, about $0.6/T$ for DR4's
+  baseline $T$.
+\item \textbf{How it is computed}: inside the network, on the GPU, by a non-uniform FFT. Each frequency needs four sums
+  over the rows, $\sum w\,e^{i\phi}$, $\sum w\tilde y\,e^{i\phi}$ and, for $CC$, $SS$, $CS$, $\sum w\,e^{2i\phi}$ ($\phi=2\pi f\Delta t$).
+  On the linear grid $f_k=f_0+k\,\Delta f$ they are type-1 non-uniform FFTs, from the rows' irregular times to the
+  uniform grid: with $\theta_j=2\pi\Delta f\,\Delta t_j$,
+  \[
+  \textstyle\sum_j c_j\,e^{2\pi i f_k\Delta t_j}=\sum_j\big(c_j\,e^{2\pi i f_0\Delta t_j}\big)\,e^{ik\theta_j},
+  \]
+  and the double-angle sum is the same at $2\theta$ and $2f_0$. Each is computed by Gaussian gridding (Greengard \& Lee
+  2004): every row spread over $\pm8$ points of a grid twice the number of frequencies with the kernel $e^{-\theta^2/4\tau}$,
+  one FFT, the kernel's transform divided out, the modes centred so that the division stays small. Written in JAX (no
+  compiled library to install on the cluster), it costs $O((n+N)\log N)$ instead of the direct $n\times N$ sums
+  (an $n\times2\,048$ table of cosines and sines, the idea behind Press \& Rybicki's fast Lomb--Scargle), matches the direct
+  sums to about $10^{-8}$ relatively (tested on stars of 25 to 600 rows, padded ones included) and is about five times
+  faster on a CPU; the direct sums stay as a check (\code{method="direct"}). Its cost per training step on the GPU is not
+  yet measured (estimated at 10--30\,\%).
+\item \textbf{The peaks}: the periodogram's local maxima, the $k=8$ highest by power, each refined between grid points by
+  the parabola through its three, so that its frequency is not limited to the grid's step. Per peak: its log frequency
+  (standardized), its power and its log-odds $\log(p/(1-p))$. No gradient flows through them: they are a fixed function
+  of the data.
+\item \textbf{Where they enter}: in the encoder's context (so attention can use them), and \textbf{straight to the head},
+  appended to the encoder's summary: per peak, 16 pairs $(\sin,\cos)(2\pi\omega_j\log_{10}f)$ at fixed $\omega_j$ log-uniform
+  from 0.5 to 500 cycles per dex (scales from $10^{-3}$ to 1\,dex: a bright star's peak to the whole range), its power and
+  log-odds; $8\times34=272$ numbers beside the summary's 128. No MLP between: an MLP on a raw $\log f$ is smooth by
+  construction (its spectral bias), while the head must put sharp mass on a peak; through the encoder alone the peaks
+  would be squeezed into the 128-number summary and the head would have to decode a precise frequency from it.
+\item \textbf{The stronger version, later}: features of the head's own candidate $\nu_c$ relative to each peak, encoded the
+  same way, so that its score can follow the comb in its own coordinate. That changes the head's architecture.
+\end{itemize}
+
+\textbf{The focused noise schedule.} The training draws the noise level $\lambda$ from a normal of centre 1.5 and width 3
+truncated to the diffusion's range ($-4.9$ to 11.5), with a fifth of the draws still uniform over it: 8\,\% of draws
+above $\lambda=7$, where the loss sits at its floor, instead of 28\,\%, and 76\,\% in $-2\le\lambda\le6$, the comb's range,
+instead of 49\,\%. The range itself is unchanged, so the samplers still integrate to the lowest noise and bright stars'
+draws stay sharp. (A training choice, not an architecture: \code{train-posterior --time-sampling focused}.)
+
+\textbf{The rest is study 62's}: the straight path (rectified flow) $x_t=(1-t)\varphi+t\varepsilon$ from $t=10^{-5}$ to 0.992,
+the parameters $\varphi$ scaled to the prior's box (data scale 0.6), denoising score matching with EDM's weighting and
+preconditioning; Adam at $10^{-3}$ after $10^4$ warm-up steps, gradients clipped to norm 1, batches of 256; the
+power-law moving average (Karras et al.\ 2024) of relative width $\sigma_{\rm rel}=0.05$, the last $\sim$2.5$\times10^4$ steps
+at the end, with post-hoc snapshots from which other widths can be rebuilt. The width was measured twice and did not
+matter: for the one-mode network (A32) the best width, \tclEmaBest, gave an efficiency of \tclEmaBestEff{} against
+\tclEmaDefaultEff{} for 0.05, widths 0.02--0.07 equivalent within the stars' scatter and wider ones worse; as a proposal
+(A51), six widths from 0.02 to 0.15 gave effective samples from \marWidthAACEss{} to \marWidthABFEss{} and no clear
+winner.
+
+\textbf{The four networks}, $5\times10^5$ steps each (study 90: production's network was as good at $5\times10^5$ as at
+$4\times10^6$ for the law; the checkpoints, every $5\times10^4$, let any variant be trained further):
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+variant & what it infers & conditioned on the population \\
+\midrule
+\code{seven-d} & production's eight parameters & no: the direct comparison with study 62 \\
+\code{two-d} & $(x,\log\Delta\nu)$ only & no \\
+\code{pop-two-d} & $(x,\log\Delta\nu)$ only & yes \\
+\code{pop-seven-d} & production's eight parameters & yes \\
+\bottomrule
+\end{tabular}
+\end{center}
+One A100 each, 13 CPUs (12 data loaders), about 12 hours expected; 96 A100-hours at worst. They are judged as study 62's
+network was: the effective sample under the population and the systematic bias on the gold stars (bp06's two
+measures), and the validation loss per noise level, the level $\lambda\approx5$ first.
+
+\subsection*{Can we trust the likelihood? The first coverage test (study 93, 2026-11-30)}\label{sec:a54_coverage}
+\textbf{The question} (Section~\ref{sec:q_trust_likelihood}): every method here, the reference included, integrates one
+likelihood, and the draws' figure shows its structure inside the population: a comb whose teeth's heights depend on the
+model. Where it is sharp, a wrong model gives narrow, wrong terms. Study 93 asked whether the grid's exact posterior
+covers the truth on light curves the template does not describe: \cvgMocks{} of study 77's mocks at T1's noise
+(\cvgKepler{} real Kepler light curves at DR4's epochs, truth Yu et al.'s $\nu_{\max}$; \cvgModelN{} draws of the richer
+model N, truth its own $\nu_c$), each on an adaptive grid of 5\,000 cells (\cvgSeconds\,A100-s a mock), the posterior in
+$x=\log\nu_c$ under the interim prior, the truth's highest-density rank, raw and smoothed over the alias spacing
+(0.02\,dex).
+
+\textbf{Results} (Figure~\ref{fig:a54_coverage}): the share of truths inside the 50\,\% / 90\,\% highest-density
+regions, by S/N third (calibrated: 50 / 90):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+S/N third (median S/N) & Kepler, raw & Kepler, smoothed & model N, raw & model N, smoothed \\
+\midrule
+faint (\cvgFaintSnr) & \cvgFaintKeplerRawFifty{} / \cvgFaintKeplerRawNinety & \cvgFaintKeplerSmoothFifty{} / \cvgFaintKeplerSmoothNinety & \cvgFaintNRawFifty{} / \cvgFaintNRawNinety & \cvgFaintNSmoothFifty{} / \cvgFaintNSmoothNinety \\
+middle (\cvgMiddleSnr) & \cvgMiddleKeplerRawFifty{} / \cvgMiddleKeplerRawNinety & \cvgMiddleKeplerSmoothFifty{} / \cvgMiddleKeplerSmoothNinety & \cvgMiddleNRawFifty{} / \cvgMiddleNRawNinety & \cvgMiddleNSmoothFifty{} / \cvgMiddleNSmoothNinety \\
+bright (\cvgBrightSnr) & \cvgBrightKeplerRawFifty{} / \cvgBrightKeplerRawNinety & \cvgBrightKeplerSmoothFifty{} / \cvgBrightKeplerSmoothNinety & \cvgBrightNRawFifty{} / \cvgBrightNRawNinety & \cvgBrightNSmoothFifty{} / \cvgBrightNSmoothNinety \\
+\bottomrule
+\end{tabular}
+\end{center}
+Every curve lies under the diagonal, most at middle levels, and nearly rejoins it by 90\,\%.
+
+\textbf{Why this is not yet a verdict on the likelihood.} A coverage test is guaranteed calibrated only when the truths
+are drawn from the prior the posterior uses. Here the posterior uses the interim prior, uniform over the grid's whole
+range in $x$, while the truths are 199 Kepler giants in a narrow band of it. The faint third shows what that does: its
+posteriors are \cvgFaintSd\,dex wide (median standard deviation) and their median sits \cvgFaintOffset\,dex from the
+truth. At S/N \cvgFaintSnr{} the likelihood says almost nothing, so that posterior is mostly the uniform prior's middle,
+not the light curve's verdict. The same mismatch puts weight on far aliases a real population suppresses, which alone
+pushes truths out of the densest regions: the under-coverage of the middle and bright thirds (posteriors \cvgMiddleSd{}
+and \cvgBrightSd\,dex wide, medians \cvgMiddleAbsOffset{} and \cvgBrightAbsOffset\,dex from the truth) has the same
+signature. Read by the rule fixed before the data, bright Kepler (raw below, smoothed close) would say ``take the comb's
+envelope'', model N and the middle third (both below) ``the model is wrong where it is sharp''; but the prior's
+mismatch can produce either, so neither is acted on.
+
+\textbf{The fix: study 93 v1 (built 2026-11-30).} Each task stores, per mock, the binned likelihood in $x$ (about 1\,500 numbers,
+under 2\,MB in all) rather than only the rank under the interim prior; the reading then scores each mock under the
+prior its truth came from, the Kepler giants' $\nu_{\max}$ distribution leaving out its own star (a kernel density whose
+centres are shrunk so that it keeps the truths' variance: a plain one is wider by its kernel, which makes prior-dominated
+posteriors too wide, an over-coverage a test caught): a calibration test of the likelihood alone. The 4 mocks whose truth
+lies above the grid's range in $x$ ($\nu_{\max}>5.8$\,\textmu Hz) cannot be scored and are left out, counted. The raw and smoothed variants and the rule are unchanged. 300 mocks at about half an A100-minute,
+about 2.5 A100-hours, 5 at worst.
 
 \subsection*{Using a fast method at a measured bias}\label{sec:a54_calibrate}
 The network's methods cost about \praIsSixteenSeconds{} A100-seconds a star, the grid 6--50 minutes, the reference
@@ -734,6 +962,17 @@ exponent, in units of its statistical error at $10^6$ stars (solid: the two-stan
 the science's budget (green) and what the references resolve (black). Bottom: the median star's effective sample
 under the population densities. Neither axis moves either quantity beyond the noise.}
 \label{fig:a54_training}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bq01_coverage}
+\caption{bq01, study 93's coverage: the share of mocks whose truth lies inside the $\alpha$ region of highest posterior
+density, against $\alpha$, by S/N third, for Kepler light curves (blue) and model N (orange), the raw posterior (solid)
+and smoothed over the alias spacing (dashed). On the diagonal: calibrated; below it: the truth outside more often than
+$\alpha$ says. The posterior uses the interim prior, uniform in $x$, while the truths come from a narrow band of it: this
+alone produces under-coverage (text), so the figure is not yet a verdict on the likelihood.}
+\label{fig:a54_coverage}
 \end{figure}
 
 \begin{figure}[t]

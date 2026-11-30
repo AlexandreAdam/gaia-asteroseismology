@@ -181,6 +181,40 @@ def test_smc_with_the_likelihood_corrects_a_wrong_network(bimodal):
     assert spread["S3"] < spread["S2"] and spread["S4"] < spread["S3"]
 
 
+def test_smc_survives_particles_that_leave_the_box_and_come_back(bimodal):
+    """Study 94's overflow: with log Lπ at the ``OUTSIDE`` floor beyond a box that cuts through the network's draws,
+    particles whose denoised point leaves the box and returns must not gain a weight of +10³⁰ (log Ẑ of 7.6 × 10²² on
+    a gold star). With the twist's error floored, every run's log Ẑ is finite and near the boxed target's, every weight
+    finite, and no particle outside the box carries weight."""
+    truth = bimodal.head
+    wrong = Mixture(truth.w, truth.m + 0.3, truth.s * 1.5**2, SDE, CFG)
+    coords = pg._coordinates(SPACE)[2]
+    def log_tilt(x):
+        return pg.log_ratio(x[0], x[1], coords, bimodal.pop_mean, bimodal.pop_cov)
+    g = gf.guidance("tmpd", SPACE, SDE, bimodal.pop_mean, bimodal.pop_cov)
+    lv, bt = gf.checkpoints(128, 8, 0.3, SDE)
+    x0, lw0, _, _, _ = gf.smc(wrong, None, g, log_tilt, jax.random.PRNGKey(899), 512, 128,
+                              log_lpi=lambda x: truth.log_pt(x, SDE.epsilon), log_net=wrong.log_pt, levels=lv, betas=bt)
+    centre = float(np.exp(np.asarray(lw0)) @ np.asarray(x0)[:, 0])     # where the tilted target's mass sits
+    overall = float(np.asarray(wrong.w) @ np.asarray(wrong.m)[:, 0])  # where every denoised point sits at high noise
+    sign = 1.0 if centre > overall else -1.0
+    edge = 0.5 * (centre + overall)            # the box keeps the target and excludes the network's overall mean: at a
+                                               # high-noise checkpoint every particle's denoised point leaves it at once
+
+    def inside(x0_):
+        return sign * (x0_ - edge) > 0                                  # the box keeps the target's side
+
+    def log_lpi(x):
+        return jnp.where(inside(x[0]), truth.log_pt(x, SDE.epsilon), gf.OUTSIDE)
+    for r in range(6):
+        x, lw, lz, _, _ = gf.smc(wrong, None, g, log_tilt, jax.random.PRNGKey(900 + r), 512, 128, log_lpi=log_lpi,
+                                 log_net=wrong.log_pt, levels=lv, betas=bt, mh_moves=2)
+        lw, x = np.asarray(lw), np.asarray(x)
+        assert np.isfinite(float(lz)) and abs(float(lz) - bimodal.log_z) < 5      # the target's mass kept
+        assert np.all(np.isfinite(lw))
+        assert np.sum(np.exp(lw[~inside(x[:, 0])])) < 1e-12
+
+
 def test_a_fitted_mixture_and_its_draws():
     """``fit_mixture`` recovers two well-separated Gaussians from their draws; ``mixture_sample``'s log densities are
     the mixture's own."""

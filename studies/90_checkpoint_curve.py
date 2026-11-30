@@ -64,3 +64,41 @@ def run():
     return Run(NAME, tuple(stages),
                description="Study 90: the network's methods along its training (5 checkpoints) and its integration "
                            "(32-256 steps), 30 gold stars")
+
+
+NOISE_WORDS = ("A", "B", "C", "D", "E", "F")       # study 62's six validation noise levels, high noise to low
+
+
+def validation_numbers(path=None) -> dict:
+    """Study 62's validation loss, overall and at each of its six noise levels (log SNR), at a few steps of its
+    training (``train-posterior``'s ``validation.json``, fetched by hand): numbers ``vlo…`` (A54, "Does the network
+    improve with training"). The ε loss's floor at noise finer than any posterior structure is the number of
+    parameters the head infers."""
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    import study_support as support
+    path = path or support.DATA / "runs" / "template-head-lsp-gband-v0" / "train" / "model_00" / "validation.json"
+    h = json.loads(Path(path).read_text())
+    by_step = {r["step"]: r for r in h}
+    steps = {"OneHundredK": 100_000, "FiveHundredK": 500_000, "OneM": 1_000_000, "TwoM": 2_000_000,
+             "LastM": max(s for s in by_step if s < 4_000_000 or s == 4_000_000)}
+    nums = {}
+    levels = h[0]["validation_by_noise"]["log_snr"]
+    for w, lam in zip(NOISE_WORDS, levels, strict=True):
+        nums[f"vloLambda{w}"] = f"{lam:.1f}"
+    for word, step in steps.items():
+        r = by_step[step]
+        nums[f"vlo{word}Overall"] = f"{r['validation_loss']:.3f}"
+        for w, loss in zip(NOISE_WORDS, r["validation_by_noise"]["loss"], strict=True):
+            nums[f"vlo{word}{w}"] = f"{loss:.3f}"
+    nums["vloLastStep"] = f"{steps['LastM'] / 1e6:.1f}"
+    support.replace_numbers("vlo", nums)
+    return nums
+
+
+if __name__ == "__main__":
+    import sys
+    if "--validation" in sys.argv[1:]:
+        print(validation_numbers())

@@ -39,7 +39,16 @@ beyond T1's highest ν_max, a step near 0.6/T for DR4's baseline T),
 with YC = Σ w ỹ cos 2πfΔt, CC = Σ w cos² − (Σ w cos)², … (ỹ the weighted-centred values, Σ w = 1), and its k highest
 local maxima, by power, each refined between grid points by the parabola through its three, enter the context as 3k
 features: (log₁₀ f − c_f)/s_f, p and log(p/(1 − p))/4 (zeros for a
-missing peak). They also go **straight to the head**, appended to the encoder's output beside z (no MLP between:
+missing peak). **The sums** (Σ w e^{iφ}, Σ w ỹ e^{iφ} and Σ w e^{2iφ}, φ = 2πfΔt, which give C, S, YC, YS, CC, SS and
+CS) are a type-1 non-uniform FFT on the linear grid f = f₀ + k Δf: with θ_j = 2πΔf Δt_j,
+
+    Σ_j c_j e^{2πi f_k Δt_j} = Σ_j (c_j e^{2πi f₀ Δt_j}) e^{i k θ_j},
+
+computed by Gaussian gridding (Greengard & Lee 2004; ``nufft_type1``): each row spread over ±8 points of a grid twice
+the modes' number with the kernel e^{−θ²/4τ}, one FFT, and the kernel's transform divided out, the modes centred
+(k = k′ + N/2) to keep that division small; the double-angle sums are the same at 2θ and 2f₀. O((n + N) log N) instead
+of the direct n × N sums (``method="direct"``, kept for checks), matching them to ~10⁻⁸ relatively (tested). They also
+go **straight to the head**, appended to the encoder's output beside z (no MLP between:
 an MLP on a raw log f is smooth by construction, its spectral bias, while the head must place sharp mass on a peak):
 per peak, ``PEAK_RFF`` pairs (sin, cos)(2π ω_j log₁₀ f) at fixed ω_j log-uniform over ``PEAK_OMEGA`` cycles per dex
 (scales from 10⁻³ to 1 dex: a bright star's peak to the whole range), its p and its log-odds; so the summary the head
@@ -169,25 +178,73 @@ PEAK_OMEGAS = tuple(float(w) for w in PEAK_OMEGA[0] * (PEAK_OMEGA[1] / PEAK_OMEG
                     ** ((0.5 + np.arange(PEAK_RFF)) / PEAK_RFF))   # fixed, evenly in log
 
 
-def periodogram_power(dt, values, mask, frequencies=None):
+NUFFT_OVERSAMPLING, NUFFT_HALF_WIDTH = 2, 8   # Gaussian gridding: grid 2N, kernel ±8 points (8 × 10⁻⁹ relative, tested)
+
+
+def nufft_type1(theta, c, n_modes: int):
+    """F_k = Σ_j c_j e^{i k θ_j} for k = 0 … n_modes − 1 (module docstring): the type-1 non-uniform FFT by Gaussian
+    gridding (Greengard & Lee 2004), the modes centred (k = k′ + N/2) so that the deconvolution stays small."""
+    m = NUFFT_OVERSAMPLING * n_modes
+    half = n_modes // 2
+    theta = jnp.asarray(theta, jnp.float64)
+    c = jnp.asarray(c, jnp.complex128) * jnp.exp(1j * half * theta)
+    tau = np.pi * NUFFT_HALF_WIDTH / (n_modes ** 2 * NUFFT_OVERSAMPLING * (NUFFT_OVERSAMPLING - 0.5))
+    h = 2 * np.pi / m
+    th = jnp.mod(-theta, 2 * np.pi)                       # e^{+ikθ} = e^{−ik(−θ)}: the FFT's sign
+    l0 = jnp.round(th / h).astype(jnp.int32)
+    idx = l0[:, None] + jnp.arange(-NUFFT_HALF_WIDTH, NUFFT_HALF_WIDTH + 1)[None, :]
+    spread = c[:, None] * jnp.exp(-(idx * h - th[:, None]) ** 2 / (4 * tau))
+    grid = jnp.zeros(m, jnp.complex128).at[jnp.mod(idx, m).ravel()].add(spread.ravel())
+    k = jnp.arange(-half, n_modes - half)
+    return jnp.fft.fft(grid)[jnp.mod(k, m)] / m * np.sqrt(np.pi / tau) * jnp.exp(k ** 2 * tau)
+
+
+def _sums_direct(t, w, wy, f):
+    """(Σ w e^{iφ}, Σ w ỹ e^{iφ}, Σ w e^{2iφ}) at φ = 2π f t by direct sums: an n × N table of cosines and sines."""
+    phase = 2 * jnp.pi * t[:, None] * jnp.asarray(f, jnp.float64)[None, :]
+    c, s = jnp.cos(phase).astype(F32), jnp.sin(phase).astype(F32)
+    c2, s2 = c * c - s * s, 2 * c * s                     # the double angle, without two more trig tables
+    w32, wy32 = w.astype(F32), wy.astype(F32)
+    return w32 @ c + 1j * (w32 @ s), wy32 @ c + 1j * (wy32 @ s), w32 @ c2 + 1j * (w32 @ s2)
+
+
+def _sums_nufft(t, w, wy):
+    """The same three sums on ``PERIODOGRAM_RANGE``'s linear grid by three type-1 NUFFTs (module docstring)."""
+    f0, f1 = PERIODOGRAM_RANGE
+    df = (f1 - f0) / (PERIODOGRAM_N - 1)
+    theta = 2 * jnp.pi * df * t                           # f = f0 + k df: e^{2πift} = e^{2πif0 t} e^{ikθ}
+    shift = jnp.exp(2j * jnp.pi * f0 * t)
+    s1 = nufft_type1(theta, w * shift, PERIODOGRAM_N)
+    sy = nufft_type1(theta, wy * shift, PERIODOGRAM_N)
+    s2 = nufft_type1(2 * theta, w * shift ** 2, PERIODOGRAM_N)    # at 2f = 2f0 + k (2 df)
+    return s1, sy, s2
+
+
+def periodogram_power(dt, values, mask, frequencies=None, method: str = "nufft"):
     """The generalized Lomb–Scargle power p(f) of a star's G rows on the grid (module docstring), (N,) float32; zeros
-    for a star with fewer than three G rows."""
-    f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N) if frequencies is None else frequencies
+    for a star with fewer than three G rows. ``method``: "nufft" (the default, three type-1 NUFFTs; the grid must be
+    ``PERIODOGRAM_RANGE``'s) or "direct" (the n × N sums; any ``frequencies``)."""
     col = {k: values[:, i] for i, k in enumerate(VALUE_FEATURES)}
     w = jnp.where(mask & (col["band_G"] > 0), 1.0 / jnp.maximum(col["sigma"], 1e-12) ** 2, 0.0).astype(jnp.float64)
     total = jnp.sum(w)
     w = w / jnp.maximum(total, 1e-300)
     y = col["y"].astype(jnp.float64)
     yc = y - jnp.sum(w * y)
-    phase = 2 * jnp.pi * jnp.asarray(dt, jnp.float64)[:, None] * jnp.asarray(f, jnp.float64)[None, :]
-    c, s = jnp.cos(phase).astype(F32), jnp.sin(phase).astype(F32)
-    c2, s2 = c * c - s * s, 2 * c * s                     # the double angle, without two more trig tables
-    w32, wy = w.astype(F32), (w * yc).astype(F32)
-    C, S = w32 @ c, w32 @ s
-    YC, YS = wy @ c, wy @ s
-    CC = 0.5 * (1 + w32 @ c2) - C ** 2
-    SS = 0.5 * (1 - w32 @ c2) - S ** 2
-    CS = 0.5 * (w32 @ s2) - C * S
+    t = jnp.asarray(dt, jnp.float64)
+    if method == "nufft":
+        if frequencies is not None:
+            raise ValueError("the NUFFT computes the periodogram on PERIODOGRAM_RANGE's grid only: method='direct'")
+        s1, sy, s2 = _sums_nufft(t, w, w * yc)
+    elif method == "direct":
+        f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N) if frequencies is None else frequencies
+        s1, sy, s2 = _sums_direct(t, w, w * yc, f)
+    else:
+        raise ValueError(f"method {method!r}: 'nufft' or 'direct'")
+    C, S = jnp.real(s1).astype(F32), jnp.imag(s1).astype(F32)
+    YC, YS = jnp.real(sy).astype(F32), jnp.imag(sy).astype(F32)
+    CC = 0.5 * (1 + jnp.real(s2).astype(F32)) - C ** 2
+    SS = 0.5 * (1 - jnp.real(s2).astype(F32)) - S ** 2
+    CS = 0.5 * jnp.imag(s2).astype(F32) - C * S
     YY = jnp.sum(w * yc ** 2).astype(F32)
     p = (SS * YC ** 2 + CC * YS ** 2 - 2 * CS * YC * YS) / jnp.maximum(YY * (CC * SS - CS ** 2), 1e-30)
     enough = jnp.sum(mask & (col["band_G"] > 0)) >= 3
@@ -197,7 +254,7 @@ def periodogram_power(dt, values, mask, frequencies=None):
 def periodogram_features(dt, values, mask, k: int):
     """The k highest local maxima of the star's periodogram as 3k order-one features (module docstring)."""
     f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N)
-    p = periodogram_power(dt, values, mask, f)
+    p = periodogram_power(dt, values, mask)
     left = jnp.concatenate([jnp.full(1, -1.0, F32), p[:-1]])
     right = jnp.concatenate([p[1:], jnp.full(1, -1.0, F32)])
     peak = (p > left) & (p >= right) & (p > 0)

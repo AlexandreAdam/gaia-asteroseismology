@@ -25,3 +25,43 @@ def test_a_grid_s_cells_give_the_x_posterior_and_a_uniform_rank_when_calibrated(
     ranks = np.array([hpd_rank(q, b, u) for b, u in zip(truths, rng.random(truths.size), strict=True)])
     for a in (0.25, 0.5, 0.9):
         assert abs(np.mean(ranks < a) - a) < 0.04
+
+
+def _study93():
+    import importlib.util
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / "studies"))
+    spec = importlib.util.spec_from_file_location("s93", root / "studies" / "93_injection_coverage.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_v1_s_reading_is_calibrated_when_truths_come_from_the_prior(tmp_path, monkeypatch):
+    """Truths drawn from a population, each mock's likelihood a noisy Gaussian bump plus an alias: scored under the
+    population's own (leave-one-out) prior, the coverage is the diagonal."""
+    s93 = _study93()
+    rng = np.random.default_rng(3)
+    n_stars, n = 199, 400
+    numax = 10 ** rng.normal(0.2, 0.2, n_stars)                      # µHz: inside the grid's x range
+    from gaia_asteroseismology.tasks.template_injection import MICROHERTZ_PER_DAY
+    inp = {"numax_yu": numax, "nu_N": numax / MICROHERTZ_PER_DAY, "has_N": np.ones(n_stars, bool)}
+    np.savez(tmp_path / "mocks.npz", **inp)
+    edges = np.arange(-3.0, -0.3 + 0.002, 0.002)
+    c = 0.5 * (edges[1:] + edges[:-1])
+    star = rng.integers(0, n_stars, n)
+    x = np.log10(numax[star] / MICROHERTZ_PER_DAY)
+    width = rng.uniform(0.02, 0.3, n)
+    obs = x + width * rng.standard_normal(n)
+    p = np.exp(-0.5 * ((c[None, :] - obs[:, None]) / width[:, None]) ** 2)
+    p = p / p.sum(axis=1, keepdims=True)
+    np.savez(tmp_path / "results.npz", kind=np.zeros(n, int), star=star, x_true=x, snr=1 / width, rank=np.zeros(n),
+             p=p.astype(np.float32), edges=edges)
+    import study_support as support
+    monkeypatch.setattr(support, "FIGURES", tmp_path)
+    monkeypatch.setattr(support, "replace_numbers", lambda prefix, d: None)
+    res = s93.read_v1(tmp_path / "results.npz", tmp_path / "mocks.npz")
+    for a in (0.5, 0.9):
+        assert abs(np.mean(res["rank"] < a) - a) < 0.07

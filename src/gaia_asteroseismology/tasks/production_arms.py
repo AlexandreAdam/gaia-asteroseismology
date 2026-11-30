@@ -206,7 +206,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     out, rows = {"head/z": z_head}, {}
     flow_ks = [int(v) for v in flow_draws.split(",") if v.strip()]
     forms = [f.strip() for f in flow_forms.split(",") if f.strip()] if flow_ks else []
-    if forms or temper_particles:                          # the guided flow on the one model's head (seven z coordinates)
+    if forms or temper_particles or smc_particles.strip():  # the guided flow on the one model's head (seven z coordinates)
         from ..amortized import guided_flow as gf
         from ..amortized import population_guidance as pg
         encoding = model.encoder.encode(batch)[0]

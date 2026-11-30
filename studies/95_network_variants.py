@@ -37,8 +37,9 @@ the template with its LSP, G only, T1's domain).
              post-hoc snapshots every 1.25 × 10⁴, study 62's sizes): 1 A100 80 GB, 13 CPUs (12 loader workers), 24 GB, 24 h,
              stopping itself at 23 h with a checkpoint (``--partial-ok``); a ``resubmit`` continues one that did not end.
 
-Expected about 12 hours each (study 62's 4 × 10⁶ steps took about 72; the periodogram adds an estimated 20–40 % a
-step, 2048 frequencies by each star's rows on the GPU; the 2-D heads are cheaper), four at once: about 50 A100-hours
+Expected about 12 hours each (study 62's 4 × 10⁶ steps took about 72; the periodogram adds an estimated 10–30 % a
+step: three type-1 NUFFTs a star on the GPU, about 5 times faster than the direct sums on a CPU; the 2-D heads are
+cheaper), four at once: about 50 A100-hours
 and 650 CPU-hours (the loaders); worst case 96 A100-hours (the 24-hour limit). 5 × 10⁵ steps (your call, 2026-11-30):
 study 90 found production's network as good at 5 × 10⁵ as at 4 × 10⁶ for the law; the checkpoints let any variant be
 trained further. On ceph: per variant 10 checkpoints and 40 snapshots of ~25 MB (~1.3 GB) and its exported

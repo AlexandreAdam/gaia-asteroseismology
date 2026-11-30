@@ -349,9 +349,9 @@ def smc(head, z, guide, log_tilt, key, n: int, steps: int = 256, threshold: floa
     def twist(guide, need):
         return lambda x, t, s, jac: guide.log_value(x, t, s, jac if need else None)
 
-    def error_at(x, t, s):                   # log [Lπ / p_θ,ε] at Tweedie's mean
+    def error_at(x, t, s):                   # log [Lπ / p_θ,ε] at Tweedie's mean, floored (``ERROR_FLOOR``)
         phi0 = (x + sde.sigma(t) ** 2 * s) / sde.mu(t)
-        return log_lpi(phi0) - log_net(phi0, sde.epsilon)
+        return jnp.maximum(log_lpi(phi0) - log_net(phi0, sde.epsilon), ERROR_FLOOR)
 
     def normalize(lw):
         return lw - jax.scipy.special.logsumexp(lw)
@@ -510,6 +510,10 @@ def to_z(space, phi, log_q, lsp: bool = False):
 
 
 OUTSIDE = -1e30          # log Lπ outside the box: zero weight, finite (SMC normalizes weights; all −∞ would give NaN)
+ERROR_FLOOR = -1e4       # S3′'s twist error floored: a particle whose denoised point leaves the box (log Lπ = OUTSIDE)
+                         # and comes back would add −10³⁰ then +10³⁰ to its log weight, which float32 cannot cancel
+                         # (study 94: a star's log Ẑ of 7.6 × 10²²); any positive twist telescopes, so the floor keeps
+                         # the estimate exact, and the final weight still takes the true log Lπ
 
 
 def aux_conditional(space, phi, lsp: bool = False) -> dict:
