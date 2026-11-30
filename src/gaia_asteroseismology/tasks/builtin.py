@@ -23,6 +23,8 @@
   epochs fitted with one mode and with the template (study 77).
 * ``lsp-injection``, ``lsp-injection-summary`` (``lsp_injection``): Kepler, richer and OGLE stars with LSPs at DR4's
   epochs, the template fitted with and without the LSP (study 78).
+* ``injection-coverage`` (``injection_coverage``): the grid's exact posterior on study 77's injections, the truth's
+  highest-density rank (study 93).
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
 * ``dr4-list``, ``pilot-select`` (``dr4_campaign``): the list's DR4 identities and pre-cut, the stage's S/N-stratified
   pilot (T1.18).
@@ -106,6 +108,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     grid_refinement,
     head_probe,
     infrared,
+    injection_coverage,
     instrument,
     likelihood_profile,
     lsp_injection,

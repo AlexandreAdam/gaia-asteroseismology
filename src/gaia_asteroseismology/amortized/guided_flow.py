@@ -44,6 +44,10 @@ density, its error at the denoised point added to the twist at checkpoints (S3�
 (S4) (A53, B1 and S1–S4). Any explicit density may stand in for the network's (``fit_mixture``, a mixture fitted to
 its draws), and a Jacobian-free guidance may serve at high noise (``guide_high``): both keep it exact.
 
+**With a star's exact likelihood** (production, A54): ``phi_log_target`` writes the star's integrand as a density in φ,
+the pointwise likelihood at z(φ) (``z_of_phi``, ``to_z``'s map in JAX), the interim prior, the map's Jacobian and the
+auxiliary conditional (``aux_conditional``), so that ``smc``'s ``log_lpi`` integrates to the term itself.
+
 **Tempering** (``tempered_smc``; A53, T): an SMC sampler at t = ε from an explicit reference ρ (a wide mixture fitted
 to S1's weighted draws, ``mixture_sample`` its draws) through ρ^{1−β} (L π r)^β, adaptive β, random-walk MH moves: a
 corrector for the stars whose guided draws are flagged, with no network calls of its own.
@@ -503,6 +507,76 @@ def to_z(space, phi, log_q, lsp: bool = False):
                    - 0.5 * np.linalg.slogdet(2 * np.pi * cov)[1])
     out = np.where(ok, log_q - log_jac - log_rho, np.nan)
     return z, out
+
+
+OUTSIDE = -1e30          # log Lπ outside the box: zero weight, finite (SMC normalizes weights; all −∞ would give NaN)
+
+
+def aux_conditional(space, phi, lsp: bool = False) -> dict:
+    """``to_z``'s auxiliary conditional ρ(a | φ_core), the linear-Gaussian regression of the auxiliary coordinates (the
+    amplitude, the band ratios) on the core ones, fitted to draws ``phi``, as arrays for ``phi_log_target``."""
+    names = list(space.names)
+    core = [names.index(n) for n in CORE + (LSP_CORE if lsp else ())]
+    aux = [i for i in range(len(names)) if i not in core]
+    phi = np.asarray(phi, float)
+    ok = np.all(np.isfinite(phi), axis=1)
+    if not aux:
+        return {"core": core, "aux": aux}
+    design = np.column_stack([np.ones(int(ok.sum())), phi[ok][:, core]])
+    coef, *_ = np.linalg.lstsq(design, phi[ok][:, aux], rcond=None)
+    resid = phi[ok][:, aux] - design @ coef
+    cov = np.atleast_2d(np.cov(resid, rowvar=False)) + 1e-9 * np.eye(len(aux))
+    return {"core": core, "aux": aux, "coef": coef, "inv": np.linalg.inv(cov),
+            "logdet": float(np.linalg.slogdet(2 * np.pi * cov)[1])}
+
+
+def z_of_phi(space, phi, lsp: bool = False):
+    """One point's z and log |det ∂z/∂φ_core|, traceable: ``to_z``'s map (module docstring) in JAX."""
+    c = dict(zip(space.names, zip(space.centres, space.scales, strict=True), strict=True))
+    names = list(space.names)
+
+    def raw(n):
+        return c[n][0] + c[n][1] * phi[names.index(n)]
+    n_orders = 1.0 + 10.0 ** raw("dnu_factor")
+    q = 0.5 + 10.0 ** raw("linewidth")
+    s = jax.nn.sigmoid(raw("shape"))
+    z = [raw("frequency"), jnp.log10(n_orders), jnp.log10(q), s]
+    log_jac = (jnp.log(c["frequency"][1]) + jnp.log(c["dnu_factor"][1] * (n_orders - 1.0) / n_orders)
+               + jnp.log(c["linewidth"][1] * (q - 0.5) / q) + jnp.log(c["shape"][1] * s * (1.0 - s)))
+    if lsp:
+        q_l = 0.5 + 10.0 ** raw("lsp_quality")
+        z += [raw("lsp_sigma"), raw("lsp_frequency"), jnp.log10(q_l)]
+        log_jac = (log_jac + jnp.log(c["lsp_sigma"][1]) + jnp.log(c["lsp_frequency"][1])
+                   + jnp.log(c["lsp_quality"][1] * (q_l - 0.5) / q_l))
+    return jnp.stack(z), log_jac
+
+
+def phi_log_target(space, point, lo, hi, log_prior: float, aux: dict, lsp: bool = False):
+    """log of the star's integrand as a density in φ, for ``smc``'s ``log_lpi``: the pointwise likelihood ``point`` (a
+    ``CellEvaluator.point_function``, of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L])) at z(φ), the interim prior inside the box
+    [``lo``, ``hi``] (``log_prior`` its constant), the map's Jacobian, and the auxiliary conditional ρ(a | φ_core)
+    (``aux_conditional``): its integral over φ is the term's over z, any normalized ρ keeping it exact. Outside the box
+    ``OUTSIDE``, finite."""
+    from .nested_reference import theta_of_z_jax
+    lo, hi = jnp.asarray(lo), jnp.asarray(hi)
+    core, idx = jnp.asarray(aux["core"]), jnp.asarray(aux["aux"], int)
+
+    def f(phi):
+        phi = jnp.asarray(phi, jnp.float64)
+        z, log_jac = z_of_phi(space, phi, lsp)
+        inside = jnp.all((z >= lo) & (z <= hi))
+        zs = jnp.where(inside, z, 0.5 * (lo + hi))
+        th = theta_of_z_jax(zs)
+        if lsp:
+            th = jnp.concatenate([th, 10.0 ** zs[4:7]])
+        ll = point(th)
+        log_rho = 0.0
+        if aux["aux"]:
+            r = phi[idx] - jnp.concatenate([jnp.ones(1), phi[core]]) @ jnp.asarray(aux["coef"])
+            log_rho = -0.5 * r @ jnp.asarray(aux["inv"]) @ r - 0.5 * aux["logdet"]
+        out = ll + log_prior + log_jac + log_rho
+        return jnp.where(inside & jnp.isfinite(out), out, OUTSIDE).astype(F32)
+    return f
 
 
 class MixtureScore(eqx.Module):

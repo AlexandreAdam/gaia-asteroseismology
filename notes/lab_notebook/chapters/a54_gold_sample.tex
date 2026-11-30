@@ -260,3 +260,444 @@ numbers \code{gld}): every quantity as studies 55 and 59 defined it, the strata 
   densities) against its $\hat k > 0.7$, by stratum; and the routed estimator, S1 where $\hat k\le0.7$ and T elsewhere, its
   cost S1's on every star plus T's on the flagged ones, a point on the Pareto plot.
 \end{enumerate}
+
+\section{Every method on the gold stars (studies 89 and 91, 2026-11-30)}\label{sec:a54_routes}
+\textbf{The question.} Which per-star method should the DR4 run use, at what cost, and where does each one fail? Every
+method below computes the same quantity for a star, its \emph{term}
+\[
+I(\Lambda)=\int L(z)\,\pi(z)\,p_\Lambda(x,u)\,dz ,
+\]
+the star's likelihood $L$ integrated over its parameters $z$ against the interim prior $\pi$ and a population density
+$p_\Lambda$ of $x=\log_{10}\nu_c$ and $u$ (the spacing). It is computed for 27 densities placed up to 0.3\,dex around the
+truth in $x$ and $\pm0.04$\,dex in $\log_{10}\Delta\nu$ (Section~\ref{sec:a54_reference}). The population fit uses only
+how a star's term changes from one density to another, so each method is judged on that shape, against this chapter's
+nested-sampling reference. The stars carry no long secondary period (LSP); the model used in production includes an
+LSP term, which every method below except the control integrates.
+
+\paragraph{The methods, and where each was first tested.} Three of them start from a \emph{network}: a diffusion model
+trained on simulated stars that, given a star's light curve, draws samples of its parameters from an approximation of
+their posterior (neural posterior estimation; Chapter~\ref{ch:a51_method_arms}, Section~\ref{sec:a51_head}). The
+network used in production (study 62) takes the G band only and draws the template's parameters with the LSP's three,
+seven in all. A network is never trusted on its own: its draws only propose where to look, and \emph{importance sampling}
+(IS) corrects them. $K$ points are drawn from a proposal of known density $q$, each weighted by the exact likelihood,
+$w=L\pi/q$, and the term is the weights' average against $p_\Lambda$. The estimate is unbiased whatever the network gets
+wrong, as long as $q$ covers the posterior; when it does not, a few weights dominate, which the tail index $\hat k$ of the
+weights flags above 0.7 (Pareto-smoothed IS).
+\begin{description}[leftmargin=1.5em, itemsep=3pt]
+\item[Reference: nested sampling, two runs] (this chapter). Two independent runs of 1\,000 live points per star, under a
+  prior mixing the 27 densities. 130 stars: gold-v2's 84 and study 85's 46. It costs 1.3--6.6 A100-hours a star.
+\item[Network draws as kernels + IS] (code \code{is<K>}; Chapter~\ref{ch:a51_method_arms},
+  Section~\ref{sec:a51_arms}). The network's 512 draws become a proposal: a Gaussian kernel at each draw, plus 10\,\% of
+  points uniform over the prior box. $K=1\,024$, 4\,096 or 16\,384 points, importance-weighted. The draws are stored, so
+  the terms can be recomputed for any population model.
+\item[Network draws with their exact density + IS] (code \code{flow<K>}; Chapter~\ref{ch:a53_tilted},
+  Section~\ref{sec:a53_guided}). The network's own draws are the proposal. Integrating its deterministic sampler (the
+  probability-flow ODE) gives each draw's exact density, so no kernels are needed. Importance-weighted the same way, and
+  reusable for any population model.
+\item[Network guided to the population + IS] (code \code{tmpd<K>}; Chapter~\ref{ch:a53_tilted}: built in
+  Section~\ref{sec:a53_guided}, tested on toy posteriors in Sections~\ref{sec:a53_toys}, \ref{sec:a53_wrong}
+  and~\ref{sec:a53_seven}). The same sampler with a term added that pulls each draw toward one population density, the
+  \emph{pilot} (here the population at the star's truth), its exact density carried along, then importance-weighted
+  (Chapter~\ref{ch:a52_guided}). Its draws are shaped for that one density: it must be rerun for each population model.
+  On the toys it was the best estimator whenever the network put the mode in the right place.
+\item[Tempered SMC from the guided draws] (code \code{temper1024}; Chapter~\ref{ch:a53_tilted},
+  Section~\ref{sec:a53_correct}). A sequential Monte Carlo correction: a wide Gaussian fitted to the guided draws, then
+  1\,024 particles moved from it to the pilot's posterior through a sequence of tempered targets, with random-walk moves.
+  On the toys it recovered modes the network had missed.
+\item[Control: network without the LSP, kernels + IS] An earlier network (study 59: no LSP, three bands) with the
+  likelihood without an LSP: the same integral as the references, so it measures the method alone.
+\item[Adaptive grid] (study 91; Chapters~\ref{ch:a40_grid} and~\ref{ch:a41_refinement}). A grid over $(x,u)$ refined
+  where the likelihood is largest, the rest of the parameters integrated in each cell, capped at 1\,000--20\,000 cells;
+  with and without the LSP. Deterministic: it states no error of its own. Its known weakness: its error leans the same way
+  on every star (Chapter~\ref{ch:a44_budget}; Chapter~\ref{ch:a51_method_arms}).
+\item[Nested sampling, one run] (study 91). The reference's sampler, one run under the interim prior alone (so its points
+  serve any population model), at 100, 250 and 500 live points.
+\end{description}
+Study 89 ran the four network methods and the control on all 130 stars; study 91 ran the grid and nested sampling on 15,
+the first star of each cell.
+
+\paragraph{How each is scored.} Per star, $\delta=\log\hat I-\log I_{\rm ref}$ over the 27 densities, its constant
+removed. A star \emph{fails} when some density's $\delta$ lies beyond four combined errors (the method's stated error and
+the reference's). The \emph{spread} is the rms of $\delta$, in nats. Both are averaged over the 15 cells (G epochs
+$\times$ S/N) with T1's S/N mix as weights. At the population's scale (Figures~\ref{fig:a54_pareto}
+and~\ref{fig:a54_cells}) each star's $\delta$ is carried through the population budget at $10^6$ stars, as studies 55
+and 59 did (Chapter~\ref{ch:a44_budget}): the bias it puts in the worst of the law's four exponents, in units of that
+exponent's statistical error. The budget is 0.1.
+
+\subsection*{From one star's error to the law's, from first principles}\label{sec:a54_principles}
+The population fit (Chapter~\ref{ch:a44_budget}) finds the law's parameters $\Lambda$, among them the four exponents, by
+maximizing the sum of the stars' log terms,
+\[
+\mathcal L(\Lambda)=\sum_{i=1}^{N}\log I_i(\Lambda).
+\]
+Take one exponent $b$ and hold the rest fixed. Near its true value $b_0$ each star's log term is a parabola (Figure~\ref{fig:a54_principles},
+left): $\log I_i\approx{\rm const}-\tfrac12 F_i\,(b-b_0)^2$, its curvature $F_i$ the information the star carries on $b$.
+\begin{enumerate}[leftmargin=*, itemsep=3pt]
+\item \textbf{The statistical error.} Summed over $N$ stars the curvature is $N\bar F$, $\bar F$ the mean information per
+  star, so the fit's error on $b$ is
+  \[
+  \sigma_b(N)=\frac{1}{\sqrt{N\bar F}}=\frac{\sigma_b(1)}{\sqrt N},\qquad \sigma_b(1)=1/\sqrt{\bar F},
+  \]
+  $\sigma_b(1)$ one star's error. For T1's model, $\sigma_{b_1}(1)=\ptoSigmaOneStarBOne$ and $\sigma_{c_1}(1)=\ptoSigmaOneStarCOne$
+  (the luminosity and temperature exponents of $\nu_{\max}$; $\Delta\nu$'s are alike): a single star says almost nothing
+  about the law; a million say a lot ($\ptoSigmaMillionBOne$ in $b_1$).
+\item \textbf{A method's error on one star.} A method returns $\log\hat I_i=\log I_i+\delta_i(b)$. A constant
+  $\delta_i$ moves the parabola up or down and changes nothing. What matters is how $\delta_i$ changes with $b$, its
+  \emph{tilt} $g_i=\partial\delta_i/\partial b$ (nats per unit of $b$): a tilted error moves the star's peak
+  (Figure~\ref{fig:a54_principles}, left).
+\item \textbf{In the fit.} The summed log term becomes
+  $-\tfrac12N\bar F(b-b_0)^2+(b-b_0)\sum_ig_i$, whose peak sits at
+  \[
+  \Delta b=\frac{\sum_ig_i}{N\bar F}=\frac{\bar g}{\bar F}=\sigma_b(1)^2\,\bar g,
+  \]
+  $\bar g$ the stars' mean tilt (middle panel). Split each tilt into the mean and the rest, $g_i=\bar g+(g_i-\bar g)$:
+  \begin{itemize}[leftmargin=*, itemsep=2pt]
+  \item \emph{the systematic part}, $\Delta b_{\rm sys}=\sigma_b(1)^2\,\bar g$: the same shift for every $N$; it does not
+    average down;
+  \item \emph{the random part}, from the tilts' scatter ${\rm sd}(g)$: a sum of $N$ independent terms, so it falls as
+    $1/\sqrt N$ like the statistical error, at the fixed ratio $R=\sigma_b(1)\,{\rm sd}(g)$. It widens the error bars by
+    $\sqrt{1+R^2}$ at any $N$.
+  \end{itemize}
+\item \textbf{When it matters} (right panel). The statistical error falls with $N$, the systematic part does not: past
+  $N_{\rm eq}=(\sigma_b(1)/\Delta b_{\rm sys})^2$ stars the method's error dominates.
+\end{enumerate}
+\textbf{The figures' axes.} Both are in units of $\sigma_b(10^6)$, the error from a million stars: $V=\Delta b/\sigma_b(10^6)$.
+So $V=1\,000$ means $\Delta b_{\rm sys}=\sigma_b(1)$, a shift as large as one star's error ($\ptoSigmaOneStarBOne$ in $b_1$,
+from a mean tilt of $1/\sigma_b(1)\approx1.3$\,nat per unit of $b_1$); $V=10$ is a hundredth of that ($\approx0.008$ in
+$b_1$); against T1's sample, $\Delta b/\sigma_b(N_{\rm T1})=\ptoTOneScale\,V$. A random part $R$ is the same number at
+every $N$. For a star, a tilt in $b$ is a tilt along $\log\nu_{\max}$ weighted by its distance from the law's pivot in
+$\log L$: a term error that grows by 1\,nat across 0.1\,dex in $\nu_{\max}$, on a star 0.3\,dex from the pivot, is a tilt of
+3\,nat per unit of $b_1$.
+
+\textbf{How the gold sample measures it, and its limit.} Each gold star gives one tilt $g_i$, measured from its term's
+error across the 27 densities against the nested-sampling reference. Their mean estimates $\bar g$, with an uncertainty
+from their scatter over 130 stars; the bound in the figures is $|\bar g|+2$ standard errors, carried to $V$. The
+reference's own noise enters every $g_i$: scoring one reference run against the other gives a bound of $V=\ptoFloorBound$,
+so a two-run reference cannot see a systematic part below $V\approx\ptoFloorHalf$, a shift in $b_1$ of about half one
+star's error.
+
+\paragraph{Per star (study 89; Figure~\ref{fig:a54_arms}).}
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+method & spread [nat] & stars failing & A100-s a star & failures with $\hat k>0.7$ & failures unflagged \\
+\midrule
+kernels + IS, $K=1\,024$ & \praIsOneSpread & \praIsOneFail\,\% & \praIsOneSeconds & \praIsOneCaught\,\% & \praIsOneSilent \\
+kernels + IS, $K=4\,096$ & \praIsFourSpread & \praIsFourFail\,\% & \praIsFourSeconds & \praIsFourCaught\,\% & \praIsFourSilent \\
+kernels + IS, $K=16\,384$ & \praIsSixteenSpread & \praIsSixteenFail\,\% & \praIsSixteenSeconds & \praIsSixteenCaught\,\% & \praIsSixteenSilent \\
+exact density + IS, $K=4\,096$ & \praFlowFourSpread & \praFlowFourFail\,\% & \praFlowFourSeconds & \praFlowFourCaught\,\% & \praFlowFourSilent \\
+exact density + IS, $K=16\,384$ & \praFlowSixteenSpread & \praFlowSixteenFail\,\% & \praFlowSixteenSeconds & \praFlowSixteenCaught\,\% & \praFlowSixteenSilent \\
+guided + IS, $K=16\,384$ & --- & \praSoneSixteenFail\,\% & \praSoneSixteenSeconds & \praSoneSixteenCaught\,\% & \praSoneSixteenSilent \\
+tempered SMC, 1\,024 & \praTemperSpread & \praTemperFail\,\% & \praTemperSeconds & --- & --- \\
+control, $K=16\,384$ & \praControlSixteenSpread & \praControlSixteenFail\,\% & \praControlSixteenSeconds & \praControlSixteenCaught\,\% & \praControlSixteenSilent \\
+\bottomrule
+\end{tabular}
+\end{center}
+(The guided method's spread is undefined: some stars' terms are not finite. ``Unflagged'': failing stars with
+$\hat k\le0.7$.)
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{About ten A100-seconds a star} at $K=16\,384$, as study 87's pilot measured; fewer points are not enough
+  beyond the faintest cells.
+\item \textbf{Faint stars are fine, bright ones are not.} The faint cells (S/N below 0.3, sparse and typical epochs) have
+  almost no failures; the cells above S/N 1 fail on 40--60\,\% of their stars, for every method, the control included.
+\item \textbf{$\hat k$ is a partial flag.} On the control it catches \praControlSixteenCaught\,\% of the failures, and
+  stars below 0.7 fail \praControlSixteenBelowFail\,\% of the time; with production's network it catches
+  \praIsSixteenCaught\,\%, leaving \praIsSixteenSilent{} failures unflagged among \praStars{} stars.
+\item \textbf{Production's network fails more often than the control}: \praProdOnly{} stars fail with it where the
+  control passes, mostly at S/N 0.1--3 (\praBothFail{} fail with both, \praControlOnly{} with the control only). The LSP
+  term barely changes the integral (the grid with and without it differ by about 0.1\,nat a star, study 91), so the
+  likely cause is the seven-parameter network's proposal. A check re-weighted production's stored draws under the
+  references' likelihood (the LSP's coordinates integrated against their prior), on the 21 stars and on 8 that pass
+  both: too few draws stay effective (a few tens of 4\,096) for it to separate the two causes, the passing stars failing
+  as often as the others. It is inconclusive; seven-parameter references (gold-v3 (b)) are what can settle it.
+\item \textbf{The guided method does not do what it was built for.} Its purpose is to put the draws where the
+  population density is, so that far more of them count there than with an unguided proposal. Under the density at its
+  pilot, the effective sample of its 16\,384 draws is \praEssSoneSixteen{} in the median, against \praEssFlowSixteen{}
+  for the exact density + IS and \praEssIsSixteen{} for the kernels + IS: no gain. Far from the pilot it has fewer
+  effective draws than the others (\praEssFarSoneSixteen{} against \praEssFarFlowSixteen), so its 27-density failures
+  are partly the test's (the score asks for densities 0.6\,dex apart, which a population-specific method need not
+  serve) but its population-level score, which uses only the densities within 0.1\,dex of the centre, is no better than
+  the unguided methods'. On the toys (Chapter~\ref{ch:a53_tilted}) the same guidance gave tens of times the unguided
+  effective sample. \emph{Why not here} (one gold star at S/N 0.9, on the laptop, 2026-11-30): the guidance itself works,
+  most guided draws landing within the pilot density's width against almost none unguided; but within that width the
+  exact likelihood still varies by several nats on scales of 0.01--0.05\,dex (the scanning law's aliases), and the
+  network's density does not follow that structure, so a few draws that happen to sit on its peaks carry the weight.
+  On the toys the network was exact; here its fidelity below the population's width is the limit, for every network
+  method alike. A second, fixable defect: with production's 32 integration steps the guided draws' density is not
+  converged (the narrow tilt makes the flow stiff; the star's term moved by about two nats between 32 and 256 steps),
+  an error in every weight. Tempered SMC, started from the guided draws and moving them with the exact likelihood, is
+  the method meant to reach that structure; its failure here follows its seeds' coverage.
+\item \textbf{Every network method has few effective draws under a population density}: \praEssIsSixteen--\praEssSoneSixteen{}
+  of 16\,384 in the median. The posterior under the interim prior is much wider than the population's 0.05\,dex, so
+  most draws fall where the density is negligible; this is what the guided method was meant to fix, and it sets the
+  random part below.
+\end{itemize}
+
+\subsection*{Where each method draws (Figure~\ref{fig:a54_draws})}\label{sec:a54_draws}
+Three gold stars, on the laptop: the likelihood (without the LSP, from study 91's 20\,000-cell grid, integrated over
+everything but $x=\log\nu_c$), the population density at the star's truth, and 2\,048 draws of each method's proposal,
+weighted by the exact likelihood with the LSP. The count that matters is the \emph{effective} number of draws under the
+population density: how many of the 2\,048 actually carry the star's term.
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+star & kernels & exact density & guided & network-placed grid \\
+\midrule
+faint (star 0, S/N \pdwFaintSnr) & \pdwFaintKernels & \pdwFaintFlow & \pdwFaintGuided & \pdwFaintHybrid \\
+bright (star 32, S/N \pdwBrightSnr) & \pdwBrightKernels & \pdwBrightFlow & \pdwBrightGuided & \pdwBrightHybrid \\
+rich epochs, no signal (star 80, S/N \pdwRichSnr) & \pdwRichKernels & \pdwRichFlow & \pdwRichGuided & \pdwRichHybrid \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A faint star's likelihood is flat across the whole range}, and the population density is a narrow peak in
+  it. Every unguided proposal follows the likelihood, so almost all its draws fall where the population gives no weight.
+  Guided to the population, the network puts its draws on the peak: \pdwFaintGuided{} effective draws against at most
+  \pdwFaintFlow. For the faint stars, most of T1, the guidance is the whole gain; the network's reading of the light
+  curve hardly matters there.
+\item \textbf{A bright star's likelihood is a narrow spike} inside the population density. The network finds it (its
+  draws, guided or not, are centred on it), but its draws are several times wider than the spike, so few land on it:
+  \pdwBrightFlow{} and \pdwBrightGuided{} effective draws. The network is \emph{under-confident} at high S/N, not wrong;
+  the grid, which resolves the spike, keeps \pdwBrightHybrid.
+\item \textbf{Inside the population, the target has structure no draw resolves} (middle column). On the faint and
+  rich-epoch stars, the likelihood times the population is not a smooth bump but a comb of narrow peaks, the scanning
+  law's aliases, 0.01--0.02\,dex apart: flat on the whole range (left), structured at the population's scale. The
+  guided draws cover the comb's envelope, not its teeth, which is why even the best guided case keeps a quarter of its
+  draws and the others far fewer.
+\item \textbf{The rich-epoch star without signal} keeps \pdwRichGuided{} with guidance: its target (the comb) sits on the
+  low side of the population's centre, pulled there by the likelihood, while the guided draws sit on the high side. The
+  guidance follows the population, not the product.
+\end{itemize}
+So the network methods fail in two different ways, neither of them a wrong posterior: on faint stars an unguided
+proposal ignores the population; on bright stars every network proposal is too wide for the likelihood's peak.
+
+\subsection*{Does the network need a different architecture? (for discussion)}\label{sec:a54_architecture}
+\textbf{What the network is asked to do now}: draw a star's seven parameters from its posterior under the training prior,
+from the light curve alone, sharply enough that importance weights stay even. What the population fit needs is narrower:
+the star's term over $(x,\log\Delta\nu)$, a two-dimensional function, near the population. The figure says the
+seven-dimensional posterior is the wrong target in two ways: it spends its draws where the population does not look
+(faint stars), and it cannot be as sharp as the likelihood where the star is informative (bright stars).
+
+\textbf{Options}, from least to most work:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Keep the network, change what follows it} (no retraining). Guide every star to the population (the faint
+  stars' fix), then sharpen where the weights are uneven: refit the proposal to the weighted draws and draw again
+  (adaptive importance sampling, a few rounds), or move the draws with the exact likelihood (the twisted SMC and the
+  network-placed grid, both now in \code{production-is}). The bright stars are a minority of T1 and each is affordable.
+\item \textbf{A sharper network at high S/N} (retraining): more capacity, training weighted toward bright stars, or the
+  likelihood's own features (the periodogram near the network's guess) as inputs. Answers the under-confidence, not
+  the faint stars' problem.
+\item \textbf{A two-dimensional network} for $(x,\log\Delta\nu)$ only, the other five parameters integrated by the
+  likelihood as the grid already does: a smaller target, easier to make sharp, and the natural input to a grid placed
+  by it.
+\item \textbf{A network conditioned on the population}: given the light curve and a population density, it draws from
+  their product directly; it learns the guidance instead of applying it. The largest change; it must be retrained
+  whenever the population model's form changes.
+\end{enumerate}
+\textbf{What decides it}, before any retraining: (a) the checkpoint curve (study 90, running): does training longer make
+the network sharper at high S/N? (b) the width of the network's draws against the likelihood's peak, star by star
+against S/N, from the gold stars already run; (c) option 1's gain on the gold stars, measured. \textbf{Proposed}: option 1
+for DR4, the guided network on every star with likelihood-driven sharpening where the weights are uneven; options 2--4
+judged after DR4 on (a)--(c).
+
+\paragraph{At the population's scale (studies 89 and 91).} The worst exponent's systematic bias, measured and as a
+two-standard-error bound, in units of its statistical error at $10^6$ stars (budget 0.1):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+method & stars & measured & bound \\
+\midrule
+kernels + IS, $K=16\,384$ & \ptoIsSixteenStars & \ptoIsSixteenMeasured & \ptoIsSixteenBound \\
+exact density + IS, $K=16\,384$ & \ptoFlowStars & \ptoFlowMeasured & \ptoFlowBound \\
+guided + IS, $K=16\,384$ (all 27 densities) & \ptoSoneStars & \ptoSoneMeasured & \ptoSoneBound \\
+tempered SMC (all 27 densities) & \ptoTemperStars & \ptoTemperMeasured & \ptoTemperBound \\
+control, $K=4\,096$ & \ptoControlStars & \ptoControlMeasured & \ptoControlBound \\
+adaptive grid, 1\,000 cells & \ptoGridOneThousandStars & \ptoGridOneThousandMeasured & \ptoGridOneThousandBound \\
+adaptive grid, 5\,000 cells & \ptoGridFiveThousandStars & \ptoGridFiveThousandMeasured & \ptoGridFiveThousandBound \\
+adaptive grid, 20\,000 cells & \ptoGridTwentyThousandStars & \ptoGridTwentyThousandMeasured & \ptoGridTwentyThousandBound \\
+nested sampling, 500 live points & \ptoNsFiveHundredStars & \ptoNsFiveHundredMeasured & \ptoNsFiveHundredBound \\
+\midrule
+one reference run against the other & 130 & \ptoFloorMeasured & \ptoFloorBound \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{No method is shown within budget, and none can be with these references.} One reference run scored against
+  the other, where there is no bias, already gives a bound of \ptoFloorBound: a two-run reference cannot resolve biases
+  below about \ptoFloorHalf{} in these units, thousands of times the budget. The gold sample ranks methods; it cannot
+  certify one at $10^6$ stars. Whether the law comes back has to be shown end to end, by the rehearsal v1 (T1.21).
+\item \textbf{The ranking}: the adaptive grid has the smallest measured bias (\ptoGridFiveThousandMeasured{} at 5\,000
+  cells, on 15 stars, below the references' own floor), at 5--50 A100-minutes a star; the exact density + IS next, then
+  the kernels + IS and the control. Nested sampling, one run, is worse than the network methods at an hour a star.
+\item \textbf{Why 20\,000 cells scores worse than 5\,000 (\ptoGridTwentyThousandMeasured{} against
+  \ptoGridFiveThousandMeasured): it does not, within the noise.} With one star a cell, each grid's measured bias carries
+  an uncertainty of 130--200 in these units (its bound less its measured value, halved), and the two grids scored against
+  each other directly, without the reference, differ by \ptoGridCapsMeasured{} (bound \ptoGridCapsBound). Star by star,
+  more cells do help: the median spread is \ptoGridOneThousandSpread, \ptoGridFiveThousandSpread{} and
+  \ptoGridTwentyThousandSpread{} nat at 1\,000, 5\,000 and 20\,000 cells. Fifteen stars rank the grid against the network
+  methods, not one cap against another.
+\item \textbf{The random part} (the part of each star's error that averages down over stars) is 5--20 for the network
+  methods and falls with $K$. The grid's and nested sampling's are pooled over their 15 stars, one per cell.
+\end{itemize}
+
+\paragraph{Is nested sampling the right reference?} The grid is scored against nested sampling, but on study 91's
+15 stars it is the more precise of the two: its 5\,000- and 20\,000-cell versions agree to \ptoGridSelfSpread\,nat a
+star (median spread of their difference), while a two-run nested-sampling reference is uncertain by \ptoRefSelfSpread\,nat
+a star (its runs' spread). Its measured systematic part sits below the references' resolution (bp01's dotted line):
+the comparison is limited by the reference, not by the grid. Nested sampling is unbiased but noisy; the grid is
+deterministic and its error can lean the same way on every star (A44, A51), which noise cannot show. So neither is a
+reference for the other at this level. \textbf{Proposed}: for the gold stars, take a converged grid (20\,000 cells,
+refined until two caps agree) as the reference where it converges, nested sampling with more runs where it does not
+(the multimodal, rich stars), and score the grid's lean separately, against simulated stars whose term is known exactly
+(the rehearsal).
+
+\paragraph{What budget the project needs (decided 2026-11-30, your call).} The budget used so far, a systematic error
+below a tenth of the statistical error from $10^6$ stars ($V<0.1$, Chapter~\ref{ch:a44_budget}, chosen 2026-11-23), asks
+each exponent to move by less than $\ptoSigmaMillionBOne\times0.1$ in $b_1$. That is a statement about a future sample of
+a million stars, not about what the paper measures; no method meets it, and the references cannot resolve anything
+within a factor of thousands of it, so it is no benchmark. Three scales are more to the point:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{T1's own statistical error}: $\ptoSigmaTOneBOne$ in $b_1$ and $\ptoSigmaTOneCOne$ in $c_1$ at
+  $N=\ptoTOneStars$. A method error below it changes the error bars little ($V\lesssim1/\ptoTOneScale$).
+\item \textbf{The other systematics}, outside the per-star method: the template's $\nu_{\max}$ scale against Kepler's
+  (Chapter~\ref{ch:a60_injection}: 0.003--0.005\,dex in one bin of $\nu_{\max}$), the thermometer's temperature scale,
+  the metallicities. They are not yet budgeted together, but they will not be below T1's statistical error; the method's
+  error only needs to stay below them.
+\item \textbf{The science}: the paper asks how $\nu_{\max}$ and $\Delta\nu$ scale with $L$ and $T_{\rm eff}$ above
+  Kepler's reach, where the classical scaling ($\nu_{\max}\propto L^{-1}T_{\rm eff}^{3.5}$ at fixed mass) may break
+  down. Departures worth finding are of order 0.1 in the luminosity exponents and 1 in the temperature exponents;
+  a method error ten times smaller, \ptoScienceBOne{} in $b_1$ and $b_2$ and \ptoScienceCOne{} in $c_1$ and $c_2$, is
+  $V\approx\ptoScienceVBOne$ and $\ptoScienceVCOne$ on the figures' axis: about a hundred times looser than the
+  budget drawn, and a few times T1's statistical error.
+\end{enumerate}
+\textbf{Decided}: the science's budget ($V\approx10$) is the requirement on the method's systematic part, T1's
+statistical error the goal; for the random part, $R\le1$ (error bars at most $\sqrt2$ wider). The figures draw these.
+\textbf{The gold sample cannot verify the systematic requirement}: its floor is $V\approx\ptoFloorHalf$. Bounding a bias of
+\ptoScienceBOne{} in $b_1$ at two standard deviations needs a statistical error of half that, about
+\ptoVerifyStarsBOne{} stars, and \ptoVerifyStarsCOne{} for \ptoScienceCOne{} in $c_1$: the rehearsal v1, end to end on
+simulated stars with a known law, has to reach a few $10^4$ stars, about 150 A100-hours at ten A100-seconds a star. That,
+not the gold sample, is the test of the method at the population's scale.
+
+\paragraph{Can we trust the likelihood?} Every method here, the reference included, integrates one likelihood, and the
+draws' figure shows its structure inside the population: a comb whose teeth's heights depend on the model. The
+question and its tests are in the open questions (Section~\ref{sec:q_trust_likelihood}); the first, the posterior's
+coverage of the truth on study 77's injections, is study 93 (planned 2026-11-30: 300 mocks, about 50 A100-hours).
+
+\subsection*{Using a fast method at a measured bias}\label{sec:a54_calibrate}
+The network's methods cost about \praIsSixteenSeconds{} A100-seconds a star, the grid 6--50 minutes, the reference
+hours: thirty to three hundred times, and about a thousand times, cheaper. Their systematic part is too large for the
+science (Section~\ref{sec:a54_principles}), but a systematic error that is \emph{measured} need not be avoided: it can be
+corrected, and its uncertainty carried into the error bars.
+
+\textbf{How it folds into the analysis.} A method's error enters the fit through the stars' mean tilt $\bar g$
+(Section~\ref{sec:a54_principles}): each star's returned term is $\log\hat I_i(\Lambda)=\log I_i(\Lambda)+\bar g\cdot
+(\Lambda-\Lambda_0)+\epsilon_i(\Lambda)$, the $\epsilon_i$ the random part. Suppose a calibration measures $\bar g$ as
+$\hat g\pm s$. The Bayesian treatment puts that measurement in the model: $\bar g$ becomes a parameter shared by all
+stars, with the prior $\mathcal N(\hat g,s^2)$, and the population fit marginalizes it. For the law's parameters this
+gives, to first order,
+\[
+\hat\Lambda_{\rm corrected}=\hat\Lambda-\bar F^{-1}\hat g,\qquad
+{\rm Cov}(\hat\Lambda)=\frac{\bar F^{-1}}{N}+\bar F^{-1}s^2\bar F^{-1}:
+\]
+the estimate moved back by the measured bias, and the error bars widened by the bias's own uncertainty, added in
+quadrature. A fast method can then be used at a stated level of systematic error, which the final errors include. The
+same works per cell (the bias of the faint stars and of the bright ones measured apart) and, with the random part, by
+inflating each star's term's error by the measured scatter.
+
+\textbf{The gold sample cannot be the calibration.} From the 130 gold stars, the uncertainty of the network's measured
+systematic part is $s\approx\ptoCalibSe$ in the figures' units: a correction from them would add about $\pm0.4$ to $b_1$.
+Bringing $s$ down to the science's budget ($V\approx10$) would take about \ptoCalibRefs{} reference stars, because the
+references' own noise dominates; at hours a reference, impossible.
+
+\textbf{Simulated populations can be.} On stars drawn from a known law, the method's whole chain (per-star terms, then
+the population fit) gives $\hat\Lambda$, and its difference from the known $\Lambda$ is the bias, measured directly
+with the precision of the simulated sample's statistical error: about \ptoVerifyStarsCOne{} stars bound the bias to
+half the science's budget in every exponent (Section~\ref{sec:a54_principles}), about \ptoCalibHours{} A100-hours at ten
+seconds a star. That is the rehearsal v1 at a few $10^4$ stars: one run both tests the chain and calibrates its
+fast method.
+
+\textbf{Two conditions.} (i) \emph{Transfer}: the network was trained on the same simulator, so it may be better on
+simulated stars than on real ones; part of the calibration uses realistic truths (study 77's Kepler light curves and
+model N, as in study 93), and the bias measured there is compared with the simulator's. (ii) \emph{The population}: the
+bias is measured near one $\Lambda$; if the fitted law lands elsewhere, the calibration is rerun there.
+
+\textbf{Proposed}: the guided network on the faint stars (most of T1, and where the bias is smallest, bp02), the grid
+or the network-placed grid on the bright ones (where the network is too wide), and the remaining systematic part
+measured end to end by the rehearsal v1 and carried into the error bars.
+
+\paragraph{What this decides (proposed, 2026-11-30).}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item The DR4 pilot (D2) runs the network's draws with their exact density + IS at $K=16\,384$ on every star, the draws
+  stored so that any population model can use them: about ten A100-seconds a star.
+\item $\hat k$ alone does not send a star to the fallback: every star with S/N above 1 also goes to the fallback ladder,
+  whatever its $\hat k$.
+\item The guided flow is integrated with more steps (its density converged, checked on a few stars) before it or tempered
+  SMC is judged again; the likelihood's alias structure below the population's width needs a proposal that resolves it
+  (alias-seeded kernels, the fallback ladder's rung 2), which no network method gives alone.
+\item Nested sampling, one run, is dropped as a production method.
+\item The population-level claim rests on the rehearsal v1, at a few $10^4$ stars, not on the gold sample; the method's
+  requirement is the science's budget, $V\approx10$ (decided).
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bp04_method_draws}
+\caption{bp04, where each method draws, on three gold stars (rows). Left: over the whole range of
+$x=\log_{10}\nu_c$, the likelihood (grey, integrated over the other parameters), the population density at the
+star's truth (green), and each method's 2\,048 draws (curves, smoothed). Middle: zoomed where the population weighs,
+the likelihood times the population (grey, computed point by point from the grid's cells), the population, and two
+proposals: the network guided to the population, and unguided, its draws with their exact density. Right: zoomed further onto the target in $(x,\log\Delta\nu)$: the target (likelihood times population) as
+grey regions holding 50\,\% and 90\,\% of its mass, each method's draws as smoothed densities with the same two contours
+(none drawn where fewer than 30 of its draws fall in the window). Each method's effective draws are in the table of
+Section~\ref{sec:a54_draws}.}
+\label{fig:a54_draws}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bp05_error_principles}
+\caption{bp05, how one star's error becomes an error in the law (a toy, one exponent $b$ in units of one star's error).
+Left: a star's log term, exact and as a method returns it; the constant offset does nothing, the tilt moves the peak.
+Middle: summed over stars, the peak moves by the stars' mean tilt over their curvature, whatever their number. Right:
+the statistical error and the random part fall as $1/\sqrt N$; the systematic part does not, and dominates past
+$N_{\rm eq}$.}
+\label{fig:a54_principles}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bp03_production_arms}
+\caption{bp03, the share of the gold stars failing (some density more than four combined errors from the nested-sampling
+reference) in each cell of G epochs and S/N, at $K=16\,384$ points: the control (a network without the LSP, the
+references' own integral) and production's network, its draws used as kernels and with their exact density, each
+importance-weighted (IS).}
+\label{fig:a54_arms}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bp01_route_pareto_no_lsp}
+\caption{bp01, each method's error in the law's worst exponent against its cost for $10^6$ stars, averaged over the cells
+with T1's mix, in units of that exponent's statistical error from $10^6$ stars (the text converts them): the random part
+(left), which averages down like the statistical error, and the bound on the systematic part (right), which does not.
+Green: within the requirement (left, a random part that widens the error bars by at most $\sqrt2$; right, the
+science's budget, Section~\ref{sec:a54_principles} and text); dotted grey, the references' resolution (below it, no
+systematic part can be seen: the grid sits there, limited by the reference's noise, not its own); the vertical dashed
+line, the cost of the nested-sampling reference. Each method is a curve along its knob: $K$ importance-sampling
+points, the grid's cells, nested sampling's live points; IS: importance sampling. The guided method and tempered SMC are
+scored on all 27 densities, beyond their pilot's reach (text).}
+\label{fig:a54_pareto}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bp02_route_cells_no_lsp}
+\caption{bp02, the same by cell (rows: G epochs; columns: S/N; each cell's share of T1 in its corner): filled markers the
+systematic bound, hollow ones the random part, against the A100-seconds a star; the dashed line the reference's cost in
+the cell. The grid and nested sampling have one star a cell: their bound there is three times that star's measured bias
+(no spread to estimate), and their random part, which needs two stars, is drawn as a triangle on the axis.}
+\label{fig:a54_cells}
+\end{figure}

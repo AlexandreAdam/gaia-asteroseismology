@@ -76,6 +76,55 @@ def z_of_draws(draws) -> np.ndarray:
     return z[np.all(np.isfinite(z), axis=1)]
 
 
+def smc_terms(model, encoding, ev, box, theta, densities, pop_pilot: str, n: int, steps: int, n_checkpoints: int,
+              mh_moves: int, fit_steps: int, key):
+    """The ``smc<N>`` arm (``production_is``' docstring): the star's terms on every density from one twisted-SMC run."""
+    from types import SimpleNamespace
+
+    import jax
+    import jax.numpy as jnp
+
+    from ..amortized import guided_flow as gf
+    from ..amortized.importance import psis
+    from .grid_refinement import population_gaussian
+    pilot = [float(v) for v in pop_pilot.split(",")]
+    mean, cov = population_gaussian(theta, *pilot)
+    pilot_density = population_densities(theta, pilot[:1], pilot[1:])[0][2]
+    sde = model.head.sde
+    k_fit, k_run = jax.random.split(key)
+    un, _ = gf.sample_with_density(model.head, encoding, gf.NoGuidance(), k_fit, 1024, fit_steps)
+    un = np.asarray(un, float)
+    aux = gf.aux_conditional(model.space, un, lsp=True)
+    fit = gf.fit_mixture(un[np.all(np.isfinite(un), axis=1)], sde, model.space.names, n_components=3, inflate=1.2)
+    log_lpi = gf.phi_log_target(model.space, ev.point_function(), box.lo, box.hi,
+                                -float(np.sum(np.log(np.asarray(box.hi[2:]) - np.asarray(box.lo[2:])))), aux, lsp=True)
+
+    def log_tilt(phi):
+        z, _ = gf.z_of_phi(model.space, jnp.asarray(phi, jnp.float64), lsp=True)
+        return pilot_density(z[0], z[1]).astype(gf.F32)
+    levels, betas = gf.checkpoints(steps, n_checkpoints, 0.3, sde)
+    guide = gf.guidance("tmpd", model.space, sde, mean, cov)
+    x, lw, log_z, n_res, acc = gf.smc(model.head, encoding, guide, log_tilt, k_run, n, steps, log_lpi=log_lpi,
+                                      log_net=fit.log_pt, levels=levels, betas=betas, mh_moves=mh_moves)
+    x, lw, log_z = np.asarray(x, float), np.asarray(lw, float), float(log_z)
+    z = np.asarray(jax.vmap(lambda p: gf.z_of_phi(model.space, p, lsp=True)[0])(jnp.asarray(x)), float)
+    ok = np.isfinite(lw) & np.all(np.isfinite(z), axis=1)
+    base = pilot_density(z[:, 0], z[:, 1])
+    terms, se, ess_pop = [], [], []
+    for dens in densities:
+        v = np.where(ok, lw + dens(z[:, 0], z[:, 1]) - base, -np.inf)
+        top = np.max(v)
+        a = np.exp(v - top) / np.sum(np.exp(v - top))
+        terms.append(float(log_z + top + np.log(np.sum(np.exp(v - top)))))
+        ess_pop.append(float(1.0 / np.sum(a**2)))
+        se.append(float(np.sqrt(np.sum(a**2))))
+    w = np.exp(lw[ok] - lw[ok].max())
+    return SimpleNamespace(terms=np.array(terms), se=np.array(se), ess_population=np.array(ess_pop),
+                           ess=float(w.sum() ** 2 / np.sum(w**2)), k_hat=float(psis(lw[ok])[1]), log_z=log_z,
+                           n_evaluations=int(n * len(levels) * (1 + mh_moves) + n), resamplings=int(n_res),
+                           acceptance=float(acc))
+
+
 @task("production-is")
 def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: str = "",
                   epoch_strata: str = "", n_draw: int = 6000, seed: int = 55, lsp: bool = False, indices: str = "",
@@ -83,6 +132,8 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   head_draws: int = 512, head_steps: int = 32, is_draws: str = "1024,4096,16384", n_q: int = 9,
                   n_s: int = 7, refits: int = 1, chunk: int = 16384, x_range: str = "", arm_seed: int = 0,
                   flow_draws: str = "", flow_forms: str = "none,tmpd", temper_particles: int = 0,
+                  hybrid_cells: str = "", hybrid_draws: int = 16384, smc_particles: str = "", smc_steps: int = 256,
+                  smc_checkpoints: int = 8, smc_mh: int = 2,
                   temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0"):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
@@ -93,7 +144,17 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     draws with their exact densities carried to the seven z coordinates (``guided_flow.to_z(lsp=True)``) as the
     proposal; ``temper_particles``, the corrector T (``temper<N>``): ``temper_seed`` Tweedie-guided draws seed N
     particles tempered to the pilot population's posterior (``pop_pilot``, offsets from the truth) and reweighted to every
-    density (``importance_terms.tempered_terms``)."""
+    density (``importance_terms.tempered_terms``). ``hybrid_cells``: for each C, an arm ``hybrid<C>`` (A51's network-seeded
+    grid): an adaptive grid of at most C cells over (x, u), seeded by the head's densest draws and refined on the
+    likelihood without the LSP (a proposal only), its cells drawn in proportion to their mass and the other five
+    coordinates from the head's kernels and the box, ``hybrid_draws`` draws importance-weighted with the LSP's
+    likelihood: the network finds the region, the grid resolves the aliases within it. ``smc_particles``: for each N, an
+    arm ``smc<N>`` (A53's S4): twisted SMC on the network's reverse chain, ``smc_steps`` steps, guided to the pilot
+    population, with Metropolis–Hastings moves under the star's exact likelihood at ``smc_checkpoints`` levels below
+    noise 0.3 (``smc_mh`` moves each, the network's density replaced by a mixture fitted to its unguided draws): the
+    likelihood moves the particles into the structure the network does not resolve. Its terms on the 27 densities are
+    the pilot's Ẑ times the particles' weighted ratio of each density to the pilot's; their se from the weights alone
+    (one run: the SMC's own variance is not in it)."""
     import dataclasses
     from pathlib import Path
 
@@ -189,6 +250,18 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
             t0 = time.time()
             zf, lqz = flow_draws_of(guides[f], k, jax.random.PRNGKey(arm_seed + 7 + ctx.index))
             record(f"{FLOW_ARMS[f]}{k}", it.estimate_from_draws(ev, zf, lqz, box, densities), time.time() - t0)
+    for c in (int(v) for v in hybrid_cells.split(",") if v.strip()):     # the network places a small grid (A51)
+        from ..star_inference import adaptive_grid as ag
+        t0 = time.time()
+        grid = ag.refine(CellEvaluator(star, priors, chunk=chunk), xr, U_RANGE, seeds=it.head_seeds(z_head),
+                         seed_resolution=1.0 / float(np.ptp(star.t)), max_cells=c)
+        r = it.estimate(ev, it.hybrid_proposal(grid, z_head, box), box, hybrid_draws, densities, rng)
+        record(f"hybrid{c}", r, time.time() - t0 + head_seconds, {"cells": int(grid.n_cells)})
+    for n_smc in (int(v) for v in smc_particles.split(",") if v.strip()):
+        t0 = time.time()
+        r = smc_terms(model, encoding, ev, box, theta, densities, pop_pilot, n_smc, smc_steps, smc_checkpoints, smc_mh,
+                      head_steps, jax.random.PRNGKey(arm_seed + 13 + ctx.index))
+        record(f"smc{n_smc}", r, time.time() - t0, {"resamplings": r.resamplings, "acceptance": r.acceptance})
     if temper_particles:
         t0 = time.time()
         zf, lqz = flow_draws_of(guides["tmpd"], temper_seed, jax.random.PRNGKey(arm_seed + 11 + ctx.index))

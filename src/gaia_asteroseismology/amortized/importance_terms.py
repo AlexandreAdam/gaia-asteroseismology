@@ -269,11 +269,12 @@ def guided_proposal(z_guided, z_head, box: Box, alpha: float = 0.1, head_share: 
 
 
 def hybrid_proposal(grid, z_head, box: Box, alpha: float = 0.1, inflate: float = 1.5) -> Mixture:
-    """The grid's cells in (x, u) times the head's kernels in (q, s), in a defensive mixture (module docstring). A
-    column cell (refined in x only) is drawn uniformly over its whole span of u."""
+    """The grid's cells in (x, u) times the head's kernels in the other coordinates ((q, s), and the LSP's three with the
+    one model's box), in a defensive mixture (module docstring). A column cell (refined in x only) is drawn uniformly over
+    its whole span of u."""
     cells = Cells(grid.x_lo, grid.x_hi, grid.u_lo, grid.u_hi, grid.log_mass)
     qs = Mixture([Uniform(Box(box.lo[2:], box.hi[2:])), Kernels.on(np.atleast_2d(z_head)[:, 2:], inflate)], [0.5, 0.5])
-    return Mixture([Uniform(box), Product([cells, qs], [2, 2])], [alpha, 1 - alpha])
+    return Mixture([Uniform(box), Product([cells, qs], [2, len(box.lo) - 2])], [alpha, 1 - alpha])
 
 
 def head_seeds(z_head, n_seeds: int = 5, separation: float = 0.05) -> np.ndarray:

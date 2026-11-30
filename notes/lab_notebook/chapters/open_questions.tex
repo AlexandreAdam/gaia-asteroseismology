@@ -908,3 +908,35 @@ template against a coherent alternative (the class-evidence machinery of M5.5); 
 low- and the large-amplitude stars apart, which must agree (a cut on amplitude is a cut on the data: it enters through
 $p(S\mid\Lambda)$ only). If they fail: a tighter amplitude cut in the domain (simple, but it gives up the most
 informative stars), or a template extended for low-order, more coherent modes, and the network retrained.
+
+\section{Can we trust the likelihood? (raised 2026-11-30)}\label{sec:q_trust_likelihood}
+\textbf{The question.} Every per-star method, the grid, nested sampling and the network's, only computes the integral of
+one likelihood; the law is as right as that likelihood. Marginalizing nuisances (the template's $c$ and $s$, the LSP,
+the jitter, the outliers) widens it along their own directions, but not along a wrong spectral shape, a wrong noise
+model or a missed outlier. Inside the population's width the likelihood is a comb of alias peaks
+(Chapter~\ref{ch:a54_gold}, Figure~\ref{fig:a54_draws}): their positions are set by the scanning law, which we know;
+their heights by the model, which a few-per-cent error can tilt by several nats. Where the likelihood is sharp (bright
+and rich-epoch stars, which carry much of the law's information) a wrong model gives narrow, wrong terms: confidently
+wrong.
+
+\textbf{What is known.} At T1's noise the best fit lands on the true alias about one time in ten (A60, A61), yet on real
+Kepler light curves at DR4's epochs the fits within the alias-free window are unbiased to $\pm0.01$\,dex, and with a
+population prior a single star's posterior keeps most of the prior's width (A60): single faint stars are not
+overconfident in aggregate, because they hardly constrain the law. The untested case is the sharp one.
+
+\textbf{The tests}, cheapest first:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Coverage on injections} (study 93, planned 2026-11-30): the grid's exact posterior on 300 of study 77's
+  mocks (real Kepler light curves and model N at DR4's epochs, T1's noise), the truth's rank in its highest-density
+  regions, raw and smoothed over the alias spacing, by S/N. Calibrated: truths inside the $\alpha$ region a fraction
+  $\alpha$ of the time.
+\item \textbf{Stress tests}: the same with the noise model deliberately wrong (jitter twice the truth, outliers missed,
+  $\varepsilon$ off): how far the comb's weights and the term's tilt move.
+\item \textbf{A robust variant}: each star's term smoothed over the alias spacing before the population fit, trusting
+  the envelope and not the teeth; its cost in information, measured on the gold stars.
+\item \textbf{End to end}: the rehearsal v1 with realistic truths (Kepler-based spectra), the law's bias and coverage.
+\end{enumerate}
+\textbf{What decides what}: if the bright stars' raw coverage falls short and the smoothed one holds, the population fit
+takes smoothed terms; if both fall short, the likelihood's errors are inflated and the template revisited before DR4's
+bright stars are used; if both hold, the likelihood is trusted as it is. The population model's contamination component
+already absorbs gross per-star failures; this question is about the subtle ones.

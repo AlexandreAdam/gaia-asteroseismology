@@ -304,3 +304,22 @@ def test_to_z_with_the_lsp_carries_the_one_model_s_seven_coordinates():
     assert abs(r.mean() - 1.0) < 4 * r.std(ddof=1) / np.sqrt(len(r)) + 0.02
     with pytest.raises(ValueError, match="lsp=True"):
         gf.to_z(ParameterSpace.from_prior(TEMPLATE_G_LSP[:5]), phi[:, :5], log_q, lsp=True)
+
+
+def test_the_target_in_phi_is_to_z_s_map_in_jax():
+    """``phi_log_target`` (SMC's log Lπ with a star's likelihood): with a flat likelihood and a box that holds every point,
+    it is the interim prior plus the map's Jacobian and the auxiliary conditional, exactly what ``to_z`` divides out of
+    a density in φ: log Lπ(φ) − log π = −log q_z for log q(φ) = 0."""
+    from gaia_asteroseismology.amortized.parameters import TEMPLATE_G_LSP
+    from gaia_asteroseismology.simulation.template_prior import TemplatePrior
+    space = ParameterSpace.from_prior(TEMPLATE_G_LSP, TemplatePrior(lsp=True))
+    rng = np.random.default_rng(2)
+    phi = rng.normal(0, 0.3, (2000, space.dim))
+    z, log_qz = gf.to_z(space, phi, np.zeros(len(phi)), lsp=True)
+    aux = gf.aux_conditional(space, phi, lsp=True)
+    lo, hi = z.min(axis=0) - 1.0, z.max(axis=0) + 1.0
+    f = gf.phi_log_target(space, lambda th: jnp.zeros((), jnp.float64), lo, hi, -1.5, aux, lsp=True)
+    got = np.asarray(jax.vmap(f)(jnp.asarray(phi[:50])), float)
+    assert np.allclose(got - (-1.5), -log_qz[:50], atol=2e-4)
+    zz = np.asarray(jax.vmap(lambda p: gf.z_of_phi(space, p, lsp=True)[0])(jnp.asarray(phi[:50])), float)
+    assert np.allclose(zz, z[:50], atol=1e-6)

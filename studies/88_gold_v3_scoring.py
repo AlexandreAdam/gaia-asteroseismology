@@ -60,6 +60,8 @@ REFERENCES = (("gold-v2", "reference", False), ("gold-v3-no-lsp", "reference", F
 SNR_EDGES, EPOCH_EDGES = (0, 0.1, 0.3, 1, 3, 1e9), (0, 55, 95, 1e9)
 V2_COUNTS = (8,) * 10 + (10,) * 5
 FAIL_PULL = 4.0
+SCIENCE_BIAS = {"b1": 0.01, "c1": 0.1, "b2": 0.01, "c2": 0.1}   # proposed: a tenth of the departures the paper looks for
+T1_STARS = 1.6e5                     # T1's stars after all cuts (DR3's count, study 37): the scale's conversion
 
 
 def cell_of(index: int, counts=V2_COUNTS) -> int:
@@ -133,7 +135,8 @@ def load_arm(folder: Path, arm: str) -> dict:
                 row = dict(rows.get(arm, {}))
                 if arm == "lsp" and "grid" in rows:                      # the branch starts from the grid's cells
                     row["seconds"] = float(row.get("seconds", 0.0)) + float(rows["grid"].get("seconds", 0.0))
-        out[(bool(meta.get("lsp", False)), star)] = {"terms": terms, "se": se,
+        lsp = meta.get("lsp", False)                                    # grid-refine's "lsp" is its branch's row
+        out[(lsp is True, star)] = {"terms": terms, "se": se,
                                                      "k_hat": float(row.get("k_hat", np.nan)),
                                                      "seconds": float(row.get("seconds", np.nan))}
     return out
@@ -196,16 +199,24 @@ def score(arm: dict, refs: dict, weights=None) -> dict:
 # the curves (route, colour, [(knob label, run/stage, arm)]): run names as planned in design §1c (to fill as they run)
 CHECKPOINTS = (500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000)
 CURVES = (                                       # studies 90 (checkpoints), 91 (grid, NS); guiding against not
-    *((f"NPE-IS, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"checkpoint-curve-v0/arms-{c}", f"is{k}")
-                                                    for k in (1024, 4096, 16384)]) for c in CHECKPOINTS),
-    *((f"S1, {c / 1e6:g}M steps", "tab:blue", [(f"{k}", f"checkpoint-curve-v0/arms-{c}", f"tmpd{k}")
-                                              for k in (1024, 4096)]) for c in CHECKPOINTS),
+    *((f"NPE-IS, {c / 1e6:g}M steps", "tab:purple", [(f"{k}", f"checkpoint-curve-v1/arms-{c}", f"is{k}")
+                                                    for k in (4096, 16384)]) for c in CHECKPOINTS),
+    *((f"S1, {c / 1e6:g}M steps", "tab:blue", [(f"{k}", f"checkpoint-curve-v1/arms-{c}", f"tmpd{k}")
+                                              for k in (4096, 16384)]) for c in CHECKPOINTS),
     ("grid", "k", [(f"{n} cells", f"route-curves-v0/grid-{n}", "lsp") for n in (1000, 2000, 5000, 20000)]),
     ("nested sampling", "tab:orange", [(f"{n} live", f"route-curves-v0/ns-{n}", "ns") for n in (100, 250, 500)]),
 )
-POINTS = (("unguided flow", "tab:cyan", "production-arms-v0/production", "flow16384"),
-          ("T", "tab:red", "production-arms-v0/production", "temper1024"),
+FLOW, TEMPER = "NPE's own density, unguided", "T (tempering from S1)"
+POINTS = ((FLOW, "tab:cyan", "production-arms-v0/production", "flow16384"),
+          (TEMPER, "tab:red", "production-arms-v0/production", "temper1024"),
           ("control (no LSP head)", "tab:gray", "production-arms-v0/control", "is4096"))
+
+
+LABEL_SIDE = {"NPE-IS": "above", "S1": "below", "grid": "below", "nested sampling": "above"}   # one side per method
+DISPLAY = {"NPE-IS": "Network draws as kernels + IS (by draws)", "S1": "Network guided to the population + IS (by draws)",
+           "grid": "Adaptive grid (by cells)", "nested sampling": "Nested sampling, one run (by live points)",
+           FLOW: "Network draws with their exact density + IS", TEMPER: "Tempered SMC from the guided draws",
+           "control (no LSP head)": "Control: network without the LSP, kernels + IS"}
 
 
 def _s70():
@@ -238,10 +249,11 @@ def route_points(stars: list, props_of, offsets, f_bar, weights, random: bool) -
     seconds = float(np.mean([s["seconds"] for s in stars]))
     out = {"all": {**budget_score(deltas, se, se_g, cells, props, offsets, f_bar, weights, random),
                    "seconds": seconds, "hours_1e6": seconds * 1e6 / 3600}, "cells": {}}
+    if max(cells.count(c) for c in set(cells)) < 2:          # one star a cell (study 91): the random part pooled
+        pooled = budget_score(deltas, se, se_g, [0] * len(cells), props, offsets, f_bar, [1.0], random)
+        out["all"]["random"], out["all"]["pooled"] = pooled["random"], True
     for c in sorted(set(cells)):
-        sel = [i for i, v in enumerate(cells) if v == c]
-        if len(sel) < 2:
-            continue
+        sel = [i for i, v in enumerate(cells) if v == c]      # a one-star cell: its bound 3|m| (stratum_mean), no random
         pick = lambda xs, sel=sel: [xs[i] for i in sel]                                   # noqa: E731
         own = budget_score(pick(deltas), pick(se), pick(se_g), [0] * len(sel), pick(props), offsets, f_bar, [1.0],
                            random)
@@ -301,6 +313,16 @@ def scores_of(raw: dict, f_bar, weights) -> dict:
     return {"curves": curves, "points": points, "reference": raw["reference"]}
 
 
+def knob_label(name: str, label: str) -> str:
+    """A knob's value written short: 1k, 4k, 16k (draws, 1 024 = 1k), 2k, 20k (cells), 100 (live points); the legend
+    names the knob."""
+    head = label.split(" ", 1)[0]                                  # the number alone: the unit is in the legend
+    if not head.isdigit():
+        return head
+    v = int(head)
+    return f"{v // 1000}k" if v >= 1000 and v % 1000 == 0 else (f"{v / 1024:g}k" if v % 1024 == 0 else str(v))
+
+
 def figures(res: dict, weights, tag: str = "", draft: bool = False):
     """bp01 (the Pareto plot) and bp02 (by cell), module docstring; ``tag`` names the kind of star (``_no_lsp``)."""
     import matplotlib.pyplot as plt
@@ -313,49 +335,83 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
     ckpt_alpha = {f"{fam}, {c / 1e6:g}M steps": 0.25 + 0.75 * j / (len(CHECKPOINTS) - 1)
                   for fam in families for j, c in enumerate(CHECKPOINTS)}
     final = {f"{fam}, {CHECKPOINTS[-1] / 1e6:g}M steps" for fam in families}
-    family_label = {"NPE-IS": "NPE-IS (unguided), by checkpoint", "S1": "S1 (guided), by checkpoint"}
+    family_label = {f: DISPLAY[f] for f in families}
+    shown = lambda name: DISPLAY.get(family(name) or name, name)                          # noqa: E731
+    lo, hi = 0.05, 3e4
+
+    def clip(y, floor=lo):
+        """A value off the axis drawn at its edge, as a triangle pointing out of it (no point disappears)."""
+        y = float(y)
+        if not np.isfinite(y) or y <= floor * 1.15:
+            return floor * 1.15, "v"
+        if y >= hi / 1.15:
+            return hi / 1.15, "^"
+        return y, None
     plain = FuncFormatter(lambda v, _: f"{v:g}")
     suffix = tag + ("_draft" if draft else "")
     big = {"axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13, "legend.fontsize": 12}
     with style(), plt.rc_context(big):
-        fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.4), sharex=True, sharey=True)
+        fig, axes = plt.subplots(1, 2, figsize=(14, 6.2), sharex=True, sharey=True)
         ref_hours = res["reference"]["seconds"] * 1e6 / 3600
-        for a, key, title in zip(axes, ("random", "bound"), ("Random part", "Systematic bias (upper bound)"),
+        ref_text = {}
+        for a, key, title in zip(axes, ("random", "bound"),
+                                 ("Random part (averages down with N)", "Systematic part (does not average down)"),
                                  strict=True):
-            a.axhspan(1e-4, 0.1, color="tab:green", alpha=0.12, lw=0)
-            a.axhline(0.1, color="tab:green", lw=1.5)
-            a.text(0.03, 0.085, "within budget", transform=a.get_yaxis_transform(), va="top", fontsize=13,
-                   color="tab:green")
+            if key == "random":                                       # its benchmark: error bars √2 wider
+                a.axhspan(1e-4, 1.0, color="tab:green", alpha=0.10, lw=0)
+                a.axhline(1.0, color="tab:green", ls="--", lw=1.5)
+                a.text(0.03, 0.85, r"error bars at most $\sqrt{2}$ wider", transform=a.get_yaxis_transform(),
+                       va="top", fontsize=12, color="tab:green")
+            if key == "bound" and "floor" in res:                     # the gold sample's resolution, the science's
+                a.axhline(res["floor"], color="0.45", ls=":", lw=1.8)
+                a.text(0.03, res["floor"] * 1.15, "below: unresolved by the references", fontsize=12, color="0.35",
+                       transform=a.get_yaxis_transform())
+            if key == "bound" and "science" in res:
+                a.axhspan(1e-4, res["science"], color="tab:green", alpha=0.10, lw=0)
+                a.axhline(res["science"], color="tab:green", ls="--", lw=1.5)
+                a.text(0.03, res["science"] * 0.85, "within the science's budget", fontsize=12, va="top",
+                       color="tab:green", transform=a.get_yaxis_transform())
+            if key == "bound" and "grid" in res["curves"] and "floor" in res:  # the grid against its own reference
+                gx = [k[1]["all"]["hours_1e6"] for k in res["curves"]["grid"]]
+                a.text(np.sqrt(min(gx) * max(gx)), res["floor"] / 3.2, "grid: within the\nreferences' own noise",
+                       ha="center", va="top", fontsize=12, color="k")
             a.axvline(ref_hours, color="k", ls="--", lw=1.5)
-            a.text(ref_hours, 0.97, "reference\n(nested sampling,\n2 runs) ", transform=a.get_xaxis_transform(),
-                   va="top", ha="right", fontsize=12)
+            ref_text[a] = a.text(ref_hours, 0.04, " reference: nested sampling, 2 runs",
+                                 transform=a.get_xaxis_transform(), va="bottom", ha="right", rotation=90, fontsize=12)
             if draft:
                 a.text(0.5, 0.5, "FAKE DATA", transform=a.transAxes, ha="center", va="center", fontsize=40,
                        color="0.85", rotation=20, zorder=0)
             for name, knobs in res["curves"].items():
                 xs = [k[1]["all"]["hours_1e6"] for k in knobs]
-                ys = [k[1]["all"][key] for k in knobs]
+                yc = [clip(k[1]["all"][key]) for k in knobs]
+                ys = [y for y, _ in yc]
                 alpha = ckpt_alpha.get(name, 1.0)
                 show = family(name) is not None and alpha < 1.0
                 a.plot(xs, ys, "o-" if name != "grid" else "s-", color=colour[name], alpha=alpha, ms=8, lw=2,
-                       label=None if (a is not axes[0] or show) else family_label.get(family(name), name))
+                       label=None if (a is not axes[0] or show) else family_label.get(family(name), shown(name)))
+                for x, (y, m) in zip(xs, yc, strict=True):
+                    if m:
+                        a.plot(x, y, m, color=colour[name], ms=11, mec="k", alpha=alpha, zorder=4)
                 if not show:
-                    below = name == "nested sampling"                     # the grid's labels above, these below
+                    above = LABEL_SIDE.get(family(name) or name, "above") == "above"
                     for (label, _), x, y in zip(knobs, xs, ys, strict=True):
-                        a.annotate(label, (x, y), xytext=(-4, -14) if below else (5, 6), textcoords="offset points",
-                                   fontsize=11, color=colour[name], ha="right" if below else "left")
+                        a.annotate(knob_label(name, label), (x, y), xytext=(4, 5) if above else (4, -5),
+                                   textcoords="offset points", fontsize=13, color=colour[name], ha="left",
+                                   va="bottom" if above else "top", rotation=45 if above else -45,
+                                   rotation_mode="anchor")
             for name, p in res["points"].items():
-                a.plot(p["all"]["hours_1e6"], p["all"][key], "D", color=colour[name], ms=10, mec="k",
-                       label=name if a is axes[0] else None)
+                y, m = clip(p["all"][key])
+                a.plot(p["all"]["hours_1e6"], y, m or "D", color=colour[name], ms=10, mec="k",
+                       label=shown(name) if a is axes[0] else None)
             a.set_title(title, fontsize=16)
-            a.set(xscale="log", yscale="log", ylim=(0.05, 5000), xlabel=r"A100-hours for $10^6$ stars")
+            a.set(xscale="log", yscale="log", ylim=(lo, hi), xlabel=r"A100-hours for $10^6$ stars")
             for ax in (a.xaxis, a.yaxis):
                 ax.set_major_formatter(plain)
                 ax.set_minor_formatter(NullFormatter())
-        axes[0].set_ylabel(r"Bias in an exponent, $|\Delta b|/\sigma_b$")
+        axes[0].set_ylabel("Error in the law's worst exponent\n" + r"[statistical errors at $10^6$ stars]")
         axes[0].text(0.03, 0.97, "paler: earlier checkpoints", transform=axes[0].transAxes, fontsize=12,
                      va="top")
-        fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.13))
+        fig.legend(loc="upper center", ncol=2, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.2))
         fig.tight_layout()
         fig.savefig(support.FIGURES / f"bp01_route_pareto{suffix}.pdf", bbox_inches="tight")
         plt.close(fig)
@@ -380,20 +436,23 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                        for k in knobs if c in k[1]["cells"]]
                 if not pts:
                     continue
-                x, yb, yr = map(np.array, zip(*pts, strict=True))
+                x = np.array([q[0] for q in pts])
+                yb = np.array([clip(q[1], 0.01)[0] for q in pts])
+                yr = np.array([clip(q[2], 0.01)[0] for q in pts])
                 a.plot(x, yb, "-", color=colour[name], lw=1.8)
                 a.scatter(x, yb, s=[20 + 25 * i for i in range(len(x))], color=colour[name], zorder=3,
-                          label=(f"{family(name)} (final head)" if family(name) else name) if c == 0 else None)
+                          label=shown(name) if c == 0 else None)
                 a.scatter(x, yr, s=[20 + 25 * i for i in range(len(x))], facecolors="none", edgecolors=colour[name],
-                          zorder=3)
+                          zorder=3, marker="v" if np.all(yr <= 0.0116) else "o")
             for name, p in res["points"].items():
                 if c in p["cells"]:
-                    a.plot(p["cells"][c]["seconds"], p["cells"][c]["bound"], "D", color=colour[name], ms=7, mec="k",
-                           label=name if c == 0 else None)
+                    y, m = clip(p["cells"][c]["bound"], 0.01)
+                    a.plot(p["cells"][c]["seconds"], y, m or "D", color=colour[name], ms=7, mec="k",
+                           label=shown(name) if c == 0 else None)
             ref_cell = res["reference"]["cells"].get(c, res["reference"]["cells"].get(str(c)))
             if ref_cell:                                              # the reference's own cost in this cell
                 a.axvline(ref_cell["seconds"], color="k", ls="--", lw=1.2)
-            a.set(xscale="log", yscale="log", ylim=(0.01, 300))
+            a.set(xscale="log", yscale="log", ylim=(0.01, 3e4))
             for ax in (a.xaxis, a.yaxis):
                 ax.set_major_formatter(plain)
                 ax.set_minor_formatter(NullFormatter())
@@ -401,7 +460,7 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 a.set_ylabel(f"{epoch_names[c // 5]} epochs\n" + r"$|\Delta b|/\sigma_b$", fontsize=14)
             if c // 5 == 2:
                 a.set_xlabel("A100-seconds a star", fontsize=13)
-        fig.legend(loc="upper center", ncol=6, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.04))
+        fig.legend(loc="upper center", ncol=4, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.07))
         fig.tight_layout()
         fig.savefig(support.FIGURES / f"bp02_route_cells{suffix}.pdf", bbox_inches="tight")
         plt.close(fig)
@@ -417,6 +476,293 @@ def draft():
     if real["cells"]:                                                 # the reference's measured cost, where fetched
         res["reference"] = real
     figures(res, weights, "_no_lsp", draft=True)
+    return res
+
+
+ARMS_89 = {"IsOne": "production:is1024", "IsFour": "production:is4096", "IsSixteen": "production:is16384",
+           "FlowFour": "production:flow4096", "FlowSixteen": "production:flow16384",
+           "SoneFour": "production:tmpd4096", "SoneSixteen": "production:tmpd16384", "Temper": "production:temper1024",
+           "ControlOne": "control:is1024", "ControlFour": "control:is4096", "ControlSixteen": "control:is16384"}
+K_HAT_FLAG = 0.7
+
+
+def arms_reading(scores: dict, run: str = "production-arms-v0") -> dict:
+    """Study 89 against the references (A54): each arm's T1-weighted spread, failing share and cost; k̂'s catch (the
+    failures above ``K_HAT_FLAG``, the failing share below it); production's failures against the control's, star by
+    star; S1's and T's evidence against NPE-IS's (numbers pra; figure bp03)."""
+    import study_support as support
+    out = {}
+    stars = {}
+    for tag, spec in ARMS_89.items():
+        s = scores.get(f"{run}/{spec}")
+        if s is None:
+            continue
+        w = s["weighted"]["none"]
+        out |= {f"pra{tag}Spread": f"{w['spread']:.2f}", f"pra{tag}Fail": f"{100 * w['fail']:.0f}",
+                f"pra{tag}Seconds": f"{w['seconds']:.1f}" if w["seconds"] < 100 else f"{w['seconds']:.0f}"}
+        st = {x["star"]: x for x in s["stars"]}
+        stars[tag] = st
+        k = np.array([x["k_hat"] for x in st.values()])
+        f = np.array([x["fail"] for x in st.values()])
+        if np.isfinite(k).any() and f.any():
+            out[f"pra{tag}Caught"] = f"{100 * np.mean(k[f] >= K_HAT_FLAG):.0f}"
+            out[f"pra{tag}Silent"] = str(int(np.sum(f & (k < K_HAT_FLAG))))
+            out[f"pra{tag}BelowFail"] = f"{100 * np.mean(f[k < K_HAT_FLAG]):.0f}"
+        out[f"pra{tag}Failing"] = str(int(f.sum()))
+    if "IsSixteen" in stars and "ControlSixteen" in stars:
+        p, c = stars["IsSixteen"], stars["ControlSixteen"]
+        out["praBothFail"] = str(sum(p[i]["fail"] and c[i]["fail"] for i in p))
+        out["praProdOnly"] = str(sum(p[i]["fail"] and not c[i]["fail"] for i in p))
+        out["praControlOnly"] = str(sum(c[i]["fail"] and not p[i]["fail"] for i in p))
+        out["praStars"] = str(len(p))
+    gap, ess = {"tmpd16384": [], "temper1024": []}, []
+    for f in sorted((support.DATA / "runs" / run / "production").glob("star_[0-9][0-9][0-9].npz")):
+        with np.load(f) as z:
+            arms = json.loads(str(z["meta"]))["arms"]
+        for a in gap:
+            if a in arms and "is16384" in arms:
+                gap[a].append(arms[a]["log_z"] - arms["is16384"]["log_z"])
+        if "tmpd4096" in arms:
+            ess.append(arms["tmpd4096"]["ess"])
+    if gap["tmpd16384"]:
+        out["praSoneLogZGap"] = f"{np.nanmedian(gap['tmpd16384']):.1f}"
+        out["praTemperLogZGap"] = f"{np.nanmedian(gap['temper1024']):.1f}"
+        out["praSoneEss"] = f"{np.nanmedian(ess):.0f}"
+    return out
+
+
+OFFSET_BINS = ((0.01, 0.11, "Near"), (0.11, 0.21, "Mid"), (0.21, 0.4, "Far"))
+
+
+def by_offset(run: str = "production-arms-v0", arms=("tmpd16384", "flow16384", "is16384")) -> dict:
+    """Each arm's median |δ| against the references, δ taken relative to the density at the pilot (the truth: S1's
+    guide), by the density's distance from it (x in dex, d scaled to x by 0.1/0.04): S1 is guided to one density, the
+    scoring asks for 27 up to 0.3 dex away (numbers praOffset…)."""
+    import study_support as support
+    runs = support.DATA / "runs"
+    refs = load_references(runs)
+    with np.load(runs / "gold-v2" / "reference" / "star_000.npz") as z:
+        off = np.array(json.loads(str(z["meta"]))["offsets"], float)
+    dist = np.hypot(off[:, 0], off[:, 1] / 0.04 * 0.1)
+    tag = {"tmpd16384": "Sone", "flow16384": "Flow", "is16384": "Is"}
+    out = {}
+    for arm in arms:
+        a = load_arm(runs / run / "production", arm)
+        d = np.array([v["terms"] - refs[k]["terms"] for k, v in a.items() if k in refs and np.all(np.isfinite(v["terms"]))])
+        d = d - d[:, [int(np.argmin(dist))]]
+        e_p, e_f = [], []
+        for f in sorted((runs / run / "production").glob("star_[0-9][0-9][0-9].npz")):
+            with np.load(f) as z:
+                e = np.asarray(z[f"{arm}/ess_population"], float)
+            e_p.append(e[int(np.argmin(dist))])
+            e_f.append(np.median(e[dist > 0.2]))
+        out[f"praEss{tag[arm]}Sixteen"] = f"{np.median(e_p):.0f}"         # effective draws under the pilot's density
+        out[f"praEssFar{tag[arm]}Sixteen"] = f"{np.median(e_f):.0f}"      # and under the far ones
+        for lo, hi, name in OFFSET_BINS:
+            s = (dist >= lo) & (dist < hi)
+            out[f"praOffset{tag[arm]}{name}"] = f"{np.median(np.abs(d[:, s])):.2f}"
+    return out
+
+
+def arms_figure(scores: dict, run: str = "production-arms-v0"):
+    """bp03: the share of stars failing (|pull| > 4 on some density) by cell, the control (study 59's head, the
+    references' likelihood) against production (study 62's head, the LSP in), NPE-IS and the unguided flow at 16 384."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    lines = (("Control: network without the LSP, kernels + IS", "tab:gray", "control:is16384"),
+             ("Network draws as kernels + IS", "tab:purple", "production:is16384"),
+             ("Network draws with their exact density + IS", "tab:cyan", "production:flow16384"))
+    snr = ["<0.1", "0.1–0.3", "0.3–1", "1–3", "≥3"]
+    big = {"font.size": 15, "axes.titlesize": 17, "axes.labelsize": 16, "xtick.labelsize": 13, "ytick.labelsize": 14,
+           "legend.fontsize": 14}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), sharey=True)
+        for e, (ax, name) in enumerate(zip(axes, ("sparse epochs", "typical epochs", "rich epochs"), strict=True)):
+            for label, colour, spec in lines:
+                cells = {c["cell"]: c for c in scores[f"{run}/{spec}"]["cells"]}
+                y = [100 * cells[5 * e + k]["fail"] if 5 * e + k in cells else np.nan for k in range(5)]
+                ax.plot(range(5), y, marker="o", ms=8, lw=2.5, color=colour, label=label)
+            ax.set(title=name, xticks=range(5), ylim=(-3, 103), xlabel="S/N")
+            ax.set_xticklabels(snr)
+        axes[0].set_ylabel("stars failing [%]")
+        axes[0].legend(loc="upper left", frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bp03_production_arms.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+
+FINAL_HEAD = "production-arms-v0/production"     # study 89: the final head's NPE-IS, the 4M-step curve's stand-in
+
+
+def real_scores(runs: Path, refs: dict) -> dict:
+    """``scores_of``'s input from the fetched runs: every curve and point of ``CURVES`` and ``POINTS`` whose stage is
+    on disk, each star's delta against its reference (the arm's se and the reference's runs' se), the stars' (ℓ, τ)
+    (study 70's ``gold_properties``), the 27 densities' offsets (the references'). NPE-IS at the last checkpoint is study
+    89's final head while study 90 has not run, and S1's too (its 4 096 and 16 384 draws); a star whose terms are not
+    all finite is left out of that route."""
+    s70 = _s70()
+    keys = sorted(k for k in refs if not k[0])
+    props_list, _ = s70.gold_properties([{"star": i} for _, i in keys])
+    props = {k: p for k, p in zip(keys, props_list, strict=True)}
+    with np.load(runs / "gold-v2" / "reference" / "star_000.npz") as z:
+        offsets = np.array(json.loads(str(z["meta"]))["offsets"], float)
+
+    def stars_of(path: str, arm: str) -> list:
+        folder = runs / path
+        if not folder.exists():
+            return []
+        out = []
+        for key, a in load_arm(folder, arm).items():
+            if key not in refs or not np.all(np.isfinite(a["terms"])):
+                continue
+            r = refs[key]
+            out.append({"key": key, "delta": a["terms"] - r["terms"], "se": a["se"], "se_gold": r["se"],
+                        "cell": r["cell"], "seconds": a["seconds"]})
+        return out
+    curves = {}
+    last = f"{CHECKPOINTS[-1] / 1e6:g}M steps"
+    for name, _, knobs in CURVES:
+        if name == f"S1, {last}" and not any((runs / path).exists() for _, path, _ in knobs):
+            knobs = [(f"{k}", FINAL_HEAD, f"tmpd{k}") for k in (4096, 16384)]      # study 89's final head
+        if name == f"NPE-IS, {last}" and not any((runs / path).exists() for _, path, _ in knobs):
+            knobs = [(f"{k}", FINAL_HEAD, f"is{k}") for k in (1024, 4096, 16384)]     # study 89's final head
+        got = []
+        for label, path, arm in knobs:
+            st = stars_of(path, arm)
+            if len(st) >= 2:
+                got.append((label, st, arm != "lsp" and not path.startswith("route-curves-v0/grid")))
+        if got:
+            curves[name] = got
+    points = {}
+    for name, _, path, arm in POINTS:
+        st = stars_of(path, arm)
+        if len(st) >= 2:
+            points[name] = (st, True)
+    return {"offsets": offsets, "props": props, "curves": curves, "points": points}
+
+
+def route_bias(stars: list, raw: dict, weights, f_bar, random: bool, keys=None) -> dict:
+    """Study 70's ``score`` on a route's stars (or those in ``keys``): the worst exponent's measured systematic bias and
+    its 2-standard-error bound, in units of the budget's tolerance at 10⁶ stars."""
+    st = [s for s in stars if keys is None or s["key"] in keys]
+    cells = np.array([s["cell"] for s in st])
+    present = sorted(set(cells.tolist()))
+    remap = np.array([present.index(c) for c in cells])
+    d = [s["delta"] + (0.5 * s["se"] ** 2 if random else 0.0) for s in st]
+    r = _s70().score(d, [s["se"] for s in st], [s["se_gold"] for s in st], raw["offsets"], remap,
+                     [raw["props"][s["key"]] for s in st], np.array([weights[c] for c in present]), f_bar, random)
+    return {"measured": r["worst_measured"], "bound": r["worst_bound"], "n": len(st)}
+
+
+def reference_floor(runs: Path, refs: dict, raw: dict, weights, f_bar) -> dict:
+    """The gold sample's resolution: one reference run scored against the other (no bias expected), every star."""
+    stars = []
+    for key in sorted(k for k in refs if not k[0]):
+        for name, stage, _ in REFERENCES:
+            f = runs / name / stage / f"star_{key[1]:03d}.npz"
+            if f.exists():
+                with np.load(f) as z:
+                    tr = np.asarray(z["terms_runs"], float)
+                break
+        stars.append({"key": key, "delta": tr[0] - tr[1], "se": np.zeros(tr.shape[1]), "se_gold": np.zeros(tr.shape[1]),
+                      "cell": refs[key]["cell"]})
+    return route_bias(stars, raw, weights, f_bar, False)
+
+
+def pareto_numbers(runs: Path, refs: dict, raw: dict, weights, f_bar) -> dict:
+    """Numbers pto (A54): each route's measured bias and bound on all its stars and on study 91's 15, the references'
+    floor."""
+    sub = {s["key"] for s in raw["curves"]["grid"][0][1]} if "grid" in raw["curves"] else None
+    def knob(curve, label):
+        return next(((lab, st) for lab, st, _ in raw["curves"].get(curve, []) if lab == label), None)
+    last = f"{CHECKPOINTS[-1] / 1e6:g}M steps"
+    rows = {"IsSixteen": (knob(f"NPE-IS, {last}", "16384"), True),
+            "Flow": ((None, raw["points"][FLOW][0]) if FLOW in raw["points"] else None, True),
+            "Sone": (knob(f"S1, {last}", "16384"), True),
+            "Temper": ((None, raw["points"][TEMPER][0]) if TEMPER in raw["points"] else None, True),
+            "Control": ((None, raw["points"]["control (no LSP head)"][0]) if "control (no LSP head)" in raw["points"]
+                        else None, True)}
+    words = {"100": "OneHundred", "250": "TwoHundredFifty", "500": "FiveHundred", "1000": "OneThousand",
+             "2000": "TwoThousand", "5000": "FiveThousand", "20000": "TwentyThousand"}   # LaTeX names take no digits
+    for label, st, _ in raw["curves"].get("grid", []):
+        rows[f"Grid{words[label.split()[0]]}"] = ((None, st), False)
+    for label, st, _ in raw["curves"].get("nested sampling", []):
+        rows[f"Ns{words[label.split()[0]]}"] = ((None, st), True)
+    out = {}
+    for tag, (entry, rnd) in rows.items():
+        if entry is None:
+            continue
+        st = entry[1]
+        a = route_bias(st, raw, weights, f_bar, rnd)
+        out |= {f"pto{tag}Measured": f"{a['measured']:,.0f}".replace(",", "\\,"),
+                f"pto{tag}Bound": f"{a['bound']:,.0f}".replace(",", "\\,"), f"pto{tag}Stars": str(a["n"])}
+        if sub is not None:
+            b = route_bias(st, raw, weights, f_bar, rnd, sub)
+            out |= {f"pto{tag}MeasuredFifteen": f"{b['measured']:,.0f}".replace(",", "\\,"),
+                    f"pto{tag}BoundFifteen": f"{b['bound']:,.0f}".replace(",", "\\,")}
+    from gaia_asteroseismology.validation.population_budget import LAMBDA
+    ci = np.linalg.inv(f_bar)                                          # the scale's conversion (A54)
+    for k, w in (("b1", "BOne"), ("c1", "COne"), ("b2", "BTwo"), ("c2", "CTwo")):
+        one = float(np.sqrt(ci[LAMBDA.index(k), LAMBDA.index(k)]))
+        out |= {f"ptoSigmaOneStar{w}": f"{one:.2g}", f"ptoSigmaMillion{w}": f"{one / 1e3:.1e}".replace("e-0", r"\times10^{-") + "}",
+                f"ptoSigmaTOne{w}": f"{one / np.sqrt(T1_STARS):.1e}".replace("e-0", r"\times10^{-") + "}"}
+        target = SCIENCE_BIAS[k]                                          # the science's budget, in V and in stars
+        out |= {f"ptoScience{w}": f"{target:g}", f"ptoScienceV{w}": f"{target / (one / 1e3):.0f}",
+                f"ptoVerifyStars{w}": f"{(one / (target / 2)) ** 2:,.0f}".replace(",", r"\,")}
+    out["ptoTOneStars"] = f"{T1_STARS:.1e}".replace("e+0", r"\times10^{") + "}"
+    out["ptoTOneScale"] = f"{np.sqrt(T1_STARS / 1e6):.2f}"
+    if "grid" in raw["curves"]:                                       # the grid's caps against each other
+        g = {lab: {s["key"]: s for s in st} for lab, st, _ in raw["curves"]["grid"]}
+        a, b = g.get("5000 cells", {}), g.get("20000 cells", {})
+        diff = [{**b[k], "delta": b[k]["delta"] - a[k]["delta"]} for k in a if k in b]
+        if diff:
+            r = route_bias(diff, raw, weights, f_bar, False)
+            out |= {"ptoGridCapsMeasured": f"{r['measured']:.0f}", "ptoGridCapsBound": f"{r['bound']:.0f}"}
+        if diff:                                                       # the grid's self-consistency against the
+            rms = lambda d: float(np.sqrt(np.mean((d - d.mean()) ** 2)))   # reference's: per-star spreads  # noqa: E731
+            out["ptoGridSelfSpread"] = f"{np.median([rms(s['delta']) for s in diff]):.2f}"
+            ref_self = []
+            for key in a:
+                for name, stage, _ in REFERENCES:
+                    f = runs / name / stage / f"star_{key[1]:03d}.npz"
+                    if f.exists():
+                        with np.load(f) as z:
+                            tr = np.asarray(z["terms_runs"], float)
+                        ref_self.append(rms(tr[0] - tr[1]) / 2.0)              # a two-run mean's error: one run's / √2
+                        break
+            out["ptoRefSelfSpread"] = f"{np.median(ref_self):.2f}"
+        for lab, w in (("1000 cells", "OneThousand"), ("5000 cells", "FiveThousand"), ("20000 cells", "TwentyThousand")):
+            if lab in g:
+                out[f"ptoGrid{w}Spread"] = f"{np.median([np.sqrt(np.mean((s['delta'] - s['delta'].mean()) ** 2)) for s in g[lab].values()]):.2f}"
+    st = knob(f"NPE-IS, {last}", "16384")                              # calibrating a fast method: what it takes
+    if st is not None:
+        a = route_bias(st[1], raw, weights, f_bar, True)
+        se = (a["bound"] - a["measured"]) / 2
+        target = min(SCIENCE_BIAS[k] / (np.sqrt(ci[LAMBDA.index(k), LAMBDA.index(k)]) / 1e3) for k in SCIENCE_BIAS)
+        sim_stars = max(float(out["ptoVerifyStarsCOne"].replace("\\,", "")), 1.0)   # the c₁ bound's (the larger)
+        out |= {"ptoCalibSe": f"{se:.0f}", "ptoCalibRefs": f"{a['n'] * (se / target) ** 2:,.0f}".replace(",", r"\,"),
+                "ptoCalibHours": f"{sim_stars * 10 / 3600:.0f}"}
+    floor = reference_floor(runs, refs, raw, weights, f_bar)
+    out |= {"ptoFloorMeasured": f"{floor['measured']:.0f}", "ptoFloorBound": f"{floor['bound']:.0f}",
+            "ptoFloorHalf": f"{floor['bound'] / 2:.0f}"}
+    return out
+
+
+def pareto(runs: Path | None = None) -> dict:
+    """bp01 and bp02 on the fetched runs (no LSP), the references' measured cost as the vertical line."""
+    import study_support as support
+    runs = runs or support.DATA / "runs"
+    refs = load_references(runs)
+    weights = cell_weights()
+    f_bar = np.load(support.DATA / "population_budget" / "stars.npz")["F"].mean(axis=0)
+    raw = real_scores(runs, refs) | {"reference": reference_cost(refs, weights)}
+    res = scores_of(raw, f_bar, weights)
+    res["floor"] = reference_floor(runs, refs, raw, weights, f_bar)["bound"] / 2       # what two runs can resolve
+    from gaia_asteroseismology.validation.population_budget import LAMBDA
+    ci = np.linalg.inv(f_bar)
+    res["science"] = min(v / (np.sqrt(ci[LAMBDA.index(k), LAMBDA.index(k)]) / 1e3) for k, v in SCIENCE_BIAS.items())
+    figures(res, weights, "_no_lsp")
+    support.replace_numbers("pto", pareto_numbers(runs, refs, raw, weights, f_bar))
     return res
 
 
@@ -441,5 +787,298 @@ def main(specs):
 
 if __name__ == "__main__" and "--draft" in sys.argv[1:]:
     draft()
+if __name__ == "__main__" and "--pareto" in sys.argv[1:]:
+    import study_support as support
+    r = pareto()
+    for name, knobs in r["curves"].items():
+        for label, v in knobs:
+            print(f"{name:22s} {label:10s} random {v['all']['random']:8.3g} bound {v['all']['bound']:8.3g} "
+                  f"{v['all']['seconds']:8.1f} s")
+    for name, v in r["points"].items():
+        print(f"{name:22s} {'':10s} random {v['all']['random']:8.3g} bound {v['all']['bound']:8.3g} "
+              f"{v['all']['seconds']:8.1f} s")
+if __name__ == "__main__" and "--arms-89" in sys.argv[1:]:
+    import study_support as support
+    s = json.loads((support.DATA / "gold_v3_scores.json").read_text())
+    arms_figure(s)
+    support.replace_numbers("pra", arms_reading(s) | by_offset())
 if __name__ == "__main__" and "--score" in sys.argv[1:]:
     main([a for a in sys.argv[sys.argv.index("--score") + 1:] if not a.startswith("--")])
+
+
+# ---- where each method draws: the draws against the likelihood and the population (bp04, A54) -----------------------
+DRAW_STARS = (0, 32, 80)    # study 91's stars: faint (all pass); S/N 3.1 and rich epochs (production fails, control passes)
+DRAW_METHODS = (("kernels", "Network draws as kernels", "tab:purple"),
+                ("flow", "Network draws, exact density", "tab:cyan"),
+                ("guided", "Network guided to the population", "tab:blue"),
+                ("hybrid", "Grid placed by a network (1 000 cells)", "k"))
+
+
+def method_draws(index: int, k: int = 2048, steps: int = 128, grid_cells: int = 20000, hybrid_cells: int = 1000) -> dict:
+    """One of study 91's gold stars on the laptop: the likelihood without the LSP from study 91's adaptive grid of
+    ``grid_cells`` cells over (x, u) (the picture: the likelihood integrated over q and s in each cell), the population
+    density at the truth, and ``k`` draws of each method's proposal with their importance weights under that density
+    (the one model's likelihood, the LSP in): the network's draws as kernels, its draws with their exact density, guided
+    to the population (``steps`` integration steps), and the network-placed grid (study 91's grid of ``hybrid_cells``
+    cells, placed by study 59's network's seeds: the hybrid's proposal shape)."""
+    from types import SimpleNamespace
+
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    import study_support as support
+
+    from gaia_asteroseismology.amortized import guided_flow as gf
+    from gaia_asteroseismology.amortized import importance_terms as it
+    from gaia_asteroseismology.amortized.checkpoints import load_portable
+    from gaia_asteroseismology.amortized.stream import pack
+    from gaia_asteroseismology.star_inference.grid_evaluator import CellEvaluator, GridPriors
+    from gaia_asteroseismology.star_inference.lsp_marginal import LSPPrior
+    from gaia_asteroseismology.star_inference.star_stage import U_RANGE
+    from gaia_asteroseismology.tasks.grid_refinement import (
+        X_RANGE,
+        population_densities,
+        population_gaussian,
+        select_stratified,
+    )
+    from gaia_asteroseismology.tasks.production_arms import HEAD_NAMES, g_rows, z_of_draws
+    snr, theta, star, _, token = select_stratified(index, list(SNR_EDGES), V2_COUNTS, 6000, 55, list(EPOCH_EDGES),
+                                                   False)
+    model, _ = load_portable(support.DATA / "runs" / "template-head-lsp-gband-v0" / "train" / "model_00.eqx")
+    batch = pack([g_rows(token)])
+    enc = model.encoder.encode(batch)[0]
+    priors = GridPriors()
+    ev = CellEvaluator(star, priors, lsp_model=True)
+    box = it.Box.of(X_RANGE, U_RANGE, priors.q_range, LSPPrior().box())
+    dens = population_densities(theta, [0.0], [0.0])[0][2]
+    mean, cov = population_gaussian(theta)
+    rng = np.random.default_rng(index)
+    d = model.sample(batch, jax.random.PRNGKey(index), 512, steps=32, method="heun")
+    z_head = z_of_draws({n: np.asarray(d[n])[0] for n in HEAD_NAMES})
+    def grid_of(cells):                       # study 91's files are numbered by task: the one holding this star
+        folder = support.DATA / "runs" / "route-curves-v0" / f"grid-{cells}"
+        path = next(f for f in sorted(folder.glob("star_[0-9][0-9][0-9].npz"))
+                    if json.loads(str(np.load(f)["meta"])).get("star") == index)
+        with np.load(path) as f:
+            return SimpleNamespace(**{a: np.asarray(f[f"grid/{a}"]) for a in ("x_lo", "x_hi", "u_lo", "u_hi",
+                                                                              "log_mass")})
+    picture, small = grid_of(grid_cells), grid_of(hybrid_cells)
+    out = {"snr": snr, "pilot": mean, "cells": {a: getattr(picture, a) for a in ("x_lo", "x_hi", "u_lo", "u_hi",
+                                                                                   "log_mass")}}
+    draws = {"kernels": (lambda: (lambda q: (q.sample(k, rng), None))(it.head_proposal(z_head, box))),
+             "hybrid": (lambda: (lambda q: (q.sample(k, rng), None))(it.hybrid_proposal(small, z_head, box)))}
+    for name, form in (("flow", "none"), ("guided", "tmpd")):
+        g = gf.guidance(form, model.space, model.head.sde, mean, cov)
+        ph, lq = gf.sample_with_density(model.head, enc, g, jax.random.PRNGKey(index + 1), k, steps)
+        z, lqz = gf.to_z(model.space, np.asarray(ph), np.asarray(lq), lsp=True)
+        draws[name] = (lambda z=z, lqz=lqz: (z, lqz))
+    for name, make in draws.items():
+        z, lqz = make()
+        if lqz is None:                                       # a mixture proposal: its density from the mixture
+            q = it.head_proposal(z_head, box) if name == "kernels" else it.hybrid_proposal(small, z_head, box)
+            lqz = q.log_density(z)
+        r = it.estimate_from_draws(ev, z, lqz, box, [dens], keep=True)
+        lw = r.draws["log_l"] + r.draws["log_pi"] - lqz + dens(z[:, 0], z[:, 1])
+        out[name] = {"z": z[:, :2], "log_w": lw, "ess": float(r.ess_population[0])}
+        print(f"star {index} {name}: ESS under the population {r.ess_population[0]:.1f} of {k}", flush=True)
+    return out
+
+
+def smooth(x, w, grid, width: float) -> np.ndarray:
+    """A Gaussian kernel density of points ``x`` (weights ``w``, or equal) on ``grid``, kernel width ``width``."""
+    x = np.asarray(x, float)
+    w = np.ones_like(x) if w is None else np.asarray(w, float)
+    ok = np.isfinite(x) & np.isfinite(w)
+    out = np.zeros_like(grid)
+    for k in range(0, int(ok.sum()), 4096):                          # in chunks: (grid × points) in memory
+        xi, wi = x[ok][k:k + 4096], w[ok][k:k + 4096]
+        out += np.exp(-0.5 * ((grid[:, None] - xi[None, :]) / width) ** 2) @ wi
+    return out
+
+
+def cell_density(cells: dict, x, u) -> np.ndarray:
+    """The likelihood's density at points (x, u) from a grid's cells: each point takes its cell's mass over the cell's
+    area (a column cell's mass spread over its whole span of u), 0 outside every cell; relative to the densest."""
+    x, u = np.asarray(x, float), np.asarray(u, float)
+    area = (cells["x_hi"] - cells["x_lo"]) * (cells["u_hi"] - cells["u_lo"])
+    log_d = cells["log_mass"] - np.log(area)
+    out = np.full(x.shape, -np.inf)
+    for k in range(0, len(x), 400):                                  # (points × cells) in memory, in chunks
+        xs, us = x[k:k + 400, None], u[k:k + 400, None]
+        inside = ((xs >= cells["x_lo"]) & (xs < cells["x_hi"]) & (us >= cells["u_lo"]) & (us < cells["u_hi"]))
+        out[k:k + 400] = np.max(np.where(inside, log_d[None, :], -np.inf), axis=1)
+    return np.exp(out - np.max(out[np.isfinite(out)])) if np.isfinite(out).any() else np.zeros_like(x)
+
+
+def mass_levels(img, masses) -> list:
+    """The density values whose upper level sets hold each fraction of ``masses`` of the image's total (90 %, 50 %:
+    increasing levels, as contour wants them)."""
+    v = np.sort(img.ravel())[::-1]
+    c = np.cumsum(v) / max(v.sum(), 1e-300)
+    return sorted(float(v[min(np.searchsorted(c, f), len(v) - 1)]) for f in masses)
+
+
+def draws_figure(stars=DRAW_STARS, refresh: bool = False):
+    """bp04: for each star, the likelihood (grey, integrated over everything but x), the population density (green) and
+    each method's draws along x = log₁₀ ν_c, over the whole range and zoomed where the population puts its weight; then
+    the zoom in (x, log₁₀ Δν): the target (likelihood times population) and each method's draws as smoothed densities,
+    their regions holding 50 % and 90 % of the mass."""
+    import pickle
+
+    import matplotlib.pyplot as plt
+    import study_support as support
+    from matplotlib.patches import Patch
+    from scipy.ndimage import gaussian_filter
+
+    from gaia_asteroseismology.tasks.grid_refinement import WIDTH_D, WIDTH_X
+    cache = support.DATA / "gold_v3_draws.pkl"
+    got = pickle.loads(cache.read_bytes()) if cache.exists() and not refresh else {}
+    for i in stars:
+        if i not in got:
+            got[i] = method_draws(i)
+            cache.write_bytes(pickle.dumps(got))
+    big = {"font.size": 14, "axes.titlesize": 15, "axes.labelsize": 15, "xtick.labelsize": 12, "ytick.labelsize": 12,
+           "legend.fontsize": 12}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(len(stars), 3, figsize=(17, 4.6 * len(stars)), squeeze=False,
+                                 gridspec_kw={"width_ratios": [1.2, 1, 1]})
+        for row, i in zip(axes, stars, strict=True):
+            g = got[i]
+            c = g["cells"]
+            xc, uc = 0.5 * (c["x_lo"] + c["x_hi"]), 0.5 * (c["u_lo"] + c["u_hi"])
+            m = np.exp(c["log_mass"] - c["log_mass"].max())
+            px, pd = g["pilot"]
+            pop = np.exp(-0.5 * ((xc - px) / WIDTH_X) ** 2 - 0.5 * ((xc - uc - pd) / WIDTH_D) ** 2)
+            for a, (lo, hi), target in ((row[0], (xc.min(), xc.max()), m), (row[1], (px - 0.15, px + 0.15), m * pop)):
+                xs_s = np.linspace(lo, hi, 600)
+                width = (hi - lo) / (80 if a is row[0] else 40)         # the smoothing kernel's width
+                if a is row[0]:                                        # x's marginal: each cell's mass at its x
+                    h = smooth(xc, target, xs_s, width)
+                else:                                                  # × population: by points, not cell centres
+                    ds = np.linspace(pd - 3 * WIDTH_D, pd + 3 * WIDTH_D, 41)
+                    gx, gd = np.meshgrid(xs_s, ds, indexing="ij")      # (a column cell's centre is far in Δν)
+                    dens = cell_density(c, gx.ravel(), (gx - gd).ravel()).reshape(gx.shape)
+                    h = np.sum(dens * np.exp(-0.5 * ((gx - px) / WIDTH_X) ** 2 - 0.5 * ((gd - pd) / WIDTH_D) ** 2),
+                               axis=1)
+                a.fill_between(xs_s, h / max(h.max(), 1e-300), color="0.75",
+                               label=("likelihood (left), likelihood $\\times$ population (middle)"
+                                      if a is row[0] and i == stars[0] else None))
+                xs = np.linspace(lo, hi, 600)
+                a.plot(xs, np.exp(-0.5 * ((xs - px) / WIDTH_X) ** 2), color="tab:green", lw=2,
+                       label="population density" if a is row[0] and i == stars[0] else None)
+                for key, label, colour in DRAW_METHODS:
+                    if a is row[1] and key not in ("flow", "guided"):    # the zoom: guided, and one unguided
+                        continue
+                    hh = smooth(g[key]["z"][:, 0], None, xs_s, width)
+                    if hh.max() > 0:
+                        a.plot(xs_s, hh / hh.max(), color=colour, lw=2.2,
+                               label=label if (a is row[0] and i == stars[0]) else None)
+                a.set(xlim=(lo, hi), ylim=(0, 1.08), xlabel=r"$x=\log_{10}\nu_c$ [d$^{-1}$]")
+            row[0].set_ylabel(f"star {i}, S/N {g['snr']:.2f}\nrelative density")
+            row[0].set_title("whole range" if i == stars[0] else "")
+            row[1].set_title("zoom: where the population weighs" if i == stars[0] else "")
+
+            a = row[2]                    # (x, log Δν), zoomed on the target: smoothed densities, 50 % and 90 % regions
+            def target_image(hx, hd, cx0, cd0, c=c, px=px, pd=pd):    # density of the cell holding each pixel
+                ex, ed = np.linspace(cx0 - hx, cx0 + hx, 61), np.linspace(cd0 - hd, cd0 + hd, 61)
+                cx, cd = 0.5 * (ex[1:] + ex[:-1]), 0.5 * (ed[1:] + ed[:-1])
+                gx, gd = np.meshgrid(cx, cd, indexing="ij")
+                img = cell_density(c, gx.ravel(), (gx - gd).ravel()).reshape(gx.shape)
+                img *= np.exp(-0.5 * ((gx - px) / WIDTH_X) ** 2 - 0.5 * ((gd - pd) / WIDTH_D) ** 2)
+                return ex, ed, cx, cd, img
+            ex, ed, cx, cd, img = target_image(3 * WIDTH_X, 3 * WIDTH_D, px, pd)      # the population's window
+            w = img / max(img.sum(), 1e-300)
+            gx, gd = np.meshgrid(cx, cd, indexing="ij")
+            mx, md = float(np.sum(w * gx)), float(np.sum(w * gd))
+            hx = float(np.clip(4 * np.sqrt(np.sum(w * (gx - mx) ** 2)), 0.02, 3 * WIDTH_X))
+            hd = float(np.clip(4 * np.sqrt(np.sum(w * (gd - md) ** 2)), 0.02, 3 * WIDTH_D))
+            ex, ed, cx, cd, img = target_image(hx, hd, mx, md)          # zoomed onto the target
+            img = gaussian_filter(img, 1.0)
+            a.contourf(cx, cd, img.T, levels=mass_levels(img, (0.9, 0.5)) + [img.max() * 1.01],
+                       colors=["0.85", "0.6"])
+            for key, _, colour in DRAW_METHODS:
+                z = g[key]["z"]
+                h = gaussian_filter(np.histogram2d(z[:, 0], z[:, 0] - z[:, 1], [ex, ed])[0], 3.5)
+                inside = np.sum((np.abs(z[:, 0] - mx) < hx) & (np.abs(z[:, 0] - z[:, 1] - md) < hd))
+                if inside >= 30:                                       # fewer: rings around single draws
+                    a.contour(cx, cd, h.T, levels=mass_levels(h, (0.9, 0.5)), colors=colour, linewidths=[1.4, 2.4])
+            a.set(xlim=(ex[0], ex[-1]), ylim=(ed[0], ed[-1]), xlabel=r"$x=\log_{10}\nu_c$",
+                  ylabel=r"$\log_{10}\Delta\nu$")
+            if i == stars[0]:
+                a.set_title("zoom on the target in (x, log Δν)")
+        extra = [Patch(facecolor="0.6", label="target (right column): 50 % region"),
+                 Patch(facecolor="0.85", label="target (right column): 90 % region")]
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles=handles + extra, labels=labels + [h.get_label() for h in extra], loc="upper center", ncol=3,
+                   frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.06))
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bp04_method_draws.pdf", bbox_inches="tight")
+        plt.close(fig)
+    return got
+
+
+def draws_numbers(got: dict) -> dict:
+    """Numbers pdw (A54): each star's S/N and each method's effective draws under the population density."""
+    word = {0: "Faint", 32: "Bright", 80: "Rich"}
+    tag = {"kernels": "Kernels", "flow": "Flow", "guided": "Guided", "hybrid": "Hybrid"}
+    out = {}
+    for i, g in got.items():
+        if i in word:
+            out[f"pdw{word[i]}Snr"] = f"{g['snr']:.2f}"
+            out |= {f"pdw{word[i]}{tag[k]}": f"{g[k]['ess']:.0f}" for k in tag}
+    return out
+
+
+if __name__ == "__main__" and "--draws" in sys.argv[1:]:
+    import study_support as support
+    support.replace_numbers("pdw", draws_numbers(draws_figure(refresh="--refresh" in sys.argv[1:])))
+
+
+def error_figure():
+    """bp05, from first principles (A54): how one star's term error becomes an error in the law. Left: a star's term
+    against the population's centre, exact and as a method returns it (a constant offset and a tilt); middle: the sum over
+    N stars, its peak moved by the stars' mean tilt; right: the statistical error and the random part falling as 1/√N,
+    the systematic part flat. A toy: one parameter, Gaussian terms."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    from misspecification_figures import style
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 13}
+    b = np.linspace(-1.5, 1.5, 400)                      # the parameter, in units of one star's statistical error
+    with style(), plt.rc_context(big):
+        fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+        a = axes[0]
+        exact = -0.5 * b**2
+        a.plot(b, exact, color="k", lw=2.5, label="exact term")
+        a.plot(b, exact + 0.6 + 0.25 * b, color="tab:red", lw=2.5, ls="--", label="a method's term")
+        a.annotate("", (1.2, -0.72 + 0.6 + 0.3), (1.2, -0.72), arrowprops={"arrowstyle": "<->", "color": "0.4"})
+        a.text(1.15, -0.25, "error $\\delta$", color="0.3", ha="right")
+        a.set(title="one star", xlabel="exponent $b$ [one star's error]", ylabel="log term [nat]", ylim=(-2.0, 1.0))
+        a.legend(loc="lower center", frameon=False)
+        a = axes[1]
+        n = 10
+        a.plot(b, n * (-0.5 * b**2), color="k", lw=2.5, label=f"sum over {n} exact terms")
+        a.plot(b, n * (-0.5 * b**2 + 0.25 * b), color="tab:red", lw=2.5, ls="--", label="the method's sum")
+        a.axvline(0, color="k", lw=1)
+        a.axvline(0.25, color="tab:red", lw=1)
+        a.annotate("", (0.25, 2.2), (0.0, 2.2), arrowprops={"arrowstyle": "->", "color": "tab:red", "lw": 2})
+        a.text(0.3, 2.0, "$\\Delta b$: the mean tilt", color="tab:red", va="center")
+        a.set(title=f"the population fit ({n} stars)", xlabel="exponent $b$ [one star's error]",
+              ylabel="summed log term [nat]", ylim=(-19, 3.5))
+        a.legend(loc="lower center", frameon=False)
+        a = axes[2]
+        ns = np.logspace(0, 6, 50)
+        a.plot(ns, 1 / np.sqrt(ns), color="k", lw=2.5, label="statistical error")
+        a.plot(ns, 0.5 / np.sqrt(ns), color="tab:blue", lw=2.5, ls="--", label="random part (scatter of tilts)")
+        a.plot(ns, np.full_like(ns, 0.01), color="tab:red", lw=2.5, ls="--", label="systematic part (mean tilt)")
+        a.axvline(1e4, color="0.6", lw=1, ls=":")
+        a.text(1.2e4, 0.3, "where the\nsystematic part\nequals the\nstatistical error", fontsize=12, color="0.4")
+        a.set(xscale="log", yscale="log", title="error in $b$ against the number of stars", xlabel="stars $N$",
+              ylabel="error in $b$ [one star's error]", ylim=(5e-4, 2))
+        a.legend(loc="lower left", frameon=False, fontsize=12)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bp05_error_principles.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+
+if __name__ == "__main__" and "--error-figure" in sys.argv[1:]:
+    error_figure()
