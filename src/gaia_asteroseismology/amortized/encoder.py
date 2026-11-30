@@ -28,6 +28,25 @@ With "mixture" inputs the context also has, per band, a presence flag, log₁₀
 it, so the star's properties reach every layer; time is read from the rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
 at the input, lab notebook A27).
 
+**The periodogram's peaks** (``periodogram`` = k > 0; the student's suggestion, 2026-11-30, lab notebook A54): the
+comb of alias peaks the likelihood resolves and the network must otherwise infer from ~100 noisy rows is handed to it.
+Each star's generalized Lomb–Scargle periodogram (Zechmeister & Kürster 2009: weights w_k = 1/σ_k² on the G rows, a
+floating mean) on a fixed linear grid of ``PERIODOGRAM_N`` frequencies over ``PERIODOGRAM_RANGE`` (the LSP's periods to
+beyond T1's highest ν_max, a step near 0.6/T for DR4's baseline T),
+
+    p(f) = (SS·YC² + CC·YS² − 2 CS·YC·YS) / (YY (CC SS − CS²)) ∈ [0, 1],
+
+with YC = Σ w ỹ cos 2πfΔt, CC = Σ w cos² − (Σ w cos)², … (ỹ the weighted-centred values, Σ w = 1), and its k highest
+local maxima, by power, each refined between grid points by the parabola through its three, enter the context as 3k
+features: (log₁₀ f − c_f)/s_f, p and log(p/(1 − p))/4 (zeros for a
+missing peak). They also go **straight to the head**, appended to the encoder's output beside z (no MLP between:
+an MLP on a raw log f is smooth by construction, its spectral bias, while the head must place sharp mass on a peak):
+per peak, ``PEAK_RFF`` pairs (sin, cos)(2π ω_j log₁₀ f) at fixed ω_j log-uniform over ``PEAK_OMEGA`` cycles per dex
+(scales from 10⁻³ to 1 dex: a bright star's peak to the whole range), its p and its log-odds; so the summary the head
+reads grows by k (2·``PEAK_RFF`` + 2). Computed inside the network from the rows the likelihood sees, so training, the per-star stage and every
+method read the same features; no gradient flows through them, and ``encode`` computes them star by star
+(``lax.map``) so that memory holds one star's n × N table at a time.
+
 **Blocks** (L of them, pre-norm): h ← h + MHA(LN h, mask), h ← h + MLP(LN h), with H heads and an MLP of width
 r·D (GELU). Padded rows are masked as keys. **Summary**: z = W_s LN(h_0^{(L)}) ∈ ℝ^S, the star token's final state.
 **The skip** (``skip`` = K > 0, lab notebook A29): the output is [z, g(u_c)] ∈ ℝ^{S+K}, g a small MLP of the context
@@ -59,6 +78,8 @@ code                math        meaning
 ``frequencies``     f_j         the Fourier frequencies [d⁻¹]
 ``inputs``          —           how the rows' values enter: "raw" or "mixture"
 ``skip``            K           size of the context's skip into the output (0: none)
+``periodogram``     k           the periodogram's peaks in the context (0: none)
+``p``               p(f)        the generalized Lomb–Scargle power at f
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B8, "The star encoder"; how it was chosen: the lab notebook (notes/lab_notebook),
@@ -71,6 +92,7 @@ from dataclasses import asdict, dataclass
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from .input_mixture import BANDS, star_inputs
 from .stream import CONTEXT, VALUE_FEATURES
@@ -107,6 +129,7 @@ class EncoderConfig:
     inputs: str = "raw"             # "raw" or "mixture" (lab notebook A29)
     skip: int = 0                   # the context's skip into the output (0: none)
     population: bool = False        # conditioned on a population: its centre and widths in (x, log Δν) as context
+    periodogram: int = 0            # the k highest peaks of the star's periodogram as context (0: none)
 
     def __post_init__(self):
         if self.width % self.heads:
@@ -115,16 +138,18 @@ class EncoderConfig:
             raise ValueError(f"inputs must be one of {INPUTS}")
         if self.skip < 0:
             raise ValueError("skip must be ≥ 0")
+        if self.periodogram < 0:
+            raise ValueError("periodogram (the number of peaks) must be ≥ 0")
 
     @property
     def n_context(self) -> int:
         return (N_CONTEXT_FEATURES + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
-                + (N_POPULATION_FEATURES if self.population else 0))
+                + (N_POPULATION_FEATURES if self.population else 0) + 3 * self.periodogram)
 
     @property
     def output_size(self) -> int:
-        """What the head reads: the summary and the skip."""
-        return self.summary + self.skip
+        """What the head reads: the summary, the skip and the periodogram's peaks."""
+        return self.summary + self.skip + self.periodogram * (2 * PEAK_RFF + 2)
 
 
 N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features (both inputs)
@@ -133,6 +158,69 @@ N_BAND_FEATURES = 4            # per band, with mixture inputs: present, log10 s
 N_POPULATION_FEATURES = 4      # with a population: its centre (m_x, m_d) and log widths (log s_x, log s_d)
 POPULATION_CENTRES = (-1.65, -2.1, -1.3, -1.3)   # x, log Δν [log₁₀ d⁻¹]; log₁₀ s_x, log₁₀ s_d [dex]: the
 POPULATION_SCALES = (1.0, 1.0, 0.4, 0.4)         # training range's middle and half-span, so each feature is order one
+
+
+PERIODOGRAM_RANGE = (2.5e-4, 0.6)   # d⁻¹: periods to 4000 d (the LSP's 2000 d and beyond) up to past T1's highest ν_max
+PERIODOGRAM_N = 2048                # a step of 2.9 × 10⁻⁴ d⁻¹, near 0.6/T for DR4's ~2000 d baseline
+PEAK_CENTRE, PEAK_SCALE = -1.5, 1.0  # log₁₀ f [d⁻¹]: the grid's span as an order-one feature
+PEAK_RFF = 16                       # Fourier pairs of log₁₀ f per peak, straight to the head
+PEAK_OMEGA = (0.5, 500.0)           # their frequencies [cycles per dex]: scales from ~10⁻³ to ~1 dex
+PEAK_OMEGAS = tuple(float(w) for w in PEAK_OMEGA[0] * (PEAK_OMEGA[1] / PEAK_OMEGA[0])
+                    ** ((0.5 + np.arange(PEAK_RFF)) / PEAK_RFF))   # fixed, evenly in log
+
+
+def periodogram_power(dt, values, mask, frequencies=None):
+    """The generalized Lomb–Scargle power p(f) of a star's G rows on the grid (module docstring), (N,) float32; zeros
+    for a star with fewer than three G rows."""
+    f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N) if frequencies is None else frequencies
+    col = {k: values[:, i] for i, k in enumerate(VALUE_FEATURES)}
+    w = jnp.where(mask & (col["band_G"] > 0), 1.0 / jnp.maximum(col["sigma"], 1e-12) ** 2, 0.0).astype(jnp.float64)
+    total = jnp.sum(w)
+    w = w / jnp.maximum(total, 1e-300)
+    y = col["y"].astype(jnp.float64)
+    yc = y - jnp.sum(w * y)
+    phase = 2 * jnp.pi * jnp.asarray(dt, jnp.float64)[:, None] * jnp.asarray(f, jnp.float64)[None, :]
+    c, s = jnp.cos(phase).astype(F32), jnp.sin(phase).astype(F32)
+    c2, s2 = c * c - s * s, 2 * c * s                     # the double angle, without two more trig tables
+    w32, wy = w.astype(F32), (w * yc).astype(F32)
+    C, S = w32 @ c, w32 @ s
+    YC, YS = wy @ c, wy @ s
+    CC = 0.5 * (1 + w32 @ c2) - C ** 2
+    SS = 0.5 * (1 - w32 @ c2) - S ** 2
+    CS = 0.5 * (w32 @ s2) - C * S
+    YY = jnp.sum(w * yc ** 2).astype(F32)
+    p = (SS * YC ** 2 + CC * YS ** 2 - 2 * CS * YC * YS) / jnp.maximum(YY * (CC * SS - CS ** 2), 1e-30)
+    enough = jnp.sum(mask & (col["band_G"] > 0)) >= 3
+    return jnp.where(enough, jnp.clip(p, 0.0, 1.0), 0.0).astype(F32)
+
+
+def periodogram_features(dt, values, mask, k: int):
+    """The k highest local maxima of the star's periodogram as 3k order-one features (module docstring)."""
+    f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N)
+    p = periodogram_power(dt, values, mask, f)
+    left = jnp.concatenate([jnp.full(1, -1.0, F32), p[:-1]])
+    right = jnp.concatenate([p[1:], jnp.full(1, -1.0, F32)])
+    peak = (p > left) & (p >= right) & (p > 0)
+    score, idx = jax.lax.top_k(jnp.where(peak, p, -1.0), k)
+    found = score > 0
+    power = jnp.where(found, score, 0.0)
+    lo, hi = jnp.clip(idx - 1, 0, f.size - 1), jnp.clip(idx + 1, 0, f.size - 1)
+    curve = p[lo] - 2 * p[idx] + p[hi]                    # each peak refined by the parabola through its three points
+    shift = jnp.where(curve < 0, jnp.clip(0.5 * (p[lo] - p[hi]) / jnp.where(curve < 0, curve, -1.0), -0.5, 0.5), 0.0)
+    f_peak = f[idx] + shift * (f[1] - f[0])
+    logf = jnp.where(found, (jnp.log10(f_peak) - PEAK_CENTRE) / PEAK_SCALE, 0.0)
+    odds = jnp.where(found, jnp.log(jnp.clip(power, 1e-6, 1 - 1e-6) / jnp.clip(1 - power, 1e-6, 1.0)) / 4.0, 0.0)
+    return jax.lax.stop_gradient(jnp.stack([logf, power, odds], axis=1).reshape(-1).astype(F32))
+
+
+def peak_head_features(peaks, k: int):
+    """The peaks (``periodogram_features``' 3k) as the head reads them (module docstring), k (2·PEAK_RFF + 2)."""
+    q = peaks.reshape(k, 3)
+    logf = q[:, 0] * PEAK_SCALE + PEAK_CENTRE
+    present = (q[:, 1] > 0)[:, None]
+    phase = 2 * jnp.pi * logf[:, None] * jnp.asarray(PEAK_OMEGAS, F32)[None, :]
+    rff = jnp.where(present, jnp.concatenate([jnp.sin(phase), jnp.cos(phase)], axis=1), 0.0)
+    return jnp.concatenate([rff, q[:, 1:3]], axis=1).reshape(-1).astype(F32)
 
 
 def population_features(population):
@@ -245,11 +333,15 @@ class StarEncoder(eqx.Module):
         self.skip = (eqx.nn.MLP(config.n_context, config.skip, d, depth=1, activation=jax.nn.gelu, dtype=F32, key=k_k)
                      if config.skip else None)
 
-    def __call__(self, dt, values, mask, context):
+    def __call__(self, dt, values, mask, context, peaks=None):
         frequencies = jax.lax.stop_gradient(self.frequencies)
         u_c = context_features(context[:len(CONTEXT)])
         if self.config.population:                      # the population follows the star's context (posterior.py)
             u_c = jnp.concatenate([u_c, population_features(context[len(CONTEXT):len(CONTEXT) + 4])])
+        if self.config.periodogram:                     # the periodogram's peaks (``encode`` passes them in)
+            if peaks is None:
+                peaks = periodogram_features(dt, values, mask, self.config.periodogram)
+            u_c = jnp.concatenate([u_c, peaks])
         if self.config.inputs == "mixture":
             rows, bands = mixture_features(values, mask)
             u_c = jnp.concatenate([u_c, bands])
@@ -264,15 +356,24 @@ class StarEncoder(eqx.Module):
         for block in self.blocks:
             h = block(h, attend)
         out = self.readout(self.norm(h[0]))
-        return out if self.skip is None else jnp.concatenate([out, self.skip(u_c)])
+        if self.skip is not None:
+            out = jnp.concatenate([out, self.skip(u_c)])
+        if self.config.periodogram:                     # the peaks straight to the head (module docstring)
+            out = jnp.concatenate([out, peak_head_features(peaks, self.config.periodogram)])
+        return out
 
     def encode(self, batch: dict):
         """z for a batch of ``stream.pack`` (B, S + K), the skip's K included."""
         n = batch["dt"].shape[1]
         if n > self.config.max_rows:
             raise ValueError(f"batch padded to {n} rows; this encoder accepts at most {self.config.max_rows}")
-        return jax.vmap(self)(jnp.asarray(batch["dt"], jnp.float64), jnp.asarray(batch["values"]),
-                              jnp.asarray(batch["mask"]), jnp.asarray(batch["context"], jnp.float64))
+        dt, values = jnp.asarray(batch["dt"], jnp.float64), jnp.asarray(batch["values"])
+        mask, context = jnp.asarray(batch["mask"]), jnp.asarray(batch["context"], jnp.float64)
+        if not self.config.periodogram:
+            return jax.vmap(self)(dt, values, mask, context)
+        k = self.config.periodogram                       # star by star: one n × N table in memory at a time
+        peaks = jax.lax.map(lambda a: periodogram_features(*a, k), (dt, values, mask))
+        return jax.vmap(self)(dt, values, mask, context, peaks)
 
 
 def n_parameters(model) -> int:

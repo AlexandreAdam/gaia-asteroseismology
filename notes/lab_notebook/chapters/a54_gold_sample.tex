@@ -473,6 +473,38 @@ rich epochs, no signal (star 80, S/N \pdwRichSnr) & \pdwRichKernels & \pdwRichFl
 So the network methods fail in two different ways, neither of them a wrong posterior: on faint stars an unguided
 proposal ignores the population; on bright stars every network proposal is too wide for the likelihood's peak.
 
+\subsection*{Does the network improve with training, or with a finer integration? (study 90, 2026-11-30)}\label{sec:a54_training}
+\textbf{The question.} Every network method above used the network at the end of its training ($4\times10^6$ steps), its
+sampler integrated in 32 steps for study 89. Two cheap ways to do better, if they work, come before any change of
+architecture: train longer, or integrate the sampler more finely (the guided draws' density was not converged at 32
+steps on one star, above). Study 90 ran the three network methods at $K=16\,384$ draws on 30 gold stars (the first two of
+each cell), with the network's checkpoints at $0.5$, 1, 2, 3 and $4\times10^6$ steps (128 integration steps), and at the
+last checkpoint with 32, 64, 128 and 256 steps (Figure~\ref{fig:a54_training}).
+
+\textbf{The answer is no, on both axes.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Training.} The bias does not fall with training. Its two-standard-error bound for the guided method is
+  \ptcGuidedTrainHalfBound{} at $0.5\times10^6$ steps, \ptcGuidedTrainOneBound{} at $10^6$, \ptcGuidedTrainTwoBound{} at
+  $2\times10^6$ and \ptcGuidedTrainFourBound{} at $4\times10^6$; the kernels' sits at \ptcKernelsTrainHalfBound{} to
+  \ptcKernelsTrainTwoBound{} throughout. The ups and downs are within the noise of 30 stars (the measured values and their
+  bounds differ by a factor of about three). Every point is far above what the references resolve (\ptoFloorHalf) and
+  three orders of magnitude above the science's budget.
+\item \textbf{Integration.} 32 steps do as well as 256: the guided bound is \ptcGuidedStepsThirtyTwoBound{} at 32 steps and
+  \ptcGuidedStepsTwoFiftySixBound{} at 256, the kernels' \ptcKernelsStepsThirtyTwoBound{} and
+  \ptcKernelsStepsTwoFiftySixBound. The density's error at 32 steps is real on single stars but not what limits the law.
+\item \textbf{The effective sample under the population} is the diagnosis: of 16\,384 draws, the median star keeps
+  \ptcKernelsTrainFourEss{} effective draws for the kernels, \ptcFlowTrainFourEss{} for the exact density and
+  \ptcGuidedTrainFourEss{} for the guided method at the last checkpoint, and no checkpoint or step count changes that by
+  more than a factor of two. The draws land where the population does not look, or, on bright stars, they are wider
+  than the likelihood's peak (Figure~\ref{fig:a54_draws}): importance sampling then rests on a dozen draws, whatever the
+  network's training.
+\end{itemize}
+\textbf{What it means.} The network as trained has converged as far as these methods can tell: neither more training nor
+a finer integration closes the gap. What limits it is what it is asked to draw (the seven-dimensional posterior under
+the training prior) against what the law needs (the star's term near the population). That is the case for the
+variants below: options 3 and 4, now built and planned as study 95 (production's parameters, a 2-D network, and 2-D and 7-D networks conditioned
+on the population, all four with the periodogram's peaks and a focused noise schedule, $5\times10^5$ steps each); and for the likelihood-driven methods of option 1 (study 94, running).
+
 \subsection*{Does the network need a different architecture? (for discussion)}\label{sec:a54_architecture}
 \textbf{What the network is asked to do now}: draw a star's seven parameters from its posterior under the training prior,
 from the light curve alone, sharply enough that importance weights stay even. What the population fit needs is narrower:
@@ -496,8 +528,9 @@ seven-dimensional posterior is the wrong target in two ways: it spends its draws
   their product directly; it learns the guidance instead of applying it. The largest change; it must be retrained
   whenever the population model's form changes.
 \end{enumerate}
-\textbf{What decides it}, before any retraining: (a) the checkpoint curve (study 90, running): does training longer make
-the network sharper at high S/N? (b) the width of the network's draws against the likelihood's peak, star by star
+\textbf{What decides it}, before any retraining: (a) the checkpoint curve (study 90, done 2026-11-30: no, neither longer
+training nor finer integration lowers the bias or raises the effective sample; Section ``Does the network improve
+with training'' above); (b) the width of the network's draws against the likelihood's peak, star by star
 against S/N, from the gold stars already run; (c) option 1's gain on the gold stars, measured. \textbf{Proposed}: option 1
 for DR4, the guided network on every star with likelihood-driven sharpening where the weights are uneven; options 2--4
 judged after DR4 on (a)--(c).
@@ -690,6 +723,17 @@ line, the cost of the nested-sampling reference. Each method is a curve along it
 points, the grid's cells, nested sampling's live points; IS: importance sampling. The guided method and tempered SMC are
 scored on all 27 densities, beyond their pilot's reach (text).}
 \label{fig:a54_pareto}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp06_training_and_steps}
+\caption{bp06, the network's methods along its training (left, 128 integration steps) and along the sampler's
+integration (right, the last checkpoint), on 30 gold stars at 16\,384 draws. Top: the systematic bias in the law's worst
+exponent, in units of its statistical error at $10^6$ stars (solid: the two-standard-error bound; dotted: measured), with
+the science's budget (green) and what the references resolve (black). Bottom: the median star's effective sample
+under the population densities. Neither axis moves either quantity beyond the noise.}
+\label{fig:a54_training}
 \end{figure}
 
 \begin{figure}[t]

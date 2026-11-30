@@ -766,6 +766,111 @@ def pareto(runs: Path | None = None) -> dict:
     return res
 
 
+TRAINING_ARMS = (("is16384", "Network draws as kernels + IS", "tab:purple"),
+                 ("flow16384", "Network draws with their exact density + IS", "tab:cyan"),
+                 ("tmpd16384", "Network guided to the population + IS", "tab:blue"))
+SAMPLER_STEPS = (32, 64, 128, 256)                  # study 90: 128 is the checkpoints' setting (arms-4000000)
+
+
+def training_curves(runs: Path | None = None, curve: str = "checkpoint-curve-v1") -> dict:
+    """bp06: each network method's systematic bias (in the budget's units, ``route_bias``: measured and its 2-standard-
+    error bound) and its median effective sample under the population densities, against the network's training
+    (study 90's checkpoints, 128 integration steps) and against the sampler's integration steps (the last checkpoint);
+    the same 30 stars throughout; the science's budget and the references' floor drawn. Numbers ``ptc…``."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    runs = runs or support.DATA / "runs"
+    refs = load_references(runs)
+    weights = cell_weights()
+    f_bar = np.load(support.DATA / "population_budget" / "stars.npz")["F"].mean(axis=0)
+    raw = real_scores(runs, refs)
+    floor = reference_floor(runs, refs, raw, weights, f_bar)["bound"] / 2
+    from gaia_asteroseismology.validation.population_budget import LAMBDA
+    ci = np.linalg.inv(f_bar)
+    science = min(v / (np.sqrt(ci[LAMBDA.index(k), LAMBDA.index(k)]) / 1e3) for k, v in SCIENCE_BIAS.items())
+
+    def point(stage: str, arm: str):
+        folder = runs / curve / stage
+        if not folder.exists():
+            return None
+        stars, ess = [], []
+        for f in sorted(folder.glob("star_[0-9][0-9][0-9].npz")):
+            with np.load(f) as z:
+                if f"{arm}/terms" not in z.files:
+                    continue
+                meta = json.loads(str(z["meta"]))
+                key = (meta.get("lsp", False) is True, int(meta.get("star", meta["index"])))
+                terms = np.asarray(z[f"{arm}/terms"], float)
+                if key not in refs or not np.all(np.isfinite(terms)):
+                    continue
+                r = refs[key]
+                stars.append({"key": key, "delta": terms - r["terms"], "se": np.asarray(z[f"{arm}/se"], float),
+                              "se_gold": r["se"], "cell": r["cell"]})
+                if f"{arm}/ess_population" in z.files:
+                    ess.append(float(np.median(z[f"{arm}/ess_population"])))
+        if len(stars) < 2:
+            return None
+        b = route_bias(stars, raw, weights, f_bar, False)
+        return {"measured": b["measured"], "bound": b["bound"], "n": b["n"],
+                "ess": float(np.median(ess)) if ess else np.nan}
+    axes_of = {"training": [(c / 1e6, f"arms-{c}") for c in CHECKPOINTS],
+               "steps": [(n, f"arms-{CHECKPOINTS[-1]}" if n == 128 else f"steps-{n}") for n in SAMPLER_STEPS]}
+    res = {"floor": floor, "science": science, "curves": {}}
+    for axis, knobs in axes_of.items():
+        for arm, _, _ in TRAINING_ARMS:
+            res["curves"][(axis, arm)] = [(x, point(stage, arm)) for x, stage in knobs]
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 13}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(2, 2, figsize=(12, 8.5), sharex="col")
+        for col, axis in enumerate(("training", "steps")):
+            for arm, label, colour in TRAINING_ARMS:
+                pts = [(x, p) for x, p in res["curves"][(axis, arm)] if p is not None]
+                if not pts:
+                    continue
+                x = np.array([q[0] for q in pts])
+                axes[0, col].plot(x, [q[1]["bound"] for q in pts], "o-", color=colour, lw=2.4, ms=7,
+                                  label=label if col == 0 else None)
+                axes[0, col].plot(x, [max(q[1]["measured"], 1e-3) for q in pts], "o:", color=colour, lw=1.4,
+                                  ms=5, mfc="none")
+                axes[1, col].plot(x, [q[1]["ess"] for q in pts], "o-", color=colour, lw=2.4, ms=7)
+            a = axes[0, col]
+            a.set_yscale("log")
+            a.axhline(science, color="tab:green", ls="--", lw=1.6)
+            a.axhline(floor, color="k", ls=":", lw=1.4)
+            a.text(0.98, science * 1.25, "science's budget", transform=a.get_yaxis_transform(), ha="right",
+                   fontsize=12, color="tab:green")
+            a.text(0.98, floor * 1.25, "what the references resolve", transform=a.get_yaxis_transform(), ha="right",
+                   fontsize=12, color="k")
+            axes[1, col].set_ylim(bottom=0)
+        axes[0, 0].set(title="along the training", ylabel="systematic bias (budget units)")
+        axes[0, 1].set(title="along the integration (4M steps)")
+        axes[1, 0].set(xlabel="training steps [millions]", ylabel="median ESS under the population")
+        axes[1, 1].set(xlabel="sampler's integration steps")
+        axes[1, 1].set_xscale("log", base=2)
+        axes[1, 1].set_xticks(SAMPLER_STEPS, [str(n) for n in SAMPLER_STEPS])
+        axes[0, 0].plot([], [], "-", color="0.4", lw=2.4, label="bias: 2-standard-error bound")
+        axes[0, 0].plot([], [], ":", color="0.4", lw=1.4, label="bias: measured")
+        fig.legend(loc="upper center", bbox_to_anchor=(0.5, 1.07), ncol=3, frameon=False, fontsize=12)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / "bp06_training_and_steps.pdf", bbox_inches="tight")
+        plt.close(fig)
+    nums = {}
+    for (axis, arm), pts in res["curves"].items():
+        w = {"is16384": "Kernels", "flow16384": "Flow", "tmpd16384": "Guided"}[arm]
+        for x, q in pts:
+            if q is None:
+                continue
+            k = {0.5: "Half", 1: "One", 2: "Two", 3: "Three", 4: "Four", 32: "ThirtyTwo", 64: "SixtyFour",
+                 128: "OneTwentyEight", 256: "TwoFiftySix"}[x]                  # LaTeX names take no digits
+            tag = f"ptc{w}{'Train' if axis == 'training' else 'Steps'}{k}"
+            nums[tag + "Bound"] = f"{q['bound']:.0f}"
+            nums[tag + "Ess"] = f"{q['ess']:.0f}" if np.isfinite(q["ess"]) else "--"
+    support.replace_numbers("ptc", nums)
+    res["numbers"] = nums
+    return res
+
+
 def main(specs):
     import study_support as support
     runs = support.DATA / "runs"
@@ -797,6 +902,12 @@ if __name__ == "__main__" and "--pareto" in sys.argv[1:]:
     for name, v in r["points"].items():
         print(f"{name:22s} {'':10s} random {v['all']['random']:8.3g} bound {v['all']['bound']:8.3g} "
               f"{v['all']['seconds']:8.1f} s")
+if __name__ == "__main__" and "--training" in sys.argv[1:]:
+    r = training_curves()
+    for (axis, arm), pts in r["curves"].items():
+        print(axis, arm, [(x, None if q is None else (round(q["measured"]), round(q["bound"]), round(q["ess"])))
+                          for x, q in pts])
+    print("floor", round(r["floor"]), "science", round(r["science"]))
 if __name__ == "__main__" and "--arms-89" in sys.argv[1:]:
     import study_support as support
     s = json.loads((support.DATA / "gold_v3_scores.json").read_text())

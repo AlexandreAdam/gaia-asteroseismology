@@ -1,5 +1,7 @@
-"""The network's variants (``train-posterior --parameters xd``, ``--population``): a 2-D head on (x, log Δν), and
-heads conditioned on a population density, trained, exported, reloaded and sampled (tiny sizes)."""
+"""The network's variants (``train-posterior --parameters xd``, ``--population``, ``--periodogram``,
+``--time-sampling focused``): a 2-D head on (x, log Δν), heads conditioned on a population density, on the periodogram's
+peaks, with the focused noise schedule, trained, exported, reloaded and sampled (tiny sizes); the periodogram against
+astropy's; study 62's head loading unchanged."""
 import importlib.util
 from pathlib import Path
 
@@ -24,19 +26,22 @@ def tiny_run(tmp_path_factory):
     return s62, root
 
 
-@pytest.mark.parametrize("parameters, population", [("xd", False), ("xd", True), ("", True)])
-def test_a_network_variant_trains_exports_and_samples(tiny_run, parameters, population):
+@pytest.mark.parametrize("parameters, population, periodogram", [("xd", False, 0), ("xd", True, 0), ("", True, 0),
+                                                                  ("", False, 4), ("xd", True, 4)])
+def test_a_network_variant_trains_exports_and_samples(tiny_run, parameters, population, periodogram):
     from gaia_asteroseismology.amortized.checkpoints import load_portable
     from gaia_asteroseismology.amortized.posterior import with_population
     from gaia_asteroseismology.amortized.stream import pack
     from gaia_asteroseismology.tasks.posterior_training import train_posterior
     from gaia_asteroseismology.tasks.registry import TaskContext
     s62, root = tiny_run
-    ctx = TaskContext("head", f"train-{parameters or 'seven'}-{population}", 0, 1, root)
+    ctx = TaskContext("head", f"train-{parameters or 'seven'}-{population}-{periodogram}", 0, 1, root)
     opts = {k: v for k, v in s62.TINY_TRAIN.items()}
-    train_posterior(ctx, **opts, parameters=parameters, population=population)
+    focused = {"time_sampling": "focused"} if periodogram else {}
+    train_posterior(ctx, **opts, parameters=parameters, population=population, periodogram=periodogram, **focused)
     model, _ = load_portable(ctx.output_dir / "model_00.eqx")
-    assert model.encoder.config.population == population
+    assert model.encoder.config.population == population and model.encoder.config.periodogram == periodogram
+    assert model.head.config.time_sampling == ("focused" if periodogram else "log_snr")
     assert model.space.names == (("frequency", "dnu_factor") if parameters else model.space.names)
     shard = sorted((root / "validation-lsp").glob("shard_*"))[0]
     from gaia_asteroseismology.amortized.loader import heldout_stars
@@ -47,3 +52,44 @@ def test_a_network_variant_trains_exports_and_samples(tiny_run, parameters, popu
     draws = model.sample(batch, jax.random.PRNGKey(0), 8, steps=4)
     for name in model.space.names:
         assert np.all(np.isfinite(np.asarray(draws[name])))
+
+
+def test_the_periodogram_is_astropy_s_and_its_peaks_lead_with_the_signal():
+    import jax.numpy as jnp
+    from astropy.timeseries import LombScargle
+
+    from gaia_asteroseismology.amortized import encoder as en
+    from gaia_asteroseismology.amortized.stream import VALUE_FEATURES
+    rng = np.random.default_rng(0)
+    n = 120
+    t = np.sort(rng.uniform(0, 2000, n))
+    y = 0.01 * np.sin(2 * np.pi * 0.1 * t) + 0.003 * rng.standard_normal(n)
+    vals = np.zeros((n, len(VALUE_FEATURES)))
+    col = {k: i for i, k in enumerate(VALUE_FEATURES)}
+    vals[:, col["y"]], vals[:, col["sigma"]], vals[:, col["band_G"]] = y, 0.003, 1.0
+    mask = np.ones(n, bool)
+    f = np.linspace(*en.PERIODOGRAM_RANGE, en.PERIODOGRAM_N)
+    p = np.asarray(en.periodogram_power(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask)))
+    np.testing.assert_allclose(p, LombScargle(t, y, np.full(n, 0.003)).power(f), atol=1e-5)
+    peaks = np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask), 4)).reshape(4, 3)
+    assert 10 ** (peaks[0, 0] * en.PEAK_SCALE + en.PEAK_CENTRE) == pytest.approx(0.1, rel=2e-3)
+    assert peaks[0, 1] == p.max() and np.all(np.diff(peaks[:, 1]) <= 0)               # by power
+    mask[:] = False
+    assert not np.any(np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask), 4)))
+
+
+def test_the_focused_schedule_moves_draws_off_the_low_noise_end():
+    from gaia_asteroseismology.amortized.score import HeadConfig, draw_log_snr
+    for sampling, share in (("log_snr", 0.276), ("focused", 0.082)):
+        config = HeadConfig(parameters=("frequency", "dnu_factor"), time_sampling=sampling)
+        lam = np.asarray(draw_log_snr(config, config.sde, jax.random.PRNGKey(1), (40_000,)))
+        assert np.mean(lam > 7) == pytest.approx(share, abs=0.01)
+
+
+def test_study_62_s_head_still_loads():
+    from gaia_asteroseismology.amortized.checkpoints import load_portable
+    path = Path(__file__).parent.parent / "data" / "runs" / "template-head-lsp-gband-v0" / "train" / "model_00.eqx"
+    if not path.exists():
+        pytest.skip("study 62's head is not on this machine")
+    model, _ = load_portable(path)
+    assert model.encoder.config.periodogram == 0 and model.head.config.time_sampling == "log_snr"

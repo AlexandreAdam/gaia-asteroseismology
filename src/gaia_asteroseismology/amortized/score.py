@@ -44,7 +44,14 @@ which is EDM's λ(σ) = 1/σ̃² + 1/σ_d² on ‖D − φ‖² (= σ̃² ‖σ 
 level. At low noise w → 1, the ε weighting (``loss_weighting="epsilon"``); at high noise, where the ε error is of order
 σ_d²/σ̃², w lifts it to order one. The noise level is drawn uniform in λ (``time_sampling="log_snr"``, the default),
 not from EDM's log-normal (ln σ̃ ~ N(−1.2, 1.2²), which puts a draw below σ̃ = 10⁻³ about once in 10⁶): the narrow
-posteriors are resolved at the low-noise end (study 20, lab notebook A21).
+posteriors are resolved at the low-noise end (study 20, lab notebook A21). **"focused"** (``time_sampling="focused"``,
+2026-11-30, lab notebook A54): study 62's validation loss per noise level showed the low-noise end at the ε loss's
+floor, d, from the start of training (the noise finer than any structure the posteriors have: no network, however
+good, gets below it there), while the levels near the alias comb's scale (σ ~ 10⁻² of the prior's width, λ ≈ 4–5)
+were still learning at 4 × 10⁶ steps. So λ is drawn from a normal of centre ``focus_centre`` and width
+``focus_width`` truncated to the range, with a share ``focus_floor`` still uniform over it: about 10 % of the draws
+above λ = 7 instead of 28 %, the rest where there is something to learn. The range itself, and so where the samplers
+stop, is unchanged.
 
 with K draws of (t, ε) per star (``samples_per_star``), since the encoder is the expensive part. Two optional terms
 come from Tweedie's second-order identity, Cov[ε | x_t] = I + σ_t² ∇ₓs = I − σ_t² ∇²ₓE (lab notebook A22; the model
@@ -90,6 +97,9 @@ code                math        meaning
 ``parameterization``  —         "energy" (E, s = −∇ₓE) or "score" (s directly)
 ``tweedie_weight``  η           weight of the hinge on Tweedie's bound
 ``loss_weighting``  w           "edm" (1 + σ̃²/σ_d²) or "epsilon" (1)
+``focus_centre``    —           "focused" sampling: the normal part's centre in λ
+``focus_width``     —           its width in λ
+``focus_floor``     —           the share of draws still uniform in λ
 ``data_scale``      σ_d         the data scale of the preconditioning (``sde.SDE.data_scale``)
 ==================  ==========  ===============================================================
 
@@ -109,6 +119,7 @@ from .sde import SDE, straight_matched
 
 F32 = jnp.float32
 GRIDS = ("time", "log_snr")
+TIME_SAMPLINGS = GRIDS + ("focused",)
 LOSS_WEIGHTINGS = ("edm", "epsilon")
 # The default SDE (study 33, 2026-11-17): the straight path with its end at cosine's λ(T), its smallest noise σ(ε) =
 # 10⁻⁵; as good as cosine (study 24's choice) with the plainer path. COSINE_EPSILON: cosine's ε for σ(ε) = 10⁻⁵, as
@@ -135,14 +146,19 @@ class HeadConfig:
     tweedie_weight: float = 0.0
     parameterization: str = "score"
     loss_weighting: str = "edm"
+    focus_centre: float = 1.5         # "focused" time sampling: the normal part's centre and width in λ, and the
+    focus_width: float = 3.0          # uniform floor's share (module docstring)
+    focus_floor: float = 0.2
 
     def __post_init__(self):
         if self.parameterization not in PARAMETERIZATIONS:
             raise ValueError(f"parameterization must be one of {PARAMETERIZATIONS}")
         if self.loss_weighting not in LOSS_WEIGHTINGS:
             raise ValueError(f"loss_weighting must be one of {LOSS_WEIGHTINGS}")
-        if self.time_sampling not in GRIDS:
-            raise ValueError(f"time_sampling must be one of {GRIDS}")
+        if self.time_sampling not in TIME_SAMPLINGS:
+            raise ValueError(f"time_sampling must be one of {TIME_SAMPLINGS}")
+        if not (self.focus_width > 0 and 0 <= self.focus_floor <= 1):
+            raise ValueError("focus_width must be > 0 and focus_floor in [0, 1]")
         if self.conditioning not in GRIDS:
             raise ValueError(f"conditioning must be one of {GRIDS}")
         if "linewidth" in self.parameters and "frequency" not in self.parameters:
@@ -268,6 +284,19 @@ def score_jacobian(head: EnergyHead, x, t, z):
     return jax.jacfwd(head.score)(jnp.asarray(x, F32), t, z)
 
 
+def draw_log_snr(config: HeadConfig, sde, key, shape):
+    """The training's noise levels λ (module docstring): uniform over the SDE's range, or, with "focused", a truncated
+    normal with a uniform floor."""
+    lam_lo, lam_hi = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))
+    lam = jax.random.uniform(key, shape, F32, lam_lo, lam_hi)
+    if config.time_sampling != "focused":
+        return lam
+    c, w = config.focus_centre, config.focus_width
+    kn, kf = jax.random.split(jax.random.fold_in(key, 1))
+    normal = c + w * jax.random.truncated_normal(kn, (lam_lo - c) / w, (lam_hi - c) / w, shape, F32)
+    return jnp.where(jax.random.uniform(kf, shape) < config.focus_floor, lam, normal)
+
+
 def score_matching_loss(head: EnergyHead, phi, z, key, log_snr=None):
     """L of the module docstring for a batch: φ (B, d), z (B, S), K draws of (t, ε) per star; with ``log_snr``, every
     draw at that one noise level λ (the loss per noise level, a validation measure)."""
@@ -279,8 +308,7 @@ def score_matching_loss(head: EnergyHead, phi, z, key, log_snr=None):
     elif head.config.time_sampling == "time":
         t = jax.random.uniform(kt, (b, k), F32, sde.epsilon, sde.T)
     else:
-        lam_lo, lam_hi = sde.log_snr(jnp.asarray(sde.T, F32)), sde.log_snr(jnp.asarray(sde.epsilon, F32))
-        t = sde.time_at_log_snr(jax.random.uniform(kt, (b, k), F32, lam_lo, lam_hi))
+        t = sde.time_at_log_snr(draw_log_snr(head.config, sde, kt, (b, k)))
     eps = jax.random.normal(ke, (b, k, d), F32)
     x = sde.perturb(phi[:, None, :], t[..., None], eps)
     s = jax.vmap(jax.vmap(head.score, in_axes=(0, 0, None)))(x, t, z)

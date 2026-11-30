@@ -127,7 +127,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
                     domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0,
                     model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False,
-                    init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False):
+                    init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False,
+                    periodogram: int = 0, time_sampling: str = ""):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
@@ -139,7 +140,10 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     "xd" (with the template): the head infers only ν_c and the spacing's factor c, the star's (x, log Δν), the other
     parameters left to the likelihood. ``population``: the network is conditioned on a population density in
     (x, log Δν), drawn around each training star's truth (``posterior.draw_population``): it learns the star's posterior
-    under that population."""
+    under that population. ``periodogram`` k > 0: the k highest peaks of each star's Lomb–Scargle periodogram enter the
+    encoder's context and go straight to the head as Fourier features (``encoder``'s module docstring).
+    ``time_sampling`` "focused": the training's noise levels drawn mostly where the posteriors have structure, the
+    rest uniform (``score``'s module docstring); "" keeps the head's default (uniform in λ)."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -167,9 +171,10 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
             raise ValueError("--parameters takes 'xd' (ν_c and the spacing's factor), with --template")
         names = ("frequency", "dnu_factor")
     encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
-                            inputs=encoder_inputs, skip=skip, population=population)
+                            inputs=encoder_inputs, skip=skip, population=population, periodogram=periodogram)
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
-                      second_order_weight=second_order_weight, parameterization=parameterization)
+                      second_order_weight=second_order_weight, parameterization=parameterization,
+                      **({"time_sampling": time_sampling} if time_sampling else {}))
     key = jax.random.PRNGKey(seed + 1000 * ctx.index)
     k_init, k_fit, k_val = jax.random.split(key, 3)
     model = build_posterior(encoder, head, k_init, prior)
@@ -213,6 +218,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                                       encoder_inputs=encoder_inputs, skip=skip, domain=domain,
                                       **({"parameters": parameters} if parameters else {}),
                                       **({"population": True} if population else {}),
+                                      **({"periodogram": periodogram} if periodogram else {}),
+                                      **({"time_sampling": time_sampling} if time_sampling else {}),
                                       **({"init_from": init_from, "init_checkpoint": init_checkpoint} if init_from else {}))
     selection = None
     if domain:
