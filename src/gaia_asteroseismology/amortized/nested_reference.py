@@ -44,6 +44,7 @@ Reference: the lab notebook (notes/lab_notebook), Chapter A54, "The gold sample"
 """
 from __future__ import annotations
 
+import dataclasses
 import time
 from dataclasses import dataclass
 
@@ -70,6 +71,8 @@ class NestedTerms:
     converged: bool
     ess: float
     seconds: float
+    step_seconds: tuple = ()             # wall seconds of each step of the batch (the first includes the compilation)
+    step_calls: tuple = ()               # this run's likelihood calls in each of those steps (0 once it has converged)
 
 
 def theta_of_z_jax(z):
@@ -184,7 +187,9 @@ def nested_runs(evaluator, box: Box, densities, centres, widths, keys, rngs, n_l
     active = np.ones(n_runs, bool)
     dead, calls, iterations = [], np.full(n_runs, n_live), np.zeros(n_runs, int)
     converged = np.zeros(n_runs, bool)
+    step_seconds, step_calls = [], []
     while active.any():
+        t_step = time.time()
         pairs = split(keys)
         keys, k = pairs[:, 0], pairs[:, 1]
         new, info = step(k, state)
@@ -199,14 +204,18 @@ def nested_runs(evaluator, box: Box, densities, centres, widths, keys, rngs, n_l
         gap = np.asarray(state.integrator.logZ_live - state.integrator.logZ)
         converged |= active & (gap < dlogz)
         active &= ~converged & (iterations < max_iterations)
+        step_seconds.append(time.time() - t_step)                            # the gap's read waits for the step
+        step_calls.append(np.where(dead[-1][1], per, 0))
     out = []
     seconds = time.time() - t0
     for r in range(n_runs):
         take = lambda tree, r=r: jax.tree.map(lambda a: a[r], tree)                  # noqa: E731
         fin = finalise(take(state), [take(info) for info, on in dead if on[r]], update_info=False)
         _, k = jax.random.split(keys[r])
-        out.append(_terms_of(fin, k, shapes, log_env, densities, log_cs[r], int(calls[r]), int(iterations[r]),
-                             bool(converged[r]), seconds))
+        res = _terms_of(fin, k, shapes, log_env, densities, log_cs[r], int(calls[r]), int(iterations[r]),
+                        bool(converged[r]), seconds)
+        out.append(dataclasses.replace(res, step_seconds=tuple(step_seconds),
+                                       step_calls=tuple(int(c[r]) for c in step_calls)))
     return out
 
 

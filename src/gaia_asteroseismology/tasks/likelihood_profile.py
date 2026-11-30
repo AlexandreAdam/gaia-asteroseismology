@@ -21,9 +21,10 @@ likelihood. This task measures each factor.
   the variants at ``batch``. Each arm: compilation (the first call), then the best of ``repeats`` calls on the same
   rows (``block_until_ready``), µs a call; the compiled program's size (HLO lines, fusions, while loops, custom calls:
   the kernel count behind the latency); and its log L against the baseline's on the same rows (the largest |Δ| and
-  the spread of Δ about its mean: the constant part cancels in a population fit, the spread does not). Then
-  ``ns_iterations`` runs of the nested sampler itself (``nested_terms``, the reference's settings), stopped after 1, 2,
-  … steps: each includes the compilation, so the differences give seconds and calls per step. ``profile_<index>.json`` is rewritten after each arm; no arm starts after
+  the spread of Δ about its mean: the constant part cancels in a population fit, the spread does not). Then the
+  nested sampler itself (``nested_runs``, the reference's settings) for ``ns_iterations`` steps, with 1 run and with
+  several stepped together (``ns_batches``: one batch of every run's replaced points a step), each step timed: the
+  first includes the compilation, the others give calls a second against the number of runs. ``profile_<index>.json`` is rewritten after each arm; no arm starts after
   ``max_minutes``.
 
 Symbols
@@ -82,17 +83,20 @@ def hlo_counts(compiled) -> dict:
 @task("likelihood-profile")
 def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: str = "", epoch_strata: str = "",
                        n_draw: int = 6000, seed: int = 55, lsp: bool = False, batch: int = 16384, repeats: int = 3,
-                       jitter: float = 0.1, ns_iterations: int = 3, ns_live: int = 1000, models: str = "template,lsp",
+                       jitter: float = 0.1, ns_iterations: int = 3, ns_live: int = 1000, ns_batches: str = "1",
+                       models: str = "template,lsp",
                        arms: str = ",".join(a for a, _ in ARMS), max_minutes: float = 50.0):
     """Time the pointwise likelihood of star ``ctx.index`` by arm and batch size, then a few nested-sampling steps
     (module docstring). ``lsp``: the star from the pool drawn with an LSP (as
     ``gold-reference --lsp``). ``models``: "template" (θ's four columns), "lsp" (seven), or both. ``ns_live``: the sampler's live
-    points (the reference's 1 000; fewer for a local check)."""
+    points (the reference's 1 000; fewer for a local check). ``ns_batches``: "1,4,8": for each, that many runs stepped
+    together (``nested_runs``) for ``ns_iterations`` steps, each step timed (the first includes the compilation).
+    ``arms`` "": the sampler alone."""
     import jax
     import jax.numpy as jnp
 
     from ..amortized import importance_terms as it
-    from ..amortized.nested_reference import nested_terms
+    from ..amortized.nested_reference import nested_runs
     from ..star_inference import grid_evaluator as ge
     from ..star_inference.lsp_marginal import LSPPrior
     from ..star_inference.star_stage import U_RANGE
@@ -119,7 +123,7 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
     def late():
         return time.monotonic() - t_start > 60 * max_minutes
 
-    wanted = set(arms.split(","))
+    wanted = set(arms.split(",")) - {""}
     for model in models.split(","):
         with_lsp = model == "lsp"
         rows = theta_rows(tok.theta, batch, jitter, seed + ctx.index, with_lsp)
@@ -179,17 +183,24 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
             x_true = float(np.log10(theta[1]))
             d_true = float(np.log10(theta[4] * large_separation(theta[1])))
             box = it.Box.of(X_RANGE, U_RANGE, ge.GridPriors().q_range)
-            per = []
-            for k in range(1, ns_iterations + 1):                     # k steps, compile included in each: differences
-                res = nested_terms(ev, box, [lp for *_, lp in dens], np.array([[x_true, d_true]]),
-                                   np.array([WIDTH_X, WIDTH_D]), jax.random.PRNGKey(ctx.index),
-                                   np.random.default_rng(ctx.index), n_live=ns_live, max_iterations=k,
-                                   lsp_box=LSPPrior().box() if with_lsp else None)
-                per.append({"iterations": res.iterations, "seconds": res.seconds, "calls": res.n_evaluations})
-                print(f"{model} NS {k} steps: {res.seconds:.0f} s, {res.n_evaluations} calls", flush=True)
+            for n_runs in (int(v) for v in ns_batches.split(",")):     # runs stepped together: one batch a step
                 if late():
-                    break
-            out["ns"].append({"model": model, "runs": per})
-            save()
+                    print(f"budget spent: {model} NS with {n_runs} runs not run", flush=True)
+                    continue
+                res = nested_runs(ev, box, [lp for *_, lp in dens], np.array([[x_true, d_true]]),
+                                  np.array([WIDTH_X, WIDTH_D]),
+                                  [jax.random.PRNGKey(1000 * ctx.index + r) for r in range(n_runs)],
+                                  [np.random.default_rng(1000 * ctx.index + r) for r in range(n_runs)],
+                                  n_live=ns_live, max_iterations=ns_iterations,
+                                  lsp_box=LSPPrior().box() if with_lsp else None)
+                secs = list(res[0].step_seconds)
+                calls = [int(sum(r.step_calls[i] for r in res)) for i in range(len(secs))]
+                steady = (sum(calls[1:]) / sum(secs[1:])) if len(secs) > 1 else None
+                out["ns"].append({"model": model, "runs": n_runs, "step_seconds": secs, "step_calls": calls,
+                                  "calls_per_second": steady})
+                print(f"{model} NS, {n_runs} runs together: first step {secs[0]:.0f} s (compile), then "
+                      + ", ".join(f"{s:.0f} s / {c} calls" for s, c in zip(secs[1:], calls[1:], strict=True))
+                      + (f": {steady:.0f} calls/s" if steady else ""), flush=True)
+                save()
     base = [a for a in out["arms"] if a.get("arm") == "baseline" and a.get("batch") == batch]
     return {"arms": len(out["arms"]), "us_per_call": {a["model"]: round(a["us_per_call"], 1) for a in base}}
