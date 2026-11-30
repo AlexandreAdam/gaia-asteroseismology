@@ -319,7 +319,16 @@ its stored term times
 relations' parameters.
 
 \section{What the simulator draws}\label{sec:simdraws}
-The simulator's classes are the model's (\code{CLASSES}: \code{solar\_like}, \code{mode}, \code{constant}), drawn from
+\paragraph{T1's stars: the nested template plus an LSP} (\code{PopulationModel(template=True)},
+\code{waveforms.NestedTemplateSignal}). Every star's signal is the nested template (Sec.~\ref{sec:nested}) at its own
+$\numax$ and $\Delta\nu$ from the population (Chapter~\ref{ch:b6_population}), with $Q\sim\logU(5,100)$, the shape
+$s\sim\mathcal U(0,1)$ and $c=\Delta\nu/\Delta\nu_{\rm SR}(\numax)$. A share of the stars (\code{lsp\_fraction}) has an
+LSP (Sec.~\ref{sec:lsp}): one SHO term of rms $\sigma_L$ a log-uniform 0.5--10 times the oscillation's, its period
+$\logU(300,2000)$\,d and $Q_L\sim\logU(1,30)$, the model's prior; it is not scaled by the amplitude and is seen in every
+band at the template's ratios. The rehearsals draw T1's stars this way; the network's training stream draws the same
+model from its training prior (Chapter~\ref{ch:b9_training}).
+
+\paragraph{The other goals' classes.} The simulator's classes are the model's (\code{CLASSES}: \code{solar\_like}, \code{mode}, \code{constant}), drawn from
 the population model, plus two kept only to test misspecification (\code{MISSPECIFIED\_CLASSES}:
 \code{sinusoid}, one to three coherent components; \code{long\_period}, red noise with an optional long
 secondary period). Every class's G-band signal $s(t)$ is seen in band $b$ scaled by a ratio $r_b$ (larger in

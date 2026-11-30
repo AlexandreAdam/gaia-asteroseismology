@@ -12,8 +12,9 @@ notebook (\code{notes/\allowbreak{}lab\_notebook/\allowbreak{}}).
 relations of luminous red giants above \emph{Kepler}'s reach: $\numax$, and $\Delta\nu$ where resolved, against
 luminosity and temperature, on small-amplitude giants selected on observables (lab notebook,
 Section~\ref{A-sec:a30_ladder}). The main chapters are what T1 needs: the data, the signals of one family, the noise,
-the likelihood, the stellar relations as the population, and the amortized pipeline. What the later goals need and T1
-does not (the evidences per class, the exact grid pipeline, the classes and their mixture, the energy's samplers) is in
+the likelihood, the stellar relations as the population, the amortized pipeline, and T1's pipeline (the per-star stage
+and each star's luminosity, temperature and metallicity). What the later goals need and T1 does not (the evidences per
+class, the class-evidence pipeline, the classes and their mixture, the energy's samplers, the fixed-exponent fit) is in
 the appendices, kept as it is.
 
 \section{The model at a glance}\label{sec:glance}
@@ -101,17 +102,20 @@ alarms (a quiet star given a signal because $q$ explains unmodelled structure wi
 parameters. At the population level, a misspecified star mostly shifts the class fractions
 (Chapter~\ref{ch:b6_population}). What study 07 measured, and the remedies it led to, are in the lab notebook.
 
-\section{Two ways to run the model}\label{sec:tworoutes}
-The joint distribution \eqref{eq:joint} is run in two ways. \textbf{The amortized pipeline} (Part~II,
-Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}), T1's, trains networks once on draws from the model: a star
-encoder and an energy-based diffusion model give each star's posterior under a broad training prior in a fraction of a
-second (neural posterior estimation, NPE); the exact likelihood (Chapter~\ref{ch:b4_likelihood}) checks it by importance
-sampling (NPE-IS) and corrects or replaces it
-where it is not accurate enough, and corrects the population fit on a random subsample so that the network's error
-cannot bias it. \textbf{The exact pipeline} (Appendices~\ref{ch:b5_evidence} and~\ref{ch:b7_pipeline}) computes each
-star's evidence per class on grids of the likelihood: exact, run on self-challenge sets of $10^4$ stars (E3, the
-reference), but about $10^7$ core-hours for $10^8$ stars. Part~II is partly built: what exists and what is designed is
-mapped in Chapter~\ref{ch:b8_amortized}.
+\section{Ways to run the model}\label{sec:tworoutes}
+The joint distribution \eqref{eq:joint} is run in two steps: each star's likelihood first, stored once, then the
+population fit on all of them. \textbf{T1's route} (Part~III): the per-star stage (Chapter~\ref{ch:b13_star_stage}) runs
+NPE-IS on every star, a network trained once on draws from the model (Part~II) proposing each star's parameters and
+the exact likelihood (Chapter~\ref{ch:b4_likelihood}) weighting the proposals, so that the stored draws are unbiased
+whatever the network's error; a ladder of fallbacks retries the stars whose weights are not trusted, and an adaptive
+grid of the likelihood checks it. The population fit (Chapter~\ref{ch:b6_population}) then reads the stored draws or
+cells with each star's luminosity, temperature and metallicity (Chapter~\ref{ch:b14_parameters}). \textbf{The amortized
+pipeline at the catalogue's scale} (Part~II, Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}) is designed for
+$10^8$ stars: the network's posteriors used as they are where accurate, the exact likelihood only where they are not
+and on a random subsample that keeps the population fit unbiased; partly built, as Chapter~\ref{ch:b8_amortized} maps.
+\textbf{The class-evidence pipeline} (Appendices~\ref{ch:b5_evidence} and~\ref{ch:b7_pipeline}) computes each star's
+evidence per class on grids of the likelihood: exact, run on self-challenge sets of $10^4$ stars (E3, the reference),
+but about $10^7$ core-hours for $10^8$ stars.
 
 \section{Conventions: units, time, spectra}\label{sec:conventions}
 % moved from the docstring of src/gaia_asteroseismology/conventions.py (M6.2, verbatim in substance)
@@ -163,13 +167,13 @@ part & what it holds & chapter \\
 \midrule
 \code{conventions}, \code{coordinates} & units, time, PSD normalisation; sky directions & B0, B1 \\
 \code{observations/\allowbreak{}} & sources, epochs, light curves and sets; photometric systems; the file contract & B1 \\
-\code{stars/\allowbreak{}} & what a star's signal is: damped oscillators, the solar-like template, scaling relations & B2 \\
+\code{stars/\allowbreak{}} & what a star's signal is: damped oscillators, the solar-like template, scaling relations; the thermometer, the dust prior, the metallicity & B2, B12 \\
 \code{simulation/\allowbreak{}} & the forward model: scanning laws, noise, systematics, outliers, waveforms & B1--B3 \\
-\code{star\_inference/\allowbreak{}} & one star: likelihood, priors, evidences, the per-star pipeline; spectral tools & B4, BB, BC \\
-\code{population\_inference/\allowbreak{}} & all stars: the population model, the hierarchical prior, EM & B5 \\
+\code{star\_inference/\allowbreak{}} & one star: likelihood, the per-star stage and its grid; evidences, the class-evidence pipeline; spectral tools & B4, B11, BB, BC \\
+\code{population\_inference/\allowbreak{}} & all stars: the population model, the population fit, the fixed-exponent fit & B5, BF \\
 \code{validation/\allowbreak{}} & self-challenge sets, recovery metrics, Monte Carlo experiments & BC \\
 \code{amortized/\allowbreak{}} & the amortized pipeline: training stream and loader, parameter space, star encoder, diffusions, score head, posterior model & B6--B10 \\
-\code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & BC \\
+\code{tasks/}, \code{jobs/} & cluster runs: tasks and their registry; planning and submitting through autoslurm & B11, B12, BC \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -182,10 +186,13 @@ signals and the nested template; Chapter~\ref{ch:b3_noise} the noise and systema
 levels; Chapter~\ref{ch:b4_likelihood} one star's likelihood; Chapter~\ref{ch:b6_population} the population, the stellar
 relations T1 measures. Part~II, the amortized pipeline: Chapter~\ref{ch:b8_amortized} maps it (what is built, what is
 designed, what it costs); Chapter~\ref{ch:b9_training} its training data; Chapter~\ref{ch:b10_encoder} the star encoder;
-Chapter~\ref{ch:b11_head} the score head; Chapter~\ref{ch:b12_catalogue} the route of each star and the population.
-Appendices, for the later goals: the transformer (Appendix~\ref{ch:bA_transformer}), the evidence per class
-(Appendix~\ref{ch:b5_evidence}), the exact pipeline and its cost (Appendix~\ref{ch:b7_pipeline}), the classes and their
-mixture (Appendix~\ref{ch:bD_classes}), the energy's samplers (Appendix~\ref{ch:bE_energy}). Elements of Part~II designed
+Chapter~\ref{ch:b11_head} the score head; Chapter~\ref{ch:b12_catalogue} the route of each star and the population at
+the catalogue's scale. Part~III, T1's pipeline: Chapter~\ref{ch:b13_star_stage} the per-star stage;
+Chapter~\ref{ch:b14_parameters} each star's luminosity, temperature and metallicity. Appendices, for the later goals:
+the transformer (Appendix~\ref{ch:bA_transformer}), the evidence per class (Appendix~\ref{ch:b5_evidence}), the
+class-evidence pipeline and its cost (Appendix~\ref{ch:b7_pipeline}), the classes and their mixture
+(Appendix~\ref{ch:bD_classes}), the energy's samplers (Appendix~\ref{ch:bE_energy}), the fixed-exponent fit
+(Appendix~\ref{ch:bF_fixed}). Elements of Part~II designed
 but not yet in the code are tagged \designed. Each chapter ends with the modules that implement it and a short review of
 their structure.
 
