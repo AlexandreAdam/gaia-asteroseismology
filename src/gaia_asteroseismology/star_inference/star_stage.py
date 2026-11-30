@@ -70,6 +70,8 @@ code                math        meaning
 ``log_mass``        log m_c     a cell's log of ∫_cell L (Q, s, the amplitude and the LSP integrated inside)
 ``log_k``           log K       the LSP's per-star factor [nat]
 ``log_z``           log Z       the star's evidence under the interim priors, log K included
+``lsp_capture``     —           P(|log₁₀ ν_c − log₁₀ ν_L| < 0.6 dex): the LSP-capture flag's probability (A61, G4;
+                                the merged file's, ``add_capture``); ``lsp_flag`` where it is ≥ ½
 ``status``          —           "ok", "time" (its budget ran out), "short" (too few rows), "failed", "flagged" (k̂)
 ``z``               z           NPE-IS's draw: (x, u, log₁₀ Q, s, the LSP's three)
 ``log_l``, ``log_q``, ``log_pi``  log L, log q, log π  a draw's likelihood, proposal density and interim prior
@@ -105,6 +107,7 @@ ROW_INTS = ("cells", "rounds", "references", "lightcurve_row", "rung")
 INT_DEFAULTS = {"lightcurve_row": -1}                           # a shard begun before the column: the row unknown
 ROW_BOOLS = ("settled", "hit_time")
 ROW_STRINGS = ("lightcurve_file",)                              # S64: the star's light-curve file's name
+CAPTURE_DEX = 0.6                                               # the LSP-capture flag's width (A61, G4)
 FALLBACK_STATUSES = ("flagged", "failed")                       # what the next rung of the ladder retries
 DRAW_COLUMNS = ("z", "log_l", "log_q", "log_pi")                # NPE-IS's draws (``StarResult.draws``)
 N_Z = 7                                                         # z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L)
@@ -489,9 +492,60 @@ def merge(paths, out, accept=None) -> int:
             seen.update(int(s) for s, k in zip(st["source_id"], keep, strict=True) if k)
             base = {"cells_start": c0, "lsp_start": l0, "draws_start": d0}
             for k, v in st.items():
+                if k in ("lsp_capture", "lsp_flag"):     # recomputed for the merged file (``add_capture``)
+                    continue
                 _append(stars, k, (v + base[k] if k in base else v)[keep])
         h5.attrs["cells_format"] = CELLS_FORMAT
+    add_capture(out)
     return len(seen)
+
+
+def lsp_capture(stage: dict, i: int, width: float = CAPTURE_DEX) -> float:
+    """Star i's LSP-capture flag's probability (lab notebook A61, G4): the posterior probability that its ν_c lies
+    within ``width`` dex of its LSP's frequency, P(|log₁₀ ν_c − log₁₀ ν_L| < w). From what the stage stored, nothing
+    recomputed: NPE-IS's weighted draws (z₀ = log₁₀ ν_c, z₅ = log₁₀ ν_L), or the grid's cells (each at its centre in
+    x, weighted by its mass) against the LSP's points at the reference (z₁ = log₁₀ ν_L, their weights). NaN for a star
+    with neither."""
+    st = stage["stars"]
+    d = star_draws(stage, i)
+    if d["log_l"].size:
+        lw = d["log_l"] + d["log_pi"] - d["log_q"]
+        ok = np.isfinite(lw)
+        if not ok.any():
+            return float("nan")
+        w = np.exp(lw[ok] - np.max(lw[ok]))
+        near = np.abs(d["z"][ok, 0] - d["z"][ok, 5]) < width
+        return float(np.sum(w * near) / np.sum(w))
+    n_l = int(st["lsp_count"][i]) if "lsp_count" in st else 0
+    n_c = int(st["cells_count"][i]) if "cells_count" in st else 0
+    if not n_l or not n_c:
+        return float("nan")
+    s = int(st["lsp_start"][i])
+    nu_l = np.asarray(stage["lsp"]["z"][s:s + n_l], float).reshape(-1, 3)[:, 1]
+    wl = np.asarray(stage["lsp"]["log_weights"][s:s + n_l], float)
+    wl = np.exp(wl - np.max(wl))
+    c = star_cells(stage, i)
+    x = 0.5 * (np.asarray(c["x_lo"], float) + np.asarray(c["x_hi"], float))
+    wc = np.asarray(c["log_mass"], float)
+    wc = np.exp(wc - np.max(wc))
+    near = np.abs(x[:, None] - nu_l[None, :]) < width
+    return float(wc @ near @ wl / (wc.sum() * wl.sum()))
+
+
+def add_capture(path) -> None:
+    """The merged file's per-star ``lsp_capture`` (``lsp_capture``) and ``lsp_flag`` (it at least ½) columns,
+    rewritten."""
+    import h5py
+    stage = read(path)
+    st = stage.get("stars") or {}
+    if "source_id" not in st:
+        return
+    p = np.array([lsp_capture(stage, i) for i in range(len(st["source_id"]))], float)
+    with h5py.File(path, "a") as h5:
+        for name, v in (("lsp_capture", p), ("lsp_flag", np.nan_to_num(p) >= 0.5)):
+            if name in h5["stars"]:
+                del h5["stars"][name]
+            h5["stars"].create_dataset(name, data=v)
 
 
 def overlay(rung_paths, base, out) -> int:

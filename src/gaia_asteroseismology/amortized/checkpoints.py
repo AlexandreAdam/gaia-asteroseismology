@@ -87,7 +87,10 @@ def head_hyperparameters(head) -> dict:
 def posterior_hyperparameters(model) -> dict:
     """The dictionary that rebuilds a ``PosteriorModel`` (module docstring)."""
     space = model.space
-    return {"model_architecture": "posterior_model", "encoder": dataclasses.asdict(model.encoder.config),
+    encoder = dataclasses.asdict(model.encoder.config)
+    if not encoder.get("population"):               # recorded only when on: older models resume as they were saved
+        encoder.pop("population", None)
+    return {"model_architecture": "posterior_model", "encoder": encoder,
             "head": head_hyperparameters(model.head),
             "space": {"names": list(space.names), "centres": list(space.centres), "scales": list(space.scales)}}
 

@@ -1,0 +1,171 @@
+"""The rehearsal v1 (study 66 v1, PLAN T1.21): light curves richer than the model, the held-out predictive check, the
+LSP-capture flag, and the whole chain on a few stars, from simulated DR4 batches to the law's held-out predictions."""
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from test_npe_stage import Head
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+SPECTRA, DONORS = DATA / "template_injection" / "mocks.npz", DATA / "lsp_injection" / "mocks.npz"
+needs_donors = pytest.mark.skipif(not (SPECTRA.exists() and DONORS.exists()),
+                                  reason="studies 77 and 78's inputs (data/template_injection, data/lsp_injection)")
+
+
+def test_a_donor_s_comb_lands_on_the_star_s_numax_and_spacing():
+    from gaia_asteroseismology.simulation.richer_truths import map_terms
+    terms = np.array([[1.0, 0.9, 20.0], [2.0, 1.0, 20.0], [1.0, 1.1, 20.0], [0.5, 0.2, 0.7]])   # a comb and background
+    out = np.array(map_terms(terms, nu=0.5, dnu=0.05, nu_donor=1.0, dnu_donor=0.1, amplitude=3e-3))
+    np.testing.assert_allclose(out[:3, 1], [0.45, 0.5, 0.55])                    # stretched to Δν around ν
+    assert out[3, 1] == pytest.approx(0.1)                                        # the background scaled with ν
+    assert np.sqrt(np.sum(out[:, 0] ** 2)) == pytest.approx(3e-3)                 # the total rms is A
+    np.testing.assert_array_equal(out[:, 2], terms[:, 2])
+
+
+@needs_donors
+def test_the_richer_population_draws_spectra_at_the_law_s_values():
+    from gaia_asteroseismology.simulation.richer_truths import (
+        RicherPopulation,
+        SpectrumSignal,
+        TruthLibrary,
+    )
+    from gaia_asteroseismology.tasks.rehearsal import survey_population
+    pop = RicherPopulation(survey_population(0.4, True), TruthLibrary.from_npz(SPECTRA, DONORS))
+    rng = np.random.default_rng(0)
+    stars = pop.sample(60, rng)
+    sigs = [pop.signal({k: v[j] for k, v in stars.items()}, rng) for j in range(60)]
+    spectra = [s for s in sigs if isinstance(s, SpectrumSignal)]
+    assert 30 <= len(spectra) <= 58 and {s.kind for s in spectra} == {"N", "P"}
+    for s, j in ((s, sigs.index(s)) for s in spectra):
+        assert s.numax == stars["numax"][j] and s.dnu == stars["dnu"][j]
+        assert s.amplitude == pytest.approx(stars["amplitude"][j])
+    lsp = [s for s in sigs if getattr(s, "lsp_sigma", 0) > 0]
+    assert 10 <= len(lsp) <= 40
+    assert any(getattr(s, "lsp_source", "") == "ogle" for s in lsp)
+
+
+def _synthetic(n, seed=1):
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.population_inference.population_model import default_population
+    pop = default_population(template=True, log_l_range=(2.5, 3.7), anchor_fraction=0.05, metallicity=True)
+    s = pop.sample(n, np.random.default_rng(seed))
+    rng = np.random.default_rng(seed + 1)
+    truth = ef.truth_theta(pop.hyper, population=pop)
+    return pop, s, rng, np.array([truth[k] for k in ef.NAMES])
+
+
+@pytest.mark.parametrize("form", ["mixture", "draws"])
+@pytest.mark.parametrize("model_name", ["", "baseline+contamination"])
+def test_the_scores_and_the_measurements_evidence_sum_to_the_fit_s_likelihood(form, model_name):
+    import jax
+    jax.config.update("jax_enable_x64", True)
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.population_inference import predictive as pr
+    from gaia_asteroseismology.population_inference.law_models import MODELS
+    pop, s, rng, th = _synthetic(40)
+    if form == "mixture":
+        lik = [("mixture", ef.components_from_truth(y + rng.normal(0, 0.01, 2), 0.01)) for y in s["logy"]]
+    else:
+        lik = [("draws", np.concatenate([y + rng.normal(0, 0.01, (100, 2)), np.zeros((100, 1))], 1))
+               for y in s["logy"]]
+    data = ef.Survey.from_stars(lik, s["L_obs"], s["T_obs"], s["M_obs"], s["feh_obs"], pop.feh_error)
+    model = MODELS[model_name] if model_name else None
+    if model is not None:
+        th = np.concatenate([th, model.extra_start()])
+    total = float(ef.log_likelihood(th, data, model))
+    assert pr.scores(th, data, model, normalized=False).sum() == pytest.approx(total, rel=1e-9)
+
+
+def test_the_true_law_s_predictions_are_calibrated():
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.population_inference import predictive as pr
+    pop, s, rng, th = _synthetic(3000, seed=4)
+    comps = [ef.components_from_truth(y, 0.01) for y in s["logy"]]
+    data = ef.Survey.build(comps, s["L_obs"], s["T_obs"], s["M_obs"], s["feh_obs"], pop.feh_error)
+    cov = pr.coverage(pr.pit(th, data, s["logy"]))
+    for level, key in ((0.5, "central50"), (0.9, "central90")):
+        np.testing.assert_allclose(cov[key], level, atol=0.035)
+    assert max(cov["ks"]) < 0.04
+    wrong = th.copy()
+    wrong[ef.NAMES.index("f_nu")] += 0.1                          # a law offset by 0.1 dex: the PIT leans
+    assert pr.coverage(pr.pit(wrong, data, s["logy"]))["ks"][0] > 0.2
+
+
+def test_the_capture_probability_from_draws_and_from_cells():
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    n = 4
+    z = np.zeros((n, 7))
+    z[:, 0] = [-1.0, -1.0, -1.0, -1.0]
+    z[:, 5] = [-1.2, -1.3, -2.0, -2.5]                       # two within 0.6 dex of ν_c, two beyond
+    stage = {"stars": {"draws_count": np.array([n]), "draws_start": np.array([0])},
+             "draws": {"z": z, "log_l": np.zeros(n), "log_q": np.zeros(n), "log_pi": np.zeros(n)}}
+    assert ss.lsp_capture(stage, 0) == pytest.approx(0.5)
+    stage["draws"]["log_l"] = np.array([0.0, 0.0, -50.0, -50.0])
+    assert ss.lsp_capture(stage, 0) == pytest.approx(1.0)
+
+
+def _study(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "studies" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(ROOT / "studies"))
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_every_size_plans_within_the_cluster_s_limits():
+    s = _study("66_rehearsal_v1")
+    for size in s.SIZES:
+        r = s.run(size=size)
+        assert len(r.stages) <= 50 and sum(st.count for st in r.stages) <= 500
+        for st in r.stages:
+            res = st.resources
+            assert res.get("partition") in ("genx", "gpu")
+            if res["partition"] == "gpu":
+                assert res["cpus_per_task"] == 1
+
+
+@needs_donors
+@pytest.mark.slow
+def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monkeypatch):
+    from gaia_asteroseismology.tasks import star_stage as task
+    from gaia_asteroseismology.tasks.runner import run_index
+    s = _study("66_rehearsal_v1")
+    run = s.run(local=True, root=str(tmp_path))
+    out = tmp_path / run.name
+    head = {}
+    monkeypatch.setattr(task, "load_head", lambda p: head["h"])
+    for stage in run.stages:
+        if stage.name == "stars":
+            with np.load(out / "survey" / "truth.npz") as f:
+                head["h"] = Head({int(i): y for i, y in zip(f["source_id"], f["logy"], strict=True)})
+        for i in range(stage.count):
+            run_index(run, stage.name, i, out)
+        if stage.name == "survey":                    # a few stars: hold out every third, the lune may hold none
+            with np.load(out / "survey" / "truth.npz") as f:
+                t = {k: f[k] for k in f.files}
+            t["held_out"] = np.arange(t["held_out"].size) % 3 == 0
+            np.savez(out / "survey" / "truth.npz", **t)
+    survey = json.loads((out / "survey" / "survey.json").read_text())
+    assert survey["dr4_files"] and survey["batches"]["list"] >= 1
+    with np.load(out / "survey" / "truth.npz") as f:
+        assert f["held_out"].dtype == bool and "spectrum_kind" in f.files
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    merged = ss.read(out / "merge1" / "stars.h5")["stars"]
+    assert "lsp_capture" in merged and np.all(np.isfinite(merged["lsp_capture"][merged["draws_count"] > 0]))
+    fit = json.loads((out / "fit" / "fit.json").read_text())
+    assert fit["hold_out"] and fit["stars_used"] >= 1
+    assert (out / "fit" / "fit.npz").exists() and (out / "fit-contam" / "fit.npz").exists()
+    pred = json.loads((out / "predictive" / "predictive.json").read_text())
+    assert pred["stars"] >= 1 and np.isfinite(pred["score_mean"]) and "coverage" in pred
+    assert json.loads((out / "pred-contam" / "predictive.json").read_text())["model"] == "baseline+contamination"
+    written = {}
+    monkeypatch.setattr(s.support if hasattr(s, "support") else __import__("study_support"), "FIGURES", tmp_path)
+    monkeypatch.setattr(__import__("study_support"), "replace_numbers", lambda prefix, d: written.update(d))
+    res = s.read(path=out)                                       # the reading, on the chain's own outputs
+    assert set(res["bias"]) == {"fit", "fit-truth", "fit-nosel", "fit-contam"}
+    assert (tmp_path / "br01_rehearsal_bias.pdf").exists() and (tmp_path / "br02_rehearsal_predictive.pdf").exists()
+    assert {"rhvB1StageBias", "rhvPredNuNinety", "rhvRetried", "rhvPredScoreContam"} <= set(written)

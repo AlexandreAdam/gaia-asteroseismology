@@ -106,6 +106,7 @@ class EncoderConfig:
     max_rows: int = MAX_ROWS_DR4
     inputs: str = "raw"             # "raw" or "mixture" (lab notebook A29)
     skip: int = 0                   # the context's skip into the output (0: none)
+    population: bool = False        # conditioned on a population: its centre and widths in (x, log Δν) as context
 
     def __post_init__(self):
         if self.width % self.heads:
@@ -117,7 +118,8 @@ class EncoderConfig:
 
     @property
     def n_context(self) -> int:
-        return N_CONTEXT_FEATURES + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
+        return (N_CONTEXT_FEATURES + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
+                + (N_POPULATION_FEATURES if self.population else 0))
 
     @property
     def output_size(self) -> int:
@@ -128,6 +130,16 @@ class EncoderConfig:
 N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features (both inputs)
 N_CONTEXT_FEATURES = 11        # context_features
 N_BAND_FEATURES = 4            # per band, with mixture inputs: present, log10 s_b, asinh(s_b/σ̃_b), asinh(μ_b/σ̃_b)
+N_POPULATION_FEATURES = 4      # with a population: its centre (m_x, m_d) and log widths (log s_x, log s_d)
+POPULATION_CENTRES = (-1.65, -2.1, -1.3, -1.3)   # x, log Δν [log₁₀ d⁻¹]; log₁₀ s_x, log₁₀ s_d [dex]: the
+POPULATION_SCALES = (1.0, 1.0, 0.4, 0.4)         # training range's middle and half-span, so each feature is order one
+
+
+def population_features(population):
+    """The population's centre (m_x, m_d) and widths (s_x, s_d) [dex] as order-one features (4,)."""
+    p = jnp.asarray(population, jnp.float64)
+    raw = jnp.stack([p[0], p[1], jnp.log10(p[2]), jnp.log10(p[3])])
+    return ((raw - jnp.asarray(POPULATION_CENTRES)) / jnp.asarray(POPULATION_SCALES)).astype(F32)
 
 
 def token_features(values):
@@ -235,7 +247,9 @@ class StarEncoder(eqx.Module):
 
     def __call__(self, dt, values, mask, context):
         frequencies = jax.lax.stop_gradient(self.frequencies)
-        u_c = context_features(context)
+        u_c = context_features(context[:len(CONTEXT)])
+        if self.config.population:                      # the population follows the star's context (posterior.py)
+            u_c = jnp.concatenate([u_c, population_features(context[len(CONTEXT):len(CONTEXT) + 4])])
         if self.config.inputs == "mixture":
             rows, bands = mixture_features(values, mask)
             u_c = jnp.concatenate([u_c, bands])

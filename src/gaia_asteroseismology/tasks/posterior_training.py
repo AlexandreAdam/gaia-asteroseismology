@@ -127,7 +127,7 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     warmup: int = 10_000, preset: str = "calibrated", encoder_inputs: str = "raw", skip: int = 0,
                     domain: str = "", probe_run: str = "", probe_stage: str = "chains", snapshot_every: int = 0,
                     model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False,
-                    init_from: str = "", init_checkpoint: int = 0):
+                    init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
@@ -135,7 +135,11 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     (``model_stage`` set to this one) starts after it and continues. ``lsp`` (with ``template``): every training star
     carries a long secondary period drawn from its prior, and the head infers its three parameters too (T1.13's one
     model; ``TemplatePrior(lsp=True)``, ``parameters.TEMPLATE_LSP``). ``g_only`` (with ``lsp``): the stars have G rows only
-    and the head infers no band ratios (``TEMPLATE_G_LSP``), as the G-only likelihood it proposes for."""
+    and the head infers no band ratios (``TEMPLATE_G_LSP``), as the G-only likelihood it proposes for. ``parameters``
+    "xd" (with the template): the head infers only ν_c and the spacing's factor c, the star's (x, log Δν), the other
+    parameters left to the likelihood. ``population``: the network is conditioned on a population density in
+    (x, log Δν), drawn around each training star's truth (``posterior.draw_population``): it learns the star's posterior
+    under that population."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -158,8 +162,12 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     if g_only and not lsp:
         raise ValueError("--g-only is built for the LSP head (--template --lsp)")
     names = ((TEMPLATE_G_LSP if g_only else TEMPLATE_LSP) if lsp else TEMPLATE) if template else ONE_MODE
+    if parameters:
+        if parameters != "xd" or not template:
+            raise ValueError("--parameters takes 'xd' (ν_c and the spacing's factor), with --template")
+        names = ("frequency", "dnu_factor")
     encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
-                            inputs=encoder_inputs, skip=skip)
+                            inputs=encoder_inputs, skip=skip, population=population)
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
                       second_order_weight=second_order_weight, parameterization=parameterization)
     key = jax.random.PRNGKey(seed + 1000 * ctx.index)
@@ -203,6 +211,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     script_params = script_parameters(training, n_workers=n_workers, seed=seed, source_run=source_run,
                                       template=template, lsp=lsp, g_only=g_only, sigma_zero=sigma_zero, preset=preset,
                                       encoder_inputs=encoder_inputs, skip=skip, domain=domain,
+                                      **({"parameters": parameters} if parameters else {}),
+                                      **({"population": True} if population else {}),
                                       **({"init_from": init_from, "init_checkpoint": init_checkpoint} if init_from else {}))
     selection = None
     if domain:

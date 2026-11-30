@@ -11,6 +11,11 @@ and ``ParameterSpace.inverse``; the density in θ is
 
     log q(θ | x) = log q(φ | z) + log |∂φ/∂θ|,    φ = T(θ),  z = E(x).
 
+**Conditioned on a population** (``EncoderConfig.population``): each star's context also carries a population density,
+Gaussian in (x, log₁₀ Δν) with centre m and widths s; in training it is drawn around the star's truth,
+m = (x, log Δν)_true + s ε (``draw_population``), so that the network learns the star's posterior under the population,
+p(θ | D, m, s) ∝ L(D | θ) π(θ) N((x, log Δν)(θ); m, diag s²), the target the guided sampler approximates.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -57,6 +62,9 @@ class PosteriorModel(eqx.Module):
     space: ParameterSpace = eqx.field(static=True)
 
     def loss(self, batch: dict, key, log_snr=None):
+        if self.encoder.config.population:           # each star a population drawn around its truth (module docstring)
+            key, k_pop = jax.random.split(key)
+            batch = with_population(batch, draw_population(batch["theta"], k_pop))
         z = self.encoder.encode(batch)
         phi = self.space.forward(batch["theta"], teff_of(batch))
         return score_matching_loss(self.head, phi.astype(jnp.float32), z, key, log_snr)
@@ -80,6 +88,38 @@ class PosteriorModel(eqx.Module):
                  method: str = "heun"):
         """log q(θ | x) at θ (B, n, len(PARAMS)) (``stream.PARAMS`` order; only the inferred parameters matter) (B, n)."""
         return _log_prob(self, batch, theta, steps, grid, c, method)
+
+
+POPULATION_WIDTHS = ((0.02, 0.2), (0.01, 0.1))     # training's population widths in x and log Δν [dex], log-uniform
+
+
+def true_xd(theta):
+    """(x, log₁₀ Δν) of θ (``stream.PARAMS`` order, (B, P)): log₁₀ ν_c and log₁₀ (c Δν_SR(ν_c))."""
+    from ..stars.solar_like import large_separation
+    from .stream import PARAMS
+    th = jnp.asarray(theta, jnp.float64)
+    nu = th[:, PARAMS.index("frequency")]
+    return jnp.stack([jnp.log10(nu), jnp.log10(th[:, PARAMS.index("dnu_factor")] * large_separation(nu))], -1)
+
+
+def draw_population(theta, key):
+    """A population for each training star (B, 4): widths (s_x, s_d) log-uniform over ``POPULATION_WIDTHS``, the centre
+    m = (x, log Δν)_true + s ε, ε ~ N(0, I). The joint p(θ, m) = π(θ) N(m; θ_xd, S) makes the posterior the network
+    learns p(θ | D, m, S) ∝ L π N(θ_xd; m, S): the star's posterior under that population."""
+    k_s, k_e = jax.random.split(key)
+    b = theta.shape[0]
+    lo = jnp.log(jnp.asarray([w[0] for w in POPULATION_WIDTHS]))
+    hi = jnp.log(jnp.asarray([w[1] for w in POPULATION_WIDTHS]))
+    s = jnp.exp(lo + (hi - lo) * jax.random.uniform(k_s, (b, 2), jnp.float64))
+    m = true_xd(theta) + s * jax.random.normal(k_e, (b, 2), jnp.float64)
+    return jnp.concatenate([m, s], -1)
+
+
+def with_population(batch: dict, population) -> dict:
+    """The batch with each star's population (B, 4): centre (m_x, m_d) [log₁₀ d⁻¹], widths (s_x, s_d) [dex], appended
+    to its context, as a population-conditioned encoder reads it (inference passes the population it wants)."""
+    context = jnp.asarray(batch["context"], jnp.float64)[:, :len(CONTEXT)]
+    return {**batch, "context": jnp.concatenate([context, jnp.asarray(population, jnp.float64)], -1)}
 
 
 # Compiled once per batch shape and solver setting, and reused: run eagerly, every call traced the solver's scans

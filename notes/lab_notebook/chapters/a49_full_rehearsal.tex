@@ -256,6 +256,74 @@ On purpose, for the first round; each returns in a later round or is tested apar
 \item \textbf{Scale}: 400 stars test for bias against errors at that size, not the budget at $10^6$ (Chapter~\ref{ch:a44_budget}).
 \end{itemize}
 
+\section{The rehearsal v1: T1's chain under DR4's conditions (study 66 v1; built 2026-11-30)}\label{sec:a49_v1}
+\paragraph{Purpose.} Round one tested the hand-off from stars to the law under easy conditions. Version 1 removes every
+simplification production does not make, so that what it measures is what DR4 will give: does the law come back, how
+far is the fast route's result from the truth (the systematic bias of Chapter~\ref{ch:a54_gold}, ``Using a fast method at a
+measured bias''), and do the diagnostics catch what goes wrong. It runs the steps of DR4's campaign (study 83's tasks with
+their options), so it is also the drill of the DR4 runbook.
+
+\paragraph{What changes from round one.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Light curves richer than the fitted model.} 60\,\% of the stars take the spectrum of model N, 20\,\% model P's
+  $\ell=0,1,2$ comb, each fitted to a \emph{Kepler} giant (study 77's input) and moved to the star's own $\nu_{\max}$ and $\Delta\nu$
+  from the law: the modes' comb is stretched around its centre to the star's spacing, the background scaled with $\nu_{\max}$,
+  the total rms set to the population's amplitude. The other 20\,\% are the template itself. The truth's $(\nu_{\max},\Delta\nu)$
+  is the law's, so the law's truth is unchanged.
+\item \textbf{Real long secondary periods.} The 40\,\% of stars with an LSP take it, three times in four, from an OGLE-III
+  giant of similar $\nu$ (study 78's donors: its LSP's rms over its oscillation's, its period over its oscillation period,
+  its quality); the rest from the strong half of the model's prior, so that captures happen and the flag is tested.
+\item \textbf{DR4's files and the instrument fitted.} The survey is written as DR4 will serve it (raw DataLink batches,
+  gaia\_source columns, the commanded scan law) and read by the real reader. The drift and a jitter varying with sky, $G$ and
+  colour are planted in the giants exactly as in 30\,000 simulated quiet stars, and the instrument is \emph{fitted} on the
+  quiet stars. The bad epochs stay in.
+\item \textbf{T1's population and its cut}: the luminosity function, the S/N mix, each star's $(\hat\ell,\hat\tau,\hat\phi)$
+  covariance; the cut on $G$, the rows and $\hat s_G$ with the fitted instrument, the cut on $(\hat\ell,\hat\tau)$ in the fit.
+\item \textbf{The production route}: the network's draws with importance sampling under the exact likelihood (the LSP in), $\hat
+  k$ flagging, the flagged stars retried at 16\,384 draws (the ladder's first rung); every draw stored.
+\item \textbf{The LSP-capture flag} in each star's row: the posterior probability that $|\log\nu_c-\log\nu_L|<0.6$\,dex
+  (Chapter~\ref{ch:a61_lsp}'s flag), from the stored draws.
+\item \textbf{A held-out sky.} The stars on the network's test lune (36$^\circ$ of ecliptic longitude, 10\,\% of the sky)
+  are left out of the fit. Neither the network nor the law has seen them.
+\end{itemize}
+
+\paragraph{The held-out predictive check.} For each held-out star, the fitted law predicts its $(\log\nu_{\max},\log\Delta\nu)$
+from its measured $(\hat\ell,\hat\tau,\hat\phi)$ alone, without its light curve: a mixture of Gaussians over its
+luminosity's outlier state, the law's uncertainty carried by averaging over draws of $\Lambda$ from the fit. Two scores:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item against the \textbf{truth} (simulations only): the truth's percentile in its prediction, uniform if the law and its
+  scatter are right; the share of truths inside the central 50\,\% and 90\,\% intervals;
+\item against the star's \textbf{own likelihood} (also on DR4): the log of the probability the prediction gives the star's
+  stored likelihood. Its sum with the measurements' own evidence is the fit's log likelihood (tested to $10^{-9}$). On the
+  same held-out stars it ranks population models: the baseline against the contamination component here, the menu on DR4.
+\end{itemize}
+At the true law, on 3\,000 synthetic stars, the check is calibrated: 50\,\% and 90\,\% of the truths inside the 50\,\% and
+90\,\% intervals, to within 3.5 points (a test). A law offset by 0.1\,dex in $\nu_{\max}$ moves the percentiles off uniform
+by more than 0.2.
+
+\paragraph{The arms.} The fit on the stage's draws; the same fit on the true $(\log\nu_{\max},\log\Delta\nu)$ (their
+difference is the per-star stage's own bias); the fit without the selection term; the fit with the contamination
+component.
+
+\paragraph{Three sizes, each read before the next.} A pilot of about 100 stars drawn (every piece end to end, checked by
+hand, the cost per star measured); about 3\,000 drawn, 2\,000 kept (does the law come back; the diagnostics' rates that
+DR4's 2\,000-star pilot is judged against); about 40\,000 drawn, 25\,000 kept (the bias at the science budget's resolution,
+run while DR4's first days need only CPUs).
+
+\paragraph{The reading, fixed before the data} (\code{studies/66\_rehearsal\_v1.py --read}; figures br01, br02).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The bias}: per budget parameter ($b_1=-a_g$, $c_1=4a_g+b_\nu$, $b_2=-1.5a_\rho$, $c_2=6a_\rho+b_\Delta$),
+  the estimate minus the truth in units of the science budget (0.01 in $b$, 0.1 in $c$), for every arm.
+\item \textbf{The stars' fates}: kept, flagged by $\hat k$, retried by the first rung, failed, flagged as captured, outside the
+  domain, held out.
+\item \textbf{The predictions}: the coverage curves of the held-out truths, for the stage's law and the truth's; the two
+  models' mean log scores.
+\end{itemize}
+\textbf{Ready for DR4's pilot as built} if the exponents' pulls are within $\pm2$, the coverage within a few points of
+$\alpha$, and the rates as the gold sample's. Otherwise the reading says where: the stage (the stage's fit against the
+truth's), the population model (the truth's fit against the truth, and the predictions), or the selection (the arm
+without it).
+
 \section{Decisions}\label{sec:a49_decisions}
 (2026-11-24.) The population fit carries the latents' population (luminosity, temperature along the branch, metallicity
 along the luminosity, the mass's dependence on the metallicity; fitted), never flat priors; the metallicity is in from the
