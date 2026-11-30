@@ -1,0 +1,89 @@
+\chapter{The fixed-exponent fit and its EM}\label{ch:bF_fixed}
+
+The first form of the population fit (studies 05--06, M5): the scaling relations with their textbook exponents, flat
+priors on each star's luminosity and temperature, Gaia's errors one constant for every star, and an EM. T1 fits the
+exponents instead (Chapter~\ref{ch:b6_population}); this fit is kept because the solar-like priors of the class-evidence
+pipeline are built from it (Chapter~\ref{ch:b5_evidence}) and because its closed forms are the special case
+$a_g=1$, $b_\nu=-\frac12$, $a_\rho=\frac12$, $b_\Delta=0$, no metallicity and flat latents of the fit T1 runs.
+
+\section{The model}
+Star $n$ has latent $x_n=(m_n,\ell_n,\tau_n)$ and seismic observables $y_n=(\log\numax,\log\Delta\nu)$, linked by the
+textbook relations
+\begin{equation}
+y_n = A\,x_n + b_0 + f + e_n,\qquad A=\begin{pmatrix}1&-1&3.5\\ 0.5&-0.75&3\end{pmatrix},\qquad
+e_n\sim\N(0,\mathrm{diag}(s_\nu^2,s_{\Delta\nu}^2)),
+\label{eq:fixed_relation}
+\end{equation}
+with $m_n\sim\N(\mu_M,\sigma_M^2)$, broad priors on $\ell_n$ and $\tau_n$, and the measurements of
+Section~\ref{sec:b6_measurements} with $\sigma_L=0.08$, $\sigma_T=0.0085$, $\sigma_{\rm out}=0.5$ and $\sigma_A=0.04$\,dex
+for every star. Its hyperparameters are $\psi=(\mu_M,\sigma_M,f_\nu,f_{\Delta\nu},s_\nu,s_{\Delta\nu},\eta)$, with a weak
+$\N(0,0.1^2)$ prior on $f$ and broad priors on the rest.
+
+\begin{figure}[!htbp]
+\centering
+\input{../common/hier_graph.tex}
+\caption{The fixed-exponent model as a graphical model. Open circles: latent; shaded: observed. Per star $n$:
+mass $m_n$, luminosity $\ell_n$, temperature $\tau_n$, outlier flag $z_n$, seismic observables
+$y_n=(\log\numax,\log\Delta\nu)$ and systematics $\beta_n$; data are the light curve $D_n$, Gaia $L^{\rm obs}_n$,
+$T^{\rm obs}_n$, and for anchors $M^{\rm obs}_n$. Population: $\mu_M,\sigma_M$; scaling relations $f,s$; outlier
+fraction $\eta$; instrument $\phi_{\rm sys}$ (held fixed).}
+\label{fig:hiergraph}
+\end{figure}
+
+\section{Closed-form marginal likelihood}
+Below the light curve everything is linear-Gaussian. For star $n$ and outlier flag $z$, the Gaia and anchor data give a
+Gaussian $q(x_n)=\N(\mu_x,P_x)$ (diagonal, since each latent is constrained by one measurement); the relations then
+predict
+\begin{equation}
+p(y_n\mid \text{Gaia}_n,z,\psi)=\N\!\big(y_n;\ m_z,\ C_z\big),\qquad m_z=A\mu_x+b_0+f,\quad C_z=AP_xA^{\sf T}+\mathrm{diag}(s^2).
+\end{equation}
+Against a likelihood stored as components $(w_k,\mu_k,\Sigma_k)$,
+\begin{equation}
+p(D_n,\text{Gaia}_n\mid\psi)=\sum_{z\in\{0,1\}}\pi_z\,p(\text{Gaia}_n\mid z,\psi)\sum_k w_k\,\N\!\big(\mu_k;\ m_z,\ C_z+\Sigma_k\big),
+\qquad \pi_1=\eta,
+\label{eq:fixed_marg}
+\end{equation}
+exact given the components, $O(K)$ per star, with an exact gradient. The per-star posterior over components,
+$r_{nkz}\propto\pi_z w_k\N(\mu_k;m_z,C_z+\Sigma_k)$, is the hierarchical posterior.
+
+\section{EM}
+\textbf{E-step}: for each star, the responsibilities $r_{nkz}$ and, for each $(k,z)$, the Gaussian posterior of
+$(x_n,y_n)$ (Kalman conditioning). They give the expected sufficient statistics $\E[m_n]$, $\E[m_n^2]$, $\E[d_n]$,
+$\E[d_n^2]$ with $d_n=y_n-Ax_n-b_0$, and $\E[z_n]$. \textbf{M-step} (closed form):
+\begin{equation}
+\mu_M=\overline{\E m},\quad \sigma_M^2=\overline{\E m^2}-\mu_M^2,\quad
+f_i=\frac{\overline{\E d_i}}{1+s_i^2/(N\,0.1^2)},\quad s_i^2=\overline{\E d_i^2}-2f_i\overline{\E d_i}+f_i^2,\quad
+\eta=\overline{\E z},
+\end{equation}
+the overlines averages over stars. Each iteration is one pass over the data, a map--reduce of 7 numbers a star.
+
+\paragraph{Why EM is slow here, and three remedies.} EM converges at a rate set by the fraction of information that is
+missing. Two directions are barely constrained per star: the mass--offset degeneracy (Section~\ref{sec:b6_term}) and
+the split of variance between $\sigma_M$ and the scatters $s$. The code has \textbf{PX-EM} (after each M-step, a 1-D
+optimisation along the exact degeneracy direction, which needs only the anchors; Liu, Rubin \& Wu 1998),
+\textbf{SQUAREM} (extrapolation along the EM path, 3 passes a step; Varadhan \& Roland 2008), and \textbf{L-BFGS on the
+exact marginal}, whose gradient is by Fisher's identity the expected complete-data score under the E-step's posterior,
+from the same statistics. Which converges in the fewest passes is study 06.
+
+\paragraph{Hyperparameter uncertainty, and data that do not fit in one pass.} With compressed likelihoods the marginal
+is cheap (14\,ms for 3600 stars and $K=20$), so $p(\psi\mid D)$ can be sampled (\code{emcee}); at large $N$ the Laplace
+approximation from the same objective's Hessian scales. For data that do not fit in one pass, online EM (Capp\'e \&
+Moulines 2009) keeps a running average of the sufficient statistics, $S_t=(1-\rho_t)S_{t-1}+\rho_t\,\bar
+s(\text{minibatch}_t)$ with $\rho_t=(t+2)^{-0.6}$, and applies the M-step after every minibatch.
+
+\begin{codebox}
+\textbf{Modules.} \code{population\_inference/\allowbreak{}}: \code{hierarchical\_model} (\code{Hyperparameters}, the Gaia
+error constants, \code{simulate\_physics}, \code{log\_posterior}, the degeneracy direction), \code{expectation\_maximization}
+(\code{e\_step}, \code{m\_step}, \code{run\_em}, \code{run\_squarem}, \code{run\_px\_em}, \code{run\_online\_em},
+\code{log\_marginal\_likelihood}), \code{gradient\_optimization} (\code{run\_lbfgs}), \code{likelihood\_compression} (a
+star's 2-D $(\numax,c)$ grid as Gaussian components), \code{evidence\_priors} (the solar-like priors,
+Chapter~\ref{ch:b5_evidence}).
+
+\textbf{Tests.} \code{test\_population\_inference} (EM never decreases the posterior, the gradient against finite
+differences, flat along the degeneracy without anchors, compression keeps the strongest basins), \code{test\_class\_priors}.
+
+\textbf{Review.} The physics is drawn twice, by \code{hierarchical\_model.simulate\_physics} (study 06) and
+\code{PopulationModel.sample}; one sampler would do. The Gaia error constants live in \code{hierarchical\_model} and are
+imported by \code{population\_model}, \code{evidence\_priors} and \code{exponent\_fit}: observation-model constants held by
+an inference module.
+\end{codebox}

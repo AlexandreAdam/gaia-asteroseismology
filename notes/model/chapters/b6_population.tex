@@ -1,21 +1,12 @@
 \chapter{The population}\label{ch:b6_population}
 
-What the project wants are population quantities: the fraction of stars in each class, the distributions
-of $\numax$, $\Delta\nu$, linewidths and amplitudes within each, and the stellar relations behind them
-(the scaling relations, the mass distribution). This chapter is the top of the graphical model of
-Eq.~\eqref{eq:joint}, $p(\Psi)\prod_n p(\theta_n\mid\Psi)$: what the population is, how the simulator draws it,
-how it is inferred from the stored per-star outputs, and what each star must store for that.
-
-The population has two layers, at two stages of completion:
-\begin{itemize}[leftmargin=*, itemsep=1pt]
-\item \textbf{the stellar relations}: mass, luminosity and temperature, linked to $\numax$ and $\Delta\nu$ by
-  scaling relations with offsets and scatter (Sec.~\ref{sec:scalinglayer}). Built, with its EM, and tested on
-  solar-like stars alone (studies 05--06); it also builds each star's solar-like prior
-  (Chapter~\ref{ch:b5_evidence});
-\item \textbf{the class mixture}: class fractions and the within-class distributions, fitted to every star's class
-  evidences (Sec.~\ref{sec:mixture}, in the appendix of classes: the first paper, T1, needs only the relations;
-  the mixture comes back with T2$'$).
-\end{itemize}
+What T1 measures is a population quantity: how $\numax$ and $\Delta\nu$ scale with a giant's gravity, mean density,
+temperature and metallicity, from the most luminous giants down to where Kepler's relations were calibrated. This
+chapter is the top of the graphical model of Eq.~\eqref{eq:joint}, $p(\Psi)\prod_n p(\theta_n\mid\Psi)$: the relations
+with their exponents free, the population of the stars' latent mass, luminosity, temperature and metallicity, how each
+is measured, and the fit (\code{exponent\_fit}) that infers them from the per-star stage's stored likelihoods
+(Sec.~\ref{sec:b7_star_stage}), with T1's selection and a choice of population models. The earlier fit with the
+textbook exponents and its EM are Appendix~\ref{ch:bF_fixed}; the class mixture, Appendix~\ref{ch:bD_classes}.
 
 \section{The population as the simulator draws it}\label{sec:popdraw}
 \code{PopulationModel} samples $p(\theta_n\mid\Psi)$. Per star, in $\log_{10}$ units relative to the Sun:
@@ -23,23 +14,24 @@ The population has two layers, at two stages of completion:
 \small
 \begin{tabularx}{\textwidth}{l X}
 \toprule
-luminosity & $\ell\sim\mathcal{U}(\ell_{\rm lo},\ell_{\rm hi})$ (broad in the inference) \\
+luminosity & $\ell\sim\mathcal{U}(\ell_{\rm lo},\ell_{\rm hi})$, or T1's luminosity function (below) \\
 temperature & $\tau=\tau_3+\beta(\ell-3)+\N(0,\sigma_\tau^2)$ (the giant branch) \\
-mass & $m\sim\N(\mu_M,\sigma_M^2)$ \\
-seismology & $(\log\numax,\log\Delta\nu)=A\,(m,\ell,\tau)+b_0+f+\N(0,{\rm diag}\,s^2)$ (Sec.~\ref{sec:scalinglayer}) \\
+metallicity & with \code{metallicity}: $\phi=\phi_3+\rho(\ell-3)+\N(0,\sigma_\phi^2)$, $\phi=[{\rm Fe/H}]$ \\
+mass & $m\sim\N(\mu_M,\sigma_M^2)$, shifted by $k(\phi-\phi_3)$ at fixed $L$ and $T_{\rm eff}$ ($k=0.36$, the isochrones') \\
+seismology & $(\log\numax,\log\Delta\nu)$ by the relations of Eq.~\eqref{eq:scalingrel} at the textbook exponents, with
+  offsets $f$, scatter $s$ and metallicity terms $\gamma$ (0 by default) \\
 Gaia & $L^{\rm obs}=\ell+\N(0,\sigma_L^2)$, plus $\N(0,\sigma_{\rm out}^2)$ with probability $\eta$; $T^{\rm obs}=\tau+\N(0,\sigma_T^2)$;
-  anchors $M^{\rm obs}=m+\N(0,\sigma_A^2)$ (a few \%) \\
-class & $z\sim{\rm Cat}(\pi)$ over the model's classes, plus the misspecified ones for tests \\
+  $\phi^{\rm obs}=\phi+\N(0,\sigma_{\phi}^2)$; anchors $M^{\rm obs}=m+\N(0,\sigma_A^2)$ (a few \%) \\
 amplitude & $\log A=\log A_0+b\log(\numax/\mu{\rm Hz})+c\log(T_{\rm eff}/5934\,{\rm K})+\N(0,0.1^2)$ \\
-one mode & the generator: a regime, then period, knee timescale or $Q$ (Chapter~\ref{ch:b2_signals}) \\
+light curve & the nested template plus an LSP in every star (Chapter~\ref{ch:b2_signals}); the classes for the other
+  goals (Appendix~\ref{ch:bD_classes}) \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The amplitude relation starts from the Kepler giant fit, $A_0=860$\,ppm, $b=-0.71$ (Mosser et al.\ 2012), with
-the Ballot et al.\ (2011) band factor, $c=-0.8$. That fit covers $\numax\approx3$--200\uHz; our luminous giants
-($\numax\approx0.05$--3\uHz) are an extrapolation, where the scaling relations themselves are known to drift (Yu
-et al.\ 2020). Like every relation here it is a hyperparameter to learn, not a fixed input. Non-solar classes keep
-$\numax$ and $\Delta\nu$ only as physics: their truth reports none.
+The amplitude relation starts from the Kepler giant fit, $A_0=860$\,ppm, $b=-0.71$ (Mosser et al.\ 2012), with the
+Ballot et al.\ (2011) band factor, $c=-0.8$. That fit covers $\numax\approx3$--200\uHz; our luminous giants
+($\numax\approx0.05$--3\uHz) are an extrapolation. It is the simulator's alone: the fit below has no term in the
+amplitude.
 
 \paragraph{T1's population, for the rehearsal.} With \code{t1\_list} and \code{large\_amplitudes} the draws are T1's
 (\code{rehearsal-survey -{}-t1}). $\ell$ follows the December list's luminosity function per 0.1\,dex bin over 2.2--4.0
@@ -49,116 +41,131 @@ so that distance, brightness and error go together, and has its own errors, the 
 $\sigma_\ell^2=(0.8686\,\sigma_\varpi/\varpi)^2+0.03^2$, $\sigma_\tau=0.006$\,dex, correlation 0.6, $\sigma_{\rm [Fe/H]}$ the
 catalogue's; $(L^{\rm obs},T^{\rm obs})$ are drawn from them and the covariance $R_n$ is kept. In each bin a share of
 large-amplitude stars, DR3's variable fraction times the long-period variables' share of the variables, has
-$\log A\sim\N(-1.27+b_L\log(\numax/0.5\uHz),\,0.28^2)$ ($b_L$ open: $-0.71$ by default, OGLE's small-amplitude giants
-suggest $-1.3$); the others keep the relation. The survey then keeps only the stars that pass T1's cut on the measured
-values, $\hat s_G$ from their rows.
+$\log A\sim\N(-1.27+b_L\log(\numax/0.5\uHz),\,0.28^2)$ ($b_L=-0.71$ by default); the others keep the relation. The
+survey then keeps only the stars that pass T1's cut on the measured values, $\hat s_G$ from their rows.
 
-\section{The stellar relations}\label{sec:scalinglayer}
-
-\paragraph{Per-star physics.} Star $n$ has latent $x_n=(m_n,\ell_n,\tau_n)=(\log M,\log L,\log T_{\rm eff}/T_\odot)$
-and seismic observables $y_n=(\log\numax,\log\Delta\nu)$. The scaling relations
-$\numax\propto M T_{\rm eff}^{3.5}/L$ and $\Delta\nu\propto M^{1/2}T_{\rm eff}^{3}/L^{3/4}$ become linear:
+\section{The relations}\label{sec:scalinglayer}
+Star $n$ has latent $x_n=(m_n,\ell_n,\tau_n,\phi_n)=(\log M,\log L,\log T_{\rm eff}/T_\odot,[{\rm Fe/H}])$ and seismic
+observables $y_n=(\log\numax,\log\Delta\nu)$. Written in the variables the physics suggests (lab notebook A31),
+$\log g=m-\ell+4\tau$ and $\log\bar\rho=m-\frac32\ell+6\tau$,
 \begin{equation}
-y_n = A\,x_n + b_0 + f + e_n,\qquad A=\begin{pmatrix}1&-1&3.5\\ 0.5&-0.75&3\end{pmatrix},\qquad
-e_n\sim\N(0,\mathrm{diag}(s_\nu^2,s_{\Delta\nu}^2)),
+\begin{aligned}
+\log\numax &= c_\nu + a_g\log g + b_\nu\,\tau + \gamma_\nu\,\phi,\\
+\log\Delta\nu &= c_\Delta + a_\rho\log\bar\rho + b_\Delta\,\tau + \gamma_\Delta\,\phi,
+\end{aligned}
+\qquad\text{that is}\qquad
+y_n = A\,x_n + b_0 + f + e_n,
 \label{eq:scalingrel}
 \end{equation}
-with solar reference values $b_0$ ($\nu_{\max,\odot}=3090$\uHz, $\Delta\nu_\odot=135.1$\uHz, $T_\odot=5777$\,K),
-\emph{offsets} $f=(f_\nu,f_{\Delta\nu})$ (corrections to the scaling relations for luminous giants) and \emph{intrinsic
-scatters} $s=(s_\nu,s_{\Delta\nu})$.
+\[
+A=\begin{pmatrix}a_g & -a_g & 4a_g+b_\nu & \gamma_\nu\\ a_\rho & -\frac32a_\rho & 6a_\rho+b_\Delta & \gamma_\Delta\end{pmatrix},
+\qquad e_n\sim\N\big(0,\mathrm{diag}(s_\nu^2,s_\Delta^2)\big),
+\]
+with $(c_\nu,c_\Delta)=b_0+f$: the solar values $b_0$ ($\nu_{\max,\odot}=3090$\uHz, $\Delta\nu_\odot=135.1$\uHz,
+$T_\odot=5777$\,K) and the \emph{offsets} $f=(f_\nu,f_\Delta)$; $s$ is each relation's \emph{intrinsic scatter}. The
+textbook law, $\numax\propto g\,T_{\rm eff}^{-1/2}$ and $\Delta\nu\propto\bar\rho^{1/2}$, is $a_g=1$, $b_\nu=-\frac12$,
+$a_\rho=\frac12$, $b_\Delta=0$, $\gamma=0$, $f=0$, where $A$ becomes $\begin{pmatrix}1&-1&3.5\\ 0.5&-0.75&3\end{pmatrix}$ in
+$(m,\ell,\tau)$. The four exponents $(a_g,b_\nu,a_\rho,b_\Delta)$ are what T1 measures; the code's
+\code{exponent\_matrix} builds $A$ from them.
 
-\paragraph{Population.} $m_n\sim\N(\mu_M,\sigma_M^2)$; $\ell_n$ and $\tau_n$ get broad priors (Gaia constrains
-them). This is the simplest population model; dependence on colour, metallicity, evolutionary state and position
-are the extensions.
-
-\paragraph{Gaia and anchor measurements.}
+\section{The latent stars}\label{sec:b6_latents}
+The latents have a population of their own, fitted with everything else (lab notebook A35):
 \begin{equation}
-L^{\rm obs}_n = \ell_n + \N(0,\sigma_L^2)\ \ \text{or, with probability }\eta,\ \ \ell_n + \N(0,\sigma_L^2+\sigma_{\rm out}^2),
-\qquad T^{\rm obs}_n = \tau_n+\N(0,\sigma_T^2),
+\begin{aligned}
+\ell &\sim \N(\mu_l,\sigma_l^2), & \tau &= \tau_0+\beta(\ell-3)+\N(0,\sigma_\tau^2),\\
+\phi &= \mu_\phi+\rho(\ell-3)+\N(0,\sigma_\phi^2), & m &= \mu_M + k\,(\phi-\E\phi)+\N(0,\sigma_M^2),
+\end{aligned}
+\label{eq:latents}
 \end{equation}
-with $\sigma_L=0.08$\,dex (parallax), $\sigma_{\rm out}=0.5$\,dex (bad parallaxes, binaries, wrong
-extinction) and $\sigma_T=0.0085$\,dex ($\approx$80\,K). A small set of \emph{anchor} stars (Kepler/APOKASC,
-clusters, eclipsing binaries) has an independent mass: $M^{\rm obs}_n=m_n+\N(0,\sigma_A^2)$, $\sigma_A=0.04$\,dex.
-These constants are the simulator's. On real stars each star's measurements carry their own covariance $R_n$ of
-$(L^{\rm obs}_n,T^{\rm obs}_n,[{\rm Fe/H}]^{\rm obs}_n)$, the thermometer's (\code{thermometer} task; its $\tau$ absolute,
-the fit's relative to the Sun, \code{exponent\_fit.measurements\_from\_thermometer}): $R_n$ replaces $\sigma_L^2$,
-$\sigma_T^2$ and the catalogue's $\sigma_{\rm [Fe/H]}^2$ with their correlations, the outliers add $\sigma_{\rm out}^2$ to
-$L^{\rm obs}$'s variance, and a star without a measured [Fe/H] keeps only $R_n$'s $(L,T)$ block. Parallax errors grow
-with distance, so $\sigma_L$ grows along the branch; on a survey with $\sigma_L$ from 0.03 to 0.18\,dex a single
-$\sigma_L$ takes $a_g$ to 0.79 and $a_\rho$ to 0.37 for 1 and $\frac12$, $R_n$ recovers them
-(\code{test\_per\_star\_covariances\_undo\_the\_bias\_of\_one\_luminosity\_error}).
+$\E\phi=\mu_\phi+\rho(\mu_l-3)$: a giant branch in $(\ell,\tau)$, a metallicity gradient along it, and a mass whose
+dependence on [Fe/H] at fixed $L$ and $T_{\rm eff}$ is the isochrones' (A31: ignored, it fakes a metallicity term or
+bends the exponents wherever [Fe/H] correlates with $L$). So $x_n\sim\N(\mu_x,\Sigma_x)$, with $\mu_x$ and $\Sigma_x$
+linear in these parameters. Without this population, with flat priors on $\ell$ and $\tau$ as in
+Appendix~\ref{ch:bF_fixed}, Gaia's 0.08\,dex luminosity errors dilute the slopes: $a_g$ came out at 0.86 for a true 1,
+the bias growing with the number of stars. With a cut on the measured values (Sec.~\ref{sec:b6_selection}) the
+population is the kept stars' parent population, wider than the cut, and $\mu_l$ may fall outside it.
 
-\paragraph{Light curve.} The likelihood of $y_n$ from the light curve, $L_n(y)=p(D_n\mid y_n)$, enters in the form the
-per-star stage stored it (Sec.~\ref{sec:b7_star_stage}), and a survey may mix the forms star by star
-(\code{Survey.from\_stars}): the grid's cells, over which the population density is integrated exactly
-(\code{cells\_log\_term}); NPE-IS's weighted draws $y_k=(x_k,x_k-u_k)$ with $w_k=L\pi/q$, for which
+\section{The measurements}\label{sec:b6_measurements}
+Each star's observed $o_n=(M^{\rm obs}_n,L^{\rm obs}_n,T^{\rm obs}_n,\phi^{\rm obs}_n)$ measures $x_n$ directly,
 \begin{equation}
-\int L_n(y)\,\N(y;m,C)\,dy\;\approx\;\frac1K\sum_{k=1}^{K}w_k\,\N(y_k;m,C),
-\label{eq:draws_term}
+o_n = x_n + \N(0,R_{n,z}),\qquad R_{n,1}=R_{n,0}+\sigma_{\rm out}^2\,e_\ell e_\ell^{\sf T},
 \end{equation}
-unbiased for every $\psi$, over at most 1024 draws a star (beyond them resampled in proportion to $w$,
-\code{draws\_from\_stage}), its error that of importance sampling under the density $\N(y;m,C)$, which grows where the
-density sits away from the star's interim posterior; or Gaussian components $(w_k,\mu_k,\Sigma_k)$, in closed form
-(Eq.~\eqref{eq:marg}; the fit's own checks on the true $y$).
+where $z_n=1$ marks a luminosity outlier (bad parallax, binary, wrong extinction), with probability $\eta$ and
+$\sigma_{\rm out}=0.5$\,dex. $R_{n,0}$ holds the star's own $3\times3$ covariance of $(L^{\rm obs},T^{\rm obs},
+\phi^{\rm obs})$, the thermometer's (\code{thermometer} task; its $\tau$ absolute, the fit's relative to the Sun,
+\code{measurements\_from\_thermometer}), and for an anchor (Kepler/APOKASC, clusters, eclipsing binaries) the mass's
+$\sigma_A^2=0.04^2$. A star without an anchor or a measured [Fe/H] has an infinite variance there: that coordinate
+informs nothing. Parallax errors grow with distance, so $\sigma_\ell$ grows along the branch: on a survey with
+$\sigma_\ell$ from 0.03 to 0.18\,dex a single $\sigma_L$ takes $a_g$ to 0.79 and $a_\rho$ to 0.37 for 1 and $\frac12$,
+and $R_n$ recovers them (\code{test\_per\_star\_covariances\_undo\_the\_bias\_of\_one\_luminosity\_error}). Without
+$R_n$, the simulator's constants serve for every star: $\sigma_L=0.08$ and $\sigma_T=0.0085$\,dex.
 
-\paragraph{Hyperparameters.} $\psi=(\mu_M,\sigma_M,f_\nu,f_{\Delta\nu},s_\nu,s_{\Delta\nu},\eta)$, with a weak
-$\N(0,0.1^2)$ prior on $f$ and broad priors on the rest.
-
-\begin{figure}[!htbp]
-\centering
-\input{../common/hier_graph.tex}
-\caption{The stellar-relations layer as a graphical model. Open circles: latent; shaded: observed. Per star $n$:
-mass $m_n$, luminosity $\ell_n$, temperature $\tau_n$, outlier flag $z_n$, seismic observables
-$y_n=(\log\numax,\log\Delta\nu)$ and systematics $\beta_n$; data are the light curve $D_n$, Gaia $L^{\rm obs}_n$,
-$T^{\rm obs}_n$, and for anchors $M^{\rm obs}_n$. Population: $\mu_M,\sigma_M$; scaling relations $f,s$; outlier
-fraction $\eta$; instrument $\phi_{\rm sys}$ (held fixed).}
-\label{fig:hiergraph}
-\end{figure}
-
-\paragraph{A built-in degeneracy.} Shifting every mass by $\delta$ while changing $(\mu_M,f_\nu,f_{\Delta\nu})
-\to(\mu_M+\delta,f_\nu-\delta,f_{\Delta\nu}-\delta/2)$ leaves every non-anchor star's likelihood exactly
-unchanged: seismology plus Gaia measures $M$ only up to the absolute calibration of the scaling
-relations. Only anchors (or the prior on $f$) fix $\delta$. This is physics, not a modelling artefact,
-and it is the main reason anchors are part of the model.
-
-\subsection{Closed-form marginal likelihood}
-Below the light curve everything is linear-Gaussian. For star $n$ and outlier flag $z$, the Gaia and
-anchor data give a Gaussian $q(x_n)=\N(\mu_x,P_x)$ (diagonal, since each latent is constrained by one
-measurement); the scaling relations then predict
+\section{A star's term}\label{sec:b6_term}
+Given $z$, everything below the light curve is Gaussian. The measurements give the latents' posterior,
+$x_n\mid o_n,z\sim\N(\mu_{n,z},P_{n,z})$, and their own evidence $\N(o_n;\mu_x,\Sigma_x+R_{n,z})$ (Kalman conditioning);
+the relations then predict
 \begin{equation}
-p(y_n\mid \text{Gaia}_n,z,\psi)=\N\!\big(y_n;\ m_z,\ C_z\big),\qquad m_z=A\mu_x+b_0+f,\quad C_z=AP_xA^{\sf T}+\mathrm{diag}(s^2).
+y_n\mid o_n,z\ \sim\ \N\big(m_{n,z},C_{n,z}\big),\qquad m_{n,z}=A\mu_{n,z}+b_0+f,\quad C_{n,z}=AP_{n,z}A^{\sf T}+\mathrm{diag}(s^2),
 \end{equation}
-Against a likelihood stored as components $(w_k,\mu_k,\Sigma_k)$,
+and the star's marginal is
 \begin{equation}
-p(D_n,\text{Gaia}_n\mid\psi)=\sum_{z\in\{0,1\}}\pi_z\,p(\text{Gaia}_n\mid z,\psi)\sum_k w_k\,\N\!\big(\mu_k;\ m_z,\ C_z+\Sigma_k\big),
-\qquad \pi_1=\eta.
+Z_n(\psi)=\sum_{z\in\{0,1\}}\pi_z\,\N\big(o_n;\mu_x,\Sigma_x+R_{n,z}\big)\int L_n(y)\,\N\big(y;m_{n,z},C_{n,z}\big)\,dy,
+\qquad \pi_1=\eta,
 \label{eq:marg}
 \end{equation}
-This is exact given the components, costs $O(K)$ per star, and has an exact gradient. The per-star
-posterior over components, $r_{nkz}\propto\pi_z w_k\N(\mu_k;m_z,C_z+\Sigma_k)$, is the hierarchical
-posterior: the likelihood multiplied by the population-implied prior.
+$L_n(y)=p(D_n\mid y_n)$ the likelihood of $y$ from the light curve. That likelihood enters in the form the per-star stage
+stored it, and a survey may mix the forms star by star (\code{Survey.from\_stars}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The grid's cells.} $L_n$ is constant over each stored cell, of mass $e^{\mu}$ and widths $(w_x,w_u)$ in
+  the grid's coordinates $(\log_{10}\nu_c,u)$, $u=\log_{10}(\nu_c/\Delta\nu)$; a column cell is one piece per bin of $u$.
+  In $y$ the integral over a piece is, at fixed $\log\nu_c$, a difference of normal CDFs in $\log\Delta\nu$, exact, and
+  over $\log\nu_c$ two Gauss--Legendre nodes $x_a$ (cells are narrow there: two nodes agree with eight to $10^{-6}$\,nat),
+  \begin{equation}
+  \int_{\rm piece}L\,\N(y;m,C)\,dy=\frac{e^{\mu}}{w_u}\sum_a w_a\,\N(x_a;m_1,C_{11})\big[\Phi(z_a^+)-\Phi(z_a^-)\big],
+  \label{eq:cells_term}
+  \end{equation}
+  over every stored cell, with no truncation (\code{pieces\_from\_cells}, \code{cells\_log\_term}).
+\item \textbf{NPE-IS's weighted draws.} $K$ draws $z_k$ of the proposal $q$, each with $w_k=L\pi/q$ ($\pi$ the interim
+  prior of the nuisances, none in $y$), at $y_k=(x_k,x_k-u_k)$, $x_k$ the draw's $\log_{10}\nu_c$:
+  \begin{equation}
+  \int L_n(y)\,\N(y;m,C)\,dy\;\approx\;\frac1K\sum_{k=1}^{K}w_k\,\N(y_k;m,C),
+  \label{eq:draws_term}
+  \end{equation}
+  unbiased for every $\psi$, over at most 1024 draws a star (beyond them, resampled in proportion to $w$;
+  \code{draws\_from\_stage}). Its error is that of importance sampling under the density $\N(y;m,C)$, which grows where
+  the density sits away from the star's interim posterior.
+\item \textbf{Gaussian components} $(\lambda_p,\mu_p,S_p)$, in closed form,
+  $\sum_p e^{\lambda_p}\N(\mu_p;m,C+S_p)$: a star whose $y$ is measured with a Gaussian error (the fit's own checks on
+  the true $y$, \code{components\_from\_truth}).
+\end{itemize}
+The cells and the draws carry each star's own constant (its evidence under the interim prior), which no $\psi$ changes.
 
-\paragraph{The selection.} T1 keeps a star when its \emph{measured} luminosity and temperature lie in the domain,
-$2.5\le L^{\rm obs}_n\le3.7$ and $3300\le T_{\rm eff}^{\rm obs}\le5200$\,K (\code{amortized.domain.T1}). Errors carry
-stars in across these edges, so each star's term is the density of its data given that it was kept:
-Eq.~\eqref{eq:marg} divided by
+\paragraph{A built-in degeneracy.} Shifting every mass by $\delta$ while changing $(\mu_M,f_\nu,f_\Delta)\to(\mu_M+\delta,
+f_\nu-a_g\delta,f_\Delta-a_\rho\delta)$ leaves every non-anchor star's term unchanged: seismology plus Gaia measures the
+mass only up to the absolute calibration of the relations. Only the anchors, or the prior on $f$, fix $\delta$. This is
+physics, not a modelling artefact, and it is why anchors are part of the model.
+
+\section{The selection}\label{sec:b6_selection}
+T1 keeps a star when its \emph{measured} luminosity and temperature lie in the domain, $2.5\le L^{\rm obs}_n\le3.7$ and
+$3300\le T_{\rm eff}^{\rm obs}\le5200$\,K (\code{amortized.domain.T1}). Errors carry stars in across these edges, so
+each star's term is the density of its data given that it was kept: $Z_n$ divided by
 \begin{equation}
 P_n(S\mid\psi)=\sum_{z}\pi_z\,P\big((L^{\rm obs},T^{\rm obs})\in\text{box}\big),\qquad
 (L^{\rm obs},T^{\rm obs})\sim\N\big(\mu_{(\ell,\tau)},\,\Sigma_{(\ell,\tau)}+R_{n,z}\big),
 \label{eq:selection}
 \end{equation}
-the population's marginal in $(\ell,\tau)$ convolved with the star's own errors $R_{n,z}$ (with $\sigma_{\rm out}^2$ for
-an outlier). The box probability is a one-dimensional integral over $L^{\rm obs}$ of the conditional normal's mass in
-$T^{\rm obs}$, done by 32 Gauss--Legendre nodes in $\Phi(L^{\rm obs})$ (\code{exponent\_fit.selection\_log\_prob}).
-The population is then the kept stars' parent population, wider than the box. On a T1-like survey ($\sigma_L$ from
-0.03 to 0.18\,dex, luminosities falling 14 times across the box) the fit without the term gives $a_g=1.054\pm0.021$ and
+the population's marginal in $(\ell,\tau)$ convolved with the star's own errors. The box probability is a
+one-dimensional integral over $L^{\rm obs}$ of the conditional normal's mass in $T^{\rm obs}$, by 32 Gauss--Legendre
+nodes in $\Phi(L^{\rm obs})$ (\code{selection\_log\_prob}). On a T1-like survey ($\sigma_\ell$ from 0.03 to 0.18\,dex,
+luminosities falling 14 times across the box) the fit without the term gives $a_g=1.054\pm0.021$ and
 $a_\rho=0.528\pm0.009$ for 1 and $\frac12$; with it, $1.006\pm0.019$ and $0.501\pm0.008$
 (\code{test\_the\_selection\_term\_undoes\_the\_cut\_on\_measured\_luminosity}). The cut on $G$ needs no term: $G$ is
 measured to a millimagnitude, so the cut is on the true value; it shapes the parent population, which is fitted, and does
-not depend on $y$ at given $x$. Neither does the cut on the number of rows, set by the scanning law. The \code{population-fit} task applies the cut and the term
-with \code{--domain t1}.
+not depend on $y$ at given $x$. Neither does the cut on the number of rows, set by the scanning law. The cut on
+$\hat s_G$, which depends on $y$ through the amplitude, has no term. The \code{population-fit} task applies the cut and
+the term with \code{-{}-domain t1}.
 
-\subsection{The population models}\label{sec:popmodels}
+\section{The population models}\label{sec:popmodels}
 The per-star stage holds the likelihood and is run once; the population model is chosen afterwards, on the same
 stored output (\code{design/T1\_production\_rehearsal\_and\_dr4\_first\_look.md}, \S2b). A population model
 (\code{law\_models.LawModel}, passed to \code{exponent\_fit.fit} as \code{model=}) may change three things and nothing
@@ -168,101 +175,76 @@ tables below are generated from the code (\code{docs/update\_population\_models.
 \textbf{The contamination component.} A share $\varepsilon$ of the stars is drawn from the law's prediction widened by
 $W$ dex in both $\log\numax$ and $\log\Delta\nu$:
 \begin{equation}
-\int L_n(y)\Big[(1-\varepsilon)\,\N(y;m_z,C_z)+\varepsilon\,\N(y;m_z,C_z+W^2 I)\Big]\,dy
+\int L_n(y)\Big[(1-\varepsilon)\,\N(y;m_{n,z},C_{n,z})+\varepsilon\,\N(y;m_{n,z},C_{n,z}+W^2 I)\Big]\,dy
 \label{eq:contamination}
 \end{equation}
-in place of the inner integral of Eq.~\eqref{eq:marg}, for stored components and for grid cells alike;
-$\varepsilon$ is fitted (logit $\varepsilon\sim\N(\mathrm{logit}\,0.05,1.5^2)$) or held fixed, $W=1$\,dex. A star far
-off the law, such as one whose $\numax$ an LSP captured, is explained by the broad component instead of widening the
-law: on the first rehearsal's stored likelihoods, with 10 captured stars among 398, the baseline's mass spread grew from
-0.08 to 1.4\,dex and $a_g$ fell to 0.67, while the component with a mass-spread prior gave $a_g=1.01\pm0.09$ (lab notebook
-A63, test (c)). The component is in $y$ alone: the selection's term, Eq.~\eqref{eq:selection}, is unchanged. It is
-symmetric about the law, so one-sided contaminants are covered only through its width.
+in place of the integral of Eq.~\eqref{eq:marg}, for every form of the stored likelihood; $\varepsilon$ is fitted
+(logit $\varepsilon\sim\N(\mathrm{logit}\,0.05,1.5^2)$) or held fixed, $W=1$\,dex. A star far off the law, such as one
+whose $\numax$ an LSP captured, is explained by the broad component instead of widening the law: on the first
+rehearsal's stored likelihoods, with 10 captured stars among 398, the baseline's mass spread grew from 0.08 to 1.4\,dex
+and $a_g$ fell to 0.67, while the component with a mass-spread prior gave $a_g=1.01\pm0.09$ (lab notebook A63, test
+(c)). The component is in $y$ alone: the selection's term, Eq.~\eqref{eq:selection}, is unchanged. It is symmetric
+about the law, so one-sided contaminants are covered only through its width.
 
 \begin{center}
 \small
 \input{../tables/population_models.tex}
 \end{center}
 
-\subsection{EM}
-\textbf{E-step}: for each star, the responsibilities $r_{nkz}$ and, for each $(k,z)$, the Gaussian
-posterior of $(x_n,y_n)$ (standard Kalman conditioning). They give the expected sufficient statistics
-$\E[m_n]$, $\E[m_n^2]$, $\E[d_n]$, $\E[d_n^2]$ with $d_n=y_n-Ax_n-b_0$, and $\E[z_n]$.
-\textbf{M-step} (closed form):
+\section{The fit}\label{sec:b6_fit}
+The population parameters are
+\[
+\psi=(a_g,b_\nu,a_\rho,b_\Delta,f_\nu,f_\Delta,\log s_\nu,\log s_\Delta,\ \mu_M,\log\sigma_M,\mathrm{logit}\,\eta,\
+\mu_l,\log\sigma_l,\tau_0,\beta,\log\sigma_\tau,\ \gamma_\nu,\gamma_\Delta,k,\mu_\phi,\log\sigma_\phi,\rho),
+\]
+plus a population model's own (the contamination's logit $\varepsilon$). The fit maximises
 \begin{equation}
-\mu_M=\overline{\E m},\quad \sigma_M^2=\overline{\E m^2}-\mu_M^2,\quad
-f_i=\frac{\overline{\E d_i}}{1+s_i^2/(N\,0.1^2)},\quad s_i^2=\overline{\E d_i^2}-2f_i\overline{\E d_i}+f_i^2,\quad
-\eta=\overline{\E z},
+\sum_n\big[\log Z_n(\psi)-\log P_n(S\mid\psi)\big]+\log p(\psi)
+\label{eq:b6_objective}
 \end{equation}
-where overlines are averages over stars. Each iteration is one pass over the data; the M-step is
-free. The statistics are 7 numbers per star, so a pass is a map--reduce.
-
-\paragraph{Why EM is slow here, and three remedies.} EM converges at a rate set by the fraction of
-information that is missing: when a parameter is barely constrained per star, each iteration moves it
-only a little. Here two directions are like that: the mass--offset degeneracy (only the anchors constrain it)
-and the split of variance between $\sigma_M$ and the scatters $s$ (a 0.015\,dex scatter in the $\numax$ relation
-hides under a 0.08\,dex luminosity error). The code has
-\begin{itemize}[itemsep=1pt]
-\item \textbf{PX-EM}: after each M-step, a 1D optimisation along the exact degeneracy direction, which
-  needs only the anchor stars (parameter expansion, Liu, Rubin \& Wu 1998);
-\item \textbf{SQUAREM} (Varadhan \& Roland 2008): extrapolation along the EM path, 3 passes per step;
-\item \textbf{L-BFGS on the exact marginal}: by Fisher's identity the gradient of
-  $\log p(D\mid\psi)$ is the expected complete-data score under the E-step posterior, i.e.\ it is
-  computed from the \emph{same} sufficient statistics. Each function+gradient evaluation is one pass.
-\end{itemize}
-Which converges in the fewest passes is study 06 (the lab notebook).
-
-\subsection{Hyperparameter uncertainty, and data that do not fit in one pass}
-The marginal likelihood Eq.~\eqref{eq:marg} is cheap with compressed likelihoods (14\,ms for 3600 stars
-and $K=20$), so $p(\psi\mid D)$ can be sampled (\code{emcee}); at large $N$ the Laplace approximation from the
-Hessian of the same objective is the scalable alternative. Per-star results are reported either at the best-fit
-$\psi$ or averaged over posterior draws of $\psi$. For data that do not fit in one pass, online EM (Capp\'e \&
-Moulines 2009) keeps a running average of the sufficient statistics, $S_t=(1-\rho_t)S_{t-1}+\rho_t\,\bar
-s(\text{minibatch}_t)$ with $\rho_t=(t+2)^{-0.6}$, and applies the M-step after every minibatch.
+with L-BFGS-B on JAX's exact gradient, and takes its errors from the inverse Hessian at the maximum. $p(\psi)$ holds weak
+Gaussian priors about the textbook law: widths 0.5 on $a_g$ and $a_\rho$, 2 on $b_\nu$ and $b_\Delta$, 0.3\,dex on $f$,
+1.5 in $\log s$ (a factor of $e^{1.5}$ either way, which keeps the maximum finite where the data cannot resolve a
+scatter), and 1 on $\gamma$ and $k$; the latents' population is otherwise free. The start is the textbook law, the latents'
+population from the measured values (the branch's slope by a straight line through $(L^{\rm obs},T^{\rm obs})$), a
+typical giant's mass and small scatters. A survey without metallicities holds the six metallicity parameters fixed at
+zero terms; any parameter can be held at a given value (the exponents at the textbook's, the latents flat and broad).
+The cells' integral runs in chunks of eight stars, for memory under the gradient. The \code{population-fit} task runs
+the fit on a merged stage file, with the measurements from the thermometer (\code{-{}-measurements}) or the rehearsal's
+truth file, and writes the fit, its errors and every star left out, counted by why.
 
 \begin{codebox}
-\textbf{Modules.} \code{population\_inference/\allowbreak{}}, in two generations:
+\textbf{Modules.} \code{population\_inference/\allowbreak{}}:
 \begin{center}
 \small
 \begin{tabularx}{\linewidth}{l >{\raggedright\arraybackslash}X}
 \toprule
 module & what it holds \\
 \midrule
-\multicolumn{2}{l}{\emph{the population and the per-star priors (current)}} \\
-\code{population\_model} & \code{PopulationModel} (\code{sample}, \code{signal}), \code{ModePopulation} (the one-mode
-  generator), \code{AmplitudeRelation}, \code{default\_population} \\
-\code{scaling\_relations} & $A$, $b_0$ of Eq.~\eqref{eq:scalingrel} \\
-\code{evidence\_priors} & \code{class\_priors}, \code{PopulationPriors} (Chapter~\ref{ch:b5_evidence}) \\
-\multicolumn{2}{l}{\emph{the stellar-relations fit (studies 05--06)}} \\
-\code{hierarchical\_model} & \code{Hyperparameters}, the Gaia error constants, \code{simulate\_physics},
-  \code{log\_posterior}, the degeneracy direction, $\theta$ transforms \\
-\code{expectation\_maximization} & \code{e\_step}, \code{m\_step}, \code{run\_em}, \code{run\_squarem}, \code{run\_px\_em},
-  \code{run\_online\_em}, \code{log\_marginal\_likelihood} \\
-\code{gradient\_optimization} & \code{run\_lbfgs} (value and gradient from one E-step) \\
-\code{likelihood\_compression} & a star's 2-D $(\numax,c)$ grid as Gaussian components; \code{compress}, \code{pad} \\
+\code{exponent\_fit} & \code{Survey} (\code{from\_stars}: cells, draws and mixtures), \code{pieces\_from\_cells},
+  \code{cells\_log\_term}, \code{draws\_from\_stage}, \code{draws\_log\_term}, \code{selection\_log\_prob},
+  \code{measurements\_from\_thermometer}, \code{log\_likelihood}, \code{log\_prior}, \code{start}, \code{fit},
+  \code{truth\_theta} \\
+\code{law\_models} & \code{LawModel}, the contamination component and the mass-spread prior; their assumptions in words \\
+\code{population\_model} & \code{PopulationModel} (\code{sample}, \code{signal}), T1's population, \code{AmplitudeRelation} \\
+\code{scaling\_relations} & the textbook $A$ and the solar values $b_0$ \\
+\code{hierarchical\_model} & the Gaia error constants; the fixed-exponent fit (Appendix~\ref{ch:bF_fixed}) \\
 \bottomrule
 \end{tabularx}
 \end{center}
-The class mixture (Sec.~\ref{sec:mixture}) has no module yet: M5b.0 will read the likelihood file and reweight its
-grids.
+The task: \code{population-fit} (\code{tasks/rehearsal.py}).
 
-\textbf{Tests.} \code{test\_population\_inference} (EM never decreases the posterior, the gradient against
-finite differences, the marginal as a sum over stars, flat along the degeneracy without anchors, compression keeps
-the strongest basins), \code{test\_population\_model}, \code{test\_class\_priors} (the priors calibrated on the population).
+\textbf{Tests.} \code{test\_exponent\_fit} (the exponents recovered on simulated surveys and diluted by flat latents, the
+cells' term against the adaptive grid's integral and exact in $u$, no cell dropped, the metallicity terms, per-star
+covariances, the selection term), \code{test\_exponent\_fit\_draws} (the draws' term against the
+closed form; surveys mixing cells, draws and mixtures), \code{test\_law\_models}, \code{test\_t1\_population},
+\code{test\_population\_model}.
 
 \textbf{Review.}
 \begin{itemize}[leftmargin=*, itemsep=1pt]
-\item The physics is drawn twice: \code{hierarchical\_model.simulate\_physics} (study 06) and
-  \code{PopulationModel.sample} (the simulator), with the same equations; \code{default\_population} reproduces the
-  former's defaults. One sampler would do; \code{simulate\_physics} can go with study 06's freeze.
-\item The stellar-relations fit consumes \code{likelihood\_compression}'s Gaussian mixtures, built from the
-  pre-evidence \code{gp\_loglike\_grid\_2d} grids. For M5b.0 its natural input is the solar-like
-  \code{LikelihoodGrid} (cells in $\numax$, $c$, $\Gamma$): Eq.~\eqref{eq:marg} with each cell a narrow component, the
-  same closed form. That decides whether \code{likelihood\_compression} survives.
-\item The Gaia error constants ($\sigma_L$, $\sigma_T$, $\sigma_{\rm out}$, $\sigma_A$) live in \code{hierarchical\_model} and
-  are imported by \code{population\_model} and \code{evidence\_priors}: observation-model constants held by an inference
-  module. They belong with the population model (or \code{observations/\allowbreak{}}).
-\item \code{population\_inference} will hold the class-mixture EM next to the stellar-relations EM; naming them
-  (\code{class\_mixture}, \code{stellar\_relations}) would say which is which.
+\item The simulator draws the relations at the textbook exponents through \code{scaling\_relations.A}, the fit through
+  \code{exponent\_matrix}; \code{truth\_theta} translates between them.
+\item The Gaia error constants live in \code{hierarchical\_model}, the fixed-exponent fit's module, and are imported by
+  \code{exponent\_fit} and \code{population\_model}: observation-model constants held by an inference module.
 \end{itemize}
 \end{codebox}
