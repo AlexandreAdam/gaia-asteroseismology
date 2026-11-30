@@ -11,6 +11,9 @@ first paper.
   (proposed → accepted), open questions, and what later milestones (JAX, SBI) need. Read it before
   starting a task, and update it in the same commit when a task changes a decision.
 - `README.md` describes the layout and how to reproduce the studies.
+- **On and after DR4's release (2026-12-02): `design/dr4_runbook.md` first** (roles, the steps and their go/no-go, what
+  to do when a step fails, the numbers that matter), before the lab notebook; add to it the same day any step, failure or
+  number it lacks.
 
 ## Commands
 - Install: `pip install -e '.[dev,studies,jax]'` (`studies`: matplotlib, SciencePlots, emcee, corner; `jax`: JAX and
