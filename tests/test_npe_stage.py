@@ -1,5 +1,6 @@
 """NPE-IS as a method of the per-star stage (audit F5, PLAN T1.19 (d)): the head's tokens from the rows the likelihood
-sees, the draws stored with their log L, log q and log π, a resubmitted shard, and shards begun before the draws."""
+sees, the draws stored with their log L, log q and log π, a resubmitted shard, shards begun before the draws, and the
+fallback ladder (part 2): the stars a merged file leaves, retried from their recorded light curves and laid over it."""
 from types import SimpleNamespace
 
 import h5py
@@ -42,15 +43,15 @@ class Head:
                 "lsp_frequency": 10 ** u(-3.2, -2.6), "lsp_quality": 10 ** u(0.2, 1.2)}
 
 
-def _run(survey, tmp_path, monkeypatch, force=False, **options):
+def _run(survey, tmp_path, monkeypatch, force=False, stage="stars", index=0, count=1, lightcurves=None, **options):
     from gaia_asteroseismology.tasks import star_stage as task
     from gaia_asteroseismology.tasks.runner import execute
     path, truth = survey
     head = Head(truth)
     monkeypatch.setattr(task, "load_head", lambda p: head)
-    marker = execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "run",
-                     options={"lightcurves": str(path), **IS, **options}, force=force)
-    return marker["result"], head, tmp_path / "run" / "stars" / "shard_0000.h5"
+    marker = execute("star-stage", run="r", stage=stage, index=index, count=count, output_root=tmp_path / "run",
+                     options={"lightcurves": str(lightcurves or path), **IS, **options}, force=force)
+    return marker["result"], head, tmp_path / "run" / stage / f"shard_{index:04d}.h5"
 
 
 def test_npe_is_stores_each_star_s_draws(survey, tmp_path, monkeypatch):
@@ -72,6 +73,9 @@ def test_npe_is_stores_each_star_s_draws(survey, tmp_path, monkeypatch):
         assert st["numax_16"][i] <= st["numax_50"][i] <= st["numax_84"][i]
         assert np.all(ss.star_cells(stage, i)["log_mass"].size == 0)
     assert (status == "flagged").sum() == np.sum(~(st["k_hat"] <= 0.7))
+    assert set(np.char.decode(st["lightcurve_file"])) == {"lightcurves.h5"}                # where each was read
+    np.testing.assert_array_equal(np.sort(st["lightcurve_row"]), np.arange(4))
+    assert np.all(st["rung"] == 0)
     again, head2, _ = _run(survey, tmp_path, monkeypatch, force=True)                           # a resubmitted shard
     assert again["new"] == 0 and again["skipped_done"] == 4 and head2.calls == []
     merged = tmp_path / "stars.h5"
@@ -136,3 +140,79 @@ def test_a_shard_begun_before_the_draws_takes_new_stars(tmp_path):
     st = ss.read(old)["stars"]
     np.testing.assert_array_equal(st["log_z"], [1.0, 2.0, 3.0])
     np.testing.assert_array_equal(st["draws_start"], [0, 0, 3])
+
+
+def test_rung_one_retries_what_the_first_pass_flagged(survey, tmp_path, monkeypatch):
+    """Every star flagged by the first pass (k̂ above −1), retried with more draws across two tasks, each read from its
+    recorded row of a directory of light-curve files, and laid over the first pass's merged file."""
+    import shutil
+
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks.runner import execute
+    run = tmp_path / "run"
+    _run(survey, tmp_path, monkeypatch, k_hat_max=-1.0)
+    execute("star-merge", run="r", stage="merge", index=0, count=1, output_root=run,
+            options={"from_stage": "stars", "from_count": 1})
+    first = ss.read(run / "merge" / "stars.h5")
+    assert set(np.char.decode(first["stars"]["status"].astype("S8"))) == {"flagged"}
+    directory = tmp_path / "clean"
+    directory.mkdir()
+    shutil.copy(survey[0], directory / "lightcurves.h5")
+    rung = {"fallback_from": str(run / "merge" / "stars.h5"), "is_draws": 256, "k_hat_max": 10.0}
+    for i in range(2):
+        row, head, _ = _run(survey, tmp_path, monkeypatch, stage="rung1", index=i, count=2, lightcurves=directory,
+                            **rung)
+        assert row["stars"] == 2 and row["new"] == 2 and head.calls == [2]             # its half of the list
+    merged = execute("star-merge", run="r", stage="merge1", index=0, count=1, output_root=run,
+                     options={"from_stage": "rung1", "from_count": 2, "over_stage": "merge"})["result"]
+    assert merged["stars"] == 4 and merged["rungs"] == {"1": 4}
+    st = ss.read(run / "merge1" / "stars.h5")
+    assert np.all(st["stars"]["draws_count"] == 256) and np.all(st["stars"]["rung"] == 1)
+    order = np.argsort(first["stars"]["source_id"])
+    again = np.argsort(st["stars"]["source_id"])
+    np.testing.assert_array_equal(st["stars"]["lightcurve_row"][again], first["stars"]["lightcurve_row"][order])
+    a, b = ss.star_draws(first, int(order[0])), ss.star_draws(st, int(again[0]))
+    assert not np.allclose(a["z"][:128], b["z"][:128])                                  # fresh draws, not the base's
+    other = tmp_path / "other.h5"
+    shutil.copy(survey[0], other)
+    with pytest.raises(ValueError, match="not other.h5"):                               # not the file it was read from
+        _run(survey, tmp_path, monkeypatch, stage="rung1b", lightcurves=other, **rung)
+
+
+def test_the_work_list_and_the_overlay(tmp_path):
+    """Which stars the next rung retries (flagged, failed, or k̂ above a re-applied threshold), and the rung's rows laid
+    over the base: a star the rung failed keeps the base's row."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+
+    def draws(k):
+        return {"z": np.zeros((k, 7)), "log_l": np.zeros(k), "log_q": np.zeros(k), "log_pi": np.zeros(k)}
+    cells = {"x_lo": np.zeros(1), "x_hi": np.ones(1), "u_lo": np.zeros(1), "u_hi": np.ones(1), "log_mass": np.zeros(1),
+             "u_profile": np.full((1, ss.N_U_PROFILE), np.nan)}
+    base = tmp_path / "base.h5"
+    for sid, status, k_hat, kind in ((6, "ok", 0.5, "draws"), (1, "ok", 0.2, "draws"), (2, "flagged", 0.9, "draws"),
+                                     (3, "failed", np.nan, None), (4, "ok", np.nan, "cells"), (5, "short", np.nan, None)):
+        ss.append(base, ss.StarResult(sid, status, {"log_z": 0.0, "k_hat": k_hat}, cells if kind == "cells" else {},
+                                      draws=draws(3) if kind == "draws" else {}),
+                  {"lightcurve_file": "a.h5", "lightcurve_row": sid - 1})
+    work = ss.fallback_work(ss.read(base))
+    np.testing.assert_array_equal(work["source_id"], [2, 3])
+    np.testing.assert_array_equal(work["lightcurve_row"], [1, 2])
+    assert list(work["lightcurve_file"]) == ["a.h5", "a.h5"] and np.all(work["rung"] == 0)
+    np.testing.assert_array_equal(ss.fallback_work(ss.read(base), k_hat_max=0.4)["source_id"], [2, 3, 6])
+    rung = tmp_path / "rung.h5"
+    ss.append(rung, ss.StarResult(2, "ok", {"log_z": 1.0, "k_hat": 0.3}, draws=draws(5)), {"rung": 1})
+    ss.append(rung, ss.StarResult(3, "failed", {}), {"rung": 1})
+    out = tmp_path / "over.h5"
+    assert ss.overlay([rung], base, out) == 6
+    st = ss.read(out)["stars"]
+    by = {int(s): i for i, s in enumerate(st["source_id"])}
+    status = np.char.decode(st["status"].astype("S8"))
+    assert status[by[2]] == "ok" and st["rung"][by[2]] == 1 and st["draws_count"][by[2]] == 5
+    assert status[by[3]] == "failed" and st["rung"][by[3]] == 0                       # the base's row kept
+    assert status[by[1]] == "ok" and st["draws_count"][by[1]] == 3 and status[by[4]] == "ok"
+    np.testing.assert_array_equal(ss.star_draws(ss.read(out), by[2])["log_l"], np.zeros(5))
+    import h5py
+    with h5py.File(base, "a") as f:                                                   # a shard begun before the columns
+        del f["stars"]["lightcurve_row"], f["stars"]["lightcurve_file"]
+    with pytest.raises(ValueError, match="no recorded light curve"):
+        ss.fallback_work(ss.read(base))

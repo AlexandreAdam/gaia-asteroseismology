@@ -17,13 +17,13 @@ lab notebook A49; PLAN T1.14f).
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
   stage's merged file S (each star in the form the stage stored: its grid cells, or NPE-IS's weighted draws, at most
   ``--max-draws`` a star, ``exponent_fit.draws_from_stage``; a file may mix them; stars the stage flagged, k̂ above
-  its threshold, are left out for the grid's fallback) with T's measurements, and the same fit on the true
-  (log νmax, log Δν) beside it; writes ``fit.json``: both fits, the truth, each parameter's pull, and per star the stage's
-  νmax against the truth (with and without an LSP). With ``--measurements M`` (``thermometer-summary``'s
+  its threshold, are left out: the fallback ladder retries them first, ``star-stage --fallback-from``) with T's
+  measurements, and the same fit on the true (log νmax, log Δν) beside it; writes ``fit.json``: both fits, the
+  truth, each parameter's pull, and per star the stage's νmax against the truth (with and without an LSP). With ``--measurements M`` (``thermometer-summary``'s
   ``thermometer.npz``; audit B2), the measurements are M's instead, each star's (l̂, τ̂, φ̂) with its own covariance
   (``exponent_fit.measurements_from_thermometer``), and T is optional (real data have none). Every star left out is
   counted in ``fit.json`` by why: the stage's status (failed, short, flagged), no thermometer row, the thermometer's
-  status; ``forms`` counts the stars by form.
+  status; ``forms`` counts the stars by form, ``rungs`` the stars used by the fallback ladder's rung they came from.
   With ``--domain D`` (``amortized.domain.DOMAINS``: ``t1``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
   applied (the stars outside counted, ``outside_domain``) and its probability enters the fit (``Survey.box``; audit
   B3): a cut on measured values lets errors carry stars in across its edges, and the fit must know where it was.
@@ -177,6 +177,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     st = stage["stars"]
     status = np.char.decode(np.asarray(st["status"]).astype("S8"))
     sid = np.asarray(st["source_id"], np.int64)
+    rung = np.asarray(st.get("rung", np.zeros(len(sid))), np.int64)
     left_out = {f"stage_{s}": int(np.sum(status == s)) for s in np.unique(status) if s not in ("ok", "time")}
     usable = np.isin(status, ("ok", "time"))
     tr = None
@@ -230,6 +231,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
            "measurements": "thermometer" if measurements else "truth",
            "selection": None if box is None else {"domain": domain, "box": box.tolist()},
            "forms": {f: sum(k == f for k, _ in likelihoods) for f in ("cells", "draws")}, "max_draws": max_draws,
+           "rungs": {str(r): int(np.sum(rung[use] == r)) for r in np.unique(rung[use])},
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
            "truth": theta_true}
     result = {"stars": int(use.size), "a_g": fit_cells["theta"]["a_g"]}

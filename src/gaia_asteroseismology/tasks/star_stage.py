@@ -30,9 +30,20 @@
   reweighting of them, and a changed nuisance prior or proposal too. A star whose PSIS k̂ exceeds ``--k-hat-max`` is
   ``flagged``: the population fit leaves it out, for the grid's fallback. k̂ alone misses a proposal that misses a mode
   (study 87: a faint star 12.5σ off with k̂ 0.12 at K = 1024, right at 16 384), so K is to be set by gold-v3's scoring.
+* ``star-stage --fallback-from F`` (audit F5 part 2): a **rung of the fallback ladder**. Its stars are those the merged
+  stage file F left to retry (``star_stage.fallback_work``: status ``flagged`` or ``failed``, or, re-applying
+  ``--k-hat-max``, a star with draws whose stored k̂ exceeds it), sorted by source_id, index i of N taking slice i of
+  that list; each is read from the file and row its row records (``lightcurve_file``, ``lightcurve_row``: the name of
+  ``--lightcurves`` when a file, or of a file in it when a directory of clean files) and runs by ``--method`` as any
+  star. Its row carries ``rung``, one more than the row it retries (0 for the first pass), and a rung's NPE-IS seeds
+  fold the rung in, so its draws are fresh. Rung 1 is NPE-IS again with ``--is-draws 16384`` (study 87: a bright star
+  flagged at 4096 draws, k̂ 0.87, matched its reference at 16 384, k̂ 0.46, in 12 A100-seconds); rung 2, an
+  alias-seeded proposal or the corrector T, waits for gold-v3's scoring (lab notebook A51, A53, A62).
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads;
   every index must be done, and a done index with no shard file (no star) is skipped. Shards of both methods merge
-  into one file.
+  into one file. With ``--over-stage B`` (a rung): laid over stage B's ``stars.h5`` (``star_stage.overlay``), each star
+  the rung holds taking the rung's row unless the rung failed it, so that the next rung, or the population fit, reads
+  one file.
 
 Symbols
 -------
@@ -48,6 +59,8 @@ code                math        meaning
 ``is_draws``        K           NPE-IS's draws a star
 ``w_k``             w_k         a draw's importance weight
 ``k_hat``           k̂           PSIS's tail shape of the weights: the flag
+``fallback_from``   —           a rung's stage file: the merged stars it retries
+``rung``            —           the ladder's rung a star's row came from (0: the first pass)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b, T1.19 (d).
@@ -111,10 +124,11 @@ def stage_tokens(lc, src, inst, thermometer: dict | None = None):
 
 
 def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_draws: int, head_steps: int,
-                 k_hat_max: float, seed: int, chunk: int, thermometer=None) -> list:
+                 k_hat_max: float, seed: int, chunk: int, thermometer=None, rungs=None) -> list:
     """A batch of stars through NPE-IS (module docstring): each star's instrument, likelihood and tokens; the head's
     draws for all of them in one call; for each, ``is_draws`` draws of the proposal (``head_proposal``: the head's
     kernels mixed with the box's uniform density) weighted against the exact likelihood with the LSP, all kept.
+    ``rungs`` (the ladder's rung of each star, 0 by default) enter each star's seed, so that a rung draws afresh.
     Returns a ``StarResult`` per star of ``unit`` (pairs of light curve and source), in order."""
     from ..amortized import importance_terms as it
     from ..amortized.stream import pack
@@ -123,6 +137,7 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
     from ..star_inference.grid_evaluator import CellEvaluator
     from .production_arms import HEAD_NAMES, z_of_draws
     base = ss.base_instrument()
+    rungs = [0] * len(unit) if rungs is None else list(rungs)
     results, ready = [None] * len(unit), []
     for j, (lc, src) in enumerate(unit):
         sid, inst = int(src.source_id), None
@@ -132,7 +147,7 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             if len(star.y) < ss.MIN_ROWS:
                 results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
                 continue
-            ready.append((j, sid, star, stage_tokens(lc, src, inst, thermometer), inst))
+            ready.append((j, sid, star, stage_tokens(lc, src, inst, thermometer), inst, rungs[j]))
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
             print(f"star {sid}: failed, {error!r:.200}", flush=True)
             results[j] = _failed(sid, inst)
@@ -142,15 +157,15 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
     d = model.sample(pack([r[3] for r in ready]), key, head_draws, steps=head_steps, method="heun")
     d = {n: np.asarray(d[n]) for n in HEAD_NAMES}
     head_seconds = (time.time() - t0) / len(ready)
-    for b, (j, sid, star, _, inst) in enumerate(ready):
+    for b, (j, sid, star, _, inst, rung) in enumerate(ready):
         t_star = time.time()
         try:
             z_head = z_of_draws({n: d[n][b] for n in HEAD_NAMES})
             if len(z_head) < 2:
                 raise ValueError(f"{len(z_head)} finite head draws")
             ev = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
-            r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], np.random.default_rng([seed, sid]),
-                            keep=True)
+            rng = np.random.default_rng([seed, sid, rung] if rung else [seed, sid])
+            r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], rng, keep=True)
             draws = {"z": r.draws["z"], "log_l": r.draws["log_l"], "log_q": r.draws["log_q"],
                      "log_pi": r.draws["log_pi"]}
             row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,
@@ -164,6 +179,35 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             print(f"star {sid}: failed, {error!r:.200}", flush=True)
             results[j] = _failed(sid, inst)
     return results
+
+
+def lightcurve_file(path: Path, name: str) -> Path:
+    """A star's light-curve file from its recorded name: ``path`` itself (``--lightcurves`` a file, which must be that
+    one) or the file of that name in ``path`` (a directory of clean files)."""
+    if path.is_dir():
+        f = path / name
+        if not f.exists():
+            raise FileNotFoundError(f"{f}: the light-curve file a star to retry was recorded in")
+        return f
+    if path.name != name:
+        raise ValueError(f"a star to retry was read from {name}, not {path.name}: pass its file or their directory")
+    return path
+
+
+def fallback_stars(path: Path, work: dict, stars: slice) -> list:
+    """The stars ``stars`` of a rung's work list (``star_stage.fallback_work``), each read from its recorded file and
+    row: (light curve, source, provenance) with the rung its row will carry, one more than the row it retries."""
+    from ..observations.hdf5_files import read_lightcurves
+    out = []
+    for sid, name, row, rung in zip(work["source_id"][stars], work["lightcurve_file"][stars],
+                                    work["lightcurve_row"][stars], work["rung"][stars], strict=True):
+        lcf = read_lightcurves(lightcurve_file(path, name), stars=slice(int(row), int(row) + 1))
+        src = lcf.sources[0]
+        if int(src.source_id) != int(sid):
+            raise ValueError(f"row {row} of {name} holds star {src.source_id}, not {sid}: the file has changed")
+        out.append((lcf.lightcurves[0], src, {"lightcurve_file": str(name), "lightcurve_row": int(row),
+                                              "rung": int(rung) + 1}))
+    return out
 
 
 def _failed(sid: int, inst):
@@ -188,7 +232,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                lsp_points: int = 256, lsp_bands: int = 8, lsp_merge: float = 1.0, max_cells: int = 20_000, max_minutes: float = 10.0, task_minutes: float = 0.0,
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
-               head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0):
+               head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
+               fallback_from: str = ""):
     """The stage of the module docstring for this index's slice of stars."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
@@ -208,30 +253,49 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     path = _path(ctx, lightcurves)
     if splits < 0:
         raise ValueError("--splits must be ≥ 0")
-    if splits:
+    empty = {"stars": 0, "new": 0, "skipped_done": 0, "seconds": 0.0, "lightcurves": None}
+    work = None
+    if fallback_from:                                  # a rung of the ladder: the stars a stage file left to retry
+        if splits:
+            raise ValueError("--fallback-from takes its stars from the stage file: --splits does not apply")
+        work = ss.fallback_work(ss.read(_path(ctx, fallback_from)), k_hat_max)
+        stars = star_slice(ctx.index, ctx.count, len(work["source_id"]))
+        files = sorted({lightcurve_file(path, n) for n in work["lightcurve_file"][stars]})
+        if not files:
+            return empty
+    elif splits:
         path, part = clean_file_split(path, ctx.index, splits)
         if path is None:
-            return {"stars": 0, "new": 0, "skipped_done": 0, "seconds": 0.0, "lightcurves": None}
+            return empty
         stars = star_slice(part, splits, n_stars_in(path))
+        files = [path]
     else:
         stars = star_slice(ctx.index, ctx.count, n_stars_in(path))
+        files = [path]
     if instrument:
         fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     else:
-        refuse_neutral_on_real_data(path, allow_neutral_instrument)
+        for f in files:
+            refuse_neutral_on_real_data(f, allow_neutral_instrument)
         fitted = None
     thermo = None
     if thermometer:
         with np.load(_path(ctx, thermometer)) as f:
             thermo = {int(s): (float(e), float(t)) for s, e, t in zip(f["source_id"], f["ell"], f["tau"], strict=True)}
     elif npe:
-        refuse_catalogue_context(path)
-    lcf = read_lightcurves(path, stars=stars)
+        for f in files:
+            refuse_catalogue_context(f)
+    if work is not None:
+        pairs = fallback_stars(path, work, stars)
+    else:
+        lcf = read_lightcurves(path, stars=stars)
+        pairs = [(lc, src, {"lightcurve_file": path.name, "lightcurve_row": stars.start + j, "rung": 0})
+                 for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True))]
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     out = ctx.output_dir / f"shard_{ctx.index:04d}.h5"
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
-             "first_star": stars.start, "lightcurve_file": path.name}
+             "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from)}
     priors = GridPriors(n_q=n_q, n_s=n_s)
     if npe:
         import jax
@@ -243,7 +307,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         attrs.update({"head": str(head), "thermometer": str(thermometer), "is_draws": is_draws,
                       "head_draws": head_draws, "head_steps": head_steps, "k_hat_max": k_hat_max, "seed": seed,
                       "box_lo": box.lo, "box_hi": box.hi})
-    todo = [(lc, src) for lc, src in zip(lcf.lightcurves, lcf.sources, strict=True) if int(src.source_id) not in have]
+    todo = [(lc, src, prov) for lc, src, prov in pairs if int(src.source_id) not in have]
     units = [todo[i:i + batch] for i in range(0, len(todo), batch)] if npe else [[x] for x in todo]
     t0, n_new, statuses, durations = time.time(), 0, {}, []
     base = ss.base_instrument()
@@ -255,11 +319,15 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         t_unit = time.time()
         if npe:
             key = jax.random.fold_in(jax.random.PRNGKey(seed), stars.start + len(have) + u)
-            results = npe_is_stars(model, unit, fitted=fitted, priors=priors, box=box, key=key, is_draws=is_draws,
-                                   head_draws=head_draws, head_steps=head_steps, k_hat_max=k_hat_max, seed=seed,
-                                   chunk=chunk, thermometer=thermo)
+            rung = unit[0][2]["rung"]
+            if rung:                                   # a rung's draws fresh, not its base's again
+                key = jax.random.fold_in(key, 1_000_003 * rung)
+            results = npe_is_stars(model, [(lc, src) for lc, src, _ in unit], fitted=fitted, priors=priors, box=box,
+                                   key=key, is_draws=is_draws, head_draws=head_draws, head_steps=head_steps,
+                                   k_hat_max=k_hat_max, seed=seed, chunk=chunk, thermometer=thermo,
+                                   rungs=[prov["rung"] for _, _, prov in unit])
         else:
-            (lc, src), = unit
+            (lc, src, _), = unit
             sid, inst = int(src.source_id), None
             try:                                       # the instrument too: a star it cannot serve fails alone (D3)
                 inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
@@ -271,12 +339,12 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
             except Exception as error:                 # noqa: BLE001  (one star's failure must not stop the shard)
                 print(f"star {sid}: failed, {error!r:.200}", flush=True)
                 results = [_failed(sid, inst)]
-        for (_, src), result in zip(unit, results, strict=True):
-            ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp)}, attrs)
+        for (_, src, prov), result in zip(unit, results, strict=True):
+            ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp), **prov}, attrs)
             statuses[result.status] = statuses.get(result.status, 0) + 1
             n_new += 1
         durations.append(time.time() - t_unit)
-    return {"stars": len(lcf.lightcurves), "new": n_new, "skipped_done": len(have), **statuses,
+    return {"stars": len(pairs), "new": n_new, "skipped_done": len(have), **statuses,
             "seconds": time.time() - t0}
 
 
@@ -292,8 +360,9 @@ def refuse_catalogue_context(path):
 
 
 @task("star-merge")
-def star_merge(ctx, from_stage: str = "stars", from_count: int = 0):
-    """The shards of ``from_stage`` into ``stars.h5`` (module docstring)."""
+def star_merge(ctx, from_stage: str = "stars", from_count: int = 0, over_stage: str = ""):
+    """The shards of ``from_stage`` into ``stars.h5`` (module docstring); with ``over_stage``, laid over that stage's
+    ``stars.h5`` (a rung of the ladder over the stage it retried)."""
     from ..star_inference import star_stage as ss
     from .runner import missing_indices
     if from_count < 1:
@@ -303,7 +372,16 @@ def star_merge(ctx, from_stage: str = "stars", from_count: int = 0):
         raise RuntimeError(f"stage {from_stage}: shards {missing} are not done")
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     shards = [ctx.stage_dir(from_stage) / f"shard_{i:04d}.h5" for i in range(from_count)]
-    n = ss.merge([p for p in shards if p.exists()], ctx.output_dir / "stars.h5")   # done, no star: no shard
+    shards = [p for p in shards if p.exists()]                                     # done, no star: no shard
+    if over_stage:
+        base = ctx.stage_dir(over_stage) / "stars.h5"
+        if not base.exists():
+            raise FileNotFoundError(f"{base}: --over-stage needs that stage's merged file")
+        n = ss.overlay(shards, base, ctx.output_dir / "stars.h5")
+    else:
+        n = ss.merge(shards, ctx.output_dir / "stars.h5")
     stage = ss.read(ctx.output_dir / "stars.h5")
     status = np.char.decode(stage["stars"]["status"].astype("S8"))
-    return {"stars": n, **{s: int(np.sum(status == s)) for s in np.unique(status)}}
+    rung = stage["stars"].get("rung", np.zeros(n, np.int64))
+    return {"stars": n, **{s: int(np.sum(status == s)) for s in np.unique(status)},
+            "rungs": {str(r): int(np.sum(rung == r)) for r in np.unique(rung)}}

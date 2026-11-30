@@ -37,15 +37,22 @@ w_k=\frac{L(z_k)\,\pi(z_k)}{q(z_k)},\qquad z=(x,u,\log_{10}Q,s,\log_{10}\sigma_L
 $\pi$ uniform in $Q$, $s$ and the LSP's box and none in $(x,u)$, where the population density goes. All $K$ draws are
 stored with $\log L$, $\log q$ and $\log\pi$: any population model's term is then the reweighting of
 Eq.~\eqref{eq:draws_term}, and a changed nuisance prior or proposal too. A star whose weights' Pareto tail $\hat k$
-exceeds 0.7 is flagged and left to the grid. $\hat k$ alone does not see a proposal that misses a mode, so $K$ is set by
-the gold sample's scoring against nested sampling.
+exceeds 0.7 is flagged. $\hat k$ alone does not see a proposal that misses a mode, so $K$ is set by the gold sample's
+scoring against nested sampling.
+
+\paragraph{The fallback ladder} (\code{star-stage --fallback-from}, \code{star-merge --over-stage}). A flagged or failed
+star is retried by a later rung: a run of the stage on the stars a merged file leaves, each read from the light-curve
+file and row its row records, its rows laid over that file (a star the rung fails keeps its earlier row). Rung~1 is
+NPE-IS again with $K=16\,384$ and fresh draws. Every rung weights against the exact likelihood and stores the same
+forms, so its stars stay reusable for any population model, and the population fit reads one file; each row records the
+rung it came from. A star still flagged after the last rung is left out of the population fit, and counted.
 Stored per star, in one file per shard: a row (status, $\log Z$, $\log K$, the grid's cells, rounds and time, the LSP
 check's error and effective sample size, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and
 $\Delta\nu$, and columns reserved for the posterior predictive checks), the cells (their bounds in $x$ and $u$ and log
 masses, in float32 and compressed, and a column cell's profile in a table of its own: \code{cells\_format} 2, about ten
 times smaller than format 1, which a shard begun in it keeps), the LSP's posterior points and NPE-IS's draws (float32,
 40 bytes a draw: about 160\,kB a star at $K=4096$), all as ragged tables; NPE-IS's row adds $\hat k$, the weights'
-effective sample size and the head's time. Stars are appended one by one, so a resubmitted shard continues where it
+effective sample size and the head's time, and every row the light curve's file, row and rung. Stars are appended one by one, so a resubmitted shard continues where it
 stopped; shards of both methods merge into one file. The class-evidence pipeline below (M5.5) is kept as a reference.
 
 \section{The per-star step}\label{sec:pipeline}

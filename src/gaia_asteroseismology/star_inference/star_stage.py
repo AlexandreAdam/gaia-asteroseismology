@@ -40,6 +40,12 @@ the star's K weighted draws, z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁�
 and the row's ν_max and Δν quantiles come from the weighted draws (``draw_summaries``), with k̂, the weights' ESS and
 the head's share of the seconds; status ``flagged`` where k̂ exceeds the task's threshold.
 
+**The fallback ladder** (audit F5 part 2). A star the first pass flags or fails is retried by a later rung, a run of the
+stage on the stars a merged file leaves (``fallback_work``), its shards laid over that file (``overlay``: the rung's
+row replaces the star's unless the rung failed it). Each row records where its light curve was read
+(``lightcurve_file``, ``lightcurve_row``), so a rung reads only its own stars, and the rung it came from (``rung``).
+Every rung weights against the exact likelihood and stores the same forms, so the population fit reads any mix.
+
 **What is stored** (``StarResult``; one shard file, ``write``/``append``): per star a row (source_id, status, log Z,
 log K, the grid's cells' count, rounds and seconds, whether it settled or hit its time, the LSP check's error and ESS,
 the jitter and ε applied, the ν_max and Δν quantiles, and reserved posterior-predictive columns for T1.15 (f), NaN until
@@ -67,6 +73,7 @@ code                math        meaning
 ``status``          —           "ok", "time" (its budget ran out), "short" (too few rows), "failed", "flagged" (k̂)
 ``z``               z           NPE-IS's draw: (x, u, log₁₀ Q, s, the LSP's three)
 ``log_l``, ``log_q``, ``log_pi``  log L, log q, log π  a draw's likelihood, proposal density and interim prior
+``rung``            —           the fallback ladder's rung the row came from (0: the first pass)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b.
@@ -94,8 +101,11 @@ PPC = ("ppc_chi2", "ppc_p")                                     # reserved for T
 ROW_FLOATS = ("log_z", "log_k", "seconds", "separability", "ess", "jitter", "eps", "G", "bp_rp",
               "numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84") + PPC + ("k_hat", "is_ess",
                                                                                          "head_seconds")
-ROW_INTS = ("cells", "rounds", "references")
+ROW_INTS = ("cells", "rounds", "references", "lightcurve_row", "rung")
+INT_DEFAULTS = {"lightcurve_row": -1}                           # a shard begun before the column: the row unknown
 ROW_BOOLS = ("settled", "hit_time")
+ROW_STRINGS = ("lightcurve_file",)                              # S64: the star's light-curve file's name
+FALLBACK_STATUSES = ("flagged", "failed")                       # what the next rung of the ladder retries
 DRAW_COLUMNS = ("z", "log_l", "log_q", "log_pi")                # NPE-IS's draws (``StarResult.draws``)
 N_Z = 7                                                         # z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L)
 RAGGED = (("cells", "log_mass"), ("lsp", "log_weights"), ("draws", "log_l"))   # each table and its length column
@@ -307,7 +317,7 @@ def _append(group, name, values, compress: bool = False):
 def _row_column(stars, name: str, value, default) -> None:
     """Append one star's value to a row column; a column the shard lacks (begun before the column existed) is first
     filled with ``default`` for the stars already there."""
-    value = np.asarray([value])
+    value = np.asarray([value], getattr(value, "dtype", None))
     if name not in stars and "source_id" in stars and stars["source_id"].shape[0]:
         _append(stars, name, np.full(stars["source_id"].shape[0], default, value.dtype))
     _append(stars, name, value)
@@ -346,14 +356,16 @@ def append(path, result: StarResult, extra: dict | None = None, attrs: dict | No
         d0 = draws["log_l"].shape[0] if "log_l" in draws else 0
         n_draws = len(result.draws.get("log_l", []))
         _write_draws(draws, result.draws)
-        row = {**{k: np.nan for k in ROW_FLOATS}, **{k: 0 for k in ROW_INTS}, **{k: False for k in ROW_BOOLS},
-               **result.row, **(extra or {})}
+        row = {**{k: np.nan for k in ROW_FLOATS}, **{k: INT_DEFAULTS.get(k, 0) for k in ROW_INTS},
+               **{k: False for k in ROW_BOOLS}, **{k: "" for k in ROW_STRINGS}, **result.row, **(extra or {})}
         for k in ROW_FLOATS:
             _row_column(stars, k, float(row[k]), np.nan)
         for k in ROW_INTS:
-            _row_column(stars, k, np.int64(row[k]), 0)
+            _row_column(stars, k, np.int64(row[k]), INT_DEFAULTS.get(k, 0))
         for k in ROW_BOOLS:
             _row_column(stars, k, bool(row[k]), False)
+        for k in ROW_STRINGS:
+            _row_column(stars, k, np.array(str(row[k]).encode()[:64], "S64"), b"")
         for k, s, n in (("cells_start", c0, n_cells), ("lsp_start", l0, len(result.lsp_log_weights)),
                         ("draws_start", d0, n_draws)):
             _row_column(stars, k, np.int64(s), 0)
@@ -443,14 +455,15 @@ def term(stage: dict, i: int, log_density) -> float:
     return integrate(star_grid(star_cells(stage, i), stage["attrs"]["u_edges"]), log_density)
 
 
-def merge(paths, out) -> int:
-    """Shard files into one, the ragged tables' starts rebased; duplicated stars (a shard rerun elsewhere) kept once.
-    Returns the number of stars."""
+def merge(paths, out, accept=None) -> int:
+    """Shard files into one, the ragged tables' starts rebased; duplicated stars (a shard rerun elsewhere) kept once,
+    the first file's row winning. ``accept(i, stars)``, if given, is a mask of file i's rows that may enter (the others
+    leave the star to a later file). Returns the number of stars."""
     import h5py
     seen = set()
     with h5py.File(out, "w") as h5:
         cells, lsp, draws, stars = (h5.create_group(g) for g in ("cells", "lsp", "draws", "stars"))
-        for p in paths:
+        for i, p in enumerate(paths):
             part = read(p)
             if not part.get("stars"):
                 continue
@@ -465,14 +478,55 @@ def merge(paths, out) -> int:
             _write_draws(draws, part.get("draws") or {})
             st = part["stars"]
             n = len(st["source_id"])
-            defaults = {**{k: np.full(n, np.nan) for k in ROW_FLOATS}, **{k: np.zeros(n, np.int64) for k in ROW_INTS},
-                        **{k: np.zeros(n, bool) for k in ROW_BOOLS},
+            defaults = {**{k: np.full(n, np.nan) for k in ROW_FLOATS},
+                        **{k: np.full(n, INT_DEFAULTS.get(k, 0), np.int64) for k in ROW_INTS},
+                        **{k: np.zeros(n, bool) for k in ROW_BOOLS}, **{k: np.zeros(n, "S64") for k in ROW_STRINGS},
                         **{f"{t}_{c}": np.zeros(n, np.int64) for t, _ in RAGGED for c in ("start", "count")}}
             st = {**defaults, **st}                    # a shard begun before a column existed: its defaults
-            keep = np.array([int(s) not in seen for s in st["source_id"]])
-            seen.update(int(s) for s in st["source_id"])
+            keep = np.array([int(s) not in seen for s in st["source_id"]], bool)
+            if accept is not None:
+                keep &= np.asarray(accept(i, st), bool)
+            seen.update(int(s) for s, k in zip(st["source_id"], keep, strict=True) if k)
             base = {"cells_start": c0, "lsp_start": l0, "draws_start": d0}
             for k, v in st.items():
                 _append(stars, k, (v + base[k] if k in base else v)[keep])
         h5.attrs["cells_format"] = CELLS_FORMAT
     return len(seen)
+
+
+def overlay(rung_paths, base, out) -> int:
+    """A rung of the fallback ladder laid over the stage it retried (module docstring): ``base``'s merged file with each
+    star the rung's shards hold replaced by the rung's row, unless the rung failed it (the base's row is then kept).
+    Returns the number of stars."""
+    rung_paths = list(rung_paths)
+
+    def accept(i, st):
+        if i == len(rung_paths):                       # the base: every row not taken already
+            return np.ones(len(st["source_id"]), bool)
+        return np.char.decode(np.asarray(st["status"], "S8")) != "failed"
+    return merge([*rung_paths, base], out, accept)
+
+
+def fallback_work(stage: dict, k_hat_max: float | None = None) -> dict:
+    """The stars the next rung retries, from a merged stage file read by ``read``: status ``flagged`` or ``failed``,
+    and, with ``k_hat_max``, any star with draws whose stored k̂ exceeds it (the threshold re-applied: 0.7 is a
+    placeholder until gold-v3). Sorted by source_id: {"source_id", "lightcurve_file", "lightcurve_row", "rung"}, the
+    rung the star's row came from. Raises for a selected star whose light curve was not recorded (a shard begun before
+    the columns)."""
+    st = stage["stars"]
+    n = len(st["source_id"])
+    status = np.char.decode(np.asarray(st["status"], "S8"))
+    pick = np.isin(status, FALLBACK_STATUSES)
+    if k_hat_max is not None and "k_hat" in st:
+        has_draws = np.asarray(st.get("draws_count", np.zeros(n)), int) > 0
+        pick |= has_draws & ~(np.asarray(st["k_hat"], float) <= k_hat_max) & (status != "short")
+    row = np.asarray(st.get("lightcurve_row", np.full(n, -1)), np.int64)
+    files = np.asarray(st.get("lightcurve_file", np.zeros(n, "S64")), "S64")
+    unknown = pick & ((row < 0) | (files == b""))
+    if unknown.any():
+        raise ValueError(f"{int(unknown.sum())} of the stars to retry have no recorded light curve (a shard begun "
+                         f"before lightcurve_file and lightcurve_row): rerun them from their light-curve file")
+    order = np.argsort(np.asarray(st["source_id"], np.int64)[pick], kind="stable")
+    return {"source_id": np.asarray(st["source_id"], np.int64)[pick][order],
+            "lightcurve_file": np.char.decode(files[pick][order]), "lightcurve_row": row[pick][order],
+            "rung": np.asarray(st.get("rung", np.zeros(n)), np.int64)[pick][order]}
