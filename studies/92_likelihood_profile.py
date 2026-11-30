@@ -17,7 +17,7 @@ factor is measured (``likelihood-profile``, ``tasks/likelihood_profile.py``):
            costs in nats); the compiled program's size; and 1–3 steps of the nested sampler itself. One A100 80 GB,
            1 CPU, 32 GB, 1 hour (the arms stop starting after 50 minutes: each compiles in 1–2 minutes, study 47).
 
-Worst case 4 A100-hours; expected ≈ 2–3. On ceph: four ``profile.json`` files, a few kB each. Read on the laptop (the
+Worst case 4 A100-hours; expected ≈ 2–3. On ceph: four ``profile_<index>.json`` files (v0 wrote one shared file: three were overwritten), a few kB each. Read on the laptop (the
 folder fetched) with ``python studies/92_likelihood_profile.py --read``: µs a call per arm and batch, and the nats each
 cheaper setting moves log L.
 

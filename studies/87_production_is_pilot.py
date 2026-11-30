@@ -30,6 +30,7 @@ Usage (Alexandre submits; plan on the machine that submits; the code committed a
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -57,8 +58,6 @@ def run():
 def read(folder: Path | None = None, gold: Path | None = None) -> list[dict]:
     """Each star's arms against its gold reference: seconds, ESS, k̂, and the centred deltas' spread in units of the
     combined error (the arm's se and the reference's runs' spread)."""
-    import json
-
     import study_support as support
     folder = folder or support.DATA / "runs" / NAME / "production"
     gold = gold or support.DATA / "runs" / "gold-v2" / "reference"
@@ -84,5 +83,29 @@ def read(folder: Path | None = None, gold: Path | None = None) -> list[dict]:
     return out
 
 
+def numbers(rows: list[dict], folder: Path | None = None) -> dict:
+    """The numbers A54 quotes (prefix isp): per star (Faint: star 0, Bright: star 74) and arm, seconds, ESS, k̂ and the
+    pulls' sd and largest |pull|; the task's wall time (the done files)."""
+    import study_support as support
+    folder = folder or support.DATA / "runs" / NAME / "production"
+    tag = {0: "Faint", 74: "Bright"}
+    arm = {"is1024": "One", "is4096": "Four", "is16384": "Sixteen"}
+    out = {}
+    for r in rows:
+        t = f"isp{tag[r['star']]}{arm[r['arm']]}"
+        out |= {t + "Seconds": f"{r['seconds']:.1f}", t + "Ess": f"{r['ess']:,}".replace(",", "\\,"),
+                t + "Khat": f"{r['k_hat']:.2f}", t + "PullSd": f"{r['pull_sd']:.2f}", t + "PullMax": f"{r['pull_max']:.1f}"}
+    walls = [json.loads(f.read_text())["seconds"] for f in sorted((folder / "done").glob("*.json"))]
+    peaks = [json.loads(f.read_text())["peak_memory_bytes"] for f in sorted((folder / "done").glob("*.json"))]
+    for i, t in tag.items():                                         # the gold reference's own cost, both runs
+        with np.load(support.DATA / "runs" / "gold-v2" / "reference" / f"star_{i:03d}.npz") as g:
+            runs = json.loads(str(g["meta"]))["runs"]
+        out[f"isp{t}RefMinutes"] = f"{sum(r['seconds'] for r in runs) / 60:.0f}"
+    out["ispTaskMinutes"] = f"{max(walls) / 60:.1f}"
+    out["ispPeakGb"] = f"{max(peaks) / 1e9:.1f}"
+    return out
+
+
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
-    read()
+    import study_support as support
+    support.replace_numbers("isp", numbers(read()))

@@ -23,7 +23,7 @@ likelihood. This task measures each factor.
   the kernel count behind the latency); and its log L against the baseline's on the same rows (the largest |Δ| and
   the spread of Δ about its mean: the constant part cancels in a population fit, the spread does not). Then
   ``ns_iterations`` runs of the nested sampler itself (``nested_terms``, the reference's settings), stopped after 1, 2,
-  … steps: each includes the compilation, so the differences give seconds and calls per step. ``profile.json`` is rewritten after each arm; no arm starts after
+  … steps: each includes the compilation, so the differences give seconds and calls per step. ``profile_<index>.json`` is rewritten after each arm; no arm starts after
   ``max_minutes``.
 
 Symbols
@@ -112,9 +112,9 @@ def likelihood_profile(ctx, strata: str = "0,0.1,0.3,1,3,1e9", stratum_counts: s
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
 
     def save():
-        tmp = ctx.output_dir / "profile.tmp.json"
-        tmp.write_text(json.dumps(out, indent=1))
-        tmp.replace(ctx.output_dir / "profile.json")
+        tmp = ctx.output_dir / f"profile_{ctx.index:03d}.tmp.json"          # one file a task: the array shares the
+        tmp.write_text(json.dumps(out, indent=1))                            # stage's folder (v0 overwrote one file)
+        tmp.replace(ctx.output_dir / f"profile_{ctx.index:03d}.json")
 
     def late():
         return time.monotonic() - t_start > 60 * max_minutes

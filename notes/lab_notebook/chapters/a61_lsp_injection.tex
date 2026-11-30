@@ -1,0 +1,154 @@
+\chapter[The LSP by injection]{The long secondary period and $\nu_{\max}$, by injection (study 78)}\label{ch:a61_lsp}
+\emph{2026-11-29.} \textbf{Purpose.} A long secondary period (LSP) is a slow, large variation seen in up to a third of
+luminous giants (A45, sequence D). In the first rehearsal the template took the LSP for the star's oscillation in 10 of
+153 LSP stars: $\nu_c$ sat at the LSP's frequency with a sharp likelihood, and 7 of those were among the 43 stars that
+carry the law's information (A59). None of the per-star stage's stored diagnostics flagged them; $\nu_c$ sitting at the
+LSP's frequency did, for 9 of the 10. Study 78 asks four questions, on truths whose $\nu_{\max}$ is known:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item how often is the template captured?
+\item what does an LSP do to $\nu_c$ when it is not?
+\item does a flag computed from the fit alone catch the captures?
+\item are LSPs faster than the model's 300-day prior edge more dangerous (T1.6L (f))?
+\end{itemize}
+The plots, definitions and criteria were fixed before the run (Chapter~\ref{ch:a64_reading},
+Section~\ref{sec:a64_s78}).
+
+\section{How the injections were made}\label{sec:a61_how}
+The run \code{lsp-injection-v1} (\code{studies/78\_lsp\_injection.py}, task \code{lsp-injection}: 125 one-core
+\code{genx} tasks) made \linMocks{} mocks of three kinds.
+\begin{description}[leftmargin=1.5em, itemsep=2pt]
+\item[Kepler] study 77's real light curves of the 199 Kepler giants at DR4's epochs, six sky positions
+  (Chapter~\ref{ch:a60_injection}). The 80-day filter leaves them no LSP of their own. An LSP is injected as a Gaussian
+  draw of an SHO term.
+\item[N] draws of the richer model N for the same stars, with the same injected LSP: every part known.
+\item[OGLE] the 300 OGLE-III LMC giants of study 73, whose real light curves carry real LSPs. Each is cut into five
+  segments read at DR4's LMC epochs, scaled from I to G. The truth is study 73's fit of the whole dense light curve.
+\end{description}
+\paragraph{The injected LSPs} come from OGLE. A Kepler star takes as donors the five OGLE giants nearest in $\nu_c$ and
+inherits each donor's sequence-D scaling: the period scales as $1/\nu_{\max}$, the rms as the ratio to the oscillation's
+rms, and $Q$ is copied. So the LSPs are as strong as OGLE's giants say they are. Their rms is a median
+\linRatioMed{} times the oscillation's, 99\,\% below \linRatioNinetyNine{} and at most \linRatioMax. Their periods follow
+the oscillation's: \linBelowEdge\,\% of mocks have an LSP faster than the 300-day prior edge.
+
+\paragraph{The fits.} Each mock is fitted by maximum likelihood with the adopted template ($c=1$, $s=1$), once without
+an LSP term (12 starts in $\nu_c$) and once with T1.13's LSP term (36 starts). Noise is 1, 4 and $16\times10^{-3}$, with
+five realizations, as in study 77. A \textbf{capture} means $\nu_c$ lies within 0.3\,dex of the LSP's frequency and more
+than 0.3\,dex from the truth; the few mocks whose LSP lies within 0.3\,dex of $\nu_c$ are set aside. The
+\textbf{flag} is computed from the LSP model's own fit: $|\log\nu_c-\log f_L^{\rm fit}|<\theta$.
+
+\section{Results}\label{sec:a61_results}
+\paragraph{Captures are rare at OGLE's strengths} (Figure~\ref{fig:a61_capture}). The template without an LSP term is
+captured in \linCaptureTemplateKepler\,\% of the Kepler mocks, \linCaptureTemplateN\,\% of N's and
+\linCaptureTemplateOgle\,\% of OGLE's. With the LSP term the rates fall to \linCaptureLspKepler, \linCaptureLspN{} and
+\linCaptureLspOgle\,\%, a factor of about three. The rate rises with the LSP's strength in the Kepler and N mocks. Too
+few mocks carry an LSP stronger than twice the oscillation to say more.
+
+\paragraph{The LSP costs no measurements} (Table~\ref{tab:a61_core}). The alias-free share falls steeply with $\nu_{\max}$, and most fits that are not captures land on an alias, as in study 77. On model N's mocks the
+share of fits within the alias-free window is the same with and without an injected LSP: study 77 ran the same stars,
+epochs and seeds without one. At low noise the LSP takes about one point off the template's share, and the LSP term
+gives it back.
+\begin{table}[h]
+\centering
+\caption{Share of model N's fits within the alias-free window of the truth [\%], by noise.}\label{tab:a61_core}
+\begin{tabular}{lccc}
+\toprule
+& $\sigma=10^{-3}$ & $4\times10^{-3}$ & $16\times10^{-3}$ \\
+\midrule
+no LSP (study 77), template & \linCoreNOneNone & \linCoreNFourNone & \linCoreNSixteenNone \\
+LSP injected, template & \linCoreNOneTemplate & \linCoreNFourTemplate & \linCoreNSixteenTemplate \\
+LSP injected, template + LSP & \linCoreNOneLsp & \linCoreNFourLsp & \linCoreNSixteenLsp \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{An uncaptured LSP does not bias $\nu_c$} (Figure~\ref{fig:a61_bias}). Among fits within the alias-free window,
+the median offset from the truth is at most \linBiasMax\,dex in every strength bin of at least 1\,000 mocks, for both
+models and all three truths. The one larger point, OGLE's LSPs one to two times the oscillation fitted with the LSP term
+(+0.04\,dex), rests on about ten fits.
+
+\paragraph{The flag catches captures but mostly flags other stars} (Figure~\ref{fig:a61_flag}).
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item At $\theta=0.6$\,dex it catches \linFlagKeplerWideRecall\,\% of the Kepler captures with
+  \linFlagKeplerWideFalse\,\% false alarms. On N it catches \linFlagNWideRecall\,\% with \linFlagNWideFalse\,\%.
+  On OGLE it catches \linFlagOgleWideRecall\,\% with \linFlagOgleWideFalse\,\%, from only \linFlagOgleCaptured{}
+  captures.
+\item At $\theta=0.3$\,dex it catches \linFlagKeplerNarrowRecall{} and \linFlagNNarrowRecall\,\% with
+  \linFlagKeplerNarrowFalse\,\% false alarms.
+\item Captures are rare, so most flagged stars are not captures. At $\theta=0.6$\,dex, \linFlagKeplerWidePrecision\,\%
+  of the flagged Kepler mocks are captures, \linFlagNWidePrecision\,\% on N and \linFlagOgleWidePrecision\,\% on OGLE.
+  At $\theta=0.3$\,dex the shares are \linFlagKeplerNarrowPrecision, \linFlagNNarrowPrecision{} and
+  \linFlagOgleNarrowPrecision\,\%.
+\end{itemize}
+
+\paragraph{LSPs faster than the 300-day edge are captured several times more often} (Figure~\ref{fig:a61_edge}). Over all
+Kepler mocks the template is captured in \linCaptureTemplateKeplerBelow\,\% of those with an LSP faster than the edge,
+against \linCaptureTemplateKeplerInside\,\% of the others. With the LSP term the rates are
+\linCaptureLspKeplerBelow{} and \linCaptureLspKeplerInside\,\%. Fast LSPs belong to stars of high $\nu_{\max}$, so the
+comparison is also made at matched $\nu_{\max}$. Between 1 and 3\,µHz (\linEdgeNBelow{} mocks below the edge,
+\linEdgeNInside{} above) the template is captured in \linEdgeTemplateBelow{} against \linEdgeTemplateInside\,\%, and the
+template with the LSP term in \linEdgeLspBelow{} against \linEdgeLspInside\,\%. The mechanism: the LSP term cannot take
+an LSP its prior excludes, so the template's $\nu_c$ does.
+
+\section{Discussion}\label{sec:a61_discussion}
+Read against A64's table:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The flag, by the table's letter, is adopted}: at $\theta=0.6$\,dex it catches more than 80\,\% of
+  captures with under 5\,\% false alarms on Kepler and N. OGLE's 13 captures fall a little short. But a flag that is
+  right about one star in six is a warning, not a classification: it marks about 3\,\% of stars, five of six wrongly.
+  It belongs in the catalogue as a column, and the law should not be cut on it. The contamination term handles the law
+  (A63).
+\item \textbf{An uncaptured LSP does not bias $\nu_{\max}$}, and does not cost measurements: nothing more to model.
+\item \textbf{The 300-day edge matters}, by the table's letter: mocks with LSPs below it are captured five to seven
+  times more often at matched $\nu_{\max}$, with and without the LSP term. The size is small at OGLE's periods: below-edge
+  LSPs are \linBelowEdge\,\% of the mocks, so they add a few tenths of a per cent of captures. T1.6L (f), the edge scaled
+  with $\nu_{\max}$, changes the simulator's and the head's prior, which means a retraining. A64's plan (item 9) places
+  that after 2 December, with the head held meanwhile.
+\item \textbf{What this study does not test: strong LSPs.} OGLE's giants put the LSP's rms at a median of a third of the
+  oscillation's and never above four times it. The rehearsal's ten captures came from the model's prior, which allows
+  LSPs many times stronger. If OGLE's ratios represent T1's giants, captures are a percent-level effect that the LSP term
+  cuts by three and the contamination term absorbs. If strong LSPs are common, this study under-samples the dangerous
+  regime, and the rehearsal v1 (with the LSP term and the flag) is the test.
+\end{itemize}
+
+\section{Decisions (proposed, 2026-11-29)}\label{sec:a61_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item The LSP term stays in every star's model (T1.13): it cuts captures by three and costs no measurements.
+\item G4: the flag $|\log\nu_c-\log f_L^{\rm fit}|<0.6$\,dex is adopted as a catalogue column, documented as a warning
+  (about one flagged star in six captured). It is not a cut for the law.
+\item No term for the bias of uncaptured stars.
+\item T1.6L (f): the LSP prior's lower edge is to scale with $\nu_{\max}$, in the simulator and the head's training prior,
+  after 2 December. Until then the 300-day edge stays, and stars whose fitted LSP sits at the edge are listed with the
+  flag.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bn01_lsp_capture}
+\caption{bn01, the share of fits whose $\nu_c$ the LSP captured, by the LSP's strength (its rms over the oscillation's),
+for the template without (blue) and with (green) the LSP term.}
+\label{fig:a61_capture}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bn02_lsp_bias}
+\caption{bn02, the median offset of $\log\nu_c$ from the truth among the fits within the alias-free window, by the LSP's
+strength. OGLE's last green point rests on about ten fits.}
+\label{fig:a61_bias}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{bn03_lsp_flag}
+\caption{bn03, the flag's trade-off as $\theta$ runs from 0.05 to 1\,dex: the share of the LSP model's captures it
+catches against the share of other fits it flags.}
+\label{fig:a61_flag}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{bn04_lsp_edge}
+\caption{bn04, the capture rate by $\nu_{\max}$ for LSPs faster than the model's 300-day prior edge (solid) and slower
+(dashed), Kepler and N mocks, without (left) and with (right) the LSP term.}
+\label{fig:a61_edge}
+\end{figure}

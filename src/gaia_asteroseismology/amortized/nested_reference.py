@@ -122,26 +122,43 @@ def envelope(box: Box, centres, widths, alpha: float, densities, rng, n_mass: in
 def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_live: int = 1000, delete: float = 0.5,
                  inner_steps: int = 20, alpha: float = 0.1, dlogz: float = float(np.log(1e-3)),
                  max_iterations: int = 5000, shapes: int = 100, lsp_box=None) -> NestedTerms:
-    """One nested-sampling run of a star (module docstring): ``evaluator`` a ``CellEvaluator`` (its pointwise
-    likelihood), ``densities`` the M population densities log p_Λ(x, u) (traceable), ``centres`` and ``widths`` their
-    Gaussians' parameters in (x, d); stops when the live points could add less than e^``dlogz`` of Z (``converged``)
-    or after ``max_iterations``. ``lsp_box`` ((3, 2), ``lsp_marginal.LSPPrior.box``): the one model, z extended by
-    (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) uniform over that box (the per-star stage's interim prior), integrated jointly
-    with the template's parameters: the reference for stars with an LSP."""
+    """One nested-sampling run of a star: ``nested_runs`` with one key and one generator."""
+    return nested_runs(evaluator, box, densities, centres, widths, [key], [rng], n_live=n_live, delete=delete,
+                       inner_steps=inner_steps, alpha=alpha, dlogz=dlogz, max_iterations=max_iterations, shapes=shapes,
+                       lsp_box=lsp_box)[0]
+
+
+def nested_runs(evaluator, box: Box, densities, centres, widths, keys, rngs, n_live: int = 1000, delete: float = 0.5,
+                inner_steps: int = 20, alpha: float = 0.1, dlogz: float = float(np.log(1e-3)),
+                max_iterations: int = 5000, shapes: int = 100, lsp_box=None) -> list[NestedTerms]:
+    """Independent nested-sampling runs of a star (module docstring), one per (``keys[r]``, ``rngs[r]``), stepped
+    together: the sampler's step is vectorized over the runs, so each step evaluates every run's replaced points in one
+    batch (the likelihood is latency-bound below a few thousand rows: study 92), and compiled once for all of them. A run
+    that has converged is frozen while the others go on; each run is the one ``nested_terms`` would give with its key
+    and generator. ``evaluator`` a ``CellEvaluator`` (its pointwise likelihood), ``densities`` the M population densities
+    log p_Λ(x, u) (traceable), ``centres`` and ``widths`` their Gaussians' parameters in (x, d); a run stops when its live
+    points could add less than e^``dlogz`` of Z (``converged``) or after ``max_iterations``. ``lsp_box`` ((3, 2),
+    ``lsp_marginal.LSPPrior.box``): the one model, z extended by (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L) uniform over that box
+    (the per-star stage's interim prior), integrated jointly with the template's parameters: the reference for stars
+    with an LSP."""
     import blackjax
-    from blackjax.ns.utils import finalise, log_weights
+    from blackjax.ns.utils import finalise
     t0 = time.time()
-    log_env, sample_template, log_c = envelope(box, centres, widths, alpha, densities, rng)
+    n_runs = len(keys)
+    pieces = [envelope(box, centres, widths, alpha, densities, rng) for rng in rngs]      # each run its own log C
+    log_env, log_cs = pieces[0][0], [p[2] for p in pieces]
     lo_np, hi_np = np.asarray(box.lo, float), np.asarray(box.hi, float)
     log_qs = -float(np.log((box.hi[2] - box.lo[2]) * (box.hi[3] - box.lo[3])))
-    sample = sample_template
     if lsp_box is not None:                                  # the LSP's three dimensions, uniform in z
         lb = np.asarray(lsp_box, float)
         lo_np, hi_np = np.concatenate([lo_np, lb[:, 0]]), np.concatenate([hi_np, lb[:, 1]])
         log_qs -= float(np.sum(np.log(lb[:, 1] - lb[:, 0])))
 
-        def sample(n):
-            return np.concatenate([sample_template(n), lb[:, 0] + (lb[:, 1] - lb[:, 0]) * rng.random((n, 3))], axis=1)
+    def sample(r, n):
+        z = pieces[r][1](n)
+        if lsp_box is None:
+            return z
+        return np.concatenate([z, lb[:, 0] + (lb[:, 1] - lb[:, 0]) * rngs[r].random((n, 3))], axis=1)
     lo, hi = jnp.asarray(lo_np), jnp.asarray(hi_np)
     point = evaluator.point_function()
 
@@ -152,31 +169,54 @@ def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_li
     def inside(z):
         return jnp.all((z >= lo) & (z <= hi))
 
-    def logprior(z):
-        return jnp.where(inside(z), log_qs + log_env(z[0], z[1]) - log_c, -jnp.inf)
+    def logprior(z):                                         # log C, a constant, does not change the sampling
+        return jnp.where(inside(z), log_qs + log_env(z[0], z[1]) - log_cs[0], -jnp.inf)
 
     def loglik(z):
         ll = point(theta_of(jnp.where(inside(z), z, 0.5 * (lo + hi))))
         return jnp.where(inside(z) & jnp.isfinite(ll), ll, -jnp.inf)
     algo = blackjax.nss(logprior, loglik, num_inner_steps=inner_steps, num_delete=max(1, int(n_live * delete)))
-    state = algo.init(jnp.asarray(sample(n_live)))           # the default float, as lo and hi
-    step = jax.jit(algo.step)
-    dead, calls, iterations, converged = [], n_live, 0, False
-    while iterations < max_iterations:
-        iterations += 1
-        key, k = jax.random.split(key)
-        state, info = step(k, state)
-        dead.append(info)
+    start = jnp.stack([jnp.asarray(sample(r, n_live)) for r in range(n_runs)])   # the default float, as lo and hi
+    state = jax.vmap(algo.init)(start)
+    step = jax.jit(jax.vmap(algo.step))
+    split = jax.jit(jax.vmap(jax.random.split))
+    keys = jnp.stack([jnp.asarray(k) for k in keys])
+    active = np.ones(n_runs, bool)
+    dead, calls, iterations = [], np.full(n_runs, n_live), np.zeros(n_runs, int)
+    converged = np.zeros(n_runs, bool)
+    while active.any():
+        pairs = split(keys)
+        keys, k = pairs[:, 0], pairs[:, 1]
+        new, info = step(k, state)
+        dead.append((info, active.copy()))
         ui = info.update_info
-        calls += int(jnp.sum(ui.num_expansions) + jnp.sum(ui.num_shrink) + ui.num_shrink.size)
-        if float(state.integrator.logZ_live - state.integrator.logZ) < dlogz:
-            converged = True
-            break
-    fin = finalise(state, dead, update_info=False)
+        per = np.asarray(jnp.sum(ui.num_expansions.reshape(n_runs, -1), axis=1)
+                         + jnp.sum(ui.num_shrink.reshape(n_runs, -1), axis=1)) + ui.num_shrink[0].size
+        calls[active] += per[active]
+        iterations[active] += 1
+        keep = jnp.asarray(active)                           # converged runs keep their final state
+        state = jax.tree.map(lambda a, b, keep=keep: jnp.where(keep.reshape((-1,) + (1,) * (a.ndim - 1)), a, b), new, state)
+        gap = np.asarray(state.integrator.logZ_live - state.integrator.logZ)
+        converged |= active & (gap < dlogz)
+        active &= ~converged & (iterations < max_iterations)
+    out = []
+    seconds = time.time() - t0
+    for r in range(n_runs):
+        take = lambda tree, r=r: jax.tree.map(lambda a: a[r], tree)                  # noqa: E731
+        fin = finalise(take(state), [take(info) for info, on in dead if on[r]], update_info=False)
+        _, k = jax.random.split(keys[r])
+        out.append(_terms_of(fin, k, shapes, log_env, densities, log_cs[r], int(calls[r]), int(iterations[r]),
+                             bool(converged[r]), seconds))
+    return out
+
+
+def _terms_of(fin, key, shapes: int, log_env, densities, log_c: float, calls: int, iterations: int, converged: bool,
+              seconds: float) -> NestedTerms:
+    """One finished run's terms for every density (module docstring), from its dead and final live points."""
+    from blackjax.ns.utils import log_weights
     z = np.asarray(fin.particles.position, float)
     log_l = np.asarray(fin.particles.loglikelihood, float)
-    key, k = jax.random.split(key)
-    lw = np.asarray(log_weights(k, fin, shape=shapes), float)                 # (N, shapes): log dX + log L
+    lw = np.asarray(log_weights(key, fin, shape=shapes), float)               # (N, shapes): log dX + log L
     log_z = jax.scipy.special.logsumexp(lw, axis=0)
     log_w_post = lw - np.asarray(log_z)[None]                                 # posterior log weights, per realization
     env = np.asarray(jax.vmap(log_env)(jnp.asarray(z[:, 0]), jnp.asarray(z[:, 1])), float)
@@ -189,4 +229,4 @@ def nested_terms(evaluator, box: Box, densities, centres, widths, key, rng, n_li
     ess = float(w_mean.sum() ** 2 / np.sum(w_mean**2))
     return NestedTerms(terms.mean(axis=1), terms.std(axis=1), float(np.mean(log_z)), float(np.std(log_z)), log_c,
                        z.astype(np.float32), log_l.astype(np.float32), np.log(w_mean + 1e-300).astype(np.float32),
-                       calls, iterations, converged, ess, time.time() - t0)
+                       calls, iterations, converged, ess, seconds)

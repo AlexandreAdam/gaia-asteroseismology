@@ -206,7 +206,9 @@ def lsp_reading(z: dict) -> dict:
     resolvable = np.abs(fl - truth) > CAPTURE              # an LSP within 0.3 dex of ν_c cannot be told apart by frequency
     r_bin = np.digitize(z["truth_ratio"], RATIO_EDGES[1:-1])
     below = 1.0 / z["truth_fl"] < 300.0                    # an LSP faster than the model's prior allows
-    out = {"n": int(kind.size), "resolvable": float(resolvable.mean()), "below_edge": float(below.mean()), "cells": []}
+    out = {"n": int(kind.size), "resolvable": float(resolvable.mean()), "below_edge": float(below.mean()), "cells": [],
+           "ratio": {"median": float(np.median(z["truth_ratio"])), "p99": float(np.quantile(z["truth_ratio"], 0.99)),
+                     "max": float(np.max(z["truth_ratio"]))}}
     caught = {}
     for m in MODELS:
         nu = z[f"{m}_lognu"]
@@ -231,7 +233,7 @@ def lsp_reading(z: dict) -> dict:
         sel = (kind == k) & resolvable
         pos, neg = sel & caught["lsp"], sel & ~caught["lsp"]
         for th in FLAG_DEX:
-            out["flag"].append({"kind": kname, "threshold": float(th), "captured": int(pos.sum()),
+            out["flag"].append({"kind": kname, "threshold": float(th), "captured": int(pos.sum()), "others": int(neg.sum()),
                                 "recall": float(np.mean(near[pos] < th)) if pos.any() else np.nan,
                                 "false_alarm": float(np.mean(near[neg] < th)) if neg.any() else np.nan})
     return out
@@ -258,6 +260,12 @@ def analyse(results: Path | None = None, write_numbers: bool = True, draft: bool
                 y[c["ratio_bin"]] = c[key]
         return y
 
+    from matplotlib.ticker import NullFormatter
+
+    def ticks(ax, values):
+        ax.set_xticks(values, [f"{v:g}" for v in values])
+        ax.xaxis.set_minor_formatter(NullFormatter())
+
     titles = {"kepler": "Kepler + injected LSP", "N": "model N + injected LSP", "ogle": "OGLE (real LSPs)"}
     with plt.rc_context(big):
         fig, axes = plt.subplots(1, 3, figsize=(14, 4.2), sharey=True)       # bn01: how often the LSP captures ν_c
@@ -265,7 +273,8 @@ def analyse(results: Path | None = None, write_numbers: bool = True, draft: bool
             for m in ("template", "lsp"):
                 ax.plot(centres, 100 * series(m, kind, "capture"), color=colours[m], marker="o", lw=2, ms=6,
                         label=labels[m])
-            ax.set(xscale="log", xlim=(0.15, 10), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(0, 100))
+            ax.set(xscale="log", xlim=(0.15, 5), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(0, 10))
+            ticks(ax, (0.25, 0.5, 1, 2, 4))
         axes[0].set_ylabel(r"$\nu_c$ captured by the LSP [%]")
         axes[0].legend(loc="upper left", frameon=False)
         fig.tight_layout()
@@ -277,7 +286,8 @@ def analyse(results: Path | None = None, write_numbers: bool = True, draft: bool
             for m in ("template", "lsp"):
                 ax.plot(centres, series(m, kind, "bias"), color=colours[m], marker="o", lw=2, ms=6, label=labels[m])
             ax.axhline(0, color="k", lw=0.8)
-            ax.set(xscale="log", xlim=(0.15, 10), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(-0.08, 0.08))
+            ax.set(xscale="log", xlim=(0.15, 5), title=titles[kind], xlabel=r"LSP rms / oscillation rms", ylim=(-0.08, 0.08))
+            ticks(ax, (0.25, 0.5, 1, 2, 4))
         axes[0].set_ylabel(r"bias of $\log\nu_c$ [dex]")
         axes[0].legend(loc="lower left", frameon=False)
         fig.tight_layout()
@@ -296,20 +306,109 @@ def analyse(results: Path | None = None, write_numbers: bool = True, draft: bool
         fig.tight_layout()
         fig.savefig(support.FIGURES / f"bn03_lsp_flag{tag}.pdf", bbox_inches="tight")
         plt.close(fig)
+        edge = edge_reading(z)                                                # bn04: the prior's 300-day edge
+        fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+        for ax, m in zip(axes, ("template", "lsp"), strict=True):
+            for side, ls in (("below", "-"), ("inside", "--")):
+                rows = [e for e in edge if e["model"] == m and e["edge"] == side]
+                ax.plot([e["numax"] for e in rows], [100 * e["capture"] for e in rows], color=colours[m], ls=ls,
+                        marker="o", lw=2, ms=6, label="LSP period < 300 d" if side == "below" else "≥ 300 d")
+            ax.set(xscale="log", title=labels[m], xlabel=r"$\nu_{\max}$ [µHz]", ylim=(0, 20))
+            ticks(ax, (0.5, 1, 2, 5))
+        axes[0].set_ylabel(r"$\nu_c$ captured by the LSP [%]")
+        axes[0].legend(loc="upper left", frameon=False)
+        fig.tight_layout()
+        fig.savefig(support.FIGURES / f"bn04_lsp_edge{tag}.pdf", bbox_inches="tight")
+        plt.close(fig)
+    r["edge"] = edge_reading(z)
+    r["core77"] = core_against_study77(z)
     (support.DATA / "lsp_injection" / f"reading{tag}.json").write_text(json.dumps(r, indent=1, default=float))
     if write_numbers and not draft:
         support.replace_numbers("lin", lin_numbers(r))
     return r
 
 
+NUMAX_EDGES = (0.3, 1.0, 3.0, 10.0)   # µHz: bn04's bins (the Kepler and N mocks)
+
+
+def edge_reading(z: dict) -> list[dict]:
+    """Capture rate of the Kepler and N mocks by ν_max bin, LSPs faster than the prior's 300-day edge against slower."""
+    truth, fl = np.log10(z["truth_nu"]), np.log10(z["truth_fl"])
+    numax = z["truth_nu"] * MICROHERTZ_PER_DAY
+    base = (np.abs(fl - truth) > CAPTURE) & (z["kind"] < 2)
+    below = 1.0 / z["truth_fl"] < 300.0
+    out = []
+    for m in ("template", "lsp"):
+        nu = z[f"{m}_lognu"]
+        cap = (np.abs(nu - fl) < CAPTURE) & (np.abs(nu - truth) > CAPTURE)
+        for lo, hi in zip(NUMAX_EDGES, NUMAX_EDGES[1:], strict=False):
+            for side, e in (("below", below), ("inside", ~below)):
+                sel = base & e & (numax >= lo) & (numax < hi)
+                if sel.sum() >= 20:
+                    out.append({"model": m, "edge": side, "numax": float(np.sqrt(lo * hi)), "lo": lo, "hi": hi,
+                                "n": int(sel.sum()), "capture": float(cap[sel].mean())})
+    return out
+
+
+def core_against_study77(z: dict, path: Path | None = None) -> list[dict]:
+    """Share of fits within the alias-free window of the truth, model N's mocks, by noise: study 77's (the same stars,
+    epochs and seeds, no LSP) against study 78's, the template without and with the LSP term."""
+    path = path or support.DATA / "runs" / "template-injection-v2" / "summary" / "results.npz"
+    if not path.exists():
+        return []
+    a = dict(np.load(path))
+
+    def window(nu):
+        return np.minimum(CORE, 0.5 * np.log10(1 + 0.184 / (nu * MICROHERTZ_PER_DAY)))
+    out = []
+    for s in (1e-3, 4e-3, 16e-3):
+        sa = (a["kind"] == 1) & (a["sigma"] == s) & np.isfinite(a["truth_nu"])
+        sb = (z["kind"] == 1) & (z["sigma"] == s) & (np.abs(np.log10(z["truth_fl"] / z["truth_nu"])) > CAPTURE)
+        row = {"sigma": s, "none": float(np.mean(np.abs(a["template_lognu"][sa] - np.log10(a["truth_nu"][sa]))
+                                                 < window(a["truth_nu"][sa])))}
+        for m in ("template", "lsp"):
+            row[m] = float(np.mean(np.abs(z[f"{m}_lognu"][sb] - np.log10(z["truth_nu"][sb])) < window(z["truth_nu"][sb])))
+        out.append(row)
+    return out
+
+
 def lin_numbers(r: dict) -> dict:
     """The numbers A61 quotes (written with the cluster's results)."""
     out = {"linMocks": f"{r['n']:,}".replace(",", "\\,"), "linBelowEdge": f"{100 * r['below_edge']:.0f}"}
+    out |= {"linRatioMed": f"{r['ratio']['median']:.2f}", "linRatioNinetyNine": f"{r['ratio']['p99']:.1f}",
+            "linRatioMax": f"{r['ratio']['max']:.1f}"}
+    pct = lambda v: f"{100 * v:.1f}"                                          # noqa: E731
+    word = {"template": "Template", "lsp": "Lsp"}
+    kword = {"kepler": "Kepler", "N": "N", "ogle": "Ogle"}
+    for c in r["cells"]:
+        if c["ratio_bin"] == -1 and c["edge"] in ("below", "inside"):
+            out[f"linCapture{word[c['model']]}{kword[c['kind']]}{c['edge'].capitalize()}"] = pct(c["capture"])
+        if c["ratio_bin"] == -1 and c["edge"] == "all":
+            out[f"linCore{word[c['model']]}{kword[c['kind']]}"] = f"{100 * c['core']:.0f}"
+    biases = [abs(c["bias"]) for c in r["cells"] if c["edge"] == "all" and c["ratio_bin"] >= 0 and c["n"] >= 1000
+              and np.isfinite(c["bias"])]
+    out["linBiasMax"] = f"{max(biases):.3f}"
+    for e in r.get("edge", []):
+        if e["lo"] == 1.0:
+            out[f"linEdge{word[e['model']]}{e['edge'].capitalize()}"] = pct(e["capture"])
+            out[f"linEdgeN{e['edge'].capitalize()}"] = f"{e['n']:,}".replace(",", "\\,")
+    for row, tag in zip(r.get("core77", []), ("One", "Four", "Sixteen"), strict=False):
+        for k, w in (("none", "None"), ("template", "Template"), ("lsp", "Lsp")):
+            out[f"linCoreN{tag}{w}"] = f"{100 * row[k]:.1f}"
+    for f in r["flag"]:                                                       # the flag at θ = 0.3 and 0.6 dex
+        for th, tw in ((0.3, "Narrow"), (0.6, "Wide")):
+            if abs(f["threshold"] - th) < 1e-6:
+                k = kword[f["kind"]]
+                out[f"linFlag{k}{tw}Recall"] = f"{100 * f['recall']:.0f}"
+                out[f"linFlag{k}{tw}False"] = f"{100 * f['false_alarm']:.1f}"
+                out[f"linFlag{k}Captured"] = str(f["captured"])
+                tp, fp = f["recall"] * f["captured"], f["false_alarm"] * f["others"]
+                out[f"linFlag{k}{tw}Precision"] = f"{100 * tp / (tp + fp):.0f}"
     for c in r["cells"]:
         if c["ratio_bin"] == -1 and c["edge"] == "all":
             key = {"template": "Template", "lsp": "Lsp"}[c["model"]] + {"kepler": "Kepler", "N": "N",
                                                                          "ogle": "Ogle"}[c["kind"]]
-            out[f"linCapture{key}"] = f"{100 * c['capture']:.0f}"
+            out[f"linCapture{key}"] = f"{100 * c['capture']:.1f}"
     return out
 
 

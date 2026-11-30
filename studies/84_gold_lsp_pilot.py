@@ -78,10 +78,34 @@ def read(folder: Path | None = None) -> list[dict]:
                     "likelihoods": [p["evaluations"] for p in meta["runs"]], "ess": [p["ess"] for p in meta["runs"]],
                     "converged": [p["converged"] for p in meta["runs"]],
                     "pull_sd": float(np.std(pull - pull.mean())), "spread_max": meta["spread_max"]})
+    done = {r["star"] for r in out}
+    for f in sorted(folder.glob("star_[0-9][0-9][0-9]_run0.npz")):         # a star stopped by its limit: its finished run
+        with np.load(f) as z:
+            meta = json.loads(str(z["meta"]))
+        i = int(f.name[5:8])
+        if i not in done:
+            p = meta["run"]
+            out.append({"star": i, "partial": True, "minutes": [p["seconds"] / 60], "likelihoods": [p["evaluations"]],
+                        "ess": [p["ess"]], "converged": [p["converged"]], "pull_sd": np.nan, "spread_max": np.nan})
     for r in out:
         print(r)
     return out
 
 
+def numbers(rows: list[dict]) -> dict:
+    """The numbers A54 quotes (prefix glp), per star (A sparse faint, B typical, C rich bright physical, D adversarial):
+    minutes a run, millions of likelihoods a run, likelihoods a second, the runs' pull sd and largest spread."""
+    out = {}
+    for r in rows:
+        t = "glp" + "ABCD"[r["star"]]
+        m, n = float(np.mean(r["minutes"])), float(np.mean(r["likelihoods"]))
+        out |= {t + "Minutes": f"{m:.0f}", t + "Million": f"{n / 1e6:.2f}", t + "Rate": f"{n / (60 * m):.0f}",
+                t + "Converged": "yes" if all(r["converged"]) else "no"}
+        if np.isfinite(r["pull_sd"]):
+            out |= {t + "PullSd": f"{r['pull_sd']:.2f}", t + "Spread": f"{r['spread_max']:.2f}"}
+    return out
+
+
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
-    read()
+    import study_support as support
+    support.replace_numbers("glp", numbers(read()))

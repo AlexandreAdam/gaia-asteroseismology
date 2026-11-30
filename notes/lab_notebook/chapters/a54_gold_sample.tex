@@ -177,6 +177,63 @@ cell, two runs each, costs about $30\,n\,t$ A100-hours for a run of $t$ hours (5
 times set $n$ and the tasks' limit; if a bright star's two runs do not fit 8 hours, its runs become separate tasks. If
 the runs do not converge or disagree beyond v2's (pull width \gdkPullSd{}), the LSP reference is fixed before v3 runs.
 
+\textbf{What the pilot found (2026-11-29).} Every run converged; the adversarial star finished one run of its two
+within the 8 hours.
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+star & minutes a run & $10^6$ likelihoods & likelihoods / s & runs' pull sd & largest spread [nat] \\
+\midrule
+sparse, faint & \glpAMinutes & \glpAMillion & \glpARate & \glpAPullSd & \glpASpread \\
+typical, mid & \glpBMinutes & \glpBMillion & \glpBRate & \glpBPullSd & \glpBSpread \\
+rich, bright, physical & \glpCMinutes & \glpCMillion & \glpCRate & \glpCPullSd & \glpCSpread \\
+rich, bright, adversarial & \glpDMinutes & \glpDMillion & \glpDRate & (one run) & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The cost is the likelihood's, not the sampler's.} Seven dimensions take about the same number of likelihoods
+  as v2's four (0.5--1.7 million for its bright stars), but each is slower on a rich star: \glpCRate{} and \glpDRate{} a
+  second against 140--320 for v2's bright four-dimensional runs. Study 92 measures where that time goes.
+\item \textbf{The runs disagree more than v2's.} Their pull widths are \glpAPullSd{} and \glpCPullSd{} on two of the three
+  stars against v2's \gdkPullSd{} (\gdkPullSdHigh{} in its brightest stratum), and the bright star's terms differ by up to
+  \glpCSpread\,nat. The rule set above applies: \emph{the LSP reference is fixed before v3 (b) runs}. The likely cause is the
+  inner sampler, 20 slice moves checked in four dimensions only: in seven each move explores less, and the run's error
+  from the volume shrinkage misses it. The candidates are more slice moves (about 5 per dimension, 35) or more runs per
+  star, each about doubling the cost, which is why study 92's speed-ups decide what is affordable.
+\item \textbf{Sizing, at today's speed.} Two runs a star as separate tasks (the adversarial star's two do not fit in 8
+  hours), at these times: about 1.3, 2.5 and 7--10 A100-hours a star for sparse, typical and rich bright stars, before any
+  increase in slice moves.
+\end{itemize}
+
+\textbf{Production's importance sampling on two gold stars (study 87, \code{production-is-pilot}, 2026-11-29).} Before
+NPE-IS runs on every gold star (study 89), two of v2's finished stars: star 0 (sparse, S/N 0.07) and star 74 (typical
+epochs, S/N 11.5), study 62's head proposing, importance sampling against the exact likelihood with the LSP, scored
+against their references (the deltas centred per star, in units of the combined error).
+\begin{center}
+\small
+\begin{tabular}{llrrrrr}
+\toprule
+star & draws & A100-s & ESS & $\hat k$ & pull sd & largest $|$pull$|$ \\
+\midrule
+faint & 1\,024 & \ispFaintOneSeconds & \ispFaintOneEss & \ispFaintOneKhat & \ispFaintOnePullSd & \ispFaintOnePullMax \\
+ & 4\,096 & \ispFaintFourSeconds & \ispFaintFourEss & \ispFaintFourKhat & \ispFaintFourPullSd & \ispFaintFourPullMax \\
+ & 16\,384 & \ispFaintSixteenSeconds & \ispFaintSixteenEss & \ispFaintSixteenKhat & \ispFaintSixteenPullSd & \ispFaintSixteenPullMax \\
+bright & 1\,024 & \ispBrightOneSeconds & \ispBrightOneEss & \ispBrightOneKhat & \ispBrightOnePullSd & \ispBrightOnePullMax \\
+ & 4\,096 & \ispBrightFourSeconds & \ispBrightFourEss & \ispBrightFourKhat & \ispBrightFourPullSd & \ispBrightFourPullMax \\
+ & 16\,384 & \ispBrightSixteenSeconds & \ispBrightSixteenEss & \ispBrightSixteenKhat & \ispBrightSixteenPullSd & \ispBrightSixteenPullMax \\
+\bottomrule
+\end{tabular}
+\end{center}
+At 16\,384 draws both stars agree with their references within errors, in \ispFaintSixteenSeconds{} and
+\ispBrightSixteenSeconds{} A100-seconds against the references' \ispFaintRefMinutes{} and \ispBrightRefMinutes{} minutes
+(both runs): about a thousand times cheaper. The bright star needs them: at 4\,096 its $\hat k$ (\ispBrightFourKhat) flags
+the failure. The faint star at 1\,024 draws is wrong by up to \ispFaintOnePullMax{} combined errors with $\hat k$ at
+\ispFaintOneKhat{}: $\hat k$ did not flag it, a caution for routing by $\hat k$ at small draw counts (study 89 measures how
+often). A task took \ispTaskMinutes{} minutes in all, mostly loading and compiling, with \ispPeakGb\,GB on the GPU: study
+89's one-hour limit (which adds the flow, S1 and T, not measured here) is generous.
+
 \section{The run and what it decides}\label{sec:a54_run}
 One submission, four jobs: the references (128 tasks, two runs each), the gold summary, then the arms (128 tasks, after
 the references): study 55's grid arms, study 59's random arms (NPE-IS, tilted NPE-IS, NPE-seeded grid IS) and the guided

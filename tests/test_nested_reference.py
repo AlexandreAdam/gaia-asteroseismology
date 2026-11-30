@@ -102,3 +102,18 @@ def test_under_the_interim_prior_the_dead_points_serve_any_density():
     rebuilt = r.log_c + r.log_z_env + np.logaddexp.reduce(lw + np.asarray(dens[2](z[:, 0], z[:, 1]), float)
                                                           + np.log(area))
     assert abs(rebuilt - r.terms[2]) < 0.01
+
+
+def test_runs_stepped_together_are_the_runs_alone():
+    """``nested_runs`` vectorizes the sampler over runs and freezes a run once it has converged: each run is the one
+    ``nested_terms`` gives with its key and generator."""
+    centres = np.array([[-1.3, -2.05], [-1.36, -2.07]])
+    dens = [density(*c) for c in centres]
+    keys = [jax.random.PRNGKey(5), jax.random.PRNGKey(6)]
+    together = nr.nested_runs(Stand(), BOX, dens, centres, WIDTHS, keys,
+                              [np.random.default_rng(5), np.random.default_rng(6)], n_live=200, inner_steps=10)
+    for r, (key, seed) in enumerate(zip(keys, (5, 6), strict=True)):
+        alone = nr.nested_terms(Stand(), BOX, dens, centres, WIDTHS, key, np.random.default_rng(seed), n_live=200,
+                                inner_steps=10)
+        assert together[r].iterations == alone.iterations and together[r].n_evaluations == alone.n_evaluations
+        np.testing.assert_allclose(together[r].terms, alone.terms, atol=1e-6)

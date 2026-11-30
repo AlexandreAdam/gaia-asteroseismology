@@ -1,0 +1,310 @@
+\chapter[The template by injection]{The template as a measuring stick, by injection (study 77)}\label{ch:a60_injection}
+\emph{2026-11-29.} \textbf{Purpose.} The per-star likelihood uses a fixed, simple template (three modes and granulation at
+the scaling relation's spacing; A59), not a model of the star. Before the paper measures anything with it, it must show
+how the template's $\nu_c$ relates to a star's $\nu_{\max}$ on real light curves and on stars richer than the template, and
+whether a single mode would do as well. Earlier answers came from expected-value fits (A57--A59). The plots, the criteria
+and the decisions were fixed before the data (Chapter~\ref{ch:a64_reading}, Section~\ref{sec:a64_s77}), and the
+truth-started fits had already answered the first question on the true peak (Section~\ref{sec:a64_truth}). This chapter
+reads the cluster run against them.
+
+\section{How the injections were made}\label{sec:a60_how}
+An injection test hides a known signal in data shaped like the real ones and asks whether the method gets it back. Here
+the signal is a red giant's oscillation and granulation, the data are Gaia's epochs, and the method is the per-star
+likelihood's template. The run, \code{template-injection-v2} (\code{studies/77\_template\_injection.py}, the cluster task
+\code{template-injection}), made \tinMocks{} mock light curves as follows (Figure~\ref{fig:a60_data}).
+
+\paragraph{The stars.} Study 72's 199 luminous Kepler giants ($\log L\ge2.5$), each with Yu et al.'s $\nu_{\max}$ and
+$\Delta\nu$ (0.25--9.4\,µHz) and four years of KEPSEISMIC photometry (the 80-day filter: nothing slower than about
+0.15\,µHz, so no long secondary period). Their $\nu_{\max}$ are the truth for the real light curves.
+
+\paragraph{Gaia's epochs.} DR4's scanning law at six sky positions (ecliptic latitudes 0°, 20°, 45° and 70°, the bulge and
+the LMC; \code{data/dr4\_sampling.npz}), \tinDrFourEpochs{} G epochs over 5.5 years. The scanning law sets the window, and
+with it the alias forest every fit lives in (A62).
+
+\paragraph{The four truths}, each at every star and sky position:
+\begin{description}[leftmargin=1.5em, itemsep=2pt]
+\item[Kepler] the star's real light curve read at DR4's epochs: the epochs moved to start with Kepler's first point, each
+  taking the nearest Kepler point within a day. Kepler's four years are shorter than DR4's 5.5, so the epochs beyond its end
+  carry no information (an error of $10^6$): \tinKeplerEpochsSparse{} epochs remain at five positions (sparse) and
+  \tinKeplerEpochsRich{} at $\beta=45°$ (rich); none falls in the typical stratum. This is the test on real stars, whatever
+  their spectrum holds.
+\item[N] Gaussian draws of the richer model N fitted to the star's Kepler spectrum (study 72): five radial modes on a comb,
+  two free Harvey terms and a low-frequency term, as SHO terms, on DR4's full epochs. Every part known, richer than the
+  template.
+\item[P] draws of the $\ell=0,1,2$ comb P, for the 60 stars it was fitted to: the non-radial modes the template lacks.
+\item[T] the control: draws of the adopted template itself at Yu et al.'s $\nu_{\max}$ (N's rms, the Kepler template fit's
+  $Q$). Fitting the template to its own draws measures the fitting method's bias and alias rate at Gaia's sampling, so
+  the others are read against it.
+\end{description}
+\paragraph{The noise.} White noise of $\sigma=1$, 4 and $16\times10^{-3}$ per epoch (T1's is about $4\times10^{-3}$), five
+realizations each, every mock's seed fixed by its star, truth, sky position, noise and realization (the figures' mocks
+are drawn again from them).
+
+\paragraph{The fits.} Each mock, by maximum likelihood, with three models: the single mode ($s=0$), the adopted template
+(three modes and granulation, $c=1$, $s=1$) and the template with $c$ and $s$ free. The likelihood is the per-star stage's
+Gaussian process: the model's covariance at the epochs plus the noise and a free jitter, the mean profiled out
+(\code{LightCurveFit}); the free parameters are $\nu_c$, the linewidth $\Gamma$, the rms and the jitter (and $c$, $s$).
+The likelihood in $\nu_c$ is a forest of aliases (Figure~\ref{fig:a60_likelihood}), so every fit starts from the same 24
+values of $\nu_c$ spaced logarithmically over 0.05--5\,µHz, never from the catalogue's $\nu_{\max}$, and keeps the highest
+optimum; the free template also starts from the two others' optima, so it is never worse than either.
+
+\paragraph{How they are read.} A fit is \emph{aliased} when its $\nu_c$ lands more than half the distance to the window's
+nearest alias from the truth (at most 0.1\,dex: 0.08\,dex at the lowest $\nu_{\max}$, 0.01 at the highest; A64); its
+\emph{bias} is the median offset of the unaliased fits, with a bootstrap error; its \emph{scatter} their robust spread.
+The pipeline never takes the highest peak: the per-star stage keeps the whole likelihood and the population chooses among
+the peaks. So the alias rate here is the maximum-likelihood fit's, a pessimistic view; the bias on the true peak is what
+the measuring stick must get right.
+
+\section{Results}\label{sec:a60_results}
+\paragraph{What one fit sees} (Figure~\ref{fig:a60_likelihood}). The likelihood along $\nu_c$, the other parameters
+profiled, for three mocks of the example star (KIC \tixKic, $\nu_{\max}=\tixNumax$\,µHz, $\Delta\nu=\tixDnu$\,µHz), the single
+mode and the template, at T1's noise. These curves are what the per-star stage keeps; the maximum-likelihood fits of this
+chapter keep only their highest point.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Model N, rich epochs}: one peak. The template's sits on the truth (\tixNBest{} against \tixNTruth\,µHz) and is
+  several times narrower than the single mode's: the three modes concentrate the likelihood, the precision the truth-started
+  fits measured.
+\item \textbf{Kepler, rich epochs}: one sharp peak, at \tixRichBest\,µHz, \tixRichOffsetDnu\,$\Delta\nu$ from Yu et al.'s
+  $\nu_{\max}$: the template shifted by one order of its comb, two of its three modes still on the star's. The single mode
+  peaks at \tixRichOneBest\,µHz, broad. A real star's comb is not the template's, and its order can be mistaken by one
+  $\Delta\nu$; such a fit counts as aliased, and the population, which sees the whole curve, decides between the orders.
+\item \textbf{Kepler, sparse epochs}: a forest of narrow peaks of similar height, the window's aliases; the highest at
+  \tixSparseBest\,µHz is not the truth's, and the single mode's broad curve is no better. With 50 epochs one light curve
+  does not say which peak is the star's.
+\end{itemize}
+
+\paragraph{Fitted against true} (Figure~\ref{fig:a60_fitted}). Every mock's fitted $\nu_c$ against its truth, the template.
+The diagonal holds the fits on the right peak; the others scatter along vertical stripes, one per star, over the starts'
+range: aliases and the wrong side of the forest, not a drift; a thin row at 10\,µHz is fits stopped at $\nu_c$'s upper
+bound. The diagonal is densest below 1\,µHz, where the right peak wins most often (bl02). The control's panel looks like the
+others: the scatter is the window's, not the stars' richness.
+
+\paragraph{The bias: no model is biased against the control} (Figure~\ref{fig:a60_bias}). On the real light curves the
+adopted template's offsets in the five $\nu_{\max}$ bins (0.25--0.5, 0.5--1, 1--2, 2--4 and 4--10\,µHz) are
+\tinTemplateBiasA, \tinTemplateBiasB, \tinTemplateBiasC, \tinTemplateBiasD{} and \tinTemplateBiasE\,dex
+($\pm$\tinTemplateBiasErrA--\tinTemplateBiasErrE), against the control's \tinControlBiasA, \tinControlBiasB,
+\tinControlBiasC, \tinControlBiasD{} and \tinControlBiasE{} and model N's \tinNBiasA, \tinNBiasB, \tinNBiasC, \tinNBiasD{} and
+\tinNBiasE. Every bin is within $\pm0.01$\,dex of the control (the last bin has under 50 unaliased fits and is not read). The
+single mode (\tinOneBiasA{} to \tinOneBiasE) and the free template (\tinFreeBiasA{} to \tinFreeBiasE) are the same to a few
+thousandths: the single mode's bias of A59 does not appear on light curves, as the truth-started fits found.
+
+\paragraph{One pattern is the stars', not the template's.} In the 0.5--1\,µHz bin all three models sit at about
+$-0.004$\,dex on Kepler (the template \tinTemplateBiasB\,$\pm$\,\tinTemplateBiasErrB), where the control and model N show
+nothing; the truth-started fits see it too (\ttsTemplateKeplerBiasB\,$\pm$\,\ttsTemplateKeplerBiasErrB). A shift shared by
+the single mode and the template, absent from the models fitted to the same stars' spectra, is the difference between Yu
+et al.'s $\nu_{\max}$ and the centre of the excess on these light curves: a 1\,\% question about the reference scale, not
+about the template's shape.
+
+\paragraph{A flaw in the Kepler mocks, and why it does not change this.} KEPSEISMIC's light curves fill Kepler's gaps
+by inpainting, which leaves runs of a constant value; an epoch that falls there reads that constant, not the star.
+\tinFilledStars{} of the 199 stars have more than 2\,\% of their points in such runs, \tinFilledHeavy{} more than 20\,\% (at
+most \tinFilledMax\,\%). On the other stars alone the template's Kepler offsets are \tinCleanBiasA, \tinCleanBiasB,
+\tinCleanBiasC{} and \tinCleanBiasD\,dex ($\pm$\tinCleanBiasErrA--\tinCleanBiasErrD): the 0.5--1\,µHz offset stays. Later
+Kepler mocks should mask the filled runs as they mask the epochs past Kepler's end.
+
+\paragraph{The bias against the budget} (Figure~\ref{fig:a60_budget}, model N by epochs). A bias is harmless for $N$ stars
+in a bin while $|{\rm bias}|$ is below $1/\sqrt N$ of the per-star scatter: 0.01 for $N=10^4$. Pooled over the epochs, model
+N's ratios are \tinRatioNA, \tinRatioNB, \tinRatioNC{} and \tinRatioND{} in the four bins read, at the $N=10^4$ line. Split by
+epochs they scatter between a few thousandths and 0.3, as far as their own errors allow (the bias's error over the
+scatter is about 0.1 in a stratum): the run bounds the ratio, it does not resolve it, as the truth-started fits foresaw. On
+Kepler (all its epochs, not drawn) the ratios are \tinRatioA, \tinRatioB, \tinRatioC{} and \tinRatioD: one to three
+times their errors, except the 0.5--1\,µHz bin, the pattern above.
+
+\paragraph{The aliases: the highest peak is mostly the wrong one, for every model alike} (Figure~\ref{fig:a60_aliases}).
+The template is aliased in \tinTemplateAliasA, \tinTemplateAliasB, \tinTemplateAliasC, \tinTemplateAliasD{} and
+\tinTemplateAliasE\,\% of the Kepler mocks by bin; the control in \tinControlAliasA, \tinControlAliasB, \tinControlAliasC,
+\tinControlAliasD{} and \tinControlAliasE\,\%, the single mode and the free template within a few per cent of both. The rate is
+the window's: it falls with the number of epochs (the control's lowest bin: \tinControlAliasSparseA\,\% sparse,
+\tinControlAliasRichA\,\% rich) and with the noise (the template finds the right peak in \tinRightOne, \tinRightFour{} and
+\tinRightSixteen\,\% of the mocks at the three epoch errors), and the window narrows with $\nu_{\max}$ (the next alias is
+closer in dex). This is the maximum-likelihood fit's limit, not the pipeline's: the per-star stage keeps every peak and the
+population chooses among them (A62, A64).
+
+\paragraph{Freeing $c$ and $s$.} The free template's $\nu_c$ is within 0.01\,dex of the adopted template's in only
+\tinFreeWithin\,\% of the mocks, which fails the criterion as written. The criterion assumed both fits mostly on the true
+peak; they are mostly not, and the two models fall into the alias lottery independently: when the template finds the right
+peak the free template also does in \tinFreeGivenTemplate\,\% of the mocks, and the converse \tinTemplateGivenFree\,\%. When
+both find it, they agree within 0.01\,dex in \tinBothRightWithin\,\%. Neither is more aliased than the other, and on the true
+peak their $\nu_c$ agree in every bin (Section~\ref{sec:a64_truth}). Freeing $c$ and $s$ improves $-2\log L$ by a median of
+\tinTwoDnllFree{} for two parameters; the template improves on the single mode by \tinTwoDnllOne.
+
+\paragraph{The spacing} (Figure~\ref{fig:a60_spacing}). The free template's $c$ lands within 0.05\,dex of the truth in
+\tinCKeplerSparseA\,\% of the sparse Kepler fits at the lowest $\nu_{\max}$ and \tinCKeplerRichA\,\% of the rich, but the
+control, whose $c$ is exactly 1, does no better (\tinCControlRichA\,\% and \tinCControlRichB\,\% in its rich lowest bins):
+a single light curve's maximum-likelihood $c$ carries little of $\Delta\nu$ at these $\nu_{\max}$.
+
+\section{Which wrong model is the most useful}\label{sec:a60_models}
+No model is right on a real star, and every model's likelihood is a forest of aliases; in the pipeline a prior from the
+population, the law's prediction of each star's $\nu_{\max}$, chooses among the peaks. So the question is not which model's
+highest peak is right, but which model's \emph{whole} likelihood, combined with such a prior, leaves the population best
+informed and least biased. A sharp likelihood is worth more when its peak is right and worse when it is confidently wrong;
+a broad one (the single mode's, Figure~\ref{fig:a60_likelihood}) is rarely wrong and rarely sharp. Two measurements weigh
+these.
+
+\paragraph{On the true peak} (Figure~\ref{fig:a60_models}; the \tmqPairs{} truth-started fits, each paired with the run's fit
+of the same mock). Below 1\,µHz, where the law's information lies:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Fit.} On the true peak the template describes real stars better than the single mode (2\,$\Delta\log L$ of
+  \tmqKeplerTemplateFitA{} and \tmqKeplerTemplateFitB{} on Kepler in the two lowest bins), with the same number of
+  parameters. The free template gains about 4--6 more, but as much on the control, where the template is exactly right
+  (\tmqControlFreeFitCD{} above 1\,µHz): flexibility, not a better description.
+\item \textbf{Within the prior's reach.} The share of mocks whose true peak is a local optimum within \tmqNats{} nats of the
+  model's best (what a prior must overcome): on Kepler \tmqKeplerOneUsableA{} and \tmqKeplerOneUsableB\,\% for the single mode,
+  \tmqKeplerTemplateUsableA{} and \tmqKeplerTemplateUsableB\,\% for the template, \tmqKeplerFreeUsableA{} and
+  \tmqKeplerFreeUsableB\,\% for the free template, whose extra freedom lets the aliases fit as well.
+\item \textbf{Information once a prior has picked the peak} (the share over the true peak's variance): the template's is
+  \tmqKeplerTemplateInfoA{} and \tmqKeplerTemplateInfoB{} times the single mode's on Kepler, \tmqNTemplateInfoA{} and
+  \tmqNTemplateInfoB{} on model N; above 1\,µHz the models are level.
+\end{itemize}
+
+\paragraph{The whole likelihood with a prior} (Figure~\ref{fig:a60_posterior}). \tpsMocks{} mocks per truth below 1\,µHz at
+T1's noise, each model's likelihood computed along $\nu_c$ within $\pm$\tpsHalf\,dex of the truth (the other parameters
+profiled), multiplied by a Gaussian prior on $\log\nu_{\max}$ centred on the truth, 0.05--0.15\,dex wide (the law's scale).
+Scored by the information the data add at the truth ($\log p(x_{\rm true}\mid d)-\log\pi(x_{\rm true})$), the posterior's
+mass near the truth, and its mean shift, which is the bias the population inherits.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A single star adds little beyond the prior, for every model}, the correct one included: the posterior keeps a
+  median \tpsSdRatioMed{} of the prior's width (a quarter of the mocks below \tpsSdRatioLo), and its mass near the truth is
+  close to the prior's own (\tpsPriorMassMid\,\% at 0.1\,dex). The window's yearly aliases, 0.015--0.03\,dex apart below 1\,µHz, lie
+  inside any plausible prior: the prior cannot pick among them, and the information on $\nu_{\max}$ comes from many stars
+  together, as in the rehearsal (A63), or from rich sampling (the $\beta=45°$ mocks narrow the posterior most).
+\item \textbf{No model biases the population}: the mean shifts are at most 0.015\,dex for all three, within their errors and
+  shared with the control.
+\item \textbf{The single mode and the template are equally useful per star}: paired on the same mocks, the template's gain
+  minus the single mode's is \tpsKeplerPairedTemplateOne\,$\pm$\,\tpsKeplerPairedTemplateOneErr{} nat on Kepler,
+  \tpsNPairedTemplateOne\,$\pm$\,\tpsNPairedTemplateOneErr{} on N and \tpsControlPairedTemplateOne\,$\pm$\,\tpsControlPairedTemplateOneErr{}
+  on the control. The single mode's breadth does not cover the truth more usefully, and the template's sharpness does
+  not mislead more: at this noise both are spread over the same aliases.
+\item \textbf{The free template is worse}: \tpsKeplerPairedFreeTemplate\,$\pm$\,\tpsKeplerPairedFreeTemplateErr{} nat a star
+  against the template on Kepler, \tpsNPairedFreeTemplate\,$\pm$\,\tpsNPairedFreeTemplateErr{} on N and
+  \tpsControlPairedFreeTemplate\,$\pm$\,\tpsControlPairedFreeTemplateErr{} on the control: maximizing over $c$ and $s$ lifts the
+  aliases more than the truth.
+\item \textbf{Integrating $c$ and $s$ instead costs nothing}: the template's likelihood averaged over $s$ uniform on $[0,1]$
+  and $\log_{10}c$ with a 0.05\,dex prior (5 Lobatto by 3 Gauss--Hermite nodes), as the per-star stage does, against the
+  fixed template: \tpsKeplerPairedMarginalTemplate\,$\pm$\,\tpsKeplerPairedMarginalTemplateErr{} nat a star on Kepler,
+  \tpsNPairedMarginalTemplate\,$\pm$\,\tpsNPairedMarginalTemplateErr{} on N and
+  \tpsControlPairedMarginalTemplate\,$\pm$\,\tpsControlPairedMarginalTemplateErr{} on the control; against the free
+  template, \tpsKeplerPairedMarginalFree\,$\pm$\,\tpsKeplerPairedMarginalFreeErr{}, \tpsNPairedMarginalFree\,$\pm$\,\tpsNPairedMarginalFreeErr{}
+  and \tpsControlPairedMarginalFree\,$\pm$\,\tpsControlPairedMarginalFreeErr{}. The loss was the maximization's (the
+  aliases each fitted with their best $c$ and $s$), not the freedom's: averaged, the nuisances' Occam factor falls on
+  the aliases and the truth alike.
+\end{itemize}
+
+\paragraph{One picture.} Per star, at T1's noise and low $\nu_{\max}$, every model's likelihood is spread over aliases a prior
+cannot separate, so no model is much more useful than another for a single star, and none is biased. Where the true peak
+can be picked (rich sampling, a sharp prior, or the population's many stars together) the template carries up to two to
+four times the single mode's information: the measuring stick's three modes are its precision, not its bias. Profiling the
+spacing and shape away costs information, because it lets the aliases fit as well as the star; integrating them, as the
+pipeline does, costs nothing measurable. One caution on these numbers: the posterior sample is small (\tpsMocks{} mocks a truth, paired errors of about 0.2\,nat). The $\Delta\nu$ question is
+not reopened by this: the spacing is not profiled in the pipeline but kept as the grid's $u$ and integrated by the
+population with the law's prior, which this test does not measure.
+
+\section{Discussion}\label{sec:a60_discussion}
+Read against A64's table:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{G3, the measuring stick holds} on real light curves: the template's bias is within $\pm0.01$\,dex of the
+  control's in every bin read, on Kepler and on N.
+\item \textbf{The single mode} is not more biased than the template (the criterion's ``bias above the template's'' is not
+  met). It stays rejected on the truth-started fits' grounds: its precision on the true peak, worse by up to a factor of two
+  at the low $\nu_{\max}$ that carry the law.
+\item \textbf{Freeing $c$} does not move $\nu_c$ on the true peak, and the literal criterion (agreement of the highest peaks)
+  is a lottery among aliases. But maximized over, $c$ and $s$ cost 0.5--1\,nat of information a star and keep the true peak
+  within a prior's reach less often (Section~\ref{sec:a60_models}): freeing them by profiling is not free. Integrated,
+  as the pipeline does, they cost nothing.
+\item \textbf{bl03 is not below the $N=10^4$ line everywhere}, so by the table's letter a calibration term for some bins.
+  But on model N the excess is within the run's errors, and the one significant offset, Kepler's 0.5--1\,µHz bin, is shared
+  by every model and absent from N: it measures how Yu et al.'s $\nu_{\max}$ maps to the excess's centre (about 1\,\% in one
+  bin), not a shape the template lacks, and a richer template would not remove it. Whether a bin-dependent
+  0.003--0.005\,dex offset in the $\nu_{\max}$ scale matters is a question for the law's budget (it tilts the relation only
+  through its change across $\nu_{\max}$); the reference scale is itself uncertain at this level.
+\item \textbf{bl04: $c$ is recovered nowhere} better than the control: neutral for G1 at these $\nu_{\max}$, as expected; G1
+  rests on A62 and on the population's $\Delta\nu$ information (A63).
+\end{itemize}
+
+\section{Decisions (proposed, 2026-11-29)}\label{sec:a60_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item G3 closed: the template is the measuring stick, no calibration of its shape (decision 2 stands).
+\item Decision 5 stands, on narrower grounds: the single mode is as useful per star at T1's noise, but carries up to two to
+  four times less information once a peak is picked, which the population exploits.
+\item Decision 4 as revised by A62 ($c$ free) confirmed, in the form the pipeline uses: $c$ and $s$ integrated (the
+  grid's $u$ and the shape's nodes), which scores level with the fixed template on every truth, never profiled, which
+  costs 0.5--1\,nat a star.
+\item The 0.5--1\,µHz offset against Yu et al.'s $\nu_{\max}$ is registered as a reference-scale systematic of the
+  $\nu_c$--$\nu_{\max}$ relation, to be propagated through the law's budget, not corrected in the template.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl05_injection_data}
+\caption{bl05, the injection on one star (KIC 5565602, $\nu_{\max}=0.43$\,µHz). Top left: its Kepler light curve (grey) and
+the points read at DR4's epochs at $\beta=45°$ (black), the Kepler truth. Top right: the truths' spectra, Kepler's
+(smoothed) and models N, P and the template's, $\nu_{\max}$ dotted: N and P carry the comb the template smooths over.
+Bottom: one draw of each model on DR4's full epochs at T1's noise, the data a fit sees.}
+\label{fig:a60_data}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl06_injection_likelihood}
+\caption{bl06, the likelihood along $\nu_c$ (the linewidth, rms and jitter profiled), relative to its maximum, for three
+mocks of the example star at T1's noise: the single mode (red) and the template (blue), the truth dashed.}
+\label{fig:a60_likelihood}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl07_injection_fitted_true}
+\caption{bl07, fitted against true: every mock's $\nu_c$ from the template (the highest peak of 24 starts) against its truth
+($\nu_{\max}$ for Kepler, the model's $\nu_c$ otherwise), a two-dimensional histogram (log scale), all noise levels.}
+\label{fig:a60_fitted}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl08_injection_models}
+\caption{bl08, the models on the true peak (truth-started fits paired with the run's): the fit against the single mode,
+the share of mocks whose true peak is within \tmqNats{} nats of the best, the true peak's scatter, and the information per
+star once the peak is picked, relative to the single mode's. Solid Kepler, dashed model N, dotted the control.}
+\label{fig:a60_models}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl09_injection_posterior}
+\caption{bl09, each model's whole likelihood with a prior on $\log\nu_{\max}$ centred on the truth, by the prior's width
+(\tpsMocks{} mocks per truth below 1\,µHz, T1's noise): the information the data add at the truth, the posterior's mass
+near the truth (grey: the prior's alone), and its mean shift. Olive: the template with $c$ and $s$ integrated, as the
+per-star stage does; green: maximized over.}
+\label{fig:a60_posterior}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl01_injection_bias}
+\caption{bl01: the bias of $\log\nu_c$ among the unaliased fits, by $\nu_{\max}$, one panel per truth, one line per model
+(\tinMocks{} mocks). The control (T) is the fitting method's own bias at Gaia's sampling.}
+\label{fig:a60_bias}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl02_injection_aliases}
+\caption{bl02: the share of aliased fits by $\nu_{\max}$ and number of epochs.}
+\label{fig:a60_aliases}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl03_injection_budget}
+\caption{bl03: $|{\rm bias}|$ over the per-star scatter on model N, by $\nu_{\max}$ and epochs, with the lines below which a
+bias is harmless for $N=100$ and $10^4$ stars in a bin. Each point's error is about 0.1: the run bounds the ratio.}
+\label{fig:a60_budget}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{bl04_injection_spacing}
+\caption{bl04: the share of fits whose free $c$ lands within 0.05\,dex of the truth, Kepler (sparse and rich epochs) and the
+control ($c=1$).}
+\label{fig:a60_spacing}
+\end{figure}

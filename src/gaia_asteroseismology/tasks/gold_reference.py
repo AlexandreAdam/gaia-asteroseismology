@@ -78,7 +78,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     in order. ``lsp``:
     the one model's stars and reference (study 70 v3): the star from the pool drawn with an LSP
     (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
-    per-star stage's interim prior (``nested_terms(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
+    per-star stage's interim prior (``nested_runs(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
     star i_k of the selection (its files, seeds and row as star i_k's), so that a run computes only the stars an earlier
     one left unfinished (gold-v3)."""
     if indices:                                          # task k computes star indices[k]
@@ -87,7 +87,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     import jax
 
     from ..amortized import importance_terms as it
-    from ..amortized.nested_reference import nested_terms
+    from ..amortized.nested_reference import nested_runs
     from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
     from ..star_inference.star_stage import U_RANGE
     from ..stars.solar_like import large_separation
@@ -147,6 +147,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
             return reused
     t0 = time.time()
     out, per_run = {}, []
+    missing = []
     for r in range(runs):
         part = ctx.output_dir / f"star_{ctx.index:03d}_run{r}.npz"
         if part.exists():                                 # done before a time limit stopped the task
@@ -155,25 +156,31 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                 run_meta = json.loads(str(z["meta"]))
             if _matches(run_meta["same"], same):
                 out.update({f"run{r}/{k}": v for k, v in saved.items()})
-                per_run.append(run_meta["run"])
+                per_run.append((r, run_meta["run"]))
                 print(f"run {r}: kept from an earlier attempt, log Z_env {run_meta['run']['log_z_env']:.2f}", flush=True)
                 continue
-        res = nested_terms(ev, box, [lp for *_, lp in dens], centres, np.array([WIDTH_X, WIDTH_D]),
-                           jax.random.PRNGKey(1000 * ctx.index + r), np.random.default_rng(1000 * ctx.index + r),
-                           n_live=n_live, delete=delete, inner_steps=inner_steps, alpha=alpha,
-                           max_iterations=max_iterations, lsp_box=lsp_box)
+        missing.append(r)
+    results = nested_runs(ev, box, [lp for *_, lp in dens], centres, np.array([WIDTH_X, WIDTH_D]),
+                          [jax.random.PRNGKey(1000 * ctx.index + r) for r in missing],
+                          [np.random.default_rng(1000 * ctx.index + r) for r in missing],
+                          n_live=n_live, delete=delete, inner_steps=inner_steps, alpha=alpha,
+                          max_iterations=max_iterations, lsp_box=lsp_box) if missing else []
+    for r, res in zip(missing, results, strict=True):     # the missing runs stepped together: one batch, one compile
         out[f"run{r}/terms"], out[f"run{r}/terms_sd"] = res.terms, res.terms_sd
         out[f"run{r}/z"], out[f"run{r}/log_l"], out[f"run{r}/log_w"] = res.z, res.log_l, res.log_w
-        per_run.append({"log_z_env": res.log_z_env, "log_z_env_sd": res.log_z_env_sd, "log_c": res.log_c,
-                        "evaluations": res.n_evaluations, "iterations": res.iterations, "converged": res.converged,
-                        "ess": res.ess, "seconds": res.seconds})
+        per_run.append((r, {"log_z_env": res.log_z_env, "log_z_env_sd": res.log_z_env_sd, "log_c": res.log_c,
+                            "evaluations": res.n_evaluations, "iterations": res.iterations,
+                            "converged": res.converged, "ess": res.ess,
+                            "seconds": res.seconds / len(missing),       # its share: the runs' sum is the wall time
+                            "batch_seconds": res.seconds, "batched_runs": len(missing)}))
         tmp = ctx.output_dir / f"star_{ctx.index:03d}_run{r}.tmp.npz"
         np.savez(tmp, **{k.split("/", 1)[1]: v for k, v in out.items() if k.startswith(f"run{r}/")},
-                 meta=np.array(json.dumps({"same": same, "run": per_run[-1]}, default=float)))
-        tmp.replace(part)
+                 meta=np.array(json.dumps({"same": same, "run": per_run[-1][1]}, default=float)))
+        tmp.replace(ctx.output_dir / f"star_{ctx.index:03d}_run{r}.npz")
         print(f"run {r}: log Z_env {res.log_z_env:.2f} ± {res.log_z_env_sd:.2f}, {res.iterations} iterations, "
-              f"{res.n_evaluations} likelihoods, ESS {res.ess:.0f}, converged {res.converged}, {res.seconds:.0f} s",
-              flush=True)
+              f"{res.n_evaluations} likelihoods, ESS {res.ess:.0f}, converged {res.converged}, {res.seconds:.0f} s "
+              f"({len(missing)} runs together)", flush=True)
+    per_run = [m for _, m in sorted(per_run, key=lambda v: v[0])]
     runs_terms = np.array([out[f"run{r}/terms"] for r in range(runs)])
     out["terms"] = np.logaddexp.reduce(runs_terms, axis=0) - np.log(runs)
     out["terms_runs"] = runs_terms

@@ -6,7 +6,9 @@ For run R, stage s of task T with options o and N indices, index i, and the run'
 
 the runner (1) skips the index if its done marker has this stage hash (the code id is recorded, not compared),
 (2) checks that the code's declared dependencies match the installed ones, (3) calls ``T(ctx, **o)``, (4) writes
-the done marker with the seconds and the task's returned numbers. Any exception propagates, so the process exits
+the done marker with the seconds and the task's returned numbers. Under Slurm, JAX's compiled programs are kept
+on disk (``compilation_cache``): a task whose programs an earlier task compiled (the same shapes, the same code) loads
+them instead of compiling, minutes a star (study 92). Any exception propagates, so the process exits
 nonzero and no marker is written. ``execute`` is that step; the command line (``__main__``) and ``run_index``
 (a stage of a ``Run``, here) both call it, with the same options.
 
@@ -34,6 +36,33 @@ from pathlib import Path
 from . import provenance
 from .registry import TaskContext, check_value, get_task
 from .run_file import Run
+
+CACHE_VARIABLE = "GAIA_SEISMO_JAX_CACHE"
+
+
+def compilation_cache(environ=None) -> Path | None:
+    """Turn on JAX's persistent compilation cache and return its folder, or None. The folder: ``$GAIA_SEISMO_JAX_CACHE``
+    ("off" for none); under Slurm without it, ``~/.cache/gaia-seismo/jax`` (the home directory: a cache is never put on
+    ceph); elsewhere none. Every program that takes over a second to compile is kept; JAX keys it by the program, the
+    shapes, the backend and its own version, so a stale entry is never used."""
+    import os
+    env = os.environ if environ is None else environ
+    value = env.get(CACHE_VARIABLE)
+    if value is None:
+        if "SLURM_JOB_ID" not in env:
+            return None
+        value = str(Path.home() / ".cache" / "gaia-seismo" / "jax")
+    if value.lower() == "off" or not value:
+        return None
+    try:
+        import jax
+    except ImportError:                                     # a task without JAX: nothing to cache
+        return None
+    folder = Path(value).expanduser()
+    folder.mkdir(parents=True, exist_ok=True)
+    jax.config.update("jax_compilation_cache_dir", str(folder))
+    jax.config.update("jax_persistent_cache_min_compile_time_secs", 1.0)
+    return folder
 
 
 class DependencyMismatch(RuntimeError):
@@ -69,6 +98,9 @@ def execute(task: str, *, run: str, stage: str, index: int, count: int, output_r
         return {"skipped": True}
     check_dependencies()
     out.mkdir(parents=True, exist_ok=True)
+    cache = compilation_cache()
+    if cache is not None:
+        print(f"JAX compilation cache: {cache}", flush=True)
     t0 = time.time()
     result = spec.function(ctx, **full)
     path = provenance.write_marker(out, index, run=run, stage=stage, stage_hash=h, code=code,

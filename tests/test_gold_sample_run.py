@@ -158,18 +158,22 @@ def test_the_analysis_on_fake_files(tmp_path):
 
 
 def _fake_nested(calls, fail_on=None):
-    """A stand-in for ``nested_terms``: counts its calls, returns 27 terms, and raises on call ``fail_on`` (a time
-    limit)."""
+    """A stand-in for ``nested_runs``: counts the runs it computes, returns 27 terms a run, and raises when the run
+    numbered ``fail_on`` would be computed (a time limit: the runs stepped together are all lost)."""
     from gaia_asteroseismology.amortized.nested_reference import NestedTerms
 
-    def fake(ev, box, densities, centres, widths, key, rng, **kw):
-        calls.append(1)
-        if fail_on is not None and len(calls) == fail_on:
+    def fake(ev, box, densities, centres, widths, keys, rngs, **kw):
+        if fail_on is not None and len(calls) + len(keys) >= fail_on:
             raise TimeoutError("the time limit")
-        m = len(densities)
-        return NestedTerms(terms=np.full(m, float(len(calls))), terms_sd=np.zeros(m), log_z_env=1.0,
-                           log_z_env_sd=0.01, log_c=0.0, z=np.zeros((3, 4)), log_l=np.zeros(3), log_w=np.zeros(3),
-                           n_evaluations=10, iterations=2, converged=True, ess=3.0, seconds=0.1)
+        out = []
+        for _ in keys:
+            calls.append(1)
+            m = len(densities)
+            out.append(NestedTerms(terms=np.full(m, float(len(calls))), terms_sd=np.zeros(m), log_z_env=1.0,
+                                   log_z_env_sd=0.01, log_c=0.0, z=np.zeros((3, 4)), log_l=np.zeros(3),
+                                   log_w=np.zeros(3), n_evaluations=10, iterations=2, converged=True, ess=3.0,
+                                   seconds=0.1))
+        return out
     return fake
 
 
@@ -178,19 +182,21 @@ GOLD_TINY = {"stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0, "offsets
 
 
 def test_a_stopped_reference_task_keeps_its_finished_runs(tmp_path, monkeypatch):
-    """A task stopped after its first run (a time limit), run again, computes only the second; the star's file holds
-    both runs."""
+    """The runs a task lacks are computed together; a time limit loses them all, and the task run again computes only
+    the runs no earlier attempt finished (here run 0, finished by a one-run attempt); the star's file holds both."""
     from gaia_asteroseismology.amortized import nested_reference
     from gaia_asteroseismology.tasks.gold_reference import gold_reference
     from gaia_asteroseismology.tasks.registry import TaskContext
     calls = []
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls, fail_on=2))
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls, fail_on=1))
     ctx = TaskContext("gold-v1", "reference", 0, 1, tmp_path / "gold-v1")
     with pytest.raises(TimeoutError):
         gold_reference(ctx, **GOLD_TINY)
-    assert (ctx.output_dir / "star_000_run0.npz").exists() and not (ctx.output_dir / "star_000.npz").exists()
+    assert not (ctx.output_dir / "star_000_run0.npz").exists()
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls))
+    gold_reference(ctx, **GOLD_TINY, runs=1)
+    (ctx.output_dir / "star_000.npz").unlink()
     calls.clear()
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
     gold_reference(ctx, **GOLD_TINY)
     assert len(calls) == 1                                  # only the run it lacked
     with np.load(ctx.output_dir / "star_000.npz") as z:
@@ -204,7 +210,7 @@ def test_a_reference_reuses_an_earlier_runs_finished_star(tmp_path, monkeypatch)
     from gaia_asteroseismology.tasks.gold_reference import gold_reference
     from gaia_asteroseismology.tasks.registry import TaskContext
     calls = []
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls))
     old = TaskContext("gold-v0", "reference", 0, 1, tmp_path / "gold-v0")
     gold_reference(old, **GOLD_TINY)
     assert len(calls) == 2
@@ -253,13 +259,13 @@ def test_v2_reuses_v1_stars_and_runs_by_identity(tmp_path, monkeypatch):
     assert len(pairs) >= 2
     (i_full, o_full), (i_part, o_part) = pairs[0], pairs[1]
     calls = []
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls))
     gold_reference(TaskContext("gold-v1", "reference", o_full, 30, tmp_path / "gold-v1"), **v1)
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls, fail_on=len(calls) + 2))
-    with pytest.raises(TimeoutError):
-        gold_reference(TaskContext("gold-v1", "reference", o_part, 30, tmp_path / "gold-v1"), **v1)
+    part = TaskContext("gold-v1", "reference", o_part, 30, tmp_path / "gold-v1")
+    gold_reference(part, **v1, runs=1)                           # a star with one of its two runs finished
+    (part.output_dir / f"star_{o_part:03d}.npz").unlink()
     calls.clear()
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls))
     reuse = {"reuse_run": "gold-v1", "reuse_strata": "0,0.1,0.3,1,3,1e9", "reuse_counts": "6,6,6,6,6"}
     new = TaskContext("gold-v2", "reference", i_full, 15, tmp_path / "gold-v2")
     row = gold_reference(new, **v2, **reuse)
@@ -308,7 +314,7 @@ def test_a_reference_task_computes_the_star_its_indices_name(tmp_path, monkeypat
     from gaia_asteroseismology.tasks.gold_reference import gold_reference
     from gaia_asteroseismology.tasks.registry import TaskContext
     calls = []
-    monkeypatch.setattr(nested_reference, "nested_terms", _fake_nested(calls))
+    monkeypatch.setattr(nested_reference, "nested_runs", _fake_nested(calls))
     ctx = TaskContext("gold-v3", "reference", 1, 2, tmp_path / "gold-v3")
     row = gold_reference(ctx, **{**GOLD_TINY, "stratum_counts": "2,2,2,2,2"}, indices="0,3")
     assert row["star"] == 3 and (ctx.output_dir / "star_003.npz").exists()
