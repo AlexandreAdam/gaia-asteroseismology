@@ -772,6 +772,22 @@ above $\lambda=7$, where the loss sits at its floor, instead of 28\,\%, and 76\,
 instead of 49\,\%. The range itself is unchanged, so the samplers still integrate to the lowest noise and bright stars'
 draws stay sharp. (A training choice, not an architecture: \code{train-posterior --time-sampling focused}.)
 
+\textbf{The training stream: v2} (decided 2026-11-30, the first submission on study 62's stream cancelled before it
+trained). Study 62 trained on the \code{calibrated} stream: one known jitter, exact reported errors, one outlier rate,
+the bad epochs removed, 5\,\% of stars with a generic companion. DR4 gives none of these, and the rehearsal v1 already
+gives what DR4 will: so every variant trains on \code{calibrated\_v2} (PLAN T1.19 (b), built and tested 2026-11-26 and
+never used until now): each star's own jitter ($10^{-4}$--$3\times10^{-3}$), its fitted value (to 20\,\%) folded into
+the errors as the per-star stage does; each row's error scattered by 25\,\% and each star's error curve scaled by
+0.5--2; each star's own outlier rate ($10^{-3}$--$3\times10^{-2}$), the outliers heavy-tailed spikes, mis-calibrated
+transits and another source's flux; the bad epochs' rows kept; each star's blend from the physical prior. The network
+must be robust to outliers whatever else changes, and this is where it learns to be. Not yet in it: the LSP prior's
+lower edge scaling with $\nu_{\max}$ (A61's decision, after 2 December: the 300-day edge stays, and the rehearsal's
+OGLE-drawn LSPs faster than it are the flag's to list), and the blend prior's star counts are provisional (register row
+F5). The run draws its own validation set on the same stream (10 shards of $10^4$ stars on study 62's epoch library),
+so the loss per noise level is measured on the world the networks train on; the cost of drawing a v2 star is 0.4\,ms
+against 0.3. With the stream changed, \code{seven-d} differs from study 62 in three things, not two: it measures the
+three together.
+
 \textbf{The rest is study 62's}: the straight path (rectified flow) $x_t=(1-t)\varphi+t\varepsilon$ from $t=10^{-5}$ to 0.992,
 the parameters $\varphi$ scaled to the prior's box (data scale 0.6), denoising score matching with EDM's weighting and
 preconditioning; Adam at $10^{-3}$ after $10^4$ warm-up steps, gradients clipped to norm 1, batches of 256; the
