@@ -1,0 +1,166 @@
+\chapter{The per-star stage}\label{ch:b13_star_stage}
+
+The per-star stage turns each star's light curve into the likelihood the population fit reads
+(Chapter~\ref{ch:b6_population}): the model of Chapters~\ref{ch:b1_data}--\ref{ch:b4_likelihood}, the template plus an
+LSP in every star, with its nuisances integrated, stored so that any population model can be applied to it afterwards.
+It runs once on DR4, at the scale of T1's list, so what it stores decides what can be done without running it again.
+Two methods compute it: NPE-IS, the production route, with a ladder of fallbacks for the stars it serves badly, and the
+adaptive grid, kept as a check. Both store a form the population fit integrates exactly or without bias
+(Section~\ref{sec:b6_term}).
+
+\section{What a task does}\label{sec:b13_task}
+The tasks are \code{star-stage} and \code{star-merge} (\code{tasks/star\_stage.py}, around
+\code{star\_inference.star\_stage}). A task takes a slice of the stars of a clean light-curve file (simulated DR4 or real,
+through the reader of Chapter~\ref{ch:b1_data}). On DR4 the input is the set of clean files \code{epochs-to-clean} writes,
+one per raw batch: with $S$ tasks per file, task $i$ takes split $i \bmod S$ of file $\lfloor i/S\rfloor$.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{One star.} Each star is fitted on its $G$ rows with its own instrument
+  (\code{InstrumentFit.instrument\_for}): the jitter, the outlier rate and the drift of the instrument's fit at its
+  position, magnitude and colour (Chapter~\ref{ch:b3_noise}), the outlier component a Cauchy of width floor 0.1. A star
+  with fewer than 20 rows is \code{short}; a star the instrument or the method cannot serve is \code{failed}, alone,
+  and the task goes on.
+\item \textbf{Guards.} On real Gaia epochs (a file recording its \code{gaia\_release}) the stage refuses to run without
+  a fitted instrument; NPE-IS refuses a star without scan angles, and real epochs without the thermometer's $L$ and
+  $T_{\rm eff}$ for the head's context.
+\item \textbf{Shards.} Each task writes one file, \code{shard\_<i>.h5}, star by star: a resubmitted task skips the stars
+  its shard holds. With a time budget the task starts a star (or a batch) only if the time left covers the longest it
+  has done, and otherwise stops between stars and fails, so that a resubmission continues the shard.
+\item \textbf{Merge.} \code{star-merge} joins a stage's shards into one \code{stars.h5}, what the population fit reads;
+  shards of both methods merge into one file.
+\end{itemize}
+Each star's row carries its status: \code{ok}; \code{time} (the grid's time budget ran out);
+\code{short}; \code{failed}; \code{flagged} (NPE-IS's weights not trusted).
+
+\section{NPE-IS, the production route}\label{sec:b13_npe}
+\code{star-stage -{}-method npe-is -{}-head H}. The head is the one model's $G$-band network (template plus LSP,
+Chapter~\ref{ch:b8_amortized}), loaded once a task.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Tokens.} The head reads each star's $G$ rows as the likelihood sees them: the instrument's drift removed,
+  its jitter folded into each row's error, $\sigma_k=(\sigma_{{\rm rep},k}^2+j^2)^{1/2}$, the scan angle from the reader's
+  join, and the context's $L$ and $T_{\rm eff}$ from the thermometer ($L=10^\ell$, $T_{\rm eff}=10^\tau$).
+\item \textbf{The head's draws.} Stars go through the head in batches (64 by default): 512 draws a star from one call, by
+  the probability-flow ODE (Heun, 32 steps), mapped to
+  \begin{equation}
+  z=(x,u,\log_{10}Q,s,\log_{10}\sigma_L,\log_{10}\nu_L,\log_{10}Q_L),\qquad x=\log_{10}\nu_c,\ u=\log_{10}(\nu_c/\Delta\nu).
+  \end{equation}
+\item \textbf{The proposal.} A defensive mixture: 90\,\% Gaussian kernels on the head's draws (their covariance scaled
+  by Scott's factor and inflated by 1.5) and 10\,\% the box's uniform density, so that no region with posterior mass is
+  missed entirely and the weights stay bounded.
+\item \textbf{The weights.} $K$ draws of the proposal $q$ (4096 by default), each weighted against the exact likelihood
+  with the LSP (Chapter~\ref{ch:b4_likelihood}),
+  \begin{equation}
+  w_k=\frac{L(z_k)\,\pi(z_k)}{q(z_k)},\qquad \hat Z=\frac1K\sum_k w_k,
+  \label{eq:b13_weights}
+  \end{equation}
+  $\pi$ uniform in $Q$, $s$ and the LSP's box and none in $(x,u)$, where the population density goes.
+\item \textbf{The flag.} $\hat k$, the Pareto tail shape of the largest weights (PSIS): above 0.7 the weights' variance is
+  effectively infinite, and the star is \code{flagged}. $\hat k$ cannot see a proposal that misses a mode altogether, so
+  $K$ is set by the gold sample's scoring against nested sampling.
+\end{enumerate}
+All $K$ draws are stored with $\log L$, $\log q$ and $\log\pi$. Any population model's term is then the reweighting of
+Eq.~\eqref{eq:draws_term}, and a changed nuisance prior or proposal too, with no second pass over the light curves. The
+row's $\nu_{\max}$ and $\Delta\nu$ quantiles come from the weighted draws.
+
+\section{The fallback ladder}\label{sec:b13_ladder}
+A star NPE-IS flags or fails is retried by a later \emph{rung}: \code{star-stage -{}-fallback-from F} runs the stage on the
+stars the merged file F leaves, and \code{star-merge -{}-over-stage} lays the rung's rows over F.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The work list.} The stars of F with status \code{flagged} or \code{failed}, and, with a threshold given,
+  any star with draws whose stored $\hat k$ exceeds it; sorted by source, the tasks taking equal slices.
+\item \textbf{Reading them.} Every row records the light-curve file and row it was read from, so a rung opens only the
+  files its own stars are in and reads each star alone.
+\item \textbf{Rung 1} is NPE-IS again with $K=16\,384$ and fresh draws (the rung enters the seeds).
+\item \textbf{Laying over.} A star the rung holds takes the rung's row, unless the rung failed it; each row records the
+  rung it came from (0 for the first pass). The next rung, or the population fit, reads one file.
+\end{itemize}
+Every rung weights against the exact likelihood and stores the same forms, so its stars stay reusable for any population
+model. A star still flagged after the last rung is left out of the population fit, and counted.
+
+\section{The adaptive grid, the check}\label{sec:b13_grid}
+\code{star-stage -{}-method grid}. The grid integrates the same likelihood deterministically over $(x,u)$, the nuisances
+integrated inside each cell. Its error leans the same way on every star, which adds up over a survey, so it is not the
+production route; it is the independent check on NPE-IS and the stage's pilot.
+
+\paragraph{One cell} (\code{grid\_evaluator.CellEvaluator}). At a cell's centre, with $\Delta\nu=\nu_c/n$ and
+$c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)$,
+\begin{equation}
+L(x,u)=\sum_j w_j\sum_k v_k\int p(D\mid A,\nu_c,\Gamma_k,s_j,c)\,\N(\ln A;\mu_A,s_A^2)\,d\ln A,
+\label{eq:b13_cell}
+\end{equation}
+the amplitude by Laplace under a broad prior (1\,\% of the flux, a decade either way), the outlier EM re-run at the
+amplitude's estimate; the linewidth $\Gamma=\nu_c/Q$ on 9 Gauss--Legendre nodes in $\log_{10}Q$ over 0.5--$10^4$; the
+shape $s$ on 7 Gauss--Lobatto nodes in $[0,1]$, which include the single mode $s=0$. Nine and seven nodes integrate to
+0.02\,nat on stars up to S/N 32.
+
+\paragraph{Where to evaluate} (\code{adaptive\_grid.refine}): one batched call to the evaluator per round.
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{Coarse pass:} cells 0.02\,dex in $x$ by 10 in $u$, over $\nu_c$ from $2.5\times10^{-4}$ to 2\,d$^{-1}$ and
+  $n$ from 1.2 to 15.
+\item \textbf{Columns:} a coarse column whose log likelihood varies along $u$ by less than 0.5\,nat, or lies more than
+  16\,nats below the best cell, becomes one cell spanning all of $u$, carrying its profile along $u$
+  ($g_j=\ell_j-\ell_{\rm col}$), so that the population fit still weighs it by the density along $u$.
+\item \textbf{Seeds:} a cell holding one of the periodogram's five highest peaks is split along $x$ until it is a quarter
+  of the light curve's frequency resolution $1/T$ wide, so that a peak narrower than a coarse cell is found.
+\item \textbf{Balance:} a cell beside one that matters and more than twice as fine across their edge is split too, so
+  that resolution falls off gradually and mass just across an edge is seen.
+\item \textbf{Refinement:} each cell within 16\,nats of the largest mass, not yet converged, is split in two along $x$,
+  along $u$, or in four, along the axis where the likelihood varies (a peak needs far finer cells in $\nu_c$ than in
+  $n$). A cell is converged when its children agree with it: its log likelihood within 0.5\,nat across them, and its
+  mass to $10^{-3}$ of itself or of the star's evidence; or it is no wider than the population can see
+  ($0.004\times0.03$\,dex) and holds under $10^{-3}$ of the evidence.
+\item \textbf{Stop:} at the settled rule (the evidence changing by under 0.01\,nat over two rounds), at
+  $2\times10^4$ cells, or at the star's time budget.
+\end{enumerate}
+
+\paragraph{The LSP} (\code{lsp\_marginal}; Chapter~\ref{ch:b2_signals}). The LSP lives a decade or more below $\numax$,
+nearly orthogonal to the oscillation, so the integrand nearly separates: at a reference cell $\hat c$ the LSP's
+parameters $\phi$ are integrated once,
+\begin{equation}
+L(\text{cell})\approx L(\text{cell},\bar\phi)\,K,\qquad K=\frac{\int L(\hat c,\phi)\,p(\phi)\,d\phi}{L(\hat c,\bar\phi)},
+\label{eq:b13_lsp}
+\end{equation}
+by importance sampling from a defensive mixture (256 points), and the grid is refined with the LSP at its posterior
+mean $\bar\phi$. A strong LSP can bend a template-only fit toward a low $\numax$, so the reference is searched: the
+best coarse cell in each of eight bands of $x$ is screened with a small LSP integral (96 points); the best becomes a
+reference, and so does any other within 5\,nats of it (at most three), unless its LSP is indistinguishable from a kept
+reference's (within 1\,nat both ways). Each reference gets its own grid; each cell goes to the nearest reference in $x$
+and carries that reference's $\log K$ in its mass. A check at a few other cells measures how well the separation
+holds where the likelihood has its weight.
+
+\paragraph{The star's term.} For a population density $p$ over $(x,u)$,
+\begin{equation}
+\log I=\log\sum_{\rm cells}\int_{\rm cell}L\,p,
+\end{equation}
+each cell's mass already holding its reference's $\log K$; the population fit integrates every stored cell
+(Eq.~\eqref{eq:cells_term}).
+
+\section{What is stored}\label{sec:b13_storage}
+One HDF5 file per shard, and one merged file:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{A row per star:} status, $\log Z$, $\log K$, the grid's cells, rounds and time, the LSP check's error and
+  effective sample size, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and $\Delta\nu$, columns
+  reserved for the posterior predictive checks; NPE-IS's $\hat k$, the weights' effective sample size and the head's
+  time; the light curve's file and row, and the rung.
+\item \textbf{The grid's cells:} bounds in $x$ and $u$ and log masses, float32 and compressed, a column cell's profile
+  in a table of its own (\code{cells\_format} 2, about ten times smaller than format 1, which a shard begun in it keeps).
+\item \textbf{The LSP's posterior points}, for the population's LSP science by reweighting.
+\item \textbf{NPE-IS's draws:} $z$, $\log L$, $\log q$, $\log\pi$, float32 and compressed, 40 bytes a draw (about
+  160\,kB a star at $K=4096$).
+\end{itemize}
+The tables are ragged, a start and a count per star. Stars are appended one by one, the source identifier last, so a
+star is done only once its row is complete; an interrupted append's partial row is dropped, and a shard begun before a
+column existed gets it filled with its default.
+
+\begin{codebox}
+\textbf{Modules.} \code{star\_inference/\allowbreak{}star\_stage} (\code{analyse}, \code{StarResult}, \code{append},
+\code{read}, \code{merge}, \code{overlay}, \code{fallback\_work}, \code{star\_cells}, \code{star\_draws}),
+\code{adaptive\_grid} (\code{refine}, \code{integrate}, \code{periodogram\_seeds}), \code{grid\_evaluator}
+(\code{CellEvaluator}, \code{GridPriors}), \code{lsp\_marginal} (\code{marginal}, \code{LSPPrior}),
+\code{amortized/importance\_terms} (\code{head\_proposal}, \code{estimate}), \code{tasks/star\_stage}
+(\code{star-stage}, \code{star-merge}, \code{stage\_tokens}, \code{npe\_is\_stars}).
+
+\textbf{Tests.} \code{test\_star\_stage} (shards resumed and merged, the time budget, a failing star alone, the guards,
+the ragged tables and the cells' formats), \code{test\_npe\_stage} (the tokens, the draws stored and the evidence
+recomputed from them, the ladder's work list, rung~1 and the overlay), \code{test\_adaptive\_grid},
+\code{test\_grid\_evaluator}, \code{test\_lsp\_marginal}, \code{test\_importance\_terms}.
+\end{codebox}

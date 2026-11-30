@@ -100,8 +100,8 @@ code                math        meaning
 ``P``               P_n(S | θ)  the chance that star n's measurements pass the cut
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A31, "The relations to measure", and Chapter A35, "The
-population fit"; PLAN T1.8, T1.14e.
+Reference: the model and the code (notes/model), Chapter B5, "The population"; the lab notebook (notes/lab_notebook),
+Chapter A31, "The relations to measure", and Chapter A35, "The population fit"; PLAN T1.8, T1.14e.
 """
 from __future__ import annotations
 

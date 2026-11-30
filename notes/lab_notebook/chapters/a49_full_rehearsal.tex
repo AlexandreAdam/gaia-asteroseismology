@@ -53,7 +53,7 @@ fit was rehearsed apart (study 63, Chapter~\ref{ch:a46_jitter}): the drift, the 
 the quiet stars are, the giants' colour being the largest error. Its place in the chain is the next round's.
 
 \section{The per-star stage: the adaptive grid}\label{sec:a49_grid}
-(\code{star\_inference.star\_stage}, task \code{star-stage}; the model book, Chapter~\ref{M-ch:b7_pipeline}, ``The per-star
+(\code{star\_inference.star\_stage}, task \code{star-stage}; the model book, Chapter~\ref{M-ch:b13_star_stage}, ``The per-star
 stage''.) Each star's light curve becomes its likelihood over $(x,u)$, $x=\log_{10}\nu_c$ ($\nu_c$, the template's central
 mode, is $\nu_{\max}$) and $u=\log_{10}n$, $n=\nu_c/\Delta\nu$ the orders between modes, so that $\log\Delta\nu=x-u$ (a shear of unit
 Jacobian). It is computed in two layers: inside each cell, every other parameter is integrated; across cells, an adaptive

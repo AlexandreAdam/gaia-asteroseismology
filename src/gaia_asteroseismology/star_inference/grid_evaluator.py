@@ -46,7 +46,8 @@ code                math        meaning
 ``log_like_s``      —           the cell's log likelihood at each node of s (summed over Γ)
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A36, "The grid pipeline at DR4's scale: the design".
+Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid, the check"; the lab notebook
+(notes/lab_notebook), Chapter A36, "The grid pipeline at DR4's scale: the design".
 """
 from __future__ import annotations
 

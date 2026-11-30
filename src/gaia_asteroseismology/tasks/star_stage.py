@@ -63,7 +63,7 @@ code                math        meaning
 ``rung``            —           the ladder's rung a star's row came from (0: the first pass)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Appendix BC, "The per-star stage"; PLAN T1.14b, T1.19 (d).
+Reference: the model and the code (notes/model), Chapter B11, "The per-star stage"; PLAN T1.14b, T1.19 (d).
 """
 from __future__ import annotations
 

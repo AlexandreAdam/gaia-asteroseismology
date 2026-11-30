@@ -53,7 +53,8 @@ code                math        meaning
 ``ess``             —           the importance weights' effective sample size
 ==================  ==========  ===============================================================
 
-Reference: the lab notebook (notes/lab_notebook), Chapter A45, "How we model it"; PLAN T1.13.
+Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid, the check"; the lab notebook
+(notes/lab_notebook), Chapter A45, "How we model it"; PLAN T1.13.
 """
 from __future__ import annotations
 
