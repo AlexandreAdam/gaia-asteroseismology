@@ -128,6 +128,14 @@ D3 the Δν anchors on the rich-epoch, low-ν_max stars; D4 a population pilot (
 population fit, the final selection as a run, a population sample); D5 scale, sized from D2–D4, with a written budget
 and Alexandre's go. Design §4.
 
+**The law by G bins, brightest first (proposed 2026-12-01, A49 decisions; to be settled by the rehearsal).** Every
+population fit is repeated on equal-count bins in G (`population-fit --g-bin k/n`, 1 the brightest; cut on G, never on
+S/N, which would select on ν_max). Start the law from the bright bins, with the most reliable per-star method there;
+add a fainter bin only where the rehearsal showed it calibrated and where its law agrees with the bright bins' (each
+budget parameter's difference within 2 of its error). A trend with G means the faint stars pull the law; one bin away
+from the rest, outliers. Why: the faint stars carry most of the information (A54) and the template is biased there
+(A66, study 93 v1), and a per-star bias adds over stars while the error falls as 1/√N.
+
 ## 5. Contingencies
 
 Each row: what we see, the first check, what to do, who decides. "Stop" means: nothing new submitted until it is

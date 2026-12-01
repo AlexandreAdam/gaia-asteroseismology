@@ -126,6 +126,9 @@ def test_every_size_plans_within_the_cluster_s_limits():
             assert res.get("partition") in ("genx", "gpu")
             if res["partition"] == "gpu":
                 assert res["cpus_per_task"] == 1
+        bins = [st for st in r.stages if st.name.startswith("fit-g")]     # the S/N-split check, brightest first
+        assert [st.config["g_bin"] for st in bins] == [f"{k}/{s.SIZES[size]['g_bins']}"
+                                                       for k in range(1, s.SIZES[size]["g_bins"] + 1)]
 
 
 @needs_donors
@@ -167,6 +170,10 @@ def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monke
     assert set(res["bias"]) == {"fit", "fit-truth", "fit-nosel", "fit-contam"}
     assert (tmp_path / "br01_rehearsal_bias.pdf").exists() and (tmp_path / "br02_rehearsal_predictive.pdf").exists()
     assert {"rhvB1StageBias", "rhvPredNuNinety", "rhvRetried", "rhvPredScoreContam"} <= set(written)
+    g1 = json.loads((out / "fit-g1" / "fit.json").read_text())     # the S/N split: equal-count bins, brightest first
+    g2 = json.loads((out / "fit-g2" / "fit.json").read_text())
+    assert g1["g_range"][1] <= g2["g_range"][0] and abs(g1["stars_used"] - g2["stars_used"]) <= 1
+    assert (tmp_path / "br04_rehearsal_split.pdf").exists() and {"rhvSplitWorstStage", "rhvSplitAgree"} <= set(written)
 
 
 def test_the_library_draws_an_exact_mix_of_skies():

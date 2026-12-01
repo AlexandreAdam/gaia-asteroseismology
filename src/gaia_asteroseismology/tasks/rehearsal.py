@@ -38,6 +38,9 @@ lab notebook A49; PLAN T1.14f).
   (``exponent_fit.measurements_from_thermometer``), and T is optional (real data have none). Every star left out is
   counted in ``fit.json`` by why: the stage's status (failed, short, flagged), no thermometer row, the thermometer's
   status; ``forms`` counts the stars by form, ``rungs`` the stars used by the fallback ladder's rung they came from.
+  With ``--g-bin k/n``, the fit on the k-th of n equal-count bins of those stars in G (1 the brightest): the S/N-split
+  check, the bins' laws compared (lab notebook A49; the cut is on G, which leaves the law's
+  likelihood unbiased, not on S/N, which would select on νmax through the amplitude).
   With ``--domain D`` (``amortized.domain.DOMAINS``: ``t1``), D's cut on the measured (l̂, τ̂), log L and T_eff, is
   applied (the stars outside counted, ``outside_domain``) and its probability enters the fit (``Survey.box``; audit
   B3): a cut on measured values lets errors carry stars in across its edges, and the fit must know where it was.
@@ -393,8 +396,12 @@ def measurements_of(source_ids, thermometer: dict | None, truth: dict | None) ->
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
-                   model: str = "", no_truth_fit: bool = False):
-    """The fits of the module docstring."""
+                   model: str = "", no_truth_fit: bool = False, g_bin: str = ""):
+    """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
+    brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
+    each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
+    (log νmax, log Δν) given (ℓ, τ), so the cut leaves the law's likelihood unbiased; S/N depends on the amplitude, which
+    falls with νmax, so a cut on it would select on y and bias even a correct model."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
     if not stars or not (truth or measurements):
@@ -441,6 +448,16 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         left_out["outside_domain"] = int(np.sum(~inside))
         use, likelihoods = use[inside], [q for q, k in zip(likelihoods, inside, strict=True) if k]
         meas = {k: None if v is None else v[inside] for k, v in meas.items()}
+    if g_bin:                                      # the S/N-split check (docstring), among the stars fitted
+        k, n = (int(v) for v in g_bin.split("/"))
+        if not 1 <= k <= n:
+            raise ValueError(f"population-fit --g-bin is 'k/n' with 1 <= k <= n, not {g_bin!r}")
+        g = np.asarray(st["G"], float)[use]
+        edges = np.quantile(g, np.linspace(0, 1, n + 1))
+        keep = (g >= edges[k - 1]) & ((g < edges[k]) if k < n else (g <= edges[k]))
+        left_out["other_g_bins"] = int(np.sum(~keep))
+        use, likelihoods = use[keep], [q for q, k_ in zip(likelihoods, keep, strict=True) if k_]
+        meas = {key: None if v is None else v[keep] for key, v in meas.items()}
     args = (meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"])
     if use.size < 2:
         raise ValueError(f"population-fit: {use.size} usable star(s) of {len(status)}; left out: {left_out}")
@@ -462,7 +479,8 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
            "forms": {f: sum(k == f for k, _ in likelihoods) for f in ("cells", "draws")}, "max_draws": max_draws,
            "rungs": {str(r): int(np.sum(rung[use] == r)) for r in np.unique(rung[use])},
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
-           "truth": theta_true, "model": model or "baseline", "hold_out": hold_out}
+           "truth": theta_true, "model": model or "baseline", "hold_out": hold_out, "g_bin": g_bin or None,
+           "g_range": [float(np.min(st["G"][use])), float(np.max(st["G"][use]))] if g_bin else None}
     names = list(fit_cells["theta"])
     arrays = {"names": np.array(names), "theta": np.array([fit_cells["theta"][k] for k in names]),
               "covariance": np.asarray(fit_cells["covariance"], float), "source_id": sid[use]}

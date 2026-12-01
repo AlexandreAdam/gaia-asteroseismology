@@ -37,6 +37,13 @@ runs (study 83's tasks, the same options), so that it is also the drill:
                fitted law, against the truth (PIT, coverage) and against its own likelihood (log score), with the
                truth-fit's prediction beside it.
   pred-contam  the same for the contamination model's fit: the two models ranked on stars neither saw.
+  fit-g<k>     ``population-fit --g-bin k/n``: the fit on the k-th of n equal-count bins in G, brightest first (the
+               S/N-split check; n = 2 in the pilot, 4 at the law's and calibration's sizes), each with its truth fit.
+               The faint stars carry most of the law's information (A54, about four fifths of it on the νmax centre
+               below S/N 1) and the coverage tests found the template's likelihood biased there (A66, study 93 v1):
+               if the law comes out of the faint bins differently from the bright ones, the faint stars are biasing
+               it; a single bin away from the others points at outliers rather than a trend with S/N. Split on G, not S/N: S/N depends on the amplitude, which falls
+               with νmax, so a cut on it would select on y and bias even a correct model.
 
 **Three sizes** (``SIZE``, one run name each; each read before the next is planned):
 
@@ -51,7 +58,10 @@ runs (study 83's tasks, the same options), so that it is also the drill:
 pull (Λ̂ − Λ_true over its error) and its bias in the science budget's units, for the stage's fit and the truth's fit
 (their difference is the per-star stage's own); the arms (selection off, contamination on) beside them; the stars' fates
 (ok, flagged, retried by rung 1, failed, captured by the flag, outside the domain); the held-out check's coverage of the
-central 50 % and 90 % intervals by G third, spectrum kind and LSP, and the two models' mean log scores.
+central 50 % and 90 % intervals by G third, spectrum kind and LSP, and the two models' mean log scores; the S/N split
+(figure br04): each budget parameter's bias in each G bin, and each bin's difference from the brightest over its error
+(above 2: they disagree), for the stage's fits and the truth fits (the latter's differences are the bins' own sampling
+and selection, the former's beyond them the per-star stage's).
 What it decides: whether the chain is ready for DR4's pilot as built (pulls within ±2, coverage within a few points of
 α, the rates as the gold sample's), and, from ``calibration``, the measured bias the fast route is used at (A54, "Using
 a fast method at a measured bias").
@@ -75,9 +85,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 SIZE = "pilot"
 SIZES = {   # stars drawn, quiet stars, stage tasks, A100 hours a stage task, the fit's draws a star and hours
-    "pilot": {"n_stars": 100, "n_quiet": 30_000, "tasks": 2, "hours": 1, "max_draws": 1024, "fit_hours": 1},
-    "law": {"n_stars": 3000, "n_quiet": 30_000, "tasks": 20, "hours": 2, "max_draws": 1024, "fit_hours": 4},
-    "calibration": {"n_stars": 40_000, "n_quiet": 30_000, "tasks": 100, "hours": 4, "max_draws": 256, "fit_hours": 8},
+    "pilot": {"n_stars": 100, "n_quiet": 30_000, "tasks": 2, "hours": 1, "max_draws": 1024, "fit_hours": 1,
+              "g_bins": 2},
+    "law": {"n_stars": 3000, "n_quiet": 30_000, "tasks": 20, "hours": 2, "max_draws": 1024, "fit_hours": 4,
+            "g_bins": 4},
+    "calibration": {"n_stars": 40_000, "n_quiet": 30_000, "tasks": 100, "hours": 4, "max_draws": 256, "fit_hours": 8,
+                    "g_bins": 4},
 }
 PER_FILE = 1000                     # stars a raw batch (study 82)
 PER_TASK = 10                       # batches an epochs-to-clean task (study 83)
@@ -181,6 +194,10 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
         Stage("fit-contam", "population-fit", {**fit, "stars": over, "model": "baseline+contamination",
                                                "no_truth_fit": True},
               resources=res(gpu(sz["fit_hours"], "64G")), depends_on=("merge1",)),
+        *(Stage(f"fit-g{k}", "population-fit", {**fit, "stars": over, "g_bin": f"{k}/{sz['g_bins']}",
+                                                 **({"domain": ""} if local else {})},     # the tests' few stars
+                resources=res(gpu(sz["fit_hours"], "64G")), depends_on=("merge1",))
+          for k in range(1, sz["g_bins"] + 1)),
         Stage("predictive", "population-predictive", {**predictive, "fit": f"{base}/fit/fit.npz"},
               resources=res(gpu(1)), depends_on=("fit",)),
         Stage("pred-contam", "population-predictive", {**predictive, "fit": f"{base}/fit-contam/fit.npz",
@@ -216,8 +233,8 @@ def budget_bias(theta: dict, names, cov, truth: dict) -> dict:
 
 
 def read(size: str = SIZE, path: Path | None = None) -> dict:
-    """Figures br01 (the budget parameters' bias by arm) and br02 (the held-out coverage), numbers ``rhv…`` (module
-    docstring)."""
+    """Figures br01 (the budget parameters' bias by arm), br02 (the held-out coverage) and br04 (the S/N split, when its
+    fits are there), numbers ``rhv…`` (module docstring)."""
     import json
 
     import matplotlib.pyplot as plt
@@ -316,9 +333,93 @@ def read(size: str = SIZE, path: Path | None = None) -> dict:
                     rhvPredSdNu=f"{pr['predictive_sd_median'][0]:.3f}", rhvPredScore=f"{pr['score_mean']:.2f}")
         if "pred-contam" in preds:
             nums["rhvPredScoreContam"] = f"{preds['pred-contam']['score_mean']:.2f}"
+    split = split_check(base, truth)
+    if split:
+        out["split"] = split["halves"]
+        nums.update(split["numbers"])
     support.replace_numbers("rhv", nums)
     out["numbers"] = nums
     return out
+
+
+SPLIT_Z = 2.0          # a bin disagrees with the brightest when a budget parameter's difference exceeds this many of its errors
+
+
+def split_check(base: Path, truth: dict, write: bool = True) -> dict | None:
+    """The S/N-split check (module docstring): each budget parameter's bias in each G bin (``fit-g<k>``, 1 the
+    brightest), for the stage's fits and the truth fits, and each bin's difference from the brightest over its error
+    (the bins share no star, so their errors add in quadrature). Figure br04, numbers ``rhvSplit…`` (bins named One,
+    Two, ...). None when the bin fits are absent."""
+    import json
+
+    import matplotlib.pyplot as plt
+    import study_support as support
+    words = ("One", "Two", "Three", "Four", "Five", "Six")
+    bins = []
+    for k in range(1, len(words) + 1):
+        f = base / f"fit-g{k}" / "fit.json"
+        if not f.exists():
+            break
+        js = json.loads(f.read_text())
+        with np.load(base / f"fit-g{k}" / "fit.npz") as z:
+            names = [str(n) for n in z["names"]]
+            row = {"stars": js["stars_used"], "g_range": js.get("g_range"),
+                   "stage": budget_bias(dict(zip(names, z["theta"], strict=True)), names, z["covariance"], truth)}
+            if "theta_truth" in z.files:
+                row["truth"] = budget_bias(dict(zip(names, z["theta_truth"], strict=True)), names,
+                                           z["covariance_truth"], truth)
+        bins.append(row)
+    if len(bins) < 2:
+        return None
+    nums = {"rhvSplitBins": str(len(bins))}
+    worst = {}
+    for j, b in enumerate(bins):
+        nums[f"rhvSplit{words[j]}Stars"] = str(b["stars"])
+        if b["g_range"]:
+            nums[f"rhvSplit{words[j]}G"] = f"{b['g_range'][0]:.1f}--{b['g_range'][1]:.1f}"
+    for kind, tag in (("stage", "Stage"), ("truth", "Truth")):
+        if not all(kind in b for b in bins):
+            continue
+        zs = []
+        for k in BUDGET:
+            b0, e0 = bins[0][kind][k]
+            for j, b in enumerate(bins):
+                bj, ej = b[kind][k]
+                nums[f"rhvSplit{k.capitalize()}{words[j]}{tag}"] = f"{bj:+.1f}"
+                if j:
+                    z = (bj - b0) / max(np.hypot(ej, e0), 1e-12)
+                    zs.append(abs(z))
+                    nums[f"rhvSplit{k.capitalize()}{words[j]}Z{tag}"] = f"{z:+.1f}"
+        worst[kind] = float(max(zs))
+        nums[f"rhvSplitWorst{tag}"] = f"{worst[kind]:.1f}"
+    nums["rhvSplitAgree"] = "yes" if worst.get("stage", np.inf) <= SPLIT_Z else "no"
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 14, "ytick.labelsize": 13,
+           "legend.fontsize": 13}
+    colours = plt.get_cmap("viridis")(np.linspace(0.0, 0.85, len(bins)))
+    with plt.rc_context(big):
+        fig, ax = plt.subplots(figsize=(10, 4.8))
+        ax.axhspan(-1, 1, color="tab:green", alpha=0.12, lw=0)
+        ax.axhline(0, color="0.5", lw=1)
+        width = 0.7 / (2 * len(bins))
+        for j, b in enumerate(bins):
+            g = f"G {b['g_range'][0]:.1f}–{b['g_range'][1]:.1f}" if b["g_range"] else f"bin {j + 1}"
+            for m, (kind, marker) in enumerate((("stage", "o"), ("truth", "s"))):
+                if kind not in b:
+                    continue
+                x = np.arange(len(BUDGET)) + width * (2 * j + m - len(bins) + 0.5)
+                v = np.array([b[kind][k][0] for k in BUDGET])
+                e = np.array([b[kind][k][1] for k in BUDGET])
+                ax.errorbar(x, v, e, fmt=marker, ms=8, capsize=3, color=colours[j],
+                            mfc=colours[j] if kind == "stage" else "none", label=g if kind == "stage" else None)
+        ax.set_xticks(range(len(BUDGET)), ["$b_1$", "$c_1$", "$b_2$", "$c_2$"])
+        ax.set_ylabel("bias / science budget")
+        ax.set_title("the law from each G bin (open: true y)")
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
+        fig.tight_layout()
+        if write:
+            fig.savefig(support.FIGURES / "br04_rehearsal_split.pdf", bbox_inches="tight")
+        plt.close(fig)
+    return {"halves": bins, "numbers": nums, "worst": worst}
 
 
 if __name__ == "__main__" and "--read" in sys.argv[1:]:

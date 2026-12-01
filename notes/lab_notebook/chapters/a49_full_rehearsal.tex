@@ -318,7 +318,20 @@ run while DR4's first days need only CPUs).
   domain, held out.
 \item \textbf{The predictions}: the coverage curves of the held-out truths, for the stage's law and the truth's; the two
   models' mean log scores.
+\item \textbf{The S/N split} (added 2026-12-01; figure br04): the law fitted again on each of $n$ equal-count bins of
+  the stars in $G$, brightest first ($n=2$ in the pilot, 4 at the larger sizes), each with its truth fit; per budget
+  parameter, each bin's bias and its difference from the brightest bin over its error. A difference above 2 is a
+  disagreement; a trend with $G$ says the faint stars pull the law, a single bin away from the others points at outliers.
 \end{itemize}
+\paragraph{Why the split.} On the gold sample the stars below S/N~1 carry about four fifths of the law's information on
+the $\nu_{\max}$ centre (Chapter~\ref{ch:a54_gold}, from the curvature of each star's term), and the coverage tests found
+the template's likelihood biased low on the faint third (Chapter~\ref{ch:a66_model_error}, study 93 v1), while the bright
+stars calibrate with a tempering. A per-star bias does not average out: it adds over the stars while the statistical error
+falls as $1/\sqrt N$, so many slightly biased faint stars can outweigh the few well-calibrated bright ones. The bins are
+cut on $G$, not on S/N: $G$ depends on the star's luminosity, distance and extinction, not on its
+$(\log\nu_{\max},\log\Delta\nu)$ given $(\ell,\tau)$, so the cut leaves the law's likelihood unbiased; S/N depends on the
+amplitude, which falls with $\nu_{\max}$, and a cut on it would select on $y$ and bias even a correct model. The same fits
+need no truth, so the check runs on DR4 as well (the bins' laws compared with each other).
 \textbf{Ready for DR4's pilot as built} if the exponents' pulls are within $\pm2$, the coverage within a few points of
 $\alpha$, and the rates as the gold sample's. Otherwise the reading says where: the stage (the stage's fit against the
 truth's), the population model (the truth's fit against the truth, and the predictions), or the selection (the arm
@@ -331,3 +344,10 @@ first round (your call), its terms free; its curvature errors are conservative u
 replicated fits. The rehearsal's first round recovers the textbook law with the exponents free, metallicity and LSPs in
 (your calls); the next, a law of other exponents and the instrument's own fit. Guided NPE-IS is to be tried (PLAN T1.15
 (c$'$)).
+
+(2026-12-01.) The S/N split joins the rehearsal's reading and DR4's (above). It suggests a strategy for DR4, your
+proposal, to be settled by the rehearsal: \textbf{start from the bright stars} with the most reliable method (the
+narrow posteriors need the likelihood itself: the hybrid, the grid or nested sampling, Chapter~\ref{ch:a54_gold}), and add
+fainter bins only where the inference is shown to be calibrated there (the rehearsal's bins against their truth, the
+coverage tests, and on DR4 each bin's law against the bright bins'). The bins also show where each one wants the law,
+which separates a trend with S/N from outliers.
