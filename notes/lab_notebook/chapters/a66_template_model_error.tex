@@ -328,8 +328,8 @@ T1's noise ($\sigma=4\times10^{-3}$): the Kepler giants' real light curves at DR
 OGLE-III LMC light curves, each with an LSP. Each fitted by maximum likelihood from the same starts with the template and
 its LSP (\code{lsp}), and with the tied granulation term replaced by free granulation and envelope terms, in Harvey's
 profile (\code{lsp\_bg}) or Karoff's (\code{lsp\_bgk}). v0 timed out (its rows saved only at the end); v1 saves every
-mock. Read here on the \bgiMocks{} mocks finished so far (of 2\,688; 49 of 200 tasks still running, so OGLE's, the
-slowest, are the least complete).
+mock. Read on \bgiMocks{} of the 2\,688 mocks (2026-12-01; seven of the 200 tasks were finishing their last mocks; the
+cluster's own summary replaces this one when they end; a first read on 2\,221 gave the same picture).
 
 \paragraph{Results} (Figure~\ref{fig:a66_bt01}):
 \begin{center}
@@ -351,11 +351,14 @@ $\nu_c$'s offset there (plain) [dex] & \bgiKeplerOffsetLsp & \bgiNOffsetLsp & \b
 \end{center}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{At T1's noise the background is invisible.} The free terms gain about \bgiKeplerDeltaHarvey~nat in the
-  median against the \bgiPenalty{} their two parameters cost; they earn it on 2--3\,\% of the mocks, and about half the fits
-  put the granulation amplitude at its lower bound, the data preferring none. Even model N's mocks, whose background has
+  median against the \bgiPenalty{} their two parameters cost; they earn it on \bgiKeplerPreferHarvey--\bgiNPreferHarvey\,\%
+  of the mocks, and \bgiOgleAtBoundHarvey--\bgiKeplerAtBoundHarvey\,\% of the fits put the granulation amplitude at its
+  lower bound, the data preferring none. Even model N's mocks, whose background has
   exactly this form, do not ask for it: the mismatch study 97 measured is real but drowned in Gaia's noise at T1's
   amplitudes.
-\item \textbf{Neither profile is preferred}: Karoff's over Harvey's on 41--47\,\% of the mocks, a median difference of 0.0.
+\item \textbf{Neither profile is preferred}: Karoff's over Harvey's on \bgiKeplerKaroffOverHarvey\,\% (Kepler),
+  \bgiNKaroffOverHarvey\,\% (model N) and \bgiOgleKaroffOverHarvey\,\% (OGLE) of the mocks, a median difference of
+  \bgiKeplerKaroffDelta.
 \item \textbf{$\nu_c$ does not move.} The share of fits on the right alias is about a fifth with or without the
   background (it is the aliases, A60, not the template's shape, that decide where a single fit lands); on the right
   alias every model is within 0.005~dex of the truth. Study 97's offset at unlimited data does not survive Gaia's
