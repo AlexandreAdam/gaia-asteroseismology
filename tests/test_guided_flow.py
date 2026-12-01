@@ -357,3 +357,16 @@ def test_the_target_in_phi_is_to_z_s_map_in_jax():
     assert np.allclose(got - (-1.5), -log_qz[:50], atol=2e-4)
     zz = np.asarray(jax.vmap(lambda p: gf.z_of_phi(space, p, lsp=True)[0])(jnp.asarray(phi[:50])), float)
     assert np.allclose(zz, z[:50], atol=1e-6)
+
+
+@pytest.mark.parametrize("form", ["none", "tmpd"])
+def test_the_density_at_given_points_matches_the_draws_own(bimodal, form):
+    """``log_density`` (the reverse ODE with the exact divergence) at a flow's own draws gives the density the forward
+    map carried along them, guided or not, to the integrator's error: what the defensive mixture needs at the other
+    flow's draws."""
+    b = bimodal
+    guide = gf.guidance(form, SPACE, SDE, b.pop_mean, b.pop_cov)
+    phi, lq = gf.sample_with_density(b.head, None, guide, jax.random.PRNGKey(3), 256, 128)
+    back = gf.log_density(b.head, None, guide, phi, 128)
+    ok = np.isfinite(np.asarray(lq))
+    assert np.median(np.abs(np.asarray(back - lq)[ok])) < 0.02

@@ -56,7 +56,9 @@ code                math        meaning
 ``ess``             —           the weights' effective sample size (under the interim prior)
 ``ess_population``  ESS_Λ       the effective sample size of the weights times p_Λ, per density: the one that
                                 matters for the population fit (Talbot & Golomb 2023; A51), 1/(se² + 1/K)
-``k_hat``           k̂           Pareto-smoothed importance sampling's tail shape (``importance.psis``)
+``k_hat``           k̂           Pareto-smoothed importance sampling's tail shape (``importance.psis``), of the
+                                weights under the interim prior (a population-guided proposal is poor there by design)
+``k_hat_population`` k̂_Λ        the same of the weights times p_Λ, per density: the guided proposals' own target
 ``draws``           —           kept draws: z, log L, log q, log π; any density's term later is
                                 log mean exp(log L + log π − log q + log p_Λ(x, u))
 ``alpha``           α           the uniform component's weight in the proposal
@@ -301,6 +303,7 @@ class ImportanceTerms:
     n_evaluations: int
     ess_population: np.ndarray = None   # the effective sample size of the weights times each density (A51)
     draws: dict = None                  # with keep=True: z, log_l, log_q, log_pi per draw (reusable: any p_Λ later)
+    k_hat_population: np.ndarray = None  # k̂ of the weights times each density (the target a guided proposal aims at)
 
 
 def estimate(evaluator, proposal, box: Box, k: int, densities, rng, keep: bool = False) -> ImportanceTerms:
@@ -324,9 +327,10 @@ def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = F
     if ok.any():
         ll[ok] = evaluator.likelihoods(theta_of_z(z[ok]))[0]
     log_w = np.where(ok, ll + log_pi - log_q, -np.inf)
-    terms, se, ess_pop = [], [], []
+    terms, se, ess_pop, khat_pop = [], [], [], []
     for dens in densities:
         v = log_w + np.where(ok, dens(z[:, 0], z[:, 1]), -np.inf)
+        khat_pop.append(float(psis(v[np.isfinite(v)])[1]) if np.isfinite(v).sum() > 10 else np.nan)
         top = np.max(v)
         e = np.exp(v - top)
         mean = e.mean()
@@ -338,7 +342,8 @@ def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = F
     k_hat = float(psis(log_w[np.isfinite(log_w)])[1]) if np.isfinite(log_w).sum() > 10 else np.nan
     log_z = float(np.max(log_w) + np.log(w.mean()))
     draws = {"z": z, "log_l": ll, "log_q": log_q, "log_pi": log_pi} if keep else None
-    return ImportanceTerms(np.array(terms), np.array(se), ess, k_hat, log_z, int(ok.sum()), np.array(ess_pop), draws)
+    return ImportanceTerms(np.array(terms), np.array(se), ess, k_hat, log_z, int(ok.sum()), np.array(ess_pop), draws,
+                           np.array(khat_pop))
 
 
 class GaussianMixture:

@@ -1,0 +1,192 @@
+\chapter{The network's methods and variants on the gold stars (study 99, planned 2026-12-01)}\label{ch:a67_gold_flows}
+
+\section{Purpose}\label{sec:a67_purpose}
+Chapter~\ref{ch:a54_gold} compared every method on the 130 gold stars by its law-level bias and by its effective sample
+under the population. Three questions came out of it that one run can answer together:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Was the guided flow held back by its integration?} Study 89 integrated the network's flows in 32 steps. A
+  step scan on four gold stars (2026-12-01) found 32 steps too few for the unguided flow on one star of four and the
+  guided flow's density off by up to 1.8\,nat; on star 108 the guided flow's effective sample under the population rose
+  from 1.7 at 32 steps to 8.2 at 128 and 17.8 at 256 (1\,024 draws). (The scan's $\hat k$, near or above 1 for the
+  guided flow at every step count, is of the weights under the interim prior, which a guided proposal does not aim at:
+  it says nothing of its quality. The runs now store $\hat k$ under each population density.)
+\item \textbf{Does a defensive mixture of the two flows keep the best of each?} The guided flow dominates on stars whose
+  posterior is as wide as the population and fails on narrower ones; the unguided flow is the reverse (A54, ``The Pareto
+  within strata'').
+\item \textbf{Are study 95's networks better than production's?} Trained with the periodogram's peaks, on the v2
+  stream, some conditioned on the population (Section~\ref{sec:a67_networks}).
+\end{itemize}
+What waits on it: which proposal production runs on DR4 for each kind of star (A54's routing by posterior width), and
+whether a new network replaces study 62's.
+
+\section{The networks}\label{sec:a67_networks}
+All are score-based posterior estimators of the same architecture: a transformer encoder reads the star's rows and
+context into a summary $z$, and a head learns the score of the posterior's noised versions, from which draws follow by
+the probability-flow ODE, each with its exact density (the model and the code, Chapter~\ref{M-ch:bA_transformer}).
+Production's network is study 62's (\code{template-head-lsp-gband-v0}: the template and its LSP on the G band,
+$4\times10^6$ steps, the v1 stream, uniform noise sampling, no periodogram). Study 95 v1 trained four variants on two
+axes:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+variant & parameters inferred & conditioned on the population & validation loss & still falling by \\
+\midrule
+7-D (\code{seven-d}) & 7 & no & \nvtSevenDLoss & \nvtSevenDGain \\
+2-D (\code{two-d}) & 2: $x$, $\log\Delta\nu$ & no & \nvtTwoDLoss & \nvtTwoDGain \\
+2-D, population (\code{pop-two-d}) & 2 & yes & \nvtPopTwoDLoss & \nvtPopTwoDGain \\
+7-D, population (\code{pop-seven-d}) & 7 & yes & \nvtPopSevenDLoss & \nvtPopSevenDGain \\
+\bottomrule
+\end{tabular}
+\end{center}
+(The losses compare only within a row's progress: different parameter sets and conditionings, and the focused noise
+sampling, make the totals incomparable; ``still falling by'': the loss's drop since the first checkpoint, A54.)
+
+\paragraph{What every variant shares with each other, and changes from study 62.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The periodogram's peaks} (\nvhPeaks{} of them): each star's Lomb--Scargle periodogram's highest local maxima,
+  in the encoder's context and straight to the head as Fourier features of $\log f$ (A54, ``What study 95 trains'').
+\item \textbf{The v2 stream} (\code{\nvhPreset}): each star's own jitter folded into its errors, scattered errors, outliers,
+  blends; the inputs DR4 and the rehearsal give.
+\item \textbf{The ``focused'' noise sampling} (v1): the log signal-to-noise $\lambda$ drawn from a normal of centre
+  \nvhFocusCentre{} and width \nvhFocusWidth, truncated to the range, with \nvhFocusFloor\,\% still uniform. v2, the
+  fallback, returns to uniform sampling with the noise range's lower end raised to $\sigma_0=\nvhSigmaZeroTwo$ (A54).
+\end{itemize}
+
+\section{How each samples the parameter space}\label{sec:a67_spaces}
+\paragraph{7-D} The head infers the template's and the LSP's parameters in standardized coordinates
+$\varphi=T(\theta)$ (the model and the code, Chapter~\ref{M-ch:b7_pipeline}; the band ratios are absent on the G band):
+the amplitude, $x=\log_{10}\nu_c$, the coherence $Q=\nu_c/\Gamma$, the shape $s$, the orders between modes $n$, and the
+LSP's rms, frequency and quality. Every importance-weighted method then needs the head's density in all seven, and the
+term integrates over all seven. Its draws spread over the whole training prior wherever the data do not constrain a
+coordinate, which on faint stars is most of them.
+
+\paragraph{2-D} The head infers only $(x,\log\Delta\nu)$, the two coordinates the population acts on, marginalized over the
+other five. A smaller target, to be sharper where it matters; the other five are left to the likelihood (the grid's
+integration, or the 7-D network's kernels in them). \emph{Not in this run}: production's route needs a proposal in all
+seven coordinates, and the 2-D heads need an adaptor (the 2-D flow's draws in $(x,u)$ with their exact density, times a
+proposal in the other five with its own) that is not built. They follow if a 7-D variant shows the periodogram helps.
+
+\paragraph{Conditioned on the population} Each training star is given a population density, a Gaussian in
+$(x,\log\Delta\nu)$ with widths drawn log-uniformly in \nvhPopWidthXLow--\nvhPopWidthXHigh~dex in $x$ and
+\nvhPopWidthDLow--\nvhPopWidthDHigh~dex in $\log\Delta\nu$ and a centre drawn around its truth within those widths; the
+joint $p(\theta,m)=\pi(\theta)\,\mathcal N(m;\theta_{xd},S)$ makes the posterior it learns
+$p(\theta\mid D,m,S)\propto L\,\pi\,\mathcal N(\theta_{xd};m,S)$: the star's posterior under that population, the
+guidance learnt rather than applied. At inference it is given the population the fit asks about. On gold star 108 the
+7-D conditioned network's draws follow it: centred on the truth, their $x$ sits within 0.01~dex of it with the
+population's 0.05~dex spread; moved 0.2~dex away, they move 0.18. Its draws already carry the population, so it is never
+guided again (that would count the population twice: \code{production-is} refuses it).
+
+\section{Training}\label{sec:a67_training}
+\begin{center}
+\small
+\begin{tabular}{ll}
+\toprule
+encoder & width \nvhEncWidth, \nvhEncDepth{} blocks of \nvhEncHeads{} heads, \nvhEncFrequencies{} time frequencies, summary
+\nvhEncSummary, at most \nvhMaxRows{} rows \\
+head & width \nvhHeadWidth, \nvhHeadBlocks{} blocks, summary \nvhHeadSummary, \nvhTimeFrequencies{} noise-level frequencies \\
+diffusion & the \nvhSde{} path, smallest noise $\varepsilon=\nvhEpsilon$ (v1), loss weighting \nvhLoss \\
+optimizer & batch \nvhBatch{} stars, \nvhSamplesPerStar{} noise draws a star, learning rate \nvhLearningRate{} (constant
+after \nvhWarmup{} steps of warm-up), gradient clip \nvhClip \\
+averaging & power-law EMA, $\sigma_{\rm rel}=\nvhEmaSigma$; post-hoc snapshots at $\sigma_{\rm rel}=$ \nvhPosthoc \\
+length & \nvhSteps{} steps (your call, 2026-11-30: study 90 found production's network as good at $5\times10^5$ as at
+$4\times10^6$ for the law) \\
+data & the v2 stream, the G band, T1's domain, the LSP's prior; \nvhWorkers{} loader workers (v1) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The training prior} (its core in each coordinate, $\varphi\in[-1,1]$; beyond it the prior falls as
+$e^{-|\varphi|^4}$, Chapter~A28):
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+parameter & coordinate & core \\
+\midrule
+amplitude $A$ & $\log_{10}A$ & \nvpAmpLow--\nvpAmpHigh \\
+$\nu_c$ & $\log_{10}\nu_c$ & \nvpFreqLow--\nvpFreqHigh~\textmu Hz \\
+coherence $Q=\nu_c/\Gamma$ & $\log_{10}(Q-\tfrac12)$ & \nvpWidthLow--\nvpWidthHigh \\
+shape $s$ & $\mathrm{logit}(s)/1.8$ & \nvpShapeLow--\nvpShapeHigh{} (uniform over $0<s<1$) \\
+orders between modes $n$ & $\log_{10}(n-1)$ & \nvpDnuLow--\nvpDnuHigh \\
+LSP rms $\sigma_L$ & $\log_{10}\sigma_L$ & \nvpLspSigmaLow--\nvpLspSigmaHigh \\
+LSP period $1/\nu_L$ & $\log_{10}\nu_L$ & \nvpLspFreqLow--\nvpLspFreqHigh~d \\
+LSP quality $Q_L$ & $\log_{10}(Q_L-\tfrac12)$ & \nvpLspQLow--\nvpLspQHigh \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Throughput, and v2's.} v1's loaders kept the GPU waiting \nvtSevenDWait\,\% of the time (A54): the step asks for
+about 6\,100 stars a second, and each of the 12 workers built about 280 (the v2 stream's stars cost more than study 62's).
+Two changes for any retraining (2026-12-01):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{24 workers on 25 CPUs} (48\,GB): about 22 keep up, plus A26's quarter of margin; a training should take
+  about 6 hours instead of 10.7.
+\item \textbf{The periodogram's peaks computed in the stream}, by the loader's workers on the CPUs while the GPU trains,
+  and packed with each batch; the encoder uses them when given and computes them itself only at inference, on the
+  device, all stars at once (v1 computed them in the training step, star by star). In NumPy for the workers
+  (\code{amortized/periodogram.py}), by Gaussian gridding, the encoder's own algorithm, which gives the encoder's peaks
+  on stream stars (a test): about 0.6\,ms a star, 7\,\% of a worker's 8.5. finufft was tried and is half as fast on stars
+  of a few hundred rows, its setup per call dominating transforms this small (2026-12-01, your call).
+\end{itemize}
+
+\section{The arms (study 99)}\label{sec:a67_arms}
+Every arm is an importance-sampling estimate of each star's term on the gold references' 27 population densities, under
+the exact likelihood with its LSP (\code{production-is}, A54), on study 89's 130 gold stars without an LSP; the flows
+integrated in \textbf{128 steps}, at 4\,096 and 16\,384 draws.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{\code{flow<K>}}: the network's unguided probability-flow draws, each with its exact density.
+\item \textbf{\code{tmpd<K>}}: the same flow guided to the population's pilot density by Tweedie moment projection
+  (A53's S1), with its exact density.
+\item \textbf{\code{mix<K>}, the defensive mixture} (new): $K/2$ draws of each flow, every draw weighted by the mixture's
+  density,
+  \[
+  q_{\rm mix}(\varphi)=\tfrac12\,q_{\rm unguided}(\varphi)+\tfrac12\,q_{\rm guided}(\varphi),
+  \]
+  its own flow's density from the forward map, the other's at the draw by integrating that flow's ODE backwards with its
+  exact divergence (\code{guided\_flow.log\_density}; it matches the forward density to 0.002\,nat at 256 steps on a
+  toy). The weights $L\pi p_\Lambda/q_{\rm mix}$ are bounded by twice those of either flow alone, so the unguided half
+  covers where the guided flow is thin (a narrow posterior's spike, away from the population's centre, the shifted
+  populations) and the guided half keeps its large sample on the wide stars: the standard multiple-importance-sampling
+  remedy for a proposal that misses part of its target (Veach \& Guibas 1995; Owen \& Zhou 2000). The price: where one
+  flow alone is much the better, the mixture keeps about half its sample (its draws are half as many).
+\item \textbf{\code{is<K>}}: the network's draws as kernels, the baseline (the 7-D variants only; production's are study
+  89's).
+\end{itemize}
+Three stages, one task a star:
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+stage & network & arms \\
+\midrule
+\code{production} & study 62's & \code{flow}, \code{tmpd}, \code{mix} \\
+\code{seven-d} & study 95's 7-D & \code{flow}, \code{tmpd}, \code{mix}, \code{is16384} \\
+\code{pop-seven-d} & study 95's 7-D, population & \code{flow} (the guidance learnt), \code{is16384} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{First look and cost} (the laptop, gold star 108, of middle posterior width, 1\,024 draws at 128 steps).
+Effective draws under the population at its centre (the median over the 27 densities): the unguided flow 5.4 (4.0), the
+guided flow 8.2 (3.2), the mixture 3.8 (3.2): the guided flow the better at the centre, the mixture at about half of it,
+as its half-sized share of guided draws implies. (Under the interim prior, which the guided flow does not aim at, the
+same draws keep 66, 9 and 19: not the measure.) Times: 32, 185 and 202~s, the mixture at about the guided flow's cost (half the draws of each flow, then each draw's density under the other: the guided
+flow's reverse ODE nests a Jacobian in a Jacobian). Study 89's A100 ran the flows about 25 times faster than the laptop,
+so about 6 minutes a star for each 7-D stage and 1 for the conditioned one: about 30 A100-hours in all, 325 at the
+limits (1 hour a task, 30 minutes for \code{pop-seven-d}), about 2.5 hours of wall time at 16 GPUs.
+
+\paragraph{The reading, fixed before the data} (study 88's scoring and effective-sample reading, these arms added). Per
+arm: the law-level bias on bp01's scale against the references' floor; the effective sample at the population's centre by
+posterior-width stratum (bp09's), and $\hat k$ under the population (\code{k\_hat\_population}, at the centre) by
+stratum: its median and share above 0.7.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{128 steps matter} if the 128-step arms' bias and $\hat k$ differ from study 89's 32-step ones.
+\item \textbf{The mixture works} if, in every width stratum, its effective sample under the population is at least about
+  half the better flow's and its $\hat k$ under the population no worse than the better flow's, and its bias is no
+  worse than either's: one arm that is never far from the best, so no routing is needed.
+\item \textbf{A variant is better} if its arms beat production's on the same stars; the learnt guidance
+  (\code{pop-seven-d}'s \code{flow}) is judged against the applied one (production's \code{tmpd}).
+\end{itemize}
+What it decides: the proposal production runs for each kind of star on DR4, and whether to retrain (v2) before
+replacing study 62's network.

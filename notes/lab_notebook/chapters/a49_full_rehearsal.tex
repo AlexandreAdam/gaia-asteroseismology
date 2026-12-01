@@ -337,6 +337,77 @@ $\alpha$, and the rates as the gold sample's. Otherwise the reading says where: 
 truth's), the population model (the truth's fit against the truth, and the predictions), or the selection (the arm
 without it).
 
+\section{The pilot, rerun (r2, 2026-12-01)}\label{sec:a49_pilot_r2}
+\paragraph{Purpose.} The first pilot (2026-11-30) ran the chain but held no star out (the simulator drew every star from
+the training sky), gave every giant the same HEALPix pixel and stopped at the merge on ceph's file locks; the three were
+fixed and the pilot rerun as built, the held-out sky an exact tenth. A pilot tests that every piece works end to end and
+measures the cost; its law is too poorly constrained to judge the bias.
+
+\paragraph{What it ran.} \rhvDrawn{} stars drawn (\code{rehearsal-v1-pilot-r2}), 30\,000 quiet stars; every stage of the
+chain on rusty, all completed. The S/N split's two bins were fitted afterwards on the laptop (\code{population-fit
+--g-bin}, the pilot planned before it existed; about 30~s a fit).
+
+\paragraph{Results.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The stars' fates.} Of \rhvDrawn{} drawn, \rhvOutsideG{} fall outside T1's cut on $G$ and \rhvSelected{} are
+  selected. The stage's $\hat k$ is \rhvKhatMedian{} in the median (\rhvEssMedian{} effective draws); \rhvFlagged{} stars
+  stay flagged after the first rung, which recovered \rhvRetried; \rhvCaptureFlagged{} carry the LSP-capture flag. Of the
+  rest, \rhvHeldOut{} are held out and \rhvOutside{} fall outside the fit's $(\hat\ell,\hat\tau)$ domain (the survey draws
+  luminosities below T1's $\log L=2.5$, and the cut is the fit's): \rhvUsed{} stars enter the law. At the larger sizes
+  about two fifths of the per-star cost goes to stars the fit then drops; cutting on $\hat\ell$ before the stage would
+  save it (a selection the fit already models).
+\item \textbf{The cost}: \rhvSecondsMedian~A100-seconds a star in the median (mean \rhvSecondsMean, the slowest
+  \rhvSecondsMax), about study 87's ten.
+\item \textbf{The instrument, fitted on the quiet stars}: the drift's rms \rhvDriftFitted{} against \rhvDriftPlanted{}
+  ($10^{-3}$) planted; the jitter \rhvJitterFittedMedian{} in the median over the $G$--colour bins
+  (\rhvJitterFittedLow--\rhvJitterFittedHigh) against a planted reference \rhvJitterPlanted{} ($10^{-3}$) that varies
+  with sky, $G$ and colour. One bin ($G$ 11.5--12.5, the bluest) is high, \rhvJitterFittedHigh. The check with a free error
+  scale is degenerate in the bright bins (scale and jitter trade, as A46 expected); in the faint bins the scale is
+  0.7--1.1.
+\item \textbf{The law} (Figure~\ref{fig:a49_r2_bias}): every budget parameter within its error, for every arm, but the
+  errors are 6--17 times the science budget on \rhvUsed{} stars, and the stage's fit stopped at its iteration limit
+  (converged: \rhvFitConverged). The exponents' pulls: $a_g$ \rhvPullAg, $b_\nu$ \rhvPullBnu, $a_\rho$ \rhvPullArho,
+  $b_\Delta$ \rhvPullBdnu. Nothing is learnt about the bias at this size; the chain delivers a law.
+\item \textbf{The held-out check} (Figure~\ref{fig:a49_r2_pred}): \rhvPredStars{} held-out stars, all six inside the
+  central 90\,\% intervals, two inside the 50\,\%; the contamination model scores higher (\rhvPredScoreContam{} against
+  \rhvPredScore{} nat a star). Six stars rank nothing.
+\item \textbf{The S/N split} (Figure~\ref{fig:a49_r2_split}): \rhvSplitOneStars{} stars at $G$ \rhvSplitOneG{} and
+  \rhvSplitTwoStars{} at \rhvSplitTwoG. The faint bin's $b_1$ is \rhvSplitBOneTwoStage{} budget units against the bright
+  bin's \rhvSplitBOneOneStage, a difference of \rhvSplitBOneTwoZStage{} errors, the largest of the four (worst
+  \rhvSplitWorstStage); on the true $y$ the bins agree (worst \rhvSplitWorstTruth). So the faint bin's departure is the
+  per-star stage's, not its sample's: the pattern the split is there to catch. On 13 stars, with a fit that did not
+  converge, it is a hint for the larger sizes to confirm or dismiss, not a result.
+\end{itemize}
+
+\paragraph{What it decides.} The chain works end to end on DR4-like files and is ready for the \code{law} size (about
+3\,000 drawn), with the S/N split in it (four $G$ bins). Before it: the fit's iteration limit raised (or its
+convergence checked) so that a law that stops is not read as one that converged.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{br01_rehearsal_bias}
+\caption{br01, pilot r2: each budget parameter's bias in units of the science budget (0.01 in $b$, 0.1 in $c$), for the
+fit on the stage's draws, on the true $y$, without the selection term and with the contamination component;
+\rhvUsed{} stars. Green: within the budget.}
+\label{fig:a49_r2_bias}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{br02_rehearsal_predictive}
+\caption{br02, pilot r2: the share of held-out truths inside each central interval of the law's prediction, for the
+law from the stage's draws and from the true $y$ (\rhvPredStars{} stars).}
+\label{fig:a49_r2_pred}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{br04_rehearsal_split}
+\caption{br04, pilot r2: the S/N split, each budget parameter's bias from the bright and the faint $G$ bin (filled: the
+stage's draws; open: the true $y$).}
+\label{fig:a49_r2_split}
+\end{figure}
+
 \section{Decisions}\label{sec:a49_decisions}
 (2026-11-24.) The population fit carries the latents' population (luminosity, temperature along the branch, metallicity
 along the luminosity, the mass's dependence on the metallicity; fitted), never flat priors; the metallicity is in from the

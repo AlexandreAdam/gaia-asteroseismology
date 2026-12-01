@@ -78,6 +78,32 @@ def test_the_periodogram_is_astropy_s_and_its_peaks_lead_with_the_signal():
     assert not np.any(np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(vals), jnp.asarray(mask), 4)))
 
 
+def test_the_loader_s_peaks_are_the_encoder_s():
+    """The training stream's peaks (``periodogram.py``, NumPy) are the encoder's own (JAX's NUFFT) on real stream
+    stars, so a network trained on the loader's peaks reads the same features at inference; the
+    encoder gives the same summary from packed peaks as from its own; the loader packs them."""
+    import jax
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import encoder as en
+    from gaia_asteroseismology.amortized import periodogram as pd
+    from gaia_asteroseismology.amortized.loader import TrainingLoader
+    from gaia_asteroseismology.amortized.stream import draw_stars, pack
+    stars, _, _ = draw_stars(12, np.random.default_rng(3))
+    batch = pack(stars)
+    k = 8
+    own = np.asarray(jax.vmap(lambda a, b, c: en.periodogram_features(a, b, c, k))(
+        jnp.asarray(batch["dt"], jnp.float64), jnp.asarray(batch["values"]), jnp.asarray(batch["mask"])))
+    np.testing.assert_allclose(pd.batch_peaks(batch, k), own, atol=2e-4)
+    cfg = en.EncoderConfig(width=16, depth=1, heads=2, n_frequencies=8, summary=8, periodogram=k)
+    enc = en.StarEncoder(cfg, jax.random.PRNGKey(0))
+    np.testing.assert_allclose(np.asarray(enc.encode({**batch, "peaks": pd.batch_peaks(batch, k)})),
+                               np.asarray(enc.encode(batch)), atol=1e-4)
+    with TrainingLoader(None, seed=1, batch_size=8, n_workers=0, pool_batches=1, periodogram=k) as loader:
+        b = next(iter(loader))
+    assert b["peaks"].shape == (len(b["dt"]), 3 * k) and b["peaks"].dtype == np.float32
+
+
 def test_the_nufft_periodogram_is_the_direct_one():
     """The three type-1 NUFFTs give the direct sums' periodogram on stars of every size, a padded one included."""
     import jax.numpy as jnp

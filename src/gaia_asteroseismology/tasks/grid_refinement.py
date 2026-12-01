@@ -49,7 +49,7 @@ X_RANGE = (-3.0, float(np.log10(0.5)))       # studies 45, 55, 56, 59's range of
 
 WIDTH_X, WIDTH_D = 0.05, 0.02
 FLOW_FORMS = "none,tmpd,noised,dps,matched"     # the guided flow's arms (A53)
-FLOW_ARMS = {"none": "flow", "tmpd": "tmpd", "noised": "noised", "dps": "dps", "matched": "matched"}
+FLOW_ARMS = {"none": "flow", "tmpd": "tmpd", "noised": "noised", "dps": "dps", "matched": "matched", "mix": "mix"}
 FLOW_BATCH = 1024                               # the guided flow's draws compiled per batch
 A40_STARS = 8
 

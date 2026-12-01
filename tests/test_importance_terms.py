@@ -183,3 +183,24 @@ def test_the_lsp_box_integrates_its_prior_to_one_in_seven_dimensions():
     z = it.Uniform(box).sample(5, np.random.default_rng(2))
     assert np.allclose(it.theta_of_z(z)[:, 4:], 10 ** z[:, 4:])
     assert np.allclose(it.theta_of_z(z[:, :4]), it.theta_of_z(z)[:, :4])
+
+
+def test_k_hat_under_the_population_judges_a_proposal_aimed_at_it():
+    """A proposal concentrated where the population is (a guided one) has heavy-tailed weights under the interim prior,
+    which it does not aim at, and light ones under the population, which it does: ``k_hat_population`` is the k̂ that
+    judges it."""
+    from gaia_asteroseismology.amortized import importance_terms as it
+
+    class Flat:
+        def likelihoods(self, theta):
+            return np.zeros(len(theta)), None, None
+    box = it.Box.of((-2.0, -1.0), (0.2, 1.2), (1.0, 100.0))
+    dens = [lambda x, u: -0.5 * ((x + 1.5) / 0.05) ** 2]
+    rng = np.random.default_rng(1)
+    n = 4000
+    z = np.column_stack([-1.5 + 0.06 * rng.standard_normal(n)] +
+                        [rng.uniform(lo, hi, n) for lo, hi in zip(box.lo[1:], box.hi[1:], strict=True)])
+    log_q = (-0.5 * ((z[:, 0] + 1.5) / 0.06) ** 2 - np.log(0.06 * np.sqrt(2 * np.pi))
+             - np.sum(np.log(np.asarray(box.hi[1:]) - np.asarray(box.lo[1:]))))
+    aimed = it.estimate_from_draws(Flat(), z, log_q, box, dens)
+    assert aimed.k_hat > 0.7 and aimed.k_hat_population.shape == (1,) and aimed.k_hat_population[0] < 0.5

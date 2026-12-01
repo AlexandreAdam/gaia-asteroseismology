@@ -63,7 +63,8 @@ def test_one_star_through_production_s_route(tmp_path, monkeypatch):
 def test_a_tiny_one_model_head_through_production_s_route(tmp_path):
     """Study 62's local run trains a tiny G-band head with the LSP; production-is loads it, gives it the star's G rows
     and estimates the star's terms by every route: S1, the guided flow, the corrector T, the network-seeded grid and
-    twisted SMC with the exact likelihood (the real head's interface in seven z coordinates, not a stand-in)."""
+    twisted SMC with the exact likelihood, and the defensive mixture of the unguided and the guided flow (the real head's
+    interface in seven z coordinates, not a stand-in)."""
     import importlib.util
 
     from gaia_asteroseismology.tasks import run_index
@@ -79,10 +80,11 @@ def test_a_tiny_one_model_head_through_production_s_route(tmp_path):
             run_index(head, stage.name, i, tmp_path / "head", force=True)
     ctx = TaskContext("gold-arms", "production", 0, 1, tmp_path / "gold-arms")
     row = production_is(ctx, head=str(tmp_path / "head" / "train" / "model_00.eqx"), **TINY, flow_draws="64",
-                        temper_particles=64, temper_seed=64, hybrid_cells="60", hybrid_draws=128, smc_particles="64",
+                        flow_forms="none,tmpd,mix", flow_steps=12, temper_particles=64, temper_seed=64, hybrid_cells="60", hybrid_draws=128, smc_particles="64",
                         smc_steps=16, smc_checkpoints=3, smc_mh=1)
     assert row["star"] == 0
     with np.load(ctx.output_dir / "star_000.npz") as z:
         assert z["head/z"].shape[1] == 7
-        for arm in ("is128", "flow64", "tmpd64", "temper64", "hybrid60", "smc64"):   # every route
+        assert json.loads(str(z["meta"]))["flow_steps"] == 12
+        for arm in ("is128", "flow64", "tmpd64", "mix64", "temper64", "hybrid60", "smc64"):   # every route
             assert np.all(np.isfinite(z[f"{arm}/terms"])), arm

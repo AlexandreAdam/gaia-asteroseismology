@@ -6,7 +6,9 @@ into P batches of B stars of similar length (``stream.buckets``) and puts them o
 training loop takes batches from the queue while the GPU computes, so drawing overlaps training. The rate a loader can
 sustain is W / (P · B · τ) pools per second for τ seconds a star; it must exceed what the network consumes, which
 ``benchmark`` measures. Batches are plain numpy dictionaries (``stream.pack``): the package never imports a training
-framework; the loop hands them to JAX or PyTorch. With W = 0 the batches are drawn in the calling process
+framework; the loop hands them to JAX or PyTorch. With a network that reads the periodogram's peaks (``periodogram`` =
+k), the workers also compute each star's peaks (``periodogram.batch_peaks``, NumPy) and pack them as ``peaks``, so
+that the training step does not. With W = 0 the batches are drawn in the calling process
 (deterministic; for tests and debugging).
 
 **The held-out convention.** Training data is never stored; progress is counted in samples seen, not epochs. The
@@ -45,24 +47,29 @@ WORKER_CHECK_SECONDS = 10.0          # how often a waiting loop checks that its 
 
 
 def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain=None,
-               overrides=None):
+               overrides=None, periodogram=0):
     rng = stream_rng(seed, "train", worker, k)
     stars, _, _ = draw_stars(batch_size * pool_batches, rng, library=library, split="train", prior=prior,
                              preset=preset, overrides=overrides)
     if domain is not None:                   # T1's domain: only the stars the selection keeps (lab notebook A30)
         from .domain import select
         stars = select(stars, domain)
-    return [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
+    batches = [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
+    if periodogram:                          # the periodogram's peaks, here on the CPUs while the GPU trains
+        from .periodogram import batch_peaks
+        for b in batches:
+            b["peaks"] = batch_peaks(b, periodogram)
+    return batches
 
 
 def _worker(library_path, seed, worker, batch_size, pool_batches, ladder, prior, preset, domain, out, stop,
-            overrides=None):
+            overrides=None, periodogram=0):
     from ..simulation.epoch_library import read_epoch_library
     library = read_epoch_library(library_path) if library_path else None
     k = 0
     while not stop.is_set():
         for batch in _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior, preset, domain,
-                                overrides):
+                                overrides, periodogram):
             while not stop.is_set():
                 try:
                     out.put(batch, timeout=0.5)
@@ -77,12 +84,13 @@ class TrainingLoader:
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
                  pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated", domain=None,
-                 overrides: dict | None = None):
+                 overrides: dict | None = None, periodogram: int = 0):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
         self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder
         self.prior, self.preset, self.domain = prior, preset, domain
         self.overrides = overrides          # the simulator's settings changed (e.g. ``G_ONLY``: the G band alone)
+        self.periodogram = periodogram      # k > 0: each batch carries its stars' k periodogram peaks (``peaks``)
         self._procs, self._queue, self._stop = [], None, None
 
     def __enter__(self):
@@ -92,7 +100,7 @@ class TrainingLoader:
             self._procs = [ctx.Process(target=_worker, daemon=True,
                                        args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
                                              self.ladder, self.prior, self.preset, self.domain, self._queue,
-                                             self._stop, self.overrides))
+                                             self._stop, self.overrides, self.periodogram))
                            for w in range(self.n_workers)]
             for p in self._procs:
                 p.start()
@@ -122,7 +130,7 @@ class TrainingLoader:
         k = 0
         while True:
             yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.ladder,
-                                  self.prior, self.preset, self.domain, self.overrides)
+                                  self.prior, self.preset, self.domain, self.overrides, self.periodogram)
             k += 1
 
 

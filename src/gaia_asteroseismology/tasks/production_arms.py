@@ -134,7 +134,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   flow_draws: str = "", flow_forms: str = "none,tmpd", temper_particles: int = 0,
                   hybrid_cells: str = "", hybrid_draws: int = 16384, smc_particles: str = "", smc_steps: int = 256,
                   smc_checkpoints: int = 8, smc_mh: int = 2,
-                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0"):
+                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
     ``model.eqx``; relative to the project's results folder). The selection's options and ``offsets_*``, ``refits``,
@@ -142,7 +142,10 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     each population model), as ``grid-refine``'s for study 59's head (A53): ``flow_draws``, for each K and each guidance
     of ``flow_forms`` an arm (``flow<K>`` unguided, ``tmpd<K>`` Tweedie-guided, ...), the guided probability-flow ODE's
     draws with their exact densities carried to the seven z coordinates (``guided_flow.to_z(lsp=True)``) as the
-    proposal; ``temper_particles``, the corrector T (``temper<N>``): ``temper_seed`` Tweedie-guided draws seed N
+    proposal, integrated in ``flow_steps`` steps (0: ``head_steps``); the form ``mix`` (arm ``mix<K>``, A54's defensive
+    mixture): K/2 draws of each of the unguided and the Tweedie-guided flow, every draw weighted by the mixture's
+    density ½ q_unguided + ½ q_guided, its own flow's from the forward map and the other's at the draw
+    (``guided_flow.log_density``), so that each flow covers where the other is thin; ``temper_particles``, the corrector T (``temper<N>``): ``temper_seed`` Tweedie-guided draws seed N
     particles tempered to the pilot population's posterior (``pop_pilot``, offsets from the truth) and reweighted to every
     density (``importance_terms.tempered_terms``). ``hybrid_cells``: for each C, an arm ``hybrid<C>`` (A51's network-seeded
     grid): an adaptive grid of at most C cells over (x, u), seeded by the head's densest draws and refined on the
@@ -154,7 +157,9 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     noise 0.3 (``smc_mh`` moves each, the network's density replaced by a mixture fitted to its unguided draws): the
     likelihood moves the particles into the structure the network does not resolve. Its terms on the 27 densities are
     the pilot's Ẑ times the particles' weighted ratio of each density to the pilot's; their se from the weights alone
-    (one run: the SMC's own variance is not in it)."""
+    (one run: the SMC's own variance is not in it). A population-conditioned network (study 95's ``--population``)
+    is given the pilot population (``pop_pilot``'s centre, the densities' widths) in its context, so its own draws
+    target the star's posterior under it (the guidance learnt): its unguided flow and kernels only."""
     import dataclasses
     from pathlib import Path
 
@@ -180,6 +185,16 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     if missing:
         raise ValueError(f"{path} infers {model.space.names}, not the one model's (missing {missing})")
     batch = pack([g_rows(token)])
+    encoder = getattr(model, "encoder", None)          # a stand-in head (tests) has none
+    conditioned = bool(encoder is not None and getattr(encoder.config, "population", False))
+    if conditioned:                                   # study 95's population-conditioned networks: the pilot population
+        from ..amortized.posterior import with_population
+        centre, _ = population_gaussian(theta, *[float(v) for v in pop_pilot.split(",")])
+        batch = with_population(batch, np.array([[centre[0], centre[1], WIDTH_X, WIDTH_D]]))
+        guided = {f.strip() for f in flow_forms.split(",") if f.strip()} - {"none"}
+        if (flow_draws.strip() and guided) or temper_particles or smc_particles.strip():
+            raise ValueError(f"{path}: a population-conditioned network already targets the population; guiding it "
+                             f"({sorted(guided)}, temper, smc) would count the population twice: flow_forms 'none'")
     dens = population_densities(theta, [float(v) for v in offsets_x.split(",")],
                                 [float(v) for v in offsets_d.split(",")])
     densities = [lp for *_, lp in dens]
@@ -213,24 +228,49 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
         pilot = [float(v) for v in pop_pilot.split(",")]
         mean, cov = population_gaussian(theta, *pilot)
         pairs = pg.phi_pair_of_z(model.space, z_head)
-        guides = {f: gf.guidance(f, model.space, model.head.sde, mean, cov, post_pairs=pairs)
-                  for f in set(forms) | ({"tmpd"} if temper_particles else set())}
+        steps_flow = flow_steps or head_steps
+        guide_forms = (set(forms) - {"mix"}) | ({"tmpd"} if temper_particles else set()) | \
+            ({"none", "tmpd"} if "mix" in forms else set())
+        guides = {f: gf.guidance(f, model.space, model.head.sde, mean, cov, post_pairs=pairs) for f in guide_forms}
 
-        def flow_draws_of(guide, k, key):
+        def flow_phi_of(guide, k, key):
             phis, lqs = [], []
             for b in range(0, k, FLOW_BATCH):
                 n = min(FLOW_BATCH, k - b)
-                ph, lq = gf.sample_with_density(model.head, encoding, guide, jax.random.fold_in(key, b), n, head_steps)
+                ph, lq = gf.sample_with_density(model.head, encoding, guide, jax.random.fold_in(key, b), n, steps_flow)
                 phis.append(np.asarray(ph))
                 lqs.append(np.asarray(lq))
-            return gf.to_z(model.space, np.concatenate(phis), np.concatenate(lqs), lsp=True)
+            return np.concatenate(phis), np.concatenate(lqs)
+
+        def density_at(guide, phi):
+            return np.concatenate([np.asarray(gf.log_density(model.head, encoding, guide, phi[b:b + FLOW_BATCH],
+                                                             steps_flow)) for b in range(0, len(phi), FLOW_BATCH)])
+
+        def flow_draws_of(guide, k, key):
+            return gf.to_z(model.space, *flow_phi_of(guide, k, key), lsp=True)
+
+        def mixture_draws_of(k, key):                  # the defensive mixture (docstring)
+            pu, lu = flow_phi_of(guides["none"], k // 2, jax.random.fold_in(key, 1))
+            pg_, lg = flow_phi_of(guides["tmpd"], k - k // 2, jax.random.fold_in(key, 2))
+            lu_at_g, lg_at_u = density_at(guides["none"], pg_), density_at(guides["tmpd"], pu)
+            phi = np.concatenate([pu, pg_])
+            lq = np.concatenate([np.logaddexp(lu, lg_at_u), np.logaddexp(lu_at_g, lg)]) - np.log(2.0)
+            return gf.to_z(model.space, phi, lq, lsp=True)
         seed_ks = flow_ks + ([temper_seed] if temper_particles else [])
+        shapes = {min(FLOW_BATCH, k) for k in seed_ks} | {k % FLOW_BATCH for k in seed_ks if k % FLOW_BATCH}
+        if "mix" in forms:
+            halves = [k // 2 for k in flow_ks] + [k - k // 2 for k in flow_ks]
+            shapes |= {min(FLOW_BATCH, k) for k in halves} | {k % FLOW_BATCH for k in halves if k % FLOW_BATCH}
         for f in guides:                                   # warm-up: each guidance's compiled shapes
-            for n in sorted({min(FLOW_BATCH, k) for k in seed_ks} | {k % FLOW_BATCH for k in seed_ks if k % FLOW_BATCH}):
-                gf.sample_with_density(model.head, encoding, guides[f], jax.random.PRNGKey(0), n, head_steps)
+            for n in sorted(shapes):
+                ph, _ = gf.sample_with_density(model.head, encoding, guides[f], jax.random.PRNGKey(0), n, steps_flow)
+                if "mix" in forms and f in ("none", "tmpd"):
+                    gf.log_density(model.head, encoding, guides[f], ph, steps_flow)
 
     def record(name, r, seconds, extra=None):
         out[f"{name}/terms"], out[f"{name}/se"], out[f"{name}/ess_population"] = r.terms, r.se, r.ess_population
+        if getattr(r, "k_hat_population", None) is not None:      # k̂ under each density (the guided arms' target)
+            out[f"{name}/k_hat_population"] = r.k_hat_population
         rows[name] = {"seconds": seconds, "head_seconds": head_seconds if name.startswith("is") else 0.0,
                       "evaluations": r.n_evaluations, "ess": getattr(r, "ess", float("nan")),
                       "k_hat": getattr(r, "k_hat", float("nan")), "log_z": r.log_z, "se_max": float(np.max(r.se)),
@@ -248,7 +288,8 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     for f in forms:
         for k in flow_ks:
             t0 = time.time()
-            zf, lqz = flow_draws_of(guides[f], k, jax.random.PRNGKey(arm_seed + 7 + ctx.index))
+            key = jax.random.PRNGKey(arm_seed + 7 + ctx.index)
+            zf, lqz = mixture_draws_of(k, key) if f == "mix" else flow_draws_of(guides[f], k, key)
             record(f"{FLOW_ARMS[f]}{k}", it.estimate_from_draws(ev, zf, lqz, box, densities), time.time() - t0)
     for c in (int(v) for v in hybrid_cells.split(",") if v.strip()):     # the network places a small grid (A51)
         from ..star_inference import adaptive_grid as ag
@@ -271,6 +312,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                {"stages": r.stages, "acceptance": r.acceptance, "seed_draws": temper_seed})
     meta = {"index": ctx.index, "stratum": stratum, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
             "lsp": bool(lsp), "head": str(head), "head_draws": head_draws, "head_steps": head_steps,
+            "flow_steps": (flow_steps or head_steps) if flow_ks else None, "population_conditioned": conditioned,
             "offsets": [[a, b] for a, b, _ in dens], "widths": [WIDTH_X, WIDTH_D], "x_range": list(xr),
             "device": str(jax.devices()[0]), "arms": rows}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

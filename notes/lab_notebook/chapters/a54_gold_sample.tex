@@ -859,7 +859,9 @@ bright, narrow & \pewBrightNarrowN & \pewBrightNarrowWidth & \pewBrightNarrowGui
   faint stars: a peak the overall S/N does not show).
 \item \textbf{On narrow posteriors guidance does harm}: the guided proposal keeps fewer draws than the unguided exact
   density, which follows the network's reading of the data, where the spike is, rather than the population.
-  Its own weights are heavy-tailed too (median $\hat k$ above 1).
+  (A correction, 2026-12-01: an earlier version added that its weights are heavy-tailed, from a median $\hat k$ above 1.
+  That $\hat k$ is of the weights under the interim prior, a target the guided proposal does not aim at and is poor at by
+  design; its $\hat k$ under the population was not stored, and is from study 99 on, \code{k\_hat\_population}.)
 \item \textbf{The large samples come where importance sampling was easy and matters least.} A star whose posterior is
   the population has a term nearly constant in $\Lambda$: it says little about the law. On the stars that constrain it,
   guidance does not help.
@@ -1082,6 +1084,35 @@ variant & what it infers & conditioned on the population \\
 One A100 each, 13 CPUs (12 data loaders), about 12 hours expected; 96 A100-hours at worst. They are judged as study 62's
 network was: the effective sample under the population and the systematic bias on the gold stars (bp06's two
 measures), and the validation loss per noise level, the level $\lambda\approx5$ first.
+
+\subsection*{Study 95 v1 trained (2026-12-01)}\label{sec:a54_variants_trained}
+\textbf{What ran.} The four variants of v1 (the ``focused'' noise sampling), \nvtSevenDSteps{} steps each, about
+\nvtSevenDHours{} A100-hours apiece; their loaders kept the GPU waiting \nvtSevenDWait\,\% of the time (12 workers are not
+enough with the periodogram: more workers, or the periodogram's peaks precomputed in the shards, would halve the
+training's cost).
+
+\textbf{The training} (\code{studies/95\_network\_variants.py --read-training}; Figure~\ref{fig:a54_variants_training}).
+Every variant's validation loss still falls at \nvtSevenDSteps{} steps, the 7-D ones by \nvtSevenDGain{} and
+\nvtPopSevenDGain{} since the first checkpoint, the 2-D ones by \nvtTwoDGain{} and \nvtPopTwoDGain: the 2-D heads have
+little left to learn, the 7-D ones are still learning. The variants' total losses are not comparable with each other
+(different parameters, conditionings) nor with study 62's (\nvtProductionLoss{} at the same step against the 7-D
+variant's \nvtSevenDLoss): a total averages over its own run's noise distribution, and the focused sampling weights the
+levels differently. Level by level the 7-D variant is \textbf{worse than production's network at high noise}
+(\nvtNoiseOneDiff{} and \nvtNoiseTwoDiff{} at $\lambda=-3.5$ and $-0.8$, \nvtNoiseThreeDiff{} at 2) and equal at low noise,
+where both sit at the loss's floor. That is where the focused sampling draws least, the risk you named (``a uniform
+always seems to do better''); the v2 stream's harder inputs (each star's jitter, outliers, scattered errors) may add to
+it. The high-noise end shapes where every trajectory starts, so it can matter more than its loss suggests. Its test is
+on the gold stars, beside production's network with the same arms (study 99); v2 (the uniform sampling with the noise
+range's end raised) stays the fallback, ready to submit.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp11_variants_training}
+\caption{bp11, study 95 v1's training. Left: each variant's validation loss less its first checkpoint's (every
+$5\times10^4$ steps). Right: the 7-D variant's validation loss by noise level at $5\times10^5$ steps against study 62's
+production network at the same step (different validation streams: a rough comparison).}
+\label{fig:a54_variants_training}
+\end{figure}
 
 \subsection*{Can we trust the likelihood? The first coverage test (study 93, 2026-11-30)}\label{sec:a54_coverage}
 \textbf{The question} (Section~\ref{sec:q_trust_likelihood}): every method here, the reference included, integrates one

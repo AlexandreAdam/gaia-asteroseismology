@@ -212,6 +212,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
 # in the fit's θ at fixed mass: b₁ = −a_g, c₁ = 4 a_g + b_ν, b₂ = −1.5 a_ρ, c₂ = 6 a_ρ + b_Δ.
 BUDGET = {"b1": ({"a_g": -1.0}, 0.01), "c1": ({"a_g": 4.0, "b_nu": 1.0}, 0.1),
           "b2": ({"a_rho": -1.5}, 0.01), "c2": ({"a_rho": 6.0, "b_dnu": 1.0}, 0.1)}
+BUDGET_WORDS = {"b1": "BOne", "c1": "COne", "b2": "BTwo", "c2": "CTwo"}      # LaTeX macro names take no digits
 ARMS = {"fit": "the stage's draws", "fit-truth": "the true y", "fit-nosel": "no selection term",
         "fit-contam": "contamination"}
 EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu")
@@ -283,8 +284,8 @@ def read(size: str = SIZE, path: Path | None = None) -> dict:
     for arm, d in bias.items():
         tag = {"fit": "Stage", "fit-truth": "Truth", "fit-nosel": "NoSel", "fit-contam": "Contam"}[arm]
         for k, (b, e) in d.items():
-            nums[f"rhv{k.capitalize()}{tag}Bias"] = f"{b:+.1f}"
-            nums[f"rhv{k.capitalize()}{tag}Err"] = f"{e:.1f}"
+            nums[f"rhv{BUDGET_WORDS[k]}{tag}Bias"] = f"{b:+.1f}"
+            nums[f"rhv{BUDGET_WORDS[k]}{tag}Err"] = f"{e:.1f}"
     for k in EXPONENTS:
         p = js["pulls_cells"].get(k) if js.get("pulls_cells") else None
         if p is not None:
@@ -299,6 +300,23 @@ def read(size: str = SIZE, path: Path | None = None) -> dict:
         stars = ss.read(base / "merge1" / "stars.h5")["stars"]
         if "lsp_flag" in stars:
             nums["rhvCaptureFlagged"] = str(int(np.sum(stars["lsp_flag"])))
+        sec = np.asarray(stars["seconds"], float)
+        nums.update(rhvSecondsMedian=f"{np.median(sec):.0f}", rhvSecondsMean=f"{np.mean(sec):.0f}",
+                    rhvSecondsMax=f"{np.max(sec):.0f}", rhvKhatMedian=f"{np.median(stars['k_hat']):.2f}",
+                    rhvEssMedian=f"{np.median(stars['is_ess']):.0f}")
+    except (OSError, KeyError):
+        pass
+    try:                                              # the survey, the selection and the fitted instrument
+        sv = json.loads((base / "survey" / "survey.json").read_text())
+        sel = json.loads((base / "select" / "summary.json").read_text())
+        ins = json.loads((base / "instrument" / "summary.json").read_text())
+        nums.update(rhvDrawn=str(sv["n_stars"]), rhvSelected=str(sel["pilot"]), rhvOutsideG=str(sel["outside_g"]),
+                    rhvDriftPlanted=f"{1e3 * sv['instrument']['drift_rms']:.2f}",
+                    rhvDriftFitted=f"{1e3 * ins['drift_rms']:.2f}",
+                    rhvJitterPlanted=f"{1e3 * sv['instrument']['j_ref']:.2f}",
+                    rhvJitterFittedLow=f"{1e3 * np.min(ins['j0']):.2f}", rhvJitterFittedHigh=f"{1e3 * np.max(ins['j0']):.2f}",
+                    rhvJitterFittedMedian=f"{1e3 * np.median(ins['j0']):.2f}",
+                    rhvFitConverged="yes" if js["fit_cells"].get("converged") else "no")
     except (OSError, KeyError):
         pass
     preds = {}
@@ -385,11 +403,11 @@ def split_check(base: Path, truth: dict, write: bool = True) -> dict | None:
             b0, e0 = bins[0][kind][k]
             for j, b in enumerate(bins):
                 bj, ej = b[kind][k]
-                nums[f"rhvSplit{k.capitalize()}{words[j]}{tag}"] = f"{bj:+.1f}"
+                nums[f"rhvSplit{BUDGET_WORDS[k]}{words[j]}{tag}"] = f"{bj:+.1f}"
                 if j:
                     z = (bj - b0) / max(np.hypot(ej, e0), 1e-12)
                     zs.append(abs(z))
-                    nums[f"rhvSplit{k.capitalize()}{words[j]}Z{tag}"] = f"{z:+.1f}"
+                    nums[f"rhvSplit{BUDGET_WORDS[k]}{words[j]}Z{tag}"] = f"{z:+.1f}"
         worst[kind] = float(max(zs))
         nums[f"rhvSplitWorst{tag}"] = f"{worst[kind]:.1f}"
     nums["rhvSplitAgree"] = "yes" if worst.get("stage", np.inf) <= SPLIT_Z else "no"

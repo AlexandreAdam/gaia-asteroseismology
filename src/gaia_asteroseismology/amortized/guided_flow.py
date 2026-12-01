@@ -33,6 +33,14 @@ h_t (``GUIDANCES``):
 
 exact for what was drawn, the discretization included, whatever h is (forward-mode Jacobians, d × d).
 
+**The density at any point** (``log_density``): the same guided field integrated backwards, from ε to T, with its
+exact divergence (the trace of the velocity's Jacobian, the guidance's included),
+
+    log q(φ) = log N(x_T; 0, s_T² I) + ∫_ε^T ∇·v(x_t, t) dt,
+
+Heun on the same grid: the continuous flow's density, which the sampled map's matches to the integrator's error. A
+defensive mixture of two flows needs it (each draw's density under the other: A54, "the mixture").
+
 **The stochastic route** (``sample_sde_with_weights``): the guided reverse SDE (Euler–Maruyama, optionally with
 Langevin corrector steps), each path weighted on the path-space target, the tilted density at x₀ times the exact forward
 noising chain; its log weight's negative is the draw's effective density for the same IS step (A53, C4).
@@ -213,6 +221,30 @@ def sample_with_density(head, z, guide, key, n: int, steps: int = 32):
         (y, lq), _ = jax.lax.scan(step, (x, log_q), (ts[:-1], ts[1:]))
         return y, lq
     return jax.vmap(one)(x0, log_q0)
+
+
+@eqx.filter_jit
+def log_density(head, z, guide, phi, steps: int = 32):
+    """log q(φ) of the flow guided by ``guide`` at given points φ (n, d) for one star (module docstring, "The density
+    at any point"): the reverse probability-flow ODE with its exact divergence."""
+    ts = time_grid(head.sde, steps)[::-1]                  # from ε to T
+
+    def field(x, t):
+        v = _velocity(head, z, guide, x, t)
+        div = jnp.trace(jax.jacfwd(lambda y: _velocity(head, z, guide, y, t))(x))
+        return v, div
+
+    def one(x):
+        def step(carry, pair):
+            y, acc = carry
+            t0, t1 = pair
+            h = t1 - t0
+            v1, d1 = field(y, t0)
+            v2, d2 = field(y + h * v1, t1)
+            return ((y + 0.5 * h * (v1 + v2)).astype(F32), acc + 0.5 * h * (d1 + d2)), None
+        (x_t, acc), _ = jax.lax.scan(step, (jnp.asarray(x, F32), jnp.zeros((), F32)), (ts[:-1], ts[1:]))
+        return head.sde.prior_log_prob(x_t) + acc
+    return jax.vmap(one)(jnp.asarray(phi, F32))
 
 
 def _log_normal(x, mean, var):

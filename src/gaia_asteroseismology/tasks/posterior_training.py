@@ -227,7 +227,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         selection = DOMAINS[domain]
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
                         n_workers=n_workers, prior=prior, preset=preset, domain=selection,
-                        overrides=G_ONLY if g_only else None) as loader:
+                        overrides=G_ONLY if g_only else None,
+                        periodogram=model.encoder.config.periodogram) as loader:
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)

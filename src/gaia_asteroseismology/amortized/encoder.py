@@ -52,9 +52,10 @@ go **straight to the head**, appended to the encoder's output beside z (no MLP b
 an MLP on a raw log f is smooth by construction, its spectral bias, while the head must place sharp mass on a peak):
 per peak, ``PEAK_RFF`` pairs (sin, cos)(2π ω_j log₁₀ f) at fixed ω_j log-uniform over ``PEAK_OMEGA`` cycles per dex
 (scales from 10⁻³ to 1 dex: a bright star's peak to the whole range), its p and its log-odds; so the summary the head
-reads grows by k (2·``PEAK_RFF`` + 2). Computed inside the network from the rows the likelihood sees, so training, the per-star stage and every
-method read the same features; no gradient flows through them, and ``encode`` computes them star by star
-(``lax.map``) so that memory holds one star's n × N table at a time.
+reads grows by k (2·``PEAK_RFF`` + 2). Computed from the rows the likelihood sees, so training, the per-star stage and every
+method read the same features, with no gradient through them: in training by the loader's workers on the CPUs while
+the GPU trains (``periodogram.py``, the same algorithm in NumPy, packed as ``batch["peaks"]``), at inference by
+``encode`` itself on the device, all stars at once (the NUFFT's memory is a few grids a star).
 
 **Blocks** (L of them, pre-norm): h ← h + MHA(LN h, mask), h ← h + MLP(LN h), with H heads and an MLP of width
 r·D (GELU). Padded rows are masked as keys. **Summary**: z = W_s LN(h_0^{(L)}) ∈ ℝ^S, the star token's final state.
@@ -104,6 +105,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from .input_mixture import BANDS, star_inputs
+from .periodogram import (
+    NUFFT_HALF_WIDTH,
+    NUFFT_OVERSAMPLING,
+    PEAK_CENTRE,
+    PEAK_SCALE,
+    PERIODOGRAM_N,
+    PERIODOGRAM_RANGE,
+)
 from .stream import CONTEXT, VALUE_FEATURES
 
 F32 = jnp.float32
@@ -169,16 +178,12 @@ POPULATION_CENTRES = (-1.65, -2.1, -1.3, -1.3)   # x, log Δν [log₁₀ d⁻¹
 POPULATION_SCALES = (1.0, 1.0, 0.4, 0.4)         # training range's middle and half-span, so each feature is order one
 
 
-PERIODOGRAM_RANGE = (2.5e-4, 0.6)   # d⁻¹: periods to 4000 d (the LSP's 2000 d and beyond) up to past T1's highest ν_max
-PERIODOGRAM_N = 2048                # a step of 2.9 × 10⁻⁴ d⁻¹, near 0.6/T for DR4's ~2000 d baseline
-PEAK_CENTRE, PEAK_SCALE = -1.5, 1.0  # log₁₀ f [d⁻¹]: the grid's span as an order-one feature
 PEAK_RFF = 16                       # Fourier pairs of log₁₀ f per peak, straight to the head
 PEAK_OMEGA = (0.5, 500.0)           # their frequencies [cycles per dex]: scales from ~10⁻³ to ~1 dex
 PEAK_OMEGAS = tuple(float(w) for w in PEAK_OMEGA[0] * (PEAK_OMEGA[1] / PEAK_OMEGA[0])
                     ** ((0.5 + np.arange(PEAK_RFF)) / PEAK_RFF))   # fixed, evenly in log
 
 
-NUFFT_OVERSAMPLING, NUFFT_HALF_WIDTH = 2, 8   # Gaussian gridding: grid 2N, kernel ±8 points (8 × 10⁻⁹ relative, tested)
 
 
 def nufft_type1(theta, c, n_modes: int):
@@ -428,8 +433,11 @@ class StarEncoder(eqx.Module):
         mask, context = jnp.asarray(batch["mask"]), jnp.asarray(batch["context"], jnp.float64)
         if not self.config.periodogram:
             return jax.vmap(self)(dt, values, mask, context)
-        k = self.config.periodogram                       # star by star: one n × N table in memory at a time
-        peaks = jax.lax.map(lambda a: periodogram_features(*a, k), (dt, values, mask))
+        k = self.config.periodogram
+        if "peaks" in batch:                              # training: the loader computed them (``periodogram.py``)
+            peaks = jnp.asarray(batch["peaks"], F32)
+        else:                                             # inference: here, the NUFFT on the device, all stars at once
+            peaks = jax.vmap(lambda a, b, c: periodogram_features(a, b, c, k))(dt, values, mask)
         return jax.vmap(self)(dt, values, mask, context, peaks)
 
 
