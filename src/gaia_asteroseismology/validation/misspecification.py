@@ -48,6 +48,8 @@ code                math        meaning
 ``error_scale``     e           factor on the reported errors
 ``jitter``          j           white noise added to every epoch [relative flux]
 ``LSP``             a, f, q     the LSP term's log₁₀ rms, natural frequency [d⁻¹] and quality
+``BACKGROUND``      β_k         the free background terms' rms over A, log₁₀ (``LightCurveFit(background=True)``)
+``background_q``    Q_b         their quality: 1/√2 Harvey's profile, 1/√3 Karoff's
 ``kl``              KL          the divergence above [nat]
 ``y``, ``mean``     y, μ̂        a light curve [relative flux], its profiled mean
 ``fisher``          F           the Fisher matrix in x (or in the fitted parameters)
@@ -69,6 +71,10 @@ from ..star_inference.signal_models import NestedTemplate, sho_term
 PARAMETERS = ("log_nu_c", "log_linewidth", "shape", "log_dnu_factor", "log_amplitude")
 NOISE = ("error_scale", "jitter")
 LSP = ("log_lsp_amplitude", "log_lsp_frequency", "log_lsp_quality")
+BACKGROUND = ("log_bg_gran", "log_bg_env")          # log₁₀ β_k: the free background terms' rms over A (study 97)
+BACKGROUND_KAPPA = (0.295, 1.30)                     # their frequencies over ν_c: model N's medians on the Kepler giants
+HARVEY_Q = 1.0 / np.sqrt(2.0)                        # P ∝ 1/(1 + x⁴): Harvey (1985) with Aigrain et al.'s exponent
+KAROFF_Q = 1.0 / np.sqrt(3.0)                        # P ∝ 1/(1 + x² + x⁴): Karoff (2008), as Huber et al. (2009)
 TEMPLATE = NestedTemplate()
 
 
@@ -257,14 +263,21 @@ class LightCurveFit:
     differences. Nothing is compiled, so it costs the same on any CPU (on the cluster's CPU nodes a single JAX compilation
     of ``TemplateFit``'s likelihood took 6–12 minutes, 2026-11-27: study 77's tasks timed out compiling). For the few
     hundred epochs of a Gaia star a covariance takes ~0.5 ms. Parameters as ``TemplateFit``'s (``free``, held at
-    ``hold``); the error scale is held at 1."""
+    ``hold``); the error scale is held at 1. With ``background`` (the extended template, study 97, lab notebook A66):
+    the template's tied granulation term removed and two free background terms added, oscillators of quality 1/√2 at
+    κ_k ν_c (``BACKGROUND_KAPPA``: granulation 0.295, envelope 1.30, model N's medians on the Kepler giants) with rms
+    β_k A, log₁₀ β_k the parameters ``BACKGROUND``. Their quality ``background_q`` sets the profile: the SHO's power
+    is ∝ 1/[x⁴ + x²(1/Q² − 2) + 1], x = 2πν/ω₀, so Q = 1/√2 (``HARVEY_Q``, the default) gives Harvey's 1/(1 + x⁴) and
+    Q = 1/√3 (``KAROFF_Q``) Karoff's 1/(1 + x² + x⁴), with a ν⁻² stretch below the ν⁻⁴ tail (Huber et al. 2009)."""
 
     t: np.ndarray
     free: tuple = PARAMETERS
     lsp: bool = False
+    background: bool = False
+    background_q: float = HARVEY_Q
 
     def __post_init__(self):
-        self.names = PARAMETERS + NOISE + (LSP if self.lsp else ())
+        self.names = PARAMETERS + NOISE + (LSP if self.lsp else ()) + (BACKGROUND if self.background else ())
         unknown = [n for n in self.free if n not in self.names]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
@@ -283,10 +296,14 @@ class LightCurveFit:
         v = h.copy()
         v[self._idx] = p
         nu_c, gamma, s, c, a = theta_of(v[:5])
-        sig, nu0, q = nested_template_modes(nu_c, gamma, a, s, c)
+        sig, nu0, q = nested_template_modes(nu_c, gamma, a, s, c, **({"gran_amp": 0.0} if self.background else {}))
         modes = [SHOMode(si, 1.0 / f, qq) for si, f, qq in zip(sig, nu0, q, strict=True) if si > 0]
         if self.lsp:
             modes.append(SHOMode(10 ** v[7], 1.0 / 10 ** v[8], 10 ** v[9]))
+        if self.background:                  # the free background (study 97): its tied granulation term replaced
+            b0 = len(PARAMETERS) + len(NOISE) + (len(LSP) if self.lsp else 0)
+            for k, kappa in enumerate(BACKGROUND_KAPPA):
+                modes.append(SHOMode(10 ** v[b0 + k] * a, 1.0 / (kappa * nu_c), self.background_q))
         K = kernel_from_modes(modes).get_value(self._tau) if modes else np.zeros_like(self._tau)
         return K + np.diag(v[5] ** 2 * np.asarray(sigma) ** 2 + v[6] ** 2)
 

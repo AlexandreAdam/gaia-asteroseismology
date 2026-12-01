@@ -75,3 +75,24 @@ def test_a_tiny_input_goes_through_both_stages(tmp_path):
     assert z["kind"].size == 4
     assert z["lsp_all_nu"].shape == (4, 2 * len(li.LSP_STARTS)) and np.all(np.isfinite(z["lsp_lognu"]))
     assert np.all(z["lsp_nll"] <= z["template_nll"] + 1e-3)
+
+
+def test_the_free_background_model_fits_and_stores_its_amplitudes(tmp_path):
+    """Study 98's models (``--models lsp,lsp_bg,lsp_bgk``): every mock fitted by all three, the backgrounds'
+    amplitudes stored within their bounds, the two profiles giving different fits, and an unknown model refused."""
+    from gaia_asteroseismology.tasks.runner import execute
+    path = tiny_input(tmp_path / "mocks.npz")
+    execute("lsp-injection", run="r", stage="fits", index=0, count=1, output_root=tmp_path / "run",
+            options={"mocks_file": str(path), "models": "lsp,lsp_bg,lsp_bgk", "sigmas": "0.004", "realizations": 1,
+                     "n_starts": 2, "limit": 2})
+    z = np.load(tmp_path / "run" / "fits" / "rows_000.npz")
+    assert z["kind"].size == 2 and np.all(np.isfinite(z["lsp_nll"]))
+    for m in ("lsp_bg", "lsp_bgk"):                           # Harvey's background and Karoff's
+        assert np.all(np.isfinite(z[f"{m}_nll"]))
+        for k in (f"{m}_bg_gran", f"{m}_bg_env"):
+            assert np.all((z[k] >= li.BG_BOUNDS[0] - 1e-9) & (z[k] <= li.BG_BOUNDS[1] + 1e-9))
+    assert not np.allclose(z["lsp_bg_nll"], z["lsp_bgk_nll"])               # the two profiles differ
+    assert z["lsp_bg_all_nu"].shape == (2, 2 * len(li.LSP_STARTS))
+    with pytest.raises(ValueError):
+        execute("lsp-injection", run="r", stage="bad", index=0, count=1, output_root=tmp_path / "run",
+                options={"mocks_file": str(path), "models": "lsp,nope", "limit": 1})

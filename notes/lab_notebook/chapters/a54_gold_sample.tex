@@ -863,6 +863,38 @@ posteriors too wide, an over-coverage a test caught): a calibration test of the 
 lies above the grid's range in $x$ ($\nu_{\max}>5.8$\,\textmu Hz) cannot be scored and are left out, counted. The raw and smoothed variants and the rule are unchanged. 300 mocks at about half an A100-minute,
 about 2.5 A100-hours, 5 at worst.
 
+\textbf{v1's results (run and read 2026-11-30;} Figure~\ref{fig:a54_coverage_v1}\textbf{).} Scored under the truths' own
+prior (\cvoMocks{} mocks; \cvoOutside{} with a truth above the grid's range left out), the share of truths inside the
+50\,\% / 90\,\% regions:
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+S/N third & Kepler, raw & Kepler, smoothed & model N, raw & model N, smoothed \\
+\midrule
+faint & \cvoFaintKeplerRawFifty{} / \cvoFaintKeplerRawNinety & \cvoFaintKeplerSmoothFifty{} / \cvoFaintKeplerSmoothNinety & \cvoFaintNRawFifty{} / \cvoFaintNRawNinety & \cvoFaintNSmoothFifty{} / \cvoFaintNSmoothNinety \\
+middle & \cvoMiddleKeplerRawFifty{} / \cvoMiddleKeplerRawNinety & \cvoMiddleKeplerSmoothFifty{} / \cvoMiddleKeplerSmoothNinety & \cvoMiddleNRawFifty{} / \cvoMiddleNRawNinety & \cvoMiddleNSmoothFifty{} / \cvoMiddleNSmoothNinety \\
+bright & \cvoBrightKeplerRawFifty{} / \cvoBrightKeplerRawNinety & \cvoBrightKeplerSmoothFifty{} / \cvoBrightKeplerSmoothNinety & \cvoBrightNRawFifty{} / \cvoBrightNRawNinety & \cvoBrightNSmoothFifty{} / \cvoBrightNSmoothNinety \\
+\bottomrule
+\end{tabular}
+\end{center}
+The prior's mismatch is gone and the coverage is still short, so v0's shortfall was not only the prior. It has a
+direction, which the plain-coverage numbers hide:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The faint stars are pulled low.} Their posterior medians sit \cvoFaintKeplerOffset\,dex (Kepler) and
+  \cvoFaintNOffset\,dex (model N) from the truth, \cvoFaintKeplerLow\,\% and \cvoFaintNLow\,\% of them more than 0.05\,dex
+  below; the likelihood alone peaks \cvoFaintPeakOffset\,dex from the truth in the median, \cvoFaintPeakLow\,\% of them
+  more than 0.1\,dex below. Under the right prior a likelihood that says nothing would leave the posterior calibrated;
+  these likelihoods say something wrong. At low S/N the template explains the light curve's low-frequency power, which
+  in a real giant is background, as an oscillation at a low $\nu_c$: the background the template under-describes
+  (Chapter~\ref{ch:a66_model_error}). Model N's draws, which carry that background, do the same.
+\item \textbf{The bright stars' likelihoods peak at the truth} (\cvoBrightPeakOffset\,dex in the median) but their
+  posteriors lean high (\cvoBrightKeplerOffset{} and \cvoBrightNOffset\,dex, \cvoBrightKeplerHigh\,\% and \cvoBrightNHigh\,\% above
+  by more than 0.05\,dex): weight on the comb's higher aliases.
+\end{itemize}
+How much washing out each needs, and why no single setting serves all three thirds, is in
+Chapter~\ref{ch:a66_model_error} (``How much to wash out'').
+
 \subsection*{The template's model error (study 97, 2026-11-30)}\label{sec:a54_discrepancy}
 How much washing out the likelihood needs, and in what form, led to measuring the template's actual mismatch with real
 giants: Chapter~\ref{ch:a66_model_error}. In short, on the Kepler giants the template places about half of the power
@@ -997,6 +1029,16 @@ and smoothed over the alias spacing (dashed). On the diagonal: calibrated; below
 $\alpha$ says. The posterior uses the interim prior, uniform in $x$, while the truths come from a narrow band of it: this
 alone produces under-coverage (text), so the figure is not yet a verdict on the likelihood.}
 \label{fig:a54_coverage}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bq02_coverage_truth_prior}
+\caption{bq02, study 93 v1's coverage under the truths' own prior (the Kepler giants' distribution, each mock's star
+left out), by S/N third, for Kepler light curves (blue) and model N (orange), raw (solid) and smoothed over 0.02\,dex
+(dashed). Still under the diagonal: the faint stars' posteriors are pulled low by background power the template reads
+as an oscillation, the bright stars' lean onto higher aliases.}
+\label{fig:a54_coverage_v1}
 \end{figure}
 
 \begin{figure}[t]

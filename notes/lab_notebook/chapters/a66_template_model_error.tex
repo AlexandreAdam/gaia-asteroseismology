@@ -259,6 +259,64 @@ in the likelihood (study 93 v2), and DR4's held-out predictive score.
   adopted, enters its per-star likelihood in R2.
 \end{itemize}
 
+\section{How much to wash out: the sweep (study 93 v1, 2026-11-30)}\label{sec:a66_sweep}
+\textbf{What we did.} Study 93 v1 stored, for 300 mocks at T1's noise (real Kepler light curves at DR4's epochs and
+model N's draws), each mock's likelihood in $x=\log\nu_c$ on a 5\,000-cell grid. Its coverage under the truths' own
+prior is in Chapter~\ref{ch:a54_gold} (``Can we trust the likelihood?''). The sweep (\code{--sweep}) recomputed it for
+every wash-out: the likelihood smoothed over a width $w$ (0 to 0.05\,dex: trust the comb's envelope, not its teeth), or
+raised to a power $\beta$ (1 to 0.15: every error widened by $1/\sqrt\beta$). The rule fixed before the data: the
+smallest setting whose 50\,\% and 90\,\% coverages are within two binomial standard errors, for the bright third and for
+all mocks.
+
+\textbf{Results} (Figure~\ref{fig:a66_sweep}; truths inside the 50\,\% / 90\,\% regions):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+setting & faint & middle & bright \\
+\midrule
+as it is ($w=0$, $\beta=1$) & \cvsSmoothZeroFaintFifty{} / \cvsSmoothZeroFaintNinety & \cvsSmoothZeroMiddleFifty{} / \cvsSmoothZeroMiddleNinety & \cvsSmoothZeroBrightFifty{} / \cvsSmoothZeroBrightNinety \\
+smoothed, $w=0.02$\,dex & \cvsSmoothTwoFaintFifty{} / \cvsSmoothTwoFaintNinety & \cvsSmoothTwoMiddleFifty{} / \cvsSmoothTwoMiddleNinety & \cvsSmoothTwoBrightFifty{} / \cvsSmoothTwoBrightNinety \\
+smoothed, $w=0.05$\,dex & \cvsSmoothFiveFaintFifty{} / \cvsSmoothFiveFaintNinety & \cvsSmoothFiveMiddleFifty{} / \cvsSmoothFiveMiddleNinety & \cvsSmoothFiveBrightFifty{} / \cvsSmoothFiveBrightNinety \\
+tempered, $\beta=0.7$ & \cvsBetaPointSevenFaintFifty{} / \cvsBetaPointSevenFaintNinety & \cvsBetaPointSevenMiddleFifty{} / \cvsBetaPointSevenMiddleNinety & \cvsBetaPointSevenBrightFifty{} / \cvsBetaPointSevenBrightNinety \\
+tempered, $\beta=0.5$ & \cvsBetaHalfFaintFifty{} / \cvsBetaHalfFaintNinety & \cvsBetaHalfMiddleFifty{} / \cvsBetaHalfMiddleNinety & \cvsBetaHalfBrightFifty{} / \cvsBetaHalfBrightNinety \\
+tempered, $\beta=0.25$ & \cvsBetaQuarterFaintFifty{} / \cvsBetaQuarterFaintNinety & \cvsBetaQuarterMiddleFifty{} / \cvsBetaQuarterMiddleNinety & \cvsBetaQuarterBrightFifty{} / \cvsBetaQuarterBrightNinety \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Smoothing does not calibrate any third} (the rule's answer: \cvsSmoothBright{} for the bright, \cvsSmoothAll{}
+  for all): the bright stars' 90\,\% coverage stays near 83\,\% at every width. The shortfall is not only the comb's teeth.
+\item \textbf{The bright stars are calibrated by a modest tempering}, $\beta=\cvsBetaBright$ (errors widened by about
+  20\,\%); the middle third is then already over-covered (\cvsBetaPointSevenMiddleNinety\,\% at 90\,\%) and needs less. Pooled,
+  the rule gives $\beta=\cvsBetaAll$, but that hides the faint third's under-coverage behind the middle's over-coverage.
+\item \textbf{No setting calibrates the faint third}: at best \cvsBetaHalfFaintFifty\,\% / \cvsBetaHalfFaintNinety\,\%. Its shortfall
+  is a bias (its posteriors pulled low, Chapter~\ref{ch:a54_gold}), and widening does not remove a bias.
+\end{itemize}
+
+\textbf{What it means.} One global knob is the wrong cure. Two problems, two responses:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The faint stars' bias is the template's missing background}, the first part of the mismatch measured
+  above: low-frequency power the template reads, at low S/N, as an oscillation at a low $\nu_c$. The cure is the model,
+  not a wash-out: the extended template's free background, whose test on light curves is study 98. If the extended
+  template removes the faint stars' bias there, the coverage test is rerun with it (study 93 v2).
+\item \textbf{The bright and middle stars need a little widening}, about 20\,\% on the bright, less on the middle: a
+  model-error term whose size grows with the star's signal ($\eta A$) does that naturally, and tempering by S/N is its
+  crude stand-in. It is measured again after the background is fixed, since part of it may be the same mismatch.
+\end{itemize}
+The population fit is protected meanwhile: the faint stars carry little of the law's information each, and the
+contamination component absorbs stars whose terms are wrong. But a bias shared by every faint star does not average
+down, so it must be removed, not absorbed.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bq03_coverage_sweep}
+\caption{bq03, study 93 v1's coverage against the wash-out, by S/N third (solid: 90\,\%; dashed: 50\,\%; dotted lines:
+calibrated). Left: the likelihood smoothed over $w$; right: raised to $\beta$. Smoothing calibrates nothing; a tempering of
+0.7 calibrates the bright stars and over-covers the middle; nothing calibrates the faint, whose posteriors are biased.}
+\label{fig:a66_sweep}
+\end{figure}
+
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term
@@ -275,8 +333,15 @@ in the likelihood (study 93 v2), and DR4's held-out predictive score.
   it vanishes at unlimited data (Section~\ref{sec:a66_extended}): the plain template's offset is the background's.
 \item \textbf{Proposed}: the extended template (its tied granulation term replaced by free granulation and envelope
   terms, $\kappa$ at the Kepler medians, the two amplitudes integrated by the likelihood) as the candidate likelihood,
-  tested on real light curves as study 93 v2 against the plain template, and, if it holds, in the training simulator and
-  the rehearsal's R2. A change to the likelihood after DR4's first look, not before: it reruns every star.
+  tested on real light curves against the plain template, and, if it holds, in the training simulator and the
+  rehearsal's R2. A change to the likelihood after DR4's first look, not before: it reruns every star. The first test is
+  study 98 (built 2026-11-30): study 78's mocks at T1's noise, real Kepler light curves at DR4's epochs, model N's
+  draws and 300 real OGLE LMC light curves, each fitted by maximum likelihood with the template and its LSP, with and
+  without the free background, the background in two profiles, Harvey's $1/(1+x^4)$ (an SHO of quality $1/\sqrt2$, as model
+  N's and the template's own terms) and Karoff's $1/(1+x^2+x^4)$ (quality $1/\sqrt3$, as in Huber et al.\ 2009, with a
+  $\nu^{-2}$ stretch and more power around the knee, where study 93 v1's faint stars are pulled low), from the same starts: whether the background earns its keep ($\Delta$BIC per mock), whether
+  $\nu_c$ moves against the truth, which profile real light curves prefer, and which amplitudes (about 70 CPU-hours). Then the coverage
+  test on the grid with the extended template (study 93 v2).
 \end{enumerate}
 
 \begin{figure}[htbp]

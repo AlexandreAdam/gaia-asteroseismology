@@ -224,6 +224,16 @@ def read_v1(path: Path | None = None, mocks: Path | None = None) -> dict:
             g = gname.capitalize()
             nums[f"cvo{g}Sd"] = f"{np.median(sd[sel]):.2f}"
             nums[f"cvo{g}AbsOffset"] = f"{np.median(np.abs(off[sel])):.2f}"
+            peak = centres[np.argmax(z["p"][sel], axis=1)] - z["x_true"][sel]    # the likelihood's own peak
+            nums[f"cvo{g}PeakOffset"] = f"{np.median(peak):+.2f}"
+            nums[f"cvo{g}PeakLow"] = f"{100 * np.mean(peak < -0.1):.0f}"
+            nums[f"cvo{g}PeakHigh"] = f"{100 * np.mean(peak > 0.1):.0f}"
+            for kind, kw in ((0, "Kepler"), (1, "N")):
+                s_k = sel & (z["kind"] == kind)
+                if s_k.any():
+                    nums[f"cvo{g}{kw}Offset"] = f"{np.median(off[s_k]):+.2f}"
+                    nums[f"cvo{g}{kw}Low"] = f"{100 * np.mean(off[s_k] < -0.05):.0f}"
+                    nums[f"cvo{g}{kw}High"] = f"{100 * np.mean(off[s_k] > 0.05):.0f}"
             for kind, colour, kw in ((0, "tab:blue", "Kepler"), (1, "tab:orange", "N")):
                 s = sel & (z["kind"] == kind)
                 if s.sum() < 5:
@@ -324,10 +334,11 @@ def sweep_v1(path: Path | None = None, mocks: Path | None = None, write: bool = 
         for group in ("bright", "all"):
             pick = smallest(axis, group)
             nums[f"cvs{word}{group.capitalize()}"] = "none" if pick is None else f"{pick[key]:g}"
+    smooth_words = {0.0: "Zero", 0.005: "Half", 0.01: "One", 0.02: "Two", 0.05: "Five"}     # in 0.01 dex
+    beta_words = {1.0: "One", 0.7: "PointSeven", 0.5: "Half", 0.35: "PointThreeFive", 0.25: "Quarter",
+                  0.15: "PointOneFive"}                                                    # LaTeX names take no digits
     for t in table:
-        tag = (f"Smooth{str(t['smooth']).replace('.', 'p')}" if t["axis"] == "smooth"
-               else f"Beta{str(t['beta']).replace('.', 'p')}")
-        tag = tag.translate(str.maketrans("0123456789p", "ZOTHFVSENIP"))     # LaTeX names take no digits
+        tag = (f"Smooth{smooth_words[t['smooth']]}" if t["axis"] == "smooth" else f"Beta{beta_words[t['beta']]}")
         for g in ("faint", "middle", "bright", "all"):
             nums[f"cvs{tag}{g.capitalize()}Fifty"] = f"{100 * t[g]['fifty']:.0f}"
             nums[f"cvs{tag}{g.capitalize()}Ninety"] = f"{100 * t[g]['ninety']:.0f}"
