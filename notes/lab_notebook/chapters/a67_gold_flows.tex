@@ -204,3 +204,161 @@ stratum: its median and share above 0.7.
 \end{itemize}
 What it decides: the proposal production runs for each kind of star on DR4, and whether to retrain (v2) before
 replacing study 62's network.
+
+\section{Results of v0 (2026-12-01)}\label{sec:a67_results}
+\textbf{What is in.} Production's network (all three flows, 128 steps) and the population-conditioned 7-D network on
+all 130 gold stars; the 7-D variant on its first 26 (still running; the gold stars are ordered by S/N cell, so these are
+the faintest, and its numbers are not comparable yet). Read with study 88's effective-sample and law-level scoring, the
+new arms added to bp01, bp07, bp09 and bp10 (A54); the 2-D networks are v1, not yet run.
+
+\paragraph{The law-level bias} (Figure~\ref{fig:a67_pareto}; the worst exponent's systematic bias in units of its
+statistical error at $10^6$ stars, measured and its two-standard-error bound; the references' own floor, one run against
+the other, \ptoFloorMeasured{} and \ptoFloorBound):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+arm (16\,384 draws unless marked) & stars & measured & bound & A100-s a star \\
+\midrule
+\textbf{learnt guidance} (the conditioned network's flow) & \ptoLearntSixteenStars & \textbf{\ptoLearntSixteenMeasured} & \textbf{\ptoLearntSixteenBound} & \pesLearntSixteenSeconds \\
+learnt guidance, 4\,096 & \ptoLearntFourStars & \ptoLearntFourMeasured & \ptoLearntFourBound & \\
+guided, 128 steps & \ptoGuidedLongSixteenStars & \ptoGuidedLongSixteenMeasured & \ptoGuidedLongSixteenBound & \pesGuidedLongSixteenSeconds \\
+mixture, 128 steps & \ptoMixSixteenStars & \ptoMixSixteenMeasured & \ptoMixSixteenBound & \pesMixSixteenSeconds \\
+exact density, 128 steps & \ptoFlowLongSixteenStars & \ptoFlowLongSixteenMeasured & \ptoFlowLongSixteenBound & \pesFlowLongSixteenSeconds \\
+\midrule
+guided, 32 steps (study 89) & \ptoSoneStars & \ptoSoneMeasured & \ptoSoneBound & \\
+exact density, 32 steps (study 89) & \ptoFlowStars & \ptoFlowMeasured & \ptoFlowBound & \\
+hybrid, 300 cells (study 96) & \ptoHybridThreeHundredStars & \ptoHybridThreeHundredMeasured & \ptoHybridThreeHundredBound & \\
+grid, 5\,000 cells (study 91; 15 stars) & \ptoGridFiveThousandStars & \ptoGridFiveThousandMeasured & \ptoGridFiveThousandBound & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{The effective sample under the population} (Figure~\ref{fig:a67_ess_width}; medians at the population's
+centre, by the posterior's width in $\log_{10}\nu_{\max}$):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+arm (16\,384 draws) & narrow & middle & wide \\
+\midrule
+\textbf{learnt guidance} & \textbf{\pswLearntSixteenNarrow} & \textbf{\pswLearntSixteenMiddle} & \textbf{\pswLearntSixteenWide} \\
+learnt guidance, 4\,096 & \pswLearntFourNarrow & \pswLearntFourMiddle & \pswLearntFourWide \\
+mixture, 128 steps & \pswMixSixteenNarrow & \pswMixSixteenMiddle & \pswMixSixteenWide \\
+guided, 128 steps & \pswGuidedLongSixteenNarrow & \pswGuidedLongSixteenMiddle & \pswGuidedLongSixteenWide \\
+exact density, 128 steps & \pswFlowLongSixteenNarrow & \pswFlowLongSixteenMiddle & \pswFlowLongSixteenWide \\
+exact density, 32 steps (study 89) & \pswFlowSixteenNarrow & \pswFlowSixteenMiddle & \pswFlowSixteenWide \\
+guided, 32 steps (study 89) & \pswGuidedSixteenNarrow & \pswGuidedSixteenMiddle & \pswGuidedSixteenWide \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The learnt guidance is the best network method by both measures.} Its law-level bias,
+  \ptoLearntSixteenMeasured{} (bound \ptoLearntSixteenBound), is below the references' own floor: the gold sample cannot
+  tell it from the truth, as only the grid did before (on 15 stars, at 60 times the cost). Its effective sample is the
+  largest of every network method in every width stratum, about 3 times production's best (the mixture) on the narrow
+  and middle posteriors and 2 times on the wide, and \pesLearntSixteenOver\,\% of stars keep more than 100 effective draws; at
+  \pesLearntSixteenSeconds~A100-seconds a star, a fifth of the guided flow's cost (its draws need no guidance term, so no
+  Jacobian in the flow). The guidance learnt in training does what the guidance applied at inference was meant to.
+\item \textbf{Four stars fail outright} (\ptoLearntSixteenStars{} of 130 scored): every term non-finite, no effective
+  draw. Three have their true $\nu_c$ outside the inference box ($\log_{10}$ 0.16, $-3.28$, $-3.60$ d$^{-1}$, against a box
+  of $-3.0$ to $-0.3$), so the population centred on the truth lies outside it and every draw aimed at it carries no
+  weight; the fourth sits near the box's edge in another coordinate. The guided flow fails on the same four; the
+  unguided flow, the mixture and the kernels, which keep draws outside the population, do not. A box-edge effect, not
+  the network's, but in production the learnt guidance needs a defensive component (a share of unguided draws, as the
+  mixture has) so that such stars come back finite and are flagged, not lost.
+\item \textbf{128 steps help the guided flow's bias}, \ptoSoneMeasured{} to \ptoGuidedLongSixteenMeasured, and not the
+  unguided flow's (\ptoFlowMeasured{} at 32 steps, \ptoFlowLongSixteenMeasured{} at 128: within the scatter of two runs
+  of the same method, A54).
+\item \textbf{The mixture behaves as designed}: in every stratum at least about half the better flow's effective sample,
+  twice either flow's on the middle stars (\pswMixSixteenMiddle{} against \pswFlowLongSixteenMiddle{} and
+  \pswGuidedLongSixteenMiddle), its bias between the two flows'. It is the safe applied method; the learnt guidance
+  beats it everywhere.
+\item \textbf{The kernels on the learnt guidance's draws are a trap}: effective samples of hundreds, but a law-level bias about
+  seven times the flow's. Kernels on draws concentrated at one population cover the shifted ones poorly; the
+  flow, with its exact density, does not have that problem.
+\end{itemize}
+
+\paragraph{What it decides} (proposed, 2026-12-01). The population-conditioned 7-D network, its own flow with its exact
+density, becomes the candidate route for DR4's per-star stage, with a defensive share of unguided draws (to be built and
+checked on the four failing stars) and the fallback ladder for stars whose effective sample stays low. Before it replaces
+study 62's network: the complete v0 (the 7-D variant), v1 (the 2-D networks, conditioned and not), and the rehearsal's
+law with it. The variant was trained with the focused noise sampling, which its validation found under-trained at high
+noise (A54): v2's uniform sampling may do better still. As everywhere on the gold sample, this is under a correct model.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp01_route_pareto_no_lsp}
+\caption{bp01 with study 99's arms: every route's law-level error against its cost for $10^6$ stars (left the random
+part, right the systematic part), the network conditioned on the population (olive) below the references' own floor at
+16\,384 draws.}
+\label{fig:a67_pareto}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp09_ess_pareto_width}
+\caption{bp09 with study 99's arms: effective draws at the population's centre against A100-seconds a star, by the
+posterior's width; the learnt guidance (olive hexagons) leads in every stratum.}
+\label{fig:a67_ess_width}
+\end{figure}
+
+\section{Next: a normalizing-flow head (planned 2026-12-01, after DR4's first look)}\label{sec:a67_nsf}
+\paragraph{The question.} The learnt guidance won by its target, the star's posterior under the population, narrow and
+cut of most aliases, more than by the score model that represents it. A conditional normalizing flow trained on the same
+target gives what the score model pays for: the exact density $\log q$ at any point in one pass (no ODE, no
+discretization error, no reverse solve for a mixture), draws in one pass instead of 128 steps. It would be some ten
+times cheaper a star and make defensive mixtures free. The risk is where the score model is strong: a bright star's
+comb of narrow alias peaks inside the window, which coupling and autoregressive flows represent poorly (their
+continuous maps leak mass between modes and blur each). For importance sampling leaked mass costs efficiency, not
+correctness; a missed peak would cost both. Expected: as good or better per A100-second on the middle and wide
+posteriors, worse on the narrow ones; possibly a split, the flow for most stars and the score model or the hybrid for
+the narrowest.
+
+\paragraph{The head.} A conditional neural spline flow (Durkan et al.\ 2019) on the seven standardized coordinates
+$\varphi$, conditioned on the encoder's output $z$ (the summary, the periodogram's peaks, the population when
+conditioned), so that the encoder, its inputs and the stream are those of study 95 unchanged:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item 8 coupling layers, each transforming half the coordinates (alternating, with fixed permutations between) by
+  monotone rational-quadratic splines of 8 bins on $[-5,5]$, linear tails outside (the training prior is of order one in
+  $\varphi$, Section~\ref{sec:a67_training}); each spline's widths, heights and slopes from an MLP of the untouched half and
+  $z$ (width 512, two hidden layers, as the score head's width);
+\item a standard normal base; the log density the base's plus the layers' log-Jacobians, exact; sampling the inverse
+  pass (splines invert in closed form).
+\end{itemize}
+Written in the package (\code{amortized/spline\_flow.py}, Equinox, no new dependency on the cluster), beside the score
+head: a \code{FlowHead} with \code{sample(z, key, n)} $\to(\varphi,\log q)$ and \code{log\_prob(z, phi)}, and the
+\code{PosteriorModel}'s loss, sampling and density dispatching on the head's kind; exported with its own
+\code{model\_architecture} (\code{posterior\_flow\_head}).
+
+\paragraph{Training.} Maximum likelihood, $-\log q(\varphi\mid z)$ on the stream's draws (the forward KL: mass-covering,
+what an importance-sampling proposal needs), the encoder trained with it; study 95's settings otherwise (the v2 stream,
+the periodogram's peaks from the loader, 24 workers, $5\times10^5$ steps, batch 256, the EMA and snapshots); no noise
+schedule. Two variants: \code{flow-pop-seven-d} (conditioned on the population, the candidate) and \code{flow-seven-d}
+(not, the control). About 6 A100-hours each if the loaders keep up (the flow's step is cheaper than the score's: one
+pass, no noise draws per star).
+
+\paragraph{In production's route.} \code{production-is} reads a flow head's draws and exact densities directly (no
+steps), so its arms are \code{flow<K>} (the conditioned flow) and the defensive mixture with production's kernels,
+\[
+q=\tfrac{9}{10}\,q_{\rm flow}+\tfrac1{10}\,q_{\rm kernels},
+\]
+both densities exact at every draw at no extra cost: the share that keeps the box-edge stars finite (the four stars of
+Section~\ref{sec:a67_results}). The control, not conditioned, is read unguided only: Tweedie's projection needs a
+score, which a flow head does not have.
+
+\paragraph{Tests} (before any training on the cluster): each spline invertible to $10^{-6}$ and its log-Jacobian equal to
+the numerical one; the flow's density integrating to one on a 2-D toy; a tiny flow trained on a conditional toy
+(a mixture whose modes move with the condition) recovering it; the export round trip; the 2-D and 7-D shapes; a tiny
+head through \code{production-is} giving finite terms on every density.
+
+\paragraph{The gold run and the reading.} As study 99's: the two flow heads' arms on the 130 gold stars at 4\,096 and
+16\,384 draws, read against the learnt guidance by the law-level bias and the effective sample and $\hat k$ under the
+population, by posterior width. The flow head is preferred if it is within the references' floor at the population's
+scale and keeps at least the learnt guidance's effective sample per A100-second in every stratum; a split if it loses
+only on the narrow stratum. About 1--2 A100-hours for the 260 tasks.
+
+\paragraph{Cost and order.} About half a day of code and tests, two trainings (about 12 A100-hours, at once), one gold
+run (about 2). Not on DR4's critical path: after the first look, while the per-star stage runs with the learnt
+guidance if it is adopted.

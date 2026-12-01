@@ -33,7 +33,7 @@ stars.
 
   bp01  the Pareto plot (as bb01): the worst exponent's random part and systematic bound against the A100-hours for 10⁶
         stars, T1-weighted over the cells; every route a curve along its knob (``CURVES``: NPE-IS, unguided, and S1,
-        Tweedie-guided (A53), along K, one curve each per checkpoint, paler for earlier ones: guiding against not, and
+        Tweedie-guided (A53), along K, the final head's curve (earlier checkpoints are in bp06): guiding against not, and
         the head along its training; the grid along its cell cap; production nested sampling along n_live; the
         unguided flow, T and the control as points), the reference's own cost a vertical line (its runs' measured
         A100-seconds, ``reference_cost``: T1-weighted here, per cell in bp02). One figure per kind of star (no LSP; LSP,
@@ -206,6 +206,12 @@ CURVES = (                                       # studies 90 (checkpoints), 91 
     ("hybrid", "tab:green", [(f"{c} cells", "gold-hybrid-v0/arms", f"hybrid{c}") for c in (300, 3000)]),   # study 96
     ("grid", "k", [(f"{n} cells", f"route-curves-v0/grid-{n}", "lsp") for n in (1000, 2000, 5000, 20000)]),
     ("nested sampling", "tab:orange", [(f"{n} live", f"route-curves-v0/ns-{n}", "ns") for n in (100, 250, 500)]),
+    # study 99: production's flows at 128 steps, their mixture, and the population-conditioned network's flow
+    ("guided, 128 steps", "navy", [(f"{k}", "gold-flows-v0/production", f"tmpd{k}") for k in (4096, 16384)]),
+    ("exact density, 128 steps", "tab:cyan", [(f"{k}", "gold-flows-v0/production", f"flow{k}") for k in (4096, 16384)]),
+    ("mixture, 128 steps", "tab:pink", [(f"{k}", "gold-flows-v0/production", f"mix{k}") for k in (4096, 16384)]),
+    ("learnt guidance", "tab:olive", [(f"{k}", "gold-flows-v0/pop-seven-d", f"flow{k}") for k in (4096, 16384)]),
+    ("7-D variant, exact density", "tab:brown", [(f"{k}", "gold-flows-v0/seven-d", f"flow{k}") for k in (4096, 16384)]),
 )
 FLOW, TEMPER = "NPE's own density, unguided", "T (tempering from S1)"
 POINTS = ((FLOW, "tab:cyan", "production-arms-v0/production", "flow16384"),
@@ -214,12 +220,17 @@ POINTS = ((FLOW, "tab:cyan", "production-arms-v0/production", "flow16384"),
 
 
 LABEL_SIDE = {"NPE-IS": "above", "S1": "below", "hybrid": "above", "grid": "below",
-              "nested sampling": "above"}                                                           # one side per method
+              "nested sampling": "above", "guided, 128 steps": "below", "exact density, 128 steps": "above",
+              "mixture, 128 steps": "above", "learnt guidance": "below", "7-D variant, exact density": "above"}                                                           # one side per method
 DISPLAY = {"NPE-IS": "Network draws as kernels + IS (by draws)", "S1": "Network guided to the population + IS (by draws)",
            "hybrid": "Network-placed grid + kernels + IS (by cells)",
            "grid": "Adaptive grid (by cells)", "nested sampling": "Nested sampling, one run (by live points)",
            FLOW: "Network draws with their exact density + IS", TEMPER: "Tempered SMC from the guided draws",
-           "control (no LSP head)": "Control: network without the LSP, kernels + IS"}
+           "control (no LSP head)": "Control: network without the LSP, kernels + IS",
+           "guided, 128 steps": "Guided + IS, 128 steps (study 99)", "exact density, 128 steps":
+           "Exact density + IS, 128 steps (study 99)", "mixture, 128 steps": "Their mixture + IS (study 99)",
+           "learnt guidance": "Network conditioned on the population + IS (study 99)",
+           "7-D variant, exact density": "Study 95's 7-D network, exact density + IS (study 99)"}
 
 
 def _s70():
@@ -385,6 +396,8 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 a.text(0.5, 0.5, "FAKE DATA", transform=a.transAxes, ha="center", va="center", fontsize=40,
                        color="0.85", rotation=20, zorder=0)
             for name, knobs in res["curves"].items():
+                if family(name) is not None and name not in final:      # the final head only (2026-12-01)
+                    continue
                 xs = [k[1]["all"]["hours_1e6"] for k in knobs]
                 yc = [clip(k[1]["all"][key]) for k in knobs]
                 ys = [y for y, _ in yc]
@@ -412,9 +425,7 @@ def figures(res: dict, weights, tag: str = "", draft: bool = False):
                 ax.set_major_formatter(plain)
                 ax.set_minor_formatter(NullFormatter())
         axes[0].set_ylabel("Error in the law's worst exponent\n" + r"[statistical errors at $10^6$ stars]")
-        axes[0].text(0.03, 0.97, "paler: earlier checkpoints", transform=axes[0].transAxes, fontsize=12,
-                     va="top")
-        fig.legend(loc="upper center", ncol=2, frameon=False, fontsize=13, bbox_to_anchor=(0.5, 1.2))
+        fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=12, bbox_to_anchor=(0.5, 1.26))
         fig.tight_layout()
         fig.savefig(support.FIGURES / f"bp01_route_pareto{suffix}.pdf", bbox_inches="tight")
         plt.close(fig)
@@ -690,6 +701,13 @@ def pareto_numbers(runs: Path, refs: dict, raw: dict, weights, f_bar) -> dict:
     words = {"100": "OneHundred", "250": "TwoHundredFifty", "300": "ThreeHundred", "500": "FiveHundred",
              "1000": "OneThousand", "2000": "TwoThousand", "3000": "ThreeThousand", "5000": "FiveThousand",
              "20000": "TwentyThousand"}                                                  # LaTeX names take no digits
+    for curve, tag in (("guided, 128 steps", "GuidedLong"), ("exact density, 128 steps", "FlowLong"),     # study 99
+                       ("mixture, 128 steps", "Mix"), ("learnt guidance", "Learnt"),
+                       ("7-D variant, exact density", "VariantFlow")):
+        for k, kw in (("4096", "Four"), ("16384", "Sixteen")):
+            got = knob(curve, k)
+            if got is not None:
+                rows[f"{tag}{kw}"] = ((None, got[1]), True)
     for label, st, _ in raw["curves"].get("hybrid", []):                    # study 96: importance-weighted, random
         rows[f"Hybrid{words[label.split()[0]]}"] = ((None, st), True)
     if raw.get("kernels_96"):                                               # its kernels, on the same 130 stars
@@ -892,6 +910,14 @@ ESS_ARMS = (   # (label, run/stage, arm, colour, marker): every method on the sa
     ("kernels + IS, 16k (study 96)", "gold-hybrid-v0/arms", "is16384", "tab:purple", "v"),
     ("hybrid, 300 cells", "gold-hybrid-v0/arms", "hybrid300", "tab:green", "P"),
     ("hybrid, 3000 cells", "gold-hybrid-v0/arms", "hybrid3000", "tab:green", "P"),
+    ("exact density, 128 steps, 16k", "gold-flows-v0/production", "flow16384", "tab:cyan", "X"),     # study 99
+    ("guided, 128 steps, 16k", "gold-flows-v0/production", "tmpd16384", "navy", "X"),
+    ("mixture, 128 steps, 4k", "gold-flows-v0/production", "mix4096", "tab:pink", "X"),
+    ("mixture, 128 steps, 16k", "gold-flows-v0/production", "mix16384", "tab:pink", "X"),
+    ("learnt guidance, 4k", "gold-flows-v0/pop-seven-d", "flow4096", "tab:olive", "h"),
+    ("learnt guidance, 16k", "gold-flows-v0/pop-seven-d", "flow16384", "tab:olive", "h"),
+    ("7-D variant, exact density, 16k", "gold-flows-v0/seven-d", "flow16384", "tab:brown", "X"),
+    ("7-D variant, guided, 16k", "gold-flows-v0/seven-d", "tmpd16384", "tab:brown", "D"),
 )
 FAMILIES = {"kernels": "Network draws as kernels + IS", "exact": "Network draws with their exact density + IS",
             "guided": "Network guided to the population + IS",
@@ -1041,7 +1067,11 @@ def ess_pareto(runs: Path | None = None, write: bool = True) -> dict:
                                    ("guided", "tab:blue", "D"),
                                    ("hybrid", "tab:green", "P"), ("nested", "tab:orange", "*"))]
         handles.append(plt.Line2D([], [], color="k", marker="s", mfc="none", ls="", ms=10, label=FAMILIES["grid"]))
-        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.12), ncol=3, frameon=False)
+        handles += [plt.Line2D([], [], color=c, marker=m, ls="", ms=10, label=f"study 99, {lab}")
+                    for lab, c, m in (("128 steps: exact density", "tab:cyan", "X"), ("128 steps: guided", "navy", "X"),
+                    ("128 steps: mixture", "tab:pink", "X"), ("learnt guidance", "tab:olive", "h"),
+                    ("7-D variant", "tab:brown", "X"))]
+        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.2), ncol=3, frameon=False)
         axes[1].text(0.02, 0.02, "medians over 130 stars (grid: 15), bars the quartiles; * study 96's run",
                      transform=axes[1].transAxes, fontsize=11, color="0.4")
         fig.tight_layout()
@@ -1055,7 +1085,11 @@ def ess_pareto(runs: Path | None = None, write: bool = True) -> dict:
              "kernels + IS, 16k (study 96)": "KernelsNinetySix", "hybrid, 300 cells": "HybridThreeHundred",
              "hybrid, 3000 cells": "HybridThreeThousand", "nested sampling": "Nested",
              "grid, 1000 cells": "GridOne", "grid, 2000 cells": "GridTwo", "grid, 5000 cells": "GridFive",
-             "grid, 20000 cells": "GridTwenty"}
+             "grid, 20000 cells": "GridTwenty",
+             "exact density, 128 steps, 16k": "FlowLongSixteen", "guided, 128 steps, 16k": "GuidedLongSixteen",
+             "mixture, 128 steps, 4k": "MixFour", "mixture, 128 steps, 16k": "MixSixteen",
+             "learnt guidance, 4k": "LearntFour", "learnt guidance, 16k": "LearntSixteen",
+             "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",}
     for r in rows:
         w = words[r["label"]]
         nums.update({f"pes{w}Centre": f"{r['centre'][1]:.0f}", f"pes{w}Median": f"{r['median'][1]:.0f}",
@@ -1165,7 +1199,11 @@ STRATA_WORDS = {"kernels + IS, 1k": "KernelsOne", "kernels + IS, 4k": "KernelsFo
                 "exact density + IS, 4k": "FlowFour", "exact density + IS, 16k": "FlowSixteen",
                 "guided + IS, 4k": "GuidedFour", "guided + IS, 16k": "GuidedSixteen",
                 "hybrid, 300 cells": "HybridThreeHundred", "hybrid, 3000 cells": "HybridThreeThousand",
-                "nested sampling": "Nested"}
+                "nested sampling": "Nested",
+                "exact density, 128 steps, 16k": "FlowLongSixteen", "guided, 128 steps, 16k": "GuidedLongSixteen",
+                "mixture, 128 steps, 4k": "MixFour", "mixture, 128 steps, 16k": "MixSixteen",
+                "learnt guidance, 4k": "LearntFour", "learnt guidance, 16k": "LearntSixteen",
+                "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",}
 
 
 def ess_strata(runs: Path | None = None, write: bool = True) -> dict:
@@ -1218,7 +1256,11 @@ def ess_strata(runs: Path | None = None, write: bool = True) -> dict:
                        for lab, c, m in (("kernels", "tab:purple", "o"), ("exact density", "tab:cyan", "s"),
                                          ("guided", "tab:blue", "D"),
                                          ("hybrid", "tab:green", "P"), ("nested sampling", "tab:orange", "*"))]
-            fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.1), ncol=6, frameon=False)
+            handles += [plt.Line2D([], [], color=c, marker=m, ls="", ms=11, label=lab)
+                        for lab, c, m in (("128 steps: exact density", "tab:cyan", "X"), ("128 steps: guided", "navy", "X"),
+                    ("128 steps: mixture", "tab:pink", "X"), ("learnt guidance", "tab:olive", "h"),
+                    ("7-D variant", "tab:brown", "X"))]
+            fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.16), ncol=5, frameon=False)
             fig.tight_layout()
             if write:
                 fig.savefig(support.FIGURES / name, bbox_inches="tight")

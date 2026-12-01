@@ -64,7 +64,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
                    max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
                    reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False,
-                   indices: str = ""):
+                   indices: str = "", first_run: int = 0):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
@@ -75,7 +75,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     ``reuse_counts``, ``reuse_epoch_strata``: the earlier run's selection), the star is found there by its identity in
     the pool, whatever its index, and its finished file or its finished runs are copied (module docstring); several
     runs comma-separated, their ``reuse_strata``, ``reuse_counts`` and ``reuse_epoch_strata`` separated by "/", searched
-    in order. ``lsp``:
+    in order. ``first_run``: the runs' seeds start at this run number, so that more runs of a star already referenced
+    are independent of its earlier ones (run r of star i is seeded by 1000 i + first_run + r). ``lsp``:
     the one model's stars and reference (study 70 v3): the star from the pool drawn with an LSP
     (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
     per-star stage's interim prior (``nested_runs(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
@@ -116,6 +117,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     settings = {"n_live": n_live, "delete": delete, "inner_steps": inner_steps, "alpha": alpha}
     same = {"seed": seed, "n_draw": n_draw, "strata": strata, "stratum_counts": stratum_counts, "settings": settings,
             "offsets": [[a, b] for a, b, _ in dens], "refits": refits, "x_range": list(xr)}
+    if first_run:
+        same["first_run"] = first_run
     if epochs is not None:
         same["epoch_strata"] = epoch_strata
     if lsp:
@@ -161,8 +164,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                 continue
         missing.append(r)
     results = nested_runs(ev, box, [lp for *_, lp in dens], centres, np.array([WIDTH_X, WIDTH_D]),
-                          [jax.random.PRNGKey(1000 * ctx.index + r) for r in missing],
-                          [np.random.default_rng(1000 * ctx.index + r) for r in missing],
+                          [jax.random.PRNGKey(1000 * ctx.index + first_run + r) for r in missing],
+                          [np.random.default_rng(1000 * ctx.index + first_run + r) for r in missing],
                           n_live=n_live, delete=delete, inner_steps=inner_steps, alpha=alpha,
                           max_iterations=max_iterations, lsp_box=lsp_box) if missing else []
     for r, res in zip(missing, results, strict=True):     # the missing runs stepped together: one batch, one compile

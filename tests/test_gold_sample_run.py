@@ -319,3 +319,26 @@ def test_a_reference_task_computes_the_star_its_indices_name(tmp_path, monkeypat
     row = gold_reference(ctx, **{**GOLD_TINY, "stratum_counts": "2,2,2,2,2"}, indices="0,3")
     assert row["star"] == 3 and (ctx.output_dir / "star_003.npz").exists()
     assert not (ctx.output_dir / "star_001.npz").exists()
+
+
+def test_more_runs_of_a_referenced_star_take_new_seeds(tmp_path, monkeypatch):
+    """``first_run`` (study 100: more nested-sampling runs of the gold stars): run r of star i is seeded 1000 i +
+    first_run + r, so runs added later are independent of the references' own, and are not mistaken for them."""
+    import jax
+
+    from gaia_asteroseismology.amortized import nested_reference
+    from gaia_asteroseismology.tasks.gold_reference import gold_reference
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    seen = []
+
+    def record(ev, box, densities, centres, widths, keys, rngs, **kw):
+        seen.append([np.asarray(jax.random.key_data(k)).tolist() if hasattr(jax.random, "key_data") else
+                     np.asarray(k).tolist() for k in keys])
+        return _fake_nested([])(ev, box, densities, centres, widths, keys, rngs, **kw)
+    monkeypatch.setattr(nested_reference, "nested_runs", record)
+    gold_reference(TaskContext("g", "reference", 0, 1, tmp_path / "a"), **GOLD_TINY, runs=2)
+    gold_reference(TaskContext("g", "more", 0, 1, tmp_path / "b"), **GOLD_TINY, runs=2, first_run=2)
+    first, more = seen
+    assert not any(k in first for k in more)                       # new seeds
+    with np.load(tmp_path / "b" / "more" / "star_000.npz") as z:
+        assert json.loads(str(z["meta"]))["runs"] and z["terms_runs"].shape[0] == 2

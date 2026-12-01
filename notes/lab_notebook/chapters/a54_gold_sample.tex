@@ -629,6 +629,24 @@ refined until two caps agree) as the reference where it converges, nested sampli
 (the multimodal, rich stars), and score the grid's lean separately, against simulated stars whose term is known exactly
 (the rehearsal).
 
+\paragraph{The reference's floor (study 100, planned 2026-12-01).} The references' floor, \ptoFloorMeasured{} (bound
+\ptoFloorBound), is some 35 (100) times the science's budget, 9 for $c$ and 13 for $b$ in these units (green in bp01). It is
+linear in each star's reference error, which is 0.06\,nat at the population's centre and the same in the term's shape
+across the 27 densities (a constant per star would cancel; it does not help). So a reference that resolves the science's
+level must be good to about 0.001--0.002\,nat a star. Nested sampling cannot be: its error falls as one over the square
+root of its cost, so the factor costs 1\,000--10\,000 times more. Dynesty, suggested as less finicky than blackjax, is the
+same class of method, its precision set by the live points, and costs about the same on a GPU (our likelihood is built for
+batches: one point at a time it takes about a second on a CPU); it could check blackjax's implementation, not push the
+floor down. The grid can: it is deterministic and converges, and on study 91's 15 stars its 5\,000- and 20\,000-cell
+versions scored against each other already give \rflCapFiveMeasured{} (bound \rflCapFiveBound), against
+\rflNsOneMeasured{} (\rflNsOneBound) for one nested-sampling run against another on the same stars. Study 100 refines the
+grid in each of its approximations on those 15 stars, the cap (80\,000 cells), the quadrature within the cells (17\,$\times$\,13
+nodes in $\log Q$ and $s$ instead of 9\,$\times$\,7) and the outliers' refits (two instead of one), each scored against the
+20\,000-cell grid, and adds four nested-sampling runs a star, six in all: how its floor falls with runs, and a six-run
+reference to check the grid against (about 120 A100-hours). If each refinement moves the terms by less than the
+science's budget, the refined grid becomes the gold sample's reference, run on all 130 stars (about 200 A100-hours); if
+not, the gold sample cannot certify a method at the science's level and the rehearsal, whose law is known, is the judge.
+
 \paragraph{What budget the project needs (decided 2026-11-30, your call).} The budget used so far, a systematic error
 below a tenth of the statistical error from $10^6$ stars ($V<0.1$, Chapter~\ref{ch:a44_budget}, chosen 2026-11-23), asks
 each exponent to move by less than $\ptoSigmaMillionBOne\times0.1$ in $b_1$. That is a statement about a future sample of
