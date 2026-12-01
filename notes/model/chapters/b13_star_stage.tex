@@ -4,8 +4,10 @@ The per-star stage turns each star's light curve into the likelihood the populat
 (Chapter~\ref{ch:b6_population}): the model of Chapters~\ref{ch:b1_data}--\ref{ch:b4_likelihood}, the template plus an
 LSP in every star, with its nuisances integrated, stored so that any population model can be applied to it afterwards.
 It runs once on DR4, at the scale of T1's list, so what it stores decides what can be done without running it again.
-Two methods compute it: NPE-IS, the production route, with a ladder of fallbacks for the stars it serves badly, and the
-adaptive grid, kept as a check. Both store a form the population fit integrates exactly or without bias
+Two methods compute it: NPE-IS, seconds a star, with a ladder of fallbacks for the stars it serves badly, and the
+adaptive grid, deterministic, minutes a star, for the informative stars and as the check on NPE-IS. Which stars take
+which is set by the scoring of every method on the gold sample and by the rehearsal (lab notebook,
+Section~\ref{A-sec:a54_routes}). Both store a form the population fit integrates exactly or without bias
 (Section~\ref{sec:b6_term}).
 
 \section{What a task does}\label{sec:b13_task}
@@ -76,10 +78,13 @@ stars the merged file F leaves, and \code{star-merge -{}-over-stage} lays the ru
 Every rung weights against the exact likelihood and stores the same forms, so its stars stay reusable for any population
 model. A star still flagged after the last rung is left out of the population fit, and counted.
 
-\section{The adaptive grid, the check}\label{sec:b13_grid}
+\section{The adaptive grid}\label{sec:b13_grid}
 \code{star-stage -{}-method grid}. The grid integrates the same likelihood deterministically over $(x,u)$, the nuisances
-integrated inside each cell. Its error leans the same way on every star, which adds up over a survey, so it is not the
-production route; it is the independent check on NPE-IS and the stage's pilot.
+integrated inside each cell, at 5--50 A100-minutes a star against NPE-IS's ten seconds. Its error has no random part,
+and per star it is the most precise of the methods; what part of it leans the same way on every star, and so adds up
+over a survey, is measured on simulated stars of known term. It serves the informative stars, whose likelihood is
+narrower than the network's proposal, as a route of its own or as a rung of the ladder, and it checks NPE-IS on the
+stage's pilot.
 
 \paragraph{One cell} (\code{grid\_evaluator.CellEvaluator}). At a cell's centre, with $\Delta\nu=\nu_c/n$ and
 $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)$,

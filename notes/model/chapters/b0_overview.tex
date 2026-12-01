@@ -108,7 +108,7 @@ population fit on all of them. \textbf{T1's route} (Part~III): the per-star stag
 NPE-IS on every star, a network trained once on draws from the model (Part~II) proposing each star's parameters and
 the exact likelihood (Chapter~\ref{ch:b4_likelihood}) weighting the proposals, so that the stored draws are unbiased
 whatever the network's error; a ladder of fallbacks retries the stars whose weights are not trusted, and an adaptive
-grid of the likelihood checks it. The population fit (Chapter~\ref{ch:b6_population}) then reads the stored draws or
+grid of the likelihood, deterministic and slower, serves the informative stars and checks NPE-IS. The population fit (Chapter~\ref{ch:b6_population}) then reads the stored draws or
 cells with each star's luminosity, temperature and metallicity (Chapter~\ref{ch:b14_parameters}). \textbf{The amortized
 pipeline at the catalogue's scale} (Part~II, Chapters~\ref{ch:b8_amortized}--\ref{ch:b12_catalogue}) is designed for
 $10^8$ stars: the network's posteriors used as they are where accurate, the exact likelihood only where they are not
