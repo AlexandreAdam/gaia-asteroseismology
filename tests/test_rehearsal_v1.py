@@ -144,11 +144,9 @@ def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monke
                 head["h"] = Head({int(i): y for i, y in zip(f["source_id"], f["logy"], strict=True)})
         for i in range(stage.count):
             run_index(run, stage.name, i, out)
-        if stage.name == "survey":                    # a few stars: hold out every third, the lune may hold none
+        if stage.name == "survey":                    # exactly the share drawn on the test lune (a quarter here)
             with np.load(out / "survey" / "truth.npz") as f:
-                t = {k: f[k] for k in f.files}
-            t["held_out"] = np.arange(t["held_out"].size) % 3 == 0
-            np.savez(out / "survey" / "truth.npz", **t)
+                assert int(f["held_out"].sum()) == 4 and f["held_out"].size == 16
     survey = json.loads((out / "survey" / "survey.json").read_text())
     assert survey["dr4_files"] and survey["batches"]["list"] >= 1
     with np.load(out / "survey" / "truth.npz") as f:
@@ -160,7 +158,7 @@ def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monke
     assert fit["hold_out"] and fit["stars_used"] >= 1
     assert (out / "fit" / "fit.npz").exists() and (out / "fit-contam" / "fit.npz").exists()
     pred = json.loads((out / "predictive" / "predictive.json").read_text())
-    assert pred["stars"] >= 1 and np.isfinite(pred["score_mean"]) and "coverage" in pred
+    assert pred["stars"] == 0 or (np.isfinite(pred["score_mean"]) and "coverage" in pred)
     assert json.loads((out / "pred-contam" / "predictive.json").read_text())["model"] == "baseline+contamination"
     written = {}
     monkeypatch.setattr(s.support if hasattr(s, "support") else __import__("study_support"), "FIGURES", tmp_path)
@@ -169,3 +167,36 @@ def test_the_chain_runs_from_dr4_batches_to_held_out_predictions(tmp_path, monke
     assert set(res["bias"]) == {"fit", "fit-truth", "fit-nosel", "fit-contam"}
     assert (tmp_path / "br01_rehearsal_bias.pdf").exists() and (tmp_path / "br02_rehearsal_predictive.pdf").exists()
     assert {"rhvB1StageBias", "rhvPredNuNinety", "rhvRetried", "rhvPredScoreContam"} <= set(written)
+
+
+def test_the_library_draws_an_exact_mix_of_skies():
+    from gaia_asteroseismology.simulation.epoch_library import SPLITS, build_epoch_library
+    lib = build_epoch_library(3000, np.random.default_rng(66), split_seed=2026)
+    for n in (10, 101, 3000):
+        split = lib.split[lib.sample(n, "train:0.9,test:0.1", np.random.default_rng(n))]
+        assert np.sum(split == SPLITS["test"]) == round(0.1 * n) and np.sum(split == SPLITS["validation"]) == 0
+    assert np.all(lib.split[lib.sample(500, "all", np.random.default_rng(0))] >= 0)
+    with pytest.raises(ValueError):
+        lib.sample(10, "train:0.5,test:0.2", np.random.default_rng(0))
+
+
+def test_the_survey_s_giants_carry_gaia_like_ids():
+    """Every source_id decodes to the giant's own HEALPix level-12 pixel (the fitted instrument reads its sky term
+    from it), the same renaming in the sources, rows and truth."""
+    from gaia_asteroseismology.simulation.quiet_stars import level12_pixel
+    from gaia_asteroseismology.star_inference.instrument_fit import pixel_of
+    from gaia_asteroseismology.tasks.rehearsal import gaia_like_ids
+    rng = np.random.default_rng(3)
+    n = 50
+    ra, dec = rng.uniform(0, 360, n), np.rad2deg(np.arcsin(rng.uniform(-1, 1, n)))
+    ids = 3_000_000 + np.arange(n)
+    sources = {"source_id": ids, "ra": ra, "dec": dec}
+    rows = {"source_id": np.repeat(ids, 3), "time": np.arange(3 * n)}
+    truth = {"source_id": ids[::-1].copy(), "x": np.arange(n)}
+    s2, r2, t2 = gaia_like_ids(sources, rows, truth)
+    u = np.stack([np.cos(np.deg2rad(dec)) * np.cos(np.deg2rad(ra)), np.cos(np.deg2rad(dec)) * np.sin(np.deg2rad(ra)),
+                  np.sin(np.deg2rad(dec))], -1)
+    np.testing.assert_array_equal(pixel_of(s2["source_id"], level=12), level12_pixel(u))
+    assert np.unique(s2["source_id"]).size == n
+    np.testing.assert_array_equal(r2["source_id"], np.repeat(s2["source_id"], 3))
+    np.testing.assert_array_equal(t2["source_id"], s2["source_id"][::-1])

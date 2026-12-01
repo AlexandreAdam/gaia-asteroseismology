@@ -23,7 +23,9 @@ lab notebook A49; PLAN T1.14f).
   (``batch_<k>.zip``, ``--per-file`` stars each, study 82's layout), ``sources.npz`` and ``quiet_sources.npz``
   (gaia_source's columns), ``scan_law.npz`` (DR4's commanded scan law), ``thermometer.npz`` (the measured (ℓ̂, τ̂,
   φ̂) and covariances in the thermometer's format, its stand-in) and ``truth.npz`` with each star's spectrum kind,
-  its LSP's origin, its planted jitter and ``held_out``, the stars on the network's test lune (``sky_split_of``).
+  its LSP's origin, its planted jitter and ``held_out``, the stars on the network's test lune (``sky_split_of``):
+  exactly ``--held-out-share`` of the stars are drawn there (0.1), the rest on the training sky (the library's mix
+  ``"train:0.9,test:0.1"``; the simulator's default, the training sky alone, would hold none out).
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
   ``population-fit --hold-out``'s fit on the stars it left out.
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
@@ -157,6 +159,25 @@ def planted_noise(rows: dict, sources: dict, instrument, rng) -> tuple[dict, np.
     return out, j
 
 
+def gaia_like_ids(sources: dict, rows: dict, truth: dict) -> tuple[dict, dict, dict]:
+    """The simulator's giants renamed as Gaia names its sources: their HEALPix level-12 pixel × 2³⁵ plus a running
+    number, so that every step that reads a star's sky position from its source_id (the fitted instrument's sky term,
+    ``InstrumentFit.jitter``) finds its own (the simulator's 3 000 000 + j all decode to pixel 0). The same renaming in
+    the sources, the rows and the truth."""
+    from ..simulation.quiet_stars import SOURCE_ID_PER_LEVEL12, level12_pixel
+    ra, dec = np.deg2rad(np.asarray(sources["ra"], float)), np.deg2rad(np.asarray(sources["dec"], float))
+    u = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], -1)
+    old = np.asarray(sources["source_id"], np.int64)
+    new = level12_pixel(u) * SOURCE_ID_PER_LEVEL12 + 1 + np.arange(old.size)
+    rename = dict(zip(old.tolist(), new.tolist(), strict=True))
+
+    def renamed(table: dict) -> dict:
+        out = dict(table)
+        out["source_id"] = np.array([rename[int(i)] for i in np.asarray(table["source_id"])], np.int64)
+        return out
+    return renamed(sources), renamed(rows), renamed(truth)
+
+
 def quiet_survey(n: int, library, instrument, rng) -> tuple[dict, dict]:
     """n quiet stars (``quiet_stars.draw_quiet_stars``) as exchange rows (G only) and gaia_source columns."""
     from ..observations.photometric_systems import GAIA_DR3, Band
@@ -190,11 +211,12 @@ def richer(pop, spectra: str, lsp_donors: str, shares: str, ogle_share: float, c
 def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e-3, lsp_fraction: float = 0.4,
                      n_positions: int = 2000, t1: bool = False, large_amplitude_slope: float = -0.71,
                      spectra: str = "", lsp_donors: str = "", shares: str = "0.2,0.6,0.2", ogle_share: float = 0.75,
-                     dr4_files: bool = False, n_quiet: int = 30_000, per_file: int = 1000):
+                     dr4_files: bool = False, n_quiet: int = 30_000, per_file: int = 1000,
+                     held_out_share: float = 0.1):
     """The survey of the module docstring."""
     if dr4_files:
         return _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors,
-                           shares, ogle_share, n_quiet, per_file)
+                           shares, ogle_share, n_quiet, per_file, held_out_share)
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..population_inference import exponent_fit as ef
     from ..population_inference.scaling_relations import LOG_TEFF_SUN
@@ -258,7 +280,7 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
 
 
 def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_slope, spectra, lsp_donors, shares,
-                ogle_share, n_quiet, per_file) -> dict:
+                ogle_share, n_quiet, per_file, held_out_share) -> dict:
     """``rehearsal-survey --dr4-files`` (module docstring): T1's survey as DR4 will serve it."""
     from ..observations.scan_law import ScanLaw
     from ..population_inference import exponent_fit as ef
@@ -274,13 +296,15 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
     instrument = PlantedInstrument(seed=seed)
     config = ChallengeConfig.calibrated(n_stars=n_stars, population=pop, epoch_library=library, bands=(0,),
                                         drift_rms=0.0, drift_step_rms=0.0, error_jitter=0.0,
-                                        drop_bad_epoch_rows=False)
+                                        drop_bad_epoch_rows=False,
+                                        library_split=f"train:{1 - held_out_share:g},test:{held_out_share:g}")
     ch = draw_challenge(config, np.random.default_rng(seed + 1))
     rng = np.random.default_rng(seed + 2)
-    rows, j_true = planted_noise(ch.rows, ch.sources, instrument, rng)
+    sources, chrows, t = gaia_like_ids(ch.sources, ch.rows, ch.truth)
+    rows, j_true = planted_noise(chrows, sources, instrument, rng)
     out = ctx.output_dir
     out.mkdir(parents=True, exist_ok=True)
-    src = {k: np.asarray(v) for k, v in ch.sources.items()}
+    src = {k: np.asarray(v) for k, v in sources.items()}
     gaia = gaia_source_columns(src)
     np.savez(out / "sources.npz", **gaia)
     n_list = write_raw_batches(rows, src["source_id"], out / "epochs" / "list", per_file, rng)
@@ -290,7 +314,6 @@ def _dr4_survey(ctx, n_stars, seed, lsp_fraction, n_positions, large_amplitude_s
     nsl = NominalScanningLaw()
     ScanLaw.from_table(commanded_scan_law_columns(nsl, nsl.t), every=1, release="simulated").write(
         out / "scan_law.npz")
-    t = ch.truth
     by = {int(s): i for i, s in enumerate(src["source_id"])}
     row = np.array([by[int(s)] for s in t["source_id"]])
     n = len(row)
@@ -505,8 +528,11 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
         m_index = {int(s): i for i, s in enumerate(th["source_id"])}
         usable &= np.array([int(s) in m_index and th["status"][m_index[int(s)]] == 0 for s in sid], bool)
     use = np.flatnonzero(usable)
-    if not use.size:
-        raise ValueError("no held-out star in the stage file")
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    if not use.size:                               # a small survey may hold none out: nothing to check, not a failure
+        out = {"stars": 0, "model": model or "baseline", "note": "no held-out star in the stage file"}
+        (ctx.output_dir / "predictive.json").write_text(json.dumps(out, indent=1))
+        return {"stars": 0}
     meas = measurements_of(sid[use], th, tr)
     data = Survey.from_stars([stage_likelihood(stage, i, max_draws) for i in use], meas["L_obs"], meas["T_obs"],
                              meas["M_obs"], meas["F_obs"], meas["F_err"], R_obs=meas["R_obs"])

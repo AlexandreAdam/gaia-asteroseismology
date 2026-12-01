@@ -16,7 +16,9 @@ runs (study 83's tasks, the same options), so that it is also the drill:
                G and colour) with the bad epochs kept, and ``N_QUIET`` quiet stars under the same instrument. Written as
                DR4 will serve them: raw DataLink batches (``batch_<k>.zip``, study 82's layout), gaia_source columns, the
                commanded scan law; ``truth.npz`` per star, with ``held_out`` for the stars on the network's test lune
-               (36° of ecliptic longitude, 10 % of the sky: never seen by the network nor, below, by the fit).
+               (36° of ecliptic longitude, 10 % of the sky: never seen by the network nor, below, by the fit), exactly
+               a tenth of the stars drawn there, the rest on the training sky (``--held-out-share``; the pilot of
+               2026-11-30 drew from the training sky alone, the simulator's default, and held none out).
   clean-list   ``epochs-to-clean``, as study 83: the reader, ψ joined from the scan law, the clean files.
   clean-quiet  the same for the quiet stars.
   quiet        ``quiet-epochs``; instrument ``instrument-fit``: the jitter, outliers and drift **fitted**, as on DR4.
@@ -58,7 +60,7 @@ Usage (Alexandre submits; plan on the machine that submits; the code committed a
 committed before each plan):
 
     gaia-seismo-jobs plan studies/66_rehearsal_v1.py --machine rusty
-    gaia-seismo-jobs submit rehearsal-v1-pilot --context --resources
+    gaia-seismo-jobs submit rehearsal-v1-pilot-r2 --context --resources
     python studies/66_rehearsal_v1.py --read            # after the fetch
 """
 from __future__ import annotations
@@ -101,8 +103,12 @@ def gpu(hours: float, mem: str = "32G") -> dict:
             "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 
 
+RERUN = "r2"          # the pilot of 2026-11-30 (rehearsal-v1-pilot) held no star out and named its giants by the
+                      # simulator's ids; its rerun, with both fixed, writes to its own folder (its done markers stay)
+
+
 def name(size: str = SIZE) -> str:
-    return f"rehearsal-v1-{size}"
+    return f"rehearsal-v1-{size}" + (f"-{RERUN}" if RERUN else "")
 
 
 def run(local: bool = False, root: str = "", size: str = SIZE):
@@ -119,7 +125,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
     if local:
         import study_support as support
         data = support.DATA
-        survey.update(n_stars=16, n_quiet=400, n_positions=300, spectra=str(data / "template_injection" / "mocks.npz"),
+        survey.update(n_stars=16, n_quiet=400, n_positions=300, held_out_share=0.25, spectra=str(data / "template_injection" / "mocks.npz"),
                       lsp_donors=str(data / "lsp_injection" / "mocks.npz"), per_file=10)
         npe.update(head_draws=32, is_draws=64, batch=8, k_hat_max=100.0)       # a stand-in head: nothing flagged
         rung1.update(head_draws=32, is_draws=128, batch=8, k_hat_max=100.0)

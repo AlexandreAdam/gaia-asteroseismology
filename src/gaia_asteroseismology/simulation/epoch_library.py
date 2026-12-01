@@ -110,11 +110,25 @@ class EpochLibrary:
         return int(self.lon.size)
 
     def positions(self, split: str) -> np.ndarray:
-        """Indices of the positions of one split."""
+        """Indices of the positions of one split; ``"all"``: every split's (the whole sky outside the guard bands, as
+        a survey of real stars draws them: the rehearsal v1)."""
+        if split == "all":
+            return np.flatnonzero(self.split >= 0)
         return np.flatnonzero(self.split == SPLITS[split])
 
     def sample(self, n: int, split: str, rng) -> np.ndarray:
-        """n positions of one split, uniformly with replacement."""
+        """n positions of one split, uniformly with replacement; or of a fixed mix of splits, ``"train:0.9,test:0.1"``:
+        exactly round(share × n) from each (the last taking the remainder), uniformly within each, the whole shuffled
+        (the rehearsal v1: a held-out sky of a known size, not left to the draws)."""
+        if ":" in split:
+            parts = [(name.strip(), float(share)) for name, share in (item.split(":") for item in split.split(","))]
+            total = sum(share for _, share in parts)
+            if not np.isclose(total, 1.0):
+                raise ValueError(f"split mix {split!r}: the shares sum to {total}, not 1")
+            counts = [int(round(share * n)) for _, share in parts[:-1]]
+            counts.append(n - sum(counts))
+            out = np.concatenate([self.sample(c, name, rng) for (name, _), c in zip(parts, counts, strict=True)])
+            return out[rng.permutation(out.size)]
         pool = self.positions(split)
         if pool.size == 0:
             raise ValueError(f"the library has no {split} positions")
