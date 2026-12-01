@@ -881,6 +881,365 @@ def training_curves(runs: Path | None = None, curve: str = "checkpoint-curve-v1"
     return res
 
 
+ESS_ARMS = (   # (label, run/stage, arm, colour, marker): every method on the same 130 gold stars (studies 89 and 96)
+    ("kernels + IS, 1k", "production-arms-v0/production", "is1024", "tab:purple", "o"),
+    ("kernels + IS, 4k", "production-arms-v0/production", "is4096", "tab:purple", "o"),
+    ("kernels + IS, 16k", "production-arms-v0/production", "is16384", "tab:purple", "o"),
+    ("exact density + IS, 4k", "production-arms-v0/production", "flow4096", "tab:cyan", "s"),
+    ("exact density + IS, 16k", "production-arms-v0/production", "flow16384", "tab:cyan", "s"),
+    ("guided + IS, 4k", "production-arms-v0/production", "tmpd4096", "tab:blue", "D"),
+    ("guided + IS, 16k", "production-arms-v0/production", "tmpd16384", "tab:blue", "D"),
+    ("kernels + IS, 16k (study 96)", "gold-hybrid-v0/arms", "is16384", "tab:purple", "v"),
+    ("hybrid, 300 cells", "gold-hybrid-v0/arms", "hybrid300", "tab:green", "P"),
+    ("hybrid, 3000 cells", "gold-hybrid-v0/arms", "hybrid3000", "tab:green", "P"),
+)
+FAMILIES = {"kernels": "Network draws as kernels + IS", "exact": "Network draws with their exact density + IS",
+            "guided": "Network guided to the population + IS",
+            "hybrid": "Network-placed grid + kernels + IS", "nested": "Nested sampling, one run (1000 live)",
+            "grid": "Adaptive grid (effective cells; 15 stars)"}
+NS_REFERENCES = ("gold-v2/reference", "gold-v3-no-lsp/reference")   # the 130 stars' nested-sampling references
+GRID_CAPS = (1000, 2000, 5000, 20000)                                # study 91's grids (route-curves-v0, 15 stars)
+
+
+def _population_ess(log_w, x, u, densities) -> np.ndarray:
+    """Kish's effective sample of the weights exp(log_w) times each population density p_Λ(x, u)."""
+    from scipy.special import logsumexp
+    out = []
+    for *_, dens in densities:
+        v = log_w + dens(x, u)
+        a = np.exp(v - logsumexp(v))
+        out.append(1.0 / np.sum(a**2))
+    return np.array(out)
+
+
+def _densities_of(meta):
+    from gaia_asteroseismology.tasks.grid_refinement import population_densities
+    offs = meta["offsets"]
+    return population_densities(np.asarray(meta["theta"], float), sorted({o[0] for o in offs}),
+                                sorted({o[1] for o in offs}))
+
+
+def nested_ess(f: Path):
+    """A nested-sampling reference's effective sample under each population density, from its first run's posterior
+    weights under the envelope prior p_env (``nested_reference.envelope``): w p_Λ / p_env; its cost that run's
+    seconds. None for a star with an LSP."""
+    from scipy.special import logsumexp
+    with np.load(f) as z:
+        meta = json.loads(str(z["meta"]))
+        if meta.get("lsp", False) is True:
+            return None
+        zz, lw = np.asarray(z["run0/z"], float), np.asarray(z["run0/log_w"], float)
+    dens = _densities_of(meta)
+    x, u = zz[:, 0], zz[:, 1]
+    alpha, (x0, x1), (u0, u1) = meta["settings"]["alpha"], meta["x_range"], meta["u_range"]
+    parts = np.stack([d(x, u) for *_, d in dens])
+    env = np.logaddexp(logsumexp(parts, axis=0) + np.log((1 - alpha) / len(dens)),
+                       np.log(alpha / ((x1 - x0) * (u1 - u0))))
+    return meta, _population_ess(lw - env, x, u, dens), float(meta["runs"][0]["seconds"])
+
+
+def grid_ess(f: Path):
+    """A grid's effective number of cells under each population density: Kish's of the cells' masses times p_Λ at
+    their centres (the grid's prior is flat in (x, u)). Not an effective sample of random draws: the grid is a
+    quadrature, its error not ∝ 1/√ESS."""
+    with np.load(f) as z:
+        meta = json.loads(str(z["meta"]))
+        x = 0.5 * (np.asarray(z["grid/x_lo"], float) + np.asarray(z["grid/x_hi"], float))
+        u = 0.5 * (np.asarray(z["grid/u_lo"], float) + np.asarray(z["grid/u_hi"], float))
+        lm = np.asarray(z["grid/log_mass"], float)
+    return meta, _population_ess(lm, x, u, _densities_of(meta)), float(meta["grid"]["seconds"])
+
+
+def ess_records(runs: Path) -> list:
+    """Every method's per-star effective sample at the population's centre and its median over the 27 densities, with
+    each star's cost, S/N and θ (to match stars across methods): one dict per method (``ESS_ARMS``, nested sampling,
+    the grids), its arrays over the stars."""
+    out = []
+
+    def arm_star(arm):
+        def read(f):
+            with np.load(f) as z:
+                if f"{arm}/ess_population" not in z.files:
+                    return None
+                meta = json.loads(str(z["meta"]))
+                if meta.get("lsp", False) is True:
+                    return None
+                return meta, np.asarray(z[f"{arm}/ess_population"], float), float(meta["arms"][arm]["seconds"])
+        return read
+    sources = [(label, [runs / path], arm_star(arm), colour, marker) for label, path, arm, colour, marker in ESS_ARMS]
+    sources.append(("nested sampling", [runs / p for p in NS_REFERENCES], nested_ess, "tab:orange", "*"))
+    sources += [(f"grid, {n} cells", [runs / "route-curves-v0" / f"grid-{n}"], grid_ess, "k", "s")
+                for n in GRID_CAPS]
+    for label, folders, reader, colour, marker in sources:
+        centre, median, seconds, snr, theta = [], [], [], [], []
+        for folder in folders:
+            for f in sorted(folder.glob("star_[0-9][0-9][0-9].npz")) if folder.exists() else []:
+                got = reader(f)
+                if got is None:
+                    continue
+                meta, e, sec = got
+                offs = np.asarray(meta["offsets"], float)[:, :2]
+                c = int(np.argmin(np.abs(offs[:, 0]) + np.abs(offs[:, 1])))
+                centre.append(e[c])
+                median.append(np.median(e))
+                seconds.append(sec)
+                snr.append(float(meta.get("snr", np.nan)))
+                theta.append(np.asarray(meta["theta"][:5], float))
+        out.append({"label": label, "colour": colour, "marker": marker, "centre": np.asarray(centre, float),
+                    "median": np.asarray(median, float), "seconds": np.asarray(seconds, float),
+                    "snr": np.asarray(snr, float), "theta": np.asarray(theta, float).reshape(-1, 5)})
+    return out
+
+
+def ess_pareto(runs: Path | None = None, write: bool = True) -> dict:
+    """bp07: each method's effective sample under the population against its cost for one star, on the same 130 gold
+    stars: per star the ESS at the population's centre (offset 0, 0) and the median over the 27 densities, then the
+    median over the stars with its quartiles, against the median A100-seconds a star. Numbers ``pes``. With them nested
+    sampling's (one run of the references, ``nested_ess``) and the grid's effective number of cells (``grid_ess``: a
+    quadrature, not draws, and on study 91's 15 stars only). The tempered SMC is left out: its final particles are
+    resampled to even weights, so its effective sample is its particle count by construction, not a measure of quality."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    runs = runs or support.DATA / "runs"
+    rows = []
+    for r in ess_records(runs):
+        centre, median, seconds, snr = r["centre"], r["median"], r["seconds"], r["snr"]
+        if len(seconds) < 10:
+            continue
+        faint = snr < np.nanmedian(snr)
+        rows.append({"label": r["label"], "colour": r["colour"], "marker": r["marker"], "n": len(seconds),
+                     "seconds": float(np.median(seconds)),
+                     "centre": np.quantile(centre, [0.25, 0.5, 0.75]), "median": np.quantile(median, [0.25, 0.5, 0.75]),
+                     "centre_mean": float(np.mean(centre)), "median_mean": float(np.mean(median)),
+                     "faint": float(np.median(centre[faint])), "bright": float(np.median(centre[~faint])),
+                     "over100": float(np.mean(centre > 100))})
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 12}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 2, figsize=(15, 6), sharey=True)
+        for a, key, title in ((axes[0], "centre", "at the population's centre"),
+                              (axes[1], "median", "median over the 27 shifted populations")):
+            for r in rows:
+                q = r[key]
+                a.errorbar(r["seconds"], q[1], [[q[1] - q[0]], [q[2] - q[1]]], fmt=r["marker"], ms=10, capsize=4,
+                           color=r["colour"],
+                           mfc="none" if ("study 96" in r["label"] or r["label"].startswith("grid")) else r["colour"])
+                a.annotate(r["label"].split(", ")[-1].replace(" cells", "").replace(" (study 96)", "*")
+                           .replace("nested sampling", "NS"),
+                           (r["seconds"], q[1]), xytext=(6, 4), textcoords="offset points", fontsize=12,
+                           color=r["colour"])
+            for e_per_s, ls in ((0.1, ":"), (1.0, "--"), (10.0, "-.")):            # lines of equal efficiency
+                x = np.logspace(-0.5, 3.8, 50)
+                a.plot(x, e_per_s * x, color="0.75", ls=ls, lw=1)
+                a.text(x[-1], e_per_s * x[-1], f"{e_per_s:g} per A100-s", fontsize=11, color="0.5", ha="right",
+                       va="bottom")
+            a.set(xscale="log", yscale="log", xlabel="A100-seconds per star", title=title)
+        axes[0].set_ylabel("effective draws under the population")
+        axes[0].set_ylim(0.8, None)
+        handles = [plt.Line2D([], [], color=c, marker=m, ls="", ms=10, label=FAMILIES[f])
+                   for f, c, m in (("kernels", "tab:purple", "o"), ("exact", "tab:cyan", "s"),
+                                   ("guided", "tab:blue", "D"),
+                                   ("hybrid", "tab:green", "P"), ("nested", "tab:orange", "*"))]
+        handles.append(plt.Line2D([], [], color="k", marker="s", mfc="none", ls="", ms=10, label=FAMILIES["grid"]))
+        fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.12), ncol=3, frameon=False)
+        axes[1].text(0.02, 0.02, "medians over 130 stars (grid: 15), bars the quartiles; * study 96's run",
+                     transform=axes[1].transAxes, fontsize=11, color="0.4")
+        fig.tight_layout()
+        if write:
+            fig.savefig(support.FIGURES / "bp07_ess_pareto.pdf", bbox_inches="tight")
+        plt.close(fig)
+    nums = {}
+    words = {"kernels + IS, 1k": "KernelsOne", "kernels + IS, 4k": "KernelsFour", "kernels + IS, 16k": "KernelsSixteen",
+             "exact density + IS, 4k": "FlowFour", "exact density + IS, 16k": "FlowSixteen",
+             "guided + IS, 4k": "GuidedFour", "guided + IS, 16k": "GuidedSixteen",
+             "kernels + IS, 16k (study 96)": "KernelsNinetySix", "hybrid, 300 cells": "HybridThreeHundred",
+             "hybrid, 3000 cells": "HybridThreeThousand", "nested sampling": "Nested",
+             "grid, 1000 cells": "GridOne", "grid, 2000 cells": "GridTwo", "grid, 5000 cells": "GridFive",
+             "grid, 20000 cells": "GridTwenty"}
+    for r in rows:
+        w = words[r["label"]]
+        nums.update({f"pes{w}Centre": f"{r['centre'][1]:.0f}", f"pes{w}Median": f"{r['median'][1]:.0f}",
+                     f"pes{w}Seconds": f"{r['seconds']:.0f}", f"pes{w}Stars": str(r["n"]),
+                     f"pes{w}PerSecond": f"{r['centre'][1] / r['seconds']:.2f}", f"pes{w}Faint": f"{r['faint']:.0f}",
+                     f"pes{w}Bright": f"{r['bright']:.0f}", f"pes{w}Over": f"{100 * r['over100']:.0f}"})
+    if write:
+        support.replace_numbers("pes", nums)
+    return {"rows": rows, "numbers": nums}
+
+
+NARROW = 0.03        # dex: a posterior narrower than this in log ν_max is narrower than the population (width 0.05)
+
+
+def posterior_widths(runs: Path) -> list:
+    """[(θ[:5], σ_x)]: each gold star's posterior width in x = log₁₀ ν_max under the population's centre, from its
+    nested-sampling reference's first run (its weights reweighted from the envelope prior to that density)."""
+    from scipy.special import logsumexp
+    out = []
+    for path in NS_REFERENCES:
+        for f in sorted((runs / path).glob("star_[0-9][0-9][0-9].npz")):
+            with np.load(f) as z:
+                meta = json.loads(str(z["meta"]))
+                if meta.get("lsp", False) is True:
+                    continue
+                zz, lw = np.asarray(z["run0/z"], float), np.asarray(z["run0/log_w"], float)
+            dens = _densities_of(meta)
+            offs = np.asarray(meta["offsets"], float)[:, :2]
+            c = int(np.argmin(np.abs(offs).sum(axis=1)))
+            alpha, (x0, x1), (u0, u1) = meta["settings"]["alpha"], meta["x_range"], meta["u_range"]
+            parts = np.stack([d(zz[:, 0], zz[:, 1]) for *_, d in dens])
+            env = np.logaddexp(logsumexp(parts, axis=0) + np.log((1 - alpha) / len(dens)),
+                               np.log(alpha / ((x1 - x0) * (u1 - u0))))
+            v = lw - env + parts[c]
+            w = np.exp(v - logsumexp(v))
+            mean = np.sum(w * zz[:, 0])
+            out.append((np.asarray(meta["theta"][:5], float), float(np.sqrt(np.sum(w * (zz[:, 0] - mean) ** 2)))))
+    return out
+
+
+def ess_width(runs: Path | None = None, write: bool = True) -> dict:
+    """bp08: why the guided proposal's effective sample spreads over three orders of magnitude. Per star, the posterior's
+    width in x = log₁₀ ν_max under the population's centre, from the nested-sampling reference's first run (its weights
+    reweighted from the envelope prior to that density, as ``nested_ess``), against the guided and the exact-density
+    proposals' effective sample there (16 384 draws each); the stars split at the median S/N and at ``NARROW``. Numbers
+    ``pew``."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    from scipy.stats import spearmanr
+    runs = runs or support.DATA / "runs"
+    width = posterior_widths(runs)
+    rows = []
+    for f in sorted((runs / "production-arms-v0" / "production").glob("star_[0-9][0-9][0-9].npz")):
+        with np.load(f) as z:
+            meta = json.loads(str(z["meta"]))
+            if meta.get("lsp", False) is True or "tmpd16384/ess_population" not in z.files:
+                continue
+            offs = np.asarray(meta["offsets"], float)[:, :2]
+            c = int(np.argmin(np.abs(offs).sum(axis=1)))
+            guided, exact = float(z["tmpd16384/ess_population"][c]), float(z["flow16384/ess_population"][c])
+        t = np.asarray(meta["theta"][:5], float)
+        d = [np.abs(tw - t).sum() for tw, _ in width]
+        if not d or min(d) > 1e-6:                              # no reference for this star
+            continue
+        rows.append((float(meta["snr"]), width[int(np.argmin(d))][1], guided, exact))
+    snr, sd, guided, exact = np.array(rows).T
+    faint, narrow = snr < np.median(snr), sd < NARROW
+    groups = {"FaintWide": faint & ~narrow, "FaintNarrow": faint & narrow, "BrightWide": ~faint & ~narrow,
+              "BrightNarrow": ~faint & narrow}
+    nums = {"pewStars": str(len(snr)), "pewRankGuided": f"{spearmanr(guided, sd)[0]:+.2f}",
+            "pewRankExact": f"{spearmanr(exact, sd)[0]:+.2f}"}
+    out = {"n": len(snr), "groups": {}}
+    for name, sel in groups.items():
+        g = {"n": int(sel.sum()), "guided": float(np.median(guided[sel])), "exact": float(np.median(exact[sel])),
+             "width": float(np.median(sd[sel]))}
+        out["groups"][name] = g
+        nums.update({f"pew{name}N": str(g["n"]), f"pew{name}Guided": f"{g['guided']:.0f}",
+                     f"pew{name}Exact": f"{g['exact']:.0f}", f"pew{name}Width": f"{g['width']:.3f}"})
+    big = {"font.size": 16, "axes.titlesize": 17, "axes.labelsize": 16, "xtick.labelsize": 14, "ytick.labelsize": 14}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5.5), sharey=True)
+        for a, y, title in ((axes[0], guided, "guided, 16k draws"), (axes[1], exact, "exact density, 16k draws")):
+            sc = a.scatter(np.clip(sd, 2e-5, None), np.maximum(y, 0.8), c=np.log10(snr), cmap="viridis", s=55)
+            a.axvline(WIDTH_POPULATION, color="0.5", ls=":")
+            a.text(0.045, 2e4, "population\nwidth", fontsize=13, color="0.4", va="top", ha="right")
+            a.set(xscale="log", yscale="log", xlabel="posterior width, log ν_max (dex)", title=title, ylim=(0.7, 3e4),
+                  xlim=(1.5e-5, 0.12))
+        axes[0].set_ylabel("effective draws")
+        cb = fig.colorbar(sc, ax=axes, pad=0.01)
+        cb.set_label("log₁₀ S/N")
+        if write:
+            fig.savefig(support.FIGURES / "bp08_ess_width.pdf", bbox_inches="tight")
+        plt.close(fig)
+    if write:
+        support.replace_numbers("pew", nums)
+    out["numbers"] = nums
+    return out
+
+
+WIDTH_POPULATION = 0.05   # dex: the population densities' width in x (grid_refinement.WIDTH_X)
+
+
+WIDTH_STRATA = ((0.0, 0.01, "narrow"), (0.01, 0.04, "middle"), (0.04, np.inf, "wide"))   # dex, posterior σ_x
+SNR_STRATA = ((0, 0.1), (0.1, 0.3), (0.3, 1), (1, 3), (3, np.inf))                         # the gold sample's cells
+STRATA_SKIP = ("kernels + IS, 16k (study 96)",)          # a rerun of the 16k kernels; the grids are on 15 stars only
+STRATA_WORDS = {"kernels + IS, 1k": "KernelsOne", "kernels + IS, 4k": "KernelsFour", "kernels + IS, 16k": "KernelsSixteen",
+                "exact density + IS, 4k": "FlowFour", "exact density + IS, 16k": "FlowSixteen",
+                "guided + IS, 4k": "GuidedFour", "guided + IS, 16k": "GuidedSixteen",
+                "hybrid, 300 cells": "HybridThreeHundred", "hybrid, 3000 cells": "HybridThreeThousand",
+                "nested sampling": "Nested"}
+
+
+def ess_strata(runs: Path | None = None, write: bool = True) -> dict:
+    """bp09 and bp10: bp07's Pareto (effective draws at the population's centre against A100-seconds a star) within
+    strata, on the 130 gold stars: bp09 by the posterior's width in log₁₀ ν_max (``posterior_widths``: what sets the
+    effective sample, bp08), bp10 by S/N (the gold sample's five cells, what is known before inference). Per stratum and
+    method the median and quartiles over its stars, against their median cost. Numbers ``psw`` (width strata)."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    runs = runs or support.DATA / "runs"
+    widths = posterior_widths(runs)
+    w_theta = np.array([t for t, _ in widths])
+    w_sd = np.array([w for _, w in widths])
+    records = [r for r in ess_records(runs) if r["label"] not in STRATA_SKIP and not r["label"].startswith("grid")]
+    for r in records:                                    # each star's posterior width, matched by θ
+        d = np.abs(r["theta"][:, None, :] - w_theta[None]).sum(axis=2)
+        r["width"] = np.where(d.min(axis=1) < 1e-6, w_sd[np.argmin(d, axis=1)], np.nan)
+
+    def table(key, strata):
+        out = []
+        for lo, hi, *_ in strata:
+            cell = []
+            for r in records:
+                sel = (r[key] >= lo) & (r[key] < hi)
+                if sel.sum() < 5:
+                    continue
+                cell.append({"label": r["label"], "colour": r["colour"], "marker": r["marker"], "n": int(sel.sum()),
+                             "seconds": float(np.median(r["seconds"][sel])),
+                             "centre": np.quantile(r["centre"][sel], [0.25, 0.5, 0.75])})
+            out.append(cell)
+        return out
+    by_width = table("width", WIDTH_STRATA)
+    by_snr = table("snr", SNR_STRATA)
+    big = {"font.size": 16, "axes.titlesize": 17, "axes.labelsize": 16, "xtick.labelsize": 14, "ytick.labelsize": 14}
+
+    def draw(cells, titles, name, size):
+        with plt.rc_context(big):
+            fig, axes = plt.subplots(1, len(cells), figsize=size, sharey=True)
+            for a, cell, title in zip(axes, cells, titles, strict=True):
+                for c in cell:
+                    q = c["centre"]
+                    a.errorbar(c["seconds"], max(q[1], 0.8), [[max(q[1] - q[0], 0)], [q[2] - q[1]]], fmt=c["marker"],
+                               ms=11, capsize=4, color=c["colour"])
+                for e_per_s, ls in ((0.1, ":"), (1.0, "--"), (10.0, "-.")):
+                    x = np.logspace(-0.5, 3.8, 50)
+                    a.plot(x, e_per_s * x, color="0.75", ls=ls, lw=1)
+                a.set(xscale="log", yscale="log", xlabel="A100-s per star", title=title, ylim=(0.7, 2e4))
+            axes[0].set_ylabel("effective draws")
+            handles = [plt.Line2D([], [], color=c, marker=m, ls="", ms=11, label=lab)
+                       for lab, c, m in (("kernels", "tab:purple", "o"), ("exact density", "tab:cyan", "s"),
+                                         ("guided", "tab:blue", "D"),
+                                         ("hybrid", "tab:green", "P"), ("nested sampling", "tab:orange", "*"))]
+            fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.1), ncol=6, frameon=False)
+            fig.tight_layout()
+            if write:
+                fig.savefig(support.FIGURES / name, bbox_inches="tight")
+            plt.close(fig)
+    n_w = [max((c["n"] for c in cell), default=0) for cell in by_width]
+    draw(by_width, [f"posterior {lab}\n({n} stars)" for (_, _, lab), n in zip(WIDTH_STRATA, n_w, strict=True)],
+         "bp09_ess_pareto_width.pdf", (17, 6))
+    draw(by_snr, [f"S/N {lo:g}–{hi:g}" if np.isfinite(hi) else f"S/N > {lo:g}" for lo, hi in SNR_STRATA],
+         "bp10_ess_pareto_snr.pdf", (24, 5.8))
+    nums = {}
+    for (_, _, lab), cell, n in zip(WIDTH_STRATA, by_width, n_w, strict=True):
+        cap = lab.capitalize()
+        nums[f"psw{cap}Stars"] = str(n)
+        for c in cell:
+            w = STRATA_WORDS[c["label"]]
+            nums[f"psw{w}{cap}"] = f"{c['centre'][1]:.0f}"
+            nums[f"psw{w}{cap}PerSecond"] = f"{c['centre'][1] / c['seconds']:.2f}"
+    if write:
+        support.replace_numbers("psw", nums)
+    return {"width": by_width, "snr": by_snr, "numbers": nums}
+
 def main(specs):
     import study_support as support
     runs = support.DATA / "runs"
@@ -918,6 +1277,18 @@ if __name__ == "__main__" and "--training" in sys.argv[1:]:
         print(axis, arm, [(x, None if q is None else (round(q["measured"]), round(q["bound"]), round(q["ess"])))
                           for x, q in pts])
     print("floor", round(r["floor"]), "science", round(r["science"]))
+if __name__ == "__main__" and "--ess" in sys.argv[1:]:
+    for r in ess_pareto()["rows"]:
+        print(f"{r['label']:30s} n={r['n']:3d} {r['seconds']:7.1f} s  centre {r['centre'][1]:7.1f} "
+              f"[{r['centre'][0]:.1f}, {r['centre'][2]:.1f}]  27-median {r['median'][1]:7.1f}  "
+              f"mean centre {r['centre_mean']:.0f}  faint {r['faint']:.0f} bright {r['bright']:.0f}")
+if __name__ == "__main__" and "--ess-width" in sys.argv[1:]:
+    print(ess_width()["numbers"])
+if __name__ == "__main__" and "--ess-strata" in sys.argv[1:]:
+    for kind, cells in ess_strata().items():
+        if kind != "numbers":
+            for cell in cells:
+                print(kind, [(c["label"], c["n"], round(c["seconds"], 1), round(c["centre"][1], 1)) for c in cell])
 if __name__ == "__main__" and "--arms-89" in sys.argv[1:]:
     import study_support as support
     s = json.loads((support.DATA / "gold_v3_scores.json").read_text())

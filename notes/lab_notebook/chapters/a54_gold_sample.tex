@@ -757,6 +757,222 @@ size). The kernels at 11 A100-seconds a star remain the economical default; the 
 (about 6\,000 A100-hours for T1's $1.6\times10^5$ stars), is for the stars where the kernels' weights fail (high
 $\hat k$), a rung of the fallback ladder rather than a route for every star.
 
+\subsection*{Comparing the methods by their effective sample (2026-12-01)}\label{sec:a54_ess}
+\textbf{Why another comparison.} The law-level bias is the quantity the paper needs, but on the gold sample it is a
+noisy judge of methods: estimated on 30 stars, the same network and method gave 455 or 1\,926 on the same stars in two
+runs, and on 130 stars every network method sits within a factor of two of the references' own floor. The effective
+sample under the population is measured star by star, so it is far steadier, and it measures what a proposal is for:
+the number of draws the importance weights actually use. It is not accuracy (a proposal can have even weights and
+miss a mode altogether, A53's blind case; that is what $\hat k$, the fallback ladder and the rehearsal check), but it
+is the efficiency at which a method delivers whatever accuracy it has.
+
+\textbf{What we did} (\code{studies/88\_gold\_v3\_scoring.py --ess}; figure bp07, numbers \code{pes}). Every
+importance-weighted method on the same 130 gold stars (studies 89 and 96): per star, the effective sample at the
+population's centre (offset 0, 0: where production's fit converges) and its median over the 27 shifted populations
+(the coverage the gold scoring asks for); then the median over the stars, with quartiles, against the median cost in
+A100-seconds a star; and the same at the centre split at the median S/N. With them the two methods without importance
+weights. Nested sampling: the references' first run (1\,000 live points) on the same 130 stars, its posterior weights
+under the envelope prior reweighted to each density, $w\,p_\Lambda/p_{\rm env}$, a true effective sample. The grid:
+the effective number of cells, Kish's of the cells' masses times $p_\Lambda$ at their centres, for study 91's grids
+(1\,000 to 20\,000 cells) on its 15 stars only. A grid is a quadrature, not draws: its error does not fall as
+$1/\sqrt{\rm ESS}$, and its effective cells say how many cells carry the population's weight, not how accurate the
+integral is (on the law-level bias the grid sat within the references' own noise, Figure~\ref{fig:a54_pareto}).
+
+\textbf{Results} (Figure~\ref{fig:a54_ess}; effective draws at the population's centre, medians):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+method & all & faint half & bright half & A100-s a star \\
+\midrule
+kernels + IS, 16\,384 & \pesKernelsSixteenCentre & \pesKernelsSixteenFaint & \pesKernelsSixteenBright & \pesKernelsSixteenSeconds \\
+exact density + IS, 16\,384 & \pesFlowSixteenCentre & \pesFlowSixteenFaint & \pesFlowSixteenBright & \pesFlowSixteenSeconds \\
+guided + IS, 4\,096 & \pesGuidedFourCentre & \pesGuidedFourFaint & \pesGuidedFourBright & \pesGuidedFourSeconds \\
+guided + IS, 16\,384 & \pesGuidedSixteenCentre & \pesGuidedSixteenFaint & \pesGuidedSixteenBright & \pesGuidedSixteenSeconds \\
+hybrid, 300 cells & \pesHybridThreeHundredCentre & \pesHybridThreeHundredFaint & \pesHybridThreeHundredBright & \pesHybridThreeHundredSeconds \\
+hybrid, 3\,000 cells & \pesHybridThreeThousandCentre & \pesHybridThreeThousandFaint & \pesHybridThreeThousandBright & \pesHybridThreeThousandSeconds \\
+nested sampling, one run & \pesNestedCentre & \pesNestedFaint & \pesNestedBright & \pesNestedSeconds \\
+\midrule
+grid, 5\,000 cells (15 stars; cells) & \pesGridFiveCentre & \pesGridFiveFaint & \pesGridFiveBright & \pesGridFiveSeconds \\
+grid, 20\,000 cells (15 stars; cells) & \pesGridTwentyCentre & \pesGridTwentyFaint & \pesGridTwentyBright & \pesGridTwentySeconds \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Guidance is the faint stars' method.} At 16\,384 draws the guided proposal keeps a median of
+  \pesGuidedSixteenFaint{} effective draws on the faint half, against \pesKernelsSixteenFaint{} for the kernels at
+  \pesKernelsSixteenSeconds{} A100-seconds against \pesGuidedSixteenSeconds; \pesGuidedSixteenOver\,\% of all stars get more than 100 (the kernels: \pesKernelsSixteenOver\,\%). On the bright
+  half it keeps \pesGuidedSixteenBright: the network is wider than their likelihood's spike, and pulling the draws toward
+  the population does not sharpen them. The full-sample median, \pesGuidedSixteenCentre, averages the two regimes away,
+  and so did the law-level bias.
+\item \textbf{The hybrid is the bright stars' method}: \pesHybridThreeThousandBright{} effective draws at 3\,000 cells,
+  \pesHybridThreeHundredBright{} at 300, where every network proposal keeps a handful; its grid resolves the comb the network
+  cannot.
+\item \textbf{The network's exact density} improves on the kernels everywhere (\pesFlowSixteenCentre{} against
+  \pesKernelsSixteenCentre{} at the same cost), the best unguided proposal per A100-second.
+\item \textbf{Over the 27 shifted populations} the guided proposal falls to \pesGuidedSixteenMedian{} effective draws, below the exact density's \pesFlowSixteenMedian:
+  it concentrates its draws on the central population and covers the shifted ones less well. That is why it lost on
+  the gold scoring, which asks for all 27; production's fit asks for the neighbourhood of one law, refined as it
+  converges.
+\item \textbf{Nested sampling has by far the largest effective sample}, \pesNestedCentre{} at the centre and
+  \pesNestedMedian{} over the 27 populations (\pesNestedOver\,\% of stars above 100), bright stars included
+  (\pesNestedBright): it explores the likelihood itself, spike and aliases, and its draws are spread over the envelope
+  of all 27 populations. But at \pesNestedSeconds{} A100-seconds a run its efficiency, \pesNestedPerSecond{} effective
+  draws per A100-second at the centre, is below the guided proposal's \pesGuidedSixteenPerSecond{} and the exact
+  density's \pesFlowSixteenPerSecond: it buys its sample with cost, not with a better proposal.
+\item \textbf{The grid's effective cells} grow with the cap, from \pesGridOneCentre{} at 1\,000 cells to
+  \pesGridTwentyCentre{} at 20\,000 (\pesGridTwentySeconds{} A100-seconds), \pesGridTwentyPerSecond{} per A100-second, a third of nested
+  sampling's. Few cells carry the population's weight at the smaller caps, yet the grid's terms were accurate there:
+  a quadrature over a smooth integrand needs far fewer points than independent draws, so its effective cells understate
+  it, and the grid stays the accuracy benchmark, not an efficiency one.
+\item \textbf{The tempered SMC is left out}: its effective sample is that of its final particles, resampled to even
+  weights under the central population, so 1\,024 of 1\,024 for every star by construction, whatever the quality of its
+  estimate (which fails on most stars, below). Plotted, it looked like the best method, which it is not.
+\end{itemize}
+\textbf{Why the guided proposal's sample spreads so widely} (\code{--ess-width}; figure bp08, numbers \code{pew}).
+Its quartiles run over two orders of magnitude, and S/N explains only part of it: within an S/N stratum it predicts
+nothing. What does is the width of the star's posterior in $x = \log_{10}\nu_{\max}$ under the population's centre,
+measured from the nested-sampling reference (its first run reweighted to that density). The guided proposal's
+effective sample follows it with rank correlation \pewRankGuided{} (the exact density's \pewRankExact), Figure~\ref{fig:a54_ess_width}.
+Split at the median S/N and at a posterior narrower than 0.03~dex (the population is 0.05~dex wide), on
+\pewStars{} stars (medians, 16\,384 draws):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+stars & number & posterior width (dex) & guided & exact density \\
+\midrule
+faint, wide & \pewFaintWideN & \pewFaintWideWidth & \pewFaintWideGuided & \pewFaintWideExact \\
+faint, narrow & \pewFaintNarrowN & \pewFaintNarrowWidth & \pewFaintNarrowGuided & \pewFaintNarrowExact \\
+bright, wide & \pewBrightWideN & \pewBrightWideWidth & \pewBrightWideGuided & \pewBrightWideExact \\
+bright, narrow & \pewBrightNarrowN & \pewBrightNarrowWidth & \pewBrightNarrowGuided & \pewBrightNarrowExact \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{On most faint stars the target is the population itself.} Their likelihood spans most of a dex in $x$,
+  the population a twentieth of that, so the posterior is the population density; the guided proposal, the network
+  pulled toward that density, lands almost on it, and keeps hundreds to thousands of its draws.
+\item \textbf{Once the likelihood has a feature narrower than the population, the guided proposal is too wide}: the few
+  draws that hit the feature carry the weight, and the effective sample falls roughly as $N(\sigma_{\rm target} /
+  \sigma_q)^d$, orders of magnitude for a factor of tens in width. Such features occur at low S/N too (a sixth of the
+  faint stars: a peak the overall S/N does not show).
+\item \textbf{On narrow posteriors guidance does harm}: the guided proposal keeps fewer draws than the unguided exact
+  density, which follows the network's reading of the data, where the spike is, rather than the population.
+  Its own weights are heavy-tailed too (median $\hat k$ above 1).
+\item \textbf{The large samples come where importance sampling was easy and matters least.} A star whose posterior is
+  the population has a term nearly constant in $\Lambda$: it says little about the law. On the stars that constrain it,
+  guidance does not help.
+\end{itemize}
+
+\textbf{The Pareto within strata} (\code{--ess-strata}; figures bp09 and bp10, numbers \code{psw}). bp07 again, its
+stars split by what sets the effective sample, the posterior's width in $\log_{10}\nu_{\max}$: narrow (below
+0.01~dex, \pswNarrowStars{} stars), middle (0.01--0.04, \pswMiddleStars), and wide (above 0.04, the population's own
+width, \pswWideStars); and by S/N, the gold sample's five cells, what is known before inference
+(Figures~\ref{fig:a54_ess_width_strata} and~\ref{fig:a54_ess_snr_strata}; medians, at the population's centre):
+\begin{center}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{narrow} & \multicolumn{2}{c}{middle} & \multicolumn{2}{c}{wide} \\
+method & ESS & per A100-s & ESS & per A100-s & ESS & per A100-s \\
+\midrule
+exact density, 4\,096 & \pswFlowFourNarrow & \pswFlowFourNarrowPerSecond & \pswFlowFourMiddle & \pswFlowFourMiddlePerSecond & \pswFlowFourWide & \pswFlowFourWidePerSecond \\
+exact density, 16\,384 & \pswFlowSixteenNarrow & \pswFlowSixteenNarrowPerSecond & \pswFlowSixteenMiddle & \pswFlowSixteenMiddlePerSecond & \pswFlowSixteenWide & \pswFlowSixteenWidePerSecond \\
+guided, 4\,096 & \pswGuidedFourNarrow & \pswGuidedFourNarrowPerSecond & \pswGuidedFourMiddle & \pswGuidedFourMiddlePerSecond & \pswGuidedFourWide & \pswGuidedFourWidePerSecond \\
+guided, 16\,384 & \pswGuidedSixteenNarrow & \pswGuidedSixteenNarrowPerSecond & \pswGuidedSixteenMiddle & \pswGuidedSixteenMiddlePerSecond & \pswGuidedSixteenWide & \pswGuidedSixteenWidePerSecond \\
+hybrid, 3\,000 cells & \pswHybridThreeThousandNarrow & \pswHybridThreeThousandNarrowPerSecond & \pswHybridThreeThousandMiddle & \pswHybridThreeThousandMiddlePerSecond & \pswHybridThreeThousandWide & \pswHybridThreeThousandWidePerSecond \\
+nested sampling & \pswNestedNarrow & \pswNestedNarrowPerSecond & \pswNestedMiddle & \pswNestedMiddlePerSecond & \pswNestedWide & \pswNestedWidePerSecond \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Wide posteriors: the guided proposal dominates}, \pswGuidedFourWide{} effective draws for 4\,096
+  (\pswGuidedFourWidePerSecond{} per A100-second), more than ten times any other method's efficiency, nested sampling's
+  sample at a hundredth of its cost.
+\item \textbf{Middle: the unguided exact density is the most efficient} (\pswFlowSixteenMiddlePerSecond{} per
+  A100-second against the guided \pswGuidedSixteenMiddlePerSecond), but every network method keeps tens of draws at
+  most; only nested sampling reaches hundreds.
+\item \textbf{Narrow: no network proposal works.} The network's draws keep a handful (\pswFlowSixteenNarrow{} for the
+  exact density, \pswGuidedSixteenNarrow{} guided); the hybrid at 3\,000 cells keeps \pswHybridThreeThousandNarrow{}
+  and nested sampling \pswNestedNarrow, the two with the best efficiency there (\pswHybridThreeThousandNarrowPerSecond{}
+  and \pswNestedNarrowPerSecond{} per A100-second). The grid's cells resolve the spike the network cannot.
+\item \textbf{By S/N} (bp10) the same picture, blurred: guidance dominates the two faintest cells (S/N below 0.3), the
+  exact density and guidance tie at 0.3--1, and above S/N 1 the guided proposal falls below the exact density and the
+  hybrid takes over at the brightest. S/N is the observable proxy, the posterior's width the cause.
+\item \textbf{Neither SMC is the bright stars' method}, whatever its effective sample (the tempered SMC's
+  is 1\,024 by construction, so it is left out of bp07--bp10); its terms, measured
+  against the references, fail on \praTemperFail\,\% of the gold stars (spread \praTemperSpread~nat a star, $\log\hat Z$
+  low by \praTemperLogZGap~nat in the median), and at the population's scale it does no better than the exact density
+  (\ptoTemperMeasured{} against \ptoFlowMeasured, the references' floor \ptoFloorMeasured). The twisted SMC, the one
+  method that guides with the likelihood along the flow (the network's error in the twist at 8 checkpoints, A53's S3$'$,
+  and Metropolis--Hastings moves under the exact likelihood, S4), failed in study 94's pilot: broken on star 0, the worst
+  method on the other three (errors \napSmcTwentySpread--\napSmcEightySpread~nat, pulls up to \napSmcThirtyTwoPull,
+  effective samples \napSmcTwentyEss--\napSmcEightyEss{} of 1\,024, at \napSmcSecMin--\napSmcSecMax{} A100-seconds a
+  star; above, ``Moving the draws with the likelihood''). Its overflow is fixed, but it has not been run since and has
+  no place in the comparison: on narrow posteriors the methods that work evaluate the likelihood directly, cell by cell
+  (the hybrid, the grid) or point by point (nested sampling).
+\end{itemize}
+
+\textbf{What it decides: the route by the posterior's width}, not by S/N. Guide a star when the network's own posterior
+(the spread of its unguided draws, free with them) is as wide as the population; take the unguided exact density in
+between; and for the narrowest the hybrid (or the grid, or nested sampling), which evaluate the likelihood
+directly and resolve the spike; neither SMC (tempered, or twisted with the likelihood) earned a place. The guidance must follow
+the population the fit is converging on, not a fixed one: iterated with the fit, or learned (study 95's
+population-conditioned networks). The effective sample is then the efficiency criterion, star by star, read against
+the posterior's width (a large sample on an uninformative star is cheap); the accuracy at the population's scale is the
+rehearsal's to measure.
+
+\textbf{A caveat: the gold sample has no model error.} Its light curves are drawn from the template the likelihood
+uses, so every result here is for a correctly specified model, and the bright stars' results most of all. The template's
+error measured on the Kepler giants (Chapter~\ref{ch:a66_model_error}) is a centre offset of \tdiFreeOffset~dex in
+$\log_{10}\nu_{\max}$ in the median, larger than the narrow stratum's posterior widths (below 0.01~dex): on real
+bright stars the likelihood's spike may sit in the wrong place, and resolving it exactly (the hybrid, nested sampling)
+buys a precision the model does not have. The network, trained on the same template, meets real light curves out of its
+training distribution too. How the methods rank under misspecification is untested: the injections of study 98 and
+the rehearsal (model N, Kepler and OGLE light curves) are where it can be read, and a tempered likelihood
+($L^\beta$, $\beta=0.7$ calibrated the bright stars in study 93) would widen the narrow posteriors and favour the
+network's proposals.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp07_ess_pareto}
+\caption{bp07, each importance-weighted method's effective sample under the population against its cost for one star,
+on the same 130 gold stars (medians, bars the quartiles; lines of equal efficiency in grey); nested sampling one run of
+the references; the grid (open squares) its effective number of cells on study 91's 15 stars, a quadrature's, not
+comparable draw for draw. Left: at the population's
+centre; right: the median over the 27 shifted populations. The guided proposal's long bar is two regimes: hundreds of
+effective draws on faint stars, a handful on bright ones.}
+\label{fig:a54_ess}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp08_ess_width}
+\caption{bp08, each gold star's effective sample at the population's centre against its posterior's width in
+$\log_{10}\nu_{\max}$ (from the nested-sampling reference), coloured by S/N; the dotted line the population's width.
+Left the guided proposal, right the unguided exact density, 16\,384 draws each. One star with a degenerate reference
+sits at the left edge.}
+\label{fig:a54_ess_width}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp09_ess_pareto_width}
+\caption{bp09, bp07's Pareto (effective draws at the population's centre against A100-seconds a star; medians, bars
+the quartiles; grey lines 0.1, 1 and 10 effective draws per A100-second) within strata of the posterior's width in
+$\log_{10}\nu_{\max}$: narrow below 0.01~dex, middle 0.01--0.04, wide above (the population's width). The tempered
+SMC is left out: its effective sample is 1\,024 by construction.}
+\label{fig:a54_ess_width_strata}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bp10_ess_pareto_snr}
+\caption{bp10, the same within the gold sample's five S/N cells (26 stars each).}
+\label{fig:a54_ess_snr_strata}
+\end{figure}
+
 \subsection*{What study 95 trains: the periodogram's peaks and less training below the likelihood's structure (2026-11-30)}\label{sec:a54_variants}
 The architecture options above, with two changes the diagnosis calls for, each in every variant.
 
