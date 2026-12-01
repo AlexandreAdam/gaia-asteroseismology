@@ -96,3 +96,33 @@ def test_the_free_background_model_fits_and_stores_its_amplitudes(tmp_path):
     with pytest.raises(ValueError):
         execute("lsp-injection", run="r", stage="bad", index=0, count=1, output_root=tmp_path / "run",
                 options={"mocks_file": str(path), "models": "lsp,nope", "limit": 1})
+
+
+def test_a_task_stopped_after_one_mock_resumes_from_its_partial_file(tmp_path, monkeypatch):
+    """Study 98's fix after its time limits: the rows are saved after every mock, a rerun skips the mocks already
+    fitted, the final file is the same as an uninterrupted run's, and the summary can take a partial shard."""
+    from gaia_asteroseismology.tasks.runner import execute
+    path = tiny_input(tmp_path / "mocks.npz")
+    opts = {"mocks_file": str(path), "models": "template,lsp", "sigmas": "0.004", "realizations": 1, "n_starts": 2,
+            "limit": 2}
+    execute("lsp-injection", run="r", stage="whole", index=0, count=1, output_root=tmp_path / "run", options=opts)
+    real, calls = li.make_mock, []
+
+    def stop_at_second(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise TimeoutError("the time limit")
+        return real(*a, **k)
+    monkeypatch.setattr(li, "make_mock", stop_at_second)
+    with pytest.raises(TimeoutError):
+        execute("lsp-injection", run="r", stage="fits", index=0, count=1, output_root=tmp_path / "run", options=opts)
+    out = tmp_path / "run" / "fits"
+    assert np.load(out / "rows_000.partial.npz")["kind"].size == 1 and not (out / "rows_000.npz").exists()
+    execute("lsp-injection-summary", run="r", stage="summary", index=0, count=1, output_root=tmp_path / "run",
+            options={"from_stage": "fits", "from_count": 1, "partial": True})
+    assert np.load(tmp_path / "run" / "summary" / "results.npz")["kind"].size == 1
+    monkeypatch.setattr(li, "make_mock", real)
+    execute("lsp-injection", run="r", stage="fits", index=0, count=1, output_root=tmp_path / "run", options=opts)
+    a, b = np.load(out / "rows_000.npz"), np.load(tmp_path / "run" / "whole" / "rows_000.npz")
+    assert not (out / "rows_000.partial.npz").exists() and a["kind"].size == 2
+    np.testing.assert_allclose(a["lsp_nll"], b["lsp_nll"])

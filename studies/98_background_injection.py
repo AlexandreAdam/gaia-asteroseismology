@@ -18,11 +18,20 @@ unlimited data. This study asks the same of light curves at DR4's epochs and T1'
     same with Karoff's profile 1/(1 + x² + x⁴) (quality 1/√3, as in Huber et al. 2009: a ν⁻² stretch below the ν⁻⁴
     tail, more power around the knee, where the faint stars' bias lives, study 93 v1).
 
-  fits     50 tasks (``lsp-injection --models lsp,lsp_bg,lsp_bgk``), ~54 mocks each, about 1.5 minutes a mock for
-           the three models: genx, 1 CPU, 4 GB, 3 hours.
-  summary  1 task (``lsp-injection-summary``). genx, 1 CPU, 8 GB, 20 min.
+  fits     200 tasks (``lsp-injection --models lsp,lsp_bg,lsp_bgk``), 13–14 mocks each: genx, 1 CPU, 4 GB, 3 hours.
+           Each task saves its rows after every mock and resumes from them when rerun (``asl resubmit`` after a time
+           limit loses at most one mock a task).
+  summary  1 task (``lsp-injection-summary --partial``: an unfinished task gives the mocks it saved). genx, 1 CPU,
+           8 GB, 20 min.
 
-Worst case 150 CPU-hours, expected about 70. On ceph: 50 shards and a summary, a few MB.
+**v0 timed out** (2026-12-01): its 50 tasks of ~54 mocks all hit the 3-hour limit, and wrote nothing (rows were saved
+only at the end). Measured on the laptop afterwards, a mock costs 29 s (Kepler), 49 s (model N) and 119 s (OGLE) for the
+three models, about 47 s on average, so a v0 task needed about 45 laptop-minutes: genx was more than four times slower,
+or some mocks run far longer than these three. v1 prints each mock's time, so the logs will say which.
+
+Cost: 2 688 mocks; at genx's v0 rate (at least 200 s a mock) about 150 CPU-hours, worst case 600 (200 tasks × 3 hours).
+50 tasks run at once (genx's per-user limit), so four waves, about 3 hours' wall time at that rate. On ceph: 200 shards
+(and as many partial files while running) and a summary, a few MB.
 
 **The reading, fixed before the data** (``--read``; figure bt01, numbers ``bgi``), by kind (Kepler, model N, OGLE):
 
@@ -43,7 +52,7 @@ into the likelihood after DR4's first look.
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/98_background_injection.py --machine rusty
-    gaia-seismo-jobs submit background-injection-v0 --context --resources
+    gaia-seismo-jobs submit background-injection-v1 --context --resources
     python studies/98_background_injection.py --read         # after the fetch
 """
 from __future__ import annotations
@@ -55,9 +64,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-NAME = "background-injection-v0"
+NAME = "background-injection-v1"
 REMOTE_INPUT = "lsp-injection-v0/input/mocks.npz"            # study 78's input on ceph
-N_TASKS = 50
+N_TASKS = 200
 MODELS = ("lsp", "lsp_bg", "lsp_bgk")
 BACKGROUNDS = {"lsp_bg": "Harvey", "lsp_bgk": "Karoff"}
 FITS = {"mocks_file": REMOTE_INPUT, "models": ",".join(MODELS), "sigmas": "0.004", "realizations": 1, "n_starts": 12,
@@ -81,7 +90,7 @@ def run(local: bool = False):
         fits.update(mocks_file=str(support.DATA / "lsp_injection" / "mocks.npz"), limit=2, n_starts=3)
         n, res = 2, (lambda r: {})
     return Run(NAME, (Stage("fits", "lsp-injection", fits, count=n, resources=res(FITS_CPU)),
-                      Stage("summary", "lsp-injection-summary", {"from_stage": "fits", "from_count": n},
+                      Stage("summary", "lsp-injection-summary", {"from_stage": "fits", "from_count": n, "partial": True},
                             resources=res(SUMMARY_CPU), depends_on=("fits",))),
                description="Study 98: the template with and without a free background (Harvey, Karoff) on study 78's "
                            "mocks")

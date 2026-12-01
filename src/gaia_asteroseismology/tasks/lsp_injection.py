@@ -6,7 +6,8 @@ oscillation, and what flags it (study 78; lab notebook A61; PLAN T1.13, T1.6L (f
   and ``lsp``, the same plus T1.13's LSP term (an SHO of rms σ_L, natural frequency f_L and quality Q_L over the
   model's prior: 300–2000 d, Q 1–30). The starts: the same grid of ν_c for every star (0.05–5 µHz), times three LSP
   periods for ``lsp``. Every start's optimum is stored, so that flags can be built and calibrated after the run.
-  Writes ``rows_<i>.npz``.
+  Writes ``rows_<i>.npz``; after every mock ``rows_<i>.partial.npz``, from which a rerun of the task resumes (a time
+  limit loses at most one mock).
 
   The mocks (``F``, built on the laptop by study 78), for each star, sky position, epoch error σ and realization r:
 
@@ -42,6 +43,9 @@ code                math        meaning
 Reference: the lab notebook (notes/lab_notebook), Chapter A61, "The LSP and ν_max"; PLAN T1.13, T1.6L (f).
 """
 from __future__ import annotations
+
+import json
+import time
 
 import numpy as np
 
@@ -172,7 +176,25 @@ def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge
         todo = todo[:limit]
     width = {m: n_starts * (len(LSP_STARTS) if m in ("lsp",) + BACKGROUND_MODELS else 1) for m in run_models}
     fits, rows = {}, []
-    for k, star, set_name, q, r in todo:
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    partial = ctx.output_dir / f"rows_{ctx.index:03d}.partial.npz"
+    stamp = json.dumps({"mocks_file": mocks_file, "sets": sets, "sigmas": sigmas, "realizations": realizations,
+                        "n_starts": n_starts, "seed": seed, "limit": limit, "models": models, "count": ctx.count},
+                       sort_keys=True)
+    if partial.exists():                          # resume: the mocks an earlier attempt finished, in the same order
+        with np.load(partial) as z:
+            if "stamp" in z.files and str(z["stamp"]) == stamp:
+                keys = [key for key in z.files if key != "stamp"]
+                rows = [{key: z[key][j] for key in keys} for j in range(len(z["kind"]))]
+        print(f"resuming after {len(rows)} of {len(todo)} mocks", flush=True)
+
+    def save(path):
+        table = {key: np.array([r_[key] for r_ in rows]) for key in rows[0]} if rows else {"kind": np.zeros(0, int)}
+        tmp = path.with_name(path.name.replace(".npz", ".tmp.npz"))
+        np.savez(tmp, **table, **({"stamp": np.array(stamp)} if path == partial else {}))
+        tmp.replace(path)
+    for k, star, set_name, q, r in todo[len(rows):]:
+        t_mock = time.time()
         sigma = sig_list[q]
         si = names.index(set_name) if set_name in names else 99
         mock_seed = seed * 1_000_003 + ((((k * 1000 + star) * 100 + si) * 10 + q) * 100 + r)
@@ -211,25 +233,31 @@ def lsp_injection(ctx, mocks_file: str = "", sets: str = "b70,ecl0,b45,b20,bulge
                 row.update({f"{m}_fl": float(p[5]), f"{m}_sl": float(p[4]), f"{m}_ql": float(p[6]),
                             f"{m}_bg_gran": float(p[7]), f"{m}_bg_env": float(p[8])})
         rows.append(row)
-    ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    table = {key: np.array([r_[key] for r_ in rows]) for key in rows[0]} if rows else {"kind": np.zeros(0, int)}
-    tmp = ctx.output_dir / f"rows_{ctx.index:03d}.tmp.npz"
-    np.savez(tmp, **table)
-    tmp.replace(ctx.output_dir / f"rows_{ctx.index:03d}.npz")
+        save(partial)                             # after every mock: a time limit loses at most one
+        print(f"mock {len(rows)}/{len(todo)} (kind {k}, {set_name}): {time.time() - t_mock:.0f} s", flush=True)
+    save(ctx.output_dir / f"rows_{ctx.index:03d}.npz")
+    partial.unlink(missing_ok=True)
     return {"mocks": len(rows)}
 
 
 @task("lsp-injection-summary")
-def lsp_injection_summary(ctx, from_stage: str = "fits", from_count: int = 0):
-    """The shards into ``results.npz`` (module docstring)."""
+def lsp_injection_summary(ctx, from_stage: str = "fits", from_count: int = 0, partial: bool = False):
+    """The shards into ``results.npz`` (module docstring). ``partial``: a task that did not finish contributes the
+    mocks its partial file holds (``rows_<i>.partial.npz``), and the summary records which shards were partial."""
     if from_count < 1:
         raise ValueError("lsp-injection-summary needs --from-count")
-    files = [ctx.stage_dir(from_stage) / f"rows_{i:03d}.npz" for i in range(from_count)]
+    files = []
+    for i in range(from_count):
+        f = ctx.stage_dir(from_stage) / f"rows_{i:03d}.npz"
+        if not f.exists() and partial:
+            f = ctx.stage_dir(from_stage) / f"rows_{i:03d}.partial.npz"
+        files.append(f)
     missing = [i for i, f in enumerate(files) if not f.exists()]
     if missing:
         raise RuntimeError(f"stage {from_stage}: shards {missing} are missing")
-    parts = [p for p in (dict(np.load(f)) for f in files) if p.get("kind", np.zeros(0)).size]
+    parts = [{k: v for k, v in p.items() if k != "stamp"} for p in (dict(np.load(f)) for f in files)]
+    parts = [p for p in parts if p.get("kind", np.zeros(0)).size]
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "results.npz", **out)
-    return {"rows": int(out["kind"].size)}
+    return {"rows": int(out["kind"].size), "partial_shards": [i for i, f in enumerate(files) if "partial" in f.name]}
