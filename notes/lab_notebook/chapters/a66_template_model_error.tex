@@ -263,9 +263,11 @@ in the likelihood (study 93 v2), and DR4's held-out predictive score.
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term
   shaped like the measured excess, its size $\eta_+$ fitted at the population level.
-\item First, how much washing out the likelihood needs as it is: study 93 v1's coverage, its reading extended to sweep
-  the smoothing width (0--0.05\,dex) and the tempering ($\beta$ from 1 to about 0.3) on the stored likelihoods, at no new
-  cost; the smallest setting that calibrates the bright stars.
+\item First, how much washing out the likelihood needs as it is: study 93 v1's coverage swept over the smoothing width
+  (0, 0.005, 0.01, 0.02, 0.05\,dex) and the tempering ($\beta$ = 1, 0.7, 0.5, 0.35, 0.25, 0.15) on the stored likelihoods,
+  at no new cost (\code{--sweep}, built 2026-11-30); the answer, the smallest setting that calibrates the bright third
+  (both its coverages within two binomial standard errors). Tested on synthetic mocks: calibrated likelihoods need none,
+  likelihoods twice too narrow are caught and need $\beta\approx0.25$.
 \item Then the cure, chosen by what the sweep shows: the model-error term (if the shortfall is missing power), the
   template's shape changed or the terms smoothed (if it is misplaced power); tested as study 93 v2 on the same mocks,
   then in the rehearsal (R2) and by DR4's held-out predictive score.

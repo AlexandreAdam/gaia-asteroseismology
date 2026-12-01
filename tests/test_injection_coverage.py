@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from gaia_asteroseismology.tasks.injection_coverage import hpd_rank, smooth_bins, x_posterior
 
@@ -65,3 +66,39 @@ def test_v1_s_reading_is_calibrated_when_truths_come_from_the_prior(tmp_path, mo
     res = s93.read_v1(tmp_path / "results.npz", tmp_path / "mocks.npz")
     for a in (0.5, 0.9):
         assert abs(np.mean(res["rank"] < a) - a) < 0.07
+
+
+def _synthetic_v1(tmp_path, overconfidence: float, seed: int = 7, n: int = 400):
+    """Mocks as study 93 v1 stores them, truths from a population; each likelihood a Gaussian of stated width
+    true width / ``overconfidence`` around a draw of true width (1: calibrated)."""
+    from gaia_asteroseismology.tasks.template_injection import MICROHERTZ_PER_DAY
+    rng = np.random.default_rng(seed)
+    numax = 10 ** rng.normal(0.2, 0.2, 199)
+    np.savez(tmp_path / "mocks.npz", numax_yu=numax, nu_N=numax / MICROHERTZ_PER_DAY, has_N=np.ones(199, bool))
+    edges = np.arange(-3.0, -0.3 + 0.002, 0.002)
+    c = 0.5 * (edges[1:] + edges[:-1])
+    star = rng.integers(0, 199, n)
+    x = np.log10(numax[star] / MICROHERTZ_PER_DAY)
+    width = rng.uniform(0.02, 0.3, n)
+    obs = x + width * rng.standard_normal(n)
+    stated = width / overconfidence
+    p = np.exp(-0.5 * ((c[None, :] - obs[:, None]) / stated[:, None]) ** 2)
+    p /= p.sum(axis=1, keepdims=True)
+    np.savez(tmp_path / "results.npz", kind=np.zeros(n, int), star=star, x_true=x, snr=1 / width, rank=np.zeros(n),
+             p=p.astype(np.float32), edges=edges)
+
+
+@pytest.mark.parametrize("overconfidence, beta_max, beta_min", [(1.0, 1.0, 1.0), (2.0, 0.35, 0.15)])
+def test_the_sweep_finds_the_wash_out_a_likelihood_needs(tmp_path, monkeypatch, overconfidence, beta_max, beta_min):
+    s93 = _study93()
+    _synthetic_v1(tmp_path, overconfidence)
+    import study_support as support
+    monkeypatch.setattr(support, "FIGURES", tmp_path)
+    monkeypatch.setattr(support, "replace_numbers", lambda prefix, d: None)
+    res = s93.sweep_v1(tmp_path / "results.npz", tmp_path / "mocks.npz")
+    beta = res["numbers"]["cvsBetaAll"]
+    assert beta != "none" and beta_min <= float(beta) <= beta_max
+    first = res["table"][0]                                   # w = 0, β = 1: the likelihood as it is
+    assert first["all"]["ok"] == (overconfidence == 1.0)
+    if overconfidence == 1.0:
+        assert res["numbers"]["cvsSmoothAll"] == "0"

@@ -9,6 +9,8 @@ likelihood is sharp, the bright and rich-epoch stars that carry much of the law'
 noise model or the outliers are wrong there, the posterior is narrow and wrong. This study asks whether the exact
 posterior covers the truth, star by star, on light curves the template does not describe.
 
+v0's run (``injection-coverage-v0``, read; v1 below is the one this file plans):
+
   coverage  50 tasks (``injection-coverage``): 300 of study 77's mocks at T1's noise (σ = 4 × 10⁻³, realization 0), 150
             real Kepler light curves at DR4's epochs (truth: Yu et al.'s ν_max) and 150 draws of the richer model N (truth:
             its ν_c), a seeded sample over the 199 stars and six sky positions; each with the pipeline's likelihood on
@@ -48,11 +50,21 @@ data are unchanged.
 
 Worst case 10 A100-hours, expected about 2.5. On ceph: 10 shards and one summary, about 2 MB (300 × 1 350 bins).
 
+**The wash-out sweep** (``--sweep``; figure bq03, numbers ``cvs``; A66's decisions): how much information the likelihood
+must lose to be calibrated, measured on v1's stored likelihoods at no new cost. For each smoothing width w (0, 0.005,
+0.01, 0.02, 0.05 dex: trust the comb's envelope, not its teeth) and each tempering β (1, 0.7, 0.5, 0.35, 0.25, 0.15: the
+likelihood raised to β, every error inflated by 1/√β), the coverage at 50 % and 90 % by S/N third and kind, under the
+truths' own prior. The answer is the smallest wash-out that calibrates the bright third (its 50 % and 90 % coverages
+within two binomial standard errors), and the same for all mocks: more than that throws away information. Tested on
+synthetic mocks: calibrated likelihoods need none (β = 1, w = 0), likelihoods twice too narrow fail as they are and are
+calibrated at β ≈ 0.25.
+
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/93_injection_coverage.py --machine rusty
     gaia-seismo-jobs submit injection-coverage-v1 --context --resources
     python studies/93_injection_coverage.py --read-v1        # after the fetch
+    python studies/93_injection_coverage.py --sweep          # the wash-out it needs
 """
 from __future__ import annotations
 
@@ -231,6 +243,126 @@ def read_v1(path: Path | None = None, mocks: Path | None = None) -> dict:
     return {"rank": rank, "rank_smooth": rank_s, "numbers": nums}
 
 
+SMOOTH_SWEEP = (0.0, 0.005, 0.01, 0.02, 0.05)          # dex: the likelihood smoothed over w before the prior
+TEMPER_SWEEP = (1.0, 0.7, 0.5, 0.35, 0.25, 0.15)        # the likelihood raised to β (errors inflated by 1/√β)
+CALIBRATED_SIGMA = 2.0                                  # a group is calibrated if its 50 % and 90 % coverages are
+                                                        # within this many binomial standard errors of 50 and 90 %
+
+
+def load_v1(path: Path | None = None) -> tuple[dict, np.ndarray]:
+    """v1's summary, the mocks whose truth lies inside the grid's range in x only (and the mask of those kept)."""
+    import study_support as support
+    path = path or support.DATA / "runs" / NAME / "summary" / "results.npz"
+    z = dict(np.load(path))
+    edges = z["edges"]
+    inside = (z["x_true"] >= edges[0]) & (z["x_true"] < edges[-1])
+    return {k: (v[inside] if k != "edges" and np.ndim(v) and len(v) == len(inside) else v) for k, v in z.items()}, inside
+
+
+def ranks_v1(z: dict, inp: dict, smooth_dex: float = 0.0, beta: float = 1.0, seed: int = 93) -> np.ndarray:
+    """Each mock's randomized highest-density rank of its truth under the posterior ∝ (L smoothed over ``smooth_dex``
+    dex)^β × the truths' leave-one-out prior (``loo_prior``): the washed-out likelihood's coverage."""
+    from gaia_asteroseismology.tasks.injection_coverage import hpd_rank, smooth_bins
+    edges = z["edges"]
+    centres = 0.5 * (edges[1:] + edges[:-1])
+    width = smooth_dex / float(edges[1] - edges[0])
+    rng = np.random.default_rng(seed)                    # the same tie-breaking draws for every setting
+    out = np.zeros(z["rank"].size)
+    for i in range(out.size):
+        like = np.asarray(z["p"][i], float)
+        if width > 0:
+            like = smooth_bins(like, width)
+        like = np.where(like > 0, like / max(like.max(), 1e-300), 0.0) ** beta
+        post = like * loo_prior(inp, int(z["kind"][i]), int(z["star"][i]), centres)
+        post /= max(post.sum(), 1e-300)
+        b = int(np.clip(np.searchsorted(edges, z["x_true"][i]) - 1, 0, centres.size - 1))
+        out[i] = hpd_rank(post, b, float(rng.random()))
+    return out
+
+
+def calibrated(rank: np.ndarray, sigma: float = CALIBRATED_SIGMA) -> bool:
+    """50 % and 90 % coverages within ``sigma`` binomial standard errors of 50 and 90 %."""
+    n = rank.size
+    return all(abs(np.mean(rank < a) - a) <= sigma * np.sqrt(a * (1 - a) / n) for a in (0.5, 0.9))
+
+
+def sweep_v1(path: Path | None = None, mocks: Path | None = None, write: bool = True) -> dict:
+    """The wash-out the likelihood needs (A66, decisions): coverage at 50 % and 90 % by S/N third and kind for every
+    smoothing width (``SMOOTH_SWEEP``, β = 1) and every tempering (``TEMPER_SWEEP``, no smoothing); the smallest of
+    each that calibrates the bright third (``calibrated``), and the same for all mocks. Figure bq03, numbers ``cvs``."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    z, _ = load_v1(path)
+    inp = dict(np.load(mocks or support.DATA / "template_injection" / "mocks.npz"))
+    terciles = np.quantile(z["snr"], [1 / 3, 2 / 3])
+    groups = {"faint": z["snr"] < terciles[0], "middle": (z["snr"] >= terciles[0]) & (z["snr"] < terciles[1]),
+              "bright": z["snr"] >= terciles[1], "all": np.ones(z["snr"].size, bool)}
+    kinds = {"kepler": z["kind"] == 0, "N": z["kind"] == 1}
+    settings = [("smooth", w, 1.0) for w in SMOOTH_SWEEP] + [("temper", 0.0, b) for b in TEMPER_SWEEP]
+    table = []
+    for axis, w, b in settings:
+        r = ranks_v1(z, inp, w, b)
+        row = {"axis": axis, "smooth": w, "beta": b}
+        for g, sel in groups.items():
+            row[g] = {"fifty": float(np.mean(r[sel] < 0.5)), "ninety": float(np.mean(r[sel] < 0.9)),
+                      "ok": calibrated(r[sel]), "n": int(sel.sum())}
+            for kname, ksel in kinds.items():
+                m = sel & ksel
+                row[f"{g}_{kname}"] = {"fifty": float(np.mean(r[m] < 0.5)), "ninety": float(np.mean(r[m] < 0.9)),
+                                       "n": int(m.sum())}
+        table.append(row)
+        print(f"{axis} w={w} β={b}: bright {row['bright']['fifty']:.2f}/{row['bright']['ninety']:.2f} "
+              f"all {row['all']['fifty']:.2f}/{row['all']['ninety']:.2f}", flush=True)
+
+    def smallest(axis, group):
+        rows = [t for t in table if t["axis"] == axis and t[group]["ok"]]
+        if not rows:
+            return None
+        return min(rows, key=lambda t: t["smooth"]) if axis == "smooth" else max(rows, key=lambda t: t["beta"])
+    nums = {"cvsMocks": str(z["rank"].size)}
+    for axis, key, word in (("smooth", "smooth", "Smooth"), ("temper", "beta", "Beta")):
+        for group in ("bright", "all"):
+            pick = smallest(axis, group)
+            nums[f"cvs{word}{group.capitalize()}"] = "none" if pick is None else f"{pick[key]:g}"
+    for t in table:
+        tag = (f"Smooth{str(t['smooth']).replace('.', 'p')}" if t["axis"] == "smooth"
+               else f"Beta{str(t['beta']).replace('.', 'p')}")
+        tag = tag.translate(str.maketrans("0123456789p", "ZOTHFVSENIP"))     # LaTeX names take no digits
+        for g in ("faint", "middle", "bright", "all"):
+            nums[f"cvs{tag}{g.capitalize()}Fifty"] = f"{100 * t[g]['fifty']:.0f}"
+            nums[f"cvs{tag}{g.capitalize()}Ninety"] = f"{100 * t[g]['ninety']:.0f}"
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 12}
+    colours = {"faint": "tab:blue", "middle": "tab:orange", "bright": "tab:red", "all": "k"}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5), sharey=True)
+        for a, axis, key, label in ((axes[0], "smooth", "smooth", "smoothing width w [dex]"),
+                                    (axes[1], "temper", "beta", r"tempering $\beta$ (errors $\times1/\sqrt{\beta}$)")):
+            rows = [t for t in table if t["axis"] == axis]
+            x = [t[key] for t in rows]
+            for g, colour in colours.items():
+                a.plot(x, [t[g]["ninety"] for t in rows], "o-", color=colour, lw=2.2, label=f"{g}, 90 %")
+                a.plot(x, [t[g]["fifty"] for t in rows], "o--", color=colour, lw=1.6, mfc="none")
+            a.axhline(0.9, color="0.6", ls=":")
+            a.axhline(0.5, color="0.6", ls=":")
+            a.set(xlabel=label, ylim=(0, 1))
+            if axis == "temper":
+                a.invert_xaxis()
+        axes[0].set_ylabel("truths inside (solid 90 %, dashed 50 %)")
+        axes[1].legend(loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False)
+        axes[0].set_title("trust the envelope, not the teeth")
+        axes[1].set_title("widen every star")
+        fig.tight_layout()
+        if write:
+            fig.savefig(support.FIGURES / "bq03_coverage_sweep.pdf", bbox_inches="tight")
+        plt.close(fig)
+    if write:
+        support.replace_numbers("cvs", nums)
+    return {"table": table, "numbers": nums}
+
+
+if __name__ == "__main__" and "--sweep" in sys.argv[1:]:
+    print(sweep_v1()["numbers"])
 if __name__ == "__main__" and "--read-v1" in sys.argv[1:]:
     print(read_v1()["numbers"])
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
