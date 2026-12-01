@@ -186,6 +186,79 @@ is the mismatch at unlimited data (at Gaia's resolution, but without its gaps, a
 noise only part of it is visible, which is what the coverage
 test measures.
 
+\section{An extended background}\label{sec:a66_extended}
+\textbf{Model N's background against the template's.} Every usable model N fit carries three broad background terms,
+oscillators of quality $1/\sqrt2$ (Harvey profiles $\propto(\sigma_k^2/f_k)/(1+(f/f_k)^4)$), each with its own amplitude: a
+slow term at $f/\nu_{\max}\approx0.05$ (quartiles 0.02--0.08; rms 0.21 of the comb's, with a wide spread), a granulation
+term at $\approx0.30$ (0.19--0.39; rms 0.73), and a broad envelope at $\approx1.3$ (0.9--9.5; rms 0.60). The template has
+one granulation term, at $0.32\,\nu_c$ (Kallinger et al.'s relation, which agrees with model N's median), but with its
+rms tied to the oscillation's, $0.5\,s\,\sigma_{\rm central}$, and no slow or envelope term. The three parts of the
+mismatch follow: the missing low-frequency power (no slow term, a granulation term held too weak), the spill below the
+centre and the missing central peak (with no envelope term the central mode is widened to carry the envelope's power).
+
+\textbf{The form.} The template's modes (central and side) kept, its tied granulation term removed, and free background
+terms added:
+\[
+P(f)=P_{\rm modes}(f;\nu_c,\Gamma,A,s,c)+\sum_k P_{\rm SHO}\big(f;\ \sigma_k=\beta_kA,\ f_k=\kappa_k\nu_c,\ Q=1/\sqrt2\big),
+\]
+$s$ then governing only the side modes. Three forms were projected onto model N as before, each from the plain
+template's solution: \emph{gran+env} (the granulation and envelope terms, $\kappa_k$ fixed at the Kepler medians 0.295 and
+1.30, the amplitudes $\beta_k$ free), \emph{all three} (with the slow term at 0.054), and \emph{gran+env, $\kappa$ free}. On
+spectra the extended template makes itself, the projection recovers them exactly, amplitudes included (a self-test).
+
+\textbf{Results} (Figure~\ref{fig:a66_extended}; medians over the \tdiStars{} giants):
+\begin{center}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+form & $\eta^2$ (quartiles) & $\eta_+^2$ & $\log_{10}(\nu_c/\nu_N)$ & $\eta^2>1$ & KL \\
+\midrule
+plain template & \tdxPlainEta{} (\tdxPlainEtaLow--\tdxPlainEtaHigh) & \tdxPlainMissing & \tdxPlainOffset & \tdxPlainOver & \tdxPlainKl \\
+gran+env, $\kappa$ fixed & \tdxGranEnvEta{} (\tdxGranEnvEtaLow--\tdxGranEnvEtaHigh) & \tdxGranEnvMissing & \tdxGranEnvOffset & \tdxGranEnvOver & \tdxGranEnvKl \\
+all three, $\kappa$ fixed & \tdxThreeEta{} (\tdxThreeEtaLow--\tdxThreeEtaHigh) & \tdxThreeMissing & \tdxThreeOffset & \tdxThreeOver & \tdxThreeKl \\
+gran+env, $\kappa$ free & \tdxKappaEta{} (\tdxKappaEtaLow--\tdxKappaEtaHigh) & \tdxKappaMissing & \tdxKappaOffset & \tdxKappaOver & \tdxKappaKl \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Two free amplitudes nearly halve the mismatch} ($\eta^2$ from \tdxPlainEta{} to \tdxGranEnvEta, the power
+  missed from \tdxPlainMissing{} to \tdxGranEnvMissing) and remove the tail of overshooting stars. The slow term adds little
+  (\tdxThreeEta): it sits where the LSP term already lives (at $\nu_{\max}=0.02$\,d$^{-1}$, $0.05\,\nu_{\max}$ is a period of
+  1\,000\,d, in the LSP prior's 300--2\,000\,d), so the likelihood's LSP term can carry it. Freeing the frequencies halves
+  it again (\tdxKappaEta), at two more parameters a star.
+\item \textbf{The centre's offset disappears}: from \tdxPlainOffset\,dex to \tdxGranEnvOffset{} with the background free. The
+  plain template's $\nu_c$ was dragged low to cover background power it could not otherwise describe; with a free
+  background the identity $\nu_c\to\nu_{\max}$ holds at unlimited data, and the question raised above (reconciling with
+  A58 and A60) becomes: does it hold at Gaia's sampling with the plain template? That is what A60's injections found
+  ($\pm0.01$\,dex within the alias-free window).
+\item \textbf{The fitted amplitudes}: the granulation term at $\beta=\tdxGranEnvBetaGran$ of the template's amplitude in the
+  median (the plain template's tie allows at most 0.5$\,s$ of its central mode), the envelope at \tdxGranEnvBetaEnv.
+\item \textbf{What remains} is the comb: model N's five modes with free heights against the template's three at fixed
+  ratios (the residual spike at $\nu_N$ in the figure). Those are the teeth whose trustworthiness the coverage test asks
+  about.
+\end{itemize}
+
+\textbf{A caveat: part of this is by construction.} Model N's background has exactly the Harvey form added here, so an
+extended template matches it partly because both are built from the same pieces. That the template's own background is
+the main source of its mismatch with model N is established; that real giants' backgrounds have this form is model N's
+assumption, fitted at Kepler's precision. The test on real light curves is the coverage test with the extended template
+in the likelihood (study 93 v2), and DR4's held-out predictive score.
+
+\textbf{What it would change, model and network.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The likelihood}: two amplitudes ($\beta_{\rm gran}$, $\beta_{\rm env}$) more per star, the frequencies fixed at
+  the Kepler medians scaled with $\nu_c$. The likelihood integrates them internally, as it does $A$ (Laplace), $s$ (7
+  nodes) and $Q$ (9 nodes): a few quadrature nodes each, the cost of each evaluation multiplied by their number. Their
+  distributions can be made population-level, fitted on the bright stars.
+\item \textbf{The network}: the training stream draws only templates (the nested template and its LSP); no Kepler
+  spectrum or model N enters it. With the amplitudes integrated by the likelihood, importance sampling need not propose
+  them and the head infers what it does now; only the training simulator changes, drawing the extended template with
+  $\beta_k$ from their prior, so that the network learns the posterior with the background marginalized. A head that
+  infers the $\beta_k$ (two more outputs, a retrain) is worth it only if their posteriors turn out sharp.
+\item \textbf{The rehearsal} is unaffected in its truths (model N and P, already richer); the extended template, if
+  adopted, enters its per-star likelihood in R2.
+\end{itemize}
+
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term
@@ -196,7 +269,12 @@ test measures.
 \item Then the cure, chosen by what the sweep shows: the model-error term (if the shortfall is missing power), the
   template's shape changed or the terms smoothed (if it is misplaced power); tested as study 93 v2 on the same mocks,
   then in the rehearsal (R2) and by DR4's held-out predictive score.
-\item The centre's offset reconciled with A58 and A60 before the exponents are trusted.
+\item The centre's offset reconciled with A58 and A60 before the exponents are trusted. With the extended background
+  it vanishes at unlimited data (Section~\ref{sec:a66_extended}): the plain template's offset is the background's.
+\item \textbf{Proposed}: the extended template (its tied granulation term replaced by free granulation and envelope
+  terms, $\kappa$ at the Kepler medians, the two amplitudes integrated by the likelihood) as the candidate likelihood,
+  tested on real light curves as study 93 v2 against the plain template, and, if it holds, in the training simulator and
+  the rehearsal's R2. A change to the likelihood after DR4's first look, not before: it reruns every star.
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -214,4 +292,14 @@ $c$ free (blue) and fixed at 1 (orange). Right: the share of the power the templ
 \caption{bs02, model N's spectrum (black) and the nearest template (orange; its terms dotted) for the four stars where
 the template fits worst (top row and bottom left), a median star and the best, against frequency over N's centre.}
 \label{fig:a66_examples}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bs03_extended_template}
+\caption{bs03, the plain template (orange) against the extended ones on the same \tdiStars{} Kepler giants: free
+granulation and envelope terms at the Kepler median frequencies (blue), with the slow term too (green), and with their
+frequencies free (purple). Left: model N minus the nearest template, in units of N's peak (median and quartiles). Right:
+the power placed wrong, $\eta^2$.}
+\label{fig:a66_extended}
 \end{figure}

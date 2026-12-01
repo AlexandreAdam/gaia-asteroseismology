@@ -31,9 +31,16 @@ describes model N's process is found and the residual spectrum read off:
 
 Numbers ``tdi…``, figure bs01. Laptop, numpy and scipy (minutes).
 
+**The extended template** (``--extended``; figure bs03, numbers ``tdx``): the template's tied granulation term replaced
+by free background terms, oscillators of quality 1/√2 at κ_k ν_c with rms β_k A, as model N's own background (every
+usable fit has three: slow at ~0.05 ν_max, granulation at ~0.3, an envelope at ~1.3): "gran+env" (κ at the Kepler
+medians, β free), "all three" (with the slow term), "gran+env, kappa free"; each projected from the plain template's
+solution, and compared with it on the same stars.
+
 Usage:
 
     python studies/97_template_discrepancy.py
+    python studies/97_template_discrepancy.py --extended      # after the first: it starts from its solutions
 """
 from __future__ import annotations
 
@@ -296,6 +303,125 @@ def read(write: bool = True) -> dict:
     return {"free": free, "fixed": fixed, "numbers": nums}
 
 
+# ---- the extended template: free background terms (A66, "An extended background") ---------------------------------
+KAPPA = {"gran": 0.295, "env": 1.30, "slow": 0.054}       # model N's background terms' f / ν_max, Kepler medians
+BETA0 = {"gran": 0.73, "env": 0.60, "slow": 0.21}          # their rms over the comb's, medians: the starts
+FORMS = {"gran+env": (("gran", "env"), False), "all three": (("gran", "env", "slow"), False),
+         "gran+env, kappa free": (("gran", "env"), True)}
+
+
+def extended_psd(params, f, terms, free_kappa: bool):
+    """The extended template's PSD: the template's modes (central and side, its tied granulation term removed) plus a
+    background term per name in ``terms``, an SHO of quality 1/√2 at κ_k ν_c with rms β_k A. ``params``: the template's
+    five (log ν_c, log Γ, log A, s, log c), then log β_k per term, then (``free_kappa``) log κ_k per term."""
+    from gaia_asteroseismology.stars.solar_like import nested_template_modes
+    from gaia_asteroseismology.stars.star_model import GRANULATION_Q
+    if not np.all(np.isfinite(params)) or not (np.log(0.5) < params[0] - params[1] < np.log(1e4)):
+        return None
+    nu_c, gam, amp = np.exp(params[:3])
+    s, c = float(np.clip(params[3], 0.0, 1.0)), float(np.exp(params[4]))
+    sig, nu0, q = nested_template_modes(nu_c, gam, amp, s, c, gran_amp=0.0)
+    out = [(a, b, d) for a, b, d in zip(sig, nu0, q, strict=True)]
+    k = len(terms)
+    beta = np.exp(params[5:5 + k])
+    kappa = np.exp(params[5 + k:5 + 2 * k]) if free_kappa else np.array([KAPPA[t] for t in terms])
+    if np.any(kappa > 20) or np.any(beta > 30):
+        return None
+    out += [(b * amp, kp * nu_c, GRANULATION_Q) for b, kp in zip(beta, kappa, strict=True)]
+    if min(x[1] for x in out) <= 0:
+        return None
+    return psd_of_terms(out, f)
+
+
+def project_extended(p_n, f, start, terms, free_kappa: bool, floor_share: float = FLOOR):
+    """The extended template nearest model N's process, from the plain template's solution ``start`` (its five
+    parameters) and the Kepler medians for the background: (params, P_T, KL)."""
+    from scipy.optimize import minimize
+    floor = floor_share * p_n.max()
+    target = p_n + floor
+
+    def kl(params):
+        pt = extended_psd(params, f, terms, free_kappa)
+        if pt is None:
+            return 1e9
+        r = target / (pt + floor)
+        return float(np.mean(r - np.log(r) - 1.0))
+    base = list(np.asarray(start, float)[:5])
+    best = None
+    for scale in (1.0, 0.3):                           # the background at the Kepler medians, and weaker
+        x0 = base + [np.log(BETA0[t] * scale) for t in terms] + ([np.log(KAPPA[t]) for t in terms] if free_kappa else [])
+        r = minimize(kl, x0, method="Nelder-Mead", options={"maxiter": 8000, "xatol": 1e-5, "fatol": 1e-9,
+                                                            "adaptive": True})
+        if best is None or r.fun < best.fun:
+            best = r
+    return best.x, extended_psd(best.x, f, terms, free_kappa), best.fun
+
+
+def extended(write: bool = True) -> dict:
+    """The extended template's forms (``FORMS``) on the same stars, against the plain template: η², η₊², the centre's
+    offset, the divergence; figure bs03 and numbers ``tdx``."""
+    import matplotlib.pyplot as plt
+    import study_support as support
+    inp = dict(np.load(support.DATA / "template_injection" / "mocks.npz"))
+    saved = np.load(support.DATA / "template_discrepancy.npz")
+    res = {"plain": {k: saved[f"free_{k}"] for k in ("eta2", "eta2_plus", "nu_c_ratio", "kl", "profile")}}
+    for name, (terms, free_kappa) in FORMS.items():
+        rows = []
+        for j, i in enumerate(saved["free_star"]):
+            i = int(i)
+            a, n = int(inp["start_N"][i]), int(inp["count_N"][i])
+            terms_n = np.asarray(inp["terms_N"][a:a + n], float)
+            nu_n = float(inp["nu_N"][i])
+            f = frequency_grid(nu_n)
+            p_n = psd_of_terms(terms_n, f)
+            params, p_t, kl = project_extended(p_n, f, saved["free_params"][j], terms, free_kappa)
+            d = p_n - p_t
+            total = np.trapezoid(p_n, f)
+            rows.append({"eta2": np.trapezoid(np.abs(d), f) / total,
+                         "eta2_plus": np.trapezoid(np.maximum(d, 0), f) / total,
+                         "nu_c_ratio": float(np.exp(params[0]) / nu_n), "kl": kl,
+                         "profile": np.interp(SHAPE_BINS, f / nu_n, d / p_n.max()),
+                         "beta": np.exp(params[5:5 + len(terms)])})
+        res[name] = {k: np.array([r[k] for r in rows]) for k in rows[0]}
+        print(f"{name}: η² {np.median(res[name]['eta2']):.2f}, missing {np.median(res[name]['eta2_plus']):.2f}, "
+              f"offset {np.median(np.log10(res[name]['nu_c_ratio'])):+.3f}", flush=True)
+    words = {"plain": "Plain", "gran+env": "GranEnv", "all three": "Three", "gran+env, kappa free": "Kappa"}
+    nums = {}
+    for name, r in res.items():
+        w = words[name]
+        nums[f"tdx{w}Eta"] = f"{np.median(r['eta2']):.2f}"
+        nums[f"tdx{w}EtaLow"], nums[f"tdx{w}EtaHigh"] = (f"{v:.2f}" for v in np.quantile(r["eta2"], [0.25, 0.75]))
+        nums[f"tdx{w}Missing"] = f"{np.median(r['eta2_plus']):.2f}"
+        nums[f"tdx{w}Offset"] = f"{np.median(np.log10(r['nu_c_ratio'])):+.3f}"
+        nums[f"tdx{w}Kl"] = f"{np.median(r['kl']):.3f}"
+        nums[f"tdx{w}Over"] = str(int(np.sum(r["eta2"] > 1)))
+        if "beta" in r:
+            for t, b in zip(FORMS[name][0], r["beta"].T, strict=True):
+                nums[f"tdx{w}Beta{t.capitalize()}"] = f"{np.median(b):.2f}"
+    big = {"font.size": 15, "axes.titlesize": 16, "axes.labelsize": 15, "xtick.labelsize": 13, "ytick.labelsize": 13,
+           "legend.fontsize": 12}
+    colours = {"plain": "tab:orange", "gran+env": "tab:blue", "all three": "tab:green",
+               "gran+env, kappa free": "tab:purple"}
+    with plt.rc_context(big):
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+        for name, r in res.items():
+            q = np.quantile(r["profile"], [0.25, 0.5, 0.75], axis=0)
+            axes[0].fill_between(SHAPE_BINS, q[0], q[2], color=colours[name], alpha=0.15, lw=0)
+            axes[0].plot(SHAPE_BINS, q[1], color=colours[name], lw=2.2, label=name)
+            axes[1].hist(r["eta2"], np.linspace(0, 1.2, 37), histtype="step", lw=2.2, color=colours[name])
+        axes[0].axhline(0, color="0.5", lw=1)
+        axes[0].set(xlabel=r"$f/\nu_N$", ylabel="model N − template (of N's peak)", title="where it is wrong")
+        axes[0].legend(frameon=False)
+        axes[1].set(xlabel=r"$\eta^2$: power placed wrong", ylabel="Kepler giants", title="how much")
+        fig.tight_layout()
+        if write:
+            fig.savefig(support.FIGURES / "bs03_extended_template.pdf", bbox_inches="tight")
+        plt.close(fig)
+    if write:
+        support.replace_numbers("tdx", nums)
+    return {"res": res, "numbers": nums}
+
+
 def tail_numbers() -> dict:
     """Numbers ``tdt``: how many stars the projection overshoots (η² > 1: the template placing more power than the
     star has), from the saved results (``read``'s ``template_discrepancy.npz``)."""
@@ -306,6 +432,8 @@ def tail_numbers() -> dict:
     return nums
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "--extended" in sys.argv[1:]:
+    print(extended()["numbers"])
+elif __name__ == "__main__":
     out = read()
     print(out["numbers"], tail_numbers())
