@@ -422,11 +422,22 @@ def done(path) -> set:
         return set(int(s) for s in h5["stars/source_id"][()]) if "stars" in h5 and "source_id" in h5["stars"] else set()
 
 
-def read(path) -> dict:
-    """A shard (or merged) file: {"stars": columns, "cells": columns, "lsp": columns, "draws": columns, "attrs":
-    header}; only the rows of stars whose row was completed (``source_id`` written last, ``append``)."""
+def _open(path, mode: str, locking: bool | None = None):
+    """``h5py.File``, with HDF5's file locking off when ``locking`` is False (an h5py without the option: as usual)."""
     import h5py
-    with h5py.File(path, "r") as h5:
+    if locking is None:
+        return h5py.File(path, mode)
+    try:
+        return h5py.File(path, mode, locking=locking)
+    except TypeError:
+        return h5py.File(path, mode)
+
+
+def read(path, locking: bool | None = None) -> dict:
+    """A shard (or merged) file: {"stars": columns, "cells": columns, "lsp": columns, "draws": columns, "attrs":
+    header}; only the rows of stars whose row was completed (``source_id`` written last, ``append``). ``locking``
+    False: HDF5's file lock off (``add_capture``, re-reading the file this process has just written)."""
+    with _open(path, "r", locking) as h5:
         out = {g: {k: v[()] for k, v in h5[g].items()} for g in ("stars", "cells", "lsp", "draws") if g in h5}
         out["attrs"] = dict(h5.attrs)
     st = out.get("stars")
@@ -534,14 +545,14 @@ def lsp_capture(stage: dict, i: int, width: float = CAPTURE_DEX) -> float:
 
 def add_capture(path) -> None:
     """The merged file's per-star ``lsp_capture`` (``lsp_capture``) and ``lsp_flag`` (it at least ½) columns,
-    rewritten."""
-    import h5py
-    stage = read(path)
+    rewritten. The file is opened with HDF5's lock off: this process has just written and closed it, and on ceph the
+    write's lock can outlive the close (rehearsal-v1-pilot's merge, 2026-11-30: "unable to lock file, errno 11")."""
+    stage = read(path, locking=False)
     st = stage.get("stars") or {}
     if "source_id" not in st:
         return
     p = np.array([lsp_capture(stage, i) for i in range(len(st["source_id"]))], float)
-    with h5py.File(path, "a") as h5:
+    with _open(path, "a", locking=False) as h5:
         for name, v in (("lsp_capture", p), ("lsp_flag", np.nan_to_num(p) >= 0.5)):
             if name in h5["stars"]:
                 del h5["stars"][name]
