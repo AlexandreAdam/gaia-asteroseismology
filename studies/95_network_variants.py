@@ -14,9 +14,16 @@ Every variant here therefore carries two changes from study 62 (2026-11-30):
     computed in the network from the rows the likelihood sees, in the encoder's context and straight to the head as
     Fourier features of log ν at scales from 10⁻³ to 1 dex (a student's suggestion: conditioning the head on the
     periodogram improved results dramatically; the comb handed to the network instead of inferred);
-  * **the focused noise schedule** (``--time-sampling focused``): the training's noise levels drawn mostly where the
-    posteriors have structure (λ ~ N(1.5, 3²) truncated, a fifth still uniform), 8 % of draws above λ = 7 instead of
-    28 %, the sampler's range unchanged.
+  * **less training below the likelihood's structure**, in two versions:
+      v1 (``network-variants-v1``, training since 2026-11-30): the "focused" noise sampling (``--time-sampling
+      focused``), λ ~ N(1.5, 3²) truncated to the range, a fifth still uniform: 8 % of draws above λ = 7 instead of
+      28 %. Kept running (your call) and judged on its results, though a non-uniform draw risks under-training its
+      tails (the high-noise start of every trajectory, the low-noise end).
+      v2 (``network-variants-v2``, planned, the fallback if v1's networks are poor): study 62's uniform sampling in λ,
+      the diffusion's smallest noise raised from 10⁻⁵ to 1.2 × 10⁻⁴ of the prior's width (``--sigma-zero``), so λ runs
+      from −4.9 to 9.0 instead of 11.5: 15 % of the draws above λ = 7. The path is the same straight one, only its end
+      moved, and the sampler stops at the same end; a bright star's narrowest peak is about ten times wider than the
+      residual noise. It reads v1's library and validation set.
 Each with study 62's architecture otherwise, its optimizer and checkpointing (so any can be trained on: ``train-more``
 stages, ``--init-from``):
 
@@ -30,14 +37,14 @@ stages, ``--init-from``):
                 star's posterior under that population: the guidance learnt, not applied.
   pop-seven-d   production's parameters, conditioned on the population as pop-two-d.
 
-**The v2 stream** (v1 of this study, 2026-11-30; v0, on study 62's stream, cancelled before it trained): every variant
+**The v2 stream** (since v1 of this study, 2026-11-30; v0, on study 62's stream, cancelled before it trained): every variant
 trains on ``calibrated_v2`` (PLAN T1.19 (b)), the inputs DR4 will give and the rehearsal v1 already gives: each star's
 own jitter (10⁻⁴–3 × 10⁻³), its fitted value (to 20 %) folded into the errors as the per-star stage does; each row's
 error scattered by 25 % and each star's error curve scaled by 0.5–2; each star's own outlier rate (10⁻³–3 × 10⁻²:
 heavy-tailed spikes, mis-calibrated transits, another source's flux); the bad epochs' rows kept; each star's blend from
 the physical prior. Not yet in it: the LSP prior's lower edge scaling with ν_max (A61's decision, after December 2:
 the 300-day edge stays, the capture flag lists the stars at it), and the blend prior's star counts are provisional
-(register row F5). So the run draws its own validation set on the same stream:
+(register row F5). So v1 drew its own validation set on the same stream, and v2 reads it (``SOURCE``):
 
   library      ``epoch-library``, study 62's (10⁵ positions, the same seed: the same sky and the same lunes). genx,
                1 CPU, 8 GB, 30 min.
@@ -59,20 +66,22 @@ trained further. On ceph: per variant 10 checkpoints and 40 snapshots of ~25 MB 
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/95_network_variants.py --machine rusty
-    gaia-seismo-jobs submit network-variants-v1 --context --resources
+    gaia-seismo-jobs submit network-variants-v2 --context --resources
 """
 from __future__ import annotations
 
-NAME = "network-variants-v1"                            # v0 (study 62's stream) cancelled before it trained
-SOURCE = NAME                                           # its own library and v2 validation set
+NAME = "network-variants-v2"            # the fallback (module docstring): v1, the "focused" noise sampling, is training
+                                        # (submitted from this file at 4125195); v0 (study 62's stream) was cancelled
+SOURCE = "network-variants-v1"                          # v1's library and v2 validation set, already on ceph
 N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # study 62's
 PRESET = "calibrated_v2"
+SIGMA_ZERO = 1.2e-4             # the diffusion's smallest noise: λ up to 9.0 (study 62: 10⁻⁵, λ up to 11.5)
 STEPS, CHECKPOINT_EVERY, SNAPSHOT_EVERY = 500_000, 50_000, 12_500
 MODEL = {"template": True, "lsp": True, "g_only": True}
 MODEL_SET = {"lsp": True, "g_only": True}               # training-set's options (the template is its default)
 TRAIN = {**MODEL, "source_run": SOURCE, "library_stage": "library", "validation_stage": "validation", "preset": PRESET,
          "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1",
-         "max_minutes": 1380.0, "partial_ok": True, "periodogram": 8, "time_sampling": "focused"}
+         "max_minutes": 1380.0, "partial_ok": True, "periodogram": 8, "sigma_zero": SIGMA_ZERO}
 VARIANTS = {"seven-d": {}, "two-d": {"parameters": "xd"}, "pop-two-d": {"parameters": "xd", "population": True},
             "pop-seven-d": {"population": True}}
 TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 13, "mem": "24G",
@@ -84,12 +93,14 @@ GENX = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:30:00"
 
 def run():
     from gaia_asteroseismology.tasks import Run, Stage
+    own = SOURCE == NAME                       # the data drawn in this run, or read from the run that drew them
     data = (Stage("library", "epoch-library", {"n_positions": N_POSITIONS, "seed": SEED}, resources=GENX),
             Stage("validation", "training-set", {"n_stars": N_PER_SHARD, "seed": SEED + 101, "split": "validation",
                                                  "library_stage": "library", "preset": PRESET, **MODEL_SET},
-                  count=N_SHARDS, resources=GENX, depends_on=("library",)))
+                  count=N_SHARDS, resources=GENX, depends_on=("library",))) if own else ()
     return Run(NAME, data + tuple(Stage(name, "train-posterior", {**TRAIN, **opts}, resources=TRAIN_GPU,
-                                        depends_on=("library", "validation"))
+                                        depends_on=("library", "validation") if own else ())
                                   for name, opts in VARIANTS.items()),
-               description="Study 95: production's network with the periodogram's peaks and a focused noise "
-                                       "schedule; as a 2-D head; conditioned on the population (2-D, 7-D)")
+               description="Study 95: production's network with the periodogram's peaks and the noise range ending "
+                                       "where the likelihood's structure does; as a 2-D head; conditioned on the "
+                                       "population (2-D, 7-D)")

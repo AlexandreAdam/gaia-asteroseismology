@@ -542,7 +542,8 @@ make it infer it from about a hundred noisy rows.
 a finer integration closes the gap. What limits it is what it is asked to draw (the seven-dimensional posterior under
 the training prior) against what the law needs (the star's term near the population). That is the case for the
 variants below: options 3 and 4, now built and planned as study 95 (production's parameters, a 2-D network, and 2-D and 7-D networks conditioned
-on the population, all four with the periodogram's peaks and a focused noise schedule, $5\times10^5$ steps each); and for the likelihood-driven methods of option 1 (study 94, below).
+on the population, all four with the periodogram's peaks and less training below the likelihood's structure,
+$5\times10^5$ steps each); and for the likelihood-driven methods of option 1 (study 94, below).
 
 \subsection*{Does the network need a different architecture? (for discussion)}\label{sec:a54_architecture}
 \textbf{What the network is asked to do now}: draw a star's seven parameters from its posterior under the training prior,
@@ -586,6 +587,8 @@ kernels + IS, $K=16\,384$ & \ptoIsSixteenStars & \ptoIsSixteenMeasured & \ptoIsS
 exact density + IS, $K=16\,384$ & \ptoFlowStars & \ptoFlowMeasured & \ptoFlowBound \\
 guided + IS, $K=16\,384$ (all 27 densities) & \ptoSoneStars & \ptoSoneMeasured & \ptoSoneBound \\
 tempered SMC (all 27 densities) & \ptoTemperStars & \ptoTemperMeasured & \ptoTemperBound \\
+hybrid, 300 cells (study 96) & \ptoHybridThreeHundredStars & \ptoHybridThreeHundredMeasured & \ptoHybridThreeHundredBound \\
+hybrid, 3\,000 cells (study 96) & \ptoHybridThreeThousandStars & \ptoHybridThreeThousandMeasured & \ptoHybridThreeThousandBound \\
 control, $K=4\,096$ & \ptoControlStars & \ptoControlMeasured & \ptoControlBound \\
 adaptive grid, 1\,000 cells & \ptoGridOneThousandStars & \ptoGridOneThousandMeasured & \ptoGridOneThousandBound \\
 adaptive grid, 5\,000 cells & \ptoGridFiveThousandStars & \ptoGridFiveThousandMeasured & \ptoGridFiveThousandBound \\
@@ -718,7 +721,43 @@ positive twist telescopes, so the estimate stays exact, and the final weight sti
 particle that ends outside keeps no weight (a test checks that). SMC stays out of study 96 all the same: even fixed, its
 cost and its errors here leave it no place for DR4.
 
-\subsection*{What study 95 trains: the periodogram's peaks and a focused noise schedule (2026-11-30)}\label{sec:a54_variants}
+\textbf{The hybrid on every gold star (study 96, 2026-11-30).} On the 130 gold stars without an LSP, beside the
+network's kernels at 16\,384 draws in the same run, on the same stars (Figure~\ref{fig:a54_pareto}, the green curve; the
+table above):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+method (study 96, 130 stars) & measured & bound & A100-s a star (median) \\
+\midrule
+network draws as kernels + IS, 16\,384 & \ptoKernelsNinetySixMeasured & \ptoKernelsNinetySixBound & 11 \\
+hybrid, 300 cells & \ptoHybridThreeHundredMeasured & \ptoHybridThreeHundredBound & 140 \\
+hybrid, 3\,000 cells & \ptoHybridThreeThousandMeasured & \ptoHybridThreeThousandBound & 280 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Like for like, the hybrid improves on the kernels by about 1.6 in the measured bias and 2 in its bound},
+  for about thirteen times the cost. The kernels' own numbers on these 130 stars are far better than the checkpoint
+  curve's (\ptoIsSixteenMeasured{} measured, \ptoIsSixteenBound{} bound, on 30 stars, the first two of each cell, which give
+  the rich and bright cells a heavy weight): a 30-star estimate of the worst exponent's bias is noisy, and comparisons
+  between methods belong on the same stars.
+\item \textbf{The hybrid's measured bias is the references' own floor} (\ptoFloorMeasured{} measured when one reference run
+  is scored against the other), and the kernels' is less than twice it: on the gold sample, neither can be told well from
+  the references; only the grid at 5\,000 cells sits clearly below (\ptoGridFiveThousandMeasured{} measured, eight times
+  the hybrid's cost).
+\item 3\,000 cells are no better than 300, at twice the cost.
+\item The hybrid's random part, 2.2, widens the law's error bars by $\sqrt{1+R^2}\approx2.4$ at $10^6$ stars, against 1.2
+  for the grid's 0.7.
+\end{itemize}
+\textbf{What it means for the routing.} The gold sample's floor, not the methods, now limits the comparison: the
+kernels, the hybrid and the grid at 2\,000 cells all sit within a factor of two of it, fifty times above the science's
+budget (9 in these units). Which of them reaches the budget only the rehearsal at scale can say (R2, the calibration
+size). The kernels at 11 A100-seconds a star remain the economical default; the hybrid, at thirteen times their cost
+(about 6\,000 A100-hours for T1's $1.6\times10^5$ stars), is for the stars where the kernels' weights fail (high
+$\hat k$), a rung of the fallback ladder rather than a route for every star.
+
+\subsection*{What study 95 trains: the periodogram's peaks and less training below the likelihood's structure (2026-11-30)}\label{sec:a54_variants}
 The architecture options above, with two changes the diagnosis calls for, each in every variant.
 
 \textbf{The periodogram's peaks} (a student's suggestion: conditioning the head on the periodogram's top peaks improved
@@ -766,11 +805,22 @@ the peaks instead of inferring them:
   same way, so that its score can follow the comb in its own coordinate. That changes the head's architecture.
 \end{itemize}
 
-\textbf{The focused noise schedule.} The training draws the noise level $\lambda$ from a normal of centre 1.5 and width 3
-truncated to the diffusion's range ($-4.9$ to 11.5), with a fifth of the draws still uniform over it: 8\,\% of draws
-above $\lambda=7$, where the loss sits at its floor, instead of 28\,\%, and 76\,\% in $-2\le\lambda\le6$, the comb's range,
-instead of 49\,\%. The range itself is unchanged, so the samplers still integrate to the lowest noise and bright stars'
-draws stay sharp. (A training choice, not an architecture: \code{train-posterior --time-sampling focused}.)
+\textbf{The noise range} (revised 2026-11-30, your call). The first plan drew the training's noise levels from a
+truncated normal in $\lambda$ (centre 1.5, width 3, a fifth still uniform): 8\,\% of draws above $\lambda=7$ instead of
+28\,\%; the four networks training now (\code{network-variants-v1}) use it, and are judged on their results. The training
+distribution of noise levels does not change the probability-flow ODE (the denoising loss has the true score as its
+optimum at every level, whatever the weights), but with finite capacity it decides where the learned field is
+accurate, and a non-uniform draw leaves its tails under-trained: the high-noise tail, where every trajectory starts,
+and the low-noise end, where the draws are sharpened; the learned trajectories then wander there, which the solver
+sees as curvature. A uniform draw, study 62's, gives every level the sampler crosses its share. So the fallback,
+planned should v1's networks be poor (\code{network-variants-v2}), keeps the schedule uniform and ends the range where
+the likelihood's structure does: the diffusion's smallest noise raised from $10^{-5}$
+to $1.2\times10^{-4}$ of the prior's width (\code{--sigma-zero}), $\lambda$ from $-4.9$ to 9.0 instead of 11.5, 15\,\% of
+the draws above $\lambda=7$ instead of 28\,\%. The straight path is unchanged, only its end moved, and the sampler stops
+at the same end, so training and sampling cover the same levels; the solver's grid, uniform in $\lambda$, spaces its
+steps over the shorter range. The residual noise is about a tenth of a bright star's narrowest peak (0.002\,dex in
+$\nu_c$), a 1\,\% widening that the importance weights correct. The global default stays at $10^{-5}$: study 62's
+checkpoints were trained with it, and resuming them must keep it.
 
 \textbf{The training stream: v2} (decided 2026-11-30, the first submission on study 62's stream cancelled before it
 trained). Study 62 trained on the \code{calibrated} stream: one known jitter, exact reported errors, one outlier rate,

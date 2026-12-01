@@ -641,7 +641,9 @@ def real_scores(runs: Path, refs: dict) -> dict:
         st = stars_of(path, arm)
         if len(st) >= 2:
             points[name] = (st, True)
-    return {"offsets": offsets, "props": props, "curves": curves, "points": points}
+    same_run = stars_of("gold-hybrid-v0/arms", "is16384")                  # study 96's kernels, the hybrid's stars
+    return {"offsets": offsets, "props": props, "curves": curves, "points": points,
+            "kernels_96": same_run if len(same_run) >= 2 else None}
 
 
 def route_bias(stars: list, raw: dict, weights, f_bar, random: bool, keys=None) -> dict:
@@ -685,8 +687,13 @@ def pareto_numbers(runs: Path, refs: dict, raw: dict, weights, f_bar) -> dict:
             "Temper": ((None, raw["points"][TEMPER][0]) if TEMPER in raw["points"] else None, True),
             "Control": ((None, raw["points"]["control (no LSP head)"][0]) if "control (no LSP head)" in raw["points"]
                         else None, True)}
-    words = {"100": "OneHundred", "250": "TwoHundredFifty", "500": "FiveHundred", "1000": "OneThousand",
-             "2000": "TwoThousand", "5000": "FiveThousand", "20000": "TwentyThousand"}   # LaTeX names take no digits
+    words = {"100": "OneHundred", "250": "TwoHundredFifty", "300": "ThreeHundred", "500": "FiveHundred",
+             "1000": "OneThousand", "2000": "TwoThousand", "3000": "ThreeThousand", "5000": "FiveThousand",
+             "20000": "TwentyThousand"}                                                  # LaTeX names take no digits
+    for label, st, _ in raw["curves"].get("hybrid", []):                    # study 96: importance-weighted, random
+        rows[f"Hybrid{words[label.split()[0]]}"] = ((None, st), True)
+    if raw.get("kernels_96"):                                               # its kernels, on the same 130 stars
+        rows["KernelsNinetySix"] = ((None, raw["kernels_96"]), True)
     for label, st, _ in raw["curves"].get("grid", []):
         rows[f"Grid{words[label.split()[0]]}"] = ((None, st), False)
     for label, st, _ in raw["curves"].get("nested sampling", []):
