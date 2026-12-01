@@ -145,3 +145,29 @@ def test_study_62_s_head_still_loads():
         pytest.skip("study 62's head is not on this machine")
     model, _ = load_portable(path)
     assert model.encoder.config.periodogram == 0 and model.head.config.time_sampling == "log_snr"
+
+
+@pytest.mark.slow
+def test_a_two_d_head_runs_production_s_flow_arms_with_a_kernel_head(tiny_run, tmp_path):
+    """A 2-D head (``--parameters xd``) in ``production-is`` (A67): its flow arms, unguided, guided and mixed, as
+    proposals in (x, u) times a 7-D kernel head's other five coordinates, give finite terms on every density; without a
+    kernel head it is refused."""
+    from gaia_asteroseismology.tasks.posterior_training import train_posterior
+    from gaia_asteroseismology.tasks.production_arms import production_is
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    s62, root = tiny_run
+    heads = {}
+    for parameters in ("xd", ""):
+        ctx = TaskContext("head", f"pair-{parameters or 'seven'}", 0, 1, root)
+        train_posterior(ctx, **dict(s62.TINY_TRAIN), parameters=parameters)
+        heads[parameters] = str(ctx.output_dir / "model_00.eqx")
+    tiny = {"strata": "0,0.1,0.3,1,3,1e9", "stratum_counts": "1,1,1,1,1", "n_draw": 600, "refits": 0,
+            "offsets_x": "0,0.1", "offsets_d": "0", "chunk": 1024, "head_draws": 64, "is_draws": "", "lsp": True}
+    ctx = TaskContext("gold", "two-d", 0, 1, tmp_path)
+    with pytest.raises(ValueError, match="kernel-head"):
+        production_is(ctx, head=heads["xd"], **tiny, flow_draws="64", flow_forms="none")
+    production_is(ctx, head=heads["xd"], kernel_head=heads[""], **tiny, flow_draws="64", flow_forms="none,tmpd,mix",
+                  flow_steps=8)
+    with np.load(ctx.output_dir / "star_000.npz") as z:
+        for arm in ("flow64", "tmpd64", "mix64"):
+            assert np.all(np.isfinite(z[f"{arm}/terms"])) and z[f"{arm}/k_hat_population"].shape == (2,), arm

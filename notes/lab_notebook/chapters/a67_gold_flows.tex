@@ -63,9 +63,9 @@ coordinate, which on faint stars is most of them.
 
 \paragraph{2-D} The head infers only $(x,\log\Delta\nu)$, the two coordinates the population acts on, marginalized over the
 other five. A smaller target, to be sharper where it matters; the other five are left to the likelihood (the grid's
-integration, or the 7-D network's kernels in them). \emph{Not in this run}: production's route needs a proposal in all
-seven coordinates, and the 2-D heads need an adaptor (the 2-D flow's draws in $(x,u)$ with their exact density, times a
-proposal in the other five with its own) that is not built. They follow if a 7-D variant shows the periodogram helps.
+integration, or the 7-D network's kernels in them). Production's route needs a proposal in all seven coordinates, so
+a 2-D head runs as the hybrid does (Section~\ref{sec:a67_arms}): the 2-D flow's draws in $(x,u)$ in place of the
+grid's cells, times the other five from a 7-D head's kernels. Built after v0 was submitted, they run as study 99 v1.
 
 \paragraph{Conditioned on the population} Each training star is given a population density, a Gaussian in
 $(x,\log\Delta\nu)$ with widths drawn log-uniformly in \nvhPopWidthXLow--\nvhPopWidthXHigh~dex in $x$ and
@@ -163,9 +163,23 @@ stage & network & arms \\
 \code{production} & study 62's & \code{flow}, \code{tmpd}, \code{mix} \\
 \code{seven-d} & study 95's 7-D & \code{flow}, \code{tmpd}, \code{mix}, \code{is16384} \\
 \code{pop-seven-d} & study 95's 7-D, population & \code{flow} (the guidance learnt), \code{is16384} \\
+\midrule
+\code{two-d} (v1) & study 95's 2-D & \code{flow}, \code{tmpd}, \code{mix}, each in $(x,u)$ \\
+\code{pop-two-d} (v1) & study 95's 2-D, population & \code{flow} in $(x,u)$ \\
 \bottomrule
 \end{tabular}
 \end{center}
+\paragraph{The 2-D heads' arms} (v1, \code{gold-flows-v1}). A 2-D head gives draws of $(x,u)$ only. Each of its arms is
+the hybrid's proposal with the flow in place of the grid:
+\[
+q(z)=\tfrac1{10}\,\mathcal U_{\rm box}(z)+\tfrac9{10}\,q_{xu}(x,u)\,\Big[\tfrac12\,\mathcal U(z_{3..7})+\tfrac12\,K(z_{3..7})\Big],
+\]
+$q_{xu}$ the 2-D flow's density in $(x,u)$, $q(\varphi)$ carried by the map's Jacobian
+$h_\nu\,h_n(n-1)/n$, at any point by the reverse ODE (\code{guided\_flow.FlowPair}; it integrates to one on a toy, a
+test), and $K$ study 62's kernels in the other five coordinates; the mixed arm takes $q_{xu}$ as the half-and-half mixture
+of the unguided and the guided 2-D flows. On gold star 108 (the laptop, 256 draws) every arm runs, its evidence within a
+nat of the 7-D arms'. Cost: about 10 A100-minutes a star for \code{two-d}, 3 for \code{pop-two-d}, about 28 A100-hours
+(195 at the limits). It is submitted once v0 has drained: the GPU partition holds at most 500 of a user's tasks.
 
 \paragraph{First look and cost} (the laptop, gold star 108, of middle posterior width, 1\,024 draws at 128 steps).
 Effective draws under the population at its centre (the median over the 27 densities): the unguided flow 5.4 (4.0), the

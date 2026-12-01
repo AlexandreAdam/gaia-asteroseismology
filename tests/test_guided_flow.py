@@ -370,3 +370,19 @@ def test_the_density_at_given_points_matches_the_draws_own(bimodal, form):
     back = gf.log_density(b.head, None, guide, phi, 128)
     ok = np.isfinite(np.asarray(lq))
     assert np.median(np.abs(np.asarray(back - lq)[ok])) < 0.02
+
+
+def test_a_two_d_flow_is_a_normalized_proposal_in_x_and_u(bimodal):
+    """``FlowPair`` (a 2-D head's flow as a proposal in (x, u), A67): its density at any point integrates to one over
+    (x, u), and its draws' histogram follows it."""
+    b = bimodal
+    pair = gf.FlowPair(b.head, SPACE, None, gf.NoGuidance(), steps=64, batch=4096)
+    xu = pair.sample(4000, np.random.default_rng(0))
+    assert xu.shape == (4000, 2) and np.all(xu[:, 1] > 0)
+    lo, hi = xu.min(0) - 0.3, xu.max(0) + 0.3
+    gx, gu = np.linspace(lo[0], hi[0], 160), np.linspace(max(lo[1], 1e-3), hi[1], 160)
+    grid = np.stack(np.meshgrid(gx, gu, indexing="ij"), -1).reshape(-1, 2)
+    dens = np.exp(pair.log_density(grid))
+    assert np.sum(dens) * (gx[1] - gx[0]) * (gu[1] - gu[0]) == pytest.approx(1.0, abs=0.03)
+    at = pair.log_density(xu)                              # the draws sit where the density is
+    assert np.median(at) > np.quantile(np.log(np.maximum(dens, 1e-300)), 0.9)

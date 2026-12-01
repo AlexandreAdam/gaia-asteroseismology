@@ -41,6 +41,11 @@ exact divergence (the trace of the velocity's Jacobian, the guidance's included)
 Heun on the same grid: the continuous flow's density, which the sampled map's matches to the integrator's error. A
 defensive mixture of two flows needs it (each draw's density under the other: A54, "the mixture").
 
+**A 2-D head as a proposal in (x, u)** (``FlowPair``; A67): a head inferring only (φ_ν, φ_n) gives draws of
+x = m_ν + h_ν φ_ν and u = log₁₀ n, n = 1 + 10^{m_n + h_n φ_n}, with log q(x, u) = log q(φ) − log h_ν − log(h_n (n − 1)/n),
+and its density at any (x, u) by the inverse map and ``log_density``; a product with a proposal in the other
+coordinates makes it a proposal for the star's term (``importance_terms.Product``, as the hybrid's grid).
+
 **The stochastic route** (``sample_sde_with_weights``): the guided reverse SDE (Euler–Maruyama, optionally with
 Langevin corrector steps), each path weighted on the path-space target, the tilted density at x₀ times the exact forward
 noising chain; its log weight's negative is the draw's effective density for the same IS step (A53, C4).
@@ -245,6 +250,43 @@ def log_density(head, z, guide, phi, steps: int = 32):
         (x_t, acc), _ = jax.lax.scan(step, (jnp.asarray(x, F32), jnp.zeros((), F32)), (ts[:-1], ts[1:]))
         return head.sde.prior_log_prob(x_t) + acc
     return jax.vmap(one)(jnp.asarray(phi, F32))
+
+
+class FlowPair:
+    """A 2-D head's flow as a proposal in (x, u) (module docstring, "A 2-D head as a proposal"): ``sample(n, rng)`` and
+    ``log_density(xu)`` (the reverse ODE at any point), always in full batches of ``batch`` (the last padded), so that
+    the compiled shapes do not depend on n."""
+
+    def __init__(self, head, space, z, guide, steps: int = 32, batch: int = 1024):
+        if tuple(space.names) != ("frequency", "dnu_factor"):
+            raise ValueError(f"FlowPair needs a head inferring (frequency, dnu_factor), not {space.names}")
+        self.head, self.z, self.guide, self.steps, self.batch = head, z, guide, steps, batch
+        self.m_nu, self.h_nu, self.m_n, self.h_n = _coordinates(space)[2]
+
+    def _xu(self, phi):
+        phi = np.asarray(phi, float)
+        x = self.m_nu + self.h_nu * phi[:, 0]
+        n = 1.0 + 10.0 ** (self.m_n + self.h_n * phi[:, 1])
+        log_jac = np.log(self.h_nu) + np.log(self.h_n * (n - 1.0) / n)
+        return np.column_stack([x, np.log10(n)]), log_jac
+
+    def sample(self, n, rng):
+        key = jax.random.PRNGKey(int(rng.integers(2**31 - 1)))
+        out = [self._xu(np.asarray(sample_with_density(self.head, self.z, self.guide, jax.random.fold_in(key, b),
+                                                         self.batch, self.steps)[0]))[0]
+               for b in range(0, n, self.batch)]
+        return np.concatenate(out)[:n] if out else np.zeros((0, 2))
+
+    def log_density(self, xu):
+        xu = np.atleast_2d(np.asarray(xu, float))
+        ok = xu[:, 1] > 0                                  # n > 1
+        phi = np.column_stack([(xu[:, 0] - self.m_nu) / self.h_nu,
+                               (np.log10(np.where(ok, 10.0 ** xu[:, 1] - 1.0, 1.0)) - self.m_n) / self.h_n])
+        pad = np.concatenate([phi, np.zeros((-len(phi) % self.batch, 2))])
+        lq = np.concatenate([np.asarray(log_density(self.head, self.z, self.guide, pad[b:b + self.batch], self.steps))
+                             for b in range(0, len(pad), self.batch)])[:len(phi)] if len(phi) else np.zeros(0)
+        _, log_jac = self._xu(phi)
+        return np.where(ok & np.isfinite(lq), lq - log_jac, -np.inf)
 
 
 def _log_normal(x, mean, var):

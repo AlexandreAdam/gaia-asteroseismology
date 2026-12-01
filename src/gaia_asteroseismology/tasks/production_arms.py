@@ -134,7 +134,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   flow_draws: str = "", flow_forms: str = "none,tmpd", temper_particles: int = 0,
                   hybrid_cells: str = "", hybrid_draws: int = 16384, smc_particles: str = "", smc_steps: int = 256,
                   smc_checkpoints: int = 8, smc_mh: int = 2,
-                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0):
+                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0, kernel_head: str = ""):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
     ``model.eqx``; relative to the project's results folder). The selection's options and ``offsets_*``, ``refits``,
@@ -159,7 +159,12 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     the pilot's Ẑ times the particles' weighted ratio of each density to the pilot's; their se from the weights alone
     (one run: the SMC's own variance is not in it). A population-conditioned network (study 95's ``--population``)
     is given the pilot population (``pop_pilot``'s centre, the densities' widths) in its context, so its own draws
-    target the star's posterior under it (the guidance learnt): its unguided flow and kernels only."""
+    target the star's posterior under it (the guidance learnt): its unguided flow and kernels only. A 2-D head (study
+    95's ``--parameters xd``: (frequency, dnu_factor) only; A67) needs ``kernel_head``, a 7-D head whose kernels give the
+    other five coordinates: each flow arm is then the hybrid's construction with the flow in place of the grid, the box's
+    uniform (a tenth) or the flow's (x, u) (``guided_flow.FlowPair``, its density at any point by the reverse ODE) times
+    the kernels' other five mixed half with their box (``mix``: the two flows' pairs half and half); its ``head/z`` and
+    ``is<K>`` arms are the kernel head's."""
     import dataclasses
     from pathlib import Path
 
@@ -181,10 +186,20 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     snr, theta, star, stratum, token = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
     path = Path(head) if Path(head).is_absolute() else Path(ctx.output_root).parent / head
     model, _ = load_portable(path)
-    missing = [n for n in HEAD_NAMES if n not in model.space.names]
+    two_d = tuple(model.space.names) == ("frequency", "dnu_factor")
+    kernels = model
+    if two_d:                                         # a 2-D head (docstring): the other five from a 7-D head's kernels
+        if not kernel_head:
+            raise ValueError(f"{path} infers only (frequency, dnu_factor): give --kernel-head, a 7-D head")
+        if temper_particles or smc_particles.strip() or hybrid_cells.strip():
+            raise ValueError("a 2-D head runs the flow arms (and the kernel head's is<K>) only")
+        kpath = Path(kernel_head) if Path(kernel_head).is_absolute() else Path(ctx.output_root).parent / kernel_head
+        kernels, _ = load_portable(kpath)
+    missing = [n for n in HEAD_NAMES if n not in kernels.space.names]
     if missing:
-        raise ValueError(f"{path} infers {model.space.names}, not the one model's (missing {missing})")
+        raise ValueError(f"{path} infers {kernels.space.names}, not the one model's (missing {missing})")
     batch = pack([g_rows(token)])
+    kernel_batch = batch                              # the kernel head is never conditioned on the population
     encoder = getattr(model, "encoder", None)          # a stand-in head (tests) has none
     conditioned = bool(encoder is not None and getattr(encoder.config, "population", False))
     if conditioned:                                   # study 95's population-conditioned networks: the pilot population
@@ -207,7 +222,10 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
           f"device {jax.devices()[0]}", flush=True)
 
     def draws_of():
-        d = model.sample(batch, jax.random.PRNGKey(arm_seed + ctx.index), head_draws, steps=head_steps, method="heun")
+        d = (kernels.sample(kernel_batch, jax.random.PRNGKey(arm_seed + ctx.index), head_draws, steps=head_steps,
+                            method="heun") if two_d else
+             model.sample(batch, jax.random.PRNGKey(arm_seed + ctx.index), head_draws, steps=head_steps,
+                          method="heun"))
         return z_of_draws({n: np.asarray(d[n])[0] for n in HEAD_NAMES})
 
     z_head = draws_of()                                              # warm-up: the sampler and each likelihood batch
@@ -256,15 +274,24 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
             phi = np.concatenate([pu, pg_])
             lq = np.concatenate([np.logaddexp(lu, lg_at_u), np.logaddexp(lu_at_g, lg)]) - np.log(2.0)
             return gf.to_z(model.space, phi, lq, lsp=True)
+        def pair_proposal(f):                          # a 2-D head's flow arm (docstring)
+            def pair(g):
+                return gf.FlowPair(model.head, model.space, encoding, guides[g], steps_flow, FLOW_BATCH)
+            q_xu = it.Mixture([pair("none"), pair("tmpd")], [0.5, 0.5]) if f == "mix" else pair(f)
+            rest = it.Mixture([it.Uniform(it.Box(box.lo[2:], box.hi[2:])), it.Kernels.on(z_head[:, 2:], 1.5)],
+                              [0.5, 0.5])
+            return it.Mixture([it.Uniform(box), it.Product([q_xu, rest], [2, len(box.lo) - 2])], [0.1, 0.9])
         seed_ks = flow_ks + ([temper_seed] if temper_particles else [])
+        if two_d:                                     # FlowPair compiles only full batches
+            seed_ks = [FLOW_BATCH]
         shapes = {min(FLOW_BATCH, k) for k in seed_ks} | {k % FLOW_BATCH for k in seed_ks if k % FLOW_BATCH}
-        if "mix" in forms:
+        if "mix" in forms and not two_d:
             halves = [k // 2 for k in flow_ks] + [k - k // 2 for k in flow_ks]
             shapes |= {min(FLOW_BATCH, k) for k in halves} | {k % FLOW_BATCH for k in halves if k % FLOW_BATCH}
         for f in guides:                                   # warm-up: each guidance's compiled shapes
             for n in sorted(shapes):
                 ph, _ = gf.sample_with_density(model.head, encoding, guides[f], jax.random.PRNGKey(0), n, steps_flow)
-                if "mix" in forms and f in ("none", "tmpd"):
+                if two_d or ("mix" in forms and f in ("none", "tmpd")):
                     gf.log_density(model.head, encoding, guides[f], ph, steps_flow)
 
     def record(name, r, seconds, extra=None):
@@ -289,8 +316,12 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
         for k in flow_ks:
             t0 = time.time()
             key = jax.random.PRNGKey(arm_seed + 7 + ctx.index)
-            zf, lqz = mixture_draws_of(k, key) if f == "mix" else flow_draws_of(guides[f], k, key)
-            record(f"{FLOW_ARMS[f]}{k}", it.estimate_from_draws(ev, zf, lqz, box, densities), time.time() - t0)
+            if two_d:
+                r = it.estimate(ev, pair_proposal(f), box, k, densities, rng)
+            else:
+                zf, lqz = mixture_draws_of(k, key) if f == "mix" else flow_draws_of(guides[f], k, key)
+                r = it.estimate_from_draws(ev, zf, lqz, box, densities)
+            record(f"{FLOW_ARMS[f]}{k}", r, time.time() - t0)
     for c in (int(v) for v in hybrid_cells.split(",") if v.strip()):     # the network places a small grid (A51)
         from ..star_inference import adaptive_grid as ag
         t0 = time.time()
@@ -313,6 +344,7 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     meta = {"index": ctx.index, "stratum": stratum, "snr": snr, "theta": theta.tolist(), "rows": int(len(star.y)),
             "lsp": bool(lsp), "head": str(head), "head_draws": head_draws, "head_steps": head_steps,
             "flow_steps": (flow_steps or head_steps) if flow_ks else None, "population_conditioned": conditioned,
+            "two_d": two_d, "kernel_head": str(kernel_head) if two_d else None,
             "offsets": [[a, b] for a, b, _ in dens], "widths": [WIDTH_X, WIDTH_D], "x_range": list(xr),
             "device": str(jax.devices()[0]), "arms": rows}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
