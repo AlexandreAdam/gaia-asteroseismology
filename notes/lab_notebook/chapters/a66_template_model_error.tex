@@ -1,0 +1,217 @@
+\chapter[The template's model error]{The template's model error: how wrong is the template, and how should the likelihood
+carry it? (study 97)}\label{ch:a66_model_error}
+
+\section{Purpose}\label{sec:a66_purpose}
+Every per-star method, the grid, nested sampling and the network's importance sampling, computes the integral of one
+likelihood, and the law is only as right as that likelihood. The question this chapter starts on came out of the
+coverage test (Chapter~\ref{ch:a54_gold}, ``Can we trust the likelihood?''): if the likelihood is narrower than the
+truth warrants, the population fit is confidently wrong, and some information must be \emph{washed out} before the
+fit. How much, and in what form?
+
+The classical answer is a free per-star \textbf{jitter}: extra white noise, fitted to each star, that widens the errors
+where the model misfits. In our pipeline the jitter is something else: the \emph{instrument's} excess noise
+$j(\Omega,G,c)$, measured on 30\,000 quiet stars as a function of sky position, magnitude and colour (study 63; the
+instrument fit of every run). It must stay a measurement: letting it float per star would confound the instrument with
+the star's model error. A model-error term has to be separate.
+
+\textbf{Do the two even compete?} They scale differently. The instrument's jitter is about $1.2\times10^{-3}$ in relative
+flux whatever the star. A model error is a share of the star's own signal: if the template misdescribes a fraction
+$\eta^2$ of the star's oscillation power, the error is about $\eta A$, $A$ the star's amplitude. T1's amplitudes run from
+about $10^{-3}$ to $10^{-1}$: on bright, high-amplitude stars a model error of any size swamps the jitter; on faint ones,
+the majority, the jitter and the photon noise dominate. So the jitter is not pointless, it sets the noise floor of most
+stars; and because one term scales with $A$ and the other does not, they can be told apart across stars.
+
+\textbf{What form?} A free white excess noise would widen the errors evenly over frequency. The template's errors, if it
+has them, sit where its signal is: wrong mode heights, a missing background, a central mode of the wrong width. Before
+choosing a form, this chapter measures the template's actual mismatch, on the best description of real giants we have.
+
+\section{The models}\label{sec:a66_models}
+\textbf{The template} (the model book, Chapter~\ref{M-ch:b2_signals}; the likelihood of every per-star method): a
+Gaussian process whose power spectrum is a sum of stochastically driven damped oscillators (SHO terms), a central mode
+at $\nu_c$ of width $\Gamma$ and total rms $A$, two side modes at $\nu_c\pm c\,\Delta\nu_{\rm SR}(\nu_c)$ of relative rms $0.7s$, and a
+granulation term at $\nu_{\rm gran}(\nu_c)$ of relative rms $0.5s$ and quality $1/\sqrt2$: five parameters
+$(\nu_c,\Gamma,A,s,c)$; the adopted template fixes $s=c=1$, the likelihood integrates them (A60).
+
+\textbf{Model N} (study 72; study 77's input): a richer Gaussian process fitted to each of 199 Kepler giants' power
+spectra at Kepler's precision (Yu et al.'s sample): a comb of radial and dipole modes around its centre $\nu_N$, each
+with its own amplitude and quality, a granulation term, a high-frequency term and a slow background. It is what we take
+as the star's true process: the best description of real giants we have, at a precision Gaia will never reach.
+
+\section{What we did}\label{sec:a66_did}
+\textbf{The stars.} Of the 199 model N fits, \tdiStars{} found the oscillation: a comb holding at least a fifth of the
+power, centred within 0.15\,dex of Yu et al.'s $\nu_{\max}$. The other fits put all the power in broad background terms
+(the comb's amplitudes at zero, its qualities at their bounds, the centre three times above $\nu_{\max}$); the
+template's own granulation term reproduces such a spectrum exactly, so they say nothing of its mismatch and are left
+out.
+
+\textbf{The projection.} For each star, the template nearest model N's process: its $(\nu_c,\Gamma,A,s,c)$ minimizing the
+Kullback--Leibler divergence from N's Gaussian process to the template's. For stationary Gaussian processes it is the
+Whittle sum over frequency,
+\[
+{\rm KL}\propto\sum_f\left[\frac{P_N(f)}{P_T(f)}-\log\frac{P_N(f)}{P_T(f)}-1\right],
+\]
+on a linear grid from $\nu_N/20$ to $3\nu_N$ (3\,000 frequencies, and at least three per $1/T$), both spectra plus a common
+floor of $10^{-3}$ of N's peak (where both are negligible against any noise, the ratio says nothing). \textbf{Both
+spectra as Gaia resolves them}: over DR4's baseline $T\approx2\,000$\,d no mode is seen narrower than about $1/T$, so every
+oscillator's linewidth $\Gamma=f_0/Q$, in model N and in the template, is widened by $1/T$, its power kept. Without
+this the measurement had an artifact (the first version, below): the projection could shrink the template's modes
+below the grid's spacing, where the divergence barely sees them while their integrated power counts in full. This is the template a fit would converge
+to with unlimited data at Gaia's resolution: the best the template can do, not what a noisy fit does. It is minimized by
+Nelder--Mead from nine starts ($\nu_c$ at $\nu_N$ and $\pm0.15$ in the log, $\nu_c/\Gamma$ of 5, 20, 60), within the
+template's own family (qualities 0.5--$10^4$, no mode at negative frequency); and again with $s=c=1$.
+
+\textbf{The measures.} The discrepancy $D(f)=P_N(f)-P_T(f)$, and
+\[
+\eta^2=\frac{\int|D|\,df}{\int P_N\,df},\qquad \eta_+^2=\frac{\int\max(D,0)\,df}{\int P_N\,df}:
+\]
+the power the template places wrong and the power it misses outright (what an added model-error component would have
+to carry; the rest of $|D|$ is power the template puts where the star has none), both in units of the star's power.
+$\eta^2$ is not bounded by 1: a template that overshoots can place more power wrong than the star has.
+
+\textbf{An asymmetry to keep in mind.} The divergence penalizes missing power (the ratio $P_N/P_T$ large) linearly and
+excess power ($P_N/P_T$ small) only logarithmically: the projection covers the star's power before it matches its
+shape, and where the template cannot follow a narrow peak it overshoots it rather than leave power uncovered. That is
+the right projection for a likelihood (it is the parameter a fit converges to), but it inflates $\eta^2$ wherever the
+star has a narrow feature. Where $|D|$ sits:
+below $\nu_N/2$, within $0.5$--$2\,\nu_N$, above. Its shape: $D/\max P_N$ against $f/\nu_N$, stacked over the stars. And
+the template's centre against N's, $\log_{10}(\nu_c/\nu_N)$.
+
+\textbf{Tests.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Self-test}: the method on spectra it should describe exactly, \tdiTestN{} templates of random
+  $(\nu_c,\Gamma,A,s,c)$ over the giants' range in place of model N. It recovers them: the largest $\eta^2$ is
+  \tdiTestEta{} and the largest centre offset \tdiTestOffset\,dex. A non-zero $\eta^2$ on the Kepler giants is the
+  template's, not the method's.
+\item \textbf{Sensitivity}: the floor at $10^{-4}$ and $10^{-2}$ of the peak instead of $10^{-3}$, and the grid narrowed to
+  $\nu_N/10$--$2\nu_N$ (results below).
+\item \textbf{The first version's artifact}: compared at unlimited resolution on a fixed grid of 3\,000 frequencies, a few
+  stars came out with $\eta^2$ up to 25, the template placing 25 times the star's power: its modes had become spikes
+  narrower than the grid's spacing (qualities near the prior's $10^4$), towering over model N's peaks where they hit a
+  grid point and invisible between. The self-test had not caught it (its templates' qualities stay below about 60).
+  Comparing the spectra at Gaia's resolution, on a grid fine enough to resolve it, removes it: the three worst stars
+  then come out at $\eta^2\approx0.8$. The measurement is, by construction, the mismatch Gaia could see.
+\end{itemize}
+
+\section{Results}\label{sec:a66_results}
+\textbf{How much} (Figure~\ref{fig:a66_discrepancy}, right). The template places about half of the power wrong:
+$\eta^2=\tdiFreeEtaMedian$ in the median (quartiles \tdiFreeEtaLow--\tdiFreeEtaHigh) with $s$ and $c$ free,
+\tdiFixedEtaMedian{} (\tdiFixedEtaLow--\tdiFixedEtaHigh) with $s=c=1$: freeing the template's shape buys little. The power it
+misses outright is $\eta_+^2=\tdiFreeMissingMedian$ (\tdiFreeMissingLow--\tdiFreeMissingHigh): an added model-error component
+would carry about a fifth of a star's power, $\eta_+\approx0.5$ of its amplitude. A tail of \tdtFreeOver{} stars
+(\tdtFixedOver{} with $s=c=1$) has $\eta^2>1$, up to \tdiLargestEta: the template overshooting a narrow peak (below). The
+median divergence per frequency is \tdiFreeKl.
+
+\textbf{Where} (Figure~\ref{fig:a66_discrepancy}, left). \tdiFreeBandMid\,\% of $\int|D|$ lies within $0.5$--$2\,\nu_N$,
+\tdiFreeBandLow\,\% below $\nu_N/2$, none above. The shape is structured, three parts:
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \textbf{missing low-frequency power}, $f\lesssim0.3\,\nu_N$: model N carries a background the template's single
+  granulation term under-describes;
+\item \textbf{excess template power}, $0.4$--$0.9\,\nu_N$: the template spills power too far below its centre, its central
+  mode broadened to cover the comb;
+\item \textbf{missing power at $\nu_N$}: model N's central mode is narrower and higher than the template's.
+\end{enumerate}
+
+\textbf{The worst cases} (Figure~\ref{fig:a66_examples}): the four stars of largest $\eta^2$ (KIC \tdiExamples), a median
+one and the best. In all four, model N's power sits in narrow modes (a dominant central mode, and side modes or a comb
+of smaller ones) over a broad background. The template has one linewidth for all its modes, side modes at fixed height
+ratios and a single granulation term, and the projection compromises: its central mode overshoots N's narrow peak
+several times over (the divergence's asymmetry), its side modes land where N has small or no peaks, and its background
+is too high at the lowest frequencies in some stars, too low between the peaks in others. The median star (KIC
+3657874) has a comb of five modes of comparable height that the template replaces by one broad hump: the template's
+envelope is right, its teeth are not. The best star has a broad, smooth comb the template's three modes describe well.
+
+\textbf{The centre.} The nearest template's $\nu_c$ sits below model N's centre, which itself agrees with Yu et al.'s
+$\nu_{\max}$ to 0.1\,\%: $\log_{10}(\nu_c/\nu_N)=\tdiFreeOffset$ in the median (quartiles \tdiFreeOffsetLow{} to
+\tdiFreeOffsetHigh), \tdiFixedOffset{} with $s=c=1$, with a trend of \tdiFreeOffsetSlope$\,\pm\,$\tdiFreeOffsetSlopeErr{}
+per dex of $\nu_{\max}$ (\tdiFixedOffsetSlope$\,\pm\,$\tdiFixedOffsetSlopeErr{} with $s=c=1$).
+
+\textbf{Sensitivity.}
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+setting & $\eta^2$ & $\eta_+^2$ & $\log_{10}(\nu_c/\nu_N)$ \\
+\midrule
+floor $10^{-3}$ of the peak, $\nu_N/20$--$3\nu_N$ (adopted) & \tdiFreeEtaMedian & \tdiFreeMissingMedian & \tdiFreeOffset \\
+floor $10^{-4}$ & \tdiFloorLowEta & \tdiFloorLowMissing & \tdiFloorLowOffset \\
+floor $10^{-2}$ & \tdiFloorHighEta & \tdiFloorHighMissing & \tdiFloorHighOffset \\
+grid $\nu_N/10$--$2\nu_N$ & \tdiNarrowEta & \tdiNarrowMissing & \tdiNarrowOffset \\
+\bottomrule
+\end{tabular}
+\end{center}
+(Medians over the stars, $s$ and $c$ free.) The size of the mismatch is robust to the settings, $\eta^2$ within
+0.43--0.47 and $\eta_+^2$ within 0.21--0.23. The centre's offset is not: it roughly halves with a higher floor or a
+narrower range, both of which give the low-frequency background less weight. Part of the offset is the template
+trading its centre against the background it under-describes, so it depends on how much of the background the
+comparison sees: one more reason it must be measured where Gaia's fits actually look (below).
+
+\section{Discussion}\label{sec:a66_discussion}
+\textbf{The template is substantially wrong for real giants, and not in a white way.} About half of the power is
+misplaced, a fifth missed outright, and the mismatch sits at and below the signal's own frequencies. A white excess
+noise is the wrong form for washing out: it would widen the errors everywhere evenly, too much where the template is
+fine and too little at the comb, where the coverage test's question lives.
+
+\textbf{Two parts, two responses.}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{What the template misses} (the low-frequency background, the central mode's peak) can be carried by an
+  added component: a \textbf{model-error term}, a second Gaussian process of variance $\eta_+^2A^2$, its spectrum shaped
+  like the measured excess and placed relative to $\nu_c$, marginalized like the template's other parameters. $\eta_+$
+  cannot be fitted per star (a faint star cannot tell it from noise); it is a population-level parameter, fitted to the
+  summed evidence of the stars that can tell, the bright ones, its prior from this measurement. Its spectrum must differ
+  from the template's own terms, or it trades off against $A$ and $\Gamma$.
+\item \textbf{What the template puts where the star has none} (the spill below its centre) cannot be removed by adding
+  variance: it is a wrong shape. Either the template is changed (a background term with its own amplitude, separate
+  from the oscillation's; a central mode free to be narrower than the comb's envelope), or the population fit tolerates
+  it by smoothing each star's term over the alias spacing or tempering its likelihood.
+\end{itemize}
+
+\textbf{The centre's offset must be reconciled.} At unlimited data, at Gaia's resolution, the nearest template's $\nu_c$ is
+\tdiFreeOffset\,dex below $\nu_{\max}$, with a trend in $\nu_{\max}$. The injections at Gaia's own sampling found the fits
+within the alias-free window unbiased to $\pm0.01$\,dex (A60) and $\nu_c\approx\nu_{\max}$ at Gaia's resolution (A58). The
+two differ in what they measure: the projection weights every frequency by its share of the divergence, while a Gaia fit
+sees the spectrum through the window function and the noise, which blur the comb and the background alike. Before the
+measuring stick's identity $\nu_c\to\nu_{\max}$ is trusted at the exponents' precision this must be settled: a constant
+offset is absorbed by the law's $f_\nu$ and the Kepler anchors, a trend with $\nu_{\max}$ is not.
+
+\textbf{Does a model-error term break the network?} No. In production the network is a proposal; importance sampling
+weighs its draws by the exact likelihood, model-error term included, and stays correct as long as the draws cover the
+target, which the term only widens. Only the effective sample suffers; if the term is adopted, the network is fine-tuned
+on simulations of the inference model itself (the template plus the term, $\eta$ drawn over its range and given to the
+network as context, as the population is), not on model N, whose parameters are not the head's.
+
+\textbf{Limits.} Model N is itself a model, fitted at Kepler's precision; where it errs, this measurement inherits its
+errors. The Kepler giants ($\nu_{\max}$ 0.25--7\,\textmu Hz) are less luminous than most of T1, so the size of the
+mismatch at T1's luminosities is an extrapolation, which DR4's own bright stars can settle by fitting $\eta_+$. And this
+is the mismatch at unlimited data (at Gaia's resolution, but without its gaps, aliases and noise); at Gaia's sampling and
+noise only part of it is visible, which is what the coverage
+test measures.
+
+\section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term
+  shaped like the measured excess, its size $\eta_+$ fitted at the population level.
+\item First, how much washing out the likelihood needs as it is: study 93 v1's coverage, its reading extended to sweep
+  the smoothing width (0--0.05\,dex) and the tempering ($\beta$ from 1 to about 0.3) on the stored likelihoods, at no new
+  cost; the smallest setting that calibrates the bright stars.
+\item Then the cure, chosen by what the sweep shows: the model-error term (if the shortfall is missing power), the
+  template's shape changed or the terms smoothed (if it is misplaced power); tested as study 93 v2 on the same mocks,
+  then in the rehearsal (R2) and by DR4's held-out predictive score.
+\item The centre's offset reconciled with A58 and A60 before the exponents are trusted.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bs01_template_discrepancy}
+\caption{bs01, the template against model N on \tdiStars{} Kepler giants. Left: model N's spectrum minus the nearest
+template's, in units of N's peak, against frequency over N's centre (median and quartiles over the stars), with $s$ and
+$c$ free (blue) and fixed at 1 (orange). Right: the share of the power the template places wrong, $\eta^2$.}
+\label{fig:a66_discrepancy}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bs02_template_examples}
+\caption{bs02, model N's spectrum (black) and the nearest template (orange; its terms dotted) for the four stars where
+the template fits worst (top row and bottom left), a median star and the best, against frequency over N's centre.}
+\label{fig:a66_examples}
+\end{figure}
