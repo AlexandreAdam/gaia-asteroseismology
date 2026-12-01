@@ -317,6 +317,70 @@ calibrated). Left: the likelihood smoothed over $w$; right: raised to $\beta$. S
 \label{fig:a66_sweep}
 \end{figure}
 
+\section{The extended background on light curves (study 98, 2026-12-01)}\label{sec:a66_study98}
+\paragraph{Purpose.} Study 97 found that free granulation and envelope terms halve the template's mismatch with model N
+and remove its centre offset, but on power spectra at unlimited data. The question for T1: on light curves at DR4's
+epochs and T1's noise, does the extended template fit better, does it move $\nu_c$, and which profile do real stars
+prefer? It decides whether the extended template goes to the coverage test (study 93 v2) and into the likelihood.
+
+\paragraph{What we did} (\code{studies/98\_background\_injection.py}; figure bt01, numbers \code{bgi}). Study 78's mocks at
+T1's noise ($\sigma=4\times10^{-3}$): the Kepler giants' real light curves at DR4's epochs, model N's draws, and real
+OGLE-III LMC light curves, each with an LSP. Each fitted by maximum likelihood from the same starts with the template and
+its LSP (\code{lsp}), and with the tied granulation term replaced by free granulation and envelope terms, in Harvey's
+profile (\code{lsp\_bg}) or Karoff's (\code{lsp\_bgk}). v0 timed out (its rows saved only at the end); v1 saves every
+mock. Read here on the \bgiMocks{} mocks finished so far (of 2\,688; 49 of 200 tasks still running, so OGLE's, the
+slowest, are the least complete).
+
+\paragraph{Results} (Figure~\ref{fig:a66_bt01}):
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+ & Kepler & model N & OGLE \\
+\midrule
+mocks & \bgiKeplerN & \bgiNN & \bgiOgleN \\
+background worth its two parameters ($\Delta$BIC $>0$), Harvey & \bgiKeplerPreferHarvey\,\% & \bgiNPreferHarvey\,\% & \bgiOglePreferHarvey\,\% \\
+\quad Karoff & \bgiKeplerPreferKaroff\,\% & \bgiNPreferKaroff\,\% & \bgiOglePreferKaroff\,\% \\
+median log-likelihood gain, Harvey [nat] & \bgiKeplerDeltaHarvey & \bgiNDeltaHarvey & \bgiOgleDeltaHarvey \\
+granulation amplitude at its lower bound & \bgiKeplerAtBoundHarvey\,\% & \bgiNAtBoundHarvey\,\% & \bgiOgleAtBoundHarvey\,\% \\
+Karoff's profile preferred over Harvey's & \bgiKeplerKaroffOverHarvey\,\% & \bgiNKaroffOverHarvey\,\% & \bgiOgleKaroffOverHarvey\,\% \\
+on the right alias: plain, Harvey & \bgiKeplerRightLsp, \bgiKeplerRightHarvey\,\% & \bgiNRightLsp, \bgiNRightHarvey\,\% & \bgiOgleRightLsp, \bgiOgleRightHarvey\,\% \\
+$\nu_c$'s offset there (plain) [dex] & \bgiKeplerOffsetLsp & \bgiNOffsetLsp & \bgiOgleOffsetLsp \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{At T1's noise the background is invisible.} The free terms gain about \bgiKeplerDeltaHarvey~nat in the
+  median against the \bgiPenalty{} their two parameters cost; they earn it on 2--3\,\% of the mocks, and about half the fits
+  put the granulation amplitude at its lower bound, the data preferring none. Even model N's mocks, whose background has
+  exactly this form, do not ask for it: the mismatch study 97 measured is real but drowned in Gaia's noise at T1's
+  amplitudes.
+\item \textbf{Neither profile is preferred}: Karoff's over Harvey's on 41--47\,\% of the mocks, a median difference of 0.0.
+\item \textbf{$\nu_c$ does not move.} The share of fits on the right alias is about a fifth with or without the
+  background (it is the aliases, A60, not the template's shape, that decide where a single fit lands); on the right
+  alias every model is within 0.005~dex of the truth. Study 97's offset at unlimited data does not survive Gaia's
+  sampling and noise.
+\end{itemize}
+
+\paragraph{What it decides} (proposed, 2026-12-01). The extended template does \emph{not} go into the likelihood: at
+T1's noise the data cannot see the background it adds, so it cannot be what biases the faint stars' likelihood low
+(study 93 v1). Study 93 v2 (the coverage test with the extended template) is not worth running. The faint stars' bias
+must come from elsewhere: the aliases' structure, the LSP, the noise model; the S/N split in the rehearsal (A49) is
+where it is measured on the law, and the model-error term $\eta_+$ (Section~\ref{sec:a66_discussion}) stays unbuilt,
+since its own premise, missing power the data can see, is what this test found absent at T1's noise. To revisit on the
+complete run (the remaining mocks, OGLE's especially) and on DR4's bright stars, where the background may become
+visible.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bt01_background_injection}
+\caption{bt01, study 98 (\bgiMocks{} of 2\,688 mocks). Left: $\Delta$BIC of the free background against the plain
+template (above 0: worth its two parameters), Harvey's (solid) and Karoff's (dashed) profile. Middle: Karoff's profile
+against Harvey's. Right: $\log_{10}(\nu_c/\mathrm{truth})$ on the right alias (median and quartiles), plain (open),
+Harvey (square), Karoff (diamond).}
+\label{fig:a66_bt01}
+\end{figure}
+
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term

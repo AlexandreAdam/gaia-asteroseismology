@@ -97,7 +97,8 @@ def run(local: bool = False):
 
 
 def read(path: Path | None = None, write: bool = True) -> dict:
-    """bt01 and numbers ``bgi`` (module docstring)."""
+    """bt01 and numbers ``bgi`` (module docstring); ``path`` a summary's ``results.npz`` (by default the run's; a
+    partial one while the run goes on, ``summary-partial``)."""
     import matplotlib.pyplot as plt
     import study_support as support
     path = path or support.DATA / "runs" / NAME / "summary" / "results.npz"
@@ -119,7 +120,7 @@ def read(path: Path | None = None, write: bool = True) -> dict:
         o = {"n": int(sel.sum()), "all_right": int(all_right.sum()),
              "karoff": float(np.mean(karoff[sel] > 0)), "karoff_delta": float(np.median(karoff[sel]) / 2)}
         nums.update({f"bgi{w}N": str(o["n"]), f"bgi{w}AllRight": str(o["all_right"]),
-                     f"bgi{w}PreferKaroff": f"{100 * o['karoff']:.0f}", f"bgi{w}KaroffDelta": f"{o['karoff_delta']:.1f}"})
+                     f"bgi{w}KaroffOverHarvey": f"{100 * o['karoff']:.0f}", f"bgi{w}KaroffDelta": f"{o['karoff_delta']:.1f}"})
         for m in MODELS:
             mw = {"lsp": "Lsp", "lsp_bg": "Harvey", "lsp_bgk": "Karoff"}[m]
             o[f"right_{m}"] = float(np.mean(right[m][sel]))
@@ -131,6 +132,9 @@ def read(path: Path | None = None, write: bool = True) -> dict:
             o[f"delta_{b}"] = float(np.median(delta[b][sel]))
             o[f"beta_gran_{b}"] = float(np.median(10 ** z[f"{b}_bg_gran"][sel]))
             o[f"beta_env_{b}"] = float(np.median(10 ** z[f"{b}_bg_env"][sel]))
+            from gaia_asteroseismology.tasks.lsp_injection import BG_BOUNDS
+            o[f"at_bound_{b}"] = float(np.mean(z[f"{b}_bg_gran"][sel] <= BG_BOUNDS[0] + 1e-3))
+            nums[f"bgi{w}AtBound{bw}"] = f"{100 * o[f'at_bound_{b}']:.0f}"
             nums.update({f"bgi{w}Prefer{bw}": f"{100 * o[f'prefer_{b}']:.0f}", f"bgi{w}Delta{bw}": f"{o[f'delta_{b}']:.1f}",
                          f"bgi{w}BetaGran{bw}": f"{o[f'beta_gran_{b}']:.2f}",
                          f"bgi{w}BetaEnv{bw}": f"{o[f'beta_env_{b}']:.2f}"})
@@ -177,10 +181,14 @@ def read(path: Path | None = None, write: bool = True) -> dict:
         if write:
             fig.savefig(support.FIGURES / "bt01_background_injection.pdf", bbox_inches="tight")
         plt.close(fig)
+    nums["bgiMocks"] = str(int(z["kind"].size))
+    nums["bgiPenalty"] = f"{np.median(2 * np.log(n_epochs)):.1f}"
     if write:
         support.replace_numbers("bgi", nums)
     return {"kinds": out, "numbers": nums}
 
 
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
-    print(read()["numbers"])
+    import study_support as _support
+    _final = _support.DATA / "runs" / NAME / "summary" / "results.npz"
+    print(read(None if _final.exists() else _final.parent.parent / "summary-partial" / "results.npz")["numbers"])
