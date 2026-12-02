@@ -1,6 +1,6 @@
 """``stars.thermometer`` on the staged MARCS grid (skipped without it): injection and recovery with the model's own
 noise (photometry, floors, the parallax) gives unit pulls and an honest (ℓ, τ) covariance; a map's prior tightens T_eff;
-a missing band is left out; the empirical scale moves MARCS's BP − K_s onto Mucciarelli et al.'s where calibrated."""
+a missing band is left out; a giant above the grid's lowest log g raises ``OffGrid``; the empirical scale moves MARCS's BP − K_s onto Mucciarelli et al.'s where calibrated."""
 import numpy as np
 import pytest
 
@@ -110,3 +110,24 @@ def test_the_metallicity_is_propagated_to_first_order(model):
     with pytest.raises(ValueError):
         th.fit_star_metallicity(model, mags, ERRS, plx, 0.02, feh=np.nan, feh_err=0.1, **DR3)
     print("J (ell, tau) per dex:", f.jacobian, "dT/d[Fe/H] [K/dex]:", T * np.log(10) * f.jacobian[1])
+
+
+def test_a_giant_beyond_the_grid_is_off_grid_not_nan(model):
+    from gaia_asteroseismology.stars import thermometer as th
+    mags = {"G": 11.5, "BP": 13.6, "RP": 10.2, "J": 7.8, "H": 6.9, "Ks": 6.5}     # red, at 20 kpc: log L ≈ 5
+    assert th.fit_star(model, mags, ERRS, 0.05, 0.01, feh=0.0, **DR3).logg == -0.5   # solar: a few models remain
+    with pytest.raises(th.OffGrid):                                                   # [Fe/H] = −1: none (2026-12-02)
+        th.fit_star(model, mags, ERRS, 0.05, 0.01, feh=-1.0, **DR3)
+
+
+def test_the_table_cache_drops_the_least_recently_used(model, monkeypatch):
+    from gaia_asteroseismology.stars import thermometer as th
+    monkeypatch.setattr(th, "TABLE_CACHE", 3)
+    model._cache.clear()
+    first = model.tables(1.0, 0.0)
+    model.tables(1.25, 0.0)
+    model.tables(1.5, 0.0)
+    assert model.tables(1.0, 0.0) is first                 # used again: now the most recent
+    model.tables(1.75, 0.0)                                # drops (1.25, 0), not (1.0, 0)
+    assert len(model._cache) == 3 and (1.25, 0.0) not in model._cache and model.tables(1.0, 0.0) is first
+    model._cache.clear()

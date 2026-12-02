@@ -24,7 +24,8 @@
 
   Writes ``thermometer_<i>.npz``: per star source_id, ℓ, τ (absolute log₁₀ T_eff), φ (the value used), ``feh_measured``
   (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec, 2 GSP-Phot), the 3 × 3 covariance, T_eff, A₀ and their errors,
-  χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed).
+  χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed, 5 no
+  MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``).
 * ``thermometer-summary --from-stage S --from-count N``: the shards into ``thermometer.npz`` (sorted by source_id) and
   ``summary.json`` (counts by status and by [Fe/H] source; the median errors). The population fit reads it through
   ``exponent_fit.measurements_from_thermometer``.
@@ -59,7 +60,7 @@ GAIA_MEAN_ERRORS = {"G": 0.003, "BP": 0.005, "RP": 0.005}     # mag: DR3's mean 
 FEH_PRIOR = (-0.2, 0.3)          # the population's [Fe/H] mean and width (population_model's defaults; A47)
 TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
-STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4}
+STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5}
 SOURCES = {"none": 0, "gspspec": 1, "gspphot": 2}
 GSPPHOT_MH_EDGE = 0.75           # dex: GSP-Phot's [M/H] at or above is its grid's edge, not a measurement (DR4: ~6e4 of
                                  # the pre-cut stars piled at +0.8, dr27, 2026-12-02); the fit takes the prior there
@@ -160,7 +161,8 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
            "teff": np.full(n, np.nan), "teff_sd": np.full(n, np.nan), "a0": np.full(n, np.nan),
            "a0_sd": np.full(n, np.nan), "chi2": np.full(n, np.nan), "n_bands": np.zeros(n, int),
            "status": np.zeros(n, int)}
-    for j in range(n):
+    feh_used = np.where(feh_src > 0, feh_m, FEH_PRIOR[0])
+    for j in np.argsort(feh_used, kind="stable"):    # by [Fe/H]: the model's tables reused (``PhotometricModel.tables``)
         mags, errs = {}, {}
         if i3[j] >= 0:
             for band, col in (("G", "phot_g_mean_mag"), ("BP", "phot_bp_mean_mag"), ("RP", "phot_rp_mean_mag")):
@@ -192,6 +194,9 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
         try:
             r = th.fit_star_metallicity(model, mags, errs, plx, plx_err, float(feh), float(err), prior,
                                         rms_g=float(rms[j]), photometric_system="Gaia DR3", zero_point_applied=True)
+        except th.OffGrid:
+            out["status"][j] = STATUS["off_grid"]
+            continue
         except Exception as error:                     # noqa: BLE001 (one star's failure must not stop the shard)
             print(f"star {sid[j]}: {error!r:.160}", flush=True)
             out["status"][j] = STATUS["failed"]

@@ -87,6 +87,7 @@ VARIABILITY = {"G": 0.0, "BP": 0.0, "RP": 0.0, "J": 0.5, "H": 0.45, "Ks": 0.4}  
 MASS = 1.2                                       # M_⊙, for log g only
 LOGG_SUN, TEFF_SUN, MBOL_SUN = 4.438, 5772.0, 4.75
 EMPIRICAL = {"G": "G-Ks", "BP": "BP-Ks", "RP": "RP-Ks"}
+TABLE_CACHE = 160                                 # (log g, [Fe/H]) tables kept: ~1.4 GB
 FEH_STEP, FEH_STEP_JACOBIAN = 0.05, 0.1          # dex: the metallicity's nodes, and the central difference's step
 
 
@@ -131,11 +132,16 @@ class PhotometricModel:
         return colour_of_teff(rel, teff, feh)
 
     def tables(self, logg: float, feh: float) -> dict:
-        """{band: BC_x − δ_x on (T, A₀)}, and A_K and BC_K(A₀ = 0); cached by (log g, [Fe/H])."""
+        """{band: BC_x − δ_x on (T, A₀)}, and A_K and BC_K(A₀ = 0); cached by (log g, [Fe/H]), the least recently used
+        dropped past ``TABLE_CACHE`` (each ~9 MB, ~0.4 s to build). Stars taken in order of [Fe/H] reuse them
+        (``tasks.thermometer``); a cache cleared whole when full rebuilt nearly every table: 1.4 s a star, the
+        campaign's 2 h limit missed (2026-12-02)."""
         key = (round(float(logg), 2), round(float(feh), 2))
-        if key not in self._cache:
-            if len(self._cache) > 64:
-                self._cache.clear()
+        if key in self._cache:
+            self._cache[key] = self._cache.pop(key)                       # most recently used last
+        else:
+            while len(self._cache) >= TABLE_CACHE:
+                self._cache.pop(next(iter(self._cache)))
             T, A = np.meshgrid(self.teff, self.a0, indexing="ij")
             ebv = A / RV
             out = {}
@@ -147,6 +153,11 @@ class PhotometricModel:
             out["BC_Ks0"] = self.photometry.bc("Ks", self.teff, logg, feh, 0.0)
             self._cache[key] = out
         return self._cache[key]
+
+
+class OffGrid(ValueError):
+    """No (T_eff, A₀) node of the grid at the star's log g and [Fe/H] has a model: MARCS has few models below log g 0
+    (none at [Fe/H] = −1), which only the most luminous giants reach, above T1's box (2026-12-02)."""
 
 
 @dataclass
@@ -226,6 +237,8 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
         logg = round(logg * 4) / 4                                            # reuse cached tables
         tables = model.tables(logg, feh)
         logp, chi2, use = _posterior(model, tables, mags, errs, floors_by_t, var2, prior)
+        if not np.isfinite(logp.max()):
+            raise OffGrid(f"no model at log g {logg:+.2f}, [Fe/H] {feh:+.2f} (MARCS's grid)")
         p = np.exp(logp - logp.max())
         p /= p.sum()
         T, A = np.meshgrid(model.teff, model.a0, indexing="ij")
