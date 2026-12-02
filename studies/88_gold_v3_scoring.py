@@ -212,6 +212,10 @@ CURVES = (                                       # studies 90 (checkpoints), 91 
     ("mixture, 128 steps", "tab:pink", [(f"{k}", "gold-flows-v0/production", f"mix{k}") for k in (4096, 16384)]),
     ("learnt guidance", "tab:olive", [(f"{k}", "gold-flows-v0/pop-seven-d", f"flow{k}") for k in (4096, 16384)]),
     ("7-D variant, exact density", "tab:brown", [(f"{k}", "gold-flows-v0/seven-d", f"flow{k}") for k in (4096, 16384)]),
+    # study 99 v1: study 95's 2-D variant (the flow in (x, u), the kernels in the rest) and its learnt guidance
+    ("2-D variant, exact density", "crimson", [(f"{k}", "gold-flows-v1/two-d", f"flow{k}") for k in (4096, 16384)]),
+    ("2-D variant, mixture", "crimson", [(f"{k}", "gold-flows-v1/two-d", f"mix{k}") for k in (4096, 16384)]),
+    ("2-D learnt guidance", "darkolivegreen", [(f"{k}", "gold-flows-v1/pop-two-d", f"flow{k}") for k in (4096, 16384)]),
 )
 FLOW, TEMPER = "NPE's own density, unguided", "T (tempering from S1)"
 POINTS = ((FLOW, "tab:cyan", "production-arms-v0/production", "flow16384"),
@@ -918,6 +922,11 @@ ESS_ARMS = (   # (label, run/stage, arm, colour, marker): every method on the sa
     ("learnt guidance, 16k", "gold-flows-v0/pop-seven-d", "flow16384", "tab:olive", "h"),
     ("7-D variant, exact density, 16k", "gold-flows-v0/seven-d", "flow16384", "tab:brown", "X"),
     ("7-D variant, guided, 16k", "gold-flows-v0/seven-d", "tmpd16384", "tab:brown", "D"),
+    ("2-D variant, exact density, 4k", "gold-flows-v1/two-d", "flow4096", "crimson", "X"),     # study 99 v1
+    ("2-D variant, exact density, 16k", "gold-flows-v1/two-d", "flow16384", "crimson", "X"),
+    ("2-D variant, mixture, 16k", "gold-flows-v1/two-d", "mix16384", "crimson", "P"),
+    ("2-D variant, guided, 16k", "gold-flows-v1/two-d", "tmpd16384", "crimson", "D"),
+    ("2-D learnt guidance, 16k", "gold-flows-v1/pop-two-d", "flow16384", "darkolivegreen", "h"),
 )
 FAMILIES = {"kernels": "Network draws as kernels + IS", "exact": "Network draws with their exact density + IS",
             "guided": "Network guided to the population + IS",
@@ -1070,7 +1079,8 @@ def ess_pareto(runs: Path | None = None, write: bool = True) -> dict:
         handles += [plt.Line2D([], [], color=c, marker=m, ls="", ms=10, label=f"study 99, {lab}")
                     for lab, c, m in (("128 steps: exact density", "tab:cyan", "X"), ("128 steps: guided", "navy", "X"),
                     ("128 steps: mixture", "tab:pink", "X"), ("learnt guidance", "tab:olive", "h"),
-                    ("7-D variant", "tab:brown", "X"))]
+                    ("7-D variant", "tab:brown", "X"), ("2-D variant", "crimson", "X"),
+                    ("2-D learnt guidance", "darkolivegreen", "h"))]
         fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.2), ncol=3, frameon=False)
         axes[1].text(0.02, 0.02, "medians over 130 stars (grid: 15), bars the quartiles; * study 96's run",
                      transform=axes[1].transAxes, fontsize=11, color="0.4")
@@ -1089,7 +1099,10 @@ def ess_pareto(runs: Path | None = None, write: bool = True) -> dict:
              "exact density, 128 steps, 16k": "FlowLongSixteen", "guided, 128 steps, 16k": "GuidedLongSixteen",
              "mixture, 128 steps, 4k": "MixFour", "mixture, 128 steps, 16k": "MixSixteen",
              "learnt guidance, 4k": "LearntFour", "learnt guidance, 16k": "LearntSixteen",
-             "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",}
+             "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",
+             "2-D variant, exact density, 4k": "PlaneFlowFour", "2-D variant, exact density, 16k": "PlaneFlowSixteen",
+             "2-D variant, mixture, 16k": "PlaneMixSixteen", "2-D variant, guided, 16k": "PlaneGuidedSixteen",
+             "2-D learnt guidance, 16k": "PlaneLearntSixteen"}
     for r in rows:
         w = words[r["label"]]
         nums.update({f"pes{w}Centre": f"{r['centre'][1]:.0f}", f"pes{w}Median": f"{r['median'][1]:.0f}",
@@ -1203,7 +1216,10 @@ STRATA_WORDS = {"kernels + IS, 1k": "KernelsOne", "kernels + IS, 4k": "KernelsFo
                 "exact density, 128 steps, 16k": "FlowLongSixteen", "guided, 128 steps, 16k": "GuidedLongSixteen",
                 "mixture, 128 steps, 4k": "MixFour", "mixture, 128 steps, 16k": "MixSixteen",
                 "learnt guidance, 4k": "LearntFour", "learnt guidance, 16k": "LearntSixteen",
-                "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",}
+                "7-D variant, exact density, 16k": "VariantFlowSixteen", "7-D variant, guided, 16k": "VariantGuidedSixteen",
+             "2-D variant, exact density, 4k": "PlaneFlowFour", "2-D variant, exact density, 16k": "PlaneFlowSixteen",
+             "2-D variant, mixture, 16k": "PlaneMixSixteen", "2-D variant, guided, 16k": "PlaneGuidedSixteen",
+             "2-D learnt guidance, 16k": "PlaneLearntSixteen"}
 
 
 def ess_strata(runs: Path | None = None, write: bool = True) -> dict:
@@ -1259,7 +1275,8 @@ def ess_strata(runs: Path | None = None, write: bool = True) -> dict:
             handles += [plt.Line2D([], [], color=c, marker=m, ls="", ms=11, label=lab)
                         for lab, c, m in (("128 steps: exact density", "tab:cyan", "X"), ("128 steps: guided", "navy", "X"),
                     ("128 steps: mixture", "tab:pink", "X"), ("learnt guidance", "tab:olive", "h"),
-                    ("7-D variant", "tab:brown", "X"))]
+                    ("7-D variant", "tab:brown", "X"), ("2-D variant", "crimson", "X"),
+                    ("2-D learnt guidance", "darkolivegreen", "h"))]
             fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 1.16), ncol=5, frameon=False)
             fig.tight_layout()
             if write:
