@@ -124,3 +124,15 @@ def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(
                                "outside_domain": 1}
     assert out["selection"]["domain"] == "t1" and out["selection"]["box"][:2] == [2.5, 3.7]
     assert "fit_truth" not in out and np.isfinite(out["fit_cells"]["neg_log_post"])
+
+
+def test_gspphot_metallicity_at_its_grid_edge_is_not_a_measurement():
+    """GSP-Phot's [M/H] at +0.8 (its grid's edge, ~6e4 DR4 pre-cut stars piled there) is no measurement: the star
+    falls to the population prior; below the edge GSP-Phot stands, and GSP-Spec wins where it is clean."""
+    from gaia_asteroseismology.tasks.thermometer import GSPPHOT_MH_EDGE, SOURCES, metallicity_ladder
+    cols = {"source_id": np.arange(3), "mh_gspphot": np.array([0.8, 0.2, 0.8]),
+            "mh_gspphot_lower": np.array([0.7, 0.1, 0.7]), "mh_gspphot_upper": np.array([0.9, 0.3, 0.9])}
+    feh, err, src = metallicity_ladder(cols, {"mh_gspphot": 1.0, "mh_gspspec_clean": 1.0})
+    assert GSPPHOT_MH_EDGE <= 0.8
+    assert src.tolist() == [SOURCES["none"], SOURCES["gspphot"], SOURCES["none"]]
+    assert np.isnan(feh[0]) and feh[1] == 0.2

@@ -18,7 +18,7 @@
   - **the variability** r in G from DR4's mean flux, its error and the number of CCD observations,
     r = 1.0857 √n σ_F / F [mag] (the 2MASS bands' single epochs: ``VARIABILITY``), 0 where they are missing;
   - **[Fe/H]** by the ladder decided 2026-11-24 (T1.17 (a)): DR4's GSP-Spec with its first 13 flags zero, else
-    GSP-Phot, each with half its 16th–84th percentile range inflated by the source's pull against APOGEE (else GALAH)
+    GSP-Phot below its grid's edge (``GSPPHOT_MH_EDGE``, 2026-12-02), each with half its 16th–84th percentile range inflated by the source's pull against APOGEE (else GALAH)
     in V (``metallicity-validation``'s summary; at least 1); else no measurement, and the fit is made at the
     population's mean and width (``FEH_PRIOR``, A47) so that (ℓ, τ) carry its spread, φ̂ recorded as missing.
 
@@ -61,6 +61,8 @@ TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass",
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
 STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4}
 SOURCES = {"none": 0, "gspspec": 1, "gspphot": 2}
+GSPPHOT_MH_EDGE = 0.75           # dex: GSP-Phot's [M/H] at or above is its grid's edge, not a measurement (DR4: ~6e4 of
+                                 # the pre-cut stars piled at +0.8, dr27, 2026-12-02); the fit takes the prior there
 
 
 def _path(ctx, p: str) -> Path:
@@ -104,6 +106,8 @@ def metallicity_ladder(cols: dict, inflate: dict) -> tuple[np.ndarray, np.ndarra
         ok = np.isfinite(m) & np.isfinite(e) & (e > 0)
         if code == 1:
             ok &= clean_gspspec(cols["flags_gspspec"])
+        else:                                                      # GSP-Phot's grid edge: no measurement
+            ok &= m < GSPPHOT_MH_EDGE
         feh[ok], err[ok], src[ok] = m[ok], e[ok] * inflate[key], code
     return feh, err, src
 

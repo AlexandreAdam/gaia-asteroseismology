@@ -90,6 +90,16 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`, 32e22bb) | **submitted** 13:35 UTC: `ap` 256 tasks, `ap-merge`, `scan-law` |
 | older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1` |
 
+**The campaign (14:30 UTC):** `dr4-campaign-v0` submitted; its clean stage failed on 5 + 5 batches (transits outside
+the scan law's samples: fixed in 03909fc, dropped and counted as `outside_scan_law`) and its thermometer on MARCS's
+tables missing from ceph (copied). Rusty cancels the jobs downstream of a failed one by itself (no `scancel` needed).
+Resubmitted as `gs-dr4-campaign-v0-r1`: the clean reruns passed. **The thermometer runs on the old [M/H] rule**
+(decided 2026-12-02, option 1): GSP-Phot's [M/H] at its grid's edge (+0.8, ~6 × 10⁴ stars, dr27) still counts as a
+measurement in this run. **Do not run `asl software update` until its 100 tasks have finished** (the waiting ones would
+take the new rule and mix the shards). Before the law (D2b): rerun the thermometer and its summary with the fix
+(`GSPPHOT_MH_EDGE`), and have the law read that one. The pilot's box cut and the stage's (ℓ, τ) context keep the old
+values (a few stars at the box's edges at most).
+
 **Next, in order** (steps 1–2 done or running):
 1. ~~Check the tables are readable~~ (done).
 2. **The late step** (submitted) (study 102, ~30 min): the astrophysical parameters of the pre-cut stars, the scan law, and in
