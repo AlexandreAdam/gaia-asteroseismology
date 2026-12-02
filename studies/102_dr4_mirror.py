@@ -81,7 +81,7 @@ SLIM_AP_COLUMNS = ("source_id", "phot_g_mean_mag", "teff_gspphot", "logg_gspphot
 SLIM_THERMO_NAME = "dr4-thermometer-slim-v0"   # the thermometer's columns but the covariances (STEP=slim-thermo)
 SLIM_THERMO_COLUMNS = ("source_id", "ell", "tau", "feh", "feh_measured", "feh_source", "teff", "teff_sd", "a0", "chi2",
                        "n_bands", "status")
-THERMOMETER = "dr4-campaign-v0/thermo-summary/thermometer.npz"   # DR4_THERMOMETER for another (the rerun's)
+THERMOMETER = "dr4-thermometer-v1/thermo-summary/thermometer.npz"   # study 83's, no GSP-Phot (its own slim stage)
 SLIM_NAME = "dr4-mirror-slim-v0"   # the pre-cut's columns for the figures (GAIA_DR4_MIRROR_STEP=slim), to fetch
 QUIET_NAME = "dr4-mirror-quiet-v0"  # the quiet stars again at QUIET_SHARE_RERUN, their epochs only (2026-12-02)
 QUIET_SHARE_RERUN = 0.09            # ~3.1e5 of DR4's 3.43e6 quiet candidates (0.06 gave 206 601); a superset of 0.06's

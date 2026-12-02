@@ -17,13 +17,15 @@
   - **the parallax**, DR4's less the stated zero point Z [mas] (register C2);
   - **the variability** r in G from DR4's mean flux, its error and the number of CCD observations,
     r = 1.0857 √n σ_F / F [mag] (the 2MASS bands' single epochs: ``VARIABILITY``), 0 where they are missing;
-  - **[Fe/H]** by the ladder decided 2026-11-24 (T1.17 (a)): DR4's GSP-Spec with its first 13 flags zero, else
-    GSP-Phot below its grid's edge (``GSPPHOT_MH_EDGE``, 2026-12-02), each with half its 16th–84th percentile range inflated by the source's pull against APOGEE (else GALAH)
-    in V (``metallicity-validation``'s summary; at least 1); else no measurement, and the fit is made at the
-    population's mean and width (``FEH_PRIOR``, A47) so that (ℓ, τ) carry its spread, φ̂ recorded as missing.
+  - **[Fe/H]**: DR4's GSP-Spec with its first 13 flags zero, its error half its 16th–84th percentile range inflated
+    by its pull against APOGEE (else GALAH) in V (``metallicity-validation``'s summary; at least 1); else no
+    measurement, and the fit is made at the population's mean and width (``FEH_PRIOR``, A47) so that (ℓ, τ) carry its
+    spread, φ̂ recorded as missing. GSP-Phot is not used (decided 2026-12-02 by Alexandre: on DR4's band stars it
+    reads 0.24 dex above GSP-Spec with 0.26 dex scatter, and piles at its grid's edge, +0.8; the ladder of 2026-11-24,
+    T1.17 (a), took it after GSP-Spec).
 
   Writes ``thermometer_<i>.npz``: per star source_id, ℓ, τ (absolute log₁₀ T_eff), φ (the value used), ``feh_measured``
-  (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec, 2 GSP-Phot), the 3 × 3 covariance, T_eff, A₀ and their errors,
+  (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec; 2, GSP-Phot, in files before 2026-12-02), the 3 × 3 covariance, T_eff, A₀ and their errors,
   χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed, 5 no
   MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``).
 * ``thermometer-summary --from-stage S --from-count N``: the shards into ``thermometer.npz`` (sorted by source_id) and
@@ -61,9 +63,7 @@ FEH_PRIOR = (-0.2, 0.3)          # the population's [Fe/H] mean and width (popul
 TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
 STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5}
-SOURCES = {"none": 0, "gspspec": 1, "gspphot": 2}
-GSPPHOT_MH_EDGE = 0.75           # dex: GSP-Phot's [M/H] at or above is its grid's edge, not a measurement (DR4: ~6e4 of
-                                 # the pre-cut stars piled at +0.8, dr27, 2026-12-02); the fit takes the prior there
+SOURCES = {"none": 0, "gspspec": 1}            # 2 was GSP-Phot, dropped 2026-12-02
 
 
 def _path(ctx, p: str) -> Path:
@@ -81,9 +81,9 @@ def _by_id(ids, table: dict, key: str = "source_id") -> np.ndarray:
 
 
 def inflation(summary: dict | None) -> dict:
-    """Each [Fe/H] source's error inflation: its overall pull against APOGEE (else GALAH), at least 1; 1 without V."""
+    """GSP-Spec's [Fe/H] error inflation: its overall pull against APOGEE (else GALAH), at least 1; 1 without V."""
     out = {}
-    for name in ("mh_gspspec_clean", "mh_gspphot"):
+    for name in ("mh_gspspec_clean",):
         pull = np.nan
         against = ((summary or {}).get("sources", {}).get(name, {}) or {}).get("against", {})
         for survey in ("apogee", "galah"):
@@ -95,21 +95,15 @@ def inflation(summary: dict | None) -> dict:
 
 
 def metallicity_ladder(cols: dict, inflate: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(φ̂, σ_φ̂, source) per star by the ladder (module docstring); NaN and source 0 where none."""
+    """(φ̂, σ_φ̂, source) per star (module docstring): clean GSP-Spec, else NaN and source 0 (the population's prior)."""
     from .metallicity import clean_gspspec
     n = len(cols["source_id"])
     feh, err, src = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, int)
-    for stem, code, key in (("mh_gspphot", 2, "mh_gspphot"), ("mh_gspspec", 1, "mh_gspspec_clean")):   # GSP-Spec last: wins
-        if stem not in cols:
-            continue
-        m = np.asarray(cols[stem], float)
-        e = 0.5 * (np.asarray(cols[f"{stem}_upper"], float) - np.asarray(cols[f"{stem}_lower"], float))
-        ok = np.isfinite(m) & np.isfinite(e) & (e > 0)
-        if code == 1:
-            ok &= clean_gspspec(cols["flags_gspspec"])
-        else:                                                      # GSP-Phot's grid edge: no measurement
-            ok &= m < GSPPHOT_MH_EDGE
-        feh[ok], err[ok], src[ok] = m[ok], e[ok] * inflate[key], code
+    if "mh_gspspec" in cols:
+        m = np.asarray(cols["mh_gspspec"], float)
+        e = 0.5 * (np.asarray(cols["mh_gspspec_upper"], float) - np.asarray(cols["mh_gspspec_lower"], float))
+        ok = np.isfinite(m) & np.isfinite(e) & (e > 0) & clean_gspspec(cols["flags_gspspec"])
+        feh[ok], err[ok], src[ok] = m[ok], e[ok] * inflate["mh_gspspec_clean"], SOURCES["gspspec"]
     return feh, err, src
 
 

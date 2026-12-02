@@ -260,10 +260,19 @@ sbc-v0 has not run. The campaign's NPE pilot, stars, rung1 and merge1 were cance
 stage is its own run, `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`): `pilot` (S/N ≥ 3, at most 150 in
 each of the sparse, typical and rich cells, inside T1's band by the thermometer: ≤ 450 stars), `stars` (the grid, the
 fixed blend prior, 45 A100 tasks of 10 stars, 4 h), `merge`. Worst case 180 A100-h, expected ~38, ~3 h of wall time
-at 16 GPUs. Planned (71afcbc); submit once the campaign's `instrument` and `thermo-summary` are done:
+at 16 GPUs. Planned again for `dr4-thermometer-v1`'s summary; submit once the campaign's `instrument` and that run are done:
 ```bash
 gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources
 ```
+**The thermometer without GSP-Phot** (decided 2026-12-02 by Alexandre): on DR4's band stars GSP-Phot reads 0.24 dex
+above GSP-Spec (0.26 dex scatter) and piles at +0.8; 787 079 of the band's 787 170 stars have a GSP-Spec [M/H], the
+share with clean flags read from the new summary's `feh_source`. The ladder keeps clean GSP-Spec; every other star is
+fitted at the population's −0.2 ± 0.3. The campaign's thermometer (r3, r4; GSP-Phot in) is cancelled and replaced by
+its own run, `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`: thermometer, thermo-summary, slim;
+~1.5 h). The bright pilot and the law read `dr4-thermometer-v1/thermo-summary/thermometer.npz`; the book its `slim/`.
+The bright run was re-planned for that path (its first submission, held, cancelled). Not a selection on GSP-Spec: its
+flags depend on T_eff, log g and S/N, and a cut would enter the population fit's selection; the prior keeps the stars.
+
 **Release sbc-v0 before it** (its 10 held tasks, job 7589545; ~2.5 A100-h; it answers the faint-star question):
 `scontrol release 7589545` on rusty, Alexandre's step. reference-floor-v0's held jobs (7589171–7589173) after it. Not
 decided: NPE-IS on the same stars beside the grid (~1 A100-h, the network's first real-data check against the grid).

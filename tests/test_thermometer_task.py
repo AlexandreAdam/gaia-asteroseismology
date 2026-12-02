@@ -29,7 +29,7 @@ def files(tmp_path_factory):
            "flags_gspspec": np.array([flags_clean] * n), "mh_gspphot": np.full(n, -0.1),
            "mh_gspphot_lower": np.full(n, -0.3), "mh_gspphot_upper": np.full(n, 0.1),
            "phot_g_mean_flux": np.full(n, 1e6), "phot_g_mean_flux_error": np.full(n, 50.0), "phot_g_n_obs": np.full(n, 400)}
-    src["flags_gspspec"][1] = flags_bad                        # star 1: GSP-Spec flagged, GSP-Phot used
+    src["flags_gspspec"][1] = flags_bad                        # star 1: GSP-Spec flagged: the population's (no GSP-Phot)
     src["mh_gspspec"][2] = src["mh_gspphot"][2] = np.nan       # star 2: no measurement, the population's
     src["parallax"][3] = -0.1                                  # star 3: no usable parallax
     lst = {"source_id": dr3[np.arange(n) != 4],                # star 4: not in the list (no DR3 magnitudes)
@@ -70,14 +70,14 @@ def test_the_thermometer_task_fits_the_campaigns_stars(files):
     sd = np.sqrt(t["cov"][ok, 0, 0])
     assert np.all(np.abs(t["ell"][ok] - files["ell"][ok]) < 3 * sd)
     assert np.all(np.abs(10 ** t["tau"][ok] - files["teff"][ok]) < 3 * t["teff_sd"][ok] + 30)
-    assert t["feh_source"].tolist()[:3] == [1, 2, 0]
+    assert t["feh_source"].tolist()[:3] == [1, 0, 0]                           # GSP-Phot never used (2026-12-02)
     np.testing.assert_allclose(t["cov"][0, 2, 2], (0.05 * 2.0) ** 2)            # GSP-Spec's error × its pull
-    np.testing.assert_allclose(t["cov"][1, 2, 2], 0.2**2)                       # GSP-Phot's, pull < 1: not shrunk
+    assert np.isnan(t["feh_measured"][1]) and t["feh"][1] == FEH_PRIOR[0]       # flagged GSP-Spec: the prior
     assert np.isnan(t["feh_measured"][2]) and t["feh"][2] == FEH_PRIOR[0]       # the population's, recorded as such
     np.testing.assert_allclose(t["cov"][2, 2, 2], FEH_PRIOR[1] ** 2)           # its spread carried into (ℓ, τ)
     assert np.all(t["cov"][2, :2, 2] != 0)                                      # through the Jacobian
     summary = json.loads((root / "run" / "summary" / "summary.json").read_text())
-    assert summary["status"]["fitted"] == 5 and summary["feh_source"]["none"] == 1
+    assert summary["status"]["fitted"] == 5 and summary["feh_source"]["none"] == 2
     m = ef.measurements_from_thermometer(t["ell"][ok], t["tau"][ok], t["cov"][ok], t["feh_measured"][ok])
     ef.Survey.build([ef.components_from_truth([1.5, 0.5])] * int(ok.sum()), m["L_obs"], m["T_obs"],
                     np.full(ok.sum(), np.nan), m["F_obs"], m["F_err"], R_obs=m["R_obs"])   # the fit's input
@@ -126,13 +126,15 @@ def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(
     assert "fit_truth" not in out and np.isfinite(out["fit_cells"]["neg_log_post"])
 
 
-def test_gspphot_metallicity_at_its_grid_edge_is_not_a_measurement():
-    """GSP-Phot's [M/H] at +0.8 (its grid's edge, ~6e4 DR4 pre-cut stars piled there) is no measurement: the star
-    falls to the population prior; below the edge GSP-Phot stands, and GSP-Spec wins where it is clean."""
-    from gaia_asteroseismology.tasks.thermometer import GSPPHOT_MH_EDGE, SOURCES, metallicity_ladder
-    cols = {"source_id": np.arange(3), "mh_gspphot": np.array([0.8, 0.2, 0.8]),
-            "mh_gspphot_lower": np.array([0.7, 0.1, 0.7]), "mh_gspphot_upper": np.array([0.9, 0.3, 0.9])}
-    feh, err, src = metallicity_ladder(cols, {"mh_gspphot": 1.0, "mh_gspspec_clean": 1.0})
-    assert GSPPHOT_MH_EDGE <= 0.8
-    assert src.tolist() == [SOURCES["none"], SOURCES["gspphot"], SOURCES["none"]]
-    assert np.isnan(feh[0]) and feh[1] == 0.2
+def test_gspphot_is_never_a_measurement():
+    """GSP-Phot is not used (2026-12-02: 0.24 dex above GSP-Spec on DR4's band, piled at its grid's edge): a star with
+    GSP-Phot alone, or GSP-Spec flagged, takes the population prior; clean GSP-Spec stands."""
+    from gaia_asteroseismology.tasks.thermometer import SOURCES, metallicity_ladder
+    cols = {"source_id": np.arange(3), "mh_gspphot": np.array([0.8, 0.2, 0.2]),
+            "mh_gspphot_lower": np.array([0.7, 0.1, 0.1]), "mh_gspphot_upper": np.array([0.9, 0.3, 0.3]),
+            "mh_gspspec": np.array([np.nan, -0.3, -0.3]), "mh_gspspec_lower": np.array([np.nan, -0.4, -0.4]),
+            "mh_gspspec_upper": np.array([np.nan, -0.2, -0.2]),
+            "flags_gspspec": np.array(["0" * 41, "0" * 41, "1" + "0" * 40])}
+    feh, err, src = metallicity_ladder(cols, {"mh_gspspec_clean": 1.5})
+    assert src.tolist() == [SOURCES["none"], SOURCES["gspspec"], SOURCES["none"]] and "gspphot" not in SOURCES
+    assert np.isnan(feh[0]) and feh[1] == -0.3 and np.isclose(err[1], 0.15) and np.isnan(feh[2])

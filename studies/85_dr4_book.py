@@ -41,8 +41,8 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     "pilot_summary": ("dr4-bright-grid-v0/pilot/summary.json", "rehearsal-v1-pilot-r2/select/summary.json"),
     "instrument": ("dr4-campaign-v0/instrument/summary.json", "rehearsal-v1-pilot-r2/instrument/summary.json"),
     "stars": ("dr4-bright-grid-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge1/stars.h5"),
-    "thermometer": ("dr4-thermometer-slim-v0/slim/thermometer.npz",       # its columns but the covariances (study
-                    "rehearsal-v1-pilot-r2/survey/thermometer.npz"),     # 102's slim-thermo step, ~120 MB to fetch)
+    "thermometer": ("dr4-thermometer-v1/slim/thermometer.npz",   # its columns but the covariances (study 83's
+                    "rehearsal-v1-pilot-r2/survey/thermometer.npz"),     # thermometer run, no GSP-Phot; ~120 MB to fetch)
     "law": ("dr4-law-v0", "dr4-law-v0-dry"),
     "instrument_map": ("dr4-campaign-v0/instrument/instrument.npz", "rehearsal-v1-pilot-r2/instrument/instrument.npz"),
     "dust": ("dr4-campaign-v0/dust-summary/dust_prior.npz", "dust-prior-list-v0/summary/dust_prior.npz"),   # dry: DR3's list

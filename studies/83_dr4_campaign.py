@@ -50,11 +50,20 @@ CPU-hours at 10⁶ stars, 100 worst case). **Before submitting**: MARCS's tables
 in git), the AllWISE catalogue run (``infrared-catalogue-v0``) present, study 61's survey files present. Wall time: the CPU stages under two
 hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-user cap), a day at worst.
 
+**Run ``dr4-thermometer-v1``: the thermometer without GSP-Phot** (decided 2026-12-02 by Alexandre;
+``DR4_CAMPAIGN_STEP=thermometer``). On DR4's band stars GSP-Phot's [M/H] reads 0.24 dex above GSP-Spec with 0.26 dex
+scatter and piles at its grid's edge (+0.8), so the ladder keeps clean GSP-Spec only; every other star is fitted at the
+population's [Fe/H] (−0.2 ± 0.3), its spread carried into (ℓ, τ). The campaign's thermometer (GSP-Phot in) was
+cancelled. Stages: ``thermometer`` (the campaign's, the same inputs, 100 genx tasks of one core, 8 GB, 2 h; ~30–45
+min each with the table cache, 99b6ad1), ``thermo-summary``, and ``slim`` (the book's copy without covariances, ~120 MB
+to fetch). 3 jobs, 102 tasks, worst case ~200 CPU-hours, expected ~60; at 50 genx jobs at once two waves, ~1.5 h. The
+bright pilot (below) and the law (study 84) read its ``thermo-summary/thermometer.npz``.
+
 **Run ``dr4-bright-grid-v0``: the first look's per-star stage** (decided 2026-12-02 by Alexandre;
 ``DR4_CAMPAIGN_STEP=bright``). The faint stars' coverage failure is unexplained (A66: background and Laplace ruled out,
 the template control fails too) and sbc-v0 has not run, so the first look runs the grid, the deterministic route with
 no network, on the stars whose likelihoods are sharpest. The campaign's NPE pilot, stars, rung1 and merge1 were
-cancelled before they started; this run reads the campaign's ``clean-list``, ``instrument`` and ``thermo-summary``:
+cancelled before they started; this run reads the campaign's ``clean-list`` and ``instrument`` and ``dr4-thermometer-v1``'s summary:
 
    ======  ============  ======================================================================================
    stage   task          what it does
@@ -83,11 +92,14 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-early-v0 --context --resources
     gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 102's dr4-mirror-v0
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
+    DR4_CAMPAIGN_STEP=thermometer gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # no GSP-Phot
+    gaia-seismo-jobs submit dr4-thermometer-v1 --context --resources
     DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
-    gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources                         # thermo-summary
+    gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources              # dr4-thermometer-v1's summary
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import sys
@@ -172,6 +184,12 @@ NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "b
 RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,    # the ladder's rung 1
          "blend_prior": BLEND_PRIOR}
 THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L, T_eff), required on real epochs
+# the thermometer again without GSP-Phot (decided 2026-12-02 by Alexandre: clean GSP-Spec or the population's prior),
+# as a run of its own (DR4_CAMPAIGN_STEP=thermometer) beside the campaign's; the bright pilot and the law read it
+THERMO_NAME = "dr4-thermometer-v1"
+THERMO_V1 = f"{THERMO_NAME}/thermo-summary/thermometer.npz"
+SLIM_THERMO_COLUMNS = ("source_id", "ell", "tau", "feh", "feh_measured", "feh_source", "teff", "teff_sd", "a0", "chi2",
+                       "n_bands", "status")       # the book's copy (study 102's slim-thermo): no covariances, ~120 MB
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
                "galah": "data/reference_surveys/galah_dr4_allstar_240705.fits"}
 
@@ -203,7 +221,7 @@ def bright(local: bool = False) -> Run:
     k = batch_counts()
     pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
-             "thermometer": THERMOMETER}
+             "thermometer": THERMO_V1}
     stage = {**STAGE_OPTIONS, "lightcurves": f"{BRIGHT_NAME}/pilot/pilot.h5",
              "instrument": f"{NAME}/instrument/instrument.npz", "method": "grid", "blend_prior": BLEND_PRIOR}
     return Run(BRIGHT_NAME, (
@@ -212,6 +230,33 @@ def bright(local: bool = False) -> Run:
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
               depends_on=("stars",)),
     ), description="Study 83, the first look's stage: the grid on the bright pilot (S/N ≥ 3, T1's band)")
+
+
+def thermometer_stage(precut: str, src: dict, res) -> Stage:
+    """The thermometer on every pre-cut star (``THERMO_TASKS`` shards), its [Fe/H] from the campaign's metallicity
+    validation."""
+    return Stage("thermometer", "thermometer", {"sources": precut, "list_file": LIST_FILE,
+                                                **({"photometry": src["photometry"]} if src.get("photometry") else {}),
+                                                "match": MATCH, "dust": DUST,         # the early run's (``early``)
+                                                "metallicity": f"{NAME}/metallicity/summary.json",
+                                                "zero_point": ZERO_POINT, "bc_grid": BC_GRID},
+                 count=THERMO_TASKS, resources=res("thermometer"))
+
+
+def thermometer_v1(local: bool = False) -> Run:
+    """The thermometer without GSP-Phot (``THERMO_NAME``; DR4_CAMPAIGN_STEP=thermometer; decided 2026-12-02): its 100
+    shards, the summary (``THERMO_V1``, the bright pilot's and the law's), and the book's slim copy (``slim``, to
+    fetch). Reads the campaign's metallicity validation (done) and the early run's dust and 2MASS."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    src = INPUTS[SOURCE]
+    return Run(THERMO_NAME, (
+        thermometer_stage(src["precut"], src, res),
+        Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": THERMO_TASKS},
+              resources=res("thermo-summary"), depends_on=("thermometer",)),
+        Stage("slim", "mirror-slim", {"source": THERMO_V1, "columns": ",".join(SLIM_THERMO_COLUMNS),
+                                      "name": "thermometer.npz"}, resources=res("thermo-summary"),
+              depends_on=("thermo-summary",)),
+    ), description="Study 83: the thermometer again, without GSP-Phot ([Fe/H] from clean GSP-Spec or the prior)")
 
 
 def n_ids(path) -> int | None:
@@ -246,6 +291,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return early()
     if step == "bright":
         return bright()
+    if step == "thermometer":
+        return thermometer_v1()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",
@@ -283,13 +330,7 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         stages += [
             Stage("metallicity", "metallicity-validation", {"candidates": precut, "list_file": precut, **METALLICITY},
                   resources=res("metallicity")),
-            Stage("thermometer", "thermometer", {"sources": precut, "list_file": LIST_FILE,
-                                                 **({"photometry": src["photometry"]} if src.get("photometry") else {}),
-                                                 "match": MATCH, "dust": DUST,         # the early run's (``early``)
-                                                 "metallicity": f"{NAME}/metallicity/summary.json",
-                                                 "zero_point": ZERO_POINT, "bc_grid": BC_GRID},
-                  count=THERMO_TASKS, resources=res("thermometer"),
-                  depends_on=("metallicity",)),
+            dataclasses.replace(thermometer_stage(precut, src, res), depends_on=("metallicity",)),
             Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": THERMO_TASKS},
                   resources=res("thermo-summary"), depends_on=("thermometer",)),
         ]
