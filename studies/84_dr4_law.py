@@ -1,6 +1,7 @@
 """
-Study 84: the law from DR4's pilot. The rehearsal v1's last stages, run on the DR4 campaign's merged pilot (study 83,
-``dr4-campaign-v0/merge1``) with its thermometer's measurements: the population fit, its arms, the S/N split by G bins and
+Study 84: the law from DR4's pilot. The rehearsal v1's last stages, run on the first look's merged pilot (study 83's
+bright grid run, ``dr4-bright-grid-v0/merge``, decided 2026-12-02: S/N ≥ 3, the grid; a check, not the result: a
+stratified bright pilot is not a population sample) with the campaign's thermometer's measurements: the population fit, its arms, the S/N split by G bins and
 the held-out predictive check (lab notebook A49, "The rehearsal v1"; the DR4 runbook §4, D2 to D4; the DR4 result book).
 
 What changes from the rehearsal: real data have no truth. The held-out stars are a fixed tenth chosen by a hash of their
@@ -28,7 +29,7 @@ thermometer stand-in) to test the run and the result book before DR4's data exis
 their errors, the arms beside the fit, the G bins against the brightest, the held-out stars' log scores for the two
 models.
 
-Usage (Alexandre submits, after the campaign's ``merge1``; plan on the machine that submits):
+Usage (Alexandre submits, after ``dr4-bright-grid-v0``'s ``merge``; plan on the machine that submits):
 
     gaia-seismo-jobs plan studies/84_dr4_law.py --machine rusty
     gaia-seismo-jobs submit dr4-law-v0 --context --resources
@@ -41,7 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 NAME = "dr4-law-v0"
-SOURCE = {"stars": "dr4-campaign-v0/merge1/stars.h5", "measurements": "dr4-campaign-v0/thermo-summary/thermometer.npz"}
+SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-campaign-v0/thermo-summary/thermometer.npz"}
 DRY = {"stars": "rehearsal-v1-pilot-r2/merge1/stars.h5", "measurements": "rehearsal-v1-pilot-r2/survey/thermometer.npz"}
 G_BINS = 4
 HOLD_OUT = 0.1

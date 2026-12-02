@@ -91,7 +91,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
 | campaign | `gs-dr4-campaign-v0-r1` (study 83) | **running**: clean-list and clean-quiet done (findings 4); thermometer 50 running, 50 waiting on genx's 50-job limit; quiet waits for slots, then instrument (4 h), pilot, stars, merge, rung1, merge1 |
 | thermometer slim | `dr4-thermometer-slim-v0` | **planned** (55dbe4e; 1 genx task, 16 GB, 20 min): submit after the thermometer's summary, after the update |
-| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1`: `scontrol release 7589545 7589171 7589172 7589173` |
+| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); sbc-v0 (7589545) released before `dr4-bright-grid-v0` (D2); reference-floor-v0 (7589171–7589173) after it |
 
 **Today's findings** (2026-12-02; the numbers behind the book's dr11–dr28):
 
@@ -168,8 +168,10 @@ instrument job; if it does not, wait for instrument to finish before resubmittin
 1. The thermometer's rerun (above); its 100 tasks and `thermo-summary` done → submit `dr4-thermometer-slim-v0` → fetch
    its `slim/` → dr28 and dr14 drawn, the book rebuilt; the 2MASS match rate from the summary's `no_Ks` count.
 2. One clean file fetched (a batch of `dr4-campaign-v0/clean-list`) for its row flags (finding 4).
-3. The campaign through quiet → instrument → pilot → stars → merge → rung1 → merge1; then release the held GPU tasks.
-4. The law (D2b, study 84) on the rerun's thermometer, then the result book.
+3. The campaign's quiet → instrument (r1) and thermometer → thermo-summary (r3, r4); release sbc-v0's held tasks;
+   then submit `dr4-bright-grid-v0` (D2: the grid on the bright pilot); the other held GPU tasks after it.
+4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5`: a check, not the result), then the result
+   book.
 
 **Fetching** is by `rsync` until autoslurm's fetch exists (G1): `rsync -a rusty:/mnt/home/aadam/ceph/gaia-seismo/<run>/<stage>
 data/runs/<run>/`. Small summaries can also be read from a task's log (`asl inspect <run> --job <stage> --log`).
@@ -250,11 +252,23 @@ simulator's (register F1–F3; study 63's range 10⁻⁴–3 × 10⁻³); the nu
 prediction; the metallicity validation's offsets and pulls (T1.17); the thermometer's failures counted. A jitter far
 above the head's training σ is §5's case I2.
 
-### D2. The stratified pilot (2 000 stars, A100s)
+### D2. The bright pilot on the grid (≤ 450 stars, A100s; changed 2026-12-02)
 
-In the same campaign: `pilot` (2 000 stars in 15 cells of G epochs × S/N), `stars`, `merge`. With the NPE route (P2)
-expected ~10 A100-h; with the grid ~170. **Go/no-go D2:** the k̂ flag rate by cell against study 89's; the failed and
-flagged stars through the ladder (`star-stage --fallback-from`, `star-merge --over-stage`); the posterior predictive
+**Decided 2026-12-02 by Alexandre:** the first look runs the grid on the bright stars only (S/N ≥ 3), while the faint
+stars' coverage failure is unexplained (A66: background and Laplace ruled out, the template control fails too) and
+sbc-v0 has not run. The campaign's NPE pilot, stars, rung1 and merge1 were cancelled before they started (r4); the
+stage is its own run, `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`): `pilot` (S/N ≥ 3, at most 150 in
+each of the sparse, typical and rich cells, inside T1's band by the thermometer: ≤ 450 stars), `stars` (the grid, the
+fixed blend prior, 45 A100 tasks of 10 stars, 4 h), `merge`. Worst case 180 A100-h, expected ~38, ~3 h of wall time
+at 16 GPUs. Planned (71afcbc); submit once the campaign's `instrument` and `thermo-summary` are done:
+```bash
+gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources
+```
+**Release sbc-v0 before it** (its 10 held tasks, job 7589545; ~2.5 A100-h; it answers the faint-star question):
+`scontrol release 7589545` on rusty, Alexandre's step. reference-floor-v0's held jobs (7589171–7589173) after it. Not
+decided: NPE-IS on the same stars beside the grid (~1 A100-h, the network's first real-data check against the grid).
+**Go/no-go D2:** the grid's outputs: each star's posterior on the grid's cells converged within `max_minutes` (the
+stars stopped by the 15-minute cap counted, by cell); the failed stars; the posterior predictive
 checks' failure rate; the capture flag's rate against A61's; a list of surprises written in a notebook chapter before
 anything larger is planned.
 

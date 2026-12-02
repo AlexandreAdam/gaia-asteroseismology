@@ -50,6 +50,28 @@ CPU-hours at 10⁶ stars, 100 worst case). **Before submitting**: MARCS's tables
 in git), the AllWISE catalogue run (``infrared-catalogue-v0``) present, study 61's survey files present. Wall time: the CPU stages under two
 hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-user cap), a day at worst.
 
+**Run ``dr4-bright-grid-v0``: the first look's per-star stage** (decided 2026-12-02 by Alexandre;
+``DR4_CAMPAIGN_STEP=bright``). The faint stars' coverage failure is unexplained (A66: background and Laplace ruled out,
+the template control fails too) and sbc-v0 has not run, so the first look runs the grid, the deterministic route with
+no network, on the stars whose likelihoods are sharpest. The campaign's NPE pilot, stars, rung1 and merge1 were
+cancelled before they started; this run reads the campaign's ``clean-list``, ``instrument`` and ``thermo-summary``:
+
+   ======  ============  ======================================================================================
+   stage   task          what it does
+   ======  ============  ======================================================================================
+   pilot   pilot-select  S/N ≥ 3 (``BRIGHT_STRATA``: study 55's top band), at most 150 in each of the sparse,
+                         typical and rich cells (``BRIGHT_CELL_COUNTS``; all of a cell with fewer), inside T1's
+                         band by the thermometer: at most 450 stars. 1 genx task, 16 GB, 2 h
+   stars   star-stage    the grid (``--method grid``, the fixed blend prior, ``STAGE_OPTIONS``: 8 LSP bands, 15
+                         min a star at most, 225 min a task): ``BRIGHT_TASKS`` = 45 tasks of 10 stars, one A100 and
+                         one CPU each, 32 GB, 4 h
+   merge   star-merge    the shards into ``stars.h5``: the first look's end (study 84 reads it). 1 genx task
+   ======  ============  ======================================================================================
+
+3 jobs, 47 tasks; worst case 180 A100-hours (45 × 4 h), expected ~38 (450 stars × ~5 A100-min); at 16 GPUs at once
+three waves, ~3 h of wall time. On ceph: ``pilot.h5`` (~5 MB), 45 shards and ``stars.h5`` (a few hundred MB at most).
+A stratified bright pilot is not a population sample: the law on it (study 84) is a check, not the result.
+
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
 quiet, ~14 GB); clean-list ~2000 files (a clean file of ~6 MB and a summary per batch, one directory: under 10⁴),
 clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pilot ~15 MB; 100 stage shards and
@@ -61,6 +83,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-early-v0 --context --resources
     gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 102's dr4-mirror-v0
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
+    DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
+    gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources                         # thermo-summary
 """
 from __future__ import annotations
 
@@ -114,6 +138,14 @@ MATCH = f"{EARLY_NAME}/infrared/match.npz"
 DUST_TASKS = 16               # 1.33 ms a star (study 57): ~4 minutes a task at 2.8 × 10⁶ stars
 ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
 
+# the first look's per-star stage (decided 2026-12-02 by Alexandre; DR4_CAMPAIGN_STEP=bright): the grid on the bright
+# stars only, S/N ≥ 3, while the faint stars' coverage failure is unexplained (A66) and sbc-v0 has not run; a run of
+# its own on the campaign's clean files, instrument and thermometer (the campaign's NPE pilot, stars, rung 1 cancelled)
+BRIGHT_NAME = "dr4-bright-grid-v0"
+BRIGHT_STRATA = "3,1e9"                     # study 55's top S/N band only
+BRIGHT_CELL_COUNTS = "150,150,150"          # sparse, typical, rich (PILOT_EPOCH_STRATA): at most 450 stars
+BRIGHT_TASKS = 45                           # 10 stars a task: ~50 min in the median at ~5 A100-min a star, 150 at the cap
+
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
 
@@ -130,6 +162,7 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
+RES["bright"] = {**RES["stars"], "time": "04:00:00"}   # task_minutes 225 stops a task before it
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
 BLEND_PRIOR = "fixed"         # stated (runbook D2); decided 2026-12-02 by Alexandre: the validated likelihood, the
@@ -159,6 +192,28 @@ def early(local: bool = False) -> Run:
     ), description="Study 83, ahead of the campaign: the dust prior and the 2MASS match of DR4's pre-cut stars")
 
 
+def bright(local: bool = False) -> Run:
+    """The first look's per-star stage (``BRIGHT_NAME``; DR4_CAMPAIGN_STEP=bright; decided 2026-12-02): the pilot on
+    the bright stars (S/N ≥ ``BRIGHT_STRATA``'s edge, ``BRIGHT_CELL_COUNTS`` in the sparse, typical and rich cells,
+    inside T1's band by the thermometer), the grid on them (no network, no rung 1), and the merge, reading the
+    campaign's clean files, instrument fit and thermometer summary (submitted once ``instrument`` and
+    ``thermo-summary`` are done). A stratified bright pilot is not a population sample: the law on it is a check."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    n = 1 if local else BRIGHT_TASKS
+    k = batch_counts()
+    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
+             "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
+             "thermometer": THERMOMETER}
+    stage = {**STAGE_OPTIONS, "lightcurves": f"{BRIGHT_NAME}/pilot/pilot.h5",
+             "instrument": f"{NAME}/instrument/instrument.npz", "method": "grid", "blend_prior": BLEND_PRIOR}
+    return Run(BRIGHT_NAME, (
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot")),
+        Stage("stars", "star-stage", stage, count=n, resources=res("bright"), depends_on=("pilot",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
+              depends_on=("stars",)),
+    ), description="Study 83, the first look's stage: the grid on the bright pilot (S/N ≥ 3, T1's band)")
+
+
 def n_ids(path) -> int | None:
     """How many distinct stars a sources file holds (None if it is not there yet)."""
     path = Path(path)
@@ -186,8 +241,11 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
     """The campaign (module docstring). ``local``: the tests' run (no dust maps or survey catalogues: those stages
     left out; tiny grids; ``counts`` the batches; the archive's layout, which the tests build). ``source``: "mirror"
     (``SOURCE``) or "archive" (``INPUTS``)."""
-    if not local and os.environ.get("DR4_CAMPAIGN_STEP", "") == "early":
+    step = "" if local else os.environ.get("DR4_CAMPAIGN_STEP", "")
+    if step == "early":
         return early()
+    if step == "bright":
+        return bright()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",

@@ -213,3 +213,29 @@ def test_the_cluster_runs_plan_within_the_limits():
     assert early.stage("dust").config["star_file"] == "dr4-mirror-v0/merge/precut.npz"
     from gaia_asteroseismology.tasks import validate_run
     validate_run(early)
+
+
+def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
+    """DR4_CAMPAIGN_STEP=bright (decided 2026-12-02): the pilot at S/N ≥ 3, at most 150 a cell in three epoch cells,
+    inside T1's band; the grid (no network, no rung 1) on 45 A100 tasks of 4 h; the merge study 84 and the book read;
+    the campaign's clean files, instrument and thermometer by path."""
+    from gaia_asteroseismology.tasks import validate_run
+    s83 = study("83_dr4_campaign")
+    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "bright")
+    bright = s83.run()
+    assert bright.name == s83.BRIGHT_NAME == "dr4-bright-grid-v0"
+    assert [s.name for s in bright.stages] == ["pilot", "stars", "merge"]
+    pilot, stars = bright.stage("pilot").config, bright.stage("stars")
+    assert pilot["strata"] == "3,1e9" and pilot["cell_counts"] == "150,150,150"
+    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.THERMOMETER
+    assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-campaign-v0/instrument/instrument.npz"
+    assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
+    assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0
+    assert stars.count == 45 and stars.resources["time"] == "04:00:00" and stars.resources["gres"] == "gpu:1"
+    assert stars.resources["cpus_per_task"] == 1 and stars.depends_on == ("pilot",)
+    assert bright.stage("merge").config == {"from_stage": "stars", "from_count": 45}
+    validate_run(bright)
+    s84 = study("84_dr4_law")
+    assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5"
+    monkeypatch.delenv("DR4_CAMPAIGN_STEP")
+    assert s83.run().name == s83.NAME                     # the campaign itself unchanged

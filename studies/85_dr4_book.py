@@ -37,10 +37,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 
 SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under data/runs
-    "pilot": ("dr4-campaign-v0/pilot/pilot.npz", "rehearsal-v1-pilot-r2/select/pilot.npz"),
-    "pilot_summary": ("dr4-campaign-v0/pilot/summary.json", "rehearsal-v1-pilot-r2/select/summary.json"),
+    "pilot": ("dr4-bright-grid-v0/pilot/pilot.npz", "rehearsal-v1-pilot-r2/select/pilot.npz"),
+    "pilot_summary": ("dr4-bright-grid-v0/pilot/summary.json", "rehearsal-v1-pilot-r2/select/summary.json"),
     "instrument": ("dr4-campaign-v0/instrument/summary.json", "rehearsal-v1-pilot-r2/instrument/summary.json"),
-    "stars": ("dr4-campaign-v0/merge1/stars.h5", "rehearsal-v1-pilot-r2/merge1/stars.h5"),
+    "stars": ("dr4-bright-grid-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge1/stars.h5"),
     "thermometer": ("dr4-thermometer-slim-v0/slim/thermometer.npz",       # its columns but the covariances (study
                     "rehearsal-v1-pilot-r2/survey/thermometer.npz"),     # 102's slim-thermo step, ~120 MB to fetch)
     "law": ("dr4-law-v0", "dr4-law-v0-dry"),
@@ -51,8 +51,8 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     "parameters": ("dr4-mirror-slim-ap-v0/slim/precut.npz", "dr4-mirror-slim-ap-v0-dry/slim/precut.npz"),  # dr27
     "precut": ("dr4-mirror-slim-v0/slim/precut.npz", "../december_list/query.npz"),   # the figures' columns (study
                                                                                      # 102's slim step); dry: DR3's query
-    "candidates": ("dr4-campaign-v0/pilot/candidates.npz", "rehearsal-v1-pilot-r2/select/candidates.npz"),
-    "stars_rung0": ("dr4-campaign-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge/stars.h5"),
+    "candidates": ("dr4-bright-grid-v0/pilot/candidates.npz", "rehearsal-v1-pilot-r2/select/candidates.npz"),
+    "stars_rung0": ("dr4-bright-grid-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge/stars.h5"),
     "quiet": ("dr4-campaign-v0/quiet/epochs.npz", "rehearsal-v1-pilot-r2/quiet/epochs.npz"),
     "metallicity": ("dr4-campaign-v0/metallicity/summary.json", "metallicity-validation-v0/summary/summary.json"),
 }
