@@ -71,6 +71,13 @@ NEIGHBOURHOOD_COLUMNS = ("source_id", "dr3_source_id", "angular_distance", "magn
 QUIET_COLUMNS = ("source_id", "ra", "dec", "l", "b", "parallax", "parallax_error", "ruwe", "phot_g_mean_mag", "bp_rp",
                  "phot_variable_flag", "random_index")
 TABLES = ("gaia_source", "astrophysical_parameters", "neighbourhood", "epochs", "scan_law")
+# DR4's names for the reader's columns where they differ (the All-source tables, 2026-12-02): the reader's → DR4's
+DR4_ALIASES = {"random_index": "random_index_as", "astrometric_params_solved": "astrometric_params"}
+
+
+def _tables(spec: str) -> list[str]:
+    """A table option: one directory, or several separated by commas (DR4's All-source tables read as one)."""
+    return [t.strip() for t in str(spec).split(",") if t.strip()]
 QUIET_SHARE = 0.06            # of the quiet candidates: ~300 000 if DR4 has DR3's ~5 × 10⁶ (provisional)
 RANDOM_MODULUS = 1_000_000
 
@@ -98,11 +105,9 @@ def _need(**paths) -> None:
 def mirror_check(ctx, gaia_source: str = "", astrophysical_parameters: str = "", neighbourhood: str = "",
                  epochs: str = "", scan_law: str = ""):
     """The first file of each table (module docstring)."""
-    from ..observations import gaia_mirror as gm
     from ..observations.gaia_epochs import DR4_FLAG_COLUMNS, RELEASES
     from ..observations.scan_law import COLUMNS as SCAN_COLUMNS
-    _need(gaia_source=gaia_source, astrophysical_parameters=astrophysical_parameters, neighbourhood=neighbourhood,
-          epochs=epochs, scan_law=scan_law)
+    _need(gaia_source=gaia_source, neighbourhood=neighbourhood, epochs=epochs)
     epoch_cols = ["source_id", "transit_id", *[c for b in ("G", "BP", "RP") for c in RELEASES["DR4"][b]],
                   RELEASES["DR4"]["g_n_obs"], *DR4_FLAG_COLUMNS]
     needed = {"gaia_source": SOURCE_COLUMNS, "astrophysical_parameters": AP_COLUMNS,
@@ -110,30 +115,108 @@ def mirror_check(ctx, gaia_source: str = "", astrophysical_parameters: str = "",
     report, problems = {}, []
     for name, directory in zip(TABLES, (gaia_source, astrophysical_parameters, neighbourhood, epochs, scan_law),
                                strict=True):
-        paths = gm.files(directory)
-        first = gm.read_table(paths[0])
-        ranges = None
+        if not directory:                                 # left out (study 102's GAIA_DR4_MIRROR_WITHOUT)
+            report[name] = {"left_out": True}
+            continue
         try:
-            ranges = [list(gm.healpix_range(paths[0])), list(gm.healpix_range(paths[-1]))]
-        except ValueError as error:
-            if name != "scan_law":
-                problems.append(f"{name}: {error}")
-        missing = sorted(set(needed[name]) - set(first))
-        if missing:
-            problems.append(f"{name}: missing columns {missing}")
-        report[name] = {"files": len(paths), "first": paths[0].name, "last": paths[-1].name, "ranges": ranges,
-                        "rows_first": int(len(next(iter(first.values())))), "columns": sorted(first),
-                        "bytes_first": int(paths[0].stat().st_size), "missing": missing,
-                        "per_source_epochs": bool(name == "epochs" and any(gm._is_array_column(v)
-                                                                           for v in first.values()))}
+            report[name], issues = _check_one(name, directory, needed[name])
+        except Exception as error:                        # noqa: BLE001 - every table reported in one run
+            report[name] = {"error": f"{type(error).__name__}: {error}", "listing": _listing(directory)}
+            issues = [f"{name}: {type(error).__name__}: {error}"]
+        problems += issues
     report["problems"] = problems
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     (ctx.output_dir / "check.json").write_text(json.dumps(report, indent=1))
-    print(json.dumps({k: (v if k == "problems" else {x: v[x] for x in ("files", "first", "rows_first", "missing")})
+    print(json.dumps({k: (v if k == "problems" else {x: v[x] for x in ("files", "first", "rows_first", "missing",
+                                                                         "aliases_used", "astrometric_params_values")
+                                                     if x in v})
                       for k, v in report.items()}, indent=1), flush=True)
     if problems:
         raise RuntimeError("the mirror does not have what the extraction needs: " + "; ".join(problems))
     return {"tables": len(TABLES)}
+
+
+def _listing(directory: str) -> dict:
+    """What is in each of a role's folders, one level (for a layout the reader does not know)."""
+    import os
+    out = {}
+    for t in _tables(directory):
+        try:
+            out[t] = sorted(os.listdir(t))[:30]
+        except OSError as error:
+            out[t] = f"{type(error).__name__}: {error}"
+    return out
+
+
+def _flat_files(directory: str) -> list:
+    """A table not split over the sky (the scan law): its files in its folder, or in its ``data/`` if it has one."""
+    from ..observations import gaia_mirror as gm
+    data = Path(directory) / "data"
+    return gm.files(data if data.is_dir() else directory)
+
+
+def _check_one(name: str, directory: str, needed) -> tuple[dict, list]:
+    """One role's table(s): DR4's layout or DR3's bulk files (module docstring)."""
+    from ..observations import gaia_mirror as gm
+    tables = _tables(directory)
+    if name != "scan_law" and gm.partitioned(tables[0]):
+        return _check_partitioned(name, tables, needed)
+    problems = []
+    paths = _flat_files(directory) if name == "scan_law" else gm.files(directory)
+    first = gm.read_table(paths[0])
+    ranges = None
+    try:
+        ranges = [list(gm.healpix_range(paths[0])), list(gm.healpix_range(paths[-1]))]
+    except ValueError as error:
+        if name != "scan_law":
+            problems.append(f"{name}: {error}")
+    missing = sorted(set(needed) - set(first))
+    if missing:
+        problems.append(f"{name}: missing columns {missing}")
+    return {"files": len(paths), "first": paths[0].name, "last": paths[-1].name, "ranges": ranges,
+            "rows_first": int(len(next(iter(first.values())))), "columns": sorted(first),
+            "bytes_first": int(paths[0].stat().st_size), "missing": missing,
+            "per_source_epochs": bool(name == "epochs" and any(gm._is_array_column(v) for v in first.values()))}, \
+        problems
+
+
+def _check_partitioned(name: str, tables: list, needed) -> tuple[dict, list]:
+    """One role's tables in DR4's layout (``gaia_mirror.partitioned``): cells, the first cell's files, each table's
+    columns, where each needed column comes from (aliases stated), and for the sources the values of the renamed
+    astrometric_params and the share in gaia_source (what the pre-cut's zero point and the selection rely on)."""
+    from ..observations import gaia_mirror as gm
+    issues, out = [], {"tables": tables, "per_table": {}}
+    known = []
+    for t in tables:
+        if not gm.partitioned(t):
+            issues.append(f"{name}: {t} is not in DR4's layout (no data/region=…)")
+            known.append([])
+            continue
+        cells = gm.regions(t)
+        first = gm.region_files(t, cells[0])
+        cols = gm.parquet_columns(first[0]) if first else []
+        known.append(cols)
+        rows = int(gm.read_parquet(first[0], ["source_id"])["source_id"].size) if first and "source_id" in cols else 0
+        out["per_table"][t] = {"cells": len(cells), "first_cell": cells[0], "last_cell": cells[-1],
+                               "files_first_cell": len(first), "first": str(first[0]) if first else "",
+                               "rows_first": rows, "bytes_first": int(first[0].stat().st_size) if first else 0,
+                               "columns": cols}
+    plan, missing = gm.plan_columns(tables, needed, DR4_ALIASES, known=known)
+    out["from"] = {c: t for t, share in zip(tables, plan, strict=True) for c in share.values()}
+    out["aliases_used"] = {dr4: mine for share in plan for dr4, mine in share.items() if dr4 != mine}
+    out["missing"] = missing
+    if missing:
+        issues.append(f"{name}: missing columns {missing}")
+    if name == "gaia_source" and not missing:
+        t = next(t for t, share in zip(tables, plan, strict=True) if "astrometric_params_solved" in share.values())
+        dr4 = next(k for k, v in plan[tables.index(t)].items() if v == "astrometric_params_solved")
+        first = gm.region_files(t, gm.regions(t)[0])[0]
+        v, n = np.unique(gm.read_parquet(first, [dr4])[dr4], return_counts=True)
+        out["astrometric_params_values"] = {str(a): int(b) for a, b in zip(v, n, strict=True)}
+        if not set(v.tolist()) & {31, 95}:
+            issues.append(f"gaia_source: {dr4} has no 31 or 95 (DR3's 5- and 6-parameter codes, the zero point's "
+                          f"key): values {out['astrometric_params_values']}")
+    return out, issues
 
 
 # --------------------------------------------------------------------------------------------------------- extract
@@ -228,6 +311,56 @@ def _write_batch(path: Path, asked: np.ndarray, cols: dict) -> int:
     return int(no_epochs.size)
 
 
+def _file_units(ctx, gaia_source, astrophysical_parameters, neighbourhood, epochs, level):
+    """DR3's bulk layout: gaia_source's files i, i + N, …, the other tables' files over the same pixel range."""
+    from ..observations import gaia_mirror as gm
+    tables = {"ap": gm.files(astrophysical_parameters) if astrophysical_parameters else [],
+              "nb": gm.files(neighbourhood), "ep": gm.files(epochs)}
+    for p in gm.files(gaia_source)[ctx.index::ctx.count]:
+        lo, hi = gm.healpix_range(p, level)
+        ap_files, nb_files = gm.overlapping(tables["ap"], lo, hi, level), gm.overlapping(tables["nb"], lo, hi, level)
+        ep_files = gm.overlapping(tables["ep"], lo, hi, level)
+
+        def read_ap(ids, ap_files=ap_files):
+            parts = [gm.take(t, np.isin(np.asarray(t["source_id"], np.int64), ids))
+                     for t in (gm.read_table(f, AP_COLUMNS) for f in ap_files)]
+            return {c: np.concatenate([x[c] for x in parts]) for c in AP_COLUMNS} if parts else {}
+
+        yield (gm.read_table(p, SOURCE_COLUMNS), read_ap, lambda ids, f=nb_files: _neighbours(f, ids),
+               lambda ids, f=ep_files: _epochs(f, ids))
+
+
+def _cell_units(ctx, gaia_source, astrophysical_parameters, neighbourhood, epochs):
+    """DR4's layout (``gaia_mirror.partitioned``): the sources' cells i, i + N, …, each read in every table (the
+    All-source tables joined into gaia_source's columns, ``DR4_ALIASES``)."""
+    from ..observations import gaia_mirror as gm
+    src_t, ap_t, nb_t, ep_t = (_tables(x) for x in (gaia_source, astrophysical_parameters, neighbourhood, epochs))
+    src_plan, missing = gm.plan_columns(src_t, SOURCE_COLUMNS, DR4_ALIASES)
+    if missing:
+        raise KeyError(f"gaia_source: no table has {missing}")
+    ap_plan = gm.plan_columns(ap_t, AP_COLUMNS, DR4_ALIASES)[0] if ap_t else None   # absent ones NaN (``_join``)
+    nb_plan, missing = gm.plan_columns(nb_t, NEIGHBOURHOOD_COLUMNS)
+    if missing:
+        raise KeyError(f"neighbourhood: no table has {missing}")
+    ep_cols = [c for c in gm.table_columns(ep_t[0]) if c != "solution_id"]
+    ep_plan, _ = gm.plan_columns(ep_t, ep_cols)
+    for cell in gm.regions(src_t[0])[ctx.index::ctx.count]:
+        def read_nb(ids, cell=cell):
+            from ..observations.source_identity import probable
+            t = gm.read_region(nb_t, cell, NEIGHBOURHOOD_COLUMNS, ids, plan=nb_plan)
+            t = gm.take(t, probable(t["probable_match"])) if len(t["source_id"]) else t
+            _, first = np.unique(np.asarray(t["source_id"], np.int64), return_index=True)
+            return gm.take(t, np.sort(first))
+
+        def read_ep(ids, cell=cell):
+            t = gm.read_region(ep_t, cell, ep_cols, ids, plan=ep_plan)
+            return gm.per_transit(t) if len(t.get("source_id", ())) else {}
+
+        yield (gm.read_region(src_t, cell, SOURCE_COLUMNS, plan=src_plan),
+               (lambda ids, cell=cell: gm.read_region(ap_t, cell, AP_COLUMNS, ids, plan=ap_plan)) if ap_t
+               else (lambda ids: {}), read_nb, read_ep)
+
+
 @task("mirror-extract")
 def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "", neighbourhood: str = "",
                    epochs: str = "", map_dir: str = "", zero_point: str = "", quiet_share: float = QUIET_SHARE,
@@ -235,8 +368,7 @@ def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "
     """This index's share of the mirror (module docstring)."""
     from ..observations import gaia_mirror as gm
     from ..stars.dust_prior import DustMaps
-    _need(gaia_source=gaia_source, astrophysical_parameters=astrophysical_parameters, neighbourhood=neighbourhood,
-          epochs=epochs, map_dir=map_dir)
+    _need(gaia_source=gaia_source, neighbourhood=neighbourhood, epochs=epochs, map_dir=map_dir)
     if zero_point == "":
         raise ValueError("mirror-extract needs --zero-point (stated, never assumed: register C2)")
     if not 0 < quiet_share <= 1:
@@ -245,27 +377,24 @@ def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "
     summary_path = out / f"summary_{ctx.index:04d}.json"
     if summary_path.exists():
         return json.loads(summary_path.read_text())
-    mine = gm.files(gaia_source)[ctx.index::ctx.count]
-    tables = {"ap": gm.files(astrophysical_parameters), "nb": gm.files(neighbourhood), "ep": gm.files(epochs)}
+    if gm.partitioned(_tables(gaia_source)[0]):
+        units = _cell_units(ctx, gaia_source, astrophysical_parameters, neighbourhood, epochs)
+    else:
+        units = _file_units(ctx, gaia_source, astrophysical_parameters, neighbourhood, epochs, level)
     sfd = DustMaps(_path(ctx, map_dir)).reader("sfd")
     lists, quiets, epochs_l, epochs_q = [], [], [], []
-    counts = {"files": len(mine)}
-    for p in mine:
-        lo, hi = gm.healpix_range(p, level)
-        src = gm.read_table(p, SOURCE_COLUMNS)
+    counts = {"files": 0}
+    for src, read_ap, read_nb, read_ep in units:
+        counts["files"] += 1
         rows, qrows, c = select_file(src, sfd, float(zero_point), quiet_share)
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
         ids = np.asarray(rows["source_id"], np.int64)
-        ap_parts = [gm.take(t, np.isin(np.asarray(t["source_id"], np.int64), ids))
-                    for t in (gm.read_table(f, AP_COLUMNS) for f in gm.overlapping(tables["ap"], lo, hi, level))]
-        ap = {c: np.concatenate([x[c] for x in ap_parts]) for c in AP_COLUMNS} if ap_parts else {}
-        _join(rows, ap, AP_COLUMNS)
-        nb = _neighbours(gm.overlapping(tables["nb"], lo, hi, level), ids)
-        _join(rows, nb, ("dr3_source_id", "angular_distance", "magnitude_difference"))
+        _join(rows, read_ap(ids), AP_COLUMNS)
+        _join(rows, read_nb(ids), ("dr3_source_id", "angular_distance", "magnitude_difference"))
         wanted_l = ids[np.asarray(rows["precut"], bool)]
         wanted_q = np.asarray(qrows["source_id"], np.int64)
-        ep = _epochs(gm.overlapping(tables["ep"], lo, hi, level), np.concatenate([wanted_l, wanted_q]))
+        ep = read_ep(np.concatenate([wanted_l, wanted_q]))
         esid = np.asarray(ep.get("source_id", np.zeros(0)), np.int64)
         epochs_l.append((wanted_l, {k: v[np.isin(esid, wanted_l)] for k, v in ep.items()}))
         epochs_q.append((wanted_q, {k: v[np.isin(esid, wanted_q)] for k, v in ep.items()}))
@@ -344,7 +473,7 @@ def mirror_scan_law(ctx, scan_law: str = ""):
     from ..observations.scan_law import COLUMNS, ScanLaw
     _need(scan_law=scan_law)
     parts = []
-    for p in gm.files(scan_law):
+    for p in _flat_files(scan_law):
         t = gm.read_table(p, COLUMNS)
         t0 = np.asarray(t["bjd_fov1"], float) * 144
         parts.append(gm.take(t, (t0 - np.floor(t0)) < 1 / 60))

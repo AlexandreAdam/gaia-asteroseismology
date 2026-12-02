@@ -86,6 +86,16 @@ gateway asks for a verification code: run commands in a terminal where it can be
 (`dr4-mirror-v0`, `tasks/dr4_mirror.py`) reads the mirror's bulk files as Slurm jobs, selects in DR4 itself and writes
 the sample on ceph; studies 81 and 82 (archive queries, DataLink fetch) are the fallback if the mirror is unusable.
 
+**What the mirror turned out to be (2026-12-02).** Root `/mnt/home/gaia/ceph/dr4`, ESA's DR4 bulk layout: VOParquet
+files in `<Table>/data/region=<cell>/sector_<k>/`, the same 1 788 cells in every table (`gaia_mirror.partitioned`,
+`read_region`). Readable to us: `All-source/AllSource{Astrometry,Photometry,Flags}` (GaiaSource's columns, joined,
+`in_gaia_source` kept; DR4's `random_index_as`, `astrometric_params`), `Photometry/EpochPhotometry`,
+`Cross_match/Dr3Neighbourhood`. **Not readable** (folders `drwxr-xr--`, group `gaia`): `GaiaSource`, the
+`Astrophysical_parameters/Ap*` tables, `Auxiliary/CommandedScanLaw`; asked of the mirror's owner. Until then the
+extraction runs with `GAIA_DR4_MIRROR_WITHOUT=astrophysical_parameters,scan_law` (the parameters' columns NaN, no
+scan-law stage); both are added once readable, before the thermometer and `epochs-to-clean`. A table survey script:
+`data/dr4_mirror/mirror_survey.py` (read-only, footers only).
+
 1. **Alexandre sends Claude** the mirror's root path; an `ls` of its top level and of the directories of `gaia_source`,
    `astrophysical_parameters`, `dr3_neighbourhood`, `epoch_photometry` and `commanded_scan_law` (file count and a few
    names: the reader expects each file named by its HEALPix range, as DR3's bulk download); the first lines of one file

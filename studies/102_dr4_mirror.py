@@ -69,8 +69,17 @@ EXTRACT_TASKS = 256
 ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's
 QUIET_SHARE = 0.06            # of the quiet candidates (tasks.dr4_mirror.QUIET_SHARE): ~3 × 10⁵ at DR3's count
 LIST_FILE = "december-list-refine-v0/summary/list.npz"   # study 50's DR3 list: the thermometer's DR3 photometry
-TABLES = {"gaia_source": "gaia_source", "astrophysical_parameters": "astrophysical_parameters",
-          "neighbourhood": "dr3_neighbourhood", "epochs": "epoch_photometry", "scan_law": "commanded_scan_law"}
+# the Flatiron mirror's folders (ESA's DR4 bulk layout, surveyed 2026-12-02): GaiaSource/ is not readable to us, so the
+# sources are its All-source tables joined (tasks.dr4_mirror.DR4_ALIASES); several tables a role, comma-separated
+TABLES = {"gaia_source": "All-source/AllSourceAstrometry,All-source/AllSourcePhotometry,All-source/AllSourceFlags",
+          "astrophysical_parameters": "Astrophysical_parameters/ApXp",
+          "neighbourhood": "Cross_match/Dr3Neighbourhood", "epochs": "Photometry/EpochPhotometry",
+          "scan_law": "Auxiliary/CommandedScanLaw"}
+
+
+# tables the extraction can go without (GAIA_DR4_MIRROR_WITHOUT, 2026-12-02: unreadable to us on the mirror): the
+# astrophysical parameters' columns are then NaN, the scan law's stage left out; both are added when readable
+OPTIONAL = {"astrophysical_parameters", "scan_law"}
 
 
 def genx(mem: str, time: str) -> dict:
@@ -87,14 +96,21 @@ def mirror_paths(env=None) -> dict:
     env = os.environ if env is None else env
     root = env.get("GAIA_DR4_MIRROR", "")
     out = {}
+    without = {t.strip() for t in env.get("GAIA_DR4_MIRROR_WITHOUT", "").split(",") if t.strip()}
+    if without - OPTIONAL:
+        raise ValueError(f"GAIA_DR4_MIRROR_WITHOUT: only {sorted(OPTIONAL)} can be left out, not {sorted(without - OPTIONAL)}")
     for key, sub in TABLES.items():
+        if key in without:                            # left out (unreadable on the mirror): joined later
+            out[key] = ""
+            continue
         given = env.get(f"GAIA_DR4_MIRROR_{key.upper()}", "")
         if not given and not root:
             raise ValueError("GAIA_DR4_MIRROR (the mirror's root) is not set: the run needs the mirror's paths")
-        path = given or str(Path(root) / sub)
-        if not Path(path).is_absolute():
-            raise ValueError(f"{path}: the mirror's paths must be absolute (the cluster's)")
-        out[key] = path
+        parts = [p.strip() for p in (given or ",".join(str(Path(root) / x) for x in sub.split(","))).split(",")]
+        for path in parts:
+            if not Path(path).is_absolute():
+                raise ValueError(f"{path}: the mirror's paths must be absolute (the cluster's)")
+        out[key] = ",".join(parts)
     return out
 
 
@@ -110,13 +126,14 @@ def run(local: bool = False, env=None) -> Run:
     tasks = int(env.get("GAIA_DR4_MIRROR_TASKS", EXTRACT_TASKS))
     extract = {k: v for k, v in paths.items() if k != "scan_law"}
     extract.update({"map_dir": "dust_maps", "zero_point": ZERO_POINT, "quiet_share": QUIET_SHARE, "level": level})
-    return Run(NAME, (
-        Stage("extract", "mirror-extract", extract, count=tasks, resources=res("extract")),
-        Stage("merge", "mirror-merge", {"from_stage": "extract", "from_count": tasks,
-                                        **({} if local else {"list_file": LIST_FILE})},
-              resources=res("merge"), depends_on=("extract",)),
-        Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")),
-    ), description="Study 102: DR4's sample from the Gaia mirror (the cuts, the stars' rows and epochs, the scan law)")
+    stages = [Stage("extract", "mirror-extract", extract, count=tasks, resources=res("extract")),
+              Stage("merge", "mirror-merge", {"from_stage": "extract", "from_count": tasks,
+                                              **({} if local else {"list_file": LIST_FILE})},
+                    resources=res("merge"), depends_on=("extract",))]
+    if paths["scan_law"]:
+        stages.append(Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")))
+    return Run(NAME, tuple(stages),
+               description="Study 102: DR4's sample from the Gaia mirror (the cuts, the stars' rows and epochs, the scan law)")
 
 
 if __name__ == "__main__":

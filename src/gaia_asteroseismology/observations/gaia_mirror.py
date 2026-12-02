@@ -22,7 +22,17 @@ columns repeated, so that ``gaia_epochs.epoch_rows`` reads it as it reads DataLi
 per transit (the 12 CCD flags) is concatenated as stored, transit-major, and ``gaia_epochs.dr4_flag_columns`` checks its
 size. Already one row per transit (DR4's own data model): its array cells (the CCD flags) stacked, one row each.
 
-Directories are listed once each (``files``), never recursively (ceph's metadata load).
+**DR4's own layout** (the Flatiron mirror, 2026-12-02; ``partitioned``): a table is a directory whose ``data/`` holds
+one ``region=<cell>`` folder per nested HEALPix cell (the cells' names have 3 to 7 digits: the sky split finer where it
+is dense), each with ``sector_<k>/`` folders of VOParquet files (``<Table>_<cell>_<k>_<n>.parquet``). Every table of
+the release is split over the same cells, by its sources' ids, so a source's rows in every table are in the cell of
+the same name: a task takes a set of cells (``regions``) and reads the same cells in each table (``read_region``), with
+no matching across the sky. DR4 has no single gaia_source readable on the mirror; its All-source tables (astrometry,
+photometry, flags) together hold its columns: ``read_region`` with several tables reads from each the columns it holds,
+joins them on ``source_id`` (inner), keeps ``in_gaia_source`` where a table states it, and renames DR4's names to the
+reader's (``aliases``: the reader's name → DR4's).
+
+Directories are listed once each (``files``, ``regions``, ``region_files``), never recursively (ceph's metadata load).
 
 Symbols
 -------
@@ -195,3 +205,139 @@ def per_transit(cols: dict, time_column: str = "g_obs_time") -> dict:
         else:
             out[k] = np.repeat(np.asarray(v), n)
     return out
+
+
+# ------------------------------------------------------------------------------------- DR4's partitioned layout
+REGION = "region="
+
+
+def partitioned(table) -> bool:
+    """Whether ``table`` is in DR4's layout: a ``data/`` folder of ``region=`` cells (module docstring)."""
+    data = Path(table) / "data"
+    return data.is_dir() and any(n.startswith(REGION) for n in os.listdir(data))
+
+
+def regions(table) -> list[str]:
+    """The cells of a partitioned table, sorted (one listing of its ``data/``)."""
+    names = sorted(n[len(REGION):] for n in os.listdir(Path(table) / "data") if n.startswith(REGION))
+    if not names:
+        raise FileNotFoundError(f"{table}/data: no {REGION}<cell> folder; the layout is not DR4's")
+    return names
+
+
+def region_files(table, region: str) -> list[Path]:
+    """The Parquet files of one cell of a partitioned table: its ``sector_`` folders, each listed once; files directly
+    in the cell's folder too. An absent cell has none."""
+    cell = Path(table) / "data" / f"{REGION}{region}"
+    if not cell.is_dir():
+        return []
+    out = []
+    for name in sorted(os.listdir(cell)):
+        p = cell / name
+        if p.is_dir():
+            out += [p / n for n in sorted(os.listdir(p)) if n.lower().endswith(".parquet")]
+        elif name.lower().endswith(".parquet"):
+            out.append(p)
+    return out
+
+
+def parquet_columns(path) -> list[str]:
+    """A Parquet file's column names, from its footer (no data read)."""
+    import pyarrow.parquet as pq
+    return list(pq.read_schema(path).names)
+
+
+def read_parquet(path, columns=None, ids=None) -> dict:
+    """One Parquet file as name → array; ``columns`` limits what is read, ``ids`` the rows (source_id in ids, filtered
+    by pyarrow as it reads). List cells (DR4's per-CCD flags) come as an object array of arrays (``per_transit``)."""
+    import pyarrow.parquet as pq
+    filters = None
+    if ids is not None:
+        ids = np.unique(np.asarray(ids, np.int64))
+        if ids.size == 0:
+            columns = list(columns) if columns else parquet_columns(path)
+            return {c: np.zeros(0) for c in columns}
+        filters = [("source_id", "in", ids.tolist())]
+    table = pq.read_table(path, columns=list(columns) if columns else None, filters=filters)
+    out = {}
+    for name in table.column_names:
+        col = table.column(name)
+        try:
+            out[name] = _plain(col.to_numpy())
+        except Exception:                                   # noqa: BLE001 - nested types: one object per row
+            out[name] = np.array(col.to_pylist(), dtype=object)
+    return out
+
+
+def _concat(parts: list, columns) -> dict:
+    parts = [p for p in parts if p and len(next(iter(p.values()))) > 0]
+    if not parts:
+        return {c: np.zeros(0) for c in columns}
+    return {c: np.concatenate([np.asarray(p[c]) for p in parts]) for c in parts[0]}
+
+
+def table_columns(table) -> list[str]:
+    """The columns of a partitioned table, from its first cell's first file's footer."""
+    for region in regions(table):
+        found = region_files(table, region)
+        if found:
+            return parquet_columns(found[0])
+    raise FileNotFoundError(f"{table}: no Parquet file in its first cells")
+
+
+def plan_columns(tables, columns, aliases=None, known=None) -> tuple[list, list]:
+    """Which table gives each wanted column (the first that has it, under its own name or its DR4 alias), and the
+    wanted columns no table has. ``known``: each table's columns, if already read (else from its footer)."""
+    aliases = aliases or {}
+    have = [list(known[i]) if known is not None else table_columns(t) for i, t in enumerate(tables)]
+    plan = [{} for _ in tables]                         # per table: DR4's name → the reader's
+    missing = []
+    for c in columns:
+        if c == "source_id":
+            continue
+        for i, cols in enumerate(have):
+            name = c if c in cols else aliases.get(c) if aliases.get(c) in cols else None
+            if name is not None:
+                plan[i][name] = c
+                break
+        else:
+            missing.append(c)
+    for i, cols in enumerate(have):                    # in_gaia_source where a table states it (the first such)
+        if "in_gaia_source" in cols and "in_gaia_source" not in columns:
+            plan[i]["in_gaia_source"] = "in_gaia_source"
+            break
+    return plan, missing
+
+
+def read_region(tables, region: str, columns, ids=None, aliases=None, plan=None) -> dict:
+    """One cell of one or several partitioned tables as name → array (module docstring): each table's share of
+    ``columns`` (``plan_columns``), joined on source_id (inner), ``in_gaia_source`` kept where stated, DR4's names
+    renamed to the reader's. ``ids`` limits the rows."""
+    tables = [tables] if isinstance(tables, (str, Path)) else list(tables)
+    if plan is None:
+        plan, missing = plan_columns(tables, columns, aliases)
+        if missing:
+            raise KeyError(f"no table has {missing} ({', '.join(str(t) for t in tables)})")
+    merged = None
+    for table, share in zip(tables, plan, strict=True):
+        if not share:
+            continue
+        wanted = ["source_id", *share]
+        part = _concat([read_parquet(p, wanted, ids) for p in region_files(table, region)], wanted)
+        part = {share.get(k, k): v for k, v in part.items()}
+        if sum(1 for x in plan if x) > 1:              # a join: one row a source (never for one table: the epochs)
+            _, first = np.unique(np.asarray(part["source_id"], np.int64), return_index=True)
+            part = {k: np.asarray(v)[np.sort(first)] for k, v in part.items()}
+        if merged is None:
+            merged = part
+            continue
+        a, b = np.asarray(merged["source_id"], np.int64), np.asarray(part["source_id"], np.int64)
+        _, ia, ib = np.intersect1d(a, b, assume_unique=True, return_indices=True)
+        merged = {**{k: np.asarray(v)[ia] for k, v in merged.items()},
+                  **{k: np.asarray(v)[ib] for k, v in part.items() if k != "source_id"}}
+    if merged is None:
+        return {c: np.zeros(0) for c in ("source_id", *columns)}
+    if "in_gaia_source" in merged and "in_gaia_source" not in columns:
+        keep = np.asarray(merged.pop("in_gaia_source")).astype(bool)
+        merged = take(merged, keep)
+    return merged

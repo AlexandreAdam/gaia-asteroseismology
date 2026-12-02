@@ -100,8 +100,9 @@ def bundle(run: Run, code_id: str, stages=None, indices: dict | None = None) -> 
                             "output_root": str(remote_output_root(run.name)), **s.config},
             "path_args": ["output_root"],
             "slurm": slurm,
-            "runtime_environment": {"OMP_NUM_THREADS": "SLURM_CPUS_PER_TASK"} if "cpus_per_task" in resources
-            else {},
+            # OpenMP's threads from Slurm's cores, unless the study sets them itself (autoslurm refuses both)
+            "runtime_environment": {"OMP_NUM_THREADS": "SLURM_CPUS_PER_TASK"}
+            if "cpus_per_task" in resources and "OMP_NUM_THREADS" not in (env or {}) else {},
             "dependencies": [d for d in s.depends_on if d in names],
         }
         if not jobs[s.name]["runtime_environment"]:

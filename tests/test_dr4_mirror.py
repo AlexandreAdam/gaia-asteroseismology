@@ -201,12 +201,14 @@ def test_the_study_s_runs_take_the_mirror_from_the_environment():
     r = s.run(env=env)
     assert [st.name for st in r.stages] == ["extract", "merge", "scan-law"] and r.stages[0].count == s.EXTRACT_TASKS
     ex = r.stages[0].config
-    assert ex["gaia_source"] == "/mnt/gaia/dr4/gaia_source" and ex["epochs"] == "/mnt/other/epochs"
+    assert ex["gaia_source"] == ("/mnt/gaia/dr4/All-source/AllSourceAstrometry,/mnt/gaia/dr4/All-source/"
+                                 "AllSourcePhotometry,/mnt/gaia/dr4/All-source/AllSourceFlags")
+    assert ex["epochs"] == "/mnt/other/epochs"
     assert ex["zero_point"] == s.ZERO_POINT and r.stages[0].resources["partition"] == "genx"
     assert all(st.resources["cpus_per_task"] == 1 for st in r.stages) and len(r.stages) <= 50
     validate_run(r)
     check = s.run(env={**env, "GAIA_DR4_MIRROR_STEP": "check"})
-    assert check.name == s.CHECK_NAME and check.stages[0].config["scan_law"] == "/mnt/gaia/dr4/commanded_scan_law"
+    assert check.name == s.CHECK_NAME and check.stages[0].config["scan_law"] == "/mnt/gaia/dr4/Auxiliary/CommandedScanLaw"
     validate_run(check)
     with pytest.raises(ValueError):
         s.run(env={})                                                   # no mirror: no plan
@@ -228,3 +230,135 @@ def test_the_cuts_are_the_queries():
          "phot_variable_flag": np.array(["NOT_AVAILABLE", "VARIABLE", "NOT_AVAILABLE", "NOT_AVAILABLE"]),
          "bp_rp": np.full(4, 0.8)}
     np.testing.assert_array_equal(quiet_query_mask(q), [True, False, False, False])     # variable, luminous, RUWE
+
+
+def _dr4_layout(root, out):
+    """The synthetic mirror rewritten in DR4's own layout (the Flatiron mirror, 2026-12-02): each table a folder whose
+    data/ holds region=<cell>/sector_001/ Parquet files, gaia_source split into All-source astrometry, photometry and
+    flags under DR4's names (random_index_as, astrometric_params, in_gaia_source), the epochs one row per transit with
+    the CCD flags as lists, plus one source not in gaia_source (dropped)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    def frame(table):
+        parts = [gm.read_table(p) for p in gm.files(root / table)]
+        return {c: np.concatenate([np.asarray(p[c]) for p in parts]) for c in parts[0]}
+
+    def write(table, cols, name):
+        sid = np.asarray(cols["source_id"], np.int64)
+        for cell in np.unique(sid >> gm.shift(LEVEL)):
+            k = (sid >> gm.shift(LEVEL)) == cell
+            d = out / table / "data" / f"region={cell:04d}" / "sector_001"
+            d.mkdir(parents=True, exist_ok=True)
+            arrays = {}
+            for c, v in cols.items():
+                v = np.asarray(v)[k]
+                arrays[c] = pa.array([list(r) for r in v]) if v.ndim > 1 else pa.array(v.tolist() if v.dtype == object
+                                                                                      else v)
+            pq.write_table(pa.table(arrays), d / f"{name}_{cell:04d}_001_001.parquet")
+
+    src = frame("gaia_source")
+    extra = {k: np.r_[v, v[:1]] for k, v in src.items()}                # a copy of the first star, not in gaia_source
+    extra["source_id"][-1] = int(extra["source_id"][0]) + 9999
+    n = extra["source_id"].size
+    gs = np.r_[np.ones(n - 1, bool), False]
+    astro = ["ra", "dec", "l", "b", "ref_epoch", "parallax", "parallax_error", "pmra", "pmdec", "ruwe",
+             "ipd_gof_harmonic_amplitude", "nu_eff_used_in_astrometry", "pseudocolour", "ecl_lat"]
+    phot = ["phot_g_mean_mag", "phot_bp_mean_mag", "phot_rp_mean_mag", "bp_rp", "phot_g_n_obs", "phot_g_mean_flux",
+            "phot_g_mean_flux_error"]
+    write("AllSourceAstrometry", {"source_id": extra["source_id"], **{c: extra[c] for c in astro},
+                                  "astrometric_params": extra["astrometric_params_solved"], "in_gaia_source": gs,
+                                  "random_index_as": extra["random_index"]}, "AllSourceAstrometry")
+    write("AllSourcePhotometry", {"source_id": extra["source_id"], **{c: extra[c] for c in phot},
+                                  "in_gaia_source": gs}, "AllSourcePhotometry")
+    write("AllSourceFlags", {"source_id": extra["source_id"], "phot_variable_flag": extra["phot_variable_flag"],
+                             "in_gaia_source": gs}, "AllSourceFlags")
+    write("ApXp", frame("astrophysical_parameters"), "ApXp")
+    write("Dr3Neighbourhood", {k: (np.asarray(v) == "true") | (np.asarray(v) == True) if k == "probable_match"  # noqa: E712
+                               else v for k, v in frame("neighbourhood").items()}, "Dr3Neighbourhood")
+    return {"gaia_source": ",".join(str(out / t) for t in ("AllSourceAstrometry", "AllSourcePhotometry",
+                                                           "AllSourceFlags")),
+            "astrophysical_parameters": str(out / "ApXp"), "neighbourhood": str(out / "Dr3Neighbourhood"),
+            "epochs": str(out / "EpochPhotometry")}, write
+
+
+def test_the_mirror_in_dr4_s_own_layout(mirror, monkeypatch, tmp_path):
+    """The same stars through DR4's layout (cells, Parquet, the All-source tables joined, DR4's names) give the same
+    sample, the same quiet stars and the same epochs as through DR3's."""
+    from gaia_asteroseismology.stars import dust_prior
+    from gaia_asteroseismology.tasks import get_task
+
+    class NoDust:
+        def __init__(self, *a, **k):
+            pass
+
+        def reader(self, name):
+            return lambda l, b: (np.zeros(np.size(l)), np.zeros(np.size(l)))
+
+    monkeypatch.setattr(dust_prior, "DustMaps", NoDust)
+    root = mirror["root"]
+    paths, write = _dr4_layout(root, tmp_path / "dr4")
+    write("EpochPhotometry", {k: np.asarray(v) for k, v in mirror["epochs"].items()}, "EpochPhotometry")
+    assert gm.partitioned(paths["epochs"]) and gm.regions(paths["epochs"]) == ["0010", "0020"]
+    get_task("mirror-check").function(_ctx(tmp_path, "check"), **paths, scan_law=str(root / "scan_law"))
+    report = json.loads((tmp_path / "run" / "check" / "check.json").read_text())
+    assert report["problems"] == [] and report["gaia_source"]["aliases_used"] == DR4_ALIASES_INV
+    assert report["gaia_source"]["astrometric_params_values"]["31"] > 0
+    runs = {}
+    for name, p in (("dr3", _paths(root)), ("dr4", paths)):
+        out = tmp_path / name
+        extract = get_task("mirror-extract").function
+        for i in range(2):
+            extract(_ctx(out, "extract", i, 2), **p, map_dir="maps", zero_point="0.0", quiet_share=0.5)
+        get_task("mirror-merge").function(_ctx(out, "merge"), from_stage="extract", from_count=2)
+        runs[name] = {f: dict(np.load(out / "run" / "merge" / f"{f}.npz")) for f in ("precut", "quiet_sources")}
+        runs[name]["epochs"] = [dict(np.load(out / "run" / "extract" / "list" / f"batch_{i:04d}.npz")) for i in range(2)]
+    for f in ("precut", "quiet_sources"):
+        a, b = runs["dr3"][f], runs["dr4"][f]
+        np.testing.assert_array_equal(a["source_id"], b["source_id"])
+        for c in ("parallax", "phot_g_mean_mag", "dr3_source_id", "lum_flame"):
+            if c in a:
+                np.testing.assert_allclose(np.asarray(a[c], float), np.asarray(b[c], float), equal_nan=True)
+    n_dr3 = sum(e["e_source_id"].size for e in runs["dr3"]["epochs"])
+    n_dr4 = sum(e["e_source_id"].size for e in runs["dr4"]["epochs"])
+    assert n_dr4 == n_dr3 > 0                                           # every transit, not one row a star
+    t3 = np.sort(np.concatenate([e["e_g_obs_time"] for e in runs["dr3"]["epochs"]]))
+    t4 = np.sort(np.concatenate([e["e_g_obs_time"] for e in runs["dr4"]["epochs"]]))
+    np.testing.assert_allclose(t4, t3, equal_nan=True)
+
+
+DR4_ALIASES_INV = {"random_index_as": "random_index", "astrometric_params": "astrometric_params_solved"}
+
+
+def test_without_the_locked_tables(mirror, monkeypatch, tmp_path):
+    """The astrophysical parameters and the scan law left out (unreadable on the mirror, 2026-12-02): the same sample
+    and epochs, the parameters' columns NaN, no scan-law stage, the check passing on the rest."""
+    from gaia_asteroseismology.stars import dust_prior
+    from gaia_asteroseismology.tasks import get_task, validate_run
+
+    class NoDust:
+        def __init__(self, *a, **k):
+            pass
+
+        def reader(self, name):
+            return lambda l, b: (np.zeros(np.size(l)), np.zeros(np.size(l)))
+
+    monkeypatch.setattr(dust_prior, "DustMaps", NoDust)
+    paths, write = _dr4_layout(mirror["root"], tmp_path / "dr4")
+    write("EpochPhotometry", {k: np.asarray(v) for k, v in mirror["epochs"].items()}, "EpochPhotometry")
+    paths["astrophysical_parameters"] = ""
+    get_task("mirror-check").function(_ctx(tmp_path, "check"), **paths, scan_law="")
+    report = json.loads((tmp_path / "run" / "check" / "check.json").read_text())
+    assert report["problems"] == [] and report["scan_law"] == {"left_out": True}
+    for i in range(2):
+        get_task("mirror-extract").function(_ctx(tmp_path, "extract", i, 2), **paths, map_dir="maps", zero_point="0.0",
+                                            quiet_share=0.5)
+    get_task("mirror-merge").function(_ctx(tmp_path, "merge"), from_stage="extract", from_count=2)
+    precut = dict(np.load(tmp_path / "run" / "merge" / "precut.npz"))
+    assert precut["source_id"].size == mirror["n_giant_list"] and np.all(np.isnan(precut["lum_flame"]))
+    s = _study()
+    r = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_WITHOUT": "astrophysical_parameters,scan_law"})
+    assert [st.name for st in r.stages] == ["extract", "merge"] and r.stages[0].config["astrophysical_parameters"] == ""
+    validate_run(r)
+    with pytest.raises(ValueError):
+        s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_WITHOUT": "epochs"})
