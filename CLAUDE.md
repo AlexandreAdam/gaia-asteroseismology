@@ -97,6 +97,11 @@ jobs, or hammer ceph). So:
 - Frequencies in d⁻¹ internally; µHz only for display, via `conventions.microhertz_to_per_day` /
   `per_day_to_microhertz`. All units, the time system and the PSD normalisation live in `conventions.py`. Time is TCB days since
   2010.0. PSDs are one-sided, in cycles per day.
+- **Figures: import `studies/plot_style.py` before plotting** (`with plot_style.style():`, `plot_style.WIDTH`,
+  `plot_style.COLOURS`, `plot_style.sky_map` for sky maps in Galactic coordinates, `plot_style.save`): SciencePlots'
+  style with LaTeX text, large type at a page's width, labels in words with units, every colorbar labelled.
+  Times as BJD_TCB − 2 450 000 (`plot_style.bjd`, `time_axis`: the year on top), fluxes as ΔF/F in ppt, power in ppt²,
+  frequencies in µHz; one star's inspection sheet: `studies/star_plots.py`.
 - Studies (`studies/`) write to `figures/`, `data/` and `notes/numbers.tex` under the repo root, or under
   `$GAIA_SEISMO_ROOT` if set; their shared helpers (paths, `save_numbers`, figure style) are in
   `studies/study_support.py`. The package never imports matplotlib.

@@ -2,6 +2,8 @@
 \input{../common/preamble.tex}
 \graphicspath{{../../figures/}}
 \input{../numbers.tex}
+\newcommand{\drbFigure}[2]{\IfFileExists{../../figures/#2.pdf}{\includegraphics[width=#1\textwidth]{#2}}%
+  {\fbox{\parbox[c][4em][c]{#1\textwidth}{\centering Not yet made: its run's output is missing.}}}}
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{Gaia DR4: luminous red giants}
@@ -22,16 +24,21 @@ figures; its numbers then describe that simulation, not Gaia.}}
 
 \chapter*{At a glance}
 \begin{center}
-\begin{tabular}{ll}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.74\textwidth}@{}}
 \toprule
+the list & \drbListCandidates{} candidates in T1's G range; median \drbObsMedian{} G transits (5--95\,\%: \drbObsFive--\drbObsNinetyFive), \drbSparsePercent\,\% sparse, \drbRichPercent\,\% rich \\
+the thermometer & \drbThermoFitted{} of \drbThermoStars{} fitted, \drbThermoInside{} inside T1's box \\
 the pilot & \drbPilotStars{} stars (median S/N \drbSnrMedian, \drbEpochsMedian{} G epochs) \\
 the instrument & jitter \drbJitterMedian{} ($10^{-3}$; \drbJitterLow--\drbJitterHigh{} over G and colour), drift
 \drbDriftRms{} ($10^{-3}$ rms), from \drbQuietStars{} quiet stars \\
 the per-star stage & \drbStageOk{} ok, \drbStageFlagged{} flagged, \drbStageFailed{} failed; \drbRetried{} from the first
 rung; $\hat k$ \drbKhatMedian, \drbEssMedian{} effective draws, \drbSecondsMedian{} A100-s a star (medians) \\
-the LSP-capture flag & \drbCaptured{} stars \\
+rung 1 & flagged \drbFlaggedBefore{} $\to$ \drbFlaggedAfter{} (\drbRecovered{} recovered) \\
+the LSP-capture flag & \drbCaptured{} stars; \drbLspAtEdge{} with their LSP near the prior's fast edge \\
+the faint-star pull & faintest less brightest G bin \drbPullFaint\,dex (\drbPullFaintSigma$\sigma$) \\
+the whole of T1 & \drbSpendHours{} A100-hours at \drbSpendSeconds{} A100-s a star \\
 the law's fit & \drbFitStars{} stars (\drbHeldOut{} held out, \drbOutsideDomain{} outside T1's domain); converged:
-\drbFitConverged \\
+\drbFitConverged; \drbFitsConverged{} of \drbFitsRun{} fits converged \\
 $b_1$, $c_1$ & $\drbBOne\pm\drbBOneErr$, $\drbCOne\pm\drbCOneErr$ \\
 $b_2$, $c_2$ & $\drbBTwo\pm\drbBTwoErr$, $\drbCTwo\pm\drbCTwoErr$ \\
 the G bins & \drbBins{} bins, the largest difference from the brightest \drbBinsWorst{} of its error \\
@@ -40,26 +47,103 @@ the held-out check & \drbPredStars{} stars; log score \drbPredScore{} (baseline)
 \end{tabular}
 \end{center}
 
-\chapter{The sample}
-The pilot: 2\,000 stars of T1's pre-cut list in 15 cells of G epochs (sparse, typical, rich) by S/N, the rich cells
-oversampled, so that every regime of the per-star method is measured before the whole of T1 is run (the DR4 runbook,
-D2). Of the \drbListStars{} stars read, \drbOutsideG{} fell outside T1's cut on G.
+\chapter*{How to read the checks}
+Each check figure shows what DR4 gives beside what the simulation or the rehearsal predicts (a line, a band or a value
+in its caption, after ``Expect''): inside, the step passed; outside, the runbook's case for it. The checks follow the
+runbook's go/no-go points: D0 the list, D1 the instrument, thermometer and pilot, D2 the per-star stage, D2b the law.
+The last figure of D2, ``where to spend the GPU'', is the one that orders the rest: G bins by epoch cells, the stars of
+the whole list in each, what running them costs, and how often the pilot's stars there failed.
+
+\part{D0: the list}
+\chapter{The list}
+Every candidate, before any GPU work: the stars selected in DR4 itself on rusty's mirror (study 102), the pre-cut on
+DR4's photometry and parallax, and where the stars sit on the sky. The number of G-band transits decides which of the pilot's epoch
+cells a star falls in (sparse below 55, rich from 95); it is estimated here from \code{phot\_g\_n\_obs}, which counts CCD
+observations (nine a transit). In the dry run the list is DR3's December query in T1's G range, its counts scaled to
+DR4's 66 months.
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{dr01_sample}
-\caption{dr01, the pilot's S/N (the light curve's amplitude over its median error) and its number of G epochs.}
+\drbFigure{1}{dr11_ledger}
+\caption{dr11, the ledger: the stars after the mirror's query cuts, with or without a DR3 match (here \drbUnclearPercent\,\% without: the thermometer's DR3 photometry is joined through that match), and the pre-cut's reasons. Expect: about $10^6$ kept (here \drbKept).}
 \end{figure}
-
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr12_sky_candidates}
+\caption{dr12, the candidates per square degree (left, level-6 pixels) and their mean number of G-band transits (right, level 5). Expect: the disc and bulge in the density; the scanning law's arcs, not the disc, in the transits.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr13_epochs_latitude}
+\caption{dr13, G-band transits against ecliptic latitude (median and 5--95\,\% band) and their distribution; dashed, the pilot's cell edges at 55 and 95. Expect (study 79, A62): median \dnrEpochsMedian, 5\,\% at \dnrEpochsFive, 95\,\% at \dnrEpochsNinetyFive{} (here \drbObsMedian, \drbObsFive, \drbObsNinetyFive). If the median moves far, the cell edges move with it.}
+\end{figure}
+\part{D1: instrument, thermometer, pilot}
 \chapter{The instrument}
 The jitter (an excess white noise by G and colour), the outliers and the drift, fitted on the quiet stars' epochs and
 folded into every giant's errors (A46). The simulator's range is $10^{-4}$--$3\times10^{-3}$ (study 63); a jitter far
 above it is the runbook's case I2.
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.75\textwidth]{dr02_instrument}
-\caption{dr02, the fitted jitter $j_0$ against G, one curve per colour bin.}
+\drbFigure{1}{dr02_instrument}
+\caption{dr02, left: the fitted jitter $j_0$ against G, one curve per colour bin, with the simulator's floor, DR3's per-CCD scatter over $\sqrt9$ and the rehearsal's planted value. Right: the quiet stars' colours against the pilot giants'; grey, colours with no quiet star, where $j_0$ is held at the reddest bin's value (\drbRedderThanQuiet\,\% of the giants). Expect: $j_0$ near $10^{-3}$, falling with G; A46 puts the extrapolation's error at $-8$\,\% (nominal) to $-30$\,\% (if redder stars are noisier), the instrument's largest.}
 \end{figure}
 
+\chapter{The sky}
+Maps in Galactic coordinates (Mollweide; longitude growing to the left), each quantity averaged in HEALPix pixels from
+the stars' Gaia source identifier. The jitter's sky factor $e^{\eta}$, fitted on the quiet stars (\drbSkyPixels{} pixels, an rms of
+\drbSkyFactorRms{} in $\eta$), multiplies the jitter of every star in its pixel; the number of G-band epochs follows
+Gaia's scanning law; the dust prior (\drbDustStars{} stars, median mean \drbDustMeanMedian{} and standard deviation
+\drbDustSdMedian{} mag in $A_0$) enters each star's luminosity through the thermometer.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr08_sky_jitter}
+\caption{dr08, the jitter's sky factor $e^{\eta}$ in HEALPix pixels of level 4 (white: no quiet star).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr09_sky_epochs}
+\caption{dr09, the pilot's mean number of G-band epochs per star in each pixel (level \drbSkyEpochsLevel; white: no pilot
+star).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr10_sky_dust}
+\caption{dr10, the dust prior's mean (left) and standard deviation (right) in $A_0$, averaged in level-5 pixels.}
+\end{figure}
+
+\chapter{The thermometer and the metallicity}
+The thermometer's measured luminosity and temperature for every pre-cut star, its failures counted (the runbook's D1),
+and the metallicity sources it may use, validated against APOGEE and GALAH (T1.17).
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr14_thermometer}
+\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-2$ degrees of freedom (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's box, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr15_metallicity}
+\caption{dr15, each metallicity source less APOGEE and GALAH, by the reference's $T_{\rm eff}$: offset and robust scatter, with each source's coverage of the list. Expect: the coolest giants least reliable (A47, A48); the error model takes its offset and inflation from here.}
+\end{figure}
+\chapter{The pilot}
+The pilot: 2\,000 stars of T1's pre-cut list in 15 cells of G epochs (sparse, typical, rich) by S/N, the rich cells
+oversampled, so that every regime of the per-star method is measured before the whole of T1 is run (the DR4 runbook,
+D2). Of the \drbListStars{} stars read, \drbOutsideG{} fell outside T1's cut on G.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr01_sample}
+\caption{dr01, the pilot's S/N (the light curve's amplitude over its median error) and its number of G epochs.}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr16_pilot_cells}
+\caption{dr16, the pilot's cells (G-band epochs by S/N): the eligible stars, the stars drawn, and the share of the drawn inside T1's $(T_{\rm eff}, L)$ box. Expect: every cell filled; the box share low in the rehearsal (pilot-select does not read the thermometer, so the stage runs stars the law then drops).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr24_candidates}
+\caption{dr24, every star pilot-select measured (\drbCandidates): its S/N against the stars drawn; by G and colour, the share with no excess variance (the light curve's variance below its errors and the jitter; \drbCandZeroPercent\,\% in all) and the share above the excess cut (\drbCandOverPercent\,\%). Expect: few zeros and no pile-up just above them (too many zeros: $j_0$ too high; none: too low); the cut removing about \selShareTotal\,\% of T1, rising with luminosity (A65).}
+\end{figure}
+\part{D2: the per-star stage}
 \chapter{The per-star stage}
 Production's route: study 62's network proposes each star's parameters, importance sampling weighs its draws by the
 exact likelihood (the template and its LSP term), $\hat k$ flags the proposals it cannot trust, and the flagged stars
@@ -67,28 +151,69 @@ are retried at four times the draws (the ladder's first rung). The runbook's go/
 by cell against the gold sample's, the failures, the capture flag's rate.
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{dr03_stage}
+\drbFigure{1}{dr03_stage}
 \caption{dr03, the stage's health: the Pareto $\hat k$ of each star's importance weights (flagged above 0.7), its
 effective sample, and its cost.}
 \end{figure}
 
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr17_flags}
+\caption{dr17, left: the share of stars flagged or failed by S/N, at 4\,096 draws and after rung 1 (16\,384 draws); right: each retried star's $\hat k$ at the two draw counts (dashed: the flag at 0.7). Expect: the flag rate rising with S/N. On the gold sample at 4\,096 draws \praIsFourFailing{} of \praStars{} stars fail and $\hat k$ catches \praIsFourCaught\,\% of them, so the flag rate is a lower bound on the failure rate.}
+\end{figure}
 \chapter{The stars}
 Each star's $\nu_{\max}$ (the median of its posterior) against its luminosity from the thermometer: the scaling relations
 make $\nu_{\max}$ fall as the luminosity rises, the law's first exponent. The precision of $\nu_{\max}$ (median 68\,\%
 half-width \drbWidthMedian\,dex) against S/N: the faint stars constrain it little each, the population sums them.
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{dr04_stars}
+\drbFigure{1}{dr04_stars}
 \caption{dr04, left: $\nu_{\max}$ against $\hat\ell=\log_{10}L/L_\odot$ (red: flagged or failed); right: $\nu_{\max}$'s
 68\,\% half-width against S/N.}
 \end{figure}
 
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.75}{dr18_faint_pull}
+\caption{dr18, the faint-star pull: each kept star's $\log_{10}\nu_{\max}$ less the textbook scaling ($-\log L + 3.5\log T_{\rm eff}$, the constant the kept stars' median) in equal-count G bins, with the median and its error. Expect: flat. A66 found the faint third's posteriors biased low; a faint bin off by more than two of its errors stays out of the law until it agrees (dr06).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr19_aliases}
+\caption{dr19, the stars' $\nu_{\max}$ against Gaia's sampling frequencies (one year, the precession's 63 days and its harmonics, the spin). Expect: no pile-up on a line; A06 places drift's false alarms at the lowest frequencies, blends on the 63-day comb.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr20_lsp}
+\caption{dr20, the LSP-capture flag's share by epoch cell, and each star's LSP period (its posterior median) against the prior's fast edge at 300 days. Expect: a few per cent flagged, about one in six a real capture (A61); stars piled at the edge are A61's decision 4.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr21_fit_quality}
+\caption{dr21, the fit's quality while the posterior predictive p-values are not computed: the best draw's $-2\log L$ per G-band row against G, colour and ecliptic latitude (black: the kept stars' median). Expect: flat in all three (A46); a trend marks a part of the data the model fits worse.}
+\end{figure}
+\chapter{Where to spend the GPU}
+The pilot's results carried to the whole list: in each G bin and epoch cell, the list's stars, what running them all
+costs at the pilot's median A100-seconds there, and how many of the pilot's stars there were flagged. With the faint-star
+pull (dr18) and the law by G bins (dr06), this orders the full run: bright bins first, a fainter bin when it agrees, the
+cells where the stage fails waiting for the next rung.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr23_spend}
+\caption{dr23, by G bin and epoch cell: the list's stars, the A100-hours to run them all, the pilot's flagged stars over its stars there. Total \drbSpendHours{} A100-hours at \drbSpendSeconds{} A100-s a star.}
+\end{figure}
+\part{D2b: the law}
 \chapter{The law}
 The population fit of the per-star likelihoods with the thermometer's measurements, T1's selection modelled, a tenth of
 the stars held out: the exponents of $\nu_{\max}$ and $\Delta\nu$ in luminosity and temperature, and the budget
 parameters the science is stated in ($b_1=-a_g$, $c_1=4a_g+b_\nu$, $b_2=-1.5a_\rho$, $c_2=6a_\rho+b_{\Delta\nu}$). The
 arms beside it: without the selection term (what ignoring T1's cut costs), with the contamination component (stars whose
 $\nu_{\max}$ is an LSP's).
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.7}{dr22_convergence}
+\caption{dr22, each fit's optimiser iterations against the limit (10\,000), converged or not. Expect: all converged; an unconverged fit is not read (A49: the rehearsal's stopped at its limit).}
+\end{figure}
 \begin{center}
 \begin{tabular}{lrr}
 \toprule
@@ -103,7 +228,7 @@ $b_{\Delta\nu}$ & \drbBdnu & \drbBdnuErr \\
 \end{center}
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\textwidth]{dr05_law}
+\drbFigure{1}{dr05_law}
 \caption{dr05, the law's exponents (left) and the budget parameters (right), with their errors, for the fit and its two
 arms.}
 \end{figure}
@@ -115,7 +240,7 @@ notebook's A54, A66), so the law starts from the bright bins and a fainter bin j
 largest difference from the brightest bin is \drbBinsWorst{} of its error (above 2, a disagreement).
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.85\textwidth]{dr06_g_bins}
+\drbFigure{0.85}{dr06_g_bins}
 \caption{dr06, each budget parameter from each G bin, less the brightest bin's, in units of the science's budget (0.01
 in $b$, 0.1 in $c$).}
 \end{figure}
@@ -126,7 +251,7 @@ temperature and metallicity alone, scored against its own likelihood: the log pr
 models on stars neither fit saw (the baseline against the contamination component).
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.75\textwidth]{dr07_predictive}
+\drbFigure{0.75}{dr07_predictive}
 \caption{dr07, the held-out stars' log predictive scores under the baseline and the contamination model.}
 \end{figure}
 

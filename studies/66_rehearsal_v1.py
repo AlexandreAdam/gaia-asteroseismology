@@ -83,7 +83,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-SIZE = "pilot"
+SIZE = "law"          # 2026-12-01: after pilot r2 (A49, "go to law, the fit run to convergence")
 SIZES = {   # stars drawn, quiet stars, stage tasks, A100 hours a stage task, the fit's draws a star and hours
     "pilot": {"n_stars": 100, "n_quiet": 30_000, "tasks": 2, "hours": 1, "max_draws": 1024, "fit_hours": 1,
               "g_bins": 2},
@@ -99,8 +99,10 @@ LSP_DONORS = "lsp-injection-v0/input/mocks.npz"         # study 78's input: the 
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"  # study 62
 SURVEY = {"seed": 66, "lsp_fraction": 0.4, "n_positions": 20_000, "spectra": SPECTRA, "lsp_donors": LSP_DONORS,
           "shares": "0.2,0.6,0.2", "ogle_share": 0.75, "dr4_files": True, "per_file": PER_FILE}
-NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64}
-RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16}
+BLEND_PRIOR = "fixed"               # stated as study 83 states it (runbook D2, audit F6)
+NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": BLEND_PRIOR}
+RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,
+         "blend_prior": BLEND_PRIOR}
 ONE_CELL = {"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "100000000"}
 
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
@@ -116,7 +118,8 @@ def gpu(hours: float, mem: str = "32G") -> dict:
             "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 
 
-RERUN = "r2"          # the pilot of 2026-11-30 (rehearsal-v1-pilot) held no star out and named its giants by the
+RERUN = ""            # the law size runs under its own name (rehearsal-v1-law); "r2" was the pilot's rerun:
+                      # the pilot of 2026-11-30 (rehearsal-v1-pilot) held no star out and named its giants by the
                       # simulator's ids; its rerun, with both fixed, writes to its own folder (its done markers stay)
 
 
@@ -133,7 +136,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
     base = f"{root}/{n}" if root else n
     survey = {**SURVEY, "n_stars": sz["n_stars"], "n_quiet": sz["n_quiet"]}
     npe, rung1 = dict(NPE), dict(RUNG1)
-    fit_extra = {"max_draws": sz["max_draws"], "maxiter": 3000}
+    fit_extra = {"max_draws": sz["max_draws"], "maxiter": 10_000}      # A49: pilot r2 stopped unconverged at 3 000
     res = (lambda r: {}) if local else (lambda r: r)
     if local:
         import study_support as support

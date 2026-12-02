@@ -102,3 +102,27 @@ def test_the_sweep_finds_the_wash_out_a_likelihood_needs(tmp_path, monkeypatch, 
     assert first["all"]["ok"] == (overconfidence == 1.0)
     if overconfidence == 1.0:
         assert res["numbers"]["cvsSmoothAll"] == "0"
+
+
+def test_sbc_rank_is_the_mass_below_the_truth_and_uniform_for_truths_drawn_from_the_posterior():
+    """Study 103's rank: the posterior's mass below the truth, linear within a bin; truths drawn from the posterior
+    itself give ranks uniform on [0, 1]. The prior draw stays inside the grid's box and follows GridPriors."""
+    from gaia_asteroseismology.star_inference.grid_evaluator import GridPriors
+    from gaia_asteroseismology.tasks.injection_coverage import cdf_rank, prior_draw
+    edges = np.linspace(0.0, 1.0, 11)
+    p = np.full(10, 0.1)
+    assert np.isclose(cdf_rank(p, edges, 0.35), 0.35) and cdf_rank(p, edges, -1.0) == 0.0
+    rng = np.random.default_rng(1)
+    q = np.exp(-0.5 * ((np.arange(50) - 20) / 5.0) ** 2)
+    q /= q.sum()
+    e = np.linspace(0.0, 5.0, 51)
+    b = rng.choice(50, 4000, p=q)
+    truths = e[b] + 0.1 * rng.random(b.size)
+    ranks = np.array([cdf_rank(q, e, v) for v in truths])
+    for a in (0.1, 0.5, 0.9):
+        assert abs(np.mean(ranks < a) - a) < 0.03
+    draws = [prior_draw(rng, GridPriors(), (-3.0, -0.3), (0.08, 1.17)) for _ in range(2000)]
+    x = np.array([d["x"] for d in draws])
+    assert x.min() >= -3.0 and x.max() <= -0.3
+    assert abs(np.median([np.log(d["amplitude"]) for d in draws]) - GridPriors().mu_u) < 0.15
+    assert all(0.0 <= d["s"] <= 1.0 for d in draws)

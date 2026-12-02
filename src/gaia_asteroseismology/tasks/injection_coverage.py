@@ -154,3 +154,105 @@ def injection_coverage(ctx, mocks_file: str = "", kinds: str = "kepler,N", sigma
     np.savez(tmp, **table)
     tmp.replace(ctx.output_dir / f"rows_{ctx.index:03d}.npz")
     return {"mocks": len(rows)}
+
+
+def u_posterior(grid, edges: np.ndarray) -> np.ndarray:
+    """The posterior's mass per u bin, as ``x_posterior`` in x."""
+    centres = 0.5 * (edges[1:] + edges[:-1])
+    mass = np.exp(grid.log_mass - np.max(grid.log_mass))
+    dens = mass / np.maximum(grid.u_hi - grid.u_lo, 1e-12)
+    diff = np.zeros(centres.size + 1)
+    np.add.at(diff, np.searchsorted(centres, grid.u_lo), dens)
+    np.add.at(diff, np.searchsorted(centres, grid.u_hi), -dens)
+    p = np.maximum(np.cumsum(diff)[:-1], 0.0)
+    return p / max(p.sum(), 1e-300)
+
+
+def cdf_rank(p: np.ndarray, edges: np.ndarray, value: float) -> float:
+    """The posterior's mass below ``value`` (linear inside its bin): uniform on [0, 1] over mocks drawn from the prior
+    when the posterior is calibrated (simulation-based calibration's rank, as a fraction)."""
+    c = np.concatenate([[0.0], np.cumsum(p)])
+    return float(np.interp(value, edges, c))
+
+
+def prior_draw(rng, priors, x_range, u_range) -> dict:
+    """One draw of every parameter the grid's inference integrates or scans, from the inference's own interim priors
+    (``GridPriors``, the module docstring of ``grid_evaluator``): x and u uniform over the grid's box, log₁₀ Q uniform
+    over ``q_range``, s uniform on [0, 1], ln A normal (``mu_u``, ``s_u``)."""
+    x, u = rng.uniform(*x_range), rng.uniform(*u_range)
+    log_q = rng.uniform(*np.log10(priors.q_range))
+    return {"x": x, "u": u, "log_q": log_q, "s": rng.uniform(0.0, 1.0),
+            "amplitude": float(np.exp(rng.normal(priors.mu_u, priors.s_u)))}
+
+
+@task("sbc-coverage")
+def sbc_coverage(ctx, mocks_file: str = "", n_mocks: int = 300, sigma: float = 0.004, seed: int = 103,
+                 max_cells: int = 5000, bin_dex: float = 0.002, u_bins: int = 200, limit: int = 0):
+    """Simulation-based calibration of the grid's posterior (study 103; lab notebook A66, check 3's sequel). Mock m of
+    ``n_mocks`` (this index takes every N-th): every parameter drawn from the inference's own prior (``prior_draw``),
+    the nested template's light curve simulated at those values on one of study 77's six DR4 epoch sets (its ``t_<set>``,
+    drawn with the mock), white noise of ``sigma`` per epoch; then the same grid as study 93 (``CellEvaluator``,
+    ``GridPriors``, ``adaptive_grid.refine`` over the same box) and the truth's rank in the posterior's marginals of x
+    and u (``cdf_rank``), and its highest-density rank in x (study 93's). Calibrated inference: every rank uniform, in
+    every S/N third. Writes ``rows_<i>.npz`` with the binned posteriors (``p_x``, ``p_u``) and their edges."""
+    from ..star_inference import adaptive_grid as ag
+    from ..star_inference.grid_evaluator import CellEvaluator, GridPriors
+    from ..star_inference.signal_models import NestedTemplate
+    from ..star_inference.star_likelihood import StarData
+    from ..star_inference.star_stage import U_RANGE
+    from ..stars.solar_like import large_separation
+    from .grid_refinement import X_RANGE
+    if not mocks_file:
+        raise ValueError("sbc-coverage needs --mocks-file (study 77's mocks.npz, for its epoch sets)")
+    inp = load_input(_path(ctx, mocks_file))
+    sets = [str(s) for s in inp["sets"]]
+    priors = GridPriors()
+    model = NestedTemplate()
+    x_edges = np.arange(X_RANGE[0], X_RANGE[1] + bin_dex, bin_dex)
+    u_edges = np.linspace(U_RANGE[0], U_RANGE[1], u_bins + 1)
+    todo = list(range(n_mocks))[ctx.index::ctx.count][:limit if limit > 0 else None]
+    rows = []
+    for m in todo:
+        t0 = time.time()
+        rng = np.random.default_rng(seed * 1_000_003 + m)
+        d = prior_draw(rng, priors, X_RANGE, U_RANGE)
+        j = int(rng.integers(len(sets)))
+        t = np.asarray(inp[f"t_{sets[j]}"], float)
+        nu_c = 10 ** d["x"]
+        c = nu_c / 10 ** d["u"] / float(large_separation(nu_c))
+        kernel = model.kernel((nu_c, nu_c / 10 ** d["log_q"], d["s"], c), d["amplitude"])
+        K = _kernel_matrix(kernel, t)
+        L = np.linalg.cholesky(K + 1e-12 * np.eye(t.size))
+        y = L @ rng.standard_normal(t.size) + sigma * rng.standard_normal(t.size)
+        sig = np.full(t.size, sigma)
+        star = StarData(t, np.zeros(t.size, int), y, sig)
+        grid = ag.refine(CellEvaluator(star, priors), X_RANGE, U_RANGE,
+                         seeds=ag.periodogram_seeds(star.t, star.y, X_RANGE), seed_resolution=1.0 / float(np.ptp(star.t)),
+                         max_cells=max_cells)
+        px, pu = x_posterior(grid, x_edges), u_posterior(grid, u_edges)
+        b = int(np.clip(np.searchsorted(x_edges, d["x"]) - 1, 0, px.size - 1))
+        centres = 0.5 * (x_edges[1:] + x_edges[:-1])
+        rows.append({"mock": m, "set": j, **{f"true_{k}": v for k, v in d.items()},
+                     "snr": float(d["amplitude"] / sigma), "snr_data": float(np.std(y) / sigma),
+                     "rank_x": cdf_rank(px, x_edges, d["x"]), "rank_u": cdf_rank(pu, u_edges, d["u"]),
+                     "hpd_x": hpd_rank(px, b, float(rng.random())),
+                     "post_median_x": float(centres[np.searchsorted(np.cumsum(px), 0.5)]),
+                     "cells": int(grid.n_cells), "seconds": time.time() - t0,
+                     "p_x": px.astype(np.float32), "p_u": pu.astype(np.float32)})
+        print(f"mock {m}: x {d['x']:.2f} rank {rows[-1]['rank_x']:.3f}, u rank {rows[-1]['rank_u']:.3f}, "
+              f"S/N {rows[-1]['snr']:.2f}, {grid.n_cells} cells, {rows[-1]['seconds']:.0f} s", flush=True)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    table = {key: np.array([row[key] for row in rows]) for key in rows[0]} if rows else {"mock": np.zeros(0, int)}
+    table.update(edges=x_edges, u_edges=u_edges)
+    table["kind"] = np.full(len(rows), -1)                     # template-injection-summary keys its shards on "kind"
+    tmp = ctx.output_dir / f"rows_{ctx.index:03d}.tmp.npz"
+    np.savez(tmp, **table)
+    tmp.replace(ctx.output_dir / f"rows_{ctx.index:03d}.npz")
+    return {"mocks": len(rows)}
+
+
+def _kernel_matrix(kernel, t) -> np.ndarray:
+    """K_ij = k(|t_i − t_j|) of a tinygp kernel on epochs t."""
+    from ..star_inference.signal_models import kernel_values
+    tau = np.abs(t[:, None] - t[None, :])
+    return np.asarray(kernel_values(kernel, tau.ravel()), float).reshape(tau.shape)

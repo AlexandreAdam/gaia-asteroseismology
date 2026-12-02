@@ -436,6 +436,37 @@ spectra differ from the template in a way the background terms did not capture (
 S/N, the LSP for study 98's mocks). If it fails as v1 does, the fault is in the inference (the grid's resolution of many
 weak peaks, the noise model, the interim prior's handling), and the fix is there, not in the template.
 
+\paragraph{Check 3's result: the control fails too (2026-12-01).} The coverage test on light curves drawn from the
+template itself (\code{injection-coverage-control-v0}; \cvcTemplateFaintN{}, \cvcTemplateMiddleN{} and
+\cvcTemplateBrightN{} mocks by S/N third, v1's thirds), the model exactly right:
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+faint third & coverage 50\,\% / 90\,\% & peak $-$ truth [dex] & slope \\
+\midrule
+Kepler (v1) & \cvcKeplerFaintFifty{} / \cvcKeplerFaintNinety & \cvcKeplerFaintPeakOffset & \cvcKeplerFaintSlope \\
+model N (v1) & \cvcNFaintFifty{} / \cvcNFaintNinety & \cvcNFaintPeakOffset & \cvcNFaintSlope \\
+\textbf{the template (the control)} & \cvcTemplateFaintFifty{} / \cvcTemplateFaintNinety & \cvcTemplateFaintPeakOffset & \cvcTemplateFaintSlope \\
+\bottomrule
+\end{tabular}
+\end{center}
+The faint control is as short as Kepler's and its peaks as far below the truth; its bright third is shorter than v1's
+(\cvcTemplateBrightFifty\,\% / \cvcTemplateBrightNinety\,\%). \textbf{So the faint stars' failure is not the template's}: a
+correct model fails the same way, and A66's reading of it as the missing background (Section~\ref{sec:a66_sweep}) is
+withdrawn. What remains is the inference or the test. The likely culprit is the test: coverage is guaranteed only when
+the truths are drawn from the posterior's \emph{whole} prior. Study 93 matches the prior in $x=\log\nu_c$ alone (the
+truths' kernel density); the spacing factor, the amplitude, $Q$ and $s$ keep the grid's broad interim priors while the
+truths come from particular values, and at low S/N, where the likelihood says little, those priors decide which weak
+peak the posterior favours. The clean test is simulation-based calibration: draw every parameter from the inference's own
+prior, simulate, and rank the truth in the posterior; only that isolates the inference. \textbf{Proposed}: that test
+(a study of its own: template light curves with parameters drawn from the grid's interim priors, at T1's noise and
+DR4's epochs, about 150 mocks, an A100-hour or two) before any likelihood change, and meanwhile no claim that the
+faint stars' likelihood is biased by model error. The rehearsal's S/N split (A49) measures what matters for the law
+directly, whatever the cause. \textbf{Built 2026-12-01}: study 103 (\code{sbc-v0}), 300 mocks with every parameter from
+the grid's interim priors (\code{GridPriors}), the truth's rank in the posterior's marginals of $\nu_{\max}$ and $\Delta\nu$; its
+reading fixed before the data in its docstring.
+
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term

@@ -1,8 +1,10 @@
 """
 Study 83: the DR4 campaign, from DR4's tables to the per-star stage's pilot, every step on the cluster (T1.18; audit D6).
 
-Study 81 downloads DR4's tables on a login node; study 82 identifies the list's stars on DR4, pre-cuts them
-(``dr4-list-v0``) and fetches the pre-cut stars' and the quiet stars' epochs. Then:
+DR4 comes from rusty's Gaia mirror (``SOURCE = "mirror"``, decided 2026-12-01): study 102's ``dr4-mirror-v0`` selects
+and pre-cuts in DR4 itself and writes the pre-cut stars, the quiet stars, the scan law and 256 raw batches of each
+(``INPUTS``). The fallback (``"archive"``): study 81 downloads DR4's tables, study 82 identifies the list's stars,
+pre-cuts them (``dr4-list-v0``) and fetches their epochs. Then:
 
 **Run ``dr4-campaign-v0``** (Slurm; planned after the fetch, on the machine that submits, so that its arrays are
    sized from the fetched ids):
@@ -55,7 +57,7 @@ clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pi
 
 Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 81):
 
-    gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 82's fetch: sized from the ids
+    gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 102's dr4-mirror-v0
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
 """
 from __future__ import annotations
@@ -72,14 +74,23 @@ import study_support as support  # noqa: E402
 from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 
 NAME = "dr4-campaign-v0"
-TABLES = "data/dr4_tables"                       # study 81's outputs, under the project folder
-EPOCHS = "data/dr4_epochs"                       # study 82's raw batches
-PRECUT = "dr4-list-v0/list/precut.npz"           # study 82's pre-cut stars
-QUIET = f"{TABLES}/quiet_sources.npz"
-SCAN_LAW = f"{TABLES}/scan_law.npz"
-ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's pre-cut
-PER_FILE = 1000               # stars a raw batch (study 82)
-PER_TASK = 10                 # batches an epochs-to-clean task: ~10 s a batch on the laptop
+SOURCE = "mirror"             # where DR4 comes from: rusty's Gaia mirror (study 102, decided 2026-12-01), or "archive"
+INPUTS = {                    # each source's files under the project folder
+    "mirror": {"precut": "dr4-mirror-v0/merge/precut.npz", "quiet": "dr4-mirror-v0/merge/quiet_sources.npz",
+               "scan_law": "dr4-mirror-v0/scan-law/scan_law.npz", "epochs": "dr4-mirror-v0/extract",
+               "batches": 256, "per_task": 6},     # study 102's EXTRACT_TASKS batches of ~4000 stars, ~40 s each
+    "archive": {"precut": "dr4-list-v0/list/precut.npz", "quiet": "data/dr4_tables/quiet_sources.npz",
+                "scan_law": "data/dr4_tables/scan_law.npz", "epochs": "data/dr4_epochs",
+                "batches": None, "per_task": 10},  # studies 81 and 82 (the fallback): batches of PER_FILE stars
+}
+TABLES = "data/dr4_tables"                       # study 81's outputs (the archive's path)
+EPOCHS = INPUTS[SOURCE]["epochs"]
+PRECUT = INPUTS[SOURCE]["precut"]
+QUIET = INPUTS[SOURCE]["quiet"]
+SCAN_LAW = INPUTS[SOURCE]["scan_law"]
+ZERO_POINT = "0.0"            # mas, stated (register C2), as the pre-cut's
+PER_FILE = 1000               # stars a raw batch (study 82's; the mirror's are one a gaia_source file group)
+PER_TASK = INPUTS[SOURCE]["per_task"]          # batches an epochs-to-clean task
 PILOT_EPOCH_STRATA = "0,55,95,1e9"          # G epochs: sparse, typical, rich (A62, WP12)
 PILOT_CELL_COUNTS = ",".join(["125"] * 10 + ["150"] * 5)   # (epochs, S/N) cells, epoch-major: 2000, rich oversampled
 PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
@@ -105,8 +116,11 @@ RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
        "merge": genx("16G", "00:30:00")}
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
-NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64}       # study 66 v1's
-RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16}    # the ladder's rung 1
+BLEND_PRIOR = "fixed"         # stated, not defaulted (runbook D2): the validated likelihood until Alexandre decides (F6)
+NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64,       # study 66 v1's
+       "blend_prior": BLEND_PRIOR}
+RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,    # the ladder's rung 1
+         "blend_prior": BLEND_PRIOR}
 THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L, T_eff), required on real epochs
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
                "galah": "data/reference_surveys/galah_dr4_allstar_240705.fits"}
@@ -121,23 +135,31 @@ def n_ids(path) -> int | None:
         return int(np.unique(f["source_id"]).size)
 
 
-def batch_counts(root=None) -> dict:
-    """The raw batches of the list and the quiet stars: from the ids files under ``root`` (the project folder), or the
-    estimates before they exist."""
+def batch_counts(root=None, source: str = SOURCE) -> dict:
+    """The raw batches of the list and the quiet stars: the mirror's fixed count (one a extract task); for the archive,
+    from the ids files under ``root`` (the project folder), or the estimates before they exist."""
+    src = INPUTS[source]
+    if src["batches"]:
+        return {"list": src["batches"], "quiet": src["batches"]}
     root = Path(root) if root else support.ROOT
     out = {}
-    for kind, path in (("list", PRECUT), ("quiet", QUIET)):
+    for kind, path in (("list", src["precut"]), ("quiet", src["quiet"])):
         n = n_ids(root / path)
         out[kind] = math.ceil((n if n is not None else ESTIMATES[kind]) / PER_FILE)
     return out
 
 
-def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
+def run(local: bool = False, root: str = "", counts: dict | None = None, source: str | None = None) -> Run:
     """The campaign (module docstring). ``local``: the tests' run (no dust maps or survey catalogues: those stages
-    left out; tiny grids; ``counts`` the batches)."""
-    k = counts or batch_counts(root or None)
+    left out; tiny grids; ``counts`` the batches; the archive's layout, which the tests build). ``source``: "mirror"
+    (``SOURCE``) or "archive" (``INPUTS``)."""
+    source = source or ("archive" if local else SOURCE)
+    src = INPUTS[source]
+    precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",
+                                                                       "per_task"))
+    k = counts or batch_counts(root or None, source)
     res = (lambda name: {}) if local else (lambda name: RES[name])
-    tasks = {kind: math.ceil(k[kind] / PER_TASK) for kind in k}
+    tasks = {kind: math.ceil(k[kind] / per_task) for kind in k}
     stage = {**STAGE_OPTIONS, "lightcurves": f"{NAME}/pilot/pilot.h5", "instrument": f"{NAME}/instrument/instrument.npz"}
     if not local:                                  # P2: production's route, as the rehearsal runs it
         stage = {**stage, **NPE, "thermometer": THERMOMETER}
@@ -150,11 +172,11 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
         pilot.update({"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "1"})   # one star: the chain
         n_stars = 1
     stages = [
-        Stage("clean-list", "epochs-to-clean", {"batches": f"{EPOCHS}/list", "sources": PRECUT, "scan_law": SCAN_LAW,
-                                                "per_task": PER_TASK, "n_batches": k["list"]},
+        Stage("clean-list", "epochs-to-clean", {"batches": f"{epochs}/list", "sources": precut, "scan_law": scan_law,
+                                                "per_task": per_task, "n_batches": k["list"]},
               count=tasks["list"], resources=res("clean")),
-        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{EPOCHS}/quiet", "sources": QUIET, "scan_law": SCAN_LAW,
-                                                 "per_task": PER_TASK, "n_batches": k["quiet"]},
+        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{epochs}/quiet", "sources": quiet_file,
+                                                 "scan_law": scan_law, "per_task": per_task, "n_batches": k["quiet"]},
               count=tasks["quiet"], resources=res("clean")),
         Stage("quiet", "quiet-epochs", {"clean": f"{NAME}/clean-quiet", "batches": k["quiet"]}, resources=res("quiet"),
               depends_on=("clean-quiet",)),
@@ -163,16 +185,16 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
     ]
     if not local:
         stages += [
-            Stage("dust", "dust-prior", {"star_file": PRECUT, "map_dir": "dust_maps", "zero_point": ZERO_POINT},
+            Stage("dust", "dust-prior", {"star_file": precut, "map_dir": "dust_maps", "zero_point": ZERO_POINT},
                   count=16, resources=res("dust")),
             Stage("dust-summary", "dust-prior-summary", {"from_stage": "dust", "from_count": 16},
                   resources=res("dust-summary"), depends_on=("dust",)),
-            Stage("metallicity", "metallicity-validation", {"candidates": PRECUT, "list_file": PRECUT, **METALLICITY},
+            Stage("metallicity", "metallicity-validation", {"candidates": precut, "list_file": precut, **METALLICITY},
                   resources=res("metallicity")),
-            Stage("infrared", "infrared-match", {"gaia_file": PRECUT, "catalogue_run": "infrared-catalogue-v0",
+            Stage("infrared", "infrared-match", {"gaia_file": precut, "catalogue_run": "infrared-catalogue-v0",
                                                  "catalogue_stage": "allwise", "n_blocks": 96},
                   resources=res("infrared")),
-            Stage("thermometer", "thermometer", {"sources": PRECUT, "list_file": LIST_FILE,
+            Stage("thermometer", "thermometer", {"sources": precut, "list_file": LIST_FILE,
                                                  "match": f"{NAME}/infrared/match.npz",
                                                  "dust": f"{NAME}/dust-summary/dust_prior.npz",
                                                  "metallicity": f"{NAME}/metallicity/summary.json",
@@ -196,4 +218,4 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
             Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": n_stars, "over_stage": "merge"},
                   resources=res("merge"), depends_on=("rung1",)),
         ]
-    return Run(NAME, tuple(stages), description="Study 82: the DR4 campaign, clean files to the stage's pilot")
+    return Run(NAME, tuple(stages), description=f"Study 83: the DR4 campaign from the {source}, clean files to the stage's pilot")

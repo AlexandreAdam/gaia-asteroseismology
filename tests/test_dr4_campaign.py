@@ -143,7 +143,7 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     root = project["root"]
     summary = json.loads((root / s82.NAME / "list" / "summary.json").read_text())
     assert summary["identified"] == 12 and summary["precut"]["too_faint"] == 1
-    assert s83.batch_counts(root) == {"list": 1, "quiet": 1}                  # sized from the ids, not the estimates
+    assert s83.batch_counts(root, "archive") == {"list": 1, "quiet": 1}                  # sized from the ids, not the estimates
     assert (out / "clean-list" / "clean_0000.h5").exists() and (out / "instrument" / "instrument.npz").exists()
     pilot = json.loads((out / "pilot" / "summary.json").read_text())
     assert pilot["pilot"] >= 1 and pilot["stars"] == summary["precut"]["kept"]
@@ -162,7 +162,7 @@ def test_the_campaign_runs_the_pilots_stage(project, monkeypatch):
 
 def test_the_cluster_runs_plan_within_the_limits():
     s82, s83 = study("82_dr4_list"), study("83_dr4_campaign")
-    campaign = s83.run(counts={"list": 1000, "quiet": 300})
+    campaign = s83.run(counts={"list": 1000, "quiet": 300}, source="archive")
     assert len(campaign.stages) <= 50 and sum(s.count for s in campaign.stages) <= 500
     for s in campaign.stages:
         if s.name not in ("stars", "rung1"):                    # the per-star stage and its rung: GPUs (P2)
@@ -170,5 +170,14 @@ def test_the_cluster_runs_plan_within_the_limits():
     stars = next(s for s in campaign.stages if s.name == "stars")
     assert stars.config["method"] == "npe-is" and stars.config["thermometer"].endswith("thermometer.npz")
     assert [s.name for s in campaign.stages][-2:] == ["rung1", "merge1"]
-    assert s83.run().stage("clean-list").config["n_batches"] == s83.ESTIMATES["list"] // s83.PER_FILE
+    assert s83.run(source="archive").stage("clean-list").config["n_batches"] == s83.ESTIMATES["list"] // s83.PER_FILE
+    mirror = s83.run()                                          # the default: rusty's mirror (study 102)
+    clean = mirror.stage("clean-list").config
+    assert clean["sources"] == "dr4-mirror-v0/merge/precut.npz" and clean["n_batches"] == 256
+    assert clean["batches"] == "dr4-mirror-v0/extract/list" and mirror.stage("clean-list").count == 43
+    assert sum(s.count for s in mirror.stages) <= 500
+    assert mirror.stage("stars").config["blend_prior"] == mirror.stage("rung1").config["blend_prior"] == "fixed"
+    assert all(s.config.get("sources", s.config.get("star_file", "")) in ("", s83.INPUTS["mirror"]["precut"],
+                                                                            s83.INPUTS["mirror"]["quiet"])
+               for s in mirror.stages if s.name in ("dust", "thermometer", "clean-quiet"))
     assert s82.run().stage("list").config["zero_point"] == s83.ZERO_POINT

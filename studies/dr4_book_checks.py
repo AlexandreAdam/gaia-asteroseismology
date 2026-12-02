@@ -1,0 +1,645 @@
+"""The DR4 result book's checks (``studies/85_dr4_book.py``): the figures that decide, at each of the runbook's go/no-go
+points, whether a step worked and which part of the data to run first. Each figure draws what the simulation or the
+rehearsal predicts beside what DR4 gives (a line or a grey band), so the reading is "inside the band: go".
+
+  D0, the list (every candidate, before any GPU work)
+    dr11  the ledger: the identities (on the mirror path, DR4 stars with or without a DR3 match) and the pre-cut.
+    dr12  the candidates on the sky: stars per pixel, and their mean number of G-band observations.
+    dr13  G-band observations against ecliptic latitude, with the pilot's epoch cells (55, 95) marked.
+  D1, instrument, thermometer, pilot
+    dr02  (in study 85) the jitter by G and colour, with its references; beside it the quiet stars' colours against
+          the giants'.
+    dr14  the thermometer: its statuses, χ² against its expected distribution, the stars in T1's (T_eff, L) box.
+    dr15  the metallicity sources against APOGEE and GALAH: offset and robust scatter by T_eff.
+    dr16  the pilot's cells: eligible and drawn stars, the share inside T1's box.
+    dr24  every candidate pilot-select measured: S/N against the drawn; the share with no excess variance and the
+          share over the excess cut, by G and colour (a check of the jitter on the giants themselves).
+  D2, the per-star stage
+    dr17  the flagged share by cell before and after rung 1, and each retried star's k̂ at the two draw counts.
+    dr18  the faint-star pull: log ν_max less the textbook scaling (−log L + 3.5 log T_eff + const) in G bins.
+    dr19  ν_max against Gaia's sampling frequencies (aliases would pile up on them).
+    dr20  the LSP flag by cell and the stars' LSP periods against the prior's 300-day edge.
+    dr21  the fit's quality: the best draw's −2 log L per G-band row against G, colour and ecliptic latitude (a stand-in
+          while the posterior predictive p-values are not computed).
+  D2b, the law
+    dr22  each of the law's fits: iterations against the limit, converged or not.
+  Ordering
+    dr23  where to spend the GPU: G bins × epoch cells, each cell's stars in the list, expected A100-hours, flagged share
+          and pull.
+
+Inputs are the runs' own files (study 85's ``SOURCES``); a figure whose input is missing is skipped.
+"""
+from __future__ import annotations
+
+import json
+
+import numpy as np
+
+T1_LOG_L, T1_TEFF, T1_G = (2.5, 3.7), (3300.0, 5200.0), (8.0, 13.0)   # amortized.domain.T1 (no JAX import here)
+EPOCH_EDGES = (55, 95)                                               # study 83's PILOT_EPOCH_STRATA (A62)
+EPOCH_NAMES = ("Sparse ($<55$)", "Typical (55--94)", "Rich ($\\geq 95$)")
+CCDS_PER_TRANSIT = 9.0                                              # AF1–AF9: phot_g_n_obs counts CCD observations
+SPAN_DR4_OVER_DR3 = 66.0 / 34.0                                      # months of data: the dry run's DR3 counts scaled
+COOL_TEFF = 3750.0                                                   # A48: the coolest giants reported apart
+LSP_EDGE_DAYS = 300.0                                                # the LSP prior's fast edge (A61, decision 4)
+SPIN_PER_DAY, PRECESSION_DAYS, YEAR_DAYS = 4.0, 63.0, 365.25         # Gaia's spin (6 h), precession, the year
+THERMO_STATUS = ("fitted", "no_Ks", "no_parallax", "no_gaia", "failed")   # tasks.thermometer.STATUS order
+LEDGER_WORDS = {"same": "Same id", "changed": "Id changed", "ambiguous": "Ambiguous", "conflict": "Conflict",
+                "none": "No match", "dr3_matched": "Matched in DR3", "no_dr3": "No DR3 match", "outside_g": "Outside T1's G", "too_faint": "Too faint ($M_G$)", "kept": "Kept"}
+THERMO_WORDS = {"fitted": "Fitted", "no_Ks": "No $K_s$", "no_parallax": "No parallax", "no_gaia": "No Gaia row",
+                "failed": "Fit failed"}
+
+
+# ---- shared helpers ----------------------------------------------------------------------------------------------
+def lookup(source_id, table_ids, values, fill=np.nan):
+    """``values`` at each ``source_id`` (by ``table_ids``), ``fill`` where absent."""
+    table_ids = np.asarray(table_ids, np.int64)
+    order = np.argsort(table_ids)
+    s = np.asarray(source_id, np.int64)
+    out = np.full(s.shape, fill, float)
+    if table_ids.size:
+        i = np.clip(np.searchsorted(table_ids[order], s), 0, table_ids.size - 1)
+        found = table_ids[order][i] == s
+        out[found] = np.asarray(values, float)[order][i][found]
+    return out
+
+
+def ecliptic_latitude(source_id) -> np.ndarray:
+    """|β| in degrees from the source_id's level-12 pixel (good to 0.01°), for files without ``ecl_lat``."""
+    import astropy.units as u
+    import healpy as hp
+    from astropy.coordinates import SkyCoord
+    ra, dec = hp.pix2ang(4096, np.asarray(source_id, np.int64) // 2**35, nest=True, lonlat=True)
+    c = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).barycentrictrueecliptic
+    return np.abs(c.lat.deg)
+
+
+def transits(n_obs, dry: bool) -> np.ndarray:
+    """G-band transits (epochs) estimated from ``phot_g_n_obs`` (CCD observations, nine a transit); for the dry run's
+    DR3 counts, scaled to DR4's 66 months."""
+    return np.asarray(n_obs, float) / CCDS_PER_TRANSIT * (SPAN_DR4_OVER_DR3 if dry else 1.0)
+
+
+def epoch_cell(n_g) -> np.ndarray:
+    """0, 1, 2: sparse, typical, rich."""
+    return np.searchsorted(np.asarray(EPOCH_EDGES), np.asarray(n_g, float), side="right")
+
+
+def g_bins(g, k: int = 4) -> np.ndarray:
+    """Equal-count edges in G (k bins, brightest first)."""
+    g = np.asarray(g, float)
+    return np.nanquantile(g[np.isfinite(g)], np.linspace(0, 1, k + 1))
+
+
+def binned_band(x, y, edges, q=(5, 50, 95), min_n=5):
+    """The percentiles ``q`` of y in each x bin (NaN where fewer than ``min_n``)."""
+    out = np.full((len(edges) - 1, len(q)), np.nan)
+    k = np.digitize(x, edges) - 1
+    for j in range(len(edges) - 1):
+        v = y[(k == j) & np.isfinite(y)]
+        if v.size >= min_n:
+            out[j] = np.percentile(v, q)
+    return out
+
+
+def stage_status(st) -> np.ndarray:
+    return np.char.decode(np.asarray(st["status"]).astype("S8"))
+
+
+def weighted_median(x, log_w):
+    w = np.exp(log_w - np.max(log_w))
+    o = np.argsort(x)
+    c = np.cumsum(w[o])
+    return float(x[o][np.searchsorted(c, 0.5 * c[-1])])
+
+
+def textbook_residual(numax_log10, ell, tau, keep):
+    """log ν_max less (−log L + 3.5 log T_eff), the constant the kept stars' median: the textbook scaling
+    (ν_max ∝ g/√T_eff ∝ M T_eff^3.5 / L at fixed mass)."""
+    r = np.asarray(numax_log10, float) - (-np.asarray(ell, float) + 3.5 * np.asarray(tau, float))
+    ok = keep & np.isfinite(r)
+    return r - (np.median(r[ok]) if ok.any() else 0.0)
+
+
+def heat(ax, grid, row_labels, col_labels, fmt="{:.0f}", cmap="Blues", label="", vmin=None, vmax=None, texts=None):
+    """A small annotated heat map, rows top to bottom; ``texts`` (a grid of strings) replaces the formatted values."""
+    import matplotlib.pyplot as plt
+    g = np.asarray(grid, float)
+    im = ax.imshow(g, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto")
+    finite = g[np.isfinite(g)]
+    mid = (np.nanmax(finite) + np.nanmin(finite)) / 2 if finite.size else 0
+    for (i, j), v in np.ndenumerate(g):
+        if np.isfinite(v):
+            ax.text(j, i, texts[i][j] if texts is not None else fmt.format(v), ha="center", va="center", fontsize=10,
+                    color="white" if v > mid and finite.size and np.nanmax(finite) > np.nanmin(finite) else "black")
+    ax.set_xticks(range(len(col_labels)), col_labels)
+    ax.set_yticks(range(len(row_labels)), row_labels)
+    ax.minorticks_off()
+    if label:
+        plt.colorbar(im, ax=ax, label=label, fraction=0.05, pad=0.03)
+    return im
+
+
+# ---- D0: the list --------------------------------------------------------------------------------------------------
+def list_figures(P, nums, save, dry):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W, C = ps.WIDTH, ps.COLOURS
+    if P["list_summary"].exists():                                                  # dr11: the ledger
+        s = json.loads(P["list_summary"].read_text())
+        ident, pre = s.get("identity", {}), s.get("precut", {})
+        fig, ax = plt.subplots(1, 2, figsize=(W, 2.8))
+        for a, d, title, colour in ((ax[0], ident, "Identity", C[0]),
+                                    (ax[1], pre, "Pre-cut (DR4 stars)", C[1])):
+            keys = list(d)
+            a.barh(range(len(keys)), [max(d[k], 0.8) for k in keys], color=colour)
+            for i, k in enumerate(keys):
+                a.text(max(d[k], 0.8), i, f" {d[k]:,}", va="center", fontsize=10)
+            a.set_yticks(range(len(keys)), [LEDGER_WORDS.get(k, k.replace("_", " ")) for k in keys])
+            a.set(xscale="log", xlabel="Number of stars", title=title,
+                  xlim=(0.5, 30 * max(max(d.values(), default=1), 1)))
+            a.minorticks_off()
+            a.invert_yaxis()
+        save(fig, "dr11_ledger.pdf")
+        n = max(sum(ident.values()), 1)
+        unclear = sum(v for k, v in ident.items() if k in ("ambiguous", "none", "conflict", "no_dr3"))
+        nums.update(drbListed=f"{s.get('listed', 0):,}".replace(",", r"\,"),
+                    drbIdentified=f"{s.get('identified', 0):,}".replace(",", r"\,"),
+                    drbUnclearPercent=f"{100 * unclear / n:.1f}",
+                    drbKept=f"{pre.get('kept', 0):,}".replace(",", r"\,"))
+    if not P["precut"].exists():
+        return
+    with np.load(P["precut"]) as z:
+        cols = {k: np.asarray(z[k]) for k in ("source_id", "phot_g_n_obs", "ecl_lat", "phot_g_mean_mag", "bp_rp")
+                if k in z.files}
+    sid = cols["source_id"].astype(np.int64)
+    g = cols["phot_g_mean_mag"].astype(float)
+    if dry:                                                   # DR3's December query: T1's G range stands for the cut
+        keep = (g >= T1_G[0]) & (g <= T1_G[1])
+        cols = {k: v[keep] for k, v in cols.items()}
+        sid, g = sid[keep], g[keep]
+    n_obs = transits(cols["phot_g_n_obs"], dry)
+    # dr12: the candidates on the sky
+    level_n, level_m = 6, 5
+    counts = np.bincount((sid // 2**35) >> (2 * (12 - level_n)), minlength=12 * 4**level_n).astype(float)
+    area = 41253.0 / counts.size                                                    # deg² a pixel
+    fig = plt.figure(figsize=(W, 3.6))
+    ps.sky_map(fig, 121, np.where(counts > 0, counts / area, np.nan), r"Candidates per deg$^2$", cmap="cividis",
+               log=True)
+    ps.sky_map(fig, 122, ps.pixel_means(sid, n_obs, level_m), "Mean number of G-band transits", cmap="viridis",
+               latitude_label=False)
+    save(fig, "dr12_sky_candidates.pdf")
+    # dr13: G observations against ecliptic latitude
+    beta = np.abs(cols["ecl_lat"].astype(float)) if "ecl_lat" in cols else ecliptic_latitude(sid)
+    edges = np.linspace(0, 90, 19)
+    band = binned_band(beta, n_obs, edges)
+    centre = 0.5 * (edges[1:] + edges[:-1])
+    fig, ax = plt.subplots(1, 2, figsize=(W, 3.0), gridspec_kw={"width_ratios": [1.6, 1]})
+    ax[0].fill_between(centre, band[:, 0], band[:, 2], color=C[0], alpha=0.3, lw=0, label="5--95 per cent")
+    ax[0].plot(centre, band[:, 1], color=C[0], label="Median")
+    for e in EPOCH_EDGES:
+        ax[0].axhline(e, color="0.3", ls="--", lw=1.2)
+        ax[1].axvline(e, color="0.3", ls="--", lw=1.2)
+    ax[0].set(xlabel=r"Ecliptic latitude $|\beta|$ [deg]", ylabel="G-band transits", xlim=(0, 90))
+    ax[0].legend(loc="upper left")
+    ax[1].hist(n_obs[np.isfinite(n_obs)], np.arange(0, np.nanpercentile(n_obs, 99.5) + 5, 5), color=C[0])
+    ax[1].set(xlabel="G-band transits", ylabel="Number of stars")
+    save(fig, "dr13_epochs_latitude.pdf")
+    cell = epoch_cell(n_obs)
+    nums.update(drbListCandidates=f"{sid.size:,}".replace(",", r"\,"), drbObsMedian=f"{np.nanmedian(n_obs):.0f}",
+                drbObsFive=f"{np.nanpercentile(n_obs, 5):.0f}", drbObsNinetyFive=f"{np.nanpercentile(n_obs, 95):.0f}",
+                drbSparsePercent=f"{100 * np.mean(cell == 0):.0f}", drbRichPercent=f"{100 * np.mean(cell == 2):.0f}")
+
+
+# ---- D1 ------------------------------------------------------------------------------------------------------------
+def thermometer_figure(P, nums, save):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from scipy import stats
+    W, C = ps.WIDTH, ps.COLOURS
+    if not P["thermometer"].exists():
+        return
+    with np.load(P["thermometer"]) as z:
+        t = {k: np.asarray(z[k]) for k in z.files if k != "cov"}
+    status = t["status"].astype(int)
+    fig, ax = plt.subplots(1, 3, figsize=(W, 2.9), gridspec_kw={"width_ratios": [1, 1, 1.2]})
+    counts = [int(np.sum(status == i)) for i in range(len(THERMO_STATUS))]
+    ax[0].barh(range(len(counts)), counts, color=C[0])
+    for i, n in enumerate(counts):
+        ax[0].text(n, i, f" {n:,}", va="center", fontsize=10)
+    ax[0].set_yticks(range(len(counts)), [THERMO_WORDS[k] for k in THERMO_STATUS])
+    ax[0].set(xlabel="Number of stars", xlim=(0, 1.35 * max(max(counts), 1)))
+    ax[0].minorticks_off()
+    ax[0].invert_yaxis()
+    fitted = status == 0
+    if "chi2" in t and np.isfinite(t["chi2"][fitted]).any():
+        dof = np.maximum(t["n_bands"][fitted] - 2, 1)
+        pit = stats.chi2.cdf(t["chi2"][fitted], dof)
+        ax[1].hist(pit[np.isfinite(pit)], np.linspace(0, 1, 11), color=C[1])
+        ax[1].axhline(np.isfinite(pit).sum() / 10, color="k", ls="--", lw=1.2)
+        ax[1].set(xlabel=r"$\chi^2$ quantile ($n_{\rm bands}-2$ dof)", ylabel="Number of stars")
+        nums.update(drbThermoChiTail=f"{100 * np.mean(pit[np.isfinite(pit)] > 0.99):.1f}")
+    else:
+        ax[1].text(0.5, 0.5, r"no $\chi^2$ in this file", ha="center", va="center", transform=ax[1].transAxes)
+        ax[1].set_axis_off()
+    teff = 10 ** t["tau"].astype(float)
+    ell = t["ell"].astype(float)
+    ok = fitted & np.isfinite(teff) & np.isfinite(ell)
+    cool = teff < COOL_TEFF
+    if ok.sum() > 2000:
+        ax[2].hexbin(teff[ok], ell[ok], gridsize=40, bins="log", cmap="Greys", mincnt=1)
+    else:
+        ax[2].scatter(teff[ok & ~cool], ell[ok & ~cool], s=8, color=C[0], label="Kept")
+        ax[2].scatter(teff[ok & cool], ell[ok & cool], s=8, color=C[3], label=rf"$T_{{\rm eff}}<{COOL_TEFF:.0f}$ K")
+        ax[2].legend(loc="upper left", fontsize=9)
+    ax[2].add_patch(plt.Rectangle((T1_TEFF[0], T1_LOG_L[0]), T1_TEFF[1] - T1_TEFF[0], T1_LOG_L[1] - T1_LOG_L[0],
+                                  fill=False, ec="k", lw=1.5, ls="--"))
+    ax[2].set(xlabel=r"$T_{\rm eff}$ [K]", ylabel=r"$\log_{10}(L/L_\odot)$")
+    ax[2].invert_xaxis()
+    save(fig, "dr14_thermometer.pdf")
+    inside = ok & (ell >= T1_LOG_L[0]) & (ell <= T1_LOG_L[1]) & (teff >= T1_TEFF[0]) & (teff <= T1_TEFF[1])
+    nums.update(drbThermoStars=str(status.size), drbThermoFitted=str(int(fitted.sum())),
+                drbThermoInside=str(int(inside.sum())), drbThermoCool=str(int(np.sum(ok & cool))))
+
+
+METAL_SOURCES = (("mh_gspspec", "GSP-Spec"), ("mh_gspspec_clean", "GSP-Spec, clean flags"), ("mh_gspphot", "GSP-Phot"))
+METAL_BINS = (("3300-4000", 3650), ("4000-4500", 4250), ("4500-5200", 4850))
+
+
+def metallicity_figure(P, nums, save):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W, C = ps.WIDTH, ps.COLOURS
+    if not P["metallicity"].exists():
+        return
+    s = json.loads(P["metallicity"].read_text())
+    refs = sorted({r for v in s["sources"].values() for r in v["against"]})
+    fig, ax = plt.subplots(2, len(refs), figsize=(W, 4.6), sharex=True, squeeze=False)
+    for j, ref in enumerate(refs):
+        for c, (name, label) in enumerate(METAL_SOURCES):
+            if name not in s["sources"] or ref not in s["sources"][name]["against"]:
+                continue
+            d = s["sources"][name]["against"][ref]
+            x = [m for b, m in METAL_BINS if b in d]
+            ax[0, j].plot(x, [d[b]["offset"] for b, _ in METAL_BINS if b in d], "o-", color=C[c],
+                          label=f"{label} ({100 * s['sources'][name]['coverage']:.0f}\\%)")
+            ax[1, j].plot(x, [d[b]["scatter"] for b, _ in METAL_BINS if b in d], "o-", color=C[c])
+        ax[0, j].axhline(0, color="0.5", lw=1)
+        ax[0, j].set_title(f"Against {ref.upper()}")
+        ax[1, j].set_xlabel(r"Reference $T_{\rm eff}$ [K]")
+    ax[0, 0].set_ylabel("Offset [dex]")
+    ax[1, 0].set_ylabel("Robust scatter [dex]")
+    fig.legend(*ax[0, 0].get_legend_handles_labels(), loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.0),
+               title="Source (its coverage of the list)")
+    save(fig, "dr15_metallicity.pdf")
+    nums.update(drbMetalList=f"{s.get('list', 0):,}".replace(",", r"\,"))
+
+
+def pilot_figure(P, nums, save):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W = ps.WIDTH
+    if not (P["pilot"].exists() and P["pilot_summary"].exists()):
+        return
+    s = json.loads(P["pilot_summary"].read_text())
+    snr_edges = [float(v) for v in str(s.get("strata", "0,1e9")).split(",")]
+    ep_edges = [float(v) for v in str(s.get("epoch_strata", "0,1e9")).split(",")]
+    n_s, n_e = len(snr_edges) - 1, len(ep_edges) - 1
+    eligible = np.reshape(s["eligible_per_cell"], (n_e, n_s))
+    drawn = np.reshape(s["drawn_per_cell"], (n_e, n_s))
+    with np.load(P["pilot"]) as z:
+        sid, cell, scale, g_snr = (np.asarray(z[k]) for k in ("source_id", "cell", "scale", "snr"))
+    inside_share = np.full((n_e, n_s), np.nan)
+    if P["thermometer"].exists():
+        with np.load(P["thermometer"]) as z:
+            ell = lookup(sid, z["source_id"], z["ell"])
+            teff = 10 ** lookup(sid, z["source_id"], z["tau"])
+        inside = (ell >= T1_LOG_L[0]) & (ell <= T1_LOG_L[1]) & (teff >= T1_TEFF[0]) & (teff <= T1_TEFF[1])
+        for c in range(n_e * n_s):
+            m = cell == c
+            if m.any():
+                inside_share[c // n_s, c % n_s] = 100 * np.mean(inside[m])
+        nums.update(drbPilotInsidePercent=f"{100 * np.mean(inside):.0f}")
+    rows = [f"{ep_edges[i]:g}--{ep_edges[i + 1]:g}" if ep_edges[i + 1] < 1e8 else rf"$\geq {ep_edges[i]:g}$"
+            for i in range(n_e)]
+    cols = [f"{snr_edges[i]:g}--{snr_edges[i + 1]:g}" if snr_edges[i + 1] < 1e8 else rf"$\geq{snr_edges[i]:g}$"
+            for i in range(n_s)]
+    fig, ax = plt.subplots(1, 3, figsize=(W, 2.2 + 0.35 * n_e), sharey=True)
+    heat(ax[0], eligible, rows, cols, cmap="Blues")
+    heat(ax[1], drawn, rows, cols, cmap="Greens")
+    heat(ax[2], inside_share, rows, cols, cmap="RdYlGn", vmin=0, vmax=100)
+    for a, title in zip(ax, ("Eligible stars", "Drawn for the pilot", r"Inside T1's box [\%]"), strict=True):
+        a.set_title(title)
+        a.set_xlabel("Signal-to-noise ratio")
+        a.tick_params(axis="x", labelrotation=45 if n_s > 2 else 0)
+    ax[0].set_ylabel("G-band epochs")
+    save(fig, "dr16_pilot_cells.pdf")
+    nums.update(drbPilotZeroExcessPercent=f"{100 * np.mean(np.asarray(scale) == 0):.0f}",
+                drbOverScale=str(s.get("over_scale", "")), drbFewRows=str(s.get("few_rows", "")))
+
+
+def candidates_figure(P, nums, save):
+    """dr24: every star pilot-select measured (``pilot/candidates.npz``): the S/N of all of them against the drawn, and
+    by G and colour the share with no excess variance (ŝ_G = 0: the light curve's variance below its errors and the
+    jitter) and the share rejected for too large an excess (ŝ_G > max_scale). Too many zeros: the jitter j₀ is too high;
+    none, and stars piled just above zero: too low."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W, C = ps.WIDTH, ps.COLOURS
+    if not P["candidates"].exists():
+        return
+    with np.load(P["candidates"]) as z:
+        c = {k: np.asarray(z[k]) for k in z.files}
+    g, colour, scale, snr = (c[k].astype(float) for k in ("G", "bp_rp", "scale", "snr"))
+    drawn, over = c["drawn"].astype(bool), c["over_scale"].astype(bool)
+    fig, ax = plt.subplots(1, 3, figsize=(W, 2.9), gridspec_kw={"width_ratios": [1.2, 1, 1]})
+    pos = snr[np.isfinite(snr) & (snr > 0)]
+    if pos.size:
+        bins = np.geomspace(max(pos.min(), 1e-3), pos.max(), 40)
+        ax[0].hist(pos, bins, color=C[0], alpha=0.5, label=f"All ({pos.size:,})".replace(",", r"\,"))
+        ax[0].hist(snr[drawn & (snr > 0)], bins, histtype="step", lw=2, color=C[1], label="Drawn")
+        ax[0].set(xscale="log", yscale="log", xlabel="Signal-to-noise ratio", ylabel="Number of stars")
+        ax[0].set_ylim(top=ax[0].get_ylim()[1] * 30)
+        ax[0].legend(loc="upper right", fontsize=9)
+    edges = np.array([8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+    centre = 0.5 * (edges[1:] + edges[:-1])
+    colour_bins = ((None, 1.3, r"$G_{BP}-G_{RP}<1.3$"), (1.3, 1.8, "1.3--1.8"), (1.8, None, r"$>1.8$"))
+    for j, (lo, hi, lab) in enumerate(colour_bins):
+        m = (colour >= (lo if lo is not None else -np.inf)) & (colour < (hi if hi is not None else np.inf))
+        k = np.digitize(g, edges) - 1
+        zero = [100 * np.mean(scale[m & (k == i) & ~over] == 0) if np.sum(m & (k == i) & ~over) >= 20 else np.nan
+                for i in range(len(centre))]
+        rej = [100 * np.mean(over[m & (k == i)]) if np.sum(m & (k == i)) >= 20 else np.nan for i in range(len(centre))]
+        ax[1].plot(centre, zero, "o-", color=C[j], label=lab)
+        ax[2].plot(centre, rej, "o-", color=C[j])
+    ax[1].set(xlabel="G magnitude", ylabel=r"No excess variance [\%]")
+    fig.legend(*ax[1].get_legend_handles_labels(), loc="upper center", bbox_to_anchor=(0.66, 0.0), ncol=3, fontsize=9)
+    ax[2].set(xlabel="G magnitude", ylabel=r"Excess above the cut [\%]")
+    save(fig, "dr24_candidates.pdf")
+    nums.update(drbCandidates=f"{g.size:,}".replace(",", r"\,"),
+                drbCandZeroPercent=f"{100 * np.mean(scale[~over] == 0):.0f}",
+                drbCandOverPercent=f"{100 * np.mean(over):.1f}")
+
+
+# ---- D2: the per-star stage ----------------------------------------------------------------------------------------
+def _stage(path):
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    return ss.read(path) if path.exists() else None
+
+
+def _pilot_cols(P, sid):
+    """Each stage star's pilot cell, S/N and G epochs (NaN where absent)."""
+    if not P["pilot"].exists():
+        return {k: np.full(len(sid), np.nan) for k in ("cell", "snr", "n_g")}
+    with np.load(P["pilot"]) as z:
+        return {k: lookup(sid, z["source_id"], z[k]) for k in ("cell", "snr", "n_g")}
+
+
+def stage_figures(P, nums, save):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    W, C = ps.WIDTH, ps.COLOURS
+    after, before = _stage(P["stars"]), _stage(P["stars_rung0"])
+    if after is None:
+        return
+    st = after["stars"]
+    sid = np.asarray(st["source_id"], np.int64)
+    status = stage_status(st)
+    flagged = np.isin(status, ("flagged", "failed"))
+    pil = _pilot_cols(P, sid)
+    cell_e = epoch_cell(pil["n_g"])
+    # dr17: flagged share by epoch cell and S/N, before and after rung 1; the retried stars' k̂
+    if before is not None:
+        b = before["stars"]
+        b_flag = lookup(sid, b["source_id"], np.isin(stage_status(b), ("flagged", "failed")).astype(float))
+        b_khat = lookup(sid, b["source_id"], b["k_hat"])
+        rung = np.asarray(st["rung"], int)
+        fig, ax = plt.subplots(1, 2, figsize=(W, 3.0), gridspec_kw={"width_ratios": [1.3, 1]})
+        snr = pil["snr"]
+        snr_edges = np.array([0, 0.3, 1, 3, np.inf])
+        k = np.digitize(snr, snr_edges) - 1
+        labels = ["$<0.3$", "0.3--1", "1--3", r"$>3$"]
+        x = np.arange(len(labels))
+        for j, (f, lab) in enumerate(((b_flag, "4096 draws"), (flagged.astype(float), "After rung 1"))):
+            share = [100 * np.nanmean(f[k == i]) if np.any(k == i) else np.nan for i in range(len(labels))]
+            ax[0].bar(x + 0.38 * (j - 0.5), share, 0.38, color=C[j], label=lab)
+        ax[0].set_xticks(x, labels)
+        ax[0].minorticks_off()
+        ax[0].set(xlabel="Signal-to-noise ratio", ylabel=r"Flagged or failed [\%]")
+        ax[0].legend(loc="upper left")
+        r = rung == 1
+        kh = np.asarray(st["k_hat"], float)
+        ax[1].scatter(b_khat[r], kh[r], s=18, color=C[3])
+        lim = [min(np.nanmin(b_khat[r], initial=0), -0.2), max(np.nanmax(b_khat[r], initial=1.5), 1.5)]
+        ax[1].plot(lim, lim, color="0.5", lw=1)
+        ax[1].axhline(0.7, color="k", ls="--", lw=1)
+        ax[1].axvline(0.7, color="k", ls="--", lw=1)
+        ax[1].set(xlabel=r"$\hat k$ at 4096 draws", ylabel=r"$\hat k$ at 16384 draws", xlim=lim, ylim=lim)
+        save(fig, "dr17_flags.pdf")
+        nums.update(drbFlaggedBefore=str(int(np.nansum(b_flag))), drbFlaggedAfter=str(int(flagged.sum())),
+                    drbRecovered=str(int(np.sum(r & ~flagged))))
+    # dr18: the faint-star pull
+    if P["thermometer"].exists():
+        with np.load(P["thermometer"]) as z:
+            ell, tau = lookup(sid, z["source_id"], z["ell"]), lookup(sid, z["source_id"], z["tau"])
+        numax = np.asarray(st["numax_50"], float)
+        res = textbook_residual(numax, ell, tau, ~flagged)
+        g = np.asarray(st["G"], float)
+        edges = g_bins(g[np.isfinite(g)], 4)
+        kb = np.clip(np.digitize(g, edges[1:-1]), 0, 3)
+        fig, ax = plt.subplots(figsize=(0.7 * W, 3.0))
+        for j, (mask, lab, colour) in enumerate(((~flagged, "Kept", C[0]), (flagged, "Flagged or failed", C[3]))):
+            med, lo, hi = [], [], []
+            for i in range(4):
+                v = res[mask & (kb == i) & np.isfinite(res)]
+                if v.size >= 3:
+                    m, e = np.median(v), 1.2533 * np.std(v) / np.sqrt(v.size)
+                else:
+                    m, e = np.nan, np.nan
+                med.append(m)
+                lo.append(e)
+            ax.errorbar(np.arange(4) + 0.12 * (j - 0.5), med, lo, fmt="o", capsize=4, color=colour, label=lab)
+            ax.scatter(kb[mask] + 0.12 * (j - 0.5) + np.random.default_rng(1).uniform(-0.08, 0.08, mask.sum()),
+                       res[mask], s=6, color=colour, alpha=0.3)
+        ax.axhline(0, color="0.5", lw=1)
+        ax.set_xticks(range(4), [f"{edges[i]:.1f}--{edges[i + 1]:.1f}" for i in range(4)])
+        ax.minorticks_off()
+        ax.set(xlabel="G magnitude (equal-count bins)",
+               ylabel=r"$\log_{10}\nu_{\max}$ less the" + "\n" + r"textbook scaling [dex]")
+        ax.legend(loc="best")
+        save(fig, "dr18_faint_pull.pdf")
+        kept_bins = [res[~flagged & (kb == i) & np.isfinite(res)] for i in range(4)]
+        err = [1.2533 * np.std(v) / np.sqrt(v.size) if v.size >= 3 else np.nan for v in kept_bins]
+        diff = (np.median(kept_bins[3]) - np.median(kept_bins[0])) if kept_bins[0].size and kept_bins[3].size else np.nan
+        sig = diff / np.hypot(err[0], err[3])
+        nums.update(drbPullFaintSigma=f"{sig:+.1f}" if np.isfinite(sig) else "--",
+                    drbPullFaint=f"{np.median(kept_bins[3]) - np.median(kept_bins[0]):+.2f}"
+                    if kept_bins[0].size and kept_bins[3].size else "--")
+    # dr19: ν_max against Gaia's sampling frequencies
+    numax_uhz = per_day_to_microhertz(10 ** np.asarray(st["numax_50"], float))
+    ok = np.isfinite(numax_uhz) & ~flagged
+    fig, ax = plt.subplots(figsize=(W, 2.9))
+    lo, hi = per_day_to_microhertz(1 / 400.0), per_day_to_microhertz(10.0)
+    ax.hist(numax_uhz[ok], np.geomspace(max(np.nanmin(numax_uhz[ok]) * 0.8, lo), min(np.nanmax(numax_uhz[ok]) * 1.2, hi),
+                                        40), color=C[0], label="Stars' median $\\nu_{\\max}$")
+    lines = [(1 / YEAR_DAYS, "1/yr")] + [(n / PRECESSION_DAYS, f"{n}/63 d" if n == 1 else None) for n in range(1, 13)]
+    lines += [(n * SPIN_PER_DAY, "spin" if n == 1 else None) for n in (1, 2)]
+    xlim = (max(np.nanmin(numax_uhz[ok]) * 0.7, lo), min(np.nanmax(numax_uhz[ok]) * 1.4, hi))
+    for f, lab in lines:
+        uhz = per_day_to_microhertz(f)
+        if xlim[0] <= uhz <= xlim[1]:
+            ax.axvline(uhz, color=C[3] if lab == "spin" else "0.35", ls=":", lw=1.4, zorder=0,
+                       label={"1/63 d": "Precession, $n$/63 d", "1/yr": "One year"}.get(lab, lab))
+    ax.set(xscale="log", xlabel=r"$\nu_{\max}$ [$\mu$Hz]", ylabel="Number of stars", xlim=xlim)
+    ax.legend(loc="upper left", fontsize=9, ncol=2)
+    save(fig, "dr19_aliases.pdf")
+    # dr20: the LSP flag and the LSP periods
+    period = np.full(sid.size, np.nan)
+    for i in range(sid.size):
+        d = ss.star_draws(after, i)
+        if d["z"].shape[0]:
+            lw = d["log_l"] + d["log_pi"] - d["log_q"]
+            fin = np.isfinite(lw)
+            if fin.any():
+                period[i] = 1.0 / 10 ** weighted_median(d["z"][fin, 5], lw[fin])
+    lsp_flag = np.asarray(st["lsp_flag"], bool) if "lsp_flag" in st else np.zeros(sid.size, bool)
+    fig, ax = plt.subplots(1, 2, figsize=(W, 2.9))
+    share = [100 * np.mean(lsp_flag[cell_e == e]) if np.any(cell_e == e) else np.nan for e in range(3)]
+    ax[0].bar(range(3), share, color=C[2])
+    ax[0].set_xticks(range(3), ["Sparse", "Typical", "Rich"])
+    ax[0].minorticks_off()
+    ax[0].set(xlabel="Epoch cell", ylabel=r"Flagged as LSP capture [\%]")
+    p = period[np.isfinite(period)]
+    if p.size:
+        ax[1].hist(p, np.geomspace(min(p.min() * 0.8, 0.7 * LSP_EDGE_DAYS), p.max() * 1.2, 30), color=C[4])
+        ax[1].axvline(LSP_EDGE_DAYS, color="k", ls="--", lw=1.4)
+        ax[1].text(LSP_EDGE_DAYS * 1.05, 0.97, "prior's\nfast edge", transform=ax[1].get_xaxis_transform(),
+                   va="top", fontsize=10)
+        ax[1].set(xscale="log", xlabel="Long secondary period [days]", ylabel="Number of stars")
+        from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator, ScalarFormatter
+        ax[1].xaxis.set_major_locator(FixedLocator([200, 300, 500, 1000, 2000]))
+        ax[1].xaxis.set_major_formatter(ScalarFormatter())
+        ax[1].xaxis.set_minor_locator(NullLocator())
+        ax[1].xaxis.set_minor_formatter(NullFormatter())
+    save(fig, "dr20_lsp.pdf")
+    nums.update(drbLspFlagged=str(int(lsp_flag.sum())),
+                drbLspAtEdge=str(int(np.sum(np.isfinite(period) & (period < 1.1 * LSP_EDGE_DAYS)))))
+    # dr21: the fit's quality, the best draw's −2 log L per G-band row
+    best = np.full(sid.size, np.nan)
+    for i in range(sid.size):
+        d = ss.star_draws(after, i)
+        if d["log_l"].size:
+            best[i] = np.nanmax(d["log_l"])
+    per_row = -2 * best / pil["n_g"]
+    beta = ecliptic_latitude(sid)
+    colour = np.asarray(st["bp_rp"], float)
+    fig, ax = plt.subplots(1, 3, figsize=(W, 2.8), sharey=True)
+    for a, x, lab in ((ax[0], np.asarray(st["G"], float), "G magnitude"),
+                      (ax[1], colour, r"$G_{BP}-G_{RP}$"), (ax[2], beta, r"Ecliptic latitude $|\beta|$ [deg]")):
+        a.scatter(x[~flagged], per_row[~flagged], s=10, color=C[0], label="Kept")
+        a.scatter(x[flagged], per_row[flagged], s=10, color=C[3], label="Flagged or failed")
+        fin = np.isfinite(x) & np.isfinite(per_row) & ~flagged
+        if fin.sum() >= 12:
+            e = np.nanquantile(x[fin], np.linspace(0, 1, 5))
+            band = binned_band(x[fin], per_row[fin], e, q=(25, 50, 75), min_n=3)
+            a.plot(0.5 * (e[1:] + e[:-1]), band[:, 1], "k-", lw=2)
+        a.set_xlabel(lab)
+    ax[0].set_ylabel(r"$-2\log L$ of the best draw" + "\nper G-band row")
+    ax[0].legend(loc="best", fontsize=9)
+    save(fig, "dr21_fit_quality.pdf")
+    nums.update(drbPerRowMedian=f"{np.nanmedian(per_row[~flagged]):.2f}")
+
+
+# ---- D2b and ordering ----------------------------------------------------------------------------------------------
+def convergence_figure(P, nums, save, maxiter: int):
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W, C = ps.WIDTH, ps.COLOURS
+    law = P["law"]
+    rows = []
+    for arm in ("fit", "fit-nosel", "fit-contam", *(f"fit-g{k}" for k in range(1, 7))):
+        f = law / arm / "fit.json"
+        if f.exists():
+            fc = json.loads(f.read_text()).get("fit_cells", {})
+            rows.append((arm, int(fc.get("iterations", 0)), bool(fc.get("converged"))))
+    if not rows:
+        return
+    fig, ax = plt.subplots(figsize=(0.7 * W, 0.3 * len(rows) + 1.2))
+    for i, (arm, it, conv) in enumerate(rows):
+        ax.barh(i, it, color=C[1] if conv else C[3])
+    ax.axvline(maxiter, color="k", ls="--", lw=1.4)
+    ax.text(maxiter, len(rows) - 0.4, " limit", va="top", fontsize=10)
+    words = {"fit": "Baseline", "fit-nosel": "No selection term", "fit-contam": "Contamination",
+             "fit-g1": "G bin 1 (brightest)"}
+    ax.set_yticks(range(len(rows)), [words.get(a, a.replace("fit-g", "G bin ")) for a, _, _ in rows])
+    ax.minorticks_off()
+    ax.invert_yaxis()
+    ax.set(xlabel="Optimiser iterations")
+    from matplotlib.patches import Patch
+    ax.legend(handles=[Patch(color=C[1], label="Converged"), Patch(color=C[3], label="Not converged")],
+              loc="lower right")
+    save(fig, "dr22_convergence.pdf")
+    nums.update(drbFitsConverged=str(sum(c for *_, c in rows)), drbFitsRun=str(len(rows)))
+
+
+def spend_figure(P, nums, save, dry):
+    """dr23: G bins × epoch cells. The list's stars in each (from the pre-cut), the stage's median A100-seconds a star,
+    so the expected A100-hours for the whole cell, its flagged share and its pull."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    W = ps.WIDTH
+    stage = _stage(P["stars"])
+    if stage is None:
+        return
+    st = stage["stars"]
+    sid = np.asarray(st["source_id"], np.int64)
+    flagged = np.isin(stage_status(st), ("flagged", "failed"))
+    g = np.asarray(st["G"], float)
+    pil = _pilot_cols(P, sid)
+    e = epoch_cell(pil["n_g"])
+    sec = np.asarray(st["seconds"], float)
+    edges = np.array([8.0, 10.5, 11.5, 12.25, 13.0])                       # fixed G bins: brightest first
+    kb = np.clip(np.digitize(g, edges[1:-1]), 0, 3)
+    n_list = np.full((4, 3), np.nan)
+    if P["precut"].exists():
+        with np.load(P["precut"]) as z:
+            lg, lo = np.asarray(z["phot_g_mean_mag"], float), transits(z["phot_g_n_obs"], dry)
+        inside = (lg >= T1_G[0]) & (lg <= T1_G[1])
+        lk, le = np.clip(np.digitize(lg[inside], edges[1:-1]), 0, 3), epoch_cell(lo[inside])
+        n_list = np.array([[np.sum((lk == i) & (le == j)) for j in range(3)] for i in range(4)], float)
+    med_sec = np.array([[np.nanmedian(sec[(kb == i) & (e == j)]) if np.any((kb == i) & (e == j)) else np.nan
+                         for j in range(3)] for i in range(4)])
+    pooled = np.nanmedian(sec)
+    hours = n_list * np.where(np.isfinite(med_sec), med_sec, pooled) / 3600
+    flag = np.array([[100 * np.mean(flagged[(kb == i) & (e == j)]) if np.any((kb == i) & (e == j)) else np.nan
+                      for j in range(3)] for i in range(4)])
+    rows = [f"{edges[i]:g}--{edges[i + 1]:g}" for i in range(4)]
+    cols = ["Sparse", "Typical", "Rich"]
+    fig, ax = plt.subplots(1, 3, figsize=(W, 3.0), sharey=True)
+    heat(ax[0], n_list / 1e3, rows, cols, fmt="{:.0f}", cmap="Blues")
+    heat(ax[1], hours, rows, cols, fmt="{:.0f}", cmap="Oranges")
+    counts = [[f"{int(np.sum(flagged[(kb == i) & (e == j)]))}/{int(np.sum((kb == i) & (e == j)))}"
+               for j in range(3)] for i in range(4)]
+    heat(ax[2], flag, rows, cols, cmap="Reds", vmin=0, vmax=60, texts=counts)
+    for a, title in zip(ax, (r"Stars in the list [$10^3$]", "A100-hours for all", "Flagged / in the stage"), strict=True):
+        a.set_title(title)
+        a.set_xlabel("Epoch cell")
+    ax[0].set_ylabel("G magnitude")
+    save(fig, "dr23_spend.pdf")
+    nums.update(drbSpendHours=f"{np.nansum(hours):,.0f}".replace(",", r"\,"),
+                drbSpendSeconds=f"{pooled:.0f}")
+
+
+def build_checks(P, nums, save, dry, maxiter):
+    """Every check figure (module docstring), inside study 85's style."""
+    list_figures(P, nums, save, dry)
+    thermometer_figure(P, nums, save)
+    metallicity_figure(P, nums, save)
+    pilot_figure(P, nums, save)
+    candidates_figure(P, nums, save)
+    stage_figures(P, nums, save)
+    convergence_figure(P, nums, save, maxiter)
+    spend_figure(P, nums, save, dry)
