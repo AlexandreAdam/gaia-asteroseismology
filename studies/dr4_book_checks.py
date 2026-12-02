@@ -264,6 +264,45 @@ def new_sources_figure(cols, nums, save):
                 drbNoDrThreePerThousand=f"{1000 * new.mean():.1f}")
 
 
+HR_ISOCHRONES = ((1.0, 0.0), (3.0, -0.25), (10.0, -0.75))     # (age in Gyr, [Fe/H]): young solar to old metal-poor
+
+
+def parameters_figure(P, nums, save):
+    """dr27: the list on an HR diagram from DR4's own parameters (FLAME's luminosity against GSP-Phot's T_eff; before
+    the thermometer's), a density on a logarithmic scale with grey dashed isochrones and T1's box; and the
+    metallicities of GSP-Phot and GSP-Spec (the thermometer's ladder takes GSP-Spec first)."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    if not P.get("parameters") or not P["parameters"].exists():
+        return
+    with np.load(P["parameters"]) as z:
+        cols = {k: np.asarray(z[k], float) for k in ("teff_gspphot", "lum_flame", "mh_gspphot", "mh_gspspec")
+                if k in z.files}
+    teff, lum = cols["teff_gspphot"], cols["lum_flame"]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        log_l = np.log10(lum)
+    ok = np.isfinite(teff) & np.isfinite(log_l)
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), gridspec_kw={"width_ratios": [1.6, 1]})
+    ps.hr_axes(ax[0], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    ps.hr_density(ax[0], teff[ok], log_l[ok], bins=(200, 200))
+    ps.hr_isochrones(ax[0], HR_ISOCHRONES)
+    (l0, l1), (t0, t1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
+    ax[0].add_patch(plt.Rectangle((t0, l0), t1 - t0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+    edges = np.arange(-2.5, 0.81, 0.05)
+    for key, word, colour in (("mh_gspphot", "GSP-Phot", ps.COLOURS[0]), ("mh_gspspec", "GSP-Spec", ps.COLOURS[1])):
+        v = cols.get(key)
+        if v is not None:
+            ax[1].hist(v[np.isfinite(v)], edges, histtype="step", lw=1.6, color=colour, label=word)
+    ax[1].set(xlabel=r"[M/H] [dex]", ylabel="Stars per 0.05 dex", yscale="log")
+    ax[1].legend(loc="upper left")
+    save(fig, "dr27_hr_dr4.pdf")
+    inside = ok & (log_l >= l0) & (log_l <= l1) & (teff >= t0) & (teff <= t1)
+    nums.update(drbHrStars=f"{int(ok.sum()):,}".replace(",", r"\,"),
+                drbHrInside=f"{int(inside.sum()):,}".replace(",", r"\,"),
+                drbFehPhotMedian=f"{np.nanmedian(cols.get('mh_gspphot', np.nan)):+.2f}",
+                drbFehSpecMedian=f"{np.nanmedian(cols.get('mh_gspspec', np.nan)):+.2f}")
+
+
 # ---- D1 ------------------------------------------------------------------------------------------------------------
 def thermometer_figure(P, nums, save):
     import matplotlib.pyplot as plt
@@ -689,6 +728,7 @@ def spend_figure(P, nums, save, dry):
 def build_checks(P, nums, save, dry, maxiter):
     """Every check figure (module docstring), inside study 85's style."""
     list_figures(P, nums, save, dry)
+    parameters_figure(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)
