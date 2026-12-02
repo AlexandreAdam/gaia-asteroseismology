@@ -51,6 +51,52 @@ COLOUR_EDGES = (0.85, 1.1, 1.3, 1.5, 1.8, 2.2, 2.8, 3.6, 10.0)
 MIN_PER_BIN = 50
 NEIGHBOUR_COLUMNS = ("source_id", "dr3_source_id", "angular_distance", "magnitude_difference", "probable_match")
 ORIGIN = {"none": 0, "list": 1, "dr3": 2, "bridged": 3}
+POSITION_MATCH_MAS = 1000.0   # the nearest DR3 neighbour within this, for stars ESA's rule left unmatched (2026-12-02:
+                              # 7 010 of 7 012, median 0.32 mas away, |ΔG| ~ 0.4 mag: the same stars, their mean G changed)
+DR3_MATCH = {"none": 0, "probable": 1, "position": 2}
+
+
+def read_bridge(path) -> dict:
+    """``bridge.npz`` back into ``fit_bridge``'s form (per band: offset, scatter, count)."""
+    with np.load(path, allow_pickle=False) as f:
+        return {b: {k: np.asarray(f[f"{b}_{k}"]) for k in ("offset", "scatter", "count")} for b in BANDS}
+
+
+def identity_columns(pre: dict, photometry: dict, bridge: dict, new: dict) -> dict:
+    """Per pre-cut star (in ``pre``'s order): ``dr3_source_id`` (ESA's probable match, else the nearest DR3 neighbour
+    within ``POSITION_MATCH_MAS``), ``dr3_match`` (``DR3_MATCH``), ``dr3_separation_mas`` (the position match's, NaN
+    otherwise) and ``g_change_dr3`` = |G_DR3 − G_DR4 − Δ_G| [mag] (Δ_G the bridge's offset at the star's G and colour;
+    for a position match |ΔG| of the neighbourhood table): the change of the mean G between the releases, beyond the
+    systems' offset (large-amplitude variability). NaN where there is no DR3 counterpart."""
+    sid = np.asarray(pre["source_id"], np.int64)
+    d3 = np.asarray(pre["dr3_source_id"], np.int64).copy()
+    match = np.where(d3 >= 0, DR3_MATCH["probable"], DR3_MATCH["none"])
+    sep = np.full(sid.size, np.nan)
+    change = np.full(sid.size, np.nan)
+    psid = np.asarray(photometry["source_id"], np.int64)
+    order = np.argsort(psid)
+    pos = np.clip(np.searchsorted(psid[order], sid), 0, max(psid.size - 1, 0))
+    hit = psid[order][pos] == sid if psid.size else np.zeros(sid.size, bool)
+    j = order[pos]
+    origin = np.where(hit, np.asarray(photometry["origin"])[j], ORIGIN["none"])
+    measured = hit & np.isin(origin, (ORIGIN["list"], ORIGIN["dr3"]))
+    if measured.any():
+        bridged, _ = apply_bridge({k: np.asarray(pre[k], float)[measured] for k in (*BANDS, "bp_rp")}, bridge)
+        g3 = np.asarray(photometry["phot_g_mean_mag"], float)[j[measured]]
+        change[measured] = np.abs(g3 - bridged["phot_g_mean_mag"])
+    nsid = np.asarray(new.get("source_id", np.zeros(0)), np.int64)
+    if nsid.size:
+        no = np.argsort(nsid)
+        npos = np.clip(np.searchsorted(nsid[no], sid), 0, nsid.size - 1)
+        nh = (nsid[no][npos] == sid) & (d3 < 0)
+        k = no[npos]
+        near = np.asarray(new["nearest_separation"], float)[k]
+        ok = nh & (np.asarray(new["neighbours"])[k] > 0) & (near <= POSITION_MATCH_MAS)
+        d3[ok] = np.asarray(new["nearest_dr3_id"], np.int64)[k[ok]]
+        match[ok] = DR3_MATCH["position"]
+        sep[ok] = near[ok]
+        change[ok] = np.abs(np.asarray(new["nearest_magnitude_difference"], float)[k[ok]])
+    return {"dr3_source_id": d3, "dr3_match": match, "dr3_separation_mas": sep, "g_change_dr3": change}
 
 
 def _path(ctx, p: str) -> Path:

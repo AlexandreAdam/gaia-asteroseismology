@@ -49,7 +49,8 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 
 | quantity | value | source |
 |---|---|---|
-| December list (DR3) | 3.9 × 10⁶ candidates; ~10⁶ after DR4's pre-cut (estimate) | study 50, A34; study 82 |
+| December list (DR3) | 3.9 × 10⁶ candidates; 2.71 × 10⁶ of them in T1's G range (8–13) | study 50, A34 |
+| **DR4's pre-cut (measured 2026-12-02)** | **2 784 066** stars (query cuts 4 833 007); 206 601 quiet; 2.58 × 10⁸ transits (93 a star); median 70 G transits by `phot_g_n_obs`/9 | study 102 |
 | T1 after all cuts | ~1.6 × 10⁵ stars (DR3's count) | study 37 |
 | NPE-IS, 16 384 draws | 7–12 A100-s a star; a one-star task 4.8 min (setup and compilation) | study 87, A54 |
 | the grid | ~5 A100-min a star | study 83's sizing |
@@ -58,7 +59,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | T1 on NPE-IS at 12 s a star | ~530 A100-h, ~1.4 days at 16 GPUs | arithmetic |
 | GPU budget at the cap | ~380 A100-h a day | 16 GPUs × 24 h |
 | the population fit | 398 stars with the contamination term: 7.8 laptop-hours (not yet vectorized) | A63 |
-| raw epochs on ceph | ~45 MB a batch of 1000 stars; ~45 GB for 10⁶ stars, ~14 GB quiet | study 83 |
+| raw epochs on ceph | ~45 MB a batch of 1000 stars: ~125 GB for DR4's 2.78 × 10⁶ pre-cut stars, ~9 GB quiet | study 83, 102 |
 
 ## 3. Before the release (T−2, T−1)
 
@@ -75,6 +76,39 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | P9 | The Gaia DR4 mirror on rusty: its path, the tables' directories and one file's first lines sent to Claude (D0 step 1) | Alexandre | study 102's check planned |
 
 ## 4. The release: steps, commands, go/no-go
+
+### Where we are (2026-12-02, 13:30 UTC)
+
+| step | run | state |
+|---|---|---|
+| D0 check | `dr4-mirror-check-v0` | **passed** (7591063) after three fixes: DR4's own layout, polars for zstd, the locked tables left out |
+| D0 extraction | `dr4-mirror-v0` | **done**: 256 tasks of ~4 min, merge 1 min. Go D0 (below), with the pre-cut at 2.78 × 10⁶ |
+| D0 figures | `dr4-mirror-slim-v0` | done; dr11–dr13, dr25 (the colour–magnitude diagram), dr26 (the new sources' sky) drawn locally |
+| new sources | `dr4-new-sources-v0` (study 105) | **done**: every pre-cut star has DR3-system G, BP, RP (2 645 470 from the list, 131 584 read from DR3, 7 012 bridged; DR3 − DR4 offsets −22, −10, −5 mmag in G, BP, RP, scatter 2–5 mmag). Of the 7 012 without ESA's probable match, 7 010 have a DR3 source within 2″ (median 0.32 mas: the same stars, their mean G changed by ~0.4 mag, large-amplitude variables); 2 are new |
+| early campaign | `dr4-early-v0` (study 83, `DR4_CAMPAIGN_STEP=early`) | running: the dust prior and the 2MASS match, ahead of the campaign |
+| locked tables | `Astrophysical_parameters/Ap*`, `Auxiliary/CommandedScanLaw` | the permissions being fixed by the mirror's owner |
+| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1` |
+
+**Next, in order, once the tables are readable:**
+1. Check: `ls -ld /mnt/home/gaia/ceph/dr4/Astrophysical_parameters/ApXp/data /mnt/home/gaia/ceph/dr4/Auxiliary/CommandedScanLaw/data`.
+2. **The late step** (study 102, ~30 min): the astrophysical parameters of the pre-cut stars, the scan law, and in
+   `ap-merge` the DR3 identity completed by position (`dr3_match` 2, within 1″) and each star's change of mean G between
+   the releases (`g_change_dr3`, the bridge's offset removed):
+   ```bash
+   GAIA_DR4_MIRROR=/mnt/home/gaia/ceph/dr4 GAIA_DR4_MIRROR_STEP=late gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
+   gaia-seismo-jobs submit dr4-mirror-late-v0 --context --resources
+   ```
+   Go: `ap/ap_summary_*.json`'s `missing_columns` empty (else DR4 renamed an Ap column: map it in `DR4_ALIASES`),
+   `ap-merge/summary.json`'s counts per column, the scan law's sample count (~2.9 × 10⁵).
+3. **The campaign** (D1, D2): needs the late step's `ap-merge/precut.npz` and `scan-law/scan_law.npz`, the early run's
+   dust and match, study 105's photometry. Sized for 2.78 × 10⁶ stars (2026-12-02): 12 jobs, 393 tasks; clean 8 GB
+   and 1 h a task, the thermometer 100 tasks. Decisions before planning it: the blend prior (proposed "fixed"), the
+   pilot's cut to T1's box, rung 1 above S/N 1, the quiet stars (206 601 kept, or the extract rerun at
+   `QUIET_SHARE` 0.09 for ~3 × 10⁵).
+4. **Release the held GPU tasks** after the campaign's `merge1`; then **the law** (D2b) and the result book.
+
+**Fetching** is by `rsync` until autoslurm's fetch exists (G1): `rsync -a rusty:/mnt/home/aadam/ceph/gaia-seismo/<run>/<stage>
+data/runs/<run>/`. Small summaries can also be read from a task's log (`asl inspect <run> --job <stage> --log`).
 
 Paths: on a login node `export GAIA_SEISMO_ROOT=~/ceph/gaia-seismo`; on the laptop every command starts with
 `cd /Users/aadam/Projects/gaia-asteroseismology &&`; fetched results go to `data/runs/<run>/<stage>/`. From home the
@@ -125,6 +159,11 @@ gaia-seismo-jobs submit dr4-mirror-v0 --context --resources
    to 6 % of the candidates by `random_index`; each star's DR3 counterpart (`dr3_neighbourhood`'s probable match) kept
    for the thermometer's DR3 photometry.
 
+**D0 went (2026-12-02):** the check's problems empty; the pre-cut 2 784 066 (the "~10⁶" below was a pre-release
+estimate: DR3's list holds 2.71 × 10⁶ in the same G range, so DR4's count is the same cut, +2.8 %); 206 601 quiet
+(the share kept; rerun at `QUIET_SHARE` 0.09 if the instrument fit is too noisy); `precut_no_dr3` 7 012 (0.25 %);
+`no_epochs_list` 0; every extract summary present.
+
 **Go/no-go D0:** the check's problems empty; `merge/summary.json` read: the pre-cut count near 10⁶, the quiet stars near
 3 × 10⁵ (else rerun the extract with another `QUIET_SHARE`), `precut_no_dr3` (stars without a DR3 match, which the
 thermometer cannot serve with DR3's photometry) a few per cent at most, `no_epochs_list` small; every extract summary
@@ -139,8 +178,10 @@ asl software update --machine rusty --project gaia-asteroseismology
 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty
 gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
 ```
-13 jobs, ~304 tasks at 10⁶ stars; the CPU stages under two hours once running (clean, quiet, instrument, dust,
-metallicity, infrared, thermometer). **Go/no-go D1:** the instrument's jitter j(G) and outlier rate against the
+12 jobs, 393 tasks at DR4's 2.78 × 10⁶ stars (the dust prior and the 2MASS match moved to `dr4-early-v0`, run ahead);
+the CPU stages under two hours once running (clean, quiet, instrument, metallicity, thermometer). It reads the late
+step's `ap-merge/precut.npz` and scan law, the early run's dust and match, and study 105's photometry: plan it only once
+all three are on ceph. **Go/no-go D1:** the instrument's jitter j(G) and outlier rate against the
 simulator's (register F1–F3; study 63's range 10⁻⁴–3 × 10⁻³); the number of G epochs per star against study 79's
 prediction; the metallicity validation's offsets and pulls (T1.17); the thermometer's failures counted. A jitter far
 above the head's training σ is §5's case I2.

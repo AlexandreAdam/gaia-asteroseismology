@@ -467,9 +467,12 @@ def mirror_ap(ctx, gaia_source: str = "", astrophysical_parameters: str = "", fr
 
 
 @task("mirror-ap-merge")
-def mirror_ap_merge(ctx, from_stage: str = "", from_count: int = 0, precut: str = ""):
+def mirror_ap_merge(ctx, from_stage: str = "", from_count: int = 0, precut: str = "", new_sources: str = ""):
     """The extract's ``precut`` file with the astrophysical parameters of ``from_stage``'s N tasks filled in: this
-    stage's ``precut.npz`` (what the campaign reads) and ``summary.json`` (stars with each column)."""
+    stage's ``precut.npz`` (what the campaign reads) and ``summary.json`` (stars with each column). With
+    ``new_sources`` (study 105's bridge folder: ``photometry.npz``, ``bridge.npz``, ``new_sources.npz``), the DR3
+    identity completed by position and each star's change of mean G between the releases
+    (``new_sources.identity_columns``: ``dr3_source_id``, ``dr3_match``, ``dr3_separation_mas``, ``g_change_dr3``)."""
     if not from_stage or from_count < 1 or not precut:
         raise ValueError("mirror-ap-merge needs --from-stage, --from-count and --precut")
     stage = Path(ctx.output_root) / from_stage
@@ -483,11 +486,24 @@ def mirror_ap_merge(ctx, from_stage: str = "", from_count: int = 0, precut: str 
     with np.load(_path(ctx, precut), allow_pickle=False) as f:
         table = {k: f[k] for k in f.files}
     _join(table, ap, AP_COLUMNS)
+    identity = {}
+    if new_sources:
+        from .new_sources import DR3_MATCH, identity_columns, read_bridge
+        folder = _path(ctx, new_sources)
+        with np.load(folder / "photometry.npz", allow_pickle=False) as f:
+            photometry = {k: f[k] for k in ("source_id", "phot_g_mean_mag", "origin")}
+        with np.load(folder / "new_sources.npz", allow_pickle=False) as f:
+            new = {k: f[k] for k in f.files}
+        table.update(identity_columns(table, photometry, read_bridge(folder / "bridge.npz"), new))
+        change = np.asarray(table["g_change_dr3"], float)
+        identity = {"dr3_match": {k: int(np.sum(table["dr3_match"] == v)) for k, v in DR3_MATCH.items()},
+                    "g_change_over_0.3": int(np.sum(change > 0.3)), "g_change_median": float(np.nanmedian(change))}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     _save(ctx.output_dir / "precut.npz", table)
     n = int(table["source_id"].size)
-    summary = {"stars": n, **{c: int(np.sum(np.isfinite(np.asarray(table[c], float))))
-                              for c in AP_COLUMNS if c != "source_id" and np.asarray(table[c]).dtype.kind in "fiu"}}
+    summary = {"stars": n, **identity,
+               **{c: int(np.sum(np.isfinite(np.asarray(table[c], float))))
+                  for c in AP_COLUMNS if c != "source_id" and np.asarray(table[c]).dtype.kind in "fiu"}}
     (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary), flush=True)
     return {"stars": n}

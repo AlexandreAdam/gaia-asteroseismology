@@ -76,7 +76,8 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 NAME = "dr4-mirror-v0"
 CHECK_NAME = "dr4-mirror-check-v0"
 SLIM_NAME = "dr4-mirror-slim-v0"   # the pre-cut's columns for the figures (GAIA_DR4_MIRROR_STEP=slim), to fetch
-LATE_NAME = "dr4-mirror-late-v0"   # the tables locked on 2026-12-02 (astrophysical parameters, scan law), read later
+LATE_NAME = "dr4-mirror-late-v0"
+NEW_SOURCES = "dr4-new-sources-v0/bridge"   # study 105's: the DR3 identity by position and the change of mean G   # the tables locked on 2026-12-02 (astrophysical parameters, scan law), read later
 EXTRACT_TASKS = 256
 ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's
 QUIET_SHARE = 0.06            # of the quiet candidates (tasks.dr4_mirror.QUIET_SHARE): ~3 × 10⁵ at DR3's count
@@ -168,7 +169,8 @@ def late(paths: dict, tasks: int, res) -> Run:
                                              "astrophysical_parameters": paths["astrophysical_parameters"],
                                              "from_stage": f"{NAME}/extract"}, count=tasks, resources=res("ap")),
                    Stage("ap-merge", "mirror-ap-merge", {"from_stage": "ap", "from_count": tasks,
-                                                         "precut": f"{NAME}/merge/precut.npz"},
+                                                         "precut": f"{NAME}/merge/precut.npz",
+                                                         "new_sources": NEW_SOURCES},
                          resources=res("ap-merge"), depends_on=("ap",))]
     if paths["scan_law"]:
         stages.append(Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")))

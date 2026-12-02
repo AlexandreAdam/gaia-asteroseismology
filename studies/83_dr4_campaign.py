@@ -100,7 +100,7 @@ PER_TASK = INPUTS[SOURCE]["per_task"]          # batches an epochs-to-clean task
 PILOT_EPOCH_STRATA = "0,55,95,1e9"          # G epochs: sparse, typical, rich (A62, WP12)
 PILOT_CELL_COUNTS = ",".join(["125"] * 10 + ["150"] * 5)   # (epochs, S/N) cells, epoch-major: 2000, rich oversampled
 PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
-THERMO_TASKS = 50             # 0.1 s a star: 2 × 10⁴ stars, ~35 min a task at 10⁶ stars
+THERMO_TASKS = 100            # 0.1 s a star: ~2.8 × 10⁴ stars, ~45 min a task at DR4's 2.78 × 10⁶ (2026-12-02)
 LIST_FILE = "december-list-refine-v0/summary/list.npz"   # DR3's mean magnitudes (the thermometer's, decided 2026-11-28)
 BC_GRID = "data/bc_marcs"     # MARCS's bolometric corrections on ceph (24 MB, copied there: not in git)
 # the stages that need neither the astrophysical parameters nor the scan law (locked on the mirror on 2026-12-02), run
@@ -119,7 +119,8 @@ def genx(mem: str, time: str) -> dict:
     return {"partition": "genx", "cpus_per_task": 1, "mem": mem, "time": time, "environment": CPU_ENV}
 
 
-RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
+# clean: the mirror's batches hold ~11 000 stars and ~10⁶ transits each (2026-12-02)
+RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
        "instrument": genx("32G", "04:00:00"), "dust": genx("32G", "01:00:00"), "dust-summary": genx("8G", "00:20:00"),
        "metallicity": genx("16G", "00:30:00"), "pilot": genx("16G", "02:00:00"),
        "infrared": genx("64G", "04:00:00"), "thermometer": genx("8G", "02:00:00"),     # infrared: one task, 2.8e6 stars

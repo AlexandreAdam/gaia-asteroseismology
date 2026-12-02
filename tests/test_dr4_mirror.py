@@ -470,6 +470,16 @@ def test_new_sources_get_dr3_system_photometry(mirror, monkeypatch, tmp_path):
     assert new["nearest_dr3_id"][k[int(giants[1])]] == 999
     summary = json.loads((tmp_path / "run" / "bridge" / "summary.json").read_text())
     assert summary["new_sources"] == {"stars": 2, "split": 1, "new": 1}
+    # the DR3 identity by position and the change of mean G (the late step's ap-merge)
+    ident = ns.identity_columns(pre, ph, ns.read_bridge(tmp_path / "run" / "bridge" / "bridge.npz"), new)
+    j = {int(s): i for i, s in enumerate(pre["source_id"])}
+    split, fresh = j[int(giants[1])], j[int(giants[0])]
+    assert ident["dr3_source_id"][split] == 999 and ident["dr3_match"][split] == ns.DR3_MATCH["position"]
+    assert ident["dr3_separation_mas"][split] == pytest.approx(0.8) and ident["g_change_dr3"][split] == pytest.approx(1.5)
+    assert ident["dr3_source_id"][fresh] == -1 and ident["dr3_match"][fresh] == 0 and np.isnan(ident["g_change_dr3"][fresh])
+    probable = ident["dr3_match"] == ns.DR3_MATCH["probable"]
+    assert probable.sum() == n - 2 and np.all(ident["g_change_dr3"][probable] < 1e-6)     # DR3 = DR4 + the offset
+    np.testing.assert_array_equal(ident["dr3_source_id"][probable], pre["dr3_source_id"][probable])
     spec = importlib.util.spec_from_file_location("s105", Path(__file__).parents[1] / "studies" / "105_new_sources.py")
     s105 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(s105)
