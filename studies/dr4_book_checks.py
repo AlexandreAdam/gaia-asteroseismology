@@ -170,8 +170,8 @@ def list_figures(P, nums, save, dry):
     if not P["precut"].exists():
         return
     with np.load(P["precut"]) as z:
-        cols = {k: np.asarray(z[k]) for k in ("source_id", "phot_g_n_obs", "ecl_lat", "phot_g_mean_mag", "bp_rp")
-                if k in z.files}
+        cols = {k: np.asarray(z[k]) for k in ("source_id", "phot_g_n_obs", "ecl_lat", "phot_g_mean_mag", "bp_rp",
+                                              "parallax", "parallax_error", "dr3_source_id") if k in z.files}
     sid = cols["source_id"].astype(np.int64)
     g = cols["phot_g_mean_mag"].astype(float)
     if dry:                                                   # DR3's December query: T1's G range stands for the cut
@@ -183,11 +183,10 @@ def list_figures(P, nums, save, dry):
     level_n, level_m = 6, 5
     counts = np.bincount((sid // 2**35) >> (2 * (12 - level_n)), minlength=12 * 4**level_n).astype(float)
     area = 41253.0 / counts.size                                                    # deg² a pixel
-    fig = plt.figure(figsize=(W, 3.6))
-    ps.sky_map(fig, 121, np.where(counts > 0, counts / area, np.nan), r"Candidates per deg$^2$", cmap="cividis",
+    fig = plt.figure(figsize=(W, 2 * 0.62 * W))                 # one map a row, each the page's width
+    ps.sky_map(fig, 211, np.where(counts > 0, counts / area, np.nan), r"Candidates per deg$^2$", cmap="cividis",
                log=True)
-    ps.sky_map(fig, 122, ps.pixel_means(sid, n_obs, level_m), "Mean number of G-band transits", cmap="viridis",
-               latitude_label=False)
+    ps.sky_map(fig, 212, ps.pixel_means(sid, n_obs, level_m), "Mean number of G-band transits", cmap="viridis")
     save(fig, "dr12_sky_candidates.pdf")
     # dr13: G observations against ecliptic latitude
     beta = np.abs(cols["ecl_lat"].astype(float)) if "ecl_lat" in cols else ecliptic_latitude(sid)
@@ -205,10 +204,64 @@ def list_figures(P, nums, save, dry):
     ax[1].hist(n_obs[np.isfinite(n_obs)], np.arange(0, np.nanpercentile(n_obs, 99.5) + 5, 5), color=C[0])
     ax[1].set(xlabel="G-band transits", ylabel="Number of stars")
     save(fig, "dr13_epochs_latitude.pdf")
+    if "parallax" in cols:
+        colour_magnitude_figure(cols, nums, save)
+    if "dr3_source_id" in cols and not dry:
+        new_sources_figure(cols, nums, save)
     cell = epoch_cell(n_obs)
     nums.update(drbListCandidates=f"{sid.size:,}".replace(",", r"\,"), drbObsMedian=f"{np.nanmedian(n_obs):.0f}",
                 drbObsFive=f"{np.nanpercentile(n_obs, 5):.0f}", drbObsNinetyFive=f"{np.nanpercentile(n_obs, 95):.0f}",
                 drbSparsePercent=f"{100 * np.mean(cell == 0):.0f}", drbRichPercent=f"{100 * np.mean(cell == 2):.0f}")
+
+
+def colour_magnitude_figure(cols, nums, save):
+    """dr25: the list's colour–magnitude diagram (M_G from the parallax, no extinction removed) where ϖ/σ_ϖ > 5, and the
+    G distribution of all the stars and of those with no DR3 probable match (×100)."""
+    import matplotlib.colors as mcolors
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    g, c = cols["phot_g_mean_mag"].astype(float), cols["bp_rp"].astype(float)
+    plx, err = cols["parallax"].astype(float), cols["parallax_error"].astype(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        good = (plx / err > 5) & np.isfinite(c)
+        mg = g + 5 * np.log10(np.where(plx > 0, plx, np.nan)) - 10
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.6), gridspec_kw={"width_ratios": [1.15, 1]})
+    h = ax[0].hist2d(c[good], mg[good], bins=(220, 220), range=((0.8, 4.5), (-6, 4)), cmap="magma_r",
+                     norm=mcolors.LogNorm(), rasterized=True)
+    fig.colorbar(h[3], ax=ax[0], label="Stars per pixel")
+    ax[0].invert_yaxis()
+    ax[0].set(xlabel=r"$G_{\rm BP}-G_{\rm RP}$ [mag]", ylabel=r"$M_G$ [mag], no extinction removed")
+    edges = np.arange(8, 13.05, 0.1)
+    ax[1].hist(g, edges, color=ps.COLOURS[0], histtype="step", lw=1.6, label="All")
+    if "dr3_source_id" in cols:
+        new = cols["dr3_source_id"].astype(np.int64) < 0
+        ax[1].hist(g[new], edges, color=ps.COLOURS[1], histtype="step", lw=1.6, weights=np.full(new.sum(), 100.0),
+                   label=r"No DR3 match $\times 100$")
+    ax[1].set(xlabel=r"$G$ [mag]", ylabel="Stars per 0.1 mag", yscale="log")
+    ax[1].legend(loc="upper left")
+    save(fig, "dr25_cmd.pdf")
+    nums.update(drbCmdStars=f"{int(good.sum()):,}".replace(",", r"\,"))
+
+
+def new_sources_figure(cols, nums, save):
+    """dr26: the stars with no DR3 probable match on the sky (level-4 pixels): their number, and per thousand of the
+    pixel's stars."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    sid = cols["source_id"].astype(np.int64)
+    new = cols["dr3_source_id"].astype(np.int64) < 0
+    level = 4
+    pix = (sid // 2**35) >> (2 * (12 - level))
+    n_all = np.bincount(pix, minlength=12 * 4**level)
+    n_new = np.bincount(pix[new], minlength=12 * 4**level)
+    fig = plt.figure(figsize=(ps.WIDTH, 3.6))
+    ps.sky_map(fig, 121, np.where(n_new > 0, n_new, np.nan), "Stars with no DR3 match a pixel", cmap="cividis",
+               log=True)
+    ps.sky_map(fig, 122, np.where(n_all > 0, 1000 * n_new / np.maximum(n_all, 1), np.nan),
+               r"Per thousand of the pixel's stars", cmap="cividis", latitude_label=False)
+    save(fig, "dr26_sky_new_sources.pdf")
+    nums.update(drbNoDrThree=f"{int(new.sum()):,}".replace(",", r"\,"),
+                drbNoDrThreePerThousand=f"{1000 * new.mean():.1f}")
 
 
 # ---- D1 ------------------------------------------------------------------------------------------------------------

@@ -54,6 +54,7 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     "quiet": ("dr4-campaign-v0/quiet/epochs.npz", "rehearsal-v1-pilot-r2/quiet/epochs.npz"),
     "metallicity": ("dr4-campaign-v0/metallicity/summary.json", "metallicity-validation-v0/summary/summary.json"),
 }
+DRY_FIGURES = "dr4_dry"        # the dry run's figures, under figures/: the book shows only figures/ (DR4's)
 LAW_MAXITER = 10_000           # study 84's FIT["maxiter"]
 JITTER_REFERENCES = (          # dr02's references, per transit (A46, A49)
     (2.0e-3, "Simulator floor at $G=12$", ":"),
@@ -125,8 +126,11 @@ def build(dry: bool = False, write: bool = True) -> dict:
     nums = {"drbSource": "a dry run on the rehearsal's pilot r2 (simulated DR4 files)" if dry else "Gaia DR4"}
     WIDTH, COLOURS = ps.WIDTH, ps.COLOURS
 
+    if dry and write:                              # the dry run's figures apart (figures/dr4_dry/), never taken for DR4's
+        (support.FIGURES / DRY_FIGURES).mkdir(parents=True, exist_ok=True)
+
     def save(fig, name):
-        ps.save(fig, name, write)
+        ps.save(fig, f"{DRY_FIGURES}/{name}" if dry else name, write)
 
     with ps.style():
         # dr01: the sample

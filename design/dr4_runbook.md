@@ -77,7 +77,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 
 ## 4. The release: steps, commands, go/no-go
 
-### Where we are (2026-12-02, 13:30 UTC)
+### Where we are (2026-12-02, 13:40 UTC)
 
 | step | run | state |
 |---|---|---|
@@ -85,13 +85,14 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | D0 extraction | `dr4-mirror-v0` | **done**: 256 tasks of ~4 min, merge 1 min. Go D0 (below), with the pre-cut at 2.78 × 10⁶ |
 | D0 figures | `dr4-mirror-slim-v0` | done; dr11–dr13, dr25 (the colour–magnitude diagram), dr26 (the new sources' sky) drawn locally |
 | new sources | `dr4-new-sources-v0` (study 105) | **done**: every pre-cut star has DR3-system G, BP, RP (2 645 470 from the list, 131 584 read from DR3, 7 012 bridged; DR3 − DR4 offsets −22, −10, −5 mmag in G, BP, RP, scatter 2–5 mmag). Of the 7 012 without ESA's probable match, 7 010 have a DR3 source within 2″ (median 0.32 mas: the same stars, their mean G changed by ~0.4 mag, large-amplitude variables); 2 are new |
-| early campaign | `dr4-early-v0` (study 83, `DR4_CAMPAIGN_STEP=early`) | running: the dust prior and the 2MASS match, ahead of the campaign |
-| locked tables | `Astrophysical_parameters/Ap*`, `Auxiliary/CommandedScanLaw` | the permissions being fixed by the mirror's owner |
+| early campaign | `dr4-early-v0` (study 83, `DR4_CAMPAIGN_STEP=early`) | **done**: the dust prior (16 tasks) and the 2MASS match (one task, 63 s for 2.78 × 10⁶ stars; its match rate read from the thermometer's "no K_s" count) |
+| locked tables | `Astrophysical_parameters/Ap*`, `Auxiliary/CommandedScanLaw` | **readable** (the owner fixed the permissions, 13:30 UTC) |
+| late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`, 32e22bb) | **submitted** 13:35 UTC: `ap` 256 tasks, `ap-merge`, `scan-law` |
 | older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1` |
 
-**Next, in order, once the tables are readable:**
-1. Check: `ls -ld /mnt/home/gaia/ceph/dr4/Astrophysical_parameters/ApXp/data /mnt/home/gaia/ceph/dr4/Auxiliary/CommandedScanLaw/data`.
-2. **The late step** (study 102, ~30 min): the astrophysical parameters of the pre-cut stars, the scan law, and in
+**Next, in order** (steps 1–2 done or running):
+1. ~~Check the tables are readable~~ (done).
+2. **The late step** (submitted) (study 102, ~30 min): the astrophysical parameters of the pre-cut stars, the scan law, and in
    `ap-merge` the DR3 identity completed by position (`dr3_match` 2, within 1″) and each star's change of mean G between
    the releases (`g_change_dr3`, the bridge's offset removed):
    ```bash
