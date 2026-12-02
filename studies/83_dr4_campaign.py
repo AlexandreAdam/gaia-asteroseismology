@@ -76,8 +76,10 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 NAME = "dr4-campaign-v0"
 SOURCE = "mirror"             # where DR4 comes from: rusty's Gaia mirror (study 102, decided 2026-12-01), or "archive"
 INPUTS = {                    # each source's files under the project folder
-    "mirror": {"precut": "dr4-mirror-v0/merge/precut.npz", "quiet": "dr4-mirror-v0/merge/quiet_sources.npz",
-               "scan_law": "dr4-mirror-v0/scan-law/scan_law.npz", "epochs": "dr4-mirror-v0/extract",
+    # the pre-cut stars with their astrophysical parameters and the scan law from study 102's late step (the tables
+    # locked on the mirror on 2026-12-02, read after the extraction)
+    "mirror": {"precut": "dr4-mirror-late-v0/ap-merge/precut.npz", "quiet": "dr4-mirror-v0/merge/quiet_sources.npz",
+               "scan_law": "dr4-mirror-late-v0/scan-law/scan_law.npz", "epochs": "dr4-mirror-v0/extract",
                "batches": 256, "per_task": 6},     # study 102's EXTRACT_TASKS batches of ~4000 stars, ~40 s each
     "archive": {"precut": "dr4-list-v0/list/precut.npz", "quiet": "data/dr4_tables/quiet_sources.npz",
                 "scan_law": "data/dr4_tables/scan_law.npz", "epochs": "data/dr4_epochs",

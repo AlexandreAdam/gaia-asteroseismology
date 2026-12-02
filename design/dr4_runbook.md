@@ -93,7 +93,11 @@ files in `<Table>/data/region=<cell>/sector_<k>/`, the same 1 788 cells in every
 `Cross_match/Dr3Neighbourhood`. **Not readable** (folders `drwxr-xr--`, group `gaia`): `GaiaSource`, the
 `Astrophysical_parameters/Ap*` tables, `Auxiliary/CommandedScanLaw`; asked of the mirror's owner. Until then the
 extraction runs with `GAIA_DR4_MIRROR_WITHOUT=astrophysical_parameters,scan_law` (the parameters' columns NaN, no
-scan-law stage); both are added once readable, before the thermometer and `epochs-to-clean`. A table survey script:
+scan-law stage); both are added once readable, before the thermometer and `epochs-to-clean`.
+rusty's pyarrow has no zstd (the mirror's codec): the reader uses polars (`gaia_mirror.parquet_reader`; polars and
+polars-runtime-32 installed in the jobs' environment, 2026-12-02). **The check passed (7591063, 14 s)**; DR4's
+`astrometric_params` codes differ from DR3's `astrometric_params_solved` (first cell: 0, 3, 95; no 31): never feed it
+to DR3's per-star zero point (`zero_points_dr3`); the pre-cut uses the stated constant (register C2). A table survey script:
 `data/dr4_mirror/mirror_survey.py` (read-only, footers only).
 
 1. **Alexandre sends Claude** the mirror's root path; an `ls` of its top level and of the directories of `gaia_source`,

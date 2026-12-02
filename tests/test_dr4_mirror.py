@@ -360,7 +360,26 @@ def test_without_the_locked_tables(mirror, monkeypatch, tmp_path):
     get_task("mirror-merge").function(_ctx(tmp_path, "merge"), from_stage="extract", from_count=2)
     precut = dict(np.load(tmp_path / "run" / "merge" / "precut.npz"))
     assert precut["source_id"].size == mirror["n_giant_list"] and np.all(np.isnan(precut["lum_flame"]))
+    # the late step once the tables are readable: the parameters filled for the same stars, the scan law kept
+    ap_paths = {"gaia_source": paths["gaia_source"], "astrophysical_parameters": str(tmp_path / "dr4" / "ApXp")}
+    for i in range(2):
+        got = get_task("mirror-ap").function(_ctx(tmp_path, "ap", i, 2), **ap_paths, from_stage="run/extract")
+        assert got["missing_columns"] == [] and got["with_ap"] == got["stars"]
+    get_task("mirror-ap-merge").function(_ctx(tmp_path, "ap-merge"), from_stage="ap", from_count=2,
+                                         precut="run/merge/precut.npz")
+    full = dict(np.load(tmp_path / "run" / "ap-merge" / "precut.npz"))
+    np.testing.assert_array_equal(full["source_id"], precut["source_id"])
+    assert np.all(full["lum_flame"] == 500.0) and np.all(full["teff_gspphot"] == 4300.0)
+    np.testing.assert_array_equal(full["dr3_source_id"], precut["dr3_source_id"])
+    law = get_task("mirror-scan-law").function(_ctx(tmp_path, "scan-law"), scan_law=str(mirror["root"] / "scan_law"))
+    assert law["samples"] > 1000
     s = _study()
+    late = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "late"})
+    assert late.name == s.LATE_NAME and [st.name for st in late.stages] == ["ap", "ap-merge", "scan-law"]
+    assert late.stages[0].count == s.EXTRACT_TASKS and late.stages[0].config["from_stage"] == "dr4-mirror-v0/extract"
+    validate_run(late)
+    assert [st.name for st in s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "late",
+                                         "GAIA_DR4_MIRROR_WITHOUT": "astrophysical_parameters"}).stages] == ["scan-law"]
     r = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_WITHOUT": "astrophysical_parameters,scan_law"})
     assert [st.name for st in r.stages] == ["extract", "merge"] and r.stages[0].config["astrophysical_parameters"] == ""
     validate_run(r)

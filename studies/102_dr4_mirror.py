@@ -52,6 +52,16 @@ Usage (Alexandre, on rusty; ``GAIA_SEISMO_ROOT`` the project folder on ceph):
     gaia-seismo-jobs submit dr4-mirror-check-v0 --context --resources
     gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty                 # after the check is read
     gaia-seismo-jobs submit dr4-mirror-v0 --context --resources
+
+**The tables locked on 2026-12-02** (the astrophysical parameters and the commanded scan law, unreadable to us on the
+mirror): the extraction runs with ``GAIA_DR4_MIRROR_WITHOUT=astrophysical_parameters,scan_law`` (their columns NaN, no
+scan-law stage); once readable, the late step (``GAIA_DR4_MIRROR_STEP=late``, run ``dr4-mirror-late-v0``, ``late``):
+``ap`` (256 genx tasks, 8 GB, 2 hours: extract task i's pre-cut stars, the same cells of ApXp, ApRvs and ApChem),
+``ap-merge`` (32 GB, 1 hour: ``ap-merge/precut.npz``, the pre-cut file with them filled, which study 83 reads) and
+``scan-law``; a table still locked is left out again with ``GAIA_DR4_MIRROR_WITHOUT``.
+
+    GAIA_DR4_MIRROR_STEP=late gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
+    gaia-seismo-jobs submit dr4-mirror-late-v0 --context --resources
 """
 from __future__ import annotations
 
@@ -65,6 +75,7 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 
 NAME = "dr4-mirror-v0"
 CHECK_NAME = "dr4-mirror-check-v0"
+LATE_NAME = "dr4-mirror-late-v0"   # the tables locked on 2026-12-02 (astrophysical parameters, scan law), read later
 EXTRACT_TASKS = 256
 ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's
 QUIET_SHARE = 0.06            # of the quiet candidates (tasks.dr4_mirror.QUIET_SHARE): ~3 × 10⁵ at DR3's count
@@ -72,7 +83,8 @@ LIST_FILE = "december-list-refine-v0/summary/list.npz"   # study 50's DR3 list: 
 # the Flatiron mirror's folders (ESA's DR4 bulk layout, surveyed 2026-12-02): GaiaSource/ is not readable to us, so the
 # sources are its All-source tables joined (tasks.dr4_mirror.DR4_ALIASES); several tables a role, comma-separated
 TABLES = {"gaia_source": "All-source/AllSourceAstrometry,All-source/AllSourcePhotometry,All-source/AllSourceFlags",
-          "astrophysical_parameters": "Astrophysical_parameters/ApXp",
+          "astrophysical_parameters": "Astrophysical_parameters/ApXp,Astrophysical_parameters/ApRvs,"
+                                      "Astrophysical_parameters/ApChem",
           "neighbourhood": "Cross_match/Dr3Neighbourhood", "epochs": "Photometry/EpochPhotometry",
           "scan_law": "Auxiliary/CommandedScanLaw"}
 
@@ -88,7 +100,7 @@ def genx(mem: str, time: str) -> dict:
 
 
 RES = {"check": genx("16G", "01:00:00"), "extract": genx("16G", "06:00:00"), "merge": genx("64G", "02:00:00"),
-       "scan": genx("16G", "01:00:00")}
+       "scan": genx("16G", "01:00:00"), "ap": genx("8G", "02:00:00"), "ap-merge": genx("32G", "01:00:00")}
 
 
 def mirror_paths(env=None) -> dict:
@@ -124,6 +136,8 @@ def run(local: bool = False, env=None) -> Run:
                    description="Study 102: the Gaia DR4 mirror's tables checked before the extraction")
     level = int(env.get("GAIA_DR4_MIRROR_LEVEL", "8"))
     tasks = int(env.get("GAIA_DR4_MIRROR_TASKS", EXTRACT_TASKS))
+    if env.get("GAIA_DR4_MIRROR_STEP", "") == "late":
+        return late(paths, tasks, res)
     extract = {k: v for k, v in paths.items() if k != "scan_law"}
     extract.update({"map_dir": "dust_maps", "zero_point": ZERO_POINT, "quiet_share": QUIET_SHARE, "level": level})
     stages = [Stage("extract", "mirror-extract", extract, count=tasks, resources=res("extract")),
@@ -134,6 +148,28 @@ def run(local: bool = False, env=None) -> Run:
         stages.append(Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")))
     return Run(NAME, tuple(stages),
                description="Study 102: DR4's sample from the Gaia mirror (the cuts, the stars' rows and epochs, the scan law)")
+
+
+def late(paths: dict, tasks: int, res) -> Run:
+    """The tables left out of ``dr4-mirror-v0`` (``GAIA_DR4_MIRROR_WITHOUT``) once readable (``GAIA_DR4_MIRROR_STEP=late``,
+    run ``dr4-mirror-late-v0``): ``ap`` (task i: extract task i's pre-cut stars, the same cells of the astrophysical
+    parameters' tables; as many tasks as the extract, ``GAIA_DR4_MIRROR_TASKS`` the same), ``ap-merge`` (the pre-cut file
+    with them filled: ``dr4-mirror-late-v0/ap-merge/precut.npz``, what the campaign reads) and ``scan-law``. A table
+    still left out leaves out its stages."""
+    stages = []
+    if paths["astrophysical_parameters"]:
+        stages += [Stage("ap", "mirror-ap", {"gaia_source": paths["gaia_source"],
+                                             "astrophysical_parameters": paths["astrophysical_parameters"],
+                                             "from_stage": f"{NAME}/extract"}, count=tasks, resources=res("ap")),
+                   Stage("ap-merge", "mirror-ap-merge", {"from_stage": "ap", "from_count": tasks,
+                                                         "precut": f"{NAME}/merge/precut.npz"},
+                         resources=res("ap-merge"), depends_on=("ap",))]
+    if paths["scan_law"]:
+        stages.append(Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")))
+    if not stages:
+        raise ValueError("the late step with both tables left out has nothing to do")
+    return Run(LATE_NAME, tuple(stages), description="Study 102: the astrophysical parameters and the scan law, read "
+                                                     "after the extraction (locked on the mirror on 2026-12-02)")
 
 
 if __name__ == "__main__":

@@ -149,10 +149,23 @@ def _listing(directory: str) -> dict:
 
 
 def _flat_files(directory: str) -> list:
-    """A table not split over the sky (the scan law): its files in its folder, or in its ``data/`` if it has one."""
+    """A table not split over the sky (the scan law): its files in its folder, or in its ``data/`` if it has one, and
+    one level of folders below that (each listed once)."""
+    import os
+
     from ..observations import gaia_mirror as gm
     data = Path(directory) / "data"
-    return gm.files(data if data.is_dir() else directory)
+    top = data if data.is_dir() else Path(directory)
+    found = []
+    for name in sorted(os.listdir(top)):
+        p = top / name
+        if p.is_dir():
+            found += [p / n for n in sorted(os.listdir(p)) if n.lower().endswith(gm.SUFFIXES)]
+        elif name.lower().endswith(gm.SUFFIXES):
+            found.append(p)
+    if not found:
+        raise FileNotFoundError(f"{top}: no table file ({', '.join(gm.SUFFIXES)})")
+    return found
 
 
 def _check_one(name: str, directory: str, needed) -> tuple[dict, list]:
@@ -415,6 +428,69 @@ def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "
     summary_path.write_text(json.dumps(counts, indent=1))
     print(json.dumps(counts), flush=True)
     return counts
+
+
+# ------------------------------------------------------------------------- the tables read later (locked on 2026-12-02)
+@task("mirror-ap")
+def mirror_ap(ctx, gaia_source: str = "", astrophysical_parameters: str = "", from_stage: str = ""):
+    """The astrophysical parameters of extract task i's pre-cut stars (``from_stage``'s ``rows_<i>.npz``), from the same
+    cells (``gaia_source``'s cells i, i + N, …, N this stage's count, which must be the extract's): ``ap_<i>.npz``
+    (source_id and ``AP_COLUMNS``, NaN where a table has none), ``ap_summary_<i>.json`` last."""
+    from ..observations import gaia_mirror as gm
+    _need(gaia_source=gaia_source, astrophysical_parameters=astrophysical_parameters, from_stage=from_stage)
+    out = ctx.output_dir
+    summary_path = out / f"ap_summary_{ctx.index:04d}.json"
+    if summary_path.exists():
+        return json.loads(summary_path.read_text())
+    stage = _path(ctx, from_stage)
+    done = json.loads((stage / f"summary_{ctx.index:04d}.json").read_text())       # the extract task finished
+    with np.load(stage / f"rows_{ctx.index:04d}.npz", allow_pickle=False) as f:
+        sid = np.asarray(f["source_id"], np.int64)[np.asarray(f["precut"], bool)]
+    ap_t = _tables(astrophysical_parameters)
+    plan, missing = gm.plan_columns(ap_t, AP_COLUMNS, DR4_ALIASES)
+    cells = gm.regions(_tables(gaia_source)[0])[ctx.index::ctx.count]
+    if len(cells) != done.get("files", len(cells)):
+        raise ValueError(f"task {ctx.index}: {len(cells)} cells here, {done['files']} in the extract: the counts differ")
+    parts = [gm.read_region(ap_t, c, AP_COLUMNS, sid, plan=plan) for c in cells]
+    rows = {"source_id": sid}
+    found = {c: np.concatenate([np.asarray(p[c]) for p in parts if c in p and len(p["source_id"])])
+             for c in ["source_id", *[c for c in AP_COLUMNS if c != "source_id"]]
+             if any(c in p and len(p["source_id"]) for p in parts)}
+    _join(rows, found, AP_COLUMNS)
+    out.mkdir(parents=True, exist_ok=True)
+    _save(out / f"ap_{ctx.index:04d}.npz", rows)
+    counts = {"stars": int(sid.size), "cells": len(cells), "with_ap": int(found.get("source_id", np.zeros(0)).size),
+              "missing_columns": missing}
+    summary_path.write_text(json.dumps(counts, indent=1))
+    print(json.dumps(counts), flush=True)
+    return counts
+
+
+@task("mirror-ap-merge")
+def mirror_ap_merge(ctx, from_stage: str = "", from_count: int = 0, precut: str = ""):
+    """The extract's ``precut`` file with the astrophysical parameters of ``from_stage``'s N tasks filled in: this
+    stage's ``precut.npz`` (what the campaign reads) and ``summary.json`` (stars with each column)."""
+    if not from_stage or from_count < 1 or not precut:
+        raise ValueError("mirror-ap-merge needs --from-stage, --from-count and --precut")
+    stage = Path(ctx.output_root) / from_stage
+    parts = []
+    for i in range(from_count):
+        if not (stage / f"ap_summary_{i:04d}.json").exists():
+            raise FileNotFoundError(f"{stage}/ap_summary_{i:04d}.json: ap task {i} not done")
+        with np.load(stage / f"ap_{i:04d}.npz", allow_pickle=False) as f:
+            parts.append({k: f[k] for k in f.files})
+    ap = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    with np.load(_path(ctx, precut), allow_pickle=False) as f:
+        table = {k: f[k] for k in f.files}
+    _join(table, ap, AP_COLUMNS)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    _save(ctx.output_dir / "precut.npz", table)
+    n = int(table["source_id"].size)
+    summary = {"stars": n, **{c: int(np.sum(np.isfinite(np.asarray(table[c], float))))
+                              for c in AP_COLUMNS if c != "source_id" and np.asarray(table[c]).dtype.kind in "fiu"}}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps(summary), flush=True)
+    return {"stars": n}
 
 
 # ----------------------------------------------------------------------------------------------------------- merge

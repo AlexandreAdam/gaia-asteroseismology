@@ -173,7 +173,7 @@ def test_the_cluster_runs_plan_within_the_limits():
     assert s83.run(source="archive").stage("clean-list").config["n_batches"] == s83.ESTIMATES["list"] // s83.PER_FILE
     mirror = s83.run()                                          # the default: rusty's mirror (study 102)
     clean = mirror.stage("clean-list").config
-    assert clean["sources"] == "dr4-mirror-v0/merge/precut.npz" and clean["n_batches"] == 256
+    assert clean["sources"] == "dr4-mirror-late-v0/ap-merge/precut.npz" and clean["n_batches"] == 256
     assert clean["batches"] == "dr4-mirror-v0/extract/list" and mirror.stage("clean-list").count == 43
     assert sum(s.count for s in mirror.stages) <= 500
     assert mirror.stage("stars").config["blend_prior"] == mirror.stage("rung1").config["blend_prior"] == "fixed"
