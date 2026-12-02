@@ -373,7 +373,24 @@ def test_without_the_locked_tables(mirror, monkeypatch, tmp_path):
     np.testing.assert_array_equal(full["dr3_source_id"], precut["dr3_source_id"])
     law = get_task("mirror-scan-law").function(_ctx(tmp_path, "scan-law"), scan_law=str(mirror["root"] / "scan_law"))
     assert law["samples"] > 1000
+    # the quiet-only rerun: the same quiet stars (a larger share keeps a superset), the list's batches empty
+    for i in range(2):
+        get_task("mirror-extract").function(_ctx(tmp_path / "q", "extract", i, 2), **paths, map_dir="maps",
+                                            zero_point="0.0", quiet_share=1.0, quiet_only=True)
+    get_task("mirror-merge").function(_ctx(tmp_path / "q", "merge"), from_stage="extract", from_count=2)
+    q_new = dict(np.load(tmp_path / "q" / "run" / "merge" / "quiet_sources.npz"))
+    q_old = dict(np.load(tmp_path / "run" / "merge" / "quiet_sources.npz"))
+    assert set(q_old["source_id"].tolist()) < set(q_new["source_id"].tolist())
+    for i in range(2):
+        lst = dict(np.load(tmp_path / "q" / "run" / "extract" / "list" / f"batch_{i:04d}.npz"))
+        qb = dict(np.load(tmp_path / "q" / "run" / "extract" / "quiet" / f"batch_{i:04d}.npz"))
+        assert lst["asked"].size == 0 and set(np.unique(qb.get("e_source_id", np.zeros(0, int))).tolist()) <= set(q_new["source_id"].tolist())
     s = _study()
+    qrun = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "quiet"})
+    assert qrun.name == s.QUIET_NAME and qrun.stages[0].config["quiet_only"] is True
+    assert qrun.stages[0].config["quiet_share"] == s.QUIET_SHARE_RERUN
+    assert qrun.stages[0].config["astrophysical_parameters"] == ""
+    validate_run(qrun)
     late = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "late"})
     assert late.name == s.LATE_NAME and [st.name for st in late.stages] == ["ap", "ap-merge", "scan-law"]
     assert late.stages[0].count == s.EXTRACT_TASKS and late.stages[0].config["from_stage"] == "dr4-mirror-v0/extract"

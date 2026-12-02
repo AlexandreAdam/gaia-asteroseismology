@@ -81,7 +81,9 @@ SOURCE = "mirror"             # where DR4 comes from: rusty's Gaia mirror (study
 INPUTS = {                    # each source's files under the project folder
     # the pre-cut stars with their astrophysical parameters and the scan law from study 102's late step (the tables
     # locked on the mirror on 2026-12-02, read after the extraction)
-    "mirror": {"precut": "dr4-mirror-late-v0/ap-merge/precut.npz", "quiet": "dr4-mirror-v0/merge/quiet_sources.npz",
+    # the quiet stars from the rerun at QUIET_SHARE 0.09 (decided 2026-12-02: ~3.1e5 instead of 206 601)
+    "mirror": {"precut": "dr4-mirror-late-v0/ap-merge/precut.npz",
+               "quiet": "dr4-mirror-quiet-v0/merge/quiet_sources.npz", "quiet_epochs": "dr4-mirror-quiet-v0/extract",
                "photometry": "dr4-new-sources-v0/bridge/photometry.npz",       # study 105: every star's DR3-system G, BP, RP
                "scan_law": "dr4-mirror-late-v0/scan-law/scan_law.npz", "epochs": "dr4-mirror-v0/extract",
                "batches": 256, "per_task": 6},     # study 102's EXTRACT_TASKS batches of ~4000 stars, ~40 s each
@@ -130,7 +132,8 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
        "merge": genx("16G", "00:30:00")}
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
-BLEND_PRIOR = "fixed"         # stated, not defaulted (runbook D2): the validated likelihood until Alexandre decides (F6)
+BLEND_PRIOR = "fixed"         # stated (runbook D2); decided 2026-12-02 by Alexandre: the validated likelihood, the
+                              # physical prior as its own A/B run on the pilot later (F6, study 101)
 NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64,       # study 66 v1's
        "blend_prior": BLEND_PRIOR}
 RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16,    # the ladder's rung 1
@@ -197,6 +200,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         stage = {**stage, **NPE, "thermometer": THERMOMETER}
     pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
              "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": PILOT_CELL_COUNTS}
+    if not local:                                  # decided 2026-12-02: the pilot inside T1's (ℓ, T_eff) box
+        pilot["thermometer"] = THERMOMETER
     n_stars = PILOT_TASKS
     if local:
         stage.update({"max_cells": 150, "max_minutes": 0.2, "lsp_points": 8, "lsp_bands": 2, "n_q": 2, "n_s": 2,
@@ -207,7 +212,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         Stage("clean-list", "epochs-to-clean", {"batches": f"{epochs}/list", "sources": precut, "scan_law": scan_law,
                                                 "per_task": per_task, "n_batches": k["list"]},
               count=tasks["list"], resources=res("clean")),
-        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{epochs}/quiet", "sources": quiet_file,
+        Stage("clean-quiet", "epochs-to-clean", {"batches": f"{src.get('quiet_epochs', epochs)}/quiet",
+                                                 "sources": quiet_file,
                                                  "scan_law": scan_law, "per_task": per_task, "n_batches": k["quiet"]},
               count=tasks["quiet"], resources=res("clean")),
         Stage("quiet", "quiet-epochs", {"clean": f"{NAME}/clean-quiet", "batches": k["quiet"]}, resources=res("quiet"),
@@ -230,7 +236,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
                   resources=res("thermo-summary"), depends_on=("thermometer",)),
         ]
     stages += [
-        Stage("pilot", "pilot-select", pilot, resources=res("pilot"), depends_on=("clean-list", "instrument")),
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot"),
+              depends_on=("clean-list", "instrument") if local else ("clean-list", "instrument", "thermo-summary")),
         Stage("stars", "star-stage", stage, count=n_stars, resources=res("stars"),
               depends_on=("pilot",) if local else ("pilot", "thermo-summary")),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n_stars}, resources=res("merge"),

@@ -152,6 +152,26 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     with np.load(out / "pilot" / "pilot.npz") as f:
         assert lcf.lightcurves.source_id.tolist() == f["source_id"].tolist()
     assert lcf.attrs["gaia_release"] == "DR4" and lcf.lightcurves.has_scan_angle
+    # the pilot cut to T1's (ℓ, T_eff) box from the thermometer (decided 2026-12-02)
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.tasks import get_task
+    from gaia_asteroseismology.tasks.registry import TaskContext
+    with np.load(out / "pilot" / "candidates.npz") as f:
+        cand = np.asarray(f["source_id"], np.int64)
+    assert cand.size >= 3
+    status = np.zeros(cand.size, int)
+    status[0] = 1                                                          # not fitted
+    ell = np.full(cand.size, np.mean(T1.log_l))
+    ell[1] = T1.log_l[1] + 0.5                                             # too luminous
+    tau = np.full(cand.size, np.log10(np.mean(T1.teff)))
+    np.savez(out / "thermo.npz", source_id=cand, status=status, ell=ell, tau=tau)
+    stage = next(st for st in s83.run(local=True, root=str(root)).stages if st.name == "pilot")
+    ctx = TaskContext(s83.NAME, "pilot-box", 0, 1, out)
+    get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": str(out / "thermo.npz")})
+    boxed = json.loads((out / "pilot-box" / "summary.json").read_text())
+    assert boxed["no_thermometer"] == 1 and boxed["outside_box"] == 1
+    with np.load(out / "pilot-box" / "pilot.npz") as f:
+        assert not set(f["source_id"].tolist()) & {int(cand[0]), int(cand[1])}
 
 
 @pytest.mark.slow

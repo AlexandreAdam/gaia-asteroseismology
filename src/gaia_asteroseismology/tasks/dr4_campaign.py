@@ -115,8 +115,21 @@ def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
                  epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
-                 min_rows: int = 30, seed: int = 0):
-    """The stage's pilot (module docstring)."""
+                 min_rows: int = 30, seed: int = 0, thermometer: str = ""):
+    """The stage's pilot (module docstring). With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
+    decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's box in (ℓ, T_eff) are eligible
+    (``amortized.domain.T1``: the luminosity and temperature ranges); the others counted (``no_thermometer``,
+    ``outside_box``)."""
+    box = None
+    if thermometer:
+        from ..amortized.domain import T1
+        with np.load(_path(ctx, thermometer), allow_pickle=False) as f:
+            th_sid, th_status = np.asarray(f["source_id"], np.int64), np.asarray(f["status"])
+            th_ell, th_teff = np.asarray(f["ell"], float), 10 ** np.asarray(f["tau"], float)
+        fitted_ok = th_status == 0
+        inside = fitted_ok & (th_ell >= T1.log_l[0]) & (th_ell <= T1.log_l[1]) & (th_teff >= T1.teff[0]) \
+            & (th_teff <= T1.teff[1])
+        box = {"fitted": set(th_sid[fitted_ok].tolist()), "inside": set(th_sid[inside].tolist())}
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..star_inference.instrument_fit import InstrumentFit
     from ..stars.star_list import G_T1
@@ -133,7 +146,8 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     directory = _path(ctx, clean)
     rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": [], "G": [], "bp_rp": [],
            "over_scale": []}
-    counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0}
+    counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0,
+              **({"no_thermometer": 0, "outside_box": 0} if box is not None else {})}
     paths = {}
     for k in range(batches):
         path = clean_file_of(directory, k)
@@ -147,6 +161,13 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
             if not (G_T1[0] <= src.G <= G_T1[1]):
                 counts["outside_g"] += 1
                 continue
+            if box is not None:                                  # T1's (ℓ, T_eff) box from the thermometer
+                if int(src.source_id) not in box["fitted"]:
+                    counts["no_thermometer"] += 1
+                    continue
+                if int(src.source_id) not in box["inside"]:
+                    counts["outside_box"] += 1
+                    continue
             g = lc.in_band("G")
             if len(g) < min_rows:
                 counts["few_rows"] += 1
@@ -185,7 +206,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     write_clean(part, lcf, producer="pilot-select (T1.18's pilot)",
                 provenance={"selection": json.dumps({"strata": strata, "epoch_strata": epoch_strata,
                                                      "cell_counts": cell_counts, "seed": seed, "max_scale": max_scale,
-                                                     "min_rows": min_rows})})
+                                                     "min_rows": min_rows, "thermometer": thermometer})})
     part.replace(ctx.output_dir / "pilot.h5")
     _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
                                          "scale": rec["scale"][by_file], "n_g": rec["n_g"][by_file],

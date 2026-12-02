@@ -377,8 +377,9 @@ def _cell_units(ctx, gaia_source, astrophysical_parameters, neighbourhood, epoch
 @task("mirror-extract")
 def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "", neighbourhood: str = "",
                    epochs: str = "", map_dir: str = "", zero_point: str = "", quiet_share: float = QUIET_SHARE,
-                   level: int = 8):
-    """This index's share of the mirror (module docstring)."""
+                   level: int = 8, quiet_only: bool = False):
+    """This index's share of the mirror (module docstring). ``quiet_only``: the quiet stars' epochs only (the list's
+    batches written empty): a rerun at another ``quiet_share`` without reading the list's epochs again."""
     from ..observations import gaia_mirror as gm
     from ..stars.dust_prior import DustMaps
     _need(gaia_source=gaia_source, neighbourhood=neighbourhood, epochs=epochs, map_dir=map_dir)
@@ -405,7 +406,7 @@ def mirror_extract(ctx, gaia_source: str = "", astrophysical_parameters: str = "
         ids = np.asarray(rows["source_id"], np.int64)
         _join(rows, read_ap(ids), AP_COLUMNS)
         _join(rows, read_nb(ids), ("dr3_source_id", "angular_distance", "magnitude_difference"))
-        wanted_l = ids[np.asarray(rows["precut"], bool)]
+        wanted_l = ids[np.asarray(rows["precut"], bool)][:0 if quiet_only else None]
         wanted_q = np.asarray(qrows["source_id"], np.int64)
         ep = read_ep(np.concatenate([wanted_l, wanted_q]))
         esid = np.asarray(ep.get("source_id", np.zeros(0)), np.int64)

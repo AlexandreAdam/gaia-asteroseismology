@@ -76,6 +76,8 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 NAME = "dr4-mirror-v0"
 CHECK_NAME = "dr4-mirror-check-v0"
 SLIM_NAME = "dr4-mirror-slim-v0"   # the pre-cut's columns for the figures (GAIA_DR4_MIRROR_STEP=slim), to fetch
+QUIET_NAME = "dr4-mirror-quiet-v0"  # the quiet stars again at QUIET_SHARE_RERUN, their epochs only (2026-12-02)
+QUIET_SHARE_RERUN = 0.09            # ~3.1e5 of DR4's 3.43e6 quiet candidates (0.06 gave 206 601); a superset of 0.06's
 LATE_NAME = "dr4-mirror-late-v0"
 NEW_SOURCES = "dr4-new-sources-v0/bridge"   # study 105's: the DR3 identity by position and the change of mean G   # the tables locked on 2026-12-02 (astrophysical parameters, scan law), read later
 EXTRACT_TASKS = 256
@@ -147,6 +149,13 @@ def run(local: bool = False, env=None) -> Run:
         return late(paths, tasks, res)
     extract = {k: v for k, v in paths.items() if k != "scan_law"}
     extract.update({"map_dir": "dust_maps", "zero_point": ZERO_POINT, "quiet_share": QUIET_SHARE, "level": level})
+    if env.get("GAIA_DR4_MIRROR_STEP", "") == "quiet":      # the quiet stars only, at the rerun's share
+        quiet = {**extract, "astrophysical_parameters": "", "quiet_share": QUIET_SHARE_RERUN, "quiet_only": True}
+        return Run(QUIET_NAME, (
+            Stage("extract", "mirror-extract", quiet, count=tasks, resources=res("extract")),
+            Stage("merge", "mirror-merge", {"from_stage": "extract", "from_count": tasks}, resources=res("merge"),
+                  depends_on=("extract",)),
+        ), description=f"Study 102: the quiet stars again at {QUIET_SHARE_RERUN} of the candidates, their epochs only")
     stages = [Stage("extract", "mirror-extract", extract, count=tasks, resources=res("extract")),
               Stage("merge", "mirror-merge", {"from_stage": "extract", "from_count": tasks,
                                               **({} if local else {"list_file": LIST_FILE})},
