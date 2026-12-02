@@ -129,10 +129,8 @@ def read_table(path, columns=None) -> dict:
             else:
                 out[c] = _plain(s.to_numpy())
         return out
-    if name.endswith(".parquet"):
-        import pandas as pd
-        frame = pd.read_parquet(path, columns=list(columns) if columns else None)
-        return {c: _plain(frame[c].to_numpy()) for c in frame.columns}
+    if name.endswith(".parquet"):                     # through ``parquet_reader``: rusty's pyarrow has no zstd
+        return read_parquet(path, columns)
     if name.endswith((".fits", ".fits.gz")):
         from astropy.table import Table
 

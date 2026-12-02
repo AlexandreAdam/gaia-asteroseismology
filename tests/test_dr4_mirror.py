@@ -506,3 +506,19 @@ def test_the_slim_file_for_the_figures(tmp_path):
     r = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "slim"})
     assert r.name == s.SLIM_NAME and r.stages[0].resources["partition"] == "genx"
     validate_run(r)
+
+
+@pytest.mark.parametrize("reader", ["pyarrow", "polars", "duckdb"])
+def test_a_flat_zstd_parquet_table_reads_with_each_reader(tmp_path, monkeypatch, reader):
+    """The scan law's files (a table not split over the sky) read through ``read_table`` with each Parquet reader
+    (2026-12-02: the scan-law task failed on rusty's pyarrow, which has no zstd)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    pytest.importorskip(reader)
+    monkeypatch.setenv("GAIA_PARQUET_READER", reader)
+    t = np.linspace(1666.0, 1700.0, 50)
+    pq.write_table(pa.table({"bjd_fov1": t, "ra_fov1": np.ones(50), "extra": np.zeros(50)}),
+                   tmp_path / "CommandedScanLaw_001.parquet", compression="zstd")
+    got = gm.read_table(tmp_path / "CommandedScanLaw_001.parquet", ["bjd_fov1", "ra_fov1"])
+    assert sorted(got) == ["bjd_fov1", "ra_fov1"]
+    np.testing.assert_allclose(got["bjd_fov1"], t)
