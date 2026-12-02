@@ -41,7 +41,7 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 NAME = "dr4-new-sources-v0"
 MIRROR_RUN = "dr4-mirror-v0"                                    # study 102's extraction
 LIST_FILE = "december-list-refine-v0/summary/list.npz"         # study 50's DR3 list (the thermometer's photometry)
-DR3_SOURCE = "/mnt/home/gaia/ceph/dr3/csv/gaia_source"         # the DR3 mirror's gaia_source (GAIA_DR3_SOURCE)
+DR3_SOURCE = "/mnt/home/gaia/ceph/dr3/csv/GaiaSource"          # the DR3 mirror's gaia_source: ESA's 3386 ECSV files
 DR3_TASKS = 64
 EXTRACT_TASKS = 256                                            # study 102's: the neighbours' tasks follow its cells
 
