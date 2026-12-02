@@ -69,6 +69,7 @@ REMOTE_INPUT = "lsp-injection-v0/input/mocks.npz"            # study 78's input 
 N_TASKS = 200
 MODELS = ("lsp", "lsp_bg", "lsp_bgk")
 BACKGROUNDS = {"lsp_bg": "Harvey", "lsp_bgk": "Karoff"}
+FITS_SETS = ("b70", "ecl0", "b45", "b20", "bulge", "lmc")     # lsp-injection's sets, in its order (the seeds)
 FITS = {"mocks_file": REMOTE_INPUT, "models": ",".join(MODELS), "sigmas": "0.004", "realizations": 1, "n_starts": 12,
         "seed": 98}
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
@@ -187,6 +188,50 @@ def read(path: Path | None = None, write: bool = True) -> dict:
         support.replace_numbers("bgi", nums)
     return {"kinds": out, "numbers": nums}
 
+
+def snr_split(path: Path | None = None, write: bool = True) -> dict:
+    """Numbers ``bgs``: the fits by S/N third (each mock rebuilt from its seed, its S/N as study 93's, the light curve's
+    spread over its noise), for Kepler and model N: the median log₁₀(ν_c / truth) and the share on the right alias for
+    each model. Does the free background move the faint stars, which study 93 v1 found pulled low?"""
+    import study_support as support
+
+    from gaia_asteroseismology.tasks import lsp_injection as li
+    from gaia_asteroseismology.tasks.template_injection import MASKED
+    if path is None:
+        final = support.DATA / "runs" / NAME / "summary" / "results.npz"
+        path = final if final.exists() else final.parent.parent / "summary-partial" / "results.npz"
+    z = dict(np.load(path))
+    inp = li.load_input(support.DATA / "lsp_injection" / "mocks.npz")
+    names = FITS_SETS
+    snr = np.full(z["kind"].size, np.nan)
+    for j in range(z["kind"].size):
+        k, s_, st, r = int(z["kind"][j]), int(z["star"][j]), str(z["set"][j]), int(z["realization"][j])
+        si = names.index(st) if st in names else 99
+        seed = FITS["seed"] * 1_000_003 + ((((k * 1000 + s_) * 100 + si) * 10 + 0) * 100 + r)
+        _, y, sig, _ = li.make_mock(inp, k, s_, st, float(z["sigma"][j]), r, seed)
+        ok = sig < MASKED / 10
+        snr[j] = np.std(y[ok]) / np.median(sig[ok])
+    truth = np.log10(z["truth_nu"])
+    nums, out = {}, {}
+    for k, w in ((0, "Kepler"), (1, "N")):
+        sel = z["kind"] == k
+        q1, q2 = np.quantile(snr[sel], [1 / 3, 2 / 3])
+        for third, s3 in (("Faint", sel & (snr < q1)), ("Middle", sel & (snr >= q1) & (snr < q2)),
+                          ("Bright", sel & (snr >= q2))):
+            nums[f"bgs{w}{third}Snr"] = f"{np.median(snr[s3]):.2f}"
+            for m, mw in (("lsp", "Plain"), ("lsp_bg", "Harvey"), ("lsp_bgk", "Karoff")):
+                o = z[f"{m}_lognu"][s3] - truth[s3]
+                o = o[np.isfinite(o)]
+                out[(w, third, m)] = (float(np.median(o)), float(np.mean(np.abs(o) < RIGHT_ALIAS)))
+                nums[f"bgs{w}{third}{mw}Offset"] = f"{np.median(o):+.2f}"
+                nums[f"bgs{w}{third}{mw}Right"] = f"{100 * np.mean(np.abs(o) < RIGHT_ALIAS):.0f}"
+    if write:
+        support.replace_numbers("bgs", nums)
+    return {"groups": out, "numbers": nums}
+
+
+if __name__ == "__main__" and "--snr-split" in sys.argv[1:]:
+    print(snr_split()["numbers"])
 
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
     import study_support as _support

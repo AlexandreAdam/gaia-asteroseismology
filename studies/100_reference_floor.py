@@ -32,7 +32,7 @@ Expected about 120 A100-hours (15 × (1.5 + 1.3 + 0.5 + 4.8)); worst case 480 (t
 12 hours of wall time, the nested sampling the longest. On ceph: 60 star files, about 1 GB (the grids' cells, the runs'
 dead points).
 
-**The reading, fixed before the data** (``--read``; figure bq03, numbers ``rfl``). Each pair of references scored
+**The reading, fixed before the data** (``--read``; figure bu01, numbers ``rfl``). Each pair of references scored
 against each other as the references' floor is (study 88's ``route_bias``, no error terms: the measured worst
 exponent's bias, in bp01's units):
   * the grid's convergence, each refinement against study 91's 20 000-cell grid: the cap (80 000), the quadrature
@@ -136,7 +136,7 @@ def _mean_runs(t: np.ndarray) -> np.ndarray:
 
 
 def read(write: bool = True) -> dict:
-    """bq03 and numbers ``rfl`` (module docstring)."""
+    """bu01 and numbers ``rfl`` (module docstring)."""
     import matplotlib.pyplot as plt
     import study_support as support
     runs = support.DATA / "runs"
@@ -195,7 +195,7 @@ def read(write: bool = True) -> dict:
                title="how low can a reference go?")
         fig.tight_layout()
         if write:
-            fig.savefig(support.FIGURES / "bq03_reference_floor.pdf", bbox_inches="tight")
+            fig.savefig(support.FIGURES / "bu01_reference_floor.pdf", bbox_inches="tight")
         plt.close(fig)
     if write:
         support.replace_numbers("rfl", nums)

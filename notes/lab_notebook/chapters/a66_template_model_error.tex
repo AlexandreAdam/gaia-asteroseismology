@@ -384,6 +384,58 @@ Harvey (square), Karoff (diamond).}
 \label{fig:a66_bt01}
 \end{figure}
 
+\section{Where the faint stars' bias comes from: the first checks (2026-12-01)}\label{sec:a66_faint}
+\paragraph{The question.} Study 93 v1 found the faint third's likelihoods pulled low and their coverage short under the
+truths' own prior, and A66 read it as the template's missing background. Study 98 found that background invisible at T1's
+noise. The faint stars carry most of the law's information (A54), so the cause matters. Three checks, two on the laptop
+and one run to come.
+
+\paragraph{What the faint likelihoods do} (\code{studies/93\_injection\_coverage.py --read-control}, v1's half; numbers
+\code{cvc}). By S/N third, the likelihood's peak against the truth, and the slope of the peak on the truth (about one when
+the likelihood follows the star):
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{Kepler} & \multicolumn{2}{c}{model N} \\
+S/N third & peak $-$ truth [dex] & slope & peak $-$ truth & slope \\
+\midrule
+faint & \cvcKeplerFaintPeakOffset & \cvcKeplerFaintSlope & \cvcNFaintPeakOffset & \cvcNFaintSlope \\
+middle & \cvcKeplerMiddlePeakOffset & \cvcKeplerMiddleSlope & \cvcNMiddlePeakOffset & \cvcNMiddleSlope \\
+bright & \cvcKeplerBrightPeakOffset & \cvcKeplerBrightSlope & \cvcNBrightPeakOffset & \cvcNBrightSlope \\
+\bottomrule
+\end{tabular}
+\end{center}
+The faint likelihoods do not follow their stars: their peaks scatter over a dex and a half below to a tenth above the
+truth (no clustering at the granulation hump's 0.3\,$\nu_{\max}$: 13\,\% there against 9\,\% for peaks placed at random),
+standing only 3--4\,nat above the rest of the likelihood. And the faint stars are the high-$\nu_{\max}$ giants (the
+amplitude falls with $\nu_{\max}$), near the top of the grid's range in $x$, so a peak placed anywhere unrelated to the
+star lands below it: ``pulled low'' is largely ``not locked on'', its direction set by where these stars sit. Yet under
+the truths' own prior a correct likelihood would be calibrated even then; it is not, so something in it is wrong for
+these stars.
+
+\paragraph{Check 1: the free background} (\code{studies/98\_background\_injection.py --snr-split}; numbers \code{bgs}).
+Study 98's fits on its faint third (S/N \bgsKeplerFaintSnr): $\log_{10}(\nu_c/\mathrm{truth})$ in the median is
+\bgsKeplerFaintPlainOffset{} for the plain template, \bgsKeplerFaintHarveyOffset{} with Harvey's background and
+\bgsKeplerFaintKaroffOffset{} with Karoff's on Kepler (\bgsNFaintPlainOffset, \bgsNFaintHarveyOffset{} and
+\bgsNFaintKaroffOffset{} on model N), the right alias \bgsKeplerFaintPlainRight--\bgsKeplerFaintHarveyRight\,\% of the time
+either way. The background does not move the faint stars. \textbf{Ruled out}, with the granulation and envelope terms;
+the slow term (model N's at 0.05\,$\nu_{\max}$) was not in study 98's model.
+
+\paragraph{Check 2: the amplitude's Laplace step} (\code{--laplace}; numbers \code{cvl}). At low S/N the amplitude's
+posterior presses against zero and is not Gaussian, so the Laplace integral could err, and err differently with $\nu_c$,
+tilting the likelihood. Against a 301-node quadrature in $\ln A$ under the same prior, along $x$ on \cvlFaintStars{}
+faint Kepler mocks, Laplace's error varies by at most \cvlFaintSpread\,nat over the whole range, with no slope (at most
+\cvlFaintSlope\,nat per dex), and the peak is the same on all \cvlSamePeak{} mocks of \cvlStars. \textbf{Ruled out.}
+
+\paragraph{Check 3: the control} (\code{injection-coverage-control-v0}, planned). Both of v1's kinds are richer than the
+template, so v1 cannot tell a model error from an error of the inference. The control draws its light curves from the
+template itself (study 77's T, each Kepler giant's template fit), 150 mocks at the same noise, grids and reading (about
+1.5 A100-hours). If its faint third is calibrated and its peaks follow the truth, the faint failure is the model's: the real
+spectra differ from the template in a way the background terms did not capture (the slow term, the comb's shape at low
+S/N, the LSP for study 98's mocks). If it fails as v1 does, the fault is in the inference (the grid's resolution of many
+weak peaks, the noise model, the interim prior's handling), and the fix is there, not in the template.
+
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item The instrument's jitter stays a measurement; the template's error, if carried, is a separate model-error term

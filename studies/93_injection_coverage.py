@@ -59,6 +59,22 @@ within two binomial standard errors), and the same for all mocks: more than that
 synthetic mocks: calibrated likelihoods need none (β = 1, w = 0), likelihoods twice too narrow fail as they are and are
 calibrated at β ≈ 0.25.
 
+
+**The control** (``injection-coverage-control-v0``, 2026-12-01). v1 found the faint third's likelihoods off the star:
+their peaks 0.4--0.5 dex below the truth, the peak's slope on the truth near zero or negative (the middle's and the
+bright's follow it), the coverage short under the truths' own prior. Both v1's kinds are richer than the template (real
+Kepler light curves, model N), so v1 cannot tell a model error from an error of the inference itself (the amplitude's
+Laplace step at low S/N, the grid, the noise model). Study 98 then found the extended background leaves the faint
+stars' fits where they were. The control draws its light curves from the template itself (study 77's T: each Kepler
+giant's template fit, drawn as a Gaussian process at DR4's epochs), the same noise, grids and reading:
+
+  coverage  10 tasks (``injection-coverage --kinds T``, 150 mocks), as v1. One A100 80 GB, 1 CPU, 16 GB, 1 hour.
+  summary   1 task, as v1.
+
+About 1.5 A100-hours. **The reading, fixed before the data** (``--read-control``; numbers ``cvc``, the S/N thirds v1's):
+per third, the coverage at 50 % and 90 %, the likelihood's peak against the truth and its slope on the truth, beside
+v1's. If the faint control is calibrated and its peaks follow the truth, v1's faint failure is the model's (the real
+spectra are not the template); if the faint control fails as v1 does, it is the inference's, and the fix is there.
 Usage (Alexandre submits; plan on the machine that submits; the code committed and pushed first):
 
     gaia-seismo-jobs plan studies/93_injection_coverage.py --machine rusty
@@ -75,12 +91,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-NAME = "injection-coverage-v1"
+NAME = "injection-coverage-control-v0"     # the control (module docstring, "The control"); v1 below, read
+V1 = "injection-coverage-v1"
 V0 = "injection-coverage-v0"
 MOCKS = "template-injection-v0/input/mocks.npz"            # study 77's input on ceph
 TASKS = 10
-COVERAGE = {"mocks_file": MOCKS, "kinds": "kepler,N", "sigma": 0.004, "realization": 0, "n_mocks": 300,
-            "sample_seed": 93, "max_cells": 5000, "smooth_dex": 0.02, "likelihood": True}
+COVERAGE_V1 = {"mocks_file": MOCKS, "kinds": "kepler,N", "sigma": 0.004, "realization": 0, "n_mocks": 300,
+               "sample_seed": 93, "max_cells": 5000, "smooth_dex": 0.02, "likelihood": True}
+COVERAGE = {**COVERAGE_V1, "kinds": "T", "n_mocks": 150}      # the control: the template's own draws
 GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "16G",
        "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 GENX = {"partition": "genx", "cpus_per_task": 1, "mem": "4G", "time": "00:10:00"}
@@ -97,7 +115,8 @@ def run(local: bool = False):
     return Run(NAME, (Stage("coverage", "injection-coverage", cov, count=n, resources={} if local else GPU),
                       Stage("summary", "template-injection-summary", {"from_stage": "coverage", "from_count": n},
                             resources={} if local else GENX, depends_on=("coverage",))),
-               description="Study 93 v1: the likelihood's coverage on study 77's injections under the truths' prior")
+               description="Study 93's control: the likelihood's coverage on mocks drawn from the template itself (study "
+                           "77's T), the same stars, noise and grids as v1")
 
 
 def coverage_curve(rank: np.ndarray, alphas: np.ndarray) -> np.ndarray:
@@ -153,12 +172,13 @@ def read(path: Path | None = None) -> dict:
 
 
 def truth_x(inp: dict, kind: int, star) -> np.ndarray:
-    """The truths' x = log₁₀ ν [d⁻¹] of a kind's stars: Yu et al.'s ν_max (Kepler, 0) or model N's ν_c (1)."""
-    from gaia_asteroseismology.tasks.template_injection import MICROHERTZ_PER_DAY
+    """The truths' x = log₁₀ ν [d⁻¹] of a kind's stars: Yu et al.'s ν_max (Kepler, 0), or the drawn model's ν_c (model
+    N, 1; model P, 2; the template itself, 3: the control)."""
+    from gaia_asteroseismology.tasks.template_injection import KINDS, MICROHERTZ_PER_DAY
     star = np.asarray(star, int)
     if kind == 0:
         return np.log10(np.asarray(inp["numax_yu"], float)[star] / MICROHERTZ_PER_DAY)
-    return np.log10(np.asarray(inp["nu_N"], float)[star])
+    return np.log10(np.asarray(inp[f"nu_{KINDS[kind]}"], float)[star])
 
 
 def loo_prior(inp: dict, kind: int, star: int, centres: np.ndarray) -> np.ndarray:
@@ -166,7 +186,9 @@ def loo_prior(inp: dict, kind: int, star: int, centres: np.ndarray) -> np.ndarra
     (Scott's width), the kernels' centres shrunk toward their mean so that the density's variance is the truths' (a
     plain kernel density is wider by the kernel, which makes prior-dominated posteriors too wide: over-coverage, tested),
     normalized over the bins."""
-    stars = np.flatnonzero(np.asarray(inp["has_N"], bool)) if kind == 1 else np.arange(len(inp["numax_yu"]))
+    from gaia_asteroseismology.tasks.template_injection import KINDS
+    stars = (np.flatnonzero(np.asarray(inp[f"has_{KINDS[kind]}"], bool)) if kind > 0
+             else np.arange(len(inp["numax_yu"])))
     others = stars[stars != star]
     x = truth_x(inp, kind, others)
     x = x[np.isfinite(x)]
@@ -184,7 +206,7 @@ def read_v1(path: Path | None = None, mocks: Path | None = None) -> dict:
     import study_support as support
 
     from gaia_asteroseismology.tasks.injection_coverage import hpd_rank, smooth_bins
-    path = path or support.DATA / "runs" / NAME / "summary" / "results.npz"
+    path = path or support.DATA / "runs" / V1 / "summary" / "results.npz"
     z = dict(np.load(path))
     inp = dict(np.load(mocks or support.DATA / "template_injection" / "mocks.npz"))
     edges = z["edges"]
@@ -262,7 +284,7 @@ CALIBRATED_SIGMA = 2.0                                  # a group is calibrated 
 def load_v1(path: Path | None = None) -> tuple[dict, np.ndarray]:
     """v1's summary, the mocks whose truth lies inside the grid's range in x only (and the mask of those kept)."""
     import study_support as support
-    path = path or support.DATA / "runs" / NAME / "summary" / "results.npz"
+    path = path or support.DATA / "runs" / V1 / "summary" / "results.npz"
     z = dict(np.load(path))
     edges = z["edges"]
     inside = (z["x_true"] >= edges[0]) & (z["x_true"] < edges[-1])
@@ -378,3 +400,144 @@ if __name__ == "__main__" and "--read-v1" in sys.argv[1:]:
     print(read_v1()["numbers"])
 if __name__ == "__main__" and "--read" in sys.argv[1:]:
     print(read()["numbers"])
+
+def diagnose(path: Path, mocks: Path | None = None, terciles=None) -> dict:
+    """Per kind and S/N third, of one coverage run's stored likelihoods: the coverage of the 50 % and 90 % regions under
+    the truths' own prior, the likelihood's peak against the truth (median offset, share within 0.1 dex) and the slope
+    of the peak on the truth (about 1 when the likelihood locks onto the star, near 0 or below when its peak is noise)."""
+    import study_support as support
+
+    from gaia_asteroseismology.tasks.injection_coverage import hpd_rank
+    z = dict(np.load(path))
+    inp = dict(np.load(mocks or support.DATA / "template_injection" / "mocks.npz"))
+    edges = z["edges"]
+    centres = 0.5 * (edges[1:] + edges[:-1])
+    inside = (z["x_true"] >= edges[0]) & (z["x_true"] < edges[-1])
+    rng = np.random.default_rng(93)
+    rank = np.full(inside.size, np.nan)
+    for i in np.flatnonzero(inside):
+        prior = loo_prior(inp, int(z["kind"][i]), int(z["star"][i]), centres)
+        post = np.asarray(z["p"][i], float) * prior
+        post /= max(post.sum(), 1e-300)
+        b = int(np.clip(np.searchsorted(edges, z["x_true"][i]) - 1, 0, centres.size - 1))
+        rank[i] = hpd_rank(post, b, float(rng.random()))
+    peak = centres[np.argmax(z["p"], axis=1)]
+    terciles = np.quantile(z["snr"], [1 / 3, 2 / 3]) if terciles is None else terciles
+    out = {}
+    for k in np.unique(z["kind"]):
+        for lab, sel in (("faint", z["snr"] < terciles[0]), ("middle", (z["snr"] >= terciles[0]) & (z["snr"] < terciles[1])),
+                         ("bright", z["snr"] >= terciles[1])):
+            s = sel & inside & (z["kind"] == k)
+            if s.sum() < 5:
+                continue
+            off = peak[s] - z["x_true"][s]
+            out[(int(k), lab)] = {"n": int(s.sum()), "snr": float(np.median(z["snr"][s])),
+                                  "cover50": float(np.mean(rank[s] < 0.5)), "cover90": float(np.mean(rank[s] < 0.9)),
+                                  "peak_offset": float(np.median(off)), "peak_right": float(np.mean(np.abs(off) < 0.1)),
+                                  "slope": float(np.polyfit(z["x_true"][s], peak[s], 1)[0])}
+    return {"groups": out, "terciles": terciles}
+
+
+def read_control(write: bool = True) -> dict:
+    """Numbers ``cvc`` (module docstring, "The control"): the control's diagnosis beside v1's, the S/N thirds v1's (v1's
+    alone while the control is not fetched)."""
+    import study_support as support
+    v1 = diagnose(support.DATA / "runs" / V1 / "summary" / "results.npz")
+    path = support.DATA / "runs" / NAME / "summary" / "results.npz"
+    ctl = diagnose(path, terciles=v1["terciles"]) if path.exists() else {"groups": {}}   # v1's half until it is fetched
+    nums = {}
+    words = {0: "Kepler", 1: "N", 3: "Template"}
+    for res in (ctl, v1):
+        for (k, lab), g in res["groups"].items():
+            w = f"cvc{words.get(k, str(k))}{lab.capitalize()}"
+            nums.update({f"{w}N": str(g["n"]), f"{w}Fifty": f"{100 * g['cover50']:.0f}",
+                         f"{w}Ninety": f"{100 * g['cover90']:.0f}", f"{w}PeakOffset": f"{g['peak_offset']:+.2f}",
+                         f"{w}Slope": f"{g['slope']:+.2f}"})
+    if write:
+        support.replace_numbers("cvc", nums)
+    return {"control": ctl, "v1": v1, "numbers": nums}
+
+
+if __name__ == "__main__" and "--read-control" in sys.argv[1:]:
+    r = read_control()
+    for name in ("v1", "control"):
+        for key, g in r[name]["groups"].items():
+            print(name, key, {k: round(v, 2) for k, v in g.items()})
+
+
+def laplace_check(n_faint: int = 4, n_bright: int = 2, write: bool = True) -> dict:
+    """Numbers ``cvl``: the amplitude's Laplace step (``class_evidence.laplace_in_u``) against a 301-node quadrature in
+    ln A under the same prior, along x = log₁₀ ν_c (120 points over the grid's range, the likelihood summed over Q of 10
+    and 100 and s of 0.25 and 0.75, c = 1), on Kepler mocks at T1's noise (study 98's input, faint and bright by S/N):
+    whether Laplace's error varies with ν_c, which would tilt the faint likelihoods."""
+    import jax
+    import jax.numpy as jnp
+    import study_support as support
+
+    from gaia_asteroseismology.star_inference.batched_evidence import _loglike
+    from gaia_asteroseismology.star_inference.grid_evaluator import (
+        MODEL,
+        CellEvaluator,
+        GridPriors,
+        _cell,
+    )
+    from gaia_asteroseismology.star_inference.star_likelihood import StarData
+    from gaia_asteroseismology.tasks import lsp_injection as li
+    from gaia_asteroseismology.tasks.template_injection import MASKED
+    jax.config.update("jax_enable_x64", True)
+    inp = li.load_input(support.DATA / "lsp_injection" / "mocks.npz")
+    names = "b70,ecl0,b45,b20,bulge,lmc".split(",")
+    rng = np.random.default_rng(0)
+    snrs, picks = [], []
+    for s_ in range(len(inp["numax_yu"])):                 # one mock a Kepler star (set b70), its S/N
+        seed = 98 * 1_000_003 + ((((0 * 1000 + s_) * 100 + 0) * 10 + 0) * 100 + 0)
+        t, y, sig, truth = li.make_mock(inp, 0, s_, names[0], 0.004, 0, seed)
+        ok = sig < MASKED / 10
+        snrs.append(np.std(y[ok]) / np.median(sig[ok]))
+        picks.append((t[ok], y[ok], sig[ok], float(np.log10(truth[0]))))
+    snrs = np.array(snrs)
+    q1, q2 = np.quantile(snrs, [1 / 3, 2 / 3])
+    chosen = [("faint", i) for i in rng.choice(np.flatnonzero(snrs < q1), n_faint, replace=False)] + \
+             [("bright", i) for i in rng.choice(np.flatnonzero(snrs >= q2), n_bright, replace=False)]
+    xs = np.linspace(-3.0, -0.3, 120)
+    pri = GridPriors()
+    rows = []
+    def profiles(star):
+        a, mu_u, s_u, noise = CellEvaluator(star, pri).arrays, pri.mu_u, pri.s_u, star.noise
+        nu = 10 ** xs
+        theta = jnp.asarray(np.concatenate([np.column_stack([nu, nu / q, np.full_like(nu, sh), np.ones_like(nu)])
+                                            for q in (10.0, 100.0) for sh in (0.25, 0.75)]))
+        lap = jax.jit(jax.vmap(lambda th: _cell(a, th, mu_u, s_u, noise, False, pri.newton_steps, pri.refits,
+                                                MODEL)[0]))(theta)
+        u = mu_u + s_u * jnp.linspace(-8, 8, 301)
+        w = jnp.log(jnp.gradient(u)) - 0.5 * ((u - mu_u) / s_u) ** 2 - jnp.log(s_u) - 0.5 * jnp.log(2 * jnp.pi)
+
+        def quad(th):
+            ll = jax.vmap(lambda uu: _loglike(a, MODEL, tuple(th[k] for k in range(4)), jnp.exp(uu), None, noise,
+                                              False).log_likelihood)(u)
+            return jax.scipy.special.logsumexp(ll + w)
+        qd = jax.jit(jax.vmap(quad))(theta)
+        return (np.logaddexp.reduce(np.asarray(lap).reshape(4, -1), 0),
+                np.logaddexp.reduce(np.asarray(qd).reshape(4, -1), 0))
+    for lab, i in chosen:
+        t, y, sig, xt = picks[i]
+        pl, pq = profiles(StarData(t, np.zeros(t.size, int), y, sig))
+        d = pl - pq
+        rows.append({"kind": lab, "snr": float(snrs[i]), "spread": float(d.max() - d.min()),
+                     "slope": float(np.polyfit(xs, d, 1)[0]), "same_peak": bool(np.argmax(pl) == np.argmax(pq)),
+                     "peak_offset": float(xs[np.argmax(pq)] - xt)})
+    faint = [r for r in rows if r["kind"] == "faint"]
+    nums = {"cvlFaintStars": str(len(faint)), "cvlFaintSpread": f"{max(r['spread'] for r in faint):.2f}",
+            "cvlFaintSlope": f"{max(abs(r['slope']) for r in faint):.2f}",
+            "cvlSamePeak": str(sum(r["same_peak"] for r in rows)), "cvlStars": str(len(rows))}
+    if write:
+        support.replace_numbers("cvl", nums)
+    return {"rows": rows, "numbers": nums}
+
+
+if __name__ == "__main__" and "--laplace" in sys.argv[1:]:
+    r = laplace_check()
+    for row in r["rows"]:
+        print(row)
+    print(r["numbers"])
+
