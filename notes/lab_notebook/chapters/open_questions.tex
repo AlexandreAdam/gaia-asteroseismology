@@ -943,3 +943,21 @@ overconfident in aggregate, because they hardly constrain the law. The untested 
 takes smoothed terms; if both fall short, the likelihood's errors are inflated and the template revisited before DR4's
 bright stars are used; if both hold, the likelihood is trusted as it is. The population model's contamination component
 already absorbs gross per-star failures; this question is about the subtle ones.
+
+\section{Steps in the likelihood from the outlier EM (raised 2026-12-01)}\label{sec:q_em_steps}
+\textbf{The question.} The likelihood with outliers is a profile over the EM's soft choice of outlier rows, at the EM's
+fixed point. Where that fixed point has two basins, the likelihood jumps where the basin reached from the EM's start
+changes: study 101 found a jump of \bmxVFineJump{}\,nat across \bmxVFineStep\,dex in $\nu_c$ on one star in
+\bmxVInformative{} (Chapter~\ref{ch:a68_blend_mixture}, ``The star the mixture moves''), in the blend mixture's
+``no blend'' node; the blend columns of the single scale had smoothed it over. For the grid it is a false mode one cell
+wide; for importance sampling, a heavy weight; for the network, a likelihood it cannot learn.
+
+\textbf{What is not known}: how often, on real data and under each prior; whether the higher basin is the better
+answer everywhere nearby (the EM missing it from its start) or a spurious one; the rows flagged on either side.
+
+\textbf{Options}, cheapest first: (1) count them: on the DR4 pilot's comparison of the two priors, the stars whose
+stage grid has an isolated cell far above its neighbours; (2) start the EM from both ends (no outliers; the rows the
+fit at the neighbouring cell flagged) and keep the higher fixed point, so the profile is a maximum, not a start's
+accident; (3) marginalize the outlier choice instead of profiling it (an EM of the outlier rate only, the rows'
+probabilities integrated), smooth by construction, at the cost of the closed form.
+

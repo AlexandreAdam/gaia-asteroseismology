@@ -1,5 +1,5 @@
 \chapter[Each star's blend prior in the likelihood]{Each star's blend prior in the likelihood (audit F6, study 101,
-2026-12-01, running)}\label{ch:a68_blend_mixture}
+2026-12-01)}\label{ch:a68_blend_mixture}
 
 \section{Purpose}\label{sec:a68_purpose}
 A companion inside Gaia's window enters it by a fraction that depends on the scan angle, and the likelihood absorbs it in
@@ -29,31 +29,89 @@ design (one outlier fit) is accurate enough.
   the light, at 0.3--1$''$). (A) one outlier fit shared by the nodes against one per
   node, at each star's truth and three points off it in $\nu_c$; (B) the likelihood along $\nu_c$ ($\pm0.3$\,dex, 41
   points, the other parameters at the truth) with the single scale and with the mixture: the posterior mean's pull,
-  the share of stars whose mode is more than 0.05\,dex off, and the log likelihood at the truth; (C) the cost per
-  evaluation.
+  the share of stars whose mode is more than 0.05\,dex off, and the log likelihood at the truth; (D) the star whose
+  mode the mixture moves, on a line a hundred times finer, each node alone; (C) the cost per evaluation.
 \end{itemize}
 
 \section{Results}\label{sec:a68_results}
-Study 101 is running on the laptop (2026-12-01). What is known so far comes from building it:
+Figure~\ref{fig:a68_mixture}; \bmxVClean{} unblended stars of the v2 preset (of \bmxVStars{}) and \bmxSStars{} forced
+strong blends.
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-\item \textbf{One outlier fit does not serve every node.} The likelihood's swap of each row's Gaussian factor for its
-  mixture factor (M-Eq.~\eqref{M-eq:mixll}) holds only at the outlier EM's fixed point. Evaluated at the widest node's
-  outlier probabilities, the narrower nodes came out higher than their own fit by hundreds of nats on a star far from
-  its truth in $\nu_c$, where the EM had flagged a quarter of the rows: a false peak in the making. Each node now has its
-  own EM, as the exact mixture of per-node fits does; part A measures what a shared fit would have cost.
-\item \textbf{The cost.} With its own EM per node the mixture costs 1.9--3.5 times an evaluation of the stage's
-  evaluator on the laptop's CPU (three stars, 512 points each), not the one evaluation we believed.
+\item \textbf{(A) One outlier fit does not serve every node.} The likelihood's swap of each row's Gaussian factor for its
+  mixture factor (M-Eq.~\eqref{M-eq:mixll}) holds only at the outlier EM's fixed point, so the nodes evaluated at the
+  widest node's outlier probabilities come out wrong: by a median \bmxVSharedMedian{}\,nat, but by more than 0.05\,nat
+  in \bmxVSharedOver\,\% of the evaluations, \bmxVSharedNinety{}\,nat at the 90th percentile and \bmxVSharedWorst{}\,nat
+  at worst (strong blends: \bmxSSharedOver\,\%, \bmxSSharedNinety{} and \bmxSSharedWorst{}\,nat), and always upwards, a
+  false peak in the making. Each node has its own EM.
+\item \textbf{(B) The Occam factor.} At the truth the mixture's log likelihood is \bmxVOccamMedian{}\,nat above the
+  single scale's on the median unblended star (\bmxVOccamLow{} to \bmxVOccamHigh{} from the 10th to the 90th
+  percentile): the physical prior puts almost all its weight on ``no blend'', and the twelve columns' Occam factor is
+  gone. On the forced strong blends the sign turns: \bmxSOccamMedian{}\,nat (\bmxSOccamLow{} to \bmxSOccamHigh): a
+  companion carrying 2--30\,\% of a giant's light is one the physical prior holds unlikely, and it charges it.
+\item \textbf{(B) $\nu_c$ is unchanged on the bulk.} Of the \bmxVInformative{} informative unblended stars,
+  \bmxVBulk{} have a pull below 5 under both priors; on them the pull's spread is \bmxVInfPullSdBulkSingle{} with the
+  single scale and \bmxVInfPullSdBulkMixture{} with the mixture, and the posterior's width the same (median ratio
+  \bmxVInfSdRatioMedian). On the strong blends, likewise: \bmxSInfPullSdSingle{} and \bmxSInfPullSdMixture, no mode off
+  under either. The pulls are coarse: the posterior along $\nu_c$, the other parameters held at the truth, is narrower
+  than half the grid's step (0.015\,dex) for \bmxVUnresolvedSingle\,\% of these stars (\bmxVUnresolvedMixture\,\% with
+  the mixture), whose pull is then zero by construction, the truth being a grid point. The pull's spread over all the
+  informative stars, \bmxVInfPullSdSingle{} against \bmxVInfPullSdMixture, is set by two stars: one whose mode both
+  priors put far off, and one the mixture moves.
+\item \textbf{(D) The star the mixture moves} (\bmxVModeMoved{} of \bmxVInformative): with the single scale its mode is
+  at the truth; with the mixture at \bmxVMovedOffset\,dex, \bmxVMovedAboveTruth{}\,nat above the truth and an isolated
+  grid point, \bmxVMovedAboveNeighbours{}\,nat above both its neighbours. On a line a hundred times finer it is a step,
+  not a peak: the log likelihood jumps by \bmxVFineJump{}\,nat across \bmxVFineStep\,dex, holds for a few thousandths of
+  a dex, and falls back in steps, where the single scale's changes by at most \bmxVFineJumpSingle{}\,nat between
+  neighbouring points. The step is in the ``no blend'' node and the next (whose weights carry the mixture), not in the
+  two wider ones. A likelihood that jumps by tens of nats over $10^{-3}$\,dex has the signature of the outlier EM
+  changing fixed point, not of the model: without the blend columns the EM's choice of outlier rows would have two
+  basins there, and which one it reaches from its start would change abruptly with $\nu_c$ (the rows it flags on
+  either side not yet compared).
+\item \textbf{(C) The cost.} \bmxVSecondsMixture{}\,ms per evaluation against \bmxVSecondsSingle{}\,ms
+  (\bmxVCostRatio{} times; strong blends \bmxSSecondsMixture{} against \bmxSSecondsSingle{}\,ms) on the laptop's CPU,
+  not the one evaluation we believed: each node runs its own EM.
 \end{itemize}
-The results of parts A--C, on \(300\) stars of the v2 preset and \(120\) forced strong blends, go here when the run ends.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bv01_blend_mixture}
+\caption{bv01. Left: one outlier fit shared by the nodes, its error in log L against each node's own fit (dashed:
+0.05\,nat). Middle: the mixture's log L at the truth against the single scale's, per star. Right: the star whose mode
+the mixture moves, its log L along $\nu_c$ (the other parameters at the truth), from each curve's peak, with the fine
+line (orange) around the mixture's spike.}
+\label{fig:a68_mixture}
+\end{figure}
+
+\section{Discussion}\label{sec:a68_discussion}
+On simulated stars the mixture does what a prior should and little else: it removes a penalty of about thirty nats on
+every unblended star, charges the strong blends it holds unlikely, and leaves $\nu_c$ where it was on the bulk, at
+three times the cost. That is what a simulation could show: its stars follow the model, their blends are drawn from the
+same physical prior, so the single scale's columns had little real power to absorb. Where the two priors should part
+is on real data, with real companions, a real image diagnostic and whatever misfit the template leaves at the scanning
+law's frequencies, which the broad columns can soak up and the narrow ones cannot. The Occam factor matters there too:
+it is the same on every unblended star, but not on the blends, so the evidence the population weights (T1 against the
+contamination component) moves with the prior.
+
+The moved star is the finding to carry forward. Its step is not the mixture's fault: it is the outlier EM's, the
+likelihood's profile over a discrete choice of outlier rows, which the blend columns had smoothed over. The single
+scale's likelihood can have the same steps where its columns do not cover them, and a mixture whose main node has no
+columns exposes more of them. For the grid a step is a false mode one cell wide; for importance sampling, a heavy
+weight. How often it happens is one star in \bmxVInformative{} here, on a 0.015\,dex grid that sees only the steps it
+happens to land on.
+
+What this does not settle: the posterior's shape below the grid's step, which a finer line on more stars would; and
+the real-data comparison, which carries the decision.
 
 \section{Decisions (2026-12-01)}\label{sec:a68_decisions}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item Each node of the blend mixture is fitted with its own outlier EM (\code{star\_likelihood}).
 \item \code{star-stage -{}-blend-prior} takes \code{fixed} (the single scale, the likelihood the rehearsal and the gold
-  sample were run with) by default until Alexandre decides, the mixture costing 2--3.5 times and the DR4 campaign being
-  planned from \code{main}; \code{physical} is the mixture.
+  sample were run with) by default until Alexandre decides, the mixture costing \bmxVCostRatio{} times and the DR4
+  campaign being planned from \code{main}; \code{physical} is the mixture.
 \item The physical prior is to be tested on real data first (Alexandre, 2026-12-01: top priority): the DR4 pilot's stage
   run with both priors on the same stars, compared star by star (evidence, $\nu_{\max}$, the posterior mass at the scanning
   law's frequencies, the flag and capture rates) and on the law, with Gaia's image diagnostic $A_{\rm IPD}$ marking the
-  stars likeliest to be blended.
+  stars likeliest to be blended; and, per star, the steps of the outlier EM: the stars whose likelihood along the
+  stage's grid has an isolated cell far above its neighbours, under each prior.
+\item The outlier EM's steps go to the open questions (Section~\ref{sec:q_em_steps}).
 \end{itemize}

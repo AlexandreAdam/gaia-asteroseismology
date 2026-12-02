@@ -14,17 +14,24 @@ stream's preset, its blends drawn from the same physical prior, and a set with f
   B. **The gain.** The likelihood along ν_c (41 points over ±0.3 dex, the other parameters at the truth, uniform in
      log ν_c) with the single scale and with the mixture, on the informative stars (posterior sd below 0.05 dex with
      the single scale: elsewhere the mode and the pull mean little): the posterior mean's pull (mean − truth)/sd, its
-     mean, sd, median |pull| and share above 3, the share of modes more than 0.05 dex off, the posterior's width under
-     the mixture against the single scale's; and the log L at the truth on every unblended star (the Occam factor of
+     mean and sd (also over the bulk, |pull| < 5 under both), median |pull| and share above 3, the share of modes more
+     than 0.05 dex off, the share of posteriors narrower than half the grid's step (unresolved: their pull is 0 by
+     construction, the truth being a grid point), the stars whose mode the prior moves by more than 0.05 dex and the
+     likelihood of the one it moves most; and the log L at the truth on every unblended star (the Occam factor of
      the twelve columns); on the unblended stars of the v2 preset and on the forced strong blends. Per-star arrays in
      ``data/blend_mixture_<set>.npz``.
+  D. **The moved star, finely**: the star whose mode the mixture moves most, its log L on 25 points over ±0.012 dex
+     around the mixture's mode, with the single scale, the mixture and each node alone: the largest step between
+     neighbouring points (a smooth likelihood changes by little over 0.001 dex; a step is the outlier EM changing
+     fixed point).
   C. **The cost**: seconds per evaluation with and without the mixture (laptop CPU, after compilation).
 
-Numbers ``bmx…``, figure bv01. Laptop, minutes.
+Numbers ``bmx…``, figure bv01. Laptop, about three hours (300 + 120 stars); ``--read`` redoes the numbers and the
+figure from the saved arrays in seconds.
 
 Usage:
 
-    python studies/101_blend_mixture.py [--stars 300] [--strong 120]
+    python studies/101_blend_mixture.py [--stars 300] [--strong 120] [--read]
 """
 from __future__ import annotations
 
@@ -43,6 +50,7 @@ N_GRID = 41
 OFFSETS = (0.0, -0.15, -0.05, 0.05)            # dex in ν_c, the points of part A
 OFF_DEX = 0.05                                  # a mode farther than this from the truth: "off"
 INFORMATIVE_DEX = 0.05                          # a star whose ν_c posterior (single scale) is narrower: informative
+BULK_PULL = 5.0                                 # pulls below this under both priors: the bulk, without the stray stars
 
 
 def survey(n: int, seed: int, strong: bool):
@@ -145,20 +153,185 @@ def posterior_summary(ll, grid):
     return mean, sd, grid[np.argmax(ll, axis=1)]
 
 
+FINE_DEX = 0.012                                # the moved star's fine scan: ± this around its mixture mode
+N_FINE = 25
+
+
+def moved_star(z):
+    """The informative unblended star whose mode the mixture moves most (index among the clean stars), or None."""
+    grid, clean, informative = z["grid"], z["clean"], z["informative"]
+    mode_s = posterior_summary(z["ll_single"][clean], grid)[2][informative]
+    mode_m = posterior_summary(z["ll_mixture"][clean], grid)[2][informative]
+    moved = np.abs(mode_m - mode_s) > OFF_DEX
+    if not moved.any():
+        return None
+    return int(np.flatnonzero(informative)[np.flatnonzero(moved)[np.argmax(np.abs(mode_m - mode_s)[moved])]])
+
+
+def fine_scan(rows, z) -> dict:
+    """Part D: the moved star's log L on a fine line in ν_c around its mixture mode (``N_FINE`` points over
+    ±``FINE_DEX``), with the single scale, the mixture and each node alone (rows: single, mixture, node 0, 1, …)."""
+    import dataclasses
+
+    from gaia_asteroseismology.amortized import exact
+    from gaia_asteroseismology.amortized.stream import PARAMS
+    k = moved_star(z)
+    if k is None:
+        return {}
+    clean_rows = [r for r, c in zip(rows, z["clean"], strict=True) if c]
+    mixed, single, theta = clean_rows[k][:3]
+    centre = z["grid"][int(np.argmax(z["ll_mixture"][z["clean"]][k]))]
+    offs = np.linspace(centre - FINE_DEX, centre + FINE_DEX, N_FINE)
+    th = np.repeat(theta[None, :], N_FINE, axis=0)
+    th[:, PARAMS.index("frequency")] *= 10 ** offs
+    lw = np.asarray(mixed.blend.log_weights)
+    stars = [single, mixed]
+    for m in np.flatnonzero(np.isfinite(lw)):
+        one = np.full_like(lw, -np.inf)
+        one[m] = 0.0
+        stars.append(dataclasses.replace(mixed, blend=mixed.blend._replace(log_weights=one)))
+    ll = exact.log_likelihood(stars, np.repeat(th[None], len(stars), axis=0), chunk=N_FINE, lsp=True)
+    return {"fine_star": k, "fine_offsets": offs, "fine_ll": np.asarray(ll)}
+
+
+def summarize(name: str, z) -> dict:
+    """Parts A–C's statistics of one set from its saved arrays (``data/blend_mixture_<set>.npz``)."""
+    grid, clean, informative = z["grid"], z["clean"], z["informative"]
+    step = grid[1] - grid[0]
+    out = {}
+    for tag in ("single", "mixture"):
+        ll = z[f"ll_{tag}"][clean]
+        mean, sd, mode = posterior_summary(ll, grid)
+        out[tag] = {"ll": ll, "pull": (mean / sd)[informative], "sd": sd[informative], "mode": mode[informative],
+                    "at_truth": ll[:, N_GRID // 2]}
+    s, m = out["single"], out["mixture"]
+    moved = np.abs(m["mode"] - s["mode"]) > OFF_DEX                # informative stars whose mode the prior moves
+    bulk = (np.abs(s["pull"]) < BULK_PULL) & (np.abs(m["pull"]) < BULK_PULL)
+    occam = m["at_truth"] - s["at_truth"]
+    p = "bmxV" if name == "v2" else "bmxS"
+    d = z["shared_error"]
+    nums = {
+        f"{p}Stars": str(int(clean.size)), f"{p}Clean": str(int(clean.sum())), f"{p}Blended": str(int(z["blended"].sum())),
+        f"{p}SharedMedian": f"{np.median(np.abs(d)):.2f}", f"{p}SharedNinety": f"{np.percentile(np.abs(d), 90):.1f}",
+        f"{p}SharedWorst": f"{np.max(np.abs(d)):.0f}", f"{p}SharedOver": f"{100 * np.mean(np.abs(d) > 0.05):.0f}",
+        f"{p}Informative": str(int(informative.sum())),
+        f"{p}InfSdRatioMedian": f"{np.nanmedian(m['sd'] / s['sd']):.2f}",
+        f"{p}ModeMoved": str(int(moved.sum())),
+        f"{p}OccamMedian": f"{np.median(occam):.1f}", f"{p}OccamLow": f"{np.percentile(occam, 10):.1f}",
+        f"{p}OccamHigh": f"{np.percentile(occam, 90):.1f}",
+        f"{p}SecondsSingle": f"{float(z['seconds_single']) * 1e3:.1f}",
+        f"{p}SecondsMixture": f"{float(z['seconds_mixture']) * 1e3:.1f}",
+        f"{p}CostRatio": f"{float(z['seconds_mixture'] / z['seconds_single']):.1f}",
+    }
+    for tag, key in (("single", "Single"), ("mixture", "Mixture")):
+        o = out[tag]
+        nums.update({
+            f"{p}InfPullMean{key}": f"{np.nanmean(o['pull']):+.2f}", f"{p}InfPullSd{key}": f"{np.nanstd(o['pull']):.2f}",
+            f"{p}InfPullSdBulk{key}": f"{np.nanstd(o['pull'][bulk]):.2f}",
+            f"{p}InfOff{key}": f"{100 * np.mean(np.abs(o['mode']) > OFF_DEX):.1f}",
+            f"{p}InfAbsPullMedian{key}": f"{np.nanmedian(np.abs(o['pull'])):.2f}",
+            f"{p}InfOverThree{key}": f"{100 * np.nanmean(np.abs(o['pull']) > 3):.1f}",
+            f"{p}Unresolved{key}": f"{100 * np.mean(o['sd'] < step / 2):.0f}",
+        })
+    nums[f"{p}Bulk"] = str(int(bulk.sum()))
+    star = moved_star(z)
+    if star is not None:                                            # the star the mixture moves most
+        lm = m["ll"][star]
+        j = int(np.argmax(lm))
+        nums.update({f"{p}MovedOffset": f"{grid[j]:+.2f}", f"{p}MovedAboveTruth": f"{lm[j] - lm[N_GRID // 2]:.1f}",
+                     f"{p}MovedAboveNeighbours": f"{lm[j] - max(lm[max(j - 1, 0)], lm[min(j + 1, N_GRID - 1)]):.0f}"})
+    if "fine_ll" in z.files:                                        # part D: the mixture's largest step on the fine line
+        steps = np.abs(np.diff(z["fine_ll"][1]))
+        nums.update({f"{p}FineJump": f"{steps.max():.0f}",
+                     f"{p}FineStep": f"{z['fine_offsets'][1] - z['fine_offsets'][0]:.3f}",
+                     f"{p}FineJumpSingle": f"{np.abs(np.diff(z['fine_ll'][0])).max():.1f}"})
+    fine = {k: z[k] for k in ("fine_offsets", "fine_ll") if k in z.files}
+    return {"nums": nums, "out": out, "occam": occam, "d": d, "grid": grid, "star": star, **fine}
+
+
+def figure(res: dict, write: bool = True):
+    """bv01: (a) the shared outlier fit's error, (b) the log L gain at the truth, (c) the star the mixture moves most."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    names = {"v2": "physical blends", "strong": "strong blends"}
+    colour = {"v2": ps.COLOURS[0], "strong": ps.COLOURS[3]}
+    with ps.style():
+        fig, axes = plt.subplots(1, 3, figsize=(ps.WIDTH * 1.5, 3.3))
+        ax = axes[0]
+        for name, r in res.items():
+            d = np.sort(np.abs(r["d"]))
+            ax.plot(np.maximum(d, 1e-4), np.linspace(0, 1, d.size), color=colour[name], label=names[name])
+        ax.axvline(0.05, color="0.4", ls="--")
+        ax.set(xscale="log", xlabel="Error in log L [nat]", ylabel="Share of evaluations",
+               title="One outlier fit for all nodes")
+        ax.legend(loc="lower right")
+        ax = axes[1]
+        bins = np.linspace(-60, 60, 41)
+        for name, r in res.items():
+            ax.hist(np.clip(r["occam"], -60, 60), bins, histtype="step", color=colour[name], lw=1.8, density=True,
+                    label=names[name])
+        ax.axvline(0, color="0.4", ls=":")
+        ax.set(xlabel="Gain in log L at the truth [nat]", ylabel="Density", title="Mixture against one scale")
+        ax.legend(loc="upper left")
+        ax = axes[2]
+        r = res["v2"]
+        if r["star"] is not None:
+            for tag, c, label in (("single", "0.45", "one scale"), ("mixture", ps.COLOURS[0], "mixture")):
+                ll = r["out"][tag]["ll"][r["star"]]
+                ax.plot(r["grid"], ll - ll.max(), "o-", ms=3, color=c, label=label)
+            if "fine_ll" in r:                                      # the fine line, on the coarse grid's scale
+                top = r["out"]["mixture"]["ll"][r["star"]].max()
+                ax.plot(r["fine_offsets"], r["fine_ll"][1] - top, ".", ms=4, color=ps.COLOURS[2],
+                        label="mixture, fine")
+            ax.axvline(0, color="0.4", ls=":")
+            ax.set(xlim=(-0.15, 0.15), ylim=(-50, 5), xlabel=r"Offset in $\log\nu_c$ [dex]",
+                   ylabel="log L, from its peak [nat]", title="The star the mixture moves")
+            ax.legend(loc="lower center", fontsize=9)
+        ps.save(fig, "bv01_blend_mixture.pdf", write=write)
+
+
 def main():
-    from study_support import DATA, FIGURES, apply_style, replace_numbers
+    from study_support import DATA, replace_numbers
     ap = argparse.ArgumentParser()
     ap.add_argument("--stars", type=int, default=300)
     ap.add_argument("--strong", type=int, default=120)
     ap.add_argument("--seed", type=int, default=101)
+    ap.add_argument("--read", action="store_true", help="numbers and figure from the saved arrays only")
+    ap.add_argument("--fine", action="store_true", help="only part D, added to the saved arrays (minutes)")
     args = ap.parse_args()
+    if args.fine:
+        add_fine(args)
+    elif not args.read:
+        compute(args)
+    res = {name: summarize(name, np.load(DATA / f"blend_mixture_{name}.npz")) for name in ("v2", "strong")}
+    nums = {k: v for r in res.values() for k, v in r["nums"].items()}
+    for name, r in res.items():
+        print(name, r["nums"], flush=True)
+    replace_numbers("bmx", nums)
+    figure(res)
+    print("figure bv01 written")
+
+
+def add_fine(args):
+    """Part D alone on the saved v2 arrays (the stars redrawn from the same seed)."""
     import jax
+    from study_support import DATA
+    jax.config.update("jax_enable_x64", True)
+    path = DATA / "blend_mixture_v2.npz"
+    z = dict(np.load(path))
+    z.update(fine_scan(survey(args.stars, args.seed, False), np.load(path)))
+    np.savez(path, **z)
+
+
+def compute(args):
+    """Parts A–C on the two sets; per-star arrays and the cost into ``data/blend_mixture_<set>.npz``."""
+    import jax
+    from study_support import DATA
     jax.config.update("jax_enable_x64", True)
     from gaia_asteroseismology.amortized import exact
     from gaia_asteroseismology.amortized.stream import PARAMS
     f = PARAMS.index("frequency")
     sets = {"v2": survey(args.stars, args.seed, False), "strong": survey(args.strong, args.seed, True)}
-    nums, res = {}, {}
     for name, rows in sets.items():
         mixed = [r[0] for r in rows]
         single = [r[1] for r in rows]
@@ -175,17 +348,7 @@ def main():
         ll_s, grid = along_nu(single, theta)
         ll_m, _ = along_nu(mixed, theta)
         clean = ~blended if name == "v2" else np.ones(len(rows), bool)
-        out = {}
-        sd_single = posterior_summary(ll_s[clean], grid)[1]
-        informative = sd_single < INFORMATIVE_DEX                  # stars whose ν_c the likelihood pins down
-        for tag, ll in (("single", ll_s), ("mixture", ll_m)):
-            mean, sd, mode = posterior_summary(ll[clean], grid)
-            pull = mean / sd
-            out[tag] = {"pull": pull, "off": np.abs(mode) > OFF_DEX, "at_truth": ll[clean, N_GRID // 2],
-                        "pull_inf": pull[informative], "off_inf": (np.abs(mode) > OFF_DEX)[informative],
-                        "sd_inf": sd[informative]}
-        out["sd_ratio"] = out["mixture"]["sd_inf"] / out["single"]["sd_inf"]   # how much narrower the mixture's
-        occam = out["mixture"]["at_truth"] - out["single"]["at_truth"]
+        informative = posterior_summary(ll_s[clean], grid)[1] < INFORMATIVE_DEX    # ν_c pinned down (single scale)
         # C: cost (each first compiled on the same shapes)
         exact.log_likelihood(single[:32], th[:32], chunk=len(OFFSETS), lsp=True)
         exact.log_likelihood(mixed[:32], th[:32], chunk=len(OFFSETS), lsp=True)
@@ -194,57 +357,14 @@ def main():
         t1 = time.time()
         exact.log_likelihood(mixed[:32], th[:32], chunk=len(OFFSETS), lsp=True)
         t2 = time.time()
-        res[name] = {"d": d, "out": out, "occam": occam, "grid": grid, "n": int(clean.sum())}
-        np.savez(DATA / f"blend_mixture_{name}.npz", shared_error=d, ll_single=ll_s, ll_mixture=ll_m, grid=grid,
-                 clean=clean, informative=informative, theta=theta, blended=blended)
-        p = "bmxV" if name == "v2" else "bmxS"
-        nums.update({
-            f"{p}Stars": str(len(rows)), f"{p}Clean": str(int(clean.sum())),
-            f"{p}Blended": str(int(blended.sum())),
-            f"{p}SharedMedian": f"{np.median(np.abs(d)):.2f}", f"{p}SharedNinety": f"{np.quantile(np.abs(d), 0.9):.1f}",
-            f"{p}SharedWorst": f"{np.max(np.abs(d)):.0f}", f"{p}SharedOver": f"{100 * np.mean(np.abs(d) > 0.05):.0f}",
-            f"{p}Informative": str(int(informative.sum())),
-            f"{p}InfPullMeanSingle": f"{np.nanmean(out['single']['pull_inf']):+.2f}",
-            f"{p}InfPullMeanMixture": f"{np.nanmean(out['mixture']['pull_inf']):+.2f}",
-            f"{p}InfPullSdSingle": f"{np.nanstd(out['single']['pull_inf']):.2f}",
-            f"{p}InfPullSdMixture": f"{np.nanstd(out['mixture']['pull_inf']):.2f}",
-            f"{p}InfOffSingle": f"{100 * np.nanmean(out['single']['off_inf']):.1f}",
-            f"{p}InfOffMixture": f"{100 * np.nanmean(out['mixture']['off_inf']):.1f}",
-            f"{p}InfAbsPullMedianSingle": f"{np.nanmedian(np.abs(out['single']['pull_inf'])):.2f}",
-            f"{p}InfAbsPullMedianMixture": f"{np.nanmedian(np.abs(out['mixture']['pull_inf'])):.2f}",
-            f"{p}InfOverThreeSingle": f"{100 * np.nanmean(np.abs(out['single']['pull_inf']) > 3):.1f}",
-            f"{p}InfOverThreeMixture": f"{100 * np.nanmean(np.abs(out['mixture']['pull_inf']) > 3):.1f}",
-            f"{p}InfSdRatioMedian": f"{np.nanmedian(out['sd_ratio']):.2f}",
-            f"{p}OccamMedian": f"{np.median(occam):.1f}",
-            f"{p}SecondsSingle": f"{(t1 - t0) / (32 * len(OFFSETS)) * 1e3:.1f}",
-            f"{p}SecondsMixture": f"{(t2 - t1) / (32 * len(OFFSETS)) * 1e3:.1f}",
-        })
-        print(name, {k: v for k, v in nums.items() if k.startswith(p)}, flush=True)
-    replace_numbers("bmx", nums)
-
-    import matplotlib.pyplot as plt
-    apply_style()
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4.0))
-    ax = axes[0]
-    for name, c in (("v2", "C0"), ("strong", "C3")):
-        d = np.sort(np.abs(res[name]["d"]))
-        ax.plot(np.maximum(d, 1e-4), np.linspace(0, 1, d.size), color=c, label={"v2": "physical blends",
-                                                                                   "strong": "strong blends"}[name])
-    ax.axvline(0.05, color="0.4", ls="--")
-    ax.set(xscale="log", xlabel=r"$|\Delta \log L|$ [nat]", ylabel="share of evaluations",
-           title="A shared outlier fit's error")
-    ax.legend(loc="lower right")
-    bins = np.linspace(-4, 4, 33)
-    for ax, name, title in ((axes[1], "v2", "Unblended, informative"), (axes[2], "strong", "Strong blends, informative")):
-        for tag, c in (("single", "0.5"), ("mixture", "C0")):
-            ax.hist(np.clip(res[name]["out"][tag]["pull_inf"], -4, 4), bins, histtype="step", color=c, lw=1.6,
-                    label={"single": r"one scale, $\tau=0.03$", "mixture": "the star's mixture"}[tag])
-        ax.axvline(0, color="0.4", ls=":")
-        ax.set(xlabel=r"pull of $\log\nu_c$", ylabel="stars", title=title)
-        ax.legend(loc="upper left", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(FIGURES / "bv01_blend_mixture.pdf")
-    print("figure bv01 written")
+        path = DATA / f"blend_mixture_{name}.npz"
+        np.savez(path, shared_error=d, ll_single=ll_s, ll_mixture=ll_m, grid=grid,
+                 clean=clean, informative=informative, theta=theta, blended=blended,
+                 seconds_single=(t1 - t0) / (32 * len(OFFSETS)), seconds_mixture=(t2 - t1) / (32 * len(OFFSETS)))
+        if name == "v2":                                            # D: the moved star's fine line
+            z = dict(np.load(path))
+            z.update(fine_scan(rows, np.load(path)))
+            np.savez(path, **z)
 
 
 if __name__ == "__main__":
