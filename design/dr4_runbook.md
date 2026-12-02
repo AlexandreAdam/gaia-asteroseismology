@@ -39,6 +39,40 @@ unchanged by the new commits, or update only between runs.
   **after** DR4 (a retraining).
 - Δν: single stars carry almost none; the population sums weak information (A62). The Δν relation stays in the law.
 
+**T1's selection (changed 2026-12-02; the lab notebook's A69, A70):**
+- **The band, not the box.** 2.0 ≤ log L ≤ 3.2, T_eff ≥ 3300 K, log₁₀ T_eff ≤ 3.6802 − 0.0816 (log L − 2.0)
+  (`amortized.domain.T1`; the box, log L 2.5–3.7 and 3300–5200 K, kept as `t1-box` for the earlier studies). By MIST
+  69 % RGB against the box's 57 %: the hot edge removes the core-helium burners, the top edge the thermally pulsing AGB,
+  the bottom edge the red clump; the early AGB (27 %) cannot be cut and is a mixture term in the law. 787 170 DR4
+  stars by GSP-Phot and FLAME (dr29); the pilot cuts on our thermometer's (ℓ, T_eff).
+- **The per-star cut: S/N ≥ 1.** A star locks on to its ν_max between S/N 0.6 and 1.5 (study 103, bw03: the
+  posterior narrows from the prior's 0.78 dex to 0.11 dex, 0.5 → 4.6 bits); below S/N 1 its posterior is its prior.
+  The likelihood is calibrated above and below (A70); the cut is about information, not trust.
+- **Where the cut falls in the band** (the amplitude relation, A ∝ νmax^−0.71 calibrated on Kepler, against the
+  per-epoch noise, ~2 ppt at every G from 9 to 13: the per-transit floor and the instrument's jitter, so S/N is set by
+  the amplitude, that is by the luminosity, not by the magnitude):
+
+  | log L | νmax [µHz] | amplitude [ppt] | S/N | at twice the relation |
+  |---|---|---|---|---|
+  | 2.00 | 18 | 0.14 | 0.06 | 0.12 |
+  | 2.25 | 9.2 | 0.23 | 0.10 | 0.21 |
+  | 2.50 | 4.6 | 0.39 | 0.18 | 0.35 |
+  | 2.75 | 2.3 | 0.67 | 0.30 | 0.60 |
+  | 3.00 | 1.2 | 1.14 | 0.51 | 1.02 |
+  | 3.20 | 0.66 | 1.75 | 0.78 | 1.56 |
+
+  (At G = 11, the per-epoch noise 2.24 ppt; T_eff 300 K below the hot edge, on the branch's ridge.)
+  A star on the relation reaches S/N 1 only at the band's top, log L ≳ 3.0, and only with an amplitude above the
+  relation; the S/N ≥ 1 stars are mostly large-amplitude ones (study 71 put T1's S/N ≥ 3 stars mostly among DR3's
+  variables). **The per-star sample is the band's upper part, log L ≳ 2.9; the rest of the band, the Kepler regime
+  (log L 2.0–2.5, S/N 0.06–0.2) included, is measured collectively**: the law fitted on the per-star sample predicts
+  their νmax, tested on their likelihoods jointly (open question, A70: the amplitude must be reweighted in the
+  population fit first). Reproduce: `python studies/103_sbc.py --band-snr` (numbers `sbn…`).
+- **No retraining for the band.** The per-star stars (log L ≳ 2.9, νmax ≲ 1.5 µHz) are inside study 62's training
+  (log L 2.5–3.7, νmax ≤ 4.6 µHz); the first look runs the grid, whose range reaches 23 µHz. Caveats: the relation's
+  normalization (a factor ~2 moves the boundary to log L ~2.8, still inside); the jitter is study 63's until DR4's
+  instrument fit is fetched. The pilot's S/N counts by luminosity check it on DR4.
+
 **The per-star method (production route, not yet validated):** study 62's head (`template-head-lsp-gband-v0`, G only,
 7 parameters with the LSP) proposes; importance sampling against the exact likelihood (NPE-IS); k̂ flags bad proposals;
 the fallback ladder takes flagged stars (rung 1: 16 384 draws; rung 2 not built; nested sampling last). The grid is a
@@ -51,7 +85,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 |---|---|---|
 | December list (DR3) | 3.9 × 10⁶ candidates; 2.71 × 10⁶ of them in T1's G range (8–13) | study 50, A34 |
 | **DR4's pre-cut (measured 2026-12-02)** | **2 784 066** stars (query cuts 4 833 007); 309 820 quiet (after the rerun); 92.6 G epochs a star after cleaning against 74 by `phot_g_n_obs`/9 (open: §4, finding 4) | study 102, 83 |
-| T1 after all cuts | ~1.6 × 10⁵ stars (DR3's count) | study 37 |
+| T1 after all cuts | the band: 787 170 DR4 stars (GSP-Phot, FLAME; the box held 699 486); the per-star share at S/N ≥ 1 ~10–26 % before DR4 (study 71, the box; the pilot's summary gives DR4's) | dr29, study 71 |
 | NPE-IS, 16 384 draws | 7–12 A100-s a star; a one-star task 4.8 min (setup and compilation) | study 87, A54 |
 | the grid | ~5 A100-min a star | study 83's sizing |
 | a nested-sampling reference | 1.3–5.3 A100-h a star (two runs), more with the LSP | A54, study 88 |
@@ -155,7 +189,9 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
    take the band; the population fit's selection has the sloped hot edge (`Survey.box`'s fifth column, checked against
    a Monte Carlo of the cut); the book's dr14, dr16, dr27–dr29 draw it. The earlier studies (34, 36, 39, 55, 58, 62,
    66, 71, 86, 95) keep the box (`t1-box`), so their results stand. **Still to do before the band's pilot means what it
-   says**: (a) study 62's head retrained on the band (it learned ℓ 2.5–3.7, νmax 0.17–4.6 µHz; the band's stars below
+   says**: (a) ~~study 62's head retrained on the band~~ **not needed** (2026-12-02: on the amplitude relation a star
+   reaches S/N 1 only at log L ≳ 3.0, inside the head's training; the Kepler regime, log L 2.0–2.5, sits at S/N 0.06–0.2,
+   collective only; it learned ℓ 2.5–3.7, νmax 0.17–4.6 µHz; the band's stars below
    ℓ 2.5 reach ~18 µHz); (b) the simulated list's table (`t1_list_table`, ℓ 2.2–4.0 from DR3's list) regenerated
    from DR4's pre-cut down to ℓ ~1.8, then the rehearsal's survey on the band (it keeps `T1_BOX` until then); (c) the
    hot edge by each star's [Fe/H]. Until (a), the pilot's stars below ℓ 2.5 run on a head outside its training: k̂
@@ -192,7 +228,7 @@ submit the reader only once the writer's summary exists.
 4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5` and `dr4-thermometer-v1`: a check, not the
    result), then the result book.
 5. Open: one clean file fetched for its row flags (finding 4, the 92.6 against 74 epochs); the band's to-dos (finding 8:
-   the head retrained, the simulated table regenerated, the hot edge by [Fe/H]).
+   the simulated table regenerated, the hot edge by [Fe/H]; no retraining: the per-star stars are inside the head's range).
 
 **Fetching** is by `rsync` until autoslurm's fetch exists (G1): `rsync -a rusty:/mnt/home/aadam/ceph/gaia-seismo/<run>/<stage>
 data/runs/<run>/`. Small summaries can also be read from a task's log (`asl inspect <run> --job <stage> --log`).

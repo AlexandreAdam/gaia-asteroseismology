@@ -231,6 +231,49 @@ def information_by_snr(r: dict, write: bool = True) -> dict:
     return nums
 
 
+BAND_L = (2.0, 2.25, 2.5, 2.75, 3.0, 3.2)     # log L along T1's band (the runbook's table, 2026-12-02)
+BAND_WORDS = {2.0: "TwoZero", 2.25: "TwoQuarter", 2.5: "TwoHalf", 2.75: "TwoThreeQuarters", 3.0: "ThreeZero",
+              3.2: "ThreeTwo"}
+BAND_G = 11.0                                  # a mid-range magnitude: the per-epoch noise is ~2 ppt from G 9 to 13
+JITTER = 1.2e-3                                # the instrument's excess noise (study 63), until DR4's fit is read
+
+
+def band_snr(write: bool = True) -> dict:
+    """Where the per-star cut (S/N 1, bw03) falls along T1's band: at each log L, ν_max from the population model's
+    relations, T_eff 300 K below the band's hot edge (the branch's ridge), the amplitude from the population model's
+    amplitude relation (A ∝ ν_max^−0.71, Kepler-calibrated), the per-epoch noise the simulator's per-transit error at
+    ``BAND_G`` with ``JITTER`` added, and S/N = A / σ (the mocks' definition). Numbers ``sbn…`` (not ``sbc``: the
+    reading replaces its own prefix)."""
+    import study_support as support
+
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.conventions import microhertz_to_per_day
+    from gaia_asteroseismology.population_inference import population_model as pm
+    from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
+    from gaia_asteroseismology.simulation.star_data import relative_error
+    rel = pm.AmplitudeRelation()
+    sigma = float(np.hypot(relative_error(per_transit_error(BAND_G)), JITTER))
+    nums = {"sbnSigma": f"{1e3 * sigma:.1f}"}
+    rows = []
+    for ell in BAND_L:
+        nu = pm.numax_range_microhertz(pm.default_population(log_l_range=(ell, ell + 1e-6)))[0]
+        teff = float(T1.hot_edge(ell)) - 300.0
+        amp = float(10 ** rel.mean_log(microhertz_to_per_day(nu), teff))
+        key = BAND_WORDS[ell]
+        nums.update({f"sbn{key}Numax": f"{nu:.2g}", f"sbn{key}Amp": f"{1e3 * amp:.2f}",
+                     f"sbn{key}Snr": f"{amp / sigma:.2f}", f"sbn{key}SnrTwice": f"{2 * amp / sigma:.2f}"})
+        rows.append((ell, nu, teff, 1e3 * amp, amp / sigma, 2 * amp / sigma))
+    print(f"per-epoch noise at G {BAND_G:g}: {1e3 * sigma:.2f} ppt")
+    print(" log L  numax [µHz]  Teff [K]  A [ppt]   S/N   S/N at 2x")
+    for r in rows:
+        print(f" {r[0]:5.2f}  {r[1]:10.2f}  {r[2]:8.0f}  {r[3]:7.2f}  {r[4]:5.2f}  {r[5]:6.2f}")
+    if write:
+        support.replace_numbers("sbn", nums)
+    return nums
+
+
 if __name__ == "__main__":
+    if "--band-snr" in sys.argv[1:]:
+        band_snr()
     if "--read" in sys.argv[1:]:
         print(read())
