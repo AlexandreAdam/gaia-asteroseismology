@@ -304,11 +304,15 @@ def status(run_name: str, *, root=None, refresh: bool = True, logs: bool = False
     for sub in record["submissions"]:
         view = inspect_bundle(receipt_path=sub["receipt"], refresh=refresh)
         for job in view["jobs"]:
+            seen = {t["state"] for t in job["tasks"]}
+            left_queue = bool(seen & FAILED) and not seen & ACTIVE     # the array is out of the queue, some indices ended
             for t in job["tasks"]:
                 i = int(t["task_index"]) if t.get("task_index") is not None else 0
                 st = t["state"]
                 if st == "PENDING" and "DependencyNeverSatisfied" in str(t.get("reason") or ""):
                     st = "BLOCKED"                        # an upstream index failed; it will never start
+                if st == "UNKNOWN" and left_queue:        # cancelled before it started: sacct keeps no row for it
+                    st = "CANCELLED"                      # (2026-12-02: r2's 51 waiting thermometer tasks)
                 states.setdefault(job["name"], {})[i] = st
     run = Run.read(run_path(record, "run_file", root))
     done = {} if record.get("remote", True) else local_done(record["machine"], run_name)

@@ -327,3 +327,28 @@ def test_a_bundle_has_at_most_fifty_jobs_but_arrays_of_any_size():
     many = Run("many", tuple(Stage(f"s{i}", "echo", {}) for i in range(MAX_JOBS + 1)))
     with pytest.raises(TooManyJobs, match="51 jobs"):
         bundle(many, "abc")
+
+
+def test_indices_cancelled_before_they_started_count_as_failed(monkeypatch):
+    """An array cancelled while some of its indices still waited: sacct keeps no row for those (UNKNOWN). Once the
+    array has left the queue they are failed, so ``resubmit`` reruns them, even while another stage of the run is
+    queued (2026-12-02: r2's thermometer 49–99 left out of r3)."""
+    import autoslurm
+
+    from gaia_asteroseismology.jobs import commands
+    from gaia_asteroseismology.tasks import Run, Stage
+    run = Run("r", (Stage("a", "noop", count=4), Stage("b", "noop", count=1)))
+    record = {"submissions": [{"receipt": "one"}], "remote": True}
+    views = {"one": {"jobs": [{"name": "a", "tasks": [{"task_index": 0, "state": "CANCELLED"},
+                                                      {"task_index": 1, "state": "COMPLETED"},
+                                                      {"task_index": 2, "state": "UNKNOWN"},
+                                                      {"task_index": 3, "state": "UNKNOWN"}]},
+                              {"name": "b", "tasks": [{"task_index": None, "state": "PENDING"}]}]}}
+    monkeypatch.setattr(commands, "load_record", lambda name, root=None: record)
+    monkeypatch.setattr(commands, "run_path", lambda rec, key, root=None: "run.json")
+    monkeypatch.setattr(commands.Run, "read", classmethod(lambda cls, path: run))
+    monkeypatch.setattr(autoslurm, "inspect_bundle", lambda receipt_path, refresh=True, **k: views[receipt_path])
+    st = commands.status("r")
+    assert st["active"] and sorted((f["stage"], f["index"]) for f in st["failed"]) == [("a", 0), ("a", 2), ("a", 3)]
+    views["one"]["jobs"][0]["tasks"][1]["state"] = "RUNNING"          # still in the queue: unknown is not failed yet
+    assert sorted(f["index"] for f in commands.status("r")["failed"]) == [0]
