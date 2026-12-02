@@ -57,12 +57,15 @@ clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pi
 
 Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 81):
 
+    DR4_CAMPAIGN_STEP=early gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty   # dust and 2MASS, ahead
+    gaia-seismo-jobs submit dr4-early-v0 --context --resources
     gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty     # after study 102's dr4-mirror-v0
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
 """
 from __future__ import annotations
 
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -100,6 +103,13 @@ PILOT_TASKS = 100             # 20 stars a task, ~5 A100-minutes each
 THERMO_TASKS = 50             # 0.1 s a star: 2 × 10⁴ stars, ~35 min a task at 10⁶ stars
 LIST_FILE = "december-list-refine-v0/summary/list.npz"   # DR3's mean magnitudes (the thermometer's, decided 2026-11-28)
 BC_GRID = "data/bc_marcs"     # MARCS's bolometric corrections on ceph (24 MB, copied there: not in git)
+# the stages that need neither the astrophysical parameters nor the scan law (locked on the mirror on 2026-12-02), run
+# ahead as their own run (DR4_CAMPAIGN_STEP=early) on the extraction's pre-cut stars; the campaign reads their outputs
+EARLY_NAME = "dr4-early-v0"
+EARLY_SOURCES = "dr4-mirror-v0/merge/precut.npz"   # the same stars as the late step's file (joined by source_id)
+DUST = f"{EARLY_NAME}/dust-summary/dust_prior.npz"
+MATCH = f"{EARLY_NAME}/infrared/match.npz"
+DUST_TASKS = 16               # 1.33 ms a star (study 57): ~4 minutes a task at 2.8 × 10⁶ stars
 ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
 
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
@@ -112,7 +122,7 @@ def genx(mem: str, time: str) -> dict:
 RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
        "instrument": genx("32G", "04:00:00"), "dust": genx("32G", "01:00:00"), "dust-summary": genx("8G", "00:20:00"),
        "metallicity": genx("16G", "00:30:00"), "pilot": genx("16G", "02:00:00"),
-       "infrared": genx("32G", "01:00:00"), "thermometer": genx("8G", "02:00:00"),
+       "infrared": genx("64G", "04:00:00"), "thermometer": genx("8G", "02:00:00"),     # infrared: one task, 2.8e6 stars
        "thermo-summary": genx("8G", "00:20:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
@@ -127,6 +137,22 @@ RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384,
 THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L, T_eff), required on real epochs
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
                "galah": "data/reference_surveys/galah_dr4_allstar_240705.fits"}
+
+
+def early(local: bool = False) -> Run:
+    """The stages run ahead (``EARLY_NAME``; DR4_CAMPAIGN_STEP=early): the dust prior on every pre-cut star (16 shards,
+    then the summary) and the 2MASS match through AllWISE (one task holding the 96 blocks), both reading only the
+    extraction's pre-cut file; the campaign's thermometer reads ``DUST`` and ``MATCH``."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    n = 1 if local else DUST_TASKS
+    return Run(EARLY_NAME, (
+        Stage("dust", "dust-prior", {"star_file": EARLY_SOURCES, "map_dir": "dust_maps", "zero_point": ZERO_POINT},
+              count=n, resources=res("dust")),
+        Stage("dust-summary", "dust-prior-summary", {"from_stage": "dust", "from_count": n},
+              resources=res("dust-summary"), depends_on=("dust",)),
+        Stage("infrared", "infrared-match", {"gaia_file": EARLY_SOURCES, "catalogue_run": "infrared-catalogue-v0",
+                                             "catalogue_stage": "allwise", "n_blocks": 96}, resources=res("infrared")),
+    ), description="Study 83, ahead of the campaign: the dust prior and the 2MASS match of DR4's pre-cut stars")
 
 
 def n_ids(path) -> int | None:
@@ -156,6 +182,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
     """The campaign (module docstring). ``local``: the tests' run (no dust maps or survey catalogues: those stages
     left out; tiny grids; ``counts`` the batches; the archive's layout, which the tests build). ``source``: "mirror"
     (``SOURCE``) or "archive" (``INPUTS``)."""
+    if not local and os.environ.get("DR4_CAMPAIGN_STEP", "") == "early":
+        return early()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",
@@ -188,23 +216,15 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
     ]
     if not local:
         stages += [
-            Stage("dust", "dust-prior", {"star_file": precut, "map_dir": "dust_maps", "zero_point": ZERO_POINT},
-                  count=16, resources=res("dust")),
-            Stage("dust-summary", "dust-prior-summary", {"from_stage": "dust", "from_count": 16},
-                  resources=res("dust-summary"), depends_on=("dust",)),
             Stage("metallicity", "metallicity-validation", {"candidates": precut, "list_file": precut, **METALLICITY},
                   resources=res("metallicity")),
-            Stage("infrared", "infrared-match", {"gaia_file": precut, "catalogue_run": "infrared-catalogue-v0",
-                                                 "catalogue_stage": "allwise", "n_blocks": 96},
-                  resources=res("infrared")),
             Stage("thermometer", "thermometer", {"sources": precut, "list_file": LIST_FILE,
                                                  **({"photometry": src["photometry"]} if src.get("photometry") else {}),
-                                                 "match": f"{NAME}/infrared/match.npz",
-                                                 "dust": f"{NAME}/dust-summary/dust_prior.npz",
+                                                 "match": MATCH, "dust": DUST,         # the early run's (``early``)
                                                  "metallicity": f"{NAME}/metallicity/summary.json",
                                                  "zero_point": ZERO_POINT, "bc_grid": BC_GRID},
                   count=THERMO_TASKS, resources=res("thermometer"),
-                  depends_on=("infrared", "dust-summary", "metallicity")),
+                  depends_on=("metallicity",)),
             Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": THERMO_TASKS},
                   resources=res("thermo-summary"), depends_on=("thermometer",)),
         ]

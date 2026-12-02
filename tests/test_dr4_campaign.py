@@ -181,3 +181,15 @@ def test_the_cluster_runs_plan_within_the_limits():
                                                                             s83.INPUTS["mirror"]["quiet"])
                for s in mirror.stages if s.name in ("dust", "thermometer", "clean-quiet"))
     assert s82.run().stage("list").config["zero_point"] == s83.ZERO_POINT
+    # the dust prior and the 2MASS match run ahead (dr4-early-v0) on the extraction's pre-cut file
+    assert not {"dust", "dust-summary", "infrared"} & {s.name for s in mirror.stages}
+    thermo = mirror.stage("thermometer").config
+    assert thermo["dust"] == s83.DUST and thermo["match"] == s83.MATCH
+    assert thermo["photometry"] == "dr4-new-sources-v0/bridge/photometry.npz"
+    early = s83.early()
+    assert early.name == s83.EARLY_NAME and [s.name for s in early.stages] == ["dust", "dust-summary", "infrared"]
+    assert s83.DUST.startswith(f"{early.name}/dust-summary/") and s83.MATCH.startswith(f"{early.name}/infrared/")
+    assert all(s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1 for s in early.stages)
+    assert early.stage("dust").config["star_file"] == "dr4-mirror-v0/merge/precut.npz"
+    from gaia_asteroseismology.tasks import validate_run
+    validate_run(early)
