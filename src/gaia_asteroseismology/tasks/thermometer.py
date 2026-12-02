@@ -5,7 +5,9 @@
   N takes the stars i, i + N, … of S (the campaign's ``precut.npz``: DR4's rows, ``dr3_source_id``) and fits each with
   ``stars.thermometer.fit_star_metallicity``:
 
-  - **G, BP, RP from DR3** (decided 2026-11-28): L's mean magnitudes (study 50's list), joined by the DR3 id, in the
+  - **G, BP, RP in DR3's system**: with ``--photometry P`` (study 105's ``photometry.npz``, decided 2026-12-02), every
+    star's by its DR4 id, from the list, read from DR3, or bridged from DR4 for the new sources, each with its error
+    (at least ``GAIA_MEAN_ERRORS``); without it, L's mean magnitudes (study 50's list), joined by the DR3 id, in the
     system the relations are calibrated on (``check_inputs``: DR4's passbands refused until their own are in, register
     B6, B7), each with ``GAIA_MEAN_ERRORS`` (Gaia's mean magnitudes at G < 13 are good to a few mmag; the floors,
     0.02–0.08 mag, dominate);
@@ -119,7 +121,7 @@ def variability_rms(cols: dict) -> np.ndarray:
 
 @task("thermometer")
 def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
-                zero_point: str = "", bc_grid: str = ""):
+                zero_point: str = "", bc_grid: str = "", photometry: str = ""):
     """This index's stars through the thermometer (module docstring)."""
     from ..stars import thermometer as th
     from ..stars.synthetic_photometry import SyntheticPhotometry
@@ -133,8 +135,12 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
     mine = np.arange(ctx.index, n_all, ctx.count)
     cols = {k: np.asarray(v)[mine] for k, v in cols.items()}
     sid = np.asarray(cols["source_id"], np.int64)
-    dr3 = load(list_file, ("source_id", "phot_g_mean_mag", "phot_bp_mean_mag", "phot_rp_mean_mag"))
-    i3 = _by_id(np.asarray(cols["dr3_source_id"], np.int64), dr3)
+    if photometry:                                   # every star's DR3-system G, BP, RP by DR4 id (study 105)
+        dr3 = load(photometry)
+        i3 = _by_id(sid, dr3)
+    else:                                            # study 50's list by DR3 id
+        dr3 = load(list_file, ("source_id", "phot_g_mean_mag", "phot_bp_mean_mag", "phot_rp_mean_mag"))
+        i3 = _by_id(np.asarray(cols["dr3_source_id"], np.int64), dr3)
     mt = load(match)
     im = _by_id(sid, mt)
     du = load(dust) if dust else None
@@ -156,7 +162,9 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
             for band, col in (("G", "phot_g_mean_mag"), ("BP", "phot_bp_mean_mag"), ("RP", "phot_rp_mean_mag")):
                 v = float(dr3[col][i3[j]])
                 if np.isfinite(v):
-                    mags[band], errs[band] = v, GAIA_MEAN_ERRORS[band]
+                    e = float(dr3[f"{col}_error"][i3[j]]) if f"{col}_error" in dr3 else np.nan
+                    mags[band], errs[band] = v, max(GAIA_MEAN_ERRORS[band], e) if np.isfinite(e) else \
+                        GAIA_MEAN_ERRORS[band]
         if im[j] >= 0:
             for band, (mc, ec) in TWOMASS.items():
                 v, e = float(mt[mc][im[j]]), float(mt[ec][im[j]])

@@ -30,6 +30,9 @@
   pilot (T1.18).
 * ``mirror-check``, ``mirror-extract``, ``mirror-merge``, ``mirror-scan-law`` (``dr4_mirror``): DR4's sample from the
   Gaia mirror on rusty: the cuts in DR4, the stars' rows and raw epochs, the scan law (runbook D0; study 102).
+* ``mirror-ap``, ``mirror-ap-merge`` (``dr4_mirror``): the astrophysical parameters read after the extraction.
+* ``dr3-photometry``, ``dr3-neighbours``, ``photometry-bridge`` (``new_sources``): DR3-system G, BP, RP for every
+  pre-cut star (read from DR3, or bridged from DR4 for the new sources) and the new sources' DR3 neighbours (study 105).
 * ``epochs-to-clean`` (``epoch_files``): DR4's raw epoch batches (DataLink's zips or the mirror's ``.npz``) into the
   stage's clean files, all three bands (T1.14a).
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16);
@@ -117,6 +120,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     lsp_injection,
     metallicity,
     misspecification,
+    new_sources,
     pipeline,
     posterior_check,
     posterior_training,

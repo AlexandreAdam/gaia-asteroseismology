@@ -396,3 +396,85 @@ def test_the_reader_falls_back_when_pyarrow_has_no_zstd(monkeypatch):
     monkeypatch.setenv("GAIA_PARQUET_READER", "arrow")
     with pytest.raises(ValueError):
         gm.parquet_reader()
+
+
+def test_new_sources_get_dr3_system_photometry(mirror, monkeypatch, tmp_path):
+    """Study 105 on the DR4-layout mirror: of the pre-cut stars, one new in DR4 (no DR3 neighbour), one split (a DR3
+    neighbour ESA did not match), two in study 50's list (A), the rest matched but not listed (B, read from a DR3 mirror
+    in ESA's bulk CSV layout). A and B get DR3's magnitudes, the new and the split are bridged by the offset fitted on
+    A and B (here 0.01 mag in every band), and the neighbours tell the split from the new."""
+    import importlib.util
+    from pathlib import Path
+
+    from gaia_asteroseismology.stars import dust_prior
+    from gaia_asteroseismology.tasks import get_task, validate_run
+    from gaia_asteroseismology.tasks import new_sources as ns
+
+    class NoDust:
+        def __init__(self, *a, **k):
+            pass
+
+        def reader(self, name):
+            return lambda l, b: (np.zeros(np.size(l)), np.zeros(np.size(l)))
+
+    monkeypatch.setattr(dust_prior, "DustMaps", NoDust)
+    paths, write = _dr4_layout(mirror["root"], tmp_path / "dr4")
+    write("EpochPhotometry", {k: np.asarray(v) for k, v in mirror["epochs"].items()}, "EpochPhotometry")
+    giants = np.asarray(mirror["giants"], np.int64)
+    n = mirror["n_giant_list"]                                       # the pre-cut giants: the first n
+    dr3_ids = np.arange(giants.size) + 7
+    nb = {"source_id": np.r_[giants[1], giants[2:]], "dr3_source_id": np.r_[999, dr3_ids[2:]],
+          "angular_distance": np.r_[0.8, np.full(giants.size - 2, 0.01)],
+          "magnitude_difference": np.r_[1.5, np.zeros(giants.size - 2)],
+          "probable_match": np.r_[False, np.ones(giants.size - 2, bool)]}       # giant 0 new, giant 1 split
+    import shutil
+    shutil.rmtree(tmp_path / "dr4" / "Dr3Neighbourhood")
+    write("Dr3Neighbourhood", nb, "Dr3Neighbourhood")
+    for i in range(2):
+        get_task("mirror-extract").function(_ctx(tmp_path, "extract", i, 2), **paths, map_dir="maps",
+                                            zero_point="0.0", quiet_share=0.5)
+    get_task("mirror-merge").function(_ctx(tmp_path, "merge"), from_stage="extract", from_count=2)
+    pre = dict(np.load(tmp_path / "run" / "merge" / "precut.npz"))
+    assert pre["source_id"].size == n
+    g4 = {b: pre[b] for b in ns.BANDS}
+    by_dr3 = {int(d): j for j, d in enumerate(pre["dr3_source_id"]) if d >= 0}
+    listed = sorted(by_dr3)[:2]                                       # A
+    unlisted = sorted(by_dr3)[2:]                                     # B
+    np.savez(tmp_path / "list.npz", source_id=np.array(listed, np.int64),
+             **{b: np.array([g4[b][by_dr3[d]] + 0.01 for d in listed]) for b in ns.BANDS})
+    (tmp_path / "dr3" / "gaia_source").mkdir(parents=True)
+    pd.DataFrame({"source_id": np.array(unlisted, np.int64), "ra": np.zeros(len(unlisted)),
+                  **{b: np.array([g4[b][by_dr3[d]] + 0.01 for d in unlisted]) for b in ns.BANDS}}).to_csv(
+        tmp_path / "dr3" / "gaia_source" / "GaiaSource_000000-003111.csv.gz", index=False)
+    dr3_source, lst = str(tmp_path / "dr3" / "gaia_source"), str(tmp_path / "list.npz")
+    for i in range(2):
+        got = get_task("dr3-photometry").function(_ctx(tmp_path, "dr3-photometry", i, 2), sources="run/merge/precut.npz",
+                                                  list_file=lst, dr3_source=dr3_source)
+        assert got["wanted"] == len(unlisted)
+    for i in range(2):
+        get_task("dr3-neighbours").function(_ctx(tmp_path, "neighbours", i, 2), gaia_source=paths["gaia_source"],
+                                            neighbourhood=paths["neighbourhood"], from_stage="run/extract")
+    out = get_task("photometry-bridge").function(_ctx(tmp_path, "bridge"), sources="run/merge/precut.npz", list_file=lst,
+                                                 dr3_stage="dr3-photometry", dr3_count=2, neighbours_stage="neighbours",
+                                                 neighbours_count=2)
+    assert (out["list"], out["dr3"], out["bridged"], out["none"]) == (2, len(unlisted), 2, 0)
+    ph = dict(np.load(tmp_path / "run" / "bridge" / "photometry.npz"))
+    np.testing.assert_array_equal(ph["source_id"], pre["source_id"])
+    for b in ns.BANDS:                                                # every star: DR4's magnitude + 0.01
+        np.testing.assert_allclose(ph[b], g4[b] + 0.01, atol=1e-9)
+    assert np.all(ph["phot_g_mean_mag_error"][ph["origin"] == 3] >= ns.FLOOR["phot_g_mean_mag"])
+    new = dict(np.load(tmp_path / "run" / "bridge" / "new_sources.npz"))
+    assert sorted(new["source_id"].tolist()) == sorted([int(giants[0]), int(giants[1])])
+    k = {int(s): j for j, s in enumerate(new["source_id"])}
+    assert new["neighbours"][k[int(giants[0])]] == 0 and new["neighbours"][k[int(giants[1])]] == 1
+    assert new["nearest_dr3_id"][k[int(giants[1])]] == 999
+    summary = json.loads((tmp_path / "run" / "bridge" / "summary.json").read_text())
+    assert summary["new_sources"] == {"stars": 2, "split": 1, "new": 1}
+    spec = importlib.util.spec_from_file_location("s105", Path(__file__).parents[1] / "studies" / "105_new_sources.py")
+    s105 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(s105)
+    r = s105.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4"})
+    assert [st.name for st in r.stages] == ["dr3-photometry", "neighbours", "bridge"] and len(r.stages) <= 50
+    assert r.stages[1].count == 256 and r.stages[0].config["dr3_source"] == s105.DR3_SOURCE
+    assert all(st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1 for st in r.stages)
+    validate_run(r)

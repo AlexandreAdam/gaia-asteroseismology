@@ -79,6 +79,7 @@ INPUTS = {                    # each source's files under the project folder
     # the pre-cut stars with their astrophysical parameters and the scan law from study 102's late step (the tables
     # locked on the mirror on 2026-12-02, read after the extraction)
     "mirror": {"precut": "dr4-mirror-late-v0/ap-merge/precut.npz", "quiet": "dr4-mirror-v0/merge/quiet_sources.npz",
+               "photometry": "dr4-new-sources-v0/bridge/photometry.npz",       # study 105: every star's DR3-system G, BP, RP
                "scan_law": "dr4-mirror-late-v0/scan-law/scan_law.npz", "epochs": "dr4-mirror-v0/extract",
                "batches": 256, "per_task": 6},     # study 102's EXTRACT_TASKS batches of ~4000 stars, ~40 s each
     "archive": {"precut": "dr4-list-v0/list/precut.npz", "quiet": "data/dr4_tables/quiet_sources.npz",
@@ -197,6 +198,7 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
                                                  "catalogue_stage": "allwise", "n_blocks": 96},
                   resources=res("infrared")),
             Stage("thermometer", "thermometer", {"sources": precut, "list_file": LIST_FILE,
+                                                 **({"photometry": src["photometry"]} if src.get("photometry") else {}),
                                                  "match": f"{NAME}/infrared/match.npz",
                                                  "dust": f"{NAME}/dust-summary/dust_prior.npz",
                                                  "metallicity": f"{NAME}/metallicity/summary.json",
