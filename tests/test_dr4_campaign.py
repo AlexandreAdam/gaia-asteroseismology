@@ -216,8 +216,9 @@ def test_the_cluster_runs_plan_within_the_limits():
 
 
 def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
-    """DR4_CAMPAIGN_STEP=bright (decided 2026-12-02): the pilot at S/N ≥ 3, at most 150 a cell in three epoch cells,
-    inside T1's band; the grid (no network, no rung 1) on 45 A100 tasks of 4 h; the merge study 84 and the book read;
+    """DR4_CAMPAIGN_STEP=bright (decided 2026-12-02; the middle S/N band added after sbc-v0): the pilot at S/N ≥ 1 in
+    two bands, at most 150 a cell in six epoch × S/N cells, inside T1's band; the grid (no network, no rung 1) on 90
+    A100 tasks of 4 h; the merge study 84 and the book read;
     the campaign's clean files, instrument and thermometer by path."""
     from gaia_asteroseismology.tasks import validate_run
     s83 = study("83_dr4_campaign")
@@ -226,14 +227,14 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert bright.name == s83.BRIGHT_NAME == "dr4-bright-grid-v0"
     assert [s.name for s in bright.stages] == ["pilot", "stars", "merge"]
     pilot, stars = bright.stage("pilot").config, bright.stage("stars")
-    assert pilot["strata"] == "3,1e9" and pilot["cell_counts"] == "150,150,150"
+    assert pilot["strata"] == "1,3,1e9" and pilot["cell_counts"] == ",".join(["150"] * 6)
     assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.THERMO_V1
     assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-campaign-v0/instrument/instrument.npz"
     assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
     assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0
-    assert stars.count == 45 and stars.resources["time"] == "04:00:00" and stars.resources["gres"] == "gpu:1"
+    assert stars.count == 90 and stars.resources["time"] == "04:00:00" and stars.resources["gres"] == "gpu:1"
     assert stars.resources["cpus_per_task"] == 1 and stars.depends_on == ("pilot",)
-    assert bright.stage("merge").config == {"from_stage": "stars", "from_count": 45}
+    assert bright.stage("merge").config == {"from_stage": "stars", "from_count": 90}
     validate_run(bright)
     s84 = study("84_dr4_law")
     assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.THERMO_V1

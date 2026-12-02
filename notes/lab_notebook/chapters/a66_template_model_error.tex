@@ -465,7 +465,45 @@ DR4's epochs, about 150 mocks, an A100-hour or two) before any likelihood change
 faint stars' likelihood is biased by model error. The rehearsal's S/N split (A49) measures what matters for the law
 directly, whatever the cause. \textbf{Built 2026-12-01}: study 103 (\code{sbc-v0}), 300 mocks with every parameter from
 the grid's interim priors (\code{GridPriors}), the truth's rank in the posterior's marginals of $\nu_{\max}$ and $\Delta\nu$; its
-reading fixed before the data in its docstring.
+reading fixed before the data in its docstring. \textbf{Added 2026-12-02, before its data} (bw02): the likelihood at the faint end and at low
+frequency, each mock's posterior median less its truth against the true $\nu_{\max}$ by S/N third, and the faint third's
+ranks split at its median $\nu_{\max}$. A bias confined to faint, low-frequency mocks would point at the long-period
+end (the window function, the long secondary period, the drift) rather than at the noise.
+
+\paragraph{Study 103's result: the inference is calibrated (2026-12-02).} \code{sbc-v0}'s \sbcMocks{} mocks, every
+parameter from the grid's interim priors: the truth's rank of $\nu_{\max}$ is uniform in every S/N third
+(Figure~\ref{fig:a66_sbc}; Kolmogorov--Smirnov $p$ = \sbcXFaintKsP, \sbcXMiddleKsP{} and \sbcXBrightKsP{} from faint to
+bright), and so is $\Delta\nu$'s. Read with care: the faint third (S/N below 1.2) carries almost no information on
+$\nu_{\max}$, its posteriors as wide as the prior (\sbcFaintWidth\,dex against \sbcPriorWidth), and a posterior equal to
+the prior is uniform by construction; its mocks lie on the prior-only line of the offset against the truth
+(Figure~\ref{fig:a66_sbc_faint}). The test that bites is the middle third (S/N 1.2--6.6, posteriors \sbcMiddleWidth\,dex
+wide): uniform. Split at the median of their posterior medians (an observable), the faint third's ranks are uniform in
+both halves ($p$ = \sbcFaintLowKsP{} and \sbcFaintHighKsP): no frequency at which the faint likelihood misleads. A hint
+the other way in the bright third: \sbcXBrightFifty\,\% of its ranks in the central half against 50 (a binomial
+$p\approx0.01$ before counting the six tests), ranks piled at 0, posteriors perhaps slightly too narrow where the data
+are sharpest; to watch on the bright grid pilot, not a finding. \textbf{What it decides} (the reading fixed before the
+data): the inference is calibrated; study 93's faint failure was its test's priors (the truths at particular values,
+the interim priors broad), not the likelihood, and A66's withdrawal of model error stands. A first version of the
+frequency check split the faint third on the \emph{true} $\nu_{\max}$ and showed offsets of opposite sign in the two
+halves; that is the prior's pull on uninformative posteriors, since calibration holds only marginally or conditioned
+on what is observed, and the check was corrected the same day.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bw01_sbc_ranks}
+\caption{Study 103: the truth's rank of $\nu_{\max}$ (top) and $\Delta\nu$ (bottom) in its posterior, by S/N third;
+grey, where 99\,\% of a uniform's bins fall.}
+\label{fig:a66_sbc}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bw02_sbc_faint_frequency}
+\caption{Study 103 at the faint end and at low frequency. Left: each mock's posterior median less its truth against
+the true $\nu_{\max}$, by S/N third, with what a posterior equal to the prior gives (dashed): the faint mocks follow it.
+Right: the faint third's ranks split at the median of their posterior medians.}
+\label{fig:a66_sbc_faint}
+\end{figure}
 
 \section{Decisions and next steps (2026-11-30)}\label{sec:a66_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]

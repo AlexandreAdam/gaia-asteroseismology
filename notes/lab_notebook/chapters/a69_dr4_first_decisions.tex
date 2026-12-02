@@ -106,11 +106,20 @@ fit is made at the population's $-0.2\pm0.3$ and $\hat\varphi$ is recorded as mi
 piles at its grid's edge; the prior is wide and honest, and a cut on GSP-Spec would bias the band's cool end.
 \end{decision}
 
-\begin{decision}{The first look runs the grid on the bright stars (2026-12-02, accepted)}
+\begin{decision}{The first look runs the grid on the bright stars (2026-12-02, accepted; widened the same day to
+S/N $\ge1$)}
 The first per-star stage on DR4 is the grid (no network, no ladder) on a pilot of S/N $\ge3$ (study 55's top band), at
 most 150 stars in each of the sparse, typical and rich epoch cells, inside the band (study 83's
 \code{dr4-bright-grid-v0}); the NPE pilot was withdrawn before it ran. Study 103's calibration (\code{sbc-v0}) runs
 first: a flat rank histogram in the faint third returns the faint stars to the next pilot.
 \emph{Why:} the faint stars' coverage failure is unexplained (A66), and the grid's likelihood is the sharpest where
 the stars are bright.
+\end{decision}
+
+\begin{decision}{The pilot takes S/N 1--3 as well (2026-12-02, accepted; after study 103)}
+The pilot's strata are study 55's two top bands, 1--3 and $\ge3$: at most 150 stars in each of the six epoch $\times$
+S/N cells, at most 900 stars, 90 tasks of the grid (\code{BRIGHT\_STRATA}, \code{BRIGHT\_CELL\_COUNTS}).
+\emph{Why:} study 103 found the inference calibrated in every S/N third, and the test that bites, the middle third,
+passes (Chapter~\ref{ch:a66_model_error}); below S/N $\approx1$ the posterior of $\nu_{\max}$ is the prior's, so those
+stars would add nothing to a pilot.
 \end{decision}

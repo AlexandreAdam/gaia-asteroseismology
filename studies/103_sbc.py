@@ -32,6 +32,13 @@ the uniform's, with its 95 % band. What it decides:
 * a ∩ shape: too wide, conservative (information left on the table, not a bias);
 * a slope (ranks piled to one side): a bias, in x or u, in that third, the most serious finding.
 
+**Added 2026-12-02** (bw02, numbers ``sbcFaint…``, ``sbc…Width``): the likelihood at the faint end and at low
+frequency. Each mock's posterior median of x less its truth against the true ν_c (µHz), by S/N third, beside what a
+posterior equal to the prior gives; the posterior's width of x by third against the prior's; and the faint third's ranks
+split at the median of its posterior medians. Planned first with the split on the true ν_c, corrected after the first
+reading: conditioned on the truth, an uninformative posterior's ranks pile at 0 or 1 by construction (calibration
+holds marginally, or conditioned on what is observed), so that split showed the prior's pull, not a bias.
+
 Usage (Alexandre submits):
 
     gaia-seismo-jobs plan studies/103_sbc.py --machine rusty
@@ -103,15 +110,124 @@ def read(results=None, write: bool = True) -> dict:
                 if j == 0:
                     a.set_ylabel(f"{label}\nNumber of mocks")
                 if row == 1:
-                    a.set_xlabel("Rank (posterior mass below the truth)")
+                    a.set_xlabel("Rank")
                 ks = stats.kstest(r[key][m], "uniform").pvalue
                 word = ("X" if key == "rank_x" else "U") + ("Faint", "Middle", "Bright")[j]
                 nums[f"sbc{word}KsP"] = f"{ks:.2f}"
                 nums[f"sbc{word}Fifty"] = f"{100 * np.mean(np.abs(r[key][m] - 0.5) < 0.25):.0f}"
                 nums[f"sbc{word}Ninety"] = f"{100 * np.mean(np.abs(r[key][m] - 0.5) < 0.45):.0f}"
+        fig.supxlabel("Rank: the posterior's mass below the truth", fontsize=11, y=0.0)
         ps.save(fig, "bw01_sbc_ranks.pdf", write)
+        nums.update(frequency_split(r, k, write))
+        nums.update(information_by_snr(r, write))
     if write:
         support.replace_numbers("sbc", nums)
+    return nums
+
+
+def frequency_split(r: dict, third: np.ndarray, write: bool = True) -> dict:
+    """bw02, the faint stars at low frequency (added 2026-12-02, corrected the same day after the first reading): left,
+    each mock's posterior median of x = log₁₀ ν_c less its truth against the true ν_c [µHz], by S/N third, with each
+    third's running median and, dashed, what a posterior equal to the prior gives (the prior's median less the truth);
+    right, the faint third's ranks of x split at the median of its posterior medians (an observable: a split on the
+    truth is no calibration test, since an uninformative posterior's ranks then pile at 0 below the prior's centre and
+    at 1 above it). Numbers: each half's rank test, the posterior's width of x by S/N third against the prior's."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from scipy import stats
+
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    x, med = r["true_x"], r["post_median_x"]
+    off = med - x
+    nu = per_day_to_microhertz(10.0 ** x)
+    px = r["p_x"].astype(float)
+    lo_x, hi_x = -3.0, float(np.log10(0.5))                 # study 93's box (grid_refinement.X_RANGE)
+    centres = np.linspace(lo_x, hi_x, px.shape[1] + 1)
+    centres = 0.5 * (centres[1:] + centres[:-1])
+    mean = (px * centres).sum(1) / px.sum(1)
+    width = np.sqrt((px * (centres - mean[:, None]) ** 2).sum(1) / px.sum(1))
+    faint = third == 0
+    split = float(np.median(med[faint])) if faint.any() else 0.0
+    names, words = ("Faint third", "Middle third", "Bright third"), ("Faint", "Middle", "Bright")
+    nums = {"sbcPriorWidth": f"{(hi_x - lo_x) / np.sqrt(12):.2f}",
+            **{f"sbc{words[j]}Width": f"{np.median(width[third == j]):.2f}" for j in range(3)}}
+    with ps.style():
+        fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4), gridspec_kw={"width_ratios": [1.4, 1]})
+        edges = np.geomspace(max(nu.min(), 1e-3), nu.max(), 8)
+        grid = np.geomspace(nu.min(), nu.max(), 50)
+        ax[0].plot(grid, 0.5 * (lo_x + hi_x) - np.log10(grid / per_day_to_microhertz(1.0)), color="0.4", ls="--", lw=1.2,
+                   label="Prior only")
+        for j in range(3):
+            m = third == j
+            ax[0].scatter(nu[m], off[m], s=10, color=ps.COLOURS[j], alpha=0.6, label=names[j])
+            idx = np.digitize(nu[m], edges)
+            keep = [i for i in range(1, edges.size) if np.sum(idx == i) >= 5]
+            ax[0].plot([np.sqrt(edges[i - 1] * edges[i]) for i in keep], [np.median(off[m][idx == i]) for i in keep],
+                       color=ps.COLOURS[j], lw=2)
+        ax[0].axhline(0, color="0.4", lw=1)
+        ax[0].set(xscale="log", xlabel=r"True $\nu_{\max}$ [µHz]", ylabel=r"Posterior median $-$ truth [dex]")
+        ax[0].legend(loc="best", fontsize=8)
+        bins = np.linspace(0, 1, 11)
+        for sel, word, ls in ((faint & (med < split), "Low", "-"), (faint & (med >= split), "High", "--")):
+            n = int(sel.sum())
+            ax[1].hist(r["rank_x"][sel], bins, histtype="step", lw=2, ls=ls, color=ps.COLOURS[0],
+                       label=f"{word} posterior median ({n})")
+            nums[f"sbcFaint{word}N"] = str(n)
+            nums[f"sbcFaint{word}KsP"] = f"{stats.kstest(r['rank_x'][sel], 'uniform').pvalue:.2f}" if n else "--"
+        ax[1].axhline(max(int(np.sum(faint & (med < split))), 1) / 10, color="0.5", lw=1)
+        ax[1].set_ylim(0, 1.45 * ax[1].get_ylim()[1])                   # room for the legend above the bars
+        ax[1].set(xlabel=r"Rank of $\nu_{\max}$ (faint third)", ylabel="Number of mocks")
+        ax[1].legend(loc="upper center", fontsize=8)
+        ps.save(fig, "bw02_sbc_faint_frequency.pdf", write)
+    return nums
+
+
+SNR_BINS = (0.0, 0.3, 0.6, 1.0, 1.5, 2.0, 3.0, 6.0, np.inf)   # bw03's bins, finer than the thirds near S/N 1
+
+
+def information_by_snr(r: dict, write: bool = True) -> dict:
+    """bw03, where a star starts to tell its ν_c (added 2026-12-02, after the reading, for the faint stars' cut): each
+    mock's posterior width of x = log₁₀ ν_c and the information it gains over the prior (the posterior's Kullback–Leibler
+    divergence from the uniform prior, in bits; at most log₂ of the bins, a posterior inside one), against its S/N, with
+    the medians in ``SNR_BINS``; the width floored at the binning's own resolution. Numbers: the median
+    width and information per bin (``sbcWidthBin…``, ``sbcInfoBin…``, bins A–H)."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    px = r["p_x"].astype(float)
+    p = px / px.sum(1, keepdims=True)
+    lo_x, hi_x = -3.0, float(np.log10(0.5))
+    c = np.linspace(lo_x, hi_x, p.shape[1] + 1)
+    c = 0.5 * (c[1:] + c[:-1])
+    mean = (p * c).sum(1)
+    floor = (hi_x - lo_x) / p.shape[1] / np.sqrt(12)                # a posterior inside one bin: the binning's limit
+    width = np.maximum(np.sqrt((p * (c - mean[:, None]) ** 2).sum(1)), floor)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        info = np.nansum(np.where(p > 0, p * np.log2(p * p.shape[1]), 0.0), 1)
+    snr = r["snr"]
+    nums, centres, w_med, i_med = {}, [], [], []
+    for b, (lo, hi) in enumerate(zip(SNR_BINS[:-1], SNR_BINS[1:], strict=True)):
+        m = (snr >= lo) & (snr < hi)
+        letter = "ABCDEFGH"[b]
+        nums[f"sbcWidthBin{letter}"] = f"{np.median(width[m]):.2f}" if m.any() else "--"
+        nums[f"sbcInfoBin{letter}"] = f"{np.median(info[m]):.1f}" if m.any() else "--"
+        nums[f"sbcCountBin{letter}"] = str(int(m.sum()))
+        if m.sum() >= 5:
+            centres.append(np.median(snr[m]))
+            w_med.append(np.median(width[m]))
+            i_med.append(np.median(info[m]))
+    with ps.style():
+        fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.2), sharex=True)
+        for a, v, med, label in ((ax[0], width, w_med, r"Posterior width of $\log_{10}\nu_{\max}$ [dex]"),
+                                 (ax[1], info, i_med, "Information over the prior [bits]")):
+            a.scatter(np.maximum(snr, 0.03), v, s=8, color=ps.COLOURS[0], alpha=0.5)
+            a.plot(centres, med, color="k", lw=2)
+            a.axvline(1.0, color="0.5", ls="--", lw=1)
+            a.set(xscale="log", xlabel="Signal-to-noise ratio", ylabel=label)
+        ax[0].axhline((hi_x - lo_x) / np.sqrt(12), color="0.4", ls=":", lw=1.2)
+        ax[0].text(100, (hi_x - lo_x) / np.sqrt(12) * 1.25, "The prior", fontsize=9, color="0.3", ha="center")
+        ax[0].set_yscale("log")
+        ax[0].set_ylim(floor * 0.7, 2.0)
+        ps.save(fig, "bw03_sbc_information.pdf", write)
     return nums
 
 

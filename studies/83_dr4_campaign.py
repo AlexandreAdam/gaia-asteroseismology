@@ -62,23 +62,25 @@ bright pilot (below) and the law (study 84) read its ``thermo-summary/thermomete
 **Run ``dr4-bright-grid-v0``: the first look's per-star stage** (decided 2026-12-02 by Alexandre;
 ``DR4_CAMPAIGN_STEP=bright``). The faint stars' coverage failure is unexplained (A66: background and Laplace ruled out,
 the template control fails too) and sbc-v0 has not run, so the first look runs the grid, the deterministic route with
-no network, on the stars whose likelihoods are sharpest. The campaign's NPE pilot, stars, rung1 and merge1 were
+no network, on the stars whose likelihoods are sharpest: S/N ≥ 3 at first, S/N ≥ 1 once sbc-v0 found the inference
+calibrated where the data inform (2026-12-02, A66; below S/N ~1 the posterior is the prior's). The campaign's NPE pilot, stars, rung1 and merge1 were
 cancelled before they started; this run reads the campaign's ``clean-list`` and ``instrument`` and ``dr4-thermometer-v1``'s summary:
 
    ======  ============  ======================================================================================
    stage   task          what it does
    ======  ============  ======================================================================================
-   pilot   pilot-select  S/N ≥ 3 (``BRIGHT_STRATA``: study 55's top band), at most 150 in each of the sparse,
-                         typical and rich cells (``BRIGHT_CELL_COUNTS``; all of a cell with fewer), inside T1's
-                         band by the thermometer: at most 450 stars. 1 genx task, 16 GB, 2 h
+   pilot   pilot-select  S/N ≥ 1 in study 55's two top bands, 1–3 and ≥ 3 (``BRIGHT_STRATA``), at most 150 in
+                         each of the six cells (sparse, typical, rich × the two bands; ``BRIGHT_CELL_COUNTS``; all
+                         of a cell with fewer), inside T1's band by the thermometer: at most 900 stars. 1 genx task,
+                         16 GB, 2 h
    stars   star-stage    the grid (``--method grid``, the fixed blend prior, ``STAGE_OPTIONS``: 8 LSP bands, 15
-                         min a star at most, 225 min a task): ``BRIGHT_TASKS`` = 45 tasks of 10 stars, one A100 and
+                         min a star at most, 225 min a task): ``BRIGHT_TASKS`` = 90 tasks of 10 stars, one A100 and
                          one CPU each, 32 GB, 4 h
    merge   star-merge    the shards into ``stars.h5``: the first look's end (study 84 reads it). 1 genx task
    ======  ============  ======================================================================================
 
-3 jobs, 47 tasks; worst case 180 A100-hours (45 × 4 h), expected ~38 (450 stars × ~5 A100-min); at 16 GPUs at once
-three waves, ~3 h of wall time. On ceph: ``pilot.h5`` (~5 MB), 45 shards and ``stars.h5`` (a few hundred MB at most).
+3 jobs, 92 tasks; worst case 360 A100-hours (90 × 4 h), expected ~75 (900 stars × ~5 A100-min); at 16 GPUs at once
+six waves, ~5–6 h of wall time. On ceph: ``pilot.h5`` (~5 MB), 45 shards and ``stars.h5`` (a few hundred MB at most).
 A stratified bright pilot is not a population sample: the law on it (study 84) is a check, not the result.
 
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
@@ -150,13 +152,15 @@ MATCH = f"{EARLY_NAME}/infrared/match.npz"
 DUST_TASKS = 16               # 1.33 ms a star (study 57): ~4 minutes a task at 2.8 × 10⁶ stars
 ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the plan's sizes until the ids exist
 
-# the first look's per-star stage (decided 2026-12-02 by Alexandre; DR4_CAMPAIGN_STEP=bright): the grid on the bright
-# stars only, S/N ≥ 3, while the faint stars' coverage failure is unexplained (A66) and sbc-v0 has not run; a run of
-# its own on the campaign's clean files, instrument and thermometer (the campaign's NPE pilot, stars, rung 1 cancelled)
+# the first look's per-star stage (decided 2026-12-02 by Alexandre; DR4_CAMPAIGN_STEP=bright): the grid, first on the
+# bright stars only (S/N ≥ 3) while the faint stars' coverage failure was unexplained, then at S/N ≥ 1 once sbc-v0
+# found the inference calibrated (A66); a run of its own on the campaign's clean files, instrument and thermometer (the
+# campaign's NPE pilot, stars, rung 1 cancelled)
 BRIGHT_NAME = "dr4-bright-grid-v0"
-BRIGHT_STRATA = "3,1e9"                     # study 55's top S/N band only
-BRIGHT_CELL_COUNTS = "150,150,150"          # sparse, typical, rich (PILOT_EPOCH_STRATA): at most 450 stars
-BRIGHT_TASKS = 45                           # 10 stars a task: ~50 min in the median at ~5 A100-min a star, 150 at the cap
+BRIGHT_STRATA = "1,3,1e9"                  # study 55's two top S/N bands, 1–3 and ≥ 3 (the middle added 2026-12-02
+                                            # after sbc-v0: the inference calibrated where the data inform, A66)
+BRIGHT_CELL_COUNTS = ",".join(["150"] * 6)  # epoch-major: (sparse, typical, rich) × (S/N 1–3, ≥ 3), at most 900 stars
+BRIGHT_TASKS = 90                           # 10 stars a task: ~50 min in the median at ~5 A100-min a star, 150 at the cap
 
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
@@ -212,7 +216,7 @@ def early(local: bool = False) -> Run:
 
 def bright(local: bool = False) -> Run:
     """The first look's per-star stage (``BRIGHT_NAME``; DR4_CAMPAIGN_STEP=bright; decided 2026-12-02): the pilot on
-    the bright stars (S/N ≥ ``BRIGHT_STRATA``'s edge, ``BRIGHT_CELL_COUNTS`` in the sparse, typical and rich cells,
+    the stars at S/N ≥ 1 (``BRIGHT_STRATA``: 1–3 and ≥ 3; ``BRIGHT_CELL_COUNTS`` in the six epoch × S/N cells,
     inside T1's band by the thermometer), the grid on them (no network, no rung 1), and the merge, reading the
     campaign's clean files, instrument fit and thermometer summary (submitted once ``instrument`` and
     ``thermo-summary`` are done). A stratified bright pilot is not a population sample: the law on it is a check."""
@@ -229,7 +233,7 @@ def bright(local: bool = False) -> Run:
         Stage("stars", "star-stage", stage, count=n, resources=res("bright"), depends_on=("pilot",)),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
               depends_on=("stars",)),
-    ), description="Study 83, the first look's stage: the grid on the bright pilot (S/N ≥ 3, T1's band)")
+    ), description="Study 83, the first look's stage: the grid on the pilot at S/N ≥ 1 (two bands, T1's band)")
 
 
 def thermometer_stage(precut: str, src: dict, res) -> Stage:

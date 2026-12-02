@@ -167,7 +167,8 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
    edge; the box kept as `t1-box`.
 3. **GSP-Phot leaves the thermometer's metallicity**: clean GSP-Spec, else the population's −0.2 ± 0.3; no cut on
    GSP-Spec (GSP-Phot reads +0.24 dex against GSP-Spec on the band, 0.26 dex spread).
-4. **The first look is the grid on a bright pilot** (D2): S/N ≥ 3, ≤ 450 stars, the band; sbc-v0 first.
+4. **The first look is the grid on a pilot at S/N ≥ 1** (D2): S/N ≥ 3 at first, the 1–3 band added after sbc-v0
+   (calibrated where the data inform); ≤ 900 stars, the band.
 5. **The quiet stars at `QUIET_SHARE` 0.09** (309 820), and the pilot cut to T1's domain by our thermometer.
 
 **How the thermometer got here** (after 7): r1 timed out (the cache); r2 ran the old code (the fix not yet pushed);
@@ -178,7 +179,13 @@ two finished tasks took 54 and 57 min; then GSP-Phot was dropped and r3, r4 canc
 submit the reader only once the writer's summary exists.
 
 **Next, in order:**
-1. `sbc-v0` done → fetch its `summary/` → `python studies/103_sbc.py --read` (bw01): the faint third flat or not.
+1. ~~`sbc-v0` read~~ (bw01, bw02; A66): **the inference is calibrated** in every S/N third; the faint third (S/N < 1.2)
+   carries no information on ν_c (posteriors as wide as the prior), the middle third is the real test and passes; a
+   hint of slightly narrow posteriors in the bright third (37 % of ranks in the central half), to watch on the grid pilot.
+   Study 93's faint failure was its test's priors. **Decided:** the pilot takes S/N 1–3 as well (≤ 900 stars, re-planned).
+   Every likelihood test in one place: the lab notebook's A70. bw03: a star locks on to its ν_c between S/N 0.6 and 1.5
+   (posterior 0.52 → 0.11 dex wide): S/N = 1 is the per-star cut; below it the faint stars are for the law's predictions
+   (open question: the amplitude must be reweighted in the population fit first).
 2. `dr4-thermometer-v1` done → fetch its `slim/` → dr14, dr28 drawn, the book rebuilt; the 2MASS match rate (`no_Ks`)
    and the share of band stars with clean GSP-Spec (`feh_source`).
 3. Submit `dr4-bright-grid-v0` (instrument is done); release reference-floor-v0's held tasks after it.
@@ -266,15 +273,15 @@ simulator's (register F1–F3; study 63's range 10⁻⁴–3 × 10⁻³); the nu
 prediction; the metallicity validation's offsets and pulls (T1.17); the thermometer's failures counted. A jitter far
 above the head's training σ is §5's case I2.
 
-### D2. The bright pilot on the grid (≤ 450 stars, A100s; changed 2026-12-02)
+### D2. The pilot on the grid (≤ 900 stars at S/N ≥ 1, A100s; changed 2026-12-02)
 
 **Decided 2026-12-02 by Alexandre:** the first look runs the grid on the bright stars only (S/N ≥ 3), while the faint
 stars' coverage failure is unexplained (A66: background and Laplace ruled out, the template control fails too) and
 sbc-v0 has not run. The campaign's NPE pilot, stars, rung1 and merge1 were cancelled before they started (r4); the
-stage is its own run, `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`): `pilot` (S/N ≥ 3, at most 150 in
-each of the sparse, typical and rich cells, inside T1's band by the thermometer: ≤ 450 stars), `stars` (the grid, the
-fixed blend prior, 45 A100 tasks of 10 stars, 4 h), `merge`. Worst case 180 A100-h, expected ~38, ~3 h of wall time
-at 16 GPUs. Planned again for `dr4-thermometer-v1`'s summary; submit once the campaign's `instrument` and that run are done:
+stage is its own run, `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`): `pilot` (S/N ≥ 1 in study 55's
+two top bands, 1–3 and ≥ 3, at most 150 in each of the six epoch × S/N cells, inside T1's band by the thermometer:
+≤ 900 stars; the 1–3 band added after sbc-v0's reading, the same day), `stars` (the grid, the fixed blend prior, 90
+A100 tasks of 10 stars, 4 h), `merge`. Worst case 360 A100-h, expected ~75, ~5–6 h of wall time at 16 GPUs. Planned again for `dr4-thermometer-v1`'s summary; submit once the campaign's `instrument` and that run are done:
 ```bash
 gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources
 ```

@@ -394,6 +394,29 @@ quantity with a large, star-dependent error, like $L$ and $T_{\rm eff}$, it woul
 \paragraph{What would settle it.} The size of the metallicity term in the relations at T1's luminosities (the
 literature, and E6 with a metallicity covariate), and the precision of Gaia's metallicities for T1's stars.
 
+\section{The faint stars: predictions from the law, and where the cut sits}\label{sec:q_faint_predictions}
+\emph{Raised 2026-12-02} (Chapter~\ref{ch:a70_calibration}). Below S/N $\approx1$ a star's posterior of $\nu_{\max}$ is
+its prior (study 103: \sbcWidthBinA\,dex wide below S/N 0.3 against the prior's \sbcPriorWidth), and most of T1's stars
+are there. Each tells nothing alone; together they may tell a great deal. \textbf{The idea}: predict each faint star's
+$\nu_{\max}$ (and amplitude) from the law fitted on the stars above the cut, from its luminosity and temperature, and
+test the prediction on the faint stars' likelihoods jointly, a held-out predictive check whose power grows with their
+number; or fit them with the rest, their information being in the population, not in the star. Either belongs in the
+first paper: it is the law tested where no star can test it alone.
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Where the cut sits.} The information rises from 0.5 to 4.6 bits between S/N 0.6 and 1.5
+  (Figure~\ref{fig:a70_information}); the per-star sample above, the collective one below. The S/N of the pilot
+  ($\hat s/\sqrt v$, from the data) is not the mocks' (the true amplitude over the noise): the cut must be placed on the
+  observed one, measured by injection at DR4's noise, and a selection on it enters the population fit's selection term.
+\item \textbf{The nuisances' priors.} A faint star's likelihood in $x$ is marginalized over the amplitude, $Q$ and $s$
+  under the grid's interim priors, and the population fit reweights $(x,u)$ only: the faint stars' joint evidence then
+  carries the interim prior on the amplitude, not the population's amplitude relation. The amplitude must be among the
+  reweighted parameters (stored in the draws and in the population's density) before the faint stars are used
+  collectively. This is the control's lesson (test 8): where the data are weak, the priors decide.
+\item \textbf{What would settle it}: on the rehearsal (simulated DR4 at the law's size) the faint stars' joint
+  predictive score against a wrong law, with the amplitude reweighted and without; then on DR4, after the law above the
+  cut.
+\end{itemize}
+
 \section{The network and the grid together}\label{sec:a16_hybrid}
 \emph{Raised 2026-11-22}, after study 39 v2 (A32): the head covers almost every posterior but at a median importance
 efficiency near 0.05, while the grid is exact and costs millions of evaluations a star. The proposal's cost is in draws,

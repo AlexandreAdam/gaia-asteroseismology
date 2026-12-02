@@ -1,0 +1,176 @@
+\chapter[Is the per-star likelihood calibrated?]{Is the per-star likelihood calibrated? Every test, in one place
+(2026-11-30 to 2026-12-02)}\label{ch:a70_calibration}
+
+\section{Purpose}\label{sec:a70_purpose}
+Every per-star method (the grid, nested sampling, the network's importance sampling) integrates one likelihood: the
+template plus a long secondary period, on the star's Gaia epochs, with the instrument's jitter in its errors. The law is
+only as right as that likelihood. If a star's posterior is narrower than the data warrant, or centred in the wrong
+place, the population fit is confidently wrong, and a bias shared by many stars does not average down. Between
+2026-11-30 and 2026-12-02 nine tests asked whether the likelihood can be trusted; their stories are in
+Chapters~\ref{ch:a54_gold} (Section~\ref{sec:a54_coverage}) and~\ref{ch:a66_model_error}. This chapter puts them in
+one place, in the order they were run, says what each could and could not tell, and states where the question stands.
+
+\textbf{What ``calibrated'' means.} Draw a star's parameters $\theta$ from a prior $\pi$, simulate its light curve, and
+compute the posterior with the \emph{same} prior. Then the truth is just another draw from that posterior, and its rank
+in it (the posterior mass below the truth) is uniform on $[0,1]$, whatever the noise, the sampling or the aliases. A
+U-shaped rank histogram means posteriors too narrow, a cap-shaped one too wide, a slope a bias. Two conditions matter,
+and the tests below fail or pass according to them: \emph{every} parameter must come from the prior the posterior uses
+(the nuisances too, not only $\nu_{\max}$), and the uniformity holds over all draws, or conditioned on something
+\emph{observed}; it does not hold conditioned on the truth. A \emph{coverage test}, the share of truths inside the
+posterior's 50\,\% and 90\,\% regions, is the same check summarized at two levels.
+
+\section{The tests}\label{sec:a70_tests}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+test & what it asks, on what & verdict \\
+\midrule
+1.\ study 77 (A60) & the template's fits at Gaia's sampling, on the right alias & unbiased to $\pm0.01$\,dex \\
+2.\ study 93 v0 & coverage of $\nu_{\max}$, Kepler light curves and model N draws, the grid's interim prior & short; the prior does not match the truths \\
+3.\ study 93 v1 & the same, scored under the truths' own prior in $\nu_{\max}$ & short; the faint third pulled low \\
+4.\ the sweep & how much smoothing or tempering calibrates v1 & bright: $\beta=\cvsBetaBright$; faint: nothing \\
+5.\ study 97 & the template against model N at unlimited data & about half the power misplaced \\
+6.\ study 98 & does a free background matter at T1's noise & invisible; it does not move the faint stars \\
+7.\ the Laplace check & the amplitude's integral at low S/N & exact to \cvlFaintSpread\,nat, no slope \\
+8.\ the control & coverage on the template's own draws & fails as v1 does: not the model \\
+9.\ study 103 (SBC) & every parameter from the inference's own prior & \textbf{calibrated} in every S/N third \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{1. The template by injection} (study 77, Chapter~\ref{ch:a60_injection}). Template fits to Kepler giants'
+light curves at DR4's epochs land on the truth within $\pm0.01$\,dex when they land on the right alias; which alias they
+land on is set by the sampling, not by the template's shape. A test of fits, not of posteriors: it says the likelihood's
+peaks are in the right places, not that its widths are right.
+
+\paragraph{2. The first coverage test} (study 93 v0, 2026-11-30). \cvgMocks{} of study 77's mocks at T1's noise,
+\cvgKepler{} real Kepler light curves at DR4's epochs and \cvgModelN{} draws of the richer model N, each on the grid's
+5\,000 cells; the truth's rank of $\nu_{\max}$ under the grid's interim prior. Every coverage curve fell below the
+diagonal. Not a verdict: the interim prior is uniform over the whole range in $x=\log\nu_{\max}$, the truths sit in a
+narrow band of it, and the faint posteriors, which the data barely shape, are the prior's middle.
+
+\paragraph{3. Under the truths' own prior} (study 93 v1, 2026-11-30). Each mock's stored likelihood in $x$ rescored under
+the Kepler giants' own $\nu_{\max}$ distribution. Still short, and with a direction: the faint third's posteriors sit
+\cvoFaintKeplerOffset\,dex from the truth (Kepler), its likelihoods peaking below it; the bright third's lean high, its
+90\,\% coverage \cvoBrightKeplerRawNinety\,\%. Read then as the template's missing low-frequency background mistaken for
+an oscillation at low S/N.
+
+\paragraph{4. The sweep} (study 93 v1 \code{--sweep}, Section~\ref{sec:a66_sweep}). Smoothing the likelihood over the
+alias spacing calibrates no third (\cvsSmoothBright); tempering it by $\beta=\cvsBetaBright$ (every error widened by about
+20\,\%) calibrates the bright third; nothing calibrates the faint, whose shortfall behaved as a bias, not a width.
+
+\paragraph{5. How wrong is the template} (study 97, Chapter~\ref{ch:a66_model_error}). Against model N on \tdiStars{}
+Kepler giants, at unlimited data and Gaia's resolution, the nearest template places $\eta^2=\tdiFreeEtaMedian$ of the
+power wrong and misses $\eta_+^2=\tdiFreeMissingMedian$ outright, mostly a low-frequency background and the central
+mode's narrow peak. A real mismatch, but measured where Gaia's noise is absent.
+
+\paragraph{6. Does the mismatch matter at Gaia's noise} (study 98, Section~\ref{sec:a66_study98}). On \bgiMocks{} light
+curves at T1's noise (Kepler, model N and OGLE), free granulation and envelope terms gain about \bgiKeplerDeltaHarvey\,nat
+against the \bgiPenalty{} their parameters cost, and do not move $\nu_c$. On the faint third alone, $\nu_c$'s offset is
+\bgsKeplerFaintPlainOffset{} with the plain template and \bgsKeplerFaintHarveyOffset{} with the background: the
+background is not what pulls the faint stars.
+
+\paragraph{7. The amplitude's Laplace step} (\code{--laplace}). At low S/N the amplitude's posterior presses against zero,
+so its Laplace integral could tilt the likelihood. Against a 301-node quadrature along $x$, its error varies by at most
+\cvlFaintSpread\,nat with no slope, and the peaks agree on every mock. Ruled out.
+
+\paragraph{8. The control} (\code{injection-coverage-control-v0}, 2026-12-01). The same test on light curves drawn from
+the template itself, so the model is exactly right. The faint third fails as v1's did (coverage
+\cvcTemplateFaintFifty\,\% / \cvcTemplateFaintNinety\,\%, the peaks' slope on the truth \cvcTemplateFaintSlope). The fault
+is not the template; it is the inference or the test. The suspect was the test: v1 matched the prior in $\nu_{\max}$
+alone, while the spacing, the amplitude, $Q$ and $s$ kept the grid's broad interim priors and the truths took particular
+values. At low S/N those priors, not the data, decide which weak peak a posterior favours.
+
+\paragraph{9. Simulation-based calibration} (study 103, \code{sbc-v0}, 2026-12-02). \sbcMocks{} template light curves at
+T1's noise and DR4's epochs, \emph{every} parameter drawn from the grid's interim priors, the posterior on the same grid,
+the truth's rank in the marginals of $\nu_{\max}$ and $\Delta\nu$. Read by rules fixed before the data
+(Figures~\ref{fig:a66_sbc}--\ref{fig:a66_sbc_faint}):
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{uniform in every S/N third}, $\nu_{\max}$ and $\Delta\nu$ alike (Kolmogorov--Smirnov $p$ = \sbcXFaintKsP,
+  \sbcXMiddleKsP, \sbcXBrightKsP{} for $\nu_{\max}$, faint to bright);
+\item \textbf{the faint third says nothing}: its posteriors are as wide as the prior (\sbcFaintWidth\,dex against
+  \sbcPriorWidth), so its uniformity is automatic; the test that bites is the \textbf{middle third}, whose posteriors are
+  \sbcMiddleWidth\,dex wide, and it passes;
+\item \textbf{no frequency at which the faint likelihood misleads}: split at the median of their posterior medians, the
+  faint ranks are uniform in both halves ($p$ = \sbcFaintLowKsP, \sbcFaintHighKsP). A first version split on the
+  \emph{true} $\nu_{\max}$ and showed offsets of opposite sign in the two halves: the prior's pull on posteriors that know
+  nothing, since calibration does not hold conditioned on the truth. Corrected the same day;
+\item \textbf{a hint in the bright third}: \sbcXBrightFifty\,\% of its ranks in the central half against 50, piled at 0
+  (binomial $p\approx0.01$ before counting six tests): posteriors perhaps slightly too narrow where the data are
+  sharpest.
+\end{itemize}
+
+\section{What the tests say together}\label{sec:a70_together}
+\textbf{The inference is right.} With every parameter drawn from the prior it assumes, the grid's posterior is calibrated:
+the likelihood's evaluation, the amplitude's Laplace step, the quadratures in $Q$ and $s$ and the adaptive grid do what
+they should. The coverage failures of tests 2, 3 and 8 came from scoring posteriors against truths the posterior's prior
+did not produce. Test 3 fixed that for $\nu_{\max}$ and not for the nuisances, and the control (test 8) showed the failure
+persists with a perfect model; only the full calibration (test 9) removed it.
+
+\textbf{The template's mismatch is real, and invisible at T1's noise.} Tests 5 and 6 agree: the template misplaces about
+half of a Kepler giant's power at unlimited data, and Gaia's noise at T1's amplitudes hides it. The faint stars' apparent
+bias was not that mismatch (tests 6, 7 and 8). A model-error term stays unbuilt; DR4's brightest stars are where it could
+become visible.
+
+\textbf{The bright stars may want a little widening.} Two independent tests point the same way: on real light curves
+(test 4) the bright third needs $\beta\approx\cvsBetaBright$, about 20\,\% wider errors; on the template's own draws
+(test 9) its ranks hint at posteriors slightly too narrow. Since test 9's model is exact, part of it is the inference
+where the posterior is sharpest (the grid's resolution of a narrow peak); the rest, on real stars, may be the template.
+The grid pilot on DR4's bright stars measures it on real data.
+
+\textbf{What the tests do not settle: the nuisances' priors.} Test 9 is calibrated \emph{under the grid's interim
+priors}; the faint stars' posteriors, which the data barely shape, carry those priors on the amplitude, $Q$ and $s$. The
+population fit reweights each star's draws in $(x, u)$ only, so where the real population of amplitudes differs from the
+interim prior, a faint star's marginal likelihood in $x$ is the interim prior's, not the population's. For the stars that
+lock on (below) this hardly matters; for the faint ones it is the same lesson as the control's, and it is open
+(Section~\ref{sec:q_faint_predictions}).
+
+\section{Where a star starts to tell its \texorpdfstring{$\nu_{\max}$}{numax}}\label{sec:a70_cut}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{bw03_sbc_information}
+\caption{bw03, study 103: each mock's posterior width of $\log_{10}\nu_{\max}$ (left; the prior's dotted) and the
+information its posterior gains over the prior (right), against its S/N, with the medians (black). The dashed line is
+S/N\,=\,1.}
+\label{fig:a70_information}
+\end{figure}
+The transition is sharp (Figure~\ref{fig:a70_information}; medians in study 103's bins):
+\begin{center}
+\small
+\begin{tabular}{lrrrrrrrr}
+\toprule
+S/N & $<0.3$ & 0.3--0.6 & 0.6--1 & 1--1.5 & 1.5--2 & 2--3 & 3--6 & $\ge6$ \\
+\midrule
+mocks & \sbcCountBinA & \sbcCountBinB & \sbcCountBinC & \sbcCountBinD & \sbcCountBinE & \sbcCountBinF & \sbcCountBinG & \sbcCountBinH \\
+width [dex] & \sbcWidthBinA & \sbcWidthBinB & \sbcWidthBinC & \sbcWidthBinD & \sbcWidthBinE & \sbcWidthBinF & \sbcWidthBinG & \sbcWidthBinH \\
+information [bits] & \sbcInfoBinA & \sbcInfoBinB & \sbcInfoBinC & \sbcInfoBinD & \sbcInfoBinE & \sbcInfoBinF & \sbcInfoBinG & \sbcInfoBinH \\
+\bottomrule
+\end{tabular}
+\end{center}
+Below S/N 0.6 a star's posterior is its prior; between 0.6 and 1 it narrows by a third; above 1 it has locked on, to a
+tenth of a dex or better. \textbf{S/N\,=\,1 is the natural per-star cut}: above it a star measures its own $\nu_{\max}$,
+below it a star can only be used collectively. The S/N here is the oscillation's amplitude over the epochs' noise; the
+pilot's S/N is the light curve's own excess scatter over its noise ($\hat s/\sqrt v$), which tracks it.
+
+\textbf{How many stars on each side.} Before DR4, study 71 put T1's stars (the box, DR3's list; Chapter~\ref{ch:a52_guided},
+Section~\ref{sec:a52_snr}) at \snmAllLowE--\snmAllHighE\,\% above S/N 3, \snmAllLowD--\snmAllHighD\,\% between 1 and 3,
+and the rest, \snmAllLowC--\snmAllHighC\,\% between 0.3 and 1 and most of the remainder below 0.3 (the two bounds: amplitudes
+at the population's relation, or twice it). Most of T1 is below the cut. The band (Chapter~\ref{ch:a69_dr4_first_day})
+reaches lower luminosities, higher $\nu_{\max}$ and smaller amplitudes, so its faint share is larger still. DR4's own
+counts per stratum come from the pilot's selection (\code{pilot-select}'s \code{summary.json}, every eligible star's S/N
+by cell) when it runs.
+
+\section{Decisions}\label{sec:a70_decisions}
+\begin{decision}{The per-star likelihood is trusted as it is (2026-12-02, accepted)}
+No model-error term, no wash-out, no tempering in the likelihood for the first look. The per-star pilot on DR4 takes the
+stars at S/N $\ge1$, where a star measures its own $\nu_{\max}$ (Chapter~\ref{ch:a69_dr4_first_day}).
+\emph{Why:} the inference is calibrated when every parameter comes from its prior (test 9); the faint stars' failures
+were the tests' priors (tests 2, 3, 8); the template's mismatch is invisible at T1's noise (tests 5, 6).
+\end{decision}
+
+\begin{decision}{The bright stars' width is measured on DR4 before any widening (2026-12-02, accepted)}
+The grid pilot's bright stars are read for the posteriors' width against their data (the posterior predictive checks,
+the S/N split of the law); a tempering or a model-error term scaling with the amplitude is considered only if they ask.
+\emph{Why:} two tests hint at bright posteriors about 20\,\% too narrow, neither decisively.
+\end{decision}
