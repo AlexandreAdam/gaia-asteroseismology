@@ -62,7 +62,8 @@ def star_properties(rows, n_draw: int = 6000, seed: int = 55, strata: str = STRA
     keeps the selection's index, not the star's L and T_eff)."""
     import numpy as np
 
-    from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
+    from gaia_asteroseismology.amortized.domain import in_domain, observables
     from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
     from gaia_asteroseismology.simulation.template_prior import TemplatePrior
     from gaia_asteroseismology.tasks.grid_refinement import _library

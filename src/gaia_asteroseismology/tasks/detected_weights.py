@@ -88,7 +88,8 @@ def detected_stars(n_stars: int, n_candidates: int, seed: int, n_positions: int,
     their tokens, the exact likelihood's ``StarData``, A/σ̃, and the prior they were drawn from. ``edges`` and
     ``fixed_colour`` must be those the head was trained with: study 32's "box" and the fixed colour (the default), or
     the stream's since 2026-11-17, "soft" and the colour from T_eff."""
-    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
+    from ..amortized.domain import in_domain, observables
     from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library

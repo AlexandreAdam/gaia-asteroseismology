@@ -117,8 +117,8 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                  epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
                  min_rows: int = 30, seed: int = 0, thermometer: str = ""):
     """The stage's pilot (module docstring). With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
-    decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's box in (ℓ, T_eff) are eligible
-    (``amortized.domain.T1``: the luminosity and temperature ranges); the others counted (``no_thermometer``,
+    decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
+    (``amortized.domain.T1``: the luminosity range and the temperatures up to the hot edge); the others counted (``no_thermometer``,
     ``outside_box``)."""
     box = None
     if thermometer:
@@ -127,8 +127,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
             th_sid, th_status = np.asarray(f["source_id"], np.int64), np.asarray(f["status"])
             th_ell, th_teff = np.asarray(f["ell"], float), 10 ** np.asarray(f["tau"], float)
         fitted_ok = th_status == 0
-        inside = fitted_ok & (th_ell >= T1.log_l[0]) & (th_ell <= T1.log_l[1]) & (th_teff >= T1.teff[0]) \
-            & (th_teff <= T1.teff[1])
+        inside = fitted_ok & T1.inside(th_ell, th_teff)
         box = {"fitted": set(th_sid[fitted_ok].tolist()), "inside": set(th_sid[inside].tolist())}
     from ..observations.hdf5_files import gather_stars, read_lightcurves, write_clean
     from ..star_inference.instrument_fit import InstrumentFit

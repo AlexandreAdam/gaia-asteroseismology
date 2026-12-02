@@ -102,7 +102,8 @@ def probe_stars(n_probe: int = N_PROBE, n_chain: int = N_CHAIN, snr_min: float =
                 split_seed: int = 2026, floor: float = 0.1):
     """The probe stars (module docstring): tokens, the exact likelihood's ``StarData``, A/σ̃ and the prior, the first
     ``n_chain`` those that get chains."""
-    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
+    from ..amortized.domain import in_domain, observables
     from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.epoch_library import build_epoch_library

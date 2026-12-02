@@ -29,7 +29,7 @@ def test_each_cut_removes_what_it_should(stars):
     log_l = np.log10(obs["L"])
     assert not np.any(keep & (obs["scale"] > T1.max_scale))
     assert not np.any(keep & ((log_l < T1.log_l[0]) | (log_l > T1.log_l[1])))
-    assert np.all(in_domain(obs, Domain(log_l=(0, 9), teff=(0, 1e5), g=(0, 30), min_rows=0, max_scale=1e9)))
+    assert np.all(in_domain(obs, Domain(log_l=(0, 9), teff=(0, 1e5), g=(0, 30), min_rows=0, max_scale=1e9, hot=None)))
     assert len(select(stars)) == int(keep.sum())
 
 
@@ -43,11 +43,35 @@ def test_the_training_stream_can_be_filtered_to_the_domain():
     log_l = np.log10(batch["context"][:, CONTEXT.index("L")])
     teff = batch["context"][:, CONTEXT.index("Teff")]
     assert np.all((log_l >= T1.log_l[0]) & (log_l <= T1.log_l[1]))           # every star is inside the domain
-    assert np.all((teff >= T1.teff[0]) & (teff <= T1.teff[1]))
+    assert np.all(T1.inside(log_l, teff))
 
 
 def test_t1s_cuts_are_the_decided_ones():
-    """Audit C2: T1's domain as decided (lab notebook A30; PLAN T1.1, 2026-11-17), not only self-consistent."""
-    from gaia_asteroseismology.amortized.domain import DOMAINS, T1
-    assert T1.log_l == (2.5, 3.7) and T1.teff == (3300.0, 5200.0) and T1.g == (8.0, 13.0)
+    """Audit C2: T1's domain as decided (lab notebook A30; PLAN T1.1, 2026-11-17; the band along the giant branch,
+    2026-12-02), not only self-consistent; the box before kept as "t1-box"."""
+    from gaia_asteroseismology.amortized.domain import DOMAINS, T1, T1_BOX
+    assert T1.log_l == (2.0, 3.2) and T1.teff == (3300.0, 5200.0) and T1.g == (8.0, 13.0) and T1.hot == (3.6802, -0.0816)
     assert T1.min_rows == 30 and T1.max_scale == 0.1 and DOMAINS["t1"] is T1
+    np.testing.assert_allclose(T1.hot_edge([2.0, 3.2]), [4789, 3822], atol=2)          # dr29's edge, 300 K above the ridge
+    assert T1.inside(2.5, 4200) and not T1.inside(2.5, 4500) and not T1.inside(1.9, 4000) and not T1.inside(3.3, 3500)
+    assert T1_BOX.log_l == (2.5, 3.7) and T1_BOX.hot is None and DOMAINS["t1-box"] is T1_BOX
+    assert T1_BOX.inside(3.0, 5100) and np.all(T1_BOX.hot_edge([2.5, 3.7]) == 5200.0)
+
+
+def test_the_band_is_the_population_fits_selection():
+    """The band's sloped hot edge in ``exponent_fit``'s selection: a star on either side of it, and P matching a direct
+    Monte Carlo of the cut."""
+    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
+    box = T1.selection_box(LOG_TEFF_SUN)
+    ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [2.5], [np.log10(4200) - LOG_TEFF_SUN], [np.nan], box=box)
+    with pytest.raises(ValueError, match="outside"):
+        ef.Survey.build([ef.components_from_truth([1.5, 0.5])], [2.5], [np.log10(4500) - LOG_TEFF_SUN], [np.nan],
+                        box=box)
+    m = np.array([[2.9, np.log10(4100) - LOG_TEFF_SUN]])
+    V = np.array([[[0.04, 0.003], [0.003, 0.0009]]])
+    log_p = float(ef.selection_log_prob(m, V, np.asarray(box)[None])[0])
+    x = np.random.default_rng(0).multivariate_normal(m[0], V[0], 400_000)
+    mc = np.mean(T1.inside(x[:, 0], 10 ** (x[:, 1] + LOG_TEFF_SUN)))
+    assert abs(np.exp(log_p) - mc) < 3e-3

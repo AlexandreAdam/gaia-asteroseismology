@@ -117,12 +117,12 @@ def test_the_population_fit_reads_the_thermometer_and_counts_whom_it_leaves_out(
     (tmp_path / "stars.h5").write_text("")
     execute("population-fit", run="r", stage="fit", index=0, count=1, output_root=tmp_path / "run",
             options={"stars": str(tmp_path / "stars.h5"), "measurements": str(tmp_path / "thermometer.npz"),
-                     "domain": "t1", "maxiter": 20})
+                     "domain": "t1-box", "maxiter": 20})
     out = json.loads((tmp_path / "run" / "fit" / "fit.json").read_text())
     assert out["measurements"] == "thermometer" and out["stars_used"] == n - 4
     assert out["left_out"] == {"stage_failed": 1, "no_thermometer_row": 1, "thermometer_not_fitted": 1,
                                "outside_domain": 1}
-    assert out["selection"]["domain"] == "t1" and out["selection"]["box"][:2] == [2.5, 3.7]
+    assert out["selection"]["domain"] == "t1-box" and out["selection"]["box"][:2] == [2.5, 3.7]
     assert "fit_truth" not in out and np.isfinite(out["fit_cells"]["neg_log_post"])
 
 

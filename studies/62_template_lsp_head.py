@@ -47,10 +47,10 @@ N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # as
 SNAPSHOT_EVERY = 25_000
 MODEL = {"template": True, "lsp": True, "g_only": True}
 TRAIN = {**MODEL, "library_stage": "library", "validation_stage": "validation-lsp", "steps": STEPS,
-         "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1", "max_minutes": 2820.0}
+         "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1-box", "max_minutes": 2820.0}
 TINY_TRAIN = {**MODEL, "library_stage": "library", "validation_stage": "validation-lsp", "steps": 8,
               "checkpoint_every": 4, "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1,
-              "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1",
+              "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2, "domain": "t1-box",
               "validation_batches": 1}
 LIBRARY = {"cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
 SET = {"cpus_per_task": 1, "mem": "8G", "time": "00:15:00"}

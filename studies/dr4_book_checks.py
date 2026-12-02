@@ -35,7 +35,7 @@ import json
 
 import numpy as np
 
-T1_LOG_L, T1_TEFF, T1_G = (2.5, 3.7), (3300.0, 5200.0), (8.0, 13.0)   # amortized.domain.T1 (no JAX import here)
+T1_G = (8.0, 13.0)       # amortized.domain.T1's G range (no JAX import here); its band in (ℓ, T_eff): plot_style.T1_BAND
 EPOCH_EDGES = (55, 95)                                               # study 83's PILOT_EPOCH_STRATA (A62)
 EPOCH_NAMES = ("Sparse ($<55$)", "Typical (55--94)", "Rich ($\\geq 95$)")
 CCDS_PER_TRANSIT = 9.0                                              # AF1–AF9: phot_g_n_obs counts CCD observations
@@ -43,11 +43,11 @@ SPAN_DR4_OVER_DR3 = 66.0 / 34.0                                      # months of
 COOL_TEFF = 3750.0                                                   # A48: the coolest giants reported apart
 LSP_EDGE_DAYS = 300.0                                                # the LSP prior's fast edge (A61, decision 4)
 SPIN_PER_DAY, PRECESSION_DAYS, YEAR_DAYS = 4.0, 63.0, 365.25         # Gaia's spin (6 h), precession, the year
-THERMO_STATUS = ("fitted", "no_Ks", "no_parallax", "no_gaia", "failed")   # tasks.thermometer.STATUS order
+THERMO_STATUS = ("fitted", "no_Ks", "no_parallax", "no_gaia", "failed", "off_grid")   # tasks.thermometer.STATUS order
 LEDGER_WORDS = {"same": "Same id", "changed": "Id changed", "ambiguous": "Ambiguous", "conflict": "Conflict",
                 "none": "No match", "dr3_matched": "Matched in DR3", "no_dr3": "No DR3 match", "outside_g": "Outside T1's G", "too_faint": "Too faint ($M_G$)", "kept": "Kept"}
 THERMO_WORDS = {"fitted": "Fitted", "no_Ks": "No $K_s$", "no_parallax": "No parallax", "no_gaia": "No Gaia row",
-                "failed": "Fit failed"}
+                "failed": "Fit failed", "off_grid": "Off the grid"}
 
 
 # ---- shared helpers ----------------------------------------------------------------------------------------------
@@ -286,8 +286,7 @@ def parameters_figure(P, nums, save):
     ps.hr_axes(ax[0], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
     ps.hr_density(ax[0], teff[ok], log_l[ok], bins=(200, 200))
     ps.hr_isochrones(ax[0], HR_ISOCHRONES)
-    (l0, l1), (t0, t1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
-    ax[0].add_patch(plt.Rectangle((t0, l0), t1 - t0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+    ps.t1_outline(ax[0])
     edges = np.arange(-2.5, 0.81, 0.05)
     for key, word, colour in (("mh_gspphot", "GSP-Phot", ps.COLOURS[0]), ("mh_gspspec", "GSP-Spec", ps.COLOURS[1])):
         v = cols.get(key)
@@ -296,11 +295,109 @@ def parameters_figure(P, nums, save):
     ax[1].set(xlabel=r"[M/H] [dex]", ylabel="Stars per 0.05 dex", yscale="log")
     ax[1].legend(loc="upper left")
     save(fig, "dr27_hr_dr4.pdf")
-    inside = ok & (log_l >= l0) & (log_l <= l1) & (teff >= t0) & (teff <= t1)
+    inside = ok & ps.t1_inside(teff, log_l)
     nums.update(drbHrStars=f"{int(ok.sum()):,}".replace(",", r"\,"),
                 drbHrInside=f"{int(inside.sum()):,}".replace(",", r"\,"),
                 drbFehPhotMedian=f"{np.nanmedian(cols.get('mh_gspphot', np.nan)):+.2f}",
                 drbFehSpecMedian=f"{np.nanmedian(cols.get('mh_gspspec', np.nan)):+.2f}")
+
+
+PHASES = {2: "RGB", 3: "Core-He burning", 4: "Early AGB", 5: "Thermally pulsing AGB"}
+
+
+def phase_maps(t_edges, l_edges):
+    """Each evolutionary phase's star counts on (log T_eff, ℓ) pixels from MIST's isochrones: constant star formation
+    from 0.1 to 12.6 Gyr, [Fe/H] ~ N(−0.2, 0.3) (the population model's), a Kroupa IMF (m^−2.3), each isochrone point
+    weighted by IMF × Δm_init × Δage. {phase: counts}."""
+    import plot_style as ps
+    tr = ps.mist_tracks()
+    la = np.round(tr["log_age"], 2)
+    ages = np.unique(la)
+    dage = np.gradient(10 ** ages)
+    out = {p: np.zeros((len(t_edges) - 1, len(l_edges) - 1)) for p in PHASES}
+    for f in np.unique(tr["feh"]):
+        w_f = np.exp(-0.5 * ((f + 0.2) / 0.3) ** 2)
+        if w_f < 1e-3:
+            continue
+        for a, da in zip(ages, dage, strict=True):
+            s = (tr["feh"] == f) & (la == a)
+            if a > 10.1 or s.sum() < 2:
+                continue
+            o = np.argsort(tr["m_init"][s])
+            m = tr["m_init"][s][o]
+            w = w_f * da * m ** -2.3 * np.abs(np.gradient(m))
+            ph, lt, ll = tr["phase"][s][o], tr["log_teff"][s][o], tr["log_l"][s][o]
+            for p in out:
+                k = ph == p
+                out[p] += np.histogram2d(lt[k], ll[k], (t_edges, l_edges), weights=w[k])[0]
+    return out
+
+
+def rgb_band_figure(P, nums, save):
+    """dr29: T1's band, which favours the red giant branch (adopted 2026-12-02), on two HR diagrams with the same axes.
+    Left: DR4's stars (FLAME's luminosity, GSP-Phot's T_eff, as dr27) with the box before (dashed) and the band (solid). Right: MIST's
+    phases (each pixel coloured by its most common phase, shaded by the RGB's share), the same outlines. The numbers:
+    each phase's share inside the box and the band (MIST), and DR4's stars in each."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from matplotlib.colors import ListedColormap
+    if not P.get("parameters") or not P["parameters"].exists():
+        return
+    with np.load(P["parameters"]) as z:
+        teff, lum = np.asarray(z["teff_gspphot"], float), np.asarray(z["lum_flame"], float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        log_l = np.log10(lum)
+    ok = np.isfinite(teff) & np.isfinite(log_l)
+    t_edges, l_edges = np.linspace(np.log10(3000), np.log10(6000), 121), np.linspace(0.5, 4.5, 161)
+    maps = phase_maps(t_edges, l_edges)
+    tot = sum(maps.values())
+    tc, lc = 10 ** (0.5 * (t_edges[1:] + t_edges[:-1])), 0.5 * (l_edges[1:] + l_edges[:-1])
+    TT, LL = np.meshgrid(tc, lc, indexing="ij")
+    (l0, l1), (b0, b1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
+    in_box = (LL >= l0) & (LL <= l1) & (TT >= b0) & (TT <= b1)
+    in_band = ps.t1_inside(TT, LL)
+    share = {name: {PHASES[p]: float(maps[p][m].sum() / tot[m].sum()) for p in PHASES}
+             for name, m in (("box", in_box), ("band", in_band))}
+    band_l = ps.T1_BAND["log_l"]
+    rgb_kept = float(maps[2][in_band].sum() / maps[2][(LL >= band_l[0]) & (LL <= band_l[1])].sum())
+
+    def outlines(a):
+        a.add_patch(plt.Rectangle((b0, l0), b1 - b0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+        ps.t1_outline(a, colour=ps.COLOURS[1], ls="-", lw=2.2)
+
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), sharey=True)
+    ps.hr_axes(ax[0], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    ps.hr_density(ax[0], teff[ok], log_l[ok], bins=(200, 200), colorbar=False)
+    outlines(ax[0])
+    ax[0].set_title("Gaia DR4 (GSP-Phot, FLAME)")
+    ps.hr_axes(ax[1], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    stack = np.stack([maps[p] for p in PHASES])
+    dominant = np.where(tot > 0, np.argmax(stack, 0), -1).astype(float)
+    dominant[tot <= tot.max() * 1e-5] = np.nan
+    colours = [ps.COLOURS[0], ps.COLOURS[2], ps.COLOURS[3], "0.45"]
+    ax[1].pcolormesh(10 ** t_edges, l_edges, dominant.T, cmap=ListedColormap(colours), vmin=-0.5, vmax=3.5,
+                     shading="flat", rasterized=True, zorder=1)
+    outlines(ax[1])
+    for c, name in zip(colours, PHASES.values(), strict=True):
+        ax[1].plot([], [], "s", color=c, ms=8, label=name)
+    ax[1].plot([], [], color=ps.COLOURS[1], lw=2.2, label="T1's band")
+    ax[1].plot([], [], color="k", ls="--", lw=1.5, label="The box before")
+    ax[1].legend(loc="upper left", fontsize=8, frameon=True)
+    ax[1].set_title("MIST: the most common phase")
+    ax[1].set_ylabel("")
+    save(fig, "dr29_rgb_band.pdf")
+
+    def pct(x):
+        return f"{100 * x:.0f}"
+    band_dr4 = ok & ps.t1_inside(teff, log_l)
+    box_dr4 = ok & (log_l >= l0) & (log_l <= l1) & (teff >= b0) & (teff <= b1)
+    nums.update(drbBoxRgb=pct(share["box"]["RGB"]), drbBoxHe=pct(share["box"]["Core-He burning"]),
+                drbBoxEagb=pct(share["box"]["Early AGB"]), drbBoxTpagb=pct(share["box"]["Thermally pulsing AGB"]),
+                drbBandRgb=pct(share["band"]["RGB"]), drbBandHe=pct(share["band"]["Core-He burning"]),
+                drbBandEagb=pct(share["band"]["Early AGB"]),
+                drbBandTpagb=pct(share["band"]["Thermally pulsing AGB"]), drbBandRgbKept=pct(rgb_kept),
+                drbBandStars=f"{int(band_dr4.sum()):,}".replace(",", r"\,"),
+                drbBoxStars=f"{int(box_dr4.sum()):,}".replace(",", r"\,"))
 
 
 def hr_compare_figure(P, nums, save):
@@ -325,7 +422,6 @@ def hr_compare_figure(P, nums, save):
     t_gaia = np.where(hit, gp["teff_gspphot"].astype(float)[order][pos], np.nan)
     with np.errstate(invalid="ignore", divide="ignore"):
         l_gaia = np.where(hit, np.log10(gp["lum_flame"].astype(float)[order][pos]), np.nan)
-    (l0, l1), (b0, b1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
     fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), sharey=True)
     for a, (t, ll, title) in zip(ax, ((t_gaia, l_gaia, "Gaia DR4 (GSP-Phot, FLAME)"),
                                       (t_ours, l_ours, "Our thermometer")), strict=True):
@@ -333,13 +429,13 @@ def hr_compare_figure(P, nums, save):
         ps.hr_axes(a, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
         ps.hr_density(a, t[ok], ll[ok], bins=(200, 200), colorbar=a is ax[1])
         ps.hr_isochrones(a, HR_ISOCHRONES, labels=a is ax[0])
-        a.add_patch(plt.Rectangle((b0, l0), b1 - b0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+        ps.t1_outline(a)
         a.set_title(title)
     ax[1].set_ylabel("")
     save(fig, "dr28_hr_compare.pdf")
 
     def inside(t, ll):
-        return np.isfinite(t) & np.isfinite(ll) & (ll >= l0) & (ll <= l1) & (t >= b0) & (t <= b1)
+        return np.isfinite(t) & np.isfinite(ll) & ps.t1_inside(t, ll)
     both = np.isfinite(t_gaia)
     d = (t_ours - t_gaia)[both]
     nums.update(drbHrOursStars=f"{int(fitted.sum()):,}".replace(",", r"\,"),
@@ -391,12 +487,11 @@ def thermometer_figure(P, nums, save):
         ax[2].scatter(teff[ok & ~cool], ell[ok & ~cool], s=8, color=C[0], label="Kept")
         ax[2].scatter(teff[ok & cool], ell[ok & cool], s=8, color=C[3], label=rf"$T_{{\rm eff}}<{COOL_TEFF:.0f}$ K")
         ax[2].legend(loc="upper left", fontsize=9)
-    ax[2].add_patch(plt.Rectangle((T1_TEFF[0], T1_LOG_L[0]), T1_TEFF[1] - T1_TEFF[0], T1_LOG_L[1] - T1_LOG_L[0],
-                                  fill=False, ec="k", lw=1.5, ls="--"))
+    ps.t1_outline(ax[2])
     ax[2].set(xlabel=r"$T_{\rm eff}$ [K]", ylabel=r"$\log_{10}(L/L_\odot)$")
     ax[2].invert_xaxis()
     save(fig, "dr14_thermometer.pdf")
-    inside = ok & (ell >= T1_LOG_L[0]) & (ell <= T1_LOG_L[1]) & (teff >= T1_TEFF[0]) & (teff <= T1_TEFF[1])
+    inside = ok & ps.t1_inside(teff, ell)
     nums.update(drbThermoStars=str(status.size), drbThermoFitted=str(int(fitted.sum())),
                 drbThermoInside=str(int(inside.sum())), drbThermoCool=str(int(np.sum(ok & cool))))
 
@@ -453,7 +548,7 @@ def pilot_figure(P, nums, save):
         with np.load(P["thermometer"]) as z:
             ell = lookup(sid, z["source_id"], z["ell"])
             teff = 10 ** lookup(sid, z["source_id"], z["tau"])
-        inside = (ell >= T1_LOG_L[0]) & (ell <= T1_LOG_L[1]) & (teff >= T1_TEFF[0]) & (teff <= T1_TEFF[1])
+        inside = ps.t1_inside(teff, ell)
         for c in range(n_e * n_s):
             m = cell == c
             if m.any():
@@ -777,6 +872,7 @@ def build_checks(P, nums, save, dry, maxiter):
     list_figures(P, nums, save, dry)
     parameters_figure(P, nums, save)
     hr_compare_figure(P, nums, save)
+    rgb_band_figure(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)

@@ -96,7 +96,7 @@ N_WORKERS = 24     # v1's 12 kept the GPU waiting 45 % of the time (module docst
 MODEL = {"template": True, "lsp": True, "g_only": True}
 MODEL_SET = {"lsp": True, "g_only": True}               # training-set's options (the template is its default)
 TRAIN = {**MODEL, "source_run": SOURCE, "library_stage": "library", "validation_stage": "validation", "preset": PRESET,
-         "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1",
+         "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1-box",
          "max_minutes": 1380.0, "partial_ok": True, "periodogram": 8, "sigma_zero": SIGMA_ZERO,
          "n_workers": N_WORKERS}
 VARIANTS = {"seven-d": {}, "two-d": {"parameters": "xd"}, "pop-two-d": {"parameters": "xd", "population": True},

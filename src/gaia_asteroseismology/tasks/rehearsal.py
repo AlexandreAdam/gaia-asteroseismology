@@ -92,7 +92,7 @@ def t1_cut(lcf, jitter: float, domain) -> dict:
         else:
             out["scale"][j] = np.nan
     cuts = (("luminosity", (out["L"] >= domain.log_l[0]) & (out["L"] <= domain.log_l[1])),
-            ("teff", (out["Teff"] >= domain.teff[0]) & (out["Teff"] <= domain.teff[1])),
+            ("teff", (out["Teff"] >= domain.teff[0]) & (out["Teff"] <= domain.hot_edge(out["L"]))),
             ("g", (out["G"] >= domain.g[0]) & (out["G"] <= domain.g[1])),
             ("rows", out["n_g"] >= domain.min_rows), ("scale", out["scale"] <= domain.max_scale))
     keep, reasons = np.ones(n, bool), {}
@@ -242,8 +242,10 @@ def rehearsal_survey(ctx, n_stars: int = 400, seed: int = 66, jitter: float = 1e
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:            # node-local, not ceph
         lcf = read_lightcurves(write_challenge_lightcurves(ch, Path(tmp) / "exchange.h5"))
         if t1:                                      # T1's cut on the measured values (audit B3c)
-            from ..amortized.domain import T1
-            selection = t1_cut(lcf, jitter, T1)
+            from ..amortized.domain import (
+                T1_BOX,  # the simulated list's table covers the box, not the
+            )
+            selection = t1_cut(lcf, jitter, T1_BOX)              # band below ℓ 2.2 (2026-12-02: regenerate it first)
             write_clean(Path(tmp) / "all.h5", lcf, producer="rehearsal-survey")
             lcf = gather_stars([(Path(tmp) / "all.h5", np.flatnonzero(selection["keep"]))])
         write_clean(out / "lightcurves.h5", lcf, producer="rehearsal-survey")
@@ -456,9 +458,8 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         from ..amortized.domain import DOMAINS
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
         d = DOMAINS[domain]
-        box = np.array([*d.log_l, *(np.log10(d.teff) - LOG_TEFF_SUN)])
-        inside = (meas["L_obs"] >= box[0]) & (meas["L_obs"] <= box[1]) & (meas["T_obs"] >= box[2]) & \
-            (meas["T_obs"] <= box[3])
+        box = d.selection_box(LOG_TEFF_SUN)
+        inside = d.inside(meas["L_obs"], 10 ** (meas["T_obs"] + LOG_TEFF_SUN))
         left_out["outside_domain"] = int(np.sum(~inside))
         use, likelihoods = use[inside], [q for q, k in zip(likelihoods, inside, strict=True) if k]
         meas = {k: None if v is None else v[inside] for k, v in meas.items()}
@@ -569,8 +570,7 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
         from ..population_inference.scaling_relations import LOG_TEFF_SUN
         d = DOMAINS[domain]
         mm = measurements_of(sid[usable], th, tr)
-        inside = (mm["L_obs"] >= d.log_l[0]) & (mm["L_obs"] <= d.log_l[1]) & \
-            (mm["T_obs"] >= np.log10(d.teff[0]) - LOG_TEFF_SUN) & (mm["T_obs"] <= np.log10(d.teff[1]) - LOG_TEFF_SUN)
+        inside = d.inside(mm["L_obs"], 10 ** (mm["T_obs"] + LOG_TEFF_SUN))
         idx = np.flatnonzero(usable)
         usable[idx[~inside]] = False
     use = np.flatnonzero(usable)

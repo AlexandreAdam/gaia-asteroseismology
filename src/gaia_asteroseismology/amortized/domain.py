@@ -4,10 +4,16 @@ The first paper measures the seismic scaling relations of small-amplitude lumino
 quantities computed from the data alone, so that the selection can be applied to simulated stars exactly as to real
 ones:
 
-    S = { 10^{l_lo} ≤ L ≤ 10^{l_hi},  T_lo ≤ T_eff ≤ T_hi,  G_lo ≤ G ≤ G_hi,  n_G ≥ n_min,  ŝ_G ≤ s_max },
+    S = { 10^{l_lo} ≤ L ≤ 10^{l_hi},  T_lo ≤ T_eff ≤ min(T_hi, T_hot(ℓ)),  G_lo ≤ G ≤ G_hi,  n_G ≥ n_min,  ŝ_G ≤ s_max },
+
+    log₁₀ T_hot(ℓ) = t_h + k (ℓ − l_lo),   ℓ = log₁₀ L/L☉,
 
 with n_G the number of G rows and ŝ_G the star's own scale in G, the robust per-star mixture fit of the encoder's inputs
-(``input_mixture.fit_band``: the rows' spread less their noise, outliers discounted), an estimate of the signal's rms A.
+(``input_mixture.fit_band``: the rows' spread less their noise, outliers discounted), an estimate of the signal's rms A. **T1 is a band along the red giant branch** (adopted 2026-12-02; the DR4 book's dr29):
+ℓ in [2.0, 3.2] (above the red clump, below the branch's tip), T_eff ≥ 3300 K and T_eff below the hot edge T_hot, 300 K
+hotter than the branch's ridge in MIST at [Fe/H] ~ N(−0.2, 0.3): 4789 K at ℓ = 2.0 to 3822 K at 3.2 (t_h = 3.6802,
+k = −0.0816 dex per dex). By MIST it holds 69 % RGB, 28 % early AGB, 2 % core-helium burners and 1 % thermally pulsing
+AGB, where the box before it (``T1_BOX``: ℓ 2.5–3.7, 3300–5200 K) held 57, 19, 17 and 7 %.
 A selection on the data x alone leaves each star's posterior unchanged, p(θ | x, x ∈ S) = p(θ | x); it enters only the
 population fit, through p(S | θ, star), which simulated stars give by injection.
 
@@ -18,11 +24,12 @@ code                math        meaning
 ==================  ==========  ===============================================================
 ``log_l``           l_lo, l_hi  range of log₁₀ L/L☉
 ``teff``            T_lo, T_hi  range of T_eff [K]
+``hot``             t_h, k      the hot edge: log₁₀ T_hot at l_lo, and its slope in ℓ (None: no edge, a box)
 ``g``               G_lo, G_hi  range of the mean G magnitude
 ``min_rows``        n_min       fewest G rows
 ``max_scale``       s_max       largest ŝ_G [relative flux]
 ``scale``           ŝ_G         the star's robust scale in G
-``DOMAINS``         —           the domains by name, for tasks' options
+``DOMAINS``         —           the domains by name, for tasks' options ("t1"; "t1-box", the box before 2026-12-02)
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A30, "T1's domain"; the model and the code (notes/model),
@@ -44,15 +51,37 @@ from .stream import CONTEXT, VALUE_FEATURES, pack
 class Domain:
     """The cuts of T1's domain (module docstring)."""
 
-    log_l: tuple = (2.5, 3.7)
+    log_l: tuple = (2.0, 3.2)
     teff: tuple = (3300.0, 5200.0)
     g: tuple = (8.0, 13.0)
     min_rows: int = 30
     max_scale: float = 0.1
+    hot: tuple | None = (3.6802, -0.0816)
+
+    def hot_edge(self, log_l) -> np.ndarray:
+        """T_hot(ℓ) [K], capped at T_hi (module docstring)."""
+        ll = np.asarray(log_l, float)
+        if self.hot is None:
+            return np.full(ll.shape, self.teff[1])
+        return np.minimum(10 ** (self.hot[0] + self.hot[1] * (ll - self.log_l[0])), self.teff[1])
+
+    def inside(self, log_l, teff) -> np.ndarray:
+        """Inside the domain in (ℓ, T_eff) [K] (module docstring)."""
+        ll, t = np.asarray(log_l, float), np.asarray(teff, float)
+        with np.errstate(invalid="ignore"):
+            return (ll >= self.log_l[0]) & (ll <= self.log_l[1]) & (t >= self.teff[0]) & (t <= self.hot_edge(ll))
+
+    def selection_box(self, log_teff_sun: float) -> np.ndarray:
+        """The cut as the population fit's selection (``exponent_fit.Survey.box``): (l_lo, l_hi, τ_lo, τ_hi at l_lo,
+        slope), τ = log₁₀ T_eff − ``log_teff_sun``."""
+        hot = (np.log10(self.teff[1]), 0.0) if self.hot is None else (min(self.hot[0], np.log10(self.teff[1])),
+                                                                       self.hot[1])
+        return np.array([*self.log_l, np.log10(self.teff[0]) - log_teff_sun, hot[0] - log_teff_sun, hot[1]])
 
 
 T1 = Domain()
-DOMAINS = {"t1": T1}
+T1_BOX = Domain(log_l=(2.5, 3.7), hot=None)      # T1's box until 2026-12-02 (study 62's head was trained on it)
+DOMAINS = {"t1": T1, "t1-box": T1_BOX}
 
 
 @jax.jit
@@ -86,7 +115,7 @@ def in_domain(obs: dict, domain: Domain = T1) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore"):
         log_l = np.log10(obs["L"])
     return ((log_l >= domain.log_l[0]) & (log_l <= domain.log_l[1])
-            & (obs["Teff"] >= domain.teff[0]) & (obs["Teff"] <= domain.teff[1])
+            & (obs["Teff"] >= domain.teff[0]) & (obs["Teff"] <= domain.hot_edge(log_l))
             & (obs["G"] >= domain.g[0]) & (obs["G"] <= domain.g[1])
             & (obs["n_g"] >= domain.min_rows) & (obs["scale"] <= domain.max_scale))
 

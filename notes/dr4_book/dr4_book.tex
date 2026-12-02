@@ -27,7 +27,7 @@ figures; its numbers then describe that simulation, not Gaia.}}
 \begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.74\textwidth}@{}}
 \toprule
 the list & \drbListCandidates{} candidates in T1's G range; median \drbObsMedian{} G transits (5--95\,\%: \drbObsFive--\drbObsNinetyFive), \drbSparsePercent\,\% sparse, \drbRichPercent\,\% rich \\
-the thermometer & \drbThermoFitted{} of \drbThermoStars{} fitted, \drbThermoInside{} inside T1's box \\
+the thermometer & \drbThermoFitted{} of \drbThermoStars{} fitted, \drbThermoInside{} inside T1's band \\
 the pilot & \drbPilotStars{} stars (median S/N \drbSnrMedian, \drbEpochsMedian{} G epochs) \\
 the instrument & jitter \drbJitterMedian{} ($10^{-3}$; \drbJitterLow--\drbJitterHigh{} over G and colour), drift
 \drbDriftRms{} ($10^{-3}$ rms), from \drbQuietStars{} quiet stars \\
@@ -94,7 +94,12 @@ DR4's 66 months.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr28_hr_compare}
-\caption{dr28, the same stars on two HR diagrams: left Gaia DR4's (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$, as dr27), right our thermometer's (\drbHrOursStars{} stars it fitted: DR3-system G, BP, RP with 2MASS, the parallax and MARCS's bolometric corrections); same axes, isochrones and T1's box. In the box: \drbHrGaiaInside{} by Gaia's scale, \drbHrOursInside{} by ours, \drbHrBothInside{} by both. Our $T_{\rm eff}$ less GSP-Phot's: median \drbTeffOffset\,K, spread \drbTeffSpread\,K. The pilot's cut and the stage use ours. Expect: no stripes below 4000\,K in ours (GSP-Phot's grid nodes), the giant branch on the isochrones in both.}
+\caption{dr28, the same stars on two HR diagrams: left Gaia DR4's (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$, as dr27), right our thermometer's (\drbHrOursStars{} stars it fitted: DR3-system G, BP, RP with 2MASS, the parallax and MARCS's bolometric corrections); same axes, isochrones and T1's band (dashed; dr29). In the box: \drbHrGaiaInside{} by Gaia's scale, \drbHrOursInside{} by ours, \drbHrBothInside{} by both. Our $T_{\rm eff}$ less GSP-Phot's: median \drbTeffOffset\,K, spread \drbTeffSpread\,K. The pilot's cut and the stage use ours. Expect: no stripes below 4000\,K in ours (GSP-Phot's grid nodes), the giant branch on the isochrones in both.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr29_rgb_band}
+\caption{dr29, T1's band, a selection that favours the red giant branch (adopted 2026-12-02). Left: DR4's stars as dr27, the box before it dashed and the band in green: $2.0\le\log L/L_\odot\le3.2$, $T_{\rm eff}\ge3300$\,K and below the branch's ridge plus 300\,K, $\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0)$ (4789\,K at the bottom, 3822\,K at the top). Right: MIST's isochrones as a population (constant star formation to 12.6\,Gyr, $[{\rm Fe/H}]\sim\mathcal N(-0.2,0.3)$, Kroupa's IMF), each pixel coloured by its most common phase. By MIST, the box before held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners, \drbBoxEagb\,\% early AGB, \drbBoxTpagb\,\% thermally pulsing AGB (\drbBoxStars{} DR4 stars); the band \drbBandRgb, \drbBandHe, \drbBandEagb{} and \drbBandTpagb\,\% (\drbBandStars{} stars), keeping \drbBandRgbKept\,\% of MIST's RGB between its luminosity edges. The hot edge removes the core-helium burners, the top edge the thermal pulses, the bottom edge the red clump; the early AGB, ~100--150\,K hotter than the branch at the same luminosity, is inside the branch's metallicity spread and stays: a mixture term in the law, not a cut. The edges are to be applied to our thermometer's $T_{\rm eff}$ and luminosity, not GSP-Phot's.}
 \end{figure}
 \part{D1: instrument, thermometer, pilot}
 \chapter{The instrument}
@@ -136,7 +141,7 @@ and the metallicity sources it may use, validated against APOGEE and GALAH (T1.1
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr14_thermometer}
-\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-2$ degrees of freedom (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's box, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart.}
+\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-2$ degrees of freedom (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's band, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart.}
 \end{figure}
 \begin{figure}[htbp]
 \centering
@@ -156,7 +161,7 @@ D2). Of the \drbListStars{} stars read, \drbOutsideG{} fell outside T1's cut on 
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr16_pilot_cells}
-\caption{dr16, the pilot's cells (G-band epochs by S/N): the eligible stars, the stars drawn, and the share of the drawn inside T1's $(T_{\rm eff}, L)$ box. Expect: every cell filled; the box share low in the rehearsal (pilot-select does not read the thermometer, so the stage runs stars the law then drops).}
+\caption{dr16, the pilot's cells (G-band epochs by S/N): the eligible stars, the stars drawn, and the share of the drawn inside T1's $(T_{\rm eff}, L)$ band. Expect: every cell filled; the band's share low in the rehearsal (pilot-select does not read the thermometer, so the stage runs stars the law then drops).}
 \end{figure}
 \begin{figure}[htbp]
 \centering

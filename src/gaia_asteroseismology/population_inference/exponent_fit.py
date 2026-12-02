@@ -60,7 +60,8 @@ in one of three forms, by what the star's likelihood L_n is (a survey may mix th
   effective draws (ESS_Λ) shrink where p sits away from the star's interim posterior (Essick & Farr 2022).
 
 **The selection** (audit B3; A35: T1's cut is on measured values, T1.1). A cut on the measured (l̂, τ̂), a box
-l_lo ≤ l̂ ≤ l_hi, τ_lo ≤ τ̂ ≤ τ_hi (``Survey.box``, per star or for all), lets the errors carry stars in across its
+l_lo ≤ l̂ ≤ l_hi, τ_lo ≤ τ̂ ≤ τ_hi(l̂) (``Survey.box``, per star or for all; the hot edge may slope,
+τ_hi(l̂) = τ_hi + s (l̂ − l_lo), T1's band following the giant branch, 2026-12-02), lets the errors carry stars in across its
 edges; each star's term is then the density of its measurements given that it was kept, log Z_n − log P_n(S | θ), with
 
     P_n(S | θ) = Σ_z w_z P((l̂, τ̂) ∈ box),   (l̂, τ̂) ~ N(μ_x's (l, τ), (Σ_x + R_z)'s (l, τ) block),
@@ -96,7 +97,7 @@ code                math        meaning
 ``draws``           y_k, w̃_k    a star's weighted draws (y₁, y₂, log w̃), NPE-IS's
 ``kind``            —           each star's form in a mixed survey (``KINDS``)
 ``theta``           θ           the fitted parameters (module docstring)
-``box``             —           the selection's edges on (l̂, τ̂) (l_lo, l_hi, τ_lo, τ_hi)
+``box``             —           the selection's edges on (l̂, τ̂) (l_lo, l_hi, τ_lo, τ_hi, s): s the hot edge's slope
 ``P``               P_n(S | θ)  the chance that star n's measurements pass the cut
 ==================  ==========  ===============================================================
 
@@ -250,7 +251,7 @@ class Survey:
     F_err: np.ndarray | None = None
     pieces: np.ndarray | None = None
     R_obs: np.ndarray | None = None          # (N, 3, 3): each star's covariance of (l̂, τ̂, φ̂); None: the global σ's
-    box: np.ndarray | None = None            # (N, 4): the selection's edges (l_lo, l_hi, τ_lo, τ_hi); None: no selection
+    box: np.ndarray | None = None            # (N, 5): (l_lo, l_hi, τ_lo, τ_hi at l_lo, slope s); None: no selection
     draws: np.ndarray | None = None          # (N_d, M, 3): the draws' stars' (y₁, y₂, log w̃), padded with −∞
     kind: np.ndarray | None = None           # (N,): each star's form (``KINDS``); None: all cells if pieces, else mixture
 
@@ -338,25 +339,31 @@ def _checked_covariances(R_obs, n: int):
 
 
 def _checked_box(box, L_obs, T_obs):
-    """The selection's edges as (n, 4) floats (l_lo, l_hi, τ_lo, τ_hi), one row for all stars or one per star; open
-    edges ±∞ become ±``EDGE_FAR``. Every star must lie inside its own box: a star the cut would have removed cannot be
-    in the sample it defines."""
+    """The selection's edges as (n, 5) floats (l_lo, l_hi, τ_lo, τ_hi, s), one row for all stars or one per star, the
+    hot edge τ_hi + s (l − l_lo) (s = 0 where four edges are given: a box); open edges ±∞ become ±``EDGE_FAR``. Every
+    star must lie inside its own selection: a star the cut would have removed cannot be in the sample it defines."""
     if box is None:
         return None
     L, T = np.asarray(L_obs, float), np.asarray(T_obs, float)
-    b = np.clip(np.broadcast_to(np.asarray(box, float), (L.size, 4)), -EDGE_FAR, EDGE_FAR).copy()
-    if np.any(np.isnan(b)) or np.any(b[:, 0] >= b[:, 1]) or np.any(b[:, 2] >= b[:, 3]):
-        raise ValueError("box: each star's edges must be ordered (l_lo < l_hi, τ_lo < τ_hi)")
-    outside = ~((L >= b[:, 0]) & (L <= b[:, 1]) & (T >= b[:, 2]) & (T <= b[:, 3]))
+    raw = np.atleast_2d(np.asarray(box, float))
+    if raw.shape[-1] == 4:
+        raw = np.concatenate([raw, np.zeros(raw.shape[:-1] + (1,))], axis=-1)
+    b = np.broadcast_to(raw, (L.size, 5)).copy()
+    b[:, :4] = np.clip(b[:, :4], -EDGE_FAR, EDGE_FAR)
+    hot = b[:, 3] + b[:, 4] * (b[:, 1] - b[:, 0])                      # the hot edge at l_hi
+    if np.any(np.isnan(b)) or np.any(b[:, 0] >= b[:, 1]) or np.any(b[:, 2] >= b[:, 3]) or np.any(b[:, 2] >= hot):
+        raise ValueError("box: each star's edges must be ordered (l_lo < l_hi, τ_lo < τ_hi over the whole range)")
+    outside = ~((L >= b[:, 0]) & (L <= b[:, 1]) & (T >= b[:, 2]) & (T <= b[:, 3] + b[:, 4] * (L - b[:, 0])))
     if outside.any():
         raise ValueError(f"box: {int(outside.sum())} stars lie outside their own selection (the cut is applied first)")
     return b
 
 
 def selection_log_prob(m, V, box):
-    """log P((l̂, τ̂) ∈ box) for (l̂, τ̂) ~ N(m, V), per star (m (N, 2), V (N, 2, 2), box (N, 4); module docstring):
+    """log P((l̂, τ̂) ∈ box) for (l̂, τ̂) ~ N(m, V), per star (m (N, 2), V (N, 2, 2), box (N, 5) or (N, 4); module
+    docstring):
 
-        P = ∫_{l_lo}^{l_hi} N(l; m₁, V₁₁) [Φ((τ_hi − c(l))/s) − Φ((τ_lo − c(l))/s)] dl,
+        P = ∫_{l_lo}^{l_hi} N(l; m₁, V₁₁) [Φ((τ_hi(l) − c(l))/s) − Φ((τ_lo − c(l))/s)] dl,   τ_hi(l) = τ_hi + k (l − l_lo),
         c(l) = m₂ + V₁₂/V₁₁ (l − m₁),   s² = V₂₂ − V₁₂²/V₁₁,
 
     in u = Φ((l − m₁)/√V₁₁), where N(l) dl = du: P = (u_hi − u_lo) Σ_k w_k g(l(u_k)), ``SELECTION_NODES`` Gauss–Legendre
@@ -375,7 +382,10 @@ def selection_log_prob(m, V, box):
     z = sign[:, None] * ndtri(u_lo[:, None] + (u_hi - u_lo)[:, None] * t[None])               # (N, K)
     c = m[:, 1:2] + (V[:, 0, 1] / sd)[:, None] * z
     s = jnp.sqrt(V[:, 1, 1] - V[:, 0, 1] ** 2 / V[:, 0, 0])[:, None]
-    log_g = _log_diff_ndtr((box[:, 2:3] - c) / s, (box[:, 3:4] - c) / s)
+    hot = box[:, 3:4]
+    if box.shape[1] > 4:                                                       # the hot edge's slope k
+        hot = hot + box[:, 4:5] * (m[:, 0:1] + sd[:, None] * z - box[:, 0:1])
+    log_g = _log_diff_ndtr((box[:, 2:3] - c) / s, (hot - c) / s)
     return _log_diff_ndtr(lo, hi) + logsumexp(log_g + jnp.log(w)[None], axis=1)
 
 

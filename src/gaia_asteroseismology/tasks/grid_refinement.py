@@ -64,7 +64,8 @@ def select_star(i: int, n_stars: int, snr_lo: float = 0.05, snr_hi: float = 30.0
     domain, nearest to S/N 0.3 … 30 log-spaced); the others are ``n_stars`` − 8 more (``n_draw`` draws of seed 6, in
     T1's domain, nearest to S/N ``snr_lo`` … ``snr_hi`` log-spaced, each star once). G band only, the outlier
     mixture of the reference likelihood. Returns (S/N, θ (7,), StarData)."""
-    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
+    from ..amortized.domain import in_domain, observables
     from ..amortized.exact import OUTLIER_DOF
     from ..amortized.stream import challenge_config, draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
@@ -128,7 +129,8 @@ def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors
     (``simulation.donor_signals``: its light curve, "kepler", or its model N, "N", at the amplitude the training prior
     draws), the rows Kepler cannot give dropped (``donor_rows``); ``donors`` the donors' file (absolute). Computed once
     per process."""
-    from ..amortized.domain import T1, in_domain, observables
+    from ..amortized.domain import T1_BOX as T1  # the simulated box (2026-12-02)
+    from ..amortized.domain import in_domain, observables
     from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
     if donors:

@@ -70,11 +70,11 @@ N_STARS = 24
 STEPS, CHECKPOINT_EVERY = 500_000, 25_000
 AT_STEPS = "25000,50000,100000,200000,350000,500000"
 SOLVERS = "rk4:512,rk4:128,heun:32"         # the first is the reference
-TRAIN = {"source_run": "m10-heldout-v2", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1",
+TRAIN = {"source_run": "m10-heldout-v2", "steps": STEPS, "checkpoint_every": CHECKPOINT_EVERY, "domain": "t1-box",
          "max_minutes": 680.0}
 TINY_TRAIN = {"source_run": "", "library_stage": "", "validation_stage": "", "steps": 8, "checkpoint_every": 4,
               "batch": 4, "n_workers": 0, "head_width": 16, "head_blocks": 1, "encoder_width": 16, "encoder_depth": 1,
-              "encoder_heads": 2, "summary": 8, "warmup": 2, "no_posthoc": True, "domain": "t1"}
+              "encoder_heads": 2, "summary": 8, "warmup": 2, "no_posthoc": True, "domain": "t1-box"}
 STARS = {"source_run": NAME, "model_stage": "train", "model_index": 0, "at_steps": AT_STEPS, "solvers": SOLVERS,
          "n_stars": N_STARS, "n_candidates": 1500, "n_head": 256, "n_walkers": 32, "n_steps": 1000, "n_burn": 200,
          "n_refs": 32, "edges": "soft", "colour_from_teff": True}

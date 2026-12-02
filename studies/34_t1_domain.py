@@ -40,7 +40,8 @@ import numpy as np
 import study_support as support
 from scipy.stats import norm
 
-from gaia_asteroseismology.amortized.domain import T1, in_domain, observables
+from gaia_asteroseismology.amortized.domain import T1_BOX as T1
+from gaia_asteroseismology.amortized.domain import in_domain, observables
 from gaia_asteroseismology.amortized.stream import draw_stars, stream_rng
 from gaia_asteroseismology.conventions import PER_DAY_PER_MICROHERTZ
 from gaia_asteroseismology.simulation.epoch_library import build_epoch_library

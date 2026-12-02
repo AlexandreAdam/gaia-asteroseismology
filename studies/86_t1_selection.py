@@ -132,7 +132,7 @@ def dr3_variables():
 
 def share() -> dict:
     s71 = study71()
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     L, _, lpv, rms, variable_flag = dr3_variables()
 
     ll, tt, gg, ep = s71.december_luminosities()          # ep: DR3 flags the star VARIABLE (study 71's own split)
@@ -305,7 +305,7 @@ def list_rows_with_parallax(s71):
 
 def table(res: dict, seed: int = 86) -> dict:
     s71 = study71()
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     ll, tt, gg, var, snr = list_rows_with_parallax(s71)
     ok = (tt >= T1.teff[0]) & (tt <= T1.teff[1]) & np.isfinite(ll) & (snr > 0)
     rng = np.random.default_rng(seed)
@@ -390,7 +390,7 @@ def survey(n_stars: int = 15000, seed: int = 86) -> dict:
     rng = np.random.default_rng(seed)
     comps = [ef.components_from_truth(y + rng.normal(0, 0.01, 2), 0.01) for y in t["logy"]]
     args = (comps, t["L_obs"], t["T_obs"], t["M_obs"], t["F_obs"], t["F_err"])
-    from gaia_asteroseismology.amortized.domain import T1
+    from gaia_asteroseismology.amortized.domain import T1_BOX as T1
     from gaia_asteroseismology.population_inference.scaling_relations import LOG_TEFF_SUN
     box = [*T1.log_l, *(np.log10(T1.teff) - LOG_TEFF_SUN)]
     out = {"drawn": n_stars, "kept": info["kept"], "cut": info["cut"], "truth": {k: info["truth"][k] for k in

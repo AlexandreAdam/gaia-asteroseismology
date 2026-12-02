@@ -168,7 +168,30 @@ def time_axis(ax, years: bool = True):
 
 # ---- the HR diagram ------------------------------------------------------------------------------------------------
 HR_TEFF_TICKS = (3000, 3500, 4000, 4500, 5000, 6000)                 # K
-T1_BOX = {"log_l": (2.5, 3.7), "teff": (3300.0, 5200.0)}             # amortized.domain.T1 (no JAX import here)
+T1_BOX = {"log_l": (2.5, 3.7), "teff": (3300.0, 5200.0)}             # T1's box until 2026-12-02 (domain.T1_BOX)
+T1_BAND = {"log_l": (2.0, 3.2), "teff": (3300.0, 5200.0), "hot": (3.6802, -0.0816)}   # amortized.domain.T1 (no JAX)
+
+
+def t1_hot_edge(log_l):
+    """T1's hot edge T_hot(ℓ) [K]: log₁₀ T_hot = t_h + k (ℓ − 2.0), capped at 5200 K (``amortized.domain``)."""
+    (t_h, k), l0 = T1_BAND["hot"], T1_BAND["log_l"][0]
+    return np.minimum(10 ** (t_h + k * (np.asarray(log_l, float) - l0)), T1_BAND["teff"][1])
+
+
+def t1_inside(teff, log_l):
+    """Inside T1's band (``amortized.domain.T1.inside``)."""
+    t, ll = np.asarray(teff, float), np.asarray(log_l, float)
+    (l0, l1) = T1_BAND["log_l"]
+    with np.errstate(invalid="ignore"):
+        return (ll >= l0) & (ll <= l1) & (t >= T1_BAND["teff"][0]) & (t <= t1_hot_edge(ll))
+
+
+def t1_outline(ax, colour="k", ls="--", lw=1.5, label=None):
+    """T1's band on an HR diagram (T_eff on x): the hot edge, the luminosity edges and 3300 K."""
+    ll = np.linspace(*T1_BAND["log_l"], 60)
+    hot, cool = t1_hot_edge(ll), T1_BAND["teff"][0]
+    return ax.plot(np.r_[hot, cool, cool, hot[0]], np.r_[ll, ll[-1], ll[0], ll[0]], color=colour, ls=ls, lw=lw,
+                   zorder=5, label=label)
 MIST_PHASES = {"rgb": 2.0, "cheb": 3.0, "eagb": 4.0, "tpagb": 5.0}   # MIST's phase codes (study 36)
 
 
@@ -264,8 +287,7 @@ def hr_isochrones(ax, choices, tracks=None, colour="0.25", agb: bool = False, cl
 def hr_selection(ax, teff, log_l, selected, levels=(0.1, 0.5, 0.9), bins=(60, 60), box: bool = True, smooth=1.0,
                  colour="#0C5DA5"):
     """The selection function on an HR diagram: contours of the share of stars ``selected`` among all those given, in
-    (log T_eff, log L) pixels (smoothed by ``smooth`` pixels), and T1's box dashed. Returns the contour set."""
-    import matplotlib.pyplot as plt
+    (log T_eff, log L) pixels (smoothed by ``smooth`` pixels), and T1's band dashed. Returns the contour set."""
     from scipy.ndimage import gaussian_filter
     t, ll, sel = np.asarray(teff, float), np.asarray(log_l, float), np.asarray(selected, bool)
     ok = np.isfinite(t) & np.isfinite(ll) & (t > 0)
@@ -280,6 +302,5 @@ def hr_selection(ax, teff, log_l, selected, levels=(0.1, 0.5, 0.9), bins=(60, 60
     cs = ax.contour(xc, yc, share.T, levels=levels, colors=colour, linewidths=(1.0, 1.8, 1.0)[:len(levels)])
     ax.clabel(cs, fmt=lambda v: f"{100 * v:.0f}\\%", fontsize=9)
     if box:
-        (l0, l1), (t0, t1) = T1_BOX["log_l"], T1_BOX["teff"]
-        ax.add_patch(plt.Rectangle((t0, l0), t1 - t0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+        t1_outline(ax)
     return cs

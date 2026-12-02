@@ -151,7 +151,7 @@ def run(local: bool = False, root: str = "", size: str = SIZE):
     sv = f"{base}/survey"
     instrument = f"{base}/instrument/instrument.npz"
     thermo = f"{sv}/thermometer.npz"               # the measurements, in the thermometer's format (its stand-in)
-    fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": "t1",
+    fit = {"truth": f"{sv}/truth.npz", "survey": f"{sv}/survey.json", "measurements": thermo, "domain": "t1-box",
            "hold_out": True,
            **fit_extra}
     stars, over = f"{base}/merge/stars.h5", f"{base}/merge1/stars.h5"

@@ -49,7 +49,7 @@ import json
 import numpy as np
 import study_support as support
 
-from gaia_asteroseismology.amortized.domain import T1
+from gaia_asteroseismology.amortized.domain import T1_BOX as T1
 from gaia_asteroseismology.conventions import PER_DAY_PER_MICROHERTZ
 from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
 from gaia_asteroseismology.simulation.star_data import relative_error

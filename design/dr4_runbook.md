@@ -50,7 +50,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | quantity | value | source |
 |---|---|---|
 | December list (DR3) | 3.9 × 10⁶ candidates; 2.71 × 10⁶ of them in T1's G range (8–13) | study 50, A34 |
-| **DR4's pre-cut (measured 2026-12-02)** | **2 784 066** stars (query cuts 4 833 007); 206 601 quiet; 2.58 × 10⁸ transits (93 a star); median 70 G transits by `phot_g_n_obs`/9 | study 102 |
+| **DR4's pre-cut (measured 2026-12-02)** | **2 784 066** stars (query cuts 4 833 007); 309 820 quiet (after the rerun); 92.6 G epochs a star after cleaning against 74 by `phot_g_n_obs`/9 (open: §4, finding 4) | study 102, 83 |
 | T1 after all cuts | ~1.6 × 10⁵ stars (DR3's count) | study 37 |
 | NPE-IS, 16 384 draws | 7–12 A100-s a star; a one-star task 4.8 min (setup and compilation) | study 87, A54 |
 | the grid | ~5 A100-min a star | study 83's sizing |
@@ -77,46 +77,99 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 
 ## 4. The release: steps, commands, go/no-go
 
-### Where we are (2026-12-02, 13:40 UTC)
+### Where we are (2026-12-02, 16:20 UTC)
 
 | step | run | state |
 |---|---|---|
 | D0 check | `dr4-mirror-check-v0` | **passed** (7591063) after three fixes: DR4's own layout, polars for zstd, the locked tables left out |
 | D0 extraction | `dr4-mirror-v0` | **done**: 256 tasks of ~4 min, merge 1 min. Go D0 (below), with the pre-cut at 2.78 × 10⁶ |
-| D0 figures | `dr4-mirror-slim-v0` | done; dr11–dr13, dr25 (the colour–magnitude diagram), dr26 (the new sources' sky) drawn locally |
-| new sources | `dr4-new-sources-v0` (study 105) | **done**: every pre-cut star has DR3-system G, BP, RP (2 645 470 from the list, 131 584 read from DR3, 7 012 bridged; DR3 − DR4 offsets −22, −10, −5 mmag in G, BP, RP, scatter 2–5 mmag). Of the 7 012 without ESA's probable match, 7 010 have a DR3 source within 2″ (median 0.32 mas: the same stars, their mean G changed by ~0.4 mag, large-amplitude variables); 2 are new |
-| early campaign | `dr4-early-v0` (study 83, `DR4_CAMPAIGN_STEP=early`) | **done**: the dust prior (16 tasks) and the 2MASS match (one task, 63 s for 2.78 × 10⁶ stars; its match rate read from the thermometer's "no K_s" count) |
+| D0 figures | `dr4-mirror-slim-v0` | done; dr11–dr13, dr25 (colour–magnitude), dr26 (the new sources' sky) drawn from data; the dry-run figures removed |
+| new sources | `dr4-new-sources-v0` (study 105) | **done** (findings 1) |
+| early campaign | `dr4-early-v0` (study 83, `DR4_CAMPAIGN_STEP=early`) | **done**: the dust prior (16 tasks) and the 2MASS match (one task, 63 s for 2.78 × 10⁶ stars) |
 | locked tables | `Astrophysical_parameters/Ap*`, `Auxiliary/CommandedScanLaw` | **readable** (the owner fixed the permissions, 13:30 UTC) |
-| late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`, 32e22bb) | **submitted** 13:35 UTC: `ap` 256 tasks, `ap-merge`, `scan-law` |
-| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1` |
+| late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`) | **done** (findings 2); its slim copy `dr4-mirror-slim-ap-v0` fetched, dr27 drawn |
+| quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
+| campaign | `gs-dr4-campaign-v0-r1` (study 83) | **running**: clean-list and clean-quiet done (findings 4); thermometer 50 running, 50 waiting on genx's 50-job limit; quiet waits for slots, then instrument (4 h), pilot, stars, merge, rung1, merge1 |
+| thermometer slim | `dr4-thermometer-slim-v0` | **planned** (55dbe4e; 1 genx task, 16 GB, 20 min): submit after the thermometer's summary, after the update |
+| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); release after `merge1`: `scontrol release 7589545 7589171 7589172 7589173` |
 
-**The campaign (14:30 UTC):** `dr4-campaign-v0` submitted; its clean stage failed on 5 + 5 batches (transits outside
-the scan law's samples: fixed in 03909fc, dropped and counted as `outside_scan_law`) and its thermometer on MARCS's
-tables missing from ceph (copied). Rusty cancels the jobs downstream of a failed one by itself (no `scancel` needed).
-Resubmitted as `gs-dr4-campaign-v0-r1`: the clean reruns passed. **The thermometer runs on the old [M/H] rule**
-(decided 2026-12-02, option 1): GSP-Phot's [M/H] at its grid's edge (+0.8, ~6 × 10⁴ stars, dr27) still counts as a
-measurement in this run. **Do not run `asl software update` until its 100 tasks have finished** (the waiting ones would
-take the new rule and mix the shards). Before the law (D2b): rerun the thermometer and its summary with the fix
-(`GSPPHOT_MH_EDGE`), and have the law read that one. The pilot's box cut and the stage's (ℓ, τ) context keep the old
-values (a few stars at the box's edges at most).
+**Today's findings** (2026-12-02; the numbers behind the book's dr11–dr28):
 
-**Next, in order** (steps 1–2 done or running):
-1. ~~Check the tables are readable~~ (done).
-2. **The late step** (submitted) (study 102, ~30 min): the astrophysical parameters of the pre-cut stars, the scan law, and in
-   `ap-merge` the DR3 identity completed by position (`dr3_match` 2, within 1″) and each star's change of mean G between
-   the releases (`g_change_dr3`, the bridge's offset removed):
-   ```bash
-   GAIA_DR4_MIRROR=/mnt/home/gaia/ceph/dr4 GAIA_DR4_MIRROR_STEP=late gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
-   gaia-seismo-jobs submit dr4-mirror-late-v0 --context --resources
-   ```
-   Go: `ap/ap_summary_*.json`'s `missing_columns` empty (else DR4 renamed an Ap column: map it in `DR4_ALIASES`),
-   `ap-merge/summary.json`'s counts per column, the scan law's sample count (~2.9 × 10⁵).
-3. **The campaign** (D1, D2): needs the late step's `ap-merge/precut.npz` and `scan-law/scan_law.npz`, the early run's
-   dust and match, study 105's photometry. Sized for 2.78 × 10⁶ stars (2026-12-02): 12 jobs, 393 tasks; clean 8 GB
-   and 1 h a task, the thermometer 100 tasks. Decisions before planning it: the blend prior (proposed "fixed"), the
-   pilot's cut to T1's box, rung 1 above S/N 1, the quiet stars (206 601 kept, or the extract rerun at
-   `QUIET_SHARE` 0.09 for ~3 × 10⁵).
-4. **Release the held GPU tasks** after the campaign's `merge1`; then **the law** (D2b) and the result book.
+1. **The pre-cut and DR3** (studies 102, 105). 4 833 007 stars after the query cuts, **2 784 066** after the pre-cut
+   (DR3's list holds 2.71 × 10⁶ in the same G range: the "~10⁶" estimate was wrong, the cut is the same). Every star
+   has DR3-system G, BP, RP: 2 645 470 from the December list, 131 584 read from DR3's mirror, 7 012 bridged from DR4.
+   DR3 − DR4 offsets: G −22, BP −10, RP −5 mmag, scatter 2–5 mmag. Of the 7 012 without ESA's probable match, 7 010
+   have a DR3 source within 2″ (median 0.32 mas: the same stars, their mean G changed by ~0.4 mag, large-amplitude
+   variables); **2 are new**.
+2. **The late step** (study 102). The astrophysical parameters for ~99.5 % of the pre-cut. The DR3 identity:
+   `dr3_match` probable 2 777 054, by position 7 005, none 7; `g_change_dr3` > 0.3 mag for 5 110 stars. The scan
+   law: 288 632 samples. `astrometric_params` takes 0, 3, 95 (no 31): never DR3's per-star zero point.
+3. **The HR diagram from Gaia's parameters** (dr27): 2 766 650 stars with GSP-Phot, 699 486 in T1's box (log L
+   2.5–3.7, T_eff 3300–5200 K). GSP-Phot's T_eff is striped below 4 000 K; its [M/H] piles at its grid's edge, +0.8
+   (~6 × 10⁴ stars). **Decided (option 1)**: GSP-Phot [M/H] ≥ 0.75 is no measurement (`GSPPHOT_MH_EDGE`, 55dbe4e);
+   r1's thermometer runs on the old rule, rerun with the fix before the law. dr28 (our thermometer beside dr27)
+   waits for `dr4-thermometer-slim-v0`.
+4. **The clean files** (r1). Every star kept, none emptied: G rows 2.578 × 10⁸ (92.6 a star), BP 2.381 × 10⁸, RP
+   2.325 × 10⁸; 4 882 rows dropped, **2 046 outside the scan law** (the fix that made clean pass costs nothing); the
+   quiet stars 309 820, 220 rows outside. **Open**: ΣN_obs / G rows = 7.15 CCDs a row where a transit has 8–9 AF
+   CCDs, so ~20 % of the epoch rows are not in `phot_g_n_obs`'s count: either rows the mean photometry rejected kept
+   in the epoch table (DR3 kept them, flagged; the cleaning should then drop them) or bright stars' gated CCDs. One
+   clean file's row flags settle it, before the pilot's results are read.
+5. **The thermometer's NaN stars** (r1's logs: 46 at the first look, 1–2 a task, `ValueError('cannot convert float
+   NaN to integer')`, status 4 `failed`): the most luminous giants (median M_G −4.05 against −0.72; BP − RP ~3.7),
+   mostly above T1's box. Their fit reaches log g −0.5, where MARCS has few models (none at [Fe/H] −1, 8 % at −0.5):
+   an empty posterior, NaN. The pilot keeps status 0 only: no effect. Fixed for the rerun: `stars.thermometer.OffGrid`,
+   status 5 `off_grid` (counted in the summary, dr14's bars).
+7. **r1's thermometer timed out** (16:27 UTC: every task cancelled at its 2 h limit, none done). The model's table
+   cache (64 tables of ~9 MB, ~0.4 s each to build) was cleared whole when full, and real stars spread over ~15 log g
+   × ~70 [Fe/H] nodes: nearly every fit rebuilt its tables, 1.4 s a star (laptop, realistic mix), ~11 h a task. The
+   first timing (0.03 s) had used one log g. **Fixed**: the least recently used table dropped past `TABLE_CACHE` (160,
+   ~1.4 GB) and each task's stars taken in order of [Fe/H]: 0.11 s a star on 2 000, ~20 min a task of 27 800 on the
+   laptop (~1 000 tables built once, then 0.033 s a star), 30–40 min expected on a genx core against 2 h. The rerun
+   takes the [M/H] fix and `off_grid` with it: **no separate thermometer rerun before the law** (option 1's hold and
+   rerun are void). Rusty cancels thermo-summary → pilot → … → merge1; quiet → instrument run on.
+6. **The campaign's failures, fixed** (14:30 UTC, `dr4-campaign-v0`): clean failed on 5 + 5 batches (transits outside
+   the scan law's samples: dropped and counted as `outside_scan_law`, 03909fc); the thermometer on MARCS's tables
+   missing from ceph (copied to `data/bc_marcs`). Rusty cancels the jobs downstream of a failed one by itself (no
+   `scancel`); `resubmit` made `gs-dr4-campaign-v0-r1`. Pass the bundle's full name to `asl status` (the number means
+   the newest bundle).
+
+8. **The selection box mixes evolutionary stages: T1 is now a band along the giant branch** (**adopted 2026-12-02**; the book's dr29). By MIST (constant star
+   formation to 12.6 Gyr, [Fe/H] ~ N(−0.2, 0.3), Kroupa IMF), T1's box (log L 2.5–3.7, 3300–5200 K) holds 57 % RGB,
+   17 % core-helium burners (intermediate-mass, hot), 19 % early AGB and 7 % thermally pulsing AGB (above the tip).
+   **The band** (`amortized.domain.T1`): 2.0 ≤ log L ≤ 3.2, T_eff ≥ 3300 K, log₁₀ T_eff ≤ 3.6802 − 0.0816 (ℓ − 2.0)
+   (4789 K at the bottom to 3822 K at the top: 300 K above MIST's branch ridge, within 30 K): 69 % RGB, 2 % core-helium, 27 % early AGB, 1 % TP-AGB, 89 % of the RGB between
+   its luminosity edges kept; 787 170 DR4 stars by GSP-Phot and FLAME (699 486 in the box). The hot edge removes the
+   core-helium burners, the top edge the thermal pulses, the bottom edge the red clump (log L 1.6–1.9). The early AGB
+   (100–150 K hotter than the branch at the same ℓ, inside its metallicity spread) cannot be cut: a mixture term in the
+   law. The band reaches Kepler's luminous giants (log L 2.0–2.5, νmax 4.6–18 µHz, below Gaia's 46 µHz spin alias).
+   **Cost**: no data step reruns (the pre-cut holds every star down to log L ~1.5, the thermometer fits them all); the
+   box (`amortized.domain.T1`, `plot_style.T1_BOX`) and the pilot change; study 62's head is retrained for νmax up to
+   ~18 µHz (it learned 0.17–4.6 µHz; up to ~47 A100-h), the likelihood's frequency range checked above 4.6 µHz; the
+   population fit's luminosity bins (2.2–4.0) widened. Refinements: the hot edge by each star's [Fe/H] (a fixed edge
+   cuts metal-poor RGB stars, which are hotter); the edges on our thermometer's scale, not GSP-Phot's.
+   **Done in code** (2026-12-02): `Domain.hot`, `inside`, `hot_edge`, `selection_box`; the box before kept as
+   `DOMAINS["t1-box"]` (`T1_BOX`); the pilot (`pilot-select --thermometer`) and the law (study 84, `--domain t1`)
+   take the band; the population fit's selection has the sloped hot edge (`Survey.box`'s fifth column, checked against
+   a Monte Carlo of the cut); the book's dr14, dr16, dr27–dr29 draw it. The earlier studies (34, 36, 39, 55, 58, 62,
+   66, 71, 86, 95) keep the box (`t1-box`), so their results stand. **Still to do before the band's pilot means what it
+   says**: (a) study 62's head retrained on the band (it learned ℓ 2.5–3.7, νmax 0.17–4.6 µHz; the band's stars below
+   ℓ 2.5 reach ~18 µHz); (b) the simulated list's table (`t1_list_table`, ℓ 2.2–4.0 from DR3's list) regenerated
+   from DR4's pre-cut down to ℓ ~1.8, then the rehearsal's survey on the band (it keeps `T1_BOX` until then); (c) the
+   hot edge by each star's [Fe/H]. Until (a), the pilot's stars below ℓ 2.5 run on a head outside its training: k̂
+   flags them to rung 1's 16 384 draws.
+
+**The thermometer's rerun** (after 7): the remaining thermometer tasks cancelled (they would time out too and hold
+genx slots that quiet needs); the fix committed and pushed; `asl software update`; `resubmit gs-dr4-campaign-v0-r1`
+(the thermometer and everything cancelled below it). Its preview must show the new pilot waiting on r1's live
+instrument job; if it does not, wait for instrument to finish before resubmitting.
+
+**Next, in order:**
+1. The thermometer's rerun (above); its 100 tasks and `thermo-summary` done → submit `dr4-thermometer-slim-v0` → fetch
+   its `slim/` → dr28 and dr14 drawn, the book rebuilt; the 2MASS match rate from the summary's `no_Ks` count.
+2. One clean file fetched (a batch of `dr4-campaign-v0/clean-list`) for its row flags (finding 4).
+3. The campaign through quiet → instrument → pilot → stars → merge → rung1 → merge1; then release the held GPU tasks.
+4. The law (D2b, study 84) on the rerun's thermometer, then the result book.
 
 **Fetching** is by `rsync` until autoslurm's fetch exists (G1): `rsync -a rusty:/mnt/home/aadam/ceph/gaia-seismo/<run>/<stage>
 data/runs/<run>/`. Small summaries can also be read from a task's log (`asl inspect <run> --job <stage> --log`).
