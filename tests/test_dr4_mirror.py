@@ -478,3 +478,21 @@ def test_new_sources_get_dr3_system_photometry(mirror, monkeypatch, tmp_path):
     assert r.stages[1].count == 256 and r.stages[0].config["dr3_source"] == s105.DR3_SOURCE
     assert all(st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1 for st in r.stages)
     validate_run(r)
+
+
+def test_the_slim_file_for_the_figures(tmp_path):
+    from gaia_asteroseismology.tasks import get_task, validate_run
+    from gaia_asteroseismology.tasks.dr4_mirror import SLIM_COLUMNS
+    n = 50
+    full = {c: np.arange(n, dtype=np.int64) if c in ("source_id", "dr3_source_id", "phot_g_n_obs")
+            else np.linspace(0, 1, n) for c in SLIM_COLUMNS}
+    (tmp_path / "m").mkdir()
+    np.savez(tmp_path / "m" / "precut.npz", **full, extra=np.zeros(n))
+    info = get_task("mirror-slim").function(_ctx(tmp_path, "slim"), source="m/precut.npz")
+    got = dict(np.load(tmp_path / "run" / "slim" / "precut.npz"))
+    assert info["rows"] == n and sorted(got) == sorted(SLIM_COLUMNS) and got["ra"].dtype == np.float32
+    assert got["source_id"].dtype == np.int64
+    s = _study()
+    r = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "slim"})
+    assert r.name == s.SLIM_NAME and r.stages[0].resources["partition"] == "genx"
+    validate_run(r)

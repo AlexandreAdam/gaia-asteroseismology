@@ -493,6 +493,31 @@ def mirror_ap_merge(ctx, from_stage: str = "", from_count: int = 0, precut: str 
     return {"stars": n}
 
 
+# ------------------------------------------------------------------------------------------------------------ slim
+SLIM_COLUMNS = ("source_id", "ra", "dec", "l", "b", "ecl_lat", "phot_g_mean_mag", "bp_rp", "parallax", "parallax_error",
+                "phot_g_n_obs", "dr3_source_id", "a0_sfd", "m_g_bright")
+
+
+@task("mirror-slim")
+def mirror_slim(ctx, source: str = "", columns: str = ",".join(SLIM_COLUMNS), name: str = ""):
+    """A file's chosen columns as a small one to fetch for figures (the D0 checks, the HR diagram): floats as float32,
+    identifiers and counts as they are; ``name`` the output's file name (``source``'s by default)."""
+    if not source:
+        raise ValueError("mirror-slim needs --source")
+    wanted = [c.strip() for c in columns.split(",") if c.strip()]
+    with np.load(_path(ctx, source), allow_pickle=False) as f:
+        missing = [c for c in wanted if c not in f.files]
+        if missing:
+            raise KeyError(f"{source}: no {missing}")
+        cols = {c: (f[c].astype(np.float32) if f[c].dtype.kind == "f" else f[c]) for c in wanted}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    out = ctx.output_dir / (name or Path(source).name)
+    _save(out, cols)
+    info = {"rows": int(len(cols[wanted[0]])), "columns": wanted, "bytes": int(out.stat().st_size)}
+    print(json.dumps(info), flush=True)
+    return info
+
+
 # ----------------------------------------------------------------------------------------------------------- merge
 @task("mirror-merge")
 def mirror_merge(ctx, from_stage: str = "", from_count: int = 0, list_file: str = ""):

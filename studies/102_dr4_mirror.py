@@ -75,6 +75,7 @@ from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 
 NAME = "dr4-mirror-v0"
 CHECK_NAME = "dr4-mirror-check-v0"
+SLIM_NAME = "dr4-mirror-slim-v0"   # the pre-cut's columns for the figures (GAIA_DR4_MIRROR_STEP=slim), to fetch
 LATE_NAME = "dr4-mirror-late-v0"   # the tables locked on 2026-12-02 (astrophysical parameters, scan law), read later
 EXTRACT_TASKS = 256
 ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's
@@ -100,7 +101,8 @@ def genx(mem: str, time: str) -> dict:
 
 
 RES = {"check": genx("16G", "01:00:00"), "extract": genx("16G", "06:00:00"), "merge": genx("64G", "02:00:00"),
-       "scan": genx("16G", "01:00:00"), "ap": genx("8G", "02:00:00"), "ap-merge": genx("32G", "01:00:00")}
+       "scan": genx("16G", "01:00:00"), "ap": genx("8G", "02:00:00"), "ap-merge": genx("32G", "01:00:00"),
+       "slim": genx("16G", "00:20:00")}
 
 
 def mirror_paths(env=None) -> dict:
@@ -131,6 +133,10 @@ def run(local: bool = False, env=None) -> Run:
     env = os.environ if env is None else env
     paths = mirror_paths(env)
     res = (lambda name: {}) if local else (lambda name: RES[name])
+    if env.get("GAIA_DR4_MIRROR_STEP", "") == "slim":       # the figures' columns of the merge's files (~150 MB)
+        return Run(SLIM_NAME, (Stage("slim", "mirror-slim", {"source": f"{NAME}/merge/precut.npz"},
+                                     resources=res("slim")),),
+                   description="Study 102: the pre-cut's columns for the D0 figures, to fetch")
     if env.get("GAIA_DR4_MIRROR_STEP", "") == "check":
         return Run(CHECK_NAME, (Stage("check", "mirror-check", paths, resources=res("check")),),
                    description="Study 102: the Gaia DR4 mirror's tables checked before the extraction")

@@ -47,7 +47,8 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     "dust": ("dr4-campaign-v0/dust-summary/dust_prior.npz", "dust-prior-list-v0/summary/dust_prior.npz"),   # dry: DR3's list
     # the checks (dr4_book_checks.py); D0 reads study 102's mirror run (dr4-mirror-v0), not dr4-list
     "list_summary": ("dr4-mirror-v0/merge/summary.json", "dr4-mirror-v0-dry/merge/summary.json"),
-    "precut": ("dr4-mirror-v0/merge/precut.npz", "../december_list/query.npz"),   # dry: DR3's December query
+    "precut": ("dr4-mirror-slim-v0/slim/precut.npz", "../december_list/query.npz"),   # the figures' columns (study
+                                                                                     # 102's slim step); dry: DR3's query
     "candidates": ("dr4-campaign-v0/pilot/candidates.npz", "rehearsal-v1-pilot-r2/select/candidates.npz"),
     "stars_rung0": ("dr4-campaign-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge/stars.h5"),
     "quiet": ("dr4-campaign-v0/quiet/epochs.npz", "rehearsal-v1-pilot-r2/quiet/epochs.npz"),
