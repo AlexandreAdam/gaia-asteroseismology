@@ -520,6 +520,10 @@ def test_the_slim_file_for_the_figures(tmp_path):
     assert info["rows"] == n and sorted(got) == sorted(SLIM_COLUMNS) and got["ra"].dtype == np.float32
     assert got["source_id"].dtype == np.int64
     s = _study()
+    th = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "slim-thermo"})
+    assert th.name == s.SLIM_THERMO_NAME and th.stages[0].config["source"] == s.THERMOMETER
+    assert "cov" not in th.stages[0].config["columns"].split(",")
+    validate_run(th)
     ap = s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_STEP": "slim-ap"})
     assert ap.name == s.SLIM_AP_NAME and ap.stages[0].config["source"] == f"{s.LATE_NAME}/ap-merge/precut.npz"
     validate_run(ap)

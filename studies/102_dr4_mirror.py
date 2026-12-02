@@ -78,6 +78,10 @@ CHECK_NAME = "dr4-mirror-check-v0"
 SLIM_AP_NAME = "dr4-mirror-slim-ap-v0"   # the late file's parameter columns for the HR diagram (STEP=slim-ap), to fetch
 SLIM_AP_COLUMNS = ("source_id", "phot_g_mean_mag", "teff_gspphot", "logg_gspphot", "lum_flame", "mh_gspphot",
                    "mh_gspspec", "dr3_match", "g_change_dr3")
+SLIM_THERMO_NAME = "dr4-thermometer-slim-v0"   # the thermometer's columns but the covariances (STEP=slim-thermo)
+SLIM_THERMO_COLUMNS = ("source_id", "ell", "tau", "feh", "feh_measured", "feh_source", "teff", "teff_sd", "a0", "chi2",
+                       "n_bands", "status")
+THERMOMETER = "dr4-campaign-v0/thermo-summary/thermometer.npz"   # DR4_THERMOMETER for another (the rerun's)
 SLIM_NAME = "dr4-mirror-slim-v0"   # the pre-cut's columns for the figures (GAIA_DR4_MIRROR_STEP=slim), to fetch
 QUIET_NAME = "dr4-mirror-quiet-v0"  # the quiet stars again at QUIET_SHARE_RERUN, their epochs only (2026-12-02)
 QUIET_SHARE_RERUN = 0.09            # ~3.1e5 of DR4's 3.43e6 quiet candidates (0.06 gave 206 601); a superset of 0.06's
@@ -143,6 +147,12 @@ def run(local: bool = False, env=None) -> Run:
         return Run(SLIM_NAME, (Stage("slim", "mirror-slim", {"source": f"{NAME}/merge/precut.npz"},
                                      resources=res("slim")),),
                    description="Study 102: the pre-cut's columns for the D0 figures, to fetch")
+    if env.get("GAIA_DR4_MIRROR_STEP", "") == "slim-thermo":   # the thermometer's file without the covariances
+        return Run(SLIM_THERMO_NAME, (Stage("slim", "mirror-slim", {"source": env.get("DR4_THERMOMETER", THERMOMETER),
+                                                                    "columns": ",".join(SLIM_THERMO_COLUMNS),
+                                                                    "name": "thermometer.npz"},
+                                            resources=res("slim")),),
+                   description="Study 102: the thermometer's columns (no covariances) for the book, to fetch")
     if env.get("GAIA_DR4_MIRROR_STEP", "") == "slim-ap":    # DR4's parameters of the pre-cut stars (~80 MB)
         return Run(SLIM_AP_NAME, (Stage("slim", "mirror-slim", {"source": f"{LATE_NAME}/ap-merge/precut.npz",
                                                                 "columns": ",".join(SLIM_AP_COLUMNS)},

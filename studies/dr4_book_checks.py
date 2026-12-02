@@ -303,6 +303,53 @@ def parameters_figure(P, nums, save):
                 drbFehSpecMedian=f"{np.nanmedian(cols.get('mh_gspspec', np.nan)):+.2f}")
 
 
+def hr_compare_figure(P, nums, save):
+    """dr28: the same stars on two HR diagrams, Gaia's (FLAME's luminosity against GSP-Phot's T_eff, as dr27) and our
+    thermometer's (ℓ, T_eff; the stars it fitted), on the same axes with the isochrones and T1's box; the numbers: the
+    stars in the box by each scale, and our T_eff less GSP-Phot's (median and robust spread)."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    if not (P.get("parameters") and P["parameters"].exists() and P["thermometer"].exists()):
+        return
+    with np.load(P["thermometer"]) as z:
+        th = {k: np.asarray(z[k]) for k in ("source_id", "ell", "tau", "status")}
+    with np.load(P["parameters"]) as z:
+        gp = {k: np.asarray(z[k]) for k in ("source_id", "teff_gspphot", "lum_flame")}
+    fitted = th["status"].astype(int) == 0
+    sid = th["source_id"].astype(np.int64)[fitted]
+    t_ours, l_ours = 10 ** th["tau"].astype(float)[fitted], th["ell"].astype(float)[fitted]
+    gsid = gp["source_id"].astype(np.int64)
+    order = np.argsort(gsid)
+    pos = np.clip(np.searchsorted(gsid[order], sid), 0, max(gsid.size - 1, 0))
+    hit = gsid[order][pos] == sid
+    t_gaia = np.where(hit, gp["teff_gspphot"].astype(float)[order][pos], np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        l_gaia = np.where(hit, np.log10(gp["lum_flame"].astype(float)[order][pos]), np.nan)
+    (l0, l1), (b0, b1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), sharey=True)
+    for a, (t, ll, title) in zip(ax, ((t_gaia, l_gaia, "Gaia DR4 (GSP-Phot, FLAME)"),
+                                      (t_ours, l_ours, "Our thermometer")), strict=True):
+        ok = np.isfinite(t) & np.isfinite(ll)
+        ps.hr_axes(a, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+        ps.hr_density(a, t[ok], ll[ok], bins=(200, 200), colorbar=a is ax[1])
+        ps.hr_isochrones(a, HR_ISOCHRONES, labels=a is ax[0])
+        a.add_patch(plt.Rectangle((b0, l0), b1 - b0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
+        a.set_title(title)
+    ax[1].set_ylabel("")
+    save(fig, "dr28_hr_compare.pdf")
+
+    def inside(t, ll):
+        return np.isfinite(t) & np.isfinite(ll) & (ll >= l0) & (ll <= l1) & (t >= b0) & (t <= b1)
+    both = np.isfinite(t_gaia)
+    d = (t_ours - t_gaia)[both]
+    nums.update(drbHrOursStars=f"{int(fitted.sum()):,}".replace(",", r"\,"),
+                drbHrOursInside=f"{int(inside(t_ours, l_ours).sum()):,}".replace(",", r"\,"),
+                drbHrGaiaInside=f"{int(inside(t_gaia, l_gaia).sum()):,}".replace(",", r"\,"),
+                drbHrBothInside=f"{int((inside(t_ours, l_ours) & inside(t_gaia, l_gaia)).sum()):,}".replace(",", r"\,"),
+                drbTeffOffset=f"{np.nanmedian(d):+.0f}" if d.size else "--",
+                drbTeffSpread=f"{1.4826 * np.nanmedian(np.abs(d - np.nanmedian(d))):.0f}" if d.size else "--")
+
+
 # ---- D1 ------------------------------------------------------------------------------------------------------------
 def thermometer_figure(P, nums, save):
     import matplotlib.pyplot as plt
@@ -729,6 +776,7 @@ def build_checks(P, nums, save, dry, maxiter):
     """Every check figure (module docstring), inside study 85's style."""
     list_figures(P, nums, save, dry)
     parameters_figure(P, nums, save)
+    hr_compare_figure(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)
