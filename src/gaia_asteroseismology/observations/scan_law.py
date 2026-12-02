@@ -173,6 +173,14 @@ class ScanLaw:
         with np.load(path) as z:
             return cls(z["time"], z["axis"], dict(ast.literal_eval(str(z["meta"]))))
 
+    def covers(self, time, fov) -> np.ndarray:
+        """Whether each transit (``time``, ``fov`` 1 or 2) lies within that field's sampled time range: the scan angle is
+        interpolated only there (outside it the spin, 6 hours a turn, cannot be extrapolated)."""
+        time, fov = np.asarray(time, float), np.asarray(fov, np.int64)
+        lo = np.where(fov == 2, self.time[1][0], self.time[0][0])
+        hi = np.where(fov == 2, self.time[1][-1], self.time[0][-1])
+        return (time >= lo) & (time <= hi)
+
     def axis_at(self, time, fov) -> np.ndarray:
         """ẑ at each transit (``time`` barycentric, ``fov`` 1 or 2), interpolated on that field's time axis."""
         time, fov = np.asarray(time, float), np.asarray(fov, np.int64)

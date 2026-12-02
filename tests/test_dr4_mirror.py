@@ -542,3 +542,27 @@ def test_a_flat_zstd_parquet_table_reads_with_each_reader(tmp_path, monkeypatch,
     got = gm.read_table(tmp_path / "CommandedScanLaw_001.parquet", ["bjd_fov1", "ra_fov1"])
     assert sorted(got) == ["bjd_fov1", "ra_fov1"]
     np.testing.assert_allclose(got["bjd_fov1"], t)
+
+
+def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path):
+    """A scan law that starts after some transits (the mission's first minutes between the 10-minute samples,
+    2026-12-02's clean-file failures): those transits are dropped and counted, the rest get their angles."""
+    from gaia_asteroseismology.observations import gaia_epochs as ge
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    ep = {k: np.asarray(v) for k, v in mirror["epochs"].items()}
+    t = np.asarray(ep["g_obs_time"], float)
+    cut = float(np.nanpercentile(t, 10))                              # the law begins after a tenth of the transits
+    nsl = NominalScanningLaw()
+    grid = np.arange(np.ceil(cut * 144) / 144, nsl.t[-1], 1 / 144) + 1e-7
+    law = ScanLaw.from_table(commanded_scan_law_columns(nsl, grid), every=1, release="test")
+    np.testing.assert_array_equal(law.covers(np.array([cut - 1, cut + 1]), np.array([1, 2])), [False, True])
+    parts = [gm.read_table(p) for p in gm.files(mirror["root"] / "gaia_source")]
+    src = {c: np.concatenate([np.asarray(x[c]) for x in parts]) for c in ("source_id", "ra", "dec", "phot_g_mean_mag",
+                                                                           "bp_rp")}
+    sid = np.unique(np.asarray(ep["source_id"], np.int64))
+    batch = tmp_path / "batch_0000.npz"
+    np.savez(batch, asked=sid, no_epochs=np.zeros(0, np.int64), **{f"e_{k}": v for k, v in ep.items()})
+    got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean_0000.h5", "DR4")
+    assert got["outside_scan_law"] > 0 and got["stars"] > 0

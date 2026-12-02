@@ -313,6 +313,14 @@ def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str =
     listed = np.isin(rows["source_id"], src["source_id"])
     if not listed.any():                                       # no listed star with epochs: no file (it would be empty)
         return {**counts, "stars": 0, "clean_file": None}
+    # transits outside the scan law's sampled range (the mission's first and last minutes, between the law's
+    # 10-minute samples, 2026-12-02): dropped and counted, never given an extrapolated angle
+    in_law = np.asarray(scan_law.covers(rows["time"], rows["fov"]), bool) if hasattr(scan_law, "covers") else \
+        np.ones(len(rows["source_id"]), bool)
+    counts["outside_scan_law"] = int(np.sum(listed & ~in_law))
+    listed &= in_law
+    if not listed.any():
+        return {**counts, "stars": 0, "clean_file": None}
     rows = attach_scan_angles({k: v[listed] for k, v in rows.items()}, src, scan_law)
     with tempfile.TemporaryDirectory() as tmp:                 # node-local: never ceph for the intermediate
         lcf = read_lightcurves(write_exchange_file(Path(tmp) / "exchange.h5", src, rows, release))
