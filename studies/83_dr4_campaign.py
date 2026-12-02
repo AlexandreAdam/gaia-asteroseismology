@@ -21,8 +21,13 @@ Study 81 downloads DR4's tables on a login node; study 82 identifies the list's 
    thermometer      thermometer             each star's (ℓ, τ, [Fe/H]) and covariance (``THERMO_TASKS`` shards)
    thermo-summary   thermometer-summary     the shards into ``thermometer.npz``, the population fit's measurements
    pilot            pilot-select            the stage's pilot: 2000 stars in (G epochs × S/N) cells, rich oversampled
-   stars            star-stage              the pilot's stored likelihoods (grid, LSP in; A100s)
-   merge            star-merge              the shards into ``stars.h5``
+   stars            star-stage              the pilot's stars by production's route (P2, 2026-12-01, as the rehearsal
+                                            v1 runs it): study 62's network proposing, importance sampling under the
+                                            exact likelihood (LSP in), 4 096 draws, k̂ flagging, every draw stored; the
+                                            thermometer's (ℓ, τ) as the network's context (A100s)
+   merge            star-merge              the shards into ``stars.h5``, with each star's LSP-capture flag
+   rung1            star-stage              the ladder's rung 1: the flagged and failed stars again at 16 384 draws
+   merge1           star-merge              the rung merged over the stage (``--over-stage merge``)
    ===============  ======================  =========================================================================
 
    **The pilot** (decided 2026-11-28): the grid costs ~5 A100-minutes a star, so T1's ~1.6 × 10⁵ stars (DR3's count,
@@ -32,11 +37,13 @@ five S/N strata, 125 a cell, 150 for the rich. The whole of T1 waits for the NPE
 look at DR4 (``design/T1_production_rehearsal_and_dr4_first_look.md``, proposed) the pilot is step D2. The population fit waits for a
    population sample (the staged first look's D4): a stratified pilot is not one.
 
-The run holds 13 jobs (≤ 50) and, at 10⁶ pre-cut stars, 304 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
-30, dust 16, thermometer 50, stars 100, the rest one each. CPU stages go to ``genx`` (rusty's shared nodes) with one core each, sized
+The run holds 15 jobs (≤ 50) and, at 10⁶ pre-cut stars, 404 array tasks (≤ 500 submitted): clean-list 100, clean-quiet
+30, dust 16, thermometer 50, stars 100, rung1 100, the rest one each. CPU stages go to ``genx`` (rusty's shared nodes) with one core each, sized
 from the laptop: ~10 s a batch of 1000 stars to clean (three bands), 0.3 s per 1000 quiet stars to gather, study 63's
-fit at 3 × 10⁴ quiet stars (5–10 min) scaled to 3 × 10⁵. Worst case 400 GPU-hours (100 A100 tasks of 4 h; expected
-~170: 2000 stars at ~5 minutes) and ~190 CPU-hours besides the GPU tasks' cores (the thermometer: 0.1 s a star, ~30
+fit at 3 × 10⁴ quiet stars (5–10 min) scaled to 3 × 10⁵. With the NPE route (P2) a star takes about 10 A100-seconds
+and a task's setup and compilation about 5 minutes (study 87; the rehearsal's pilot r2: 9 s a star in the median), so
+20 stars a task take about 10 minutes: worst case 200 GPU-hours (100 + 100 A100 tasks of 1 h), expected about 15
+(the grid's ~170 avoided) and ~190 CPU-hours besides the GPU tasks' cores (the thermometer: 0.1 s a star, ~30
 CPU-hours at 10⁶ stars, 100 worst case). **Before submitting**: MARCS's tables copied to ``BC_GRID`` on ceph (24 MB, not
 in git), the AllWISE catalogue run (``infrared-catalogue-v0``) present, study 61's survey files present. Wall time: the CPU stages under two
 hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-user cap), a day at worst.
@@ -94,9 +101,13 @@ RES = {"clean": genx("4G", "00:30:00"), "quiet": genx("16G", "01:00:00"),
        "infrared": genx("32G", "01:00:00"), "thermometer": genx("8G", "02:00:00"),
        "thermo-summary": genx("8G", "00:20:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
-                 "time": "04:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
+                 "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
+HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
+NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64}       # study 66 v1's
+RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384, "batch": 16}    # the ladder's rung 1
+THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L, T_eff), required on real epochs
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
                "galah": "data/reference_surveys/galah_dr4_allstar_240705.fits"}
 
@@ -128,6 +139,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
     res = (lambda name: {}) if local else (lambda name: RES[name])
     tasks = {kind: math.ceil(k[kind] / PER_TASK) for kind in k}
     stage = {**STAGE_OPTIONS, "lightcurves": f"{NAME}/pilot/pilot.h5", "instrument": f"{NAME}/instrument/instrument.npz"}
+    if not local:                                  # P2: production's route, as the rehearsal runs it
+        stage = {**stage, **NPE, "thermometer": THERMOMETER}
     pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
              "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": PILOT_CELL_COUNTS}
     n_stars = PILOT_TASKS
@@ -171,8 +184,16 @@ def run(local: bool = False, root: str = "", counts: dict | None = None) -> Run:
         ]
     stages += [
         Stage("pilot", "pilot-select", pilot, resources=res("pilot"), depends_on=("clean-list", "instrument")),
-        Stage("stars", "star-stage", stage, count=n_stars, resources=res("stars"), depends_on=("pilot",)),
+        Stage("stars", "star-stage", stage, count=n_stars, resources=res("stars"),
+              depends_on=("pilot",) if local else ("pilot", "thermo-summary")),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n_stars}, resources=res("merge"),
               depends_on=("stars",)),
     ]
+    if not local:                                  # the ladder's rung 1 on the flagged and failed stars, merged over
+        stages += [
+            Stage("rung1", "star-stage", {**stage, **RUNG1, "fallback_from": f"{NAME}/merge/stars.h5"},
+                  count=n_stars, resources=res("stars"), depends_on=("merge",)),
+            Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": n_stars, "over_stage": "merge"},
+                  resources=res("merge"), depends_on=("rung1",)),
+        ]
     return Run(NAME, tuple(stages), description="Study 82: the DR4 campaign, clean files to the stage's pilot")

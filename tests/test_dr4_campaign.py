@@ -165,7 +165,10 @@ def test_the_cluster_runs_plan_within_the_limits():
     campaign = s83.run(counts={"list": 1000, "quiet": 300})
     assert len(campaign.stages) <= 50 and sum(s.count for s in campaign.stages) <= 500
     for s in campaign.stages:
-        if s.name != "stars":
+        if s.name not in ("stars", "rung1"):                    # the per-star stage and its rung: GPUs (P2)
             assert s.resources["partition"] == "genx" and s.resources["cpus_per_task"] == 1
+    stars = next(s for s in campaign.stages if s.name == "stars")
+    assert stars.config["method"] == "npe-is" and stars.config["thermometer"].endswith("thermometer.npz")
+    assert [s.name for s in campaign.stages][-2:] == ["rung1", "merge1"]
     assert s83.run().stage("clean-list").config["n_batches"] == s83.ESTIMATES["list"] // s83.PER_FILE
     assert s82.run().stage("list").config["zero_point"] == s83.ZERO_POINT

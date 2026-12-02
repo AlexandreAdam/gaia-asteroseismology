@@ -393,15 +393,25 @@ def measurements_of(source_ids, thermometer: dict | None, truth: dict | None) ->
     return meas
 
 
+def held_out_by_id(source_id, share: float) -> np.ndarray:
+    """The held-out stars on real data (no truth to mark them): a fixed ``share`` of the stars by a hash of their
+    source_id (Knuth's multiplicative hash, its low 32 bits), the same stars for the fit and for the predictive check,
+    whatever their order, and spread over the sky."""
+    h = (np.asarray(source_id, np.int64).astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
+    return (h.astype(np.float64) / 2.0**32) < share
+
+
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
-                   model: str = "", no_truth_fit: bool = False, g_bin: str = ""):
+                   model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0):
     """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
     brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
     each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
     (log νmax, log Δν) given (ℓ, τ), so the cut leaves the law's likelihood unbiased; S/N depends on the amplitude, which
-    falls with νmax, so a cut on it would select on y and bias even a correct model."""
+    falls with νmax, so a cut on it would select on y and bias even a correct model. ``hold_out_share``: on real data
+    (no truth), the stars held out for the predictive check, a fixed share by a hash of their source_id
+    (``held_out_by_id``)."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
     if not stars or not (truth or measurements):
@@ -433,6 +443,10 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
             raise ValueError("population-fit --hold-out needs a truth file with held_out (rehearsal-survey --dr4-files)")
         held = np.array([bool(tr["held_out"][t_index[int(s)]]) if int(s) in t_index else False for s in sid])
         left_out["held_out"] = int(np.sum(usable & held))
+        usable &= ~held
+    if hold_out_share > 0:                          # real data: a share by source_id (``held_out_by_id``)
+        held = held_out_by_id(sid, hold_out_share)
+        left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
         usable &= ~held
     use = np.flatnonzero(usable)
     likelihoods = [stage_likelihood(stage, i, max_draws) for i in use]
@@ -510,13 +524,16 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
 
 @task("population-predictive")
 def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", measurements: str = "",
-                          model: str = "", max_draws: int = 1024, n_theta: int = 64, seed: int = 0):
+                          model: str = "", max_draws: int = 1024, n_theta: int = 64, seed: int = 0,
+                          hold_out_share: float = 0.0, domain: str = ""):
     """The held-out predictive check (``population_inference.predictive``) of a population fit (``population-fit
     --hold-out``'s ``fit.npz``, and its model ``--model``) on the held-out stars of the stage file S: those the
     truth marks ``held_out``, or, on real data (no truth), every usable star the fit did not use. Each star's log
     predictive score from its stored likelihood, its predictive mean and sd; with a truth, the PIT of the true
     (log νmax, log Δν), its coverage and the same with the fit on the true y (``theta_truth``) beside it, by group (G
-    third, spectrum kind, LSP or not). Writes ``predictive.json`` and ``per_star.npz``."""
+    third, spectrum kind, LSP or not). Writes ``predictive.json`` and ``per_star.npz``. On real data
+    ``hold_out_share`` names the held-out stars as the fit did (``held_out_by_id``) and ``domain`` keeps those inside
+    T1's (ℓ̂, τ̂) box, as the fit's are."""
     from ..population_inference import predictive as pr
     from ..population_inference.exponent_fit import Survey
     from ..population_inference.law_models import MODELS
@@ -542,9 +559,20 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
         usable &= np.array([int(s) in t_index and bool(tr["held_out"][t_index[int(s)]]) for s in sid], bool)
     else:
         usable &= ~np.isin(sid, fz["source_id"])
+        if hold_out_share > 0:
+            usable &= held_out_by_id(sid, hold_out_share)
     if th is not None:
         m_index = {int(s): i for i, s in enumerate(th["source_id"])}
         usable &= np.array([int(s) in m_index and th["status"][m_index[int(s)]] == 0 for s in sid], bool)
+    if domain and usable.any():                     # inside T1's (ℓ̂, τ̂) box, as the fit's stars
+        from ..amortized.domain import DOMAINS
+        from ..population_inference.scaling_relations import LOG_TEFF_SUN
+        d = DOMAINS[domain]
+        mm = measurements_of(sid[usable], th, tr)
+        inside = (mm["L_obs"] >= d.log_l[0]) & (mm["L_obs"] <= d.log_l[1]) & \
+            (mm["T_obs"] >= np.log10(d.teff[0]) - LOG_TEFF_SUN) & (mm["T_obs"] <= np.log10(d.teff[1]) - LOG_TEFF_SUN)
+        idx = np.flatnonzero(usable)
+        usable[idx[~inside]] = False
     use = np.flatnonzero(usable)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     if not use.size:                               # a small survey may hold none out: nothing to check, not a failure

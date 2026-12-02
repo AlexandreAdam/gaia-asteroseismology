@@ -207,8 +207,7 @@ replacing study 62's network.
 
 \section{Results of v0 (2026-12-01)}\label{sec:a67_results}
 \textbf{What is in.} Production's network (all three flows, 128 steps) and the population-conditioned 7-D network on
-all 130 gold stars; the 7-D variant on its first 26 (still running; the gold stars are ordered by S/N cell, so these are
-the faintest, and its numbers are not comparable yet). Read with study 88's effective-sample and law-level scoring, the
+all 130 gold stars; the 7-D variant (the periodogram's peaks, not conditioned) on all 130 too. Read with study 88's effective-sample and law-level scoring, the
 new arms added to bp01, bp07, bp09 and bp10 (A54); the 2-D networks are v1, not yet run.
 
 \paragraph{The law-level bias} (Figure~\ref{fig:a67_pareto}; the worst exponent's systematic bias in units of its
@@ -268,6 +267,12 @@ guided, 32 steps (study 89) & \pswGuidedSixteenNarrow & \pswGuidedSixteenMiddle 
   unguided flow, the mixture and the kernels, which keep draws outside the population, do not. A box-edge effect, not
   the network's, but in production the learnt guidance needs a defensive component (a share of unguided draws, as the
   mixture has) so that such stars come back finite and are flagged, not lost.
+\item \textbf{The periodogram alone does not help; the conditioning does.} The 7-D variant, the same network as the
+  conditioned one without its population, does no better than production's: its exact density keeps
+  \pswVariantFlowSixteenNarrow, \pswVariantFlowSixteenMiddle{} and \pswVariantFlowSixteenWide{} effective draws by width
+  stratum (production's \pswFlowLongSixteenNarrow, \pswFlowLongSixteenMiddle, \pswFlowLongSixteenWide) and a law-level bias of
+  \ptoVariantFlowSixteenMeasured{} (bound \ptoVariantFlowSixteenBound). Everything the learnt guidance gains comes from
+  being trained on the posterior under a population.
 \item \textbf{128 steps help the guided flow's bias}, \ptoSoneMeasured{} to \ptoGuidedLongSixteenMeasured, and not the
   unguided flow's (\ptoFlowMeasured{} at 32 steps, \ptoFlowLongSixteenMeasured{} at 128: within the scatter of two runs
   of the same method, A54).

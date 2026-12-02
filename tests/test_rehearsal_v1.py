@@ -207,3 +207,15 @@ def test_the_survey_s_giants_carry_gaia_like_ids():
     assert np.unique(s2["source_id"]).size == n
     np.testing.assert_array_equal(r2["source_id"], np.repeat(s2["source_id"], 3))
     np.testing.assert_array_equal(t2["source_id"], s2["source_id"][::-1])
+
+
+def test_real_data_hold_out_a_fixed_share_by_source_id():
+    """Study 84 (the law from DR4's pilot): with no truth to mark them, the held-out stars are a fixed share by a hash
+    of the source_id, the same whatever the stars' order, close to the share asked."""
+    from gaia_asteroseismology.tasks.rehearsal import held_out_by_id
+    sid = np.random.default_rng(0).integers(10**15, 6 * 10**18, 20_000)
+    held = held_out_by_id(sid, 0.1)
+    assert abs(held.mean() - 0.1) < 0.01
+    perm = np.random.default_rng(1).permutation(sid.size)
+    np.testing.assert_array_equal(held_out_by_id(sid[perm], 0.1), held[perm])
+    assert not held_out_by_id(sid, 0.0).any()

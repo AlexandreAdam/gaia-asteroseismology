@@ -86,7 +86,8 @@ def test_the_population_fit_takes_each_stars_covariance_from_the_truth(t1_survey
     monkeypatch.setattr(ss, "star_cells", lambda st, i: None)
     seen = []
     monkeypatch.setattr(ef, "fit", lambda data, **kw: seen.append(data) or
-                        {"theta": dict.fromkeys(ef.NAMES, 0.0), "error": dict.fromkeys(ef.NAMES, 1.0)})
+                        {"theta": dict.fromkeys(ef.NAMES, 0.0), "error": dict.fromkeys(ef.NAMES, 1.0),
+                         "covariance": np.eye(len(ef.NAMES))})
     (tmp_path / "stars.h5").write_text("")
     execute("population-fit", run="r", stage="fit", index=0, count=1, output_root=tmp_path / "run",
             options={"stars": str(tmp_path / "stars.h5"), "truth": str(t1_survey / "truth.npz"), "domain": "t1"})

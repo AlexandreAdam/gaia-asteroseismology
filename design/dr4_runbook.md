@@ -122,6 +122,30 @@ flagged stars through the ladder (`star-stage --fallback-from`, `star-merge --ov
 checks' failure rate; the capture flag's rate against A61's; a list of surprises written in a notebook chapter before
 anything larger is planned.
 
+**The per-star stage's route (P2, 2026-12-01):** study 83's `stars` stage runs production's route as the rehearsal v1
+does (study 62's network, NPE-IS at 4 096 draws, the thermometer's (ℓ, τ) as the network's context, k̂ flagging), then
+`rung1` (16 384 draws on the flagged and failed) and `merge1`: 405 tasks, ~15 A100-h expected, 200 at worst (1-hour
+tasks). **Blend prior:** the audit's F6 adds `star-stage --blend-prior` ("physical" costs 1.9–3.5× a likelihood call,
+"fixed" is the likelihood the rehearsal and the gold sample validated). Until Alexandre decides, the campaign must state
+it explicitly; check study 83's stage options before planning.
+
+### D2b. The law from the pilot, and the result book (after `merge1`)
+```bash
+gaia-seismo-jobs plan studies/84_dr4_law.py --machine rusty
+gaia-seismo-jobs submit dr4-law-v0 --context --resources
+```
+Nine GPU tasks (the fit, no selection term, contamination, four G bins, two held-out checks; a tenth of the stars held out
+by source_id): worst case 36 A100-h, expected a few. Fetch `dr4-campaign-v0` (`pilot/`, `instrument/`, `merge1/`,
+`thermo-summary/`) and `dr4-law-v0`, then on the laptop:
+```bash
+python studies/85_dr4_book.py
+cd notes/dr4_book && latexmk -pdf dr4_book.tex
+```
+The book (figures dr01–dr07, numbers `drb`) was built on the rehearsal's pilot r2 the night before (`--dry`, after
+study 84's dry run `run(dry=True)`, local): the same code, the same figures. **Go/no-go D2b:** the fit converged; no G bin
+more than 2 of its error from the brightest (else the faint bins are left out of the law, A49); the held-out scores of the
+two models.
+
 ### D3–D5
 
 D3 the Δν anchors on the rich-epoch, low-ν_max stars; D4 a population pilot (~10⁴ stars: needs the vectorized

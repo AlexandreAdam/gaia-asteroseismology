@@ -1,0 +1,133 @@
+\documentclass[11pt, oneside]{book}
+\input{../common/preamble.tex}
+\graphicspath{{../../figures/}}
+\input{../numbers.tex}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Gaia DR4: luminous red giants}
+\fancyhead[R]{\drbSource}
+\fancyfoot[C]{\thepage}
+
+\title{Asteroseismology of luminous red giants with Gaia DR4\\[0.5em]\large The result book}
+\author{Alexandre Adam}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\noindent\fbox{\parbox{\dimexpr\textwidth-2\fboxsep}{\textbf{Data: \drbSource.} Every figure and number here is made by
+\code{studies/85\_dr4\_book.py} from the runs' own outputs: the DR4 campaign (study 83) and the law from its pilot (study
+84). Before the release the book is built on the rehearsal's pilot (simulated DR4 files) to test the chain and the
+figures; its numbers then describe that simulation, not Gaia.}}
+
+\chapter*{At a glance}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+the pilot & \drbPilotStars{} stars (median S/N \drbSnrMedian, \drbEpochsMedian{} G epochs) \\
+the instrument & jitter \drbJitterMedian{} ($10^{-3}$; \drbJitterLow--\drbJitterHigh{} over G and colour), drift
+\drbDriftRms{} ($10^{-3}$ rms), from \drbQuietStars{} quiet stars \\
+the per-star stage & \drbStageOk{} ok, \drbStageFlagged{} flagged, \drbStageFailed{} failed; \drbRetried{} from the first
+rung; $\hat k$ \drbKhatMedian, \drbEssMedian{} effective draws, \drbSecondsMedian{} A100-s a star (medians) \\
+the LSP-capture flag & \drbCaptured{} stars \\
+the law's fit & \drbFitStars{} stars (\drbHeldOut{} held out, \drbOutsideDomain{} outside T1's domain); converged:
+\drbFitConverged \\
+$b_1$, $c_1$ & $\drbBOne\pm\drbBOneErr$, $\drbCOne\pm\drbCOneErr$ \\
+$b_2$, $c_2$ & $\drbBTwo\pm\drbBTwoErr$, $\drbCTwo\pm\drbCTwoErr$ \\
+the G bins & \drbBins{} bins, the largest difference from the brightest \drbBinsWorst{} of its error \\
+the held-out check & \drbPredStars{} stars; log score \drbPredScore{} (baseline), \drbPredScoreContam{} (contamination) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\chapter{The sample}
+The pilot: 2\,000 stars of T1's pre-cut list in 15 cells of G epochs (sparse, typical, rich) by S/N, the rich cells
+oversampled, so that every regime of the per-star method is measured before the whole of T1 is run (the DR4 runbook,
+D2). Of the \drbListStars{} stars read, \drbOutsideG{} fell outside T1's cut on G.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr01_sample}
+\caption{dr01, the pilot's S/N (the light curve's amplitude over its median error) and its number of G epochs.}
+\end{figure}
+
+\chapter{The instrument}
+The jitter (an excess white noise by G and colour), the outliers and the drift, fitted on the quiet stars' epochs and
+folded into every giant's errors (A46). The simulator's range is $10^{-4}$--$3\times10^{-3}$ (study 63); a jitter far
+above it is the runbook's case I2.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{dr02_instrument}
+\caption{dr02, the fitted jitter $j_0$ against G, one curve per colour bin.}
+\end{figure}
+
+\chapter{The per-star stage}
+Production's route: study 62's network proposes each star's parameters, importance sampling weighs its draws by the
+exact likelihood (the template and its LSP term), $\hat k$ flags the proposals it cannot trust, and the flagged stars
+are retried at four times the draws (the ladder's first rung). The runbook's go/no-go D2 reads this page: the flag rate
+by cell against the gold sample's, the failures, the capture flag's rate.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr03_stage}
+\caption{dr03, the stage's health: the Pareto $\hat k$ of each star's importance weights (flagged above 0.7), its
+effective sample, and its cost.}
+\end{figure}
+
+\chapter{The stars}
+Each star's $\nu_{\max}$ (the median of its posterior) against its luminosity from the thermometer: the scaling relations
+make $\nu_{\max}$ fall as the luminosity rises, the law's first exponent. The precision of $\nu_{\max}$ (median 68\,\%
+half-width \drbWidthMedian\,dex) against S/N: the faint stars constrain it little each, the population sums them.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr04_stars}
+\caption{dr04, left: $\nu_{\max}$ against $\hat\ell=\log_{10}L/L_\odot$ (red: flagged or failed); right: $\nu_{\max}$'s
+68\,\% half-width against S/N.}
+\end{figure}
+
+\chapter{The law}
+The population fit of the per-star likelihoods with the thermometer's measurements, T1's selection modelled, a tenth of
+the stars held out: the exponents of $\nu_{\max}$ and $\Delta\nu$ in luminosity and temperature, and the budget
+parameters the science is stated in ($b_1=-a_g$, $c_1=4a_g+b_\nu$, $b_2=-1.5a_\rho$, $c_2=6a_\rho+b_{\Delta\nu}$). The
+arms beside it: without the selection term (what ignoring T1's cut costs), with the contamination component (stars whose
+$\nu_{\max}$ is an LSP's).
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+exponent & value & error \\
+\midrule
+$a_g$ & \drbAg & \drbAgErr \\
+$b_\nu$ & \drbBnu & \drbBnuErr \\
+$a_\rho$ & \drbArho & \drbArhoErr \\
+$b_{\Delta\nu}$ & \drbBdnu & \drbBdnuErr \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr05_law}
+\caption{dr05, the law's exponents (left) and the budget parameters (right), with their errors, for the fit and its two
+arms.}
+\end{figure}
+
+\chapter{The law by G bins}
+The fit repeated on equal-count bins in G, brightest first (cut on G, never on S/N, which would select on $\nu_{\max}$).
+The faint stars carry most of the information and the template's likelihood is least trustworthy there (the lab
+notebook's A54, A66), so the law starts from the bright bins and a fainter bin joins only where it agrees: here the
+largest difference from the brightest bin is \drbBinsWorst{} of its error (above 2, a disagreement).
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{dr06_g_bins}
+\caption{dr06, each budget parameter from each G bin, less the brightest bin's, in units of the science's budget (0.01
+in $b$, 0.1 in $c$).}
+\end{figure}
+
+\chapter{The held-out check}
+Each held-out star's $(\log\nu_{\max},\log\Delta\nu)$ predicted by the fitted law from its measured luminosity,
+temperature and metallicity alone, scored against its own likelihood: the log predictive score, which ranks population
+models on stars neither fit saw (the baseline against the contamination component).
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.75\textwidth]{dr07_predictive}
+\caption{dr07, the held-out stars' log predictive scores under the baseline and the contamination model.}
+\end{figure}
+
+\end{document}
