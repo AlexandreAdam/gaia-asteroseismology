@@ -48,6 +48,7 @@ from .grid_refinement import (
     X_RANGE,
     lsp_role,
     population_densities,
+    project_path,
     select_stratified,
     selection_index,
 )
@@ -64,7 +65,7 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
                    runs: int = 2, n_live: int = 1000, delete: float = 0.5, inner_steps: int = 20, alpha: float = 0.1,
                    max_iterations: int = 5000, x_range: str = "", reuse_run: str = "", epoch_strata: str = "",
                    reuse_strata: str = "", reuse_counts: str = "", reuse_epoch_strata: str = "", lsp: bool = False,
-                   indices: str = "", first_run: int = 0):
+                   indices: str = "", first_run: int = 0, donors: str = "", donor_kind: str = ""):
     """Star ``ctx.index`` of the stratified selection to its gold reference terms (module docstring): ``runs``
     nested-sampling runs of ``n_live`` live points, ``delete`` of them replaced per step by ``inner_steps`` slice moves,
     the prior the population densities' mixture with ``alpha`` of the box (``nested_reference``); the likelihood the
@@ -81,7 +82,8 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     (``selection_pool(lsp=True)``), its terms integrating the LSP's three parameters jointly with the template's over the
     per-star stage's interim prior (``nested_runs(lsp_box=LSPPrior().box())``). ``indices``: "i0,i1,...", task k computing
     star i_k of the selection (its files, seeds and row as star i_k's), so that a run computes only the stars an earlier
-    one left unfinished (gold-v3)."""
+    one left unfinished (gold-v3). ``donors``, ``donor_kind``: the out-of-distribution gold sample (study 104): the
+    pool's signals a Kepler giant's (``selection_pool``), ``donors`` the donors' file relative to the project's folder."""
     if indices:                                          # task k computes star indices[k]
         import dataclasses
         ctx = dataclasses.replace(ctx, index=int(indices.split(",")[ctx.index]))
@@ -96,7 +98,9 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
     edges = [float(v) for v in strata.split(",")]
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
     from ..star_inference.lsp_marginal import LSPPrior
-    snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+    donors = project_path(ctx, donors)
+    snr, theta, star, stratum, tok = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors,
+                                                       donor_kind)
     lsp_box = LSPPrior().box() if lsp else None
     j = ctx.index - int(np.sum(counts[:stratum]))
     lsp_info = ({"lsp_role": lsp_role(j), "lsp_ratio": float(tok.theta[7] / tok.theta[0]),
@@ -123,10 +127,12 @@ def gold_reference(ctx, strata: str = GOLD_STRATA, stratum_counts: str = GOLD_CO
         same["epoch_strata"] = epoch_strata
     if lsp:
         same["lsp"] = True
+    if donor_kind:
+        same["donor_kind"] = donor_kind
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     final = ctx.output_dir / f"star_{ctx.index:03d}.npz"
     if reuse_run and reuse_strata:                       # by identity: the star's index in each earlier run's selection
-        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+        q, _, _ = selection_index(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors, donor_kind)
         names = reuse_run.split(",")
         parts = [v.split("/") if v else [""] * len(names) for v in (reuse_strata, reuse_counts, reuse_epoch_strata)]
         if any(len(v) != len(names) for v in parts):

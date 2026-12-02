@@ -73,7 +73,7 @@ def test_the_rehearsal_task_and_study_63(tmp_path):
     study = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(study)
     validate_run(study.run())
-    assert study.run().stage("rehearsal").count == 3
+    assert study.run().stage("rehearsal").count == len(study.SCENARIOS) == 4     # one task a scenario
 
 
 def test_contamination_is_planted_more_among_red_stars_and_in_the_plane():

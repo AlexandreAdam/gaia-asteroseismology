@@ -17,6 +17,11 @@ the likelihood with the "fixed" prior is unchanged; if it passes, the update is 
 
 ## Tomorrow (2026-12-02), in order
 
+**GPUs first.** A user holds at most 16 GPUs at once, and the queue already holds `gold-flows-v1` (244 tasks waiting),
+`reference-floor-v0` (60) and `sbc-v0` (10), submitted before DR4's stages: Slurm will run them first, and the
+campaign's 200 GPU tasks would wait behind them for many hours. Alexandre's call before step 3: hold the older runs'
+pending tasks (`scontrol hold`, released after `merge1`), or let them run.
+
 0. **P9**: Alexandre sends the mirror's root path, an `ls` of the five tables' directories and the first lines of one
    file of each; Claude adapts study 102's defaults or reader if needed and pushes. Then one `asl software update`,
    the commit noted (P8); no update while the day's runs are queued.
@@ -35,7 +40,9 @@ Decisions before step 3 is planned (each changes study 83): the blend prior (pro
 physical prior as its own A/B run on the pilot's stars after `merge`, or ~500 of them across the cells, at ~3× the
 cost: per star Δ log Z, the ν_max posterior, the mass near the scanning law's frequencies, the k̂-flag and capture
 rates, then the law from each arm, the high-A_IPD stars apart; study 101 on 300 simulated v2 stars saw no clear gain,
-+31 nat of Occam a star, 3.1× the cost, so real data decide); the pilot cut to T1's (ℓ̂, τ̂) box first
++31 nat of Occam a star, 3.1× the cost, so real data decide; add the count of stars with a false one-point mode under each prior, a spike of weight on
+an isolated ν_c far above its neighbours: study 101 saw the no-blend node's outlier EM step by 29 nat over 0.001 dex
+on one star in 74, open questions "Steps in the likelihood from the outlier EM"); the pilot cut to T1's (ℓ̂, τ̂) box first
 (saves ~2/5 of the GPU, adds a wait on the thermometer); rung 1 for every star above S/N 1 (A54's decision; today only
 the flagged).
 
@@ -59,7 +66,15 @@ calibrated and study 93's faint failure was the test's priors; ∪-shaped, overc
 biased. A second arm, the production route (NPE-IS under the training prior, the truths drawn from it), is the natural
 follow-up once the grid's answer is in.
 
-### The out-of-distribution gold sample (study 104, to build): Kepler giants as Gaia sees them
+### The out-of-distribution gold sample (study 104, built 2026-12-01): Kepler giants as Gaia sees them
+
+**Built** (`studies/104_kepler_gold.py`, `simulation/donor_signals.py`, `selection_pool(donors=…, donor_kind=…)`
+threaded through `gold-reference` and `production-is`): two runs, `kepler-gold-k-v0` and `kepler-gold-n-v0`, each 3 jobs
+and 261 tasks (130 references of ≤ 8 A100-h, 130 arms of ≤ 2 h, a summary): worst 1 300 A100-h each, expected ~150.
+The pool at 8 000 draws fills every cell for both kinds (`--cells`); a local run of two stars went through the
+references, the summary and the arms for both kinds. **Before submitting**: `data/kepler_gold/donors.npz` (18 MB)
+copied by Alexandre to `kepler-gold-input/donors.npz` under the project folder on ceph; and not while DR4's pilot needs
+the GPUs (16 a user: these 260 GPU tasks would hold them for a day). The truth of the kepler kind is Yu's ν_max for now.
 
 **Why.** The gold sample (studies 70, 88, 89, 99) draws its stars from the template and the training prior: every
 method, the network included, is scored on data like its training data. This sample scores them on real red-giant

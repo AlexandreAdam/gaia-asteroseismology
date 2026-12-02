@@ -255,10 +255,11 @@ def figures(summary_dir, write_numbers: bool = False, props=None, shares=None, f
     numbers["mreWorstLoss"] = f"{max(lost):.0f}"
     numbers["mreWorstLossCells"] = str(rows[int(np.argmax(lost))]["grid"]["cells"])
     # the first round does the same work in every arm; the defaults' arm runs first and pays the compilation (A44)
-    first = {arm: np.median([r[arm]["history"][0]["seconds"] for r in rows]) for arm in ("grid", "cap5k", "settled")}
-    numbers["mreFirstRoundFirst"] = f"{first['grid']:.0f}"
-    numbers["mreFirstRoundOther"] = f"{np.median([first['cap5k'], first['settled']]):.0f}"
-    numbers["mreCompileSeconds"] = f"{first['grid'] - np.median([first['cap5k'], first['settled']]):.0f}"
+    if all("history" in r.get(arm, {}) for r in rows for arm in ("grid", "cap5k", "settled")):
+        first = {arm: np.median([r[arm]["history"][0]["seconds"] for r in rows]) for arm in ("grid", "cap5k", "settled")}
+        numbers["mreFirstRoundFirst"] = f"{first['grid']:.0f}"
+        numbers["mreFirstRoundOther"] = f"{np.median([first['cap5k'], first['settled']]):.0f}"
+        numbers["mreCompileSeconds"] = f"{first['grid'] - np.median([first['cap5k'], first['settled']]):.0f}"
     if write_numbers:
         support.replace_numbers("mre", numbers)
     print(json.dumps(numbers, indent=1))

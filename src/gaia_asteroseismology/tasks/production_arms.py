@@ -48,6 +48,7 @@ from .grid_refinement import (
     X_RANGE,
     population_densities,
     population_gaussian,
+    project_path,
     select_stratified,
 )
 from .registry import task
@@ -134,7 +135,8 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
                   flow_draws: str = "", flow_forms: str = "none,tmpd", temper_particles: int = 0,
                   hybrid_cells: str = "", hybrid_draws: int = 16384, smc_particles: str = "", smc_steps: int = 256,
                   smc_checkpoints: int = 8, smc_mh: int = 2,
-                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0, kernel_head: str = ""):
+                  temper_seed: int = FLOW_BATCH, pop_pilot: str = "0,0", flow_steps: int = 0, kernel_head: str = "",
+                  donors: str = "", donor_kind: str = ""):
     """Star ``ctx.index`` of the gold selection (or ``indices[ctx.index]``) through production's route (module
     docstring). ``head``: the one model's G-band head (``train-posterior --template --lsp --g-only``, a portable
     ``model.eqx``; relative to the project's results folder). The selection's options and ``offsets_*``, ``refits``,
@@ -164,7 +166,8 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     other five coordinates: each flow arm is then the hybrid's construction with the flow in place of the grid, the box's
     uniform (a tenth) or the flow's (x, u) (``guided_flow.FlowPair``, its density at any point by the reverse ODE) times
     the kernels' other five mixed half with their box (``mix``: the two flows' pairs half and half); its ``head/z`` and
-    ``is<K>`` arms are the kernel head's."""
+    ``is<K>`` arms are the kernel head's. ``donors``, ``donor_kind``: the out-of-distribution gold sample's stars (study
+    104; ``gold-reference``'s options)."""
     import dataclasses
     from pathlib import Path
 
@@ -183,7 +186,9 @@ def production_is(ctx, head: str = "", strata: str = "0,0.1,0.3,1,3,1e9", stratu
     edges = [float(v) for v in strata.split(",")]
     counts = tuple(int(v) for v in stratum_counts.split(",")) if stratum_counts.strip() else 12
     epochs = [float(v) for v in epoch_strata.split(",")] if epoch_strata.strip() else None
-    snr, theta, star, stratum, token = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp)
+    donors = project_path(ctx, donors)
+    snr, theta, star, stratum, token = select_stratified(ctx.index, edges, counts, n_draw, seed, epochs, lsp, donors,
+                                                         donor_kind)
     path = Path(head) if Path(head).is_absolute() else Path(ctx.output_root).parent / head
     model, _ = load_portable(path)
     two_d = tuple(model.space.names) == ("frequency", "dnu_factor")

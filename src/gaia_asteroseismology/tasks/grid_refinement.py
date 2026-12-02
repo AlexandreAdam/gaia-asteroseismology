@@ -119,32 +119,67 @@ def stratum_slot(i: int, per_stratum) -> tuple[int, int]:
 
 
 @functools.lru_cache(maxsize=4)
-def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False):
+def selection_pool(n_draw: int = 6000, seed: int = 55, lsp: bool = False, donors: str = "", donor_kind: str = ""):
     """The stratified selections' pool: ``n_draw`` validation draws of ``seed`` (the training prior, the small epoch
     library's validation positions), each star's S/N (A / median σ over its rows), whether it is in T1's domain, and its
     number of G epochs. ``lsp``: every star drawn with a long secondary period from the training prior's
     (``TemplatePrior(lsp=True)``: σ_L from 10⁻⁴ to 0.5, uniform in log in its core), the one model's stars (gold's LSP
-    cells). Computed once per process."""
+    cells). ``donors``, ``donor_kind``: the out-of-distribution pool (study 104): each star's signal a Kepler giant's
+    (``simulation.donor_signals``: its light curve, "kepler", or its model N, "N", at the amplitude the training prior
+    draws), the rows Kepler cannot give dropped (``donor_rows``); ``donors`` the donors' file (absolute). Computed once
+    per process."""
     from ..amortized.domain import T1, in_domain, observables
     from ..amortized.stream import draw_stars, stream_rng
     from ..simulation.template_prior import TemplatePrior
-    tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
-                                prior=TemplatePrior(lsp=lsp))
+    if donors:
+        tokens, lcf = donor_pool(n_draw, seed, donors, donor_kind)
+    else:
+        tokens, lcf, _ = draw_stars(n_draw, stream_rng(seed, "validation", 0), library=_library(), split="validation",
+                                    prior=TemplatePrior(lsp=lsp))
     snr = np.array([t.theta[0] / np.median(t.values[:, 1]) for t in tokens])
     ok = in_domain(observables(tokens), T1)
     g_epochs = np.array([int(np.sum(t.values[:, 2] > 0.5)) for t in tokens])
     return tokens, lcf, snr, ok, g_epochs
 
 
+def project_path(ctx, path: str) -> str:
+    """``path`` as an absolute path: relative ones under the project's folder (the results root's parent); "" kept."""
+    from pathlib import Path
+    if not path:
+        return ""
+    return str(Path(path) if Path(path).is_absolute() else Path(ctx.output_root).parent / path)
+
+
+def donor_rows(rows: dict) -> dict:
+    """A challenge's rows without those whose value is missing (a donor's light curve has no point there)."""
+    keep = np.isfinite(np.asarray(rows["value"], float))
+    return {k: np.asarray(v)[keep] for k, v in rows.items()}
+
+
+def donor_pool(n_draw: int, seed: int, donors: str, donor_kind: str):
+    """The out-of-distribution pool's tokens and light-curve file (``selection_pool``): the gold pool's draws (same
+    library, split and seed) with each star's signal a donor's, its missing rows dropped before tokens are made."""
+    import dataclasses
+
+    from ..amortized.stream import challenge_config, draw_tokens, stream_rng
+    from ..simulation.donor_signals import DonorPrior, Donors
+    from ..validation.self_challenge import draw_challenge
+    prior = DonorPrior(Donors.from_npz(donors), donor_kind)
+    challenge = draw_challenge(challenge_config(n_draw, library=_library(), split="validation", prior=prior),
+                               stream_rng(seed, "validation", 0))
+    challenge = dataclasses.replace(challenge, rows=donor_rows(challenge.rows))
+    return draw_tokens(challenge, with_file=True)
+
+
 def selection_index(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
-                    lsp: bool = False):
+                    lsp: bool = False, donors: str = "", donor_kind: str = ""):
     """(the pool index q, the cell k, the position j) of star i of a stratified selection: cell k and position j from
     ``stratum_slot``; without ``epoch_edges`` the cells are the S/N strata of ``edges``; with them (study 70 v2, lab
     notebook A62: the sampling decides what a star can tell), the cells are (epoch stratum e, S/N stratum), e-major,
     k = e × (len(edges) − 1) + the S/N stratum, the epochs counted in G. The j-th star of the cell in draw order.
     ``lsp``: the pool of stars with an LSP (``selection_pool``), the cell's stars picked so that their LSPs follow
     OGLE's giants, one in six adversarial (``lsp_order``) instead of in draw order."""
-    tokens, _, snr, ok, g = selection_pool(n_draw, seed, lsp)
+    tokens, _, snr, ok, g = selection_pool(n_draw, seed, lsp, donors, donor_kind)
     k, j = stratum_slot(i, per_stratum)
     n_snr = len(edges) - 1
     e, ks = divmod(k, n_snr) if epoch_edges is not None else (0, k)
@@ -203,7 +238,7 @@ def lsp_order(log_ratio, n: int) -> list[int]:
 
 
 def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int = 55, epoch_edges=None,
-                      lsp: bool = False):
+                      lsp: bool = False, donors: str = "", donor_kind: str = ""):
     """Star i of a stratified selection (T1.15 (b); ``selection_index``): S/N strata of ``edges``, and with
     ``epoch_edges`` also strata of the number of G epochs; ``per_stratum`` a count for every cell, or one per cell; the
     j-th star of its cell among ``n_draw`` validation draws of ``seed`` kept in T1's domain, in draw order (so a cell's
@@ -213,8 +248,8 @@ def select_stratified(i: int, edges, per_stratum, n_draw: int = 6000, seed: int 
     from ..amortized.stream import challenge_config
     from ..star_inference.evidence_pipeline import star_data
     from ..star_inference.instrument_model import InstrumentModel
-    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp)
-    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp)
+    tokens, lcf, snr, _, _ = selection_pool(n_draw, seed, lsp, donors, donor_kind)
+    q, k, _ = selection_index(i, edges, per_stratum, n_draw, seed, epoch_edges, lsp, donors, donor_kind)
     inst = InstrumentModel(outlier_rate=challenge_config(1).outlier_rate, outlier_floor=0.1, outlier_dof=OUTLIER_DOF)
     star = star_data(lcf.lightcurves[q], lcf.sources[q], instrument=inst, bands=("G",))
     return float(snr[q]), np.asarray(tokens[q].theta, float), star, int(k), tokens[q]
