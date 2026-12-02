@@ -39,6 +39,13 @@
   fold the rung in, so its draws are fresh. Rung 1 is NPE-IS again with ``--is-draws 16384`` (study 87: a bright star
   flagged at 4096 draws, k̂ 0.87, matched its reference at 16 384, k̂ 0.46, in 12 A100-seconds); rung 2, an
   alias-seeded proposal or the corrector T, waits for gold-v3's scoring (lab notebook A51, A53, A62).
+* ``--blend-prior`` (audit F6): ``physical`` gives each star's scan-angle harmonics its own blend prior,
+  a scale mixture of a few scales from its luminosity, temperature, G and galactic latitude
+  (``star_stage.blend_mixture``, ``simulation.blend_prior``: from the thermometer's ℓ and τ where given, else the
+  catalogue's), and stores the mixture in the row (``blend_w*``, ``blend_tau*``) and each node's offset with every cell
+  and draw (``blend_delta``), so that another blend prior is a reweighting, at 2–3.5 times the cost of an evaluation
+  (lab notebook A68); ``fixed``, the default until that is decided, keeps the single scale of before
+  (τ = max(0.03, 0.3 A_IPD)), the likelihood the rehearsal and the gold sample were run with. Gaia's image diagnostic A_IPD, where the source has it, is stored (``ipd_harmonic``).
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads;
   every index must be done, and a done index with no shard file (no star) is skipped. Shards of both methods merge
   into one file. With ``--over-stage B`` (a rung): laid over stage B's ``stars.h5`` (``star_stage.overlay``), each star
@@ -57,6 +64,7 @@ code                math        meaning
 ``task_minutes``    —           the task's time budget (0: none)
 ``n_q``, ``n_s``    —           the grid's nodes in log Q and in s (``GridPriors``)
 ``is_draws``        K           NPE-IS's draws a star
+``blend_prior``     —           "physical": each star's blend mixture (F6); "fixed" (default): the single scale
 ``w_k``             w_k         a draw's importance weight
 ``k_hat``           k̂           PSIS's tail shape of the weights: the flag
 ``fallback_from``   —           a rung's stage file: the merged stars it retries
@@ -123,8 +131,30 @@ def stage_tokens(lc, src, inst, thermometer: dict | None = None):
     return tokens(g, src, np.full(len(PARAMS), np.nan), instrument=inst)
 
 
+BLEND_PRIORS = ("physical", "fixed")
+
+
+def star_blend(src, thermometer=None, blend_prior: str = "fixed"):
+    """The star's blend mixture for ``star_data`` (audit F6): with ``physical``, from the thermometer's ℓ and τ where
+    given (else the catalogue's L and T_eff), G and the position (``star_stage.blend_mixture``); with ``fixed``, None
+    (the blend columns' single scale, as before F6)."""
+    from ..star_inference import star_stage as ss
+    if blend_prior not in BLEND_PRIORS:
+        raise ValueError(f"--blend-prior {blend_prior!r}: one of {BLEND_PRIORS}")
+    if blend_prior == "fixed":
+        return None
+    if thermometer is not None and int(src.source_id) in thermometer:
+        ell, tau = thermometer[int(src.source_id)]
+        log_l, teff = ell, 10 ** tau
+    else:
+        log_l = np.log10(src.L) if np.isfinite(src.L) and src.L > 0 else np.nan
+        teff = src.Teff
+    return ss.blend_mixture(log_l, teff, src.G, src.ra, src.dec)
+
+
 def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_draws: int, head_steps: int,
-                 k_hat_max: float, seed: int, chunk: int, thermometer=None, rungs=None) -> list:
+                 k_hat_max: float, seed: int, chunk: int, thermometer=None, rungs=None,
+                 blend_prior: str = "fixed") -> list:
     """A batch of stars through NPE-IS (module docstring): each star's instrument, likelihood and tokens; the head's
     draws for all of them in one call; for each, ``is_draws`` draws of the proposal (``head_proposal``: the head's
     kernels mixed with the box's uniform density) weighted against the exact likelihood with the LSP, all kept.
@@ -143,7 +173,7 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
         sid, inst = int(src.source_id), None
         try:
             inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
-            star = star_data(lc, src, instrument=inst, bands=("G",))
+            star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermometer, blend_prior))
             if len(star.y) < ss.MIN_ROWS:
                 results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
                 continue
@@ -168,9 +198,13 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], rng, keep=True)
             draws = {"z": r.draws["z"], "log_l": r.draws["log_l"], "log_q": r.draws["log_q"],
                      "log_pi": r.draws["log_pi"]}
+            if ss.BLEND_DELTA in r.draws:
+                draws[ss.BLEND_DELTA] = r.draws[ss.BLEND_DELTA]
             row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,
                    "seconds": time.time() - t_star + head_seconds, "jitter": float(inst.jitter),
                    "eps": float(inst.outlier_rate), **ss.draw_summaries(draws)}
+            if star.blend is not None:
+                row.update(ss.blend_row(np.exp(star.blend.log_weights), np.sqrt(star.blend.variance)))
             status = "ok" if r.k_hat <= k_hat_max else "flagged"          # NaN k̂ is flagged too
             print(f"star {sid}: log Z {r.log_z:.2f}, ESS {r.ess:.0f}, k̂ {r.k_hat:.2f}, {row['seconds']:.1f} s"
                   + (" (flagged)" if status == "flagged" else ""), flush=True)
@@ -233,7 +267,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
-               fallback_from: str = ""):
+               fallback_from: str = "", blend_prior: str = "fixed"):
     """The stage of the module docstring for this index's slice of stars."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
@@ -245,6 +279,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         raise ValueError("star-stage needs --lightcurves")
     if method not in TASK_METHODS:
         raise ValueError(f"method {method!r}: one of {TASK_METHODS}")
+    if blend_prior not in BLEND_PRIORS:
+        raise ValueError(f"--blend-prior {blend_prior!r}: one of {BLEND_PRIORS}")
     npe = method == "npe-is"
     if npe and not head:
         raise ValueError("star-stage --method npe-is needs --head: the one model's G-band head")
@@ -295,7 +331,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     out = ctx.output_dir / f"shard_{ctx.index:04d}.h5"
     have = ss.done(out)
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
-             "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from)}
+             "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from),
+             "blend_prior": blend_prior}
     priors = GridPriors(n_q=n_q, n_s=n_s)
     if npe:
         import jax
@@ -325,13 +362,13 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
             results = npe_is_stars(model, [(lc, src) for lc, src, _ in unit], fitted=fitted, priors=priors, box=box,
                                    key=key, is_draws=is_draws, head_draws=head_draws, head_steps=head_steps,
                                    k_hat_max=k_hat_max, seed=seed, chunk=chunk, thermometer=thermo,
-                                   rungs=[prov["rung"] for _, _, prov in unit])
+                                   rungs=[prov["rung"] for _, _, prov in unit], blend_prior=blend_prior)
         else:
             (lc, src, _), = unit
             sid, inst = int(src.source_id), None
             try:                                       # the instrument too: a star it cannot serve fails alone (D3)
                 inst = fitted.instrument_for(sid, src.G, src.bp_rp, base) if fitted is not None else base
-                star = star_data(lc, src, instrument=inst, bands=("G",))
+                star = star_data(lc, src, instrument=inst, bands=("G",), blend=star_blend(src, thermo, blend_prior))
                 results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                       lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
                                       max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
@@ -340,7 +377,9 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                 print(f"star {sid}: failed, {error!r:.200}", flush=True)
                 results = [_failed(sid, inst)]
         for (_, src, prov), result in zip(unit, results, strict=True):
-            ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp), **prov}, attrs)
+            ipd = src.extra.get("ipd_gof_harmonic_amplitude", np.nan) if src.extra else np.nan
+            ss.append(out, result, {"G": float(src.G), "bp_rp": float(src.bp_rp),
+                                    "ipd_harmonic": float(ipd) if ipd is not None else np.nan, **prov}, attrs)
             statuses[result.status] = statuses.get(result.status, 0) + 1
             n_new += 1
         durations.append(time.time() - t_unit)

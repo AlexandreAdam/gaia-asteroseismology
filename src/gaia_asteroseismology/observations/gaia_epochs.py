@@ -281,7 +281,8 @@ def write_exchange_file(path, sources: Mapping, rows: Mapping, release: str = "D
 
 
 def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str = "DR4") -> dict:
-    """One raw batch (``gaia_archive.fetch_raw_epochs``) as a clean light-curve file ``out``: the batch's stars that
+    """One raw batch (``gaia_archive.fetch_raw_epochs``'s zip, or the Gaia mirror's ``.npz``: ``asked``, ``no_epochs``
+    and the epoch columns under an ``e_`` prefix, ``tasks.dr4_mirror``) as a clean light-curve file ``out``: the batch's stars that
     are in ``sources`` (gaia_source's columns, e.g. the star list; a star asked for but not in it is left out), all
     three bands, ψ joined from ``scan_law`` (``attach_scan_angles``), written as an exchange file in a node-local
     temporary directory, read back (validated and cleaned: ``hdf5_files.read_lightcurves``) and written in the clean
@@ -293,15 +294,22 @@ def clean_file_from_batch(batch, sources: Mapping, scan_law, out, release: str =
     from .gaia_archive import batch_manifest, read_epoch_batch
     from .hdf5_files import read_lightcurves, sha256, write_clean
     batch, out = Path(batch), Path(out)
-    manifest = batch_manifest(batch)
-    asked = np.asarray([i for call in manifest["calls"] for i in call], np.int64)
+    if batch.suffix == ".npz":                                 # the Gaia mirror's batch (``tasks.dr4_mirror``)
+        with np.load(batch, allow_pickle=False) as f:
+            asked = np.asarray(f["asked"], np.int64)
+            manifest = {"no_epochs": [int(i) for i in f["no_epochs"]]}
+            epoch_cols = {k[2:]: f[k] for k in f.files if k.startswith("e_")}
+    else:
+        manifest = batch_manifest(batch)
+        asked = np.asarray([i for call in manifest["calls"] for i in call], np.int64)
+        epoch_cols = None
     sid = np.asarray(sources["source_id"], np.int64)
     keep = np.isin(sid, asked)
     src = sources_from_gaia({k: np.asarray(v)[keep] for k, v in sources.items()})
     counts = {"batch": batch.name, "asked": int(asked.size), "listed": int(keep.sum()),
               "no_epochs": len(manifest["no_epochs"])}
-    cols = read_epoch_batch(batch)
-    rows = epoch_rows(cols, release) if cols else {"source_id": np.zeros(0, np.int64)}
+    cols = read_epoch_batch(batch) if epoch_cols is None else epoch_cols
+    rows = epoch_rows(cols, release) if cols and len(cols.get("source_id", ())) else {"source_id": np.zeros(0, np.int64)}
     listed = np.isin(rows["source_id"], src["source_id"])
     if not listed.any():                                       # no listed star with epochs: no file (it would be empty)
         return {**counts, "stars": 0, "clean_file": None}

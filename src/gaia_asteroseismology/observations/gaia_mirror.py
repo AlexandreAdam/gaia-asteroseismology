@@ -1,0 +1,197 @@
+"""Reading a local mirror of Gaia's bulk tables (DR4 on rusty, from December 2): the files, their sky ranges, their
+tables and per-source epoch photometry as one row per transit (runbook D0; study 102).
+
+**The layout.** A bulk table is a directory of files, each holding the sources of a contiguous range of HEALPix pixels,
+named by that range as Gaia's DR3 bulk download is (``GaiaSource_000000-003111.csv.gz``: level-8 pixels 0–3111). A
+source's pixel is in its identifier, so the range gives the file's source_id range,
+
+    h(level) = source_id // 2^(35 + 2 (12 − level)),     file [h₀, h₁] ↔ source_id ∈ [h₀ 2^s, (h₁ + 1) 2^s),
+    s = 35 + 2 (12 − level),
+
+and the files of other tables over the same sky (astrophysical parameters, the DR3 neighbourhood, epoch photometry)
+are found by overlapping ranges (``overlapping``), with no index of identifiers and no join across the whole sky. A
+file whose name carries no range raises (``healpix_range``): the layout then needs a look, not a guess.
+
+**The formats** (``read_table``): CSV or ECSV, gzipped or not (ECSV's YAML header as ``#`` comments; ``null`` and empty
+fields as missing), FITS, Parquet. Missing values become NaN in float columns and ``MASKED`` (−1) in integer ones (a flag
+of unknown state, which the DR4 epoch reader refuses), as ``gaia_epochs.as_columns`` does for DataLink's tables.
+
+**Epoch photometry per source** (``per_transit``): a bulk file may hold one row per source with an array per transit
+column, as DR3's did (strings such as ``[1.2, null, 3.4]`` in CSV); it is flattened to one row per transit, scalar
+columns repeated, so that ``gaia_epochs.epoch_rows`` reads it as it reads DataLink's product. A column holding k values
+per transit (the 12 CCD flags) is concatenated as stored, transit-major, and ``gaia_epochs.dr4_flag_columns`` checks its
+size. Already one row per transit (DR4's own data model): its array cells (the CCD flags) stacked, one row each.
+
+Directories are listed once each (``files``), never recursively (ceph's metadata load).
+
+Symbols
+-------
+==================  ==========  ===============================================================
+code                math        meaning
+==================  ==========  ===============================================================
+``level``           —           the HEALPix level of the files' ranges (8 for DR3's bulk download)
+``h0``, ``h1``      h₀, h₁      a file's first and last pixel
+``shift``           s           bits of source_id below the pixel index at ``level``
+==================  ==========  ===============================================================
+
+Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; Gaia DR3's
+documentation, §14.1 (the bulk download's layout) and §20.7.1 (epoch photometry); design/dr4_runbook.md, D0.
+"""
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Iterable
+from pathlib import Path
+
+import numpy as np
+
+SUFFIXES = (".csv.gz", ".csv", ".ecsv.gz", ".ecsv", ".fits", ".fits.gz", ".parquet")
+MASKED = -1
+_RANGE = re.compile(r"(\d+)[-_](\d+)")
+
+
+def shift(level: int) -> int:
+    """Bits of source_id below the HEALPix index at ``level``."""
+    return 35 + 2 * (12 - int(level))
+
+
+def healpix_range(name, level: int = 8) -> tuple[int, int]:
+    """(lo, hi): the source_id range [lo, hi) of a bulk file named by its pixels (module docstring)."""
+    stem = Path(name).name
+    found = _RANGE.findall(stem)
+    if not found:
+        raise ValueError(f"{stem}: no HEALPix range in the name; the mirror's layout is not the bulk download's")
+    h0, h1 = (int(x) for x in found[-1])
+    if h1 < h0:
+        raise ValueError(f"{stem}: range {h0}-{h1} runs backwards")
+    s = shift(level)
+    return h0 << s, (h1 + 1) << s
+
+
+def files(directory) -> list[Path]:
+    """The table's files in ``directory``, sorted by name (one listing, not recursive)."""
+    directory = Path(directory)
+    names = sorted(n for n in os.listdir(directory) if n.lower().endswith(SUFFIXES))
+    if not names:
+        raise FileNotFoundError(f"{directory}: no table file ({', '.join(SUFFIXES)})")
+    return [directory / n for n in names]
+
+
+def overlapping(paths: Iterable, lo: int, hi: int, level: int = 8) -> list[Path]:
+    """The files of ``paths`` whose source_id range meets [lo, hi)."""
+    out = []
+    for p in paths:
+        a, b = healpix_range(p, level)
+        if a < hi and lo < b:
+            out.append(Path(p))
+    return out
+
+
+def _plain(values) -> np.ndarray:
+    """A column as a plain array: floats with NaN, integers with ``MASKED`` where missing, strings as str."""
+    a = np.asarray(values)
+    if a.dtype.kind == "O":
+        try:
+            return np.asarray(a, float)
+        except (TypeError, ValueError):
+            return a
+    return a
+
+
+def read_table(path, columns=None) -> dict:
+    """One bulk file as name → array (module docstring); ``columns`` limits what is read (missing ones raise)."""
+    path = Path(path)
+    name = path.name.lower()
+    if name.endswith((".csv", ".csv.gz", ".ecsv", ".ecsv.gz")):
+        import pandas as pd
+        frame = pd.read_csv(path, comment="#", usecols=list(columns) if columns else None,
+                            na_values=["null", ""], keep_default_na=True, low_memory=False)
+        out = {}
+        for c in frame.columns:
+            s = frame[c]
+            if s.dtype.kind == "f" and c.endswith(("source_id", "_id", "flags", "flag", "index")) and s.isna().any():
+                out[c] = np.where(s.isna(), MASKED, s.fillna(MASKED)).astype(np.int64)
+            elif s.dtype.kind == "b":
+                out[c] = s.to_numpy()
+            elif s.dtype.kind == "O" and set(s.dropna().unique()) <= {"true", "false", "True", "False"}:
+                out[c] = s.astype(str).str.lower().eq("true").to_numpy()
+            else:
+                out[c] = _plain(s.to_numpy())
+        return out
+    if name.endswith(".parquet"):
+        import pandas as pd
+        frame = pd.read_parquet(path, columns=list(columns) if columns else None)
+        return {c: _plain(frame[c].to_numpy()) for c in frame.columns}
+    if name.endswith((".fits", ".fits.gz")):
+        from astropy.table import Table
+
+        from .gaia_epochs import as_columns
+        table = Table.read(path)
+        if columns:
+            table = table[list(columns)]
+        return as_columns(table)
+    raise ValueError(f"{path.name}: not a format the mirror reader knows ({', '.join(SUFFIXES)})")
+
+
+def take(cols: dict, mask) -> dict:
+    """The rows of ``mask`` of every column."""
+    mask = np.asarray(mask)
+    return {k: np.asarray(v)[mask] for k, v in cols.items()}
+
+
+def _as_array(cell) -> np.ndarray:
+    """One per-source array cell: a list or array as given, or a CSV string ``[a, b, null]`` (or ``(a, b)``)."""
+    if isinstance(cell, str):
+        body = cell.strip().lstrip("[(").rstrip(")]")
+        if not body.strip():
+            return np.zeros(0)
+        parts = [p.strip() for p in body.split(",")]
+        try:
+            return np.array([np.nan if p in ("null", "", "nan", "NaN") else float(p) for p in parts])
+        except ValueError:
+            return np.array(parts, dtype=object)
+    if cell is None or (np.isscalar(cell) and not isinstance(cell, (list, tuple))):
+        return np.atleast_1d(np.asarray(cell))
+    return np.asarray(cell)
+
+
+def _is_array_column(values) -> bool:
+    a = np.asarray(values)
+    if a.dtype.kind != "O" or a.size == 0:
+        return a.ndim > 1
+    first = next((v for v in a if v is not None and not (isinstance(v, float) and np.isnan(v))), None)
+    return isinstance(first, (list, tuple, np.ndarray)) or (isinstance(first, str) and first.strip()[:1] in "[(")
+
+
+def per_transit(cols: dict, time_column: str = "g_obs_time") -> dict:
+    """Per-source epoch photometry as one row per transit (module docstring); one-row-per-transit columns returned as
+    they are. The number of transits of a source is the length of its ``time_column`` array."""
+    if not any(_is_array_column(v) for v in cols.values()):
+        return cols
+    if time_column not in cols:
+        raise KeyError(f"epoch photometry without {time_column!r}")
+    if not _is_array_column(cols[time_column]):                # one row per transit, some cells arrays (CCD flags)
+        out = {}
+        for k, v in cols.items():
+            if _is_array_column(v):
+                a = np.stack([_as_array(c) for c in v]) if len(v) else np.zeros((0, 0))
+                out[k] = np.where(np.isnan(a), MASKED, a).astype(np.int64) if a.dtype.kind == "f" and \
+                    k.endswith(("flags", "flag")) else a
+            else:
+                out[k] = np.asarray(v)
+        return out
+    arrays = {k: [_as_array(c) for c in v] for k, v in cols.items() if _is_array_column(v)}
+    n = np.array([a.size for a in arrays[time_column]], np.int64)
+    out = {}
+    for k, v in cols.items():
+        if k in arrays:
+            parts = arrays[k]
+            vals = np.concatenate(parts) if parts else np.zeros(0)
+            if vals.dtype.kind == "f" and k.endswith(("flags", "flag", "n_obs", "transit_id")):
+                vals = np.where(np.isnan(vals), MASKED, vals).astype(np.int64)
+            width = vals.size // max(int(n.sum()), 1)
+            out[k] = vals.reshape(-1, width) if width > 1 and vals.size == width * n.sum() else vals
+        else:
+            out[k] = np.repeat(np.asarray(v), n)
+    return out

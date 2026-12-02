@@ -28,8 +28,10 @@
 * ``star-list-refine`` (``star_list``): the December 2 list refined on the cluster (study 50).
 * ``dr4-list``, ``pilot-select`` (``dr4_campaign``): the list's DR4 identities and pre-cut, the stage's S/N-stratified
   pilot (T1.18).
-* ``epochs-to-clean`` (``epoch_files``): DR4's raw epoch batches into the stage's clean files, all three bands
-  (T1.14a).
+* ``mirror-check``, ``mirror-extract``, ``mirror-merge``, ``mirror-scan-law`` (``dr4_mirror``): DR4's sample from the
+  Gaia mirror on rusty: the cuts in DR4, the stars' rows and raw epochs, the scan law (runbook D0; study 102).
+* ``epochs-to-clean`` (``epoch_files``): DR4's raw epoch batches (DataLink's zips or the mirror's ``.npz``) into the
+  stage's clean files, all three bands (T1.14a).
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16);
   ``quiet-epochs``, the quiet stars' clean files into its input.
 * ``thermometer``, ``thermometer-summary`` (``thermometer``): each star's (ℓ, τ, [Fe/H]) and covariance (T1.14c).
@@ -101,6 +103,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     detected_weights,
     diagnostics,
     dr4_campaign,
+    dr4_mirror,
     dust_prior,
     epoch_files,
     evaluator_benchmark,

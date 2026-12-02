@@ -47,6 +47,21 @@ ZP_COLUMNS = ("phot_g_mean_mag", "nu_eff_used_in_astrometry", "pseudocolour", "e
 
 
 G_T1 = (8.0, 13.0)      # T1's G range: amortized.domain.T1.g (a test keeps them equal; stars cannot import amortized)
+QUERY_G_RANGE = (7.5, 13.5)      # study 50's query (DR3), and the mirror's selection on DR4 (study 102)
+QUERY_BP_RP_MIN = 0.85
+QUERY_PARALLAX_SNR_MIN = 2.0
+M_QUERY = M_DOMAIN + A_G_MAX     # the query's bright-end bound, before the refinement's extinction
+
+
+def query_mask(z: dict) -> np.ndarray:
+    """Study 50's query cuts on any release's gaia_source columns: G in ``QUERY_G_RANGE``, BP − RP above
+    ``QUERY_BP_RP_MIN``, ϖ/σ_ϖ above ``QUERY_PARALLAX_SNR_MIN``, and ϖ − 2σ_ϖ < 10^{(M_query + 10 − G)/5} (the bright end
+    could be as luminous as T1's faintest with ``A_G_MAX`` of extinction). Missing values fail."""
+    G = np.asarray(z["phot_g_mean_mag"], float)
+    plx, err = np.asarray(z["parallax"], float), np.asarray(z["parallax_error"], float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return ((G >= QUERY_G_RANGE[0]) & (G <= QUERY_G_RANGE[1]) & (np.asarray(z["bp_rp"], float) > QUERY_BP_RP_MIN)
+                & (plx / err > QUERY_PARALLAX_SNR_MIN) & (plx - 2 * err < 10 ** ((M_QUERY + 10 - G) / 5)))
 
 
 def zero_points_dr3(z: dict) -> np.ndarray:

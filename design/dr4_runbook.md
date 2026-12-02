@@ -11,7 +11,7 @@ here the same day.
 
 | who | does | never |
 |---|---|---|
-| **Alexandre** | decides what runs; runs everything that reaches the cluster: `asl software update`, `gaia-seismo-jobs plan/submit`, cancels, `rsync` fetches, the login-node downloads (studies 81, 82) | — |
+| **Alexandre** | decides what runs; runs everything that reaches the cluster: `asl software update`, `gaia-seismo-jobs plan/submit`, cancels, `rsync` fetches; the mirror's path and listing (D0, study 102); the login-node downloads only as the fallback (studies 81, 82) | — |
 | **Claude sessions** | build and test code; plan bundles on the laptop (offline); write the resource view; read fetched results; `asl status`, `asl inspect`; keep this file | ssh, rsync, scp, srun, sbatch, scancel, module commands; submitting; touching ceph; anything on the cluster beyond `asl status` and `asl inspect` |
 
 **Limits (rusty, per user):** 16 GPUs and 16 running GPU jobs; 256 cores and 50 running jobs in `genx`; 500 submitted
@@ -72,6 +72,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | P6 | The drill (§7) | both | the runbook amended |
 | P7 | A60 and A61's decisions accepted; the flag as a column of the per-star row (WP7) | Alexandre; Claude | committed |
 | P8 | The software installed at a known commit, no update while runs are queued (§1) | Alexandre | the commit noted here |
+| P9 | The Gaia DR4 mirror on rusty: its path, the tables' directories and one file's first lines sent to Claude (D0 step 1) | Alexandre | study 102's check planned |
 
 ## 4. The release: steps, commands, go/no-go
 
@@ -79,30 +80,46 @@ Paths: on a login node `export GAIA_SEISMO_ROOT=~/ceph/gaia-seismo`; on the lapt
 `cd /Users/aadam/Projects/gaia-asteroseismology &&`; fetched results go to `data/runs/<run>/<stage>/`. From home the
 gateway asks for a verification code: run commands in a terminal where it can be typed.
 
-### D0. Ingest (login node, tmux, no GPU; hours, network-bound)
+### D0. Ingest from rusty's Gaia mirror (genx Slurm jobs, no download; changed 2026-12-01)
 
-```bash
-python studies/81_dr4_tables.py --check            # five rows of each query: DR4's names exist (seconds)
-python studies/81_dr4_tables.py --fetch-list       # the list's DR4 rows, sliced, resumable
-python studies/81_dr4_tables.py --count-quiet
-python studies/81_dr4_tables.py --fetch-quiet
-python studies/81_dr4_tables.py --fetch-scan-law
-python studies/82_dr4_list.py --fetch-epochs quiet --part 0 --parts 2   # and part 1; may start once --fetch-quiet is done
-```
-Then, from the laptop, `dr4-list-v0` (identities and the pre-cut; 1 genx task, < 1 h):
-```bash
-gaia-seismo-jobs plan studies/82_dr4_list.py --machine rusty
-gaia-seismo-jobs submit dr4-list-v0 --context --resources
-```
-then the list's epochs, login node: `python studies/82_dr4_list.py --fetch-epochs list --part i --parts 4` (i = 0–3).
+**The whole DR4 dataset is mirrored on rusty** (Alexandre's access from December 2): nothing is downloaded. Study 102
+(`dr4-mirror-v0`, `tasks/dr4_mirror.py`) reads the mirror's bulk files as Slurm jobs, selects in DR4 itself and writes
+the sample on ceph; studies 81 and 82 (archive queries, DataLink fetch) are the fallback if the mirror is unusable.
 
-**Go/no-go D0:** `--check` passes; the identity summary's unmatched and ambiguous counts read (a few per cent at most,
-to compare with DR3's 2″ neighbourhood statistics); the pre-cut count near 10⁶; the epochs fetched without gaps (the
-fetch log's batch count = ⌈stars / 1000⌉). Checklist §1–§3 ticked.
+1. **Alexandre sends Claude** the mirror's root path; an `ls` of its top level and of the directories of `gaia_source`,
+   `astrophysical_parameters`, `dr3_neighbourhood`, `epoch_photometry` and `commanded_scan_law` (file count and a few
+   names: the reader expects each file named by its HEALPix range, as DR3's bulk download); the first lines of one file
+   of each (`zcat … | head -3`). Claude adapts the defaults or the reader if needed and pushes.
+2. **The check** (one genx task, minutes): the first file of each table read, every column the extraction needs checked.
+```bash
+export GAIA_DR4_MIRROR=/path/to/the/dr4/mirror     # and GAIA_DR4_MIRROR_<TABLE>=… where a table lives elsewhere
+asl software update --machine rusty --project gaia-asteroseismology
+GAIA_DR4_MIRROR_STEP=check gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
+gaia-seismo-jobs submit dr4-mirror-check-v0 --context --resources
+```
+   Claude reads `dr4-mirror-check-v0/check/check.json` (after `fetch`): its problems list must be empty; the file
+   sizes and row counts size the extraction (time and memory per task).
+3. **The extraction** (3 jobs: `extract`, 256 genx tasks of one core, at most 50 at once; `merge`; `scan-law`):
+```bash
+gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
+gaia-seismo-jobs submit dr4-mirror-v0 --context --resources
+```
+   It writes `dr4-mirror-v0/merge/precut.npz` (the campaign's sources), `…/merge/quiet_sources.npz`,
+   `…/scan-law/scan_law.npz`, and the raw batches `…/extract/list/batch_<i>.npz`, `…/extract/quiet/batch_<i>.npz`.
+   **The selection** (decided 2026-12-01): study 50's query cuts and the pre-cut applied to DR4's own columns (no DR3
+   list in between, so no identity losses), SFD's A₀ at each star, zero point 0 (register C2); the quiet stars thinned
+   to 6 % of the candidates by `random_index`; each star's DR3 counterpart (`dr3_neighbourhood`'s probable match) kept
+   for the thermometer's DR3 photometry.
+
+**Go/no-go D0:** the check's problems empty; `merge/summary.json` read: the pre-cut count near 10⁶, the quiet stars near
+3 × 10⁵ (else rerun the extract with another `QUIET_SHARE`), `precut_no_dr3` (stars without a DR3 match, which the
+thermometer cannot serve with DR3's photometry) a few per cent at most, `no_epochs_list` small; every extract summary
+present. Then study 83 reads the mirror's outputs (its paths set to `dr4-mirror-v0/…`, the batch count 256). Checklist
+§1–§3 ticked.
 
 ### D1. The data's statistics and the instrument (genx, CPU, minutes to hours)
 
-The campaign, planned **after** the fetch (its arrays are sized from the fetched ids):
+The campaign, planned **after** the mirror's extraction (D0; its arrays are sized from the extracted ids and batches):
 ```bash
 asl software update --machine rusty --project gaia-asteroseismology
 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty
@@ -176,6 +193,8 @@ understood and written here.
 | A5 | DR4's photometric zero points or passbands not available | DR4's documentation | conversions raise (B1, B2) by design; the thermometer uses DR3's G, BP, RP from the list (B6), so it runs on day one | — |
 | A6 | the pre-cut count far from 10⁶ | `precut.npz` counts against study 50's | the zero point stated (`ZERO_POINT`, register C2) and DR4's parallax errors; resize the epoch fetch and the campaign's arrays (they are sized from the ids) | Alexandre |
 | A7 | the epoch fetch would take days | the measured seconds a DataLink call (anonymous: 50 sources a call, register A7) | log in to the archive (5000 a call); fetch the pilot's cells first (`pilot-select` needs only their clean files) | Alexandre |
+| A8 | the mirror check fails: a column missing, or file names without a HEALPix range | `check.json`: each table's columns and first and last names | rename in `tasks/dr4_mirror.py` (`SOURCE_COLUMNS`, …) or adapt `observations/gaia_mirror.py` (`healpix_range`, `read_table`), commit, push, update, check again; the archive path (studies 81, 82) as the fallback | Claude fixes, Alexandre runs |
+| A9 | extract tasks hit their time or memory limit | a task's log and summary; the check's file sizes | resubmit (a task whose summary exists is skipped) with larger limits, or more tasks (`GAIA_DR4_MIRROR_TASKS`, then the merge's `from_count` follows) | Alexandre |
 
 ### Instrument and data statistics (D1)
 

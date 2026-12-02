@@ -1,0 +1,123 @@
+"""
+Study 102: DR4's sample from the Gaia mirror on rusty, every step a Slurm job (runbook D0; decided 2026-12-01: the
+whole DR4 mirror is on rusty, so nothing is downloaded; it replaces study 81's archive queries and study 82's DataLink
+fetch).
+
+The mirror's paths are given when the run is planned, from the environment of the machine that plans it:
+``GAIA_DR4_MIRROR`` the mirror's root (absolute), its tables under it as ``gaia_source/``, ``astrophysical_parameters/``,
+``dr3_neighbourhood/``, ``epoch_photometry/`` and ``commanded_scan_law/`` unless ``GAIA_DR4_MIRROR_GAIA_SOURCE``,
+``…_ASTROPHYSICAL_PARAMETERS``, ``…_NEIGHBOURHOOD``, ``…_EPOCHS``, ``…_SCAN_LAW`` give another (absolute) path. Each file
+of a table covers a range of HEALPix pixels named in the file name, as Gaia's bulk download is
+(``observations.gaia_mirror``); ``GAIA_DR4_MIRROR_LEVEL`` is that level (8 by default, DR3's).
+
+**First, the check** (``GAIA_DR4_MIRROR_STEP=check``; run ``dr4-mirror-check-v0``, one genx task, minutes): the first
+file of each table read, its columns checked against what the extraction needs (``mirror-check``), ``check.json`` with
+each table's file count, first and last names, rows and size of a file, and every column, to size the run and adapt the
+reader if the layout is not the bulk download's.
+
+**Then the run ``dr4-mirror-v0``** (``tasks.dr4_mirror``):
+
+   ===========  ================  ==============================================================================
+   stage        task              what it does
+   ===========  ================  ==============================================================================
+   extract      mirror-extract    ``EXTRACT_TASKS`` tasks, each gaia_source's files i, i + N, …: study 50's query
+                                  cuts and the DR4 pre-cut in DR4 itself (SFD's A₀ from ``dust_maps``, zero point
+                                  ``ZERO_POINT``), the quiet stars thinned to ``QUIET_SHARE``, their astrophysical
+                                  parameters and DR3 counterparts, their epochs from the files over the same pixels
+   merge        mirror-merge      ``sources.npz``, ``precut.npz``, ``quiet_sources.npz``, the counts
+   scan-law     mirror-scan-law   the commanded scan law, one sample in 10 minutes, ``scan_law.npz``
+   ===========  ================  ==============================================================================
+
+3 jobs (≤ 50), ``EXTRACT_TASKS`` + 2 array tasks (≤ 500 submitted). Every task ``genx``, one core: reading and
+filtering files is one core's work, and ceph serves large sequential reads well. At most 50 run at once (genx's
+per-user limit), so the extract runs in about ⌈N / 50⌉ waves. **Sizes are provisional** until the check: per task
+16 GB and 6 hours (the extract), 64 GB and 2 hours (the merge: ~5 × 10⁶ rows of the list after the query cuts),
+16 GB and 1 hour (the scan law); worst case ~1550 CPU-hours (``EXTRACT_TASKS`` × 6 h). After the check, a file's
+size and rows give the read rate to resize them.
+
+**On ceph** (under the project folder, ``dr4-mirror-v0/``): ``extract/`` holds per task ``rows_<i>.npz`` (tens of MB),
+``list/batch_<i>.npz`` and ``quiet/batch_<i>.npz`` (the epochs: ~45 GB for 10⁶ pre-cut stars and ~14 GB for 3 × 10⁵
+quiet ones in all, about 180 and 55 MB a batch) and ``summary_<i>.json``: 4 × 256 files over three directories;
+``merge/`` four files (~2 GB); ``scan-law/`` one. The mirror is only read; each task lists each table's directory once.
+
+**What the campaign reads** (study 83): ``dr4-mirror-v0/merge/precut.npz`` (the sources: DR4's rows with the
+astrophysical parameters, ``dr3_source_id`` for the thermometer's DR3 photometry, ``a0_sfd``, ``m_g_bright``),
+``…/merge/quiet_sources.npz``, ``…/scan-law/scan_law.npz``, and the raw batches ``…/extract/list`` and ``…/extract/quiet``
+(``batch_<i>.npz``, ``EXTRACT_TASKS`` of each, read by ``epochs-to-clean``).
+
+Usage (Alexandre, on rusty; ``GAIA_SEISMO_ROOT`` the project folder on ceph):
+
+    export GAIA_DR4_MIRROR=/path/to/the/dr4/mirror
+    GAIA_DR4_MIRROR_STEP=check gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty
+    gaia-seismo-jobs submit dr4-mirror-check-v0 --context --resources
+    gaia-seismo-jobs plan studies/102_dr4_mirror.py --machine rusty                 # after the check is read
+    gaia-seismo-jobs submit dr4-mirror-v0 --context --resources
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
+
+NAME = "dr4-mirror-v0"
+CHECK_NAME = "dr4-mirror-check-v0"
+EXTRACT_TASKS = 256
+ZERO_POINT = "0.0"            # mas, stated (register C2), as study 82's
+QUIET_SHARE = 0.06            # of the quiet candidates (tasks.dr4_mirror.QUIET_SHARE): ~3 × 10⁵ at DR3's count
+LIST_FILE = "december-list-refine-v0/summary/list.npz"   # study 50's DR3 list: the thermometer's DR3 photometry
+TABLES = {"gaia_source": "gaia_source", "astrophysical_parameters": "astrophysical_parameters",
+          "neighbourhood": "dr3_neighbourhood", "epochs": "epoch_photometry", "scan_law": "commanded_scan_law"}
+
+
+def genx(mem: str, time: str) -> dict:
+    return {"partition": "genx", "cpus_per_task": 1, "mem": mem, "time": time,
+            "environment": {"OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}}
+
+
+RES = {"check": genx("16G", "01:00:00"), "extract": genx("16G", "06:00:00"), "merge": genx("64G", "02:00:00"),
+       "scan": genx("16G", "01:00:00")}
+
+
+def mirror_paths(env=None) -> dict:
+    """The tables' directories (module docstring), from the environment; raises without ``GAIA_DR4_MIRROR``."""
+    env = os.environ if env is None else env
+    root = env.get("GAIA_DR4_MIRROR", "")
+    out = {}
+    for key, sub in TABLES.items():
+        given = env.get(f"GAIA_DR4_MIRROR_{key.upper()}", "")
+        if not given and not root:
+            raise ValueError("GAIA_DR4_MIRROR (the mirror's root) is not set: the run needs the mirror's paths")
+        path = given or str(Path(root) / sub)
+        if not Path(path).is_absolute():
+            raise ValueError(f"{path}: the mirror's paths must be absolute (the cluster's)")
+        out[key] = path
+    return out
+
+
+def run(local: bool = False, env=None) -> Run:
+    """The check (``GAIA_DR4_MIRROR_STEP=check``) or the extraction (module docstring); ``local``: the tests' run."""
+    env = os.environ if env is None else env
+    paths = mirror_paths(env)
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    if env.get("GAIA_DR4_MIRROR_STEP", "") == "check":
+        return Run(CHECK_NAME, (Stage("check", "mirror-check", paths, resources=res("check")),),
+                   description="Study 102: the Gaia DR4 mirror's tables checked before the extraction")
+    level = int(env.get("GAIA_DR4_MIRROR_LEVEL", "8"))
+    tasks = int(env.get("GAIA_DR4_MIRROR_TASKS", EXTRACT_TASKS))
+    extract = {k: v for k, v in paths.items() if k != "scan_law"}
+    extract.update({"map_dir": "dust_maps", "zero_point": ZERO_POINT, "quiet_share": QUIET_SHARE, "level": level})
+    return Run(NAME, (
+        Stage("extract", "mirror-extract", extract, count=tasks, resources=res("extract")),
+        Stage("merge", "mirror-merge", {"from_stage": "extract", "from_count": tasks,
+                                        **({} if local else {"list_file": LIST_FILE})},
+              resources=res("merge"), depends_on=("extract",)),
+        Stage("scan-law", "mirror-scan-law", {"scan_law": paths["scan_law"]}, resources=res("scan")),
+    ), description="Study 102: DR4's sample from the Gaia mirror (the cuts, the stars' rows and epochs, the scan law)")
+
+
+if __name__ == "__main__":
+    print(__doc__)

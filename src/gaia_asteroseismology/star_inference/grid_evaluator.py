@@ -27,6 +27,12 @@ prior's centre (1 %), a bright star's mode is partly taken for outliers, and the
 the Laplace step repeated from there, ``refits`` times (one by default): the outlier probabilities are then those of
 the amplitude the data favour, as in the exact likelihood near its peak.
 
+**Blends** (audit F6). With a star's blend mixture (``StarData.blend``: the blend columns' prior a scale mixture, the
+weights and scales of ``simulation.blend_prior``), the likelihood throughout is the mixture's (``star_likelihood``), and
+each θ also returns each node's log L less the mixture's, δ_m, at the Laplace estimate Â: the population fit or a later
+blend prior w'_m then reweights a cell or a draw by log Σ_m w'_m e^{δ_m} (exact at Â; the Laplace step's shape shared by
+the nodes). Per cell, δ is summed over the nodes of Γ and s like L (``node_sums``).
+
 The star's arrays are packed once; the likelihood of a batch of (ν_c, Γ, s, c) is compiled once per noise model,
 outlier switch, padded star shape and padded batch size (a module-level cache, as ``amortized.exact``), so that many
 stars and many refinement rounds reuse it. The sums over the nodes of Γ and s (log-sum-exp) and the choice of the best
@@ -44,9 +50,10 @@ code                math        meaning
 ``n_q``, ``n_s``    —           nodes in log Q and in s
 ``A_hat``, ``A_sd`` Â, σ_Â      the amplitude's Laplace estimate and error at the cell's best node
 ``log_like_s``      —           the cell's log likelihood at each node of s (summed over Γ)
+``blend_delta``     δ_m         each blend node's log L less the mixture's (per row of θ, or per cell)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid, the check"; the lab notebook
+Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid"; the lab notebook
 (notes/lab_notebook), Chapter A36, "The grid pipeline at DR4's scale: the design".
 """
 from __future__ import annotations
@@ -100,52 +107,71 @@ _COMPILED: dict = {}
 CHUNK = 16384     # rows of θ a lax.map step: 4.2× faster than 256 on an A100, flat past 4096 (study 47)
 
 
-def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL):
-    """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring)."""
+def _cell(a, theta_vec, mu_u, s_u, noise, outliers: bool, newton_steps: int, refits: int, model=MODEL,
+          blend: bool = False):
+    """(log L, Â, σ_Â) at one θ: Laplace in ln A, the outlier EM re-run at Â ``refits`` times (module docstring).
+    ``blend`` (static): the likelihood with the star's blend mixture, and a fourth output, each node's log L less the
+    mixture's at Â, (``BLEND_NODES``,) (module docstring, "Blends")."""
     theta = tuple(theta_vec[i] for i in range(theta_vec.shape[0]))
     if not outliers:
-        return laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False).log_likelihood,
-                            mu_u, s_u, newton_steps)
-    u_at, out = mu_u, None
-    for _ in range(refits + 1):
-        fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True)
-        gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
-        out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k)
-                           .log_likelihood, mu_u, s_u, newton_steps, u0=u_at)
-        u_at = jax.lax.stop_gradient(jnp.log(out[1]))
-    return out
+        out = laplace_in_u(lambda u: _loglike(a, model, theta, jnp.exp(u), None, noise, False, blend=blend)
+                           .log_likelihood, mu_u, s_u, newton_steps)
+        gamma = kappa = None
+    else:
+        u_at, out = mu_u, None
+        for _ in range(refits + 1):
+            fit = _loglike(a, model, theta, jnp.exp(u_at), None, noise, True, blend=blend)
+            gamma, kappa = jax.lax.stop_gradient(fit.gamma), jax.lax.stop_gradient(fit.kappa)
+            out = laplace_in_u(lambda u, g=gamma, k=kappa: _loglike(a, model, theta, jnp.exp(u), g, noise, True, k,
+                                                                    blend=blend).log_likelihood,
+                               mu_u, s_u, newton_steps, u0=u_at)
+            u_at = jax.lax.stop_gradient(jnp.log(out[1]))
+    if not blend:
+        return out
+    at = _loglike(a, model, theta, jax.lax.stop_gradient(out[1]), gamma, noise, outliers, kappa, blend=True)
+    delta = at.node_log_likelihood - at.log_likelihood
+    return (*out, jnp.where(jnp.isfinite(a.blend_log_w), delta, jnp.nan))           # absent nodes: NaN
 
 
-def node_sums(ll, a_hat, a_sd, log_wq, log_ws):
+def node_sums(ll, a_hat, a_sd, log_wq, log_ws, delta=None):
     """Per cell, from (cells, n_s, n_q) arrays: log L = log Σ_j w_j Σ_k v_k L_jk, its value per node of s, and (Â, σ_Â)
-    at the node of largest w_j v_k L_jk (module docstring). A cell whose nodes are all −∞ gets log L = −∞."""
+    at the node of largest w_j v_k L_jk (module docstring). A cell whose nodes are all −∞ gets log L = −∞. With
+    ``delta`` (cells, n_s, n_q, M), each blend node's offsets, also the cell's offset per blend node,
+    log Σ_jk w_j v_k L_jk e^{δ_jkm} − log L, (cells, M)."""
     n = ll.shape[0]
     per_s = jax.nn.logsumexp(ll + log_wq[None, None, :], axis=2)                               # (n, n_s)
     log_like = jax.nn.logsumexp(per_s + log_ws[None, :], axis=1)
-    best = jnp.argmax((ll + log_wq[None, None, :] + log_ws[None, :, None]).reshape(n, -1), axis=1)
+    weighted = ll + log_wq[None, None, :] + log_ws[None, :, None]
+    best = jnp.argmax(weighted.reshape(n, -1), axis=1)
 
     def at_best(v):
         return jnp.take_along_axis(v.reshape(n, -1), best[:, None], axis=1)[:, 0]
-    return log_like, per_s, at_best(a_hat), at_best(a_sd)
+    if delta is None:
+        return log_like, per_s, at_best(a_hat), at_best(a_sd)
+    per_node = jax.nn.logsumexp(weighted[..., None] + delta, axis=(1, 2))                     # (n, M)
+    return log_like, per_s, at_best(a_hat), at_best(a_sd), per_node - log_like[:, None]
 
 
-def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL):
+def _compiled(noise, outliers: bool, newton_steps: int, refits: int, chunk: int, model=MODEL, blend: bool = False):
     """Two compiled functions, cached together: ``rows`` gives (log L, Â, σ_Â) at each row of a flat θ; ``cells`` takes
     θ shaped (cells, n_s, n_q, P) and sums over the nodes on the device (module docstring), returning per cell
-    (log L, log L per s node, Â, σ_Â at the best node), so that only these come back to the host."""
-    key = (id(noise), outliers, newton_steps, refits, chunk, model.name)
+    (log L, log L per s node, Â, σ_Â at the best node), so that only these come back to the host. With ``blend``,
+    each also returns the blend nodes' offsets (per row; per cell)."""
+    key = (id(noise), outliers, newton_steps, refits, chunk, model.name, blend)
     if key not in _COMPILED:
         if len(_COMPILED) > 16:
             _COMPILED.clear()
 
         def rows(a, theta, mu_u, s_u):
-            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits, model),
-                               theta, batch_size=chunk)
+            return jax.lax.map(lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton_steps, refits, model,
+                                                blend), theta, batch_size=chunk)
 
         def cells(a, theta, log_wq, log_ws, mu_u, s_u):
             n, ns, nq, p = theta.shape
-            ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in rows(a, theta.reshape(-1, p), mu_u, s_u))
-            return node_sums(ll, a_hat, a_sd, log_wq, log_ws)
+            out = rows(a, theta.reshape(-1, p), mu_u, s_u)
+            ll, a_hat, a_sd = (v.reshape(n, ns, nq) for v in out[:3])
+            delta = out[3].reshape(n, ns, nq, -1) if blend else None
+            return node_sums(ll, a_hat, a_sd, log_wq, log_ws, delta)
 
         _COMPILED[key] = (noise, jax.jit(rows), jax.jit(cells))
     return _COMPILED[key][1:]
@@ -172,6 +198,7 @@ class CellEvaluator:
         n, m, p = shape_of(star)
         self.arrays = pack(star, round_up(n, quantum), round_up(m, quantum), max(p, 1))
         self.outliers = star.has_outliers
+        self.blend = star.blend is not None
         lq, self.log_wq = gauss_legendre(priors.n_q, *np.log10(priors.q_range))
         self.q = 10 ** lq
         self.s, self.log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)
@@ -179,24 +206,24 @@ class CellEvaluator:
 
     def _functions(self):
         return _compiled(self.star.noise, self.outliers, self.priors.newton_steps, self.priors.refits, self.chunk,
-                         self.model)
+                         self.model, self.blend)
 
     def point_function(self):
         """log L at one row of θ = (ν_c, Γ, s, c) as a traceable JAX function: the same as ``likelihoods`` row by
         row, for samplers that trace and vectorize the likelihood themselves (nested sampling, the gold sample)."""
         a, mu_u, s_u = self.arrays, self.priors.mu_u, self.priors.s_u
-        noise, outliers, newton, refits, model = (self.star.noise, self.outliers, self.priors.newton_steps,
-                                                  self.priors.refits, self.model)
-        return lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton, refits, model)[0]
+        noise, outliers, newton, refits, model, blend = (self.star.noise, self.outliers, self.priors.newton_steps,
+                                                         self.priors.refits, self.model, self.blend)
+        return lambda th: _cell(a, th, mu_u, s_u, noise, outliers, newton, refits, model, blend)[0]
 
     def likelihoods(self, theta: np.ndarray):
         """(log L, Â, σ_Â) at each row of θ = (ν_c, Γ, s, c[, σ_L, ν_L, Q_L]), (M, 4 or 7); the batch padded to the
-        ladder."""
+        ladder. With the star's blend mixture, a fourth: each blend node's log L less the mixture's, (M, nodes)."""
         m = theta.shape[0]
-        ll, a_hat, a_sd = self._functions()[0](self.arrays, jnp.asarray(_pad(theta, BATCH_LADDER)), self.priors.mu_u,
-                                               self.priors.s_u)
+        out = self._functions()[0](self.arrays, jnp.asarray(_pad(theta, BATCH_LADDER)), self.priors.mu_u,
+                                   self.priors.s_u)
         self.n_evaluations += m
-        return np.asarray(ll)[:m], np.asarray(a_hat)[:m], np.asarray(a_sd)[:m]
+        return tuple(np.asarray(v)[:m] for v in out)
 
     def _cells(self, theta: np.ndarray):
         """θ (cells, n_s, n_q, P) -> per cell (log L, log L per s node, Â, σ_Â), the node sums on the device; the cells
@@ -222,8 +249,11 @@ class CellEvaluator:
             if self.lsp is None:
                 raise ValueError("an LSP-enabled evaluator needs a fixed lsp for cells (or use at_lsp)")
             theta = np.concatenate([theta, np.broadcast_to(self.lsp, (n, ns, nq, 3))], axis=-1)
-        log_like, per_s, a_hat, a_sd = self._cells(theta)
-        return {"log_like": log_like, "log_like_s": per_s, "A_hat": a_hat, "A_sd": a_sd}
+        out = self._cells(theta)
+        res = {"log_like": out[0], "log_like_s": out[1], "A_hat": out[2], "A_sd": out[3]}
+        if self.blend:
+            res["blend_delta"] = out[4]
+        return res
 
     def at_lsp(self, x: float, u: float, lsp) -> np.ndarray:
         """log L of the cell at (x, u) for each LSP of ``lsp`` ((J, 3): σ_L, ν_L, Q_L), the template's nuisances

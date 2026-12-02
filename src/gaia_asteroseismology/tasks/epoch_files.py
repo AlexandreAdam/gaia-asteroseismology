@@ -1,7 +1,8 @@
 """DR4's raw epoch batches into the per-star stage's clean files (T1.14a; audit D2).
 
 * ``epochs-to-clean --batches B --sources S --scan-law L``: index i of a stage of N (N = the number of batches) takes
-  ``B/batch_<i>.zip`` (``observations.gaia_archive.fetch_raw_epochs``) and writes ``clean_<i>.h5``
+  ``B/batch_<i>.zip`` (``observations.gaia_archive.fetch_raw_epochs``), or ``B/batch_<i>.npz`` (the Gaia mirror's,
+  ``tasks.dr4_mirror``), and writes ``clean_<i>.h5``
   (``observations.gaia_epochs.clean_file_from_batch``): the batch's stars that are in S (gaia_source's columns as an
   ``.npz``, e.g. the star list), all three bands, ψ joined from L (``ScanLaw.write``'s ``.npz``), cleaned; and
   ``summary_<i>.json``, its counts, written last; a batch with no listed star that has epochs gives the summary
@@ -86,8 +87,11 @@ def _clean_batch(ctx, k: int, batches: str, sources: str, scan_law: str, release
     if summary_path.exists():                                  # written last: the clean file (if any) is complete
         return json.loads(summary_path.read_text())
     batch = _path(ctx, batches) / f"batch_{k:04d}.zip"
+    if not batch.exists():                                     # the mirror's batches (``tasks.dr4_mirror``)
+        batch = batch.with_suffix(".npz")
     if not batch.exists():
-        raise FileNotFoundError(f"{batch}: no raw batch {k} (the stage's count and --per-task must match the batches')")
+        raise FileNotFoundError(f"{batch.with_suffix('.zip')} (or .npz): no raw batch {k} (the stage's count and "
+                                f"--per-task must match the batches')")
     if not loaded:
         with np.load(_path(ctx, sources), allow_pickle=False) as f:
             loaded["sources"] = {name: f[name] for name in f.files}

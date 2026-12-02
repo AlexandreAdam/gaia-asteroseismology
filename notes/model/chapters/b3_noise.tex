@@ -173,21 +173,23 @@ $2\psi$, linear in its coefficients:
 \label{eq:blendcols}
 \end{equation}
 The scanning law turns this signal into false peaks at $f_{\rm prec}\pm n$/yr and $2f_{\rm prec}\pm n$/yr, inside
-our $\numax$ range, even when the companion carries only 2\% of the flux. Every star carries the columns; the
-prior scale is
+our $\numax$ range, even when the companion carries only 2\% of the flux. Every star carries the columns. Their prior is
+one scale,
 \begin{equation}
 \tau_n=\max\big(\tau_0,\ \kappa\,A_{{\rm IPD},n}\big),\qquad \tau_0=0.03,\ \kappa=0.3,
 \end{equation}
 with $A_{\rm IPD}$ the star's \code{ipd\_gof\_harmonic\_amplitude}: broad by default, wider when Gaia's image
-fit sees structure. $\tau_0$ and $\kappa$ are population hyperparameters; the values here are starting points.
+fit sees structure; or, in T1's stage with \code{-{}-blend-prior physical}, the star's own, a scale mixture from the
+physical prior below (Eq.~\eqref{eq:blendmix}).
 
 \begin{physics}
 What the image diagnostics measure. For each source, Gaia publishes how the goodness of fit of its image
 model varies with the scan direction (\code{ipd\_gof\_harmonic\_amplitude} and its phase, the position angle of
 a pair modulo $180^\circ$), the fraction of windows with a second peak (\code{ipd\_frac\_multi\_peak}), and the
 astrometric RUWE. A large harmonic amplitude is the image-level signature of exactly the mechanism of
-Eq.~\eqref{eq:blendcols}. How faint a companion they catch is not known, which is why they widen the prior
-rather than switch the columns on.
+Eq.~\eqref{eq:blendcols}. How faint a companion they catch is not known, which is why they widened the single
+scale rather than switch the columns on; with the physical prior, T1's stage stores $A_{\rm IPD}$ with each star and
+leaves it out of the prior.
 \end{physics}
 
 \begin{physics}
@@ -195,9 +197,9 @@ Why the prior scale matters. Each column costs $\tfrac12\log(\tau^2/v_{\rm post}
 signal only up to a few $\tau$. For the simulator's window model the harmonic amplitudes come out at about
 $0.1q$ for a flux ratio $q$: $\sim5\times10^{-3}$ for $q=0.05$, $\sim3\times10^{-2}$ for $q=0.3$, right at
 $\tau_0$. The prior scale is a physical statement about how strong a blend can be; a single value cannot be
-right for all companions, hence a scale that grows with the diagnostics. The price of the columns falls on
-clean stars: they have power at the scanning-law frequencies, absorb part of any real signal there and charge
-an Occam factor everywhere.
+right for all companions. The price of a broad scale falls on clean stars: the columns have power at the
+scanning-law frequencies, absorb part of any real signal there and charge an Occam factor everywhere; the star's
+own mixture puts most of its weight on ``no blend''.
 \end{physics}
 
 \paragraph{A physical prior for the blend.} How bright a companion can be is not the same for every star.
@@ -214,15 +216,33 @@ rare, rarer the more luminous the giant, and only near-twins reach 10\,\%. \emph
 $G-2.5\log_{10}q$ at the density of a provisional star-count model in galactic latitude, within the separations that
 modulate the flux ($0.25$--$1.2''$, where the window's harmonics are non-zero; closer companions only dilute). Across T1 a
 blend with harmonics above $10^{-3}$ occurs in 0.1--1.4\,\% of stars and above $10^{-2}$ in 0.02--0.15\,\%, depending
-on $L$, $G$ and crowding. The v2 training stream draws each star's blend from it. Over the prior the columns'
-coefficients are a scale mixture, $\tau^2=q^2\langle a_k^2\rangle/2$ given $(q,\rho)$ (\code{BlendPrior.scale\_mixture}: no
-blend, and one node per decade of $\tau$ from $10^{-4}$, at its rms); the likelihood still uses $\tau_n$ above.
+on $L$, $G$ and crowding. The v2 training stream draws each star's blend from it.
+
+\paragraph{The prior in the likelihood.} Given $(q,\rho)$ and a uniform position angle, the columns' coefficients have
+variance $\tau^2=q^2\langle a_k^2(\rho)\rangle/2$, $a_k$ the window's harmonic amplitudes per unit flux. Over the prior
+they are a scale mixture,
+\begin{equation}
+p(A,B)=\sum_{m=0}^{3}w_m\,\N\big(0,\tau_m^2 I\big),
+\label{eq:blendmix}
+\end{equation}
+node 0 ``no blend'' ($\tau_0=0$, every draw with $\tau<10^{-4}$), then one node per decade of $\tau$ from $10^{-4}$, at its
+rms, each weighted by its probability (\code{BlendPrior.scale\_mixture}, $2\times10^5$ draws, so that a node of weight
+$10^{-4}$ is known to 7\,\%; bins rather than quantiles, so that the strong tail, where false peaks come from, keeps a
+node). With \code{-{}-blend-prior physical} the stage builds it per star (\code{star\_stage.blend\_mixture}) from the thermometer's $L$ and $T_{\rm eff}$,
+$G$ and the galactic latitude, the giant's mass drawn from a log-normal about $1.2\,M_\odot$ (0.15\,dex), T1's median
+star standing in for a missing value. The likelihood integrates the mixture exactly (Chapter~\ref{ch:b4_likelihood},
+Eq.~\eqref{eq:nodemarg}). The prior's parameters are provisional, the star counts above all
+(\code{design/dr4\_assumptions.md}); each node's likelihood is stored, so that another prior is a reweighting
+(Chapter~\ref{ch:b13_star_stage}).
 
 \begin{codebox}
 \code{star\_inference/\allowbreak{}object\_nuisance.py}: \code{Columns} (the matrix, prior variances, names; added with
 \code{+}), \code{band\_offsets}, \code{fov\_offsets}, \code{scan\_harmonics}, \code{blend\_prior\_scale} and
 \code{standard\_nuisance}, the 42 columns; \code{drift\_basis} is the optional per-star diagnostic.
-\code{evidence\_pipeline.star\_data} builds them when the field of view and scan angle are known.
+\code{evidence\_pipeline.star\_data} builds them when the field of view and scan angle are known, and with
+\code{blend=(w, tau)} puts the mixture on the harmonics (\code{StarData.blend}). \code{simulation/\allowbreak{}blend\_prior}
+(\code{BlendPrior}: \code{draw}, \code{tau\_draws}, \code{scale\_mixture}). \code{tests/\allowbreak{}test\_blend\_prior.py},
+\code{tests/\allowbreak{}test\_blend\_mixture.py}.
 \code{tests/\allowbreak{}test\_object\_nuisance.py}: the simulator's blend signal lies exactly in the column space, the columns
 absorb it in the marginal likelihood, unused columns cost an Occam factor that grows with their prior, a slow
 drift is captured by the basis.

@@ -39,7 +39,9 @@ matter (their harmonics, ~0.1 q, are below 10⁻⁴). A star may have both kinds
 prior this is a scale mixture: no blend with weight 1 − P, and ``n_nodes`` nodes τ_m at quantiles of q given a blend,
 the second moment of τ in bins of log₁₀ τ (edges ``TAU_EDGES``), each weighted by its probability; τ below the first
 edge counts as no blend (``scale_mixture``). Bins, not quantiles: the tail (near-twin companions, crowded fields) is
-where the false peaks come from, and it keeps a node of its own.
+where the false peaks come from, and it keeps a node of its own. The draws are vectorized, ``MIXTURE_DRAWS`` of them
+(a node of weight 10⁻⁴ to ±7 %), the brightest of k neighbours drawn at once as the neighbours' quantile at U^{1/k}; the
+likelihood does not know the giant's mass, so it is drawn from ``MASS_PRIOR``, log-normal (provisional, register row F5).
 
 Symbols
 -------
@@ -58,6 +60,7 @@ code                   math        meaning
 ``slope``              s           d log₁₀ N(<G) / dG of the star counts
 ``q_min``              q_min       flux ratios below this are no blend
 ``tau``                τ_m         the blend columns' prior scale at node m
+``MASS_PRIOR``         —           the giant's mass where it is not known: median [M☉] and scatter [dex]
 =====================  ==========  ===============================================================================
 
 Reference: the model and the code (notes/model), Chapter B3, "Blends"; PLAN T1.19 (f). Andrae et al. 2018, A&A 616, A8
@@ -78,6 +81,9 @@ BC_COOL = (1.749e00, 1.977e-03, 3.737e-07, -8.966e-11, -4.183e-14)       # Andra
 GALACTIC_POLE_RADEC = (192.85948, 27.12825)                               # ICRS [deg]
 N_HARMONICS = 3
 TAU_EDGES = (1e-4, 1e-3, 1e-2)                                            # bins of the likelihood's mixture
+N_NODES = len(TAU_EDGES) + 1                                              # no blend, then one node a bin
+MIXTURE_DRAWS = 200_000                                                   # resolves a node of weight 10⁻⁴ to ±7 %
+MASS_PRIOR = (1.2, 0.15)                                                  # the giant's mass: median [M☉], dex (provisional)
 
 
 def bc_g(teff) -> np.ndarray:
@@ -219,17 +225,36 @@ class BlendPrior:
         return best
 
     # ---------------------------------------------------------------- the likelihood's mixture
-    def tau_draws(self, log_l, teff, mass, g_mag, b, n_draws: int = 4000, seed: int = 0) -> np.ndarray:
-        """τ of ``n_draws`` draws of the star's prior (0 for no blend), from a fixed random stream."""
+    def tau_draws(self, log_l, teff, mass, g_mag, b, n_draws: int = MIXTURE_DRAWS, seed: int = 0) -> np.ndarray:
+        """τ of ``n_draws`` draws of the star's prior (0 for no blend), from a fixed random stream, vectorized: the
+        bound companion (if any, and bright enough) and the brightest of the Poisson number of neighbours, whose flux
+        ratio is the neighbours' quantile at U^{1/k}; the brighter of the two. ``mass`` None: the giant's mass drawn
+        from ``MASS_PRIOR`` (log-normal), since the stage does not know it."""
         rng = np.random.default_rng(seed)
-        tau = np.zeros(n_draws)
-        for i in range(n_draws):
-            d = self.draw(log_l, teff, mass, g_mag, b, rng)
-            if d is not None:
-                tau[i] = d[0] * np.sqrt(np.interp(d[1], *_POWER_TABLE) / 2.0)
-        return tau
+        n = int(n_draws)
+        m = (10 ** rng.normal(np.log10(MASS_PRIOR[0]), MASS_PRIOR[1], n)) if mass is None else np.full(n, float(mass))
+        q = np.zeros(n)
+        rho = np.zeros(n)
+        bound = rng.random(n) < float(self.bound_probability(log_l, teff, g_mag))
+        if bound.any():
+            qb = self.bound_flux_ratio(float(log_l), float(teff), m[bound], rng, int(bound.sum()))
+            rb = self.bound_separation(log_l, teff, g_mag, rng, int(bound.sum()))
+            keep = qb >= self.q_min
+            idx = np.flatnonzero(bound)[keep]
+            q[idx], rho[idx] = qb[keep], rb[keep]
+        k = rng.poisson(float(self.chance_rate(g_mag, b)), n)
+        some = k > 0
+        if some.any():
+            alpha = 2.5 * self.slope
+            u = rng.uniform(0.0, 1.0, int(some.sum())) ** (1.0 / k[some])          # the brightest of k neighbours
+            qc = self.q_min * (1.0 - u * (1.0 - self.q_min**alpha)) ** (-1.0 / alpha)
+            rc = self.chance_separation(rng, int(some.sum()))
+            idx = np.flatnonzero(some)
+            brighter = qc > q[idx]
+            q[idx[brighter]], rho[idx[brighter]] = qc[brighter], rc[brighter]
+        return np.where(q > 0, q * np.sqrt(np.interp(rho, *_POWER_TABLE) / 2.0), 0.0)
 
-    def scale_mixture(self, log_l, teff, mass, g_mag, b, edges=None, n_draws: int = 4000,
+    def scale_mixture(self, log_l, teff, mass, g_mag, b, edges=None, n_draws: int = MIXTURE_DRAWS,
                       seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
         """(weights, τ): the blend columns' prior as a scale mixture (module docstring); node 0 is no blend (τ = 0),
         then one node a bin of log₁₀ τ holding draws, at its rms τ."""

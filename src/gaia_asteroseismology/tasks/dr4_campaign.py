@@ -23,7 +23,10 @@ study 82).
   WP12): ``epoch_strata``' edges (sparse < 55, typical 55–94, rich ≥ 95) by ``strata``' (study 55's five), ordered
   epoch-major as study 70 v2's; ``cell_counts`` stars drawn in each (125 sparse and typical, 150 rich: the rich
   oversampled), all of a cell that has fewer. ``epoch_strata`` empty: the S/N strata alone. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
-  (source_id, S/N, ŝ, stratum) and ``summary.json`` (eligible and drawn per stratum). One job; it reads the K files once.
+  (source_id, S/N, ŝ, stratum), ``candidates.npz`` (every star whose ŝ was measured, the ``max_scale`` rejects included:
+  source_id, G, BP − RP, G epochs, ŝ, S/N, its cell, −1 for a reject or outside the strata, ``over_scale``, ``drawn``;
+  the pilot's cells against what DR4 offers) and ``summary.json`` (eligible and drawn per stratum). One job; it reads
+  the K files once.
 
 Symbols
 -------
@@ -128,7 +131,8 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
         raise ValueError(f"cell_counts has {len(counts_per_cell)} values for {n_cells} cells (epoch-major)")
     fitted = InstrumentFit.from_npz(_path(ctx, instrument))
     directory = _path(ctx, clean)
-    rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": []}
+    rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": [], "G": [], "bp_rp": [],
+           "over_scale": []}
     counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0}
     paths = {}
     for k in range(batches):
@@ -154,13 +158,15 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                 continue
             g = g.to("relative_flux")
             s, snr = excess_scale(g.value, g.error, jit)
-            if s > max_scale:
-                counts["over_scale"] += 1
-                continue
+            over = s > max_scale
+            counts["over_scale"] += int(over)
             for name, v in (("file", k), ("star", j), ("source_id", src.source_id), ("snr", snr), ("scale", s),
-                            ("n_g", len(g))):
+                            ("n_g", len(g)), ("G", src.G), ("bp_rp", src.bp_rp), ("over_scale", over)):
                 rec[name].append(v)
     rec = {k: np.asarray(v) for k, v in rec.items()}
+    candidates = dict(rec)                                  # every star the scale was measured for (``candidates.npz``)
+    keep = ~rec["over_scale"].astype(bool) if rec["source_id"].size else np.zeros(0, bool)
+    rec = {k: v[keep] for k, v in rec.items()}
     stratum = pilot_cells(rec["snr"], rec["n_g"], edges, e_edges)
     ok = stratum >= 0
     rng = np.random.default_rng(seed)
@@ -184,6 +190,15 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
                                          "scale": rec["scale"][by_file], "n_g": rec["n_g"][by_file],
                                          "cell": stratum[by_file]})
+    cand_cell = np.full(candidates["source_id"].size, -1)
+    cand_cell[np.flatnonzero(keep)] = stratum
+    drawn = np.zeros(candidates["source_id"].size, bool)
+    drawn[np.flatnonzero(keep)[chosen]] = True
+    _save(ctx.output_dir / "candidates.npz", {"source_id": candidates["source_id"], "G": candidates["G"],
+                                              "bp_rp": candidates["bp_rp"], "n_g": candidates["n_g"],
+                                              "scale": candidates["scale"], "snr": candidates["snr"],
+                                              "cell": cand_cell, "over_scale": candidates["over_scale"].astype(bool),
+                                              "drawn": drawn})
     counts.update({"eligible_per_cell": np.bincount(stratum[ok], minlength=n_cells).tolist(),
                    "drawn_per_cell": np.bincount(stratum[chosen], minlength=n_cells).tolist(),
                    "pilot": int(chosen.size), "strata": strata, "epoch_strata": epoch_strata,

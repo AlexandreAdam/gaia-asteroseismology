@@ -18,8 +18,9 @@ one per raw batch: with $S$ tasks per file, task $i$ takes split $i \bmod S$ of 
 \begin{itemize}[leftmargin=*, itemsep=2pt]
 \item \textbf{One star.} Each star is fitted on its $G$ rows with its own instrument
   (\code{InstrumentFit.instrument\_for}): the jitter, the outlier rate and the drift of the instrument's fit at its
-  position, magnitude and colour (Chapter~\ref{ch:b3_noise}), the outlier component a Cauchy of width floor 0.1. A star
-  with fewer than 20 rows is \code{short}; a star the instrument or the method cannot serve is \code{failed}, alone,
+  position, magnitude and colour (Chapter~\ref{ch:b3_noise}), the outlier component a Cauchy of width floor 0.1, and
+  a blend prior on its scan-angle harmonics: the single scale $\tau_n$ (\code{-{}-blend-prior fixed}, the default), or
+  its own, the scale mixture of Eq.~\eqref{eq:blendmix} (\code{physical}). A star with fewer than 20 rows is \code{short}; a star the instrument or the method cannot serve is \code{failed}, alone,
   and the task goes on.
 \item \textbf{Guards.} On real Gaia epochs (a file recording its \code{gaia\_release}) the stage refuses to run without
   a fitted instrument; NPE-IS refuses a star without scan angles, and real epochs without the thermometer's $L$ and
@@ -145,12 +146,21 @@ One HDF5 file per shard, and one merged file:
 \item \textbf{A row per star:} status, $\log Z$, $\log K$, the grid's cells, rounds and time, the LSP check's error and
   effective sample size, the jitter and outlier rate applied, the quantiles of $\nu_{\max}$ and $\Delta\nu$, columns
   reserved for the posterior predictive checks; NPE-IS's $\hat k$, the weights' effective sample size and the head's
-  time; the light curve's file and row, and the rung.
+  time; the light curve's file and row, and the rung; the star's blend mixture (\code{blend\_w}$m$, \code{blend\_tau}$m$)
+  and Gaia's image diagnostic $A_{\rm IPD}$ where the source has it.
 \item \textbf{The grid's cells:} bounds in $x$ and $u$ and log masses, float32 and compressed, a column cell's profile
   in a table of its own (\code{cells\_format} 2, about ten times smaller than format 1, which a shard begun in it keeps).
 \item \textbf{The LSP's posterior points}, for the population's LSP science by reweighting.
 \item \textbf{NPE-IS's draws:} $z$, $\log L$, $\log q$, $\log\pi$, float32 and compressed, 40 bytes a draw (about
   160\,kB a star at $K=4096$).
+\item \textbf{Each blend node's offset} with every cell and draw, $\delta_m=\log L_m-\log L$ at the amplitude's estimate
+  (\code{blend\_delta}, four float32), NaN for a node the star's mixture lacks. Under other blend weights $w'_m$ on the
+  same nodes a cell's mass or a draw's likelihood becomes
+  \begin{equation}
+  \log L'=\log L+\log\sum_m w'_m e^{\delta_m}
+  \end{equation}
+  (\code{star\_stage.blend\_reweighted}; exact at the amplitude's estimate, the Laplace step's width shared by the nodes;
+  a cell's offset is summed over the nodes of $Q$ and $s$ like its likelihood).
 \end{itemize}
 The tables are ragged, a start and a count per star. Stars are appended one by one, the source identifier last, so a
 star is done only once its row is complete; an interrupted append's partial row is dropped, and a shard begun before a

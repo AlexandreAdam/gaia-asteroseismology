@@ -54,6 +54,25 @@ def test_the_batched_likelihood_is_the_pipelines(stars):
 
 
 @pytest.mark.slow
+def test_a_batch_mixing_blend_mixtures_is_each_star_s(stars):
+    """Audit F6: one star with its blend mixture, the others without, in one batch; each equals its own likelihood."""
+    from gaia_asteroseismology.star_inference.star_likelihood import BlendMixture
+    s0 = stars[0][0]
+    mask = np.zeros(s0.X.shape[1], bool)
+    mask[-12:] = True                                                     # twelve of its harmonic columns
+    mixed = [dataclasses.replace(s0, blend=BlendMixture(mask, np.log([0.9, 0.08, 0.02]),
+                                                        np.array([0.0, 5e-4, 3e-3]) ** 2))] + [s for s, _, _ in stars[1:]]
+    theta = np.array([[t] for _, t, _ in stars])
+    ll = exact.log_likelihood(mixed, theta, chunk=1)
+    for k, s in enumerate(mixed):
+        th = dict(zip(PARAMS, theta[k, 0], strict=True))
+        one = dataclasses.replace(s, ratio=(1.0, th["ratio_bp"], th["ratio_rp"]))
+        ref = float(one.loglike(NestedTemplate(), (th["frequency"], th["linewidth"], th["shape"], th["dnu_factor"]),
+                                th["amplitude"]))
+        assert ll[k, 0] == pytest.approx(ref, abs=1e-6)
+
+
+@pytest.mark.slow
 def test_the_truth_is_likelier_than_a_far_draw(stars):
     s, t, _ = max(stars, key=lambda x: x[1][0] / np.median(x[0].sigma))                 # the loudest star
     far = t.copy()

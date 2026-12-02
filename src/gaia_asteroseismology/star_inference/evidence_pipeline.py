@@ -59,7 +59,7 @@ from .instrument_model import InstrumentModel
 from .likelihood_grid import LikelihoodGrid
 from .noise_models import StarNoise
 from .object_nuisance import band_offsets, fov_offsets, standard_nuisance
-from .star_likelihood import StarData
+from .star_likelihood import BlendMixture, StarData
 
 
 @dataclass
@@ -90,22 +90,31 @@ def centred_rows(lc: LightCurve) -> tuple[np.ndarray, ...]:
 
 
 def star_data(lc: LightCurve, source: Source | None = None, instrument: InstrumentModel | None = None,
-              noise: StarNoise | None = None, bands: tuple | None = None) -> StarData:
+              noise: StarNoise | None = None, bands: tuple | None = None, blend=None) -> StarData:
     """The likelihood's per-star constants (module docstring): rows, nuisance columns, noise models; with ``bands``,
-    only the rows of those bands (``("G",)``: the single-band likelihood, T1's first run)."""
+    only the rows of those bands (``("G",)``: the single-band likelihood, T1's first run). ``blend``: the star's blend
+    prior as a scale mixture, (weights, τ) per node (``simulation.blend_prior.BlendPrior.scale_mixture``), on its
+    scan-angle harmonics (``StarData.blend``) instead of their single scale; ignored without ψ (no such columns)."""
     if bands is not None:
         lc = lc.in_bands(bands)
     t, band, y, sigma, fov, psi = centred_rows(lc)
+    mixture = None
     if fov is not None and psi is not None:
         ipd = None if source is None else source.extra.get("ipd_gof_harmonic_amplitude")
         cols = standard_nuisance(t, band, np.asarray(fov), np.asarray(psi), ipd_amplitude=ipd)
+        if blend is not None:
+            mask = np.array([n.startswith(("cos", "sin")) and "psi" in n for n in cols.names], bool)
+            if mask.any():
+                w, tau = (np.asarray(v, float) for v in blend)
+                with np.errstate(divide="ignore"):
+                    mixture = BlendMixture(mask, np.log(w), tau**2)
     elif fov is not None:
         cols = band_offsets(band) + fov_offsets(band, np.asarray(fov))
     else:
         cols = band_offsets(band)
     return StarData(t, band, y, sigma, cols.X, cols.prior_var,
                     noise=StarNoise() if noise is None else noise,
-                    instrument=InstrumentModel() if instrument is None else instrument)
+                    instrument=InstrumentModel() if instrument is None else instrument, blend=mixture)
 
 
 @dataclass

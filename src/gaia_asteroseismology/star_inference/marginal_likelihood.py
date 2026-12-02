@@ -21,6 +21,10 @@ posterior of the coefficients is β | y ~ N(M⁻¹b, M⁻¹), and (C + XΛXᵀ)�
 returned too: with D the noise part of C, the posterior mean of the noise is D (C + XΛXᵀ)⁻¹y, which
 the outlier model of ``noise_models`` uses.
 
+A prior that is a scale mixture on some columns (the blends', ``star_likelihood``) needs Λ at a few values Λ_m:
+``marginal_nodes`` evaluates them all from the same p + 1 solves, in the form log det(I + S G S) with S = Λ_m^{1/2} and
+G = XᵀC⁻¹X, exact where a variance is 0.
+
 A ``Solver`` is anything that applies C⁻¹ and knows log det C; ``GPSolver`` wraps a tinygp Gaussian
 process with a quasiseparable kernel (C = LLᵀ in O(n); rows sorted in time), ``DiagonalSolver``
 white noise alone, ``multiband.MultibandSolver`` the rank-1 multiband covariance. Everything is JAX
@@ -151,6 +155,41 @@ def marginal_loglike(solver: Solver, y, X=None, prior_var=None, diagonal: bool =
     if diagonal:
         diag_ci = diag_ci - jnp.einsum("ij,jk,ik->i", cix, M_inv, cix)
     return Marginal(ll, beta, M_inv, ciy - cix @ beta, diag_ci)
+
+
+def marginal_nodes(solver: Solver, y, X, node_var, diagonal: bool = False) -> Marginal:
+    """``marginal_loglike`` at each of M diagonal priors Λ_m (``node_var``, (M, p)) on the same columns, sharing the
+    p + 1 solves: the blend columns' scale mixture (``star_likelihood``; model book B4). With S = Λ_m^{1/2},
+
+        log det Λ_m + log det M_m = log det(I + S XᵀC⁻¹X S),   bᵀM_m⁻¹b = (Sb)ᵀ(I + S XᵀC⁻¹X S)⁻¹(Sb),
+
+    which holds where a variance is 0 (that column then drops out exactly), so a node "no blend" needs no special
+    case. Each node costs one p × p Cholesky. Returns a ``Marginal`` whose fields carry a leading axis of M."""
+    y = jnp.asarray(y, float)
+    X = jnp.asarray(X, float).reshape(solver.n, -1)
+    lam = jnp.asarray(node_var, float)
+    diag_ci = jnp.diag(solver.apply_inverse(jnp.eye(solver.n))) if diagonal else None
+    cy = solver.apply_inverse(jnp.concatenate([y[:, None], X], axis=1))
+    ciy, cix = cy[:, 0], cy[:, 1:]
+    b = X.T @ ciy
+    G = X.T @ cix
+    eye = jnp.eye(X.shape[1])
+    base = y @ ciy + solver.log_det + _n_effective(solver) * LOG_2PI
+
+    def one(lam_m):
+        sq = jnp.sqrt(lam_m)
+        A = eye + sq[:, None] * G * sq[None, :]
+        L = jnp.linalg.cholesky(A)
+        alpha = jax.scipy.linalg.solve_triangular(L, sq * b, lower=True)
+        ll = -0.5 * (base - alpha @ alpha + 2.0 * jnp.sum(jnp.log(jnp.diag(L))))
+        A_inv = jax.scipy.linalg.cho_solve((L, True), eye)
+        cov = sq[:, None] * A_inv * sq[None, :]                         # M_m⁻¹, the coefficients' posterior
+        beta = cov @ b
+        d = None if diag_ci is None else diag_ci - jnp.einsum("ij,jk,ik->i", cix, cov, cix)
+        return ll, beta, cov, ciy - cix @ beta, d
+
+    ll, beta, cov, iy, d = jax.vmap(one)(lam)
+    return Marginal(ll, beta, cov, iy, d)
 
 
 def _inverse_and_logdet(prior_var, p: int):

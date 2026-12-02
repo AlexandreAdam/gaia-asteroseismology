@@ -67,15 +67,21 @@ sys.path.insert(0, str(Path(__file__).parent))
 import study_support as support  # noqa: E402
 
 from gaia_asteroseismology.observations import gaia_archive as archive  # noqa: E402
-from gaia_asteroseismology.stars.star_list import A_G_MAX, M_DOMAIN, refine_mask, zero_points_dr3  # noqa: E402,F401
+from gaia_asteroseismology.stars.star_list import (  # noqa: E402,F401
+    M_QUERY,
+    QUERY_BP_RP_MIN,
+    QUERY_G_RANGE,
+    QUERY_PARALLAX_SNR_MIN,
+    refine_mask,
+    zero_points_dr3,
+)
 from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
 
 OUT = support.ROOT / "data" / "december_list"
 MAPS = Path(os.getenv("GAIA_SEISMO_DUST_MAPS", support.ROOT / "data" / "dust_maps"))   # SFD, for the refinement
-G_RANGE = (7.5, 13.5)
-BP_RP_MIN = 0.85
-PLX_SNR_MIN = 2.0
-M_QUERY = M_DOMAIN + A_G_MAX     # the refinement's constants live in stars.star_list (T1.14a)
+G_RANGE = QUERY_G_RANGE           # the query's constants live in stars.star_list (T1.14a; study 102 shares them)
+BP_RP_MIN = QUERY_BP_RP_MIN
+PLX_SNR_MIN = QUERY_PARALLAX_SNR_MIN
 
 COLUMNS = """g.source_id, g.ra, g.dec, g.l, g.b, g.parallax, g.parallax_error, g.pmra, g.pmdec, g.ruwe,
        g.phot_g_mean_mag, g.phot_bp_mean_mag, g.phot_rp_mean_mag, g.bp_rp, g.phot_g_n_obs,

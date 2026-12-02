@@ -13,7 +13,8 @@ exact likelihood and the prior, and per star the weights, ε and k̂.
 kernel at (ν_c, Γ, s, c) with total rms A (``signal_models.NestedTemplate``), plus the LSP's SHO term at (σ_L, ν_L, Q_L)
 when the head infers it (``NestedTemplateLSP``, T1.13), seen in G, BP and RP at the star's own band
 ratios (1, r_BP, r_RP); every object-level nuisance integrated out exactly (band and field-of-view offsets, blend
-harmonics: the star's columns X, Woodbury); the instrument as inputs (error scale, jitter, the outlier mixture, by
+harmonics: the star's columns X, Woodbury; the blend harmonics' prior a scale mixture where the star carries one,
+``StarData.blend``, audit F6); the instrument as inputs (error scale, jitter, the outlier mixture, by
 leave-one-out EM, the one approximation of the likelihood). Under the ``calibrated`` preset the rows of the bad epochs
 are removed and the drift subtracted before reading; the residual drift (rms 10⁻⁴) is not modelled, a small
 misspecification against noise of 10⁻³. Many stars are evaluated in one compiled call, padded to common shapes
@@ -53,7 +54,7 @@ from ..simulation.template_prior import ORDERS_EXPONENT, TemplatePrior
 from ..star_inference.batched_evidence import batch_shapes, pack, stack
 from ..star_inference.multiband import MultibandSolver
 from ..star_inference.signal_models import NestedTemplate, sho_term
-from ..star_inference.star_likelihood import fit_arrays
+from ..star_inference.star_likelihood import BlendMixture, fit_arrays
 from ..stars.band_ratios import DEFAULT_SCATTER
 from .parameters import LSP, RATIOS, ParameterSpace, ln_ratio_law
 from .stream import LSP_ABSENT, PARAMS
@@ -63,8 +64,9 @@ MODEL = NestedTemplate()
 _I = {n: i for i, n in enumerate(PARAMS)}
 
 
-def _loglike_one(a, theta, noise, outliers, lsp: bool = False):
-    """log p(y | θ, r) of one packed star at one draw θ (len(PARAMS),); with ``lsp``, the LSP's term in the kernel."""
+def _loglike_one(a, theta, noise, outliers, lsp: bool = False, blend: bool = False):
+    """log p(y | θ, r) of one packed star at one draw θ (len(PARAMS),); with ``lsp``, the LSP's term in the kernel;
+    with ``blend``, the stars' blend mixtures (``star_likelihood``, audit F6)."""
     kernel = MODEL.kernel((theta[_I["frequency"]], theta[_I["linewidth"]], theta[_I["shape"]],
                            theta[_I["dnu_factor"]]), theta[_I["amplitude"]])
     if lsp:
@@ -75,8 +77,9 @@ def _loglike_one(a, theta, noise, outliers, lsp: bool = False):
         return MultibandSolver(kernel, None, a.band, jnp.sqrt(var), ratio, transit=a.transit, times=a.times,
                                row_mask=a.row_mask, transit_mask=a.transit_mask)
 
+    mix = BlendMixture(a.blend_mask, a.blend_log_w, a.blend_var) if blend else None
     return fit_arrays(make, a.y, a.base, a.sigma, a.out_var, a.rate, a.X, a.prior_var, None, noise,
-                      outliers=outliers, mask=a.row_mask, out_dof=a.out_dof).log_likelihood
+                      outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, blend=mix).log_likelihood
 
 
 def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16, lsp: bool = False):
@@ -88,24 +91,25 @@ def log_likelihood(stars, theta, chunk: int = 64, quantum: int = 16, lsp: bool =
     n_pad, m_pad, p_pad = batch_shapes(stars, quantum)
     arrays = stack([pack(s, n_pad, m_pad, p_pad) for s in stars])
     outliers = any(s.has_outliers for s in stars)
-    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]), lsp)
+    blend = any(s.blend is not None for s in stars)
+    compiled = _compiled(stars[0].noise, outliers, min(chunk, theta.shape[1]), lsp, blend)
     return np.asarray(compiled(arrays, jnp.asarray(theta)))
 
 
 _COMPILED: dict = {}
 
 
-def _compiled(noise, outliers: bool, batch: int, lsp: bool = False):
+def _compiled(noise, outliers: bool, batch: int, lsp: bool = False, blend: bool = False):
     """The batched likelihood, compiled once per noise model, outlier switch and batch (then per input shape by JAX):
     a sampler calling ``log_likelihood`` thousands of times must not recompile it each time. The noise model holds
     arrays, so the cache is keyed by its identity, and keeps it alive so that the identity is not reused."""
-    key = (id(noise), outliers, batch, lsp)
+    key = (id(noise), outliers, batch, lsp, blend)
     if key not in _COMPILED:
         if len(_COMPILED) > 32:
             _COMPILED.clear()
 
         def one_star(a, th):
-            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers, lsp), th, batch_size=batch)
+            return jax.lax.map(lambda t: _loglike_one(a, t, noise, outliers, lsp, blend), th, batch_size=batch)
 
         _COMPILED[key] = (noise, jax.jit(jax.vmap(one_star)))
     return _COMPILED[key][1]

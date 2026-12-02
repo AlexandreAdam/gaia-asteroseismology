@@ -89,6 +89,24 @@ Gaussian process, or the reduction of Sec.~\ref{sec:bands}), then $p\times p$ li
 have the posterior $\beta\mid y\sim\N(M^{-1}b,\,M^{-1})$, which gives, for example, the fitted blend amplitude
 of a star.
 
+\subsection{A scale mixture on some columns}\label{sec:nodemix}
+The blend columns' prior is a scale mixture (Chapter~\ref{ch:b3_noise}, Eq.~\eqref{eq:blendmix}): $\Lambda_m$ equal to
+$\Lambda$ but for the blend columns, at $\tau_m^2$. The likelihood is then
+\begin{equation}
+p(y)=\sum_m w_m\,\N\big(y;0,\,C+X\Lambda_mX\T\big),
+\label{eq:nodemarg}
+\end{equation}
+and each node is Eq.~\eqref{eq:marginal} at $\Lambda_m$. The solves are shared: with $G=X\T C^{-1}X$, $b=X\T C^{-1}y$ and
+$S_m=\Lambda_m^{1/2}$,
+\begin{equation}
+\log\det\Lambda_m+\log\det M_m=\log\det\big(I+S_mGS_m\big),\qquad b\T M_m^{-1}b=(S_mb)\T\big(I+S_mGS_m\big)^{-1}(S_mb),
+\end{equation}
+one $p\times p$ Cholesky a node, and exact where a variance is 0 (``no blend'': those columns drop out). With
+outliers, each node is fitted as a star of its own, with its own EM (Sec.~\ref{sec:em}): Eq.~\eqref{eq:mixll} holds
+only at a node's own fixed point, and evaluated at another node's outlier probabilities it overshoots upward, by
+hundreds of nats where the parameters are far from the star's (lab notebook, Chapter~\ref{A-ch:a68_blend_mixture}).
+The cost is the EM's, once a node.
+
 \subsection{What the prior does: Occam's razor per column}
 For a single column with a very broad prior ($\Lambda=v\to\infty$), Eq.~\eqref{eq:marginal} becomes the
 likelihood at the best-fit coefficient (the profile) minus $\tfrac12\log v$ plus a term that does not
@@ -273,6 +291,8 @@ One call of the likelihood for a class $z$ at $(\theta,\sigma)$, as the code run
   \item build the class's kernel $k_\theta$ and the multiband solver with variance $v$ (or $u$);
   \item no outliers: one Woodbury evaluation, Eq.~\eqref{eq:marginal}; with outliers: the EM of
     Sec.~\ref{sec:em}, or one evaluation at a fixed $\gamma$;
+  \item with a blend mixture (T1's stage, \code{-{}-blend-prior physical}), the previous step for each node, in parallel, and their sum,
+    Eq.~\eqref{eq:nodemarg}; each node's value is kept;
   \end{enumerate}
 \item sum over the excess grid with its prior weights.
 \end{enumerate}

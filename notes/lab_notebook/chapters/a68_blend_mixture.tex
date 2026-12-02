@@ -1,0 +1,59 @@
+\chapter[Each star's blend prior in the likelihood]{Each star's blend prior in the likelihood (audit F6, study 101,
+2026-12-01, running)}\label{ch:a68_blend_mixture}
+
+\section{Purpose}\label{sec:a68_purpose}
+A companion inside Gaia's window enters it by a fraction that depends on the scan angle, and the likelihood absorbs it in
+twelve scan-angle harmonics per G-only star (the model and the code, Section~\ref{M-sec:blends}). Until now their prior
+had one scale for every star, $\tau=\max(0.03,\,0.3A_{\rm IPD})$: a companion carrying about 30\,\% of the light,
+whatever the star (study 10, Chapter~\ref{ch:a09_blends}). The audit (F6) found it unphysical: for a giant at
+$\log L=2.5$--$3.7$ a companion carrying even 1\,\% of the light is rare, and a broad scale charges every clean star an
+Occam factor and lets the columns absorb real power at the scanning law's frequencies. The physical prior already
+existed (\code{simulation.blend\_prior}, T1.19 (f)) and the v2 training stream draws each star's blend from it; what was
+missing was the likelihood's side: each star's prior, a scale mixture of a few scales, integrated exactly.
+
+\textbf{What we believed.} The mixture's nodes share every expensive solve, so the mixture would cost about one
+evaluation; and one outlier fit, at the widest node, would serve every node, since the nodes differ only in twelve
+columns. \textbf{What waited on it}: whether the stage runs the mixture on DR4, at what cost, and whether the first
+design (one outlier fit) is accurate enough.
+
+\section{What we did}\label{sec:a68_did}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The mixture.} Each star's prior on the blend coefficients is $\sum_m w_m\,\N(0,\tau_m^2 I)$, node 0 ``no
+  blend'', then one node per decade of $\tau$ from $10^{-4}$ (\code{BlendPrior.scale\_mixture}), now from $2\times10^5$
+  vectorized draws, the giant's mass from a log-normal prior; the stage builds it per star from the thermometer's $L$
+  and $T_{\rm eff}$, $G$ and the galactic latitude (\code{star\_stage.blend\_mixture}).
+\item \textbf{The likelihood}, $p(y)=\sum_m w_m\,p(y\mid\Lambda_m)$, each node in closed form from the same $p+1$ solves
+  (\code{marginal\_nodes}, M-Eq.~\eqref{M-eq:nodemarg}); with outliers, each node fitted with its own EM.
+\item \textbf{Study 101} (laptop, \code{studies/\allowbreak{}101\_blend\_mixture.py}): 300 simulated G-only T1 stars of
+  the v2 preset (their blends drawn from the same prior) and 120 with forced strong blends (every star, 2--30\,\% of
+  the light, at 0.3--1$''$). (A) one outlier fit shared by the nodes against one per
+  node, at each star's truth and three points off it in $\nu_c$; (B) the likelihood along $\nu_c$ ($\pm0.3$\,dex, 41
+  points, the other parameters at the truth) with the single scale and with the mixture: the posterior mean's pull,
+  the share of stars whose mode is more than 0.05\,dex off, and the log likelihood at the truth; (C) the cost per
+  evaluation.
+\end{itemize}
+
+\section{Results}\label{sec:a68_results}
+Study 101 is running on the laptop (2026-12-01). What is known so far comes from building it:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{One outlier fit does not serve every node.} The likelihood's swap of each row's Gaussian factor for its
+  mixture factor (M-Eq.~\eqref{M-eq:mixll}) holds only at the outlier EM's fixed point. Evaluated at the widest node's
+  outlier probabilities, the narrower nodes came out higher than their own fit by hundreds of nats on a star far from
+  its truth in $\nu_c$, where the EM had flagged a quarter of the rows: a false peak in the making. Each node now has its
+  own EM, as the exact mixture of per-node fits does; part A measures what a shared fit would have cost.
+\item \textbf{The cost.} With its own EM per node the mixture costs 1.9--3.5 times an evaluation of the stage's
+  evaluator on the laptop's CPU (three stars, 512 points each), not the one evaluation we believed.
+\end{itemize}
+The results of parts A--C, on \(300\) stars of the v2 preset and \(120\) forced strong blends, go here when the run ends.
+
+\section{Decisions (2026-12-01)}\label{sec:a68_decisions}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item Each node of the blend mixture is fitted with its own outlier EM (\code{star\_likelihood}).
+\item \code{star-stage -{}-blend-prior} takes \code{fixed} (the single scale, the likelihood the rehearsal and the gold
+  sample were run with) by default until Alexandre decides, the mixture costing 2--3.5 times and the DR4 campaign being
+  planned from \code{main}; \code{physical} is the mixture.
+\item The physical prior is to be tested on real data first (Alexandre, 2026-12-01: top priority): the DR4 pilot's stage
+  run with both priors on the same stars, compared star by star (evidence, $\nu_{\max}$, the posterior mass at the scanning
+  law's frequencies, the flag and capture rates) and on the law, with Gaia's image diagnostic $A_{\rm IPD}$ marking the
+  stars likeliest to be blended.
+\end{itemize}

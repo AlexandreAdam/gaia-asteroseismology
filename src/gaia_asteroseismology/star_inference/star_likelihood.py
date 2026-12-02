@@ -29,6 +29,17 @@ tenth in a step, ``STALL_RATIO``, after ``DAMP_AFTER`` iterations), each update 
 which breaks a cycle and keeps the fixed point, and leaves a converging iteration as it was; and if ``max_iter`` is
 still reached, the swap is evaluated at the last two states and the lower value returned (an overshoot is upward).
 
+**Blends** (audit F6). Where a star carries a blend mixture (``StarData.blend``, ``BlendMixture``: which columns of X
+are the blend's scan-angle harmonics, and nodes m of weight w_m at variance τ_m²), the columns' prior is a scale
+mixture and
+
+    p(y) = Σ_m w_m p(y | Λ_m),     Λ_m = Λ but τ_m² on the blend columns,
+
+each node evaluated in closed form with the solves shared (``marginal_likelihood.marginal_nodes``) and, with
+outliers, fitted as a star of its own: its own EM, or its own fixed (γ, κ), then (M, n). One shared EM is not enough:
+the swap below holds only at a node's own fixed point, and at another node's (γ, κ) it overshoots upward (lab notebook
+A68). The nodes' log likelihoods are returned too (``NoiseFit.node_log_likelihood``, the jitter marginalised).
+
 The outlier component is a Gaussian for ν = ∞ (κ_j = 1) and a Student-t otherwise: a Gaussian whose variance is
 scaled by a latent factor, whose E-step weight κ_j falls as the row's residual grows, so that a row far out gets an
 effective variance far above its own and stops pulling the signal (the instrument model's ``outlier_dof``). With γ
@@ -48,10 +59,11 @@ code                math        meaning
 ``out_dof``         ν           the outlier component's degrees of freedom
 ``loo``             r_j         leave-one-out residual of row j
 ``w``               w_j         variance of the LOO prediction of the signal
+``blend``           w_m, τ_m    the blend columns' scale mixture (``BlendMixture``)
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B4, "Outliers: the mixture by EM" and "One evaluation,
-in order".
+Reference: the model and the code (notes/model), Chapter B4, "Outliers: the mixture by EM", "A scale mixture on some
+columns" and "One evaluation, in order".
 """
 from __future__ import annotations
 
@@ -66,7 +78,7 @@ from jax import lax
 from jax.scipy.special import logsumexp
 
 from .instrument_model import InstrumentModel
-from .marginal_likelihood import DiagonalSolver, Marginal, Solver, marginal_loglike
+from .marginal_likelihood import DiagonalSolver, Marginal, Solver, marginal_loglike, marginal_nodes
 from .noise_models import StarNoise
 from .signal_models import solver_factory
 
@@ -144,6 +156,7 @@ class NoiseFit(NamedTuple):
     marginal: Marginal                   # Gaussian step at the most probable jitter
     iterations: jnp.ndarray
     kappa: jnp.ndarray = None            # the outlier component's E-step weight per row (1: Gaussian)
+    node_log_likelihood: jnp.ndarray = None   # with a blend mixture: log L at each node, jitter marginalised (M,)
 
 
 class _Fit(NamedTuple):
@@ -153,6 +166,27 @@ class _Fit(NamedTuple):
     marginal: Marginal
     iterations: jnp.ndarray
     kappa: jnp.ndarray
+    node_log_likelihood: jnp.ndarray = None
+
+
+class BlendMixture(NamedTuple):
+    """The blend columns' prior as a scale mixture (module docstring): which columns of X are the blend's (``mask``,
+    (p,)), and the nodes' log weights and variances τ_m² ((M,) each; an absent node has log weight −∞)."""
+
+    mask: np.ndarray
+    log_weights: np.ndarray
+    variance: np.ndarray
+
+
+def _node_variances(prior_var, blend: BlendMixture, p: int):
+    """Λ_m per node (M, p): the blend columns at τ_m², the other columns at their own variances."""
+    lam = jnp.broadcast_to(jnp.asarray(prior_var, float), (p,))
+    mask = jnp.asarray(blend.mask, bool)
+    return jnp.where(mask[None, :], jnp.asarray(blend.variance, float)[:, None], lam[None, :])
+
+
+def _pick(tree, i):
+    return jax.tree_util.tree_map(lambda a: None if a is None else a[i], tree)
 
 
 def _msum(x, mask):
@@ -178,22 +212,54 @@ def _loo(res, u, mask=None):
 
 
 def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol, *, outliers=None,
-             mask=None, out_dof=None, kappa=None, start=None) -> _Fit:
+             mask=None, out_dof=None, kappa=None, start=None, blend: BlendMixture | None = None) -> _Fit:
     """Gaussian (no outliers), EM, or a fixed-γ evaluation at one jitter value.
 
     Which of the three is decided by per-star constants (``outliers``: whether any rate is positive;
     ``gamma`` given or not), so it is a Python branch; inside, everything is JAX. ``mask`` marks the real
-    rows when the arrays are padded (padded rows have infinite variance and count for nothing)."""
+    rows when the arrays are padded (padded rows have infinite variance and count for nothing). ``blend``: the blend
+    columns' scale mixture (module docstring): each node fitted as a star of its own (its own EM, or its own fixed
+    (γ, κ), then (M, n)), the returned log likelihood the mixture's, each node's kept."""
     outliers = bool(np.any(rate)) if outliers is None else outliers
     out_dof = jnp.full_like(v, jnp.inf) if out_dof is None else jnp.asarray(out_dof, float)
+    common = dict(outliers=outliers, mask=mask, out_dof=out_dof, start=start)
+    if blend is None:
+        def marg(var, diagonal=False):
+            return marginal_loglike(make_solver(var), y, X, prior_var, diagonal=diagonal)
+        return _fit_core(make_solver, marg, y, v, out_var, rate, gamma, max_iter, tol, kappa=kappa, **common)
+    p = jnp.asarray(X).reshape(jnp.shape(y)[0], -1).shape[1]
+    lam_nodes = _node_variances(prior_var, blend, p)
+    log_w = jnp.asarray(blend.log_weights, float)
+    n_nodes = lam_nodes.shape[0]
+
+    def node(lam, g, k):
+        def marg(var, diagonal=False):          # the S-form, exact where a variance is 0 (``marginal_nodes``)
+            return _pick(marginal_nodes(make_solver(var), y, X, lam[None, :], diagonal=diagonal), 0)
+        return _fit_core(make_solver, marg, y, v, out_var, rate, g, max_iter, tol, kappa=k, **common)
+
+    if gamma is None:
+        fits = jax.vmap(lambda lam: node(lam, None, None))(lam_nodes)
+    else:
+        g = jnp.broadcast_to(jnp.asarray(gamma, float), (n_nodes,) + jnp.shape(v))
+        k = jnp.ones_like(g) if kappa is None else jnp.broadcast_to(jnp.asarray(kappa, float), g.shape)
+        fits = jax.vmap(node)(lam_nodes, g, k)
+    ll_n = fits.log_likelihood
+    best = jnp.argmax(log_w + ll_n)
+    return _Fit(logsumexp(log_w + ll_n), fits.gamma, fits.effective_variance, _pick(fits.marginal, best),
+                jnp.max(fits.iterations), fits.kappa, ll_n)
+
+
+def _fit_core(make_solver, marg, y, v, out_var, rate, gamma, max_iter, tol, *, outliers, mask, out_dof, kappa,
+              start) -> _Fit:
+    """``_fit_one`` for one prior on the columns, ``marg(var, diagonal)`` its Gaussian marginal."""
     if not outliers:
-        res = marginal_loglike(make_solver(v), y, X, prior_var)
+        res = marg(v)
         return _Fit(res.log_likelihood, jnp.zeros_like(v), v, res, jnp.asarray(0), jnp.ones_like(v))
     if gamma is not None:                    # fixed γ and κ (the Laplace steps, D5): posterior-mean residual
         g = jnp.asarray(gamma, float)
         k = jnp.ones_like(g) if kappa is None else jnp.asarray(kappa, float)
         u = 1.0 / ((1 - g) / v + g * k / (v + out_var))
-        res = marginal_loglike(make_solver(u), y, X, prior_var)
+        res = marg(u)
         e_hat = u * res.inverse_y
         if mask is not None:
             e_hat, u_n = jnp.where(mask, e_hat, 0.0), jnp.where(mask, u, 1.0)
@@ -206,7 +272,7 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
     def step(gk):
         g, k = gk
         u = 1.0 / ((1 - g) / v + g * k / (v + out_var))
-        res = marginal_loglike(make_solver(u), y, X, prior_var, diagonal=True)
+        res = marg(u, diagonal=True)
         r, w = _loo(res, u, mask)
         log_mix, g_new, k_new = _mixture_terms(r, w, v, out_var, rate, out_dof, mask)
         if mask is not None:
@@ -248,30 +314,32 @@ def _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, to
 
 def fit_arrays(make_solver, y, base, sigma, out_var, rate, X=None, prior_var=None, gamma=None,
                star: StarNoise | None = None, *, outliers=None, mask=None, max_iter: int = 20,
-               tol: float = 1e-3, out_dof=None, kappa=None, start=None) -> NoiseFit:
+               tol: float = 1e-3, out_dof=None, kappa=None, start=None, blend: BlendMixture | None = None) -> NoiseFit:
     """The JAX core of ``fit_noise``, on arrays prepared once per star: the drift-corrected rows ``y``, the
     instrument's variance ``base``, the outlier widths and rates; the excess marginalised over its grid.
-    ``outliers`` (static) and ``mask`` (padded rows) as in ``_fit_one``."""
+    ``outliers`` (static), ``mask`` (padded rows) and ``blend`` (the blend columns' scale mixture) as in ``_fit_one``."""
     star = StarNoise() if star is None else star
 
     def one(jitter):
         v = star.variance(base, sigma, jitter)
         return _fit_one(make_solver, y, v, out_var, rate, X, prior_var, gamma, max_iter, tol,
-                        outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa, start=start)
+                        outliers=outliers, mask=mask, out_dof=out_dof, kappa=kappa, start=start, blend=blend)
 
     fits = jax.vmap(one)(jnp.asarray(star.jitter.values, float))     # one fit per jitter value
-    post = jnp.asarray(star.jitter.log_weights) + fits.log_likelihood
+    jw = jnp.asarray(star.jitter.log_weights)
+    post = jw + fits.log_likelihood
     best = jnp.argmax(post)
     pick = jax.tree_util.tree_map(lambda a: a[best], fits)
     norm = logsumexp(post)
+    nodes = None if fits.node_log_likelihood is None else logsumexp(jw[:, None] + fits.node_log_likelihood, axis=0)
     return NoiseFit(norm, pick.gamma, pick.effective_variance, post - norm, pick.marginal,
-                    jnp.max(fits.iterations), pick.kappa)
+                    jnp.max(fits.iterations), pick.kappa, nodes)
 
 
 def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
               star: StarNoise | None = None, instrument: InstrumentModel | None = None, t=None,
               X=None, prior_var=None, gamma=None, max_iter: int = 20, tol: float = 1e-3,
-              position=None, G=None, kappa=None, start: str = "zero") -> NoiseFit:
+              position=None, G=None, kappa=None, start: str = "zero", blend: BlendMixture | None = None) -> NoiseFit:
     """log p(y) with the instrument's terms as inputs and the star's excess (if any) marginalised.
 
     ``make_solver(variance)`` builds the solver of the signal plus a diagonal noise with that
@@ -298,7 +366,7 @@ def fit_noise(make_solver: Callable[[np.ndarray], Solver], y, sigma, band,
     elif start not in ("zero", "robust"):
         raise ValueError("start must be 'zero' or 'robust'")
     return fit_arrays(make_solver, y, base, sigma, out_var, rate, X, prior_var, gamma, star,
-                      max_iter=max_iter, tol=tol, out_dof=dofs, kappa=kappa, start=gk0)
+                      max_iter=max_iter, tol=tol, out_dof=dofs, kappa=kappa, start=gk0, blend=blend)
 
 
 @dataclass(frozen=True)
@@ -314,6 +382,7 @@ class StarData:
     ratio: tuple = (1.0, 1.4, 0.8)
     noise: StarNoise = field(default_factory=StarNoise)
     instrument: InstrumentModel = field(default_factory=InstrumentModel)
+    blend: BlendMixture | None = None        # the blend columns' scale mixture (None: their single prior_var)
 
     @property
     def T(self) -> float:
@@ -327,9 +396,10 @@ class StarData:
         """log p(y | θ, σ) of a class (JAX)."""
         make = solver_factory(model, theta, sigma, self.t, self.band, self.ratio)
         return fit_noise(make, self.y, self.sigma, self.band, self.noise, self.instrument,
-                         t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma, kappa=kappa).log_likelihood
+                         t=self.t, X=self.X, prior_var=self.prior_var, gamma=gamma, kappa=kappa,
+                         blend=self.blend).log_likelihood
 
     def constant_loglike(self) -> float:
         return float(fit_noise(DiagonalSolver, self.y, self.sigma, self.band, self.noise,
                                self.instrument, t=self.t, X=self.X,
-                               prior_var=self.prior_var).log_likelihood)
+                               prior_var=self.prior_var, blend=self.blend).log_likelihood)

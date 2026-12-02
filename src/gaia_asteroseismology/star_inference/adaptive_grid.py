@@ -78,7 +78,7 @@ code                math        meaning
 ``share``           —           the share of Z below which a cell may stop at ``resolution``
 ==================  ==========  ===============================================================
 
-Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid, the check"; the lab notebook
+Reference: the model and the code (notes/model), Chapter B11, "The adaptive grid"; the lab notebook
 (notes/lab_notebook), Chapter A41, "The grid's refinement" (and A36, the design).
 """
 from __future__ import annotations

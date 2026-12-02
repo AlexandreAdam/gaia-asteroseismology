@@ -114,6 +114,20 @@ QUIET_RUWE_MAX = 1.4
 QUIET_EPOCHS_MIN = 30
 
 
+def quiet_query_mask(z: dict) -> np.ndarray:
+    """The quiet sample's catalogue cuts on gaia_source's columns, before the epochs are counted (DR4's query, study
+    81, and the mirror's selection, study 102): G in ``QUIET_G_RANGE``, ϖ/σ_ϖ above ``QUIET_PARALLAX_SNR_MIN``,
+    M_G = G + 5 log₁₀ ϖ − 10 above ``QUIET_ABSOLUTE_MIN``, RUWE below ``QUIET_RUWE_MAX``, not flagged variable, a colour.
+    Missing values fail."""
+    G = np.asarray(z["phot_g_mean_mag"], float)
+    plx, err = np.asarray(z["parallax"], float), np.asarray(z["parallax_error"], float)
+    variable = np.char.upper(np.asarray(z["phot_variable_flag"]).astype(str)) == "VARIABLE"
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return ((G >= QUIET_G_RANGE[0]) & (G <= QUIET_G_RANGE[1]) & (plx / err > QUIET_PARALLAX_SNR_MIN)
+                & (G + 5 * np.log10(plx) - 10 > QUIET_ABSOLUTE_MIN) & (np.asarray(z["ruwe"], float) < QUIET_RUWE_MAX)
+                & ~variable & np.isfinite(np.asarray(z["bp_rp"], float)))
+
+
 def quiet_sample(G, bp_rp, parallax, parallax_error, ruwe, n_epochs, variable=None,
                  g_range=QUIET_G_RANGE, absolute_min: float = QUIET_ABSOLUTE_MIN) -> np.ndarray:
     """The quiet stars (module docstring): a boolean mask. ``variable``: True where the star is flagged variable."""

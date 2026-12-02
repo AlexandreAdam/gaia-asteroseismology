@@ -8,7 +8,10 @@ cells and stars (the GPU path; on a CPU it is the same code):
     transits    m → m_pad: padded transits lie after the last real one, with variance PAD_VARIANCE in the
                 reduced problem, their log det subtracted (``multiband``);
     columns     p → p_pad: zero columns of prior variance 1 (their Woodbury terms cancel exactly);
-    cells       c → c_pad: copies of the last real cell, with prior mass 0 (log mass −∞).
+    cells       c → c_pad: copies of the last real cell, with prior mass 0 (log mass −∞);
+    blend       the blend columns' scale mixture (``star_likelihood``) → ``BLEND_NODES`` nodes, absent ones of log
+                weight −∞; a star without a mixture is one node, its own prior variances (used only when the batch's
+                static ``blend`` is on).
 
 The result equals ``class_evidence.class_grid`` star by star (tests: to 1e-8 nats). The likelihood of a cell
 is the one of ``star_likelihood.fit_arrays`` with the mask of the real rows; the amplitude is integrated by the
@@ -25,6 +28,8 @@ code                math        meaning
 ``c_pad``           —           padded cells per star
 ``mu_u``, ``s_u``   μ_u, s_u    centre and width of the amplitude prior per cell (ln σ)
 ``chunk``           —           cells evaluated together (``lax.map`` batch size)
+``blend_log_w``     log w_m     the blend mixture's log weights, padded to ``BLEND_NODES``
+``blend_var``       τ_m²        its nodes' variances
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Appendix BB, "The integrals, on grids"; Appendix BC, "What it
@@ -45,9 +50,10 @@ from .marginal_likelihood import DiagonalSolver
 from .multiband import MultibandSolver, transit_index
 from .noise_models import StarNoise
 from .signal_models import MODELS
-from .star_likelihood import StarData, fit_arrays
+from .star_likelihood import BlendMixture, StarData, fit_arrays
 
 PAD_TIME_STEP = 1.0e3      # days between padded transits, after the last real one
+BLEND_NODES = 4            # the blend mixture's nodes, padded (``simulation.blend_prior.N_NODES``)
 
 
 class StarArrays(NamedTuple):
@@ -67,6 +73,9 @@ class StarArrays(NamedTuple):
     X: np.ndarray
     prior_var: np.ndarray
     ratio: np.ndarray
+    blend_mask: np.ndarray      # the blend columns among X's (p_pad,); all False without a mixture
+    blend_log_w: np.ndarray     # the mixture's log weights (BLEND_NODES,), −∞ on absent nodes
+    blend_var: np.ndarray       # its variances τ_m² (BLEND_NODES,)
 
 
 def round_up(x: int, quantum: int) -> int:
@@ -100,6 +109,16 @@ def pack(star: StarData, n_pad: int, m_pad: int, p_pad: int) -> StarArrays:
         X[:n, :p] = np.asarray(star.X, float).reshape(n, p)
         prior_var[:p] = np.broadcast_to(np.asarray(star.prior_var, float), (p,))
     pad_times = times[-1] + PAD_TIME_STEP * np.arange(1, m_pad - m + 1)
+    blend_mask, blend_log_w, blend_var = np.zeros(p_pad, bool), np.full(BLEND_NODES, -np.inf), np.zeros(BLEND_NODES)
+    blend_log_w[0] = 0.0
+    if star.blend is not None:
+        k = len(star.blend.log_weights)
+        if k > BLEND_NODES:
+            raise ValueError(f"a blend mixture of {k} nodes: at most {BLEND_NODES}")
+        blend_mask[:p] = np.asarray(star.blend.mask, bool)
+        blend_log_w[:] = -np.inf
+        blend_log_w[:k] = np.asarray(star.blend.log_weights, float)
+        blend_var[:k] = np.asarray(star.blend.variance, float)
     return StarArrays(
         y=pad(y, n_pad, 0.0),
         base=pad(np.asarray(inst.noise_variance(sigma, band), float), n_pad, np.inf),
@@ -112,7 +131,8 @@ def pack(star: StarData, n_pad: int, m_pad: int, p_pad: int) -> StarArrays:
         row_mask=pad(np.ones(n, bool), n_pad, False),
         times=np.concatenate([times, pad_times]),
         transit_mask=pad(np.ones(m, bool), m_pad, False),
-        X=X, prior_var=prior_var, ratio=np.asarray(star.ratio, float))
+        X=X, prior_var=prior_var, ratio=np.asarray(star.ratio, float),
+        blend_mask=blend_mask, blend_log_w=blend_log_w, blend_var=blend_var)
 
 
 def stack(arrays) -> StarArrays:
@@ -127,9 +147,13 @@ def _solver_factory(a: StarArrays, model, theta, sigma):
                                        times=a.times, row_mask=a.row_mask, transit_mask=a.transit_mask)
 
 
-def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers, kappa=None):
+def _loglike(a: StarArrays, model, theta, sigma, gamma, noise, outliers, kappa=None, blend: bool = False):
+    """``fit_arrays`` on a packed star; ``blend`` (static): with its blend columns' scale mixture (a star packed
+    without one carries a single node, its own prior variance, so a mixed batch is exact)."""
+    mix = BlendMixture(a.blend_mask, a.blend_log_w, a.blend_var) if blend else None
     return fit_arrays(_solver_factory(a, model, theta, sigma), a.y, a.base, a.sigma, a.out_var, a.rate, a.X,
-                      a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, kappa=kappa)
+                      a.prior_var, gamma, noise, outliers=outliers, mask=a.row_mask, out_dof=a.out_dof, kappa=kappa,
+                      blend=mix)
 
 
 def _cell(a: StarArrays, model, theta_vec, mu_u, s_u, noise, outliers, newton_steps):

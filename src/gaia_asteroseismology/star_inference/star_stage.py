@@ -55,6 +55,13 @@ compressed: 40 bytes a draw) as ragged tables, ``start`` and ``count`` per star.
 source_id last, so a resubmitted shard skips the stars already done (``done``) and an interrupted append's partial row
 is dropped; a shard begun before a column existed gets it filled with its default for its earlier stars.
 
+**Blends** (audit F6). Each star's blend prior is its own (``blend_mixture``: ``simulation.blend_prior``'s scale mixture
+from its L, T_eff, G and galactic latitude), the row holding its weights and scales (``blend_w*``, ``blend_tau*``) and
+Gaia's image diagnostic (``ipd_harmonic``); every cell and draw holds each node's log L less the mixture's, δ_m
+(``blend_delta``, NaN for an absent node and for a shard begun before the column), so that under other weights w'_m
+
+    log L' = log L + log Σ_m w'_m e^{δ_m}      (``blend_reweighted``).
+
 **The cells' format** (``cells_format`` in the header; DR4's scale, PLAN T1.19, audit B1): 2 holds the bounds and log
 masses in float32, compressed, and a column cell's profile in a table of its own (``profiles``, with ``profile_index`` per
 cell, −1 for a cell refined in u), about ten times smaller than 1, which held every cell's profile in float64 (NaN for
@@ -76,6 +83,8 @@ code                math        meaning
 ``z``               z           NPE-IS's draw: (x, u, log₁₀ Q, s, the LSP's three)
 ``log_l``, ``log_q``, ``log_pi``  log L, log q, log π  a draw's likelihood, proposal density and interim prior
 ``rung``            —           the fallback ladder's rung the row came from (0: the first pass)
+``blend_delta``     δ_m         a cell's or draw's log L at blend node m less the mixture's
+``blend_w*``, ``blend_tau*``  w_m, τ_m  the star's blend mixture
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B11, "The per-star stage"; PLAN T1.14b.
@@ -100,9 +109,12 @@ MIN_ROWS = 20
 METHODS = ("grid",)
 QUANTILES = (0.16, 0.5, 0.84)
 PPC = ("ppc_chi2", "ppc_p")                                     # reserved for T1.15 (f)
+N_BLEND = 4                                                     # the blend mixture's nodes (``blend_prior.N_NODES``)
+BLEND_ROW = tuple(f"blend_w{m}" for m in range(N_BLEND)) + tuple(f"blend_tau{m}" for m in range(N_BLEND))
 ROW_FLOATS = ("log_z", "log_k", "seconds", "separability", "ess", "jitter", "eps", "G", "bp_rp",
               "numax_16", "numax_50", "numax_84", "dnu_16", "dnu_50", "dnu_84") + PPC + ("k_hat", "is_ess",
-                                                                                         "head_seconds")
+                                                                                         "head_seconds",
+                                                                                         "ipd_harmonic") + BLEND_ROW
 ROW_INTS = ("cells", "rounds", "references", "lightcurve_row", "rung")
 INT_DEFAULTS = {"lightcurve_row": -1}                           # a shard begun before the column: the row unknown
 ROW_BOOLS = ("settled", "hit_time")
@@ -110,6 +122,8 @@ ROW_STRINGS = ("lightcurve_file",)                              # S64: the star'
 CAPTURE_DEX = 0.6                                               # the LSP-capture flag's width (A61, G4)
 FALLBACK_STATUSES = ("flagged", "failed")                       # what the next rung of the ladder retries
 DRAW_COLUMNS = ("z", "log_l", "log_q", "log_pi")                # NPE-IS's draws (``StarResult.draws``)
+BLEND_DELTA = "blend_delta"                                     # each blend node's log L less the mixture's (N_BLEND,)
+T1_MEDIAN_STAR = (3.0, 4100.0, 13.0)                            # log L, T_eff, G where a star lacks them (blend prior)
 N_Z = 7                                                         # z = (x, u, log₁₀ Q, s, log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L)
 RAGGED = (("cells", "log_mass"), ("lsp", "log_weights"), ("draws", "log_l"))   # each table and its length column
 CELL_COLUMNS = ("x_lo", "x_hi", "u_lo", "u_hi", "log_mass", "u_profile")
@@ -121,6 +135,34 @@ def base_instrument(outlier_rate: float = 0.0):
     """The likelihood's instrument before a star's own terms: the outlier component a Cauchy, width floor 0.1."""
     from .instrument_model import InstrumentModel
     return InstrumentModel(outlier_rate=outlier_rate, outlier_floor=OUTLIER_FLOOR, outlier_dof=OUTLIER_DOF)
+
+
+def blend_mixture(log_l, teff, g_mag, ra, dec, prior=None) -> tuple[np.ndarray, np.ndarray]:
+    """The star's blend prior as the likelihood's scale mixture, (weights, τ) per node (``simulation.blend_prior``,
+    audit F6): from its luminosity, temperature, G and galactic latitude, the giant's mass drawn from its prior; a
+    missing L, T_eff or G is T1's median star's (``T1_MEDIAN_STAR``)."""
+    from ..simulation.blend_prior import BlendPrior, galactic_latitude
+    prior = BlendPrior() if prior is None else prior
+    vals = [float(v) if np.isfinite(v) else d for v, d in zip((log_l, teff, g_mag), T1_MEDIAN_STAR, strict=True)]
+    return prior.scale_mixture(vals[0], vals[1], None, vals[2], float(galactic_latitude(ra, dec)))
+
+
+def blend_row(weights, tau) -> dict:
+    """The row's ``blend_w*`` and ``blend_tau*`` (NaN beyond the mixture's nodes)."""
+    w, t = np.full(N_BLEND, np.nan), np.full(N_BLEND, np.nan)
+    w[:len(weights)], t[:len(tau)] = weights, tau
+    return {**{f"blend_w{m}": float(w[m]) for m in range(N_BLEND)}, **{f"blend_tau{m}": float(t[m]) for m in range(N_BLEND)}}
+
+
+def blend_reweighted(log_l, delta, weights) -> np.ndarray:
+    """A cell's log mass or a draw's log L under other blend weights w'_m on the same nodes: log L + log Σ_m w'_m e^{δ_m}
+    (module docstring); the stored mixture's own weights give log L back."""
+    delta = np.atleast_2d(np.asarray(delta, float))
+    w = np.asarray(weights, float)
+    with np.errstate(divide="ignore"):
+        lw = np.log(np.where(np.isfinite(w), w, 0.0))
+    d = np.where(np.isfinite(delta[:, :len(w)]), delta[:, :len(w)], -np.inf)
+    return np.asarray(log_l, float) + np.logaddexp.reduce(lw[None, :] + d, axis=1)
 
 
 @dataclass
@@ -213,8 +255,22 @@ def _distinguishable(ev_l, cell_j, phi_j, cell_k, phi_k, merge: float) -> bool:
 
 def _cells_of(g, idx, log_k: float) -> dict:
     prof = np.asarray(g.extra.get("u_profile", np.full((g.n_cells, N_U_PROFILE), np.nan)), float)
-    return {"x_lo": g.x_lo[idx], "x_hi": g.x_hi[idx], "u_lo": g.u_lo[idx], "u_hi": g.u_hi[idx],
-            "log_mass": g.log_mass[idx] + log_k, "u_profile": prof[idx]}
+    out = {"x_lo": g.x_lo[idx], "x_hi": g.x_hi[idx], "u_lo": g.u_lo[idx], "u_hi": g.u_hi[idx],
+           "log_mass": g.log_mass[idx] + log_k, "u_profile": prof[idx]}
+    if BLEND_DELTA in g.extra:
+        out[BLEND_DELTA] = _blend_block(np.asarray(g.extra[BLEND_DELTA], float)[idx])
+    return out
+
+
+def _blend_block(delta, n: int | None = None) -> np.ndarray:
+    """δ as (n, N_BLEND), NaN-padded (or all NaN where absent)."""
+    if delta is None:
+        return np.full((int(n), N_BLEND), np.nan)
+    delta = np.asarray(delta, float)
+    delta = delta.reshape(len(delta), -1) if delta.size else np.zeros((len(delta), 0))
+    out = np.full((len(delta), N_BLEND), np.nan)
+    out[:, :delta.shape[1]] = delta
+    return out
 
 
 def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, bands: int = 8, tie: float = 5.0,
@@ -237,6 +293,8 @@ def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, b
         parts.append(_cells_of(g, np.flatnonzero(mine), m.log_k))
         shares.append(np.logaddexp.reduce(parts[-1]["log_mass"]) if mine.any() else -np.inf)
     cells = {k: np.concatenate([p[k] for p in parts]) for k in CELL_COLUMNS}
+    if all(BLEND_DELTA in p for p in parts):
+        cells[BLEND_DELTA] = np.concatenate([p[BLEND_DELTA] for p in parts])
     log_share = np.array(shares) - np.logaddexp.reduce(shares)
     z = np.concatenate([m.z for m in refs])
     lw = np.concatenate([m.log_weights + ls for m, ls in zip(refs, log_share, strict=True)])
@@ -292,6 +350,8 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
         cells, u_edges = _cells_of(g, np.arange(g.n_cells), 0.0), g.u_edges
         hit_time, settled, n_rounds = g.hit_time, g.settled, g.n_rounds
     inst = star.instrument
+    if star.blend is not None:
+        row.update(blend_row(np.exp(star.blend.log_weights), np.sqrt(star.blend.variance)))
     row.update({"log_z": float(np.logaddexp.reduce(cells["log_mass"])), "cells": int(cells["log_mass"].size),
                 "rounds": n_rounds, "settled": bool(settled), "hit_time": bool(hit_time), "seconds": time.time() - t0,
                 "jitter": float(inst.jitter), "eps": float(inst.outlier_rate), **summaries(cells),
@@ -326,9 +386,19 @@ def _row_column(stars, name: str, value, default) -> None:
     _append(stars, name, value)
 
 
+def _append_blend(group, length: str, delta, n: int) -> None:
+    """Append n rows of δ (``BLEND_DELTA``, NaN where absent), float32, compressed; a group begun before the column
+    gets NaN for its earlier rows first (``length``: a column whose size counts them)."""
+    before = group[length].shape[0] if length in group else 0
+    if BLEND_DELTA not in group and before:
+        _append(group, BLEND_DELTA, np.full((before, N_BLEND), np.nan, np.float32), compress=True)
+    _append(group, BLEND_DELTA, _blend_block(delta, n).astype(np.float32), compress=True)
+
+
 def _write_draws(group, draws: dict) -> None:
-    """Append draws (``DRAW_COLUMNS``) to a draws group, float32, compressed."""
+    """Append draws (``DRAW_COLUMNS``, and ``BLEND_DELTA``) to a draws group, float32, compressed."""
     k = len(draws.get("log_l", []))
+    _append_blend(group, "log_l", draws.get(BLEND_DELTA), k)
     _append(group, "z", np.asarray(draws.get("z", np.zeros((0, N_Z))), np.float32).reshape(k, N_Z), compress=True)
     for c in DRAW_COLUMNS[1:]:
         _append(group, c, np.asarray(draws.get(c, np.zeros(0)), np.float32), compress=True)
@@ -382,6 +452,7 @@ def _write_cells(group, cells: dict, fmt: int) -> None:
     ``fmt`` (module docstring)."""
     n = len(cells.get("log_mass", []))
     prof = np.asarray(cells.get("u_profile", np.zeros((0, N_U_PROFILE))), float).reshape(n, N_U_PROFILE)
+    _append_blend(group, "log_mass", cells.get(BLEND_DELTA), n)
     if fmt == 1:
         for k in BOUNDS:
             _append(group, k, np.asarray(cells.get(k, np.zeros(0)), float))
@@ -401,6 +472,8 @@ def _canonical(cells: dict, s: int = 0, n: int | None = None) -> dict:
     """Cells s … s + n of a cells group read into memory (either format) in canonical form, float64."""
     n = len(cells["log_mass"]) - s if n is None else n
     out = {k: np.asarray(cells[k][s:s + n], float) for k in BOUNDS}
+    out[BLEND_DELTA] = (np.asarray(cells[BLEND_DELTA][s:s + n], float) if BLEND_DELTA in cells
+                        else np.full((n, N_BLEND), np.nan))
     if "u_profile" in cells:                                   # format 1
         out["u_profile"] = np.asarray(cells["u_profile"][s:s + n], float)
         return out
@@ -458,9 +531,13 @@ def star_draws(stage: dict, i: int) -> dict:
     st = stage["stars"]
     n = int(st["draws_count"][i]) if "draws_count" in st else 0
     if not n:
-        return {"z": np.zeros((0, N_Z)), **{c: np.zeros(0) for c in DRAW_COLUMNS[1:]}}
+        return {"z": np.zeros((0, N_Z)), **{c: np.zeros(0) for c in DRAW_COLUMNS[1:]},
+                BLEND_DELTA: np.zeros((0, N_BLEND))}
     s = int(st["draws_start"][i])
-    return {c: np.asarray(stage["draws"][c][s:s + n], float) for c in DRAW_COLUMNS}
+    out = {c: np.asarray(stage["draws"][c][s:s + n], float) for c in DRAW_COLUMNS}
+    out[BLEND_DELTA] = (np.asarray(stage["draws"][BLEND_DELTA][s:s + n], float) if BLEND_DELTA in stage["draws"]
+                        else np.full((n, N_BLEND), np.nan))
+    return out
 
 
 def term(stage: dict, i: int, log_density) -> float:

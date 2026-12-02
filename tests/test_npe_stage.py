@@ -56,7 +56,7 @@ def _run(survey, tmp_path, monkeypatch, force=False, stage="stars", index=0, cou
 
 def test_npe_is_stores_each_star_s_draws(survey, tmp_path, monkeypatch):
     from gaia_asteroseismology.star_inference import star_stage as ss
-    row, head, shard = _run(survey, tmp_path, monkeypatch)
+    row, head, shard = _run(survey, tmp_path, monkeypatch, blend_prior="physical")
     assert row["new"] == 4 and head.calls == [3, 1]                                # batches of 3 stars
     stage = ss.read(shard)
     st = stage["stars"]
@@ -76,7 +76,14 @@ def test_npe_is_stores_each_star_s_draws(survey, tmp_path, monkeypatch):
     assert set(np.char.decode(st["lightcurve_file"])) == {"lightcurves.h5"}                # where each was read
     np.testing.assert_array_equal(np.sort(st["lightcurve_row"]), np.arange(4))
     assert np.all(st["rung"] == 0)
-    again, head2, _ = _run(survey, tmp_path, monkeypatch, force=True)                           # a resubmitted shard
+    w = np.stack([st[f"blend_w{m}"] for m in range(ss.N_BLEND)], axis=1)                 # each star's blend mixture (F6)
+    np.testing.assert_allclose(np.nansum(w, axis=1), 1.0, atol=1e-12)
+    for i in range(4):                                                                  # the nodes' offsets mix to 0
+        d = ss.star_draws(stage, i)
+        ok = np.isfinite(d["log_l"])
+        np.testing.assert_allclose(ss.blend_reweighted(d["log_l"][ok], d[ss.BLEND_DELTA][ok], w[i]),
+                                   d["log_l"][ok], atol=2e-3)
+    again, head2, _ = _run(survey, tmp_path, monkeypatch, force=True, blend_prior="physical")   # a resubmitted shard
     assert again["new"] == 0 and again["skipped_done"] == 4 and head2.calls == []
     merged = tmp_path / "stars.h5"
     assert ss.merge([shard], merged) == 4
