@@ -255,7 +255,7 @@ def _dr4_layout(root, out):
                 v = np.asarray(v)[k]
                 arrays[c] = pa.array([list(r) for r in v]) if v.ndim > 1 else pa.array(v.tolist() if v.dtype == object
                                                                                       else v)
-            pq.write_table(pa.table(arrays), d / f"{name}_{cell:04d}_001_001.parquet")
+            pq.write_table(pa.table(arrays), d / f"{name}_{cell:04d}_001_001.parquet", compression="zstd")
 
     src = frame("gaia_source")
     extra = {k: np.r_[v, v[:1]] for k, v in src.items()}                # a copy of the first star, not in gaia_source
@@ -282,9 +282,13 @@ def _dr4_layout(root, out):
             "epochs": str(out / "EpochPhotometry")}, write
 
 
-def test_the_mirror_in_dr4_s_own_layout(mirror, monkeypatch, tmp_path):
-    """The same stars through DR4's layout (cells, Parquet, the All-source tables joined, DR4's names) give the same
-    sample, the same quiet stars and the same epochs as through DR3's."""
+@pytest.mark.parametrize("reader", ["pyarrow", "polars", "duckdb"])
+def test_the_mirror_in_dr4_s_own_layout(mirror, monkeypatch, tmp_path, reader):
+    """The same stars through DR4's layout (cells, zstd Parquet, the All-source tables joined, DR4's names) give the
+    same sample, the same quiet stars and the same epochs as through DR3's, with each Parquet reader (rusty's pyarrow
+    has no zstd: polars or duckdb read in its place)."""
+    pytest.importorskip(reader)
+    monkeypatch.setenv("GAIA_PARQUET_READER", reader)
     from gaia_asteroseismology.stars import dust_prior
     from gaia_asteroseismology.tasks import get_task
 
@@ -362,3 +366,14 @@ def test_without_the_locked_tables(mirror, monkeypatch, tmp_path):
     validate_run(r)
     with pytest.raises(ValueError):
         s.run(env={"GAIA_DR4_MIRROR": "/mnt/gaia/dr4", "GAIA_DR4_MIRROR_WITHOUT": "epochs"})
+
+
+def test_the_reader_falls_back_when_pyarrow_has_no_zstd(monkeypatch):
+    monkeypatch.delenv("GAIA_PARQUET_READER", raising=False)
+    monkeypatch.setattr(gm, "_pyarrow_has_zstd", lambda: False)
+    assert gm.parquet_reader() in ("polars", "duckdb", "fastparquet")
+    monkeypatch.setenv("GAIA_PARQUET_READER", "duckdb")
+    assert gm.parquet_reader() == "duckdb"
+    monkeypatch.setenv("GAIA_PARQUET_READER", "arrow")
+    with pytest.raises(ValueError):
+        gm.parquet_reader()

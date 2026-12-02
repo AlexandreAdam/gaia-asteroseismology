@@ -247,26 +247,106 @@ def parquet_columns(path) -> list[str]:
     return list(pq.read_schema(path).names)
 
 
-def read_parquet(path, columns=None, ids=None) -> dict:
-    """One Parquet file as name → array; ``columns`` limits what is read, ``ids`` the rows (source_id in ids, filtered
-    by pyarrow as it reads). List cells (DR4's per-CCD flags) come as an object array of arrays (``per_transit``)."""
-    import pyarrow.parquet as pq
-    filters = None
+READERS = ("pyarrow", "polars", "duckdb", "fastparquet")
+
+
+def _pyarrow_has_zstd() -> bool:
+    try:
+        import pyarrow as pa
+    except ImportError:
+        return False
+    return bool(pa.Codec.is_available("zstd"))
+
+
+def parquet_reader() -> str:
+    """The Parquet reader to use: ``GAIA_PARQUET_READER`` if set, else pyarrow if it was built with zstd (the
+    mirror's codec), else the first of polars, duckdb, fastparquet installed (each carries its own zstd). Raises if
+    none can read the mirror (2026-12-02: rusty's pyarrow was built without zstd)."""
+    chosen = os.environ.get("GAIA_PARQUET_READER", "")
+    if chosen:
+        if chosen not in READERS:
+            raise ValueError(f"GAIA_PARQUET_READER={chosen!r}: one of {READERS}")
+        return chosen
+    if _pyarrow_has_zstd():
+        return "pyarrow"
+    import importlib.util
+    for name in READERS[1:]:
+        if importlib.util.find_spec(name) is not None:
+            return name
+    raise ImportError("no Parquet reader with zstd: pyarrow was built without it and none of polars, duckdb, "
+                      "fastparquet is installed")
+
+
+def _as_cells(values) -> np.ndarray:
+    """A column as a plain array, list cells as an object array of arrays (``per_transit``)."""
+    a = np.asarray(values) if not isinstance(values, list) else None
+    if a is not None and a.dtype.kind != "O":
+        return a
+    vals = list(values)
+    if any(isinstance(v, (list, tuple, np.ndarray)) for v in vals):
+        out = np.empty(len(vals), dtype=object)
+        for i, v in enumerate(vals):
+            out[i] = np.asarray(v) if v is not None else np.zeros(0)
+        return out
+    return _plain(np.array(vals, dtype=object))
+
+
+def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dict:
+    """One Parquet file as name → array; ``columns`` limits what is read, ``ids`` the rows (source_id in ids). List
+    cells (DR4's per-CCD flags) come as an object array of arrays (``per_transit``). ``reader``: ``parquet_reader``'s
+    choice by default."""
+    columns = list(columns) if columns else None
     if ids is not None:
         ids = np.unique(np.asarray(ids, np.int64))
         if ids.size == 0:
-            columns = list(columns) if columns else parquet_columns(path)
-            return {c: np.zeros(0) for c in columns}
-        filters = [("source_id", "in", ids.tolist())]
-    table = pq.read_table(path, columns=list(columns) if columns else None, filters=filters)
-    out = {}
-    for name in table.column_names:
-        col = table.column(name)
-        try:
-            out[name] = _plain(col.to_numpy())
-        except Exception:                                   # noqa: BLE001 - nested types: one object per row
-            out[name] = np.array(col.to_pylist(), dtype=object)
-    return out
+            return {c: np.zeros(0) for c in (columns or parquet_columns(path))}
+    reader = reader or parquet_reader()
+    if reader == "pyarrow":
+        import pyarrow.parquet as pq
+        filters = [("source_id", "in", ids.tolist())] if ids is not None else None
+        table = pq.read_table(path, columns=columns, filters=filters)
+        out = {}
+        for name in table.column_names:
+            col = table.column(name)
+            try:
+                out[name] = _plain(col.to_numpy())
+            except Exception:                               # noqa: BLE001 - nested types: one object per row
+                out[name] = _as_cells(col.to_pylist())
+        return out
+    if reader == "polars":
+        import polars as pl
+        lazy = pl.scan_parquet(str(path))
+        if columns:
+            lazy = lazy.select(columns)
+        if ids is not None:
+            lazy = lazy.filter(pl.col("source_id").is_in(ids.tolist()))
+        frame = lazy.collect()
+        return {c: (_as_cells(frame[c].to_list()) if isinstance(frame[c].dtype, (pl.List, pl.Array))
+                    else _plain(frame[c].to_numpy())) for c in frame.columns}
+    if reader == "duckdb":
+        import duckdb
+        con = duckdb.connect()
+        con.execute("SET threads TO 1")
+        cols = ", ".join(f'"{c}"' for c in columns) if columns else "*"
+        query = f"SELECT {cols} FROM read_parquet(?)"
+        args = [str(path)]
+        if ids is not None:
+            con.register("wanted", __import__("pandas").DataFrame({"sid": ids}))
+            query += " WHERE source_id IN (SELECT sid FROM wanted)"
+        rel = con.execute(query, args)
+        names = [d[0] for d in rel.description]
+        rows = rel.fetchnumpy()
+        con.close()
+        return {c: _as_cells(rows[c].tolist()) if np.asarray(rows[c]).dtype.kind == "O" else _plain(np.asarray(rows[c]))
+                for c in names}
+    if reader == "fastparquet":
+        from fastparquet import ParquetFile
+        frame = ParquetFile(str(path)).to_pandas(columns=columns)
+        if ids is not None:
+            frame = frame[np.isin(frame["source_id"].to_numpy(np.int64), ids)]
+        return {c: _as_cells(frame[c].tolist()) if frame[c].dtype.kind == "O" else _plain(frame[c].to_numpy())
+                for c in frame.columns}
+    raise ValueError(f"reader {reader!r}: one of {READERS}")
 
 
 def _concat(parts: list, columns) -> dict:
