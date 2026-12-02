@@ -54,9 +54,9 @@ hours once running; the pilot's stage some 12 hours at 16 GPUs at once (the per-
 ``DR4_CAMPAIGN_STEP=thermometer``). On DR4's band stars GSP-Phot's [M/H] reads 0.24 dex above GSP-Spec with 0.26 dex
 scatter and piles at its grid's edge (+0.8), so the ladder keeps clean GSP-Spec only; every other star is fitted at the
 population's [Fe/H] (−0.2 ± 0.3), its spread carried into (ℓ, τ). The campaign's thermometer (GSP-Phot in) was
-cancelled. Stages: ``thermometer`` (the campaign's, the same inputs, 100 genx tasks of one core, 8 GB, 2 h; ~30–45
-min each with the table cache, 99b6ad1), ``thermo-summary``, and ``slim`` (the book's copy without covariances, ~120 MB
-to fetch). 3 jobs, 102 tasks, worst case ~200 CPU-hours, expected ~60; at 50 genx jobs at once two waves, ~1.5 h. The
+cancelled. Stages: ``thermometer`` (the campaign's, the same inputs, 100 genx tasks of one core, 8 GB, 3 h; 54–57
+min measured for the two r3 tasks that finished with the table cache, 99b6ad1), ``thermo-summary``, and ``slim`` (the book's copy without covariances, ~120 MB
+to fetch). 3 jobs, 102 tasks, worst case ~300 CPU-hours, expected ~100; at 50 genx jobs at once two waves, ~2 h. The
 bright pilot (below) and the law (study 84) read its ``thermo-summary/thermometer.npz``.
 
 **Run ``dr4-bright-grid-v0``: the first look's per-star stage** (decided 2026-12-02 by Alexandre;
@@ -169,7 +169,7 @@ def genx(mem: str, time: str) -> dict:
 RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
        "instrument": genx("32G", "04:00:00"), "dust": genx("32G", "01:00:00"), "dust-summary": genx("8G", "00:20:00"),
        "metallicity": genx("16G", "00:30:00"), "pilot": genx("16G", "02:00:00"),
-       "infrared": genx("64G", "04:00:00"), "thermometer": genx("8G", "02:00:00"),     # infrared: one task, 2.8e6 stars
+       "infrared": genx("64G", "04:00:00"), "thermometer": genx("8G", "03:00:00"),     # infrared: one task, 2.8e6 stars; thermometer: 54–57 min measured (r3), the slowest unknown
        "thermo-summary": genx("8G", "00:20:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},

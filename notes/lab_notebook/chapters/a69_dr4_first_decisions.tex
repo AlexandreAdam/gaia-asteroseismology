@@ -1,0 +1,116 @@
+\chapter[DR4's first day: the domain, the metallicity, the first look]{DR4's first day: the domain, the
+metallicity, the first look (2026-12-02)}\label{ch:a69_dr4_first_day}
+
+\section{Purpose}\label{sec:a69_purpose}
+Gaia DR4 was released on 2026-12-02 and read from rusty's mirror the same day (the DR4 runbook,
+\code{design/\allowbreak{}dr4\_runbook.md}, holds the operations: the mirror's layout, the failures and their fixes,
+the numbers). Its first data, DR4's own astrophysical parameters on the \drbKept{} pre-cut stars, put three choices made
+before the release in question:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{T1's domain} (Chapter~\ref{ch:a30_domain}): a box in $(\log L, T_{\rm eff})$ chosen to cover the luminous
+  giants, not to separate their evolutionary stages. The scaling relations differ between the red giant branch (RGB),
+  the core-helium burners and the asymptotic giant branch (AGB); a sample mixing them in unknown proportions would
+  blur the law, and the law's low end should reach the luminous giants \emph{Kepler} measured, as the anchor.
+\item \textbf{The thermometer's metallicity} (Chapter~\ref{ch:a47_metallicity}, the ladder of 2026-11-24: GSP-Spec
+  with clean flags, else GSP-Phot, else the population's prior): GSP-Phot's [M/H] on DR4 piles at its grid's edge.
+\item \textbf{The first look's per-star stage} (the runbook's D2: the NPE route on a 2\,000-star pilot): the faint
+  stars' coverage failure is still unexplained (Chapter~\ref{ch:a66_model_error}, check 3: the control fails
+  too), and the calibration that would explain it (study 103, \code{sbc-v0}) had not run.
+\end{itemize}
+\textbf{What waited on them:} the pilot's selection, the thermometer's run on every pre-cut star, and which route and
+which stars the first per-star stage runs.
+
+\section{What we did}\label{sec:a69_did}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{The evolutionary phases on the HR diagram} (the DR4 book's dr29, \code{studies/\allowbreak{}dr4\_book\_checks.py},
+  \code{rgb\_band\_figure}): MIST's isochrones as a population, constant star formation from 0.1 to 12.6\,Gyr,
+  $[{\rm Fe/H}]\sim\N(-0.2,0.3)$ (the population model's), Kroupa's initial mass function, each isochrone point
+  weighted by $\xi(m)\,\Delta m_{\rm init}\,\Delta t$; per pixel of $(\log T_{\rm eff},\log L)$ the share of each
+  phase (RGB, core-helium burning, early AGB, thermally pulsing AGB). The shares hold at fixed luminosity for a
+  magnitude-limited sample too (every phase at a given $L$ is seen to the same distance).
+\item \textbf{A band along the branch} from those shares: the bottom edge above the red clump, the top edge below the
+  branch's tip, and a hot edge 300\,K above MIST's RGB ridge, which runs from 4\,408\,K at $\log L=2.1$ with a slope
+  of $-806$\,K per dex. On DR4's stars by GSP-Phot's $T_{\rm eff}$ and FLAME's luminosity.
+\item \textbf{GSP-Phot against GSP-Spec} on the same stars: the [M/H] of both, where both exist, inside the band.
+\end{itemize}
+
+\section{Results}\label{sec:a69_results}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr29_rgb_band}
+\caption{The box before (dashed) and T1's band (green). Left: DR4's pre-cut stars, FLAME's luminosity against
+GSP-Phot's $T_{\rm eff}$. Right: MIST as a population, each pixel coloured by its most common phase.}
+\label{fig:a69_band}
+\end{figure}
+
+\paragraph{The box mixes the stages.} By MIST the box held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners
+(intermediate-mass stars, 600--700\,K hotter than the branch at the same luminosity), \drbBoxEagb\,\% early AGB and
+\drbBoxTpagb\,\% thermally pulsing AGB (the box's top, above the branch's tip, holds little else).
+
+\paragraph{The band.} $2.0\le\log L/L_\odot\le3.2$, $T_{\rm eff}\ge3300$\,K and
+\begin{equation}
+\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0),
+\label{eq:a69_hot}
+\end{equation}
+4\,789\,K at the bottom to 3\,822\,K at the top (the line 300\,K above the ridge, straight in $\log T_{\rm eff}$ to
+within 30\,K, so that the population fit's selection is a straight edge in $(\ell,\tau)$). By MIST it holds
+\drbBandRgb\,\% RGB, \drbBandHe\,\% core-helium burners, \drbBandEagb\,\% early AGB and \drbBandTpagb\,\% thermally
+pulsing AGB, and keeps \drbBandRgbKept\,\% of the RGB between its luminosity edges: \drbBandStars{} DR4 stars against
+\drbBoxStars{} in the box. Each edge does one job: the hot edge removes the core-helium burners, the top edge the
+thermal pulses, the bottom edge the red clump ($\log L\approx1.6$--1.9). The early AGB cannot be cut: 100--150\,K
+hotter than the branch at the same luminosity, it sits inside the branch's own spread in metallicity, and Gaia gives
+no period spacing to tell the two apart. Its share rises in the band because the other contaminants leave.
+
+\paragraph{The band reaches \emph{Kepler}.} At $\log L=2.0$--2.5 the population model puts $\nu_{\max}$ at
+4.6--18\,µHz, the luminous giants \emph{Kepler} measured, below Gaia's spin alias at 46\,µHz (four cycles a day). The
+pre-cut already holds them (it reaches $\log L\approx1.5$): no data step reruns.
+
+\paragraph{GSP-Phot's metallicity.} Of the band's \drbHrInside{} stars, \drbBandWithSpec{} have a GSP-Spec [M/H] (the
+share with clean flags is the thermometer's to count). Where both exist, GSP-Phot reads \drbPhotMinusSpec\,dex against
+GSP-Spec, with a robust spread of \drbPhotMinusSpecSpread\,dex, beside its pile-up at its grid's edge (+0.8,
+dr27).
+
+\section{Discussion}\label{sec:a69_discussion}
+The band trades a fifth of the box's luminous top (the AGB and the long-period variables, the purity question of
+Section~\ref{sec:a16_purity}) for half a dex at the bottom, where the giants are many, the stages cleaner and
+\emph{Kepler} gives the anchor; the price is higher frequencies, smaller amplitudes and a per-star S/N that is mostly
+the population's to use. The shares are MIST's, through an assumed star-formation history: indicative, not measured.
+A fixed hot edge cuts metal-poor RGB stars, which are hotter; an edge following each star's [Fe/H] would not.
+
+A cut on GSP-Spec's availability was considered and refused: its flags depend on $T_{\rm eff}$, $\log g$ and the
+spectrum's S/N, so the cut would bias the band's coolest, most luminous part and enter the population fit's selection
+term; a star without a clean GSP-Spec value keeps its place with the population's prior, its spread carried into
+$(\ell,\tau)$ through the thermometer's Jacobian (A47).
+
+The first look on bright stars only is a stratified pilot, not a population sample: the law on it (study 84) is a
+check of the chain on real data, not the result.
+
+\section{Decisions}\label{sec:a69_decisions}
+\begin{decision}{T1's domain is a band along the red giant branch (2026-12-02, accepted)}
+$2.0\le\log L/L_\odot\le3.2$, $T_{\rm eff}\ge3300$\,K and the hot edge of Eq.~\eqref{eq:a69_hot}; $G$, the rows and
+$\hat s_G$ as before (\code{amortized.domain.T1}: \code{Domain.hot}, \code{inside}, \code{selection\_box}). The box of
+2026-11-17 is kept as \code{T1\_BOX} (\code{"t1-box"}) for the studies and simulations made with it. The population
+fit's selection carries the sloped edge (\code{Survey.box}'s fifth column; checked against a Monte Carlo of the cut).
+To do before the band's per-star results are trusted: study 62's head retrained on it (it learned $\nu_{\max}$
+0.17--4.6\,µHz), the simulated list's table regenerated from DR4 down to $\log L\approx1.8$, and the hot edge by
+[Fe/H] considered.
+\emph{Why:} the box mixed the stages (\drbBoxRgb\,\% RGB by MIST); the band is \drbBandRgb\,\% RGB, reaches
+\emph{Kepler}'s luminous giants and costs no new data.
+\end{decision}
+
+\begin{decision}{GSP-Phot leaves the thermometer's metallicity (2026-12-02, accepted; amends 2026-11-24)}
+A star's [Fe/H] is GSP-Spec's with its first 13 flags zero, its error inflated by its pull against APOGEE; else the
+fit is made at the population's $-0.2\pm0.3$ and $\hat\varphi$ is recorded as missing
+(\code{tasks.thermometer.metallicity\_ladder}). No selection on GSP-Spec.
+\emph{Why:} GSP-Phot reads \drbPhotMinusSpec\,dex against GSP-Spec with \drbPhotMinusSpecSpread\,dex of spread and
+piles at its grid's edge; the prior is wide and honest, and a cut on GSP-Spec would bias the band's cool end.
+\end{decision}
+
+\begin{decision}{The first look runs the grid on the bright stars (2026-12-02, accepted)}
+The first per-star stage on DR4 is the grid (no network, no ladder) on a pilot of S/N $\ge3$ (study 55's top band), at
+most 150 stars in each of the sparse, typical and rich epoch cells, inside the band (study 83's
+\code{dr4-bright-grid-v0}); the NPE pilot was withdrawn before it ran. Study 103's calibration (\code{sbc-v0}) runs
+first: a flat rank histogram in the faint third returns the faint stars to the next pilot.
+\emph{Why:} the faint stars' coverage failure is unexplained (A66), and the grid's likelihood is the sharpest where
+the stars are bright.
+\end{decision}

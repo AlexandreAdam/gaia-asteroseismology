@@ -296,6 +296,13 @@ def parameters_figure(P, nums, save):
     ax[1].legend(loc="upper left")
     save(fig, "dr27_hr_dr4.pdf")
     inside = ok & ps.t1_inside(teff, log_l)
+    spec, phot = cols.get("mh_gspspec", np.full(teff.size, np.nan)), cols.get("mh_gspphot", np.full(teff.size, np.nan))
+    both = inside & np.isfinite(spec) & np.isfinite(phot)          # GSP-Phot against GSP-Spec in T1's band (2026-12-02)
+    diff = (phot - spec)[both]
+    med = float(np.median(diff)) if diff.size else np.nan
+    nums.update(drbBandWithSpec=f"{int(np.sum(inside & np.isfinite(spec))):,}".replace(",", r"\,"),
+                drbPhotMinusSpec=f"{med:+.2f}",
+                drbPhotMinusSpecSpread=f"{1.4826 * np.median(np.abs(diff - med)):.2f}" if diff.size else "--")
     nums.update(drbHrStars=f"{int(ok.sum()):,}".replace(",", r"\,"),
                 drbHrInside=f"{int(inside.sum()):,}".replace(",", r"\,"),
                 drbFehPhotMedian=f"{np.nanmedian(cols.get('mh_gspphot', np.nan)):+.2f}",

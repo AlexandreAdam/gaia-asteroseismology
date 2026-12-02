@@ -77,7 +77,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 
 ## 4. The release: steps, commands, go/no-go
 
-### Where we are (2026-12-02, 16:20 UTC)
+### Where we are (2026-12-02, 20:20 UTC)
 
 | step | run | state |
 |---|---|---|
@@ -89,9 +89,11 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | locked tables | `Astrophysical_parameters/Ap*`, `Auxiliary/CommandedScanLaw` | **readable** (the owner fixed the permissions, 13:30 UTC) |
 | late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`) | **done** (findings 2); its slim copy `dr4-mirror-slim-ap-v0` fetched, dr27 drawn |
 | quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
-| campaign | `gs-dr4-campaign-v0-r1` (study 83) | **running**: clean-list and clean-quiet done (findings 4); thermometer 50 running, 50 waiting on genx's 50-job limit; quiet waits for slots, then instrument (4 h), pilot, stars, merge, rung1, merge1 |
-| thermometer slim | `dr4-thermometer-slim-v0` | **planned** (55dbe4e; 1 genx task, 16 GB, 20 min): submit after the thermometer's summary, after the update |
-| older GPU runs | `reference-floor-v0`, `sbc-v0` | 50 pending tasks **held** (`scontrol hold`); sbc-v0 (7589545) released before `dr4-bright-grid-v0` (D2); reference-floor-v0 (7589171–7589173) after it |
+| campaign | `dr4-campaign-v0` (study 83; bundles r1–r4) | **done where it matters**: clean-list, clean-quiet (findings 4), metallicity, quiet, instrument (r1). Its thermometer (r1–r4: the time-outs, then GSP-Phot dropped) and its NPE pilot, stars, rung1, merge1 cancelled before they started |
+| thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **running** since ~19:45 UTC: 100 genx tasks (50 at once; ~1 h each measured), then thermo-summary and the slim copy; GSP-Phot out (decision 3) |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **planned** (re-planned for `dr4-thermometer-v1`; its first, held submission cancelled): submit after the thermometer's summary (instrument done) |
+| calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
+| older GPU runs | `reference-floor-v0` | 40 tasks **held**: release after `dr4-bright-grid-v0` (7589171–7589173) |
 
 **Today's findings** (2026-12-02; the numbers behind the book's dr11–dr28):
 
@@ -159,19 +161,31 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
    hot edge by each star's [Fe/H]. Until (a), the pilot's stars below ℓ 2.5 run on a head outside its training: k̂
    flags them to rung 1's 16 384 draws.
 
-**The thermometer's rerun** (after 7): the remaining thermometer tasks cancelled (they would time out too and hold
-genx slots that quiet needs); the fix committed and pushed; `asl software update`; `resubmit gs-dr4-campaign-v0-r1`
-(the thermometer and everything cancelled below it). Its preview must show the new pilot waiting on r1's live
-instrument job; if it does not, wait for instrument to finish before resubmitting.
+**Decisions of the day** (the lab notebook's Chapter A69 tells them; the decisions log, Appendix D):
+1. **The blend prior "fixed"** for the stage; the physical prior as its own A/B run later (F6, study 101).
+2. **T1's domain is a band along the red giant branch** (finding 8; dr29): ℓ 2.0–3.2, T_eff ≥ 3300 K, below the hot
+   edge; the box kept as `t1-box`.
+3. **GSP-Phot leaves the thermometer's metallicity**: clean GSP-Spec, else the population's −0.2 ± 0.3; no cut on
+   GSP-Spec (GSP-Phot reads +0.24 dex against GSP-Spec on the band, 0.26 dex spread).
+4. **The first look is the grid on a bright pilot** (D2): S/N ≥ 3, ≤ 450 stars, the band; sbc-v0 first.
+5. **The quiet stars at `QUIET_SHARE` 0.09** (309 820), and the pilot cut to T1's domain by our thermometer.
+
+**How the thermometer got here** (after 7): r1 timed out (the cache); r2 ran the old code (the fix not yet pushed);
+r3 ran 0–48 on the fix, r4 49–99 (`resubmit` had missed indices cancelled before they started: fixed in 5a537ce); r3's
+two finished tasks took 54 and 57 min; then GSP-Phot was dropped and r3, r4 cancelled for `dr4-thermometer-v1`.
+`dr4-thermometer-v1` went in with a 2 h limit (the 3 h re-plan came seconds late): a few time-outs are possible, and
+`resubmit` reruns them. **Lesson:** with a run's thermometer in a separate bundle, nothing makes a later run wait for it;
+submit the reader only once the writer's summary exists.
 
 **Next, in order:**
-1. The thermometer's rerun (above); its 100 tasks and `thermo-summary` done → submit `dr4-thermometer-slim-v0` → fetch
-   its `slim/` → dr28 and dr14 drawn, the book rebuilt; the 2MASS match rate from the summary's `no_Ks` count.
-2. One clean file fetched (a batch of `dr4-campaign-v0/clean-list`) for its row flags (finding 4).
-3. The campaign's quiet → instrument (r1) and thermometer → thermo-summary (r3, r4); release sbc-v0's held tasks;
-   then submit `dr4-bright-grid-v0` (D2: the grid on the bright pilot); the other held GPU tasks after it.
-4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5`: a check, not the result), then the result
-   book.
+1. `sbc-v0` done → fetch its `summary/` → `python studies/103_sbc.py --read` (bw01): the faint third flat or not.
+2. `dr4-thermometer-v1` done → fetch its `slim/` → dr14, dr28 drawn, the book rebuilt; the 2MASS match rate (`no_Ks`)
+   and the share of band stars with clean GSP-Spec (`feh_source`).
+3. Submit `dr4-bright-grid-v0` (instrument is done); release reference-floor-v0's held tasks after it.
+4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5` and `dr4-thermometer-v1`: a check, not the
+   result), then the result book.
+5. Open: one clean file fetched for its row flags (finding 4, the 92.6 against 74 epochs); the band's to-dos (finding 8:
+   the head retrained, the simulated table regenerated, the hot edge by [Fe/H]).
 
 **Fetching** is by `rsync` until autoslurm's fetch exists (G1): `rsync -a rusty:/mnt/home/aadam/ceph/gaia-seismo/<run>/<stage>
 data/runs/<run>/`. Small summaries can also be read from a task's log (`asl inspect <run> --job <stage> --log`).
