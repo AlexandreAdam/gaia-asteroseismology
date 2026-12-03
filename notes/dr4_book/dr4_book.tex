@@ -109,11 +109,11 @@ DR4's 66 months.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr31_held_out_sky}
-\caption{dr31, the held-out lune and the cross-validation on the sky (Alexandre, 2026-12-02/03; the DR4 runbook's D2): T1's band stars as in dr29, a random 40\,000 of them. H (black): the held-out sky, scored once, after the model is frozen: the lune, ecliptic longitude \drbHeldLon$^\circ$ pole to pole (the network's test lune at its eastern end; \drbLuneStars{} stars, \drbLuneShare\,\%), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars, \drbBulgeShare\,\%); \drbHeldStars{} stars, \drbHeldShare\,\% of the band. 1--8 (colours): the cross-validation's sectors of 36$^\circ$ from H's eastern edge, each label at its stars' median place; Table~\ref{tab:drb_folds}.}
+\caption{dr31, the held-out lune and the cross-validation on the sky (Alexandre, 2026-12-02/03; the DR4 runbook's D2): T1's band stars as in dr29, a random 40\,000 of them. Black: the held-out sky, scored once, after the model is frozen: the lune, ecliptic longitude \drbHeldLon$^\circ$ pole to pole (the network's test lune at its eastern end; \drbLuneStars{} stars, \drbLuneShare\,\%), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars, \drbBulgeShare\,\%); \drbHeldStars{} stars, \drbHeldShare\,\% of the band. Colours: the cross-validation's sectors of 36$^\circ$ from the lune's eastern edge, named in the legend; Table~\ref{tab:drb_folds}.}
 \end{figure}
 \begin{table}[htbp]
 \centering\small
-\caption{Which stars train and which test (dr31). Each cross-validation fold fits the law on seven sectors and scores the eighth; H, the held-out lune, is in no fold and is scored once, last, by the law fitted on all eight sectors (\drbTrainStars{} stars). Counts on T1's band (GSP-Phot, FLAME).}\label{tab:drb_folds}
+\caption{Which stars train and which test (dr31). Each cross-validation fold fits the law on seven sectors and scores the eighth; The held-out sky (lune and bulge wedge) is in no fold and is scored once, last, by the law fitted on all eight sectors (\drbTrainStars{} stars). Counts on T1's band (GSP-Phot, FLAME).}\label{tab:drb_folds}
 \begin{tabular}{rlll}
 \toprule
 fold & scored (test) & its stars & fitted on (training) \\
@@ -127,7 +127,7 @@ fold & scored (test) & its stars & fitted on (training) \\
 7 & sector 7, \drbFoldSevenLon$^\circ$ & \drbFoldSevenStars{} (\drbFoldSevenShare\,\%) & the other seven sectors \\
 8 & sector 8, \drbFoldEightLon$^\circ$ & \drbFoldEightStars{} (\drbFoldEightShare\,\%) & the other seven sectors \\
 \midrule
-final & H: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars) & \drbHeldStars{} (\drbHeldShare\,\%) & all eight sectors \\
+final & held out: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars) & \drbHeldStars{} (\drbHeldShare\,\%) & all eight sectors \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -141,6 +141,67 @@ above it is the runbook's case I2.
 \drbFigure{1}{dr02_instrument}
 \caption{dr02, left: the fitted jitter $j_0$ against G, one curve per colour bin, with the simulator's floor, DR3's per-CCD scatter over $\sqrt9$ and the rehearsal's planted value. Right: the quiet stars' colours against the pilot giants'; grey, colours with no quiet star, where $j_0$ is held at the reddest bin's value (\drbRedderThanQuiet\,\% of the giants). Expect: $j_0$ near $10^{-3}$, falling with G; A46 puts the extrapolation's error at $-8$\,\% (nominal) to $-30$\,\% (if redder stars are noisier), the instrument's largest.}
 \end{figure}
+
+\section{DR4's instrument fit (2026-12-03)}
+The fit of the campaign's \texttt{instrument} stage (\texttt{dr4-campaign-v0}, r1) on \drbInsStars{} quiet stars
+(dwarfs and subgiants, $G$ 7.5--13.5), in six $G$ bins and three colour bins, \drbInsPixels{} sky pixels and 67 drift
+bins; read with study 108 on the stars' own epochs. Its star-excess model was off; it is fitted again as
+\texttt{dr4-instrument-v1} (the runbook), which the bright run reads.
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr32_instrument_jitter}
+\caption{dr32, the instrument fit by $G$ and colour: left, the excess white noise $j_0$ with its error; right, the
+outlier rate $\varepsilon$ (bins with at least 20 stars). The spike at $G$ 10.5--11.5 in the middle colour is the
+$G\approx11$ feature (Section~\ref{sec:drb_g11}), fitted there as jitter rather than as outliers.}
+\end{figure}
+
+\paragraph{The jitter dominates the reported errors.} The median $j_0$ is \drbInsJitterMedian\,ppt. The quiet stars'
+reported error per epoch is \qoReportedTen, \qoReportedEleven, \qoReportedTwelve{} and \qoReportedThirteen\,ppt at
+$G$ 10, 11, 12 and 13, their robust scatter \qoScatterTen, \qoScatterEleven, \qoScatterTwelve{} and
+\qoScatterThirteen\,ppt: the real noise per epoch is about twice the reported error, and the jitter is most of it.
+
+\paragraph{DR4's noise is about half the simulator's.} The simulator's per-epoch error at $G=11$ is
+\qoSimulatorEleven\,ppt (from DR3), \qoSimulatorJitterEleven\,ppt with its jitter: the noise behind the S/N along T1's
+band (the runbook's \S2). DR4's quiet stars scatter by \qoScatterEleven\,ppt there. On DR4 the S/N is therefore about
+twice the simulator's: a star on the amplitude relation reaches S/N 1 at $\log L\approx3.0$, not 3.3. The networks'
+training and study 103's calibration used the larger noise: conservative.
+
+\paragraph{The $G\approx11$ feature.}\label{sec:drb_g11} At $G$ 10.8--11.6, in every colour, the quiet stars carry
+extra outlier epochs: \qoOutlierFeature\,\% of a star's epochs lie more than 5 robust widths from its median at
+$G$ 11.0--11.5 (\qoOutlierFeatureRed\,\% for the reddest), against \qoOutlierOutside\,\% elsewhere. They are steps of
+about 1\,\% in flux, as often brighter as fainter, spread over the five years; the stars' standard deviation over their
+robust scatter rises from \qoTailOutside{} to \qoTailFeature: heavy tails, not more Gaussian noise. DR4's reported
+errors rise there too. The likely cause, to confirm against DR4's documentation and the per-CCD flags: Gaia reads bright
+stars with TDI gates and window classes chosen on board from each transit's own magnitude, with thresholds between
+$G\approx11$ and 12; the on-board magnitude scatters by 0.1--0.2\,mag, so a star near a threshold is read in different
+configurations on different transits, each calibrated slightly differently. The r1 fit absorbed the feature as outliers
+in the blue and red bins but as jitter in the middle one (\drbInsFeatureJitter\,ppt); the refit gives $G$ 10.8--11.6 a
+bin of its own. Giants there carry about three times the usual outlier share.
+
+\paragraph{The reddest bright bins.} The fit's outlier rate of 17--18\,\% for BP$-$RP${}>1.3$ and $G<10.5$
+(\qoRedBrightStars{} stars) is not in the data: their epochs lie beyond 5 robust widths \qoRedBrightOutlier\,\% of the
+time, as every other colour's. In bins this small the fit trades $j_0$ for $\varepsilon$.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr33_instrument_sky_drift}
+\caption{dr33, top: the jitter's sky factor $e^{\eta}$ (level-4 pixels; rms of $\eta$ \drbInsEtaRms, from
+\drbInsSkyLow{} to \drbInsSkyHigh). Bottom: the calibration drift $d(t)$ in $G$ (rms \drbInsDriftRms\,ppt).}
+\end{figure}
+
+\paragraph{The sky factor and the stars that are not quiet.} $e^\eta$ is mostly 0.7--1.3, a little higher along the
+Galactic plane. \drbInsHotPixels{} pixels lie above 2, scattered with no pattern: in each, one star holds most of the
+pixel's excess, scattering hundreds of times its reported error. The quiet sample holds stars that are not quiet,
+\qoStars{} of them (\qoShare\,\%) with a scatter above \qoRmin{} times their error (study 108's catalogue): \qoVariable{}
+variable, \qoDips{} with mostly fainter excursions (eclipsing-binary candidates), \qoExcursions{} with excursions both
+ways, \qoGlitch{} with one or two bad epochs, \qoTwoState{} two-state (a neighbour in the window on some scan
+directions). \qoAboveTwice{} have an epoch above twice their flux; the largest, $\times$18--20, are single transits
+whose partner in the same pass, 106 minutes later, is normal: bad transits, not microlensing. \qoEpisodes{} show one
+brightening over weeks, candidates for a study of their own. Without the star-excess model, each such star raised its
+pixel's jitter: conservative for the giants there (their S/N under-estimated), not biased. The refit turns the model on.
+
+\paragraph{The drift} is at most 0.1\,ppt after mid-2015 (rms \drbInsDriftRms\,ppt), against about 1.1\,ppt of noise
+per epoch: negligible.
 
 \chapter{The sky}
 Maps in Galactic coordinates (Mollweide; longitude growing to the left), each quantity averaged in HEALPix pixels from

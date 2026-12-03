@@ -115,6 +115,37 @@ def catalogue(st: dict, instrument=RUN / "instrument" / "instrument.npz") -> dic
     return out
 
 
+def noise_numbers(st: dict) -> dict:
+    """The quiet stars' noise against the reported errors and the simulator's, and the G ≈ 11 feature (the DR4 book's
+    instrument chapter; the runbook's findings): numbers ``qo…``."""
+    from gaia_asteroseismology.simulation.photometric_noise import per_transit_error
+    from gaia_asteroseismology.simulation.star_data import relative_error
+    G, c, ok = st["G"], st["bp_rp"], st["n"] >= 30
+
+    def band(lo, hi, extra=True):
+        return ok & (G >= lo) & (G < hi) & extra
+    nums = {}
+    for g, word in ((10, "Ten"), (11, "Eleven"), (12, "Twelve"), (13, "Thirteen")):
+        k = band(g - 0.25, g + 0.25)
+        nums[f"qoScatter{word}"] = f"{1e3 * np.median(st['mad'][k]):.2f}"
+        nums[f"qoReported{word}"] = f"{1e3 * np.median(st['sigma'][k]):.2f}"
+    sim = float(relative_error(per_transit_error(11.0)))
+    nums["qoSimulatorEleven"] = f"{1e3 * sim:.2f}"
+    nums["qoSimulatorJitterEleven"] = f"{1e3 * np.hypot(sim, 1.2e-3):.2f}"
+    outside = band(7.5, 10.7) | band(11.8, 13.5)
+    nums["qoOutlierOutside"] = f"{100 * np.mean(st['f_out'][outside]):.1f}"
+    nums["qoOutlierFeature"] = f"{100 * np.mean(st['f_out'][band(11.0, 11.5)]):.1f}"
+    nums["qoOutlierFeatureRed"] = f"{100 * np.mean(st['f_out'][band(11.0, 11.5, c >= 1.3)]):.1f}"
+    red = band(7.5, 10.5, c >= 1.3)
+    nums["qoRedBrightStars"] = str(int(red.sum()))
+    nums["qoRedBrightOutlier"] = f"{100 * np.mean(st['f_out'][red]):.1f}"
+    with np.errstate(invalid="ignore", divide="ignore"):
+        tail = st["sd"] / st["mad"]
+    nums["qoTailOutside"] = f"{np.median(tail[outside]):.1f}"
+    nums["qoTailFeature"] = f"{np.median(tail[band(11.0, 11.5)]):.1f}"
+    return nums
+
+
 def main():
     st = per_star()
     cat = catalogue(st)
@@ -137,6 +168,9 @@ def main():
             "qoHotTop": str(int(cat["hot_pixel_top"].sum())), "qoRmin": f"{R_MIN:g}",
             "qoEpisodes": str(int(cat["episode"].sum())), "qoAboveTwice": str(int((cat["max_dev"] > 1).sum())),
             **{f"qo{k.replace('-', ' ').title().replace(' ', '')}": str(int(c)) for k, c in zip(kinds, counts, strict=True)}}
+    nums.update(noise_numbers(st))
+    for k in sorted(nums):
+        print(k, nums[k])
     support.replace_numbers("qo", nums)
     return cat
 

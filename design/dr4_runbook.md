@@ -280,15 +280,15 @@ submit the reader only once the writer's summary exists.
 
 | fold | scored (test) | stars scored | fitted on (training) | never used |
 |---|---|---|---|---|
-| 1 | sector 1, 168–204° | 45 074 (5.2 %) | the other 7 sectors: 663 214 | H |
-| 2 | sector 2, 204–240° | 107 144 (12.3 %) | the other 7 sectors: 601 144 | H |
-| 3 | sector 3, 240–276, less the wedge° | 184 030 (21.2 %) | the other 7 sectors: 524 258 | H |
-| 4 | sector 4, 276–312° | 203 017 (23.4 %) | the other 7 sectors: 505 271 | H |
-| 5 | sector 5, 312–348° (the network's validation lune) | 55 878 (6.4 %) | the other 7 sectors: 652 410 | H |
-| 6 | sector 6, 348–24° | 32 720 (3.8 %) | the other 7 sectors: 675 568 | H |
-| 7 | sector 7, 24–60° | 32 565 (3.7 %) | the other 7 sectors: 675 723 | H |
-| 8 | sector 8, 60–96° | 47 860 (5.5 %) | the other 7 sectors: 660 428 | H |
-| final | **H: the lune, 96–168° (86 541, 10.0 %), and the bulge wedge, 262.3–271.3° (73 656, 8.5 %)** | 160 197 (18.4 %) | all 8 sectors: 708 288 | — |
+| 1 | sector 1, 168–204° | 45 074 (5.2 %) | the other 7 sectors: 663 214 | the held-out sky |
+| 2 | sector 2, 204–240° | 107 144 (12.3 %) | the other 7 sectors: 601 144 | the held-out sky |
+| 3 | sector 3, 240–276, less the wedge° | 184 030 (21.2 %) | the other 7 sectors: 524 258 | the held-out sky |
+| 4 | sector 4, 276–312° | 203 017 (23.4 %) | the other 7 sectors: 505 271 | the held-out sky |
+| 5 | sector 5, 312–348° (the network's validation lune) | 55 878 (6.4 %) | the other 7 sectors: 652 410 | the held-out sky |
+| 6 | sector 6, 348–24° | 32 720 (3.8 %) | the other 7 sectors: 675 568 | the held-out sky |
+| 7 | sector 7, 24–60° | 32 565 (3.7 %) | the other 7 sectors: 675 723 | the held-out sky |
+| 8 | sector 8, 60–96° | 47 860 (5.5 %) | the other 7 sectors: 660 428 | the held-out sky |
+| final | **held out: the lune, 96–168° (86 541, 10.0 %), and the bulge wedge, 262.3–271.3° (73 656, 8.5 %)** | 160 197 (18.4 %) | all 8 sectors: 708 288 | — |
 
 The bulge wedge (Alexandre, 2026-12-03; `rehearsal.bulge_wedge`): 9° of ecliptic longitude centred on the Galactic
 centre's 266.84°, pole to pole, so that the held-out stars are not all on the anticentre side; cut out of sector 3.

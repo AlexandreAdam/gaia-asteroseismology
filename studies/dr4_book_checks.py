@@ -500,7 +500,9 @@ def instrument_figures(P, nums, save):
     nums.update(drbInsStars=f"{int(summary.get('stars', f['n_bin'].sum())):,}".replace(",", r"\,"),
                 drbInsJitterMedian=f"{1e3 * np.median(j):.2f}", drbInsJitterMax=f"{1e3 * j.max():.1f}",
                 drbInsEtaRms=f"{np.std(eta):.2f}", drbInsSkyLow=f"{np.exp(eta.min()):.2f}",
-                drbInsSkyHigh=f"{np.exp(eta.max()):.1f}", drbInsDriftRms=f"{1e3 * float(np.std(f['drift'])):.3f}")
+                drbInsSkyHigh=f"{np.exp(eta.max()):.1f}", drbInsDriftRms=f"{1e3 * float(np.std(f['drift'])):.3f}",
+                drbInsHotPixels=str(int(np.sum(np.exp(eta) > 2))), drbInsPixels=str(int(eta.size)),
+                drbInsFeatureJitter=f"{1e3 * float(np.nanmax(f['j0'])):.1f}")
 
 
 def rgb_band_figure(P, nums, save):
