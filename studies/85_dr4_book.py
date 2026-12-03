@@ -54,7 +54,8 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     "candidates": ("dr4-bright-grid-v0/pilot/candidates.npz", "rehearsal-v1-pilot-r2/select/candidates.npz"),
     "stars_rung0": ("dr4-bright-grid-v0/merge/stars.h5", "rehearsal-v1-pilot-r2/merge/stars.h5"),
     "quiet": ("dr4-campaign-v0/quiet/epochs.npz", "rehearsal-v1-pilot-r2/quiet/epochs.npz"),
-    "metallicity": ("dr4-campaign-v0/metallicity/summary.json", "metallicity-validation-v0/summary/summary.json"),
+    "metallicity": ("dr4-thermometer-v2/metallicity/summary.json",   # v2's (the campaign's read no clean flag)
+                     "metallicity-validation-v0/summary/summary.json"),
 }
 DRY_FIGURES = "dr4_dry"        # the dry run's figures, under figures/: the book shows only figures/ (DR4's)
 LAW_MAXITER = 10_000           # study 84's FIT["maxiter"]
@@ -118,12 +119,12 @@ def _colour_labels(edges) -> list[str]:
 
 def build(dry: bool = False, write: bool = True) -> dict:
     """Every figure and number of the book (module docstring)."""
+    import dr4_book_checks
     import matplotlib.pyplot as plt
     import plot_style as ps
     import study_support as support
 
     from gaia_asteroseismology.conventions import per_day_to_microhertz
-    from gaia_asteroseismology.star_inference import star_stage as ss
     P = _paths(dry)
     nums = {"drbSource": "a dry run on the rehearsal's pilot r2 (simulated DR4 files)" if dry else "Gaia DR4"}
     WIDTH, COLOURS = ps.WIDTH, ps.COLOURS
@@ -173,7 +174,7 @@ def build(dry: bool = False, write: bool = True) -> dict:
                 with np.load(P["quiet"]) as z:
                     colour_sets.append(("Quiet stars", np.asarray(z["bp_rp"], float), COLOURS[5]))
             if P["pilot"].exists() and P["stars"].exists():
-                colour_sets.append(("Pilot giants", np.asarray(ss.read(P["stars"])["stars"]["bp_rp"], float),
+                colour_sets.append(("Pilot giants", np.asarray(dr4_book_checks.read_stage(P["stars"])["stars"]["bp_rp"], float),
                                     COLOURS[3]))
             bins = np.linspace(0.0, 4.0, 41)
             red_quiet = np.nan
@@ -199,7 +200,7 @@ def build(dry: bool = False, write: bool = True) -> dict:
                         drbDriftRms=f"{1e3 * float(ins.get('drift_rms') or np.nan):.2f}")
         # dr03, dr04: the stage and the stars
         if P["stars"].exists():
-            st = ss.read(P["stars"])["stars"]
+            st = dr4_book_checks.read_stage(P["stars"])["stars"]
             status = np.char.decode(np.asarray(st["status"]).astype("S8"))
             khat, ess, sec = (np.asarray(st[k], float) for k in ("k_hat", "is_ess", "seconds"))
             rung = np.asarray(st.get("rung", np.zeros(status.size)), int)
@@ -271,7 +272,6 @@ def build(dry: bool = False, write: bool = True) -> dict:
             save(fig, "dr10_sky_dust.pdf")
             nums.update(drbDustStars=f"{sid.size:,}".replace(",", r"\,"), drbDustMeanMedian=f"{np.nanmedian(mean):.2f}",
                         drbDustSdMedian=f"{np.nanmedian(sd):.2f}")
-        import dr4_book_checks
         dr4_book_checks.build_checks(P, nums, save, dry, LAW_MAXITER)
         # dr05, dr06, dr07: the law
         law = P["law"]

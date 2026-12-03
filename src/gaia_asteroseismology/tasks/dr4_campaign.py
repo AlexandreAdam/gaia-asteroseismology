@@ -115,8 +115,10 @@ def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
                  epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
-                 min_rows: int = 30, seed: int = 0, thermometer: str = ""):
-    """The stage's pilot (module docstring). With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
+                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = ""):
+    """The stage's pilot (module docstring). ``hold_out_sky`` ("test": the held-out lune, ``rehearsal.held_out_by_sky``;
+    Alexandre, 2026-12-03): its stars are skipped before anything is measured on them (counted ``held_out``), so the
+    pilot fits none of them and nothing of theirs is written. With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
     decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
     (``amortized.domain.T1``: the luminosity range and the temperatures up to the hot edge); the others counted (``no_thermometer``,
     ``outside_box``)."""
@@ -146,7 +148,10 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": [], "G": [], "bp_rp": [],
            "over_scale": []}
     counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0,
-              **({"no_thermometer": 0, "outside_box": 0} if box is not None else {})}
+              **({"no_thermometer": 0, "outside_box": 0} if box is not None else {}),
+              **({"held_out": 0} if hold_out_sky else {})}
+    if hold_out_sky:
+        from .rehearsal import held_out_by_sky
     paths = {}
     for k in range(batches):
         path = clean_file_of(directory, k)
@@ -155,8 +160,13 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
         paths[k] = path
         counts["files"] += 1
         lcf = read_lightcurves(path)
+        held = (held_out_by_sky(np.array([s.source_id for s in lcf.sources], np.int64), hold_out_sky)
+                if hold_out_sky and lcf.sources else np.zeros(len(lcf.sources), bool))
         for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
             counts["stars"] += 1
+            if held[j]:                                          # the held-out lune: never measured, never fitted
+                counts["held_out"] += 1
+                continue
             if not (G_T1[0] <= src.G <= G_T1[1]):
                 counts["outside_g"] += 1
                 continue
@@ -205,7 +215,8 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     write_clean(part, lcf, producer="pilot-select (T1.18's pilot)",
                 provenance={"selection": json.dumps({"strata": strata, "epoch_strata": epoch_strata,
                                                      "cell_counts": cell_counts, "seed": seed, "max_scale": max_scale,
-                                                     "min_rows": min_rows, "thermometer": thermometer})})
+                                                     "min_rows": min_rows, "thermometer": thermometer,
+                                                     "hold_out_sky": hold_out_sky})})
     part.replace(ctx.output_dir / "pilot.h5")
     _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
                                          "scale": rec["scale"][by_file], "n_g": rec["n_g"][by_file],

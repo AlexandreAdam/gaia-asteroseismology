@@ -158,6 +158,12 @@ ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the pl
 # found the inference calibrated (A66); a run of its own on the campaign's clean files, instrument and thermometer (the
 # campaign's NPE pilot, stars, rung 1 cancelled)
 BRIGHT_NAME = "dr4-bright-grid-v0"
+# the instrument fitted again (2026-12-03, Alexandre; DR4_CAMPAIGN_STEP=instrument): r1 ran without the star-excess model,
+# so a few hundred stars that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5
+# mixed the window-and-gating feature at G 10.8–11.6 into one colour bin's jitter; the bright run reads this one
+INSTRUMENT_NAME = "dr4-instrument-v1"
+INSTRUMENT_G_EDGES = "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5"
+INSTRUMENT = f"{INSTRUMENT_NAME}/instrument/instrument.npz"
 BRIGHT_STRATA = "1,3,1e9"                  # study 55's two top S/N bands, 1–3 and ≥ 3 (the middle added 2026-12-02
                                             # after sbc-v0: the inference calibrated where the data inform, A66)
 BRIGHT_CELL_COUNTS = ",".join(["150"] * 6)  # epoch-major: (sparse, typical, rich) × (S/N 1–3, ≥ 3), at most 900 stars
@@ -179,7 +185,9 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
        "stars": {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": "32G",
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
-RES["bright"] = {**RES["stars"], "time": "04:00:00"}   # task_minutes 225 stops a task before it
+RES["bright"] = {**RES["stars"], "time": "04:00:00"}
+RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
+                                                    # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
 HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
 BLEND_PRIOR = "fixed"         # stated (runbook D2); decided 2026-12-02 by Alexandre: the validated likelihood, the
@@ -193,6 +201,10 @@ THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L
 # as a run of its own (DR4_CAMPAIGN_STEP=thermometer) beside the campaign's; the bright pilot and the law read it
 THERMO_NAME = "dr4-thermometer-v2"     # v1 (2026-12-02) found no clean GSP-Spec star: the flags read as numbers
 THERMO_SUMMARY = f"{THERMO_NAME}/thermo-summary/thermometer.npz"
+# the bright pilot cuts to T1's band by v1's (ℓ, T_eff) (2026-12-03, Alexandre: posteriors before v2 runs): the grid's
+# posteriors do not read the thermometer, only the selection does, and v1's (ℓ, τ) differ from v2's by tens of K
+# (the prior's [Fe/H]); the law (study 84) reads v2's
+PILOT_THERMOMETER = "dr4-thermometer-v1/thermo-summary/thermometer.npz"
 SLIM_THERMO_COLUMNS = ("source_id", "ell", "tau", "feh", "feh_measured", "feh_source", "teff", "teff_sd", "a0", "chi2",
                        "n_bands", "status")       # the book's copy (study 102's slim-thermo): no covariances, ~120 MB
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
@@ -218,23 +230,33 @@ def early(local: bool = False) -> Run:
 def bright(local: bool = False) -> Run:
     """The first look's per-star stage (``BRIGHT_NAME``; DR4_CAMPAIGN_STEP=bright; decided 2026-12-02): the pilot on
     the stars at S/N ≥ 1 (``BRIGHT_STRATA``: 1–3 and ≥ 3; ``BRIGHT_CELL_COUNTS`` in the six epoch × S/N cells,
-    inside T1's band by the thermometer), the grid on them (no network, no rung 1), and the merge, reading the
-    campaign's clean files, instrument fit and thermometer summary (submitted once ``instrument`` and
-    ``thermo-summary`` are done). A stratified bright pilot is not a population sample: the law on it is a check."""
+    inside T1's band by the thermometer, none in the held-out lune), the grid on them (no network, no rung 1), and the merge, reading the
+    campaign's clean files, ``INSTRUMENT`` (the refit) and ``PILOT_THERMOMETER`` (v1's summary: the selection only; done). A stratified bright pilot is not a population sample: the law on it is a check."""
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else BRIGHT_TASKS
     k = batch_counts()
-    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": f"{NAME}/instrument/instrument.npz",
+    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
-             "thermometer": THERMO_SUMMARY}
+             "thermometer": PILOT_THERMOMETER, "hold_out_sky": "test"}   # the held-out lune: not fitted (2026-12-03)
     stage = {**STAGE_OPTIONS, "lightcurves": f"{BRIGHT_NAME}/pilot/pilot.h5",
-             "instrument": f"{NAME}/instrument/instrument.npz", "method": "grid", "blend_prior": BLEND_PRIOR}
+             "instrument": INSTRUMENT, "method": "grid", "blend_prior": BLEND_PRIOR}
     return Run(BRIGHT_NAME, (
         Stage("pilot", "pilot-select", pilot, resources=res("pilot")),
         Stage("stars", "star-stage", stage, count=n, resources=res("bright"), depends_on=("pilot",)),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
               depends_on=("stars",)),
     ), description="Study 83, the first look's stage: the grid on the pilot at S/N ≥ 1 (two bands, T1's band)")
+
+
+def instrument_run(local: bool = False) -> Run:
+    """The instrument fitted again (``INSTRUMENT_NAME``; DR4_CAMPAIGN_STEP=instrument; 2026-12-03): the campaign's quiet
+    stars, the star-excess model on (each star quiet or carrying its own excess), the G bins split at 10.8 and 11.6.
+    One genx task: r1 took 2.5 h without the star-excess model."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    return Run(INSTRUMENT_NAME, (
+        Stage("instrument", "instrument-fit", {"epochs": f"{NAME}/quiet/epochs.npz", "star_excess": True,
+                                               "g_edges": INSTRUMENT_G_EDGES}, resources=res("instrument-refit")),
+    ), description="Study 83: the instrument fitted again (star excess on, G bins split around 11)")
 
 
 def thermometer_stage(precut: str, src: dict, res, metallicity: str = f"{NAME}/metallicity/summary.json") -> Stage:
@@ -302,6 +324,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright()
     if step == "thermometer":
         return thermometer_run()
+    if step == "instrument":
+        return instrument_run()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",

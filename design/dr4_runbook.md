@@ -66,7 +66,9 @@ unchanged by the new commits, or update only between runs.
   | 3.20 | 0.66 | 1.75 | 0.78 | 1.56 |
   | 3.40 | 0.38 | 2.68 | 1.20 | 2.39 |
 
-  (At G = 11, the per-epoch noise 2.24 ppt; T_eff 300 K below the hot edge, on the branch's ridge.)
+  (At G = 11, the per-epoch noise 2.24 ppt, the simulator's; T_eff 300 K below the hot edge, on the branch's ridge.)
+  **DR4's measured noise is ~1.1 ppt per epoch (2026-12-03, the instrument fit's quiet stars), half the simulator's:
+  on DR4 read the last column, "at twice the relation", as the relation itself**: S/N 1 at log L ≈ 3.0.
   A star on the relation reaches S/N 1 at log L ≈ 3.3 (at ≈ 3.0 with twice the relation's amplitude); below that,
   the S/N ≥ 1 stars are large-amplitude ones (study 71 put T1's S/N ≥ 3 stars mostly among DR3's variables).
   **The per-star sample is the band's upper part, log L ≳ 3.0 (about 190 000 DR4 stars from 3.0 to 3.4); the rest of the band, the Kepler regime
@@ -74,8 +76,17 @@ unchanged by the new commits, or update only between runs.
   their νmax, tested on their likelihoods jointly (open question, A70: the amplitude must be reweighted in the
   population fit first). Reproduce: `python studies/103_sbc.py --band-snr` (numbers `sbn…`).
 - **The populations along the branch** (MIST as in dr29, per 0.1 dex of log L, below the hot edge, extended past the
-  band's top, and above 3300 K; DR4's stars by FLAME and GSP-Phot; `dr4_book_checks.phases_by_luminosity`). **These
-  shape the population law's mixture terms:**
+  band's top, and above 3300 K; DR4's stars by FLAME and GSP-Phot; `dr4_book_checks.phases_by_luminosity`; the book's
+  dr29 shows the RGB's share per pixel, dr30 each phase's, so that where they mix is seen). **These shape the
+  population law's mixture terms.** In all, by MIST:
+
+  | selection | RGB | early AGB | core-He | TP-AGB | DR4 stars |
+  |---|---|---|---|---|---|
+  | the box before (log L 2.5–3.7, 3300–5200 K) | 57 % | 19 % | 17 % | 7 % | 699 486 |
+  | the band, top at 3.2 (2026-12-02) | 69 % | 27 % | 2 % | 1 % | 787 170 |
+  | **the band, top at 3.4 (2026-12-03)** | **69 %** | **27 %** | **2 %** | **2 %** | **868 485** |
+
+  The totals hide where the phases sit; per slice of log L:
 
   | log L | RGB | early AGB | core-He | TP-AGB | DR4 stars | S/N on the relation |
   |---|---|---|---|---|---|---|
@@ -105,8 +116,8 @@ unchanged by the new commits, or update only between runs.
   measurement.
 - **No retraining for the band.** The per-star stars (log L ≳ 3.0, νmax ≲ 1.2 µHz) are inside study 62's training
   (log L 2.5–3.7, νmax ≤ 4.6 µHz); the first look runs the grid, whose range reaches 23 µHz. Caveats: the relation's
-  normalization (a factor ~2 moves the boundary to log L ~2.8, still inside); the jitter is study 63's until DR4's
-  instrument fit is fetched. The pilot's S/N counts by luminosity check it on DR4.
+  normalization (a factor ~2 moves the boundary to log L ~2.8, still inside); DR4's instrument fit (fetched
+  2026-12-03) finds the noise half the simulator's, which moves the boundary down to log L ~3.0. The pilot's S/N counts by luminosity check it on DR4.
 
 **The per-star method (production route, not yet validated):** study 62's head (`template-head-lsp-gband-v0`, G only,
 7 parameters with the LSP) proposes; importance sampling against the exact likelihood (NPE-IS); k̂ flags bad proposals;
@@ -161,7 +172,8 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | campaign | `dr4-campaign-v0` (study 83; bundles r1–r4) | **done where it matters**: clean-list, clean-quiet (findings 4), metallicity, quiet, instrument (r1). Its thermometer (r1–r4: the time-outs, then GSP-Phot dropped) and its NPE pilot, stars, rung1, merge1 cancelled before they started |
 | thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **done, not used** (02:40 UTC): 2 784 066 stars, 2 741 106 fitted, 42 960 no K_s, none failed or off the grid; 40–97 min a task (12 timed out at 2 h, rerun at 3 h as `-r1`). **But no star took GSP-Spec** (`feh_source` gspspec 0): finding 9 |
 | thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **planned, held** (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
-| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **to re-plan** for `dr4-thermometer-v2` and the band to log L 3.4; submit after v2's summary exists (instrument done) |
+| instrument refit | `dr4-instrument-v1` (study 83, `DR4_CAMPAIGN_STEP=instrument`) | **planned** (2026-12-03): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; one genx task, 1 core, 32 GB, 4 h (r1 took 2.5 h; the star-excess model costs nothing more: 117 s against 116 s on 20 000 stars, which also cut the pixels above 2× from 133 to 10 and gave the G 10.8–11.6 bin ε ≈ 4.7 %, j₀ 0.74–0.82 ppt in every colour). Writes one 80 kB file. **The bright run reads it: submit the bright run once it is done** |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **planned** (2026-12-03, the band to log L 3.4): the pilot selects by **v1's** (ℓ, T_eff) (`PILOT_THERMOMETER`; the grid's posteriors never read the thermometer, the selection moves by tens of K at the edges), so it can run before v2, as Alexandre asked: posteriors first. 90 A100 tasks, 360 A100-h worst, ~5–6 h. The held-out lune's stars are not selected (2026-12-03) |
 | calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
 | older GPU runs | `reference-floor-v0` | 40 tasks **held**: release after `dr4-bright-grid-v0` (7589171–7589173) |
 
@@ -263,6 +275,140 @@ two finished tasks took 54 and 57 min; then GSP-Phot was dropped and r3, r4 canc
 `resubmit` reruns them. **Lesson:** with a run's thermometer in a separate bundle, nothing makes a later run wait for it;
 submit the reader only once the writer's summary exists.
 
+**The held-out lune and the cross-validation folds** (the book's dr31; the rule is D2's, Alexandre 2026-12-02/03; study
+106; counts on T1's band by GSP-Phot and FLAME, 868 485 stars, so the pilot's will be ~1/1000 of them):
+
+| fold | scored (test) | stars scored | fitted on (training) | never used |
+|---|---|---|---|---|
+| 1 | sector 1, 168–204° | 45 074 (5.2 %) | the other 7 sectors: 663 214 | H |
+| 2 | sector 2, 204–240° | 107 144 (12.3 %) | the other 7 sectors: 601 144 | H |
+| 3 | sector 3, 240–276, less the wedge° | 184 030 (21.2 %) | the other 7 sectors: 524 258 | H |
+| 4 | sector 4, 276–312° | 203 017 (23.4 %) | the other 7 sectors: 505 271 | H |
+| 5 | sector 5, 312–348° (the network's validation lune) | 55 878 (6.4 %) | the other 7 sectors: 652 410 | H |
+| 6 | sector 6, 348–24° | 32 720 (3.8 %) | the other 7 sectors: 675 568 | H |
+| 7 | sector 7, 24–60° | 32 565 (3.7 %) | the other 7 sectors: 675 723 | H |
+| 8 | sector 8, 60–96° | 47 860 (5.5 %) | the other 7 sectors: 660 428 | H |
+| final | **H: the lune, 96–168° (86 541, 10.0 %), and the bulge wedge, 262.3–271.3° (73 656, 8.5 %)** | 160 197 (18.4 %) | all 8 sectors: 708 288 | — |
+
+The bulge wedge (Alexandre, 2026-12-03; `rehearsal.bulge_wedge`): 9° of ecliptic longitude centred on the Galactic
+centre's 266.84°, pole to pole, so that the held-out stars are not all on the anticentre side; cut out of sector 3.
+`held_out_by_sky(sid, "test")` is the lune or the wedge ("lune", "bulge" each alone); `pilot-select --hold-out-sky
+test` drops both from the bright pilot.
+
+Every star outside H is scored once in the cross-validation, by a law that did not see its sector; H is scored once,
+after the model is frozen, by the law fitted on all 8 sectors (study 84's `predictive`). Sectors are 36° of ecliptic
+longitude pole to pole from H's eastern edge (`fold_by_sky(sid, 8)`), so they are unequal: sectors 3 and 4, towards
+the Galactic centre, hold 45 % of the band, and fold 3 fits without most of the inner disc. The cross-validation
+mean should weight folds by their stars, and folds 3–4 read apart from the rest.
+
+**DR4's instrument fit** (`dr4-campaign-v0/instrument`, r1, fetched 2026-12-03; the book's dr32, dr33,
+`dr4_book_checks.instrument_figures`; the model: A46, `instrument_fit`). 309 638 quiet stars (dwarfs and subgiants,
+G 7.5–13.5), 3 072 sky pixels (level 4), 67 drift bins.
+
+![The jitter and the outlier rate by G and colour](figures/dr32_instrument_jitter.png)
+
+- **The jitter j₀ is ~1 ppt** (median 0.97 ppt over the bins with ≥ 20 stars), as study 63 assumed (1.2 ppt).
+- **It is not negligible against the reported errors: it dominates them.** The quiet stars' median reported error per
+  epoch is 0.43–0.64 ppt (G 8.5–13.5); j₀ is 1.2–2.2× that (outside the G ≈ 11 feature), so the real per-epoch noise
+  is √(σ² + j₀²) ≈ 1.6–2.4× the reported error. The robust scatter measured on the quiet stars says the same: 1.07,
+  1.17, 0.78, 1.19 ppt at G 10, 11, 12, 13 against reported 0.56, 0.55, 0.43, 0.61 ppt.
+- **And DR4's noise is about half what our simulator assumed.** The simulator's per-epoch error at G 11 is 1.89 ppt
+  (`photometric_noise.per_transit_error`, from DR3), 2.24 ppt with the jitter: the noise in §2's S/N table. DR4's
+  quiet stars scatter by ~1.1 ppt per epoch at G 9–13. **So on DR4 the S/N is about twice §2's table: the column "at
+  twice the relation" is what the data give at the relation** (S/N 1 at log L ≈ 3.0, 0.6 at ≈ 2.75). To confirm on the
+  pilot's measured S/N (from the data, not the simulator). The simulator's noise (and so the networks' training and
+  study 103's calibration) are conservative by ~2×; register row to add.
+- **The outlier rate ε is 1–6 %.** The reddest stars brighter than G 10.5 (BP − RP > 1.3; 239 stars, 40 and 194 in
+  the two bins) read 17–18 %, but their raw epochs have **1.4 % beyond 5 MAD, as every other colour**, and half of
+  those brighter, half fainter (no flares). In bins this small the fit trades j₀ for ε: low j₀ (0.7–0.8 ppt) and a
+  wide outlier share describe the same tails. Not a feature of the stars; the split bins and the star-excess model
+  refit it.
+
+**The G ≈ 11 feature (kept visible; dr32, the middle-colour spike).** What it is, measured on the quiet stars' epochs
+(2026-12-03):
+- **Where**: G 10.8–11.6, peaking at 11.0–11.5, in every colour. Below 10.7 and above 11.8 nothing.
+- **What**: extra **outlier epochs**, not extra Gaussian noise. Epochs more than 5 MAD from a star's median are 1–2 %
+  of a star's epochs elsewhere and **4.6–5.2 % at G 11.0–11.5** (red 3.4–3.8 %). Their size is ~1 % in flux (median
+  |ΔF/F| 10–12 ppt against 8 ppt elsewhere). Half brighter, half fainter. Spread evenly over the five years.
+  The robust scatter per star rises only from 0.8 to 1.4 ppt; the standard deviation over the robust scatter from 1.3
+  to 2.3. The reported errors bump up too (0.49 → 0.61 ppt at G 11.2–11.3): DR4's own processing sees something there.
+- **Why (the likely cause, to confirm)**: Gaia reads bright stars with **TDI gates** (to avoid saturation) and with
+  window classes chosen **on board, from the star's magnitude measured by the Sky Mapper at each transit**. Several
+  gate and window thresholds sit between G ≈ 11 and 12. The on-board magnitude scatters by ~0.1–0.2 mag, so a star
+  within a few tenths of a threshold is read with one configuration on some transits and another on others. Each
+  configuration has its own calibration; where they differ by ~1 %, the star's flux steps by ~1 % between transits:
+  both signs, at random times, in every colour, only near the thresholds. Every symptom above fits. **To confirm**: the
+  per-CCD flags of DR4's epoch table (`phot_ccd_proc_flags`, kept in the clean files) or the gate recorded per transit,
+  against the outlier epochs; and DR4's documentation of the gate and window thresholds.
+- **What it does to the fit**: in the r1 fit's single G bin 10.5–11.5 the mixture absorbed it two ways: as outliers in
+  the blue and red bins (ε 4.6 and 5.1 %, j₀ 1.2 and 1.9 ppt) and as Gaussian jitter in the middle bin (ε 0.9 %, j₀
+  4.3 ppt, its error-scale check s = 24 against 1–2 elsewhere): the wrong solution there.
+- **What we do**: the refit (`dr4-instrument-v1`) splits the G bins at 10.8 and 11.6, so the feature has a bin of its
+  own with its own ε and j₀, and the giants at G 10.8–11.6 get the outlier share their epochs have. **Giants in that
+  range are read with care**: their outlier share is ~3× the others'; a likelihood without the outlier component would
+  take those ~1 % steps for signal.
+
+![The jitter's sky factor and the calibration drift](figures/dr33_instrument_sky_drift.png)
+
+- **The sky factor e^η**: mostly 0.7–1.3, a little higher along the plane (crowding), rms of η 0.40. **176 pixels sit
+  above 2× (up to 5.2×), isolated and scattered with no pattern**, ~90 stars each, small errors.
+- **Checked: each hot pixel is one star that is not quiet.** In a hot pixel the star with the largest excess holds a
+  median 86 % of the pixel's summed excess² (48 % in other pixels), and its scatter is a median 212× its reported error
+  (36× elsewhere); every hot pixel has a star above 20×. The other stars in hot pixels are like everyone else's (median
+  scatter over error 2.9 against 2.8). The fit had no way to set them apart: **its star-excess model
+  (`instrument-fit --star-excess`) was off** (`star_excess=False` by default; the summary's `variable` is None). Each
+  such star dragged its pixel's η to the grid's edge (η ≈ 1.6). Effect on the giants: their jitter too high in 6 % of
+  the sky, their S/N under-estimated there: conservative, not biased.
+- **The drift d(t) in G is ≤ 0.1 ppt** after 2015.5 (rms 0.063 ppt; the first year scatters to 0.28 ppt), against
+  ~1.1 ppt of noise per epoch: 6 % in amplitude, 0.3 % in variance. **Negligible.**
+
+**The catalogue of "quiet" stars that are not quiet** (study 108, `data/dr4_quiet_outliers.{npz,csv}`; to be kept
+out of the instrument's quiet sample and studied on their own). A star is in it if its scatter is more than 20× its
+reported error (or it is a hot pixel's top star: all 176 are above 20× too): **8 775 of 309 638 (2.8 %)**. A first
+guess at their kind, from their epochs alone:
+
+| kind | stars | what it looks like |
+|---|---|---|
+| variable | 2 516 | the bulk of the epochs scatters (robust scatter ≥ 3× the error): pulsators, rotators, the flags missed them |
+| glitch | 2 858 | at most 2 epochs off, the rest quiet: bad transits the cleaning kept |
+| excursions | 1 932 | a few epochs off both ways, the rest quiet |
+| dips | 1 412 | the off epochs mostly fainter, the rest quiet: **eclipsing-binary candidates** |
+| two-state | 57 | 20–80 % of the epochs above 1.5× the flux: a neighbour in the window on some scan directions, or a pair |
+
+- **No eclipsing-binary column yet.** Our extraction reads only `phot_variable_flag` from DR4's source table (already
+  used to choose the quiet stars); DR4's variability tables (classifications, eclipsing binaries) are not in it. Whether
+  the mirror holds them is to ask (`ssh rusty "ls /mnt/home/gaia/ceph/dr4"`); if so, the catalogue is matched to them.
+- **The ×18 epochs are not microlensing.** 269 stars have an epoch above twice their flux, ten above 6×. The largest
+  (ΔF/F +17 to +19, i.e. ×18–20) are **single transits whose partner in the same pass, 106 minutes later in the other
+  field of view, is normal** (ΔF/F ≈ 0.00): no astrophysical brightening lasts less than two hours at ×18, and a
+  microlensing event lasts days to months. They are bad transits (another source in the window, a cosmic ray, a wrong
+  cross-match). Microlensing of nearby dwarfs (these are within ~1 kpc, ϖ/σ > 10) is also too rare to expect one among
+  309 638 over five years. **48 stars show a single episode instead** (≥ 2 epochs above 1.5× within 150 days: column
+  `episode`): microlensing, outburst or flare candidates, ×2–2.5 at peak, for the separate study.
+
+- **Verdict: the instrument and the calibration behave as expected**, at the level the likelihood needs: the jitter
+  ~1 ppt (as assumed, and dominant over the reported errors), the drift negligible, the sky's structure mild. Three
+  departures, all understood: the G ≈ 11 outlier feature (instrumental), a few hundred non-quiet stars the star-excess
+  model, left off, could not absorb, and **DR4's noise half the simulator's** (good news: S/N twice §2's table).
+  **Fix**: `dr4-instrument-v1` (planned below), before the bright run reads the instrument.
+
+**Does each run respect the held-out lune?** (checked 2026-12-03; Alexandre: run anything per star on its stars, fit
+no parameter on them until it is unveiled)
+
+| run | touches the lune's stars? | fits anything shared on them? | status |
+|---|---|---|---|
+| `dr4-thermometer-v2` thermometer | yes, every pre-cut star | no: each star's (ℓ, τ, A₀) alone | fine |
+| `dr4-thermometer-v2` metallicity | yes, GSP-Spec against APOGEE | two error inflations from all overlaps, a catalogue calibration, not the law | accepted, noted |
+| `dr4-campaign-v0` instrument (done) | its quiet stars over the whole sky | the jitter and drift: the data model, needed in the lune too | accepted, noted |
+| `dr4-bright-grid-v0` pilot and grid | **no** (Alexandre, 2026-12-03): `pilot-select --hold-out-sky test` skips the lune's stars before anything is measured on them (counted `held_out`; tested) | — | fine. **At the unveil** the lune's stars need their own pilot and grid run (the same strata, `hold_out_sky` inverted: to build) before study 84's `predictive` can score them |
+| study 84 fits (`dr4-law-v0`) | no: `hold_out_sky: "test"` on all seven fits | — | fine |
+| study 84 `predictive`, `pred-contam` | **they score the lune** | — | **now only with `DR4_LAW_UNVEIL=1`**: a run of its own, after the model is frozen |
+| study 106 cross-validation | no: `fold_by_sky` gives the lune −1, in no fit and no score | — | fine |
+| the DR4 book (study 85) | it read every stage star | — | **now hides the lune's stars** (`dr4_book_checks.read_stage`) unless `DR4_BOOK_UNVEIL=1` |
+
+What no code enforces: a posterior opened by hand in `stars.h5`. Any notebook or figure made outside study 85 reads
+stages through `dr4_book_checks.read_stage`, or drops `held_out_by_sky(source_id)` itself.
+
 **Next, in order:**
 1. ~~`sbc-v0` read~~ (bw01, bw02; A66): **the inference is calibrated** in every S/N third; the faint third (S/N < 1.2)
    carries no information on ν_c (posteriors as wide as the prior), the middle third is the real test and passes; a
@@ -271,12 +417,12 @@ submit the reader only once the writer's summary exists.
    Every likelihood test in one place: the lab notebook's A70. bw03: a star locks on to its ν_c between S/N 0.6 and 1.5
    (posterior 0.52 → 0.11 dex wide): S/N = 1 is the per-star cut; below it the faint stars are for the law's predictions
    (open question: the amplitude must be reweighted in the population fit first).
-2. Tonight, in order (Alexandre, 2026-12-03): the posterior-sample tests on the data; the audit session's held-out
-   rule and cross-validation (D2); then submit `dr4-thermometer-v2` (~2.5 h: metallicity 30 min, the thermometer ~2 h
+2. Tonight, in order (Alexandre, 2026-12-03): the posterior samples on the data (`dr4-bright-grid-v0`, its pilot cut
+   by v1's thermometer; its figures on the stars outside the test lune only, `held_out_by_sky`, on the sky in the book's dr31); the audit session's
+   held-out rule and cross-validation (D2); then submit `dr4-thermometer-v2` (~2.5 h: metallicity 30 min, the thermometer ~2 h
    at 3 h a task). Then fetch its `slim/` → dr14, dr28 drawn, the book rebuilt; read v2's metallicity summary (clean
    against all GSP-Spec: the flags' meaning, finding 9) and `feh_source`.
-3. Re-plan and submit `dr4-bright-grid-v0` after v2's summary exists (instrument is done); release reference-floor-v0's
-   held tasks after it.
+3. Release reference-floor-v0's held tasks after `dr4-bright-grid-v0`.
 4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5` and `dr4-thermometer-v2`: a check, not the
    result), with an AGB component (§2, the populations along the branch), then the result book.
 5. Open: one clean file fetched for its row flags (finding 4, the 92.6 against 74 epochs); the band's to-dos (finding 8:
@@ -451,8 +597,8 @@ it explicitly; check study 83's stage options before planning.
 gaia-seismo-jobs plan studies/84_dr4_law.py --machine rusty
 gaia-seismo-jobs submit dr4-law-v0 --context --resources
 ```
-Nine GPU tasks (the fit, no selection term, contamination, four G bins, two held-out checks; a tenth of the stars held out
-by source_id): worst case 36 A100-h, expected a few. Fetch `dr4-campaign-v0` (`pilot/`, `instrument/`, `merge1/`,
+Nine GPU tasks (the fit, no selection term, contamination, four G bins, two held-out checks; the held-out stars those
+in the network's test lune, `hold_out_sky: "test"`): worst case 36 A100-h, expected a few. Fetch `dr4-campaign-v0` (`pilot/`, `instrument/`, `merge1/`,
 `thermo-summary/`) and `dr4-law-v0`, then on the laptop:
 ```bash
 python studies/85_dr4_book.py

@@ -53,8 +53,9 @@ from .registry import task
 @task("instrument-fit")
 def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5, no_sky: bool = False,
                    no_scale_check: bool = False, min_stars: int = 20, drift_bin: float = 30.0,
-                   star_excess: bool = False):
-    """The fit of the module docstring."""
+                   star_excess: bool = False, g_edges: str = ""):
+    """The fit of the module docstring. ``g_edges``: the G bins' edges, comma-separated (default ``G_EDGES``; DR4's
+    refit splits G 10.5–11.5 at 10.8 and 11.6 around the window-and-gating feature, 2026-12-03)."""
     from ..star_inference import instrument_fit as fit
     if not epochs:
         raise ValueError("instrument-fit needs --epochs")
@@ -63,7 +64,8 @@ def instrument_fit(ctx, epochs: str = "", iterations: int = 4, tau: float = 0.5,
         stars = fit.QuietStars(f["source_id"], f["G"], f["bp_rp"], f["y"], f["sigma"], f["mask"].astype(bool),
                                f["t"] if "t" in f.files else None)
     log = lambda m: print(m, flush=True)   # noqa: E731
-    m = fit.fit_instrument(stars, iterations=iterations, tau=tau, sky=not no_sky, min_stars=min_stars,
+    edges = tuple(float(x) for x in g_edges.split(",")) if g_edges else fit.G_EDGES
+    m = fit.fit_instrument(stars, g_edges=edges, iterations=iterations, tau=tau, sky=not no_sky, min_stars=min_stars,
                            drift_bin=drift_bin, star_excess=star_excess, log=log)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     m.to_npz(ctx.output_dir / "instrument.npz")

@@ -38,9 +38,15 @@ which stars the first per-star stage runs.
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{dr29_rgb_band}
-\caption{The box before (dashed) and T1's band (green). Left: DR4's pre-cut stars, FLAME's luminosity against
-GSP-Phot's $T_{\rm eff}$. Right: MIST as a population, each pixel coloured by its most common phase.}
+\caption{The box before (dashed) and T1's band (green, top at $\log L=3.4$). Left: DR4's pre-cut stars, FLAME's
+luminosity against GSP-Phot's $T_{\rm eff}$. Right: MIST as a population, the share of RGB stars per pixel (white: 50\,\%).}
 \label{fig:a69_band}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{dr30_phase_shares}
+\caption{Where the phases mix: each MIST phase's share per pixel (blue: 20\,\%), T1's band in green.}
+\label{fig:a69_phases}
 \end{figure}
 
 \paragraph{The box mixes the stages.} By MIST the box held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners
@@ -76,7 +82,7 @@ dr27).
 The S/N along the band (the amplitude relation against the per-epoch noise, $\simeq2.2$\,ppt at every $G$; study 103's
 \code{--band-snr}) reaches 1 only at $\log L\approx3.3$: \sbnThreeTwoSnr{} at 3.2, \sbnThreeFourSnr{} at 3.4. A top
 at 3.2 cut off the stars measurable one by one, so it was raised to 3.4, the branch's tip, above which MIST holds
-thermally pulsing AGB stars only (98--99\,\% per 0.1\,dex). Per 0.1\,dex of $\log L$ (\code{dr4\_book\_checks.\allowbreak{}phases\_by\_luminosity}):
+thermally pulsing AGB stars only (98--99\,\% per 0.1\,dex). Per 0.1\,dex of $\log L$ (Figure~\ref{fig:a69_phases}; \code{dr4\_book\_checks.\allowbreak{}phases\_by\_luminosity}):
 the early AGB is the contaminant below $\log L=3.0$, 20--43\,\%, largest at 2.1--2.3 (the AGB bump); the thermally
 pulsing AGB the contaminant above 3.0, 21--47\,\%, in the slices that carry the per-star S/N; core-helium burners only
 at 3.3--3.4 (14\,\%) and at the very bottom (6\,\%). The law therefore needs an AGB component beside the RGB's, with a

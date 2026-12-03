@@ -172,6 +172,17 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     assert boxed["no_thermometer"] == 1 and boxed["outside_box"] == 1
     with np.load(out / "pilot-box" / "pilot.npz") as f:
         assert not set(f["source_id"].tolist()) & {int(cand[0]), int(cand[1])}
+    # the held-out lune (2026-12-03): its stars skipped before anything is measured, none in the pilot
+    from gaia_asteroseismology.tasks import rehearsal
+    lune_ids = {int(cand[2])} | set(cand[rehearsal.held_out_by_sky(cand, "test")].tolist())   # the test's sky is small:
+    monkeypatch.setattr(rehearsal, "held_out_by_sky",                                          # one star put in the lune
+                        lambda sid, region: np.isin(np.asarray(sid, np.int64), list(lune_ids)))
+    ctx = TaskContext(s83.NAME, "pilot-lune", 0, 1, out)
+    get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": "", "hold_out_sky": "test"})
+    lune = json.loads((out / "pilot-lune" / "summary.json").read_text())
+    assert lune["held_out"] == len(lune_ids)
+    with np.load(out / "pilot-lune" / "candidates.npz") as f:
+        assert not set(f["source_id"].tolist()) & lune_ids
 
 
 @pytest.mark.slow
@@ -228,8 +239,8 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert [s.name for s in bright.stages] == ["pilot", "stars", "merge"]
     pilot, stars = bright.stage("pilot").config, bright.stage("stars")
     assert pilot["strata"] == "1,3,1e9" and pilot["cell_counts"] == ",".join(["150"] * 6)
-    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.THERMO_SUMMARY
-    assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-campaign-v0/instrument/instrument.npz"
+    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.PILOT_THERMOMETER == "dr4-thermometer-v1/thermo-summary/thermometer.npz" and pilot["hold_out_sky"] == "test"
+    assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-instrument-v1/instrument/instrument.npz"
     assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
     assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0
     assert stars.count == 90 and stars.resources["time"] == "04:00:00" and stars.resources["gres"] == "gpu:1"
@@ -238,8 +249,32 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     validate_run(bright)
     s84 = study("84_dr4_law")
     assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.THERMO_SUMMARY
+    law = s84.run()                                       # the held-out lune is not scored until unveiled
+    assert all(s.config.get("hold_out_sky") == "test" for s in law.stages if s.task == "population-fit")
+    assert not any(s.task == "population-predictive" for s in law.stages)
+    monkeypatch.setenv("DR4_LAW_UNVEIL", "1")
+    assert {s.name for s in s84.run().stages if s.task == "population-predictive"} == {"predictive", "pred-contam"}
+    monkeypatch.delenv("DR4_LAW_UNVEIL")
     monkeypatch.delenv("DR4_CAMPAIGN_STEP")
     assert s83.run().name == s83.NAME                     # the campaign itself unchanged
+
+
+def test_the_instrument_is_fitted_again_with_the_star_excess_model(monkeypatch):
+    """DR4_CAMPAIGN_STEP=instrument (2026-12-03): one genx task on the campaign's quiet stars, the star-excess model on,
+    the G bins split at 10.8 and 11.6; the bright run reads it."""
+    from gaia_asteroseismology.tasks import validate_run
+    s83 = study("83_dr4_campaign")
+    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "instrument")
+    run = s83.run()
+    assert run.name == s83.INSTRUMENT_NAME == "dr4-instrument-v1" and [s.name for s in run.stages] == ["instrument"]
+    st = run.stage("instrument")
+    assert st.config["star_excess"] is True and st.config["epochs"] == "dr4-campaign-v0/quiet/epochs.npz"
+    assert [float(x) for x in st.config["g_edges"].split(",")][4:6] == [10.8, 11.6]
+    assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1
+    validate_run(run)
+    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "bright")
+    bright = s83.run()
+    assert bright.stage("pilot").config["instrument"] == bright.stage("stars").config["instrument"] == s83.INSTRUMENT
 
 
 def test_the_thermometer_runs_again_without_gspphot_as_its_own_run(monkeypatch):

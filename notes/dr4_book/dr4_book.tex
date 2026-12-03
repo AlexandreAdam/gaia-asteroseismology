@@ -99,8 +99,38 @@ DR4's 66 months.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr29_rgb_band}
-\caption{dr29, T1's band, a selection that favours the red giant branch (adopted 2026-12-02). Left: DR4's stars as dr27, the box before it dashed and the band in green: $2.0\le\log L/L_\odot\le3.2$, $T_{\rm eff}\ge3300$\,K and below the branch's ridge plus 300\,K, $\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0)$ (4789\,K at the bottom, 3822\,K at the top). Right: MIST's isochrones as a population (constant star formation to 12.6\,Gyr, $[{\rm Fe/H}]\sim\mathcal N(-0.2,0.3)$, Kroupa's IMF), each pixel coloured by its most common phase. By MIST, the box before held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners, \drbBoxEagb\,\% early AGB, \drbBoxTpagb\,\% thermally pulsing AGB (\drbBoxStars{} DR4 stars); the band \drbBandRgb, \drbBandHe, \drbBandEagb{} and \drbBandTpagb\,\% (\drbBandStars{} stars), keeping \drbBandRgbKept\,\% of MIST's RGB between its luminosity edges. The hot edge removes the core-helium burners, the top edge the thermal pulses, the bottom edge the red clump; the early AGB, ~100--150\,K hotter than the branch at the same luminosity, is inside the branch's metallicity spread and stays: a mixture term in the law, not a cut. The edges are to be applied to our thermometer's $T_{\rm eff}$ and luminosity, not GSP-Phot's.}
+\caption{dr29, T1's band, a selection that favours the red giant branch (adopted 2026-12-02). Left: DR4's stars as dr27, the box before it dashed and the band in green: $2.0\le\log L/L_\odot\le3.4$ (the top raised from 3.2 on 2026-12-03), $T_{\rm eff}\ge3300$\,K and below the branch's ridge plus 300\,K, $\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0)$ (4789\,K at the bottom, 3681\,K at the top). Right: MIST's isochrones as a population (constant star formation to 12.6\,Gyr, $[{\rm Fe/H}]\sim\mathcal N(-0.2,0.3)$, Kroupa's IMF), the share of RGB stars in each pixel (smoothed over two pixels), its 50\,\% contour in white; dr30 shows each phase. By MIST, the box before held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners, \drbBoxEagb\,\% early AGB, \drbBoxTpagb\,\% thermally pulsing AGB (\drbBoxStars{} DR4 stars); the band \drbBandRgb, \drbBandHe, \drbBandEagb{} and \drbBandTpagb\,\% (\drbBandStars{} stars), keeping \drbBandRgbKept\,\% of MIST's RGB between its luminosity edges. The hot edge removes the core-helium burners, the top edge (the branch's tip) the AGB above it, the bottom edge the red clump; the early AGB, ~100--150\,K hotter than the branch at the same luminosity, is inside the branch's metallicity spread and stays: a mixture term in the law, not a cut. The edges are to be applied to our thermometer's $T_{\rm eff}$ and luminosity, not GSP-Phot's.}
 \end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr30_phase_shares}
+\caption{dr30, where the phases mix (2026-12-03): MIST's population as in dr29, each phase's share of the stars per pixel on its own panel (smoothed over two pixels; the 20\,\% contour in blue), T1's band in green. Below $\log L=3.0$ the early AGB shares the band with the RGB (most at 2.1--2.3, the AGB bump); above 3.0 the thermally pulsing AGB does, and above 3.4, the branch's tip, it is alone. The core-helium burners stay hotter than the hot edge but at the band's top corner. Per 0.1\,dex: the DR4 runbook's \S2 (\texttt{phases\_by\_luminosity}).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr31_held_out_sky}
+\caption{dr31, the held-out lune and the cross-validation on the sky (Alexandre, 2026-12-02/03; the DR4 runbook's D2): T1's band stars as in dr29, a random 40\,000 of them. H (black): the held-out sky, scored once, after the model is frozen: the lune, ecliptic longitude \drbHeldLon$^\circ$ pole to pole (the network's test lune at its eastern end; \drbLuneStars{} stars, \drbLuneShare\,\%), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars, \drbBulgeShare\,\%); \drbHeldStars{} stars, \drbHeldShare\,\% of the band. 1--8 (colours): the cross-validation's sectors of 36$^\circ$ from H's eastern edge, each label at its stars' median place; Table~\ref{tab:drb_folds}.}
+\end{figure}
+\begin{table}[htbp]
+\centering\small
+\caption{Which stars train and which test (dr31). Each cross-validation fold fits the law on seven sectors and scores the eighth; H, the held-out lune, is in no fold and is scored once, last, by the law fitted on all eight sectors (\drbTrainStars{} stars). Counts on T1's band (GSP-Phot, FLAME).}\label{tab:drb_folds}
+\begin{tabular}{rlll}
+\toprule
+fold & scored (test) & its stars & fitted on (training) \\
+\midrule
+1 & sector 1, \drbFoldOneLon$^\circ$ & \drbFoldOneStars{} (\drbFoldOneShare\,\%) & the other seven sectors \\
+2 & sector 2, \drbFoldTwoLon$^\circ$ & \drbFoldTwoStars{} (\drbFoldTwoShare\,\%) & the other seven sectors \\
+3 & sector 3, \drbFoldThreeLon$^\circ$ less the wedge & \drbFoldThreeStars{} (\drbFoldThreeShare\,\%) & the other seven sectors \\
+4 & sector 4, \drbFoldFourLon$^\circ$ & \drbFoldFourStars{} (\drbFoldFourShare\,\%) & the other seven sectors \\
+5 & sector 5, \drbFoldFiveLon$^\circ$ (the network's validation lune) & \drbFoldFiveStars{} (\drbFoldFiveShare\,\%) & the other seven sectors \\
+6 & sector 6, \drbFoldSixLon$^\circ$ & \drbFoldSixStars{} (\drbFoldSixShare\,\%) & the other seven sectors \\
+7 & sector 7, \drbFoldSevenLon$^\circ$ & \drbFoldSevenStars{} (\drbFoldSevenShare\,\%) & the other seven sectors \\
+8 & sector 8, \drbFoldEightLon$^\circ$ & \drbFoldEightStars{} (\drbFoldEightShare\,\%) & the other seven sectors \\
+\midrule
+final & H: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge wedge, \drbBulgeLon$^\circ$ (\drbBulgeStars) & \drbHeldStars{} (\drbHeldShare\,\%) & all eight sectors \\
+\bottomrule
+\end{tabular}
+\end{table}
 \part{D1: instrument, thermometer, pilot}
 \chapter{The instrument}
 The jitter (an excess white noise by G and colour), the outliers and the drift, fitted on the quiet stars' epochs and

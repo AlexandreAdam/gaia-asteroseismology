@@ -371,14 +371,145 @@ def phases_by_luminosity(parameters=None, lo=2.0, hi=3.8, step=0.1):
     return rows
 
 
+FOLDS = 8           # study 106's cross-validation sectors (``rehearsal.fold_by_sky``)
+FOLD_WORDS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
+
+
+def held_out_sky_figure(P, nums, save):
+    """dr31: the held-out rule and the cross-validation on the sky (Alexandre, 2026-12-02/03; the runbook's D2): T1's
+    band stars (FLAME's ℓ, GSP-Phot's T_eff, as dr29: the pool the pilot is drawn from), a random 40 000 of them. Black:
+    the held-out lune (``rehearsal.held_out_by_sky``, ecliptic longitude 96°–168°, pole to pole, the network's test lune
+    at its eastern end), scored once, after the model is frozen. Colours: the cross-validation's sectors
+    (``fold_by_sky``, ``FOLDS`` of 36° from the lune's eastern edge), each labelled with its number at its stars' median place. Each
+    fold k fits on the other sectors and scores sector k; the lune is in no fold. Numbers: the stars in the lune and in
+    each sector (``drbFold<k>Stars``, ``drbFold<k>Lon``). Positions from each source_id's level-12 pixel."""
+    import astropy.units as u
+    import healpy as hp
+    import matplotlib.patheffects as pe
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from astropy.coordinates import SkyCoord
+
+    from gaia_asteroseismology.tasks.rehearsal import (
+        bulge_wedge,
+        fold_by_sky,
+        held_out_by_sky,
+        held_out_lune,
+    )
+    if not P.get("parameters") or not P["parameters"].exists():
+        return
+    with np.load(P["parameters"]) as z:
+        sid = np.asarray(z["source_id"], np.int64)
+        teff, lum = np.asarray(z["teff_gspphot"], float), np.asarray(z["lum_flame"], float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        band = ps.t1_inside(teff, np.log10(lum))
+    sid = sid[band]
+    test = held_out_by_sky(sid, "test")
+    fold = fold_by_sky(sid, FOLDS)
+    west, width = held_out_lune()
+    east = (west + width) % 360.0
+    sector = (360.0 - width) / FOLDS
+
+    def gal_xy(c):
+        g = c.galactic
+        return np.radians(-((g.l.deg + 180) % 360 - 180)), np.radians(g.b.deg)
+
+    rng = np.random.default_rng(0)
+    pick = rng.choice(sid.size, size=min(40_000, sid.size), replace=False)
+    ra, dec = hp.pix2ang(2**12, sid[pick] // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
+    x, y = gal_xy(SkyCoord(ra=ra * u.deg, dec=dec * u.deg))
+    colours = plt.get_cmap("tab10")([0, 2, 3, 4, 5, 6, 8, 9])      # no orange: kept from the lune
+    fig = plt.figure(figsize=(ps.WIDTH, 4.1))
+    ax = ps.sky_axes(fig, 111)
+    t, f = test[pick], fold[pick]
+    for k in range(FOLDS):
+        m = (f == k) & ~t
+        ax.scatter(x[m], y[m], s=1.0, color=colours[k], alpha=0.8, rasterized=True, lw=0)
+    ax.scatter(x[t], y[t], s=0.9, color="k", alpha=0.6, rasterized=True, lw=0)
+    halo = [pe.withStroke(linewidth=2.5, foreground="white")]
+    lune_p, bulge_p = held_out_by_sky(sid[pick], "lune"), held_out_by_sky(sid[pick], "bulge")
+    for k, m in [(k, (f == k) & ~t) for k in range(FOLDS)] + [(None, lune_p), (None, bulge_p)]:  # labels at the median
+        if not m.any():
+            continue
+        ax.text(np.median(x[m]), np.median(y[m]), "H" if k is None else str(k + 1), fontsize=15, weight="bold",
+                color="k", ha="center", va="center", path_effects=halo, zorder=6,
+                bbox={"boxstyle": "circle,pad=0.15", "fc": "white" if k is None else colours[k], "ec": "k", "lw": 0.8})
+    ax.plot([], [], "o", color="k", ms=6, label="H: held out, lune and bulge wedge")
+    ax.plot([], [], "o", color=colours[0], ms=6, label="1--8: cross-validation sectors")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=2, frameon=False)
+    save(fig, "dr31_held_out_sky.pdf")
+
+    def big(n):
+        return f"{int(n):,}".replace(",", r"\,")
+    lune, bulge = held_out_by_sky(sid, "lune"), held_out_by_sky(sid, "bulge")
+    bw, bwid = bulge_wedge()
+    nums.update(drbHeldStars=big(test.sum()), drbTrainStars=big((~test).sum()), drbHeldShare=f"{100 * test.mean():.1f}",
+                drbHeldLon=f"{west:.0f}--{(west + width) % 360:.0f}", drbLuneStars=big(lune.sum()),
+                drbLuneShare=f"{100 * lune.mean():.1f}", drbBulgeStars=big(bulge.sum()),
+                drbBulgeShare=f"{100 * bulge.mean():.1f}", drbBulgeLon=f"{bw:.1f}--{(bw + bwid) % 360:.1f}")
+    for k in range(FOLDS):
+        lo = (east + k * sector) % 360.0
+        nums[f"drbFold{FOLD_WORDS[k]}Stars"] = big(np.sum(fold == k))
+        nums[f"drbFold{FOLD_WORDS[k]}Share"] = f"{100 * np.mean(fold == k):.1f}"
+        nums[f"drbFold{FOLD_WORDS[k]}Lon"] = f"{lo:.0f}--{(lo + sector) % 360:.0f}"
+    for k in range(FOLDS):
+        print(k + 1, nums[f"drbFold{FOLD_WORDS[k]}Lon"], nums[f"drbFold{FOLD_WORDS[k]}Stars"],
+              nums[f"drbFold{FOLD_WORDS[k]}Share"])
+
+
+def instrument_figures(P, nums, save):
+    """dr32, dr33: DR4's instrument fit on its quiet stars (``dr4-campaign-v0/instrument``; ``instrument_fit``, A46):
+    dr32, the excess white noise j₀ per (G, colour) bin with its error and the bin's quiet stars, and the outlier rate
+    ε; dr33, the sky factor e^η per HEALPix level-4 pixel (j = j₀(b) e^η) and the calibration drift d(t) in G."""
+    import json
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    if not P.get("instrument_map") or not P["instrument_map"].exists():
+        return
+    with np.load(P["instrument_map"]) as z:
+        f = {k: z[k] for k in z.files}
+    g_edges, c_edges = f["g_edges"], f["colour_edges"]
+    gc = 0.5 * (g_edges[1:] + g_edges[:-1])
+    labels = [rf"$G_{{BP}}-G_{{RP}}<{c_edges[1]:g}$", rf"{c_edges[1]:g}--{c_edges[2]:g}", rf"$>{c_edges[2]:g}$"]
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.3))
+    for c in range(f["j0"].shape[1]):
+        j, e, n = f["j0"][:, c], f["j0_error"][:, c], f["n_bin"][:, c]
+        ok = np.isfinite(j) & (n >= 20)
+        dx = 0.08 * (c - 1)
+        ax[0].errorbar(gc[ok] + dx, 1e3 * j[ok], 1e3 * j[ok] * np.nan_to_num(e[ok]), fmt="o-", capsize=3,
+                       color=ps.COLOURS[c], label=labels[c])
+        ax[1].plot(gc[ok] + dx, 100 * f["eps"][ok, c], "o-", color=ps.COLOURS[c])
+    ax[0].set(xlabel="G magnitude", ylabel=r"Excess white noise $j_0$ [ppt]", ylim=(0, None))
+    ax[0].legend(fontsize=9, loc="upper left")
+    ax[1].set(xlabel="G magnitude", ylabel=r"Outlier rate $\varepsilon$ [\%]")
+    save(fig, "dr32_instrument_jitter.pdf")
+    fig = plt.figure(figsize=(ps.WIDTH, 6.6))
+    ps.sky_map(fig, 211, np.where(f["n_pixel"] > 0, np.exp(f["eta"]), np.nan), r"Sky factor of the jitter $e^{\eta}$",
+               cmap="RdBu_r", log=True, centre=1.0, vmin=0.5, vmax=2.0)
+    ax = fig.add_subplot(212)
+    t = ps.bjd(0.5 * (f["drift_edges"][1:] + f["drift_edges"][:-1]))
+    ax.errorbar(t, 1e3 * f["drift"], 1e3 * f["drift_error"], fmt="o", ms=3, color=ps.COLOURS[0], capsize=0)
+    ax.axhline(0, color="0.5", lw=1)
+    ax.set_ylabel(r"Calibration drift $d(t)$ in $G$ [ppt]")
+    ps.time_axis(ax)
+    save(fig, "dr33_instrument_sky_drift.pdf")
+    summary = json.loads(P["instrument"].read_text()) if P.get("instrument") and P["instrument"].exists() else {}
+    j = f["j0"][np.isfinite(f["j0"]) & (f["n_bin"] >= 20)]
+    eta = f["eta"][f["n_pixel"] > 0]
+    nums.update(drbInsStars=f"{int(summary.get('stars', f['n_bin'].sum())):,}".replace(",", r"\,"),
+                drbInsJitterMedian=f"{1e3 * np.median(j):.2f}", drbInsJitterMax=f"{1e3 * j.max():.1f}",
+                drbInsEtaRms=f"{np.std(eta):.2f}", drbInsSkyLow=f"{np.exp(eta.min()):.2f}",
+                drbInsSkyHigh=f"{np.exp(eta.max()):.1f}", drbInsDriftRms=f"{1e3 * float(np.std(f['drift'])):.3f}")
+
+
 def rgb_band_figure(P, nums, save):
     """dr29: T1's band, which favours the red giant branch (adopted 2026-12-02), on two HR diagrams with the same axes.
     Left: DR4's stars (FLAME's luminosity, GSP-Phot's T_eff, as dr27) with the box before (dashed) and the band (solid). Right: MIST's
-    phases (each pixel coloured by its most common phase, shaded by the RGB's share), the same outlines. The numbers:
+    RGB share per pixel (its 50 % contour), the same outlines. dr30: each phase's share on its own panel, around the band. The numbers:
     each phase's share inside the box and the band (MIST), and DR4's stars in each."""
     import matplotlib.pyplot as plt
     import plot_style as ps
-    from matplotlib.colors import ListedColormap
     if not P.get("parameters") or not P["parameters"].exists():
         return
     with np.load(P["parameters"]) as z:
@@ -389,6 +520,11 @@ def rgb_band_figure(P, nums, save):
     t_edges, l_edges = np.linspace(np.log10(3000), np.log10(6000), 121), np.linspace(0.5, 4.5, 161)
     maps = phase_maps(t_edges, l_edges)
     tot = sum(maps.values())
+    from scipy.ndimage import (
+        gaussian_filter,  # the shares drawn from maps smoothed over ~2 pixels: the
+    )
+    smooth = {p: gaussian_filter(m, 1.2) for p, m in maps.items()}   # isochrones' grid otherwise stripes them
+    stot = sum(smooth.values())
     tc, lc = 10 ** (0.5 * (t_edges[1:] + t_edges[:-1])), 0.5 * (l_edges[1:] + l_edges[:-1])
     TT, LL = np.meshgrid(tc, lc, indexing="ij")
     (l0, l1), (b0, b1) = ps.T1_BOX["log_l"], ps.T1_BOX["teff"]
@@ -409,21 +545,46 @@ def rgb_band_figure(P, nums, save):
     outlines(ax[0])
     ax[0].set_title("Gaia DR4 (GSP-Phot, FLAME)")
     ps.hr_axes(ax[1], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
-    stack = np.stack([maps[p] for p in PHASES])
-    dominant = np.where(tot > 0, np.argmax(stack, 0), -1).astype(float)
-    dominant[tot <= tot.max() * 1e-5] = np.nan
-    colours = [ps.COLOURS[0], ps.COLOURS[2], ps.COLOURS[3], "0.45"]
-    ax[1].pcolormesh(10 ** t_edges, l_edges, dominant.T, cmap=ListedColormap(colours), vmin=-0.5, vmax=3.5,
-                     shading="flat", rasterized=True, zorder=1)
+    populated = stot > stot.max() * 1e-5
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rgb_share = np.where(populated, 100 * smooth[2] / stot, np.nan)
+    mesh = ax[1].pcolormesh(10 ** t_edges, l_edges, rgb_share.T, cmap="viridis", vmin=0, vmax=100, shading="flat",
+                            rasterized=True, zorder=1)
+    ax[1].contour(tc, lc, np.nan_to_num(rgb_share).T, levels=[50], colors="w", linewidths=1.2, zorder=2)
     outlines(ax[1])
-    for c, name in zip(colours, PHASES.values(), strict=True):
-        ax[1].plot([], [], "s", color=c, ms=8, label=name)
+    ax[1].plot([], [], color="w", lw=1.2, label=r"RGB 50\,\%")
     ax[1].plot([], [], color=ps.COLOURS[1], lw=2.2, label="T1's band")
     ax[1].plot([], [], color="k", ls="--", lw=1.5, label="The box before")
-    ax[1].legend(loc="upper left", fontsize=8, frameon=True)
-    ax[1].set_title("MIST: the most common phase")
+    ax[1].legend(loc="upper left", fontsize=8, frameon=True, facecolor="0.85")
+    fig.colorbar(mesh, ax=ax[1], label="RGB share of the stars [\\%]", pad=0.02)
+    ax[1].set_title("MIST: share of RGB stars")
     ax[1].set_ylabel("")
     save(fig, "dr29_rgb_band.pdf")
+
+    # dr30: each phase's share, so that where the phases mix is seen (2026-12-03), around the band
+    fig = plt.figure(figsize=(ps.WIDTH, 5.8))
+    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 0.05])
+    axs = np.array([[fig.add_subplot(gs[i, j]) for j in range(2)] for i in range(2)])
+    for a, (p, name) in zip(axs.flat, PHASES.items(), strict=True):
+        ps.hr_axes(a, teff_range=(3000, 5600), log_l_range=(1.5, 4.0))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            sh = np.where(populated, 100 * smooth[p] / stot, np.nan)
+        mesh = a.pcolormesh(10 ** t_edges, l_edges, sh.T, cmap="magma_r", vmin=0, vmax=100, shading="flat",
+                            rasterized=True, zorder=1)
+        a.contour(tc, lc, np.nan_to_num(sh).T, levels=[20], colors=ps.COLOURS[0], linewidths=1.0, zorder=2)
+        ps.t1_outline(a, colour=ps.COLOURS[1], ls="-", lw=2.0)
+        a.set_title(name)
+    for a in axs[0]:
+        a.set_xlabel("")
+        a.tick_params(labelbottom=False)
+    for a in axs[:, 1]:
+        a.set_ylabel("")
+        a.tick_params(labelleft=False)
+    axs[0, 0].plot([], [], color=ps.COLOURS[0], lw=1.0, label=r"20\,\% contour")
+    axs[0, 0].plot([], [], color=ps.COLOURS[1], lw=2.0, label="T1's band")
+    axs[0, 0].legend(loc="upper left", fontsize=8, frameon=True)
+    fig.colorbar(mesh, cax=fig.add_subplot(gs[:, 2]), label="Share of the stars in the pixel [\\%]")
+    save(fig, "dr30_phase_shares.pdf")
 
     def pct(x):
         return f"{100 * x:.0f}"
@@ -654,9 +815,27 @@ def candidates_figure(P, nums, save):
 
 
 # ---- D2: the per-star stage ----------------------------------------------------------------------------------------
-def _stage(path):
+def read_stage(path):
+    """A stage file for the book's figures, **without the held-out lune's stars** (the runbook's D2: every look uses the
+    stars outside it; ``rehearsal.held_out_by_sky``) unless ``DR4_BOOK_UNVEIL=1`` (after the model is frozen). Only the
+    per-star rows are dropped: their cells and draws are reached by each row's own start and count, so the others' stay
+    valid. The number dropped is in ``stage["attrs"]["held_out_hidden"]``."""
+    import os
+
     from gaia_asteroseismology.star_inference import star_stage as ss
-    return ss.read(path) if path.exists() else None
+    from gaia_asteroseismology.tasks.rehearsal import held_out_by_sky
+    stage = ss.read(path)
+    st = stage.get("stars")
+    if os.environ.get("DR4_BOOK_UNVEIL") == "1" or not st or "source_id" not in st:
+        return stage
+    keep = ~held_out_by_sky(np.asarray(st["source_id"], np.int64), "test")
+    stage["stars"] = {k: np.asarray(v)[keep] for k, v in st.items()}
+    stage["attrs"] = {**stage.get("attrs", {}), "held_out_hidden": int((~keep).sum())}
+    return stage
+
+
+def _stage(path):
+    return read_stage(path) if path.exists() else None
 
 
 def _pilot_cols(P, sid):
@@ -911,6 +1090,8 @@ def build_checks(P, nums, save, dry, maxiter):
     parameters_figure(P, nums, save)
     hr_compare_figure(P, nums, save)
     rgb_band_figure(P, nums, save)
+    held_out_sky_figure(P, nums, save)
+    instrument_figures(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)
