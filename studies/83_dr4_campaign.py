@@ -61,6 +61,17 @@ min measured for the two r3 tasks that finished with the table cache, 99b6ad1; v
 to fetch). 4 jobs, 103 tasks, worst case ~300 CPU-hours, expected ~100; at 50 genx jobs at once two waves, ~2 h. The
 bright pilot (below) and the law (study 84) read its ``thermo-summary/thermometer.npz``.
 
+**Run ``dr4-thermometer-v3``: the step at 3 800 K fixed** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=thermometer-v3``).
+v1 and v2 dropped the likelihood's −Σ log σ_x while the floors jumped at 3 800 K, so every star near 3 800 K was offered
+~2 nats more below it, and the stars within ~100 K piled below the boundary (2.4 times as many per kelvin below as
+above on DR4; study 117, the DR4 book's "A step at 3 800 K"). v3 restores the term and ramps the floors over
+3 600–4 000 K. Stages: ``thermometer`` (v2's inputs and its metallicity validation, on ``THERMO_V3_NODES`` = 4 whole
+rome nodes, 128 cores, 500 GB, 1.5 h each: 128 worker processes a node, ~700 000 stars a node, 500 at a time;
+v2's 100 one-core genx tasks took ~8 h of wall time for ~90 CPU-hours of work, held back by the 50-job limit and
+shared, slower genx nodes), ``thermo-summary``, ``slim``. 3 jobs, 6 tasks; worst case 768 core-hours (4 × 128 × 1.5 h),
+expected ~100 (~10–20 min a node of fitting). On ceph: 100 shards (~1.8 GB), the summary (~0.4 GB) and the slim copy (~180 MB). The pilots and the law
+switch to its summary once it is read.
+
 **Run ``dr4-bright-grid-v0``: the first look's per-star stage** (decided 2026-12-02 by Alexandre;
 ``DR4_CAMPAIGN_STEP=bright``). The faint stars' coverage failure is unexplained (A66: background and Laplace ruled out,
 the template control fails too) and sbc-v0 has not run, so the first look runs the grid, the deterministic route with
@@ -140,6 +151,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
     DR4_CAMPAIGN_STEP=thermometer gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # no GSP-Phot
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
+    DR4_CAMPAIGN_STEP=thermometer-v3 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the step fixed
+    gaia-seismo-jobs submit dr4-thermometer-v3 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
     DR4_CAMPAIGN_STEP=npe-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the network's pilot
@@ -247,6 +260,10 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
 RES["bright"] = {**RES["stars"], "time": "04:00:00"}
+RES["thermometer-node"] = {"partition": "gen", "constraint": "rome", "cpus_per_task": 128, "mem": "500G",
+                           "time": "01:30:00", "environment": {**CPU_ENV, "OMP_NUM_THREADS": "1"}}
+# a whole rome node: 128 worker processes of one thread each (~1.5 GB of tables each); OMP set, or the bundle sets it to
+# the node's 128 for every worker
 RES["pilot-v1"] = genx("16G", "03:00:00")         # v0's pilot took 1 h 45 min of its 2 h (2026-12-03)
 RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
                                                     # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
@@ -263,6 +280,12 @@ THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L
 # as a run of its own (DR4_CAMPAIGN_STEP=thermometer) beside the campaign's; the bright pilot and the law read it
 THERMO_NAME = "dr4-thermometer-v2"     # v1 (2026-12-02) found no clean GSP-Spec star: the flags read as numbers
 THERMO_SUMMARY = f"{THERMO_NAME}/thermo-summary/thermometer.npz"
+# v3 (2026-12-03, Alexandre): the likelihood's −Σ log σ restored and the floors ramped over 3 600–4 000 K (study 117:
+# v1 and v2 piled the stars within ~100 K of 3 800 K below it); v2's metallicity validation reused. The pilots and the
+# law move to its summary once it is read
+THERMO_V3 = "dr4-thermometer-v3"
+THERMO_V3_NODES = 4           # whole rome nodes, 128 workers each (2026-12-03: v2's 100 one-core genx tasks took ~8 h of
+THERMO_V3_WORKERS = 128       # wall time against ~90 CPU-hours of work: the 50-job limit and shared, slow genx nodes)
 # the bright pilot cuts to T1's band by v1's (ℓ, T_eff) (2026-12-03, Alexandre: posteriors before v2 runs): the grid's
 # posteriors do not read the thermometer, only the selection does, and v1's (ℓ, τ) differ from v2's by tens of K
 # (the prior's [Fe/H]); the law (study 84) reads v2's
@@ -401,6 +424,24 @@ def thermometer_run(local: bool = False) -> Run:
     ), description="Study 83: the thermometer again, without GSP-Phot ([Fe/H] from clean GSP-Spec or the prior)")
 
 
+def thermometer_v3(local: bool = False) -> Run:
+    """The thermometer again with the step at 3 800 K fixed (``THERMO_V3``; DR4_CAMPAIGN_STEP=thermometer-v3; 2026-12-03):
+    v2's inputs and metallicity validation, its 100 shards, the summary and the slim copy."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    src = INPUTS[SOURCE]
+    fit = thermometer_stage(src["precut"], src, res, f"{THERMO_NAME}/metallicity/summary.json")
+    fit = dataclasses.replace(fit, count=1 if local else THERMO_V3_NODES, resources=res("thermometer-node"),
+                              config={**fit.config, "workers": 2 if local else THERMO_V3_WORKERS, "chunk": 500})
+    return Run(THERMO_V3, (
+        fit,
+        Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": fit.count},
+              resources=res("thermo-summary"), depends_on=("thermometer",)),
+        Stage("slim", "mirror-slim", {"source": f"{THERMO_V3}/thermo-summary/thermometer.npz",
+                                      "columns": ",".join(SLIM_THERMO_COLUMNS), "name": "thermometer.npz"},
+              resources=res("thermo-summary"), depends_on=("thermo-summary",)),
+    ), description="Study 83: the thermometer v3, the step at 3 800 K fixed (the likelihood's −Σ log σ, ramped floors)")
+
+
 def n_ids(path) -> int | None:
     """How many distinct stars a sources file holds (None if it is not there yet)."""
     path = Path(path)
@@ -437,6 +478,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright_v1()
     if step == "npe-pilot":
         return npe_pilot()
+    if step == "thermometer-v3":
+        return thermometer_v3()
     if step == "thermometer":
         return thermometer_run()
     source = source or ("archive" if local else SOURCE)

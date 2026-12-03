@@ -476,7 +476,8 @@ metallicity) and tapered to zero over the 300\,K below. The coolest giants there
 infrared MARCS agrees with the infrared-flux method to 0.03\,mag and $\delta=0$.
 
 \paragraph{3. How well each band must agree.} Each band's variance adds the photometric error, a floor for what the
-calibrations get wrong, and, for the 2MASS bands, the star's variability:
+calibrations get wrong (since 2026-12-03 ramped between the two rows of the table below over 3\,600--4\,000\,K, not
+stepped at 3\,800\,K: \S\ref{sec:drb_floor_step}), and, for the 2MASS bands, the star's variability:
 $\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_x r)^2$.
 \begin{center}
 \small
@@ -499,7 +500,8 @@ $w_x=1/\sigma_x^2$ and residuals $\rho_x=m_x+BC_x-\delta_x$,
 \[
 -2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x,\qquad \hat c=\sum_x w_x\rho_x\Big/\sum_x w_x,
 \]
-multiplied by the dust map's prior on $A_0$ (a Gaussian truncated at zero) and a flat prior on $T_{\rm eff}$. The
+multiplied by the dust map's prior on $A_0$ (a Gaussian truncated at zero) and a flat prior on $T_{\rm eff}$. (A
+term, $2\sum_x\log\sigma_x$, is missing from this: \S\ref{sec:drb_floor_step}.) The
 surface gravity enters the bolometric corrections only weakly; it is set from the star's own luminosity and a mass of
 1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\log(L/L_\odot)$, and the fit iterated twice.
 
@@ -556,7 +558,90 @@ scatter, not its trend.
 for its relations.
 \end{itemize}
 
+\section{A step at 3\,800\,K: a term missing from the likelihood (study 117, 2026-12-03)}\label{sec:drb_floor_step}
+\paragraph{What we see.} On the HR diagram of our temperatures (dr28, and dr14's lower panel) a sharp vertical edge
+runs through the whole luminosity range at 3\,800\,K. It is not in Gaia's temperatures, nor in the models: counted in
+5\,K bins (Figure~\ref{fig:drb_floor_step}a), thermometer v2 has \tflBelow{} fitted stars per bin just below 3\,800\,K
+(3\,740--3\,790\,K) and \tflAbove{} just above (3\,800--3\,850\,K), \tflRatio{} times fewer, with no such step anywhere
+else. Stars are being moved from just above the boundary to just below it. It was in v1 too: it does not come from the
+metallicity.
+
+\paragraph{Where it comes from.} The thermometer compares a star's magnitudes $m_x$ in the six bands with the model's,
+$m_x = c - t_x(T_{\rm eff}, A_0) + \varepsilon_x$, where $t_x$ collects the bolometric correction and the extinction
+of band $x$ at the trial $(T_{\rm eff}, A_0)$, $c$ is one offset shared by every band (the bolometric magnitude plus the
+distance modulus), and $\varepsilon_x \sim \mathcal N(0, \sigma_x^2)$ with $\sigma_x^2 = \sigma_{{\rm phot},x}^2 + f_x^2
++ (v_x r)^2$ (step 3 above). With $\rho_x = m_x + t_x$ and $w_x = 1/\sigma_x^2$, the likelihood of the six bands is a
+product of Gaussians,
+\[
+L(c, T_{\rm eff}, A_0) = \prod_x \frac{1}{\sqrt{2\pi}\,\sigma_x}\,\exp\!\Big[-\tfrac12\,w_x(\rho_x - c)^2\Big],
+\]
+and integrating $c$ out under a flat prior,
+\[
+-2\log L(T_{\rm eff}, A_0) = \underbrace{\sum_x w_x(\rho_x-\hat c)^2}_{\chi^2} + \log\sum_x w_x
+\;+\; \underbrace{2\sum_x \log\sigma_x}_{\text{dropped}} \;+\;{\rm const},\qquad \hat c = \sum_x w_x\rho_x\Big/\sum_x w_x .
+\]
+The code (step 4) keeps the first two terms and drops $2\sum_x\log\sigma_x$. That is exact as long as the $\sigma_x$ are
+the same at every grid point: the term is then a constant. They are not. The floors $f_x$ depend on the temperature,
+and jump at 3\,800\,K: below it, the floors of $G$, $BP$ and $RP$ grow from 0.02, 0.03 and 0.02\,mag to 0.05, 0.08 and
+0.03\,mag (the table in step 3; the models are least trustworthy where TiO dominates the blue). A wider Gaussian spreads its
+probability more thinly: near its centre, where a reasonable fit's residuals lie, it is lower by the ratio of the widths,
+and the dropped term is that ratio. Without it, the larger floors below 3\,800\,K only make $\chi^2$ smaller, and nothing
+pays for them. For a bright star (photometric errors well below the floors) the missing
+term is worth
+\[
+\sum_x \log\frac{\sigma_{x,\rm below}}{\sigma_{x,\rm above}} \approx \log\frac{0.05}{0.02} + \log\frac{0.08}{0.03} +
+\log\frac{0.03}{0.02} \approx 2.3\ \text{nats},
+\]
+about 2.0 once the $\log\sum_x w_x$ term, which moves the other way, is counted. So every star is offered about two nats
+of log likelihood below 3\,800\,K that it should not have, on top of the smaller $\chi^2$. A star whose colours fit about
+as well on either side, which is every star within one or two widths of the boundary, is pulled across it: the pile
+below and the hollow above.
+
+\paragraph{The test, with the answer known} (Figure~\ref{fig:drb_floor_step}b). \tflSimStars{} simulated giants with
+temperatures spread evenly over 3\,650--3\,950\,K ($\log g = 1$, [Fe/H] $=-0.2$, $A_0=0.3$, $\log L = 2.6$, photometric
+errors of 5\,mmag), their magnitudes drawn from the thermometer's own tables and scattered at its own floors, so the
+model is exactly right and any feature is the fit's. A share \tflSimTrueBelow{} of them is truly below 3\,800\,K.
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+& fitted below 3\,800\,K & truly 3\,810--3\,900\,K, & their median \\
+& & fitted below 3\,800\,K & bias \\
+\midrule
+the thermometer as it is & \tflAsIsBelow & \tflAsIsPulled\,\% & \tflAsIsBias\,K \\
+with $-\sum_x\log\sigma_x$ restored & \tflFixedBelow & \tflFixedPulled\,\% & \tflFixedBias\,K \\
+restored, and the floors ramped & \tflRampedBelow & \tflRampedPulled\,\% & \tflRampedBias\,K \\
+\bottomrule
+\end{tabular}
+\end{center}
+As it is, one star in eight that is truly 10--100\,K above the boundary is fitted below it. Restoring the term stops
+that, but leaves a hollow just above 3\,800\,K in the fitted temperatures: with the term in, the posterior is correct
+but still jumps at the boundary, because the model itself jumps there. Ramping the floors linearly from their cool values
+at 3\,600\,K to their warm ones at 4\,000\,K removes the jump and the hollow. The remaining bias of about $+10$\,K is the
+fit's own: it is the same, $+5$ to $+14$\,K, far from the boundary in all three versions.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{tf01_floor_step}
+\caption{tf01, the step at 3\,800\,K. (a) Thermometer v2's fitted stars per 5\,K bin on DR4: the number halves across
+3\,800\,K, where the floors change (dashed). (b) \tflSimStars{} simulated giants with known temperatures (grey), fitted by
+the thermometer as it is (red: the pile below 3\,800\,K and the hollow above), with the dropped term restored (blue,
+dashed: no pile, a hollow just above the boundary where the floors still jump), and with the term restored and the
+floors ramped over 3\,600--4\,000\,K (green: neither).}\label{fig:drb_floor_step}
+\end{figure}
+
+\paragraph{What it changes.} The stars that move are those within about 100\,K of 3\,800\,K, by up to that. T1's band
+reaches that temperature at its top: its hot edge passes 3\,680--3\,800\,K at $\log L$ 3.2--3.4, so some of the most
+luminous giants change their membership; they are also the stars of lowest $\nu_{\max}$, and the network takes their
+temperature as its context. It also feeds the offset from GSP-Phot (dr28), whose largest part, $-200$\,K, sits at
+3\,800--4\,200\,K, though not the whole of it. The fix (2026-12-03, in \texttt{stars.thermometer}): the term restored in the
+likelihood and the floors ramped (\texttt{floors}: the cool values below 3\,600\,K, the warm ones above 4\,000\,K,
+linear between), with tests that the floors change continuously, that the term is a constant where the widths are,
+and that simulated giants across 3\,800\,K come back with no star pulled across. The thermometer runs again on it
+(\texttt{dr4-thermometer-v3}) and the pilots select again on v3.
+
 \section{Reading the figures}
+\paragraph{dr14, the thermometer's health.}\section{Reading the figures}
 \paragraph{dr14, the thermometer's health.} Three panels. \emph{The statuses}: how many stars reached each status of
 the table above; a healthy run has nearly all fitted, few without $K_s$ or parallax, and almost none failed or off the
 grid. \emph{The $\chi^2$ quantiles}: for each fitted star, the probability that a $\chi^2$ with

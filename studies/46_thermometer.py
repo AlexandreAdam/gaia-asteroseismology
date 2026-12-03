@@ -150,7 +150,7 @@ def calibration(model, n=300, seed=3):
         rows = []
         for _ in range(n):
             T, A, ell = rng.uniform(3500, 5000), rng.uniform(0, 2.5), rng.uniform(2.5, 3.6)
-            floors = th.FLOORS_COOL if T < th.COOL else th.FLOORS
+            floors = {b: float(v) for b, v in th.floors(T).items()}
             mags = th.synthetic_star(model, T, A, ell, PLX, errs={b: np.hypot(ERRS[b], floors[b]) for b in ERRS},
                                      rng=rng)
             prior = th.ExtinctionPrior() if sd is None else th.ExtinctionPrior(max(0.0, A + sd * rng.normal()), sd)

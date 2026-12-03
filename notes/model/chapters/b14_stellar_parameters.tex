@@ -42,7 +42,9 @@ where it is calibrated (\code{colour\_temperature}; down to about 3950\,K at sol
 infrared flux method to 0.03\,mag.
 
 \paragraph{Each band's variance} is $\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_xr)^2$: its photometric error; a floor
-for the calibrations' systematics, larger for $G$ and $BP$ below 3800\,K, where TiO dominates; and, for the single-epoch
+for the calibrations' systematics, larger for $G$, $BP$ and $RP$ in the coolest giants, where TiO dominates (the cool
+values below 3600\,K, the warm ones above 4000\,K, linear in $T_{\rm eff}$ between: a floor that jumps makes every
+posterior jump at that temperature); and, for the single-epoch
 2MASS bands, the star's variability, $r$ its rms in $G$ and $v_x$ the ratio of the band's amplitude to $G$'s:
 \begin{center}
 \small
@@ -50,17 +52,21 @@ for the calibrations' systematics, larger for $G$ and $BP$ below 3800\,K, where 
 \toprule
  & $G$ & $BP$ & $RP$ & $J$ & $H$ & $K_s$ \\
 \midrule
-floor $f_x$ [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
-floor below 3800\,K & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
+floor $f_x$ above 4000\,K [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
+floor below 3600\,K & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
 variability $v_x$ & 0 & 0 & 0 & 0.5 & 0.45 & 0.4 \\
 \bottomrule
 \end{tabular}
 \end{center}
 With weights $w_x=1/\sigma_x^2$ and residuals $\rho_x=m_x+BC_x-\delta_x$,
 \begin{equation}
--2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x+{\rm const},\qquad \hat c=\frac{\sum_x w_x\rho_x}{\sum_x w_x},
+-2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x+2\sum_x\log\sigma_x+{\rm const},\qquad
+\hat c=\frac{\sum_x w_x\rho_x}{\sum_x w_x},
 \label{eq:b14_likelihood}
 \end{equation}
+the six bands' Gaussians with the common offset $c$ integrated out under a flat prior. The term $2\sum_x\log\sigma_x$ is
+kept because the floors depend on $T_{\rm eff}$; without it the larger floors of the cool giants would only lower
+$\chi^2$, and every star near where they change would be pulled to the cool side.
 times the prior on $A_0$ (the dust maps', Sec.~\ref{sec:b14_dust}, a Gaussian truncated at zero; flat where there is
 none) and a flat prior on $T_{\rm eff}$ over the grid. $\log g$ enters weakly through $BC$: it is set from the star's
 luminosity and a mass of 1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\ell$, iterated twice

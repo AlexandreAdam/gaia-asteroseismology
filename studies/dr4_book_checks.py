@@ -880,13 +880,15 @@ def thermometer_figure(P, nums, save):
     with np.load(P["thermometer"]) as z:
         t = {k: np.asarray(z[k]) for k in z.files if k != "cov"}
     status = t["status"].astype(int)
-    fig, ax = plt.subplots(1, 3, figsize=(W, 2.9), gridspec_kw={"width_ratios": [1, 1, 1.2]})
+    fig = plt.figure(figsize=(W, 6.6))
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1.35], hspace=0.42, wspace=0.62)
+    ax = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, :])]
     counts = [int(np.sum(status == i)) for i in range(len(THERMO_STATUS))]
-    ax[0].barh(range(len(counts)), counts, color=C[0])
+    ax[0].barh(range(len(counts)), [max(n, 0.8) for n in counts], color=C[0])   # a log axis: the zeros as stubs
     for i, n in enumerate(counts):
-        ax[0].text(n, i, f" {n:,}", va="center", fontsize=10)
-    ax[0].set_yticks(range(len(counts)), [THERMO_WORDS[k] for k in THERMO_STATUS])
-    ax[0].set(xlabel="Number of stars", xlim=(0, 1.35 * max(max(counts), 1)))
+        ax[0].text(max(n, 1), i, f" {n:,}".replace(",", r"\,"), va="center", fontsize=9)
+    ax[0].set_yticks(range(len(counts)), [THERMO_WORDS[k] for k in THERMO_STATUS], fontsize=10)
+    ax[0].set(xscale="log", xlabel="Number of stars", xlim=(0.8, 50 * max(max(counts), 1)))
     ax[0].minorticks_off()
     ax[0].invert_yaxis()
     fitted = status == 0
@@ -905,14 +907,15 @@ def thermometer_figure(P, nums, save):
     ok = fitted & np.isfinite(teff) & np.isfinite(ell)
     cool = teff < COOL_TEFF
     if ok.sum() > 2000:
-        ax[2].hexbin(teff[ok], ell[ok], gridsize=40, bins="log", cmap="Greys", mincnt=1)
+        ps.hr_axes(ax[2], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+        ps.hr_density(ax[2], teff[ok], ell[ok], bins=(200, 160))
     else:
         ax[2].scatter(teff[ok & ~cool], ell[ok & ~cool], s=8, color=C[0], label="Kept")
         ax[2].scatter(teff[ok & cool], ell[ok & cool], s=8, color=C[3], label=rf"$T_{{\rm eff}}<{COOL_TEFF:.0f}$ K")
         ax[2].legend(loc="upper left", fontsize=9)
+        ax[2].set(xlabel=r"$T_{\rm eff}$ [K]", ylabel=r"$\log_{10}(L/L_\odot)$")
+        ax[2].invert_xaxis()
     ps.t1_outline(ax[2])
-    ax[2].set(xlabel=r"$T_{\rm eff}$ [K]", ylabel=r"$\log_{10}(L/L_\odot)$")
-    ax[2].invert_xaxis()
     save(fig, "dr14_thermometer.pdf")
     inside = ok & ps.t1_inside(teff, ell)
     nums.update(drbThermoStars=str(status.size), drbThermoFitted=str(int(fitted.sum())),

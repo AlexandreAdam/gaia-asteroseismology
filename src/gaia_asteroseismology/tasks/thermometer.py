@@ -122,14 +122,49 @@ def variability_rms(cols: dict) -> np.ndarray:
     return np.where(np.isfinite(r) & (r > 0), r, 0.0)
 
 
-@task("thermometer")
-def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
-                zero_point: str = "", bc_grid: str = "", photometry: str = ""):
-    """This index's stars through the thermometer (module docstring)."""
+_WORKER_MODEL = None            # each worker process's photometric model (``_fit_chunk``), built once
+
+
+def _fit_chunk(args):
+    """Fit one chunk of prepared stars (``_prepare``'s tuples) in this process; returns (j, status, values) per star.
+    Runs in the task's own process (one worker) or in a pool's (``workers``): the model is built once a process."""
+    global _WORKER_MODEL
     from ..stars import thermometer as th
     from ..stars.synthetic_photometry import SyntheticPhotometry
+    bc_grid, stars = args
+    if _WORKER_MODEL is None:
+        _WORKER_MODEL = th.PhotometricModel(SyntheticPhotometry(bc_grid or None))
+    out = []
+    for j, sid, mags, errs, plx, plx_err, prior, feh, err, rms in stars:
+        try:
+            r = th.fit_star_metallicity(_WORKER_MODEL, mags, errs, plx, plx_err, feh, err,
+                                        th.ExtinctionPrior(*prior) if prior else th.ExtinctionPrior(), rms_g=rms,
+                                        photometric_system="Gaia DR3", zero_point_applied=True)
+        except th.OffGrid:
+            out.append((j, STATUS["off_grid"], None))
+            continue
+        except Exception as error:                     # noqa: BLE001 (one star's failure must not stop the shard)
+            print(f"star {sid}: {error!r:.160}", flush=True)
+            out.append((j, STATUS["failed"], None))
+            continue
+        f = r.fit
+        status = STATUS["grid_edge"] if "teff_at_grid_edge" in f.flags else STATUS["fitted"]
+        out.append((j, status, (*r.mean, r.cov, f.teff, f.teff_sd, f.a0, f.a0_sd, f.chi2, f.n_bands)))
+    return out
+
+
+@task("thermometer")
+def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
+                zero_point: str = "", bc_grid: str = "", photometry: str = "", workers: int = 1,
+                chunk: int = 2000):
+    """This index's stars through the thermometer (module docstring). ``workers`` > 1: the fits in a pool of that many
+    processes (a whole node's cores, 2026-12-03), each taking ``chunk`` stars of the [Fe/H] order at a time (so its
+    table cache keeps hitting); the output is the same as one worker's."""
     if not sources or not list_file or not match or zero_point == "":
         raise ValueError("thermometer needs --sources, --list-file, --match and --zero-point (register C2)")
+    if workers < 1 or chunk < 1:
+        raise ValueError("--workers and --chunk must be ≥ 1")
+
     def load(p, keys=None):
         with np.load(_path(ctx, p), allow_pickle=False) as f:
             return {k: f[k] for k in (keys or f.files)}
@@ -152,7 +187,6 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
     feh_m, feh_e, feh_src = metallicity_ladder(cols, inflation(summary))
     rms = variability_rms(cols)
     zp = float(zero_point)
-    model = th.PhotometricModel(SyntheticPhotometry(_path(ctx, bc_grid) if bc_grid else None))
     n = sid.size
     out = {"source_id": sid, "ell": np.full(n, np.nan), "tau": np.full(n, np.nan), "feh": np.full(n, np.nan),
            "feh_measured": feh_m, "feh_source": feh_src, "cov": np.full((n, 3, 3), np.nan),
@@ -160,6 +194,7 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
            "a0_sd": np.full(n, np.nan), "chi2": np.full(n, np.nan), "n_bands": np.zeros(n, int),
            "status": np.zeros(n, int)}
     feh_used = np.where(feh_src > 0, feh_m, FEH_PRIOR[0])
+    ready = []
     for j in np.argsort(feh_used, kind="stable"):    # by [Fe/H]: the model's tables reused (``PhotometricModel.tables``)
         mags, errs = {}, {}
         if i3[j] >= 0:
@@ -185,32 +220,33 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
         if not (np.isfinite(plx) and plx > 0 and np.isfinite(plx_err)):
             out["status"][j] = STATUS["no_parallax"]
             continue
-        prior = th.ExtinctionPrior()
+        prior = None
         if idu[j] >= 0 and np.isfinite(du["mean"][idu[j]]) and np.isfinite(du["sd"][idu[j]]):
-            prior = th.ExtinctionPrior(float(du["mean"][idu[j]]), float(du["sd"][idu[j]]))
+            prior = (float(du["mean"][idu[j]]), float(du["sd"][idu[j]]))
         feh, err = (feh_m[j], feh_e[j]) if feh_src[j] else FEH_PRIOR
-        try:
-            r = th.fit_star_metallicity(model, mags, errs, plx, plx_err, float(feh), float(err), prior,
-                                        rms_g=float(rms[j]), photometric_system="Gaia DR3", zero_point_applied=True)
-        except th.OffGrid:
-            out["status"][j] = STATUS["off_grid"]
-            continue
-        except Exception as error:                     # noqa: BLE001 (one star's failure must not stop the shard)
-            print(f"star {sid[j]}: {error!r:.160}", flush=True)
-            out["status"][j] = STATUS["failed"]
-            continue
-        out["ell"][j], out["tau"][j], out["feh"][j] = r.mean
-        out["cov"][j] = r.cov
-        f = r.fit
-        out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = f.teff, f.teff_sd, f.a0, f.a0_sd
-        out["chi2"][j], out["n_bands"][j] = f.chi2, f.n_bands
-        if "teff_at_grid_edge" in f.flags:             # the posterior on the grid's end (a hot star; 2026-12-03)
-            out["status"][j] = STATUS["grid_edge"]
+        ready.append((int(j), int(sid[j]), mags, errs, plx, plx_err, prior, float(feh), float(err), float(rms[j])))
+    grid = str(_path(ctx, bc_grid)) if bc_grid else ""
+    chunks = [(grid, ready[i:i + chunk]) for i in range(0, len(ready), chunk)]
+    if workers == 1:
+        results = [_fit_chunk(c) for c in chunks]
+    else:
+        from multiprocessing import get_context
+        with get_context("spawn").Pool(min(workers, max(len(chunks), 1))) as pool:
+            results = pool.map(_fit_chunk, chunks, chunksize=1)
+    for part in results:
+        for j, status, values in part:
+            out["status"][j] = status
+            if values is None:
+                continue
+            ell, tau, feh, cov, teff, teff_sd, a0, a0_sd, chi2, n_bands = values
+            out["ell"][j], out["tau"][j], out["feh"][j], out["cov"][j] = ell, tau, feh, cov
+            out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = teff, teff_sd, a0, a0_sd
+            out["chi2"][j], out["n_bands"][j] = chi2, n_bands
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / f"thermometer_{ctx.index:04d}.part.npz"
     np.savez(part, **out)
     part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
-    return {"stars": int(n), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
+    return {"stars": int(n), "workers": int(workers), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
 
 
 def edge_status(status, teff) -> np.ndarray:

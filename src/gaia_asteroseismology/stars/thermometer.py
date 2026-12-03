@@ -18,11 +18,18 @@ with larger floors), and δ = 0 for J, H, K_s (MARCS agrees with the IRFM's J �
 
     σ_x² = σ_phot,x² + f_x² + (v_x r)²,
 
-its photometric error, a floor f_x for the calibrations' systematics (``FLOORS``; G and BP larger below ``COOL``, where
-TiO dominates), and, for the single-epoch 2MASS bands, the star's variability: r its rms in G and v_x the ratio of the
-band's amplitude to G's (``VARIABILITY``; provisional). With weights w_x = 1/σ_x² and residuals ρ_x = m_x + BC_x − δ_x,
+its photometric error, a floor f_x for the calibrations' systematics (``floors``: ``FLOORS``, larger for G, BP and RP
+in the coolest giants, where TiO dominates, ``FLOORS_COOL`` below 3 600 K, linear in T over ``FLOOR_RAMP``), and, for
+the single-epoch 2MASS bands, the star's variability: r its rms in G and v_x the ratio of the band's amplitude to G's
+(``VARIABILITY``; provisional). With weights w_x = 1/σ_x² and residuals ρ_x = m_x + BC_x − δ_x,
 
-    −2 log L(T, A₀) = Σ_x w_x (ρ_x − ĉ)² + log Σ_x w_x + const,     ĉ = Σ w_x ρ_x / Σ w_x,
+    −2 log L(T, A₀) = Σ_x w_x (ρ_x − ĉ)² + log Σ_x w_x + 2 Σ_x log σ_x + const,     ĉ = Σ w_x ρ_x / Σ w_x,
+
+the six Gaussians with c integrated out. The term 2 Σ log σ_x is a constant only if the σ_x do not depend on the grid
+point; the floors depend on T, so it is kept. (Until 2026-12-03 it was dropped while the floors jumped at 3 800 K:
+every star was offered ~2 nats more below 3 800 K than it should have, and the stars within ~100 K of it piled below the
+boundary, half as many per kelvin above as below on DR4; study 117, the DR4 book's "A step at 3 800 K". The ramp keeps
+the posterior from jumping where the floors change.)
 
 times the prior on A₀ (``ExtinctionPrior``: flat, or a 3D dust map's mean and error at the star's distance, a Gaussian
 truncated at zero) and a flat prior on T_eff over the grid. log g enters weakly through BC: it is set from the star's
@@ -80,7 +87,7 @@ TEFF_GRID = np.arange(3000.0, 5600.0 + 1e-9, 10.0)
 A0_GRID = np.arange(0.0, 6.0 + 1e-9, 0.01)
 TAPER = 300.0                                    # K below the empirical relation's red end
 SUPPORTED_SYSTEMS = ("Gaia DR3",)    # the passbands of MBM21's relations and MARCS's G3/BP3/RP3 columns
-COOL = 3800.0                                    # K: below, G and BP get the larger floors
+FLOOR_RAMP = (3600.0, 4000.0)                    # K: the floors go from FLOORS_COOL to FLOORS over this range
 FLOORS = {"G": 0.02, "BP": 0.03, "RP": 0.02, "J": 0.03, "H": 0.03, "Ks": 0.03}
 FLOORS_COOL = {"G": 0.05, "BP": 0.08, "RP": 0.03, "J": 0.03, "H": 0.03, "Ks": 0.03}
 VARIABILITY = {"G": 0.0, "BP": 0.0, "RP": 0.0, "J": 0.5, "H": 0.45, "Ks": 0.4}     # provisional
@@ -178,8 +185,16 @@ class Fit:
     flags: tuple = ()
 
 
-def _posterior(model, tables, mags, errs, floors_by_t, var2, prior):
-    """log posterior on (T, A₀) and the fitted offset ĉ (module docstring)."""
+def floors(teff) -> dict:
+    """Each band's floor f_x at each T (module docstring): ``FLOORS_COOL`` below ``FLOOR_RAMP[0]``, ``FLOORS`` above
+    ``FLOOR_RAMP[1]``, linear in T between (no jump: a jump makes every posterior jump there, study 117)."""
+    x = np.clip((np.asarray(teff, float) - FLOOR_RAMP[0]) / (FLOOR_RAMP[1] - FLOOR_RAMP[0]), 0.0, 1.0)
+    return {b: FLOORS_COOL[b] + x * (FLOORS[b] - FLOORS_COOL[b]) for b in BANDS}
+
+
+def _posterior(model, tables, mags, errs, floors_by_t, var2, prior, normalise: bool = True):
+    """log posterior on (T, A₀) and the fitted offset ĉ (module docstring). ``normalise`` False drops −Σ_x log σ_x, as
+    the code did before 2026-12-03 (study 117 reproduces the bug with it; never use it otherwise)."""
     use = [b for b in BANDS if np.isfinite(mags.get(b, np.nan)) and np.isfinite(errs.get(b, np.nan))]
     wsum = np.zeros(tables[BANDS[0]].shape)
     wr = np.zeros_like(wsum)
@@ -194,6 +209,9 @@ def _posterior(model, tables, mags, errs, floors_by_t, var2, prior):
     c_hat = wr / wsum
     chi2 = wr2 - wsum * c_hat**2
     logp = -0.5 * chi2 - 0.5 * np.log(wsum) + prior.log_density(model.a0)[None, :]
+    if normalise:                                      # −Σ_x log σ_x: the σ_x depend on T through the floors
+        for b in use:
+            logp = logp - 0.5 * np.log(errs[b] ** 2 + floors_by_t[b][:, None] ** 2 + var2[b])
     return np.where(np.isfinite(logp), logp, -np.inf), chi2, use
 
 
@@ -202,7 +220,7 @@ def posterior_grid(model: PhotometricModel, mags: dict, errs: dict, logg: float,
                    photometric_system: str) -> np.ndarray:
     """The normalised posterior on the (T_eff, A₀) grid at a given log g (module docstring), for figures and checks."""
     check_inputs(photometric_system)
-    floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
+    floors_by_t = floors(model.teff)
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
     logp, _, _ = _posterior(model, model.tables(logg, feh), mags, errs, floors_by_t, var2, prior)
     p = np.exp(logp - logp.max())
@@ -228,7 +246,7 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
     over ``BANDS`` (missing bands left out or NaN); ``parallax`` in mas, its zero point subtracted and said so
     (``zero_point_applied``); ``photometric_system`` the magnitudes' (``check_inputs``)."""
     check_inputs(photometric_system, zero_point_applied)
-    floors_by_t = {b: np.where(model.teff < COOL, FLOORS_COOL[b], FLOORS[b]) for b in BANDS}
+    floors_by_t = floors(model.teff)
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
     ell = ell_guess
     teff_guess = 4200.0

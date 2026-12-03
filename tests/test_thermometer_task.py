@@ -167,3 +167,23 @@ def test_a_t_eff_on_the_grid_s_end_is_not_a_fit(tmp_path):
     assert summary["status"]["grid_edge"] == 3 and summary["status"]["fitted"] == 1
     with np.load(tmp_path / "run" / "summary" / "thermometer.npz") as f:
         assert f["teff"][0] == TEFF_GRID[-1]                                    # the values kept
+
+
+def test_a_pool_of_workers_gives_the_same_shard(files):
+    """--workers 2 --chunk 2 (a pool of processes, each its own model, stars dealt in chunks of the [Fe/H] order) writes
+    exactly the shard one worker writes: every column, every star, every status."""
+    from gaia_asteroseismology.tasks.runner import execute
+    root = files["root"]
+    opts = {k: str(root / f"{k if k != 'list_file' else 'list'}.npz") for k in ("sources", "list_file", "match", "dust")}
+    opts.update(metallicity=str(root / "metallicity.json"), zero_point="0.0")
+    shards = {}
+    for w in (1, 2):
+        out = root / f"pool{w}"
+        execute("thermometer", run="r", stage="thermometer", index=0, count=1, output_root=out,
+                options={**opts, "workers": w, "chunk": 2})
+        with np.load(out / "thermometer" / "thermometer_0000.npz") as f:
+            shards[w] = {k: f[k] for k in f.files}
+    assert shards[1].keys() == shards[2].keys()
+    for k in shards[1]:
+        np.testing.assert_array_equal(shards[1][k], shards[2][k], err_msg=k)
+    assert np.sum(shards[2]["status"] == 0) >= 3

@@ -22,7 +22,7 @@ def model():
 
 def draw(th, model, rng, prior_sd=None):
     T, A, ell, plx, s_plx = rng.uniform(3500, 5000), rng.uniform(0, 2.5), rng.uniform(2.5, 3.6), 0.4, 0.02
-    floors = th.FLOORS_COOL if T < th.COOL else th.FLOORS
+    floors = {b: float(v) for b, v in th.floors(T).items()}
     mags = th.synthetic_star(model, T, A, ell, plx, errs={b: np.hypot(ERRS[b], floors[b]) for b in ERRS}, rng=rng)
     prior = th.ExtinctionPrior() if prior_sd is None else th.ExtinctionPrior(max(0.0, A + prior_sd * rng.normal()),
                                                                              prior_sd)
@@ -131,3 +131,52 @@ def test_the_table_cache_drops_the_least_recently_used(model, monkeypatch):
     model.tables(1.75, 0.0)                                # drops (1.25, 0), not (1.0, 0)
     assert len(model._cache) == 3 and (1.25, 0.0) not in model._cache and model.tables(1.0, 0.0) is first
     model._cache.clear()
+
+
+def test_the_floors_change_continuously_with_temperature():
+    """The floors (``floors``) go from FLOORS_COOL to FLOORS over FLOOR_RAMP with no jump: a jump makes every posterior
+    jump at that temperature (study 117: the old step at 3 800 K)."""
+    from gaia_asteroseismology.stars import thermometer as th
+    t = np.arange(3000.0, 5600.0, 1.0)
+    f = th.floors(t)
+    for b in th.BANDS:
+        assert np.max(np.abs(np.diff(f[b]))) < 1e-3
+        assert f[b][0] == th.FLOORS_COOL[b] and f[b][-1] == th.FLOORS[b]
+
+
+def test_the_restored_term_is_a_constant_when_the_widths_are(model):
+    """With the same σ_x at every T (floors held fixed), −Σ log σ_x only shifts the log posterior by a constant: the
+    old code was right there and wrong only where the floors depend on T."""
+    from gaia_asteroseismology.stars import thermometer as th
+    tables = model.tables(1.0, 0.0)
+    mags = {b: 10.0 - tables[b][80, 30] for b in th.BANDS}
+    errs = {b: 0.01 for b in th.BANDS}
+    flat = {b: np.full(model.teff.size, th.FLOORS[b]) for b in th.BANDS}
+    var2 = {b: 0.0 for b in th.BANDS}
+    a, _, _ = th._posterior(model, tables, mags, errs, flat, var2, th.ExtinctionPrior())
+    b, _, _ = th._posterior(model, tables, mags, errs, flat, var2, th.ExtinctionPrior(), normalise=False)
+    d = (a - b)[np.isfinite(a)]
+    assert np.ptp(d) < 1e-9
+
+
+def test_no_temperature_collects_stars(model):
+    """Simulated giants spread evenly over 3 650–3 950 K, scattered at the model's own floors, come back spread evenly:
+    the share fitted below 3 800 K is the true one within the noise, and no star truly above 3 830 K is fitted below
+    3 790 K (the old code took one in eight across; study 117)."""
+    from gaia_asteroseismology.stars import thermometer as th
+    rng = np.random.default_rng(17)
+    tab = model.tables(1.0, -0.2)
+    ia = int(np.argmin(abs(model.a0 - 0.3)))
+    c, plx = th.MBOL_SUN - 2.5 * 2.6 + 10.0, 1.0
+    t_true = rng.uniform(3650, 3950, 200)
+    fitted = []
+    for t in t_true:
+        i = int(np.argmin(abs(model.teff - t)))
+        f = {b: float(v) for b, v in th.floors(t).items()}
+        mags = {b: c - tab[b][i, ia] + rng.normal(0, f[b]) for b in th.BANDS}
+        fit = th.fit_star(model, mags, {b: 0.005 for b in th.BANDS}, plx, 0.02 * plx, th.ExtinctionPrior(0.3, 0.1),
+                          feh=-0.2, **DR3)
+        fitted.append(fit.teff)
+    fitted = np.array(fitted)
+    assert abs(np.mean(fitted < 3800) - np.mean(t_true < 3800)) < 0.08
+    assert not np.any((t_true > 3830) & (fitted < 3790))
