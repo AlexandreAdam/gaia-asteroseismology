@@ -34,6 +34,14 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
 * ``mirror-scan-law``: ``commanded_scan_law``'s files, one sample in each 10 minutes kept (the first 10 s of each
   10-minute interval of ``bjd_fov1``, as study 81's query), to ``scan_law.npz`` (``ScanLaw.write``). One task.
 
+* ``mirror-match --ids F --tables T1,T2,…``: the rows of other DR4 tables (variability, non-single stars, alerts:
+  absolute paths of the mirror's table directories) for the stars of ``F`` (an ``.npz`` with ``source_id``, under the
+  project's folder: a catalogue to classify, study 111). Index i of N takes every table's cells (or flat files) i, i + N,
+  …, reads each file's rows of those stars only (every column, or ``columns``; a table without ``source_id`` is skipped
+  and its first columns reported), and writes ``match_<i>.npz`` per table
+  (``<table>__<column>``) and ``summary_<i>.json``. ``mirror-match-merge --from-stage S --from-count N``: one
+  ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table).
+
 No directory is listed more than once a task, nothing recursively; each task writes four files.
 
 Symbols
@@ -603,3 +611,96 @@ def mirror_scan_law(ctx, scan_law: str = ""):
     law.write(ctx.output_dir / "scan_law.npz")
     print(f"scan law: {cols['bjd_fov1'].size} samples", flush=True)
     return {"samples": int(cols["bjd_fov1"].size)}
+
+
+# ------------------------------------------------------------------------------------------------------------ match
+def _concat_filled(parts: list) -> dict:
+    """Row blocks with possibly different columns, stacked: a block without a column fills it with NaN (numbers) or
+    "" (text); empty blocks skipped."""
+    parts = [p for p in parts if len(p.get("source_id", ()))]
+    if not parts:
+        return {}
+    out = {}
+    for k in sorted(set().union(*[set(p) for p in parts])):
+        cols = []
+        for p in parts:
+            n = len(p["source_id"])
+            v = np.asarray(p[k]) if k in p else None
+            if v is not None and v.dtype.kind == "O":
+                v = v.astype(str)
+            cols.append(v if v is not None else np.full(n, np.nan))
+        text = any(c.dtype.kind in "US" for c in cols)
+        out[k] = np.concatenate([c.astype(str) if text else c for c in cols])
+    return out
+
+
+def _table_files(table, index: int, count: int) -> list[Path]:
+    """This task's share of a table's files: its cells i, i + N, … (DR4's layout) or its flat files i, i + N, …."""
+    from ..observations import gaia_mirror as gm
+    if gm.partitioned(table):
+        return [f for cell in gm.regions(table)[index::count] for f in gm.region_files(table, cell)]
+    return [f for f in gm.files(table) if f.name.lower().endswith(".parquet")][index::count]
+
+
+@task("mirror-match")
+def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = ""):
+    """Other tables' rows for a catalogue's stars (module docstring)."""
+    from ..observations import gaia_mirror as gm
+    if not ids or not tables:
+        raise ValueError("mirror-match needs --ids and --tables")
+    with np.load(_path(ctx, ids), allow_pickle=False) as f:
+        wanted = np.unique(np.asarray(f["source_id"], np.int64))
+    cols = [c.strip() for c in columns.split(",") if c.strip()] or None
+    out, info = {}, {"ids": int(wanted.size), "tables": {}}
+    for table in (t.strip() for t in tables.split(",") if t.strip()):
+        name = Path(table).name
+        files = _table_files(table, ctx.index, ctx.count)
+        parts, skipped = [], None
+        for path in files:
+            have = gm.parquet_columns(path)
+            if "source_id" not in have:                      # a table keyed otherwise (a pair, an alert): reported
+                skipped = have[:12]
+                break
+            part = gm.read_parquet(path, None if cols is None else ["source_id", *[c for c in cols if c in have]],
+                                   ids=wanted)
+            if len(part.get("source_id", ())):
+                parts.append(part)
+        merged = _concat_filled(parts)
+        out.update({f"{name}__{k}": v for k, v in merged.items()})
+        sid = np.asarray(merged.get("source_id", np.zeros(0)), np.int64)
+        info["tables"][name] = {"files": len(files), "rows": int(sid.size), "stars": int(np.unique(sid).size),
+                                **({"no_source_id": skipped} if skipped is not None else {})}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    _save(ctx.output_dir / f"match_{ctx.index:04d}.npz", out)
+    (ctx.output_dir / f"summary_{ctx.index:04d}.json").write_text(json.dumps(info))
+    print(json.dumps(info), flush=True)
+    return info
+
+
+@task("mirror-match-merge")
+def mirror_match_merge(ctx, from_stage: str = "", from_count: int = 0):
+    """The match tasks' rows into one file per table (module docstring)."""
+    if not from_stage or from_count < 1:
+        raise ValueError("mirror-match-merge needs --from-stage and --from-count")
+    stage = Path(ctx.output_root) / from_stage
+    tables: dict = {}
+    for i in range(from_count):
+        if not (stage / f"summary_{i:04d}.json").exists():
+            raise FileNotFoundError(f"match task {i} not done")
+        shard: dict = {}
+        with np.load(stage / f"match_{i:04d}.npz", allow_pickle=False) as f:
+            for k in f.files:
+                name, col = k.split("__", 1)
+                shard.setdefault(name, {})[col] = f[k]
+        for name, cols in shard.items():
+            tables.setdefault(name, []).append(cols)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    info = {}
+    for name, parts in tables.items():
+        merged = _concat_filled(parts)
+        _save(ctx.output_dir / f"{name}.npz", merged)
+        sid = np.asarray(merged.get("source_id", np.zeros(0)), np.int64)
+        info[name] = {"rows": int(sid.size), "stars": int(np.unique(sid).size)}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
+    print(json.dumps(info), flush=True)
+    return info

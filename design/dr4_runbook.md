@@ -404,9 +404,124 @@ them, by density. If the plane's excess goes into the columns, the instrument fi
 prior's scale is set on the quiet stars, where no oscillation competes); if it stays, it is white crowding noise and
 the jitter is the right place for it. The higher ψ harmonics (K > 3) and several neighbours fall between the two.
 
+**The double count, tested (study 109, 2026-12-03, on 48 580 quiet stars of 50 clean files; per star, G only, the
+5-MAD outliers left out).** Each star's evidence with and without the giants' field-of-view offset and blend harmonics,
+on a grid of jitter and of the harmonics' scale τ (0, 0.3, 1, 3, 10, 30 ppt), by density tercile of its pixel
+(median 340, 1 290, 3 287 pre-cut stars) and G:
+
+| density | G | stars' median j, without → with harmonics | rms j (what a bin's fit sees), without → with | stars preferring the harmonics |
+|---|---|---|---|---|
+| sparse | 7.5–10.5 | 0.87 → 0.87 ppt | 1.29 → 1.24 | 4.3 % |
+| sparse | 10.5–11.6 | 0.98 → 0.98 | 1.43 → 1.36 | 6.5 % |
+| sparse | 11.6–13.5 | 0.87 → 0.78 | 1.15 → 1.04 | 12.3 % |
+| middle | 7.5–10.5 | 0.87 → 0.87 | 1.33 → 1.27 | 4.1 % |
+| middle | 10.5–11.6 | 0.98 → 0.98 | 1.48 → 1.42 | 4.8 % |
+| middle | 11.6–13.5 | 0.87 → 0.87 | 1.21 → 1.12 | 8.7 % |
+| dense | 7.5–10.5 | 0.87 → 0.87 | 1.53 → 1.47 | 4.2 % |
+| dense | 10.5–11.6 | 0.98 → 0.98 | 1.54 → 1.48 | 6.7 % |
+| dense | 11.6–13.5 | 0.87 → 0.87 | 1.25 → 1.16 | 10.5 % |
+
+What it says. (1) **The typical quiet star has no scan-angle signal**: its own best jitter is the same with the
+harmonics (0.87–0.98 ppt). (2) **The harmonics take ~5–9 % of the jitter's rms, everywhere**, not more in dense fields:
+the double count is real but small, and uniform. (3) **The crowding excess is not in the harmonics**: dense fields'
+rms jitter stays ~15–20 % above sparse ones' with the harmonics in (1.47 against 1.24 ppt at G < 10.5). It is white,
+or in harmonics above 2k = 6, or from several neighbours: the jitter is the right place for it (and a per-star crowding
+term the better one). The FoV offset changes nothing (no star's best jitter moves with it). (4) **4–12 % of quiet stars
+want the harmonics**, more among faint stars (8.7–12.3 % at G > 11.6) and **not more in dense fields** (12.3 % sparse,
+10.5 % dense): a scan-angle signal that does not follow crowding, of ~0.3–1 ppt. The fitted scale mixtures put 64–85 %
+on no harmonics, 8–28 % at τ = 0.3 ppt, 5–7 % at 1 ppt, under 2 % above. **For the blend prior**: the current physical
+prior (bound companions, chance alignments from a latitude-only star count) gives harmonics above 1 ppt in 0.1–1.4 %
+of giants; the quiet stars show ~5–7 % at 1 ppt, independent of density, so a part of the scan-angle signal is not
+blends at all: an instrumental term with ψ (the image's calibration with the scan direction), at the ~0.3–1 ppt level.
+A prior that works for the quiet stars needs that floor as a component of its own, beside the companions.
+**Decision pending (Alexandre)**: keep the instrument fit as it is (the double count ~5 %, conservative), and build
+the blend prior as (instrumental ψ floor fitted on the quiet stars) + (companions and chance alignments, with DR4's own
+source density in place of the latitude model).
+
+**Times when the instrument makes stars dip (found 2026-12-03, studies 108 and 110; not flagged by DR4).** The first
+eclipse list had 882 of its 1 412 candidates dipping in the same ten days. On 60 000 quiet stars in 2-day bins, the
+share of epochs more than 5 MAD below the star's median is ~1 % across the mission but much higher in five windows
+(BJD − 2 450 000; `study_support.DR4_COMMON_DIP_WINDOWS`):
+
+| window | dipping epochs | note |
+|---|---|---|
+| 6874–6880 | 5–7 % | the first weeks of the nominal mission |
+| 6898–6902 | 5 % | |
+| 6912–6924 | 4–16 % | |
+| 7124–7126 | 4 % | |
+| **7150–7156** | **21–46 %** | **depth grows with G: 7 ppt at G < 10.5, 12 ppt at 10.5–12, 45 ppt at 12–13.5** |
+
+![The instrument's common dips](figures/qo02_common_dips.png)
+
+(qo02, study 108's `common_dips`.) Top: over the mission, the share of the quiet stars' epochs more than 5 MAD below
+(blue) and above (grey) their star's median, in 2-day bins, ~1 % in the median bin; the five windows shaded. Bottom: the
+largest window's days, 400 of the stars observed then, the dipping epochs in red: **a whole population sinks steadily
+from −10 to −200 ppt over BJD 7151–7154, then is back at 7155**, a progressive loss that the calibration did not follow,
+not single bad transits. Also visible: **a brightening at BJD 8001–8011**, the sixth window (below).
+
+![BJD 2456874–6880](figures/qo03_1_sky_6874_6880.png)
+
+![BJD 2456898–6902](figures/qo03_2_sky_6898_6902.png)
+
+![BJD 2456912–6924](figures/qo03_3_sky_6912_6924.png)
+
+![BJD 2457124–7126](figures/qo03_4_sky_7124_7126.png)
+
+![BJD 2457150–7156](figures/qo03_5_sky_7150_7156.png)
+
+![BJD 2458001–8011, the bright-scatter window](figures/qo03_6_sky_8001_8011.png)
+
+
+(qo03_1 to qo03_6, study 108's `common_dip_sky`, one figure per window.) Galactic Mollweide: the quiet stars observed in it (grey), those
+dipping (red), and Gaia's scan circle once a day from DR4's commanded scan law (`dr4-mirror-late-v0/scan-law`, coloured
+by days into the window; the circles fall on the observed stars, a check of the scan law and the positions together).
+**The dips follow the scanning, not the sky**: each window's stars are those on the circles Gaia swept in those days, and
+the dipping ones lie along particular days' circles, whatever their Galactic position (no plane, no bulge). 6874–6880:
+one great circle through the ecliptic poles (the first weeks' ecliptic-pole scanning), nearly every star on it dipping.
+6912–6924: stripes, some days' circles red and the next ones grey. 7150–7156: the circles of days ~1–4 red, as the
+light curves' steady sinking says. So **a time mask is the right cure**, not a sky mask.
+
+**Units.** "5 MAD" in these figures is 5 robust standard deviations of the star's own epochs: σ_rob = 1.4826 × MAD,
+the median absolute deviation from the star's median (for Gaussian noise σ_rob = σ; unlike σ it ignores the outliers
+it is meant to find). For the median quiet star σ_rob = 1.10 ppt in flux per epoch, **1.19 mmag**, so "fainter by more
+than 5 σ_rob" is a drop of more than ~6 mmag for a typical star (more for a noisier one). The dips in the largest window
+are 7 mmag (G < 10.5) to 45 mmag (G 12–13.5) in the median, up to ~0.2 mag. (1 ppt = 1.086 mmag.)
+
+**A sixth window, the other way: BJD 2 458 001–8 011 (September 2017; Alexandre's eye on qo02).** Up to 4–9 % of the
+quiet stars' epochs are **brighter** than 5 σ_rob, and 2–4 % fainter, against ~0.7 % each: a scatter skewed bright, by
+~10–13 mmag in the median (7 mmag at G < 10.5, 13 mmag at G 12–13.5), in two stretches (8001–8005 and 8008–8011; few
+epochs between). 45 698 quiet stars were observed in 8002–8010, 2 115 (5 %) with an epoch that much brighter.
+(`study_support.DR4_COMMON_BRIGHT_WINDOWS`; shaded orange in qo02; its map is qo03_6.) It too follows the day's scan.
+
+**How many stars.** Of the 309 638 quiet stars, **136 881 (44 %) have an epoch in at least one window, and 25 177 (8 %)
+dip in at least one** (an epoch more than 5 MAD below; ~3 % of stars would by chance in a window's few epochs):
+
+| window (BJD − 2 450 000) | quiet stars observed | dipping there |
+|---|---|---|
+| 6874–6880 | 8 223 | 2 673 (33 %) |
+| 6898–6902 | 19 763 | 1 546 (8 %) |
+| 6912–6924 | 76 245 | 10 790 (14 %) |
+| 7124–7126 | 20 109 | 1 500 (7 %) |
+| 7150–7156 | 29 287 | 9 155 (31 %) |
+
+The giants share the sky and the scanning law, so about the same share of the 2.78 million pre-cut stars has epochs in
+a window (~44 %, ~1.2 million); how many dip by more than their own noise depends on their G (the depth grows with it)
+and their MAD (larger for giants, which oscillate): to count on the clean files when the windows become a flag.
+
+Both fields of view dip together, every colour, and DR4's per-transit flags do not mark the epochs (no flag bit is
+more frequent among them than elsewhere). Likely the instrument's throughput or calibration at those times (in the
+first year Gaia's mirrors gathered water ice and were decontaminated; to check against DR4's documentation of its
+photometric calibration). **What it does**: for the giants these are a few epochs a star dipping by 1–5 %, far above
+their 1–3 ppt oscillations; the likelihood's outlier component takes single epochs, but they come in passes and would
+look like signal if not. **To do**: the windows become a flag in `epochs-to-clean` (bit 0 or a new reason bit, so
+the clean-up drops them, like a bad epoch) for every later run; **the bright run (submitted before) keeps them**: its
+stars with epochs in 7150–7156 are to be read with that in mind, and the pilot's results checked with and without
+them. Masked, study 108 finds **4 930** quiet stars not quiet (8 775 unmasked: ~3 800 had nothing but the common
+dips) and study 110 **380** eclipse candidates (1 412 unmasked), 19 with dips confirmed by their partner transit.
+
 **The catalogue of "quiet" stars that are not quiet** (study 108, `data/dr4_quiet_outliers.{npz,csv}`; to be kept
 out of the instrument's quiet sample and studied on their own). A star is in it if its scatter is more than 20× its
-reported error (or it is a hot pixel's top star: all 176 are above 20× too): **8 775 of 309 638 (2.8 %)**. A first
+reported error (or it is a hot pixel's top star): **8 775 of 309 638 (2.8 %)** with every epoch; **4 930 (1.6 %)** once the instrument's common-dip windows (above) are left out: the numbers below are the unmasked first version. A first
 guess at their kind, from their epochs alone:
 
 | kind | stars | what it looks like |
@@ -416,6 +531,16 @@ guess at their kind, from their epochs alone:
 | excursions | 1 932 | a few epochs off both ways, the rest quiet |
 | dips | 1 412 | the off epochs mostly fainter, the rest quiet: **eclipsing-binary candidates** |
 | two-state | 57 | 20–80 % of the epochs above 1.5× the flux: a neighbour in the window on some scan directions, or a pair |
+
+![Example light curves from the catalogue](figures/qo01_quiet_outlier_examples.png)
+
+Examples (study 108's qo01; the lab notebook's A71): one typical star of each kind, the largest excursion, a single
+brightening and a hot pixel's top star, the epochs beyond 5 MAD in red. The dips example drops 5–10 % in a cluster of
+transits within a few days: an eclipse. The two-state star sits at twice its flux in a fifth of its epochs, over five
+years: a neighbour in the window. The largest excursion (×18) is one transit; its partner 106 minutes later is normal.
+The kinds are a first guess from the epochs alone (the "variable" example also has one bad epoch).
+**On the mirror** (listed 2026-12-03): `Variability`, `Non-single_stars`, `Science_Alerts`, `Source_environment`,
+`Crowded_fields`: the catalogue's classification, binaries, alerts and neighbours, to match.
 
 - **No eclipsing-binary column yet.** Our extraction reads only `phot_variable_flag` from DR4's source table (already
   used to choose the quiet stars); DR4's variability tables (classifications, eclipsing binaries) are not in it. Whether

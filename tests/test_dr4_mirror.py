@@ -585,3 +585,50 @@ def test_digit_strings_stay_text(tmp_path):
     pd.DataFrame({"source_id": [1, 3], "flags_gspspec": [flags[0], flags[2]]}).to_csv(tmp_path / "a.csv", index=False)
     got = gm.read_table(tmp_path / "a.csv")["flags_gspspec"]
     assert got.tolist() == [flags[0], flags[2]]
+
+
+def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
+    """mirror-match (study 111): two tables in DR4's layout (cells of Parquet files) and one flat, a catalogue of ids;
+    two shards find every listed star's rows and no other, the merge gives one file per table, text kept as text."""
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from gaia_asteroseismology.tasks.runner import execute
+    rng = np.random.default_rng(1)
+    sid = np.sort(rng.choice(10**6, 300, replace=False)).astype(np.int64) << 20
+    tables = {}
+    for name, cells in (("vari_eclipsing_binary", 4), ("nss_two_body_orbit", 3)):
+        d = tmp_path / "mirror" / name
+        keep = sid[rng.random(sid.size) < 0.5]
+        for c, chunk in enumerate(np.array_split(keep, cells)):
+            cell = d / "data" / f"region={c:04d}" / "sector_001"
+            cell.mkdir(parents=True)
+            pq.write_table(pa.table({"source_id": pa.array(chunk), "period": pa.array(rng.random(chunk.size)),
+                                     "solution_type": pa.array(["EclipsingBinary"] * chunk.size)}),
+                           cell / f"{name}_{c}.parquet")
+        tables[name] = keep
+    flat = tmp_path / "mirror" / "alerts"
+    flat.mkdir()
+    pq.write_table(pa.table({"source_id": pa.array(sid[:5]), "alert_name": pa.array([f"G{i}" for i in range(5)])}),
+                   flat / "alerts.parquet")
+    wanted = sid[::3]
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    np.savez(proj / "ids.npz", source_id=wanted)
+    opts = {"ids": "ids.npz", "tables": ",".join(str(tmp_path / "mirror" / n) for n in (*tables, "alerts"))}
+    for i in range(2):
+        execute("mirror-match", run="m", stage="match", index=i, count=2, output_root=proj / "run", options=opts)
+    execute("mirror-match-merge", run="m", stage="merge", index=0, count=1, output_root=proj / "run",
+            options={"from_stage": "match", "from_count": 2})
+    summary = json.loads((proj / "run" / "merge" / "summary.json").read_text())
+    for name, keep in tables.items():
+        expect = np.intersect1d(keep, wanted)
+        with np.load(proj / "run" / "merge" / f"{name}.npz") as f:
+            assert sorted(f["source_id"].tolist()) == expect.tolist()
+            assert set(f["solution_type"].tolist()) == {"EclipsingBinary"}
+        assert summary[name]["stars"] == expect.size
+    with np.load(proj / "run" / "merge" / "alerts.npz") as f:
+        assert sorted(f["source_id"].tolist()) == np.intersect1d(sid[:5], wanted).tolist()
+        assert f["alert_name"].dtype.kind == "U"

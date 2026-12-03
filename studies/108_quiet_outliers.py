@@ -5,7 +5,8 @@ sky pixels came out with a jitter factor above 2: each driven by one star whose 
 reported error. This study finds those stars among the 309 638 quiet stars and writes them as a catalogue, to be kept
 out of the instrument fit and studied on their own (eclipsing binaries, large-amplitude variables the flags missed).
 
-Per star, from its epochs in G (y_i = ΔF/F, centred on 0, reported error σ_i, the clean epochs only):
+Per star, from its epochs in G outside the instrument's common dips (``study_support.DR4_COMMON_DIP_WINDOWS``:
+five windows when many quiet stars dip at once, found with study 110), (y_i = ΔF/F, centred on 0, reported error σ_i, the clean epochs only):
 
     MAD   = 1.4826 median |y_i − median y|      (the robust scatter: sustained variability raises it)
     s_sd  = std(y_i)                            (raised by a few large excursions too)
@@ -68,6 +69,8 @@ def per_star(path=RUN / "quiet" / "epochs.npz") -> dict:
         sid, G, c = f["source_id"], f["G"], f["bp_rp"]
         y, m, s = f["y"], f["mask"].astype(bool), f["sigma"]
     m &= np.isfinite(y) & np.isfinite(s)
+    with np.load(path) as f:
+        m &= support.outside_common_dips(f["t"])             # the instrument's common dips (study 110), left out
     yz = np.where(m, y, np.nan)
     med = np.nanmedian(yz, 1)
     dev = yz - med[:, None]
@@ -146,6 +149,227 @@ def noise_numbers(st: dict) -> dict:
     return nums
 
 
+KIND_WORDS = {"variable": "Variable", "dips": "Dips (eclipse-like)", "excursions": "Excursions both ways",
+              "glitch": "Glitch (one or two bad epochs)", "two-state": "Two-state"}
+
+
+def examples(cat: dict) -> list[tuple[int, str]]:
+    """One star per kind (the kind's median r among stars with ≥ 60 epochs: typical, not the worst), the star with the
+    largest excursion, a single-episode brightening and a hot pixel's top star: (source_id, label)."""
+    out = []
+    enough = cat["n"] >= 60
+    for kind, word in KIND_WORDS.items():
+        k = np.flatnonzero((cat["kind"] == kind) & enough)
+        if k.size:
+            i = k[np.argsort(cat["r"][k])[k.size // 2]]
+            out.append((int(cat["source_id"][i]), word))
+    i = int(np.argmax(np.where(enough, cat["max_dev"], -1)))
+    out.append((int(cat["source_id"][i]), "The largest excursion"))
+    k = np.flatnonzero(cat["episode"] & enough)
+    if k.size:
+        out.append((int(cat["source_id"][k[np.argmax(cat["max_dev"][k])]]), "One brightening episode"))
+    k = np.flatnonzero(cat["hot_pixel_top"] & enough & (cat["kind"] != "variable"))
+    if k.size:
+        out.append((int(cat["source_id"][k[np.argsort(cat["r"][k])[k.size // 2]]]), "A hot pixel's top star"))
+    return out
+
+
+def examples_figure(cat: dict, path=RUN / "quiet" / "epochs.npz", write: bool = True):
+    """qo01: example light curves from the catalogue (``examples``), ΔF/F in ppt against time, the epochs more than 5
+    MAD from the star's median in red; a symmetric-log axis (linear within ±5 MAD), so that a bad epoch at ×18 and
+    the star's quiet bulk show on one panel."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    picks = examples(cat)
+    with np.load(path) as f:
+        index = {int(s): i for i, s in enumerate(f["source_id"])}
+        rows = [index[s] for s, _ in picks]
+        y, m, sig, t = (np.asarray(f[k][rows]) for k in ("y", "mask", "sigma", "t"))
+    by_id = {int(s): i for i, s in enumerate(cat["source_id"])}
+    with ps.style():
+        fig, axes = plt.subplots(len(picks), 1, figsize=(ps.WIDTH, 1.55 * len(picks) + 0.6), sharex=True)
+        for a, (sid, label), yy, mm, ss, tt in zip(axes, picks, y, m.astype(bool), sig, t, strict=True):
+            yy, ss, tt = 1e3 * yy[mm], 1e3 * ss[mm], ps.bjd(tt[mm])
+            med = np.median(yy)
+            mad = 1.4826 * np.median(np.abs(yy - med))
+            red = np.abs(yy - med) > 5 * mad
+            a.errorbar(tt[~red], yy[~red], ss[~red], fmt="o", ms=2.5, lw=0.6, color=ps.COLOURS[0], capsize=0)
+            a.plot(tt[red], yy[red], "o", ms=5, color=ps.COLOURS[3], zorder=3)
+            lin = max(10 * mad, 2.0)
+            a.set_yscale("symlog", linthresh=lin, linscale=1.5)
+            lo, hi = a.get_ylim()
+            ticks = [v for v in (-1e4, -1e3, -1e2, -1e1, 0, 1e1, 1e2, 1e3, 1e4) if lo <= v <= hi and (v == 0 or abs(v) >= 0.5 * lin)]
+            a.set_yticks(ticks, [f"{v:+,.0f}".replace("+0", "0") for v in ticks])
+            a.yaxis.set_minor_locator(plt.NullLocator())
+            a.axhline(med, color="0.5", lw=0.8)
+            c = by_id[sid]
+            a.set_title(f"{label}: G {cat['G'][c]:.1f}, BP$-$RP {cat['bp_rp'][c]:.2f}, scatter "
+                        f"{cat['r'][c]:.0f}" + r"$\times$" + f" its error, {int(red.sum())} of {red.size} epochs in red",
+                        fontsize=10, loc="left")
+        axes[len(picks) // 2].set_ylabel(r"$\Delta F/F$ [ppt]")
+        ps.time_axis(axes[-1], years=False)
+        for a in axes[:-1]:
+            a.set_xlabel("")
+        ps.save(fig, "qo01_quiet_outlier_examples.pdf", write)
+    return picks
+
+
+def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
+    """qo02, the instrument's common dips (``study_support.DR4_COMMON_DIP_WINDOWS``), with every epoch kept: top, the
+    share of the quiet stars' epochs more than 5 MAD below their star's median (and above it) in 2-day bins over the
+    mission, the windows shaded; bottom, the largest window's days, a random 400 of the stars observed then, each a
+    line of ΔF/F in ppt. Numbers ``qoCd…``: the stars observed in each window and the share of them that dip there."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    with np.load(path) as f:
+        y, m, t = f["y"], f["mask"].astype(bool), f["t"]
+    yz = np.where(m, y, np.nan)
+    med = np.nanmedian(yz, 1)
+    mad = 1.4826 * np.nanmedian(np.abs(yz - med[:, None]), 1)
+    dev = (yz - med[:, None]) / mad[:, None]
+    b = t + support.TIME_TO_BJD
+    edges = np.arange(6862.0, 8880.0, 2.0)
+    k = np.digitize(b[m], edges) - 1
+    ok = (k >= 0) & (k < edges.size - 1)
+    n = np.bincount(k[ok], minlength=edges.size - 1)
+    low = np.bincount(k[ok], weights=(dev[m] < -5)[ok].astype(float), minlength=edges.size - 1)
+    high = np.bincount(k[ok], weights=(dev[m] > 5)[ok].astype(float), minlength=edges.size - 1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        low_share, high_share = np.where(n > 200, 100 * low / n, np.nan), np.where(n > 200, 100 * high / n, np.nan)
+    nums, stars_any, dipped_any = {}, np.zeros(y.shape[0], bool), np.zeros(y.shape[0], bool)
+    words = ("One", "Two", "Three", "Four", "Five")
+    for word, (lo, hi) in zip(words, support.DR4_COMMON_DIP_WINDOWS, strict=True):
+        w = m & (b >= lo) & (b < hi)
+        seen, dipped = w.any(1), (w & (dev < -5)).any(1)
+        stars_any |= seen
+        dipped_any |= dipped
+        nums[f"qoCd{word}Lon"] = f"{lo:.0f}--{hi:.0f}"
+        nums[f"qoCd{word}Seen"] = f"{int(seen.sum()):,}".replace(",", r"\,")
+        nums[f"qoCd{word}Dipped"] = f"{int(dipped.sum()):,}".replace(",", r"\,")
+        nums[f"qoCd{word}Share"] = f"{100 * dipped.sum() / max(seen.sum(), 1):.0f}"
+        nums[f"qoCd{word}Peak"] = f"{np.nanmax(low_share[(edges[:-1] >= lo) & (edges[:-1] < hi)]):.0f}"
+    nums.update(qoCdStars=f"{y.shape[0]:,}".replace(",", r"\,"),
+                qoCdSeen=f"{int(stars_any.sum()):,}".replace(",", r"\,"),
+                qoCdSeenShare=f"{100 * stars_any.mean():.0f}",
+                qoCdDipped=f"{int(dipped_any.sum()):,}".replace(",", r"\,"),
+                qoCdDippedShare=f"{100 * dipped_any.mean():.0f}",
+                qoCdBaseline=f"{np.nanmedian(low_share):.1f}")
+    with ps.style():
+        fig, ax = plt.subplots(2, 1, figsize=(ps.WIDTH, 6.4), gridspec_kw={"height_ratios": [1.1, 1]})
+        x = ps.bjd(edges[:-1] - support.TIME_TO_BJD) + 1.0
+        for lo, hi in support.DR4_COMMON_DIP_WINDOWS:
+            ax[0].axvspan(lo - 2, hi + 2, color=ps.COLOURS[3], alpha=0.3, lw=0)   # widened to show at this scale
+        ax[0].plot(x, low_share, color=ps.COLOURS[0], lw=1.2, label=r"Fainter by $>5$ robust $\sigma$")
+        ax[0].plot(x, high_share, color="0.55", lw=0.9, label=r"Brighter by $>5$ robust $\sigma$")
+        ax[0].set(yscale="log", ylim=(0.3, 70), ylabel=r"Share of the epochs [\%]")
+        for lo, hi in support.DR4_COMMON_BRIGHT_WINDOWS:
+            ax[0].axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.3, lw=0)
+        ax[0].plot([], [], "s", color=ps.COLOURS[3], alpha=0.3, ms=9, label="Dip windows (widened 2 days)")
+        ax[0].plot([], [], "s", color=ps.COLOURS[2], alpha=0.3, ms=9, label="Bright-scatter window")
+        ax[0].legend(loc="upper right", fontsize=10)
+        ax[0].set_title("Quiet stars' epochs, in 2-day bins", fontsize=11, loc="left")
+        ps.time_axis(ax[0])
+        lo, hi = support.DR4_COMMON_DIP_WINDOWS[-1]
+        seen = np.flatnonzero((m & (b >= lo) & (b < hi)).any(1))
+        pick = np.random.default_rng(0).choice(seen, min(400, seen.size), replace=False)
+        for i in pick:
+            w = m[i] & (b[i] >= lo - 12) & (b[i] < hi + 12)
+            d = dev[i][w] < -5
+            ax[1].plot(b[i][w][~d], 1e3 * (y[i][w][~d] - med[i]), "o", ms=2, color=ps.COLOURS[0], alpha=0.4)
+            ax[1].plot(b[i][w][d], 1e3 * (y[i][w][d] - med[i]), "o", ms=2.5, color=ps.COLOURS[3], alpha=0.7)
+        ax[1].axvspan(lo, hi, color=ps.COLOURS[3], alpha=0.15, lw=0)
+        ax[1].set_yscale("symlog", linthresh=5, linscale=1.0)
+        ticks = [-100, -10, 0, 10, 100]
+        ax[1].set_yticks(ticks, [str(v) for v in ticks])
+        ax[1].yaxis.set_minor_locator(plt.NullLocator())
+        ax[1].set(xlim=(lo - 12, hi + 12), xlabel=ps.TIME_LABEL, ylabel=r"$\Delta F/F$ [ppt]")
+        ax[1].set_title(rf"{pick.size} of the {seen.size:,} quiet stars observed in BJD 2\,45{lo:.0f}--{hi:.0f}",
+                        fontsize=11, loc="left")
+        ps.save(fig, "qo02_common_dips.pdf", write)
+    return nums
+
+
+SCAN_LAW = support.DATA / "runs" / "dr4-mirror-late-v0" / "scan-law" / "scan_law.npz"
+
+
+def scan_circles(scan_law, t0: float, t1: float, step: float = 0.25):
+    """Gaia's scan circles between ``t0`` and ``t1`` (TCB days since 2010), one every ``step`` days: for each, (time,
+    Galactic l, b of 360 points on the great circle normal to the spin axis)."""
+    from astropy.coordinates import SkyCoord
+    out = []
+    for t in np.arange(t0, t1, step):
+        z = scan_law.axis_at(np.array([t]), np.array([1]))[0]
+        e1 = np.cross(z, [0.0, 0.0, 1.0] if abs(z[2]) < 0.9 else [1.0, 0.0, 0.0])
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(z, e1)
+        phi = np.linspace(0, 2 * np.pi, 361)
+        v = np.cos(phi)[:, None] * e1 + np.sin(phi)[:, None] * e2
+        c = SkyCoord(x=v[:, 0], y=v[:, 1], z=v[:, 2], representation_type="cartesian",
+                     frame="barycentrictrueecliptic").galactic
+        out.append((t, c.l.deg, c.b.deg))
+    return out
+
+
+def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, write: bool = True):
+    """qo03_<k>: where the common dips happen, one figure per window (and the bright-scatter window). One sky map per window (``study_support.DR4_COMMON_DIP_WINDOWS``), Galactic
+    Mollweide: the quiet stars observed in the window (grey), those dipping there (an epoch more than 5 MAD below their
+    median; red), and, when DR4's scan law has been fetched (``SCAN_LAW``), Gaia's scan circles during the window,
+    at the window's start, middle and end, thin and dashed, over the stars. Positions from each
+    source_id's level-12 pixel."""
+    import astropy.units as u
+    import healpy as hp
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    from astropy.coordinates import SkyCoord
+    scan_law = None
+    if Path(scan_law_path).exists():
+        from gaia_asteroseismology.observations.scan_law import ScanLaw
+        scan_law = ScanLaw.read(scan_law_path)
+    with np.load(path) as f:
+        sid, y, m, t = f["source_id"], f["y"], f["mask"].astype(bool), f["t"]
+    yz = np.where(m, y, np.nan)
+    med = np.nanmedian(yz, 1)
+    mad = 1.4826 * np.nanmedian(np.abs(yz - med[:, None]), 1)
+    dev = (yz - med[:, None]) / mad[:, None]
+    b = t + support.TIME_TO_BJD
+    ra, dec = hp.pix2ang(2**12, np.asarray(sid, np.int64) // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
+    g = SkyCoord(ra=ra * u.deg, dec=dec * u.deg).galactic
+    x, yy = np.radians(-((g.l.deg + 180) % 360 - 180)), np.radians(g.b.deg)
+    windows = [(lo, hi, "dip") for lo, hi in support.DR4_COMMON_DIP_WINDOWS] + \
+              [(lo, hi, "bright") for lo, hi in support.DR4_COMMON_BRIGHT_WINDOWS]
+    names = []
+    with ps.style():
+        for k, (lo, hi, kind) in enumerate(windows):
+            fig = plt.figure(figsize=(ps.WIDTH, 3.4))
+            ax = ps.sky_axes(fig, 111)
+            w = m & (b >= lo) & (b < hi)
+            hit = (dev < -5) if kind == "dip" else (dev > 5)
+            seen, flagged = w.any(1), (w & hit).any(1)
+            ax.scatter(x[seen & ~flagged], yy[seen & ~flagged], s=0.5, color="0.72", rasterized=True, lw=0, zorder=3)
+            ax.scatter(x[flagged], yy[flagged], s=1.4, color=ps.COLOURS[3] if kind == "dip" else ps.COLOURS[2],
+                       rasterized=True, lw=0, zorder=4)
+            if scan_law is not None:
+                step = (hi - lo) / 2                              # the window's start, middle and end only
+                circles = scan_circles(scan_law, lo - support.TIME_TO_BJD, hi - support.TIME_TO_BJD + 1e-6, step)
+                cmap = plt.get_cmap("viridis")
+                for j, (tc, cl, cb) in enumerate(circles):
+                    cx = np.radians(-((cl + 180) % 360 - 180))
+                    cut = np.flatnonzero(np.abs(np.diff(cx)) > np.pi) + 1      # no line across the map's edge
+                    for seg_x, seg_y in zip(np.split(cx, cut), np.split(np.radians(cb), cut), strict=True):
+                        ax.plot(seg_x, seg_y, color=cmap(j / max(len(circles) - 1, 1)), lw=1.0, ls=(0, (4, 3)), zorder=5)
+                for j, label in enumerate(("start", "middle", "end")[:len(circles)]):
+                    ax.plot([], [], ls="--", lw=1.2, color=cmap(j / max(len(circles) - 1, 1)),
+                            label=f"Scan circle, window's {label}")
+                ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.32), ncol=3, frameon=False, fontsize=9)
+            word = "dipping" if kind == "dip" else "brighter"
+            ax.set_title(f"BJD 2\\,45{lo:.0f}--{hi:.0f}: {int(seen.sum()):,} quiet stars observed, "
+                         f"{int(flagged.sum()):,} {word} by $>5$ robust $\\sigma$", fontsize=10, loc="left")
+            name = f"qo03_{k + 1}_sky_{lo:.0f}_{hi:.0f}.pdf"
+            ps.save(fig, name, write)
+            names.append(name)
+    return names
+
+
 def main():
     st = per_star()
     cat = catalogue(st)
@@ -172,6 +396,9 @@ def main():
     for k in sorted(nums):
         print(k, nums[k])
     support.replace_numbers("qo", nums)
+    support.save_numbers(common_dips())
+    for sid, label in examples_figure(cat):
+        print("qo01:", label, sid)
     return cat
 
 

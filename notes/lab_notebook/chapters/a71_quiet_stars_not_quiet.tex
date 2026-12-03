@@ -1,0 +1,71 @@
+\chapter[DR4's instrument fit, and the quiet stars that are not quiet]{DR4's instrument fit, and the quiet stars that
+are not quiet (2026-12-03)}\label{ch:a71_quiet_outliers}
+
+\section{Purpose}\label{sec:a71_purpose}
+The instrument fit (Chapter~\ref{ch:a46_jitter}) measures the jitter, the outlier rate and the drift on stars
+chosen to be quiet: dwarfs and subgiants, $G$ 7.5--13.5, not flagged variable, RUWE below 1.4. Every giant's
+likelihood takes its noise from that fit. DR4's first fit (the campaign's \code{instrument} stage, r1) gave a jitter of
+about 1\,ppt, as assumed, but also a sky factor above 2 in \drbInsHotPixels{} of its \drbInsPixels{} pixels and a
+jitter of \drbInsFeatureJitter\,ppt in one bin at $G\approx11$. \textbf{The question}: are those the instrument, or
+stars that are not quiet? \textbf{What waited on it}: whether the fit is trusted as it is, refitted, or its quiet
+sample cleaned, before the bright pilot reads it.
+
+\section{What we did}\label{sec:a71_did}
+Study 108 (\code{studies/\allowbreak{}108\_quiet\_outliers.py}) reads each quiet star's epochs (the campaign's
+\code{quiet/epochs.npz}) and measures its robust scatter (the MAD), its standard deviation, both against its median
+reported error, the share of its epochs more than 5 MAD from its median, and which way those go. A star whose standard
+deviation is more than \qoRmin{} times its reported error, or which holds most of a hot pixel's excess, enters a
+catalogue (\code{data/\allowbreak{}dr4\_quiet\_outliers}) with a first guess at its kind, from its epochs alone.
+
+\section{Results}\label{sec:a71_results}
+\paragraph{How they were found.} In each hot pixel one star holds most of the pixel's excess (a median 86\,\% of its
+summed excess$^2$, against 48\,\% elsewhere), scattering a median 212 times its reported error; the other stars of
+those pixels are like everyone else's. The fit had a model for such stars (each star quiet or carrying its own excess,
+\code{star\_excess}), but it was off, so each raised its pixel's jitter to the edge of the grid. Searching all
+\drbInsStars{} quiet stars the same way finds \qoStars{} (\qoShare\,\%) whose scatter is above \qoRmin{} times their error.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{qo01_quiet_outlier_examples}
+\caption{Example light curves from the catalogue: one typical star of each kind, the largest excursion, a single
+brightening and a hot pixel's top star. $\Delta F/F$ on an axis linear near the median and logarithmic beyond, so that
+a bad epoch at $\times18$ and the star's quiet bulk show together; red, the epochs more than 5 MAD from the median.}
+\label{fig:a71_examples}
+\end{figure}
+
+\paragraph{What they are} (Figure~\ref{fig:a71_examples}). \qoVariable{} \emph{variable}: the bulk of the epochs
+scatters, several times the noise (pulsators, rotators, what the variability flag missed). \qoDips{} \emph{dips}: the
+off epochs fainter, the rest quiet; the example drops by 5--10\,\% in a cluster of transits within a few days, an
+eclipse: eclipsing-binary candidates. \qoExcursions{} with \emph{excursions} both ways and \qoGlitch{} \emph{glitches}
+(one or two bad epochs, at $-100$ to $+20$\,ppt). \qoTwoState{} \emph{two-state}: a fifth of the epochs near twice the
+flux, spread over the five years, the rest quiet: a neighbour inside the window on some scan directions. \qoAboveTwice{}
+stars have an epoch above twice their flux; the largest, $\times$18--20, are single transits whose partner in the same
+pass, 106 minutes later in the other field of view, is normal: bad transits, not microlensing (which lasts days to
+months, and is too rare among nearby dwarfs to expect one). \qoEpisodes{} show one brightening, two or more epochs above
+1.5 times their flux within 150 days: candidates for a study of their own. The kinds are a first guess: the
+``variable'' example also carries one bad epoch, and the single-episode example's bulk is variable too.
+
+\paragraph{The instrument behind them.} The jitter's floor, \drbInsJitterMedian\,ppt in the median bin, is the
+instrument's: it is there at high latitude. The quiet stars scatter by \qoScatterEleven\,ppt per epoch at $G=11$, about
+twice their reported \qoReportedEleven\,ppt, and half the simulator's \qoSimulatorJitterEleven\,ppt. At $G$ 10.8--11.6
+the stars carry \qoOutlierFeature\,\% outlier epochs against \qoOutlierOutside\,\% elsewhere, in every colour: an
+instrumental feature, likely the on-board choice of gates and windows near their thresholds (the DR4 book's instrument
+chapter).
+
+\section{Discussion}\label{sec:a71_discussion}
+The quiet sample is 97\,\% quiet; what is not is a mixture of stars and data, and both would read as jitter. The
+star-excess model is the fit's own answer; a cleaner sample is the other (the catalogue left out). The catalogue also
+holds science: eclipsing binaries, outbursts and blends, which DR4's own variability tables (\code{Variability},
+\code{Non-single\_stars}, \code{Science\_Alerts} on the mirror) can classify.
+
+\section{Decisions}\label{sec:a71_decisions}
+\begin{decision}{The instrument fitted again with the star-excess model, the $G$ bins split at 10.8 and 11.6
+(2026-12-03, accepted)}
+The bright run's first stage (\code{dr4-bright-grid-v0}, \code{instrument}); the pilot and the grid read it.
+\emph{Why:} the hot pixels are single stars that are not quiet, which the model absorbs (on 20\,000 stars it cut the
+pixels above 2 from 133 to 10, at no extra cost), and the $G\approx11$ feature needs a bin of its own.
+\end{decision}
+
+\begin{decision}{The catalogue kept, for a study of its own (2026-12-03, accepted)}
+\code{data/dr4\_quiet\_outliers}: matched next to DR4's variability, binary and alert tables.
+\end{decision}
