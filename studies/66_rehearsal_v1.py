@@ -105,7 +105,8 @@ RUNG1 = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 16384,
          "blend_prior": BLEND_PRIOR}
 ONE_CELL = {"strata": "0,1e9", "epoch_strata": "0,1e9", "cell_counts": "100000000"}
 
-CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+           "HDF5_USE_FILE_LOCKING": "FALSE"}   # ceph releases an HDF5 lock late after close (study 83, 2026-12-03)
 
 
 def genx(mem: str, time: str) -> dict:

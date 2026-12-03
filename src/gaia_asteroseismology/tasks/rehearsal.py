@@ -34,6 +34,9 @@ lab notebook A49; PLAN T1.14f).
   wedge of 9° on the Galactic centre, 262.3°–271.3° (``held_out_by_sky``); the predictive check reports each apart. ``--fold k/K`` on both: cross-validation by sectors of the
   sky outside that lune (``fold_by_sky``); ``population-cv --predictive F1,…,FK`` pools the K folds' scores and
   calibration (study 106).
+* ``population-centres --stars S --fit F``: each star's population under the fitted law F (its predictive mean and
+  standard deviation of (log₁₀ ν_c, log₁₀ Δν) from its measurements alone), for a population-conditioned head
+  (``star-stage --population``): the E-step of study 115's EM loop.
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
   stage's merged file S (each star in the form the stage stored: its grid cells, or NPE-IS's weighted draws, at most
   ``--max-draws`` a star, ``exponent_fit.draws_from_stage``; a file may mix them; stars the stage flagged, k̂ above
@@ -687,6 +690,56 @@ def calibration_groups(res: dict, g, ell, min_stars: int = 5, extra: dict | None
            if sel.sum() >= min_stars or (k in ("informative", "all") and sel.any())}
     out["informative_share"] = float(np.mean(info)) if len(p) else None
     out["informativeness_median"] = np.median(np.asarray(res["informativeness"], float), axis=0).tolist()
+    return out
+
+
+@task("population-centres")
+def population_centres(ctx, stars: str = "", fit: str = "", truth: str = "", measurements: str = "", model: str = ""):
+    """Each star's population under a fitted law, for a population-conditioned head (``star-stage --population``; the
+    E-step of the EM loop, study 115): the law's predictive p(y | o, θ̂) for the star's measurements o (its ℓ̂, τ̂,
+    [Fe/H]^ from ``measurements``, the thermometer's file, or the survey's ``truth`` file), collapsed to one Gaussian,
+    its mean m and standard deviations s in y = (log₁₀ ν_c, log₁₀ Δν) [log₁₀ d⁻¹] (``predictive.moments``: the
+    outlier and contamination components moment-matched). Nothing of the star's light curve enters, so the population
+    stays the law's, not the star's. The stars: every star of the stage file ``stars`` (any status: a flagged star is
+    drawn again too) with a measurement; θ̂ the fit's ``fit.npz``, its model ``model``. Writes ``centres.npz`` (source_id,
+    m_x, m_d, s_x, s_d) and ``summary.json`` (counts and the widths' quartiles)."""
+    from ..population_inference import exponent_fit as ef
+    from ..population_inference import predictive as pr
+    from ..population_inference.law_models import MODELS
+    from ..star_inference import star_stage as ss
+    if not stars or not fit or not (truth or measurements):
+        raise ValueError("population-centres needs --stars, --fit and --truth or --measurements")
+    sid = np.asarray(ss.read(_path(ctx, stars))["stars"]["source_id"], np.int64)
+    with np.load(_path(ctx, fit)) as f:
+        theta = np.asarray(f["theta"], float)
+        if "names" in f.files:                         # in exponent_fit's order, whatever the file's
+            by_name = dict(zip((str(n) for n in f["names"]), theta, strict=True))
+            theta = np.array([by_name[n] for n in ef.NAMES], float)
+    th = tr = None
+    if measurements:
+        with np.load(_path(ctx, measurements)) as f:
+            th = {k: f[k] for k in f.files}
+        index = {int(s): i for i, s in enumerate(th["source_id"])}
+        has = np.array([int(s) in index and th["status"][index[int(s)]] == 0 for s in sid], bool)
+    else:
+        with np.load(_path(ctx, truth)) as f:
+            tr = {k: f[k] for k in f.files}
+        index = {int(s): i for i, s in enumerate(tr["source_id"])}
+        has = np.array([int(s) in index for s in sid], bool)
+    use = sid[has]
+    meas = measurements_of(use, th, tr)
+    placeholder = [ef.components_from_truth(np.zeros(2))] * use.size        # the moments read the measurements only
+    data = ef.Survey.build(placeholder, meas["L_obs"], meas["T_obs"], meas["M_obs"], meas["F_obs"], meas["F_err"],
+                           R_obs=meas["R_obs"])
+    mean, sd = pr.moments(theta, data, MODELS[model] if model else None)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / "centres.npz", source_id=use, m_x=mean[:, 0], m_d=mean[:, 1], s_x=sd[:, 0], s_d=sd[:, 1])
+    quart = lambda v: [float(q) for q in np.percentile(v, [25, 50, 75])] if v.size else None   # noqa: E731
+    out = {"stars": int(sid.size), "centred": int(use.size), "no_measurement": int(np.sum(~has)),
+           "fit": str(fit), "model": model or "baseline", "s_x_quartiles": quart(sd[:, 0]),
+           "s_d_quartiles": quart(sd[:, 1])}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(out, indent=1))
+    print(json.dumps(out), flush=True)
     return out
 
 

@@ -46,6 +46,15 @@
   and draw (``blend_delta``), so that another blend prior is a reweighting, at 2–3.5 times the cost of an evaluation
   (lab notebook A68); ``fixed``, the default until that is decided, keeps the single scale of before
   (τ = max(0.03, 0.3 A_IPD)), the likelihood the rehearsal and the gold sample were run with. Gaia's image diagnostic A_IPD, where the source has it, is stored (``ipd_harmonic``).
+* ``star-stage --method npe-is --head H --population P`` (2026-12-03; PLAN T1.15 (c′)): H **population-conditioned**
+  (study 95's ``--population`` networks, ``pop-seven-d``): each star's population, a Gaussian in (x, log₁₀ Δν) with
+  centre m and widths s, goes into the head's context (``posterior.with_population``), so its draws target the star's
+  posterior under that population, p(θ | D, m, S) ∝ L π N(θ_xd; m, S). P is ``population-centres``' file (per star m_x,
+  m_d [log₁₀ d⁻¹], s_x, s_d [dex]: a fitted law's prediction for the star); the widths are clipped to the range the head
+  trained on (``POPULATION_WIDTHS``). The importance weights are unchanged, L π / q with q the head's kernels: exact
+  whatever population the head was given, a wrong one costing efficiency, not bias; the stored draws feed the
+  population fit as any NPE-IS draws. Each star's (m, s) are in its row (``pop_m_x`` … ``pop_s_d``). A conditioned head
+  without ``--population``, or ``--population`` with another head, is refused; a star without a centre fails alone.
 * ``star-merge --from-stage S --from-count N``: the N shards into ``stars.h5`` (``star_stage.merge``), what T1.8 reads;
   every index must be done, and a done index with no shard file (no star) is skipped. Shards of both methods merge
   into one file. With ``--over-stage B`` (a rung): laid over stage B's ``stars.h5`` (``star_stage.overlay``), each star
@@ -69,6 +78,8 @@ code                math        meaning
 ``k_hat``           k̂           PSIS's tail shape of the weights: the flag
 ``fallback_from``   —           a rung's stage file: the merged stars it retries
 ``rung``            —           the ladder's rung a star's row came from (0: the first pass)
+``population``      —           a conditioned head's per-star populations (``population-centres``' file)
+``m``, ``s``        m, s        a star's population: centre in (x, log₁₀ Δν) [log₁₀ d⁻¹], widths [dex]
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B11, "The per-star stage"; PLAN T1.14b, T1.19 (d).
@@ -152,13 +163,40 @@ def star_blend(src, thermometer=None, blend_prior: str = "fixed"):
     return ss.blend_mixture(log_l, teff, src.G, src.ra, src.dec)
 
 
+def read_population(path) -> tuple[dict, dict]:
+    """A conditioned head's populations (``population-centres``' ``centres.npz``: source_id, m_x, m_d [log₁₀ d⁻¹], s_x,
+    s_d [dex]) as source_id → (m_x, m_d, s_x, s_d), the widths clipped to the range the head trained on
+    (``posterior.POPULATION_WIDTHS``: a wider population costs the importance weights efficiency, never bias); and the
+    counts clipped."""
+    from ..amortized.posterior import POPULATION_WIDTHS
+    with np.load(path) as f:
+        sid = np.asarray(f["source_id"], np.int64)
+        cols = [np.asarray(f[k], float) for k in ("m_x", "m_d", "s_x", "s_d")]
+    counts = {}
+    for j, (lo, hi), name in ((2, POPULATION_WIDTHS[0], "s_x"), (3, POPULATION_WIDTHS[1], "s_d")):
+        counts[f"{name}_below"] = int(np.sum(cols[j] < lo))
+        counts[f"{name}_above"] = int(np.sum(cols[j] > hi))
+        cols[j] = np.clip(cols[j], lo, hi)
+    ok = np.all(np.isfinite(np.stack(cols)), axis=0)
+    counts["not_finite"] = int(np.sum(~ok))
+    return {int(s): tuple(float(c[i]) for c in cols) for i, s in enumerate(sid) if ok[i]}, counts
+
+
+def conditioned(model) -> bool:
+    """Whether a head is population-conditioned (study 95's ``--population``)."""
+    encoder = getattr(model, "encoder", None)
+    return bool(encoder is not None and getattr(getattr(encoder, "config", None), "population", False))
+
+
 def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_draws: int, head_steps: int,
                  k_hat_max: float, seed: int, chunk: int, thermometer=None, rungs=None,
-                 blend_prior: str = "fixed") -> list:
+                 blend_prior: str = "fixed", population: dict | None = None) -> list:
     """A batch of stars through NPE-IS (module docstring): each star's instrument, likelihood and tokens; the head's
     draws for all of them in one call; for each, ``is_draws`` draws of the proposal (``head_proposal``: the head's
     kernels mixed with the box's uniform density) weighted against the exact likelihood with the LSP, all kept.
     ``rungs`` (the ladder's rung of each star, 0 by default) enter each star's seed, so that a rung draws afresh.
+    ``population`` (a population-conditioned head: source_id → (m_x, m_d, s_x, s_d), ``read_population``) is each
+    star's population in the head's context; a star without one fails alone.
     Returns a ``StarResult`` per star of ``unit`` (pairs of light curve and source), in order."""
     from ..amortized import importance_terms as it
     from ..amortized.stream import pack
@@ -177,6 +215,8 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             if len(star.y) < ss.MIN_ROWS:
                 results[j] = ss.StarResult(sid, "short", {"seconds": 0.0})
                 continue
+            if population is not None and sid not in population:
+                raise ValueError("no population centre for the conditioned head (--population)")
             ready.append((j, sid, star, stage_tokens(lc, src, inst, thermometer), inst, rungs[j]))
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the shard)
             print(f"star {sid}: failed, {error!r:.200}", flush=True)
@@ -184,7 +224,13 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
     if not ready:
         return results
     t0 = time.time()
-    d = model.sample(pack([r[3] for r in ready]), key, head_draws, steps=head_steps, method="heun")
+    batch = pack([r[3] for r in ready])
+    pops = None
+    if population is not None:                         # the conditioned head: each star's population in its context
+        from ..amortized.posterior import with_population
+        pops = np.array([population[r[1]] for r in ready], float)
+        batch = with_population(batch, pops)
+    d = model.sample(batch, key, head_draws, steps=head_steps, method="heun")
     d = {n: np.asarray(d[n]) for n in HEAD_NAMES}
     head_seconds = (time.time() - t0) / len(ready)
     for b, (j, sid, star, _, inst, rung) in enumerate(ready):
@@ -203,6 +249,8 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,
                    "seconds": time.time() - t_star + head_seconds, "jitter": float(inst.jitter),
                    "eps": float(inst.outlier_rate), **ss.draw_summaries(draws)}
+            if pops is not None:
+                row.update(dict(zip(ss.POPULATION_ROW, (float(v) for v in pops[b]), strict=True)))
             if star.blend is not None:
                 row.update(ss.blend_row(np.exp(star.blend.log_weights), np.sqrt(star.blend.variance)))
             status = "ok" if r.k_hat <= k_hat_max else "flagged"          # NaN k̂ is flagged too
@@ -267,7 +315,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
-               fallback_from: str = "", blend_prior: str = "fixed"):
+               fallback_from: str = "", blend_prior: str = "fixed", population: str = ""):
     """The stage of the module docstring for this index's slice of stars."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
@@ -340,10 +388,17 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         from ..amortized import importance_terms as it
         from ..star_inference.lsp_marginal import LSPPrior
         model = load_head(_path(ctx, head))
+        if conditioned(model) and not population:
+            raise ValueError(f"{head} is population-conditioned: give --population (``population-centres``' file)")
+        if population and not conditioned(model):
+            raise ValueError(f"--population given, but {head} is not population-conditioned")
+        pops, clipped = read_population(_path(ctx, population)) if population else (None, {})
+        if population:
+            print(f"population: {len(pops)} stars' centres from {population}; widths clipped {clipped}", flush=True)
         box = it.Box.of(ss.X_RANGE, ss.U_RANGE, priors.q_range, LSPPrior().box())
         attrs.update({"head": str(head), "thermometer": str(thermometer), "is_draws": is_draws,
                       "head_draws": head_draws, "head_steps": head_steps, "k_hat_max": k_hat_max, "seed": seed,
-                      "box_lo": box.lo, "box_hi": box.hi})
+                      "box_lo": box.lo, "box_hi": box.hi, "population": str(population)})
     todo = [(lc, src, prov) for lc, src, prov in pairs if int(src.source_id) not in have]
     units = [todo[i:i + batch] for i in range(0, len(todo), batch)] if npe else [[x] for x in todo]
     t0, n_new, statuses, durations = time.time(), 0, {}, []
@@ -362,7 +417,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
             results = npe_is_stars(model, [(lc, src) for lc, src, _ in unit], fitted=fitted, priors=priors, box=box,
                                    key=key, is_draws=is_draws, head_draws=head_draws, head_steps=head_steps,
                                    k_hat_max=k_hat_max, seed=seed, chunk=chunk, thermometer=thermo,
-                                   rungs=[prov["rung"] for _, _, prov in unit], blend_prior=blend_prior)
+                                   rungs=[prov["rung"] for _, _, prov in unit], blend_prior=blend_prior,
+                                   population=pops)
         else:
             (lc, src, _), = unit
             sid, inst = int(src.source_id), None

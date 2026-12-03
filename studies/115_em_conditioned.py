@@ -1,0 +1,177 @@
+"""
+Study 115: the population-conditioned network in an EM loop with the population fit (2026-12-03, Alexandre: "run EM on
+this arm, so we get a sense of how well this does on fitting the population parameters"; PLAN T1.15 (c′)).
+
+Study 95 v1's ``pop-seven-d`` is study 62's network trained with each star's population in its context, a Gaussian in
+y = (log₁₀ ν_c, log₁₀ Δν), centre m and widths s: its draws target the star's posterior under that population,
+p(θ | D, m, S) ∝ L π N(y; m, S), and on study 99's 130 gold stars it was the best network method by the law-level bias
+(below the references' own floor) and the effective sample (about 3 times production's). Its draws are reweighted to
+the exact likelihood as any NPE-IS draws (``star-stage --method npe-is``: the head's kernels, w = L π / q), so each
+star's term in the population fit stays exact whatever population the head was given; a population far from the truth
+costs effective draws, not bias. The loop:
+
+    round 0     θ̂₀: the population fit on the unguided arm's draws (study 62's network, no population)
+    round k     E: each star's population from θ̂_{k−1}, its predictive mean and width of y from its own (ℓ̂, τ̂, [Fe/H]^)
+                   (``population-centres``), the conditioned network's draws under it (``star-stage --population``)
+                M: θ̂_k, the population fit on those draws (``population-fit``)
+
+   ============  ===================  ========================================================================
+   stage         task                 what it does
+   ============  ===================  ========================================================================
+   fit-0         population-fit       (DR4 only) θ̂₀ on the unguided arm's merged draws
+   centres-k     population-centres   each star's population under θ̂_{k−1} (1 genx task)
+   stars-k       star-stage           the conditioned network on every star (``TASKS`` A100 tasks, 4 096 draws)
+   merge-k       star-merge           the shards into ``stars.h5``
+   fit-k         population-fit       θ̂_k on round k's draws (one A100, 64 GB)
+   ============  ===================  ========================================================================
+
+``ROUNDS`` rounds. What it shows, each round: θ̂_k and its errors (the exponents a_g, b_ν, a_ρ, b_Δν and the scatters),
+its step from θ̂_{k−1}, each star's effective draws and k̂ (``is_ess``, ``k_hat`` in the merged file), and the share
+flagged; on the rehearsal also each round's pulls against the true law (``fit.json``'s ``pulls_cells``) beside the
+unguided fit's. Two runs:
+
+  em-rehearsal-v0   on the rehearsal's law size (study 66 v1, ``rehearsal-v1-law``: 3 000 simulated stars under DR4's
+                    conditions, the true law known): round 0 is that run's own ``fit`` (unguided NPE-IS and rung 1).
+                    Submitted after ``rehearsal-v1-law``.
+  em-dr4-v0         on the network's pilot (study 83, ``dr4-npe-pilot-v0``: ≤ 900 DR4 stars, unguided NPE-IS and rung
+                    1), the fit as study 84's (T1's domain, the held-out sky out): a stratified pilot, so the law is a
+                    check of the loop, not the result. Submitted after ``dr4-npe-pilot-v0``.
+
+Usage (Alexandre; on the laptop, offline):
+
+    EM_RUN=rehearsal gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
+    gaia-seismo-jobs submit em-rehearsal-v0 --context --resources
+    EM_RUN=dr4 gaia-seismo-jobs plan studies/115_em_conditioned.py --machine rusty
+    gaia-seismo-jobs submit em-dr4-v0 --context --resources
+
+then fetch each run's ``fit-*/fit.json`` and ``merge-*/stars.h5`` and read with
+``python studies/115_em_conditioned.py --read RUN``.
+
+Reference: the lab notebook, A67 ("The gold flows", the conditioned network) and A53 (guided sampling); PLAN T1.15 (c′).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import study_support as support  # noqa: E402
+
+POP_HEAD = "network-variants-v1/pop-seven-d/model_00.eqx"   # study 95 v1's population-conditioned 7-D network
+ROUNDS = 3
+NPE = {"method": "npe-is", "head": POP_HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64, "blend_prior": "fixed"}
+GPU_ENV = {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}
+CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "HDF5_USE_FILE_LOCKING": "FALSE"}
+
+
+def gpu(hours: float, mem: str = "32G") -> dict:
+    return {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": 1, "mem": mem,
+            "time": f"{int(hours):02d}:{int(60 * (hours % 1)):02d}:00", "environment": GPU_ENV}
+
+
+def genx(mem: str, time: str) -> dict:
+    return {"partition": "genx", "cpus_per_task": 1, "mem": mem, "time": time, "environment": CPU_ENV}
+
+
+# each run's inputs: the base (unguided) arm's merged stage file, its light curves, instrument and thermometer (the
+# head's context), the fit's measurements or truth, the stage's tasks and hours, and round 0's fit when the base run
+# made it
+RUNS = {
+    "rehearsal": {"name": "em-rehearsal-v0", "base": "rehearsal-v1-law/merge1/stars.h5",
+                  "lightcurves": "rehearsal-v1-law/select/pilot.h5",
+                  "instrument": "rehearsal-v1-law/instrument/instrument.npz",
+                  "thermometer": "rehearsal-v1-law/survey/thermometer.npz",
+                  "fit": {"measurements": "rehearsal-v1-law/survey/thermometer.npz",
+                          "truth": "rehearsal-v1-law/survey/truth.npz", "survey": "rehearsal-v1-law/survey/survey.json",
+                          "domain": "t1", "max_draws": 1024, "maxiter": 10000},
+                  "centres": {"measurements": "rehearsal-v1-law/survey/thermometer.npz"},
+                  "fit0": "rehearsal-v1-law/fit/fit.npz", "tasks": 20, "hours": 2.0, "fit_hours": 4.0,
+                  "task_minutes": 110.0},
+    "dr4": {"name": "em-dr4-v0", "base": "dr4-npe-pilot-v0/merge1/stars.h5",
+            "lightcurves": "dr4-npe-pilot-v0/pilot/pilot.h5",
+            "instrument": "dr4-bright-grid-v0/instrument/instrument.npz",
+            "thermometer": "dr4-thermometer-v2/thermo-summary/thermometer.npz",
+            "fit": {"measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz", "domain": "t1",
+                    "hold_out_sky": "test", "max_draws": 1024, "maxiter": 10000},
+            "centres": {"measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz"},
+            "fit0": "", "tasks": 20, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
+}
+
+
+def run(local: bool = False, which: str | None = None):
+    """The EM run (module docstring) for ``which`` ("rehearsal" or "dr4"; ``EM_RUN`` by default)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    which = which or os.environ.get("EM_RUN", "rehearsal")
+    if which not in RUNS:
+        raise ValueError(f"EM_RUN={which!r}: one of {sorted(RUNS)}")
+    r = RUNS[which]
+    name = r["name"]
+    res = (lambda spec: {}) if local else (lambda spec: spec)
+    stages = []
+    fit_prev = r["fit0"]
+    after_fit: tuple = ()
+    if not fit_prev:                                   # round 0's fit in this run (the base run made none)
+        stages.append(Stage("fit-0", "population-fit", {**r["fit"], "stars": r["base"]},
+                            resources=res(gpu(r["fit_hours"], "64G"))))
+        fit_prev, after_fit = f"{name}/fit-0/fit.npz", ("fit-0",)
+    for k in range(1, ROUNDS + 1):
+        stage = {**NPE, "lightcurves": r["lightcurves"], "instrument": r["instrument"],
+                 "thermometer": r["thermometer"], "population": f"{name}/centres-{k}/centres.npz",
+                 "task_minutes": r["task_minutes"]}
+        stages += [
+            Stage(f"centres-{k}", "population-centres", {**r["centres"], "stars": r["base"], "fit": fit_prev},
+                  resources=res(genx("8G", "00:20:00")), depends_on=after_fit),
+            Stage(f"stars-{k}", "star-stage", stage, count=r["tasks"], resources=res(gpu(r["hours"])),
+                  depends_on=(f"centres-{k}",)),
+            Stage(f"merge-{k}", "star-merge", {"from_stage": f"stars-{k}", "from_count": r["tasks"]},
+                  resources=res(genx("16G", "00:30:00")), depends_on=(f"stars-{k}",)),
+            Stage(f"fit-{k}", "population-fit", {**r["fit"], "stars": f"{name}/merge-{k}/stars.h5"},
+                  resources=res(gpu(r["fit_hours"], "64G")), depends_on=(f"merge-{k}",)),
+        ]
+        fit_prev, after_fit = f"{name}/fit-{k}/fit.npz", (f"fit-{k}",)
+    return Run(name, tuple(stages), description=f"Study 115: the population-conditioned network in an EM loop with "
+                                                f"the population fit, {ROUNDS} rounds ({which})")
+
+
+EXPONENTS = ("a_g", "b_nu", "a_rho", "b_dnu", "log_s_nu", "log_s_dnu")
+
+
+def read(name: str, root=support.DATA / "runs"):
+    """Each round's θ̂ (the exponents and scatters) with its errors, the step from the round before, the pulls against
+    the truth where the run has one, and the stars' effective draws and flagged share."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    base = root / name
+    rows = []
+    for k in range(ROUNDS + 1):
+        path = base / f"fit-{k}" / "fit.json"
+        if not path.exists():
+            continue
+        fit = json.loads(path.read_text())
+        cells = fit["fit_cells"]
+        row = {"round": k, **{e: (cells["theta"][e], cells["error"][e]) for e in EXPONENTS},
+               "converged": cells.get("converged"), "stars": fit["stars_used"],
+               "pulls": {e: (fit.get("pulls_cells") or {}).get(e) for e in EXPONENTS}}
+        merged = base / f"merge-{k}" / "stars.h5"
+        if merged.exists():
+            st = ss.read(merged)["stars"]
+            status = np.char.decode(np.asarray(st["status"]).astype("S8"))
+            row.update(ess_median=float(np.nanmedian(st["is_ess"])), k_hat_median=float(np.nanmedian(st["k_hat"])),
+                       flagged=float(np.mean(status == "flagged")))
+        rows.append(row)
+    for row in rows:
+        print(f"round {row['round']}: {row['stars']} stars, converged {row['converged']}; "
+              + ", ".join(f"{e} {v[0]:+.3f}±{v[1]:.3f}" for e, v in ((e, row[e]) for e in EXPONENTS))
+              + (f"; ESS median {row['ess_median']:.0f}, k̂ median {row['k_hat_median']:.2f}, "
+                 f"flagged {100 * row['flagged']:.1f} %" if "ess_median" in row else ""))
+        if any(v is not None for v in row["pulls"].values()):
+            print("   pulls: " + ", ".join(f"{e} {v:+.2f}" for e, v in row["pulls"].items() if v is not None))
+    return rows
+
+
+if __name__ == "__main__":
+    if "--read" in sys.argv[1:]:
+        read(sys.argv[sys.argv.index("--read") + 1])

@@ -830,11 +830,11 @@ def thermometer_figure(P, nums, save):
     ax[0].invert_yaxis()
     fitted = status == 0
     if "chi2" in t and np.isfinite(t["chi2"][fitted]).any():
-        dof = np.maximum(t["n_bands"][fitted] - 2, 1)
+        dof = np.maximum(t["n_bands"][fitted] - 3, 1)      # the offset ĉ, T_eff and A₀ fitted (the best grid point)
         pit = stats.chi2.cdf(t["chi2"][fitted], dof)
         ax[1].hist(pit[np.isfinite(pit)], np.linspace(0, 1, 11), color=C[1])
         ax[1].axhline(np.isfinite(pit).sum() / 10, color="k", ls="--", lw=1.2)
-        ax[1].set(xlabel=r"$\chi^2$ quantile ($n_{\rm bands}-2$ dof)", ylabel="Number of stars")
+        ax[1].set(xlabel=r"$\chi^2$ quantile ($n_{\rm bands}-3$ dof)", ylabel="Number of stars")
         nums.update(drbThermoChiTail=f"{100 * np.mean(pit[np.isfinite(pit)] > 0.99):.1f}")
     else:
         ax[1].text(0.5, 0.5, r"no $\chi^2$ in this file", ha="center", va="center", transform=ax[1].transAxes)

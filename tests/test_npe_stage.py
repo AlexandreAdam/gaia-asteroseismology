@@ -223,3 +223,102 @@ def test_the_work_list_and_the_overlay(tmp_path):
         del f["stars"]["lightcurve_row"], f["stars"]["lightcurve_file"]
     with pytest.raises(ValueError, match="no recorded light curve"):
         ss.fallback_work(ss.read(base))
+
+
+class ConditionedHead(Head):
+    """A population-conditioned stand-in (study 95's ``--population``): it records the populations its batches carry
+    (the context's last four columns: m_x, m_d, s_x, s_d)."""
+
+    encoder = SimpleNamespace(config=SimpleNamespace(population=True))
+
+    def __init__(self, truth):
+        super().__init__(truth)
+        self.populations = []
+
+    def sample(self, batch, key, n, steps=32, method="heun"):
+        self.populations.append(np.asarray(batch["context"])[:, -4:])
+        return super().sample(batch, key, n, steps, method)
+
+
+def _centres(path, truth, widths=(0.05, 0.03)):
+    """A centres file at each star's true (x, log Δν), with the given widths."""
+    sid = np.array(sorted(truth), np.int64)
+    y = np.array([truth[int(s)] for s in sid])
+    np.savez(path, source_id=sid, m_x=y[:, 0], m_d=y[:, 1], s_x=np.full(sid.size, widths[0]),
+             s_d=np.full(sid.size, widths[1]))
+    return path
+
+
+def test_a_conditioned_head_gets_each_star_s_population(survey, tmp_path, monkeypatch):
+    """With --population, each star's centre and widths go into the conditioned head's context, the widths clipped to
+    its training range (0.3 dex in x down to 0.2), and into the star's row; the draws are stored as any NPE-IS's."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks import star_stage as task
+    from gaia_asteroseismology.tasks.runner import execute
+    path, truth = survey
+    head = ConditionedHead(truth)
+    monkeypatch.setattr(task, "load_head", lambda p: head)
+    pops = _centres(tmp_path / "centres.npz", truth, widths=(0.3, 0.03))
+    marker = execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "run",
+                     options={"lightcurves": str(path), **IS, "population": str(pops)})
+    assert marker["result"]["new"] == 4
+    got = np.concatenate(head.populations)
+    assert got.shape == (4, 4) and np.allclose(got[:, 2], 0.2) and np.allclose(got[:, 3], 0.03)
+    stage = ss.read(tmp_path / "run" / "stars" / "shard_0000.h5")
+    st = stage["stars"]
+    for i, s in enumerate(st["source_id"]):
+        assert st["pop_m_x"][i] == pytest.approx(truth[int(s)][0]) and st["pop_s_x"][i] == pytest.approx(0.2)
+    assert np.all(st["draws_count"] == 128)
+
+
+def test_the_conditioned_route_refuses_a_mismatch(survey, tmp_path, monkeypatch):
+    """A conditioned head without --population, --population with an unconditioned head: refused; a star missing from
+    the centres fails alone."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    from gaia_asteroseismology.tasks import star_stage as task
+    from gaia_asteroseismology.tasks.runner import execute
+    path, truth = survey
+    monkeypatch.setattr(task, "load_head", lambda p: ConditionedHead(truth))
+    with pytest.raises(ValueError, match="--population"):
+        execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "a",
+                options={"lightcurves": str(path), **IS})
+    pops = _centres(tmp_path / "centres.npz", truth)
+    monkeypatch.setattr(task, "load_head", lambda p: Head(truth))
+    with pytest.raises(ValueError, match="not population-conditioned"):
+        execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "b",
+                options={"lightcurves": str(path), **IS, "population": str(pops)})
+    one_short = dict(list(truth.items())[1:])
+    monkeypatch.setattr(task, "load_head", lambda p: ConditionedHead(truth))
+    execute("star-stage", run="r", stage="stars", index=0, count=1, output_root=tmp_path / "c",
+            options={"lightcurves": str(path), **IS, "population": str(_centres(tmp_path / "c3.npz", one_short))})
+    st = ss.read(tmp_path / "c" / "stars" / "shard_0000.h5")["stars"]
+    status = dict(zip(st["source_id"].tolist(), np.char.decode(st["status"].astype("S8")).tolist(), strict=True))
+    missing = set(truth) - set(one_short)
+    assert {status[s] for s in missing} == {"failed"} and sum(v != "failed" for v in status.values()) == 3
+
+
+def test_the_law_s_centres_sit_near_the_true_seismic_values(survey, tmp_path):
+    """population-centres with the survey's own true law: each star's centre within a few of its widths of its true
+    (log ν_c, log Δν), the widths those of the law's scatter and the measurements' (positive, under 0.3 dex)."""
+    import json
+
+    from gaia_asteroseismology.population_inference import exponent_fit as ef
+    from gaia_asteroseismology.tasks.runner import execute
+    path, truth = survey
+    run = path.parent.parent
+    theta = json.loads((run / "survey" / "survey.json").read_text())["truth"]
+    np.savez(tmp_path / "fit.npz", names=np.array(ef.NAMES), theta=np.array([theta[k] for k in ef.NAMES]))
+    stage = tmp_path / "stars.h5"
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    for s in truth:
+        ss.append(stage, ss.StarResult(int(s), "ok", {"log_z": 0.0}))
+    execute("population-centres", run="r", stage="centres", index=0, count=1, output_root=tmp_path / "run",
+            options={"stars": str(stage), "fit": str(tmp_path / "fit.npz"),
+                     "truth": str(run / "survey" / "truth.npz")})
+    with np.load(tmp_path / "run" / "centres" / "centres.npz") as f:
+        c = {k: f[k] for k in f.files}
+    assert sorted(c["source_id"].tolist()) == sorted(truth)
+    for i, s in enumerate(c["source_id"]):
+        y = truth[int(s)]
+        assert 0 < c["s_x"][i] < 0.3 and 0 < c["s_d"][i] < 0.3
+        assert abs(c["m_x"][i] - y[0]) < 4 * c["s_x"][i] and abs(c["m_d"][i] - y[1]) < 4 * c["s_d"][i]
