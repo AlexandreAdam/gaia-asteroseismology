@@ -1,0 +1,215 @@
+% The eclipse candidates among the quiet stars: studies 110 and 113 (the audit session's section; \input by dr4_book.tex
+% at the end of the instrument chapter). Figures kv01--kv05, numbers \kv* and \eb*, table kv_known_table.tex, all made
+% by studies/113_eb_known.py (and 110_eb_candidates.py for \eb*).
+
+\section{The eclipse candidates (2026-12-03)}\label{sec:drb_eclipses}
+
+\paragraph{The question.} Among the quiet stars that are not quiet, study 108's kind ``dips'' holds stars quiet but for a
+few epochs, nearly all of them fainter than the rest: at first sight eclipses. Study 110 makes them a catalogue of their
+own and study 113 asks what they are: binaries Gaia caught in eclipse, or epochs gone wrong. Two things wait on the
+answer. Epochs gone wrong at the same times for many stars are the instrument's, and every giant's light curve carries
+them until the clean-up drops them; and the quiet sample's jitter is fitted on these stars, so the star's own
+dimming and the instrument's should not be confused.
+
+\paragraph{The candidates (study 110).} Per star, on its clean $G$ epochs with the five common windows (qo02, qo03)
+left out first: a \emph{dip epoch} lies more than 5 robust widths (1.4826 times the median absolute deviation) below
+the star's median; dip epochs within 2 days are one \emph{event}; and each dip epoch's \emph{partner} is the other
+field of view's transit of the same pass, 106 minutes away. An eclipse lasts hours, so its partner is low too; a dip
+in one transit alone is the data's. \ebStars{} stars have dip epochs (with the windows in, 882 of the first list's
+1\,412 dipped in the same ten days: the windows, not eclipses). \ebMultiEvent{} have at least two events,
+\ebDeepTen{} have an epoch more than 10\,\% below their median, and the depths of two events agree within 30\,\% for
+\ebAgree. The partner decides most of them: in \ebPartnerNone{} stars no dip epoch has a low partner (single bad
+transits), in \ebPartnerLow{} more than half of them do.
+
+\paragraph{The shortlist.} The candidates whose dips look like the star's: at least two dip epochs with a measured
+partner, at least half of those partners low too, and at least two events: \kvShortlist{} stars. They split by whether
+the dips repeat at a similar depth (at least two events at half the deepest one's depth or more: \kvRepeating{}
+``repeating'', Figure kv01) or one event dominates (\kvOneEvent{} ``one event'', Figure kv02: an eclipse seen once, or
+one bad pass).
+
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv01_repeating_1}
+\caption{kv01 (1 of 2), the repeating candidates, in study 110's order: left, the whole $G$ light curve (red: dip
+epochs; grey: the common windows, left out); right, the three days around the deepest epoch, in hours. Under each
+star's name, what the catalogues call it (Table~\ref{tab:drb_kv_known}); nothing means no catalogue knows more than a
+star.}\label{fig:drb_kv01}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv01_repeating_2}
+\caption{kv01 (2 of 2), the repeating candidates, continued.}
+\end{figure}
+
+\paragraph{The repeating candidates (Figure kv01).} They are of three sorts.
+\begin{itemize}
+\item \emph{Like detached eclipsing binaries.} \#15 (Gaia 330070440016090368, $G$ 13.2) dips in \kvFifteenDeep{} of
+its \kvFifteenEvents{} events by \kvFifteenDepthLow--\kvFifteenDepthHigh\,ppt (the seventh, \kvFifteenShallow\,ppt), on
+single epochs spread over the five years and flat in between: a short eclipse at a fixed depth, the best case in the
+list. \#51 (three events of 25--60\,ppt) and \#4 (two passes of 35--57\,ppt) look the same with fewer events.
+\item \emph{Too deep.} \#3 and \#77 lose 80--97\,\% of their flux, \#3 on several epochs within a day. Two stars
+eclipsing each other cannot do that unless the dimmer is dark and covers the brighter whole; more likely Gaia's window
+lost the star (an on-board detection or a window placed off it) on those passes.
+\item \emph{Shallow and many.} \#2 and \#6 dip often by 10--40\,ppt, and \#2 deeper twice near the end; \#225 has
+two passes. Not the fixed depth of an eclipse; \#6 is the one repeating candidate SIMBAD names otherwise, an
+emission-line star (Pe$\ast$), but at 2.0$''$ from DR3's position where most matches lie within 0.5$''$: perhaps
+a neighbour's entry.
+\end{itemize}
+
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv02_one_event_1}
+\caption{kv02 (1 of 5), the one-event candidates, as kv01. HS Cet (\#\kvHsRank) is on this list: an eclipsing binary
+caught in eclipse once (Figure kv04).}\label{fig:drb_kv02}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv02_one_event_2}
+\caption{kv02 (2 of 5).}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv02_one_event_3}
+\caption{kv02 (3 of 5).}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv02_one_event_4}
+\caption{kv02 (4 of 5).}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv02_one_event_5}
+\caption{kv02 (5 of 5).}
+\end{figure}
+
+\paragraph{Dips shared by neighbours on the sky.} Gaia sees stars a few degrees apart in the same pass, so an event of
+the instrument confined to part of the focal plane, or to one pass, dips several stars at once without dipping the
+whole sky as the common windows do. Of the \kvPairs{} pairs of candidates within \kvNearDeg$^\circ$ of each other,
+\kvShared{} share an event within \kvSameDays{} days (\kvSharingStars{} candidates in all). With the candidates'
+event-time lists shuffled among them, keeping each star's number of events, \kvShuffles{} shuffles give
+\kvNullMean{} such pairs on average and \kvNullMax{} at most (Figure kv03): the shared dips are not chance. They fall
+at \kvTimes{} times; those shared by three or more candidates are, in BJD $-$ 2\,450\,000 (candidates), \kvTopTimes.
+Three of them sat just outside the common windows as first drawn (BJD 6897.6, 6902.0 and 6911.8, two candidates
+each): the windows' edges cut the instrument's events short. The quiet stars' own dips agree, their share of dipping
+epochs staying well above its usual level for a day or so beyond three edges, and the windows were widened the same
+day, to \kvWindows. Within \kvEdgeDays{} day of the widened windows, outside them, remain \kvEdgeTimes; neither shows
+in the quiet stars, nor does 6908.5, between the second and third windows: all three kept. Study 110's candidates were
+chosen with the first windows; their events in the widened parts go when it is run again (with new ranks). These dips are the instrument's, not the stars': a candidate whose events are all shared is no candidate, and the
+times are to be dropped with the windows in the clean-up of later runs (a decision for v1's re-clean, Alexandre's).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{kv03_shared_dips}
+\caption{kv03, left: the number of candidate pairs within \kvNearDeg$^\circ$ sharing an event within \kvSameDays{}
+days, observed (\kvShared, red) and with the event times shuffled among the candidates (\kvShuffles{} shuffles, grey).
+Right: when they share them, the number of candidates dipping at each shared time (orange: the common windows).}
+\label{fig:drb_kv03}
+\end{figure}
+
+\paragraph{DR4's epoch flags do not mark the dips.} Each epoch carries Gaia's reasons as our flag bits 1--7
+(\code{observations.gaia\_epochs.FLAG\_MAP}). On the \kvFlagStars{} quiet stars of the campaign's clean files
+(\kvFlagEpochs{} $G$ epochs outside the windows), only two bits are ever set: ``cosmetic or attitude'' (bit 4) on a
+third of all epochs, and ``colour'' (bit 7) on at most \kvFlagOtherMax\,\%. Variability, truncated window, multiple
+source, saturated and satellite-or-noisy (bits 1, 2, 3, 5, 6) are never set. Bit 4 is set no more often on the dips
+than elsewhere (Table~\ref{tab:drb_kv_flags}): DR4's flags say nothing of the common windows' dips nor of the
+candidates' own. Either Gaia did not see these epochs as bad, or our reading of DR4's flag word does not match its
+final data model (dr4\_assumptions A3, C6): to check against DR4's documentation.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lr}
+\toprule
+$G$ epochs of the quiet stars & bit 4 set [\%] \\
+\midrule
+outside the common windows & \kvFlagOutside \\
+in the five common dips & \kvFlagDips \\
+in the bright window & \kvFlagBright \\
+the candidates' dip epochs (\kvFlagCandDipN) & \kvFlagCandDip \\
+the candidates' other epochs & \kvFlagCandOther \\
+\bottomrule
+\end{tabular}
+\caption{The share of epochs flagged ``cosmetic or attitude'' (bit 4), the one flag DR4 sets often. Expect, if it
+marked the dips: a larger share on them.}\label{tab:drb_kv_flags}
+\end{table}
+
+\paragraph{What the catalogues know (study 113).} Gaia DR3 by source\_id (its source table, eclipsing binaries,
+classifier and orbits), and VSX and SIMBAD by DR3's position within 3$''$ (Harvard's mirrors: CDS's cross-match
+service at Strasbourg did not answer from Flatiron).
+\begin{itemize}
+\item DR3 has \kvDrThreeRows{} of the \ebStars{} candidates (\kvDrThreeMissing{} are sources DR4 split or merged, none
+on the shortlist). Its eclipsing-binary table has \kvDrThreeEclipsing{} of them. Its classifier names
+\kvDrThreeClass{} (\kvDrThreePulsator{} $\delta$~Sct/$\gamma$~Dor, one solar-like); its orbit table \kvDrThreeOrbit{}
+spectroscopic binaries (SB1, one SB2); \kvDrThreeVariable{} carry DR3's variability flag.
+\item VSX knows \kvVsx{} candidates; SIMBAD has \kvSimbad, \kvSimbadNamed{} of them as more than a star.
+\item \kvKnown{} are binaries by some catalogue, \kvKnownShortlist{} of them on the shortlist and \kvKnownRepeating{}
+among the repeating; \kvNeighbour{} of the \kvKnown{} is a neighbour's (below).
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{\input{kv_known_table.tex}}
+\caption{The candidates a catalogue knows as more than a star, in study 110's order: the shortlist they are on, the
+share of their dip epochs whose partner is low too (``low''), DR3's orbit or class, VSX's name and type, SIMBAD's
+type, and the period (DR3's eclipse model, else its orbit, else VSX's). SB$\ast$: spectroscopic binary; $\ast\ast$:
+double star; EA: Algol-type eclipsing; ESD/EC: near-contact or contact eclipsing; ROT: rotating; V$\ast$/VAR:
+variable; Pe$\ast$: emission-line star.}\label{tab:drb_kv_known}
+\end{table}
+
+\paragraph{HS Cet: an eclipse caught once (Figure kv04).} \#\kvHsRank, Gaia 2499270026780595968 ($G$ 10.4), is HS
+Cet, an Algol-type eclipsing binary in VSX ($P=\kvHsPeriod$\,d), EB$\ast$ in SIMBAD, and a $\delta$~Sct/$\gamma$~Dor
+pulsator for DR3's classifier. Of its \kvHsEpochs{} epochs, one pass fell in eclipse: both transits low, by
+\kvHsDeep{} and \kvHsPartner\,ppt, 106 minutes apart. Folded on VSX's period, the epochs nearest in phase are shallow a few
+hours before the deepest and flat a few hours after: an eclipse a few hours long, as such a period predicts. Study 110's selection found a known eclipsing binary, with the partner transit doing its job; it is
+``one event'' because Gaia's sampling caught one eclipse in five years.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{kv04_hs_cet}
+\caption{kv04, HS Cet (\#\kvHsRank): left, its $G$ light curve (red: dip epochs); right, folded on VSX's period
+\kvHsPeriod\,d, the 24 hours around the deepest epoch, in hours.}\label{fig:drb_kv04}
+\end{figure}
+
+\paragraph{The known periods do not fold the other dips into eclipses (Figure kv05).} Each of the \kvWithPeriod{}
+candidates with a period from a catalogue, folded on it with phase 0 at its deepest dip: an eclipsing binary's other
+dips would fall at phase 0 or near $\pm\frac12$. Only HS Cet's do. The DR3 orbits' dips scatter in phase, and in most
+of them (\#149, \#185, \#206, \#276) no dip epoch has a low partner (Table~\ref{tab:drb_kv_known}): single bad
+transits on stars that happen to be spectroscopic binaries, not eclipses. \#40, \#44, \#185 and \#369 have single
+drops of 65--98\,\%, bad transits again. \#121's binary is a neighbour's: VSX's ASAS J172828-4724.7 (a contact binary,
+$P=0.355$\,d) lies 2.7$''$ away, and SIMBAD names it as another Gaia source, Gaia DR3 5950099330864102656. Its light
+in \#121's window may still be what varies, so \#121 is not clean either. A match within 3$''$ can be a neighbour's;
+a check of the catalogue's own Gaia identifier against ours would catch it (not yet in study 113).
+
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv05_folds_1}
+\caption{kv05 (1 of 2), the candidates with a catalogue period: left, the light curve; right, folded on the period,
+phase 0 at the deepest dip. Expect, for an eclipsing binary: the dips at phase 0 or near $\pm\frac12$.}
+\label{fig:drb_kv05}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{0.92}{kv05_folds_2}
+\caption{kv05 (2 of 2).}
+\end{figure}
+
+\paragraph{\#15 and its astrometry.} The best candidate is unknown to every catalogue, but DR3's astrometry fits it
+badly: RUWE \kvFifteenRuwe, where a single star reads about 1. The quiet sample was chosen with DR4's RUWE below 1.4,
+so DR4 fits it well where DR3 did not. A binary whose orbit DR3's 34 months saw and DR4's 66 months average out, or a
+close companion that DR3 resolved partly and DR4 handles: either would be a binary. A partly resolved companion can
+also fake dips, the flux in Gaia's window depending on the scan direction; the check is whether \#15's dips follow the
+scan angle (not done).
+
+\paragraph{Decisions and next steps.}
+\begin{itemize}
+\item The shared times (Figure kv03) are the instrument's: to drop with the common windows in v1's re-clean
+(Alexandre's decision). The windows' edges were widened where shared dips sat just outside them (2026-12-03): the re-clean of
+\texttt{dr4-npe-pilot-v0} uses them, v1 was cleaned with the first windows (dr4\_assumptions C7). Study 110's
+candidates stay on the first windows until Alexandre decides on its rerun.
+\item DR4's flags do not mark the dips: the windows and shared times must be found from the data, as done here; our
+reading of the flag word to check against DR4's documentation (dr4\_assumptions A3, C6).
+\item DR4's own variability classes, eclipsing-binary table and orbits for the candidates come with study 111
+(\code{dr4-catalogue-match-v0}) on the mirror; then the same table with DR4's word.
+\item \#15: its DR4 astrometric solution (study 111) and its dips against the scan angle.
+\end{itemize}

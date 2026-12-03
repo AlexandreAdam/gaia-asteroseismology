@@ -30,13 +30,71 @@ def test_a_chunk_that_keeps_failing_raises():
         kv.dr3_rows(IDS, "SELECT source_id FROM t", run=run, tries=2, wait=0.0)
 
 
-def test_xmatch_keeps_the_nearest_match_per_source():
-    def query(cat1, cat2, max_distance, colRA1, colDec1):
-        assert cat2 == kv.CATALOGUES["vsx"] and abs(max_distance.value - kv.RADIUS) < 1e-12
-        return Table({"angDist": [2.5, 0.4, 1.0], "source_id": np.array([1, 1, 3], np.int64),
-                      "Name": ["far", "near", "other"], "Type": ["EA", "EW", "M"], "Period": [1.0, 0.3, 300.0]})
-    out = kv.xmatch(IDS, np.zeros(5), np.zeros(5), kv.CATALOGUES["vsx"], query=query)
+def test_xmatch_keeps_the_nearest_match_and_falls_back_to_the_next_server():
+    tried = []
+
+    def query(cat1, server, radius):
+        tried.append(server)
+        if server == "down":
+            raise TimeoutError("connect timed out")
+        assert radius == kv.RADIUS and cat1["source_id"].tolist() == IDS.tolist()
+        return {"source_id": np.array([1, 1, 3], np.int64), "angDist": np.array([2.5, 0.4, 1.0]),
+                "Name": np.array(["far", "near", "other"])}
+    out = kv.xmatch(IDS, np.zeros(5), np.zeros(5), "vsx", servers=("down", "up"), query=query)
+    assert tried == ["down", "up"]
     assert out["source_id"].tolist() == [1, 3] and out["Name"].tolist() == ["near", "other"]
+
+
+def test_xmatch_raises_when_no_server_answers():
+    def query(cat1, server, radius):
+        raise TimeoutError("connect timed out")
+    with pytest.raises(RuntimeError, match="no server answered for simbad"):
+        kv.xmatch(IDS, np.zeros(5), np.zeros(5), "simbad", servers=("a", "b"), query=query)
+
+
+def test_vsx_rows_point_back_to_their_positions(monkeypatch):
+    import astroquery.vizier
+    asked = {}
+
+    class FakeVizier:
+        def __init__(self, **kw):
+            asked.update(kw)
+
+        def query_region(self, centres, radius, catalog):
+            asked["catalog"], asked["n"] = catalog, len(centres)
+            # VizieR's _q counts the positions from 1: rows for the 2nd and 5th positions, 1″ north of each
+            return [Table({"_q": [2, 5], "Name": ["V1", "V2"], "Type": ["EA", "M"], "Period": [1.5, 300.0],
+                           "RAJ2000": [10.0, 40.0], "DEJ2000": [-5.0 + 1 / 3600, 20.0 + 1 / 3600]})]
+    monkeypatch.setattr(astroquery.vizier, "Vizier", FakeVizier)
+    cat1 = Table({"source_id": IDS, "ra": [0.0, 10.0, 20.0, 30.0, 40.0], "dec": [0.0, -5.0, 0.0, 0.0, 20.0]})
+    out = kv.vsx_query(cat1, "vizier.cfa.harvard.edu", kv.RADIUS)
+    assert asked["vizier_server"] == "vizier.cfa.harvard.edu" and asked["catalog"] == "B/vsx/vsx" and asked["n"] == 5
+    assert out["source_id"].tolist() == [IDS[1], IDS[4]] and out["Name"].tolist() == ["V1", "V2"]
+    assert np.allclose(out["angDist"], 1.0, atol=1e-6) and "_q" not in out
+
+
+def test_simbad_uploads_the_positions_and_reads_back_the_distance(monkeypatch):
+    import pyvo
+    asked = {}
+
+    class FakeService:
+        def __init__(self, url):
+            asked["url"] = url
+
+        def run_sync(self, adql, uploads):
+            asked["adql"], asked["upload"] = adql, uploads["cand"]
+
+            class Result:
+                def to_table(self):
+                    return Table({"source_id": np.array([3], np.int64), "main_id": ["HD 1"], "main_type": ["EB*"],
+                                  "angdist": [0.7]})
+            return Result()
+    monkeypatch.setattr(pyvo.dal, "TAPService", FakeService)
+    cat1 = Table({"source_id": IDS, "ra": np.zeros(5), "dec": np.zeros(5)})
+    out = kv.simbad_query(cat1, kv.SERVERS["simbad"][0], kv.RADIUS)
+    assert asked["url"].startswith("https://simbad.harvard.edu") and asked["upload"] is cat1
+    assert "TAP_UPLOAD.cand" in asked["adql"] and f"{kv.RADIUS / 3600.0}" in asked["adql"]
+    assert out["angDist"].tolist() == [0.7] and out["main_type"].tolist() == ["EB*"]
 
 
 @pytest.mark.parametrize("vsx_type, binary", [("EA", True), ("EA/DM", True), ("EW:", True), ("ROT|EB", True),
@@ -70,3 +128,4 @@ def test_a_catalogue_missing_or_empty_says_nothing():
              "Period": np.zeros(0)}
     s = kv.known_status(IDS, {"vsx": empty})
     assert not s["known_binary"].any() and np.all(np.isnan(s["period"]))
+
