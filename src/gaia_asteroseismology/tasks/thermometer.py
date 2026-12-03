@@ -35,7 +35,10 @@
   T_eff (within ``EDGE_K`` of the grid's ends: ``edge_status``), so shards fitted before the status get it too. The population fit reads it through
   ``exponent_fit.measurements_from_thermometer``.
 
-About 0.1 s a star on one core (three fits: φ and φ ± a step for the Jacobian).
+About 0.02 s a star on a laptop core once the model's tables for its log g and [Fe/H] are built (three fits: φ and
+φ ± a step for the Jacobian; 0.4 s a table, ~0.03 tables a star in [Fe/H] order; 2026-12-03, a third of the cost
+before), a few times more on rusty's cores. A run of it is checkpointed (``--checkpoint-minutes``): a
+rerun after a time limit fits only the stars not yet fitted.
 
 Symbols
 -------
@@ -55,6 +58,7 @@ Chapter A34, "The fit: temperature and extinction together"; PLAN T1.14c.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -156,14 +160,16 @@ def _fit_chunk(args):
 @task("thermometer")
 def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
                 zero_point: str = "", bc_grid: str = "", photometry: str = "", workers: int = 1,
-                chunk: int = 2000):
+                chunk: int = 2000, checkpoint_minutes: float = 5.0):
     """This index's stars through the thermometer (module docstring). ``workers`` > 1: the fits in a pool of that many
     processes (a whole node's cores, 2026-12-03), each taking ``chunk`` stars of the [Fe/H] order at a time (so its
-    table cache keeps hitting); the output is the same as one worker's."""
+    table cache keeps hitting); the output is the same as one worker's. Every ``checkpoint_minutes`` the stars fitted
+    so far go to ``thermometer_<i>.checkpoint.npz``, one file rewritten in place; a rerun of the index (after a time
+    limit) starts from it and fits only the rest (2026-12-03: v3's first nodes ran past 1 h with nothing written)."""
     if not sources or not list_file or not match or zero_point == "":
         raise ValueError("thermometer needs --sources, --list-file, --match and --zero-point (register C2)")
-    if workers < 1 or chunk < 1:
-        raise ValueError("--workers and --chunk must be ≥ 1")
+    if workers < 1 or chunk < 1 or checkpoint_minutes <= 0:
+        raise ValueError("--workers and --chunk must be ≥ 1, --checkpoint-minutes > 0")
 
     def load(p, keys=None):
         with np.load(_path(ctx, p), allow_pickle=False) as f:
@@ -225,27 +231,55 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
             prior = (float(du["mean"][idu[j]]), float(du["sd"][idu[j]]))
         feh, err = (feh_m[j], feh_e[j]) if feh_src[j] else FEH_PRIOR
         ready.append((int(j), int(sid[j]), mags, errs, plx, plx_err, prior, float(feh), float(err), float(rms[j])))
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint = ctx.output_dir / f"thermometer_{ctx.index:04d}.checkpoint.npz"
+    done = np.zeros(n, bool)
+    if checkpoint.exists():
+        with np.load(checkpoint, allow_pickle=False) as f:
+            if np.array_equal(f["source_id"], sid) and set(out) <= set(f.files):
+                done = np.asarray(f["done"], bool)
+                for k in out:
+                    out[k][done] = f[k][done]
+                print(f"checkpoint: {int(done.sum())} of {n} stars fitted before, kept", flush=True)
+            else:
+                print("checkpoint: another star list, ignored", flush=True)
+    ready = [r for r in ready if not done[r[0]]]
     grid = str(_path(ctx, bc_grid)) if bc_grid else ""
     chunks = [(grid, ready[i:i + chunk]) for i in range(0, len(ready), chunk)]
+
+    def save_checkpoint():
+        tmp = checkpoint.with_name(checkpoint.name.replace(".npz", ".part.npz"))
+        np.savez(tmp, **out, done=done)
+        tmp.replace(checkpoint)
+
+    def collect(results):
+        last = time.monotonic()
+        for k, part in enumerate(results, 1):
+            for j, status, values in part:
+                done[j] = True
+                out["status"][j] = status
+                if values is None:
+                    continue
+                ell, tau, feh, cov, teff, teff_sd, a0, a0_sd, chi2, n_bands = values
+                out["ell"][j], out["tau"][j], out["feh"][j], out["cov"][j] = ell, tau, feh, cov
+                out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = teff, teff_sd, a0, a0_sd
+                out["chi2"][j], out["n_bands"][j] = chi2, n_bands
+            if time.monotonic() - last > 60 * checkpoint_minutes:
+                save_checkpoint()
+                last = time.monotonic()
+                print(f"checkpoint: chunk {k} of {len(chunks)}, {int(done.sum())} of {n} stars", flush=True)
+
     if workers == 1:
-        results = [_fit_chunk(c) for c in chunks]
+        collect(_fit_chunk(c) for c in chunks)
     else:
         from multiprocessing import get_context
         with get_context("spawn").Pool(min(workers, max(len(chunks), 1))) as pool:
-            results = pool.map(_fit_chunk, chunks, chunksize=1)
-    for part in results:
-        for j, status, values in part:
-            out["status"][j] = status
-            if values is None:
-                continue
-            ell, tau, feh, cov, teff, teff_sd, a0, a0_sd, chi2, n_bands = values
-            out["ell"][j], out["tau"][j], out["feh"][j], out["cov"][j] = ell, tau, feh, cov
-            out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = teff, teff_sd, a0, a0_sd
-            out["chi2"][j], out["n_bands"][j] = chi2, n_bands
+            collect(pool.imap_unordered(_fit_chunk, chunks, chunksize=1))
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / f"thermometer_{ctx.index:04d}.part.npz"
     np.savez(part, **out)
     part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
+    checkpoint.unlink(missing_ok=True)
     return {"stars": int(n), "workers": int(workers), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
 
 

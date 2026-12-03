@@ -371,8 +371,8 @@ def _as_cells(values) -> np.ndarray:
     return _plain(np.array(vals, dtype=object))
 
 
-def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dict:
-    """One Parquet file as name → array; ``columns`` limits what is read, ``ids`` the rows (source_id in ids). List
+def read_parquet(path, columns=None, ids=None, reader: str | None = None, id_column: str = "source_id") -> dict:
+    """One Parquet file as name → array; ``columns`` limits what is read, ``ids`` the rows (``id_column`` in ids). List
     cells (DR4's per-CCD flags) come as an object array of arrays (``per_transit``). ``reader``: ``parquet_reader``'s
     choice by default."""
     columns = list(columns) if columns else None
@@ -383,7 +383,7 @@ def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dic
     reader = reader or parquet_reader()
     if reader == "pyarrow":
         import pyarrow.parquet as pq
-        filters = [("source_id", "in", ids.tolist())] if ids is not None else None
+        filters = [(id_column, "in", ids.tolist())] if ids is not None else None
         table = pq.read_table(path, columns=columns, filters=filters)
         out = {}
         for name in table.column_names:
@@ -399,7 +399,7 @@ def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dic
         if columns:
             lazy = lazy.select(columns)
         if ids is not None:
-            lazy = lazy.filter(pl.col("source_id").is_in(ids.tolist()))
+            lazy = lazy.filter(pl.col(id_column).is_in(ids.tolist()))
         frame = lazy.collect()
         return {c: (_as_cells(frame[c].to_list()) if isinstance(frame[c].dtype, (pl.List, pl.Array))
                     else _plain(frame[c].to_numpy())) for c in frame.columns}
@@ -412,7 +412,7 @@ def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dic
         args = [str(path)]
         if ids is not None:
             con.register("wanted", __import__("pandas").DataFrame({"sid": ids}))
-            query += " WHERE source_id IN (SELECT sid FROM wanted)"
+            query += f' WHERE "{id_column}" IN (SELECT sid FROM wanted)'
         rel = con.execute(query, args)
         names = [d[0] for d in rel.description]
         rows = rel.fetchnumpy()
@@ -423,7 +423,7 @@ def read_parquet(path, columns=None, ids=None, reader: str | None = None) -> dic
         from fastparquet import ParquetFile
         frame = ParquetFile(str(path)).to_pandas(columns=columns)
         if ids is not None:
-            frame = frame[np.isin(frame["source_id"].to_numpy(np.int64), ids)]
+            frame = frame[np.isin(frame[id_column].to_numpy(np.int64), ids)]
         return {c: _as_cells(frame[c].tolist()) if frame[c].dtype.kind == "O" else _plain(frame[c].to_numpy())
                 for c in frame.columns}
     raise ValueError(f"reader {reader!r}: one of {READERS}")

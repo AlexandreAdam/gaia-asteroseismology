@@ -731,3 +731,34 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
     with np.load(proj / "run" / "merge" / "alerts.npz") as f:
         assert sorted(f["source_id"].tolist()) == np.intersect1d(sid[:5], wanted).tolist()
         assert f["alert_name"].dtype.kind == "U"
+
+
+def test_labels_cut_keeps_our_stars_and_the_label_columns(tmp_path):
+    """labels-cut on a Parquet file shaped like the RVS/XP labels (2026-12-03): only F's stars, only the numeric
+    columns of the prefix, floats as float32, the schema written; a key named for DR3 matched to F's DR3 ids."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from gaia_asteroseismology.tasks.registry import get_task
+    n = 50
+    sid = np.arange(1000, 1000 + n, dtype=np.int64)
+    table = pa.table({"source_id": sid, "rvsxp_teff": np.linspace(3500, 5000, n), "rvsxp_logg": np.full(n, 1.5),
+                      "rvsxp_flag_text": [f"f{i}" for i in range(n)], "rvsxp_coeffs": [[1.0, 2.0]] * n,
+                      "other": np.zeros(n)})
+    pq.write_table(table, tmp_path / "labels.parquet", row_group_size=7)
+    (tmp_path / "m").mkdir()
+    ours = np.array([1003, 1010, 1049, 5])                       # 5: not in the file
+    np.savez(tmp_path / "m" / "precut.npz", source_id=ours, dr3_source_id=ours + 10**6)
+    info = get_task("labels-cut").function(_ctx(tmp_path, "cut"), table=str(tmp_path / "labels.parquet"),
+                                           ids="m/precut.npz")
+    assert info["stars"] == 3 and info["columns"] == ["rvsxp_teff", "rvsxp_logg"]
+    with np.load(tmp_path / "run" / "cut" / "labels.npz") as f:
+        assert sorted(f["source_id"].tolist()) == [1003, 1010, 1049]
+        assert f["rvsxp_teff"].dtype == np.float32 and "other" not in f.files
+    schema = json.loads((tmp_path / "run" / "cut" / "schema.json").read_text())
+    assert schema["rows"] == n and schema["row_groups"] == 8 and "rvsxp_coeffs" in schema["columns"]
+    pq.write_table(table.rename_columns(["dr3_source_id", *table.column_names[1:]]), tmp_path / "dr3.parquet")
+    np.savez(tmp_path / "m" / "precut.npz", source_id=ours + 10**6, dr3_source_id=ours)
+    info = get_task("labels-cut").function(_ctx(tmp_path, "cut3"), table=str(tmp_path / "dr3.parquet"),
+                                           ids="m/precut.npz", columns="rvsxp_teff")
+    assert info["key"] == "dr3_source_id" and info["stars"] == 3

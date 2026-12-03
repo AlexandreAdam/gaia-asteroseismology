@@ -187,3 +187,37 @@ def test_a_pool_of_workers_gives_the_same_shard(files):
     for k in shards[1]:
         np.testing.assert_array_equal(shards[1][k], shards[2][k], err_msg=k)
     assert np.sum(shards[2]["status"] == 0) >= 3
+
+
+def test_a_rerun_starts_from_the_checkpoint(files):
+    """A checkpoint left by a run cut short (some stars done) is read back: those stars keep its values and are not
+    fitted again, the rest are fitted as in a run from the start, and the finished shard removes the checkpoint."""
+    from gaia_asteroseismology.tasks.runner import execute
+    root = files["root"]
+    opts = {k: str(root / f"{k if k != 'list_file' else 'list'}.npz") for k in ("sources", "list_file", "match", "dust")}
+    opts.update(metallicity=str(root / "metallicity.json"), zero_point="0.0")
+    full = root / "full"
+    execute("thermometer", run="r", stage="thermometer", index=0, count=1, output_root=full, options=opts)
+    with np.load(full / "thermometer" / "thermometer_0000.npz") as f:
+        ref = {k: f[k] for k in f.files}
+    fitted = np.flatnonzero(ref["status"] == 0)
+    assert fitted.size >= 2
+    cut = root / "cut"
+    (cut / "thermometer").mkdir(parents=True)
+    done = np.zeros(ref["status"].size, bool)
+    done[fitted[0]] = True
+    marked = {k: v.copy() for k, v in ref.items()}
+    marked["teff"][fitted[0]] = 1234.0                       # a value no fit gives: kept only if read back
+    np.savez(cut / "thermometer" / "thermometer_0000.checkpoint.npz", **marked, done=done)
+    execute("thermometer", run="r", stage="thermometer", index=0, count=1, output_root=cut,
+            options={**opts, "checkpoint_minutes": 1e-6})
+    with np.load(cut / "thermometer" / "thermometer_0000.npz") as f:
+        got = {k: f[k] for k in f.files}
+    assert got["teff"][fitted[0]] == 1234.0
+    expect = ref["teff"].copy()
+    expect[fitted[0]] = 1234.0
+    np.testing.assert_array_equal(got["teff"], expect)
+    for k in ref:
+        if k != "teff":
+            np.testing.assert_array_equal(got[k], ref[k], err_msg=k)
+    assert not (cut / "thermometer" / "thermometer_0000.checkpoint.npz").exists()

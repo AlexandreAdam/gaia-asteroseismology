@@ -43,6 +43,14 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
   and its first columns reported), and writes ``match_<i>.npz`` per table
   (``<table>__<column>``) and ``summary_<i>.json``. ``mirror-match-merge --from-stage S --from-count N``: one
   ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table).
+* ``labels-cut --table P --ids F``: one large Parquet file of labels from outside (2026-12-03: RVS and XP spectra fits,
+  ``gaia_dr4_rvsxp_labels.parquet``, 20 GB) cut to the stars of ``F`` (``precut.npz``: DR4's ``source_id`` and
+  ``dr3_source_id``) and to its label columns, as one small file to fetch. Its footer (no data read) gives the schema,
+  rows and row groups, written to ``schema.json``; the key is ``--id-column`` or the first of ``source_id``,
+  ``dr4_source_id``, ``dr3_source_id`` it has, matched to F's ids of the same release (a name holding "dr3" to
+  ``dr3_source_id``); the columns are ``--columns`` or every numeric one whose name starts with ``--prefix``
+  (``rvsxp_``). Rows are read through ``gaia_mirror.read_parquet`` (a reader with zstd, filtered as it reads); writes
+  ``labels.npz`` (floats as float32) and prints the rows matched.
 
 No directory is listed more than once a task, nothing recursively; each task writes four files.
 
@@ -749,3 +757,50 @@ def mirror_match_merge(ctx, from_stage: str = "", from_count: int = 0):
     (ctx.output_dir / "summary.json").write_text(json.dumps(info, indent=1))
     print(json.dumps(info), flush=True)
     return info
+
+
+# ------------------------------------------------------------------------------------------------ outside labels
+ID_COLUMNS = ("source_id", "dr4_source_id", "dr3_source_id")
+
+
+@task("labels-cut")
+def labels_cut(ctx, table: str = "", ids: str = "", id_column: str = "", columns: str = "", prefix: str = "rvsxp_",
+               name: str = "labels.npz"):
+    """A large Parquet file of labels cut to a catalogue's stars and its label columns (module docstring)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from ..observations import gaia_mirror as gm
+    if not table or not ids:
+        raise ValueError("labels-cut needs --table and --ids")
+    path = _path(ctx, table)
+    meta = pq.ParquetFile(path).metadata                     # the footer only: readable without zstd
+    schema = pq.read_schema(path)
+    kinds = {f.name: str(f.type) for f in schema}
+    key = id_column or next((c for c in ID_COLUMNS if c in kinds), "")
+    if key not in kinds:
+        raise KeyError(f"{table}: no id column among {ID_COLUMNS} (columns: {list(kinds)[:20]}); give --id-column")
+    numeric = {f.name for f in schema
+               if pa.types.is_integer(f.type) or pa.types.is_floating(f.type) or pa.types.is_boolean(f.type)}
+    wanted = [c.strip() for c in columns.split(",") if c.strip()] or \
+        [c for c in kinds if c.startswith(prefix) and c in numeric and c != key]
+    missing = [c for c in wanted if c not in kinds]
+    if missing or not wanted:
+        raise KeyError(f"{table}: no columns {missing or prefix + '*'} (columns: {list(kinds)[:40]})")
+    with np.load(_path(ctx, ids), allow_pickle=False) as f:
+        release = "dr3_source_id" if "dr3" in key.lower() else "source_id"
+        mine = np.unique(np.asarray(f[release], np.int64))
+    mine = mine[mine > 0]
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    info = {"table": str(path), "rows": int(meta.num_rows), "row_groups": int(meta.num_row_groups),
+            "key": key, "matched_to": release, "columns": kinds}
+    (ctx.output_dir / "schema.json").write_text(json.dumps(info, indent=1))
+    rows = gm.read_parquet(path, [key, *wanted], ids=mine, id_column=key)
+    out = {c: (np.asarray(v).astype(np.float32) if np.asarray(v).dtype.kind == "f" else np.asarray(v))
+           for c, v in rows.items()}
+    _save(ctx.output_dir / name, out)
+    sid = np.asarray(out[key], np.int64)
+    summary = {"stars_asked": int(mine.size), "rows": int(sid.size), "stars": int(np.unique(sid).size),
+               "columns": wanted, "key": key, "bytes": int((ctx.output_dir / name).stat().st_size)}
+    print(json.dumps(summary), flush=True)
+    return summary

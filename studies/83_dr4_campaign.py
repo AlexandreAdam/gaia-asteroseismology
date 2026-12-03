@@ -66,7 +66,8 @@ v1 and v2 dropped the likelihood's −Σ log σ_x while the floors jumped at 3 8
 ~2 nats more below it, and the stars within ~100 K piled below the boundary (2.4 times as many per kelvin below as
 above on DR4; study 117, the DR4 book's "A step at 3 800 K"). v3 restores the term and ramps the floors over
 3 600–4 000 K. Stages: ``thermometer`` (v2's inputs and its metallicity validation, on ``THERMO_V3_NODES`` = 4 whole
-rome nodes, 128 cores, 500 GB, 1.5 h each: 128 worker processes a node, ~700 000 stars a node, 500 at a time;
+rome nodes, 128 cores, 500 GB, 1.5 h each: 128 worker processes a node, ~700 000 stars a node, 1 400 at a time
+(``THERMO_CHUNK``), checkpointed every 5 min;
 v2's 100 one-core genx tasks took ~8 h of wall time for ~90 CPU-hours of work, held back by the 50-job limit and
 shared, slower genx nodes), ``thermo-summary``, ``slim``. 3 jobs, 6 tasks; worst case 768 core-hours (4 × 128 × 1.5 h),
 expected ~100 (~10–20 min a node of fitting). On ceph: 100 shards (~1.8 GB), the summary (~0.4 GB) and the slim copy (~180 MB). The pilots and the law
@@ -115,6 +116,14 @@ their summaries, ~1.5 GB; ``pilot.h5`` (~5 MB) and ``candidates.npz`` (~45 MB). 
 when the pilot starts; if not, the pilot fails at once and ``resubmit`` reruns it alone. No per-star stage: its run
 follows once one DR4 star's memory and time are measured on the current code.
 
+**Run ``dr4-rvsxp-labels-v0``: the RVS and XP labels cut to our stars** (2026-12-03, Alexandre;
+``DR4_CAMPAIGN_STEP=rvsxp-cut``). A file of labels from RVS and XP spectra fits for our stars, given to Alexandre
+(``~/ceph/gaia_dr4_rvsxp_labels.parquet``: ``rvsxp_teff``, ``rvsxp_logg``, ``rvsxp_m_h``, ``rvsxp_alpha_m``), is 20 GB,
+too large to fetch (~2 h). One genx task (``labels-cut``) reads its footer (schema, rows, row groups: ``schema.json``)
+and keeps the rows of the pre-cut stars (``PRECUT``, 2.78 × 10⁶, by the file's key) and its numeric ``rvsxp_*``
+columns, floats as float32: ``labels.npz``, ~2.78 × 10⁶ × (key + a few columns) ≈ 100 MB to fetch. 4 CPUs (the
+Parquet reader's threads), 32 GB, 2 h; 1 job, worst 8 core-hours; it reads the 20 GB once and writes two files.
+
 **Run ``dr4-npe-pilot-v0``: the network's pilot** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=npe-pilot``): to see
 the pipeline in action on DR4 before the campaign is replanned from the start. The list cleaned again with the common
 windows widened (6874–6881, 6896.5–6902, 6911.5–6924; register C7), the pilot drawn again as v1's, and the network's
@@ -157,6 +166,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
     DR4_CAMPAIGN_STEP=npe-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the network's pilot
     gaia-seismo-jobs submit dr4-npe-pilot-v0 --context --resources            # after the widened windows are on rusty
+    DR4_CAMPAIGN_STEP=rvsxp-cut gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # RVS/XP labels
+    gaia-seismo-jobs submit dr4-rvsxp-labels-v0 --context --resources
     DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
     gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources              # dr4-thermometer-v2's summary
 """
@@ -286,6 +297,10 @@ THERMO_SUMMARY = f"{THERMO_NAME}/thermo-summary/thermometer.npz"
 THERMO_V3 = "dr4-thermometer-v3"
 THERMO_V3_NODES = 4           # whole rome nodes, 128 workers each (2026-12-03: v2's 100 one-core genx tasks took ~8 h of
 THERMO_V3_WORKERS = 128       # wall time against ~90 CPU-hours of work: the 50-job limit and shared, slow genx nodes)
+THERMO_CHUNK = 1400           # stars a worker takes at a time: ~4 chunks a worker, ~130 table builds each (500: ~190);
+# v3 (2026-12-03, chunks of 500, code 8457d8e) took 69 min a node, 0.76 core-s a star with 128 processes, ~16× a laptop
+# core's: the node's memory bandwidth (each star ~9 passes over 1.25 MB grids); the fit's traffic since cut by two
+# thirds, the same results to 1e-9, and each node checkpointed every 5 min (a rerun after a time limit resumes)
 # the bright pilot cuts to T1's band by v1's (ℓ, T_eff) (2026-12-03, Alexandre: posteriors before v2 runs): the grid's
 # posteriors do not read the thermometer, only the selection does, and v1's (ℓ, τ) differ from v2's by tens of K
 # (the prior's [Fe/H]); the law (study 84) reads v2's
@@ -431,7 +446,8 @@ def thermometer_v3(local: bool = False) -> Run:
     src = INPUTS[SOURCE]
     fit = thermometer_stage(src["precut"], src, res, f"{THERMO_NAME}/metallicity/summary.json")
     fit = dataclasses.replace(fit, count=1 if local else THERMO_V3_NODES, resources=res("thermometer-node"),
-                              config={**fit.config, "workers": 2 if local else THERMO_V3_WORKERS, "chunk": 500})
+                              config={**fit.config, "workers": 2 if local else THERMO_V3_WORKERS,
+                                                      "chunk": THERMO_CHUNK, "checkpoint_minutes": 5.0})
     return Run(THERMO_V3, (
         fit,
         Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": fit.count},
@@ -465,6 +481,19 @@ def batch_counts(root=None, source: str = SOURCE) -> dict:
     return out
 
 
+RVSXP_NAME = "dr4-rvsxp-labels-v0"
+RVSXP_FILE = "/mnt/home/aadam/ceph/gaia_dr4_rvsxp_labels.parquet"    # given to Alexandre, 2026-12-03 (20 GB)
+RES["labels-cut"] = {"partition": "genx", "cpus_per_task": 4, "mem": "32G", "time": "02:00:00",
+                     "environment": {**CPU_ENV, "POLARS_MAX_THREADS": "4"}}
+
+
+def rvsxp_cut(local: bool = False) -> Run:
+    """The RVS and XP labels cut to the pre-cut stars (``RVSXP_NAME``; DR4_CAMPAIGN_STEP=rvsxp-cut; 2026-12-03)."""
+    return Run(RVSXP_NAME, (Stage("cut", "labels-cut", {"table": RVSXP_FILE, "ids": PRECUT},
+                                  resources={} if local else RES["labels-cut"]),),
+               description="Study 83: the RVS and XP spectra fits' labels cut to the pre-cut stars and their columns")
+
+
 def run(local: bool = False, root: str = "", counts: dict | None = None, source: str | None = None) -> Run:
     """The campaign (module docstring). ``local``: the tests' run (no dust maps or survey catalogues: those stages
     left out; tiny grids; ``counts`` the batches; the archive's layout, which the tests build). ``source``: "mirror"
@@ -482,6 +511,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return thermometer_v3()
     if step == "thermometer":
         return thermometer_run()
+    if step == "rvsxp-cut":
+        return rvsxp_cut()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",

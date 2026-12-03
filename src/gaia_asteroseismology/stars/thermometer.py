@@ -120,6 +120,14 @@ class PhotometricModel:
     teff: np.ndarray = field(default_factory=lambda: TEFF_GRID.copy())
     a0: np.ndarray = field(default_factory=lambda: A0_GRID.copy())
     _cache: dict = field(default_factory=dict)
+    _meshes: tuple = ()
+
+    def meshes(self) -> tuple:
+        """(T, A₀, log₁₀ T) on the grid, built once (``fit_star`` used to build them on every iteration of every star)."""
+        if not self._meshes:
+            T, A = np.meshgrid(self.teff, self.a0, indexing="ij")
+            self._meshes = (T, A, np.log10(T))
+        return self._meshes
 
     def delta(self, band: str, logg: float, feh: float) -> np.ndarray:
         """δ_x(T) on the grid (module docstring)."""
@@ -193,26 +201,38 @@ def floors(teff) -> dict:
 
 
 def _posterior(model, tables, mags, errs, floors_by_t, var2, prior, normalise: bool = True):
-    """log posterior on (T, A₀) and the fitted offset ĉ (module docstring). ``normalise`` False drops −Σ_x log σ_x, as
-    the code did before 2026-12-03 (study 117 reproduces the bug with it; never use it otherwise)."""
+    """log posterior on (T, A₀) and χ² (module docstring). ``normalise`` False drops −Σ_x log σ_x, as the code did
+    before 2026-12-03 (study 117 reproduces the bug with it; never use it otherwise).
+
+    σ_x depends on T only (the floors), so w_x, Σ_x w_x and Σ_x log σ_x are vectors over T; only r_x = m_x + t_x(T, A₀)
+    is a grid, accumulated in place: about a third of the memory traffic of grids broadcast throughout, which bound the
+    speed with 128 processes on one node (2026-12-03)."""
     use = [b for b in BANDS if np.isfinite(mags.get(b, np.nan)) and np.isfinite(errs.get(b, np.nan))]
-    wsum = np.zeros(tables[BANDS[0]].shape)
-    wr = np.zeros_like(wsum)
-    wr2 = np.zeros_like(wsum)
+    shape = tables[BANDS[0]].shape
+    wsum = np.zeros(shape[0])
+    log_sig = np.zeros(shape[0])
+    wr = np.zeros(shape)
+    wr2 = np.zeros(shape)
     for b in use:
-        sig2 = errs[b] ** 2 + floors_by_t[b][:, None] ** 2 + var2[b]
-        w = np.broadcast_to(1.0 / sig2, wsum.shape)
-        r = mags[b] + tables[b]
-        wsum = wsum + w
-        wr = wr + w * r
-        wr2 = wr2 + w * r * r
-    c_hat = wr / wsum
-    chi2 = wr2 - wsum * c_hat**2
-    logp = -0.5 * chi2 - 0.5 * np.log(wsum) + prior.log_density(model.a0)[None, :]
+        sig2 = errs[b] ** 2 + floors_by_t[b] ** 2 + var2[b]
+        w = 1.0 / sig2
+        wsum += w
+        log_sig += 0.5 * np.log(sig2)
+        r = tables[b] + mags[b]
+        wrb = r * w[:, None]
+        wr += wrb
+        wrb *= r
+        wr2 += wrb
+    chi2 = wr2
+    chi2 -= wr * wr / wsum[:, None]                    # Σ w r² − (Σ w r)² / Σ w
+    vector = -0.5 * np.log(wsum)
     if normalise:                                      # −Σ_x log σ_x: the σ_x depend on T through the floors
-        for b in use:
-            logp = logp - 0.5 * np.log(errs[b] ** 2 + floors_by_t[b][:, None] ** 2 + var2[b])
-    return np.where(np.isfinite(logp), logp, -np.inf), chi2, use
+        vector -= log_sig
+    logp = chi2 * -0.5
+    logp += vector[:, None]
+    logp += prior.log_density(model.a0)[None, :]
+    logp[~np.isfinite(logp)] = -np.inf
+    return logp, chi2, use
 
 
 def posterior_grid(model: PhotometricModel, mags: dict, errs: dict, logg: float,
@@ -250,20 +270,23 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
     ell = ell_guess
     teff_guess = 4200.0
+    T, A, tau_grid = model.meshes()
+    logg_done = None
     for _ in range(iterations + 1):
         logg = float(np.clip(LOGG_SUN + np.log10(MASS) + 4 * np.log10(teff_guess / TEFF_SUN) - ell, -0.5, 3.0))
         logg = round(logg * 4) / 4                                            # reuse cached tables
+        if logg == logg_done:          # the same tables as the last iteration: the same posterior, so every later one
+            break
+        logg_done = logg
         tables = model.tables(logg, feh)
         logp, chi2, use = _posterior(model, tables, mags, errs, floors_by_t, var2, prior)
         if not np.isfinite(logp.max()):
             raise OffGrid(f"no model at log g {logg:+.2f}, [Fe/H] {feh:+.2f} (MARCS's grid)")
         p = np.exp(logp - logp.max())
         p /= p.sum()
-        T, A = np.meshgrid(model.teff, model.a0, indexing="ij")
         mu = 5 * np.log10(100.0 / parallax)
         mbol = mags["Ks"] - tables["A_Ks"] - mu + tables["BC_Ks0"][:, None]
         ell_grid = np.where(p > 0, -0.4 * (mbol - MBOL_SUN), 0.0)        # MARCS's holes carry no weight
-        tau_grid = np.log10(T)
         ell = float(np.sum(p * ell_grid))
         teff_guess = float(np.sum(p * T))
     tau = float(np.sum(p * tau_grid))
