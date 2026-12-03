@@ -286,19 +286,21 @@ def parameters_figure(P, nums, save):
     with np.errstate(invalid="ignore", divide="ignore"):
         log_l = np.log10(lum)
     ok = np.isfinite(teff) & np.isfinite(log_l)
-    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), gridspec_kw={"width_ratios": [1.6, 1]})
-    ps.hr_axes(ax[0], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
-    ps.hr_density(ax[0], teff[ok], log_l[ok], bins=(200, 200))
-    ps.hr_isochrones(ax[0], HR_ISOCHRONES)
-    ps.t1_outline(ax[0])
+    fig, ax = ps.hr_figure()                         # one HR diagram, square, full width (2026-12-03)
+    ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    ps.hr_density(ax, teff[ok], log_l[ok], bins=(200, 200))
+    ps.hr_isochrones(ax, HR_ISOCHRONES)
+    ps.t1_outline(ax)
+    save(fig, "dr27_hr_dr4.pdf")
+    fig, ax = plt.subplots(figsize=(ps.WIDTH, 3.0))   # dr27b: the metallicities, apart
     edges = np.arange(-2.5, 0.81, 0.05)
     for key, word, colour in (("mh_gspphot", "GSP-Phot", ps.COLOURS[0]), ("mh_gspspec", "GSP-Spec", ps.COLOURS[1])):
         v = cols.get(key)
         if v is not None:
-            ax[1].hist(v[np.isfinite(v)], edges, histtype="step", lw=1.6, color=colour, label=word)
-    ax[1].set(xlabel=r"[M/H] [dex]", ylabel="Stars per 0.05 dex", yscale="log")
-    ax[1].legend(loc="upper left")
-    save(fig, "dr27_hr_dr4.pdf")
+            ax.hist(v[np.isfinite(v)], edges, histtype="step", lw=1.6, color=colour, label=word)
+    ax.set(xlabel=r"[M/H] [dex]", ylabel="Stars per 0.05 dex", yscale="log")
+    ax.legend(loc="upper left")
+    save(fig, "dr27b_metallicity.pdf")
     inside = ok & ps.t1_inside(teff, log_l)
     spec, phot = cols.get("mh_gspspec", np.full(teff.size, np.nan)), cols.get("mh_gspphot", np.full(teff.size, np.nan))
     both = inside & np.isfinite(spec) & np.isfinite(phot)          # GSP-Phot against GSP-Spec in T1's band (2026-12-02)
@@ -763,37 +765,41 @@ def rgb_band_figure(P, nums, save):
         a.add_patch(plt.Rectangle((b0, l0), b1 - b0, l1 - l0, fill=False, ec="k", ls="--", lw=1.5, zorder=4))
         ps.t1_outline(a, colour=ps.COLOURS[1], ls="-", lw=2.2)
 
-    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), sharey=True)
-    ps.hr_axes(ax[0], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
-    ps.hr_density(ax[0], teff[ok], log_l[ok], bins=(200, 200), colorbar=False)
-    outlines(ax[0])
-    ax[0].set_title("Gaia DR4 (GSP-Phot, FLAME)")
-    ps.hr_axes(ax[1], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    fig, ax = ps.hr_figure()                         # dr29a: DR4's stars and the band, square, full width
+    ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    ps.hr_density(ax, teff[ok], log_l[ok], bins=(200, 200))
+    outlines(ax)
+    ax.plot([], [], color=ps.COLOURS[1], lw=2.2, label="T1's band")
+    ax.plot([], [], color="k", ls="--", lw=1.5, label="The box before")
+    ax.legend(loc="upper left", fontsize=9, frameon=True)
+    ax.set_title("Gaia DR4 (GSP-Phot, FLAME)")
+    save(fig, "dr29a_band_dr4.pdf")
+    fig, ax = ps.hr_figure()                         # dr29b: MIST's RGB share and the band
+    ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
     populated = stot > stot.max() * 1e-5
     with np.errstate(invalid="ignore", divide="ignore"):
         rgb_share = np.where(populated, 100 * smooth[2] / stot, np.nan)
-    mesh = ax[1].pcolormesh(10 ** t_edges, l_edges, rgb_share.T, cmap="viridis", vmin=0, vmax=100, shading="flat",
-                            rasterized=True, zorder=1)
-    ax[1].contour(tc, lc, np.nan_to_num(rgb_share).T, levels=[50], colors="w", linewidths=1.2, zorder=2)
-    outlines(ax[1])
-    ax[1].plot([], [], color="w", lw=1.2, label=r"RGB 50\,\%")
-    ax[1].plot([], [], color=ps.COLOURS[1], lw=2.2, label="T1's band")
-    ax[1].plot([], [], color="k", ls="--", lw=1.5, label="The box before")
-    ax[1].legend(loc="upper left", fontsize=8, frameon=True, facecolor="0.85")
-    fig.colorbar(mesh, ax=ax[1], label="RGB share of the stars [\\%]", pad=0.02)
-    ax[1].set_title("MIST: share of RGB stars")
-    ax[1].set_ylabel("")
-    save(fig, "dr29_rgb_band.pdf")
+    mesh = ax.pcolormesh(10 ** t_edges, l_edges, rgb_share.T, cmap=ps.SEQUENTIAL, vmin=0, vmax=100, shading="flat",
+                         rasterized=True, zorder=1)
+    ax.contour(tc, lc, np.nan_to_num(rgb_share).T, levels=[50], colors="w", linewidths=1.2, zorder=2)
+    outlines(ax)
+    ax.plot([], [], color="w", lw=1.2, label=r"RGB 50\,\%")
+    ax.plot([], [], color=ps.COLOURS[1], lw=2.2, label="T1's band")
+    ax.plot([], [], color="k", ls="--", lw=1.5, label="The box before")
+    ax.legend(loc="upper left", fontsize=9, frameon=True, facecolor="0.85")
+    fig.colorbar(mesh, ax=ax, label="RGB share of the stars [\\%]", pad=0.02)
+    ax.set_title("MIST: share of RGB stars")
+    save(fig, "dr29b_band_mist.pdf")
 
     # dr30: each phase's share, so that where the phases mix is seen (2026-12-03), around the band
-    fig = plt.figure(figsize=(ps.WIDTH, 5.8))
-    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 0.05])
+    fig = plt.figure(figsize=(ps.WIDTH, 6.9))      # four square panels at full width (2026-12-03)
+    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 0.05], wspace=0.08, hspace=0.14)
     axs = np.array([[fig.add_subplot(gs[i, j]) for j in range(2)] for i in range(2)])
     for a, (p, name) in zip(axs.flat, PHASES.items(), strict=True):
         ps.hr_axes(a, teff_range=(3000, 5600), log_l_range=(1.5, 4.0))
         with np.errstate(invalid="ignore", divide="ignore"):
             sh = np.where(populated, 100 * smooth[p] / stot, np.nan)
-        mesh = a.pcolormesh(10 ** t_edges, l_edges, sh.T, cmap="magma_r", vmin=0, vmax=100, shading="flat",
+        mesh = a.pcolormesh(10 ** t_edges, l_edges, sh.T, cmap=ps.SEQUENTIAL_LIGHT, vmin=0, vmax=100, shading="flat",
                             rasterized=True, zorder=1)
         a.contour(tc, lc, np.nan_to_num(sh).T, levels=[20], colors=ps.COLOURS[0], linewidths=1.0, zorder=2)
         ps.t1_outline(a, colour=ps.COLOURS[1], ls="-", lw=2.0)
@@ -827,7 +833,6 @@ def hr_compare_figure(P, nums, save):
     """dr28: the same stars on two HR diagrams, Gaia's (FLAME's luminosity against GSP-Phot's T_eff, as dr27) and our
     thermometer's (ℓ, T_eff; the stars it fitted), on the same axes with the isochrones and T1's box; the numbers: the
     stars in the box by each scale, and our T_eff less GSP-Phot's (median and robust spread)."""
-    import matplotlib.pyplot as plt
     import plot_style as ps
     if not (P.get("parameters") and P["parameters"].exists() and P["thermometer"].exists()):
         return
@@ -845,17 +850,16 @@ def hr_compare_figure(P, nums, save):
     t_gaia = np.where(hit, gp["teff_gspphot"].astype(float)[order][pos], np.nan)
     with np.errstate(invalid="ignore", divide="ignore"):
         l_gaia = np.where(hit, np.log10(gp["lum_flame"].astype(float)[order][pos]), np.nan)
-    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.9), sharey=True)
-    for a, (t, ll, title) in zip(ax, ((t_gaia, l_gaia, "Gaia DR4 (GSP-Phot, FLAME)"),
-                                      (t_ours, l_ours, "Our thermometer")), strict=True):
+    for t, ll, title, name in ((t_gaia, l_gaia, "Gaia DR4 (GSP-Phot, FLAME)", "dr28a_hr_gaia.pdf"),
+                               (t_ours, l_ours, "Our thermometer", "dr28b_hr_ours.pdf")):
         ok = np.isfinite(t) & np.isfinite(ll)
-        ps.hr_axes(a, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
-        ps.hr_density(a, t[ok], ll[ok], bins=(200, 200), colorbar=a is ax[1])
-        ps.hr_isochrones(a, HR_ISOCHRONES, labels=a is ax[0])
-        ps.t1_outline(a)
-        a.set_title(title)
-    ax[1].set_ylabel("")
-    save(fig, "dr28_hr_compare.pdf")
+        fig, ax = ps.hr_figure()                     # each its own square, full width (2026-12-03)
+        ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+        ps.hr_density(ax, t[ok], ll[ok], bins=(200, 200))
+        ps.hr_isochrones(ax, HR_ISOCHRONES)
+        ps.t1_outline(ax)
+        ax.set_title(title)
+        save(fig, name)
 
     def inside(t, ll):
         return np.isfinite(t) & np.isfinite(ll) & ps.t1_inside(t, ll)
@@ -880,9 +884,9 @@ def thermometer_figure(P, nums, save):
     with np.load(P["thermometer"]) as z:
         t = {k: np.asarray(z[k]) for k in z.files if k != "cov"}
     status = t["status"].astype(int)
-    fig = plt.figure(figsize=(W, 6.6))
-    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1.35], hspace=0.42, wspace=0.62)
-    ax = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, :])]
+    fig, ax2 = plt.subplots(1, 2, figsize=(W, 3.1), gridspec_kw={"wspace": 0.62})
+    hr_fig, hr_ax = ps.hr_figure()                  # dr14b: the HR diagram, square, full width (2026-12-03)
+    ax = [ax2[0], ax2[1], hr_ax]
     counts = [int(np.sum(status == i)) for i in range(len(THERMO_STATUS))]
     ax[0].barh(range(len(counts)), [max(n, 0.8) for n in counts], color=C[0])   # a log axis: the zeros as stubs
     for i, n in enumerate(counts):
@@ -906,17 +910,16 @@ def thermometer_figure(P, nums, save):
     ell = t["ell"].astype(float)
     ok = fitted & np.isfinite(teff) & np.isfinite(ell)
     cool = teff < COOL_TEFF
+    ps.hr_axes(ax[2], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))   # every HR diagram: log spacing, kelvin ticks
     if ok.sum() > 2000:
-        ps.hr_axes(ax[2], teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
         ps.hr_density(ax[2], teff[ok], ell[ok], bins=(200, 160))
     else:
         ax[2].scatter(teff[ok & ~cool], ell[ok & ~cool], s=8, color=C[0], label="Kept")
         ax[2].scatter(teff[ok & cool], ell[ok & cool], s=8, color=C[3], label=rf"$T_{{\rm eff}}<{COOL_TEFF:.0f}$ K")
         ax[2].legend(loc="upper left", fontsize=9)
-        ax[2].set(xlabel=r"$T_{\rm eff}$ [K]", ylabel=r"$\log_{10}(L/L_\odot)$")
-        ax[2].invert_xaxis()
     ps.t1_outline(ax[2])
     save(fig, "dr14_thermometer.pdf")
+    save(hr_fig, "dr14b_thermometer_hr.pdf")
     inside = ok & ps.t1_inside(teff, ell)
     nums.update(drbThermoStars=str(status.size), drbThermoFitted=str(int(fitted.sum())),
                 drbThermoInside=str(int(inside.sum())), drbThermoCool=str(int(np.sum(ok & cool))))

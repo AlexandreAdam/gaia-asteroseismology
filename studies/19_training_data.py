@@ -20,6 +20,7 @@ import time
 import jax
 import matplotlib.pyplot as plt
 import numpy as np
+import plot_style as ps
 import study_support as support
 
 from gaia_asteroseismology.amortized.encoder import (
@@ -143,23 +144,17 @@ def figure_stars(stars):
     ax.set_ylabel("stars")
     ax.set_title(r"(d) the training prior: $\Delta\nu$ factor $c$", fontsize=11)
 
-    ax = axes[4]
-    sc = ax.scatter(context[:, 4], context[:, 3], c=context[:, 1], s=3, cmap="magma_r", rasterized=True)
-    ax.set_yscale("log")
-    ax.invert_xaxis()
-    ax.set_xlabel(r"$T_{\rm eff}$ [K]")
-    ax.set_ylabel(r"$L$ [$L_\odot$]")
-    fig.colorbar(sc, ax=ax, label="$G$")
+    ax = axes[4]                                         # context: G, BP-RP, L [L_sun], T_eff [K], ra, dec, rows
+    sc = ax.scatter(context[:, 3], np.log10(context[:, 2]), c=context[:, 0], s=3, cmap="magma_r", rasterized=True)
+    ps.hr_axes(ax, teff_range=(3000, 4600), log_l_range=(2.2, 4.6))   # square, log spacing, kelvin ticks
+    fig.colorbar(sc, ax=ax, label="$G$ [mag]")
     ax.set_title("(e) the context: the stars' HR diagram", fontsize=11)
 
     ax = axes[5]
-    ax.hist([s.n_rows for s in train], bins=40, histtype="step", color=support.COLORS[5], lw=1.3, label="rows")
+    ax.hist(context[:, 6], bins=40, histtype="step", color=support.COLORS[5], lw=1.3)
     ax.set_xlabel("rows per star")
     ax.set_ylabel("stars")
-    ax2 = ax.twiny()
-    ax2.hist(context[:, 0], bins=40, histtype="step", color=support.COLORS[4], lw=1.0)
-    ax2.set_xlabel(r"start time $t_0$ [d since 2010.0] (purple)", fontsize=10)
-    ax.set_title("(f) rows per star (black), start time (purple)", fontsize=11, pad=28)
+    ax.set_title("(f) rows per star", fontsize=11)
     fig.tight_layout()
     fig.savefig(support.FIGURES / "t02_training_stars.pdf")
     plt.close(fig)

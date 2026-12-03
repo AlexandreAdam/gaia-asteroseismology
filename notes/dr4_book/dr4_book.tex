@@ -89,17 +89,32 @@ DR4's 66 months.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr27_hr_dr4}
-\caption{dr27, the list on an HR diagram from DR4's own parameters: FLAME's luminosity against GSP-Phot's effective temperature (\drbHrStars{} stars with both), stars per pixel on a logarithmic scale; grey dashed, MIST isochrones (1\,Gyr solar, 3\,Gyr at $-0.25$, 10\,Gyr at $-0.75$); dashed box, T1's domain (\drbHrInside{} stars inside). Right, [M/H] from GSP-Phot (median \drbFehPhotMedian) and GSP-Spec (median \drbFehSpecMedian). These are DR4's parameters, not the thermometer's, which the pilot's cut and the stage use. Expect: the red clump below the box, the giant branch rising through it along the isochrones.}
+\caption{dr27, the list on an HR diagram from DR4's own parameters: FLAME's luminosity against GSP-Phot's effective temperature (\drbHrStars{} stars with both), stars per pixel on a logarithmic scale; grey dashed, MIST isochrones (1\,Gyr solar, 3\,Gyr at $-0.25$, 10\,Gyr at $-0.75$); dashed box, T1's domain (\drbHrInside{} stars inside). These are DR4's parameters, not the thermometer's, which the pilot's cut and the stage use. Expect: the red clump below the box, the giant branch rising through it along the isochrones.}
 \end{figure}
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{dr28_hr_compare}
-\caption{dr28, the same stars on two HR diagrams: left Gaia DR4's (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$, as dr27), right our thermometer's (\drbHrOursStars{} stars it fitted: DR3-system G, BP, RP with 2MASS, the parallax and MARCS's bolometric corrections); same axes, isochrones and T1's band (dashed; dr29). In the box: \drbHrGaiaInside{} by Gaia's scale, \drbHrOursInside{} by ours, \drbHrBothInside{} by both. Our $T_{\rm eff}$ less GSP-Phot's: median \drbTeffOffset\,K, spread \drbTeffSpread\,K. The pilot's cut and the stage use ours. Expect: no stripes below 4000\,K in ours (GSP-Phot's grid nodes), the giant branch on the isochrones in both.}
+\drbFigure{1}{dr27b_metallicity}
+\caption{dr27b, the same stars' [M/H] from GSP-Phot (median \drbFehPhotMedian) and GSP-Spec (median \drbFehSpecMedian), per 0.05\,dex.}
 \end{figure}
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{dr29_rgb_band}
-\caption{dr29, T1's band, a selection that favours the red giant branch (adopted 2026-12-02). Left: DR4's stars as dr27, the box before it dashed and the band in green: $2.0\le\log L/L_\odot\le3.4$ (the top raised from 3.2 on 2026-12-03), $T_{\rm eff}\ge3300$\,K and below the branch's ridge plus 300\,K, $\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0)$ (4789\,K at the bottom, 3681\,K at the top). Right: MIST's isochrones as a population (constant star formation to 12.6\,Gyr, $[{\rm Fe/H}]\sim\mathcal N(-0.2,0.3)$, Kroupa's IMF), the share of RGB stars in each pixel (smoothed over two pixels), its 50\,\% contour in white; dr30 shows each phase. By MIST, the box before held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners, \drbBoxEagb\,\% early AGB, \drbBoxTpagb\,\% thermally pulsing AGB (\drbBoxStars{} DR4 stars); the band \drbBandRgb, \drbBandHe, \drbBandEagb{} and \drbBandTpagb\,\% (\drbBandStars{} stars), keeping \drbBandRgbKept\,\% of MIST's RGB between its luminosity edges. The hot edge removes the core-helium burners, the top edge (the branch's tip) the AGB above it, the bottom edge the red clump; the early AGB, ~100--150\,K hotter than the branch at the same luminosity, is inside the branch's metallicity spread and stays: a mixture term in the law, not a cut. The edges are to be applied to our thermometer's $T_{\rm eff}$ and luminosity, not GSP-Phot's.}
+\drbFigure{1}{dr28a_hr_gaia}
+\caption{dr28a, Gaia DR4's HR diagram of the list (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$); dr28 below sets ours beside it.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr28b_hr_ours}
+\caption{dr28b, the same stars on two HR diagrams: dr28a (above) Gaia DR4's (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$, as dr27), here our thermometer's (\drbHrOursStars{} stars it fitted: DR3-system G, BP, RP with 2MASS, the parallax and MARCS's bolometric corrections); same axes, isochrones and T1's band (dashed; dr29). In the box: \drbHrGaiaInside{} by Gaia's scale, \drbHrOursInside{} by ours, \drbHrBothInside{} by both. Our $T_{\rm eff}$ less GSP-Phot's: median \drbTeffOffset\,K, spread \drbTeffSpread\,K. The pilot's cut and the stage use ours. Expect: no stripes below 4000\,K in ours (GSP-Phot's grid nodes), the giant branch on the isochrones in both.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr29a_band_dr4}
+\caption{dr29a, T1's band (green) and the box before it (dashed) on DR4's stars, as dr27; the band's definition is in dr29's caption below.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr29b_band_mist}
+\caption{dr29b, T1's band, a selection that favours the red giant branch (adopted 2026-12-02). dr29a (above): DR4's stars as dr27, the box before it dashed and the band in green: $2.0\le\log L/L_\odot\le3.4$ (the top raised from 3.2 on 2026-12-03), $T_{\rm eff}\ge3300$\,K and below the branch's ridge plus 300\,K, $\log_{10}T_{\rm eff}\le3.6802-0.0816\,(\log L/L_\odot-2.0)$ (4789\,K at the bottom, 3681\,K at the top). Here: MIST's isochrones as a population (constant star formation to 12.6\,Gyr, $[{\rm Fe/H}]\sim\mathcal N(-0.2,0.3)$, Kroupa's IMF), the share of RGB stars in each pixel (smoothed over two pixels), its 50\,\% contour in white; dr30 shows each phase. By MIST, the box before held \drbBoxRgb\,\% RGB, \drbBoxHe\,\% core-helium burners, \drbBoxEagb\,\% early AGB, \drbBoxTpagb\,\% thermally pulsing AGB (\drbBoxStars{} DR4 stars); the band \drbBandRgb, \drbBandHe, \drbBandEagb{} and \drbBandTpagb\,\% (\drbBandStars{} stars), keeping \drbBandRgbKept\,\% of MIST's RGB between its luminosity edges. The hot edge removes the core-helium burners, the top edge (the branch's tip) the AGB above it, the bottom edge the red clump; the early AGB, ~100--150\,K hotter than the branch at the same luminosity, is inside the branch's metallicity spread and stays: a mixture term in the law, not a cut. The edges are to be applied to our thermometer's $T_{\rm eff}$ and luminosity, not GSP-Phot's.}
 \end{figure}
 \begin{figure}[htbp]
 \centering
@@ -430,9 +445,11 @@ star).}
 Every star of the pre-cut list needs a luminosity $L$ and an effective temperature $T_{\rm eff}$: T1's band is drawn in
 $(T_{\rm eff}, L)$ (dr29), the per-star stage's network reads them as its context, and the population fit takes them,
 with the metallicity, as each star's measurements. The thermometer gives all three, with their covariance, from the
-star's photometry and parallax (the model and the code, Chapter B12; the lab notebook, A34, A42, A47, A48). On DR4 it is
-the run \code{dr4-thermometer-v2} (study 83, 2026-12-03), the campaign's thermometer run again without GSP-Phot's
-metallicities; the book reads its slim copy, without the covariances.
+star's photometry and parallax (the model and the code, Chapter B12; the lab notebook, A34, A42, A47, A48). This chapter
+describes the fit as thermometer v3 makes it (study 83, 2026-12-03): the floors ramped and each band's normalisation
+in the likelihood (steps 3 and 4). The book's figures still read v2 (\code{dr4-thermometer-v2}, the campaign's
+thermometer without GSP-Phot's metallicities), whose floors stepped at 3800\,K without that term
+(\S\ref{sec:drb_floor_step}), until v3's slim copy is fetched.
 
 \section{Why temperature and extinction are fitted together}
 A star's colour measures its temperature: cooler stars are redder. But dust between us and the star reddens it too,
@@ -476,32 +493,35 @@ metallicity) and tapered to zero over the 300\,K below. The coolest giants there
 infrared MARCS agrees with the infrared-flux method to 0.03\,mag and $\delta=0$.
 
 \paragraph{3. How well each band must agree.} Each band's variance adds the photometric error, a floor for what the
-calibrations get wrong (since 2026-12-03 ramped between the two rows of the table below over 3\,600--4\,000\,K, not
-stepped at 3\,800\,K: \S\ref{sec:drb_floor_step}), and, for the 2MASS bands, the star's variability:
-$\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_x r)^2$.
+calibrations get wrong, and, for the 2MASS bands, the star's variability:
+$\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_x r)^2$. The floors take the warm values above 4000\,K and the cool ones
+below 3600\,K, linear in $T_{\rm eff}$ between: a floor that jumps would make every posterior jump with it
+(\S\ref{sec:drb_floor_step}).
 \begin{center}
 \small
 \begin{tabular}{lcccccc}
 \toprule
  & $G$ & $BP$ & $RP$ & $J$ & $H$ & $K_s$ \\
 \midrule
-floor $f_x$ [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
-floor below 3800\,K & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
+floor $f_x$ above 4000\,K [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
+floor below 3600\,K [mag] & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
 variability ratio $v_x$ & 0 & 0 & 0 & 0.5 & 0.45 & 0.4 \\
 \bottomrule
 \end{tabular}
 \end{center}
-Below 3800\,K, molecular (TiO) bands dominate the blue and green and the models are least reliable there, hence the
-larger floors for $G$ and $BP$.
+In the coolest giants molecular (TiO) bands dominate the blue and green and the models are least reliable, hence the
+larger floors for $G$ and $BP$ there.
 
 \paragraph{4. The likelihood on a grid.} $T_{\rm eff}$ from 3000 to 5600\,K by 10\,K and $A_0$ from 0 to 6\,mag by 0.01.
 The common offset $c$ is integrated out, so only the colours constrain $T_{\rm eff}$ and $A_0$; with weights
 $w_x=1/\sigma_x^2$ and residuals $\rho_x=m_x+BC_x-\delta_x$,
 \[
--2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x,\qquad \hat c=\sum_x w_x\rho_x\Big/\sum_x w_x,
+-2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x+2\sum_x\log\sigma_x,\qquad
+\hat c=\sum_x w_x\rho_x\Big/\sum_x w_x,
 \]
-multiplied by the dust map's prior on $A_0$ (a Gaussian truncated at zero) and a flat prior on $T_{\rm eff}$. (A
-term, $2\sum_x\log\sigma_x$, is missing from this: \S\ref{sec:drb_floor_step}.) The
+multiplied by the dust map's prior on $A_0$ (a Gaussian truncated at zero) and a flat prior on $T_{\rm eff}$. The last
+term, each band's normalisation, matters because the floors depend on $T_{\rm eff}$: without it a larger floor only
+lowers $\chi^2$, and the cool side wins for free (\S\ref{sec:drb_floor_step}). The
 surface gravity enters the bolometric corrections only weakly; it is set from the star's own luminosity and a mass of
 1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\log(L/L_\odot)$, and the fit iterated twice.
 
@@ -559,7 +579,7 @@ for its relations.
 \end{itemize}
 
 \section{A step at 3\,800\,K: a term missing from the likelihood (study 117, 2026-12-03)}\label{sec:drb_floor_step}
-\paragraph{What we see.} On the HR diagram of our temperatures (dr28, and dr14's lower panel) a sharp vertical edge
+\paragraph{What we see.} On the HR diagram of our temperatures (dr28's lower diagram, and dr14's) a sharp vertical edge
 runs through the whole luminosity range at 3\,800\,K. It is not in Gaia's temperatures, nor in the models: counted in
 5\,K bins (Figure~\ref{fig:drb_floor_step}a), thermometer v2 has \tflBelow{} fitted stars per bin just below 3\,800\,K
 (3\,740--3\,790\,K) and \tflAbove{} just above (3\,800--3\,850\,K), \tflRatio{} times fewer, with no such step anywhere
@@ -641,7 +661,6 @@ and that simulated giants across 3\,800\,K come back with no star pulled across.
 (\texttt{dr4-thermometer-v3}) and the pilots select again on v3.
 
 \section{Reading the figures}
-\paragraph{dr14, the thermometer's health.}\section{Reading the figures}
 \paragraph{dr14, the thermometer's health.} Three panels. \emph{The statuses}: how many stars reached each status of
 the table above; a healthy run has nearly all fitted, few without $K_s$ or parallax, and almost none failed or off the
 grid. \emph{The $\chi^2$ quantiles}: for each fitted star, the probability that a $\chi^2$ with
@@ -656,7 +675,12 @@ its numbers read ``--''.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr14_thermometer}
-\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-3$ degrees of freedom (the offset, $T_{\rm eff}$ and $A_0$ fitted) (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's band, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart. Read with the status table and the paragraph above: a pile of quantiles near 1 means colours the model cannot match.}
+\caption{dr14, the thermometer's statuses and $\chi^2$ quantiles; its HR diagram follows (dr14b).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr14b_thermometer_hr}
+\caption{dr14b, the thermometer (with dr14 above): its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-3$ degrees of freedom (the offset, $T_{\rm eff}$ and $A_0$ fitted) (dashed: uniform); here, the stars' $(T_{\rm eff}, L)$ with T1's band. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart. Read with the status table and the paragraph above: a pile of quantiles near 1 means colours the model cannot match.}
 \end{figure}
 
 \paragraph{dr15, which metallicity to trust.} DR4 gives two metallicities, GSP-Spec (from the RVS spectra) and GSP-Phot

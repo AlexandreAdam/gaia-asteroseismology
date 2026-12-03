@@ -13,6 +13,7 @@
   ``SEQUENTIAL`` (the default inside ``style()``), ``SEQUENTIAL_LIGHT`` (white to dark, densities), ``DIVERGING``
   (blue-white-red), ``GREYS``, ``BLUES``; ``colormap(name)`` turns a matplotlib name into its colorcet counterpart, which
   ``sky_map`` and ``hr_density`` apply to what they are given;
+* ``hr_axes``, ``hr_figure``: an HR diagram, square, temperature on a log scale ticked in kelvin, at full width;
 * ``sky_map``: a HEALPix map on a Mollweide projection in Galactic coordinates, longitude growing to the left (the
   astronomers' convention), the graticule labelled in degrees, a horizontal colorbar beneath with its label and units;
 * ``pixel_means``: per-star values averaged in HEALPix pixels from the stars' Gaia source_id alone (a source_id holds its
@@ -226,7 +227,8 @@ MIST_PHASES = {"rgb": 2.0, "cheb": 3.0, "eagb": 4.0, "tpagb": 5.0}   # MIST's ph
 
 
 def hr_axes(ax, teff_range=(2900, 6500), log_l_range=(0.5, 4.5)):
-    """An HR diagram's axes: temperature growing to the left on a log scale, ticks in kelvin; log luminosity up."""
+    """An HR diagram's axes, square: temperature growing to the left on a log scale, ticks in kelvin; log luminosity
+    up. ``hr_figure`` gives one at a page's full width."""
     from matplotlib.ticker import FixedLocator, NullLocator
     ax.set_xscale("log")
     ax.set_xlim(teff_range[1], teff_range[0])
@@ -236,7 +238,14 @@ def hr_axes(ax, teff_range=(2900, 6500), log_l_range=(0.5, 4.5)):
     ax.xaxis.set_minor_locator(NullLocator())
     ax.set_xlabel(r"Effective temperature $T_{\rm eff}$ [K]")
     ax.set_ylabel(r"Luminosity $\log_{10}(L/L_\odot)$")
+    ax.set_box_aspect(1)                     # square (Alexandre, 2026-12-03): a rectangular HR diagram misleads the eye
     return ax
+
+
+def hr_figure(colorbar: bool = True):
+    """One HR diagram at a page's full width, square (``hr_axes``), room for a colorbar on its right."""
+    import matplotlib.pyplot as plt
+    return plt.subplots(figsize=(WIDTH, WIDTH * (0.86 if colorbar else 0.98)))
 
 
 def hr_density(ax, teff, log_l, weights=None, bins=(160, 160), cmap=SEQUENTIAL_LIGHT, label="Stars per pixel",

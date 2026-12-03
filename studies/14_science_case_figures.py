@@ -71,12 +71,21 @@ def giant_branches(ax):
             ha="right")
     ax.set_xlim(3.85, 3.28)
     ax.set_ylim(0.5, 4.3)
-    ax.set_xlabel(r"$\log_{10} T_{\rm eff}$ [K]")
+    kelvin_ticks(ax)
+    ax.set_box_aspect(1)                       # square, as every HR diagram (plot_style.hr_axes)
     ax.set_ylabel(r"$\log_{10} L/L_\odot$")
-    sec = ax.secondary_xaxis("top", functions=(lambda x: 10**x, np.log10))
-    sec.set_xlabel(r"$T_{\rm eff}$ [K]")
     ax.legend(fontsize=9, loc="lower left")
     ax.set_title("the giant branches (schematic)")
+
+
+def kelvin_ticks(ax, ticks=(2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 7000)):
+    """An HR diagram's x axis in log10 T_eff coordinates, ticked and labelled in kelvin (log spacing, kelvin labels)."""
+    from matplotlib.ticker import FixedLocator, NullLocator
+    lo, hi = sorted(ax.get_xlim())
+    ax.xaxis.set_major_locator(FixedLocator([np.log10(t) for t in ticks if lo <= np.log10(t) <= hi]))
+    ax.xaxis.set_major_formatter(lambda v, _: f"{10**v:.0f}")
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xlabel(r"Effective temperature $T_{\rm eff}$ [K]")
 
 
 def numax_on_hrd(ax):
@@ -100,7 +109,8 @@ def numax_on_hrd(ax):
     ax.text(3.74, LOG_L_TIP + 0.04, "tip of the RGB", fontsize=9)
     ax.set_xlim(3.75, 3.45)
     ax.set_ylim(0.5, 4.5)
-    ax.set_xlabel(r"$\log_{10} T_{\rm eff}$ [K]")
+    kelvin_ticks(ax)
+    ax.set_box_aspect(1)
     ax.set_ylabel(r"$\log_{10} L/L_\odot$")
     ax.set_title(r"our simulated sample and lines of constant $\nu_{\max}$")
 
@@ -134,8 +144,8 @@ def pl_sequences(ax):
 
 def main():
     apply_style()
-    for name, fn, size in (("h01_giant_branches", giant_branches, (8, 6.2)),
-                           ("h02_numax_on_hrd", numax_on_hrd, (8, 6.2)),
+    for name, fn, size in (("h01_giant_branches", giant_branches, (8, 8)),
+                           ("h02_numax_on_hrd", numax_on_hrd, (8, 6.9)),
                            ("h03_pl_sequences", pl_sequences, (8, 6.0))):
         fig, ax = plt.subplots(figsize=size)
         fn(ax)

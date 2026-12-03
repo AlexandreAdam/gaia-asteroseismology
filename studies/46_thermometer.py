@@ -213,6 +213,16 @@ def population(cal):
             "atten_flat": var_pop / (var_pop + s_t_flat**2), "s_t_flat": s_t_flat, "tau_sd": np.sqrt(var_pop)}
 
 
+def kelvin_ticks(ax, ticks=(2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 7000)):
+    """An HR diagram's x axis in log10 T_eff coordinates, ticked and labelled in kelvin (log spacing, kelvin labels)."""
+    from matplotlib.ticker import FixedLocator, NullLocator
+    lo, hi = sorted(ax.get_xlim())
+    ax.xaxis.set_major_locator(FixedLocator([np.log10(t) for t in ticks if lo <= np.log10(t) <= hi]))
+    ax.xaxis.set_major_formatter(lambda v, _: f"{10**v:.0f}")
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xlabel(r"Effective temperature $T_{\rm eff}$ [K]")
+
+
 def fig_population(cal, pop, path):
     import matplotlib.pyplot as plt
     from matplotlib.patches import Ellipse
@@ -227,8 +237,8 @@ def fig_population(cal, pop, path):
             ax.add_patch(Ellipse((f.tau, f.ell), 2 * np.sqrt(w[1]), 2 * np.sqrt(w[0]), angle=-ang, fill=False,
                                  lw=1.5, color="k"))
             ax.plot(np.log10(r["T"]), r["ell"], ".", color="#D62728", ms=6)
-        ax.set(xlabel=r"$\tau=\log_{10}T_{\rm eff}$", ylabel=r"$\ell=\log_{10}L/L_\odot$", xlim=(3.75, 3.5),
-               title=r"1$\sigma$ ellipses (map prior)")
+        ax.set(ylabel=r"$\ell=\log_{10}L/L_\odot$", xlim=(3.75, 3.5), title=r"1$\sigma$ ellipses (map prior)")
+        kelvin_ticks(ax)
         ax = axes[1]
         ax.hist(pop["without"], bins=30, histtype="step", lw=2.5, color="#D62728", label="correlation ignored")
         ax.hist(pop["with"], bins=30, histtype="step", lw=2.5, color="k", label="with the covariance")
