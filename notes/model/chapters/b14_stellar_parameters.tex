@@ -78,10 +78,15 @@ the photometric fit to first order). An error in the extinction moves $\ell$ and
 covariance carries into the population fit.
 
 \section{The metallicity}\label{sec:b14_feh}
-\paragraph{Which value.} The ladder, per star: DR4's GSP-Spec [M/H] with its first 13 flags zero; else GSP-Phot's; each
-with half its 16th--84th percentile range as the error, inflated by the source's pull against APOGEE (else GALAH) from
-the validation (at least 1). A star with neither has no measurement: its fit is made at the population's mean and width,
-$-0.2\pm0.3$\,dex, so that $(\ell,\tau)$ carry that spread, and $\phi^{\rm obs}$ is recorded as missing.
+\paragraph{Which value.} DR4's GSP-Spec [M/H], when its first 13 quality flags are all zero
+(\code{tasks.metallicity.clean\_gspspec}). The flags are a 59-character string, read as text; where a reader has made a
+number of it, the test is that number below $10^{46}$, the same whatever digits were lost. The error is half the
+16th--84th percentile range, multiplied by the clean values' pull against APOGEE (else GALAH) from the validation
+(Sec.~\ref{sec:b14_validation}; at least 1; \drbMetalCleanApogeePull{} against APOGEE on DR4). A star without a clean
+value has no measurement: its fit is made at the population's mean and width, $-0.2\pm0.3$\,dex, so that
+$(\ell,\tau)$ carry that spread, and $\phi^{\rm obs}$ is recorded as missing. GSP-Phot's [M/H] is not used: on DR4's
+giants it reads \drbMetalPhotApogeeOffset\,dex against APOGEE with a pull of \drbMetalPhotApogeePull, and piles up at
+its grid's edge.
 
 \paragraph{Its effect on $(\ell,\tau)$.} [Fe/H] moves the colour relations and MARCS's corrections: little at fixed
 $A_0$, but through the $(T_{\rm eff},A_0)$ degeneracy a few tens of K per dex under a dust map's prior, over a hundred
@@ -130,8 +135,8 @@ $\sigma_{\rm floor}=0.03$\,mag for what no map states (its zero point, the law).
 on the release day. For the stars in both, matched by source, the differences $\Delta=m_c-m_r$ are summarised in bins of
 the reference's $T_{\rm eff}$: the offset, the median of $\Delta$; the scatter, $1.4826$ times the median absolute
 deviation; the outliers, the share beyond five scatters; and the pull, the robust spread of $(\Delta-{\rm offset})/
-\sqrt{\sigma_c^2+\sigma_r^2}$, which is 1 when the stated errors are honest. The pull sets the error inflation of the
-ladder above. The references are APOGEE DR17's [M/H] (ASPCAP, duplicates and bad stars removed, S/N $\ge70$) and GALAH
+\sqrt{\sigma_c^2+\sigma_r^2}$, which is 1 when the stated errors are honest. The pull sets the error inflation of
+Sec.~\ref{sec:b14_feh}. The references are APOGEE DR17's [M/H] (ASPCAP, duplicates and bad stars removed, S/N $\ge70$) and GALAH
 DR4's [Fe/H] (its flags zero, S/N $\ge30$ per pixel in CCD 3).
 
 \section{The tasks}\label{sec:b14_tasks}
@@ -144,7 +149,7 @@ on one core (three fits: at $\phi_0$ and $\phi_0\pm0.1$). Its inputs:
 \item the prior on $A_0$ from \code{dust-prior-summary}, by DR4 identifier, flat where there is none;
 \item the parallax, DR4's less a zero point that must be stated;
 \item the variability, $r=1.0857\sqrt n\,\sigma_F/F$ from DR4's mean flux, its error and the number of CCD observations;
-\item [Fe/H] by the ladder of Sec.~\ref{sec:b14_feh}.
+\item [Fe/H] as in Sec.~\ref{sec:b14_feh}: clean GSP-Spec, else the population's.
 \end{itemize}
 Each shard holds, per star, $\ell$, $\tau$, the $\phi$ used, the measured $\phi$ (missing where none) and its source, the
 $3\times3$ covariance, $T_{\rm eff}$, $A_0$ and their errors, $\chi^2$, the bands used and a status: fitted, no $K_s$,
