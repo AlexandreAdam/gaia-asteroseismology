@@ -378,17 +378,18 @@ FOLD_WORDS = ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
 def held_out_sky_figure(P, nums, save):
     """dr31: the held-out rule and the cross-validation on the sky (Alexandre, 2026-12-02/03; the runbook's D2): T1's
     band stars (FLAME's ℓ, GSP-Phot's T_eff, as dr29: the pool the pilot is drawn from), a random 40 000 of them. Black:
-    the held-out lune (``rehearsal.held_out_by_sky``, ecliptic longitude 96°–168°, pole to pole, the network's test lune
-    at its eastern end), scored once, after the model is frozen. Colours: the cross-validation's sectors
-    (``fold_by_sky``, ``FOLDS`` of 36° from the lune's eastern edge), each labelled with its number at its stars' median place. Each
-    fold k fits on the other sectors and scores sector k; the lune is in no fold. Numbers: the stars in the lune and in
+    the held-out sky (``rehearsal.held_out_by_sky``: the lune, ecliptic longitude 96°–168° pole to pole, the network's
+    test lune at its eastern end, and the bulge wedge, 262.3°–271.3°), scored once, after the model is frozen. Colours:
+    the cross-validation's sectors (``fold_by_sky``, ``FOLDS`` of 36° from the lune's eastern edge), named in a legend
+    under the map (no labels on it: Alexandre, 2026-12-03). Each fold k fits on the other sectors and scores sector k;
+    the held-out sky is in no fold. Numbers: the stars in the lune and in
     each sector (``drbFold<k>Stars``, ``drbFold<k>Lon``). Positions from each source_id's level-12 pixel."""
     import astropy.units as u
     import healpy as hp
-    import matplotlib.patheffects as pe
     import matplotlib.pyplot as plt
     import plot_style as ps
     from astropy.coordinates import SkyCoord
+    from matplotlib.lines import Line2D
 
     from gaia_asteroseismology.tasks.rehearsal import (
         bulge_wedge,
@@ -419,24 +420,17 @@ def held_out_sky_figure(P, nums, save):
     ra, dec = hp.pix2ang(2**12, sid[pick] // ps.GAIA_ID_SHIFT, nest=True, lonlat=True)
     x, y = gal_xy(SkyCoord(ra=ra * u.deg, dec=dec * u.deg))
     colours = plt.get_cmap("tab10")([0, 2, 3, 4, 5, 6, 8, 9])      # no orange: kept from the lune
-    fig = plt.figure(figsize=(ps.WIDTH, 4.1))
+    fig = plt.figure(figsize=(ps.WIDTH, 4.4))
     ax = ps.sky_axes(fig, 111)
     t, f = test[pick], fold[pick]
     for k in range(FOLDS):
         m = (f == k) & ~t
         ax.scatter(x[m], y[m], s=1.0, color=colours[k], alpha=0.8, rasterized=True, lw=0)
-    ax.scatter(x[t], y[t], s=0.9, color="k", alpha=0.6, rasterized=True, lw=0)
-    halo = [pe.withStroke(linewidth=2.5, foreground="white")]
-    lune_p, bulge_p = held_out_by_sky(sid[pick], "lune"), held_out_by_sky(sid[pick], "bulge")
-    for k, m in [(k, (f == k) & ~t) for k in range(FOLDS)] + [(None, lune_p), (None, bulge_p)]:  # labels at the median
-        if not m.any():
-            continue
-        ax.text(np.median(x[m]), np.median(y[m]), "H" if k is None else str(k + 1), fontsize=15, weight="bold",
-                color="k", ha="center", va="center", path_effects=halo, zorder=6,
-                bbox={"boxstyle": "circle,pad=0.15", "fc": "white" if k is None else colours[k], "ec": "k", "lw": 0.8})
-    ax.plot([], [], "o", color="k", ms=6, label="H: held out, lune and bulge wedge")
-    ax.plot([], [], "o", color=colours[0], ms=6, label="1--8: cross-validation sectors")
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=2, frameon=False)
+    ax.scatter(x[t], y[t], s=0.9, color="k", alpha=0.7, rasterized=True, lw=0)
+    handles = [Line2D([], [], ls="", marker="o", ms=9, color="k", label="Held out (lune and bulge wedge)")]
+    handles += [Line2D([], [], ls="", marker="o", ms=9, color=colours[k], label=f"Sector {k + 1}") for k in range(FOLDS)]
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3, frameon=False, fontsize=11,
+              handletextpad=0.3, columnspacing=1.2)
     save(fig, "dr31_held_out_sky.pdf")
 
     def big(n):
