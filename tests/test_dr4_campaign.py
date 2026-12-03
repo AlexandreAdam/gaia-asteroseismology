@@ -236,11 +236,11 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     monkeypatch.setenv("DR4_CAMPAIGN_STEP", "bright")
     bright = s83.run()
     assert bright.name == s83.BRIGHT_NAME == "dr4-bright-grid-v0"
-    assert [s.name for s in bright.stages] == ["pilot", "stars", "merge"]
+    assert [s.name for s in bright.stages] == ["instrument", "pilot", "stars", "merge"]
     pilot, stars = bright.stage("pilot").config, bright.stage("stars")
     assert pilot["strata"] == "1,3,1e9" and pilot["cell_counts"] == ",".join(["150"] * 6)
     assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.PILOT_THERMOMETER == "dr4-thermometer-v1/thermo-summary/thermometer.npz" and pilot["hold_out_sky"] == "test"
-    assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-instrument-v1/instrument/instrument.npz"
+    assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-bright-grid-v0/instrument/instrument.npz"
     assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
     assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0
     assert stars.count == 90 and stars.resources["time"] == "04:00:00" and stars.resources["gres"] == "gpu:1"
@@ -259,22 +259,20 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert s83.run().name == s83.NAME                     # the campaign itself unchanged
 
 
-def test_the_instrument_is_fitted_again_with_the_star_excess_model(monkeypatch):
-    """DR4_CAMPAIGN_STEP=instrument (2026-12-03): one genx task on the campaign's quiet stars, the star-excess model on,
-    the G bins split at 10.8 and 11.6; the bright run reads it."""
-    from gaia_asteroseismology.tasks import validate_run
+def test_the_bright_run_fits_the_instrument_again_first(monkeypatch):
+    """The bright run's first stage (2026-12-03): the instrument on the campaign's quiet stars, the star-excess model on,
+    the G bins split at 10.8 and 11.6; the pilot waits for it and reads it, as the grid does."""
     s83 = study("83_dr4_campaign")
-    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "instrument")
-    run = s83.run()
-    assert run.name == s83.INSTRUMENT_NAME == "dr4-instrument-v1" and [s.name for s in run.stages] == ["instrument"]
-    st = run.stage("instrument")
+    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "bright")
+    bright = s83.run()
+    assert [s.name for s in bright.stages] == ["instrument", "pilot", "stars", "merge"]
+    st = bright.stage("instrument")
     assert st.config["star_excess"] is True and st.config["epochs"] == "dr4-campaign-v0/quiet/epochs.npz"
     assert [float(x) for x in st.config["g_edges"].split(",")][4:6] == [10.8, 11.6]
     assert st.resources["partition"] == "genx" and st.resources["cpus_per_task"] == 1
-    validate_run(run)
-    monkeypatch.setenv("DR4_CAMPAIGN_STEP", "bright")
-    bright = s83.run()
+    assert bright.stage("pilot").depends_on == ("instrument",)
     assert bright.stage("pilot").config["instrument"] == bright.stage("stars").config["instrument"] == s83.INSTRUMENT
+    assert s83.INSTRUMENT == "dr4-bright-grid-v0/instrument/instrument.npz"
 
 
 def test_the_thermometer_runs_again_without_gspphot_as_its_own_run(monkeypatch):

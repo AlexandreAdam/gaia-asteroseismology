@@ -171,9 +171,9 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
 | campaign | `dr4-campaign-v0` (study 83; bundles r1–r4) | **done where it matters**: clean-list, clean-quiet (findings 4), metallicity, quiet, instrument (r1). Its thermometer (r1–r4: the time-outs, then GSP-Phot dropped) and its NPE pilot, stars, rung1, merge1 cancelled before they started |
 | thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **done, not used** (02:40 UTC): 2 784 066 stars, 2 741 106 fitted, 42 960 no K_s, none failed or off the grid; 40–97 min a task (12 timed out at 2 h, rerun at 3 h as `-r1`). **But no star took GSP-Spec** (`feh_source` gspspec 0): finding 9 |
-| thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **planned, held** (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
-| instrument refit | `dr4-instrument-v1` (study 83, `DR4_CAMPAIGN_STEP=instrument`) | **planned** (2026-12-03): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; one genx task, 1 core, 32 GB, 4 h (r1 took 2.5 h; the star-excess model costs nothing more: 117 s against 116 s on 20 000 stars, which also cut the pixels above 2× from 133 to 10 and gave the G 10.8–11.6 bin ε ≈ 4.7 %, j₀ 0.74–0.82 ppt in every colour). Writes one 80 kB file. **The bright run reads it: submit the bright run once it is done** |
-| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **planned** (2026-12-03, the band to log L 3.4): the pilot selects by **v1's** (ℓ, T_eff) (`PILOT_THERMOMETER`; the grid's posteriors never read the thermometer, the selection moves by tens of K at the edges), so it can run before v2, as Alexandre asked: posteriors first. 90 A100 tasks, 360 A100-h worst, ~5–6 h. The held-out lune's stars are not selected (2026-12-03) |
+| thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **submitted** 04:41 UTC (metallicity 7598926 → thermometer 7598927 → summary 7598928 → slim 7598929); was planned, held (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
+| instrument refit | the first stage of `dr4-bright-grid-v0` (`instrument`, 2026-12-03) | **running** (7598922, from 04:41 UTC): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; one genx task, 1 core, 32 GB, 4 h (r1 took 2.5 h; the star-excess model costs nothing more: 117 s against 116 s on 20 000 stars, and cut the pixels above 2× from 133 to 10). In the bright run's bundle so that Slurm starts the pilot only after it: instrument → pilot → stars → merge, ~10 h in all |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **submitted** 04:41 UTC (instrument 7598922 → pilot 7598923 → stars 7598924 → merge 7598925; 2026-12-03, the band to log L 3.4): the pilot selects by **v1's** (ℓ, T_eff) (`PILOT_THERMOMETER`; the grid's posteriors never read the thermometer, the selection moves by tens of K at the edges), so it can run before v2, as Alexandre asked: posteriors first. 90 A100 tasks, 360 A100-h worst, ~5–6 h. The held-out lune's stars are not selected (2026-12-03) |
 | calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
 | older GPU runs | `reference-floor-v0` | 40 tasks **held**: release after `dr4-bright-grid-v0` (7589171–7589173) |
 
@@ -361,6 +361,48 @@ G 7.5–13.5), 3 072 sky pixels (level 4), 67 drift bins.
   the sky, their S/N under-estimated there: conservative, not biased.
 - **The drift d(t) in G is ≤ 0.1 ppt** after 2015.5 (rms 0.063 ppt; the first year scatters to 0.28 ppt), against
   ~1.1 ppt of noise per epoch: 6 % in amplitude, 0.3 % in variance. **Negligible.**
+
+**Is the sky factor the instrument or the stars? (Alexandre's question, 2026-12-03.)** Leaving out the 176 single-star
+pixels, η against the sky (2 853 pixels with ≥ 30 quiet stars; density: the pre-cut's stars per deg²; epochs: the
+quiet stars' median, which follows the scanning law):
+
+| | e^η (median) | density [deg⁻²] | epochs |
+|---|---|---|---|
+| \|b\| 0–5° | 1.01 | 195 | 95 |
+| \|b\| 5–10° | 0.95 | 174 | 89 |
+| \|b\| 10–20° | 0.86 | 85 | 84 |
+| \|b\| 20–40° | 0.84 | 26 | 77 |
+| \|b\| 40–90° | 0.90 | 8 | 78 |
+| \|b\| < 10°, inner Galaxy (ℓ < 30° or > 330°) | 1.06 | 336 | — |
+| \|b\| < 10°, anticentre (ℓ 150–210°) | 0.99 | 111 | — |
+
+Rank correlations of η: with the number of epochs −0.06 (and −0.07 to −0.11 at fixed density): **the scanning law
+does not set it**; with density 0.09 overall, but **0.32 in the densest third of the sky**. So the jitter's floor, j₀
+≈ 1 ppt, is the instrument's: it is there at high latitude, where neighbours are few. The sky factor's diffuse part,
+**~20 % more jitter in the plane and ~25 % towards the inner Galaxy than at mid latitudes**, follows crowding: light of
+neighbours entering a star's window, which changes with the scan direction from transit to transit (the "two-state"
+stars are its extreme). Crowding is a property of each star and its neighbours, not of the pixel: a faint star beside a
+bright one is hit more than its pixel's average says. **To build**: a per-star crowding term, from DR4's
+`Source_environment` tables (on the mirror) or the source's `ipd_gof_harmonic_amplitude` (scan-angle-dependent image
+asymmetry, already in our extraction), tested on the quiet stars first; until then the pixel's factor carries it on
+average. The bulge's giants (and the held-out wedge) sit where it matters most.
+
+**Open, the model (Alexandre, 2026-12-03): the jitter and the blend columns may count the same thing twice.** A
+giant's likelihood carries both a white jitter, v = σ² + (j₀ e^η)² (fitted on the quiet stars), and its own nuisance
+columns: the band and field-of-view offsets and the blend harmonics in 2ψ, K = 3 per field of view and band, prior
+scale τ = max(0.03, 0.3 A_IPD) (the model book's B3, "Blends"). The quiet stars' fit has **none of those columns**
+(`instrument_fit`: a mean, the drift, white noise and outliers). Whatever a quiet star's flux owes to a neighbour
+that comes and goes with the scan direction, or to a field-of-view offset, is therefore read as jitter, and the sky
+factor's crowding part (the table above) is likely that. The giant then pays for it twice: once in its inflated
+jitter, once in its blend columns, which can absorb the same signal. The direction is **conservative** (errors too
+large in crowded fields, by ~10–20 % in the plane; the S/N under-estimated, posteriors too wide), not a bias in νmax:
+tonight's bright run is not held for it. **The principle**: the instrument must be fitted with the same nuisance terms
+the giants carry, so that j₀ e^η is what remains after them. **The test** (laptop, the quiet stars' epochs): fit a
+subsample with the giants' columns (needs each epoch's field of view and scan angle ψ: the scan law's samples,
+`dr4-mirror-late-v0`'s scan-law stage, to fetch, and `attach_scan_angles`), and compare j₀ and e^η with and without
+them, by density. If the plane's excess goes into the columns, the instrument fit gets the columns (and the blend
+prior's scale is set on the quiet stars, where no oscillation competes); if it stays, it is white crowding noise and
+the jitter is the right place for it. The higher ψ harmonics (K > 3) and several neighbours fall between the two.
 
 **The catalogue of "quiet" stars that are not quiet** (study 108, `data/dr4_quiet_outliers.{npz,csv}`; to be kept
 out of the instrument's quiet sample and studied on their own). A star is in it if its scatter is more than 20× its

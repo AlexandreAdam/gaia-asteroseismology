@@ -158,12 +158,12 @@ ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the pl
 # found the inference calibrated (A66); a run of its own on the campaign's clean files, instrument and thermometer (the
 # campaign's NPE pilot, stars, rung 1 cancelled)
 BRIGHT_NAME = "dr4-bright-grid-v0"
-# the instrument fitted again (2026-12-03, Alexandre; DR4_CAMPAIGN_STEP=instrument): r1 ran without the star-excess model,
-# so a few hundred stars that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5
-# mixed the window-and-gating feature at G 10.8–11.6 into one colour bin's jitter; the bright run reads this one
-INSTRUMENT_NAME = "dr4-instrument-v1"
+# the instrument fitted again (2026-12-03, Alexandre): r1 ran without the star-excess model, so a few hundred stars
+# that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5 mixed the window-and-gating
+# feature at G 10.8–11.6 into one colour bin's jitter. The refit is the bright run's first stage, so that Slurm starts
+# the pilot only once it is done (one bundle: tonight's order, instrument → pilot → stars → merge)
 INSTRUMENT_G_EDGES = "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5"
-INSTRUMENT = f"{INSTRUMENT_NAME}/instrument/instrument.npz"
+INSTRUMENT = f"{BRIGHT_NAME}/instrument/instrument.npz"
 BRIGHT_STRATA = "1,3,1e9"                  # study 55's two top S/N bands, 1–3 and ≥ 3 (the middle added 2026-12-02
                                             # after sbc-v0: the inference calibrated where the data inform, A66)
 BRIGHT_CELL_COUNTS = ",".join(["150"] * 6)  # epoch-major: (sparse, typical, rich) × (S/N 1–3, ≥ 3), at most 900 stars
@@ -231,32 +231,26 @@ def bright(local: bool = False) -> Run:
     """The first look's per-star stage (``BRIGHT_NAME``; DR4_CAMPAIGN_STEP=bright; decided 2026-12-02): the pilot on
     the stars at S/N ≥ 1 (``BRIGHT_STRATA``: 1–3 and ≥ 3; ``BRIGHT_CELL_COUNTS`` in the six epoch × S/N cells,
     inside T1's band by the thermometer, none in the held-out lune), the grid on them (no network, no rung 1), and the merge, reading the
-    campaign's clean files, ``INSTRUMENT`` (the refit) and ``PILOT_THERMOMETER`` (v1's summary: the selection only; done). A stratified bright pilot is not a population sample: the law on it is a check."""
+    campaign's clean files, the instrument fitted again as its first stage (``INSTRUMENT``: star excess on, the G
+    bins split at 10.8 and 11.6; r1 2.5 h) and ``PILOT_THERMOMETER`` (v1's summary: the selection only; done). A stratified bright pilot is not a population sample: the law on it is a check."""
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else BRIGHT_TASKS
     k = batch_counts()
-    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+    instrument = f"{NAME}/instrument/instrument.npz" if local else INSTRUMENT   # local: the campaign's own fit
+    refit = () if local else (Stage("instrument", "instrument-fit",
+                                    {"epochs": f"{NAME}/quiet/epochs.npz", "star_excess": True,
+                                     "g_edges": INSTRUMENT_G_EDGES}, resources=res("instrument-refit")),)
+    pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": instrument,
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
              "thermometer": PILOT_THERMOMETER, "hold_out_sky": "test"}   # the held-out lune: not fitted (2026-12-03)
     stage = {**STAGE_OPTIONS, "lightcurves": f"{BRIGHT_NAME}/pilot/pilot.h5",
-             "instrument": INSTRUMENT, "method": "grid", "blend_prior": BLEND_PRIOR}
-    return Run(BRIGHT_NAME, (
-        Stage("pilot", "pilot-select", pilot, resources=res("pilot")),
+             "instrument": instrument, "method": "grid", "blend_prior": BLEND_PRIOR}
+    return Run(BRIGHT_NAME, refit + (
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot"), depends_on=("instrument",) if refit else ()),
         Stage("stars", "star-stage", stage, count=n, resources=res("bright"), depends_on=("pilot",)),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
               depends_on=("stars",)),
     ), description="Study 83, the first look's stage: the grid on the pilot at S/N ≥ 1 (two bands, T1's band)")
-
-
-def instrument_run(local: bool = False) -> Run:
-    """The instrument fitted again (``INSTRUMENT_NAME``; DR4_CAMPAIGN_STEP=instrument; 2026-12-03): the campaign's quiet
-    stars, the star-excess model on (each star quiet or carrying its own excess), the G bins split at 10.8 and 11.6.
-    One genx task: r1 took 2.5 h without the star-excess model."""
-    res = (lambda name: {}) if local else (lambda name: RES[name])
-    return Run(INSTRUMENT_NAME, (
-        Stage("instrument", "instrument-fit", {"epochs": f"{NAME}/quiet/epochs.npz", "star_excess": True,
-                                               "g_edges": INSTRUMENT_G_EDGES}, resources=res("instrument-refit")),
-    ), description="Study 83: the instrument fitted again (star excess on, G bins split around 11)")
 
 
 def thermometer_stage(precut: str, src: dict, res, metallicity: str = f"{NAME}/metallicity/summary.json") -> Stage:
@@ -324,8 +318,6 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright()
     if step == "thermometer":
         return thermometer_run()
-    if step == "instrument":
-        return instrument_run()
     source = source or ("archive" if local else SOURCE)
     src = INPUTS[source]
     precut, quiet_file, scan_law, epochs, per_task = (src[k] for k in ("precut", "quiet", "scan_law", "epochs",
