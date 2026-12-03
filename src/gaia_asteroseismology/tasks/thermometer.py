@@ -27,9 +27,12 @@
   Writes ``thermometer_<i>.npz``: per star source_id, ℓ, τ (absolute log₁₀ T_eff), φ (the value used), ``feh_measured``
   (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec; 2, GSP-Phot, in files before 2026-12-02), the 3 × 3 covariance, T_eff, A₀ and their errors,
   χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed, 5 no
-  MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``).
+  MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``; 6 the T_eff
+  posterior on the grid's end, 3 000 or 5 600 K, its values kept but the grid's, not the star's: a star hotter than a
+  giant, ``fit_star``'s ``teff_at_grid_edge``; 2026-12-03). Every reader keeps status 0 only.
 * ``thermometer-summary --from-stage S --from-count N``: the shards into ``thermometer.npz`` (sorted by source_id) and
-  ``summary.json`` (counts by status and by [Fe/H] source; the median errors). The population fit reads it through
+  ``summary.json`` (counts by status and by [Fe/H] source; the median errors). It sets status 6 again from the stored
+  T_eff (within ``EDGE_K`` of the grid's ends: ``edge_status``), so shards fitted before the status get it too. The population fit reads it through
   ``exponent_fit.measurements_from_thermometer``.
 
 About 0.1 s a star on one core (three fits: φ and φ ± a step for the Jacobian).
@@ -62,7 +65,8 @@ GAIA_MEAN_ERRORS = {"G": 0.003, "BP": 0.005, "RP": 0.005}     # mag: DR3's mean 
 FEH_PRIOR = (-0.2, 0.3)          # the population's [Fe/H] mean and width (population_model's defaults; A47)
 TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
-STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5}
+STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5, "grid_edge": 6}
+EDGE_K = 30.0                  # K: a T_eff this close to the grid's ends is the grid's, not the star's (``grid_edge``)
 SOURCES = {"none": 0, "gspspec": 1}            # 2 was GSP-Phot, dropped 2026-12-02
 
 
@@ -200,11 +204,26 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
         f = r.fit
         out["teff"][j], out["teff_sd"][j], out["a0"][j], out["a0_sd"][j] = f.teff, f.teff_sd, f.a0, f.a0_sd
         out["chi2"][j], out["n_bands"][j] = f.chi2, f.n_bands
+        if "teff_at_grid_edge" in f.flags:             # the posterior on the grid's end (a hot star; 2026-12-03)
+            out["status"][j] = STATUS["grid_edge"]
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     part = ctx.output_dir / f"thermometer_{ctx.index:04d}.part.npz"
     np.savez(part, **out)
     part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
     return {"stars": int(n), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
+
+
+def edge_status(status, teff) -> np.ndarray:
+    """``status`` with the fitted stars whose T_eff lies within ``EDGE_K`` of the grid's ends set to ``grid_edge``: a
+    star hotter (or cooler) than the grid fits its last node, and its T_eff, ℓ and errors are the grid's, not its own
+    (2026-12-03: 24 849 of v1's 2.74 × 10⁶ fitted stars at 5 600 K, GSP-Phot's T_eff 6 400–17 000 K for them). The rule
+    a shard's own flag (``teff_at_grid_edge``) also applies, read from the stored T_eff, for shards made before."""
+    from ..stars.thermometer import TEFF_GRID
+    status = np.array(status, copy=True)
+    teff = np.asarray(teff, float)
+    edge = (teff >= TEFF_GRID[-1] - EDGE_K) | (teff <= TEFF_GRID[0] + EDGE_K)
+    status[(status == STATUS["fitted"]) & edge] = STATUS["grid_edge"]
+    return status
 
 
 @task("thermometer-summary")
@@ -218,6 +237,7 @@ def thermometer_summary(ctx, from_stage: str = "thermometer", from_count: int = 
         raise RuntimeError(f"stage {from_stage}: indices {missing} are not done")
     parts = [dict(np.load(ctx.stage_dir(from_stage) / f"thermometer_{i:04d}.npz")) for i in range(from_count)]
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    out["status"] = edge_status(out["status"], out["teff"])   # shards fitted before the status existed
     order = np.argsort(out["source_id"])
     out = {k: v[order] for k, v in out.items()}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)

@@ -47,11 +47,11 @@ SPAN_DR4_OVER_DR3 = 66.0 / 34.0                                      # months of
 COOL_TEFF = 3750.0                                                   # A48: the coolest giants reported apart
 LSP_EDGE_DAYS = 300.0                                                # the LSP prior's fast edge (A61, decision 4)
 SPIN_PER_DAY, PRECESSION_DAYS, YEAR_DAYS = 4.0, 63.0, 365.25         # Gaia's spin (6 h), precession, the year
-THERMO_STATUS = ("fitted", "no_Ks", "no_parallax", "no_gaia", "failed", "off_grid")   # tasks.thermometer.STATUS order
+THERMO_STATUS = ("fitted", "no_Ks", "no_parallax", "no_gaia", "failed", "off_grid", "grid_edge")   # tasks.thermometer.STATUS order
 LEDGER_WORDS = {"same": "Same id", "changed": "Id changed", "ambiguous": "Ambiguous", "conflict": "Conflict",
                 "none": "No match", "dr3_matched": "Matched in DR3", "no_dr3": "No DR3 match", "outside_g": "Outside T1's G", "too_faint": "Too faint ($M_G$)", "kept": "Kept"}
 THERMO_WORDS = {"fitted": "Fitted", "no_Ks": "No $K_s$", "no_parallax": "No parallax", "no_gaia": "No Gaia row",
-                "failed": "Fit failed", "off_grid": "Off the grid"}
+                "failed": "Fit failed", "off_grid": "Off the grid", "grid_edge": "At the grid's edge"}
 
 
 # ---- shared helpers ----------------------------------------------------------------------------------------------

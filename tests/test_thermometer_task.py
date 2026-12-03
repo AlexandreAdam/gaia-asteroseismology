@@ -138,3 +138,32 @@ def test_gspphot_is_never_a_measurement():
     feh, err, src = metallicity_ladder(cols, {"mh_gspspec_clean": 1.5})
     assert src.tolist() == [SOURCES["none"], SOURCES["gspspec"], SOURCES["none"]] and "gspphot" not in SOURCES
     assert np.isnan(feh[0]) and feh[1] == -0.3 and np.isclose(err[1], 0.15) and np.isnan(feh[2])
+
+
+def test_a_t_eff_on_the_grid_s_end_is_not_a_fit(tmp_path):
+    """A fitted star whose T_eff sits within EDGE_K of the grid's ends (a star hotter than a giant fits the last node)
+    gets status grid_edge, its values kept: from a shard's own flag, and again in the summary from the stored T_eff,
+    for shards made before the status; other statuses and stars inside the grid are left alone."""
+    from gaia_asteroseismology.stars.thermometer import TEFF_GRID
+    from gaia_asteroseismology.tasks.runner import execute
+    from gaia_asteroseismology.tasks.thermometer import STATUS, edge_status
+    teff = np.array([TEFF_GRID[-1], TEFF_GRID[-1] - 10, 4500.0, TEFF_GRID[0], TEFF_GRID[-1]])
+    status = np.array([0, 0, 0, 0, STATUS["no_Ks"]])
+    got = edge_status(status, teff)
+    assert got.tolist() == [STATUS["grid_edge"]] * 2 + [0, STATUS["grid_edge"], STATUS["no_Ks"]]
+    assert status.tolist() == [0, 0, 0, 0, STATUS["no_Ks"]]                    # not changed in place
+    shard = tmp_path / "run" / "thermometer"
+    shard.mkdir(parents=True)
+    n = teff.size
+    np.savez(shard / "thermometer_0000.npz", source_id=np.arange(n), ell=np.full(n, 2.5), tau=np.log10(teff),
+             feh=np.zeros(n), feh_measured=np.full(n, np.nan), feh_source=np.zeros(n, int),
+             cov=np.tile(np.eye(3) * 1e-4, (n, 1, 1)), teff=teff, teff_sd=np.full(n, 30.0), a0=np.zeros(n),
+             a0_sd=np.zeros(n), chi2=np.ones(n), n_bands=np.full(n, 6), status=status)
+    from gaia_asteroseismology.tasks.provenance import write_marker
+    write_marker(shard, 0, run="r", stage="thermometer", stage_hash="h", code="test", seconds=0.0)
+    execute("thermometer-summary", run="r", stage="summary", index=0, count=1, output_root=tmp_path / "run",
+            options={"from_count": 1})
+    summary = json.loads((tmp_path / "run" / "summary" / "summary.json").read_text())
+    assert summary["status"]["grid_edge"] == 3 and summary["status"]["fitted"] == 1
+    with np.load(tmp_path / "run" / "summary" / "thermometer.npz") as f:
+        assert f["teff"][0] == TEFF_GRID[-1]                                    # the values kept
