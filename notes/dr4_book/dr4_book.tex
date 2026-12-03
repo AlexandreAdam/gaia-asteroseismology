@@ -660,6 +660,67 @@ linear between), with tests that the floors change continuously, that the term i
 and that simulated giants across 3\,800\,K come back with no star pulled across. The thermometer runs again on it
 (\texttt{dr4-thermometer-v3}) and the pilots select again on v3.
 
+\section{The RVS and XP spectra fits' labels (2026-12-03)}\label{sec:drb_rvsxp}
+A table of labels from fits to each star's RVS and XP spectra came to Alexandre on the day: $T_{\rm eff}$, $\log g$,
+[M/H] and [$\alpha$/M], each with its error, from the combined fit and from RVS and XP alone, with the fits' $\chi^2$ and
+flags (20 million rows, 20\,GB). A cluster job (\code{dr4-rvsxp-labels-v0}, study 83) cut it to our pre-cut stars:
+\drbRxStars{} of the \drbRxFitted{} stars our thermometer fitted have labels. Against the surveys, in T1's band, matched
+by DR3 id (median offset and robust spread; APOGEE \drbRxApogeeN{} stars, GALAH \drbRxGalahN):
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{$T_{\rm eff}$ [K]} & \multicolumn{2}{c}{[M/H] [dex]} \\
+source & APOGEE & GALAH & APOGEE & GALAH \\
+\midrule
+our thermometer & \drbRxTeffOursApogee, \drbRxTeffOursApogeeSd & \drbRxTeffOursGalah, \drbRxTeffOursGalahSd & -- & -- \\
+GSP-Phot & \drbRxTeffPhotApogee, \drbRxTeffPhotApogeeSd & \drbRxTeffPhotGalah, \drbRxTeffPhotGalahSd & -- & -- \\
+GSP-Spec, clean (\drbRxMetalSpecCover\,\% of the stars) & -- & -- & \drbRxMetalSpecApogee, \drbRxMetalSpecApogeeSd & \drbRxMetalSpecGalah, \drbRxMetalSpecGalahSd \\
+RVS/XP (\drbRxMetalRxCover\,\%) & \drbRxTeffRxApogee, \drbRxTeffRxApogeeSd & \drbRxTeffRxGalah, \drbRxTeffRxGalahSd & \drbRxMetalRxApogee, \drbRxMetalRxApogeeSd & \drbRxMetalRxGalah, \drbRxMetalRxGalahSd \\
+RVS alone & \drbRxTeffRvsApogee, \drbRxTeffRvsApogeeSd & \drbRxTeffRvsGalah, \drbRxTeffRvsGalahSd & \drbRxMetalRvsApogee, \drbRxMetalRvsApogeeSd & \drbRxMetalRvsGalah, \drbRxMetalRvsGalahSd \\
+XP alone & \drbRxTeffXpApogee, \drbRxTeffXpApogeeSd & \drbRxTeffXpGalah, \drbRxTeffXpGalahSd & \drbRxMetalXpApogee, \drbRxMetalXpApogeeSd & \drbRxMetalXpGalah, \drbRxMetalXpGalahSd \\
+\bottomrule
+\end{tabular}
+\end{center}
+\paragraph{What it says.} Against APOGEE, the RVS/XP temperatures scatter about a third as much as ours, and their
+[M/H] half as much as clean GSP-Spec's, for every star rather than about half of them. Against GALAH the gains are
+smaller (GALAH's own errors are larger). The precision is XP's: the combined fit equals XP's alone, and RVS alone is no
+better than our thermometer. On the HR diagram (dr38b) the RVS/XP temperatures show none of the grid's stripes. Two
+things to settle before adopting them: [M/H] runs with temperature against APOGEE (dr39, from about $+0.05$ at 3\,500\,K
+to $-0.07$ at 5\,100\,K), and the labels' own provenance and calibration. The luminosity on dr38b is still ours,
+computed with our $T_{\rm eff}$'s bolometric correction; adopting RVS/XP's $T_{\rm eff}$ means the thermometer fitting
+the luminosity and extinction at it (as a measurement with its error, as [Fe/H] is now).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr38a_hr_thermometer_v3}
+\caption{dr38a, the HR diagram with our thermometer's $T_{\rm eff}$ (v3). T1's band dashed.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr38b_hr_rvsxp}
+\caption{dr38b, the same stars with the RVS/XP fits' $T_{\rm eff}$, at our luminosity (dr38a's). T1's band dashed.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr38c_hr_rvsxp_less_ours}
+\caption{dr38c, RVS/XP's $T_{\rm eff}$ less ours, the median in each pixel of the HR diagram (pixels with at least 10
+stars); in T1's band the median is \drbRxLessOurs\,K, the robust spread \drbRxLessOursSpread\,K.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr40_teff_rvsxp}
+\caption{dr40, $T_{\rm eff}$ against APOGEE DR17 (left) and GALAH DR4 (right) by the reference's $T_{\rm eff}$, T1's
+band: our thermometer (v3, dashed black), GSP-Phot, and the RVS/XP fits' three solutions (the combined fit's points
+lie under XP's).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr39_metallicity_rvsxp}
+\caption{dr39, [M/H] against APOGEE DR17 (left) and GALAH DR4 (right) by the reference's $T_{\rm eff}$, T1's band:
+clean GSP-Spec (what the thermometer uses now: it measures no metallicity of its own) and the RVS/XP fits' three
+solutions (the combined fit's points lie under XP's).}
+\end{figure}
+
 \section{Reading the figures}
 \paragraph{dr14, the thermometer's health.} Three panels. \emph{The statuses}: how many stars reached each status of
 the table above; a healthy run has nearly all fitted, few without $K_s$ or parallax, and almost none failed or off the
@@ -742,6 +803,94 @@ effective sample, and its cost.}
 \drbFigure{1}{dr17_flags}
 \caption{dr17, left: the share of stars flagged or failed by S/N, at 4\,096 draws and after rung 1 (16\,384 draws); right: each retried star's $\hat k$ at the two draw counts (dashed: the flag at 0.7). Expect: the flag rate rising with S/N. On the gold sample at 4\,096 draws \praIsFourFailing{} of \praStars{} stars fail and $\hat k$ catches \praIsFourCaught\,\% of them, so the flag rate is a lower bound on the failure rate.}
 \end{figure}
+\section{The network's pilot: first posteriors (study 118, 2026-12-03)}\label{sec:drb_npe_pilot}
+\code{dr4-npe-pilot-v0} (study 83) runs production's route on up to 900 bright pilot stars (S/N $\geq 1$): study 62's
+network, unconditioned on the population, proposes 4\,096 draws a star from its G light curve and the thermometer's
+$(\ell, \tau)$, and importance sampling weighs each by the exact likelihood, $w \propto L\pi/q$. Every draw is stored, so
+the posterior is the weighted draws themselves. These are the first \npfStars{} stars, from \npfShards{} of the stage's
+20 tasks, before the ladder's first rung.
+
+\paragraph{What came out.} \npfFlagged{} of the \npfStars{} stars are flagged ($\hat k > 0.7$): \npfDrOk\,\% are not,
+against \npfRehOk\,\% on the rehearsal's pilot, simulated stars under DR4's conditions (study 66). The median star keeps
+\npfDrEss{} effective draws of 4\,096 (the rehearsal's \npfRehEss), its $\hat k$ is \npfDrKhat{} (\npfRehKhat). On the
+stars not flagged, the fitted $\nu_{\max}$ sits \npfOffsetMedian\,dex from the value the thermometer's $L$ and $T_{\rm
+eff}$ predict (robust spread \npfOffsetSpread\,dex; dr36).
+
+\paragraph{Why: the proposal is far from the likelihood.} For each star, the posterior's mean of each parameter less the
+proposal's median, the median over stars:
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+parameter & DR4 & rehearsal \\
+\midrule
+$\log_{10}\nu_{\max}$ & \npfDrShiftNumax & \npfRehShiftNumax \\
+$u = \log_{10}\nu_{\max}/\Delta\nu$ & \npfDrShiftU & \npfRehShiftU \\
+$\log_{10}Q$ & \npfDrShiftQ & \npfRehShiftQ \\
+$s$ & \npfDrShiftS & \npfRehShiftS \\
+$\log_{10}\sigma_L$ (LSP amplitude) & \npfDrShiftSigmaL & \npfRehShiftSigmaL \\
+$\log_{10}\nu_L$ (LSP frequency) & \npfDrShiftNuL & \npfRehShiftNuL \\
+$\log_{10}Q_L$ & \npfDrShiftQL & \npfRehShiftQL \\
+\midrule
+posterior's width in $\log_{10}\nu_{\max}$ & \npfDrWidth & \npfRehWidth \\
+proposal's draws within $\pm2$ widths (\%) & \npfDrCover & \npfRehCover \\
+\bottomrule
+\end{tabular}
+\end{center}
+The proposal is broad in both (about a decade in $\nu_{\max}$) and placed low in $\nu_{\max}$ in both: the shift is not
+what tells DR4 apart. Two things do. The posteriors: on the rehearsal's mostly faint stars they are nearly as broad as
+the prior (\npfRehWidth\,dex), so a broad proposal placed off centre still covers them; on DR4's bright pilot they are
+three times narrower (\npfDrWidth\,dex), and fewer of the draws land in them. And the LSP and the coherence: on DR4 the
+network proposes an LSP amplitude some hundred times above the posterior's and $Q$ ten times above it, the rehearsal's
+off by tenths. The rehearsal's pilot did not test bright stars. The light curves are alike in scale (an rms near
+3\,ppt in both) and the network reads G rows only in both; they differ in their errors: a median of \npfDrError\,ppt a G
+row on DR4's bright pilot against \npfRehError\,ppt on the rehearsal's, and the network was trained on epochs near
+3\,ppt. Errors below its training range, and a context (the thermometer's $L$, $T_{\rm eff}$) partly outside it, are
+the suspects, not yet tested.
+
+\paragraph{What it means.} The weights stay exact: a star's posterior is right where its effective draws suffice, and
+the flags say where they do not. But with \npfDrOk\,\% kept the pilot does not show the route working on DR4, the ladder's rung
+(four times the draws) cannot close a gap of two decades (it was cancelled), and the guided arm and its EM loop (study 115) start from the
+same proposals. Next: the network on DR4 stars with their errors raised to its training range, to test the suspect.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr36_npe_pilot_numax}
+\caption{dr36, left: every star's fitted $\nu_{\max}$ (its posterior median) against the value expected from the
+thermometer's $L$ and $T_{\rm eff}$ (1.2\,M$_\odot$), coloured by S/N; open red, the flagged stars; dashed, equality.
+Right: the effective draws a star keeps, of 4\,096.}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_1}
+\caption{dr37.1, Gaia DR4 \npfBookA{}, not flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_2}
+\caption{dr37.2, Gaia DR4 \npfBookB{}, not flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_3}
+\caption{dr37.3, Gaia DR4 \npfBookC{}, not flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_4}
+\caption{dr37.4, Gaia DR4 \npfBookD{}, flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_5}
+\caption{dr37.5, Gaia DR4 \npfBookE{}, flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+\begin{figure}[p]
+\centering
+\drbFigure{1}{dr37_npe_star_6}
+\caption{dr37.6, Gaia DR4 \npfBookF{}, flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
+\end{figure}
+
 \chapter{The stars}
 Each star's $\nu_{\max}$ (the median of its posterior) against its luminosity from the thermometer: the scaling relations
 make $\nu_{\max}$ fall as the luminosity rises, the law's first exponent. The precision of $\nu_{\max}$ (median 68\,\%

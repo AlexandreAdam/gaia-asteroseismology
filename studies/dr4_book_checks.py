@@ -873,6 +873,157 @@ def hr_compare_figure(P, nums, save):
                 drbTeffSpread=f"{1.4826 * np.nanmedian(np.abs(d - np.nanmedian(d))):.0f}" if d.size else "--")
 
 
+RX_SOURCES = (("rvsxp_teff", "RVS/XP"), ("rvsxp_rvs_teff", "RVS only"), ("rvsxp_xp_teff", "XP only"))
+RX_METALS = (("gspspec", "GSP-Spec, clean"), ("rvsxp_m_h", "RVS/XP"), ("rvsxp_rvs_m_h", "RVS only"),
+             ("rvsxp_xp_m_h", "XP only"))
+RX_WORDS = {"ours": "Ours", "gspphot": "Phot", "rvsxp_teff": "Rx", "rvsxp_rvs_teff": "Rvs", "rvsxp_xp_teff": "Xp",
+            "gspspec": "Spec", "rvsxp_m_h": "Rx", "rvsxp_rvs_m_h": "Rvs", "rvsxp_xp_m_h": "Xp"}
+
+
+def _by_id(sid, table_sid):
+    """Each of ``sid``'s row in ``table_sid`` (−1 where absent)."""
+    order = np.argsort(table_sid)
+    pos = np.clip(np.searchsorted(table_sid[order], sid), 0, max(table_sid.size - 1, 0))
+    return np.where(table_sid[order][pos] == sid, order[pos], -1)
+
+
+def rvsxp_figures(P, nums, save):
+    """dr38 and dr39 (2026-12-03, Alexandre: "an HR diagram with [thermometer v3] and also the RVS T_eff, we're probably
+    going to use that"; "there is RVS metallicity, which is probably much better than GSP"): the RVS and XP spectra
+    fits' labels (``dr4-rvsxp-labels-v0``, study 83) beside our thermometer. dr38a/b: the HR diagram with our T_eff and
+    with RVS/XP's, both at our ℓ (computed with our T_eff's bolometric correction); dr38c: RVS/XP's T_eff less ours, the
+    median in each pixel. dr39: [M/H] against APOGEE DR17 and GALAH DR4 (``stars.metallicity``'s readers and cuts) by
+    the reference's T_eff, for clean GSP-Spec (the thermometer's) and RVS/XP's three solutions; dr40: T_eff the same way,
+for our thermometer, GSP-Phot and RVS/XP's three solutions. Numbers ``drbRx…``:
+    T_eff and [M/H] offsets and robust spreads against the surveys, in T1's band."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+    from scipy.stats import binned_statistic_2d
+
+    from gaia_asteroseismology.stars import metallicity as mt
+    if not (P.get("rvsxp") and P["rvsxp"].exists() and P["thermometer"].exists() and P["precut"].exists()):
+        return
+    with np.load(P["thermometer"]) as z:
+        th = {k: np.asarray(z[k]) for k in ("source_id", "ell", "tau", "status", "feh_measured", "feh_source")}
+    with np.load(P["rvsxp"]) as z:
+        lab = {k: np.asarray(z[k]) for k in ("source_id", *(c for c, _ in RX_SOURCES), *(c for c, _ in RX_METALS[1:]))}
+    with np.load(P["precut"]) as z:
+        pre = {k: np.asarray(z[k]) for k in ("source_id", "dr3_source_id")}
+    fitted = th["status"].astype(int) == 0
+    sid = th["source_id"].astype(np.int64)[fitted]
+    ell = th["ell"].astype(float)[fitted]
+    t_ours = 10 ** th["tau"].astype(float)[fitted]
+    row = _by_id(sid, lab["source_id"].astype(np.int64))
+    have = row >= 0
+    col = {c: np.where(have, lab[c].astype(float)[np.maximum(row, 0)], np.nan) for c in lab if c != "source_id"}
+    t_rx = col["rvsxp_teff"]
+    for t, title, name in ((t_ours, "Our thermometer (v3)", "dr38a_hr_thermometer_v3.pdf"),
+                           (t_rx, r"RVS/XP $T_{\rm eff}$, our luminosity", "dr38b_hr_rvsxp.pdf")):
+        ok = np.isfinite(t) & np.isfinite(ell)
+        fig, ax = ps.hr_figure()
+        ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+        ps.hr_density(ax, t[ok], ell[ok], bins=(200, 200))
+        ps.hr_isochrones(ax, HR_ISOCHRONES)
+        ps.t1_outline(ax)
+        ax.set_title(title)
+        save(fig, name)
+    ok = np.isfinite(t_rx) & np.isfinite(ell)
+    t_edges = np.geomspace(3000, 6000, 121)
+    l_edges = np.linspace(0.5, 4.5, 121)
+    med, _, _, _ = binned_statistic_2d(t_rx[ok], ell[ok], (t_rx - t_ours)[ok], "median", [t_edges, l_edges])
+    cnt, _, _, _ = binned_statistic_2d(t_rx[ok], ell[ok], None, "count", [t_edges, l_edges])
+    med[cnt < 10] = np.nan
+    fig, ax = ps.hr_figure()
+    ps.hr_axes(ax, teff_range=(3000, 6000), log_l_range=(0.5, 4.5))
+    mesh = ax.pcolormesh(t_edges, l_edges, med.T, cmap=ps.DIVERGING, vmin=-250, vmax=250, shading="flat")
+    fig.colorbar(mesh, ax=ax, label=r"RVS/XP $T_{\rm eff}$ less ours [K]")
+    ps.t1_outline(ax)
+    ax.set_title(r"RVS/XP less our $T_{\rm eff}$ (median a pixel)")
+    save(fig, "dr38c_hr_rvsxp_less_ours.pdf")
+    band = ps.t1_inside(t_ours, ell)
+    d = (t_rx - t_ours)[band & np.isfinite(t_rx)]
+    nums.update(drbRxStars=f"{int(have.sum()):,}".replace(",", r"\,"), drbRxFitted=f"{int(fitted.sum()):,}".replace(",", r"\,"),
+                drbRxLessOurs=f"{np.median(d):+.0f}", drbRxLessOursSpread=f"{1.4826 * np.median(np.abs(d - np.median(d))):.0f}")
+    # the T_eff and [M/H] against the surveys, matched by DR3 id, in T1's band (by our T_eff and ℓ)
+    dr3 = np.where((r := _by_id(sid, pre["source_id"].astype(np.int64))) >= 0,
+                   pre["dr3_source_id"].astype(np.int64)[np.maximum(r, 0)], -1)
+    gsp_spec = np.where(th["feh_source"].astype(int)[fitted] == 1, th["feh_measured"].astype(float)[fitted], np.nan)
+    teffs = {"ours": t_ours, **{c: col[c] for c, _ in RX_SOURCES}}
+    if P.get("parameters") and P["parameters"].exists():
+        with np.load(P["parameters"]) as z:
+            gp = {k: np.asarray(z[k]) for k in ("source_id", "teff_gspphot")}
+        g = _by_id(sid, gp["source_id"].astype(np.int64))
+        teffs["gspphot"] = np.where(g >= 0, gp["teff_gspphot"].astype(float)[np.maximum(g, 0)], np.nan)
+    metals = {"gspspec": gsp_spec, **{c: col[c] for c, _ in RX_METALS[1:]}}
+    surveys = support.DATA / "reference_surveys"
+    refs = {"Apogee": mt.read_apogee(surveys / "allStarLite-dr17-synspec_rev1.fits"),
+            "Galah": mt.read_galah(surveys / "galah_dr4_allstar_240705.fits")}
+    mad = lambda v: 1.4826 * np.median(np.abs(v - np.median(v)))  # noqa: E731
+    bins = ((3300, 3700), (3700, 4000), (4000, 4300), (4300, 4600), (4600, 4900), (4900, 5300))
+    fig, ax = plt.subplots(2, 2, figsize=(ps.WIDTH, 0.8 * ps.WIDTH), sharex=True)
+    fig_t, ax_t = plt.subplots(2, 2, figsize=(ps.WIDTH, 0.8 * ps.WIDTH), sharex=True)     # dr40: the same for T_eff
+    t_labels = {"ours": "Our thermometer (v3)", "gspphot": "GSP-Phot", **dict(RX_SOURCES)}
+    t_colours = {"ours": "k", "gspphot": ps.COLOURS[4], "rvsxp_teff": ps.COLOURS[1], "rvsxp_rvs_teff": ps.COLOURS[2],
+                 "rvsxp_xp_teff": ps.COLOURS[3]}
+    for j, (word, ref) in enumerate(refs.items()):
+        k = _by_id(dr3, ref.source_id.astype(np.int64))
+        m = (k >= 0) & band
+        t_ref = np.where(k >= 0, ref.teff[np.maximum(k, 0)], np.nan)
+        m_ref = np.where(k >= 0, ref.m[np.maximum(k, 0)], np.nan)
+        nums[f"drbRx{word}N"] = f"{int(m.sum()):,}".replace(",", r"\,")
+        for name, t in teffs.items():
+            dd = (t - t_ref)[m & np.isfinite(t)]
+            if dd.size > 20:
+                nums[f"drbRxTeff{RX_WORDS[name]}{word}"] = f"{np.median(dd):+.0f}"
+                nums[f"drbRxTeff{RX_WORDS[name]}{word}Sd"] = f"{mad(dd):.0f}"
+            x, off, sd = [], [], []
+            for lo, hi in bins:
+                sel = m & np.isfinite(t) & (t_ref >= lo) & (t_ref < hi)
+                if sel.sum() > 20:
+                    e = (t - t_ref)[sel]
+                    x.append(0.5 * (lo + hi))
+                    off.append(np.median(e))
+                    sd.append(mad(e))
+            style = {"lw": 2.2, "ls": "--"} if name == "ours" else {}
+            ax_t[0, j].plot(x, off, "o-", color=t_colours[name], label=t_labels[name], **style)
+            ax_t[1, j].plot(x, sd, "o-", color=t_colours[name], **style)
+        ax_t[0, j].axhline(0, color="0.5", lw=1)
+        ax_t[0, j].set_title(f"Against {ref.name}")
+        ax_t[1, j].set_xlabel(r"Reference $T_{\rm eff}$ [K]")
+        ax_t[1, j].set_ylim(bottom=0)
+        for c, (name, label) in enumerate(RX_METALS):
+            v = metals[name]
+            dd = (v - m_ref)[m & np.isfinite(v)]
+            if dd.size > 20:
+                nums[f"drbRxMetal{RX_WORDS[name]}{word}"] = f"{np.median(dd):+.2f}"
+                nums[f"drbRxMetal{RX_WORDS[name]}{word}Sd"] = f"{mad(dd):.2f}"
+                nums[f"drbRxMetal{RX_WORDS[name]}Cover"] = f"{100 * np.mean(np.isfinite(v[band])):.0f}"
+            x, off, sd = [], [], []
+            for lo, hi in bins:
+                sel = m & np.isfinite(v) & (t_ref >= lo) & (t_ref < hi)
+                if sel.sum() > 20:
+                    e = (v - m_ref)[sel]
+                    x.append(0.5 * (lo + hi))
+                    off.append(np.median(e))
+                    sd.append(mad(e))
+            ax[0, j].plot(x, off, "o-", color=ps.COLOURS[c], label=label)
+            ax[1, j].plot(x, sd, "o-", color=ps.COLOURS[c])
+        ax[0, j].axhline(0, color="0.5", lw=1)
+        ax[0, j].set_title(f"Against {ref.name}")
+        ax[1, j].set_xlabel(r"Reference $T_{\rm eff}$ [K]")
+    ax[0, 0].set_ylabel(r"[M/H] offset [dex]")
+    ax[1, 0].set_ylabel("Robust scatter [dex]")
+    ax[1, 0].set_ylim(bottom=0)
+    ax[1, 1].set_ylim(bottom=0)
+    fig.legend(*ax[0, 0].get_legend_handles_labels(), loc="upper center", ncol=4, bbox_to_anchor=(0.5, 0.0))
+    save(fig, "dr39_metallicity_rvsxp.pdf")
+    ax_t[0, 0].set_ylabel(r"$T_{\rm eff}$ offset [K]")
+    ax_t[1, 0].set_ylabel("Robust scatter [K]")
+    fig_t.legend(*ax_t[0, 0].get_legend_handles_labels(), loc="upper center", ncol=3, bbox_to_anchor=(0.5, 0.0))
+    save(fig_t, "dr40_teff_rvsxp.pdf")
+
+
 # ---- D1 ------------------------------------------------------------------------------------------------------------
 def thermometer_figure(P, nums, save):
     import matplotlib.pyplot as plt
@@ -1338,6 +1489,7 @@ def build_checks(P, nums, save, dry, maxiter):
     list_figures(P, nums, save, dry)
     parameters_figure(P, nums, save)
     hr_compare_figure(P, nums, save)
+    rvsxp_figures(P, nums, save)
     rgb_band_figure(P, nums, save)
     held_out_sky_figure(P, nums, save)
     instrument_figures(P, nums, save)

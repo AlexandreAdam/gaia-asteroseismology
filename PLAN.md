@@ -60,6 +60,12 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      reader's join, bad epochs kept, the instrument fitted), T1's population (luminosity function, S/N mix, the cut on observables,
      per-star errors), with the NPE route as an arm beside the grid.
   The audit's storage and chain fixes (A1–A4, B1, D1–D3) come before T1.20 and T1.21, which measure the code they fix.
+
+  **Revised 2026-12-03 (the network's pilot on DR4, study 118; your call):** study 62's network fails on DR4's bright
+  stars (94 % flagged, proposals 1–2 dex from the likelihood), so
+  8. **T1.22, the network retrained for DR4**: L and T_eff out of its context, the periodogram's peaks in, the training
+     stream's errors, LSP prior and blend prior made to cover DR4; first a test of the current network on DR4 stars to say
+     which of these matters most.
   **Revised 2026-11-27 (your call):** the grid is demoted to a fallback (the stars the NPE serves badly) and an
   independent check; the NPE route is the production path. The grid's hand-off is built correctly all the same (B1 and
   its storage, T1.14e), but the grid-only items (A1, A2, D5, the scoring of C1) wait unless the fallback needs them.
@@ -1274,6 +1280,37 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     merge failed on a ceph file lock in the capture flag's re-read (fixed, `0ef7531`), the rest run on the laptop.
     Not ticked: the law and calibration sizes to run, the grid arm left out (its cost), the route R2 calibrates to choose
     after studies 95 and 96.
+  - [ ] **T1.22 The network retrained for DR4** (**added 2026-12-03**, your call, after the network's pilot, study 118,
+    the DR4 book's "The network's pilot"). On DR4's bright pilot study 62's network (`template-head-lsp-gband-v0`) flagged
+    94 % of 855 stars at 4 096 draws (the rehearsal's pilot: 20 %), a median of 10 effective draws (90), k̂ 2.8 (0.35): its
+    proposals miss the likelihood: posterior less proposal log σ_L −2.3 dex and log Q −1.0 (the rehearsal's −0.4,
+    +0.2), and DR4's bright stars have posteriors three times narrower in ν_max (0.33 dex against the rehearsal's 1.07), which
+    the broad proposal covers less (28 % of its draws within two widths, against 44 %); the rehearsal's pilot, mostly faint
+    stars, never tested bright ones. The weights stay exact; the route does not work. Rung 1 cancelled. Decided:
+    - [ ] (a) **The context without L and T_eff.** The training prior draws θ without regard to the star and holds no
+      scaling relation (`simulation.template_prior`: "Draws do not depend on the star yet"), so L and T_eff carry no
+      information on θ in training; they were there from the project's early design, and to test the scaling relation
+      they make no sense. On DR4 they are off the training's range besides (the pilot's L 100–1 300 L☉, T_eff to 4 600 K;
+      training's 290–26 000 L☉, 3 250–4 290 K). Also out: BP−RP (a colour, to a network that reads G only) and the band
+      flags in G-only networks (constant). Kept: the sky position (the sampling pattern), the number of rows; G open (each
+      row's σ reaches the network already). **Time stays**: each row's Δt from the star's own first epoch, as Fourier
+      features (sin, cos 2π f_j Δt), the only timescale information there is; the absolute start time t₀ was removed in
+      A27 (2026-11-16) and stays out. Also kept: each row's asinh(y/σ), asinh(y/y₀), log₁₀ σ, its field of view and ψ (the
+      likelihood's field-of-view offset and blend harmonics need them).
+    - [ ] (b) **The periodogram's peaks by default** (k = 8, `--periodogram 8`, as study 95's variants; study 62's network
+      had none).
+    - [ ] (c) **The training distribution changed in three places.** *S/N*: the rows' errors down to DR4's bright stars
+      (~0.3–0.5 ppt; the stream's are near 3 ppt, its error curve scaled by 0.5–2; log₁₀ σ is an input of every token).
+      *The LSP*: its prior revisited (the proposals' σ_L 2.3 dex above the posteriors on DR4; core σ_L 10⁻⁴–0.5, P_L
+      300–2 000 d, Q_L 1–30; the period's lower edge with ν_max, A61). *Blends*: the prior of `design/blend_prior_v2.md`
+      (proposed), with the instrumental floor the quiet stars show (study 109: 4–12 % of 48 580 quiet stars want ψ harmonics
+      of 0.3–1 ppt, more among faint stars and not more in dense sky, so the instrument's, not blends; the physical prior
+      the v2 stream draws puts harmonics above 1 ppt in 0.1–1.4 % of giants).
+    - [ ] (d) **First, the current network tested** (laptop, a few dozen DR4 stars): its proposals with the errors raised
+      to ~3 ppt, with L and T_eff moved into training's range, and both: which closes the gap sets what (c) must fix first.
+    - [ ] (e) **Both networks retrained**, the unguided (study 62's recipe) and the population-conditioned (study 95's
+      `pop-seven-d`), past the loss's plateau (≥ 5 × 10⁵ steps), checked on a rehearsal of bright stars before DR4; then
+      the network's pilot again, then the guided arm and its EM loop (study 115).
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1502,6 +1539,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-11-28 | The population fit divides each star's term by the chance that its measured (l̂, τ̂) pass T1's cut, the population's marginal convolved with the star's covariance (audit B3a); the cuts on G and on the number of rows need no term | Your call: on a T1-like survey (σ_l̂ 0.03 → 0.18 dex, luminosities falling 14× across the box) the cut on measured l̂ took a_g to 1.054 ± 0.021 and a_ρ to 0.528 ± 0.009 (truth 1, ½), the term recovers them; the cut on true l (the rehearsal's) does not bias. G is measured to mmag (a cut on the truth, absorbed by the fitted parent population); the rows are the scanning law's |
 | 2026-11-28 | T1's cut on ŝ_G ≤ 0.1 stays; its selection is to be modelled (a share of large-amplitude stars rising with luminosity, times a lognormal whose mean follows ν_max, α₁ from T1's own stars, the DR4 pilot first), not dropped; until then a systematic of about T1's statistical error on a_g (audit B3b, study 86, A65) | Your call: the cut keeps the likelihood where the template is trusted (large-amplitude pulsators, narrow likelihoods); dropping it trades a measured bias for an unmeasured misspecification. It removes about 1.7 % of T1, up to ~9 % at log L 3.5–3.7; its bias rests on how the amplitude follows ν_max at fixed L, which OGLE's SRVs leave open |
 | 2026-11-28 | Each star's (ℓ, τ, [Fe/H]) covariance replaces the population fit's global σ_L, σ_T (audit B2); a star's [Fe/H] error is its catalogue's inflated by the source's pull against APOGEE (else GALAH), at least 1; a star without one is fitted at the population's mean and width, its φ̂ recorded as missing | Your call: on a survey with σ_L from 0.03 to 0.18 dex the global σ took a_g to 0.79 and a_ρ to 0.37 (truth 1, ½); the covariances recover them |
+| 2026-12-03 | The network retrained for DR4 (T1.22): L and T_eff out of its context (BP−RP and the G-only band flags too), the periodogram's peaks in by default, the training stream's errors, LSP prior and blend prior made to cover DR4; the rows' relative times stay (the absolute start time stays out, A27) | Your call, after the network's pilot (study 118): 94 % flagged, proposals 1–2 dex from the likelihood in σ_L and Q on DR4 (tenths on the rehearsal), bright stars' narrow posteriors poorly covered; L and T_eff carry no information on θ in training (no scaling relation in the prior) and lie off its range on DR4 |
 
 ## Done log
 
