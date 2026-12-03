@@ -104,6 +104,29 @@ their summaries, ~1.5 GB; ``pilot.h5`` (~5 MB) and ``candidates.npz`` (~45 MB). 
 when the pilot starts; if not, the pilot fails at once and ``resubmit`` reruns it alone. No per-star stage: its run
 follows once one DR4 star's memory and time are measured on the current code.
 
+**Run ``dr4-npe-pilot-v0``: the network's pilot** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=npe-pilot``): to see
+the pipeline in action on DR4 before the campaign is replanned from the start. The list cleaned again with the common
+windows widened (6874–6881, 6896.5–6902, 6911.5–6924; register C7), the pilot drawn again as v1's, and the network's
+route on every pilot star: unguided NPE-IS (study 62's G-band head with the LSP, the thermometer's (ℓ, τ) as its
+context, 512 head draws, 4 096 importance draws under the exact likelihood), then rung 1 on the flagged and failed stars
+(16 384 draws). Guided NPE-IS, the population-conditioned arm (PLAN c′.1), follows on the same stars once built.
+
+   ==========  ===============  ===================================================================================
+   stage       task             what it does
+   ==========  ===============  ===================================================================================
+   clean-list  epochs-to-clean  43 genx tasks of 6 batches, 1 core, 8 GB, 1 h
+   pilot       pilot-select     1 genx task, 16 GB, 3 h; ≤ 900 stars
+   stars       star-stage       ``NPE_PILOT_TASKS`` = 20 A100 tasks of ≤ 45 stars, 1 CPU, 32 GB, 1 h (stops at 50 min)
+   merge       star-merge       1 genx task
+   rung1       star-stage       the flagged and failed stars at 16 384 draws: 20 A100 tasks, the same resources
+   merge1      star-merge       1 genx task, laid over ``merge``
+   ==========  ===============  ===================================================================================
+
+6 jobs, 86 tasks; worst case 40 A100-hours (40 × 1 h) and ~50 CPU-hours; expected ~5 A100-hours (900 stars × ~10
+A100-s and 20 × 5 min of setup, rung 1 on a fraction). On ceph: ~1.5 GB of clean files, the pilot, 40 shards with every
+draw stored (~4 096 × 7 floats a star, ~0.2 GB in all), ``stars.h5`` twice. Thermometer v2's summary must exist when
+the pilot starts.
+
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
 quiet, ~14 GB); clean-list ~2000 files (a clean file of ~6 MB and a summary per batch, one directory: under 10⁴),
 clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pilot ~15 MB; 100 stage shards and
@@ -119,6 +142,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
+    DR4_CAMPAIGN_STEP=npe-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the network's pilot
+    gaia-seismo-jobs submit dr4-npe-pilot-v0 --context --resources            # after the widened windows are on rusty
     DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
     gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources              # dr4-thermometer-v2's summary
 """
@@ -185,6 +210,12 @@ BRIGHT_NAME = "dr4-bright-grid-v0"
 # (``INSTRUMENT``) and thermometer v2 (``THERMO_SUMMARY``). Its per-star stage is a run of its own, sized after the
 # memory profile (``BRIGHT_V1_STARS``)
 BRIGHT_V1 = "dr4-bright-grid-v1"
+# the network's pilot (2026-12-03, Alexandre: "see the pipeline in action"; the campaign to be replanned from the start
+# later): the list cleaned again with the widened windows, the pilot drawn again, unguided NPE-IS on every pilot star
+# (study 62's head, the rehearsal's route P2) and rung 1 on the flagged; guided NPE-IS (PLAN c′.1) follows as a second
+# arm on the same stars once built
+NPE_PILOT = "dr4-npe-pilot-v0"
+NPE_PILOT_TASKS = 20          # ≤ 900 stars, 45 a task: ~5 min of setup and compilation, ~10 A100-s a star (study 87)
 # the instrument fitted again (2026-12-03, Alexandre): r1 ran without the star-excess model, so a few hundred stars
 # that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5 mixed the window-and-gating
 # feature at G 10.8–11.6 into one colour bin's jitter. The refit is the bright run's first stage, so that Slurm starts
@@ -306,6 +337,39 @@ def bright_v1(local: bool = False) -> Run:
                    "on the kept instrument refit and thermometer v2")
 
 
+def npe_pilot(local: bool = False) -> Run:
+    """The network's pilot (``NPE_PILOT``; DR4_CAMPAIGN_STEP=npe-pilot; 2026-12-03): the list cleaned again with the
+    widened common windows, the pilot drawn again as v1's (the kept refit, thermometer v2, the held-out sky skipped),
+    unguided NPE-IS on every pilot star (``NPE``: 512 head draws, 4 096 importance draws, the thermometer's (ℓ, τ) as
+    the head's context), the merge, rung 1 on the flagged and failed stars at 16 384 draws (``RUNG1``), and its merge
+    over the first."""
+    src = INPUTS[SOURCE]
+    k = batch_counts()
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    per_task = src["per_task"]
+    n = 1 if local else NPE_PILOT_TASKS
+    pilot = {"clean": f"{NPE_PILOT}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+             "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
+             "thermometer": THERMO_SUMMARY, "hold_out_sky": "test"}
+    stage = {**STAGE_OPTIONS, **NPE, "task_minutes": 50.0, "lightcurves": f"{NPE_PILOT}/pilot/pilot.h5",
+             "instrument": INSTRUMENT, "thermometer": THERMO_SUMMARY}
+    return Run(NPE_PILOT, (
+        Stage("clean-list", "epochs-to-clean", {"batches": f"{src['epochs']}/list", "sources": src["precut"],
+                                                "scan_law": src["scan_law"], "per_task": per_task,
+                                                "n_batches": k["list"]},
+              count=math.ceil(k["list"] / per_task), resources=res("clean")),
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot-v1"), depends_on=("clean-list",)),
+        Stage("stars", "star-stage", stage, count=n, resources=res("stars"), depends_on=("pilot",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
+              depends_on=("stars",)),
+        Stage("rung1", "star-stage", {**stage, **RUNG1, "fallback_from": f"{NPE_PILOT}/merge/stars.h5"},
+              count=n, resources=res("stars"), depends_on=("merge",)),
+        Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": n, "over_stage": "merge"},
+              resources=res("merge"), depends_on=("rung1",)),
+    ), description="Study 83, the network's pilot: the list cleaned with the widened windows, the pilot, unguided "
+                   "NPE-IS on every pilot star and rung 1")
+
+
 def thermometer_stage(precut: str, src: dict, res, metallicity: str = f"{NAME}/metallicity/summary.json") -> Stage:
     """The thermometer on every pre-cut star (``THERMO_TASKS`` shards), its [Fe/H]'s errors inflated by the metallicity
     validation ``metallicity``."""
@@ -371,6 +435,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright()
     if step == "bright-v1":
         return bright_v1()
+    if step == "npe-pilot":
+        return npe_pilot()
     if step == "thermometer":
         return thermometer_run()
     source = source or ("archive" if local else SOURCE)

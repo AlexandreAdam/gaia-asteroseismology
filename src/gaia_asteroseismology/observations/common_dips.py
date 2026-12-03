@@ -24,7 +24,10 @@ import numpy as np
 
 from ..conventions import TIME_REFERENCE_JD
 
-DR4_COMMON_DIP_WINDOWS = ((6874.0, 6880.0), (6898.0, 6902.0), (6912.0, 6924.0), (7124.0, 7126.0), (7150.0, 7156.0))
+# widened 2026-12-03 where the quiet stars' share of epochs more than 5 MAD below their median stays above ~2.5 % (against
+# ~1 %) just outside: 6880.0–6881.0 at 2.5–7 %, 6896.5–6898.0 at 2.6–3.8 %, 6911.5–6912.0 at 2.7 % (half-day bins; the
+# audit session's shared dips of eclipse candidates at 6897.6, 6902.0, 6911.8); 6902–6911.5 stays below 2.5 %
+DR4_COMMON_DIP_WINDOWS = ((6874.0, 6881.0), (6896.5, 6902.0), (6911.5, 6924.0), (7124.0, 7126.0), (7150.0, 7156.0))
 DR4_COMMON_BRIGHT_WINDOWS = ((8001.0, 8011.0),)    # many stars scattering, mostly brighter (up to 4–9 % of epochs, ~10 mmag)
 TIME_TO_BJD = TIME_REFERENCE_JD - 2_450_000.0          # 5197.5
 

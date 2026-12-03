@@ -606,6 +606,14 @@ def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path
     assert t2.size < t.size
 
 
+def test_the_common_windows_cover_their_measured_edges():
+    """The dip windows widened on 2026-12-03 hold the half-days just outside the first ones where the quiet stars still
+    dipped (6880.5, 6897.0, 6911.7), and leave the quiet gap between the second and third (6905)."""
+    from gaia_asteroseismology.observations.common_dips import TIME_TO_BJD, in_common_dips
+    bjd = np.array([6880.5, 6897.0, 6911.7, 6905.0, 6881.0])
+    np.testing.assert_array_equal(in_common_dips(bjd - TIME_TO_BJD), [True, True, True, False, False])
+
+
 def test_digit_strings_stay_text(tmp_path):
     """A text column of digits (DR4's flags_gspspec) is read as text from Parquet and CSV, nulls as "", never as a
     float that loses its leading zeros (2026-12-03)."""
