@@ -989,3 +989,21 @@ fit at the neighbouring cell flagged) and keep the higher fixed point, so the pr
 accident; (3) marginalize the outlier choice instead of profiling it (an EM of the outlier rate only, the rows'
 probabilities integrated), smooth by construction, at the cost of the closed form.
 
+\section{The eclipse candidates: what is left open (raised 2026-12-03)}\label{sec:q_eclipse_candidates}
+Study 113 (Chapter~\ref{ch:a72_eclipse_candidates}) leaves four things to settle.
+\begin{itemize}
+\item \emph{Study 110 on the widened windows.} Its candidates were chosen with the common windows as first drawn; run
+again, their events in the widened parts go, but the candidates are renumbered and the DR4 book's ranks change.
+Settled by Alexandre's call: rerun now, or at the next re-clean.
+\item \emph{\#15's astrometry.} DR3's RUWE is \kvFifteenRuwe, DR4's below 1.4 (the quiet sample's cut). A binary whose
+orbit DR3's 34 months saw and DR4's 66 average out, or a companion DR3 partly resolved: either a binary. But a partly
+resolved companion also makes the flux in Gaia's window depend on the scan direction, which can fake dips. Settled by
+its DR4 astrometric solution (study 111's match) and its dips against the scan angle.
+\item \emph{DR4's flag word.} Only bits 4 and 7 are ever set on the clean quiet stars, and neither marks the dips.
+Either Gaia did not see these epochs as bad, or our decoding does not match DR4's final data model
+(\code{design/dr4\_assumptions.md}, A3 and C6). Settled by DR4's documentation of the epoch flags.
+\item \emph{A neighbour's catalogue entry.} A match within 3$''$ can be another star's (\#121's contact binary is
+another Gaia source). Settled by building the check: accept a VSX or SIMBAD match only when its own Gaia DR3
+identifier is the star's, or it has none.
+\end{itemize}
+

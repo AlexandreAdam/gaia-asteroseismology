@@ -29,6 +29,9 @@ instrument confined to part of the focal plane (or to one pass) dips both, as th
 stars at once. Counted over all such pairs, against the same count with the candidates' event-time lists shuffled
 among them (``SHUFFLES`` times): the count expected by chance from the stars' own number of events.
 
+**DR4's word on the named candidates.** Study 111's ``AllSourceFlags`` (DR4's per-source flags, matched on the mirror):
+each named candidate's non-single-star bits, crowding and variability flag, in words (``dr4_words``).
+
 **DR4's epoch flags.** Gaia's reasons for each epoch, as our flag bits 1–7 (``observations.gaia_epochs.FLAG_MAP``), read
 on every clean quiet star's G epochs (``dr4-campaign-v0/clean-quiet``): the share of epochs with each bit, outside the
 common windows, in the five common dips, in the bright window, and on the candidates' dip and other epochs. A flag that
@@ -38,13 +41,14 @@ Usage:
 
     python studies/113_eb_known.py --fetch     # the queries (network; a few small ones), into data/eb_candidates/crossmatch/;
                                                # tables already there are kept (--fetch --again redoes them all)
-    python studies/113_eb_known.py             # read them: known.csv, the pages and folds (PNG), the book's figures
-                                               # (figures/kv*.pdf) and numbers (kv…)
+    python studies/113_eb_known.py             # read them: known.csv, every page and fold (PNG), the book's figures
+                                               # (figures/kv*.pdf: the targets) and numbers (kv…)
 
 Reads ``data/eb_candidates/eb_candidates.npz`` (study 110), ``data/runs/dr4-campaign-v0/quiet/epochs.npz`` and
-``data/runs/dr4-campaign-v0/clean-quiet/clean_*.h5``; writes ``data/eb_candidates/crossmatch/*.npz`` (the catalogues'
-rows), ``data/eb_candidates/known/{known.csv, shortlist_*.png, folds_*.png}`` (not in git: to share as files), the
-figures ``kv01``–``kv05``, the numbers ``kv…`` and the book's table ``notes/dr4_book/kv_known_table.tex``.
+``data/runs/dr4-campaign-v0/clean-quiet/clean_*.h5`` and study 111's ``AllSourceFlags.npz``; writes ``data/eb_candidates/crossmatch/*.npz`` (the catalogues'
+rows), ``data/eb_candidates/known/{known.csv, shortlist_*.png, folds_*.png}`` (every page, not in git: to share as
+files), the book's figures ``kv01``–``kv04`` (the targets: the detached-eclipse and the shallow-dip candidates, the shared
+dips, HS Cet) and the numbers ``kv…``.
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A71, "The quiet stars that are not quiet"; the DR4 book's
 section "The eclipse candidates".
@@ -74,12 +78,29 @@ CANDIDATES = support.DATA / "eb_candidates" / "eb_candidates.npz"
 EPOCHS = support.DATA / "runs" / "dr4-campaign-v0" / "quiet" / "epochs.npz"
 CLEAN = support.DATA / "runs" / "dr4-campaign-v0" / "clean-quiet"
 FETCHED = support.DATA / "eb_candidates" / "crossmatch"
+DR4_FLAGS = support.DATA / "runs" / "dr4-catalogue-match-v0" / "merge" / "AllSourceFlags.npz"     # study 111
 OUT = support.DATA / "eb_candidates" / "known"
 PER_PAGE = 6
 NEAR_DEG = 5.0          # two candidates "neighbours" on the sky [deg]
 SAME_DAYS = 0.3         # two events "the same" [d]: one pass, its two fields of view
 SHUFFLES = 200
+NAMED = {"Fifteen": 330070440016090368, "FiftyOne": 144687350735493632, "Four": 4094861647288979584,
+         "Two": 4650494144633272320, "Six": 4625663358133609984, "Hs": 2499270026780595968,
+         "OneTwoOne": 5950099330849730816}                     # the book's named candidates, by source_id
+ECLIPSING = (2499270026780595968, 330070440016090368, 144687350735493632, 4094861647288979584)   # HS Cet, #15, #51, #4
+PERIODS = support.DATA / "eb_candidates" / "known" / "periods.npz"    # the period search's cache (about a minute a star)
+DURATIONS = (0.05, 0.1, 0.2, 0.4)      # trial eclipse durations [d]
+P_MIN = 0.5                            # shortest trial period [d] (longer than the longest duration)
+DLNL_ALIAS = 2.0                       # periods within this of the best log-likelihood "fit as well"
+NSS_WORDS = ((1, "an astrometric binary"), (2, "a spectroscopic binary"), (4, "an eclipsing binary"),
+             (8, "a resolved pair"))                          # DR4's non_single_star bits (as study 111 reads them)
+TARGETS = {                                    # the book's figures: the most interesting candidates, by source_id
+    "kv01_detached": (330070440016090368, 144687350735493632, 4094861647288979584),     # #15, #51, #4
+    "kv02_shallow": (4650494144633272320, 4625663358133609984),                         # #2, #6
+}
 SEED = 113
+FIRST_WINDOWS = ((6874.0, 6880.0), (6898.0, 6902.0), (6912.0, 6924.0), (7124.0, 7126.0), (7150.0, 7156.0))
+# the common windows as first drawn (before 2026-12-03's widening): the shared dips just outside them, for the record
 EDGE_DAYS = 1.0        # a shared time "at a window's edge": within this of one, outside it [d]
 
 
@@ -220,15 +241,82 @@ def flag_rates(c: dict) -> dict:
             "bits": {b: n for n, b in FLAG_MAP.items()}}
 
 
-def curves(source_id) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Each source's (t, y) on its clean G epochs."""
+def dr4_words(source_ids) -> dict:
+    """What DR4's AllSourceFlags (study 111) says of each source, in words: its non-single-star bits (``NSS_WORDS``),
+    a crowded environment (``sea_env_flag`` > 0), its variability flag; "not in study 111's match" where it has no row
+    (the match's ids predate the source's entry in study 108's catalogue)."""
+    if not DR4_FLAGS.exists():
+        return {int(s): "not read (study 111's AllSourceFlags not fetched)" for s in source_ids}
+    with np.load(DR4_FLAGS, allow_pickle=False) as z:
+        sid = z["source_id"].astype(np.int64)
+        nss, env, var = (z[k] for k in ("non_single_star", "sea_env_flag", "phot_variable_flag"))
+        out = {}
+        for s in source_ids:
+            i = np.flatnonzero(sid == int(s))
+            if i.size == 0:
+                out[int(s)] = "not in study 111's match"
+                continue
+            i = i[0]
+            word = int(np.nan_to_num(nss[i]))
+            parts = [w for bit, w in NSS_WORDS if word & bit]
+            if np.nan_to_num(env[i]) > 0:
+                parts.append("in a crowded field")
+            parts.append({"VARIABLE": "variable", "POSSIBLE": "possibly variable"}.get(str(var[i]), "not variable"))
+            out[int(s)] = ", ".join(parts) if word or np.nan_to_num(env[i]) > 0 else "single, " + parts[-1]
+    return out
+
+
+def period_search(t, y, sigma) -> dict:
+    """The box-shaped eclipse search (BLS, astropy) on one light curve, the common windows left out (module
+    docstring): the best period, its mid-eclipse time, duration and depth; how many separate periods fit within
+    ``DLNL_ALIAS`` of its log-likelihood (aliases), and their range; and the log-likelihood on the whole grid."""
+    from astropy.timeseries import BoxLeastSquares
+    keep = ~in_common_windows(t)
+    t, y, sigma = t[keep], y[keep], sigma[keep]
+    med = np.median(y)
+    mad = 1.4826 * np.median(np.abs(y - med))
+    span = t.max() - t.min()
+    step = min(DURATIONS) / span / 3                    # in ln f: a phase drift of a third of the shortest box
+    freq = np.exp(np.arange(np.log(1 / span), np.log(1 / P_MIN), step))
+    period = 1 / freq[::-1]
+    r = BoxLeastSquares(t, y - med, np.sqrt(sigma**2 + mad**2)).power(period, np.array(DURATIONS),
+                                                                       objective="likelihood", method="fast")
+    ll = np.asarray(r.log_likelihood)
+    best = int(np.argmax(ll))
+    ok = np.flatnonzero(ll >= ll[best] - DLNL_ALIAS)
+    groups = np.split(ok, np.flatnonzero(np.diff(ok) > 5) + 1)
+    return {"period": float(period[best]), "t0": float(r.transit_time[best]), "duration": float(r.duration[best]),
+            "depth": float(r.depth[best]), "aliases": len(groups), "p_low": float(period[ok].min()),
+            "p_high": float(period[ok].max()), "grid": period, "log_likelihood": ll}
+
+
+def periods(source_ids, light) -> dict:
+    """``period_search`` for each source, cached in ``PERIODS`` (rerun only when a source is new)."""
+    cache = {}
+    if PERIODS.exists():
+        with np.load(PERIODS, allow_pickle=True) as z:
+            cache = z["results"].item()
+    for s in source_ids:
+        if int(s) not in cache:
+            print(f"period search: {s}", flush=True)
+            t, y, sig = light[int(s)]
+            cache[int(s)] = period_search(t, y, sig)
+    PERIODS.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(PERIODS, results=np.array(cache, dtype=object))
+    return {int(s): cache[int(s)] for s in source_ids}
+
+
+def curves(source_id, sigma: bool = False) -> list[tuple]:
+    """Each source's (t, y) on its clean G epochs, and its errors with ``sigma``."""
     with np.load(EPOCHS) as f:
         index = {int(s): i for i, s in enumerate(f["source_id"])}
         idx = np.array([index[int(s)] for s in source_id])
         order = np.argsort(idx)
-        y, m, t = (f[k][idx[order]] for k in ("y", "mask", "t"))
+        y, m, t, e = (f[k][idx[order]] for k in ("y", "mask", "t", "sigma"))
     inv = np.argsort(order)
-    y, m, t = y[inv], m[inv].astype(bool), t[inv]
+    y, m, t, e = y[inv], m[inv].astype(bool), t[inv], e[inv]
+    if sigma:
+        return [(t[i][m[i]], y[i][m[i]], e[i][m[i]]) for i in range(len(source_id))]
     return [(t[i][m[i]], y[i][m[i]]) for i in range(len(source_id))]
 
 
@@ -295,9 +383,38 @@ def _label(s, i) -> str:
     return " ".join(v for v in (name, f"({text})" if text else "") if v).replace("_", " ").replace("*", r"$\ast$")
 
 
-def pages(c, rows, light, name, s=None, period=None, per_page=PER_PAGE, book=None):
-    """Pages of ``per_page`` stars: light curve and zoom, or (with ``period``) light curve and fold; PNG pages to share
-    and, with ``book``, the same pages as the book's figures ``{book}_{k}.pdf``."""
+def _rows(fig, axes, c, chunk, light, s=None, period=None):
+    """Each star's row: light curve and zoom, or (with ``period``) light curve and fold."""
+    for row, i in zip(axes, chunk, strict=True):
+        t, y = light[i]
+        if period is None:
+            draw_light_curve(row[0], row[1], t, y)
+        else:
+            draw_light_curve(row[0], None, t, y)
+            draw_fold(row[1], t, y, period[i])
+            row[1].set_title(rf"$P$ = {period[i]:.4g} d", loc="left", fontsize=11)
+        head = rf"\#{c['rank'][i]}  Gaia {c['source_id'][i]}, $G$ {c['G'][i]:.1f}"
+        label = _label(s, i)
+        row[0].set_title(head + ("\n" + label if label else ""), loc="left", fontsize=11)
+    axes[-1, 0].set_xlabel(ps.TIME_LABEL)
+    axes[-1, 1].set_xlabel("Phase" if period is not None else "Hours from the\ndeepest epoch")
+    fig.supylabel(ps.FLUX_LABEL)
+
+
+def target_figure(c, source_ids, light, s, name) -> None:
+    """One of the book's target figures (``TARGETS``): each star's light curve and its deepest event."""
+    import matplotlib.pyplot as plt
+    at = {int(x): i for i, x in enumerate(c["source_id"])}
+    chunk = [at[int(x)] for x in source_ids]
+    with ps.style():
+        fig, axes = plt.subplots(len(chunk), 2, figsize=(ps.WIDTH, 2.05 * len(chunk) + 0.7),
+                                 gridspec_kw={"width_ratios": (3.0, 1.4)}, squeeze=False)
+        _rows(fig, axes, c, chunk, light, s)
+        ps.save(fig, f"{name}.pdf")
+
+
+def pages(c, rows, light, name, s=None, period=None, per_page=PER_PAGE):
+    """Pages of ``per_page`` stars (``_rows``), as PNG files to share."""
     import matplotlib.pyplot as plt
     OUT.mkdir(parents=True, exist_ok=True)
     for k, p0 in enumerate(range(0, len(rows), per_page), start=1):
@@ -305,24 +422,9 @@ def pages(c, rows, light, name, s=None, period=None, per_page=PER_PAGE, book=Non
         with ps.style():
             fig, axes = plt.subplots(len(chunk), 2, figsize=(ps.WIDTH, 2.05 * len(chunk) + 0.7),
                                      gridspec_kw={"width_ratios": (3.0, 1.4)}, squeeze=False)
-            for row, i in zip(axes, chunk, strict=True):
-                t, y = light[i]
-                if period is None:
-                    draw_light_curve(row[0], row[1], t, y)
-                else:
-                    draw_light_curve(row[0], None, t, y)
-                    draw_fold(row[1], t, y, period[i])
-                    row[1].set_title(rf"$P$ = {period[i]:.4g} d", loc="left", fontsize=11)
-                head = rf"\#{c['rank'][i]}  Gaia {c['source_id'][i]}, $G$ {c['G'][i]:.1f}"
-                label = _label(s, i)
-                row[0].set_title(head + ("\n" + label if label else ""), loc="left", fontsize=11)
-            axes[-1, 0].set_xlabel(ps.TIME_LABEL)
-            axes[-1, 1].set_xlabel("Phase" if period is not None else "Hours from the\ndeepest epoch")
-            fig.supylabel(ps.FLUX_LABEL)
+            _rows(fig, axes, c, chunk, light, s, period)
             fig.tight_layout()
             fig.savefig(OUT / f"{name}_{k}.png", dpi=110)
-            if book:
-                fig.savefig(support.FIGURES / f"{book}_{k}.pdf", bbox_inches="tight")
             plt.close("all")
 
 
@@ -370,6 +472,131 @@ def draw_eclipse(t, y, period, title) -> None:
         ps.save(fig, "kv04_hs_cet.pdf")
 
 
+EB_TABLE = support.NOTES / "dr4_book" / "kv_eb_table.tex"
+
+
+def f_period(t, t0, period):
+    """The time from the nearest mid-eclipse [d]: the phase (module docstring) times the period."""
+    return (((t - t0) / period + 0.5) % 1.0 - 0.5) * period
+
+
+def eb_facts(c, s, tables, found, light) -> list[dict]:
+    """For each of ``ECLIPSING``: what it is, what DR3, VSX, SIMBAD and DR4 say, and the period folded on (a catalogue's
+    where one is known, else the search's best, with its aliases)."""
+    src = tables.get("dr3_source", {"source_id": np.zeros(0, np.int64)})
+    ruwe = dict(zip(src["source_id"].tolist(), np.asarray(src.get("ruwe", [])).tolist(), strict=False))
+    words = dr4_words(ECLIPSING)
+    at = {int(x): i for i, x in enumerate(c["source_id"])}
+    out = []
+    for sid in ECLIPSING:
+        i, ps_ = at[sid], found[sid]
+        known = bool(s["known_binary"][i] and np.isfinite(s["period"][i]))
+        dr3_sb = s["dr3_nss"][i] in ("SB1", "SB2", "SB1C", "SB2C")
+        dr4 = words[sid]
+        dr4_sb = "spectroscopic" in dr4
+        if dr3_sb or dr4_sb:
+            sb = "yes (" + ", ".join(w for w, f in (("DR3", dr3_sb), ("DR4", dr4_sb)) if f) + ")"
+        elif dr4.startswith("not"):
+            sb = "no orbit in DR3; DR4 not matched"
+        else:
+            sb = "no (DR3, DR4)"
+        name = s["vsx_name"][i] if known else ""
+        what = f"known EB: {name}, VSX {s['vsx_type'][i]}" if known else "candidate, in no catalogue"
+        period = float(s["period"][i]) if known else ps_["period"]
+        in_box = n_dip = 0
+        if not known:
+            t, y = light[sid][:2]
+            win = in_common_windows(t)
+            _, _, red = _dips(ps.PPT * y, win)
+            hours = 24 * f_period(t, ps_["t0"], ps_["period"])
+            n_dip, in_box = int(red.sum()), int(np.sum(red & (np.abs(hours) <= 0.6 * 24 * ps_["duration"])))
+        out.append({"in_box": in_box, "n_dip": n_dip,
+                    "source_id": sid, "rank": int(c["rank"][i]), "G": float(c["G"][i]), "bp_rp": float(c["bp_rp"][i]),
+                    "what": what, "known": known, "name": name, "dr4": dr4, "sb": sb, "ruwe": ruwe.get(sid, np.nan),
+                    "events": int(c["n_events"][i]), "low": float(c["partner_low"][i]),
+                    "period": period, "period_from": "VSX" if known else "search",
+                    "aliases": ps_["aliases"], "p_low": ps_["p_low"], "p_high": ps_["p_high"],
+                    "duration": ps_["duration"], "t0": None if known else ps_["t0"]})
+    return out
+
+
+def draw_eb_folds(facts, light) -> None:
+    """kv05: each eclipsing binary (confirmed and candidates) folded on its period, phase 0 at mid-eclipse: the whole
+    phase, and the hours around the eclipse; labelled with what it is, DR4's flags and whether it is a spectroscopic
+    binary (the details in the book's Table kv)."""
+    import matplotlib.pyplot as plt
+    with ps.style():
+        fig, axes = plt.subplots(len(facts), 2, figsize=(ps.WIDTH, 2.9 * len(facts) + 0.6),
+                                 gridspec_kw={"width_ratios": (2.2, 1.0)}, squeeze=False)
+        for (a, b), f in zip(axes, facts, strict=True):
+            t, y = light[f["source_id"]][:2]
+            win = in_common_windows(t)
+            yy = ps.PPT * y
+            med, mad, red = _dips(yy, win)
+            t0 = f["t0"] if f["t0"] is not None else t[red][np.argmin(yy[red])]
+            phase = ((t - t0) / f["period"] + 0.5) % 1.0 - 0.5
+            hours = 24 * f["period"] * phase
+            _points(a, phase, yy, win, red)
+            _points(b, hours, yy, win, red)
+            for ax in (a, b):
+                _flux_axis(ax, yy, med, mad)
+            a.set_xlim(-0.5, 0.5)
+            half = max(12.0, 3 * 24 * f["duration"])
+            b.set_xlim(-half, half)
+            head = rf"\#{f['rank']}  Gaia {f['source_id']}, $G$ {f['G']:.1f}"
+            lines = [head, f["what"], f"DR4: {f['dr4']}", f"Spectroscopic binary: {f['sb']}"]
+            a.set_title("\n".join(lines).replace("_", " "), loc="left", fontsize=10)
+            if f["known"]:
+                ptext = rf"$P$ = {f['period']:.5g} d" + "\n(VSX; one eclipse caught)"
+            else:
+                ptext = (rf"$P$ = {f['period']:.4g} d (best of" + "\n"
+                         + f"{f['aliases']}, {f['p_low']:.3g}--{f['p_high']:.3g} d)" + "\n"
+                         + f"{f['in_box']} of {f['n_dip']} dips in eclipse")
+            b.set_title(ptext, loc="left", fontsize=9)
+        axes[-1, 0].set_xlabel("Phase")
+        axes[-1, 1].set_xlabel("Hours from mid-eclipse")
+        fig.supylabel(ps.FLUX_LABEL)
+        ps.save(fig, "kv05_eb_folds.pdf")
+
+
+def eb_table(facts) -> None:
+    """The eclipsing binaries' details as a LaTeX table (the book's Table kv)."""
+    head = [r"\begin{tabular}{rllllrrl}", r"\toprule",
+            r"\# & what & DR4's flags & spectroscopic binary & RUWE (DR3) & events & low & $P$ [d] \\", r"\midrule"]
+    head[0] = r"\begin{tabular}{rllllrrll}"
+    head[2] = head[2].replace(r"$P$ [d] \\", r"$P$ [d] & dips in eclipse \\")
+    rows = []
+    for f in facts:
+        p = (f"{f['period']:.5f} (VSX)" if f["known"]
+             else f"{f['period']:.4g}, {f['aliases']} fit, {f['p_low']:.3g}--{f['p_high']:.3g}")
+        what = f["what"].replace("known EB: ", "") if f["known"] else "candidate"
+        box = "one eclipse caught" if f["known"] else f"{f['in_box']} of {f['n_dip']}"
+        cells = (str(f["rank"]), what, f["dr4"], f["sb"], f"{f['ruwe']:.1f}", str(f["events"]), f"{f['low']:.2f}", p, box)
+        rows.append(" & ".join(cells) + r" \\")
+    EB_TABLE.write_text("\n".join(["% generated by studies/113_eb_known.py -- do not edit", *head, *rows,
+                                   r"\bottomrule", r"\end{tabular}"]) + "\n")
+
+
+def _fits_at(search, period) -> bool:
+    """Whether ``period`` fits as well as the search's best (within ``DLNL_ALIAS``)."""
+    j = int(np.argmin(np.abs(search["grid"] - period)))
+    return bool(search["log_likelihood"][j] >= search["log_likelihood"].max() - DLNL_ALIAS)
+
+
+def _eb_numbers(facts) -> dict:
+    """Each candidate's best period, its aliases and their range, by rank (FifteenP, FifteenAliases, ...)."""
+    names = {15: "Fifteen", 51: "FiftyOne", 4: "Four"}
+    out = {}
+    for f in facts:
+        if f["known"] or f["rank"] not in names:
+            continue
+        n = names[f["rank"]]
+        out.update({f"{n}P": f"{f['period']:.4g}", f"{n}Aliases": f["aliases"], f"{n}Low": f"{f['p_low']:.3g}",
+                    f"{n}High": f"{f['p_high']:.3g}", f"{n}Hours": f"{24 * f['duration']:.1f}",
+                    f"{n}InBox": f["in_box"], f"{n}Dips": f["n_dip"]})
+    return out
+
+
 def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
     src = tables.get("dr3_source", {"source_id": np.zeros(0, np.int64)})
     sim = tables.get("simbad")
@@ -392,10 +619,14 @@ def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
     r = fl["rates"]
     other = max(r[g][b] for g in r for b in r[g] if b != 4)
     top = [(t, n) for t, n in co["shared_times"] if n >= 3]
-    edge = [(t, n) for t, n in co["shared_times"]
-            if any(0 < lo - t <= EDGE_DAYS or 0 <= t - hi < EDGE_DAYS for lo, hi in DR4_COMMON_DIP_WINDOWS)]
+    def at_edge(windows):
+        return [(t, n) for t, n in co["shared_times"]
+                if any(0 < lo - t <= EDGE_DAYS or 0 <= t - hi < EDGE_DAYS for lo, hi in windows)]
+    edge, first_edge = at_edge(DR4_COMMON_DIP_WINDOWS), at_edge(FIRST_WINDOWS)
     deep15 = d15[d15 >= 0.1]
+    words = dr4_words(NAMED.values())
     return {
+        **{f"kvDrFour{k}": words[v] for k, v in NAMED.items()},
         "kvShortlist": int(pick.sum()), "kvRepeating": int(rep.sum()), "kvOneEvent": int((pick & ~rep).sum()),
         "kvDrThreeRows": n_dr3, "kvDrThreeMissing": int(c["source_id"].size - n_dr3),
         "kvDrThreeEclipsing": int(s["dr3_eb"].sum()), "kvDrThreeClass": int((s["dr3_class"] != "").sum()),
@@ -411,6 +642,7 @@ def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
         "kvNullMean": f"{co['null'].mean():.1f}", "kvNullMax": int(co["null"].max()),
         "kvTopTimes": ", ".join(f"{t:.1f} ({n})" for t, n in top), "kvTimes": len(co["shared_times"]),
         "kvEdgeTimes": ", ".join(f"{t:.1f} ({n})" for t, n in sorted(edge)), "kvEdgeDays": f"{EDGE_DAYS:g}",
+        "kvFirstEdgeTimes": ", ".join(f"{t:.1f}" for t, n in sorted(first_edge)), "kvFirstEdgeCount": len(first_edge),
         "kvWindows": ", ".join(f"{lo:g}--{hi:g}" for lo, hi in DR4_COMMON_DIP_WINDOWS),
         "kvFlagStars": f"{fl['stars']:,}".replace(",", r"\,"),
         "kvFlagEpochs": f"{fl['n']['outside']:,}".replace(",", r"\,"),
@@ -423,35 +655,6 @@ def numbers(c, s, pick, rep, tables, co, fl, light_hs) -> dict:
         "kvFifteenDeep": int(deep15.size), "kvFifteenShallow": f"{1e3 * d15[d15 < 0.1].min():.0f}" if (d15 < 0.1).any() else "",
         "kvFifteenDepthLow": f"{1e3 * deep15.min():.0f}", "kvFifteenDepthHigh": f"{1e3 * deep15.max():.0f}",
     }
-
-
-KNOWN_TABLE = support.NOTES / "dr4_book" / "kv_known_table.tex"
-
-
-def _tex(text: str) -> str:
-    return str(text).replace("_", r"\_").replace("*", r"$\ast$").replace("|", "/").replace("&", r"\&")
-
-
-def known_table(c, s, pick, rep) -> None:
-    """The candidates any catalogue says something about, beyond "a star", as rows of a LaTeX table (the book's
-    Table kv): rank, Gaia DR3 source_id, G, the shortlist, the share of low partners, each catalogue's word, the period."""
-    named = (s["known_binary"] | (s["vsx_name"] != "") | (s["dr3_class"] != "")
-             | ~np.isin(s["simbad_type"], ("", "*", "PM*")))
-    lines = []
-    for i in sorted(np.flatnonzero(named), key=lambda k: c["rank"][k]):
-        where = "repeating" if rep[i] else ("one event" if pick[i] else "")
-        vsx = " ".join(v for v in (s["vsx_name"][i] if not s["vsx_name"][i].startswith("Gaia") else "",
-                                   s["vsx_type"][i]) if v)
-        sim = s["simbad_type"][i] if s["simbad_type"][i] not in ("*", "PM*") else ""
-        dr3 = " ".join(v for v in (s["dr3_nss"][i], s["dr3_class"][i]) if v)
-        period = f"{s['period'][i]:.5g}" if np.isfinite(s["period"][i]) else ""
-        low = f"{c['partner_low'][i]:.2f}" if np.isfinite(c["partner_low"][i]) else ""
-        cells = (str(c["rank"][i]), str(c["source_id"][i]), f"{c['G'][i]:.1f}", where, low, dr3, vsx, sim, period)
-        lines.append(" & ".join(_tex(v) for v in cells) + r" \\")
-    head = [r"\begin{tabular}{rlrlrllll}", r"\toprule",
-            r"\# & Gaia DR3 & $G$ & shortlist & low & DR3 & VSX & SIMBAD & $P$ [d] \\", r"\midrule"]
-    KNOWN_TABLE.write_text("\n".join(["% generated by studies/113_eb_known.py -- do not edit", *head, *lines,
-                                      r"\bottomrule", r"\end{tabular}"]) + "\n")
 
 
 def main(draw: bool = True) -> dict:
@@ -478,17 +681,29 @@ def main(draw: bool = True) -> dict:
     light = dict(zip(rows.tolist(), curves(c["source_id"][rows]), strict=True))
     hs = int(np.flatnonzero(c["source_id"] == 2499270026780595968)[0])
     nums = numbers(c, s, pick, rep, tables, co, fl, light[hs])
+    eb_light = dict(zip(ECLIPSING, curves(np.array(ECLIPSING), sigma=True), strict=True))
+    facts = eb_facts(c, s, tables, periods(ECLIPSING, eb_light), eb_light)
+    hs_fit = [f for f in facts if f["known"]][0]
+    hs_search = periods(ECLIPSING, eb_light)[2499270026780595968]
+    nums.update({"kvEbConfirmed": sum(f["known"] for f in facts), "kvEbCandidates": sum(not f["known"] for f in facts),
+                 "kvHsAliases": f"{hs_search['aliases']:,}".replace(",", r"\,"),
+                 "kvHsAliasLow": f"{hs_search['p_low']:.2f}", "kvHsAliasHigh": f"{hs_search['p_high']:.0f}",
+                 "kvHsVsxFits": "yes" if _fits_at(hs_search, hs_fit["period"]) else "no",
+                 **{f"kvEb{k}": v for k, v in _eb_numbers(facts).items()}})
     support.replace_numbers("kv", nums)
-    known_table(c, s, pick, rep)
+    eb_table(facts)
     print({k: nums[k] for k in ("kvShortlist", "kvRepeating", "kvKnown", "kvPairs", "kvShared", "kvNullMean",
                                 "kvNullMax", "kvTopTimes", "kvFlagOutside", "kvFlagCandDip", "kvNeighbour")})
     if draw:
         order = lambda m: [i for i in rows if m[i]]                                  # noqa: E731 (rank order)
-        pages(c, order(rep), light, "shortlist_repeating", s, per_page=4, book="kv01_repeating")
-        pages(c, order(pick & ~rep), light, "shortlist_one_event", s, book="kv02_one_event")
+        for name, ids in TARGETS.items():
+            target_figure(c, ids, light, s, name)
+        draw_eb_folds(facts, eb_light)
         draw_coincidences(co)
         draw_eclipse(*light[hs], s["period"][hs], r"\#" + f"{c['rank'][hs]}, HS Cet: Gaia {c['source_id'][hs]}")
-        pages(c, order(has_p), light, "folds", s, period=s["period"], book="kv05_folds")
+        pages(c, order(rep), light, "shortlist_repeating", s, per_page=4)
+        pages(c, order(pick & ~rep), light, "shortlist_one_event", s)
+        pages(c, order(has_p), light, "folds", s, period=s["period"])
     return nums
 
 

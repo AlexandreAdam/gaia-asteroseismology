@@ -358,6 +358,54 @@ can now take a blended star's extra scatter as that star's own white excess, rat
 stars that prefer the scan-angle columns needs each star's excess probability, which the refit's output does not keep
 (a small change to the instrument task), or study 109 run again against the refit. Neither holds the bright pilot.
 
+\section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
+Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
+mirror: the variability tables (its summary, classifier, eclipsing-binary models and the others), the non-single-star
+tables (orbits, accelerations, resolved and optical pairs), the science alerts and the all-source flags. Only
+\drbCatTables{} of the 20 hold any of them: the all-source flags (every star), \texttt{VariSummary} (the
+\drbCatVariSummary{} DR4 marks possibly variable), and six non-single-star tables; none is in the variability
+classifier, the eclipsing-binary models or the alerts.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{dr35_dr4_flags}
+\caption{dr35, DR4's own flags on the stars that are not quiet, by study 108's kind and for study 110's eclipse
+candidates (its ``dips''): the share DR4 calls possibly variable (\texttt{phot\_variable\_flag}), the share it marks
+as a non-single star (\texttt{non\_single\_star} $> 0$), and the share in a crowded environment (\texttt{sea\_env\_flag}
+$> 0$). The number of stars under each group.}\label{fig:drb_dr4_flags}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+& stars & possibly variable & non-single star & crowded \\
+\midrule
+all not quiet & \drbCatAllN & \drbCatAllVar\,\% & \drbCatAllNss\,\% & \drbCatAllEnv\,\% \\
+eclipse candidates & \drbCatEclipseN & \drbCatEclipseVar\,\% & \drbCatEclipseNss\,\% & \drbCatEclipseEnv\,\% \\
+variable & \drbCatVariableN & \drbCatVariableVar\,\% & \drbCatVariableNss\,\% & \drbCatVariableEnv\,\% \\
+two-state & \drbCatTwoStateN & \drbCatTwoStateVar\,\% & \drbCatTwoStateNss\,\% & \drbCatTwoStateEnv\,\% \\
+excursions & \drbCatExcursionsN & \drbCatExcursionsVar\,\% & \drbCatExcursionsNss\,\% & \drbCatExcursionsEnv\,\% \\
+glitch & \drbCatGlitchN & \drbCatGlitchVar\,\% & \drbCatGlitchNss\,\% & \drbCatGlitchEnv\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{What it says.} DR4 has not classified the eclipse candidates: \drbCatEclipseVar\,\% carry its weakest
+variability flag, none an eclipsing-binary flag or model, and few are crowded. A quarter are non-single stars, which
+makes their orbits worth setting beside the eclipse times: \drbCatEclipseAstrometric{} astrometric, \drbCatEclipseSpectroscopic{}
+spectroscopic, \drbCatEclipsePair{} with a resolved companion (of all the not-quiet stars, \drbCatAllAstrometric,
+\drbCatAllSpectroscopic{} and \drbCatAllPair). Study 108's ``variable'' kind is mostly neighbours: two thirds flagged
+non-single, mostly resolved pairs, and two thirds in a crowded environment, so their scatter is largely a companion's
+light. The ``two-state'' stars are nearly all pairs, which bears out the reading that a neighbour enters the window on
+some scan directions; the ``glitch'' stars are almost never flagged: single bad transits, the instrument's.
+
+\paragraph{Caveats.} The meaning of \texttt{non\_single\_star}'s bits is read as 1 astrometric, 2 spectroscopic,
+4 eclipsing and 8 a resolved pair, to check against DR4's data model; bit 8's count is close to the stars in
+\texttt{NssResolvedPair} plus pairs found elsewhere, as that reading expects. A table that returned no row is not yet
+proof that DR4 holds none of these stars: each match task's own count of the files it opened per table (on the cluster)
+would rule out a reader that found none.
+
 \input{eclipse_candidates.tex}
 
 \chapter{The sky}
@@ -378,19 +426,175 @@ star).}
 \caption{dr10, the dust prior's mean (left) and standard deviation (right) in $A_0$, averaged in level-5 pixels.}
 \end{figure}
 
-\chapter{The thermometer and the metallicity}
-The thermometer's measured luminosity and temperature for every pre-cut star, its failures counted (the runbook's D1),
-and the metallicity sources it may use, validated against APOGEE and GALAH (T1.17).
+\chapter{The thermometer and the metallicity}\label{ch:drb_thermometer}
+Every star of the pre-cut list needs a luminosity $L$ and an effective temperature $T_{\rm eff}$: T1's band is drawn in
+$(T_{\rm eff}, L)$ (dr29), the per-star stage's network reads them as its context, and the population fit takes them,
+with the metallicity, as each star's measurements. The thermometer gives all three, with their covariance, from the
+star's photometry and parallax (the model and the code, Chapter B14; the lab notebook, A34, A42, A47, A48). On DR4 it is
+the run \code{dr4-thermometer-v2} (study 83, 2026-12-03), the campaign's thermometer run again without GSP-Phot's
+metallicities; the book reads its slim copy, without the covariances.
+
+\section{Why temperature and extinction are fitted together}
+A star's colour measures its temperature: cooler stars are redder. But dust between us and the star reddens it too,
+and for a giant the two move its colours in nearly the same direction, so a colour alone cannot tell a cool star from
+a warmer, reddened one. They separate only over a wide range of wavelength, from Gaia's blue band to 2MASS's near
+infrared, where dust's reddening and the star's spectrum have different shapes. So each star's $T_{\rm eff}$ and its
+extinction $A_0$ are fitted together, from six bands, with a dust map's estimate as the prior on $A_0$. The luminosity
+then follows from the least reddened band and the parallax.
+
+\section{The fit, step by step}
+\paragraph{1. The inputs.}
+\begin{description}[leftmargin=1.2em, itemsep=2pt, font=\normalfont\itshape]
+\item[$G$, $BP$, $RP$:] Gaia's mean magnitudes \emph{in DR3's system}, the one the colour--temperature relations and
+  MARCS's columns are calibrated on (DR4's passbands are refused until their own relations exist; register B6, B7).
+  Study 105's \code{photometry.npz}: DR3's values by DR4 identifier, read from DR3 for stars outside the DR3 list, or,
+  for the few with no DR3 match, bridged from DR4 by an offset fitted on the stars with both. Errors of a few mmag,
+  below the floors.
+\item[$J$, $H$, $K_s$:] 2MASS through AllWISE, matched on DR4's positions (\code{infrared-match}); a band left out where
+  2MASS has none.
+\item[The parallax $\varpi$:] DR4's, less a stated zero point: 0.0\,mas until DR4's own recipe is published (register
+  C2). DR3's was $-0.017$\,mas, which would raise every luminosity by $(2/\ln10)\,0.017/\varpi$\,dex, about 0.03\,dex at
+  $\varpi=0.5$\,mas.
+\item[The prior on $A_0$:] the 3D dust maps' extinction to the star's distance, with the map's and the distance's
+  errors (\code{dust-prior}; Edenhofer et al.\ nearby, Bayestar19 in the north, Marshall et al.\ in the southern
+  plane); flat where no map has a value.
+\item[The variability $r$:] the star's rms in $G$ from DR4's mean flux, its error and its number of observations; it
+  widens the single-epoch 2MASS bands' errors, which were measured at one moment of a variable star.
+\item[{[Fe/H]}:] DR4's GSP-Spec, when its first 13 flags are zero (step 6).
+\end{description}
+
+\paragraph{2. A model for each band.} For a trial $(T_{\rm eff}, A_0)$, the star's magnitude in band $x$ is
+\[
+m_x = c - BC_x(T_{\rm eff},\log g,[{\rm Fe/H}],A_0) + \delta_x(T_{\rm eff}),
+\]
+where $BC_x$ is the bolometric correction of a MARCS model atmosphere, reddened by passing that model's spectrum
+through the dust law (so that the extinction in each band depends on the star's own colour), $c$ is one offset common
+to all bands (the bolometric magnitude plus the distance modulus), and $\delta_x$ is an empirical correction: for $G$,
+$BP$ and $RP$, the difference between Mucciarelli, Bellazzini \& Massari's (2021) measured colour--temperature relations
+for giants and MARCS's own colours, applied where those relations are calibrated (down to about 3950\,K at solar
+metallicity) and tapered to zero over the 300\,K below. The coolest giants therefore rest on MARCS alone. In the near
+infrared MARCS agrees with the infrared-flux method to 0.03\,mag and $\delta=0$.
+
+\paragraph{3. How well each band must agree.} Each band's variance adds the photometric error, a floor for what the
+calibrations get wrong, and, for the 2MASS bands, the star's variability:
+$\sigma_x^2=\sigma_{{\rm phot},x}^2+f_x^2+(v_x r)^2$.
+\begin{center}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+ & $G$ & $BP$ & $RP$ & $J$ & $H$ & $K_s$ \\
+\midrule
+floor $f_x$ [mag] & 0.02 & 0.03 & 0.02 & 0.03 & 0.03 & 0.03 \\
+floor below 3800\,K & 0.05 & 0.08 & 0.03 & 0.03 & 0.03 & 0.03 \\
+variability ratio $v_x$ & 0 & 0 & 0 & 0.5 & 0.45 & 0.4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Below 3800\,K, molecular (TiO) bands dominate the blue and green and the models are least reliable there, hence the
+larger floors for $G$ and $BP$.
+
+\paragraph{4. The likelihood on a grid.} $T_{\rm eff}$ from 3000 to 5600\,K by 10\,K and $A_0$ from 0 to 6\,mag by 0.01.
+The common offset $c$ is integrated out, so only the colours constrain $T_{\rm eff}$ and $A_0$; with weights
+$w_x=1/\sigma_x^2$ and residuals $\rho_x=m_x+BC_x-\delta_x$,
+\[
+-2\log L(T_{\rm eff},A_0)=\sum_x w_x(\rho_x-\hat c)^2+\log\sum_x w_x,\qquad \hat c=\sum_x w_x\rho_x\Big/\sum_x w_x,
+\]
+multiplied by the dust map's prior on $A_0$ (a Gaussian truncated at zero) and a flat prior on $T_{\rm eff}$. The
+surface gravity enters the bolometric corrections only weakly; it is set from the star's own luminosity and a mass of
+1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\log(L/L_\odot)$, and the fit iterated twice.
+
+\paragraph{5. The luminosity.} At each grid point, from $K_s$ (the band dust affects least) and the parallax,
+$M_{\rm bol}=K_s-A_K-5\log_{10}(100/\varpi)+BC_K$ and $\log L/L_\odot=-0.4\,(M_{\rm bol}-4.75)$. The star's
+$(\log L,\log T_{\rm eff})$ are the posterior means over the grid, with their $2\times2$ covariance; the parallax's
+and $K_s$'s own errors are added to $\log L$'s variance. An error in $A_0$ moves $L$ and $T_{\rm eff}$ together (more
+dust: hotter and brighter), and the covariance carries that correlation into the population fit.
+
+\paragraph{6. The metallicity.} [Fe/H] shifts the colour relations and the bolometric corrections, so the fitted
+$T_{\rm eff}$ depends on it: little at fixed $A_0$, but a few tens of K per dex through the temperature--extinction
+degeneracy under a dust map's prior, over a hundred under a flat one. The value used is DR4's GSP-Spec [M/H] when its
+first 13 flags are zero, with half its 16th--84th percentile range as the error, inflated by its pull against APOGEE
+(Figure dr15). A star with no clean GSP-Spec value is fitted at the population's $-0.2\pm0.3$\,dex, so that its
+$(L, T_{\rm eff})$ carry that spread, and its measured metallicity is recorded as missing. GSP-Phot is not used
+(decided 2026-12-02): on DR4's band stars it reads 0.24\,dex above GSP-Spec with 0.26\,dex scatter and piles up at its
+grid's edge. The fit is made at the metallicity and at $\pm0.1$\,dex from it; the differences give the derivative of
+$(\log L,\log T_{\rm eff})$ with respect to [Fe/H], which carries the metallicity's error into a $3\times3$ covariance
+of $(\log L,\log T_{\rm eff},[{\rm Fe/H}])$, the population fit's measurement error.
+
+\paragraph{7. What each star gets.} $\log L$, $\log T_{\rm eff}$, the [Fe/H] used and the one measured, the $3\times3$
+covariance, $T_{\rm eff}$ and $A_0$ with their errors, the best $\chi^2$, the number of bands, flags
+(\code{teff\_at\_grid\_edge}, \code{extinction\_extrapolated} beyond MARCS's reddening tables, \code{no\_Ks}), and a
+status:
+\begin{center}
+\small
+\begin{tabular}{rlp{0.62\textwidth}}
+\toprule
+status & name & meaning \\
+\midrule
+0 & fitted & the fit above \\
+1 & no $K_s$ & 2MASS has no $K_s$: no luminosity \\
+2 & no parallax & DR4 gives none, or not a positive one \\
+3 & no Gaia photometry & none of $G$, $BP$, $RP$ in DR3's system (study 105 should leave almost none) \\
+4 & failed & the fit raised \\
+5 & off grid & no MARCS model at the star's $\log g$ and [Fe/H]: the most luminous giants, below $\log g\approx0$,
+  above T1's band \\
+\bottomrule
+\end{tabular}
+\end{center}
+A star with any status but 0 has no $(L, T_{\rm eff})$, is outside the band by construction, and is counted by its
+reason in the population fit's selection.
+
+\section{Where it is weakest}
+\begin{itemize}
+\item \emph{The coolest giants} (below about 3750\,K): MARCS alone, larger floors, few clean GSP-Spec values (dr15), and
+the strongest temperature--extinction degeneracy; reported apart (A48).
+\item \emph{Without a dust map}: the flat prior on $A_0$ leaves the degeneracy to the colours, and $T_{\rm eff}$ and $L$
+widen and correlate.
+\item \emph{The metallicity's offset} runs with $T_{\rm eff}$ (dr15) and is not corrected; the error inflation covers its
+scatter, not its trend.
+\item \emph{The parallax zero point} is 0.0\,mas until DR4's is known: a small, common shift of every luminosity.
+\item \emph{The passbands}: DR3's $G$, $BP$, $RP$, because the relations are calibrated there; DR4's own photometry waits
+for its relations.
+\end{itemize}
+
+\section{Reading the figures}
+\paragraph{dr14, the thermometer's health.} Three panels. \emph{The statuses}: how many stars reached each status of
+the table above; a healthy run has nearly all fitted, few without $K_s$ or parallax, and almost none failed or off the
+grid. \emph{The $\chi^2$ quantiles}: for each fitted star, the probability that a $\chi^2$ with
+as many degrees of freedom as bands less the fitted quantities falls below its best $\chi^2$. If the floors and errors are right, these are
+uniform between 0 and 1 (the dashed line); a pile near 1 means the model cannot match the colours (floors too small, a
+blend, a bad 2MASS match), a pile near 0 floors too large. Injections of synthetic stars came out uniform (A42).
+\emph{The HR diagram}: the fitted stars' $(T_{\rm eff}, L)$ with T1's band; the coolest ($T_{\rm eff}<3750$\,K) in red,
+the stars the thermometer is least sure of. The red clump should sit below the band, the giant branch rise through it.
+The figure is drawn once the run's slim copy is fetched (\code{dr4-thermometer-v2/slim/thermometer.npz}); until then
+its numbers read ``--''.
+
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr14_thermometer}
-\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-2$ degrees of freedom (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's band, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart.}
+\caption{dr14, the thermometer: its statuses; each fitted star's $\chi^2$ as a quantile of $\chi^2$ with $n_{\rm bands}-3$ degrees of freedom (the offset, $T_{\rm eff}$ and $A_0$ fitted) (dashed: uniform); the stars' $(T_{\rm eff}, L)$ with T1's band, the coolest ($T_{\rm eff}<3750$\,K, A48) in red. Expect: few failures, flat quantiles (A42's injections are calibrated), the cool stars reported apart. Read with the status table and the paragraph above: a pile of quantiles near 1 means colours the model cannot match.}
 \end{figure}
+
+\paragraph{dr15, which metallicity to trust.} DR4 gives two metallicities, GSP-Spec (from the RVS spectra) and GSP-Phot
+(from the low-resolution BP/RP spectra). Each is compared, star by star, with two spectroscopic surveys measured at
+much higher resolution, APOGEE (infrared) and GALAH (optical), in bins of the survey's $T_{\rm eff}$. Per bin:
+\emph{the offset}, the median difference (a bias); \emph{the scatter}, its robust width (1.4826 times the median absolute
+deviation); and \emph{the pull}, the robust width of the differences divided by the two stated errors added in
+quadrature, which is 1 if the errors are honest. A pull of 4 means the stated errors are four times too small, so the
+thermometer multiplies GSP-Spec's errors by its pull before using them; the coverage says what share of the list has a
+value at all. What to look for: the offset's trend with $T_{\rm eff}$, which the thermometer does not correct; the
+coolest bin's few matches; and GSP-Phot's larger offset and scatter, why it is not used.
+
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr15_metallicity}
-\caption{dr15, each metallicity source less APOGEE and GALAH, by the reference's $T_{\rm eff}$: offset and robust scatter, with each source's coverage of the list (\drbMetalList{} stars; the thermometer v2's validation, 2026-12-03). The thermometer uses clean GSP-Spec only (DR4's 59-character flags, read as text since v2): \drbMetalCleanCoverage\,\% of the list. Against APOGEE (\drbMetalCleanApogeeN{} stars) it reads \drbMetalCleanApogeeOffset\,dex with \drbMetalCleanApogeeScatter\,dex scatter, its quoted errors \drbMetalCleanApogeePull{} times too small (the thermometer inflates them by this pull); against GALAH (\drbMetalCleanGalahN) \drbMetalCleanGalahOffset\,dex, \drbMetalCleanGalahScatter\,dex, pull \drbMetalCleanGalahPull. The offset runs with $T_{\rm eff}$, \drbMetalCleanApogeeCoolOffset\,dex at 3300--4000\,K to \drbMetalCleanApogeeWarmOffset\,dex at 4500--5200\,K against APOGEE (not corrected), and the coolest giants rarely have a clean value (\drbMetalCleanApogeeCoolN{} APOGEE matches below 4000\,K): they take the population's $[{\rm Fe/H}]\sim\mathcal N(-0.2, 0.3)$. GSP-Phot, not used: \drbMetalPhotApogeeOffset\,dex, \drbMetalPhotApogeeScatter\,dex scatter, pull \drbMetalPhotApogeePull{} against APOGEE. Expect: the coolest giants least reliable (A47, A48).}
+\caption{dr15, each metallicity source less APOGEE and GALAH, by the reference's $T_{\rm eff}$: offset and robust scatter, with each source's coverage of the list (\drbMetalList{} stars; the thermometer v2's validation, 2026-12-03). The thermometer uses clean GSP-Spec only (DR4's 59-character flags, read as text since v2): \drbMetalCleanCoverage\,\% of the list. Against APOGEE (\drbMetalCleanApogeeN{} stars) it reads \drbMetalCleanApogeeOffset\,dex with \drbMetalCleanApogeeScatter\,dex scatter, its quoted errors \drbMetalCleanApogeePull{} times too small (the thermometer inflates them by this pull); against GALAH (\drbMetalCleanGalahN) \drbMetalCleanGalahOffset\,dex, \drbMetalCleanGalahScatter\,dex, pull \drbMetalCleanGalahPull. The offset runs with $T_{\rm eff}$, \drbMetalCleanApogeeCoolOffset\,dex at 3300--4000\,K to \drbMetalCleanApogeeWarmOffset\,dex at 4500--5200\,K against APOGEE (not corrected), and the coolest giants rarely have a clean value (\drbMetalCleanApogeeCoolN{} APOGEE matches below 4000\,K): they take the population's $[{\rm Fe/H}]\sim\mathcal N(-0.2, 0.3)$. GSP-Phot, not used: \drbMetalPhotApogeeOffset\,dex, \drbMetalPhotApogeeScatter\,dex scatter, pull \drbMetalPhotApogeePull{} against APOGEE. Expect: the coolest giants least reliable (A47, A48). Offset: the median difference; scatter: its robust width; pull: the differences over their stated errors, 1 when the errors are honest.}
 \end{figure}
+
+\paragraph{The thermometer against Gaia's own parameters.} dr28 (in the list's chapter) puts the same stars on two HR
+diagrams, Gaia's (FLAME's luminosity, GSP-Phot's $T_{\rm eff}$) and ours. Gaia's temperatures come from fitting the
+BP/RP spectra on a grid, which leaves stripes at its nodes below 4000\,K; ours should not. The band (dr29) is applied
+to ours. The median difference between the two temperature scales and its spread are in dr28's caption.
+
 \chapter{The pilot}
 The pilot: 2\,000 stars of T1's pre-cut list in 15 cells of G epochs (sparse, typical, rich) by S/N, the rich cells
 oversampled, so that every regime of the per-star method is measured before the whole of T1 is run (the DR4 runbook,
