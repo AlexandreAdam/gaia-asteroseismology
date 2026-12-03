@@ -74,3 +74,28 @@ def test_the_checks_run_on_the_stage_s_merged_file(files, tmp_path):  # noqa: F8
         assert np.all(z["rows_in"] > 10)
     summary = json.loads((tmp_path / "checks-merge" / "summary.json").read_text())
     assert summary["stars"] == 3 and summary["failed"] == 0
+
+
+def test_the_common_dip_windows_in_the_package_s_time():
+    from gaia_asteroseismology.observations.common_dips import (
+        DR4_COMMON_DIP_WINDOWS,
+        TIME_TO_BJD,
+        in_common_dips,
+    )
+    assert TIME_TO_BJD == 5197.5 and len(DR4_COMMON_DIP_WINDOWS) == 5
+    t = np.array([7150.0, 7155.99, 7156.0, 6900.0, 7000.0]) - TIME_TO_BJD
+    np.testing.assert_array_equal(in_common_dips(t), [True, True, False, True, False])
+
+
+def test_the_summary_reads_both_readings():
+    from gaia_asteroseismology.tasks.star_checks import summarize
+    n = 30
+    p, clean = np.full(n, 0.5), np.full(n, 0.5)
+    p[:9] = 1e-4                                      # failures from the dips, gone once they are left out
+    checks = {"source_id": np.arange(n), "held_out": np.zeros(n, bool), "error": np.array([""] * n), "ppc_p": p,
+              "ppc_chi2": np.ones(n), "ppc_p_clean": clean, "rows_in_dips": np.full(n, 6.0), "G": np.linspace(10, 14, n)}
+    for k in ("chi2", "ls_low", "ls_high", "outliers"):
+        checks[f"p_{k}"], checks[f"p_{k}_clean"] = p, clean
+    s = summarize(checks)["all"]
+    assert s["ppc_p"]["below_0.01"] == 0.3 and s["ppc_p_clean"]["below_0.01"] == 0.0
+    assert s["p_outliers_clean"]["below_0.05"] == 0.0 and s["rows_in_dips_median"] == 6.0

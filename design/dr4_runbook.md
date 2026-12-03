@@ -728,6 +728,13 @@ stars. NPE's held-out score is clean only on the network's own 36° lune (`--hol
 was in its training sky. A held-out pilot drawn like the bright one (at most 150 stars a cell) holds a few dozen
 stars a patch: the sealed scores are thin until D4.
 
+**The grid after the bright pilot (audit A1, A2, built 2026-12-03).** Grid runs planned after the next `asl software
+update` store each cell's amplitude estimate and s profile and each draw's amplitude (so the population fit can add the
+amplitude relation, a selection on the amplitude or a prior on s without rerunning), and the settled rule no longer
+stops a seed's cell short of its resolution. `dr4-bright-grid-v0` was submitted before them and runs without: its
+cells read NaN there, and narrow seeded peaks on its bright stars may be up to ~0.5 nat short. Do not update the
+software until its stars stage has finished.
+
 **The checks after the bright run's `merge`** (built 2026-12-02; Alexandre submits, plan on rusty):
 ```bash
 gaia-seismo-jobs plan studies/107_dr4_star_checks.py --machine rusty
@@ -738,6 +745,10 @@ four posterior draws; the model's covariance of its rows at each; the outlier ro
 blend and offset columns fitted out; then χ², periodogram power beyond and inside 50 d, and the outlier count, each a
 posterior predictive p-value. 30 genx tasks + a merge, ~10 CPU-h expected, 60 worst. Its `merge/summary.json` gives
 the share below p = 0.01 and 0.05 over the stars outside the held-out sky (expected 1 % and 5 %): the "PPC failure rate" above.
+Each rate twice: on all epochs, and outside DR4's common windows (`_clean`, `observations.common_dips.in_common_windows`;
+the bright pilot kept those epochs). Read the `_clean` rate as the model's; the difference is the instrument's. It is
+not a dip detector: a planted 45 ppt dip on a simulated star was absorbed by the model's slow terms (log Z −2.4 nat,
+ν_max unchanged) and neither reading flagged it.
 Not yet calibrated by injected misspecification (A44), so a clean rate means less than it will.
 
 Then, with D2b's inputs (the bright run's `merge` and the thermometer study 84 reads):

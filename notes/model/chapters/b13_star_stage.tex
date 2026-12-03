@@ -115,7 +115,11 @@ shape $s$ on 7 Gauss--Lobatto nodes in $[0,1]$, which include the single mode $s
   mass to $10^{-3}$ of itself or of the star's evidence; or it is no wider than the population can see
   ($0.004\times0.03$\,dex) and holds under $10^{-3}$ of the evidence.
 \item \textbf{Stop:} at the settled rule (the evidence changing by under 0.01\,nat over two rounds), at
-  $2\times10^4$ cells, or at the star's time budget.
+  $2\times10^4$ cells, or at the star's time budget. The settled rule never stops a seed's cell short of its
+  resolution (audit A2): once the evidence has settled, only the seeds' cells go on being split, and a peak one of them
+  finds (the evidence moving by 0.01\,nat or more) restarts the refinement everywhere. A narrow seeded peak with a
+  modest share of the mass moves the evidence little per round; before this rule it was cut off, 0.5\,nat short on a
+  toy where it held 37\,\% of the mass, now within 0.012\,nat, at about the settled rule's cost.
 \end{enumerate}
 
 \paragraph{The LSP} (\code{lsp\_marginal}; Chapter~\ref{ch:b2_signals}). The LSP lives a decade or more below $\numax$,
@@ -150,6 +154,13 @@ One HDF5 file per shard, and one merged file:
   and Gaia's image diagnostic $A_{\rm IPD}$ where the source has it.
 \item \textbf{The grid's cells:} bounds in $x$ and $u$ and log masses, float32 and compressed, a column cell's profile
   in a table of its own (\code{cells\_format} 2, about ten times smaller than format 1, which a shard begun in it keeps).
+\item \textbf{The amplitude and the shape} (audit A1; A30, A36): every cell's amplitude estimate and error at its best
+  node (\code{a\_hat}, \code{a\_sd}) and its $s$ profile, the log likelihood at each node of $s$ less the cell's,
+  $\pi_j=\log L_j-\log\sum_j w_j L_j$ (\code{s\_profile}; the nodes and weights in the header), so that a prior $p(s)$
+  other than the uniform reweights a cell's mass by $\sum_j w_j e^{\pi_j}p(s_j)$, and an amplitude relation or a selection
+  on the amplitude can replace the interim amplitude prior, without running the grid again; every NPE-IS draw keeps
+  its $\hat A$ and $\sigma_{\hat A}$ ($s$ is one of its coordinates). About 1.85 times the cells' bytes (22 to 41 a
+  cell); a shard begun before the columns reads them back as NaN.
 \item \textbf{The LSP's posterior points}, for the population's LSP science by reweighting.
 \item \textbf{NPE-IS's draws:} $z$, $\log L$, $\log q$, $\log\pi$, float32 and compressed, 40 bytes a draw (about
   160\,kB a star at $K=4096$).

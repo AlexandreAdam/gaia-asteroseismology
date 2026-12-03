@@ -197,7 +197,7 @@ def npe_is_stars(model, unit, *, fitted, priors, box, key, is_draws: int, head_d
             rng = np.random.default_rng([seed, sid, rung] if rung else [seed, sid])
             r = it.estimate(ev, it.head_proposal(z_head, box), box, is_draws, [], rng, keep=True)
             draws = {"z": r.draws["z"], "log_l": r.draws["log_l"], "log_q": r.draws["log_q"],
-                     "log_pi": r.draws["log_pi"]}
+                     "log_pi": r.draws["log_pi"], "a_hat": r.draws["a_hat"], "a_sd": r.draws["a_sd"]}
             if ss.BLEND_DELTA in r.draws:
                 draws[ss.BLEND_DELTA] = r.draws[ss.BLEND_DELTA]
             row = {"log_z": r.log_z, "k_hat": r.k_hat, "is_ess": r.ess, "head_seconds": head_seconds,

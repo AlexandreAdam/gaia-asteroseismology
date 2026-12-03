@@ -25,6 +25,14 @@ dominate a check that drew them: the data's projection on twenty-five columns fa
 * ``outliers``: the rows flagged, against a Poisson count of mean Σ ε_j (approximate: the EM neither finds every
   outlier nor flags none of the inliers).
 
+**Twice, with and without DR4's common windows** (2026-12-03; ``observations.common_dips``): windows of the mission in
+which many stars dip (or scatter) at once, unflagged by DR4, which can read as coherent residuals or as outliers, an
+instrument signature. ``check_star(exclude=…)`` repeats the four statistics at the same draws on the rows outside them
+(``clean``); the difference between the two failure rates is the windows' share. The posterior itself was computed
+with them where the stage kept them. The second reading guards the rate; it is no detector: on a simulated star a
+45 ppt dip over 16 of its 58 epochs within 6 days was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max
+unchanged at the grid's resolution) and neither reading flagged it.
+
 The periodogram's p-values come from ``n_rep`` replicates e = (I − H) z, z ~ N(0, I), at the star's own times (the
 residuals' law under the model, so the replicates need no refit); χ²'s and the count's are analytic. Each p-value is averaged over the
 draws θ_s: the posterior predictive p-value P(T(ỹ) ≥ T(y) | y) of a discrepancy evaluated at θ. ``ppc_p``, the
@@ -200,11 +208,44 @@ def at_theta(ev, theta, amplitude) -> dict:
             "kernel": ev.model.kernel(th, jnp.asarray(amplitude)), "log_likelihood": float(fit.log_likelihood)}
 
 
+def _statistics(a, rows, star, X, f_low, f_high, rng, n_rep: int) -> tuple[dict, dict, int]:
+    """The four statistics and their p-values at one draw (``at_theta``'s ``a``) on ``rows`` (time-ordered, all of the
+    star's rows the check may use): the inliers among them whitened and the columns fitted out; the outliers counted
+    among them against their own prior rates. Returns (values, p-values, degrees of freedom)."""
+    keep = rows[a["gamma"][rows] <= OUTLIER_CUT]
+    S0 = dense_covariance(a["kernel"], star.t[keep], star.band[keep], star.ratio, a["v"][keep])
+    e, Q = whitened_residuals(S0, a["y"][keep], None if X is None else X[keep])
+    t = star.t[keep]
+    n, dof = e.size, e.size - Q.shape[1]
+    chi2 = float(np.sum(e**2))
+    cdf = stats.chi2.cdf(chi2, dof)
+    low, high = (v[0] for v in schuster_max(e, t, f_low, f_high))
+    z = rng.standard_normal((n_rep, n))
+    rep_low, rep_high = schuster_max(z - (z @ Q) @ Q.T, t, f_low, f_high)
+    n_out = int(np.sum(a["gamma"][rows] > OUTLIER_CUT))
+    mean_out = float(np.sum(a["rate"][rows]))
+    values = {"chi2": chi2 / dof, "ls_low": low, "ls_high": high, "outliers": n_out}
+    p = {"chi2": 2 * min(cdf, 1 - cdf),
+         "ls_low": (1 + np.sum(rep_low >= low)) / (1 + n_rep) if f_low.size else 1.0,
+         "ls_high": (1 + np.sum(rep_high >= high)) / (1 + n_rep),
+         "outliers": float(stats.poisson.sf(n_out - 1, mean_out)) if n_out else 1.0}
+    return values, p, dof
+
+
+def _summary(vals: dict, pvals: dict, n_in: list) -> dict:
+    p_mean = {k: float(np.mean(v)) for k, v in pvals.items()}
+    return {"values": {k: np.array(v) for k, v in vals.items()}, "p": p_mean, "rows_in": np.array(n_in),
+            "ppc_chi2": float(np.mean(vals["chi2"])), "ppc_p": float(min(1.0, len(STATS) * min(p_mean.values())))}
+
+
 def check_star(ev, stage: dict, i: int, *, n_draws: int = 4, n_rep: int = 200, rng=None, lsp: bool = True,
-               pieces=None) -> dict:
+               pieces=None, exclude=None) -> dict:
     """Star i's checks (module docstring) with ``ev`` its ``CellEvaluator`` (``lsp_model`` when ``lsp``): per statistic
-    its value at each draw and its p-value averaged over the draws; ``ppc_chi2`` and ``ppc_p`` for the stage's columns. ``pieces``: a
-    grid star's cells (``posterior_z``)."""
+    its value at each draw and its p-value averaged over the draws; ``ppc_chi2`` and ``ppc_p`` for the stage's columns.
+    ``pieces``: a grid star's cells (``posterior_z``). ``exclude``: a mask of the star's rows to leave out of a second
+    reading, ``clean``, the same checks at the same draws on the other rows (DR4's common dips,
+    ``observations.common_dips``: an instrument signature the first reading counts against the model); ``excluded``,
+    how many rows it left out."""
     rng = np.random.default_rng(0) if rng is None else rng
     star = ev.star
     order = np.argsort(star.t, kind="stable")
@@ -212,31 +253,23 @@ def check_star(ev, stage: dict, i: int, *, n_draws: int = 4, n_rep: int = 200, r
     thetas, amps = draw_thetas(ev, z, complete, rng)
     f_low, f_high = bands(star.t)
     X = None if star.X is None or not np.size(star.X) else np.asarray(star.X, float).reshape(star.t.size, -1)
-    vals = {k: [] for k in STATS}
-    pvals = {k: [] for k in STATS}
-    n_in = []
+    clean_rows = None if exclude is None else order[~np.asarray(exclude, bool)[order]]
+    readings = {"all": ({k: [] for k in STATS}, {k: [] for k in STATS}, [])}
+    if clean_rows is not None:
+        readings["clean"] = ({k: [] for k in STATS}, {k: [] for k in STATS}, [])
     for theta, amp in zip(thetas, amps, strict=True):
         a = at_theta(ev, theta, amp)
-        keep = order[a["gamma"][order] <= OUTLIER_CUT]
-        S0 = dense_covariance(a["kernel"], star.t[keep], star.band[keep], star.ratio, a["v"][keep])
-        e, Q = whitened_residuals(S0, a["y"][keep], None if X is None else X[keep])
-        t = star.t[keep]
-        n, dof = e.size, e.size - Q.shape[1]
-        chi2 = float(np.sum(e**2))
-        cdf = stats.chi2.cdf(chi2, dof)
-        low, high = (v[0] for v in schuster_max(e, t, f_low, f_high))
-        z = rng.standard_normal((n_rep, n))
-        rep_low, rep_high = schuster_max(z - (z @ Q) @ Q.T, t, f_low, f_high)
-        n_out = int(np.sum(a["gamma"] > OUTLIER_CUT))
-        mean_out = float(np.sum(a["rate"]))
-        for k, v, p in (("chi2", chi2 / dof, 2 * min(cdf, 1 - cdf)),
-                        ("ls_low", low, (1 + np.sum(rep_low >= low)) / (1 + n_rep) if f_low.size else 1.0),
-                        ("ls_high", high, (1 + np.sum(rep_high >= high)) / (1 + n_rep)),
-                        ("outliers", n_out, float(stats.poisson.sf(n_out - 1, mean_out)) if n_out else 1.0)):
-            vals[k].append(float(v))
-            pvals[k].append(float(p))
-        n_in.append(dof)
-    p_mean = {k: float(np.mean(v)) for k, v in pvals.items()}
-    return {"values": {k: np.array(v) for k, v in vals.items()}, "p": p_mean, "rows_in": np.array(n_in),
-            "ppc_chi2": float(np.mean(vals["chi2"])), "ppc_p": float(min(1.0, len(STATS) * min(p_mean.values()))),
-            "complete": complete}
+        for name, rows in (("all", order), ("clean", clean_rows)):
+            if name not in readings:
+                continue
+            values, p, dof = _statistics(a, rows, star, X, f_low, f_high, rng, n_rep)
+            vals, pvals, n_in = readings[name]
+            for k in STATS:
+                vals[k].append(float(values[k]))
+                pvals[k].append(float(p[k]))
+            n_in.append(dof)
+    out = {**_summary(*readings["all"]), "complete": complete}
+    if clean_rows is not None:
+        out["clean"] = _summary(*readings["clean"])
+        out["excluded"] = int(star.t.size - clean_rows.size)
+    return out

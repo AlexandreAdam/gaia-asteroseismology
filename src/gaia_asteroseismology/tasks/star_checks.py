@@ -8,6 +8,11 @@
   the checks: ``checks_<i>.npz``, one row per star (source_id, ppc_chi2, ppc_p, each statistic's p-value and its value
   averaged over the draws, the inlier rows, whether the row is held out). A star that fails is recorded with NaN and its
   error, not dropped.
+* Each check is computed twice (unless ``--skip-dip-reading``): on every epoch the stage used, and outside DR4's
+  common windows (``observations.common_dips.in_common_windows``: the five dips and the bright-scatter window, in
+  which many stars move at once, unflagged; the ``_clean`` columns), so that the windows' share of the failures can be
+  read off. It guards the rate, it does not detect a dip: on a simulated star a 45 ppt dip over 16 of its 58 epochs
+  was absorbed by the model's slow terms (log Z 2.4 nat lower, ν_max unchanged) and neither reading flagged it.
 * ``star-checks-merge --from-stage C --from-count N``: the N files into ``checks.npz`` and ``summary.json``: the share
   of stars under p = 0.01 and 0.05 per statistic and for ``ppc_p``, over the stars **not held out** only (those
   outside DR4's held-out sky, the lune and the bulge wedge, ``rehearsal.held_out_by_sky``: the DR4 runbook's D2
@@ -27,6 +32,7 @@ code                math        meaning
 ``ppc_p``           —           the smallest of the four p-values times four, capped at 1
 ``p_<statistic>``   —           each statistic's posterior predictive p-value (``predictive_checks.STATS``)
 ``held_out``        —           in DR4's held-out sky (``rehearsal.held_out_by_sky``): unread by the summary
+``*_clean``         —           the same column outside DR4's common windows; ``rows_in_dips`` the rows left out
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A44, "Checking the model against the data"; the DR4
@@ -43,8 +49,9 @@ import numpy as np
 from .registry import task
 
 HOLD_OUT_SKY = "test"                               # DR4's held-out sky (``rehearsal.held_out_by_sky``)
-COLUMNS = ("ppc_chi2", "ppc_p") + tuple(f"p_{k}" for k in ("chi2", "ls_low", "ls_high", "outliers")) \
-    + tuple(f"value_{k}" for k in ("chi2", "ls_low", "ls_high", "outliers")) + ("rows_in", "G", "seconds")
+_STATS = ("chi2", "ls_low", "ls_high", "outliers")
+_READING = ("ppc_chi2", "ppc_p") + tuple(f"p_{k}" for k in _STATS) + tuple(f"value_{k}" for k in _STATS) + ("rows_in",)
+COLUMNS = _READING + tuple(f"{c}_clean" for c in _READING) + ("rows_in_dips", "G", "seconds")
 
 
 def _path(ctx, p: str) -> Path:
@@ -54,8 +61,9 @@ def _path(ctx, p: str) -> Path:
 @task("star-checks")
 def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "", n_q: int = 9, n_s: int = 7,
                 n_draws: int = 4, n_rep: int = 200, seed: int = 0, blend_prior: str = "", thermometer: str = "",
-                hold_out_sky: str = HOLD_OUT_SKY):
+                hold_out_sky: str = HOLD_OUT_SKY, skip_dip_reading: bool = False):
     """The checks of the module docstring for this index's slice of the stage's stars."""
+    from ..observations.common_dips import in_common_windows
     from ..observations.hdf5_files import read_lightcurves
     from ..population_inference.exponent_fit import pieces_from_cells
     from ..star_inference import predictive_checks as pc
@@ -108,13 +116,18 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
             pieces = None
             if not (int(st["draws_count"][i]) if "draws_count" in st else 0):
                 pieces = pieces_from_cells(ss.star_cells(stage, int(i)), attrs["u_edges"])
+            dips = None if skip_dip_reading else in_common_windows(star.t)
             res = pc.check_star(ev, stage, int(i), n_draws=n_draws, n_rep=n_rep,
-                                rng=np.random.default_rng([seed, sid]), lsp=lsp, pieces=pieces)
-            out["ppc_chi2"][j], out["ppc_p"][j] = res["ppc_chi2"], res["ppc_p"]
-            for k in pc.STATS:
-                out[f"p_{k}"][j] = res["p"][k]
-                out[f"value_{k}"][j] = float(np.mean(res["values"][k]))
-            out["rows_in"][j] = float(np.mean(res["rows_in"]))
+                                rng=np.random.default_rng([seed, sid]), lsp=lsp, pieces=pieces, exclude=dips)
+            for suffix, r in (("", res), ("_clean", res.get("clean"))):
+                if r is None:
+                    continue
+                out[f"ppc_chi2{suffix}"][j], out[f"ppc_p{suffix}"][j] = r["ppc_chi2"], r["ppc_p"]
+                for k in pc.STATS:
+                    out[f"p_{k}{suffix}"][j] = r["p"][k]
+                    out[f"value_{k}{suffix}"][j] = float(np.mean(r["values"][k]))
+                out[f"rows_in{suffix}"][j] = float(np.mean(r["rows_in"]))
+            out["rows_in_dips"][j] = float(res.get("excluded", 0))
             print(f"star {sid}: ppc_p {res['ppc_p']:.3g}, χ²/n {res['ppc_chi2']:.2f}, "
                   + ", ".join(f"p_{k} {res['p'][k]:.3g}" for k in pc.STATS), flush=True)
         except Exception as error:                     # noqa: BLE001  (one star's failure must not stop the task)
@@ -131,14 +144,18 @@ def star_checks(ctx, stars: str = "", lightcurves: str = "", instrument: str = "
 
 
 def summarize(checks: dict, levels=(0.01, 0.05)) -> dict:
-    """The summary of the module docstring from the merged columns: over the stars checked and not held out."""
+    """The summary of the module docstring from the merged columns: over the stars checked and not held out; each rate
+    on all epochs and, where computed, outside DR4's common dips (``_clean``)."""
     ok = np.isfinite(checks["ppc_p"]) & ~np.asarray(checks["held_out"], bool)
-    keys = ("ppc_p",) + tuple(k for k in checks if k.startswith("p_"))
+    keys = ("ppc_p",) + tuple(k for k in checks if k.startswith("p_") and not k.endswith("_clean"))
+    keys += tuple(f"{k}_clean" for k in keys if f"{k}_clean" in checks and np.isfinite(checks[f"{k}_clean"]).any())
 
     def rates(sel):
         return {"n": int(sel.sum()),
                 **{k: {f"below_{lv}": float(np.mean(checks[k][sel] < lv)) if sel.any() else None for lv in levels}
                    for k in keys},
+                "rows_in_dips_median": (float(np.median(checks["rows_in_dips"][sel])) if "rows_in_dips" in checks
+                                        and sel.any() else None),
                 "chi2_per_row_median": float(np.median(checks["ppc_chi2"][sel])) if sel.any() else None}
     out = {"stars": int(len(checks["source_id"])), "failed": int(np.sum(np.asarray(checks["error"]) != "")),
            "held_out_unread": int(np.sum(np.asarray(checks["held_out"], bool))), "all": rates(ok)}

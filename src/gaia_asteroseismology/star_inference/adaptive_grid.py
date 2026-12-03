@@ -204,7 +204,10 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
     fit stops the refinement, and a round that would not fit splits only the heaviest cells that do, then stops.
     ``progress``: called with each round's history entry (after the coarse pass, then after every round).
     ``settle_tol``: stop once log Z has changed by less than this [nat] over ``settle_rounds`` consecutive rounds (the
-    "settled" rule of T1.15's arms; None: refine until the cells converge, the cap or the budget)."""
+    "settled" rule of T1.15's arms; None: refine until the cells converge, the cap or the budget). Never while a seed's
+    cell is still being split (audit A2: a narrow seeded peak with a modest share of the mass moves log Z little per
+    round and was cut off, 0.5 nat short at a 37 % share): once log Z has settled, only the seeds' cells are split, and
+    if one of them moves log Z by ``settle_tol`` or more, every cell is refined again."""
     t_start = time.monotonic()
     x0, x1 = map(float, x_range)
     u0, u1 = map(float, u_range)
@@ -245,6 +248,7 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
     seeds = np.asarray(list(seeds), float)
     converged = np.zeros(ll.size, bool)
     hit_cap = hit_floor = hit_time = settled = False
+    seeds_only = False                                  # log Z settled, seeds still unresolved: split only theirs (A2)
     rounds = 0
     history = [{"cells": int(ll.size), "split": 0, "evaluations": int(n_eval),
                 "log_z": float(np.logaddexp.reduce(ll + np.log((xh - xl) * (uh - ul)))),
@@ -330,7 +334,7 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
             unbalanced.append(flag)
         bal_x, bal_u = unbalanced[0] & can_x, unbalanced[1] & can_u
         seeded = has_seed & can_x & ((xh - xl) > seed_width)
-        want = matters | seeded | bal_x | bal_u
+        want = seeded if seeds_only else matters | seeded | bal_x | bal_u
         split = want & (can_x | can_u)
         hit_floor |= bool(np.any(want & ~(can_x | can_u) & ~converged))
         if not split.any():
@@ -419,9 +423,13 @@ def refine(f: Callable, x_range, u_range, seeds=(), coarse_step: float = COARSE_
                                / max(history[-1]["evaluations"] - history[-2]["evaluations"], 1))
         if progress is not None:
             progress(history[-1])
+        if seeds_only and abs(history[-1]["log_z"] - history[-2]["log_z"]) >= settle_tol:
+            seeds_only = False                          # a seed found mass: refine everything again
         if settle_tol is not None and len(history) > settle_rounds:
             recent = [h["log_z"] for h in history[-(settle_rounds + 1):]]
-            if max(recent) - min(recent) < settle_tol:
+            if max(recent) - min(recent) < settle_tol and seeded.any():
+                seeds_only = True                       # settled but for the seeds: they go on down alone (A2)
+            elif max(recent) - min(recent) < settle_tol:
                 var_x = np.concatenate([var_x[stay], *vx_parts])
                 var_u = np.concatenate([var_u[stay], *vu_parts])
                 settled = True

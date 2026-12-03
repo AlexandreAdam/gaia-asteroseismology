@@ -214,3 +214,26 @@ def test_the_settled_rule_stops_once_log_z_stops_moving():
     assert abs(settled.log_evidence - full.log_evidence) < 1e-2
     z = [h["log_z"] for h in settled.history[-3:]]
     assert max(z) - min(z) < 1e-3
+
+
+def test_the_settled_rule_waits_for_a_seeded_peak():
+    """Audit A2: a narrow seeded peak far from the bulk, 37 % of the mass, moves log Z little per round; the settled
+    rule stopped after two rounds 0.47 nat short. Once settled, the seeds' cells go on down alone, and the peak they
+    find restarts the refinement."""
+    mu_n, s_n = -0.3013, 2e-4
+
+    def f(x, u):
+        return np.logaddexp(gauss(x, -1.5, 0.05), gauss(x, mu_n, s_n, 5.0))
+
+    truth = np.log((0.05 * SQ2PI + np.exp(5.0) * s_n * SQ2PI) * DU)
+    kw = {"seeds": [np.log10(10 ** mu_n * 1.0001)], "seed_resolution": 1 / 2000}
+    settled = ag.refine(f, X_RANGE, U_RANGE, settle_tol=0.01, settle_rounds=2, **kw)
+    assert abs(settled.log_evidence - truth) < 0.02
+    full = ag.refine(f, X_RANGE, U_RANGE, **kw)
+    seed = kw["seeds"][0]
+
+    def seed_width(g):
+        inside = (g.x_lo <= seed) & (g.x_hi > seed)
+        return np.max(g.x_hi[inside] - g.x_lo[inside])
+    assert seed_width(settled) == seed_width(full)                 # the seed taken as far down as the full rule takes it
+    assert settled.n_evaluations <= full.n_evaluations

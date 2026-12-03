@@ -8,7 +8,11 @@ For each star of ``dr4-bright-grid-v0/merge/stars.h5`` with status ok or time (`
 built densely, the outlier rows set aside, the rest whitened and the linear columns fitted out; then the residuals' χ²,
 the largest periodogram power at periods beyond 50 d (a long secondary period, a drift) and at shorter ones (a
 periodicity the template misses), and the count of outlier rows, each a posterior predictive p-value. The light curves
-and the instrument are the stage's own (read from the stage file's header).
+and the instrument are the stage's own (read from the stage file's header). Every check is read twice, on all the
+epochs the stage used and outside DR4's common windows (``observations.common_dips.in_common_windows``: five dips and
+a bright-scatter window in which many stars move at once, unflagged by DR4; the ``_clean`` columns): the bright pilot
+kept those epochs, and they could read as the model's failures (on a simulated star a planted 45 ppt dip was absorbed
+by the model's slow terms instead, flagged by neither reading).
 
   checks  ``star-checks``: 30 genx tasks of one core, 8 GB, 2 h (about 30 stars each; a star takes 20–60 s on the
           laptop).
@@ -20,7 +24,8 @@ and the instrument are the stage's own (read from the stage file's header).
 pilot r2 (``rehearsal-v1-pilot-r2/merge1``, NPE-IS draws), run locally.
 
 **Reading.** ``merge/summary.json``: per statistic the share of stars below p = 0.01 and 0.05 (1 % and 5 % expected
-if the model and the approximations hold), and by G third; then, in ``checks.npz``, the stars with the smallest
+if the model and the approximations hold), on all epochs and outside the common windows (``_clean``; their difference is
+the windows' share), and by G third (the dips deepen with G); then, in ``checks.npz``, the stars with the smallest
 ``ppc_p`` to look at (outside the held-out sky). The p-values' power and calibration are not yet measured by injected
 misspecification (A44): a clean result means less than it will.
 

@@ -302,7 +302,7 @@ class ImportanceTerms:
     log_z: float                  # log Î with p_Λ = 1 over (x, u): the star's evidence under the interim priors
     n_evaluations: int
     ess_population: np.ndarray = None   # the effective sample size of the weights times each density (A51)
-    draws: dict = None                  # with keep=True: z, log_l, log_q, log_pi per draw (reusable: any p_Λ later),
+    draws: dict = None                  # with keep=True: z, log_l, log_q, log_pi, Â, σ_Â per draw (any p_Λ later),
     #                                     and blend_delta (each blend node's offset) with the star's blend mixture
     k_hat_population: np.ndarray = None  # k̂ of the weights times each density (the target a guided proposal aims at)
 
@@ -325,10 +325,13 @@ def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = F
     log_pi = box.log_prior(z)
     ok = np.isfinite(log_pi) & np.isfinite(log_q) & np.all(np.isfinite(z), axis=1)
     ll = np.full(k, -np.inf)
+    a_hat, a_sd = np.full(k, np.nan), np.full(k, np.nan)
     delta = None
     if ok.any():
         out = evaluator.likelihoods(theta_of_z(z[ok]))
         ll[ok] = out[0]
+        if len(out) > 2:                              # the amplitude's Laplace estimate and error (audit A1)
+            a_hat[ok], a_sd[ok] = out[1], out[2]
         if len(out) > 3:                              # the star's blend mixture: each node's offset (``grid_evaluator``)
             delta = np.full((k, out[3].shape[1]), np.nan)
             delta[ok] = out[3]
@@ -347,7 +350,7 @@ def estimate_from_draws(evaluator, z, log_q, box: Box, densities, keep: bool = F
     ess = float(w.sum() ** 2 / np.sum(w**2))
     k_hat = float(psis(log_w[np.isfinite(log_w)])[1]) if np.isfinite(log_w).sum() > 10 else np.nan
     log_z = float(np.max(log_w) + np.log(w.mean()))
-    draws = {"z": z, "log_l": ll, "log_q": log_q, "log_pi": log_pi} if keep else None
+    draws = {"z": z, "log_l": ll, "log_q": log_q, "log_pi": log_pi, "a_hat": a_hat, "a_sd": a_sd} if keep else None
     if keep and delta is not None:
         draws["blend_delta"] = delta
     return ImportanceTerms(np.array(terms), np.array(se), ess, k_hat, log_z, int(ok.sum()), np.array(ess_pop), draws,
