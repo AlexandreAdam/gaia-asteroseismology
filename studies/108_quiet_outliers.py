@@ -259,15 +259,15 @@ def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
         x = ps.bjd(edges[:-1] - support.TIME_TO_BJD) + 1.0
         for lo, hi in support.DR4_COMMON_DIP_WINDOWS:
             ax[0].axvspan(lo - 2, hi + 2, color=ps.COLOURS[3], alpha=0.3, lw=0)   # widened to show at this scale
-        ax[0].plot(x, low_share, color=ps.COLOURS[0], lw=1.2, label=r"Fainter by $>5$ robust $\sigma$")
-        ax[0].plot(x, high_share, color="0.55", lw=0.9, label=r"Brighter by $>5$ robust $\sigma$")
+        ax[0].plot(x, low_share, color=ps.COLOURS[0], lw=1.2, label=r"Fainter by $>5\sigma$")
+        ax[0].plot(x, high_share, color="0.55", lw=0.9, label=r"Brighter by $>5\sigma$")
         ax[0].set(yscale="log", ylim=(0.3, 70), ylabel=r"Share of the epochs [\%]")
         for lo, hi in support.DR4_COMMON_BRIGHT_WINDOWS:
             ax[0].axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.3, lw=0)
         ax[0].plot([], [], "s", color=ps.COLOURS[3], alpha=0.3, ms=9, label="Dip windows (widened 2 days)")
         ax[0].plot([], [], "s", color=ps.COLOURS[2], alpha=0.3, ms=9, label="Bright-scatter window")
         ax[0].legend(loc="upper right", fontsize=10)
-        ax[0].set_title("Quiet stars' epochs, in 2-day bins", fontsize=11, loc="left")
+        ax[0].set_title("Observed epochs, in 2-day bins", fontsize=11, loc="left")
         ps.time_axis(ax[0])
         lo, hi = support.DR4_COMMON_DIP_WINDOWS[-1]
         seen = np.flatnonzero((m & (b >= lo) & (b < hi)).any(1))
@@ -283,7 +283,7 @@ def common_dips(path=RUN / "quiet" / "epochs.npz", write: bool = True) -> dict:
         ax[1].set_yticks(ticks, [str(v) for v in ticks])
         ax[1].yaxis.set_minor_locator(plt.NullLocator())
         ax[1].set(xlim=(lo - 12, hi + 12), xlabel=ps.TIME_LABEL, ylabel=r"$\Delta F/F$ [ppt]")
-        ax[1].set_title(rf"{pick.size} of the {seen.size:,} quiet stars observed in BJD 2\,45{lo:.0f}--{hi:.0f}",
+        ax[1].set_title(rf"{pick.size} of the {seen.size:,} stars observed in BJD 2\,45{lo:.0f}--{hi:.0f}",
                         fontsize=11, loc="left")
         ps.save(fig, "qo02_common_dips.pdf", write)
     return nums
@@ -314,7 +314,7 @@ def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, wr
     """qo03_<k>: where the common dips happen, one figure per window (and the bright-scatter window). One sky map per window (``study_support.DR4_COMMON_DIP_WINDOWS``), Galactic
     Mollweide: the quiet stars observed in the window (grey), those dipping there (an epoch more than 5 MAD below their
     median; red), and, when DR4's scan law has been fetched (``SCAN_LAW``), Gaia's scan circles during the window,
-    at the window's start, middle and end, thin and dashed, over the stars. Positions from each
+    coloured by time, one a day (half a day in a short window), translucent over the stars. Positions from each
     source_id's level-12 pixel."""
     import astropy.units as u
     import healpy as hp
@@ -349,21 +349,21 @@ def common_dip_sky(path=RUN / "quiet" / "epochs.npz", scan_law_path=SCAN_LAW, wr
             ax.scatter(x[flagged], yy[flagged], s=1.4, color=ps.COLOURS[3] if kind == "dip" else ps.COLOURS[2],
                        rasterized=True, lw=0, zorder=4)
             if scan_law is not None:
-                step = (hi - lo) / 2                              # the window's start, middle and end only
-                circles = scan_circles(scan_law, lo - support.TIME_TO_BJD, hi - support.TIME_TO_BJD + 1e-6, step)
+                step = 1.0 if hi - lo > 3 else 0.5               # one a day (half a day in a short window)
+                circles = scan_circles(scan_law, lo - support.TIME_TO_BJD, hi - support.TIME_TO_BJD, step)
                 cmap = plt.get_cmap("viridis")
                 for j, (tc, cl, cb) in enumerate(circles):
                     cx = np.radians(-((cl + 180) % 360 - 180))
                     cut = np.flatnonzero(np.abs(np.diff(cx)) > np.pi) + 1      # no line across the map's edge
                     for seg_x, seg_y in zip(np.split(cx, cut), np.split(np.radians(cb), cut), strict=True):
-                        ax.plot(seg_x, seg_y, color=cmap(j / max(len(circles) - 1, 1)), lw=1.0, ls=(0, (4, 3)), zorder=5)
-                for j, label in enumerate(("start", "middle", "end")[:len(circles)]):
-                    ax.plot([], [], ls="--", lw=1.2, color=cmap(j / max(len(circles) - 1, 1)),
-                            label=f"Scan circle, window's {label}")
-                ax.legend(loc="lower center", bbox_to_anchor=(0.5, -0.32), ncol=3, frameon=False, fontsize=9)
+                        ax.plot(seg_x, seg_y, color=cmap(j / max(len(circles) - 1, 1)), lw=2.2, alpha=0.3, zorder=5,
+                                solid_capstyle="round")
+                sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, hi - lo))
+                cbar = fig.colorbar(sm, ax=ax, fraction=0.03, pad=0.02)
+                cbar.set_label("Scan circle: days into the window", fontsize=9)
             word = "dipping" if kind == "dip" else "brighter"
-            ax.set_title(f"BJD 2\\,45{lo:.0f}--{hi:.0f}: {int(seen.sum()):,} quiet stars observed, "
-                         f"{int(flagged.sum()):,} {word} by $>5$ robust $\\sigma$", fontsize=10, loc="left")
+            ax.set_title(f"BJD 2\\,45{lo:.0f}--{hi:.0f}: {int(seen.sum()):,} observed, "
+                         f"{int(flagged.sum()):,} {word} by $>5\\sigma$", fontsize=10, loc="left")
             name = f"qo03_{k + 1}_sky_{lo:.0f}_{hi:.0f}.pdf"
             ps.save(fig, name, write)
             names.append(name)
