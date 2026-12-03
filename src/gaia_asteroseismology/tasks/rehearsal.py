@@ -29,8 +29,9 @@ lab notebook A49; PLAN T1.14f).
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
   ``population-fit --hold-out``'s fit on the stars it left out; with or without a truth, the calibration on the data
   (each star's measured νmax and Δν against the law's prediction, ``predictive.calibration_pit``).
-* ``population-fit --hold-out-sky test`` and ``population-predictive --hold-out-sky test``: DR4's held-out stars, a
-  lune of the sky, ecliptic longitude 96°–168° pole to pole, the network's test lune inside it (``held_out_by_sky``). ``--fold k/K`` on both: cross-validation by sectors of the
+* ``population-fit --hold-out-sky test`` and ``population-predictive --hold-out-sky test``: DR4's held-out stars, two
+  regions of the sky pole to pole, a lune of ecliptic longitude 96°–168° (the network's test lune inside it) and a
+  wedge of 9° on the Galactic centre, 262.3°–271.3° (``held_out_by_sky``); the predictive check reports each apart. ``--fold k/K`` on both: cross-validation by sectors of the
   sky outside that lune (``fold_by_sky``); ``population-cv --predictive F1,…,FK`` pools the K folds' scores and
   calibration (study 106).
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
@@ -459,6 +460,8 @@ def ecliptic_longitude_of(source_id) -> np.ndarray:
 
 
 HELD_OUT_WIDTH = 72.0                               # DR4's held-out lune [deg] (Alexandre, 2026-12-02; module docstring)
+BULGE_WEDGE = (266.84, 9.0)                         # DR4's held-out bulge wedge: centre (the Galactic centre's ecliptic
+#                                                     longitude) and width [deg] (Alexandre, 2026-12-03)
 
 
 def held_out_lune() -> tuple[float, float]:
@@ -470,31 +473,48 @@ def held_out_lune() -> tuple[float, float]:
     return (lune_edges(SKY_SPLIT_SEED)["test"] - (HELD_OUT_WIDTH - WIDTH)) % 360.0, HELD_OUT_WIDTH
 
 
+def bulge_wedge() -> tuple[float, float]:
+    """DR4's held-out bulge wedge, (western edge, width) [deg] of ecliptic longitude, pole to pole: 9° centred on the
+    Galactic centre's longitude (262.3°–271.3°), 8.5 % of T1's band (73 656 of 868 485 stars; with the lune, 18.4 %). The lune lies wholly on the anticentre side;
+    the wedge seals a test where most of the stars are and where crowding and blends, extinction, sparse sampling near
+    the ecliptic and a metal-rich, old population would show a law's or a likelihood's failure."""
+    centre, width = BULGE_WEDGE
+    return (centre - width / 2) % 360.0, width
+
+
 def held_out_by_sky(source_id, region: str = "test") -> np.ndarray:
-    """The held-out stars on real data as a region of the sky (Alexandre, 2026-12-02): ``region`` "test", DR4's
-    held-out lune (``held_out_lune``: ecliptic longitude 96°–168° pole to pole, the network's test lune inside it), so
-    that nothing that varies across the sky (the scanning law, the jitter's map, crowding) is shared between the
-    held-out stars and their neighbours in the fit; "network-test" and "validation", the network's own 36° lunes
+    """The held-out stars on real data as regions of the sky (Alexandre, 2026-12-02 and 03): ``region`` "test", DR4's
+    held-out sky, the lune (``held_out_lune``: ecliptic longitude 96°–168° pole to pole, the network's test lune inside
+    it) and the bulge wedge (``bulge_wedge``: 262.3°–271.3°), so that nothing that varies across the sky (the scanning
+    law, the jitter's map, crowding) is shared between the held-out stars and their neighbours in the fit; "lune" and
+    "bulge", each patch alone (to read their scores apart); "network-test" and "validation", the network's own 36° lunes
     (``epoch_library.sky_split``, seed ``SKY_SPLIT_SEED``)."""
     from ..simulation.epoch_library import SPLITS, in_lune, sky_split
     lon = ecliptic_longitude_of(source_id)
-    if region == "test":
+    if region == "lune":
         return in_lune(lon, *held_out_lune())
+    if region == "bulge":
+        return in_lune(lon, *bulge_wedge())
+    if region == "test":
+        return in_lune(lon, *held_out_lune()) | in_lune(lon, *bulge_wedge())
     if region in ("network-test", "validation"):
         return sky_split(lon, SKY_SPLIT_SEED) == SPLITS["test" if region == "network-test" else region]
-    raise ValueError(f"--hold-out-sky is 'test', 'network-test' or 'validation', not {region!r}")
+    raise ValueError(f"--hold-out-sky is 'test', 'lune', 'bulge', 'network-test' or 'validation', not {region!r}")
 
 
 def fold_by_sky(source_id, folds: int) -> np.ndarray:
     """Each star's cross-validation fold as a sector of the sky: the ecliptic longitude outside DR4's held-out lune
     (288°) cut into ``folds`` contiguous sectors, pole to pole, from the lune's eastern edge (with 8, sectors of 36°,
-    one of them the network's validation lune); −1 for the stars in the held-out lune, which no fold touches."""
+    one of them the network's validation lune); −1 for the stars of the held-out sky (the lune and the bulge wedge, which
+    lies inside one sector and is cut out of it), which no fold touches."""
+    from ..simulation.epoch_library import in_lune
     if folds < 2:
         raise ValueError(f"folds ≥ 2, not {folds}")
     west, width = held_out_lune()
-    off = (ecliptic_longitude_of(source_id) - (west + width)) % 360.0
+    lon = ecliptic_longitude_of(source_id)
+    off = (lon - (west + width)) % 360.0
     k = np.minimum(np.floor(off / ((360.0 - width) / folds)), folds - 1).astype(int)
-    return np.where(off >= 360.0 - width, -1, k)
+    return np.where((off >= 360.0 - width) | in_lune(lon, *bulge_wedge()), -1, k)
 
 
 def parse_fold(fold: str) -> tuple[int, int]:
@@ -643,12 +663,13 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     return result
 
 
-def calibration_groups(res: dict, g, ell, min_stars: int = 5) -> dict:
+def calibration_groups(res: dict, g, ell, min_stars: int = 5, extra: dict | None = None) -> dict:
     """The calibration's coverage (``predictive.coverage`` of ``pit_obs``). The headline is ``informative``, the stars
     whose likelihood in νmax is narrower than the law's prediction (r < 1: only there does the check test the law), with
     its G thirds (brightest first) and ℓ̂ thirds (faintest first) inside it; beside it ``all`` and the informativeness
-    bins ``sharp`` (r < ½), ``mid`` (½–2) and ``weak`` (> 2, where the PIT reflects the grid's box, not the law). Groups
-    under ``min_stars`` left out."""
+    bins ``sharp`` (r < ½), ``mid`` (½–2) and ``weak`` (> 2, where the PIT reflects the grid's box, not the law);
+    ``extra``, named masks whose informative stars form groups of their own (the held-out patches). Groups under
+    ``min_stars`` left out."""
     from ..population_inference import predictive as pr
     p = np.asarray(res["pit_obs"], float)
     r = np.asarray(res["informativeness"], float)[:, 0]
@@ -660,6 +681,8 @@ def calibration_groups(res: dict, g, ell, min_stars: int = 5) -> dict:
             groups.update({f"{name}1": info & (v < lo), f"{name}2": info & (v >= lo) & (v < hi),
                            f"{name}3": info & (v >= hi)})
     groups.update(sharp=r < 0.5, mid=(r >= 0.5) & (r <= 2), weak=r > 2)
+    for name, sel in (extra or {}).items():          # e.g. each held-out patch, its informative stars
+        groups[name] = info & np.asarray(sel, bool)
     out = {k: pr.coverage(p[sel]) for k, sel in groups.items()
            if sel.sum() >= min_stars or (k in ("informative", "all") and sel.any())}
     out["informative_share"] = float(np.mean(info)) if len(p) else None
@@ -744,12 +767,17 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     if tr is not None:
         y_true = tr["logy"][np.array([t_index[int(s)] for s in sid[use]], int)]
     res = pr.posterior_predictive(fz["theta"], fz["covariance"], data, y_true, law, n_theta, seed)
+    patches = ({k: held_out_by_sky(sid[use], k) for k in ("lune", "bulge")}
+               if hold_out_sky == "test" and tr is None and not fold else {})
     out = {"stars": int(use.size), "model": model or "baseline", "n_theta": n_theta, "fold": fold or None,
            "fit_converged": fit_converged,
            "score_mean": float(np.mean(res["score"])), "score_sum": float(np.sum(res["score"])),
            "predictive_sd_median": np.median(res["sd"], axis=0).tolist(),
            "theta_draws_used": res["theta_draws_used"], "theta_draws_dropped": res["theta_draws_dropped"],
-           "calibration": calibration_groups(res, np.asarray(st["G"], float)[use], meas["L_obs"])}
+           "calibration": calibration_groups(res, np.asarray(st["G"], float)[use], meas["L_obs"], extra=patches)}
+    if patches:                                     # the held-out sky's patches read apart (scores and stars)
+        out["patches"] = {k: {"stars": int(np.sum(v)), "score_mean": float(np.mean(res["score"][v])) if v.any()
+                              else None} for k, v in patches.items()}
     per_star = {"source_id": sid[use], "score": res["score"], "mean": res["mean"], "sd": res["sd"],
                 "y_hat": res["y_hat"], "sd_hat": res["sd_hat"], "pit_obs": res["pit_obs"],
                 "informativeness": res["informativeness"], "G": np.asarray(st["G"], float)[use],

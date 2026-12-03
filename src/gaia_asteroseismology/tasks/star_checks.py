@@ -10,7 +10,8 @@
   error, not dropped.
 * ``star-checks-merge --from-stage C --from-count N``: the N files into ``checks.npz`` and ``summary.json``: the share
   of stars under p = 0.01 and 0.05 per statistic and for ``ppc_p``, over the stars **not held out** only (those
-  outside the network's test lune of the sky, ``rehearsal.held_out_by_sky``: the DR4 runbook's D2 rule), and by G
+  outside DR4's held-out sky, the lune and the bulge wedge, ``rehearsal.held_out_by_sky``: the DR4 runbook's D2
+  rule), and by G
   third; the held-out stars' rows stay in the file,
   unread by the summary.
 
@@ -25,7 +26,7 @@ code                math        meaning
 ``ppc_chi2``        χ²/(n − p)  the whitened residuals' χ² per degree of freedom, mean over the draws
 ``ppc_p``           —           the smallest of the four p-values times four, capped at 1
 ``p_<statistic>``   —           each statistic's posterior predictive p-value (``predictive_checks.STATS``)
-``held_out``        —           in DR4's held-out lune of the sky (``rehearsal.held_out_by_sky``): unread by the summary
+``held_out``        —           in DR4's held-out sky (``rehearsal.held_out_by_sky``): unread by the summary
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A44, "Checking the model against the data"; the DR4
@@ -41,7 +42,7 @@ import numpy as np
 
 from .registry import task
 
-HOLD_OUT_SKY = "test"                               # DR4's held-out lune (``rehearsal.held_out_by_sky``)
+HOLD_OUT_SKY = "test"                               # DR4's held-out sky (``rehearsal.held_out_by_sky``)
 COLUMNS = ("ppc_chi2", "ppc_p") + tuple(f"p_{k}" for k in ("chi2", "ls_low", "ls_high", "outliers")) \
     + tuple(f"value_{k}" for k in ("chi2", "ls_low", "ls_high", "outliers")) + ("rows_in", "G", "seconds")
 

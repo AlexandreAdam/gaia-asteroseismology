@@ -13,14 +13,15 @@ and the instrument are the stage's own (read from the stage file's header).
   checks  ``star-checks``: 30 genx tasks of one core, 8 GB, 2 h (about 30 stars each; a star takes 20–60 s on the
           laptop).
   merge   ``star-checks-merge``: ``checks.npz`` and ``summary.json`` (1 genx task, 15 min). The summary's rates are over
-          the stars **not held out** only (the runbook's D2 rule: the held-out lune of the sky, 96°–168°, stays unread).
+          the stars **not held out** only (the runbook's D2 rule: the held-out sky, the lune 96°–168° and the bulge
+          wedge 262.3°–271.3°, stays unread).
 
 31 jobs' worth of tasks in 2 jobs, worst case 60 CPU-hours, expected ~10. ``run(dry=True)`` points at the rehearsal's
 pilot r2 (``rehearsal-v1-pilot-r2/merge1``, NPE-IS draws), run locally.
 
 **Reading.** ``merge/summary.json``: per statistic the share of stars below p = 0.01 and 0.05 (1 % and 5 % expected
 if the model and the approximations hold), and by G third; then, in ``checks.npz``, the stars with the smallest
-``ppc_p`` to look at (outside the held-out lune). The p-values' power and calibration are not yet measured by injected
+``ppc_p`` to look at (outside the held-out sky). The p-values' power and calibration are not yet measured by injected
 misspecification (A44): a clean result means less than it will.
 
 Usage (Alexandre submits, after ``dr4-bright-grid-v0``'s ``merge``; plan on the machine that submits):

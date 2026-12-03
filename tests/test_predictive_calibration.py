@@ -91,6 +91,10 @@ def test_posterior_predictive_reports_the_calibration_without_a_truth():
     assert {"informative", "all", "g1", "g2", "g3", "ell1", "ell2", "ell3", "sharp"} <= set(groups)
     assert groups["informative"]["n"] == groups["all"]["n"] == 60 and "weak" not in groups
     assert groups["informative_share"] == 1.0 and res["theta_draws_dropped"] == 0
+    patch = np.zeros(60, bool)
+    patch[:20] = True
+    groups = calibration_groups(res, np.linspace(10, 15, 60), s["L_obs"], extra={"bulge": patch, "lune": ~patch})
+    assert groups["bulge"]["n"] == 20 and groups["lune"]["n"] == 40
 
 
 def _gaia_ids(lon, lat):
@@ -113,8 +117,9 @@ def test_the_pixel_centres_match_healpix():
     np.testing.assert_allclose(dec, lat.to_value(u.deg), atol=1e-9)
 
 
-def test_the_held_out_lune_holds_the_network_s_test_lune_and_the_folds_are_sectors_of_the_rest():
+def test_the_held_out_sky_is_the_lune_and_the_bulge_wedge_and_the_folds_are_sectors_of_the_rest():
     from gaia_asteroseismology.tasks.rehearsal import (
+        bulge_wedge,
         ecliptic_longitude_of,
         fold_by_sky,
         held_out_by_sky,
@@ -129,15 +134,21 @@ def test_the_held_out_lune_holds_the_network_s_test_lune_and_the_folds_are_secto
     np.testing.assert_allclose(((lon_back - lon) + 180) % 360 - 180, 0, atol=0.05)
     west, width = held_out_lune()
     assert width == 72 and abs(west - 96.09) < 0.01
+    lune, bulge = held_out_by_sky(sid, "lune"), held_out_by_sky(sid, "bulge")
+    np.testing.assert_array_equal(lune, (lon_back - west) % 360 < width)
+    b_west, b_width = bulge_wedge()
+    assert b_width == 9 and abs(b_west + b_width / 2 - 266.84) < 1e-9
+    np.testing.assert_array_equal(bulge, (lon_back - b_west) % 360 < b_width)
     held = held_out_by_sky(sid)
-    np.testing.assert_array_equal(held, (lon_back - west) % 360 < width)
-    assert abs(held.mean() - 0.2) < 0.01
+    np.testing.assert_array_equal(held, lune | bulge)
+    assert not (lune & bulge).any() and abs(held.mean() - 81 / 360) < 0.01
     network = held_out_by_sky(sid, "network-test")
-    assert network.any() and np.all(held[network])          # the network's test lune lies inside
+    assert network.any() and np.all(lune[network])           # the network's test lune lies inside
     fold = fold_by_sky(sid, 8)
     np.testing.assert_array_equal(fold == -1, held)
     for k in range(8):                                       # contiguous sectors of 36°, pole to pole
         assert np.all((lon_back[fold == k] - (west + width + 36 * k)) % 360 < 36 + 1e-9)
+    assert np.unique(fold[(lon_back - 240.09) % 360 < 22]).tolist() == [2]   # the wedge cut out of sector 3 only
     validation = held_out_by_sky(sid, "validation")
     assert np.unique(fold[validation]).size == 1             # one sector is the network's validation lune
     with pytest.raises(ValueError):
