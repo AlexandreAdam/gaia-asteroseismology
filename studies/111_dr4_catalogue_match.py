@@ -9,8 +9,8 @@ orbits (astrometric, spectroscopic, eclipsing), its science alerts.
    =======  ==================  ===============================================================================
    stage    task                what it does
    =======  ==================  ===============================================================================
-   match    mirror-match        ``MATCH_TASKS`` tasks, each a share of every table's cells, the catalogue's rows
-                                only (every column)
+   match    mirror-match        ``MATCH_TASKS`` tasks, each a share of the cells that hold the catalogue's stars
+                                (pyia's table: no listing), in each table only the files holding some (every column)
    merge    mirror-match-merge  one ``<table>.npz`` per table, ``summary.json`` (rows and stars per table)
    =======  ==================  ===============================================================================
 

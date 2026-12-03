@@ -143,19 +143,25 @@ above it is the runbook's case I2.
 \end{figure}
 
 \section{DR4's instrument fit (2026-12-03)}
-The fit of the campaign's \texttt{instrument} stage (\texttt{dr4-campaign-v0}, r1) on \drbInsStars{} quiet stars
-(dwarfs and subgiants, $G$ 7.5--13.5), in six $G$ bins and three colour bins, \drbInsPixels{} sky pixels and 67 drift
-bins; read with study 108 on the stars' own epochs. Its star-excess model was off; it is fitted again as
-\texttt{dr4-instrument-v1} (the runbook), which the bright run reads.
+Two fits on the same \drbInsStars{} quiet stars (dwarfs and subgiants, $G$ 7.5--13.5), three colour bins,
+\drbInsPixels{} sky pixels and 67 drift bins. The first, the campaign's \texttt{instrument} stage (\texttt{dr4-campaign-v0},
+r1), had six $G$ bins and its star-excess model off. The refit, the first stage of \texttt{dr4-bright-grid-v0} and the
+fit the bright pilot read, turns the star-excess model on and gives the $G\approx11$ feature its own bins (edges at 10.8
+and 11.6, seven $G$ bins). The numbers below are the refit's unless said; study 108 read the first on the stars' own
+epochs.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr32_instrument_jitter}
-\caption{dr32, the instrument fit by $G$ and colour: left, the excess white noise $j_0$ with its error; right, the
-outlier rate $\varepsilon$ (bins with at least 20 stars). The spike at $G$ 10.5--11.5 in the middle colour is the
-$G\approx11$ feature (Section~\ref{sec:drb_g11}), fitted there as jitter rather than as outliers.}
+\caption{dr32, the instrument fits by $G$ and colour: left, the excess white noise $j_0$ with its error; right, the
+outlier rate $\varepsilon$ (bins with at least 20 stars); filled, the refit; open and dashed, the first fit. The first
+fit's spike at $G$ 10.5--11.5 in the middle colour (\drbInsFeatureJitter\,ppt) is the $G\approx11$ feature
+(Section~\ref{sec:drb_g11}), fitted there as jitter; the refit's own bin at 10.8--11.6 reads it as outliers
+(\drbInsFeatureEps\,\%), its $j_0$ \drbInsFeatureJitterRefit\,ppt. The first fit's 17--18\,\% outliers in the reddest bright
+bins are \drbInsRedBrightEps\,\% in the refit.}
 \end{figure}
 
-\paragraph{The jitter dominates the reported errors.} The median $j_0$ is \drbInsJitterMedian\,ppt. The quiet stars'
+\paragraph{The jitter dominates the reported errors.} The median $j_0$ is \drbInsJitterMedian\,ppt (the first fit's \drbInsFirstJitterMedian\,ppt: the stars that
+are not quiet raised it). The quiet stars'
 reported error per epoch is \qoReportedTen, \qoReportedEleven, \qoReportedTwelve{} and \qoReportedThirteen\,ppt at
 $G$ 10, 11, 12 and 13, their robust scatter \qoScatterTen, \qoScatterEleven, \qoScatterTwelve{} and
 \qoScatterThirteen\,ppt: the real noise per epoch is about twice the reported error, and the jitter is most of it.
@@ -178,19 +184,22 @@ configurations on different transits, each calibrated slightly differently. The 
 in the blue and red bins but as jitter in the middle one (\drbInsFeatureJitter\,ppt); the refit gives $G$ 10.8--11.6 a
 bin of its own. Giants there carry about three times the usual outlier share.
 
-\paragraph{The reddest bright bins.} The fit's outlier rate of 17--18\,\% for BP$-$RP${}>1.3$ and $G<10.5$
+\paragraph{The reddest bright bins.} The first fit's outlier rate of 17--18\,\% for BP$-$RP${}>1.3$ and $G<10.5$
 (\qoRedBrightStars{} stars) is not in the data: their epochs lie beyond 5 robust widths \qoRedBrightOutlier\,\% of the
-time, as every other colour's. In bins this small the fit trades $j_0$ for $\varepsilon$.
+time, as every other colour's. In bins this small the first fit traded $j_0$ for $\varepsilon$; the refit gives them
+\drbInsRedBrightEps\,\%.
 
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr33_instrument_sky_drift}
-\caption{dr33, top: the jitter's sky factor $e^{\eta}$ (level-4 pixels; rms of $\eta$ \drbInsEtaRms, from
-\drbInsSkyLow{} to \drbInsSkyHigh). Bottom: the calibration drift $d(t)$ in $G$ (rms \drbInsDriftRms\,ppt).}
+\caption{dr33, the jitter's sky factor $e^{\eta}$ in level-4 pixels, on logarithmic scales centred on 1 (saturated
+beyond their ends): top, the first fit on 0.5--2 (rms of $\eta$ \drbInsFirstEtaRms, up to \drbInsFirstSkyHigh, \drbInsFirstHotPixels{} pixels above
+2); middle, the refit on its own, narrower 0.67--1.5 (rms \drbInsEtaRms, from \drbInsSkyLow{} to \drbInsSkyHigh, \drbInsHotPixels{} above 2). Bottom: the
+refit's calibration drift $d(t)$ in $G$ (rms \drbInsDriftRms\,ppt).}\label{fig:drb_sky_factor}
 \end{figure}
 
 \paragraph{The sky factor and the stars that are not quiet.} $e^\eta$ is mostly 0.7--1.3, a little higher along the
-Galactic plane. \drbInsHotPixels{} pixels lie above 2, scattered with no pattern: in each, one star holds most of the
+Galactic plane. In the first fit \drbInsFirstHotPixels{} pixels lay above 2, scattered with no pattern: in each, one star holds most of the
 pixel's excess, scattering hundreds of times its reported error. The quiet sample holds stars that are not quiet,
 \qoStars{} of them (\qoShare\,\%) with a scatter above \qoRmin{} times their error (study 108's catalogue): \qoVariable{}
 variable, \qoDips{} with mostly fainter excursions (eclipsing-binary candidates), \qoExcursions{} with excursions both
@@ -198,7 +207,10 @@ ways, \qoGlitch{} with one or two bad epochs, \qoTwoState{} two-state (a neighbo
 directions). \qoAboveTwice{} have an epoch above twice their flux; the largest, $\times$18--20, are single transits
 whose partner in the same pass, 106 minutes later, is normal: bad transits, not microlensing. \qoEpisodes{} show one
 brightening over weeks, candidates for a study of their own. Without the star-excess model, each such star raised its
-pixel's jitter: conservative for the giants there (their S/N under-estimated), not biased. The refit turns the model on.
+pixel's jitter: conservative for the giants there (their S/N under-estimated), not biased. The refit turns the model
+on: no pixel above 2 (\drbInsHotPixels), $\eta$'s rms from \drbInsFirstEtaRms{} to \drbInsEtaRms. Its star-excess term
+marks \drbInsVariableLow--\drbInsVariableHigh\,\% of the quiet stars, by bin, as carrying some excess of their own: most
+of the excess is the stars', little is the sky's.
 
 \begin{figure}[htbp]
 \centering
@@ -231,17 +243,127 @@ circles, wherever those fall: an instrumental event in time, not a region of the
 \paragraph{The drift} is at most 0.1\,ppt after mid-2015 (rms \drbInsDriftRms\,ppt), against about 1.1\,ppt of noise
 per epoch: negligible.
 
-\chapter{The sky}
-Maps in Galactic coordinates (Mollweide; longitude growing to the left), each quantity averaged in HEALPix pixels from
-the stars' Gaia source identifier. The jitter's sky factor $e^{\eta}$, fitted on the quiet stars (\drbSkyPixels{} pixels, an rms of
-\drbSkyFactorRms{} in $\eta$), multiplies the jitter of every star in its pixel; the number of G-band epochs follows
-Gaia's scanning law; the dust prior (\drbDustStars{} stars, median mean \drbDustMeanMedian{} and standard deviation
-\drbDustSdMedian{} mag in $A_0$) enters each star's luminosity through the thermometer.
+\section{Crowding, blends and the jitter (2026-12-03)}\label{sec:drb_crowding}
+\paragraph{The question.} The jitter is fitted on the quiet stars as white noise: each star's epochs scatter about its
+mean with the reported error, a jitter $j_0(G,\text{colour})\,e^{\eta}$ for its sky pixel, outliers, a drift shared by
+all stars and, in the refit, a white excess of the star's own. Nothing in it depends on the scan angle $\psi$. A giant's
+likelihood carries the same jitter and, besides, its own field-of-view offsets and blend harmonics,
+$\cos 2k\psi$ and $\sin 2k\psi$ for $k=1\ldots3$ per field of view (the model book's B3). Two things could then go
+wrong. If the sky factor is crowding (light of neighbours entering a star's window as the scan direction changes), it
+is a property of each star, not of its pixel. And if part of it is a scan-angle signal, the giant pays for it twice,
+in its jitter and in its blend columns. Two tests answer this, both on the quiet stars.
+
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{dr08_sky_jitter}
-\caption{dr08, the jitter's sky factor $e^{\eta}$ in HEALPix pixels of level 4 (white: no quiet star).}
+\drbFigure{1}{dr34_crowding_blends}
+\caption{dr34, crowding and blends in the jitter. (a) Each sky pixel's $e^{\eta}$ against its pre-cut stars per
+deg$^2$ (pixels with at least 30 quiet stars), the first fit (grey, open) and the refit (blue), binned medians. (b) The
+same against the pixel's median number of G epochs a star, which follows Gaia's scanning law. (c) Study 109's
+\drbBlendStars{} quiet stars: the rms of each star's own best jitter without (open, dashed) and with (filled) the giants'
+scan-angle columns, by $G$ and by the density tercile of its pixel. (d) The share of those stars whose evidence prefers
+the columns by a log Bayes factor above 3.}\label{fig:drb_crowding}
 \end{figure}
+
+\paragraph{Test 1: the sky factor against the sky.} The median $e^{\eta}$ by Galactic latitude, with the pixels' median
+density and epochs (refit; \drbCrowdRefitPixels{} pixels with at least 30 quiet stars):
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+& $e^{\eta}$, first fit & $e^{\eta}$, refit & stars per deg$^2$ & G epochs a star\\
+\hline
+$|b|$ 0--5$^\circ$ & \drbCrowdFirstBZero & \drbCrowdRefitBZero & \drbCrowdDensityBZero & \drbCrowdEpochsBZero\\
+$|b|$ 5--10$^\circ$ & \drbCrowdFirstBFive & \drbCrowdRefitBFive & \drbCrowdDensityBFive & \drbCrowdEpochsBFive\\
+$|b|$ 10--20$^\circ$ & \drbCrowdFirstBTen & \drbCrowdRefitBTen & \drbCrowdDensityBTen & \drbCrowdEpochsBTen\\
+$|b|$ 20--40$^\circ$ & \drbCrowdFirstBTwenty & \drbCrowdRefitBTwenty & \drbCrowdDensityBTwenty & \drbCrowdEpochsBTwenty\\
+$|b|$ 40--90$^\circ$ & \drbCrowdFirstBForty & \drbCrowdRefitBForty & \drbCrowdDensityBForty & \drbCrowdEpochsBForty\\
+$|b|<10^\circ$, inner Galaxy & \drbCrowdFirstInner & \drbCrowdRefitInner & \drbCrowdDensityInner & --\\
+$|b|<10^\circ$, anticentre & \drbCrowdFirstAnti & \drbCrowdRefitAnti & \drbCrowdDensityAnti & --\\
+\hline
+\end{tabular}
+\end{center}
+The jitter's floor, $j_0\approx$\,\drbInsJitterMedian\,ppt, is there at high latitude, where neighbours are few: it is
+the instrument's. Above it, the sky factor rises towards the plane and the inner Galaxy, where the stars are dense:
+crowding. In the first fit the rank correlation of $\eta$ with density was \drbCrowdFirstRhoAll{} over the sky and
+\drbCrowdFirstRhoDense{} in the densest third; in the refit, freed of the stars that are not quiet, \drbCrowdRefitRhoAll{}
+and \drbCrowdRefitRhoDense. The crowding effect is modest: about 10\,\% in the plane, 15--20\,\% towards the bulge.
+
+\paragraph{A dependence on the scanning law, made by the fit.} In the first fit $\eta$ did not follow the number of epochs (rank
+correlation \drbCrowdFirstRhoEpochs, and \drbCrowdFirstRhoEpochsFixed{} within each density tercile). In the refit it does:
+\drbCrowdRefitRhoEpochs{} over the sky, \drbCrowdRefitRhoEpochsFixed{} at fixed density, pixels with more epochs having
+the lower sky factor (panel b). Two readings: the fit (a star's own excess is told apart from its pixel's jitter better
+the more epochs it has, so where epochs are many less of the stars' excess is left in $\eta$), or the noise (the noise
+per epoch depends on the scanning geometry). Study 114 told them apart: every quiet star cut to \skfEpochs{} epochs drawn
+at random from its own (\skfStars{} stars kept), and the refit's model fitted again. Cutting the epochs does not change
+each epoch's noise, so a real dependence on the scanning geometry would stay; one made by the fit would go. Against each
+pixel's epochs before the cut:
+\begin{center}
+\begin{tabular}{lccc}
+\hline
+fit & $\rho(\eta,\text{epochs})$ & within density terciles & rms of $\eta$\\
+\hline
+refit (star excess on), all epochs & \skfRefitRho & \skfRefitRhoFixed & \skfRefitEtaRms\\
+star excess on, \skfEpochs{} epochs a star & \skfCutExcessRho & \skfCutExcessRhoFixed & \skfCutExcessEtaRms\\
+star excess off, \skfEpochs{} epochs a star & \skfCutPlainRho & \skfCutPlainRhoFixed & \skfCutPlainEtaRms\\
+first fit (star excess off), all epochs & \skfFirstRho & \skfFirstRhoFixed & \skfFirstEtaRms\\
+\hline
+\end{tabular}
+\end{center}
+Most of the dependence is the fit's: with the epochs equal it falls from \skfRefitRho{} to \skfCutExcessRho, close to the
+plain model's. With many epochs the star-excess term finds the stars with a small excess of their own and takes it out
+of their pixel; with few, those stars stay in and raise $\eta$. The small remainder may be the noise's. For the giants
+this is conservative: where epochs are few the refit's jitter is a little high (by up to $\sim$10\,\%), never low. A fit
+on a common number of epochs (or the star-excess prior made to depend on each star's epochs) would remove it.
+
+\paragraph{Test 2: does a scan-angle term take the jitter's place? (study 109)} For \drbBlendStars{} quiet stars of 50
+clean files (G only, the outliers beyond 5 robust widths left out), each star's evidence with and without the giants'
+field-of-view offset and blend harmonics, on a grid of jitters and of the harmonics' scale $\tau$ (0, 0.3, 1, 3, 10,
+30\,ppt), by the density tercile of its pixel (median \drbBlendSparseDensity, \drbBlendMiddleDensity{} and
+\drbBlendDenseDensity{} pre-cut stars in its pixel) and $G$:
+\begin{center}
+\begin{tabular}{llccc}
+\hline
+density & $G$ & median $j$ [ppt] & rms $j$ [ppt], without $\to$ with & preferring the columns\\
+\hline
+sparse & 7.5--10.5 & \qbSparseBrightMedian & \qbSparseBrightRmsNone{} $\to$ \qbSparseBrightRmsMix & \qbSparseBrightWant\,\%\\
+sparse & 10.5--11.6 & \qbSparseElevenMedian & \qbSparseElevenRmsNone{} $\to$ \qbSparseElevenRmsMix & \qbSparseElevenWant\,\%\\
+sparse & 11.6--13.5 & \qbSparseFaintMedian & \qbSparseFaintRmsNone{} $\to$ \qbSparseFaintRmsMix & \qbSparseFaintWant\,\%\\
+middle & 7.5--10.5 & \qbMiddleBrightMedian & \qbMiddleBrightRmsNone{} $\to$ \qbMiddleBrightRmsMix & \qbMiddleBrightWant\,\%\\
+middle & 10.5--11.6 & \qbMiddleElevenMedian & \qbMiddleElevenRmsNone{} $\to$ \qbMiddleElevenRmsMix & \qbMiddleElevenWant\,\%\\
+middle & 11.6--13.5 & \qbMiddleFaintMedian & \qbMiddleFaintRmsNone{} $\to$ \qbMiddleFaintRmsMix & \qbMiddleFaintWant\,\%\\
+dense & 7.5--10.5 & \qbDenseBrightMedian & \qbDenseBrightRmsNone{} $\to$ \qbDenseBrightRmsMix & \qbDenseBrightWant\,\%\\
+dense & 10.5--11.6 & \qbDenseElevenMedian & \qbDenseElevenRmsNone{} $\to$ \qbDenseElevenRmsMix & \qbDenseElevenWant\,\%\\
+dense & 11.6--13.5 & \qbDenseFaintMedian & \qbDenseFaintRmsNone{} $\to$ \qbDenseFaintRmsMix & \qbDenseFaintWant\,\%\\
+\hline
+\end{tabular}
+\end{center}
+The median is the typical star's own best jitter (the same with the columns); the rms is what a bin's fit, led by the
+tails, sees.
+
+\paragraph{What the two tests say.} (1) The typical quiet star has no scan-angle signal: its own best jitter is the
+same with the columns. (2) The columns take \drbBlendRmsDropLow--\drbBlendRmsDropHigh\,\% of the jitter's rms, in
+sparse and dense sky alike: the double count is real but small, and uniform; it makes the giants' errors slightly too
+large (conservative), not their $\nu_{\max}$ biased. (3) The crowding excess is not in the harmonics: dense fields keep
+an rms jitter 15--20\,\% above sparse ones with the columns in. It is white, or in harmonics above $2k=6$, or from
+several neighbours: the jitter is the right place for it, and a per-star crowding term (DR4's \texttt{Source\_environment},
+or each source's \texttt{ipd\_gof\_harmonic\_amplitude}) the better one. The field-of-view offset changes nothing.
+(4) \drbBlendWantLow--\drbBlendWantHigh\,\% of the quiet stars want the harmonics, more among faint stars and not more in
+dense fields (panel d): a scan-angle signal of 0.3--1\,ppt that does not follow crowding, so not blends, but the
+instrument's (the image calibration's residual dependence on the scan direction). The physical blend prior puts
+harmonics above 1\,ppt in 0.1--1.4\,\% of giants; the quiet stars show 5--7\,\% at 1\,ppt. A prior that works for the quiet
+stars needs that instrumental floor as a component of its own (\texttt{design/blend\_prior\_v2.md}, proposed).
+
+\paragraph{What the refit does not settle.} Study 109 read the first fit's quiet stars. The refit's star-excess term
+can now take a blended star's extra scatter as that star's own white excess, rather than its pixel's; it marks
+\drbInsVariableLow--\drbInsVariableHigh\,\% of the quiet stars, by bin, as carrying some excess. Whether those are the
+stars that prefer the scan-angle columns needs each star's excess probability, which the refit's output does not keep
+(a small change to the instrument task), or study 109 run again against the refit. Neither holds the bright pilot.
+
+\chapter{The sky}
+Maps in Galactic coordinates (Mollweide; longitude growing to the left), each quantity averaged in HEALPix pixels from
+the stars' Gaia source identifier. The jitter's sky factor $e^{\eta}$, which multiplies the jitter of every star in its
+pixel, is in the instrument chapter (Figure~\ref{fig:drb_sky_factor}); the number of G-band epochs follows
+Gaia's scanning law; the dust prior (\drbDustStars{} stars, median mean \drbDustMeanMedian{} and standard deviation
+\drbDustSdMedian{} mag in $A_0$) enters each star's luminosity through the thermometer.
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr09_sky_epochs}
@@ -265,7 +387,7 @@ and the metallicity sources it may use, validated against APOGEE and GALAH (T1.1
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr15_metallicity}
-\caption{dr15, each metallicity source less APOGEE and GALAH, by the reference's $T_{\rm eff}$: offset and robust scatter, with each source's coverage of the list. Expect: the coolest giants least reliable (A47, A48); the error model takes its offset and inflation from here.}
+\caption{dr15, each metallicity source less APOGEE and GALAH, by the reference's $T_{\rm eff}$: offset and robust scatter, with each source's coverage of the list (\drbMetalList{} stars; the thermometer v2's validation, 2026-12-03). The thermometer uses clean GSP-Spec only (DR4's 59-character flags, read as text since v2): \drbMetalCleanCoverage\,\% of the list. Against APOGEE (\drbMetalCleanApogeeN{} stars) it reads \drbMetalCleanApogeeOffset\,dex with \drbMetalCleanApogeeScatter\,dex scatter, its quoted errors \drbMetalCleanApogeePull{} times too small (the thermometer inflates them by this pull); against GALAH (\drbMetalCleanGalahN) \drbMetalCleanGalahOffset\,dex, \drbMetalCleanGalahScatter\,dex, pull \drbMetalCleanGalahPull. The offset runs with $T_{\rm eff}$, \drbMetalCleanApogeeCoolOffset\,dex at 3300--4000\,K to \drbMetalCleanApogeeWarmOffset\,dex at 4500--5200\,K against APOGEE (not corrected), and the coolest giants rarely have a clean value (\drbMetalCleanApogeeCoolN{} APOGEE matches below 4000\,K): they take the population's $[{\rm Fe/H}]\sim\mathcal N(-0.2, 0.3)$. GSP-Phot, not used: \drbMetalPhotApogeeOffset\,dex, \drbMetalPhotApogeeScatter\,dex scatter, pull \drbMetalPhotApogeePull{} against APOGEE. Expect: the coolest giants least reliable (A47, A48).}
 \end{figure}
 \chapter{The pilot}
 The pilot: 2\,000 stars of T1's pre-cut list in 15 cells of G epochs (sparse, typical, rich) by S/N, the rich cells

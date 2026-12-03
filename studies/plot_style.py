@@ -9,6 +9,10 @@
 * ``style()``: SciencePlots' "science" style (LaTeX text, so figures share the documents' font), large type (labels 13
   pt, ticks and legends 11 pt) for figures drawn at ``WIDTH``, a page's text width, so that they print at true size;
 * ``COLOURS``: the palette (SciencePlots' own, as ``study_support.COLORS``);
+* colormaps from colorcet (Kovesi's perceptually uniform maps; Alexandre's preference over matplotlib's, 2026-12-03):
+  ``SEQUENTIAL`` (the default inside ``style()``), ``SEQUENTIAL_LIGHT`` (white to dark, densities), ``DIVERGING``
+  (blue-white-red), ``GREYS``, ``BLUES``; ``colormap(name)`` turns a matplotlib name into its colorcet counterpart, which
+  ``sky_map`` and ``hr_density`` apply to what they are given;
 * ``sky_map``: a HEALPix map on a Mollweide projection in Galactic coordinates, longitude growing to the left (the
   astronomers' convention), the graticule labelled in degrees, a horizontal colorbar beneath with its label and units;
 * ``pixel_means``: per-star values averaged in HEALPix pixels from the stars' Gaia source_id alone (a source_id holds its
@@ -33,14 +37,31 @@ FONTS = {"font.size": 12, "axes.labelsize": 13, "axes.titlesize": 13, "xtick.lab
          "legend.frameon": False}
 COLOURS = ("#0C5DA5", "#00B945", "#FF9500", "#FF2C00", "#845B97", "#474747", "#9e9e9e")
 GAIA_ID_SHIFT = 2**35           # source_id // 2**35: the level-12 nested HEALPix pixel (ICRS)
+# colorcet's maps (registered by importing colorcet as "cet_<name>"); module docstring
+SEQUENTIAL = "cet_CET_L20"         # linear_kbgoy_20_95_c57: dark blue to yellow, in place of viridis
+SEQUENTIAL_LIGHT = "cet_CET_L17"   # linear_worb_100_25_c53: white, orange, red, dark: densities (magma_r's place)
+DIVERGING = "cet_CET_D1A"          # diverging_bwr_20_95_c54: blue, white, red, the ends dark (RdBu_r's place)
+GREYS = "cet_CET_L1_r"             # linear_grey: white to black
+BLUES = "cet_CET_L12"              # linear_blue_95_50_c20: pale to mid blue
+_FROM_MATPLOTLIB = {"viridis": SEQUENTIAL, "cividis": SEQUENTIAL, "magma_r": SEQUENTIAL_LIGHT,
+                    "inferno_r": SEQUENTIAL_LIGHT, "RdBu_r": DIVERGING, "coolwarm": DIVERGING, "bwr": DIVERGING,
+                    "Greys": GREYS, "Blues": BLUES}
+
+
+def colormap(name: str) -> str:
+    """The colorcet counterpart of a matplotlib colormap's name (``_FROM_MATPLOTLIB``), else ``name`` itself; colorcet
+    is imported, so its "cet_" names exist."""
+    import colorcet  # noqa: F401  (registers the "cet_" colormaps with matplotlib)
+    return _FROM_MATPLOTLIB.get(name, name)
 
 
 @contextlib.contextmanager
 def style():
     """The project's figure style for everything plotted inside (module docstring)."""
+    import colorcet  # noqa: F401  (registers the "cet_" colormaps)
     import matplotlib.pyplot as plt
     import scienceplots  # noqa: F401  (registers the "science" style)
-    with plt.style.context("science"), plt.rc_context(FONTS):
+    with plt.style.context("science"), plt.rc_context({**FONTS, "image.cmap": SEQUENTIAL}):
         yield
 
 
@@ -102,7 +123,7 @@ def sky_axes(fig, position=111, latitude_label: bool = True):
     return ax
 
 
-def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str = "viridis", vmin=None, vmax=None,
+def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str = SEQUENTIAL, vmin=None, vmax=None,
             log: bool = False, centre: float | None = None, title: str | None = None, latitude_label: bool = True):
     """A HEALPix map (ICRS; ``nest``: nested order) on a Galactic Mollweide axis (``sky_axes``) with a horizontal
     colorbar labelled ``label`` (the quantity and its units). ``log``: a logarithmic colour scale; ``centre``: a
@@ -127,12 +148,21 @@ def sky_map(fig, position, healpix_map, label: str, nest: bool = True, cmap: str
     ax = sky_axes(fig, position, latitude_label)
     x = -np.radians(l_edges)                                                     # x = −l, l growing leftward
     y = np.radians(b_edges)
-    mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(img), cmap=cmap, norm=norm, shading="flat", rasterized=True)
+    mesh = ax.pcolormesh(x, y, np.ma.masked_invalid(img), cmap=colormap(cmap), norm=norm, shading="flat",
+                         rasterized=True)
     cb = fig.colorbar(mesh, ax=ax, orientation="horizontal", pad=0.12, fraction=0.06, aspect=35)
     cb.set_label(label)
     if log:                                         # a few round values, no crowded minor labels
         from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
-        cb.ax.xaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
+        lo, hi = norm.vmin, norm.vmax
+        if hi / lo < 10:                            # under a decade: round values inside, so more than one shows
+            from matplotlib.ticker import FixedLocator
+            nice = np.array([0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8])
+            decade = 10.0 ** np.floor(np.log10(lo))
+            ticks = np.concatenate([nice * decade, nice * decade * 10])
+            cb.ax.xaxis.set_major_locator(FixedLocator(ticks[(ticks >= lo * 0.999) & (ticks <= hi * 1.001)]))
+        else:
+            cb.ax.xaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
         cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
         cb.ax.xaxis.set_minor_formatter(NullFormatter())
     if title:
@@ -209,7 +239,7 @@ def hr_axes(ax, teff_range=(2900, 6500), log_l_range=(0.5, 4.5)):
     return ax
 
 
-def hr_density(ax, teff, log_l, weights=None, bins=(160, 160), cmap="magma_r", label="Stars per pixel",
+def hr_density(ax, teff, log_l, weights=None, bins=(160, 160), cmap=SEQUENTIAL_LIGHT, label="Stars per pixel",
                colorbar: bool = True, scatter_below: int = 3000, **scatter):
     """The stars on an HR diagram (``hr_axes``): a 2-D histogram in (log T_eff, log L) on a logarithmic colour scale, so
     that millions of stars cost one image; below ``scatter_below`` stars, the points themselves."""
@@ -222,7 +252,7 @@ def hr_density(ax, teff, log_l, weights=None, bins=(160, 160), cmap="magma_r", l
     x0, x1 = np.log10(sorted(ax.get_xlim())), sorted(ax.get_ylim())
     h, xe, ye = np.histogram2d(np.log10(t[ok]), ll[ok], bins=bins, range=[x0, x1],
                                weights=None if weights is None else np.asarray(weights, float)[ok])
-    mesh = ax.pcolormesh(10 ** xe, ye, np.ma.masked_less_equal(h.T, 0), cmap=cmap, rasterized=True,
+    mesh = ax.pcolormesh(10 ** xe, ye, np.ma.masked_less_equal(h.T, 0), cmap=colormap(cmap), rasterized=True,
                          norm=mcolors.LogNorm(vmin=1, vmax=max(h.max(), 2)))
     if colorbar:
         plt.colorbar(mesh, ax=ax, label=label, fraction=0.05, pad=0.02)

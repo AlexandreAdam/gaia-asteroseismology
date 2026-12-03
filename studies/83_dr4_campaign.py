@@ -98,6 +98,8 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-campaign-v0 --context --resources
     DR4_CAMPAIGN_STEP=thermometer gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # no GSP-Phot
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
+    DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
+    gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
     DR4_CAMPAIGN_STEP=bright gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after instrument and
     gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources              # dr4-thermometer-v2's summary
 """
@@ -159,6 +161,11 @@ ESTIMATES = {"list": 1_000_000, "quiet": 300_000}   # before the release: the pl
 # found the inference calibrated (A66); a run of its own on the campaign's clean files, instrument and thermometer (the
 # campaign's NPE pilot, stars, rung 1 cancelled)
 BRIGHT_NAME = "dr4-bright-grid-v0"
+# v1 (2026-12-03, Alexandre): v0 stopped at 142 stars, the May 2015 common dips pulling ν_max low; the list cleaned again
+# with the common windows dropped (``epochs-to-clean``, register C7), the pilot drawn again on it with the kept refit
+# (``INSTRUMENT``) and thermometer v2 (``THERMO_SUMMARY``). Its per-star stage is a run of its own, sized after the
+# memory profile (``BRIGHT_V1_STARS``)
+BRIGHT_V1 = "dr4-bright-grid-v1"
 # the instrument fitted again (2026-12-03, Alexandre): r1 ran without the star-excess model, so a few hundred stars
 # that are not quiet set 176 pixels' jitter (study 108's catalogue), and its G bin 10.5–11.5 mixed the window-and-gating
 # feature at G 10.8–11.6 into one colour bin's jitter. The refit is the bright run's first stage, so that Slurm starts
@@ -187,6 +194,7 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
 RES["bright"] = {**RES["stars"], "time": "04:00:00"}
+RES["pilot-v1"] = genx("16G", "03:00:00")         # v0's pilot took 1 h 45 min of its 2 h (2026-12-03)
 RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
                                                     # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
@@ -254,6 +262,28 @@ def bright(local: bool = False) -> Run:
     ), description="Study 83, the first look's stage: the grid on the pilot at S/N ≥ 1 (two bands, T1's band)")
 
 
+def bright_v1(local: bool = False) -> Run:
+    """The bright pilot again (``BRIGHT_V1``; DR4_CAMPAIGN_STEP=bright-v1; 2026-12-03): the list's raw batches cleaned
+    again, the common windows dropped (``clean-list``, as the campaign's), then the pilot drawn on them (``pilot``: v0's
+    strata and cells, the held-out sky skipped), reading the kept refit (``INSTRUMENT``) and thermometer v2's summary
+    (``THERMO_SUMMARY``, which must exist when the pilot starts). No per-star stage: its run follows, sized apart."""
+    src = INPUTS[SOURCE]
+    k = batch_counts()
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    per_task = src["per_task"]
+    pilot = {"clean": f"{BRIGHT_V1}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+             "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
+             "thermometer": THERMO_SUMMARY, "hold_out_sky": "test"}
+    return Run(BRIGHT_V1, (
+        Stage("clean-list", "epochs-to-clean", {"batches": f"{src['epochs']}/list", "sources": src["precut"],
+                                                "scan_law": src["scan_law"], "per_task": per_task,
+                                                "n_batches": k["list"]},
+              count=math.ceil(k["list"] / per_task), resources=res("clean")),
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot-v1"), depends_on=("clean-list",)),
+    ), description="Study 83, the bright pilot again: the list cleaned with the common windows dropped, the pilot "
+                   "on the kept instrument refit and thermometer v2")
+
+
 def thermometer_stage(precut: str, src: dict, res, metallicity: str = f"{NAME}/metallicity/summary.json") -> Stage:
     """The thermometer on every pre-cut star (``THERMO_TASKS`` shards), its [Fe/H]'s errors inflated by the metallicity
     validation ``metallicity``."""
@@ -317,6 +347,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return early()
     if step == "bright":
         return bright()
+    if step == "bright-v1":
+        return bright_v1()
     if step == "thermometer":
         return thermometer_run()
     source = source or ("archive" if local else SOURCE)

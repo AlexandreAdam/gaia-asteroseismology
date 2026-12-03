@@ -17,7 +17,7 @@ appear as the runs finish. Every figure and number is made here, from the runs' 
         brightest over its error (the runbook's "law by G bins").
   dr07  the held-out check: the held-out stars' log predictive scores for the baseline and the contamination model.
 
-  dr08–dr10  the sky: the jitter's sky factor, the pilot's epochs, the dust prior.
+  dr09–dr10  the sky: the pilot's epochs, the dust prior (the jitter's sky factor: dr33).
   dr11–dr23  the checks at each of the runbook's go/no-go points, each beside its expected value, and the "where to spend
              the GPU" grid that orders the full run (``dr4_book_checks.py``; the list's figures dry-run on DR3's
              December query).
@@ -45,6 +45,8 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
                     "rehearsal-v1-pilot-r2/survey/thermometer.npz"),     # thermometer run, no GSP-Phot; ~120 MB to fetch)
     "law": ("dr4-law-v0", "dr4-law-v0-dry"),
     "instrument_map": ("dr4-campaign-v0/instrument/instrument.npz", "rehearsal-v1-pilot-r2/instrument/instrument.npz"),
+    "instrument_refit": ("dr4-bright-grid-v0/instrument/instrument.npz",   # the refit the bright run read (dr32, dr33)
+                         "rehearsal-v1-pilot-r2/instrument/instrument.npz"),
     "dust": ("dr4-campaign-v0/dust-summary/dust_prior.npz", "dust-prior-list-v0/summary/dust_prior.npz"),   # dry: DR3's list
     # the checks (dr4_book_checks.py); D0 reads study 102's mirror run (dr4-mirror-v0), not dr4-list
     "list_summary": ("dr4-mirror-v0/merge/summary.json", "dr4-mirror-v0-dry/merge/summary.json"),
@@ -243,15 +245,7 @@ def build(dry: bool = False, write: bool = True) -> dict:
                           ylabel=r"Uncertainty on $\log_{10}\nu_{\max}$ [dex]")
             save(fig, "dr04_stars.pdf")
             nums.update(drbWidthMedian=f"{np.nanmedian(width[ok]):.3f}")
-        # dr08, dr09, dr10: the sky
-        if P["instrument_map"].exists():
-            with np.load(P["instrument_map"]) as z:
-                eta, n_pix = np.asarray(z["eta"], float), np.asarray(z["n_pixel"], float)
-            fig = plt.figure(figsize=(WIDTH, 4.2))
-            ps.sky_map(fig, 111, np.where(n_pix > 0, np.exp(eta), np.nan), r"Sky factor of the jitter $e^{\eta}$",
-                       cmap="RdBu_r", centre=1.0)
-            save(fig, "dr08_sky_jitter.pdf")
-            nums.update(drbSkyPixels=str(int(np.sum(n_pix > 0))), drbSkyFactorRms=f"{np.std(eta[n_pix > 0]):.2f}")
+        # dr09, dr10: the sky (the jitter's sky factor is dr33's, in the instrument chapter)
         if P["pilot"].exists():
             with np.load(P["pilot"]) as z:
                 sid, n_g = np.asarray(z["source_id"], np.int64), np.asarray(z["n_g"], float)

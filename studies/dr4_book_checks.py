@@ -14,6 +14,8 @@ rehearsal predicts beside what DR4 gives (a line or a grey band), so the reading
     dr16  the pilot's cells: eligible and drawn stars, the share inside T1's box.
     dr24  every candidate pilot-select measured: S/N against the drawn; the share with no excess variance and the
           share over the excess cut, by G and colour (a check of the jitter on the giants themselves).
+    dr34  crowding and blends in the jitter: the sky factor against source density (both instrument fits); study 109's
+          quiet stars with and without the giants' scan-angle columns.
   D2, the per-star stage
     dr17  the flagged share by cell before and after rung 1, and each retried star's k̂ at the two draw counts.
     dr18  the faint-star pull: log ν_max less the textbook scaling (−log L + 3.5 log T_eff + const) in G bins.
@@ -452,36 +454,54 @@ def held_out_sky_figure(P, nums, save):
 
 
 def instrument_figures(P, nums, save):
-    """dr32, dr33: DR4's instrument fit on its quiet stars (``dr4-campaign-v0/instrument``; ``instrument_fit``, A46):
-    dr32, the excess white noise j₀ per (G, colour) bin with its error and the bin's quiet stars, and the outlier rate
-    ε; dr33, the sky factor e^η per HEALPix level-4 pixel (j = j₀(b) e^η) and the calibration drift d(t) in G."""
+    """dr32, dr33: DR4's instrument fits on its quiet stars (``instrument_fit``, A46): the refit the bright run read
+    (``dr4-bright-grid-v0/instrument``: the star-excess model on, G split at 10.8 and 11.6), and the first fit
+    (``dr4-campaign-v0/instrument``, r1) beside it, the before. dr32, the excess white noise j₀ per (G, colour) bin with
+    its error and the outlier rate ε (refit filled, first fit open and dashed); dr33, the sky factor e^η per HEALPix
+    level-4 pixel (j = j₀(b) e^η), first fit and refit on one scale, and the refit's calibration drift d(t) in G."""
     import json
 
     import matplotlib.pyplot as plt
     import plot_style as ps
     if not P.get("instrument_map") or not P["instrument_map"].exists():
         return
-    with np.load(P["instrument_map"]) as z:
-        f = {k: z[k] for k in z.files}
-    g_edges, c_edges = f["g_edges"], f["colour_edges"]
-    gc = 0.5 * (g_edges[1:] + g_edges[:-1])
+    fits = {}
+    for key in ("instrument_map", "instrument_refit"):
+        if P.get(key) and P[key].exists():
+            with np.load(P[key]) as z:
+                fits[key] = {k: z[k] for k in z.files}
+    first = fits["instrument_map"]
+    f = fits.get("instrument_refit", first)
+    c_edges = f["colour_edges"]
     labels = [rf"$G_{{BP}}-G_{{RP}}<{c_edges[1]:g}$", rf"{c_edges[1]:g}--{c_edges[2]:g}", rf"$>{c_edges[2]:g}$"]
-    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.3))
-    for c in range(f["j0"].shape[1]):
-        j, e, n = f["j0"][:, c], f["j0_error"][:, c], f["n_bin"][:, c]
-        ok = np.isfinite(j) & (n >= 20)
-        dx = 0.08 * (c - 1)
-        ax[0].errorbar(gc[ok] + dx, 1e3 * j[ok], 1e3 * j[ok] * np.nan_to_num(e[ok]), fmt="o-", capsize=3,
-                       color=ps.COLOURS[c], label=labels[c])
-        ax[1].plot(gc[ok] + dx, 100 * f["eps"][ok, c], "o-", color=ps.COLOURS[c])
+    fig, ax = plt.subplots(1, 2, figsize=(ps.WIDTH, 3.4))
+    for fit, filled in ((first, False), (f, True)) if f is not first else ((f, True),):
+        g_edges = fit["g_edges"]
+        gc = 0.5 * (g_edges[1:] + g_edges[:-1])
+        for c in range(fit["j0"].shape[1]):
+            j, e, n = fit["j0"][:, c], fit["j0_error"][:, c], fit["n_bin"][:, c]
+            ok = np.isfinite(j) & (n >= 20)
+            dx = 0.08 * (c - 1)
+            style = dict(color=ps.COLOURS[c], ls="-" if filled else "--", alpha=1.0 if filled else 0.55,
+                         mfc=ps.COLOURS[c] if filled else "none")
+            ax[0].errorbar(gc[ok] + dx, 1e3 * j[ok], 1e3 * j[ok] * np.nan_to_num(e[ok]), fmt="o", capsize=3,
+                           label=labels[c] if filled else None, **style)
+            ax[1].plot(gc[ok] + dx, 100 * fit["eps"][ok, c], "o", **style)
+    if f is not first:
+        ax[0].plot([], [], "ko-", label="Refit")
+        ax[0].plot([], [], "o--", color="k", mfc="none", alpha=0.55, label="First fit")
     ax[0].set(xlabel="G magnitude", ylabel=r"Excess white noise $j_0$ [ppt]", ylim=(0, None))
-    ax[0].legend(fontsize=9, loc="upper left")
-    ax[1].set(xlabel="G magnitude", ylabel=r"Outlier rate $\varepsilon$ [\%]")
+    ax[0].legend(fontsize=8, loc="upper left", ncol=1)
+    ax[1].set(xlabel="G magnitude", ylabel=r"Outlier rate $\varepsilon$ [\%]", ylim=(0, None))
     save(fig, "dr32_instrument_jitter.pdf")
-    fig = plt.figure(figsize=(ps.WIDTH, 6.6))
-    ps.sky_map(fig, 211, np.where(f["n_pixel"] > 0, np.exp(f["eta"]), np.nan), r"Sky factor of the jitter $e^{\eta}$",
-               cmap="RdBu_r", log=True, centre=1.0, vmin=0.5, vmax=2.0)
-    ax = fig.add_subplot(212)
+    maps = [(first, "First fit", (0.5, 2.0)), (f, "Refit", (2 / 3, 1.5))] if f is not first else [(f, "", (0.5, 2.0))]
+    fig = plt.figure(figsize=(ps.WIDTH, 3.3 * len(maps) + 3.0))
+    rows = len(maps) + 1
+    for k, (fit, title, (lo, hi)) in enumerate(maps):        # the refit's own, narrower range: its contrast
+        ps.sky_map(fig, 100 * rows + 10 + k + 1, np.where(fit["n_pixel"] > 0, np.exp(fit["eta"]), np.nan),
+                   r"Sky factor of the jitter $e^{\eta}$", cmap=ps.DIVERGING, log=True, centre=1.0, vmin=lo, vmax=hi,
+                   title=title or None)
+    ax = fig.add_subplot(rows, 1, rows)
     t = ps.bjd(0.5 * (f["drift_edges"][1:] + f["drift_edges"][:-1]))
     ax.errorbar(t, 1e3 * f["drift"], 1e3 * f["drift_error"], fmt="o", ms=3, color=ps.COLOURS[0], capsize=0)
     ax.axhline(0, color="0.5", lw=1)
@@ -489,14 +509,161 @@ def instrument_figures(P, nums, save):
     ps.time_axis(ax)
     save(fig, "dr33_instrument_sky_drift.pdf")
     summary = json.loads(P["instrument"].read_text()) if P.get("instrument") and P["instrument"].exists() else {}
-    j = f["j0"][np.isfinite(f["j0"]) & (f["n_bin"] >= 20)]
-    eta = f["eta"][f["n_pixel"] > 0]
+
+    def stats(fit):
+        j = fit["j0"][np.isfinite(fit["j0"]) & (fit["n_bin"] >= 20)]
+        eta = fit["eta"][fit["n_pixel"] > 0]
+        return j, eta
+
+    j, eta = stats(f)
     nums.update(drbInsStars=f"{int(summary.get('stars', f['n_bin'].sum())):,}".replace(",", r"\,"),
                 drbInsJitterMedian=f"{1e3 * np.median(j):.2f}", drbInsJitterMax=f"{1e3 * j.max():.1f}",
                 drbInsEtaRms=f"{np.std(eta):.2f}", drbInsSkyLow=f"{np.exp(eta.min()):.2f}",
-                drbInsSkyHigh=f"{np.exp(eta.max()):.1f}", drbInsDriftRms=f"{1e3 * float(np.std(f['drift'])):.3f}",
-                drbInsHotPixels=str(int(np.sum(np.exp(eta) > 2))), drbInsPixels=str(int(eta.size)),
-                drbInsFeatureJitter=f"{1e3 * float(np.nanmax(f['j0'])):.1f}")
+                drbInsSkyHigh=f"{np.exp(eta.max()):.2f}", drbInsDriftRms=f"{1e3 * float(np.std(f['drift'])):.3f}",
+                drbInsHotPixels=str(int(np.sum(np.exp(eta) > 2))), drbInsPixels=str(int(eta.size)))
+    j1, eta1 = stats(first)
+    nums.update(drbInsFirstJitterMedian=f"{1e3 * np.median(j1):.2f}", drbInsFirstEtaRms=f"{np.std(eta1):.2f}",
+                drbInsFirstSkyHigh=f"{np.exp(eta1.max()):.1f}",
+                drbInsFirstHotPixels=str(int(np.sum(np.exp(eta1) > 2))),
+                drbInsFeatureJitter=f"{1e3 * float(np.nanmax(first['j0'])):.1f}")
+    g = f["g_edges"]
+    feature = np.flatnonzero(np.isclose(g[:-1], 10.8) & np.isclose(g[1:], 11.6))
+    if feature.size:                                     # the refit's own bin for the G≈11 feature
+        b = int(feature[0])
+        nums.update(drbInsFeatureEps=f"{100 * np.nanmedian(f['eps'][b]):.1f}",
+                    drbInsFeatureJitterRefit=f"{1e3 * np.nanmedian(f['j0'][b]):.2f}")
+    red = (g[1:] <= 10.5) & (g[:-1] >= 8.5)              # the reddest bright bins (17–18 % in the first fit)
+    if red.any() and f["eps"].shape[1] > 2:
+        e = 100 * f["eps"][red, 2]
+        nums.update(drbInsRedBrightEps=f"{np.nanmin(e):.1f}--{np.nanmax(e):.1f}")
+    if "variable" in f:
+        v = np.asarray(f["variable"], float)
+        nums.update(drbInsVariableLow=f"{100 * np.nanmin(v):.0f}", drbInsVariableHigh=f"{100 * np.nanmax(v):.0f}")
+
+
+def crowding_figure(P, nums, save):
+    """dr34, crowding and blends in the jitter (the instrument chapter): (a) each sky pixel's e^η against its pre-cut
+    stars per deg², the first fit (open) and the refit (filled), binned medians; (b) study 109's quiet stars, the rms of
+    their own best jitter without and with the giants' scan-angle columns (cos/sin 2kψ, k = 1…3, per field of view), by
+    G and density tercile; (c) the share preferring the columns (log Bayes factor > 3). Numbers: e^η by |b| and towards
+    the inner Galaxy, both fits; η's rank correlations with density (all, densest third) and with the epochs."""
+    import importlib.util
+    from pathlib import Path
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+    from scipy.stats import spearmanr
+    if not (P.get("instrument_map") and P["instrument_map"].exists() and P.get("precut") and P["precut"].exists()):
+        return
+    with np.load(P["precut"]) as z:
+        pix = np.asarray(z["source_id"], np.int64) >> 51                    # level-4 nested pixel (2^(35 + 2·8))
+        b, l, n_obs = (np.asarray(z[k], float) for k in ("b", "l", "phot_g_n_obs"))
+    npix = 12 * 4**4
+    count = np.bincount(pix, minlength=npix).astype(float)
+    with np.errstate(invalid="ignore"):
+        abs_b = np.bincount(pix, np.abs(b), npix) / count
+        sin_l = np.bincount(pix, np.sin(np.radians(l)), npix) / count
+        cos_l = np.bincount(pix, np.cos(np.radians(l)), npix) / count
+    lon = np.degrees(np.arctan2(sin_l, cos_l)) % 360
+    epochs = np.full(npix, np.nan)
+    order = np.argsort(pix)
+    splits = np.split(n_obs[order], np.cumsum(np.bincount(pix, minlength=npix))[:-1])
+    for p_, v in enumerate(splits):
+        if v.size:
+            epochs[p_] = np.median(v)
+    density = count / (41252.96 / npix)                                    # stars per deg²
+    fits = {}
+    for key, word in (("instrument_map", "First"), ("instrument_refit", "Refit")):
+        if P.get(key) and P[key].exists():
+            with np.load(P[key]) as z:
+                fits[word] = (np.asarray(z["eta"], float), np.asarray(z["n_pixel"], float))
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+    fig = plt.figure(figsize=(ps.WIDTH, 7.2))
+    grid = fig.add_gridspec(2, 2, hspace=0.45, wspace=0.34)
+    ax, ae = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1], sharey=None)
+    epochs_g = epochs / 9.0                                                # phot_g_n_obs counts CCD transits (9 a transit)
+    for word, (eta, n_pix) in fits.items():
+        ok = n_pix >= 30
+        filled = word == "Refit"
+        style = dict(color=ps.COLOURS[0] if filled else "0.35", ms=5, lw=2, mfc=None if filled else "none")
+        for axis, x, edges in ((ax, density, np.geomspace(3, 1500, 12)), (ae, epochs_g, np.linspace(40, 160, 13))):
+            k = np.digitize(x[ok], edges)
+            med = [np.median(np.exp(eta[ok][k == i])) if np.sum(k == i) >= 10 else np.nan for i in range(1, edges.size)]
+            centre = np.sqrt(edges[1:] * edges[:-1]) if axis is ax else 0.5 * (edges[1:] + edges[:-1])
+            axis.scatter(x[ok], np.exp(eta[ok]), s=2, color=ps.COLOURS[0] if filled else "0.6",
+                         alpha=0.25 if filled else 0.2, rasterized=True)
+            axis.plot(centre, med, "o-" if filled else "o--", label="Refit" if filled else "First fit", **style)
+        q = np.quantile(density[ok], [1 / 3, 2 / 3])
+        tercile = np.digitize(density, q)
+        rho_t = [spearmanr(epochs[ok & (tercile == t)], eta[ok & (tercile == t)]).statistic for t in range(3)]
+        rho_all = spearmanr(density[ok], eta[ok]).statistic
+        dense = ok & (density >= np.nanquantile(density[ok], 2 / 3))
+        rho_dense = spearmanr(density[dense], eta[dense]).statistic
+        rho_epochs = spearmanr(epochs[ok], eta[ok]).statistic
+        nums.update({f"drbCrowd{word}RhoAll": f"{rho_all:.2f}", f"drbCrowd{word}RhoDense": f"{rho_dense:.2f}",
+                     f"drbCrowd{word}RhoEpochs": f"{rho_epochs:.2f}", f"drbCrowd{word}Pixels": str(int(ok.sum())),
+                     f"drbCrowd{word}RhoEpochsFixed": f"{min(rho_t):.2f} to {max(rho_t):.2f}"})
+        for lo, hi, w in ((0, 5, "BZero"), (5, 10, "BFive"), (10, 20, "BTen"), (20, 40, "BTwenty"), (40, 90, "BForty")):
+            m = ok & (abs_b >= lo) & (abs_b < hi)
+            nums[f"drbCrowd{word}{w}"] = f"{np.median(np.exp(eta[m])):.2f}"
+            if word == "Refit":
+                nums[f"drbCrowdDensity{w}"] = f"{np.median(density[m]):.0f}"
+                nums[f"drbCrowdEpochs{w}"] = f"{np.median(epochs_g[m]):.0f}"
+        inner = ok & (abs_b < 10) & ((lon < 30) | (lon > 330))
+        anti = ok & (abs_b < 10) & (lon > 150) & (lon < 210)
+        nums.update({f"drbCrowd{word}Inner": f"{np.median(np.exp(eta[inner])):.2f}",
+                     f"drbCrowd{word}Anti": f"{np.median(np.exp(eta[anti])):.2f}"})
+        if word == "Refit":
+            nums.update(drbCrowdDensityInner=f"{np.median(density[inner]):.0f}",
+                        drbCrowdDensityAnti=f"{np.median(density[anti]):.0f}")
+    for axis in (ax, ae):
+        axis.axhline(1, color="0.5", lw=1)
+        axis.set(yscale="log", ylim=(0.5, 2.5))
+        axis.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        axis.yaxis.set_minor_formatter(NullFormatter())
+        axis.set_yticks([0.5, 0.7, 1, 1.5, 2])
+    ax.set(xscale="log", xlabel=r"Pre-cut stars per deg$^2$", ylabel=r"Sky factor $e^{\eta}$")
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ae.set(xlabel="G epochs a star (pixel's median)", xlim=(40, 160))
+    ax.legend(loc="upper left", fontsize=10)
+    ax.set_title("(a) Against crowding", fontsize=12)
+    ae.set_title("(b) Against the scanning law", fontsize=12)
+    path = support.DATA / "quiet_blend_test.npz"
+    if path.exists():                                                       # study 109's quiet stars
+        spec = importlib.util.spec_from_file_location("s109", Path(__file__).parent / "109_quiet_blend_test.py")
+        s109 = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(s109)
+        res = dict(np.load(path))
+        per = s109.per_star_summary(res)
+        gl = [f"{s109.G_BINS[g]:g}--{s109.G_BINS[g + 1]:g}" for g in range(len(s109.G_BINS) - 1)]
+        x = np.arange(len(gl))
+        a1, a2 = fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[1, 1])
+        for d, name in enumerate(("Sparse", "Middle", "Dense")):
+            dx = 0.12 * (d - 1)
+            none = [1e3 * per[(d, g)]["rms_none"] for g in range(len(gl))]
+            mix = [1e3 * per[(d, g)]["rms_mix"] for g in range(len(gl))]
+            want = [100 * per[(d, g)]["want"] for g in range(len(gl))]
+            a1.plot(x + dx, none, "o--", color=ps.COLOURS[d], mfc="none", ms=6)
+            a1.plot(x + dx, mix, "o-", color=ps.COLOURS[d], ms=6, label=f"{name} sky")
+            a2.plot(x + dx, want, "o-", color=ps.COLOURS[d], ms=6, label=f"{name} sky")
+            nums[f"drbBlend{name}Density"] = f"{np.median([per[(d, g)]['density'] for g in range(len(gl))]):.0f}"
+        drop = [1 - per[k]["rms_mix"] / per[k]["rms_none"] for k in per]
+        nums.update(drbBlendStars=f"{res['source_id'].size:,}".replace(",", r"\,"),
+                    drbBlendRmsDropLow=f"{100 * min(drop):.0f}", drbBlendRmsDropHigh=f"{100 * max(drop):.0f}",
+                    drbBlendWantLow=f"{100 * min(v['want'] for v in per.values()):.1f}",
+                    drbBlendWantHigh=f"{100 * max(v['want'] for v in per.values()):.1f}")
+        a1.plot([], [], "o--", color="k", mfc="none", label="Without")
+        a1.plot([], [], "o-", color="k", label="With columns")
+        a1.set(xticks=x, xticklabels=gl, xlabel="G magnitude", ylabel="rms of the stars' jitter [ppt]")
+        handles, labels = a1.get_legend_handles_labels()
+        a1.legend(handles[3:], labels[3:], fontsize=9, loc="lower left")
+        a2.legend(fontsize=9, loc="upper left")
+        a1.set_title("(c) Quiet stars' jitter", fontsize=12)
+        a2.set(xticks=x, xticklabels=gl, xlabel="G magnitude", ylabel=r"Stars preferring the columns [\%]",
+               ylim=(0, None))
+        a2.set_title("(d) Who wants a scan-angle term", fontsize=12)
+    save(fig, "dr34_crowding_blends.pdf")
 
 
 def rgb_band_figure(P, nums, save):
@@ -722,6 +889,25 @@ def metallicity_figure(P, nums, save):
                title="Source (its coverage of the list)")
     save(fig, "dr15_metallicity.pdf")
     nums.update(drbMetalList=f"{s.get('list', 0):,}".replace(",", r"\,"))
+    src = s["sources"]
+    if "mh_gspspec_clean" in src:                       # the source the thermometer uses (v2, 2026-12-03)
+        clean = src["mh_gspspec_clean"]
+        nums.update(drbMetalCleanCoverage=f"{100 * clean['coverage']:.0f}")
+        for ref, word in (("apogee", "Apogee"), ("galah", "Galah")):
+            d = clean["against"].get(ref, {})
+            if "all" in d:
+                nums.update({f"drbMetalClean{word}N": f"{d['all']['n']:,}".replace(",", r"\,"),
+                             f"drbMetalClean{word}Offset": f"{d['all']['offset']:+.2f}",
+                             f"drbMetalClean{word}Scatter": f"{d['all']['scatter']:.2f}",
+                             f"drbMetalClean{word}Pull": f"{d['all']['pull']:.1f}"})
+            for b, w in (("3300-4000", "Cool"), ("4500-5200", "Warm")):
+                if b in d:
+                    nums[f"drbMetalClean{word}{w}Offset"] = f"{d[b]['offset']:+.2f}"
+                    nums[f"drbMetalClean{word}{w}N"] = f"{d[b]['n']:,}".replace(",", r"\,")
+    if "mh_gspphot" in src and "all" in src["mh_gspphot"]["against"].get("apogee", {}):
+        d = src["mh_gspphot"]["against"]["apogee"]["all"]
+        nums.update(drbMetalPhotApogeeOffset=f"{d['offset']:+.2f}", drbMetalPhotApogeeScatter=f"{d['scatter']:.2f}",
+                    drbMetalPhotApogeePull=f"{d['pull']:.1f}")
 
 
 def pilot_figure(P, nums, save):
@@ -1088,6 +1274,7 @@ def build_checks(P, nums, save, dry, maxiter):
     rgb_band_figure(P, nums, save)
     held_out_sky_figure(P, nums, save)
     instrument_figures(P, nums, save)
+    crowding_figure(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)

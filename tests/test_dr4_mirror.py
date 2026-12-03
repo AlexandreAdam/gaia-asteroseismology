@@ -639,7 +639,8 @@ def _dr4_cells(table, ids, rng, name="t"):
             d = Path(table) / "data" / f"region={cell}" / f"sector_{k // 2:03d}"
             d.mkdir(parents=True, exist_ok=True)
             pq.write_table(pa.table({"source_id": pa.array(chunk), "period": pa.array(rng.random(chunk.size)),
-                                     "solution_type": pa.array(["EclipsingBinary"] * chunk.size)}),
+                                     "solution_type": pa.array(["EclipsingBinary"] * chunk.size),
+                                     "model": pa.array([[0.5, None, 1.5]] * chunk.size)}),   # a list cell a row (DR4's)
                            d / f"{name}_{cell}_{k // 2:03d}_{k:03d}.parquet")
 
 
@@ -717,6 +718,7 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
         with np.load(proj / "run" / "merge" / f"{name}.npz") as f:
             assert sorted(f["source_id"].tolist()) == expect.tolist()
             assert set(f["solution_type"].tolist()) == {"EclipsingBinary"}
+            assert set(f["model"].tolist()) == {"[0.5, nan, 1.5]"}   # a missing number reads as nan
         assert summary[name]["stars"] == expect.size
     with np.load(proj / "run" / "merge" / "alerts.npz") as f:
         assert sorted(f["source_id"].tolist()) == np.intersect1d(sid[:5], wanted).tolist()

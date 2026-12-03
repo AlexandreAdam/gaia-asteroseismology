@@ -616,9 +616,21 @@ def mirror_scan_law(ctx, scan_law: str = ""):
 
 
 # ------------------------------------------------------------------------------------------------------------ match
+def _as_text(values) -> np.ndarray:
+    """An object column as text: a cell holding a list or array (DR4's per-row arrays: an eclipsing binary's model, a
+    light curve's flags) as "[v1, v2, …]", any other cell as ``str``, a missing one as ""."""
+    def one(c):
+        if c is None:
+            return ""
+        if isinstance(c, (list, tuple, np.ndarray)):
+            return "[" + ", ".join("" if x is None else str(x) for x in np.asarray(c, dtype=object).ravel()) + "]"
+        return str(c)
+    return np.array([one(c) for c in values], dtype=str)
+
+
 def _concat_filled(parts: list) -> dict:
     """Row blocks with possibly different columns, stacked: a block without a column fills it with NaN (numbers) or
-    "" (text); empty blocks skipped."""
+    "" (text); object columns as text (``_as_text``: list cells as "[…]"); empty blocks skipped."""
     parts = [p for p in parts if len(p.get("source_id", ()))]
     if not parts:
         return {}
@@ -627,9 +639,7 @@ def _concat_filled(parts: list) -> dict:
         cols = []
         for p in parts:
             n = len(p["source_id"])
-            v = np.asarray(p[k]) if k in p else None
-            if v is not None and v.dtype.kind == "O":
-                v = v.astype(str)
+            v = _as_text(p[k]) if k in p and np.asarray(p[k]).dtype.kind == "O" else (np.asarray(p[k]) if k in p else None)
             cols.append(v if v is not None else np.full(n, np.nan))
         text = any(c.dtype.kind in "US" for c in cols)
         out[k] = np.concatenate([c.astype(str) if text else c for c in cols])
