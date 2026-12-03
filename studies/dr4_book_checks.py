@@ -340,6 +340,37 @@ def phase_maps(t_edges, l_edges):
     return out
 
 
+def phases_by_luminosity(parameters=None, lo=2.0, hi=3.8, step=0.1):
+    """The populations along the branch (2026-12-03, for the law's mixture terms; the runbook's §2): per slice of ℓ, each
+    MIST phase's share below T1's hot edge (extended past the band's top) and above 3300 K, and DR4's stars there
+    (FLAME's ℓ, GSP-Phot's T_eff, from the slim ``parameters`` file if given). Rows (ℓ_lo, ℓ_hi, {phase: %}, n_DR4).
+    ``python -c "import dr4_book_checks as b; b.phases_by_luminosity('../data/runs/dr4-mirror-slim-ap-v0/slim/precut.npz')"``"""
+    from gaia_asteroseismology.amortized.domain import T1
+    t_edges, l_edges = np.linspace(np.log10(3000), np.log10(6000), 121), np.round(np.arange(lo, hi + step / 2, step), 3)
+    maps = phase_maps(t_edges, l_edges)
+    tc = 0.5 * (t_edges[1:] + t_edges[:-1])
+    log_l = teff = None
+    if parameters:
+        with np.load(parameters) as z:
+            teff = np.asarray(z["teff_gspphot"], float)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                log_l = np.log10(np.asarray(z["lum_flame"], float))
+    rows = []
+    for i in range(len(l_edges) - 1):
+        hot = np.log10(float(T1.hot_edge(0.5 * (l_edges[i] + l_edges[i + 1]))))
+        keep = (tc <= hot) & (tc >= np.log10(3300))
+        tot = {PHASES[k]: float(m[keep, i].sum()) for k, m in maps.items()}
+        s = sum(tot.values()) or 1.0
+        n = None
+        if log_l is not None:
+            with np.errstate(invalid="ignore", divide="ignore"):
+                n = int(np.sum((log_l >= l_edges[i]) & (log_l < l_edges[i + 1]) & (teff >= 3300) & (np.log10(teff) <= hot)))
+        rows.append((float(l_edges[i]), float(l_edges[i + 1]), {k: 100 * v / s for k, v in tot.items()}, n))
+        print(f"{l_edges[i]:.1f}–{l_edges[i + 1]:.1f}", "  ".join(f"{k} {v:3.0f} %" for k, v in rows[-1][2].items()),
+              f"DR4 {n}" if n is not None else "")
+    return rows
+
+
 def rgb_band_figure(P, nums, save):
     """dr29: T1's band, which favours the red giant branch (adopted 2026-12-02), on two HR diagrams with the same axes.
     Left: DR4's stars (FLAME's luminosity, GSP-Phot's T_eff, as dr27) with the box before (dashed) and the band (solid). Right: MIST's

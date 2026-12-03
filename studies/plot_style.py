@@ -169,7 +169,7 @@ def time_axis(ax, years: bool = True):
 # ---- the HR diagram ------------------------------------------------------------------------------------------------
 HR_TEFF_TICKS = (3000, 3500, 4000, 4500, 5000, 6000)                 # K
 T1_BOX = {"log_l": (2.5, 3.7), "teff": (3300.0, 5200.0)}             # T1's box until 2026-12-02 (domain.T1_BOX)
-T1_BAND = {"log_l": (2.0, 3.2), "teff": (3300.0, 5200.0), "hot": (3.6802, -0.0816)}   # amortized.domain.T1 (no JAX)
+T1_BAND = {"log_l": (2.0, 3.4), "teff": (3300.0, 5200.0), "hot": (3.6802, -0.0816)}   # amortized.domain.T1 (no JAX)
 
 
 def t1_hot_edge(log_l):

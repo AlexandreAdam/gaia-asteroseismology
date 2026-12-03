@@ -231,9 +231,9 @@ def information_by_snr(r: dict, write: bool = True) -> dict:
     return nums
 
 
-BAND_L = (2.0, 2.25, 2.5, 2.75, 3.0, 3.2)     # log L along T1's band (the runbook's table, 2026-12-02)
+BAND_L = (2.0, 2.25, 2.5, 2.75, 3.0, 3.2, 3.4)     # log L along T1's band (the runbook's table, 2026-12-02)
 BAND_WORDS = {2.0: "TwoZero", 2.25: "TwoQuarter", 2.5: "TwoHalf", 2.75: "TwoThreeQuarters", 3.0: "ThreeZero",
-              3.2: "ThreeTwo"}
+              3.2: "ThreeTwo", 3.4: "ThreeFour"}
 BAND_G = 11.0                                  # a mid-range magnitude: the per-epoch noise is ~2 ppt from G 9 to 13
 JITTER = 1.2e-3                                # the instrument's excess noise (study 63), until DR4's fit is read
 

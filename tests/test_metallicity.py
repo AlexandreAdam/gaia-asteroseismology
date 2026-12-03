@@ -98,3 +98,19 @@ def test_the_validation_task_end_to_end(tmp_path):
     assert s["list"] == 2000 and abs(s["sources"]["mh_gspspec_clean"]["coverage"] - 0.25) < 0.01   # 1500 of the listed 2000 flagged
     phot = s["sources"]["mh_gspphot"]["against"]["galah"]["4500-5200"]
     assert abs(phot["offset"] - 0.3) < 0.02
+
+
+def test_gspspec_flags_read_as_numbers_are_judged_by_value():
+    """DR4's pre-cut held flags_gspspec as float64 (2026-12-03: a digit string read as a number, leading zeros lost): a
+    string of L digits starts with 13 zeros exactly when its value is below 10^(L − 13); a longer value raises."""
+    import pytest
+
+    from gaia_asteroseismology.tasks.metallicity import clean_gspspec
+    L = 44
+    text = np.array(["0" * 13 + "2" * 31, "0" * 12 + "1" + "0" * 31, "2102000990" + "0" * 34, "0" * L])
+    numbers = np.array([float(t) for t in text] + [np.nan])
+    assert clean_gspspec(text, L).tolist() == [True, False, False, True]
+    assert clean_gspspec(numbers, L).tolist() == [True, False, False, True, False]
+    with pytest.raises(ValueError, match="digits"):
+        clean_gspspec(numbers, 41)
+    assert clean_gspspec(np.array([float("9" * 59), 2.1e43, 3.0e52])).tolist() == [False, True, False]   # DR4: L = 59

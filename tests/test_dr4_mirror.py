@@ -570,3 +570,18 @@ def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path)
     np.savez(batch, asked=sid, no_epochs=np.zeros(0, np.int64), **{f"e_{k}": v for k, v in ep.items()})
     got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean_0000.h5", "DR4")
     assert got["outside_scan_law"] > 0 and got["stars"] > 0
+
+
+def test_digit_strings_stay_text(tmp_path):
+    """A text column of digits (DR4's flags_gspspec) is read as text from Parquet and CSV, nulls as "", never as a
+    float that loses its leading zeros (2026-12-03)."""
+    import pandas as pd
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    flags = ["0" * 13 + "1" * 31, None, "2102" + "0" * 40]
+    pq.write_table(pa.table({"source_id": pa.array([1, 2, 3]), "flags_gspspec": pa.array(flags)}), tmp_path / "a.parquet")
+    got = gm.read_parquet(tmp_path / "a.parquet", reader="pyarrow")["flags_gspspec"]
+    assert got.tolist() == [flags[0], "", flags[2]]
+    pd.DataFrame({"source_id": [1, 3], "flags_gspspec": [flags[0], flags[2]]}).to_csv(tmp_path / "a.csv", index=False)
+    got = gm.read_table(tmp_path / "a.csv")["flags_gspspec"]
+    assert got.tolist() == [flags[0], flags[2]]

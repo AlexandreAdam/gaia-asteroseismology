@@ -163,7 +163,7 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     status[0] = 1                                                          # not fitted
     ell = np.full(cand.size, np.mean(T1.log_l))
     ell[1] = T1.log_l[1] + 0.5                                             # too luminous
-    tau = np.full(cand.size, np.log10(np.mean(T1.teff)))
+    tau = np.log10(T1.hot_edge(ell) - 200.0)                              # on the branch, below the hot edge
     np.savez(out / "thermo.npz", source_id=cand, status=status, ell=ell, tau=tau)
     stage = next(st for st in s83.run(local=True, root=str(root)).stages if st.name == "pilot")
     ctx = TaskContext(s83.NAME, "pilot-box", 0, 1, out)
@@ -228,7 +228,7 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert [s.name for s in bright.stages] == ["pilot", "stars", "merge"]
     pilot, stars = bright.stage("pilot").config, bright.stage("stars")
     assert pilot["strata"] == "1,3,1e9" and pilot["cell_counts"] == ",".join(["150"] * 6)
-    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.THERMO_V1
+    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.THERMO_SUMMARY
     assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-campaign-v0/instrument/instrument.npz"
     assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
     assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0
@@ -237,26 +237,27 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert bright.stage("merge").config == {"from_stage": "stars", "from_count": 90}
     validate_run(bright)
     s84 = study("84_dr4_law")
-    assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.THERMO_V1
+    assert s84.SOURCE["stars"] == "dr4-bright-grid-v0/merge/stars.h5" and s84.SOURCE["measurements"] == s83.THERMO_SUMMARY
     monkeypatch.delenv("DR4_CAMPAIGN_STEP")
     assert s83.run().name == s83.NAME                     # the campaign itself unchanged
 
 
 def test_the_thermometer_runs_again_without_gspphot_as_its_own_run(monkeypatch):
     """DR4_CAMPAIGN_STEP=thermometer (2026-12-02): the campaign's thermometer stage (same inputs, the campaign's
-    metallicity validation), its summary and the book's slim copy, under dr4-thermometer-v1; the campaign unchanged."""
+    inputs) after its own metallicity validation (v2, 2026-12-03), its summary and the book's slim copy, under
+    dr4-thermometer-v2; the campaign unchanged."""
     from gaia_asteroseismology.tasks import validate_run
     s83 = study("83_dr4_campaign")
     monkeypatch.setenv("DR4_CAMPAIGN_STEP", "thermometer")
     v1 = s83.run()
-    assert v1.name == s83.THERMO_NAME == "dr4-thermometer-v1"
-    assert [s.name for s in v1.stages] == ["thermometer", "thermo-summary", "slim"]
+    assert v1.name == s83.THERMO_NAME == "dr4-thermometer-v2"
+    assert [s.name for s in v1.stages] == ["metallicity", "thermometer", "thermo-summary", "slim"]
     th = v1.stage("thermometer")
-    assert th.count == 100 and th.depends_on == () and th.resources["partition"] == "genx"
-    assert th.config["metallicity"] == "dr4-campaign-v0/metallicity/summary.json"
+    assert th.count == 100 and th.depends_on == ("metallicity",) and th.resources["partition"] == "genx"
+    assert th.config["metallicity"] == "dr4-thermometer-v2/metallicity/summary.json"
     assert th.config["photometry"] == "dr4-new-sources-v0/bridge/photometry.npz" and th.config["match"] == s83.MATCH
-    assert v1.stage("slim").config["source"] == s83.THERMO_V1 == "dr4-thermometer-v1/thermo-summary/thermometer.npz"
+    assert v1.stage("slim").config["source"] == s83.THERMO_SUMMARY == "dr4-thermometer-v2/thermo-summary/thermometer.npz"
     validate_run(v1)
     monkeypatch.delenv("DR4_CAMPAIGN_STEP")
     campaign = s83.run()
-    assert campaign.stage("thermometer").config == th.config and campaign.stage("thermometer").depends_on == ("metallicity",)
+    assert campaign.stage("thermometer").config == {**th.config, "metallicity": "dr4-campaign-v0/metallicity/summary.json"} and campaign.stage("thermometer").depends_on == ("metallicity",)

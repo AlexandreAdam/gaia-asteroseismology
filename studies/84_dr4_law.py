@@ -42,7 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 NAME = "dr4-law-v0"
-SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-thermometer-v1/thermo-summary/thermometer.npz"}
+SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz"}
 DRY = {"stars": "rehearsal-v1-pilot-r2/merge1/stars.h5", "measurements": "rehearsal-v1-pilot-r2/survey/thermometer.npz"}
 G_BINS = 4
 HOLD_OUT = 0.1

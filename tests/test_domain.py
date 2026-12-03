@@ -48,12 +48,12 @@ def test_the_training_stream_can_be_filtered_to_the_domain():
 
 def test_t1s_cuts_are_the_decided_ones():
     """Audit C2: T1's domain as decided (lab notebook A30; PLAN T1.1, 2026-11-17; the band along the giant branch,
-    2026-12-02), not only self-consistent; the box before kept as "t1-box"."""
+    2026-12-02, its top raised to ℓ 3.4 on 2026-12-03), not only self-consistent; the box before kept as "t1-box"."""
     from gaia_asteroseismology.amortized.domain import DOMAINS, T1, T1_BOX
-    assert T1.log_l == (2.0, 3.2) and T1.teff == (3300.0, 5200.0) and T1.g == (8.0, 13.0) and T1.hot == (3.6802, -0.0816)
+    assert T1.log_l == (2.0, 3.4) and T1.teff == (3300.0, 5200.0) and T1.g == (8.0, 13.0) and T1.hot == (3.6802, -0.0816)
     assert T1.min_rows == 30 and T1.max_scale == 0.1 and DOMAINS["t1"] is T1
-    np.testing.assert_allclose(T1.hot_edge([2.0, 3.2]), [4789, 3822], atol=2)          # dr29's edge, 300 K above the ridge
-    assert T1.inside(2.5, 4200) and not T1.inside(2.5, 4500) and not T1.inside(1.9, 4000) and not T1.inside(3.3, 3500)
+    np.testing.assert_allclose(T1.hot_edge([2.0, 3.2, 3.4]), [4789, 3822, 3681], atol=2)          # dr29's edge, 300 K above the ridge
+    assert T1.inside(2.5, 4200) and not T1.inside(2.5, 4500) and not T1.inside(1.9, 4000) and T1.inside(3.3, 3500) and not T1.inside(3.5, 3500)
     assert T1_BOX.log_l == (2.5, 3.7) and T1_BOX.hot is None and DOMAINS["t1-box"] is T1_BOX
     assert T1_BOX.inside(3.0, 5100) and np.all(T1_BOX.hot_edge([2.5, 3.7]) == 5200.0)
 

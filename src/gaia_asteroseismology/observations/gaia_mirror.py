@@ -102,6 +102,11 @@ def _plain(values) -> np.ndarray:
     """A column as a plain array: floats with NaN, integers with ``MASKED`` where missing, strings as str."""
     a = np.asarray(values)
     if a.dtype.kind == "O":
+        flat = a.ravel()
+        if any(isinstance(x, (str, bytes)) for x in flat):   # text stays text: a digit string (flags_gspspec) is not
+            out = np.empty(a.shape, dtype=object)                  # a number (2026-12-03)
+            out.ravel()[:] = ["" if x is None else x.decode() if isinstance(x, bytes) else x for x in flat]
+            return out
         try:
             return np.asarray(a, float)
         except (TypeError, ValueError):
@@ -115,7 +120,9 @@ def read_table(path, columns=None) -> dict:
     name = path.name.lower()
     if name.endswith((".csv", ".csv.gz", ".ecsv", ".ecsv.gz")):
         import pandas as pd
+        names = list(columns) if columns else list(pd.read_csv(path, comment="#", nrows=0).columns)
         frame = pd.read_csv(path, comment="#", usecols=list(columns) if columns else None,
+                            dtype={c: str for c in names if c.startswith("flags_")},   # digit strings, kept as text
                             na_values=["null", ""], keep_default_na=True, low_memory=False)
         out = {}
         for c in frame.columns:

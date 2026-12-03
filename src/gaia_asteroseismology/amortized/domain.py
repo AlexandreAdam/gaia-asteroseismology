@@ -10,10 +10,11 @@ ones:
 
 with n_G the number of G rows and ŝ_G the star's own scale in G, the robust per-star mixture fit of the encoder's inputs
 (``input_mixture.fit_band``: the rows' spread less their noise, outliers discounted), an estimate of the signal's rms A. **T1 is a band along the red giant branch** (adopted 2026-12-02; the DR4 book's dr29):
-ℓ in [2.0, 3.2] (above the red clump, below the branch's tip), T_eff ≥ 3300 K and T_eff below the hot edge T_hot, 300 K
-hotter than the branch's ridge in MIST at [Fe/H] ~ N(−0.2, 0.3): 4789 K at ℓ = 2.0 to 3822 K at 3.2 (t_h = 3.6802,
-k = −0.0816 dex per dex). By MIST it holds 69 % RGB, 28 % early AGB, 2 % core-helium burners and 1 % thermally pulsing
-AGB, where the box before it (``T1_BOX``: ℓ 2.5–3.7, 3300–5200 K) held 57, 19, 17 and 7 %.
+ℓ in [2.0, 3.4] (above the red clump, up to the branch's tip; the top raised from 3.2 on 2026-12-03, where a star's
+S/N reaches 1), T_eff ≥ 3300 K and T_eff below the hot edge T_hot, 300 K hotter than the branch's ridge in MIST at
+[Fe/H] ~ N(−0.2, 0.3) (fitted on ℓ 2.0–3.2; 420 K at 3.3): 4789 K at ℓ = 2.0 to 3681 K at 3.4 (t_h = 3.6802,
+k = −0.0816 dex per dex). Its phases by MIST: the DR4 book's dr29 (the box before it, ``T1_BOX``: ℓ 2.5–3.7,
+3300–5200 K, held 57 % RGB, 19 % early AGB, 17 % core-helium burners, 7 % thermally pulsing AGB).
 A selection on the data x alone leaves each star's posterior unchanged, p(θ | x, x ∈ S) = p(θ | x); it enters only the
 population fit, through p(S | θ, star), which simulated stars give by injection.
 
@@ -51,7 +52,7 @@ from .stream import CONTEXT, VALUE_FEATURES, pack
 class Domain:
     """The cuts of T1's domain (module docstring)."""
 
-    log_l: tuple = (2.0, 3.2)
+    log_l: tuple = (2.0, 3.4)
     teff: tuple = (3300.0, 5200.0)
     g: tuple = (8.0, 13.0)
     min_rows: int = 30

@@ -29,10 +29,25 @@ import numpy as np
 
 from .registry import task
 
+GSPSPEC_FLAG_LENGTH = 59      # DR4's flags_gspspec, characters (2026-12-03: the pre-cut's values reach 59 digits, the
+                              # largest 9.9999999e58, all nines; DR3's: 41); register row C6
 
-def clean_gspspec(flags) -> np.ndarray:
-    """GSP-Spec's stars whose first 13 quality flags are all zero (A47; to refine against Recio-Blanco et al. 2023)."""
-    return np.array([len(f) >= 13 and set(str(f)[:13]) <= {"0"} for f in np.asarray(flags, str)])
+
+def clean_gspspec(flags, length: int = GSPSPEC_FLAG_LENGTH) -> np.ndarray:
+    """GSP-Spec's stars whose first 13 quality flags are all zero (A47; to refine against Recio-Blanco et al. 2023).
+
+    ``flags`` as text, or as the numbers a reader made of the digit strings (DR4's pre-cut, 2026-12-03: leading zeros
+    and digits past the 16th lost): a string of ``length`` digits starts with 13 zeros exactly when its value is below
+    10^(length − 13), whatever the lost digits were. A value of more than ``length`` digits raises (the length is
+    wrong, register row C6)."""
+    a = np.asarray(flags)
+    if a.dtype.kind in "fiu":
+        v = a.astype(float)
+        finite = np.isfinite(v)
+        if np.any(v[finite] > 10.0 ** length) or np.any(v[finite] < 0):   # all nines may round to 10^L
+            raise ValueError(f"flags_gspspec has values beyond {length} digits: the flags' length is not {length}")
+        return finite & (v < 10.0 ** (length - 13))
+    return np.array([len(f) >= 13 and set(str(f)[:13]) <= {"0"} for f in np.asarray(a, str)])
 
 
 @task("metallicity-validation")

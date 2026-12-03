@@ -39,12 +39,16 @@ unchanged by the new commits, or update only between runs.
   **after** DR4 (a retraining).
 - Δν: single stars carry almost none; the population sums weak information (A62). The Δν relation stays in the law.
 
-**T1's selection (changed 2026-12-02; the lab notebook's A69, A70):**
-- **The band, not the box.** 2.0 ≤ log L ≤ 3.2, T_eff ≥ 3300 K, log₁₀ T_eff ≤ 3.6802 − 0.0816 (log L − 2.0)
+**T1's selection (changed 2026-12-02, top raised to log L 3.4 on 2026-12-03; the lab notebook's A69, A70):**
+- **The band, not the box.** 2.0 ≤ log L ≤ 3.4, T_eff ≥ 3300 K, log₁₀ T_eff ≤ 3.6802 − 0.0816 (log L − 2.0)
   (`amortized.domain.T1`; the box, log L 2.5–3.7 and 3300–5200 K, kept as `t1-box` for the earlier studies). By MIST
-  69 % RGB against the box's 57 %: the hot edge removes the core-helium burners, the top edge the thermally pulsing AGB,
-  the bottom edge the red clump; the early AGB (27 %) cannot be cut and is a mixture term in the law. 787 170 DR4
-  stars by GSP-Phot and FLAME (dr29); the pilot cuts on our thermometer's (ℓ, T_eff).
+  69 % RGB against the box's 57 % (27 % early AGB, 2 % core-helium, 2 % thermally pulsing AGB; 88 % of the RGB between
+  its luminosity edges kept): the hot edge removes the core-helium burners, the top edge (the branch's tip) the AGB
+  above it, the bottom edge the red clump. 868 485 DR4 stars by GSP-Phot and FLAME (dr29; 787 170 with the top at 3.2);
+  the pilot cuts on our thermometer's (ℓ, T_eff). **Why 3.4, not 3.2** (decided 2026-12-03 by Alexandre): S/N rises
+  with luminosity and reaches 1 at log L ≈ 3.3 (table below), so a top at 3.2 cut off the stars measurable one by one;
+  3.4 is the RGB's tip, above which MIST has nothing but thermally pulsing AGB. The hot edge is fitted to MIST's ridge
+  on 2.0–3.2 and extended: 300 K above the ridge at 2.0–3.0, 420 K at 3.3 (a little looser at the top).
 - **The per-star cut: S/N ≥ 1.** A star locks on to its ν_max between S/N 0.6 and 1.5 (study 103, bw03: the
   posterior narrows from the prior's 0.78 dex to 0.11 dex, 0.5 → 4.6 bits); below S/N 1 its posterior is its prior.
   The likelihood is calibrated above and below (A70); the cut is about information, not trust.
@@ -60,15 +64,46 @@ unchanged by the new commits, or update only between runs.
   | 2.75 | 2.3 | 0.67 | 0.30 | 0.60 |
   | 3.00 | 1.2 | 1.14 | 0.51 | 1.02 |
   | 3.20 | 0.66 | 1.75 | 0.78 | 1.56 |
+  | 3.40 | 0.38 | 2.68 | 1.20 | 2.39 |
 
   (At G = 11, the per-epoch noise 2.24 ppt; T_eff 300 K below the hot edge, on the branch's ridge.)
-  A star on the relation reaches S/N 1 only at the band's top, log L ≳ 3.0, and only with an amplitude above the
-  relation; the S/N ≥ 1 stars are mostly large-amplitude ones (study 71 put T1's S/N ≥ 3 stars mostly among DR3's
-  variables). **The per-star sample is the band's upper part, log L ≳ 2.9; the rest of the band, the Kepler regime
+  A star on the relation reaches S/N 1 at log L ≈ 3.3 (at ≈ 3.0 with twice the relation's amplitude); below that,
+  the S/N ≥ 1 stars are large-amplitude ones (study 71 put T1's S/N ≥ 3 stars mostly among DR3's variables).
+  **The per-star sample is the band's upper part, log L ≳ 3.0 (about 190 000 DR4 stars from 3.0 to 3.4); the rest of the band, the Kepler regime
   (log L 2.0–2.5, S/N 0.06–0.2) included, is measured collectively**: the law fitted on the per-star sample predicts
   their νmax, tested on their likelihoods jointly (open question, A70: the amplitude must be reweighted in the
   population fit first). Reproduce: `python studies/103_sbc.py --band-snr` (numbers `sbn…`).
-- **No retraining for the band.** The per-star stars (log L ≳ 2.9, νmax ≲ 1.5 µHz) are inside study 62's training
+- **The populations along the branch** (MIST as in dr29, per 0.1 dex of log L, below the hot edge, extended past the
+  band's top, and above 3300 K; DR4's stars by FLAME and GSP-Phot; `dr4_book_checks.phases_by_luminosity`). **These
+  shape the population law's mixture terms:**
+
+  | log L | RGB | early AGB | core-He | TP-AGB | DR4 stars | S/N on the relation |
+  |---|---|---|---|---|---|---|
+  | 2.0–2.1 | 91 % | 4 % | 6 % | 0 % | 135 346 | 0.06–0.08 |
+  | 2.1–2.2 | 55 % | 43 % | 2 % | 0 % | 86 623 | 0.08–0.09 |
+  | 2.2–2.3 | 57 % | 41 % | 1 % | 0 % | 82 088 | 0.09–0.12 |
+  | 2.3–2.4 | 67 % | 31 % | 2 % | 0 % | 63 076 | 0.12–0.14 |
+  | 2.4–2.5 | 72 % | 27 % | 1 % | 0 % | 58 748 | 0.14–0.18 |
+  | 2.5–2.7 | 72–73 % | 26–27 % | ≤ 1 % | 0 % | 98 957 | 0.18–0.27 |
+  | 2.7–2.9 | 77–81 % | 19–22 % | 0 % | 0 % | 99 221 | 0.27–0.41 |
+  | 2.9–3.0 | 79 % | 18 % | 0 % | 2 % | 50 428 | 0.41–0.51 |
+  | 3.0–3.1 | 77 % | 2 % | 0 % | 21 % | 51 998 | 0.51–0.63 |
+  | 3.1–3.2 | 69 % | 0 % | 0 % | 30 % | 59 190 | 0.63–0.78 |
+  | 3.2–3.3 | 70 % | 0 % | 1 % | 29 % | 47 303 | 0.78–0.97 |
+  | 3.3–3.4 | 38 % | 1 % | 14 % | 47 % | 33 970 | 0.97–1.20 |
+  | 3.4–3.8 (outside) | 0 % | 1–2 % | 0 % | 98–99 % | 28 901 | 1.20–2.81 |
+
+  (S/N at G = 11 on the amplitude relation at the slice's edges, as in the table above.) What it means for the law:
+  (i) **the early AGB is the contaminant below log L 3.0**, 20–43 %, largest at 2.1–2.3, the AGB bump, where the
+  helium-shell burners pile up; it fades by 3.0. (ii) **The thermally pulsing AGB is the contaminant above 3.0**, 21–47 %,
+  in exactly the slices that carry the per-star S/N. (iii) Core-helium burners only at 3.3–3.4 (14 %: intermediate-mass
+  stars past the hot edge's looser top) and at the very bottom (6 %, the clump's tail). (iv) Above 3.4, TP-AGB only: a
+  separate population (semi-regular and Mira-like pulsators, possibly another law), outside the band, a sample of its
+  own later. So the law needs at least an RGB component and an AGB component (early and TP-AGB may share one, with a
+  luminosity-dependent weight from MIST as a prior), and the per-star sample (3.0–3.4) is ~30–50 % AGB by MIST: the AGB
+  term is not a small correction there. The shares are MIST's through an assumed star-formation history: a prior, not a
+  measurement.
+- **No retraining for the band.** The per-star stars (log L ≳ 3.0, νmax ≲ 1.2 µHz) are inside study 62's training
   (log L 2.5–3.7, νmax ≤ 4.6 µHz); the first look runs the grid, whose range reaches 23 µHz. Caveats: the relation's
   normalization (a factor ~2 moves the boundary to log L ~2.8, still inside); the jitter is study 63's until DR4's
   instrument fit is fetched. The pilot's S/N counts by luminosity check it on DR4.
@@ -85,7 +120,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 |---|---|---|
 | December list (DR3) | 3.9 × 10⁶ candidates; 2.71 × 10⁶ of them in T1's G range (8–13) | study 50, A34 |
 | **DR4's pre-cut (measured 2026-12-02)** | **2 784 066** stars (query cuts 4 833 007); 309 820 quiet (after the rerun); 92.6 G epochs a star after cleaning against 74 by `phot_g_n_obs`/9 (open: §4, finding 4) | study 102, 83 |
-| T1 after all cuts | the band: 787 170 DR4 stars (GSP-Phot, FLAME; the box held 699 486); the per-star share at S/N ≥ 1 ~10–26 % before DR4 (study 71, the box; the pilot's summary gives DR4's) | dr29, study 71 |
+| T1 after all cuts | the band (log L 2.0–3.4): 868 485 DR4 stars (GSP-Phot, FLAME; 787 170 with the top at 3.2, the box 699 486), ~192 000 of them at log L 3.0–3.4 where S/N nears 1; the per-star share at S/N ≥ 1 ~10–26 % before DR4 (study 71, the box; the pilot's summary gives DR4's) | dr29, study 71 |
 | NPE-IS, 16 384 draws | 7–12 A100-s a star; a one-star task 4.8 min (setup and compilation) | study 87, A54 |
 | the grid | ~5 A100-min a star | study 83's sizing |
 | a nested-sampling reference | 1.3–5.3 A100-h a star (two runs), more with the LSP | A54, study 88 |
@@ -111,7 +146,7 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 
 ## 4. The release: steps, commands, go/no-go
 
-### Where we are (2026-12-02, 20:20 UTC)
+### Where we are (2026-12-03, 03:30 UTC)
 
 | step | run | state |
 |---|---|---|
@@ -124,8 +159,9 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | late step | `dr4-mirror-late-v0` (study 102, `GAIA_DR4_MIRROR_STEP=late`) | **done** (findings 2); its slim copy `dr4-mirror-slim-ap-v0` fetched, dr27 drawn |
 | quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
 | campaign | `dr4-campaign-v0` (study 83; bundles r1–r4) | **done where it matters**: clean-list, clean-quiet (findings 4), metallicity, quiet, instrument (r1). Its thermometer (r1–r4: the time-outs, then GSP-Phot dropped) and its NPE pilot, stars, rung1, merge1 cancelled before they started |
-| thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **running** since ~19:45 UTC: 100 genx tasks (50 at once; ~1 h each measured), then thermo-summary and the slim copy; GSP-Phot out (decision 3) |
-| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **planned** (re-planned for `dr4-thermometer-v1`; its first, held submission cancelled): submit after the thermometer's summary (instrument done) |
+| thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **done, not used** (02:40 UTC): 2 784 066 stars, 2 741 106 fitted, 42 960 no K_s, none failed or off the grid; 40–97 min a task (12 timed out at 2 h, rerun at 3 h as `-r1`). **But no star took GSP-Spec** (`feh_source` gspspec 0): finding 9 |
+| thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **planned, held** (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **to re-plan** for `dr4-thermometer-v2` and the band to log L 3.4; submit after v2's summary exists (instrument done) |
 | calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
 | older GPU runs | `reference-floor-v0` | 40 tasks **held**: release after `dr4-bright-grid-v0` (7589171–7589173) |
 
@@ -175,7 +211,8 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
    17 % core-helium burners (intermediate-mass, hot), 19 % early AGB and 7 % thermally pulsing AGB (above the tip).
    **The band** (`amortized.domain.T1`): 2.0 ≤ log L ≤ 3.2, T_eff ≥ 3300 K, log₁₀ T_eff ≤ 3.6802 − 0.0816 (ℓ − 2.0)
    (4789 K at the bottom to 3822 K at the top: 300 K above MIST's branch ridge, within 30 K): 69 % RGB, 2 % core-helium, 27 % early AGB, 1 % TP-AGB, 89 % of the RGB between
-   its luminosity edges kept; 787 170 DR4 stars by GSP-Phot and FLAME (699 486 in the box). The hot edge removes the
+   its luminosity edges kept; 787 170 DR4 stars by GSP-Phot and FLAME (699 486 in the box). **The top raised to 3.4 on
+   2026-12-03** (§2: S/N reaches 1 at log L ≈ 3.3; 868 485 stars). The hot edge removes the
    core-helium burners, the top edge the thermal pulses, the bottom edge the red clump (log L 1.6–1.9). The early AGB
    (100–150 K hotter than the branch at the same ℓ, inside its metallicity spread) cannot be cut: a mixture term in the
    law. The band reaches Kepler's luminous giants (log L 2.0–2.5, νmax 4.6–18 µHz, below Gaia's 46 µHz spin alias).
@@ -196,6 +233,18 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
    from DR4's pre-cut down to ℓ ~1.8, then the rehearsal's survey on the band (it keeps `T1_BOX` until then); (c) the
    hot edge by each star's [Fe/H]. Until (a), the pilot's stars below ℓ 2.5 run on a head outside its training: k̂
    flags them to rung 1's 16 384 draws.
+
+9. **The thermometer's metallicity read no GSP-Spec** (2026-12-03, `dr4-thermometer-v1`'s summary: `feh_source`
+   gspspec 0, every star at the prior −0.2 ± 0.3). DR4's `flags_gspspec` is a digit string; the mirror's reader
+   (`gaia_mirror._plain`) turned text columns that parse as numbers into float64, so the pre-cut holds 2.1 × 10⁴³ and
+   the like, leading zeros and digits past the 16th lost, and no star passed "first 13 flags zero". The campaign's
+   metallicity validation used the same test (its `mh_gspspec_clean` is empty). The values reach 59 digits (the largest
+   all nines): **DR4's string is 59 characters** (DR3's 41). **Fixed** (not yet committed): the reader keeps text as
+   text; `clean_gspspec` reads the numbers by value, clean ⇔ flags < 10^(59 − 13), exact whatever the lost digits, and
+   raises on a value past 59 digits (register C6). 1.79 × 10⁶ of 2.77 × 10⁶ pass. Open: DR4's data model was not
+   published when checked, so that its first 13 characters are DR3's 13 parameter flags is an assumption; v2's
+   metallicity validation (clean against all GSP-Spec, each against APOGEE) is the check. v1's (ℓ, τ) are usable but
+   wider and, for stars far from −0.2 dex, shifted by tens of K: not for the pilot or the law.
 
 **Decisions of the day** (the lab notebook's Chapter A69 tells them; the decisions log, Appendix D):
 1. **The blend prior "fixed"** for the stage; the physical prior as its own A/B run later (F6, study 101).
@@ -222,11 +271,14 @@ submit the reader only once the writer's summary exists.
    Every likelihood test in one place: the lab notebook's A70. bw03: a star locks on to its ν_c between S/N 0.6 and 1.5
    (posterior 0.52 → 0.11 dex wide): S/N = 1 is the per-star cut; below it the faint stars are for the law's predictions
    (open question: the amplitude must be reweighted in the population fit first).
-2. `dr4-thermometer-v1` done → fetch its `slim/` → dr14, dr28 drawn, the book rebuilt; the 2MASS match rate (`no_Ks`)
-   and the share of band stars with clean GSP-Spec (`feh_source`).
-3. Submit `dr4-bright-grid-v0` (instrument is done); release reference-floor-v0's held tasks after it.
-4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5` and `dr4-thermometer-v1`: a check, not the
-   result), then the result book.
+2. Tonight, in order (Alexandre, 2026-12-03): the posterior-sample tests on the data; the audit session's held-out
+   rule and cross-validation (D2); then submit `dr4-thermometer-v2` (~2.5 h: metallicity 30 min, the thermometer ~2 h
+   at 3 h a task). Then fetch its `slim/` → dr14, dr28 drawn, the book rebuilt; read v2's metallicity summary (clean
+   against all GSP-Spec: the flags' meaning, finding 9) and `feh_source`.
+3. Re-plan and submit `dr4-bright-grid-v0` after v2's summary exists (instrument is done); release reference-floor-v0's
+   held tasks after it.
+4. The law (D2b, study 84, reading `dr4-bright-grid-v0/merge/stars.h5` and `dr4-thermometer-v2`: a check, not the
+   result), with an AGB component (§2, the populations along the branch), then the result book.
 5. Open: one clean file fetched for its row flags (finding 4, the 92.6 against 74 epochs); the band's to-dos (finding 8:
    the simulated table regenerated, the hot edge by [Fe/H]; no retraining: the per-star stars are inside the head's range).
 
@@ -317,16 +369,16 @@ sbc-v0 has not run. The campaign's NPE pilot, stars, rung1 and merge1 were cance
 stage is its own run, `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`): `pilot` (S/N ≥ 1 in study 55's
 two top bands, 1–3 and ≥ 3, at most 150 in each of the six epoch × S/N cells, inside T1's band by the thermometer:
 ≤ 900 stars; the 1–3 band added after sbc-v0's reading, the same day), `stars` (the grid, the fixed blend prior, 90
-A100 tasks of 10 stars, 4 h), `merge`. Worst case 360 A100-h, expected ~75, ~5–6 h of wall time at 16 GPUs. Planned again for `dr4-thermometer-v1`'s summary; submit once the campaign's `instrument` and that run are done:
+A100 tasks of 10 stars, 4 h), `merge`. Worst case 360 A100-h, expected ~75, ~5–6 h of wall time at 16 GPUs. Planned again for `dr4-thermometer-v2`'s summary (re-plan for the band to 3.4 first); submit once the campaign's `instrument` and that run are done:
 ```bash
 gaia-seismo-jobs submit dr4-bright-grid-v0 --context --resources
 ```
 **The thermometer without GSP-Phot** (decided 2026-12-02 by Alexandre): on DR4's band stars GSP-Phot reads 0.24 dex
-above GSP-Spec (0.26 dex scatter) and piles at +0.8; 787 079 of the band's 787 170 stars have a GSP-Spec [M/H], the
+above GSP-Spec (0.26 dex scatter) and piles at +0.8; 787 079 of the band's 787 170 stars (top at 3.2) have a GSP-Spec [M/H], the
 share with clean flags read from the new summary's `feh_source`. The ladder keeps clean GSP-Spec; every other star is
 fitted at the population's −0.2 ± 0.3. The campaign's thermometer (r3, r4; GSP-Phot in) is cancelled and replaced by
-its own run, `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`: thermometer, thermo-summary, slim;
-~1.5 h). The bright pilot and the law read `dr4-thermometer-v1/thermo-summary/thermometer.npz`; the book its `slim/`.
+its own run, `dr4-thermometer-v1`, now `-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`: v2 adds its own metallicity validation first; thermometer, thermo-summary, slim;
+~1.5 h). The bright pilot and the law read `dr4-thermometer-v2/thermo-summary/thermometer.npz` (v1's found no clean GSP-Spec star, finding 9); the book its `slim/`.
 The bright run was re-planned for that path (its first submission, held, cancelled). Not a selection on GSP-Spec: its
 flags depend on T_eff, log g and S/N, and a cut would enter the population fit's selection; the prior keeps the stars.
 
