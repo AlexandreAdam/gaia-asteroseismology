@@ -51,6 +51,9 @@ SOURCES = {   # each piece: (the DR4 campaign's path, the dry run's path), under
     # the checks (dr4_book_checks.py); D0 reads study 102's mirror run (dr4-mirror-v0), not dr4-list
     "list_summary": ("dr4-mirror-v0/merge/summary.json", "dr4-mirror-v0-dry/merge/summary.json"),
     "parameters": ("dr4-mirror-slim-ap-v0/slim/precut.npz", "dr4-mirror-slim-ap-v0-dry/slim/precut.npz"),  # dr27
+    "catalogue_flags": ("dr4-catalogue-match-v0/merge/AllSourceFlags.npz",     # study 111: DR4's flags of the
+                        "dr4-catalogue-match-v0/merge/AllSourceFlags.npz"),    # not-quiet stars (dr35)
+    "catalogue_summary": ("dr4-catalogue-match-v0/merge/summary.json", "dr4-catalogue-match-v0/merge/summary.json"),
     "precut": ("dr4-mirror-slim-v0/slim/precut.npz", "../december_list/query.npz"),   # the figures' columns (study
                                                                                      # 102's slim step); dry: DR3's query
     "candidates": ("dr4-bright-grid-v0/pilot/candidates.npz", "rehearsal-v1-pilot-r2/select/candidates.npz"),

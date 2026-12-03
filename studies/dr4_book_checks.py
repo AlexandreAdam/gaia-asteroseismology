@@ -16,6 +16,8 @@ rehearsal predicts beside what DR4 gives (a line or a grey band), so the reading
           share over the excess cut, by G and colour (a check of the jitter on the giants themselves).
     dr34  crowding and blends in the jitter: the sky factor against source density (both instrument fits); study 109's
           quiet stars with and without the giants' scan-angle columns.
+    dr35  what DR4 says of the stars that are not quiet: its variability, non-single-star and environment flags by
+          study 108's kind and for study 110's eclipse candidates (study 111).
   D2, the per-star stage
     dr17  the flagged share by cell before and after rung 1, and each retried star's k̂ at the two draw counts.
     dr18  the faint-star pull: log ν_max less the textbook scaling (−log L + 3.5 log T_eff + const) in G bins.
@@ -666,6 +668,65 @@ def crowding_figure(P, nums, save):
     save(fig, "dr34_crowding_blends.pdf")
 
 
+KIND_WORDS = (("variable", "Variable"), ("excursions", "Excursions"), ("glitch", "Glitch"),
+              ("two-state", "TwoState"))       # study 108's kinds; its "dips" are study 110's eclipse candidates
+NSS_BITS = ((1, "Astrometric"), (2, "Spectroscopic"), (4, "Eclipsing"), (8, "Pair"))   # non_single_star, as read
+
+
+def catalogue_figure(P, nums, save):
+    """dr35, what DR4 says of the stars that are not quiet (study 111's ``AllSourceFlags`` rows, study 108's kinds,
+    study 110's eclipse candidates): by kind, the share DR4 flags as possibly variable (``phot_variable_flag``), as a
+    non-single star (``non_single_star`` > 0) and in a crowded environment (``sea_env_flag`` > 0). Numbers: the counts,
+    each kind's shares, the eclipse candidates' non-single bits, the tables that hold any of the stars."""
+    import json
+
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+    import study_support as support
+    if not (P.get("catalogue_flags") and P["catalogue_flags"].exists()):
+        return
+    f = dict(np.load(P["catalogue_flags"], allow_pickle=False))
+    with np.load(support.DATA / "dr4_quiet_outliers.npz") as z:
+        kinds = dict(zip(z["source_id"].tolist(), z["kind"].tolist(), strict=True))
+    eb = set()
+    if (support.DATA / "eb_candidates" / "eb_candidates.npz").exists():
+        with np.load(support.DATA / "eb_candidates" / "eb_candidates.npz") as z:
+            eb = set(z["source_id"].tolist())
+    sid = np.asarray(f["source_id"], np.int64)
+    kind = np.array([kinds.get(int(s), "") for s in sid])
+    candidate = np.array([int(s) in eb for s in sid])
+    variable = np.asarray(f["phot_variable_flag"]).astype(str) == "POSSIBLE"
+    nss_word = np.asarray(f["non_single_star"], np.int64)
+    nss, crowded = nss_word > 0, np.nan_to_num(np.asarray(f["sea_env_flag"], float)) > 0
+    groups = [("All", np.ones(sid.size, bool), "All"), ("Eclipse candidates", candidate, "Eclipse")] + \
+             [(word.replace("TwoState", "Two-state"), kind == k, word) for k, word in KIND_WORDS]
+    shares = {w: (100 * variable[m].mean(), 100 * nss[m].mean(), 100 * crowded[m].mean()) for _, m, w in groups}
+    fig, ax = plt.subplots(figsize=(ps.WIDTH, 3.4))
+    x = np.arange(len(groups))
+    for j, (label, colour) in enumerate((("Possibly variable (DR4)", ps.COLOURS[0]),
+                                         ("Non-single star (DR4)", ps.COLOURS[2]),
+                                         ("Crowded environment (DR4)", ps.COLOURS[4]))):
+        ax.bar(x + 0.27 * (j - 1), [shares[w][j] for _, _, w in groups], 0.26, color=colour, label=label)
+    ax.set_xticks(x, [f"{name}\n({m.sum():,})".replace(",", r"\,") for name, m, _ in groups], fontsize=10)
+    ax.set(ylabel=r"Share of the stars [\%]", ylim=(0, 100))
+    ax.legend(fontsize=9, loc="upper right")
+    save(fig, "dr35_dr4_flags.pdf")
+    fmt = lambda v: f"{v:.0f}" if v >= 10 else f"{v:.1f}"     # noqa: E731
+    nums.update(drbCatStars=f"{sid.size:,}".replace(",", r"\,"), drbCatEclipse=f"{candidate.sum():,}",
+                drbCatPossible=f"{variable.sum():,}".replace(",", r"\,"))
+    for _, m, w in groups:
+        v, n, c = shares[w]
+        nums.update({f"drbCat{w}N": f"{m.sum():,}".replace(",", r"\,"), f"drbCat{w}Var": fmt(v),
+                     f"drbCat{w}Nss": fmt(n), f"drbCat{w}Env": fmt(c)})
+    for bit, word in NSS_BITS:
+        nums[f"drbCatAll{word}"] = f"{int(((nss_word & bit) > 0).sum()):,}".replace(",", r"\,")
+        nums[f"drbCatEclipse{word}"] = str(int(((nss_word[candidate] & bit) > 0).sum()))
+    if P.get("catalogue_summary") and P["catalogue_summary"].exists():
+        tables = json.loads(P["catalogue_summary"].read_text())
+        nums.update(drbCatTables=str(len(tables)), drbCatVariSummary=f"{tables.get('VariSummary', {}).get('stars', 0):,}"
+                    .replace(",", r"\,"))
+
+
 def rgb_band_figure(P, nums, save):
     """dr29: T1's band, which favours the red giant branch (adopted 2026-12-02), on two HR diagrams with the same axes.
     Left: DR4's stars (FLAME's luminosity, GSP-Phot's T_eff, as dr27) with the box before (dashed) and the band (solid). Right: MIST's
@@ -1275,6 +1336,7 @@ def build_checks(P, nums, save, dry, maxiter):
     held_out_sky_figure(P, nums, save)
     instrument_figures(P, nums, save)
     crowding_figure(P, nums, save)
+    catalogue_figure(P, nums, save)
     thermometer_figure(P, nums, save)
     metallicity_figure(P, nums, save)
     pilot_figure(P, nums, save)
