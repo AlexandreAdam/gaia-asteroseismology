@@ -647,9 +647,19 @@ def _concat_filled(parts: list) -> dict:
 
 
 def _flat_parquet(table, index: int, count: int) -> list[Path]:
-    """This task's share of a flat (not partitioned) table's Parquet files: i, i + N, …."""
-    from ..observations import gaia_mirror as gm
-    return [f for f in gm.files(table) if f.name.lower().endswith(".parquet")][index::count]
+    """This task's share of a flat (not partitioned) table's Parquet files, i, i + N, …: those in the table's folder, or
+    in its ``data/`` (DR4's layout: the Science_Alerts tables, 2026-12-03) and that folder's sub-folders, one level,
+    each listed once; none found, an empty list (the table reported, not the task stopped)."""
+    import os
+    base = Path(table) / "data" if (Path(table) / "data").is_dir() else Path(table)
+    found = []
+    for name in sorted(os.listdir(base)):
+        p = base / name
+        if p.is_dir():
+            found += [p / n for n in sorted(os.listdir(p)) if n.lower().endswith(".parquet")]
+        elif name.lower().endswith(".parquet"):
+            found.append(p)
+    return found[index::count]
 
 
 def _match_table(table, cells: dict, cols, wanted, index: int, count: int) -> tuple[list, int, list | None]:

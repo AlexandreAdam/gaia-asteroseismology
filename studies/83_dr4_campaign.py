@@ -85,6 +85,25 @@ cancelled before they started; this run reads the campaign's ``clean-list`` and 
 six waves, ~5–6 h of wall time. On ceph: ``pilot.h5`` (~5 MB), 45 shards and ``stars.h5`` (a few hundred MB at most).
 A stratified bright pilot is not a population sample: the law on it (study 84) is a check, not the result.
 
+**Run ``dr4-bright-grid-v1``: the bright pilot again** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=bright-v1``). v0
+stopped at 142 stars: its light curves kept the five May-2015 common-dip windows, which pulled ν_max low, and its star
+tasks ran out of memory after ~4 stars. v1 takes the inputs adopted since:
+
+   ==========  ===============  ===================================================================================
+   stage       task             what it does
+   ==========  ===============  ===================================================================================
+   clean-list  epochs-to-clean  the list's 256 raw batches cleaned again, the common windows dropped (register C7;
+                                counted ``in_common_windows``): 43 genx tasks of 6 batches, 1 core, 8 GB, 1 h
+   pilot       pilot-select     v0's strata and cells (S/N 1–3 and ≥ 3 × sparse, typical, rich; ≤ 900 stars), the
+                                held-out sky skipped, on the kept instrument refit (``dr4-bright-grid-v0/instrument``)
+                                and thermometer v2's summary: 1 genx task, 16 GB, 3 h (v0's took 1 h 45 min)
+   ==========  ===============  ===================================================================================
+
+2 jobs, 44 tasks; worst case 46 CPU-hours, ~1 h to clean then ≤ 2 h to select. On ceph: 256 clean files (~6 MB) and
+their summaries, ~1.5 GB; ``pilot.h5`` (~5 MB) and ``candidates.npz`` (~45 MB). Thermometer v2's summary must exist
+when the pilot starts; if not, the pilot fails at once and ``resubmit`` reruns it alone. No per-star stage: its run
+follows once one DR4 star's memory and time are measured on the current code.
+
 **On ceph** (under the project folder): the raw batches ~45 MB each (study 82: 1000 for 10⁶ stars, ~45 GB; 300
 quiet, ~14 GB); clean-list ~2000 files (a clean file of ~6 MB and a summary per batch, one directory: under 10⁴),
 clean-quiet ~600; the quiet stars' input ~2 GB; the dust priors 17 files; the pilot ~15 MB; 100 stage shards and
@@ -177,7 +196,10 @@ BRIGHT_STRATA = "1,3,1e9"                  # study 55's two top S/N bands, 1–3
 BRIGHT_CELL_COUNTS = ",".join(["150"] * 6)  # epoch-major: (sparse, typical, rich) × (S/N 1–3, ≥ 3), at most 900 stars
 BRIGHT_TASKS = 90                           # 10 stars a task: ~50 min in the median at ~5 A100-min a star, 150 at the cap
 
-CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+           # ceph releases an HDF5 file lock late after close: v1's clean-list re-opened its own new files to check
+           # them and 14 of 43 tasks failed "unable to lock file, errno 11" (2026-12-03); each task writes its own files
+           "HDF5_USE_FILE_LOCKING": "FALSE"}
 
 
 def genx(mem: str, time: str) -> dict:

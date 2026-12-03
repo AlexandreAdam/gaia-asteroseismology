@@ -699,8 +699,8 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
         _dr4_cells(tmp_path / "mirror" / name, keep, rng, name)
         tables[name] = keep
     assert len(gm.ids_by_region(sid)) > 3                 # the stars span several of DR4's cells
-    flat = tmp_path / "mirror" / "alerts"
-    flat.mkdir()
+    flat = tmp_path / "mirror" / "alerts" / "data" / "sector_000"      # DR4's flat tables: files under data/
+    flat.mkdir(parents=True)
     pq.write_table(pa.table({"source_id": pa.array(sid[:5]), "alert_name": pa.array([f"G{i}" for i in range(5)])}),
                    flat / "alerts.parquet")
     wanted = sid[::3]
