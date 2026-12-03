@@ -171,9 +171,9 @@ and T against 130 nested-sampling references and sets K and the k̂ threshold.
 | quiet rerun | `dr4-mirror-quiet-v0` (`QUIET_SHARE_RERUN` 0.09) | **done**: 309 820 quiet stars |
 | campaign | `dr4-campaign-v0` (study 83; bundles r1–r4) | **done where it matters**: clean-list, clean-quiet (findings 4), metallicity, quiet, instrument (r1). Its thermometer (r1–r4: the time-outs, then GSP-Phot dropped) and its NPE pilot, stars, rung1, merge1 cancelled before they started |
 | thermometer | `dr4-thermometer-v1` (study 83, `DR4_CAMPAIGN_STEP=thermometer`; a1a4dd4) | **done, not used** (02:40 UTC): 2 784 066 stars, 2 741 106 fitted, 42 960 no K_s, none failed or off the grid; 40–97 min a task (12 timed out at 2 h, rerun at 3 h as `-r1`). **But no star took GSP-Spec** (`feh_source` gspspec 0): finding 9 |
-| thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **submitted** 04:41 UTC (metallicity 7598926 → thermometer 7598927 → summary 7598928 → slim 7598929); was planned, held (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
-| instrument refit | the first stage of `dr4-bright-grid-v0` (`instrument`, 2026-12-03) | **running** (7598922, from 04:41 UTC): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; one genx task, 1 core, 32 GB, 4 h (r1 took 2.5 h; the star-excess model costs nothing more: 117 s against 116 s on 20 000 stars, and cut the pixels above 2× from 133 to 10). In the bright run's bundle so that Slurm starts the pilot only after it: instrument → pilot → stars → merge, ~10 h in all |
-| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **submitted** 04:41 UTC (instrument 7598922 → pilot 7598923 → stars 7598924 → merge 7598925; 2026-12-03, the band to log L 3.4): the pilot selects by **v1's** (ℓ, T_eff) (`PILOT_THERMOMETER`; the grid's posteriors never read the thermometer, the selection moves by tens of K at the edges), so it can run before v2, as Alexandre asked: posteriors first. 90 A100 tasks, 360 A100-h worst, ~5–6 h. The held-out lune's stars are not selected (2026-12-03) |
+| thermometer v2 | `dr4-thermometer-v2` (study 83, `DR4_CAMPAIGN_STEP=thermometer`) | **31 tasks timed out** (2026-12-03): metallicity done; thermometer 69 of 100 done, tasks 2–16 and 25–40 past 3 h; summary and slim cancelled. The shards are alike (stars dealt in turn) yet took 53 min (most) to 2.9 h (17, 41, 42), the slow ones neighbours in task number: the node, not the stars. Resubmitted at 8 h a task: `gs-dr4-thermometer-v2-r1` (thermometer 7600649, 31 tasks, all running at 14:19 UTC → summary 7600680 → slim 7600681), ≤ 249 CPU-h, ~1–3 h. Was: submitted 04:41 UTC (metallicity 7598926 → thermometer 7598927 → summary 7598928 → slim 7598929); was planned, held (decided 2026-12-03 by Alexandre: submitted tonight, after the posterior-sample tests and the audit session's held-out set): its own metallicity validation, then the thermometer with the flags fixed, summary, slim |
+| instrument refit | the first stage of `dr4-bright-grid-v0` (`instrument`, 2026-12-03) | **done** (7598922, 2.5 h, exit 0): the campaign's quiet stars, `--star-excess`, G bins split at 10.8 and 11.6; its log: j₀ 0.71 ppt, ε 0.015, η rms 0.10, drift rms 5.8×10⁻⁵, the share flagged variable rising over the iterations to 0.45 (to look at when fetched) |
+| bright grid | `dr4-bright-grid-v0` (study 83, `DR4_CAMPAIGN_STEP=bright`) | **stopped** (2026-12-03, 14:35 UTC, Alexandre: stars and merge cancelled; 142 stars finished, kept as the before; study 112's sheets show the May 2015 common dips pulling ν_max low; to rerun as `dr4-bright-grid-v1` from the clean-up with the common windows dropped). Was failing (12:50 UTC): pilot done (900 stars; 601 168 held out, 1 392 262 outside the box, 31 961 without thermometer). Stars tasks 0–15 **out of memory** (32 GB host) after 4 stars each, ~2.4 h; 16–31 running, 58 pending, merge waiting. Each star took **1 086–3 241 s**, not ~5 min: nearly every DR4 star hits the grid's 15-minute budget, which is per LSP reference (1–3 a star), and its cells reach 3 000–22 000. Ten stars a task cannot fit 4 h; the memory grows by star or with the cells (not yet known which). Shards are appended star by star, so finished stars survive a resubmit. Next: profile one DR4 star's memory and time, then size again (fewer stars a task, more memory, a per-star budget) |
 | calibration | `sbc-v0` (study 103) | **running**, released: 8/10 at 20:20 UTC, then its summary; fetch and read (bw01) |
 | older GPU runs | `reference-floor-v0` | 40 tasks **held**: release after `dr4-bright-grid-v0` (7589171–7589173) |
 
@@ -513,8 +513,8 @@ more frequent among them than elsewhere). Likely the instrument's throughput or 
 first year Gaia's mirrors gathered water ice and were decontaminated; to check against DR4's documentation of its
 photometric calibration). **What it does**: for the giants these are a few epochs a star dipping by 1–5 %, far above
 their 1–3 ppt oscillations; the likelihood's outlier component takes single epochs, but they come in passes and would
-look like signal if not. **To do**: the windows become a flag in `epochs-to-clean` (bit 0 or a new reason bit, so
-the clean-up drops them, like a bad epoch) for every later run; **the bright run (submitted before) keeps them**: its
+look like signal if not. **Tested on one simulated star (the audit session, 2026-12-03)**: a 45 ppt dip planted on 16 of 58 epochs within six days, run through the real stage at small settings: ν_max unchanged, log Z down only 2.4 nat (the model's slow terms absorbed the dip), and no posterior predictive check flagged it in either reading. One star on a coarse grid, not a measurement; but **the checks will not find the dips**: dropping them is the fix. **Built (2026-12-03)**: `epochs-to-clean` drops them for DR4 and counts them
+(`in_common_windows`; `--keep-common-windows` to keep them), with the bright-scatter window 8001–8011, for every later run; **the bright run (submitted before) keeps them**: its
 stars with epochs in 7150–7156 are to be read with that in mind, and the pilot's results checked with and without
 them. Masked, study 108 finds **4 930** quiet stars not quiet (8 775 unmasked: ~3 800 had nothing but the common
 dips) and study 110 **380** eclipse candidates (1 412 unmasked), 19 with dips confirmed by their partner transit.
@@ -658,6 +658,20 @@ thermometer cannot serve with DR3's photometry) a few per cent at most, `no_epoc
 present. Then study 83 reads the mirror's outputs (its paths set to `dr4-mirror-v0/…`, the batch count 256). Checklist
 §1–§3 ticked.
 
+**Reading the mirror by source_id (pyia, built 2026-12-03):** `gaia_mirror.ids_by_region` puts each
+source in its DR4 cell from its id (pyia's table of the 1 788 cells, no listing), and `files_with_ids` bisects a
+cell's files on their footers' source_id ranges, so `read_region` with ids, `read_ids` and `mirror-match` open only the
+files that hold the stars. rusty's pyarrow 19.0.1 has **no zstd** (checked 2026-12-03), so pyia's own reader cannot
+read the mirror there: we use pyia for where (footers are not compressed) and `parquet_reader`'s choice for what.
+GaiaSource is on the mirror (`/mnt/home/gaia/ceph/dr4/GaiaSource`, seen 2026-12-03) and is zstd too (every column of
+`region=000/sector_001/GaiaSource_000_001_001.parquet`), so the same split applies to it. A pyarrow with zstd in the
+cluster's environment (PyPI's wheels have it; Alexandre's call) would let pyia read everything itself.
+Gains: large for tables with many files a cell (the epochs); for study 111 small (its 8 775 stars fall in 1 273 of the
+1 788 cells, ~one file a cell). Not affected: the thermometer and the clean-up (they read our own files, not the
+mirror). **Assumed, to check on the mirror:** within a cell the files are sorted by source_id and do not overlap
+(DR4's data model, pyia's premise); if not, the bisection misses rows silently. A one-cell check (every file's footer
+range, in name order) is the test, to plan as a small task before the next extract.
+
 ### D1. The data's statistics and the instrument (genx, CPU, minutes to hours)
 
 The campaign, planned **after** the mirror's extraction (D0; its arrays are sized from the extracted ids and batches):
@@ -731,9 +745,11 @@ stars a patch: the sealed scores are thin until D4.
 **The grid after the bright pilot (audit A1, A2, built 2026-12-03).** Grid runs planned after the next `asl software
 update` store each cell's amplitude estimate and s profile and each draw's amplitude (so the population fit can add the
 amplitude relation, a selection on the amplitude or a prior on s without rerunning), and the settled rule no longer
-stops a seed's cell short of its resolution. `dr4-bright-grid-v0` was submitted before them and runs without: its
-cells read NaN there, and narrow seeded peaks on its bright stars may be up to ~0.5 nat short. Do not update the
-software until its stars stage has finished.
+stops a seed's cell short of its resolution. `dr4-bright-grid-v0` was submitted before them and ran without: its
+cells read NaN there, and narrow seeded peaks on its bright stars may be up to ~0.5 nat short. v0 was stopped at 142
+stars (2026-12-03, 14:35 UTC), and the hold on software updates is lifted; `dr4-bright-grid-v1` is the first grid run
+with A1/A2. Its cells carry ~41 bytes stored against ~22 (Â, σ_Â and a 9-node s profile), so its memory and storage
+are sized on the current `main`, not on v0's code.
 
 **The checks after the bright run's `merge`** (built 2026-12-02; Alexandre submits, plan on rusty):
 ```bash
@@ -861,6 +877,7 @@ table; a stage's cost is twice its estimate; a number moves a decision of §2.
 ## 6. Lessons already paid for
 
 - 2026-11-23: a resubmit on rusty ran the previous day's options: plan where you submit.
+- 2026-12-03: planning a submitted run again (to raise a time limit) rewrote its `record.json` with no submissions, so `resubmit` found nothing to rerun (`"resubmitted": {}`); the entry was restored from autoslurm's receipt. Until `plan` keeps a record's submissions, copy them back after replanning a submitted run, and check `status` before `resubmit`.
 - 2026-11-27: JAX compilation on CPU nodes took 4–12 minutes a call: numpy on CPU nodes.
 - 2026-11-28: two 1-core tasks in a whole-node partition held 192 cores: small CPU tasks in `genx`.
 - 2026-11-29: four array tasks wrote one shared file (study 92 v0): one output file per task index.

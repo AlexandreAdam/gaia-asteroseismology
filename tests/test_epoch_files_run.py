@@ -86,7 +86,9 @@ def test_raw_batches_become_the_stages_clean_files(survey):
     # the same rows as the reader's direct path on the whole table (exchange file → read)
     src = ge.sources_from_gaia({k: v[keep] for k, v in listed.items()})
     rows = ge.epoch_rows(ge.as_columns(table), "DR4")
-    rows = {k: v[np.isin(rows["source_id"], src["source_id"])] for k, v in rows.items()}
+    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    keep_rows = np.isin(rows["source_id"], src["source_id"]) & ~in_common_windows(rows["time"])   # the clean-up drops
+    rows = {k: v[keep_rows] for k, v in rows.items()}                                            # DR4's common windows
     direct = read_lightcurves(ge.write_exchange_file(root / "direct.h5", src, ge.attach_scan_angles(rows, src, survey["scan"])))
     for f in files:
         for lc in f.lightcurves:

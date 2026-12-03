@@ -1,0 +1,326 @@
+"""
+Study 112: the bright pilot's first posteriors on DR4, star by star (2026-12-03): every star the grid has finished,
+its G light curve with the Gaussian process's prediction, its periodogram with the model's, and its posterior's corner
+plot, one PNG a star to scan.
+
+The grid run (``dr4-bright-grid-v0``, study 83) stores, per star, cells over (x, u) = (log₁₀ ν_max, log₁₀ ν_max/Δν) [log₁₀
+d⁻¹] with their posterior mass, and the LSP's weighted points (log₁₀ σ_L, log₁₀ ν_L, log₁₀ Q_L); the mode quality Q, the
+mixing s and the amplitude A are integrated out per cell and not stored. So:
+
+    draws        a cell drawn ∝ its mass, (x, u) uniform within it; the LSP drawn from its weights (independently)
+    GP           at the most probable cell's centre and the LSP's best point: Q (6 nodes over the prior's [0.5, 10⁴],
+                 log-spaced), s (4 nodes on [0, 1]) and A chosen by maximum likelihood on the star's own G epochs,
+                 noise σ_i² + j² (the stage's jitter); the prediction is the conditional mean and standard deviation of
+                 the signal (template + LSP) given the G epochs:
+                     m(t*) = K*ᵀ (K + N)⁻¹ y,     v(t*) = k(0) − diag(K*ᵀ (K + N)⁻¹ K*)
+    expected     ν_max,exp = 3090 µHz × 1.2 (T_eff / 5772 K)^3.5 / (L / L☉), the pilot's (L, T_eff) (v1's thermometer),
+                 1.2 M☉ assumed
+
+An approximation for the eye, like ``star_plots``: one band, no band offsets, outliers or blend terms. The common-dip
+windows (``observations.common_dips``) are shaded: this run kept their epochs.
+
+Outputs: ``data/bright_first_look/png/NNN_<source_id>.png`` ordered by log₁₀(ν_max / ν_max,exp), lowest first, and
+``data/bright_first_look/index.csv``. Reads the partial merge ``data/runs/dr4-bright-grid-v0/merge_partial/stars.h5``
+and the pilot's ``pilot.h5`` and ``pilot.npz``.
+
+Usage: ``python studies/112_bright_first_look.py [N]`` (N: only the first N stars, to try).
+
+Reference: the DR4 runbook (design/dr4_runbook.md), the bright grid's first look.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plot_style as ps  # noqa: E402
+import study_support as support  # noqa: E402
+
+RUN = support.DATA / "runs" / "dr4-bright-grid-v0"
+STARS = RUN / "merge_partial" / "stars.h5"
+PILOT = RUN / "pilot"
+OUT = support.DATA / "bright_first_look"
+N_DRAWS = 20000
+Q_NODES = np.geomspace(0.5, 1e4, 6)
+S_NODES = np.linspace(0.0, 1.0, 4)
+WORKERS = 6
+NUMAX_SUN, TEFF_SUN, MASS = 3090.0, 5772.0, 1.2
+
+
+def uhz(log_per_day):
+    from gaia_asteroseismology.conventions import per_day_to_microhertz
+    return per_day_to_microhertz(10 ** np.asarray(log_per_day, float))
+
+
+def expected_numax(lum, teff):
+    return NUMAX_SUN * MASS * (np.asarray(teff) / TEFF_SUN) ** 3.5 / np.asarray(lum)
+
+
+def grid_draws(stage, i, rng) -> dict:
+    """Draws of one grid star from its cells (∝ mass, uniform within) and its LSP points (module docstring)."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    c = ss.star_cells(stage, i)
+    lm = c["log_mass"]
+    p = np.exp(lm - np.max(lm))
+    k = rng.choice(lm.size, N_DRAWS, p=p / p.sum())
+    x = c["x_lo"][k] + (c["x_hi"][k] - c["x_lo"][k]) * rng.random(N_DRAWS)
+    u = c["u_lo"][k] + (c["u_hi"][k] - c["u_lo"][k]) * rng.random(N_DRAWS)
+    st = stage["stars"]
+    s0, n = int(st["lsp_start"][i]), int(st["lsp_count"][i])
+    lz = np.asarray(stage["lsp"]["z"][s0:s0 + n], float)
+    lw = np.asarray(stage["lsp"]["log_weights"][s0:s0 + n], float)
+    pw = np.exp(lw - np.max(lw))
+    j = rng.choice(n, N_DRAWS, p=pw / pw.sum())
+    best = int(np.argmax(lm))
+    return {"x": x, "u": u, "lsp": lz[j],
+            "best": ((c["x_lo"][best] + c["x_hi"][best]) / 2, (c["u_lo"][best] + c["u_hi"][best]) / 2),
+            "lsp_best": lz[int(np.argmax(lw))], "cells": c}
+
+
+def kernels(z, t):
+    """The template's kernel (unit amplitude) and the LSP's on |t_i − t_j|, from z = (x, u, log₁₀ Q, s, LSP …)."""
+    from gaia_asteroseismology.amortized.importance_terms import theta_of_z
+    from gaia_asteroseismology.star_inference.signal_models import NestedTemplate, sho_term
+    th = theta_of_z(np.asarray(z, float)[None])[0]
+    return NestedTemplate().kernel(tuple(th[:4]), 1.0), sho_term(th[4], th[5], th[6])
+
+
+def lag_matrix(kernel, a, b):
+    from gaia_asteroseismology.star_inference.signal_models import kernel_values
+    tau = np.abs(a[:, None] - b[None, :])
+    return np.asarray(kernel_values(kernel, tau.ravel())).reshape(tau.shape)
+
+
+def fit_nuisances(lc, x, u, lsp, jitter):
+    """Q, s and A at the best cell by maximum likelihood on the G epochs (module docstring)."""
+    g = lc["band"] == 0
+    t, y, e = lc["t"][g], lc["y"][g], lc["e"][g]
+    yc = y - y.mean()
+    noise = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    best = (-np.inf, None, None)
+    for q in Q_NODES:
+        for s in S_NODES:
+            z = np.array([x, u, np.log10(q), s, *lsp])
+            k_t, k_l = kernels(z, t)
+            kt, kl = lag_matrix(k_t, t, t), lag_matrix(k_l, t, t)
+
+            def log_l(a, kt=kt, kl=kl):
+                c = a**2 * kt + kl + noise
+                sign, logdet = np.linalg.slogdet(c)
+                return -0.5 * (yc @ np.linalg.solve(c, yc) + logdet) if sign > 0 else -np.inf
+
+            grid = np.geomspace(1e-5, 0.3, 40)
+            ll = np.array([log_l(a) for a in grid])
+            j = int(np.argmax(ll))
+            if ll[j] > best[0]:
+                best = (ll[j], z, grid[j])
+    ll, z, a0 = best
+    fine = np.geomspace(a0 / 1.4, a0 * 1.4, 25)
+    k_t, k_l = kernels(z, t)
+    kt, kl = lag_matrix(k_t, t, t), lag_matrix(k_l, t, t)
+    lls = []
+    for a in fine:
+        c = a**2 * kt + kl + noise
+        sign, logdet = np.linalg.slogdet(c)
+        lls.append(-0.5 * (yc @ np.linalg.solve(c, yc) + logdet) if sign > 0 else -np.inf)
+    return {"z": z, "amplitude": float(fine[int(np.argmax(lls))]), "log_l": float(np.max(lls)), "mean": y.mean()}
+
+
+def predict(lc, fit, jitter, t_star):
+    """The signal's conditional mean and standard deviation at ``t_star``, and its parts' means, given the G epochs."""
+    g = lc["band"] == 0
+    t, y, e = lc["t"][g], lc["y"][g], lc["e"][g]
+    k_t, k_l = kernels(fit["z"], t)
+    a2 = fit["amplitude"] ** 2
+    n = np.diag(e**2 + (jitter if np.isfinite(jitter) else 0.0) ** 2)
+    c = a2 * lag_matrix(k_t, t, t) + lag_matrix(k_l, t, t) + n
+    alpha = np.linalg.solve(c, y - fit["mean"])
+    st, sl = a2 * lag_matrix(k_t, t_star, t), lag_matrix(k_l, t_star, t)
+    ks = st + sl
+    k0 = a2 * lag_matrix(k_t, np.zeros(1), np.zeros(1))[0, 0] + lag_matrix(k_l, np.zeros(1), np.zeros(1))[0, 0]
+    v = k0 - np.einsum("ij,ji->i", ks, np.linalg.solve(c, ks.T))
+    return {"mean": ks @ alpha, "sd": np.sqrt(np.clip(v, 0, None)), "template": st @ alpha, "lsp": sl @ alpha,
+            "residual": (y - fit["mean"]) - (a2 * lag_matrix(k_t, t, t) + lag_matrix(k_l, t, t)) @ alpha}
+
+
+def shade_windows(ax):
+    from gaia_asteroseismology.observations.common_dips import (
+        DR4_COMMON_BRIGHT_WINDOWS,
+        DR4_COMMON_DIP_WINDOWS,
+    )
+    for k, (lo, hi) in enumerate(DR4_COMMON_DIP_WINDOWS):
+        ax.axvspan(lo, hi, color=ps.COLOURS[3], alpha=0.15, lw=0, label="Common dips" if k == 0 else None)
+    for lo, hi in DR4_COMMON_BRIGHT_WINDOWS:
+        ax.axvspan(lo, hi, color=ps.COLOURS[2], alpha=0.15, lw=0, label="Common scatter")
+
+
+def densest_window(t, width=60.0):
+    s = np.sort(t)
+    j = np.searchsorted(s, s + width)
+    i = int(np.argmax(j - np.arange(s.size)))
+    return s[i] - 2.0, s[i] + width + 2.0
+
+
+def corner_axes(fig, spec, cols, labels, weights=None, truths=None):
+    """A small corner plot of weighted draws in ``cols`` (each 1-D), drawn in ``spec`` (a gridspec cell)."""
+    n = len(cols)
+    sub = spec.subgridspec(n, n, hspace=0.08, wspace=0.08)
+    rng = [tuple(np.percentile(c, (0.5, 99.5))) for c in cols]
+    rng = [(a - 0.05 * (b - a + 1e-6), b + 0.05 * (b - a + 1e-6)) for a, b in rng]
+    for r in range(n):
+        for c in range(r + 1):
+            ax = fig.add_subplot(sub[r, c])
+            if r == c:
+                ax.hist(cols[c], bins=40, range=rng[c], weights=weights, color=ps.COLOURS[0], histtype="stepfilled",
+                        alpha=0.4)
+                ax.hist(cols[c], bins=40, range=rng[c], weights=weights, color=ps.COLOURS[0], histtype="step")
+                ax.set_yticks([])
+            else:
+                h, xe, ye = np.histogram2d(cols[c], cols[r], bins=36, range=[rng[c], rng[r]], weights=weights)
+                ax.pcolormesh(xe, ye, h.T, cmap="Blues", shading="flat")
+                ax.set_ylim(rng[r])
+            if truths is not None and truths[c] is not None:
+                ax.axvline(truths[c], color=ps.COLOURS[3], lw=1.3)
+                if r != c and truths[r] is not None:
+                    ax.axhline(truths[r], color=ps.COLOURS[3], lw=1.3)
+            ax.set_xlim(rng[c])
+            ax.tick_params(labelsize=8)
+            if r == n - 1:
+                ax.set_xlabel(labels[c], fontsize=10)
+            else:
+                ax.set_xticklabels([])
+            if c == 0 and r > 0:
+                ax.set_ylabel(labels[r], fontsize=10)
+            elif c > 0:
+                ax.set_yticklabels([])
+
+
+def sheet(stage, i, lc, info, rng, path):
+    """One star's page (module docstring)."""
+    import matplotlib.pyplot as plt
+    import star_plots as sp
+    from matplotlib.ticker import FuncFormatter, NullFormatter
+
+    from gaia_asteroseismology.conventions import microhertz_to_per_day
+    st = stage["stars"]
+    row = {k: (v[i].decode() if isinstance(v[i], bytes) else v[i]) for k, v in st.items()}
+    jitter = float(row["jitter"])
+    d = grid_draws(stage, i, rng)
+    fit = fit_nuisances(lc, *d["best"], d["lsp_best"], jitter)
+    g = lc["band"] == 0
+    t = lc["t"][g]
+    t_full = np.linspace(t.min() - 5, t.max() + 5, 40000)
+    lo_w, hi_w = densest_window(t)
+    t_zoom = np.linspace(lo_w, hi_w, 4000)
+    full, zoom, at = (predict(lc, fit, jitter, tt) for tt in (t_full, t_zoom, t))
+    off = ps.PPT
+    with ps.style():
+        fig = plt.figure(figsize=(16, 13))
+        outer = fig.add_gridspec(3, 2, width_ratios=[1.55, 1], height_ratios=[1, 1, 1.1], hspace=0.38, wspace=0.18)
+        for k, (tt, pr, ttl) in enumerate(((t_full, full, "Whole mission"), (t_zoom, zoom, "Densest 60 days"))):
+            ax = fig.add_subplot(outer[k, 0])
+            shade_windows(ax)
+            m = (lc["t"][g] >= tt.min()) & (lc["t"][g] <= tt.max())
+            ax.fill_between(ps.bjd(tt), off * (pr["mean"] - pr["sd"]), off * (pr["mean"] + pr["sd"]),
+                            color=ps.COLOURS[0], alpha=0.25, lw=0, label=r"GP, $\pm 1\sigma$")
+            ax.plot(ps.bjd(tt), off * pr["mean"], color=ps.COLOURS[0], lw=1.0, label="GP mean")
+            if k == 1:
+                ax.plot(ps.bjd(tt), off * pr["lsp"], color=ps.COLOURS[2], lw=1.0, ls="--", label="LSP part")
+            ax.errorbar(ps.bjd(lc["t"][g][m]), off * (lc["y"][g][m] - fit["mean"]), off * lc["e"][g][m], fmt="o",
+                        ms=3.5, lw=0.8, color="k", label=f"G epochs ({m.sum()})", zorder=5)
+            ax.axhline(0, color="0.6", lw=0.8, zorder=0)
+            ps.time_axis(ax, years=k == 0)
+            ax.set_xlim(ps.bjd(tt.min()), ps.bjd(tt.max()))
+            ax.set_ylabel(ps.FLUX_LABEL)
+            ax.set_title(ttl, fontsize=12)
+            ax.legend(loc="upper right", ncol=3, fontsize=9)
+        ax = fig.add_subplot(outer[2, 0])
+        f_uhz = np.geomspace(0.004, 25.0, 1500)
+        p = sp.periodogram(t, lc["y"][g], microhertz_to_per_day(f_uhz))
+        ax.plot(f_uhz, ps.PPT**2 * p, color="0.7", lw=0.8, label="Data")
+        model = sp.model_periodogram(lc, fit["z"], jitter, microhertz_to_per_day(f_uhz))
+        ax.plot(f_uhz, ps.PPT**2 * model["total"], color="k", lw=1.8,
+                label=f"Model, $A$ = {ps.PPT * model['amplitude']:.2g} ppt")
+        ax.plot(f_uhz, ps.PPT**2 * model["template"], color=ps.COLOURS[0], lw=1.2, ls="--", label="Template")
+        ax.plot(f_uhz, ps.PPT**2 * model["lsp"], color=ps.COLOURS[2], lw=1.2, ls="--", label="LSP")
+        ax.plot(f_uhz, ps.PPT**2 * model["noise"], color="0.3", lw=1.0, ls=":", label="Noise")
+        q = np.percentile(uhz(d["x"]), (16, 50, 84))
+        ax.axvspan(q[0], q[2], color=ps.COLOURS[0], alpha=0.18, lw=0, label=r"$\nu_{\max}$, 68\,\%")
+        ax.axvline(q[1], color=ps.COLOURS[0], lw=1.6)
+        ax.axvline(info["expected"], color=ps.COLOURS[3], lw=1.6, ls="--", label=r"$\nu_{\max}$ expected")
+        for f in (1 / 365.25, 1 / 63.0):
+            ax.axvline(uhz(np.log10(f)), color="0.6", lw=0.8, ls="-.")
+        ax.set(xscale="log", yscale="log", xlim=(0.004, 25.0), xlabel=r"Frequency [$\mu$Hz]", ylabel=ps.POWER_LABEL)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.legend(loc="lower left", fontsize=8.5, ncol=3)
+        cols = [np.log10(uhz(d["x"])), np.log10(uhz(d["x"] - d["u"])),
+                np.log10(1.0 / 10 ** d["lsp"][:, 1]), d["lsp"][:, 0] + np.log10(ps.PPT)]
+        labels = [r"$\log_{10}\nu_{\max}$ [µHz]", r"$\log_{10}\Delta\nu$ [µHz]", r"$\log_{10}$ LSP period [d]",
+                  r"$\log_{10}\sigma_L$ [ppt]"]
+        corner_axes(fig, outer[:, 1], cols, labels, truths=[np.log10(info["expected"]), None, None, None])
+        sid = int(row["source_id"])
+        fig.suptitle(rf"Gaia DR4 {sid}: $G$ = {float(row['G']):.2f}, S/N {info['snr']:.1f}, "
+                     rf"$L$ = {info['L']:.0f} L$_\odot$, $T_{{\rm eff}}$ = {info['teff']:.0f} K;  "
+                     rf"$\nu_{{\max}}$ = {q[1]:.2g} µHz (expected {info['expected']:.2g});  "
+                     rf"{row['status']}, {int(row['cells'])} cells, {int(row['references'])} LSP ref., "
+                     rf"jitter {ps.PPT * jitter:.2f} ppt", fontsize=12, y=0.93)
+        fig.savefig(path, dpi=90, bbox_inches="tight")
+        plt.close(fig)
+    rms = float(np.std(at["residual"]))
+    return {"numax_50": q[1], "amplitude_ppt": ps.PPT * fit["amplitude"], "log_q": fit["z"][2], "s": fit["z"][3],
+            "residual_rms_ppt": ps.PPT * rms}
+
+
+def _one(job):
+    import star_plots as sp
+
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    n, r = job
+    stage = ss.read(STARS)
+    rng = np.random.default_rng(r["source_id"] % 2**32)
+    lc = sp.read_light_curve(PILOT / "pilot.h5", r["source_id"])
+    path = OUT / "png" / f"{n:03d}_{r['source_id']}.png"
+    extra = sheet(stage, r["i"], lc, r, rng, path)
+    print(f"{n:3d} {r['source_id']}: offset {r['offset']:+.2f} dex, A {extra['amplitude_ppt']:.2f} ppt, "
+          f"residual {extra['residual_rms_ppt']:.2f} ppt", flush=True)
+    return {k: v for k, v in r.items() if k != "i"} | extra | {"png": path.name}
+
+
+def main(limit=None):
+    import csv
+
+    import h5py
+
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    stage = ss.read(STARS)
+    st = stage["stars"]
+    with h5py.File(PILOT / "pilot.h5") as h:
+        src = h["sources"]
+        pilot = {k: src[k][()] for k in ("source_id", "L", "Teff")}
+    snr = dict(zip(*(np.load(PILOT / "pilot.npz")[k] for k in ("source_id", "snr")), strict=True))
+    where = {int(s): j for j, s in enumerate(pilot["source_id"])}
+    sids = np.asarray(st["source_id"], np.int64)
+    info = []
+    for i, sid in enumerate(sids):
+        j = where[int(sid)]
+        lum, teff = float(pilot["L"][j]), float(pilot["Teff"][j])
+        exp = float(expected_numax(lum, teff))
+        info.append({"i": i, "source_id": int(sid), "L": lum, "teff": teff, "expected": exp, "snr": float(snr[int(sid)]),
+                     "offset": float(np.log10(uhz(st["numax_50"][i]) / exp)) if np.isfinite(exp) else np.inf})
+    info.sort(key=lambda r: r["offset"])
+    (OUT / "png").mkdir(parents=True, exist_ok=True)
+    from multiprocessing import get_context
+    jobs = list(enumerate(info[:limit]))
+    with get_context("spawn").Pool(WORKERS) as pool:
+        rows = pool.map(_one, jobs, chunksize=1)
+    with open(OUT / "index.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else None)

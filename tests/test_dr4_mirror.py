@@ -5,6 +5,7 @@ and the commanded scan law. The check finds every column; the extract selects th
 thinned quiet stars and takes their epochs; the merge writes the campaign's files; the scan law keeps one sample in ten
 minutes; and ``epochs-to-clean`` turns the mirror's batches into clean files holding the pre-cut stars' rows."""
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -168,7 +169,9 @@ def test_the_mirror_end_to_end(mirror, monkeypatch, tmp_path):
     from gaia_asteroseismology.observations.scan_law import ScanLaw
     src = ge.sources_from_gaia(precut)                                  # the reader's direct path on the same stars
     rows = ge.epoch_rows({k: np.asarray(v) for k, v in mirror["epochs"].items()}, "DR4")
-    rows = {k: v[np.isin(rows["source_id"], src["source_id"])] for k, v in rows.items()}
+    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    keep = np.isin(rows["source_id"], src["source_id"]) & ~in_common_windows(rows["time"])  # the clean-up drops those
+    rows = {k: v[keep] for k, v in rows.items()}
     law_file = ScanLaw.read(out / "run" / "scan-law" / "scan_law.npz")
     direct = read_lightcurves(ge.write_exchange_file(tmp_path / "direct.h5", src,
                                                      ge.attach_scan_angles(rows, src, law_file)))
@@ -572,6 +575,37 @@ def test_transits_outside_the_scan_law_are_dropped_and_counted(mirror, tmp_path)
     assert got["outside_scan_law"] > 0 and got["stars"] > 0
 
 
+def test_the_instruments_common_windows_are_dropped_and_counted(mirror, tmp_path, monkeypatch):
+    """DR4's common windows (2026-12-03: times when many stars dip, or scatter bright, at once, unmarked by DR4's
+    flags; register C7): the clean-up drops the transits inside them and counts them, unless told to keep them."""
+    from gaia_asteroseismology.observations import common_dips
+    from gaia_asteroseismology.observations import gaia_epochs as ge
+    from gaia_asteroseismology.observations.hdf5_files import read_lightcurves
+    from gaia_asteroseismology.observations.scan_law import ScanLaw
+    from gaia_asteroseismology.simulation.dr4_files import commanded_scan_law_columns
+    from gaia_asteroseismology.simulation.nominal_scanning_law import NominalScanningLaw
+    ep = {k: np.asarray(v) for k, v in mirror["epochs"].items()}
+    nsl = NominalScanningLaw()
+    law = ScanLaw.from_table(commanded_scan_law_columns(nsl, np.arange(nsl.t[0], nsl.t[-1], 1 / 144) + 1e-7), every=1,
+                             release="test")
+    parts = [gm.read_table(p) for p in gm.files(mirror["root"] / "gaia_source")]
+    src = {c: np.concatenate([np.asarray(x[c]) for x in parts]) for c in ("source_id", "ra", "dec", "phot_g_mean_mag",
+                                                                           "bp_rp")}
+    batch = tmp_path / "batch_0000.npz"
+    np.savez(batch, asked=np.unique(np.asarray(ep["source_id"], np.int64)), no_epochs=np.zeros(0, np.int64),
+             **{f"e_{k}": v for k, v in ep.items()})
+    kept = ge.clean_file_from_batch(batch, src, law, tmp_path / "kept.h5", "DR4", drop_common_windows=False)
+    t = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "kept.h5").lightcurves])
+    lo, hi = np.percentile(t, [40, 60]) + common_dips.TIME_TO_BJD              # a window over the middle fifth
+    monkeypatch.setattr(common_dips, "DR4_COMMON_DIP_WINDOWS", ((float(lo), float(hi)),))
+    monkeypatch.setattr(common_dips, "DR4_COMMON_BRIGHT_WINDOWS", ())
+    got = ge.clean_file_from_batch(batch, src, law, tmp_path / "clean.h5", "DR4")
+    assert "in_common_windows" not in kept and got["in_common_windows"] > 0
+    t2 = np.concatenate([np.asarray(lc.t) for lc in read_lightcurves(tmp_path / "clean.h5").lightcurves])
+    assert not np.any(common_dips.in_common_windows(t2)) and np.any(common_dips.in_common_windows(t))
+    assert t2.size < t.size
+
+
 def test_digit_strings_stay_text(tmp_path):
     """A text column of digits (DR4's flags_gspspec) is read as text from Parquet and CSV, nulls as "", never as a
     float that loses its leading zeros (2026-12-03)."""
@@ -587,6 +621,65 @@ def test_digit_strings_stay_text(tmp_path):
     assert got.tolist() == [flags[0], flags[2]]
 
 
+def _sky_ids(rng, n):
+    """n source_ids spread over the sky: random level-8 pixels (DR4's 12 × 4⁸) above random low bits."""
+    pix = rng.choice(12 * 4**8, n, replace=False).astype(np.int64)
+    return np.sort((pix << 43) + rng.integers(0, 2**30, n))
+
+
+def _dr4_cells(table, ids, rng, name="t"):
+    """A table in DR4's layout for ``ids``: each in its DR4 cell (pyia's), a cell's ids in 1–4 files sorted by
+    source_id over two sectors, with a value column and a text one."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from gaia_asteroseismology.observations import gaia_mirror as gm
+    for cell, sub in gm.ids_by_region(ids).items():
+        for k, chunk in enumerate(np.array_split(sub, min(sub.size, int(rng.integers(1, 5))))):
+            d = Path(table) / "data" / f"region={cell}" / f"sector_{k // 2:03d}"
+            d.mkdir(parents=True, exist_ok=True)
+            pq.write_table(pa.table({"source_id": pa.array(chunk), "period": pa.array(rng.random(chunk.size)),
+                                     "solution_type": pa.array(["EclipsingBinary"] * chunk.size)}),
+                           d / f"{name}_{cell}_{k // 2:03d}_{k:03d}.parquet")
+
+
+def test_the_files_holding_some_ids_are_found_by_bisection(tmp_path):
+    """files_with_ids opens only the files whose footer range holds some of the ids, and reading those (read_ids, or
+    read_region with ids) gives exactly the rows a read of every file of the cell, filtered, gives."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from gaia_asteroseismology.observations import gaia_mirror as gm
+    rng = np.random.default_rng(3)
+    cell = tmp_path / "t" / "data" / "region=000" / "sector_000"
+    cell.mkdir(parents=True)
+    ids = np.sort(rng.choice(10**6, 4000, replace=False)).astype(np.int64)
+    for k, chunk in enumerate(np.array_split(ids, 40)):
+        pq.write_table(pa.table({"source_id": pa.array(chunk), "x": pa.array(chunk.astype(float))}),
+                       cell / f"t_000_000_{k:03d}.parquet")
+    paths = gm.region_files(tmp_path / "t", "000")
+    want = np.sort(rng.choice(ids, 7, replace=False))
+    opened = []
+    real = gm.id_range
+
+    def counted(p, column="source_id"):
+        opened.append(p)
+        return real(p, column)
+
+    import unittest.mock
+    with unittest.mock.patch.object(gm, "id_range", counted):
+        hits = gm.files_with_ids(paths, np.append(want, ids.max() + 1))
+    assert sorted(np.concatenate(list(hits.values())).tolist()) == want.tolist()
+    assert len(hits) <= 7 and len(opened) < 40          # bisection, not a footer per file
+    every = gm._concat([gm.read_parquet(p, ["source_id", "x"]) for p in paths], ["source_id", "x"])
+    keep = np.isin(every["source_id"], want)
+    for got in (gm.read_ids(tmp_path / "t", ["x"], want, region="000"),
+                gm.read_region(tmp_path / "t", "000", ["x"], ids=want)):
+        o = np.argsort(got["source_id"])
+        assert got["source_id"][o].tolist() == every["source_id"][keep].tolist()
+        assert got["x"][o].tolist() == every["x"][keep].tolist()
+
+
 def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
     """mirror-match (study 111): two tables in DR4's layout (cells of Parquet files) and one flat, a catalogue of ids;
     two shards find every listed star's rows and no other, the merge gives one file per table, text kept as text."""
@@ -595,20 +688,16 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    from gaia_asteroseismology.observations import gaia_mirror as gm
     from gaia_asteroseismology.tasks.runner import execute
     rng = np.random.default_rng(1)
-    sid = np.sort(rng.choice(10**6, 300, replace=False)).astype(np.int64) << 20
+    sid = _sky_ids(rng, 300)
     tables = {}
-    for name, cells in (("vari_eclipsing_binary", 4), ("nss_two_body_orbit", 3)):
-        d = tmp_path / "mirror" / name
+    for name in ("vari_eclipsing_binary", "nss_two_body_orbit"):
         keep = sid[rng.random(sid.size) < 0.5]
-        for c, chunk in enumerate(np.array_split(keep, cells)):
-            cell = d / "data" / f"region={c:04d}" / "sector_001"
-            cell.mkdir(parents=True)
-            pq.write_table(pa.table({"source_id": pa.array(chunk), "period": pa.array(rng.random(chunk.size)),
-                                     "solution_type": pa.array(["EclipsingBinary"] * chunk.size)}),
-                           cell / f"{name}_{c}.parquet")
+        _dr4_cells(tmp_path / "mirror" / name, keep, rng, name)
         tables[name] = keep
+    assert len(gm.ids_by_region(sid)) > 3                 # the stars span several of DR4's cells
     flat = tmp_path / "mirror" / "alerts"
     flat.mkdir()
     pq.write_table(pa.table({"source_id": pa.array(sid[:5]), "alert_name": pa.array([f"G{i}" for i in range(5)])}),

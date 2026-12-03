@@ -36,8 +36,10 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
 
 * ``mirror-match --ids F --tables T1,T2,…``: the rows of other DR4 tables (variability, non-single stars, alerts:
   absolute paths of the mirror's table directories) for the stars of ``F`` (an ``.npz`` with ``source_id``, under the
-  project's folder: a catalogue to classify, study 111). Index i of N takes every table's cells (or flat files) i, i + N,
-  …, reads each file's rows of those stars only (every column, or ``columns``; a table without ``source_id`` is skipped
+  project's folder: a catalogue to classify, study 111). Index i of N takes the cells i, i + N, … of those that hold the
+  stars (``gaia_mirror.ids_by_region``: pyia's table of DR4's cells, no listing; a flat table's files i, i + N, …) and,
+  in each table, reads only the files whose source_id range holds some (``gaia_mirror.files_with_ids``), each for its
+  own stars (every column, or ``columns``; a table without ``source_id`` is skipped
   and its first columns reported), and writes ``match_<i>.npz`` per table
   (``<table>__<column>``) and ``summary_<i>.json``. ``mirror-match-merge --from-stage S --from-count N``: one
   ``<table>.npz`` per table and ``summary.json`` (rows and distinct stars per table).
@@ -634,12 +636,43 @@ def _concat_filled(parts: list) -> dict:
     return out
 
 
-def _table_files(table, index: int, count: int) -> list[Path]:
-    """This task's share of a table's files: its cells i, i + N, … (DR4's layout) or its flat files i, i + N, …."""
+def _flat_parquet(table, index: int, count: int) -> list[Path]:
+    """This task's share of a flat (not partitioned) table's Parquet files: i, i + N, …."""
     from ..observations import gaia_mirror as gm
-    if gm.partitioned(table):
-        return [f for cell in gm.regions(table)[index::count] for f in gm.region_files(table, cell)]
     return [f for f in gm.files(table) if f.name.lower().endswith(".parquet")][index::count]
+
+
+def _match_table(table, cells: dict, cols, wanted, index: int, count: int) -> tuple[list, int, list | None]:
+    """One table's rows for the catalogue: DR4's layout through the cells that hold its stars (``cells``, this task's
+    share) and, in each, the files whose range holds some (``gaia_mirror.files_with_ids``); a flat table file by file.
+    Returns the row blocks, the files read, and a table keyed otherwise's first columns (None if keyed by source_id)."""
+    from ..observations import gaia_mirror as gm
+    parts, n_files, have = [], 0, None
+    split = gm.partitioned(table)
+    if split:
+        jobs = []
+        for cell, sub in cells.items():
+            paths = gm.region_files(table, cell)
+            if not paths:
+                continue
+            if have is None:
+                have = gm.parquet_columns(paths[0])
+                if "source_id" not in have:                  # a table keyed otherwise (a pair, an alert): reported
+                    return [], 0, have[:12]
+            jobs += list(gm.files_with_ids(paths, sub).items())
+    else:
+        jobs = [(p, wanted) for p in _flat_parquet(table, index, count)]
+    for path, mine in jobs:
+        if not split:                                       # a flat table: each file's own columns
+            have = gm.parquet_columns(path)
+            if "source_id" not in have:
+                return [], n_files, have[:12]
+        part = gm.read_parquet(path, None if cols is None else ["source_id", *[c for c in cols if c in have]],
+                               ids=mine)
+        n_files += 1
+        if len(part.get("source_id", ())):
+            parts.append(part)
+    return parts, n_files, None
 
 
 @task("mirror-match")
@@ -651,24 +684,16 @@ def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = ""):
     with np.load(_path(ctx, ids), allow_pickle=False) as f:
         wanted = np.unique(np.asarray(f["source_id"], np.int64))
     cols = [c.strip() for c in columns.split(",") if c.strip()] or None
-    out, info = {}, {"ids": int(wanted.size), "tables": {}}
+    groups = gm.ids_by_region(wanted)                        # DR4's cells holding the stars (pyia's table: no listing)
+    cells = {c: groups[c] for c in sorted(groups)[ctx.index::ctx.count]}
+    out, info = {}, {"ids": int(wanted.size), "cells": len(cells), "tables": {}}
     for table in (t.strip() for t in tables.split(",") if t.strip()):
         name = Path(table).name
-        files = _table_files(table, ctx.index, ctx.count)
-        parts, skipped = [], None
-        for path in files:
-            have = gm.parquet_columns(path)
-            if "source_id" not in have:                      # a table keyed otherwise (a pair, an alert): reported
-                skipped = have[:12]
-                break
-            part = gm.read_parquet(path, None if cols is None else ["source_id", *[c for c in cols if c in have]],
-                                   ids=wanted)
-            if len(part.get("source_id", ())):
-                parts.append(part)
+        parts, n_files, skipped = _match_table(table, cells, cols, wanted, ctx.index, ctx.count)
         merged = _concat_filled(parts)
         out.update({f"{name}__{k}": v for k, v in merged.items()})
         sid = np.asarray(merged.get("source_id", np.zeros(0)), np.int64)
-        info["tables"][name] = {"files": len(files), "rows": int(sid.size), "stars": int(np.unique(sid).size),
+        info["tables"][name] = {"files": n_files, "rows": int(sid.size), "stars": int(np.unique(sid).size),
                                 **({"no_source_id": skipped} if skipped is not None else {})}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     _save(ctx.output_dir / f"match_{ctx.index:04d}.npz", out)

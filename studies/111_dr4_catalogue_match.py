@@ -16,7 +16,9 @@ orbits (astrometric, spectroscopic, eclipsing), its science alerts.
 
 Inputs: ``IDS`` (study 108's 8 775 source_ids, ``data/catalogue_match_ids.npz``, copied to the project's folder on
 ceph by Alexandre), and ``TABLES``, the mirror's table directories (absolute; their names from the mirror's listing).
-CPU on genx, one core each. Nothing lists a directory but each table's ``data/`` and its cells, once.
+CPU on genx, one core each. Each task takes its share of the DR4 cells that hold the catalogue's stars (pyia's table
+of cells, 2026-12-03: no listing) and, in each table, opens only the files whose source_id range holds some (a
+bisection on the files' footers), not every file of every cell; each cell it reads is listed once.
 
 Usage (Alexandre; on the laptop, offline):
 
@@ -49,7 +51,8 @@ TABLES = (              # the mirror's tables (listed 2026-12-03); the classifie
     "Non-single_stars/NssTwoBodyOrbit", "Non-single_stars/NssMultiplicity", "Non-single_stars/NssAccelerationAstro",
     "Non-single_stars/NssNonLinearSpectro", "Non-single_stars/NssResolvedPair", "Non-single_stars/OpticalPair",
     "Science_Alerts/ScienceAlerts", "Science_Alerts/AlertsMixedinSourceids",
-)
+    "All-source/AllSourceFlags",      # DR4's phot_variable_flag/score/best_class, non_single_star, sea_env_flag
+)                                     # (added 2026-12-03, Alexandre; 1 788 cells of ~45 MB)
 MATCH_TASKS = 16
 RES = {"match": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "02:00:00"},
        "merge": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:20:00"}}

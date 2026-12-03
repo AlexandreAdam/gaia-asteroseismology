@@ -32,6 +32,16 @@ photometry, flags) together hold its columns: ``read_region`` with several table
 joins them on ``source_id`` (inner), keeps ``in_gaia_source`` where a table states it, and renames DR4's names to the
 reader's (``aliases``: the reader's name → DR4's).
 
+**Finding a source's files** (``ids_by_region``, ``files_with_ids``; pyia, 2026-12-03): a source's cell is one search
+of its level-8 pixel against the cells' first pixels (pyia's table of DR4's 1 788 cells, carried with the package: no
+listing), and within a cell the files are sorted by source_id, so the files that hold k of the cell's sources are found
+by bisecting on the files' footer ranges, opening ~k log₂(n/k) of the n footers,
+
+    h₈ = source_id // 2^43,     cell = the last cell whose first pixel ≤ h₈,     file f holds the ids in [min_f, max_f],
+
+and only those files are read, each for its own ids. The footers are not compressed, so this works with a pyarrow
+built without zstd (rusty's, 2026-12-03); the data are read by ``parquet_reader``'s choice as before.
+
 Directories are listed once each (``files``, ``regions``, ``region_files``), never recursively (ceph's metadata load).
 
 Symbols
@@ -42,6 +52,8 @@ code                math        meaning
 ``level``           —           the HEALPix level of the files' ranges (8 for DR3's bulk download)
 ``h0``, ``h1``      h₀, h₁      a file's first and last pixel
 ``shift``           s           bits of source_id below the pixel index at ``level``
+—                   h₈          a source's level-8 nested HEALPix pixel
+—                   min_f, …    a file's least and greatest source_id (its footer's statistics)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B1, "Light curves, sources and files"; Gaia DR3's
@@ -246,6 +258,69 @@ def region_files(table, region: str) -> list[Path]:
     return out
 
 
+def ids_by_region(ids) -> dict[str, np.ndarray]:
+    """The ids grouped by their DR4 cell (module docstring; pyia's table of cells), each group sorted and unique."""
+    from pyia.io import region_of
+    ids = np.unique(np.asarray(ids, np.int64))
+    if ids.size == 0:
+        return {}
+    cells = np.asarray(region_of(ids))
+    return {str(c): ids[cells == c] for c in np.unique(cells)}
+
+
+def id_range(path, column: str = "source_id") -> tuple[int, int] | None:
+    """A Parquet file's least and greatest ``column`` from its footer's statistics (no data read, no codec needed);
+    None if the file has no such column, (−∞, +∞) as int64 if a row group states none."""
+    import pyarrow.parquet as pq
+    meta = pq.ParquetFile(path).metadata
+    j = meta.schema.to_arrow_schema().get_field_index(column)
+    if j < 0:
+        return None
+    lo, hi = np.iinfo(np.int64).max, np.iinfo(np.int64).min
+    for k in range(meta.num_row_groups):
+        st = meta.row_group(k).column(j).statistics
+        if st is None or not st.has_min_max:
+            return np.iinfo(np.int64).min, np.iinfo(np.int64).max
+        lo, hi = min(lo, int(st.min)), max(hi, int(st.max))
+    return lo, hi
+
+
+def files_with_ids(paths, ids) -> dict[Path, np.ndarray]:
+    """{file: the ids within its range} for files sorted by, and not overlapping in, source_id (one cell's; module
+    docstring): bisection on the footers' ranges. A file without source_id raises (the table is keyed otherwise)."""
+    paths = list(paths)
+    ids = np.unique(np.asarray(ids, np.int64))
+    hits: dict[Path, np.ndarray] = {}
+
+    def rec(lo: int, hi: int, sub: np.ndarray) -> None:
+        if lo >= hi or sub.size == 0:
+            return
+        mid = (lo + hi) // 2
+        rng = id_range(paths[mid])
+        if rng is None:
+            raise KeyError(f"{paths[mid]}: no source_id column")
+        inside = sub[(sub >= rng[0]) & (sub <= rng[1])]
+        if inside.size:
+            hits[paths[mid]] = inside
+        rec(lo, mid, sub[sub < rng[0]])
+        rec(mid + 1, hi, sub[sub > rng[1]])
+
+    rec(0, len(paths), ids)
+    return dict(sorted(hits.items()))
+
+
+def read_ids(table, columns, ids, region: str | None = None, reader: str | None = None) -> dict:
+    """A partitioned table's rows for ``ids`` (module docstring): only the cells that hold them (or ``region``'s
+    alone, for ids already of that cell) and, in each, only the files whose range holds some, each read for its own."""
+    groups = {region: np.unique(np.asarray(ids, np.int64))} if region is not None else ids_by_region(ids)
+    wanted = None if columns is None else list(dict.fromkeys(["source_id", *columns]))
+    parts = []
+    for cell, sub in groups.items():
+        for path, mine in files_with_ids(region_files(table, cell), sub).items():
+            parts.append(read_parquet(path, wanted, mine, reader))
+    return _concat(parts, wanted or ["source_id"])
+
+
 def parquet_columns(path) -> list[str]:
     """A Parquet file's column names, from its footer (no data read)."""
     import pyarrow.parquet as pq
@@ -397,7 +472,7 @@ def plan_columns(tables, columns, aliases=None, known=None) -> tuple[list, list]
 def read_region(tables, region: str, columns, ids=None, aliases=None, plan=None) -> dict:
     """One cell of one or several partitioned tables as name → array (module docstring): each table's share of
     ``columns`` (``plan_columns``), joined on source_id (inner), ``in_gaia_source`` kept where stated, DR4's names
-    renamed to the reader's. ``ids`` limits the rows."""
+    renamed to the reader's. ``ids`` limits the rows, and the files read to those whose range holds some (``files_with_ids``)."""
     tables = [tables] if isinstance(tables, (str, Path)) else list(tables)
     if plan is None:
         plan, missing = plan_columns(tables, columns, aliases)
@@ -408,7 +483,10 @@ def read_region(tables, region: str, columns, ids=None, aliases=None, plan=None)
         if not share:
             continue
         wanted = ["source_id", *share]
-        part = _concat([read_parquet(p, wanted, ids) for p in region_files(table, region)], wanted)
+        if ids is None:
+            part = _concat([read_parquet(p, wanted) for p in region_files(table, region)], wanted)
+        else:                                          # only the files whose range holds some (``files_with_ids``)
+            part = read_ids(table, share, ids, region=region)
         part = {share.get(k, k): v for k, v in part.items()}
         if sum(1 for x in plan if x) > 1:              # a join: one row a source (never for one table: the epochs)
             _, first = np.unique(np.asarray(part["source_id"], np.int64), return_index=True)

@@ -235,22 +235,12 @@ def report_figure(path, x, xlabel, curves: dict, baseline: dict | None = None,
     plt.close(fig)
 
 
-# DR4: times when many quiet stars dip at once (2026-12-03, studies 108 and 110: 60 000 quiet stars in 2-day bins, the
-# share of epochs below 5 MAD against ~1 % elsewhere; DR4's flags do not mark them). BJD − 2 450 000; the largest,
-# 7150–7156, takes up to 46 % of the epochs, deeper for fainter stars (7 ppt at G < 10.5, 45 ppt at G 12–13.5).
-DR4_COMMON_DIP_WINDOWS = ((6874.0, 6880.0), (6898.0, 6902.0), (6912.0, 6924.0), (7124.0, 7126.0), (7150.0, 7156.0))
-TIME_TO_BJD = 5197.5   # TCB days since 2010.0 → BJD − 2 450 000
-# and one window when many stars scatter, mostly brighter (2026-12-03, Alexandre's eye on qo02): BJD − 2 450 000
-# 8001–8011, up to 4–9 % of the quiet stars' epochs brighter than 5 robust σ (and 2–4 % fainter) against ~0.7 %,
-# ~10–13 mmag, more for fainter stars; to drop with the dips
-DR4_COMMON_BRIGHT_WINDOWS = ((8001.0, 8011.0),)
+# DR4's common windows (2026-12-03, studies 108 and 110; register C7): kept in the package, here for the studies
+from gaia_asteroseismology.observations.common_dips import (  # noqa: E402
+    in_common_dips,
+)
 
 
 def outside_common_dips(t) -> "np.ndarray":
     """True for times (TCB days since 2010.0) outside ``DR4_COMMON_DIP_WINDOWS``."""
-    import numpy as np
-    b = np.asarray(t, float) + TIME_TO_BJD
-    keep = np.ones(b.shape, bool)
-    for lo, hi in DR4_COMMON_DIP_WINDOWS:
-        keep &= ~((b >= lo) & (b < hi))
-    return keep
+    return ~in_common_dips(t)

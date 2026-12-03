@@ -35,6 +35,9 @@ where = ["src"]
 # pure-Python dependencies with --no-deps; the env stage of each run records the jax, jaxlib and backend it got.
 jax = ["jax", "tinygp>=0.3", "equinox>=0.11"]
 dev = ["pytest>=8", "ruff>=0.6"]
+# DR4 mirror reads by source_id (observations.gaia_mirror.ids_by_region): pyia's table of DR4's 1 788 cells. An extra, so
+# pip never brings a pyarrow over the cluster's (installed there by Alexandre, 2026-12-03).
+mirror = ["pyia>=2.0"]
 # The brute-force evidence checks of study 13 (DP13): nested sampling.
 checks = ["dynesty>=2.1"]
 # The gold sample's references (study 70): blackjax's nested slice sampling, on JAX ≥ 0.9; on the cluster install it

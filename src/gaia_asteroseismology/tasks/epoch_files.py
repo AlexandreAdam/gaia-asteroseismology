@@ -6,7 +6,9 @@
   (``observations.gaia_epochs.clean_file_from_batch``): the batch's stars that are in S (gaia_source's columns as an
   ``.npz``, e.g. the star list), all three bands, ψ joined from L (``ScanLaw.write``'s ``.npz``), cleaned; and
   ``summary_<i>.json``, its counts, written last; a batch with no listed star that has epochs gives the summary
-  alone (``clean_file`` null). A relative path is under the project's folder of the results root. A batch whose summary
+  alone (``clean_file`` null). DR4's transits inside the instrument's common windows (``observations.common_dips``,
+  register C7) are dropped and counted (``in_common_windows``) unless ``--keep-common-windows``. A relative path is
+  under the project's folder of the results root. A batch whose summary
   exists is done (a resubmitted array redoes only the missing ones). No directory is listed: each task
   opens its own batches, the scan law and the sources (ceph's metadata load). The exchange file in between is written
   to the node's temporary directory.
@@ -60,7 +62,7 @@ def clean_file_of(directory: Path, k: int) -> Path | None:
 
 @task("epochs-to-clean")
 def epochs_to_clean(ctx, batches: str = "", sources: str = "", scan_law: str = "", release: str = "DR4",
-                    per_task: int = 1, n_batches: int = 0):
+                    per_task: int = 1, n_batches: int = 0, keep_common_windows: bool = False):
     """This index's raw batches as clean files (module docstring)."""
     if not batches or not sources or not scan_law:
         raise ValueError("epochs-to-clean needs --batches, --sources and --scan-law")
@@ -71,13 +73,15 @@ def epochs_to_clean(ctx, batches: str = "", sources: str = "", scan_law: str = "
     if first >= last:
         raise ValueError(f"index {ctx.index} takes no batch: the stage has more tasks than ⌈{n_batches}/{per_task}⌉")
     loaded: dict = {}
-    summaries = [_clean_batch(ctx, k, batches, sources, scan_law, release, loaded) for k in range(first, last)]
+    summaries = [_clean_batch(ctx, k, batches, sources, scan_law, release, loaded, not keep_common_windows)
+                 for k in range(first, last)]
     if per_task == 1:
         return summaries[0]
     return {"batches": [s["batch"] for s in summaries], "stars": sum(s["stars"] for s in summaries)}
 
 
-def _clean_batch(ctx, k: int, batches: str, sources: str, scan_law: str, release: str, loaded: dict) -> dict:
+def _clean_batch(ctx, k: int, batches: str, sources: str, scan_law: str, release: str, loaded: dict,
+                 drop_common_windows: bool = True) -> dict:
     """Batch k to its clean file and summary, unless its summary exists; the sources and the scan law are read once a
     task, when a batch first needs them (``loaded``)."""
     from ..observations.gaia_epochs import clean_file_from_batch
@@ -97,7 +101,7 @@ def _clean_batch(ctx, k: int, batches: str, sources: str, scan_law: str, release
             loaded["sources"] = {name: f[name] for name in f.files}
         loaded["scan_law"] = ScanLaw.read(_path(ctx, scan_law))
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
-    summary = clean_file_from_batch(batch, loaded["sources"], loaded["scan_law"], out, release)
+    summary = clean_file_from_batch(batch, loaded["sources"], loaded["scan_law"], out, release, drop_common_windows)
     summary_path.write_text(json.dumps(summary, indent=1))
     print(summary, flush=True)
     return summary
