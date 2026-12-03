@@ -390,6 +390,46 @@ stars stopped by the 15-minute cap counted, by cell); the failed stars; the post
 checks' failure rate; the capture flag's rate against A61's; a list of surprises written in a notebook chapter before
 anything larger is planned.
 
+**The held-out sky stays unread (Alexandre, 2026-12-02).** The held-out stars are a region of the sky, not a random
+share: a lune of ecliptic longitude 96°–168°, pole to pole (`rehearsal.held_out_by_sky`, from each star's source_id),
+the network's test lune (132°–168°, which it never trained on) grown west to 72° because alone it held only 3.7 % of
+T1's band (the giants pile up towards the Galactic centre, 234°–306°); at 72° it holds 10.0 %. Every held-out star is
+on the anticentre side. A share spread over the sky would share with its neighbours in the fit everything that varies
+across it (the scanning law, the jitter's map, crowding, blends). The stage runs every pilot star, those in the lune
+too (the check needs their likelihoods), and nothing in it learns from other stars, so their likelihoods are clean.
+What can leak is our own reading: a model change made after looking at them (a tempering, the blend prior, a cut, a
+new term). So **every look at the pilot and every decision taken from it uses the stars outside the lune only**: the
+D2 surprises, the PPC rates, the figures, the notebook chapter. The lune's stars are scored once, by D2b's
+`population-predictive --hold-out-sky test`, after the model is frozen, and the score is reported whatever it says. A
+decision taken after the held-out score has been seen is written as such in the notebook, and the next campaign's
+score is the clean one. Cross-validation outside the lune (study 106: eight sectors of 36°, pole to pole, one of them
+the network's validation lune) is free to be looked at: it never touches the lune. NPE's held-out score is clean only
+on the network's own 36° lune (`--hold-out-sky network-test`): the lune's western half was in its training sky.
+
+**The checks after the bright run's `merge`** (built 2026-12-02; Alexandre submits, plan on rusty):
+```bash
+gaia-seismo-jobs plan studies/107_dr4_star_checks.py --machine rusty
+gaia-seismo-jobs submit dr4-star-checks-v0 --context --resources
+```
+Study 107 fills the stage's PPC columns from what it stored, without rerunning it (`star-checks`, T1.15 (f)): per star
+four posterior draws; the model's covariance of its rows at each; the outlier rows set aside, the rest whitened, the
+blend and offset columns fitted out; then χ², periodogram power beyond and inside 50 d, and the outlier count, each a
+posterior predictive p-value. 30 genx tasks + a merge, ~10 CPU-h expected, 60 worst. Its `merge/summary.json` gives
+the share below p = 0.01 and 0.05 over the stars outside the held-out lune (expected 1 % and 5 %): the "PPC failure rate" above.
+Not yet calibrated by injected misspecification (A44), so a clean rate means less than it will.
+
+Then, with D2b's inputs (the bright run's `merge` and the thermometer study 84 reads):
+```bash
+gaia-seismo-jobs plan studies/106_dr4_cross_validation.py --machine rusty
+gaia-seismo-jobs submit dr4-cv-v0 --context --resources
+```
+Study 106: cross-validation of the law by eight sectors of the sky outside the held-out lune (`population-fit --fold
+k/8`, `population-predictive --fold k/8`, `population-cv`), for the baseline and the contamination model: 32 A100 tasks
+of minutes and 2 genx tasks, 34 jobs (submit it alone, under the 50-job limit), ~2–4 A100-h expected, 64 worst. Read `cv/cv.json` and
+`cv-contam/cv.json`: the summed log scores rank the two models, and `calibration.informative`, the coverage of each
+star's measured ν_max against the law's prediction from its (ℓ̂, τ̂, φ̂), widened by the measurement (r < 1 only:
+the prediction is about 0.12 dex wide, so this sees errors at that level).
+
 **The per-star stage's route (P2, 2026-12-01):** study 83's `stars` stage runs production's route as the rehearsal v1
 does (study 62's network, NPE-IS at 4 096 draws, the thermometer's (ℓ, τ) as the network's context, k̂ flagging), then
 `rung1` (16 384 draws on the flagged and failed) and `merge1`: 405 tasks, ~15 A100-h expected, 200 at worst (1-hour
@@ -412,7 +452,8 @@ cd notes/dr4_book && latexmk -pdf dr4_book.tex
 The book (figures dr01–dr07, numbers `drb`) was built on the rehearsal's pilot r2 the night before (`--dry`, after
 study 84's dry run `run(dry=True)`, local): the same code, the same figures. **Go/no-go D2b:** the fit converged; no G bin
 more than 2 of its error from the brightest (else the faint bins are left out of the law, A49); the held-out scores of the
-two models.
+two models. `predictive.json` also carries `calibration` (the same reading as study 106's): read it once, after the model
+is frozen, and report it whatever it says.
 
 ### D3–D5
 

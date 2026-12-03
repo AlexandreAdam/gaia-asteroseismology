@@ -27,7 +27,12 @@ lab notebook A49; PLAN T1.14f).
   exactly ``--held-out-share`` of the stars are drawn there (0.1), the rest on the training sky (the library's mix
   ``"train:0.9,test:0.1"``; the simulator's default, the training sky alone, would hold none out).
 * ``population-predictive --stars S --fit F``: the held-out predictive check (``population_inference.predictive``) of
-  ``population-fit --hold-out``'s fit on the stars it left out.
+  ``population-fit --hold-out``'s fit on the stars it left out; with or without a truth, the calibration on the data
+  (each star's measured νmax and Δν against the law's prediction, ``predictive.calibration_pit``).
+* ``population-fit --hold-out-sky test`` and ``population-predictive --hold-out-sky test``: DR4's held-out stars, a
+  lune of the sky, ecliptic longitude 96°–168° pole to pole, the network's test lune inside it (``held_out_by_sky``). ``--fold k/K`` on both: cross-validation by sectors of the
+  sky outside that lune (``fold_by_sky``); ``population-cv --predictive F1,…,FK`` pools the K folds' scores and
+  calibration (study 106).
 * ``population-fit --stars S --truth T``: the population fit (``population_inference.exponent_fit``) on the per-star
   stage's merged file S (each star in the form the stage stored: its grid cells, or NPE-IS's weighted draws, at most
   ``--max-draws`` a star, ``exponent_fit.draws_from_stage``; a file may mix them; stars the stage flagged, k̂ above
@@ -398,22 +403,126 @@ def measurements_of(source_ids, thermometer: dict | None, truth: dict | None) ->
 def held_out_by_id(source_id, share: float) -> np.ndarray:
     """The held-out stars on real data (no truth to mark them): a fixed ``share`` of the stars by a hash of their
     source_id (Knuth's multiplicative hash, its low 32 bits), the same stars for the fit and for the predictive check,
-    whatever their order, and spread over the sky."""
+    whatever their order, and spread over the sky. Superseded on DR4 by ``held_out_by_sky`` (2026-12-02): a share spread
+    over the sky shares with its neighbours everything that varies across it."""
+    return _id_hash(source_id) < share
+
+
+def _id_hash(source_id) -> np.ndarray:
+    """Each source_id's hash in [0, 1) (Knuth's multiplicative hash, its low 32 bits): the held-out split and the folds."""
     h = (np.asarray(source_id, np.int64).astype(np.uint64) * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
-    return (h.astype(np.float64) / 2.0**32) < share
+    return h.astype(np.float64) / 2.0**32
+
+
+_JRLL = np.array([2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4])
+_JPLL = np.array([1, 3, 5, 7, 0, 2, 4, 6, 1, 3, 5, 7])
+HEALPIX_LEVEL = 12                                  # Gaia's source_id holds the level-12 nested pixel
+SKY_SPLIT_SEED = 2026                               # the epoch library's, so the network's lunes (every study's)
+
+
+def _compress_bits(v):
+    """The even bits of v packed together (the nested scheme's x from an interleaved index)."""
+    v = np.asarray(v, np.int64) & 0x5555555555555555
+    for shift, mask in ((1, 0x3333333333333333), (2, 0x0F0F0F0F0F0F0F0F), (4, 0x00FF00FF00FF00FF),
+                        (8, 0x0000FFFF0000FFFF), (16, 0x00000000FFFFFFFF)):
+        v = (v | (v >> shift)) & mask
+    return v
+
+
+def healpix_nested_radec(pixel, level: int = HEALPIX_LEVEL) -> tuple[np.ndarray, np.ndarray]:
+    """The centre (ra, dec) [deg] of each HEALPix nested pixel at ``level`` (Górski et al. 2005's pix2ang; no healpy
+    needed on the cluster)."""
+    nside = 2**level
+    npface = nside * nside
+    pix = np.asarray(pixel, np.int64)
+    face, ipf = pix // npface, pix % npface
+    ix, iy = _compress_bits(ipf), _compress_bits(ipf >> 1)
+    jr = _JRLL[face] * nside - ix - iy - 1
+    north, south = jr < nside, jr > 3 * nside
+    nr = np.where(north, jr, np.where(south, 4 * nside - jr, nside))
+    z = np.where(north, 1 - nr**2 / (3.0 * npface),
+                 np.where(south, -1 + nr**2 / (3.0 * npface), (2 * nside - jr) * 2.0 / (3 * nside)))
+    kshift = np.where(north | south, 0, (jr - nside) & 1)
+    jp = (_JPLL[face] * nr + ix - iy + 1 + kshift) // 2
+    jp = np.where(jp > 4 * nside, jp - 4 * nside, np.where(jp < 1, jp + 4 * nside, jp))
+    phi = (jp - (kshift + 1) * 0.5) * (np.pi / 2 / nr)
+    return np.rad2deg(phi) % 360.0, np.rad2deg(np.arcsin(np.clip(z, -1, 1)))
+
+
+def ecliptic_longitude_of(source_id) -> np.ndarray:
+    """Each Gaia source's ecliptic longitude [deg], from its source_id's level-12 pixel (its centre: 0.01°)."""
+    from ..coordinates import radec_to_ecliptic_unit_vector
+    from ..star_inference.instrument_fit import pixel_of
+    ra, dec = healpix_nested_radec(pixel_of(source_id, HEALPIX_LEVEL))
+    u = np.atleast_2d(radec_to_ecliptic_unit_vector(ra, dec))
+    return np.rad2deg(np.arctan2(u[:, 1], u[:, 0])) % 360.0
+
+
+HELD_OUT_WIDTH = 72.0                               # DR4's held-out lune [deg] (Alexandre, 2026-12-02; module docstring)
+
+
+def held_out_lune() -> tuple[float, float]:
+    """DR4's held-out lune, (western edge, width) [deg] of ecliptic longitude: the network's test lune grown west to
+    ``HELD_OUT_WIDTH`` (96°–168°), which keeps the network's own test lune inside it. At 36° (the network's lune alone)
+    it held 3.7 % of T1's band, the giants piling up towards the Galactic centre on the other side of the sky; at 72°
+    grown west, 10.0 % (868 485 band stars, 2026-12-02)."""
+    from ..simulation.epoch_library import WIDTH, lune_edges
+    return (lune_edges(SKY_SPLIT_SEED)["test"] - (HELD_OUT_WIDTH - WIDTH)) % 360.0, HELD_OUT_WIDTH
+
+
+def held_out_by_sky(source_id, region: str = "test") -> np.ndarray:
+    """The held-out stars on real data as a region of the sky (Alexandre, 2026-12-02): ``region`` "test", DR4's
+    held-out lune (``held_out_lune``: ecliptic longitude 96°–168° pole to pole, the network's test lune inside it), so
+    that nothing that varies across the sky (the scanning law, the jitter's map, crowding) is shared between the
+    held-out stars and their neighbours in the fit; "network-test" and "validation", the network's own 36° lunes
+    (``epoch_library.sky_split``, seed ``SKY_SPLIT_SEED``)."""
+    from ..simulation.epoch_library import SPLITS, in_lune, sky_split
+    lon = ecliptic_longitude_of(source_id)
+    if region == "test":
+        return in_lune(lon, *held_out_lune())
+    if region in ("network-test", "validation"):
+        return sky_split(lon, SKY_SPLIT_SEED) == SPLITS["test" if region == "network-test" else region]
+    raise ValueError(f"--hold-out-sky is 'test', 'network-test' or 'validation', not {region!r}")
+
+
+def fold_by_sky(source_id, folds: int) -> np.ndarray:
+    """Each star's cross-validation fold as a sector of the sky: the ecliptic longitude outside DR4's held-out lune
+    (288°) cut into ``folds`` contiguous sectors, pole to pole, from the lune's eastern edge (with 8, sectors of 36°,
+    one of them the network's validation lune); −1 for the stars in the held-out lune, which no fold touches."""
+    if folds < 2:
+        raise ValueError(f"folds ≥ 2, not {folds}")
+    west, width = held_out_lune()
+    off = (ecliptic_longitude_of(source_id) - (west + width)) % 360.0
+    k = np.minimum(np.floor(off / ((360.0 - width) / folds)), folds - 1).astype(int)
+    return np.where(off >= 360.0 - width, -1, k)
+
+
+def parse_fold(fold: str) -> tuple[int, int]:
+    """"k/K" (1 ≤ k ≤ K, K ≥ 2) as (k − 1, K): the fold ``fold_by_sky`` numbers from 0."""
+    try:
+        k, n = (int(v) for v in fold.split("/"))
+    except ValueError:
+        raise ValueError(f"--fold is 'k/K', not {fold!r}") from None
+    if not (n >= 2 and 1 <= k <= n):
+        raise ValueError(f"--fold is 'k/K' with 1 <= k <= K and K >= 2, not {fold!r}")
+    return k - 1, n
 
 
 @task("population-fit")
 def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", measurements: str = "",
                    domain: str = "", maxiter: int = 3000, max_draws: int = 1024, hold_out: bool = False,
-                   model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0):
+                   model: str = "", no_truth_fit: bool = False, g_bin: str = "", hold_out_share: float = 0.0,
+                   hold_out_sky: str = "", fold: str = ""):
     """The fits of the module docstring. ``g_bin``: "k/n", the fit on the k-th of n equal-count bins in G (1 the
     brightest) of the stars it would otherwise fit (after the hold-out and the domain cut): the S/N-split check,
     each bin's law compared with the others'. Split on G, not on S/N: G depends on the star's luminosity, distance and extinction, not on its
     (log νmax, log Δν) given (ℓ, τ), so the cut leaves the law's likelihood unbiased; S/N depends on the amplitude, which
     falls with νmax, so a cut on it would select on y and bias even a correct model. ``hold_out_share``: on real data
     (no truth), the stars held out for the predictive check, a fixed share by a hash of their source_id
-    (``held_out_by_id``)."""
+    (``held_out_by_id``); ``hold_out_sky``: instead, the stars in that lune of the sky ("test": DR4's held-out lune,
+    ``held_out_by_sky``), DR4's choice. ``fold``: "k/K", cross-validation outside the test lune: sector k of K of the
+    sky (``fold_by_sky``) left out of the fit too, for ``population-predictive --fold k/K`` to score; the test lune is
+    then always left out."""
     from ..population_inference import exponent_fit as ef
     from ..star_inference import star_stage as ss
     if not stars or not (truth or measurements):
@@ -450,6 +559,16 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
         held = held_out_by_id(sid, hold_out_share)
         left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
         usable &= ~held
+    if hold_out_sky:                                # real data: a lune of the sky (``held_out_by_sky``)
+        held = held_out_by_sky(sid, hold_out_sky)
+        left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & held))
+        usable &= ~held
+    if fold:                                        # cross-validation: sector k of the sky left out too
+        k, n_folds = parse_fold(fold)
+        sector = fold_by_sky(sid, n_folds)
+        left_out["held_out"] = left_out.get("held_out", 0) + int(np.sum(usable & (sector == -1)))
+        left_out["fold"] = int(np.sum(usable & (sector == k)))
+        usable &= (sector != k) & (sector != -1)
     use = np.flatnonzero(usable)
     likelihoods = [stage_likelihood(stage, i, max_draws) for i in use]
     meas = measurements_of(sid[use], th if measurements else None, tr)
@@ -495,6 +614,7 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
            "rungs": {str(r): int(np.sum(rung[use] == r)) for r in np.unique(rung[use])},
            "fit_cells": {k: v for k, v in fit_cells.items() if k != "covariance"}, "pulls_cells": pulls(fit_cells),
            "truth": theta_true, "model": model or "baseline", "hold_out": hold_out, "g_bin": g_bin or None,
+           "hold_out_share": hold_out_share, "hold_out_sky": hold_out_sky or None, "fold": fold or None,
            "g_range": [float(np.min(st["G"][use])), float(np.max(st["G"][use]))] if g_bin else None}
     names = list(fit_cells["theta"])
     arrays = {"names": np.array(names), "theta": np.array([fit_cells["theta"][k] for k in names]),
@@ -523,10 +643,34 @@ def population_fit(ctx, stars: str = "", truth: str = "", survey: str = "", meas
     return result
 
 
+def calibration_groups(res: dict, g, ell, min_stars: int = 5) -> dict:
+    """The calibration's coverage (``predictive.coverage`` of ``pit_obs``). The headline is ``informative``, the stars
+    whose likelihood in νmax is narrower than the law's prediction (r < 1: only there does the check test the law), with
+    its G thirds (brightest first) and ℓ̂ thirds (faintest first) inside it; beside it ``all`` and the informativeness
+    bins ``sharp`` (r < ½), ``mid`` (½–2) and ``weak`` (> 2, where the PIT reflects the grid's box, not the law). Groups
+    under ``min_stars`` left out."""
+    from ..population_inference import predictive as pr
+    p = np.asarray(res["pit_obs"], float)
+    r = np.asarray(res["informativeness"], float)[:, 0]
+    info = r < 1
+    groups = {"informative": info, "all": np.ones(len(p), bool)}
+    for name, v in (("g", np.asarray(g, float)), ("ell", np.asarray(ell, float))):
+        if info.sum() >= 3 and np.isfinite(v[info]).all():
+            lo, hi = np.quantile(v[info], [1 / 3, 2 / 3])
+            groups.update({f"{name}1": info & (v < lo), f"{name}2": info & (v >= lo) & (v < hi),
+                           f"{name}3": info & (v >= hi)})
+    groups.update(sharp=r < 0.5, mid=(r >= 0.5) & (r <= 2), weak=r > 2)
+    out = {k: pr.coverage(p[sel]) for k, sel in groups.items()
+           if sel.sum() >= min_stars or (k in ("informative", "all") and sel.any())}
+    out["informative_share"] = float(np.mean(info)) if len(p) else None
+    out["informativeness_median"] = np.median(np.asarray(res["informativeness"], float), axis=0).tolist()
+    return out
+
+
 @task("population-predictive")
 def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", measurements: str = "",
                           model: str = "", max_draws: int = 1024, n_theta: int = 64, seed: int = 0,
-                          hold_out_share: float = 0.0, domain: str = ""):
+                          hold_out_share: float = 0.0, domain: str = "", fold: str = "", hold_out_sky: str = ""):
     """The held-out predictive check (``population_inference.predictive``) of a population fit (``population-fit
     --hold-out``'s ``fit.npz``, and its model ``--model``) on the held-out stars of the stage file S: those the
     truth marks ``held_out``, or, on real data (no truth), every usable star the fit did not use. Each star's log
@@ -534,7 +678,11 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     (log νmax, log Δν), its coverage and the same with the fit on the true y (``theta_truth``) beside it, by group (G
     third, spectrum kind, LSP or not). Writes ``predictive.json`` and ``per_star.npz``. On real data
     ``hold_out_share`` names the held-out stars as the fit did (``held_out_by_id``) and ``domain`` keeps those inside
-    T1's (ℓ̂, τ̂) box, as the fit's are."""
+    T1's (ℓ̂, τ̂) box, as the fit's are; ``hold_out_sky`` (DR4's choice) the stars of that lune of the sky
+    (``held_out_by_sky``); with ``fold`` "k/K" the stars scored are sector k of the sky instead (cross-validation, the
+    fit run with the same ``--fold``), the test lune excluded. Always (with or without a truth): the
+    calibration on the data (``predictive.calibration_pit``), its coverage by G third, ℓ̂ third and informativeness
+    (r < ½, ½–2, > 2 in νmax), under ``calibration`` in ``predictive.json``."""
     from ..population_inference import predictive as pr
     from ..population_inference.exponent_fit import Survey
     from ..population_inference.law_models import MODELS
@@ -547,6 +695,9 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     sid = np.asarray(st["source_id"], np.int64)
     with np.load(_path(ctx, fit)) as f:
         fz = {k: f[k] for k in f.files}
+    fit_json = _path(ctx, fit).with_name("fit.json")
+    fit_converged = (bool(json.loads(fit_json.read_text())["fit_cells"].get("converged", True))
+                     if fit_json.exists() else None)
     tr = th = None
     if truth:
         with np.load(_path(ctx, truth)) as f:
@@ -560,7 +711,12 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
         usable &= np.array([int(s) in t_index and bool(tr["held_out"][t_index[int(s)]]) for s in sid], bool)
     else:
         usable &= ~np.isin(sid, fz["source_id"])
-        if hold_out_share > 0:
+        if fold:
+            k, n_folds = parse_fold(fold)
+            usable &= fold_by_sky(sid, n_folds) == k
+        elif hold_out_sky:
+            usable &= held_out_by_sky(sid, hold_out_sky)
+        elif hold_out_share > 0:
             usable &= held_out_by_id(sid, hold_out_share)
     if th is not None:
         m_index = {int(s): i for i, s in enumerate(th["source_id"])}
@@ -576,7 +732,8 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     use = np.flatnonzero(usable)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     if not use.size:                               # a small survey may hold none out: nothing to check, not a failure
-        out = {"stars": 0, "model": model or "baseline", "note": "no held-out star in the stage file"}
+        out = {"stars": 0, "model": model or "baseline", "note": "no held-out star in the stage file",
+               "fit_converged": fit_converged}
         (ctx.output_dir / "predictive.json").write_text(json.dumps(out, indent=1))
         return {"stars": 0}
     meas = measurements_of(sid[use], th, tr)
@@ -587,10 +744,16 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     if tr is not None:
         y_true = tr["logy"][np.array([t_index[int(s)] for s in sid[use]], int)]
     res = pr.posterior_predictive(fz["theta"], fz["covariance"], data, y_true, law, n_theta, seed)
-    out = {"stars": int(use.size), "model": model or "baseline", "n_theta": n_theta,
+    out = {"stars": int(use.size), "model": model or "baseline", "n_theta": n_theta, "fold": fold or None,
+           "fit_converged": fit_converged,
            "score_mean": float(np.mean(res["score"])), "score_sum": float(np.sum(res["score"])),
-           "predictive_sd_median": np.median(res["sd"], axis=0).tolist()}
-    per_star = {"source_id": sid[use], "score": res["score"], "mean": res["mean"], "sd": res["sd"]}
+           "predictive_sd_median": np.median(res["sd"], axis=0).tolist(),
+           "theta_draws_used": res["theta_draws_used"], "theta_draws_dropped": res["theta_draws_dropped"],
+           "calibration": calibration_groups(res, np.asarray(st["G"], float)[use], meas["L_obs"])}
+    per_star = {"source_id": sid[use], "score": res["score"], "mean": res["mean"], "sd": res["sd"],
+                "y_hat": res["y_hat"], "sd_hat": res["sd_hat"], "pit_obs": res["pit_obs"],
+                "informativeness": res["informativeness"], "G": np.asarray(st["G"], float)[use],
+                "ell": np.asarray(meas["L_obs"], float)}
     if y_true is not None:
         rows = np.array([t_index[int(s)] for s in sid[use]], int)
         g = tr["G"][rows] if "G" in tr else np.full(use.size, np.nan)
@@ -613,4 +776,48 @@ def population_predictive(ctx, stars: str = "", fit: str = "", truth: str = "", 
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "per_star.npz", **per_star)
     (ctx.output_dir / "predictive.json").write_text(json.dumps(out, indent=1))
+    return {"stars": out["stars"], "score_mean": out["score_mean"]}
+
+
+@task("population-cv")
+def population_cv(ctx, predictive: str = ""):
+    """Cross-validation's pooled reading (study 106): the folds' ``population-predictive --fold k/K`` outputs
+    (``predictive``, their folders, comma-separated, each holding ``per_star.npz``; one model per call) read as one
+    set, every star not held out scored once by a fit that did not see it: the calibration's coverage by group
+    (``calibration_groups``), the log scores' sum and mean, and each fold's own coverage beside them (a fold far from
+    the others is a few stars, not the law). A fold whose fit did not converge (``fit_converged`` in its
+    ``predictive.json``) is listed and left out of the pooled numbers. Writes ``cv.json`` and ``per_star.npz``."""
+    from ..population_inference import predictive as pr
+    folders = [f for f in (v.strip() for v in predictive.split(",")) if f]
+    if not folders:
+        raise ValueError("population-cv needs --predictive: the folds' folders, comma-separated")
+    parts, folds, unconverged = [], {}, []
+    for f in folders:
+        path = _path(ctx, f) / "per_star.npz"
+        info = _path(ctx, f) / "predictive.json"
+        converged = json.loads(info.read_text()).get("fit_converged") if info.exists() else None
+        if not path.exists():                       # a fold with no star scored writes only predictive.json
+            folds[f] = {"n": 0, "fit_converged": converged}
+            continue
+        if converged is False:
+            unconverged.append(f)
+        with np.load(path) as z:
+            part = {k: z[k] for k in ("source_id", "score", "pit_obs", "informativeness", "G", "ell")}
+        folds[f] = {**(pr.coverage(part["pit_obs"]) if len(part["score"]) else {"n": 0}),
+                    "fit_converged": converged, "score_mean": float(np.mean(part["score"])) if len(part["score"])
+                    else None}
+        if converged is not False:
+            parts.append(part)
+    if not parts:
+        raise ValueError(f"population-cv: no converged fold scored any star (unconverged: {unconverged})")
+    pooled = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    if np.unique(pooled["source_id"]).size != pooled["source_id"].size:
+        raise ValueError("population-cv: a star scored by two folds (the folds' --fold or --hold-out-share differ)")
+    out = {"stars": int(pooled["score"].size), "folds": folds, "unconverged_folds": unconverged,
+           "score_sum": float(np.sum(pooled["score"])),
+           "score_mean": float(np.mean(pooled["score"])),
+           "calibration": calibration_groups(pooled, pooled["G"], pooled["ell"])}
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    np.savez(ctx.output_dir / "per_star.npz", **pooled)
+    (ctx.output_dir / "cv.json").write_text(json.dumps(out, indent=1))
     return {"stars": out["stars"], "score_mean": out["score_mean"]}

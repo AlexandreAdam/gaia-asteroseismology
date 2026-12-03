@@ -29,6 +29,20 @@ quantity the population fit sums, minus the measurements' own evidence (Σ_n S_n
 likelihood: tested). Higher is better; differences between population models on the same held-out stars rank them.
 On a held-out sky (the network's test lune) neither the network nor the fit has seen the stars.
 
+**Calibration on real data** (added 2026-12-02). The score ranks models but says nothing absolute. With no truth,
+the star's own measurement stands in for it: its likelihood read as a density over y gives a mean ŷ_n and covariance
+Σ̂_n (``likelihood_moments``), and if L_n(y) ≈ N(ŷ_n; y, Σ̂_n) then under the model ŷ_n ~ p(y | o_n, θ) ∗ N(0, Σ̂_n), so
+
+    PIT^obs_d = Σ_z p(z | o) Φ((ŷ_d − m_z,d) / √(C_z,dd + Σ̂_n,dd))
+
+is uniform when the law and its scatter are right (``calibration_pit``): the same reading as the PIT against the
+truth, its coverage and Kolmogorov–Smirnov distance by group. It has power where the measurement is sharper than the
+law's prediction, the informativeness r_d = √Σ̂_dd / sd_d below 1; where r ≫ 1 it tests nothing and, the grid's
+cells being normalized inside its box, its PIT drifts to the box's middle. Multi-modal likelihoods (an alias of Δν)
+are approximated by one Gaussian, which widens Σ̂ and makes the check lenient, never harsh. Groups are cut on G and
+on ℓ̂ (not on S/N, which depends on νmax through the amplitude and would select on y), and on r (a diagnostic: r
+depends on y too).
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -38,6 +52,9 @@ code                math        meaning
 ``my``, ``cy``      m_z, C_z    each component's mean and covariance of y
 ``pit``             PIT_d       the truth's predictive CDF, per coordinate
 ``score``           S_n         the log predictive score of the star's likelihood
+``y_hat``, ``sd_hat``  ŷ_n, √Σ̂   the likelihood's mean and sd over y (``likelihood_moments``)
+``pit_obs``         PIT^obs_d   the measured ŷ's predictive CDF, the measurement's error added
+``informativeness`` r_d         the likelihood's sd over the law's predictive sd
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A49, "The full rehearsal"; the model and the code
@@ -188,14 +205,82 @@ def theta_draws(theta, covariance, n: int, rng) -> np.ndarray:
     return theta + (rng.standard_normal((n, theta.size)) * np.sqrt(np.clip(w, 0, None))) @ V.T
 
 
+def _weighted_moments(log_w, y, within=None):
+    """Mean (N, 2) and covariance (N, 2, 2) of points y (N, K, 2) with log weights (N, K) (−inf: padding), plus each
+    point's own covariance ``within`` (N, K, 2, 2) when given."""
+    w = np.exp(log_w - np.max(log_w, axis=1, keepdims=True))
+    w = np.where(np.isfinite(log_w), w, 0.0)
+    w = w / np.sum(w, axis=1, keepdims=True)
+    mean = np.einsum("nk,nkd->nd", w, y)
+    d = y - mean[:, None]
+    cov = np.einsum("nk,nkd,nke->nde", w, d, d)
+    if within is not None:
+        cov = cov + np.einsum("nk,nkde->nde", w, within)
+    return mean, cov
+
+
+def likelihood_moments(data: Survey) -> tuple[np.ndarray, np.ndarray]:
+    """Each star's likelihood L_n(y) read as a density over y = (log νmax, log Δν), its mean ŷ_n (N, 2) and covariance
+    Σ̂_n (N, 2, 2), in each star's own form: cells (each piece uniform over its (x, u) rectangle, y₂ = x − u), weighted
+    draws, or a Gaussian mixture. The grid's cells are normalized inside the grid's box, so an uninformative star's
+    moments are the box's: ``calibration`` reads them with the informativeness r beside them."""
+    n = len(data.L_obs)
+    kinds = np.asarray(data.kind) if data.kind is not None else np.full(n, 1 if data.pieces is not None else 0)
+    mean, cov = np.zeros((n, 2)), np.zeros((n, 2, 2))
+    for k, form in enumerate(KINDS):
+        idx = np.flatnonzero(kinds == k)
+        if not idx.size:
+            continue
+        if form == "cells":
+            p = np.asarray(data.pieces, float)
+            x_lo, x_hi, u_lo, u_hi, lm = (p[..., j] for j in range(5))
+            xc, uc = (x_lo + x_hi) / 2, (u_lo + u_hi) / 2
+            vx, vu = (x_hi - x_lo) ** 2 / 12, (u_hi - u_lo) ** 2 / 12
+            within = np.stack([np.stack([vx, vx], -1), np.stack([vx, vx + vu], -1)], -2)
+            m, c = _weighted_moments(lm, np.stack([xc, xc - uc], -1), within)
+        elif form == "draws":
+            d = np.asarray(data.draws, float)
+            m, c = _weighted_moments(d[..., 2], d[..., :2])
+        else:
+            lw, mu, S = (np.asarray(a, float) for a in (data.lw, data.mu, data.S))
+            m, c = _weighted_moments(lw, mu, S)
+        mean[idx], cov[idx] = m, c
+    return mean, cov
+
+
+def calibration_pit(theta, data: Survey, y_hat, cov_hat, model=None) -> np.ndarray:
+    """Each star's PIT of its measured ŷ (the likelihood's mean, ``likelihood_moments``) under the law's prediction
+    widened by the measurement, Σ_z p(z | o) Φ((ŷ_d − m_z,d) / √(C_z,dd + Σ̂_dd)), (N, 2): uniform when the law and its
+    scatter are right and L_n is close to Gaussian (module docstring, "Calibration on real data")."""
+    lw, my, cy = conditionals(theta, data, model)
+    var = np.stack([cy[..., 0, 0], cy[..., 1, 1]], -1) + np.stack([cov_hat[:, 0, 0], cov_hat[:, 1, 1]], -1)[:, None]
+    z = (np.asarray(y_hat, float)[:, None, :] - my) / np.sqrt(var)
+    return np.sum(np.exp(lw)[..., None] * ndtr(z), axis=1)
+
+
 def posterior_predictive(theta, covariance, data: Survey, y_true=None, model=None, n_theta: int = 64,
                          seed: int = 0) -> dict:
     """The check of the module docstring, θ's uncertainty carried by ``n_theta`` draws: per star the score S_n (log of
-    the mean over θ_s of e^{S_n}), the predictive mean and sd at θ̂, and with ``y_true`` the PIT (the mean over θ_s)."""
+    the mean over θ_s of e^{S_n}), the predictive mean and sd at θ̂; the calibration on the data (``calibration_pit``,
+    the mean over θ_s), the likelihood's mean and sd and the informativeness r (the likelihood's sd over the law's
+    predictive sd); and with ``y_true`` the PIT of the truth (the mean over θ_s). A draw θ_s that leaves the model's
+    domain (a non-finite score for some star: the Laplace approximation's tails on a degenerate fit) is dropped and
+    counted (``theta_draws_dropped``), not allowed to make every star's score NaN."""
     draws = theta_draws(theta, covariance, n_theta, np.random.default_rng(seed))
-    s = np.stack([scores(t, data, model) for t in draws])
-    out = {"score": logsumexp(s, axis=0) - np.log(len(draws))}
+    with np.errstate(all="ignore"):
+        s = np.stack([scores(t, data, model) for t in draws])
+    good = np.all(np.isfinite(s), axis=1)              # a draw far in the Laplace tails can leave the model's domain
+    if not good.any():
+        good = np.array([np.all(np.isfinite(scores(theta, data, model)))])
+        draws, s = theta[None], np.stack([scores(theta, data, model)])
+    draws, s = draws[good], s[good]
+    out = {"score": logsumexp(s, axis=0) - np.log(len(draws)), "theta_draws_used": int(len(draws)),
+           "theta_draws_dropped": int(np.sum(~good))}
     out["mean"], out["sd"] = moments(theta, data, model)
+    y_hat, cov_hat = likelihood_moments(data)
+    out["y_hat"], out["sd_hat"] = y_hat, np.sqrt(np.stack([cov_hat[:, 0, 0], cov_hat[:, 1, 1]], -1))
+    out["informativeness"] = out["sd_hat"] / out["sd"]
+    out["pit_obs"] = np.mean([calibration_pit(t, data, y_hat, cov_hat, model) for t in draws], axis=0)
     if y_true is not None:
         out["pit"] = np.mean([pit(t, data, y_true, model) for t in draws], axis=0)
     return out

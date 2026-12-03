@@ -41,6 +41,8 @@
 * ``rehearsal-survey``, ``population-fit`` (``rehearsal``): the full rehearsal's survey and population fit (study 66).
 * ``star-stage``, ``star-merge`` (``star_stage``): T1's per-star stage, a shard of stars to their stored likelihoods
   (T1.14b).
+* ``star-checks``, ``star-checks-merge`` (``star_checks``): the per-star stage's posterior predictive checks of
+  each star's light curve (T1.15 (f)).
 * ``metallicity-validation`` (``metallicity``): a metallicity catalogue against APOGEE and GALAH on the list (study 61).
 * ``evaluator-benchmark``, ``benchmark-summary`` (``evaluator_benchmark``): a cell's cost on GPU and CPU by batch size
   and node count (study 47).
@@ -129,6 +131,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     profiling,
     rehearsal,
     scaling,
+    star_checks,
     star_list,
     star_stage,
     template_injection,
