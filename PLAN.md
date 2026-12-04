@@ -1394,8 +1394,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] (a) **The statistic and flag** (`observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`): each epoch
       against the neighbouring visits' median, clear at n₋ ≥ 5, n₋ > 2 n₊, ρ ≥ 4; the mirror as the chance level. Pilots:
       1 clear, 5 candidates against the mirror's 3 and 9: no excess of eclipses.
-    - [x] (b) **Every T1 candidate** (`dr4-dip-flags-v0`, done 2026-12-04): 234 clear against the mirror's 1 142, deeper
-      and bluer than the mirror's; listed. Left: the clear stars looked at.
+    - [x] (b) **Every T1 candidate** (`dr4-dip-flags-v1`, done 2026-12-04, the held-out sky dropped): 188 clear against
+      the mirror's 894, deeper and bluer than the mirror's; listed. Left: the clear stars looked at.
     - [x] (c) **Against each star's own model** (study 126, `star_inference/eclipse_test.py`, notebook A77): visits
       predicted from the others by the star's GP, a periodic box with a veto counting visits, shuffles of whole visits.
       The grid pilot's 293 stars: no eclipse.

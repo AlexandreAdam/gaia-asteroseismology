@@ -1139,9 +1139,10 @@ pilots' \dipStars{} giants: \dipClear{} clear and \dipCandidate{} candidates, ag
 \dipMirrorCandidate{} for the mirror. Eclipses are not common, and not what puts the bright stars high; the high and
 on-relation bright stars have equal faint and bright excursions. The clear star, Gaia DR4 2032512600523519104, dips by
 up to 20\,\% in 13 epochs: an eclipsing binary or a giant behind dust. The flag runs on every T1 candidate
-(\code{dr4-dip-flags-v0}); flagged stars are to be looked at, not cut. On all of T1 it flags 234 clear stars against
-the mirror's 1\,142: no excess either, though the clear ones dip deeper (median $-52$\,ppt against $-9$) and lean blue,
-as eclipsing giants would; 25 drop to near zero flux (bad epochs).
+(\code{dr4-dip-flags-v0}); flagged stars are to be looked at, not cut. On T1's 714\,038 candidates outside the held-out sky
+(\code{dr4-dip-flags-v1}; v0 had counted the held-out sky too) it flags 188 clear stars against the mirror's 894: no
+excess either, though the clear ones dip deeper (median $-54$\,ppt against $-9$) and lean blue (median $BP-RP$ 1.65
+against T1's 1.97), as eclipsing giants would; 18 drop to near zero flux (bad epochs).
 
 \paragraph{Against each star's own model (study 126).} Each visit predicted from the others by the star's Gaussian
 process (refitted without the epochs beyond $2.5\sigma$, which it would otherwise take as signal), a dip being $z<-3$;
