@@ -1,0 +1,38 @@
+\chapter[One-sided dips]{One-sided dips (study 125, 2026-12-04)}\label{ch:a76_dips}
+
+\section{Purpose}\label{sec:a76_purpose}
+\textbf{The worry} (Alexandre): eclipses read as the giant's signal. An eclipse only dims; a few sparse epochs in
+eclipse are sharp one-sided features a Gaussian process can take as high-frequency power, pulling $\nu_{\max}$ up. The
+likelihood's outlier mixture absorbs an isolated deep epoch, and the LSP a binary's smooth ellipsoidal swing, but
+repeated dips of tens of ppt are neither. \textbf{What waited on it}: a list of the stars to look at, and whether
+eclipses explain the grid pilot's bright stars sitting above the scaling relation (the DR4 book's grid pilot).
+
+\section{What we did}\label{sec:a76_did}
+Study 125 (\code{studies/\allowbreak{}125\_one\_sided\_dips.py}; \code{observations/\allowbreak{}dips},
+\code{tasks/\allowbreak{}dips}). Each epoch against the median of the other visits within 240 days (its own visit,
+within 2 days, left out: Gaia sees a star in visits of a few transits, and an eclipse covering a visit moves that visit's
+median with it), the residuals' robust scale $s$, the epochs below $-4s$ ($n_-$) and above $+4s$ ($n_+$), and
+$\rho$, the third-deepest residual over the third-highest. A star is \emph{clear} if $n_-\ge5$, $n_->2n_+$ and
+$\rho\ge4$; a \emph{candidate} if $n_-\ge3$, $n_->2n_+$ and $\rho\ge2$. The same rules on the light curve turned upside
+down (the \emph{mirror}) give the chance level, since no eclipse makes a star one-sided towards bright. On Gaia-like
+sampling (a visit of 3--5 transits every 45 days) every planted 20-ppt eclipse under 1\,ppt of noise is flagged clear and
+none of 200 symmetric stars (a 50-ppt LSP, Student-$t$ noise); dips of a few times the scatter are missed. Here: the
+two pilots' \dipStars{} DR4 giants; on rusty, every T1 candidate (\code{dr4-dip-flags-v0}).
+
+\section{Results}\label{sec:a76_results}
+Clear \dipClear, candidates \dipCandidate; the mirror: clear \dipMirrorClear, candidates \dipMirrorCandidate. The one
+clear star, Gaia DR4 \allowbreak{}2032512600523519104 (in the grid pilot), has 13 epochs below and none above, the deepest 20\,\% in flux.
+
+\section{Discussion}\label{sec:a76_discussion}
+Among the pilots the flag finds no more one-sided stars than the mirror does: eclipses are not common there, and do not
+explain the bright stars' high $\nu_{\max}$ (as a first count already showed, the faint and bright excursions of those
+stars are equal). Large-amplitude variables have heavy tails on both sides, which sets the chance level; the flag is a
+list to look at, its purity read against the mirror's count. A star with dips of 20\,\% is either an eclipsing binary
+with a large companion or a giant obscured by dust (an R~Coronae~Borealis-like or a dust-enshrouded star); either way,
+not a star for the template.
+
+\section{Decisions}\label{sec:a76_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item (2026-12-04, Alexandre: ``a flag for the clear outliers, so we can look at them later'') Every T1 candidate gets the
+  flag (\code{dr4-dip-flags-v0}), with the mirror's count beside it; flagged stars are looked at, not cut.
+\end{enumerate}

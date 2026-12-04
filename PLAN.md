@@ -1381,6 +1381,13 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       (40–80 % above below G 11). The jitter is the instrument's; it stays (`tasks/short_lag.py`).
     - [ ] (b) **Every T1 candidate** (`dr4-short-lag-v0`, 2 jobs, 33 genx tasks, worst 34 core-hours; runbook §D5), by G
       × colour; then the jitter recalibrated on the giants where the quiet stars are thin, if they differ.
+  - [ ] **T1.26 One-sided dips flagged** (**added 2026-12-04**, your worry: eclipses read as signal; "a flag for the clear
+    outliers, so we can look at them later"). Study 125, lab notebook A76:
+    - [x] (a) **The statistic and flag** (`observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`): each epoch
+      against the neighbouring visits' median, clear at n₋ ≥ 5, n₋ > 2 n₊, ρ ≥ 4; the mirror as the chance level. Pilots:
+      1 clear, 5 candidates against the mirror's 3 and 9: no excess of eclipses.
+    - [ ] (b) **Every T1 candidate** (`dr4-dip-flags-v0`, 2 jobs, 33 genx tasks, worst 32 core-hours; runbook §D6); the
+      clear stars looked at.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1902,6 +1909,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | DR4 eclipse candidates (your requests): **figure ebo02**, #51 and #362 each drawn to scale on its orbit (symbols ∝ mass, masses, P, e), beside Gaia's and TESS's photometry and both folded on TESS's ephemeris; **#362 in TESS** (fetched by `--fetch`): 7 eclipses, P = 11.210175 ± 0.000007 d (DR4's within 1.3σ), both eclipses seen (417 and 375 ppt), the second 0.464 of a period on and 1.24× as long, as DR4's e and ω predict (0.44, 1.36); Gaia's three dips fall on TESS's shallower eclipse 86–93 cycles back, their depths matching TESS's eclipse shape; numbers `eboThreeSixtyTwoTess…`; book and A72 (one decision); next, a light-curve model of #362 | (this commit) |
 | 2026-12-04 | T1.24 (a)–(c): **thermometer v5**, ℓ from K_s and the parallax given the RVS/XP labels' T_eff, log g, [M/H] and A₀ (`stars/label_luminosity.py`, task `thermometer-labels`, study 83's `thermometer-v5`); study 123: A₀'s error by the three-cornered hat (labels 0.05 mag, APOGEE's infrared 0.17–0.26, the dust map 0.09–0.54), the red clump's width flat in A₀ with the spectra's extinction; register H4; model book B14 "From the spectra's labels", notebook A74; study 112 reads any grid run (the grid pilot's first look) | (this commit) |
 | 2026-12-04 | T1.25 (a): **the giants' own white noise** (study 124, `tasks/short_lag.py`: `short-lag`, `short-lag-summary`; notebook A75): at zero lag 0.6–1.3 ppt beyond Gaia's σ on the pilots' 1 200 giants, at or above the applied jitter; the cluster run planned. The DR4 book: thermometer v4 and v5, the giants' white noise, the grid pilot's first look (study 112's numbers `gpf`; study 123's rxa03) | (this commit) |
+| 2026-12-04 | T1.26 (a): **one-sided dips flagged** (study 125, `observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`; notebook A76; the DR4 book's grid pilot): pilots 1 clear, 5 candidates, the mirror 3 and 9; the cluster run planned. T1.25's run resubmitted on the pushed code | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
