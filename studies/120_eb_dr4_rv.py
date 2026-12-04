@@ -31,7 +31,12 @@ an M dwarf, as TESS's depth says (0.30 R☉). #362's (ASAS-SN's 11.21 d) gives M
 spectroscopic orbit (68.6 d) is edge-on within its error: it eclipses if cos i < (R₁+R₂)/r at conjunction,
 r = a (1 − e²)/(1 + e sin ω) (``eclipse_inclination``; R₁+R₂ = ``SUM_RADII`` assumed, no FLAME radius), and TESS has
 never observed it. #362's Gaia dips fall at the mid-eclipse ASAS-SN's epoch and DR4's period predict (``fold_362``,
-figure ebo01): no free parameter. M₂'s range draws K₁ and e from DR4's errors and M₁ with ``M1_SPREAD`` (assumed). Numbers ``ebo…``.
+figure ebo01): no free parameter. ebo02 draws #51 and #362: each orbit to scale (``draw_orbit``), Gaia's and
+TESS's photometry, and both folded on TESS's ephemeris; ``--fetch`` downloads #362's TESS light curves (MAST).
+TESS times each of #362's eclipses with a symmetric dip −d exp(−|(t − t₀)/w|^s) (``eclipse_time``) and fits one period
+through both eclipses, t = t₀,k + n P (``tess_eclipses``); DR4's e and ω predict the second eclipse's phase and length
+ratio, (1 + e sin ω)/(1 − e sin ω) (``eclipse_spacing``), checked against TESS's; Gaia's dips are set against TESS's
+eclipse shape at their hours (``tess_numbers``). M₂'s range draws K₁ and e from DR4's errors and M₁ with ``M1_SPREAD`` (assumed). Numbers ``ebo…``.
 
    ======  =========================================================================================
    symbol  meaning
@@ -375,6 +380,261 @@ def fold_numbers(f: dict) -> dict:
             "eboMarginHours": f"{MARGIN_HOURS:.0f}"}
 
 
+TESS_TIC = support.DATA / "eb_candidates" / "dr4" / "tic.npz"   # #362's TIC entry (``fetch``)
+MASS_AREA = 260.0                                       # points² per M☉: each star's symbol, its area ∝ its mass
+SYSTEMS = ("FiftyOne", "ThreeSixtyTwo")                 # the eclipsing binaries with a DR4 orbit (ebo02's rows)
+ECLIPSE_WINDOW = 0.4                                    # d around each TESS eclipse its mid-time is fitted in
+
+
+def fetch() -> None:
+    """#362's TIC entry (by position, its Gaia id checked: ``tess.tic_match``) and every TESS sector's light curve,
+    into study 116's folder (``eb_tess.LC``). Alexandre runs it: it reaches MAST."""
+    from gaia_asteroseismology.observations import tess
+    with np.load(support.DATA / "runs" / NAME / "merge" / "GaiaSource.npz") as f:
+        k = int(np.flatnonzero(f["source_id"] == ASASSN_EA)[0])
+        ra, dec = f["ra"][k:k + 1], f["dec"][k:k + 1]
+    tic = tess.tic_match(np.array([ASASSN_EA]), ra, dec)
+    TESS_TIC.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(TESS_TIC, **tic)
+    for i, ok in zip(tic["ID"], tic["confirmed"], strict=True):
+        files = tess.download_light_curves(int(i), eb_tess.LC / str(int(i))) if ok else []
+        print(f"TIC {int(i)}: Gaia id {'confirmed' if ok else 'not confirmed'}, {len(files)} light curves", flush=True)
+
+
+def tess_light(sid: int):
+    """A star's TESS light curve (BJD_TDB − 2 450 000, relative flux, error), every sector together; None without."""
+    for path in (eb_tess.OUT / "tic.npz", TESS_TIC):
+        if not path.exists():
+            continue
+        with np.load(path) as z:
+            hit = np.flatnonzero(z["source_id"] == sid)
+            tic = int(z["ID"][hit[0]]) if hit.size else None
+        lcs = eb_tess.load(tic) if tic else []
+        if lcs:
+            return tuple(np.concatenate([x[k] for x in lcs]) + (7000.0 if k == "t" else 0.0) for k in ("t", "y", "err"))
+    return None
+
+
+def dip_shape(x, t0, d, w, s):
+    """A symmetric eclipse: −d exp(−|(x − t₀)/w|^s) (depth d, width w, shape s: 2 a Gaussian, larger flatter)."""
+    return -d * np.exp(-np.abs((x - t0) / w) ** s)
+
+
+def eclipse_time(t, y, e, guess: float):
+    """One eclipse's mid-time [d] and its error, depth, width and shape (``dip_shape``)
+    fitted within ``ECLIPSE_WINDOW`` of ``guess`` (started at the faintest point); None unless TESS covers both
+    sides."""
+    from scipy.optimize import curve_fit
+    k = np.abs(t - guess) < ECLIPSE_WINDOW
+    if k.sum() < 10:
+        return None
+    start = float(t[k][np.argmin(y[k])])
+    if min((t[k] < start - 0.03).sum(), (t[k] > start + 0.03).sum()) < 4:
+        return None
+    try:
+        p, c = curve_fit(dip_shape, t[k], y[k],
+                         p0=[start, -float(y[k].min()), 0.08, 2.0], sigma=e[k], maxfev=20000)
+    except RuntimeError:
+        return None
+    return float(p[0]), float(np.sqrt(c[0, 0])), float(p[1]), abs(float(p[2])), float(p[3])
+
+
+def tess_eclipses(light, period: float) -> dict:
+    """Both eclipses in a TESS light curve and one period through all of them: the deeper eclipse from a box search
+    at ``period``, the other from a second search with it masked; each covered eclipse timed (``eclipse_time``);
+    then t = t₀,k + n P by weighted least squares (errors scaled up by √(χ²/dof) when it exceeds 1)."""
+    from gaia_asteroseismology.observations import tess
+    t, y, e = light
+    first = eb_tess._t0_at(t, y, e, period, tess.DURATIONS)
+    away = np.abs(known.f_period(t, first, period)) > 2 * ECLIPSE_WINDOW
+    second = eb_tess._t0_at(t[away], y[away], e[away], period, tess.DURATIONS)
+    fits = []
+    for kind, ref in enumerate((first, second)):
+        for n in range(int(np.floor((t.min() - ref) / period)), int(np.ceil((t.max() - ref) / period)) + 1):
+            if (f := eclipse_time(t, y, e, ref + n * period)) is not None:
+                fits.append((kind, n, *f))
+    kind, n, tm, sig, depth, width, shape = (np.array(c) for c in zip(*fits, strict=True))
+    design = np.vstack([kind == 0, kind == 1, n]).T.astype(float) / sig[:, None]
+    coef, *_ = np.linalg.lstsq(design, tm / sig, rcond=None)
+    chi2 = float(np.sum((tm / sig - design @ coef) ** 2))
+    cov = np.linalg.inv(design.T @ design) * max(1.0, chi2 / max(len(tm) - 3, 1))
+    deep = 0 if depth[kind == 0].mean() >= depth[kind == 1].mean() else 1
+    return {"period": float(coef[2]), "period_error": float(np.sqrt(cov[2, 2])), "t0": (float(coef[0]), float(coef[1])),
+            "depth": tuple(float(depth[kind == k].mean()) for k in (0, 1)),
+            "width": tuple(float(width[kind == k].mean()) for k in (0, 1)),
+            "shape": tuple(float(shape[kind == k].mean()) for k in (0, 1)),
+            "t0_error": tuple(float(np.sqrt(cov[k, k])) for k in (0, 1)), "deep": deep, "count": len(tm)}
+
+
+def eclipse_spacing(e, omega_deg):
+    """What an orbit (e, ω, the primary's) predicts for its two eclipses: the phase from the primary's eclipse
+    (θ = ν + ω = 90°, the primary behind) to the companion's (θ = 270°), from Kepler's equation
+    M = E − e sin E, tan(E/2) = √((1−e)/(1+e)) tan(ν/2); and the second's length over the first's,
+    (1 + e sin ω)/(1 − e sin ω) (each ∝ 1/the transverse speed, ∝ 1/(1 + e cos ν))."""
+    e, w = np.asarray(e, float), np.radians(omega_deg)
+
+    def mean_anomaly(theta):
+        nu = np.radians(theta) - w
+        big_e = 2 * np.arctan(np.sqrt((1 - e) / (1 + e)) * np.tan(nu / 2))
+        return (big_e - e * np.sin(big_e)) / (2 * np.pi)
+    return (mean_anomaly(270.0) - mean_anomaly(90.0)) % 1, (1 + e * np.sin(w)) / (1 - e * np.sin(w))
+
+
+def tess_numbers(row: dict, fold: dict, light) -> dict:
+    """#362 in TESS (``eboThreeSixtyTwoTess…``): its two eclipses and one period (``tess_eclipses``), against DR4's
+    period and what DR4's e and ω predict for the eclipses' spacing and lengths (``eclipse_spacing``, ``DRAWS``
+    draws of e and ω within their errors: 16th–84th percentiles); and Gaia's dips on TESS's ephemeris, the eclipse
+    ASAS-SN's epoch marks, each dip's depth against TESS's eclipse shape at its hour."""
+    t0, period, _ = ephemeris("ThreeSixtyTwo", row, light)
+    ecl = tess_eclipses(light, float(row["period"]))
+    deep = ecl["deep"]
+    gaia_kind = int(np.argmin([abs(x - t0) for x in ecl["t0"]]))
+    second = (ecl["t0"][1 - deep] - ecl["t0"][deep]) / ecl["period"] % 1
+    rng = np.random.default_rng(SEED)
+    es = np.clip(rng.normal(row["eccentricity"], row["eccentricity_error"], DRAWS), 0.0, 0.95)
+    ws = rng.normal(row["arg_periastron"], row["arg_periastron_error"], DRAWS)
+    phase, ratio = eclipse_spacing(es, ws)
+    from gaia_asteroseismology.conventions import TIME_REFERENCE_JD
+    tb = fold["t"] + TIME_REFERENCE_JD - 2_450_000.0
+    dt = known.f_period(tb, t0, period)
+    dips = np.flatnonzero(fold["dip"])
+    dips = dips[np.argsort(dt[dips])]
+    cycles = np.abs(np.round((tb[dips] - t0) / period))
+    k = gaia_kind
+    model = -1e3 * dip_shape(dt[dips], 0.0, ecl["depth"][k], ecl["width"][k], ecl["shape"][k])
+    drift = 1440 * np.hypot(ecl["period_error"] * cycles.max(), ecl["t0_error"][k])
+    q = lambda x: "--".join(f"{v:.2f}" for v in np.percentile(x, [16, 84]))  # noqa: E731
+    return {"eboThreeSixtyTwoTessPeriod": f"{ecl['period']:.6f}",
+            "eboThreeSixtyTwoTessPeriodError": f"{ecl['period_error']:.6f}",
+            "eboThreeSixtyTwoTessEclipses": ecl["count"],
+            "eboThreeSixtyTwoTessPeriodSigma": f"{abs(row['period'] - ecl['period']) / row['period_error']:.1f}",
+            "eboThreeSixtyTwoTessDeepDepth": f"{1e3 * ecl['depth'][deep]:.0f}",
+            "eboThreeSixtyTwoTessOtherDepth": f"{1e3 * ecl['depth'][1 - deep]:.0f}",
+            "eboThreeSixtyTwoTessPhase": f"{second:.3f}",
+            "eboThreeSixtyTwoTessRatio": f"{ecl['width'][1 - deep] / ecl['width'][deep]:.2f}",
+            "eboThreeSixtyTwoOrbitPhase": f"{np.median(phase):.2f}", "eboThreeSixtyTwoOrbitPhaseRange": q(phase),
+            "eboThreeSixtyTwoOrbitRatio": f"{np.median(ratio):.2f}", "eboThreeSixtyTwoOrbitRatioRange": q(ratio),
+            "eboThreeSixtyTwoGaiaEclipse": "shallower" if k != deep else "deeper",
+            "eboThreeSixtyTwoTessOffsets": ", ".join(f"${24 * x:+.1f}$" for x in dt[dips]),
+            "eboThreeSixtyTwoTessCycles": f"{cycles.min():.0f}--{cycles.max():.0f}",
+            "eboThreeSixtyTwoTessMinutes": f"{max(drift, 1.0):.0f}",
+            "eboThreeSixtyTwoGaiaDepths": ", ".join(f"{-1e3 * fold['y'][i]:.0f}" for i in dips),
+            "eboThreeSixtyTwoTessModelDepths": ", ".join(f"{x:.0f}" for x in model)}
+
+
+def ephemeris(name: str, row: dict, light) -> tuple[float, float, str]:
+    """The mid-eclipse time (BJD − 2 450 000) and period [d] each fold uses, and where they come from: #51 TESS's own
+    (its period, a box search's time); #362 TESS's own period and the time of the TESS eclipse ASAS-SN's epoch falls
+    on (``tess_eclipses``), or without TESS, ASAS-SN's time and DR4's period. Gaia's photometry fixes neither."""
+    from gaia_asteroseismology.conventions import TIME_REFERENCE_JD
+    from gaia_asteroseismology.observations import tess
+    if name == "FiftyOne":
+        period = tess_periods()[NAMED[name]][0]
+        t, y, e = light
+        return eb_tess._t0_at(t, y, e, period, tess.DURATIONS), period, "TESS"
+    t_asassn = asassn_ephemeris()[0] + TIME_REFERENCE_JD - 2_450_000.0
+    if light is None:
+        return t_asassn, float(row["period"]), "ASAS-SN + DR4"
+    ecl = tess_eclipses(light, float(row["period"]))
+    p = ecl["period"]
+    t0 = min(ecl["t0"], key=lambda x: abs(((t_asassn - x) / p + 0.5) % 1 - 0.5))
+    return t0, p, "TESS"
+
+
+def orbit_paths(row: dict, m1: float, m2: float, nu):
+    """Each star's position in the orbital plane [R☉] at true anomaly ``nu`` [rad]: x across the sky, z away from
+    us, the primary at r₁ (cos θ, sin θ) with θ = ν + ω and r₁ = a₁ (1 − e²)/(1 + e cos ν), the companion opposite
+    at a₂/a₁ the distance (a₁ = a M₂/(M₁+M₂), a₂ = a M₁/(M₁+M₂)). The primary is eclipsed at θ = 90°."""
+    e, w = row["eccentricity"], np.radians(row["arg_periastron"])
+    a = eb_tess.orbit_radius(row["period"], m1 + m2)
+    r = (1 - e ** 2) / (1 + e * np.cos(nu))
+    th = nu + w
+    unit = np.array([np.cos(th), np.sin(th)])
+    return a * m2 / (m1 + m2) * r * unit, -a * m1 / (m1 + m2) * r * unit
+
+
+def draw_orbit(ax, row: dict, m1: float, m2: float, theta_deg: float = 0.0) -> None:
+    """One system seen from above its orbit, us below: both orbits about the barycentre (+), the stars at
+    θ = ``theta_deg`` (0: side by side, the largest velocity), symbols' areas ∝ mass, each mass written by its star."""
+    import plot_style as ps
+    nu = np.linspace(0, 2 * np.pi, 400)
+    (x1, z1), (x2, z2) = orbit_paths(row, m1, m2, nu)
+    ax.plot(x1, z1, color=ps.COLOURS[2], lw=1)
+    ax.plot(x2, z2, color=ps.COLOURS[3], lw=1)
+    now = np.radians(theta_deg - row["arg_periastron"])
+    (p1, q1), (p2, q2) = orbit_paths(row, m1, m2, np.array([now]))
+    ax.scatter(p1, q1, s=MASS_AREA * m1, color=ps.COLOURS[2], zorder=3, edgecolor="k", lw=0.5)
+    ax.scatter(p2, q2, s=MASS_AREA * m2, color=ps.COLOURS[3], zorder=3, edgecolor="k", lw=0.5)
+    ax.plot(0, 0, "+", color="k", ms=6)
+    span = 1.18 * np.max(np.hypot(x2, z2))
+    for (px, pz), m in (((p1[0], q1[0]), m1), ((p2[0], q2[0]), m2)):
+        ax.annotate(rf"{m:.2f} $M_\odot$", (px, pz), xytext=(0, 11), textcoords="offset points", ha="center",
+                    fontsize=10)
+    ax.annotate("", xy=(-0.55 * span, -span), xytext=(-0.55 * span, -0.7 * span),
+                arrowprops={"arrowstyle": "->", "color": "0.4"})
+    ax.text(-0.5 * span, -0.9 * span, "to us", fontsize=9, color="0.4")
+    ax.text(-span, span, rf"$P$ = {row['period']:.3f} d" + "\n" + rf"$e$ = {row['eccentricity']:.2f}", fontsize=10,
+            va="top")
+    bar = 5.0 if span < 30 else 10.0
+    ax.plot([span - bar, span], [-span, -span], color="k", lw=1.5)
+    ax.text(span - bar / 2, -0.93 * span, rf"{bar:.0f} $R_\odot$", ha="center", fontsize=9)
+    ax.set_xlim(-span, span)
+    ax.set_ylim(-1.05 * span, span)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def draw_systems(rows: list[dict]) -> None:
+    """ebo02: each eclipsing binary with a DR4 orbit, one row each: its orbit (``draw_orbit``), Gaia's and TESS's
+    light curves on one time axis (TESS in 30-minute bins), and both folded on one ephemeris (``ephemeris``; TESS in
+    10-minute bins of phase), in hours from mid-eclipse."""
+    import matplotlib.pyplot as plt
+    import plot_style as ps
+
+    from gaia_asteroseismology.observations.common_dips import in_common_windows
+    by = {r["source_id"]: r for r in rows}
+    names = [n for n in SYSTEMS if NAMED[n] in by]
+    gaia = dict(zip(names, known.curves(np.array([NAMED[n] for n in names])), strict=True))
+    with ps.style():
+        fig, axes = plt.subplots(len(names), 3, figsize=(ps.WIDTH, 2.6 * len(names) + 0.3),
+                                 gridspec_kw={"width_ratios": (1.15, 1.4, 1.0)}, squeeze=False)
+        for (o, a, b), name in zip(axes, names, strict=True):
+            sid, row = NAMED[name], by[NAMED[name]]
+            draw_orbit(o, row, row["m1"], float(row["m2"][1]))
+            o.set_title(rf"\#{row['rank']}", loc="left", fontsize=12)
+            tg, yg = gaia[name]
+            xg, yy, win = ps.bjd(tg), ps.PPT * yg, in_common_windows(tg)
+            _, _, red = known._dips(yy, win)
+            light = tess_light(sid)
+            t0, period, source = ephemeris(name, row, light)
+            low = yy.min()
+            if light is not None:
+                xb, yb = eb_tess._binned(light[0], ps.PPT * light[1], 30 / 1440)
+                a.plot(xb, yb, ".", ms=1.5, color=ps.COLOURS[6], rasterized=True, label="TESS")
+                hx, hy = eb_tess._binned(24 * known.f_period(light[0], t0, period), ps.PPT * light[1], 1 / 6)
+                b.plot(hx, hy, "-", lw=1.4, color=ps.COLOURS[6], label="TESS")
+                low = min(low, np.nanmin(yb))
+            known._points(a, xg, yy, win, red)
+            known._points(b, 24 * known.f_period(xg, t0, period), yy, win, red)
+            ylim = (1.12 * low, 0.15 * abs(low) + 5)
+            a.set_ylim(ylim)
+            b.set_ylim(ylim)
+            b.set_xlim(-12, 12)
+            b.xaxis.set_major_locator(plt.FixedLocator([-12, -6, 0, 6, 12]))
+            a.set_title("Gaia" + (" and TESS" if light is not None else " (TESS to fetch)"), loc="left", fontsize=12)
+            b.set_title("TESS's ephemeris" if source == "TESS" else source, loc="left", fontsize=12)
+            a.set_ylabel(ps.FLUX_LABEL)
+        from matplotlib.lines import Line2D
+        axes[0, 1].legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=ps.COLOURS[0], label="Gaia"),
+                                   Line2D([], [], ls="", marker="o", ms=5, color=ps.COLOURS[3], label="Gaia dips"),
+                                   Line2D([], [], ls="", marker=".", ms=6, color=ps.COLOURS[6], label="TESS")],
+                          loc="center", bbox_to_anchor=(0.5, 0.45), frameon=False, fontsize=9,
+                          handletextpad=0.2)
+        axes[-1, 1].set_xlabel(ps.TIME_LABEL)
+        axes[-1, 2].set_xlabel("Hours from eclipse")
+        ps.save(fig, "ebo02_systems.pdf")
+
+
 def main() -> dict:
     out = read()
     rows = orbits(out)
@@ -388,6 +648,10 @@ def main() -> dict:
     fold = fold_362(r362, float(r362["m2"][1]))
     draw_fold_362(fold)
     nums.update(fold_numbers(fold))
+    light = tess_light(ASASSN_EA)
+    if light is not None:
+        nums.update(tess_numbers(r362, fold, light))
+    draw_systems(rows)
     for r in rows:
         print(f"#{r['rank']} {r['solution_type']}: P {r['period']:.4f} d, K1 {r['semi_amplitude_primary']:.1f} km/s, "
               f"f(M) {r['f']:.4f}, M1 {r['m1']:.2f}, M2 {np.round(r['m2'], 3)}")
@@ -399,5 +663,7 @@ def main() -> dict:
 if __name__ == "__main__":
     if "--read" in sys.argv[1:]:
         read()
+    elif "--fetch" in sys.argv[1:]:
+        fetch()
     else:
         main()
