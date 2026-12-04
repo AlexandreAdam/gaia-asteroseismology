@@ -8,6 +8,11 @@ source_ids (an ``IN`` list; most DR4 source_ids are DR3's, a source DR4 split or
     dr3_eb       vari_eclipsing_binary: the period P = 1/f, the two eclipses' depths, the model type, the ranking
     dr3_class    vari_classifier_result: the best class and its score
     dr3_nss      nss_two_body_orbit: the solution type (EclipsingBinary, SB1, Orbital, ...) and its period
+    dr3_rv       gaia_source: the parallax ϖ [mas], G_RVS, the mean radial velocity and its scatter over the RVS
+                 transits (rv_amplitude_robust, the range after outliers [km/s]; rv_chisq_pvalue, the chance of a
+                 constant velocity: below 0.01 reads as variable), the number of transits
+    dr3_ap       astrophysical_parameters: GSP-Phot's T_eff, log g, [M/H] and extinction A_G; FLAME's radius,
+                 luminosity, mass and evolutionary stage
 
 A chunk that keeps failing raises: a missing chunk would read as "not known".
 
@@ -20,6 +25,11 @@ each from its own service, Harvard's mirror first and Strasbourg's second (``SER
 Strasbourg did not answer from Flatiron, over HTTP or HTTPS): VSX (VizieR's ``B/vsx/vsx``) by VizieR's multi-position
 cone search, each row pointing back to its position (``_q``); SIMBAD by a TAP query that uploads the positions and
 joins them to SIMBAD's ``basic`` table within the radius (``SIMBAD_ADQL``). A catalogue no server answers for raises.
+
+**Variability surveys, by position** (``SURVEYS``, VizieR's multi-position cone search at ``SERVERS["vsx"]``,
+``vizier_cone``): ATLAS's variable stars (Heinze et al. 2018), ASAS-SN's (Jayasinghe et al.), ZTF's periodic variables
+(Chen et al. 2020), Catalina's periodic variables (Drake et al. 2014) and WISE's (Chen et al. 2018), every column kept;
+``survey_summary`` reads each match's class and period from whichever columns the catalogue names them in.
 
 **Known as a binary** (``known_status``): any of a DR3 eclipsing-binary row, a DR3 best class ``ECL``, a DR3 orbit, a
 VSX type in ``VSX_BINARY`` (eclipsing E, EA, EB, EW; ellipsoidal ELL; reflection R; RS CVn; read in parts split at
@@ -43,6 +53,9 @@ Reference: the lab notebook (notes/lab_notebook), Chapter A71, "The quiet stars 
 """
 from __future__ import annotations
 
+import traceback
+from pathlib import Path
+
 import numpy as np
 
 from . import gaia_archive
@@ -58,10 +71,18 @@ DR3_QUERIES = {
     "dr3_class": "SELECT source_id, classifier_name, best_class_name, best_class_score FROM gaiadr3.vari_classifier_result",
     "dr3_nss": "SELECT source_id, nss_solution_type, period, period_error, eccentricity, significance "
                "FROM gaiadr3.nss_two_body_orbit",
+    "dr3_rv": "SELECT source_id, parallax, parallax_error, grvs_mag, radial_velocity, radial_velocity_error, "
+              "rv_nb_transits, rv_amplitude_robust, rv_chisq_pvalue, rv_renormalised_gof FROM gaiadr3.gaia_source",
+    "dr3_ap": "SELECT source_id, teff_gspphot, logg_gspphot, mh_gspphot, ag_gspphot, radius_flame, lum_flame, "
+              "mass_flame, evolstage_flame FROM gaiadr3.astrophysical_parameters",
 }
 CATALOGUES = ("vsx", "simbad")
 SERVERS = {"vsx": ("vizier.cfa.harvard.edu", "vizier.cds.unistra.fr"),
            "simbad": ("https://simbad.harvard.edu/simbad/sim-tap", "https://simbad.cds.unistra.fr/simbad/sim-tap")}
+SURVEYS = {"atlas": "J/AJ/156/241", "asassn": "II/366", "ztf": "J/ApJS/249/18", "catalina": "J/ApJS/213/9",
+           "wise": "J/ApJS/237/28"}
+PERIOD_COLUMNS = ("Per", "Period", "P", "Pfin", "fp-period", "Prd")      # a catalogue's period column, the first found
+CLASS_COLUMNS = ("Type", "Class", "VarType", "Var", "Cl", "class")     # its class column
 SIMBAD_ADQL = ("SELECT u.source_id, b.main_id, b.otype AS main_type, "
                "DISTANCE(POINT('ICRS', b.ra, b.dec), POINT('ICRS', u.ra, u.dec)) * 3600.0 AS angDist "
                "FROM TAP_UPLOAD.cand AS u JOIN basic AS b "
@@ -86,19 +107,23 @@ def dr3_rows(source_id, query: str, chunk: int = CHUNK, tries: int = 5, run=gaia
 
 
 def xmatch(source_id, ra, dec, catalogue: str, radius: float = RADIUS, servers=None, query=None) -> dict:
-    """``catalogue``'s matches (``vsx`` or ``simbad``) to (source_id, ra, dec) within ``radius`` arcsec, the nearest per
+    """``catalogue``'s matches (``vsx``, ``simbad`` or one of ``SURVEYS``) to (source_id, ra, dec) within ``radius`` arcsec, the nearest per
     source kept, as plain arrays with ``source_id`` and ``angDist`` [arcsec]. Each of ``servers`` (default
     ``SERVERS[catalogue]``) is tried in turn; none answering raises."""
     from astropy.table import Table
     cat1 = Table({"source_id": np.asarray(source_id, np.int64), "ra": np.asarray(ra, float),
                   "dec": np.asarray(dec, float)})
+    if query is None and catalogue in SURVEYS:
+        def query(c, server, r):
+            return vizier_cone(c, server, r, SURVEYS[catalogue])
     query = query or {"vsx": vsx_query, "simbad": simbad_query}[catalogue]
     errors = []
-    for server in servers or SERVERS[catalogue]:
+    for server in servers or SERVERS["vsx" if catalogue in SURVEYS else catalogue]:
         try:
             return nearest(query(cat1, server, radius))
         except Exception as error:                     # noqa: BLE001 (timeouts, refusals: try the next server)
-            print(f"  {catalogue} at {server}: {error!r:.120}", flush=True)
+            where = traceback.extract_tb(error.__traceback__)[-1]
+            print(f"  {catalogue} at {server}: {error!r:.120} ({Path(where.filename).name}:{where.lineno})", flush=True)
             errors.append(f"{server}: {error!r:.200}")
     raise RuntimeError(f"no server answered for {catalogue}: " + "; ".join(errors))
 
@@ -115,11 +140,54 @@ def vsx_query(cat1, server: str, radius: float) -> dict:
     if len(found) == 0 or len(found[0]) == 0:
         return {"source_id": np.zeros(0, np.int64), "Name": np.zeros(0, str), "Type": np.zeros(0, str),
                 "Period": np.zeros(0), "angDist": np.zeros(0)}
-    rows = gaia_archive.as_arrays(found[0])
+    rows = gaia_archive.as_arrays(_scalar_columns(found[0]))
     at = np.asarray(rows.pop("_q"), int) - 1                    # VizieR counts the positions from 1
     star = SkyCoord(rows["RAJ2000"], rows["DEJ2000"], unit="deg")
     return {"source_id": np.asarray(cat1["source_id"], np.int64)[at], **rows,
             "angDist": star.separation(centres[at]).arcsec}
+
+
+def vizier_cone(cat1, server: str, radius: float, catalogue: str) -> dict:
+    """Every row of VizieR ``catalogue`` within ``radius`` arcsec of each position in ``cat1`` (source_id, ra, dec), at a
+    VizieR ``server``, every column with one value per row (ATLAS's has columns holding an array per row; they are
+    dropped), each row with its source (``source_id``) and distance (``angDist``, arcsec); the first table the catalogue
+    returns."""
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astroquery.vizier import Vizier
+    centres = SkyCoord(np.asarray(cat1["ra"]), np.asarray(cat1["dec"]), unit="deg")
+    found = Vizier(columns=["**"], row_limit=-1, timeout=TIMEOUT, vizier_server=server).query_region(
+        centres, radius=radius * u.arcsec, catalog=catalogue)
+    if len(found) == 0 or len(found[0]) == 0:
+        return {"source_id": np.zeros(0, np.int64), "angDist": np.zeros(0)}
+    rows = gaia_archive.as_arrays(_scalar_columns(found[0]))
+    at = np.asarray(rows.pop("_q"), int) - 1
+    ra_col = next(k for k in rows if k.upper() in ("RAJ2000", "_RAJ2000", "RA_ICRS", "RADEG", "RAJ2000DEG"))
+    de_col = next(k for k in rows if k.upper() in ("DEJ2000", "_DEJ2000", "DE_ICRS", "DEDEG", "DEJ2000DEG"))
+    star = SkyCoord(rows[ra_col], rows[de_col], unit="deg")
+    return {"source_id": np.asarray(cat1["source_id"], np.int64)[at], **rows,
+            "angDist": star.separation(centres[at]).arcsec}
+
+
+def _scalar_columns(table):
+    """``table`` without its columns that hold more than one value per row (variable-length arrays, as object
+    columns of arrays, or fixed-shape ones)."""
+    def scalar(col):
+        if col.ndim > 1:
+            return False
+        return col.dtype.kind != "O" or not any(np.ndim(v) > 0 for v in np.ma.filled(col, None))
+    return table[[c for c in table.colnames if scalar(table[c])]]
+
+
+def survey_summary(table: dict) -> dict:
+    """A survey match's class and period [d] per row, from the first of ``CLASS_COLUMNS`` and ``PERIOD_COLUMNS`` the
+    catalogue has (empty and NaN where it has none)."""
+    n = table["source_id"].size
+    lower = {k.lower(): k for k in table}
+    cls = next((table[lower[c.lower()]] for c in CLASS_COLUMNS if c.lower() in lower), np.full(n, ""))
+    per = next((table[lower[c.lower()]] for c in PERIOD_COLUMNS if c.lower() in lower), np.full(n, np.nan))
+    return {"source_id": table["source_id"], "class": np.asarray(cls, str), "period": np.asarray(per, float),
+            "angDist": np.asarray(table["angDist"], float)}
 
 
 def simbad_query(cat1, server: str, radius: float) -> dict:

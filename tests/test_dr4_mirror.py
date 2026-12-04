@@ -731,6 +731,11 @@ def test_mirror_match_finds_a_catalogues_stars_in_other_tables(tmp_path):
     with np.load(proj / "run" / "merge" / "alerts.npz") as f:
         assert sorted(f["source_id"].tolist()) == np.intersect1d(sid[:5], wanted).tolist()
         assert f["alert_name"].dtype.kind == "U"
+    inline = {"source_ids": ",".join(str(x) for x in wanted), "tables": opts["tables"]}    # the ids in the bundle
+    execute("mirror-match", run="m", stage="inline", index=0, count=1, output_root=proj / "run", options=inline)
+    with np.load(proj / "run" / "inline" / "match_0000.npz") as f:
+        name = next(iter(tables))
+        assert sorted(f[f"{name}__source_id"].tolist()) == np.intersect1d(tables[name], wanted).tolist()
 
 
 def test_labels_cut_keeps_our_stars_and_the_label_columns(tmp_path):

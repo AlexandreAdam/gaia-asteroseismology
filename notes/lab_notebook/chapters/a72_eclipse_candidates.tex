@@ -111,8 +111,51 @@ box-shaped eclipse (BLS, astropy; trial periods from 0.5\,d to the five years). 
 \kvHsAliases{} periods that fit as well, VSX's among them: one eclipse caught cannot fix a period. \#15's
 allowed periods lie between \kvEbFifteenLow{} and \kvEbFifteenHigh\,d (best \kvEbFifteenP\,d), yet only
 \kvEbFifteenInBox{} of its \kvEbFifteenDips{} dips fall in the eclipse at any of them; \#51 (\kvEbFiftyOneAliases{}
-periods) and \#4 (\kvEbFourAliases) fold cleanly but are undetermined. None of the four is a spectroscopic binary in
-DR3 or DR4. The DR4 book's Figure kv05 shows them folded.
+periods) and \#4 (\kvEbFourAliases) fold cleanly but are undetermined. None of the four has a spectroscopic orbit in
+DR3 or a spectroscopic flag in DR4 (\#15's radial velocity varies, below). The DR4 book's Figure kv05 shows them
+folded.
+
+\paragraph{TESS (study 116).} For the \tessShortlist{} shortlisted stars, \tessWithLc{} with TESS light curves
+(\tessSectorsMedian{} sectors in the median): each sector searched for a box-shaped eclipse, the sectors summed, Gaia's
+dips then counted inside TESS's eclipse against chance. \#51 is an eclipsing binary, in no catalogue:
+$P=\tessFiftyOneP$\,d, \tessFiftyOneDepth\,ppt deep, S/N \tessFiftyOneSnr, \tessFiftyOneInEclipse{} of Gaia's dips in the
+eclipse (chance \tessFiftyOneChance). HS Cet's two eclipses are equal (\tessHsDepthOne{} and \tessHsDepthTwo\,ppt at
+twice TESS's \tessHsP\,d), so VSX's period and its half fit alike. \#15 shows nothing deeper than
+\tessFifteenDeepest\,ppt in \tessFifteenSectors{} sectors where Gaia's dips of up to \kvFifteenDepthHigh\,ppt would
+repeat several times: not an eclipsing binary of its own, its dips most likely the resolved pair's. Of \tessDetected{}
+periodic TESS signals, \tessSuspect{} lie at the search's edges or near TESS's 13.7-day orbit, and of the rest only
+\#51's agrees with Gaia beyond doubt. The DR4 book's Figure tess02 shows TESS over Gaia.
+
+\paragraph{The variability surveys.} ATLAS, ASAS-SN, ZTF, Catalina and WISE's variable-star catalogues (VizieR,
+within 3$''$) match \kvSurveyStars{} candidates. ATLAS has \kvSurveyAtlas, all \kvSurveyAtlasDubious{} classed
+``dubious'' by its own classifier, with no fitted period: stars near its bright limit whose periodograms peak at
+fractions of a day, the ground's sampling. ASAS-SN has \kvSurveyAsassn: HS Cet as a variable without a period, \#121's
+neighbour, and \#\kvSurveyAsassnEaRank, a detached eclipsing binary of $P=\kvSurveyAsassnEaPeriod$\,d not on the
+shortlist (its dips have no low partner). ZTF has \kvSurveyZtf, Catalina \kvSurveyCatalina, WISE \kvSurveyWise: these
+stars are at or above their bright limits. K2 observed none of the \kvKTwoAsked{} shortlisted stars. \#51 is in none.
+DR3's eclipsing-binary table holds none of the candidates because DR3's variability analysis passed over them: it
+searched only the stars it first found variable, and DR3 flags \kvDrThreeVariable{} of them so.
+
+\paragraph{What the stars are (DR3's parallax, GSP-Phot and FLAME).} With
+$M_G = G + 5\log_{10}(\varpi/\mathrm{mas}) - 10 - A_G$, a giant below about \kvGiantMg, a dwarf above about
+\kvDwarfMg:
+\begin{itemize}
+\item \emph{\#51 is an F-type main-sequence star}, \kvDrThreeFiftyOneDistance\,pc away, $M_G=\kvDrThreeFiftyOneMG$,
+$T_\mathrm{eff}=\kvDrThreeFiftyOneTeff$\,K, $\log g=\kvDrThreeFiftyOneLogg$, $R=\kvDrThreeFiftyOneRadius\,R_\odot$,
+reddened by dust ($A_G=\kvDrThreeFiftyOneAG$). TESS's \tessFiftyOneDepth-ppt eclipse is a companion of about
+\tessFiftyOneCompanionRadius\,$R_\odot$ in front of it (depth $\approx(R_2/R_1)^2$), an M dwarf, which would swing its
+radial velocity by about $\pm\tessFiftyOneSemiAmplitude$\,km/s; the eclipse's \tessFiftyOneHours{} hours need the radii
+to sum to at least \tessFiftyOneRadiusSum\,$R_\odot$ (study 116's docstring). DR3 gives no velocity scatter at
+$G_\mathrm{RVS}=\kvDrThreeFiftyOneGrvs$; DR4's epoch velocities will.
+\item \emph{HS Cet} is a slightly evolved F star ($T_\mathrm{eff}=\kvDrThreeHsTeff$\,K, $R=\kvDrThreeHsRadius\,R_\odot$),
+\#4 a Sun-like star near the end of its main sequence ($R=\kvDrThreeFourRadius\,R_\odot$).
+\item \emph{\#15's radial velocity varies}: \kvDrThreeFifteenRvRange\,km/s over \kvDrThreeFifteenRvTransits{} transits,
+DR3's chance of a constant velocity \kvDrThreeFifteenRvChance. A spectroscopic binary, or its resolved pair blending in
+the spectrograph's window (RUWE \kvFifteenRuwe).
+\end{itemize}
+The candidates are mostly dwarfs: of \kvMgStars{} with a parallax, \kvMgGiants{} have $M_G<\kvGiantMg$, \kvMgDwarfs{}
+$M_G\ge\kvDwarfMg$ (median \kvMgMedian); the shortlist holds \kvMgShortlistGiants{} giants. The DR4 book's Table
+kv-physics has the four binaries.
 
 \section{Discussion}\label{sec:a72_discussion}
 The list is mostly the data's. The partner transit removes most of it, and the shared dips show that what remains
@@ -120,7 +163,10 @@ still holds the instrument: events too small or too local to show among all the 
 neighbours on the sky. Of real eclipses there is one known (HS Cet) and a handful of likely ones (\#15, \#51, \#4),
 none known to any catalogue. Gaia's sampling, a pass every few weeks, catches an eclipse of hours once or twice in
 five years, so ``one event'' is what most real eclipsing binaries look like here: a single event with a low partner
-is a candidate, not a reject. DR4's flags are no help, so the instrument's events must be found from the stars
+is a candidate, not a reject. None of the eclipsing binaries holds a giant, and the candidates are mostly dwarfs: the
+pre-cut lets reddened dwarfs through (it allows each line of sight its most dust), and a companion's eclipse is deeper on a
+small star. The eclipsing giant that would test the scaling relations is still to be found, among the candidates with
+$M_G<\kvGiantMg$. DR4's flags are no help, so the instrument's events must be found from the stars
 themselves, as the common windows were. A positional match within 3$''$ can be a neighbour's; \#121 shows it, and a
 neighbour bright enough to enter Gaia's window can also be what dips.
 
@@ -136,6 +182,16 @@ with the first windows (dr4\_assumptions C7). \emph{Why:} shared times lay withi
 \begin{decision}{Study 110's candidates kept on the first windows for now (2026-12-03, accepted)}
 Rerunning it drops their events in the widened parts but renumbers the candidates, whose ranks the DR4 book quotes;
 Alexandre's call (Section~\ref{sec:q_eclipse_candidates}).
+\end{decision}
+
+\begin{decision}{\#51 an eclipsing binary, \#15 not one (2026-12-03, accepted)}
+\#51: TESS's period, \tessFiftyOneP\,d, folds all of Gaia's dips. \#15: TESS sees no eclipse where Gaia's would repeat;
+its dips are to be explained by the resolved pair (the scan-angle check). \emph{Why:} study 116.
+\end{decision}
+
+\begin{decision}{\#51 an F star with a low-mass companion, not a giant (2026-12-03, accepted)}
+DR3's parallax, GSP-Phot and FLAME put it on the main sequence; its DR4 epoch radial velocities are to be fetched on the
+mirror to measure the companion's mass. \emph{Why:} the eclipsing binaries this project needs hold a giant.
 \end{decision}
 
 \begin{decision}{VSX and SIMBAD through their own services, Harvard's mirrors first (2026-12-03, accepted)}

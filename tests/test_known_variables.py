@@ -129,3 +129,32 @@ def test_a_catalogue_missing_or_empty_says_nothing():
     s = kv.known_status(IDS, {"vsx": empty})
     assert not s["known_binary"].any() and np.all(np.isnan(s["period"]))
 
+
+
+def test_a_survey_is_asked_at_vizier_by_its_catalogue_and_rows_point_back(monkeypatch):
+    import astroquery.vizier
+    asked = {}
+
+    class FakeVizier:
+        def __init__(self, **kw):
+            asked.update(kw)
+
+        def query_region(self, centres, radius, catalog):
+            asked["catalog"] = catalog
+            curve = np.empty(1, object)
+            curve[0] = np.array([1.0, 2.0])                                 # ATLAS: an array per row, dropped
+            return [Table({"_q": [3], "ATOID": ["J069"], "fp-period": [9.2196], "Class": ["DBF"],
+                           "RAJ2000": [20.0], "DEJ2000": [1 / 3600], "curve": curve})]
+    monkeypatch.setattr(astroquery.vizier, "Vizier", FakeVizier)
+    out = kv.xmatch(IDS, [0.0, 10.0, 20.0, 30.0, 40.0], np.zeros(5), "atlas")
+    assert asked["catalog"] == kv.SURVEYS["atlas"] and asked["vizier_server"] == kv.SERVERS["vsx"][0]
+    assert out["source_id"].tolist() == [IDS[2]] and np.allclose(out["angDist"], 1.0, atol=1e-6)
+    assert "curve" not in out
+    s = kv.survey_summary(out)
+    assert s["class"].tolist() == ["DBF"] and s["period"].tolist() == [9.2196]
+
+
+def test_a_survey_without_class_or_period_columns_says_so():
+    s = kv.survey_summary({"source_id": np.array([1, 2], np.int64), "angDist": np.array([0.1, 0.2]),
+                           "Name": np.array(["a", "b"])})
+    assert s["class"].tolist() == ["", ""] and np.all(np.isnan(s["period"]))

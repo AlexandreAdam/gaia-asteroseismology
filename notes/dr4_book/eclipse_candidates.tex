@@ -21,10 +21,11 @@ fixed depth, each confirmed by its partner transit, and unknown to every catalog
 \kvFifteenEvents{} events \kvFifteenDepthLow--\kvFifteenDepthHigh\,ppt deep, spread over the five years. DR3's RUWE is
 \kvFifteenRuwe{} (a single star reads about 1), while DR4's was below 1.4 to enter the quiet sample: a companion DR3's
 astrometry saw. DR4's flags call it \kvDrFourFifteen: DR4 sees the pair. A partly resolved companion can also fake
-dips, the flux in Gaia's window following the scan direction, so the first check is the dips against the scan angle.
+dips, the flux in Gaia's window following the scan direction, so the first check is the dips against the scan angle. TESS sees no eclipse at all
+(below): \#15 is most likely not an eclipsing binary.
 \item \emph{\#51} (three events of 25--60\,ppt) and \emph{\#4} (two passes of 35--57\,ppt): the same look, fewer
 events. Neither is yet in study 111's match of DR4's flags: its list of stars was made before they entered study 108's
-catalogue.
+catalogue. TESS confirms \#51, at $P=\tessFiftyOneP$\,d (below).
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -41,7 +42,7 @@ a $\delta$~Sct/$\gamma$~Dor pulsator). Of its \kvHsEpochs{} epochs, one pass fel
 and flat a few hours after, an eclipse a few hours long. The selection found a known eclipsing binary from a single
 pass, the partner transit doing its job, and it shows what most real eclipsing binaries look like at Gaia's sampling:
 one event in five years. DR4's flags call it \kvDrFourHs: one eclipse in \kvHsEpochs{} epochs barely moves a star's
-statistics, so binaries like it are found only by looking for dips.
+statistics, so binaries like it are found only by looking for dips. TESS sees its eclipses every \tessHsP\,d (below).
 
 \begin{figure}[htbp]
 \centering
@@ -86,16 +87,22 @@ light entering or leaving the window with the scan direction.
 \item \emph{\#4}: \kvEbFourP\,d, \kvEbFourInBox{} of \kvEbFourDips{} dips in eclipse, \kvEbFourAliases{} periods fit,
 \kvEbFourLow--\kvEbFourHigh\,d.
 \end{itemize}
-A period for any of them needs more eclipses than Gaia caught: photometry from a survey with dense sampling (TESS,
-ZTF, ASAS-SN) would settle it.
+A period for any of them needs more eclipses than Gaia caught; TESS's dense sampling settles two (next paragraph).
 
-\begin{figure}[p]
+\begin{figure}[htbp]
 \centering
-\drbFigure{0.95}{kv05_eb_folds}
-\caption{kv05, the eclipsing binaries folded on their periods, phase 0 at mid-eclipse: left, the whole phase; right,
-the hours around the eclipse. Above each, what it is, DR4's flags and whether it is a spectroscopic binary; above the
-right panel, the period (VSX's, or the search's best with how many periods fit as well and their range) and how many of
-the dip epochs (red) fall in the eclipse. Grey: the common windows, left out of the search.}\label{fig:drb_kv05}
+\drbFigure{0.95}{kv05_eb_folds_1}
+\caption{kv05 (1 of 2), the eclipsing binaries folded on their periods, phase 0 at mid-eclipse: left, the whole phase;
+right, the hours around the eclipse. Above each, what it is, DR4's flags and whether it is a spectroscopic binary;
+above the right panel, the period (VSX's, or the search's best with how many periods fit as well and their range) and
+how many of the dip epochs (red) fall in the eclipse. Grey: the common windows, left out of the search. From Gaia
+alone; TESS's verdicts are in Figure tess02.}
+\label{fig:drb_kv05}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.95}{kv05_eb_folds_2}
+\caption{kv05 (2 of 2), as above.}
 \end{figure}
 
 \begin{table}[htbp]
@@ -105,6 +112,87 @@ the dip epochs (red) fall in the eclipse. Grey: the common windows, left out of 
 \caption{The eclipsing binaries: what they are, DR4's flags (study 111), whether DR3 or DR4 call them spectroscopic
 binaries, DR3's RUWE (about 1 for a single star), the events, the share of dip epochs whose partner transit is low too
 (``low''), the period and the dip epochs in the eclipse.}\label{tab:drb_kv_eb}
+\end{table}
+
+\paragraph{What TESS says (study 116, Figure tess02).} TESS watches a field for about 27 days at a time, every 2 to 30
+minutes, so an eclipsing binary of a few days shows several eclipses a sector. All \tessShortlist{} shortlisted stars are
+in the TESS Input Catalog within 2$''$ of DR3's position, and \tessWithLc{} have light curves (\tessSectorsMedian{}
+sectors in the median; SPOC's, TESS-SPOC's or QLP's). Each sector, binned to 10 minutes, is searched for a box-shaped
+eclipse, the sectors summed, and the period refined over all of them; then Gaia's light curve is folded on TESS's period
+and its dip epochs counted inside the eclipse, against the chance of that many falling there. TESS's pixels are 21$''$
+wide, so the TIC's contamination (neighbours' flux over the star's) matters: above 1 for a third of the shortlist.
+\begin{itemize}
+\item \emph{\#51 is an eclipsing binary}, in no catalogue: $P=\tessFiftyOneP$\,d, an eclipse \tessFiftyOneDepth\,ppt
+deep and \tessFiftyOneHours{} hours long, S/N \tessFiftyOneSnr, in a clean field (contamination
+\tessFiftyOneContamination). On that period \tessFiftyOneInEclipse{} of Gaia's dip epochs fall in the eclipse, at the same
+depth; by chance, a probability of \tessFiftyOneChance. One of Gaia's \kvEbFiftyOneAliases{} allowed periods was the
+right one, and Gaia's sampling could not tell which.
+\item \emph{HS Cet}: TESS finds \tessHsP\,d, half VSX's, as the TESS eclipsing-binary catalogue does; folded on twice
+that, its two eclipses are \tessHsDepthOne{} and \tessHsDepthTwo\,ppt deep. Equal eclipses, two alike stars: TESS cannot
+tell \tessHsP\,d from VSX's \kvHsPeriod\,d, and the orbit is most likely VSX's with two identical eclipses a cycle.
+\item \emph{\#15 is not an eclipsing binary of its own}: in \tessFifteenSectors{} sectors TESS sees nothing deeper than
+\tessFifteenDeepest\,ppt, scattering by at most \tessFifteenScatter\,ppt over 30 minutes, the TIC's entry
+\tessFifteenArcsec$''$ from DR3's position. Gaia's dips of \kvFifteenDepthLow--\kvFifteenDepthHigh\,ppt, at any period
+Gaia allows (\kvEbFifteenLow--\kvEbFifteenHigh\,d), would put several eclipses in each sector; hiding them would take
+neighbours more than twenty times its flux in TESS's pixels. With DR4 seeing a resolved pair in a crowded field, its
+Gaia dips are most likely the pair's, a companion's light entering and leaving Gaia's window with the scan direction.
+\item \emph{\#4}: one sector, scattering by tens of ppt: no verdict.
+\end{itemize}
+Of the shortlist, TESS's search returns \tessDetected{} periodic signals. \tessSuspect{} lie at the search's edges (0.5 or
+15\,d) or within 8\,\% of TESS's 13.7-day orbit, whose scattered light makes spurious periods. Of the other
+\tessCredible, Gaia's dips agree beyond chance for \tessGaiaAgrees{} (\tessGaiaAgreesList); \#62's period is near TESS's
+orbit and its depths are not Gaia's, so \#51 stands alone. The rest are TESS's systematics, neighbours' light, or periods
+under a day that Gaia's dips cannot test.
+
+\begin{figure}[p]
+\centering
+\drbFigure{0.82}{tess02_overlay}
+\caption{tess02, TESS over Gaia for the eclipsing binaries of kv05: left, Gaia's epochs (blue; red the dips) and TESS's
+light curve binned to 30 minutes (grey) on one time axis; right, both folded on one period, TESS's where it detects an
+eclipse, else VSX's or Gaia's best, each with its own mid-eclipse time (TESS binned in phase, the line). Above each, the
+TESS sectors, the eclipse's S/N and the TIC's contamination.}\label{fig:drb_tess02}
+\end{figure}
+
+\paragraph{What the stars are: none is a giant (DR3, Table~\ref{tab:drb_kv_physics}).} An eclipsing binary holding an
+oscillating red giant would give the giant's mass and radius without a stellar model, the test of the seismic scaling
+relations this project rests on. DR3's parallax, GSP-Phot's temperature, gravity and extinction and FLAME's radius say
+none of the four is one. The absolute magnitude $M_G = G + 5\log_{10}(\varpi/\mathrm{mas}) - 10 - A_G$ is below about
+\kvGiantMg{} for a giant and above about \kvDwarfMg{} for a dwarf.
+\begin{itemize}
+\item \emph{\#51 is an F-type main-sequence star}, \kvDrThreeFiftyOneDistance\,pc away: $M_G=\kvDrThreeFiftyOneMG$,
+$T_\mathrm{eff}=\kvDrThreeFiftyOneTeff$\,K, $\log g=\kvDrThreeFiftyOneLogg$, $R=\kvDrThreeFiftyOneRadius\,R_\odot$,
+$M=\kvDrThreeFiftyOneMass\,M_\odot$. Its colour, $BP-RP=\kvDrThreeFiftyOneBpRp$, is the dust's ($A_G=\kvDrThreeFiftyOneAG$\,mag, toward
+Taurus), not a giant's. TESS's eclipse, \tessFiftyOneDepth\,ppt deep, is what a companion of
+$R_2\approx R_1\sqrt{\mathrm{depth}}=\tessFiftyOneCompanionRadius\,R_\odot$ wholly in front of it would block: an M dwarf.
+The eclipse's length agrees roughly: in a \tessFiftyOneOrbit\,$R_\odot$ orbit (Kepler's third law, $2\,M_\odot$ in all), a
+central eclipse of \tessFiftyOneHours{} hours needs the two radii to sum to at least \tessFiftyOneRadiusSum\,$R_\odot$.
+Such a companion swings the F star's radial velocity by about $\pm\tessFiftyOneSemiAmplitude$\,km/s every
+\tessFiftyOneP{} days. DR3 has its mean velocity ($\kvDrThreeFiftyOneRv$\,km/s from \kvDrThreeFiftyOneRvTransits{} RVS
+transits) but no measure of its scatter, given only for $G_\mathrm{RVS}\le12$ (it is \kvDrThreeFiftyOneGrvs); DR4's epoch velocities, a few
+km/s each, settle it and give the companion's mass.
+\item \emph{HS Cet} is a slightly evolved F star ($T_\mathrm{eff}=\kvDrThreeHsTeff$\,K, $\log g=\kvDrThreeHsLogg$,
+$R=\kvDrThreeHsRadius\,R_\odot$), \emph{\#4} a Sun-like star near the end of its main sequence
+($T_\mathrm{eff}=\kvDrThreeFourTeff$\,K, $R=\kvDrThreeFourRadius\,R_\odot$).
+\item \emph{\#15's radial velocity varies} by \kvDrThreeFifteenRvRange\,km/s over \kvDrThreeFifteenRvTransits{} RVS
+transits, a constant velocity ruled out (DR3's chance \kvDrThreeFifteenRvChance): a spectroscopic binary, or the pair DR4
+resolves blending in the spectrograph's window as it blends in the photometer's (DR3's RUWE 13, parallax
+\kvDrThreeFifteenParallax${}\pm{}$\kvDrThreeFifteenParallaxError\,mas). TESS's flat light curve stands: no eclipses.
+\end{itemize}
+The candidates as a whole are mostly dwarfs: of the \kvMgStars{} with a parallax, \kvMgGiants{} have $M_G<\kvGiantMg$,
+\kvMgBetween{} lie between and \kvMgDwarfs{} have $M_G\ge\kvDwarfMg$ (median \kvMgMedian); GSP-Phot puts
+\kvLoggDwarf{} of \kvLoggStars{} above $\log g=3.8$. The shortlist holds \kvMgShortlistGiants{} giants (median
+$M_G=\kvMgShortlistMedian$). The pre-cut keeps every star that could be luminous behind the most dust along its line of
+sight, so reddened dwarfs pass it, and a companion's eclipse is deeper on a small star. For the giants, the dip search
+has found no eclipsing binary yet; in DR4 it is to be run on the stars with $M_G<\kvGiantMg$ too.
+
+\begin{table}[htbp]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{\input{kv_eb_physics.tex}}
+\caption{What DR3 says of the eclipsing binaries' stars: the parallax, the absolute magnitude ($^*$: no extinction
+estimate, $A_G$ taken as 0), GSP-Phot's $T_\mathrm{eff}$ and $\log g$, FLAME's radius, and the RVS radial velocity's
+transits, range and chance of being constant (DR3 gives the last two only for $G_\mathrm{RVS}\le12$).}
+\label{tab:drb_kv_physics}
 \end{table}
 
 \paragraph{Not targets.} \#3 and \#77 lose 80--97\,\% of their flux on a few passes: two stars eclipsing each other cannot
@@ -138,6 +226,8 @@ candidates dipping at each shared time; orange, the common windows.}\label{fig:d
 of the candidates' dip epochs. The dips must be found from the stars themselves; our reading of the flag word is to
 check against DR4's documentation (dr4\_assumptions A3, C6).
 
-\paragraph{Next.} \#15's dips against the scan angle, and its DR4 astrometric solution; \#51's and \#4's DR4 flags (the
-match rerun with the current catalogue's stars, Alexandre's call); study 110 rerun on the widened windows (Alexandre's
+\paragraph{Next.} \#51's DR4 epoch radial velocities, against the $\pm\tessFiftyOneSemiAmplitude$\,km/s an M-dwarf
+companion would cause (a fetch on the mirror, planned); \#15's dips against the scan angle, to confirm them the pair's;
+\#51's and \#4's DR4 flags (the match rerun with the current catalogue's stars, Alexandre's call); TESS's detection made robust to its ramps and
+scattered light before its counts are used; study 110 rerun on the widened windows (Alexandre's
 call, it renumbers the candidates).

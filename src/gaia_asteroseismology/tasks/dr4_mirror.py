@@ -36,7 +36,8 @@ pixels. Its paths are given when the run is planned (options ``gaia_source``, ``
 
 * ``mirror-match --ids F --tables T1,T2,…``: the rows of other DR4 tables (variability, non-single stars, alerts:
   absolute paths of the mirror's table directories) for the stars of ``F`` (an ``.npz`` with ``source_id``, under the
-  project's folder: a catalogue to classify, study 111). Index i of N takes the cells i, i + N, … of those that hold the
+  project's folder: a catalogue to classify, study 111), or of ``--source-ids I1,I2,…`` (a few stars named in the
+  bundle itself, nothing to copy to ceph: study 120). Index i of N takes the cells i, i + N, … of those that hold the
   stars (``gaia_mirror.ids_by_region``: pyia's table of DR4's cells, no listing; a flat table's files i, i + N, …) and,
   in each table, reads only the files whose source_id range holds some (``gaia_mirror.files_with_ids``), each for its
   own stars (every column, or ``columns``; a table without ``source_id`` is skipped
@@ -704,13 +705,16 @@ def _match_table(table, cells: dict, cols, wanted, index: int, count: int) -> tu
 
 
 @task("mirror-match")
-def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = ""):
+def mirror_match(ctx, ids: str = "", tables: str = "", columns: str = "", source_ids: str = ""):
     """Other tables' rows for a catalogue's stars (module docstring)."""
     from ..observations import gaia_mirror as gm
-    if not ids or not tables:
-        raise ValueError("mirror-match needs --ids and --tables")
-    with np.load(_path(ctx, ids), allow_pickle=False) as f:
-        wanted = np.unique(np.asarray(f["source_id"], np.int64))
+    if not (ids or source_ids) or not tables:
+        raise ValueError("mirror-match needs --ids (or --source-ids) and --tables")
+    if source_ids:
+        wanted = np.unique(np.array([int(x) for x in source_ids.split(",") if x.strip()], np.int64))
+    else:
+        with np.load(_path(ctx, ids), allow_pickle=False) as f:
+            wanted = np.unique(np.asarray(f["source_id"], np.int64))
     cols = [c.strip() for c in columns.split(",") if c.strip()] or None
     groups = gm.ids_by_region(wanted)                        # DR4's cells holding the stars (pyia's table: no listing)
     cells = {c: groups[c] for c in sorted(groups)[ctx.index::ctx.count]}
