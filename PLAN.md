@@ -70,6 +70,10 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      2026-12-03 23:25 UTC** on 8a58a6b.
   9. **T1.23, thermometer v4** (2026-12-03): T_eff and [M/H] from the RVS/XP spectra's labels (σ 30 K), A₀ and L from
      the photometry given them; **submitted** 2026-12-03 23:48 UTC (runbook §D1b).
+  9b. **T1.24, thermometer v5** (2026-12-04, your call: "let's get the extinction from the XP spectra"): no fit; T_eff,
+     log g, [M/H] and A₀ from the labels, ℓ from K_s and the parallax (`thermometer-labels`); study 123 measured A₀'s
+     error and chose it on the red clump. **Built and planned** (3 genx tasks, worst 1.2 core-hours; runbook §D1c); v4 is
+     read and superseded: every reader moves to v5.
   10. **The grid pilot** (2026-12-03, your call): 300 stars at S/N 3–10 and ≥ 10 in T1's band by v3, the grid under
      `t1-dr4` with a per-star budget (`dr4-grid-pilot-v0`, runbook §D2d); the benchmark for the retrained networks.
      Built and planned; selected on v3's band (no task waits for v4), those outside v4's set aside when read.
@@ -1353,6 +1357,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [ ] (d) **Run v4** (`DR4_CAMPAIGN_STEP=thermometer-v4`, `dr4-thermometer-v4`; planned: 3 jobs, worst 769
       core-hours, the runbook's §D1b), then every reader moved to it: T1's band and domain (the candidate list, the next
       pilot), the blend prior's inputs, the EM loop's population centres, the population fit's covariances, the DR4 book.
+  - [ ] **T1.24 The luminosity from K_s given the spectra: thermometer v5** (**added 2026-12-04**, your call: "let's get
+    the extinction from the XP spectra"; "think from first principles"). v4's HR diagram had stripes and a 3 300 K wall
+    (54 926 stars whose written T_eff was not the spectra's: no usable labels, or MARCS's holes at low log g moving T_eff);
+    the labels give E(B − V) from the whole XP spectrum, fitted with T_eff. Decided and built:
+    - [x] (a) **A₀'s error** (study 123, lab notebook A74): three independent estimates (the labels, APOGEE's infrared
+      A_K, our dust map) and the three-cornered hat: the labels' 0.05 mag up to A₀ ≈ 2 (as reported), ~0.1 above;
+      σ_A = max(3.1 σ_E,rep, 0.05 A₀) (`spectral_labels.A0_FRACTION`). The extinction law registered (H4).
+    - [x] (b) **ℓ from K_s and the parallax**, no fit (`stars/label_luminosity.py`, task `thermometer-labels`): T_eff,
+      log g, [M/H] and A₀ from the labels; G, BP, RP not used (the labels used them); MARCS's holes from the nearest
+      log g (+0.03 mag); the 3 × 3 covariance propagated (K_s's single-epoch variability now in σ_ℓ); stars without
+      usable labels status 7, out of T1. The model book's B14 "From the spectra's labels".
+    - [x] (c) **The red clump** (study 123): chosen on the spectra, its half-width stays 0.075–0.08 dex at every A₀ with
+      the spectra's A₀ (v3's: 0.07 → 0.11); v5 is v4 within ~0.01 dex. Open: its peak rises as the parallax falls
+      (1.76 → 1.93 from > 1 to 0.2–0.3 mas): the zero point (C2) or the magnitude limit.
+    - [ ] (d) **Run v5** (`DR4_CAMPAIGN_STEP=thermometer-v5`, `dr4-thermometer-v5`; 3 jobs, worst 1.2 core-hours,
+      runbook §D1c), study 123 rerun on its own ℓ, then every reader moved to it (instead of v4's (d)).
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1872,6 +1892,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-03 | DR4 eclipse candidates (your requests): **TESS for the shortlist** (`observations.tess`: the TIC within 5″, its Gaia id checked as an integer, light curves SPOC > TESS-SPOC > QLP, a box search per sector summed and refined; study 116): #51 an eclipsing binary in no catalogue, P = 9.2196 d, 38 ppt, all 4 Gaia dips in the eclipse; HS Cet's two equal eclipses; #15 flat in TESS, not an eclipsing binary of its own; tess01, tess02 (TESS over Gaia); **the variability surveys** (ATLAS, ASAS-SN, ZTF, Catalina, WISE by VizieR, K2 at MAST; ATLAS's array-valued columns dropped): only ASAS-SN's #362 (EA, 11.21 d) new; **what the stars are** (DR3's parallax, radial-velocity scatter, GSP-Phot, FLAME; `kv_eb_physics.tex`): #51 an F main-sequence star with an M-dwarf companion (~0.3 R☉, ±22 km/s expected), none of the binaries a giant, the candidates mostly dwarfs (17 of 372 with M_G < 2); the book's section and A72 updated; **study 120** (`dr4-eb-rv-v0`, planned, not submitted): DR4's velocities, orbits, flags and eclipsing binaries for the 36 stars on the mirror, `mirror-match --source-ids` (the ids in the bundle). Tests `test_tess`, `test_known_variables`, `test_dr4_mirror` | `35783fe` |
 | 2026-12-04 | DR4 eclipse candidates (your requests): **DR4's orbits** (study 120 run on rusty, fetched by rsync): 6 of the 36 stars have a two-body orbit (`kv_eb_orbits.tex`); **#51 confirmed**, SB1 at TESS's period (9.2186 ± 0.0017 d), K₁ = 23.6 ± 1.6 km/s, M₂ = 0.32 M☉ from the mass function with FLAME's M₁ and sin i ≈ 1; **#362** (ASAS-SN's EA) SB1 at 11.2131 d, M₂ = 0.81 M☉, and its three Gaia dips fold on ASAS-SN's epoch and DR4's period with nothing fitted (chance 7×10⁻⁵; figure ebo01); **#66** edge-on (i = 89.5 ± 2.0°, 68.6 d), never seen by TESS, a target; DR4 flags none as eclipsing; numbers `ebo…`; the book's section and A72 (two decisions) | `b2b78bc` |
 | 2026-12-04 | DR4 eclipse candidates (your requests): **figure ebo02**, #51 and #362 each drawn to scale on its orbit (symbols ∝ mass, masses, P, e), beside Gaia's and TESS's photometry and both folded on TESS's ephemeris; **#362 in TESS** (fetched by `--fetch`): 7 eclipses, P = 11.210175 ± 0.000007 d (DR4's within 1.3σ), both eclipses seen (417 and 375 ppt), the second 0.464 of a period on and 1.24× as long, as DR4's e and ω predict (0.44, 1.36); Gaia's three dips fall on TESS's shallower eclipse 86–93 cycles back, their depths matching TESS's eclipse shape; numbers `eboThreeSixtyTwoTess…`; book and A72 (one decision); next, a light-curve model of #362 | (this commit) |
+| 2026-12-04 | T1.24 (a)–(c): **thermometer v5**, ℓ from K_s and the parallax given the RVS/XP labels' T_eff, log g, [M/H] and A₀ (`stars/label_luminosity.py`, task `thermometer-labels`, study 83's `thermometer-v5`); study 123: A₀'s error by the three-cornered hat (labels 0.05 mag, APOGEE's infrared 0.17–0.26, the dust map 0.09–0.54), the red clump's width flat in A₀ with the spectra's extinction; register H4; model book B14 "From the spectra's labels", notebook A74; study 112 reads any grid run (the grid pilot's first look) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

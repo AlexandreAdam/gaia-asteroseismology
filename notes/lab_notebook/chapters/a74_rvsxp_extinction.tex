@@ -1,0 +1,104 @@
+\chapter[The spectra's extinction and the luminosity from $K_s$]{The spectra's extinction and the luminosity from
+$K_s$ (study 123, 2026-12-04)}\label{ch:a74_extinction}
+
+\section{Purpose}\label{sec:a74_purpose}
+Thermometer v4 took $T_{\rm eff}$ from the RVS and XP spectra's labels (Chapter~\ref{ch:a73_rvsxp}) and refit $A_0$ from
+six bands at that $T_{\rm eff}$, through MARCS's tables. On DR4 its HR diagram showed vertical stripes, a wall at 3\,300\,K
+and a hot edge: 54\,926 stars whose written $T_{\rm eff}$ was not the spectra's, 6\,304 of them in T1's band. They were
+stars without usable labels (the colours' $T_{\rm eff}$, with v3's pile-ups) and stars whose spectra fell where MARCS has
+no model at their $\log g$, moved to the nearest temperature with one. The spectra's $T_{\rm eff}$ against v4's $L$ showed
+none of it. The labels also give $E(B-V)$, from the whole XP spectrum, fitted with $T_{\rm eff}$. \textbf{The
+question} (Alexandre, from first principles): with $T_{\rm eff}$, $\log g$, [M/H] and $A_0$ all measured by the spectra,
+what is the right luminosity, and what error does the spectra's extinction deserve? \textbf{What waited on it}:
+thermometer v5 (PLAN T1.24), and with it T1's sample and every star's $(\ell,\tau,\phi)$.
+
+\section{What we did}\label{sec:a74_did}
+Study 123 (\code{studies/\allowbreak{}123\_rvsxp\_extinction.py}). \textbf{The extinction's error}: for the clean labels
+matched to APOGEE DR17 in T1's band (study 121's match), three estimates of $A_0$ independent of each other: the labels'
+$3.1\,E(B-V)$, APOGEE's $A_K$ from $H-[4.5]$ (2MASS and WISE, no Gaia), and our 3D dust map at the star's distance.
+Each is put on the labels' scale (median ratio above $A_0=0.9$), and each one's own variance taken from the three
+pairwise robust variances, $\sigma_a^2=(V_{ab}+V_{ac}-V_{bc})/2$, in bins of $A_0$. \textbf{Which luminosity}: the red
+clump as a standard candle, its stars chosen on the spectra alone ($T_{\rm eff}$ 4\,550--4\,950\,K, $\log g$ 2.2--2.8),
+never on any version's $L$; its peak in $\ell$ and the half-width on its faint side (the giant branch lies above the
+peak and grows with $A_0$ under the magnitude limit, pulling any median up), in bins of the labels' $A_0$, for v3 (the
+colours alone), v4 and v5 (the model book's ``From the spectra's labels''; $K_s$ is not in the local copies, so v5's
+$\ell$ is v4's shifted by the change in $A_K$ and $BC_K$, exact where v4's $T_{\rm eff}$ is the spectra's).
+
+\section{Results}\label{sec:a74_results}
+\rxaN\ stars carry all three estimates. Each one's own error in $A_0$ [mag]:
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$A_0$ [mag] & stars & spectra & reported & infrared & map (stated) \\
+\midrule
+0--0.3 & \rxaBinOneN & \rxaBinOneLabels & \rxaBinOneReported & \rxaBinOneInfrared & \rxaBinOneMap\ (\rxaBinOneMapStated) \\
+0.3--0.9 & \rxaBinTwoN & \rxaBinTwoLabels & \rxaBinTwoReported & \rxaBinTwoInfrared & \rxaBinTwoMap\ (\rxaBinTwoMapStated) \\
+0.9--2 & \rxaBinThreeN & \rxaBinThreeLabels & \rxaBinThreeReported & \rxaBinThreeInfrared & \rxaBinThreeMap\ (\rxaBinThreeMapStated) \\
+2--6 & \rxaBinFourN & \rxaBinFourLabels & \rxaBinFourReported & \rxaBinFourInfrared & \rxaBinFourMap\ (\rxaBinFourMapStated) \\
+\bottomrule
+\end{tabular}
+\end{center}
+(a zero is below what the other two's noise resolves). The infrared reads $A_K/A_0=$ \rxaAkPerAzero\ on the labels'
+scale, where MARCS has 0.118; the dust map reads low by a factor \rxaMapScale; the labels' $T_{\rm eff}$ and $A_K$
+residuals correlate by \rxaCorr.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.75\textwidth]{rxa01_extinction_errors}
+\caption{Each estimate's own error in $A_0$, by the spectra's $A_0$: the spectra's (blue; dashed, as they report it),
+APOGEE's infrared (red), our 3D dust map (green).}
+\label{fig:a74_errors}
+\end{figure}
+
+The clump (\rxaClumpN\ stars), its half-width at $A_0<1$ and $A_0>2$ and the slope of its peak against $A_0$:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+version & half-width [dex], $A_0<1$ & $A_0>2$ & peak's slope [dex\,mag$^{-1}$] \\
+\midrule
+v3, the colours & \rxaClumpVthreeWidthLow & \rxaClumpVthreeWidthHigh & \rxaClumpVthreeSlope \\
+v4, the spectra's $T_{\rm eff}$ & \rxaClumpVfourWidthLow & \rxaClumpVfourWidthHigh & \rxaClumpVfourSlope \\
+v5, the spectra's $T_{\rm eff}$, $A_0$ & \rxaClumpVfiveWidthLow & \rxaClumpVfiveWidthHigh & \rxaClumpVfiveSlope \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $A_0<0.5$, where extinction can move nothing, v5's clump peak by parallax: \rxaPlxOnePeak\ above 1\,mas
+(\rxaPlxOneN\ stars), \rxaPlxTwoPeak\ at 0.5--1, \rxaPlxThreePeak\ at 0.3--0.5, \rxaPlxFourPeak\ at 0.2--0.3
+(\rxaPlxFourN).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{rxa02_clump_luminosity}
+\caption{The red clump, chosen on the spectra alone, against the spectra's $A_0$: its peak in $\log L$ (left) and its
+faint-side half-width (right), for the colours alone (v3), the spectra's $T_{\rm eff}$ (v4) and the spectra's
+$T_{\rm eff}$ and $A_0$ with $L$ from $K_s$ (v5).}
+\label{fig:a74_clump}
+\end{figure}
+
+\section{Discussion}\label{sec:a74_discussion}
+The spectra's extinction is the best of the three by a factor of three or more: its reported errors hold up to
+$A_0\approx2$ and are about half the truth above, which the floor $0.05\,A_0$ covers. The dust map, our prior until now,
+is off in scale and three times worse than it states. With $L$ from $K_s$ an error in $A_0$ hardly matters anyway
+(0.05\,dex per magnitude), which is why v4 and v5 differ by no more than 0.01\,dex in the clump. The clump says the
+spectra's extinction is right where it matters most: with it the clump stays as narrow at $A_0>2$ as at $A_0<1$,
+while the colours' smears out by half. v5 is chosen over v4 not for its clump but for its construction: no fit, no
+model-grid holes moving $T_{\rm eff}$, nothing counted twice, and a covariance that follows from the measurements.
+
+The clump's peak still rises, by $\sim$0.025\,dex per magnitude of $A_0$ and, at low $A_0$, by 0.17\,dex from parallaxes
+above 1\,mas to 0.2--0.3\,mas. Extinction cannot do this through $K_s$. Two causes fit it: the parallax's zero point
+(a zero point under-subtracted by $\delta\varpi$ raises $\ell$ by $2\,\delta\varpi/(\varpi\ln10)$, most at small $\varpi$)
+or the magnitude limit keeping the brighter clump stars at distance; the stars at high $A_0$ are the inner disc's, whose
+clump may also differ. It is common to every version and moves $\ell$ for the distant stars, so it is the law's
+systematic, not the thermometer's.
+
+\section{Decisions}\label{sec:a74_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item (2026-12-04, Alexandre: ``let's get the extinction from the XP spectra'') T1's thermometer is v5: $T_{\rm eff}$,
+  $\log g$, [M/H] and $A_0=3.1\,E(B-V)$ from the spectra, $\ell$ from $K_s$ and the parallax
+  (\code{stars.\allowbreak{}label\_luminosity}, task \code{thermometer-labels}); $G$, $BP$, $RP$ do not enter.
+\item $\sigma_A=\max(3.1\,\sigma_{E,\rm rep},0.05\,A_0)$ (\code{spectral\_labels.A0\_FRACTION}).
+\item Where MARCS has no model at the star's $\log g$, the nearest $\log g$'s $BC_K$ and $A_K$, with 0.03\,mag added.
+\item Stars without usable labels leave T1 (status 7); no photometric fallback.
+\item The extinction law is register row H4; the clump's rise with distance is open (the parallax's zero point,
+  register C2, or the magnitude limit).
+\end{enumerate}

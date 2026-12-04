@@ -23,12 +23,16 @@ Outputs: ``data/bright_first_look/png/NNN_<source_id>.png`` ordered by log₁₀
 ``data/bright_first_look/index.csv``. Reads the partial merge ``data/runs/dr4-bright-grid-v0/merge_partial/stars.h5``
 and the pilot's ``pilot.h5`` and ``pilot.npz``.
 
+Another grid run: ``FIRST_LOOK_RUN=<run>`` (2026-12-04: ``dr4-grid-pilot-v0``, its partly fetched ``stars/`` merged
+into ``merge_partial/`` at each call, written to ``data/first_look_<run>/``).
+
 Usage: ``python studies/112_bright_first_look.py [N]`` (N: only the first N stars, to try).
 
 Reference: the DR4 runbook (design/dr4_runbook.md), the bright grid's first look.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -38,10 +42,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plot_style as ps  # noqa: E402
 import study_support as support  # noqa: E402
 
-RUN = support.DATA / "runs" / "dr4-bright-grid-v0"
+RUN_NAME = os.environ.get("FIRST_LOOK_RUN", "dr4-bright-grid-v0")
+RUN = support.DATA / "runs" / RUN_NAME
 STARS = RUN / "merge_partial" / "stars.h5"
 PILOT = RUN / "pilot"
-OUT = support.DATA / "bright_first_look"
+OUT = support.DATA / ("bright_first_look" if RUN_NAME == "dr4-bright-grid-v0" else f"first_look_{RUN_NAME}")
 N_DRAWS = 20000
 Q_NODES = np.geomspace(0.5, 1e4, 6)
 S_NODES = np.linspace(0.0, 1.0, 4)
@@ -289,12 +294,31 @@ def _one(job):
     return {k: v for k, v in r.items() if k != "i"} | extra | {"png": path.name}
 
 
+def merge_partial() -> int:
+    """The fetched shards (``stars/shard_*.h5``, some still being written) merged into ``merge_partial/stars.h5``; a
+    shard caught mid-write by the copy is left out and named."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    good = []
+    for path in sorted((RUN / "stars").glob("shard_*.h5")):
+        try:
+            ss.read(path)
+            good.append(path)
+        except Exception as error:  # noqa: BLE001
+            print(f"{path.name}: unreadable, left out ({error!r:.80})")
+    STARS.parent.mkdir(parents=True, exist_ok=True)
+    n = ss.merge(good, STARS)
+    print(f"merged {n} stars from {len(good)} shards into {STARS}")
+    return n
+
+
 def main(limit=None):
     import csv
 
     import h5py
 
     from gaia_asteroseismology.star_inference import star_stage as ss
+    if RUN_NAME != "dr4-bright-grid-v0" and (RUN / "stars").is_dir():   # the bright run: its merge as read
+        merge_partial()
     stage = ss.read(STARS)
     st = stage["stars"]
     with h5py.File(PILOT / "pilot.h5") as h:
@@ -305,6 +329,9 @@ def main(limit=None):
     sids = np.asarray(st["source_id"], np.int64)
     info = []
     for i, sid in enumerate(sids):
+        if int(st["cells_count"][i]) == 0:           # a failed star: no cells to draw
+            print(f"{sid}: {st['status'][i].decode()}, no cells, skipped")
+            continue
         j = where[int(sid)]
         lum, teff = float(pilot["L"][j]), float(pilot["Teff"][j])
         exp = float(expected_numax(lum, teff))

@@ -15,6 +15,15 @@ Against APOGEE DR17 in T1's band (25 781 stars, 2026-12-03):
   systematic of the population fit (register row), not of a star.
 * **[M/H]**: robust pulls 1.21 against APOGEE, so σ_φ = max(``MH_INFLATION`` · σ_rep, ``MH_FLOOR``) = max(1.2 σ_rep,
   0.03 dex).
+* **A₀** (thermometer v5, study 123, 2026-12-04): A₀ = R_V E(B − V), R_V = 3.1 (MARCS's law), with
+
+      σ_A = max(R_V σ_E,rep, ``A0_FRACTION`` · A₀) = max(3.1 σ_E,rep, 0.05 A₀):
+
+  against APOGEE's A_K from H − [4.5] and our 3D dust map, the three estimates' pairwise scatters give each one's own
+  (the three-cornered hat): the labels' is 0.05 mag up to A₀ ≈ 2, as they report, and ~0.1 above, where they report
+  0.055; the infrared's 0.17–0.26, the map's 0.09–0.54. The labels' scale against the infrared's (A_K/A₀ 0.137 where
+  MARCS has 0.118) is the extinction law's, common to all stars (register row).
+* **log g**: as reported; it only picks MARCS's table for BC_K, which changes by < 0.05 mag over log g 0.5–2.5.
 * **Which stars**: finite T_eff and [M/H] with positive errors, not contaminated, no spikes (0.16 % of the band; they
   read 101 K low). The "two modes" flag is set on 91 % of the band and behaves as the rest: no cut on it.
 
@@ -31,6 +40,8 @@ code                math        meaning
 ``teff_sd``         σ_T         its error as used [K]
 ``mh``              φ_obs       the labels' [M/H] [dex]
 ``mh_sd``           σ_φ         its error as used [dex]
+``a0``, ``a0_sd``   A₀, σ_A     the labels' extinction at 550 nm and its error as used [mag]
+``logg``            g           the labels' log g [cgs]
 ``usable``          —           the star's labels pass the cuts above
 ==================  ==========  ===============================================================
 
@@ -43,7 +54,10 @@ import numpy as np
 
 TEFF_SD = 30.0                  # K: every star's (the scatter against APOGEE, not the reported error)
 MH_INFLATION, MH_FLOOR = 1.2, 0.03
-COLUMNS = ("rvsxp_teff", "rvsxp_m_h", "rvsxp_m_h_err", "rvsxp_is_contaminated", "rvsxp_has_spikes")
+A0_FRACTION = 0.05              # σ_A's floor as a share of A₀ (study 123: ~0.1 mag above A₀ ≈ 2)
+RV = 3.1                        # A₀ / E(B − V): MARCS's law (``synthetic_photometry.RV``)
+COLUMNS = ("rvsxp_teff", "rvsxp_m_h", "rvsxp_m_h_err", "rvsxp_is_contaminated", "rvsxp_has_spikes", "rvsxp_ebv",
+           "rvsxp_ebv_err", "rvsxp_logg")
 
 
 def measurements(labels: dict) -> dict:
@@ -56,6 +70,15 @@ def measurements(labels: dict) -> dict:
         if flag in labels:
             bad |= np.asarray(labels[flag]).astype(bool)
     usable = np.isfinite(t) & (t > 0) & np.isfinite(m) & np.isfinite(me) & (me > 0) & ~bad
-    return {"teff": np.where(usable, t, np.nan), "teff_sd": np.where(usable, TEFF_SD, np.nan),
-            "mh": np.where(usable, m, np.nan),
-            "mh_sd": np.where(usable, np.maximum(MH_INFLATION * me, MH_FLOOR), np.nan), "usable": usable}
+    out = {"teff": np.where(usable, t, np.nan), "teff_sd": np.where(usable, TEFF_SD, np.nan),
+           "mh": np.where(usable, m, np.nan),
+           "mh_sd": np.where(usable, np.maximum(MH_INFLATION * me, MH_FLOOR), np.nan), "usable": usable}
+    if "rvsxp_ebv" in labels:                       # v5: the extinction and log g too (``label_luminosity``)
+        e, ee = np.asarray(labels["rvsxp_ebv"], float), np.asarray(labels["rvsxp_ebv_err"], float)
+        g = np.asarray(labels["rvsxp_logg"], float)
+        a0 = RV * np.maximum(e, 0.0)
+        has = usable & np.isfinite(e) & np.isfinite(ee) & (ee > 0) & np.isfinite(g)
+        out.update({"a0": np.where(has, a0, np.nan),
+                    "a0_sd": np.where(has, np.maximum(RV * ee, A0_FRACTION * a0), np.nan),
+                    "logg": np.where(has, g, np.nan), "usable_a0": has})
+    return out

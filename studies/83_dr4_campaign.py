@@ -135,6 +135,16 @@ inputs otherwise; its four whole rome nodes (128 workers, 1.5 h each), the summa
 4 × 128 × 1.5 = 768 core-hours, expected ~4 × 128 × 1.2 h ≈ 600 (v3's 69 min a node: v4's fits cost the same, three
 per star); writes 4 shards (~200 MB), the summary and its slim copy (~150 MB).
 
+**Run ``dr4-thermometer-v5``: L from K_s given the spectra** (2026-12-04, Alexandre: "let's get the extinction from the XP
+spectra"; ``DR4_CAMPAIGN_STEP=thermometer-v5``; PLAN T1.24; study 123). No fit: every star with usable labels takes
+T_eff, [M/H], log g and A₀ = 3.1 E(B − V) from them (σ_A = max(3.1 σ_E,rep, 0.05 A₀), study 123's three-cornered hat
+against APOGEE's infrared A_K and our dust map), and ℓ from K_s and the parallax through MARCS's BC_K and A_K, the
+nearest log g's tables where MARCS has a hole (``stars.label_luminosity``; task ``thermometer-labels``); the 3 × 3
+covariance propagated. G, BP and RP do not enter (the labels used them); stars without usable labels take status 7 and
+leave T1. ~21 µs a star (laptop, 2×10⁵ stars): one genx task of 1 core, 16 GB, 30 min for the 2.78 × 10⁶; the summary
+and the slim copy as before. 3 jobs, 3 tasks, worst 1.2 core-hours; writes one shard (~250 MB), the summary and its
+slim copy (~170 MB).
+
 **Run ``dr4-grid-pilot-v0``: the grid on DR4's informative stars** (2026-12-03, Alexandre: "run the grid on a set of pilot
 stars at high SNR"; ``DR4_CAMPAIGN_STEP=grid-pilot``). On DR4 S/N ≥ 3 is not high (the candidates' median is 3.7; 1.4 ×
 10⁵ have S/N ≥ 10), so the pilot takes S/N 3–10 and ≥ 10 × the three sampling cells, 50 a cell, 300 stars, in T1's band
@@ -187,6 +197,7 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
     DR4_CAMPAIGN_STEP=thermometer-v3 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the step fixed
     DR4_CAMPAIGN_STEP=thermometer-v4 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # T_eff from spectra
+    DR4_CAMPAIGN_STEP=thermometer-v5 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # L from K_s
     DR4_CAMPAIGN_STEP=grid-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after v4's summary
     gaia-seismo-jobs submit dr4-thermometer-v3 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
@@ -298,6 +309,7 @@ RES = {"clean": genx("8G", "01:00:00"), "quiet": genx("16G", "01:00:00"),
                  "time": "01:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}},
        "merge": genx("16G", "00:30:00")}
 RES["bright"] = {**RES["stars"], "time": "04:00:00"}
+RES["thermometer-labels"] = genx("16G", "00:30:00")     # v5: ~21 µs a star, 2.78 × 10⁶ in ~1 min (laptop, 2026-12-04)
 RES["thermometer-node"] = {"partition": "gen", "constraint": "rome", "cpus_per_task": 128, "mem": "500G",
                            "time": "01:30:00", "environment": {**CPU_ENV, "OMP_NUM_THREADS": "1"}}
 # a whole rome node: 128 worker processes of one thread each (~1.5 GB of tables each); OMP set, or the bundle sets it to
@@ -502,6 +514,27 @@ def thermometer_v4(local: bool = False) -> Run:
                                               "labels, A₀ and L from the photometry given them")
 
 
+def thermometer_v5(local: bool = False) -> Run:
+    """The luminosity from K_s given the spectra's labels (``THERMO_V5``; DR4_CAMPAIGN_STEP=thermometer-v5; 2026-12-04;
+    study 123): one ``thermometer-labels`` task over every pre-cut star, the summary and the slim copy (with
+    ``teff_source``, ``teff_obs``, ``a0_sd`` and ``filled``)."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    src = INPUTS[SOURCE]
+    return Run(THERMO_V5, (
+        Stage("thermometer", "thermometer-labels", {"sources": src["precut"], "match": MATCH,
+                                                    "labels": f"{RVSXP_NAME}/cut/labels.npz",
+                                                    "zero_point": ZERO_POINT, "bc_grid": BC_GRID},
+              resources=res("thermometer-labels")),
+        Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": 1},
+              resources=res("thermo-summary"), depends_on=("thermometer",)),
+        Stage("slim", "mirror-slim", {"source": THERMO_V5_SUMMARY,
+                                      "columns": ",".join((*SLIM_THERMO_COLUMNS, "teff_source", "teff_obs", "a0_sd",
+                                                           "filled")), "name": "thermometer.npz"},
+              resources=res("thermo-summary"), depends_on=("thermo-summary",)),
+    ), description="Study 83: the thermometer v5, L from K_s and the parallax given the RVS/XP spectra's T_eff, log g, "
+                   "[M/H] and extinction (no fit)")
+
+
 def grid_pilot(local: bool = False) -> Run:
     """The grid pilot (``GRID_PILOT``; DR4_CAMPAIGN_STEP=grid-pilot; 2026-12-03): 300 stars in T1's band by thermometer
     v3 (``GRID_PILOT_THERMOMETER``, done: the band only), outside the held-out sky, at S/N 3–10 and ≥ 10
@@ -549,6 +582,8 @@ def batch_counts(root=None, source: str = SOURCE) -> dict:
 
 THERMO_V4 = "dr4-thermometer-v4"
 THERMO_V4_SUMMARY = f"{THERMO_V4}/thermo-summary/thermometer.npz"
+THERMO_V5 = "dr4-thermometer-v5"
+THERMO_V5_SUMMARY = f"{THERMO_V5}/thermo-summary/thermometer.npz"
 # the grid pilot (2026-12-03, Alexandre: "run the grid on a set of pilot stars at high SNR"): DR4's informative stars by
 # the deterministic route, and the benchmark the retrained networks (study 119) are scored against on the same stars
 GRID_PILOT = "dr4-grid-pilot-v0"
@@ -587,6 +622,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return npe_pilot()
     if step == "grid-pilot":
         return grid_pilot()
+    if step == "thermometer-v5":
+        return thermometer_v5()
     if step == "thermometer-v4":
         return thermometer_v4()
     if step == "thermometer-v3":

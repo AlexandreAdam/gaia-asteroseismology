@@ -15,14 +15,59 @@ task & what it gives \\
 \code{infrared-match} & 2MASS's $J$, $H$, $K_s$, through AllWISE \\
 \code{metallicity-validation} & each metallicity source's offset, scatter and error inflation against spectroscopic
   surveys (Sec.~\ref{sec:b14_validation}) \\
-\code{thermometer}, \code{thermometer-summary} & each star's $(\ell,\tau,\phi)$ and its $3\times3$ covariance
-  (Secs.~\ref{sec:b14_fit}--\ref{sec:b14_feh}) \\
+\code{thermometer-labels}, \code{thermometer-summary} & T1's: each star's $(\ell,\tau,\phi)$ and its $3\times3$
+  covariance from the spectra's labels, $K_s$ and the parallax (Sec.~\ref{sec:b14_labels}) \\
+\code{thermometer} & the same from the photometry, the spectra's $T_{\rm eff}$ given or not
+  (Secs.~\ref{sec:b14_fit}--\ref{sec:b14_feh}; thermometers v1--v4) \\
 \bottomrule
 \end{tabularx}
 \end{center}
 The population fit reads the thermometer's file (\code{population-fit -{}-measurements}); the stage reads it for the head
 (\code{star-stage -{}-thermometer}). In this chapter $\tau$ is the absolute $\log_{10}T_{\rm eff}$; the population fit
 subtracts the Sun's.
+
+\section{From the spectra's labels}\label{sec:b14_labels}
+T1's thermometer (v5, \code{thermometer-labels}; PLAN T1.24; \code{stars/\allowbreak{}label\_luminosity}). The RVS
+and XP spectra's labels (Andy Casey's $\chi^2$ fits of model spectra, which used Gaia's $G$, $BP$, $RP$ and parallax)
+give $T_{\rm eff}$, $\log g$, [M/H] and $E(B-V)$. With all four measured, nothing is left to fit: $K_s$ and the parallax
+give the luminosity through MARCS's bolometric correction and $K_s$ extinction for the star's spectrum,
+\begin{equation}
+\ell=-0.4\left(K_s-A_K(T,g,\phi,A_0)-\mu(\varpi)+BC_K(T,g,\phi)-M_{\rm bol,\odot}\right),\qquad A_0=3.1\,E(B-V),
+\label{eq:b14_labels}
+\end{equation}
+$\mu=5\log_{10}(100/\varpi)$, $M_{\rm bol,\odot}=4.75$, $BC_K$ at $A_0=0$. $G$, $BP$ and $RP$ do not enter: the labels'
+fit used them, and they would be counted twice. $K_s$ keeps $\ell$ nearly free of what the spectra measure least well:
+$A_K\approx0.12\,A_0$, so $\partial\ell/\partial A_0\approx0.05$\,dex\,mag$^{-1}$, and $dBC_K/dT\approx-7\times10^{-4}$
+mag\,K$^{-1}$ near 4\,000\,K, so $\sigma_T=30$\,K moves $\ell$ by $\sim$0.009\,dex.
+
+\paragraph{The measurements' errors.} $\sigma_T=30$\,K and $\sigma_\phi=\max(1.2\,\sigma_{\rm rep},0.03)$ as in
+Sec.~\ref{sec:b14_fit}; $\sigma_A=\max(3.1\,\sigma_{E,\rm rep},\,0.05\,A_0)$: the labels' extinction, APOGEE's $A_K$
+from $H-[4.5]$ and our 3D dust map, three independent estimates for the same \rxaN\ stars, give each one's own error from
+their pairwise scatters (the three-cornered hat), $\sigma_a^2=(V_{ab}+V_{ac}-V_{bc})/2$: the labels'
+\rxaBinOneLabels\,mag at $A_0<0.3$ (reported \rxaBinOneReported) and \rxaBinFourLabels\ above $A_0=2$ (reported
+\rxaBinFourReported), the infrared's \rxaBinOneInfrared--\rxaBinFourInfrared, the dust map's \rxaBinOneMap--\rxaBinFourMap\
+(lab notebook, study 123). $\log g$ only picks MARCS's table: $BC_K$ changes by less than 0.05\,mag over
+$\log g$ 0.5--2.5 at fixed $T_{\rm eff}$.
+
+\paragraph{MARCS's holes.} Below $\log g\approx1$ the tables lack the hotter models, near $-0.5$ most of them. Where
+$(T,g,\phi)$ has none, $BC_K$ and $A_K$ come from the nearest tabulated $\log g$ that has one, and 0.03\,mag is added to
+$K_s$'s variance (\code{filled}). The joint fit instead moved $T_{\rm eff}$ to the nearest temperature with a model.
+
+\paragraph{The covariance.} The inputs $(T,A_0,\phi,K_s,\varpi)$ are independent to the precision that matters (the
+labels' $T_{\rm eff}$ and $A_K$ residuals against APOGEE correlate by \rxaCorr), and the Jacobian is taken by central
+differences:
+\begin{gather}
+\sigma_\ell^2=(\partial_T\ell\,\sigma_T)^2+(\partial_{A}\ell\,\sigma_A)^2+(\partial_\phi\ell\,\sigma_\phi)^2
+  +0.16\,(\sigma_K^2+(v_Kr)^2+\sigma_{\rm hole}^2)+\Big(\frac{2}{\ln10}\frac{\sigma_\varpi}{\varpi}\Big)^2,\nonumber\\
+\sigma_\tau=\frac{\sigma_T}{T\ln10},\qquad {\rm Cov}(\ell,\tau)=\frac{\partial_T\ell\,\sigma_T^2}{T\ln10},\qquad
+{\rm Cov}(\ell,\phi)=\partial_\phi\ell\,\sigma_\phi^2,\qquad {\rm Cov}(\tau,\phi)=0,
+\end{gather}
+$r$ the star's variability in $G$ and $v_K=0.4$ the 2MASS single epoch's share of it.
+
+\paragraph{Which stars.} Those with usable labels (not contaminated, no spikes, finite values with positive errors),
+$K_s$ and a positive parallax; the rest take a status (no $K_s$, no parallax, no usable labels) and leave T1. The
+extinction law (the labels' assumed MARCS's $R_V=3.1$; APOGEE's infrared reads $A_K/A_0=$ \rxaAkPerAzero\ where MARCS
+has 0.118) and the temperature scale are common to all stars: register rows H3, H4, the population fit's systematics.
 
 \section{Temperature and extinction, fitted together}\label{sec:b14_fit}
 A giant's colours depend on its temperature and on the dust in front of it, nearly along the same direction, so the two
@@ -182,11 +227,12 @@ no parallax, no Gaia photometry, or the fit failed. \code{thermometer-summary} m
 thermometer did not fit, by why.
 
 \begin{codebox}
-\textbf{Modules.} \code{stars/\allowbreak{}thermometer} (\code{fit\_star}, \code{fit\_star\_metallicity},
+\textbf{Modules.} \code{stars/\allowbreak{}label\_luminosity} (\code{luminosity}, \code{ell\_of}),
+\code{spectral\_labels} (\code{measurements}), \code{stars/\allowbreak{}thermometer} (\code{fit\_star}, \code{fit\_star\_metallicity},
 \code{ExtinctionPrior}), \code{colour\_temperature}, \code{synthetic\_photometry}, \code{dust\_prior} (\code{DustMaps}),
 \code{metallicity} (\code{compare}, \code{read\_apogee}, \code{read\_galah}); tasks \code{tasks/thermometer}
-(\code{thermometer}, \code{thermometer-summary}), \code{tasks/dust\_prior}, \code{tasks/infrared}, \code{tasks/metallicity}.
+(\code{thermometer-labels}, \code{thermometer}, \code{thermometer-summary}), \code{tasks/dust\_prior}, \code{tasks/infrared}, \code{tasks/metallicity}.
 
-\textbf{Tests.} \code{test\_thermometer}, \code{test\_thermometer\_task}, \code{test\_colour\_temperature},
+\textbf{Tests.} \code{test\_label\_luminosity}, \code{test\_spectral\_labels}, \code{test\_thermometer}, \code{test\_thermometer\_task}, \code{test\_colour\_temperature},
 \code{test\_synthetic\_photometry}, \code{test\_dust\_prior}, \code{test\_infrared}, \code{test\_metallicity}.
 \end{codebox}

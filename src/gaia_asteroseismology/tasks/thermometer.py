@@ -36,6 +36,13 @@
   MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``; 6 the T_eff
   posterior on the grid's end, 3 000 or 5 600 K, its values kept but the grid's, not the star's: a star hotter than a
   giant, ``fit_star``'s ``teff_at_grid_edge``; 2026-12-03). Every reader keeps status 0 only.
+* ``thermometer-labels --sources S --match M --labels B --zero-point Z --bc-grid G`` (thermometer v5, T1.24,
+  2026-12-04; study 123): no fit. Every star with usable labels (``spectral_labels.measurements``: T_eff, [M/H], A₀ from
+  E(B − V), log g) takes ℓ from K_s and the parallax through MARCS's BC_K and A_K (``stars.label_luminosity``), the
+  3 × 3 covariance propagated; G, BP, RP do not enter (the labels used them). The same shard as ``thermometer``'s
+  (``teff`` = the spectra's, ``a0`` = the labels', ``chi2`` NaN, ``n_bands`` 1), and statuses 1 (no K_s), 2 (no
+  parallax), 4 (no MARCS model within reach of the star's log g), 7 (no usable labels: contaminated, spiked or missing;
+  out of T1). Index i of N takes stars i, i + N, …; all of them in one vectorised pass (~10⁶ stars a minute).
 * ``thermometer-summary --from-stage S --from-count N``: the shards into ``thermometer.npz`` (sorted by source_id) and
   ``summary.json`` (counts by status and by [Fe/H] source; the median errors). It sets status 6 again from the stored
   T_eff (within ``EDGE_K`` of the grid's ends: ``edge_status``), so shards fitted before the status get it too. The population fit reads it through
@@ -75,7 +82,8 @@ GAIA_MEAN_ERRORS = {"G": 0.003, "BP": 0.005, "RP": 0.005}     # mag: DR3's mean 
 FEH_PRIOR = (-0.2, 0.3)          # the population's [Fe/H] mean and width (population_model's defaults; A47)
 TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass", "wise_h_msig_2mass"),
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
-STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5, "grid_edge": 6}
+STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5, "grid_edge": 6,
+          "no_labels": 7}
 EDGE_K = 30.0                  # K: a T_eff this close to the grid's ends is the grid's, not the star's (``grid_edge``)
 SOURCES = {"none": 0, "gspspec": 1, "rvsxp": 3}   # 2 was GSP-Phot, dropped 2026-12-02; 3 the spectra's labels (v4)
 TEFF_SOURCES = {"photometry": 0, "spectra": 1}       # where a star's T_eff came from (v4)
@@ -306,6 +314,68 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
     part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
     checkpoint.unlink(missing_ok=True)
     return {"stars": int(n), "workers": int(workers), **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
+
+
+@task("thermometer-labels")
+def thermometer_labels(ctx, sources: str = "", match: str = "", labels: str = "", zero_point: str = "",
+                       bc_grid: str = ""):
+    """This index's stars, ℓ from K_s and the parallax given the spectra's labels (module docstring)."""
+    from ..stars import label_luminosity as ll
+    from ..stars.spectral_labels import measurements
+    from ..stars.synthetic_photometry import SyntheticPhotometry
+    if not sources or not match or not labels or zero_point == "":
+        raise ValueError("thermometer-labels needs --sources, --match, --labels and --zero-point (register C2)")
+
+    def load(p):
+        with np.load(_path(ctx, p), allow_pickle=False) as f:
+            return {k: f[k] for k in f.files}
+    cols = load(sources)
+    mine = np.arange(ctx.index, len(cols["source_id"]), ctx.count)
+    cols = {k: np.asarray(v)[mine] for k, v in cols.items()}
+    sid = np.asarray(cols["source_id"], np.int64)
+    n = sid.size
+    lab = load(labels)
+    il = _by_id(sid, lab)
+    meas = measurements({k: np.asarray(v)[np.maximum(il, 0)] for k, v in lab.items() if k != "source_id"})
+    usable = (il >= 0) & meas["usable_a0"]
+    mt = load(match)
+    im = _by_id(sid, mt)
+    ks_col, ks_err_col = TWOMASS["Ks"]
+    ks = np.where(im >= 0, np.asarray(mt[ks_col], float)[np.maximum(im, 0)], np.nan)
+    ks_sd = np.where(im >= 0, np.asarray(mt[ks_err_col], float)[np.maximum(im, 0)], np.nan)
+    plx = np.asarray(cols["parallax"], float) - float(zero_point)
+    plx_sd = np.asarray(cols["parallax_error"], float)
+    status = np.full(n, STATUS["fitted"])
+    status[~(np.isfinite(plx) & (plx > 0) & np.isfinite(plx_sd))] = STATUS["no_parallax"]
+    status[~(np.isfinite(ks) & np.isfinite(ks_sd) & (ks_sd > 0))] = STATUS["no_Ks"]
+    status[~usable] = STATUS["no_labels"]
+    go = status == STATUS["fitted"]
+    out = {"source_id": sid, "ell": np.full(n, np.nan), "tau": np.full(n, np.nan), "feh": np.full(n, np.nan),
+           "feh_measured": np.where(usable, meas["mh"], np.nan),
+           "feh_source": np.where(usable, SOURCES["rvsxp"], SOURCES["none"]), "cov": np.full((n, 3, 3), np.nan),
+           "teff": np.where(usable, meas["teff"], np.nan), "teff_sd": np.where(usable, meas["teff_sd"], np.nan),
+           "a0": np.where(usable, meas["a0"], np.nan), "a0_sd": np.where(usable, meas["a0_sd"], np.nan),
+           "chi2": np.full(n, np.nan), "n_bands": np.where(go, 1, 0), "status": status,
+           "teff_obs": np.where(usable, meas["teff"], np.nan),
+           "teff_source": np.where(usable, TEFF_SOURCES["spectra"], TEFF_SOURCES["photometry"]),
+           "filled": np.zeros(n, bool)}
+    if go.any():
+        r = ll.luminosity(SyntheticPhotometry(str(_path(ctx, bc_grid)) if bc_grid else None),
+                          teff=meas["teff"][go], teff_sd=meas["teff_sd"][go], a0=meas["a0"][go],
+                          a0_sd=meas["a0_sd"][go], logg=meas["logg"][go], feh=meas["mh"][go],
+                          feh_sd=meas["mh_sd"][go], ks=ks[go], ks_sd=ks_sd[go], parallax=plx[go],
+                          parallax_sd=plx_sd[go], rms_g=variability_rms(cols)[go])
+        idx = np.flatnonzero(go)
+        out["ell"][idx], out["tau"][idx], out["feh"][idx], out["cov"][idx] = r["ell"], r["tau"], r["feh"], r["cov"]
+        out["filled"][idx] = r["filled"]
+        bad = idx[~np.isfinite(r["ell"])]
+        out["status"][bad] = STATUS["failed"]
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    part = ctx.output_dir / f"thermometer_{ctx.index:04d}.part.npz"
+    np.savez(part, **out)
+    part.replace(ctx.output_dir / f"thermometer_{ctx.index:04d}.npz")
+    return {"stars": int(n), "filled": int(out["filled"].sum()),
+            **{k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()}}
 
 
 def edge_status(status, teff) -> np.ndarray:
