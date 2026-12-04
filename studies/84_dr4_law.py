@@ -32,10 +32,21 @@ thermometer stand-in) to test the run and the result book before DR4's data exis
 their errors, the arms beside the fit, the G bins against the brightest, the held-out stars' log scores for the two
 models.
 
+**v1, the law on the grid pilot** (``DR4_LAW_RUN=v1``, ``dr4-law-v1``; staged 2026-12-04, Alexandre: "it's ok if it
+comes out biased, it's a pilot"): the same stages on study 83's ``dr4-grid-pilot-v0`` (300 stars at S/N 3–10 and ≥ 10,
+the grid under ``t1-dr4``) with thermometer v4's measurements (its domain cut drops the few stars v4 puts outside T1's
+band; the pilot was selected on v3). **Biased by design**: the pilot is selected on measured S/N, which follows the
+amplitude and so ν_max at fixed (ℓ, τ); the fit models only the cut on (ℓ̂, τ̂). Expect ν_max's normalization (and the
+mass that carries it) low; the exponents less affected. No held-out stars in the pilot: no predictive stages. Seven
+tasks, one A100, 1 CPU, 64 GB, 1 h each (300 stars: minutes): worst 7 A100-hours. Submit after both the grid pilot's
+``merge/stars.h5`` and thermometer v4's summary exist.
+
 Usage (Alexandre submits, after ``dr4-bright-grid-v0``'s ``merge``; plan on the machine that submits):
 
     gaia-seismo-jobs plan studies/84_dr4_law.py --machine rusty
     gaia-seismo-jobs submit dr4-law-v0 --context --resources
+    DR4_LAW_RUN=v1 gaia-seismo-jobs plan studies/84_dr4_law.py --machine rusty    # the grid pilot's law (v1)
+    gaia-seismo-jobs submit dr4-law-v1 --context --resources
 """
 from __future__ import annotations
 
@@ -48,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 NAME = "dr4-law-v0"
 SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz"}
 DRY = {"stars": "rehearsal-v1-pilot-r2/merge1/stars.h5", "measurements": "rehearsal-v1-pilot-r2/survey/thermometer.npz"}
+V1 = {"stars": "dr4-grid-pilot-v0/merge/stars.h5", "measurements": "dr4-thermometer-v4/thermo-summary/thermometer.npz"}
 G_BINS = 4
 HOLD_OUT_SKY = "test"          # the network's test lune (rehearsal.held_out_by_sky), not a random share
 FIT = {"domain": "t1", "hold_out_sky": HOLD_OUT_SKY, "max_draws": 1024, "maxiter": 10_000}
@@ -59,9 +71,10 @@ def run(dry: bool = False, root: str = ""):
     """The run (module docstring); ``dry``: on the rehearsal's pilot r2, no resources (run locally, ``root`` the runs'
     folder)."""
     from gaia_asteroseismology.tasks import Run, Stage
-    src = DRY if dry else SOURCE
-    name = NAME + ("-dry" if dry else "")
-    res = {} if dry else GPU
+    v1 = not dry and os.environ.get("DR4_LAW_RUN") == "v1"
+    src = DRY if dry else (V1 if v1 else SOURCE)
+    name = "dr4-law-v1" if v1 else NAME + ("-dry" if dry else "")
+    res = {} if dry else ({**GPU, "time": "01:00:00"} if v1 else GPU)
     fit = {**FIT, **src}
     pred = {**src, "domain": "t1", "hold_out_sky": HOLD_OUT_SKY, "max_draws": FIT["max_draws"], "n_theta": 64}
     stages = [Stage("fit", "population-fit", fit, resources=res),
@@ -69,11 +82,12 @@ def run(dry: bool = False, root: str = ""):
               Stage("fit-contam", "population-fit", {**fit, "model": "baseline+contamination"}, resources=res)]
     stages += [Stage(f"fit-g{k}", "population-fit", {**fit, "g_bin": f"{k}/{G_BINS}"}, resources=res)
                for k in range(1, G_BINS + 1)]
-    if dry or os.environ.get("DR4_LAW_UNVEIL") == "1":    # the held-out lune scored: once, after the model is frozen
+    if (dry or os.environ.get("DR4_LAW_UNVEIL") == "1") and not v1:   # the held-out lune: once, the model frozen
         stages += [Stage("predictive", "population-predictive", {**pred, "fit": f"{name}/fit/fit.npz"}, resources=res,
                          depends_on=("fit",)),
                    Stage("pred-contam", "population-predictive", {**pred, "fit": f"{name}/fit-contam/fit.npz",
                                                                    "model": "baseline+contamination"},
                          resources=res, depends_on=("fit-contam",))]
-    return Run(name, tuple(stages), description="Study 84: the law from DR4's pilot (the fit, its arms, the G bins, "
-                                                "the held-out check)" + (", dry run on the rehearsal" if dry else ""))
+    what = ("the law from the grid pilot (S/N-selected: biased by design), thermometer v4" if v1 else
+            "the law from DR4's pilot (the fit, its arms, the G bins, the held-out check)")
+    return Run(name, tuple(stages), description="Study 84: " + what + (", dry run on the rehearsal" if dry else ""))
