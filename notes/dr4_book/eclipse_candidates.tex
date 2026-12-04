@@ -168,8 +168,8 @@ The eclipse's length agrees roughly: in a \tessFiftyOneOrbit\,$R_\odot$ orbit (K
 central eclipse of \tessFiftyOneHours{} hours needs the two radii to sum to at least \tessFiftyOneRadiusSum\,$R_\odot$.
 Such a companion swings the F star's radial velocity by about $\pm\tessFiftyOneSemiAmplitude$\,km/s every
 \tessFiftyOneP{} days. DR3 has its mean velocity ($\kvDrThreeFiftyOneRv$\,km/s from \kvDrThreeFiftyOneRvTransits{} RVS
-transits) but no measure of its scatter, given only for $G_\mathrm{RVS}\le12$ (it is \kvDrThreeFiftyOneGrvs); DR4's epoch velocities, a few
-km/s each, settle it and give the companion's mass.
+transits) but no measure of its scatter, given only for $G_\mathrm{RVS}\le12$ (it is \kvDrThreeFiftyOneGrvs). DR4 measures
+the swing: \eboFiftyOneK\,km/s (below).
 \item \emph{HS Cet} is a slightly evolved F star ($T_\mathrm{eff}=\kvDrThreeHsTeff$\,K, $\log g=\kvDrThreeHsLogg$,
 $R=\kvDrThreeHsRadius\,R_\odot$), \emph{\#4} a Sun-like star near the end of its main sequence
 ($T_\mathrm{eff}=\kvDrThreeFourTeff$\,K, $R=\kvDrThreeFourRadius\,R_\odot$).
@@ -177,6 +177,7 @@ $R=\kvDrThreeHsRadius\,R_\odot$), \emph{\#4} a Sun-like star near the end of its
 transits, a constant velocity ruled out (DR3's chance \kvDrThreeFifteenRvChance): a spectroscopic binary, or the pair DR4
 resolves blending in the spectrograph's window as it blends in the photometer's (DR3's RUWE 13, parallax
 \kvDrThreeFifteenParallax${}\pm{}$\kvDrThreeFifteenParallaxError\,mas). TESS's flat light curve stands: no eclipses.
+DR4 has no orbit for it and lists it, with \#4, among the stars with a resolved close neighbour (below).
 \end{itemize}
 The candidates as a whole are mostly dwarfs: of the \kvMgStars{} with a parallax, \kvMgGiants{} have $M_G<\kvGiantMg$,
 \kvMgBetween{} lie between and \kvMgDwarfs{} have $M_G\ge\kvDwarfMg$ (median \kvMgMedian); GSP-Phot puts
@@ -194,6 +195,74 @@ estimate, $A_G$ taken as 0), GSP-Phot's $T_\mathrm{eff}$ and $\log g$, FLAME's r
 transits, range and chance of being constant (DR3 gives the last two only for $G_\mathrm{RVS}\le12$).}
 \label{tab:drb_kv_physics}
 \end{table}
+
+\paragraph{What DR4's orbits say (study 120, Table~\ref{tab:drb_kv_orbits}).} DR4 fits orbits to the stars whose
+astrometry or radial velocities wobble (its non-single-star tables), and gives each source's mean velocity. Of the
+\eboStars{} stars read on the mirror (the shortlist, the four eclipsing binaries and \#362), \eboOrbits{} have a
+two-body orbit, \eboSbOne{} of them from the radial velocities (SB1: one star's lines seen). For an SB1 the period $P$,
+the velocity's semi-amplitude $K_1$ and the eccentricity $e$ give the mass function,
+\begin{equation*}
+f(M) = \frac{P K_1^3 (1-e^2)^{3/2}}{2\pi G} = \frac{(M_2\sin i)^3}{(M_1+M_2)^2},
+\end{equation*}
+which gives the companion's mass $M_2$ once the star's mass $M_1$ (FLAME's, DR3) and the inclination $i$ are known; an
+eclipse needs $i\approx90^\circ$, so $\sin i\approx1$.
+\begin{itemize}
+\item \emph{\#51 is confirmed: an F star with an M-dwarf companion.} DR4's SB1 orbit has $P=\eboFiftyOnePeriod\pm
+\eboFiftyOnePeriodError$\,d, TESS's period within \eboFiftyOnePeriodSigma\,$\sigma$, from \eboFiftyOneGood{} of
+\eboFiftyOneObs{} RVS epochs; $K_1=\eboFiftyOneK\pm\eboFiftyOneKError$\,km/s, the swing predicted from TESS's companion
+(about \tessFiftyOneSemiAmplitude\,km/s); $e=\eboFiftyOneEcc\pm\eboFiftyOneEccError$, circular within
+\eboFiftyOneEccSigma\,$\sigma$. Then $f(M)=\eboFiftyOneMassFunction\,M_\odot$, and with $M_1=\eboFiftyOneMOne\,M_\odot$,
+$M_2=\eboFiftyOneMTwo\,M_\odot$ (\eboFiftyOneMTwoLow--\eboFiftyOneMTwoHigh, from $K_1$'s and $e$'s errors and $M_1$ to
+$\pm\eboMOneSpread\,M_\odot$). An M dwarf of that mass has a radius of about $0.3\,R_\odot$: the eclipse's depth
+(\tessFiftyOneCompanionRadius\,$R_\odot$) and the velocities, measured apart, agree.
+\item \emph{\#362} (ASAS-SN's detached eclipsing binary, \kvSurveyAsassnEaPeriod\,d) has an SB1 orbit at
+$P=\eboThreeSixtyTwoPeriod$\,d, $K_1=\eboThreeSixtyTwoK\pm\eboThreeSixtyTwoKError$\,km/s: $M_2=\eboThreeSixtyTwoMTwo\,M_\odot$
+(\eboThreeSixtyTwoMTwoLow--\eboThreeSixtyTwoMTwoHigh) around a star of $\eboThreeSixtyTwoMOne\,M_\odot$ near the end of its
+main sequence ($M_G=\eboThreeSixtyTwoMG$). A K dwarf; no giant. Its own Gaia light curve confirms the eclipse
+(Figure~\ref{fig:drb_ebo01}): \eboThreeSixtyTwoDips{} of its \eboThreeSixtyTwoEpochs{} epochs dip, the deepest by
+\eboThreeSixtyTwoDeepest\,ppt, and all \eboThreeSixtyTwoInEclipse{} fall at the mid-eclipse that ASAS-SN's epoch and DR4's
+period predict \eboThreeSixtyTwoCycles{} cycles later (\eboThreeSixtyTwoOffsets{} hours from it). Neither the time nor
+the period comes from Gaia's photometry, so nothing was fitted; that the dips land there by chance has probability
+\eboThreeSixtyTwoFoldChance. They span \eboThreeSixtyTwoSpan{} hours, about the \eboThreeSixtyTwoHours{} hours a central
+eclipse lasts here (FLAME's radius, $R_2\approx\eboThreeSixtyTwoMTwo\,R_\odot$) if mid-eclipse falls an hour after the
+prediction, within the \eboThreeSixtyTwoDriftHours{} hours the period's error moves it over those cycles. Two flat epochs
+(one Gaia transit) also fall near a predicted eclipse, but \eboThreeSixtyTwoFlatCycles{} cycles away, where that error alone moves the
+prediction by \eboThreeSixtyTwoFlatSlack{} hours.
+\item \emph{\#66 may eclipse, and nobody has looked.} DR4 fits its astrometry and velocities together:
+$P=\eboSixtySixPeriod$\,d, $e=\eboSixtySixEcc$, $i=\eboSixtySixInclination\pm\eboSixtySixInclinationError^\circ$. It
+eclipses if $\cos i<(R_1+R_2)/r$, with $r=a(1-e^2)/(1+e\sin\omega)$ the separation at conjunction: for radii summing to
+\eboSumRadii\,$R_\odot$ and \eboSumMass\,$M_\odot$ in all (assumed: DR3 has no FLAME radius for it), $i>\eboSixtySixNeeded^\circ$,
+a chance of \eboSixtySixChance{} given DR4's inclination. The eclipse would last about \eboSixtySixHours{} hours every
+\eboSixtySixPeriod\,d. TESS has never observed it. It is not a giant either ($M_G=\eboSixtySixMG$, no extinction estimate).
+\item \emph{\#87 and \#20}: SB1 orbits of \eboEightySevenPeriod\,d and \eboTwentyPeriod\,d, neither at the period TESS
+found (\eboEightySevenTessPeriod\,d and \eboTwentyTessPeriod\,d, both flagged suspect; \#20 badly blended in TESS).
+\#87's companion is at least \eboEightySevenMTwo\,$M_\odot$. \emph{\#2}'s orbit is astrometric, \eboTwoPeriod\,d at
+$i=\eboTwoInclination^\circ$: it cannot eclipse, and TESS's \eboTwoTessPeriod-day signal is something else.
+\end{itemize}
+HS Cet has no DR4 velocities. \eboPairs{} of the \eboStars{} (\#4 and \#15 among them) have a resolved close neighbour
+in DR4's multiplicity table, the blending their dips and \#15's velocity range point to. DR4 holds epoch velocities for
+all \eboStars{}. DR4 marks none of them as eclipsing: none is in its eclipsing-binary table or flagged for it in
+its variability summary, \#51's and \#362's orbits are velocity solutions with their eclipse columns empty, and its
+photometric variability flag calls \eboNonVariable{} of the \eboStars{} non-variable, \#51 included. Gaia's sparse
+sampling misses eclipses this short; the eclipses are TESS's (and ASAS-SN's), the orbits DR4's.
+
+\begin{table}[htbp]
+\centering
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{\input{kv_eb_orbits.tex}}
+\caption{DR4's two-body orbits among the \eboStars{} stars: the solution (SB1, from the velocities; Orbital, from the
+astrometry; AstroSpectroSB1, both), period, eccentricity, semi-amplitude, mass function, inclination (astrometric
+solutions only), the companion's mass (edge-on for \#51 and \#362, which eclipse; $\geq$: a minimum, $\sin i=1$), and
+the light curve's period (TESS; $^a$ ASAS-SN; $^\dagger$ TESS's suspect detections).}
+\label{tab:drb_kv_orbits}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{ebo01_362_fold}
+\caption{ebo01: \#362's Gaia light curve (left; red, the dips) and its epochs against the hours from the mid-eclipse
+ASAS-SN's epoch and DR4's period predict (right; grey, a central eclipse's predicted length).}\label{fig:drb_ebo01}
+\end{figure}
 
 \paragraph{Not targets.} \#3 and \#77 lose 80--97\,\% of their flux on a few passes: two stars eclipsing each other cannot
 do that unless the dimmer is dark and covers the brighter whole, so Gaia's window most likely missed the star. DR3 has
@@ -226,8 +295,7 @@ candidates dipping at each shared time; orange, the common windows.}\label{fig:d
 of the candidates' dip epochs. The dips must be found from the stars themselves; our reading of the flag word is to
 check against DR4's documentation (dr4\_assumptions A3, C6).
 
-\paragraph{Next.} \#51's DR4 epoch radial velocities, against the $\pm\tessFiftyOneSemiAmplitude$\,km/s an M-dwarf
-companion would cause (a fetch on the mirror, planned); \#15's dips against the scan angle, to confirm them the pair's;
+\paragraph{Next.} \#66's Gaia dips against the conjunction times DR4's orbit predicts; \#15's dips against the scan angle, to confirm them the pair's;
 \#51's and \#4's DR4 flags (the match rerun with the current catalogue's stars, Alexandre's call); TESS's detection made robust to its ramps and
 scattered light before its counts are used; study 110 rerun on the widened windows (Alexandre's
 call, it renumbers the candidates).
