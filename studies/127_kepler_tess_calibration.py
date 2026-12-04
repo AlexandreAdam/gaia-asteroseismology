@@ -23,13 +23,15 @@ source_id, it is checked against the pre-cut star's DR3 id. Stars in DR4's held-
 stars, the grid pilot's size. The bins stop at 20 µHz: above it Gaia's 46 µHz spin alias makes another test, and the
 interim prior ``t1-dr4`` reaches ν_c = 2.5 d⁻¹ (29 µHz).
 
-**The run** (``kepler-tess-calibration-v0``), the grid pilot's per-star fit unchanged (study 83's ``GRID_PILOT_STAGE``:
+**The run** (``kepler-tess-calibration-v1``), the grid pilot's per-star fit unchanged (study 83's ``GRID_PILOT_STAGE``:
 ``star-stage --method grid``, prior ``t1-dr4``, 8 LSP bands, 30 min a star, the fixed blend prior) on the chosen
 stars' light curves from the network pilot's clean files (the widened common windows dropped), with the giants'
 instrument (``INSTRUMENT``, study 124: each star's jitter max(j₀ e^η, j_g(G, BP−RP))). Beyond BP−RP 2.5 the red
 giants' white noise is 1.5–9 times the bright run's jitter, and the grid pilot's ν_max excess follows colour; most
 Kepler and TESS giants are red, so on the old file the run would measure that missing noise, not the calibration.
-Submit it once ``dr4-instrument-giants-v0`` has finished.
+The floor is v1's, fitted without the held-out sky (Alexandre, 2026-12-04: the held-out stars are kept even from the
+noise model; v0's included the lune and the bulge wedge). Submit it once ``dr4-instrument-giants-v1`` has finished.
+``kepler-tess-calibration-v0`` failed at its pilot (submitted on a commit without ``--source-ids``) and ran nothing.
 
    pilot   pilot-select   the named stars only (``--source-ids``), every one kept that passes T1's G range, 30 G
                           rows and the excess scale's cut; 1 genx task, 1 CPU, 16 GB, 3 h (it reads every clean file)
@@ -62,7 +64,7 @@ Usage:
                                                              # Yu 2020's KICs and of Hon's stars below 25 µHz (MAST)
     python studies/127_kepler_tess_calibration.py --match    # the match and the choice -> data/kepler_tess/stars.npz
     gaia-seismo-jobs plan studies/127_kepler_tess_calibration.py --machine rusty   # on the laptop: the ids are local
-    gaia-seismo-jobs submit kepler-tess-calibration-v0 --context --resources
+    gaia-seismo-jobs submit kepler-tess-calibration-v1 --context --resources
     python studies/127_kepler_tess_calibration.py --read     # after fetching merge/: the comparison, figure kc01
 
 Only KIC and TIC numbers go to MAST; nothing about our stars. Writes ``data/kepler_tess/`` (never committed) and ~100 MB
@@ -89,8 +91,8 @@ _spec = importlib.util.spec_from_file_location("campaign", Path(__file__).resolv
 campaign = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(campaign)
 
-NAME = "kepler-tess-calibration-v0"
-INSTRUMENT = "dr4-instrument-giants-v0/instrument/instrument.npz"   # study 124's giants' floor (2026-12-04)
+NAME = "kepler-tess-calibration-v1"
+INSTRUMENT = "dr4-instrument-giants-v1/instrument/instrument.npz"   # study 124's floor without the held-out sky
 OUT = support.DATA / "kepler_tess"
 PRECUT = support.DATA / "runs" / "dr4-mirror-slim-v0" / "slim" / "precut.npz"
 REHEARSAL = support.DATA / "dr3_rehearsal"

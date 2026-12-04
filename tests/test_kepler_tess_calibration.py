@@ -64,7 +64,7 @@ def test_the_run_names_the_stars_and_stays_within_the_limits(kc):
     assert stars.count == math.ceil(ids.size / kc.STARS_PER_TASK) and merge.config["from_count"] == stars.count
     assert stars.config["method"] == "grid" and stars.config["prior"] == "t1-dr4"
     assert pilot.config["instrument"] == stars.config["instrument"] == kc.INSTRUMENT    # the giants' floor
-    assert kc.INSTRUMENT.startswith("dr4-instrument-giants-v0/")
+    assert kc.INSTRUMENT.startswith("dr4-instrument-giants-v1/")  # the floor without the held-out sky
     assert pilot.resources["partition"] == merge.resources["partition"] == "genx"
     assert pilot.resources["cpus_per_task"] == 1 and stars.resources["cpus_per_task"] == 1
     assert stars.resources["gres"] == "gpu:1" and len(r.stages) <= 50 and sum(s.count for s in r.stages) <= 500
