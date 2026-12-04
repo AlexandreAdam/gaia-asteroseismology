@@ -22,7 +22,11 @@
 84). Before the release the book is built on the rehearsal's pilot (simulated DR4 files) to test the chain and the
 figures; its numbers then describe that simulation, not Gaia.}}
 
+\setcounter{tocdepth}{1}
+\tableofcontents
+
 \chapter*{At a glance}
+\addcontentsline{toc}{chapter}{At a glance}
 \begin{center}
 \begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.74\textwidth}@{}}
 \toprule
@@ -55,6 +59,7 @@ the held-out check & \drbPredStars{} stars; log score \drbPredScore{} (baseline)
 \end{center}
 
 \chapter*{How to read the checks}
+\addcontentsline{toc}{chapter}{How to read the checks}
 Each check figure shows what DR4 gives beside what the simulation or the rehearsal predicts (a line, a band or a value
 in its caption, after ``Expect''): inside, the step passed; outside, the runbook's case for it. The checks follow the
 runbook's go/no-go points: D0 the list, D1 the instrument, thermometer and pilot, D2 the per-star stage, D2b the law.
@@ -406,7 +411,7 @@ can now take a blended star's extra scatter as that star's own white excess, rat
 stars that prefer the scan-angle columns needs each star's excess probability, which the refit's output does not keep
 (a small change to the instrument task), or study 109 run again against the refit. Neither holds the bright pilot.
 
-\section{The giants' own white noise (study 124, 2026-12-04)}\label{sec:drb_white_noise}
+\section{The giants' own white noise and the jitter's recalibration (study 124, 2026-12-04)}\label{sec:drb_white_noise}
 \paragraph{The question.} The stage adds to every epoch's reported error a jitter $j$ learned from quiet dwarfs and
 subgiants (above). If $j$ were the stars' own variability read as instrument noise, it would wash out signal that the
 template's Harvey part should take, and Gaia's reported errors should stand alone.
@@ -510,6 +515,20 @@ j_g(G,{\rm colour})\big)$, $j_g$ the giants' zero-lag white noise (the linear ex
 in $G$ at the star's colour bin: never lower than the quiet stars', raised where the giants need it
 (\code{InstrumentFit.with\_giants}; the instrument file \code{dr4-instrument-giants-v0}, which every later star stage
 reads).
+
+\paragraph{Where it is fitted.} DR4's held-out sky (the lune and the bulge wedge) is kept even from the noise model:
+the table is fitted on the \gwsStars{} T1 candidates outside it, the \gwsHeld{} inside it (\gwsHeldShare\,\%) never
+used (gwn03). Its stability across the sky is checked by cross-validation rather than a held-out set: the table refitted
+eight times, each of the eight sky sectors the law's cross-validation uses left out in turn
+(\code{dr4-instrument-giants-v1}, running; a first table, v0, had included the held-out sky and is retired).
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn03_noise_fit_sky}
+\caption{gwn03, where the noise model is fitted, in Galactic coordinates: left, T1's candidates per pixel that the
+table's fit uses (the held-out sky, the lune and the bulge wedge, white: never fitted); right, each pixel's sky sector,
+left out in turn by the cross-validation.}
+\end{figure}
 
 \begin{figure}[htbp]
 \centering
@@ -1131,7 +1150,21 @@ fifth of them lie within 0.15\,dex of the relation and nearly half more than a f
 narrow posteriors; the mass alone (0.8 to
 2\,M$_\odot$ moves the expected value by a factor 2.5 at most) cannot place them there.
 
-\paragraph{Eclipses?} An eclipse only dims, and a few epochs in eclipse are sharp one-sided features that could pull
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpf01_numax_expected}
+\caption{gpf01, the grid pilot's stars in T1's band: each star's $\nu_{\max}$ (the median of its posterior, the bars its
+16th--84th percentiles, from the grid's cells) against the value expected from thermometer v5's $L$ and $T_{\rm eff}$
+at 1.2\,M$_\odot$; left S/N 3--10, right S/N $\ge10$. Solid, equality; dotted, a factor 2 either way.}
+\end{figure} The sheets (one a star, study 112 with \code{FIRST\_LOOK\_RUN}) are to say why: the template on a
+higher-frequency feature, the LSP taking the oscillations' power, or grids not yet settled. The leading explanation
+since: the red giants' white noise is underestimated by 1.5--9 times, and the excess follows colour
+(Sec.~\ref{sec:drb_white_noise}). The law on this pilot
+(\code{dr4-law-v1}) waits on the answer; it is biased by the S/N selection in any case. Eclipses do not explain it
+(Sec.~\ref{sec:drb_dips}).
+
+\section{Dips and eclipses in the giants (studies 125, 126, 2026-12-04)}\label{sec:drb_dips}
+\paragraph{The question.} An eclipse only dims, and a few epochs in eclipse are sharp one-sided features that could pull
 $\nu_{\max}$ up. Study 125 flags the stars whose faint excursions outnumber and outreach their bright ones (each epoch
 against the neighbouring visits' median; clear at five or more such epochs, twice the bright ones, and the third-deepest
 four times the third-highest), and the same rules on the light curves turned upside down give the chance level. On the
@@ -1153,15 +1186,11 @@ from 10 to 1\,000\,d: a giant behind dust rather than a binary.
 
 \begin{figure}[htbp]
 \centering
-\drbFigure{1}{gpf01_numax_expected}
-\caption{gpf01, the grid pilot's stars in T1's band: each star's $\nu_{\max}$ (the median of its posterior, the bars its
-16th--84th percentiles, from the grid's cells) against the value expected from thermometer v5's $L$ and $T_{\rm eff}$
-at 1.2\,M$_\odot$; left S/N 3--10, right S/N $\ge10$. Solid, equality; dotted, a factor 2 either way.}
-\end{figure} The sheets (one a star, study 112 with \code{FIRST\_LOOK\_RUN}) are to say why: the template on a
-higher-frequency feature, the LSP taking the oscillations' power, or grids not yet settled. The leading explanation
-since: the red giants' white noise is underestimated by 1.5--9 times, and the excess follows colour
-(Sec.~\ref{sec:drb_white_noise}). The law on this pilot
-(\code{dr4-law-v1}) waits on the answer; it is biased by the S/N selection in any case.
+\drbFigure{0.6}{gpe01_dips_rises}
+\caption{gpe01, the grid pilot's stars against their own Gaussian-process models: each star's epochs below
+($z<-3$) against above ($z>3$), each visit predicted from the others; dotted, equal numbers. No star passes the periodic
+eclipse test.}
+\end{figure}
 
 \chapter{The stars}
 Each star's $\nu_{\max}$ (the median of its posterior) against its luminosity from the thermometer: the scaling relations

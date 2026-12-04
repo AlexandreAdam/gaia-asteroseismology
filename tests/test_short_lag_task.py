@@ -128,3 +128,53 @@ def test_the_summary_drops_the_held_out_sky_and_refits_by_sky_fold(tmp_path):
     assert folds["j0_linear"].shape[0] == 4
     assert folds["fold_stars"].sum() == int((fold_by_sky(sid, 4) >= 0).sum())
     assert r["fold_max_relative_departure"] < 0.5
+
+
+def _error_stars(rng, n, colour, scale, floor, walk=4e-4):
+    """Synthetic pairs: per epoch σ drawn over a factor ~3, true variance scale·σ² + floor², and a signal adding
+    walk² × lag (days) to each pair's difference."""
+    stars = {"source_id": rng.integers(1, 2**59, n, dtype=np.int64) * 8, "G": np.full(n, 11.0),
+             "bp_rp": np.full(n, colour), "sigma": np.full(n, 6e-4), "j_applied": np.full(n, 7e-4),
+             "short": [], "next": []}
+    for _ in range(n):
+        for name in ("short", "next"):
+            m = 12
+            s1, s2 = rng.uniform(3e-4, 1e-3, m), rng.uniform(3e-4, 1e-3, m)
+            var = scale * (s1**2 + s2**2) + 2 * floor**2 + walk**2 * sl.LAGS[name] * 24
+            stars[name].append((rng.normal(0, np.sqrt(var)), s1**2 + s2**2))
+    return stars
+
+
+def test_the_error_table_recovers_each_bin_s_scale_and_floor():
+    """Two bins with different truths (blue: errors overstated, red: understated): the table's zero-lag line recovers
+    each scale and floor; the cross-validated pulls have unit width."""
+    rng = np.random.default_rng(7)
+    blue = _error_stars(rng, 2000, 1.5, 0.6, 7e-4)
+    red = _error_stars(rng, 2000, 3.0, 2.5, 1.5e-3)
+    stars = {k: (np.concatenate([blue[k], red[k]]) if not isinstance(blue[k], list) else blue[k] + red[k])
+             for k in blue}
+    t = sl.error_table(stars, g_edges=(10.0, 12.0), colour_edges=(1.0, 2.0, 4.0), n_cells=4, min_pairs=100)
+    # where the floor dominates (blue) the scale and the floor trade off: each loosely, their sum's variance tightly
+    assert abs(t["scale"][0, 0] - 0.6) < 0.3 and abs(t["scale"][0, 1] - 2.5) < 0.5
+    assert abs(t["floor"][0, 0] - 7e-4) < 2e-4 and abs(t["floor"][0, 1] - 1.5e-3) < 4e-4
+    v_true = 0.6 * 5e-7 + 4.9e-7                                   # at σ̄² = 5e-7, the blue bin's middle
+    assert abs(t["scale"][0, 0] * 5e-7 + t["floor"][0, 0] ** 2 - v_true) / v_true < 0.08
+    half = np.arange(4000) % 2 == 0
+    train = sl.error_table(sl.subset(stars, half), g_edges=(10.0, 12.0), colour_edges=(1.0, 2.0, 4.0), n_cells=4,
+                           min_pairs=100, edges_from=t)
+    width = sl.fold_pulls(sl.subset(stars, ~half), train, n_cells=4)
+    assert np.isfinite(width).sum() == 8 and np.all(np.abs(width - 1.0) < 0.1)
+
+
+def test_the_instrument_takes_the_error_model():
+    """``with_error_model``: the star's InstrumentModel carries the scale, its jitter the floor (times the sky factor);
+    the noise variance is s σ² + j²; a colour bin without a fit keeps the old rule."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    fit = InstrumentFit(g_edges=np.array([8.0, 13.0]), colour_edges=np.array([0.5, 6.0]), j0=np.full((1, 1), 7e-4),
+                        j0_error=np.full((1, 1), 0.1), eps=np.full((1, 1), 0.01), n_bin=np.full((1, 1), 100))
+    model = fit.with_error_model([8.0, 13.0], [1.0, 2.5, 6.0], [[0.6, 2.4]], [[5e-4, np.nan]])
+    inst = model.instrument_for(0, 11.0, 1.8)
+    assert np.isclose(inst.error_scale, 0.6) and np.isclose(inst.jitter, 5e-4)
+    assert np.isclose(inst.noise_variance(np.array([1e-3]), 0)[0], 0.6 * 1e-6 + 2.5e-7)
+    red = model.instrument_for(0, 11.0, 3.0)                       # no floor fitted there: the old jitter, scale 1
+    assert np.isclose(red.error_scale, 1.0) and np.isclose(red.jitter, 7e-4)

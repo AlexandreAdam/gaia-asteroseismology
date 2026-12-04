@@ -145,6 +145,15 @@ leave T1. ~21 µs a star (laptop, 2×10⁵ stars): one genx task of 1 core, 16 G
 and the slim copy as before. 3 jobs, 3 tasks, worst 1.2 core-hours; writes one shard (~250 MB), the summary and its
 slim copy (~170 MB).
 
+**Run ``dr4-npe-pilot-v1``: the retrained network on the grid pilot's stars** (2026-12-04, Alexandre: "network should
+be trained enough that we can run pilots with them"; ``DR4_CAMPAIGN_STEP=npe-pilot-v1``). Study 119's unguided head
+(500k steps), under its own prior ``t1-dr4``, on the grid pilot's 300 stars (``pilot.h5``), so that each star's NPE-IS
+posterior is scored against its grid posterior; the giants' instrument (study 124's floor v1) and thermometer v5;
+4 096 importance draws, rung 1 at 16 384 on the flagged and failed. Stages ``stars`` (20 A100 tasks of 15 stars, 1 CPU,
+32 GB, 1 h, stopping at 50 min), ``merge``, ``rung1`` (the same), ``merge1``: 4 jobs, 42 tasks, worst 40 A100-hours,
+expected ~3 (300 stars × ~10 A100-s and setup). Submit after the head's export and ``dr4-instrument-giants-v1``'s
+instrument exist. The conditioned head follows from these posteriors (study 115's loop).
+
 **Run ``dr4-grid-pilot-v0``: the grid on DR4's informative stars** (2026-12-03, Alexandre: "run the grid on a set of pilot
 stars at high SNR"; ``DR4_CAMPAIGN_STEP=grid-pilot``). On DR4 S/N ≥ 3 is not high (the candidates' median is 3.7; 1.4 ×
 10⁵ have S/N ≥ 10), so the pilot takes S/N 3–10 and ≥ 10 × the three sampling cells, 50 a cell, 300 stars, in T1's band
@@ -198,6 +207,7 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     DR4_CAMPAIGN_STEP=thermometer-v3 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the step fixed
     DR4_CAMPAIGN_STEP=thermometer-v4 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # T_eff from spectra
     DR4_CAMPAIGN_STEP=thermometer-v5 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # L from K_s
+    DR4_CAMPAIGN_STEP=npe-pilot-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # study 119's head
     DR4_CAMPAIGN_STEP=grid-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after v4's summary
     gaia-seismo-jobs submit dr4-thermometer-v3 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
@@ -535,6 +545,36 @@ def thermometer_v5(local: bool = False) -> Run:
                    "[M/H] and extinction (no fit)")
 
 
+NPE_PILOT_V1 = "dr4-npe-pilot-v1"
+HEAD_DR4 = "network-dr4-v0/unguided/model_00.eqx"           # study 119's unguided network (the run's 500k-step export)
+GIANT_INSTRUMENT = "dr4-instrument-giants-v1/instrument/instrument.npz"   # study 124's floor, the held-out sky kept out
+NPE_PILOT_V1_TASKS = 20                                     # 300 stars, 15 a task
+
+
+def npe_pilot_v1(local: bool = False) -> Run:
+    """The retrained network on the grid pilot's stars (``NPE_PILOT_V1``; DR4_CAMPAIGN_STEP=npe-pilot-v1; 2026-12-04):
+    the same 300 stars (``GRID_PILOT``'s ``pilot.h5``), so that each star's NPE-IS posterior is scored against its grid
+    posterior; study 119's unguided head (``HEAD_DR4``) under its own prior ``t1-dr4``, the giants' instrument
+    (``GIANT_INSTRUMENT``: every star's jitter at least its measured white noise) and thermometer v5; 4 096 importance
+    draws, then rung 1 at 16 384 on the flagged and failed stars. The conditioned network follows from these posteriors
+    (a law fit, its population centres, the conditioned pass: study 115's loop)."""
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    n = 1 if local else NPE_PILOT_V1_TASKS
+    stage = {**STAGE_OPTIONS, **NPE, "head": HEAD_DR4, "prior": "t1-dr4", "task_minutes": 50.0,
+             "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": GIANT_INSTRUMENT,
+             "thermometer": THERMO_V5_SUMMARY}
+    return Run(NPE_PILOT_V1, (
+        Stage("stars", "star-stage", stage, count=n, resources=res("stars")),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
+              depends_on=("stars",)),
+        Stage("rung1", "star-stage", {**stage, **RUNG1, "head": HEAD_DR4, "fallback_from": f"{NPE_PILOT_V1}/merge/stars.h5"},
+              count=n, resources=res("stars"), depends_on=("merge",)),
+        Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": n, "over_stage": "merge"},
+              resources=res("merge"), depends_on=("rung1",)),
+    ), description="Study 83, the retrained network's pilot: unguided NPE-IS (study 119's head, t1-dr4, the giants' "
+                   "instrument, thermometer v5) on the grid pilot's 300 stars, and rung 1")
+
+
 def grid_pilot(local: bool = False) -> Run:
     """The grid pilot (``GRID_PILOT``; DR4_CAMPAIGN_STEP=grid-pilot; 2026-12-03): 300 stars in T1's band by thermometer
     v3 (``GRID_PILOT_THERMOMETER``, done: the band only), outside the held-out sky, at S/N 3–10 and ≥ 10
@@ -622,6 +662,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return npe_pilot()
     if step == "grid-pilot":
         return grid_pilot()
+    if step == "npe-pilot-v1":
+        return npe_pilot_v1()
     if step == "thermometer-v5":
         return thermometer_v5()
     if step == "thermometer-v4":

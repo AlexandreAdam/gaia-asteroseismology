@@ -940,6 +940,22 @@ The next star stage (grid or NPE-IS) takes `--instrument dr4-instrument-giants-v
 `summary.json`'s `held_out_dropped` (~18 % of the stars) and the folds' relative departure from the full table (small
 in the bins that matter: the red ones).
 
+**The calibrated error table** (T1.25 (e), built 2026-12-04): from the same shards without the held-out sky, each
+(G, colour) bin's per-epoch variance in five cells of reported σ at zero lag, and per bin the line s σ² + j² through
+them (`short-lag-errors`); cross-validated over the 8 sky sectors (the left-out sector's short-lag pulls, unit width
+where the model is right); then the instrument file with it (`instrument-errors`: every star's noise s σ² + (j e^η)²).
+
+```bash
+STUDY124_RUN=errors gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty
+```
+```bash
+gaia-seismo-jobs submit dr4-instrument-errors-v0 --context --resources
+```
+
+2 genx jobs (16 GB, 3 h; then 4 GB, 15 min), worst 3.25 core-hours. **Go/no-go:** `summary.json`'s pull widths over
+the folds (median ~1, 5–95 % within ~0.9–1.1) and the scales by colour (blue < 1, red > 1). Then the Kepler/TESS
+calibration once with floor v1 and once with this file: how much the error model moves ν_max.
+
 ### D6. One-sided dips (study 125; T1.26; built 2026-12-04)
 
 Every T1 candidate in the network pilot's clean files, in T1's band by thermometer v5: the one-sided-dip statistic and

@@ -78,7 +78,13 @@ j=\max\!\big(j_0(G,{\rm colour})\,e^{\eta_p},\;j_g(G,{\rm colour})\big),
 $j_g$ measured on T1's giants themselves from their pairs of epochs 106.5 and 253.5 minutes apart, extrapolated to zero
 lag where their own signal cannot change (\code{tasks/\allowbreak{}short\_lag}, \code{InstrumentFit.with\_giants}): no
 quiet star is as red as most giants, and the reddest giants carry 1.5 to 9 times the quiet stars' jitter (lab notebook,
-study 124).
+study 124). The calibrated error model goes further: the reported errors' variance is scaled too,
+\begin{equation}
+v_i=s(G,{\rm colour})\,\sigma_i^2+\big(j(G,{\rm colour})\,e^{\eta_p}\big)^2,
+\end{equation}
+$s$ and $j$ the line through each bin's variance measured in cells of reported $\sigma$ at zero lag, checked by
+cross-validation over the sky sectors (\code{InstrumentFit.with\_error\_model}; \code{InstrumentModel.error\_scale};
+$s\approx0.5$--0.75 for the blue giants, 2--3 for the red).
 The quiet stars' epochs take the giants' path (Chapter~\ref{ch:b1_data}): fetched into raw batches, cleaned into clean
 files, and their $G$ rows put in relative flux exactly as a giant's are (\code{quiet-epochs}), so the jitter is fitted on
 the errors and rows the giants' likelihood will see.

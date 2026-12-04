@@ -76,6 +76,17 @@ never lower than the quiet stars' (where the giants' extrapolation fails, as in 
 the quiet stars' stands). The floor is stored in the instrument file (``giant_g_edges``, ``giant_colour_edges``,
 ``giant_j0``), so every stage reading it takes the floor.
 
+**The calibrated error model** (study 124, ``with_error_model``; T1.25 (e)). The floor keeps the reported errors at
+scale 1; T1's giants say otherwise: within a G × colour bin, pairs whose reported errors are larger scatter more, but
+by a factor that depends on colour (0.5–0.75 for the blue, 2–3 for the red). Measured cell by cell in reported σ at
+zero lag (``tasks.short_lag.error_table``) and fitted per bin as s σ² + j², every star's noise is
+
+    v = s(G, colour) σ² + (j(G, colour) e^{η_p})²,
+
+the scale passed to ``InstrumentModel.error_scale`` by ``instrument_for``, the floor taking the jitter's place; a bin
+the table could not fit keeps the floor's rule. Stored as ``err_g_edges``, ``err_colour_edges``, ``err_scale``,
+``err_floor``.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -95,6 +106,8 @@ code                math        meaning
 ``drift``           d_m         the drift in time bin m [relative flux]
 ``drift_bin``       —           the drift's time bin [d]
 ``giant_j0``        j_g         the giants' zero-lag white noise per their (G, colour) bin [relative flux]
+``err_scale``       s           the calibrated reported errors' variance scale per (G, colour) bin
+``err_floor``       j           the calibrated floor per (G, colour) bin [relative flux]
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)", "No error scale" and "The drift";
@@ -346,6 +359,10 @@ class InstrumentFit:
     giant_g_edges: np.ndarray | None = None       # the giants' floor (module docstring): its G bins
     giant_colour_edges: np.ndarray | None = None  # its colour bins
     giant_j0: np.ndarray | None = None            # (nG', nC') [relative flux]; 0 or NaN: no floor there
+    err_g_edges: np.ndarray | None = None         # the calibrated error model (module docstring): its G bins
+    err_colour_edges: np.ndarray | None = None    # its colour bins
+    err_scale: np.ndarray | None = None           # (nG'', nC''): s, the reported errors' variance scale
+    err_floor: np.ndarray | None = None           # (nG'', nC''): j at zero lag [relative flux]; NaN: not fitted there
 
     def drift_curve(self) -> TimeDrift | None:
         """The fitted drift, or None if it was not fitted."""
@@ -366,9 +383,44 @@ class InstrumentFit:
         return out
 
     def jitter(self, source_id, G, colour) -> np.ndarray:
-        """j = j₀(G, colour) e^{η_p} of each star, at least the giants' floor where one is stored (module docstring)."""
-        j = self.base(G, colour) * np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
-        return j if self.giant_j0 is None else np.maximum(j, self.giant_floor(G, colour))
+        """j of each star (module docstring): with the calibrated error model, its floor j(G, colour) e^{η_p} where
+        fitted; else j₀(G, colour) e^{η_p}, at least the giants' floor where one is stored."""
+        sky = np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
+        j = self.base(G, colour) * sky
+        if self.giant_j0 is not None:
+            j = np.maximum(j, self.giant_floor(G, colour))
+        if self.err_floor is not None:
+            s_err, j_err = self.error_model(G, colour)
+            j = np.where(np.isfinite(j_err), j_err * sky, j)
+        return j
+
+    def error_model(self, G, colour) -> tuple[np.ndarray, np.ndarray]:
+        """(s, j) at (G, colour) from the calibrated error model: each linear in G between its bins' centres at the
+        star's colour bin, held beyond; NaN where the colour bin has no fitted value (or no model is stored)."""
+        G, colour = np.atleast_1d(np.asarray(G, float)), np.atleast_1d(np.asarray(colour, float))
+        s_out, j_out = np.full(G.shape, np.nan), np.full(G.shape, np.nan)
+        if self.err_floor is None:
+            return s_out, j_out
+        ge, ce = np.asarray(self.err_g_edges, float), np.asarray(self.err_colour_edges, float)
+        sc, fl = np.asarray(self.err_scale, float), np.asarray(self.err_floor, float)
+        centres = 0.5 * (ge[1:] + ge[:-1])
+        c = np.clip(np.searchsorted(ce, colour, side="right") - 1, 0, len(ce) - 2)
+        for ci in np.unique(c):
+            ok = np.isfinite(sc[:, ci]) & np.isfinite(fl[:, ci]) & (sc[:, ci] > 0)
+            if ok.any():
+                sel = c == ci
+                s_out[sel] = np.interp(G[sel], centres[ok], sc[ok, ci])
+                j_out[sel] = np.interp(G[sel], centres[ok], fl[ok, ci])
+        return s_out, j_out
+
+    def with_error_model(self, g_edges, colour_edges, scale, floor) -> InstrumentFit:
+        """This fit with the calibrated error model (module docstring): ``scale`` and ``floor`` (nG'', nC'')."""
+        scale, floor = np.asarray(scale, float), np.asarray(floor, float)
+        shape = (len(g_edges) - 1, len(colour_edges) - 1)
+        if scale.shape != shape or floor.shape != shape:
+            raise ValueError(f"the error model is {scale.shape} and {floor.shape}, the edges give {shape}")
+        return replace(self, err_g_edges=np.asarray(g_edges, float), err_colour_edges=np.asarray(colour_edges, float),
+                       err_scale=scale, err_floor=floor)
 
     def giant_floor(self, G, colour) -> np.ndarray:
         """j_g at (G, colour): log-linear in G between the giants' bins' centres of the star's colour bin, held beyond
@@ -418,9 +470,11 @@ class InstrumentFit:
             raise ValueError(f"star {source_id}: G = {G}, BP − RP = {colour}: its instrument's bin is unknown")
         base = InstrumentModel() if base is None else base
         j = float(self.jitter(source_id, G, colour)[0])
+        s_err = float(self.error_model(G, colour)[0][0])
         eps = self.outlier_rate(G, colour)
         drift = self.drift_curve()
         return replace(base, jitter=j, jitter_map=None, outlier_rate=eps,
+                       error_scale=s_err if np.isfinite(s_err) else base.error_scale,
                        drift=base.drift if drift is None else drift)
 
     def to_npz(self, path) -> None:
@@ -629,7 +683,7 @@ def short_lag_pairs(t, y, sigma, fov, lag: float, tol: float = 0.01) -> tuple[np
     return sign * (y[k] - y[k + 1]), sigma[k] ** 2 + sigma[k + 1] ** 2
 
 
-def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 0.1) -> dict:
+def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 0.1, interval: bool = True) -> dict:
     """The jitter of a set of stars from their short-lag pairs (lab notebook A46, "The giants as their own
     calibrators"). Across a lag of hours a T1 giant's signal (days) barely changes, so each pair's difference is the
     two epochs' white noise and the fields' offset o_k of star k, with the instrument fit's outlier mixture (an outlier
@@ -643,7 +697,8 @@ def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 
     log |d|, not d²), (j, ε) by maximum likelihood, j's 1σ interval from the profile. A large ε (above a few percent)
     says the pairs are not white: a signal changing over the lag has been pushed into the outliers. A signal that does change
     over the lag adds to j; compared at two lags (``LAGS``), it shows as a j growing with the lag. ``pairs``: a list of
-    (d, s²) per star. Returns j, its interval, ε, the number of stars and pairs."""
+    (d, s²) per star. Returns j, its interval (the profile's; skipped with ``interval`` False), ε, the number of
+    stars and pairs."""
     from scipy.optimize import minimize
     ds, ss, ws = [], [], []
     for d, s2 in pairs:
@@ -674,6 +729,9 @@ def short_lag_jitter(pairs, outlier_scale: float = 10.0, outlier_floor: float = 
         if best is None or r.fun < best.fun:
             best = r
     lj, le = best.x
+    if not interval:                                        # the value alone (the error table's thousands of fits)
+        return {"j": float(10**lj), "lo": float("nan"), "hi": float("nan"), "eps": float(_expit(le)),
+                "stars": len(ds), "pairs": int(d.size), "at_edge": bool(lj <= -5.99)}
     grid = np.clip(lj + np.linspace(-0.15, 0.15, 121), -6.0, -1.0)
     prof = np.array([minimize(lambda e, g=g: nll([g, e[0]]), [le], method="L-BFGS-B", bounds=bounds[1:]).fun
                      for g in grid])

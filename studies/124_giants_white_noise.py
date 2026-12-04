@@ -32,6 +32,8 @@ Usage:
     gaia-seismo-jobs submit dr4-short-lag-v0 --context --resources
     STUDY124_RUN=instrument gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the floor
     gaia-seismo-jobs submit dr4-instrument-giants-v1 --context --resources     # v1: no held-out sky, 8 sky folds
+    STUDY124_RUN=errors gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the error table
+    gaia-seismo-jobs submit dr4-instrument-errors-v0 --context --resources
 
 **The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
 zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
@@ -77,6 +79,8 @@ def run(local: bool = False):
     import os
     if os.environ.get("STUDY124_RUN") == "instrument":
         return instrument_run(local)
+    if os.environ.get("STUDY124_RUN") == "errors":
+        return errors_run(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -105,6 +109,28 @@ def instrument_run(local: bool = False):
               depends_on=("summary",)),
     ), description="Study 124: the giants' floor v1, the table refitted without DR4's held-out sky and by sky fold, "
                    "j = max(j0 e^eta, the giants' zero-lag white noise by G and colour)")
+
+
+ERROR_INSTRUMENT = "dr4-instrument-errors-v0"   # the calibrated error model (T1.25 (e); 2026-12-04)
+
+
+def errors_run(local: bool = False):
+    """The calibrated error table and its instrument (``ERROR_INSTRUMENT``; ``STUDY124_RUN=errors``): ``errors`` measures,
+    from ``dr4-short-lag-v0``'s shards without DR4's held-out sky, each (G, colour) bin's per-epoch variance in cells of
+    reported σ at zero lag and the line s σ² + j² through them, and refits it with each sky sector left out, the left-out
+    sector's pulls the test (``tasks.short_lag.error_table``); ``instrument`` writes the bright run's instrument with
+    that model (every star's noise s σ² + (j e^η)²)."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    return Run(ERROR_INSTRUMENT, (
+        Stage("errors", "short-lag-errors", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
+                                             "hold_out_sky": "test", "folds": FOLDS},
+              resources={} if local else {**RES["summary"], "time": "03:00:00"}),
+        Stage("instrument", "instrument-errors", {"instrument": INSTRUMENT,
+                                                  "errors": f"{ERROR_INSTRUMENT}/errors/error_table.npz"},
+              resources={} if local else {**RES["summary"], "mem": "4G", "time": "00:15:00"},
+              depends_on=("errors",)),
+    ), description="Study 124: the calibrated error table (scale and floor by G and colour, cells of reported sigma, "
+                   "no held-out sky, 8 sky folds) and its instrument")
 
 
 def pilot_stars() -> dict:
@@ -166,6 +192,37 @@ def table_figure(table: dict, name: str, write: bool = True):
         ps.save(fig, name, write)
 
 
+def sky_figure(write: bool = True) -> dict:
+    """gwn03: where the noise model is fitted. T1's candidates in its band (thermometer v5) and G range, per HEALPix
+    pixel: left, how many stars the table's fit uses (DR4's held-out sky left white: never fitted); right, each pixel's
+    sky sector (``fold_by_sky``, the table refitted with each left out). Returns the counts (numbers ``gws``)."""
+    import matplotlib.pyplot as plt
+
+    from gaia_asteroseismology.tasks.rehearsal import fold_by_sky, held_out_by_sky
+    with np.load(support.DATA / "runs" / "dr4-thermometer-v5" / "slim" / "thermometer.npz") as z:
+        th = {k: z[k] for k in ("source_id", "ell", "teff", "status")}
+    with np.load(support.DATA / "runs" / "dr4-mirror-slim-v0" / "slim" / "precut.npz") as z:
+        G = z["phot_g_mean_mag"]
+    band = (th["status"] == 0) & ps.t1_inside(th["teff"], th["ell"]) & (G >= 8.0) & (G <= 13.0)
+    sid = th["source_id"][band].astype(np.int64)
+    held = held_out_by_sky(sid, "test")
+    fold = fold_by_sky(sid, FOLDS)
+    level = 5
+    n = np.bincount((sid[~held] // ps.GAIA_ID_SHIFT) >> (2 * (12 - level)), minlength=12 * 4**level).astype(float)
+    n[n == 0] = np.nan
+    folds_map = ps.pixel_means(sid[~held], fold[~held].astype(float), level)
+    with ps.style():
+        fig = plt.figure(figsize=(ps.WIDTH, 0.42 * ps.WIDTH))
+        ps.sky_map(fig, 121, n, "Stars in the noise fit per pixel", log=True,
+                   title="The fit's stars (held-out sky white)")
+        ps.sky_map(fig, 122, folds_map, "Sky sector left out in turn", cmap="tab10", vmin=-0.5, vmax=7.5,
+                   title="The cross-validation's sectors", latitude_label=False)
+        ps.save(fig, "gwn03_noise_fit_sky.pdf", write)
+    return {"gwsStars": f"{int((~held).sum()):,}".replace(",", r"\,"),
+            "gwsHeld": f"{int(held.sum()):,}".replace(",", r"\,"),
+            "gwsHeldShare": f"{100 * held.mean():.1f}"}
+
+
 def numbers(table: dict, prefix: str = "gwn") -> dict:
     nums = {}
     for i, w in enumerate(WORDS[:table["stars"].size]):
@@ -207,6 +264,8 @@ def figures(summary_dir, write_numbers: bool = True):
     with np.load(Path(summary_dir) / "short_lag.npz") as z:
         table = {k: z[k] for k in z.files}
     table_figure(table, "gwn02_giants_white_noise_colour.pdf")
+    if write_numbers:
+        support.replace_numbers("gws", sky_figure())
     colours = sorted(set(table["c_lo"].tolist()))
     nums = {"gwcStars": f"{int(np.nansum(table['stars'])):,}".replace(",", r"\,")}
     for w, c in zip(COLOUR_WORDS, colours, strict=False):

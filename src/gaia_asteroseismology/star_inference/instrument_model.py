@@ -8,11 +8,13 @@ once (M5b); in a single star's likelihood they are fixed **inputs**, collected h
 * **jitter** j(Ω, G): the instrument adds white noise, beyond the reported errors σ_j, that depends on
   where the star is (scanning-law coverage, crowding) and how bright it is (calibration quality),
 
-      v_j = σ_j² + j(Ω, G)²,
+      v_j = s σ_j² + j(Ω, G)²,
 
-  with j a constant or a map (``jitter_map``, a callable of the star's direction û and G). The reported
-  errors are taken as they are: no error scale. Where the floor dominates (T1's G 8–13) a scale on σ_j is
-  nearly degenerate with a j free in G, and j absorbs it (lab notebook A46, "No error scale");
+  with j a constant or a map (``jitter_map``, a callable of the star's direction û and G), and s the reported
+  errors' scale (``error_scale``, 1 by default). On the quiet stars a scale is nearly degenerate with a j free in G,
+  and j absorbs it (lab notebook A46, "No error scale"); on T1's giants their own pairs of epochs separate the two by
+  the spread of the reported errors within a bin, and the scale is 0.5–3 by colour (study 124, the calibrated error
+  table: ``InstrumentFit.with_error_model``);
 
 * **outlier process**: a fraction ε of transits are wrong, with a width o_j = max(k σ_j, o_min);
   ε is raised to ε_bad for rows inside **shared bad epochs** [t₀, t₁] (a calibration problem that
@@ -39,6 +41,7 @@ code                       math        meaning
 =========================  ==========  =========================================================
 ``jitter``                 j           instrument jitter where no map is given [relative flux]
 ``jitter_map``             j(Ω, G)     callable (û, G) → jitter, or None
+``error_scale``            s           the reported errors' variance scale (the giants' calibration; 1 by default)
 ``outlier_rate``           ε           fraction of outlier transits
 ``outlier_scale``          k           outlier width in units of the reported error
 ``outlier_floor``          o_min       smallest outlier width [relative flux]
@@ -63,6 +66,7 @@ class InstrumentModel:
 
     jitter: float = 0.0
     jitter_map: object = None
+    error_scale: float = 1.0
     outlier_rate: float = 0.0
     outlier_scale: float = 10.0
     outlier_floor: float = 0.0
@@ -76,6 +80,8 @@ class InstrumentModel:
             raise ValueError("need 0 ≤ outlier_rate < 1, outlier_scale > 0")
         if self.jitter < 0:
             raise ValueError("need jitter ≥ 0")
+        if not self.error_scale > 0:
+            raise ValueError("need error_scale > 0")
         if not self.outlier_dof > 0:
             raise ValueError("need outlier_dof > 0 (inf for a Gaussian outlier component)")
         if not 0 <= self.bad_epoch_outlier_rate < 1:
@@ -103,9 +109,10 @@ class InstrumentModel:
             return float(self.jitter_map(position))
 
     def noise_variance(self, sigma, band, position=None, G=None) -> np.ndarray:
-        """σ_j² + j(Ω, G)²: the instrument's noise of every row of one star (``band`` kept for the callers'
-        signature; the jitter is the same in every band until BP and RP are fitted)."""
-        return np.asarray(sigma, float) ** 2 + self.jitter_at(position, G) ** 2
+        """s σ_j² + j(Ω, G)²: the instrument's noise of every row of one star, s the error scale (1 unless the giants'
+        calibrated error model gives one; ``band`` kept for the callers' signature; the jitter is the same in every band
+        until BP and RP are fitted)."""
+        return self.error_scale * np.asarray(sigma, float) ** 2 + self.jitter_at(position, G) ** 2
 
     @property
     def needs_time(self) -> bool:

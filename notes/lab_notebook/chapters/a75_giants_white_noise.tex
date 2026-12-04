@@ -61,6 +61,24 @@ by star asks a light curve of 70--90 epochs to separate white from red noise wit
 the pairs over many giants does it. The extrapolation's two bounds differ by up to 0.3\,ppt; the zero-lag value is not
 sharper than that.
 
+\section{The calibrated error table}\label{sec:a75_table}
+Gaia's reported errors rank a star's epochs (within a star, pairs with five times the reported variance scatter 4.8 times
+as much) but their level is wrong by a factor that depends on colour: fitted on the pilots' pairs, the variance's scale
+is $\sim$0.5--0.75 for the blue giants and 2--3 for the red. A floor alone keeps the scale at 1. The table measures,
+in each ($G$, colour) bin, the per-epoch variance in five cells of the pair's reported variance
+$\bar\sigma^2=(\sigma_1^2+\sigma_2^2)/2$, at both lags and extrapolated to zero lag; no form is assumed in the cells.
+The likelihood's form is then the line through them, $V(0)=s\,\bar\sigma^2+j^2$, and it is tested by cross-validation
+over the eight sky sectors: the left-out sector's short-lag pulls $(d-o_k)/\sqrt{s_1(\sigma_1^2+\sigma_2^2)+2j_1^2}$ should
+have unit robust width in every cell. Where the floor dominates (the blue bins) $s$ and $j$ trade off, each loose, the
+variance they predict tight; the pulls judge the variance.
+
+A synthetic bin ($s=0.6$, $j=0.7$\,ppt, a signal adding with lag) caught two biases before any real data: fitting each
+cell's pairs with their own $\sigma^2$ biases the variance by $+8$\,\% when $s\neq1$ (the weights favour the low-variance
+pairs), so every pair is given the cell's median; and a star's offset between the fields taken from its few pairs in a
+cell (about three), or from a median, shrinks the residuals, so it is the mean of all the star's pairs at that lag,
+corrected by $\sqrt{n/(n-1)}$. Fixed, the bin is recovered to $\pm5$\,\% in variance and the left-out pulls have unit
+width.
+
 \section{Decisions}\label{sec:a75_decisions}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item (2026-12-04) The jitter stays; Gaia's reported errors are not taken alone.

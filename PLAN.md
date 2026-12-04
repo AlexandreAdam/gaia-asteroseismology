@@ -1387,8 +1387,11 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the noise model): **v1** (`dr4-instrument-giants-v1`, the table from v0's shards without it, refitted by sky
       fold) is the floor; then the grid pilot's red high-ν_max stars again with it, and the Kepler/TESS calibration on
       it (the proof that the missing noise moved ν_max).
-    - [ ] (e) **The calibrated error table**: the error's scale and floor by G, colour and reported σ from the pairs,
-      judged by cross-validation over the sky folds (pulls of unit width in every cell of the left-out sector).
+    - [x] (e) **The calibrated error table built** (your call): each bin's per-epoch variance in cells of reported σ at
+      zero lag, the line s σ² + j² per bin, cross-validated over the sky folds (`short-lag-errors`,
+      `InstrumentFit.with_error_model`, `InstrumentModel.error_scale`; run `dr4-instrument-errors-v0` planned). Tests
+      caught two biases on the way (each pair's own s² in the cell fit, +8 %; a star's offset from its few pairs in a
+      cell, and from a median): fixed, the synthetic bin recovered to ±5 % in variance.
   - [ ] **T1.26 One-sided dips flagged** (**added 2026-12-04**, your worry: eclipses read as signal; "a flag for the clear
     outliers, so we can look at them later"). Study 125, lab notebook A76:
     - [x] (a) **The statistic and flag** (`observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`): each epoch
@@ -1926,6 +1929,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | The pipeline calibrated against Kepler and TESS (your request: "cross match our sample with Yu's catalog, and the other one, and run our fits"): **study 127** (`kepler-tess-calibration-v0`): Yu 2018, Yu 2020 and Hon 2021 matched to DR4's pre-cut list within 2″ (KIC→TIC positions and Hon's table by `--fetch`); 210 stars outside the held-out sky, Kepler 30 in each ν_max bin from 0.1 to 20 µHz, TESS 30 at 5–10 and 10–20 µHz (Hon's lowest is 5.5); the grid pilot's fit unchanged on them with the giants' instrument (`dr4-instrument-giants-v0`, the other session's request); the comparison's bias and coverage per bin, figure kc01 when read; **`pilot-select --source-ids`** (only the named stars, all kept); planned offline, 53 A100 tasks; runbook §D7 (with the other session's `dr4-instrument-giants-v0` submission in its status table). Tests `test_kepler_tess_calibration`, `test_dr4_campaign` | `80d8cd9` |
 | 2026-12-04 | Study 127 on the floor without the held-out sky (the other session's request after your call that the held-out sky is kept even from the noise model): `INSTRUMENT` is `dr4-instrument-giants-v1`, the run renamed `kepler-tess-calibration-v1`; v0 failed at its pilot (submitted on 30e3a04, without `--source-ids`) and ran nothing; runbook §D7 and its status row | (this commit) |
 | 2026-12-04 | T1.25 (d), T1.26: **the held-out sky kept from the noise model** (your call): the short-lag and dip summaries drop DR4's held-out sky (`--hold-out-sky test`), read another run's shards (`--from-dir`) and refit by sky fold (`--folds`); runs `dr4-instrument-giants-v1` (the floor; v0 retired) and `dr4-dip-flags-v1` planned | (this commit) |
+| 2026-12-04 | T1.25 (e): **the calibrated error table** (`tasks.short_lag.error_table`, tasks `short-lag-errors`, `instrument-errors`; `InstrumentFit.with_error_model`; `InstrumentModel.error_scale`, the likelihood's noise s σ² + j²); run `dr4-instrument-errors-v0` planned; NPE pilot v1 on the grid pilot's stars planned (study 83, `npe-pilot-v1`); the DR4 book's contents list, section 6.3 (dips), gwn03 (where the noise is fitted) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:
