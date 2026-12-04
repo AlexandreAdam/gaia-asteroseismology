@@ -94,3 +94,37 @@ def test_the_giants_floor_raises_the_jitter_only_where_the_giants_need_it(tmp_pa
     assert np.isclose(floored.jitter(sid, 12.0, 1.5)[0], 7e-4)         # the giants' 0.5 ppt is below: unchanged
     assert 1.5e-3 <= floored.jitter(sid, 12.0, 3.0)[0] <= 3e-3        # interpolated in G between the bins
     assert np.isclose(fit.jitter(sid, 9.0, 3.0)[0], 7e-4)              # without the floor, as before
+
+
+def test_the_summary_drops_the_held_out_sky_and_refits_by_sky_fold(tmp_path):
+    """``short-lag-summary --from-dir D --hold-out-sky test --folds 4``: another run's shards read, the held-out sky's
+    stars dropped before anything is fitted (counted), and the table refitted with each sky sector left out."""
+    from gaia_asteroseismology.tasks import provenance
+    from gaia_asteroseismology.tasks.rehearsal import fold_by_sky, held_out_by_sky
+    from gaia_asteroseismology.tasks.runner import execute
+    rng = np.random.default_rng(5)
+    sid = rng.integers(1, 2**59, 3000, dtype=np.int64) * 8          # spread over the sky (HEALPix from the id)
+    held = held_out_by_sky(sid, "test")
+    assert held.any() and (~held).any()
+    stage = tmp_path / "other-run" / "short-lag"
+    stage.mkdir(parents=True)
+    for i, part in enumerate(np.array_split(np.arange(sid.size), 2)):
+        out = {"source_id": sid[part], "G": np.full(part.size, 11.0), "bp_rp": np.full(part.size, 1.8),
+               "sigma": np.full(part.size, 5e-4), "j_applied": np.full(part.size, 7e-4)}
+        for name, scale in (("short", 1.0), ("next", 1.2)):
+            n = 6
+            out[f"{name}_count"] = np.full(part.size, n)
+            out[f"{name}_start"] = np.arange(part.size) * n
+            s2 = np.full(part.size * n, 2 * (5e-4) ** 2)
+            out[f"{name}_s2"] = s2
+            out[f"{name}_d"] = rng.normal(0, np.sqrt(s2 + 2 * (scale * 8e-4) ** 2))
+        np.savez(stage / f"short_lag_{i:04d}.npz", **out)
+        provenance.write_marker(stage, i, run="other-run", stage="short-lag", stage_hash="h", code="c", seconds=0.0,
+                                result={})
+    r = execute("short-lag-summary", run="v1", stage="summary", index=0, count=1, output_root=tmp_path / "v1",
+                options={"from_dir": str(stage), "from_count": 2, "hold_out_sky": "test", "folds": 4})["result"]
+    assert r["held_out_dropped"] == int(held.sum()) and r["stars"] == int((~held).sum())
+    folds = dict(np.load(tmp_path / "v1" / "summary" / "short_lag_folds.npz"))
+    assert folds["j0_linear"].shape[0] == 4
+    assert folds["fold_stars"].sum() == int((fold_by_sky(sid, 4) >= 0).sum())
+    assert r["fold_max_relative_departure"] < 0.5

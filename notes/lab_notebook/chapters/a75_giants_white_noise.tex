@@ -70,5 +70,9 @@ sharper than that.
   the jitter: \gwcBrightFiveLin--\gwcBrightFiveQuad\,ppt at $BP-RP>3.2$, $G$ 9.5--10.8, against \gwcBrightFiveApplied;
   the grid pilot's $\nu_{\max}$ excess follows colour (\gpfColourFourOffset\,dex at $BP-RP>3.2$). Alexandre: recalibrate.
   Every star's jitter is $\max(j_0 e^{\eta},j_g)$, $j_g$ the giants' zero-lag white noise by $G$ and colour
-  (\code{InstrumentFit.with\_giants}; \code{dr4-instrument-giants-v0}).
+  (\code{InstrumentFit.with\_giants}).
+\item (2026-12-04, Alexandre) DR4's held-out sky is kept even from the noise model: the first table and its floor
+  (\code{dr4-instrument-giants-v0}) included it, about 18\,\% of the stars, and are retired. The floor is v1
+  (\code{dr4-instrument-giants-v1}): the table refitted from the same pairs with the held-out stars dropped, and its
+  stability checked by cross-validation over eight sky sectors, each left out in turn, instead of a held-out set.
 \end{enumerate}

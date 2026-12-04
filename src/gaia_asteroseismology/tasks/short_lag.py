@@ -23,6 +23,12 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   ``min_pairs`` pairs at the short lag gives its pairs at both lags, its median reported σ and the jitter I applies.
   Writes ``short_lag_<i>.npz``: per star source_id, G, bp_rp, σ, j_applied and, per lag, the pairs (d, s²) flattened
   with each star's start and count.
+* ``short-lag-summary … --from-dir D --hold-out-sky test --folds K`` (2026-12-04, Alexandre: the held-out sky is kept
+  even from the noise model): the shards read from another run's stage D (``dr4-short-lag-v0/short-lag``), the stars of
+  DR4's held-out sky (``rehearsal.held_out_by_sky``: the lune and the bulge wedge) dropped before anything is fitted,
+  and with K the table fitted again K times, each sky sector of ``rehearsal.fold_by_sky`` left out in turn
+  (``short_lag_folds.npz``: j(0) per bin per fold; the summary's largest relative departure from the full table): the
+  table's stability across the sky, by cross-validation instead of a held-out set.
 * ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
   table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
   jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
@@ -194,23 +200,55 @@ def read_shards(paths) -> dict:
 
 
 @task("short-lag-summary")
-def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, max_stars: int = 20000):
-    """The shards into the table (module docstring)."""
+def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, max_stars: int = 20000,
+                      from_dir: str = "", hold_out_sky: str = "", folds: int = 0):
+    """The shards into the table (module docstring); with ``from_dir``, another run's shards; with ``hold_out_sky``,
+    those stars dropped first; with ``folds``, the table refitted with each sky sector left out."""
+    from .rehearsal import fold_by_sky, held_out_by_sky
     from .runner import missing_indices
     if from_count < 1:
         raise ValueError("short-lag-summary needs --from-count")
-    missing = missing_indices(ctx.output_root, from_stage, from_count)
+    if from_dir:
+        stage_dir = _path(ctx, from_dir)
+        missing = missing_indices(stage_dir.parent, stage_dir.name, from_count)
+    else:
+        stage_dir = ctx.stage_dir(from_stage)
+        missing = missing_indices(ctx.output_root, from_stage, from_count)
     if missing:
-        raise RuntimeError(f"stage {from_stage}: indices {missing} are not done")
-    stars = read_shards([ctx.stage_dir(from_stage) / f"short_lag_{i:04d}.npz" for i in range(from_count)])
+        raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
+    stars = read_shards([stage_dir / f"short_lag_{i:04d}.npz" for i in range(from_count)])
+    n_read = int(stars["G"].size)
+    if hold_out_sky:
+        keep = ~held_out_by_sky(np.asarray(stars["source_id"], np.int64), hold_out_sky)
+        stars = subset(stars, keep)
     table = fit_bins(stars, max_stars=max_stars)
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "short_lag.npz", **table)
-    summary = {"stars": int(stars["G"].size), "bins": int(table["stars"].size),
-               "fitted_bins": int(np.isfinite(table["j_short"]).sum())}
+    summary = {"stars_read": n_read, "stars": int(stars["G"].size), "held_out_dropped": n_read - int(stars["G"].size),
+               "bins": int(table["stars"].size), "fitted_bins": int(np.isfinite(table["j_short"]).sum())}
+    if folds:
+        fold = fold_by_sky(np.asarray(stars["source_id"], np.int64), folds)
+        j0 = np.full((folds, table["stars"].size), np.nan)
+        for k in range(folds):
+            t = fit_bins(subset(stars, fold != k), max_stars=max_stars)
+            j0[k] = t["j0_linear"]
+        np.savez(ctx.output_dir / "short_lag_folds.npz", j0_linear=j0, fold_stars=np.bincount(fold[fold >= 0],
+                                                                                             minlength=folds))
+        ref = table["j0_linear"]
+        ok = np.isfinite(ref) & (ref > 0)
+        dev = np.abs(j0[:, ok] / ref[ok] - 1.0)
+        summary.update({"folds": folds, "fold_max_relative_departure": float(np.nanmax(dev)) if dev.size else None,
+                        "fold_median_relative_departure": float(np.nanmedian(dev)) if dev.size else None})
     (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary), flush=True)
     return summary
+
+
+def subset(stars: dict, keep) -> dict:
+    """The stars ``keep`` selects (``read_shards``'s layout: arrays and per-lag lists)."""
+    keep = np.asarray(keep, bool)
+    idx = np.flatnonzero(keep)
+    return {k: (np.asarray(v)[keep] if not isinstance(v, list) else [v[i] for i in idx]) for k, v in stars.items()}
 
 
 def giant_table(table: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

@@ -4,9 +4,10 @@
   T1's band by T (status 0, ``amortized.domain.T1``) and G range (``star_list.G_T1``) gets the statistic of its G epochs
   (``observations.dips.one_sided``: n₋, n₊, the robust scale, the deepest residual, ρ, the binomial tail p, the flag,
   0 none, 1 candidate, 2 clear, and the mirror's flag). Writes ``dips_<i>.npz``, one row a star.
-* ``dip-flags-summary --from-stage S --from-count N``: the shards into ``dips.npz`` (sorted by source_id) and
+* ``dip-flags-summary --from-stage S --from-count N [--from-dir D --hold-out-sky test]``: the shards into ``dips.npz`` (sorted by source_id) and
   ``summary.json`` (stars, candidates, clear; the mirror's counts, the same rules on the light curves turned upside
-  down, as the chance level).
+  down, as the chance level). With D, another run's shards; with ``--hold-out-sky``, DR4's held-out sky's stars dropped
+  (2026-12-04: v0 counted them; the held-out sky is kept from every measurement until the unveil).
 
 Symbols
 -------
@@ -82,22 +83,34 @@ def dip_flags(ctx, clean: str = "", batches: int = 0, thermometer: str = ""):
 
 
 @task("dip-flags-summary")
-def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0):
-    """The shards into ``dips.npz`` and ``summary.json`` (module docstring)."""
+def dip_flags_summary(ctx, from_stage: str = "dip-flags", from_count: int = 0, from_dir: str = "",
+                      hold_out_sky: str = ""):
+    """The shards into ``dips.npz`` and ``summary.json`` (module docstring); with ``from_dir``, another run's shards;
+    with ``hold_out_sky``, those stars dropped (DR4's held-out sky, kept from every measurement until the unveil)."""
     from ..observations.dips import FLAGS
+    from .rehearsal import held_out_by_sky
     from .runner import missing_indices
     if from_count < 1:
         raise ValueError("dip-flags-summary needs --from-count")
-    missing = missing_indices(ctx.output_root, from_stage, from_count)
+    if from_dir:
+        stage_dir = _path(ctx, from_dir)
+        missing = missing_indices(stage_dir.parent, stage_dir.name, from_count)
+    else:
+        stage_dir = ctx.stage_dir(from_stage)
+        missing = missing_indices(ctx.output_root, from_stage, from_count)
     if missing:
-        raise RuntimeError(f"stage {from_stage}: indices {missing} are not done")
-    parts = [dict(np.load(ctx.stage_dir(from_stage) / f"dips_{i:04d}.npz")) for i in range(from_count)]
+        raise RuntimeError(f"stage {stage_dir}: indices {missing} are not done")
+    parts = [dict(np.load(stage_dir / f"dips_{i:04d}.npz")) for i in range(from_count)]
     out = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    n_read = int(out["source_id"].size)
+    if hold_out_sky:
+        keep = ~held_out_by_sky(np.asarray(out["source_id"], np.int64), hold_out_sky)
+        out = {k: v[keep] for k, v in out.items()}
     order = np.argsort(out["source_id"])
     out = {k: v[order] for k, v in out.items()}
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     np.savez(ctx.output_dir / "dips.npz", **out)
-    summary = {"stars": int(out["source_id"].size),
+    summary = {"stars_read": n_read, "stars": int(out["source_id"].size),
                "candidate": int(np.sum(out["flag"] == FLAGS["candidate"])),
                "clear": int(np.sum(out["flag"] == FLAGS["clear"])),
                "mirror_candidate": int(np.sum(out["mirror"] == FLAGS["candidate"])),

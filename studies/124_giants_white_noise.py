@@ -31,13 +31,15 @@ Usage:
     gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # every T1 candidate (Alexandre)
     gaia-seismo-jobs submit dr4-short-lag-v0 --context --resources
     STUDY124_RUN=instrument gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the floor
-    gaia-seismo-jobs submit dr4-instrument-giants-v0 --context --resources
+    gaia-seismo-jobs submit dr4-instrument-giants-v1 --context --resources     # v1: no held-out sky, 8 sky folds
 
 **The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
 zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
 1.7–6.3 ppt beyond 3.2, the bins' j at the two lags nearly equal (white, not the signal). The grid pilot's ν_max excess
-follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, ``dr4-instrument-giants-v0``): every
-star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``.
+follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, ``dr4-instrument-giants-v1``): every
+star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``. v0's
+table (and its floor, ``dr4-instrument-giants-v0``, retired) included DR4's held-out sky; v1 refits it from the same
+shards without it, and by sky fold (Alexandre, 2026-12-04: the held-out sky is kept even from the noise model).
 """
 from __future__ import annotations
 
@@ -64,7 +66,9 @@ LOCAL_INSTRUMENT = support.DATA / "runs" / INSTRUMENT
 WORDS = ("One", "Two", "Three", "Four", "Five")
 
 
-GIANT_INSTRUMENT = "dr4-instrument-giants-v0"   # the bright run's instrument with the giants' floor (2026-12-04)
+GIANT_INSTRUMENT = "dr4-instrument-giants-v1"   # the giants' floor without the held-out sky (2026-12-04; v0 retired:
+                                                # its table included the held-out lune and bulge wedge)
+FOLDS = 8                                       # the table refitted with each sky sector left out (``fold_by_sky``)
 
 
 def run(local: bool = False):
@@ -86,14 +90,21 @@ def run(local: bool = False):
 
 
 def instrument_run(local: bool = False):
-    """The bright run's instrument with the giants' floor (``instrument-giants``; one genx task): the file the next
-    star stages read, so that every red giant's jitter is at least its measured white noise."""
+    """The giants' floor without DR4's held-out sky (``GIANT_INSTRUMENT``, v1; 2026-12-04, Alexandre: the held-out sky is
+    kept even from the noise model): ``summary`` refits the table from ``dr4-short-lag-v0``'s shards with the held-out
+    stars dropped, and again with each of the ``FOLDS`` sky sectors left out (cross-validation, not a held-out set);
+    ``instrument`` writes the bright run's instrument with that table's floor, the file every later star stage reads."""
     from gaia_asteroseismology.tasks import Run, Stage
+    summary_res = {} if local else {**RES["summary"], "time": "06:00:00"}    # v0's table took 26 min; 1 + 8 fits
     return Run(GIANT_INSTRUMENT, (
-        Stage("instrument", "instrument-giants", {"instrument": INSTRUMENT, "table": f"{NAME}/summary/short_lag.npz"},
-              resources={} if local else {**RES["summary"], "mem": "4G", "time": "00:15:00"}),
-    ), description="Study 124: the instrument with the giants' floor, j = max(j0 e^eta, the giants' zero-lag white "
-                   "noise by G and colour)")
+        Stage("summary", "short-lag-summary", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
+                                               "hold_out_sky": "test", "folds": FOLDS}, resources=summary_res),
+        Stage("instrument", "instrument-giants", {"instrument": INSTRUMENT,
+                                                  "table": f"{GIANT_INSTRUMENT}/summary/short_lag.npz"},
+              resources={} if local else {**RES["summary"], "mem": "4G", "time": "00:15:00"},
+              depends_on=("summary",)),
+    ), description="Study 124: the giants' floor v1, the table refitted without DR4's held-out sky and by sky fold, "
+                   "j = max(j0 e^eta, the giants' zero-lag white noise by G and colour)")
 
 
 def pilot_stars() -> dict:

@@ -24,6 +24,11 @@ Usage:
     python studies/125_one_sided_dips.py                                    # the pilots (local)
     gaia-seismo-jobs plan studies/125_one_sided_dips.py --machine rusty     # every T1 candidate (Alexandre)
     gaia-seismo-jobs submit dr4-dip-flags-v0 --context --resources
+    STUDY125_RUN=v1 gaia-seismo-jobs plan studies/125_one_sided_dips.py --machine rusty   # without the held-out sky
+    gaia-seismo-jobs submit dr4-dip-flags-v1 --context --resources
+
+v0 counted DR4's held-out sky's stars; v1 drops them from v0's shards (2026-12-04, Alexandre: the held-out sky is kept
+from every measurement until the unveil). On all of T1 (v0): 234 clear, 4 646 candidates; the mirror 1 142 and 8 614.
 """
 from __future__ import annotations
 
@@ -49,8 +54,18 @@ PILOTS = (support.DATA / "runs" / "dr4-grid-pilot-v0" / "pilot" / "pilot.h5",
 SHEETS = support.DATA / "first_look_dr4-grid-pilot-v0"
 
 
+DIPS_V1 = "dr4-dip-flags-v1"          # v0's flags without DR4's held-out sky (2026-12-04)
+
+
 def run(local: bool = False):
+    import os
+
     from gaia_asteroseismology.tasks import Run, Stage
+    if os.environ.get("STUDY125_RUN") == "v1":      # v0's shards, the held-out sky's stars dropped
+        return Run(DIPS_V1, (
+            Stage("summary", "dip-flags-summary", {"from_dir": f"{NAME}/dip-flags", "from_count": 1 if local else TASKS,
+                                                   "hold_out_sky": "test"}, resources={} if local else RES["summary"]),
+        ), description="Study 125: the dip flags without DR4's held-out sky (v0's shards)")
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
     return Run(NAME, (
