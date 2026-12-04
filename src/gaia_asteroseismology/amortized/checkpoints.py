@@ -91,6 +91,9 @@ def posterior_hyperparameters(model) -> dict:
     for name in ("population", "periodogram"):     # recorded only when on: older models resume as they were saved
         if not encoder.get(name):
             encoder.pop(name, None)
+    for name, default in (("context", "star"), ("band_flags", True)):     # T1.22's, likewise only when not the default
+        if encoder.get(name) == default:
+            encoder.pop(name, None)
     return {"model_architecture": "posterior_model", "encoder": encoder,
             "head": head_hyperparameters(model.head),
             "space": {"names": list(space.names), "centres": list(space.centres), "scales": list(space.scales)}}

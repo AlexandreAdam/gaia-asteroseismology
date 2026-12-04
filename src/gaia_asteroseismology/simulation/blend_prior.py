@@ -43,6 +43,15 @@ where the false peaks come from, and it keeps a node of its own. The draws are v
 (a node of weight 10⁻⁴ to ±7 %), the brightest of k neighbours drawn at once as the neighbours' quantile at U^{1/k}; the
 likelihood does not know the giant's mass, so it is drawn from ``MASS_PRIOR``, log-normal (provisional, register row F5).
 
+**The instrumental floor** (``ScanFloor``; T1.22, study 109). The quiet stars (48 580 dwarfs and subgiants on DR4)
+want scan-angle harmonics far more often than companions explain, at the same rate in sparse and dense sky: a part of
+the ψ signal is the instrument's. Its scale mixture, fitted by EM on their evidences at the best common jitter (1.1 ppt),
+is τ = 0, 0.3, 1, 3, 10 ppt with weights 0.703, 0.229, 0.061, 0.005, 0.002 (the 30 ppt node's 0.001 merged into 10,
+rounded to sum to 1).
+The training stream (``calibrated_v3``) draws it for every star, independently of its companion: each star's τ from
+the mixture, then ``systematics.ScanAngleHarmonics`` (cos and sin 2kψ per field of view, the likelihood's blend
+columns' form).
+
 Symbols
 -------
 =====================  ==========  ===============================================================================
@@ -267,6 +276,29 @@ class BlendPrior:
                 weights.append(np.mean(sel))
                 nodes.append(float(np.sqrt(np.mean(tau[sel] ** 2))))
         return np.array(weights), np.array(nodes)
+
+
+FLOOR_TAUS = (0.0, 3e-4, 1e-3, 3e-3, 1e-2)                                # study 109's grid [relative flux]
+FLOOR_WEIGHTS = (0.703, 0.229, 0.061, 0.005, 0.002)     # its EM weights, all quiet stars (rounded to sum to 1)
+
+
+@dataclass(frozen=True)
+class ScanFloor:
+    """The instrumental scan-angle floor (module docstring): a scale mixture of the harmonics' τ."""
+
+    taus: tuple = FLOOR_TAUS
+    weights: tuple = FLOOR_WEIGHTS
+    n_harmonics: int = N_HARMONICS
+
+    def __post_init__(self):
+        if len(self.taus) != len(self.weights) or abs(sum(self.weights) - 1.0) > 1e-6 or min(self.weights) < 0:
+            raise ValueError("one weight per τ, non-negative, summing to 1")
+
+    def draw(self, rng):
+        """One star's harmonics (``systematics.ScanAngleHarmonics``), or None when its τ is 0."""
+        from .systematics import ScanAngleHarmonics
+        tau = float(self.taus[rng.choice(len(self.taus), p=np.asarray(self.weights, float))])
+        return ScanAngleHarmonics.draw(rng, tau, self.n_harmonics) if tau > 0 else None
 
 
 _RHO_GRID = np.linspace(0.02, 2.0, 100)

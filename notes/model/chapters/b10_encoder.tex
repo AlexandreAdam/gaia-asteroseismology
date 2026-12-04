@@ -47,13 +47,33 @@ token's final state is the summary $z$ that the score head conditions on.}
 \item \textbf{Values.} One function, \code{token\_features}, presents each row's values at order one: $\mathrm{asinh}
   (y/\sigma)/3$ (signal to noise, compressed at large amplitude), $\mathrm{asinh}(y/0.01)$ (the flux itself, for
   amplitudes far above the noise), standardized $\log_{10}\sigma$, the band and field-of-view flags, $\sin\psi$ and
-  $\cos\psi$ (the blend terms depend on the scan angle). A token is $h_k=W_e[\phi_k,u(v_k)]+b_e\in\mathbb R^D$.
-\item \textbf{Absolute information: the star token.} $G$, colour, $\log L$ and $\log T_{\rm eff}$
-  (zero with a flag when missing), the unit vector of the sky position and $\log n$ enter once, through
-  \code{context\_features} and a small MLP, as an extra token $h_0$ with a learned offset $e_{\rm star}$. It attends to
-  every epoch and every epoch to it, so the star's properties reach every layer. Time is read only from the rows'
+  $\cos\psi$ (the blend terms depend on the scan angle). A token is $h_k=W_e[\phi_k,u(v_k)]+b_e\in\mathbb R^D$. T1's
+  networks read the $G$ band alone, where the three band flags are constant: they leave the token
+  (\code{band\_flags=False}).
+\item \textbf{The star token: the number of rows, nothing of the star.} One extra token $h_0$, a small MLP of the
+  context plus a learned offset $e_{\rm star}$, attends to every epoch and every epoch to it. In T1's networks
+  (\code{context="rows"}) its context is the standardized $\log n$ alone. \emph{Why $n$:} attention averages over the rows,
+  and an average loses their count, which sets how narrow a posterior may be. \emph{Why nothing else:} the training
+  prior draws $\theta$ without regard to the star (Chapter~\ref{ch:b9_training}: no scaling relation), so the star's $G$,
+  colour, $L$ and $T_{\rm eff}$ carry no information on $\theta$ in training, while on real data they lie where the
+  simulator put few stars and invite extrapolation; and the sky position adds nothing the rows' $\Delta t$ and $\psi$ do
+  not give (the sampling pattern is in them), while it would let the network learn the simulator's sky-dependent details
+  (its blend and crowding models). Earlier networks (\code{context="star"}) also read $G$, colour, $\log L$,
+  $\log T_{\rm eff}$ (zero with a flag when missing) and the sky position's unit vector. Time is read only from the rows'
   intervals: there is no start time, the signal being stationary and the instrument's time-dependent effects (the
   drift, the bad epochs) corrected at the input (lab notebook, Chapter~\ref{A-ch:a27_instrument}).
+\item \textbf{The periodogram's peaks} (\code{periodogram}~$=k$; $k=8$ in T1's networks). The alias comb that the
+  likelihood resolves, and the network would otherwise have to infer from $\sim$100 noisy rows, is handed to it: the $k$
+  highest local maxima of the star's generalized Lomb--Scargle periodogram on the $G$ rows (weights $1/\sigma_k^2$, a
+  floating mean), each as $(\log_{10}f$ standardized, $p$, $\log(p/(1-p))/4)$, enter the star token's context, and go
+  straight to the head as Fourier features of $\log_{10}f$ at 16 fixed scales from $10^{-3}$ to 1\,dex (an MLP on a raw
+  $\log f$ is smooth by construction, while the head must place sharp mass on a peak). Computed from the rows the
+  likelihood sees, with no gradient through them: by the loader's workers in training, by a non-uniform FFT on the
+  device at inference.
+\item \textbf{A population, for the conditioned network} (\code{population}): a density in $(x,\log\Delta\nu)$, its centre
+  and two widths, joins the star token's context. In training it is drawn around each star's truth (widths log-uniform
+  on 0.02--0.2\,dex in $x$, 0.01--0.1\,dex in $\log\Delta\nu$), so the network learns the star's posterior under that
+  population: the guidance learnt rather than applied (Chapter~\ref{ch:b8_amortized}, Sec.~\ref{sec:b8_networks}).
 \item \textbf{No row index.} The rows are a set, ordered only by their times: there is no positional encoding, so the
   encoder is invariant to the order of the rows and to padding (both tested), and batches of different lengths need no
   care beyond the mask.

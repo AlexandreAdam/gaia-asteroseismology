@@ -57,7 +57,8 @@ def relative_error(sigma_mag):
 
 def _name(component) -> str:
     return {"FieldOfViewOffset": "fov_offset", "ScanAngleSignal": "scan_angle",
-            "SharedDrift": "shared_drift"}.get(type(component).__name__, type(component).__name__)
+            "SharedDrift": "shared_drift",
+            "ScanAngleHarmonics": "scan_floor"}.get(type(component).__name__, type(component).__name__)
 
 
 @dataclass(frozen=True)

@@ -147,6 +147,7 @@ def theta_by_source(truth: dict) -> dict:
 G_ONLY = {"bands": (0,)}            # the simulator's override for G-band-only stars (no BP, no RP rows)
 
 PRESETS = {"calibrated": ChallengeConfig.calibrated, "calibrated_v2": ChallengeConfig.calibrated_v2,
+           "calibrated_v3": ChallengeConfig.calibrated_v3,
            "default": ChallengeConfig,
            "matching_inference": ChallengeConfig.matching_inference}
 
@@ -269,6 +270,8 @@ def write_instrument(path, challenge, config):
         h5.attrs.update({k: (np.nan if getattr(config, k) is None else getattr(config, k)) for k in INSTRUMENT_FIELDS})
         if getattr(config, "blend_prior", None) is not None:          # the v2 stream's blends: their prior's settings
             h5.attrs["blend_prior"] = repr(config.blend_prior)
+        if getattr(config, "scan_floor", None) is not None:           # the v3 stream's instrumental ψ floor
+            h5.attrs["scan_floor"] = repr(config.scan_floor)
     tmp.replace(path)
     return path
 

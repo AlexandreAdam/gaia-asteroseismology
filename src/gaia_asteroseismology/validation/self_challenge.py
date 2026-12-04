@@ -62,6 +62,8 @@ code                   math        meaning
 ``blend_prior``        p(q, ρ)     if set, each star's blend drawn from its physical prior (``simulation.blend_prior``:
                                    bound companions by the giant's L, chance alignments by G and latitude), replacing
                                    ``blend_fraction``, ``blend_separation`` and ``blend_flux_ratio``
+``scan_floor``         τ           if set, every star's instrumental scan-angle harmonics, τ from its scale mixture
+                                   (``simulation.blend_prior.ScanFloor``; the v3 stream)
 ``signal_prior``       —           if set, every star's signal is drawn from it instead of the
                                    population's classes (e.g. ``simulation.template_prior.TemplatePrior``,
                                    the training sets of M10); the star's context, epochs, noise and
@@ -148,6 +150,7 @@ class ChallengeConfig:
     error_factor_range: tuple | None = None   # each star's σ_G(G) scaled, log-uniform
     outlier_rate_range: tuple | None = None   # each star's ε, log-uniform (v2; replaces outlier_rate)
     blend_prior: object = None            # a simulation.blend_prior.BlendPrior: each star's own blend (v2)
+    scan_floor: object = None             # a simulation.blend_prior.ScanFloor: the instrument's ψ harmonics (v3)
 
     def __post_init__(self):
         if self.mode_prior not in ("broad", "jeffreys"):
@@ -183,6 +186,17 @@ class ChallengeConfig:
                     jitter_range=(1e-4, 3e-3), jitter_fit_scatter=0.2, error_row_scatter=0.25,
                     error_factor_range=(0.5, 2.0), outlier_rate_range=(1e-3, 3e-2), blend_prior=BlendPrior())
         return cls(**{**base, **kw})
+
+    @classmethod
+    def calibrated_v3(cls, **kw) -> ChallengeConfig:
+        """The v3 stream (PLAN T1.22, 2026-12-03; the model book's "The network's configuration"): ``calibrated_v2``
+        with DR4's noise and DR4's scan-angle signal. Each star's error curve scaled by 0.15–1.2 instead of 0.5–2: the
+        reported errors 0.28–2.2 ppt at G ≤ 13 (DR4's quiet stars: 0.43–0.64 ppt; the simulator's curve, from DR3, 1.84
+        ppt), the jitter still 0.1–3 ppt (DR4's j₀ ~1 ppt, 1.5 in crowded sky), so the noise reaches DR4's brightest
+        giants; and every star's instrumental ψ harmonics from the quiet stars' scale mixture (``ScanFloor``, study
+        109), beside its physical blend."""
+        from ..simulation.blend_prior import ScanFloor
+        return cls.calibrated_v2(**{"error_factor_range": (0.15, 1.2), "scan_floor": ScanFloor(), **kw})
 
 
 @dataclass(frozen=True)
@@ -269,6 +283,10 @@ def draw_challenge(config: ChallengeConfig, rng) -> Challenge:
                 rng.uniform(*config.blend_separation), rng.uniform(*config.blend_flux_ratio),
                 rng.uniform(0.0, np.pi),
                 n_harmonics=config.blend_harmonics, fov_multiplier=(1.0, rng.uniform(0.7, 1.3))))
+        if config.scan_floor is not None:                   # v3: the instrument's ψ harmonics, every star
+            floor = config.scan_floor.draw(rng)
+            if floor is not None:
+                components.append(floor)
         if drift is not None:
             components.append(drift)
         jitter = config.sky_jitter(src.u) if config.sky_jitter is not None else config.error_jitter

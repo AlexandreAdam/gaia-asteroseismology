@@ -23,6 +23,16 @@ S2 · Scan-angle signal of a blend (Holl et al. 2023, A&A 674, A25)
 
     projected onto cos 2k(ψ − θ); its mean (k = 0) only makes the star brighter and is dropped.
 
+S2b · Instrumental scan-angle harmonics (T1.22; study 109)
+    A scan-angle signal that is not a companion: the image's calibration with the scan direction. The quiet stars
+    want it in 4–12 %, at ~0.3–1 ppt, not more in dense fields. The likelihood's blend columns' form, cos and sin
+    2kψ per field of view (``object_nuisance.standard_nuisance``),
+
+        Δy_i = Σ_{k=1}^{K} (c_{f_i,k} cos 2kψ_i + s_{f_i,k} sin 2kψ_i),   c, s ~ N(0, τ²),
+
+    the same in every band (``ScanAngleHarmonics``); τ is drawn per star from a scale mixture
+    (``blend_prior.ScanFloor``).
+
 S3 · Shared calibration drift (population level, node φ_sys)
     One curve d_b(t) for every star of a band: a smooth Gaussian process of rms σ_d and timescale
     τ_d on a time grid, plus steps of rms σ_step at given epochs (decontaminations end the longer
@@ -187,6 +197,34 @@ class ScanAngleSignal:
         for k in range(self.n_harmonics):
             out[f"scan_a{k + 1}_G"] = self.coefficients[0, k]
         return out
+
+
+@dataclass(frozen=True)
+class ScanAngleHarmonics:
+    """S2b: cos and sin 2kψ per field of view, the same in every band (module docstring); ``tau`` for the truth."""
+
+    cos: np.ndarray                          # (2, K): per field of view
+    sin: np.ndarray                          # (2, K)
+    tau: float = 0.0
+
+    @classmethod
+    def draw(cls, rng, tau: float, n_harmonics: int = 3) -> ScanAngleHarmonics:
+        return cls(tau * rng.standard_normal((2, n_harmonics)), tau * rng.standard_normal((2, n_harmonics)), tau)
+
+    def evaluate(self, t, band, fov, psi) -> np.ndarray:
+        psi = np.asarray(psi, float)
+        if np.any(~np.isfinite(psi)):
+            raise ValueError("the scan-angle harmonics need a scan angle ψ for every row")
+        idx, known = _fov_index(fov)
+        k = np.arange(1, np.shape(self.cos)[1] + 1)
+        arg = 2 * k[None, :] * psi[:, None]
+        out = np.sum(np.asarray(self.cos)[idx] * np.cos(arg) + np.asarray(self.sin)[idx] * np.sin(arg), axis=1)
+        return np.where(known, out, 0.0)
+
+    def truth(self) -> dict:
+        return {"scan_floor_tau": float(self.tau),
+                "scan_floor_rms": float(np.sqrt(0.5 * np.mean(np.square(self.cos) + np.square(self.sin)) *
+                                                np.shape(self.cos)[1]))}
 
 
 # ---------------------------------------------------------------- S3

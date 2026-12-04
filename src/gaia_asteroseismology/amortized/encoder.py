@@ -25,7 +25,12 @@ order of the rows and to padding (tests).
 rows) enters once, as an extra token h_0 = MLP(u_c(c)) + e_star prepended to the epoch tokens (``context_features``).
 With "mixture" inputs the context also has, per band, a presence flag, log₁₀ s_b, asinh(s_b/σ̃_b) and asinh(μ_b/σ̃_b)
 (σ̃_b the band's median error), so the map from the rows is invertible. It attends to every epoch and every epoch to
-it, so the star's properties reach every layer; time is read from the rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
+it, so the star's properties reach every layer. With ``context="rows"`` (T1.22, 2026-12-03) the star token carries the
+standardized log n alone: the training prior draws θ without regard to the star (no scaling relation), so G, colour, L
+and T_eff carry no information on θ in training and lie off its range on DR4, and the sky position adds nothing the
+rows' Δt and ψ do not give while inviting the simulator's sky-dependent details; n stays, since attention averages over
+the rows and loses their count. ``band_flags=False`` drops the three band flags from the tokens (constant in a G-only
+network); time is read from the rows' intervals only (no start time: the signal is stationary and the instrument's time-dependent effects are corrected
 at the input, lab notebook A27).
 
 **The periodogram's peaks** (``periodogram`` = k > 0; the student's suggestion, 2026-11-30, lab notebook A54): the
@@ -89,6 +94,8 @@ code                math        meaning
 ``inputs``          —           how the rows' values enter: "raw" or "mixture"
 ``skip``            K           size of the context's skip into the output (0: none)
 ``periodogram``     k           the periodogram's peaks in the context (0: none)
+``context``         —           what of the star enters: "star" (G, BP−RP, L, T_eff, sky, n) or "rows" (n only)
+``band_flags``      —           the rows' band flags in the tokens (off in T1.22's G-only networks)
 ``p``               p(f)        the generalized Lomb–Scargle power at f
 ==================  ==========  ===============================================================
 
@@ -129,6 +136,7 @@ Y_SCALE = 0.01                               # y₀, relative flux
 LOG_SIGMA_CENTRE, LOG_SIGMA_SCALE = -2.4, 0.5
 LOG_S_CENTRE, LOG_S_FLOOR = -2.5, 1e-5           # log10 of a band's scale s_b (mixture inputs)
 INPUTS = ("raw", "mixture")
+BAND_FLAG_COLUMNS = (3, 4, 5)                    # the band flags' columns in ``token_features`` / ``mixture_features``
 
 
 @dataclass(frozen=True)
@@ -148,6 +156,8 @@ class EncoderConfig:
     skip: int = 0                   # the context's skip into the output (0: none)
     population: bool = False        # conditioned on a population: its centre and widths in (x, log Δν) as context
     periodogram: int = 0            # the k highest peaks of the star's periodogram as context (0: none)
+    context: str = "star"           # "star": G, BP−RP, L, T_eff, sky, n (11); "rows": log n only (T1.22)
+    band_flags: bool = True         # the rows' three band flags (constant in a G-only network; T1.22 drops them)
 
     def __post_init__(self):
         if self.width % self.heads:
@@ -158,11 +168,18 @@ class EncoderConfig:
             raise ValueError("skip must be ≥ 0")
         if self.periodogram < 0:
             raise ValueError("periodogram (the number of peaks) must be ≥ 0")
+        if self.context not in CONTEXTS:
+            raise ValueError(f"context must be one of {CONTEXTS}")
 
     @property
     def n_context(self) -> int:
-        return (N_CONTEXT_FEATURES + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
+        return (CONTEXT_SIZES[self.context] + (N_BAND_FEATURES * len(BANDS) if self.inputs == "mixture" else 0)
                 + (N_POPULATION_FEATURES if self.population else 0) + 3 * self.periodogram)
+
+    @property
+    def n_token_features(self) -> int:
+        """Each row's features beside the Fourier features: 9, or 6 without the band flags."""
+        return N_TOKEN_FEATURES - (0 if self.band_flags else 3)
 
     @property
     def output_size(self) -> int:
@@ -172,6 +189,8 @@ class EncoderConfig:
 
 N_TOKEN_FEATURES = 7 + 2       # token_features without the Fourier features (both inputs)
 N_CONTEXT_FEATURES = 11        # context_features
+CONTEXTS = ("star", "rows")
+CONTEXT_SIZES = {"star": N_CONTEXT_FEATURES, "rows": 1}
 N_BAND_FEATURES = 4            # per band, with mixture inputs: present, log10 s_b, asinh(s_b/σ̃_b), asinh(μ_b/σ̃_b)
 N_POPULATION_FEATURES = 4      # with a population: its centre (m_x, m_d) and log widths (log s_x, log s_d)
 POPULATION_CENTRES = (-1.65, -2.1, -1.3, -1.3)   # x, log Δν [log₁₀ d⁻¹]; log₁₀ s_x, log₁₀ s_d [dex]: the
@@ -338,6 +357,15 @@ def context_features(context):
                       jnp.ones_like(c["G"])]).astype(F32)
 
 
+def rows_context_features(context):
+    """u_c(c) with ``context="rows"`` (T1.22): the standardized log n alone (1,). Nothing of the star: no magnitude,
+    colour, L, T_eff or sky position (the training prior holds no relation between θ and them, and the sampling
+    pattern reaches the network through the rows' Δt and ψ). n stays: attention averages over the rows and would lose
+    their count, which sets the posterior's width."""
+    n = context[CONTEXT.index("n_rows")]
+    return jnp.stack([(jnp.log(jnp.maximum(n, 1.0)) - LOG_ROWS_CENTRE) / LOG_ROWS_SCALE]).astype(F32)
+
+
 def fourier_features(dt, frequencies):
     """φ: (sin, cos) of 2π f_j Δt_k, phases in float64, features in float32 (n, 2F)."""
     phase = 2 * jnp.pi * jnp.asarray(dt, jnp.float64)[:, None] * jnp.asarray(frequencies, jnp.float64)[None, :]
@@ -384,7 +412,8 @@ class StarEncoder(eqx.Module):
         u = jax.random.uniform(k_f, (config.n_frequencies,), jnp.float64)
         self.frequencies = jnp.sort(config.f_min * (config.f_max / config.f_min) ** u)
         d = config.width
-        self.token_embedding = eqx.nn.Linear(2 * config.n_frequencies + N_TOKEN_FEATURES, d, dtype=F32, key=k_t)
+        self.token_embedding = eqx.nn.Linear(2 * config.n_frequencies + config.n_token_features, d, dtype=F32,
+                                             key=k_t)
         self.context_embedding = eqx.nn.MLP(config.n_context, d, d, depth=1, activation=jax.nn.gelu, dtype=F32,
                                             key=k_c)
         self.star_token = 0.02 * jax.random.normal(k_s, (d,), F32)
@@ -397,7 +426,7 @@ class StarEncoder(eqx.Module):
 
     def __call__(self, dt, values, mask, context, peaks=None):
         frequencies = jax.lax.stop_gradient(self.frequencies)
-        u_c = context_features(context[:len(CONTEXT)])
+        u_c = (context_features if self.config.context == "star" else rows_context_features)(context[:len(CONTEXT)])
         if self.config.population:                      # the population follows the star's context (posterior.py)
             u_c = jnp.concatenate([u_c, population_features(context[len(CONTEXT):len(CONTEXT) + 4])])
         if self.config.periodogram:                     # the periodogram's peaks (``encode`` passes them in)
@@ -409,6 +438,8 @@ class StarEncoder(eqx.Module):
             u_c = jnp.concatenate([u_c, bands])
         else:
             rows = token_features(values)
+        if not self.config.band_flags:
+            rows = rows[:, np.array([j for j in range(N_TOKEN_FEATURES) if j not in BAND_FLAG_COLUMNS])]
         tokens = jnp.concatenate([fourier_features(dt, frequencies), rows], axis=1)
         h = jax.vmap(self.token_embedding)(tokens)
         star = self.context_embedding(u_c) + self.star_token
@@ -451,7 +482,7 @@ def flops_per_star(config: EncoderConfig, n_rows: int) -> float:
     """Approximate forward floating-point operations for one star of n rows (module docstring)."""
     d, n = config.width, n_rows + 1
     per_block = 4 * d * d + 2 * config.mlp_ratio * d * d
-    embed = (2 * config.n_frequencies + N_TOKEN_FEATURES) * d
+    embed = (2 * config.n_frequencies + config.n_token_features) * d
     return float(2 * n * (config.depth * per_block + embed) + 4 * n * n * d * config.depth)
 
 

@@ -128,12 +128,70 @@ short of checking the model on real data.
   notebook, Chapters~\ref{A-ch:a24_scaling} and \ref{A-ch:a25_necessity}).
 \item \textbf{One network under the training prior, the population through $r_\Lambda$} rather than a network
   conditioned on $\Lambda$: the network's error enters only through each star's posterior, which is tested star by star,
-  and any population can be fitted after training (Chapter~\ref{ch:b12_catalogue}).
+  and any population can be fitted after training (Chapter~\ref{ch:b12_catalogue}). Beside it, a network conditioned on the population serves the guided arm and its EM
+  loop (Sec.~\ref{sec:b8_networks}).
 \item \textbf{A hybrid per star:} the head serves the stars whose posteriors it resolves; the narrowest (coherent modes at
   high signal-to-noise) get the exact likelihood, located by the head (Chapter~\ref{ch:b12_catalogue}).
 \item \textbf{Everything in the log signal-to-noise ratio $\lambda$:} the head's conditioning, the step grid and the
   training draws; the SDE then matters through its endpoints and its coordinates only (Chapter~\ref{ch:b11_head}).
 \end{itemize}
+
+\section{T1's two networks: the configuration}\label{sec:b8_networks}
+T1 uses two networks, trained alike and differing in one input (study 119, run \code{network-dr4-v0}; PLAN T1.22,
+decided 2026-12-03 after the network's first DR4 pilot):
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \textbf{the unguided network}, the posterior under the training prior: the proposal of NPE-IS, the arm whose
+  importance weights correct it to the likelihood exactly;
+\item \textbf{the conditioned network}, the same given a population density in $(x,\log\Delta\nu)$: the guided arm, and the
+  EM loop that refits the population from it (lab notebook, study 115).
+\end{itemize}
+Everything that defines them is in Table~\ref{tab:b8_networks}, and in the code in one place, study 119's
+\code{NETWORK}, \code{TRAIN} and the preset \code{calibrated\_v3}. A change to any row is a new network, trained under a
+new run name, with this table updated in the same commit.
+
+\begin{table}[ht]
+\centering\small
+\caption{T1's networks (study 119). ``Kept'' rows come from study 95 v1, which study 99 judged best (its conditioned
+network's law-level bias below the gold references' floor, about three times production's effective draws).}
+\label{tab:b8_networks}
+\begin{tabular}{@{}p{0.2\textwidth}p{0.75\textwidth}@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textbf{What is inferred}} \\
+parameters & the template's $(A,\nu_c,\Gamma,s,c)$ and the LSP's $(\sigma_L,\nu_L,Q_L)$, on the $G$ band alone; no band
+  ratios (Chapter~\ref{ch:b9_training}) \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{The training prior} (Chapter~\ref{ch:b9_training}; each core flat, $e^{-|\phi|^4}$ shoulders)} \\
+template & $A$ $10^{-5}$--0.3 (cut at 0.5); $P$ 2--1000\,d; $Q$ 1--$10^4$; $n=\nu_c/\Delta\nu$ 1.2--15; $s\sim\mathcal U(0,1)$;
+  no scaling relation, nothing tied to the star \\
+LSP & $\sigma_L$ $10^{-4}$--0.5 (cut at 1); $P_L$ 300--2000\,d; $Q_L$ 1--30 \\
+domain & T1's: $\log L$ 2.5--3.7, $T_{\rm eff}$ 3300--5200\,K, $G$ 8--13, at least 30 $G$ rows \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{The training stars} (\code{calibrated\_v3}, Chapter~\ref{ch:b9_training})} \\
+noise & each star's error curve $\times$ 0.15--1.2 (log-uniform), each row's error scattered by 25\,\%; jitter
+  0.1--3\,ppt, fitted to 20\,\% and folded into $\sigma$; outlier rate $10^{-3}$--$3\times10^{-2}$ per star \\
+scan angle & the physical blend prior (bound companions, chance alignments) and the instrument's harmonics, $\tau$ = 0,
+  0.3, 1, 3, 10\,ppt at 0.703, 0.229, 0.061, 0.005, 0.002 \\
+instrument & the drift's residual $10^{-4}$; field-of-view offsets; the bad epochs' rows kept \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{The inputs} (Chapter~\ref{ch:b10_encoder})} \\
+rows & $\Delta t$ from the star's first epoch as 64 Fourier pairs ($1/4000$--16\,d$^{-1}$); $\mathrm{asinh}(y/\sigma)/3$,
+  $\mathrm{asinh}(y/0.01)$, standardized $\log_{10}\sigma$, the field of view, $\sin\psi$, $\cos\psi$; no band flags \\
+star token & $\log n$ only (no $G$, colour, $L$, $T_{\rm eff}$ or sky position); for the conditioned network also the
+  population's centre and widths (widths 0.02--0.2\,dex in $x$, 0.01--0.1 in $\log\Delta\nu$ in training) \\
+periodogram & the 8 highest peaks, in the star token and straight to the head \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{The architecture} (kept)} \\
+encoder & transformer, width 128, 4 blocks, 4 heads, MLP ratio 4; summary 128; at most 1024 rows \\
+head & score head (Chapter~\ref{ch:b11_head}), width 512, 4 blocks; the straight SDE to $\sigma_0=10^{-5}$ \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{The training} (kept)} \\
+schedule & $5\times10^5$ steps (more by resuming), batches of 256 stars, 4 noise levels a star; the ``focused'' noise
+  draw, $\lambda\sim\mathcal N(1.5,3^2)$ on the range with a fifth uniform; learning rate $10^{-3}$ after a $10^4$-step
+  warm-up, clipping at 1; power-EMA $\sigma_{\rm rel}=0.05$, post-hoc 0.05 and 0.10 \\
+held out & study 62's epoch library and lunes; the validation set drawn on \code{calibrated\_v3} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{What it costs}\label{sec:b8_cost}
 For $10^8$ stars, against the narrowest width $w_{\min}$ the head is asked to serve (lab notebook, study 22), in
