@@ -42,6 +42,17 @@ their covariance, to which the parallax's and K_s's own errors are added (indepe
 order: (2/ln 10 · σ_ϖ/ϖ)² and (0.4 σ_K)² in ℓ). An extinction error moves ℓ and τ together; the population fit takes
 the 2 × 2 covariance (A34, decision 4).
 
+**With the spectra's T_eff** (``teff_obs``, ``teff_obs_sd``; T1.23, thermometer v4, 2026-12-03). The RVS and XP
+spectra's labels (``spectral_labels``) give T_eff to ~30 K, three times better than the colours; but their fit already
+used Gaia's G, BP and RP, so multiplying their T_eff by this likelihood would count those colours twice. T_eff is
+taken from the spectra alone and the photometry gives A₀ at each T_eff (a cut: no feedback from the colours to T),
+
+    p(T, A₀) = N(T; T_obs, σ_T²) · L(T, A₀) p(A₀) / ∫ L(T, A₀′) p(A₀′) dA₀′      (``spectral_teff``),
+
+on the same grid, rows without a model left out; ℓ follows from K_s, the parallax, A_K(T, A₀) and BC_K(T) as below, so
+its error carries the T_eff error through BC_K and A_K, and the extinction's through A_K. The Jacobian of
+``fit_star_metallicity`` then has ∂τ/∂φ = 0 (T is the spectra's), ∂ℓ/∂φ through BC_K and A₀.
+
 **The metallicity** (T1.17 (c); A47), measured as φ_obs ± σ_φ (the error model's inflation and offset already applied):
 [Fe/H] moves the colour relations and MARCS's corrections, so the fit's (ℓ, τ) depend on it: little at fixed A₀, but
 through the (T_eff, A₀) degeneracy a few tens of K per dex under a dust map's prior and over a hundred under a flat one
@@ -69,6 +80,8 @@ code                math        meaning
 ``parallax``        ϖ           parallax, zero point subtracted [mas] (``zero_point_applied`` says so)
 ``feh``, ``feh_err``  φ, σ_φ    the measured [Fe/H] and its error [dex]
 ``jacobian``        J           ∂(ℓ, τ)/∂φ [1/dex]
+``teff_obs``        T_obs       the spectra's T_eff [K] (``spectral_labels``)
+``teff_obs_sd``     σ_T         its error [K]
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B12, "Temperature and extinction, fitted together"; the lab
@@ -261,10 +274,18 @@ def check_inputs(photometric_system: str, zero_point_applied: bool | None = True
 
 def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, parallax_err: float,
              prior: ExtinctionPrior = ExtinctionPrior(), feh: float = 0.0, rms_g: float = 0.0, ell_guess: float = 3.0,
-             iterations: int = 2, *, photometric_system: str, zero_point_applied: bool) -> Fit:
+             iterations: int = 2, *, photometric_system: str, zero_point_applied: bool,
+             teff_obs: float | None = None, teff_obs_sd: float | None = None) -> Fit:
     """T_eff, A₀ and (ℓ, τ) with their covariance for one star (module docstring). ``mags``/``errs``: {band: value}
     over ``BANDS`` (missing bands left out or NaN); ``parallax`` in mas, its zero point subtracted and said so
-    (``zero_point_applied``); ``photometric_system`` the magnitudes' (``check_inputs``)."""
+    (``zero_point_applied``); ``photometric_system`` the magnitudes' (``check_inputs``). ``teff_obs``, ``teff_obs_sd``:
+    the spectra's T_eff and its error [K] (module docstring, "With the spectra's T_eff"): T_eff then comes from them
+    alone, the photometry giving A₀ (and so L) at each T_eff."""
+    if teff_obs is not None:
+        if not (np.isfinite(teff_obs) and teff_obs_sd is not None and np.isfinite(teff_obs_sd) and teff_obs_sd > 0):
+            raise ValueError("teff_obs needs a finite value and a positive error")
+        if not model.teff[0] <= teff_obs <= model.teff[-1]:
+            raise OffGrid(f"the spectra's T_eff {teff_obs:.0f} K is off the grid {model.teff[0]:.0f}–{model.teff[-1]:.0f} K")
     check_inputs(photometric_system, zero_point_applied)
     floors_by_t = floors(model.teff)
     var2 = {b: (VARIABILITY[b] * rms_g) ** 2 for b in BANDS}
@@ -282,6 +303,10 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
         logp, chi2, use = _posterior(model, tables, mags, errs, floors_by_t, var2, prior)
         if not np.isfinite(logp.max()):
             raise OffGrid(f"no model at log g {logg:+.2f}, [Fe/H] {feh:+.2f} (MARCS's grid)")
+        if teff_obs is not None:                       # T_eff from the spectra; the photometry's A₀ at each T_eff
+            logp = spectral_teff(logp, model.teff, teff_obs, max(float(teff_obs_sd), TEFF_STEP_MIN))
+            if not np.isfinite(logp.max()):
+                raise OffGrid(f"no model near the spectra's T_eff {teff_obs:.0f} K at log g {logg:+.2f}")
         p = np.exp(logp - logp.max())
         p /= p.sum()
         mu = 5 * np.log10(100.0 / parallax)
@@ -303,9 +328,29 @@ def fit_star(model: PhotometricModel, mags: dict, errs: dict, parallax: float, p
         flags.append("extinction_extrapolated")
     if "Ks" not in use:
         flags.append("no_Ks")
+    if teff_obs is not None:
+        flags.append("teff_from_spectra")
     i = np.unravel_index(np.argmax(logp), logp.shape)
     return Fit(ell, tau, cov, float(np.sum(p * T)), float(np.sqrt(np.sum(p * (T - np.sum(p * T)) ** 2))), a0_mean,
                float(np.sqrt(np.sum(p * (A - a0_mean) ** 2))), float(chi2[i]), len(use), logg, tuple(flags))
+
+
+TEFF_STEP_MIN = 10.0            # K: the T_eff grid's step, the narrowest error the grid resolves
+
+
+def spectral_teff(logp, teff, teff_obs: float, teff_sd: float) -> np.ndarray:
+    """log p(T, A₀) = log N(T; T_obs, σ_T²) + log p(A₀ | T, photometry) (module docstring, "With the spectra's T_eff"):
+    each T row of the photometric posterior normalized over A₀ (rows with no model stay −∞), weighted by the spectra's
+    Gaussian. The photometry's own pull on T is cut: the spectra's fit already used Gaia's colours."""
+    finite = np.isfinite(logp)
+    top = np.max(np.where(finite, logp, -np.inf), axis=1, keepdims=True)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        row = top + np.log(np.sum(np.where(finite, np.exp(logp - top), 0.0), axis=1, keepdims=True))
+    gauss = -0.5 * ((np.asarray(teff, float) - teff_obs) / teff_sd) ** 2
+    with np.errstate(invalid="ignore"):
+        out = np.where(np.isfinite(row), logp - row, -np.inf) + gauss[:, None]
+    out[~np.isfinite(out)] = -np.inf
+    return out
 
 
 @dataclass

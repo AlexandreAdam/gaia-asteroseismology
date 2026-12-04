@@ -66,7 +66,10 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
   8. **T1.22, the network retrained for DR4**: L and T_eff out of its context, the periodogram's peaks in, the training
      stream's errors, LSP prior and blend prior made to cover DR4. **Built and planned 2026-12-03** (study 119,
      `network-dr4-v0`, both networks; the laptop test skipped, your call); the configuration enshrined in the model book's
-     "T1's two networks" (Table B6.1). Waiting for your submit.
+     "T1's two networks" (Table B6.1); the prior in one place (`stars/seismic_prior.py`, `t1-dr4`). **Submitted
+     2026-12-03 23:25 UTC** on 8a58a6b.
+  9. **T1.23, thermometer v4** (2026-12-03): T_eff and [M/H] from the RVS/XP spectra's labels (σ 30 K), A₀ and L from
+     the photometry given them; built and planned, waiting for your submit (runbook §D1b).
   **Revised 2026-11-27 (your call):** the grid is demoted to a fallback (the stars the NPE serves badly) and an
   independent check; the NPE route is the production path. The grid's hand-off is built correctly all the same (B1 and
   its storage, T1.14e), but the grid-only items (A1, A2, D5, the scoring of C1) wait unless the fallback needs them.
@@ -1331,6 +1334,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the runbook's §D2c), the unguided (study 62's recipe) and the population-conditioned (study 95's
       `pop-seven-d`), past the loss's plateau (≥ 5 × 10⁵ steps), checked on a rehearsal of bright stars before DR4; then
       the network's pilot again, then the guided arm and its EM loop (study 115).
+  - [ ] **T1.23 T_eff and [M/H] from the spectra: thermometer v4** (**added 2026-12-03**, your call: "RVS/XP temperature
+    becomes the standard for the pipeline"). The labels (Andy Casey's χ² fits of model spectra to each star's RVS and XP
+    spectra, with Gaia's colours and parallax; `dr4-rvsxp-labels-v0`) scatter by ~30 K against APOGEE in T1's band,
+    three times less than our colours. Decided and built:
+    - [x] (a) **The error model** (study 121, lab notebook A73): the T_eff scatter is 24–35 K in every bin and does not
+      follow the reported error (pulls 2.9 at < 15 K reported, 0.7 at > 40 K): σ_T = 30 K for every star; [M/H]
+      σ_φ = max(1.2 σ_rep, 0.03 dex); spiked or contaminated labels not used (`stars/spectral_labels.py`).
+    - [x] (b) **The thermometer takes the spectra's T_eff alone** (`fit_star(teff_obs=)`, `spectral_teff`): the labels
+      already used Gaia's colours, so T_eff is not multiplied by our G/BP/RP likelihood; the photometry gives A₀ and L at
+      each T_eff (a cut); [M/H] from the labels before GSP-Spec; stars without usable labels keep the photometric fit
+      (`teff_source`). The model book's B12 "With the spectra's T_eff".
+    - [x] (c) **The scale's offset** registered (H3): the labels' scale is their synthetic grid's, between APOGEE's and
+      GALAH's at the cool end; to carry as a population-level T_eff offset, or show the law insensitive.
+    - [ ] (d) **Run v4** (`DR4_CAMPAIGN_STEP=thermometer-v4`, `dr4-thermometer-v4`; planned: 3 jobs, worst 769
+      core-hours, the runbook's §D1b), then every reader moved to it: T1's band and domain (the candidate list, the next
+      pilot), the blend prior's inputs, the EM loop's population centres, the population fit's covariances, the DR4 book.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never

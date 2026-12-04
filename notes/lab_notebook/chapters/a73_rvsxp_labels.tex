@@ -1,0 +1,70 @@
+\chapter[The spectra's temperatures as measurements]{The RVS and XP spectra's temperatures and metallicities as
+measurements (study 121, 2026-12-03)}\label{ch:a73_rvsxp}
+
+\section{Purpose}\label{sec:a73_purpose}
+A file of labels from fits of each star's RVS and XP spectra (Andy Casey's: $\chi^2$ fits of model spectra, with Gaia's
+colours and parallax; $T_{\rm eff}$, $\log g$, [M/H], [$\alpha$/M], $v_{\rm mic}$, $E(B-V)$ with errors) covers 99.6\,\% of
+our stars. On DR4's band its $T_{\rm eff}$ agrees with APOGEE far better than our thermometer's (the DR4 book's
+``RVS/XP labels''), and Alexandre decided it becomes T1's temperature, its [M/H] T1's metallicity. \textbf{The
+question}: what error does each star's label deserve? The thermometer carries it into every star's $(\ell,\tau,\phi)$
+and so into the population fit's covariances; a reported error that is too small makes the law's $T_{\rm eff}$ term
+overconfident, one that is too large wastes the labels. \textbf{What waited on it}: thermometer v4 (PLAN T1.23).
+
+\section{What we did}\label{sec:a73_did}
+Study 121 (\code{studies/\allowbreak{}121\_rvsxp\_error\_model.py}) matches the labels to APOGEE DR17 (its quality cuts:
+STAR\_BAD clear, S/N above 70) in T1's band by thermometer v3, on the labels without spikes or contamination
+(\rxeN\ stars), and measures the robust scatter of $T_{\rm eff}$ (labels $-$ APOGEE) in bins of APOGEE's $T_{\rm eff}$ and
+in bins of the labels' reported error, with the robust pull against the two errors combined; [M/H]'s pull; and what the
+flags mark.
+
+\section{Results}\label{sec:a73_results}
+The labels sit \rxeOffset\,K from APOGEE with a scatter of \rxeScatter\,K. By temperature:
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+APOGEE's $T_{\rm eff}$ [K] & scatter [K] & reported error [K] & implied error [K] \\
+\midrule
+3300--3600 & \rxeBinOneMad & \rxeBinOneRep & \rxeBinOneImplied \\
+3600--3800 & \rxeBinTwoMad & \rxeBinTwoRep & \rxeBinTwoImplied \\
+3800--4000 & \rxeBinThreeMad & \rxeBinThreeRep & \rxeBinThreeImplied \\
+4000--4300 & \rxeBinFourMad & \rxeBinFourRep & \rxeBinFourImplied \\
+4300--4700 & \rxeBinFiveMad & \rxeBinFiveRep & \rxeBinFiveImplied \\
+4700--5300 & \rxeBinSixMad & \rxeBinSixRep & \rxeBinSixImplied \\
+\bottomrule
+\end{tabular}
+\end{center}
+(the implied error removes APOGEE's stated one, 4--9\,K). By the labels' own reported error:
+\begin{center}\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+reported error [K] & scatter [K] & robust pull \\
+\midrule
+under 15 & \rxeErrOneMad & \rxeErrOnePull \\
+15--25 & \rxeErrTwoMad & \rxeErrTwoPull \\
+25--40 & \rxeErrThreeMad & \rxeErrThreePull \\
+over 40 & \rxeErrFourMad & \rxeErrFourPull \\
+\bottomrule
+\end{tabular}
+\end{center}
+[M/H] scatters by \rxeMhScatter\,dex with a pull of \rxeMhPull. Stars with spikes (\rxeSpikeShare\,\% of the matched)
+read \rxeSpikeOffset\,K; the ``two modes'' flag marks \rxeTwoModeShare\,\% and behaves as the rest.
+
+\section{Discussion}\label{sec:a73_discussion}
+The scatter is flat, 24--35\,K, while the reported errors run from 12 to 46\,K: the reported errors rank nothing. The
+small ones are a fit's curvature at its best point, blind to the model's own errors, which dominate; the large ones
+come from the warmer stars, whose spectra hold weaker lines but whose fit is no worse against APOGEE. One error for
+every star is what the data support. APOGEE's own true error is unknown and part of the scatter is its, so 30\,K is
+conservative. The scale is another matter: the labels are a fit of synthetic spectra, not trained on any survey, so
+APOGEE is an independent test, and the offset growing to the cool end (where APOGEE and GALAH differ by $\sim$150\,K) is
+the scale's, common to all stars: a systematic of the law, not of a star.
+
+\section{Decisions}\label{sec:a73_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item (2026-12-03) Every usable star's $T_{\rm eff}$ takes $\sigma_T=30$\,K (\code{spectral\_labels.TEFF\_SD}); [M/H]
+  $\sigma_\phi=\max(1.2\,\sigma_{\rm rep},0.03)$\,dex.
+\item Spiked or contaminated labels are not used; the ``two modes'' flag is not a cut.
+\item The thermometer takes the spectra's $T_{\rm eff}$ alone and fits $A_0$ and $L$ given it (the model book's
+  ``With the spectra's $T_{\rm eff}$''), since the labels already used Gaia's colours.
+\item The scale's offset is register row H3: carried by the population fit as a common $T_{\rm eff}$ offset, or the law
+  shown insensitive to it.
+\end{enumerate}

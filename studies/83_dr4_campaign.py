@@ -124,6 +124,17 @@ and keeps the rows of the pre-cut stars (``PRECUT``, 2.78 × 10⁶, by the file'
 columns, floats as float32: ``labels.npz``, ~2.78 × 10⁶ × (key + a few columns) ≈ 100 MB to fetch. 4 CPUs (the
 Parquet reader's threads), 32 GB, 2 h; 1 job, worst 8 core-hours; it reads the 20 GB once and writes two files.
 
+**Run ``dr4-thermometer-v4``: T_eff and [M/H] from the spectra** (2026-12-03, Alexandre: "RVS/XP temperature becomes the
+standard"; ``DR4_CAMPAIGN_STEP=thermometer-v4``; PLAN T1.23). The labels (``dr4-rvsxp-labels-v0``'s ``labels.npz``; Andy
+Casey's χ² fits of model spectra) scatter by ~30 K against APOGEE in T1's band, three times less than our colours, but
+already use Gaia's colours: each usable star's T_eff (σ 30 K, the scatter, not the reported error) is taken from them
+alone and the photometry gives A₀ and L at each T_eff (``stars.thermometer.fit_star``'s ``teff_obs``, a cut, no
+feedback from the colours to T); [M/H] from them too (σ 1.2 × reported, ≥ 0.03 dex), before GSP-Spec
+(``stars.spectral_labels``). Stars without usable labels (~0.4 %) keep v3's photometric fit (``teff_source`` 0). v3's
+inputs otherwise; its four whole rome nodes (128 workers, 1.5 h each), the summary and the slim copy: 3 jobs, 6 tasks, worst
+4 × 128 × 1.5 = 768 core-hours, expected ~4 × 128 × 1.2 h ≈ 600 (v3's 69 min a node: v4's fits cost the same, three
+per star); writes 4 shards (~200 MB), the summary and its slim copy (~150 MB).
+
 **Run ``dr4-npe-pilot-v0``: the network's pilot** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=npe-pilot``): to see
 the pipeline in action on DR4 before the campaign is replanned from the start. The list cleaned again with the common
 windows widened (6874–6881, 6896.5–6902, 6911.5–6924; register C7), the pilot drawn again as v1's, and the network's
@@ -161,6 +172,7 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     DR4_CAMPAIGN_STEP=thermometer gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # no GSP-Phot
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
     DR4_CAMPAIGN_STEP=thermometer-v3 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the step fixed
+    DR4_CAMPAIGN_STEP=thermometer-v4 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # T_eff from spectra
     gaia-seismo-jobs submit dr4-thermometer-v3 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
@@ -458,6 +470,22 @@ def thermometer_v3(local: bool = False) -> Run:
     ), description="Study 83: the thermometer v3, the step at 3 800 K fixed (the likelihood's −Σ log σ, ramped floors)")
 
 
+def thermometer_v4(local: bool = False) -> Run:
+    """The thermometer with T_eff and [M/H] from the spectra's labels (``THERMO_V4``; DR4_CAMPAIGN_STEP=thermometer-v4;
+    2026-12-03): v3's run with ``--labels`` (``RVSXP_NAME``'s cut), the summary and the slim copy."""
+    run = thermometer_v3(local)
+    fit = run.stages[0]
+    labels = f"{RVSXP_NAME}/cut/labels.npz"
+    stages = (dataclasses.replace(fit, config={**fit.config, "labels": labels}),
+              run.stages[1],
+              dataclasses.replace(run.stages[2], config={**run.stages[2].config,
+                                                         "source": f"{THERMO_V4}/thermo-summary/thermometer.npz",
+                                                         "columns": ",".join((*SLIM_THERMO_COLUMNS, "teff_source",
+                                                                              "teff_obs"))}))
+    return Run(THERMO_V4, stages, description="Study 83: the thermometer v4, T_eff and [M/H] from the RVS/XP spectra's "
+                                              "labels, A₀ and L from the photometry given them")
+
+
 def n_ids(path) -> int | None:
     """How many distinct stars a sources file holds (None if it is not there yet)."""
     path = Path(path)
@@ -481,6 +509,7 @@ def batch_counts(root=None, source: str = SOURCE) -> dict:
     return out
 
 
+THERMO_V4 = "dr4-thermometer-v4"
 RVSXP_NAME = "dr4-rvsxp-labels-v0"
 RVSXP_FILE = "/mnt/home/aadam/ceph/gaia_dr4_rvsxp_labels.parquet"    # given to Alexandre, 2026-12-03 (20 GB)
 RES["labels-cut"] = {"partition": "genx", "cpus_per_task": 4, "mem": "32G", "time": "02:00:00",
@@ -507,6 +536,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright_v1()
     if step == "npe-pilot":
         return npe_pilot()
+    if step == "thermometer-v4":
+        return thermometer_v4()
     if step == "thermometer-v3":
         return thermometer_v3()
     if step == "thermometer":

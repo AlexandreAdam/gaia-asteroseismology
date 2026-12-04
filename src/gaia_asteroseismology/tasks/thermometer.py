@@ -17,6 +17,11 @@
   - **the parallax**, DR4's less the stated zero point Z [mas] (register C2);
   - **the variability** r in G from DR4's mean flux, its error and the number of CCD observations,
     r = 1.0857 √n σ_F / F [mag] (the 2MASS bands' single epochs: ``VARIABILITY``), 0 where they are missing;
+  - **the spectra's labels** (``--labels``; thermometer v4, T1.23, 2026-12-03): with ``labels-cut``'s ``labels.npz``,
+    every usable star's T_eff (σ 30 K) and [M/H] (σ 1.2 × reported, ≥ 0.03 dex) from the RVS and XP fits
+    (``stars.spectral_labels``): T_eff taken from them alone, the photometry giving A₀ and L at each T_eff
+    (``fit_star``'s ``teff_obs``); [M/H] before GSP-Spec. A star without usable labels keeps the photometric T_eff and the
+    ladder below; a star the spectra put off the T_eff grid takes status 6;
   - **[Fe/H]**: DR4's GSP-Spec with its first 13 flags zero, its error half its 16th–84th percentile range inflated
     by its pull against APOGEE (else GALAH) in V (``metallicity-validation``'s summary; at least 1); else no
     measurement, and the fit is made at the population's mean and width (``FEH_PRIOR``, A47) so that (ℓ, τ) carry its
@@ -25,7 +30,8 @@
     T1.17 (a), took it after GSP-Spec).
 
   Writes ``thermometer_<i>.npz``: per star source_id, ℓ, τ (absolute log₁₀ T_eff), φ (the value used), ``feh_measured``
-  (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec; 2, GSP-Phot, in files before 2026-12-02), the 3 × 3 covariance, T_eff, A₀ and their errors,
+  (NaN where none), ``feh_source`` (0 none, 1 GSP-Spec, 3 the spectra's labels; 2, GSP-Phot, in files before 2026-12-02),
+  ``teff_source`` (0 photometry, 1 the spectra) and ``teff_obs`` (v4), the 3 × 3 covariance, T_eff, A₀ and their errors,
   χ², the bands used and a status (0 fitted, 1 no K_s, 2 no parallax, 3 no Gaia photometry, 4 the fit failed, 5 no
   MARCS model at the star's log g and [Fe/H]: the most luminous giants, ``stars.thermometer.OffGrid``; 6 the T_eff
   posterior on the grid's end, 3 000 or 5 600 K, its values kept but the grid's, not the star's: a star hotter than a
@@ -71,7 +77,8 @@ TWOMASS = {"J": ("wise_j_m_2mass", "wise_j_msig_2mass"), "H": ("wise_h_m_2mass",
            "Ks": ("wise_k_m_2mass", "wise_k_msig_2mass")}
 STATUS = {"fitted": 0, "no_Ks": 1, "no_parallax": 2, "no_gaia": 3, "failed": 4, "off_grid": 5, "grid_edge": 6}
 EDGE_K = 30.0                  # K: a T_eff this close to the grid's ends is the grid's, not the star's (``grid_edge``)
-SOURCES = {"none": 0, "gspspec": 1}            # 2 was GSP-Phot, dropped 2026-12-02
+SOURCES = {"none": 0, "gspspec": 1, "rvsxp": 3}   # 2 was GSP-Phot, dropped 2026-12-02; 3 the spectra's labels (v4)
+TEFF_SOURCES = {"photometry": 0, "spectra": 1}       # where a star's T_eff came from (v4)
 
 
 def _path(ctx, p: str) -> Path:
@@ -139,11 +146,12 @@ def _fit_chunk(args):
     if _WORKER_MODEL is None:
         _WORKER_MODEL = th.PhotometricModel(SyntheticPhotometry(bc_grid or None))
     out = []
-    for j, sid, mags, errs, plx, plx_err, prior, feh, err, rms in stars:
+    for j, sid, mags, errs, plx, plx_err, prior, feh, err, rms, *spectra in stars:
+        teff_obs = {"teff_obs": spectra[0], "teff_obs_sd": spectra[1]} if spectra and np.isfinite(spectra[0]) else {}
         try:
             r = th.fit_star_metallicity(_WORKER_MODEL, mags, errs, plx, plx_err, feh, err,
                                         th.ExtinctionPrior(*prior) if prior else th.ExtinctionPrior(), rms_g=rms,
-                                        photometric_system="Gaia DR3", zero_point_applied=True)
+                                        photometric_system="Gaia DR3", zero_point_applied=True, **teff_obs)
         except th.OffGrid:
             out.append((j, STATUS["off_grid"], None))
             continue
@@ -160,12 +168,14 @@ def _fit_chunk(args):
 @task("thermometer")
 def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", dust: str = "", metallicity: str = "",
                 zero_point: str = "", bc_grid: str = "", photometry: str = "", workers: int = 1,
-                chunk: int = 2000, checkpoint_minutes: float = 5.0):
+                chunk: int = 2000, checkpoint_minutes: float = 5.0, labels: str = ""):
     """This index's stars through the thermometer (module docstring). ``workers`` > 1: the fits in a pool of that many
     processes (a whole node's cores, 2026-12-03), each taking ``chunk`` stars of the [Fe/H] order at a time (so its
     table cache keeps hitting); the output is the same as one worker's. Every ``checkpoint_minutes`` the stars fitted
     so far go to ``thermometer_<i>.checkpoint.npz``, one file rewritten in place; a rerun of the index (after a time
-    limit) starts from it and fits only the rest (2026-12-03: v3's first nodes ran past 1 h with nothing written)."""
+    limit) starts from it and fits only the rest (2026-12-03: v3's first nodes ran past 1 h with nothing written).
+    ``labels``: the RVS and XP spectra's labels (``labels-cut``'s ``labels.npz``, by DR4 id; thermometer v4, T1.23):
+    each usable star's T_eff and [M/H] from them (``stars.spectral_labels``), the photometry giving A₀ and L."""
     if not sources or not list_file or not match or zero_point == "":
         raise ValueError("thermometer needs --sources, --list-file, --match and --zero-point (register C2)")
     if workers < 1 or chunk < 1 or checkpoint_minutes <= 0:
@@ -191,6 +201,16 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
     idu = _by_id(sid, du) if du is not None else np.full(sid.size, -1)
     summary = json.loads(_path(ctx, metallicity).read_text()) if metallicity else None
     feh_m, feh_e, feh_src = metallicity_ladder(cols, inflation(summary))
+    t_obs, t_sd = np.full(sid.size, np.nan), np.full(sid.size, np.nan)
+    if labels:                                       # v4: the spectra's T_eff and [M/H] first (``spectral_labels``)
+        from ..stars.spectral_labels import measurements
+        lab = load(labels)
+        il = _by_id(sid, lab)
+        meas = measurements({k: np.asarray(v)[np.maximum(il, 0)] for k, v in lab.items() if k != "source_id"})
+        use = (il >= 0) & meas["usable"]
+        t_obs[use], t_sd[use] = meas["teff"][use], meas["teff_sd"][use]
+        feh_m, feh_e = np.where(use, meas["mh"], feh_m), np.where(use, meas["mh_sd"], feh_e)
+        feh_src = np.where(use, SOURCES["rvsxp"], feh_src)
     rms = variability_rms(cols)
     zp = float(zero_point)
     n = sid.size
@@ -198,7 +218,8 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
            "feh_measured": feh_m, "feh_source": feh_src, "cov": np.full((n, 3, 3), np.nan),
            "teff": np.full(n, np.nan), "teff_sd": np.full(n, np.nan), "a0": np.full(n, np.nan),
            "a0_sd": np.full(n, np.nan), "chi2": np.full(n, np.nan), "n_bands": np.zeros(n, int),
-           "status": np.zeros(n, int)}
+           "status": np.zeros(n, int), "teff_obs": t_obs,
+           "teff_source": np.where(np.isfinite(t_obs), TEFF_SOURCES["spectra"], TEFF_SOURCES["photometry"])}
     feh_used = np.where(feh_src > 0, feh_m, FEH_PRIOR[0])
     ready = []
     for j in np.argsort(feh_used, kind="stable"):    # by [Fe/H]: the model's tables reused (``PhotometricModel.tables``)
@@ -230,7 +251,11 @@ def thermometer(ctx, sources: str = "", list_file: str = "", match: str = "", du
         if idu[j] >= 0 and np.isfinite(du["mean"][idu[j]]) and np.isfinite(du["sd"][idu[j]]):
             prior = (float(du["mean"][idu[j]]), float(du["sd"][idu[j]]))
         feh, err = (feh_m[j], feh_e[j]) if feh_src[j] else FEH_PRIOR
-        ready.append((int(j), int(sid[j]), mags, errs, plx, plx_err, prior, float(feh), float(err), float(rms[j])))
+        if np.isfinite(t_obs[j]) and not 3000.0 <= t_obs[j] <= 5600.0:     # the spectra put it off the grid: no giant
+            out["status"][j] = STATUS["grid_edge"]
+            continue
+        ready.append((int(j), int(sid[j]), mags, errs, plx, plx_err, prior, float(feh), float(err), float(rms[j]),
+                      float(t_obs[j]), float(t_sd[j])))
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint = ctx.output_dir / f"thermometer_{ctx.index:04d}.checkpoint.npz"
     done = np.zeros(n, bool)
@@ -316,6 +341,8 @@ def thermometer_summary(ctx, from_stage: str = "thermometer", from_count: int = 
     summary = {"stars": int(out["source_id"].size),
                "status": {k: int(np.sum(out["status"] == v)) for k, v in STATUS.items()},
                "feh_source": {k: int(np.sum(out["feh_source"][ok] == v)) for k, v in SOURCES.items()},
+               **({"teff_source": {k: int(np.sum(out["teff_source"][ok] == v)) for k, v in TEFF_SOURCES.items()}}
+                  if "teff_source" in out else {}),
                "median_sigma_ell": float(np.nanmedian(np.sqrt(out["cov"][ok, 0, 0]))) if ok.any() else None,
                "median_sigma_tau": float(np.nanmedian(np.sqrt(out["cov"][ok, 1, 1]))) if ok.any() else None}
     (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))

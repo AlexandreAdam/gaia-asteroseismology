@@ -87,6 +87,8 @@ re-check against the **final** data model on release (row A3).
 | H1 | `stars/thermometer.py` (`fit_star(feh=0.0)`), no task assigning [Fe/H] (2026-11-28: task `thermometer` assigns [Fe/H] by T1.17's ladder, DR4's GSP-Spec clean, else GSP-Phot, the error inflated by the validation's pull; else the population's mean and width) | solar by default; no source chosen | DR4's own metallicities, validated (T1.17) | **silent**: T_eff and the mass biased by any metallicity spread |
 | H2 | the (ℓ, τ) covariance (2026-11-28: the 3 × 3 covariance with [Fe/H] carried into the population fit, `Survey.R_obs`) | [Fe/H] taken as exact | its error propagated (3 × 3 with [Fe/H]) | **silent**: errors understated, correlations missing |
 
+| H3 | `stars/spectral_labels.py` (`TEFF_SD`, `MH_INFLATION`), `tasks/thermometer.py --labels` (thermometer v4, 2026-12-03) | T_eff and [M/H] from the RVS/XP spectra's labels (Andy Casey's χ² fits), σ_T = 30 K, σ_φ = 1.2 σ_rep (≥ 0.03), measured against APOGEE DR17 (study 121) | the labels' temperature scale is their synthetic grid's: −53 K from APOGEE overall, −124 K at 3 300–3 600 K, +26 K from GALAH there (the surveys differ by ~150 K) | **silent**: a scale offset moves every star's τ (and ℓ through BC_K) together, and the domain's hot edge; ν_max ∝ T^{−½} moves ~1 % per 75 K. Carry a population-level T_eff offset (prior ±75 K at the cool end) in the population fit, or show the law insensitive to it |
+
 ## G. Selection and domain
 
 | # | Where | Now | DR4 | If unchanged |

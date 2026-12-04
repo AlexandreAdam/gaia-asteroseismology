@@ -72,6 +72,24 @@ none) and a flat prior on $T_{\rm eff}$ over the grid. $\log g$ enters weakly th
 luminosity and a mass of 1.2\,M$_\odot$, $\log g=\log g_\odot+\log M+4\log(T_{\rm eff}/T_\odot)-\ell$, iterated twice
 from a first guess.
 
+\paragraph{With the spectra's $T_{\rm eff}$} (thermometer v4, \code{thermometer -{}-labels}; PLAN T1.23). T1's
+temperature and metallicity are the RVS and XP spectra's labels (Andy Casey's $\chi^2$ fits of model spectra;
+\code{stars.\allowbreak{}spectral\_labels}). Against APOGEE in T1's band their $T_{\rm eff}$ scatters by
+\rxeScatter\,K (\rxeN\ stars), three times less than the colours, and the scatter does not follow the reported error
+(robust pulls \rxeErrOnePull\ for the stars reporting under 15\,K, \rxeErrFourPull\ for those reporting over 40\,K): every
+star takes $\sigma_T=30$\,K; [M/H] takes 1.2 times its reported error (pull \rxeMhPull), at least 0.03\,dex (lab notebook,
+study 121). Their fit already used Gaia's colours, so this likelihood must not multiply their $T_{\rm eff}$ again:
+$T_{\rm eff}$ is taken from the spectra alone, and the photometry gives $A_0$ at each $T_{\rm eff}$,
+\begin{equation}
+p(T,A_0)=\N(T;T_{\rm obs},\sigma_T^2)\;\frac{L(T,A_0)\,p(A_0)}{\int L(T,A_0')\,p(A_0')\,dA_0'},
+\end{equation}
+on the same grid (a cut: no feedback from the colours to $T$). $\ell$ follows from $K_s$, the parallax, $A_K(T,A_0)$ and
+$BC_K(T)$ as below, its error carrying $\sigma_T$ through both; with $T$ the spectra's, $\partial\tau/\partial\phi=0$.
+Stars without usable labels (contaminated, spiked, or none; $\sim$0.4\,\%) keep the photometric fit, marked by
+\code{teff\_source}. The labels' temperature scale is their synthetic grid's: \rxeOffset\,K from APOGEE overall, closer
+to GALAH's at the cool end, where the two surveys differ by $\sim$150\,K; an offset of the whole scale is the
+population fit's systematic, not a star's error.
+
 \section{The luminosity}\label{sec:b14_luminosity}
 From $K_s$, the least reddened band, and the parallax $\varpi$ (its zero point subtracted, in mas): at each grid point
 \begin{equation}
@@ -84,7 +102,7 @@ the photometric fit to first order). An error in the extinction moves $\ell$ and
 covariance carries into the population fit.
 
 \section{The metallicity}\label{sec:b14_feh}
-\paragraph{Which value.} DR4's GSP-Spec [M/H], when its first 13 quality flags are all zero
+\paragraph{Which value.} From thermometer v4, the RVS and XP spectra's [M/H] (Sec.~\ref{sec:b14_fit}, ``With the spectra's $T_{\rm eff}$''), for the stars with usable labels; for the rest, DR4's GSP-Spec [M/H], when its first 13 quality flags are all zero
 (\code{tasks.metallicity.clean\_gspspec}). The flags are a 59-character string, read as text; where a reader has made a
 number of it, the test is that number below $10^{46}$, the same whatever digits were lost. The error is half the
 16th--84th percentile range, multiplied by the clean values' pull against APOGEE (else GALAH) from the validation

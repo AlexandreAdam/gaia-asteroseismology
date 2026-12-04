@@ -29,8 +29,8 @@ ones. The causes this run removes (decided 2026-12-03):
 
 Kept from study 95 v1, the variants study 99 judged best (``pop-seven-d``: the law's bias below the gold references'
 floor, ~3× production's effective draws): the periodogram's 8 peaks, the "focused" noise sampling, σ₀ = 10⁻⁵, study 62's
-architecture (encoder 128 × 4, head 512 × 4), its optimizer, T1's domain, the template with its LSP on G rows, the LSP
-prior's ranges unchanged (σ_L 10⁻⁴–0.5, P_L 300–2 000 d, Q_L 1–30: the σ_L gap read as the S/N's).
+architecture (encoder 128 × 4, head 512 × 4), its optimizer, T1's domain, the template with its LSP on G rows, the LSP's
+σ_L and Q_L ranges (10⁻⁴–0.5, 1–30: the σ_L gap read as the S/N's; its period's range is t1-dr4's, above).
 
 Stages:
   library      ``epoch-library``, study 62's (10⁵ positions, the same seed: the same sky and lunes). genx, 1 CPU, 8 GB,

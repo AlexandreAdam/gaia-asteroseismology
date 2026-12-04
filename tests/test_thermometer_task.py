@@ -221,3 +221,37 @@ def test_a_rerun_starts_from_the_checkpoint(files):
         if k != "teff":
             np.testing.assert_array_equal(got[k], ref[k], err_msg=k)
     assert not (cut / "thermometer" / "thermometer_0000.checkpoint.npz").exists()
+
+
+def test_v4_takes_the_spectra_s_t_eff_and_metallicity(files, tmp_path):
+    """Thermometer v4 (``--labels``): a star with usable labels gets the spectra's T_eff (σ 30 K) and [M/H]
+    (``feh_source`` 3), the photometry giving A₀ and L; a star whose labels have spikes keeps the photometric T_eff and
+    GSP-Spec; one the spectra put off the grid takes status 6; the summary counts the T_eff sources."""
+    from gaia_asteroseismology.tasks.runner import execute
+    from gaia_asteroseismology.tasks.thermometer import SOURCES, STATUS, TEFF_SOURCES
+    root, teff, sid = files["root"], files["teff"], files["sid"]
+    n = sid.size
+    labels = {"source_id": sid, "rvsxp_teff": teff + 15.0, "rvsxp_m_h": np.full(n, -0.1),
+              "rvsxp_m_h_err": np.full(n, 0.02), "rvsxp_is_contaminated": np.zeros(n, bool),
+              "rvsxp_has_spikes": np.zeros(n, bool)}
+    labels["rvsxp_has_spikes"][6] = True                       # star 6: spikes, not usable
+    labels["rvsxp_teff"][7] = 6200.0                           # star 7: a hot star, off the grid
+    np.savez(tmp_path / "labels.npz", **labels)
+    opts = {k: str(root / f"{k if k != 'list_file' else 'list'}.npz") for k in ("sources", "list_file", "match", "dust")}
+    opts.update(metallicity=str(root / "metallicity.json"), zero_point="0.0", labels=str(tmp_path / "labels.npz"))
+    execute("thermometer", run="r4", stage="thermometer", index=0, count=1, output_root=tmp_path / "run", options=opts)
+    z = dict(np.load(tmp_path / "run" / "thermometer" / "thermometer_0000.npz"))
+    ok = z["status"] == STATUS["fitted"]
+    spectra = ok & (z["teff_source"] == TEFF_SOURCES["spectra"])
+    assert spectra.sum() >= 2 and z["teff_source"][6] == TEFF_SOURCES["photometry"]
+    assert np.all(np.abs(z["teff"][spectra] - (teff[spectra] + 15.0)) < 5.0)          # the spectra's T_eff
+    assert np.allclose(np.sqrt(z["cov"][spectra, 1, 1]) * np.log(10) * z["teff"][spectra], 30.0, rtol=0.1)
+    assert np.all(z["feh_source"][spectra] == SOURCES["rvsxp"]) and np.allclose(z["feh_measured"][spectra], -0.1)
+    assert np.isclose(z["cov"][spectra, 2, 2], 0.03 ** 2).all()                        # 1.2 × 0.02 below the floor
+    if ok[6]:
+        assert z["feh_source"][6] == SOURCES["gspspec"]
+    assert z["status"][7] == STATUS["grid_edge"]
+    execute("thermometer-summary", run="r4", stage="summary", index=0, count=1, output_root=tmp_path / "run",
+            options={"from_stage": "thermometer", "from_count": 1})
+    s = json.loads((tmp_path / "run" / "summary" / "summary.json").read_text())
+    assert s["teff_source"]["spectra"] == int(spectra.sum())
