@@ -1379,15 +1379,22 @@ design document. Every remedy counts only if its rows of study 07 return to the 
     - [x] (a) **The pilots' 1 200 giants** (local): the pairs 1.8 h and 4.2 h apart in Gaia's two fields of view, the
       white noise extrapolated to zero lag: 0.6–1.3 ppt beyond the reported σ, at or above the applied jitter
       (40–80 % above below G 11). The jitter is the instrument's; it stays (`tasks/short_lag.py`).
-    - [ ] (b) **Every T1 candidate** (`dr4-short-lag-v0`, 2 jobs, 33 genx tasks, worst 34 core-hours; runbook §D5), by G
-      × colour; then the jitter recalibrated on the giants where the quiet stars are thin, if they differ.
+    - [x] (b) **Every T1 candidate** (`dr4-short-lag-v0`, done 2026-12-04): 903 512 giants; the red giants' white noise
+      1.5–9 × the jitter applied (no quiet star so red); the grid pilot's ν_max excess follows colour.
+    - [x] (c) **The recalibration built** (your call): j = max(j₀ e^η, j_g(G, colour)) (`InstrumentFit.with_giants`,
+      task `instrument-giants`, run `dr4-instrument-giants-v0`; the model book's B3).
+    - [ ] (d) **Run the floor and refit**: `dr4-instrument-giants-v0`, then the grid pilot's red high-ν_max stars again
+      with it (the proof that the missing noise moved ν_max).
   - [ ] **T1.26 One-sided dips flagged** (**added 2026-12-04**, your worry: eclipses read as signal; "a flag for the clear
     outliers, so we can look at them later"). Study 125, lab notebook A76:
     - [x] (a) **The statistic and flag** (`observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`): each epoch
       against the neighbouring visits' median, clear at n₋ ≥ 5, n₋ > 2 n₊, ρ ≥ 4; the mirror as the chance level. Pilots:
       1 clear, 5 candidates against the mirror's 3 and 9: no excess of eclipses.
-    - [ ] (b) **Every T1 candidate** (`dr4-dip-flags-v0`, 2 jobs, 33 genx tasks, worst 32 core-hours; runbook §D6); the
-      clear stars looked at.
+    - [x] (b) **Every T1 candidate** (`dr4-dip-flags-v0`, done 2026-12-04): 234 clear against the mirror's 1 142, deeper
+      and bluer than the mirror's; listed. Left: the clear stars looked at.
+    - [x] (c) **Against each star's own model** (study 126, `star_inference/eclipse_test.py`, notebook A77): visits
+      predicted from the others by the star's GP, a periodic box with a veto counting visits, shuffles of whole visits.
+      The grid pilot's 293 stars: no eclipse.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1910,6 +1917,8 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | T1.24 (a)–(c): **thermometer v5**, ℓ from K_s and the parallax given the RVS/XP labels' T_eff, log g, [M/H] and A₀ (`stars/label_luminosity.py`, task `thermometer-labels`, study 83's `thermometer-v5`); study 123: A₀'s error by the three-cornered hat (labels 0.05 mag, APOGEE's infrared 0.17–0.26, the dust map 0.09–0.54), the red clump's width flat in A₀ with the spectra's extinction; register H4; model book B14 "From the spectra's labels", notebook A74; study 112 reads any grid run (the grid pilot's first look) | (this commit) |
 | 2026-12-04 | T1.25 (a): **the giants' own white noise** (study 124, `tasks/short_lag.py`: `short-lag`, `short-lag-summary`; notebook A75): at zero lag 0.6–1.3 ppt beyond Gaia's σ on the pilots' 1 200 giants, at or above the applied jitter; the cluster run planned. The DR4 book: thermometer v4 and v5, the giants' white noise, the grid pilot's first look (study 112's numbers `gpf`; study 123's rxa03) | (this commit) |
 | 2026-12-04 | T1.26 (a): **one-sided dips flagged** (study 125, `observations/dips.py`, tasks `dip-flags`, `dip-flags-summary`; notebook A76; the DR4 book's grid pilot): pilots 1 clear, 5 candidates, the mirror 3 and 9; the cluster run planned. T1.25's run resubmitted on the pushed code | (this commit) |
+| 2026-12-04 | T1.25 (b)–(c): the giants' white noise on every T1 candidate (903 512; the red giants' 1.5–9 × the jitter); **the jitter recalibrated** with the giants' floor (`InstrumentFit.with_giants`, task `instrument-giants`, run `dr4-instrument-giants-v0`); the grid pilot's ν_max excess by colour (study 112's `gpf`); the DR4 book (gwn02, the colour link), the model book's B3 | (this commit) |
+| 2026-12-04 | T1.26 (b)–(c): the dip flag on every T1 candidate (234 clear, the mirror 1 142); **the GP eclipse test** (study 126, `star_inference/eclipse_test.py`; notebook A77): the grid pilot's 293 stars, no periodic eclipse | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

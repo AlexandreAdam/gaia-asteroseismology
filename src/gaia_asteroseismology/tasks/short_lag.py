@@ -23,6 +23,9 @@ to set beside the jitter the stage applies (``InstrumentFit.jitter``) and Gaia's
   ``min_pairs`` pairs at the short lag gives its pairs at both lags, its median reported σ and the jitter I applies.
   Writes ``short_lag_<i>.npz``: per star source_id, G, bp_rp, σ, j_applied and, per lag, the pairs (d, s²) flattened
   with each star's start and count.
+* ``instrument-giants --instrument I --table S``: the instrument file I with the giants' floor from the summary's
+  table S (``InstrumentFit.with_giants``: each bin's j(0), the linear extrapolation): ``instrument.npz``, every star's
+  jitter max(j₀ e^η, j_g(G, colour)), and ``summary.json`` (the floor per bin and the share of T1's stars it raises).
 * ``short-lag-summary --from-stage S --from-count N``: per (G, colour) bin (``G_EDGES``, ``COLOUR_EDGES``), at most
   ``max_stars`` stars drawn at random, j at both lags with its interval and ε, j(0) both ways, the median σ and
   j_applied: ``short_lag.npz`` (the table) and ``summary.json``.
@@ -208,3 +211,33 @@ def short_lag_summary(ctx, from_stage: str = "short-lag", from_count: int = 0, m
     (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary), flush=True)
     return summary
+
+
+def giant_table(table: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(G edges, colour edges, j(0) on them) from the summary's flat table (``fit_bins``)."""
+    ge = np.unique(np.concatenate([table["G_lo"], table["G_hi"]]))
+    ce = np.unique(np.concatenate([table["c_lo"], table["c_hi"]]))
+    j = np.full((ge.size - 1, ce.size - 1), np.nan)
+    for a, b, v in zip(table["G_lo"], table["c_lo"], table["j0_linear"], strict=True):
+        j[np.searchsorted(ge, a), np.searchsorted(ce, b)] = v
+    return ge, ce, j
+
+
+@task("instrument-giants")
+def instrument_giants(ctx, instrument: str = "", table: str = ""):
+    """The instrument with the giants' floor (module docstring)."""
+    from ..star_inference.instrument_fit import InstrumentFit
+    if not instrument or not table:
+        raise ValueError("instrument-giants needs --instrument and --table")
+    fitted = InstrumentFit.from_npz(_path(ctx, instrument))
+    with np.load(_path(ctx, table), allow_pickle=False) as z:
+        t = {k: z[k] for k in z.files}
+    ge, ce, j = giant_table(t)
+    floored = fitted.with_giants(ge, ce, j)
+    ctx.output_dir.mkdir(parents=True, exist_ok=True)
+    part = ctx.output_dir / "instrument.part.npz"
+    floored.to_npz(part)
+    part.replace(ctx.output_dir / "instrument.npz")
+    summary = {"g_edges": ge.tolist(), "colour_edges": ce.tolist(), "giant_j0_ppt": np.round(1e3 * j, 3).tolist()}
+    (ctx.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    return {"bins": int(np.isfinite(j).sum())}

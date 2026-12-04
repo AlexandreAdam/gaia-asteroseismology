@@ -30,6 +30,14 @@ Usage:
     python studies/124_giants_white_noise.py                                   # the pilots' giants (local)
     gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # every T1 candidate (Alexandre)
     gaia-seismo-jobs submit dr4-short-lag-v0 --context --resources
+    STUDY124_RUN=instrument gaia-seismo-jobs plan studies/124_giants_white_noise.py --machine rusty   # the floor
+    gaia-seismo-jobs submit dr4-instrument-giants-v0 --context --resources
+
+**The cluster's table** (2026-12-04, ``dr4-short-lag-v0``, 903 546 giants in 25 G × colour bins): the white noise at
+zero lag rises with colour far past the jitter applied (~0.7 ppt): 0.3–0.8 ppt at BP − RP 1–1.6, 1–3 ppt at 2.5–3.2,
+1.7–6.3 ppt beyond 3.2, the bins' j at the two lags nearly equal (white, not the signal). The grid pilot's ν_max excess
+follows it (study 112's ``gpf`` by colour). **The floor** (``instrument_run``, ``dr4-instrument-giants-v0``): every
+star's jitter max(j₀ e^η, the giants' j(0)) (``InstrumentFit.with_giants``); figure ``gwn02``, numbers ``gwc``.
 """
 from __future__ import annotations
 
@@ -56,8 +64,15 @@ LOCAL_INSTRUMENT = support.DATA / "runs" / INSTRUMENT
 WORDS = ("One", "Two", "Three", "Four", "Five")
 
 
+GIANT_INSTRUMENT = "dr4-instrument-giants-v0"   # the bright run's instrument with the giants' floor (2026-12-04)
+
+
 def run(local: bool = False):
-    """Every T1 candidate's pairs, then the table (module docstring)."""
+    """Every T1 candidate's pairs, then the table (module docstring); with ``STUDY124_RUN=instrument``, the instrument
+    file with the giants' floor from that table (``GIANT_INSTRUMENT``)."""
+    import os
+    if os.environ.get("STUDY124_RUN") == "instrument":
+        return instrument_run(local)
     from gaia_asteroseismology.tasks import Run, Stage
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else TASKS
@@ -68,6 +83,17 @@ def run(local: bool = False):
               resources=res("summary"), depends_on=("short-lag",)),
     ), description="Study 124: T1's giants' own white noise from their short-lag pairs, by G and colour, beside the "
                    "applied jitter and the reported errors")
+
+
+def instrument_run(local: bool = False):
+    """The bright run's instrument with the giants' floor (``instrument-giants``; one genx task): the file the next
+    star stages read, so that every red giant's jitter is at least its measured white noise."""
+    from gaia_asteroseismology.tasks import Run, Stage
+    return Run(GIANT_INSTRUMENT, (
+        Stage("instrument", "instrument-giants", {"instrument": INSTRUMENT, "table": f"{NAME}/summary/short_lag.npz"},
+              resources={} if local else {**RES["summary"], "mem": "4G", "time": "00:15:00"}),
+    ), description="Study 124: the instrument with the giants' floor, j = max(j0 e^eta, the giants' zero-lag white "
+                   "noise by G and colour)")
 
 
 def pilot_stars() -> dict:
@@ -125,7 +151,7 @@ def table_figure(table: dict, name: str, write: bool = True):
             if len(colours) > 1:
                 ax.set_title(f"$BP-RP$ {a:.1f}--{b:.1f}")
         axs[0][0].set_ylabel("Per-epoch noise [ppt]")
-        axs[0][0].legend(frameon=False, fontsize="small")
+        axs[0][min(1, len(colours) - 1)].legend(frameon=False, fontsize="small", loc="upper center")
         ps.save(fig, name, write)
 
 
@@ -160,11 +186,28 @@ def main(write: bool = True) -> dict:
     return table
 
 
-def figures(summary_dir, write_numbers: bool = False):
-    """The cluster run's table (``short_lag.npz``): figure gwn02 by G and colour."""
+COLOUR_WORDS = ("One", "Two", "Three", "Four", "Five")
+G_ROWS = (("Bright", 9.5), ("Faint", 12.5))      # the table's rows quoted: G 9.5–10.8 and 12.5–13
+
+
+def figures(summary_dir, write_numbers: bool = True):
+    """The cluster run's table (``short_lag.npz``): figure gwn02 by G and colour, and numbers ``gwc`` (j(0) and the
+    applied jitter per colour bin at G 9.5–10.8 and 12.5–13; the stars)."""
     with np.load(Path(summary_dir) / "short_lag.npz") as z:
         table = {k: z[k] for k in z.files}
     table_figure(table, "gwn02_giants_white_noise_colour.pdf")
+    colours = sorted(set(table["c_lo"].tolist()))
+    nums = {"gwcStars": f"{int(np.nansum(table['stars'])):,}".replace(",", r"\,")}
+    for w, c in zip(COLOUR_WORDS, colours, strict=False):
+        for g_word, g in G_ROWS:
+            i = int(np.flatnonzero((table["c_lo"] == c) & (table["G_lo"] == g))[0])
+            nums.update({f"gwc{g_word}{w}Lin": f"{1e3 * table['j0_linear'][i]:.2f}",
+                         f"gwc{g_word}{w}Quad": f"{1e3 * table['j0_quadratic'][i]:.2f}",
+                         f"gwc{g_word}{w}Applied": f"{1e3 * table['j_applied'][i]:.2f}",
+                         f"gwc{g_word}{w}Sigma": f"{1e3 * table['sigma'][i]:.2f}"})
+    if write_numbers:
+        support.replace_numbers("gwc", nums)
+    return nums
 
 
 if __name__ == "__main__":

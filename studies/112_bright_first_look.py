@@ -360,10 +360,38 @@ def grid_pilot_numbers(write: bool = True) -> dict:
                      f"gpf{w}Scatter": f"{1.4826 * np.median(np.abs(d - np.median(d))):.2f}",
                      f"gpf{w}Within": f"{100 * np.mean(np.abs(d) < 0.15):.0f}",
                      f"gpf{w}Half": f"{np.median(half[m]):.2f}"})
+    nums.update(colour_numbers(t, off, ok))
     print(nums)
     grid_pilot_figure(t, ok, write)
     if write:
         support.replace_numbers("gpf", nums)
+    return nums
+
+
+GRID_PILOT_COLOURS = (("One", (1.0, 2.0)), ("Two", (2.0, 2.5)), ("Three", (2.5, 3.2)), ("Four", (3.2, 6.0)))
+SHORT_LAG_TABLE = support.DATA / "runs" / "dr4-short-lag-v0" / "summary" / "short_lag.npz"
+
+
+def colour_numbers(t: dict, off, ok) -> dict:
+    """ν_max's offset by colour, beside the giants' white noise over the jitter the stage applied (study 124's table,
+    if fetched): the noise the likelihood was not told of, and where ν_max goes high."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    st = ss.read(STARS)["stars"]
+    c, G, jit = np.asarray(st["bp_rp"], float), np.asarray(st["G"], float), np.asarray(st["jitter"], float)
+    ratio = np.full(c.size, np.nan)
+    if SHORT_LAG_TABLE.exists():
+        with np.load(SHORT_LAG_TABLE) as z:
+            tab = {k: z[k] for k in z.files}
+        for i in range(c.size):
+            k = np.flatnonzero((tab["G_lo"] <= G[i]) & (G[i] < tab["G_hi"]) & (tab["c_lo"] <= c[i]) & (c[i] < tab["c_hi"]))
+            if k.size:
+                ratio[i] = tab["j0_linear"][k[0]] / jit[i]
+    nums = {}
+    for w, (lo, hi) in GRID_PILOT_COLOURS:
+        m = ok & (c >= lo) & (c < hi)
+        nums.update({f"gpfColour{w}N": str(int(m.sum())), f"gpfColour{w}Offset": f"{np.median(off[m]):+.2f}",
+                     f"gpfColour{w}High": f"{100 * np.mean(off[m] > 0.3):.0f}",
+                     f"gpfColour{w}Ratio": f"{np.nanmedian(ratio[m]):.1f}"})
     return nums
 
 

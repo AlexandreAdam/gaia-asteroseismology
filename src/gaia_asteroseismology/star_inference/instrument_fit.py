@@ -64,6 +64,18 @@ is j₀ interpolated in G (log-linear between the bins' centres, held beyond the
 (``jitter``); the drift is ``TimeDrift`` (held beyond its first and last bins); ``instrument_for`` gives the
 ``InstrumentModel`` one star's likelihood takes, its jitter a constant, its drift the fitted curve.
 
+**The giants' floor** (study 124, 2026-12-04; ``with_giants``). T1's red giants carry far more white noise than the
+quiet stars' jitter, held at the reddest quiet bin, gives them: measured at zero lag on 903 546 giants (``tasks.
+short_lag``), 1–3 ppt at BP − RP 2.5–3.2 and up to 6 ppt beyond 3.2, against ~0.7. With j_g(G, colour) the giants'
+zero-lag white noise (the linear extrapolation, the lower of the two) on their own bins, interpolated as j₀ is (log-linear
+in G at the star's colour bin, held beyond), every star's jitter becomes
+
+    j = max(j₀(G, colour) e^{η_p}, j_g(G, colour)),
+
+never lower than the quiet stars' (where the giants' extrapolation fails, as in the G ≈ 11 gate bins, it reads 0 and
+the quiet stars' stands). The floor is stored in the instrument file (``giant_g_edges``, ``giant_colour_edges``,
+``giant_j0``), so every stage reading it takes the floor.
+
 Symbols
 -------
 ==================  ==========  ===============================================================
@@ -82,9 +94,11 @@ code                math        meaning
 ``t``               t           epochs' times [d]
 ``drift``           d_m         the drift in time bin m [relative flux]
 ``drift_bin``       —           the drift's time bin [d]
+``giant_j0``        j_g         the giants' zero-lag white noise per their (G, colour) bin [relative flux]
 ==================  ==========  ===============================================================
 
 Reference: the lab notebook (notes/lab_notebook), Chapter A46, "How we will fit it on DR4 (T1.16)", "No error scale" and "The drift";
+Chapter A75, "The giants' own white noise";
 the model and the code (notes/model), Chapter B3, "The instrument level".
 """
 from __future__ import annotations
@@ -329,6 +343,9 @@ class InstrumentFit:
     drift: np.ndarray | None = None          # (M,) [relative flux]
     drift_error: np.ndarray | None = None    # (M,)
     variable: np.ndarray | None = None       # (nG, nC): the share of stars with a variability of their own
+    giant_g_edges: np.ndarray | None = None       # the giants' floor (module docstring): its G bins
+    giant_colour_edges: np.ndarray | None = None  # its colour bins
+    giant_j0: np.ndarray | None = None            # (nG', nC') [relative flux]; 0 or NaN: no floor there
 
     def drift_curve(self) -> TimeDrift | None:
         """The fitted drift, or None if it was not fitted."""
@@ -349,8 +366,34 @@ class InstrumentFit:
         return out
 
     def jitter(self, source_id, G, colour) -> np.ndarray:
-        """j = j₀(G, colour) e^{η_p} of each star."""
-        return self.base(G, colour) * np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
+        """j = j₀(G, colour) e^{η_p} of each star, at least the giants' floor where one is stored (module docstring)."""
+        j = self.base(G, colour) * np.exp(self.eta[pixel_of(np.atleast_1d(source_id))])
+        return j if self.giant_j0 is None else np.maximum(j, self.giant_floor(G, colour))
+
+    def giant_floor(self, G, colour) -> np.ndarray:
+        """j_g at (G, colour): log-linear in G between the giants' bins' centres of the star's colour bin, held beyond
+        them; 0 where the colour bin has no positive value."""
+        G, colour = np.atleast_1d(np.asarray(G, float)), np.atleast_1d(np.asarray(colour, float))
+        out = np.zeros(G.shape)
+        if self.giant_j0 is None:
+            return out
+        ge, ce, j = (np.asarray(a, float) for a in (self.giant_g_edges, self.giant_colour_edges, self.giant_j0))
+        centres = 0.5 * (ge[1:] + ge[:-1])
+        c = np.clip(np.searchsorted(ce, colour, side="right") - 1, 0, len(ce) - 2)
+        for ci in np.unique(c):
+            ok = np.isfinite(j[:, ci]) & (j[:, ci] > 0)
+            if ok.any():
+                sel = c == ci
+                out[sel] = np.exp(np.interp(G[sel], centres[ok], np.log(j[ok, ci])))
+        return out
+
+    def with_giants(self, g_edges, colour_edges, j0) -> InstrumentFit:
+        """This fit with the giants' floor (module docstring): ``j0`` (nG', nC') on those edges."""
+        j0 = np.asarray(j0, float)
+        if j0.shape != (len(g_edges) - 1, len(colour_edges) - 1):
+            raise ValueError(f"giant_j0 is {j0.shape}, the edges give {(len(g_edges) - 1, len(colour_edges) - 1)}")
+        return replace(self, giant_g_edges=np.asarray(g_edges, float), giant_colour_edges=np.asarray(colour_edges, float),
+                       giant_j0=j0)
 
     def outlier_rate(self, G, colour) -> float:
         """ε at (G, colour): the star's bin; where that bin has no fit (too few quiet stars), the nearest fitted G bin of

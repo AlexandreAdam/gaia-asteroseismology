@@ -66,4 +66,9 @@ sharper than that.
 \item (2026-12-04) The jitter stays; Gaia's reported errors are not taken alone.
 \item The giants calibrate their own white noise: \code{dr4-short-lag-v0} on every T1 candidate by $G$ and colour
   (Alexandre: ``turn this into a study''), to set the jitter where the quiet stars are thin, the bright and red end.
+\item (2026-12-04) On every T1 candidate (\gwcStars{} giants) the white noise at zero lag rises with colour far past
+  the jitter: \gwcBrightFiveLin--\gwcBrightFiveQuad\,ppt at $BP-RP>3.2$, $G$ 9.5--10.8, against \gwcBrightFiveApplied;
+  the grid pilot's $\nu_{\max}$ excess follows colour (\gpfColourFourOffset\,dex at $BP-RP>3.2$). Alexandre: recalibrate.
+  Every star's jitter is $\max(j_0 e^{\eta},j_g)$, $j_g$ the giants' zero-lag white noise by $G$ and colour
+  (\code{InstrumentFit.with\_giants}; \code{dr4-instrument-giants-v0}).
 \end{enumerate}

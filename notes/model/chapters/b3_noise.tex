@@ -70,7 +70,15 @@ $(j_0,\epsilon)$ and the pixels' $\eta$ are fitted in turn, $\eta$ with a weak p
 stars. Stars the selection lets through with a variability of their own (active dwarfs, low-amplitude pulsators, binaries)
 would read as jitter: each quiet star is quiet or carries a white excess of its own, integrated over a log-uniform prior,
 a bin's share of such stars fitted by EM and each star weighted by its probability of being quiet in the jitter's and the
-sky's fits (\code{star\_excess}). A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor.
+sky's fits (\code{star\_excess}). A giant's jitter is $j_0$ interpolated in $G$ at its colour, times its pixel's factor,
+and at least the giants' own white noise at its $G$ and colour,
+\begin{equation}
+j=\max\!\big(j_0(G,{\rm colour})\,e^{\eta_p},\;j_g(G,{\rm colour})\big),
+\end{equation}
+$j_g$ measured on T1's giants themselves from their pairs of epochs 106.5 and 253.5 minutes apart, extrapolated to zero
+lag where their own signal cannot change (\code{tasks/\allowbreak{}short\_lag}, \code{InstrumentFit.with\_giants}): no
+quiet star is as red as most giants, and the reddest giants carry 1.5 to 9 times the quiet stars' jitter (lab notebook,
+study 124).
 The quiet stars' epochs take the giants' path (Chapter~\ref{ch:b1_data}): fetched into raw batches, cleaned into clean
 files, and their $G$ rows put in relative flux exactly as a giant's are (\code{quiet-epochs}), so the jitter is fitted on
 the errors and rows the giants' likelihood will see.

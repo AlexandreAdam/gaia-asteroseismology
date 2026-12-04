@@ -70,3 +70,27 @@ def test_the_tasks_run_on_the_campaign_s_clean_files(project, tmp_path, monkeypa
             options={"from_stage": "short-lag", "from_count": 1})
     s = json.loads((tmp_path / "run" / "summary" / "summary.json").read_text())
     assert s["stars"] == r["kept"]
+
+
+def test_the_giants_floor_raises_the_jitter_only_where_the_giants_need_it(tmp_path):
+    """``InstrumentFit.with_giants`` and the task: j = max(j₀ e^η, j_g); a bin whose extrapolation reads 0 keeps the
+    quiet stars' jitter; the floor survives the file."""
+    from gaia_asteroseismology.star_inference.instrument_fit import InstrumentFit
+    from gaia_asteroseismology.tasks.runner import execute
+    fit = InstrumentFit(g_edges=np.array([8.0, 10.0, 13.0]), colour_edges=np.array([0.5, 2.0, 6.0]),
+                        j0=np.full((2, 2), 7e-4), j0_error=np.full((2, 2), 0.1), eps=np.full((2, 2), 0.01),
+                        n_bin=np.full((2, 2), 100))
+    fit.to_npz(tmp_path / "instrument.npz")
+    table = {"G_lo": np.array([8.0, 8.0, 11.0, 11.0]), "G_hi": np.array([11.0, 11.0, 13.0, 13.0]),
+             "c_lo": np.array([1.0, 2.5, 1.0, 2.5]), "c_hi": np.array([2.5, 6.0, 2.5, 6.0]),
+             "j0_linear": np.array([0.0, 3e-3, 5e-4, 1.5e-3])}
+    np.savez(tmp_path / "short_lag.npz", **table)
+    execute("instrument-giants", run="g", stage="instrument", index=0, count=1, output_root=tmp_path / "run",
+            options={"instrument": str(tmp_path / "instrument.npz"), "table": str(tmp_path / "short_lag.npz")})
+    floored = InstrumentFit.from_npz(tmp_path / "run" / "instrument" / "instrument.npz")
+    sid = np.array([0], np.int64)
+    assert np.isclose(floored.jitter(sid, 9.0, 1.5)[0], 7e-4)          # the giants' 0 there: the quiet stars'
+    assert np.isclose(floored.jitter(sid, 9.0, 3.0)[0], 3e-3)          # red: the giants' floor
+    assert np.isclose(floored.jitter(sid, 12.0, 1.5)[0], 7e-4)         # the giants' 0.5 ppt is below: unchanged
+    assert 1.5e-3 <= floored.jitter(sid, 12.0, 3.0)[0] <= 3e-3        # interpolated in G between the bins
+    assert np.isclose(fit.jitter(sid, 9.0, 3.0)[0], 7e-4)              # without the floor, as before
