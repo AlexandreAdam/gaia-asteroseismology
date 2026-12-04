@@ -135,6 +135,20 @@ inputs otherwise; its four whole rome nodes (128 workers, 1.5 h each), the summa
 4 × 128 × 1.5 = 768 core-hours, expected ~4 × 128 × 1.2 h ≈ 600 (v3's 69 min a node: v4's fits cost the same, three
 per star); writes 4 shards (~200 MB), the summary and its slim copy (~150 MB).
 
+**Run ``dr4-grid-pilot-v0``: the grid on DR4's informative stars** (2026-12-03, Alexandre: "run the grid on a set of pilot
+stars at high SNR"; ``DR4_CAMPAIGN_STEP=grid-pilot``). On DR4 S/N ≥ 3 is not high (the candidates' median is 3.7; 1.4 ×
+10⁵ have S/N ≥ 10), so the pilot takes S/N 3–10 and ≥ 10 × the three sampling cells, 50 a cell, 300 stars, in T1's band
+by thermometer v3 (done; the band only: the S/N and the sampling cells do not depend on it, and the few stars v4 puts
+outside the band are set aside when the run is read; 2026-12-04, Alexandre: no task waits for another run), outside the
+held-out sky, from the network pilot's
+clean files (the widened windows). The grid on each under the interim prior ``t1-dr4`` (the retrained networks' own, so
+these posteriors are the benchmark their NPE-IS is scored against on the same stars), with a per-star budget of 30 min
+(``star-stage --star-minutes``; v0's per-grid budget let three-reference stars run 54 min) and 64 GB (one DR4 star peaks
+at ~28 GB). Stages: ``pilot`` (1 genx task, 16 GB, 3 h), ``stars`` (``GRID_PILOT_TASKS`` = 75 A100 tasks of 4 stars, one
+CPU, 64 GB, 3 h, stopping at 165 min), ``merge``. 3 jobs, 77 tasks; worst 225 A100-hours (75 × 3 h; ≤ 150 by the star
+budget), expected ~100 (v0's stars: 18–54 min, now capped at 30); 16 GPUs at once: ~10 h of wall time. On ceph:
+``pilot.h5`` (~2 MB), 75 shards and ``stars.h5`` (~100 MB).
+
 **Run ``dr4-npe-pilot-v0``: the network's pilot** (2026-12-03, Alexandre; ``DR4_CAMPAIGN_STEP=npe-pilot``): to see
 the pipeline in action on DR4 before the campaign is replanned from the start. The list cleaned again with the common
 windows widened (6874–6881, 6896.5–6902, 6911.5–6924; register C7), the pilot drawn again as v1's, and the network's
@@ -173,6 +187,7 @@ Usage (Alexandre; ``GAIA_SEISMO_ROOT`` the project folder on ceph, as for study 
     gaia-seismo-jobs submit dr4-thermometer-v2 --context --resources
     DR4_CAMPAIGN_STEP=thermometer-v3 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # the step fixed
     DR4_CAMPAIGN_STEP=thermometer-v4 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # T_eff from spectra
+    DR4_CAMPAIGN_STEP=grid-pilot gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # after v4's summary
     gaia-seismo-jobs submit dr4-thermometer-v3 --context --resources
     DR4_CAMPAIGN_STEP=bright-v1 gaia-seismo-jobs plan studies/83_dr4_campaign.py --machine rusty  # v1: re-clean, pilot
     gaia-seismo-jobs submit dr4-bright-grid-v1 --context --resources          # after dr4-thermometer-v2's summary
@@ -288,6 +303,7 @@ RES["thermometer-node"] = {"partition": "gen", "constraint": "rome", "cpus_per_t
 # a whole rome node: 128 worker processes of one thread each (~1.5 GB of tables each); OMP set, or the bundle sets it to
 # the node's 128 for every worker
 RES["pilot-v1"] = genx("16G", "03:00:00")         # v0's pilot took 1 h 45 min of its 2 h (2026-12-03)
+RES["grid-pilot"] = {**RES["stars"], "mem": "64G", "time": "03:00:00"}   # one DR4 star peaks at ~28 GB (the profile)
 RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
                                                     # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
@@ -486,6 +502,28 @@ def thermometer_v4(local: bool = False) -> Run:
                                               "labels, A₀ and L from the photometry given them")
 
 
+def grid_pilot(local: bool = False) -> Run:
+    """The grid pilot (``GRID_PILOT``; DR4_CAMPAIGN_STEP=grid-pilot; 2026-12-03): 300 stars in T1's band by thermometer
+    v3 (``GRID_PILOT_THERMOMETER``, done: the band only), outside the held-out sky, at S/N 3–10 and ≥ 10
+    in the three sampling cells, 50 a cell, from the network pilot's clean files (the widened common windows); the grid
+    on each (``GRID_PILOT_STAGE``: the interim prior ``t1-dr4``, the new networks' own; 30 min a star at most, 15 a
+    reference grid; the fixed blend prior; the kept instrument refit); the merge."""
+    k = batch_counts()
+    res = (lambda name: {}) if local else (lambda name: RES[name])
+    n = 1 if local else GRID_PILOT_TASKS
+    pilot = {"clean": f"{NPE_PILOT}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+             "strata": GRID_PILOT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": GRID_PILOT_CELL_COUNTS,
+             "thermometer": GRID_PILOT_THERMOMETER, "hold_out_sky": "test"}
+    stage = {**GRID_PILOT_STAGE, "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": INSTRUMENT}
+    return Run(GRID_PILOT, (
+        Stage("pilot", "pilot-select", pilot, resources=res("pilot-v1")),
+        Stage("stars", "star-stage", stage, count=n, resources=res("grid-pilot"), depends_on=("pilot",)),
+        Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
+              depends_on=("stars",)),
+    ), description="Study 83, the grid pilot: 300 stars at S/N 3–10 and ≥ 10 in T1's band by thermometer v4, the grid "
+                   "under t1-dr4 with a per-star budget")
+
+
 def n_ids(path) -> int | None:
     """How many distinct stars a sources file holds (None if it is not there yet)."""
     path = Path(path)
@@ -510,6 +548,17 @@ def batch_counts(root=None, source: str = SOURCE) -> dict:
 
 
 THERMO_V4 = "dr4-thermometer-v4"
+THERMO_V4_SUMMARY = f"{THERMO_V4}/thermo-summary/thermometer.npz"
+# the grid pilot (2026-12-03, Alexandre: "run the grid on a set of pilot stars at high SNR"): DR4's informative stars by
+# the deterministic route, and the benchmark the retrained networks (study 119) are scored against on the same stars
+GRID_PILOT = "dr4-grid-pilot-v0"
+GRID_PILOT_STRATA = "3,10,1e9"                 # S/N 3–10 and ≥ 10 (DR4's median S/N is 3.7: ≥ 3 is not high on DR4)
+GRID_PILOT_CELL_COUNTS = ",".join(["50"] * 6)  # (sparse, typical, rich) × the two bands: 300 stars
+GRID_PILOT_TASKS = 75                          # 4 stars a task, one at a time
+GRID_PILOT_THERMOMETER = f"{THERMO_V3}/thermo-summary/thermometer.npz"   # v3, done: the band only (2026-12-04, Alexandre:
+                                               # no task waiting for v4; stars outside v4's band set aside when read)
+GRID_PILOT_STAGE = {"lsp_bands": 8, "max_minutes": 15.0, "star_minutes": 30.0, "task_minutes": 165.0,
+                    "method": "grid", "blend_prior": "fixed", "prior": "t1-dr4"}
 RVSXP_NAME = "dr4-rvsxp-labels-v0"
 RVSXP_FILE = "/mnt/home/aadam/ceph/gaia_dr4_rvsxp_labels.parquet"    # given to Alexandre, 2026-12-03 (20 GB)
 RES["labels-cut"] = {"partition": "genx", "cpus_per_task": 4, "mem": "32G", "time": "02:00:00",
@@ -536,6 +585,8 @@ def run(local: bool = False, root: str = "", counts: dict | None = None, source:
         return bright_v1()
     if step == "npe-pilot":
         return npe_pilot()
+    if step == "grid-pilot":
+        return grid_pilot()
     if step == "thermometer-v4":
         return thermometer_v4()
     if step == "thermometer-v3":

@@ -69,7 +69,10 @@ what we are doing and why.** See [How we work](#how-we-work) for the update and 
      "T1's two networks" (Table B6.1); the prior in one place (`stars/seismic_prior.py`, `t1-dr4`). **Submitted
      2026-12-03 23:25 UTC** on 8a58a6b.
   9. **T1.23, thermometer v4** (2026-12-03): T_eff and [M/H] from the RVS/XP spectra's labels (σ 30 K), A₀ and L from
-     the photometry given them; built and planned, waiting for your submit (runbook §D1b).
+     the photometry given them; **submitted** 2026-12-03 23:48 UTC (runbook §D1b).
+  10. **The grid pilot** (2026-12-03, your call): 300 stars at S/N 3–10 and ≥ 10 in T1's band by v3, the grid under
+     `t1-dr4` with a per-star budget (`dr4-grid-pilot-v0`, runbook §D2d); the benchmark for the retrained networks.
+     Built and planned; selected on v3's band (no task waits for v4), those outside v4's set aside when read.
   **Revised 2026-11-27 (your call):** the grid is demoted to a fallback (the stars the NPE serves badly) and an
   independent check; the NPE route is the production path. The grid's hand-off is built correctly all the same (B1 and
   its storage, T1.14e), but the grid-only items (A1, A2, D5, the scoring of C1) wait unless the fallback needs them.

@@ -112,6 +112,7 @@ X_RANGE = T1_V1.stage_x        # ν_c from 2.5 × 10⁻⁴ to 2 d⁻¹: the trai
 U_RANGE = T1_V1.stage_u        # n from 1.2 to 15 orders
 GRID_DEFAULTS = {"settle_tol": 0.01, "settle_rounds": 2}        # study 55's settled rule
 COARSE_CELLS = 2000                                             # the LSP's reference pass
+MIN_REFERENCE_SECONDS = 60.0                                    # a reference's grid never gets less (``star_seconds``)
 MAX_REFERENCES = 3
 LSP_MERGE = 1.0                                                 # nats: references with indistinguishable LSPs merged
 N_U_PROFILE = 10                                                # adaptive_grid.N_U
@@ -317,7 +318,8 @@ def _blend_block(delta, n: int | None = None) -> np.ndarray:
 
 
 def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, bands: int = 8, tie: float = 5.0,
-             n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE, lsp_prior=None) -> dict:
+             n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE, lsp_prior=None,
+             deadline: float | None = None) -> dict:
     """The star's grid with its LSP (module docstring, step 2): one grid per reference, each cell kept by the nearest
     reference in x with that reference's log K. Returns the cells, the references' marginals and grids, the
     candidates, and the LSP's points and weights (each reference's posterior, weighted by its share of the evidence)."""
@@ -327,8 +329,13 @@ def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, b
     log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)[1]
     refs, ev_l, candidates = lsp_references(star, priors, g0, x_range, bands, tie, n_points=n_points, chunk=chunk,
                                             merge=merge, lsp_prior=lsp_prior)
-    grids = [ag.refine(CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), x_range, u_range, **refine_kw)
-             for m in refs]
+    grids = []
+    for r, m in enumerate(refs):                     # a star's budget (``deadline``) shared by the references left
+        kw = dict(refine_kw)
+        if deadline is not None:
+            share = max((deadline - time.time()) / (len(refs) - r), MIN_REFERENCE_SECONDS)
+            kw["max_seconds"] = min(kw.get("max_seconds") or np.inf, share)
+        grids.append(ag.refine(CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), x_range, u_range, **kw))
     centres = np.array([m.cell[0] for m in refs])
     parts, shares = [], []
     for r, (m, g) in enumerate(zip(refs, grids, strict=True)):
@@ -360,10 +367,12 @@ def star_grid(cells: dict, u_edges):
 def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: bool = True, lsp_points: int = 256,
             lsp_bands: int = 8, lsp_tie: float = 5.0, lsp_merge: float = LSP_MERGE,
             max_cells: int = 20_000, max_seconds: float | None = None, chunk: int = 16384, log=None,
-            prior=None) -> StarResult:
+            prior=None, star_seconds: float | None = None) -> StarResult:
     """One star's stored likelihood (module docstring). ``star``: a ``StarData`` with its instrument applied. ``prior``:
     the ``stars.seismic_prior`` version of the interim prior (its x and u supports, its LSP prior; ``t1-v1`` if
-    None)."""
+    None). ``max_seconds`` bounds each grid (the coarse pass, each LSP reference's); ``star_seconds`` bounds the star:
+    the references' grids share what the coarse pass and the LSP's integrals leave of it (DR4's bright pilot, v0: a
+    per-grid budget let stars with three references run 54 min)."""
     from . import adaptive_grid as ag
     from . import lsp_marginal as lm
     from .grid_evaluator import CellEvaluator, GridPriors, gauss_lobatto
@@ -379,6 +388,7 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
     x_range, u_range, lsp_prior = prior.stage_x, prior.stage_u, lm.LSPPrior.from_seismic(prior)
     seeds = ag.periodogram_seeds(star.t, star.y, x_range, n_seeds=5)
     common = {"seeds": seeds, "seed_resolution": 1 / float(np.ptp(star.t))}
+    deadline = t0 + star_seconds if star_seconds else None
     kw = {**GRID_DEFAULTS, "max_cells": max_cells, "max_seconds": max_seconds, **common}
     row = {"log_k": 0.0, "separability": np.nan, "ess": np.nan}
     z, lw = np.zeros((0, 3)), np.zeros(0)
@@ -386,7 +396,7 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
         g0 = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, u_range, max_cells=COARSE_CELLS,
                        max_seconds=max_seconds, **common)
         res = lsp_grid(star, priors, g0, kw, x_range=x_range, u_range=u_range, bands=lsp_bands, tie=lsp_tie,
-                       n_points=lsp_points, chunk=chunk, merge=lsp_merge, lsp_prior=lsp_prior)
+                       n_points=lsp_points, chunk=chunk, merge=lsp_merge, lsp_prior=lsp_prior, deadline=deadline)
         m, ev_l, g = res["refs"][0], res["evaluator"], res["grids"][0]
         dist = np.hypot((g0.x_lo + g0.x_hi) / 2 - m.cell[0], (g0.u_lo + g0.u_hi) / 2 - m.cell[1])
         top = [((g0.x_lo[i] + g0.x_hi[i]) / 2, (g0.u_lo[i] + g0.u_hi[i]) / 2) for i in np.argsort(dist)[1:6]]
@@ -399,6 +409,8 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
         settled = all(gr.settled for gr in res["grids"])
         n_rounds = max(gr.n_rounds for gr in res["grids"])
     else:
+        if deadline is not None:
+            kw["max_seconds"] = min(kw.get("max_seconds") or np.inf, max(deadline - time.time(), MIN_REFERENCE_SECONDS))
         g = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, u_range, **kw)
         cells, u_edges = _cells_of(g, np.arange(g.n_cells), 0.0, gauss_lobatto(priors.n_s, 0.0, 1.0)[1]), g.u_edges
         hit_time, settled, n_rounds = g.hit_time, g.settled, g.n_rounds

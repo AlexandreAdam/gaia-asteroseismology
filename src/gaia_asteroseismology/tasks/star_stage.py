@@ -315,10 +315,12 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
-               fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "t1-v1"):
+               fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "t1-v1",
+               star_minutes: float = 0.0):
     """The stage of the module docstring for this index's slice of stars. ``prior``: the interim prior's version
     (``stars.seismic_prior``: its x, u and Q supports and its LSP prior, the edge tied to ν_c included), which a
-    network's NPE-IS must share with its training (``train-posterior --prior``)."""
+    network's NPE-IS must share with its training (``train-posterior --prior``). ``star_minutes`` > 0: the grid's
+    budget for a whole star (``star_stage.analyse``'s ``star_seconds``), beside ``max_minutes``' per grid."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
@@ -434,7 +436,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                 results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                       lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
                                       max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
-                                      log=lambda m: print(m, flush=True), prior=sp)]
+                                      log=lambda m: print(m, flush=True), prior=sp,
+                                      star_seconds=60 * star_minutes if star_minutes > 0 else None)]
             except Exception as error:                 # noqa: BLE001  (one star's failure must not stop the shard)
                 print(f"star {sid}: failed, {error!r:.200}", flush=True)
                 results = [_failed(sid, inst)]
