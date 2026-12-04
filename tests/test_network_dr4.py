@@ -58,6 +58,65 @@ def test_the_new_fields_round_trip_and_defaults_stay_out_of_the_hyperparameters(
     assert np.allclose(np.asarray(loaded.encoder.encode(batch)), np.asarray(new.encoder.encode(batch)), atol=1e-6)
 
 
+def _sinusoid(f, n=90, seed=0):
+    """A star of n G rows over ~2000 d carrying a sinusoid at f [d⁻¹], as packed values (n, 8)."""
+    from gaia_asteroseismology.amortized.stream import VALUE_FEATURES
+    rng = np.random.default_rng(seed)
+    t = np.sort(rng.uniform(0, 2000, n))
+    v = np.zeros((n, len(VALUE_FEATURES)), np.float32)
+    v[:, VALUE_FEATURES.index("y")] = 3e-3 * np.sin(2 * np.pi * f * t) + 3e-4 * rng.standard_normal(n)
+    v[:, VALUE_FEATURES.index("sigma")] = 3e-4
+    v[:, VALUE_FEATURES.index("band_G")] = 1
+    return t, v, np.ones(n, bool)
+
+
+def test_the_wide_periodogram_finds_a_high_numax_peak_the_default_misses():
+    """A signal at 1.5 d⁻¹ (17 µHz): the 2.4 d⁻¹ grid's highest peak is there, NumPy and JAX alike; the default grid
+    (to 0.6 d⁻¹) cannot hold it."""
+    import jax.numpy as jnp
+
+    from gaia_asteroseismology.amortized import encoder as en
+    from gaia_asteroseismology.amortized import periodogram as pd
+    t, v, m = _sinusoid(1.5)
+    wide = pd.peaks(t, v, m, 4, 2.4, 8192).reshape(4, 3)
+    f_top = 10 ** (wide[0, 0] * pd.PEAK_SCALE + pd.PEAK_CENTRE)
+    assert abs(f_top - 1.5) < 2e-3 and wide[0, 1] > 0.8
+    jax_wide = np.asarray(en.periodogram_features(jnp.asarray(t), jnp.asarray(v), jnp.asarray(m), 4, 2.4, 8192))
+    np.testing.assert_allclose(jax_wide, wide.reshape(-1), atol=2e-4)
+    narrow = pd.peaks(t, v, m, 4).reshape(4, 3)
+    assert np.all(10 ** (narrow[narrow[:, 1] > 0, 0] * pd.PEAK_SCALE + pd.PEAK_CENTRE) <= 0.6 + 1e-9)
+
+
+def test_the_periodogram_grid_round_trips_and_its_defaults_stay_out(tmp_path, batch):
+    from gaia_asteroseismology.amortized import checkpoints as ck
+    from gaia_asteroseismology.amortized.posterior import build_posterior
+    from gaia_asteroseismology.amortized.score import HeadConfig
+    head = HeadConfig(width=16, blocks=1)
+    old = build_posterior(EncoderConfig(**SMALL, periodogram=4), head, jax.random.PRNGKey(1))
+    assert not {"periodogram_max", "periodogram_n"} & set(ck.model_hyperparameters(old)["encoder"])
+    new = build_posterior(EncoderConfig(**SMALL, periodogram=4, periodogram_max=2.4, periodogram_n=8192), head,
+                          jax.random.PRNGKey(1))
+    ck.save_checkpoint(tmp_path, new, 3)
+    loaded, _, _ = ck.load_model(tmp_path)
+    assert loaded.encoder.config.periodogram_max == 2.4 and loaded.encoder.config.periodogram_n == 8192
+    assert np.allclose(np.asarray(loaded.encoder.encode(batch)), np.asarray(new.encoder.encode(batch)), atol=1e-6)
+    with pytest.raises(ValueError, match="grid"):
+        EncoderConfig(periodogram_n=2)
+
+
+def test_the_dr4_prior_moves_the_core_of_nu_c():
+    from gaia_asteroseismology.tasks.posterior_training import template_prior
+    prior = template_prior(True, True, "t1-dr4")
+    assert prior.period_range == (0.5, 1000.0) and prior.lsp and prior.lsp_cycles == 10.0
+    nu = prior.sample(20_000, np.random.default_rng(0))["frequency"]
+    m, h = prior.coordinates()["frequency"]
+    assert 10 ** (m + h) == pytest.approx(2.0)                                     # the core's top at 2 d⁻¹
+    assert 0.12 < np.mean(nu > 0.5) < 0.22                                         # ~0.6 of its 3.3 dex above the old edge
+    assert template_prior(True, True).period_range == (2.0, 1000.0)
+    with pytest.raises(ValueError, match="template"):
+        template_prior(False, False, "t1-dr4")
+
+
 def test_the_scan_floor_draws_its_mixture():
     floor = ScanFloor()
     rng = np.random.default_rng(0)
@@ -112,6 +171,8 @@ def test_study_119_runs_locally_and_its_networks_sample(tmp_path):
         model, _ = load_portable(root / name / "model_00.eqx")
         cfg = model.encoder.config
         assert cfg.context == "rows" and not cfg.band_flags and cfg.periodogram == 8
+        assert cfg.periodogram_max == 2.4 and cfg.periodogram_n == 8192
+        assert 10 ** (model.space.centres[1] + model.space.scales[1]) == pytest.approx(2.0)   # ν_c's core to 2 d⁻¹
         b = pack(stars)
         if cfg.population:
             b = with_population(b, np.tile([-1.6, -2.1, 0.1, 0.05], (2, 1)))

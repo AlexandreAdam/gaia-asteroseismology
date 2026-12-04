@@ -36,8 +36,9 @@ at the input, lab notebook A27).
 **The periodogram's peaks** (``periodogram`` = k > 0; the student's suggestion, 2026-11-30, lab notebook A54): the
 comb of alias peaks the likelihood resolves and the network must otherwise infer from ~100 noisy rows is handed to it.
 Each star's generalized Lomb–Scargle periodogram (Zechmeister & Kürster 2009: weights w_k = 1/σ_k² on the G rows, a
-floating mean) on a fixed linear grid of ``PERIODOGRAM_N`` frequencies over ``PERIODOGRAM_RANGE`` (the LSP's periods to
-beyond T1's highest ν_max, a step near 0.6/T for DR4's baseline T),
+floating mean) on a fixed linear grid of ``periodogram_n`` frequencies from 2.5 × 10⁻⁴ d⁻¹ (the LSP's periods) to
+``periodogram_max`` (by default ``PERIODOGRAM_RANGE``'s 0.6 d⁻¹ in 2048 points; T1.22's networks 2.4 d⁻¹ in 8192, ν_max to
+~25 µHz, as T1's domain since 2026-12-02 needs; a step near 0.6/T for DR4's baseline T in both),
 
     p(f) = (SS·YC² + CC·YS² − 2 CS·YC·YS) / (YY (CC SS − CS²)) ∈ [0, 1],
 
@@ -94,6 +95,8 @@ code                math        meaning
 ``inputs``          —           how the rows' values enter: "raw" or "mixture"
 ``skip``            K           size of the context's skip into the output (0: none)
 ``periodogram``     k           the periodogram's peaks in the context (0: none)
+``periodogram_max``  —          the periodogram grid's top frequency [d⁻¹] (0.6 by default; T1.22's networks 2.4)
+``periodogram_n``   N           its number of points (2048; T1.22's 8192: the same step, ~0.6/T)
 ``context``         —           what of the star enters: "star" (G, BP−RP, L, T_eff, sky, n) or "rows" (n only)
 ``band_flags``      —           the rows' band flags in the tokens (off in T1.22's G-only networks)
 ``p``               p(f)        the generalized Lomb–Scargle power at f
@@ -157,6 +160,8 @@ class EncoderConfig:
     population: bool = False        # conditioned on a population: its centre and widths in (x, log Δν) as context
     periodogram: int = 0            # the k highest peaks of the star's periodogram as context (0: none)
     context: str = "star"           # "star": G, BP−RP, L, T_eff, sky, n (11); "rows": log n only (T1.22)
+    periodogram_max: float = PERIODOGRAM_RANGE[1]   # the periodogram grid's top [d⁻¹] (T1.22: 2.4, ν_max to ~25 µHz)
+    periodogram_n: int = PERIODOGRAM_N              # its points (T1.22: 8192, the same step)
     band_flags: bool = True         # the rows' three band flags (constant in a G-only network; T1.22 drops them)
 
     def __post_init__(self):
@@ -168,6 +173,8 @@ class EncoderConfig:
             raise ValueError("skip must be ≥ 0")
         if self.periodogram < 0:
             raise ValueError("periodogram (the number of peaks) must be ≥ 0")
+        if self.periodogram_n < 3 or not self.periodogram_max > PERIODOGRAM_RANGE[0]:
+            raise ValueError("the periodogram grid needs ≥ 3 points and a top above its start")
         if self.context not in CONTEXTS:
             raise ValueError(f"context must be one of {CONTEXTS}")
 
@@ -232,19 +239,21 @@ def _sums_direct(t, w, wy, f):
     return w32 @ c + 1j * (w32 @ s), wy32 @ c + 1j * (wy32 @ s), w32 @ c2 + 1j * (w32 @ s2)
 
 
-def _sums_nufft(t, w, wy):
-    """The same three sums on ``PERIODOGRAM_RANGE``'s linear grid by three type-1 NUFFTs (module docstring)."""
-    f0, f1 = PERIODOGRAM_RANGE
-    df = (f1 - f0) / (PERIODOGRAM_N - 1)
+def _sums_nufft(t, w, wy, f_max: float = PERIODOGRAM_RANGE[1], n_grid: int = PERIODOGRAM_N):
+    """The same three sums on the linear grid from ``PERIODOGRAM_RANGE[0]`` to ``f_max`` (``n_grid`` points) by three
+    type-1 NUFFTs (module docstring)."""
+    f0, f1 = PERIODOGRAM_RANGE[0], f_max
+    df = (f1 - f0) / (n_grid - 1)
     theta = 2 * jnp.pi * df * t                           # f = f0 + k df: e^{2πift} = e^{2πif0 t} e^{ikθ}
     shift = jnp.exp(2j * jnp.pi * f0 * t)
-    s1 = nufft_type1(theta, w * shift, PERIODOGRAM_N)
-    sy = nufft_type1(theta, wy * shift, PERIODOGRAM_N)
-    s2 = nufft_type1(2 * theta, w * shift ** 2, PERIODOGRAM_N)    # at 2f = 2f0 + k (2 df)
+    s1 = nufft_type1(theta, w * shift, n_grid)
+    sy = nufft_type1(theta, wy * shift, n_grid)
+    s2 = nufft_type1(2 * theta, w * shift ** 2, n_grid)    # at 2f = 2f0 + k (2 df)
     return s1, sy, s2
 
 
-def periodogram_power(dt, values, mask, frequencies=None, method: str = "nufft"):
+def periodogram_power(dt, values, mask, frequencies=None, method: str = "nufft", f_max: float = PERIODOGRAM_RANGE[1],
+                      n_grid: int = PERIODOGRAM_N):
     """The generalized Lomb–Scargle power p(f) of a star's G rows on the grid (module docstring), (N,) float32; zeros
     for a star with fewer than three G rows. ``method``: "nufft" (the default, three type-1 NUFFTs; the grid must be
     ``PERIODOGRAM_RANGE``'s) or "direct" (the n × N sums; any ``frequencies``)."""
@@ -258,9 +267,9 @@ def periodogram_power(dt, values, mask, frequencies=None, method: str = "nufft")
     if method == "nufft":
         if frequencies is not None:
             raise ValueError("the NUFFT computes the periodogram on PERIODOGRAM_RANGE's grid only: method='direct'")
-        s1, sy, s2 = _sums_nufft(t, w, w * yc)
+        s1, sy, s2 = _sums_nufft(t, w, w * yc, f_max, n_grid)
     elif method == "direct":
-        f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N) if frequencies is None else frequencies
+        f = jnp.linspace(PERIODOGRAM_RANGE[0], f_max, n_grid) if frequencies is None else frequencies
         s1, sy, s2 = _sums_direct(t, w, w * yc, f)
     else:
         raise ValueError(f"method {method!r}: 'nufft' or 'direct'")
@@ -275,10 +284,11 @@ def periodogram_power(dt, values, mask, frequencies=None, method: str = "nufft")
     return jnp.where(enough, jnp.clip(p, 0.0, 1.0), 0.0).astype(F32)
 
 
-def periodogram_features(dt, values, mask, k: int):
-    """The k highest local maxima of the star's periodogram as 3k order-one features (module docstring)."""
-    f = jnp.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N)
-    p = periodogram_power(dt, values, mask)
+def periodogram_features(dt, values, mask, k: int, f_max: float = PERIODOGRAM_RANGE[1], n_grid: int = PERIODOGRAM_N):
+    """The k highest local maxima of the star's periodogram as 3k order-one features (module docstring), on the grid
+    to ``f_max`` with ``n_grid`` points."""
+    f = jnp.linspace(PERIODOGRAM_RANGE[0], f_max, n_grid)
+    p = periodogram_power(dt, values, mask, f_max=f_max, n_grid=n_grid)
     left = jnp.concatenate([jnp.full(1, -1.0, F32), p[:-1]])
     right = jnp.concatenate([p[1:], jnp.full(1, -1.0, F32)])
     peak = (p > left) & (p >= right) & (p > 0)
@@ -431,7 +441,8 @@ class StarEncoder(eqx.Module):
             u_c = jnp.concatenate([u_c, population_features(context[len(CONTEXT):len(CONTEXT) + 4])])
         if self.config.periodogram:                     # the periodogram's peaks (``encode`` passes them in)
             if peaks is None:
-                peaks = periodogram_features(dt, values, mask, self.config.periodogram)
+                peaks = periodogram_features(dt, values, mask, self.config.periodogram, self.config.periodogram_max,
+                                             self.config.periodogram_n)
             u_c = jnp.concatenate([u_c, peaks])
         if self.config.inputs == "mixture":
             rows, bands = mixture_features(values, mask)
@@ -468,7 +479,8 @@ class StarEncoder(eqx.Module):
         if "peaks" in batch:                              # training: the loader computed them (``periodogram.py``)
             peaks = jnp.asarray(batch["peaks"], F32)
         else:                                             # inference: here, the NUFFT on the device, all stars at once
-            peaks = jax.vmap(lambda a, b, c: periodogram_features(a, b, c, k))(dt, values, mask)
+            f_max, n_grid = self.config.periodogram_max, self.config.periodogram_n
+            peaks = jax.vmap(lambda a, b, c: periodogram_features(a, b, c, k, f_max, n_grid))(dt, values, mask)
         return jax.vmap(self)(dt, values, mask, context, peaks)
 
 

@@ -83,20 +83,35 @@ class Box:
 
     lo: np.ndarray
     hi: np.ndarray
+    lsp_edge: object = None        # an ``lsp_marginal.LSPPrior`` whose period edge follows ν_c (``stars.seismic_prior``)
 
     @classmethod
-    def of(cls, x_range, u_range, q_range, lsp_box=None):
+    def of(cls, x_range, u_range, q_range, lsp_box=None, lsp_edge=None):
         """``lsp_box`` ((3, 2), ``lsp_marginal.LSPPrior.box``): the one model's box, its LSP uniform in z over it (the
-        per-star stage's interim prior, as the gold reference's ``nested_terms``)."""
+        per-star stage's interim prior, as the gold reference's ``nested_terms``). ``lsp_edge``: the LSP prior whose
+        period edge follows ν_c (``LSPPrior.cycles`` > 0): z inside only where log₁₀ ν_L ≤ t(x), the LSP's prior
+        normalized at each x."""
         lo = [x_range[0], u_range[0], np.log10(q_range[0]), 0.0]
         hi = [x_range[1], u_range[1], np.log10(q_range[1]), 1.0]
         if lsp_box is not None:
             lb = np.asarray(lsp_box, float)
             lo, hi = lo + list(lb[:, 0]), hi + list(lb[:, 1])
-        return cls(np.array(lo, float), np.array(hi, float))
+        edge = lsp_edge if lsp_edge is not None and getattr(lsp_edge, "cycles", 0) else None
+        if edge is not None and lsp_box is None:
+            raise ValueError("an LSP edge needs the LSP's box")
+        return cls(np.array(lo, float), np.array(hi, float), edge)
+
+    def in_box(self, z) -> np.ndarray:
+        """Inside the bounds (the uniform proposal's support), whatever the edge."""
+        return np.all((z >= self.lo) & (z <= self.hi), axis=-1)
 
     def inside(self, z) -> np.ndarray:
-        return np.all((z >= self.lo) & (z <= self.hi), axis=-1)
+        """Inside the prior's support: the bounds, and with an edge log₁₀ ν_L ≤ t(x)."""
+        ok = self.in_box(z)
+        if self.lsp_edge is not None:
+            z = np.asarray(z)
+            ok = ok & (z[..., 5] <= self.lsp_edge.top(z[..., 0]))
+        return ok
 
     def log_volume(self) -> float:
         return float(np.sum(np.log(self.hi - self.lo)))
@@ -105,7 +120,13 @@ class Box:
         """log π(z) per unit volume in z divided by p(x, u)'s own unit: uniform in q and s (the grid's nuisance
         priors) and, with the LSP, in its three coordinates; x and u carry the population density, so π has no factor
         for them."""
-        return np.where(self.inside(z), -float(np.sum(np.log(self.hi[2:] - self.lo[2:]))), -np.inf)
+        flat = -float(np.sum(np.log(self.hi[2:] - self.lo[2:])))
+        if self.lsp_edge is None:
+            return np.where(self.inside(z), flat, -np.inf)
+        z = np.asarray(z)
+        inside = self.inside(z)
+        ratio = self.lsp_edge.log_volume_ratio(np.where(inside, z[..., 0], self.lo[0]))   # V_box / V(x), the edge's
+        return np.where(inside, flat + ratio, -np.inf)
 
 
 def z_of_theta(nu_c, gamma, s, c) -> np.ndarray:
@@ -133,7 +154,7 @@ class Uniform:
         return self.box.lo + (self.box.hi - self.box.lo) * rng.random((n, self.box.lo.size))
 
     def log_density(self, z):
-        return np.where(self.box.inside(z), -self.box.log_volume(), -np.inf)
+        return np.where(self.box.in_box(z), -self.box.log_volume(), -np.inf)
 
 
 class Kernels:

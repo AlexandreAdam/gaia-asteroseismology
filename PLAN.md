@@ -1308,7 +1308,16 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       errors median 1.3 ppt, 5th percentile 0.47 (v2: 2.3, 1.2; DR4's pilot giants ~0.9); every star's instrumental ψ
       harmonics, `ScanFloor`, the quiet stars' mixture τ = 0/0.3/1/3/10 ppt at 0.703/0.229/0.061/0.005/0.002, beside the
       physical blend prior (no blend measured on the giants themselves: both DR4 runs used the fixed prior); the LSP
-      prior's ranges kept, the σ_L gap read as the S/N's.) Planned before: *S/N*: the rows' errors down to DR4's bright stars
+      prior's ranges kept, the σ_L gap read as the S/N's. **And the frequency range** (your call, 2026-12-03): T1's domain
+      reaches log L 2.0, DR4's candidates' scaling ν_max to ~16 µHz (24–38 % above the prior's old 5.8 µHz core edge,
+      measured S/N 1.4–2.2 there): ν_c's core from 0.5 d (`--period-min`, to the stage's 2 d⁻¹), the periodogram to
+      2.4 d⁻¹ in 8192 points (`EncoderConfig.periodogram_max`, `periodogram_n`), 32 loaders. **And the LSP's edge** (your
+      call, 2026-12-03; A61's T1.6L (f) done): 38 % of DR4's candidates have LSPs below the old 300 d edge under OGLE's
+      scaling; the LSP's core now from 30 d with P_L ≥ clip(10/ν_c, 30, 1000 d). **The prior in one place** (your call):
+      `stars/seismic_prior.py`, versions `t1-v1` (every earlier run, every task's default, reproduced exactly) and
+      `t1-dr4`; the training (`--prior`) and the per-star stage (`star-stage --prior`: the grid's ranges, its LSP integral
+      with log K per cell, NPE-IS's box with the edge, all normalized at each ν_c) read it; the model book's B7.3.) Planned
+      before: *S/N*: the rows' errors down to DR4's bright stars
       (~0.3–0.5 ppt; the stream's are near 3 ppt, its error curve scaled by 0.5–2; log₁₀ σ is an input of every token).
       *The LSP*: its prior revisited (the proposals' σ_L 2.3 dex above the posteriors on DR4; core σ_L 10⁻⁴–0.5, P_L
       300–2 000 d, Q_L 1–30; the period's lower edge with ν_max, A61). *Blends*: the prior of `design/blend_prior_v2.md`
@@ -1317,7 +1326,8 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the v2 stream draws puts harmonics above 1 ppt in 0.1–1.4 % of giants).
     - [ ] (d) **Skipped** (your call, 2026-12-03: retrain directly). **First, the current network tested** (laptop, a few dozen DR4 stars): its proposals with the errors raised
       to ~3 ppt, with L and T_eff moved into training's range, and both: which closes the gap sets what (c) must fix first.
-    - [ ] (e) **Both networks retrained** (study 119 built and planned 2026-12-03: 4 jobs, worst 48 A100-h, expected ~12;
+    - [ ] (e) **Both networks retrained** (study 119 built and planned 2026-12-03: 4 jobs, worst 48 A100-h and 1 590
+      CPU-h, expected ~12 A100-h;
       the runbook's §D2c), the unguided (study 62's recipe) and the population-conditioned (study 95's
       `pop-seven-d`), past the loss's plateau (≥ 5 × 10⁵ steps), checked on a rehearsal of bright stars before DR4; then
       the network's pilot again, then the guided arm and its EM loop (study 115).

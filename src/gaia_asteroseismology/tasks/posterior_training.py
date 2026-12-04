@@ -118,6 +118,18 @@ def initial_weights(model, source, checkpoint: int | None = None):
     return loaded
 
 
+def template_prior(template: bool, lsp: bool, prior: str = ""):
+    """The training prior of a run: the one-mode slice, or the template (with its LSP) of the ``stars.seismic_prior``
+    version ``prior`` ("": ``TemplatePrior()``'s defaults, which are ``t1-v1``'s)."""
+    from ..simulation.template_prior import TemplatePrior
+    from ..stars.seismic_prior import seismic_prior
+    if not template:
+        if prior:
+            raise ValueError("--prior is built for the template")
+        return TemplatePrior(shape_range=(0.0, 0.0))
+    return TemplatePrior.from_seismic(seismic_prior(prior), lsp) if prior else TemplatePrior(lsp=lsp)
+
+
 @task("train-posterior")
 def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     validation_stage: str = "validation-one-mode", template: bool = False, steps: int = 500_000,
@@ -131,7 +143,8 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                     model_stage: str = "", partial_ok: bool = False, lsp: bool = False, g_only: bool = False,
                     init_from: str = "", init_checkpoint: int = 0, parameters: str = "", population: bool = False,
                     periodogram: int = 0, time_sampling: str = "", context: str = "star",
-                    no_band_flags: bool = False):
+                    no_band_flags: bool = False, prior: str = "", periodogram_max: float = 0.0,
+                    periodogram_n: int = 0):
     """Train posterior model i on the stream (module docstring). ``snapshot_every``: steps between the post-hoc
     averages' snapshots (0: a fortieth of the training). A long training as consecutive stages of one run:
     ``model_stage`` trains (and resumes) the model in that stage's directory rather than this one's, and exports there;
@@ -148,7 +161,11 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     ``time_sampling`` "focused": the training's noise levels drawn mostly where the posteriors have structure, the
     rest uniform (``score``'s module docstring); "" keeps the head's default (uniform in λ). ``context`` "rows": the
     star token reads the number of rows alone, nothing of the star (T1.22; ``encoder``'s module docstring);
-    ``no_band_flags``: the rows' band flags out of the tokens (constant in a G-only network)."""
+    ``no_band_flags``: the rows' band flags out of the tokens (constant in a G-only network). ``prior``: the training
+    prior's version (``stars.seismic_prior``, T1's one definition, shared with the per-star stage's interim prior;
+    T1.22's networks ``t1-dr4``: ν_c's core to 2 d⁻¹ and the LSP's edge tied to ν_c); the validation set must be drawn
+    with the same (``training-set --prior``), and NPE-IS run with it (``star-stage --prior``). ``periodogram_max``,
+    ``periodogram_n`` > 0: the periodogram's grid (the encoder's ``periodogram_max``, ``periodogram_n``)."""
     import jax
 
     from ..amortized import checkpoints as ck
@@ -160,14 +177,14 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     from ..amortized.score import HeadConfig
     from ..amortized.stream import G_ONLY
     from ..amortized.trainer import Training, fit
-    from ..simulation.template_prior import TemplatePrior
 
     root = ctx.output_root.parent / source_run if source_run else ctx.output_root
     library = root / library_stage / LIBRARY
     shards = sorted((root / validation_stage).glob("shard_*")) if validation_stage else []
     if lsp and not template:
         raise ValueError("--lsp needs --template: the LSP is trained with the whole template")
-    prior = TemplatePrior(lsp=lsp) if template else TemplatePrior(shape_range=(0.0, 0.0))
+    prior_name = prior
+    prior = template_prior(template, lsp, prior_name)
     if g_only and not lsp:
         raise ValueError("--g-only is built for the LSP head (--template --lsp)")
     names = ((TEMPLATE_G_LSP if g_only else TEMPLATE_LSP) if lsp else TEMPLATE) if template else ONE_MODE
@@ -177,7 +194,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
         names = ("frequency", "dnu_factor")
     encoder = EncoderConfig(width=encoder_width, depth=encoder_depth, heads=encoder_heads, summary=summary,
                             inputs=encoder_inputs, skip=skip, population=population, periodogram=periodogram,
-                            context=context, band_flags=not no_band_flags)
+                            context=context, band_flags=not no_band_flags,
+                            **({"periodogram_max": periodogram_max} if periodogram_max > 0 else {}),
+                            **({"periodogram_n": periodogram_n} if periodogram_n > 0 else {}))
     head = HeadConfig(parameters=names, sde=matched(sde, sigma_zero), width=head_width, blocks=head_blocks,
                       second_order_weight=second_order_weight, parameterization=parameterization,
                       **({"time_sampling": time_sampling} if time_sampling else {}))
@@ -228,6 +247,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
                                       **({"time_sampling": time_sampling} if time_sampling else {}),
                                       **({"context": context} if context != "star" else {}),
                                       **({"no_band_flags": True} if no_band_flags else {}),
+                                      **({"prior": prior_name} if prior_name else {}),
+                                      **({"periodogram_max": periodogram_max} if periodogram_max > 0 else {}),
+                                      **({"periodogram_n": periodogram_n} if periodogram_n > 0 else {}),
                                       **({"init_from": init_from, "init_checkpoint": init_checkpoint} if init_from else {}))
     selection = None
     if domain:
@@ -236,7 +258,9 @@ def train_posterior(ctx, source_run: str = "", library_stage: str = "library",
     with TrainingLoader(library if library.exists() else None, seed=seed + 7 * ctx.index, batch_size=batch,
                         n_workers=n_workers, prior=prior, preset=preset, domain=selection,
                         overrides=G_ONLY if g_only else None,
-                        periodogram=model.encoder.config.periodogram) as loader:
+                        periodogram=model.encoder.config.periodogram,
+                        periodogram_grid=(model.encoder.config.periodogram_max,
+                                          model.encoder.config.periodogram_n)) as loader:
         data = TimedIterator(loader)
         result = fit(model, lambda m, b, k: m.loss(b, k), data, training, k_fit, path=path, on_checkpoint=on_checkpoint,
                      max_seconds=60 * max_minutes if max_minutes > 0 else None, script_params=script_params)

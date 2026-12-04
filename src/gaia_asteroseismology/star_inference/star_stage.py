@@ -105,9 +105,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-X_RANGE = (-3.6, 0.3)          # ν_c from 2.5 × 10⁻⁴ to 2 d⁻¹: the training prior's core (10⁻³–0.5) and its shoulders
+from ..stars.seismic_prior import T1_V1  # T1's prior in one place: these ranges are its t1-v1's
+
+X_RANGE = T1_V1.stage_x        # ν_c from 2.5 × 10⁻⁴ to 2 d⁻¹: the training prior's core (10⁻³–0.5) and its shoulders
 #                                (study 56's star 25 lay at 0.7 d⁻¹, beyond the former edge)
-U_RANGE = (float(np.log10(1.2)), float(np.log10(15.0)))         # n from 1.2 to 15 orders
+U_RANGE = T1_V1.stage_u        # n from 1.2 to 15 orders
 GRID_DEFAULTS = {"settle_tol": 0.01, "settle_rounds": 2}        # study 55's settled rule
 COARSE_CELLS = 2000                                             # the LSP's reference pass
 MAX_REFERENCES = 3
@@ -227,7 +229,7 @@ def draw_summaries(draws: dict) -> dict:
 
 
 def lsp_references(star, priors, g0, x_range=X_RANGE, bands: int = 8, tie: float = 5.0, screen_points: int = 96,
-                   n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE):
+                   n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE, lsp_prior=None):
     """The LSP integrals at the references (module docstring, step 2): the best cell of the template-only pass ``g0`` in
     each of ``bands`` bands of x, screened with ``screen_points`` points; the best and those within ``tie`` nats of it
     take ``n_points``, except a candidate whose LSP is indistinguishable from a kept reference's (within ``merge`` nats
@@ -236,6 +238,7 @@ def lsp_references(star, priors, g0, x_range=X_RANGE, bands: int = 8, tie: float
     from . import lsp_marginal as lm
     from .grid_evaluator import CellEvaluator
     ev_l = CellEvaluator(star, priors, chunk=chunk, lsp_model=True)
+    lsp_prior = lsp_prior or lm.LSPPrior()
     xc, uc = (g0.x_lo + g0.x_hi) / 2, (g0.u_lo + g0.u_hi) / 2
     order = np.argsort(g0.log_mass)[::-1]
     if bands <= 1:
@@ -245,7 +248,8 @@ def lsp_references(star, priors, g0, x_range=X_RANGE, bands: int = 8, tie: float
         edges = np.linspace(x_range[0], x_range[1], bands + 1)
         picks = [int(order[(xc[order] >= lo) & (xc[order] < hi)][0]) for lo, hi in zip(edges[:-1], edges[1:], strict=True)
                  if np.any((xc[order] >= lo) & (xc[order] < hi))]
-        screens = [lm.marginal(ev_l, (xc[i], uc[i]), n_prior=screen_points // 2, n_mode=screen_points // 2) for i in picks]
+        screens = [lm.marginal(ev_l, (xc[i], uc[i]), lsp_prior, n_prior=screen_points // 2, n_mode=screen_points // 2)
+                   for i in picks]
         scores = [m.log_z_ref for m in screens]
     best = float(np.max(scores))
     tied = [j for j in np.argsort(scores)[::-1] if scores[j] >= best - tie]
@@ -256,7 +260,8 @@ def lsp_references(star, priors, g0, x_range=X_RANGE, bands: int = 8, tie: float
         if merge <= 0 or all(_distinguishable(ev_l, (xc[picks[j]], uc[picks[j]]), screens[j].phi_bar,
                                                (xc[picks[k]], uc[picks[k]]), screens[k].phi_bar, merge) for k in kept):
             kept.append(j)
-    refs = [lm.marginal(ev_l, (xc[picks[j]], uc[picks[j]]), n_prior=n_points // 2, n_mode=n_points // 2) for j in kept]
+    refs = [lm.marginal(ev_l, (xc[picks[j]], uc[picks[j]]), lsp_prior, n_prior=n_points // 2, n_mode=n_points // 2)
+            for j in kept]
     return refs, ev_l, [(float(xc[i]), float(z), j in kept) for j, (i, z) in enumerate(zip(picks, scores, strict=True))]
 
 
@@ -268,7 +273,9 @@ def _distinguishable(ev_l, cell_j, phi_j, cell_k, phi_k, merge: float) -> bool:
     return bool(abs(at_k[0] - at_k[1]) >= merge or abs(at_j[0] - at_j[1]) >= merge)
 
 
-def _cells_of(g, idx, log_k: float, log_ws=None) -> dict:
+def _cells_of(g, idx, log_k, log_ws=None) -> dict:
+    """The kept cells of grid ``g`` with the LSP's factor ``log_k`` (a scalar, or one per cell with an edge tied to
+    ν_c), their profiles and blocks."""
     prof = np.asarray(g.extra.get("u_profile", np.full((g.n_cells, N_U_PROFILE), np.nan)), float)
     out = {"x_lo": g.x_lo[idx], "x_hi": g.x_hi[idx], "u_lo": g.u_lo[idx], "u_hi": g.u_hi[idx],
            "log_mass": g.log_mass[idx] + log_k, "u_profile": prof[idx]}
@@ -310,7 +317,7 @@ def _blend_block(delta, n: int | None = None) -> np.ndarray:
 
 
 def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, bands: int = 8, tie: float = 5.0,
-             n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE) -> dict:
+             n_points: int = 256, chunk: int = 16384, merge: float = LSP_MERGE, lsp_prior=None) -> dict:
     """The star's grid with its LSP (module docstring, step 2): one grid per reference, each cell kept by the nearest
     reference in x with that reference's log K. Returns the cells, the references' marginals and grids, the
     candidates, and the LSP's points and weights (each reference's posterior, weighted by its share of the evidence)."""
@@ -319,7 +326,7 @@ def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, b
     u_range = U_RANGE if u_range is None else u_range
     log_ws = gauss_lobatto(priors.n_s, 0.0, 1.0)[1]
     refs, ev_l, candidates = lsp_references(star, priors, g0, x_range, bands, tie, n_points=n_points, chunk=chunk,
-                                            merge=merge)
+                                            merge=merge, lsp_prior=lsp_prior)
     grids = [ag.refine(CellEvaluator(star, priors, chunk=chunk, lsp=m.phi_bar), x_range, u_range, **refine_kw)
              for m in refs]
     centres = np.array([m.cell[0] for m in refs])
@@ -327,7 +334,8 @@ def lsp_grid(star, priors, g0, refine_kw: dict, x_range=X_RANGE, u_range=None, b
     for r, (m, g) in enumerate(zip(refs, grids, strict=True)):
         xc = (g.x_lo + g.x_hi) / 2
         mine = np.argmin(np.abs(xc[:, None] - centres[None, :]), axis=1) == r
-        parts.append(_cells_of(g, np.flatnonzero(mine), m.log_k, log_ws))
+        idx = np.flatnonzero(mine)
+        parts.append(_cells_of(g, idx, m.log_k_at(xc[idx]), log_ws))       # log K at each cell's x (an edge's)
         shares.append(np.logaddexp.reduce(parts[-1]["log_mass"]) if mine.any() else -np.inf)
     cells = {k: np.concatenate([p[k] for p in parts]) for k in CELL_COLUMNS}
     for k in (BLEND_DELTA, *AMPLITUDE, S_PROFILE):
@@ -351,8 +359,11 @@ def star_grid(cells: dict, u_edges):
 
 def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: bool = True, lsp_points: int = 256,
             lsp_bands: int = 8, lsp_tie: float = 5.0, lsp_merge: float = LSP_MERGE,
-            max_cells: int = 20_000, max_seconds: float | None = None, chunk: int = 16384, log=None) -> StarResult:
-    """One star's stored likelihood (module docstring). ``star``: a ``StarData`` with its instrument applied."""
+            max_cells: int = 20_000, max_seconds: float | None = None, chunk: int = 16384, log=None,
+            prior=None) -> StarResult:
+    """One star's stored likelihood (module docstring). ``star``: a ``StarData`` with its instrument applied. ``prior``:
+    the ``stars.seismic_prior`` version of the interim prior (its x and u supports, its LSP prior; ``t1-v1`` if
+    None)."""
     from . import adaptive_grid as ag
     from . import lsp_marginal as lm
     from .grid_evaluator import CellEvaluator, GridPriors, gauss_lobatto
@@ -361,21 +372,25 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
     if len(star.y) < MIN_ROWS:
         return StarResult(int(source_id), "short", {"seconds": 0.0})
     t0 = time.time()
-    priors = priors or GridPriors()
-    seeds = ag.periodogram_seeds(star.t, star.y, X_RANGE, n_seeds=5)
+    prior = prior or T1_V1
+    priors = priors or GridPriors(q_range=tuple(prior.q_core))
+    if tuple(priors.q_range) != tuple(prior.q_core):
+        raise ValueError(f"the grid's Q range {priors.q_range} is not prior {prior.name}'s {prior.q_core}")
+    x_range, u_range, lsp_prior = prior.stage_x, prior.stage_u, lm.LSPPrior.from_seismic(prior)
+    seeds = ag.periodogram_seeds(star.t, star.y, x_range, n_seeds=5)
     common = {"seeds": seeds, "seed_resolution": 1 / float(np.ptp(star.t))}
     kw = {**GRID_DEFAULTS, "max_cells": max_cells, "max_seconds": max_seconds, **common}
     row = {"log_k": 0.0, "separability": np.nan, "ess": np.nan}
     z, lw = np.zeros((0, 3)), np.zeros(0)
     if lsp:
-        g0 = ag.refine(CellEvaluator(star, priors, chunk=chunk), X_RANGE, U_RANGE, max_cells=COARSE_CELLS,
+        g0 = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, u_range, max_cells=COARSE_CELLS,
                        max_seconds=max_seconds, **common)
-        res = lsp_grid(star, priors, g0, kw, bands=lsp_bands, tie=lsp_tie, n_points=lsp_points, chunk=chunk,
-                       merge=lsp_merge)
+        res = lsp_grid(star, priors, g0, kw, x_range=x_range, u_range=u_range, bands=lsp_bands, tie=lsp_tie,
+                       n_points=lsp_points, chunk=chunk, merge=lsp_merge, lsp_prior=lsp_prior)
         m, ev_l, g = res["refs"][0], res["evaluator"], res["grids"][0]
         dist = np.hypot((g0.x_lo + g0.x_hi) / 2 - m.cell[0], (g0.u_lo + g0.u_hi) / 2 - m.cell[1])
         top = [((g0.x_lo[i] + g0.x_hi[i]) / 2, (g0.u_lo[i] + g0.u_hi[i]) / 2) for i in np.argsort(dist)[1:6]]
-        shifts, below = lm.separability(ev_l, m, top) if top else (np.zeros(0), np.zeros(0))
+        shifts, below = lm.separability(ev_l, m, top, lsp_prior) if top else (np.zeros(0), np.zeros(0))
         row.update({"log_k": float(m.log_k), "separability": float(lm.separability_error(shifts, below)),
                     "ess": float(m.ess), "references": len(res["refs"])})
         z, lw, cells = res["z"], res["log_weights"], res["cells"]
@@ -384,7 +399,7 @@ def analyse(star, source_id: int, *, method: str = "grid", priors=None, lsp: boo
         settled = all(gr.settled for gr in res["grids"])
         n_rounds = max(gr.n_rounds for gr in res["grids"])
     else:
-        g = ag.refine(CellEvaluator(star, priors, chunk=chunk), X_RANGE, U_RANGE, **kw)
+        g = ag.refine(CellEvaluator(star, priors, chunk=chunk), x_range, u_range, **kw)
         cells, u_edges = _cells_of(g, np.arange(g.n_cells), 0.0, gauss_lobatto(priors.n_s, 0.0, 1.0)[1]), g.u_edges
         hit_time, settled, n_rounds = g.hit_time, g.settled, g.n_rounds
     inst = star.instrument

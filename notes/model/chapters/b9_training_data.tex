@@ -38,7 +38,7 @@ each $\phi$ the head's coordinate of $A$, $\nu_c$, $Q=\nu_c/\Gamma$ and $n=\nu_c
 over each range ($\phi\in[-1,1]$) with smooth shoulders past it (lab notebook, Chapter~\ref{A-ch:a28_prior_shape}). The
 cores: $A$ from $10^{-5}$ (far below Gaia's noise, so that many training stars carry no detectable signal and the
 network learns to report the prior) to 0.3, its shoulder cut at $A_{\rm cap}=0.5$, where no star of T1's domain reaches;
-$P=1/\nu_c$ from 2 to 1000\,d; $Q$ from 1 to $10^4$, $Q=\tfrac12$ (red noise) at $-\infty$; and the orders between
+$P=1/\nu_c$ from 2 to 1000\,d (from 0.5\,d in the version \code{t1-dr4}, Sec.~\ref{sec:b9_versions}); $Q$ from 1 to $10^4$, $Q=\tfrac12$ (red noise) at $-\infty$; and the orders between
 modes $n$ over $[1.2,15]$, $n>1$ (the side modes at positive frequency) at $-\infty$; the template's factor is then $c=\Delta\nu/\Delta\nu_{\rm SR}(\nu_c)=\nu_c/(n\,\Delta\nu_{\rm
 SR}(\nu_c))$. No scaling relation is in the prior: every $\Delta\nu$ law, \emph{Kepler}'s included, is the population's
 (lab notebook, Chapter~\ref{A-ch:a30_domain}). There is no point mass at $A=0$ or at
@@ -47,7 +47,7 @@ Massari 2021 for giants, extrapolated below 3900\,K with a widened scatter, plus
 Section~\ref{A-sec:a30_colour}). With the LSP (\code{TemplatePrior(lsp=True)}), $\phi_{\sigma}$, $\phi_L$ and $\phi_{Q_L}\sim
 e^{-|\phi|^4}$ in the coordinates of $\log_{10}\sigma_L$, $\log_{10}\nu_L$ and $\log_{10}(Q_L-\tfrac12)$, their cores the
 interim prior's box (Chapter~\ref{ch:b2_signals}: $\sigma_L$ from $10^{-4}$, far below the noise, to 0.5; $P_L$ from 300 to
-2000\,d; $Q_L$ from 1 to 30), $\sigma_L$'s shoulder cut at 1, drawn after the template's so that its draws are unchanged. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
+2000\,d, from 30\,d with an edge tied to $\nu_c$ in \code{t1-dr4}; $Q_L$ from 1 to 30), $\sigma_L$'s shoulder cut at 1, drawn after the template's so that its draws are unchanged. The draws do not depend on the star yet; the population-synthesis prior that will tie them to $L$,
 $T_{\rm eff}$ and the Galaxy is \notbuilt.
 
 \paragraph{The network's coordinates.} The head works in standardized, unbounded coordinates $\phi=T(\theta)$, fixed from
@@ -79,12 +79,60 @@ adding it. Widths quoted in Part~II (``a posterior of width $10^{-3}$'') are in 
 is about 2.
 
 \paragraph{The domain, and what the prior covers.} The first paper's stars (T1) are selected on observables alone
-(\code{amortized.domain}): $\log L\in[2.5,3.7]$, $T_{\rm eff}\in[3300,5200]$\,K, $G\in[8,13]$, at least 30 $G$ rows,
+(\code{amortized.domain}): $\log L\in[2.0,3.4]$, $T_{\rm eff}$ from 3300\,K to a hot edge falling with $L$ (at most 5200\,K), $G\in[8,13]$, at least 30 $G$ rows,
 and the star's robust scale in $G$, $\hat s_G\le0.1$ (the encoder's per-star mixture fit, an estimate of the rms $A$).
 A selection on the data leaves each posterior unchanged, $p(\theta\mid x,x\in S)=p(\theta\mid x)$; it enters only the
 population fit, as $p(S\mid A)$ from injections (lab notebook, Chapter~\ref{A-ch:a30_domain}). The training prior must
 contain every population the fit may reach: each law in it is anchored where it is measured and widens, without a
 clip, with the deviations its hyperprior allows; only physical limits are hard.
+
+\section{The prior, in one place}\label{sec:b9_versions}
+One definition serves both readers (\code{stars.\allowbreak{}seismic\_prior}): the training prior above, flat over each
+parameter's \emph{core} with $e^{-|\phi|^4}$ shoulders (\code{TemplatePrior.from\_seismic}), and the per-star stage's
+interim prior, uniform over a \emph{support} that contains the core: the grid's $(x,u)$ ranges, its $Q$ nodes and its
+LSP integral (\code{LSPPrior.from\_seismic}), and NPE-IS's box (Chapter~\ref{ch:b13_star_stage}). Neither writes a number of
+its own. A run names its version (\code{train-posterior}, \code{training-set} and \code{star-stage -{}-prior}); a network's
+NPE-IS runs with the version it was trained under; a change of any number is a new version.
+
+\begin{center}\small
+\begin{tabular}{@{}l l l@{}}
+\toprule
+ & \code{t1-v1} (every run until 2026-12-03) & \code{t1-dr4} (T1's networks for DR4) \\
+\midrule
+amplitude $A$ & $10^{-5}$--0.3, cut at 0.5 & the same \\
+$P=1/\nu_c$, core & 2--1000\,d (to 5.8\,\textmu Hz) & 0.5--1000\,d (to 23\,\textmu Hz) \\
+$x=\log_{10}\nu_c$, stage & $-3.6$ to 0.3 & $-3.6$ to 0.4 \\
+orders $n$; $Q$; $s$ & 1.2--15; 0.5--$10^4$; 0--1 & the same \\
+LSP $\sigma_L$; $Q_L$ & $10^{-4}$--0.5 (cut at 1); 1--30 & the same \\
+LSP $P_L$, core & 300--2000\,d & 30--2000\,d \\
+LSP edge & none & $P_L\ge\mathrm{clip}(10/\nu_c,\ 30,\ 1000\,{\rm d})$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Why \code{t1-dr4}.} T1's domain reaches $\log L=2.0$ since 2026-12-02, so DR4's candidates have scaling
+$\nu_{\max}$ to $\sim$16\,\textmu Hz at their 99th percentile, beyond \code{t1-v1}'s core (a quarter to a third of them,
+for 1.0--1.5\,M$_\odot$; their measured S/N is 1.4--2.2, weak but not empty). And an LSP lasts many oscillation cycles
+(OGLE's sequence D: 17 at the 5th percentile, 127 at the median), so at those $\nu_{\max}$ the LSPs fall below
+\code{t1-v1}'s 300-day edge (38\,\% of the candidates), where the oscillation term takes them five to seven times more
+often (lab notebook, Chapter~\ref{A-ch:a61_lsp}).
+
+\paragraph{The LSP's edge tied to $\nu_c$.} With $K=10$, the LSP's period is at least ten oscillation cycles,
+\[
+\log_{10}\nu_L\le t(x)=\mathrm{clip}\big(x-\log_{10}K,\ -\log_{10}1000,\ -\log_{10}30\big),
+\]
+never shorter than 30\,d and never required longer than 1000\,d, so that the most luminous stars keep 1000--2000\,d. It
+ties two parts of $\theta$ together, nothing to the star. In training $\nu_L$ is redrawn until it passes, so $\nu_c$'s
+marginal is unchanged. In the stage the LSP's prior is uniform over the allowed part, \emph{normalized at each $x$},
+\[
+p(z_L\mid x)=\frac{\mathbf 1[\log_{10}\nu_L\le t(x)]}{\Delta_\sigma\,V_\nu(x)\,\Delta_{Q_L}},\qquad V_\nu(x)=t(x)+\log_{10}2000,
+\]
+so that no $\nu_c$ is favoured by the room it leaves the LSP. The grid's LSP integral draws its points over the whole
+support and reweights them for each cell's $x$ (\code{LSPMarginal.log\_k\_at}),
+\[
+K(x)=\frac{V_{\rm box}}{V_\nu(x)}\;\frac{\overline{w^{\rm box}\,\mathbf 1[\log_{10}\nu_L\le t(x)]}}{L(\hat c,\bar\phi)}:
+\]
+the factor varies with $x$ instead of one a star. NPE-IS's box carries the same indicator and normalization (\code{Box.of(..., lsp\_edge=)}).
 
 \section{A training star}\label{sec:b9_star}
 A training star is drawn exactly as a self-challenge star (Chapter~\ref{ch:b7_pipeline}), with two substitutions:

@@ -176,6 +176,8 @@ def log_prior(theta, teff, names, prior: TemplatePrior | None = None, ratio_scat
         # the LSP's e^{−|φ|⁴} in its coordinates, σ_L truncated at its cap (TemplatePrior(lsp=True))
         if not prior.lsp:
             raise ValueError("the LSP's prior needs a TemplatePrior(lsp=True)")
+        if prior.lsp_cycles:                 # guard: the conditional's normalization at each ν_c is not computed here
+            raise NotImplementedError("the exact prior of an LSP edge tied to ν_c (t1-dr4) is not built")
         co = prior.coordinates()
         space = ParameterSpace(lsp, tuple(co[n][0] for n in lsp), tuple(co[n][1] for n in lsp))
         phi = space.forward(theta)

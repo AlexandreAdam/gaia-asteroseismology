@@ -15,6 +15,17 @@ ones. The causes this run removes (decided 2026-12-03):
   (``calibrated_v3``) scales the curve by 0.15–1.2: median 1.3 ppt, 5th percentile 0.47.
 * **The scan-angle signal**: every star also gets the instrument's ψ harmonics, τ from the quiet stars' scale mixture
   (study 109: 0, 0.3, 1, 3, 10 ppt at 0.703, 0.229, 0.061, 0.005, 0.002), beside its physical blend.
+* **The frequency range**: T1's domain reaches log L 2.0 since 2026-12-02, so DR4's candidates have scaling ν_max to
+  ~16 µHz at their 99th percentile (24–38 % above 5.8 µHz for 1.0–1.5 M☉; measured S/N 1.4–2.2 there, 74–96 % above
+  1: weak, not empty). The prior's core of ν_c stopped at 5.8 µHz (periods from 2 d) and the periodogram at 0.6 d⁻¹
+  (6.9 µHz). Now the prior ``t1-dr4`` (``--prior``; ``stars.seismic_prior``, T1's one definition, which the per-star
+  stage's interim prior also reads): ν_c's core from periods of 0.5 d (to 2 d⁻¹, 23 µHz) and the periodogram to 2.4 d⁻¹
+  (28 µHz) in 8192 points, the same step (``--periodogram-max``, ``--periodogram-n``).
+* **The LSP's edge** (A61's decision): under OGLE's sequence-D scaling, 38 % of DR4's candidates would have LSPs
+  shorter than the old 300-day edge, where the oscillation term takes them five to seven times more often. In
+  ``t1-dr4`` the LSP's core runs from 30 d and its period must be at least ten oscillation cycles,
+  P_L ≥ clip(10/ν_c, 30, 1000 d); the stage applies the same edge, normalized at each ν_c (NPE-IS must run with
+  ``star-stage --prior t1-dr4``).
 
 Kept from study 95 v1, the variants study 99 judged best (``pop-seven-d``: the law's bias below the gold references'
 floor, ~3× production's effective draws): the periodogram's 8 peaks, the "focused" noise sampling, σ₀ = 10⁻⁵, study 62's
@@ -29,15 +40,19 @@ Stages:
   unguided     ``train-posterior``, the 7-D network under the training prior (study 62's role: the proposal of NPE-IS).
   conditioned  the same, conditioned on a population in (x, log Δν) (``--population``; study 95's ``pop-seven-d``: the
                guided arm and the EM loop, study 115).
-  Each training: 5 × 10⁵ steps, checkpoints every 5 × 10⁴, post-hoc snapshots every 1.25 × 10⁴; 1 A100 80 GB, 25 CPUs
-  (24 loader workers), 48 GB, 24 h, stopping itself at 23 h with a checkpoint (``--partial-ok``); a ``resubmit`` or a
+  Each training: 5 × 10⁵ steps, checkpoints every 5 × 10⁴, post-hoc snapshots every 1.25 × 10⁴; 1 A100 80 GB, 33 CPUs
+  (32 loader workers), 64 GB, 24 h, stopping itself at 23 h with a checkpoint (``--partial-ok``); a ``resubmit`` or a
   ``train-more`` stage continues one, ``export-head`` reads any checkpoint. Each writes 10 checkpoints and 40 snapshots of
   ~25 MB (~1.3 GB) and its ``model_00.eqx``.
 
-Expected: v1's trainings took 10.7 h with 12 workers, waiting 45 % of it for batches; 24 workers should keep up, about 6 h
-each, both at once: ~12 A100-hours and ~300 CPU-hours; worst case 48 A100-hours and 1 200 CPU-hours (the 24 h limit).
-The v3 stream costs a little more a star than v2 (one more component); the wait share in each checkpoint's record says
-whether 24 workers suffice. On ceph: ~3 GB in all, ~120 files.
+**The loaders.** v1's trainings took 10.7 h with 12 workers, waiting 45 % of it: the step wants ~6 100 stars a second and a
+worker built ~280 (3.6 ms a star on rusty). The 8192-point periodogram adds ~0.6 ms a star (laptop, 2026-12-03: 0.91 ms
+against 0.30, beside 2.5 ms to draw a v3 star), ~18 % fewer stars a worker, ~230 a second: about 27 workers keep up, 32
+with A26's quarter's margin.
+
+Expected about 6 h a training, both at once: ~12 A100-hours and ~400 CPU-hours; worst case 48 A100-hours and 1 584
+CPU-hours (the 24 h limit). The wait share in each checkpoint's record says whether 32 workers suffice. On ceph: ~3 GB in
+all, ~120 files.
 
 Next (T1.22 (e)): the networks checked on a rehearsal of bright stars before DR4, then the network's pilot again.
 
@@ -52,16 +67,18 @@ NAME = "network-dr4-v0"
 N_POSITIONS, N_SHARDS, N_PER_SHARD, SEED = 100_000, 10, 10_000, 2026        # study 62's
 PRESET = "calibrated_v3"
 STEPS, CHECKPOINT_EVERY, SNAPSHOT_EVERY = 500_000, 50_000, 12_500
-N_WORKERS = 24
-MODEL_SET = {"lsp": True, "g_only": True}                    # training-set's options (the template is its default)
+N_WORKERS = 32           # the 8192-point periodogram costs a worker ~18 % of its stars (module docstring, "The loaders")
+PRIOR = "t1-dr4"          # ``stars.seismic_prior``: ν_c's core to 2 d⁻¹, the LSP's edge tied to ν_c (module docstring)
+MODEL_SET = {"lsp": True, "g_only": True, "prior": PRIOR}   # training-set's (the template is its default)
 NETWORK = {"template": True, "lsp": True, "g_only": True,    # the model book's "The network's configuration"
-           "periodogram": 8, "time_sampling": "focused", "sigma_zero": 1e-5, "context": "rows", "no_band_flags": True}
+           "periodogram": 8, "periodogram_max": 2.4, "periodogram_n": 8192, "time_sampling": "focused",
+           "sigma_zero": 1e-5, "context": "rows", "no_band_flags": True, "prior": PRIOR}
 TRAIN = {**NETWORK, "library_stage": "library", "validation_stage": "validation", "preset": PRESET, "steps": STEPS,
          "checkpoint_every": CHECKPOINT_EVERY, "snapshot_every": SNAPSHOT_EVERY, "domain": "t1",
          "max_minutes": 1380.0, "partial_ok": True, "n_workers": N_WORKERS}
 NETWORKS = {"unguided": {}, "conditioned": {"population": True}}
 GENX = {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:30:00"}
-TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": N_WORKERS + 1, "mem": "48G",
+TRAIN_GPU = {"partition": "gpu", "constraint": "a100-80gb", "gres": "gpu:1", "cpus_per_task": N_WORKERS + 1, "mem": "64G",
              "time": "24:00:00", "environment": {"XLA_PYTHON_CLIENT_PREALLOCATE": "false"}}
 TINY = {"steps": 8, "checkpoint_every": 4, "snapshot_every": 4, "batch": 4, "n_workers": 0, "head_width": 16,
         "head_blocks": 1, "encoder_width": 16, "encoder_depth": 1, "encoder_heads": 2, "summary": 8, "warmup": 2,

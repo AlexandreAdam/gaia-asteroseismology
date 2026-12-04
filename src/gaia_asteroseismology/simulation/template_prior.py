@@ -30,6 +30,11 @@ noise so that a star without an LSP is the corner of small σ_L; P_L 300–2000 
 than walls (A28); σ_L's shoulder cut at ``lsp_sigma_cap`` as A's is, and Q_L in the template's coordinate of Q, its
 limit ½ at −∞. Off by default: the template alone, as every head before T1.13's was trained.
 
+**The version** (``from_seismic``): every range comes from ``stars.seismic_prior``, T1's one definition of the prior,
+shared with the per-star stage's interim prior; ``TemplatePrior()`` is its ``t1-v1``. Its ``t1-dr4`` ties the LSP's
+shortest period to ν_c, P_L ≥ clip(K/ν_c, …): ν_L is redrawn from its e^{−|φ|⁴} until it passes, so ν_c's marginal is
+unchanged and the LSP's conditional is the core's shape truncated at the edge.
+
 No scaling relation is in this prior: n does not follow Δν_SR or any law, so every Δν law the population may fit, the
 one measured with *Kepler* included, lies inside it (A30, "the training prior covers every population").
 
@@ -64,6 +69,7 @@ code                math        meaning
 ``lsp_period_range``  —         the core of P_L = 1/ν_L [d]
 ``lsp_q_range``     —           the core of Q_L
 ``lsp_sigma_cap``   —           σ_L's shoulder cut [relative flux]
+``lsp_cycles``      K           the LSP's period at least K/ν_c, clipped to ``lsp_period_clip`` (0: no edge; T1.22)
 ==================  ==========  ===============================================================
 
 Reference: the model and the code (notes/model), Chapter B7, "The training data", and Chapter B2, "One family: the
@@ -134,6 +140,18 @@ class TemplatePrior:
     lsp_period_range: tuple = (300.0, 2000.0)
     lsp_q_range: tuple = (1.0, 30.0)
     lsp_sigma_cap: float = 1.0
+    lsp_cycles: float = 0.0                 # P_L ≥ K/ν_c (``stars.seismic_prior``; 0: no edge tied to ν_c)
+    lsp_period_clip: tuple = (300.0, 1000.0)
+
+    @classmethod
+    def from_seismic(cls, prior, lsp: bool = False) -> TemplatePrior:
+        """The training prior of a ``stars.seismic_prior.SeismicPrior`` version (T1's one definition)."""
+        return cls(amplitude_range=tuple(prior.amplitude_core), period_range=tuple(prior.period_core),
+                   q_range=tuple(prior.q_core), orders_range=tuple(prior.orders_core),
+                   amplitude_cap=prior.amplitude_cap, lsp=lsp, lsp_sigma_range=tuple(prior.lsp_sigma_core),
+                   lsp_period_range=tuple(prior.lsp_period_core), lsp_q_range=tuple(prior.lsp_q_core),
+                   lsp_sigma_cap=prior.lsp_sigma_cap, lsp_cycles=prior.lsp_cycles,
+                   lsp_period_clip=tuple(prior.lsp_period_clip))
 
     def __post_init__(self):
         a, p, q = self.amplitude_range, self.period_range, self.q_range
@@ -200,6 +218,14 @@ class TemplatePrior:
                 (ms, hs), (ml, hl), (mq, hq) = (co[k] for k in ("lsp_sigma", "lsp_frequency", "lsp_quality"))
                 sig = 10 ** (ms + hs * super_gaussian_upto(rng, n, self.lsp_sigma_upper()))
                 nu = 10 ** (ml + hl * super_gaussian(rng, n))
+                if self.lsp_cycles:          # ν_L redrawn below the edge tied to ν_c: ν_c's marginal unchanged
+                    from ..stars.seismic_prior import lsp_log_frequency_top
+                    top = lsp_log_frequency_top(np.log10(frequency), self.lsp_cycles, self.lsp_period_clip,
+                                                self.lsp_period_range)
+                    bad = np.log10(nu) > top
+                    while bad.any():
+                        nu[bad] = 10 ** (ml + hl * super_gaussian(rng, int(bad.sum())))
+                        bad = np.log10(nu) > top
                 ql = Q_LIMIT + 10 ** (mq + hq * super_gaussian(rng, n))
             out.update(lsp_sigma=sig, lsp_period=1.0 / nu, lsp_quality=ql)
         return out

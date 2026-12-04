@@ -160,11 +160,11 @@ network's law-level bias below the gold references' floor, about three times pro
 parameters & the template's $(A,\nu_c,\Gamma,s,c)$ and the LSP's $(\sigma_L,\nu_L,Q_L)$, on the $G$ band alone; no band
   ratios (Chapter~\ref{ch:b9_training}) \\
 \midrule
-\multicolumn{2}{@{}l}{\textbf{The training prior} (Chapter~\ref{ch:b9_training}; each core flat, $e^{-|\phi|^4}$ shoulders)} \\
-template & $A$ $10^{-5}$--0.3 (cut at 0.5); $P$ 2--1000\,d; $Q$ 1--$10^4$; $n=\nu_c/\Delta\nu$ 1.2--15; $s\sim\mathcal U(0,1)$;
+\multicolumn{2}{@{}l}{\textbf{The training prior}: \code{t1-dr4} (Sec.~\ref{sec:b9_versions}; each core flat, $e^{-|\phi|^4}$ shoulders), also NPE-IS's interim prior} \\
+template & $A$ $10^{-5}$--0.3 (cut at 0.5); $P$ 0.5--1000\,d ($\nu_c$ to 23\,\textmu Hz, the stage's box); $Q$ 1--$10^4$; $n=\nu_c/\Delta\nu$ 1.2--15; $s\sim\mathcal U(0,1)$;
   no scaling relation, nothing tied to the star \\
-LSP & $\sigma_L$ $10^{-4}$--0.5 (cut at 1); $P_L$ 300--2000\,d; $Q_L$ 1--30 \\
-domain & T1's: $\log L$ 2.5--3.7, $T_{\rm eff}$ 3300--5200\,K, $G$ 8--13, at least 30 $G$ rows \\
+LSP & $\sigma_L$ $10^{-4}$--0.5 (cut at 1); $P_L$ 30--2000\,d with $P_L\ge\mathrm{clip}(10/\nu_c,30,1000\,{\rm d})$; $Q_L$ 1--30 \\
+domain & T1's: $\log L$ 2.0--3.4, $T_{\rm eff}$ from 3300\,K to the hot edge ($\le5200$\,K), $G$ 8--13, at least 30 $G$ rows \\
 \midrule
 \multicolumn{2}{@{}l}{\textbf{The training stars} (\code{calibrated\_v3}, Chapter~\ref{ch:b9_training})} \\
 noise & each star's error curve $\times$ 0.15--1.2 (log-uniform), each row's error scattered by 25\,\%; jitter
@@ -178,7 +178,7 @@ rows & $\Delta t$ from the star's first epoch as 64 Fourier pairs ($1/4000$--16\
   $\mathrm{asinh}(y/0.01)$, standardized $\log_{10}\sigma$, the field of view, $\sin\psi$, $\cos\psi$; no band flags \\
 star token & $\log n$ only (no $G$, colour, $L$, $T_{\rm eff}$ or sky position); for the conditioned network also the
   population's centre and widths (widths 0.02--0.2\,dex in $x$, 0.01--0.1 in $\log\Delta\nu$ in training) \\
-periodogram & the 8 highest peaks, in the star token and straight to the head \\
+periodogram & the 8 highest peaks on 8192 points from $2.5\times10^{-4}$ to 2.4\,d$^{-1}$ (28\,\textmu Hz), in the star token and straight to the head \\
 \midrule
 \multicolumn{2}{@{}l}{\textbf{The architecture} (kept)} \\
 encoder & transformer, width 128, 4 blocks, 4 heads, MLP ratio 4; summary 128; at most 1024 rows \\
@@ -188,7 +188,8 @@ head & score head (Chapter~\ref{ch:b11_head}), width 512, 4 blocks; the straight
 schedule & $5\times10^5$ steps (more by resuming), batches of 256 stars, 4 noise levels a star; the ``focused'' noise
   draw, $\lambda\sim\mathcal N(1.5,3^2)$ on the range with a fifth uniform; learning rate $10^{-3}$ after a $10^4$-step
   warm-up, clipping at 1; power-EMA $\sigma_{\rm rel}=0.05$, post-hoc 0.05 and 0.10 \\
-held out & study 62's epoch library and lunes; the validation set drawn on \code{calibrated\_v3} \\
+held out & study 62's epoch library and lunes; the validation set drawn on \code{calibrated\_v3} and this prior \\
+loaders & 32 workers (33 CPUs, 64\,GB) beside the A100: the periodogram costs a worker $\sim$0.6\,ms a star \\
 \bottomrule
 \end{tabular}
 \end{table}

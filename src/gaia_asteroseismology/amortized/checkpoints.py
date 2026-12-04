@@ -91,7 +91,9 @@ def posterior_hyperparameters(model) -> dict:
     for name in ("population", "periodogram"):     # recorded only when on: older models resume as they were saved
         if not encoder.get(name):
             encoder.pop(name, None)
-    for name, default in (("context", "star"), ("band_flags", True)):     # T1.22's, likewise only when not the default
+    from .periodogram import PERIODOGRAM_N, PERIODOGRAM_RANGE
+    for name, default in (("context", "star"), ("band_flags", True), ("periodogram_max", PERIODOGRAM_RANGE[1]),
+                          ("periodogram_n", PERIODOGRAM_N)):     # T1.22's, likewise only when not the default
         if encoder.get(name) == default:
             encoder.pop(name, None)
     return {"model_architecture": "posterior_model", "encoder": encoder,

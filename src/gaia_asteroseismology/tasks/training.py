@@ -70,7 +70,7 @@ def epoch_library(ctx, n_positions: int = 0, seed: int = 0, guard: float = 0.0):
 @task("training-set")
 def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation", library_stage: str = "",
                  preset: str = "calibrated", one_mode: bool = False, lsp: bool = False, g_only: bool = False,
-                 domain: str = ""):
+                 domain: str = "", prior: str = ""):
     """Draw one shard of a stored set of one split: light curves and their parameters (module docstring)."""
     from ..amortized.stream import (
         CONTEXT,
@@ -83,7 +83,6 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
     )
     from ..observations.hdf5_files import read_lightcurves, write_clean
     from ..simulation.epoch_library import SPLITS, read_epoch_library
-    from ..simulation.template_prior import TemplatePrior
     from ..validation.self_challenge import draw_challenge, write_challenge_lightcurves
     if n_stars < 1:
         raise ValueError("training-set needs --n-stars ≥ 1")
@@ -92,7 +91,9 @@ def training_set(ctx, n_stars: int = 0, seed: int = 0, split: str = "validation"
     library = read_epoch_library(ctx.stage_dir(library_stage) / LIBRARY) if library_stage else None
     if one_mode and lsp:
         raise ValueError("--lsp draws the whole template with its LSP, not the one-mode slice")
-    prior = TemplatePrior(shape_range=(0.0, 0.0)) if one_mode else TemplatePrior(lsp=lsp)
+    from .posterior_training import template_prior
+    prior_name = prior
+    prior = template_prior(not one_mode, lsp, prior_name)       # ``prior``: a ``stars.seismic_prior`` version (T1.22)
     from ..amortized.stream import G_ONLY
     config = challenge_config(n_stars, library=library, split=split, prior=prior, preset=preset,
                               overrides=G_ONLY if g_only else None)

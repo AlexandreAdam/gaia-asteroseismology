@@ -67,22 +67,22 @@ def nufft_type1(theta, c, n_modes: int) -> np.ndarray:
     return np.fft.fft(grid)[np.mod(k, m)] / m * np.sqrt(np.pi / tau) * np.exp(k ** 2 * tau)
 
 
-def power(dt, values, mask) -> np.ndarray:
-    """One star's power on the grid (module docstring), float32 (``PERIODOGRAM_N``,); zeros under three G rows."""
+def power(dt, values, mask, f_max: float = PERIODOGRAM_RANGE[1], n_grid: int = PERIODOGRAM_N) -> np.ndarray:
+    """One star's power on the grid to ``f_max`` (module docstring), float32 (``n_grid``,); zeros under three G rows."""
     use = np.asarray(mask, bool) & (np.asarray(values)[:, _BAND_G] > 0)
     if use.sum() < 3:
-        return np.zeros(PERIODOGRAM_N, np.float32)
+        return np.zeros(n_grid, np.float32)
     t = np.asarray(dt, np.float64)[use]
     w = 1.0 / np.maximum(np.asarray(values, np.float64)[use, _SIGMA], 1e-12) ** 2
     w = w / w.sum()
     y = np.asarray(values, np.float64)[use, _Y]
     yc = y - np.sum(w * y)
-    f0, f1 = PERIODOGRAM_RANGE
-    theta = 2 * np.pi * (f1 - f0) / (PERIODOGRAM_N - 1) * t
+    f0, f1 = PERIODOGRAM_RANGE[0], f_max
+    theta = 2 * np.pi * (f1 - f0) / (n_grid - 1) * t
     shift = np.exp(2j * np.pi * f0 * t)
-    s1 = nufft_type1(theta, w * shift, PERIODOGRAM_N)
-    sy = nufft_type1(theta, w * yc * shift, PERIODOGRAM_N)
-    s2 = nufft_type1(2 * theta, w * shift ** 2, PERIODOGRAM_N)
+    s1 = nufft_type1(theta, w * shift, n_grid)
+    sy = nufft_type1(theta, w * yc * shift, n_grid)
+    s2 = nufft_type1(2 * theta, w * shift ** 2, n_grid)
     C, S, YC, YS = s1.real, s1.imag, sy.real, sy.imag
     CC = 0.5 * (1 + s2.real) - C ** 2
     SS = 0.5 * (1 - s2.real) - S ** 2
@@ -92,10 +92,10 @@ def power(dt, values, mask) -> np.ndarray:
     return np.clip(p, 0.0, 1.0).astype(np.float32)
 
 
-def peaks(dt, values, mask, k: int) -> np.ndarray:
-    """One star's k highest peaks as 3k features (module docstring), float32."""
-    f = np.linspace(*PERIODOGRAM_RANGE, PERIODOGRAM_N)
-    p = power(dt, values, mask).astype(np.float64)
+def peaks(dt, values, mask, k: int, f_max: float = PERIODOGRAM_RANGE[1], n_grid: int = PERIODOGRAM_N) -> np.ndarray:
+    """One star's k highest peaks as 3k features (module docstring), float32, on the grid to ``f_max``."""
+    f = np.linspace(PERIODOGRAM_RANGE[0], f_max, n_grid)
+    p = power(dt, values, mask, f_max, n_grid).astype(np.float64)
     left = np.concatenate([[-1.0], p[:-1]])
     right = np.concatenate([p[1:], [-1.0]])
     score = np.where((p > left) & (p >= right) & (p > 0), p, -1.0)
@@ -111,6 +111,7 @@ def peaks(dt, values, mask, k: int) -> np.ndarray:
     return np.stack([logf, pw, odds], axis=1).reshape(-1).astype(np.float32)
 
 
-def batch_peaks(batch: dict, k: int) -> np.ndarray:
+def batch_peaks(batch: dict, k: int, f_max: float = PERIODOGRAM_RANGE[1], n_grid: int = PERIODOGRAM_N) -> np.ndarray:
     """Every star's peaks for a ``stream.pack`` batch, (B, 3k) float32: what the loader packs as ``batch["peaks"]``."""
-    return np.stack([peaks(t, v, m, k) for t, v, m in zip(batch["dt"], batch["values"], batch["mask"], strict=True)])
+    return np.stack([peaks(t, v, m, k, f_max, n_grid)
+                     for t, v, m in zip(batch["dt"], batch["values"], batch["mask"], strict=True)])

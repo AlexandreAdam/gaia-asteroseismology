@@ -37,6 +37,15 @@ weights (stored: the LSP science reads them by reweighting from p to a populatio
 and the effective sample size. The mode: the best prior point, then a quadratic fitted to a 3³ stencil around it,
 shrunk twice.
 
+**The edge tied to ν_c** (``LSPPrior.cycles`` = K > 0; ``stars.seismic_prior``'s ``t1-dr4``). The LSP's shortest
+period then follows the cell's ν_c, log₁₀ ν_L ≤ t(x), and its prior p(z | x) is uniform over the allowed part,
+normalized at each x. The points are drawn over the whole box, with weights w_j^box under the box's uniform prior, so the
+factor at any cell's x is the same points reweighted:
+
+    K(x) = (V_box / V(x)) · mean_j(w_j^box · 1[log₁₀ ν_L,j ≤ t(x)]) / L(ĉ, φ̄)      (``LSPMarginal.log_k_at``),
+
+and the grid adds log K(x) cell by cell instead of one log K a star.
+
 **Separability**, checked per star (``separability``, ``separability_error``): the same points at a few other cells; the
 largest change of log K over the cells within ``keep`` nats of the peak says whether the approximation holds where the
 likelihood has its weight (else the star falls back to the LSP refitted cell by cell).
@@ -65,23 +74,54 @@ import numpy as np
 
 @dataclass(frozen=True)
 class LSPPrior:
-    """Uniform in log₁₀ of each parameter over these ranges (T1.13's interim prior, until DR3's long-period variables
-    inform it)."""
+    """Uniform in log₁₀ of each parameter over these ranges (T1.13's interim prior), from ``stars.seismic_prior``
+    (``from_seismic``; ``LSPPrior()`` is its ``t1-v1``). With ``cycles`` = K > 0 the period's edge follows the cell's
+    ν_c (module docstring, "The edge tied to ν_c"): the density then needs the cell's x."""
 
     sigma: tuple = (1e-4, 0.5)            # relative flux: far below the noise to several times the oscillation
     period: tuple = (300.0, 2000.0)       # d
     quality: tuple = (1.0, 30.0)
+    cycles: float = 0.0                   # P_L ≥ clip(K/ν_c, period_clip) (0: none)
+    period_clip: tuple = (300.0, 1000.0)
+
+    @classmethod
+    def from_seismic(cls, prior) -> LSPPrior:
+        """The stage's LSP prior of a ``stars.seismic_prior.SeismicPrior`` version."""
+        return cls(tuple(prior.lsp_sigma_core), tuple(prior.lsp_period_core), tuple(prior.lsp_q_core),
+                   prior.lsp_cycles, tuple(prior.lsp_period_clip))
 
     def box(self) -> np.ndarray:
-        """Bounds of z, (3, 2)."""
+        """Bounds of z, (3, 2): the support at every x together."""
         return np.array([np.log10(self.sigma), np.log10([1 / self.period[1], 1 / self.period[0]]),
                          np.log10(self.quality)])
 
-    def log_density(self, z) -> np.ndarray:
+    def top(self, x) -> np.ndarray:
+        """t(x): the largest log₁₀ ν_L allowed at x = log₁₀ ν_c."""
+        from ..stars.seismic_prior import lsp_log_frequency_top
+        return lsp_log_frequency_top(x, self.cycles, self.period_clip, self.period)
+
+    def log_volume_ratio(self, x) -> np.ndarray:
+        """log (V_box / V(x)): the box's log₁₀ ν_L width over the allowed one at x (0 without an edge)."""
+        b = self.box()
+        return np.log(b[1, 1] - b[1, 0]) - np.log(self.top(x) - b[1, 0])
+
+    def log_density(self, z, x=None) -> np.ndarray:
+        """log p(z | x) per unit volume in z: uniform over the box, or with an edge over the part allowed at ``x``
+        (a scalar, or one per point), normalized there."""
         b = self.box()
         z = np.atleast_2d(z)
         inside = np.all((z >= b[:, 0]) & (z <= b[:, 1]), axis=1)
-        return np.where(inside, -np.sum(np.log(b[:, 1] - b[:, 0])), -np.inf)
+        flat = -np.sum(np.log(b[:, 1] - b[:, 0]))
+        if not self.cycles:
+            return np.where(inside, flat, -np.inf)
+        if x is None:
+            raise ValueError("this LSP prior's edge follows ν_c: give the cell's x")
+        x = np.broadcast_to(np.asarray(x, float), (len(z),))
+        return np.where(inside & (z[:, 1] <= self.top(x)), flat + self.log_volume_ratio(x), -np.inf)
+
+    def in_box(self, z) -> np.ndarray:
+        b = self.box()
+        return np.all((np.atleast_2d(z) >= b[:, 0]) & (np.atleast_2d(z) <= b[:, 1]), axis=1)
 
 
 def phi_of(z) -> np.ndarray:
@@ -100,10 +140,27 @@ class LSPMarginal:
     ess: float
     mode: np.ndarray
     cell: tuple
+    log_w_box: np.ndarray | None = None    # each point's weight under the box's uniform prior (an edge's reweighting)
+    prior: LSPPrior | None = None
 
     @property
     def log_k(self) -> float:
         return float(self.log_z_ref - self.log_like_bar)
+
+    def log_k_at(self, x) -> np.ndarray:
+        """log K at each x (module docstring, "The edge tied to ν_c"): the same points, those allowed at x, the prior
+        normalized there; log K itself everywhere without an edge."""
+        x = np.atleast_1d(np.asarray(x, float))
+        if self.prior is None or not self.prior.cycles:
+            return np.full(x.shape, self.log_k)
+        out = np.empty(x.shape)
+        nu, n = self.z[:, 1], len(self.log_w_box)
+        ux, inv = np.unique(x, return_inverse=True)
+        for i, xi in enumerate(ux):
+            allowed = nu <= self.prior.top(xi)
+            lw = np.logaddexp.reduce(self.log_w_box[allowed]) if allowed.any() else -np.inf
+            out[inv == i] = lw - np.log(n) + float(self.prior.log_volume_ratio(xi)) - self.log_like_bar
+        return out
 
 
 def _sobol(n: int, d: int, seed: int) -> np.ndarray:
@@ -141,7 +198,7 @@ def _inside(evaluator, cell: tuple, z, prior: LSPPrior) -> np.ndarray:
     rehearsal's stars, where the likelihood is NaN)."""
     z = np.atleast_2d(z)
     ll = np.full(len(z), -np.inf)
-    inside = np.isfinite(prior.log_density(z))
+    inside = prior.in_box(z)
     if inside.any():
         ll[inside] = evaluator.at_lsp(cell[0], cell[1], phi_of(z[inside]))
     return ll
@@ -149,9 +206,11 @@ def _inside(evaluator, cell: tuple, z, prior: LSPPrior) -> np.ndarray:
 
 def marginal(evaluator, cell: tuple, prior: LSPPrior = LSPPrior(), n_prior: int = 128, n_mode: int = 128,
              kappa: float = 1.5, seed: int = 13) -> LSPMarginal:
-    """The LSP integral at ``cell`` = (x, u) with an LSP-enabled ``evaluator`` (``CellEvaluator(lsp_model=True)``)."""
+    """The LSP integral at ``cell`` = (x, u) with an LSP-enabled ``evaluator`` (``CellEvaluator(lsp_model=True)``). The
+    points cover the prior's whole box, so that with an edge tied to ν_c ``log_k_at`` gives the factor at any x."""
     box = prior.box()
     width = box[:, 1] - box[:, 0]
+    box_prior = LSPPrior(prior.sigma, prior.period, prior.quality)       # uniform over the box: the points' measure
 
     def f(z):
         return _inside(evaluator, cell, z, prior)
@@ -175,13 +234,16 @@ def marginal(evaluator, cell: tuple, prior: LSPPrior = LSPPrior(), n_prior: int 
         diff = z - z0
         log_gauss = (-0.5 * np.einsum("ij,ij->i", diff @ np.linalg.inv(cov), diff)
                      - 0.5 * np.log(np.linalg.det(2 * np.pi * cov)))
-        log_p = prior.log_density(z)
+        log_p = box_prior.log_density(z)
         log_q = np.logaddexp(np.log(alpha) + log_p, np.log(1 - alpha) + log_gauss)
     else:
         z, ll = z_prior, ll_prior
-        log_p = prior.log_density(z)
+        log_p = box_prior.log_density(z)
         log_q = log_p
-    log_w = np.where(np.isfinite(log_p), log_p + ll - log_q, -np.inf)
+    log_w_box = np.where(np.isfinite(log_p), log_p + ll - log_q, -np.inf)
+    log_w = log_w_box                                                 # the reference cell's prior: the box, or …
+    if prior.cycles:                                                  # … the part allowed at its x, normalized there
+        log_w = np.where(z[:, 1] <= prior.top(cell[0]), log_w_box + float(prior.log_volume_ratio(cell[0])), -np.inf)
     log_z_ref = float(np.logaddexp.reduce(log_w) - np.log(len(log_w)))
     norm_w = log_w - np.logaddexp.reduce(log_w)
     w = np.exp(norm_w)
@@ -189,7 +251,7 @@ def marginal(evaluator, cell: tuple, prior: LSPPrior = LSPPrior(), n_prior: int 
     ess = float(1.0 / np.sum(w**2))
     phi_bar = phi_of(z_bar)[0]
     log_like_bar = float(f(z_bar[None, :])[0])
-    return LSPMarginal(log_z_ref, log_like_bar, phi_bar, z, norm_w, ess, z0, tuple(cell))
+    return LSPMarginal(log_z_ref, log_like_bar, phi_bar, z, norm_w, ess, z0, tuple(cell), log_w_box, prior)
 
 
 def separability(evaluator, m: LSPMarginal, cells, prior: LSPPrior = LSPPrior()) -> tuple[np.ndarray, np.ndarray]:
@@ -219,5 +281,5 @@ def population_factor(m: LSPMarginal, log_p_pop, prior: LSPPrior = LSPPrior()) -
     """log (K_pop / K): the star's LSP factor under a population density ``log_p_pop`` (a callable of z, (N, 3), giving
     log p_pop per unit volume in z) relative to the interim prior's, from the stored points and weights (module
     docstring)."""
-    log_ratio = np.asarray(log_p_pop(m.z), float) - prior.log_density(m.z)
+    log_ratio = np.asarray(log_p_pop(m.z), float) - prior.log_density(m.z, m.cell[0])
     return float(np.logaddexp.reduce(m.log_weights + log_ratio))

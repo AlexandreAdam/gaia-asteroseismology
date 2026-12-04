@@ -315,8 +315,10 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                chunk: int = 16384, allow_neutral_instrument: bool = False, n_q: int = 9, n_s: int = 7,
                splits: int = 0, head: str = "", thermometer: str = "", batch: int = 64, head_draws: int = 512,
                head_steps: int = 32, is_draws: int = 4096, k_hat_max: float = K_HAT_MAX, seed: int = 0,
-               fallback_from: str = "", blend_prior: str = "fixed", population: str = ""):
-    """The stage of the module docstring for this index's slice of stars."""
+               fallback_from: str = "", blend_prior: str = "fixed", population: str = "", prior: str = "t1-v1"):
+    """The stage of the module docstring for this index's slice of stars. ``prior``: the interim prior's version
+    (``stars.seismic_prior``: its x, u and Q supports and its LSP prior, the edge tied to ν_c included), which a
+    network's NPE-IS must share with its training (``train-posterior --prior``)."""
     from ..observations.hdf5_files import read_lightcurves
     from ..star_inference import star_stage as ss
     from ..star_inference.evidence_pipeline import star_data
@@ -381,12 +383,15 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
     attrs = {"method": method, "lsp": not no_lsp, "lightcurves": str(lightcurves), "instrument": str(instrument),
              "first_star": stars.start, "lightcurve_file": path.name, "fallback_from": str(fallback_from),
              "blend_prior": blend_prior}
-    priors = GridPriors(n_q=n_q, n_s=n_s)
+    from ..star_inference.lsp_marginal import LSPPrior
+    from ..stars.seismic_prior import seismic_prior
+    sp = seismic_prior(prior)
+    attrs["prior"] = sp.name
+    priors = GridPriors(n_q=n_q, n_s=n_s, q_range=tuple(sp.q_core))
     if npe:
         import jax
 
         from ..amortized import importance_terms as it
-        from ..star_inference.lsp_marginal import LSPPrior
         model = load_head(_path(ctx, head))
         if conditioned(model) and not population:
             raise ValueError(f"{head} is population-conditioned: give --population (``population-centres``' file)")
@@ -395,7 +400,8 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
         pops, clipped = read_population(_path(ctx, population)) if population else (None, {})
         if population:
             print(f"population: {len(pops)} stars' centres from {population}; widths clipped {clipped}", flush=True)
-        box = it.Box.of(ss.X_RANGE, ss.U_RANGE, priors.q_range, LSPPrior().box())
+        lsp_prior = LSPPrior.from_seismic(sp)
+        box = it.Box.of(sp.stage_x, sp.stage_u, priors.q_range, lsp_prior.box(), lsp_edge=lsp_prior)
         attrs.update({"head": str(head), "thermometer": str(thermometer), "is_draws": is_draws,
                       "head_draws": head_draws, "head_steps": head_steps, "k_hat_max": k_hat_max, "seed": seed,
                       "box_lo": box.lo, "box_hi": box.hi, "population": str(population)})
@@ -428,7 +434,7 @@ def star_stage(ctx, lightcurves: str = "", instrument: str = "", method: str = "
                 results = [ss.analyse(star, sid, method=method, priors=priors, lsp=not no_lsp, lsp_points=lsp_points,
                                       lsp_bands=lsp_bands, lsp_merge=lsp_merge, max_cells=max_cells,
                                       max_seconds=60 * max_minutes if max_minutes > 0 else None, chunk=chunk,
-                                      log=lambda m: print(m, flush=True))]
+                                      log=lambda m: print(m, flush=True), prior=sp)]
             except Exception as error:                 # noqa: BLE001  (one star's failure must not stop the shard)
                 print(f"star {sid}: failed, {error!r:.200}", flush=True)
                 results = [_failed(sid, inst)]

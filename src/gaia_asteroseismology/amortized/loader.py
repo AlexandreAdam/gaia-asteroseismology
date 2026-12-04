@@ -55,10 +55,11 @@ def _draw_pool(library, seed, worker, k, batch_size, pool_batches, ladder, prior
         from .domain import select
         stars = select(stars, domain)
     batches = [pack(g, ladder) for g in buckets(stars, batch_size, rng)]
-    if periodogram:                          # the periodogram's peaks, here on the CPUs while the GPU trains
+    k_peaks, *grid = periodogram if isinstance(periodogram, tuple) else (periodogram,)
+    if k_peaks:                              # the periodogram's peaks, here on the CPUs while the GPU trains
         from .periodogram import batch_peaks
         for b in batches:
-            b["peaks"] = batch_peaks(b, periodogram)
+            b["peaks"] = batch_peaks(b, k_peaks, *grid)
     return batches
 
 
@@ -84,13 +85,15 @@ class TrainingLoader:
 
     def __init__(self, library_path, *, seed: int, batch_size: int = 64, n_workers: int = 4, prefetch: int = 16,
                  pool_batches: int = 8, ladder=PAD_LADDER, prior=None, preset: str = "calibrated", domain=None,
-                 overrides: dict | None = None, periodogram: int = 0):
+                 overrides: dict | None = None, periodogram: int = 0, periodogram_grid: tuple = ()):
         self.library_path = str(library_path) if library_path else ""
         self.seed, self.batch_size, self.n_workers = seed, batch_size, n_workers
         self.prefetch, self.pool_batches, self.ladder = prefetch, pool_batches, ladder
         self.prior, self.preset, self.domain = prior, preset, domain
         self.overrides = overrides          # the simulator's settings changed (e.g. ``G_ONLY``: the G band alone)
         self.periodogram = periodogram      # k > 0: each batch carries its stars' k periodogram peaks (``peaks``)
+        self.periodogram_grid = tuple(periodogram_grid)   # (f_max, n): the grid, as the encoder's; () the default
+        self._peaks = (periodogram, *self.periodogram_grid) if self.periodogram_grid else periodogram
         self._procs, self._queue, self._stop = [], None, None
 
     def __enter__(self):
@@ -100,7 +103,7 @@ class TrainingLoader:
             self._procs = [ctx.Process(target=_worker, daemon=True,
                                        args=(self.library_path, self.seed, w, self.batch_size, self.pool_batches,
                                              self.ladder, self.prior, self.preset, self.domain, self._queue,
-                                             self._stop, self.overrides, self.periodogram))
+                                             self._stop, self.overrides, self._peaks))
                            for w in range(self.n_workers)]
             for p in self._procs:
                 p.start()
@@ -130,7 +133,7 @@ class TrainingLoader:
         k = 0
         while True:
             yield from _draw_pool(library, self.seed, 0, k, self.batch_size, self.pool_batches, self.ladder,
-                                  self.prior, self.preset, self.domain, self.overrides, self.periodogram)
+                                  self.prior, self.preset, self.domain, self.overrides, self._peaks)
             k += 1
 
 

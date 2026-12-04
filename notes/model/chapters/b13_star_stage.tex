@@ -34,6 +34,11 @@ one per raw batch: with $S$ tasks per file, task $i$ takes split $i \bmod S$ of 
 Each star's row carries its status: \code{ok}; \code{time} (the grid's time budget ran out);
 \code{short}; \code{failed}; \code{flagged} (NPE-IS's weights not trusted).
 
+\paragraph{The interim prior} is a version of T1's prior (\code{star-stage -{}-prior}, \code{t1-v1} by default; the
+DR4 networks' \code{t1-dr4}), read from \code{stars.\allowbreak{}seismic\_prior} like the networks' training prior
+(Chapter~\ref{ch:b9_training}, Sec.~\ref{sec:b9_versions}): the grid's $(x,u)$ ranges, its $Q$ nodes, the LSP's box
+and, in \code{t1-dr4}, the LSP's edge tied to $\nu_c$. An NPE-IS run uses the version its network was trained under.
+
 \section{NPE-IS, the production route}\label{sec:b13_npe}
 \code{star-stage -{}-method npe-is -{}-head H}. The head is the one model's $G$-band network (template plus LSP,
 Chapter~\ref{ch:b8_amortized}), loaded once a task.

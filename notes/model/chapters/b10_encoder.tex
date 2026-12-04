@@ -62,7 +62,9 @@ token's final state is the summary $z$ that the score head conditions on.}
   $\log T_{\rm eff}$ (zero with a flag when missing) and the sky position's unit vector. Time is read only from the rows'
   intervals: there is no start time, the signal being stationary and the instrument's time-dependent effects (the
   drift, the bad epochs) corrected at the input (lab notebook, Chapter~\ref{A-ch:a27_instrument}).
-\item \textbf{The periodogram's peaks} (\code{periodogram}~$=k$; $k=8$ in T1's networks). The alias comb that the
+\item \textbf{The periodogram's peaks} (\code{periodogram}~$=k$; $k=8$ in T1's networks, on a grid of 8192 points to
+  2.4\,d$^{-1}$, 28\,\textmu Hz, beyond the highest $\nu_{\max}$ of T1's domain; earlier networks 2048 points to
+  0.6\,d$^{-1}$, the same step). The alias comb that the
   likelihood resolves, and the network would otherwise have to infer from $\sim$100 noisy rows, is handed to it: the $k$
   highest local maxima of the star's generalized Lomb--Scargle periodogram on the $G$ rows (weights $1/\sigma_k^2$, a
   floating mean), each as $(\log_{10}f$ standardized, $p$, $\log(p/(1-p))/4)$, enter the star token's context, and go
