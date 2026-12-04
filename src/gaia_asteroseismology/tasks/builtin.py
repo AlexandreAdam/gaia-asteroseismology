@@ -38,6 +38,8 @@
 * ``instrument-fit`` (``instrument``): the jitter j(Ω, G, colour) and outlier rate fitted on the quiet stars (T1.16);
   ``quiet-epochs``, the quiet stars' clean files into its input.
 * ``thermometer``, ``thermometer-summary`` (``thermometer``): each star's (ℓ, τ, [Fe/H]) and covariance (T1.14c).
+* ``short-lag``, ``short-lag-summary`` (``short_lag``): T1's giants' own white noise from their short-lag pairs, by G
+  and colour (study 124).
 * ``rehearsal-survey``, ``population-fit`` (``rehearsal``): the full rehearsal's survey and population fit (study 66).
 * ``star-stage``, ``star-merge`` (``star_stage``): T1's per-star stage, a shard of stars to their stored likelihoods
   (T1.14b).
@@ -131,6 +133,7 @@ from . import (  # noqa: E402,F401  (registers their tasks)
     profiling,
     rehearsal,
     scaling,
+    short_lag,
     star_checks,
     star_list,
     star_stage,

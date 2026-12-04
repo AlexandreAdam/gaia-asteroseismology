@@ -28,6 +28,13 @@ figures; its numbers then describe that simulation, not Gaia.}}
 \toprule
 the list & \drbListCandidates{} candidates in T1's G range; median \drbObsMedian{} G transits (5--95\,\%: \drbObsFive--\drbObsNinetyFive), \drbSparsePercent\,\% sparse, \drbRichPercent\,\% rich \\
 the thermometer & \drbThermoFitted{} of \drbThermoStars{} fitted, \drbThermoInside{} inside T1's band \\
+thermometer v5 & \rxaFiveFitted{} fitted, \rxaFiveBand{} in T1's band; no fit: $T_{\rm eff}$, $\log g$, [M/H] and
+$A_0$ from the RVS/XP spectra, $L$ from $K_s$ and the parallax; the spectra's $A_0$ good to \rxaBinOneLabels\,mag, the red clump's width flat in $A_0$
+(Sec.~\ref{sec:drb_v5}) \\
+the giants' white noise & \gwnStars{} pilot giants: at zero lag \gwnFourZeroLin--\gwnOneZeroQuad\,ppt beyond Gaia's
+errors, as much as the jitter applied or more (Sec.~\ref{sec:drb_white_noise}) \\
+the grid pilot & \gpfStars{} of 300 stars back, \gpfTime{} at their budget; S/N $\ge10$: $\nu_{\max}$
+\gpfBrightOffset\,dex from the scaling relation with v5 (Sec.~\ref{sec:drb_grid_pilot}) \\
 the pilot & \drbPilotStars{} stars (median S/N \drbSnrMedian, \drbEpochsMedian{} G epochs) \\
 the instrument & jitter \drbJitterMedian{} ($10^{-3}$; \drbJitterLow--\drbJitterHigh{} over G and colour), drift
 \drbDriftRms{} ($10^{-3}$ rms), from \drbQuietStars{} quiet stars \\
@@ -151,6 +158,32 @@ final & held out: the lune, \drbHeldLon$^\circ$ (\drbLuneStars), and the bulge w
 The jitter (an excess white noise by G and colour), the outliers and the drift, fitted on the quiet stars' epochs and
 folded into every giant's errors (A46). The simulator's range is $10^{-4}$--$3\times10^{-3}$ (study 63); a jitter far
 above it is the runbook's case I2.
+
+\paragraph{Which stars are quiet.} Dwarfs and subgiants, whose own variability (granulation and oscillations of tens of
+ppm) is far below Gaia's noise, chosen from the catalogue alone, never from their light curves, so that the choice
+cannot favour stars whose noise happens to look low (\code{instrument\_fit.\allowbreak{}quiet\_query\_mask},
+\code{quiet\_sample}). Every cut applies:
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+cut & value & why \\
+\midrule
+$G$ & 7.5--13.5 & spans T1's $G$ range (8--13) \\
+absolute magnitude & $M_G=G+5\log_{10}\varpi-10>2$ ($\varpi$ in mas) & no giants down to below the red clump \\
+parallax & $\varpi/\sigma_\varpi>10$ & a reliable $M_G$ \\
+RUWE & $<1.4$ & single, well-behaved sources \\
+variability & \code{phot\_variable\_flag} not VARIABLE & none Gaia calls variable \\
+colour & $BP-RP$ measured & the jitter is fitted by colour \\
+epochs & at least 30 in $G$ & a scatter to measure \\
+\bottomrule
+\end{tabular}
+\end{center}
+A random 6\,\% of those that pass are kept (by \code{random\_index}): \drbInsStars{} on DR4. Their bad epochs are dropped
+before the fit, and in the fit each star may carry a white excess of its own (the star-excess model), so that a star
+that slipped through with variability of its own (an active dwarf, a low-amplitude pulsator, an unresolved binary) is
+weighted down rather than raising its bin's jitter. $M_G>2$ keeps the faint base of the giant branch ($\log L\approx
+0.5$--1), whose granulation and oscillations, $\sim$0.05--0.1\,ppt, are ten times below the jitter.
+
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{dr02_instrument}
@@ -372,6 +405,72 @@ can now take a blended star's extra scatter as that star's own white excess, rat
 \drbInsVariableLow--\drbInsVariableHigh\,\% of the quiet stars, by bin, as carrying some excess. Whether those are the
 stars that prefer the scan-angle columns needs each star's excess probability, which the refit's output does not keep
 (a small change to the instrument task), or study 109 run again against the refit. Neither holds the bright pilot.
+
+\section{The giants' own white noise (study 124, 2026-12-04)}\label{sec:drb_white_noise}
+\paragraph{The question.} The stage adds to every epoch's reported error a jitter $j$ learned from quiet dwarfs and
+subgiants (above). If $j$ were the stars' own variability read as instrument noise, it would wash out signal that the
+template's Harvey part should take, and Gaia's reported errors should stand alone.
+
+\paragraph{The test.} Gaia sees each star in its two fields of view 106.5 minutes apart, and again 253.5 minutes later.
+A T1 giant's signal changes over days, so the difference between two such epochs is mostly white noise: the reported
+errors and whatever the instrument adds. The extra white noise $j(\lambda)$ measured at each lag $\lambda$
+(the fields' offset and the outlier mixture fitted with it) grows with the lag as the giant's own signal starts to
+change; its value extrapolated to zero lag is what the instrument adds, free of signal.
+
+\paragraph{The formula.} For each giant, a pair of epochs a lag $\lambda$ apart, one in each field of view, differs by
+\begin{equation}
+d=y_{\rm FoV\,1}-y_{\rm FoV\,2}\sim N\!\left(o_k,\;\sigma_1^2+\sigma_2^2+2\,j(\lambda)^2\right),
+\end{equation}
+$\sigma_{1,2}$ the two epochs' reported errors, $o_k$ the star's offset between the fields, and $j(\lambda)$ the extra
+noise per epoch, fitted by maximum likelihood over all the stars of a bin with the likelihood's outlier mixture.
+$j(\lambda)^2=j(0)^2+S(\lambda)/2$, where $S(\lambda)$ is the variance the star's own signal adds between two epochs
+$\lambda$ apart, $S(0)=0$. With $j_1=j(\lambda_1)$ at $\lambda_1=106.5$\,min and $j_2=j(\lambda_2)$ at
+$\lambda_2=253.5$\,min, two shapes of $S$ bracket $j(0)$:
+\begin{align}
+S\propto\lambda\ \text{(a random walk)}:&\qquad j(0)^2=j_1^2-\left(j_2^2-j_1^2\right)\frac{\lambda_1}{\lambda_2-\lambda_1},
+  \label{eq:drb_zero_linear}\\
+S\propto\lambda^2\ \text{(a signal smooth over hours)}:&\qquad j(0)^2=j_1^2-\left(j_2^2-j_1^2\right)
+  \frac{\lambda_1^2}{\lambda_2^2-\lambda_1^2}.\label{eq:drb_zero_quadratic}
+\end{align}
+The first is exact for a random walk; a signal smooth over hours (the oscillations: $S\propto\lambda^2$ for $\lambda$
+well below their period, 14--280\,h for $\nu_{\max}$ 1--20\,$\mu$Hz) makes it remove too much, and the second is exact.
+Granulation, whose covariance falls as $e^{-\lambda/\tau}$, gives $S=2a^2(1-e^{-\lambda/\tau})$: linear while
+$\tau\gg\lambda_2$, which holds for most T1 giants ($\tau$ of tens of hours at $\nu_{\max}\lesssim5\,\mu$Hz), but bending
+over when $\tau$ is a few hours (the least luminous, $\nu_{\max}\approx20\,\mu$Hz, $\tau\approx7$\,h), where both
+extrapolations remove too little and read $j(0)$ high. So the two bracket $j(0)$ where the signal's timescale is long
+against the lags, and lean high where it is not. On the \gwnStars{} DR4 giants of the two pilots, all values per epoch in ppt:
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$G$ & stars & reported $\sigma$ & $j$, 1.8\,h & $j$, 4.2\,h & $j(0)$, Eqs.~\ref{eq:drb_zero_linear}--\ref{eq:drb_zero_quadratic} & jitter applied \\
+\midrule
+8--9.5 & \gwnOneStars & \gwnOneSigma & \gwnOneShort & \gwnOneNext & \gwnOneZeroLin--\gwnOneZeroQuad & \gwnOneApplied \\
+9.5--10.8 & \gwnTwoStars & \gwnTwoSigma & \gwnTwoShort & \gwnTwoNext & \gwnTwoZeroLin--\gwnTwoZeroQuad & \gwnTwoApplied \\
+10.8--11.6 & \gwnThreeStars & \gwnThreeSigma & \gwnThreeShort & \gwnThreeNext & \gwnThreeZeroLin--\gwnThreeZeroQuad & \gwnThreeApplied \\
+11.6--12.5 & \gwnFourStars & \gwnFourSigma & \gwnFourShort & \gwnFourNext & \gwnFourZeroLin--\gwnFourZeroQuad & \gwnFourApplied \\
+12.5--13 & \gwnFiveStars & \gwnFiveSigma & \gwnFiveShort & \gwnFiveNext & \gwnFiveZeroLin--\gwnFiveZeroQuad & \gwnFiveApplied \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pairs' outlier share is \gwnThreeEps--\gwnOneEps\,\%: they behave as white noise.
+
+\paragraph{What it says.} The rise from 1.8 to 4.2\,h is the giants' own signal, changing over hours: there is physical
+variability at short timescales, and the Harvey part is where it belongs. But at zero lag, where no signal can change,
+an excess of 0.6--1.3\,ppt remains (the linear extrapolation's lowest at 0.6), as large as the jitter applied or
+larger (by 40--80\,\% below $G=11$, where the
+quiet stars are few and the jitter extrapolated). So the jitter is the instrument's, not the stars'; Gaia's reported
+errors alone would be about half the white noise, and the posteriors overconfident. A star's own light curve cannot
+separate white noise from its Harvey part well (it meets few short lags); pooled over many giants, these pairs do.
+\textbf{Next}: the same on every T1 candidate (\code{dr4-short-lag-v0}, by $G$ and colour), to calibrate the jitter on
+the giants themselves where the quiet stars are thin.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{gwn01_giants_white_noise}
+\caption{gwn01, the per-epoch noise of the pilots' giants against $G$: the extra white noise measured between epochs
+1.8\,h apart (orange) and 4.2\,h apart (red), extrapolated to zero lag (blue band), beside the jitter the stage applies
+(dashed) and Gaia's reported error (dotted).}
+\end{figure}
 
 \section{What DR4 itself says of the stars that are not quiet (study 111)}\label{sec:drb_dr4_flags}
 Study 108 found \drbCatStars{} of the quiet stars not quiet; study 111 looked each of them up in DR4's own tables on the
@@ -721,6 +820,68 @@ clean GSP-Spec (what the thermometer uses now: it measures no metallicity of its
 solutions (the combined fit's points lie under XP's).}
 \end{figure}
 
+\section{Thermometer v4, and v5: the luminosity from $K_s$ given the spectra (study 123, 2026-12-04)}\label{sec:drb_v5}
+\paragraph{v4.} Thermometer v4 took $T_{\rm eff}$ (and [M/H]) from the RVS/XP spectra and refit $A_0$ and $L$ from the six
+bands at that $T_{\rm eff}$. \rxaBandFour{} stars fall in T1's band, and the spectra's $T_{\rm eff}$ made the giant
+branch and the clump visibly tighter than v3's. But its own HR diagram (rxa03, left) has vertical stripes, a wall at
+3\,300\,K and a hot edge: \rxaMoved{} stars (\rxaMovedBand{} in the band) whose written $T_{\rm eff}$ is not the
+spectra's. Some have no usable labels and kept the colours' $T_{\rm eff}$; the rest fell where MARCS, the model
+atmospheres behind the bolometric corrections, has no model at their gravity, and the fit moved them to the nearest
+temperature that has one. The spectra's own $T_{\rm eff}$ on the same $L$ (rxa03, right) shows none of it: $L$ was fine.
+
+\paragraph{The extinction from the spectra.} The labels also give $E(B-V)$, from the whole XP spectrum. Three
+independent extinctions exist for \rxaN\ of these stars: the spectra's, APOGEE's infrared ($H-[4.5]$, no Gaia), and our
+3D dust map. Their three pairwise scatters give each one's own error (rxa01): the spectra's \rxaBinOneLabels\,mag below
+$A_0=0.3$ and \rxaBinFourLabels\ above 2 (they report \rxaBinOneReported), the infrared's
+\rxaBinOneInfrared--\rxaBinFourInfrared, the dust map's \rxaBinOneMap--\rxaBinFourMap, three times what it states and
+off in scale by a factor \rxaMapScale. Our extinction prior until now was the worst of the three.
+
+\paragraph{v5.} With $T_{\rm eff}$, $\log g$, [M/H] and $A_0$ all measured by the spectra, nothing is left to fit:
+$L$ follows from $K_s$, the parallax, and MARCS's bolometric correction and $K_s$ extinction for the star's spectrum.
+$K_s$ hardly feels what the spectra measure least well ($\partial\log L/\partial A_0\approx0.05$\,dex per magnitude;
+30\,K in $T_{\rm eff}$ moves $\log L$ by 0.009\,dex); $G$, $BP$, $RP$ are left out, since the spectra's fit used them.
+Where MARCS has no model at a star's gravity, the nearest gravity's correction is taken with 0.03\,mag added; stars
+without usable labels leave T1. The 3$\times$3 covariance of $(\log L,\log T_{\rm eff},[{\rm M/H}])$ follows from the
+inputs' errors. The run (\code{dr4-thermometer-v5}, 2026-12-04, a minute of work) fitted \rxaFiveFitted{} stars,
+\rxaFiveBand{} of them in T1's band; \rxaFiveFilled{} needed another gravity's correction, \rxaFiveFilledBand{} in the
+band. Its HR diagram (rxa04) has none of v4's stripes or walls; in the band its $\log L$ is v4's within 0.01\,dex
+(median 0.001), as predicted from v4's to 0.0003\,dex.
+
+\paragraph{The red clump as the judge.} The clump is a standard candle. Chosen on the spectra alone ($T_{\rm eff}$
+4\,550--4\,950\,K, $\log g$ 2.2--2.8; \rxaClumpN\ stars), its faint-side half-width in $\log L$ is
+\rxaClumpVthreeWidthLow\ at $A_0<1$ and \rxaClumpVthreeWidthHigh\ above 2 with v3's colours, but
+\rxaClumpVfiveWidthLow\ and \rxaClumpVfiveWidthHigh\ with the spectra's extinction (rxa02): the spectra's $A_0$ is
+right where the colours fail. v5 and v4 agree within $\sim$0.01\,dex. \textbf{Open}: the clump's peak rises as the
+parallax falls, at $A_0<0.5$ from \rxaPlxOnePeak\ above 1\,mas to \rxaPlxFourPeak\ at 0.2--0.3\,mas, in every
+version: the parallax's zero point or the magnitude limit keeping the brighter clump stars at distance. It moves the
+distant stars' $L$: a systematic for the law.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rxa03_hr_v4}
+\caption{rxa03, thermometer v4's HR diagram on its own $T_{\rm eff}$ (left) and on the spectra's $T_{\rm eff}$ at the same
+luminosity (right). T1's band dashed.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rxa04_hr_v5}
+\caption{rxa04, the HR diagram of thermometer v4 (left) and v5 (right), each on its own $T_{\rm eff}$ and $L$. T1's band
+dashed.}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{0.85}{rxa01_extinction_errors}
+\caption{rxa01, each extinction estimate's own error by the spectra's $A_0$: the RVS/XP spectra (blue; dashed, as they
+report it), APOGEE's infrared (red), our 3D dust map (green).}
+\end{figure}
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{rxa02_clump_luminosity}
+\caption{rxa02, the red clump chosen on the spectra, against the spectra's $A_0$: its peak in $\log L$ (left) and its
+faint-side half-width (right), for v3 (the colours), v4 (the spectra's $T_{\rm eff}$) and v5 (the spectra's $T_{\rm eff}$
+and $A_0$, $L$ from $K_s$).}
+\end{figure}
+
 \section{Reading the figures}
 \paragraph{dr14, the thermometer's health.} Three panels. \emph{The statuses}: how many stars reached each status of
 the table above; a healthy run has nearly all fitted, few without $K_s$ or parallax, and almost none failed or off the
@@ -890,6 +1051,40 @@ Right: the effective draws a star keeps, of 4\,096.}
 \drbFigure{1}{dr37_npe_star_6}
 \caption{dr37.6, Gaia DR4 \npfBookF{}, flagged: left, its G light curve over the mission and over its densest 60 days, with the Gaussian process's mean and $\pm1\sigma$ at the heaviest draw (blue; dashed orange, the LSP's part; shaded, the common windows, dropped from the data); below, its periodogram with the model's. Right, the corner of $\log_{10}\nu_{\max}$, $\log_{10}\Delta\nu$, $\log_{10}Q$, $s$, the LSP's period and amplitude: blue, the posterior (each draw's dot sized by its weight); grey, the network's proposal, the same draws unweighted; red, $\nu_{\max}$ expected from the thermometer's $L$ and $T_{\rm eff}$.}
 \end{figure}
+
+\section{The grid pilot: a first look (2026-12-04)}\label{sec:drb_grid_pilot}
+The grid (the deterministic route, no network) on 300 stars at S/N 3--10 and $\ge10$, under the retrained networks'
+prior \code{t1-dr4}, with 30 minutes a star (\code{dr4-grid-pilot-v0}): the benchmark for the networks on the same stars.
+Read mid-run: \gpfStars{} stars back, of which \gpfTime{} stopped at their 30-minute budget, \gpfOk{} finished and
+\gpfFailed{} failed; \gpfSettled{} settled. A star stopped by its budget keeps its cells but stores no $\nu_{\max}$
+quantiles; below they come from its cells. Against the scaling relation, $\nu_{\max,\rm exp}=3090\,\mu{\rm Hz}\times
+M\,(T_{\rm eff}/5772\,{\rm K})^{3.5}/(L/L_\odot)$ with thermometer v5's $L$ and $T_{\rm eff}$ and $M=1.2$\,M$_\odot$, for the
+\gpfBand{} stars v5 puts in T1's band (gpf01):
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+S/N & stars & median offset [dex] & scatter [dex] & within 0.15\,dex & median half-width [dex] \\
+\midrule
+3--10 & \gpfFaintN & \gpfFaintOffset & \gpfFaintScatter & \gpfFaintWithin\,\% & \gpfFaintHalf \\
+$\ge10$ & \gpfBrightN & \gpfBrightOffset & \gpfBrightScatter & \gpfBrightWithin\,\% & \gpfBrightHalf \\
+\bottomrule
+\end{tabular}
+\end{center}
+The faint stars centre on the relation with wide posteriors; the bright ones are twice as sharp but sit a factor
+$\sim$1.9 high. The bright stars are the most luminous (expected $\nu_{\max}$ 0.3--1.4\,$\mu$Hz, 10th--90th percentile): a
+fifth of them lie within 0.15\,dex of the relation and half more than a factor 2 above it, up to 30\,$\mu$Hz, some with
+narrow posteriors; the mass alone (0.8 to
+2\,M$_\odot$ moves the expected value by a factor 2.5 at most) cannot place them there.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gpf01_numax_expected}
+\caption{gpf01, the grid pilot's stars in T1's band: each star's $\nu_{\max}$ (the median of its posterior, the bars its
+16th--84th percentiles, from the grid's cells) against the value expected from thermometer v5's $L$ and $T_{\rm eff}$
+at 1.2\,M$_\odot$; left S/N 3--10, right S/N $\ge10$. Solid, equality; dotted, a factor 2 either way.}
+\end{figure} The sheets (one a star, study 112 with \code{FIRST\_LOOK\_RUN}) are to say why: the template on a
+higher-frequency feature, the LSP taking the oscillations' power, or grids not yet settled. The law on this pilot
+(\code{dr4-law-v1}) waits on the answer; it is biased by the S/N selection in any case.
 
 \chapter{The stars}
 Each star's $\nu_{\max}$ (the median of its posterior) against its luminosity from the thermometer: the scaling relations

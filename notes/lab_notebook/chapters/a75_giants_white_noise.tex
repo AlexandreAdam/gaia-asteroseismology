@@ -1,0 +1,69 @@
+\chapter[The giants' own white noise]{The giants' own white noise (study 124, 2026-12-04)}\label{ch:a75_white_noise}
+
+\section{Purpose}\label{sec:a75_purpose}
+The stage adds to each epoch's reported error a white jitter $j=j_0(G,{\rm colour})\,e^{\eta_p}$ fitted on quiet dwarfs
+and subgiants (Chapter A46). On DR4 it is $\sim$1\,ppt, more than Gaia's reported errors (0.4--0.7\,ppt). \textbf{The
+question} (Alexandre): is it the stars' own variability, read as instrument noise? If so it washes out signal that the
+template's Harvey part should take, and Gaia's reported errors should stand alone, or the jitter be fitted with the
+Harvey part star by star. \textbf{What we believed}: the quiet stars' own variability (tens of ppm) is far below 1\,ppt,
+and the jitter follows instrumental patterns (the gate feature at $G\approx11$, crowding, the scan angle); but the
+jitter had never been measured at the giants themselves. \textbf{What waited on it}: the noise model of every star's
+likelihood, and so every posterior's width.
+
+\section{What we did}\label{sec:a75_did}
+Study 124 (\code{studies/\allowbreak{}124\_giants\_white\_noise.py}, task module \code{tasks/\allowbreak{}short\_lag}).
+Gaia sees a star in its two fields of view 106.5 minutes apart and again 253.5 minutes later. For each giant, the pairs
+at each lag $\lambda$ give $d=y({\rm FoV\,1})-y({\rm FoV\,2})\sim N(o_k,\sigma_1^2+\sigma_2^2+2j(\lambda)^2)$, with the
+fields' offset $o_k$ and the likelihood's outlier mixture (\code{instrument\_fit.\allowbreak{}short\_lag\_jitter}). What
+the giant's own signal adds grows with $\lambda$, so the white noise at zero lag is extrapolated from the two lags,
+\begin{gather}
+j(0)^2=j_1^2-(j_2^2-j_1^2)\,\frac{\lambda_1}{\lambda_2-\lambda_1}\quad\text{(the signal's variance}\propto\lambda\text{)},\nonumber\\
+j(0)^2=j_1^2-(j_2^2-j_1^2)\,\frac{\lambda_1^2}{\lambda_2^2-\lambda_1^2}\quad\text{(}\propto\lambda^2\text{)},
+\end{gather}
+exact for a random walk and for a signal smooth over hours (the oscillations) respectively; a signal decorrelating on
+a timescale $\tau$ comparable to the lags (granulation with $\tau$ of a few hours, the least luminous T1 giants) makes
+both remove too little and read $j(0)$ high, while for $\tau\gg\lambda_2$ (most T1 giants) they bracket it. A simulated test plants a white noise under a
+random walk and finds it within the two (\code{test\_short\_lag\_task}). Here: the \gwnStars{} DR4 giants of the two
+pilots' light-curve files, by $G$, beside the jitter the bright run's instrument fit applies and the median reported
+error. On rusty, the same for every T1 candidate by $G$ and colour (\code{dr4-short-lag-v0}).
+
+\section{Results}\label{sec:a75_results}
+Per epoch, in ppt:
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$G$ & stars & reported $\sigma$ & $j$, 1.8\,h & $j$, 4.2\,h & $j(0)$ & applied \\
+\midrule
+8--9.5 & \gwnOneStars & \gwnOneSigma & \gwnOneShort & \gwnOneNext & \gwnOneZeroLin--\gwnOneZeroQuad & \gwnOneApplied \\
+9.5--10.8 & \gwnTwoStars & \gwnTwoSigma & \gwnTwoShort & \gwnTwoNext & \gwnTwoZeroLin--\gwnTwoZeroQuad & \gwnTwoApplied \\
+10.8--11.6 & \gwnThreeStars & \gwnThreeSigma & \gwnThreeShort & \gwnThreeNext & \gwnThreeZeroLin--\gwnThreeZeroQuad & \gwnThreeApplied \\
+11.6--12.5 & \gwnFourStars & \gwnFourSigma & \gwnFourShort & \gwnFourNext & \gwnFourZeroLin--\gwnFourZeroQuad & \gwnFourApplied \\
+12.5--13 & \gwnFiveStars & \gwnFiveSigma & \gwnFiveShort & \gwnFiveNext & \gwnFiveZeroLin--\gwnFiveZeroQuad & \gwnFiveApplied \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pairs' outlier share is \gwnThreeEps--\gwnOneEps\,\%.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.8\textwidth]{gwn01_giants_white_noise}
+\caption{The pilots' giants' per-epoch noise against $G$: the extra white noise at 1.8\,h and 4.2\,h, extrapolated to
+zero lag (band), the jitter applied (dashed) and Gaia's reported error (dotted).}
+\label{fig:a75_white_noise}
+\end{figure}
+
+\section{Discussion}\label{sec:a75_discussion}
+The giants' own signal is there at hours: $j$ grows from 1.8 to 4.2\,h. But at zero lag, where no signal can change, an
+excess of 0.6--1.3\,ppt remains, at or above the applied jitter, by 40--80\,\% at $G<11$ where the quiet stars are few
+and the jitter is extrapolated in colour (study 63 warned of 8--30\,\%). The jitter is the instrument's. Gaia's reported
+errors alone would be about half the white noise, and every posterior too narrow. Fitting $j$ with the Harvey part star
+by star asks a light curve of 70--90 epochs to separate white from red noise with the few short lags it has; pooling
+the pairs over many giants does it. The extrapolation's two bounds differ by up to 0.3\,ppt; the zero-lag value is not
+sharper than that.
+
+\section{Decisions}\label{sec:a75_decisions}
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item (2026-12-04) The jitter stays; Gaia's reported errors are not taken alone.
+\item The giants calibrate their own white noise: \code{dr4-short-lag-v0} on every T1 candidate by $G$ and colour
+  (Alexandre: ``turn this into a study''), to set the jitter where the quiet stars are thin, the bright and red end.
+\end{enumerate}

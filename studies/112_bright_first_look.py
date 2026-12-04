@@ -26,7 +26,9 @@ and the pilot's ``pilot.h5`` and ``pilot.npz``.
 Another grid run: ``FIRST_LOOK_RUN=<run>`` (2026-12-04: ``dr4-grid-pilot-v0``, its partly fetched ``stars/`` merged
 into ``merge_partial/`` at each call, written to ``data/first_look_<run>/``).
 
-Usage: ``python studies/112_bright_first_look.py [N]`` (N: only the first N stars, to try).
+Usage: ``python studies/112_bright_first_look.py [N]`` (N: only the first N stars, to try); for the grid pilot,
+``FIRST_LOOK_RUN=dr4-grid-pilot-v0 python studies/112_bright_first_look.py --numbers`` writes its numbers ``gpf``
+(``grid_pilot_numbers``).
 
 Reference: the DR4 runbook (design/dr4_runbook.md), the bright grid's first look.
 """
@@ -311,6 +313,86 @@ def merge_partial() -> int:
     return n
 
 
+GRID_PILOT_THERMOMETER = support.DATA / "runs" / "dr4-thermometer-v5" / "slim" / "thermometer.npz"   # T1's (2026-12-04)
+GRID_PILOT_SNR = (("Faint", "S/N 3--10", (3.0, 10.0)), ("Bright", r"S/N $\geq$ 10", (10.0, np.inf)))
+
+
+def grid_pilot_table() -> dict:
+    """Per star of the grid pilot: its status, the pilot's S/N, ν_max's 16th, 50th, 84th percentiles from the cells [µHz]
+    (a star stopped by its budget stores no quantiles), and ν_max expected from thermometer v5's (L, T_eff) at 1.2 M☉,
+    with the band v5 puts it in."""
+    from gaia_asteroseismology.star_inference import star_stage as ss
+    stage = ss.read(STARS)
+    st = stage["stars"]
+    sid = np.asarray(st["source_id"], np.int64)
+    with np.load(GRID_PILOT_THERMOMETER) as z:
+        th = {k: z[k] for k in ("source_id", "ell", "teff", "status")}
+    o = np.clip(np.searchsorted(th["source_id"], sid), 0, th["source_id"].size - 1)
+    found = th["source_id"][o] == sid
+    lum, teff = 10 ** th["ell"][o], th["teff"][o]
+    band = found & (th["status"][o] == 0) & ps.t1_inside(teff, th["ell"][o])
+    snr = dict(zip(*(np.load(PILOT / "pilot.npz")[k] for k in ("source_id", "snr")), strict=True))
+    q = np.full((sid.size, 3), np.nan)
+    for i in range(sid.size):
+        if int(st["cells_count"][i]) > 0:
+            m = ss.summaries(ss.star_cells(stage, i))
+            q[i] = [m["numax_16"], m["numax_50"], m["numax_84"]]
+    return {"source_id": sid, "status": np.array([x.decode() if isinstance(x, bytes) else str(x) for x in st["status"]]),
+            "settled": np.asarray(st["settled"], bool), "snr": np.array([snr[int(x)] for x in sid]),
+            "numax": uhz(q), "log_q": q, "expected": np.where(band, expected_numax(lum, teff), np.nan), "band": band}
+
+
+def grid_pilot_numbers(write: bool = True) -> dict:
+    """The grid pilot's first look (``FIRST_LOOK_RUN=dr4-grid-pilot-v0``; numbers ``gpf``): the stars by status, and
+    ν_max against the scaling relation (``grid_pilot_table``) by the pilot's S/N band, for the stars thermometer v5 puts
+    in T1's band; figure gpf01."""
+    t = grid_pilot_table()
+    off = np.log10(t["numax"][:, 1] / t["expected"])
+    half = (t["log_q"][:, 2] - t["log_q"][:, 0]) / 2
+    ok = t["band"] & np.isfinite(off)
+    nums = {"gpfStars": str(t["source_id"].size), "gpfTime": str(int((t["status"] == "time").sum())),
+            "gpfOk": str(int((t["status"] == "ok").sum())), "gpfFailed": str(int((t["status"] == "failed").sum())),
+            "gpfSettled": str(int(t["settled"].sum())), "gpfBand": str(int(ok.sum()))}
+    for w, _, (lo, hi) in GRID_PILOT_SNR:
+        m = ok & (t["snr"] >= lo) & (t["snr"] < hi)
+        d = off[m]
+        nums.update({f"gpf{w}N": str(int(m.sum())), f"gpf{w}Offset": f"{np.median(d):+.2f}",
+                     f"gpf{w}Scatter": f"{1.4826 * np.median(np.abs(d - np.median(d))):.2f}",
+                     f"gpf{w}Within": f"{100 * np.mean(np.abs(d) < 0.15):.0f}",
+                     f"gpf{w}Half": f"{np.median(half[m]):.2f}"})
+    print(nums)
+    grid_pilot_figure(t, ok, write)
+    if write:
+        support.replace_numbers("gpf", nums)
+    return nums
+
+
+def grid_pilot_figure(t: dict, ok, write: bool = True):
+    """gpf01: each band star's ν_max (median, 16th–84th percentile) against the expected, one panel per S/N band."""
+    import matplotlib.pyplot as plt
+    lo, hi = 0.1, 60.0
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), sharex=True, sharey=True)
+        for ax, (_, label, (a, b)), colour in zip(axs, GRID_PILOT_SNR, (ps.COLOURS[0], ps.COLOURS[3]), strict=True):
+            m = ok & (t["snr"] >= a) & (t["snr"] < b)
+            x, y = t["expected"][m], t["numax"][m]
+            ax.errorbar(x, y[:, 1], yerr=[y[:, 1] - y[:, 0], y[:, 2] - y[:, 1]], fmt="o", ms=4, color=colour,
+                        ecolor=colour, elinewidth=0.8, alpha=0.8)
+            g = np.geomspace(lo, hi, 10)
+            ax.plot(g, g, "k-", lw=1.5)
+            for f in (0.5, 2.0):
+                ax.plot(g, f * g, "k:", lw=1)
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlim(lo, hi)
+            ax.set_ylim(lo, hi)
+            ax.set_aspect("equal")
+            ax.set_title(f"{label} ({int(m.sum())} stars)")
+            ax.set_xlabel(r"Expected $\nu_{\max}$ [$\mu$Hz]")
+        axs[0].set_ylabel(r"Measured $\nu_{\max}$ [$\mu$Hz]")
+        ps.save(fig, "gpf01_numax_expected.pdf", write)
+
+
 def main(limit=None):
     import csv
 
@@ -350,4 +432,7 @@ def main(limit=None):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else None)
+    if RUN_NAME == "dr4-grid-pilot-v0" and "--numbers" in sys.argv:
+        grid_pilot_numbers()
+    else:
+        main(int(sys.argv[1]) if len(sys.argv) > 1 else None)

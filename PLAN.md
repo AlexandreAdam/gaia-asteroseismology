@@ -1372,7 +1372,15 @@ design document. Every remedy counts only if its rows of study 07 return to the 
       the spectra's A₀ (v3's: 0.07 → 0.11); v5 is v4 within ~0.01 dex. Open: its peak rises as the parallax falls
       (1.76 → 1.93 from > 1 to 0.2–0.3 mas): the zero point (C2) or the magnitude limit.
     - [ ] (d) **Run v5** (`DR4_CAMPAIGN_STEP=thermometer-v5`, `dr4-thermometer-v5`; 3 jobs, worst 1.2 core-hours,
-      runbook §D1c), study 123 rerun on its own ℓ, then every reader moved to it (instead of v4's (d)).
+      runbook §D1c): **done and read 2026-12-04** (2 620 679 fitted, 0 failed, 879 058 in T1's band, the HR diagram
+      clean, study 123's clump on its own ℓ as predicted); left: every reader moved to it (instead of v4's (d)).
+  - [ ] **T1.25 The giants' own white noise** (**added 2026-12-04**, your question: is the jitter the stars' own
+    variability washing out signal the Harvey part should take?). Study 124, lab notebook A75:
+    - [x] (a) **The pilots' 1 200 giants** (local): the pairs 1.8 h and 4.2 h apart in Gaia's two fields of view, the
+      white noise extrapolated to zero lag: 0.6–1.3 ppt beyond the reported σ, at or above the applied jitter
+      (40–80 % above below G 11). The jitter is the instrument's; it stays (`tasks/short_lag.py`).
+    - [ ] (b) **Every T1 candidate** (`dr4-short-lag-v0`, 2 jobs, 33 genx tasks, worst 34 core-hours; runbook §D5), by G
+      × colour; then the jitter recalibrated on the giants where the quiet stars are thin, if they differ.
   - [ ] **T1.7g The thermometer's inputs tested** (**added 2026-11-25**, your call, after a collaborator's concern). 2MASS
     observed once (1998–2001) while Gaia's magnitudes are 2014–2020 means: every G − K_s colour mixes a mean with a
     snapshot at an unknown phase, and L comes from K_s; the thermometer carries it as a provisional variance (v_x r)², never
@@ -1893,6 +1901,7 @@ The *Forward constraints* section of [design/M1_core_objects.md](design/M1_core_
 | 2026-12-04 | DR4 eclipse candidates (your requests): **DR4's orbits** (study 120 run on rusty, fetched by rsync): 6 of the 36 stars have a two-body orbit (`kv_eb_orbits.tex`); **#51 confirmed**, SB1 at TESS's period (9.2186 ± 0.0017 d), K₁ = 23.6 ± 1.6 km/s, M₂ = 0.32 M☉ from the mass function with FLAME's M₁ and sin i ≈ 1; **#362** (ASAS-SN's EA) SB1 at 11.2131 d, M₂ = 0.81 M☉, and its three Gaia dips fold on ASAS-SN's epoch and DR4's period with nothing fitted (chance 7×10⁻⁵; figure ebo01); **#66** edge-on (i = 89.5 ± 2.0°, 68.6 d), never seen by TESS, a target; DR4 flags none as eclipsing; numbers `ebo…`; the book's section and A72 (two decisions) | `b2b78bc` |
 | 2026-12-04 | DR4 eclipse candidates (your requests): **figure ebo02**, #51 and #362 each drawn to scale on its orbit (symbols ∝ mass, masses, P, e), beside Gaia's and TESS's photometry and both folded on TESS's ephemeris; **#362 in TESS** (fetched by `--fetch`): 7 eclipses, P = 11.210175 ± 0.000007 d (DR4's within 1.3σ), both eclipses seen (417 and 375 ppt), the second 0.464 of a period on and 1.24× as long, as DR4's e and ω predict (0.44, 1.36); Gaia's three dips fall on TESS's shallower eclipse 86–93 cycles back, their depths matching TESS's eclipse shape; numbers `eboThreeSixtyTwoTess…`; book and A72 (one decision); next, a light-curve model of #362 | (this commit) |
 | 2026-12-04 | T1.24 (a)–(c): **thermometer v5**, ℓ from K_s and the parallax given the RVS/XP labels' T_eff, log g, [M/H] and A₀ (`stars/label_luminosity.py`, task `thermometer-labels`, study 83's `thermometer-v5`); study 123: A₀'s error by the three-cornered hat (labels 0.05 mag, APOGEE's infrared 0.17–0.26, the dust map 0.09–0.54), the red clump's width flat in A₀ with the spectra's extinction; register H4; model book B14 "From the spectra's labels", notebook A74; study 112 reads any grid run (the grid pilot's first look) | (this commit) |
+| 2026-12-04 | T1.25 (a): **the giants' own white noise** (study 124, `tasks/short_lag.py`: `short-lag`, `short-lag-summary`; notebook A75): at zero lag 0.6–1.3 ppt beyond Gaia's σ on the pilots' 1 200 giants, at or above the applied jitter; the cluster run planned. The DR4 book: thermometer v4 and v5, the giants' white noise, the grid pilot's first look (study 112's numbers `gpf`; study 123's rxa03) | (this commit) |
 
 ## Parking lot
 Ideas not yet scheduled:

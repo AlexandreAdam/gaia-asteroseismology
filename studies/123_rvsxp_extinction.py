@@ -26,7 +26,7 @@ grows with A₀ under the magnitude limit, lies above the peak and pulls any med
     v4      the spectra's T_eff, A₀ refit from the six bands given it;
     v5      the spectra's T_eff and A₀, ℓ from K_s (``label_luminosity``), predicted here from v4's ℓ as
             ℓ₅ = ℓ₄ + 0.4 (A_K(T, g, φ, A₀,labels) − A_K(T, g, φ, A₀,v4)) + 0.4 (BC_K(T₄) − BC_K(T₅)),
-            exact where v4's T_eff and the labels' agree (K_s is not in the local copies; the run gives v5 itself).
+            exact where v4's T_eff and the labels' agree; once the run's slim copy is here (2026-12-04), v5's own ℓ.
 
 Found (2026-12-04): the labels' A₀ error is ~0.05 mag up to A₀ ≈ 2, as they report, and ~0.1 above (where they report
 0.055): σ_A = max(3.1 σ_E,rep, 0.05 A₀) (``spectral_labels.A0_FRACTION``); the infrared's 0.17–0.26 mag and the dust
@@ -35,7 +35,8 @@ spectra's extinction (v4, v5) and grows from 0.07 to 0.11 with v3's; v5 is v4 wi
 Its peak still rises with A₀ (+0.025 dex/mag) and, at A₀ < 0.5, as the parallax falls: 1.76 above 1 mas, 1.80 at
 0.3–0.5, 1.93 at 0.2–0.3: the parallax's zero point or the magnitude limit, the same for every version (open). The
 numbers ``rxa``; the figures ``rxa01`` (each estimate's error by
-A₀) and ``rxa02`` (the clump's ℓ and width against A₀ for v3, v4 and v5).
+A₀), ``rxa02`` (the clump's ℓ and width against A₀ for v3, v4 and v5) and ``rxa03`` (v4's HR diagram on its own
+T_eff and on the spectra's).
 
 Reads local copies only: the labels' cut, v3's and v4's slim copies, the pre-cut, the dust prior and APOGEE DR17.
 
@@ -55,6 +56,7 @@ import study_support as support  # noqa: E402
 
 THERMO_V3 = support.DATA / "runs" / "dr4-thermometer-v3" / "slim" / "thermometer.npz"
 THERMO_V4 = support.DATA / "runs" / "dr4-thermometer-v4" / "slim" / "thermometer.npz"
+THERMO_V5 = support.DATA / "runs" / "dr4-thermometer-v5" / "slim" / "thermometer.npz"   # the run's own ℓ, once fetched
 DUST = support.DATA / "runs" / "dust-prior-list-v0" / "summary" / "dust_prior.npz"
 A0_BINS = ((0.0, 0.3), (0.3, 0.9), (0.9, 2.0), (2.0, 6.0))
 WORDS = ("One", "Two", "Three", "Four")
@@ -148,11 +150,22 @@ def clump(photometry=None) -> dict:
     ak4 = sp.extinction("Ks", t5, g, f, a4 / RV, extrapolate=True)
     dbc = sp.bc("Ks", t4, g, f, 0.0) - sp.bc("Ks", t5, g, f, 0.0)
     ell5 = v4["ell"][ok] + 0.4 * (ak5 - ak4) + 0.4 * dbc
+    predicted = True
+    if THERMO_V5.exists():                       # v5's own ℓ (2026-12-04): the prediction kept for the comparison
+        with np.load(THERMO_V5) as z:
+            v5 = {k: z[k] for k in ("source_id", "ell", "status")}
+        if not np.array_equal(v5["source_id"], v4["source_id"]):
+            raise ValueError("v5's slim copy lists other stars than v4's")
+        own = np.where(v5["status"][ok] == 0, v5["ell"][ok], np.nan)
+        print(f"v5's own ℓ less the prediction: median {np.nanmedian(own - ell5):+.4f}, robust scatter "
+              f"{mad(own - ell5):.4f} dex")
+        ell5, predicted = own, False
     with np.load(s121.PRECUT) as z:
         pre = {k: z[k] for k in ("source_id", "parallax", "parallax_error")}
     if not np.array_equal(pre["source_id"], v4["source_id"]):
         raise ValueError("the pre-cut and the thermometer's slim copy list different stars")
-    return {"a0": a5, "v3": v3["ell"][ok], "v4": v4["ell"][ok], "v5": ell5, "parallax": pre["parallax"][ok],
+    return {"a0": a5, "v3": v3["ell"][ok], "v4": v4["ell"][ok], "v5": ell5, "v5_predicted": predicted,
+            "parallax": pre["parallax"][ok],
             "parallax_snr": (pre["parallax"] / pre["parallax_error"])[ok]}
 
 
@@ -245,6 +258,49 @@ def figures(rows: dict, prof: dict, write: bool = True):
         ps.save(fig, "rxa02_clump_luminosity.pdf", write)
 
 
+def hr_figure(write: bool = True) -> dict:
+    """rxa03: thermometer v4's HR diagram on its own (T_eff, ℓ), beside the spectra's T_eff on the same ℓ; and the
+    stars whose written T_eff is not the spectra's (more than 10 K apart, or no usable labels), counted."""
+    import matplotlib.pyplot as plt
+    with np.load(THERMO_V4) as z:
+        v4 = {k: z[k] for k in ("ell", "teff", "teff_obs", "teff_source", "status")}
+    ok = v4["status"] == 0
+    band = ok & ps.t1_inside(v4["teff"], v4["ell"])
+    moved = ok & ~((v4["teff_source"] == 1) & (np.abs(v4["teff"] - v4["teff_obs"]) <= 10.0))
+    with ps.style():
+        fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), sharey=True)
+        for ax, t, title in ((axs[0], v4["teff"], "v4's own $T_{\\rm eff}$"),
+                             (axs[1], v4["teff_obs"], "the spectra's $T_{\\rm eff}$")):
+            ps.hr_axes(ax, (3000, 6000), (1.0, 4.3))
+            ps.hr_density(ax, t[ok], v4["ell"][ok], bins=(200, 200), colorbar=False)
+            ps.t1_outline(ax)
+            ax.set_title(title)
+        axs[1].set_ylabel("")
+        ps.save(fig, "rxa03_hr_v4.pdf", write)
+    extra = {}
+    if THERMO_V5.exists():                       # rxa04: v5's own HR diagram, beside v4's
+        with np.load(THERMO_V5) as z:
+            v5 = {k: z[k] for k in ("ell", "teff", "status", "filled")}
+        ok5 = v5["status"] == 0
+        band5 = ok5 & ps.t1_inside(v5["teff"], v5["ell"])
+        with ps.style():
+            fig, axs = plt.subplots(1, 2, figsize=(ps.WIDTH, 0.55 * ps.WIDTH), sharey=True)
+            for ax, d, m, title in ((axs[0], v4, ok, "v4"), (axs[1], v5, ok5, "v5")):
+                ps.hr_axes(ax, (3000, 6000), (1.0, 4.3))
+                ps.hr_density(ax, d["teff"][m], d["ell"][m], bins=(200, 200), colorbar=False)
+                ps.t1_outline(ax)
+                ax.set_title(title)
+            axs[1].set_ylabel("")
+            ps.save(fig, "rxa04_hr_v5.pdf", write)
+        extra = {"rxaFiveFitted": f"{int(ok5.sum()):,}".replace(",", r"\,"),
+                 "rxaFiveBand": f"{int(band5.sum()):,}".replace(",", r"\,"),
+                 "rxaFiveFilled": f"{int(v5['filled'][ok5].sum()):,}".replace(",", r"\,"),
+                 "rxaFiveFilledBand": f"{int(v5['filled'][band5].sum()):,}".replace(",", r"\,")}
+    return {**extra, "rxaMoved": f"{int(moved.sum()):,}".replace(",", r"\,"),
+            "rxaMovedBand": f"{int((moved & band).sum()):,}".replace(",", r"\,"),
+            "rxaBandFour": f"{int(band.sum()):,}".replace(",", r"\,")}
+
+
 def main(write: bool = True) -> dict:
     rows, scale = hat(triplets())
     print(f"{scale['n']} stars with all three: A_K/A₀ {scale['ak_per_a0']:.3f} (MARCS 0.118), the map's scale "
@@ -272,6 +328,7 @@ def main(write: bool = True) -> dict:
         w = {1.0: "One", 0.5: "Two", 0.3: "Three", 0.2: "Four"}[lo]
         nums.update({f"rxaPlx{w}N": f"{n:,}".replace(",", r"\,"), f"rxaPlx{w}Peak": f"{pk:.3f}"})
     figures(rows, prof, write)
+    nums.update(hr_figure(write))
     if write:
         support.replace_numbers("rxa", nums)
     return {"rows": rows, "scale": scale, "clump": prof}
