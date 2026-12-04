@@ -22,7 +22,8 @@ study 82).
   ``max_scale``. The cells are (number of G epochs, S/N) (lab notebook A62: the sampling decides what a star can tell;
   WP12): ``epoch_strata``' edges (sparse < 55, typical 55–94, rich ≥ 95) by ``strata``' (study 55's five), ordered
   epoch-major as study 70 v2's; ``cell_counts`` stars drawn in each (125 sparse and typical, 150 rich: the rich
-  oversampled), all of a cell that has fewer. ``epoch_strata`` empty: the S/N strata alone. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
+  oversampled), all of a cell that has fewer. ``epoch_strata`` empty: the S/N strata alone. With ``source_ids`` (named
+  stars, study 127's calibration set) only those are eligible, and all of them are taken. Writes ``pilot.h5`` (their light curves, one clean file: ``hdf5_files.gather_stars``), ``pilot.npz``
   (source_id, S/N, ŝ, stratum), ``candidates.npz`` (every star whose ŝ was measured, the ``max_scale`` rejects included:
   source_id, G, BP − RP, G epochs, ŝ, S/N, its cell, −1 for a reject or outside the strata, ``over_scale``, ``drawn``;
   the pilot's cells against what DR4 offers) and ``summary.json`` (eligible and drawn per stratum). One job; it reads
@@ -115,8 +116,11 @@ def pilot_cells(snr, n_g, edges, epoch_edges) -> np.ndarray:
 @task("pilot-select")
 def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", strata: str = STRATA,
                  epoch_strata: str = EPOCH_STRATA, cell_counts: str = CELL_COUNTS, max_scale: float = 0.1,
-                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = ""):
-    """The stage's pilot (module docstring). ``hold_out_sky`` ("test": the held-out lune, ``rehearsal.held_out_by_sky``;
+                 min_rows: int = 30, seed: int = 0, thermometer: str = "", hold_out_sky: str = "",
+                 source_ids: str = ""):
+    """The stage's pilot (module docstring). ``source_ids`` (a comma list; study 127's named stars): only those stars
+    are eligible, the others skipped unread (counted ``not_listed``), and every eligible one is taken, whatever
+    ``cell_counts`` says. ``hold_out_sky`` ("test": the held-out lune, ``rehearsal.held_out_by_sky``;
     Alexandre, 2026-12-03): its stars are skipped before anything is measured on them (counted ``held_out``), so the
     pilot fits none of them and nothing of theirs is written. With ``thermometer`` (``thermometer-summary``'s ``thermometer.npz``;
     decided 2026-12-02), only stars the thermometer fitted (status 0) inside T1's band in (ℓ, T_eff) are eligible
@@ -147,9 +151,11 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     directory = _path(ctx, clean)
     rec = {"file": [], "star": [], "source_id": [], "snr": [], "scale": [], "n_g": [], "G": [], "bp_rp": [],
            "over_scale": []}
+    listed = {int(x) for x in source_ids.split(",") if x.strip()} if source_ids else None
     counts = {"files": 0, "stars": 0, "outside_g": 0, "few_rows": 0, "no_instrument": 0, "over_scale": 0,
               **({"no_thermometer": 0, "outside_box": 0} if box is not None else {}),
-              **({"held_out": 0} if hold_out_sky else {})}
+              **({"held_out": 0} if hold_out_sky else {}),
+              **({"not_listed": 0, "listed": len(listed)} if listed is not None else {})}
     if hold_out_sky:
         from .rehearsal import held_out_by_sky
     paths = {}
@@ -164,7 +170,10 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                 if hold_out_sky and lcf.sources else np.zeros(len(lcf.sources), bool))
         for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
             counts["stars"] += 1
-            if held[j]:                                          # the held-out lune: never measured, never fitted
+            if listed is not None and int(src.source_id) not in listed:
+                counts["not_listed"] += 1
+                continue
+            if held[j]:                                        # the held-out lune: never measured, never fitted
                 counts["held_out"] += 1
                 continue
             if not (G_T1[0] <= src.G <= G_T1[1]):
@@ -203,7 +212,7 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
     chosen = []
     for c in range(n_cells):
         q = np.flatnonzero(stratum == c)
-        chosen.append(np.sort(rng.choice(q, min(counts_per_cell[c], q.size), replace=False)))
+        chosen.append(q if listed is not None else np.sort(rng.choice(q, min(counts_per_cell[c], q.size), replace=False)))
     chosen = np.concatenate(chosen) if chosen else np.zeros(0, int)
     if not chosen.size:
         raise ValueError(f"no eligible star for the pilot ({counts})")
@@ -216,7 +225,8 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                 provenance={"selection": json.dumps({"strata": strata, "epoch_strata": epoch_strata,
                                                      "cell_counts": cell_counts, "seed": seed, "max_scale": max_scale,
                                                      "min_rows": min_rows, "thermometer": thermometer,
-                                                     "hold_out_sky": hold_out_sky})})
+                                                     "hold_out_sky": hold_out_sky,
+                                                     "source_ids": len(listed) if listed is not None else 0})})
     part.replace(ctx.output_dir / "pilot.h5")
     _save(ctx.output_dir / "pilot.npz", {"source_id": rec["source_id"][by_file], "snr": rec["snr"][by_file],
                                          "scale": rec["scale"][by_file], "n_g": rec["n_g"][by_file],

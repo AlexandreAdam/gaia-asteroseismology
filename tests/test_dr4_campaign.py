@@ -183,6 +183,17 @@ def test_the_campaign_reaches_the_pilot(project, monkeypatch):
     assert lune["held_out"] == len(lune_ids)
     with np.load(out / "pilot-lune" / "candidates.npz") as f:
         assert not set(f["source_id"].tolist()) & lune_ids
+    # named stars (study 127): only those eligible, every eligible one taken, whatever the cells' counts
+    named = [int(cand[0]), int(cand[1])]
+    n_cells = (len(stage.config["strata"].split(",")) - 1) * (len(stage.config["epoch_strata"].split(",")) - 1)
+    ctx = TaskContext(s83.NAME, "pilot-named", 0, 1, out)
+    get_task("pilot-select").function(ctx, **{**stage.config, "thermometer": "", "hold_out_sky": "",
+                                              "cell_counts": ",".join(["0"] * n_cells),
+                                              "source_ids": ",".join(map(str, named))})
+    picked = json.loads((out / "pilot-named" / "summary.json").read_text())
+    assert picked["listed"] == 2 and picked["not_listed"] == picked["stars"] - 2
+    with np.load(out / "pilot-named" / "pilot.npz") as f:
+        assert sorted(f["source_id"].tolist()) == sorted(named)
 
 
 @pytest.mark.slow
