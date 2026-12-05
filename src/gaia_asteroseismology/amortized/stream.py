@@ -66,6 +66,7 @@ from ..observations.hdf5_files import lightcurves_from_exchange
 from ..simulation.epoch_library import SPLITS
 from ..simulation.template_prior import TemplatePrior
 from ..star_inference.evidence_pipeline import centred_rows
+from ..star_inference.instrument_model import InstrumentModel
 from ..validation.self_challenge import ChallengeConfig, draw_challenge, exchange_attrs
 
 PARAMS = ("amplitude", "frequency", "linewidth", "shape", "dnu_factor", "ratio_bp", "ratio_rp",
@@ -98,17 +99,18 @@ class StarTokens:
 
 
 def tokens(lc, source, theta, jitter: float = 0.0, instrument=None) -> StarTokens:
-    """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring); ``jitter``,
-    the instrument's fitted jitter for the star, folded into each row's error, σ_k = (σ_rep,k² + j²)^½ (lab notebook
-    A27: the network reads the corrected errors; the stage does the same on DR4). ``instrument``: the star's
-    ``InstrumentModel`` (the per-star stage, audit F5): the rows the likelihood sees, its drift removed and its jitter
-    folded in (``jitter`` then ignored)."""
+    """A star's tokens from its clean light curve, its ``Source`` and its parameters (module docstring); each row's
+    error is the instrument's whole noise, σ_k = v_k^½ with v_k its ``InstrumentModel.noise_variance`` (lab notebook
+    A27: the network reads the corrected errors; the stage does the same on DR4): σ_rep,k² + j² with a jitter, the
+    calibrated error scale or noise curve where the instrument has one (audit B1, design/single_source_of_truth.md R3).
+    ``jitter``: the star's fitted jitter, an instrument of that jitter alone. ``instrument``: the star's
+    ``InstrumentModel`` (the per-star stage, audit F5): the rows the likelihood sees, its drift removed (``jitter``
+    then ignored)."""
     t, band, y, sigma, fov, psi = centred_rows(lc)
-    if instrument is not None:
-        y = instrument.correct(t, band, y)
-        jitter = instrument.jitter_at()
-    if jitter:
-        sigma = np.sqrt(np.asarray(sigma, float) ** 2 + float(jitter) ** 2)
+    if instrument is None:
+        instrument = InstrumentModel(jitter=float(jitter))
+    y = instrument.correct(t, band, y)
+    sigma = np.sqrt(instrument.noise_variance(sigma, band))
     t0 = float(np.min(t))
     psi = np.zeros_like(t) if psi is None else np.asarray(psi, float)
     fov = np.ones_like(band) if fov is None else np.asarray(fov)

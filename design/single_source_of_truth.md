@@ -29,7 +29,7 @@ The prior was centralised before (`stars/seismic_prior.py`, model book B7.3). Th
 |---|---|---|---|---|
 | R1 | The held-out sky: its regions, the folds, and the policy (left out unless unveiled) | `validation/held_out_sky.py` (new; it needs the simulator's lune geometry and the instrument's sky pixels, so it sits after both) | the regions in `tasks/rehearsal.py`; six tasks default to no hold-out; `instrument-fit` has no option | the defaults; audit B5 closed as intended (decision 4) |
 | R2 | Which inputs are current: thermometer, instrument, clean list, network, prior | `studies/dr4_inputs.py` (new): `CURRENT` plus frozen named sets for runs already made, each input a run name plus a path | ~25 constants over studies 83, 84, 102, 106, 112, 115, 123–127 | A1, A2 |
-| R3 | The noise model: a row's variance, the outlier shape | one module in `observations/` (the simulator and the likelihood both import it) | σ² + j² by hand in 9 places; the outlier shape 3 ways (the instrument fit's Gaussian, the stage's Cauchy, `amortized.exact`) | B1, B2 |
+| R3 | The noise model: a row's variance, the outlier shape | `star_inference/instrument_model.py` (`InstrumentModel.noise_variance`, `likelihood_instrument` and the outlier constants; it already held the formula, and nothing before `star_inference` needs the likelihood's noise: the simulator draws its own on purpose) | the tokens and pilot-select's S/N computed σ² + j² themselves, without the error scale or noise curve; the likelihood's outlier component rebuilt from literals in 9 places (`star_stage`, `amortized.exact`, 5 tasks, 3 studies); `instrument_fit` its own copy of o² | B1, B2 |
 | R4 | The prior (finished) | `stars/seismic_prior.py` | the fits' amplitude prior (`GridPriors`); `X_RANGE` in 5 tasks; `LSPPrior()` defaults in `lsp_marginal`, `production_arms`, `gold_reference`, `likelihood_profile` | B4, B7 |
 | R5 | The bad-time windows | `observations/common_dips.py` (cleaned files record the windows' version) | the quiet stars cleaned with older windows, unchecked; `study_support` re-exports what it no longer has | B3, C5 |
 
@@ -53,6 +53,15 @@ The project's rules (CLAUDE.md) apply:
 2. **R2**, with the input records and the helper. It stops wrong comparisons before any result changes.
 3. **R3.** First the move (one formula, every reader through it; no result changes), then the outlier shape (results
    change).
+   - The move (2026-12-05): `likelihood_instrument` and `OUTLIER_SCALE`, `OUTLIER_FLOOR`, `OUTLIER_DOF` in
+     `instrument_model`; every per-star likelihood built from them; `instrument_fit` uses the shared o² with its own
+     values (10 σ, no floor, a Gaussian) until decision 1. The tokens and pilot-select's S/N take
+     `noise_variance`: the same numbers for every instrument used so far (scale 1, no noise curve), the instrument's
+     whole noise once one has a scale or a curve.
+   - Kept apart on purpose: the network's input mixture (`amortized.input_mixture`, a Gaussian, floor 0.1), frozen
+     with the trained networks; the simulator's outliers (`simulation`), the truth the likelihood is tested against.
+   - Left for R2: the stage stores the scalar jitter, 0 under a noise curve, and the star sheets (studies 112, 118,
+     126) rebuild the noise from it. They should rebuild the star's instrument from the recorded instrument file.
 4. **R4.** First the copies removed (no result changes), then the amplitude prior (results change).
 5. **R5.** Its last step is a cluster run: re-clean the quiet stars and refit the instrument. It is planned for
    Alexandre to submit.

@@ -16,9 +16,10 @@ study 82).
   (k < K; ``epoch_files.clean_file_of``) stratified in G epochs and S/N. Each star with G in T1's range and at least ``min_rows`` G
   rows gets, from its G rows in relative flux, the robust excess scale and S/N,
 
-      ŝ = √max(0, (1.4826 MAD y)² − v),   v = median σ² + j²,   S/N = ŝ / √v,
+      ŝ = √max(0, (1.4826 MAD y)² − v),   v = median v_k,   S/N = ŝ / √v,
 
-  j its fitted jitter (I, ``InstrumentFit.jitter``); ŝ stands in for T1's ŝ_G (the encoder's mixture fit), cut at
+  v_k each row's noise under the star's instrument (I, ``InstrumentFit.instrument_for``, its ``noise_variance``:
+  σ_k² + j² with the fitted jitter j, the calibrated scale or noise curve where I has one); ŝ stands in for T1's ŝ_G (the encoder's mixture fit), cut at
   ``max_scale``. The cells are (number of G epochs, S/N) (lab notebook A62: the sampling decides what a star can tell;
   WP12): ``epoch_strata``' edges (sparse < 55, typical 55–94, rich ≥ 95) by ``strata``' (study 55's five), ordered
   epoch-major as study 70 v2's; ``cell_counts`` stars drawn in each (125 sparse and typical, 150 rich: the rich
@@ -96,10 +97,11 @@ def dr4_list(ctx, list_file: str = "", rows: str = "", zero_point: str = ""):
     return {"identified": summary["identified"], "kept": reasons["kept"]}
 
 
-def excess_scale(y, sigma, jitter: float) -> tuple[float, float]:
-    """(ŝ, S/N) of one star's G rows in relative flux (module docstring)."""
-    y, sigma = np.asarray(y, float), np.asarray(sigma, float)
-    v = float(np.median(sigma**2) + jitter**2)
+def excess_scale(y, variance) -> tuple[float, float]:
+    """(ŝ, S/N) of one star's G rows in relative flux (module docstring); ``variance``: each row's noise, the star's
+    ``InstrumentModel.noise_variance`` (design/single_source_of_truth.md, R3)."""
+    y = np.asarray(y, float)
+    v = float(np.median(variance))
     r = 1.4826 * float(np.median(np.abs(y - np.median(y))))
     s = float(np.sqrt(max(r * r - v, 0.0)))
     return s, s / np.sqrt(v)
@@ -190,12 +192,12 @@ def pilot_select(ctx, clean: str = "", batches: int = 0, instrument: str = "", s
                 counts["few_rows"] += 1
                 continue
             try:
-                jit = float(fitted.jitter(src.source_id, src.G, src.bp_rp)[0])
+                inst = fitted.instrument_for(src.source_id, src.G, src.bp_rp)
             except ValueError:
                 counts["no_instrument"] += 1
                 continue
             g = g.to("relative_flux")
-            s, snr = excess_scale(g.value, g.error, jit)
+            s, snr = excess_scale(g.value, inst.noise_variance(g.error, np.zeros(len(g), int)))
             over = s > max_scale
             counts["over_scale"] += int(over)
             for name, v in (("file", k), ("star", j), ("source_id", src.source_id), ("snr", snr), ("scale", s),

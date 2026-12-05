@@ -75,6 +75,20 @@ def test_the_tokens_fold_the_fitted_jitter_into_sigma(drawn):
     assert np.std(psi[:, 0]) > 0.3                                               # ψ kept: sin ψ as drawn, not 0
 
 
+
+def test_the_tokens_carry_the_instruments_whole_noise(drawn):
+    """Audit B1 (design/single_source_of_truth.md, R3): with a calibrated error scale or a noise curve, each row's error
+    is the instrument's whole noise, ``InstrumentModel.noise_variance``^½, as the likelihood's."""
+    from gaia_asteroseismology.star_inference.instrument_model import InstrumentModel
+    stars, lcf, _ = drawn
+    lc, src, theta = lcf.lightcurves[0], lcf.sources[0], stars[0].theta
+    raw = tokens(lc, src, theta).values[:, 1].astype(float)
+    scaled = tokens(lc, src, theta, instrument=InstrumentModel(jitter=1e-3, error_scale=2.0)).values[:, 1]
+    np.testing.assert_allclose(scaled, np.sqrt(2.0 * raw**2 + 1e-6), rtol=1e-5)
+    curve = (np.log([1e-4, 1e-2]), np.log([4e-8, 4e-4]))                         # v(σ) = 4 σ², no jitter
+    curved = tokens(lc, src, theta, instrument=InstrumentModel(error_curve=curve)).values[:, 1]
+    np.testing.assert_allclose(curved, 2.0 * raw, rtol=1e-4)
+
 def test_the_v2_preset_is_a_stream_preset():
     cfg = challenge_config(3, preset="calibrated_v2")
     assert cfg.jitter_range == (1e-4, 3e-3) and not cfg.drop_bad_epoch_rows and cfg.blend_prior is not None

@@ -97,7 +97,9 @@ def t1_cut(lcf, jitter: float, domain) -> dict:
     """Each star's measured quantities and T1's cut on them (module docstring): log L̂, T̂_eff, G, the number of G rows
     and ŝ_G (``dr4_campaign.excess_scale``, the pilot's, with the planted jitter); ``keep`` and the counts of each reason
     (a star counted under its first failed cut)."""
+    from ..star_inference.instrument_model import InstrumentModel
     from .dr4_campaign import excess_scale
+    planted = InstrumentModel(jitter=jitter)
     n = len(lcf.sources)
     out = {k: np.zeros(n) for k in ("L", "Teff", "G", "n_g", "scale")}
     for j, (lc, src) in enumerate(zip(lcf.lightcurves, lcf.sources, strict=True)):
@@ -105,7 +107,7 @@ def t1_cut(lcf, jitter: float, domain) -> dict:
         out["L"][j], out["Teff"][j], out["G"][j], out["n_g"][j] = np.log10(src.L), src.Teff, src.G, len(g)
         if len(g):
             r = g.to("relative_flux")
-            out["scale"][j] = excess_scale(r.value, r.error, jitter)[0]
+            out["scale"][j] = excess_scale(r.value, planted.noise_variance(r.error, np.zeros(len(r), int)))[0]
         else:
             out["scale"][j] = np.nan
     cuts = (("luminosity", (out["L"] >= domain.log_l[0]) & (out["L"] <= domain.log_l[1])),

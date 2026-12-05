@@ -16,7 +16,7 @@
 * ``star-stage --method npe-is --head H`` (audit F5, PLAN T1.19 (d)): NPE-IS, the NPE route, on the same slice and
   instrument. H is the one model's G-band head (template plus LSP, a portable ``model.eqx``: study 62's), loaded once a
   task. Stars go in batches of ``--batch``: each star's tokens are its G rows as the likelihood sees them
-  (``stage_tokens``: the drift removed, the fitted jitter folded into σ, σ_k = (σ_rep,k² + j²)^½, ψ from the reader's
+  (``stage_tokens``: the drift removed, σ_k the instrument's whole noise, ``InstrumentModel.noise_variance``^½, ψ from the reader's
   join, refused without it), the context's L and T_eff from the thermometer (``--thermometer``, its
   ``thermometer.npz``: L = 10^ℓ, T_eff = 10^τ; required on real Gaia epochs, whose catalogue values are not the ones the
   head was trained on); the head draws ``--head-draws`` samples a star for the whole batch in one call; each star then
@@ -125,7 +125,7 @@ K_HAT_MAX = 0.7                                     # PSIS's threshold: above it
 
 def stage_tokens(lc, src, inst, thermometer: dict | None = None):
     """The head's tokens for one star (audit F5): its G rows as the likelihood sees them (``stream.tokens`` with the
-    star's instrument: the drift removed, the jitter folded into σ), ψ from the reader's join (refused without it), the
+    star's instrument: the drift removed, σ its whole noise), ψ from the reader's join (refused without it), the
     context's L and T_eff from the thermometer's ℓ, τ when given (``thermometer``: source_id → (ℓ, τ))."""
     import dataclasses
 
