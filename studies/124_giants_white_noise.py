@@ -208,6 +208,7 @@ def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dic
             ax.set_title(f"$|b|$ {be[bi]:.0f}--{be[bi + 1]:.0f}$^\\circ$")
             ax.set_xlabel(r"Colour $BP-RP$")
         axs[0].set_ylabel(r"Trend $d\ln j(0)/d\log_{10}L$")
+        axs[0].set_ylim(-1, 2)          # the 10.8–11.6 bin's blue cells: j(0) near zero, its log unstable
         axs[0].legend(frameon=False, fontsize="x-small")
         ps.save(fig, "gwn06_white_noise_trend_by_latitude.pdf", write)
     nums = {}
@@ -219,6 +220,11 @@ def latitude_figure(summary_dir, luminosity_dir=None, write: bool = True) -> dic
     if whole is not None:
         ok = np.isfinite(whole)
         nums["gwbWholeMedian"] = f"{np.median(whole[ok]):.2f}"
+    j0 = t["j0"][..., 1]                                    # each cell's middle third, by latitude bin
+    ratio = j0[-1] / j0[0]
+    ok = np.isfinite(ratio) & (j0[0] > 0) & (j0[-1] > 0)
+    nums["gwbLevelRatio"] = f"{np.median(ratio[ok]):.2f}"                 # high latitude over the plane, same cell
+    nums["gwbLevelCells"] = str(int(ok.sum()))
     print(nums)
     if write:
         support.replace_numbers("gwb", nums)

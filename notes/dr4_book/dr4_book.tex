@@ -629,6 +629,33 @@ at fixed sky, a share of the giants' white noise is the stars'. (The weighted fi
 3 bins, because zero-width intervals carried zero weight; \code{short\_lag.luminosity\_trends} now fits an unweighted line,
 and the figure's numbers are recomputed from the run's measurements.)
 
+\paragraph{Experiment 1b: at fixed latitude too (\code{dr4-short-lag-latitude-v0}, 2026-12-05).} The same split
+within three bins of Galactic latitude, $|b|$ 0--10$^\circ$ (\gwbPlaneStars{} stars), 10--20$^\circ$
+(\gwbEdgeStars) and above 20$^\circ$ (\gwbHighStars), each star's $b$ from its \code{source\_id}'s HEALPix pixel.
+The trend survives everywhere: median \gwbPlaneMedian{} in the plane, \gwbEdgeMedian{} at its edge and \gwbHighMedian{}
+above it, against \gwbWholeMedian{} over the whole sky (gwn06). The level does not follow latitude either: in the
+\gwbLevelCells{} cells measured in both, $j(0)$ above $20^\circ$ is \gwbLevelRatio{} times its value in the plane.
+Crowding and the sky's other latitude-dependent effects make neither the giants' extra white noise nor its rise with
+luminosity.
+
+What is left: (1) a part of the giants' own variability that is white over hours and grows gently with luminosity,
+$j(0)\propto L^{0.16}$ at fixed $G$ and colour; (2) reddening at fixed observed colour (a more luminous star, farther,
+is more reddened and so intrinsically hotter at the same $BP-RP$; latitude bins control it only partly); (3) an
+instrumental response to the star's own variation, larger for the more luminous, larger-amplitude giants. Leakage of
+the slow signal into the pairs does not explain it: for a signal smooth over hours the linear extrapolation reads
+$j(0)$ low by $a\lambda_1\lambda_2$, more so for larger amplitudes, which would make the trend negative. For the noise
+model the consequence is the same either way: about a fifth of the extra white noise's range within a bin is tied to
+the star, so a floor set per $(G,\text{colour})$ bin is slightly too high for the bin's faintest-luminosity stars and
+too low for its most luminous.
+
+\begin{figure}[htbp]
+\centering
+\drbFigure{1}{gwn06_white_noise_trend_by_latitude}
+\caption{gwn06, experiment 1b: the trend $d\ln j(0)/d\log_{10}L$ against colour, one panel per latitude bin, one line
+per $G$ bin; grey, the whole sky's (experiment 1). Solid, no trend (the instrument's); dotted, a granulation-like
+$L^{1/2}$. The $G$ 10.8--11.6 bin's bluest cells, where $j(0)$ is near zero, are off the scale.}
+\end{figure}
+
 \begin{figure}[htbp]
 \centering
 \drbFigure{1}{gwn05_white_noise_by_luminosity}
