@@ -40,12 +40,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import dr4_inputs  # noqa: E402
 import study_support as support  # noqa: E402
 
 NAME = "dr4-dip-flags-v0"
-CLEAN = "dr4-npe-pilot-v0/clean-list"
+CLEAN = dr4_inputs.inputs_of(NAME)["clean"]
 BATCHES, TASKS = 256, 32
-THERMOMETER = "dr4-thermometer-v5/thermo-summary/thermometer.npz"
+THERMOMETER = dr4_inputs.inputs_of(NAME)["thermometer"]
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
 RES = {"dip-flags": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "01:00:00", "environment": CPU_ENV},
        "summary": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "00:20:00", "environment": CPU_ENV}}

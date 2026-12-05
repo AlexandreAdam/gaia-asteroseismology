@@ -230,6 +230,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import dr4_inputs  # noqa: E402
 import study_support as support  # noqa: E402
 
 from gaia_asteroseismology.tasks import Run, Stage  # noqa: E402
@@ -293,7 +294,7 @@ NPE_PILOT_TASKS = 20          # ≤ 900 stars, 45 a task: ~5 min of setup and co
 # feature at G 10.8–11.6 into one colour bin's jitter. The refit is the bright run's first stage, so that Slurm starts
 # the pilot only once it is done (one bundle: tonight's order, instrument → pilot → stars → merge)
 INSTRUMENT_G_EDGES = "7.5,8.5,9.5,10.5,10.8,11.6,12.5,13.5"
-INSTRUMENT = f"{BRIGHT_NAME}/instrument/instrument.npz"
+INSTRUMENT = dr4_inputs.INSTRUMENTS["bright-v0"]          # this run's refit, every later run's base
 BRIGHT_STRATA = "1,3,1e9"                  # study 55's two top S/N bands, 1–3 and ≥ 3 (the middle added 2026-12-02
                                             # after sbc-v0: the inference calibrated where the data inform, A66)
 BRIGHT_CELL_COUNTS = ",".join(["150"] * 6)  # epoch-major: (sparse, typical, rich) × (S/N 1–3, ≥ 3), at most 900 stars
@@ -329,7 +330,7 @@ RES["grid-pilot"] = {**RES["stars"], "mem": "64G", "time": "03:00:00"}   # one D
 RES["instrument-refit"] = genx("32G", "04:00:00")   # r1: 2.5 h; the star-excess model costs nothing more (20 000 stars:
                                                     # 117 s with, 116 s without, 2026-12-03)   # task_minutes 225 stops a task before it
 STAGE_OPTIONS = {"lsp_bands": 8, "max_minutes": 15.0, "task_minutes": 225.0}
-HEAD = "template-head-lsp-gband-v0/train/model_00.eqx"   # study 62's network (P2, 2026-12-01: the rehearsal's route)
+HEAD = dr4_inputs.HEADS["template-v0"]   # study 62's network (P2, 2026-12-01: the rehearsal's route)
 BLEND_PRIOR = "fixed"         # stated (runbook D2); decided 2026-12-02 by Alexandre: the validated likelihood, the
                               # physical prior as its own A/B run on the pilot later (F6, study 101)
 NPE = {"method": "npe-is", "head": HEAD, "head_draws": 512, "is_draws": 4096, "batch": 64,       # study 66 v1's
@@ -340,7 +341,7 @@ THERMOMETER = f"{NAME}/thermo-summary/thermometer.npz"   # the head's context (L
 # the thermometer again without GSP-Phot (decided 2026-12-02 by Alexandre: clean GSP-Spec or the population's prior),
 # as a run of its own (DR4_CAMPAIGN_STEP=thermometer) beside the campaign's; the bright pilot and the law read it
 THERMO_NAME = "dr4-thermometer-v2"     # v1 (2026-12-02) found no clean GSP-Spec star: the flags read as numbers
-THERMO_SUMMARY = f"{THERMO_NAME}/thermo-summary/thermometer.npz"
+THERMO_SUMMARY = dr4_inputs.THERMOMETERS["v2"]
 # v3 (2026-12-03, Alexandre): the likelihood's −Σ log σ restored and the floors ramped over 3 600–4 000 K (study 117:
 # v1 and v2 piled the stars within ~100 K of 3 800 K below it); v2's metallicity validation reused. The pilots and the
 # law move to its summary once it is read
@@ -354,7 +355,6 @@ THERMO_CHUNK = 1400           # stars a worker takes at a time: ~4 chunks a work
 # the bright pilot cuts to T1's band by v1's (ℓ, T_eff) (2026-12-03, Alexandre: posteriors before v2 runs): the grid's
 # posteriors do not read the thermometer, only the selection does, and v1's (ℓ, τ) differ from v2's by tens of K
 # (the prior's [Fe/H]); the law (study 84) reads v2's
-PILOT_THERMOMETER = "dr4-thermometer-v1/thermo-summary/thermometer.npz"
 SLIM_THERMO_COLUMNS = ("source_id", "ell", "tau", "feh", "feh_measured", "feh_source", "teff", "teff_sd", "a0", "chi2",
                        "n_bands", "status")       # the book's copy (study 102's slim-thermo): no covariances, ~120 MB
 METALLICITY = {"apogee": "data/reference_surveys/allStarLite-dr17-synspec_rev1.fits",
@@ -382,17 +382,18 @@ def bright(local: bool = False) -> Run:
     the stars at S/N ≥ 1 (``BRIGHT_STRATA``: 1–3 and ≥ 3; ``BRIGHT_CELL_COUNTS`` in the six epoch × S/N cells,
     inside T1's band by the thermometer, none in the held-out lune), the grid on them (no network, no rung 1), and the merge, reading the
     campaign's clean files, the instrument fitted again as its first stage (``INSTRUMENT``: star excess on, the G
-    bins split at 10.8 and 11.6; r1 2.5 h) and ``PILOT_THERMOMETER`` (v1's summary: the selection only; done). A stratified bright pilot is not a population sample: the law on it is a check."""
+    bins split at 10.8 and 11.6; r1 2.5 h) and thermometer v1 (``dr4_inputs.RUNS``: the selection only: the selection only; done). A stratified bright pilot is not a population sample: the law on it is a check."""
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else BRIGHT_TASKS
     k = batch_counts()
+    inputs = dr4_inputs.inputs_of(BRIGHT_NAME)
     instrument = f"{NAME}/instrument/instrument.npz" if local else INSTRUMENT   # local: the campaign's own fit
     refit = () if local else (Stage("instrument", "instrument-fit",
                                     {"epochs": f"{NAME}/quiet/epochs.npz", "star_excess": True,
                                      "g_edges": INSTRUMENT_G_EDGES}, resources=res("instrument-refit")),)
     pilot = {"clean": f"{NAME}/clean-list", "batches": k["list"], "instrument": instrument,
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
-             "thermometer": PILOT_THERMOMETER, "hold_out_sky": "test"}   # the held-out lune: not fitted (2026-12-03)
+             "thermometer": inputs["thermometer"], "hold_out_sky": "test"}   # the held-out lune: not fitted (2026-12-03)
     stage = {**STAGE_OPTIONS, "lightcurves": f"{BRIGHT_NAME}/pilot/pilot.h5",
              "instrument": instrument, "method": "grid", "blend_prior": BLEND_PRIOR}
     return Run(BRIGHT_NAME, refit + (
@@ -412,9 +413,10 @@ def bright_v1(local: bool = False) -> Run:
     k = batch_counts()
     res = (lambda name: {}) if local else (lambda name: RES[name])
     per_task = src["per_task"]
-    pilot = {"clean": f"{BRIGHT_V1}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+    inputs = dr4_inputs.inputs_of(BRIGHT_V1)
+    pilot = {"clean": f"{BRIGHT_V1}/clean-list", "batches": k["list"], "instrument": inputs["instrument"],
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
-             "thermometer": THERMO_SUMMARY, "hold_out_sky": "test"}
+             "thermometer": inputs["thermometer"], "hold_out_sky": "test"}
     return Run(BRIGHT_V1, (
         Stage("clean-list", "epochs-to-clean", {"batches": f"{src['epochs']}/list", "sources": src["precut"],
                                                 "scan_law": src["scan_law"], "per_task": per_task,
@@ -436,11 +438,13 @@ def npe_pilot(local: bool = False) -> Run:
     res = (lambda name: {}) if local else (lambda name: RES[name])
     per_task = src["per_task"]
     n = 1 if local else NPE_PILOT_TASKS
-    pilot = {"clean": f"{NPE_PILOT}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+    inputs = dr4_inputs.inputs_of(NPE_PILOT)
+    pilot = {"clean": f"{NPE_PILOT}/clean-list", "batches": k["list"], "instrument": inputs["instrument"],
              "strata": BRIGHT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": BRIGHT_CELL_COUNTS,
-             "thermometer": THERMO_SUMMARY, "hold_out_sky": "test"}
-    stage = {**STAGE_OPTIONS, **NPE, "task_minutes": 50.0, "lightcurves": f"{NPE_PILOT}/pilot/pilot.h5",
-             "instrument": INSTRUMENT, "thermometer": THERMO_SUMMARY}
+             "thermometer": inputs["thermometer"], "hold_out_sky": "test"}
+    stage = {**STAGE_OPTIONS, **NPE, "head": inputs["head"], "task_minutes": 50.0,
+             "lightcurves": f"{NPE_PILOT}/pilot/pilot.h5", "instrument": inputs["instrument"],
+             "thermometer": inputs["thermometer"]}
     return Run(NPE_PILOT, (
         Stage("clean-list", "epochs-to-clean", {"batches": f"{src['epochs']}/list", "sources": src["precut"],
                                                 "scan_law": src["scan_law"], "per_task": per_task,
@@ -537,7 +541,7 @@ def thermometer_v5(local: bool = False) -> Run:
               resources=res("thermometer-labels")),
         Stage("thermo-summary", "thermometer-summary", {"from_stage": "thermometer", "from_count": 1},
               resources=res("thermo-summary"), depends_on=("thermometer",)),
-        Stage("slim", "mirror-slim", {"source": THERMO_V5_SUMMARY,
+        Stage("slim", "mirror-slim", {"source": dr4_inputs.THERMOMETERS["v5"],
                                       "columns": ",".join((*SLIM_THERMO_COLUMNS, "teff_source", "teff_obs", "a0_sd",
                                                            "filled")), "name": "thermometer.npz"},
               resources=res("thermo-summary"), depends_on=("thermo-summary",)),
@@ -546,28 +550,27 @@ def thermometer_v5(local: bool = False) -> Run:
 
 
 NPE_PILOT_V1 = "dr4-npe-pilot-v1"
-HEAD_DR4 = "network-dr4-v0/unguided/model_00.eqx"           # study 119's unguided network (the run's 500k-step export)
-GIANT_INSTRUMENT = "dr4-instrument-giants-v1/instrument/instrument.npz"   # study 124's floor, the held-out sky kept out
 NPE_PILOT_V1_TASKS = 20                                     # 300 stars, 15 a task
 
 
 def npe_pilot_v1(local: bool = False) -> Run:
     """The retrained network on the grid pilot's stars (``NPE_PILOT_V1``; DR4_CAMPAIGN_STEP=npe-pilot-v1; 2026-12-04):
     the same 300 stars (``GRID_PILOT``'s ``pilot.h5``), so that each star's NPE-IS posterior is scored against its grid
-    posterior; study 119's unguided head (``HEAD_DR4``) under its own prior ``t1-dr4``, the giants' instrument
-    (``GIANT_INSTRUMENT``: every star's jitter at least its measured white noise) and thermometer v5; 4 096 importance
+    posterior; study 119's unguided head under its own prior ``t1-dr4``, the giants' instrument (``dr4_inputs.RUNS``
+    ``dr4-npe-pilot-v1``: every star's jitter at least its measured white noise) and thermometer v5; 4 096 importance
     draws, then rung 1 at 16 384 on the flagged and failed stars. The conditioned network follows from these posteriors
     (a law fit, its population centres, the conditioned pass: study 115's loop)."""
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else NPE_PILOT_V1_TASKS
-    stage = {**STAGE_OPTIONS, **NPE, "head": HEAD_DR4, "prior": "t1-dr4", "task_minutes": 50.0,
-             "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": GIANT_INSTRUMENT,
-             "thermometer": THERMO_V5_SUMMARY}
+    inputs = dr4_inputs.inputs_of(NPE_PILOT_V1)
+    stage = {**STAGE_OPTIONS, **NPE, "head": inputs["head"], "prior": inputs["prior"], "task_minutes": 50.0,
+             "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": inputs["instrument"],
+             "thermometer": inputs["thermometer"]}
     return Run(NPE_PILOT_V1, (
         Stage("stars", "star-stage", stage, count=n, resources=res("stars")),
         Stage("merge", "star-merge", {"from_stage": "stars", "from_count": n}, resources=res("merge"),
               depends_on=("stars",)),
-        Stage("rung1", "star-stage", {**stage, **RUNG1, "head": HEAD_DR4, "fallback_from": f"{NPE_PILOT_V1}/merge/stars.h5"},
+        Stage("rung1", "star-stage", {**stage, **RUNG1, "head": inputs["head"], "fallback_from": f"{NPE_PILOT_V1}/merge/stars.h5"},
               count=n, resources=res("stars"), depends_on=("merge",)),
         Stage("merge1", "star-merge", {"from_stage": "rung1", "from_count": n, "over_stage": "merge"},
               resources=res("merge"), depends_on=("rung1",)),
@@ -577,17 +580,18 @@ def npe_pilot_v1(local: bool = False) -> Run:
 
 def grid_pilot(local: bool = False) -> Run:
     """The grid pilot (``GRID_PILOT``; DR4_CAMPAIGN_STEP=grid-pilot; 2026-12-03): 300 stars in T1's band by thermometer
-    v3 (``GRID_PILOT_THERMOMETER``, done: the band only), outside the held-out sky, at S/N 3–10 and ≥ 10
+    v3 (``dr4_inputs.RUNS``, done: the band only), outside the held-out sky, at S/N 3–10 and ≥ 10
     in the three sampling cells, 50 a cell, from the network pilot's clean files (the widened common windows); the grid
     on each (``GRID_PILOT_STAGE``: the interim prior ``t1-dr4``, the new networks' own; 30 min a star at most, 15 a
     reference grid; the fixed blend prior; the kept instrument refit); the merge."""
     k = batch_counts()
     res = (lambda name: {}) if local else (lambda name: RES[name])
     n = 1 if local else GRID_PILOT_TASKS
-    pilot = {"clean": f"{NPE_PILOT}/clean-list", "batches": k["list"], "instrument": INSTRUMENT,
+    inputs = dr4_inputs.inputs_of(GRID_PILOT)
+    pilot = {"clean": inputs["clean"], "batches": k["list"], "instrument": inputs["instrument"],
              "strata": GRID_PILOT_STRATA, "epoch_strata": PILOT_EPOCH_STRATA, "cell_counts": GRID_PILOT_CELL_COUNTS,
-             "thermometer": GRID_PILOT_THERMOMETER, "hold_out_sky": "test"}
-    stage = {**GRID_PILOT_STAGE, "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": INSTRUMENT}
+             "thermometer": inputs["thermometer"], "hold_out_sky": "test"}
+    stage = {**GRID_PILOT_STAGE, "lightcurves": f"{GRID_PILOT}/pilot/pilot.h5", "instrument": inputs["instrument"]}
     return Run(GRID_PILOT, (
         Stage("pilot", "pilot-select", pilot, resources=res("pilot-v1")),
         Stage("stars", "star-stage", stage, count=n, resources=res("grid-pilot"), depends_on=("pilot",)),
@@ -621,16 +625,13 @@ def batch_counts(root=None, source: str = SOURCE) -> dict:
 
 
 THERMO_V4 = "dr4-thermometer-v4"
-THERMO_V4_SUMMARY = f"{THERMO_V4}/thermo-summary/thermometer.npz"
 THERMO_V5 = "dr4-thermometer-v5"
-THERMO_V5_SUMMARY = f"{THERMO_V5}/thermo-summary/thermometer.npz"
 # the grid pilot (2026-12-03, Alexandre: "run the grid on a set of pilot stars at high SNR"): DR4's informative stars by
 # the deterministic route, and the benchmark the retrained networks (study 119) are scored against on the same stars
 GRID_PILOT = "dr4-grid-pilot-v0"
 GRID_PILOT_STRATA = "3,10,1e9"                 # S/N 3–10 and ≥ 10 (DR4's median S/N is 3.7: ≥ 3 is not high on DR4)
 GRID_PILOT_CELL_COUNTS = ",".join(["50"] * 6)  # (sparse, typical, rich) × the two bands: 300 stars
 GRID_PILOT_TASKS = 75                          # 4 stars a task, one at a time
-GRID_PILOT_THERMOMETER = f"{THERMO_V3}/thermo-summary/thermometer.npz"   # v3, done: the band only (2026-12-04, Alexandre:
                                                # no task waiting for v4; stars outside v4's band set aside when read)
 GRID_PILOT_STAGE = {"lsp_bands": 8, "max_minutes": 15.0, "star_minutes": 30.0, "task_minutes": 165.0,
                     "method": "grid", "blend_prior": "fixed", "prior": "t1-dr4"}

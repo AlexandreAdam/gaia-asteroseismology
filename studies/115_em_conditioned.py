@@ -59,6 +59,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dr4_inputs  # noqa: E402
 import study_support as support  # noqa: E402
 
 POP_HEAD = "network-variants-v1/pop-seven-d/model_00.eqx"   # study 95 v1's population-conditioned 7-D network
@@ -80,6 +81,7 @@ def genx(mem: str, time: str) -> dict:
 # each run's inputs: the base (unguided) arm's merged stage file, its light curves, instrument and thermometer (the
 # head's context), the fit's measurements or truth, the stage's tasks and hours, and round 0's fit when the base run
 # made it
+_EM_DR4 = dr4_inputs.inputs_of("em-dr4-v0")
 RUNS = {
     "rehearsal": {"name": "em-rehearsal-v0", "base": "rehearsal-v1-law/merge1/stars.h5",
                   "lightcurves": "rehearsal-v1-law/select/pilot.h5",
@@ -91,13 +93,13 @@ RUNS = {
                   "centres": {"measurements": "rehearsal-v1-law/survey/thermometer.npz"},
                   "fit0": "rehearsal-v1-law/fit/fit.npz", "tasks": 20, "hours": 2.0, "fit_hours": 4.0,
                   "task_minutes": 110.0},
-    "dr4": {"name": "em-dr4-v0", "base": "dr4-npe-pilot-v0/merge1/stars.h5",
+    "dr4": {"name": "em-dr4-v0", "base": _EM_DR4["stars"],
             "lightcurves": "dr4-npe-pilot-v0/pilot/pilot.h5",
-            "instrument": "dr4-bright-grid-v0/instrument/instrument.npz",
-            "thermometer": "dr4-thermometer-v2/thermo-summary/thermometer.npz",
-            "fit": {"measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz", "domain": "t1",
+            "instrument": _EM_DR4["instrument"],
+            "thermometer": _EM_DR4["thermometer"],
+            "fit": {"measurements": _EM_DR4["thermometer"], "domain": "t1",
                     "hold_out_sky": "test", "max_draws": 1024, "maxiter": 10000},
-            "centres": {"measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz"},
+            "centres": {"measurements": _EM_DR4["thermometer"]},
             "fit0": "", "tasks": 20, "hours": 1.0, "fit_hours": 4.0, "task_minutes": 50.0},
 }
 

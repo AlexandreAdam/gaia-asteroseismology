@@ -250,7 +250,7 @@ def test_the_first_look_runs_the_grid_on_the_bright_pilot(monkeypatch):
     assert [s.name for s in bright.stages] == ["instrument", "pilot", "stars", "merge"]
     pilot, stars = bright.stage("pilot").config, bright.stage("stars")
     assert pilot["strata"] == "1,3,1e9" and pilot["cell_counts"] == ",".join(["150"] * 6)
-    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.PILOT_THERMOMETER == "dr4-thermometer-v1/thermo-summary/thermometer.npz" and pilot["hold_out_sky"] == "test"
+    assert pilot["epoch_strata"] == s83.PILOT_EPOCH_STRATA and pilot["thermometer"] == s83.dr4_inputs.THERMOMETERS["v1"] == "dr4-thermometer-v1/thermo-summary/thermometer.npz" and pilot["hold_out_sky"] == "test"
     assert pilot["clean"] == "dr4-campaign-v0/clean-list" and pilot["instrument"] == "dr4-bright-grid-v0/instrument/instrument.npz"
     assert stars.config["method"] == "grid" and stars.config["blend_prior"] == "fixed" and "head" not in stars.config
     assert stars.config["lightcurves"] == "dr4-bright-grid-v0/pilot/pilot.h5" and stars.config["task_minutes"] == 225.0

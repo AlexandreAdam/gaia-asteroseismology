@@ -71,6 +71,9 @@ The project's rules (CLAUDE.md) apply:
 - This session does R1, R3, R4, R5 and study 127.
 - R1 is done (`e8317c3` the move, `11654c0` the policy; `tasks/short_lag.py` and study 124 after the other
   session's `5be484c`).
+- R2's move is done (the other session, 2026-12-05): `studies/dr4_inputs.py`, every run variant planning as before.
+  Its rewrite moves the runs not yet made (`dr4-law-v0`, `dr4-law-v1`, `dr4-cv-v0` through study 84, `em-dr4-v0`)
+  onto `CURRENT` (thermometer v5) and makes the comparisons call `check_same` (A1).
 
 ## Decisions
 

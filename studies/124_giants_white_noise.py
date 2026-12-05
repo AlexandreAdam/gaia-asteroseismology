@@ -53,14 +53,15 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import dr4_inputs  # noqa: E402
 import plot_style as ps  # noqa: E402
 import study_support as support  # noqa: E402
 
 NAME = "dr4-short-lag-v0"
-CLEAN = "dr4-npe-pilot-v0/clean-list"            # the widened common windows (register C7)
+CLEAN = dr4_inputs.inputs_of(NAME)["clean"]
 BATCHES, TASKS = 256, 32
-THERMOMETER = "dr4-thermometer-v4/thermo-summary/thermometer.npz"
-INSTRUMENT = "dr4-bright-grid-v0/instrument/instrument.npz"
+THERMOMETER = dr4_inputs.inputs_of(NAME)["thermometer"]
+INSTRUMENT = dr4_inputs.inputs_of(NAME)["base_instrument"]
 CPU_ENV = {"JAX_PLATFORMS": "cpu", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
 RES = {"short-lag": {"partition": "genx", "cpus_per_task": 1, "mem": "8G", "time": "01:00:00", "environment": CPU_ENV},
        "summary": {"partition": "genx", "cpus_per_task": 1, "mem": "16G", "time": "02:00:00", "environment": CPU_ENV}}
@@ -140,7 +141,6 @@ def errors_run(local: bool = False):
 
 
 LUMINOSITY_RUN = "dr4-short-lag-luminosity-v0"   # experiment 1 (2026-12-04)
-THERMOMETER_V5 = "dr4-thermometer-v5/thermo-summary/thermometer.npz"
 
 
 def luminosity_run(local: bool = False):
@@ -153,7 +153,7 @@ def luminosity_run(local: bool = False):
     from gaia_asteroseismology.tasks import Run, Stage
     return Run(LUMINOSITY_RUN, (
         Stage("luminosity", "short-lag-luminosity", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
-                                                     "thermometer": THERMOMETER_V5, "hold_out_sky": "test"},
+                                                     "thermometer": dr4_inputs.inputs_of(LUMINOSITY_RUN)["thermometer"], "hold_out_sky": "test"},
               resources={} if local else {**RES["summary"], "time": "04:00:00"}),
     ), description="Study 124, experiment 1: the giants' white noise by luminosity at fixed G and colour (the "
                    "instrument the same, the physics not)")
@@ -172,7 +172,7 @@ def latitude_run(local: bool = False):
     from gaia_asteroseismology.tasks import Run, Stage
     return Run(LATITUDE_RUN, (
         Stage("latitude", "short-lag-luminosity", {"from_dir": f"{NAME}/short-lag", "from_count": 1 if local else TASKS,
-                                                   "thermometer": THERMOMETER_V5, "hold_out_sky": "test",
+                                                   "thermometer": dr4_inputs.inputs_of(LATITUDE_RUN)["thermometer"], "hold_out_sky": "test",
                                                    "b_edges": B_EDGES},
               resources={} if local else {**RES["summary"], "mem": "8G", "time": "04:00:00"}),
     ), description="Study 124, experiment 1b: the giants' white noise by luminosity at fixed G, colour and Galactic "

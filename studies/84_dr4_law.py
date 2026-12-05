@@ -55,11 +55,21 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import dr4_inputs  # noqa: E402
 
 NAME = "dr4-law-v0"
-SOURCE = {"stars": "dr4-bright-grid-v0/merge/stars.h5", "measurements": "dr4-thermometer-v2/thermo-summary/thermometer.npz"}
+NAME_V1 = "dr4-law-v1"
+
+
+def _source(name: str) -> dict:
+    """A law run's stars and measurements (``dr4_inputs``)."""
+    i = dr4_inputs.inputs_of(name)
+    return {"stars": i["stars"], "measurements": i["thermometer"]}
+
+
+SOURCE = _source(NAME)
 DRY = {"stars": "rehearsal-v1-pilot-r2/merge1/stars.h5", "measurements": "rehearsal-v1-pilot-r2/survey/thermometer.npz"}
-V1 = {"stars": "dr4-grid-pilot-v0/merge/stars.h5", "measurements": "dr4-thermometer-v4/thermo-summary/thermometer.npz"}
+V1 = _source(NAME_V1)
 G_BINS = 4
 HOLD_OUT_SKY = "test"          # the network's test lune (held_out_sky.held_out_by_sky), not a random share
 FIT = {"domain": "t1", "hold_out_sky": HOLD_OUT_SKY, "max_draws": 1024, "maxiter": 10_000}
